@@ -163,7 +163,13 @@ fn open_change_close_keeps_the_text_in_sync() {
     let d = s.document(&uri()).unwrap();
     assert_eq!(d.text(), "Plane Very Vanilla\r\nSURFACE\r\nH-stab\r\n");
     assert_eq!(d.version(), 2);
-    assert!(s.take_logs().is_empty());
+    // Opening and the edit each published diagnostics; nothing else was sent.
+    let sent = s.take_outbox();
+    assert_eq!(
+        sent.iter().map(|n| n.method.as_str()).collect::<Vec<_>>(),
+        ["textDocument/publishDiagnostics"; 2]
+    );
+    assert_eq!(sent[1].params["version"], json!(2));
 
     // A bad edit is logged and changes nothing.
     s.handle_notification(notify(
@@ -181,12 +187,11 @@ fn open_change_close_keeps_the_text_in_sync() {
         },
     ));
     assert_eq!(s.document(&uri()).unwrap().version(), 2);
+    let sent = s.take_outbox();
+    assert_eq!(sent.len(), 1);
     assert_eq!(
-        s.take_logs(),
-        vec![
-            "ignored an edit to file:///runs/vanilla.avl: line 9 is past the end of the document (4 lines)"
-                .to_string()
-        ]
+        sent[0].params,
+        json!({"type": 2, "message": "ignored an edit to file:///runs/vanilla.avl: line 9 is past the end of the document (4 lines)"})
     );
 
     s.handle_notification(notify(
@@ -197,4 +202,11 @@ fn open_change_close_keeps_the_text_in_sync() {
     ));
     assert_eq!(s.open_documents(), 0);
     assert!(s.document(&uri()).is_none());
+    // Closing clears the file's diagnostics.
+    let sent = s.take_outbox();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0].params,
+        json!({"uri": "file:///runs/vanilla.avl", "diagnostics": []})
+    );
 }

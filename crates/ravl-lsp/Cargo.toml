@@ -14,12 +14,15 @@ path = "src/main.rs"
 # Versions are pinned here, not in the workspace, so the extension work does
 # not touch the shared workspace manifest (agreed with the porting thread).
 [dependencies]
+ravl-geom = { path = "../ravl-geom" }
+ravl-io = { path = "../ravl-io" }
 lsp-server = "0.10"
 lsp-types = "0.97"
 serde = "1"
 serde_json = "1"
 
 [dev-dependencies]
+ravl-testdata = { path = "../ravl-testdata" }
 proptest = { workspace = true }
 
 [lints]

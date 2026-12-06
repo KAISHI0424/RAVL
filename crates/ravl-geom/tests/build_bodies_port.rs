@@ -1,6 +1,7 @@
 //! T209: `build_bodies` against the bodies AVL 3.52's own INPUT builds
 //! (probe `input_bodies`, one process per file): the 10 samples with bodies
-//! and the `bfile` and `brange` scenarios. RAVL reads each file with
+//! and the `bfile`, `brange` and `empty-bodies` (T259: `Nbody` 0, 1 and
+//! negative, with and without `YDUPLICATE`) scenarios. RAVL reads each file with
 //! `parse_avl_in`, makes each body's thread line from its shape and builds
 //! the layout; the body count, names, `LFRST`, `NL`, sizes, `NLNODE` and every
 //! node slot (`RL`, `RADL`, stray nodes after images included) must equal
@@ -22,8 +23,9 @@ struct AvlFile {
     error: bool,
     nbody: usize,
     nlnode: usize,
-    /// name, LFRST, NL, ELBDY, SRFBDY, VOLBDY
-    bodies: Vec<(String, usize, usize, [f64; 3])>,
+    /// name, LFRST, NL (negative as `Nbody` was written: T259), ELBDY,
+    /// SRFBDY, VOLBDY
+    bodies: Vec<(String, usize, i64, [f64; 3])>,
     /// RL(1:3), RADL
     nodes: Vec<[f64; 4]>,
 }
@@ -88,7 +90,7 @@ const STALE: [&str; 3] = [
 #[test]
 fn matches_avl_input_on_every_file() {
     let files = avl_files();
-    assert_eq!(files.len(), 49);
+    assert_eq!(files.len(), 59);
     let (mut compared, mut nodes_compared, mut stray, mut images) = (0, 0, 0, 0);
     for a in &files {
         let what = format!("{}/{}", a.label, a.name);
@@ -117,9 +119,17 @@ fn matches_avl_input_on_every_file() {
         assert_eq!(a.nodes.len(), a.nlnode, "{what}");
         for (b, (name, lfrst, nl, size)) in layout.bodies.iter().zip(&a.bodies) {
             assert_eq!(&b.name, name, "{what}");
+            // AVL keeps a negative Nbody as NL; it builds no nodes then.
+            if *nl < 0 {
+                assert!(
+                    file.bodies.iter().any(|fb| i64::from(fb.n_body) == *nl),
+                    "{what}"
+                );
+            }
+            let nl_nodes = usize::try_from(*nl).unwrap_or(0);
             assert_eq!(
                 (b.first_node + 1, b.n_nodes),
-                (*lfrst, *nl),
+                (*lfrst, nl_nodes),
                 "{what}: {name}"
             );
             let got = [b.length, b.surface_area, b.volume];
@@ -151,8 +161,10 @@ fn matches_avl_input_on_every_file() {
         stray += layout.nodes.len() - in_bodies;
         compared += 1;
     }
-    assert_eq!(compared, 45);
-    assert_eq!(nodes_compared, 506);
-    // One stray node per image body: two scenarios have YDUPLICATE bodies.
-    assert_eq!((stray, images), (2, 2));
+    assert_eq!(compared, 55);
+    assert_eq!(nodes_compared, 545);
+    // One stray node per image body (two bfile scenarios and the
+    // empty-bodies ones), but none for an image of a body with a negative
+    // Nbody (e05, e06: BDUPL's loop to NVB+1 does not run).
+    assert_eq!((stray, images), (9, 11));
 }

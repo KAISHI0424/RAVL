@@ -1,0 +1,20 @@
+designs d04_prefix
+0.0
+0 0 0.0
+4.0 1.0 4.0
+0.25 0.0 0.0
+SURFACE
+Wing
+5 1.0 4 1.0
+SECTION
+0 0 0 1 0
+DESIGN
+twist 1.0
+DESIGN
+tw 2.0
+SECTION
+0.2 2 0 0.7 0
+DESIGN
+twistx 0.5
+DESIGN
+tw 1.0

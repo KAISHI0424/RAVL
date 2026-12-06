@@ -62,6 +62,50 @@ pub fn fortran_g(value: f64, w: usize, d: usize) -> String {
     }
 }
 
+/// Format `value` like Fortran's `Fw.d` edit descriptor (as gfortran prints
+/// it): `d` decimals, right-justified in `w` characters; the leading zero of
+/// a value below 1 is dropped when it is the only thing that does not fit,
+/// and a value that still does not fit prints as `w` asterisks. A negative
+/// value that rounds to zero keeps its sign (`-0.0000`).
+pub fn fortran_f(value: f64, w: usize, d: usize) -> String {
+    if value.is_nan() {
+        return format!("{:>w$}", "NaN");
+    }
+    if value.is_infinite() {
+        let sign = if value < 0.0 { "-" } else { "" };
+        let text = if w >= 8 + sign.len() {
+            "Infinity"
+        } else {
+            "Inf"
+        };
+        return format!("{:>w$}", format!("{sign}{text}"));
+    }
+    let mut body = format!("{value:.d$}");
+    if body.len() > w {
+        if let Some(rest) = body.strip_prefix("0.") {
+            body = format!(".{rest}");
+        } else if let Some(rest) = body.strip_prefix("-0.") {
+            body = format!("-.{rest}");
+        }
+    }
+    if body.len() > w {
+        "*".repeat(w)
+    } else {
+        format!("{body:>w$}")
+    }
+}
+
+/// Format `value` like Fortran's `Iw` edit descriptor: right-justified in `w`
+/// characters, or `w` asterisks when it does not fit.
+pub fn fortran_i(value: i64, w: usize) -> String {
+    let body = value.to_string();
+    if body.len() > w {
+        "*".repeat(w)
+    } else {
+        format!("{body:>w$}")
+    }
+}
+
 /// Right-justify a fixed-notation `body` in `w - 4` characters, then 4 blanks.
 fn fixed(body: String, w: usize) -> String {
     let field = w - 4;
@@ -126,5 +170,28 @@ mod tests {
     #[test]
     fn overflow_prints_asterisks() {
         assert_eq!(fortran_g(-1234.0, 9, 4), "*********");
+    }
+
+    #[test]
+    fn fixed_and_integer_like_gfortran() {
+        // Checked against gfortran 13 (F10.4, F5.4, I4).
+        assert_eq!(fortran_f(0.78, 10, 4), "    0.7800");
+        assert_eq!(fortran_f(0.0, 10, 4), "    0.0000");
+        assert_eq!(fortran_f(-0.05, 10, 4), "   -0.0500");
+        assert_eq!(fortran_f(-0.00001, 10, 4), "   -0.0000");
+        assert_eq!(fortran_f(-0.0, 10, 4), "   -0.0000");
+        assert_eq!(fortran_f(12345.6789, 10, 4), "12345.6789");
+        assert_eq!(fortran_f(123456.0, 10, 4), "**********");
+        assert_eq!(fortran_f(-12345.0, 10, 4), "**********");
+        assert_eq!(fortran_f(0.5, 5, 4), ".5000");
+        assert_eq!(fortran_f(-0.5, 6, 4), "-.5000");
+        assert_eq!(fortran_f(f64::NAN, 10, 4), "       NaN");
+        assert_eq!(fortran_f(f64::INFINITY, 10, 4), "  Infinity");
+        assert_eq!(fortran_f(f64::NEG_INFINITY, 10, 4), " -Infinity");
+        assert_eq!(fortran_i(0, 4), "   0");
+        assert_eq!(fortran_i(9999, 4), "9999");
+        assert_eq!(fortran_i(10000, 4), "****");
+        assert_eq!(fortran_i(-999, 4), "-999");
+        assert_eq!(fortran_i(-1000, 4), "****");
     }
 }

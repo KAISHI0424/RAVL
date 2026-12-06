@@ -200,6 +200,7 @@ fn the_parser_uses_the_points_and_reads_the_next_line_as_a_keyword() {
     assert_eq!(f.warnings[0].line, 11);
     assert_eq!(
         f.warnings[0].message,
-        "AIRFOIL has 300 points; AVL 3.52 stops on 300 or more (Airfoil array overflow), RAVL reads them all"
+        "AIRFOIL has 300 points; AVL 3.52 stops on 300 or more (\"*** AINPUT: Airfoil array \
+         overflow.  Increase IBX to         301\"), RAVL reads them all"
     );
 }

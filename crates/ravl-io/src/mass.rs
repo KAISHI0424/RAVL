@@ -6,7 +6,7 @@
 //! - A line whose **first column** is `#` or `!` is a comment.
 //! - A line starting with `*` sets multipliers, and a line starting with `+` sets
 //!   adders, for the table columns that follow. Each changes only the columns it
-//!   gives and lasts until the next `*` or `+` line. AVL reads them from columns
+//!   gives and lasts until the next `*` or `+` line. AVL reads them from bytes
 //!   2 to 80 only.
 //! - A line with an `=` after its first column, whose text before the `=`
 //!   contains `Lunit`, `Munit`, `Tunit`, `g` or `rho` (checked in that order,
@@ -15,7 +15,10 @@
 //! - Every other line is a table row: mass, x, y, z, Ixx, Iyy, Izz, Ixy, Ixz, Iyz.
 //!   Missing values are 0, values after the tenth are ignored, and text after `!`
 //!   is a comment (RAVL keeps it as the row's label). AVL reads only the first 128
-//!   columns; RAVL does the same and warns when it drops text.
+//!   bytes; RAVL does the same and warns when it drops text.
+//! - AVL's line holds 256 bytes and a unit name 32 bytes. All these limits
+//!   count bytes, in UTF-8 text too; see [`parse_mass_bytes`] for a limit
+//!   that falls inside a character.
 //! - A line AVL cannot read is skipped with a warning, as AVL does.
 //!
 //! AVL's quirks are kept on purpose: a blank or comment-only line is a row of
@@ -37,15 +40,11 @@ pub use write::{WriteError, write_mass_file};
 /// Number of columns in the mass table (and in `*` and `+` lines).
 pub const MASS_COLUMNS: usize = 10;
 
-/// AVL's `GETFLT` reads only this many characters of a table row.
+/// AVL's `GETFLT` reads only this many bytes of a table row.
 const ROW_LIMIT: usize = 128;
 
-/// AVL reads `*` and `+` lines from column 2 to this column.
+/// AVL reads `*` and `+` lines from byte 2 to this byte.
 const FACTOR_LIMIT: usize = 80;
-
-/// The column limits of a `.mass` file, for the non-ASCII warning.
-const MASS_LIMITS: &str =
-    "256 for parameter lines, 128 for table rows, 80 for * and + lines, 32 for unit names";
 
 /// Length of AVL's `LINE` and `LINEU` buffers in `MASGET` (`CHARACTER*256`).
 const LINE_LENGTH: usize = 256;
@@ -103,6 +102,9 @@ pub struct MassFile {
     pub items: Vec<MassItem>,
     /// Lines AVL skips, and text it drops, with the reason.
     pub warnings: Vec<Warning>,
+    /// The file was read as Latin-1 (one byte per character), which is how
+    /// AVL's byte limits count its text ([`crate::text`]).
+    pub latin1: bool,
 }
 
 impl Default for MassFile {
@@ -116,6 +118,7 @@ impl Default for MassFile {
             density: Quantity::new(1.0, "Munit/Lunit^3"),
             items: Vec::new(),
             warnings: Vec::new(),
+            latin1: false,
         }
     }
 }
@@ -124,7 +127,26 @@ impl Default for MassFile {
 /// cannot read and lists them in [`MassFile::warnings`].
 // Ported from AVL 3.52 amass.f: MASGET (reading the file)
 pub fn parse_mass(text: &str) -> MassFile {
-    let mut file = MassFile::default();
+    parse(text, false)
+}
+
+/// [`parse_mass`] on a file's bytes, read as AVL reads them (see
+/// [`crate::text`]): UTF-8, or any other text as Latin-1, one character
+/// per byte. Either way the 80, 128 and 256-column limits and the 32-byte
+/// unit names count bytes, as AVL's do. In UTF-8 text a limit can fall
+/// inside a character: AVL then keeps its first bytes, which are not text.
+/// In numbers RAVL keeps such a character whole, so the line is bad as in
+/// AVL; in a unit name RAVL drops it, with a warning.
+pub fn parse_mass_bytes(bytes: &[u8]) -> MassFile {
+    let d = crate::text::decode(bytes);
+    parse(&d.text, d.latin1)
+}
+
+fn parse(text: &str, latin1: bool) -> MassFile {
+    let mut file = MassFile {
+        latin1,
+        ..MassFile::default()
+    };
     let mut fac = [1.0; MASS_COLUMNS];
     let mut add = [0.0; MASS_COLUMNS];
 
@@ -133,7 +155,8 @@ pub fn parse_mass(text: &str) -> MassFile {
         match raw.chars().next() {
             Some('#' | '!') => continue,
             Some(c @ ('*' | '+')) => {
-                let text = columns(raw, 1, FACTOR_LIMIT);
+                // `*` and `+` are one byte, so AVL's column 2 is byte 1.
+                let text = &raw[1..cut_keeping(raw, FACTOR_LIMIT, latin1)];
                 let line = Line {
                     number,
                     text,
@@ -152,19 +175,26 @@ pub fn parse_mass(text: &str) -> MassFile {
             _ => {}
         }
 
-        // AVL's LINE holds 256 characters; `=` and the value are looked for there.
-        let line = columns(raw, 0, LINE_LENGTH);
+        // AVL's LINE holds 256 bytes; `=` and the value are looked for there.
+        let (end, split) = crate::lexer::avl_cut(raw, LINE_LENGTH, latin1);
+        let line = &raw[..end];
         if let Some(eq) = line.find('=').filter(|&eq| eq > 0)
             && let Some(slot) = parameter(&mut file, &line[..eq])
         {
-            match quantity(&line[eq + 1..], slot.value) {
-                Ok(q) => *slot = q,
+            match quantity(&line[eq + 1..], slot.value, split, latin1) {
+                Ok((q, warning)) => {
+                    *slot = q;
+                    file.warnings.extend(warning.map(|message| Warning {
+                        line: number,
+                        message,
+                    }));
+                }
                 Err(reason) => file.warnings.push(bad_line(number, &reason)),
             }
             continue;
         }
 
-        let text = columns(raw, 0, ROW_LIMIT);
+        let text = &raw[..cut_keeping(raw, ROW_LIMIT, latin1)];
         if dropped_text(raw, text) {
             file.warnings.push(Warning {
                 line: number,
@@ -198,15 +228,12 @@ pub fn parse_mass(text: &str) -> MassFile {
             Err(e) => file.warnings.push(bad_line(number, &e.message)),
         }
     }
-    if let Some(w) = crate::warning::non_ascii_warning(text, MASS_LIMITS) {
-        crate::warning::insert_in_line_order(&mut file.warnings, w);
-    }
     file
 }
 
-/// Read and parse a `.mass` file.
+/// Read and parse a `.mass` file ([`parse_mass_bytes`]).
 pub fn read_mass_file(path: &Path) -> std::io::Result<MassFile> {
-    Ok(parse_mass(&std::fs::read_to_string(path)?))
+    Ok(parse_mass_bytes(&std::fs::read(path)?))
 }
 
 /// The value a `name = value unit` line sets, matched like AVL: the first of
@@ -237,23 +264,73 @@ fn names_parameter(key: &str) -> bool {
 
 /// Parse the text after `=` as AVL does: strip leading blanks (`STRIP`),
 /// read one REAL from the text up to and including the first blank
-/// (`READ(LINEU(1:KB),*)`), and take the next 32 characters after that blank,
+/// (`READ(LINEU(1:KB),*)`), and take the next 32 bytes after that blank,
 /// stripped, as the unit name (`UNCHL` is `CHARACTER*32`).
+///
+/// `rest` ends where AVL's 256-byte `LINE` ends; `split` is the character
+/// that cut falls inside, if any (AVL keeps its first bytes, which are not
+/// text). In the number they make the line bad, as in AVL; in the unit
+/// name RAVL drops them, and drops a character the 32-byte cut falls
+/// inside, with the warning returned beside the value.
 ///
 /// A null value (`,` or `/`) keeps `old`, as the Fortran `READ` leaves the
 /// variable alone; the unit name is still replaced. Nothing after `=` is an
 /// error: AVL's `READ` hits the end of the record and stops with a runtime
 /// error.
 // Ported from AVL 3.52 amass.f: MASGET (the Lunit, Munit, Tunit, g and rho lines)
-fn quantity(rest: &str, old: f64) -> Result<Quantity, String> {
+fn quantity(
+    rest: &str,
+    old: f64,
+    split: Option<(char, usize, usize)>,
+    latin1: bool,
+) -> Result<(Quantity, Option<String>), String> {
     let rest = rest.trim_start_matches(' ');
-    if rest.is_empty() {
-        return Err("expected a number after '=', the line ends first".to_string());
-    }
-    let (word, unit) = match rest.find(' ') {
-        Some(kb) => (&rest[..=kb], &rest[kb + 1..]),
-        None => (rest, ""),
+    let Some(kb) = rest.find(' ') else {
+        // The number runs to the end of LINE: the cut's partial bytes, if
+        // any, are part of it.
+        if let Some((c, ..)) = split {
+            return Err(format!(
+                "expected a number after '=', found '{rest}' and part of '{c}' (AVL reads \
+                 {LINE_LENGTH} bytes of the line)"
+            ));
+        }
+        if rest.is_empty() {
+            return Err("expected a number after '=', the line ends first".to_string());
+        }
+        return quantity_of(rest, "", old).map(|q| (q, None));
     };
+    let (word, unit) = (&rest[..=kb], &rest[kb + 1..]);
+    let (cut, unit_split) = crate::lexer::avl_cut(unit, UNIT_LENGTH, latin1);
+    let warning = match (unit_split, split) {
+        (Some((c, k, w)), _) => Some(split_message("the unit name", UNIT_LENGTH, c, k, w)),
+        // The line's own cut lands in the unit name when the name is
+        // shorter than 32 bytes.
+        (None, Some((c, k, w))) if unit.len() < UNIT_LENGTH => {
+            Some(split_message("the line", LINE_LENGTH, c, k, w))
+        }
+        _ => None,
+    };
+    quantity_of(word, &unit[..cut], old).map(|mut q| {
+        if warning.is_some() {
+            // AVL's name ends with the partial bytes, so blanks before
+            // them stay in it (STRIP trims only after the last non-blank).
+            q.unit = unit[..cut].trim_start_matches(' ').to_string();
+        }
+        (q, warning)
+    })
+}
+
+/// The warning for a character AVL's byte limit cuts inside.
+fn split_message(what: &str, limit: usize, c: char, kept: usize, len: usize) -> String {
+    format!(
+        "{what} is longer than {limit} bytes; AVL cuts it inside '{c}' (keeping {kept} of its \
+         {len} UTF-8 bytes, which are not text); RAVL drops that character"
+    )
+}
+
+/// The value read from `word` (a null value keeps `old`) and the unit name
+/// `unit`, stripped.
+fn quantity_of(word: &str, unit: &str, old: f64) -> Result<Quantity, String> {
     let value = match read_reals(word, 1) {
         Ok(fields) => fields[0].value.unwrap_or(old),
         Err(ReadError::NotANumber { text, .. }) => {
@@ -261,31 +338,37 @@ fn quantity(rest: &str, old: f64) -> Result<Quantity, String> {
         }
         Err(_) => return Err("expected a number after '=', the line ends first".to_string()),
     };
-    let unit: String = unit.chars().take(UNIT_LENGTH).collect();
     Ok(Quantity::new(value, unit.trim_matches(' ')))
 }
 
-/// Characters `from..to` (0-based, by character) of `raw`, like Fortran's
-/// `LINE(from+1:to)`.
-fn columns(raw: &str, from: usize, to: usize) -> &str {
-    let byte = |n: usize| raw.char_indices().nth(n).map_or(raw.len(), |(b, _)| b);
-    &raw[byte(from)..byte(to)]
+/// Where AVL's `len`-byte limit ends `raw` (see [`crate::lexer::avl_cut`]),
+/// keeping a character the limit falls inside whole: AVL's partial bytes
+/// are not a number, and neither is the character, so a line of numbers
+/// reads the same.
+fn cut_keeping(raw: &str, len: usize, latin1: bool) -> usize {
+    match crate::lexer::avl_cut(raw, len, latin1) {
+        (b, Some((c, ..))) => b + c.len_utf8(),
+        (b, None) => b,
+    }
 }
 
-/// True if AVL's column limit cut off anything but blanks or a comment.
+/// True if AVL's column limit cut off anything but blanks (spaces and tabs,
+/// which separate AVL's numbers) or a comment. Any other character, a
+/// Latin-1 NBSP or 0x85 included, is text to AVL.
 fn dropped_text(raw: &str, kept: &str) -> bool {
     if kept.contains('!') {
         return false;
     }
     let rest = &raw[kept.len()..];
     let rest = rest.split('!').next().unwrap_or("");
-    !rest.trim().is_empty()
+    !rest.trim_matches([' ', '\t']).is_empty()
 }
 
-/// The comment after the first `!`, trimmed, if it is not empty.
+/// The comment after the first `!`, with blanks stripped as AVL's `STRIP`
+/// strips them (only the ASCII blank), if it is not empty.
 fn label(raw: &str) -> Option<String> {
     let (_, comment) = raw.split_once('!')?;
-    let comment = comment.trim();
+    let comment = comment.trim_matches(' ');
     (!comment.is_empty()).then(|| comment.to_string())
 }
 
@@ -531,27 +614,109 @@ mod tests {
         assert_eq!(parse_mass(&line).length_unit.value, 123.0);
     }
 
-    /// T168: one warning, at the first non-ASCII line, in line order.
+    /// T287: non-ASCII text gives no warning (its limits count bytes, as
+    /// AVL's do); only the bad line does.
     #[test]
-    fn non_ascii_text_gives_one_warning_at_its_first_line() {
+    fn non_ascii_text_gives_no_warning() {
         let f = parse_mass("x y\n1 2 3 4 ! aile \u{e9}\n2 0 0 0 ! \u{221e}\n");
         assert_eq!(
             f.warnings,
-            [
-                Warning {
-                    line: 1,
-                    message: "bad data line ignored: expected a number, found 'x'".into(),
-                },
-                Warning {
-                    line: 2,
-                    message: "non-ASCII text: AVL counts bytes where RAVL counts characters, so \
-                              its column limits (256 for parameter lines, 128 for table rows, 80 \
-                              for * and + lines, 32 for unit names) can cut lines differently \
-                              from here on"
-                        .into(),
-                },
-            ]
+            [Warning {
+                line: 1,
+                message: "bad data line ignored: expected a number, found 'x'".into(),
+            }]
         );
         assert_eq!(f.items.len(), 2);
+    }
+
+    /// T287: UTF-8 unit names are cut at 32 bytes, Latin-1 ones at 32
+    /// characters (one byte each).
+    #[test]
+    fn unit_names_count_bytes() {
+        let e16 = "\u{e9}".repeat(16);
+        let f = parse_mass(&format!("Lunit = 1.0 {e16}\u{e9}\n"));
+        // 17 two-byte characters: the cut falls between characters 16 and 17.
+        assert_eq!(f.length_unit.unit, e16);
+        assert!(f.warnings.is_empty(), "{:?}", f.warnings);
+        let f = parse_mass_bytes(&[b"Lunit = 1.0 ".as_slice(), &[0xe9; 40]].concat());
+        assert_eq!(f.length_unit.unit, "\u{e9}".repeat(32));
+        assert!(f.warnings.is_empty());
+    }
+
+    /// T287: a character the 32-byte unit cut falls inside is dropped, with
+    /// the exact warning, and blanks before it stay in the name.
+    #[test]
+    fn a_split_unit_character_is_dropped_with_a_warning() {
+        let f = parse_mass(&format!("Munit = 2 a{}\n", "\u{20ac}".repeat(11)));
+        assert_eq!(
+            f.mass_unit,
+            Quantity::new(2.0, &format!("a{}", "\u{20ac}".repeat(10)))
+        );
+        assert_eq!(
+            f.warnings,
+            [Warning {
+                line: 1,
+                message: "the unit name is longer than 32 bytes; AVL cuts it inside '\u{20ac}' \
+                          (keeping 1 of its 3 UTF-8 bytes, which are not text); RAVL drops that \
+                          character"
+                    .into()
+            }]
+        );
+        let f = parse_mass(&format!("Munit = 2 kg{}\u{e9}\n", " ".repeat(29)));
+        assert_eq!(f.mass_unit.unit, format!("kg{}", " ".repeat(29)));
+        assert_eq!(f.warnings.len(), 1);
+    }
+
+    /// T287: the line's 256-byte cut: inside the unit name the character is
+    /// dropped with a warning; inside the number the line is bad.
+    #[test]
+    fn the_256_byte_cut_counts_bytes() {
+        let key = format!("Lunit {}", "\u{e9}".repeat(110));
+        let pad = |tail: &str| 255 - key.len() - tail.len();
+        let tail = " = 2.0 m";
+        let line = format!("{key}{}{tail}\u{e9}x\n", " ".repeat(pad(tail)));
+        let f = parse_mass(&line);
+        assert_eq!(f.length_unit, Quantity::new(2.0, "m"));
+        assert_eq!(
+            f.warnings[0].message,
+            "the line is longer than 256 bytes; AVL cuts it inside '\u{e9}' (keeping 1 of its 2 \
+             UTF-8 bytes, which are not text); RAVL drops that character"
+        );
+        let tail = " = 2.0";
+        let line = format!("{key}{}{tail}\u{e9}m\n", " ".repeat(pad(tail)));
+        let f = parse_mass(&line);
+        assert_eq!(f.length_unit, Quantity::new(1.0, "Lunit"));
+        assert_eq!(
+            f.warnings[0].message,
+            "bad data line ignored: expected a number after '=', found '2.0' and part of \
+             '\u{e9}' (AVL reads 256 bytes of the line)"
+        );
+        // An '=' past byte 256 is not seen: the line is a table row.
+        let f = parse_mass(&format!("1 2 3 ! wing {} = 7\n", "\u{e9}".repeat(130)));
+        assert_eq!((f.gravity.value, f.items.len()), (1.0, 1));
+    }
+
+    /// T287: rows and `*`/`+` lines keep a character their byte limit falls
+    /// inside, so the line is bad as in AVL.
+    #[test]
+    fn rows_and_factor_lines_keep_a_split_character() {
+        let row = format!("2 1{}\u{e9}\n", " ".repeat(124));
+        assert_eq!(row.find('\u{e9}'), Some(127));
+        let f = parse_mass(&row);
+        assert!(f.items.is_empty());
+        assert_eq!(
+            f.warnings[0].message,
+            // GETFLT reads 128 bytes, so the message shows AVL's partial byte.
+            "bad data line ignored: expected a number, found '\u{fffd}'"
+        );
+        let fac = format!("* 2{}\u{e9}\n1\n", " ".repeat(76));
+        assert_eq!(fac.find('\u{e9}'), Some(79));
+        let f = parse_mass(&fac);
+        assert_eq!(f.items[0].mass, 1.0);
+        assert_eq!(f.warnings.len(), 1);
+        // One byte later the character lies past AVL's column 80.
+        let f = parse_mass(&format!("* 2{}\u{e9}\n1\n", " ".repeat(77)));
+        assert_eq!(f.items[0].mass, 2.0);
+        assert!(f.warnings.is_empty());
     }
 }

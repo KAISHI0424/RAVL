@@ -12,14 +12,15 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T194 BFILE range, T196 Latin-1 text (S, checked against AVL)
-2. T180, T181 `.run` reader (S; T181 also needs T057), then T182
-3. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
-4. T113 `ravl mass`, T195 body-shape warning, T193 `--json`, T132 completions (S)
-5. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
-6. T070 geometry JSON export, T037 SCALE/TRANSLATE/ANGLE (S), T159 condition-estimate benchmark (S)
-7. T035 GETCAM camber line (M), T057 run-case tables (M), T029 `.avl` writer (M), T030 error messages (M)
-8. CI tasks T054, T128, T053, T117 once CI runs again
+1. T035 GETCAM camber line (all helpers ported), then T200 section camber and T201 body thread line
+2. T194 BFILE range, T196 Latin-1 text (S, checked against AVL), T199 parallel VSRD
+3. T180, T181 `.run` reader (S; T181 also needs T057), then T182
+4. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
+5. T113 `ravl mass`, T195 body-shape warning, T193 `--json`, T132 completions (S)
+6. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
+7. T070 geometry JSON export, T037 SCALE/TRANSLATE/ANGLE (S), T159 condition-estimate benchmark (S)
+8. T057 run-case tables (M), T029 `.avl` writer (M), T030 error messages (M)
+9. CI tasks T054, T128, T053, T117 once CI runs again
 
 **Waiting for CI (2026-12-06):** GitHub Actions stopped starting jobs (minutes or spending limit). The CI tasks T054, T128 and T053 wait until CI runs again; pull requests stay open, stacked, until then unless Kaishi decides otherwise.
 
@@ -123,6 +124,8 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T033 | [auto] | S | Port the spline-building routines AVL uses (`spline.f`: SCALC, SPLIND, SEGSPL) | T051 | Tests vs Fortran values | done (2026-12-06, `task/T033-spline-build`; SCALC, SPLIND, SEGSPL bit-identical to the Fortran on 35 probe calls) |
 | T034 | [auto] | S | NACA 4-digit camber and thickness generator | T031 | Tests vs known NACA values | done (2026-12-06, `task/T034-naca`; probe naca.f copies ainput.f lines 676–720; 70 sections bit-identical, AVL camber quirk kept and documented; standard camber in T164) |
 | T035 | [auto] | M | Camber-line extraction from airfoil coordinates (`airutil.f`) | T024, T064 | Matches AVL for `sd7037.dat`; also the 3-point body length 3.078016 of `b07_three_points` in `tests/data/avl-quirks/bfile.txt` (left open by T186) | todo |
+| T200 | [auto] | S | Section camber from an `AFILE`/`AIRFOIL`, as `INPUT` does: `GETCAM` with LNORM true and 50 points, then `AKIMA` slopes and thickness at the x/c range's points (`XASEC`, `SASEC`, `TASEC`, and the `XLASEC`/`ZLASEC`/`XUASEC`/`ZUASEC` outline for CPOML) | T035 | A probe running AVL's own block on every sample airfoil file, with full and partial x/c ranges, matches to 1e-12 relative | todo |
+| T201 | [auto] | S | Body thread line from a `BFILE`, as `INPUT` does: `GETCAM` with LNORM false and `NBOD = 50` points (`XBOD`, `YBOD`, `TBOD`) | T035, T186 | A probe of AVL's block on `fuseBD.dat`, `fuseSupra.dat` and the `tests/data/avl-quirks/bfile/` shapes matches to 1e-12 relative; the thread-line lengths equal AVL's FB lengths in `bfile.txt` (including the 3-point body, 3.078016) | todo |
 | T036 | [auto] | S | Section geometry type that keeps the full airfoil shape with thickness, not just the camber line (needed for STL later) | T035 | Unit tests | todo |
 | T037 | [auto] | S | Apply SCALE, TRANSLATE and ANGLE to surfaces and bodies | T031, T023 | Unit tests | todo |
 | T038 | [auto] | L | Spanwise strip generation between sections (`amake.f` MAKESURF, part 1) | T032, T037, T066 | Strip count and positions match AVL for `vanilla` | todo |
@@ -168,6 +171,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T075 | [auto] | M | Body influence on the control points (VSRD) | T074 | Matches the Fortran for `bd` to 1e-12 | split (into T191–T192) |
 | T191 | [auto] | S | Body influence (`aic.f` VSRD), part 1: the velocity per unit freestream at control points from every source+doublet segment of every body, without images (`IYSYM = IZSYM = 0`), using the SRDVELC port (the probe gives its own strengths, so SRDSET is not needed) | T073 | Every no-image setup in `tests/data/probes/vsrd.txt` (T144) matches to 1e-12 relative; zero-length bodies and a single node give zero | done (2026-12-06, `task/T191-vsrd-no-images`; `ravl_aero::vsrd` (real segments) bit-identical to AVL's VSRD on all 5 probe setups without images (both geometries, Mach 0 and 0.8, SRCORE 0.25 and 0; 360 values); linearity in strengths and bodies; empty and single-node bodies give zero) |
 | T192 | [auto] | S | Body influence (VSRD), part 2: y and z image bodies (`IYSYM`, `IZSYM` = ±1, `YSYM`, `ZSYM` offsets, free-surface signs) and Prandtl–Glauert scaling | T191 | Every setup in `vsrd.txt` matches to 1e-12 relative; images linear (property test); `bd` control-point velocities match AVL's to 1e-10 | done (2026-12-06, `task/T192-vsrd-images`; `vsrd` takes `ImagePlanes`: bit-identical to AVL's VSRD on all 30 probe setups (2,160 values: every y/z flag pair, planes off the origin, Mach 0 and 0.8, SRCORE 0.25, 0, -0.1); images equal explicit mirrored bodies (9 flag pairs, 1e-13); the `bd` check moved to T198 (needs the MAKEBODY port)) |
+| T199 | [auto] | S | Parallel `vsrd` with `rayon` (control points in parallel), like `vvor_par` (T140) | T192 | Bit-identical to the serial `vsrd` on every probe setup and on random setups (property test); speed-up measured in a benchmark | todo |
 | T076 | [auto] | S | LU factor and solve wrapper on `faer` (replaces LUDCMP/BAKSUB) | T051 | Matches the Fortran solve on random matrices to 1e-12 | done (2026-12-06, `task/T076-lu-faer`; faer partial-pivot LU; within 5.2e-15 of AVL's LAPACK and matrix.f solvers on 31 probe systems) |
 | T077 | [auto] | S | Solver reference dump: extend the Fortran driver to write the AIC matrix and unit-solution circulations for `vanilla`, `plane` and `bd` | T185 | Dump reproducible in reference CI | todo |
 | T078 | [auto] | M | Influence (AIC) matrix assembly in parallel with `rayon` (`asetup.f` SETUP) | T046, T044, T077 | Matches the Fortran AIC to 1e-12 | todo |

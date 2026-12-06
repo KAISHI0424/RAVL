@@ -7,7 +7,9 @@
 /reference/build/
 
 # Editors and OS files
-.vscode/
+.vscode/*
+!.vscode/launch.json
+!.vscode/tasks.json
 .idea/
 *.swp
 .DS_Store

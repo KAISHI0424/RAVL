@@ -2,11 +2,12 @@
 //! Protocol. The VS Code extension in `editors/vscode` starts it on stdio.
 //!
 //! It tracks open documents and publishes RAVL's error checks for `.avl`
-//! files (T503); outline and the model tree come in later tasks (see
-//! `TASKS.md` Phase 7a).
+//! files (T503) and their outline (T504); the model tree comes in a later
+//! task (see `TASKS.md` Phase 7a).
 
 pub mod diagnostics;
 pub mod document;
+pub mod outline;
 
 use std::collections::HashMap;
 
@@ -32,6 +33,7 @@ pub fn capabilities() -> ServerCapabilities {
                 ..TextDocumentSyncOptions::default()
             },
         )),
+        document_symbol_provider: Some(lsp_types::OneOf::Left(true)),
         ..ServerCapabilities::default()
     }
 }
@@ -171,6 +173,23 @@ impl Server {
     /// Answer one request from the client (other than `initialize` and
     /// `shutdown`, which [`run`] handles).
     pub fn handle_request(&mut self, r: Request) -> Response {
+        use lsp_types::request::{DocumentSymbolRequest, Request as _};
+        if r.method == DocumentSymbolRequest::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::DocumentSymbolParams>(r.params) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad documentSymbol parameters".to_string(),
+                );
+            };
+            let symbols = match self.documents.get(&p.text_document.uri) {
+                Some((doc, language)) if language == AVL_LANGUAGE => {
+                    outline::avl_symbols(doc.text())
+                }
+                _ => Vec::new(),
+            };
+            return Response::new_ok(r.id, lsp_types::DocumentSymbolResponse::Nested(symbols));
+        }
         Response::new_err(
             r.id,
             ErrorCode::MethodNotFound as i32,

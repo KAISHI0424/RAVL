@@ -115,7 +115,10 @@ fn b737_mass_applies_multipliers_and_adders() {
 
 /// The lines AVL's `MASSHO` printed after loading `<case>.mass`, if it did.
 fn avl_mass_summary(case: &str) -> Option<String> {
-    let log = std::fs::read_to_string(outputs_dir().join(case).join("avl.log")).unwrap();
+    // Git may check the log out with CRLF line ends (Windows); AVL wrote LF.
+    let log = std::fs::read_to_string(outputs_dir().join(case).join("avl.log"))
+        .unwrap()
+        .replace("\r\n", "\n");
     let start = log.find(" Mass distribution read ...\n")?;
     let block = &log[start..];
     let block = &block[block.find('\n').unwrap() + 1..];

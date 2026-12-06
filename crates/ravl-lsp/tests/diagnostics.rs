@@ -186,8 +186,8 @@ fn non_avl_documents_get_no_diagnostics() {
         DidOpenTextDocument::METHOD.to_string(),
         DidOpenTextDocumentParams {
             text_document: TextDocumentItem {
-                uri: "file:///runs/plane.mass".parse().unwrap(),
-                language_id: "avl-mass".into(),
+                uri: "file:///runs/b737.run".parse().unwrap(),
+                language_id: "avl-run".into(),
                 version: 1,
                 text: "garbage".into(),
             },

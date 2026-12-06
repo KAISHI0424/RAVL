@@ -2,10 +2,11 @@
 //! Protocol. The VS Code extension in `editors/vscode` starts it on stdio.
 //!
 //! It tracks open documents and publishes RAVL's error checks for `.avl`
-//! files (T503), their outline (T504) and the model tree for the extension
-//! (`ravl/model`, T505), and hover help on keywords and numbers (T507)
-//! column hints before each number (T508), links to airfoil and body
-//! files and folding of SURFACE, BODY and SECTION blocks (T509).
+//! files (T503) and `.mass` files (T514). For `.avl` files it also gives
+//! the outline (T504), the model tree for the extension (`ravl/model`,
+//! T505), hover help on keywords and numbers (T507), column hints before
+//! each number (T508), links to airfoil and body files and folding of
+//! SURFACE, BODY and SECTION blocks (T509).
 
 pub mod diagnostics;
 pub mod document;
@@ -66,6 +67,9 @@ pub fn initialize_result() -> InitializeResult {
 /// The language id of AVL configuration files (`editors/vscode/package.json`).
 pub const AVL_LANGUAGE: &str = "avl";
 
+/// The language id of AVL mass files.
+pub const MASS_LANGUAGE: &str = "avl-mass";
+
 /// The server's state: the open documents and the messages waiting to go
 /// to the client.
 #[derive(Debug, Default)]
@@ -108,18 +112,20 @@ impl Server {
     }
 
     /// Queue the diagnostics of an open document (none for other languages
-    /// than AVL configuration files).
+    /// than AVL configuration and mass files).
     fn publish(&mut self, uri: &Uri) {
         let Some((doc, language)) = self.documents.get(uri) else {
             return;
         };
-        if language != AVL_LANGUAGE {
-            return;
-        }
         let path = diagnostics::uri_to_path(uri);
+        let found = match language.as_str() {
+            AVL_LANGUAGE => diagnostics::avl_diagnostics(doc.text(), path.as_deref()),
+            MASS_LANGUAGE => diagnostics::mass_diagnostics(doc.text(), path.as_deref()),
+            _ => return,
+        };
         let params = lsp_types::PublishDiagnosticsParams {
             uri: uri.clone(),
-            diagnostics: diagnostics::avl_diagnostics(doc.text(), path.as_deref()),
+            diagnostics: found,
             version: Some(doc.version()),
         };
         self.outbox.push(Notification::new(
@@ -175,7 +181,7 @@ impl Server {
             DidCloseTextDocument::METHOD => {
                 if let Some(p) = params::<lsp_types::DidCloseTextDocumentParams>(&n)
                     && let Some((_, language)) = self.documents.remove(&p.text_document.uri)
-                    && language == AVL_LANGUAGE
+                    && (language == AVL_LANGUAGE || language == MASS_LANGUAGE)
                 {
                     self.clear(p.text_document.uri);
                 }

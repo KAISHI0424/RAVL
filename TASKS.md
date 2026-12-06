@@ -12,12 +12,13 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
-2. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
-3. T141 porting-map test, T142 probe inventory test, T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
-4. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
-5. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
-6. T035 GETCAM camber line (M), T028 `.run` parser (M), then T059, T089, T060, T061
+1. T169 MASGET blocks check, T167 coordinate reader no-panic, T166 name lengths, T168 non-ASCII warning (S)
+2. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
+3. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
+4. T141 porting-map test, T142 probe inventory test, T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
+5. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
+6. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
+7. T035 GETCAM camber line (M), T028 `.run` parser (M), then T059, T089, T060, T061
 
 **Parked until Kaishi says go (2026-12-06):** the GUI tasks (Phase 7: T118, T119, T120, T121, T131, T135, T136, T137, T138) and the theory check (Phase 8b: T122, T123, T130, T133, T148, T149, wanted later). They stay in the list but are not picked until then.
 
@@ -85,6 +86,10 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T160 | [auto] | S | RDLINE probe: a Fortran driver runs AVL's `RDLINE` (comment lines, blank lines, leading blanks, tabs, `!` after the first column) over a generated file of 300+ lines, and `significant_lines` must return the same lines, numbers and text | T051 | Every line matches the probe exactly | done (2026-12-06, `task/T160-rdline-probe`; probe rdline.f (verbatim RDLINE) on 378 generated lines; significant_lines now exact: 256 columns, tab lines kept, blanks before inline ! kept; names/title trim trailing blanks) |
 | T161 | [auto] | S | `parse_avl` never panics: property tests on random text and on samples with random lines deleted, duplicated or mutated | T023 | 5,000 cases without a panic; every error has a line number inside the file | done (2026-12-06, `task/T161-avl-no-panic`; property tests (3 x 5,000 cases): random text, header + random lines, edited samples; fixed: an empty file gave an error at line 0) |
 | T162 | [auto] | S | The `.mass` parser never panics: the same kind of property tests as T161 | T026 | 5,000 cases without a panic; every error has a line number inside the file | done (2026-12-06, `task/T162-mass-no-panic`; property tests (2 x 5,000 cases): random text and edited samples; properties, report and writer also exercised; no bug found) |
+| T166 | [auto] | S | Title and names keep AVL's lengths: the configuration title is `CHARACTER*80`, surface and body names `CHARACTER*40` (`STITLE`, `BTITLE`), control and design names as AVL declares them; longer text is cut as AVL cuts it, with a warning naming the line | T160 | Exact names for samples; exact cut and warning text for 79/80/81 and 39/40/41-character names | todo |
+| T167 | [auto] | S | `read_coordinates` never panics: property tests on random text and on generated airfoil files with random lines deleted, duplicated or mutated | T165 | 5,000 cases without a panic; every error has a line number inside the file | todo |
+| T168 | [auto] | S | Non-ASCII input: AVL counts bytes, RAVL counts characters. Warn once per file (with the first line number) when a `.avl`, `.mass` or coordinate file holds non-ASCII text, and document where column limits (80, 128, 256) could then differ from AVL | T160 | Exact warning text and line number; ASCII samples give no warning | todo |
+| T169 | [auto] | S | The five `MASGET` parameter blocks (`Lunit`, `Munit`, `Tunit`, `g`, `rho`) differ only in their names: a test compares them as text, so the `Lunit` probe (T157) covers all five | T157 | Test passes on AVL 3.52 and fails when one block is edited | todo |
 
 ## Phase 2: Geometry and mesh
 

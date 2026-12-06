@@ -2,6 +2,7 @@
 
 pub mod airfoil;
 pub mod body;
+pub mod body_mesh;
 pub mod input;
 pub mod interp;
 pub mod mesh;

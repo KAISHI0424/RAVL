@@ -97,12 +97,10 @@ fn usage_errors_exit_with_code_2() {
 
 #[test]
 fn pending_subcommands_say_so() {
-    for (cmd, file, task) in [("check", "a.avl", "T190"), ("mass", "a.mass", "T113")] {
-        ravl()
-            .args([cmd, file])
-            .assert()
-            .code(1)
-            .stdout("")
-            .stderr(format!("ravl {cmd}: not implemented yet (task {task})\n"));
-    }
+    ravl()
+        .args(["mass", "a.mass"])
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr("ravl mass: not implemented yet (task T113)\n");
 }

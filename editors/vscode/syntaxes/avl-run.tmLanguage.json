@@ -1,0 +1,69 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "AVL run-case file",
+  "scopeName": "source.avl-run",
+  "comment": "T501. AVL's run-case file: a dashed rule, 'Run case N: name', constraint lines 'variable -> constraint = value' and parameter lines 'name = value unit'.",
+  "patterns": [
+    {
+      "match": "^\\s*-{5,}\\s*$",
+      "name": "punctuation.separator.rule.avl-run"
+    },
+    {
+      "match": "^\\s*(Run case)\\s+(\\d+)\\s*(:)\\s*(.*?)\\s*$",
+      "captures": {
+        "1": {
+          "name": "keyword.other.avl-run"
+        },
+        "2": {
+          "name": "constant.numeric.avl-run"
+        },
+        "3": {
+          "name": "punctuation.separator.avl-run"
+        },
+        "4": {
+          "name": "entity.name.section.avl-run"
+        }
+      }
+    },
+    {
+      "match": "^\\s*(\\S+)\\s+(->)\\s+(.*?)\\s*(=)",
+      "captures": {
+        "1": {
+          "name": "variable.other.avl-run"
+        },
+        "2": {
+          "name": "keyword.operator.avl-run"
+        },
+        "3": {
+          "name": "variable.parameter.avl-run"
+        },
+        "4": {
+          "name": "keyword.operator.assignment.avl-run"
+        }
+      }
+    },
+    {
+      "match": "^\\s*(\\S+)\\s*(=)",
+      "captures": {
+        "1": {
+          "name": "variable.parameter.avl-run"
+        },
+        "2": {
+          "name": "keyword.operator.assignment.avl-run"
+        }
+      }
+    },
+    {
+      "match": "(?<![\\w.+-])[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eEdD][+-]?\\d+)?(?![\\w.])",
+      "name": "constant.numeric.avl-run"
+    },
+    {
+      "match": "(?<=\\d)\\s+(\\S+)\\s*$",
+      "captures": {
+        "1": {
+          "name": "support.constant.unit.avl-run"
+        }
+      }
+    }
+  ]
+}

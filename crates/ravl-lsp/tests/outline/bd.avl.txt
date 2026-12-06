@@ -1,0 +1,21 @@
+Bubble Dancer RES [configuration] Package 0:0-7:28
+Fuse pod [Nbody 12] Struct 10:0-18:10
+WING [Nchord 6, Nspan 30] Class 21:0-62:8
+  Section 1 [y 0.0, chord 10.5] Property 34:0-37:8
+  Section 2 [y 18.0, chord 10.0] Property 39:0-42:8
+  Section 3 [y 41.66, chord 8.0] Property 44:0-47:8
+  Section 4 [y 55.75, chord 5.50] Property 49:0-52:8
+  Section 5 [y 57.64, chord 4.4] Property 54:0-57:8
+  Section 6 [y 58.3, chord 3.375] Property 59:0-62:8
+Horizontal tail [Nchord 5] Class 65:0-86:42
+  Section 1 [y 0.00000, chord 5.5] Property 75:0-80:42
+    elevator [control] Event 79:0-80:42
+  Section 2 [y 12.0, chord 3.0] Property 82:0-86:42
+    elevator [control] Event 85:0-86:42
+Vertical tail [Nchord 6] Class 89:0-115:40
+  Section 1 [y 0.00000, chord 5.00000] Property 99:0-103:40
+    rudder [control] Event 102:0-103:40
+  Section 2 [y 0.00000, chord 7.00000] Property 105:0-109:40
+    rudder [control] Event 108:0-109:40
+  Section 3 [y 0.00000, chord 3.00000] Property 111:0-115:40
+    rudder [control] Event 114:0-115:40

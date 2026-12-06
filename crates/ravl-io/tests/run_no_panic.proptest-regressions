@@ -1,0 +1,11 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 4ee357ac9f1858e0b684a337b977947ce5fc61d3beaad27e5ee48f5b77af08ac # shrinks to pick = Index(8070450532247928832), edits = [Delete(Index(1383505805528216372)), Replace(Index(4729934377874244005), [])], crlf = false
+cc 99f4bd7bb15ea8bf55023f778b6cdbad5a4ebbb3fe4a1569d0839a959abd35da # shrinks to lines = [[50, 53, 58, 32]], crlf = false, n_controls = 0
+cc b22f142b05b362f9a186a4720bcec772a73c55c10170429b628880cd525d48aa # shrinks to bytes = [50, 9, 58]
+cc 04a229e46fca49c0573e1ebcd7466ea60229f01e9234b4893f56438818ac8982 # shrinks to pick = Index(0), edits = [Insert(Index(0), [50, 53, 58, 32])], crlf = false
+cc 4b8a21cf4d6794cd1bb00acab50453bae80d4ad2ae45bc547010409a018e0c25 # shrinks to pick = Index(1152921504606846976), edits = [Insert(Index(8566793010502401937), [32, 49, 58, 44, 32, 49, 58, 32, 97, 108, 112, 104, 97, 32, 97, 108, 112, 104, 97, 32, 32, 49, 58, 32, 32, 49, 58, 32, 32, 49, 58, 32, 97, 108, 112, 104, 97, 32, 82, 117, 110, 32, 99, 97, 115, 101, 32, 82, 117, 110, 32, 99, 97, 115, 101, 32])], crlf = false

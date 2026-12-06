@@ -47,6 +47,8 @@ pub struct AvlFile {
     pub header: Header,
     /// Lifting surfaces, in file order.
     pub surfaces: Vec<Surface>,
+    /// Slender bodies (fuselages, nacelles), in file order.
+    pub bodies: Vec<Body>,
     /// Lines AVL would skip with a message (unknown or misplaced keywords).
     pub warnings: Vec<Warning>,
 }
@@ -229,6 +231,67 @@ impl AirfoilSpec {
         let [a, b] = self.x_range_used();
         !(a > 0.01 || b < 0.99)
     }
+}
+
+/// A `BODY` block: a fuselage or nacelle modelled as a slender body.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Body {
+    /// Body name (line after `BODY`).
+    pub name: String,
+    /// `Nbody`: number of source-line nodes.
+    pub n_body: i32,
+    /// `Bspace`: lengthwise node spacing parameter.
+    pub b_space: f64,
+    /// `YDUPLICATE` y-location of the mirror plane, if the body is mirrored.
+    pub y_duplicate: Option<f64>,
+    /// `SCALE` factors for x, y, z (1 when absent).
+    pub scale: [f64; 3],
+    /// `TRANSLATE` offsets for x, y, z (0 when absent).
+    pub translate: [f64; 3],
+    /// `ANGLE` in degrees. AVL accepts it for bodies but does not use it.
+    pub angle_deg: f64,
+    /// `BFILE`: body shape file; the last one counts. If AVL can't read the file,
+    /// it drops the whole body (handled when the geometry is built).
+    pub file: Option<BodyFile>,
+    /// `BSEC` lines. AVL 3.52 reads them but does not use them.
+    pub sections: Vec<BodySection>,
+}
+
+impl Body {
+    /// A body with AVL's defaults, before any keyword is read.
+    pub fn new(name: String, n_body: i32, b_space: f64) -> Self {
+        Body {
+            name,
+            n_body,
+            b_space,
+            y_duplicate: None,
+            scale: [1.0; 3],
+            translate: [0.0; 3],
+            angle_deg: 0.0,
+            file: None,
+            sections: Vec::new(),
+        }
+    }
+}
+
+/// A `BFILE` line: body shape file and optional x/L range, as written.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BodyFile {
+    /// File name, relative to the `.avl` file's folder.
+    pub path: String,
+    /// Optional `X1 X2` range after the keyword, as written.
+    pub x_range: Option<[f64; 2]>,
+}
+
+/// A `BSEC` line: `Xc Yc Zc Rady [Radz]` (Radz defaults to Rady).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BodySection {
+    /// Section center.
+    pub center: [f64; 3],
+    /// Radius in y.
+    pub rad_y: f64,
+    /// Radius in z.
+    pub rad_z: f64,
 }
 
 /// Spanwise vortex count and spacing.

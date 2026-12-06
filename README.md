@@ -5,6 +5,29 @@ Modern Rust rewrite of the AVL vortex-lattice aerodynamics and flight-dynamics p
 RAVL is a port of [AVL](https://web.mit.edu/drela/Public/web/avl/) 3.52 by Mark Drela and
 Harold Youngren (MIT).
 
+## Status
+
+Tasks in [`TASKS.md`](TASKS.md) by roadmap phase. Generated: run
+`cargo run -p ravl-testdata --bin readme-status` after changing `TASKS.md`
+(a test fails while this table is out of date).
+
+<!-- status:start -->
+| Section | Done | Open | Blocked | Split | Total |
+|---|---:|---:|---:|---:|---:|
+| Phase 0: Setup and reference data | 16 | 5 | 0 | 0 | 21 |
+| Phase 1: Reading input files | 17 | 8 | 0 | 0 | 25 |
+| Phase 2: Geometry and mesh | 6 | 17 | 0 | 0 | 23 |
+| Phase 3: Aerodynamic solver | 10 | 21 | 0 | 0 | 31 |
+| Phase 4: Trim and stability derivatives | 0 | 11 | 0 | 0 | 11 |
+| Phase 5: Flight dynamics | 1 | 7 | 0 | 0 | 8 |
+| Phase 6: CLI release v0.1 | 0 | 8 | 0 | 0 | 8 |
+| Phase 7: GUI to v1.0 | 0 | 9 | 0 | 0 | 9 |
+| Phase 8b: Theory cross-check | 0 | 6 | 0 | 0 | 6 |
+| Phase 9: Bridge to CFD and FEM (STL export) | 0 | 4 | 0 | 0 | 4 |
+| Things only Kaishi can provide | 3 | 0 | 0 | 0 | 3 |
+| **All** | **53** | **96** | **0** | **0** | **149** |
+<!-- status:end -->
+
 ## License
 
 RAVL is free software, licensed under the GNU General Public License, version 3 (GPL-3.0).

@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 mod mrf;
 mod probes;
+pub mod status;
 
 pub use mrf::{Eigenvalue, MrfFile, parse_eig, parse_mrf};
 pub use probes::{parse_probe, probe_rows, probe_text, probes_dir};

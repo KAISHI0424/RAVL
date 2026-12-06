@@ -1,0 +1,51 @@
+>Supra 3.4m F3J
+#^^^^^^^^^^^^^^ entity.name.type.title.avl
+>0.0                      Mach
+#^^^ constant.numeric.avl
+>0     0     0.0          iYsym  iZsym  Zsym
+#^ constant.numeric.avl
+#      ^ constant.numeric.avl
+#            ^^^ constant.numeric.avl
+>#
+#^ comment.line.avl
+>1034.0 7.60  133.86     Sref   Cref   Bref    reference area, chord, span
+#^^^^^^ constant.numeric.avl
+#       ^^^^ constant.numeric.avl
+#             ^^^^^^ constant.numeric.avl
+>3.750  0.0   1.5        Xref   Yref   Zref    moment reference location
+#^^^^^ constant.numeric.avl
+#       ^^^ constant.numeric.avl
+#             ^^^ constant.numeric.avl
+>0.015                   CDo
+#^^^^^ constant.numeric.avl
+>#
+#^ comment.line.avl
+>#
+#^ comment.line.avl
+>#
+#^ comment.line.avl
+>#=============================================
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>BODY
+#^^^^ keyword.control.block.avl
+>Fuse pod
+#^^^^^^^^ entity.name.section.avl
+>28   2.0
+#^^ constant.numeric.avl
+#     ^^^ constant.numeric.avl
+>#
+#^ comment.line.avl
+>TRANSLATE
+#^^^^^^^^^ keyword.other.avl
+>0.0  0.0  -1.75
+#^^^ constant.numeric.avl
+#     ^^^ constant.numeric.avl
+#          ^^^^^ constant.numeric.avl
+>#
+#^ comment.line.avl
+>BFIL
+#^^^^ keyword.other.file.avl
+>fuseSupra.dat
+#^^^^^^^^^^^^^ string.unquoted.filename.avl
+>
+>

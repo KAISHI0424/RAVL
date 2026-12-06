@@ -1,0 +1,153 @@
+{
+  "name": "ravl",
+  "displayName": "RAVL",
+  "description": "AVL (Athena Vortex Lattice) files in VS Code: model tree, error checks and 3D view, powered by RAVL, a Rust port of MIT's AVL 3.52.",
+  "version": "0.0.1",
+  "publisher": "ravl",
+  "license": "GPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KAISHI0424/RAVL"
+  },
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Visualization"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onLanguage:avl",
+    "onLanguage:avl-mass",
+    "onLanguage:avl-run"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "avl",
+        "aliases": [
+          "AVL configuration",
+          "avl"
+        ],
+        "extensions": [
+          ".avl"
+        ],
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "avl-mass",
+        "aliases": [
+          "AVL mass file"
+        ],
+        "extensions": [
+          ".mass"
+        ],
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "avl-run",
+        "aliases": [
+          "AVL run-case file"
+        ],
+        "extensions": [
+          ".run"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "ravl.showVersion",
+        "title": "RAVL: Show Version"
+      },
+      {
+        "command": "ravl.showGeometry",
+        "title": "RAVL: Show 3D Geometry",
+        "icon": "$(globe)"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "avl",
+        "scopeName": "source.avl",
+        "path": "./syntaxes/avl.tmLanguage.json"
+      },
+      {
+        "language": "avl-mass",
+        "scopeName": "source.avl-mass",
+        "path": "./syntaxes/avl-mass.tmLanguage.json"
+      },
+      {
+        "language": "avl-run",
+        "scopeName": "source.avl-run",
+        "path": "./syntaxes/avl-run.tmLanguage.json"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "ravl",
+          "title": "RAVL",
+          "icon": "$(symbol-structure)"
+        }
+      ]
+    },
+    "views": {
+      "ravl": [
+        {
+          "id": "ravl.model",
+          "name": "RAVL Model",
+          "icon": "$(symbol-structure)"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "RAVL",
+      "properties": {
+        "ravl.serverPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path to the `ravl-lsp` server. Empty: use the copy bundled with the extension, or `target/debug/ravl-lsp` when running from the RAVL repository."
+        }
+      }
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "ravl.showGeometry",
+          "when": "view == ravl.model",
+          "group": "navigation"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./ && node scripts/copy-vendor.mjs",
+    "watch": "tsc -watch -p ./",
+    "lint": "eslint src",
+    "pretest": "npm run compile",
+    "test": "vscode-test",
+    "package": "vsce package --out ravl.vsix",
+    "test:grammar": "npm run compile && node --test \"out/grammar-test/**/*.test.js\"",
+    "update:grammar": "npm run compile && node -e \"process.env.RAVL_UPDATE_SNAPSHOTS='1';require('child_process').execFileSync(process.execPath,['--test','out/grammar-test/snapshots.test.js'],{stdio:'inherit'})\"",
+    "test:unit": "npm run compile && node --test \"out/grammar-test/**/*.test.js\" \"out/unit-test/**/*.test.js\""
+  },
+  "devDependencies": {
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^22.0.0",
+    "@types/vscode": "~1.95.0",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.1.1",
+    "eslint": "^10.0.0",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.74.0",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.0.0"
+  },
+  "dependencies": {
+    "three": "^0.187.0",
+    "vscode-languageclient": "^12.0.0"
+  }
+}

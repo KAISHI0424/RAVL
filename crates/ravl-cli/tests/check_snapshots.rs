@@ -1,0 +1,80 @@
+//! T112: `ravl check` on three samples, as snapshots. The whole output (exit
+//! code, standard output, standard error) of `ravl check <name>.avl`, run in
+//! the samples' folder, equals `tests/data/check-snapshots/<name>.txt`
+//! (`RAVL_UPDATE_SNAPSHOTS=1` writes the files again). The samples: `plane`
+//! (surfaces and their `YDUPLICATE` images), `supra` (a body and design
+//! parameters) and `sample` (a warning). The summary in each snapshot is
+//! also AVL's own: it equals the lines the reference AVL printed after
+//! `LOAD` (`reference/outputs/<name>/avl.log`).
+
+use assert_cmd::Command;
+use ravl_testdata::{outputs_dir, sample_path, workspace_root};
+
+const SAMPLES: [&str; 3] = ["plane", "supra", "sample"];
+
+fn snapshot(case: &str) -> String {
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(sample_path(""))
+        .args(["check", &format!("{case}.avl")])
+        .output()
+        .unwrap();
+    format!(
+        "exit {}\n--- stdout\n{}--- stderr\n{}",
+        out.status.code().unwrap(),
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap()
+    )
+}
+
+/// AVL's lines from ` Mach =` to ` N Design parameters` after `LOAD`.
+fn avl_summary(case: &str) -> String {
+    let log = std::fs::read_to_string(outputs_dir().join(case).join("avl.log"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let start = log.find(" Mach =").unwrap();
+    let end = start + log[start..].find(" Design parameters\n").unwrap();
+    let end = end + " Design parameters\n".len();
+    log[start..end].to_string()
+}
+
+#[test]
+fn check_output_matches_the_snapshots() {
+    let dir = workspace_root().join("tests/data/check-snapshots");
+    let update = std::env::var_os("RAVL_UPDATE_SNAPSHOTS").is_some();
+    for case in SAMPLES {
+        let got = snapshot(case);
+        let path = dir.join(format!("{case}.txt"));
+        if update {
+            std::fs::write(&path, &got).unwrap();
+        }
+        let want = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+            .replace("\r\n", "\n");
+        assert_eq!(got, want, "{case}");
+        // The snapshot's summary is AVL's.
+        let summary = avl_summary(case);
+        assert!(want.contains(&summary), "{case}: AVL printed\n{summary}");
+    }
+}
+
+/// What each snapshot shows, so that a regenerated file can't quietly drop it.
+#[test]
+fn snapshots_show_surfaces_bodies_and_warnings() {
+    let s = |case: &str| snapshot(case);
+    let plane = s("plane");
+    assert!(plane.starts_with("exit 0\n"));
+    assert!(plane.contains("    5 Solid surfaces\n"));
+    assert!(plane.ends_with(
+        "plane.avl: loaded, 5 surfaces and 0 bodies (images included), 0 warnings\n--- stderr\n"
+    ));
+    let supra = s("supra");
+    assert!(supra.contains("    1 Bodies\n"));
+    assert!(supra.contains("    1 Design parameters\n"));
+    assert!(
+        supra.contains("supra.avl: loaded, 7 surfaces and 1 body (images included), 0 warnings\n")
+    );
+    let sample = s("sample");
+    assert!(sample.starts_with("exit 0\n--- stdout\nsample.avl:52: warning: line ignored: END\n"));
+    assert!(sample.contains(", 1 warning\n"));
+}

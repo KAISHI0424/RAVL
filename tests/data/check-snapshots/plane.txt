@@ -1,0 +1,13 @@
+exit 0
+--- stdout
+ Mach =    0.0000
+
+    0 Bodies
+    5 Solid surfaces
+   56 Strips
+   56 Vortices
+
+    3 Control variables
+    0 Design parameters
+plane.avl: loaded, 5 surfaces and 0 bodies (images included), 0 warnings
+--- stderr

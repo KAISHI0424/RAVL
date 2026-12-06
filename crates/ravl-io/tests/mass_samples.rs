@@ -1,0 +1,113 @@
+//! Every AVL sample `.mass` file parses with no skipped lines (AVL 3.52 reports
+//! none in its reference logs), and `plane.mass` and `b737.mass` give the values
+//! AVL reads.
+
+use ravl_io::mass::{Quantity, read_mass_file};
+use ravl_testdata::{runs_dir, sample_path};
+
+#[test]
+fn every_sample_mass_file_parses_cleanly() {
+    let mut names: Vec<_> = std::fs::read_dir(runs_dir())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "mass"))
+        .collect();
+    names.sort();
+    assert_eq!(names.len(), 10, "{names:?}");
+    for path in names {
+        let f = read_mass_file(&path).unwrap();
+        assert!(
+            f.warnings.is_empty(),
+            "{}: {:?}",
+            path.display(),
+            f.warnings
+        );
+        assert!(!f.items.is_empty(), "{}", path.display());
+    }
+}
+
+#[test]
+fn plane_mass() {
+    let f = read_mass_file(&sample_path("plane.mass")).unwrap();
+    assert_eq!(
+        f.length_unit,
+        Quantity {
+            value: 1.0,
+            unit: "ft".into()
+        }
+    );
+    assert_eq!(
+        f.mass_unit,
+        Quantity {
+            value: 1.0,
+            unit: "slug".into()
+        }
+    );
+    assert_eq!(
+        f.time_unit,
+        Quantity {
+            value: 1.0,
+            unit: "s".into()
+        }
+    );
+    assert_eq!(f.gravity.value, 32.18);
+    assert_eq!(f.density.value, 0.002378);
+    assert_eq!(f.items.len(), 1);
+    let item = &f.items[0];
+    assert_eq!(item.mass, 0.1773);
+    assert_eq!(item.xyz, [0.02463, 0.0, 0.2239]);
+    assert_eq!(item.inertia, [1.350, 0.7509, 2.095, 0.0, 0.0, 0.0]);
+}
+
+#[test]
+fn b737_mass_applies_multipliers_and_adders() {
+    let f = read_mass_file(&sample_path("b737.mass")).unwrap();
+    assert_eq!(
+        f.length_unit,
+        Quantity {
+            value: 0.3048,
+            unit: "m".into()
+        }
+    );
+    assert_eq!(
+        f.mass_unit,
+        Quantity {
+            value: 0.4535,
+            unit: "kg".into()
+        }
+    );
+    assert_eq!(f.gravity.value, 9.81);
+    assert_eq!(f.density.value, 0.38);
+    let labels: Vec<_> = f
+        .items
+        .iter()
+        .map(|i| i.label.as_deref().unwrap())
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            "cockpit",
+            "wing",
+            "fuselage",
+            "tailcone",
+            "HT",
+            "VT",
+            "Engines",
+            "Main gear",
+            "Nose gear",
+            "fuel",
+            "PAX"
+        ]
+    );
+    // `* 1.25 ...` scales the first nine rows.
+    let cockpit = &f.items[0];
+    assert_eq!((cockpit.mass, cockpit.xyz), (3750.0, [10.0, 0.0, 6.25]));
+    assert_eq!(f.items[1].inertia[0], 8.00e6 * 1.25);
+    // `* 1. ...` resets the scale for the fuel.
+    assert_eq!((f.items[9].mass, f.items[9].xyz[0]), (38000.0, 58.0));
+    // `+ 0. 14.0 ...` shifts the passengers aft by 14.
+    assert_eq!((f.items[10].mass, f.items[10].xyz[0]), (38700.0, 66.0));
+    // AVL's log: "Mass = 0.1701E+06 Munit".
+    let total: f64 = f.items.iter().map(|i| i.mass).sum();
+    assert_eq!(total, 170_112.5);
+}

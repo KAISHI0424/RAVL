@@ -3,6 +3,7 @@
 pub mod avl;
 pub mod coords;
 pub mod lexer;
+pub mod mass;
 
 /// Name of this crate, used to check that the workspace builds.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");

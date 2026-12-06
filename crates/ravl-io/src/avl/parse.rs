@@ -3,7 +3,9 @@
 use crate::lexer::{LexError, Line, significant_lines};
 
 use super::model::fortran_count;
-use super::{AvlFile, Header, Section, SpanSpacing, Surface, VortexCore, Warning};
+use super::{
+    Airfoil, AirfoilSpec, AvlFile, Header, Section, SpanSpacing, Surface, VortexCore, Warning,
+};
 
 /// Cursor over the significant lines of a file.
 #[derive(Debug)]
@@ -242,7 +244,47 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                         n_span: fortran_count(r[5]),
                         s_space: r[6],
                     }),
+                    airfoil: None,
                 });
+            }
+            k @ ("NACA" | "AIRF" | "AFIL") => {
+                let Some(sec) = active_section(&mut surfaces, active) else {
+                    misplaced(&mut warnings, "no active section for this airfoil");
+                    continue;
+                };
+                let x_range = airfoil_range(&line);
+                let shape = match k {
+                    "NACA" => Airfoil::Naca(integer_field(&lines.next_or("a NACA number")?, 0)?),
+                    "AIRF" => {
+                        // Coordinate pairs until a line that isn't one; that line is
+                        // then read as the next keyword.
+                        let mut points = Vec::new();
+                        while let Some(l) = lines.peek() {
+                            match l.getflt(2) {
+                                Ok(v) if v.len() == 2 => {
+                                    points.push([v[0], v[1]]);
+                                    lines.advance();
+                                }
+                                _ => break,
+                            }
+                        }
+                        Airfoil::Coordinates(points)
+                    }
+                    _ => {
+                        let l = lines.next_or("an airfoil file name")?;
+                        match file_name(l.text) {
+                            Some(name) => Airfoil::File(name),
+                            None => {
+                                warnings.push(Warning {
+                                    line: l.number,
+                                    message: format!("bad quotes in file name: {}", l.text),
+                                });
+                                continue;
+                            }
+                        }
+                    }
+                };
+                sec.airfoil = Some(AirfoilSpec { shape, x_range });
             }
             _ => warnings.push(Warning {
                 line: line.number,
@@ -256,6 +298,47 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
         surfaces,
         warnings,
     })
+}
+
+/// The last section of the active surface, if there is one.
+fn active_section(surfaces: &mut [Surface], active: Active) -> Option<&mut Section> {
+    match active {
+        Active::Surface(i) => surfaces[i].sections.last_mut(),
+        Active::None => None,
+    }
+}
+
+/// Optional `X1 X2` range after an airfoil keyword. Like AVL, a range that can't be
+/// read is silently treated as "no range".
+// Ported from AVL 3.52 ainput.f: INPUT (IB = INDEX(LINE,' ') ... GETFLT)
+fn airfoil_range(line: &Line<'_>) -> Option<[f64; 2]> {
+    let n = line.text.len();
+    let ib = line.text.find(' ')? + 1; // AVL's 1-based position of the first blank
+    if ib + 2 >= n {
+        return None;
+    }
+    let rest = Line {
+        number: line.number,
+        text: &line.text[ib - 1..],
+        column: line.column + ib - 1,
+    };
+    match rest.getflt(2) {
+        Ok(v) if v.len() == 2 => Some([v[0], v[1]]),
+        _ => None,
+    }
+}
+
+/// A file name, optionally in double quotes (so it may contain blanks).
+/// `None` for an empty or unclosed quoted name.
+fn file_name(text: &str) -> Option<String> {
+    match text.find('"') {
+        Some(q1) => {
+            let rest = &text[q1 + 1..];
+            let q2 = rest.find('"')?;
+            (q2 > 0).then(|| rest[..q2].trim().to_string())
+        }
+        None => Some(text.trim().to_string()),
+    }
 }
 
 fn missing(line: &Line<'_>, need: usize, got: usize) -> LexError {
@@ -467,6 +550,90 @@ mod tests {
         assert_eq!(counts, [2, 2, 2]);
         let tip = &f.surfaces[0].sections[1];
         assert_eq!(tip.xle[1], 5.0);
+    }
+
+    const AIRF: &str = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n4 1\n\
+        SECTION\n0 0 0 1 0\nNACA\n0012\n\
+        SECTION\n0 1 0 1 0\nAIRFOIL 0.1 0.9\n1.0 0.0\n0.5 0.05\n0.0 0.0\n0.5 -0.05\n1.0 0.0\n\
+        SECTION\n0 2 0 1 0\nAFILE\nsd7037.dat\n\
+        SECTION\n0 3 0 1 0\nAFILE 0 0.8\n\"my foil.dat\" ! comment\nNACA\n2412\n";
+
+    #[test]
+    fn parses_airfoils() {
+        let f = parse_avl(AIRF).unwrap();
+        let s = &f.surfaces[0].sections;
+        assert_eq!(s[0].airfoil.as_ref().unwrap().shape, Airfoil::Naca(12));
+        let a1 = s[1].airfoil.as_ref().unwrap();
+        assert_eq!(a1.x_range, Some([0.1, 0.9]));
+        match &a1.shape {
+            Airfoil::Coordinates(p) => {
+                assert_eq!(p.len(), 5);
+                assert_eq!(p[1], [0.5, 0.05]);
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(
+            s[2].airfoil.as_ref().unwrap().shape,
+            Airfoil::File("sd7037.dat".into())
+        );
+        // The later NACA replaces the AFILE, as in AVL; the range stays with its keyword.
+        let a3 = s[3].airfoil.as_ref().unwrap();
+        assert_eq!(a3.shape, Airfoil::Naca(2412));
+        assert_eq!(a3.x_range, None);
+        assert!(f.warnings.is_empty(), "{:?}", f.warnings);
+    }
+
+    #[test]
+    fn inline_airfoil_ends_at_next_keyword() {
+        // The SECTION after the coordinates must still be read.
+        let f = parse_avl(AIRF).unwrap();
+        assert_eq!(f.surfaces[0].sections.len(), 4);
+    }
+
+    #[test]
+    fn quoted_file_names() {
+        assert_eq!(file_name("\"my foil.dat\""), Some("my foil.dat".into()));
+        assert_eq!(file_name("  plain.dat "), Some("plain.dat".into()));
+        assert_eq!(file_name("\"\""), None);
+        assert_eq!(file_name("\"open.dat"), None);
+    }
+
+    #[test]
+    fn airfoil_range_rules() {
+        let l = |t| Line {
+            number: 1,
+            text: t,
+            column: 1,
+        };
+        assert_eq!(airfoil_range(&l("AFILE")), None);
+        assert_eq!(airfoil_range(&l("AFILE 0.1 0.9")), Some([0.1, 0.9]));
+        assert_eq!(airfoil_range(&l("AFILE 0.1")), None);
+        assert_eq!(airfoil_range(&l("AFILE x y")), None);
+        // AVL ignores a range when the blank is within the last two characters.
+        assert_eq!(airfoil_range(&l("NACA 1")), None);
+    }
+
+    #[test]
+    fn airfoil_before_any_section_is_misplaced() {
+        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n4 1\nNACA\n0012\n";
+        let f = parse_avl(src).unwrap();
+        assert!(f.warnings[0].message.contains("misplaced"));
+    }
+
+    #[test]
+    fn parses_b737_airfoil_files() {
+        let f = parse_avl(&sample("b737.avl")).unwrap();
+        let files: Vec<_> = f
+            .surfaces
+            .iter()
+            .flat_map(|s| &s.sections)
+            .filter_map(|s| match &s.airfoil.as_ref()?.shape {
+                Airfoil::File(n) => Some(n.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(files.len(), 7);
+        assert!(files.iter().all(|f| *f == "a1.dat"), "{files:?}");
     }
 
     #[test]

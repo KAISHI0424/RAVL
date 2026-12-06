@@ -1,7 +1,8 @@
-//! T183, T184: the geometry dumps (`tools/geomdump`) of `vanilla` and
-//! `b737`, made by AVL's own INPUT and ENCALC, are consistent with AVL's log
-//! and with the probes that ran AVL's INPUT on the same files independently
-//! (`strips_input`, `vortex_input`, `encalc_input`, `control_input`): the
+//! T183, T184, T299: the geometry dumps (`tools/geomdump`) of `vanilla`,
+//! `b737`, `bd` and `supra`, made by AVL's own INPUT and ENCALC, are
+//! consistent with AVL's log and with the probes that ran AVL's INPUT on the
+//! same files independently (`strips_input`, `vortex_input`, `encalc_input`,
+//! `control_input`, `input_bodies`): the
 //! same counts, a surface table that covers every strip and vortex once, and
 //! every value the probes print equal to the dump's, character for
 //! character.
@@ -95,6 +96,49 @@ fn check_case(case: &str, expect: (usize, usize, usize, usize)) {
 
     check_surfaces_and_strips(case, &dump, &c);
     check_vortices(case, &dump, &c);
+    check_bodies(case, &dump, f[4], f[5]);
+}
+
+/// BODY and NODE rows: numbered in order, node ranges in order, and every
+/// row equal to the `input_bodies` probe's (a separate run of AVL's INPUT),
+/// text for text.
+fn check_bodies(case: &str, dump: &str, nbody: usize, nlnode: usize) {
+    let bodies = rows(dump, "BODY");
+    let nodes = rows(dump, "NODE");
+    assert_eq!((bodies.len(), nodes.len()), (nbody, nlnode), "{case}");
+    let mut next_l = 1;
+    for (k, b) in bodies.iter().enumerate() {
+        assert_eq!(num(b[0]), k + 1, "{case}");
+        // BODY <ib> [<name>] <LFRST> <NL> and 3 values; the name may hold
+        // blanks.
+        let n = b.len();
+        let (lfrst, nl) = (num(b[n - 5]), num(b[n - 4]));
+        assert!(lfrst >= next_l && nl >= 2, "{case}: body {}", b[0]);
+        next_l = lfrst + nl;
+        for v in &b[n - 3..] {
+            assert_es(v, &format!("{case}: body {}", b[0]));
+        }
+    }
+    assert!(next_l - 1 <= nlnode, "{case}: nodes");
+    for (k, r) in nodes.iter().enumerate() {
+        assert_eq!(num(r[0]), k + 1, "{case}");
+        assert_eq!(r.len(), 1 + 4, "{case}: node {}", r[0]);
+        for v in &r[1..] {
+            assert_es(v, &format!("{case}: node {}", r[0]));
+        }
+    }
+    if nbody == 0 {
+        return;
+    }
+    let text = read(&workspace_root().join("tests/data/probes/input_bodies.txt"));
+    let head = format!("FILE runs/{case}.avl 0 {nbody} {nlnode}\n");
+    let start = text
+        .find(&head)
+        .unwrap_or_else(|| panic!("input_bodies: no {head}"));
+    let block = &text[start + head.len()..];
+    let block = &block[..block.find("\nFILE ").unwrap_or(block.len())];
+    assert_eq!(bodies, rows(block, "BODY"), "{case}: bodies");
+    assert_eq!(nodes, rows(block, "NODE"), "{case}: nodes");
 }
 
 fn check_surfaces_and_strips(case: &str, dump: &str, c: &Counts) {
@@ -294,6 +338,16 @@ fn check_vortices(case: &str, dump: &str, c: &Counts) {
 #[test]
 fn vanilla_dump_matches_avls_log_and_the_probes() {
     check_case("vanilla", (5, 41, 294, 4));
+}
+
+#[test]
+fn bd_dump_matches_avls_log_and_the_probes() {
+    check_case("bd", (5, 83, 484, 2));
+}
+
+#[test]
+fn supra_dump_matches_avls_log_and_the_probes() {
+    check_case("supra", (7, 88, 604, 4));
 }
 
 #[test]

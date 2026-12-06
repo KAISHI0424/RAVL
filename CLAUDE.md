@@ -28,7 +28,7 @@ RAVL is a GPL-3.0 Rust port of MIT's AVL 3.52 (Drela and Youngren). Read `TASKS.
 ## Reviews
 
 - A task whose strict tests and CI pass is finished. Do not wait for Kaishi's review before moving on or adding tasks. Each task still gets its own pull request, which Kaishi can review at any time.
-- Merging into `main`: Claude does not merge its own pull requests unless Kaishi has said so. Record Kaishi's answer here.
+- Merging into `main`: Kaishi approved on 2026-12-06 that Claude merges its own pull requests into `main` once the strict tests and CI are green on all three systems. Merge in stack order, with merge commits (not squash), so stacked branches stay clean.
 
 ## Keeping the task list full
 

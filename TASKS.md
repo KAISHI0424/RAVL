@@ -12,18 +12,21 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T051 Fortran probe harness (S): unblocks the strict Fortran comparisons
-2. T031 Vector type and axis helpers (S): unblocks most of Phases 2–5
-3. T055 Shared `Warning` type (S)
-4. T056 `.mass` writer (S)
-5. T052 Property tests (S)
-6. T054 Docs build in CI (S)
-7. T111 CLI skeleton (S), then T113 `ravl mass` (S)
-8. T118 GUI window skeleton (S)
-9. T126 STL writer (S)
-10. T122 Theory docs folder (S)
-11. T062, T033, T063, T064, T032 (S): the Fortran utility routines, each against probe values
-12. T028 `.run` parser (M), then T059, T089, T060, T061
+1. T055 Shared `Warning` type (S)
+2. T056 `.mass` writer (S)
+3. T052 Property tests for the lexer and `fortran_g` (S)
+4. T072 Vortex-kernel probe data (S): unblocks the solver kernels T045 and T046
+5. T071 Freestream velocity VINFAB (S)
+6. T103 3x3 utilities (S), T076 LU wrapper on `faer` (S)
+7. T127 CDCL drag polar (S), then T133
+8. T034 NACA 4-digit generator (S), T067 geometry data types (S)
+9. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
+10. T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
+11. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
+12. T118 GUI window skeleton (S), then T131 settings
+13. T126 STL writer (S), then T129 watertight checker
+14. T122 Theory docs folder (S), then T130
+15. T035 GETCAM camber line (M), T028 `.run` parser (M), then T059, T089, T060, T061
 
 ## Phase 0: Setup and reference data
 
@@ -46,6 +49,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T052 | [auto] | S | Add `proptest` and property tests for the lexer and `fortran_g` (numbers printed by Rust parse back exactly; `G12.4` text re-parses to 4 significant digits) | T014, T027 | Property tests pass with 1,000 cases each | todo |
 | T053 | [auto] | S | Code-coverage report in CI (`cargo llvm-cov` on Ubuntu, uploaded as an artifact; no gate yet) | T005 | Report produced on the PR | todo |
 | T054 | [auto] | S | Build the docs in CI with warnings as errors (`RUSTDOCFLAGS=-D warnings cargo doc --workspace --no-deps`) | T005 | CI job green | todo |
+| T128 | [auto] | S | Dependency licence and advisory check in CI with `cargo deny` (every dependency licence compatible with GPL-3.0, no known security advisories) | T005 | CI job green; `cargo deny check licenses` fails on a scratch crate that adds a GPL-incompatible dependency | todo |
 
 ## Phase 1: Reading input files
 
@@ -125,7 +129,8 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T082 | [auto] | S | Induced velocities at the bound vortices (VELSUM) | T081 | Matches the dump | todo |
 | T083 | [auto] | M | Strip and surface forces (SFFORC, part 1: forces) | T082 | Matches AVL's FS output for `vanilla` | todo |
 | T084 | [auto] | M | SFFORC part 2: moments, strip cl/cd/cm and spanwise loading | T083 | Matches AVL's FS output for `vanilla` and `plane` | todo |
-| T085 | [auto] | S | Profile drag per strip from CD(CL) polars (`cdcl.f`) | T083, T020 | Matches AVL for `testcdcl-section` and `testcdcl_surface` | todo |
+| T085 | [auto] | S | Profile drag per strip from CD(CL) polars (`cdcl.f`) | T083, T020, T127 | Matches AVL for `testcdcl-section` and `testcdcl_surface` | todo |
+| T127 | [auto] | S | Port `cdcl.f` CDCL (the 4-piece CD(CL) polar and its slope dCD/dCL) | T051 | Bit-identical to a Fortran probe on 200+ CL values over the polars of every sample with `CDCL`, including CL exactly at the 3 break points, beyond both stall points, and degenerate polars (equal CL values, zero drag) | todo |
 | T086 | [auto] | M | Body forces (BDFORC) | T075, T082 | Matches AVL's FB output for `bd` | todo |
 | T087 | [auto] | M | Trefftz-plane induced drag (`atpforc.f` TPFORC, PGMAT) | T081 | CDi matches AVL for `vanilla` and `ellip` | todo |
 | T088 | [auto] | S | Total forces and stability-axis moments (AERO) | T084, T085, T086, T087 | Matches FT totals for `vanilla` | todo |
@@ -173,6 +178,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T115 | [auto] | S | `--json` output for `ravl run` | T114 | JSON schema snapshot test | todo |
 | T116 | [auto] | S | `ravl modes`: eigenvalues and the mode table | T111, T108 | Snapshot test for `plane` | todo |
 | T117 | [auto] | S | Release workflow: build Windows, macOS and Linux binaries on a version tag and attach them to a GitHub Release | T005 | Workflow passes on a test tag in a dry run | todo |
+| T132 | [auto] | S | Shell completions and a man page for `ravl` (`clap_complete`, `clap_mangen`), built by a `cargo xtask`-style binary | T111 | Generated files for bash, zsh, fish and PowerShell are non-empty and list every subcommand; man page snapshot test | todo |
 
 ## Phase 7: GUI to v1.0
 
@@ -182,6 +188,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T119 | [auto] | S | Open an `.avl` file in the app and list its surfaces and sections in a side panel | T118, T060 | App-state tests | todo |
 | T120 | [auto] | M | 3D viewport (`wgpu` through `eframe`) drawing section leading and trailing edges, with orbit and zoom | T119, T037 | Screenshot test in CI | todo |
 | T121 | [auto] | S | Reload the file automatically when it changes on disk (`notify`) | T119 | Test with a temporary file | todo |
+| T131 | [auto] | S | App settings kept between runs (window size, recent files, dark or light theme) with `eframe` storage | T118 | Unit test: settings save and load round trip; missing or corrupt settings fall back to defaults | todo |
 
 ## Phase 8b: Theory cross-check
 
@@ -189,6 +196,8 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 |---|---|---|---|---|---|---|
 | T122 | [auto] | S | `docs/theory/` folder with a page template and the first page: input files and units | – | Page renders; links checked | todo |
 | T123 | [auto] | S | Elliptic-wing test geometry generator (elliptic chord, any aspect ratio) for analytic checks | T029 | Generated files parse; area and span exact | todo |
+| T130 | [auto] | S | Theory page: the horseshoe vortex and the Biot-Savart law as AVL uses them (VORVELC, finite core, Prandtl-Glauert), with references | T122 | Page builds; every formula names its Fortran routine and line | todo |
+| T133 | [auto] | S | Theory page: the CD(CL) drag polar of `cdcl.f` with a plot of every sample polar | T122, T127 | Page builds; plotted points come from the ported function | todo |
 
 ## Phase 9: Bridge to CFD and FEM (STL export)
 
@@ -197,6 +206,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T124 | [auto] | S | Closed airfoil section outline (sharp or blunt trailing edge) ready for lofting | T036 | Unit tests: closed, counter-clockwise, no duplicate points | todo |
 | T125 | [auto] | M | Lofted watertight triangle mesh of one wing surface with closed tips | T124, T069, T037 | Mesh is closed and manifold; volume matches the analytic value for a rectangular NACA 0012 wing | todo |
 | T126 | [auto] | S | Binary and ASCII STL writer with named solids (patches) | T003 | Round trip with a small reader; file sizes exact | todo |
+| T129 | [auto] | S | Watertight-mesh checker for STL output: every edge shared by exactly two triangles in opposite directions, no zero-area triangles, outward normals (positive enclosed volume) | T126 | Passes for a closed cube and a sphere; fails with the exact reason for a cube with a missing face, a flipped face and a duplicated triangle | todo |
 
 ## Things only Kaishi can provide
 

@@ -1,0 +1,13 @@
+# T229: printf "LOAD c02_ascii.avl\nMASS <name>.mass\nQUIT\n" | avl in mass-blanks/. Each line: <name> then the line numbers AVL reported as "* Bad data line N ignored". <name>.summary holds AVL's mass summary bytes (between "Mass distribution read ..." and the dashes).
+b01_tabs
+b02_nbsp_between 4
+b03_nbsp_lead 4
+b04_nbsp_trail 4
+b05_nel 4
+b06_label_nbsp
+b07_unit_tab
+b08_unit_nbsp 2
+b09_eq_tab
+b10_ref
+b11_formfeed 4
+b12_vtab 4

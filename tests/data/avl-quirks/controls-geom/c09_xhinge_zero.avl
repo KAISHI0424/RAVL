@@ -1,0 +1,16 @@
+hinge at the leading edge
+0.0
+0 0 0.0
+10.0 1.0 10.0
+0.0 0.0 0.0
+SURFACE
+Wing
+8 1.0 4 1.0
+SECTION
+0 0 0 1 0
+CONTROL
+all 1 0 0 0 0 1
+SECTION
+0.1 2 0 1 0
+CONTROL
+all 1 0 0 0 0 1

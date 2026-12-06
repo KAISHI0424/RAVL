@@ -31,7 +31,7 @@ fn pod(len: f64, t: f64, c: f64, n: usize) -> Camber {
 #[derive(Debug, Clone)]
 struct Spec {
     name: String,
-    n_body: usize,
+    n_body: i32,
     b_space: f64,
     scale: [f64; 3],
     translate: [f64; 3],
@@ -62,7 +62,15 @@ fn spec() -> impl Strategy<Value = Spec> {
     ];
     (
         "[a-zA-Z ]{0,45}",
-        prop_oneof![Just(0usize), Just(1), Just(101), Just(102), 2usize..130],
+        prop_oneof![
+            Just(-5i32),
+            Just(-1),
+            Just(0),
+            Just(1),
+            Just(101),
+            Just(102),
+            2i32..130
+        ],
         -3.0f64..3.0,
         scale,
         translate,
@@ -118,18 +126,19 @@ fn check(specs: &[Spec]) -> Result<(), TestCaseError> {
     let mut capped = Vec::new();
     for (s, t) in specs.iter().zip(&threads) {
         let b = &lay.bodies[k];
-        let n = s.n_body.min(BODY_NODE_LIMIT);
+        let asked = usize::try_from(s.n_body).unwrap_or(0);
+        let n = asked.min(BODY_NODE_LIMIT);
         prop_assert_eq!(&b.name, &s.name);
         prop_assert_eq!((b.first_node, b.n_nodes), (slot, n));
-        if s.n_body > BODY_NODE_LIMIT {
-            capped.push((k, s.n_body));
+        if asked > BODY_NODE_LIMIT {
+            capped.push((k, asked));
         }
         let nodes = &lay.nodes[slot..slot + n];
         // The body's own nodes: MAKEBODY's, or the TRANSLATE point with
         // radius 0 for a body without a shape.
         match t {
             Some(t) => {
-                let made = body_nodes(t, s.n_body, s.b_space, s.scale, s.translate);
+                let made = body_nodes(t, asked, s.b_space, s.scale, s.translate);
                 prop_assert_eq!(made.nodes.len(), n);
                 for (a, m) in nodes.iter().zip(&made.nodes) {
                     prop_assert!(same_node(a, m), "{a:?} vs {m:?}");
@@ -176,9 +185,18 @@ fn check(specs: &[Spec]) -> Result<(), TestCaseError> {
             }
             slot += n;
             // The stray node: the image's first node mirrored back, when
-            // the body has nodes.
+            // the body has nodes; for Nbody 0 the empty slot mirrored in
+            // place, (0, 2 ydupl, 0); none for a negative Nbody (T259).
             if n > 0 {
                 prop_assert!(same_node(&lay.nodes[slot], &mirror(&img_nodes[0])));
+                slot += 1;
+            } else if s.n_body == 0 {
+                let zero = BodyNode {
+                    point: Vec3::ZERO,
+                    radius: 0.0,
+                };
+                prop_assert!(same_node(&lay.nodes[slot], &mirror(&zero)));
+                prop_assert_eq!(lay.nodes[slot].point.y.to_bits(), (2.0 * yd).to_bits());
                 slot += 1;
             }
             k += 1;
@@ -236,6 +254,18 @@ fn edge_cases() {
             s.n_body = 1;
             s.y_duplicate = Some(1.0);
         })],
+        vec![
+            with(&|s| {
+                s.n_body = -1;
+                s.y_duplicate = Some(1.0);
+            }),
+            with(&|s| {
+                s.n_body = 0;
+                s.y_duplicate = Some(0.0);
+                s.shape = None;
+            }),
+            with(&|s| s.n_body = -7),
+        ],
         vec![with(&|s| s.n_body = 101), with(&|s| s.n_body = 102)],
         vec![
             with(&|s| {

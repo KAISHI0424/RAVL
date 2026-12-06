@@ -2,6 +2,7 @@
 
 use crate::Vec3;
 use crate::spacing::spacer;
+use ravl_io::avl::SPAN_VORTEX_LIMIT;
 
 /// Arc length of each section's leading edge along the surface's trace in
 /// the y-z plane, from the first section (`YZLEN`). x does not enter.
@@ -52,36 +53,97 @@ pub struct SpanNodes {
 /// If `nspans` or `sspaces` is shorter than `yzlen` minus one.
 // Ported from AVL 3.52 amake.f: MAKESURF (lines 112-150, NVS1 = 0)
 pub fn span_nodes_by_section(yzlen: &[f64], nspans: &[usize], sspaces: &[f64]) -> SpanNodes {
+    by_section(yzlen, nspans, sspaces, false)
+}
+
+/// [`span_nodes_by_section`] in separate arrays, or (`overlap`) in AVL's
+/// overlapping ones ([`NodeArrays`]).
+pub(crate) fn by_section(
+    yzlen: &[f64],
+    nspans: &[usize],
+    sspaces: &[f64],
+    overlap: bool,
+) -> SpanNodes {
     let nsec = yzlen.len();
-    let mut edges = Vec::new();
-    let mut control_points = Vec::new();
     let mut section_edge = Vec::with_capacity(nsec);
     if nsec == 0 {
         return SpanNodes {
-            edges,
-            control_points,
+            edges: Vec::new(),
+            control_points: Vec::new(),
             section_edge,
         };
     }
-    edges.push(yzlen[0]);
+    let total: usize = nspans[..nsec - 1].iter().sum();
+    let mut y = NodeArrays::new(total, overlap);
+    *y.ypt(0) = yzlen[0];
     section_edge.push(0);
+    let mut nvs = 0;
     for isec in 0..nsec - 1 {
         let dyzlen = yzlen[isec + 1] - yzlen[isec];
         let nvint = nspans[isec];
-        let base = edges[edges.len() - 1];
         if nvint > 0 {
             let fspace = spacer(2 * nvint + 1, sspaces[isec]);
             for n in 1..=nvint {
-                control_points.push(base + dyzlen * fspace[2 * n - 1]);
-                edges.push(base + dyzlen * fspace[2 * n]);
+                let ivs = nvs + n;
+                let base = *y.ypt(nvs);
+                *y.ycp(ivs - 1) = base + dyzlen * fspace[2 * n - 1];
+                let base = *y.ypt(nvs);
+                *y.ypt(ivs) = base + dyzlen * fspace[2 * n];
             }
         }
-        section_edge.push(edges.len() - 1);
+        nvs += nvint;
+        section_edge.push(nvs);
     }
     SpanNodes {
-        edges,
-        control_points,
+        edges: y.edges(),
+        control_points: y.control_points(),
         section_edge,
+    }
+}
+
+/// AVL's `KSMAX`, the size of `MAKESURF`'s `YPT` and `YCP` arrays.
+const KSMAX: usize = SPAN_VORTEX_LIMIT as usize;
+
+/// `MAKESURF`'s local arrays `YPT(KSMAX)` (edges) and `YCP(KSMAX)` (control
+/// points), in one buffer as gfortran lays them out: `YCP` right after
+/// `YPT`. A surface with exactly `KSMAX` = 500 strips writes its last edge
+/// to `YPT(501)`, which is `YCP(1)`: AVL's first control point then sits at
+/// the tip (found in T221 on `kcmax/s04`, `s05` and `nspan-sum/n01`; AVL
+/// stops or caps before more strips). Indices here are 0-based.
+///
+/// Without `overlap` the two arrays are apart (as in the probes that copy
+/// AVL's lines into arrays of their own).
+struct NodeArrays {
+    buf: Vec<f64>,
+    n: usize,
+    /// Offset of `YCP(1)` in `buf`.
+    ycp: usize,
+}
+
+impl NodeArrays {
+    fn new(n: usize, overlap: bool) -> Self {
+        let ycp = if overlap { KSMAX } else { n + 1 };
+        NodeArrays {
+            buf: vec![0.0; (ycp + n).max(n + 1)],
+            n,
+            ycp,
+        }
+    }
+
+    fn ypt(&mut self, i: usize) -> &mut f64 {
+        &mut self.buf[i]
+    }
+
+    fn ycp(&mut self, i: usize) -> &mut f64 {
+        &mut self.buf[self.ycp + i]
+    }
+
+    fn edges(&self) -> Vec<f64> {
+        self.buf[..=self.n].to_vec()
+    }
+
+    fn control_points(&self) -> Vec<f64> {
+        self.buf[self.ycp..self.ycp + self.n].to_vec()
     }
 }
 
@@ -124,10 +186,20 @@ pub fn span_nodes_uniform(
     nvs: i32,
     sspace: f64,
 ) -> Result<SpanNodes, SpanSpacingStop> {
+    uniform(yzlen, nvs, sspace, false)
+}
+
+/// [`span_nodes_uniform`] in separate arrays, or (`overlap`) in AVL's
+/// overlapping ones ([`NodeArrays`]).
+pub(crate) fn uniform(
+    yzlen: &[f64],
+    nvs: i32,
+    sspace: f64,
+    overlap: bool,
+) -> Result<SpanNodes, SpanSpacingStop> {
     let nsec = yzlen.len();
     let n = usize::try_from(nvs).unwrap_or(0);
-    let mut ypt = vec![0.0; n + 1];
-    let mut ycp = vec![0.0; n];
+    let mut y = NodeArrays::new(n, overlap);
     if nsec == 0 {
         return Ok(SpanNodes {
             edges: Vec::new(),
@@ -136,12 +208,12 @@ pub fn span_nodes_uniform(
         });
     }
     let (y0, span) = (yzlen[0], yzlen[nsec - 1] - yzlen[0]);
-    ypt[0] = y0;
+    *y.ypt(0) = y0;
     if n > 0 {
         let fspace = spacer(2 * n + 1, sspace);
         for ivs in 1..=n {
-            ycp[ivs - 1] = y0 + span * fspace[2 * ivs - 1];
-            ypt[ivs] = y0 + span * fspace[2 * ivs];
+            *y.ycp(ivs - 1) = y0 + span * fspace[2 * ivs - 1];
+            *y.ypt(ivs) = y0 + span * fspace[2 * ivs];
         }
     }
     // IPTLOC, 1-based as in AVL; NPT = NVS + 1 may be 0 or negative.
@@ -150,7 +222,7 @@ pub fn span_nodes_uniform(
     for isec in 1..nsec.saturating_sub(1) {
         let mut yptloc = 1.0e9;
         for ipt in 1..=npt.max(0) as usize {
-            let yptdel = (yzlen[isec] - ypt[ipt - 1]).abs();
+            let yptdel = (yzlen[isec] - *y.ypt(ipt - 1)).abs();
             if yptdel < yptloc {
                 yptloc = yptdel;
                 iptloc[isec] = ipt as i64;
@@ -169,20 +241,23 @@ pub fn span_nodes_uniform(
             // Both are edges 1..=NPT here: interior ones from the search,
             // the ends 1 and NPT >= 2 (a smaller NPT has stopped above).
             let (i1, i2) = (ipt1 as usize - 1, ipt2 as usize - 1);
-            let ypt1 = ypt[i1];
+            let ypt1 = *y.ypt(i1);
+            let ypt2 = *y.ypt(i2);
             let (base, yscale) = if left {
                 (
                     yzlen[isec - 1],
-                    (yzlen[isec] - yzlen[isec - 1]) / (ypt[i2] - ypt[i1]),
+                    (yzlen[isec] - yzlen[isec - 1]) / (ypt2 - ypt1),
                 )
             } else {
-                (yzlen[isec], (ypt[i2] - yzlen[isec]) / (ypt[i2] - ypt[i1]))
+                (yzlen[isec], (ypt2 - yzlen[isec]) / (ypt2 - ypt1))
             };
-            for y in &mut ypt[i1..i2] {
-                *y = base + yscale * (*y - ypt1);
+            for i in i1..i2 {
+                let v = y.ypt(i);
+                *v = base + yscale * (*v - ypt1);
             }
-            for y in &mut ycp[i1..i2] {
-                *y = base + yscale * (*y - ypt1);
+            for i in i1..i2 {
+                let v = y.ycp(i);
+                *v = base + yscale * (*v - ypt1);
             }
         }
     }
@@ -191,8 +266,8 @@ pub fn span_nodes_uniform(
         .map(|&i| usize::try_from(i - 1).unwrap_or(0))
         .collect();
     Ok(SpanNodes {
-        edges: ypt,
-        control_points: ycp,
+        edges: y.edges(),
+        control_points: y.control_points(),
         section_edge,
     })
 }

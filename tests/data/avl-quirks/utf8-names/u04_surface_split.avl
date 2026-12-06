@@ -1,0 +1,19 @@
+T
+#Mach
+0.0
+#IYsym IZsym Zsym
+0 0 0.0
+#Sref Cref Bref
+1.0 1.0 1.0
+#Xref Yref Zref
+0 0 0
+SURFACE
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaé
+4 1.0 4 1.0
+SECTION
+0 0 0 1 0
+SECTION
+0 1 0 1 0
+BODY
+Pod
+10 1.0

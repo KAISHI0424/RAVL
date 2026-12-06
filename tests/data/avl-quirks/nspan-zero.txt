@@ -1,0 +1,68 @@
+# AVL 3.52 'LOAD <name>.avl', OPER, X, FS, in nspan-zero/ (T224): '<name> strips N' as AVL printed it after LOAD (YDUPLICATE images included), then one '<name> strip <j> <Xle> <Yle> <Zle> <Chord>' row per strip of AVL's FS table, verbatim numbers.
+z01_first strips 4
+z01_first strip 1 0.0000 1.1464 0.0000 1.0000
+z01_first strip 2 0.0000 1.8536 0.0000 1.0000
+z01_first strip 3 0.0000 2.1464 0.0000 1.0000
+z01_first strip 4 0.0000 2.8536 0.0000 1.0000
+z02_middle strips 4
+z02_middle strip 1 0.0000 0.2500 0.0000 1.0000
+z02_middle strip 2 0.0000 0.7500 0.0000 1.0000
+z02_middle strip 3 0.0000 2.2500 0.0000 1.0000
+z02_middle strip 4 0.0000 2.7500 0.0000 1.0000
+z03_last strips 5
+z03_last strip 1 0.0250 0.2500 0.0000 1.0000
+z03_last strip 2 0.0750 0.7500 0.0000 1.0000
+z03_last strip 3 0.1067 1.0670 0.0000 1.0000
+z03_last strip 4 0.1500 1.5000 0.0000 1.0000
+z03_last strip 5 0.1933 1.9330 0.0000 1.0000
+z04_all strips 0
+z05_no_nspan_given strips 5
+z05_no_nspan_given strip 1 0.0000 0.0670 0.0000 1.0000
+z05_no_nspan_given strip 2 0.0000 0.5000 0.0000 1.0000
+z05_no_nspan_given strip 3 0.0000 0.9330 0.0000 1.0000
+z05_no_nspan_given strip 4 0.0000 2.1464 0.0000 1.0000
+z05_no_nspan_given strip 5 0.0000 2.8536 0.0000 1.0000
+z06_zero_length strips 4
+z06_zero_length strip 1 0.1250 0.2500 0.0000 0.9250
+z06_zero_length strip 2 0.3750 0.7500 0.0000 0.7750
+z06_zero_length strip 3 0.6500 1.5000 0.0000 0.5750
+z06_zero_length strip 4 0.7500 2.5000 0.0000 0.5250
+z07_surface_nspan strips 6
+z07_surface_nspan strip 1 0.0000 0.0681 0.0000 1.0000
+z07_surface_nspan strip 2 0.0000 0.5858 0.0000 1.0000
+z07_surface_nspan strip 3 0.0000 1.3216 0.0000 1.0000
+z07_surface_nspan strip 4 0.0000 2.0118 0.0000 1.0000
+z07_surface_nspan strip 5 0.0000 2.6095 0.0000 1.0000
+z07_surface_nspan strip 6 0.0000 2.9546 0.0000 1.0000
+z08_surface_nspan_zero strips 2
+z08_surface_nspan_zero strip 1 0.0000 0.2500 0.0000 1.0000
+z08_surface_nspan_zero strip 2 0.0000 0.7500 0.0000 1.0000
+z09_dihedral strips 2
+z09_dihedral strip 1 0.0000 0.2500 0.1250 1.0000
+z09_dihedral strip 2 0.0000 0.7500 0.3750 1.0000
+z10_vertical strips 3
+z10_vertical strip 1 0.5500 0.0000 1.1667 0.5667
+z10_vertical strip 2 0.6500 0.0000 1.5000 0.5000
+z10_vertical strip 3 0.7500 0.0000 1.8333 0.4333
+z11_ydup strips 4
+z11_ydup strip 1 0.0000 0.6250 0.0000 1.0000
+z11_ydup strip 2 0.0000 0.8750 0.0000 1.0000
+z11_ydup strip 3 0.0000 -0.6250 0.0000 1.0000
+z11_ydup strip 4 0.0000 -0.8750 0.0000 1.0000
+z12_scaled strips 2
+z12_scaled strip 1 0.0000 1.6250 0.0000 1.0000
+z12_scaled strip 2 0.0000 2.8750 0.0000 1.0000
+z13_scale_zero strips 2
+z13_scale_zero strip 1 0.0000 0.0000 0.0000 1.0000
+z13_scale_zero strip 2 0.0000 0.0000 0.0000 1.0000
+z14_two_surfaces strips 6
+z14_two_surfaces strip 1 0.0000 0.2500 0.0000 1.0000
+z14_two_surfaces strip 2 0.0000 0.7500 0.0000 1.0000
+z14_two_surfaces strip 3 0.0000 1.2500 0.0000 1.0000
+z14_two_surfaces strip 4 0.0000 1.7500 0.0000 1.0000
+z14_two_surfaces strip 5 4.0000 1.1250 0.0000 0.4750
+z14_two_surfaces strip 6 4.0000 1.3750 0.0000 0.4250
+z15_fraction strips 3
+z15_fraction strip 1 0.0000 1.5000 0.0000 1.0000
+z15_fraction strip 2 0.0000 2.2500 0.0000 1.0000
+z15_fraction strip 3 0.0000 2.7500 0.0000 1.0000

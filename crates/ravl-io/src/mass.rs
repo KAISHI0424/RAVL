@@ -29,7 +29,9 @@ use crate::Warning;
 use crate::lexer::{Line, parse_numbers};
 
 mod properties;
+mod write;
 pub use properties::{DerivedUnits, MassProperties};
+pub use write::{WriteError, write_mass_file};
 
 /// Number of columns in the mass table (and in `*` and `+` lines).
 pub const MASS_COLUMNS: usize = 10;
@@ -204,6 +206,14 @@ fn parameter<'a>(file: &'a mut MassFile, key: &str) -> Option<&'a mut Quantity> 
     } else {
         None
     }
+}
+
+/// True if AVL reads a line whose text before the `=` is `key` as a parameter
+/// line (see [`parameter`]).
+fn names_parameter(key: &str) -> bool {
+    ["Lunit", "Munit", "Tunit", "g", "rho"]
+        .iter()
+        .any(|n| key.contains(n))
 }
 
 /// Parse the text after `=`: the first blank-delimited word is the number (read

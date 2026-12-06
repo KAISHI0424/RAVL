@@ -227,7 +227,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `CDCL` | subroutine | 21 | | todo |  |
+| `CDCL` | subroutine | 21 | `ravl_aero::cdcl::cdcl` | ported | Returns `Err(PolarOrderError)` where AVL prints its message and returns zeros. Keeps AVL's slope jump at the stall joins |
 
 ### `getvm.f`: Strip shear and moment (VM)
 

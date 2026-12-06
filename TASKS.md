@@ -135,7 +135,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T083 | [auto] | M | Strip and surface forces (SFFORC, part 1: forces) | T082 | Matches AVL's FS output for `vanilla` | todo |
 | T084 | [auto] | M | SFFORC part 2: moments, strip cl/cd/cm and spanwise loading | T083 | Matches AVL's FS output for `vanilla` and `plane` | todo |
 | T085 | [auto] | S | Profile drag per strip from CD(CL) polars (`cdcl.f`) | T083, T020, T127 | Matches AVL for `testcdcl-section` and `testcdcl_surface` | todo |
-| T127 | [auto] | S | Port `cdcl.f` CDCL (the 4-piece CD(CL) polar and its slope dCD/dCL) | T051 | Bit-identical to a Fortran probe on 200+ CL values over the polars of every sample with `CDCL`, including CL exactly at the 3 break points, beyond both stall points, and degenerate polars (equal CL values, zero drag) | todo |
+| T127 | [auto] | S | Port `cdcl.f` CDCL (the 4-piece CD(CL) polar and its slope dCD/dCL) | T051 | Bit-identical to a Fortran probe on 200+ CL values over the polars of every sample with `CDCL`, including CL exactly at the 3 break points, beyond both stall points, and degenerate polars (equal CL values, zero drag) | done (2026-12-06, `task/T127-cdcl`; `ravl_aero::cdcl`; bit-identical on 432 probe rows; AVL's stall-join slope jump noted) |
 | T086 | [auto] | M | Body forces (BDFORC) | T075, T082 | Matches AVL's FB output for `bd` | todo |
 | T087 | [auto] | M | Trefftz-plane induced drag (`atpforc.f` TPFORC, PGMAT) | T081 | CDi matches AVL for `vanilla` and `ellip` | todo |
 | T088 | [auto] | S | Total forces and stability-axis moments (AERO) | T084, T085, T086, T087 | Matches FT totals for `vanilla` | todo |

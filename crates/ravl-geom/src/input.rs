@@ -280,7 +280,8 @@ fn stations(kind: ShapeKind) -> usize {
 /// Then the bodies are built as AVL builds them ([`body_layout`]), and each
 /// body with a `BFILE` shape that comes out with zero volume or a negative
 /// surface area gets [`zero_volume_warnings`]' or [`negative_area_warnings`]'
-/// warning.
+/// warning; each section interval left without strips gets
+/// [`empty_interval_warnings`]' warning.
 pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, LexError> {
     let mut file = parse_avl_bytes_with(
         bytes,
@@ -297,11 +298,48 @@ pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, Le
     })?;
     let mut body_warnings = zero_volume_warnings(&file, &shapes, &layout);
     body_warnings.extend(negative_area_warnings(&file, &shapes, &layout));
+    body_warnings.extend(empty_interval_warnings(&file));
     for w in body_warnings {
         let at = file.warnings.partition_point(|v| v.line <= w.line);
         file.warnings.insert(at, w);
     }
     Ok(file)
+}
+
+/// A warning for each section interval of `file` that AVL builds no strips
+/// for although its two sections are apart: with no surface `Nspanwise`
+/// (none, or 0), an interval takes its first section's `Nspan`, 0 when the
+/// section gives none, and AVL 3.52 builds no strips for 0. The surface
+/// then has a gap of that interval's width (in the y-z plane, after
+/// `SCALE` and `TRANSLATE`): no lift there, and trailing legs at both of
+/// its sides (checked against AVL's `FS` strips on the `nspan-zero`
+/// scenarios). The warning is on the interval's first `SECTION` line.
+pub fn empty_interval_warnings(file: &AvlFile) -> Vec<Warning> {
+    let mut out = Vec::new();
+    for s in &file.surfaces {
+        // A surface AVL stops on has been refused before this.
+        let Ok(nodes) = crate::strips::surface_span_nodes(s) else {
+            continue;
+        };
+        for (k, iv) in crate::placement::surface_intervals(s).iter().enumerate() {
+            if nodes.section_edge[k + 1] == nodes.section_edge[k] && iv.width > 0.0 {
+                out.push(Warning {
+                    line: s.sections[k].line,
+                    message: format!(
+                        "surface '{}' has no Nspanwise and section {} has Nspan 0: AVL 3.52 \
+                         builds no strips between sections {} and {}, leaving a gap {} wide \
+                         in the surface",
+                        s.name,
+                        k + 1,
+                        k + 1,
+                        k + 2,
+                        iv.width
+                    ),
+                });
+            }
+        }
+    }
+    out
 }
 
 /// The bodies of `file` built from a `BFILE` shape, with the line of their

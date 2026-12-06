@@ -1,0 +1,226 @@
+//! T261: the strip axes of AVL's ENCALC against AVL's own. Probe
+//! `encalc_input` runs AVL 3.52's INPUT and then ENCALC (`SAXFR` 0.25, no
+//! deflections), one process per file, on the 95 files of probe
+//! `vortex_input` and the 18 `controls-geom` files, and prints per strip
+//! `ESS`, `ENSY`, `ENSZ`, `XSREF`, `YSREF`, `ZSREF` and per vortex `ENC`,
+//! `ENV`.
+//!
+//! RAVL's `strip_axes` of each strip's vortices (`surface_vortices`, and
+//! `image_vortices` for the `YDUPLICATE` images) must match on every
+//! printed strip: bit for bit on Linux, 1e-12 (unit vectors) and 1e-10 of
+//! the surface's size (points) elsewhere; NaN where AVL prints NaN.
+
+use std::collections::BTreeMap;
+
+use ravl_geom::normals::{SAXFR, strip_axes};
+use ravl_geom::strips::{Vortex, image_vortices, surface_vortices};
+use ravl_io::avl::parse_avl_in;
+use ravl_testdata::{probe_text, workspace_root};
+
+struct Surf {
+    imags: i32,
+    jfrst: usize,
+    nj: usize,
+}
+
+#[derive(Default)]
+struct FileRun {
+    label: String,
+    name: String,
+    surfs: Vec<Surf>,
+    /// Strip j -> (IJFRST, NVSTRP, ESS, ENSY, ENSZ, SREF).
+    axes: BTreeMap<usize, (usize, usize, [f64; 8])>,
+    /// Vortex i -> ENC, ENV.
+    normals: BTreeMap<usize, [f64; 6]>,
+}
+
+fn num(s: &str) -> f64 {
+    s.parse().unwrap_or_else(|_| panic!("bad number {s}"))
+}
+
+fn runs() -> (usize, Vec<FileRun>) {
+    let text = probe_text("encalc_input").unwrap();
+    let mut tried = 0;
+    let mut out: Vec<FileRun> = Vec::new();
+    for line in text.lines() {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        let n = |k: usize| f[k].parse::<usize>().unwrap();
+        match f.first() {
+            Some(&"TRY") => tried += 1,
+            Some(&"FILE") => {
+                assert_eq!(f[2], "0", "{line}");
+                let (label, name) = f[1].split_once('/').unwrap();
+                out.push(FileRun {
+                    label: label.to_string(),
+                    name: name.to_string(),
+                    ..Default::default()
+                });
+            }
+            Some(&"SURF") => {
+                let r = out.last_mut().unwrap();
+                assert_eq!(n(1), r.surfs.len() + 1);
+                r.surfs.push(Surf {
+                    imags: f[2].parse().unwrap(),
+                    jfrst: n(3),
+                    nj: n(4),
+                });
+            }
+            Some(&"A") => {
+                let r = out.last_mut().unwrap();
+                assert_eq!(f.len(), 12, "{line}");
+                let mut v = [0.0; 8];
+                for (k, s) in f[4..12].iter().enumerate() {
+                    v[k] = num(s);
+                }
+                assert!(r.axes.insert(n(1), (n(2), n(3), v)).is_none(), "{line}");
+            }
+            Some(&"N") => {
+                let r = out.last_mut().unwrap();
+                assert_eq!(f.len(), 8, "{line}");
+                let mut v = [0.0; 6];
+                for (k, s) in f[2..8].iter().enumerate() {
+                    v[k] = num(s);
+                }
+                assert!(r.normals.insert(n(1), v).is_none(), "{line}");
+            }
+            _ => {}
+        }
+    }
+    (tried, out)
+}
+
+fn same(a: f64, b: f64, tol: f64) -> bool {
+    if a.is_nan() || b.is_nan() {
+        a.is_nan() && b.is_nan()
+    } else if cfg!(target_os = "linux") {
+        a.to_bits() == b.to_bits()
+    } else {
+        (a - b).abs() <= tol
+    }
+}
+
+fn dir_of(label: &str) -> std::path::PathBuf {
+    match label {
+        "runs" => workspace_root().join("reference/avl-3.52/runs"),
+        l => workspace_root().join("tests/data/avl-quirks").join(l),
+    }
+}
+
+/// Every surface's vortices in AVL's order: each surface from the file,
+/// then its image.
+fn all_vortices(r: &FileRun) -> Vec<Vec<Vec<Vortex>>> {
+    let dir = dir_of(&r.label);
+    let src = std::fs::read_to_string(dir.join(&r.name))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let file = parse_avl_in(&src, &dir).unwrap_or_else(|e| panic!("{}: {e}", r.name));
+    let mut real = file.surfaces.iter();
+    let mut out: Vec<Vec<Vec<Vortex>>> = Vec::new();
+    let mut ydup = None;
+    for avl in &r.surfs {
+        if avl.imags == 1 {
+            let s = real.next().unwrap();
+            ydup = s.y_duplicate;
+            out.push(surface_vortices(s).unwrap());
+        } else {
+            let prev = out.last().unwrap();
+            out.push(image_vortices(prev, ydup.take().unwrap()));
+        }
+    }
+    assert!(real.next().is_none(), "{}", r.name);
+    out
+}
+
+const NAMES: [&str; 8] = [
+    "ESSx", "ESSy", "ESSz", "ENSY", "ENSZ", "XSREF", "YSREF", "ZSREF",
+];
+
+#[test]
+fn every_strip_axis_matches_avl() {
+    let (tried, runs) = runs();
+    assert_eq!((tried, runs.len()), (126, 113));
+    let (mut compared, mut images, mut nan) = (0, 0, 0);
+    for r in &runs {
+        let vort = all_vortices(r);
+        for (avl, vs) in r.surfs.iter().zip(&vort) {
+            assert_eq!(vs.len(), avl.nj, "{}", r.name);
+            let size = r
+                .axes
+                .range(avl.jfrst..avl.jfrst + avl.nj)
+                .flat_map(|(_, v)| v.2[5..].iter())
+                .filter(|x| x.is_finite())
+                .fold(1.0f64, |m, x| m.max(x.abs()));
+            for (k, strip) in vs.iter().enumerate() {
+                let j = avl.jfrst + k;
+                let Some(&(_, nv, w)) = r.axes.get(&j) else {
+                    continue;
+                };
+                assert_eq!(nv, strip.len(), "{} strip {j}", r.name);
+                let a = strip_axes(strip, SAXFR);
+                let g = [
+                    a.ess.x, a.ess.y, a.ess.z, a.ensy, a.ensz, a.sref.x, a.sref.y, a.sref.z,
+                ];
+                for (m, (x, y)) in g.iter().zip(&w).enumerate() {
+                    let tol = if m < 5 { 1e-12 } else { 1e-10 * size };
+                    assert!(
+                        same(*x, *y, tol),
+                        "{} strip {j} {} {x:e} vs AVL {y:e}",
+                        r.name,
+                        NAMES[m]
+                    );
+                    compared += 1;
+                }
+                images += usize::from(avl.imags == -1);
+                nan += usize::from(w.iter().any(|x| x.is_nan()));
+            }
+        }
+    }
+    let printed: usize = runs.iter().map(|r| r.axes.len()).sum();
+    assert_eq!(compared, printed * 8);
+    assert!(images > 200, "{images}");
+    assert!(nan > 0, "{nan}");
+}
+
+mod props {
+    use proptest::prelude::*;
+    use ravl_geom::Vec3;
+    use ravl_geom::normals::strip_axes;
+    use ravl_geom::strips::{Strip, image_vortices, strip_vortices};
+
+    fn v3() -> impl Strategy<Value = Vec3> {
+        (-20.0f64..20.0, -20.0f64..20.0, -20.0f64..20.0).prop_map(|(x, y, z)| Vec3::new(x, y, z))
+    }
+
+    proptest! {
+        /// ESS and (0, ENSY, ENSZ) are unit vectors and perpendicular; the
+        /// reference point lies on the bound-leg middles' line; a mirror
+        /// image's axis is the mirrored axis run the other way (x and z
+        /// change sign, y stays).
+        #[test]
+        fn axes_are_orthonormal_and_mirror(
+            le1 in v3(), le2 in v3(), c1 in 0.1f64..5.0, c2 in 0.1f64..5.0,
+            n in 1i32..20, saxfr in 0.0f64..1.0, ydup in -5.0f64..5.0,
+        ) {
+            prop_assume!(((le2.y - le1.y).powi(2) + (le2.z - le1.z).powi(2)).sqrt() > 1e-3);
+            let le = (le1 + le2) * 0.5;
+            let s = Strip {
+                le1, le2, le, chord1: c1, chord2: c2, chord: 0.5 * (c1 + c2),
+                width: 1.0, tan_le: 0.0, tan_te: 0.0, ainc1: 0.0, ainc2: 0.0,
+                ainc: 0.0, section: 0, frac: 0.5,
+            };
+            let v = strip_vortices(&s, n, 1.0, 1.0);
+            let a = strip_axes(&v, saxfr);
+            prop_assert!((a.ess.length() - 1.0).abs() <= 1e-14);
+            prop_assert!((a.ensy.hypot(a.ensz) - 1.0).abs() <= 1e-14);
+            prop_assert!((a.ess.y * a.ensy + a.ess.z * a.ensz).abs() <= 1e-14);
+            prop_assert!((a.sref.y - le.y).abs() <= 1e-12 * (1.0 + le.y.abs()));
+            let img = image_vortices(&[v], ydup);
+            let b = strip_axes(&img[0], saxfr);
+            let tol = 1e-12;
+            prop_assert!((b.ess.x + a.ess.x).abs() <= tol);
+            prop_assert!((b.ess.y - a.ess.y).abs() <= tol);
+            prop_assert!((b.ess.z + a.ess.z).abs() <= tol);
+            prop_assert!((b.sref.y - (2.0 * ydup - a.sref.y)).abs() <= 1e-12 * (1.0 + a.sref.y.abs() + ydup.abs()));
+        }
+    }
+}

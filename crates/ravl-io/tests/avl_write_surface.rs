@@ -452,9 +452,7 @@ fn unwritable_surfaces_are_refused() {
     );
     // At exactly 120 bytes it is still read.
     let over = line.len() - NUMBERS_END;
-    for c in &mut s.sections[0].controls[0].hinge_axis {
-        *c = 0.5;
-    }
+    s.sections[0].controls[0].hinge_axis.fill(0.5);
     let shorter = line.len() - 3 * (format!("{x:?}").len() - 3);
     assert!(shorter <= NUMBERS_END, "{over} {shorter}");
     let name_len = 4 + NUMBERS_END - shorter;

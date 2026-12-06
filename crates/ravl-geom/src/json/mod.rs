@@ -11,13 +11,18 @@
 //! { "schema": 1, "axes": "x aft, y right, z up", "mesh": { ... } }
 //! ```
 //!
-//! JSON has no NaN or infinity: such a value is written as `null`, and
-//! [`from_json`] refuses it. A mesh from `Mesh::from_avl` holds only finite
-//! values.
+//! JSON has no NaN or infinity, yet AVL's own arrays can hold NaN (the d81
+//! sample's thickness nodes do). Such a value is written as one of the
+//! strings `"NaN"`, `"Infinity"` and `"-Infinity"` where the number would
+//! be, and read back as that float (NaN as `f64::NAN`). A document never
+//! holds `null`, and [`from_json`] refuses `null` for a number.
 
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
+
+mod nonfinite;
+use nonfinite::{De, Wrap};
 
 use crate::mesh::Mesh;
 
@@ -71,21 +76,21 @@ impl std::error::Error for JsonError {}
 
 /// The mesh as a JSON value (the document [`to_json`] writes).
 pub fn to_value(mesh: &Mesh) -> serde_json::Value {
-    serde_json::to_value(DocRef {
+    serde_json::to_value(Wrap(&DocRef {
         schema: SCHEMA,
         axes: AXES,
         mesh,
-    })
+    }))
     .expect("a mesh always serializes")
 }
 
 /// The mesh as pretty-printed JSON, ending in a newline.
 pub fn to_json(mesh: &Mesh) -> String {
-    let mut s = serde_json::to_string_pretty(&DocRef {
+    let mut s = serde_json::to_string_pretty(&Wrap(&DocRef {
         schema: SCHEMA,
         axes: AXES,
         mesh,
-    })
+    }))
     .expect("a mesh always serializes");
     s.push('\n');
     s
@@ -93,7 +98,9 @@ pub fn to_json(mesh: &Mesh) -> String {
 
 /// Read a document written by [`to_json`].
 pub fn from_json(text: &str) -> Result<Mesh, JsonError> {
-    let doc: Doc = serde_json::from_str(text).map_err(JsonError::Parse)?;
+    let mut de = serde_json::Deserializer::from_str(text);
+    let doc = Doc::deserialize(De(&mut de)).map_err(JsonError::Parse)?;
+    de.end().map_err(JsonError::Parse)?;
     if doc.schema != SCHEMA {
         return Err(JsonError::Schema(doc.schema));
     }

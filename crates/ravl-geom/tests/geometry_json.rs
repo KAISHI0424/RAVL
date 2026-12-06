@@ -10,7 +10,8 @@
 //!   sample (bit for bit on Linux): the export carries AVL's geometry, not
 //!   only RAVL's.
 //! - `from_json(to_json(mesh))` returns the same mesh bit for bit, for every
-//!   sample and for random floats (proptest).
+//!   sample and for random floats (proptest), NaN and infinities included
+//!   (written as the strings "NaN", "Infinity", "-Infinity", never `null`).
 //! - Bad documents are refused with exact messages.
 
 #![cfg(feature = "json")]
@@ -52,9 +53,10 @@ fn size(d: &GeomDump) -> f64 {
 }
 
 /// Bit-exact mesh equality: `Debug` prints every float's shortest
-/// round-trip text, so -0.0 and 0.0 differ there (unlike `==`).
+/// round-trip text, so -0.0 and 0.0 differ there (unlike `==`), and a NaN
+/// equals a NaN (unlike `==`; its payload is not compared).
 fn same_bits(a: &Mesh, b: &Mesh) -> bool {
-    a == b && format!("{a:?}") == format!("{b:?}")
+    format!("{a:?}") == format!("{b:?}")
 }
 
 struct Cmp<'a> {
@@ -272,7 +274,7 @@ fn every_sample_round_trips_bit_for_bit() {
         let m = mesh_of(&case);
         let text = to_json(&m);
         assert!(text.ends_with("}\n"), "{case}");
-        assert!(!text.contains("null"), "{case}: a non-finite value");
+        assert!(!text.contains("null"), "{case}: null in the JSON");
         let back = from_json(&text).unwrap_or_else(|e| panic!("{case}: {e}"));
         assert!(same_bits(&back, &m), "{case}");
         // Writing the read-back mesh gives the same text.
@@ -458,16 +460,67 @@ fn bad_documents_are_refused() {
 }
 
 #[test]
-fn non_finite_values_are_written_as_null_and_refused() {
+fn non_finite_values_round_trip_as_strings() {
     let mut m = mesh_of("vanilla");
     m.vortices[3].dx = f64::NAN;
     m.strips[0].chord = f64::INFINITY;
+    m.vortices[5].aft_nodes[1].z_lower = f64::NEG_INFINITY;
+    m.vortices[6].normal_control_d[2].y = -f64::NAN;
+    m.body_nodes.clear();
     let text = to_json(&m);
-    assert_eq!(text.matches("null").count(), 2);
-    let e = err(&text);
-    assert!(
-        e.starts_with("geometry JSON: invalid type: null, expected f64 at line "),
-        "{e}"
+    assert!(!text.contains("null"));
+    assert_eq!(text.matches("\"NaN\"").count(), 2);
+    assert_eq!(text.matches("\"Infinity\"").count(), 1);
+    assert_eq!(text.matches("\"-Infinity\"").count(), 1);
+    assert!(text.contains("\"dx\": \"NaN\","), "dx");
+    let back = from_json(&text).unwrap();
+    assert!(same_bits(&back, &m));
+    assert!(back.vortices[3].dx.is_nan());
+    assert_eq!(back.strips[0].chord, f64::INFINITY);
+    assert_eq!(back.vortices[5].aft_nodes[1].z_lower, f64::NEG_INFINITY);
+    assert_eq!(back.vortices[3].dx.to_bits(), f64::NAN.to_bits());
+    assert_eq!(to_json(&back).replace("-NaN", "NaN"), text);
+    // The value form carries the same strings.
+    let v = to_value(&m);
+    assert_eq!(v["mesh"]["vortices"][3]["dx"], Value::from("NaN"));
+    assert_eq!(v["mesh"]["strips"][0]["chord"], Value::from("Infinity"));
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), v);
+
+    // null, other spellings and other strings are refused where a number
+    // belongs; the strings are not numbers anywhere else.
+    let good = to_json(&Mesh::default());
+    assert!(from_json(&good).is_ok());
+    let with_dx = |x: &str| text.replacen("\"dx\": \"NaN\"", &format!("\"dx\": {x}"), 1);
+    assert!(from_json(&with_dx("\"NaN\"")).is_ok());
+    assert!(from_json(&with_dx("1e300")).is_ok());
+    assert!(from_json(&with_dx("7")).is_ok());
+    for bad in [
+        "null",
+        "\"nan\"",
+        "\"inf\"",
+        "\"+Infinity\"",
+        "\" NaN\"",
+        "\"1.5\"",
+        "true",
+        "[]",
+    ] {
+        let e = err(&with_dx(bad));
+        assert!(
+            e.contains(", expected f64 or \"NaN\", \"Infinity\", \"-Infinity\" at line "),
+            "{bad}: {e}"
+        );
+    }
+    assert_eq!(
+        err(&with_dx("null")).split(" at line").next().unwrap(),
+        "geometry JSON: invalid type: null, expected f64 or \"NaN\", \"Infinity\", \"-Infinity\""
+    );
+    assert_eq!(
+        err(&with_dx("\"nan\"")).split(" at line").next().unwrap(),
+        "geometry JSON: invalid value: string \"nan\", expected f64 or \"NaN\", \"Infinity\", \"-Infinity\""
+    );
+    assert_eq!(
+        err(r#"{"schema":"NaN","axes":"x aft, y right, z up","mesh":{}}"#),
+        "geometry JSON: invalid type: string \"NaN\", expected u32 at line 1 column 15"
     );
 }
 
@@ -483,12 +536,21 @@ fn finite() -> impl Strategy<Value = f64> {
     ]
 }
 
+fn any_float() -> impl Strategy<Value = f64> {
+    prop_oneof![
+        8 => finite(),
+        1 => Just(f64::NAN),
+        1 => Just(f64::INFINITY),
+        1 => Just(f64::NEG_INFINITY),
+    ]
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
 
-    /// Any finite floats in any field come back with the same bits.
+    /// Any floats in any field come back with the same bits (NaN as NaN).
     #[test]
-    fn floats_round_trip_bit_for_bit(xs in prop::collection::vec(finite(), 12), names in "[ -~]{0,20}") {
+    fn floats_round_trip_bit_for_bit(xs in prop::collection::vec(any_float(), 12), names in "[ -~]{0,20}") {
         let mut m = mesh_of("vanilla");
         m.surfaces[0].name = names;
         m.surfaces[1].area = xs[0];
@@ -498,7 +560,10 @@ proptest! {
         m.vortices[10].control_gain[0] = xs[9];
         m.vortices[11].normal_vortex_d[1].z = xs[10];
         m.vortices[12].aft_nodes[1].z_upper = xs[11];
-        let back = from_json(&to_json(&m)).unwrap();
+        let text = to_json(&m);
+        prop_assert!(!text.contains("null"));
+        let back = from_json(&text).unwrap();
         prop_assert!(same_bits(&back, &m));
+        prop_assert_eq!(to_json(&back), text);
     }
 }

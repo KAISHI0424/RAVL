@@ -1,0 +1,34 @@
+# AVL 3.52 'LOAD <name>.avl' result: read-error N ('** Read error on line N', loading stops), runtime-error (Fortran runtime error), stop (STOP), loaded
+r00_base loaded
+r01_mach read-error 2
+r02_mach_comment read-error 2
+r03_sym read-error 3
+r04_sym_real read-error 3
+r05_sym_short runtime-error
+r06_sref read-error 4
+r07_xref read-error 5
+r08_surface read-error 8
+r09_surface_short read-error 8
+r10_component read-error 10
+r11_component_real read-error 10
+r12_ydup read-error 12
+r13_scale read-error 14
+r14_scale_short runtime-error
+r15_translate read-error 16
+r16_angle read-error 18
+r17_cdcl_surface read-error 20
+r18_cdcl_short runtime-error
+r19_section_short read-error 22
+r20_section read-error 22
+r21_naca read-error 24
+r22_naca_real read-error 24
+r23_claf read-error 26
+r24_cdcl_section read-error 28
+r25_control stop
+r26_design read-error 32
+r27_body read-error 37
+r28_body_count read-error 37
+r29_bsec_short read-error 39
+r30_bsec read-error 39
+r31_core_short read-error 41
+r32_core read-error 41

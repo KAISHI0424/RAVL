@@ -12,8 +12,10 @@ const SPACER_PI: f64 = 3.1415926535;
 /// value reverses the sine part (points packed near 1). As in AVL, a magnitude of
 /// 4 or more falls back to the equal/cosine blend formula, extrapolated.
 ///
-/// The first point is 0. The last is 1 to within 1e-20 (AVL's truncated pi makes
-/// it not quite exact for some spacings). `n` should be at least 2: with `n = 1`
+/// The first point is 0. The last is 1 to within 1e-20 for the equal, cosine
+/// and negative sine parts, but a positive sine part (`pspace` between 1 and 3)
+/// ends at 1 - 4.5e-11 times its weight: AVL's truncated pi gives
+/// cos(pi / 2) = 4.5e-11. `n` should be at least 2: with `n = 1`
 /// AVL divides 0 by 0, and so does this function.
 // Ported from AVL 3.52 sgutil.f: SPACER
 pub fn spacer(n: usize, pspace: f64) -> Vec<f64> {

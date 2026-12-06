@@ -8,6 +8,7 @@ pub mod mesh;
 pub mod naca;
 pub mod section;
 pub mod spacing;
+pub mod span;
 pub mod spline;
 pub mod vec;
 

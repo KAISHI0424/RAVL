@@ -7,13 +7,22 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 
+[features]
+default = ["json"]
+# Geometry export to JSON (T070): serde derives on the mesh types and
+# `ravl_geom::json`.
+json = ["dep:serde", "dep:serde_json", "glam/serde"]
+
 [dependencies]
 ravl-io = { path = "../ravl-io" }
 glam = "0.34"
+serde = { version = "1.0", features = ["derive"], optional = true }
+serde_json = { workspace = true, optional = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
 ravl-testdata = { path = "../ravl-testdata" }
+serde_json = { workspace = true }
 
 [lints]
 workspace = true

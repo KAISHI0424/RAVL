@@ -1,0 +1,43 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "AVL mass file",
+  "scopeName": "source.avl-mass",
+  "comment": "T501. '#' or '!' in column 1 starts a comment line; '!' later ends the data. 'name = value unit' sets units, g and rho; a line starting with '*' scales and '+' adds to the columns.",
+  "patterns": [
+    {
+      "match": "^[!#].*$",
+      "name": "comment.line.avl"
+    },
+    {
+      "match": "^\\s*([A-Za-z][\\w.]*)\\s*(=)",
+      "captures": {
+        "1": {
+          "name": "variable.parameter.avl-mass"
+        },
+        "2": {
+          "name": "keyword.operator.assignment.avl-mass"
+        }
+      }
+    },
+    {
+      "match": "^\\s*([*+])",
+      "captures": {
+        "1": {
+          "name": "keyword.operator.avl-mass"
+        }
+      }
+    },
+    {
+      "match": "(!.*)$",
+      "captures": {
+        "1": {
+          "name": "comment.line.exclamation.avl-mass"
+        }
+      }
+    },
+    {
+      "match": "(?<![\\w.+-])[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eEdD][+-]?\\d+)?(?![\\w.])",
+      "name": "constant.numeric.avl-mass"
+    }
+  ]
+}

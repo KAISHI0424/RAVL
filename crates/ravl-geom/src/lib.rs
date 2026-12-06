@@ -4,11 +4,15 @@ pub mod airfoil;
 pub mod assemble;
 pub mod blend;
 pub mod body;
+pub mod body_mesh;
 pub mod input;
 pub mod interp;
+#[cfg(feature = "json")]
+pub mod json;
 pub mod loft;
 pub mod mesh;
 pub mod naca;
+pub mod naca_shape;
 pub mod normals;
 pub mod outline;
 pub mod placement;
@@ -18,6 +22,7 @@ pub mod span;
 pub mod spline;
 pub mod strips;
 pub mod vec;
+pub mod watertight;
 
 pub use vec::Vec3;
 

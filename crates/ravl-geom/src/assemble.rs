@@ -3,28 +3,36 @@
 //! `YDUPLICATE` image (`SDUPL`), their strips and vortex elements numbered
 //! on from the previous surface's.
 //!
-//! Filled so far (T305): the surfaces (names, counts, first indices, image
-//! flag, component and flags, area and mean chord), the strips' geometry
-//! (leading edges, chords, width, sweep slopes, incidences, hinges) and the
-//! vortex elements' geometry (bound legs, control and source points, chords,
-//! camber slopes, control gains `DCONTROL`, component, `LVNC`, `LVALBE`).
-//! Still at zero, filled by later tasks: the `ENCALC` results (strip axes,
-//! normals and their control derivatives; T306), the bodies (T307), and the
-//! strip polars, section-edge flags and the airfoil-thickness aft nodes
-//! (T308).
+//! Filled so far: the surfaces (names, counts, first indices, image flag,
+//! component and flags, area and mean chord), the strips' geometry (leading
+//! edges, chords, width, sweep slopes, incidences, hinges) and the vortex
+//! elements' geometry (bound legs, control and source points, chords, camber
+//! slopes, control gains `DCONTROL`, component, `LVNC`, `LVALBE`) (T305);
+//! `ENCALC` at zero control and design deflection: the strip axes `ESS`,
+//! `ENSY`, `ENSZ`, `XSREF`..`ZSREF` (with `SAXFR` 0.25, as AVL starts), the
+//! normals `ENC`, `ENV` and their control derivatives `ENC_D`, `ENV_D`
+//! (T306); the bodies and their source-line nodes as `MAKEBODY` and `BDUPL`
+//! lay them out, the stray node after each image included (T307); the strip
+//! polars `CLCD`, `LVISCSTRP` and the airfoil-thickness aft nodes (T308).
+//!
+//! Left as AVL leaves them: `LSTRIPOFF` (false; set later by `SETUP` from
+//! the run case) and the section-edge flags `LJ1SECT`, `LJ2SECT`, which AVL
+//! 3.52 declares but never sets (false).
 
 use std::fmt;
 use std::path::Path;
 
 use ravl_io::avl::AvlFile;
 
-use crate::Vec3;
-use crate::input::{control_counts, control_slots};
+use crate::input::{body_layout, control_counts, control_slots};
 use crate::mesh::{AftNode, Mesh, Strip, StripHinge, Surface, VortexElement};
+use crate::normals::{SAXFR, normal_derivatives, strip_axes, vortex_normals};
 use crate::section::section_shape;
 use crate::strips::{
-    self, StripControl, StripControls, avl_surfaces, image_controls, image_strips, image_vortices,
-    surface_area, surface_camber_slopes, surface_controls, surface_strips, surface_vortices,
+    self, PanelNodes, StripControl, StripControls, StripPolar, avl_surfaces, image_controls,
+    image_strips, image_thickness_nodes, image_vortices, outline_slots, surface_area,
+    surface_camber_slopes, surface_controls, surface_strip_polars, surface_strips,
+    surface_thickness_nodes, surface_vortices,
 };
 
 /// Why a mesh could not be built: AVL stops on these files too.
@@ -45,20 +53,10 @@ struct SurfaceParts {
     vortices: Vec<Vec<strips::Vortex>>,
     slopes: Vec<Vec<[f64; 2]>>,
     controls: Vec<StripControls>,
+    polars: Vec<StripPolar>,
+    thickness: Vec<Vec<PanelNodes>>,
     area: (f64, f64),
 }
-
-const ZERO: Vec3 = Vec3 {
-    x: 0.0,
-    y: 0.0,
-    z: 0.0,
-};
-
-const NO_NODE: AftNode = AftNode {
-    xy: [0.0, 0.0],
-    z_lower: 0.0,
-    z_upper: 0.0,
-};
 
 impl Mesh {
     /// The mesh of `file`, whose airfoil and body files are read from `dir`
@@ -66,14 +64,30 @@ impl Mesh {
     /// as Latin-1 ([`ravl_io::text::decode`]), which sets how image names are
     /// cut. See the module notes for the fields filled so far.
     // Ported from AVL 3.52 ainput.f: INPUT (the MAKESURF/SDUPL loop over the surfaces)
+    // Ported from AVL 3.52 amake.f: ENCALC (per strip and vortex, at zero deflection)
+    // Ported from AVL 3.52 ainput.f: INPUT (MAKEBODY and BDUPL per body, through body_layout)
     pub fn from_avl(file: &AvlFile, dir: &Path, latin1: bool) -> Result<Mesh, AssembleError> {
         let counts = control_counts(file);
         let n_controls = counts.last().copied().unwrap_or(0);
         let slots = control_slots(file);
+        let no_design = vec![0.0; file.design_names().len()];
         let mut mesh = Mesh {
             n_controls,
             ..Mesh::default()
         };
+        // Every surface's section shapes, in file order: MAKESURF's outline
+        // slots are shared by all surfaces (`outline_slots`).
+        let mut all_shapes = Vec::with_capacity(file.surfaces.len());
+        for s in &file.surfaces {
+            let mut shapes = Vec::with_capacity(s.sections.len());
+            for sec in &s.sections {
+                shapes.push(section_shape(sec, dir).map_err(|e| {
+                    AssembleError(format!("surface {}, line {}: {e}", s.name, sec.line))
+                })?);
+            }
+            all_shapes.push(shapes);
+        }
+        let outlines = outline_slots(&all_shapes);
         let mut parts: Option<SurfaceParts> = None;
         for avl in avl_surfaces(file) {
             let s = &file.surfaces[avl.surface];
@@ -85,32 +99,30 @@ impl Mesh {
                     vortices: image_vortices(&prev.vortices, y),
                     slopes: prev.slopes,
                     controls: image_controls(&prev.controls, y),
+                    // SDUPL copies CLCD and LVISCSTRP.
+                    polars: prev.polars,
+                    thickness: image_thickness_nodes(&prev.thickness, y),
                     area: prev.area,
                 }
             } else {
                 let stop = |e: crate::span::SpanSpacingStop| AssembleError(e.avl_message(&s.name));
-                let mut shapes = Vec::with_capacity(s.sections.len());
-                for sec in &s.sections {
-                    shapes.push(section_shape(sec, dir).map_err(|e| {
-                        AssembleError(format!("surface {}, line {}: {e}", s.name, sec.line))
-                    })?);
-                }
+                let shapes = &all_shapes[avl.surface];
                 let strips = surface_strips(s).map_err(stop)?;
                 SurfaceParts {
                     area: surface_area(&strips),
                     vortices: surface_vortices(s).map_err(stop)?,
-                    slopes: surface_camber_slopes(s, &shapes).map_err(stop)?,
+                    slopes: surface_camber_slopes(s, shapes).map_err(stop)?,
+                    polars: surface_strip_polars(s).map_err(stop)?,
+                    thickness: surface_thickness_nodes(s, shapes, &outlines[avl.surface])
+                        .map_err(stop)?,
                     controls: surface_controls(s, &slots[avl.surface], counts[avl.surface])
                         .map_err(stop)?,
                     strips,
                 }
             };
-            let component = usize::try_from(avl.component).map_err(|_| {
-                AssembleError(format!(
-                    "surface {}: component {} is not positive",
-                    s.name, avl.component
-                ))
-            })?;
+            // AVL reads COMPONENT / INDEX as any integer (zero and
+            // negative values included) and only compares them.
+            let component = avl.component;
             let index = mesh.surfaces.len();
             let n_chord = p.vortices.first().map_or(0, Vec::len);
             mesh.surfaces.push(Surface {
@@ -132,16 +144,36 @@ impl Mesh {
                 area: p.area.0,
                 mean_chord: p.area.1,
             });
-            for (((st, vs), sl), sc) in p
+            for (((((st, vs), sl), sc), pol), th) in p
                 .strips
                 .iter()
                 .zip(&p.vortices)
                 .zip(&p.slopes)
                 .zip(&p.controls)
+                .zip(&p.polars)
+                .zip(&p.thickness)
             {
                 // Variables declared after this surface keep AVL's starting
                 // zeros on it (and on its image).
+                if vs.is_empty() {
+                    // AVL's ENCALC would read the next strip's vortices.
+                    return Err(AssembleError(format!(
+                        "surface {}: no chordwise vortices (Nchordwise is 0)",
+                        s.name
+                    )));
+                }
                 assert_eq!(sc.deflection.len(), vs.len(), "one DCONTROL row per vortex");
+                assert_eq!(th.len(), vs.len(), "one thickness node pair per vortex");
+                // ENCALC, with AVL's starting zeros for the variables
+                // declared after this surface.
+                let mut padded = sc.clone();
+                padded.controls.resize(n_controls, StripControl::NONE);
+                for d in &mut padded.deflection {
+                    d.resize(n_controls, 0.0);
+                }
+                let axes = strip_axes(vs, SAXFR);
+                let normals = vortex_normals(st.ainc, &no_design, &axes, vs, sl);
+                let derivs = normal_derivatives(&normals, &padded);
                 let hinge = |n: usize| {
                     let c = sc.controls.get(n).copied().unwrap_or(StripControl::NONE);
                     StripHinge {
@@ -163,23 +195,25 @@ impl Mesh {
                     width: st.width,
                     tan_le: st.tan_le,
                     tan_te: st.tan_te,
-                    polar: [0.0; 6],
-                    spanwise: ZERO,
-                    trefftz_normal_y: 0.0,
-                    trefftz_normal_z: 0.0,
-                    reference_point: ZERO,
+                    polar: pol.clcd,
+                    spanwise: axes.ess,
+                    trefftz_normal_y: axes.ensy,
+                    trefftz_normal_z: axes.ensz,
+                    reference_point: axes.sref,
                     incidence: st.ainc,
                     incidence_edges: [st.ainc1, st.ainc2],
                     off: false,
-                    viscous: false,
+                    viscous: pol.viscous,
                     edge_is_section: [false; 2],
                     hinges: (0..n_controls).map(hinge).collect(),
                 });
-                for ((v, [slope_control, slope_vortex]), gains) in
-                    vs.iter().zip(sl).zip(&sc.deflection)
+                for ((((v, [slope_control, slope_vortex]), gains), (n, d)), t) in vs
+                    .iter()
+                    .zip(sl)
+                    .zip(&padded.deflection)
+                    .zip(normals.iter().zip(&derivs))
+                    .zip(th)
                 {
-                    let mut control_gain = gains.clone();
-                    control_gain.resize(n_controls, 0.0);
                     mesh.vortices.push(VortexElement {
                         left: v.rv1,
                         right: v.rv2,
@@ -190,18 +224,35 @@ impl Mesh {
                         strip_chord: v.chordv,
                         slope_vortex: *slope_vortex,
                         slope_control: *slope_control,
-                        normal_control: ZERO,
-                        normal_vortex: ZERO,
-                        control_gain,
+                        normal_control: n.enc,
+                        normal_vortex: n.env,
+                        control_gain: gains.clone(),
+                        normal_control_d: d.iter().map(|x| x[0]).collect(),
+                        normal_vortex_d: d.iter().map(|x| x[1]).collect(),
                         component,
                         enforce_flow_tangency: avl.wake,
                         sees_freestream: avl.albe,
-                        aft_nodes: [NO_NODE; 2],
+                        aft_nodes: [
+                            AftNode {
+                                xy: t.xy1,
+                                z_lower: t.z1[0],
+                                z_upper: t.z1[1],
+                            },
+                            AftNode {
+                                xy: t.xy2,
+                                z_lower: t.z2[0],
+                                z_upper: t.z2[1],
+                            },
+                        ],
                     });
                 }
             }
             parts = Some(p);
         }
+        let shapes = ravl_io::avl::read_body_shapes(file, dir);
+        let layout = body_layout(file, &shapes).map_err(|e| AssembleError(e.to_string()))?;
+        mesh.bodies = layout.bodies;
+        mesh.body_nodes = layout.nodes;
         Ok(mesh)
     }
 }

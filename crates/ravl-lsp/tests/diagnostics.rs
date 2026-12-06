@@ -1,0 +1,224 @@
+//! T503: the server's diagnostics for every AVL sample and every scenario
+//! file in `tests/data/avl-quirks/` are exactly what `ravl check` reports
+//! (the same library load: warnings with their lines, or the error with its
+//! line and column, and the same messages).
+
+use std::path::{Path, PathBuf};
+
+use lsp_server::Notification;
+use lsp_types::notification::{DidOpenTextDocument, Notification as _};
+use lsp_types::{
+    Diagnostic, DiagnosticSeverity, DidOpenTextDocumentParams, PublishDiagnosticsParams,
+    TextDocumentItem, Uri,
+};
+use ravl_lsp::Server;
+use ravl_testdata::{runs_dir, workspace_root};
+
+fn avl_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            avl_files(&p, out);
+        } else if p.extension().is_some_and(|x| x == "avl") {
+            out.push(p);
+        }
+    }
+}
+
+/// A `file:` URI for a local path, percent-encoding what a URI can't hold.
+fn file_uri(path: &Path) -> Uri {
+    let s = path.to_str().unwrap().replace('\\', "/");
+    let mut enc = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
+                enc.push(b as char);
+            }
+            _ => enc.push_str(&format!("%{b:02X}")),
+        }
+    }
+    let lead = if enc.starts_with('/') { "" } else { "/" };
+    format!("file://{lead}{enc}").parse().unwrap()
+}
+
+/// Open a file in a fresh server, as the editor sends it, and return what
+/// the server publishes.
+fn published(path: &Path) -> PublishDiagnosticsParams {
+    let bytes = std::fs::read(path).unwrap();
+    let text = ravl_io::text::decode(&bytes).text.into_owned();
+    let mut s = Server::new();
+    s.handle_notification(Notification::new(
+        DidOpenTextDocument::METHOD.to_string(),
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: file_uri(path),
+                language_id: "avl".into(),
+                version: 7,
+                text,
+            },
+        },
+    ));
+    let mut out = s.take_outbox();
+    assert_eq!(out.len(), 1, "{}", path.display());
+    let n = out.remove(0);
+    assert_eq!(n.method, "textDocument/publishDiagnostics");
+    serde_json::from_value(n.params).unwrap()
+}
+
+/// (0-based line, 0-based start character, severity, message) of each
+/// diagnostic, and the same from the library load `ravl check` uses.
+type Key = (u32, u32, DiagnosticSeverity, String);
+
+fn keys(d: &[Diagnostic]) -> Vec<Key> {
+    d.iter()
+        .map(|d| {
+            assert_eq!(d.source.as_deref(), Some("ravl"));
+            assert_eq!(d.range.start.line, d.range.end.line);
+            (
+                d.range.start.line,
+                d.range.start.character,
+                d.severity.unwrap(),
+                d.message.clone(),
+            )
+        })
+        .collect()
+}
+
+fn expected(path: &Path) -> Vec<Key> {
+    let bytes = std::fs::read(path).unwrap();
+    let text = ravl_io::text::decode(&bytes).text.into_owned();
+    let line_utf16 = |line: usize, column: usize| -> u32 {
+        let l = text.lines().nth(line.saturating_sub(1)).unwrap_or("");
+        l.chars()
+            .take(column.saturating_sub(1))
+            .map(|c| c.len_utf16() as u32)
+            .sum()
+    };
+    match ravl_geom::input::load_avl_bytes(&bytes, path.parent().unwrap()) {
+        Ok(f) => f
+            .warnings
+            .iter()
+            .map(|w| {
+                (
+                    w.line.saturating_sub(1) as u32,
+                    0,
+                    DiagnosticSeverity::WARNING,
+                    w.message.clone(),
+                )
+            })
+            .collect(),
+        Err(e) => vec![(
+            e.line.saturating_sub(1) as u32,
+            line_utf16(e.line, e.column),
+            DiagnosticSeverity::ERROR,
+            e.message,
+        )],
+    }
+}
+
+fn check_all(files: &[PathBuf]) -> (usize, usize, usize) {
+    let (mut clean, mut warned, mut refused) = (0, 0, 0);
+    for path in files {
+        let p = published(path);
+        assert_eq!(p.uri, file_uri(path));
+        assert_eq!(p.version, Some(7));
+        let got = keys(&p.diagnostics);
+        assert_eq!(got, expected(path), "{}", path.display());
+        match got.first() {
+            None => clean += 1,
+            Some((_, _, DiagnosticSeverity::ERROR, _)) => refused += 1,
+            Some(_) => warned += 1,
+        }
+    }
+    (clean, warned, refused)
+}
+
+#[test]
+fn every_sample_gets_exactly_ravl_checks_warnings() {
+    let mut files = Vec::new();
+    avl_files(&runs_dir(), &mut files);
+    files.sort();
+    assert_eq!(files.len(), 55);
+    let (clean, warned, refused) = check_all(&files);
+    // AVL loads every sample; some have warnings.
+    assert_eq!(refused, 0);
+    assert_eq!(clean + warned, 55);
+    assert!(warned > 0);
+}
+
+#[test]
+fn every_scenario_file_gets_exactly_ravl_checks_result() {
+    let mut files = Vec::new();
+    avl_files(&workspace_root().join("tests/data/avl-quirks"), &mut files);
+    files.sort();
+    assert!(files.len() > 100, "{} scenario files", files.len());
+    let (_, warned, refused) = check_all(&files);
+    assert!(
+        warned > 0 && refused > 0,
+        "warned {warned}, refused {refused}"
+    );
+}
+
+/// An edited Latin-1 file is loaded as UTF-8 text (what the editor saves);
+/// unedited, as its bytes on disk.
+#[test]
+fn latin1_file_uses_disk_bytes_only_while_unedited() {
+    let path = workspace_root().join("tests/data/avl-quirks/avl-blanks/v44_ctrl_nbsp_lead.avl");
+    let disk = std::fs::read(&path).unwrap();
+    let text = ravl_io::text::decode(&disk).text.into_owned();
+    assert!(ravl_io::text::decode(&disk).latin1);
+    assert_eq!(ravl_lsp::diagnostics::load_bytes(&text, Some(&path)), disk);
+    let edited = format!("{text}\n");
+    assert_eq!(
+        ravl_lsp::diagnostics::load_bytes(&edited, Some(&path)),
+        edited.as_bytes()
+    );
+    assert_eq!(
+        ravl_lsp::diagnostics::load_bytes(&text, None),
+        text.as_bytes()
+    );
+}
+
+#[test]
+fn non_avl_documents_get_no_diagnostics() {
+    let mut s = Server::new();
+    s.handle_notification(Notification::new(
+        DidOpenTextDocument::METHOD.to_string(),
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: "file:///runs/b737.run".parse().unwrap(),
+                language_id: "avl-run".into(),
+                version: 1,
+                text: "garbage".into(),
+            },
+        },
+    ));
+    assert!(s.take_outbox().is_empty());
+}
+
+#[test]
+fn a_broken_file_gets_one_error_at_the_column() {
+    let mut s = Server::new();
+    s.handle_notification(Notification::new(
+        DidOpenTextDocument::METHOD.to_string(),
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: "untitled:Untitled-1".parse().unwrap(),
+                language_id: "avl".into(),
+                version: 1,
+                text: "T\n0\n0 0 x\n".into(),
+            },
+        },
+    ));
+    let out = s.take_outbox();
+    let p: PublishDiagnosticsParams = serde_json::from_value(out[0].params.clone()).unwrap();
+    assert_eq!(
+        serde_json::to_value(&p.diagnostics).unwrap(),
+        serde_json::json!([{
+            "range": {"start": {"line": 2, "character": 4}, "end": {"line": 2, "character": 5}},
+            "severity": 1,
+            "source": "ravl",
+            "message": "expected a number, found 'x'"
+        }])
+    );
+}

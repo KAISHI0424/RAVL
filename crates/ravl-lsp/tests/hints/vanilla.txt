@@ -1,0 +1,28 @@
+3: Mach:@1
+5: iYsym:@1 iZsym:@9 Zsym:@17
+7: Sref:@1 Cref:@9 Bref:@17
+9: Xref:@0 Yref:@9 Zref:@17
+16: Nchord:@0 Cspace:@13 Nspan:@23 Sspace:@34
+19: Ydupl:@0
+22: dAinc:@0
+26: Xle:@0 Yle:@8 Zle:@15 Chord:@23 Ainc:@31 Nspan:@37 Sspace:@48
+33: gain:@9 Xhinge:@15 Xhvec:@23 Yhvec:@27 Zhvec:@31 SgnDup:@37
+36: gain:@9 Xhinge:@16 Xhvec:@24 Yhvec:@28 Zhvec:@32 SgnDup:@37
+39: CLaf:@0
+43: Xle:@0 Yle:@8 Zle:@15 Chord:@23 Ainc:@31 Nspan:@37 Sspace:@48
+50: gain:@9 Xhinge:@15 Xhvec:@23 Yhvec:@27 Zhvec:@31 SgnDup:@37
+53: gain:@9 Xhinge:@16 Xhvec:@24 Yhvec:@28 Zhvec:@32 SgnDup:@37
+56: CLaf:@0
+61: Nchord:@1 Cspace:@13 Nspan:@22 Sspace:@34
+64: Ydupl:@0
+67: dX:@0 dY:@4 dZ:@8
+72: Xle:@0 Yle:@8 Zle:@15 Chord:@23 Ainc:@31 Nspan:@37 Sspace:@48
+76: gain:@9 Xhinge:@16 Xhvec:@24 Yhvec:@28 Zhvec:@32 SgnDup:@37
+80: Xle:@0 Yle:@8 Zle:@15 Chord:@23 Ainc:@31 Nspan:@37 Sspace:@48
+84: gain:@9 Xhinge:@16 Xhvec:@24 Yhvec:@28 Zhvec:@32 SgnDup:@37
+90: Nchord:@0 Cspace:@13 Nspan:@23 Sspace:@34
+92: dX:@0 dY:@4 dZ:@8
+96: Xle:@0 Yle:@8 Zle:@15 Chord:@23 Ainc:@31 Nspan:@37 Sspace:@48
+100: gain:@9 Xhinge:@16 Xhvec:@24 Yhvec:@28 Zhvec:@32 SgnDup:@37
+104: Xle:@0 Yle:@8 Zle:@15 Chord:@23 Ainc:@31 Nspan:@37 Sspace:@48
+108: gain:@9 Xhinge:@16 Xhvec:@24 Yhvec:@28 Zhvec:@32 SgnDup:@37

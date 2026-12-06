@@ -156,6 +156,7 @@ fn body(name: &str, first_node: usize, n_nodes: usize) -> Body {
         length: 1.0,
         surface_area: 0.0,
         volume: 0.0,
+        stray_after: false,
     }
 }
 
@@ -343,6 +344,7 @@ fn random_layout() -> impl Strategy<Value = BodyLayout> {
                 length: 0.0,
                 surface_area: 0.0,
                 volume: 0.0,
+                stray_after: stray,
             });
             if stray {
                 lay.nodes.push(BodyNode {

@@ -1,11 +1,13 @@
-//! T191: `vsrd` against AVL's own VSRD (probe `vsrd`, data in
-//! `tests/data/probes/vsrd.txt` from T144), for every setup without image
-//! planes. The probe gives the node positions, radii, segment strengths
-//! and control points, so the comparison is of VSRD alone.
+//! T191, T192: `vsrd` against AVL's own VSRD (probe `vsrd`, data in
+//! `tests/data/probes/vsrd.txt` from T144), for every setup: with and
+//! without y and z image planes (regular and free-surface, planes off the
+//! origin), Mach 0 and 0.8, positive, zero and negative core factors. The
+//! probe gives the node positions, radii, segment strengths and control
+//! points, so the comparison is of VSRD alone.
 
 use std::collections::BTreeMap;
 
-use ravl_aero::{BodyLine, SegmentStrength, vsrd};
+use ravl_aero::{BodyLine, ImagePlanes, SegmentStrength, vsrd};
 use ravl_geom::Vec3;
 use ravl_testdata::workspace_root;
 
@@ -96,18 +98,39 @@ pub fn body_lines(s: &Setup) -> Vec<BodyLine> {
         .collect()
 }
 
+/// The image planes of a setup.
+pub fn planes(s: &Setup) -> ImagePlanes {
+    ImagePlanes {
+        iysym: s.iysym,
+        ysym: s.ysym,
+        izsym: s.izsym,
+        zsym: s.zsym,
+    }
+}
+
+const NONE: ImagePlanes = ImagePlanes {
+    iysym: 0,
+    ysym: 0.0,
+    izsym: 0,
+    zsym: 0.0,
+};
+
 #[test]
-fn matches_every_setup_without_images_bit_for_bit() {
+fn matches_every_setup_bit_for_bit() {
     let setups = setups();
     assert_eq!(setups.len(), 30);
     let mut checked = Vec::new();
     let mut values = 0;
     for (&n, s) in &setups {
-        if s.iysym != 0 || s.izsym != 0 {
-            continue;
-        }
         assert_eq!(s.controls.len(), s.nc);
-        let w = vsrd(s.betm, s.srcore, &body_lines(s), &s.controls, s.nu);
+        let w = vsrd(
+            s.betm,
+            &planes(s),
+            s.srcore,
+            &body_lines(s),
+            &s.controls,
+            s.nu,
+        );
         assert_eq!(w.len(), s.nc * s.nu);
         assert_eq!(s.w.len(), w.len(), "setup {n}");
         for i in 0..s.nc {
@@ -128,25 +151,26 @@ fn matches_every_setup_without_images_bit_for_bit() {
         }
         checked.push(n);
     }
-    // Both geometries at both Mach numbers, and the SRCORE = 0 case.
-    assert_eq!(checked, [1, 8, 15, 22, 29]);
-    assert_eq!(values, 5 * 4 * 6 * 3);
+    // Both geometries at both Mach numbers with all 7 symmetry-flag pairs,
+    // and the two core-factor cases.
+    assert_eq!(checked, (1..=30).collect::<Vec<_>>());
+    assert_eq!(values, 30 * 4 * 6 * 3);
 }
 
 #[test]
 fn no_bodies_or_single_nodes_give_zero() {
     let p = [Vec3::new(1.0, 2.0, 3.0), Vec3::new(-1.0, 0.5, 0.0)];
-    assert_eq!(vsrd(1.0, 0.25, &[], &p, 6), vec![Vec3::ZERO; 12]);
+    assert_eq!(vsrd(1.0, &NONE, 0.25, &[], &p, 6), vec![Vec3::ZERO; 12]);
     let single = BodyLine {
         nodes: vec![Vec3::new(0.0, 0.0, 0.0)],
         radii: vec![0.1],
         strengths: vec![vec![SegmentStrength::default(); 6]],
     };
     assert_eq!(
-        vsrd(0.6, 0.25, &[single.clone(), single], &p, 6),
+        vsrd(0.6, &NONE, 0.25, &[single.clone(), single], &p, 6),
         vec![Vec3::ZERO; 12]
     );
-    assert!(vsrd(1.0, 0.25, &[], &[], 6).is_empty());
+    assert!(vsrd(1.0, &NONE, 0.25, &[], &[], 6).is_empty());
 }
 
 /// The velocity is linear in the strengths: scaling every strength scales
@@ -157,9 +181,9 @@ fn linear_in_strengths_and_bodies() {
     let s = &setups[&15];
     let lines = body_lines(s);
     assert_eq!(lines.len(), 2);
-    let both = vsrd(s.betm, s.srcore, &lines, &s.controls, s.nu);
-    let a = vsrd(s.betm, s.srcore, &lines[..1], &s.controls, s.nu);
-    let b = vsrd(s.betm, s.srcore, &lines[1..], &s.controls, s.nu);
+    let both = vsrd(s.betm, &NONE, s.srcore, &lines, &s.controls, s.nu);
+    let a = vsrd(s.betm, &NONE, s.srcore, &lines[..1], &s.controls, s.nu);
+    let b = vsrd(s.betm, &NONE, s.srcore, &lines[1..], &s.controls, s.nu);
     let mut doubled = lines.clone();
     for line in &mut doubled {
         for seg in &mut line.strengths {
@@ -169,7 +193,7 @@ fn linear_in_strengths_and_bodies() {
             }
         }
     }
-    let twice = vsrd(s.betm, s.srcore, &doubled, &s.controls, s.nu);
+    let twice = vsrd(s.betm, &NONE, s.srcore, &doubled, &s.controls, s.nu);
     for i in 0..both.len() {
         let sum = a[i] + b[i];
         for (x, y) in [(both[i].x, sum.x), (both[i].y, sum.y), (both[i].z, sum.z)] {
@@ -178,4 +202,71 @@ fn linear_in_strengths_and_bodies() {
         // Doubling is exact in binary.
         assert_eq!(twice[i], both[i] * 2.0);
     }
+}
+
+/// An image plane acts like an explicit mirrored copy of every body, with
+/// the normal doublet component flipped and every strength times the flag.
+#[test]
+fn images_equal_explicit_mirrored_bodies() {
+    let setups = setups();
+    let s = &setups[&15];
+    let lines = body_lines(s);
+    let mirror = |f: &dyn Fn(Vec3) -> Vec3, sign: [f64; 3], weight: f64| -> Vec<BodyLine> {
+        lines
+            .iter()
+            .map(|l| BodyLine {
+                nodes: l.nodes.iter().map(|&n| f(n)).collect(),
+                radii: l.radii.clone(),
+                strengths: l
+                    .strengths
+                    .iter()
+                    .map(|seg| {
+                        seg.iter()
+                            .map(|st| SegmentStrength {
+                                source: st.source * weight,
+                                doublet: [0, 1, 2].map(|k| st.doublet[k] * sign[k] * weight),
+                            })
+                            .collect()
+                    })
+                    .collect(),
+            })
+            .collect()
+    };
+    let (ysym, zsym) = (0.3, -0.2);
+    let my = move |n: Vec3| Vec3::new(n.x, 2.0 * ysym - n.y, n.z);
+    let mz = move |n: Vec3| Vec3::new(n.x, n.y, 2.0 * zsym - n.z);
+    let mut cases = 0;
+    for iy in [-1, 0, 1] {
+        for iz in [-1, 0, 1] {
+            let planes = ImagePlanes {
+                iysym: iy,
+                ysym,
+                izsym: iz,
+                zsym,
+            };
+            let with_images = vsrd(s.betm, &planes, s.srcore, &lines, &s.controls, s.nu);
+            let mut all = lines.clone();
+            let (fy, fz) = (f64::from(iy), f64::from(iz));
+            if iy != 0 {
+                all.extend(mirror(&my, [1.0, -1.0, 1.0], fy));
+            }
+            if iz != 0 {
+                all.extend(mirror(&mz, [1.0, 1.0, -1.0], fz));
+                if iy != 0 {
+                    all.extend(mirror(&|n| my(mz(n)), [1.0, -1.0, -1.0], fy * fz));
+                }
+            }
+            let explicit = vsrd(s.betm, &NONE, s.srcore, &all, &s.controls, s.nu);
+            for (a, b) in with_images.iter().zip(&explicit) {
+                for (x, y) in [(a.x, b.x), (a.y, b.y), (a.z, b.z)] {
+                    assert!(
+                        (x - y).abs() <= 1e-13 * x.abs().max(1e-2),
+                        "{iy} {iz}: {x} vs {y}"
+                    );
+                }
+            }
+            cases += 1;
+        }
+    }
+    assert_eq!(cases, 9);
 }

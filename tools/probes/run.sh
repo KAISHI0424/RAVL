@@ -15,6 +15,7 @@ DATA="$ROOT/tests/data/probes"
 mkdir -p "$DATA"
 for src in "$ROOT"/tools/probes/src/*.f90; do
     name="$(basename "$src" .f90)"
-    "$ROOT/reference/build/probes/$name" > "$DATA/$name.txt"
+    # Probes run in the AVL sample folder, so they can open sample files by name.
+    (cd "$ROOT/reference/avl-$VER/runs" && "$ROOT/reference/build/probes/$name") > "$DATA/$name.txt"
     echo "wrote tests/data/probes/$name.txt ($(wc -l < "$DATA/$name.txt") lines)"
 done

@@ -43,8 +43,8 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 |---|---|---|---|---|---|
 | `READBL` | subroutine | 21 | `ravl_io::coords::read_coordinates` | ported | one element (AVL calls it with NBLDS = 1); domain line read but not kept |
 | `GETCAM` | subroutine | 215 | | todo |  |
-| `LEFIND` | subroutine | 272 | | todo |  |
-| `NORMIT` | subroutine | 305 | | todo |  |
+| `LEFIND` | subroutine | 272 | `ravl_geom::airfoil::lefind` | ported | bit-identical on all 24 sample airfoils (probe `lefind_normit`) |
+| `NORMIT` | subroutine | 305 | `ravl_geom::airfoil::normit` | ported | bit-identical on all 24 sample airfoils (probe `lefind_normit`) |
 
 ### `amake.f`: Geometry: surfaces, strips, vortices, bodies
 

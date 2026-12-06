@@ -9,7 +9,9 @@ itself on many inputs, including edge cases.
 - `build.sh`: compiles every probe with the reference build's flags
   (`gfortran -O -fomit-frame-pointer -fdefault-real-8`) into
   `reference/build/probes/` (git-ignored).
-- `run.sh`: builds and runs every probe, writing `tests/data/probes/<name>.txt`.
+- `run.sh`: builds and runs every probe (from the AVL sample folder
+  `reference/avl-<version>/runs/`, so probes can open sample files by name),
+  writing `tests/data/probes/<name>.txt`.
   These outputs are committed; Rust tests read them with
   `ravl_testdata::probe_rows`.
 

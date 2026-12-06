@@ -13,8 +13,15 @@ faer = { workspace = true }
 rayon = { workspace = true }
 
 [dev-dependencies]
+criterion = { workspace = true }
 proptest = { workspace = true }
 ravl-testdata = { path = "../ravl-testdata" }
+
+[[bench]]
+name = "kernels"
+harness = false
+# `cargo test` runs each benchmark once, so the test suite checks that they run.
+test = true
 
 [lints]
 workspace = true

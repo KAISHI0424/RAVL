@@ -13,6 +13,8 @@ authors = ["RAVL contributors"]
 # Property tests (CLAUDE.md rule 4).
 proptest = "1.12"
 # Dense linear algebra (T076: LU solve replacing LUDCMP/BAKSUB).
+# Benchmarks (T047).
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 # Data parallelism (T140: parallel influence matrix).
 rayon = "1.11"
 faer = { version = "0.24", default-features = false, features = ["std", "linalg"] }

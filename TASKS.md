@@ -12,16 +12,15 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T047 kernel benchmarks (S)
+1. T134 Exact `GETFLT` field counting (S)
 2. T146 Mach scaling property (S), T145 README status table (S)
-3. T134 Exact `GETFLT` field counting (S)
-4. T034 NACA 4-digit generator (S), T067 geometry data types (S)
-5. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
-6. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
-7. T141 porting-map test, T142 probe inventory test, T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
-8. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
-9. T126 STL writer (S), then T129 watertight checker
-10. T035 GETCAM camber line (M), T028 `.run` parser (M), then T059, T089, T060, T061
+3. T034 NACA 4-digit generator (S), T067 geometry data types (S)
+4. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
+5. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
+6. T141 porting-map test, T142 probe inventory test, T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
+7. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
+8. T126 STL writer (S), then T129 watertight checker
+9. T035 GETCAM camber line (M), T028 `.run` parser (M), then T059, T089, T060, T061
 
 **Parked until Kaishi says go (2026-12-06):** the GUI tasks (Phase 7: T118, T119, T120, T121, T131, T135, T136, T137, T138) and the theory check (Phase 8b: T122, T123, T130, T133, T148, T149, wanted later). They stay in the list but are not picked until then.
 
@@ -118,7 +117,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T140 | [auto] | S | Parallel `vvor` with `rayon` (rows of points in parallel) giving bit-identical results to the serial version | T046 | Bit-identical on every VVOR probe case and on a random 500-vortex lattice | done (2026-12-06, `task/T140-parallel-vvor`; rayon over rows; bit-identical on all 33 probe lattices and a 500-vortex lattice in 7 plane setups) |
 | T143 | [auto] | S | Prandtl-Glauert factor `beta = sqrt(1 - Mach^2)` as AVL computes it (`BETM`), with an error for Mach >= 1 or negative instead of AVL's NaN | T031 | Exact for Mach 0, 0.3, 0.8, 0.999; exact error text for 1, 1.2, -0.1, NaN | done (2026-12-06, `task/T143-prandtl-glauert`; bits match gfortran for Mach 0, 0.3, 0.8, 0.999) |
 | T146 | [auto] | S | Mach scaling property of `vorvelc`: the velocity at `beta` equals the `beta = 1` velocity of the geometry with x distances divided by `beta`, with u divided by `beta` (the Prandtl-Glauert stretch AVL uses) | T045, T143 | Property test over 1,000 random segments, points and Mach 0 to 0.95, to 1e-13 relative; bit-identical where `beta` is a power of two | todo |
-| T047 | [auto] | S | Benchmark harness (`criterion`) for the kernels | T046 | `cargo bench` runs | todo |
+| T047 | [auto] | S | Benchmark harness (`criterion`) for the kernels | T046 | `cargo bench` runs | done (2026-12-06, `task/T047-benchmarks`; criterion benches for vorvelc, vinfab, cdcl, vvor (serial/parallel), LU; run once by cargo test) |
 | T071 | [auto] | S | Freestream velocity and its alpha/beta derivatives (`aero.f` VINFAB) | T031, T051 | Probe values match to 1e-14; derivatives checked by finite differences | done (2026-12-06, `task/T071-vinfab`; `ravl_aero::vinfab`; 229 probe rows) |
 | T072 | [auto] | S | Vortex-kernel probe data: VORVELC and VVOR outputs for 50+ random and edge-case segments (points on the segment, in the core, far away, Mach 0 and 0.8) | T051 | Probe files committed | done (2026-12-06, `task/T072-vortex-probes`; `vorvelc` (111 calls) and `vvor` (33 lattices) probes) |
 | T139 | [auto] | S | Body-kernel probe data: SRDVELC outputs (source and doublet velocities) for 50+ random and edge-case line segments (points on the axis, in the core, far away, Mach 0 and 0.8) | T051 | Probe file committed; reference CI reproduces it | todo |

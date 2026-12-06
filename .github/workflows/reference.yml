@@ -1,7 +1,7 @@
 name: Reference AVL
 
 # Rebuilds the pinned reference AVL and checks that it reproduces the committed
-# reference outputs (geometry dumps included) and Fortran probe outputs exactly. Runs only when the
+# reference outputs (geometry and solver dumps included) and Fortran probe outputs exactly. Runs only when the
 # reference, its tooling or the probe outputs change.
 on:
   push:
@@ -37,6 +37,8 @@ jobs:
         run: tools/gen_ref_outputs.sh
       - name: Regenerate geometry dumps (geom.txt)
         run: tools/gen_geom_dumps.sh
+      - name: Regenerate solver dumps (solver.txt)
+        run: tools/gen_solver_dumps.sh
       - name: Regenerate probe inputs from their scripts
         run: tools/probes/gen_inputs.sh
       - name: Regenerate Fortran probe outputs

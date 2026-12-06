@@ -1,0 +1,129 @@
+//! Unit solutions: the vortex circulations for a unit freestream along x, y,
+//! z and a unit rotation rate about x, y, z (AVL's `GUCALC`, T313).
+//!
+//! For each unit `u` the right-hand side at a control point with a V.n
+//! equation is `-ENC . V`, where `V` is the unit freestream `e_u` (u = 0, 1,
+//! 2) or `(RC - XYZREF) x e_(u-3)` for a unit rotation (u = 3, 4, 5); a
+//! control point whose surface ignores the freestream (`NOALBE`, `LVALBE`
+//! false) gets `V = 0`. The `sum(Gamma) = 0` rows of no-wake surfaces get 0.
+//! With bodies, their unit velocities at the control points (`WCSRD_U`,
+//! [`crate::body_setup::body_velocities`]) are added to `V` (T314).
+
+use ravl_geom::Vec3;
+use ravl_geom::mesh::Mesh;
+
+use crate::aic::Aic;
+use crate::linsolve::{Lu, LuError};
+
+/// Number of unit solutions: freestream u, v, w and rotations p, q, r.
+pub const UNITS: usize = 6;
+
+/// The right-hand sides of the six unit solutions: entry `[u][i]` for unit
+/// `u` and control point `i`. `bodies` is `WCSRD_U` (entry `i * 6 + u`,
+/// [`crate::body_setup::BodyVelocities::at_control`]), or `None` without
+/// bodies.
+///
+/// # Panics
+/// If `bodies` does not hold six entries per vortex.
+// Ported from AVL 3.52 asetup.f: GUCALC (the GAM_U_0 right-hand sides)
+pub fn unit_rhs(
+    mesh: &Mesh,
+    lvnc: &[bool],
+    xyzref: [f64; 3],
+    bodies: Option<&[Vec3]>,
+) -> [Vec<f64>; UNITS] {
+    if let Some(b) = bodies {
+        assert_eq!(
+            b.len(),
+            mesh.vortices.len() * UNITS,
+            "six WCSRD_U per vortex"
+        );
+    }
+    let reference = Vec3::new(xyzref[0], xyzref[1], xyzref[2]);
+    std::array::from_fn(|u| {
+        mesh.vortices
+            .iter()
+            .zip(lvnc)
+            .enumerate()
+            .map(|(i, (v, &eq))| {
+                if !eq {
+                    return 0.0;
+                }
+                let mut unit = [0.0; 3];
+                if v.sees_freestream {
+                    unit[u % 3] += 1.0;
+                }
+                let unit = Vec3::new(unit[0], unit[1], unit[2]);
+                let vel = if u < 3 {
+                    unit
+                } else {
+                    let r = Vec3::new(
+                        v.control_point.x - reference.x,
+                        v.control_point.y - reference.y,
+                        v.control_point.z - reference.z,
+                    );
+                    cross(r, unit)
+                };
+                // VUNIT = VUNIT + WCSRD_U(:,I,IU), component by component.
+                let vel = match bodies {
+                    Some(b) => {
+                        let w = b[i * UNITS + u];
+                        Vec3::new(vel.x + w.x, vel.y + w.y, vel.z + w.z)
+                    }
+                    None => vel,
+                };
+                // -DOT(ENC(1,I),VUNIT): DOT adds x, y, z in order.
+                let e = v.normal_control;
+                -(e.x * vel.x + e.y * vel.y + e.z * vel.z)
+            })
+            .collect()
+    })
+}
+
+/// AVL's `CROSS` (autil.f), component by component.
+fn cross(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3::new(
+        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x,
+    )
+}
+
+/// The unit-solution circulations `GAM_U_0`: entry `[u][j]` is vortex `j`'s
+/// circulation for unit `u`, solving the AIC matrix against [`unit_rhs`]
+/// (with the bodies' `WCSRD_U` when given)
+/// (LU, then one step of iterative refinement).
+// Ported from AVL 3.52 asetup.f: GUCALC (BAKSUB of each unit)
+pub fn unit_solutions(
+    mesh: &Mesh,
+    aic: &Aic,
+    xyzref: [f64; 3],
+    bodies: Option<&[Vec3]>,
+) -> Result<[Vec<f64>; UNITS], LuError> {
+    let lu = Lu::from_rows(aic.n, &aic.matrix)?;
+    let rhs = unit_rhs(mesh, &aic.lvnc, xyzref, bodies);
+    let mut out: [Vec<f64>; UNITS] = Default::default();
+    for (x, b) in out.iter_mut().zip(&rhs) {
+        *x = lu.solve(b)?;
+        // One step of iterative refinement (not in AVL): the residual
+        // b - A x, solved for a correction. It brings every row's residual
+        // down to round-off of that row's own terms, also on rows whose
+        // right-hand side is round-off (normals nearly perpendicular to the
+        // unit vector).
+        let r: Vec<f64> = (0..aic.n)
+            .map(|i| {
+                let ax = aic
+                    .row(i)
+                    .iter()
+                    .zip(x.iter())
+                    .fold(0.0, |s, (a, g)| s + a * g);
+                b[i] - ax
+            })
+            .collect();
+        let dx = lu.solve(&r)?;
+        for (g, d) in x.iter_mut().zip(&dx) {
+            *g += d;
+        }
+    }
+    Ok(out)
+}

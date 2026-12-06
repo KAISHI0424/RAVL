@@ -24,8 +24,8 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `VVOR` | subroutine | 22 | | todo |  |
 | `VSRD` | subroutine | 195 | | todo |  |
 | `SRDSET` | subroutine | 371 | | todo |  |
-| `CROSS` | subroutine | 492 | | todo |  |
-| `DOT` | function | 501 | | todo |  |
+| `CROSS` | subroutine | 492 | `ravl_geom::Vec3::cross` (glam) | replace | bit-identical to the Fortran (probe `cross_dot`) |
+| `DOT` | function | 501 | `ravl_geom::Vec3::dot` (glam) | replace | bit-identical to the Fortran (probe `cross_dot`) |
 | `VORVELC` | subroutine | 508 | | todo |  |
 | `SRDVELC` | subroutine | 613 | | todo |  |
 

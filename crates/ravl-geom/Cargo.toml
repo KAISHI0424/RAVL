@@ -8,6 +8,10 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+glam = "0.34"
+
+[dev-dependencies]
+ravl-testdata = { path = "../ravl-testdata" }
 
 [lints]
 workspace = true

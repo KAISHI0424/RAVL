@@ -335,6 +335,30 @@ pub fn surface_vortices(surface: &Surface) -> Result<Vec<Vec<Vortex>>, SpanSpaci
         .collect())
 }
 
+/// The name of a surface's `YDUPLICATE` image, as SDUPL makes it: the
+/// surface's name without trailing blanks, then ` (YDUP)`, kept to AVL's
+/// 40-byte `STITLE` ([`ravl_io::avl::NAME_LENGTH`]) with trailing blanks
+/// removed, so a long name loses part or all of the suffix.
+///
+/// AVL counts bytes: one per character of a file read as Latin-1
+/// (`latin1`), the UTF-8 bytes otherwise. A UTF-8 character that would be
+/// split by the cut is dropped whole (AVL keeps its first bytes).
+// Ported from AVL 3.52 amake.f: SDUPL (STITLE(NNI) = STITLE(NN)(1:K) // ' (' // MSG // ')')
+pub fn image_surface_name(name: &str, latin1: bool) -> String {
+    let full = format!("{} (YDUP)", name.trim_end_matches(' '));
+    let mut used = 0;
+    let mut cut = full.len();
+    for (b, c) in full.char_indices() {
+        let w = if latin1 { 1 } else { c.len_utf8() };
+        if used + w > ravl_io::avl::NAME_LENGTH {
+            cut = b;
+            break;
+        }
+        used += w;
+    }
+    full[..cut].trim_end_matches(' ').to_string()
+}
+
 /// The vortices of a surface's `YDUPLICATE` image in the plane `y = y_dup`
 /// (as written), one list per strip in the order of `vortices` (the image
 /// strips of [`image_strips`] in the same order). Each image element's bound

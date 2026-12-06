@@ -317,7 +317,10 @@ fn list_read(
                 pos += 1;
                 continue;
             }
-            b';' => {
+            // gfortran takes a ';' as a null value only after a value that
+            // blanks ended; at the start, after a comma or after another ';'
+            // it is an error (read below as a bad value).
+            b';' if sep == Sep::Blank => {
                 out.push(Field {
                     value: None,
                     column: col(pos),

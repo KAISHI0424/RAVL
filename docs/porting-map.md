@@ -61,7 +61,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
 | `MASINI` | subroutine | 21 | | todo |  |
-| `MASGET` | subroutine | 54 | `ravl_io::mass::parse_mass`, `MassFile::properties` | ported | reading (T026); totals, CG, inertia about the CG (T027) |
+| `MASGET` | subroutine | 54 | `ravl_io::mass::parse_mass`, `MassFile::properties` | ported | reading (T026); totals, CG, inertia about the CG (T027); parameter lines (`Lunit = value unit`) read exactly, checked on 400 probe lines (T157) |
 | `MASPUT` | subroutine | 331 | | todo |  |
 | `MASSHO` | subroutine | 360 | `ravl_io::mass::MassFile::report` | ported | text matches AVL for all 10 sample mass files |
 | `APPSHO` | subroutine | 392 | | todo |  |
@@ -382,7 +382,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `READI` | subroutine | 214 | | replace | terminal I/O |
 | `READR` | subroutine | 245 | | replace | terminal I/O |
 | `GETINT` | subroutine | 277 | | replace | terminal I/O |
-| `GETFLT` | subroutine | 350 | `ravl_io::userio::getflt`, `ravl_io::userio::getflt_fields`, `ravl_io::lexer::Line::getflt`, `ravl_io::lexer::parse_numbers` | ported | `userio::getflt` is exact (field count, null values, `/`, repeat counts, 128 columns, `1 ,2` reported as an error where AVL crashes), checked on 373 probe lines; `Line::getflt` uses it and rejects null fields; `parse_numbers` is the looser reader for whole lines |
+| `GETFLT` | subroutine | 350 | `ravl_io::userio::getflt`, `ravl_io::userio::getflt_fields`, `ravl_io::lexer::Line::getflt` | ported | `userio::getflt` is exact (field count, null values, `/`, repeat counts, 128 columns, `1 ,2` reported as an error where AVL crashes), checked on 411 probe lines; `Line::getflt` uses it and rejects null fields |
 | `GETLGV` | subroutine | 424 | | replace | terminal I/O |
 | `STRIP` | subroutine | 498 | | replace | terminal I/O |
 | `SLEN` | subroutine | 535 | | replace | terminal I/O |

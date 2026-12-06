@@ -94,9 +94,16 @@ def line(rng):
     return out + rng.choice(["", "", "", " ", ",", " /"])
 
 
+# Where gfortran accepts a ';' as a null value and where it stops with an
+# error (T157): appended after the random lines so earlier line numbers stay.
+SEMICOLONS = [";", " ;", "; 1", ";1", "1 ;", "1 ; 2", "1 ;2", "1; 2", ",;",
+              ", ;", "1,;2", "1 ;;2", "1 ; ; 2", " ; 1", "1 2 ;", "1 , ; 2",
+              ";;", "x ;", "2*7 ; 1", "1 ; , 2", "1 ;/", "3* ; 1", "1\t;\t2"]
+
+
 def main():
     rng = random.Random(1734)
-    lines = HAND + [line(rng) for _ in range(330)]
+    lines = HAND + [line(rng) for _ in range(330)] + SEMICOLONS
     for ln in lines:
         assert "\n" not in ln and len(ln) <= 200
         print(ln)

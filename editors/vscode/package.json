@@ -60,6 +60,11 @@
       {
         "command": "ravl.showVersion",
         "title": "RAVL: Show Version"
+      },
+      {
+        "command": "ravl.showGeometry",
+        "title": "RAVL: Show 3D Geometry",
+        "icon": "$(globe)"
       }
     ],
     "grammars": [
@@ -106,10 +111,19 @@
           "markdownDescription": "Path to the `ravl-lsp` server. Empty: use the copy bundled with the extension, or `target/debug/ravl-lsp` when running from the RAVL repository."
         }
       }
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "ravl.showGeometry",
+          "when": "view == ravl.model",
+          "group": "navigation"
+        }
+      ]
     }
   },
   "scripts": {
-    "compile": "tsc -p ./",
+    "compile": "tsc -p ./ && node scripts/copy-vendor.mjs",
     "watch": "tsc -watch -p ./",
     "lint": "eslint src",
     "pretest": "npm run compile",
@@ -133,6 +147,13 @@
     "vscode-textmate": "^9.0.0"
   },
   "dependencies": {
+    "three": "^0.187.0",
     "vscode-languageclient": "^12.0.0"
+  },
+  "overrides": {
+    "diff": "^8.0.3",
+    "glob": "^15.0.0",
+    "minimatch": "^11.0.10",
+    "serialize-javascript": "^7.1.5"
   }
 }

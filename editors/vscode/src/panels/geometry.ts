@@ -1,0 +1,204 @@
+// The 3D geometry panel (T513): a webview beside the editor that draws the
+// active AVL file's surfaces and bodies with three.js (media/geometry.js),
+// from the server's `ravl/geometry` answer (docs/vscode-model.md). It
+// redraws when the model tree refreshes (after edits), highlights the tree
+// selection, and a click on a surface jumps to its SURFACE line.
+
+import * as crypto from "crypto";
+import * as vscode from "vscode";
+import type { LanguageClient } from "vscode-languageclient/node";
+import { revealLine, type ModelTreeProvider } from "../tree/provider";
+import { selectionOf, type Selection } from "./selection";
+
+export { selectionOf, type Selection };
+
+export const SHOW_GEOMETRY_COMMAND = "ravl.showGeometry";
+export const VIEW_TYPE = "ravl.geometry";
+
+/** The panel's report after drawing (see media/geometry-scene.js `summary`). */
+export interface DrawnReport {
+  /** The document drawn. */
+  readonly uri: string;
+  readonly summary: {
+    /** Surfaces drawn, `YDUPLICATE` images included. */
+    readonly surfaces: number;
+    /** Surfaces of the file drawn (distinct sources). */
+    readonly sources: number;
+    readonly bodies: number;
+    readonly panels: number;
+    readonly triangles: number;
+  };
+  /** `"webgl"`, or `"none"` when WebGL is not available. */
+  readonly renderer: string;
+  readonly error: string | null;
+}
+
+/** The panel's report after a selection. */
+export interface SelectedReport {
+  readonly selection: Selection | null;
+  /** Items highlighted: a surface and its image count as 2. */
+  readonly highlighted: number;
+}
+
+export class GeometryPanel implements vscode.Disposable {
+  private panel: vscode.WebviewPanel | undefined;
+  private ready = false;
+  private queue: unknown[] = [];
+  private selection: Selection | null = null;
+  private readonly drawn = new vscode.EventEmitter<DrawnReport>();
+  private readonly selected = new vscode.EventEmitter<SelectedReport>();
+  private readonly subscriptions: vscode.Disposable[] = [];
+  private shownUri: string | undefined;
+  /** Fires after each drawing (tests wait on it). */
+  readonly onDidDraw = this.drawn.event;
+  /** Fires after each selection is shown. */
+  readonly onDidSelect = this.selected.event;
+  /** The last drawing's report. */
+  lastDrawn: DrawnReport | undefined;
+
+  constructor(
+    private readonly extensionUri: vscode.Uri,
+    private readonly client: LanguageClient,
+    private readonly tree: ModelTreeProvider,
+  ) {
+    this.subscriptions.push(tree.onDidRefresh(() => void this.update()));
+    if (tree.view !== undefined) {
+      this.subscriptions.push(tree.view.onDidChangeSelection((e) => this.select(e.selection[0]?.id)));
+    }
+  }
+
+  /** Whether the panel is open. */
+  get visible(): boolean {
+    return this.panel !== undefined;
+  }
+
+  /** Open the panel (or bring it forward) and draw the tree's document. */
+  async show(): Promise<void> {
+    if (this.panel === undefined) {
+      const media = vscode.Uri.joinPath(this.extensionUri, "media");
+      const vendor = vscode.Uri.joinPath(this.extensionUri, "out", "vendor", "three");
+      this.panel = vscode.window.createWebviewPanel(
+        VIEW_TYPE,
+        "RAVL 3D Geometry",
+        { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
+        { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [media, vendor] },
+      );
+      this.ready = false;
+      this.shownUri = undefined;
+      this.panel.webview.html = this.html(this.panel.webview, media, vendor);
+      this.panel.webview.onDidReceiveMessage((m) => this.receive(m));
+      this.panel.onDidDispose(() => {
+        this.panel = undefined;
+        this.ready = false;
+        this.queue = [];
+      });
+    } else {
+      this.panel.reveal(undefined, true);
+    }
+    await this.update();
+  }
+
+  /** Ask the server for the tree document's geometry and draw it. */
+  async update(): Promise<void> {
+    const uri = this.tree.document;
+    if (this.panel === undefined || uri === undefined) {
+      return;
+    }
+    const geometry = await this.client.sendRequest<unknown>("ravl/geometry", {
+      textDocument: { uri: uri.toString() },
+    });
+    if (uri.toString() !== this.shownUri) {
+      this.selection = null;
+    }
+    this.shownUri = uri.toString();
+    this.panel.title = `RAVL 3D: ${uri.path.split("/").pop() ?? ""}`;
+    this.post({ type: "geometry", uri: uri.toString(), geometry, selection: this.selection });
+  }
+
+  /** Highlight what a model-tree item (by id) selects. */
+  select(nodeId: string | undefined): void {
+    this.selection = selectionOf(nodeId);
+    this.post({ type: "select", selection: this.selection });
+  }
+
+  private post(message: unknown): void {
+    if (this.panel === undefined) {
+      return;
+    }
+    if (this.ready) {
+      void this.panel.webview.postMessage(message);
+    } else {
+      this.queue.push(message);
+    }
+  }
+
+  private receive(m: { type?: string } & Record<string, unknown>): void {
+    if (m.type === "ready") {
+      this.ready = true;
+      const queued = this.queue;
+      this.queue = [];
+      queued.forEach((q) => this.post(q));
+    } else if (m.type === "drawn") {
+      const report = {
+        uri: this.shownUri ?? "",
+        summary: m.summary as DrawnReport["summary"],
+        renderer: String(m.renderer),
+        error: (m.error as string | null) ?? null,
+      };
+      this.lastDrawn = report;
+      this.drawn.fire(report);
+    } else if (m.type === "selected") {
+      this.selected.fire({
+        selection: (m.selection as Selection | null) ?? null,
+        highlighted: Number(m.highlighted),
+      });
+    } else if (m.type === "pick") {
+      const sel = m.selection as Selection | null;
+      this.selection = sel;
+      const surface = sel?.kind === "surface" ? this.tree.current?.surfaces[sel.index] : undefined;
+      const uri = this.tree.document;
+      if (surface !== undefined && uri !== undefined) {
+        void revealLine(uri, surface.line);
+      }
+    }
+  }
+
+  private html(webview: vscode.Webview, media: vscode.Uri, vendor: vscode.Uri): string {
+    const nonce = crypto.randomBytes(16).toString("base64");
+    const three = webview.asWebviewUri(vscode.Uri.joinPath(vendor, "three.module.js"));
+    const main = webview.asWebviewUri(vscode.Uri.joinPath(media, "geometry.js"));
+    const csp = [
+      "default-src 'none'",
+      `style-src ${webview.cspSource} 'unsafe-inline'`,
+      `script-src 'nonce-${nonce}' ${webview.cspSource}`,
+      `img-src ${webview.cspSource} data:`,
+    ].join("; ");
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="${csp}">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RAVL 3D Geometry</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+  body { background: var(--vscode-editor-background); color: var(--vscode-foreground); font-family: var(--vscode-font-family); }
+  canvas { display: block; }
+  #status { padding: 4px 8px; font-size: 12px; opacity: 0.8; }
+</style>
+<script type="importmap" nonce="${nonce}">{"imports": {"three": "${three.toString()}"}}</script>
+</head>
+<body>
+<div id="status">Loading…</div>
+<script type="module" nonce="${nonce}" src="${main.toString()}"></script>
+</body>
+</html>`;
+  }
+
+  dispose(): void {
+    this.panel?.dispose();
+    this.subscriptions.forEach((s) => s.dispose());
+    this.drawn.dispose();
+    this.selected.dispose();
+  }
+}

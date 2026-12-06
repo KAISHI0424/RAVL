@@ -93,6 +93,25 @@ fn nth_line(text: &str, n: usize) -> &str {
     &rest[..end]
 }
 
+/// The `file:` URI of an absolute local path (the reverse of
+/// [`uri_to_path`]): a backslash becomes `/`, a drive letter gets a leading `/`,
+/// and every byte but `A-Z a-z 0-9 - . _ ~ / :` is percent-encoded.
+pub fn path_to_uri(path: &std::path::Path) -> Option<Uri> {
+    let s = path.to_str()?.replace('\\', "/");
+    let mut out = String::from("file://");
+    if !s.starts_with('/') {
+        out.push('/');
+    }
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~/:".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out.parse().ok()
+}
+
 /// The local path of a `file:` URI (percent-decoded; `/c:/x` becomes `c:/x`
 /// on Windows-style paths). `None` for other schemes.
 pub fn uri_to_path(uri: &Uri) -> Option<PathBuf> {

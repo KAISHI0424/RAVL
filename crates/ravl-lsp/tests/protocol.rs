@@ -53,7 +53,9 @@ fn initialize_answers_exact_capabilities_and_shutdown_ends_cleanly() {
                 "textDocumentSync": {"openClose": true, "change": 2},
                 "documentSymbolProvider": true,
                 "hoverProvider": true,
-                "inlayHintProvider": true
+                "inlayHintProvider": true,
+                "documentLinkProvider": {"resolveProvider": false},
+                "foldingRangeProvider": true
             },
             "serverInfo": {"name": "ravl-lsp", "version": env!("CARGO_PKG_VERSION")}
         })
@@ -394,4 +396,86 @@ fn inlay_hint_request_answers_column_hints_in_the_range() {
         (e.code, e.message.as_str()),
         (-32602, "bad inlayHint parameters")
     );
+}
+
+#[test]
+fn document_link_and_folding_requests() {
+    let runs = ravl_testdata::runs_dir();
+    let uri = ravl_lsp::diagnostics::path_to_uri(&runs.join("vanilla.avl")).unwrap();
+    let text = std::fs::read_to_string(runs.join("vanilla.avl")).unwrap();
+    let mut s = Server::new();
+    s.handle_notification(notify(
+        DidOpenTextDocument::METHOD,
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: uri.clone(),
+                language_id: "avl".into(),
+                version: 1,
+                text,
+            },
+        },
+    ));
+    let ask = |s: &mut Server, id: i32, method: &str, u: &str| {
+        s.handle_request(Request::new(
+            RequestId::from(id),
+            method.into(),
+            json!({"textDocument": {"uri": u}}),
+        ))
+    };
+    let links = ask(&mut s, 1, "textDocument/documentLink", uri.as_str())
+        .response_result
+        .unwrap();
+    let links = links.as_array().unwrap();
+    assert_eq!(links.len(), 2);
+    assert_eq!(
+        links[0]["range"],
+        json!({"start": {"line": 28, "character": 0}, "end": {"line": 28, "character": 10}})
+    );
+    assert!(
+        links[0]["target"]
+            .as_str()
+            .unwrap()
+            .ends_with("/runs/sd7037.dat")
+    );
+    assert_eq!(links[0]["tooltip"], json!("sd7037.dat"));
+    let folds = ask(&mut s, 2, "textDocument/foldingRange", uri.as_str())
+        .response_result
+        .unwrap();
+    assert_eq!(
+        folds.as_array().unwrap()[..2],
+        [
+            json!({"startLine": 12, "endLine": 55, "kind": "region"}),
+            json!({"startLine": 23, "endLine": 38, "kind": "region"})
+        ]
+    );
+    // A document that is not open, and bad parameters.
+    for (id, m) in [
+        (3, "textDocument/documentLink"),
+        (4, "textDocument/foldingRange"),
+    ] {
+        assert_eq!(
+            ask(&mut s, id, m, "file:///x.avl").response_result.unwrap(),
+            json!([])
+        );
+    }
+    for (id, m, msg) in [
+        (
+            5,
+            "textDocument/documentLink",
+            "bad documentLink parameters",
+        ),
+        (
+            6,
+            "textDocument/foldingRange",
+            "bad foldingRange parameters",
+        ),
+    ] {
+        let bad = s.handle_request(Request::new(
+            RequestId::from(id),
+            m.into(),
+            json!({"nope": 1}),
+        ));
+        let e = bad.response_result.unwrap_err();
+        assert_eq!((e.code, e.message.as_str()), (-32602, msg));
+    }
 }

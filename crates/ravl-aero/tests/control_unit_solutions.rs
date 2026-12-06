@@ -3,7 +3,8 @@
 //! `GAM_U_0`, bodies included) equal AVL 3.52's
 //! (`reference/outputs/<case>/solver.txt`, T077) to 1e-10 of each control's
 //! and unit's largest value, for every control, unit and vortex of
-//! `vanilla` (4 controls), `plane` (3), `bd` (2) and `b737` (5); every
+//! `vanilla` (4 controls), `plane` (3), `bd` (2), `b737` (5) and `supra`
+//! (4, with a body); every
 //! row's residual is at round-off of its own terms.
 
 use ravl_aero::{
@@ -77,7 +78,11 @@ fn every_control_derivative_is_avls() {
             }
         }
     }
-    // 4 x 294 + 3 x 56 + 2 x 484 + 5 x 1505 vortex-control pairs, 6 units.
-    assert_eq!(values, (4 * 294 + 3 * 56 + 2 * 484 + 5 * 1505) * UNITS);
+    // 4 x 294 + 3 x 56 + 2 x 484 + 5 x 1505 + 4 x 604 vortex-control pairs
+    // (testdes has no controls), 6 units.
+    assert_eq!(
+        values,
+        (4 * 294 + 3 * 56 + 2 * 484 + 5 * 1505 + 4 * 604) * UNITS
+    );
     assert!(nonzero > values / 2, "{nonzero} of {values}");
 }

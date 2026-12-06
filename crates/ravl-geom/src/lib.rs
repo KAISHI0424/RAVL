@@ -11,6 +11,7 @@ pub mod section;
 pub mod spacing;
 pub mod span;
 pub mod spline;
+pub mod strips;
 pub mod vec;
 
 pub use vec::Vec3;

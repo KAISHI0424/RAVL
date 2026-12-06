@@ -3,7 +3,7 @@
 ! Probe for the control-surface data AVL's MAKESURF builds (T246), after
 ! AVL's own INPUT, one process per file (fresh arrays, as after starting
 ! AVL), on every sample file with a CONTROL line and the controls-geom
-! scenario files. For each surface, its number, image flag, first strip,
+! scenario files (and the iconx ones, T255). For each surface, its number, image flag, first strip,
 ! strip count, first vortex and chordwise count; for each strip printed (all
 ! of a file with up to 40 strips, else its first and last 3 and every
 ! 13th), for each control variable, the hinge vector (VHINGE), the hinge
@@ -22,7 +22,7 @@
       PROGRAM PCONTROL
       INCLUDE 'AVL.INC'
       INTEGER NF
-      PARAMETER (NF=55)
+      PARAMETER (NF=65)
       CHARACTER*40 ENT(2,NF)
       CHARACTER*256 FNAME, LABEL, SELF, CWD, CMD
       LOGICAL ERROR
@@ -82,7 +82,17 @@
      &  'controls-geom', 'c15_zero_hinge.avl',
      &  'controls-geom', 'c16_defaults.avl',
      &  'controls-geom', 'c17_zero_chords.avl',
-     &  'controls-geom', 'c18_chord_sign_change.avl' /
+     &  'controls-geom', 'c18_chord_sign_change.avl',
+     &  'iconx', 'c01_controls_20.avl',
+     &  'iconx', 'c02_controls_21.avl',
+     &  'iconx', 'c03_same_name_21.avl',
+     &  'iconx', 'c04_controls_25.avl',
+     &  'iconx', 'c05_21_then_none.avl',
+     &  'iconx', 'c06_21_then_one.avl',
+     &  'iconx', 'c07_middle_21.avl',
+     &  'iconx', 'c08_21_gain_last.avl',
+     &  'iconx', 'c09_stale_slots.avl',
+     &  'iconx', 'c10_alias_same_control.avl' /
 C
       IF(COMMAND_ARGUMENT_COUNT().EQ.0) THEN
 C----- parent: run this program once per file

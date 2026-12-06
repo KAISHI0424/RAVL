@@ -1,0 +1,31 @@
+# AVL 3.52 'LOAD <name>.avl' then QUIT, in iconx/ (T255): the 'Too many' line AVL printed, verbatim after '<name> say ', or '<name> controls N' and '<name> designs N' as AVL printed them after LOAD.
+c01_controls_20 controls 20
+c01_controls_20 designs 0
+c02_controls_21 controls 21
+c02_controls_21 designs 0
+c03_same_name_21 controls 1
+c03_same_name_21 designs 0
+c04_controls_25 controls 25
+c04_controls_25 designs 0
+c05_21_then_none controls 21
+c05_21_then_none designs 0
+c06_21_then_one controls 21
+c06_21_then_one designs 0
+c07_middle_21 controls 21
+c07_middle_21 designs 0
+c08_21_gain_last controls 20
+c08_21_gain_last designs 0
+c09_stale_slots controls 3
+c09_stale_slots designs 0
+c10_alias_same_control controls 1
+c10_alias_same_control designs 0
+d01_designs_20 controls 0
+d01_designs_20 designs 20
+d02_designs_21 say *** Too many design variables.  Increase NGMAX to          23
+d03_same_design_21 controls 0
+d03_same_design_21 designs 1
+d04_21_then_none say *** Too many design variables.  Increase NGMAX to          21
+d05_alias_weight controls 0
+d05_alias_weight designs 1
+d06_stale_slots controls 0
+d06_stale_slots designs 2

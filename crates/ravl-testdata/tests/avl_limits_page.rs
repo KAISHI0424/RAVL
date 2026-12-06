@@ -87,7 +87,7 @@ fn limits_page_lists_every_limit() {
         }
     }
     // Every limit constant of the two modules is on the page, with its value.
-    assert_eq!(source.len(), 13, "{source:?}");
+    assert_eq!(source.len(), 14, "{source:?}");
     for (name, value) in &source {
         assert_eq!(
             listed.get(name),
@@ -100,11 +100,11 @@ fn limits_page_lists_every_limit() {
         let actual = source.get(name).or_else(|| extra.get(name));
         assert_eq!(actual, Some(value), "{name}");
     }
-    assert_eq!(listed.len(), 16);
+    assert_eq!(listed.len(), 17);
     // Every scenario folder named exists and has AVL's log.
     folders.sort();
     folders.dedup();
-    assert_eq!(folders.len(), 13, "{folders:?}");
+    assert_eq!(folders.len(), 14, "{folders:?}");
     let q = workspace_root().join("tests/data/avl-quirks");
     for f in &folders {
         assert!(q.join(f).is_dir(), "{f}/");

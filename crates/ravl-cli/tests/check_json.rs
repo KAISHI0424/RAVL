@@ -238,9 +238,9 @@ fn every_sample_and_scenario_file_matches_the_text_output() {
             refused += 1;
         }
     }
-    // The 566 scenario files of `check.rs` and the 55 samples.
-    assert_eq!(files.len(), 621);
-    assert_eq!((loaded, refused), (367 + 55, 199));
+    // The 582 scenario files of `check.rs` and the 55 samples.
+    assert_eq!(files.len(), 637);
+    assert_eq!((loaded, refused), (381 + 55, 201));
     // Summary counts past AVL's I4 field, checked as over 9999.
     assert_eq!(WIDE.load(std::sync::atomic::Ordering::Relaxed), 2);
 }

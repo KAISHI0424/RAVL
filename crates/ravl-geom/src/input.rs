@@ -314,6 +314,7 @@ pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, Le
     body_warnings.extend(shapeless_body_warnings(&file, &shapes));
     body_warnings.extend(thickness_leftover_warnings(&file, dir));
     body_warnings.extend(symmetry_warnings(&file, &shapes, &layout));
+    body_warnings.extend(iconx_warnings(&file));
     body_warnings.extend(strips.warning);
     body_warnings.extend(strips.vortex_warning);
     body_warnings.extend(strips.surface_warning);
@@ -444,6 +445,122 @@ pub fn control_numbers(file: &ravl_io::avl::AvlFile) -> Vec<Vec<Vec<usize>>> {
         out.push(secs);
     }
     out
+}
+
+/// Most `CONTROL` lines, and most `DESIGN` lines, AVL keeps for one
+/// section (`ICONX` in `ainput.f`).
+pub const ICONX: usize = 20;
+
+/// One `CONTROL` or `DESIGN` line as MAKESURF reads it from INPUT's section
+/// slots: the variable number (from 0) and the line's data.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeclSlot<T> {
+    /// The control or design variable number (`ICONTD`, `IDESTD`), from 0.
+    pub number: usize,
+    /// The line whose data the slot holds (`GAIND`, `XHINGED`, `VHINGED`,
+    /// `REFLD`; or `GAING`).
+    pub line: T,
+}
+
+/// The `CONTROL` lines of each section as MAKESURF reads them, per surface
+/// and section: one entry per line of the section (`ISCON = 1..NSCON`),
+/// `None` for a slot AVL never wrote (its `ICONTD` is 0, which matches no
+/// variable).
+///
+/// INPUT keeps [`ICONX`] (20) slots per section place, shared by all
+/// surfaces of the file (they start at zero; a `SECTION` resets only the
+/// line count). Lines past the 20th of a section all go to slot 20, so the
+/// last of them is the one kept there (`ISCON = MIN(NSCON, ICONX)`).
+/// MAKESURF still loops over all `NSCON` lines, so with more than 20 it
+/// reads `ICONTD(21, ISEC)` and on, which is the next section place's slot
+/// 1 and on (Fortran's column order): that section's own lines, or what an
+/// earlier surface left there. RAVL copies this (T255).
+// Ported from AVL 3.52 ainput.f: INPUT (CONTROL: NSCON, ISCON = MIN(NSCON, ICONX), ICONTD) and amake.f: MAKESURF (lines 300-310: DO ISCON = 1, NSCON(ISEC))
+pub fn control_slots(
+    file: &ravl_io::avl::AvlFile,
+) -> Vec<Vec<Vec<Option<DeclSlot<ravl_io::avl::Control>>>>> {
+    section_slots(file, &control_numbers(file), |s| &s.controls)
+}
+
+/// The `DESIGN` lines of each section as MAKESURF reads them, per surface
+/// and section, with AVL's [`ICONX`] slots as for [`control_slots`]
+/// (`NSDES`, `ISDES = MIN(NSDES, ICONX)`, `IDESTD`, `GAING`).
+// Ported from AVL 3.52 ainput.f: INPUT (DESIGN: NSDES, ISDES = MIN(NSDES, ICONX), IDESTD) and amake.f: MAKESURF (lines 319-331: DO ISDES = 1, NSDES(ISEC))
+pub fn design_slots(
+    file: &ravl_io::avl::AvlFile,
+) -> Vec<Vec<Vec<Option<DeclSlot<ravl_io::avl::Design>>>>> {
+    section_slots(file, &design_numbers(file), |s| &s.designs)
+}
+
+/// A warning for each section with more than [`ICONX`] `CONTROL` lines,
+/// or more than [`ICONX`] `DESIGN` lines (at the section's line). AVL 3.52
+/// keeps the 21st and later lines in slot 20, each overwriting the one
+/// before, and MAKESURF reads the slots past 20 from the next section
+/// place ([`control_slots`]); RAVL does the same, so such a file gives
+/// AVL's numbers, but not what it says.
+// Ported from AVL 3.52 ainput.f: INPUT (ISCON = MIN(NSCON, ICONX), ISDES = MIN(NSDES, ICONX))
+pub fn iconx_warnings(file: &ravl_io::avl::AvlFile) -> Vec<Warning> {
+    let mut out = Vec::new();
+    for s in &file.surfaces {
+        for (isec, sec) in s.sections.iter().enumerate() {
+            for (n, what) in [
+                (sec.controls.len(), "CONTROL"),
+                (sec.designs.len(), "DESIGN"),
+            ] {
+                if n > ICONX {
+                    out.push(Warning {
+                        line: sec.line,
+                        message: format!(
+                            "surface '{}', section {}: {n} {what} lines, over AVL's {ICONX} per \
+                             section (ICONX); AVL 3.52 keeps only the last of lines {ICONX} to \
+                             {n} (in slot {ICONX}) and reads the data of its lines past {ICONX} \
+                             from the next section's slots, as RAVL does",
+                            s.name.trim_end(),
+                            isec + 1
+                        ),
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+type SlotTable<T> = Vec<Vec<Vec<Option<DeclSlot<T>>>>>;
+
+fn section_slots<T: Clone>(
+    file: &ravl_io::avl::AvlFile,
+    numbers: &[Vec<Vec<usize>>],
+    lines: impl Fn(&ravl_io::avl::Section) -> &Vec<T>,
+) -> SlotTable<T> {
+    let mut memory: Vec<Option<DeclSlot<T>>> = Vec::new();
+    file.surfaces
+        .iter()
+        .zip(numbers)
+        .map(|(s, nums)| {
+            for (isec, (sec, n)) in s.sections.iter().zip(nums).enumerate() {
+                for (j, (line, &number)) in lines(sec).iter().zip(n).enumerate() {
+                    let at = isec * ICONX + (j + 1).min(ICONX) - 1;
+                    if memory.len() <= at {
+                        memory.resize(at + 1, None);
+                    }
+                    memory[at] = Some(DeclSlot {
+                        number,
+                        line: line.clone(),
+                    });
+                }
+            }
+            s.sections
+                .iter()
+                .enumerate()
+                .map(|(isec, sec)| {
+                    (0..lines(sec).len())
+                        .map(|i| memory.get(isec * ICONX + i).cloned().flatten())
+                        .collect()
+                })
+                .collect()
+        })
+        .collect()
 }
 
 /// AVL's `NCONTROL` when MAKESURF and SDUPL build each surface: the control

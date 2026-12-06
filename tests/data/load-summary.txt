@@ -4433,3 +4433,145 @@
     0 Design parameters
 
  Z Symmetry: Ground plane at Zsym =   -0.2000
+== iconx/c01_controls_20.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+   20 Control variables
+    0 Design parameters
+== iconx/c02_controls_21.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+   21 Control variables
+    0 Design parameters
+== iconx/c03_same_name_21.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+    1 Control variables
+    0 Design parameters
+== iconx/c04_controls_25.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+   25 Control variables
+    0 Design parameters
+== iconx/c05_21_then_none.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+   21 Control variables
+    0 Design parameters
+== iconx/c06_21_then_one.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+   21 Control variables
+    0 Design parameters
+== iconx/c07_middle_21.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+   21 Control variables
+    0 Design parameters
+== iconx/c08_21_gain_last.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+   20 Control variables
+    0 Design parameters
+== iconx/c09_stale_slots.avl
+ Mach =    0.0000
+
+    0 Bodies
+    3 Solid surfaces
+   30 Strips
+  180 Vortices
+
+    3 Control variables
+    0 Design parameters
+== iconx/c10_alias_same_control.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+    1 Control variables
+    0 Design parameters
+== iconx/d01_designs_20.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+    0 Control variables
+   20 Design parameters
+== iconx/d02_designs_21.avl
+== iconx/d03_same_design_21.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+    0 Control variables
+    1 Design parameters
+== iconx/d04_21_then_none.avl
+== iconx/d05_alias_weight.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+    0 Control variables
+    1 Design parameters
+== iconx/d06_stale_slots.avl
+ Mach =    0.0000
+
+    0 Bodies
+    3 Solid surfaces
+   30 Strips
+  180 Vortices
+
+    0 Control variables
+    2 Design parameters

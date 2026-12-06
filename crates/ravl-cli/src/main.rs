@@ -57,7 +57,7 @@ enum Command {
         /// The .mass file
         file: PathBuf,
         /// The .avl file whose reference point (Xref Yref Zref) the summary
-        /// prints [default: <name>.avl beside the mass file, if any]
+        /// prints [default: NAME.avl beside the mass file NAME.mass, if any]
         #[arg(long)]
         avl: Option<PathBuf>,
     },

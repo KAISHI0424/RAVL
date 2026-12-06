@@ -166,7 +166,7 @@ impl Control {
     /// Whether AVL takes `new`, on a later `CONTROL` line, for this control
     /// variable: AVL compares the name lengths first (`NNAME .EQ. NDNAME`,
     /// with `NDNAME = INDEX(DNAME,' ') - 1`, which is -1 for a full `DNAME`),
-    /// so neither name may fill 16 bytes ([`Control::fills_name`]), and then
+    /// so neither name may fill 16 bytes ([`super::VARIABLE_NAME_LENGTH`]), and then
     /// the names.
     // Ported from AVL 3.52 ainput.f: INPUT (CONTROL keyword, DNAME lookup)
     pub fn matches(&self, new: &Control) -> bool {

@@ -22,7 +22,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
 | `VVOR` | subroutine | 22 | `ravl_aero::influence::vvor` | ported | Bit-identical to the probe on 33 lattices; one row of the loop is `fill_row`; returns the matrix row-major (point, vortex). `vvor_par` computes the rows in parallel (rayon), bit-identical to `vvor` |
-| `VSRD` | subroutine | 195 | | todo |  |
+| `VSRD` | subroutine | 195 | `ravl_aero::body::vsrd` | partial | Real segments, bit-identical to the probe on the 5 setups without images (T191); y and z images come in T192 |
 | `SRDSET` | subroutine | 371 | | todo |  |
 | `CROSS` | subroutine | 492 | `ravl_geom::Vec3::cross` (glam) | replace | bit-identical to the Fortran (probe `cross_dot`) |
 | `DOT` | function | 501 | `ravl_geom::Vec3::dot` (glam) | replace | bit-identical to the Fortran (probe `cross_dot`) |

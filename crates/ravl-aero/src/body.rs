@@ -91,3 +91,73 @@ pub fn srdvelc(p: Vec3, a: Vec3, b: Vec3, beta: f64, rcore: f64) -> SourceDouble
         doublet: uvwd,
     }
 }
+
+/// Source and doublet strength of one body-line segment for one unit
+/// freestream component (AVL's `SRC_U(L,IU)` and `DBL_U(1:3,L,IU)`).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct SegmentStrength {
+    /// Source strength.
+    pub source: f64,
+    /// Doublet strength along x, y and z.
+    pub doublet: [f64; 3],
+}
+
+/// One body's source+doublet line: nodes, body radius at each node, and the
+/// strengths of each segment (from node `l` to `l + 1`) per unit freestream
+/// component.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct BodyLine {
+    /// Node positions (AVL's `RL`).
+    pub nodes: Vec<Vec3>,
+    /// Body radius at each node (AVL's `RADL`).
+    pub radii: Vec<f64>,
+    /// `strengths[l][iu]`: segment `l`, unit component `iu`. Entries past
+    /// the last segment are ignored, as in AVL.
+    pub strengths: Vec<Vec<SegmentStrength>>,
+}
+
+/// The velocity at each point per unit freestream component, induced by the
+/// source+doublet lines of all `bodies`: entry `i * nu + iu` is AVL's
+/// `WC_U(1:3, i, iu)`.
+///
+/// `beta` = sqrt(1 - Mach^2). Each segment gets a core: `srcore` times the
+/// segment's mean radius (rms of its end radii) when `srcore` > 0, otherwise
+/// `srcore` times its length (so 0 gives no core).
+// Ported from AVL 3.52 aic.f: VSRD
+pub fn vsrd(beta: f64, srcore: f64, bodies: &[BodyLine], points: &[Vec3], nu: usize) -> Vec<Vec3> {
+    let mut w = vec![[0.0f64; 3]; points.len() * nu];
+    for body in bodies {
+        for l in 0..body.nodes.len().saturating_sub(1) {
+            let (n1, n2) = (body.nodes[l], body.nodes[l + 1]);
+            let (r1, r2) = (body.radii[l], body.radii[l + 1]);
+            let ravg = (0.5 * (r2 * r2 + r1 * r1)).sqrt();
+            let dx = n2.x - n1.x;
+            let dy = n2.y - n1.y;
+            let dz = n2.z - n1.z;
+            let rlavg = (dx * dx + dy * dy + dz * dz).sqrt();
+            let rcore = if srcore > 0.0 {
+                srcore * ravg
+            } else {
+                srcore * rlavg
+            };
+            let strengths = &body.strengths[l];
+            for (i, &p) in points.iter().enumerate() {
+                // Influence of the real segment.
+                let v = srdvelc(p, n1, n2, beta, rcore);
+                let vs = [v.source.x, v.source.y, v.source.z];
+                for iu in 0..nu {
+                    let s = &strengths[iu];
+                    let out = &mut w[i * nu + iu];
+                    for k in 0..3 {
+                        out[k] = out[k]
+                            + vs[k] * s.source
+                            + v.doublet[k][0] * s.doublet[0]
+                            + v.doublet[k][1] * s.doublet[1]
+                            + v.doublet[k][2] * s.doublet[2];
+                    }
+                }
+            }
+        }
+    }
+    w.into_iter().map(|[x, y, z]| Vec3::new(x, y, z)).collect()
+}

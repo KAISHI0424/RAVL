@@ -131,7 +131,7 @@ fn rhs_with(
 }
 
 /// AVL's `CROSS` (autil.f), component by component.
-fn cross(a: Vec3, b: Vec3) -> Vec3 {
+pub(crate) fn cross(a: Vec3, b: Vec3) -> Vec3 {
     Vec3::new(
         a.y * b.z - a.z * b.y,
         a.z * b.x - a.x * b.z,
@@ -206,21 +206,28 @@ pub fn design_unit_solutions(
 fn solve_all(lu: &Lu, aic: &Aic, rhs: [Vec<f64>; UNITS]) -> Result<[Vec<f64>; UNITS], LuError> {
     let mut out: [Vec<f64>; UNITS] = Default::default();
     for (x, b) in out.iter_mut().zip(&rhs) {
-        *x = lu.solve(b)?;
-        let r: Vec<f64> = (0..aic.n)
-            .map(|i| {
-                let ax = aic
-                    .row(i)
-                    .iter()
-                    .zip(x.iter())
-                    .fold(0.0, |s, (a, g)| s + a * g);
-                b[i] - ax
-            })
-            .collect();
-        let dx = lu.solve(&r)?;
-        for (g, d) in x.iter_mut().zip(&dx) {
-            *g += d;
-        }
+        *x = solve_refined(lu, aic, b)?;
     }
     Ok(out)
+}
+
+/// Solve `b` with `lu`, then one step of iterative refinement (see
+/// [`solve_all`]).
+pub(crate) fn solve_refined(lu: &Lu, aic: &Aic, b: &[f64]) -> Result<Vec<f64>, LuError> {
+    let mut x = lu.solve(b)?;
+    let r: Vec<f64> = (0..aic.n)
+        .map(|i| {
+            let ax = aic
+                .row(i)
+                .iter()
+                .zip(x.iter())
+                .fold(0.0, |s, (a, g)| s + a * g);
+            b[i] - ax
+        })
+        .collect();
+    let dx = lu.solve(&r)?;
+    for (g, d) in x.iter_mut().zip(&dx) {
+        *g += d;
+    }
+    Ok(x)
 }

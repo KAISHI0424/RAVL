@@ -18,7 +18,11 @@
 !    bodies' SRC, DBL;
 !  - VELSUM at that state (T082): the velocities WC at the control points
 !    and WV at the bound midpoints, the bodies' part WCSRD, WVSRD, and
-!    their unit, control and design sensitivities.
+!    their unit, control and design sensitivities;
+!  - GDCALC (T316) at two flight states: the state above, then alpha
+!    -3 deg, beta 4 deg, WROT = (-0.07, 0.09, 0.02): the controls'
+!    GAM_D and the design variables' GAM_G solved directly from the
+!    state's VINF, WROT and the bodies' WCSRD_U (as EXEC calls it).
 ! The flight state is the file's own: MACH = MACH0 (INPUT sets it),
 ! XYZREF = XYZREF0 (as a new run case starts, avl.f RUNINI), and the core
 ! radii VRCOREC 0, VRCOREW 2, SRCORE 1 (avl.f DEFINI) unless the file has
@@ -60,6 +64,12 @@
 !                        sampled rows)
 !   VELG <n> <i> <WC_G(1:3,i,n)> <WV_G(1:3,i,n)>   (every design
 !                        variable, sampled rows)
+!   GDSTATE <k> <ALFA> <BETA> <VINF(1:3)> <WROT(1:3)>   (GDCALC's
+!                        flight state k = 1, 2; T316)
+!   GDD <k> <n> <i> <GAM_D(i,n)>   (GDCALC at state k: every control,
+!                        every vortex)
+!   GDG <k> <n> <i> <GAM_G(i,n)>   (GDCALC at state k: every design
+!                        variable, every vortex)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
       PROGRAM SOLVERDUMP
@@ -67,7 +77,7 @@
       INCLUDE 'AVL.INC'
       CHARACTER*256 FNAME
       LOGICAL ERROR, ROW
-      INTEGER I, J, K, K40, N, NROWS, J1, JN, I1, IV, JV, L
+      INTEGER I, J, K, K40, N, NROWS, J1, JN, I1, IV, JV, L, KS
       REAL S, BETMD
 C
       IF(COMMAND_ARGUMENT_COUNT().NE.1) THEN
@@ -259,6 +269,42 @@ C---- VELSUM at the same state
         ROW = NVOR.LE.100 .OR. MOD(I-1,K40).EQ.0 .OR. I.EQ.NVOR
         IF(ROW) WRITE(*,'(A,2(1X,I0),6ES25.16E3)') 'VELG', N, I,
      &    (WC_G(K,I,N), K = 1, 3), (WV_G(K,I,N), K = 1, 3)
+       ENDDO
+      ENDDO
+C
+C---- GDCALC at two flight states: the state above, then a second one.
+C     Every declared control and design variable is defined, as avl.f
+C     PARSET sets LCONDEF and LDESDEF after LOAD.
+      DO N = 1, NCONTROL
+       LCONDEF(N) = .TRUE.
+      ENDDO
+      DO N = 1, NDESIGN
+       LDESDEF(N) = .TRUE.
+      ENDDO
+      DO KS = 1, 2
+       IF(KS.EQ.2) THEN
+        ALFA = -3.0*DTR
+        BETA = 4.0*DTR
+        VINF(1) =  COS(ALFA)*COS(BETA)
+        VINF(2) =          -SIN(BETA)
+        VINF(3) =  SIN(ALFA)*COS(BETA)
+        WROT(1) = -0.07
+        WROT(2) = 0.09
+        WROT(3) = 0.02
+       ENDIF
+       CALL GDCALC(NCONTROL,LCONDEF,ENC_D,GAM_D)
+       CALL GDCALC(NDESIGN ,LDESDEF,ENC_G,GAM_G)
+       WRITE(*,'(A,1X,I0,8ES25.16E3)') 'GDSTATE', KS, ALFA, BETA,
+     &   VINF(1), VINF(2), VINF(3), WROT(1), WROT(2), WROT(3)
+       DO N = 1, NCONTROL
+        DO I = 1, NVOR
+         WRITE(*,'(A,3(1X,I0),ES25.16E3)') 'GDD', KS, N, I, GAM_D(I,N)
+        ENDDO
+       ENDDO
+       DO N = 1, NDESIGN
+        DO I = 1, NVOR
+         WRITE(*,'(A,3(1X,I0),ES25.16E3)') 'GDG', KS, N, I, GAM_G(I,N)
+        ENDDO
        ENDDO
       ENDDO
       END

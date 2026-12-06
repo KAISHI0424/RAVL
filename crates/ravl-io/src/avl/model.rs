@@ -115,6 +115,9 @@ pub struct Surface {
 /// A `SECTION` of a surface: a chord line at one spanwise station.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Section {
+    /// File line of `Xle Yle Zle Chord Ainc [Nspan Sspace]` (1-based; 0 for a
+    /// section not read from a file).
+    pub line: usize,
     /// Leading-edge point `Xle Yle Zle`.
     pub xle: [f64; 3],
     /// `Chord` length.
@@ -416,6 +419,7 @@ mod tests {
     #[test]
     fn claf_outside_range_means_one() {
         let mut s = Section {
+            line: 0,
             xle: [0.0; 3],
             chord: 1.0,
             ainc_deg: 0.0,

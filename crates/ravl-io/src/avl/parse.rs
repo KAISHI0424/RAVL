@@ -262,6 +262,39 @@ fn check_section_spans(surfaces: &[Surface], active: Active) -> Result<(), LexEr
     Ok(())
 }
 
+/// A negative section `Nspan` (as AVL reads it, `INT(x + 0.001)`, so -1
+/// is 0 and -5 is -4) on any
+/// section but the last of a surface without a surface-level `Nspanwise`
+/// (none, or 0). AVL then builds the strips by stepping its strip counter
+/// backwards and writing outside its arrays; it loads the file, but its
+/// strips are not those of the file (scenarios in `nspan-negative/`). RAVL
+/// refuses the surface instead, naming the first such section's line.
+// RAVL's own check (AVL 3.52 amake.f: MAKESURF lines 127-149 take NVINT < 0)
+fn check_negative_section_spans(surfaces: &[Surface], active: Active) -> Result<(), LexError> {
+    let Active::Surface(i) = active else {
+        return Ok(());
+    };
+    let s = &surfaces[i];
+    if s.span.as_ref().map_or(0, |p| p.n_span) != 0 {
+        return Ok(());
+    }
+    let n = s.sections.len();
+    for c in &s.sections[..n.saturating_sub(1)] {
+        if let Some(p) = c.span.as_ref().filter(|p| p.n_span < 0) {
+            return Err(LexError {
+                line: c.line,
+                column: 1,
+                message: format!(
+                    "surface '{}': section Nspan is negative (AVL reads {}); AVL 3.52 then \
+                     writes its strips outside its arrays, so RAVL refuses it",
+                    s.name, p.n_span
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// AVL refuses to mirror a body that lies on the mirror plane itself.
 /// It checks this when the body is closed by a new `BODY` or the end of file.
 // Ported from AVL 3.52 ainput.f: INPUT ('Cannot duplicate body on symmetry plane')
@@ -393,6 +426,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
             "EOF " => {
                 check_section_count(&surfaces, active)?;
                 check_section_spans(&surfaces, active)?;
+                check_negative_section_spans(&surfaces, active)?;
                 check_body_duplicate(&bodies, active, line.number)?;
                 active = Active::None;
                 break;
@@ -412,6 +446,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
             "SURF" => {
                 check_section_count(&surfaces, active)?;
                 check_section_spans(&surfaces, active)?;
+                check_negative_section_spans(&surfaces, active)?;
                 let name = fortran_name(
                     &lines.next_or("the surface name")?,
                     NAME_LENGTH,
@@ -435,6 +470,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
             "BODY" => {
                 check_section_count(&surfaces, active)?;
                 check_section_spans(&surfaces, active)?;
+                check_negative_section_spans(&surfaces, active)?;
                 check_body_duplicate(&bodies, active, line.number)?;
                 let name = fortran_name(
                     &lines.next_or("the body name")?,
@@ -579,6 +615,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
                     return Err(missing(&v, 5, r.len()));
                 }
                 surfaces[i].sections.push(Section {
+                    line: v.number,
                     xle: [r[0], r[1], r[2]],
                     chord: r[3],
                     ainc_deg: r[4],
@@ -770,6 +807,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
     }
     check_section_count(&surfaces, active)?;
     check_section_spans(&surfaces, active)?;
+    check_negative_section_spans(&surfaces, active)?;
     check_body_duplicate(&bodies, active, lines.last_line)?;
     if let Some(w) = crate::warning::non_ascii_warning(src, AVL_LIMITS) {
         crate::warning::insert_in_line_order(&mut warnings, w);

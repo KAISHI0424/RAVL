@@ -52,7 +52,7 @@ impl<'a> Lines<'a> {
 /// Read the header lines (title through the optional `CDp` line).
 // Ported from AVL 3.52 ainput.f: INPUT (header part)
 pub(crate) fn header(lines: &mut Lines<'_>) -> Result<Header, LexError> {
-    let title = lines.next_or("the configuration title")?.text.to_string();
+    let title = fortran_name(lines.next_or("the configuration title")?.text);
     let mach = lines.next_or("the Mach number")?.read(&[Item::Real])?[0];
 
     let sym =
@@ -197,7 +197,7 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                 });
             }
             "SURF" => {
-                let name = lines.next_or("the surface name")?.text.to_string();
+                let name = fortran_name(lines.next_or("the surface name")?.text);
                 let p = lines.next_or("Nchordwise Cspace [Nspanwise Sspace]")?;
                 let r = p.getflt(4)?;
                 if r.len() < 2 {
@@ -212,7 +212,7 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
             }
             "BODY" => {
                 check_body_duplicate(&bodies, active, line.number)?;
-                let name = lines.next_or("the body name")?.text.to_string();
+                let name = fortran_name(lines.next_or("the body name")?.text);
                 let p = lines
                     .next_or("Nbody Bspace")?
                     .read(&[Item::Integer, Item::Real])?;
@@ -490,6 +490,12 @@ fn airfoil_range(line: &Line<'_>) -> Option<[f64; 2]> {
         Ok(v) if v.len() == 2 => Some([v[0], v[1]]),
         _ => None,
     }
+}
+
+/// A title or name line, `LINE(1:NLINE)` stored in a blank-padded Fortran
+/// `CHARACTER` variable: blanks left before an inline `!` don't show.
+fn fortran_name(text: &str) -> String {
+    text.trim_end_matches(' ').to_string()
 }
 
 /// A file name, optionally in double quotes (so it may contain blanks).

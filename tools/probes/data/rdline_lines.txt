@@ -1,0 +1,378 @@
+Plane Vanilla
+
+ 
+   
+	
+ 	 
+		
+! comment
+# comment
+!
+#
+  ! indented bang
+  # indented hash
+	! tab then bang
+	# tab then hash
+SURFACE ! inline comment
+SURFACE! no blank
+SURFACE  
+SURFACE  	
+SURFACE		! tab comment
+  SURFACE   
+	SURFACE
+ 	SURFACE
+	 SURFACE
+Wing   ! name with blanks before the comment
+1 2 3 ! 4 5
+1 2 3 !! 4
+a!b!c
+  !a!b
+!a!b
+ x!
+ x !
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx!
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx!
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+                                                                                                                                                                                                                                                               y
+                                                                                                                                                                                                                                                                y
+                                                                                                                                                                                                                                                                                                            y
+y                                                                                                                                                                                                                                                              z
+y                                                                                                                                                                                                                                                               z
+          !          
+0.0 0.0 0.0 ! x y z
+NACA 0012 0.1 0.9
+AFILE "my file.dat" ! quoted
+COMPONENT
+#!both
+!#both
+   	   
+  	NACA1,2 	!  
+ 	
+!1,2    
+BODY 	1.0 	!	SURFACE  
+=Wing! 	 1,2	-2BODY 
+	0.5 0.5 1,2 
+#
+-2SURFACE! c ! != 
+!	!  0.5 0.5 
+	BODY  	!NACA! 	
+	  #  BODY  SURFACE 0.5 0.5  
+!	  BODY  AFILE 	!x!y
+   
+ -2 !  
+		
+!AFILE! 	  !/ Wing	
+  /BODY	!
+	BODY 
+  -2NACA  
+#BODY BODY	=!    0.5 0.5  
+	SURFACE 1.0
+!  	! 	!  
+	0.5 0.5     
+#! c	BODY ! 	  ! 	0.5 0.5  
+#! c  	!	-2 !NACA / 
+ ! 	/  = ! c SURFACE  SURFACE
+  Wing
+! 	  ! 	    
+ 
+  SURFACE1.0! 	-2  0.5 0.5	BODY
+BODY!SURFACE                                                                                                                                                                                                                                               tail
+	 = =!	!/
+BODY	 
+	NACA /SURFACE /     
+! c
+ 		!x!y #	
+!
+ 		!   -2  AFILE   NACA  
+		!!	NACA! 	
+	NACAWing	! c
+	1.0x!y	0.5 0.5! c  0.5 0.5		
+ 	-2  Wing Wing
+				!NACA Wing! 		! 		
+ SURFACE !! c   
+	
+   		Wing1,2  
+	! 	
+#1.0-2  ! 	
+  = 1.0	 -2 ! 	 
+	!	
+1.0-2	
+
+ 	!  !                                                                                                                                                                                                                         tail
+1.01.0 BODY  SURFACEBODY		 
+0.5 0.5	
+ !AFILE/ 	  
+SURFACE / 
+    
+!NACA	1,2 -2  
+ 	
+  	-2  / NACA  
+!  !	1,2!	!
+  
+  
+!! 		
+ 	x!y  =
+1.0 -2  
+  SURFACE  
+ 	  	! 
+	=#-2	! 0.5 0.5	0.5 0.5
+	NACA 
+ 
+-2 1.0  
+x!y    
+!=	0.5 0.5	!  /                                                                                                                                                                                                                                                                 tail
+NACA Wing   1,2	
+#	SURFACE=	
+	                                                                                                                                                                                                                                  tail
+ 	=  -2  =	
+!NACA /	=	BODY  AFILE    	
+#AFILE  NACA	
+ 	1.0 1.0 
+!BODY 
+ 	1.0 /  BODY
+BODYWing	#  
+!SURFACE
+ 	=
+##	=  ! 	
+  
+
+! x!y 
+
+#! c!  !  / 
+#Wing  AFILE 	
+ 	Wing   / 0.5 0.5	  #
+	! c! 		
+
+ 	0.5 0.5	 
+  # / 	!                                                                                                                                                                                                                                                     tail
+ 	-2WingSURFACE1.0     SURFACE	
+#! 	SURFACE	    
+=Wing	NACA  /	!  /	
+##	Wing		!	AFILE	! 	 1.0
+ 	! BODY	SURFACE  0.5 0.5  
+ 	SURFACE  #  #Wing	AFILE                                                                                                                                                                                                                                tail
+	1.0	SURFACE 		BODY #                                                                                                                                                                                                                                 tail
+ 0.5 0.5
+	-2  =/
+!1.0    x!y
+ -2	Wing   	NACA  -2-2  
+!/ 		!	SURFACE	
+ BODY 1.0! 	  AFILE   
+/  1.00.5 0.5 
+ 	BODYNACA	NACA    
+	
+1,2   ! 	 
+# -2
+	  BODY                                                                                                                                                                                                                         tail
+ =	NACA=1,2	BODY! c 
+	1,2  	NACA   !	1.0  
+0.5 0.5	  	1.01.0 
+#0.5 0.5
+#
+AFILE
+ 	SURFACEx!y 1.0
+!1,21.0	NACA x!y	
+#=1,21,2  NACA		!
+ 0.5 0.5	
+ 	NACA1.0AFILE  
+	 SURFACE 
+		 x!y  1.0	! /  
+ 
+#-2 	!	Wing	1,2  Wing	! 	  
+ 	
+1.0 AFILE	NACA/! 		
+	1,2
+#1,2  #  1.00.5 0.5  ! c	
+ -2  
+  Wing-2-2	 
+	-2  ! 0.5 0.5  	!# 0.5 0.5
+	SURFACE=  
+ 	! 	
+ -2	/	/	SURFACE! cNACA
+ x!y x!y1.0  /  
+  SURFACE    ! 	AFILE  
+/  !	!  !  
+	NACA 1.0 	!!  
+#1,2    -2	Wing	!  ! 		
+ Wing	! c! c 
+#!	
+ 		 	 BODY 
+ 
+ 	Wing	SURFACE     BODY!  
+ !NACA /  
+#1.0 0.5 0.5   1,2
+ 		! /x!yBODY
+! 	WingAFILE	
+1.0      SURFACE		
+	0.5 0.5	
+x!y BODY1,2	
+	/ WingSURFACE  	
+!SURFACE1.0	0.5 0.5	! c0.5 0.5
+ 	x!yNACA 1,2 BODY 
+!1.0  SURFACE-2  AFILE
+#0.5 0.5SURFACE	  !  
+ 1.0Wing
+ -2 
+ 
+	
+!
+ 0.5 0.5  
+ #  =
+  
+ /! cx!y  	! SURFACE
+	Wing                                                                                                                                                                                                                                                         tail
+                                                                                                                                                                                                                                   tail
+#0.5 0.5! c	!
+	Wing	NACA	  #	
+	 -2	/0.5 0.5-2                                                                                                                                                                                                                                                                                tail
+!AFILE! 		     
+  x!y 
+ ! cNACAx!yx!y  NACA  1,2
+!!
+NACA1.0  Wing
+ Wing  1.0 		1.0
+!    NACA#!NACA  
+#SURFACE  
+    
+
+ 	Wing  /
+  1.0	  ! 	
+ -2 SURFACE	x!y
+  ! 		= 0.5 0.5 
+	
+  #1.0	1.01,2 
+  BODY	    
+! 		
+#  	/	NACA	NACA 	 
+!-2!1.0  	! SURFACE 
+#0.5 0.5 Wing 
+ 	   
+ 	NACA1.0	! c  =   
+!
+   ! c1.0Wing  SURFACE 
+ =	/  
+
+#! x!y0.5 0.5	1.0  / 
+ AFILE	! 1,2  x!y1.0 SURFACE 
+ 	x!y ! c
+!1,2  ! c NACA	!  ! c 
+/	#	
+#	!! 	 	  Wing   	Wing	
+	AFILE  NACA  1,2
+  ! 	! 		! Wing-2	    
+
+##  x!y	1,2
+	-2
+AFILE	-2
+ 	NACA! 	
+	=  SURFACE BODY! 	Wing	! 		
+#		0.5 0.5= Wing	#  NACA
+#BODY0.5 0.51.0!	   ! 		
+!-2  x!y     
+ 1.0 x!y !   	Wing 
+!
+ 
+	! 	  BODY	
+#  ! 	  -2AFILE	
+ 	  -2	
+!-2/ -2 =  
+	
+#    
+  1,2	
+  1,21.0x!y 
+ 	WingWing1,2  0.5 0.5	SURFACE  0.5 0.5
+/! 	 
+	! 	1,2	SURFACEWing
+	! 	 
+ 
+#/   BODY	!		  1,2
+ 0.5 0.5
+  AFILE! c SURFACE      
+ 	
+ Wing  NACA
+#AFILE 
+-2#=!	1.0 
+  
+ 	Wing 
+!
+  ! 	Wing NACA
+ Wing BODY
+ = Wing x!yWing ! c	AFILE 
+WingNACA=		
+ SURFACE 	! 	 
+!AFILE  ! 	  -2 x!y	
+ 	/	
+	! = 
+ 	  /! 	  
+/AFILE  
+ 	!		Wing
+x!y  
+  
+	!  BODY	= 
+  Wing Wing	 
+
+ 	= #	-2 Wing 
+ 	BODY  !
+!
+!=  	 	
+   1,2   AFILE  SURFACE  
+  / 
+1.0 
+	!  1.0 	!      
+ ! 
+ NACA -2 
+ 	# 	-2 
+ 1.0  0.5 0.5   	!
+!
+ 	! =	#! NACA 
+ ! cAFILE
+ 	!  /  
+     = 		#	! c
+!SURFACE    /BODY
+  NACA	1,2AFILE 1.0  	!	
+	! c #  AFILE
+!1.01,2
+!! 	 /  -2	!	# 
+ 	
+ NACA  1.0=Wing! c
+ 1,2       
+
+ 	NACA  1.0  0.5 0.5                                                                                                                                                                                                                          tail
+!NACA 1.0x!y 	=	
+0.5 0.5 x!y	!x!y	SURFACE#
+  	  BODY0.5 0.5	1,2SURFACE
+#
+!=!  	  ! c 1,2  !  
+#x!y 
+  ! 	  
+ NACASURFACE x!y	SURFACE 	
+ 	/-21,20.5 0.5 ! c  	!  
+#! 	  AFILE		x!y =  
+  BODY  1.0 NACA!AFILE
+!  	!x!y
+  =x!y    Wing
+  	!  #  
+ 	!	AFILE  1.0 Wing 
+ 	/
+ -2x!y                                                                                                                                                                                                                                                                                                     tail
+ 	
+#  SURFACE	x!y	
+!AFILE  
+#SURFACE	-2 /  	
+ NACA	SURFACE 
+	
+  
+	Wing! c
+           0.5 0.50.5 0.5	
+!
+#SURFACE  
+ ! c#	1,2=	/
+# 
+   1,2   1,2  
+SURFACE  NACA	1,2
+1.0		 ! 	-2	
+!!   
+#
+ 	!! 	 
+    ! 	 SURFACE 	!=
+  	/	#  

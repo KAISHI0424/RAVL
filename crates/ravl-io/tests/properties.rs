@@ -189,22 +189,32 @@ proptest! {
         lines in prop::collection::vec(
             prop_oneof![
                 // Blank lines.
-                "[ \t]{0,4}".prop_map(|s| (s, None)),
+                "[ ]{0,4}".prop_map(|s| (s, None)),
+                // Lines of blanks and tabs: a tab is not a blank to RDLINE, so
+                // AVL returns the line with its outer blanks stripped.
+                ("[ ]{0,2}", "\t[ \t]{0,2}").prop_map(|(lead, rest)| {
+                    let raw = format!("{lead}{rest}");
+                    let text = rest.trim_end_matches(' ').to_string();
+                    (raw, Some((text, lead.len() + 1)))
+                }),
                 // Comment lines: '#' or '!' in column 1.
                 "[#!][ -~]{0,10}".prop_map(|s| (s, None)),
                 // Text lines: leading blanks, a word, an optional inline comment.
                 ("[ ]{0,4}", "[A-Za-z0-9.,][A-Za-z0-9 .,+-]{0,12}", prop::option::of("[ -~]{0,8}"), "[ ]{0,3}")
                     .prop_map(|(lead, body, comment, trail)| {
-                        let body_trimmed = body.trim_end().to_string();
                         let mut raw = format!("{lead}{body}");
-                        if let Some(c) = &comment {
+                        // Blanks before an inline '!' stay (NLINE = KEXL-1);
+                        // trailing blanks of a line without one go.
+                        let text = if let Some(c) = &comment {
                             raw.push('!');
                             raw.push_str(c);
+                            body.clone()
                         } else {
                             raw.push_str(&trail);
-                        }
+                            body.trim_end_matches(' ').to_string()
+                        };
                         let col = lead.len() + 1;
-                        (raw, Some((body_trimmed, col)))
+                        (raw, Some((text, col)))
                     }),
             ],
             0..15,

@@ -15,7 +15,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 1. T073 SRDVELC port (probe data from T139 ready), then T074, T191 and T192 (VSRD data from T144)
 2. T180, T181 `.run` reader (S; T181 also needs T057), then T182
 3. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
-4. T190 `ravl check`, T113 `ravl mass` and T132 completions (S)
+4. T113 `ravl mass` and T132 completions (S)
 5. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
 6. T070 geometry JSON export, T037 SCALE/TRANSLATE/ANGLE (S), T159 condition-estimate benchmark (S)
 7. T035 GETCAM camber line (M), T057 run-case tables (M), T029 `.avl` writer (M), T030 error messages (M)
@@ -217,7 +217,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | ID | Tag | Size | Task | Deps | Check | Status |
 |---|---|---|---|---|---|---|
 | T111 | [auto] | S | `ravl` CLI skeleton with `clap`: subcommands, `--help`, `--version` | T003 | `assert_cmd` tests | done (2026-12-06, `task/T111-cli-skeleton`; `ravl` binary (clap 4.6 derive): `check` (T190) and `mass` (T113) declared, saying 'not implemented yet' with exit code 1; --version names AVL 3.52; usage errors exit 2; 5 assert_cmd tests on exact help, version and error text) |
-| T190 | [auto] | S | `ravl check <file.avl>`: load a configuration as AVL does (`parse_avl_in`, body files read), print every warning with its line number in AVL's order, exit code 0 when it loads and 1 on an error | T111 | `assert_cmd` tests on every scenario file in `tests/data/avl-quirks/` (output and exit code), and on all sample `.avl` files (exit 0) | todo |
+| T190 | [auto] | S | `ravl check <file.avl>`: load a configuration as AVL does (`parse_avl_in`, body files read), print every warning with its line number in AVL's order, exit code 0 when it loads and 1 on an error | T111 | `assert_cmd` tests on every scenario file in `tests/data/avl-quirks/` (output and exit code), and on all sample `.avl` files (exit 0) | done (2026-12-06, `task/T190-ravl-check`; `ravl check` loads with `parse_avl_in` (body files read next to the .avl), prints 'file:line: warning: ...' in AVL's order and a summary with AVL's surface and body counts; errors 'file:line:col: error: ...' with exit 1; tested on all 139 AVL-checked scenario files (exact output) and all samples (counts equal AVL's logs for 55)) |
 | T112 | [auto] | S | `ravl check <file.avl>`: parse and list warnings, surfaces and bodies | T111, T060 | Snapshot tests for 3 samples | todo |
 | T113 | [auto] | S | `ravl mass <file.mass>`: print AVL's mass summary | T111, T027 | Output equals AVL's log text for all 10 mass samples | todo |
 | T114 | [auto] | M | `ravl run`: run the cases of a `.run` file and print AVL-style totals | T111, T093 | Totals match FT output for `plane` | todo |

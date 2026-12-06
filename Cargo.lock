@@ -1104,6 +1104,8 @@ dependencies = [
  "assert_cmd",
  "clap",
  "predicates",
+ "ravl-io",
+ "ravl-testdata",
 ]
 
 [[package]]

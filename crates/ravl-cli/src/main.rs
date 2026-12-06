@@ -3,6 +3,8 @@
 //! Each subcommand is one job on AVL's files. Subcommands whose task is not
 //! done yet are listed so `--help` shows the plan, and say so when run.
 
+mod check;
+
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -45,19 +47,25 @@ enum Command {
 }
 
 impl Command {
-    /// The subcommand's name and the task that will implement it.
-    fn pending_task(&self) -> (&'static str, &'static str) {
+    /// For a subcommand not implemented yet: its name and the task that will
+    /// implement it.
+    fn pending_task(&self) -> Option<(&'static str, &'static str)> {
         match self {
-            Command::Check { .. } => ("check", "T190"),
-            Command::Mass { .. } => ("mass", "T113"),
+            Command::Check { .. } => None,
+            Command::Mass { .. } => Some(("mass", "T113")),
         }
     }
 }
 
 fn run(cli: Cli) -> ExitCode {
-    let (name, task) = cli.command.pending_task();
-    eprintln!("ravl {name}: not implemented yet (task {task})");
-    ExitCode::FAILURE
+    if let Some((name, task)) = cli.command.pending_task() {
+        eprintln!("ravl {name}: not implemented yet (task {task})");
+        return ExitCode::FAILURE;
+    }
+    match cli.command {
+        Command::Check { file } => check::run(&file),
+        Command::Mass { .. } => unreachable!("pending"),
+    }
 }
 
 fn main() -> ExitCode {
@@ -83,18 +91,15 @@ mod tests {
     }
 
     #[test]
-    fn every_subcommand_names_its_task() {
+    fn pending_subcommands_name_their_task() {
         let names: Vec<String> = Cli::command()
             .get_subcommands()
             .map(|c| c.get_name().to_string())
             .collect();
         assert_eq!(names, ["check", "mass"]);
-        for (args, name, task) in [
-            (["ravl", "check", "a.avl"], "check", "T190"),
-            (["ravl", "mass", "a.mass"], "mass", "T113"),
-        ] {
-            let cli = Cli::try_parse_from(args).unwrap();
-            assert_eq!(cli.command.pending_task(), (name, task));
-        }
+        let cli = Cli::try_parse_from(["ravl", "mass", "a.mass"]).unwrap();
+        assert_eq!(cli.command.pending_task(), Some(("mass", "T113")));
+        let cli = Cli::try_parse_from(["ravl", "check", "a.avl"]).unwrap();
+        assert_eq!(cli.command.pending_task(), None);
     }
 }

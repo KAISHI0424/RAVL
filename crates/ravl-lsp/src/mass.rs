@@ -1,0 +1,275 @@
+//! Hover help and column hints for `.mass` files (T515).
+//!
+//! Lines are sorted as AVL's `MASGET` sorts them (see `ravl_io::mass`): a
+//! `#` or `!` in column 1 is a comment; `*` and `+` lines set multipliers
+//! and adders; a line with `=` whose key holds `Lunit`, `Munit`, `Tunit`,
+//! `g` or `rho` (first match in that order) sets that value; any other line
+//! is a table row `mass x y z Ixx Iyy Izz Ixy Ixz Iyz`, with text after `!`
+//! as its label. The column order is the one AVL's code reads (its user
+//! guide lists Ixz before Ixy, a known typo).
+
+use lsp_types::{
+    Hover, HoverContents, InlayHint, InlayHintKind, InlayHintLabel, InlayHintTooltip,
+    MarkupContent, MarkupKind, Position, Range,
+};
+
+use crate::hover::utf16_column;
+use crate::layout::{Column, lsp_lines};
+
+const MU: &str = "Munit";
+const LU: &str = "Lunit";
+const IU: &str = "Munit Lunit^2";
+
+/// The table columns, in AVL's reading order.
+pub const MASS_TABLE: [Column; 10] = [
+    Column {
+        name: "mass",
+        meaning: "the item's mass",
+        unit: MU,
+    },
+    Column {
+        name: "x",
+        meaning: "x of the item's own CG (same axes and origin as the .avl file)",
+        unit: LU,
+    },
+    Column {
+        name: "y",
+        meaning: "y of the item's own CG",
+        unit: LU,
+    },
+    Column {
+        name: "z",
+        meaning: "z of the item's own CG",
+        unit: LU,
+    },
+    Column {
+        name: "Ixx",
+        meaning: "moment of inertia int (y^2 + z^2) dm about the item's own CG [optional, default 0]",
+        unit: IU,
+    },
+    Column {
+        name: "Iyy",
+        meaning: "moment of inertia int (x^2 + z^2) dm about the item's own CG [optional, default 0]",
+        unit: IU,
+    },
+    Column {
+        name: "Izz",
+        meaning: "moment of inertia int (x^2 + y^2) dm about the item's own CG [optional, default 0]",
+        unit: IU,
+    },
+    Column {
+        name: "Ixy",
+        meaning: "product of inertia int x y dm about the item's own CG [optional, default 0]",
+        unit: IU,
+    },
+    Column {
+        name: "Ixz",
+        meaning: "product of inertia int x z dm about the item's own CG [optional, default 0]",
+        unit: IU,
+    },
+    Column {
+        name: "Iyz",
+        meaning: "product of inertia int y z dm about the item's own CG [optional, default 0]",
+        unit: IU,
+    },
+];
+
+/// What a `.mass` line is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MassRole {
+    Comment,
+    /// `*`: multipliers for the table columns of the rows that follow.
+    Multipliers,
+    /// `+`: adders for the table columns of the rows that follow.
+    Adders,
+    /// `name = value unit`; the parameter's name (`"Lunit"`, ..., `"rho"`).
+    Parameter(&'static str),
+    Row,
+}
+
+/// The role of one line, as AVL's `MASGET` decides it.
+pub fn mass_role(line: &str) -> MassRole {
+    match line.chars().next() {
+        Some('#' | '!') => return MassRole::Comment,
+        Some('*') => return MassRole::Multipliers,
+        Some('+') => return MassRole::Adders,
+        _ => {}
+    }
+    if let Some(eq) = line.find('=').filter(|&eq| eq > 0) {
+        let key = &line[..eq];
+        for name in ["Lunit", "Munit", "Tunit", "g", "rho"] {
+            if key.contains(name) {
+                return MassRole::Parameter(name);
+            }
+        }
+    }
+    MassRole::Row
+}
+
+/// A number field: 0-based character range in the line, and its index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Num {
+    start: usize,
+    end: usize,
+}
+
+/// The leading number fields of `line` from character `from`, before any
+/// `!` and character `limit` (AVL reads no further), up to `max`, stopping
+/// at the first field that is not a number.
+fn numbers(line: &str, from: usize, limit: usize, max: usize) -> Vec<Num> {
+    let chars: Vec<char> = line.chars().collect();
+    let stop = chars
+        .iter()
+        .position(|&c| c == '!')
+        .unwrap_or(chars.len())
+        .min(limit);
+    let mut out = Vec::new();
+    let mut i = from.min(stop);
+    while i < stop && out.len() < max {
+        if matches!(chars[i], ' ' | '\t' | ',') {
+            i += 1;
+            continue;
+        }
+        let s = i;
+        while i < stop && !matches!(chars[i], ' ' | '\t' | ',') {
+            i += 1;
+        }
+        let word: String = chars[s..i].iter().collect();
+        let ok = word.replace(['d', 'D'], "e").parse::<f64>().is_ok()
+            && !word.contains(['n', 'N', 'i', 'I']);
+        if !ok {
+            break;
+        }
+        out.push(Num { start: s, end: i });
+    }
+    out
+}
+
+/// The number fields of a line with their column index.
+fn columns_of(line: &str) -> Vec<(usize, Num)> {
+    match mass_role(line) {
+        MassRole::Row => numbers(line, 0, 128, 10).into_iter().enumerate().collect(),
+        MassRole::Multipliers | MassRole::Adders => {
+            numbers(line, 1, 80, 10).into_iter().enumerate().collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn parameter_doc(name: &str) -> &'static str {
+    match name {
+        "Lunit" => {
+            "**Lunit** - the length unit: its size and name (`Lunit = 0.0254 m` for inches). Scales the table and all lengths and areas of the .avl file; 1 Lunit if absent."
+        }
+        "Munit" => {
+            "**Munit** - the mass unit: its size and name (`Munit = 0.001 kg` for grams); 1 Munit if absent."
+        }
+        "Tunit" => {
+            "**Tunit** - the time unit: its size and name (`Tunit = 1.0 s`); 1 Tunit if absent."
+        }
+        "g" => {
+            "**g** - gravitational acceleration, the default for trim, in the units above; 1.0 if absent. (AVL takes any line with a lowercase g before the = as this one.)"
+        }
+        _ => "**rho** - air density, the default for trim, in the units above; 1.0 if absent.",
+    }
+}
+
+/// Markdown for column `i` of a row, a multiplier line or an adder line.
+pub fn mass_column_markdown(role: MassRole, i: usize) -> Option<String> {
+    let c = MASS_TABLE.get(i)?;
+    Some(match role {
+        MassRole::Row => format!(
+            "**{}** ({}) - {}\n\nmass table, column {}",
+            c.name,
+            c.unit,
+            c.meaning,
+            i + 1
+        ),
+        MassRole::Multipliers => format!(
+            "**{}** multiplier - applied to the {} column of every row after this line (until the next * line)",
+            c.name, c.name
+        ),
+        MassRole::Adders => format!(
+            "**{}** adder ({}) - added to the {} column of every row after this line (until the next + line)",
+            c.name, c.unit, c.name
+        ),
+        _ => return None,
+    })
+}
+
+fn markup(value: String) -> MarkupContent {
+    MarkupContent {
+        kind: MarkupKind::Markdown,
+        value,
+    }
+}
+
+/// The hover at `pos` in a `.mass` document.
+pub fn mass_hover(text: &str, pos: Position) -> Option<Hover> {
+    let lines = lsp_lines(text);
+    let line = *lines.get(pos.line as usize)?;
+    let chars: Vec<char> = line.chars().collect();
+    let mut units = 0u32;
+    let col = chars
+        .iter()
+        .position(|c| {
+            units += c.len_utf16() as u32;
+            units > pos.character
+        })
+        .unwrap_or(chars.len());
+    let range = |s: usize, e: usize| {
+        Some(Range::new(
+            Position::new(pos.line, utf16_column(line, s)),
+            Position::new(pos.line, utf16_column(line, e)),
+        ))
+    };
+    let role = mass_role(line);
+    if let MassRole::Parameter(name) = role {
+        let eq = chars.iter().position(|&c| c == '=')?;
+        let first = chars.iter().position(|c| !c.is_whitespace())?;
+        if col < first || col > eq {
+            return None;
+        }
+        return Some(Hover {
+            contents: HoverContents::Markup(markup(parameter_doc(name).to_string())),
+            range: range(first, eq + 1),
+        });
+    }
+    if role == MassRole::Comment {
+        return None;
+    }
+    let (i, n) = columns_of(line)
+        .into_iter()
+        .find(|(_, n)| n.start <= col && col < n.end)?;
+    Some(Hover {
+        contents: HoverContents::Markup(markup(mass_column_markdown(role, i)?)),
+        range: range(n.start, n.end),
+    })
+}
+
+/// Column hints before each number of the table rows and the `*` and `+`
+/// lines whose position lies in `range`.
+pub fn mass_inlay_hints(text: &str, range: Range) -> Vec<InlayHint> {
+    let mut out = Vec::new();
+    for (row, line) in lsp_lines(text).into_iter().enumerate() {
+        let role = mass_role(line);
+        for (i, n) in columns_of(line) {
+            let pos = Position::new(row as u32, utf16_column(line, n.start));
+            if pos < range.start || pos >= range.end {
+                continue;
+            }
+            out.push(InlayHint {
+                position: pos,
+                label: InlayHintLabel::String(format!("{}:", MASS_TABLE[i].name)),
+                kind: Some(InlayHintKind::PARAMETER),
+                text_edits: None,
+                tooltip: mass_column_markdown(role, i)
+                    .map(|m| InlayHintTooltip::MarkupContent(markup(m))),
+                padding_left: None,
+                padding_right: Some(true),
+                data: None,
+            });
+        }
+    }
+    out
+}

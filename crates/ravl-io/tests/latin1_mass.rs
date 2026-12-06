@@ -61,8 +61,8 @@ fn mass_summaries_equal_avls_bytes() {
             "{name}"
         );
         assert_eq!(bytes, avl_summary(name), "{name}");
-        // Only the UTF-8 file gets the non-ASCII warning.
-        assert_eq!(non_ascii(&f), usize::from(name.starts_with('u')), "{name}");
+        // No file gets the non-ASCII warning (retired for `.mass` in T287).
+        assert_eq!(non_ascii(&f), 0, "{name}");
     }
 }
 
@@ -109,7 +109,9 @@ fn latin1_mass_reads_like_its_ascii_twin() {
 
 /// Before T226 a `.mass` file that was not UTF-8 could not be read at all.
 /// Now every label and unit of Latin-1 characters reads as its UTF-8 copy
-/// does, with no non-ASCII warning, and gives the same numbers.
+/// does, with no non-ASCII warning, and gives the same numbers, except a
+/// unit name of more than 32 UTF-8 bytes: AVL cuts it at byte 32 (T287),
+/// inside a character here, which RAVL drops with a warning.
 #[test]
 fn latin1_mass_text_reads_like_its_utf8_copy() {
     for n in 0..=200usize {
@@ -123,9 +125,25 @@ fn latin1_mass_text_reads_like_its_utf8_copy() {
         let l = ravl_io::mass::parse_mass_bytes(&latin1_bytes(&text).unwrap());
         let u = parse_mass(&text);
         assert_eq!(non_ascii(&l), 0, "{n}");
-        assert_eq!(non_ascii(&u), usize::from(n > 0), "{n}");
+        assert_eq!(non_ascii(&u), 0, "{n}");
         assert_eq!(l.items, u.items, "{n}");
-        assert_eq!(l.length_unit, u.length_unit, "{n}");
+        // 'm' and k two-byte characters: 1 + 2k UTF-8 bytes.
+        let k = n % 20;
+        if k <= 15 {
+            assert_eq!(l.length_unit, u.length_unit, "{n}");
+            assert!(u.warnings.is_empty(), "{n}");
+        } else {
+            let cut: String = unit.chars().take(15).collect();
+            assert_eq!(u.length_unit.unit, format!("m{cut}"), "{n}");
+            assert_eq!(u.length_unit.value, l.length_unit.value, "{n}");
+            assert_eq!(u.warnings.len(), 1, "{n}");
+            assert_eq!(u.warnings[0].line, 2, "{n}");
+            assert!(
+                u.warnings[0]
+                    .message
+                    .starts_with("the unit name is longer than 32 bytes")
+            );
+        }
         assert_eq!(l.length_unit.unit, format!("m{unit}"), "{n}");
         assert_eq!(l.items.len(), 2, "{n}");
         assert_eq!(

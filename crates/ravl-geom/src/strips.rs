@@ -657,9 +657,9 @@ pub struct StripControls {
 }
 
 /// The control data of every strip of `surface`, in the order of
-/// [`surface_strips`]. `numbers` gives, per section, each `CONTROL` line's
-/// control-variable number (AVL's `ICONTD`, from
-/// [`crate::input::control_numbers`]); `n_controls` is AVL's `NCONTROL`
+/// [`surface_strips`]. `slots` gives, per section, the `CONTROL` lines as
+/// MAKESURF reads them, each with its control-variable number (AVL's
+/// `ICONTD`, from [`crate::input::control_slots`]); `n_controls` is AVL's `NCONTROL`
 /// when it builds the surface, the variables declared so far
 /// ([`crate::input::control_counts`]). AVL sets no data for later variables
 /// on this surface: they keep its arrays' starting zeros (all `+0.0`, also
@@ -667,19 +667,19 @@ pub struct StripControls {
 /// and deflections are `-0.0`).
 ///
 /// As in AVL, a variable acts on an interval only when both of its sections
-/// have a line for it, and the last such line of a section counts. AVL keeps
-/// at most 20 lines per section (`ICONX`); files with more are T255's.
+/// have a line for it, and the last such line of a section counts. With
+/// more than 20 lines in a section (`ICONX`), the slots hold what AVL's
+/// do ([`crate::input::control_slots`]).
 ///
 /// # Errors
 /// AVL's stop on the spanwise spacing ([`surface_span_nodes`]).
 ///
 /// # Panics
-/// If `numbers` has fewer entries than the surface has sections, or a
-/// section's entry fewer than its `CONTROL` lines.
+/// If `slots` has fewer entries than the surface has sections.
 // Ported from AVL 3.52 amake.f: MAKESURF (lines 300-310 and 393-461: ISCONL, ISCONR, GAINDA, XLED, XTED, VHINGE, VREFL, PHINGE; lines 541-550: DCONTROL)
 pub fn surface_controls(
     surface: &Surface,
-    numbers: &[Vec<usize>],
+    slots: &[Vec<Option<crate::input::DeclSlot<ravl_io::avl::Control>>>],
     n_controls: usize,
 ) -> Result<Vec<StripControls>, SpanSpacingStop> {
     let nodes = surface_span_nodes(surface)?;
@@ -690,11 +690,12 @@ pub fn surface_controls(
     let nvc = surface.n_chord.clamp(0, ravl_io::avl::CHORD_VORTEX_LIMIT) as usize;
     // ISCONL/ISCONR: the last line of a section for control variable n.
     let line_of = |isec: usize, n: usize| {
-        let lines = &surface.sections[isec].controls;
-        (0..lines.len())
+        slots[isec]
+            .iter()
             .rev()
-            .find(|&k| numbers[isec][k] == n)
-            .map(|k| &lines[k])
+            .flatten()
+            .find(|d| d.number == n)
+            .map(|d| &d.line)
     };
     let mut out = Vec::new();
     for (isec, w) in secs.windows(2).enumerate() {
@@ -834,8 +835,9 @@ pub fn image_controls(controls: &[StripControls], y_dup: f64) -> Vec<StripContro
 
 /// Each strip's incidence sensitivity to the design variables (`AINC_G`,
 /// radians per unit variable), in the order of [`surface_strips`].
-/// `numbers` gives, per section, each `DESIGN` line's variable number
-/// ([`crate::input::design_numbers`]); `n_designs` is AVL's `NDESIGN` when
+/// `slots` gives, per section, the `DESIGN` lines as MAKESURF reads them,
+/// each with its variable number ([`crate::input::design_slots`], which
+/// copies AVL's 20 slots per section); `n_designs` is AVL's `NDESIGN` when
 /// it builds the surface ([`crate::input::design_counts`]), the length of
 /// each strip's list. An image copies its surface's lists (SDUPL).
 ///
@@ -850,12 +852,11 @@ pub fn image_controls(controls: &[StripControls], y_dup: f64) -> Vec<StripContro
 /// AVL's stop on the spanwise spacing ([`surface_span_nodes`]).
 ///
 /// # Panics
-/// If `numbers` has fewer entries than the surface has sections, or a
-/// section's entry fewer than its `DESIGN` lines.
+/// If `slots` has fewer entries than the surface has sections.
 // Ported from AVL 3.52 amake.f: MAKESURF (lines 312-332: CHSINL_G, CHCOSL_G, CHSINR_G, CHCOSR_G; lines 386-391: AINC_G)
 pub fn surface_design_gradients(
     surface: &Surface,
-    numbers: &[Vec<usize>],
+    slots: &[Vec<Option<crate::input::DeclSlot<ravl_io::avl::Design>>>],
     n_designs: usize,
 ) -> Result<Vec<Vec<f64>>, SpanSpacingStop> {
     use crate::placement::DTR;
@@ -864,11 +865,10 @@ pub fn surface_design_gradients(
     let secs = SectionInput::of_surface(surface);
     // The last line of section `isec` for variable n: its d(chsin), d(chcos).
     let ends = |isec: usize, n: usize, chsin: f64, chcos: f64| {
-        let lines = &surface.sections[isec].designs;
         let mut g = (0.0, 0.0);
-        for (k, d) in lines.iter().enumerate() {
-            if numbers[isec][k] == n {
-                g = (chcos * d.weight * DTR, -chsin * d.weight * DTR);
+        for d in slots[isec].iter().flatten() {
+            if d.number == n {
+                g = (chcos * d.line.weight * DTR, -chsin * d.line.weight * DTR);
             }
         }
         g

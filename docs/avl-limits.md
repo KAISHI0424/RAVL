@@ -36,6 +36,7 @@ AVL's outcomes:
 | Spanwise vortices of one surface (`KSMAX`) | `ravl_io::avl::SPAN_VORTEX_LIMIT` | 500 | `* MAKESURF: Array overflow.  Increase KSMAX to N` for a surface `Nspanwise` (cap); `*** MAKESURF: Array overflow. Increase KSMAX to N` for the sum of the sections' `Nspan` (stop) | cap, or stop | warns and caps, or refuses | `kcmax/`, `nspan-sum/` |
 | Control variables (`NDMAX`) | `ravl_geom::input::NDMAX` | 30 | `*** Too many control variables.  Increase NDMAX to N` | stop when a surface is built with more declared (controls are checked before designs) | refuses | `ndmax/` |
 | Design variables (`NGMAX`) | `ravl_geom::input::NGMAX` | 20 | `*** Too many design variables.  Increase NGMAX to N` | stop, as for controls | refuses | `ndmax/` |
+| `CONTROL` lines, and `DESIGN` lines, of one section (`ICONX`) | `ravl_geom::input::ICONX` | 20 | none | the 21st and later lines go to slot 20 (the last one stays); MAKESURF still reads all the lines' slots, so it reads entries past 20 from the next section's slots (that section's own lines, or what an earlier surface left there) | the same slots (`control_slots`, `design_slots`), and warns | `iconx/` |
 | Airfoil and body file points (`IBX`) | `ravl_io::coords::AVL_MAX_POINTS` | 300 | `*** READBL: Too many airfoil points. Increase IBX to N` (`AFILE`, `BFILE`: over 300); `*** AINPUT: Airfoil array overflow.  Increase IBX ...` (inline `AIRFOIL`: 300 or more) | stop | warns and reads all the points | `point-limits/` |
 
 ## Text limits

@@ -19,7 +19,7 @@
 
 use std::collections::BTreeMap;
 
-use ravl_geom::input::{control_counts, control_numbers};
+use ravl_geom::input::{control_counts, control_numbers, control_slots};
 use ravl_geom::strips::{StripControl, StripControls, image_controls, surface_controls};
 use ravl_io::avl::parse_avl_in;
 use ravl_testdata::{probe_text, workspace_root};
@@ -171,8 +171,10 @@ fn compare(runs: &[FileRun]) -> Seen {
         assert_eq!(file.control_names(), r.names, "{}", r.name);
         assert_eq!(r.names.len(), r.ncontrol, "{}", r.name);
         let numbers = control_numbers(&file);
+        let slots = control_slots(&file);
         let counts = control_counts(&file);
         assert_eq!(numbers.len(), file.surfaces.len());
+        assert_eq!(slots.len(), file.surfaces.len());
         assert_eq!(
             counts.last().copied().unwrap_or(0),
             r.ncontrol,
@@ -181,7 +183,12 @@ fn compare(runs: &[FileRun]) -> Seen {
         );
         let real: Vec<&Surf> = r.surfs.iter().filter(|s| s.imags == 1).collect();
         assert_eq!(real.len(), file.surfaces.len(), "{}", r.name);
-        for (((avl, s), nums), &count) in real.iter().zip(&file.surfaces).zip(&numbers).zip(&counts)
+        for ((((avl, s), nums), sl), &count) in real
+            .iter()
+            .zip(&file.surfaces)
+            .zip(&numbers)
+            .zip(&slots)
+            .zip(&counts)
         {
             let what = format!("{} surface {}", r.name, s.name);
             assert_eq!(avl.name, s.name.trim_end(), "{what}");
@@ -193,7 +200,7 @@ fn compare(runs: &[FileRun]) -> Seen {
                     assert!(full || r.names[k] == c.name, "{what}: {}", c.name);
                 }
             }
-            let got = surface_controls(s, nums, count).unwrap();
+            let got = surface_controls(s, sl, count).unwrap();
             assert!(got.iter().all(|c| c.controls.len() == count), "{what}");
             seen.later += usize::from(count < r.ncontrol);
             let got = pad(got, r.ncontrol);
@@ -274,7 +281,7 @@ fn compare(runs: &[FileRun]) -> Seen {
 #[test]
 fn every_sample_control_matches_avl() {
     let (tried, runs) = runs();
-    assert_eq!((tried, runs.len()), (55, 55));
+    assert_eq!((tried, runs.len()), (65, 65));
     let seen = compare(&runs);
     // Every printed strip and vortex of a surface from a file is compared.
     let (printed_h, printed_d): (usize, usize) = runs
@@ -323,7 +330,7 @@ fn every_image_control_matches_avl() {
             .unwrap()
             .replace("\r\n", "\n");
         let file = parse_avl_in(&src, &dir).unwrap();
-        let numbers = control_numbers(&file);
+        let numbers = control_slots(&file);
         let counts = control_counts(&file);
         let mut real = file.surfaces.iter().zip(&numbers).zip(&counts);
         let mut last = None;
@@ -418,7 +425,7 @@ fn every_image_control_matches_avl() {
 
 mod props {
     use proptest::prelude::*;
-    use ravl_geom::input::control_numbers;
+    use ravl_geom::input::control_slots;
     use ravl_geom::strips::{surface_controls, surface_vortices};
     use ravl_io::avl::parse_avl_in;
 
@@ -451,8 +458,8 @@ mod props {
             let a = parse_avl_in(&file(n_chord, (c0, c1), (x0, x1), (g0, g1), [0.0; 3]), dir).unwrap();
             let b = parse_avl_in(&file(n_chord, (c0, c1), (x0, x1), (g0, g1), t), dir).unwrap();
             let s = &a.surfaces[0];
-            let got = surface_controls(s, &control_numbers(&a)[0], 1).unwrap();
-            let moved = surface_controls(&b.surfaces[0], &control_numbers(&b)[0], 1).unwrap();
+            let got = surface_controls(s, &control_slots(&a)[0], 1).unwrap();
+            let moved = surface_controls(&b.surfaces[0], &control_slots(&b)[0], 1).unwrap();
             let vort = surface_vortices(s).unwrap();
             prop_assert_eq!(got.len(), 5);
             for ((sc, mv), vs) in got.iter().zip(&moved).zip(&vort) {

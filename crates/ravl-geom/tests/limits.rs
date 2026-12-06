@@ -127,8 +127,8 @@ fn counts_are_avls_and_reach_every_limit() {
         }
         loaded += 1;
     }
-    // The 412 files AVL loads too and the 10 point-limits files only RAVL loads.
-    assert_eq!(loaded, 422);
+    // The 426 files AVL loads too and the 10 point-limits files only RAVL loads.
+    assert_eq!(loaded, 436);
     assert_eq!(nodes_checked, 14);
     // Over a limit AVL does not check: 21 counts in 20 files.
     assert_eq!(over, [4, 5, 5, 6, 1, 0, 0]);

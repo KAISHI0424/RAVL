@@ -89,7 +89,7 @@ fn every_load_summary_matches_avl() {
     }
     assert!(bad.is_empty(), "{} differ:\n{}", bad.len(), bad.join("\n"));
     // Every sample and loaded scenario file, the stale-body files included.
-    assert_eq!((equal, stale), (371, STALE.len()));
+    assert_eq!((equal, stale), (442, STALE.len()));
     // AVL stops on more than 300 points in an airfoil or body file (READBL;
     // 300 already for AIRFOIL); RAVL warns and reads them all.
     assert_eq!(ravl_only.len(), 10, "{ravl_only:?}");
@@ -107,9 +107,9 @@ fn every_load_summary_matches_avl() {
             "nspan-negative/g06_last_interval_m5.avl"
         ]
     );
-    // Files both refuse; all 549 files are covered.
-    assert_eq!(neither, 195);
-    assert_eq!(all.len(), 579);
+    // Files both refuse; all 654 files are covered.
+    assert_eq!(neither, 199);
+    assert_eq!(all.len(), 654);
     assert!(all.keys().filter(|k| k.starts_with("runs/")).count() == 55);
 }
 

@@ -1793,3 +1793,286 @@ NODE 7  3.4999999998444737E+000  0.0000000000000000E+000 -2.1234680727262335E-01
 NODE 8  4.2981333292222583E+000  0.0000000000000000E+000 -1.5279703299760979E-018  1.6051671659994923E-001
 NODE 9  4.8190778622758286E+000  0.0000000000000000E+000  3.7881762746665800E-017  8.4445041354255942E-002
 NODE 10  5.0000000000000000E+000  0.0000000000000000E+000 -2.0977587616251590E-016  5.8346305759535410E-013
+
+ Reading file: e01_nbody0.avl  ...
+
+ Configuration: EMPTY e01_nbody0                                            
+
+   Building surface: Wing                                    
+
+   Building body: Pod                                     
+     Reading body shape from file: pod.dat
+
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+FILE empty-bodies/e01_nbody0.avl 0 1 0
+BODY 1 [Pod] 1 0  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+
+ Reading file: e02_nbody0_ydup.avl  ...
+
+ Configuration: EMPTY e02_nbody0_ydup                                       
+
+   Building surface: Wing                                    
+
+   Building body: Pod                                     
+     Reading body shape from file: pod.dat
+  
+   Building duplicate image-body: Pod (YDUP)                              
+
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+FILE empty-bodies/e02_nbody0_ydup.avl 0 2 1
+BODY 1 [Pod] 1 0  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+BODY 2 [Pod (YDUP)] 1 0  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+NODE 1  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+
+ Reading file: e03_nbody0_ydup_after_ydup_body.avl  ...
+
+ Configuration: EMPTY e03_nbody0_ydup_after_ydup_body                       
+
+   Building surface: Wing                                    
+
+   Building body: Pod                                     
+     Reading body shape from file: pod.dat
+  
+   Building duplicate image-body: Pod (YDUP)                              
+
+   Building body: Empty                                   
+     Reading body shape from file: pod.dat
+  
+   Building duplicate image-body: Empty (YDUP)                            
+
+ Mach =    0.0000
+
+    4 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+FILE empty-bodies/e03_nbody0_ydup_after_ydup_body.avl 0 4 22
+BODY 1 [Pod] 1 10  4.0000000000000000E+000  5.8616077221207092E+000  7.3104445780218030E-001
+BODY 2 [Pod (YDUP)] 11 10  4.0000000000000000E+000  5.8616077221207092E+000  7.3104445780218030E-001
+BODY 3 [Empty] 22 0  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+BODY 4 [Empty (YDUP)] 22 0  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+NODE 1 -1.0000000000000000E+000  1.5000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+NODE 2 -8.7938524157864140E-001  1.5000000000000000E+000 -6.6673434289185694E-017  1.0217464016971649E-001
+NODE 3 -5.3208888626360862E-001  1.5000000000000000E+000 -2.8701261664077117E-017  1.9278522102247267E-001
+NODE 4 -5.1842086179476610E-011  1.5000000000000000E+000 -3.0387846562463791E-017  2.5980271157514007E-001
+NODE 5  6.5270364458753560E-001  1.5000000000000000E+000  0.0000000000000000E+000  2.9544377490225254E-001
+NODE 6  1.3472963552356063E+000  1.5000000000000000E+000  4.4021547133015371E-018  2.9544383827938292E-001
+NODE 7  1.9999999998963158E+000  1.5000000000000000E+000 -1.8817794564540873E-017  2.5980438172499132E-001
+NODE 8  2.5320888861481725E+000  1.5000000000000000E+000  6.5424780731260230E-017  1.9280114552491345E-001
+NODE 9  2.8793852415172192E+000  1.5000000000000000E+000  5.6524187366938199E-018  1.0214579383927649E-001
+NODE 10  3.0000000000000000E+000  1.5000000000000000E+000 -7.9889120517573970E-016  1.0480516738043932E-008
+NODE 11 -1.0000000000000000E+000 -1.5000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+NODE 12 -8.7938524157864140E-001 -1.5000000000000000E+000 -6.6673434289185694E-017  1.0217464016971649E-001
+NODE 13 -5.3208888626360862E-001 -1.5000000000000000E+000 -2.8701261664077117E-017  1.9278522102247267E-001
+NODE 14 -5.1842086179476610E-011 -1.5000000000000000E+000 -3.0387846562463791E-017  2.5980271157514007E-001
+NODE 15  6.5270364458753560E-001 -1.5000000000000000E+000  0.0000000000000000E+000  2.9544377490225254E-001
+NODE 16  1.3472963552356063E+000 -1.5000000000000000E+000  4.4021547133015371E-018  2.9544383827938292E-001
+NODE 17  1.9999999998963158E+000 -1.5000000000000000E+000 -1.8817794564540873E-017  2.5980438172499132E-001
+NODE 18  2.5320888861481725E+000 -1.5000000000000000E+000  6.5424780731260230E-017  1.9280114552491345E-001
+NODE 19  2.8793852415172192E+000 -1.5000000000000000E+000  5.6524187366938199E-018  1.0214579383927649E-001
+NODE 20  3.0000000000000000E+000 -1.5000000000000000E+000 -7.9889120517573970E-016  1.0480516738043932E-008
+NODE 21 -1.0000000000000000E+000  1.5000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+NODE 22  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+
+ Reading file: e04_nbody_minus1.avl  ...
+
+ Configuration: EMPTY e04_nbody_minus1                                      
+
+   Building surface: Wing                                    
+
+   Building body: Pod                                     
+     Reading body shape from file: pod.dat
+
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+FILE empty-bodies/e04_nbody_minus1.avl 0 1 0
+BODY 1 [Pod] 1 -1  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+
+ Reading file: e05_nbody_minus1_ydup.avl  ...
+
+ Configuration: EMPTY e05_nbody_minus1_ydup                                 
+
+   Building surface: Wing                                    
+
+   Building body: Pod                                     
+     Reading body shape from file: pod.dat
+  
+   Building duplicate image-body: Pod (YDUP)                              
+
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+FILE empty-bodies/e05_nbody_minus1_ydup.avl 0 2 0
+BODY 1 [Pod] 1 -1  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+BODY 2 [Pod (YDUP)] 1 -1  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+
+ Reading file: e06_nbody_minus5_ydup.avl  ...
+
+ Configuration: EMPTY e06_nbody_minus5_ydup                                 
+
+   Building surface: Wing                                    
+
+   Building body: Pod                                     
+     Reading body shape from file: pod.dat
+  
+   Building duplicate image-body: Pod (YDUP)                              
+
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+FILE empty-bodies/e06_nbody_minus5_ydup.avl 0 2 0
+BODY 1 [Pod] 1 -5  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+BODY 2 [Pod (YDUP)] 1 -5  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+
+ Reading file: e07_nbody0_ydup_then_body.avl  ...
+
+ Configuration: EMPTY e07_nbody0_ydup_then_body                             
+
+   Building surface: Wing                                    
+
+   Building body: Empty                                   
+     Reading body shape from file: pod.dat
+  
+   Building duplicate image-body: Empty (YDUP)                            
+
+   Building body: Pod                                     
+     Reading body shape from file: pod.dat
+
+ Mach =    0.0000
+
+    3 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+FILE empty-bodies/e07_nbody0_ydup_then_body.avl 0 3 11
+BODY 1 [Empty] 1 0  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+BODY 2 [Empty (YDUP)] 1 0  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+BODY 3 [Pod] 2 10  4.0000000000000000E+000  5.8616077221207092E+000  7.3104445780218030E-001
+NODE 1  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+NODE 2 -1.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+NODE 3 -8.7938524157864140E-001  0.0000000000000000E+000 -6.6673434289185694E-017  1.0217464016971649E-001
+NODE 4 -5.3208888626360862E-001  0.0000000000000000E+000 -2.8701261664077117E-017  1.9278522102247267E-001
+NODE 5 -5.1842086179476610E-011  0.0000000000000000E+000 -3.0387846562463791E-017  2.5980271157514007E-001
+NODE 6  6.5270364458753560E-001  0.0000000000000000E+000  0.0000000000000000E+000  2.9544377490225254E-001
+NODE 7  1.3472963552356063E+000  0.0000000000000000E+000  4.4021547133015371E-018  2.9544383827938292E-001
+NODE 8  1.9999999998963158E+000  0.0000000000000000E+000 -1.8817794564540873E-017  2.5980438172499132E-001
+NODE 9  2.5320888861481725E+000  0.0000000000000000E+000  6.5424780731260230E-017  1.9280114552491345E-001
+NODE 10  2.8793852415172192E+000  0.0000000000000000E+000  5.6524187366938199E-018  1.0214579383927649E-001
+NODE 11  3.0000000000000000E+000  0.0000000000000000E+000 -7.9889120517573970E-016  1.0480516738043932E-008
+
+ Reading file: e08_nbody1_ydup.avl  ...
+
+ Configuration: EMPTY e08_nbody1_ydup                                       
+
+   Building surface: Wing                                    
+
+   Building body: Pod                                     
+     Reading body shape from file: pod.dat
+  
+   Building duplicate image-body: Pod (YDUP)                              
+
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+FILE empty-bodies/e08_nbody1_ydup.avl 0 2 3
+BODY 1 [Pod] 1 1  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+BODY 2 [Pod (YDUP)] 2 1  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+NODE 1  3.0000000000000000E+000  1.5000000000000000E+000 -7.9889120517573970E-016  1.0480516738043932E-008
+NODE 2  3.0000000000000000E+000 -1.5000000000000000E+000 -7.9889120517573970E-016  1.0480516738043932E-008
+NODE 3  3.0000000000000000E+000  1.5000000000000000E+000 -7.9889120517573970E-016  1.0480516738043932E-008
+
+ Reading file: e09_nbody0_ydup_offset_plane.avl  ...
+
+ Configuration: EMPTY e09_nbody0_ydup_offset_plane                          
+
+   Building surface: Wing                                    
+
+   Building body: Pod                                     
+     Reading body shape from file: pod.dat
+  
+   Building duplicate image-body: Pod (YDUP)                              
+
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+FILE empty-bodies/e09_nbody0_ydup_offset_plane.avl 0 2 1
+BODY 1 [Pod] 1 0  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+BODY 2 [Pod (YDUP)] 1 0  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+NODE 1  0.0000000000000000E+000  6.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+
+ Reading file: e10_nbody0_no_bfile_ydup.avl  ...
+
+ Configuration: EMPTY e10_nbody0_no_bfile_ydup                              
+
+   Building surface: Wing                                    
+
+   Building body: Pod                                     
+  
+   Building duplicate image-body: Pod (YDUP)                              
+
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+FILE empty-bodies/e10_nbody0_no_bfile_ydup.avl 0 2 1
+BODY 1 [Pod] 1 0  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+BODY 2 [Pod (YDUP)] 1 0  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000
+NODE 1  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000  0.0000000000000000E+000

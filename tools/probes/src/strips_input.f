@@ -4,7 +4,8 @@
 ! on every sample file and on the kcmax (but s06 and s08, which repeat
 ! s05's 500-strip cap), nspan-surface, nspan-sum and strips500 (but
 ! ydup_500 and two_surfaces_500, over AVL's 500-strip arrays) scenario
-! files (tests/data/avl-quirks). Run like probe srdset_input: without arguments
+! files, and the sym-images files (T272: YDUPLICATE planes off y = 0,
+! with symmetry planes) (tests/data/avl-quirks). Run like probe srdset_input: without arguments
 ! it runs itself once per file, in its folder, after a TRY line; a file
 ! AVL stops on has no FILE line. For each surface, its number, image flag
 ! (IMAGS: 1 for a surface from the file, -1 for a YDUPLICATE image), first
@@ -24,7 +25,7 @@
       PROGRAM PSTRIPS
       INCLUDE 'AVL.INC'
       INTEGER NF
-      PARAMETER (NF=97)
+      PARAMETER (NF=112)
       CHARACTER*40 ENT(2,NF)
       CHARACTER*256 FNAME, LABEL, SELF, CWD, CMD
       LOGICAL ERROR
@@ -126,7 +127,22 @@
      &  'strips500', 'u500_sec3.avl',
      &  'strips500', 'u500_sec3_cos.avl',
      &  'strips500', 'u500_sec5_dihedral.avl',
-     &  'strips500', 'u501_sec3.avl' /
+     &  'strips500', 'u501_sec3.avl',
+     &  'sym-images', 'z01_izsym1_ydup0.avl',
+     &  'sym-images', 'z02_izsym_m1_ydup0_body.avl',
+     &  'sym-images', 'z03_iysym1_ydup2.avl',
+     &  'sym-images', 'z04_fin_on_ydup_plane.avl',
+     &  'sym-images', 'z05_zsym_minus_zero.avl',
+     &  'sym-images', 'z06_mach_minus_zero.avl',
+     &  'sym-images', 'z07_both_free_surface_ydup1.avl',
+     &  'sym-images', 'z08_wing_below_ground.avl',
+     &  'sym-images', 'z09_body_on_ydup_plane.avl',
+     &  'sym-images', 'z10_zsym_tiny_negative.avl',
+     &  'sym-images', 'z11_zsym_huge.avl',
+     &  'sym-images', 'z12_zsym_minus_huge.avl',
+     &  'sym-images', 'z13_mach_huge.avl',
+     &  'sym-images', 'z14_body_ydup0_translate_minus_zero.avl',
+     &  'sym-images', 'z15_body_ydup0_translate_tiny.avl' /
 C
       IF(COMMAND_ARGUMENT_COUNT().EQ.0) THEN
 C----- parent: run this program once per file

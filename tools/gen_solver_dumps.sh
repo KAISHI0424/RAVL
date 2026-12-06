@@ -13,7 +13,7 @@ VER="${1:-3.52}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="$ROOT/reference/outputs"
 status=0
-for case in vanilla plane bd b737; do
+for case in vanilla plane bd b737 testdes supra; do
     if ! timeout 300 "$ROOT/tools/solverdump/run.sh" "$case" "$VER" > "$OUT/$case/solver.txt.new"; then
         echo "solverdump failed: $case" >&2
         status=1

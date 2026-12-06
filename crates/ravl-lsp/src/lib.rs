@@ -6,7 +6,8 @@
 //! the outline (T504), the model tree for the extension (`ravl/model`,
 //! T505), hover help on keywords and numbers (T507), column hints before
 //! each number (T508), links to airfoil and body files and folding of
-//! SURFACE, BODY and SECTION blocks (T509).
+//! SURFACE, BODY and SECTION blocks (T509); for `.mass` files, hover help
+//! and column hints (T515).
 
 pub mod diagnostics;
 pub mod document;
@@ -14,6 +15,7 @@ pub mod hints;
 pub mod hover;
 pub mod layout;
 pub mod links;
+pub mod mass;
 pub mod model;
 pub mod outline;
 
@@ -223,6 +225,9 @@ impl Server {
                 Some((doc, language)) if language == AVL_LANGUAGE => {
                     hover::avl_hover(doc.text(), tp.position)
                 }
+                Some((doc, language)) if language == MASS_LANGUAGE => {
+                    mass::mass_hover(doc.text(), tp.position)
+                }
                 _ => None,
             };
             return Response::new_ok(r.id, hover);
@@ -238,6 +243,9 @@ impl Server {
             let hints = match self.documents.get(&p.text_document.uri) {
                 Some((doc, language)) if language == AVL_LANGUAGE => {
                     hints::avl_inlay_hints(doc.text(), p.range)
+                }
+                Some((doc, language)) if language == MASS_LANGUAGE => {
+                    mass::mass_inlay_hints(doc.text(), p.range)
                 }
                 _ => Vec::new(),
             };

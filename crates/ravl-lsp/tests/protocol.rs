@@ -479,3 +479,52 @@ fn document_link_and_folding_requests() {
         assert_eq!((e.code, e.message.as_str()), (-32602, msg));
     }
 }
+
+#[test]
+fn mass_documents_get_hover_and_hints_through_the_server() {
+    let mut s = Server::new();
+    s.handle_notification(notify(
+        DidOpenTextDocument::METHOD,
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: "file:///runs/plane.mass".parse().unwrap(),
+                language_id: "avl-mass".into(),
+                version: 1,
+                text: "Lunit = 1 m\n 2.0 1.0 0 0\n".into(),
+            },
+        },
+    ));
+    let hover = s.handle_request(Request::new(
+        RequestId::from(1),
+        "textDocument/hover".into(),
+        json!({"textDocument": {"uri": "file:///runs/plane.mass"}, "position": {"line": 1, "character": 5}}),
+    ));
+    assert_eq!(
+        hover.response_result.unwrap(),
+        json!({
+            "contents": {"kind": "markdown", "value": "**x** (Lunit) - x of the item's own CG (same axes and origin as the .avl file)\n\nmass table, column 2"},
+            "range": {"start": {"line": 1, "character": 5}, "end": {"line": 1, "character": 8}}
+        })
+    );
+    let hints = s.handle_request(Request::new(
+        RequestId::from(2),
+        "textDocument/inlayHint".into(),
+        json!({"textDocument": {"uri": "file:///runs/plane.mass"},
+               "range": {"start": {"line": 0, "character": 0}, "end": {"line": 9, "character": 0}}}),
+    ));
+    let labels: Vec<String> = hints
+        .response_result
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| {
+            format!(
+                "{} {}",
+                h["position"]["character"],
+                h["label"].as_str().unwrap()
+            )
+        })
+        .collect();
+    assert_eq!(labels, ["1 mass:", "5 x:", "9 y:", "11 z:"]);
+}

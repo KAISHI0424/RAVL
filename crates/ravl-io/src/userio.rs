@@ -166,6 +166,102 @@ pub fn read_reals(line: &str, n: usize) -> Result<Vec<Field>, ReadError> {
     read_items(line, &vec![Item::Real; n])
 }
 
+/// One value of a list-directed `READ` that may span records
+/// ([`read_reals_from_records`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RecordField {
+    /// The value, or `None` for a null value (the variable keeps its old value).
+    pub value: Option<f64>,
+    /// 0-based index of the record (line) it was read from.
+    pub record: usize,
+    /// 1-based column in that record.
+    pub column: usize,
+}
+
+/// Why a list-directed `READ(LU,*)` from a file failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RecordsError {
+    /// The records ran out first (the `END=` branch).
+    End,
+    /// An item is not a number (the `ERR=` branch).
+    NotANumber {
+        /// 0-based record index.
+        record: usize,
+        /// 1-based column in that record.
+        column: usize,
+        /// The item's text.
+        text: String,
+    },
+}
+
+/// gfortran's list-directed `READ(LU,*)` of `n` reals from a file, starting
+/// at the first of `records` (the file's remaining lines). Returns the values
+/// and the number of records the read used: the next `READ` starts after them.
+///
+/// The read moves on to the next record while it needs values, so a pair can
+/// span lines and blank lines are skipped. A record end counts as a blank,
+/// except that a `,` at the start of a record after a value is only a
+/// separator and a `;` there is an error, as gfortran does.
+// Mirrors gfortran's list-directed READ as AVL 3.52 uses it (airutil.f READBL: READ(LU,*,END=56,ERR=99) XBT, YBT)
+pub fn read_reals_from_records(
+    records: &[&str],
+    n: usize,
+) -> Result<(Vec<RecordField>, usize), RecordsError> {
+    if n == 0 {
+        return Ok((Vec::new(), 0));
+    }
+    // A read that succeeds or fails on a value within the first k records
+    // does the same with more of them, so join a few records at a time.
+    let mut k = 1;
+    loop {
+        let k_now = k.min(records.len());
+        let joined = records[..k_now].join("\n");
+        match list_read(joined.as_bytes(), n, &joined, &[]) {
+            Ok(fields) => {
+                let place = |column: usize| locate(&records[..k_now], column);
+                let out: Vec<RecordField> = fields
+                    .iter()
+                    .map(|f| {
+                        let (record, column) = place(f.column);
+                        RecordField {
+                            value: f.value,
+                            record,
+                            column,
+                        }
+                    })
+                    .collect();
+                let used = out.last().map_or(0, |f| f.record + 1);
+                return Ok((out, used));
+            }
+            Err(ListError::Bad { column, text, .. }) => {
+                let (record, column) = locate(&records[..k_now], column);
+                return Err(RecordsError::NotANumber {
+                    record,
+                    column,
+                    text,
+                });
+            }
+            Err(ListError::End { .. }) if k_now == records.len() => {
+                return Err(RecordsError::End);
+            }
+            Err(ListError::End { .. }) => k *= 2,
+        }
+    }
+}
+
+/// The 0-based record and 1-based column of 1-based character `column` of
+/// `records` joined with `\n`.
+fn locate(records: &[&str], mut column: usize) -> (usize, usize) {
+    for (i, r) in records.iter().enumerate() {
+        let len = r.chars().count();
+        if column <= len + 1 {
+            return (i, column);
+        }
+        column -= len + 1;
+    }
+    (records.len().saturating_sub(1), column)
+}
+
 /// The type of one item of a list-directed `READ`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Item {
@@ -241,11 +337,15 @@ enum ListError {
 /// Where the list-directed read stands between items.
 #[derive(Clone, Copy, PartialEq)]
 enum Sep {
-    /// At the start of the record, or just after a comma or `;`: a comma here
-    /// is a null value.
+    /// At the start of the read: a comma here is a null value.
+    Start,
+    /// Just after a comma or `;`: a comma here is a null value.
     Comma,
-    /// After a value separated by blanks only.
+    /// After a value separated by blanks only, on the same record.
     Blank,
+    /// After the end of a record that followed a value (or the first record):
+    /// a comma here is only a separator, and a `;` is an error.
+    AfterRecord,
 }
 
 /// gfortran's list-directed `READ(REC,*)` of `nread` reals from `rec`.
@@ -259,7 +359,7 @@ fn list_read(
     let is_blank = |c: u8| c == b' ' || c == b'\t';
     let mut out: Vec<Field> = Vec::with_capacity(nread);
     let mut pos = 0;
-    let mut sep = Sep::Comma;
+    let mut sep = Sep::Start;
     let mut values = 0;
     let is_int = |i: usize| integer.get(i).copied().unwrap_or(false);
     // A pending repeat: (count left, value or None for nulls, column, and
@@ -288,8 +388,19 @@ fn list_read(
             };
             continue;
         }
-        while pos < rec.len() && is_blank(rec[pos]) {
-            pos += 1;
+        // Blanks, and record ends (`\n`, only in a read that spans records).
+        loop {
+            while pos < rec.len() && is_blank(rec[pos]) {
+                pos += 1;
+            }
+            if pos < rec.len() && rec[pos] == b'\n' {
+                pos += 1;
+                if sep != Sep::Comma {
+                    sep = Sep::AfterRecord;
+                }
+                continue;
+            }
+            break;
         }
         if pos >= rec.len() {
             return Err(ListError::End {
@@ -309,7 +420,12 @@ fn list_read(
                 }
                 break;
             }
-            b',' if sep == Sep::Comma => {
+            b',' if sep == Sep::AfterRecord => {
+                pos += 1;
+                sep = Sep::Comma;
+                continue;
+            }
+            b',' if matches!(sep, Sep::Start | Sep::Comma) => {
                 out.push(Field {
                     value: None,
                     column: col(pos),
@@ -334,7 +450,7 @@ fn list_read(
 
         // A value: everything up to the next separator.
         let start = pos;
-        while pos < rec.len() && !is_blank(rec[pos]) && rec[pos] != b',' && rec[pos] != b'/' {
+        while pos < rec.len() && !is_blank(rec[pos]) && !matches!(rec[pos], b',' | b'/' | b'\n') {
             pos += 1;
         }
         let text = &rec[start..pos];

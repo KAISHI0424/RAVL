@@ -6,18 +6,21 @@
 //! - If the first line contains any character other than `0-9 - + . , E D e d` and
 //!   blanks, it is the name; otherwise the file has no name line.
 //! - After a name, a line with 4 numbers is an (ignored) grid-domain line.
-//! - Coordinates are read as x, y pairs with Fortran list-directed rules: a pair
-//!   may span lines, blank lines are skipped, and text after the pair on its line
-//!   is ignored.
+//! - Coordinates are read as x, y pairs with the exact list-directed `READ`
+//!   rules: a pair may span lines, blank lines are skipped, and text after the
+//!   pair on its line is ignored.
 //! - An `x = 999.0` line ends the element.
 //! - Points in clockwise order (negative area) are reversed to counter-clockwise.
+//!
+//! See [`read_coordinates`] for the details and the errors.
 //!
 //! Lednicer-format files (a line with the upper and lower point counts after the
 //! name) are not understood by AVL: it reads the counts as a point. RAVL reads them
 //! the same way, so results still match AVL, and reports the format in
 //! [`CoordinateFile::format`] so callers can warn.
 
-use crate::lexer::{LexError, fortran_number};
+use crate::lexer::LexError;
+use crate::userio::{GetfltError, RecordsError, getflt, read_reals_from_records};
 
 /// AVL's limit on points per airfoil or body file (`IBX`); AVL stops on bigger files.
 pub const AVL_MAX_POINTS: usize = 300;
@@ -55,79 +58,140 @@ impl CoordinateFile {
 
 const NUMERIC_CHARS: &str = "0123456789-+.,EDed ";
 
-/// Read a coordinate file's text.
+/// Length of READBL's `LINE` buffer and of AVL's airfoil name (`CHARACTER*80`).
+const LINE_LENGTH: usize = 80;
+
+/// The first `n` characters of `s`.
+fn first_chars(s: &str, n: usize) -> &str {
+    s.char_indices().nth(n).map_or(s, |(b, _)| &s[..b])
+}
+
+/// Read a coordinate file's text exactly as AVL's `READBL` reads it with one
+/// element (`NBX = 1`):
+///
+/// - The first 80 characters of the first line decide whether it is a name:
+///   any character other than `0-9 - + . , E D e d` and blanks makes it one.
+/// - After a name, `GETFLT` reads up to 4 numbers from the first 80
+///   characters of the second line; with 4 of them it is a grid-domain line,
+///   otherwise the coordinates start on the second line.
+/// - Each `x, y` pair is one list-directed `READ` ([`read_reals_from_records`]):
+///   a pair may span lines, blank lines are skipped, the rest of the last line
+///   read is ignored, and a null value keeps the previous pair's value.
+/// - `x = 999.0` ends the element; a second `999.0` makes AVL ignore the
+///   whole file (no points), and any point after the first one makes AVL stop.
+/// - Points in clockwise order (negative area) are reversed.
+///
+/// Errors: a bad number (AVL's "File READ error", after which it ignores the
+/// file), and the cases where AVL stops with a runtime error or `STOP`
+/// (an empty file, a name line with no second line, a null value before any
+/// value was read, points after the end marker). A file with more than
+/// [`AVL_MAX_POINTS`] points is read in full; [`CoordinateFile::exceeds_avl_limit`]
+/// tells that AVL would stop on it.
 // Ported from AVL 3.52 airutil.f: READBL (one element)
 pub fn read_coordinates(text: &str) -> Result<CoordinateFile, LexError> {
     let lines: Vec<&str> = text.lines().collect();
-    let err = |line: usize, message: String| LexError {
+    let err = |line: usize, column: usize, message: String| LexError {
         line,
-        column: 1,
+        column,
         message,
     };
     let Some(first) = lines.first() else {
-        return Err(err(1, "the file is empty".into()));
+        return Err(err(
+            1,
+            1,
+            "the file is empty (AVL stops with a runtime error)".into(),
+        ));
     };
 
-    // AVL looks at the first 80 characters of the first line.
-    let head: String = first.chars().take(80).collect();
+    let head = first_chars(first, LINE_LENGTH);
     let labeled = head.chars().any(|c| !NUMERIC_CHARS.contains(c));
-    let (name, mut start, format) = if labeled {
-        let second = lines.get(1).copied().unwrap_or("");
-        let fields = getflt4(second).map_err(|m| err(2, m))?;
-        let start = if fields.len() >= 4 { 2 } else { 1 };
-        let lednicer = fields.len() == 2 && fields.iter().all(|&v| v > 1.5 && v.fract() == 0.0);
+    let (name, start, format) = if labeled {
+        let Some(second) = lines.get(1) else {
+            return Err(err(
+                1,
+                1,
+                "the file ends after the name line (AVL stops with a runtime error)".into(),
+            ));
+        };
+        let mut a = [0.0; 4];
+        let n = getflt(first_chars(second, LINE_LENGTH), &mut a, 4).map_err(|e| match e {
+            GetfltError::NotANumber { column, text } => err(
+                2,
+                column,
+                format!("expected a number, found '{text}' (AVL: File READ error)"),
+            ),
+            GetfltError::PastEnd { column, .. } => err(
+                2,
+                column,
+                "a field AVL counts but cannot read (AVL stops with a runtime error)".into(),
+            ),
+        })?;
+        let lednicer = n == 2 && a[..2].iter().all(|&v| v > 1.5 && v.fract() == 0.0);
         let format = if lednicer {
             CoordFormat::Lednicer
         } else {
             CoordFormat::Selig
         };
-        (Some(first.trim_end().to_string()), start, format)
+        let start = if n < 4 { 1 } else { 2 };
+        (Some(head.trim_end_matches(' ').to_string()), start, format)
     } else {
         (None, 0, CoordFormat::Plain)
     };
 
-    // List-directed pairs.
+    // READ(LU,*,END=56,ERR=99) XBT, YBT until the end of the file.
     let mut points = Vec::new();
-    let mut ended = false;
+    let mut xy: [Option<f64>; 2] = [None, None];
+    let mut pos = start;
+    let mut ended = false; // the 999.0 marker was read (AVL's N = 2)
     loop {
-        let mut pair = Vec::with_capacity(2);
-        let mut pair_line = start + 1;
-        while pair.len() < 2 {
-            let Some(line) = lines.get(start) else {
-                break;
-            };
-            pair_line = start + 1;
-            start += 1;
-            for tok in line.split([' ', '\t', ',']).filter(|t| !t.is_empty()) {
-                if pair.len() == 2 {
-                    break;
-                }
-                if tok.starts_with('/') {
-                    return Err(err(
-                        pair_line,
-                        "a '/' in coordinates is not supported".into(),
-                    ));
-                }
-                let v = fortran_number(tok)
-                    .ok_or_else(|| err(pair_line, format!("expected a number, found '{tok}'")))?;
-                pair.push(v);
+        let (fields, used) = match read_reals_from_records(&lines[pos..], 2) {
+            Ok(r) => r,
+            Err(RecordsError::End) => break,
+            Err(RecordsError::NotANumber {
+                record,
+                column,
+                text,
+            }) => {
+                return Err(err(
+                    pos + record + 1,
+                    column,
+                    format!("expected a number, found '{text}' (AVL: File READ error)"),
+                ));
+            }
+        };
+        let line = pos + fields[1].record + 1;
+        for (v, f) in xy.iter_mut().zip(&fields) {
+            if f.value.is_some() {
+                *v = f.value;
             }
         }
-        if pair.len() < 2 {
-            break; // end of file (a lone value at the end is dropped, as in AVL)
-        }
-        if ended {
+        let (Some(x), Some(y)) = (xy[0], xy[1]) else {
             return Err(err(
-                pair_line,
-                "points after the 999.0 end marker (multi-element files are not supported by AVL)"
+                line,
+                1,
+                "an empty value before any number was read (AVL would use an undefined value)"
                     .into(),
             ));
-        }
-        if pair[0] == 999.0 {
+        };
+        pos += used;
+        if x == 999.0 {
+            if ended {
+                // A second end marker: AVL's READBL returns NBL = 0.
+                points.clear();
+                break;
+            }
             ended = true;
             continue;
         }
-        points.push([pair[0], pair[1]]);
+        if ended {
+            return Err(err(
+                line,
+                1,
+                "points after the 999.0 end marker (AVL stops: multi-element files are not supported)"
+                    .into(),
+            ));
+        }
+        points.push([x, y]);
     }
 
     // Shoelace area; clockwise points are reversed.
@@ -181,19 +245,6 @@ pub fn read_coordinate_file(
 ) -> std::io::Result<Result<CoordinateFile, LexError>> {
     let text = std::fs::read_to_string(dir.join(name))?;
     Ok(read_coordinates(&text))
-}
-
-/// AVL's `GETFLT` with `N = 4` on the line after a name: an error if any of the
-/// first four fields is not a number.
-fn getflt4(line: &str) -> Result<Vec<f64>, String> {
-    let mut out = Vec::new();
-    for tok in line.split([' ', '\t', ',']).filter(|t| !t.is_empty()) {
-        if tok.starts_with('!') || out.len() == 4 {
-            break;
-        }
-        out.push(fortran_number(tok).ok_or_else(|| format!("expected a number, found '{tok}'"))?);
-    }
-    Ok(out)
 }
 
 #[cfg(test)]

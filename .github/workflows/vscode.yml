@@ -1,0 +1,69 @@
+name: VS Code extension
+
+# T500, T510: build, lint, test and pack the extension in editors/vscode, with
+# the ravl-lsp server bundled, as one .vsix per platform. Tests run inside a
+# real VS Code (downloaded by @vscode/test-electron) with the bundled server.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: vscode-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  extension:
+    name: extension (${{ matrix.vsce }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, vsce: linux-x64, exe: ravl-lsp, test: true }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, vsce: win32-x64, exe: ravl-lsp.exe, test: true }
+          - { os: macos-latest, target: aarch64-apple-darwin, vsce: darwin-arm64, exe: ravl-lsp, test: true }
+          # Built on the Apple-silicon runner for Intel Macs; not run there.
+          - { os: macos-latest, target: x86_64-apple-darwin, vsce: darwin-x64, exe: ravl-lsp, test: false }
+    defaults:
+      run:
+        working-directory: editors/vscode
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - name: Build the ravl-lsp server and bundle it
+        working-directory: .
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add ${{ matrix.target }}
+          cargo build --release -p ravl-lsp --target ${{ matrix.target }}
+          mkdir -p editors/vscode/server
+          cp target/${{ matrix.target }}/release/${{ matrix.exe }} editors/vscode/server/
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run compile
+      - run: npm run test:unit
+      - name: Test (Linux, virtual display)
+        if: matrix.test && runner.os == 'Linux'
+        run: xvfb-run -a npm test
+        env:
+          RAVL_EXPECT_BUNDLED: "1"
+      - name: Test
+        if: matrix.test && runner.os != 'Linux'
+        run: npm test
+        env:
+          RAVL_EXPECT_BUNDLED: "1"
+      - run: npx vsce package --target ${{ matrix.vsce }} --out ravl-${{ matrix.vsce }}.vsix
+      - name: The package holds the server
+        run: unzip -l ravl-${{ matrix.vsce }}.vsix | grep -q "extension/server/${{ matrix.exe }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ravl-${{ matrix.vsce }}
+          path: editors/vscode/ravl-${{ matrix.vsce }}.vsix

@@ -1,0 +1,152 @@
+//! T313, T314: the unit-solution circulations `GAM_U_0` (AVL's `GUCALC`)
+//! for the solver samples (`vanilla`, `plane`, `b737` at Mach 0.78 with
+//! no-wake rows, and `bd` with a body, whose `WCSRD_U` enter the right-hand
+//! sides) equal AVL 3.52's (`reference/outputs/<case>/solver.txt`, T077) to
+//! 1e-10 of each unit's largest circulation, on every vortex and all six
+//! units; RAVL's LU solve leaves a residual below 1e-12 of each row's size;
+//! and the right-hand sides behave as GUCALC's (zero on no-wake rows, zero
+//! where the surface ignores the freestream, linear in XYZREF).
+
+use ravl_aero::{
+    UNITS, body_velocities, core_size, image_planes, normalwash_aic, prandtl_glauert, source_core,
+    unit_rhs, unit_solutions,
+};
+use ravl_geom::input::load_avl_bytes;
+use ravl_geom::mesh::Mesh;
+use ravl_testdata::{SOLVER_CASES, reference_solver, runs_dir};
+
+fn load(case: &str) -> (ravl_io::avl::AvlFile, Mesh) {
+    let dir = runs_dir();
+    let bytes = std::fs::read(dir.join(format!("{case}.avl"))).unwrap();
+    let latin1 = ravl_io::text::decode(&bytes).latin1;
+    let file = load_avl_bytes(&bytes, &dir).unwrap_or_else(|e| panic!("{case}: {e}"));
+    let mesh = Mesh::from_avl(&file, &dir, latin1).unwrap_or_else(|e| panic!("{case}: {e}"));
+    (file, mesh)
+}
+
+#[test]
+fn every_solver_samples_unit_solutions_are_avls() {
+    let mut checked = Vec::new();
+    for case in SOLVER_CASES {
+        let d = reference_solver(case).unwrap();
+        let (file, m) = load(case);
+        let beta = prandtl_glauert(file.header.mach).unwrap();
+        let aic = normalwash_aic(
+            &m,
+            beta,
+            &image_planes(&file.header),
+            &core_size(&file.header),
+        );
+        assert_eq!(d.xyzref, file.header.xyz_ref, "{case}");
+        let r = file.header.xyz_ref;
+        let wc = body_velocities(
+            &m,
+            beta,
+            &image_planes(&file.header),
+            source_core(&file.header),
+            ravl_geom::Vec3::new(r[0], r[1], r[2]),
+        )
+        .at_control;
+        assert_eq!(
+            d.nbody > 0,
+            wc.iter().any(|w| *w != ravl_geom::Vec3::ZERO),
+            "{case}"
+        );
+        let bodies = (d.nbody > 0).then_some(wc.as_slice());
+        let gam = unit_solutions(&m, &aic, r, bodies).unwrap();
+        let rhs = unit_rhs(&m, &aic.lvnc, r, bodies);
+        if bodies.is_some() {
+            // Without the body terms the right-hand sides differ.
+            assert_ne!(unit_rhs(&m, &aic.lvnc, r, None), rhs, "{case}");
+        }
+        for u in 0..UNITS {
+            let peak = d.gam.iter().fold(0.0f64, |a, g| a.max(g[u].abs()));
+            assert!(peak > 0.0 || u == 1, "{case}: unit {u} is all zero");
+            for (j, (g, w)) in gam[u].iter().zip(&d.gam).enumerate() {
+                assert!(
+                    (g - w[u]).abs() <= 1e-10 * peak,
+                    "{case}: unit {u}, vortex {}: {g:e} vs {:e}",
+                    j + 1,
+                    w[u]
+                );
+            }
+            for (i, b) in rhs[u].iter().enumerate() {
+                let (mut ax, mut size) = (0.0, b.abs());
+                for (a, g) in aic.row(i).iter().zip(&gam[u]) {
+                    ax += a * g;
+                    size += (a * g).abs();
+                }
+                assert!(
+                    (ax - b).abs() <= 1e-12 * size.max(1e-300),
+                    "{case}: unit {u}, row {}: {:e} of {:e}",
+                    i + 1,
+                    (ax - b).abs(),
+                    size
+                );
+            }
+        }
+        checked.push(case);
+    }
+    assert_eq!(checked, ["vanilla", "plane", "bd", "b737"]);
+}
+
+#[test]
+fn right_hand_sides_follow_gucalc() {
+    let (file, m) = load("b737");
+    let aic = normalwash_aic(
+        &m,
+        prandtl_glauert(file.header.mach).unwrap(),
+        &image_planes(&file.header),
+        &core_size(&file.header),
+    );
+    let r0 = [0.0; 3];
+    let rhs = unit_rhs(&m, &aic.lvnc, r0, None);
+    for (i, v) in m.vortices.iter().enumerate() {
+        let e = v.normal_control;
+        if !aic.lvnc[i] {
+            assert!(
+                (0..UNITS).all(|u| rhs[u][i] == 0.0),
+                "no-wake row {}",
+                i + 1
+            );
+            continue;
+        }
+        // Unit freestream: -ENC.
+        assert_eq!([rhs[0][i], rhs[1][i], rhs[2][i]], [-e.x, -e.y, -e.z]);
+    }
+    // Moving XYZREF by d changes the rotation right-hand sides by
+    // -ENC . (-d x e_u) and leaves the freestream ones alone.
+    let d = [0.5, -1.25, 2.0];
+    let moved = unit_rhs(&m, &aic.lvnc, d, None);
+    for (i, v) in m.vortices.iter().enumerate() {
+        for u in 0..3 {
+            assert_eq!(moved[u][i], rhs[u][i]);
+        }
+        if !aic.lvnc[i] {
+            continue;
+        }
+        let e = v.normal_control;
+        let shift = [
+            -(e.y * -d[2] + e.z * d[1]),
+            -(e.x * d[2] + e.z * -d[0]),
+            -(e.x * -d[1] + e.y * d[0]),
+        ];
+        for u in 0..3 {
+            let got = moved[3 + u][i] - rhs[3 + u][i];
+            assert!(
+                (got - shift[u]).abs() <= 1e-12 * 100.0,
+                "row {}, unit {}",
+                i + 1,
+                u + 3
+            );
+        }
+    }
+    // A surface that ignores the freestream (NOALBE) gets zero right-hand
+    // sides.
+    let mut m2 = m.clone();
+    for v in &mut m2.vortices {
+        v.sees_freestream = false;
+    }
+    let z = unit_rhs(&m2, &aic.lvnc, r0, None);
+    assert!(z.iter().flatten().all(|&x| x == 0.0));
+}

@@ -57,6 +57,12 @@ pub fn section_ring(shape: &SectionShape, at: &PlacedSection) -> Ring {
     }
 }
 
+/// Leading- and trailing-edge gaps up to this fraction of a ring's chord
+/// are closed into one vertex by [`loft_rings`]. Sample airfoils (`d81.avl`)
+/// end with gaps of about 1e-17 chords, rounding noise of the camber-line
+/// extraction.
+pub const EDGE_TOLERANCE: f64 = 1e-12;
+
 /// A triangle mesh with shared vertices. Each triangle lists three vertex
 /// indices, counter-clockwise seen from outside (its normal, by the
 /// right-hand rule, points out).
@@ -80,6 +86,22 @@ impl IndexedMesh {
             })
             .sum::<f64>()
             / 6.0
+    }
+
+    /// The triangles as STL triangles (corners in order, so the STL
+    /// normal points out), for [`ravl_io::stl`] and
+    /// [`crate::watertight::check`].
+    pub fn stl_triangles(&self) -> Vec<ravl_io::stl::Triangle> {
+        self.triangles
+            .iter()
+            .map(|&[a, b, c]| {
+                ravl_io::stl::Triangle::new(
+                    self.vertices[a].to_array(),
+                    self.vertices[b].to_array(),
+                    self.vertices[c].to_array(),
+                )
+            })
+            .collect()
     }
 
     /// Total surface area.
@@ -148,7 +170,8 @@ impl std::error::Error for LoftError {}
 /// that joins each station's upper and lower points.
 ///
 /// Where a ring's upper and lower points coincide at the leading or
-/// trailing edge (a sharp edge) they are one vertex; a blunt edge gets a
+/// trailing edge, within [`EDGE_TOLERANCE`] of its chord (a sharp edge),
+/// they are one vertex (the upper point); a blunt edge gets a
 /// strip of its own. The tip caps are split at the stations, which keeps
 /// them inside the outline for sections whose surfaces don't fold over
 /// ([`crate::outline::closed_outline`] checks that). Triangles are turned
@@ -191,8 +214,12 @@ pub fn loft_rings(rings: &[Ring]) -> Result<IndexedMesh, LoftError> {
             up.push(mesh.vertices.len());
             mesh.vertices.push(p);
         }
+        // Edge points closer than EDGE_TOLERANCE of the chord are one
+        // vertex (a sharp edge): a gap of rounding noise would leave a
+        // sliver strip that single-precision STL flattens to zero area.
+        let tol = EDGE_TOLERANCE * (r.upper[n - 1] - r.upper[0]).length();
         for (i, (&low, &upper_id)) in r.lower.iter().zip(&up).enumerate() {
-            if (i == 0 || i == n - 1) && low == r.upper[i] {
+            if (i == 0 || i == n - 1) && (low - r.upper[i]).length() <= tol {
                 lo.push(upper_id);
             } else {
                 lo.push(mesh.vertices.len());

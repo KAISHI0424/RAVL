@@ -284,3 +284,23 @@ proptest! {
         prop_assert!((r.volume() - m.volume()).abs() <= 1e-12 * (1.0 + v));
     }
 }
+
+#[test]
+fn noise_level_edge_gaps_close() {
+    // A trailing-edge gap of 1e-13 chords (under EDGE_TOLERANCE) is one
+    // vertex; 1e-11 chords stays a blunt edge.
+    let tol = ravl_geom::loft::EDGE_TOLERANCE;
+    assert_eq!(tol, 1e-12);
+    for (gap, vertices) in [(1e-13, 2 * 4), (1e-11, 2 * 5)] {
+        let st = [
+            (0.0, 0.0, 0.0),
+            (1.0, 0.1, -0.1),
+            (2.0, gap / 2.0, -gap / 2.0),
+        ];
+        // Chord 2 and doubled heights: the gap is `gap` chords.
+        let st: Vec<(f64, f64, f64)> = st.iter().map(|&(x, u, l)| (x, 2.0 * u, 2.0 * l)).collect();
+        let m = loft_rings(&[ring(0.0, &st), ring(1.0, &st)]).unwrap();
+        check_closed(&m).unwrap();
+        assert_eq!(m.vertices.len(), vertices, "gap {gap}");
+    }
+}

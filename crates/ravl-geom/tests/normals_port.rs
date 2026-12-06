@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 use ravl_geom::input::{control_counts, control_numbers, design_counts, design_numbers};
 use ravl_geom::normals::{
-    SAXFR, design_derivatives, normal_derivatives, strip_axes, vortex_normals,
+    SAXFR, design_derivatives, design_terms, normal_derivatives, strip_axes, vortex_normals,
 };
 use ravl_geom::section::section_shape;
 use ravl_geom::strips::{
@@ -661,6 +661,158 @@ fn every_design_sensitivity_matches_avl() {
     assert!(nonzero > 400, "{nonzero}");
     assert!(images > 50, "{images}");
     assert!(zero > 20, "{zero}");
+}
+
+/// The runs of probe `encalc_deldes` (T265): the files with design
+/// variables, deflected by DELDES(n) = n + 2.
+fn deldes_runs() -> (usize, Vec<FileRun>) {
+    let text = probe_text("encalc_deldes").unwrap();
+    let mut tried = 0;
+    let mut out: Vec<FileRun> = Vec::new();
+    for line in text.lines() {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        let n = |k: usize| f[k].parse::<usize>().unwrap();
+        let six = |from: usize| {
+            let mut v = [0.0; 6];
+            for (k, x) in f[from..from + 6].iter().enumerate() {
+                v[k] = num(x);
+            }
+            v
+        };
+        match f.first() {
+            Some(&"TRY") => tried += 1,
+            Some(&"FILE") => {
+                assert_eq!(f[2], "0", "{line}");
+                let (label, name) = f[1].split_once('/').unwrap();
+                out.push(FileRun {
+                    label: label.to_string(),
+                    name: name.to_string(),
+                    ..Default::default()
+                });
+            }
+            Some(&"SURF") => {
+                let r = out.last_mut().unwrap();
+                assert_eq!(n(1), r.surfs.len() + 1);
+                r.surfs.push(Surf {
+                    imags: f[2].parse().unwrap(),
+                    jfrst: n(3),
+                    nj: n(4),
+                });
+            }
+            Some(&"A") => {
+                assert_eq!(f.len(), 4, "{line}");
+                let r = out.last_mut().unwrap();
+                assert!(r.axes.insert(n(1), (n(2), n(3), [0.0; 8])).is_none());
+            }
+            Some(&"N") => {
+                assert_eq!(f.len(), 8, "{line}");
+                let r = out.last_mut().unwrap();
+                assert!(r.normals.insert(n(1), six(2)).is_none(), "{line}");
+            }
+            Some(&"NG") => {
+                assert_eq!(f.len(), 9, "{line}");
+                let r = out.last_mut().unwrap();
+                assert!(r.gderivs.insert((n(1), n(2)), six(3)).is_none());
+            }
+            _ => {}
+        }
+    }
+    (tried, out)
+}
+
+/// T265: with design deflections DELDES(n) = n + 2, the normals ENC, ENV
+/// and their design sensitivities ENC_G, ENV_G of every printed vortex of
+/// the 16 files with design variables (images included): bit for bit on
+/// Linux, 1e-12 elsewhere; ENC_G and ENV_G zero exactly where AVL's are.
+/// The normals must differ from the undeflected ones of `encalc_input`
+/// wherever a strip has a nonzero design term.
+#[test]
+fn every_deflected_design_normal_matches_avl() {
+    let (tried, runs) = deldes_runs();
+    assert_eq!((tried, runs.len()), (16, 16));
+    let (_, plain) = runs_by_name();
+    let (mut normals, mut nonzero, mut zero, mut moved, mut images) = (0, 0, 0, 0, 0);
+    for r in &runs {
+        let (data, n_designs) = all_data(r);
+        let (gains, total) = all_ainc_g(r);
+        assert_eq!(total, n_designs);
+        assert!(total > 0, "{}", r.name);
+        let deldes: Vec<f64> = (1..=total).map(|n| (n + 2) as f64).collect();
+        let before = &plain[&(r.label.clone(), r.name.clone())];
+        for ((avl, surf), sg) in r.surfs.iter().zip(&data).zip(&gains) {
+            for (k, ((strip, vs, sl), g)) in surf.iter().zip(sg).enumerate() {
+                let j = avl.jfrst + k;
+                let Some(&(ijfrst, _, _)) = r.axes.get(&j) else {
+                    continue;
+                };
+                let terms = design_terms(g, &deldes);
+                let axes = strip_axes(vs, SAXFR);
+                let nv = vortex_normals(strip.ainc, &terms, &axes, vs, sl);
+                let dg = design_derivatives(strip.ainc, &terms, g, &axes, vs, sl);
+                for (iv, (nrm, per)) in nv.iter().zip(&dg).enumerate() {
+                    let i = ijfrst + iv;
+                    let Some(w) = r.normals.get(&i) else {
+                        continue;
+                    };
+                    let gv = [
+                        nrm.enc.x, nrm.enc.y, nrm.enc.z, nrm.env.x, nrm.env.y, nrm.env.z,
+                    ];
+                    for (m, (x, y)) in gv.iter().zip(w).enumerate() {
+                        assert!(
+                            same(*x, *y, 1e-12),
+                            "{} strip {j} vortex {} {} {x:e} vs AVL {y:e}",
+                            r.name,
+                            iv + 1,
+                            ["ENCx", "ENCy", "ENCz", "ENVx", "ENVy", "ENVz"][m]
+                        );
+                    }
+                    normals += 1;
+                    images += usize::from(avl.imags == -1);
+                    if terms.iter().any(|t| *t != 0.0) {
+                        assert_ne!(Some(w), before.normals.get(&i), "{} vortex {i}", r.name);
+                        moved += 1;
+                    }
+                    for (n, [enc_g, env_g]) in per.iter().enumerate() {
+                        let gv = [enc_g.x, enc_g.y, enc_g.z, env_g.x, env_g.y, env_g.z];
+                        match r.gderivs.get(&(i, n + 1)) {
+                            Some(w) => {
+                                for (m, (x, y)) in gv.iter().zip(w).enumerate() {
+                                    assert!(
+                                        same(*x, *y, 1e-12),
+                                        "{} vortex {i} design {} component {m} {x:e} vs AVL {y:e}",
+                                        r.name,
+                                        n + 1
+                                    );
+                                }
+                                nonzero += 1;
+                            }
+                            None => {
+                                assert!(gv.iter().all(|x| *x == 0.0), "{} vortex {i}", r.name);
+                                zero += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let printed: usize = runs.iter().map(|r| r.normals.len()).sum();
+    assert_eq!(normals, printed);
+    let printed_g: usize = runs.iter().map(|r| r.gderivs.len()).sum();
+    assert_eq!(nonzero, printed_g);
+    assert!(moved > 300, "{moved}");
+    assert!(images > 50, "{images}");
+    assert!(zero > 20, "{zero}");
+}
+
+/// The runs of probe `encalc_input`, by (label, name).
+fn runs_by_name() -> (usize, BTreeMap<(String, String), FileRun>) {
+    let (tried, runs) = runs();
+    let map = runs
+        .into_iter()
+        .map(|r| ((r.label.clone(), r.name.clone()), r))
+        .collect();
+    (tried, map)
 }
 
 mod props {

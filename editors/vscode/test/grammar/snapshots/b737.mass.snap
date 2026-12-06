@@ -1,0 +1,203 @@
+>#-------------------------------------------------
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#  N+3 Config D8-1
+#^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#
+#^ comment.line.avl
+>#  Dimensional unit and parameter data.
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#  Mass & Inertia breakdown.
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#-------------------------------------------------
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>
+>#  Names and scalings for units to be used for trim and eigenmode calculations.
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#  The Lunit and Munit values scale the mass, xyz, and inertia table data below.
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#  Lunit value will also scale all lengths and areas in the AVL input file.
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>Lunit = 0.3048 m
+#^^^^^ variable.parameter.avl-mass
+#      ^ keyword.operator.assignment.avl-mass
+#        ^^^^^^ constant.numeric.avl-mass
+>Munit = 0.4535 kg
+#^^^^^ variable.parameter.avl-mass
+#      ^ keyword.operator.assignment.avl-mass
+#        ^^^^^^ constant.numeric.avl-mass
+>Tunit = 1.0    s
+#^^^^^ variable.parameter.avl-mass
+#      ^ keyword.operator.assignment.avl-mass
+#        ^^^ constant.numeric.avl-mass
+>
+>#------------------------- 
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#  Gravity and density to be used as default values in trim setup.
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#  Must be in the units given above.
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>g   = 9.81
+#^ variable.parameter.avl-mass
+#    ^ keyword.operator.assignment.avl-mass
+#      ^^^^ constant.numeric.avl-mass
+>rho = 0.38
+#^^^ variable.parameter.avl-mass
+#    ^ keyword.operator.assignment.avl-mass
+#      ^^^^ constant.numeric.avl-mass
+>
+>#-------------------------
+#^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#  Mass & Inertia breakdown.
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#  x y z  is location of item's own CG.
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#  Ixx... are item's inertias about item's own CG.
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#
+#^ comment.line.avl
+>#  x,y,z system here must be exactly the same one used in the AVL input file
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#     (same orientation, same origin location, same length units)
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#
+#^ comment.line.avl
+>#  mass     x     y     z       Ixx    Iyy    Izz   [ Ixy  Ixz  Iyz ]
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#
+#^ comment.line.avl
+>* 1.25    1.25   1.25   1.25    1.25    1.25     1.25   
+#^ keyword.operator.avl-mass
+#  ^^^^ constant.numeric.avl-mass
+#          ^^^^ constant.numeric.avl-mass
+#                 ^^^^ constant.numeric.avl-mass
+#                        ^^^^ constant.numeric.avl-mass
+#                                ^^^^ constant.numeric.avl-mass
+#                                        ^^^^ constant.numeric.avl-mass
+#                                                 ^^^^ constant.numeric.avl-mass
+>  3000.0   8.0    0.    5.0      0       0      0         ! cockpit
+#  ^^^^^^ constant.numeric.avl-mass
+#           ^^^ constant.numeric.avl-mass
+#                  ^^ constant.numeric.avl-mass
+#                        ^^^ constant.numeric.avl-mass
+#                                 ^ constant.numeric.avl-mass
+#                                         ^ constant.numeric.avl-mass
+#                                                ^ constant.numeric.avl-mass
+#                                                          ^^^^^^^^^ comment.line.exclamation.avl-mass
+> 19420.0  58.0    0.   -1.0   8.00e6   0.10e6   8.10e6    ! wing
+# ^^^^^^^ constant.numeric.avl-mass
+#          ^^^^ constant.numeric.avl-mass
+#                  ^^ constant.numeric.avl-mass
+#                       ^^^^ constant.numeric.avl-mass
+#                              ^^^^^^ constant.numeric.avl-mass
+#                                       ^^^^^^ constant.numeric.avl-mass
+#                                                ^^^^^^ constant.numeric.avl-mass
+#                                                          ^^^^^^ comment.line.exclamation.avl-mass
+> 33720.0  55.0    0.    2.0   0.72e6  18.90e6  19.60e6    ! fuselage
+# ^^^^^^^ constant.numeric.avl-mass
+#          ^^^^ constant.numeric.avl-mass
+#                  ^^ constant.numeric.avl-mass
+#                        ^^^ constant.numeric.avl-mass
+#                              ^^^^^^ constant.numeric.avl-mass
+#                                      ^^^^^^^ constant.numeric.avl-mass
+#                                               ^^^^^^^ constant.numeric.avl-mass
+#                                                          ^^^^^^^^^^ comment.line.exclamation.avl-mass
+>   310.0 115.0    0.    0.0   0.       0.       0.        ! tailcone
+#   ^^^^^ constant.numeric.avl-mass
+#         ^^^^^ constant.numeric.avl-mass
+#                  ^^ constant.numeric.avl-mass
+#                        ^^^ constant.numeric.avl-mass
+#                              ^^ constant.numeric.avl-mass
+#                                       ^^ constant.numeric.avl-mass
+#                                                ^^ constant.numeric.avl-mass
+#                                                          ^^^^^^^^^^ comment.line.exclamation.avl-mass
+>   528.0 113.0    0.    2.0   0.05e6   0.01e6   0.06e6    ! HT
+#   ^^^^^ constant.numeric.avl-mass
+#         ^^^^^ constant.numeric.avl-mass
+#                  ^^ constant.numeric.avl-mass
+#                        ^^^ constant.numeric.avl-mass
+#                              ^^^^^^ constant.numeric.avl-mass
+#                                       ^^^^^^ constant.numeric.avl-mass
+#                                                ^^^^^^ constant.numeric.avl-mass
+#                                                          ^^^^ comment.line.exclamation.avl-mass
+>   616.0 100.0    0.    8.0   0.11e6   0.02e6   0.11e6    ! VT
+#   ^^^^^ constant.numeric.avl-mass
+#         ^^^^^ constant.numeric.avl-mass
+#                  ^^ constant.numeric.avl-mass
+#                        ^^^ constant.numeric.avl-mass
+#                              ^^^^^^ constant.numeric.avl-mass
+#                                       ^^^^^^ constant.numeric.avl-mass
+#                                                ^^^^^^ constant.numeric.avl-mass
+#                                                          ^^^^ comment.line.exclamation.avl-mass
+> 11386.0  50.0    0.    5.0   0.       0.       0.        ! Engines
+# ^^^^^^^ constant.numeric.avl-mass
+#          ^^^^ constant.numeric.avl-mass
+#                  ^^ constant.numeric.avl-mass
+#                        ^^^ constant.numeric.avl-mass
+#                              ^^ constant.numeric.avl-mass
+#                                       ^^ constant.numeric.avl-mass
+#                                                ^^ constant.numeric.avl-mass
+#                                                          ^^^^^^^^^ comment.line.exclamation.avl-mass
+>  4500.0  66.0    0.   -4.0   0.50e6   0.0      0.50e6    ! Main gear
+#  ^^^^^^ constant.numeric.avl-mass
+#          ^^^^ constant.numeric.avl-mass
+#                  ^^ constant.numeric.avl-mass
+#                       ^^^^ constant.numeric.avl-mass
+#                              ^^^^^^ constant.numeric.avl-mass
+#                                       ^^^ constant.numeric.avl-mass
+#                                                ^^^^^^ constant.numeric.avl-mass
+#                                                          ^^^^^^^^^^^ comment.line.exclamation.avl-mass
+>  1250.0  26.0    0.   -5.0   0.       0.       0.        ! Nose gear
+#  ^^^^^^ constant.numeric.avl-mass
+#          ^^^^ constant.numeric.avl-mass
+#                  ^^ constant.numeric.avl-mass
+#                       ^^^^ constant.numeric.avl-mass
+#                              ^^ constant.numeric.avl-mass
+#                                       ^^ constant.numeric.avl-mass
+#                                                ^^ constant.numeric.avl-mass
+#                                                          ^^^^^^^^^^^ comment.line.exclamation.avl-mass
+>*  1.      1.     1.    1.     1.      1.       1.
+#^ keyword.operator.avl-mass
+#   ^^ constant.numeric.avl-mass
+#           ^^ constant.numeric.avl-mass
+#                  ^^ constant.numeric.avl-mass
+#                        ^^ constant.numeric.avl-mass
+#                               ^^ constant.numeric.avl-mass
+#                                       ^^ constant.numeric.avl-mass
+#                                                ^^ constant.numeric.avl-mass
+> 38000.0  58.0    0.   -1.0   3.00e6   0.08e6   3.08e6    ! fuel
+# ^^^^^^^ constant.numeric.avl-mass
+#          ^^^^ constant.numeric.avl-mass
+#                  ^^ constant.numeric.avl-mass
+#                       ^^^^ constant.numeric.avl-mass
+#                              ^^^^^^ constant.numeric.avl-mass
+#                                       ^^^^^^ constant.numeric.avl-mass
+#                                                ^^^^^^ constant.numeric.avl-mass
+#                                                          ^^^^^^ comment.line.exclamation.avl-mass
+>* 1.      1.     1.    1.     1.      1.       1.
+#^ keyword.operator.avl-mass
+#  ^^ constant.numeric.avl-mass
+#          ^^ constant.numeric.avl-mass
+#                 ^^ constant.numeric.avl-mass
+#                       ^^ constant.numeric.avl-mass
+#                              ^^ constant.numeric.avl-mass
+#                                      ^^ constant.numeric.avl-mass
+#                                               ^^ constant.numeric.avl-mass
+>+  0.     14.0    0.    0.     0.      0.       0.
+#^ keyword.operator.avl-mass
+#   ^^ constant.numeric.avl-mass
+#          ^^^^ constant.numeric.avl-mass
+#                  ^^ constant.numeric.avl-mass
+#                        ^^ constant.numeric.avl-mass
+#                               ^^ constant.numeric.avl-mass
+#                                       ^^ constant.numeric.avl-mass
+#                                                ^^ constant.numeric.avl-mass
+> 38700.0  52.0    0.    2.0   0.80e6  11.50e6  12.30e6    ! PAX
+# ^^^^^^^ constant.numeric.avl-mass
+#          ^^^^ constant.numeric.avl-mass
+#                  ^^ constant.numeric.avl-mass
+#                        ^^^ constant.numeric.avl-mass
+#                              ^^^^^^ constant.numeric.avl-mass
+#                                      ^^^^^^^ constant.numeric.avl-mass
+#                                               ^^^^^^^ constant.numeric.avl-mass
+#                                                          ^^^^^ comment.line.exclamation.avl-mass
+>

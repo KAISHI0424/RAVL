@@ -516,6 +516,20 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                         for _ in &points {
                             lines.advance();
                         }
+                        if points.len() < 2 {
+                            // AVL hangs (or, at the end of the file, quits)
+                            // in GETCAM with fewer than two points.
+                            return Err(LexError {
+                                line: line.number,
+                                column: line.column,
+                                message: format!(
+                                    "AIRFOIL has {} point{}; AVL 3.52 needs at least 2 \
+                                     (it hangs or quits on fewer)",
+                                    points.len(),
+                                    if points.len() == 1 { "" } else { "s" }
+                                ),
+                            });
+                        }
                         if points.len() >= crate::coords::AVL_MAX_POINTS {
                             warnings.push(Warning {
                                 line: line.number,

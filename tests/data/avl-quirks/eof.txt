@@ -1,0 +1,27 @@
+# AVL 3.52 'LOAD <name>.avl' result: read-error N ('** Read error on line N', loading stops); hangs (AVL loops for ever printing '* Line N ignored: ERR', stopped after 30 s); exits (AVL ends at once with no message)
+b_bfile hangs
+b_bsec read-error 16
+b_yduplicate read-error 16
+c_afile hangs
+c_airfoil exits
+c_cdcl read-error 13
+c_claf read-error 13
+c_control hangs
+c_design hangs
+c_naca read-error 13
+h1_header_1_lines read-error 1
+h2_header_2_lines read-error 2
+h3_header_3_lines read-error 3
+h4_header_4_lines read-error 4
+k_body read-error 6
+k_body_name_only read-error 7
+k_core read-error 6
+k_surface read-error 6
+k_surface_name_only read-error 7
+s_angle read-error 9
+s_cdcl read-error 9
+s_component read-error 9
+s_scale read-error 9
+s_section read-error 9
+s_translate read-error 9
+s_yduplicate read-error 9

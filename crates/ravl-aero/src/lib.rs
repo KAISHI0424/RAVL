@@ -13,6 +13,7 @@ pub mod lattice;
 pub mod linsolve;
 pub mod mach;
 pub mod sfforc;
+pub mod tpforc;
 pub mod unit;
 pub mod velsum;
 pub mod vortex;
@@ -41,6 +42,7 @@ pub use sfforc::{
     surface_loads, surface_local, surface_totals, surfaces_derivs, surfaces_loads, surfaces_local,
     vortex_force, vortex_forces,
 };
+pub use tpforc::{PgMatrix, TraceStrip, pg_matrix, trefftz_trace};
 pub use unit::{
     UNITS, control_unit_rhs, control_unit_solutions, design_unit_rhs, design_unit_solutions,
     unit_rhs, unit_solutions,

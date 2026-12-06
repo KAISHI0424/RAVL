@@ -107,6 +107,10 @@
 !   FTOTG <n> ... _G ...   (every design variable)
 !   BTOTU <n> ... _U ...   (BDFORC alone from zero totals: the bodies'
 !          unit sensitivities summed in body order; only with bodies)
+!   TPRT <j> <RT1(1:3,j)> <RT2(1:3,j)> <RTC(1:3,j)> <NY> <NZ>
+!          (TPFORC's wake trace of every strip j, from its last vortex,
+!          in PGMAT's axes at alpha = beta = 0; NY, NZ its Trefftz-plane
+!          normal; T327. TPFORC's own code, copied.)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
       PROGRAM SOLVERDUMP
@@ -116,6 +120,8 @@
       LOGICAL ERROR, ROW
       INTEGER I, J, K, K40, N, NROWS, J1, JN, I1, IV, JV, L, KS
       REAL S, BETMD
+      REAL TP(3,3), TP_M(3,3), TP_A(3,3), TP_B(3,3)
+      REAL RT1(3), RT2(3), RTC(3), ALFAT, BETAT, DYT, DZT, DST
 C
       IF(COMMAND_ARGUMENT_COUNT().NE.1) THEN
        WRITE(*,'(A)') 'usage: solverdump <file.avl>'
@@ -495,4 +501,22 @@ C     file's, as INPUT sets it).
      &    CLTOT_U(N), CDTOT_U(N), CYTOT_U(N)
        ENDDO
       ENDIF
+C---- TPFORC's wake trace (atpforc.f, T327)
+      ALFAT = 0.
+      BETAT = 0.
+      CALL PGMAT(AMACH,ALFAT,BETAT,TP,TP_M,TP_A,TP_B)
+      DO J = 1, NSTRIP
+       I = IJFRST(J) + NVSTRP(J) - 1
+       DO K = 1, 3
+        RT1(K) = TP(K,1)*RV1(1,I)+TP(K,2)*RV1(2,I)+TP(K,3)*RV1(3,I)
+        RT2(K) = TP(K,1)*RV2(1,I)+TP(K,2)*RV2(2,I)+TP(K,3)*RV2(3,I)
+        RTC(K) = TP(K,1)*RC (1,I)+TP(K,2)*RC (2,I)+TP(K,3)*RC (3,I)
+       ENDDO
+       DYT = RT2(2) - RT1(2)
+       DZT = RT2(3) - RT1(3)
+       DST = SQRT(DYT*DYT + DZT*DZT)
+       WRITE(*,'(A,1X,I0,11ES25.16E3)') 'TPRT', J,
+     &   (RT1(K), K = 1, 3), (RT2(K), K = 1, 3), (RTC(K), K = 1, 3),
+     &   -DZT / DST, DYT / DST
+      ENDDO
       END

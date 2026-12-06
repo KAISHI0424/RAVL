@@ -49,6 +49,7 @@
 //! FTOTU <n> <CFTOT_U(3)> <CMTOT_U(3)> <CLTOT_U> <CDTOT_U> <CYTOT_U>   (n = 1..6)
 //! FTOTD <n> ... / FTOTG <n> ...   (every control / design)
 //! BTOTU <n> ...                   (BDFORC alone: the bodies' unit sensitivities, n = 1..6)
+//! TPRT <j> <RT1> <RT2> <RTC> <NY> <NZ>   (TPFORC's wake trace of strip j, T327)
 //! ```
 //!
 //! The sampled rows are [`solver_rows`]. Other lines are AVL's own messages,
@@ -169,6 +170,23 @@ pub struct TotalRow {
     pub cdv: f64,
 }
 
+/// TPFORC's wake trace of one strip (T327): its last vortex's bound-leg
+/// ends and control point in PGMAT's axes (alpha = beta = 0), and the
+/// Trefftz-plane normal of the trace.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TraceRow {
+    /// `RT1(1:3, j)`.
+    pub rt1: [f64; 3],
+    /// `RT2(1:3, j)`.
+    pub rt2: [f64; 3],
+    /// `RTC(1:3, j)`.
+    pub rtc: [f64; 3],
+    /// `NY = -DZT / DST`.
+    pub ny: f64,
+    /// `NZ = DYT / DST`.
+    pub nz: f64,
+}
+
 /// One solver dump.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SolverDump {
@@ -278,6 +296,9 @@ pub struct SolverDump {
     pub total_g: Vec<ForceRow>,
     /// BDFORC alone: the bodies' unit sensitivities summed in body order.
     pub body_total_u: Vec<ForceRow>,
+    /// TPFORC's wake trace, strips 1, 2, ... (empty in dumps from before
+    /// T327).
+    pub trefftz_trace: Vec<TraceRow>,
     /// AVL's own messages.
     pub messages: Vec<String>,
 }
@@ -300,15 +321,18 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 42] = [
+const KEYS: [&str; 43] = [
     "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
     "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG", "GDSTATE", "GDD", "GDG",
     "FSTRIP", "FSPAN", "FSURF", "FSURFL", "DCP", "DCPD", "DCPG", "FSTRU", "FSTRD", "FSTRG",
-    "FSURU", "FSURD", "FSURG", "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU",
+    "FSURU", "FSURD", "FSURG", "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT",
 ];
 
-/// The body and total rows after the sensitivity rows (T324).
-const TAIL_KEYS: [&str; 7] = ["FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU"];
+/// The body and total rows after the sensitivity rows (T324), then the
+/// Trefftz-plane rows (T327).
+const TAIL_KEYS: [&str; 8] = [
+    "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT",
+];
 
 /// The sensitivity rows after the DCP rows (T323).
 const DERIV_KEYS: [&str; 6] = ["FSTRU", "FSTRD", "FSTRG", "FSURU", "FSURD", "FSURG"];
@@ -871,7 +895,7 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     };
                     order(complete, &format!("every {} row", TAIL_KEYS[p]))?;
                 }
-                if done[k + 1..].iter().any(|&c| c > 0) {
+                if done[k + 1..].iter().any(|&c| c > 0) || !d.trefftz_trace.is_empty() {
                     return Err(f.err("out of place"));
                 }
                 if done[k] >= full[k] {
@@ -910,6 +934,23 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                         }
                     }
                 }
+            }
+            "TPRT" => {
+                let tail = d.total.is_some()
+                    && d.total_g.len() == d.ndesign
+                    && d.body_total_u.len() == if d.nbody > 0 { 6 } else { 0 };
+                order(tail, "every FTOTG and BTOTU row")?;
+                if d.trefftz_trace.len() >= d.strip_forces.len() {
+                    return Err(f.err(&format!("more than {} rows", d.strip_forces.len())));
+                }
+                f.index(d.trefftz_trace.len() + 1)?;
+                d.trefftz_trace.push(TraceRow {
+                    rt1: f.vec3()?,
+                    rt2: f.vec3()?,
+                    rtc: f.vec3()?,
+                    ny: f.real()?,
+                    nz: f.real()?,
+                });
             }
             "FSURFL" => {
                 order(!d.surface_forces.is_empty(), "the FSURF rows")?;
@@ -1084,6 +1125,13 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
             "{} FSURFL rows for {} FSURF rows",
             d.surface_local.len(),
             d.surface_forces.len()
+        )));
+    }
+    if !d.trefftz_trace.is_empty() && d.trefftz_trace.len() != d.strip_forces.len() {
+        return Err(DataError(format!(
+            "{} TPRT rows, expected {}",
+            d.trefftz_trace.len(),
+            d.strip_forces.len()
         )));
     }
     if !d.strip_span.is_empty() && d.strip_span.len() != d.strip_forces.len() {
@@ -2043,6 +2091,78 @@ mod tests {
                 t[..t.find("FTOTG").unwrap()].to_string(),
                 "FBODY, FTOTU, FTOTD, FTOTG, BTOTU rows: [0, 6, 1, 0, 0], expected [0, 6, 1, 1, 0]"
                     .to_string(),
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(err(&text), want, "{text}");
+        }
+    }
+
+    fn with_trace() -> String {
+        let mut t = with_totals();
+        let ns = parse_solver(&t).unwrap().strip_forces.len();
+        for j in 1..=ns {
+            t += &format!(
+                "TPRT {j} {ONE} {ONE} {TWO} {TWO} {ONE} {TWO} {ONE} {TWO} {ONE} {TWO} {ONE}\n"
+            );
+        }
+        t
+    }
+
+    #[test]
+    fn trace_rows() {
+        let d = parse_solver(&with_trace()).unwrap();
+        let ns = d.strip_forces.len();
+        assert!(ns >= 2);
+        let row = TraceRow {
+            rt1: [1.0, 1.0, 2.0],
+            rt2: [2.0, 1.0, 2.0],
+            rtc: [1.0, 2.0, 1.0],
+            ny: 2.0,
+            nz: 1.0,
+        };
+        assert_eq!(d.trefftz_trace, vec![row; ns]);
+        assert!(
+            parse_solver(&with_totals())
+                .unwrap()
+                .trefftz_trace
+                .is_empty()
+        );
+        let t = with_trace();
+        let l = |n: &str| line_of(&t, n);
+        let first = &t[t.find("TPRT 1 ").unwrap()..];
+        let first = &first[..=first.find('\n').unwrap()];
+        let last = t.lines().count();
+        let cases: Vec<(String, String)> = vec![
+            (
+                t.replace("TPRT 2", "TPRT 3"),
+                format!("line {}: TPRT row: number 3, expected 2", l("TPRT 2")),
+            ),
+            (
+                t.clone() + &first.replace("TPRT 1", &format!("TPRT {}", ns + 1)),
+                format!("line {}: TPRT row: more than {ns} rows", last + 1),
+            ),
+            (
+                with_totals().replace("FTOTG 1", &format!("{first}FTOTG 1")),
+                format!(
+                    "line {}: TPRT row before every FTOTG and BTOTU row",
+                    l("FTOTG 1")
+                ),
+            ),
+            (
+                t.clone() + "DCPB 1 1 1 1 1\n",
+                format!("line {}: DCPB row: out of place", last + 1),
+            ),
+            (
+                t.replace(&format!("TPRT {ns} "), "TPRT_GONE "),
+                format!("{} TPRT rows, expected {ns}", ns - 1),
+            ),
+            (
+                t.replacen(&format!("TPRT 1 {ONE}"), "TPRT 1 x", 1),
+                format!(
+                    "line {}: TPRT row: 'x' is not an ES25.16E3 number",
+                    l("TPRT 1")
+                ),
             ),
         ];
         for (text, want) in cases {

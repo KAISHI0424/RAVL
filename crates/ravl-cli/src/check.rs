@@ -57,8 +57,13 @@ fn counts(file: &AvlFile) -> (usize, usize) {
 /// How `ravl check` ended for a file.
 #[derive(Debug)]
 pub enum Outcome<'a> {
-    /// The file loads; `latin1` when it was read as Latin-1.
-    Loaded { file: &'a AvlFile, latin1: bool },
+    /// The file loads; `latin1` when it was read as Latin-1; `controls` to
+    /// add AVL's control variable list (`--controls`).
+    Loaded {
+        file: &'a AvlFile,
+        latin1: bool,
+        controls: bool,
+    },
     /// AVL would refuse the file, or stop while building it.
     Refused(&'a ravl_io::lexer::LexError),
     /// The file can't be read (the message says why).
@@ -85,12 +90,52 @@ pub fn json_summary(s: &ravl_geom::input::LoadSummary) -> serde_json::Value {
     })
 }
 
+/// AVL's control variables as `ravl check --controls --json` lists them
+/// (`controls` in `docs/cli-json.md`): per `D<n>` line of the table
+/// ([`ravl_geom::input::control_rows`]), its number, key and constraint
+/// name as text (trailing blanks dropped; a file read as Latin-1 decoded
+/// as Latin-1; a UTF-8 character AVL cut dropped, as RAVL drops it from
+/// names), and the name's bytes as AVL stored them.
+pub fn json_controls(file: &AvlFile, latin1: bool) -> serde_json::Value {
+    let text = |b: &[u8]| -> String {
+        let s = if latin1 {
+            b.iter().map(|&c| char::from(c)).collect()
+        } else {
+            match std::str::from_utf8(b) {
+                Ok(t) => t.to_string(),
+                // Cut inside its last character: drop it, as RAVL's names do.
+                Err(e) if e.error_len().is_none() => {
+                    String::from_utf8_lossy(&b[..e.valid_up_to()]).into_owned()
+                }
+                Err(_) => String::from_utf8_lossy(b).into_owned(),
+            }
+        };
+        s.trim_end_matches(' ').to_string()
+    };
+    ravl_geom::input::control_rows(file)
+        .iter()
+        .map(|r| {
+            serde_json::json!({
+                "number": r.number,
+                "key": text(&r.key),
+                "constraint": text(&r.constraint),
+                "name": text(&r.dname),
+                "bytes": r.dname,
+            })
+        })
+        .collect()
+}
+
 /// What `ravl check --json` prints: one JSON object on one line, keys in
 /// alphabetical order (schema in `docs/cli-json.md`).
 pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
     use serde_json::json;
     let v = match outcome {
-        Outcome::Loaded { file, latin1 } => {
+        Outcome::Loaded {
+            file,
+            latin1,
+            controls,
+        } => {
             let (surfaces, bodies) = counts(file);
             let warnings: Vec<_> = file
                 .warnings
@@ -102,7 +147,7 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
                 Ok(s) => json_summary(&s),
                 Err(_) => serde_json::Value::Null,
             };
-            json!({
+            let mut v = json!({
                 "file": name,
                 "status": "loaded",
                 "latin1": latin1,
@@ -110,7 +155,11 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
                 "surfaces": surfaces,
                 "bodies": bodies,
                 "summary": summary,
-            })
+            });
+            if *controls {
+                v["controls"] = json_controls(file, *latin1);
+            }
+            v
         }
         Outcome::Refused(e) => json!({
             "file": name,
@@ -131,8 +180,10 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
 /// `json`, the result goes to standard output as one JSON object
 /// ([`json_report`]), errors included. With `controls`, a file that loads
 /// is followed by AVL's variable/constraint table
-/// ([`ravl_geom::input::variable_table`]), written as AVL's bytes.
+/// ([`ravl_geom::input::variable_table`]), written as AVL's bytes, or with
+/// `json` gets a `controls` list ([`json_controls`]).
 pub fn run(path: &Path, json: bool, controls: bool) -> ExitCode {
+    // With `json`, `controls` adds the list to the JSON object instead.
     let name = path.display().to_string();
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
@@ -154,7 +205,11 @@ pub fn run(path: &Path, json: bool, controls: bool) -> ExitCode {
     let latin1 = ravl_io::text::decode(&bytes).latin1;
     if json {
         let outcome = match &result {
-            Ok(file) => Outcome::Loaded { file, latin1 },
+            Ok(file) => Outcome::Loaded {
+                file,
+                latin1,
+                controls,
+            },
             Err(e) => Outcome::Refused(e),
         };
         print!("{}", json_report(&name, &outcome));
@@ -234,7 +289,8 @@ mod tests {
                 "w.avl",
                 &Outcome::Loaded {
                     file: &f,
-                    latin1: false
+                    latin1: false,
+                    controls: false,
                 }
             ),
             "{\"bodies\":0,\"file\":\"w.avl\",\"latin1\":false,\"status\":\"loaded\",\
@@ -344,7 +400,7 @@ mod tests {
                 bodies: Vec::new(),
                 warnings: ws.iter().map(|(l, m)| ravl_io::Warning::new(*l, m.clone())).collect(),
             };
-            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1 });
+            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false });
             proptest::prop_assert!(out.ends_with('\n'));
             proptest::prop_assert_eq!(out.matches('\n').count(), 1);
             let v: serde_json::Value = serde_json::from_str(&out).unwrap();

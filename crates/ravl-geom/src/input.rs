@@ -490,28 +490,76 @@ pub fn declared_controls(file: &ravl_io::avl::AvlFile) -> Vec<&ravl_io::avl::Con
     slots
 }
 
+/// One control variable's line in AVL's variable/constraint table
+/// ([`variable_table`]), as AVL's bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ControlRow {
+    /// The variable's number `n` (`D<n>`, from 1).
+    pub number: usize,
+    /// `VARKEY` (CHARACTER*12): `D<n>`, one blank (two below 10), then the
+    /// first 8 bytes of `DNAME`; blank-padded.
+    pub key: [u8; 12],
+    /// `CONNAM` (CHARACTER*12): the first 12 bytes of `DNAME`; blank-padded.
+    pub constraint: [u8; 12],
+    /// `DNAME` (CHARACTER*16): the name as AVL stored it, without its
+    /// padding blanks (names never hold a blank).
+    pub dname: Vec<u8>,
+}
+
+/// The control lines of AVL's variable/constraint table, `D1` first
+/// (see [`variable_table`]).
+// Ported from AVL 3.52 avl.f: PARSET (VARKEY, CONNAM for controls)
+pub fn control_rows(file: &ravl_io::avl::AvlFile) -> Vec<ControlRow> {
+    fn c12(b: &[u8]) -> [u8; 12] {
+        let mut v = [b' '; 12];
+        let n = b.len().min(12);
+        v[..n].copy_from_slice(&b[..n]);
+        v
+    }
+    declared_controls(file)
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let number = i + 1;
+            // DNAME: CHARACTER*16 (a name holds no blank).
+            let dname = c.name_bytes[..c.name_bytes.len().min(16)].to_vec();
+            let mut padded = dname.clone();
+            padded.resize(16, b' ');
+            let mut key = format!("D{number}").into_bytes();
+            key.push(b' ');
+            if number < 10 {
+                key.push(b' ');
+            }
+            key.extend_from_slice(&padded[..8]);
+            ControlRow {
+                number,
+                key: c12(&key),
+                constraint: c12(&padded),
+                dname,
+            }
+        })
+        .collect()
+}
+
 /// AVL's variable/constraint table as `OPER` first prints it after `LOAD`
 /// (the default run case: each variable constrained by its own constraint,
 /// all values zero), as the bytes AVL writes: the five flight variables,
-/// then one line per control variable `D1`, `D2`, ... with the first 8
-/// bytes of its 16-byte `DNAME` in the key and the first 12 as the
-/// constraint name. Names are AVL's bytes (`Control::name_bytes`), so a
-/// UTF-8 character cut at byte 8, 12 or 16 is cut here too, as AVL prints
-/// it.
-// Ported from AVL 3.52 avl.f: PARSET (VARKEY, CONNAM for controls) and aoper.f: CONLST (FORMAT 1010, 1020, 1030)
+/// then one line per control variable ([`control_rows`]). Names are AVL's
+/// bytes (`Control::name_bytes`), so a UTF-8 character cut at byte 8, 12
+/// or 16 is cut here too, as AVL prints it.
+// Ported from AVL 3.52 aoper.f: CONLST (FORMAT 1010, 1020, 1030)
 pub fn variable_table(file: &ravl_io::avl::AvlFile) -> Vec<u8> {
-    // CHARACTER*12: the first 12 bytes, blank-padded.
-    fn c12(b: &[u8]) -> Vec<u8> {
-        let mut v = b[..b.len().min(12)].to_vec();
-        v.resize(12, b' ');
-        v
-    }
     // WRITE(*,1020) VARKEY, CONNAM, CONVAL = 0 (G12.4), CHSS = '  ' (CHARACTER*4).
     fn line(out: &mut Vec<u8>, key: &[u8], name: &[u8]) {
+        let pad = |b: &[u8]| {
+            let mut v = b.to_vec();
+            v.resize(12, b' ');
+            v
+        };
         out.extend_from_slice(b"  ");
-        out.extend(c12(key));
+        out.extend(pad(key));
         out.extend_from_slice(b"  ->  ");
-        out.extend(c12(name));
+        out.extend(pad(name));
         out.extend_from_slice(b"=   0.000         \n");
     }
     let mut out = Vec::new();
@@ -526,18 +574,8 @@ pub fn variable_table(file: &ravl_io::avl::AvlFile) -> Vec<u8> {
     ] {
         line(&mut out, key.as_bytes(), name.as_bytes());
     }
-    for (i, c) in declared_controls(file).iter().enumerate() {
-        let n = i + 1;
-        // DNAME: CHARACTER*16, blank-padded.
-        let mut dname = c.name_bytes[..c.name_bytes.len().min(16)].to_vec();
-        dname.resize(16, b' ');
-        let mut key = format!("D{n}").into_bytes();
-        key.push(b' ');
-        if n < 10 {
-            key.push(b' ');
-        }
-        key.extend_from_slice(&dname[..8]);
-        line(&mut out, &key, &dname);
+    for row in control_rows(file) {
+        line(&mut out, &row.key, &row.constraint);
     }
     out.extend_from_slice(b"  ------------      ------------------------\n");
     out

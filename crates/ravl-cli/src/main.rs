@@ -42,8 +42,9 @@ enum Command {
         #[arg(long)]
         json: bool,
         /// After the report, print AVL's variable/constraint table with the
-        /// D1 ... Dn control variables, as OPER first shows it
-        #[arg(long, conflicts_with = "json")]
+        /// D1 ... Dn control variables, as OPER first shows it (with --json:
+        /// a "controls" list)
+        #[arg(long)]
         controls: bool,
     },
     /// Print the mass summary of a mass file (.mass), as AVL's MASS command does
@@ -130,7 +131,7 @@ mod tests {
     }
 
     #[test]
-    fn check_controls_flag_and_its_conflict_with_json() {
+    fn check_controls_flag_alone_and_with_json() {
         for args in [
             ["ravl", "check", "--controls", "a.avl"],
             ["ravl", "check", "a.avl", "--controls"],
@@ -153,9 +154,15 @@ mod tests {
                 ..
             }
         ));
-        let e =
-            Cli::try_parse_from(["ravl", "check", "--controls", "--json", "a.avl"]).unwrap_err();
-        assert_eq!(e.kind(), clap::error::ErrorKind::ArgumentConflict);
+        let cli = Cli::try_parse_from(["ravl", "check", "--controls", "--json", "a.avl"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Check {
+                controls: true,
+                json: true,
+                ..
+            }
+        ));
         assert!(Cli::try_parse_from(["ravl", "mass", "--controls", "a.mass"]).is_err());
     }
 }

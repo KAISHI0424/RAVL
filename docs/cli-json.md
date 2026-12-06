@@ -51,5 +51,24 @@ AVL refuses the file, or RAVL can't read it (exit code 1):
 | `error.line`, `error.column` | number or `null` | Where AVL stops (1-based); `null` when the file can't be read at all |
 | `error.message` | string | Why (the text output's `file:line:column: error: message`, or `can't read file: reason`) |
 
-`ravl check --controls` (T273) has no JSON form yet: it can't be combined
-with `--json`.
+## `ravl check --json --controls <file.avl>` (T279)
+
+A file that loads gets one more key, `controls`: AVL's control variables
+as `OPER` lists them (`D1 ... Dn`, the text form's table), in order.
+
+```json
+"controls":[{"bytes":[101,108,101,118,97,116,111,114],"constraint":"elevator","key":"D1  elevator","name":"elevator","number":1}]
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `number` | number | `n` of `Dn`, from 1 |
+| `key` | string | The variable key AVL shows (`VARKEY`: `Dn`, blanks, the first 8 bytes of the name) |
+| `constraint` | string | The constraint name AVL shows (`CONNAM`: the first 12 bytes of the name) |
+| `name` | string | The name as AVL stored it (`DNAME`, at most 16 bytes) |
+| `bytes` | array | Those 16 bytes or fewer, as numbers: the file's own bytes (Latin-1 bytes for a file read as Latin-1) |
+
+Texts drop trailing blanks. A file read as Latin-1 is decoded as Latin-1.
+Where AVL cuts a name inside a UTF-8 character (at byte 8, 12 or 16), the
+text drops that character, as RAVL's names do, and `bytes` keeps AVL's
+part of it.

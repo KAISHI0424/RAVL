@@ -13,6 +13,7 @@ use ravl_geom::spacing::{cspacer, spacer};
 use ravl_theory::analytic::point_vortex_velocity;
 
 /// AVL's `SPACER` uses pi truncated to 3.1415926535 (`sgutil.f`).
+#[allow(clippy::approx_constant)] // deliberately AVL's truncated value
 const AVL_PI: f64 = 3.1415926535;
 
 fn frac(k: usize, n: usize) -> f64 {
@@ -175,12 +176,15 @@ fn solve(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Vec<f64> {
             .unwrap();
         a.swap(c, p);
         b.swap(c, p);
-        for r in c + 1..n {
-            let f = a[r][c] / a[c][c];
-            for k in c..n {
-                a[r][k] -= f * a[c][k];
+        let bc = b[c];
+        let (top, rest) = a.split_at_mut(c + 1);
+        let pivot = &top[c];
+        for (row, br) in rest.iter_mut().zip(b[c + 1..].iter_mut()) {
+            let f = row[c] / pivot[c];
+            for (x, p) in row[c..].iter_mut().zip(&pivot[c..]) {
+                *x -= f * p;
             }
-            b[r] -= f * b[c];
+            *br -= f * bc;
         }
     }
     let mut x = vec![0.0; n];

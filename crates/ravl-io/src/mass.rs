@@ -124,6 +124,19 @@ impl Default for MassFile {
 /// cannot read and lists them in [`MassFile::warnings`].
 // Ported from AVL 3.52 amass.f: MASGET (reading the file)
 pub fn parse_mass(text: &str) -> MassFile {
+    parse(text, false)
+}
+
+/// [`parse_mass`] on a file's bytes, read as AVL reads them (see
+/// [`crate::text`]): UTF-8 as before, with the non-ASCII warning, and any
+/// other text as Latin-1, one character per byte, so the 80, 128 and
+/// 256-column limits count bytes as AVL's do (no non-ASCII warning).
+pub fn parse_mass_bytes(bytes: &[u8]) -> MassFile {
+    let d = crate::text::decode(bytes);
+    parse(&d.text, d.latin1)
+}
+
+fn parse(text: &str, latin1: bool) -> MassFile {
     let mut file = MassFile::default();
     let mut fac = [1.0; MASS_COLUMNS];
     let mut add = [0.0; MASS_COLUMNS];
@@ -198,15 +211,16 @@ pub fn parse_mass(text: &str) -> MassFile {
             Err(e) => file.warnings.push(bad_line(number, &e.message)),
         }
     }
-    if let Some(w) = crate::warning::non_ascii_warning(text, MASS_LIMITS) {
+    // Latin-1 text has one character per byte, so its columns are AVL's.
+    if let Some(w) = crate::warning::non_ascii_warning(text, MASS_LIMITS).filter(|_| !latin1) {
         crate::warning::insert_in_line_order(&mut file.warnings, w);
     }
     file
 }
 
-/// Read and parse a `.mass` file.
+/// Read and parse a `.mass` file ([`parse_mass_bytes`]).
 pub fn read_mass_file(path: &Path) -> std::io::Result<MassFile> {
-    Ok(parse_mass(&std::fs::read_to_string(path)?))
+    Ok(parse_mass_bytes(&std::fs::read(path)?))
 }
 
 /// The value a `name = value unit` line sets, matched like AVL: the first of

@@ -1,0 +1,310 @@
+//! T507: hover help on `.avl` keywords and numbers.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use lsp_types::{Hover, HoverContents, Position};
+use proptest::prelude::*;
+use ravl_lsp::hover::{avl_hover, column_markdown, keyword_doc, keyword_markdown};
+use ravl_lsp::layout::{Data, KEYWORDS, Role, data_fields, fields, roles};
+use ravl_testdata::{runs_dir, workspace_root};
+
+fn read(path: &Path) -> String {
+    ravl_io::text::decode(&std::fs::read(path).unwrap())
+        .text
+        .into_owned()
+}
+
+fn vanilla() -> String {
+    read(&runs_dir().join("vanilla.avl"))
+}
+
+fn text_of(h: &Hover) -> &str {
+    match &h.contents {
+        HoverContents::Markup(m) => &m.value,
+        other => panic!("not markup: {other:?}"),
+    }
+}
+
+/// `line:character -> start-end | text`, or `none`.
+fn show(text: &str, line: u32, ch: u32) -> String {
+    match avl_hover(text, Position::new(line, ch)) {
+        None => format!("{line}:{ch} none"),
+        Some(h) => {
+            let r = h.range.unwrap();
+            assert_eq!((r.start.line, r.end.line), (line, line));
+            format!(
+                "{line}:{ch} {}-{} | {}",
+                r.start.character,
+                r.end.character,
+                text_of(&h).replace('\n', "\\n")
+            )
+        }
+    }
+}
+
+/// The 4-letter keys the parser matches on (`ravl-io` `avl/parse.rs`).
+fn parser_keys() -> BTreeSet<String> {
+    let src =
+        std::fs::read_to_string(workspace_root().join("crates/ravl-io/src/avl/parse.rs")).unwrap();
+    let start = src.find("\"EOF \" => {").expect("keyword match");
+    let mut keys = BTreeSet::new();
+    for line in src[start..].lines() {
+        let t = line.trim_start();
+        let t = t.strip_prefix("k @ (").unwrap_or(t);
+        if !t.starts_with('"') || !t.trim_end().ends_with("=> {") {
+            continue;
+        }
+        for part in t.split('|') {
+            let p = part
+                .trim()
+                .trim_end_matches("=> {")
+                .trim()
+                .trim_end_matches(')');
+            let p = p.trim().trim_matches('"');
+            if p.len() == 4 {
+                keys.insert(p.to_string());
+            }
+        }
+    }
+    keys
+}
+
+#[test]
+fn every_parser_keyword_has_a_hover() {
+    let keys = parser_keys();
+    assert!(keys.len() >= 24, "found only {keys:?}");
+    let listed: BTreeSet<String> = KEYWORDS.iter().map(|k| k.to_string()).collect();
+    assert_eq!(listed, keys, "layout::KEYWORDS differs from the parser");
+    let missing: Vec<_> = keys.iter().filter(|k| keyword_doc(k).is_none()).collect();
+    assert!(missing.is_empty(), "keywords without hover: {missing:?}");
+    // Each doc names the keyword with its 4-letter key and has text.
+    for k in &keys {
+        let d = keyword_doc(k).unwrap();
+        assert_eq!(&format!("{:<4}", &d.name[..d.name.len().min(4)]), k);
+        assert!(d.text.ends_with('.'), "{k}");
+    }
+    assert_eq!(keyword_doc("XXXX"), None);
+}
+
+#[test]
+fn every_column_has_a_name_and_meaning() {
+    use Data::*;
+    let all = [
+        Mach,
+        Symmetry,
+        RefDims,
+        RefPoint,
+        Cdp,
+        Core,
+        SurfaceSpacing,
+        BodySpacing,
+        Component,
+        YDuplicate,
+        Scale,
+        Translate,
+        Angle,
+        Cdcl,
+        Section,
+        Naca,
+        AirfoilPoint,
+        Claf,
+        Control,
+        Design,
+        BodySection,
+        XRange,
+    ];
+    let counts: Vec<usize> = all.iter().map(|d| d.columns().len()).collect();
+    // As many columns as AVL reads on each line.
+    assert_eq!(
+        counts,
+        [
+            1, 3, 3, 3, 1, 3, 4, 2, 1, 1, 3, 3, 1, 6, 7, 1, 2, 1, 7, 2, 5, 2
+        ]
+    );
+    for d in all {
+        for (i, c) in d.columns().iter().enumerate() {
+            assert!(!c.name.is_empty() && !c.meaning.is_empty(), "{d:?} {i}");
+            assert!(column_markdown(d, i).is_some());
+        }
+        assert_eq!(column_markdown(d, d.columns().len()), None);
+    }
+}
+
+#[test]
+fn keyword_markdown_shows_the_lines_it_takes() {
+    assert_eq!(
+        keyword_markdown(&keyword_doc("SURF").unwrap()),
+        "**SURFACE**\n\nStarts a lifting surface, defined until the next SURFACE or BODY keyword or the end of the file.\n\n```avl\nSURFACE\nsurface name\nNchord  Cspace  [ Nspan  Sspace ]\n```"
+    );
+    assert_eq!(
+        keyword_markdown(&keyword_doc("EOF ").unwrap()),
+        "**EOF**\n\nEnd of the configuration: AVL stops reading here."
+    );
+}
+
+#[test]
+fn vanilla_roles() {
+    let t = vanilla();
+    let got: Vec<String> = roles(&t)
+        .iter()
+        .take(16)
+        .map(|r| format!("{} {:?}", r.line.number, r.role))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            "1 Title",
+            "3 Data(Mach)",
+            "5 Data(Symmetry)",
+            "7 Data(RefDims)",
+            "9 Data(RefPoint)",
+            "13 Keyword(\"SURF\")",
+            "14 Name",
+            "16 Data(SurfaceSpacing)",
+            "18 Keyword(\"YDUP\")",
+            "19 Data(YDuplicate)",
+            "21 Keyword(\"ANGL\")",
+            "22 Data(Angle)",
+            "24 Keyword(\"SECT\")",
+            "26 Data(Section)",
+            "28 Keyword(\"AFIL\")",
+            "29 FileName",
+        ]
+    );
+}
+
+#[test]
+fn exact_hover_text_on_vanilla() {
+    let t = vanilla();
+    let got: Vec<String> = [
+        (0, 3),
+        (1, 0),
+        (2, 1),
+        (12, 0),
+        (13, 1),
+        (15, 0),
+        (15, 23),
+        (25, 24),
+        (26, 0),
+        (27, 4),
+        (28, 3),
+        (32, 0),
+        (32, 16),
+        (32, 31),
+        (37, 0),
+        (38, 1),
+    ]
+    .iter()
+    .map(|&(l, c)| show(&t, l, c))
+    .collect();
+    let want =
+        std::fs::read_to_string(workspace_root().join("crates/ravl-lsp/tests/hover/vanilla.txt"));
+    let got = got.join("\n") + "\n";
+    if std::env::var("RAVL_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+        std::fs::write(
+            workspace_root().join("crates/ravl-lsp/tests/hover/vanilla.txt"),
+            &got,
+        )
+        .unwrap();
+        return;
+    }
+    assert_eq!(got, want.unwrap().replace("\r\n", "\n"));
+}
+
+#[test]
+fn notes_after_the_numbers_get_no_column_hover() {
+    // "Mach" after the number and "twist ..." after dAinc are notes.
+    let t = "T\n0.0  Mach\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n8 1.0 Nchord Cspace\nANGLE\n 1.0 twist bias\n";
+    assert_eq!(
+        show(t, 1, 0),
+        "1:0 0-3 | **Mach** - default freestream Mach number for the Prandtl-Glauert correction\\n\\nheader line 2: Mach, column 1"
+    );
+    assert_eq!(show(t, 1, 6), "1:6 none");
+    assert!(show(t, 7, 2).starts_with("7:2 2-5 | **Cspace**"));
+    assert_eq!(show(t, 7, 7), "7:7 none");
+    assert!(show(t, 9, 1).starts_with("9:1 1-4 | **dAinc** (degrees)"));
+    assert_eq!(show(t, 9, 6), "9:6 none");
+}
+
+#[test]
+fn xrange_control_and_body_hovers() {
+    let t = "T\n0\n0 0 0\n1 1 1\n0 0 0\nBODY\nFuse\n15 1.0\nBFILE 0.0 0.8\nfuse.dat\nSURFACE\nW\n8 1\nSECTION\n0 0 0 1 0\nNACA 0.8 1.0\n2412\nCONTROL\nflap 1 0.75 0 0 0 1\nDESIGN\ntw -0.5\n";
+    assert_eq!(show(t, 6, 0), "6:0 0-4 | **Body name**");
+    assert!(show(t, 7, 3).starts_with("7:3 3-6 | **Bspace**"));
+    assert!(show(t, 8, 0).starts_with("8:0 0-5 | **BFILE**"));
+    assert!(show(t, 8, 10).starts_with("8:10 10-13 | **X2** - end of the x/c range"));
+    assert!(show(t, 9, 2).starts_with("9:2 0-8 | **Body shape file**"));
+    assert_eq!(show(t, 11, 0), "11:0 0-1 | **Surface name**");
+    assert!(show(t, 15, 6).starts_with("15:6 5-8 | **X1**"));
+    assert!(show(t, 16, 0).ends_with("NACA line, column 1"));
+    assert!(show(t, 18, 0).starts_with("18:0 0-4 | **name** - name of the control variable"));
+    assert!(show(t, 18, 5).starts_with("18:5 5-6 | **gain** (degrees per control unit)"));
+    assert!(show(t, 18, 18).starts_with("18:18 18-19 | **SgnDup**"));
+    assert!(show(t, 20, 4).starts_with("20:4 3-7 | **Wdes**"));
+    // Past the last line and past EOF.
+    assert_eq!(show(t, 40, 0), "40:0 none");
+    assert_eq!(
+        show("T\n0\n0 0 0\n1 1 1\n0 0 0\nEOF\nSURFACE\n", 6, 0),
+        "6:0 none"
+    );
+}
+
+#[test]
+fn positions_are_utf16_and_line_ends_are_lsp_line_ends() {
+    // "😀" is two UTF-16 units; the title spans 0..8 in UTF-16.
+    let t = "Pl😀ne X\r\n0.5\r0 0 0\n1 1 1\n0 0 0\n";
+    assert_eq!(
+        show(t, 0, 7),
+        "0:7 0-8 | **Title** - the configuration's name"
+    );
+    assert_eq!(show(t, 0, 8), "0:8 none");
+    assert!(show(t, 1, 2).starts_with("1:2 0-3 | **Mach**"));
+    assert!(show(t, 2, 4).starts_with("2:4 4-5 | **Zsym**"));
+    assert!(show(t, 2, 2).starts_with("2:2 2-3 | **iZsym**"));
+    // Columns after an indent and before an inline comment.
+    let t = "T\n   0.3 ! mach\n0 0 0\n1 1 1\n0 0 0\n";
+    assert!(show(t, 1, 4).starts_with("1:4 3-6 | **Mach**"));
+    assert_eq!(show(t, 1, 8), "1:8 none");
+}
+
+#[test]
+fn every_sample_has_roles_and_column_hovers_on_its_numbers() {
+    let mut files = 0;
+    for e in std::fs::read_dir(runs_dir()).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().and_then(|x| x.to_str()) != Some("avl") {
+            continue;
+        }
+        files += 1;
+        let t = read(&p);
+        let rs = roles(&t);
+        assert_eq!(rs[0].role, Role::Title, "{p:?}");
+        for r in &rs {
+            if let Role::Data(d) = r.role {
+                let fs = data_fields(d, fields(&r.line));
+                assert!(!fs.is_empty(), "{p:?} line {} has no data", r.line.number);
+                let f = fs.last().unwrap();
+                let h = avl_hover(&t, Position::new(r.line.number as u32 - 1, f.start as u32))
+                    .unwrap_or_else(|| panic!("{p:?} line {}", r.line.number));
+                assert!(text_of(&h).contains(&format!("column {}", fs.len())));
+            }
+        }
+    }
+    assert!(files >= 50, "{files}");
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2000))]
+
+    /// Any position gets either no hover or one whose range holds it.
+    #[test]
+    fn hover_ranges_hold_the_position(line in 0u32..120, ch in 0u32..80) {
+        let t = vanilla();
+        if let Some(h) = avl_hover(&t, Position::new(line, ch)) {
+            let r = h.range.unwrap();
+            prop_assert_eq!(r.start.line, line);
+            prop_assert!(r.start.character <= ch && ch < r.end.character);
+        }
+    }
+}

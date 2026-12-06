@@ -54,6 +54,7 @@ fn expected_report_read(name: &str, f: &AvlFile, latin1: bool) -> String {
     if latin1 {
         out += &format!("{name}: note: read as Latin-1: the file is not UTF-8\n");
     }
+    out += &ravl_geom::input::LoadSummary::of(f).unwrap().avl_text();
     let (s, b) = counts(f);
     out += &format!(
         "{name}: loaded, {} and {} (images included), {}\n",
@@ -62,6 +63,25 @@ fn expected_report_read(name: &str, f: &AvlFile, latin1: bool) -> String {
         plural(f.warnings.len(), "warning", "warnings"),
     );
     out
+}
+
+/// AVL's own summary after `LOAD` of a scenario file (`<folder>/<name>`),
+/// from `tests/data/load-summary.txt` (T254).
+fn avl_summary(key: &str) -> String {
+    let text = std::fs::read_to_string(workspace_root().join("tests/data/load-summary.txt"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let start = text
+        .find(&format!("\n== {key}\n"))
+        .unwrap_or_else(|| panic!("no AVL summary for {key}"))
+        + key.len()
+        + 5;
+    let end = text[start..]
+        .find("\n== ")
+        .map_or(text.len(), |e| start + e + 1);
+    let block = &text[start..end];
+    assert!(block.starts_with(" Mach ="), "{key}: {block}");
+    block.to_string()
 }
 
 fn avl_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -113,9 +133,9 @@ fn every_scenario_file() {
             }
         }
     }
-    // All scenario files so far (T175, T177-T179, T186-T189, T194, T197, T211, T214, T217, T218, T219, T222, T223, T196, T202, T231, T226, T229, T230, T237, T221, T224, T238, T241, T246).
-    assert_eq!(files.len(), 494);
-    assert_eq!((loaded, refused), (296, 198));
+    // All scenario files so far (T175, T177-T179, T186-T189, T194, T197, T211, T214, T217, T218, T219, T222, T223, T196, T202, T231, T226, T229, T230, T237, T221, T224, T238, T241, T246, T254).
+    assert_eq!(files.len(), 498);
+    assert_eq!((loaded, refused), (300, 198));
     // The 5 Latin-1 files of T196 (T228), and the 10 files of T237 with an
     // NBSP or 0x85 byte that load.
     assert_eq!(notes, 15);
@@ -187,7 +207,10 @@ fn body_files_are_found_next_to_the_avl_file() {
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(
         text(&out.stdout),
-        "bfile/b01_good.avl: loaded, 1 surface and 1 body (images included), 0 warnings\n"
+        format!(
+            "{}bfile/b01_good.avl: loaded, 1 surface and 1 body (images included), 0 warnings\n",
+            avl_summary("bfile/b01_good.avl")
+        )
     );
 }
 
@@ -442,8 +465,9 @@ fn shape_messages_print_like_this() {
              s18_mixed.avl:22: warning: body shape: {lefind}\n\
              s18_mixed.avl:22: warning: body 'Fuse' has zero volume as AVL builds it (length \
              1): its shape has no thickness, so AVL 3.52 gives it no forces\n\
-             s18_mixed.avl:29: warning: airfoil: {sinvrt}\n\
-             s18_mixed.avl: loaded, 2 surfaces and 1 body (images included), 5 warnings\n"
+             s18_mixed.avl:29: warning: airfoil: {sinvrt}\n{}\
+             s18_mixed.avl: loaded, 2 surfaces and 1 body (images included), 5 warnings\n",
+            avl_summary("shape-warn/s18_mixed.avl")
         )
     );
     let out = check(&dir, "s09_vertical.avl");
@@ -470,8 +494,11 @@ fn latin1_files_get_a_note() {
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(
         text(&out.stdout),
-        "l01_short.avl: note: read as Latin-1: the file is not UTF-8\n\
-         l01_short.avl: loaded, 1 surface and 1 body (images included), 0 warnings\n"
+        format!(
+            "l01_short.avl: note: read as Latin-1: the file is not UTF-8\n{}\
+             l01_short.avl: loaded, 1 surface and 1 body (images included), 0 warnings\n",
+            avl_summary("latin1/l01_short.avl")
+        )
     );
     // A UTF-8 file with the same names: the non-ASCII warning, no note.
     let out = check(&dir, "u01_utf8_short.avl");

@@ -320,6 +320,93 @@ pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, Le
     Ok(file)
 }
 
+/// The counts AVL prints when `LOAD` has read a file (INPUT's summary):
+/// Mach number, bodies and solid surfaces (`YDUPLICATE` images included),
+/// strips, vortices, control variables, design parameters, and the symmetry
+/// planes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LoadSummary {
+    /// `MACH`.
+    pub mach: f64,
+    /// `NBODY`: the bodies AVL keeps, and their images.
+    pub bodies: usize,
+    /// `NSURF`: the surfaces and their images.
+    pub surfaces: usize,
+    /// `NSTRIP`: every surface's strips, images included.
+    pub strips: usize,
+    /// `NVOR`: every strip's vortices, images included.
+    pub vortices: usize,
+    /// `NCONTROL`.
+    pub controls: usize,
+    /// `NDESIGN`.
+    pub designs: usize,
+    /// `IYSYM` (-1, 0 or 1).
+    pub iysym: i32,
+    /// `IZSYM` (-1, 0 or 1).
+    pub izsym: i32,
+    /// `ZSYM` (`YSYM` is always 0 in AVL 3.52).
+    pub zsym: f64,
+}
+
+impl LoadSummary {
+    /// The summary of a file that loads ([`load_avl_bytes`]).
+    ///
+    /// # Errors
+    /// AVL's stop on a surface's spanwise spacing (not met by a file that
+    /// loads).
+    pub fn of(file: &AvlFile) -> Result<Self, SpanSpacingStop> {
+        let images = |y: Option<f64>| 1 + usize::from(y.is_some());
+        // The parser already drops the bodies AVL drops (a BFILE it can't use).
+        let bodies = file.bodies.iter().map(|b| images(b.y_duplicate)).sum();
+        let (mut strips, mut vortices) = (0, 0);
+        for s in &file.surfaces {
+            let n = crate::strips::surface_strips(s)?.len() * images(s.y_duplicate);
+            strips += n;
+            vortices += n * s.n_chord.clamp(0, ravl_io::avl::CHORD_VORTEX_LIMIT) as usize;
+        }
+        Ok(LoadSummary {
+            mach: file.header.mach,
+            bodies,
+            surfaces: file.surfaces.iter().map(|s| images(s.y_duplicate)).sum(),
+            strips,
+            vortices,
+            controls: control_counts(file).last().copied().unwrap_or(0),
+            designs: file.design_names().len().min(NGMAX),
+            iysym: file.header.iysym.signum(),
+            izsym: file.header.izsym.signum(),
+            zsym: file.header.zsym,
+        })
+    }
+
+    /// The summary as AVL prints it (its FORMATs 2018, 2019 and 2024-2027),
+    /// one line per entry, blank lines included.
+    // Ported from AVL 3.52 ainput.f: INPUT (lines 1222-1241: WRITE 2018, 2019, 2024-2027)
+    pub fn avl_text(&self) -> String {
+        use ravl_io::fortran_fmt::{fortran_f, fortran_i};
+        let i4 = |n: usize| fortran_i(i64::try_from(n).unwrap_or(i64::MAX), 4);
+        let mut out = format!(" Mach ={}\n\n", fortran_f(self.mach, 10, 4));
+        out += &format!(" {} Bodies\n", i4(self.bodies));
+        out += &format!(" {} Solid surfaces\n", i4(self.surfaces));
+        out += &format!(" {} Strips\n", i4(self.strips));
+        out += &format!(" {} Vortices\n\n", i4(self.vortices));
+        out += &format!(" {} Control variables\n", i4(self.controls));
+        out += &format!(" {} Design parameters\n", i4(self.designs));
+        let ysym = fortran_f(0.0, 10, 4);
+        let zsym = fortran_f(self.zsym, 10, 4);
+        match self.iysym {
+            1 => out += &format!("\n Y Symmetry: Wall plane   at Ysym ={ysym}\n"),
+            -1 => out += &format!("\n Y Symmetry: Free surface at Ysym ={ysym}\n"),
+            _ => {}
+        }
+        match self.izsym {
+            1 => out += &format!("\n Z Symmetry: Ground plane at Zsym ={zsym}\n"),
+            -1 => out += &format!("\n Z Symmetry: Free surface at Zsym ={zsym}\n"),
+            _ => {}
+        }
+        out
+    }
+}
+
 /// Each `CONTROL` line's control-variable number (from 0), per surface,
 /// section and line, as AVL's INPUT assigns them (`ICONTD`): a name already
 /// declared gets its number, a new one the next (capped at the last of

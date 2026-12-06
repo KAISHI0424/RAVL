@@ -69,6 +69,47 @@ pub enum RunGetError {
     AvlCrash { line: usize },
 }
 
+/// A run case whose Mach number the solver can't use (task T147).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MachProblem {
+    /// The run case, from 1.
+    pub case: usize,
+    /// The check's error text (`ravl_aero::mach::prandtl_glauert`'s).
+    pub message: String,
+}
+
+impl std::fmt::Display for MachProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "run case {}: {}", self.case, self.message)
+    }
+}
+
+impl std::error::Error for MachProblem {}
+
+impl RunTables {
+    /// Each of run cases 1 to `NRUN` whose Mach parameter `check` refuses,
+    /// with `check`'s error text, in case order. AVL would run such a case
+    /// with a NaN Prandtl-Glauert factor (Mach >= 1) or a factor above 1
+    /// (negative Mach); RAVL reports it instead. Pass
+    /// `ravl_aero::mach::prandtl_glauert` (this crate can't name it).
+    pub fn mach_problems<T, E: std::fmt::Display>(
+        &self,
+        check: impl Fn(f64) -> Result<T, E>,
+    ) -> Vec<MachProblem> {
+        let k = super::tables::Parameter::Mach.index() - 1;
+        self.parval[..self.nrun]
+            .iter()
+            .enumerate()
+            .filter_map(|(i, p)| {
+                check(p[k]).err().map(|e| MachProblem {
+                    case: i + 1,
+                    message: e.to_string(),
+                })
+            })
+            .collect()
+    }
+}
+
 /// AVL's message for a read error (`FORMAT(/' Run case file  ',A,'  read
 /// error on line', I4,':',A)`): a blank line, then the message.
 pub fn read_error_message(file_name: &str, line: usize, text: &str) -> String {

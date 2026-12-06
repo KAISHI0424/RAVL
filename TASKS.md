@@ -81,7 +81,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | ID | Tag | Size | Task | Deps | Check | Status |
 |---|---|---|---|---|---|---|
 | T031 | [auto] | S | Choose the vector type (`glam::DVec3` or `nalgebra`), add axis-convention docs and helpers | T003 | Unit tests | done (2026-12-06, `task/T031-vec3`; glam DVec3; CROSS and DOT bit-identical to the Fortran on 78 probe rows) |
-| T032 | [auto] | S | Port spacing functions (`sgutil.f`: equal, cosine, sine, −sine) | T031, T051 | Match values printed by the Fortran | todo |
+| T032 | [auto] | S | Port spacing functions (`sgutil.f`: equal, cosine, sine, −sine) | T031, T051 | Match values printed by the Fortran | done (2026-12-06, `task/T032-spacing`; SPACER and CSPACER match the Fortran probes (546 calls) to 1e-15) |
 | T033 | [auto] | S | Port the spline-building routines AVL uses (`spline.f`: SCALC, SPLIND, SEGSPL) | T051 | Tests vs Fortran values | todo |
 | T034 | [auto] | S | NACA 4-digit camber and thickness generator | T031 | Tests vs known NACA values | todo |
 | T035 | [auto] | M | Camber-line extraction from airfoil coordinates (`airutil.f`) | T024, T064 | Matches AVL for `sd7037.dat` | todo |

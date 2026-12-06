@@ -133,12 +133,13 @@ fn every_scenario_file() {
             }
         }
     }
-    // All scenario files so far (T175, T177-T179, T186-T189, T194, T197, T211, T214, T217, T218, T219, T222, T223, T196, T202, T231, T226, T229, T230, T237, T221, T224, T238, T241, T246, T254, T260, T267, T263, T275, T276, T274, T272, T255).
-    assert_eq!(files.len(), 582);
-    assert_eq!((loaded, refused), (381, 201));
+    // All scenario files so far (T175, T177-T179, T186-T189, T194, T197, T211, T214, T217, T218, T219, T222, T223, T196, T202, T231, T226, T229, T230, T237, T221, T224, T238, T241, T246, T254, T260, T267, T263, T275, T276, T274, T272, T255, T278).
+    assert_eq!(files.len(), 589);
+    assert_eq!((loaded, refused), (387, 202));
     // The 5 Latin-1 files of T196 (T228), and the 10 files of T237 with an
-    // NBSP or 0x85 byte that load, T260's Latin-1 image name and T274's.
-    assert_eq!(notes, 17);
+    // NBSP or 0x85 byte that load, T260's Latin-1 image name, T274's and
+    // T278's.
+    assert_eq!(notes, 18);
 }
 
 /// The first number on the AVL log line that ends with `label`, if AVL
@@ -503,11 +504,13 @@ fn latin1_files_get_a_note() {
             avl_summary("latin1/l01_short.avl")
         )
     );
-    // A UTF-8 file with the same names: the non-ASCII warning, no note.
+    // A UTF-8 file with the same names: no note, and no warning (the
+    // non-ASCII warning is gone since T278).
     let out = check(&dir, "u01_utf8_short.avl");
     let stdout = text(&out.stdout);
     assert!(!stdout.contains("note:"), "{stdout}");
-    assert!(stdout.contains("warning: non-ASCII text"), "{stdout}");
+    assert!(!stdout.contains("warning:"), "{stdout}");
+    assert!(stdout.ends_with("0 warnings\n"), "{stdout}");
 }
 
 /// T195: `ravl check` names each body that has no usable `BFILE` (none, or

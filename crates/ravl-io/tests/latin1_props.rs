@@ -126,8 +126,8 @@ proptest! {
         prop_assert_eq!(&a.surfaces[0].sections[0].controls[0].name_bytes, &bytes_of(&control));
         // Same model, names aside.
         prop_assert_eq!(&unnamed(&a), &unnamed(&b));
-        // Same warnings, except the UTF-8 copy's non-ASCII warning and the
-        // cut warnings (which name what is kept).
+        // Same warnings, except the cut warnings (which name what is kept).
+        // Neither copy has a non-ASCII warning (T278).
         prop_assert!(!a.warnings.iter().any(is_non_ascii_warning));
         let rest = |f: &AvlFile| -> Vec<usize> {
             f.warnings
@@ -137,10 +137,7 @@ proptest! {
                 .collect()
         };
         prop_assert_eq!(rest(&a), rest(&b));
-        prop_assert_eq!(
-            b.warnings.iter().filter(|w| is_non_ascii_warning(w)).count(),
-            usize::from(!ascii)
-        );
+        prop_assert!(!b.warnings.iter().any(is_non_ascii_warning));
         // A cut warning on each line where a name loses text.
         let cuts = |f: &AvlFile| -> Vec<usize> {
             f.warnings.iter().filter(|w| w.message.contains("is longer than")).map(|w| w.line).collect()

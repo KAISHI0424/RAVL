@@ -4249,6 +4249,64 @@
 == two-sections/t07_first_one_section.avl
 == two-sections/t08_one_section_no_nspan.avl
 == two-sections/t09_then_bad_body.avl
+== utf8-lines/w01_xhinge_past_byte_120.avl
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   0.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  Ã©Ã©Ã©Ã©  ->  Ã©Ã©Ã©Ã©Ã©Ã©=   0.000         
+  ------------      ------------------------
+== utf8-lines/w02_sgndup_past_byte_120.avl
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   0.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  Ã©Ã©Ã©Ã©  ->  Ã©Ã©Ã©Ã©Ã©Ã©=   0.000         
+  ------------      ------------------------
+== utf8-lines/w03_weight_past_byte_120.avl
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   0.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  ------------      ------------------------
+== utf8-lines/w04_split_in_number.avl
+== utf8-lines/w05_quote_past_byte_256.avl
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   0.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  ------------      ------------------------
+== utf8-lines/w06_split_at_byte_256_comment.avl
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   0.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  ------------      ------------------------
+== utf8-lines/w07_latin1_xhinge_inside.avl
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   0.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  ééééééé   ->  ééééééé     =   0.000         
+  ------------      ------------------------
 == utf8-names/a01_design_long_ascii.avl
   variable          constraint              
   ------------      ------------------------

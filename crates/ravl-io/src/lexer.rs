@@ -172,16 +172,42 @@ pub const LINE_LENGTH: usize = 256;
 /// - a `!` after the first remaining character ends the text, and blanks
 ///   before it are kept (`NLINE = KEXL-1`).
 ///
-/// [`Line::text`] is AVL's `LINE(1:NLINE)`. AVL counts bytes; RAVL counts
-/// characters, which is the same for ASCII files. Lines are split as
-/// gfortran splits records ([`records`]).
+/// [`Line::text`] is AVL's `LINE(1:NLINE)`. AVL counts bytes; this counts
+/// characters, which is the same for ASCII and Latin-1 text. For UTF-8
+/// text use [`significant_lines_in`]. Lines are split as gfortran splits
+/// records ([`records`]).
 // Ported from AVL 3.52 ainput.f: RDLINE
 pub fn significant_lines(src: &str) -> impl Iterator<Item = Line<'_>> {
-    records(src).enumerate().filter_map(|(i, raw)| {
-        let line = raw
-            .char_indices()
-            .nth(LINE_LENGTH)
-            .map_or(raw, |(b, _)| &raw[..b]);
+    significant_lines_in(src, true)
+}
+
+/// Where AVL cuts `text` after `len` bytes: the byte index in `text` to
+/// keep up to, and, when the cut falls inside a UTF-8 character, that
+/// character with the number of its bytes AVL keeps and its length. With
+/// `latin1` every character is one byte, as in a file read as Latin-1.
+pub fn avl_cut(text: &str, len: usize, latin1: bool) -> (usize, Option<(char, usize, usize)>) {
+    let mut used = 0;
+    for (b, c) in text.char_indices() {
+        let w = if latin1 { 1 } else { c.len_utf8() };
+        if used + w > len {
+            let split = (used < len).then_some((c, len - used, w));
+            return (b, split);
+        }
+        used += w;
+    }
+    (text.len(), None)
+}
+
+/// [`significant_lines`] for text read as UTF-8 (`latin1` false) or as
+/// Latin-1 (`latin1` true): only the first [`LINE_LENGTH`] bytes AVL reads
+/// of a line are kept, so in UTF-8 text a line with multi-byte characters
+/// is cut at AVL's byte position. A character the cut splits is dropped
+/// whole (AVL keeps its first bytes, which are not text); see
+/// [`split_line_warnings`].
+// Ported from AVL 3.52 ainput.f: RDLINE (READ(LUN,'(A)') LINE, CHARACTER*256)
+pub fn significant_lines_in(src: &str, latin1: bool) -> impl Iterator<Item = Line<'_>> {
+    records(src).enumerate().filter_map(move |(i, raw)| {
+        let line = &raw[..avl_cut(raw, LINE_LENGTH, latin1).0];
         if line.starts_with(['!', '#']) || line.bytes().all(|b| b == b' ') {
             return None;
         }
@@ -200,6 +226,32 @@ pub fn significant_lines(src: &str) -> impl Iterator<Item = Line<'_>> {
             column: lead + 1,
         })
     })
+}
+
+/// A warning for each line of UTF-8 text whose character at AVL's
+/// [`LINE_LENGTH`]-byte cut is split by it: AVL keeps that character's first
+/// bytes, which are not text, and RAVL drops it
+/// ([`significant_lines_in`]). Comment and blank lines are left out.
+pub fn split_line_warnings(src: &str) -> Vec<crate::Warning> {
+    records(src)
+        .enumerate()
+        .filter_map(|(i, raw)| {
+            let (cut, split) = avl_cut(raw, LINE_LENGTH, false);
+            let (c, k, w) = split?;
+            let line = &raw[..cut];
+            if line.starts_with(['!', '#']) || line.bytes().all(|b| b == b' ') {
+                return None;
+            }
+            Some(crate::Warning {
+                line: i + 1,
+                message: format!(
+                    "the line is longer than {LINE_LENGTH} bytes; AVL cuts it inside '{c}' \
+                     (keeping {k} of its {w} UTF-8 bytes, which are not text); RAVL drops that \
+                     character"
+                ),
+            })
+        })
+        .collect()
 }
 
 /// The records (lines) of a text file, split the way the gfortran-built

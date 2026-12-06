@@ -85,7 +85,7 @@ fn check_controls_prints_avls_table_after_the_report() {
         assert_eq!(with.stdout, expect, "{name}");
         equal += 1;
     }
-    assert_eq!((equal, refused, ravl_only), (426, 201, 10));
+    assert_eq!((equal, refused, ravl_only), (432, 202, 10));
 }
 
 /// Text of AVL's bytes the way `--json` writes names: Latin-1 for a file
@@ -189,13 +189,13 @@ fn controls_json_says_what_avls_table_says() {
         }
         equal += 1;
     }
-    assert_eq!(equal, 426);
+    assert_eq!(equal, 432);
     assert_eq!(rows, ROWS);
     // Names AVL stored cut inside a UTF-8 character (more bytes than text).
     assert_eq!(cut, CUT);
 }
 
-const ROWS: usize = 409;
+const ROWS: usize = 412;
 const CUT: usize = 4;
 
 /// The JSON text of one control entry.

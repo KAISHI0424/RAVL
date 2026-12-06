@@ -3,7 +3,7 @@
 ! Probe for the control-surface data AVL's MAKESURF builds (T246), after
 ! AVL's own INPUT, one process per file (fresh arrays, as after starting
 ! AVL), on every sample file with a CONTROL line and the controls-geom
-! scenario files (and the iconx ones, T255). For each surface, its number, image flag, first strip,
+! scenario files (and the iconx ones, T255, and utf8-lines ones, T278). For each surface, its number, image flag, first strip,
 ! strip count, first vortex and chordwise count; for each strip printed (all
 ! of a file with up to 40 strips, else its first and last 3 and every
 ! 13th), for each control variable, the hinge vector (VHINGE), the hinge
@@ -22,7 +22,7 @@
       PROGRAM PCONTROL
       INCLUDE 'AVL.INC'
       INTEGER NF
-      PARAMETER (NF=65)
+      PARAMETER (NF=68)
       CHARACTER*40 ENT(2,NF)
       CHARACTER*256 FNAME, LABEL, SELF, CWD, CMD
       LOGICAL ERROR
@@ -92,7 +92,10 @@
      &  'iconx', 'c07_middle_21.avl',
      &  'iconx', 'c08_21_gain_last.avl',
      &  'iconx', 'c09_stale_slots.avl',
-     &  'iconx', 'c10_alias_same_control.avl' /
+     &  'iconx', 'c10_alias_same_control.avl',
+     &  'utf8-lines', 'w01_xhinge_past_byte_120.avl',
+     &  'utf8-lines', 'w02_sgndup_past_byte_120.avl',
+     &  'utf8-lines', 'w07_latin1_xhinge_inside.avl' /
 C
       IF(COMMAND_ARGUMENT_COUNT().EQ.0) THEN
 C----- parent: run this program once per file

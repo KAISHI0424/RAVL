@@ -52,14 +52,12 @@ fn names_cut_where_avl_cuts_them() {
         let latin1 = name.starts_with('l');
         // The l files are not UTF-8, the u files are.
         assert_eq!(decode(&bytes).latin1, latin1, "{name}");
-        // Besides that warning, only the cuts of long names and titles.
+        // Only the cuts of long names and titles (no non-ASCII warning
+        // since T278).
         for w in &f.warnings {
-            assert!(
-                w.message.starts_with("non-ASCII text") || w.message.contains("is longer than"),
-                "{name}: {w:?}"
-            );
+            assert!(w.message.contains("is longer than"), "{name}: {w:?}");
         }
-        assert_eq!(non_ascii_warnings(&f), usize::from(!latin1), "{name}");
+        assert_eq!(non_ascii_warnings(&f), 0, "{name}");
         assert_eq!((f.surfaces.len(), f.bodies.len()), (1, 1), "{name}");
         let got = match kind {
             "surface" => &f.surfaces[0].name,
@@ -140,7 +138,7 @@ fn latin1_cut_is_40_bytes_for_any_high_byte_position() {
                 .filter(|w| w.message.contains("cuts it inside"))
                 .count();
             assert_eq!(splits, usize::from(split), "{n_high} {high:#x}");
-            assert_eq!(non_ascii_warnings(&f), usize::from(n_high > 0), "{n_high}");
+            assert_eq!(non_ascii_warnings(&f), 0, "{n_high}");
         }
     }
 }

@@ -32,7 +32,7 @@
       PROGRAM PENCALC
       INCLUDE 'AVL.INC'
       INTEGER NF
-      PARAMETER (NF=146)
+      PARAMETER (NF=147)
       CHARACTER*40 ENT(2,NF)
       CHARACTER*256 FNAME, LABEL, SELF, CWD, CMD
       LOGICAL ERROR
@@ -183,7 +183,8 @@
      &  'iconx', 'd01_designs_20.avl',
      &  'iconx', 'd03_same_design_21.avl',
      &  'iconx', 'd05_alias_weight.avl',
-     &  'iconx', 'd06_stale_slots.avl' /
+     &  'iconx', 'd06_stale_slots.avl',
+     &  'utf8-lines', 'w03_weight_past_byte_120.avl' /
 C
       IF(COMMAND_ARGUMENT_COUNT().EQ.0) THEN
 C----- parent: run this program once per file

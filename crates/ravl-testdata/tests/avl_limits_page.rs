@@ -104,7 +104,7 @@ fn limits_page_lists_every_limit() {
     // Every scenario folder named exists and has AVL's log.
     folders.sort();
     folders.dedup();
-    assert_eq!(folders.len(), 14, "{folders:?}");
+    assert_eq!(folders.len(), 15, "{folders:?}");
     let q = workspace_root().join("tests/data/avl-quirks");
     for f in &folders {
         assert!(q.join(f).is_dir(), "{f}/");

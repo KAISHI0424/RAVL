@@ -1,0 +1,16 @@
+LE flap
+0.0
+0 0 0.0
+10.0 1.0 10.0
+0.0 0.0 0.0
+SURFACE
+Wing
+10 1.0 8 -2.0
+SECTION
+0 0 0 1.0 0
+CONTROL
+slat 1.5 -0.25 0 0 0 1
+SECTION
+0.5 3 0.2 0.5 -1
+CONTROL
+slat 1.5 -0.25 0 0 0 1

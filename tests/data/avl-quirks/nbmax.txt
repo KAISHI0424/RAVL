@@ -1,0 +1,22 @@
+# AVL 3.52 'LOAD <name>.avl', then OPER, X, in nbmax/ (T248): each overflow line AVL printed, verbatim after '<name> say ', then '<name> bodies N' as AVL printed it after LOAD (none when AVL stopped), then '<name> CLtot X' from the run or '<name> run crashed' when AVL died on X (segmentation fault).
+g01_plain_20 bodies 20
+g01_plain_20 CLtot -0.02276
+g02_ydup_10 bodies 20
+g02_ydup_10 CLtot -0.02277
+g03_19_then_ydup say BDUPL: Body array overflow. Increase NBMAX currently           20
+g04_plain_21 bodies 21
+g04_plain_21 run crashed
+g05_plain_25 bodies 25
+g05_plain_25 run crashed
+g06_20_then_ydup say BDUPL: Body array overflow. Increase NBMAX currently           20
+g07_21_last_big bodies 21
+g07_21_last_big run crashed
+g08_21_then_surface bodies 21
+g08_21_then_surface run crashed
+g09_ydup_then_21 bodies 21
+g09_ydup_then_21 run crashed
+g10_20_dropped_then_one bodies 21
+g10_20_dropped_then_one run crashed
+g11_19_dropped_then_one bodies 20
+g11_19_dropped_then_one CLtot -0.02276
+g12_19_then_ydup_then_surface say BDUPL: Body array overflow. Increase NBMAX currently           20

@@ -1,6 +1,6 @@
 //! Parser for `.avl` files.
 
-use crate::lexer::{LexError, Line, significant_lines};
+use crate::lexer::{LexError, Line};
 use crate::userio::{Item, ReadError, read_items};
 
 use super::model::{fortran_count, range_is_full};
@@ -21,8 +21,14 @@ pub(crate) struct Lines<'a> {
 
 impl<'a> Lines<'a> {
     pub(crate) fn new(src: &'a str) -> Self {
+        Self::new_in(src, true)
+    }
+
+    /// The lines of `src` read as UTF-8 (`latin1` false) or Latin-1, cut at
+    /// AVL's byte positions ([`crate::lexer::significant_lines_in`]).
+    pub(crate) fn new_in(src: &'a str, latin1: bool) -> Self {
         Lines {
-            lines: significant_lines(src).collect(),
+            lines: crate::lexer::significant_lines_in(src, latin1).collect(),
             pos: 0,
             last_line: crate::lexer::records(src).count().max(1),
         }
@@ -83,7 +89,7 @@ pub fn airfoil_points(lines: &[Line<'_>]) -> Result<Vec<[f64; 2]>, LexError> {
             Err(e @ crate::userio::GetfltError::PastEnd { column, .. }) => {
                 return Err(LexError {
                     line: l.number,
-                    column: l.column + column - 1,
+                    column: l.column_at(column),
                     message: format!("AVL stops with a Fortran runtime error here: {e}"),
                 });
             }
@@ -94,7 +100,7 @@ pub fn airfoil_points(lines: &[Line<'_>]) -> Result<Vec<[f64; 2]>, LexError> {
             } else if slot.is_none() {
                 return Err(LexError {
                     line: l.number,
-                    column: l.column + f.column - 1,
+                    column: l.column_at(f.column),
                     message: "empty field: AVL would keep a value from an earlier line here"
                         .to_string(),
                 });
@@ -109,11 +115,13 @@ pub fn airfoil_points(lines: &[Line<'_>]) -> Result<Vec<[f64; 2]>, LexError> {
 // Ported from AVL 3.52 ainput.f: INPUT (header part)
 pub(crate) fn header(
     lines: &mut Lines<'_>,
+    latin1: bool,
     warnings: &mut Vec<Warning>,
 ) -> Result<Header, LexError> {
     let title = fortran_name(
         &lines.next_or("the configuration title")?,
         TITLE_LENGTH,
+        latin1,
         "the title",
         warnings,
     );
@@ -312,6 +320,134 @@ fn check_body_duplicate(bodies: &[Body], active: Active, line: usize) -> Result<
     Ok(())
 }
 
+/// Most bodies AVL's arrays hold, images included (`NBMAX` in `ADIMEN.INC`).
+pub const BODY_LIMIT: usize = 20;
+
+/// Most body source-line nodes AVL's arrays hold over all bodies (`NLMAX`
+/// in `ADIMEN.INC`).
+pub const BODY_NODES_TOTAL_LIMIT: i32 = 500;
+
+/// AVL's message when a body or its image would bring the body nodes to
+/// `n`, over [`BODY_NODES_TOTAL_LIMIT`], as MAKEBODY and BDUPL print it.
+pub fn nlmax_overflow_message(n: i32) -> String {
+    format!("*** MAKEBODY: Array overflow. Increase NLMAX to{n:>12}")
+}
+
+/// The body nodes AVL adds for `b` (`NLNODE`): MAKEBODY writes `NVB` nodes
+/// (`Nbody` cut to [`BODY_NODE_LIMIT`]), and BDUPL writes `NVB + 1` for the
+/// image (one stray node after it).
+// Ported from AVL 3.52 amake.f: MAKEBODY (DO IVB = 1, NVB: NLNODE = NLNODE + 1)
+fn body_nodes(b: &Body) -> i32 {
+    let nvb = b.n_body.min(BODY_NODE_LIMIT);
+    nvb.max(0)
+        + if b.y_duplicate.is_some() {
+            (nvb + 1).max(0)
+        } else {
+            0
+        }
+}
+
+/// AVL's `BDUPL` message when a `YDUPLICATE` body image would be body
+/// [`BODY_LIMIT`] + 1, as AVL prints it.
+pub fn bdupl_body_overflow_message() -> String {
+    format!("BDUPL: Body array overflow. Increase NBMAX currently {BODY_LIMIT:>12}")
+}
+
+/// What AVL does with the active body when a `SURFACE`, `BODY`, `EOF` line
+/// or the end of the file closes it (after the symmetry-plane check, where
+/// AVL makes one): its body count `NBODY` counts the bodies kept so far and
+/// their images. INPUT keeps a body past [`BODY_LIMIT`] (it builds it over
+/// body 20, `IBODY = MIN(NBODY, NBMAX)`), and AVL then crashes when it runs
+/// a case: a warning on the first such body. `BDUPL` stops when the body's
+/// image would go past the limit.
+// Ported from AVL 3.52 ainput.f: INPUT (IBODY = MIN(NBODY, NBMAX))
+// Ported from AVL 3.52 amake.f: BDUPL (IF(NNI.GT.NBMAX) ... STOP, IF(NLNODE+NVB.GT.NLMAX) ... STOP)
+// Ported from AVL 3.52 amake.f: MAKEBODY (IF(NLNODE+NVB.GT.NLMAX) ... STOP)
+fn close_body(
+    bodies: &[Body],
+    active: Active,
+    line: usize,
+    warnings: &mut Vec<Warning>,
+) -> Result<(), LexError> {
+    let Active::Body(i) = active else {
+        return Ok(());
+    };
+    let b = &bodies[i];
+    let nbody = i
+        + 1
+        + bodies[..i]
+            .iter()
+            .filter(|b| b.y_duplicate.is_some())
+            .count();
+    if nbody == BODY_LIMIT + 1 {
+        crate::warning::insert_in_line_order(
+            warnings,
+            Warning {
+                line: b.line,
+                message: format!(
+                    "body '{}' is body {nbody}, past AVL's {BODY_LIMIT}-body arrays: AVL 3.52 \
+                     builds it over body {BODY_LIMIT} and crashes when it runs a case",
+                    b.name
+                ),
+            },
+        );
+    }
+    // MAKEBODY: IF(NLNODE+NVB.GT.NLMAX) ... STOP.
+    let nlnode: i32 = bodies[..i].iter().map(body_nodes).sum();
+    let nvb = b.n_body.min(BODY_NODE_LIMIT);
+    let total_stop = |n: i32, what: &str| LexError {
+        line,
+        column: 1,
+        message: format!(
+            "body '{}'{what} would bring AVL's body nodes to {n}, over its limit of \
+             {BODY_NODES_TOTAL_LIMIT}; AVL 3.52 prints \"{}\" and stops",
+            b.name,
+            nlmax_overflow_message(n)
+        ),
+    };
+    if nlnode + nvb > BODY_NODES_TOTAL_LIMIT {
+        return Err(total_stop(nlnode + nvb, ""));
+    }
+    if b.y_duplicate.is_some() && nbody >= BODY_LIMIT {
+        return Err(LexError {
+            line,
+            column: 1,
+            message: format!(
+                "body '{}': its YDUPLICATE image would be body {}, over AVL's limit of \
+                 {BODY_LIMIT} bodies; AVL 3.52 prints \"{}\" and stops",
+                b.name,
+                nbody + 1,
+                bdupl_body_overflow_message()
+            ),
+        });
+    }
+    if b.y_duplicate.is_some() {
+        // BDUPL: the same check for the image's NVB nodes, then NVB + 1
+        // written.
+        let after = nlnode + nvb.max(0);
+        if after + nvb > BODY_NODES_TOTAL_LIMIT {
+            return Err(total_stop(after + nvb, ": its YDUPLICATE image"));
+        }
+        let written = nlnode + body_nodes(b);
+        if written > BODY_NODES_TOTAL_LIMIT {
+            crate::warning::insert_in_line_order(
+                warnings,
+                Warning {
+                    line: b.line,
+                    message: format!(
+                        "body '{}' brings AVL's body nodes to {written}, over its \
+                         {BODY_NODES_TOTAL_LIMIT}-node arrays: AVL 3.52's BDUPL checks its \
+                         image's nodes but writes one more, past its arrays without a check, so \
+                         its results for this file can't be trusted",
+                        b.name
+                    ),
+                },
+            );
+        }
+    }
+    Ok(())
+}
+
 /// Parse a whole `.avl` file.
 ///
 /// Follows AVL's `INPUT` routine: keywords are matched on four letters, a keyword
@@ -453,17 +589,48 @@ type SurfaceCheck<'c> = &'c mut dyn FnMut(&Surface) -> Result<(), LexError>;
 /// order: at least 2 sections, the section-Nspan sum, negative section Nspan
 /// (RAVL's), then `on_close`.
 fn close_surface(
-    surfaces: &[Surface],
+    surfaces: &mut [Surface],
     active: Active,
+    closed_at: Option<usize>,
     on_close: &mut Option<SurfaceCheck<'_>>,
 ) -> Result<(), LexError> {
     check_section_count(surfaces, active)?;
     check_section_spans(surfaces, active)?;
     check_negative_section_spans(surfaces, active)?;
-    if let (Active::Surface(i), Some(check)) = (active, on_close.as_mut()) {
-        check(&surfaces[i])?;
+    if let Active::Surface(i) = active {
+        surfaces[i].closed_at = closed_at;
+        if let Some(check) = on_close.as_mut() {
+            check(&surfaces[i])?;
+        }
     }
     Ok(())
+}
+
+/// The warning for a coordinate file with more points than AVL's arrays
+/// hold (`IBX`, [`crate::coords::AVL_MAX_POINTS`]): AVL's `READBL` stops on
+/// it, RAVL reads it all. (`GETCAM`'s own limit, 500, is never reached.)
+// Ported from AVL 3.52 airutil.f: READBL (IF(IIB(N).GT.IBX) ... STOP)
+fn file_points_warning(what: &str, name: &str, n: usize, line: usize) -> Warning {
+    Warning {
+        line,
+        message: format!(
+            "{what} file {name} has {n} points; AVL 3.52 stops on more than {} (\"*** READBL: \
+             Too many airfoil points. Increase IBX to{n:>12}\"), RAVL reads them all",
+            crate::coords::AVL_MAX_POINTS
+        ),
+    }
+}
+
+/// [`file_points_warning`] for a read coordinate file, if it has too many
+/// points.
+fn too_many_points(
+    what: &str,
+    name: &str,
+    c: &crate::coords::CoordinateFile,
+    line: usize,
+) -> Option<Warning> {
+    c.exceeds_avl_limit()
+        .then(|| file_points_warning(what, name, c.points.len(), line))
 }
 
 /// Reads a body shape file's text, or says why it can't.
@@ -519,9 +686,9 @@ fn parse(
     mut on_shape: Option<ShapeCheck<'_>>,
     latin1: bool,
 ) -> Result<AvlFile, LexError> {
-    let mut lines = Lines::new(src);
+    let mut lines = Lines::new_in(src, latin1);
     let mut warnings = Vec::new();
-    let mut header = header(&mut lines, &mut warnings)?;
+    let mut header = header(&mut lines, latin1, &mut warnings)?;
     let mut surfaces: Vec<Surface> = Vec::new();
     let mut bodies: Vec<Body> = Vec::new();
     // The line of each body's `Nbody Bspace`, for the node-limit warning.
@@ -538,8 +705,9 @@ fn parse(
         };
         match line.keyword().as_str() {
             "EOF " => {
-                close_surface(&surfaces, active, &mut on_close)?;
+                close_surface(&mut surfaces, active, None, &mut on_close)?;
                 check_body_duplicate(&bodies, active, line.number)?;
+                close_body(&bodies, active, line.number, &mut warnings)?;
                 active = Active::None;
                 break;
             }
@@ -556,10 +724,12 @@ fn parse(
                 });
             }
             "SURF" => {
-                close_surface(&surfaces, active, &mut on_close)?;
+                close_surface(&mut surfaces, active, Some(line.number), &mut on_close)?;
+                close_body(&bodies, active, line.number, &mut warnings)?;
                 let name = fortran_name(
                     &lines.next_or("the surface name")?,
                     NAME_LENGTH,
+                    latin1,
                     "the surface name",
                     &mut warnings,
                 );
@@ -578,18 +748,23 @@ fn parse(
                 active = Active::Surface(surfaces.len() - 1);
             }
             "BODY" => {
-                close_surface(&surfaces, active, &mut on_close)?;
+                close_surface(&mut surfaces, active, Some(line.number), &mut on_close)?;
                 check_body_duplicate(&bodies, active, line.number)?;
+                close_body(&bodies, active, line.number, &mut warnings)?;
                 let name = fortran_name(
                     &lines.next_or("the body name")?,
                     NAME_LENGTH,
+                    latin1,
                     "the body name",
                     &mut warnings,
                 );
                 let l = lines.next_or("Nbody Bspace")?;
                 let p = l.read(&[Item::Integer, Item::Real])?;
                 let (n, bspace) = (p[0] as i32, p[1]);
-                bodies.push(Body::new(name, n, bspace));
+                bodies.push(Body {
+                    line: l.number,
+                    ..Body::new(name, n, bspace)
+                });
                 body_lines.push(l.number);
                 active = Active::Body(bodies.len() - 1);
             }
@@ -681,6 +856,10 @@ fn parse(
                             .map(|r| super::bodies::check_body_file(&bodies[i], &file, r));
                         let dropped = match shape {
                             Some(Ok(c)) => {
+                                if let Some(w) = too_many_points("body", &file.path, &c, file.line)
+                                {
+                                    warnings.push(w);
+                                }
                                 if let Some(check) = on_shape.as_mut() {
                                     warnings.extend(check(&ShapePoints {
                                         kind: ShapeKind::Body,
@@ -759,9 +938,11 @@ fn parse(
                     continue;
                 };
                 let v = lines.next_or("name gain Xhinge XYZhvec SgnDup")?;
-                let (name, r) = name_and_numbers(&v, 6, "the control name", &mut warnings)?;
+                let (name, name_bytes, r) =
+                    name_and_numbers(&v, 6, latin1, "the control name", &mut warnings)?;
                 sec.controls.push(Control {
                     name,
+                    name_bytes,
                     gain: r.first().copied().unwrap_or(1.0),
                     x_hinge: r.get(1).copied().unwrap_or(0.0),
                     hinge_axis: if r.len() >= 5 {
@@ -778,9 +959,11 @@ fn parse(
                     continue;
                 };
                 let v = lines.next_or("name weight")?;
-                let (name, r) = name_and_numbers(&v, 1, "the design variable name", &mut warnings)?;
+                let (name, name_bytes, r) =
+                    name_and_numbers(&v, 1, latin1, "the design variable name", &mut warnings)?;
                 sec.designs.push(Design {
                     name,
+                    name_bytes,
                     weight: r.first().copied().unwrap_or(1.0),
                 });
             }
@@ -886,11 +1069,14 @@ fn parse(
                         if points.len() >= crate::coords::AVL_MAX_POINTS {
                             warnings.push(Warning {
                                 line: line.number,
+                                // AVL's loop index I is one past the last point.
                                 message: format!(
                                     "AIRFOIL has {} points; AVL 3.52 stops on {} or more \
-                                     (Airfoil array overflow), RAVL reads them all",
+                                     (\"*** AINPUT: Airfoil array overflow.  Increase IBX \
+                                     to{:>12}\"), RAVL reads them all",
                                     points.len(),
-                                    crate::coords::AVL_MAX_POINTS
+                                    crate::coords::AVL_MAX_POINTS,
+                                    points.len() + 1
                                 ),
                             });
                         }
@@ -911,6 +1097,14 @@ fn parse(
                                 if let Some(r) = read.as_mut() {
                                     match check_airfoil_file(&name, l.number, *r)? {
                                         Ok(points) => {
+                                            if points.len() > crate::coords::AVL_MAX_POINTS {
+                                                warnings.push(file_points_warning(
+                                                    "airfoil",
+                                                    &name,
+                                                    points.len(),
+                                                    l.number,
+                                                ));
+                                            }
                                             if let Some(check) = on_shape.as_mut() {
                                                 warnings.extend(check(&ShapePoints {
                                                     kind: ShapeKind::Airfoil,
@@ -948,11 +1142,15 @@ fn parse(
             }),
         }
     }
-    close_surface(&surfaces, active, &mut on_close)?;
+    close_surface(&mut surfaces, active, None, &mut on_close)?;
     check_body_duplicate(&bodies, active, lines.last_line)?;
-    // Latin-1 text has one character per byte, so its columns are AVL's.
-    if let Some(w) = crate::warning::non_ascii_warning(src, AVL_LIMITS).filter(|_| !latin1) {
-        crate::warning::insert_in_line_order(&mut warnings, w);
+    close_body(&bodies, active, lines.last_line, &mut warnings)?;
+    // Lines cut inside a UTF-8 character at AVL's 256 bytes (Latin-1 text
+    // has one byte per character and is never split).
+    if !latin1 {
+        for w in crate::lexer::split_line_warnings(src) {
+            crate::warning::insert_in_line_order(&mut warnings, w);
+        }
     }
     for sf in &surfaces {
         for w in surface_limit_warnings(sf, sf.line) {
@@ -994,17 +1192,13 @@ fn airfoil_range(line: &Line<'_>) -> Option<[f64; 2]> {
         number: line.number,
         text: &line.text[ib - 1..],
         full: &line.text[ib - 1..],
-        column: line.column + ib - 1,
+        column: line.column_at(ib),
     };
     match rest.getflt(2) {
         Ok(v) if v.len() == 2 => Some([v[0], v[1]]),
         _ => None,
     }
 }
-
-/// The column limits of an `.avl` file, for the non-ASCII warning.
-const AVL_LIMITS: &str =
-    "256 for lines, 128 and 120 for numbers, 80, 40 and 16 for the title and names";
 
 /// Most source-line nodes AVL gives one body (`KLMAX` in `MAKEBODY`).
 pub const BODY_NODE_LIMIT: i32 = 101;
@@ -1085,31 +1279,72 @@ const NUMBERS_END: usize = 120;
 /// `CHARACTER*16`).
 pub const VARIABLE_NAME_LENGTH: usize = 16;
 
+/// The number of bytes AVL reads for `text`: one per character of a file
+/// read as Latin-1 (`latin1`), the UTF-8 bytes otherwise.
+pub fn avl_bytes(text: &str, latin1: bool) -> usize {
+    if latin1 {
+        text.chars().count()
+    } else {
+        text.len()
+    }
+}
+
 /// `text` stored in a blank-padded Fortran `CHARACTER*len` variable, as AVL
-/// stores a title or name: only the first `len` characters are kept, and
-/// trailing blanks don't show. Warns (naming `what`) when text is lost.
+/// stores a title or name: only the first `len` bytes are kept (AVL counts
+/// bytes, see [`avl_bytes`]), and trailing blanks don't show. Warns (naming
+/// `what`) when text is lost.
+///
+/// When the cut falls inside a UTF-8 character, AVL keeps that character's
+/// first bytes, which are not text; RAVL drops the character whole and says
+/// so in the warning.
+// Ported from AVL 3.52 ainput.f: INPUT (TITLE = LINE(1:NLINE), STITLE(NSURF) = LINE(1:NLINE), ...)
 fn keep_fortran(
     text: &str,
     len: usize,
+    latin1: bool,
     what: &str,
     line: usize,
     warnings: &mut Vec<Warning>,
 ) -> String {
-    let cut = text.char_indices().nth(len).map_or(text.len(), |(b, _)| b);
+    let mut used = 0;
+    let mut cut = text.len();
+    let mut split = None;
+    for (b, c) in text.char_indices() {
+        let w = if latin1 { 1 } else { c.len_utf8() };
+        if used + w > len {
+            cut = b;
+            if used < len {
+                split = Some((c, len - used, w));
+            }
+            break;
+        }
+        used += w;
+    }
     let kept = text[..cut].trim_end_matches(' ');
     if !text[cut..].trim_matches(' ').is_empty() {
-        warnings.push(Warning {
-            line,
-            message: format!("{what} is longer than {len} characters; AVL keeps only '{kept}'"),
-        });
+        let message = match split {
+            None => format!("{what} is longer than {len} bytes; AVL keeps only '{kept}'"),
+            Some((c, k, w)) => format!(
+                "{what} is longer than {len} bytes; AVL cuts it inside '{c}' (keeping {k} of \
+                 its {w} UTF-8 bytes, which are not text); RAVL drops that character and keeps \
+                 '{kept}'"
+            ),
+        };
+        warnings.push(Warning { line, message });
     }
     kept.to_string()
 }
 
 /// A title or name line: AVL's `LINE(1:NLINE)` stored in a `CHARACTER*len`
 /// variable ([`keep_fortran`]).
-fn fortran_name(line: &Line<'_>, len: usize, what: &str, warnings: &mut Vec<Warning>) -> String {
-    keep_fortran(line.text, len, what, line.number, warnings)
+fn fortran_name(
+    line: &Line<'_>,
+    len: usize,
+    latin1: bool,
+    what: &str,
+    warnings: &mut Vec<Warning>,
+) -> String {
+    keep_fortran(line.text, len, latin1, what, line.number, warnings)
 }
 
 /// The file name AVL takes from the line after an `AFILE` or `BFILE`
@@ -1150,35 +1385,48 @@ pub fn file_name(text: &str) -> Option<String> {
 // Ported from AVL 3.52 ainput.f: INPUT (NNAME = INDEX(LINE,' ') - 1; GETFLT)
 /// The name is stored in a `CHARACTER*16` variable ([`VARIABLE_NAME_LENGTH`]);
 /// the numbers are read from columns `NNAME+1` to 120 of the line only.
+/// Also returns the name's bytes as AVL reads them, before the cut (see
+/// [`Control::name_bytes`]).
 fn name_and_numbers(
     line: &Line<'_>,
     max: usize,
+    latin1: bool,
     what: &str,
     warnings: &mut Vec<Warning>,
-) -> Result<(String, Vec<f64>), LexError> {
+) -> Result<(String, Vec<u8>, Vec<f64>), LexError> {
     let end = line.text.find(' ').unwrap_or(line.text.len());
-    // AVL reads the numbers from LINE(NNAME+1:120) only.
-    let stop = line
-        .text
-        .char_indices()
-        .nth(NUMBERS_END)
-        .map_or(line.text.len(), |(b, _)| b)
-        .max(end);
+    // AVL reads the numbers from LINE(NNAME+1:120) only, counting bytes. A
+    // character the cut splits is kept whole: before any '!' (which ends
+    // `text`) it is in a number field, so AVL's GETFLT fails on its first
+    // bytes and RAVL's on the whole character.
+    let (cut, split) = crate::lexer::avl_cut(line.text, NUMBERS_END, latin1);
+    let stop = split.map_or(cut, |(c, _, _)| cut + c.len_utf8()).max(end);
     let rest = Line {
         number: line.number,
         text: &line.text[end..stop],
         full: &line.text[end..stop],
-        column: line.column + end,
+        column: line.column_at(end + 1),
     };
     let numbers = rest.getflt(max)?;
+    let token = &line.text[..end];
+    let bytes = if latin1 {
+        // Latin-1 text holds only U+0000 to U+00FF, one byte each.
+        token
+            .chars()
+            .map(|c| u8::try_from(u32::from(c)).unwrap_or(b'?'))
+            .collect()
+    } else {
+        token.as_bytes().to_vec()
+    };
     let name = keep_fortran(
-        &line.text[..end],
+        token,
         VARIABLE_NAME_LENGTH,
+        latin1,
         what,
         line.number,
         warnings,
     );
-    Ok((name, numbers))
+    Ok((name, bytes, numbers))
 }
 
 fn missing(line: &Line<'_>, need: usize, got: usize) -> LexError {
@@ -1193,7 +1441,7 @@ fn missing(line: &Line<'_>, need: usize, got: usize) -> LexError {
 /// Warnings about the header (a title longer than AVL keeps) are dropped;
 /// [`parse_avl`] reports them.
 pub fn parse_header(src: &str) -> Result<Header, LexError> {
-    header(&mut Lines::new(src), &mut Vec::new())
+    header(&mut Lines::new(src), false, &mut Vec::new())
 }
 
 #[cfg(test)]
@@ -1219,7 +1467,7 @@ mod tests {
     #[test]
     fn leaves_first_keyword_unread() {
         let mut lines = Lines::new(VANILLA_HEAD);
-        header(&mut lines, &mut Vec::new()).unwrap();
+        header(&mut lines, false, &mut Vec::new()).unwrap();
         assert_eq!(lines.peek().unwrap().text, "SURFACE");
     }
 
@@ -1666,6 +1914,7 @@ mod tests {
             s[0].controls[0],
             Control {
                 name: "flap".into(),
+                name_bytes: b"flap".to_vec(),
                 gain: 1.0,
                 x_hinge: 0.75,
                 hinge_axis: [0.0; 3],
@@ -1832,7 +2081,7 @@ mod tests {
                     want.push(Warning {
                         line,
                         message: format!(
-                            "{what} is longer than {len} characters; AVL keeps only '{}'",
+                            "{what} is longer than {len} bytes; AVL keeps only '{}'",
                             name(len)
                         ),
                     });
@@ -1869,9 +2118,10 @@ mod tests {
         assert_eq!(f.warnings.len(), 1);
     }
 
-    /// T168: one warning, at the first non-ASCII line, in line order.
+    /// T278: non-ASCII text gets no warning any more (T168's), since lines
+    /// and number columns are cut at AVL's bytes.
     #[test]
-    fn non_ascii_text_gives_one_warning_at_its_first_line() {
+    fn non_ascii_text_gives_no_warning() {
         let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nAile \u{e9}\n8 1.0\nFOO\n# \u{221e}\nSECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\n";
         let f = parse_avl(src).unwrap();
         let w: Vec<_> = f
@@ -1879,18 +2129,7 @@ mod tests {
             .iter()
             .map(|w| (w.line, w.message.as_str()))
             .collect();
-        assert_eq!(
-            w,
-            [
-                (
-                    7,
-                    "non-ASCII text: AVL counts bytes where RAVL counts characters, so its column \
-                     limits (256 for lines, 128 and 120 for numbers, 80, 40 and 16 for the title \
-                     and names) can cut lines differently from here on"
-                ),
-                (9, "line ignored: FOO"),
-            ]
-        );
+        assert_eq!(w, [(9, "line ignored: FOO")]);
         assert_eq!(f.surfaces[0].name, "Aile \u{e9}");
     }
 }

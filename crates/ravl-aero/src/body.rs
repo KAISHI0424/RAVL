@@ -2,6 +2,7 @@
 //! slender-body model).
 
 use ravl_geom::Vec3;
+use ravl_geom::body::BodyLayout;
 use rayon::prelude::*;
 
 use crate::influence::ImagePlanes;
@@ -305,7 +306,48 @@ pub fn srdset(beta: f64, xyzref: Vec3, iysym: i32, bodies: &mut [BodyLine]) {
     let next_x: Vec<f64> = (0..bodies.len())
         .map(|b| bodies.get(b + 1).map_or(0.0, |n| n.nodes[0].x))
         .collect();
-    for (body, x_after) in bodies.iter_mut().zip(next_x) {
+    srdset_after(beta, xyzref, iysym, bodies, &next_x);
+}
+
+/// The body lines of a [`BodyLayout`] (from `ravl_geom::body::build_bodies`)
+/// with their SRDSET strengths, each body's BLEN read from the node slot
+/// after it exactly as AVL reads it: the next body's first node, the stray
+/// node BDUPL leaves after an image body, or x = 0 past the last slot.
+pub fn srdset_layout(beta: f64, xyzref: Vec3, iysym: i32, layout: &BodyLayout) -> Vec<BodyLine> {
+    let mut lines: Vec<BodyLine> = layout
+        .bodies
+        .iter()
+        .map(|b| {
+            let nodes = &layout.nodes[b.first_node..b.first_node + b.n_nodes];
+            BodyLine {
+                nodes: nodes.iter().map(|n| n.point).collect(),
+                radii: nodes.iter().map(|n| n.radius).collect(),
+                strengths: Vec::new(),
+            }
+        })
+        .collect();
+    let after_x: Vec<f64> = layout
+        .bodies
+        .iter()
+        .map(|b| {
+            layout
+                .nodes
+                .get(b.first_node + b.n_nodes)
+                .map_or(0.0, |n| n.point.x)
+        })
+        .collect();
+    srdset_after(beta, xyzref, iysym, &mut lines, &after_x);
+    lines
+}
+
+/// [`srdset`] with `after_x[b]`, the x of the node slot after body `b`'s
+/// last node (AVL's `RL(1, LFRST + NL)`), given.
+///
+/// # Panics
+/// If `after_x` is shorter than `bodies`.
+pub fn srdset_after(beta: f64, xyzref: Vec3, iysym: i32, bodies: &mut [BodyLine], after_x: &[f64]) {
+    assert!(after_x.len() >= bodies.len(), "one after_x per body");
+    for (body, &x_after) in bodies.iter_mut().zip(after_x) {
         let nodes = &body.nodes;
         let radii = &body.radii;
         let mut strengths = vec![[SegmentStrength::default(); UNIT_COMPONENTS]; nodes.len()];

@@ -42,7 +42,8 @@ impl MassFile {
     /// # Errors
     ///
     /// A value that is not finite, a unit name or label with a line break or
-    /// with blanks at either end (AVL drops them), an empty label, a label whose
+    /// with blanks at either end (AVL drops them), a unit name longer than
+    /// AVL's 32 bytes (in UTF-8), an empty label, a label whose
     /// `=` would make AVL read the row as a parameter line, and a row whose
     /// numbers need more than 128 columns.
     pub fn write(&self) -> Result<String, WriteError> {
@@ -187,14 +188,22 @@ fn row_error(i: usize, item: &MassItem, reason: &str) -> WriteError {
     }
 }
 
-/// A unit name reads back unchanged if it has no line break and no blanks at
-/// either end (the reader trims blanks).
+/// A unit name reads back unchanged if it has no line break, no blanks at
+/// either end (the reader trims blanks) and at most AVL's 32 bytes (the
+/// reader cuts it there, as AVL's `CHARACTER*32` does).
 fn check_unit(unit: &str) -> Result<(), String> {
     if unit.contains(['\n', '\r']) {
         return Err("has a line break".to_string());
     }
     if unit.trim_matches(' ') != unit {
         return Err(format!("'{unit}' has blanks at an end, which AVL drops"));
+    }
+    if unit.len() > super::UNIT_LENGTH {
+        return Err(format!(
+            "'{unit}' is {} bytes long, but AVL keeps only {}",
+            unit.len(),
+            super::UNIT_LENGTH
+        ));
     }
     Ok(())
 }
@@ -422,6 +431,30 @@ mod tests {
         assert_eq!(err(&f), "the Munit unit name has a line break");
         f.mass_unit.unit = "kg\r".into();
         assert_eq!(err(&f), "the Munit unit name has a line break");
+        // T291: AVL keeps 32 bytes of a unit name.
+        f.mass_unit.unit = "k".repeat(32);
+        let back = crate::mass::parse_mass(&f.write().unwrap());
+        assert_eq!(back.mass_unit.unit, "k".repeat(32));
+        f.mass_unit.unit = "k".repeat(33);
+        assert_eq!(
+            err(&f),
+            format!(
+                "the Munit unit name '{}' is 33 bytes long, but AVL keeps only 32",
+                "k".repeat(33)
+            )
+        );
+        // 16 two-byte characters fit; a 17th crosses byte 32.
+        f.mass_unit.unit = "\u{e9}".repeat(16);
+        let back = crate::mass::parse_mass(&f.write().unwrap());
+        assert_eq!(back.mass_unit.unit, "\u{e9}".repeat(16));
+        f.mass_unit.unit = format!("k{}", "\u{e9}".repeat(16));
+        assert_eq!(
+            err(&f),
+            format!(
+                "the Munit unit name 'k{}' is 33 bytes long, but AVL keeps only 32",
+                "\u{e9}".repeat(16)
+            )
+        );
         f.mass_unit.unit = " kg".into();
         assert_eq!(
             err(&f),

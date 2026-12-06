@@ -43,6 +43,8 @@ Work through the list continuously: pick the task → branch `task/Txxx-short-na
 
 **Night shifts** (Kaishi's rule, 2026-12-06): while Kaishi sleeps, keep picking, solving, adding and splitting `[auto]` tasks under these rules, with strict tests, and merge green pull requests. Leave `[needs-you]` tasks and parked tasks (see "Next up" in `TASKS.md`) alone. Refresh the progress dashboard only in the morning. Every morning after a night shift (about 8 AM Chicago time), post a **morning summary** for Kaishi: tasks finished (with pull request links), pull requests merged, tasks blocked and why, tasks added or split, the `[needs-you]` items, and the open-task count.
 
+**No questions at night** (Kaishi's rule, 2026-12-06): once Kaishi has gone to bed, do not ask Kaishi anything (no questions, no decision cards) until the morning. Decide alone, and always take the safest option: the one that can be undone, changes nothing outside the repository, and leaves `main` working. When in doubt, don't do it: hold the step (for example, keep pull requests open instead of merging when CI can't run), mark a task `blocked` with the reason, and move on to other tasks. List every such decision, with what was held and why, in the morning summary so Kaishi can change it.
+
 ## Conventions
 
 - AVL geometry axes: x points aft, y points right, z points up. Stability-axis and body-axis outputs follow AVL exactly.

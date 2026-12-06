@@ -13,7 +13,7 @@ How to use this list:
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
 1. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
-2. T293, T294 apparent mass (S)
+2. T293, T294 apparent mass (S); T297 derived unit names after a split (S); T296 `ravl mass --json` (S)
 3. T256 `.run` run-case limit (S, after T182); T266 stale controls waits on forces (T090)
 4. T180 `.run` line classes (S), then T057 run-case tables (M), T181, T182
 5. T156 `--version`, T132 completions (S); T284 porting-map test (S)
@@ -323,6 +323,9 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T112 | [auto] | S | `ravl check <file.avl>`: parse and list warnings, surfaces and bodies | T111, T060 | Snapshot tests for 3 samples | todo |
 | T113 | [auto] | S | `ravl mass <file.mass>`: print AVL's mass summary | T111, T027 | Output equals AVL's log text for all 10 mass samples | done (2026-12-06, `task/T113-ravl-mass`; ravl mass [--avl]: summary equals AVL's log for all 10 mass samples; reference point from <name>.avl beside it, --avl, or the origin with a note; warnings on stderr; errors exit 1) |
 | T295 | [auto] | S | `ravl mass` on non-ASCII files: print the summary as the file's bytes (Latin-1 text back as Latin-1, as AVL prints unit names byte for byte), with the reader's warnings (line numbers, exact texts) on stderr | T113, T290 | The output equals AVL's summary bytes for every file of `latin1-mass/`, `utf8-mass/` (but partial characters) and `mass-units/`; exact warnings on stderr; exit code 0 | done (2026-12-06, `task/T295-mass-bytes-out`; Latin-1 summaries written as Latin-1 bytes with the note on stderr; 25 scenario mass files: 20 equal AVL's bytes exactly, 5 with split characters equal the AVL-checked report) |
+| T296 | [auto] | S | `ravl mass --json`: the summary as one JSON object (mass, CG, inertia tensor, reference point, the five unit quantities with their names, derived units, warnings with line numbers, `latin1`), documented in `docs/cli-json.md` | T113 | Exact JSON for `plane.mass` and `b737.mass` and 2 scenario files (a Latin-1 one: names as UTF-8 strings plus `name_bytes`); numbers round-trip to the same `f64`; the page's example equals the output | todo |
+| T297 | [auto] | S | Derived unit names after a mass unit name AVL cut inside a character: AVL's `UNCHM`/`UNCHL` keep the partial bytes, so its derived names count them (found in T290, `utf8-mass/v03`, `v09`). Keep each base name's AVL byte length so `unitset_name` cuts where AVL does | T290 | `utf8_mass.rs` compares the inertia unit of every file equal to AVL's but partial characters (v03 and v09 included); unit tests for 2-, 3- and 4-byte splits in `Munit` and `Lunit` | todo |
+| T298 | [auto] | S | `ravl check` also reads `<name>.mass` beside the `.avl` file, as AVL's `LOAD` does, and lists its warnings after the file's (`<name>.mass:<line>: warning: ...`) and a one-line mass summary | T060, T113 | On every sample with a mass file the extra lines are exact; a scenario folder with a bad `.mass` row gives its warning; no `.mass` file, no extra lines; `--json` gets a `mass` object | todo |
 | T114 | [auto] | M | `ravl run`: run the cases of a `.run` file and print AVL-style totals | T111, T093 | Totals match FT output for `plane` | todo |
 | T115 | [auto] | S | `--json` output for `ravl run` | T114 | JSON schema snapshot test | todo |
 | T116 | [auto] | S | `ravl modes`: eigenvalues and the mode table | T111, T108 | Snapshot test for `plane` | todo |

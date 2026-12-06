@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 28c53df838eb53da455f325ec8b6acfed82a8f4fd75f3b475f8193da52ab84b5 # shrinks to p = DVec3(0.0, 0.0, 0.0), a = DVec3(0.0, 0.0, -1.8466172802740763), b = DVec3(2.104394341505658, 0.0, 0.0), bound = true, beta = 0.2, rc = 0.0
+cc 5f541fa01cf54ad75c740dcf20a344439304c7a7470893632d3b50c776154e70 # shrinks to p = DVec3(-1.1511755234957175, 0.0, 0.0), a = DVec3(1.8477149904516121, 2.185703108839919, -2.2458928986154785), b = DVec3(2.5283804031283803, 2.3679605709176883, -2.623012543898838), bound = true, mach = 0.9478118425729363, rc = 0.28786954818368293

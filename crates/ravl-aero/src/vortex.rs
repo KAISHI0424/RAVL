@@ -186,6 +186,32 @@ mod tests {
         (coord(), coord(), coord()).prop_map(|(x, y, z)| Vec3::new(x, y, z))
     }
 
+    /// Distance from `p` to the segment from `a` to `b`.
+    fn segment_distance(p: Vec3, a: Vec3, b: Vec3) -> f64 {
+        let ab = b - a;
+        let t = if ab.length_squared() > 0.0 {
+            ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        (p - (a + t * ab)).length()
+    }
+
+    /// Distance from `p` to the nearest leg: the bound leg (when present) and
+    /// both trailing legs (rays from `a` and `b` towards +x).
+    fn leg_distance(p: Vec3, a: Vec3, b: Vec3, bound: bool) -> f64 {
+        let ray = |q: Vec3| {
+            let t = (p.x - q.x).max(0.0);
+            (p - (q + Vec3::new(t, 0.0, 0.0))).length()
+        };
+        let legs = ray(a).min(ray(b));
+        if bound {
+            legs.min(segment_distance(p, a, b))
+        } else {
+            legs
+        }
+    }
+
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(1000))]
 
@@ -221,6 +247,64 @@ mod tests {
             let v = vorvelc(p, true, a, b, beta, 0.01);
             let w = vorvelc(p + shift, true, a + shift, b + shift, beta, 0.01);
             prop_assert!((v - w).abs().max_element() <= 1e-9 * (1.0 + v.abs().max_element()));
+        }
+
+        /// Prandtl-Glauert stretch (T146): the velocity at `beta` is the
+        /// incompressible (`beta = 1`) velocity of the geometry with every x
+        /// divided by `beta`, with u divided by `beta` once more. Rounding of
+        /// the x differences is the only change, so the match is to 1e-13 of
+        /// the velocity scale of one leg, 2 PI4INV / (beta d), where d >= 0.05
+        /// is the distance to the nearest leg in stretched space. (The legs'
+        /// contributions can cancel, so the net velocity is no scale.)
+        #[test]
+        fn mach_scaling_is_the_prandtl_glauert_stretch(
+            p in point(), a in point(), b in point(), bound in any::<bool>(),
+            mach in 0.0f64..0.95, rc in 0.0f64..0.3,
+        ) {
+            let beta = (1.0 - mach * mach).sqrt();
+            let s = |q: Vec3| Vec3::new(q.x / beta, q.y, q.z);
+            let d = leg_distance(s(p), s(a), s(b), bound);
+            prop_assume!(d >= 0.05);
+            let v = vorvelc(p, bound, a, b, beta, rc);
+            let w = vorvelc(s(p), bound, s(a), s(b), 1.0, rc);
+            let expect = Vec3::new(w.x / beta, w.y, w.z);
+            let tol = 1e-13 * 2.0 * PI4INV / (beta * d);
+            prop_assert!((v - expect).abs().max_element() <= tol,
+                "beta {}: {:?} vs stretched {:?}", beta, v, expect);
+        }
+
+        /// With `beta` a power of two the stretch is exact, so the match is bit
+        /// for bit, for any point (NaN on a trailing leg included).
+        #[test]
+        fn mach_scaling_is_exact_for_power_of_two_beta(
+            p in point(), a in point(), b in point(), bound in any::<bool>(),
+            k in 0i32..4, rc in 0.0f64..0.3,
+        ) {
+            let beta = 0.5f64.powi(k);
+            let s = |q: Vec3| Vec3::new(q.x / beta, q.y, q.z);
+            let v = vorvelc(p, bound, a, b, beta, rc);
+            let w = vorvelc(s(p), bound, s(a), s(b), 1.0, rc);
+            let expect = Vec3::new(w.x / beta, w.y, w.z);
+            for d in 0..3 {
+                prop_assert_eq!(v[d].to_bits(), expect[d].to_bits(), "beta {} component {}", beta, d);
+            }
+        }
+
+        /// With the point at x = 0 the stretch is exact for any `beta`.
+        #[test]
+        fn mach_scaling_is_exact_with_the_point_at_x_zero(
+            p in point(), a in point(), b in point(), bound in any::<bool>(),
+            mach in 0.0f64..0.95, rc in 0.0f64..0.3,
+        ) {
+            let p = Vec3::new(0.0, p.y, p.z);
+            let beta = (1.0 - mach * mach).sqrt();
+            let s = |q: Vec3| Vec3::new(q.x / beta, q.y, q.z);
+            let v = vorvelc(p, bound, a, b, beta, rc);
+            let w = vorvelc(s(p), bound, s(a), s(b), 1.0, rc);
+            let expect = Vec3::new(w.x / beta, w.y, w.z);
+            for d in 0..3 {
+                prop_assert_eq!(v[d].to_bits(), expect[d].to_bits(), "beta {} component {}", beta, d);
+            }
         }
 
         /// Splitting a bound leg at its midpoint into two horseshoes gives the

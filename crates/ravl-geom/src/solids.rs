@@ -102,6 +102,72 @@ impl NamedSolid {
     }
 }
 
+/// A solid name as an STL and OpenFOAM patch name (task T642): ASCII
+/// letters, digits, `_`, `-` and `.` kept, every other character (blanks,
+/// brackets, non-ASCII) made `_`, runs of `_` joined and `_` trimmed at
+/// both ends; `solid` when nothing is left. `Wing (YDUP)` becomes
+/// `Wing_YDUP`.
+pub fn stl_name(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars() {
+        let c = if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.') {
+            c
+        } else {
+            '_'
+        };
+        if !(c == '_' && out.ends_with('_')) {
+            out.push(c);
+        }
+    }
+    let out = out.trim_matches('_');
+    if out.is_empty() {
+        "solid".to_string()
+    } else {
+        out.to_string()
+    }
+}
+
+/// [`stl_name`] of each name, made unique in order: a name already used
+/// gets `_2`, `_3`, ... (the first suffix not used yet).
+pub fn unique_stl_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut used = std::collections::HashSet::new();
+    names
+        .into_iter()
+        .map(|n| {
+            let base = stl_name(n);
+            let mut name = base.clone();
+            let mut k = 2;
+            while used.contains(&name) {
+                name = format!("{base}_{k}");
+                k += 1;
+            }
+            used.insert(name.clone());
+            name
+        })
+        .collect()
+}
+
+impl CaseSolids {
+    /// The solids as named STL solids ([`unique_stl_names`]), in order.
+    pub fn stl_solids(&self) -> Vec<ravl_io::stl::Solid> {
+        unique_stl_names(self.solids.iter().map(|s| s.name.as_str()))
+            .into_iter()
+            .zip(&self.solids)
+            .map(|(name, s)| ravl_io::stl::Solid::new(name, s.triangles.clone()))
+            .collect()
+    }
+
+    /// The whole case as one ASCII STL file, a named `solid` per surface,
+    /// body and image ([`ravl_io::stl::write_ascii`]; its numbers read back
+    /// bit for bit).
+    ///
+    /// # Errors
+    /// [`ravl_io::stl::StlError::NotFinite`] for a NaN or infinite corner.
+    pub fn ascii_stl(&self) -> Result<String, ravl_io::stl::StlError> {
+        ravl_io::stl::write_ascii(&self.stl_solids())
+    }
+}
+
 /// A surface or body (with its image, if it has one) that could not be
 /// meshed.
 #[derive(Debug, Clone, PartialEq)]

@@ -10,3 +10,5 @@ out/test/**
 test/**
 out/grammar-test/**
 out/unit-test/**
+scripts/**
+node_modules/three/**

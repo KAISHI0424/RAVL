@@ -1,0 +1,212 @@
+//! The 3D geometry (T512): the `ravl/geometry` request's answer, the points
+//! the extension's 3D view draws for an `.avl` file.
+//!
+//! It is built from the vortex-lattice mesh (`ravl_geom::mesh::Mesh`, the
+//! same data as the geometry JSON of `ravl_geom::json`), and draws what
+//! AVL's own geometry plot draws (`aplotvl.f`):
+//!
+//! - each strip as a flat quad from its leading edge back along x by its
+//!   chord, at both edges: `RLE1`, `RLE2`, `RLE2 + CHORD2 x`, `RLE1 + CHORD1 x`
+//!   (AVL's chord lines);
+//! - each vortex element as a quad between its chordwise edges, at the
+//!   chord fractions `XPT` that `MAKESURF` places them at (recovered from
+//!   `DXV` and `CHORDV`), across the strip like the chord lines;
+//! - the bound legs and control points (`RC`);
+//! - each body's source line with its radii (`RL`, `RADL`).
+//!
+//! Surfaces and bodies carry `source`, the 0-based index of the `SURFACE` or
+//! `BODY` in the file (the model tree's order), and `image` for a
+//! `YDUPLICATE` copy, so a tree selection can be shown on both. The shape is
+//! documented in `docs/vscode-model.md`.
+
+use std::path::Path;
+
+use ravl_geom::Vec3;
+use ravl_geom::mesh::{Mesh, Strip, VortexElement};
+use serde_json::{Value, json};
+
+/// The method name of the request.
+pub const METHOD: &str = "ravl/geometry";
+
+/// The version of the JSON shape; bumped on any incompatible change.
+pub const SCHEMA_VERSION: u32 = 1;
+
+fn p(v: Vec3) -> Value {
+    json!([v.x, v.y, v.z])
+}
+
+fn ahead(v: Vec3, dx: f64) -> Vec3 {
+    Vec3::new(v.x + dx, v.y, v.z)
+}
+
+/// A strip's corners: leading edge left and right, trailing edge right and
+/// left (AVL's flat chord lines).
+pub fn strip_corners(s: &Strip) -> [Vec3; 4] {
+    [
+        s.le_left,
+        s.le_right,
+        ahead(s.le_right, s.chord_right),
+        ahead(s.le_left, s.chord_left),
+    ]
+}
+
+/// The corners of a strip's vortex elements, in the order of
+/// [`strip_corners`]. AVL's element edges sit at chord fractions `XPT`
+/// (0 at the leading edge, 1 at the trailing edge, `aplotvl.f` and
+/// `MAKESURF`), and each element's chord is `DXV = (XPT(k+1) - XPT(k)) *
+/// CHORDV`; the fractions are summed back from `DXV / CHORDV`, with the last
+/// edge at exactly 1. Each edge runs straight across the strip at that
+/// fraction of the left and right chords.
+pub fn panel_corners(s: &Strip, vortices: &[VortexElement]) -> Vec<[Vec3; 4]> {
+    let mut out = Vec::with_capacity(vortices.len());
+    let mut f0 = 0.0;
+    for (k, v) in vortices.iter().enumerate() {
+        let f1 = if k + 1 == vortices.len() {
+            1.0
+        } else if v.strip_chord == 0.0 {
+            f0
+        } else {
+            f0 + v.dx / v.strip_chord
+        };
+        out.push([
+            ahead(s.le_left, f0 * s.chord_left),
+            ahead(s.le_right, f0 * s.chord_right),
+            ahead(s.le_right, f1 * s.chord_right),
+            ahead(s.le_left, f1 * s.chord_left),
+        ]);
+        f0 = f1;
+    }
+    out
+}
+
+/// For each mesh body, the file body it comes from and whether it is a
+/// `YDUPLICATE` image (images follow their body); `None` when the mesh and
+/// the file disagree.
+fn body_sources(mesh: &Mesh, file: &ravl_io::avl::AvlFile) -> Option<Vec<(usize, bool)>> {
+    let mut out = Vec::with_capacity(mesh.bodies.len());
+    let mut next = 0;
+    for b in &mesh.bodies {
+        let image = match out.last() {
+            Some(&(k, false)) => {
+                let f: &ravl_io::avl::Body = &file.bodies[k];
+                f.y_duplicate.is_some()
+            }
+            _ => false,
+        };
+        if image {
+            let &(k, _) = out.last()?;
+            out.push((k, true));
+        } else {
+            if next >= file.bodies.len() || file.bodies[next].name.trim_end() != b.name.trim_end() {
+                return None;
+            }
+            out.push((next, false));
+            next += 1;
+        }
+    }
+    (next == file.bodies.len()).then_some(out)
+}
+
+/// The geometry of an `.avl` file's text at `path` (if it has one on disk).
+pub fn avl_geometry(text: &str, path: Option<&Path>) -> Value {
+    let dir = path.and_then(Path::parent).unwrap_or(Path::new(""));
+    let bytes = crate::diagnostics::load_bytes(text, path);
+    let latin1 = ravl_io::text::decode(&bytes).latin1;
+    let error = |message: String| {
+        json!({
+            "schema": SCHEMA_VERSION,
+            "status": "error",
+            "error": message,
+            "surfaces": [],
+            "bodies": [],
+            "bounds": null,
+        })
+    };
+    let file = match ravl_geom::input::load_avl_bytes(&bytes, dir) {
+        Ok(f) => f,
+        Err(e) => return error(e.to_string()),
+    };
+    let mesh = match Mesh::from_avl(&file, dir, latin1) {
+        Ok(m) => m,
+        Err(e) => return error(e.to_string()),
+    };
+    geometry_json(&mesh, &file)
+}
+
+/// The geometry JSON of a mesh built from `file`.
+pub fn geometry_json(mesh: &Mesh, file: &ravl_io::avl::AvlFile) -> Value {
+    let mut lo = Vec3::splat(f64::INFINITY);
+    let mut hi = Vec3::splat(f64::NEG_INFINITY);
+    let mut grow = |v: Vec3| {
+        if v.is_finite() {
+            lo = lo.min(v);
+            hi = hi.max(v);
+        }
+    };
+    let sources = ravl_geom::strips::avl_surfaces(file);
+    let mut surfaces = Vec::with_capacity(mesh.surfaces.len());
+    for (n, s) in mesh.surfaces.iter().enumerate() {
+        let strips = &mesh.strips[s.first_strip..s.first_strip + s.n_span];
+        let mut quads = Vec::with_capacity(strips.len());
+        let mut panels = Vec::new();
+        let mut legs = Vec::new();
+        let mut controls = Vec::new();
+        for st in strips {
+            let c = strip_corners(st);
+            c.iter().copied().for_each(&mut grow);
+            quads.push(Value::Array(c.map(p).to_vec()));
+            let vs = &mesh.vortices[st.first_vortex..st.first_vortex + st.n_vortices];
+            for q in panel_corners(st, vs) {
+                panels.push(Value::Array(q.map(p).to_vec()));
+            }
+            for v in vs {
+                legs.push(json!([p(v.left), p(v.right)]));
+                controls.push(p(v.control_point));
+            }
+        }
+        let src = sources.get(n);
+        surfaces.push(json!({
+            "name": s.name.trim_end(),
+            "source": src.map(|a| a.surface),
+            "image": s.reflected,
+            "component": s.component,
+            "chordwise": s.n_chord,
+            "spanwise": s.n_span,
+            "strips": quads,
+            "panels": panels,
+            "boundLegs": legs,
+            "controlPoints": controls,
+        }));
+    }
+    let body_src = body_sources(mesh, file);
+    let mut bodies = Vec::with_capacity(mesh.bodies.len());
+    for (b, body) in mesh.bodies.iter().enumerate() {
+        let nodes: Vec<Value> = mesh.body_nodes[body.first_node..body.first_node + body.n_nodes]
+            .iter()
+            .map(|nd| {
+                let r = nd.radius;
+                if r.is_finite() {
+                    grow(nd.point - Vec3::splat(r.abs()));
+                    grow(nd.point + Vec3::splat(r.abs()));
+                }
+                json!([nd.point.x, nd.point.y, nd.point.z, r])
+            })
+            .collect();
+        let src = body_src.as_ref().map(|v| v[b]);
+        bodies.push(json!({
+            "name": body.name.trim_end(),
+            "source": src.map(|s| s.0),
+            "image": src.is_some_and(|s| s.1),
+            "nodes": nodes,
+        }));
+    }
+    let bounds = (lo.x <= hi.x).then(|| json!({"min": p(lo), "max": p(hi)}));
+    json!({
+        "schema": SCHEMA_VERSION,
+        "status": "loaded",
+        "error": null,
+        "surfaces": surfaces,
+        "bodies": bodies,
+        "bounds": bounds,
+    })
+}

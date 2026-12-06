@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T251 image strips (S), T247–T250 array limits (S)
+1. T247–T250 array limits (S)
 2. T244 vortices, T245 camber slopes, T246 controls, then T252 and T253 images, T254 load summary (S)
 3. T180, T181 `.run` reader (S; T181 also needs T057), then T182
 4. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
@@ -165,7 +165,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T250 | [auto] | S | AVL's 500 body-node limit over all bodies (`NLMAX`): MAKEBODY's "Array overflow. Increase NLMAX to" messages (lines 642 and 923 of `amake.f`, file bodies and `YDUPLICATE` images) as T229 does `KLMAX` | T241 | Scenario files with bodies whose node counts add to 500 and 501 (with and without an image) run through the reference AVL: same outcome and text | todo |
 | T254 | [auto] | S | `ravl check` prints AVL's load summary after the file's warnings, as AVL prints it after `LOAD`: bodies, solid surfaces (images included), strips, vortices (`****` past 9999), control variables and design parameters, in AVL's I5 layout | T242, T249 | The summary lines equal AVL's on every sample and every loaded `nsmax`, `nvmax` and `strips500` scenario (logs from the reference AVL) | todo |
 | T040 | [auto] | M | Y-duplicate mirroring with control sign handling (SDUPL) | T245, T246, T066 | Matches AVL for a mirrored sample | split (into T251–T253) |
-| T251 | [auto] | S | SDUPL image strips, part 1: each `YDUPLICATE` image strip from its surface's (edges 1 and 2 swapped, `-Y + 2*YDUPL`, `TANLE` and `TANTE` negated, `AINC1`/`AINC2` swapped, `CLCD` and `LVISCSTRP` copied), as `ravl_geom::strips::image_strips` | T221, T243 | The `strips_input` and `strip_polar` probes already print AVL's 84 image surfaces: every image strip matches bit for bit on Linux (1e-10 elsewhere); proptest: imaging twice gives the strips back | todo |
+| T251 | [auto] | S | SDUPL image strips, part 1: each `YDUPLICATE` image strip from its surface's (edges 1 and 2 swapped, `-Y + 2*YDUPL`, `TANLE` negated (AVL never sets the image `TANTE`, which stays 0), `AINC1`/`AINC2` swapped, `CLCD` and `LVISCSTRP` copied), as `ravl_geom::strips::image_strips` | T221, T243 | The `strips_input` and `strip_polar` probes already print AVL's 84 image surfaces: every image strip matches bit for bit on Linux (1e-10 elsewhere); proptest: imaging twice gives the strips back | done (2026-12-06, `task/T251-image-strips`; image_strips bit for bit on AVL's 84 image surfaces (probe strips_input), TANTE 0 as AVL leaves it; proptest: imaging twice gives the strips back) |
 | T252 | [auto] | S | SDUPL image vortices, part 2: the image's vortices (`RV1`/`RV2` swapped and mirrored, `RV`, `RC`, `RS`, `DXV`, `CHORDV`, `SLOPEC`, `SLOPEV` copied) | T244, T245, T251 | The T244 probe's image vortices match bit for bit on Linux on every sample with `YDUPLICATE` | todo |
 | T253 | [auto] | S | SDUPL image controls, part 3: `VHINGE` and `PHINGE` mirrored, `DCONTROL` times the control's `SgnDup`, `VREFL` copied | T246, T251 | The T246 probe's image strips match bit for bit on Linux on every sample with controls and `YDUPLICATE` (`b737`, `plane`, `supra`), including a `SgnDup -1` aileron | todo |
 | T041 | [auto] | M | Normal vectors with camber slope and incidence (ENCALC) | T245, T066 | Matches AVL to 1e-10 | todo |

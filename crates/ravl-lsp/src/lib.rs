@@ -4,13 +4,15 @@
 //! It tracks open documents and publishes RAVL's error checks for `.avl`
 //! files (T503), their outline (T504) and the model tree for the extension
 //! (`ravl/model`, T505), and hover help on keywords and numbers (T507)
-//! and column hints before each number (T508).
+//! column hints before each number (T508), links to airfoil and body
+//! files and folding of SURFACE, BODY and SECTION blocks (T509).
 
 pub mod diagnostics;
 pub mod document;
 pub mod hints;
 pub mod hover;
 pub mod layout;
+pub mod links;
 pub mod model;
 pub mod outline;
 
@@ -41,6 +43,11 @@ pub fn capabilities() -> ServerCapabilities {
         document_symbol_provider: Some(lsp_types::OneOf::Left(true)),
         hover_provider: Some(lsp_types::HoverProviderCapability::Simple(true)),
         inlay_hint_provider: Some(lsp_types::OneOf::Left(true)),
+        document_link_provider: Some(lsp_types::DocumentLinkOptions {
+            resolve_provider: Some(false),
+            work_done_progress_options: Default::default(),
+        }),
+        folding_range_provider: Some(lsp_types::FoldingRangeProviderCapability::Simple(true)),
         ..ServerCapabilities::default()
     }
 }
@@ -229,6 +236,38 @@ impl Server {
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, hints);
+        }
+        if r.method == lsp_types::request::DocumentLinkRequest::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::DocumentLinkParams>(r.params) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad documentLink parameters".to_string(),
+                );
+            };
+            let uri = &p.text_document.uri;
+            let links = match (self.documents.get(uri), diagnostics::uri_to_path(uri)) {
+                (Some((doc, language)), Some(path)) if language == AVL_LANGUAGE => {
+                    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+                    links::avl_links(doc.text(), dir)
+                }
+                _ => Vec::new(),
+            };
+            return Response::new_ok(r.id, links);
+        }
+        if r.method == lsp_types::request::FoldingRangeRequest::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::FoldingRangeParams>(r.params) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad foldingRange parameters".to_string(),
+                );
+            };
+            let folds = match self.documents.get(&p.text_document.uri) {
+                Some((doc, language)) if language == AVL_LANGUAGE => links::avl_folding(doc.text()),
+                _ => Vec::new(),
+            };
+            return Response::new_ok(r.id, folds);
         }
         if r.method == model::METHOD {
             let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(

@@ -19,11 +19,11 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 5. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
 6. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
 7. T141 porting-map test, T142 probe inventory test, T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
-8. T118 GUI window skeleton (S), then T135, T136, T137 (Siemens-style look) and T131
+8. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
 9. T126 STL writer (S), then T129 watertight checker
 10. T035 GETCAM camber line (M), T028 `.run` parser (M), then T059, T089, T060, T061
 
-**Parked until Kaishi says go (2026-12-06):** the CLI tasks (Phase 6: T111, T113, T132 and the rest) and the theory check (Phase 8b: T122, T123, T130, T133, T148, T149). They stay in the list but are not picked until then.
+**Parked until Kaishi says go (2026-12-06):** the GUI tasks (Phase 7: T118, T119, T120, T121, T131, T135, T136, T137, T138) and the theory check (Phase 8b: T122, T123, T130, T133, T148, T149, wanted later). They stay in the list but are not picked until then.
 
 ## Phase 0: Setup and reference data
 

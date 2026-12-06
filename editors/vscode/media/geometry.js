@@ -1,0 +1,260 @@
+// The 3D geometry panel's webview (T513): draws the scene built by
+// geometry-scene.js with three.js, orbits and zooms with the mouse,
+// highlights the model-tree selection, and reports back to the extension:
+//
+//   extension -> panel: {type: "geometry", geometry, selection}
+//                       {type: "select", selection}
+//   panel -> extension: {type: "ready"}
+//                       {type: "drawn", summary, renderer, error}
+//                       {type: "selected", selection, highlighted}
+//                       {type: "pick", selection}   (a click on a surface)
+//
+// Drag: orbit. Shift+drag or right drag: pan. Wheel: zoom. Double-click:
+// frame the whole model again.
+
+import * as THREE from "three";
+import {
+  buildScene,
+  frame,
+  highlighted,
+  isSelected,
+  orbitPosition,
+  summary,
+} from "./geometry-scene.js";
+
+const vscode = acquireVsCodeApi();
+const status = document.getElementById("status");
+
+const COLORS = {
+  surface: 0x4f8fd0,
+  image: 0x7aa9da,
+  grid: 0x1f3f60,
+  body: 0x909090,
+  selected: 0xf0a030,
+  selectedGrid: 0x804000,
+};
+
+let renderer = null;
+let rendererError = null;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(window.devicePixelRatio);
+  document.body.appendChild(renderer.domElement);
+} catch (e) {
+  rendererError = String(e && e.message ? e.message : e);
+  renderer = null;
+}
+
+const scene3 = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, 1, 0.001, 1e6);
+camera.up.set(0, 0, 1);
+scene3.add(new THREE.AmbientLight(0xffffff, 0.9));
+const light = new THREE.DirectionalLight(0xffffff, 0.6);
+scene3.add(light);
+
+let model = null;
+let current = null; // {scene, objects: [{kind, item, mesh, lines}]}
+let selection = null;
+const view = { target: [0, 0, 0], distance: 5, azimuth: Math.PI / 5, elevation: Math.PI / 7 };
+
+function background() {
+  const css = getComputedStyle(document.body).getPropertyValue("--vscode-editor-background").trim();
+  return css === "" ? 0x1e1e1e : new THREE.Color(css);
+}
+scene3.background = new THREE.Color(background());
+
+function placeCamera() {
+  const p = orbitPosition(view.target, view.distance, view.azimuth, view.elevation);
+  camera.position.set(p[0], p[1], p[2]);
+  camera.near = view.distance / 1000;
+  camera.far = view.distance * 100;
+  camera.updateProjectionMatrix();
+  camera.lookAt(view.target[0], view.target[1], view.target[2]);
+  light.position.copy(camera.position);
+}
+
+function render() {
+  if (renderer === null) {
+    return;
+  }
+  const w = window.innerWidth;
+  const h = Math.max(window.innerHeight - status.offsetHeight, 1);
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  placeCamera();
+  renderer.render(scene3, camera);
+}
+
+function geometryOf(flat) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(flat, 3));
+  return g;
+}
+
+function clear() {
+  if (current === null) {
+    return;
+  }
+  for (const o of current.objects) {
+    for (const part of [o.mesh, o.lines]) {
+      if (part) {
+        scene3.remove(part);
+        part.geometry.dispose();
+        part.material.dispose();
+      }
+    }
+  }
+  current = null;
+}
+
+function paint() {
+  if (current === null) {
+    return;
+  }
+  for (const o of current.objects) {
+    const on = isSelected(selection, o.kind, o.item);
+    if (o.mesh) {
+      o.mesh.material.color.setHex(on ? COLORS.selected : o.item.image ? COLORS.image : COLORS.surface);
+      o.mesh.material.opacity = selection === null || on ? 0.85 : 0.35;
+    }
+    if (o.lines) {
+      const base = o.kind === "body" ? COLORS.body : COLORS.grid;
+      o.lines.material.color.setHex(on ? (o.kind === "body" ? COLORS.selected : COLORS.selectedGrid) : base);
+    }
+  }
+}
+
+function draw(geometry, keepView) {
+  clear();
+  const scene = buildScene(geometry);
+  const objects = [];
+  if (scene !== null) {
+    for (const s of scene.surfaces) {
+      const mesh = new THREE.Mesh(
+        geometryOf(s.triangles),
+        new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, transparent: true, opacity: 0.85 }),
+      );
+      mesh.geometry.computeVertexNormals();
+      mesh.userData = { kind: "surface", source: s.source };
+      const lines = new THREE.LineSegments(geometryOf(s.grid), new THREE.LineBasicMaterial());
+      scene3.add(mesh, lines);
+      objects.push({ kind: "surface", item: s, mesh, lines });
+    }
+    for (const b of scene.bodies) {
+      const lines = new THREE.LineSegments(geometryOf(b.lines), new THREE.LineBasicMaterial());
+      scene3.add(lines);
+      objects.push({ kind: "body", item: b, mesh: null, lines });
+    }
+    if (!keepView) {
+      const f = frame(scene.bounds, camera.fov);
+      view.target = f.target;
+      view.distance = f.distance;
+    }
+  }
+  current = { scene, objects };
+  paint();
+  const s = summary(scene);
+  status.textContent =
+    scene === null
+      ? "No geometry."
+      : scene.status === "error"
+        ? `Not drawn: ${scene.error}`
+        : `${s.sources} surfaces (${s.surfaces} with images), ${s.panels} panels, ${s.bodies} bodies` +
+          (renderer === null ? ` (3D view unavailable: ${rendererError})` : "");
+  render();
+  vscode.postMessage({ type: "drawn", summary: s, renderer: renderer === null ? "none" : "webgl", error: rendererError });
+}
+
+function select(sel) {
+  selection = sel ?? null;
+  paint();
+  render();
+  vscode.postMessage({
+    type: "selected",
+    selection,
+    highlighted: highlighted(current === null ? null : current.scene, selection),
+  });
+}
+
+window.addEventListener("message", (e) => {
+  const msg = e.data;
+  if (msg.type === "geometry") {
+    const same = model !== null && msg.uri === model.uri;
+    model = { uri: msg.uri };
+    selection = msg.selection ?? null;
+    draw(msg.geometry, same);
+  } else if (msg.type === "select") {
+    select(msg.selection);
+  }
+});
+
+// Mouse: orbit, pan, zoom, pick.
+let drag = null;
+const target = renderer === null ? document.body : renderer.domElement;
+target.addEventListener("contextmenu", (e) => e.preventDefault());
+target.addEventListener("pointerdown", (e) => {
+  drag = { x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button === 2, moved: false };
+  target.setPointerCapture(e.pointerId);
+});
+target.addEventListener("pointermove", (e) => {
+  if (drag === null) {
+    return;
+  }
+  const dx = e.clientX - drag.x;
+  const dy = e.clientY - drag.y;
+  if (Math.abs(dx) + Math.abs(dy) > 2) {
+    drag.moved = true;
+  }
+  drag.x = e.clientX;
+  drag.y = e.clientY;
+  if (drag.pan) {
+    const k = view.distance / Math.max(window.innerHeight, 1);
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0).multiplyScalar(-dx * k);
+    const up = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1).multiplyScalar(dy * k);
+    view.target = [0, 1, 2].map((i) => view.target[i] + right.getComponent(i) + up.getComponent(i));
+  } else {
+    view.azimuth -= dx * 0.01;
+    view.elevation = Math.max(-1.55, Math.min(1.55, view.elevation + dy * 0.01));
+  }
+  render();
+});
+target.addEventListener("pointerup", (e) => {
+  const click = drag !== null && !drag.moved;
+  drag = null;
+  if (!click || current === null || renderer === null) {
+    return;
+  }
+  const rect = renderer.domElement.getBoundingClientRect();
+  const ndc = new THREE.Vector2(
+    ((e.clientX - rect.left) / rect.width) * 2 - 1,
+    -((e.clientY - rect.top) / rect.height) * 2 + 1,
+  );
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(ndc, camera);
+  const hits = ray.intersectObjects(current.objects.filter((o) => o.mesh).map((o) => o.mesh));
+  if (hits.length > 0) {
+    const sel = { kind: "surface", index: hits[0].object.userData.source };
+    select(sel);
+    vscode.postMessage({ type: "pick", selection: sel });
+  }
+});
+target.addEventListener(
+  "wheel",
+  (e) => {
+    e.preventDefault();
+    view.distance *= Math.exp(e.deltaY * 0.001);
+    render();
+  },
+  { passive: false },
+);
+target.addEventListener("dblclick", () => {
+  if (current !== null && current.scene !== null) {
+    const f = frame(current.scene.bounds, camera.fov);
+    view.target = f.target;
+    view.distance = f.distance;
+    render();
+  }
+});
+window.addEventListener("resize", render);
+
+vscode.postMessage({ type: "ready" });

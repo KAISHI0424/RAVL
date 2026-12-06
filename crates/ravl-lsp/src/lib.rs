@@ -1,0 +1,417 @@
+//! RAVL language server (T502): AVL files in editors over the Language Server
+//! Protocol. The VS Code extension in `editors/vscode` starts it on stdio.
+//!
+//! It tracks open documents and publishes RAVL's error checks for `.avl`
+//! files (T503) and `.mass` files (T514). For `.avl` files it also gives
+//! the outline (T504), the model tree for the extension (`ravl/model`,
+//! T505), the 3D geometry (`ravl/geometry`, T512), hover help on keywords and numbers (T507), column hints before
+//! each number (T508), links to airfoil and body files and folding of
+//! SURFACE, BODY and SECTION blocks (T509), keyword completion (T516), go to definition and references for
+//! CONTROL and DESIGN names (T517); for `.mass` files, hover help
+//! and column hints (T515).
+
+pub mod completion;
+pub mod diagnostics;
+pub mod document;
+pub mod geometry;
+pub mod hints;
+pub mod hover;
+pub mod layout;
+pub mod links;
+pub mod mass;
+pub mod model;
+pub mod outline;
+pub mod variables;
+
+use std::collections::HashMap;
+
+use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
+use lsp_types::notification::{
+    DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, Notification as _,
+};
+use lsp_types::{
+    InitializeResult, PositionEncodingKind, ServerCapabilities, ServerInfo,
+    TextDocumentSyncCapability, TextDocumentSyncKind, TextDocumentSyncOptions, Uri,
+};
+
+pub use document::Document;
+
+/// What the server can do; sent in its `initialize` answer.
+pub fn capabilities() -> ServerCapabilities {
+    ServerCapabilities {
+        position_encoding: Some(PositionEncodingKind::UTF16),
+        text_document_sync: Some(TextDocumentSyncCapability::Options(
+            TextDocumentSyncOptions {
+                open_close: Some(true),
+                change: Some(TextDocumentSyncKind::INCREMENTAL),
+                ..TextDocumentSyncOptions::default()
+            },
+        )),
+        document_symbol_provider: Some(lsp_types::OneOf::Left(true)),
+        hover_provider: Some(lsp_types::HoverProviderCapability::Simple(true)),
+        inlay_hint_provider: Some(lsp_types::OneOf::Left(true)),
+        completion_provider: Some(lsp_types::CompletionOptions::default()),
+        definition_provider: Some(lsp_types::OneOf::Left(true)),
+        references_provider: Some(lsp_types::OneOf::Left(true)),
+        document_link_provider: Some(lsp_types::DocumentLinkOptions {
+            resolve_provider: Some(false),
+            work_done_progress_options: Default::default(),
+        }),
+        folding_range_provider: Some(lsp_types::FoldingRangeProviderCapability::Simple(true)),
+        ..ServerCapabilities::default()
+    }
+}
+
+/// The server's full `initialize` answer.
+pub fn initialize_result() -> InitializeResult {
+    InitializeResult {
+        capabilities: capabilities(),
+        server_info: Some(ServerInfo {
+            name: "ravl-lsp".to_string(),
+            version: Some(env!("CARGO_PKG_VERSION").to_string()),
+        }),
+    }
+}
+
+/// The language id of AVL configuration files (`editors/vscode/package.json`).
+pub const AVL_LANGUAGE: &str = "avl";
+
+/// The language id of AVL mass files.
+pub const MASS_LANGUAGE: &str = "avl-mass";
+
+/// The server's state: the open documents and the messages waiting to go
+/// to the client.
+#[derive(Debug, Default)]
+pub struct Server {
+    documents: HashMap<Uri, (Document, String)>,
+    /// Notifications for the client (diagnostics, log messages); drained by
+    /// the main loop.
+    outbox: Vec<Notification>,
+}
+
+impl Server {
+    /// A server with no open documents.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// An open document.
+    pub fn document(&self, uri: &Uri) -> Option<&Document> {
+        self.documents.get(uri).map(|(d, _)| d)
+    }
+
+    /// How many documents are open.
+    pub fn open_documents(&self) -> usize {
+        self.documents.len()
+    }
+
+    /// Take the notifications waiting for the client, oldest first.
+    pub fn take_outbox(&mut self) -> Vec<Notification> {
+        std::mem::take(&mut self.outbox)
+    }
+
+    fn log(&mut self, message: String) {
+        self.outbox.push(Notification::new(
+            lsp_types::notification::LogMessage::METHOD.to_string(),
+            lsp_types::LogMessageParams {
+                typ: lsp_types::MessageType::WARNING,
+                message,
+            },
+        ));
+    }
+
+    /// Queue the diagnostics of an open document (none for other languages
+    /// than AVL configuration and mass files).
+    fn publish(&mut self, uri: &Uri) {
+        let Some((doc, language)) = self.documents.get(uri) else {
+            return;
+        };
+        let path = diagnostics::uri_to_path(uri);
+        let found = match language.as_str() {
+            AVL_LANGUAGE => diagnostics::avl_diagnostics(doc.text(), path.as_deref()),
+            MASS_LANGUAGE => diagnostics::mass_diagnostics(doc.text(), path.as_deref()),
+            _ => return,
+        };
+        let params = lsp_types::PublishDiagnosticsParams {
+            uri: uri.clone(),
+            diagnostics: found,
+            version: Some(doc.version()),
+        };
+        self.outbox.push(Notification::new(
+            lsp_types::notification::PublishDiagnostics::METHOD.to_string(),
+            params,
+        ));
+    }
+
+    fn clear(&mut self, uri: Uri) {
+        self.outbox.push(Notification::new(
+            lsp_types::notification::PublishDiagnostics::METHOD.to_string(),
+            lsp_types::PublishDiagnosticsParams {
+                uri,
+                diagnostics: Vec::new(),
+                version: None,
+            },
+        ));
+    }
+
+    /// Handle one notification from the client.
+    pub fn handle_notification(&mut self, n: Notification) {
+        match n.method.as_str() {
+            DidOpenTextDocument::METHOD => {
+                if let Some(p) = params::<lsp_types::DidOpenTextDocumentParams>(&n) {
+                    let d = p.text_document;
+                    let uri = d.uri.clone();
+                    self.documents
+                        .insert(d.uri, (Document::new(d.text, d.version), d.language_id));
+                    self.publish(&uri);
+                }
+            }
+            DidChangeTextDocument::METHOD => {
+                if let Some(p) = params::<lsp_types::DidChangeTextDocumentParams>(&n) {
+                    let uri = p.text_document.uri;
+                    let applied = self
+                        .documents
+                        .get_mut(&uri)
+                        .map(|(doc, _)| doc.apply(&p.content_changes, p.text_document.version));
+                    match applied {
+                        Some(Ok(())) => self.publish(&uri),
+                        Some(Err(e)) => {
+                            self.log(format!("ignored an edit to {}: {}", uri.as_str(), e.0));
+                        }
+                        None => {
+                            self.log(format!(
+                                "edit to a document that is not open: {}",
+                                uri.as_str()
+                            ));
+                        }
+                    }
+                }
+            }
+            DidCloseTextDocument::METHOD => {
+                if let Some(p) = params::<lsp_types::DidCloseTextDocumentParams>(&n)
+                    && let Some((_, language)) = self.documents.remove(&p.text_document.uri)
+                    && (language == AVL_LANGUAGE || language == MASS_LANGUAGE)
+                {
+                    self.clear(p.text_document.uri);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Answer one request from the client (other than `initialize` and
+    /// `shutdown`, which [`run`] handles).
+    pub fn handle_request(&mut self, r: Request) -> Response {
+        use lsp_types::request::{DocumentSymbolRequest, Request as _};
+        if r.method == DocumentSymbolRequest::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::DocumentSymbolParams>(r.params) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad documentSymbol parameters".to_string(),
+                );
+            };
+            let symbols = match self.documents.get(&p.text_document.uri) {
+                Some((doc, language)) if language == AVL_LANGUAGE => {
+                    outline::avl_symbols(doc.text())
+                }
+                _ => Vec::new(),
+            };
+            return Response::new_ok(r.id, lsp_types::DocumentSymbolResponse::Nested(symbols));
+        }
+        if r.method == lsp_types::request::HoverRequest::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::HoverParams>(r.params) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad hover parameters".to_string(),
+                );
+            };
+            let tp = p.text_document_position_params;
+            let hover = match self.documents.get(&tp.text_document.uri) {
+                Some((doc, language)) if language == AVL_LANGUAGE => {
+                    hover::avl_hover(doc.text(), tp.position)
+                }
+                Some((doc, language)) if language == MASS_LANGUAGE => {
+                    mass::mass_hover(doc.text(), tp.position)
+                }
+                _ => None,
+            };
+            return Response::new_ok(r.id, hover);
+        }
+        if r.method == lsp_types::request::InlayHintRequest::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::InlayHintParams>(r.params) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad inlayHint parameters".to_string(),
+                );
+            };
+            let hints = match self.documents.get(&p.text_document.uri) {
+                Some((doc, language)) if language == AVL_LANGUAGE => {
+                    hints::avl_inlay_hints(doc.text(), p.range)
+                }
+                Some((doc, language)) if language == MASS_LANGUAGE => {
+                    mass::mass_inlay_hints(doc.text(), p.range)
+                }
+                _ => Vec::new(),
+            };
+            return Response::new_ok(r.id, hints);
+        }
+        if r.method == lsp_types::request::DocumentLinkRequest::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::DocumentLinkParams>(r.params) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad documentLink parameters".to_string(),
+                );
+            };
+            let uri = &p.text_document.uri;
+            let links = match (self.documents.get(uri), diagnostics::uri_to_path(uri)) {
+                (Some((doc, language)), Some(path)) if language == AVL_LANGUAGE => {
+                    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+                    links::avl_links(doc.text(), dir)
+                }
+                _ => Vec::new(),
+            };
+            return Response::new_ok(r.id, links);
+        }
+        if r.method == lsp_types::request::FoldingRangeRequest::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::FoldingRangeParams>(r.params) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad foldingRange parameters".to_string(),
+                );
+            };
+            let folds = match self.documents.get(&p.text_document.uri) {
+                Some((doc, language)) if language == AVL_LANGUAGE => links::avl_folding(doc.text()),
+                _ => Vec::new(),
+            };
+            return Response::new_ok(r.id, folds);
+        }
+        if r.method == lsp_types::request::Completion::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::CompletionParams>(r.params) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad completion parameters".to_string(),
+                );
+            };
+            let tp = p.text_document_position;
+            let items = match self.documents.get(&tp.text_document.uri) {
+                Some((doc, language)) if language == AVL_LANGUAGE => {
+                    completion::avl_completion(doc.text(), tp.position)
+                }
+                _ => Vec::new(),
+            };
+            return Response::new_ok(r.id, items);
+        }
+        if r.method == lsp_types::request::GotoDefinition::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::GotoDefinitionParams>(r.params) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad definition parameters".to_string(),
+                );
+            };
+            let tp = p.text_document_position_params;
+            let found = match self.documents.get(&tp.text_document.uri) {
+                Some((doc, language)) if language == AVL_LANGUAGE => {
+                    variables::definition(doc.text(), &tp.text_document.uri, tp.position)
+                }
+                _ => None,
+            };
+            return Response::new_ok(r.id, found);
+        }
+        if r.method == lsp_types::request::References::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::ReferenceParams>(r.params) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad references parameters".to_string(),
+                );
+            };
+            let tp = p.text_document_position;
+            let found = match self.documents.get(&tp.text_document.uri) {
+                Some((doc, language)) if language == AVL_LANGUAGE => variables::references(
+                    doc.text(),
+                    &tp.text_document.uri,
+                    tp.position,
+                    p.context.include_declaration,
+                ),
+                _ => Vec::new(),
+            };
+            return Response::new_ok(r.id, found);
+        }
+        if r.method == model::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            ) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad ravl/model parameters".to_string(),
+                );
+            };
+            return match self.documents.get(&p.uri) {
+                Some((doc, language)) if language == AVL_LANGUAGE => {
+                    let path = diagnostics::uri_to_path(&p.uri);
+                    Response::new_ok(r.id, model::avl_model(doc.text(), path.as_deref()))
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
+        if r.method == geometry::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            ) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad ravl/geometry parameters".to_string(),
+                );
+            };
+            return match self.documents.get(&p.uri) {
+                Some((doc, language)) if language == AVL_LANGUAGE => {
+                    let path = diagnostics::uri_to_path(&p.uri);
+                    Response::new_ok(r.id, geometry::avl_geometry(doc.text(), path.as_deref()))
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
+        Response::new_err(
+            r.id,
+            ErrorCode::MethodNotFound as i32,
+            format!("unknown request: {}", r.method),
+        )
+    }
+}
+
+fn params<P: serde::de::DeserializeOwned>(n: &Notification) -> Option<P> {
+    serde_json::from_value(n.params.clone()).ok()
+}
+
+/// Run the server on a connection until the client shuts it down.
+pub fn run(connection: &Connection) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let (id, _params) = connection.initialize_start()?;
+    connection.initialize_finish(id, serde_json::to_value(initialize_result())?)?;
+    let mut server = Server::new();
+    for msg in &connection.receiver {
+        match msg {
+            Message::Request(r) => {
+                if connection.handle_shutdown(&r)? {
+                    return Ok(());
+                }
+                let resp = server.handle_request(r);
+                connection.sender.send(Message::Response(resp))?;
+            }
+            Message::Notification(n) => server.handle_notification(n),
+            Message::Response(_) => {}
+        }
+        for n in server.take_outbox() {
+            connection.sender.send(Message::Notification(n))?;
+        }
+    }
+    Ok(())
+}

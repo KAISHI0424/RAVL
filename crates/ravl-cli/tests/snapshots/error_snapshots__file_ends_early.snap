@@ -1,0 +1,10 @@
+---
+source: crates/ravl-cli/tests/error_snapshots.rs
+expression: "refused(\"eof\", \"s_angle.avl\")"
+---
+s_angle.avl:9:1: error: file ended; expected the incidence angle
+   ,-[s_angle.avl:9:1]
+ 8 | 8 1.0 12 1.0
+ 9 | ANGLE
+   : ^^^^^
+   `----

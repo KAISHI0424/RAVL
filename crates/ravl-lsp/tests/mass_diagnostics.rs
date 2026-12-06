@@ -1,0 +1,138 @@
+//! T514: error checks for `.mass` files.
+
+use lsp_server::Notification;
+use lsp_types::notification::{DidCloseTextDocument, DidOpenTextDocument, Notification as _};
+use lsp_types::{
+    DidCloseTextDocumentParams, DidOpenTextDocumentParams, PublishDiagnosticsParams,
+    TextDocumentIdentifier, TextDocumentItem,
+};
+use ravl_lsp::Server;
+use ravl_lsp::diagnostics::{SOURCE, mass_diagnostics, path_to_uri};
+use ravl_testdata::{runs_dir, workspace_root};
+
+/// Every `.mass` file under `dir`, recursively, sorted.
+fn mass_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            out.extend(mass_files(&p));
+        } else if p.extension().and_then(|x| x.to_str()) == Some("mass") {
+            out.push(p);
+        }
+    }
+    out.sort();
+    out
+}
+
+fn open(s: &mut Server, uri: &str, language: &str, text: &str) -> Vec<Notification> {
+    s.handle_notification(Notification::new(
+        DidOpenTextDocument::METHOD.to_string(),
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: uri.parse().unwrap(),
+                language_id: language.into(),
+                version: 1,
+                text: text.into(),
+            },
+        },
+    ));
+    s.take_outbox()
+}
+
+#[test]
+fn every_sample_and_quirk_file_gets_exactly_the_parsers_warnings() {
+    let samples = mass_files(&runs_dir());
+    let quirks = mass_files(&workspace_root().join("tests/data/avl-quirks"));
+    assert_eq!(samples.len(), 10);
+    assert!(quirks.len() >= 10, "{}", quirks.len());
+    let mut warned = 0;
+    let mut quirk_warnings = 0;
+    for p in samples.iter().chain(&quirks) {
+        let in_runs = p.starts_with(runs_dir());
+        let bytes = std::fs::read(p).unwrap();
+        let text = ravl_io::text::decode(&bytes).text.into_owned();
+        let want: Vec<(u32, String)> = ravl_io::mass::parse_mass_bytes(&bytes)
+            .warnings
+            .iter()
+            .map(|w| (w.line.saturating_sub(1) as u32, w.message.clone()))
+            .collect();
+        if in_runs {
+            warned += usize::from(!want.is_empty());
+        } else {
+            quirk_warnings += want.len();
+        }
+        // Through the server, as the editor opens it.
+        let uri = path_to_uri(p).unwrap();
+        let mut s = Server::new();
+        let out = open(&mut s, uri.as_str(), "avl-mass", &text);
+        assert_eq!(out.len(), 1, "{p:?}");
+        let got: PublishDiagnosticsParams = serde_json::from_value(out[0].params.clone()).unwrap();
+        let got: Vec<(u32, String)> = got
+            .diagnostics
+            .iter()
+            .map(|d| {
+                assert_eq!(d.source.as_deref(), Some(SOURCE));
+                assert_eq!(d.severity, Some(lsp_types::DiagnosticSeverity::WARNING));
+                assert_eq!(d.range.start.character, 0);
+                (d.range.start.line, d.message.clone())
+            })
+            .collect();
+        assert_eq!(got, want, "{p:?}");
+    }
+    // AVL's own samples are all clean; the quirk files are not.
+    assert_eq!(warned, 0);
+    assert!(quirk_warnings >= 5, "{quirk_warnings}");
+}
+
+#[test]
+fn three_bad_lines_get_three_exact_diagnostics() {
+    let text = "Lunit = 0.0254 m\nMunit = 0.4536 kg\n#  mass x y z\n  1.0  2.0  3.0  4.0\n  1.0  2.0  x  4.0\n  oops\n  2.0  1.0  0.0  0.0  1 2 3 abc\n";
+    let got: Vec<String> = mass_diagnostics(text, None)
+        .iter()
+        .map(|d| {
+            format!(
+                "{}:{}-{}:{} {}",
+                d.range.start.line,
+                d.range.start.character,
+                d.range.end.line,
+                d.range.end.character,
+                d.message
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            "4:0-4:18 bad data line ignored: expected a number, found 'x'",
+            "5:0-5:6 bad data line ignored: expected a number, found 'oops'",
+            "6:0-6:31 bad data line ignored: expected a number, found 'abc'",
+        ]
+    );
+}
+
+#[test]
+fn closing_a_mass_file_clears_its_diagnostics_and_other_files_get_none() {
+    let mut s = Server::new();
+    let out = open(
+        &mut s,
+        "file:///nowhere/x.mass",
+        "avl-mass",
+        "1 2 3 4\nbad\n",
+    );
+    let p: PublishDiagnosticsParams = serde_json::from_value(out[0].params.clone()).unwrap();
+    assert_eq!(p.diagnostics.len(), 1);
+    s.handle_notification(Notification::new(
+        DidCloseTextDocument::METHOD.to_string(),
+        DidCloseTextDocumentParams {
+            text_document: TextDocumentIdentifier {
+                uri: "file:///nowhere/x.mass".parse().unwrap(),
+            },
+        },
+    ));
+    let out = s.take_outbox();
+    let p: PublishDiagnosticsParams = serde_json::from_value(out[0].params.clone()).unwrap();
+    assert!(p.diagnostics.is_empty());
+    assert!(open(&mut s, "file:///nowhere/x.run", "avl-run", "bad\n").is_empty());
+    assert!(open(&mut s, "file:///nowhere/x.txt", "plaintext", "bad\n").is_empty());
+}

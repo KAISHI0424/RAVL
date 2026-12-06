@@ -99,15 +99,17 @@ fn every_scenario_matches_avls_log() {
                 };
                 assert!(w.message.starts_with(kind), "{name}: {w:?}");
             }
-            // Only shape warnings and T232's and T234's body ones: these
-            // files are otherwise clean.
+            // Only shape warnings, T232's and T234's body ones and T277's
+            // leftover outline (s18's Tail): these files are otherwise clean.
             assert!(
                 f.warnings
                     .iter()
                     .all(|w| w.message.contains("AVL 3.52 prints")
                         || w.message.contains("has zero volume as AVL builds it")
                         || w.message
-                            .contains("has a negative surface area as AVL builds it")),
+                            .contains("has a negative surface area as AVL builds it")
+                        || (name == "s18_mixed"
+                            && w.message.contains("left over from an earlier surface"))),
                 "{name}: {:?}",
                 f.warnings
             );

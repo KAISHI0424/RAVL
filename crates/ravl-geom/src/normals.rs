@@ -170,6 +170,19 @@ pub fn normal_derivatives(
         .collect()
 }
 
+/// A strip's design terms for [`vortex_normals`] and
+/// [`design_derivatives`]: each variable's incidence sensitivity times its
+/// deflection (`AINC_G * DELDES`), in AVL's order. ENCALC adds them to the
+/// angle one by one, so the order matters to the last bit.
+///
+/// # Panics
+/// If `deldes` is shorter than `ainc_g`.
+// Ported from AVL 3.52 amake.f: ENCALC (lines 1072-1075 and 1117-1120: AINC_G * DELDES)
+pub fn design_terms(ainc_g: &[f64], deldes: &[f64]) -> Vec<f64> {
+    assert!(deldes.len() >= ainc_g.len(), "one deflection per variable");
+    ainc_g.iter().zip(deldes).map(|(g, d)| g * d).collect()
+}
+
 /// The design sensitivities of a strip's normals (`ENC_G`, `ENV_G`): per
 /// vortex and design variable, how `ENC` and `ENV` turn per unit of the
 /// variable, from the strip's incidence sensitivities `ainc_g`

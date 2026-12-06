@@ -18,7 +18,7 @@
       PROGRAM PCPOML
       INCLUDE 'AVL.INC'
       INTEGER NF
-      PARAMETER (NF=148)
+      PARAMETER (NF=152)
       CHARACTER*40 ENT(2,NF)
       CHARACTER*256 FNAME, LABEL, SELF, CWD, CMD
       LOGICAL ERROR
@@ -171,7 +171,11 @@
      &  'thickness', 't03_naca_to_naca.avl',
      &  'thickness', 't04_few_to_many.avl',
      &  'thickness', 't05_many_to_few.avl',
-     &  'thickness', 't06_three_sections.avl' /
+     &  'thickness', 't06_three_sections.avl',
+     &  'thickness', 't07_leftover_naca.avl',
+     &  'thickness', 't08_leftover_three.avl',
+     &  'thickness', 't09_leftover_ydup.avl',
+     &  'thickness', 't10_flat_first.avl' /
 C
       IF(COMMAND_ARGUMENT_COUNT().EQ.0) THEN
 C----- parent: run this program once per file

@@ -3955,6 +3955,46 @@
 
     0 Control variables
     0 Design parameters
+== thickness/t07_leftover_naca.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    6 Strips
+   36 Vortices
+
+    0 Control variables
+    0 Design parameters
+== thickness/t08_leftover_three.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    6 Strips
+   36 Vortices
+
+    0 Control variables
+    0 Design parameters
+== thickness/t09_leftover_ydup.avl
+ Mach =    0.0000
+
+    0 Bodies
+    4 Solid surfaces
+   12 Strips
+   72 Vortices
+
+    0 Control variables
+    0 Design parameters
+== thickness/t10_flat_first.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    6 Strips
+   36 Vortices
+
+    0 Control variables
+    0 Design parameters
 == two-sections/t01_no_sections.avl
 == two-sections/t02_one_section.avl
 == two-sections/t03_two_sections.avl

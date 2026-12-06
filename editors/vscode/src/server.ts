@@ -46,6 +46,8 @@ export async function startClient(context: vscode.ExtensionContext): Promise<Sta
     documentSelector: [
       { scheme: "file", language: "avl" },
       { scheme: "untitled", language: "avl" },
+      { scheme: "file", language: "avl-mass" },
+      { scheme: "untitled", language: "avl-mass" },
     ],
   };
   const client = new LanguageClient("ravl", "RAVL", serverOptions, clientOptions);

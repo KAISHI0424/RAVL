@@ -1,4 +1,5 @@
-//! Error checks (T503): RAVL's load of an `.avl` file as LSP diagnostics.
+//! Error checks (T503, T514): RAVL's load of an `.avl` or `.mass` file as
+//! LSP diagnostics.
 //!
 //! The file is loaded exactly as `ravl check` loads it
 //! ([`ravl_geom::input::load_avl_bytes`]), so the editor shows the same
@@ -43,6 +44,18 @@ pub fn avl_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
             &e.message,
         )],
     }
+}
+
+/// Diagnostics for the text of a `.mass` file at `path` (if it has one on
+/// disk): the lines AVL skips and the text it drops, as warnings
+/// ([`ravl_io::mass::parse_mass_bytes`], which never fails).
+pub fn mass_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
+    let bytes = load_bytes(text, path);
+    ravl_io::mass::parse_mass_bytes(&bytes)
+        .warnings
+        .iter()
+        .map(|w| diagnostic(text, w.line, 1, DiagnosticSeverity::WARNING, &w.message))
+        .collect()
 }
 
 /// A diagnostic from a 1-based line and 1-based character column, running

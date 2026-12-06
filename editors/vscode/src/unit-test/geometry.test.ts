@@ -1,0 +1,227 @@
+// T513: the 3D panel's data side (media/geometry-scene.js) on the server's
+// ravl/geometry snapshot for vanilla (crates/ravl-lsp/tests/geometry/), and
+// the tree-id selection rule shared with src/panels/geometry.ts.
+
+import * as assert from "assert";
+import * as fs from "fs";
+import * as path from "path";
+import { test } from "node:test";
+import { pathToFileURL } from "url";
+import { selectionOf } from "../panels/selection";
+
+type Sel = { kind: string; index: number } | null;
+type Quad = number[][];
+interface Scene {
+  status: string;
+  error: string | null;
+  bounds: { min: number[]; max: number[] } | null;
+  surfaces: { name: string; source: number; image: boolean; panels: number; triangles: number[]; grid: number[] }[];
+  bodies: { name: string; source: number; image: boolean; lines: number[] }[];
+}
+interface SceneModule {
+  SCHEMA: number;
+  selectionOf(id: unknown): Sel;
+  quadTriangles(q: Quad[]): number[];
+  quadEdges(q: Quad[]): number[];
+  bodyLines(n: (number | null)[][], sides?: number): number[];
+  buildScene(g: unknown): Scene | null;
+  summary(s: Scene | null): { surfaces: number; sources: number; bodies: number; panels: number; triangles: number };
+  highlighted(s: Scene | null, sel: Sel): number;
+  frame(b: unknown, fov?: number): { target: number[]; radius: number; distance: number };
+  orbitPosition(t: number[], d: number, az: number, el: number): number[];
+}
+
+const ROOT = path.resolve(__dirname, "..", "..");
+const SNAP = path.resolve(ROOT, "..", "..", "crates", "ravl-lsp", "tests", "geometry", "vanilla.avl.json");
+
+async function scene(): Promise<SceneModule> {
+  const url = pathToFileURL(path.join(ROOT, "media", "geometry-scene.js")).href;
+  return (await import(url)) as SceneModule;
+}
+
+function vanilla(): unknown {
+  return JSON.parse(fs.readFileSync(SNAP, "utf8"));
+}
+
+const close = (a: number, b: number, tol = 1e-12) => Math.abs(a - b) <= tol;
+
+test("tree ids select a surface or a body, the same in the panel and the extension", async () => {
+  const m = await scene();
+  const cases: [unknown, Sel][] = [
+    ["surface/0", { kind: "surface", index: 0 }],
+    ["surface/2/section/3", { kind: "surface", index: 2 }],
+    ["surface/1/section/1/control/0", { kind: "surface", index: 1 }],
+    ["body/4", { kind: "body", index: 4 }],
+    ["surfaces", null],
+    ["bodies", null],
+    ["config", null],
+    ["controls/0", null],
+    ["surface/x", null],
+    ["surface/", null],
+    ["surface/12abc", null],
+    ["xsurface/1", null],
+    [undefined, null],
+    [3, null],
+  ];
+  for (const [id, want] of cases) {
+    assert.deepStrictEqual(m.selectionOf(id), want, String(id));
+    if (typeof id === "string" || id === undefined) {
+      assert.deepStrictEqual(selectionOf(id), want, String(id));
+    }
+  }
+});
+
+test("a quad is two triangles and four edges; non-finite quads are skipped", async () => {
+  const m = await scene();
+  const q: Quad = [
+    [0, 0, 0],
+    [0, 1, 0],
+    [1, 1, 0],
+    [1, 0, 0],
+  ];
+  assert.deepStrictEqual(m.quadTriangles([q]), [0, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 1, 0, 0]);
+  assert.deepStrictEqual(
+    m.quadEdges([q]),
+    [0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0],
+  );
+  const bad = [q[0], q[1], [1, null as unknown as number, 0], q[3]];
+  assert.deepStrictEqual(m.quadTriangles([bad, q]).length, 18);
+  assert.deepStrictEqual(m.quadEdges([bad]).length, 0);
+  assert.deepStrictEqual(m.quadTriangles([[q[0], q[1], q[2]]]), []);
+});
+
+test("a body is its source line plus a circle per node of positive radius", async () => {
+  const m = await scene();
+  const lines = m.bodyLines(
+    [
+      [0, 0, 0, 0],
+      [1, 0, 0, 0.5],
+      [2, 0, 0, null],
+      [3, 1, 2, 0.25],
+    ],
+    8,
+  );
+  // 3 source segments (the node with a null radius stays on the line) and
+  // 2 circles of 8 segments.
+  assert.strictEqual(lines.length, (3 + 2 * 8) * 6);
+  // Circle points lie in the plane x = node x at the node's radius.
+  for (let s = 3; s < 3 + 8; s++) {
+    for (const off of [0, 3]) {
+      const [x, y, z] = lines.slice(s * 6 + off, s * 6 + off + 3);
+      assert.strictEqual(x, 1);
+      assert.ok(close(Math.hypot(y, z), 0.5), `${y} ${z}`);
+    }
+  }
+  for (let s = 11; s < 19; s++) {
+    const [x, y, z] = lines.slice(s * 6, s * 6 + 3);
+    assert.strictEqual(x, 3);
+    assert.ok(close(Math.hypot(y - 1, z - 2), 0.25));
+  }
+  // The circle closes.
+  assert.ok(close(lines[3 * 6 + 1], lines[10 * 6 + 4]) && close(lines[3 * 6 + 2], lines[10 * 6 + 5]));
+  assert.deepStrictEqual(m.bodyLines([[0, 0, null, 1]]), []);
+});
+
+test("vanilla: 3 surfaces of the file, 5 with images, 294 panels, no bodies", async () => {
+  const m = await scene();
+  const g = vanilla() as { surfaces: { panels: Quad[] }[] };
+  const s = m.buildScene(g);
+  assert.ok(s);
+  assert.deepStrictEqual(m.summary(s), { surfaces: 5, sources: 3, bodies: 0, panels: 294, triangles: 588 });
+  assert.deepStrictEqual(
+    s.surfaces.map((x) => [x.name, x.source, x.image]),
+    [
+      ["Wing", 0, false],
+      ["Wing (YDUP)", 0, true],
+      ["H-stab", 1, false],
+      ["H-stab (YDUP)", 1, true],
+      ["V-stab", 2, false],
+    ],
+  );
+  // Every triangle vertex is a panel corner of the server's answer.
+  for (const [k, surf] of s.surfaces.entries()) {
+    const corners = new Set(g.surfaces[k].panels.flat().map((p) => p.join(",")));
+    assert.strictEqual(surf.triangles.length, surf.panels * 18);
+    assert.strictEqual(surf.grid.length, surf.panels * 24);
+    for (let i = 0; i < surf.triangles.length; i += 3) {
+      assert.ok(corners.has(surf.triangles.slice(i, i + 3).join(",")), `${surf.name} vertex ${i / 3}`);
+    }
+  }
+  // An image mirrors its surface in y.
+  const [wing, image] = [s.surfaces[0].triangles, s.surfaces[1].triangles];
+  const ys = (t: number[]) => t.filter((_, i) => i % 3 === 1);
+  assert.ok(Math.min(...ys(wing)) >= 0 && Math.max(...ys(image)) <= 0);
+  assert.ok(close(Math.max(...ys(wing)), -Math.min(...ys(image))));
+});
+
+test("selection highlights a surface and its image, or a body", async () => {
+  const m = await scene();
+  const s = m.buildScene(vanilla());
+  assert.strictEqual(m.highlighted(s, { kind: "surface", index: 0 }), 2);
+  assert.strictEqual(m.highlighted(s, { kind: "surface", index: 2 }), 1);
+  assert.strictEqual(m.highlighted(s, { kind: "surface", index: 3 }), 0);
+  assert.strictEqual(m.highlighted(s, { kind: "body", index: 0 }), 0);
+  assert.strictEqual(m.highlighted(s, null), 0);
+  assert.strictEqual(m.highlighted(null, { kind: "surface", index: 0 }), 0);
+  const withBody = m.buildScene({
+    schema: 1,
+    status: "loaded",
+    error: null,
+    bounds: null,
+    surfaces: [],
+    bodies: [
+      { name: "Pod", source: 0, image: false, nodes: [[0, 0, 0, 0.1]] },
+      { name: "Pod", source: 0, image: true, nodes: [[0, 0, 0, 0.1]] },
+    ],
+  });
+  assert.strictEqual(m.highlighted(withBody, { kind: "body", index: 0 }), 2);
+  assert.strictEqual(m.highlighted(withBody, { kind: "surface", index: 0 }), 0);
+});
+
+test("other answers: null, another schema, an error", async () => {
+  const m = await scene();
+  assert.strictEqual(m.buildScene(null), null);
+  assert.strictEqual(m.buildScene({ schema: 2, surfaces: [] }), null);
+  assert.deepStrictEqual(m.summary(null), { surfaces: 0, sources: 0, bodies: 0, panels: 0, triangles: 0 });
+  const e = m.buildScene({ schema: 1, status: "error", error: "bad", surfaces: [], bodies: [], bounds: null });
+  assert.ok(e);
+  assert.deepStrictEqual([e.status, e.error, e.bounds], ["error", "bad", null]);
+  assert.deepStrictEqual(m.summary(e).surfaces, 0);
+});
+
+test("the camera frames the bounds and orbits around their middle", async () => {
+  const m = await scene();
+  const f = m.frame({ min: [0, -2, 0], max: [1, 2, 0] }, 40);
+  assert.deepStrictEqual(f.target, [0.5, 0, 0]);
+  assert.ok(close(f.radius, Math.hypot(1, 4) / 2));
+  assert.ok(close(f.distance * Math.sin((20 * Math.PI) / 180), f.radius));
+  // No bounds: a unit box.
+  assert.deepStrictEqual(m.frame(null).target, [0, 0, 0]);
+  // A point still gets a positive distance.
+  assert.ok(m.frame({ min: [1, 1, 1], max: [1, 1, 1] }).distance > 0);
+  // Azimuth 0 looks aft at the nose; elevation pi/2 looks down.
+  const t = [1, 2, 3];
+  const front = m.orbitPosition(t, 10, 0, 0);
+  assert.ok(close(front[0], -9) && close(front[1], 2) && close(front[2], 3));
+  const side = m.orbitPosition(t, 10, Math.PI / 2, 0);
+  assert.ok(close(side[0], 1) && close(side[1], -8) && close(side[2], 3));
+  const top = m.orbitPosition(t, 10, 0.3, Math.PI / 2);
+  assert.ok(close(top[0], 1) && close(top[1], 2) && close(top[2], 13));
+  // The distance is kept for any angles.
+  for (const [az, el] of [
+    [0.1, 0.2],
+    [2, -1],
+    [-3, 1.5],
+  ]) {
+    const p = m.orbitPosition(t, 7, az, el);
+    assert.ok(close(Math.hypot(p[0] - 1, p[1] - 2, p[2] - 3), 7));
+  }
+});
+
+test("the vendored three.js files are copied by the compile step", () => {
+  for (const f of ["three.module.js", "three.core.js", "LICENSE"]) {
+    assert.ok(fs.existsSync(path.join(ROOT, "out", "vendor", "three", f)), f);
+  }
+  const head = fs.readFileSync(path.join(ROOT, "out", "vendor", "three", "three.module.js"), "utf8").slice(0, 20000);
+  assert.ok(head.includes("from './three.core.js'"));
+});

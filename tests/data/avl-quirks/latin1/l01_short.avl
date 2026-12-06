@@ -1,0 +1,17 @@
+Avion démo
+0.0
+0 0 0.0
+1.0 1.0 1.0
+0.0 0.0 0.0
+SURFACE
+Aile étendue
+4 1.0 4 1.0
+SECTION
+0 0 0 1 0
+SECTION
+0 1 0 1 0
+BODY
+Fuselage à pointe
+10 1.0
+BFILE
+pod.dat

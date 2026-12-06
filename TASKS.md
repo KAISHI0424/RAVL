@@ -12,13 +12,14 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. (to be refilled by the next plan update)
-2. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
-3. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
-4. T141 porting-map test, T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
-5. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
-6. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
-7. T035 GETCAM camber line (M), T028 `.run` parser (M), then T059, T089, T060, T061
+1. T141 porting-map test, T139 and T144 body-kernel probe data (S), then T073 SRDVELC
+2. T180, T181 `.run` reader (S; T181 also needs T057), then T182
+3. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
+4. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
+5. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
+6. T070 geometry JSON export, T037 SCALE/TRANSLATE/ANGLE (S), T159 condition-estimate benchmark (S)
+7. T035 GETCAM camber line (M), T057 run-case tables (M), T029 `.avl` writer (M), T030 error messages (M)
+8. CI tasks T054, T128, T053, T117 once CI runs again
 
 **Waiting for CI (2026-12-06):** GitHub Actions stopped starting jobs (minutes or spending limit). The CI tasks T054, T128 and T053 wait until CI runs again; pull requests stay open, stacked, until then unless Kaishi decides otherwise.
 
@@ -69,15 +70,15 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T025 | [auto] | – | Body shape file reader | T014 | Reads `fuseBD.dat`, `fuseSupra.dat` | done (2026-12-06, `task/T025-body-file`) |
 | T026 | [auto] | – | `.mass` parser (units, g, rho, mass table, `*` scale and `+` offset lines) | T014 | Parses `plane.mass`, `b737.mass` | done (2026-12-06, `task/T026-mass`; all 10 sample .mass files parse with no skipped lines) |
 | T027 | [auto] | – | Mass properties: total mass, CG and inertia about the CG, with units | T026 | Matches AVL's MSHO output for `plane.mass` | done (2026-12-06, `task/T027-mass-properties`; mass summary matches AVL's printout character for character for all 10 sample mass files) |
-| T028 | [auto] | M | `.run` parser (cases, constraints, parameters) | T014 | Parses `vanilla.run`, `b737.run` | todo |
+| T028 | [auto] | M | `.run` parser (cases, constraints, parameters) | T014 | Parses `vanilla.run`, `b737.run` | split (into T180–T182) |
 | T029 | [auto] | M | `.avl` writer and round-trip test (parse → write → parse gives the same model) | T023 | Round-trip passes for all samples | todo |
 | T030 | [auto] | M | Friendly error messages (with `miette`) pointing to the file, line and column, plus snapshot tests (`insta`) | T023 | Snapshots for 5 broken inputs | todo |
 | T055 | [auto] | S | One shared `Warning` type at the `ravl_io` crate root, used by the `.avl` and `.mass` readers (still re-exported from `avl`) | T026 | Unit tests; no public API removed | done (2026-12-06, `task/T055-warning`; `ravl_io::Warning`, re-exported as `ravl_io::avl::Warning`) |
 | T056 | [auto] | S | `.mass` writer and round trip (parse → write → parse gives the same units, g, rho and rows) | T026 | Round trip passes for all 10 sample `.mass` files | done (2026-12-06, `task/T056-mass-writer`; `MassFile::write`, `write_mass_file`; all 10 samples and 1,000 random files round trip) |
 | T057 | [auto] | M | Run-case parameter and variable tables from `avl.f` (PARSET, PARNSET, VARINI, RUNINI): names, unit names and defaults as Rust enums | T027 | Names, units and defaults match `avl.f` for every parameter; unit tests | todo |
 | T058 | [auto] | S | Apply mass properties to run cases like AVL's MASPUT (mass, inertia, CG, g, rho) | T057 | Matches the values AVL writes to `plane.run` and `b737.run` | todo |
-| T059 | [auto] | S | `.run` writer (RUNSAV) and round trip | T028 | Round trip passes for every sample `.run` file | todo |
-| T060 | [auto] | S | Case loader `ravl_io::case::load(path)`: reads the `.avl`, then `<name>.mass` and `<name>.run` beside it as AVL does, and finds AFILE/BFILE files relative to the `.avl` folder | T024, T025, T026, T028 | Unit tests with temporary folders | todo |
+| T059 | [auto] | S | `.run` writer (RUNSAV) and round trip | T182 | Round trip passes for every sample `.run` file | todo |
+| T060 | [auto] | S | Case loader `ravl_io::case::load(path)`: reads the `.avl`, then `<name>.mass` and `<name>.run` beside it as AVL does, and finds AFILE/BFILE files relative to the `.avl` folder | T024, T025, T026, T182 | Unit tests with temporary folders | todo |
 | T061 | [auto] | S | Sample-wide load test: every sample loads with all its airfoil and body files (only `suprabad`, whose body file is missing for AVL too, may fail) | T060 | Test passes | todo |
 | T134 | [auto] | S | Match AVL's `GETFLT` field counting exactly (found by T052): a tab does not separate fields (AVL reads only `1` from `1<TAB>2`), a comma after a blank or another comma counts an empty field that keeps its old value (`1,,2` is 3 fields), and `/` counts as a field and ends the read (`1 2 / 3` is 4 fields with 2 values set). Where AVL stops with a runtime error (`1 ,2`), RAVL returns an error naming the column | T014, T051 | Field count and values match a `GETFLT` probe on 300+ generated lines | done (2026-12-06, `task/T134-getflt-fields`; exact port ravl_io::userio::getflt; matches AVL on all 373 probe lines with N = 0 and 3) |
 | T150 | [auto] | S | Exact list-directed `READ(LINE,*)` reader (the gfortran rules `GETFLT` uses, shared with `userio::list_read`): reads exactly n items, null values keep defaults, `/` ends the read, end of line is an error | T134 | Matches a new probe that does `READ(LINE,*)` of 1, 3 and 6 reals on all 373 GETFLT probe lines (values, ERR and END outcomes) | done (2026-12-06, `task/T150-list-read`; ravl_io::userio::read_reals; matches gfortran READ on all 373 lines with 1, 3 and 6 items) |
@@ -102,6 +103,9 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T177 | [auto] | S | Misplaced-line warnings exactly as AVL: every `** Misplaced line` branch of `ainput.f` (airfoil keywords with no section, `BFILE`/`BSEC` with no body, `CDCL`, `CLAF`, `CONTROL`, `DESIGN`, flags with no surface, ...) on scenario files run through the reference AVL | T160 | For each scenario file, RAVL warns on exactly the lines AVL's log names, and the rest of the file reads the same (surface and body lists as in AVL's log) | done (2026-12-06, `task/T177-misplaced-lines`; misplaced reasons now AVL's exact text; 3 scenario files reach all 16 reasons (41 misplaced lines) and match AVL's log line for line, with the ignored data lines and built surfaces/bodies) |
 | T178 | [auto] | S | Read errors exactly as AVL: a bad value on any `READ(LINE,*)` keyword line makes AVL print `** Read error on line N` and stop loading; scenario files (one per keyword) run through the reference AVL | T176 | For each scenario, RAVL's error names the same line number as AVL's log; files AVL loads, RAVL loads | done (2026-12-06, `task/T178-read-errors`; 33 scenario files (one spoilt line each, every READ/GETFLT keyword line) run through AVL: RAVL errors on the same line for all 28 read errors, 3 runtime errors and 1 STOP, and loads the base file AVL loads; no parser change was needed) |
 | T179 | [auto] | S | End of file right after a keyword (`NACA`, `AIRFOIL`, `AFILE`, `BFILE`, `SURFACE`, `BODY`, `SECTION`, `CONTROL`, ...): what AVL does there (its `RDLINE` returns `EOF` with a stale `NLINE`), checked with scenario files run through the reference AVL; RAVL's behaviour per keyword documented and tested | T172 | One scenario per keyword with AVL's log committed; RAVL's result (error or the same model as AVL) asserted for each | done (2026-12-06, `task/T179-eof-after-keyword`; 26 truncated files run through AVL: 21 read errors on the keyword line, AVL hangs after AFILE/BFILE/CONTROL/DESIGN and quits after AIRFOIL; RAVL errors at the last line for all. Found and fixed: AIRFOIL with fewer than 2 points (AVL hangs) is now an error) |
+| T180 | [auto] | S | `.run` line classes exactly as AVL's `RUNGET` (`avl.f`): an 80-column `LINE`; a `:` starts run case `IR` read from `LINE(KCOL-3:KCOL-1)` (cases outside 1..NRMAX are skipped with AVL's message); `->` with `=` is a constraint line, `=` alone a parameter line; every other line, and every line before the first case, is ignored | T014 | Probe that copies RUNGET's classification on 200+ generated lines; class, case index and title (`RTITLE`, stripped) match on every line | todo |
+| T181 | [auto] | S | `.run` names matched as `RUNGET` does: `VARN`/`CONN` (12 characters) and `PARN` (8), stripped, found by `INDEX` (first table entry that contains the text) in `VARNAM`, `CONNAM` and `PARNAM`; "Ignoring unrecognized variable/constraint/parameter" warnings | T180, T057 | Unit tests for every table entry, prefixes, ambiguous and unknown names, with AVL's exact warning text | todo |
+| T182 | [auto] | S | `.run` values and errors as `RUNGET`: `READ(LINE(KEQU+1:80),*)` for constraint and parameter values, a read error ends the file with AVL's message and `NRUN = 0`, `NRUN` is the largest case index; all 16 sample `.run` files read | T181 | Every sample `.run` gives the cases, constraints and parameter values that AVL lists for it (reference outputs); read-error scenarios match AVL's line numbers | todo |
 
 ## Phase 2: Geometry and mesh
 
@@ -124,8 +128,11 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T062 | [auto] | S | Port AKIMA and NRMLIZ (`sgutil.f`) | T051 | Probe values match to 1e-14 relative on 30+ inputs | done (2026-12-06, `task/T062-akima`; AKIMA and NRMLIZ bit-identical on 263 probe calls) |
 | T063 | [auto] | S | Port the spline evaluation routines SEVAL, DEVAL, D2VAL, SINVRT (`spline.f`) | T033, T051 | Probe values match to 1e-13 relative | done (2026-12-06, `task/T063-spline-eval`; SEVAL, DEVAL, D2VAL, SINVRT bit-identical on 298 probe calls) |
 | T064 | [auto] | S | Port LEFIND and NORMIT (`airutil.f`) | T063 | Probe values match for every sample airfoil file | done (2026-12-06, `task/T064-lefind-normit`; LEFIND and NORMIT bit-identical on all 24 sample airfoil files) |
-| T065 | [auto] | M | Geometry reference dump: a Fortran driver loads each sample through AVL's own INPUT, MAKESURF, MAKEBODY and ENCALC and writes strip, vortex, control-point, normal and body-node arrays (17 digits) to `reference/outputs/<case>/geom.txt` | T051, T010 | Dump exists for every sample AVL can read; reference CI reproduces it | todo |
-| T066 | [auto] | S | Parser for `geom.txt` in `ravl-testdata` | T065 | Unit test loads `vanilla` and `b737` | todo |
+| T065 | [auto] | M | Geometry reference dump: a Fortran driver loads each sample through AVL's own INPUT, MAKESURF, MAKEBODY and ENCALC and writes strip, vortex, control-point, normal and body-node arrays (17 digits) to `reference/outputs/<case>/geom.txt` | T051, T010 | Dump exists for every sample AVL can read; reference CI reproduces it | split (into T183–T185) |
+| T183 | [auto] | S | Geometry dump driver, part 1: a Fortran program in `tools/` that loads a sample through AVL's own `INPUT`, `MAKESURF` and `ENCALC` and writes the strip arrays (leading edges, chords, widths, incidences, strip-to-surface map) with 17 digits | T051, T010 | Runs on `vanilla`; output identical on a rerun; strip count equals AVL's log | todo |
+| T184 | [auto] | S | Geometry dump driver, part 2: add the vortex arrays (bound-leg ends, control points, normals, chordwise spacing, control gains) | T183 | Arrays present for `vanilla` and `b737`; vortex counts equal AVL's log | todo |
+| T185 | [auto] | S | Geometry dump driver, part 3: body-node arrays (`MAKEBODY`), and a dump `reference/outputs/<case>/geom.txt` for every sample AVL can read, reproduced by the reference CI job | T184 | Dump exists for every sample AVL reads (failures listed in the outputs README); reference CI reproduces it | todo |
+| T066 | [auto] | S | Parser for `geom.txt` in `ravl-testdata` | T185 | Unit test loads `vanilla` and `b737` | todo |
 | T067 | [auto] | S | Geometry data types in `ravl-geom` (surface, strip, vortex element, body node), each field documented with the AVL array it mirrors | T031 | Unit tests | done (2026-12-06, `task/T067-geom-types`; ravl_geom::mesh: Surface, Strip, VortexElement, Body, BodyNode, Mesh::validate for AVL's array layout) |
 | T068 | [auto] | S | Strip and vortex counts per sample match AVL's log ("N Strips", "N Vortices") | T039, T040 | All samples match | todo |
 | T069 | [auto] | S | Interpolate a section shape between two airfoils at a span fraction, keeping thickness (for camber and later for STL) | T036 | Unit tests: end points exact, thickness linear | todo |
@@ -152,7 +159,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T074 | [auto] | S | Body source/doublet strength setup (SRDSET) | T073, T043 | Matches the Fortran for `bd` | todo |
 | T075 | [auto] | M | Body influence on the control points (VSRD) | T074 | Matches the Fortran for `bd` to 1e-12 | todo |
 | T076 | [auto] | S | LU factor and solve wrapper on `faer` (replaces LUDCMP/BAKSUB) | T051 | Matches the Fortran solve on random matrices to 1e-12 | done (2026-12-06, `task/T076-lu-faer`; faer partial-pivot LU; within 5.2e-15 of AVL's LAPACK and matrix.f solvers on 31 probe systems) |
-| T077 | [auto] | S | Solver reference dump: extend the Fortran driver to write the AIC matrix and unit-solution circulations for `vanilla`, `plane` and `bd` | T065 | Dump reproducible in reference CI | todo |
+| T077 | [auto] | S | Solver reference dump: extend the Fortran driver to write the AIC matrix and unit-solution circulations for `vanilla`, `plane` and `bd` | T185 | Dump reproducible in reference CI | todo |
 | T078 | [auto] | M | Influence (AIC) matrix assembly in parallel with `rayon` (`asetup.f` SETUP) | T046, T044, T077 | Matches the Fortran AIC to 1e-12 | todo |
 | T079 | [auto] | M | Unit solutions for freestream and rotation rates (GUCALC) | T078, T076 | Circulations match the dump to 1e-10 | todo |
 | T080 | [auto] | S | Control and design-variable unit solutions (GDCALC) | T079, T042 | Matches the dump for `b737` controls | todo |
@@ -165,8 +172,8 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T086 | [auto] | M | Body forces (BDFORC) | T075, T082 | Matches AVL's FB output for `bd` | todo |
 | T087 | [auto] | M | Trefftz-plane induced drag (`atpforc.f` TPFORC, PGMAT) | T081 | CDi matches AVL for `vanilla` and `ellip` | todo |
 | T088 | [auto] | S | Total forces and stability-axis moments (AERO) | T084, T085, T086, T087 | Matches FT totals for `vanilla` | todo |
-| T089 | [auto] | S | List the reference cases whose run case needs no trim (only direct alpha, beta and rates), for the Phase 3 force checks | T028 | List committed with a test that re-derives it | todo |
-| T147 | [auto] | S | Mach range check on run cases: a `.run` case with Mach >= 1 or negative is reported with the case number and the `prandtl_glauert` error text instead of running | T028, T143 | Exact error text for Mach 1.0, 1.5 and -0.2 in a run file; valid Mach 0 to 0.99 cases parse unchanged | todo |
+| T089 | [auto] | S | List the reference cases whose run case needs no trim (only direct alpha, beta and rates), for the Phase 3 force checks | T182 | List committed with a test that re-derives it | todo |
+| T147 | [auto] | S | Mach range check on run cases: a `.run` case with Mach >= 1 or negative is reported with the case number and the `prandtl_glauert` error text instead of running | T182, T143 | Exact error text for Mach 1.0, 1.5 and -0.2 in a run file; valid Mach 0 to 0.99 cases parse unchanged | todo |
 | T090 | [auto] | M | Force check: CL, CD, CY, Cl, Cm, Cn match AVL's FT output to 1e-6 for every untrimmed reference case | T088, T089, T060 | All listed cases match | todo |
 | T091 | [auto] | S | `criterion` benchmark of the full solve for `b737`, compared with AVL's run time | T088, T047 | Benchmark runs; timing table in the PR | todo |
 

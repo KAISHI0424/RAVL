@@ -6,8 +6,10 @@
 //! - [`read`]: values, `NRUN` and read errors of a whole file (T182).
 //! - [`tables`]: the variables, constraints and parameters of a run case,
 //!   their names, keys, units and defaults (task T057).
+//! - [`write`]: the `.run` file AVL's `RUNSAV` writes (T059).
 
 pub mod lines;
 pub mod names;
 pub mod read;
 pub mod tables;
+pub mod write;

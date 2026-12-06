@@ -189,7 +189,7 @@ fn compare(runs: &[FileRun]) -> Seen {
                 assert_eq!(sec.controls.len(), n.len(), "{what}");
                 for (c, &k) in sec.controls.iter().zip(n) {
                     assert!(k < r.ncontrol, "{what}");
-                    let full = c.name.chars().count() >= 16;
+                    let full = c.name_bytes.len() >= 16;
                     assert!(full || r.names[k] == c.name, "{what}: {}", c.name);
                 }
             }

@@ -39,7 +39,7 @@ How to use this list:
 | T021 | [auto] | Parse `CONTROL` and `DESIGN` | T018 | Unit tests incl. duplicate sign | done (2026-12-06, `task/T021-control-design`) |
 | T022 | [auto] | Parse `BODY` blocks with `BFILE`, `SCALE`, `TRANSLATE`, `YDUPLICATE` | T017 | Unit tests | done (2026-12-06, `task/T022-body`) |
 | T023 | [auto] | Integration test: every sample `.avl` parses (known-bad samples listed explicitly) | T019–T022 | Test passes | done (2026-12-06, `task/T023-all-samples`; no known-bad samples) |
-| T024 | [auto] | Airfoil `.dat` reader (Selig format; detect Lednicer format) | T014 | Reads `sd7037.dat`, `ag35.dat`, all samples | todo |
+| T024 | [auto] | Airfoil `.dat` reader (Selig format; detect Lednicer format) | T014 | Reads `sd7037.dat`, `ag35.dat`, all samples | done (2026-12-06, `task/T024-airfoil-reader`) |
 | T025 | [auto] | Body shape file reader | T014 | Reads `fuseBD.dat`, `fuseSupra.dat` | todo |
 | T026 | [auto] | `.mass` parser (units, g, rho, mass table, `*` scale and `+` offset lines) | T014 | Parses `plane.mass`, `b737.mass` | todo |
 | T027 | [auto] | Mass properties: total mass, CG and inertia about the CG, with units | T026 | Matches AVL's MSHO output for `plane.mass` | todo |

@@ -41,7 +41,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `READBL` | subroutine | 21 | | todo |  |
+| `READBL` | subroutine | 21 | `ravl_io::coords::read_coordinates` | ported | one element (AVL calls it with NBLDS = 1); domain line read but not kept |
 | `GETCAM` | subroutine | 215 | | todo |  |
 | `LEFIND` | subroutine | 272 | | todo |  |
 | `NORMIT` | subroutine | 305 | | todo |  |

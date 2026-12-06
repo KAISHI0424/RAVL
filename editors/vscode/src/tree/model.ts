@@ -1,0 +1,71 @@
+// The `ravl/model` answer, as documented in docs/vscode-model.md (T505).
+
+export interface Use {
+  readonly surface: string;
+  readonly section: number;
+  readonly line: number;
+}
+
+export interface Item {
+  readonly name: string;
+  readonly line: number;
+}
+
+export interface Section {
+  readonly index: number;
+  readonly detail: string | null;
+  readonly line: number;
+  readonly endLine: number;
+  readonly controls: readonly Item[];
+  readonly designs: readonly Item[];
+}
+
+export interface Surface {
+  readonly name: string;
+  readonly detail: string | null;
+  readonly line: number;
+  readonly endLine: number;
+  readonly sections: readonly Section[];
+}
+
+export interface Body {
+  readonly name: string;
+  readonly detail: string | null;
+  readonly line: number;
+  readonly endLine: number;
+}
+
+export interface Variable {
+  readonly name: string;
+  readonly uses: readonly Use[];
+}
+
+export interface Model {
+  readonly schema: number;
+  readonly status: "loaded" | "error";
+  readonly error: { readonly line: number; readonly column: number; readonly message: string } | null;
+  readonly warnings: number;
+  readonly title: { readonly name: string; readonly line: number; readonly endLine: number } | null;
+  readonly header: {
+    readonly title: string;
+    readonly mach: number;
+    readonly sref: number;
+    readonly cref: number;
+    readonly bref: number;
+  } | null;
+  readonly summary: {
+    readonly bodies: number;
+    readonly surfaces: number;
+    readonly strips: number;
+    readonly vortices: number;
+    readonly controls: number;
+    readonly designs: number;
+  } | null;
+  readonly surfaces: readonly Surface[];
+  readonly bodies: readonly Body[];
+  readonly controls: readonly Variable[];
+  readonly designs: readonly Variable[];
+}
+
+/** The schema version this extension reads. */
+export const SCHEMA = 1;

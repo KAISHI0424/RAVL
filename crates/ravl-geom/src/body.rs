@@ -265,10 +265,12 @@ pub fn build_bodies(specs: &[BodySpec]) -> BodyLayout {
             length: size.length,
             surface_area: size.surface_area,
             volume: size.volume,
+            stray_after: false,
         });
         out.nodes.extend_from_slice(&made.nodes);
         if let Some(y) = spec.y_duplicate {
             let img = bdupl(spec.name, &made.nodes, size, y);
+            let image = out.bodies.len();
             out.bodies.push(Body {
                 name: img.name,
                 first_node: out.nodes.len(),
@@ -276,6 +278,7 @@ pub fn build_bodies(specs: &[BodySpec]) -> BodyLayout {
                 length: img.size.length,
                 surface_area: img.size.surface_area,
                 volume: img.size.volume,
+                stray_after: false,
             });
             out.nodes.extend_from_slice(&img.nodes);
             // Nbody 0: BDUPL mirrors the empty next slot in place.
@@ -289,6 +292,7 @@ pub fn build_bodies(specs: &[BodySpec]) -> BodyLayout {
                     radius: empty.radius,
                 })
             });
+            out.bodies[image].stray_after = stray.is_some();
             out.nodes.extend(stray);
         }
     }

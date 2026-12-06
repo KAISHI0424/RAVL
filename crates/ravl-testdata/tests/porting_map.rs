@@ -322,6 +322,175 @@ fn comments_and_map_agree() {
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
 }
 
+/// T284: the check catches a renamed, missing or demoted item in a mutated
+/// copy of the real map, for every row it could happen to.
+mod mutated_map {
+    use super::*;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    fn map_text() -> String {
+        fs::read_to_string(workspace_root().join("docs/porting-map.md"))
+            .unwrap()
+            .replace("\r\n", "\n")
+    }
+
+    /// Source files by path, read once.
+    fn cached_source() -> impl Fn(&str) -> Option<String> {
+        let cache: Mutex<HashMap<String, Option<String>>> = Mutex::new(HashMap::new());
+        let root = workspace_root();
+        move |p: &str| {
+            cache
+                .lock()
+                .unwrap()
+                .entry(p.to_string())
+                .or_insert_with(|| fs::read_to_string(root.join(p)).ok())
+                .clone()
+        }
+    }
+
+    /// The map lines that are `ported` rows, with the first `ravl_...` path
+    /// each names.
+    fn ported_lines(map: &str) -> Vec<(usize, String)> {
+        map.lines()
+            .enumerate()
+            .filter(|(_, l)| {
+                let r = rows_in(&format!("### `x.f`: x\n{l}\n"));
+                r.len() == 1 && r[0].status == "ported"
+            })
+            .filter_map(|(i, l)| {
+                l.split('`')
+                    .skip(1)
+                    .step_by(2)
+                    .find(|p| p.starts_with("ravl_"))
+                    .map(|p| (i, p.to_string()))
+            })
+            .collect()
+    }
+
+    fn with_line(map: &str, i: usize, new: &str) -> String {
+        let mut lines: Vec<&str> = map.lines().collect();
+        lines[i] = new;
+        lines.join("\n")
+    }
+
+    #[test]
+    fn every_renamed_item_is_caught() {
+        let map = map_text();
+        let comments = comments();
+        let source = cached_source();
+        let real = rows_in(&map);
+        let ported = ported_lines(&map);
+        assert!(ported.len() >= 30, "{}", ported.len());
+        for (i, path) in &ported {
+            let line = map.lines().nth(*i).unwrap();
+            let renamed = format!("{path}_renamed_by_t284");
+            let mutated = rows_in(&with_line(&map, *i, &line.replacen(path, &renamed, 1)));
+            assert_eq!(mutated.len(), real.len());
+            let changed: Vec<Row> = mutated
+                .into_iter()
+                .zip(&real)
+                .filter(|(m, r)| m != *r)
+                .map(|(m, _)| m)
+                .collect();
+            assert_eq!(changed.len(), 1, "{line}");
+            let problems = row_problems(&changed, &comments, &source);
+            let item = renamed.rsplit("::").next().unwrap();
+            assert!(
+                problems
+                    .iter()
+                    .any(|p| p.contains(&format!("`{item}` is not declared"))
+                        || p.contains(": no module file")),
+                "{line}: {problems:?}"
+            );
+            assert!(
+                problems.iter().any(|p| p.contains(&format!(
+                    "`{renamed}` has no '// Ported from AVL {AVL_VERSION}"
+                ))),
+                "{line}: {problems:?}"
+            );
+            // The unmutated row has none.
+            let original: Vec<Row> = real
+                .iter()
+                .filter(|r| r.routine == changed[0].routine && r.file == changed[0].file)
+                .cloned()
+                .collect();
+            assert!(row_problems(&original, &comments, &source).is_empty());
+        }
+    }
+
+    #[test]
+    fn every_moved_module_is_caught() {
+        let map = map_text();
+        let comments = comments();
+        let source = cached_source();
+        for (i, path) in ported_lines(&map) {
+            let line = map.lines().nth(i).unwrap();
+            let moved = path.replacen("::", "::moved_by_t284::", 1);
+            let rows = rows_in(&with_line(&map, i, &line.replacen(&path, &moved, 1)));
+            let row: Vec<Row> = rows
+                .into_iter()
+                .filter(|r| r.rust.contains(&moved))
+                .collect();
+            assert_eq!(row.len(), 1, "{line}");
+            let problems = row_problems(&row, &comments, &source);
+            assert!(
+                problems
+                    .iter()
+                    .any(|p| p.contains(&format!("`{moved}`: no module file"))),
+                "{line}: {problems:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_removed_or_demoted_row_is_caught() {
+        let map = map_text();
+        let comments = comments();
+        let real = rows_in(&map);
+        let mut routines: Vec<(String, String)> = comments
+            .iter()
+            .map(|c| (c.file.clone(), c.routine.clone()))
+            .collect();
+        routines.sort();
+        routines.dedup();
+        assert!(routines.len() >= 40, "{}", routines.len());
+        for (file, routine) in &routines {
+            let removed: Vec<Row> = real
+                .iter()
+                .filter(|r| !(r.file == *file && r.routine == *routine))
+                .cloned()
+                .collect();
+            assert!(removed.len() < real.len(), "{file} {routine}");
+            let problems = comment_problems(&comments, &removed);
+            assert!(
+                problems
+                    .iter()
+                    .any(|p| p
+                        .ends_with(&format!("{routine} ({file}) has no row in the porting map"))),
+                "{file} {routine}: {problems:?}"
+            );
+            let demoted: Vec<Row> = real
+                .iter()
+                .map(|r| {
+                    let mut r = r.clone();
+                    if r.file == *file && r.routine == *routine {
+                        r.status = "todo".into();
+                    }
+                    r
+                })
+                .collect();
+            let problems = comment_problems(&comments, &demoted);
+            assert!(
+                problems
+                    .iter()
+                    .any(|p| p.contains(&format!("{routine} is marked 'todo' in the porting map"))),
+                "{file} {routine}: {problems:?}"
+            );
+        }
+    }
+}
+
 #[cfg(test)]
 mod gaps {
     use super::*;

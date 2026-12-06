@@ -257,8 +257,8 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `LUDCMP` | subroutine | 2 | | todo |  |
-| `BAKSUB` | subroutine | 18 | | todo |  |
+| `LUDCMP` | subroutine | 2 | `ravl_aero::linsolve::Lu::new` | replace | LU with partial pivoting on `faer`; solutions match this LAPACK solver and `matrix.f` to 1e-13 on 31 probe systems (probes `lu_lapack`, `lu`); exact zero pivot is an error |
+| `BAKSUB` | subroutine | 18 | `ravl_aero::linsolve::Lu::solve_in_place` | replace | Also `Lu::solve` and `Lu::solve_many_in_place` (column by column, bit-identical to single solves) |
 
 ### `matrix-lapacksubs.f`: Bundled LAPACK/BLAS routines
 

@@ -4,6 +4,10 @@ These pages explain the physics behind RAVL and check it against textbook theory
 
 Every page follows [the page template](template.md). The test `crates/ravl-testdata/tests/theory_docs.rs` checks that each page has the template's sections in order and that every relative link points to a file that exists.
 
+## Code
+
+The textbook formulas live in the test-only crate [`ravl-theory`](../../crates/ravl-theory/src/analytic.rs), each citing its source. Its tests compare RAVL's ported routines with those formulas.
+
 ## Pages
 
 | Page | Topic | Fortran it covers |

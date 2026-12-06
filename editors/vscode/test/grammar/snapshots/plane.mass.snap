@@ -1,0 +1,63 @@
+>#
+#^ comment.line.avl
+>#  Plane Vanilla
+#^^^^^^^^^^^^^^^^ comment.line.avl
+>#  Mass & Inertia breakdown
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#
+#^ comment.line.avl
+>#  xyz is location of item's own CG
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#  Ixx.. are item's inertias about item's own CG
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#
+#^ comment.line.avl
+>#   x back
+#^^^^^^^^^^ comment.line.avl
+>#   y right
+#^^^^^^^^^^^ comment.line.avl
+>#   z up
+#^^^^^^^^ comment.line.avl
+>#
+#^ comment.line.avl
+>#  x,y,z system here must have origin 
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#  at same location as AVL input file
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#
+#^ comment.line.avl
+>Lunit = 1.0 ft
+#^^^^^ variable.parameter.avl-mass
+#      ^ keyword.operator.assignment.avl-mass
+#        ^^^ constant.numeric.avl-mass
+>Munit = 1.0 slug
+#^^^^^ variable.parameter.avl-mass
+#      ^ keyword.operator.assignment.avl-mass
+#        ^^^ constant.numeric.avl-mass
+>Tunit = 1.0 s
+#^^^^^ variable.parameter.avl-mass
+#      ^ keyword.operator.assignment.avl-mass
+#        ^^^ constant.numeric.avl-mass
+>
+>g   = 32.18
+#^ variable.parameter.avl-mass
+#    ^ keyword.operator.assignment.avl-mass
+#      ^^^^^ constant.numeric.avl-mass
+>rho = 0.002378
+#^^^ variable.parameter.avl-mass
+#    ^ keyword.operator.assignment.avl-mass
+#      ^^^^^^^^ constant.numeric.avl-mass
+>
+>#
+#^ comment.line.avl
+>#  mass   x     y     z       Ixx     Iyy    Izz   [ Ixy  Ixz  Iyz ]
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+> 0.1773 0.02463 0.  0.2239   1.350   0.7509  2.095
+# ^^^^^^ constant.numeric.avl-mass
+#        ^^^^^^^ constant.numeric.avl-mass
+#                ^^ constant.numeric.avl-mass
+#                    ^^^^^^ constant.numeric.avl-mass
+#                             ^^^^^ constant.numeric.avl-mass
+#                                     ^^^^^^ constant.numeric.avl-mass
+#                                             ^^^^^ constant.numeric.avl-mass
+>

@@ -1,0 +1,59 @@
+link 49:0-49:6 a1.dat
+link 59:0-59:6 a1.dat
+link 69:0-69:6 a1.dat
+link 79:0-79:6 a1.dat
+link 91:0-91:6 a1.dat
+link 101:0-101:6 a1.dat
+link 109:0-109:6 a1.dat
+fold 16-109
+fold 45-53
+fold 55-63
+fold 65-73
+fold 75-85
+fold 87-95
+fold 97-103
+fold 105-109
+fold 113-150
+fold 130-134
+fold 136-140
+fold 142-146
+fold 148-150
+fold 153-183
+fold 167-171
+fold 173-177
+fold 179-183
+fold 186-226
+fold 204-206
+fold 208-210
+fold 212-214
+fold 216-218
+fold 220-222
+fold 224-226
+fold 230-268
+fold 246-248
+fold 250-252
+fold 254-256
+fold 258-260
+fold 262-264
+fold 266-268
+fold 272-308
+fold 286-288
+fold 290-292
+fold 294-296
+fold 298-300
+fold 302-304
+fold 306-308
+fold 311-378
+fold 328-330
+fold 332-334
+fold 336-338
+fold 340-342
+fold 344-346
+fold 348-350
+fold 352-354
+fold 356-358
+fold 360-362
+fold 364-366
+fold 368-370
+fold 372-374
+fold 376-378

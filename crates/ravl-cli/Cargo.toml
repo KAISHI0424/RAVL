@@ -13,12 +13,14 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { workspace = true }
+miette = { workspace = true }
 ravl-io = { path = "../ravl-io" }
 ravl-geom = { path = "../ravl-geom" }
 serde_json = { workspace = true }
 
 [dev-dependencies]
 assert_cmd = { workspace = true }
+insta = { workspace = true }
 predicates = { workspace = true }
 proptest = { workspace = true }
 ravl-testdata = { path = "../ravl-testdata" }

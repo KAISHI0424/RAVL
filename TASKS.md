@@ -235,7 +235,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T067 | [auto] | S | Geometry data types in `ravl-geom` (surface, strip, vortex element, body node), each field documented with the AVL array it mirrors | T031 | Unit tests | done (2026-12-06, `task/T067-geom-types`; ravl_geom::mesh: Surface, Strip, VortexElement, Body, BodyNode, Mesh::validate for AVL's array layout) |
 | T068 | [auto] | S | Strip and vortex counts per sample match AVL's log ("N Strips", "N Vortices") | T244, T251 | All samples match | todo |
 | T069 | [auto] | S | Interpolate a section shape between two airfoils at a span fraction, keeping thickness (for camber and later for STL) | T036 | Unit tests: end points exact, thickness linear | todo |
-| T070 | [auto] | S | Export geometry to JSON (`serde`) for debugging and the GUI | T067 | Snapshot test for `vanilla` | done (2026-12-06, `task/T070-geometry-json`; `ravl_geom::json` behind the default `json` feature: schema 1 document with the whole `Mesh`, bit-exact round trip; vanilla snapshot; JSON checked against AVL's geom.txt arrays for all 55 samples) |
+| T070 | [auto] | S | Export geometry to JSON (`serde`) for debugging and the GUI | T067 | Snapshot test for `vanilla` | done (2026-12-06, `task/T070-geometry-json`; `ravl_geom::json` behind the default `json` feature: schema 1 document with the whole `Mesh`, bit-exact round trip, NaN/infinities as the strings "NaN"/"Infinity"/"-Infinity"; vanilla snapshot; JSON checked against AVL's geom.txt arrays for all 55 samples) |
 
 ## Phase 3: Aerodynamic solver
 

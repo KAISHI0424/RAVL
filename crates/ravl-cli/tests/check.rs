@@ -41,11 +41,19 @@ fn plural(n: usize, one: &str, many: &str) -> String {
 
 /// What `ravl check` must print for a file that loads.
 fn expected_report(name: &str, f: &AvlFile) -> String {
+    expected_report_read(name, f, false)
+}
+
+/// [`expected_report`] for a file read as Latin-1 when `latin1`.
+fn expected_report_read(name: &str, f: &AvlFile, latin1: bool) -> String {
     let mut out: String = f
         .warnings
         .iter()
         .map(|w| format!("{name}:{}: warning: {}\n", w.line, w.message))
         .collect();
+    if latin1 {
+        out += &format!("{name}: note: read as Latin-1: the file is not UTF-8\n");
+    }
     let (s, b) = counts(f);
     out += &format!(
         "{name}: loaded, {} and {} (images included), {}\n",
@@ -74,27 +82,22 @@ fn every_scenario_file() {
     let mut files = Vec::new();
     avl_files(&workspace_root().join("tests/data/avl-quirks"), &mut files);
     files.sort();
-    let (mut loaded, mut refused) = (0, 0);
+    let (mut loaded, mut refused, mut notes) = (0, 0, 0);
     for path in &files {
         let dir = path.parent().unwrap();
         let name = path.file_name().unwrap().to_str().unwrap();
-        let src = String::from_utf8_lossy(&std::fs::read(path).unwrap()).into_owned();
+        let src = std::fs::read(path).unwrap();
         let out = check(dir, name);
-        match parse_avl_in(&src, dir) {
-            Ok(f) if ravl_geom::input::check_spanwise(&f).is_err() => {
-                let e = ravl_geom::input::check_spanwise(&f).unwrap_err();
-                assert_eq!(out.status.code(), Some(1), "{name}");
-                assert_eq!(text(&out.stdout), "", "{name}");
-                assert_eq!(
-                    text(&out.stderr),
-                    format!("{name}:{}:1: error: {e}\n", e.line),
-                    "{name}"
-                );
-                refused += 1;
-            }
+        match ravl_geom::input::load_avl_bytes(&src, dir) {
             Ok(f) => {
                 assert_eq!(out.status.code(), Some(0), "{name}");
-                assert_eq!(text(&out.stdout), expected_report(name, &f), "{name}");
+                let latin1 = ravl_io::text::decode(&src).latin1;
+                notes += usize::from(latin1);
+                assert_eq!(
+                    text(&out.stdout),
+                    expected_report_read(name, &f, latin1),
+                    "{name}"
+                );
                 assert_eq!(text(&out.stderr), "", "{name}");
                 loaded += 1;
             }
@@ -110,9 +113,11 @@ fn every_scenario_file() {
             }
         }
     }
-    // All scenario files so far (T175, T177-T179, T186-T189, T194, T197, T211, T214, T217, T218, T219).
-    assert_eq!(files.len(), 214);
-    assert_eq!((loaded, refused), (118, 96));
+    // All scenario files so far (T175, T177-T179, T186-T189, T194, T197, T211, T214, T217, T218, T219, T222, T223, T196, T202, T231).
+    assert_eq!(files.len(), 262);
+    assert_eq!((loaded, refused), (149, 113));
+    // The 5 Latin-1 files of T196 (T228).
+    assert_eq!(notes, 5);
 }
 
 /// The first number on the AVL log line that ends with `label`, if AVL
@@ -375,4 +380,96 @@ fn nspan_surface_scenarios_stop_like_avl() {
         }
     }
     assert_eq!((stops, loads), (6, 8));
+}
+
+/// T223: AVL stops on a surface while it reads the file, so the spanwise
+/// stop (T219) comes before an error on a later line. Every file in
+/// `stop-order/` was run through AVL 3.52 (`stop-order.txt`).
+#[test]
+fn stops_come_in_avls_order() {
+    let dir = workspace_root().join("tests/data/avl-quirks/stop-order");
+    let log = std::fs::read_to_string(dir.with_file_name("stop-order.txt")).unwrap();
+    let mut n = 0;
+    for line in log.lines().filter(|l| !l.starts_with('#')) {
+        let line = line.trim_end_matches('\r');
+        let (name, rest) = line.split_once(' ').unwrap();
+        let file = format!("{name}.avl");
+        let out = check(&dir, &file);
+        assert_eq!(out.status.code(), Some(1), "{name}");
+        assert_eq!(text(&out.stdout), "", "{name}");
+        let err = text(&out.stderr);
+        if rest == "stops spanwise" {
+            assert_eq!(
+                err,
+                format!(
+                    "{file}:8:1: error: surface 'Wing': Nspanwise 1 is too few for its sections; \
+                     AVL 3.52 prints \"*** Cannot adjust spanwise spacing at section  2, on \
+                     surface Wing *** Insufficient number of spanwise vortices to work with\" and \
+                     stops\n"
+                ),
+                "{name}"
+            );
+        } else {
+            let at: usize = rest.strip_prefix("read-error ").unwrap().parse().unwrap();
+            assert!(err.starts_with(&format!("{file}:{at}:")), "{name}: {err}");
+        }
+        n += 1;
+    }
+    assert_eq!(n, 5);
+}
+
+/// T202: AVL's GETCAM messages, stops and hangs, as `ravl check` prints them.
+#[test]
+fn shape_messages_print_like_this() {
+    let dir = workspace_root().join("tests/data/avl-quirks/shape-warn");
+    let lefind = "AVL 3.52 prints \"** LEFIND: Leading edge not found.  Continuing...\" and \
+                  uses the end of the outline's first stretch of falling x as the leading edge";
+    let sinvrt = "AVL 3.52 prints \"SINVRT: spline inversion failed.  Continuing...\" 1 time \
+                  while it samples the camber line";
+    let out = check(&dir, "s18_mixed.avl");
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        text(&out.stdout),
+        format!(
+            "s18_mixed.avl:11: warning: airfoil: {lefind}\n\
+             s18_mixed.avl:17: warning: airfoil: {sinvrt}\n\
+             s18_mixed.avl:22: warning: body shape: {lefind}\n\
+             s18_mixed.avl:22: warning: body 'Fuse' has zero volume as AVL builds it (length \
+             1): its shape has no thickness, so AVL 3.52 gives it no forces\n\
+             s18_mixed.avl:29: warning: airfoil: {sinvrt}\n\
+             s18_mixed.avl: loaded, 2 surfaces and 1 body (images included), 5 warnings\n"
+        )
+    );
+    let out = check(&dir, "s09_vertical.avl");
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        text(&out.stderr),
+        "s09_vertical.avl:11:1: error: airfoil: its camber line is not a number where AVL \
+         interpolates it (no usable leading edge); AVL 3.52 hangs on it (AKIMA loops for ever)\n"
+    );
+    let out = check(&dir, "s10_first_dup.avl");
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        text(&out.stderr),
+        "s10_first_dup.avl:11:1: error: airfoil: first input point duplicated; AVL 3.52 prints \
+         \"SEGSPL:  First input point duplicated\" and stops\n"
+    );
+}
+
+/// T228: the Latin-1 note, exactly, on a Latin-1 scenario file.
+#[test]
+fn latin1_files_get_a_note() {
+    let dir = workspace_root().join("tests/data/avl-quirks/latin1");
+    let out = check(&dir, "l01_short.avl");
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        text(&out.stdout),
+        "l01_short.avl: note: read as Latin-1: the file is not UTF-8\n\
+         l01_short.avl: loaded, 1 surface and 1 body (images included), 0 warnings\n"
+    );
+    // A UTF-8 file with the same names: the non-ASCII warning, no note.
+    let out = check(&dir, "u01_utf8_short.avl");
+    let stdout = text(&out.stdout);
+    assert!(!stdout.contains("note:"), "{stdout}");
+    assert!(stdout.contains("warning: non-ASCII text"), "{stdout}");
 }

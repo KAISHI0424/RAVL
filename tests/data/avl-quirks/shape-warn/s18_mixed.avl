@@ -1,0 +1,31 @@
+s18
+0.0
+0 0 0.0
+1.0 1.0 1.0
+0.0 0.0 0.0
+SURFACE
+Wing
+4 1.0 4 1.0
+SECTION
+0 0 0 1 0
+AIRFOIL
+1 0
+0 0
+SECTION
+0 1 0 1 0
+AFILE
+hook.dat
+BODY
+Fuse
+10 1.0
+BFILE
+line3.dat
+SURFACE
+Tail
+4 1.0 4 1.0
+SECTION
+0 0 0 1 0
+AFILE
+hook.dat
+SECTION
+0 1 0 1 0

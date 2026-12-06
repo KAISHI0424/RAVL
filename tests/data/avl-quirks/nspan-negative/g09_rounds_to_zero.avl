@@ -1,0 +1,12 @@
+NEG scenario
+0.0
+0 0 0.0
+1.0 1.0 1.0
+0.0 0.0 0.0
+SURFACE
+Wing
+4 1.0
+SECTION
+0 0 0 1 0 0.9989 1.0
+SECTION
+0 1 0 1 0 4 1.0

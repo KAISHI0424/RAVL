@@ -6,7 +6,8 @@
 //! 2) or `(RC - XYZREF) x e_(u-3)` for a unit rotation (u = 3, 4, 5); a
 //! control point whose surface ignores the freestream (`NOALBE`, `LVALBE`
 //! false) gets `V = 0`. The `sum(Gamma) = 0` rows of no-wake surfaces get 0.
-//! The bodies' contribution (`WCSRD_U`) is not included yet (T314).
+//! With bodies, their unit velocities at the control points (`WCSRD_U`,
+//! [`crate::body_setup::body_velocities`]) are added to `V` (T314).
 
 use ravl_geom::Vec3;
 use ravl_geom::mesh::Mesh;
@@ -18,15 +19,33 @@ use crate::linsolve::{Lu, LuError};
 pub const UNITS: usize = 6;
 
 /// The right-hand sides of the six unit solutions: entry `[u][i]` for unit
-/// `u` and control point `i`.
+/// `u` and control point `i`. `bodies` is `WCSRD_U` (entry `i * 6 + u`,
+/// [`crate::body_setup::BodyVelocities::at_control`]), or `None` without
+/// bodies.
+///
+/// # Panics
+/// If `bodies` does not hold six entries per vortex.
 // Ported from AVL 3.52 asetup.f: GUCALC (the GAM_U_0 right-hand sides)
-pub fn unit_rhs(mesh: &Mesh, lvnc: &[bool], xyzref: [f64; 3]) -> [Vec<f64>; UNITS] {
+pub fn unit_rhs(
+    mesh: &Mesh,
+    lvnc: &[bool],
+    xyzref: [f64; 3],
+    bodies: Option<&[Vec3]>,
+) -> [Vec<f64>; UNITS] {
+    if let Some(b) = bodies {
+        assert_eq!(
+            b.len(),
+            mesh.vortices.len() * UNITS,
+            "six WCSRD_U per vortex"
+        );
+    }
     let reference = Vec3::new(xyzref[0], xyzref[1], xyzref[2]);
     std::array::from_fn(|u| {
         mesh.vortices
             .iter()
             .zip(lvnc)
-            .map(|(v, &eq)| {
+            .enumerate()
+            .map(|(i, (v, &eq))| {
                 if !eq {
                     return 0.0;
                 }
@@ -44,6 +63,14 @@ pub fn unit_rhs(mesh: &Mesh, lvnc: &[bool], xyzref: [f64; 3]) -> [Vec<f64>; UNIT
                         v.control_point.z - reference.z,
                     );
                     cross(r, unit)
+                };
+                // VUNIT = VUNIT + WCSRD_U(:,I,IU), component by component.
+                let vel = match bodies {
+                    Some(b) => {
+                        let w = b[i * UNITS + u];
+                        Vec3::new(vel.x + w.x, vel.y + w.y, vel.z + w.z)
+                    }
+                    None => vel,
                 };
                 // -DOT(ENC(1,I),VUNIT): DOT adds x, y, z in order.
                 let e = v.normal_control;
@@ -64,15 +91,17 @@ fn cross(a: Vec3, b: Vec3) -> Vec3 {
 
 /// The unit-solution circulations `GAM_U_0`: entry `[u][j]` is vortex `j`'s
 /// circulation for unit `u`, solving the AIC matrix against [`unit_rhs`]
+/// (with the bodies' `WCSRD_U` when given)
 /// (LU, then one step of iterative refinement).
 // Ported from AVL 3.52 asetup.f: GUCALC (BAKSUB of each unit)
 pub fn unit_solutions(
     mesh: &Mesh,
     aic: &Aic,
     xyzref: [f64; 3],
+    bodies: Option<&[Vec3]>,
 ) -> Result<[Vec<f64>; UNITS], LuError> {
     let lu = Lu::from_rows(aic.n, &aic.matrix)?;
-    let rhs = unit_rhs(mesh, &aic.lvnc, xyzref);
+    let rhs = unit_rhs(mesh, &aic.lvnc, xyzref, bodies);
     let mut out: [Vec<f64>; UNITS] = Default::default();
     for (x, b) in out.iter_mut().zip(&rhs) {
         *x = lu.solve(b)?;

@@ -4,10 +4,13 @@
 //! origin), Mach 0 and 0.8, positive, zero and negative core factors. The
 //! probe gives the node positions, radii, segment strengths and control
 //! points, so the comparison is of VSRD alone.
+//!
+//! T199: `vsrd_par` gives the serial result bit for bit, on every setup and
+//! on random ones.
 
 use std::collections::BTreeMap;
 
-use ravl_aero::{BodyLine, ImagePlanes, SegmentStrength, vsrd};
+use ravl_aero::{BodyLine, ImagePlanes, SegmentStrength, vsrd, vsrd_par};
 use ravl_geom::Vec3;
 use ravl_testdata::workspace_root;
 
@@ -269,4 +272,88 @@ fn images_equal_explicit_mirrored_bodies() {
         }
     }
     assert_eq!(cases, 9);
+}
+
+fn same_bits(a: &[Vec3], b: &[Vec3]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(p, q)| {
+            [p.x, p.y, p.z]
+                .iter()
+                .zip([q.x, q.y, q.z])
+                .all(|(u, v)| u.to_bits() == v.to_bits())
+        })
+}
+
+/// T199: the parallel VSRD equals the serial one (and so AVL's) bit for bit
+/// on every probe setup.
+#[test]
+fn parallel_matches_serial_on_every_setup() {
+    let setups = setups();
+    assert_eq!(setups.len(), 30);
+    for (&n, s) in &setups {
+        let (planes, lines) = (planes(s), body_lines(s));
+        let ser = vsrd(s.betm, &planes, s.srcore, &lines, &s.controls, s.nu);
+        let par = vsrd_par(s.betm, &planes, s.srcore, &lines, &s.controls, s.nu);
+        assert!(same_bits(&ser, &par), "setup {n}");
+        for (i, w) in ser.iter().enumerate() {
+            let avl = s.w[&(i / s.nu + 1, i % s.nu + 1)];
+            assert_eq!([w.x, w.y, w.z], avl, "setup {n}");
+        }
+    }
+    assert!(vsrd_par(1.0, &NONE, 0.25, &[], &[], 6).is_empty());
+    let p = [Vec3::new(1.0, 2.0, 3.0)];
+    assert_eq!(vsrd_par(1.0, &NONE, 0.25, &[], &p, 6), vec![Vec3::ZERO; 6]);
+}
+
+mod random {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn vec3() -> impl Strategy<Value = Vec3> {
+        (-3.0f64..3.0, -3.0f64..3.0, -3.0f64..3.0).prop_map(|(x, y, z)| Vec3::new(x, y, z))
+    }
+
+    fn strength() -> impl Strategy<Value = SegmentStrength> {
+        (-1.0f64..1.0, -1.0f64..1.0, -1.0f64..1.0, -1.0f64..1.0).prop_map(|(q, a, b, c)| {
+            SegmentStrength {
+                source: q,
+                doublet: [a, b, c],
+            }
+        })
+    }
+
+    fn body() -> impl Strategy<Value = BodyLine> {
+        (1usize..9).prop_flat_map(|n| {
+            (
+                prop::collection::vec(vec3(), n),
+                prop::collection::vec(0.0f64..0.5, n),
+                prop::collection::vec(prop::collection::vec(strength(), 6), n),
+            )
+                .prop_map(|(nodes, radii, strengths)| BodyLine {
+                    nodes,
+                    radii,
+                    strengths,
+                })
+        })
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(300))]
+        /// Random bodies, points, image planes, Mach and cores: the parallel
+        /// result is the serial one, bit for bit.
+        #[test]
+        fn parallel_equals_serial(
+            bodies in prop::collection::vec(body(), 0..4),
+            points in prop::collection::vec(vec3(), 0..40),
+            iysym in -1i32..=1, izsym in -1i32..=1,
+            ysym in -1.0f64..1.0, zsym in -1.0f64..1.0,
+            beta in 0.2f64..=1.0, srcore in -0.5f64..0.5, nu in 1usize..=6,
+        ) {
+            let planes = ImagePlanes { iysym, ysym, izsym, zsym };
+            let ser = vsrd(beta, &planes, srcore, &bodies, &points, nu);
+            let par = vsrd_par(beta, &planes, srcore, &bodies, &points, nu);
+            prop_assert_eq!(ser.len(), points.len() * nu);
+            prop_assert!(same_bits(&ser, &par));
+        }
+    }
 }

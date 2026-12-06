@@ -7,7 +7,8 @@ use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use ravl_aero::{
-    CoreSize, FieldPoint, Horseshoe, ImagePlanes, Lu, cdcl, vinfab, vorvelc, vvor, vvor_par,
+    BodyLine, CoreSize, FieldPoint, Horseshoe, ImagePlanes, Lu, UNIT_COMPONENTS, cdcl, srdset,
+    vinfab, vorvelc, vsrd, vsrd_par, vvor, vvor_par,
 };
 use ravl_geom::Vec3;
 
@@ -107,6 +108,63 @@ fn bench_vvor(c: &mut Criterion) {
     group.finish();
 }
 
+/// Two fuselage-like bodies of `nodes` nodes each (a pod on the centre line
+/// and one off it), with SRDSET strengths, and `npoints` field points around
+/// them.
+fn bodies(nodes: usize, npoints: usize) -> (Vec<BodyLine>, Vec<Vec3>) {
+    let mut lines: Vec<BodyLine> = [0.0, 1.5]
+        .iter()
+        .map(|&y| {
+            let x: Vec<f64> = (0..nodes)
+                .map(|i| 4.0 * i as f64 / (nodes - 1) as f64)
+                .collect();
+            BodyLine {
+                nodes: x.iter().map(|&x| Vec3::new(x, y, 0.0)).collect(),
+                radii: x
+                    .iter()
+                    .map(|&x| 0.3 * (x * (4.0 - x) / 4.0).sqrt())
+                    .collect(),
+                strengths: Vec::new(),
+            }
+        })
+        .collect();
+    srdset(0.9, Vec3::new(1.0, 0.0, 0.0), 1, &mut lines);
+    let mut rng = Rng(7);
+    let points = (0..npoints)
+        .map(|_| Vec3::new(3.0 * rng.next() + 2.0, 3.0 * rng.next(), rng.next()))
+        .collect();
+    (lines, points)
+}
+
+fn bench_vsrd(c: &mut Criterion) {
+    let planes = ImagePlanes {
+        iysym: 1,
+        ysym: 0.0,
+        izsym: 0,
+        zsym: 0.0,
+    };
+    let mut group = c.benchmark_group("vsrd");
+    group.sample_size(10);
+    for npoints in [100, 1000] {
+        let (lines, p) = bodies(40, npoints);
+        // Fixture check: every velocity is finite and the parallel result
+        // equals the serial one.
+        let ser = vsrd(0.9, &planes, 0.25, &lines, &p, UNIT_COMPONENTS);
+        assert!(ser.iter().all(|w| w.is_finite()), "{npoints} points");
+        assert_eq!(
+            ser,
+            vsrd_par(0.9, &planes, 0.25, &lines, &p, UNIT_COMPONENTS)
+        );
+        group.bench_with_input(BenchmarkId::new("serial", npoints), &npoints, |bch, _| {
+            bch.iter(|| vsrd(0.9, &planes, 0.25, black_box(&lines), black_box(&p), 6))
+        });
+        group.bench_with_input(BenchmarkId::new("parallel", npoints), &npoints, |bch, _| {
+            bch.iter(|| vsrd_par(0.9, &planes, 0.25, black_box(&lines), black_box(&p), 6))
+        });
+    }
+    group.finish();
+}
+
 fn bench_lu(c: &mut Criterion) {
     let mut group = c.benchmark_group("lu");
     group.sample_size(10);
@@ -133,5 +191,11 @@ fn bench_lu(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(kernels, bench_point_kernels, bench_vvor, bench_lu);
+criterion_group!(
+    kernels,
+    bench_point_kernels,
+    bench_vvor,
+    bench_vsrd,
+    bench_lu
+);
 criterion_main!(kernels);

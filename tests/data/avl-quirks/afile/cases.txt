@@ -1,0 +1,15 @@
+# name: the AFILE lines of both sections
+a01_good: a good cambered airfoil file
+a02_missing: missing file
+a03_name_only: file with only a name line
+a04_one_point: file with 1 point
+a05_two_points: file with 2 points
+a06_three_points: file with 3 points
+a07_read_error: a bad coordinate line in the middle
+a08_empty: empty file
+a09_plain_two: plain file (no name) with 2 points
+a10_missing_then_good: missing file, then a good one in the same section
+a11_good_then_missing: good file, then a missing one in the same section
+a12_sep999: file ending with a 999 line
+a13_domain_only: name line and a 4-number domain line, no points
+a14_two_markers: points, then two 999 end markers

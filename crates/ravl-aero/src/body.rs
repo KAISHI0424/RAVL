@@ -3,6 +3,7 @@
 
 use ravl_geom::Vec3;
 
+use crate::influence::ImagePlanes;
 use crate::vortex::PI4INV;
 
 /// Velocity at a point from one source+doublet line segment of unit strength.
@@ -123,8 +124,24 @@ pub struct BodyLine {
 /// `beta` = sqrt(1 - Mach^2). Each segment gets a core: `srcore` times the
 /// segment's mean radius (rms of its end radii) when `srcore` > 0, otherwise
 /// `srcore` times its length (so 0 gives no core).
+///
+/// With image `planes`, each segment also acts through its mirror image in
+/// y = `ysym` (weighted by `iysym`), in z = `zsym` (weighted by `izsym`) and,
+/// with both, in both (weighted by their product); a doublet's component
+/// normal to the mirror plane changes sign in the image.
 // Ported from AVL 3.52 aic.f: VSRD
-pub fn vsrd(beta: f64, srcore: f64, bodies: &[BodyLine], points: &[Vec3], nu: usize) -> Vec<Vec3> {
+pub fn vsrd(
+    beta: f64,
+    planes: &ImagePlanes,
+    srcore: f64,
+    bodies: &[BodyLine],
+    points: &[Vec3],
+    nu: usize,
+) -> Vec<Vec3> {
+    let fysym = f64::from(planes.iysym);
+    let fzsym = f64::from(planes.izsym);
+    let yoff = 2.0 * planes.ysym;
+    let zoff = 2.0 * planes.zsym;
     let mut w = vec![[0.0f64; 3]; points.len() * nu];
     for body in bodies {
         for l in 0..body.nodes.len().saturating_sub(1) {
@@ -141,19 +158,44 @@ pub fn vsrd(beta: f64, srcore: f64, bodies: &[BodyLine], points: &[Vec3], nu: us
                 srcore * rlavg
             };
             let strengths = &body.strengths[l];
+            // Mirror images of the segment's ends.
+            let my = |n: Vec3| Vec3::new(n.x, yoff - n.y, n.z);
+            let mz = |n: Vec3| Vec3::new(n.x, n.y, zoff - n.z);
             for (i, &p) in points.iter().enumerate() {
+                let row = &mut w[i * nu..(i + 1) * nu];
                 // Influence of the real segment.
                 let v = srdvelc(p, n1, n2, beta, rcore);
                 let vs = [v.source.x, v.source.y, v.source.z];
-                for iu in 0..nu {
-                    let s = &strengths[iu];
-                    let out = &mut w[i * nu + iu];
+                for (out, s) in row.iter_mut().zip(&strengths[..nu]) {
                     for k in 0..3 {
                         out[k] = out[k]
                             + vs[k] * s.source
                             + v.doublet[k][0] * s.doublet[0]
                             + v.doublet[k][1] * s.doublet[1]
                             + v.doublet[k][2] * s.doublet[2];
+                    }
+                }
+                // An image: the doublet signs `sd` and the weight `f`.
+                let mut image = |a: Vec3, b: Vec3, sd: [f64; 3], f: f64| {
+                    let v = srdvelc(p, a, b, beta, rcore);
+                    let vs = [v.source.x, v.source.y, v.source.z];
+                    for (out, s) in row.iter_mut().zip(&strengths[..nu]) {
+                        for k in 0..3 {
+                            out[k] += (vs[k] * s.source
+                                + sd[0] * v.doublet[k][0] * s.doublet[0]
+                                + sd[1] * v.doublet[k][1] * s.doublet[1]
+                                + sd[2] * v.doublet[k][2] * s.doublet[2])
+                                * f;
+                        }
+                    }
+                };
+                if planes.iysym != 0 {
+                    image(my(n1), my(n2), [1.0, -1.0, 1.0], fysym);
+                }
+                if planes.izsym != 0 {
+                    image(mz(n1), mz(n2), [1.0, 1.0, -1.0], fzsym);
+                    if planes.iysym != 0 {
+                        image(my(mz(n1)), my(mz(n2)), [1.0, -1.0, -1.0], fysym * fzsym);
                     }
                 }
             }

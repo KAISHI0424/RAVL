@@ -1,0 +1,171 @@
+//! Plots for the theory pages, written as SVG text so they can be committed
+//! and checked: `cargo run -p ravl-theory --bin theory-plots` rewrites them,
+//! and a test fails if a committed plot is out of date.
+
+use std::fmt::Write as _;
+use std::fs;
+use std::path::PathBuf;
+
+use ravl_aero::cdcl;
+use ravl_io::avl::parse_avl;
+
+/// One `CDCL` polar found in a sample file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SamplePolar {
+    /// Where it was found, for example `testcdcl-section.avl, section 2`.
+    pub label: String,
+    /// `[CLneg, CDneg, CLmin, CDmin, CLpos, CDpos]`, as AVL stores it.
+    pub polar: [f64; 6],
+}
+
+/// Every `CDCL` polar in AVL's sample files, in file order: surface
+/// defaults first, then each section's own.
+pub fn sample_polars() -> Vec<SamplePolar> {
+    let mut out = Vec::new();
+    for case in ravl_testdata::sample_cases() {
+        let path = ravl_testdata::sample_path(&format!("{case}.avl"));
+        let Ok(bytes) = fs::read(&path) else { continue };
+        let text = String::from_utf8_lossy(&bytes);
+        let Ok(file) = parse_avl(&text) else { continue };
+        for surf in &file.surfaces {
+            let mut push = |where_: String, c: &ravl_io::avl::CdCl| {
+                let o = c.ordered();
+                out.push(SamplePolar {
+                    label: format!("{case}.avl, {} {where_}", surf.name),
+                    polar: [o[0][0], o[0][1], o[1][0], o[1][1], o[2][0], o[2][1]],
+                });
+            };
+            if let Some(c) = &surf.cdcl {
+                push("(surface default)".into(), c);
+            }
+            for (i, sec) in surf.sections.iter().enumerate() {
+                if let Some(c) = &sec.cdcl {
+                    push(format!("section {}", i + 1), c);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Number of points drawn along each polar.
+pub const POLAR_POINTS: usize = 241;
+
+/// The (CD, CL) points drawn for a polar: CL from 0.3 below CLneg to 0.3
+/// above CLpos, evaluated with RAVL's port of AVL's `CDCL`.
+pub fn polar_curve(polar: &[f64; 6]) -> Vec<(f64, f64)> {
+    let (lo, hi) = (polar[0] - 0.3, polar[4] + 0.3);
+    (0..POLAR_POINTS)
+        .map(|i| {
+            let cl = lo + (hi - lo) * i as f64 / (POLAR_POINTS - 1) as f64;
+            let (cd, _) = cdcl(polar, cl).expect("sample polars are ordered");
+            (cd, cl)
+        })
+        .collect()
+}
+
+const COLORS: [&str; 4] = ["#2a6fb0", "#c2571a", "#3a8a3a", "#8a3a8a"];
+
+/// SVG of every polar in `polars`: CD across, CL up, as in AVL's diagram in
+/// `cdcl.f`, with the three defining points marked.
+pub fn cdcl_svg(polars: &[SamplePolar]) -> String {
+    let (w, h) = (640.0, 420.0);
+    let (left, right, top, bottom) = (70.0, 20.0, 20.0, 60.0);
+    let curves: Vec<Vec<(f64, f64)>> = polars.iter().map(|p| polar_curve(&p.polar)).collect();
+    let cd_max = 0.12;
+    let (cl_min, cl_max) = (-1.0, 2.0);
+    let sx = |cd: f64| left + (w - left - right) * cd / cd_max;
+    let sy = |cl: f64| top + (h - top - bottom) * (cl_max - cl) / (cl_max - cl_min);
+
+    let mut s = String::new();
+    let _ = writeln!(
+        s,
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" font-family=\"sans-serif\" font-size=\"12\">"
+    );
+    let _ = writeln!(s, "<rect width=\"{w}\" height=\"{h}\" fill=\"white\"/>");
+    // Axes and grid.
+    for i in 0..=6 {
+        let cd = cd_max * f64::from(i) / 6.0;
+        let x = sx(cd);
+        let _ = writeln!(
+            s,
+            "<line x1=\"{x:.2}\" y1=\"{:.2}\" x2=\"{x:.2}\" y2=\"{:.2}\" stroke=\"#ddd\"/><text x=\"{x:.2}\" y=\"{:.2}\" text-anchor=\"middle\">{cd:.2}</text>",
+            sy(cl_max),
+            sy(cl_min),
+            sy(cl_min) + 16.0
+        );
+    }
+    for i in 0..=6 {
+        let cl = cl_min + (cl_max - cl_min) * f64::from(i) / 6.0;
+        let y = sy(cl);
+        let _ = writeln!(
+            s,
+            "<line x1=\"{:.2}\" y1=\"{y:.2}\" x2=\"{:.2}\" y2=\"{y:.2}\" stroke=\"#ddd\"/><text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"end\">{cl:.1}</text>",
+            sx(0.0),
+            sx(cd_max),
+            sx(0.0) - 6.0,
+            y + 4.0
+        );
+    }
+    let _ = writeln!(
+        s,
+        "<text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"middle\">CD (profile drag)</text>",
+        sx(cd_max / 2.0),
+        h - 12.0
+    );
+    let _ = writeln!(
+        s,
+        "<text x=\"16\" y=\"{:.2}\" text-anchor=\"middle\" transform=\"rotate(-90 16 {:.2})\">CL (section lift)</text>",
+        sy(0.5),
+        sy(0.5)
+    );
+    for (k, (p, c)) in polars.iter().zip(&curves).enumerate() {
+        let color = COLORS[k % COLORS.len()];
+        let pts: Vec<String> = c
+            .iter()
+            .filter(|(cd, cl)| *cd <= cd_max && (cl_min..=cl_max).contains(cl))
+            .map(|&(cd, cl)| format!("{:.3},{:.3}", sx(cd), sy(cl)))
+            .collect();
+        // Dashed after the first, so identical polars stay visible.
+        let dash = if k == 0 {
+            ""
+        } else {
+            " stroke-dasharray=\"8 5\""
+        };
+        let _ = writeln!(
+            s,
+            "<polyline data-polar=\"{k}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"2\"{dash} points=\"{}\"/>",
+            pts.join(" ")
+        );
+        for j in 0..3 {
+            let (cl, cd) = (p.polar[2 * j], p.polar[2 * j + 1]);
+            let _ = writeln!(
+                s,
+                "<circle cx=\"{:.3}\" cy=\"{:.3}\" r=\"4\" fill=\"{color}\"/>",
+                sx(cd),
+                sy(cl)
+            );
+        }
+        // Legend in the empty area right of the curves' nose.
+        let ly = sy(0.85) + 18.0 * k as f64;
+        let _ = writeln!(
+            s,
+            "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"14\" height=\"4\" fill=\"{color}\"/><text x=\"{:.2}\" y=\"{:.2}\">{}</text>",
+            sx(0.052),
+            ly - 4.0,
+            sx(0.052) + 20.0,
+            ly + 1.0,
+            p.label
+        );
+    }
+    s.push_str("</svg>\n");
+    s
+}
+
+/// Where the CDCL plot is committed.
+pub fn cdcl_svg_path() -> PathBuf {
+    ravl_testdata::workspace_root()
+        .join("docs")
+        .join("theory")
+        .join("cdcl-polars.svg")
+}

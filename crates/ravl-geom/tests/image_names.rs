@@ -1,5 +1,5 @@
 //! T260: the names SDUPL gives `YDUPLICATE` image surfaces. Every image
-//! surface the probe `strips_input` prints (84 on the samples and scenario
+//! surface the probe `strips_input` prints (95 on the samples and scenario
 //! files, `SURF n -1 ...` lines) is named `image_surface_name` of the
 //! surface printed before it; and on the `image-names` scenario files (names
 //! that fit, lose part or all of the suffix, inner and trailing blanks, a
@@ -42,7 +42,7 @@ fn every_probe_image_name_matches_avl() {
             images += 1;
         }
     }
-    assert_eq!(images, 84);
+    assert_eq!(images, 95);
 }
 
 #[test]

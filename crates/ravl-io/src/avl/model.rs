@@ -273,9 +273,10 @@ pub struct Body {
     pub translate: [f64; 3],
     /// `ANGLE` in degrees. AVL accepts it for bodies but does not use it.
     pub angle_deg: f64,
-    /// `BFILE`: body shape file; the last one counts. If AVL can't read the file,
-    /// it drops the whole body (handled when the geometry is built).
-    pub file: Option<BodyFile>,
+    /// Every `BFILE` line with a usable file name, in file order. The last one
+    /// gives the shape ([`Body::file`]), but AVL drops the whole body as soon as
+    /// any of them can't be used (see [`crate::avl::body_shapes`]).
+    pub files: Vec<BodyFile>,
     /// `BSEC` lines. AVL 3.52 reads them but does not use them.
     pub sections: Vec<BodySection>,
 }
@@ -291,9 +292,14 @@ impl Body {
             scale: [1.0; 3],
             translate: [0.0; 3],
             angle_deg: 0.0,
-            file: None,
+            files: Vec::new(),
             sections: Vec::new(),
         }
+    }
+
+    /// The `BFILE` that gives the body's shape: the last one.
+    pub fn file(&self) -> Option<&BodyFile> {
+        self.files.last()
     }
 }
 
@@ -304,6 +310,8 @@ pub struct BodyFile {
     pub path: String,
     /// Optional `X1 X2` range after the keyword, as written.
     pub x_range: Option<[f64; 2]>,
+    /// Line number (from 1) of the line holding the file name.
+    pub line: usize,
 }
 
 /// A `BSEC` line: `Xc Yc Zc Rady [Radz]` (Radz defaults to Rady).

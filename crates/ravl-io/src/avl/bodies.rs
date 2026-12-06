@@ -1,0 +1,155 @@
+//! Which bodies AVL 3.52 keeps once their `BFILE` shape files are read.
+//!
+//! In AVL's `INPUT`, a `BFILE` line reads its file with `READBL` and then
+//! checks the point count `NB`. With 2 points or fewer, AVL prints
+//! "Error reading body from ..." and drops the whole body (`NBODY - 1`,
+//! `IBODY = 0`). The body is gone: later lines of its block are misplaced, so
+//! a second `BFILE` can't bring it back, and an earlier good `BFILE` doesn't
+//! save it either.
+//!
+//! When the file can't be opened or a coordinate can't be read, `READBL`
+//! leaves `NB` as it was, so AVL tests the point count of whatever it read
+//! before: the last airfoil or body file, or an inline `AIRFOIL`, or nothing
+//! (then a leftover stack value). If that count is above 2, AVL keeps the body
+//! and builds it from the points still in its buffer, which belong to an
+//! earlier file. RAVL drops the body in these cases too, deliberately: the
+//! shape AVL builds is not the one the file asked for. The scenario files in
+//! `tests/data/avl-quirks/bfile/` record both behaviours.
+//!
+//! A body with no usable `BFILE` line (none at all, or only lines with bad
+//! quotes) is still built by AVL, with zero length, and the run's forces come
+//! out NaN. RAVL keeps such a body as [`BodyShape::Missing`] so the body list
+//! matches AVL's; building geometry from it is up to the caller.
+
+use std::path::Path;
+
+use super::model::AvlFile;
+use crate::Warning;
+use crate::coords::{CoordinateFile, read_body_shape};
+
+/// What AVL 3.52 makes of one body of a `.avl` file.
+#[derive(Debug, Clone, PartialEq)]
+pub enum BodyShape {
+    /// AVL builds the body from this shape, read from the last `BFILE` file.
+    Shape(CoordinateFile),
+    /// The body has no usable `BFILE` line. AVL builds it anyway, with zero
+    /// length (its forces come out NaN).
+    Missing,
+    /// AVL drops the body. The warning names the `BFILE` line and the reason.
+    Dropped(Warning),
+}
+
+impl BodyShape {
+    /// Whether AVL keeps the body (it counts in `NBODY`).
+    pub fn is_kept(&self) -> bool {
+        !matches!(self, BodyShape::Dropped(_))
+    }
+}
+
+/// Read every body's `BFILE` files and decide, as AVL 3.52 does, which bodies
+/// are kept. `read` returns a file's text, or an error message if it can't be
+/// read; names are passed exactly as written in the `.avl` file.
+///
+/// The result has one entry per body of `file`, in order.
+// Ported from AVL 3.52 ainput.f: INPUT (BFILE: CALL READBL; IF(NB.LE.2) NBODY = NBODY - 1)
+pub fn body_shapes(
+    file: &AvlFile,
+    mut read: impl FnMut(&str) -> Result<String, String>,
+) -> Vec<BodyShape> {
+    file.bodies
+        .iter()
+        .map(|body| {
+            let mut shape = BodyShape::Missing;
+            for f in &body.files {
+                let problem = match read(&f.path) {
+                    Err(e) => format!("can't read {}: {e}", f.path),
+                    Ok(text) => match read_body_shape(&text) {
+                        Ok(c) => {
+                            shape = BodyShape::Shape(c);
+                            continue;
+                        }
+                        Err(e) => format!("{}: {e}", f.path),
+                    },
+                };
+                return BodyShape::Dropped(Warning {
+                    line: f.line,
+                    message: format!(
+                        "body \"{}\" dropped, as AVL 3.52 drops it: {problem}",
+                        body.name
+                    ),
+                });
+            }
+            shape
+        })
+        .collect()
+}
+
+/// [`body_shapes`] reading the files from disk, relative to `dir` (the folder
+/// of the `.avl` file) unless a name is absolute.
+pub fn read_body_shapes(file: &AvlFile, dir: &Path) -> Vec<BodyShape> {
+    body_shapes(file, |name| {
+        std::fs::read_to_string(dir.join(name)).map_err(|e| e.to_string())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::avl::parse_avl;
+
+    const HEAD: &str = "T\n0\n0 0 0\n1 1 1\n0 0 0\n";
+    const POD: &str = "Pod\n4 0\n2 0.3\n0 0\n2 -0.3\n4 0\n";
+
+    fn shapes(bodies: &str) -> Vec<BodyShape> {
+        let f = parse_avl(&format!("{HEAD}{bodies}")).unwrap();
+        body_shapes(&f, |name| match name {
+            "pod.dat" => Ok(POD.to_string()),
+            "two.dat" => Ok("Two\n1 0\n0 0\n".to_string()),
+            _ => Err("not found".to_string()),
+        })
+    }
+
+    #[test]
+    fn keeps_good_and_drops_bad_bodies() {
+        let s = shapes(
+            "BODY\nA\n4 1\nBFILE\npod.dat\nBODY\nB\n4 1\nBFILE\ntwo.dat\n\
+             BODY\nC\n4 1\nBFILE\nnone.dat\nBODY\nD\n4 1\n",
+        );
+        assert_eq!(s.len(), 4);
+        match &s[0] {
+            BodyShape::Shape(c) => assert_eq!(c.points.len(), 5),
+            other => panic!("{other:?}"),
+        }
+        let BodyShape::Dropped(w) = &s[1] else {
+            panic!("{:?}", s[1])
+        };
+        assert_eq!(w.line, 15);
+        assert_eq!(
+            w.message,
+            "body \"B\" dropped, as AVL 3.52 drops it: two.dat: \
+             line 3, column 1: a body shape needs more than 2 points, found 2"
+        );
+        let BodyShape::Dropped(w) = &s[2] else {
+            panic!("{:?}", s[2])
+        };
+        assert_eq!(w.line, 20);
+        assert_eq!(
+            w.message,
+            "body \"C\" dropped, as AVL 3.52 drops it: can't read none.dat: not found"
+        );
+        assert_eq!(s[3], BodyShape::Missing);
+        let kept: Vec<bool> = s.iter().map(BodyShape::is_kept).collect();
+        assert_eq!(kept, [true, false, false, true]);
+    }
+
+    #[test]
+    fn any_bad_bfile_drops_the_body() {
+        for order in ["two.dat\nBFILE\npod.dat", "pod.dat\nBFILE\ntwo.dat"] {
+            let s = shapes(&format!("BODY\nA\n4 1\nBFILE\n{order}\n"));
+            assert!(!s[0].is_kept(), "{order}");
+        }
+        // Bad quotes: AVL skips the line, the body keeps its shape.
+        let s = shapes("BODY\nA\n4 1\nBFILE\npod.dat\nBFILE\n\"x.dat\n");
+        assert!(matches!(&s[0], BodyShape::Shape(_)));
+    }
+}

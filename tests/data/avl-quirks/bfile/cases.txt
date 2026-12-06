@@ -1,0 +1,27 @@
+# name: what the body files are
+b01_good: a good body file
+b02_missing_first: missing file, nothing read before
+b03_missing_after_afile: missing file after a 41-point AFILE
+b04_missing_after_airfoil2: missing file after a 2-point inline AIRFOIL
+b05_one_point: body file with 1 point
+b06_two_points: body file with 2 points
+b07_three_points: body file with 3 points
+b08_read_error_first: read error in the points, nothing read before
+b09_read_error_after_afile: read error in the points after a 41-point AFILE
+b10_first_of_two_bad: first of two bodies has a 1-point file
+b11_second_of_two_bad: second of two bodies has a 2-point file
+b12_bad_then_good: a 1-point BFILE, then a good BFILE in the same body
+b13_good_then_bad: a good BFILE, then a 1-point BFILE in the same body
+b14_good_then_good: two good BFILEs in one body: the last counts
+b15_bad_then_yduplicate: YDUPLICATE after a 1-point BFILE
+b16_yduplicate_then_bad: YDUPLICATE, then a 1-point BFILE
+b17_sep999: body file ending with a 999 line
+b18_no_name: plain body file without a name line
+b19_missing_after_good_body: missing file in a second body after a good one
+b20_middle_of_three_bad: middle one of three bodies has a 2-point file
+b21_quoted_name: quoted file name
+b22_two_bad_bodies: both bodies bad
+b23_no_bfile: a body with no BFILE
+b24_no_bfile_after_good_body: a second body with no BFILE after a good one
+b25_bad_quotes: BFILE name with an unclosed quote
+b26_yduplicate_good: YDUPLICATE, then a good BFILE (AVL adds an image body)

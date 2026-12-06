@@ -149,24 +149,44 @@ impl<'a> Line<'a> {
     }
 }
 
-/// Iterate over the significant lines of `src`, numbering lines from 1.
+/// Length of AVL's `LINE` buffer in `INPUT` (`CHARACTER*256`): `RDLINE`
+/// keeps only this many characters of a line.
+pub const LINE_LENGTH: usize = 256;
+
+/// Iterate over the significant lines of `src`, numbering lines from 1,
+/// exactly as AVL's `RDLINE` returns them:
+///
+/// - only the first [`LINE_LENGTH`] characters of a line are read;
+/// - a line whose first character is `!` or `#` is a comment;
+/// - a line of blanks only is skipped (a tab is not a blank here);
+/// - leading and trailing blanks are stripped (`STRIP`), tabs are kept;
+/// - a `!` after the first remaining character ends the text, and blanks
+///   before it are kept (`NLINE = KEXL-1`).
+///
+/// [`Line::text`] is AVL's `LINE(1:NLINE)`. AVL counts bytes; RAVL counts
+/// characters, which is the same for ASCII files.
 // Ported from AVL 3.52 ainput.f: RDLINE
 pub fn significant_lines(src: &str) -> impl Iterator<Item = Line<'_>> {
     src.lines().enumerate().filter_map(|(i, raw)| {
-        if raw.starts_with(['!', '#']) || raw.trim().is_empty() {
+        let line = raw
+            .char_indices()
+            .nth(LINE_LENGTH)
+            .map_or(raw, |(b, _)| &raw[..b]);
+        if line.starts_with(['!', '#']) || line.bytes().all(|b| b == b' ') {
             return None;
         }
-        let stripped = raw.trim_start();
-        let lead = raw.len() - stripped.len();
+        let stripped = line.trim_start_matches(' ');
+        let lead = line.len() - stripped.len();
+        let body = stripped.trim_end_matches(' ');
         // An inline '!' ends the line, unless it is the first character (KEXL > 1 in AVL).
-        let body = match stripped.find('!') {
-            Some(k) if k > 0 => &stripped[..k],
-            _ => stripped,
+        let text = match body.find('!') {
+            Some(k) if k > 0 => &body[..k],
+            _ => body,
         };
         Some(Line {
             number: i + 1,
-            text: body.trim_end(),
-            column: raw[..lead].chars().count() + 1,
+            text,
+            column: lead + 1,
         })
     })
 }
@@ -227,13 +247,18 @@ mod tests {
     }
 
     #[test]
-    fn skips_blank_lines() {
-        assert_eq!(lines("\n   \n\t\nA\n"), [(4, "A", 1)]);
+    fn skips_blank_lines_but_not_tab_lines() {
+        // RDLINE's LINE.EQ.' ' is false for a tab: AVL returns the tab line
+        // (and later ignores it as an unknown keyword). Checked by the probe.
+        assert_eq!(lines("\n   \n\t\nA\n"), [(3, "\t", 1), (4, "A", 1)]);
     }
 
     #[test]
     fn strips_leading_blanks_and_inline_comment() {
-        assert_eq!(lines("   0.5  1.0 ! Mach\n"), [(1, "0.5  1.0", 4)]);
+        // NLINE = KEXL-1: the blanks before the '!' stay (checked by the probe).
+        assert_eq!(lines("   0.5  1.0 ! Mach\n"), [(1, "0.5  1.0 ", 4)]);
+        assert_eq!(lines("   0.5  1.0   \n"), [(1, "0.5  1.0", 4)]);
+        assert_eq!(lines(" \t0.5\t\n"), [(1, "\t0.5\t", 2)]);
     }
 
     #[test]

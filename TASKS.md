@@ -13,7 +13,7 @@ How to use this list:
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
 1. T165 exact airfoil coordinate reader (S)
-2. T160 RDLINE probe, T161 and T162 no-panic parsers (S)
+2. T161 and T162 no-panic parsers (S)
 3. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
 4. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
 5. T141 porting-map test, T142 probe inventory test, T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
@@ -84,7 +84,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T152 | [auto] | S | Read the single-line keyword values that AVL reads with `READ(LINE,*)` (NOWAKE-style flags excluded: `NVB BSPACE`, `YDUPL`, `COMPONENT`, `SCALE`, `TRANSLATE`, `ANGLE`, `CLAF`, `CDCL`, `DESIGN` index) with the T150 reader | T150 | Every sample parses unchanged; exact error for each keyword with a bad value line | done (2026-12-06, `task/T152-keyword-read`; BODY, YDUPLICATE, COMPONENT, SCALE, TRANSLATE, ANGLE, CDCL, NACA, CLAF value lines via Line::read; exact errors per keyword) |
 | T157 | [auto] | S | Retire the looser number readers: move the last users of `parse_numbers` / `first_numbers` (the `.mass` unit values) onto the exact `READ` port where AVL uses `READ`, then remove or make private what is unused | T152 | Every sample and mass file parses unchanged; no public loose reader left without a documented reason | done (2026-12-06, `task/T157-loose-readers`; parse_numbers, Line::numbers, Line::first_numbers removed; .mass parameter values read with the exact READ port (400-line probe); fixed ';' null rule in list_read; fortran_number kept public for coords until T165) |
 | T165 | [auto] | S | Airfoil coordinate files (`AFILE`) read with the exact ports: the name line, the optional `GETFLT` range line and the `READ(LU,*) XBT, YBT` pairs (a list-directed READ that may span lines); then make `lexer::fortran_number` private | T157 | Every sample airfoil file reads unchanged; a probe of AVL's `READ(LU,*)` on 100+ generated files (pairs split over lines, nulls, `/`, bad values) matches exactly | todo |
-| T160 | [auto] | S | RDLINE probe: a Fortran driver runs AVL's `RDLINE` (comment lines, blank lines, leading blanks, tabs, `!` after the first column) over a generated file of 300+ lines, and `significant_lines` must return the same lines, numbers and text | T051 | Every line matches the probe exactly | todo |
+| T160 | [auto] | S | RDLINE probe: a Fortran driver runs AVL's `RDLINE` (comment lines, blank lines, leading blanks, tabs, `!` after the first column) over a generated file of 300+ lines, and `significant_lines` must return the same lines, numbers and text | T051 | Every line matches the probe exactly | done (2026-12-06, `task/T160-rdline-probe`; probe rdline.f (verbatim RDLINE) on 378 generated lines; significant_lines now exact: 256 columns, tab lines kept, blanks before inline ! kept; names/title trim trailing blanks) |
 | T161 | [auto] | S | `parse_avl` never panics: property tests on random text and on samples with random lines deleted, duplicated or mutated | T023 | 5,000 cases without a panic; every error has a line number inside the file | todo |
 | T162 | [auto] | S | The `.mass` parser never panics: the same kind of property tests as T161 | T026 | 5,000 cases without a panic; every error has a line number inside the file | todo |
 

@@ -34,7 +34,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
 | `INPUT` | subroutine | 21 | `ravl_io::avl::parse_avl` | in progress | header, CORE, SURFACE, SECTION, NACA/AIRFOIL/AFILE, CLAF, CDCL, CONTROL, DESIGN, BODY done (T016–T022); NACA section geometry (lines 676–720) in `ravl_geom::naca::naca4` (T034), with AVL's camber-height quirk ahead of p |
-| `RDLINE` | subroutine | 1260 | `ravl_io::lexer::significant_lines` | ported | |
+| `RDLINE` | subroutine | 1260 | `ravl_io::lexer::significant_lines` | ported | exact (256 columns, tabs are not blanks, blanks before an inline `!` kept), checked on 378 probe lines (T160) |
 | `TOUPER` | subroutine | 1298 | `ravl_io::lexer::keyword` | ported | with `KEYWD = LINE(1:4)` |
 
 ### `airutil.f`: Airfoil utilities (camber line extraction)

@@ -2,6 +2,7 @@
 
 pub mod aic;
 pub mod body;
+pub mod body_setup;
 pub mod cdcl;
 pub mod freestream;
 pub mod influence;
@@ -16,6 +17,7 @@ pub use body::{
     BodyLine, SegmentStrength, SourceDoubletVelocity, UNIT_COMPONENTS, srdset, srdset_after,
     srdset_layout, srdvelc, vsrd, vsrd_par,
 };
+pub use body_setup::{BodyVelocities, body_lines, body_velocities, source_core};
 pub use cdcl::{PolarOrderError, cdcl};
 pub use freestream::{Freestream, vinfab};
 pub use influence::{CoreSize, FieldPoint, Horseshoe, ImagePlanes, vvor, vvor_par};

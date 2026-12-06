@@ -193,3 +193,102 @@ fn symmetry_planes_with_images_like_avl() {
         .count();
     assert_eq!(n, LOADED.len() + 1);
 }
+
+/// T285: RAVL's notes on images that coincide with their surface or body,
+/// and on geometry below a ground plane (AVL loads these silently): exactly
+/// these notes on exactly these files, none on any other sample or
+/// scenario file.
+#[test]
+fn coincident_image_and_ground_notes() {
+    let root = workspace_root();
+    let mut files = Vec::new();
+    for dir in [
+        root.join("reference/avl-3.52/runs"),
+        root.join("tests/data/avl-quirks"),
+    ] {
+        let mut stack = vec![dir];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.extension().is_some_and(|x| x == "avl") {
+                    files.push(p);
+                }
+            }
+        }
+    }
+    files.sort();
+    assert_eq!(files.len(), 621);
+    let kinds = [
+        "lies on its YDUPLICATE plane",
+        "reaches below the ground plane",
+    ];
+    let mut got = Vec::new();
+    for p in &files {
+        let dir = p.parent().unwrap();
+        let Ok(f) = load_avl_bytes(&std::fs::read(p).unwrap(), dir) else {
+            continue;
+        };
+        for w in &f.warnings {
+            if kinds.iter().any(|k| w.message.contains(k)) {
+                let name = format!(
+                    "{}/{}",
+                    dir.file_name().unwrap().to_str().unwrap(),
+                    p.file_name().unwrap().to_str().unwrap()
+                );
+                got.push((name, w.line, w.message.clone()));
+            }
+        }
+    }
+    let on = |what: &str, name: &str, y: &str, tail: &str| {
+        format!(
+            "{what} '{name}' lies on its YDUPLICATE plane y = {y}: AVL 3.52 builds its image in \
+             the same place, so the file has two coincident {tail}"
+        )
+    };
+    let below = |what: &str, name: &str, z: &str| {
+        format!(
+            "{what} '{name}' reaches below the ground plane z = {z} (iZsym 1): AVL 3.52 builds \
+             it there, overlapping its own ground image"
+        )
+    };
+    let want = vec![
+        (
+            "bfile/b28_on_plane_then_surface.avl".to_string(),
+            15,
+            on("body", "Pod", "0", "bodies"),
+        ),
+        (
+            "sym-images/z04_fin_on_ydup_plane.avl".to_string(),
+            15,
+            on(
+                "surface",
+                "Fin",
+                "0",
+                "surfaces (a surface on that plane needs no YDUPLICATE)",
+            ),
+        ),
+        (
+            "sym-images/z08_wing_below_ground.avl".to_string(),
+            8,
+            below("surface", "Wing", "0.5"),
+        ),
+        (
+            "sym-images/z09_body_on_ydup_plane.avl".to_string(),
+            15,
+            on("body", "Pod", "0.5", "bodies"),
+        ),
+        (
+            "sym-images/z15_body_ydup0_translate_tiny.avl".to_string(),
+            15,
+            on("body", "Pod", "0", "bodies"),
+        ),
+        (
+            "sym-images/z15_body_ydup0_translate_tiny.avl".to_string(),
+            15,
+            below("body", "Pod", "-0.2"),
+        ),
+    ];
+    assert_eq!(got, want);
+}

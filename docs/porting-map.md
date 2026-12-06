@@ -210,7 +210,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `AVL` | program | 21 | | todo |  |
+| `AVL` | program | 21 | `ravl_io::case::load`, `ravl_io::case::companion_path` | partial | Start-up file loading (T060): INPUT, then the `.mass` and `.run` files named from the `.avl` file (`KDOT = INDEX(FILDEF,'.')`, applied to the file name only), MASGET/RUNGET open and read errors leave AVL's defaults; the menu loop comes with the session |
 | `PLINIT` | subroutine | 448 | | todo |  |
 | `PLPARS` | subroutine | 554 | | todo |  |
 | `DEFINI` | subroutine | 666 | | todo |  |

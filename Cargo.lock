@@ -25,3 +25,7 @@ version = "0.0.1"
 [[package]]
 name = "ravl-io"
 version = "0.0.1"
+
+[[package]]
+name = "ravl-testdata"
+version = "0.0.1"

@@ -347,7 +347,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T117 | [auto] | S | Release workflow: build Windows, macOS and Linux binaries on a version tag and attach them to a GitHub Release | T005 | Workflow passes on a test tag in a dry run | todo |
 | T132 | [auto] | S | Shell completions and a man page for `ravl` (`clap_complete`, `clap_mangen`), built by a `cargo xtask`-style binary | T111 | Generated files for bash, zsh, fish and PowerShell are non-empty and list every subcommand; man page snapshot test | todo |
 | T156 | [auto] | S | `ravl --version`: RAVL version, the AVL version it ports (3.52) and the GPL-3.0 line | T111 | Exact output test | todo |
-| T163 | [auto] | S | `ravl check <file.avl>`: parse the file and print warnings and errors with line numbers; exit code 0 or 1 | T111 | Exact output and exit code for a clean sample, a file with warnings and a broken file | todo |
+| T163 | [auto] | S | `ravl check <file.avl>`: parse the file and print warnings and errors with line numbers; exit code 0 or 1 | T111 | Exact output and exit code for a clean sample, a file with warnings and a broken file | done 2026-12-06 (`task/T163-check-exit-codes`, nothing new to write): T190 prints warnings and errors with line numbers; exact output and exit code are pinned by T112's `check_snapshots.rs` (clean `plane`/`supra`, exit 0; `sample` with a warning, exit 0) and T611's `error_snapshots.rs` (5 broken files: exit 1, empty stdout, whole stderr) |
 
 ## Phase 7: GUI to v1.0
 

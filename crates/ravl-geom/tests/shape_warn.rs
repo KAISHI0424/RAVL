@@ -99,11 +99,13 @@ fn every_scenario_matches_avls_log() {
                 };
                 assert!(w.message.starts_with(kind), "{name}: {w:?}");
             }
-            // Only shape warnings: these files are otherwise clean.
+            // Only shape warnings and T232's zero-volume ones: these files
+            // are otherwise clean.
             assert!(
                 f.warnings
                     .iter()
-                    .all(|w| w.message.contains("AVL 3.52 prints")),
+                    .all(|w| w.message.contains("AVL 3.52 prints")
+                        || w.message.contains("has zero volume as AVL builds it")),
                 "{name}: {:?}",
                 f.warnings
             );
@@ -483,5 +485,72 @@ proptest! {
         let n = x.len();
         let expect = x[0] != x[n - 1] && n > 2;
         prop_assert_eq!(akima_hangs(&x, f64::NAN), expect);
+    }
+}
+
+/// T232: a body with a flat shape (a straight line, or one whose leading
+/// edge AVL can't find) comes out with zero volume, and AVL gives it no
+/// forces. RAVL's length, area and volume equal AVL's `FB` rows (printed to
+/// 6 decimals) on every body scenario, and the warning comes exactly on the
+/// zero-volume ones, on the line of the last `BFILE` file name.
+#[test]
+fn zero_volume_bodies_match_avls_body_rows() {
+    let log = std::fs::read_to_string(dir().with_file_name("shape-warn-fb.txt")).unwrap();
+    let mut flat = 0;
+    let mut rows = 0;
+    for line in log.lines().filter(|l| !l.starts_with('#')) {
+        let v: Vec<&str> = line.trim_end_matches('\r').split(' ').collect();
+        let name = v[0];
+        let num = |k: usize| v[k].parse::<f64>().unwrap();
+        let (length, area, volume) = (num(2), num(3), num(4));
+        let bytes = std::fs::read(dir().join(format!("{name}.avl"))).unwrap();
+        let f = load_avl_bytes(&bytes, &dir()).unwrap();
+        let shapes = ravl_io::avl::read_body_shapes(&f, &dir());
+        let layout = ravl_geom::input::body_layout(&f, &shapes).unwrap();
+        let b = &layout.bodies[0];
+        let printed = |x: f64| format!("{x:.6}").replace("-0.000000", "0.000000");
+        assert_eq!(printed(b.length), printed(length), "{name}");
+        assert_eq!(printed(b.surface_area), printed(area), "{name}");
+        assert_eq!(printed(b.volume), printed(volume), "{name}");
+        // AVL's forces: all zero exactly when the volume is zero.
+        let forces_zero = (5..=10).all(|k| num(k) == 0.0);
+        assert_eq!(forces_zero, b.volume == 0.0, "{name}");
+        let warned: Vec<&ravl_io::Warning> = f
+            .warnings
+            .iter()
+            .filter(|w| w.message.contains("zero volume"))
+            .collect();
+        if b.volume == 0.0 {
+            flat += 1;
+            let bfile = f.bodies[0].files.last().unwrap().line;
+            assert_eq!(warned.len(), 1, "{name}");
+            assert_eq!(warned[0].line, bfile, "{name}");
+            assert_eq!(
+                warned[0].message,
+                format!(
+                    "body 'Fuse' has zero volume as AVL builds it (length {}): its shape has no \
+                     thickness, so AVL 3.52 gives it no forces",
+                    b.length
+                )
+            );
+        } else {
+            assert!(warned.is_empty(), "{name}: {warned:?}");
+        }
+        rows += 1;
+    }
+    assert_eq!((rows, flat), (6, 3));
+}
+
+/// No body of a sample has zero volume, so no sample gets the warning.
+#[test]
+fn no_sample_body_is_flat() {
+    let runs = sample_path("");
+    for case in sample_cases() {
+        let bytes = std::fs::read(runs.join(format!("{case}.avl"))).unwrap();
+        let f = load_avl_bytes(&bytes, &runs).unwrap();
+        assert!(
+            !f.warnings.iter().any(|w| w.message.contains("zero volume")),
+            "{case}"
+        );
     }
 }

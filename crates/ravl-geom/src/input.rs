@@ -99,7 +99,7 @@ pub fn body_layout(file: &AvlFile, shapes: &[BodyShape]) -> Result<BodyLayout, B
         .filter(|((_, s), _)| s.is_kept())
         .map(|((b, _), t)| BodySpec {
             name: &b.name,
-            n_body: usize::try_from(b.n_body).unwrap_or(0),
+            n_body: b.n_body,
             b_space: b.b_space,
             scale: b.scale,
             translate: b.translate,
@@ -284,8 +284,10 @@ fn stations(kind: ShapeKind) -> usize {
 /// surface area gets [`zero_volume_warnings`]' or [`negative_area_warnings`]'
 /// warning; each section interval left without strips gets
 /// [`empty_interval_warnings`]' warning, and each body without a shape
-/// [`shapeless_body_warnings`]'. AVL's 500-strip arrays are checked as each
-/// surface is built ([`NSMAX`]).
+/// [`shapeless_body_warnings`]', and each section whose thickness nodes
+/// take an earlier surface's leftover outline
+/// [`thickness_leftover_warnings`]'. AVL's 500-strip arrays are checked as
+/// each surface is built ([`NSMAX`]).
 pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, LexError> {
     let mut strips = StripCount::default();
     let mut variables = Variables::default();
@@ -310,6 +312,10 @@ pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, Le
     body_warnings.extend(negative_area_warnings(&file, &shapes, &layout));
     body_warnings.extend(empty_interval_warnings(&file));
     body_warnings.extend(shapeless_body_warnings(&file, &shapes));
+    body_warnings.extend(empty_body_warnings(&file));
+    body_warnings.extend(thickness_leftover_warnings(&file, dir));
+    body_warnings.extend(symmetry_warnings(&file, &shapes, &layout));
+    body_warnings.extend(iconx_warnings(&file));
     body_warnings.extend(strips.warning);
     body_warnings.extend(strips.vortex_warning);
     body_warnings.extend(strips.surface_warning);
@@ -411,11 +417,10 @@ impl LoadSummary {
 /// section and line, as AVL's INPUT assigns them (`ICONTD`): a name already
 /// declared gets its number, a new one the next (capped at the last of
 /// [`NDMAX`] slots, as AVL's `MIN(NCONTROL, NDMAX)`). A name that fills
-/// AVL's 16 characters never matches (see
-/// [`ravl_io::avl::AvlFile::control_names`]).
+/// AVL's 16 bytes never matches (see [`ravl_io::avl::Control::matches`]).
 // Ported from AVL 3.52 ainput.f: INPUT (CONTROL name lookup: ICONTD)
 pub fn control_numbers(file: &ravl_io::avl::AvlFile) -> Vec<Vec<Vec<usize>>> {
-    let mut names: Vec<&str> = Vec::new();
+    let mut names: Vec<&ravl_io::avl::Control> = Vec::new();
     let mut n_controls = 0usize;
     let mut out = Vec::new();
     for s in &file.surfaces {
@@ -423,16 +428,14 @@ pub fn control_numbers(file: &ravl_io::avl::AvlFile) -> Vec<Vec<Vec<usize>>> {
         for sec in &s.sections {
             let mut nums = Vec::new();
             for c in &sec.controls {
-                let known = names.iter().take(n_controls).position(|k| {
-                    k.chars().count() < ravl_io::avl::VARIABLE_NAME_LENGTH && *k == c.name
-                });
+                let known = names.iter().take(n_controls).position(|k| k.matches(c));
                 let n = known.unwrap_or_else(|| {
                     n_controls += 1;
                     let slot = n_controls.min(NDMAX);
                     if slot > names.len() {
-                        names.push(&c.name);
+                        names.push(c);
                     } else {
-                        names[slot - 1] = &c.name;
+                        names[slot - 1] = c;
                     }
                     slot - 1
                 });
@@ -443,6 +446,122 @@ pub fn control_numbers(file: &ravl_io::avl::AvlFile) -> Vec<Vec<Vec<usize>>> {
         out.push(secs);
     }
     out
+}
+
+/// Most `CONTROL` lines, and most `DESIGN` lines, AVL keeps for one
+/// section (`ICONX` in `ainput.f`).
+pub const ICONX: usize = 20;
+
+/// One `CONTROL` or `DESIGN` line as MAKESURF reads it from INPUT's section
+/// slots: the variable number (from 0) and the line's data.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeclSlot<T> {
+    /// The control or design variable number (`ICONTD`, `IDESTD`), from 0.
+    pub number: usize,
+    /// The line whose data the slot holds (`GAIND`, `XHINGED`, `VHINGED`,
+    /// `REFLD`; or `GAING`).
+    pub line: T,
+}
+
+/// The `CONTROL` lines of each section as MAKESURF reads them, per surface
+/// and section: one entry per line of the section (`ISCON = 1..NSCON`),
+/// `None` for a slot AVL never wrote (its `ICONTD` is 0, which matches no
+/// variable).
+///
+/// INPUT keeps [`ICONX`] (20) slots per section place, shared by all
+/// surfaces of the file (they start at zero; a `SECTION` resets only the
+/// line count). Lines past the 20th of a section all go to slot 20, so the
+/// last of them is the one kept there (`ISCON = MIN(NSCON, ICONX)`).
+/// MAKESURF still loops over all `NSCON` lines, so with more than 20 it
+/// reads `ICONTD(21, ISEC)` and on, which is the next section place's slot
+/// 1 and on (Fortran's column order): that section's own lines, or what an
+/// earlier surface left there. RAVL copies this (T255).
+// Ported from AVL 3.52 ainput.f: INPUT (CONTROL: NSCON, ISCON = MIN(NSCON, ICONX), ICONTD) and amake.f: MAKESURF (lines 300-310: DO ISCON = 1, NSCON(ISEC))
+pub fn control_slots(
+    file: &ravl_io::avl::AvlFile,
+) -> Vec<Vec<Vec<Option<DeclSlot<ravl_io::avl::Control>>>>> {
+    section_slots(file, &control_numbers(file), |s| &s.controls)
+}
+
+/// The `DESIGN` lines of each section as MAKESURF reads them, per surface
+/// and section, with AVL's [`ICONX`] slots as for [`control_slots`]
+/// (`NSDES`, `ISDES = MIN(NSDES, ICONX)`, `IDESTD`, `GAING`).
+// Ported from AVL 3.52 ainput.f: INPUT (DESIGN: NSDES, ISDES = MIN(NSDES, ICONX), IDESTD) and amake.f: MAKESURF (lines 319-331: DO ISDES = 1, NSDES(ISEC))
+pub fn design_slots(
+    file: &ravl_io::avl::AvlFile,
+) -> Vec<Vec<Vec<Option<DeclSlot<ravl_io::avl::Design>>>>> {
+    section_slots(file, &design_numbers(file), |s| &s.designs)
+}
+
+/// A warning for each section with more than [`ICONX`] `CONTROL` lines,
+/// or more than [`ICONX`] `DESIGN` lines (at the section's line). AVL 3.52
+/// keeps the 21st and later lines in slot 20, each overwriting the one
+/// before, and MAKESURF reads the slots past 20 from the next section
+/// place ([`control_slots`]); RAVL does the same, so such a file gives
+/// AVL's numbers, but not what it says.
+// Ported from AVL 3.52 ainput.f: INPUT (ISCON = MIN(NSCON, ICONX), ISDES = MIN(NSDES, ICONX))
+pub fn iconx_warnings(file: &ravl_io::avl::AvlFile) -> Vec<Warning> {
+    let mut out = Vec::new();
+    for s in &file.surfaces {
+        for (isec, sec) in s.sections.iter().enumerate() {
+            for (n, what) in [
+                (sec.controls.len(), "CONTROL"),
+                (sec.designs.len(), "DESIGN"),
+            ] {
+                if n > ICONX {
+                    out.push(Warning {
+                        line: sec.line,
+                        message: format!(
+                            "surface '{}', section {}: {n} {what} lines, over AVL's {ICONX} per \
+                             section (ICONX); AVL 3.52 keeps only the last of lines {ICONX} to \
+                             {n} (in slot {ICONX}) and reads the data of its lines past {ICONX} \
+                             from the next section's slots, as RAVL does",
+                            s.name.trim_end(),
+                            isec + 1
+                        ),
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+type SlotTable<T> = Vec<Vec<Vec<Option<DeclSlot<T>>>>>;
+
+fn section_slots<T: Clone>(
+    file: &ravl_io::avl::AvlFile,
+    numbers: &[Vec<Vec<usize>>],
+    lines: impl Fn(&ravl_io::avl::Section) -> &Vec<T>,
+) -> SlotTable<T> {
+    let mut memory: Vec<Option<DeclSlot<T>>> = Vec::new();
+    file.surfaces
+        .iter()
+        .zip(numbers)
+        .map(|(s, nums)| {
+            for (isec, (sec, n)) in s.sections.iter().zip(nums).enumerate() {
+                for (j, (line, &number)) in lines(sec).iter().zip(n).enumerate() {
+                    let at = isec * ICONX + (j + 1).min(ICONX) - 1;
+                    if memory.len() <= at {
+                        memory.resize(at + 1, None);
+                    }
+                    memory[at] = Some(DeclSlot {
+                        number,
+                        line: line.clone(),
+                    });
+                }
+            }
+            s.sections
+                .iter()
+                .enumerate()
+                .map(|(isec, sec)| {
+                    (0..lines(sec).len())
+                        .map(|i| memory.get(isec * ICONX + i).cloned().flatten())
+                        .collect()
+                })
+                .collect()
+        })
+        .collect()
 }
 
 /// AVL's `NCONTROL` when MAKESURF and SDUPL build each surface: the control
@@ -464,15 +583,132 @@ pub fn control_counts(file: &ravl_io::avl::AvlFile) -> Vec<usize> {
         .collect()
 }
 
+/// The control variables INPUT declares, in slot order (`DNAME(1..NCONTROL)`,
+/// see [`control_numbers`]): for each slot, the `CONTROL` line that filled
+/// it last.
+pub fn declared_controls(file: &ravl_io::avl::AvlFile) -> Vec<&ravl_io::avl::Control> {
+    let mut slots: Vec<&ravl_io::avl::Control> = Vec::new();
+    let mut n_controls = 0usize;
+    for c in file
+        .surfaces
+        .iter()
+        .flat_map(|s| &s.sections)
+        .flat_map(|s| &s.controls)
+    {
+        if slots.iter().take(n_controls).any(|k| k.matches(c)) {
+            continue;
+        }
+        n_controls += 1;
+        let slot = n_controls.min(NDMAX);
+        if slot > slots.len() {
+            slots.push(c);
+        } else {
+            slots[slot - 1] = c;
+        }
+    }
+    slots
+}
+
+/// One control variable's line in AVL's variable/constraint table
+/// ([`variable_table`]), as AVL's bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ControlRow {
+    /// The variable's number `n` (`D<n>`, from 1).
+    pub number: usize,
+    /// `VARKEY` (CHARACTER*12): `D<n>`, one blank (two below 10), then the
+    /// first 8 bytes of `DNAME`; blank-padded.
+    pub key: [u8; 12],
+    /// `CONNAM` (CHARACTER*12): the first 12 bytes of `DNAME`; blank-padded.
+    pub constraint: [u8; 12],
+    /// `DNAME` (CHARACTER*16): the name as AVL stored it, without its
+    /// padding blanks (names never hold a blank).
+    pub dname: Vec<u8>,
+}
+
+/// The control lines of AVL's variable/constraint table, `D1` first
+/// (see [`variable_table`]).
+// Ported from AVL 3.52 avl.f: PARSET (VARKEY, CONNAM for controls)
+pub fn control_rows(file: &ravl_io::avl::AvlFile) -> Vec<ControlRow> {
+    fn c12(b: &[u8]) -> [u8; 12] {
+        let mut v = [b' '; 12];
+        let n = b.len().min(12);
+        v[..n].copy_from_slice(&b[..n]);
+        v
+    }
+    declared_controls(file)
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let number = i + 1;
+            // DNAME: CHARACTER*16 (a name holds no blank).
+            let dname = c.name_bytes[..c.name_bytes.len().min(16)].to_vec();
+            let mut padded = dname.clone();
+            padded.resize(16, b' ');
+            let mut key = format!("D{number}").into_bytes();
+            key.push(b' ');
+            if number < 10 {
+                key.push(b' ');
+            }
+            key.extend_from_slice(&padded[..8]);
+            ControlRow {
+                number,
+                key: c12(&key),
+                constraint: c12(&padded),
+                dname,
+            }
+        })
+        .collect()
+}
+
+/// AVL's variable/constraint table as `OPER` first prints it after `LOAD`
+/// (the default run case: each variable constrained by its own constraint,
+/// all values zero), as the bytes AVL writes: the five flight variables,
+/// then one line per control variable ([`control_rows`]). Names are AVL's
+/// bytes (`Control::name_bytes`), so a UTF-8 character cut at byte 8, 12
+/// or 16 is cut here too, as AVL prints it.
+// Ported from AVL 3.52 aoper.f: CONLST (FORMAT 1010, 1020, 1030)
+pub fn variable_table(file: &ravl_io::avl::AvlFile) -> Vec<u8> {
+    // WRITE(*,1020) VARKEY, CONNAM, CONVAL = 0 (G12.4), CHSS = '  ' (CHARACTER*4).
+    fn line(out: &mut Vec<u8>, key: &[u8], name: &[u8]) {
+        let pad = |b: &[u8]| {
+            let mut v = b.to_vec();
+            v.resize(12, b' ');
+            v
+        };
+        out.extend_from_slice(b"  ");
+        out.extend(pad(key));
+        out.extend_from_slice(b"  ->  ");
+        out.extend(pad(name));
+        out.extend_from_slice(b"=   0.000         \n");
+    }
+    let mut out = Vec::new();
+    out.extend_from_slice(b"  variable          constraint              \n");
+    out.extend_from_slice(b"  ------------      ------------------------\n");
+    for (key, name) in [
+        ("A lpha", "alpha "),
+        ("B eta", "beta  "),
+        ("R oll  rate", "pb/2V "),
+        ("P itch rate", "qc/2V "),
+        ("Y aw   rate", "rb/2V "),
+    ] {
+        line(&mut out, key.as_bytes(), name.as_bytes());
+    }
+    for row in control_rows(file) {
+        line(&mut out, &row.key, &row.constraint);
+    }
+    out.extend_from_slice(b"  ------------      ------------------------\n");
+    out
+}
+
 /// Each `DESIGN` line's design-variable number (from 0), per surface,
 /// section and line, as AVL's INPUT assigns them (`IDESTD`): a name whose
-/// length-n start matches a declared name's first n characters gets that
-/// variable's number (see [`ravl_io::avl::AvlFile::design_names`]), a new
+/// n bytes match a declared name's first n bytes gets that variable's
+/// number (see [`ravl_io::avl::Design::find_in`]), a new
 /// one the next (capped at the last of [`NGMAX`] slots, as AVL's
 /// `MIN(NDESIGN, NGMAX)`; MAKESURF refuses such files).
 // Ported from AVL 3.52 ainput.f: INPUT (DESIGN name lookup: IDESTD)
 pub fn design_numbers(file: &ravl_io::avl::AvlFile) -> Vec<Vec<Vec<usize>>> {
-    let mut names: Vec<&str> = Vec::new();
+    let mut names: Vec<&ravl_io::avl::Design> = Vec::new();
     let mut n_designs = 0usize;
     let mut out = Vec::new();
     for s in &file.surfaces {
@@ -480,18 +716,14 @@ pub fn design_numbers(file: &ravl_io::avl::AvlFile) -> Vec<Vec<Vec<usize>>> {
         for sec in &s.sections {
             let mut nums = Vec::new();
             for d in &sec.designs {
-                let n = d.name.len();
-                let known = names
-                    .iter()
-                    .take(n_designs)
-                    .position(|k| k.get(..n).map_or(*k == d.name, |p| p == d.name));
+                let known = d.find_in(&names[..n_designs.min(names.len())]);
                 let k = known.unwrap_or_else(|| {
                     n_designs += 1;
                     let slot = n_designs.min(NGMAX);
                     if slot > names.len() {
-                        names.push(&d.name);
+                        names.push(d);
                     } else {
-                        names[slot - 1] = &d.name;
+                        names[slot - 1] = d;
                     }
                     slot - 1
                 });
@@ -550,9 +782,9 @@ pub fn too_many_designs_message(n: usize) -> String {
 /// again. A slot past the limit is never matched here.
 #[derive(Debug, Default)]
 struct Variables {
-    controls: Vec<String>,
+    controls: Vec<ravl_io::avl::Control>,
     n_controls: usize,
-    designs: Vec<String>,
+    designs: Vec<ravl_io::avl::Design>,
     n_designs: usize,
 }
 
@@ -560,24 +792,26 @@ impl Variables {
     // Ported from AVL 3.52 amake.f: MAKESURF (IF(NCONTROL.GT.NDMAX) ... STOP, IF(NDESIGN.GT.NGMAX) ... STOP)
     fn add(&mut self, s: &Surface) -> Result<(), LexError> {
         for c in s.sections.iter().flat_map(|c| &c.controls) {
-            // A name filling DNAME's 16 characters never matches (see
-            // `AvlFile::control_names`).
-            let same =
-                |k: &String| k.chars().count() < ravl_io::avl::VARIABLE_NAME_LENGTH && *k == c.name;
-            Self::declare(
-                &mut self.controls,
-                &mut self.n_controls,
-                NDMAX,
-                &c.name,
-                same,
-            );
+            // A name filling DNAME's 16 bytes never matches (see
+            // `Control::matches`).
+            Self::declare(&mut self.controls, &mut self.n_controls, NDMAX, c, |k| {
+                k.matches(c)
+            });
         }
         for d in s.sections.iter().flat_map(|c| &c.designs) {
-            // A new name matches a known one's first characters (see
-            // `AvlFile::design_names`).
-            let n = d.name.len();
-            let same = |k: &String| k.get(..n).map_or(*k == d.name, |p| p == d.name);
-            Self::declare(&mut self.designs, &mut self.n_designs, NGMAX, &d.name, same);
+            // A new name matches a known one's first bytes (see
+            // `Design::find_in`).
+            let known: Vec<&ravl_io::avl::Design> =
+                self.designs.iter().take(self.n_designs).collect();
+            if d.find_in(&known).is_none() {
+                self.n_designs += 1;
+                let slot = self.n_designs.min(NGMAX);
+                if slot > self.designs.len() {
+                    self.designs.push(d.clone());
+                } else {
+                    self.designs[slot - 1] = d.clone();
+                }
+            }
         }
         let over = if self.n_controls > NDMAX {
             Some(("control", NDMAX, too_many_controls_message(self.n_controls)))
@@ -607,11 +841,11 @@ impl Variables {
 
     // Ported from AVL 3.52 ainput.f: INPUT (CONTROL and DESIGN name lookup, slot MIN(N, NDMAX/NGMAX))
     fn declare(
-        slots: &mut Vec<String>,
+        slots: &mut Vec<ravl_io::avl::Control>,
         n: &mut usize,
         limit: usize,
-        name: &str,
-        same: impl Fn(&String) -> bool,
+        name: &ravl_io::avl::Control,
+        same: impl Fn(&ravl_io::avl::Control) -> bool,
     ) {
         // DO N = 1, NCONTROL: slots past the limit are outside the array.
         if slots.iter().take(*n).any(same) {
@@ -620,9 +854,9 @@ impl Variables {
         *n += 1;
         let slot = (*n).min(limit);
         if slot > slots.len() {
-            slots.push(name.to_string());
+            slots.push(name.clone());
         } else {
-            slots[slot - 1] = name.to_string();
+            slots[slot - 1] = name.clone();
         }
     }
 }
@@ -636,6 +870,77 @@ pub const NVMAX: usize = 5000;
 /// Most surfaces AVL's arrays hold, images included (`NFMAX` in
 /// `ADIMEN.INC`).
 pub const NFMAX: usize = 100;
+
+/// How much of one of AVL 3.52's array limits a file uses (`ravl check
+/// --limits`, T257).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LimitUse {
+    /// What is counted, as `ravl check --limits` prints it.
+    pub what: &'static str,
+    /// The limit's name in AVL's `ADIMEN.INC`.
+    pub avl_name: &'static str,
+    /// The file's count, as AVL counts it.
+    pub used: usize,
+    /// The limit.
+    pub limit: usize,
+}
+
+/// The file's counts against AVL 3.52's array limits, in this order:
+/// surfaces (`NSURF`, images included) of [`NFMAX`], strips (`NSTRIP`) of
+/// [`NSMAX`], vortices (`NVOR`) of [`NVMAX`], bodies (`NBODY`, images
+/// included) of `NBMAX`, body source-line nodes (`NLNODE`, each image's
+/// stray node included) of `NLMAX`, control variables (`NCONTROL`) of
+/// [`NDMAX`] and design variables (`NDESIGN`) of [`NGMAX`]. `dir` is the
+/// file's folder (for its body shape files). A file that loads can be over
+/// a limit where AVL 3.52 does not check it (the last surface's strips and
+/// vortices, a 101st surface, a 21st body, an image's stray node): AVL then
+/// writes past its arrays, and `ravl check` warns. `None` for a surface AVL
+/// stops on (not met by a file that loads).
+pub fn limit_uses(file: &AvlFile, dir: &std::path::Path) -> Option<Vec<LimitUse>> {
+    let summary = LoadSummary::of(file).ok()?;
+    let shapes = ravl_io::avl::read_body_shapes(file, dir);
+    let nodes = body_layout(file, &shapes).ok()?.nodes.len();
+    let row = |what, avl_name, used, limit| LimitUse {
+        what,
+        avl_name,
+        used,
+        limit,
+    };
+    Some(vec![
+        row("surfaces", "NFMAX", summary.surfaces, NFMAX),
+        row("strips", "NSMAX", summary.strips, NSMAX),
+        row("vortices", "NVMAX", summary.vortices, NVMAX),
+        row("bodies", "NBMAX", summary.bodies, ravl_io::avl::BODY_LIMIT),
+        row(
+            "body nodes",
+            "NLMAX",
+            nodes,
+            ravl_io::avl::BODY_NODES_TOTAL_LIMIT.unsigned_abs() as usize,
+        ),
+        row("control variables", "NDMAX", summary.controls, NDMAX),
+        row("design variables", "NGMAX", summary.designs, NGMAX),
+    ])
+}
+
+/// The lines `ravl check --limits` prints for `uses` ([`limit_uses`]),
+/// after the line `<name>: AVL 3.52 array limits (used of limit):`, one
+/// per limit: `  <what>` in 18 columns, the count in 6, ` of `, the limit
+/// in 5, then the limit's AVL name in brackets, and `  OVER` for a count
+/// over its limit.
+pub fn limits_text(name: &str, uses: &[LimitUse]) -> String {
+    let mut out = format!("{name}: AVL 3.52 array limits (used of limit):\n");
+    for u in uses {
+        out += &format!(
+            "  {:<18}{:>6} of {:>5}  ({}){}\n",
+            u.what,
+            u.used,
+            u.limit,
+            u.avl_name,
+            if u.used > u.limit { "  OVER" } else { "" }
+        );
+    }
+    out
+}
 
 /// AVL's `SDUPL` message when a `YDUPLICATE` image would be surface
 /// [`NFMAX`] + 1, as AVL prints it.
@@ -802,6 +1107,37 @@ impl StripCount {
     }
 }
 
+/// A warning for each body of `file` with `Nbody` 1 or less, on its `BODY`
+/// line. AVL 3.52's MAKEBODY builds it with one node or none (length, area
+/// and volume 0), so it gives no forces, with or without a `BFILE`; for
+/// `Nbody` 0 or less it also writes 1.0 into `XPT(Nbody)`, outside its
+/// spacing array. Such a body's zero-volume and no-`BFILE` warnings are
+/// left out: their reasons (no thickness, zero-length segments) don't apply.
+// Ported from AVL 3.52 amake.f: MAKEBODY (NVB = NVB1 <= 1: no segment; DO IVB = 1, NVB runs at most once)
+pub fn empty_body_warnings(file: &AvlFile) -> Vec<Warning> {
+    file.bodies
+        .iter()
+        .filter(|b| b.n_body <= 1)
+        .map(|b| Warning {
+            line: b.line,
+            message: if b.n_body == 1 {
+                format!(
+                    "body '{}' has Nbody 1: AVL 3.52 builds it with one node (length, area and \
+                     volume 0), so it gives no forces",
+                    b.name
+                )
+            } else {
+                format!(
+                    "body '{}' has Nbody {}: AVL 3.52 builds it with no nodes (length, area and \
+                     volume 0), so it gives no forces (MAKEBODY also writes outside its spacing \
+                     array there)",
+                    b.name, b.n_body
+                )
+            },
+        })
+        .collect()
+}
+
 /// A warning for each body of `file` that AVL keeps without a shape: it has
 /// no usable `BFILE` line (none, or only one with bad quotes). AVL 3.52
 /// builds it with all its nodes at one point, so every segment has zero
@@ -819,7 +1155,7 @@ pub fn shapeless_body_warnings(file: &AvlFile, shapes: &[BodyShape]) -> Vec<Warn
     file.bodies
         .iter()
         .zip(shapes)
-        .filter(|(_, shape)| matches!(shape, BodyShape::Missing))
+        .filter(|(b, shape)| matches!(shape, BodyShape::Missing) && b.n_body > 1)
         .map(|(b, _)| Warning {
             line: b.line,
             message: if strips > 0 {
@@ -875,6 +1211,182 @@ pub fn empty_interval_warnings(file: &AvlFile) -> Vec<Warning> {
     out
 }
 
+/// RAVL's own notes (AVL 3.52 loads these files silently) on geometry that
+/// sits badly with its images (T285, found by the `sym-images` scenarios
+/// of T272):
+///
+/// - a surface whose strips all lie on its `YDUPLICATE` plane (a fin on
+///   that plane): SDUPL builds the image in the same place, so the file has
+///   two coincident surfaces (a fin on a plane needs no `YDUPLICATE`);
+/// - a body whose source line lies on its `YDUPLICATE` plane: AVL refuses
+///   only a plane at exactly y = 0 with a `TRANSLATE` y of exactly 0, and
+///   builds every other such image on top of the body;
+/// - with a ground plane (`iZsym` 1), a surface or body that reaches below
+///   it (`z < Zsym`): AVL builds it, overlapping its own ground image.
+///
+/// "On" and "below" allow 1e-9 of the surface's or body's size, so a plane
+/// 1e-30 away counts as the same plane. A note per surface (on its
+/// `Nchordwise` line) or body (on its `Nbody` line) and kind.
+pub fn symmetry_warnings(
+    file: &AvlFile,
+    shapes: &[BodyShape],
+    layout: &BodyLayout,
+) -> Vec<Warning> {
+    let mut out = Vec::new();
+    let ground = (file.header.izsym > 0).then_some(file.header.zsym);
+    for s in &file.surfaces {
+        let Ok(strips) = crate::strips::surface_strips(s) else {
+            continue;
+        };
+        if strips.is_empty() {
+            continue;
+        }
+        // Leading and trailing edges at every strip edge.
+        let mut points = Vec::new();
+        for st in &strips {
+            for (le, chord, ainc) in [(st.le1, st.chord1, st.ainc1), (st.le2, st.chord2, st.ainc2)]
+            {
+                points.push(le);
+                points.push(crate::Vec3::new(
+                    le.x + chord * ainc.cos(),
+                    le.y,
+                    le.z - chord * ainc.sin(),
+                ));
+            }
+        }
+        let tol = 1e-9 * extent(&points).max(f64::MIN_POSITIVE);
+        if let Some(yd) = s.y_duplicate
+            && points.iter().all(|p| (p.y - yd).abs() <= tol)
+        {
+            out.push(Warning {
+                line: s.line,
+                message: format!(
+                    "surface '{}' lies on its YDUPLICATE plane y = {yd}: AVL 3.52 builds its \
+                     image in the same place, so the file has two coincident surfaces (a \
+                     surface on that plane needs no YDUPLICATE)",
+                    s.name
+                ),
+            });
+        }
+        if let Some(zg) = ground
+            && points.iter().any(|p| p.z < zg - tol)
+        {
+            out.push(Warning {
+                line: s.line,
+                message: format!(
+                    "surface '{}' reaches below the ground plane z = {zg} (iZsym 1): AVL 3.52 \
+                     builds it there, overlapping its own ground image",
+                    s.name
+                ),
+            });
+        }
+    }
+    let mut k = 0; // index into layout.bodies
+    for (body, shape) in file.bodies.iter().zip(shapes) {
+        if !shape.is_kept() {
+            continue;
+        }
+        let built = &layout.bodies[k];
+        k += 1 + usize::from(body.y_duplicate.is_some());
+        let nodes = &layout.nodes[built.first_node..built.first_node + built.n_nodes];
+        if nodes.is_empty() {
+            continue;
+        }
+        let points: Vec<crate::Vec3> = nodes.iter().map(|n| n.point).collect();
+        let tol = 1e-9 * extent(&points).max(built.length).max(f64::MIN_POSITIVE);
+        if let Some(yd) = body.y_duplicate
+            && points.iter().all(|p| (p.y - yd).abs() <= tol)
+        {
+            out.push(Warning {
+                line: body.line,
+                message: format!(
+                    "body '{}' lies on its YDUPLICATE plane y = {yd}: AVL 3.52 builds its \
+                     image in the same place, so the file has two coincident bodies",
+                    body.name
+                ),
+            });
+        }
+        if let Some(zg) = ground
+            && nodes.iter().any(|n| n.point.z - n.radius.abs() < zg - tol)
+        {
+            out.push(Warning {
+                line: body.line,
+                message: format!(
+                    "body '{}' reaches below the ground plane z = {zg} (iZsym 1): AVL 3.52 \
+                     builds it there, overlapping its own ground image",
+                    body.name
+                ),
+            });
+        }
+    }
+    out
+}
+
+/// The largest coordinate range of `points` (0 for none or one point).
+fn extent(points: &[crate::Vec3]) -> f64 {
+    let range = |f: fn(&crate::Vec3) -> f64| {
+        let (lo, hi) = points
+            .iter()
+            .map(f)
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+                (lo.min(v), hi.max(v))
+            });
+        if hi >= lo { hi - lo } else { 0.0 }
+    };
+    range(|p| p.x).max(range(|p| p.y)).max(range(|p| p.z))
+}
+
+/// A warning for each section whose thickness nodes (MAKESURF's
+/// `USE_CPOML` block) use outline points left over from an earlier
+/// surface: AVL reads a section's outline with the point count of the
+/// section before it (`NSL`), so a flat section (2 points) after a NACA,
+/// AIRFOIL or AFILE one reads points past its own, which hold what an
+/// earlier surface's section in the same place wrote
+/// ([`crate::strips::outline_slots`]). RAVL copies this; the warning says
+/// where. A section reading zeros past its own points (no earlier surface
+/// wrote there) gets none. The warning is on the section's `SECTION` line.
+// Ported from AVL 3.52 amake.f: MAKESURF (lines 569-572: AKIMA on the right section with NSL points)
+pub fn thickness_leftover_warnings(file: &AvlFile, dir: &std::path::Path) -> Vec<Warning> {
+    let shapes: Option<Vec<Vec<crate::section::SectionShape>>> = file
+        .surfaces
+        .iter()
+        .map(|s| {
+            s.sections
+                .iter()
+                .map(|sec| crate::section::section_shape(sec, dir).ok())
+                .collect()
+        })
+        .collect();
+    // A shape that can't be read has been refused before this.
+    let Some(shapes) = shapes else {
+        return Vec::new();
+    };
+    let slots = crate::strips::outline_slots(&shapes);
+    let mut out = Vec::new();
+    for ((s, sh), slot) in file.surfaces.iter().zip(&shapes).zip(&slots) {
+        for k in 1..sh.len() {
+            let (nsl, nsr) = (sh[k - 1].stations(), sh[k].stations());
+            let held = slot[k].x_lower.len().min(nsl);
+            if nsl > nsr && held > nsr {
+                out.push(Warning {
+                    line: s.sections[k].line,
+                    message: format!(
+                        "surface '{}' section {}: AVL 3.52 reads this section's outline with \
+                         section {}'s {nsl} points, so its thickness nodes use points {}-{held} \
+                         left over from an earlier surface's section {}; RAVL does the same",
+                        s.name,
+                        k + 1,
+                        k,
+                        nsr + 1,
+                        k + 1
+                    ),
+                });
+            }
+        }
+    }
+    out
+}
+
 /// The bodies of `file` built from a `BFILE` shape, with the line of their
 /// last `BFILE` file name and their body in `layout` (from [`body_layout`]
 /// with `shapes`; an image body follows its body there).
@@ -910,9 +1422,15 @@ pub fn zero_volume_warnings(
     shapes: &[BodyShape],
     layout: &BodyLayout,
 ) -> Vec<Warning> {
+    let empty: Vec<&str> = file
+        .bodies
+        .iter()
+        .filter(|b| b.n_body <= 1)
+        .map(|b| b.name.as_str())
+        .collect();
     bfile_bodies(file, shapes, layout)
         .into_iter()
-        .filter(|(_, _, built)| built.volume == 0.0)
+        .filter(|(name, _, built)| built.volume == 0.0 && !empty.contains(name))
         .map(|(name, line, built)| Warning {
             line,
             message: format!(

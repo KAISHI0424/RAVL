@@ -21,7 +21,7 @@
 
 use crate::lexer::LexError;
 use crate::userio::{GetfltError, RecordsError, getflt, read_reals_from_records};
-use crate::warning::{Warning, non_ascii_warning};
+use crate::warning::Warning;
 
 /// AVL's limit on points per airfoil or body file (`IBX`); AVL stops on bigger files.
 pub const AVL_MAX_POINTS: usize = 300;
@@ -48,7 +48,8 @@ pub struct CoordinateFile {
     pub format: CoordFormat,
     /// `true` if the points were given clockwise and have been reversed.
     pub reversed: bool,
-    /// Warnings: non-ASCII text, where AVL's 80-column limits count bytes.
+    /// Warnings: a name line whose 80-byte cut falls inside a UTF-8
+    /// character, which RAVL drops.
     pub warnings: Vec<Warning>,
 }
 
@@ -64,19 +65,19 @@ const NUMERIC_CHARS: &str = "0123456789-+.,EDed ";
 /// Length of READBL's `LINE` buffer and of AVL's airfoil name (`CHARACTER*80`).
 const LINE_LENGTH: usize = 80;
 
-/// The first `n` characters of `s`.
-fn first_chars(s: &str, n: usize) -> &str {
-    s.char_indices().nth(n).map_or(s, |(b, _)| &s[..b])
-}
-
 /// Read a coordinate file's text exactly as AVL's `READBL` reads it with one
 /// element (`NBX = 1`):
 ///
-/// - The first 80 characters of the first line decide whether it is a name:
-///   any character other than `0-9 - + . , E D e d` and blanks makes it one.
+/// - The first 80 bytes of the first line decide whether it is a name:
+///   any character other than `0-9 - + . , E D e d` and blanks makes it one,
+///   and the name is those 80 bytes. In UTF-8 text the cut can fall inside
+///   a character: AVL keeps its first bytes, which are not text; RAVL drops
+///   it from the name, with a warning.
 /// - After a name, `GETFLT` reads up to 4 numbers from the first 80
-///   characters of the second line; with 4 of them it is a grid-domain line,
-///   otherwise the coordinates start on the second line.
+///   bytes of the second line; with 4 of them it is a grid-domain line,
+///   otherwise the coordinates start on the second line. A character the
+///   cut falls inside is kept whole there (AVL's partial bytes are not a
+///   number, and neither is it).
 /// - Each `x, y` pair is one list-directed `READ` ([`read_reals_from_records`]):
 ///   a pair may span lines, blank lines are skipped, the rest of the last line
 ///   read is ignored, and a null value keeps the previous pair's value.
@@ -96,9 +97,9 @@ pub fn read_coordinates(text: &str) -> Result<CoordinateFile, LexError> {
 }
 
 /// [`read_coordinates`] on a file's bytes, read as AVL reads them (see
-/// [`crate::text`]): UTF-8 as before, with the non-ASCII warning, and any
-/// other text as Latin-1, one character per byte, so the 80-column name and
-/// domain lines count bytes as AVL's do (no non-ASCII warning).
+/// [`crate::text`]): UTF-8, or any other text as Latin-1, one character
+/// per byte. Either way the 80-byte name and domain lines count bytes, as
+/// AVL's do.
 pub fn read_coordinates_bytes(bytes: &[u8]) -> Result<CoordinateFile, LexError> {
     let d = crate::text::decode(bytes);
     coordinates(&d.text, d.latin1)
@@ -119,8 +120,11 @@ fn coordinates(text: &str, latin1: bool) -> Result<CoordinateFile, LexError> {
         ));
     };
 
-    let head = first_chars(first, LINE_LENGTH);
-    let labeled = head.chars().any(|c| !NUMERIC_CHARS.contains(c));
+    // A character the cut falls inside is not numeric to AVL either.
+    let (cut, split) = crate::lexer::avl_cut(first, LINE_LENGTH, latin1);
+    let head = &first[..cut];
+    let labeled = split.is_some() || head.chars().any(|c| !NUMERIC_CHARS.contains(c));
+    let mut warnings = Vec::new();
     let (name, start, format) = if labeled {
         let Some(second) = lines.get(1) else {
             return Err(err(
@@ -130,7 +134,7 @@ fn coordinates(text: &str, latin1: bool) -> Result<CoordinateFile, LexError> {
             ));
         };
         let mut a = [0.0; 4];
-        let n = getflt(first_chars(second, LINE_LENGTH), &mut a, 4).map_err(|e| match e {
+        let n = getflt(&second[..cut_keeping(second, latin1)], &mut a, 4).map_err(|e| match e {
             GetfltError::NotANumber { column, text } => err(
                 2,
                 column,
@@ -149,7 +153,23 @@ fn coordinates(text: &str, latin1: bool) -> Result<CoordinateFile, LexError> {
             CoordFormat::Selig
         };
         let start = if n < 4 { 1 } else { 2 };
-        (Some(head.trim_end_matches(' ').to_string()), start, format)
+        let name = match split {
+            Some((c, kept, len)) => {
+                warnings.push(Warning {
+                    line: 1,
+                    message: format!(
+                        "the name line is longer than {LINE_LENGTH} bytes; AVL cuts it inside \
+                         '{c}' (keeping {kept} of its {len} UTF-8 bytes, which are not text); \
+                         RAVL drops that character"
+                    ),
+                });
+                // AVL's name ends with the partial bytes, so blanks before
+                // them stay in it.
+                head.to_string()
+            }
+            None => head.trim_end_matches(' ').to_string(),
+        };
+        (Some(name), start, format)
     } else {
         (None, 0, CoordFormat::Plain)
     };
@@ -229,11 +249,17 @@ fn coordinates(text: &str, latin1: bool) -> Result<CoordinateFile, LexError> {
         points,
         format,
         reversed,
-        warnings: non_ascii_warning(text, "80 for the name and domain lines")
-            .filter(|_| !latin1)
-            .into_iter()
-            .collect(),
+        warnings,
     })
+}
+
+/// Where READBL's 80-byte `LINE` ends `line`, keeping a character the cut
+/// falls inside whole.
+fn cut_keeping(line: &str, latin1: bool) -> usize {
+    match crate::lexer::avl_cut(line, LINE_LENGTH, latin1) {
+        (b, Some((c, ..))) => b + c.len_utf8(),
+        (b, None) => b,
+    }
 }
 
 /// Whether `e`, from [`read_coordinates`], is a bad number: AVL's "File READ
@@ -431,19 +457,63 @@ mod tests {
         assert_eq!(n, 35);
     }
 
-    /// T168: non-ASCII text gives one warning at its first line; ASCII none.
+    /// T288: non-ASCII text gives no warning (the 80-byte limits count
+    /// bytes, as AVL's do); ASCII none either.
     #[test]
-    fn non_ascii_text_gives_one_warning() {
+    fn non_ascii_text_gives_no_warning() {
         assert!(read_coordinates(SELIG).unwrap().warnings.is_empty());
         let f = read_coordinates("Profil \u{e9}\n1 0\n0 0\n1 -0.1 ! \u{221e}\n").unwrap();
         assert_eq!(f.points.len(), 3);
+        assert!(f.warnings.is_empty());
+        assert_eq!(f.name.as_deref(), Some("Profil \u{e9}"));
+    }
+
+    /// T288: the name is the first 80 bytes; a character the cut falls
+    /// inside is dropped with the exact warning, and blanks before it stay.
+    #[test]
+    fn the_name_is_80_bytes() {
+        let e = "\u{e9}";
+        let f = read_coordinates(&format!("{}\n1 0\n0 0\n", e.repeat(50))).unwrap();
+        assert_eq!(f.name, Some(e.repeat(40)));
+        assert!(f.warnings.is_empty());
+        let f = read_coordinates(&format!("a{}\n1 0\n0 0\n", e.repeat(40))).unwrap();
+        assert_eq!(f.name, Some(format!("a{}", e.repeat(39))));
         assert_eq!(
             f.warnings,
             [Warning::new(
                 1,
-                "non-ASCII text: AVL counts bytes where RAVL counts characters, so its column \
-                 limits (80 for the name and domain lines) can cut lines differently from here on"
+                "the name line is longer than 80 bytes; AVL cuts it inside '\u{e9}' (keeping 1 \
+                 of its 2 UTF-8 bytes, which are not text); RAVL drops that character"
             )]
         );
+        let f = read_coordinates(&format!("x{}{e}\n1 0\n0 0\n", " ".repeat(78))).unwrap();
+        assert_eq!(f.name, Some(format!("x{}", " ".repeat(78))));
+        // Numbers and blanks up to byte 79, then a split character: a name.
+        let f = read_coordinates(&format!("1 0{}{e}\n1 0\n0 0\n", " ".repeat(76))).unwrap();
+        assert_eq!(f.format, CoordFormat::Selig);
+        assert_eq!(f.name, Some(format!("1 0{}", " ".repeat(76))));
+        // One byte later the character is past byte 80: a plain file.
+        let f = read_coordinates(&format!("1 0{}{e}\n0 0\n", " ".repeat(77))).unwrap();
+        assert_eq!((f.format, f.name), (CoordFormat::Plain, None));
+        // Latin-1 text: one byte per character.
+        let mut bytes = vec![0xe9; 90];
+        bytes.extend_from_slice(b"\n1 0\n0 0\n");
+        let f = read_coordinates_bytes(&bytes).unwrap();
+        assert_eq!(f.name, Some(e.repeat(80)));
+        assert!(f.warnings.is_empty());
+    }
+
+    /// T288: a domain line keeps a character its 80-byte cut falls inside,
+    /// so it is not a number, as AVL's partial bytes are not.
+    #[test]
+    fn the_domain_line_is_80_bytes() {
+        let e = "\u{e9}";
+        let third = format!("NAME\n0 1 2{}{e}\n1 0\n0 0\n", " ".repeat(74));
+        let err = read_coordinates(&third).unwrap_err();
+        assert!(is_file_read_error(&err), "{err}");
+        // As a fifth field it is never read: a domain line.
+        let fifth = format!("NAME\n0 1 2 3{}{e}\n1 0\n0 0\n", " ".repeat(72));
+        let f = read_coordinates(&fifth).unwrap();
+        assert_eq!(f.points, [[1.0, 0.0], [0.0, 0.0]]);
     }
 }

@@ -12,6 +12,8 @@
 
 use proptest::prelude::*;
 use ravl_geom::Vec3;
+use ravl_geom::spacing::spacer;
+use ravl_geom::span::section_arc_lengths;
 use ravl_geom::strips::{Strip, image_strips, surface_area, surface_strips};
 use ravl_io::avl::parse_avl;
 
@@ -91,6 +93,24 @@ fn size(secs: &[Sec]) -> f64 {
         .fold(1.0, f64::max)
 }
 
+/// True when an interior section lies (to 1e-9 of the span) halfway
+/// between two strip edges of the surface's spacing. MAKESURF moves each
+/// interior section to the nearest edge and, on a tie, keeps the first
+/// (root-side) one, so a wing and its mirror written tip-first snap to
+/// different edges there: the layouts differ by design, not by error.
+fn section_on_a_tie(secs: &[Sec], n: usize, ss: f64) -> bool {
+    let les: Vec<Vec3> = secs.iter().map(|s| Vec3::new(s[0], s[1], s[2])).collect();
+    let yz = section_arc_lengths(&les);
+    let span = yz[yz.len() - 1];
+    let f = spacer(2 * n + 1, ss);
+    let edges: Vec<f64> = (0..=n).map(|k| f[2 * k]).collect();
+    yz[1..yz.len() - 1].iter().any(|&y| {
+        let mut d: Vec<f64> = edges.iter().map(|e| (y / span - e).abs()).collect();
+        d.sort_by(f64::total_cmp);
+        d[1] - d[0] <= 1e-9
+    })
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(300))]
 
@@ -131,6 +151,7 @@ proptest! {
     fn image_equals_the_explicitly_mirrored_wing(
         secs in wing(), n in 1usize..60, ss in prop::sample::select(vec![0.0f64, 1.0, -1.0, 3.0]),
     ) {
+        prop_assume!(!section_on_a_tie(&secs, n, ss));
         let got = strips(&format!("{n} {ss}"), "", &secs);
         prop_assume!(got.is_some());
         let st = got.unwrap();
@@ -143,14 +164,32 @@ proptest! {
         // node and its mirror differ by up to about 1e-11 of the length
         // (theory findings F1); 1e-10 bounds that, 1e-12 would not.
         let tol = if ss.abs() == 1.0 { 1e-10 } else { 1e-12 };
+        // The tolerance is on the spanwise node positions (span s); every
+        // strip value is interpolated along the span, so a node shift ds
+        // moves leading-edge x and the chord by ds times their slope along
+        // the span, and the incidence (atan2 of chord-weighted sine and
+        // cosine) by up to 2 (c_max / c_min) ds / (shortest interval).
         let l = size(&secs);
+        let les: Vec<Vec3> = secs.iter().map(|s| Vec3::new(s[0], s[1], s[2])).collect();
+        let yz = section_arc_lengths(&les);
+        let span = yz[yz.len() - 1];
+        let slope = secs
+            .windows(2)
+            .zip(yz.windows(2))
+            .map(|(w, y)| ((w[1][0] - w[0][0]).abs() + (w[1][3] - w[0][3]).abs()) / (y[1] - y[0]))
+            .fold(0.0, f64::max);
+        let shortest = yz.windows(2).map(|w| w[1] - w[0]).fold(f64::INFINITY, f64::min);
+        let c_max = secs.iter().map(|s| s[3]).fold(0.0, f64::max);
+        let c_min = secs.iter().map(|s| s[3]).fold(f64::INFINITY, f64::min);
+        let pos_scale = l + span * (1.0 + slope);
+        let ainc_scale = 2.0 * (c_max / c_min) * span / shortest;
         for (e, m) in ex.iter().zip(im.iter().rev()) {
-            prop_assert!(vclose(e.le1, m.le1, tol, l), "{:?} vs {:?}", e.le1, m.le1);
-            prop_assert!(vclose(e.le2, m.le2, tol, l), "{:?} vs {:?}", e.le2, m.le2);
-            prop_assert!(vclose(e.le, m.le, tol, l), "{:?} vs {:?}", e.le, m.le);
-            prop_assert!(close(e.chord, m.chord, tol, l));
+            prop_assert!(vclose(e.le1, m.le1, tol, pos_scale), "{:?} vs {:?}", e.le1, m.le1);
+            prop_assert!(vclose(e.le2, m.le2, tol, pos_scale), "{:?} vs {:?}", e.le2, m.le2);
+            prop_assert!(vclose(e.le, m.le, tol, pos_scale), "{:?} vs {:?}", e.le, m.le);
+            prop_assert!(close(e.chord, m.chord, tol, pos_scale));
             prop_assert!(close(e.width, m.width, tol, l));
-            prop_assert!(close(e.ainc, m.ainc, tol, 1.0));
+            prop_assert!(close(e.ainc, m.ainc, tol, ainc_scale), "ainc {} vs {}", e.ainc, m.ainc);
         }
         let (a_ex, _) = surface_area(&ex);
         let (a_im, _) = surface_area(&im);
@@ -171,15 +210,20 @@ proptest! {
         let scaled: Vec<Sec> = secs.iter().map(|&[x, y, z, c, a]| [k * x, k * y, k * z, k * c, a]).collect();
         let by_file = strips(&span, "", &scaled).unwrap();
         let by_keyword = strips(&span, &format!("SCALE\n{k} {k} {k}"), &secs).unwrap();
+        // Strip widths are differences of node positions along the whole
+        // span, so their round-off is relative to the span, not to the
+        // strip: sine spacing's end strips are about 1e-4 of the span wide.
+        let span: f64 = st.iter().map(|s| s.width).sum();
+        let c_max = secs.iter().map(|s| s[3]).fold(0.0, f64::max);
         for other in [&by_file, &by_keyword] {
             prop_assert_eq!(other.len(), st.len());
             for (s, o) in st.iter().zip(other.iter()) {
                 prop_assert!(close(o.frac, s.frac, 1e-12, 1.0), "frac {} vs {}", o.frac, s.frac);
                 prop_assert_eq!(o.section, s.section);
-                prop_assert!(close(o.width, k * s.width, 1e-12, k * s.width.max(1e-300)), "width");
+                prop_assert!(close(o.width, k * s.width, 1e-12, k * span), "width {} vs {}", o.width, k * s.width);
                 prop_assert!(close(o.chord, k * s.chord, 1e-12, k * s.chord), "chord");
                 let area = s.width * s.chord;
-                prop_assert!(close(o.width * o.chord, k * k * area, 1e-12, k * k * area.max(1e-300)));
+                prop_assert!(close(o.width * o.chord, k * k * area, 1e-12, k * k * span * c_max));
                 prop_assert!(close(o.ainc, s.ainc, 1e-12, 1.0));
             }
             let (a0, c0) = surface_area(&st);
@@ -188,4 +232,37 @@ proptest! {
             prop_assert!(close(c1, k * c0, 1e-12, k * c0));
         }
     }
+}
+
+/// The case proptest found on CI (sections at 0, 0.2 and 0.4 with 7 equal
+/// strips: the middle section lies exactly halfway between edges 3 and 4).
+/// Round-off breaks the tie the same way along each surface's own
+/// direction, so the wing puts 4 strips before its middle section and its
+/// tip-first mirror also puts 4 before its own, which is 3 on the wing's
+/// side: the image and the mirror then differ by design. The guard must
+/// spot this case.
+#[test]
+fn snapping_tie_is_guarded() {
+    let secs = [
+        [0.0, 0.0, 0.0, 0.05, 0.0],
+        [0.0, 0.2, 0.0, 2.9, 0.0],
+        [0.0, 0.4, 0.0, 0.05, 0.0],
+    ];
+    assert!(section_on_a_tie(&secs, 7, 0.0));
+    assert!(!section_on_a_tie(&secs, 8, 0.0));
+    assert!(section_on_a_tie(&secs, 7, 1.0));
+    assert!(!section_on_a_tie(&secs, 8, 1.0));
+    let st = strips("7 0.0", "", &secs).unwrap();
+    let flipped: Vec<Sec> = secs
+        .iter()
+        .rev()
+        .map(|&[x, y, z, c, a]| [x, -y, z, c, a])
+        .collect();
+    let ex = strips("7 0.0", "", &flipped).unwrap();
+    let count = |v: &[Strip], i: usize| v.iter().filter(|s| s.section == i).count();
+    assert_eq!((count(&st, 0), count(&st, 1)), (4, 3));
+    assert_eq!((count(&ex, 0), count(&ex, 1)), (4, 3));
+    // The image keeps the wing's split: 4 strips next to the root.
+    let im = image_strips(&st, 0.0);
+    assert_eq!(count(&im, 0), 4);
 }

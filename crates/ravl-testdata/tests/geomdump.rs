@@ -1,5 +1,6 @@
-//! T183, T184, T299: the geometry dumps (`tools/geomdump`) of `vanilla`,
-//! `b737`, `bd` and `supra`, made by AVL's own INPUT and ENCALC, are
+//! T183, T184, T299, T300: the geometry dumps (`tools/geomdump`,
+//! `reference/outputs/<case>/geom.txt`) of every sample, made by AVL's own
+//! INPUT and ENCALC, are
 //! consistent with AVL's log and with the probes that ran AVL's INPUT on the
 //! same files independently (`strips_input`, `vortex_input`, `encalc_input`,
 //! `control_input`, `input_bodies`): the
@@ -69,8 +70,8 @@ struct Counts {
     ncontrol: usize,
 }
 
-fn check_case(case: &str, expect: (usize, usize, usize, usize)) {
-    let dump = read(&workspace_root().join(format!("tests/data/geomdump/{case}.txt")));
+fn check_case(case: &str, expect: Option<(usize, usize, usize, usize)>) {
+    let dump = read(&outputs_dir().join(format!("{case}/geom.txt")));
     let log = read(&outputs_dir().join(format!("{case}/avl.log")));
 
     // FILE <ERROR> <NSURF> <NSTRIP> <NVOR> <NBODY> <NLNODE> <NCONTROL>
@@ -92,10 +93,12 @@ fn check_case(case: &str, expect: (usize, usize, usize, usize)) {
     assert_eq!(f[4], log_count(&log, "Bodies"));
     assert_eq!(c.ncontrol, log_count(&log, "Control variables"));
     assert_eq!(f[7], log_count(&log, "Design parameters"));
-    assert_eq!((c.nsurf, c.nstrip, c.nvor, c.ncontrol), expect);
+    if let Some(expect) = expect {
+        assert_eq!((c.nsurf, c.nstrip, c.nvor, c.ncontrol), expect);
+    }
 
     check_surfaces_and_strips(case, &dump, &c);
-    check_vortices(case, &dump, &c);
+    check_vortices(case, &dump, &c, expect.is_some());
     check_bodies(case, &dump, f[4], f[5]);
 }
 
@@ -198,12 +201,17 @@ fn check_surfaces_and_strips(case: &str, dump: &str, c: &Counts) {
     }
 }
 
-fn check_vortices(case: &str, dump: &str, c: &Counts) {
+fn check_vortices(case: &str, dump: &str, c: &Counts, named: bool) {
     // CTRL <n> <DNAME>, as the control probe names them.
+    // (The control probe covers the samples with a CONTROL line.)
     let ctrl = rows(dump, "CTRL");
-    let cblock = probe_block("control_input", case);
-    let names = rows(&cblock, "NAME");
     assert_eq!(ctrl.len(), c.ncontrol);
+    let cblock = if c.ncontrol > 0 {
+        probe_block("control_input", case)
+    } else {
+        String::new()
+    };
+    let names = rows(&cblock, "NAME");
     assert_eq!(ctrl, names, "{case}: control names");
 
     // VORT <i> <LVCOMP> <LVNC> <LVALBE> and 19 values; NORM <i> and 6.
@@ -249,13 +257,13 @@ fn check_vortices(case: &str, dump: &str, c: &Counts) {
         gain.insert(key, g);
         last = key;
     }
-    assert!(!gain.is_empty(), "{case}: no control gains");
+    assert_eq!(gain.is_empty(), c.ncontrol == 0, "{case}: control gains");
 
     // The vortex probe's V rows (RV1, RV2, RV, RC, RS) and W rows (DXV,
     // CHORDV, SLOPEC, SLOPEV).
     let vblock = probe_block("vortex_input", case);
     let (v_rows, w_rows) = (rows(&vblock, "V"), rows(&vblock, "W"));
-    assert!(!v_rows.is_empty());
+    assert_eq!(v_rows.is_empty(), c.nvor == 0, "{case}");
     assert_eq!(v_rows.len(), w_rows.len());
     let mut seen = BTreeSet::new();
     for (pv, pw) in v_rows.iter().zip(&w_rows) {
@@ -275,7 +283,7 @@ fn check_vortices(case: &str, dump: &str, c: &Counts) {
     for r in rows(&eblock, "ND") {
         nd.insert((num(r[0]), num(r[1])), r);
     }
-    assert!(!n_rows.is_empty());
+    assert_eq!(n_rows.is_empty(), c.nvor == 0, "{case}");
     assert_eq!(n_rows.len(), nf_rows.len());
     for (pn, pf) in n_rows.iter().zip(&nf_rows) {
         let i = num(pn[0]);
@@ -299,7 +307,7 @@ fn check_vortices(case: &str, dump: &str, c: &Counts) {
 
     // The control probe's D rows: DCONTROL for every control.
     let d_rows = rows(&cblock, "D");
-    assert!(!d_rows.is_empty());
+    assert_eq!(d_rows.is_empty(), c.ncontrol == 0, "{case}");
     for r in &d_rows {
         let i = num(r[0]);
         seen.insert(i);
@@ -312,10 +320,32 @@ fn check_vortices(case: &str, dump: &str, c: &Counts) {
         }
     }
 
-    // The probes sample the vortices (at least a tenth of them, the first
-    // and the last included).
-    assert!(seen.contains(&1) && seen.contains(&c.nvor), "{case}");
-    assert!(seen.len() * 10 >= c.nvor, "{case}: {} checked", seen.len());
+    // The probes sample the vortices (at least a tenth of them in the four
+    // samples checked by name, the first and the last included).
+    assert!(
+        c.nvor == 0 || (seen.contains(&1) && seen.contains(&c.nvor)),
+        "{case}"
+    );
+    if named {
+        assert!(seen.len() * 10 >= c.nvor, "{case}: {} checked", seen.len());
+    }
+    // Every vortex the probes' sampling rule picks was checked: all strips
+    // of a file with up to 40 (else the first and last 3 and every 13th),
+    // and of each such strip all vortices if it has up to 6 (else the first
+    // and last 2 and every 5th).
+    for s in rows(dump, "STRIP") {
+        let (j, ijfrst, nv) = (num(s[0]), num(s[2]), num(s[3]));
+        if c.nstrip > 40 && j > 3 && j <= c.nstrip - 3 && j % 13 != 0 {
+            continue;
+        }
+        for iv in 1..=nv {
+            if nv > 6 && iv > 2 && iv <= nv - 2 && iv % 5 != 0 {
+                continue;
+            }
+            let i = ijfrst + iv - 1;
+            assert!(seen.contains(&i), "{case}: vortex {i} not checked");
+        }
+    }
 
     // Every vortex lies on its strip, as MAKESURF builds it: the bound
     // leg's ends at the strip's edges (y, z of RLE1, RLE2), the leg's middle
@@ -337,20 +367,37 @@ fn check_vortices(case: &str, dump: &str, c: &Counts) {
 
 #[test]
 fn vanilla_dump_matches_avls_log_and_the_probes() {
-    check_case("vanilla", (5, 41, 294, 4));
+    check_case("vanilla", Some((5, 41, 294, 4)));
 }
 
 #[test]
 fn bd_dump_matches_avls_log_and_the_probes() {
-    check_case("bd", (5, 83, 484, 2));
+    check_case("bd", Some((5, 83, 484, 2)));
 }
 
 #[test]
 fn supra_dump_matches_avls_log_and_the_probes() {
-    check_case("supra", (7, 88, 604, 4));
+    check_case("supra", Some((7, 88, 604, 4)));
 }
 
 #[test]
 fn b737_dump_matches_avls_log_and_the_probes() {
-    check_case("b737", (11, 137, 1505, 5));
+    check_case("b737", Some((11, 137, 1505, 5)));
+}
+
+/// Every sample in `reference/outputs` has a dump (AVL reads all of them),
+/// and every dump passes the same checks.
+#[test]
+fn every_sample_has_a_consistent_dump() {
+    let mut cases: Vec<String> = std::fs::read_dir(outputs_dir())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.join("avl.log").is_file())
+        .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    cases.sort();
+    assert_eq!(cases.len(), 55);
+    for case in &cases {
+        check_case(case, None);
+    }
 }

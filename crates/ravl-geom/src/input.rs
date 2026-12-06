@@ -276,11 +276,63 @@ fn stations(kind: ShapeKind) -> usize {
 /// its line comes, and [`check_surface_spanwise`] when each surface is
 /// built (see [`ravl_io::avl::parse_avl_bytes_with`]). Files are read
 /// relative to `dir`. This is what `ravl check` runs.
+///
+/// Then the bodies are built as AVL builds them ([`body_layout`]), and each
+/// body with a `BFILE` shape that comes out with zero volume gets
+/// [`zero_volume_warnings`]' warning.
 pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, LexError> {
-    parse_avl_bytes_with(
+    let mut file = parse_avl_bytes_with(
         bytes,
         dir,
         |s| check_surface_spanwise(s).map_err(Into::into),
         check_shape,
-    )
+    )?;
+    let shapes = ravl_io::avl::read_body_shapes(&file, dir);
+    let layout = body_layout(&file, &shapes).map_err(|e| LexError {
+        // Not reached: check_shape refuses what body_layout can't build.
+        line: 0,
+        column: 1,
+        message: e.to_string(),
+    })?;
+    for w in zero_volume_warnings(&file, &shapes, &layout) {
+        let at = file.warnings.partition_point(|v| v.line <= w.line);
+        file.warnings.insert(at, w);
+    }
+    Ok(file)
+}
+
+/// A warning for each body of `file` with a `BFILE` shape whose body in
+/// `layout` (from [`body_layout`] with `shapes`) has zero volume: a shape
+/// with no thickness (a straight line) or no leading edge AVL can find. AVL
+/// 3.52 builds such a body with zero radius everywhere, so it gives it no
+/// forces (checked against AVL's `FB` rows on the `shape-warn` scenarios).
+/// The warning is on the line of the body's last `BFILE` file name. (A
+/// body without a usable `BFILE` is another case.)
+pub fn zero_volume_warnings(
+    file: &AvlFile,
+    shapes: &[BodyShape],
+    layout: &BodyLayout,
+) -> Vec<Warning> {
+    let mut out = Vec::new();
+    let mut k = 0; // index into layout.bodies
+    for (body, shape) in file.bodies.iter().zip(shapes) {
+        if !shape.is_kept() {
+            continue;
+        }
+        let built = &layout.bodies[k];
+        k += 1 + usize::from(body.y_duplicate.is_some());
+        if let (BodyShape::Shape(_), Some(f)) = (shape, body.files.last())
+            && built.volume == 0.0
+        {
+            out.push(Warning {
+                line: f.line,
+                message: format!(
+                    "body '{}' has zero volume as AVL builds it (length {}): its shape has no \
+                     thickness, so AVL 3.52 gives it no forces",
+                    body.name, built.length
+                ),
+            });
+        }
+    }
+    out
 }

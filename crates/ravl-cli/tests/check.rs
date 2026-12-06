@@ -434,8 +434,10 @@ fn shape_messages_print_like_this() {
             "s18_mixed.avl:11: warning: airfoil: {lefind}\n\
              s18_mixed.avl:17: warning: airfoil: {sinvrt}\n\
              s18_mixed.avl:22: warning: body shape: {lefind}\n\
+             s18_mixed.avl:22: warning: body 'Fuse' has zero volume as AVL builds it (length \
+             1): its shape has no thickness, so AVL 3.52 gives it no forces\n\
              s18_mixed.avl:29: warning: airfoil: {sinvrt}\n\
-             s18_mixed.avl: loaded, 2 surfaces and 1 body (images included), 4 warnings\n"
+             s18_mixed.avl: loaded, 2 surfaces and 1 body (images included), 5 warnings\n"
         )
     );
     let out = check(&dir, "s09_vertical.avl");

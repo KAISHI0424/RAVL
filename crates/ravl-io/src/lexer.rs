@@ -74,6 +74,28 @@ impl<'a> Line<'a> {
         Ok(v)
     }
 
+    /// Like AVL's `GETFLT` with `N = max`: reads the first `min(fields, max)`
+    /// blank- or comma-separated fields, each of which must be a number. Returns
+    /// fewer than `max` values when the line has fewer fields.
+    // Ported from AVL 3.52 userio.f: GETFLT (with N > 0)
+    pub fn getflt(&self, max: usize) -> Result<Vec<f64>, LexError> {
+        let mut out = Vec::new();
+        for tok in tokens(self.text) {
+            if out.len() == max {
+                break;
+            }
+            match tok {
+                Token::End => break,
+                Token::Field(start, s) => out.push(fortran_number(s).ok_or_else(|| LexError {
+                    line: self.number,
+                    column: self.column + start,
+                    message: format!("expected a number, found '{s}'"),
+                })?),
+            }
+        }
+        Ok(out)
+    }
+
     /// Up to `max` numbers from the start of the line, stopping quietly at the
     /// first token that is not a number once `max` is reached or text follows.
     fn numbers_lenient(&self, max: usize) -> Result<Vec<f64>, LexError> {
@@ -322,6 +344,18 @@ mod tests {
     fn first_numbers_fails_on_text_where_a_number_is_needed() {
         let l = significant_lines("SURFACE\n").next().unwrap();
         assert!(l.first_numbers(1).is_err());
+    }
+
+    #[test]
+    fn getflt_reads_up_to_max_fields() {
+        let l = significant_lines("12 1.0 26 -1.1 7\n").next().unwrap();
+        assert_eq!(l.getflt(4).unwrap(), [12.0, 1.0, 26.0, -1.1]);
+        let l = significant_lines("12 1.0\n").next().unwrap();
+        assert_eq!(l.getflt(4).unwrap(), [12.0, 1.0]);
+        // A non-number among the first `max` fields is an error, as in GETFLT.
+        let l = significant_lines("12 1.0 abc\n").next().unwrap();
+        assert!(l.getflt(4).is_err());
+        assert_eq!(l.getflt(2).unwrap(), [12.0, 1.0]);
     }
 
     #[test]

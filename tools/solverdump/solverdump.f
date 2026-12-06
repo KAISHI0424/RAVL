@@ -1,0 +1,143 @@
+! needs: avl_heap_inc.f90, avl_heap.f90, ainput.f, amake.f, sgutil.f, autil.f, aic.f, userio.f, airutil.f, spline.f, asetup.f, matrix-lapackdp.f
+! needs-nodp: matrix-lapacksubs.f
+!
+! Solver reference dump (T077): loads one .avl file through AVL 3.52's own
+! INPUT and ENCALC (as geomdump does), then prints, with 17 significant
+! digits (ES25.16E3):
+!  - the normalwash AIC matrix AICN as SETUP assembles it, before LUDCMP
+!    factors it (VVOR at the control points dotted with ENC, then the
+!    sum(Gamma) = 0 rows of surfaces that shed no wake), and
+!  - the unit-solution circulations GAM_U_0(i, 1..6) of GUCALC (unit
+!    freestream u, v, w and unit rotations p, q, r about XYZREF), after
+!    AVL's real SETUP (AIC, LAPACK LU, bodies' SRDSET and VSRD) and GUCALC.
+! The flight state is the file's own: MACH = MACH0 (INPUT sets it),
+! XYZREF = XYZREF0 (as a new run case starts, avl.f RUNINI), and the core
+! radii VRCOREC 0, VRCOREW 2, SRCORE 1 (avl.f DEFINI) unless the file has
+! a CORE line. The reference build links the LAPACK solver
+! (matrix-lapackdp.f with matrix-lapacksubs.f, bin/Makefile.gfortranDP).
+!
+! Usage, from the folder of the file (so AFILE/BFILE names resolve):
+!   solverdump <file.avl>
+!
+! Output:
+!   # comment lines
+!   SOLVER <ERROR 0/1> <NVOR> <NBODY> <NROWS> <MACH> <BETM> <XYZREF(1:3)>
+!   LVNC <i> <T/F>      (every vortex: T if its control point has a V.n
+!                        equation, F for a no-wake trailing-edge row)
+!   AICS <i> <sum_j AICN(i,j), j = 1..NVOR in order> <AICN(i,i)>
+!                       (every row)
+!   AIC <i> <j> <AICN(i,j)>  (every column of NROWS sampled rows: all rows
+!                        when NVOR <= 100, else rows 1, 1+K, 1+2K, ... and
+!                        NVOR, with K = (NVOR+39)/40)
+!   GAM <i> <GAM_U_0(i,1..6)>   (every vortex)
+! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
+! not start with one of the keys above are AVL's own messages.
+      PROGRAM SOLVERDUMP
+      use avl_heap_inc
+      INCLUDE 'AVL.INC'
+      CHARACTER*256 FNAME
+      LOGICAL ERROR, ROW
+      INTEGER I, J, K, N, NROWS, J1, JN, I1, IV, JV
+      REAL S, BETMD
+C
+      IF(COMMAND_ARGUMENT_COUNT().NE.1) THEN
+       WRITE(*,'(A)') 'usage: solverdump <file.avl>'
+       STOP 1
+      ENDIF
+      CALL GET_COMMAND_ARGUMENT(1, FNAME)
+      CALL AVLHEAP_INIT
+      PI = 4.0*ATAN(1.0)
+      DTR = PI/180.0
+C---- avl.f DEFINI's core radii (a CORE line in the file overrides them)
+      VRCOREC = 0.00
+      VRCOREW = 2.0
+      SRCORE  = 1.0
+      WRITE(*,'(A)') '# Solver arrays of AVL 3.52 after INPUT, '//
+     &  'ENCALC, SETUP and GUCALC (tools/solverdump, T077)'
+      WRITE(*,'(A,A)') '# file: ', TRIM(FNAME)
+      CALL INPUT(4,FNAME,ERROR)
+      IF(ERROR) THEN
+       WRITE(*,'(A)') 'SOLVER 1'
+       STOP
+      ENDIF
+      SAXFR = 0.25
+      CALL ENCALC
+      XYZREF(1) = XYZREF0(1)
+      XYZREF(2) = XYZREF0(2)
+      XYZREF(3) = XYZREF0(3)
+C
+C---- SETUP's AIC assembly, copied verbatim from asetup.f (lines 45-90),
+C     to print AICN before LUDCMP overwrites it with its factors.
+      AMACH = MACH
+      BETM = SQRT(1.0 - AMACH**2)
+       CALL VVOR(BETM,IYSYM,YSYM,IZSYM,ZSYM,
+     &           VRCOREC,VRCOREW,
+     &           NVOR,RV1,RV2,LVCOMP,CHORDV,
+     &           NVOR,RC ,    LVCOMP,.FALSE.,
+     &           WC_GAM,NVMAX)
+C
+       DO I = 1, NVOR
+         DO J = 1, NVOR
+           AICN(I,J) = WC_GAM(1,I,J)*ENC(1,I)
+     &               + WC_GAM(2,I,J)*ENC(2,I)
+     &               + WC_GAM(3,I,J)*ENC(3,I)
+           LVNC(I) = .TRUE.
+         ENDDO
+       ENDDO
+       DO 10 N = 1, NSURF
+         IF(LFWAKE(N)) GO TO 10
+         J1 = JFRST(N)
+         JN = JFRST(N) + NJ(N)-1
+         DO J = J1, JN
+           I1 = IJFRST(J)
+           IV = IJFRST(J) + NVSTRP(J) - 1
+           DO JV = 1, NVOR
+             AICN(IV,JV) = 0.
+           ENDDO
+           LVNC(IV) = .FALSE.
+           DO JV = I1, IV
+             AICN(IV,JV) = 1.0
+           ENDDO
+         ENDDO
+ 10    CONTINUE
+C
+      K = (NVOR+39)/40
+      NROWS = 0
+      DO I = 1, NVOR
+       ROW = NVOR.LE.100 .OR. MOD(I-1,K).EQ.0 .OR. I.EQ.NVOR
+       IF(ROW) NROWS = NROWS + 1
+      ENDDO
+      BETMD = BETM
+      WRITE(*,'(A,1X,I1,3(1X,I0),5ES25.16E3)') 'SOLVER', 0, NVOR,
+     &  NBODY, NROWS, MACH, BETMD, XYZREF(1), XYZREF(2), XYZREF(3)
+      DO I = 1, NVOR
+       WRITE(*,'(A,1X,I0,1X,L1)') 'LVNC', I, LVNC(I)
+      ENDDO
+      DO I = 1, NVOR
+       S = 0.0
+       DO J = 1, NVOR
+        S = S + AICN(I,J)
+       ENDDO
+       WRITE(*,'(A,1X,I0,2ES25.16E3)') 'AICS', I, S, AICN(I,I)
+      ENDDO
+      DO I = 1, NVOR
+       ROW = NVOR.LE.100 .OR. MOD(I-1,K).EQ.0 .OR. I.EQ.NVOR
+       IF(ROW) THEN
+        DO J = 1, NVOR
+         WRITE(*,'(A,2(1X,I0),ES25.16E3)') 'AIC', I, J, AICN(I,J)
+        ENDDO
+       ENDIF
+      ENDDO
+C
+C---- AVL's own SETUP (rebuilds and factors the AIC, sets up the bodies)
+C     and GUCALC, as EXEC calls them for a new Mach number.
+      LAIC = .FALSE.
+      LSRD = .FALSE.
+      LVEL = .FALSE.
+      CALL SETUP
+      CALL GUCALC
+      DO I = 1, NVOR
+       WRITE(*,'(A,1X,I0,6ES25.16E3)') 'GAM', I,
+     &   (GAM_U_0(I,N), N = 1, 6)
+      ENDDO
+      END

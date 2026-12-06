@@ -358,6 +358,21 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 
 ## Phase 8b: Theory cross-check
 
+Theory checks from the cross-check plan (https://claude.ai/artifact/LKEdop9YB3QNMyMJRbh3Zr), numbered from T400 so they never clash with the porting tasks. The check IDs (K1, G1, ...) are the plan's.
+
+| ID | Tag | Size | Task | Deps | Check | Status |
+|---|---|---|---|---|---|---|
+| T400 | [auto] | S | `crates/ravl-theory`: a test-only crate (`publish = false`) with `src/analytic.rs` for textbook formulas, each citing book, edition and section, and a first formula (2-D point vortex speed Γ/(2πr)) | T122 | Crate builds; the formula's unit tests pass; added to `docs/theory/README.md` | todo |
+| T401 | [auto] | S | Check K1: `vorvelc` against the closed-form Biot-Savart velocity of a horseshoe (bound segment plus two semi-infinite trailing legs, Katz and Plotkin section 2.11) at Mach 0, zero core, for 200+ random points away from the lines | T400 | Relative error at most 1e-12 | todo |
+| T402 | [auto] | S | Check K2: a very long bound segment tends to the 2-D vortex, and a point near the middle of a very wide horseshoe sees Γ/(2πr) from the bound leg | T400 | Converges to the 2-D value; error falls as 1/length² as theory predicts | todo |
+| T403 | [auto] | S | Check K3: velocity of a closed square vortex ring (built from `vorvelc` pieces) far away matches a point vortex dipole, and its numerical divergence is zero | T400 | Dipole match to 1e-6 at 1000 ring sizes away; divergence below 1e-10 | todo |
+| T404 | [auto] | S | Check K4 (proptest): reversing the circulation flips the velocity; mirroring the horseshoe and the point in y mirrors the velocity; scaling all lengths by k scales the velocity by 1/k | T400 | Exact to 1e-12 relative on random inputs | todo |
+| T405 | [auto] | S | Check G2: `spacer` and `cspacer` nodes equal the analytic cosine, sine and uniform positions for every spacing parameter AVL documents | T400 | Exact to 1e-12 | todo |
+| T406 | [auto] | S | Check G3: the camber slope of `naca4` equals the derivative of the NACA 4-digit mean-line formula (Abbott and von Doenhoff section 6.4) at 100+ chord points for 10+ designations | T400 | 1e-12 away from the max-camber point; the jump in the second derivative is where theory puts it | todo |
+| T407 | [auto] | S | Check G1: strip areas from the ported MAKESURF sum to the analytic planform area, span and mean aerodynamic chord for rectangular, tapered and swept wings | T400, T221 | Exact to 1e-10 for every panel count tried | todo |
+| T408 | [auto] | S | Check G4 (proptest): YDUPLICATE strips are exact mirror images; scaling a wing by k scales strip areas by k² and leaves chord fractions unchanged | T407 | Exact to 1e-12 relative | todo |
+| T409 | [auto] | S | Cargo feature `theory-slow` in `ravl-theory` for the mesh-refinement checks, plus a nightly CI job that runs it on Linux (a CI change, allowed by this task) | T400 | Nightly job runs green; normal PR CI time unchanged | todo |
+
 | ID | Tag | Size | Task | Deps | Check | Status |
 |---|---|---|---|---|---|---|
 | T122 | [auto] | S | `docs/theory/` folder with a page template and the first page: input files and units | – | Page renders; links checked | done (2026-12-06, `task/T122-theory-pages`) |

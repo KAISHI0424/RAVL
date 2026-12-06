@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T113 `ravl mass` (S), then T295 non-ASCII `ravl mass` output (S)
+1. T295 non-ASCII `ravl mass` output (S)
 2. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
 3. T293, T294 apparent mass (S)
 4. T256 `.run` run-case limit (S, after T182); T266 stale controls waits on forces (T090)
@@ -322,7 +322,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T217 | [auto] | S | Refuse like AVL a surface without a surface-level `Nspanwise` whose sections' `Nspan` add up to more than 500: AVL prints "*** MAKESURF: Array overflow. Increase KSMAX to N" and stops (for example 2 intervals of 300). `ravl check` and the parser give an error on the surface's line instead of loading it | T214 | Scenario files (sums 500, 501, 600; with and without YDUPLICATE) run through the reference AVL: RAVL refuses exactly the files AVL stops on, with AVL's message quoted; the sample files still load | done (2026-12-06, `task/T217-section-nspan-sum`; refused on the surface's line quoting AVL; 10 scenario files match AVL) |
 | T218 | [auto] | S | Refuse like AVL a surface with fewer than 2 sections: MAKESURF prints "*** Need at least 2 sections per surface." and stops when the surface is built (next `SURFACE`, `BODY`, `EOF` or end of file); RAVL loads it today | T217 | Scenario files (0, 1, 2 sections; with YDUPLICATE; followed by a body) run through the reference AVL: RAVL refuses exactly the files AVL stops on, with AVL's message quoted, on the surface's line | done (2026-12-06, `task/T218-two-sections`; refused on the surface's line quoting AVL; 9 scenario files match AVL) |
 | T112 | [auto] | S | `ravl check <file.avl>`: parse and list warnings, surfaces and bodies | T111, T060 | Snapshot tests for 3 samples | todo |
-| T113 | [auto] | S | `ravl mass <file.mass>`: print AVL's mass summary | T111, T027 | Output equals AVL's log text for all 10 mass samples | todo |
+| T113 | [auto] | S | `ravl mass <file.mass>`: print AVL's mass summary | T111, T027 | Output equals AVL's log text for all 10 mass samples | done (2026-12-06, `task/T113-ravl-mass`; ravl mass [--avl]: summary equals AVL's log for all 10 mass samples; reference point from <name>.avl beside it, --avl, or the origin with a note; warnings on stderr; errors exit 1) |
 | T295 | [auto] | S | `ravl mass` on non-ASCII files: print the summary as the file's bytes (Latin-1 text back as Latin-1, as AVL prints unit names byte for byte), with the reader's warnings (line numbers, exact texts) on stderr | T113, T290 | The output equals AVL's summary bytes for every file of `latin1-mass/`, `utf8-mass/` (but partial characters) and `mass-units/`; exact warnings on stderr; exit code 0 | todo |
 | T114 | [auto] | M | `ravl run`: run the cases of a `.run` file and print AVL-style totals | T111, T093 | Totals match FT output for `plane` | todo |
 | T115 | [auto] | S | `--json` output for `ravl run` | T114 | JSON schema snapshot test | todo |

@@ -103,14 +103,18 @@ fn usage_errors_exit_with_code_2() {
         ));
 }
 
+/// `ravl mass` is implemented (T113): a missing file is a read error, not
+/// "not implemented".
 #[test]
-fn pending_subcommands_say_so() {
+fn mass_on_a_missing_file_is_a_read_error() {
     ravl()
         .args(["mass", "a.mass"])
         .assert()
         .code(1)
         .stdout("")
-        .stderr("ravl mass: not implemented yet (task T113)\n");
+        .stderr(predicate::str::starts_with(
+            "ravl mass: can't read a.mass: ",
+        ));
 }
 
 /// The usage lines name `ravl` whatever name the program is started under

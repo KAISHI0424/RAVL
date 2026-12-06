@@ -12,14 +12,15 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T244 vortices, T245 camber slopes, T246 controls (S)
-2. T180, T181 `.run` reader (S; T181 also needs T057), then T182
-3. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
-4. T113 `ravl mass`, T195 body-shape warning, T193 `--json`, T132 completions (S)
-5. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
-6. T070 geometry JSON export, T159 condition-estimate benchmark (S)
-7. T057 run-case tables (M), T029 `.avl` writer (M), T030 error messages (M)
-8. CI tasks T054, T128, T053, T117 once CI runs again
+1. T195 body-shape warning (S, mostly covered by T238), T251 image strips (S), T247–T250 array limits (S)
+2. T244 vortices, T245 camber slopes, T246 controls, then T252 and T253 images, T254 load summary (S)
+3. T180, T181 `.run` reader (S; T181 also needs T057), then T182
+4. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
+5. T113 `ravl mass`, T193 `--json`, T132 completions (S)
+6. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
+7. T070 geometry JSON export, T159 condition-estimate benchmark (S)
+8. T057 run-case tables (M), T029 `.avl` writer (M), T030 error messages (M)
+9. CI tasks T054, T128, T053, T117 once CI runs again
 
 **Waiting for CI (2026-12-06):** GitHub Actions stopped starting jobs (minutes or spending limit). The CI tasks T054, T128 and T053 wait until CI runs again; pull requests stay open, stacked, until then unless Kaishi decides otherwise.
 
@@ -158,7 +159,15 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T244 | [auto] | S | MAKESURF vortices, part E: `CSPACER` with `Nchordwise` (capped at 50), `Cspace` and `CLAFC` for each strip, then every vortex's `RV1`, `RV2`, `RV`, `RC`, `RS`, `DXV` and `CHORDV` | T243 | A probe of AVL's INPUT dumping every vortex of every sample (and the `kcmax` scenarios) matches bit for bit on Linux, 1e-10 elsewhere; the vortex counts equal AVL's | todo |
 | T245 | [auto] | S | MAKESURF camber slopes, part F: `SLOPEC` and `SLOPEV` at every vortex from the sections' camber lines (T208's blend) on the real files, airfoil files and NACA sections included | T244, T208 | The `T244` probe also dumps `SLOPEC` and `SLOPEV`: equal bit for bit on Linux on every sample | todo |
 | T246 | [auto] | S | MAKESURF controls, part G: per strip `GAINDA`, `XLED`, `XTED`, `VHINGE` (given or along the hinge line, with `SCALE`), `PHINGE`, `VREFL`, and per vortex `DCONTROL` | T244 | A probe of AVL's INPUT dumping them for every sample with controls (`b737`, `plane`, `supra` and others) matches bit for bit on Linux | todo |
-| T040 | [auto] | M | Y-duplicate mirroring with control sign handling (SDUPL) | T245, T246, T066 | Matches AVL for a mirrored sample | todo |
+| T247 | [auto] | S | AVL's 100-surface limit (`NFMAX`) as T241 does strips: SDUPL's "Surface array overflow. Increase NFMAX currently 100" stop for an image past 100 surfaces, and what AVL's INPUT does with more than 100 surfaces from the file (found by scenario runs) | T241 | Scenario files run through the reference AVL: refused where AVL stops, with its text; warned or refused where AVL goes past its arrays; no message on the samples | todo |
+| T248 | [auto] | S | AVL's 20-body limit (`NBMAX`): BDUPL's "Body array overflow. Increase NBMAX currently 20" stop for a `YDUPLICATE` body image past 20 bodies, and what INPUT does with more than 20 bodies from the file | T241 | Scenario files run through the reference AVL, as in T247 | todo |
+| T249 | [auto] | S | AVL's control and design variable limits: MAKESURF's "Too many control variables. Increase NDMAX to" (30) and "Too many design variables. Increase NGMAX to" (20), with what AVL does next (found by scenario runs) | T241 | Scenario files with 30, 31, 20 and 21 distinct names (repeated names counted once, as AVL does) run through the reference AVL: RAVL's message or refusal matches AVL's text and outcome; none on the samples | todo |
+| T250 | [auto] | S | AVL's 500 body-node limit over all bodies (`NLMAX`): MAKEBODY's "Array overflow. Increase NLMAX to" messages (lines 642 and 923 of `amake.f`, file bodies and `YDUPLICATE` images) as T229 does `KLMAX` | T241 | Scenario files with bodies whose node counts add to 500 and 501 (with and without an image) run through the reference AVL: same outcome and text | todo |
+| T254 | [auto] | S | `ravl check` prints AVL's load summary after the file's warnings, as AVL prints it after `LOAD`: bodies, solid surfaces (images included), strips, vortices (`****` past 9999), control variables and design parameters, in AVL's I5 layout | T242, T249 | The summary lines equal AVL's on every sample and every loaded `nsmax`, `nvmax` and `strips500` scenario (logs from the reference AVL) | todo |
+| T040 | [auto] | M | Y-duplicate mirroring with control sign handling (SDUPL) | T245, T246, T066 | Matches AVL for a mirrored sample | split (into T251–T253) |
+| T251 | [auto] | S | SDUPL image strips, part 1: each `YDUPLICATE` image strip from its surface's (edges 1 and 2 swapped, `-Y + 2*YDUPL`, `TANLE` and `TANTE` negated, `AINC1`/`AINC2` swapped, `CLCD` and `LVISCSTRP` copied), as `ravl_geom::strips::image_strips` | T221, T243 | The `strips_input` and `strip_polar` probes already print AVL's 84 image surfaces: every image strip matches bit for bit on Linux (1e-10 elsewhere); proptest: imaging twice gives the strips back | todo |
+| T252 | [auto] | S | SDUPL image vortices, part 2: the image's vortices (`RV1`/`RV2` swapped and mirrored, `RV`, `RC`, `RS`, `DXV`, `CHORDV`, `SLOPEC`, `SLOPEV` copied) | T244, T245, T251 | The T244 probe's image vortices match bit for bit on Linux on every sample with `YDUPLICATE` | todo |
+| T253 | [auto] | S | SDUPL image controls, part 3: `VHINGE` and `PHINGE` mirrored, `DCONTROL` times the control's `SgnDup`, `VREFL` copied | T246, T251 | The T246 probe's image strips match bit for bit on Linux on every sample with controls and `YDUPLICATE` (`b737`, `plane`, `supra`), including a `SgnDup -1` aileron | todo |
 | T041 | [auto] | M | Normal vectors with camber slope and incidence (ENCALC) | T245, T066 | Matches AVL to 1e-10 | todo |
 | T042 | [auto] | M | Control-surface hinge vectors and normal derivatives | T041, T021, T066 | Matches AVL for `b737` | todo |
 | T043 | [auto] | M | Body line discretization and mirroring (MAKEBODY, BDUPL) | T025, T037, T066 | Matches AVL for `bd.avl` | split (into T205–T207) |
@@ -169,7 +178,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T210 | [auto] | S | SRDSET with image bodies: the body-length test reads the stray node BDUPL leaves after an image (T207) and the next body's first node; check that `srdset` given AVL's node layout reproduces AVL's strengths for bodies on and off the symmetry plane, with and without images | T209, T074 | A probe of AVL's own SRDSET after INPUT on the `bfile` YDUPLICATE scenarios matches to 1e-12 relative | done (2026-12-06, `task/T210-srdset-images`; 28 runs of AVL's INPUT+SRDSET match bit for bit) |
 | T213 | [auto] | S | `build_bodies` invariants as property tests: each image's nodes are its body's mirrored about `YDUPLICATE` (y' = 2 Ydup - y, x and z equal), radii, length, area and volume equal, node slots contiguous with one stray node after each image, `first_node`/`n_nodes` consistent with `nodes` | T209 | `proptest` over random thread lines, `Nbody`, `Bspace`, SCALE, TRANSLATE and `YDUPLICATE` values (including 0 and a body on the plane); all invariants hold exactly | done (2026-12-06, `task/T213-build-bodies-props`; 300 random layouts + 9 edge cases, all invariants bit for bit) |
 | T215 | [auto] | S | Library function for the bodies of a loaded file: `BodyLayout` from an `AvlFile` and its read body shapes (thread lines from `body_thread_line`, `BodySpec`s, `build_bodies`), replacing the copies of this glue in the tests | T209 | Gives the same layout as the test helpers on all 45 `input_bodies` probe files (bit for bit, and the probe tests still pass using it); a dropped body or no BFILE handled as AVL does | done (2026-12-06, `task/T215-file-bodies`; ravl_geom::input::body_layout; probe tests build through it) |
-| T044 | [auto] | S | Geometry comparison test across all samples | T040–T042, T205–T207, T066 | All samples match to 1e-10 | todo |
+| T044 | [auto] | S | Geometry comparison test across all samples | T251–T253, T041, T042, T205–T207, T066 | All samples match to 1e-10 | todo |
 | T062 | [auto] | S | Port AKIMA and NRMLIZ (`sgutil.f`) | T051 | Probe values match to 1e-14 relative on 30+ inputs | done (2026-12-06, `task/T062-akima`; AKIMA and NRMLIZ bit-identical on 263 probe calls) |
 | T063 | [auto] | S | Port the spline evaluation routines SEVAL, DEVAL, D2VAL, SINVRT (`spline.f`) | T033, T051 | Probe values match to 1e-13 relative | done (2026-12-06, `task/T063-spline-eval`; SEVAL, DEVAL, D2VAL, SINVRT bit-identical on 298 probe calls) |
 | T064 | [auto] | S | Port LEFIND and NORMIT (`airutil.f`) | T063 | Probe values match for every sample airfoil file | done (2026-12-06, `task/T064-lefind-normit`; LEFIND and NORMIT bit-identical on all 24 sample airfoil files) |
@@ -179,7 +188,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T185 | [auto] | S | Geometry dump driver, part 3: body-node arrays (`MAKEBODY`), and a dump `reference/outputs/<case>/geom.txt` for every sample AVL can read, reproduced by the reference CI job | T184 | Dump exists for every sample AVL reads (failures listed in the outputs README); reference CI reproduces it | todo |
 | T066 | [auto] | S | Parser for `geom.txt` in `ravl-testdata` | T185 | Unit test loads `vanilla` and `b737` | todo |
 | T067 | [auto] | S | Geometry data types in `ravl-geom` (surface, strip, vortex element, body node), each field documented with the AVL array it mirrors | T031 | Unit tests | done (2026-12-06, `task/T067-geom-types`; ravl_geom::mesh: Surface, Strip, VortexElement, Body, BodyNode, Mesh::validate for AVL's array layout) |
-| T068 | [auto] | S | Strip and vortex counts per sample match AVL's log ("N Strips", "N Vortices") | T244, T040 | All samples match | todo |
+| T068 | [auto] | S | Strip and vortex counts per sample match AVL's log ("N Strips", "N Vortices") | T244, T251 | All samples match | todo |
 | T069 | [auto] | S | Interpolate a section shape between two airfoils at a span fraction, keeping thickness (for camber and later for STL) | T036 | Unit tests: end points exact, thickness linear | todo |
 | T070 | [auto] | S | Export geometry to JSON (`serde`) for debugging and the GUI | T067 | Snapshot test for `vanilla` | todo |
 

@@ -1,4 +1,6 @@
-//! Writing an `.avl` file from its model (task T029, split into T605-T607).
+//! Writing an `.avl` file from its model (task T029, split into T605-T607):
+//! [`write_avl`] for a whole file, or [`write_header`], [`write_surface`]
+//! and [`write_body`] for its blocks.
 //!
 //! The writer is the parser's inverse: parsing what it writes gives the
 //! same model back (line numbers and reader warnings aside). Numbers are
@@ -10,7 +12,10 @@
 use std::fmt::Write as _;
 
 use super::NUMBERS_END;
-use super::{Airfoil, AirfoilSpec, CdCl, Control, Design, Header, Section, Surface, VortexCore};
+use super::{
+    Airfoil, AirfoilSpec, AvlFile, Body, CdCl, Control, Design, Header, Section, Surface,
+    VortexCore,
+};
 use crate::lexer::LINE_LENGTH;
 use crate::userio::GETFLT_COLUMNS;
 
@@ -45,6 +50,14 @@ pub enum WriteError {
         /// The last column read.
         limit: usize,
     },
+    /// A `YDUPLICATE` body on its own mirror plane (y = 0, not moved in y)
+    /// that no `SURFACE` block follows: AVL refuses it when a `BODY` line
+    /// or the end of the file closes it ("Cannot duplicate body on symmetry
+    /// plane"), but not when a `SURFACE` line does.
+    BodyOnSymmetryPlane {
+        /// The body's name.
+        name: String,
+    },
     /// An `AFILE` file name that AVL would read differently (a double
     /// quote, a `!`, or leading or trailing blanks in it).
     BadFileName {
@@ -70,6 +83,11 @@ impl std::fmt::Display for WriteError {
                 "line of {} bytes has numbers past column {limit}, where AVL stops \
                  reading them: {line}",
                 line.len()
+            ),
+            WriteError::BodyOnSymmetryPlane { name } => write!(
+                f,
+                "body {name:?} is mirrored on its own plane and no surface follows it; AVL \
+                 would refuse the file"
             ),
             WriteError::BadFileName { path } => {
                 write!(
@@ -236,23 +254,7 @@ pub(crate) fn surface(out: &mut Out, s: &Surface) -> Result<(), WriteError> {
         out.line("COMPONENT")?;
         out.line(&c.to_string())?;
     }
-    if let Some(y) = s.y_duplicate {
-        out.line("YDUPLICATE")?;
-        out.line(&real(y, "YDUPLICATE")?)?;
-    }
-    let bits = |v: &[f64; 3]| v.map(f64::to_bits);
-    if bits(&s.scale) != bits(&[1.0; 3]) {
-        out.line("SCALE")?;
-        out.line(&reals(&s.scale, "SCALE")?)?;
-    }
-    if bits(&s.translate) != bits(&[0.0; 3]) {
-        out.line("TRANSLATE")?;
-        out.line(&reals(&s.translate, "TRANSLATE")?)?;
-    }
-    if s.angle_deg.to_bits() != 0 {
-        out.line("ANGLE")?;
-        out.line(&real(s.angle_deg, "ANGLE")?)?;
-    }
+    placement(out, s.y_duplicate, &s.scale, &s.translate, s.angle_deg)?;
     if !s.wake {
         out.line("NOWAKE")?;
     }
@@ -282,6 +284,35 @@ pub(crate) fn surface(out: &mut Out, s: &Surface) -> Result<(), WriteError> {
             out.line("AFILE 0.0 0.0")?;
             out.line("\"")?;
         }
+    }
+    Ok(())
+}
+
+/// `YDUPLICATE`, `SCALE`, `TRANSLATE` and `ANGLE`, each only when it
+/// differs from AVL's default (bit for bit, so `-0.0` is written).
+fn placement(
+    out: &mut Out,
+    y_duplicate: Option<f64>,
+    scale: &[f64; 3],
+    translate: &[f64; 3],
+    angle_deg: f64,
+) -> Result<(), WriteError> {
+    if let Some(y) = y_duplicate {
+        out.line("YDUPLICATE")?;
+        out.line(&real(y, "YDUPLICATE")?)?;
+    }
+    let bits = |v: &[f64; 3]| v.map(f64::to_bits);
+    if bits(scale) != bits(&[1.0; 3]) {
+        out.line("SCALE")?;
+        out.line(&reals(scale, "SCALE")?)?;
+    }
+    if bits(translate) != bits(&[0.0; 3]) {
+        out.line("TRANSLATE")?;
+        out.line(&reals(translate, "TRANSLATE")?)?;
+    }
+    if angle_deg.to_bits() != 0 {
+        out.line("ANGLE")?;
+        out.line(&real(angle_deg, "ANGLE")?)?;
     }
     Ok(())
 }
@@ -344,18 +375,24 @@ fn airfoil(out: &mut Out, a: &AirfoilSpec) -> Result<(), WriteError> {
             }
         }
         Airfoil::File(path) => {
-            let bad = path.contains(['"', '!', '\n', '\r'])
-                || path.starts_with(' ')
-                || path.ends_with(' ');
-            if bad {
-                return Err(WriteError::BadFileName { path: path.clone() });
-            }
+            let name = file_name_line(path)?;
             out.line(&format!("AFILE{range}"))?;
-            // Quoted, so an empty name and blanks inside read back.
-            out.line(&format!("\"{}\"", if path.is_empty() { " " } else { path }))?;
+            out.line(&name)?;
         }
     }
     Ok(())
+}
+
+/// An `AFILE` or `BFILE` file name line: quoted, so an empty name and
+/// blanks inside read back.
+fn file_name_line(path: &str) -> Result<String, WriteError> {
+    let bad = path.contains(['"', '!', '\n', '\r']) || path.starts_with(' ') || path.ends_with(' ');
+    if bad {
+        return Err(WriteError::BadFileName {
+            path: path.to_string(),
+        });
+    }
+    Ok(format!("\"{}\"", if path.is_empty() { " " } else { path }))
 }
 
 /// A `CONTROL` or `DESIGN` name as AVL reads it: the bytes up to the
@@ -394,4 +431,79 @@ fn design(out: &mut Out, d: &Design) -> Result<(), WriteError> {
         format!("{name} {}", real(d.weight, "DESIGN weight")?),
         NUMBERS_END,
     )
+}
+
+/// One `BODY` block: the keyword, name and `Nbody Bspace` line, the
+/// placement keywords that differ from AVL's defaults, its `BSEC` lines and
+/// its `BFILE` lines (in file order: the last one gives the shape).
+// Writes what ainput.f: INPUT reads (BODY block and its keywords)
+pub fn write_body(b: &Body) -> Result<String, WriteError> {
+    let mut out = Out::default();
+    body(&mut out, b)?;
+    Ok(out.finish())
+}
+
+pub(crate) fn body(out: &mut Out, b: &Body) -> Result<(), WriteError> {
+    out.line("#==============================================================")?;
+    out.line("BODY")?;
+    out.line(&name_line(&b.name, "body name")?)?;
+    out.comment("Nbody  Bspace");
+    out.line(&format!("{} {}", b.n_body, real(b.b_space, "Bspace")?))?;
+    placement(out, b.y_duplicate, &b.scale, &b.translate, b.angle_deg)?;
+    for sec in &b.sections {
+        out.line("BSEC")?;
+        out.comment("Xc Yc Zc Rady Radz");
+        let [x, y, z] = sec.center;
+        out.numbers(
+            reals(&[x, y, z, sec.rad_y, sec.rad_z], "BSEC values")?,
+            GETFLT_COLUMNS,
+        )?;
+    }
+    for f in &b.files {
+        let range = match f.x_range {
+            Some(r) => format!(" {}", reals(&r, "body x/L range")?),
+            None => String::new(),
+        };
+        out.line(&format!("BFILE{range}"))?;
+        out.line(&file_name_line(&f.path)?)?;
+    }
+    Ok(())
+}
+
+/// A whole `.avl` file: the header, then the surfaces and bodies.
+///
+/// Parsing the text gives `file` back, apart from file line numbers and
+/// reader warnings. Surfaces and bodies keep their order within each list;
+/// between the two lists they follow their file line numbers (`line`),
+/// so a file read from disk keeps its block order, and blocks without one
+/// (line 0) come last, surfaces first. The order matters in one place:
+/// AVL accepts a body mirrored on its own plane only when a `SURFACE`
+/// block closes it ([`WriteError::BodyOnSymmetryPlane`]).
+pub fn write_avl(file: &AvlFile) -> Result<String, WriteError> {
+    let mut out = Out::default();
+    header(&mut out, &file.header)?;
+    let key = |line: usize| if line == 0 { usize::MAX } else { line };
+    let (mut i, mut j) = (0, 0);
+    let (surfaces, bodies) = (&file.surfaces, &file.bodies);
+    while i < surfaces.len() || j < bodies.len() {
+        let take_surface = j == bodies.len()
+            || (i < surfaces.len() && key(surfaces[i].line) <= key(bodies[j].line));
+        if take_surface {
+            surface(&mut out, &surfaces[i])?;
+            i += 1;
+        } else {
+            let b = &bodies[j];
+            let on_plane = b.y_duplicate == Some(0.0) && b.translate[1] == 0.0;
+            let surface_next = i < surfaces.len()
+                && (j + 1 == bodies.len() || key(surfaces[i].line) <= key(bodies[j + 1].line));
+            if on_plane && !surface_next {
+                return Err(WriteError::BodyOnSymmetryPlane {
+                    name: b.name.clone(),
+                });
+            }
+            body(&mut out, b)?;
+            j += 1;
+        }
+    }
+    Ok(out.finish())
 }

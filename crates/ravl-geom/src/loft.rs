@@ -230,3 +230,84 @@ pub fn loft_rings(rings: &[Ring]) -> Result<IndexedMesh, LoftError> {
     }
     Ok(mesh)
 }
+
+/// Why a surface has no closed wing mesh.
+#[derive(Debug, Clone, PartialEq)]
+pub enum WingMeshError {
+    /// A section's airfoil could not be read into a shape.
+    Shape {
+        /// Section index in the surface (from 0).
+        section: usize,
+        /// The section's line in the `.avl` file.
+        line: usize,
+    },
+    /// A section's shape has no closed outline (flat, crossed, pinched or
+    /// folded).
+    Outline {
+        /// Section index in the surface (from 0).
+        section: usize,
+        /// The section's line in the `.avl` file.
+        line: usize,
+        /// Why.
+        error: crate::outline::OutlineError,
+    },
+    /// The rings could not be lofted.
+    Loft(LoftError),
+}
+
+impl std::fmt::Display for WingMeshError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            WingMeshError::Shape { line, .. } => {
+                write!(
+                    f,
+                    "section at line {line}: airfoil shape could not be built"
+                )
+            }
+            WingMeshError::Outline { line, error, .. } => {
+                write!(f, "section at line {line}: {error}")
+            }
+            WingMeshError::Loft(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for WingMeshError {}
+
+/// The closed triangle mesh of one surface of an `.avl` file read from
+/// folder `dir` (for `AFILE`s): every section's airfoil
+/// ([`crate::section::section_shape`]) placed as AVL places it
+/// ([`crate::placement::surface_intervals`]: `SCALE`, `TRANSLATE`, `ANGLE`,
+/// leading edge, chord and incidence) and lofted with [`loft_rings`]. The
+/// surface itself only: a `YDUPLICATE` image is not included.
+///
+/// # Errors
+/// [`WingMeshError`] when a section has no shape or no closed outline (for
+/// example AVL's default flat section), or the rings can't be lofted.
+pub fn wing_mesh(
+    surface: &ravl_io::avl::Surface,
+    dir: &std::path::Path,
+) -> Result<IndexedMesh, WingMeshError> {
+    let intervals = crate::placement::surface_intervals(surface);
+    let mut rings = Vec::with_capacity(surface.sections.len());
+    for (k, sec) in surface.sections.iter().enumerate() {
+        let shape = crate::section::section_shape(sec, dir).map_err(|_| WingMeshError::Shape {
+            section: k,
+            line: sec.line,
+        })?;
+        crate::outline::closed_outline(&shape).map_err(|error| WingMeshError::Outline {
+            section: k,
+            line: sec.line,
+            error,
+        })?;
+        let at = match intervals.get(k) {
+            Some(i) => i.left,
+            None => match intervals.last() {
+                Some(i) => i.right,
+                None => return Err(WingMeshError::Loft(LoftError::TooFewRings(1))),
+            },
+        };
+        rings.push(section_ring(&shape, &at));
+    }
+    loft_rings(&rings).map_err(WingMeshError::Loft)
+}

@@ -4,7 +4,7 @@
 use crate::Vec3;
 use crate::airfoil::Camber;
 use crate::interp::akima;
-use crate::mesh::BodyNode;
+use crate::mesh::{Body, BodyNode};
 use crate::spacing::spacer;
 
 /// The most nodes AVL gives one body (`KLMAX` in `MAKEBODY`).
@@ -144,7 +144,8 @@ pub struct BodyImage {
     /// the mirror of the image's first node, which is in the next node slot.
     /// It belongs to no body, but it moves every later body's first node one
     /// slot on, and SRDSET's body-length test reads it (see
-    /// `ravl_aero::srdset`). `None` for a body without nodes.
+    /// `ravl_aero::srdset`). `None` for a body without nodes (AVL then
+    /// still fills one slot, from whatever the next slot held; RAVL does not).
     pub stray_node: Option<BodyNode>,
 }
 
@@ -174,4 +175,99 @@ pub fn bdupl(name: &str, nodes: &[BodyNode], size: BodySize, ydupl: f64) -> Body
         size,
         stray_node,
     }
+}
+
+/// One body as the `.avl` file gives it, for [`build_bodies`].
+#[derive(Debug, Clone, Copy)]
+pub struct BodySpec<'a> {
+    /// The body's name (`BODY` line).
+    pub name: &'a str,
+    /// `Nbody`: number of source-line nodes asked for.
+    pub n_body: usize,
+    /// `Bspace`: node spacing.
+    pub b_space: f64,
+    /// `SCALE` factors.
+    pub scale: [f64; 3],
+    /// `TRANSLATE` offsets.
+    pub translate: [f64; 3],
+    /// `YDUPLICATE` plane, if the body is mirrored.
+    pub y_duplicate: Option<f64>,
+    /// The thread line from its `BFILE` ([`crate::airfoil::body_thread_line`]),
+    /// or `None` for a body without a usable shape.
+    pub thread: Option<&'a Camber>,
+}
+
+/// All bodies of a file laid out as AVL lays them out, from [`build_bodies`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct BodyLayout {
+    /// The bodies in AVL's order: each body, then its image if it has one.
+    pub bodies: Vec<Body>,
+    /// All node slots AVL fills (`RL`, `RADL` up to `NLNODE`), including the
+    /// stray node after each image body ([`BodyImage::stray_node`]), which
+    /// belongs to no body.
+    pub nodes: Vec<BodyNode>,
+    /// The bodies whose `Nbody` was over [`BODY_NODE_LIMIT`]: (index into
+    /// `bodies`, `Nbody` asked for).
+    pub capped: Vec<(usize, usize)>,
+}
+
+/// Build every body of a file as AVL's `INPUT` does, body by body in file
+/// order: its nodes ([`body_nodes`]) and size ([`body_size`]), then, with
+/// `YDUPLICATE`, its image ([`bdupl`]) right after it, followed by the
+/// image's stray node. Node indices (`first_node`) are AVL's `LFRST - 1`.
+///
+/// A body without a shape gets its `Nbody` nodes all at the `TRANSLATE`
+/// point with radius 0 (and so zero length, area and volume). That is what
+/// AVL 3.52 gives in its scenarios (`b23`, `b24`), but AVL actually reads an
+/// empty thread line there (`NBOD = 0`), so its result depends on left-over
+/// memory; RAVL fixes it at this value.
+pub fn build_bodies(specs: &[BodySpec]) -> BodyLayout {
+    let mut out = BodyLayout {
+        bodies: Vec::new(),
+        nodes: Vec::new(),
+        capped: Vec::new(),
+    };
+    for spec in specs {
+        let made = match spec.thread {
+            Some(t) => body_nodes(t, spec.n_body, spec.b_space, spec.scale, spec.translate),
+            None => {
+                let (s, d) = (spec.scale, spec.translate);
+                let node = BodyNode {
+                    point: Vec3::new(d[0] + s[0] * 0.0, d[1], d[2] + s[2] * 0.0),
+                    radius: (s[1] * s[2]).sqrt() * 0.5 * 0.0,
+                };
+                BodyNodes {
+                    nodes: vec![node; spec.n_body.min(BODY_NODE_LIMIT)],
+                    capped_from: (spec.n_body > BODY_NODE_LIMIT).then_some(spec.n_body),
+                }
+            }
+        };
+        if let Some(n) = made.capped_from {
+            out.capped.push((out.bodies.len(), n));
+        }
+        let size = body_size(&made.nodes);
+        out.bodies.push(Body {
+            name: spec.name.to_string(),
+            first_node: out.nodes.len(),
+            n_nodes: made.nodes.len(),
+            length: size.length,
+            surface_area: size.surface_area,
+            volume: size.volume,
+        });
+        out.nodes.extend_from_slice(&made.nodes);
+        if let Some(y) = spec.y_duplicate {
+            let img = bdupl(spec.name, &made.nodes, size, y);
+            out.bodies.push(Body {
+                name: img.name,
+                first_node: out.nodes.len(),
+                n_nodes: img.nodes.len(),
+                length: img.size.length,
+                surface_area: img.size.surface_area,
+                volume: img.size.volume,
+            });
+            out.nodes.extend_from_slice(&img.nodes);
+            out.nodes.extend(img.stray_node);
+        }
+    }
+    out
 }

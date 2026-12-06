@@ -36,6 +36,9 @@ enum Command {
     Check {
         /// The .avl file
         file: PathBuf,
+        /// Print the result as one JSON object (see docs/cli-json.md)
+        #[arg(long)]
+        json: bool,
     },
     /// Print the mass summary of a mass file (.mass), as AVL's MASS command does
     Mass {
@@ -61,7 +64,7 @@ fn run(cli: Cli) -> ExitCode {
         return ExitCode::FAILURE;
     }
     match cli.command {
-        Command::Check { file } => check::run(&file),
+        Command::Check { file, json } => check::run(&file, json),
         Command::Mass { .. } => unreachable!("pending"),
     }
 }
@@ -99,5 +102,20 @@ mod tests {
         assert_eq!(cli.command.pending_task(), Some(("mass", "T113")));
         let cli = Cli::try_parse_from(["ravl", "check", "a.avl"]).unwrap();
         assert_eq!(cli.command.pending_task(), None);
+    }
+
+    #[test]
+    fn check_takes_json_before_or_after_the_file() {
+        for args in [
+            ["ravl", "check", "--json", "a.avl"],
+            ["ravl", "check", "a.avl", "--json"],
+        ] {
+            let cli = Cli::try_parse_from(args).unwrap();
+            assert!(matches!(cli.command, Command::Check { json: true, .. }));
+        }
+        let cli = Cli::try_parse_from(["ravl", "check", "a.avl"]).unwrap();
+        assert!(matches!(cli.command, Command::Check { json: false, .. }));
+        assert!(Cli::try_parse_from(["ravl", "check", "--json"]).is_err());
+        assert!(Cli::try_parse_from(["ravl", "mass", "--json", "a.mass"]).is_err());
     }
 }

@@ -1105,9 +1105,11 @@ dependencies = [
  "assert_cmd",
  "clap",
  "predicates",
+ "proptest",
  "ravl-geom",
  "ravl-io",
  "ravl-testdata",
+ "serde_json",
 ]
 
 [[package]]

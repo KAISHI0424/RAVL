@@ -50,8 +50,13 @@ fn help_lists_every_subcommand() {
         .args(["help", "check"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("Usage: ravl check <FILE>"))
-        .stdout(predicate::str::contains("<FILE>  The .avl file"));
+        .stdout(predicate::str::contains(
+            "Usage: ravl check [OPTIONS] <FILE>",
+        ))
+        .stdout(predicate::str::contains("<FILE>  The .avl file"))
+        .stdout(predicate::str::contains(
+            "--json     Print the result as one JSON object (see docs/cli-json.md)",
+        ));
 }
 
 #[test]

@@ -187,9 +187,13 @@ fn matches_avl_body_chain() {
         let rebuilt = rebuilt_points(&lay);
         assert_eq!(rebuilt.len(), r.points.len(), "{what}");
         for (i, (a, b)) in rebuilt.iter().zip(&r.points).enumerate() {
+            // Off Linux: 1e-12 of the point's distance from the origin (a
+            // coordinate that cancels to about 1e-17 has no relative digits;
+            // Kaishi approved this on 2026-12-06).
+            let size = a.length().max(b.length());
             for (c, (x, y)) in [a.x, a.y, a.z].iter().zip([b.x, b.y, b.z]).enumerate() {
                 assert!(
-                    same(*x, y, x.abs().max(y.abs())),
+                    same(*x, y, size),
                     "{what}: point {} [{c}] {x:e} vs AVL {y:e}",
                     i + 1
                 );

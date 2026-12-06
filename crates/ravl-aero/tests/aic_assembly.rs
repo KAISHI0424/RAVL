@@ -81,11 +81,18 @@ fn every_solver_samples_aic_is_avls() {
             "{case}: parallel and serial differ"
         );
     }
-    // Row sums and diagonals of 294 + 56 + 484 + 1505 rows, and the printed
-    // rows: 38 x 294, 56 x 56, 39 x 484 and 41 x 1505 entries.
+    // Row sums and diagonals of 294 + 56 + 484 + 1505 + 128 + 604 rows, and
+    // the printed rows: 38 x 294, 56 x 56, 39 x 484, 41 x 1505, 33 x 128 and
+    // 39 x 604 entries.
     assert_eq!(
         values,
-        2 * (294 + 56 + 484 + 1505) + 38 * 294 + 56 * 56 + 39 * 484 + 41 * 1505
+        2 * (294 + 56 + 484 + 1505 + 128 + 604)
+            + 38 * 294
+            + 56 * 56
+            + 39 * 484
+            + 41 * 1505
+            + 33 * 128
+            + 39 * 604
     );
 }
 

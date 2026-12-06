@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. SFFORC T320–T323, T356; T342, T343 solver property tests (S); T302, T303 dump follow-ups (S); T311, T312 mesh checks (S)
+1. SFFORC T321–T323, T356; T342, T343 solver property tests (S); T302, T303 dump follow-ups (S); T311, T312 mesh checks (S)
 2. T293, T294 apparent mass (S); T297 derived unit names after a split (S); T296 `ravl mass --json` (S)
 3. T256 `.run` run-case limit (S, after T182); T266 stale controls waits on forces (T331)
 4. T180 `.run` line classes (S), then T057 run-case tables (M), T181, T182
@@ -300,7 +300,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T317 | [auto] | S | Solver dump, forces part 1: `solverdump.f` calls `AERO` at its flight state and prints per strip `CF_STRP`, `CM_STRP`, `CLSTRP`, `CDSTRP`, `CYSTRP` and per surface `CFSURF`, `CMSURF` (rows `FSTRIP`, `FSURF`); parser in `ravl_testdata::solver` | T082 | All six solver dumps regenerated, earlier rows unchanged; parser exact errors for misplaced and misnumbered rows | done (2026-12-06, `task/T317-force-dump`; rows FSTRIP (CFSTRP, CMSTRP, CLSTRP, CDSTRP, CYSTRP) and FSURF (with CLSURF, CDSURF, CYSURF)) |
 | T318 | [auto] | S | SFFORC part 1: each vortex's bound-leg force from Kutta-Joukowski (`DCP`, the force on the bound leg from `WV x (RV2-RV1) GAM`) and its unit, control and design sensitivities | T317 | Per-vortex values equal a new dump row on the sampled rows of all six samples to 1e-10; bit for bit from AVL's own `GAM` and `WV` on Linux | done (2026-12-06, `task/T318-vortex-forces`; DCP/DCP_U/D/G equal AVL on every sampled row; bit for bit from AVL's own GAM and WV; LNFLD_WV on split out as T356) |
 | T319 | [auto] | S | SFFORC part 2: strip force and moment sums (`CF_STRP`, `CM_STRP` about the strip reference point and `XYZREF`) in AVL's order | T318 | Every strip of the six samples equals the `FSTRIP` rows to 1e-10 | done (2026-12-06, `task/T319-strip-sums`; strip sums equal FSTRIP to 1e-10, bit for bit from AVL's GAM/WV without bodies) |
-| T320 | [auto] | S | SFFORC part 3: per-strip CL, CD, CY in stability axes and the strip's lift coefficient `CLSTRP`, `CDSTRP`, `CYSTRP` | T319 | Every strip of the six samples equals the dump to 1e-10 | todo |
+| T320 | [auto] | S | SFFORC part 3: per-strip CL, CD, CY in stability axes and the strip's lift coefficient `CLSTRP`, `CDSTRP`, `CYSTRP` | T319 | Every strip of the six samples equals the dump to 1e-10 | done (2026-12-06, `task/T320-strip-stability`; CD/CY/CL equal FSTRIP to 1e-10; bit for bit on Linux from AVL's CFSTRP) |
 | T084 | [auto] | M | SFFORC part 2: moments, strip cl/cd/cm and spanwise loading | T083 | Matches AVL's FS output for `vanilla` and `plane` | split (into T321–T323) |
 | T321 | [auto] | S | SFFORC part 4: surface sums `CFSURF`, `CMSURF`, `CLSURF`, `CDSURF`, `CYSURF` over each surface's strips, and the `LFLOAD` exclusion from totals | T320 | Every surface of the six samples equals the `FSURF` rows to 1e-10; a `NOLOAD` surface stays out of the totals | todo |
 | T322 | [auto] | S | SFFORC part 5: spanwise loading (`CNC`, `CLA`, `CLT`, normalized `c cl / cref`) and strip `cm` about its quarter chord, as the FS print uses | T321 | Equals a dump extension on every strip of vanilla and plane to 1e-10 | todo |

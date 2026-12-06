@@ -279,3 +279,39 @@ pub fn strip_forces(mesh: &Mesh, forces: &[VortexForce], xyzref: [f64; 3]) -> Ve
         })
         .collect()
 }
+
+/// A strip's force in stability axes at angle of attack `ALFA`, referred
+/// to the strip's area (`CDSTRP`, `CYSTRP`, `CLSTRP`), with the alpha
+/// derivatives at fixed body-axis force (`CDST_A`, `CYST_A`, `CLST_A`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StabilityForce {
+    /// `CDSTRP`: drag, along the freestream projected on the x-z plane.
+    pub cd: f64,
+    /// `CYSTRP`: side force (the body-axis y force).
+    pub cy: f64,
+    /// `CLSTRP`: lift, normal to the drag in the x-z plane.
+    pub cl: f64,
+    /// `CDST_A`.
+    pub cd_a: f64,
+    /// `CYST_A` (always zero).
+    pub cy_a: f64,
+    /// `CLST_A`.
+    pub cl_a: f64,
+}
+
+/// Rotates a body-axis force coefficient `cf` into stability axes at
+/// angle of attack `alpha` (radians), as SFFORC does for each strip.
+// Ported from AVL 3.52 aero.f: SFFORC (CDSTRP, CYSTRP, CLSTRP)
+#[must_use]
+pub fn stability_force(cf: Vec3, alpha: f64) -> StabilityForce {
+    let sina = alpha.sin();
+    let cosa = alpha.cos();
+    StabilityForce {
+        cd: cf.x * cosa + cf.z * sina,
+        cy: cf.y,
+        cl: -cf.x * sina + cf.z * cosa,
+        cd_a: -cf.x * sina + cf.z * cosa,
+        cy_a: 0.0,
+        cl_a: -cf.x * cosa - cf.z * sina,
+    }
+}

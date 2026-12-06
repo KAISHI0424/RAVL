@@ -14,14 +14,19 @@ use ravl_io::avl::Warning;
 use ravl_io::case::load;
 use ravl_testdata::workspace_root;
 
+/// The scenario folder, with the system's own separators (as the
+/// messages print paths).
 fn folder() -> PathBuf {
-    workspace_root().join("tests/data/missing-shape-files")
+    workspace_root()
+        .join("tests/data/missing-shape-files")
+        .components()
+        .collect()
 }
 
 /// What RAVL says after the OS message for `name` in the `.avl` folder.
 fn why(name: &str) -> String {
     let dir = folder();
-    let path = dir.join(name);
+    let path: PathBuf = dir.join(name).components().collect();
     let os = std::fs::read(&path).unwrap_err().to_string();
     let parent = path.parent().unwrap().display().to_string();
     format!("{os}; tried {}, in folder {parent}", path.display())

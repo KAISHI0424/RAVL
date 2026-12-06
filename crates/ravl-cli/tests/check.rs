@@ -153,6 +153,7 @@ fn avl_files(dir: &Path, out: &mut Vec<PathBuf>) {
 /// the file's folder `dir` with a bare file name: the shape file tried is
 /// then relative, in the current folder (T622), not under `dir`.
 fn as_run_in_folder(mut f: ravl_io::avl::AvlFile, dir: &Path) -> ravl_io::avl::AvlFile {
+    let dir: PathBuf = dir.components().collect();
     let prefix = format!("tried {}{}", dir.display(), std::path::MAIN_SEPARATOR);
     let folder = format!(", in folder {}", dir.display());
     for w in &mut f.warnings {

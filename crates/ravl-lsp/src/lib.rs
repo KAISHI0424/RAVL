@@ -157,12 +157,11 @@ impl Server {
                 }
             }
             DidCloseTextDocument::METHOD => {
-                if let Some(p) = params::<lsp_types::DidCloseTextDocumentParams>(&n) {
-                    if let Some((_, language)) = self.documents.remove(&p.text_document.uri) {
-                        if language == AVL_LANGUAGE {
-                            self.clear(p.text_document.uri);
-                        }
-                    }
+                if let Some(p) = params::<lsp_types::DidCloseTextDocumentParams>(&n)
+                    && let Some((_, language)) = self.documents.remove(&p.text_document.uri)
+                    && language == AVL_LANGUAGE
+                {
+                    self.clear(p.text_document.uri);
                 }
             }
             _ => {}

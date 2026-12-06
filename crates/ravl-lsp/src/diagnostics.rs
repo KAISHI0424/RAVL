@@ -16,10 +16,10 @@ pub const SOURCE: &str = "ravl";
 /// `ravl check` loads it, counting bytes as AVL does), otherwise the text as
 /// UTF-8, which is how the editor saves it by default.
 pub fn load_bytes(text: &str, path: Option<&Path>) -> Vec<u8> {
-    if let Some(disk) = path.and_then(|p| std::fs::read(p).ok()) {
-        if ravl_io::text::decode(&disk).text == text {
-            return disk;
-        }
+    if let Some(disk) = path.and_then(|p| std::fs::read(p).ok())
+        && ravl_io::text::decode(&disk).text == text
+    {
+        return disk;
     }
     text.as_bytes().to_vec()
 }

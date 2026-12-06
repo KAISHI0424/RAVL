@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 
 use ravl_geom::section::section_shape;
-use ravl_geom::strips::surface_thickness_nodes;
+use ravl_geom::strips::{outline_slots, surface_thickness_nodes};
 use ravl_io::avl::parse_avl_in;
 use ravl_testdata::{probe_text, workspace_root};
 
@@ -104,29 +104,38 @@ const NAMES: [&str; 8] = [
 #[test]
 fn every_thickness_node_matches_avl() {
     let (tried, runs) = runs();
-    assert_eq!((tried, runs.len()), (148, 135));
+    assert_eq!((tried, runs.len()), (152, 139));
     let mut by_kind: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
     let mut bad: Vec<String> = Vec::new();
-    let (mut thick, mut nan) = (0, 0);
+    let (mut thick, mut nan, mut leftover_sections) = (0, 0, 0);
     for r in &runs {
         let dir = dir_of(&r.label);
         let src = std::fs::read_to_string(dir.join(&r.name))
             .unwrap()
             .replace("\r\n", "\n");
         let file = parse_avl_in(&src, &dir).unwrap();
-        let mut real = file.surfaces.iter();
+        let all_shapes: Vec<Vec<_>> = file
+            .surfaces
+            .iter()
+            .map(|s| {
+                s.sections
+                    .iter()
+                    .map(|sec| section_shape(sec, &dir).unwrap())
+                    .collect()
+            })
+            .collect();
+        let slots = outline_slots(&all_shapes);
+        let mut real = file.surfaces.iter().zip(all_shapes.iter().zip(&slots));
         for avl in &r.surfs {
             if avl.imags != 1 {
                 continue;
             }
-            let s = real.next().unwrap();
-            let shapes: Vec<_> = s
-                .sections
-                .iter()
-                .map(|sec| section_shape(sec, &dir).unwrap())
-                .collect();
+            let (s, (shapes, slot)) = real.next().unwrap();
             let strips = ravl_geom::strips::surface_strips(s).unwrap();
-            let got = surface_thickness_nodes(s, &shapes).unwrap();
+            let got = surface_thickness_nodes(s, shapes, slot).unwrap();
+            for (isec, sh) in shapes.iter().enumerate() {
+                leftover_sections += usize::from(slot[isec].x_lower.len() > sh.x_lower.len());
+            }
             assert_eq!(got.len(), avl.nj, "{}", r.name);
             let size = strips
                 .iter()
@@ -203,6 +212,8 @@ fn every_thickness_node_matches_avl() {
     assert!(count("left fewer") >= 24, "{by_kind:?}");
     assert!(count("left more") >= 48, "{by_kind:?}");
     assert!(thick > 800, "{thick}");
+    // Sections whose slot holds an earlier surface's longer outline.
+    assert!(leftover_sections > 5, "{leftover_sections}");
     // Zero-width strips give NaN nodes in AVL and here.
     assert!(nan > 0, "{nan}");
 }

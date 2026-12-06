@@ -453,6 +453,57 @@ pub struct PanelNodes {
     pub z2: [f64; 2],
 }
 
+/// What one of INPUT's section slots holds in AVL's outline arrays
+/// (`XLASEC`, `ZLASEC`, `XUASEC`, `ZUASEC`): the section's own outline
+/// first, then whatever earlier surfaces' sections in the same slot wrote
+/// past it. Points past the end are zero.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OutlineSlot {
+    /// `XLASEC`.
+    pub x_lower: Vec<f64>,
+    /// `ZLASEC`.
+    pub z_lower: Vec<f64>,
+    /// `XUASEC`.
+    pub x_upper: Vec<f64>,
+    /// `ZUASEC`.
+    pub z_upper: Vec<f64>,
+}
+
+/// AVL's outline slots as MAKESURF sees them for each surface, from every
+/// surface's section shapes in file order (`shapes[k][isec]`). INPUT keeps
+/// the outlines in arrays indexed by the section's place in its surface,
+/// shared by all surfaces of the file (they start at zero), and each
+/// section overwrites only its own points: a flat section its first 2, any
+/// other its resampled count. A later surface's short section therefore
+/// still has an earlier surface's longer outline past its own points, which
+/// [`surface_thickness_nodes`] reads (AVL's `NSL` quirk, T276).
+// Ported from AVL 3.52 ainput.f: INPUT (XLASEC, ZLASEC, XUASEC, ZUASEC per section slot)
+pub fn outline_slots(shapes: &[Vec<crate::section::SectionShape>]) -> Vec<Vec<OutlineSlot>> {
+    let mut slots: Vec<OutlineSlot> = Vec::new();
+    let write = |dst: &mut Vec<f64>, src: &[f64]| {
+        if dst.len() < src.len() {
+            dst.resize(src.len(), 0.0);
+        }
+        dst[..src.len()].copy_from_slice(src);
+    };
+    shapes
+        .iter()
+        .map(|surface| {
+            for (isec, sh) in surface.iter().enumerate() {
+                if slots.len() <= isec {
+                    slots.resize(isec + 1, OutlineSlot::default());
+                }
+                let slot = &mut slots[isec];
+                write(&mut slot.x_lower, &sh.x_lower);
+                write(&mut slot.z_lower, &sh.z_lower);
+                write(&mut slot.x_upper, &sh.x_upper);
+                write(&mut slot.z_upper, &sh.z_upper);
+            }
+            slots[..surface.len()].to_vec()
+        })
+        .collect()
+}
+
 /// The thickness nodes of every vortex element of `surface` (AVL's
 /// `USE_CPOML` block), per strip in the order of [`surface_strips`]: each
 /// edge's leading edge plus the aft chord fraction times the edge's chord in
@@ -464,19 +515,20 @@ pub struct PanelNodes {
 /// AVL reads the right section's outline with the LEFT section's point
 /// count (`NSL`; amake.f lines 569-572). Where the right section has more
 /// points, this takes its first `NSL`, as AVL does. Where it has fewer, AVL
-/// reads past them into what that section slot last held; this pads with
-/// zeros, which is what AVL reads in a slot no earlier surface filled
-/// further (T276 adds the leftovers).
+/// reads past them into what that section slot still holds from an earlier
+/// surface (zeros past anything ever written), as `slots` gives it
+/// ([`outline_slots`]).
 ///
 /// # Errors
 /// AVL's stop on the spanwise spacing ([`surface_span_nodes`]).
 ///
 /// # Panics
-/// If `shapes` has fewer entries than the surface has sections.
+/// If `shapes` or `slots` has fewer entries than the surface has sections.
 // Ported from AVL 3.52 amake.f: MAKESURF (lines 555-578: XYN1, XYN2, ZLON1, ZUPN1, ZLON2, ZUPN2)
 pub fn surface_thickness_nodes(
     surface: &Surface,
     shapes: &[crate::section::SectionShape],
+    slots: &[OutlineSlot],
 ) -> Result<Vec<Vec<PanelNodes>>, SpanSpacingStop> {
     use crate::interp::akima;
     let nodes = surface_span_nodes(surface)?;
@@ -494,9 +546,9 @@ pub fn surface_thickness_nodes(
     let mut out = Vec::new();
     for (isec, w) in secs.windows(2).enumerate() {
         let iv = place_interval(&p, &w[0], &w[1]);
-        let (l, r) = (&shapes[isec], &shapes[isec + 1]);
-        let nsl = l.stations();
-        let outline = |s: &crate::section::SectionShape| {
+        let nsl = shapes[isec].stations();
+        let (l, r) = (&slots[isec], &slots[isec + 1]);
+        let outline = |s: &OutlineSlot| {
             [
                 (take(&s.x_lower, nsl), take(&s.z_lower, nsl)),
                 (take(&s.x_upper, nsl), take(&s.z_upper, nsl)),

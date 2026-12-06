@@ -53,7 +53,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `MAKESURF` | subroutine | 21 | | todo |  |
 | `MAKEBODY` | subroutine | 608 | `ravl_geom::body::body_nodes`, `BodyNodes`, `BODY_NODE_LIMIT`, `body_size`, `BodySize` | ported | nodes and radii (lines 630–680) bit-identical on Linux on 6 shapes × 7 layouts, the KLMAX cap and NaN radii included (probe `body_nodes`, T205); length, area and volume (lines 681–705) bit-identical on the same cases (probe `body_size`) and equal to AVL's FB rows on the `brange` and `bfile` scenarios (T206); LFRST/NL bookkeeping goes with the mesh assembly |
 | `SDUPL` | subroutine | 712 | `ravl_geom::Vec3::mirror_y` (point mirroring only) | partial | Only the point mirroring `-Y + YOFF` so far |
-| `BDUPL` | subroutine | 894 | | todo |  |
+| `BDUPL` | subroutine | 890 | `ravl_geom::body::bdupl`, `BodyImage`, `BODY_NAME_LIMIT` | ported | exact against AVL's own BDUPL on 7 bodies (probe `bdupl`: nodes, radii, size, name cut to 40, and the stray node AVL writes after the image); image names and lengths equal AVL's FB rows on the `bfile` YDUPLICATE scenarios (T207) |
 | `ENCALC` | subroutine | 957 | | todo |  |
 
 ### `amass.f`: Mass file reading and mass properties

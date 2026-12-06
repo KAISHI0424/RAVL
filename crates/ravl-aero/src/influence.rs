@@ -2,6 +2,7 @@
 //! with image vortices for symmetry and ground planes.
 
 use ravl_geom::Vec3;
+use rayon::prelude::*;
 
 use crate::vortex::vorvelc;
 
@@ -69,16 +70,88 @@ pub fn vvor(
     points: &[FieldPoint],
     self_test: bool,
 ) -> Vec<Vec3> {
-    let fysym = f64::from(planes.iysym);
-    let fzsym = f64::from(planes.izsym);
-    let yoff = 2.0 * planes.ysym;
-    let zoff = 2.0 * planes.zsym;
-    let same_count = points.len() == vortices.len();
+    let lattice = Lattice::new(beta, planes, core, vortices, points.len(), self_test);
+    let mut out = vec![Vec3::ZERO; points.len() * vortices.len()];
+    if !vortices.is_empty() {
+        for (i, (point, row)) in points
+            .iter()
+            .zip(out.chunks_mut(vortices.len()))
+            .enumerate()
+        {
+            lattice.fill_row(i, point, row);
+        }
+    }
+    out
+}
 
-    let mut out = Vec::with_capacity(points.len() * vortices.len());
-    for (i, point) in points.iter().enumerate() {
+/// [`vvor`] with the rows (points) computed in parallel with `rayon`. Every
+/// entry is computed by the same code in the same order as in [`vvor`], so the
+/// result is bit-identical to it.
+pub fn vvor_par(
+    beta: f64,
+    planes: &ImagePlanes,
+    core: &CoreSize,
+    vortices: &[Horseshoe],
+    points: &[FieldPoint],
+    self_test: bool,
+) -> Vec<Vec3> {
+    let lattice = Lattice::new(beta, planes, core, vortices, points.len(), self_test);
+    let mut out = vec![Vec3::ZERO; points.len() * vortices.len()];
+    if !vortices.is_empty() {
+        out.par_chunks_mut(vortices.len())
+            .zip(points.par_iter())
+            .enumerate()
+            .for_each(|(i, (row, point))| lattice.fill_row(i, point, row));
+    }
+    out
+}
+
+/// The inputs of [`vvor`] that every row shares.
+struct Lattice<'a> {
+    beta: f64,
+    planes: &'a ImagePlanes,
+    core: &'a CoreSize,
+    vortices: &'a [Horseshoe],
+    self_test: bool,
+    same_count: bool,
+}
+
+impl<'a> Lattice<'a> {
+    fn new(
+        beta: f64,
+        planes: &'a ImagePlanes,
+        core: &'a CoreSize,
+        vortices: &'a [Horseshoe],
+        npoints: usize,
+        self_test: bool,
+    ) -> Self {
+        Self {
+            beta,
+            planes,
+            core,
+            vortices,
+            self_test,
+            same_count: npoints == vortices.len(),
+        }
+    }
+
+    /// Row `i` of the result: the velocities at `point` from every vortex.
+    // Ported from AVL 3.52 aic.f: VVOR (the loop body over vortices J for one point I)
+    fn fill_row(&self, i: usize, point: &FieldPoint, row: &mut [Vec3]) {
+        let (beta, planes, core, vortices, self_test, same_count) = (
+            self.beta,
+            self.planes,
+            self.core,
+            self.vortices,
+            self.self_test,
+            self.same_count,
+        );
+        let fysym = f64::from(planes.iysym);
+        let fzsym = f64::from(planes.izsym);
+        let yoff = 2.0 * planes.ysym;
+        let zoff = 2.0 * planes.zsym;
         let p = point.r;
-        for (j, hv) in vortices.iter().enumerate() {
+        for (j, (hv, slot)) in vortices.iter().zip(row.iter_mut()).enumerate() {
             let (r1, r2) = (hv.a, hv.b);
             let dsyz = ((r2.y - r1.y) * (r2.y - r1.y) + (r2.z - r1.z) * (r2.z - r1.z)).sqrt();
             let mut rcore = 0.0001 * dsyz;
@@ -138,10 +211,9 @@ pub fn vvor(
                     ui += uii * fysym * fzsym;
                 }
             }
-            out.push(u + ui);
+            *slot = u + ui;
         }
     }
-    out
 }
 
 /// Fortran's `MAX(A, B)` for the finite, non-negative values AVL passes here:
@@ -237,6 +309,135 @@ mod tests {
         }
     }
 
+    fn assert_bits_eq(a: &[Vec3], b: &[Vec3], what: &str) {
+        assert_eq!(a.len(), b.len(), "{what}: lengths");
+        for (k, (x, y)) in a.iter().zip(b).enumerate() {
+            for d in 0..3 {
+                assert_eq!(
+                    x[d].to_bits(),
+                    y[d].to_bits(),
+                    "{what}: entry {k}, component {d}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn parallel_is_bit_identical_on_every_probe_case() {
+        for (n, c) in cases().iter().enumerate() {
+            let args = (
+                c.beta,
+                &c.planes,
+                &c.core,
+                &c.vortices[..],
+                &c.points[..],
+                c.self_test,
+            );
+            let par = vvor_par(args.0, args.1, args.2, args.3, args.4, args.5);
+            assert_bits_eq(&par, &c.wc, &format!("case {} against AVL", n + 1));
+            let ser = vvor(args.0, args.1, args.2, args.3, args.4, args.5);
+            assert_bits_eq(&par, &ser, &format!("case {} against serial", n + 1));
+        }
+    }
+
+    /// A deterministic pseudo-random lattice of `n` horseshoes in 3 components,
+    /// with control points at 3/4 chord of each (Park-Miller, as the probes).
+    fn random_lattice(n: usize, seed: u64) -> (Vec<Horseshoe>, Vec<FieldPoint>) {
+        let mut state = seed;
+        let mut rnd = || {
+            state = state * 48271 % 2_147_483_647;
+            2.0 * state as f64 / 2_147_483_647.0 - 1.0
+        };
+        let mut vortices = Vec::with_capacity(n);
+        let mut points = Vec::with_capacity(n);
+        for k in 0..n {
+            let component = (k % 3) as i32 + 1;
+            let a = Vec3::new(rnd(), 5.0 * rnd(), rnd());
+            let b = a + Vec3::new(0.1 * rnd(), 0.05 + 0.2 * rnd().abs(), 0.1 * rnd());
+            let chord = 0.2 + 0.5 * rnd().abs();
+            vortices.push(Horseshoe {
+                a,
+                b,
+                component,
+                chord,
+            });
+            let mid = (a + b) * 0.5;
+            points.push(FieldPoint {
+                r: mid + Vec3::new(0.5 * chord, 0.0, 0.0),
+                component,
+            });
+        }
+        (vortices, points)
+    }
+
+    #[test]
+    fn parallel_is_bit_identical_on_a_500_vortex_lattice() {
+        let (vortices, points) = random_lattice(500, 17_320_508);
+        let core = CoreSize {
+            chord_fraction: 0.25,
+            width_fraction: 2.0,
+        };
+        let all_planes = [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1)];
+        for (iysym, izsym) in all_planes {
+            let planes = ImagePlanes {
+                iysym,
+                ysym: 0.0,
+                izsym,
+                zsym: -0.7,
+            };
+            for (beta, self_test) in [(1.0, true), (0.6, false)] {
+                let ser = vvor(beta, &planes, &core, &vortices, &points, self_test);
+                let par = vvor_par(beta, &planes, &core, &vortices, &points, self_test);
+                assert_eq!(ser.len(), 250_000);
+                assert!(ser.iter().all(|v| v.is_finite()));
+                assert_bits_eq(
+                    &par,
+                    &ser,
+                    &format!("planes ({iysym}, {izsym}) beta {beta}"),
+                );
+            }
+        }
+        // Fewer points than vortices (no inter-component cores) and the reverse.
+        let core0 = CoreSize {
+            chord_fraction: 0.0,
+            width_fraction: 2.0,
+        };
+        let planes = ImagePlanes {
+            iysym: 1,
+            ysym: 0.0,
+            izsym: 0,
+            zsym: 0.0,
+        };
+        for (nv, np) in [(500, 37), (37, 500)] {
+            let (v, _) = random_lattice(nv, 7);
+            let (_, p) = random_lattice(np, 11);
+            let ser = vvor(0.8, &planes, &core0, &v, &p, false);
+            let par = vvor_par(0.8, &planes, &core0, &v, &p, false);
+            assert_eq!(ser.len(), nv * np);
+            assert_bits_eq(&par, &ser, &format!("{np} points x {nv} vortices"));
+        }
+    }
+
+    #[test]
+    fn empty_inputs_give_empty_results() {
+        let (v, p) = random_lattice(4, 3);
+        let planes = ImagePlanes {
+            iysym: 1,
+            ysym: 0.0,
+            izsym: 1,
+            zsym: 0.0,
+        };
+        let core = CoreSize {
+            chord_fraction: 0.0,
+            width_fraction: 2.0,
+        };
+        for f in [vvor, vvor_par] {
+            assert!(f(1.0, &planes, &core, &v, &[], false).is_empty());
+            assert!(f(1.0, &planes, &core, &[], &p, false).is_empty());
+            assert!(f(1.0, &planes, &core, &[], &[], true).is_empty());
+        }
+    }
+
     #[test]
     fn image_midpoint_rule_changes_the_result() {
         // Case 25 puts point 1 exactly at the y-image of vortex 2's midpoint.
@@ -291,6 +492,29 @@ mod tests {
 
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(1000))]
+
+        /// The parallel version equals the serial one bit for bit.
+        #[test]
+        fn parallel_equals_serial(
+            vortices in proptest::collection::vec(horseshoe(), 0..12),
+            pts in proptest::collection::vec((vec3(), 1i32..3), 0..12),
+            iysym in -1i32..=1, izsym in -1i32..=1, ysym in -1.0f64..1.0, zsym in -1.0f64..1.0,
+            beta in 0.2f64..=1.0, cc in 0.0f64..0.5, cw in 0.0f64..3.0, self_test in any::<bool>(),
+        ) {
+            let points: Vec<FieldPoint> =
+                pts.iter().map(|&(r, component)| FieldPoint { r, component }).collect();
+            let planes = ImagePlanes { iysym, ysym, izsym, zsym };
+            let core = CoreSize { chord_fraction: cc, width_fraction: cw };
+            let ser = vvor(beta, &planes, &core, &vortices, &points, self_test);
+            let par = vvor_par(beta, &planes, &core, &vortices, &points, self_test);
+            prop_assert_eq!(ser.len(), par.len());
+            for (x, y) in ser.iter().zip(&par) {
+                for d in 0..3 {
+                    // NaN (a point on a trailing leg with no core) keeps its bits too.
+                    prop_assert_eq!(x[d].to_bits(), y[d].to_bits());
+                }
+            }
+        }
 
         /// With no image planes every entry is the plain horseshoe velocity.
         #[test]

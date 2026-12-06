@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T140 parallel `vvor` (S), T047 kernel benchmarks (S)
+1. T047 kernel benchmarks (S)
 2. T146 Mach scaling property (S), T145 README status table (S)
 3. T134 Exact `GETFLT` field counting (S)
 4. T034 NACA 4-digit generator (S), T067 geometry data types (S)
@@ -115,7 +115,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 |---|---|---|---|---|---|---|
 | T045 | [auto] | M | Biot-Savart segment velocity with vortex core and Prandtl-Glauert scaling (`aic.f` VORVELC) | T031, T072 | Analytic limits (infinite line, symmetry) + Fortran values | done (2026-12-06, `task/T045-vorvelc`; `ravl_aero::vorvelc`; bit-identical on all 111 probe rows) |
 | T046 | [auto] | S | Single horseshoe influence (VVOR) | T045, T072 | Tests vs Fortran values | done (2026-12-06, `task/T046-vvor`; `ravl_aero::vvor`; bit-identical on all 33 probe lattices) |
-| T140 | [auto] | S | Parallel `vvor` with `rayon` (rows of points in parallel) giving bit-identical results to the serial version | T046 | Bit-identical on every VVOR probe case and on a random 500-vortex lattice | todo |
+| T140 | [auto] | S | Parallel `vvor` with `rayon` (rows of points in parallel) giving bit-identical results to the serial version | T046 | Bit-identical on every VVOR probe case and on a random 500-vortex lattice | done (2026-12-06, `task/T140-parallel-vvor`; rayon over rows; bit-identical on all 33 probe lattices and a 500-vortex lattice in 7 plane setups) |
 | T143 | [auto] | S | Prandtl-Glauert factor `beta = sqrt(1 - Mach^2)` as AVL computes it (`BETM`), with an error for Mach >= 1 or negative instead of AVL's NaN | T031 | Exact for Mach 0, 0.3, 0.8, 0.999; exact error text for 1, 1.2, -0.1, NaN | done (2026-12-06, `task/T143-prandtl-glauert`; bits match gfortran for Mach 0, 0.3, 0.8, 0.999) |
 | T146 | [auto] | S | Mach scaling property of `vorvelc`: the velocity at `beta` equals the `beta = 1` velocity of the geometry with x distances divided by `beta`, with u divided by `beta` (the Prandtl-Glauert stretch AVL uses) | T045, T143 | Property test over 1,000 random segments, points and Mach 0 to 0.95, to 1e-13 relative; bit-identical where `beta` is a power of two | todo |
 | T047 | [auto] | S | Benchmark harness (`criterion`) for the kernels | T046 | `cargo bench` runs | todo |

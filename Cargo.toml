@@ -8,3 +8,16 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/KAISHI0424/RAVL"
 authors = ["RAVL contributors"]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+# Numerical code ported from Fortran uses many float casts and short names.
+many_single_char_names = "allow"
+too_many_arguments = "allow"
+cast_lossless = "warn"
+dbg_macro = "warn"
+todo = "warn"

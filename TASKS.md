@@ -15,7 +15,7 @@ How to use this list:
 | T002 | [auto] | Add a Rust `.gitignore` and the GPL-3.0 `LICENSE` file; mention the license in the README | – | Files present; `git status` clean after a build | done (2026-12-06, `task/T002-license`) |
 | T003 | [auto] | Create the Cargo workspace with empty library crates `ravl-io`, `ravl-geom`, `ravl-aero`, `ravl-dyn` and binary crates `ravl-cli`, `ravl-app`, each with one trivial test | T002 | `cargo test --workspace` passes | done (2026-12-06, `task/T003-workspace`) |
 | T004 | [auto] | Add `rust-toolchain.toml` (stable), `rustfmt.toml` and workspace clippy lint settings | T003 | Standard checks pass | done (2026-12-06, `task/T004-tooling`) |
-| T005 | [auto] | GitHub Actions CI: fmt, clippy `-D warnings` and tests on Ubuntu, Windows and macOS | T004 | CI green on the PR | todo |
+| T005 | [auto] | GitHub Actions CI: fmt, clippy `-D warnings` and tests on Ubuntu, Windows and macOS | T004 | CI green on the PR | done (2026-12-06, `task/T005-ci`; CI green on the PR) |
 | T006 | [needs-you] | Turn on branch protection for `main` so it requires CI to pass (GitHub repo Settings → Branches) | T005 | Setting enabled | todo |
 | T007 | [auto] | Copy the AVL 3.52 source into `reference/avl-3.52/` (drop macOS `._*` and `.DS_Store` files), with a README stating its origin and GPL license | T002 | File list matches upstream | todo |
 | T008 | [auto] | Script `tools/build_avl.sh` that builds the reference AVL with gfortran on Linux (installing gfortran and libX11-dev if missing) | T007 | `reference` binary runs `vanilla.avl` and quits cleanly | todo |

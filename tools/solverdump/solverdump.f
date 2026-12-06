@@ -10,11 +10,12 @@
 !  - the unit-solution circulations GAM_U_0(i, 1..6) of GUCALC (unit
 !    freestream u, v, w and unit rotations p, q, r about XYZREF), after
 !    AVL's real SETUP (AIC, LAPACK LU, bodies' SRDSET and VSRD) and GUCALC,
-!    and GUCALC's control sensitivities GAM_U_D(i, 1..6, n) (T080);
+!    and GUCALC's control sensitivities GAM_U_D(i, 1..6, n) (T080) and
+!    design sensitivities GAM_U_G(i, 1..6, n) (T315);
 !  - GAMSUM at one flight state (T081): alpha 5 deg, beta -2 deg (VINF as
 !    aero.f VINFAB sets it), WROT = (0.12, -0.05, 0.03), DELCON(n) =
-!    0.5 n - 1, DELDES(n) = 0.25 n: GAM, GAM_U, GAM_D and the bodies' SRC,
-!    DBL.
+!    0.5 n - 1, DELDES(n) = 0.25 n: GAM, GAM_U, GAM_D, GAM_G and the
+!    bodies' SRC, DBL.
 ! The flight state is the file's own: MACH = MACH0 (INPUT sets it),
 ! XYZREF = XYZREF0 (as a new run case starts, avl.f RUNINI), and the core
 ! radii VRCOREC 0, VRCOREW 2, SRCORE 1 (avl.f DEFINI) unless the file has
@@ -26,8 +27,8 @@
 !
 ! Output:
 !   # comment lines
-!   SOLVER <ERROR 0/1> <NVOR> <NBODY> <NROWS> <NCONTROL> <MACH> <BETM>
-!          <XYZREF(1:3)>
+!   SOLVER <ERROR 0/1> <NVOR> <NBODY> <NROWS> <NCONTROL> <NDESIGN>
+!          <MACH> <BETM> <XYZREF(1:3)>
 !   LVNC <i> <T/F>      (every vortex: T if its control point has a V.n
 !                        equation, F for a no-wake trailing-edge row)
 !   AICS <i> <sum_j AICN(i,j), j = 1..NVOR in order> <AICN(i,i)>
@@ -37,10 +38,14 @@
 !                        NVOR, with K = (NVOR+39)/40)
 !   GAM <i> <GAM_U_0(i,1..6)>   (every vortex)
 !   GAMD <n> <i> <GAM_U_D(i,1..6,n)>   (every control n, every vortex)
+!   GAMG <n> <i> <GAM_U_G(i,1..6,n)>   (every design variable n, every
+!                        vortex; T315)
 !   STATE <ALFA> <BETA> <VINF(1:3)> <WROT(1:3)>   (radians)
 !   DELCON <n> <DELCON(n)>         (every control)
 !   GAMS <i> <GAM(i)> <GAM_U(i,1..6)>   (every vortex)
 !   GAMSD <n> <i> <GAM_D(i,n)>     (every control, every vortex)
+!   DELDES <n> <DELDES(n)>         (every design variable; T315)
+!   GAMSG <n> <i> <GAM_G(i,n)>     (every design variable, every vortex)
 !   SRC <l> <SRC(l)> <DBL(1:3,l)>  (every body node slot, l = 1..NLNODE)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
@@ -120,8 +125,8 @@ C
        IF(ROW) NROWS = NROWS + 1
       ENDDO
       BETMD = BETM
-      WRITE(*,'(A,1X,I1,4(1X,I0),5ES25.16E3)') 'SOLVER', 0, NVOR,
-     &  NBODY, NROWS, NCONTROL, MACH, BETMD,
+      WRITE(*,'(A,1X,I1,5(1X,I0),5ES25.16E3)') 'SOLVER', 0, NVOR,
+     &  NBODY, NROWS, NCONTROL, NDESIGN, MACH, BETMD,
      &  XYZREF(1), XYZREF(2), XYZREF(3)
       DO I = 1, NVOR
        WRITE(*,'(A,1X,I0,1X,L1)') 'LVNC', I, LVNC(I)
@@ -159,6 +164,12 @@ C     and GUCALC, as EXEC calls them for a new Mach number.
      &    (GAM_U_D(I,K,N), K = 1, 6)
        ENDDO
       ENDDO
+      DO N = 1, NDESIGN
+       DO I = 1, NVOR
+        WRITE(*,'(A,2(1X,I0),6ES25.16E3)') 'GAMG', N, I,
+     &    (GAM_U_G(I,K,N), K = 1, 6)
+       ENDDO
+      ENDDO
 C
 C---- GAMSUM at one flight state; VINF as aero.f VINFAB sets it
       ALFA = 5.0*DTR
@@ -188,6 +199,14 @@ C---- GAMSUM at one flight state; VINF as aero.f VINFAB sets it
       DO N = 1, NCONTROL
        DO I = 1, NVOR
         WRITE(*,'(A,2(1X,I0),ES25.16E3)') 'GAMSD', N, I, GAM_D(I,N)
+       ENDDO
+      ENDDO
+      DO N = 1, NDESIGN
+       WRITE(*,'(A,1X,I0,ES25.16E3)') 'DELDES', N, DELDES(N)
+      ENDDO
+      DO N = 1, NDESIGN
+       DO I = 1, NVOR
+        WRITE(*,'(A,2(1X,I0),ES25.16E3)') 'GAMSG', N, I, GAM_G(I,N)
        ENDDO
       ENDDO
       DO L = 1, NLNODE

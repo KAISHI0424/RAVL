@@ -1,7 +1,8 @@
 //! T081: the circulation at a flight state (AVL's `GAMSUM`) equals AVL
 //! 3.52's at alpha 5 deg, beta -2 deg, WROT (0.12, -0.05, 0.03) and
 //! DELCON(n) = 0.5 n - 1 (`reference/outputs/<case>/solver.txt`, T077) for
-//! `vanilla`, `plane`, `bd` and `b737`: `GAM`, `GAM_U` and `GAM_D` on every
+//! `vanilla`, `plane`, `bd`, `b737`, and with DELDES(n) = 0.25 n for
+//! `testdes` and `supra` (T315): `GAM`, `GAM_U`, `GAM_D` and `GAM_G` on every
 //! vortex to 1e-10 of each array's largest value, built from RAVL's own unit
 //! solutions; bd's source and doublet strengths `SRC`, `DBL` on every node
 //! slot bit for bit on Linux (they need no solve). With AVL's own unit
@@ -9,7 +10,8 @@
 
 use ravl_aero::{
     Flow, UNITS, body_lines, body_strengths, body_velocities, control_unit_solutions, core_size,
-    gamsum, image_planes, normalwash_aic, prandtl_glauert, source_core, unit_solutions, vinfab,
+    design_unit_solutions, gamsum, image_planes, normalwash_aic, prandtl_glauert, source_core,
+    unit_solutions, vinfab,
 };
 use ravl_geom::Vec3;
 use ravl_geom::input::load_avl_bytes;
@@ -76,7 +78,12 @@ fn circulation_at_a_flight_state_is_avls() {
         let bodies = (d.nbody > 0).then_some(wc.as_slice());
         let g0 = unit_solutions(&m, &aic, r, bodies).unwrap();
         let gd = control_unit_solutions(&m, &aic, r, bodies).unwrap();
-        let c = gamsum(&g0, &gd, &[], &d.delcon, &[], &flow);
+        let gg = design_unit_solutions(&m, &aic, r, bodies).unwrap();
+        assert_eq!((gg.len(), d.deldes.len()), (d.ndesign, d.ndesign), "{case}");
+        for (n, x) in d.deldes.iter().enumerate() {
+            assert_eq!(*x, 0.25 * (n + 1) as f64, "{case}: DELDES({})", n + 1);
+        }
+        let c = gamsum(&g0, &gd, &gg, &d.delcon, &d.deldes, &flow);
         close(
             &format!("{case}: GAM"),
             &c.gam,
@@ -97,6 +104,14 @@ fn circulation_at_a_flight_state_is_avls() {
                 avl.iter().copied(),
             );
         }
+        assert_eq!(c.gam_g.len(), d.ndesign);
+        for (n, (ours, avl)) in c.gam_g.iter().zip(&d.gam_g_state).enumerate() {
+            close(
+                &format!("{case}: GAM_G({})", n + 1),
+                ours,
+                avl.iter().copied(),
+            );
+        }
 
         // GAMSUM alone, from AVL's own unit solutions: bit for bit.
         let avl_g0: [Vec<f64>; UNITS] =
@@ -106,7 +121,12 @@ fn circulation_at_a_flight_state_is_avls() {
             .iter()
             .map(|n| std::array::from_fn(|u| n.iter().map(|g| g[u]).collect()))
             .collect();
-        let a = gamsum(&avl_g0, &avl_gd, &[], &d.delcon, &[], &flow);
+        let avl_gg: Vec<[Vec<f64>; UNITS]> = d
+            .gam_g
+            .iter()
+            .map(|n| std::array::from_fn(|u| n.iter().map(|g| g[u]).collect()))
+            .collect();
+        let a = gamsum(&avl_g0, &avl_gd, &avl_gg, &d.delcon, &d.deldes, &flow);
         for (i, (g, w)) in a.gam.iter().zip(&d.gam_state).enumerate() {
             exact(&format!("{case}: GAM({})", i + 1), *g, w.0);
             for u in 0..UNITS {
@@ -120,6 +140,12 @@ fn circulation_at_a_flight_state_is_avls() {
         for (n, (ours, avl)) in a.gam_d.iter().zip(&d.gam_d_state).enumerate() {
             for (i, (g, w)) in ours.iter().zip(avl).enumerate() {
                 exact(&format!("{case}: GAM_D({},{})", i + 1, n + 1), *g, *w);
+            }
+        }
+        assert_eq!(a.gam_g.len(), d.gam_g_state.len());
+        for (n, (ours, avl)) in a.gam_g.iter().zip(&d.gam_g_state).enumerate() {
+            for (i, (g, w)) in ours.iter().zip(avl).enumerate() {
+                exact(&format!("{case}: GAM_G({},{})", i + 1, n + 1), *g, *w);
             }
         }
 
@@ -142,6 +168,6 @@ fn circulation_at_a_flight_state_is_avls() {
             src_slots += 1;
         }
     }
-    // bd's 12 node slots.
-    assert_eq!(src_slots, 12);
+    // bd's 12 node slots and supra's 28.
+    assert_eq!(src_slots, 12 + 28);
 }

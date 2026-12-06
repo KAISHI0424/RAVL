@@ -5,11 +5,19 @@ use crate::Warning;
 
 impl AvlFile {
     /// Control variable names in the order AVL numbers them (first appearance).
-    /// Names match exactly, as in AVL 3.52.
+    ///
+    /// AVL 3.52 matches a name against a known one only when both have the
+    /// same length (`NNAME .EQ. NDNAME`, with `NDNAME = INDEX(DNAME,' ') - 1`).
+    /// A known name that fills all 16 characters of `DNAME` has no blank, so
+    /// its `NDNAME` is -1 and it never matches: every `CONTROL` line with a
+    /// name of 16 or more characters declares a new control variable. This
+    /// keeps that behaviour so results match AVL.
+    // Ported from AVL 3.52 ainput.f: INPUT (CONTROL keyword, DNAME lookup)
     pub fn control_names(&self) -> Vec<&str> {
         let mut names: Vec<&str> = Vec::new();
         for c in self.sections().flat_map(|s| &s.controls) {
-            if !names.contains(&c.name.as_str()) {
+            let full = c.name.chars().count() >= super::VARIABLE_NAME_LENGTH;
+            if full || !names.contains(&c.name.as_str()) {
                 names.push(&c.name);
             }
         }

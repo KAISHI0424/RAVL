@@ -524,6 +524,10 @@ pub const TITLE_LENGTH: usize = 80;
 /// Length of AVL's surface and body names (`STITLE`, `BTITLE`, `CHARACTER*40`).
 pub const NAME_LENGTH: usize = 40;
 
+/// Last column of a `CONTROL` or `DESIGN` line that AVL reads numbers from
+/// (`GETFLT(LINE(NNAME+1:120), ...)`).
+const NUMBERS_END: usize = 120;
+
 /// Length of AVL's control and design variable names (`DNAME`, `GNAME`,
 /// `CHARACTER*16`).
 pub const VARIABLE_NAME_LENGTH: usize = 16;
@@ -570,7 +574,8 @@ fn file_name(text: &str) -> Option<String> {
 
 /// A `CONTROL`/`DESIGN` line: the name up to the first blank, then up to `max` numbers.
 // Ported from AVL 3.52 ainput.f: INPUT (NNAME = INDEX(LINE,' ') - 1; GETFLT)
-/// The name is stored in a `CHARACTER*16` variable ([`VARIABLE_NAME_LENGTH`]).
+/// The name is stored in a `CHARACTER*16` variable ([`VARIABLE_NAME_LENGTH`]);
+/// the numbers are read from columns `NNAME+1` to 120 of the line only.
 fn name_and_numbers(
     line: &Line<'_>,
     max: usize,
@@ -578,9 +583,16 @@ fn name_and_numbers(
     warnings: &mut Vec<Warning>,
 ) -> Result<(String, Vec<f64>), LexError> {
     let end = line.text.find(' ').unwrap_or(line.text.len());
+    // AVL reads the numbers from LINE(NNAME+1:120) only.
+    let stop = line
+        .text
+        .char_indices()
+        .nth(NUMBERS_END)
+        .map_or(line.text.len(), |(b, _)| b)
+        .max(end);
     let rest = Line {
         number: line.number,
-        text: &line.text[end..],
+        text: &line.text[end..stop],
         column: line.column + end,
     };
     let numbers = rest.getflt(max)?;

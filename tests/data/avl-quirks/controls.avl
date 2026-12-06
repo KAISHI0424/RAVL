@@ -1,0 +1,40 @@
+Control and design name test (T170)
+0.0
+0 0 0.0
+10.0 1.0 10.0
+0.25 0.0 0.0
+SURFACE
+Wing
+8 1.0 12 1.0
+SECTION
+0.0 0.0 0.0 1.0 0.0
+CONTROL
+abcdefghijklmnopqrst 1.0 0.7 0 1 0 1
+CONTROL
+abcdefghijklmnop 1.0 0.7 0 1 0 1
+CONTROL
+abcdefghijklmno 1.0 0.7 0 1 0 1
+CONTROL
+flap 1.0 0.7 0 1 0 1
+DESIGN
+twist 1.0
+SECTION
+0.0 2.0 0.0 1.0 0.0
+CONTROL
+abcdefghijklmnopqrst 1.0 0.7 0 1 0 1
+CONTROL
+abcdefghijklmnop 1.0 0.7 0 1 0 1
+CONTROL
+abcdefghijklmno 1.0 0.7 0 1 0 1
+CONTROL
+flap 1.0 0.7 0 1 0 1
+DESIGN
+tw 1.0
+DESIGN
+twistlonger 1.0
+SECTION
+0.0 4.0 0.0 1.0 0.0
+CONTROL
+aileron                                                                                                         2.0 0.6 0 1 0 -1
+DESIGN
+abcdefghijklmnop 1.0

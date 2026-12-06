@@ -6,5 +6,7 @@
 //! methods.
 
 mod header;
+mod parse;
 
 pub use header::{Header, Symmetry, VortexCore};
+pub use parse::parse_header;

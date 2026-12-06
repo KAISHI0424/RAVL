@@ -16,6 +16,8 @@ pub type Tensor3 = [[[f64; 3]; 3]; 3];
 /// its row is zeroed instead of divided (for a diagonal matrix, a zero entry
 /// gives a zero in the inverse).
 // Ported from AVL 3.52 autil.f: M3INV
+// Index loops kept as in the Fortran, so the port reads line by line.
+#[allow(clippy::needless_range_loop)]
 pub fn m3inv(a: &Mat3) -> Mat3 {
     let mut t = [[0.0; 6]; 3];
     for k in 0..3 {
@@ -255,8 +257,8 @@ mod tests {
         #[test]
         fn m3inv_inverts(v in prop::array::uniform9(entry())) {
             let mut a = mat(&v);
-            for i in 0..3 {
-                a[i][i] = 25.0 + a[i][i].abs();
+            for (i, row) in a.iter_mut().enumerate() {
+                row[i] = 25.0 + row[i].abs();
             }
             let inv = m3inv(&a);
             prop_assert!(max_diff(&mul(&a, &inv), &ID) <= 1e-14);

@@ -8,3 +8,4 @@
 //! with the list of checks, is linked from `docs/theory/README.md`.
 
 pub mod analytic;
+pub mod plots;

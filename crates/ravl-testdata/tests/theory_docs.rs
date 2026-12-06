@@ -428,6 +428,84 @@ const CITATIONS: &[(&str, &str, usize, &str)] = &[
         341,
         "VRCOREW = vortex core scaling factor based on strip width (default 2.0)",
     ),
+    (
+        "cdcl-drag-polar.md",
+        "reference/avl-3.52/src/cdcl.f",
+        21,
+        "subroutine cdcl(cdclpol,cl,cd,cd_cl)",
+    ),
+    (
+        "cdcl-drag-polar.md",
+        "reference/avl-3.52/src/cdcl.f",
+        59,
+        "data  clinc, cdinc / 0.2, 0.0500 /",
+    ),
+    (
+        "cdcl-drag-polar.md",
+        "reference/avl-3.52/src/cdcl.f",
+        76,
+        "make the slopes smooth at the stall joins",
+    ),
+    (
+        "cdcl-drag-polar.md",
+        "reference/avl-3.52/src/cdcl.f",
+        77,
+        "cdx1 =  2.0*(cdmin-cd0)*(clmin-cl0)/(clmin-cl0)**2",
+    ),
+    (
+        "cdcl-drag-polar.md",
+        "reference/avl-3.52/src/cdcl.f",
+        78,
+        "cdx2 =  2.0*(cdmax-cd0)*(clmax-cl0)/(clmax-cl0)**2",
+    ),
+    (
+        "cdcl-drag-polar.md",
+        "reference/avl-3.52/src/cdcl.f",
+        88,
+        "- cdx1                /(clmin-cl0)",
+    ),
+    (
+        "cdcl-drag-polar.md",
+        "reference/avl-3.52/src/cdcl.f",
+        93,
+        "cd = cd0",
+    ),
+    (
+        "cdcl-drag-polar.md",
+        "reference/avl-3.52/src/cdcl.f",
+        100,
+        "cd = cd0",
+    ),
+    (
+        "cdcl-drag-polar.md",
+        "reference/avl-3.52/src/cdcl.f",
+        111,
+        "+ cdx2                /(clmax-cl0)",
+    ),
+    (
+        "cdcl-drag-polar.md",
+        "reference/avl-3.52/avl_doc-AVL350-04242025.txt",
+        612,
+        "CDCL                         |  (keyword)",
+    ),
+    (
+        "cdcl-drag-polar.md",
+        "reference/avl-3.52/avl_doc-AVL350-04242025.txt",
+        618,
+        "The function is parabolic between CL1..CL2 and",
+    ),
+    (
+        "cdcl-drag-polar.md",
+        "reference/avl-3.52/avl_doc-AVL350-04242025.txt",
+        619,
+        "with rapid increases in CD below CL1 and above CL3",
+    ),
+    (
+        "cdcl-drag-polar.md",
+        "reference/avl-3.52/avl_doc-AVL350-04242025.txt",
+        1005,
+        "the CDCL declaration on any surface",
+    ),
 ];
 
 #[test]

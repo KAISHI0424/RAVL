@@ -1152,6 +1152,8 @@ dependencies = [
  "proptest",
  "ravl-aero",
  "ravl-geom",
+ "ravl-io",
+ "ravl-testdata",
 ]
 
 [[package]]

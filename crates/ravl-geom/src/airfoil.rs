@@ -247,6 +247,29 @@ pub fn section_airfoil(
     Ok(s)
 }
 
+/// Number of thread-line points AVL makes for a body's `BFILE`
+/// (`NBOD = MIN(50, IBX)`).
+pub const BODY_STATIONS: usize = 50;
+
+/// The thread line of a body shape read from a `BFILE`, as AVL's `INPUT`
+/// builds it (`XBOD`, `YBOD`, `TBOD`): [`getcam`] at [`BODY_STATIONS`] points
+/// without normalizing, so the result keeps the file's units. `y` is the
+/// thread line's height (the middle of the shape) and `t` its full thickness
+/// (twice the radius).
+///
+/// AVL only gets here for shapes of more than 2 points; the reader refuses
+/// smaller ones (`ravl_io::coords::read_body_shape`).
+///
+/// # Errors
+/// Those of [`getcam`].
+///
+/// # Panics
+/// If `x` and `y` have different lengths.
+// Ported from AVL 3.52 ainput.f: INPUT (keyword BFILE)
+pub fn body_thread_line(x: &[f64], y: &[f64]) -> Result<Camber, SplineError> {
+    getcam(x, y, BODY_STATIONS, false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

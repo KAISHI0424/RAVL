@@ -19,8 +19,9 @@
 //!   over from the previous file and, if it is above 2, builds the body from
 //!   that earlier file's points (`b03`, `b09`, `b19`). RAVL drops the body.
 //! - A body with 3 points: AVL's length comes from its `GETCAM` spline
-//!   (3.078016 for points spanning x = 0..4). That length is checked in
-//!   `ravl-geom`'s `getcam_port` test (T035); here only the shape is checked.
+//!   (3.078016 for points spanning x = 0..4). That length, and every other
+//!   body length here, is checked against the thread line in `ravl-geom`'s
+//!   `body_thread_port` test (T201); here only the shape is checked.
 //!
 //! [`parse_avl`] does not read body files, so it can't know a body will be
 //! dropped: it applies a later `YDUPLICATE 0.0` on the symmetry plane to the

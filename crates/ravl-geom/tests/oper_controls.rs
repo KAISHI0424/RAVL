@@ -93,7 +93,7 @@ fn variable_table_equals_avl_on_every_file() {
     }
     assert!(bad.is_empty(), "{} differ:\n{}", bad.len(), bad.join("\n"));
     // Every sample and every scenario file both load.
-    assert_eq!(equal, 398);
+    assert_eq!(equal, 412);
     assert_eq!(with_controls, WITH_CONTROLS);
     assert_eq!(max_controls, 30);
     assert_eq!(non_utf8, NON_UTF8);
@@ -113,8 +113,8 @@ fn variable_table_equals_avl_on_every_file() {
             "nspan-negative/g06_last_interval_m5.avl"
         ]
     );
-    assert_eq!(neither, 195);
-    assert_eq!(tables.len(), 606);
+    assert_eq!(neither, 196);
+    assert_eq!(tables.len(), 621);
     assert_eq!(tables.keys().filter(|k| k.starts_with("runs/")).count(), 55);
 }
 

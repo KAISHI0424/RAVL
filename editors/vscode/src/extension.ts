@@ -7,6 +7,7 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { startClient } from "./server";
+import { ModelStatusBar } from "./status/bar";
 import { ModelTreeProvider, REVEAL_COMMAND, revealLine } from "./tree/provider";
 
 /** Language ids contributed in `package.json`, one per AVL file kind. */
@@ -26,6 +27,8 @@ export interface RavlApi {
   readonly tree: ModelTreeProvider | undefined;
   /** The server binary in use, if one was found. */
   readonly serverPath: string | undefined;
+  /** The status bar item with the active model's counts, if the server is running. */
+  readonly status: ModelStatusBar | undefined;
 }
 
 let client: LanguageClient | undefined;
@@ -41,6 +44,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
   const started = await startClient(context);
   client = started?.client;
   let tree: ModelTreeProvider | undefined;
+  let status: ModelStatusBar | undefined;
   if (client !== undefined) {
     tree = new ModelTreeProvider(client);
     const view = vscode.window.createTreeView("ravl.model", { treeDataProvider: tree, showCollapseAll: true });
@@ -56,9 +60,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
         }
       }),
     );
+    status = new ModelStatusBar(tree);
+    context.subscriptions.push(status);
     await tree.refresh();
   }
-  return { version, client, tree, serverPath: started?.serverPath };
+  return { version, client, tree, serverPath: started?.serverPath, status };
 }
 
 export async function deactivate(): Promise<void> {

@@ -7,7 +7,9 @@
 //! control point whose surface ignores the freestream (`NOALBE`, `LVALBE`
 //! false) gets `V = 0`. The `sum(Gamma) = 0` rows of no-wake surfaces get 0.
 //! With bodies, their unit velocities at the control points (`WCSRD_U`,
-//! [`crate::body_setup::body_velocities`]) are added to `V` (T314).
+//! [`crate::body_setup::body_velocities`]) are added to `V` (T314). The
+//! control and design derivatives use the same `V` with the normals'
+//! derivatives `ENC_D` (T080) and `ENC_G` (T315).
 
 use ravl_geom::Vec3;
 use ravl_geom::mesh::{Mesh, VortexElement};
@@ -51,6 +53,25 @@ pub fn control_unit_rhs(
 ) -> [Vec<f64>; UNITS] {
     assert!(n < mesh.n_controls, "control {n} of {}", mesh.n_controls);
     rhs_with(mesh, lvnc, xyzref, bodies, |v| v.normal_control_d[n])
+}
+
+/// The right-hand sides of the six unit solutions' derivatives with respect
+/// to design variable `n` (0-based): `-ENC_G(:,i,n) . V` with GUCALC's unit
+/// velocity `V`; entry `[u][i]`.
+///
+/// # Panics
+/// If `n` is not below the mesh's design-variable count, or as
+/// [`unit_rhs`].
+// Ported from AVL 3.52 asetup.f: GUCALC (the GAM_U_G right-hand sides)
+pub fn design_unit_rhs(
+    mesh: &Mesh,
+    lvnc: &[bool],
+    xyzref: [f64; 3],
+    bodies: Option<&[Vec3]>,
+    n: usize,
+) -> [Vec<f64>; UNITS] {
+    assert!(n < mesh.n_designs, "design {n} of {}", mesh.n_designs);
+    rhs_with(mesh, lvnc, xyzref, bodies, |v| v.normal_control_g[n])
 }
 
 /// GUCALC's right-hand sides `-normal(v) . VUNIT` for every unit.
@@ -110,7 +131,7 @@ fn rhs_with(
 }
 
 /// AVL's `CROSS` (autil.f), component by component.
-fn cross(a: Vec3, b: Vec3) -> Vec3 {
+pub(crate) fn cross(a: Vec3, b: Vec3) -> Vec3 {
     Vec3::new(
         a.y * b.z - a.z * b.y,
         a.z * b.x - a.x * b.z,
@@ -155,6 +176,28 @@ pub fn control_unit_solutions(
         .collect()
 }
 
+/// The unit solutions' design derivatives `GAM_U_G`: entry `[n][u][j]` is
+/// vortex `j`'s circulation change per unit of design variable `n` for unit
+/// `u` (solved as [`unit_solutions`]).
+// Ported from AVL 3.52 asetup.f: GUCALC (BAKSUB of each GAM_U_G)
+pub fn design_unit_solutions(
+    mesh: &Mesh,
+    aic: &Aic,
+    xyzref: [f64; 3],
+    bodies: Option<&[Vec3]>,
+) -> Result<Vec<[Vec<f64>; UNITS]>, LuError> {
+    let lu = Lu::from_rows(aic.n, &aic.matrix)?;
+    (0..mesh.n_designs)
+        .map(|n| {
+            solve_all(
+                &lu,
+                aic,
+                design_unit_rhs(mesh, &aic.lvnc, xyzref, bodies, n),
+            )
+        })
+        .collect()
+}
+
 /// Solve each right-hand side with `lu`, then one step of iterative
 /// refinement (not in AVL): the residual b - A x, solved for a correction.
 /// It brings every row's residual down to round-off of that row's own
@@ -163,21 +206,28 @@ pub fn control_unit_solutions(
 fn solve_all(lu: &Lu, aic: &Aic, rhs: [Vec<f64>; UNITS]) -> Result<[Vec<f64>; UNITS], LuError> {
     let mut out: [Vec<f64>; UNITS] = Default::default();
     for (x, b) in out.iter_mut().zip(&rhs) {
-        *x = lu.solve(b)?;
-        let r: Vec<f64> = (0..aic.n)
-            .map(|i| {
-                let ax = aic
-                    .row(i)
-                    .iter()
-                    .zip(x.iter())
-                    .fold(0.0, |s, (a, g)| s + a * g);
-                b[i] - ax
-            })
-            .collect();
-        let dx = lu.solve(&r)?;
-        for (g, d) in x.iter_mut().zip(&dx) {
-            *g += d;
-        }
+        *x = solve_refined(lu, aic, b)?;
     }
     Ok(out)
+}
+
+/// Solve `b` with `lu`, then one step of iterative refinement (see
+/// [`solve_all`]).
+pub(crate) fn solve_refined(lu: &Lu, aic: &Aic, b: &[f64]) -> Result<Vec<f64>, LuError> {
+    let mut x = lu.solve(b)?;
+    let r: Vec<f64> = (0..aic.n)
+        .map(|i| {
+            let ax = aic
+                .row(i)
+                .iter()
+                .zip(x.iter())
+                .fold(0.0, |s, (a, g)| s + a * g);
+            b[i] - ax
+        })
+        .collect();
+    let dx = lu.solve(&r)?;
+    for (g, d) in x.iter_mut().zip(&dx) {
+        *g += d;
+    }
+    Ok(x)
 }

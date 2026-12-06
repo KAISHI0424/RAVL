@@ -140,3 +140,83 @@ fn polar_is_two_parabolas_through_the_points() {
         }
     }
 }
+
+/// Slopes on both sides of each stall join, from `cdcl` itself. Each branch's
+/// slope is linear in CL, so it is extrapolated to the join exactly from two
+/// points on that branch.
+fn join_slopes(polar: &[f64; 6]) -> [(f64, f64, f64); 2] {
+    let [clneg, _, _, _, clpos, _] = *polar;
+    let s = |cl: f64| cdcl(polar, cl).unwrap().1;
+    let extrapolate = |a: f64, b: f64, at: f64| s(a) + (s(b) - s(a)) / (b - a) * (at - a);
+    // At CLneg cdcl is on the parabola; the stall side is below.
+    let neg_below = extrapolate(clneg - 0.2, clneg - 0.1, clneg);
+    let neg_above = s(clneg);
+    // At CLpos cdcl is on the stall side; the parabola is below.
+    let pos_below = extrapolate(clpos - 0.2, clpos - 0.1, clpos);
+    let pos_above = s(clpos);
+    [(clneg, neg_below, neg_above), (clpos, pos_below, pos_above)]
+}
+
+/// T148: the jump table in `docs/theory/cdcl-drag-polar.md` lists, for every
+/// sample polar and both joins, the slope below and above the join and the
+/// jump; each listed number is recomputed from `cdcl` to 1e-12.
+#[test]
+fn slope_jump_table_matches_cdcl() {
+    let page =
+        fs::read_to_string(ravl_testdata::workspace_root().join("docs/theory/cdcl-drag-polar.md"))
+            .unwrap()
+            .replace("\r\n", "\n");
+    // Rows: | label | join | CL | slope below | slope above | jump | ratio |
+    let rows: Vec<Vec<String>> = page
+        .lines()
+        .map(str::trim_start)
+        .filter(|l| l.starts_with("| testcdcl"))
+        .map(|l| {
+            l.trim_matches('|')
+                .split('|')
+                .map(|c| c.trim().to_string())
+                .collect()
+        })
+        .collect();
+    let polars = sample_polars();
+    assert_eq!(rows.len(), 2 * polars.len(), "one row per join per polar");
+    for (k, p) in polars.iter().enumerate() {
+        let slopes = join_slopes(&p.polar);
+        let cl0 = p.polar[2];
+        for (j, (name, (cl, below, above))) in ["CLneg", "CLpos"].iter().zip(slopes).enumerate() {
+            let r = &rows[2 * k + j];
+            let num = |i: usize| r[i].replace('−', "-").parse::<f64>().unwrap();
+            assert_eq!(r[0], p.label);
+            assert_eq!(r[1], *name);
+            assert_eq!(num(2), cl);
+            for (i, want) in [(3, below), (4, above), (5, above - below)] {
+                assert!(
+                    (num(i) - want).abs() <= 1e-12,
+                    "{} {name} column {i}: {} vs {want:.13}",
+                    p.label,
+                    r[i]
+                );
+            }
+            // The stall-side slope is the parabola's divided by |CL - CL0|.
+            let (parabola, stall) = if j == 0 {
+                (above, below)
+            } else {
+                (below, above)
+            };
+            let delta = (cl - cl0).abs();
+            assert!(
+                (stall - parabola / delta).abs() <= 1e-15,
+                "{} {name}",
+                p.label
+            );
+            assert!(
+                (num(6) - delta).abs() <= 1e-15,
+                "{} {name} |CL - CL0|",
+                p.label
+            );
+            if delta != 1.0 {
+                assert!((above - below).abs() > 1e-6, "{} {name}: no jump", p.label);
+            }
+        }
+    }
+}

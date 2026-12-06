@@ -47,7 +47,20 @@ In [`crates/ravl-theory/tests/plots.rs`](../../crates/ravl-theory/tests/plots.rs
 
 ## Differences found
 
-1. The slope is not smooth at the stall joins, although the code's comment (line 76) says it is. CD is continuous there, but on the stall side the slope is the parabola's slope divided by (CLpos − CL0) at the upper join, and by (CL0 − CLneg) at the lower one, so the two sides agree only when that CL difference is 1. Found while porting (T127); T148 will measure the jump for every sample polar. It matters for trim and derivatives, which use dCD/dCL.
+1. The slope is not smooth at the stall joins, although the code's comment (line 76) says it is. CD is continuous there, but on the stall side the slope is the parabola's slope divided by (CLpos − CL0) at the upper join, and by (CL0 − CLneg) at the lower one, so the two sides agree only when that CL difference is 1. Found while porting (T127). It matters for trim and derivatives, which use dCD/dCL.
+
+    The parabola's slope at a join is 2(CDx − CD0)/(CLx − CL0); the stall side starts at that value divided by |CLx − CL0|. With the sample polars' |CLx − CL0| between 0.7 and 1.2 the jumps are 11 to 43 per cent of the parabola's slope. Below, "slope below" and "slope above" are dCD/dCL just below and just above the join, and the jump is above minus below (checked against `cdcl` to 1e-12 by `slope_jump_table_matches_cdcl` in `tests/plots.rs`):
+
+    | Polar | Join | CL | Slope below | Slope above | Jump | \|CL − CL0\| |
+    |---|---|---|---|---|---|---|
+    | testcdcl-section.avl, WING section 1 | CLneg | -0.5 | -0.1312500000000 | -0.1050000000000 | 0.0262500000000 | 0.8 |
+    | testcdcl-section.avl, WING section 1 | CLpos | 1.5 | 0.0700000000000 | 0.0583333333333 | -0.0116666666667 | 1.2 |
+    | testcdcl-section.avl, WING section 2 | CLneg | -0.4 | -0.2040816326531 | -0.1428571428571 | 0.0612244897959 | 0.7 |
+    | testcdcl-section.avl, WING section 2 | CLpos | 1.2 | 0.1111111111111 | 0.1234567901235 | 0.0123456790123 | 0.9 |
+    | testcdcl_surface.avl, WING (surface default) | CLneg | -0.5 | -0.1312500000000 | -0.1050000000000 | 0.0262500000000 | 0.8 |
+    | testcdcl_surface.avl, WING (surface default) | CLpos | 1.5 | 0.0700000000000 | 0.0583333333333 | -0.0116666666667 | 1.2 |
+
+    When |CLx − CL0| is above 1 the drag slope even drops as the section enters stall (section 1 at CLpos). A smooth join would use `cdx2 = 2(CDpos − CD0)/(CLpos − CL0)` without the extra division; RAVL keeps AVL's behaviour so its numbers match.
 2. The stall rise is empirical (`cdinc`, `clinc`), not from theory; AVL's documentation calls it a "rapid increase" without giving the rule.
 
 ## References

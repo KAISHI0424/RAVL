@@ -21,6 +21,7 @@
 
 use crate::lexer::LexError;
 use crate::userio::{GetfltError, RecordsError, getflt, read_reals_from_records};
+use crate::warning::{Warning, non_ascii_warning};
 
 /// AVL's limit on points per airfoil or body file (`IBX`); AVL stops on bigger files.
 pub const AVL_MAX_POINTS: usize = 300;
@@ -47,6 +48,8 @@ pub struct CoordinateFile {
     pub format: CoordFormat,
     /// `true` if the points were given clockwise and have been reversed.
     pub reversed: bool,
+    /// Warnings: non-ASCII text, where AVL's 80-column limits count bytes.
+    pub warnings: Vec<Warning>,
 }
 
 impl CoordinateFile {
@@ -213,6 +216,9 @@ pub fn read_coordinates(text: &str) -> Result<CoordinateFile, LexError> {
         points,
         format,
         reversed,
+        warnings: non_ascii_warning(text, "80 for the name and domain lines")
+            .into_iter()
+            .collect(),
     })
 }
 
@@ -400,5 +406,21 @@ mod tests {
             n += 1;
         }
         assert_eq!(n, 35);
+    }
+
+    /// T168: non-ASCII text gives one warning at its first line; ASCII none.
+    #[test]
+    fn non_ascii_text_gives_one_warning() {
+        assert!(read_coordinates(SELIG).unwrap().warnings.is_empty());
+        let f = read_coordinates("Profil \u{e9}\n1 0\n0 0\n1 -0.1 ! \u{221e}\n").unwrap();
+        assert_eq!(f.points.len(), 3);
+        assert_eq!(
+            f.warnings,
+            [Warning::new(
+                1,
+                "non-ASCII text: AVL counts bytes where RAVL counts characters, so its column \
+                 limits (80 for the name and domain lines) can cut lines differently from here on"
+            )]
+        );
     }
 }

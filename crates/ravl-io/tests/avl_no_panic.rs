@@ -173,7 +173,15 @@ fn every_sample_parses_cleanly_and_passes_the_check() {
     let all = samples();
     assert!(all.len() >= 50, "{} samples", all.len());
     for s in &all {
-        check(&s.join("\n")).unwrap();
+        let src = s.join("\n");
+        check(&src).unwrap();
+        // The samples are ASCII: no non-ASCII warning (T168).
+        let f = parse_avl(&src).unwrap();
+        assert!(
+            !f.warnings
+                .iter()
+                .any(|w| w.message.starts_with("non-ASCII"))
+        );
     }
 }
 

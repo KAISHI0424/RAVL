@@ -43,6 +43,12 @@
 //! FSTRD <n> <j> ... / FSTRG <n> <j> ...   (every control / design, every strip)
 //! FSURU <n> <is> <CFS_U(3)> <CMS_U(3)> <CLS_U> <CDS_U> <CYS_U>   (n = 1..6, every surface)
 //! FSURD <n> <is> ... / FSURG <n> <is> ...   (every control / design, every surface)
+//! FBODY <ib> <CFBDY(3)> <CMBDY(3)> <CLBDY> <CDBDY> <CYBDY>   (BDFORC, T324; every body)
+//! DCPB <ib> <l> <DCPB(1:3,l)>     (every body segment's first node)
+//! FTOT <CFTOT(3)> <CMTOT(3)> <CLTOT> <CDTOT> <CYTOT> <CDVTOT>   (AERO's totals)
+//! FTOTU <n> <CFTOT_U(3)> <CMTOT_U(3)> <CLTOT_U> <CDTOT_U> <CYTOT_U>   (n = 1..6)
+//! FTOTD <n> ... / FTOTG <n> ...   (every control / design)
+//! BTOTU <n> ...                   (BDFORC alone: the bodies' unit sensitivities, n = 1..6)
 //! ```
 //!
 //! The sampled rows are [`solver_rows`]. Other lines are AVL's own messages,
@@ -153,6 +159,16 @@ pub struct SurfaceLocalRow {
     pub cd: f64,
 }
 
+/// AERO's totals (T324): the force and moment rows plus the viscous
+/// drag `CDVTOT`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TotalRow {
+    /// `CFTOT`, `CMTOT`, `CLTOT`, `CDTOT`, `CYTOT`.
+    pub force: ForceRow,
+    /// `CDVTOT`.
+    pub cdv: f64,
+}
+
 /// One solver dump.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SolverDump {
@@ -246,6 +262,22 @@ pub struct SolverDump {
     pub surface_d: Vec<Vec<ForceRow>>,
     /// Surface sensitivities to each design variable.
     pub surface_g: Vec<Vec<ForceRow>>,
+    /// BDFORC's per-body force and moment (T324; empty without bodies or
+    /// in older dumps).
+    pub body_forces: Vec<ForceRow>,
+    /// BDFORC's `DCPB(1:3, l)`: (body, node `l`, 1-based, value) for the
+    /// first node of every body segment.
+    pub body_dcp: Vec<(usize, usize, [f64; 3])>,
+    /// AERO's totals (None in older dumps).
+    pub total: Option<TotalRow>,
+    /// AERO's total sensitivities to the six unit components.
+    pub total_u: Vec<ForceRow>,
+    /// AERO's total sensitivities to each control variable.
+    pub total_d: Vec<ForceRow>,
+    /// AERO's total sensitivities to each design variable.
+    pub total_g: Vec<ForceRow>,
+    /// BDFORC alone: the bodies' unit sensitivities summed in body order.
+    pub body_total_u: Vec<ForceRow>,
     /// AVL's own messages.
     pub messages: Vec<String>,
 }
@@ -268,12 +300,15 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 35] = [
+const KEYS: [&str; 42] = [
     "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
     "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG", "GDSTATE", "GDD", "GDG",
     "FSTRIP", "FSPAN", "FSURF", "FSURFL", "DCP", "DCPD", "DCPG", "FSTRU", "FSTRD", "FSTRG",
-    "FSURU", "FSURD", "FSURG",
+    "FSURU", "FSURD", "FSURG", "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU",
 ];
+
+/// The body and total rows after the sensitivity rows (T324).
+const TAIL_KEYS: [&str; 7] = ["FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU"];
 
 /// The sensitivity rows after the DCP rows (T323).
 const DERIV_KEYS: [&str; 6] = ["FSTRU", "FSTRD", "FSTRG", "FSURU", "FSURD", "FSURG"];
@@ -301,6 +336,22 @@ fn sampled_index<T>(
         table.push(Vec::with_capacity(rows.len()));
     }
     Ok(want_i)
+}
+
+/// The sensitivity rows read and expected: FSTRU, FSTRD, FSTRG, FSURU,
+/// FSURD, FSURG.
+fn deriv_counts(d: &SolverDump) -> ([usize; 6], [usize; 6]) {
+    let (ns, nf) = (d.strip_forces.len(), d.surface_forces.len());
+    let (nc, ng) = (d.ncontrol, d.ndesign);
+    let got = [
+        entries(&d.strip_u),
+        entries(&d.strip_d),
+        entries(&d.strip_g),
+        entries(&d.surface_u),
+        entries(&d.surface_d),
+        entries(&d.surface_g),
+    ];
+    (got, [6 * ns, nc * ns, ng * ns, 6 * nf, nc * nf, ng * nf])
 }
 
 /// The nine reals of an FSTRIP or FSURF row.
@@ -414,12 +465,17 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
             return Err(f.err("before the SOLVER row"));
         }
         let n = d.nvor;
-        if !d.strip_u.is_empty() && !DERIV_KEYS.contains(&key) {
+        let tail_started = !d.body_forces.is_empty() || !d.body_dcp.is_empty() || d.total.is_some();
+        if tail_started && !TAIL_KEYS.contains(&key) {
+            return Err(f.err("after the FBODY and FTOT rows"));
+        }
+        if !d.strip_u.is_empty() && !DERIV_KEYS.contains(&key) && !TAIL_KEYS.contains(&key) {
             return Err(f.err("after the FSTRU rows"));
         }
         if !d.dcp.is_empty()
             && !matches!(key, "DCP" | "DCPD" | "DCPG")
             && !DERIV_KEYS.contains(&key)
+            && !TAIL_KEYS.contains(&key)
         {
             return Err(f.err("after the DCP rows"));
         }
@@ -429,6 +485,7 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                 "FSTRIP" | "FSPAN" | "FSURF" | "FSURFL" | "DCP" | "DCPD" | "DCPG"
             )
             && !DERIV_KEYS.contains(&key)
+            && !TAIL_KEYS.contains(&key)
         {
             return Err(f.err("after the FSTRIP rows"));
         }
@@ -447,6 +504,7 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     | "DCPG"
             )
             && !DERIV_KEYS.contains(&key)
+            && !TAIL_KEYS.contains(&key)
         {
             return Err(f.err("after the GDSTATE rows"));
         }
@@ -783,6 +841,76 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     t.last_mut().unwrap().push(row);
                 }
             }
+            "FBODY" | "DCPB" | "FTOT" | "FTOTU" | "FTOTD" | "FTOTG" | "BTOTU" => {
+                let (got, want) = deriv_counts(&d);
+                order(!d.strip_u.is_empty() && got == want, "every FSURG row")?;
+                let k = TAIL_KEYS.iter().position(|&x| x == key).unwrap();
+                let done = [
+                    d.body_forces.len(),
+                    d.body_dcp.len(),
+                    usize::from(d.total.is_some()),
+                    d.total_u.len(),
+                    d.total_d.len(),
+                    d.total_g.len(),
+                    d.body_total_u.len(),
+                ];
+                let full = [
+                    d.nbody,
+                    usize::MAX,
+                    1,
+                    6,
+                    d.ncontrol,
+                    d.ndesign,
+                    if d.nbody > 0 { 6 } else { 0 },
+                ];
+                for p in 0..k {
+                    let complete = if p == 1 {
+                        (d.nbody == 0) == (done[1] == 0)
+                    } else {
+                        done[p] == full[p]
+                    };
+                    order(complete, &format!("every {} row", TAIL_KEYS[p]))?;
+                }
+                if done[k + 1..].iter().any(|&c| c > 0) {
+                    return Err(f.err("out of place"));
+                }
+                if done[k] >= full[k] {
+                    return Err(f.err(&format!("more than {} rows", full[k])));
+                }
+                match key {
+                    "FTOT" => {
+                        d.total = Some(TotalRow {
+                            force: force_row(&mut f)?,
+                            cdv: f.real()?,
+                        });
+                    }
+                    "DCPB" => {
+                        let ib = f.int()?;
+                        let last = d.body_dcp.last().map_or((1, 0), |&(b, l, _)| (b, l));
+                        if ib < last.0 || ib > d.nbody {
+                            return Err(
+                                f.err(&format!("body {ib}, expected {} to {}", last.0, d.nbody))
+                            );
+                        }
+                        let l = f.int()?;
+                        if l <= last.1 {
+                            return Err(f.err(&format!("node {l} after node {}", last.1)));
+                        }
+                        d.body_dcp.push((ib, l, f.vec3()?));
+                    }
+                    _ => {
+                        f.index(done[k] + 1)?;
+                        let row = force_row(&mut f)?;
+                        match key {
+                            "FBODY" => d.body_forces.push(row),
+                            "FTOTU" => d.total_u.push(row),
+                            "FTOTD" => d.total_d.push(row),
+                            "FTOTG" => d.total_g.push(row),
+                            _ => d.body_total_u.push(row),
+                        }
+                    }
+                }
+            }
             "FSURFL" => {
                 order(!d.surface_forces.is_empty(), "the FSURF rows")?;
                 f.index(d.surface_local.len() + 1)?;
@@ -925,18 +1053,26 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
     if !d.strip_forces.is_empty() && d.surface_forces.is_empty() {
         return Err(DataError("FSTRIP rows without FSURF rows".into()));
     }
-    if !d.strip_u.is_empty() {
-        let (ns, nf) = (d.strip_forces.len(), d.surface_forces.len());
-        let (nc, ng) = (d.ncontrol, d.ndesign);
+    if d.total.is_some() {
         let got = [
-            entries(&d.strip_u),
-            entries(&d.strip_d),
-            entries(&d.strip_g),
-            entries(&d.surface_u),
-            entries(&d.surface_d),
-            entries(&d.surface_g),
+            d.body_forces.len(),
+            d.total_u.len(),
+            d.total_d.len(),
+            d.total_g.len(),
+            d.body_total_u.len(),
         ];
-        let want = [6 * ns, nc * ns, ng * ns, 6 * nf, nc * nf, ng * nf];
+        let b6 = if d.nbody > 0 { 6 } else { 0 };
+        let want = [d.nbody, 6, d.ncontrol, d.ndesign, b6];
+        if got != want {
+            return Err(DataError(format!(
+                "FBODY, FTOTU, FTOTD, FTOTG, BTOTU rows: {got:?}, expected {want:?}"
+            )));
+        }
+    } else if !d.body_forces.is_empty() || !d.body_dcp.is_empty() {
+        return Err(DataError("FBODY or DCPB rows without the FTOT row".into()));
+    }
+    if !d.strip_u.is_empty() {
+        let (got, want) = deriv_counts(&d);
         if got != want {
             return Err(DataError(format!(
                 "FSTRU, FSTRD, FSTRG, FSURU, FSURD, FSURG rows: {got:?}, expected {want:?}"
@@ -1823,6 +1959,90 @@ mod tests {
                 t.clone()
                     + &format!("DCP 1 {ONE} {ONE} {ONE} {ONE} {ONE} {ONE} {ONE}\nFSURFL 3 {ONE}"),
                 format!("line {}: FSURFL row: after the DCP rows", l("FSURFL 2") + 2),
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(err(&text), want, "{text}");
+        }
+    }
+
+    /// [`with_derivs`] with AERO's totals (no bodies in the test dump).
+    fn with_totals() -> String {
+        let z = "0.0000000000000000E+000";
+        let row9 = format!("{ONE} {z} {TWO} {z} {ONE} {z} {TWO} {ONE} {z}");
+        let mut t = with_derivs();
+        t += &format!("FTOT {row9} {TWO}\n");
+        for n in 1..=6 {
+            t += &format!("FTOTU {n} {row9}\n");
+        }
+        t += &format!("FTOTD 1 {row9}\nFTOTG 1 {row9}\n");
+        t
+    }
+
+    #[test]
+    fn total_rows() {
+        let d = parse_solver(&with_totals()).unwrap();
+        let force = ForceRow {
+            cf: [1.0, 0.0, 2.0],
+            cm: [0.0, 1.0, 0.0],
+            cl: 2.0,
+            cd: 1.0,
+            cy: 0.0,
+        };
+        assert_eq!(d.total, Some(TotalRow { force, cdv: 2.0 }));
+        assert_eq!(d.total_u, vec![force; 6]);
+        assert_eq!((d.total_d.len(), d.total_g.len()), (1, 1));
+        assert!(d.body_forces.is_empty() && d.body_dcp.is_empty() && d.body_total_u.is_empty());
+        assert!(parse_solver(&with_derivs()).unwrap().total.is_none());
+        let t = with_totals();
+        let l = |n: &str| line_of(&t, n);
+        let row9 = &t[t.find("FTOTD 1 ").unwrap() + 8..t.find("\nFTOTG").unwrap()];
+        let cases: Vec<(String, String)> =
+            vec![
+            (
+                t.replace("FTOTU 3", "FTOTU 4"),
+                format!("line {}: FTOTU row: number 4, expected 3", l("FTOTU 3")),
+            ),
+            (
+                t.replace("FTOTD 1", "FTOTD 2"),
+                format!("line {}: FTOTD row: number 2, expected 1", l("FTOTD 1")),
+            ),
+            (
+                t.replace("FTOTU 1", &format!("FTOT {row9} {ONE}\nFTOTU 1")),
+                format!("line {}: FTOT row: more than 1 rows", l("FTOTU 1")),
+            ),
+            (
+                t.replace("FTOT ", &format!("FBODY 1 {row9}\nFTOT ")),
+                format!("line {}: FBODY row: more than 0 rows", l("FTOT ")),
+            ),
+            (
+                t.replace("FTOT ", "DCPB 1 1 1 1 1\nFTOT "),
+                format!("line {}: DCPB row: body 1, expected 1 to 0", l("FTOT ")),
+            ),
+            (
+                t.clone() + &format!("BTOTU 1 {row9}\n"),
+                format!("line {}: BTOTU row: more than 0 rows", t.lines().count() + 1),
+            ),
+            (
+                t.replace("FTOTD 1", &format!("FTOTG 1 {row9}\nFTOTD 1")),
+                format!("line {}: FTOTG row before every FTOTD row", l("FTOTD 1")),
+            ),
+            (
+                t.replace("FTOT ", &format!("FTOTU 1 {row9}\nFTOT ")),
+                format!("line {}: FTOTU row before every FTOT row", l("FTOT ")),
+            ),
+            (
+                t.replace("FTOTU 1", "DCP 1\nFTOTU 1"),
+                format!("line {}: DCP row: after the FBODY and FTOT rows", l("FTOTU 1")),
+            ),
+            (
+                t.replace("FSURG 1 2", "FTOT"),
+                format!("line {}: FTOT row before every FSURG row", l("FSURG 1 2")),
+            ),
+            (
+                t[..t.find("FTOTG").unwrap()].to_string(),
+                "FBODY, FTOTU, FTOTD, FTOTG, BTOTU rows: [0, 6, 1, 0, 0], expected [0, 6, 1, 1, 0]"
+                    .to_string(),
             ),
         ];
         for (text, want) in cases {

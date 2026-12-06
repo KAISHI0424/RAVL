@@ -96,6 +96,17 @@
 !          <CDS_U(is,n)> <CYS_U(is,n)>   (n = 1..6, every surface)
 !   FSURD <n> <is> ... _D ...   (every control, every surface)
 !   FSURG <n> <is> ... _G ...   (every design variable, every surface)
+!   FBODY <ib> <CFBDY(1:3,ib)> <CMBDY(1:3,ib)> <CLBDY(ib)> <CDBDY(ib)>
+!          <CYBDY(ib)>   (BDFORC, every body; T324)
+!   DCPB <ib> <l> <DCPB(1:3,l)>   (every body segment's first node l)
+!   FTOT <CFTOT(1:3)> <CMTOT(1:3)> <CLTOT> <CDTOT> <CYTOT> <CDVTOT>
+!          (AERO's totals: surfaces, bodies, IYSYM, CDREF)
+!   FTOTU <n> <CFTOT_U(1:3,n)> <CMTOT_U(1:3,n)> <CLTOT_U(n)>
+!          <CDTOT_U(n)> <CYTOT_U(n)>   (n = 1..6)
+!   FTOTD <n> ... _D ...   (every control)
+!   FTOTG <n> ... _G ...   (every design variable)
+!   BTOTU <n> ... _U ...   (BDFORC alone from zero totals: the bodies'
+!          unit sensitivities summed in body order; only with bodies)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
       PROGRAM SOLVERDUMP
@@ -431,4 +442,57 @@ C     file's, as INPUT sets it).
      &    CLS_G(J,N), CDS_G(J,N), CYS_G(J,N)
        ENDDO
       ENDDO
+      DO J = 1, NBODY
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'FBODY', J,
+     &   (CFBDY(K,J), K = 1, 3), (CMBDY(K,J), K = 1, 3),
+     &   CLBDY(J), CDBDY(J), CYBDY(J)
+      ENDDO
+      DO J = 1, NBODY
+       DO I = 1, NL(J) - 1
+        L = LFRST(J) + I - 1
+        WRITE(*,'(A,2(1X,I0),3ES25.16E3)') 'DCPB', J, L,
+     &    (DCPB(K,L), K = 1, 3)
+       ENDDO
+      ENDDO
+      WRITE(*,'(A,10ES25.16E3)') 'FTOT', (CFTOT(K), K = 1, 3),
+     &  (CMTOT(K), K = 1, 3), CLTOT, CDTOT, CYTOT, CDVTOT
+      DO N = 1, 6
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'FTOTU', N,
+     &   (CFTOT_U(K,N), K = 1, 3), (CMTOT_U(K,N), K = 1, 3),
+     &   CLTOT_U(N), CDTOT_U(N), CYTOT_U(N)
+      ENDDO
+      DO N = 1, NCONTROL
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'FTOTD', N,
+     &   (CFTOT_D(K,N), K = 1, 3), (CMTOT_D(K,N), K = 1, 3),
+     &   CLTOT_D(N), CDTOT_D(N), CYTOT_D(N)
+      ENDDO
+      DO N = 1, NDESIGN
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'FTOTG', N,
+     &   (CFTOT_G(K,N), K = 1, 3), (CMTOT_G(K,N), K = 1, 3),
+     &   CLTOT_G(N), CDTOT_G(N), CYTOT_G(N)
+      ENDDO
+      IF(NBODY.GT.0) THEN
+       CDTOT = 0.
+       CYTOT = 0.
+       CLTOT = 0.
+       DO K = 1, 3
+        CFTOT(K) = 0.
+        CMTOT(K) = 0.
+       ENDDO
+       DO N = 1, 6
+        CDTOT_U(N) = 0.
+        CYTOT_U(N) = 0.
+        CLTOT_U(N) = 0.
+        DO K = 1, 3
+         CFTOT_U(K,N) = 0.
+         CMTOT_U(K,N) = 0.
+        ENDDO
+       ENDDO
+       CALL BDFORC
+       DO N = 1, 6
+        WRITE(*,'(A,1X,I0,9ES25.16E3)') 'BTOTU', N,
+     &    (CFTOT_U(K,N), K = 1, 3), (CMTOT_U(K,N), K = 1, 3),
+     &    CLTOT_U(N), CDTOT_U(N), CYTOT_U(N)
+       ENDDO
+      ENDIF
       END

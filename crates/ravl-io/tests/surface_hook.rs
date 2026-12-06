@@ -62,3 +62,36 @@ fn after_the_parsers_own_checks() {
     assert_eq!(r, Ok(0));
     assert!(seen.is_empty());
 }
+
+/// T247: each surface knows the line of the keyword that closed it (where
+/// AVL builds it), both in the check and in the parsed file: a `SURFACE` or
+/// `BODY` keyword gives its line, an `EOF` line or the end of the file none.
+/// Comment and blank lines before the keyword don't move it.
+#[test]
+fn closing_keyword_line() {
+    let src = format!(
+        "{HEAD}SURFACE\nA\n4 1\n{SECS}# note\n\nBODY\nB\n4 1\nSURFACE\nC\n4 1\n{SECS}\
+         SURFACE\nD\n4 1\n{SECS}EOF\nSURFACE\nE\nxyz\n"
+    );
+    let seen = RefCell::new(Vec::new());
+    let f = parse_avl_in_checking(&src, std::path::Path::new("."), |s| {
+        seen.borrow_mut().push((s.name.clone(), s.closed_at));
+        Ok(())
+    })
+    .unwrap();
+    let want = [
+        ("A".to_string(), Some(15)),
+        ("C".to_string(), Some(25)),
+        ("D".to_string(), None),
+    ];
+    assert_eq!(seen.into_inner(), want);
+    let got: Vec<_> = f
+        .surfaces
+        .iter()
+        .map(|s| (s.name.clone(), s.closed_at))
+        .collect();
+    assert_eq!(got, want);
+    let src = format!("{HEAD}SURFACE\nA\n4 1\n{SECS}\n\n");
+    let f = parse_avl_in_checking(&src, std::path::Path::new("."), |_| Ok(())).unwrap();
+    assert_eq!(f.surfaces[0].closed_at, None);
+}

@@ -1,0 +1,9 @@
+# AVL 3.52 'LOAD <name>.avl' then QUIT, in nsmax/ (T241): each overflow line AVL printed, verbatim after '<name> say ', then '<name> strips N' as AVL printed it (none when AVL stopped).
+a01_ydup_250 strips 500
+a02_ydup_251 say SDUPL: Strip array overflow. Increase NSMAX currently          500
+a03_second_ydup_fits strips 500
+a04_second_ydup_over say SDUPL: Strip array overflow. Increase NSMAX currently          500
+a05_two_surfaces_501 strips 501
+a06_over_then_ydup say SDUPL: Strip array overflow. Increase NSMAX currently          500
+a07_three_500 strips 500
+a08_ydup_first_then_over strips 501

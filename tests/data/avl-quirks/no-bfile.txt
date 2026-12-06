@@ -1,0 +1,27 @@
+# AVL 3.52 'LOAD <name>.avl', OPER, X, in no-bfile/ (T238; a name starting with ../ is a file in another scenario folder): '<name> bodies N' as AVL printed it after LOAD, then '<name> CLtot <value>' as printed after X.
+n01_alone_no_surface bodies 1
+n01_alone_no_surface CLtot 0.00000
+n02_before_surface bodies 1
+n02_before_surface CLtot NaN
+n03_ydup bodies 2
+n03_ydup CLtot NaN
+n04_two_shapeless bodies 2
+n04_two_shapeless CLtot NaN
+n05_good_then_shapeless_no_surface bodies 2
+n05_good_then_shapeless_no_surface CLtot -0.00000
+n06_zero_strip_surface bodies 1
+n06_zero_strip_surface CLtot 0.00000
+n07_good_only bodies 1
+n07_good_only CLtot -0.00000
+n08_shapeless_scaled bodies 1
+n08_shapeless_scaled CLtot NaN
+n09_bad_quotes_then_good bodies 1
+n09_bad_quotes_then_good CLtot -0.00000
+../bfile/b23_no_bfile bodies 1
+../bfile/b23_no_bfile CLtot NaN
+../bfile/b24_no_bfile_after_good_body bodies 2
+../bfile/b24_no_bfile_after_good_body CLtot NaN
+../bfile/b25_bad_quotes bodies 1
+../bfile/b25_bad_quotes CLtot NaN
+../klmax/k08_no_bfile bodies 1
+../klmax/k08_no_bfile CLtot 0.00000

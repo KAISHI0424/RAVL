@@ -1,0 +1,16 @@
+thickness t03_naca_to_naca
+0.0
+0 0 0.0
+4.0 1.0 4.0
+0.25 0.0 0.0
+SURFACE
+Wing
+6 1.0 4 1.0
+SECTION
+0 0 0 1 2
+NACA
+0012
+SECTION
+0.2 2 0 0.7 -1
+NACA
+4412

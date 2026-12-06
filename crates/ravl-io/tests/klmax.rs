@@ -83,19 +83,39 @@ fn a_dropped_body_gets_none() {
 
 proptest! {
     /// One warning exactly for each body over the limit, on its Nbody line,
-    /// and the warnings stay in line order.
+    /// and the warnings stay in line order. Since T250 the bodies' nodes
+    /// (each cut to 101) also add up against AVL's 500 (`NLMAX`): past it,
+    /// the file is refused at the body that passes it, on the line that
+    /// closes that body (the next BODY line, or the last line).
     #[test]
     fn one_per_body_over_the_limit(ns in proptest::collection::vec(-10i32..400, 0..8)) {
         let mut src = String::new();
         let mut want = Vec::new();
+        let (mut total, mut stop) = (0, None);
         for (i, n) in ns.iter().enumerate() {
             src += &format!("BODY\nB{i}\n{n} 1.0\n");
             if *n > 101 {
                 want.push(klmax(5 + 3 * i + 3, *n));
             }
+            let nvb = (*n).min(101);
+            if stop.is_none() && total + nvb > 500 {
+                let closing = if i + 1 < ns.len() { 5 + 3 * (i + 1) + 1 } else { 5 + 3 * ns.len() };
+                stop = Some((i, total + nvb, closing));
+            }
+            total += nvb.max(0);
         }
-        let w = warnings(&src);
-        prop_assert!(w.windows(2).all(|p| p[0].line <= p[1].line));
-        prop_assert_eq!(w, want);
+        match stop {
+            None => {
+                let w = warnings(&src);
+                prop_assert!(w.windows(2).all(|p| p[0].line <= p[1].line));
+                prop_assert_eq!(w, want);
+            }
+            Some((i, n, closing)) => {
+                let e = parse_avl(&format!("{HEAD}{src}")).unwrap_err();
+                prop_assert_eq!(e.line, closing);
+                let head = format!("body 'B{i}' would bring AVL's body nodes to {n}, over");
+                prop_assert!(e.message.starts_with(&head), "{}", e.message);
+            }
+        }
     }
 }

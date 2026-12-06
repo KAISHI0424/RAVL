@@ -225,6 +225,7 @@ fn fortran_max(a: f64, b: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::vortex::PI4INV;
     use proptest::prelude::*;
     use ravl_testdata::probe_rows;
 
@@ -490,8 +491,88 @@ mod tests {
         })
     }
 
+    /// Distance from `p` to the nearest leg (bound segment or trailing ray
+    /// towards +x) of the horseshoe from `a` to `b`, in coordinates with x
+    /// divided by `beta` (the space where `vorvelc` works).
+    fn leg_distance(p: Vec3, a: Vec3, b: Vec3, beta: f64) -> f64 {
+        let s = |q: Vec3| Vec3::new(q.x / beta, q.y, q.z);
+        let (p, a, b) = (s(p), s(a), s(b));
+        let ab = b - a;
+        let t = if ab.length_squared() > 0.0 {
+            ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let ray = |q: Vec3| (p - (q + Vec3::new((p.x - q.x).max(0.0), 0.0, 0.0))).length();
+        (p - (a + t * ab)).length().min(ray(a)).min(ray(b))
+    }
+
+    /// Distance from `p` to every leg of a horseshoe and of its images.
+    fn image_leg_distance(p: Vec3, hv: &Horseshoe, planes: &ImagePlanes, beta: f64) -> f64 {
+        let my = |q: Vec3| Vec3::new(q.x, 2.0 * planes.ysym - q.y, q.z);
+        let mz = |q: Vec3| Vec3::new(q.x, q.y, 2.0 * planes.zsym - q.z);
+        let (a, b) = (hv.a, hv.b);
+        [
+            (a, b),
+            (my(a), my(b)),
+            (mz(a), mz(b)),
+            (my(mz(a)), my(mz(b))),
+        ]
+        .iter()
+        .map(|&(a, b)| leg_distance(p, a, b, beta))
+        .fold(f64::INFINITY, f64::min)
+    }
+
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(1000))]
+
+        /// T154: on the plane y = ysym, a wall (`iysym = 1`) leaves no velocity
+        /// through the plane (v = 0), and a free surface (`iysym = -1`) leaves
+        /// no velocity along it (u = w = 0), whatever the z image does. The
+        /// check is to 1e-13 of one leg's velocity scale 2 PI4INV / (beta d).
+        #[test]
+        fn y_image_plane_boundary_condition(
+            hv in horseshoe(), x in coord(), z in coord(), ysym in -1.0f64..1.0,
+            iysym in prop_oneof![Just(1), Just(-1)], izsym in -1i32..=1, zsym in -1.0f64..1.0,
+            beta in 0.3f64..=1.0, cc in 0.0f64..0.5, cw in 0.0f64..3.0, comp in 1i32..3,
+        ) {
+            let planes = ImagePlanes { iysym, ysym, izsym, zsym };
+            let p = Vec3::new(x, ysym, z);
+            let d = image_leg_distance(p, &hv, &planes, beta);
+            prop_assume!(d >= 0.05);
+            let core = CoreSize { chord_fraction: cc, width_fraction: cw };
+            let pt = FieldPoint { r: p, component: comp };
+            let v = vvor(beta, &planes, &core, &[hv], &[pt], false)[0];
+            let tol = 1e-13 * 2.0 * PI4INV / (beta * d);
+            if iysym == 1 {
+                prop_assert!(v.y.abs() <= tol, "v = {:?}, tol {:e}", v, tol);
+            } else {
+                prop_assert!(v.x.abs() <= tol && v.z.abs() <= tol, "v = {:?}, tol {:e}", v, tol);
+            }
+        }
+
+        /// The same for the plane z = zsym: a ground plane (`izsym = 1`) gives
+        /// w = 0 on it, a free surface (`izsym = -1`) gives u = v = 0.
+        #[test]
+        fn z_image_plane_boundary_condition(
+            hv in horseshoe(), x in coord(), y in coord(), zsym in -1.0f64..1.0,
+            izsym in prop_oneof![Just(1), Just(-1)], iysym in -1i32..=1, ysym in -1.0f64..1.0,
+            beta in 0.3f64..=1.0, cc in 0.0f64..0.5, cw in 0.0f64..3.0, comp in 1i32..3,
+        ) {
+            let planes = ImagePlanes { iysym, ysym, izsym, zsym };
+            let p = Vec3::new(x, y, zsym);
+            let d = image_leg_distance(p, &hv, &planes, beta);
+            prop_assume!(d >= 0.05);
+            let core = CoreSize { chord_fraction: cc, width_fraction: cw };
+            let pt = FieldPoint { r: p, component: comp };
+            let v = vvor(beta, &planes, &core, &[hv], &[pt], false)[0];
+            let tol = 1e-13 * 2.0 * PI4INV / (beta * d);
+            if izsym == 1 {
+                prop_assert!(v.z.abs() <= tol, "v = {:?}, tol {:e}", v, tol);
+            } else {
+                prop_assert!(v.x.abs() <= tol && v.y.abs() <= tol, "v = {:?}, tol {:e}", v, tol);
+            }
+        }
 
         /// The parallel version equals the serial one bit for bit.
         #[test]

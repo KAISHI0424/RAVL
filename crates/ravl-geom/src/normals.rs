@@ -124,6 +124,52 @@ pub fn vortex_normals(
         .collect()
 }
 
+/// The control derivatives of a strip's normals (`ENC_D`, `ENV_D`): per
+/// vortex and control variable, how `ENC` and `ENV` turn per degree of the
+/// control variable: the normal's part across the hinge axis (`VHINGE`),
+/// turned about it (`VHINGE` x that part), times `DTR * DCONTROL`. Zero
+/// where the vortex is not on the control (`DCONTROL` 0).
+///
+/// `controls` is the strip's control data ([`crate::strips::surface_controls`]
+/// or [`crate::strips::image_controls`]), `normals` its vortices' normals
+/// ([`vortex_normals`]). The result is `[ENC_D, ENV_D]` per vortex, then
+/// per control variable.
+///
+/// # Panics
+/// If `controls` has fewer vortices than `normals`.
+// Ported from AVL 3.52 amake.f: ENCALC (lines 1038-1045 and 1139-1178: ENC_D, ENV_D)
+pub fn normal_derivatives(
+    normals: &[VortexNormals],
+    controls: &crate::strips::StripControls,
+) -> Vec<Vec<[Vec3; 2]>> {
+    let turn = |n: Vec3, vh: Vec3, a: f64| {
+        let endot = n.x * vh.x + n.y * vh.y + n.z * vh.z;
+        let ep = Vec3::new(n.x - endot * vh.x, n.y - endot * vh.y, n.z - endot * vh.z);
+        let eq = vh.cross(ep);
+        // ENC_D starts at 0 and AVL adds to it (so -0 becomes +0).
+        Vec3::new(0.0 + eq.x * a, 0.0 + eq.y * a, 0.0 + eq.z * a)
+    };
+    normals
+        .iter()
+        .zip(&controls.deflection)
+        .map(|(nv, d)| {
+            controls
+                .controls
+                .iter()
+                .zip(d)
+                .map(|(c, &dc)| {
+                    if dc == 0.0 {
+                        [Vec3::ZERO, Vec3::ZERO]
+                    } else {
+                        let a = crate::placement::DTR * dc;
+                        [turn(nv.enc, c.hinge, a), turn(nv.env, c.hinge, a)]
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

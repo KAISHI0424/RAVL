@@ -1,0 +1,19 @@
+# AVL 3.52 'LOAD <name>.avl' then QUIT in shape-warn/ (GFORTRAN_UNBUFFERED_ALL=y, 10 s timeout): outcome (loads, stops <message>, hangs), then AVL's LEFIND (L) and SINVRT (S) messages in log order, runs written as S*n.
+s01_straight2 loads: L
+s02_straight3 loads: L
+s03_zigzag_file loads:
+s04_good loads:
+s05_body_line loads: L
+s06_body_good loads:
+s07_two_afiles loads: S*3
+s08_two_bfiles loads: L
+s09_vertical hangs: L S*98
+s10_first_dup stops SEGSPL: First input point duplicated:
+s11_straight_range loads: L
+s12_le_first loads:
+s13_hook loads: S
+s14_s_curve loads: S
+s15_loop loads: S
+s16_body_hook loads: S
+s17_body_vertical loads: L S*98
+s18_mixed loads: L S L S

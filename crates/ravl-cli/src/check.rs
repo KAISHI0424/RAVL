@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use ravl_io::avl::{AvlFile, parse_avl_bytes_in_checking};
+use ravl_io::avl::AvlFile;
 
 /// What `ravl check` prints for a file that loads: one line per warning, in
 /// the order AVL meets them, then a summary. `name` is the file name as the
@@ -47,12 +47,10 @@ pub fn run(path: &Path) -> ExitCode {
         }
     };
     let dir = path.parent().unwrap_or(Path::new(""));
-    // AVL also stops while placing the strips of a surface whose Nspanwise
-    // is too few for its sections; checked when AVL builds each surface.
-    let spanwise =
-        |s: &ravl_io::avl::Surface| ravl_geom::input::check_surface_spanwise(s).map_err(Into::into);
-    // AVL reads bytes: text that is not UTF-8 is read as Latin-1.
-    match parse_avl_bytes_in_checking(&bytes, dir, spanwise) {
+    // AVL reads bytes (text that is not UTF-8 is read as Latin-1), samples
+    // each airfoil and body shape at its line, and stops while placing the
+    // strips of a surface whose Nspanwise is too few for its sections.
+    match ravl_geom::input::load_avl_bytes(&bytes, dir) {
         Ok(file) => {
             print!("{}", report(&name, &file));
             ExitCode::SUCCESS

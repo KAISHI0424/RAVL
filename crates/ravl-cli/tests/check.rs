@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
-use ravl_io::avl::{AvlFile, parse_avl_bytes_in_checking, parse_avl_in};
+use ravl_io::avl::{AvlFile, parse_avl_in};
 use ravl_testdata::{outputs_dir, sample_cases, sample_path, workspace_root};
 
 /// Run `ravl check <name>` in `dir`.
@@ -80,10 +80,7 @@ fn every_scenario_file() {
         let name = path.file_name().unwrap().to_str().unwrap();
         let src = std::fs::read(path).unwrap();
         let out = check(dir, name);
-        let spanwise = |s: &ravl_io::avl::Surface| {
-            ravl_geom::input::check_surface_spanwise(s).map_err(Into::into)
-        };
-        match parse_avl_bytes_in_checking(&src, dir, spanwise) {
+        match ravl_geom::input::load_avl_bytes(&src, dir) {
             Ok(f) => {
                 assert_eq!(out.status.code(), Some(0), "{name}");
                 assert_eq!(text(&out.stdout), expected_report(name, &f), "{name}");
@@ -102,9 +99,9 @@ fn every_scenario_file() {
             }
         }
     }
-    // All scenario files so far (T175, T177-T179, T186-T189, T194, T197, T211, T214, T217, T218, T219, T222, T223, T196).
-    assert_eq!(files.len(), 237);
-    assert_eq!((loaded, refused), (133, 104));
+    // All scenario files so far (T175, T177-T179, T186-T189, T194, T197, T211, T214, T217, T218, T219, T222, T223, T196, T202).
+    assert_eq!(files.len(), 255);
+    assert_eq!((loaded, refused), (149, 106));
 }
 
 /// The first number on the AVL log line that ends with `label`, if AVL
@@ -403,4 +400,40 @@ fn stops_come_in_avls_order() {
         n += 1;
     }
     assert_eq!(n, 5);
+}
+
+/// T202: AVL's GETCAM messages, stops and hangs, as `ravl check` prints them.
+#[test]
+fn shape_messages_print_like_this() {
+    let dir = workspace_root().join("tests/data/avl-quirks/shape-warn");
+    let lefind = "AVL 3.52 prints \"** LEFIND: Leading edge not found.  Continuing...\" and \
+                  uses the end of the outline's first stretch of falling x as the leading edge";
+    let sinvrt = "AVL 3.52 prints \"SINVRT: spline inversion failed.  Continuing...\" 1 time \
+                  while it samples the camber line";
+    let out = check(&dir, "s18_mixed.avl");
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        text(&out.stdout),
+        format!(
+            "s18_mixed.avl:11: warning: airfoil: {lefind}\n\
+             s18_mixed.avl:17: warning: airfoil: {sinvrt}\n\
+             s18_mixed.avl:22: warning: body shape: {lefind}\n\
+             s18_mixed.avl:29: warning: airfoil: {sinvrt}\n\
+             s18_mixed.avl: loaded, 2 surfaces and 1 body (images included), 4 warnings\n"
+        )
+    );
+    let out = check(&dir, "s09_vertical.avl");
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        text(&out.stderr),
+        "s09_vertical.avl:11:1: error: airfoil: its camber line is not a number where AVL \
+         interpolates it (no usable leading edge); AVL 3.52 hangs on it (AKIMA loops for ever)\n"
+    );
+    let out = check(&dir, "s10_first_dup.avl");
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        text(&out.stderr),
+        "s10_first_dup.avl:11:1: error: airfoil: first input point duplicated; AVL 3.52 prints \
+         \"SEGSPL:  First input point duplicated\" and stops\n"
+    );
 }

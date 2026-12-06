@@ -323,7 +323,7 @@ fn check_body_duplicate(bodies: &[Body], active: Active, line: usize) -> Result<
 /// [`super::body_shapes`]).
 // Ported from AVL 3.52 ainput.f: INPUT (keyword loop)
 pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
-    parse(src, None, None, false)
+    parse(src, None, None, None, false)
 }
 
 /// Parse a whole `.avl` file as [`parse_avl`] does, reading each `BFILE` and
@@ -347,7 +347,7 @@ pub fn parse_avl_reading(
     src: &str,
     mut read: impl FnMut(&str) -> Result<String, String>,
 ) -> Result<AvlFile, LexError> {
-    parse(src, Some(&mut read), None, false)
+    parse(src, Some(&mut read), None, None, false)
 }
 
 /// [`parse_avl_reading`] with the files read from disk, relative to `dir`
@@ -370,7 +370,7 @@ pub fn parse_avl_in_checking(
     mut check: impl FnMut(&Surface) -> Result<(), LexError>,
 ) -> Result<AvlFile, LexError> {
     let mut read = |name: &str| crate::text::read_text(&dir.join(name)).map_err(|e| e.to_string());
-    parse(src, Some(&mut read), Some(&mut check), false)
+    parse(src, Some(&mut read), Some(&mut check), None, false)
 }
 
 /// [`parse_avl_in_checking`] on a file's bytes, read as AVL reads them
@@ -382,17 +382,69 @@ pub fn parse_avl_in_checking(
 pub fn parse_avl_bytes_in_checking(
     bytes: &[u8],
     dir: &std::path::Path,
-    mut check: impl FnMut(&Surface) -> Result<(), LexError>,
+    check: impl FnMut(&Surface) -> Result<(), LexError>,
+) -> Result<AvlFile, LexError> {
+    parse_avl_bytes_with(bytes, dir, check, |_| Ok(Vec::new()))
+}
+
+/// [`parse_avl_bytes_in_checking`] with one more hook, `shape`, called on
+/// each airfoil (`AIRFOIL`, or an `AFILE` AVL uses) and body shape (a
+/// `BFILE` AVL uses) when its line comes, where AVL samples it with
+/// `GETCAM`. `shape` returns the warnings AVL would print for it, or the
+/// error AVL stops (or hangs) with. (`ravl check` passes
+/// `ravl_geom::input::check_shape`, which needs the geometry crate.)
+pub fn parse_avl_bytes_with(
+    bytes: &[u8],
+    dir: &std::path::Path,
+    mut surface: impl FnMut(&Surface) -> Result<(), LexError>,
+    mut shape: impl FnMut(&ShapePoints<'_>) -> Result<Vec<Warning>, LexError>,
 ) -> Result<AvlFile, LexError> {
     let decoded = crate::text::decode(bytes);
     let mut read = |name: &str| crate::text::read_text(&dir.join(name)).map_err(|e| e.to_string());
     parse(
         &decoded.text,
         Some(&mut read),
-        Some(&mut check),
+        Some(&mut surface),
+        Some(&mut shape),
         decoded.latin1,
     )
 }
+
+/// Which kind of shape [`ShapePoints`] holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShapeKind {
+    /// A section's `AIRFOIL` points or `AFILE` file.
+    Airfoil,
+    /// A body's `BFILE` file.
+    Body,
+}
+
+/// A shape's points as AVL passes them to `GETCAM` while it reads the file;
+/// see [`parse_avl_bytes_with`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShapePoints<'a> {
+    /// Airfoil or body.
+    pub kind: ShapeKind,
+    /// The line to name: the `AIRFOIL` keyword line, or the file-name line
+    /// of an `AFILE` or `BFILE`.
+    pub line: usize,
+    /// The points, in the order AVL keeps them.
+    pub points: &'a [[f64; 2]],
+    /// The `X1 X2` range written after the keyword, if any.
+    pub x_range: Option<[f64; 2]>,
+}
+
+impl ShapePoints<'_> {
+    /// The x/c range AVL uses for an airfoil: the written range clamped to
+    /// 0..1, or the whole airfoil (as [`super::AirfoilSpec::x_range_used`]).
+    /// AVL ignores a body's range.
+    pub fn x_range_used(&self) -> [f64; 2] {
+        super::model::range_used(self.x_range)
+    }
+}
+
+/// Checks a shape when it is read; see [`parse_avl_bytes_with`].
+type ShapeCheck<'c> = &'c mut dyn FnMut(&ShapePoints<'_>) -> Result<Vec<Warning>, LexError>;
 
 /// Checks a surface when it is closed; see [`parse_avl_in_checking`].
 type SurfaceCheck<'c> = &'c mut dyn FnMut(&Surface) -> Result<(), LexError>;
@@ -417,8 +469,8 @@ fn close_surface(
 /// Reads a body shape file's text, or says why it can't.
 type ReadFile<'r> = &'r mut dyn FnMut(&str) -> Result<String, String>;
 
-/// Read an `AFILE` file as AVL does when its line comes: `Ok(None)` when AVL
-/// uses it, `Ok(Some(warning))` when AVL falls back to its default
+/// Read an `AFILE` file as AVL does when its line comes: `Ok(Ok(points))`
+/// when AVL uses it, `Ok(Err(warning))` when AVL falls back to its default
 /// zero-camber airfoil (the file can't be opened, has a bad number, or has
 /// no points: `READBL` returns `NBL = 0`), and an error where AVL stops or
 /// hangs (a runtime error in `READBL`, or a single point, on which `GETCAM`
@@ -428,9 +480,9 @@ fn check_airfoil_file(
     name: &str,
     line: usize,
     read: &mut dyn FnMut(&str) -> Result<String, String>,
-) -> Result<Option<Warning>, LexError> {
+) -> Result<Result<Vec<[f64; 2]>, Warning>, LexError> {
     let not_found = |why: String| {
-        Ok(Some(Warning {
+        Ok(Err(Warning {
             line,
             message: format!(
                 "airfoil file not found: {name} ({why}); AVL 3.52 uses its default \
@@ -455,7 +507,7 @@ fn check_airfoil_file(
         Ok(c) => match c.points.len() {
             0 => not_found("no points".into()),
             1 => refuse("1 point; AVL 3.52 hangs on it".into()),
-            _ => Ok(None),
+            _ => Ok(Ok(c.points)),
         },
     }
 }
@@ -464,6 +516,7 @@ fn parse(
     src: &str,
     mut read: Option<ReadFile<'_>>,
     mut on_close: Option<SurfaceCheck<'_>>,
+    mut on_shape: Option<ShapeCheck<'_>>,
     latin1: bool,
 ) -> Result<AvlFile, LexError> {
     let mut lines = Lines::new(src);
@@ -623,9 +676,24 @@ fn parse(
                             x_range,
                             line: l.number,
                         };
-                        let dropped = read.as_mut().and_then(|r| {
-                            super::bodies::check_body_file(&bodies[i], &file, r).err()
-                        });
+                        let shape = read
+                            .as_mut()
+                            .map(|r| super::bodies::check_body_file(&bodies[i], &file, r));
+                        let dropped = match shape {
+                            Some(Ok(c)) => {
+                                if let Some(check) = on_shape.as_mut() {
+                                    warnings.extend(check(&ShapePoints {
+                                        kind: ShapeKind::Body,
+                                        line: file.line,
+                                        points: &c.points,
+                                        x_range,
+                                    })?);
+                                }
+                                None
+                            }
+                            Some(Err(w)) => Some(w),
+                            None => None,
+                        };
                         bodies[i].files.push(file);
                         if let Some(w) = dropped {
                             warnings.push(w);
@@ -826,19 +894,39 @@ fn parse(
                                 ),
                             });
                         }
+                        if let Some(check) = on_shape.as_mut() {
+                            warnings.extend(check(&ShapePoints {
+                                kind: ShapeKind::Airfoil,
+                                line: line.number,
+                                points: &points,
+                                x_range,
+                            })?);
+                        }
                         Airfoil::Coordinates(points)
                     }
                     _ => {
                         let l = lines.next_or("an airfoil file name")?;
                         match file_name(l.text) {
                             Some(name) => {
-                                if let Some(r) = read.as_mut()
-                                    && let Some(w) = check_airfoil_file(&name, l.number, *r)?
-                                {
-                                    // AVL falls back to its zero-camber airfoil.
-                                    warnings.push(w);
-                                    sec.airfoil = None;
-                                    continue;
+                                if let Some(r) = read.as_mut() {
+                                    match check_airfoil_file(&name, l.number, *r)? {
+                                        Ok(points) => {
+                                            if let Some(check) = on_shape.as_mut() {
+                                                warnings.extend(check(&ShapePoints {
+                                                    kind: ShapeKind::Airfoil,
+                                                    line: l.number,
+                                                    points: &points,
+                                                    x_range,
+                                                })?);
+                                            }
+                                        }
+                                        Err(w) => {
+                                            // AVL falls back to its zero-camber airfoil.
+                                            warnings.push(w);
+                                            sec.airfoil = None;
+                                            continue;
+                                        }
+                                    }
                                 }
                                 Airfoil::File(name)
                             }

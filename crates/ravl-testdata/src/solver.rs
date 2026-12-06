@@ -50,6 +50,8 @@
 //! FTOTD <n> ... / FTOTG <n> ...   (every control / design)
 //! BTOTU <n> ...                   (BDFORC alone: the bodies' unit sensitivities, n = 1..6)
 //! TPRT <j> <RT1> <RT2> <RTC> <NY> <NZ>   (TPFORC's wake trace of strip j, T327)
+//! TPV <j> <GAMS> <VY> <VZ> <DWWAKE>       (strip circulation, trace velocity, T328)
+//! TPVU <j> <GAMS_U(1:6)> <VY_U(1:6)> <VZ_U(1:6)>   (after each TPV row)
 //! ```
 //!
 //! The sampled rows are [`solver_rows`]. Other lines are AVL's own messages,
@@ -187,6 +189,26 @@ pub struct TraceRow {
     pub nz: f64,
 }
 
+/// TPFORC's strip circulation and the wake's crossflow velocity at the
+/// strip's trace centre (T328), with their unit sensitivities.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TraceVelRow {
+    /// `GAMS(j)`.
+    pub gams: f64,
+    /// `VY`.
+    pub vy: f64,
+    /// `VZ`.
+    pub vz: f64,
+    /// `DWWAKE(j)`, from AERO's own TPFORC call.
+    pub dwwake: f64,
+    /// `GAMS_U(j, 1:6)`.
+    pub gams_u: [f64; 6],
+    /// `VY_U(1:6)`.
+    pub vy_u: [f64; 6],
+    /// `VZ_U(1:6)`.
+    pub vz_u: [f64; 6],
+}
+
 /// One solver dump.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SolverDump {
@@ -299,6 +321,11 @@ pub struct SolverDump {
     /// TPFORC's wake trace, strips 1, 2, ... (empty in dumps from before
     /// T327).
     pub trefftz_trace: Vec<TraceRow>,
+    /// TPFORC's strip circulations and trace velocities, strips 1, 2, ...
+    /// (empty in dumps from before T328).
+    pub trefftz_vel: Vec<TraceVelRow>,
+    /// The number of `TPVU` rows read (one after each `TPV` row).
+    trefftz_vel_u: usize,
     /// AVL's own messages.
     pub messages: Vec<String>,
 }
@@ -321,17 +348,18 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 43] = [
+const KEYS: [&str; 45] = [
     "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
     "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG", "GDSTATE", "GDD", "GDG",
     "FSTRIP", "FSPAN", "FSURF", "FSURFL", "DCP", "DCPD", "DCPG", "FSTRU", "FSTRD", "FSTRG",
     "FSURU", "FSURD", "FSURG", "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT",
+    "TPV", "TPVU",
 ];
 
 /// The body and total rows after the sensitivity rows (T324), then the
 /// Trefftz-plane rows (T327).
-const TAIL_KEYS: [&str; 8] = [
-    "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT",
+const TAIL_KEYS: [&str; 10] = [
+    "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT", "TPV", "TPVU",
 ];
 
 /// The sensitivity rows after the DCP rows (T323).
@@ -940,6 +968,9 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     && d.total_g.len() == d.ndesign
                     && d.body_total_u.len() == if d.nbody > 0 { 6 } else { 0 };
                 order(tail, "every FTOTG and BTOTU row")?;
+                if !d.trefftz_vel.is_empty() {
+                    return Err(f.err("out of place"));
+                }
                 if d.trefftz_trace.len() >= d.strip_forces.len() {
                     return Err(f.err(&format!("more than {} rows", d.strip_forces.len())));
                 }
@@ -951,6 +982,43 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     ny: f.real()?,
                     nz: f.real()?,
                 });
+            }
+            "TPV" | "TPVU" => {
+                let ns = d.strip_forces.len();
+                order(ns > 0 && d.trefftz_trace.len() == ns, "every TPRT row")?;
+                let (nv, nu) = (d.trefftz_vel.len(), d.trefftz_vel_u);
+                if key == "TPV" {
+                    if nu < nv {
+                        return Err(f.err(&format!("TPVU row {nv} missing")));
+                    }
+                    if nv >= ns {
+                        return Err(f.err(&format!("more than {ns} rows")));
+                    }
+                    f.index(nv + 1)?;
+                    d.trefftz_vel.push(TraceVelRow {
+                        gams: f.real()?,
+                        vy: f.real()?,
+                        vz: f.real()?,
+                        dwwake: f.real()?,
+                        gams_u: [0.0; 6],
+                        vy_u: [0.0; 6],
+                        vz_u: [0.0; 6],
+                    });
+                } else {
+                    if nu >= nv {
+                        return Err(f.err(&format!("without its TPV row {}", nu + 1)));
+                    }
+                    f.index(nu + 1)?;
+                    let mut six = [[0.0; 6]; 3];
+                    for a in &mut six {
+                        for x in a {
+                            *x = f.real()?;
+                        }
+                    }
+                    let r = d.trefftz_vel.last_mut().unwrap();
+                    (r.gams_u, r.vy_u, r.vz_u) = (six[0], six[1], six[2]);
+                    d.trefftz_vel_u += 1;
+                }
             }
             "FSURFL" => {
                 order(!d.surface_forces.is_empty(), "the FSURF rows")?;
@@ -1125,6 +1193,16 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
             "{} FSURFL rows for {} FSURF rows",
             d.surface_local.len(),
             d.surface_forces.len()
+        )));
+    }
+    if !d.trefftz_vel.is_empty()
+        && (d.trefftz_vel.len(), d.trefftz_vel_u) != (d.strip_forces.len(), d.strip_forces.len())
+    {
+        return Err(DataError(format!(
+            "TPV, TPVU rows: ({}, {}), expected {}",
+            d.trefftz_vel.len(),
+            d.trefftz_vel_u,
+            d.strip_forces.len()
         )));
     }
     if !d.trefftz_trace.is_empty() && d.trefftz_trace.len() != d.strip_forces.len() {
@@ -2091,6 +2169,78 @@ mod tests {
                 t[..t.find("FTOTG").unwrap()].to_string(),
                 "FBODY, FTOTU, FTOTD, FTOTG, BTOTU rows: [0, 6, 1, 0, 0], expected [0, 6, 1, 1, 0]"
                     .to_string(),
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(err(&text), want, "{text}");
+        }
+    }
+
+    fn with_vel() -> String {
+        let mut t = with_trace();
+        let ns = parse_solver(&t).unwrap().strip_forces.len();
+        let six = |v: &str| [v; 6].join(" ");
+        for j in 1..=ns {
+            t += &format!("TPV {j} {ONE} {TWO} {ONE} {TWO}\n");
+            t += &format!("TPVU {j} {} {} {}\n", six(ONE), six(TWO), six(ONE));
+        }
+        t
+    }
+
+    #[test]
+    fn trace_velocity_rows() {
+        let d = parse_solver(&with_vel()).unwrap();
+        let ns = d.strip_forces.len();
+        let row = TraceVelRow {
+            gams: 1.0,
+            vy: 2.0,
+            vz: 1.0,
+            dwwake: 2.0,
+            gams_u: [1.0; 6],
+            vy_u: [2.0; 6],
+            vz_u: [1.0; 6],
+        };
+        assert_eq!(d.trefftz_vel, vec![row; ns]);
+        assert!(parse_solver(&with_trace()).unwrap().trefftz_vel.is_empty());
+        let t = with_vel();
+        let l = |n: &str| line_of(&t, n);
+        let last = t.lines().count();
+        let tpv1 = format!("TPV 1 {ONE} {TWO} {ONE} {TWO}\n");
+        let cases: Vec<(String, String)> = vec![
+            (
+                t.replace("TPV 2 ", "TPV 3 "),
+                format!("line {}: TPV row: number 3, expected 2", l("TPV 2 ")),
+            ),
+            (
+                t.replace("TPVU 2 ", "TPVU 3 "),
+                format!("line {}: TPVU row: number 3, expected 2", l("TPVU 2 ")),
+            ),
+            (
+                t.replacen("TPVU 1 ", "# TPVU 1 ", 1),
+                format!("line {}: TPV row: TPVU row 1 missing", l("TPV 2 ")),
+            ),
+            (
+                t.replacen(&tpv1, "", 1),
+                format!("line {}: TPVU row: without its TPV row 1", l("TPVU 1 ") - 1),
+            ),
+            (
+                t.clone() + &tpv1.replace("TPV 1", &format!("TPV {}", ns + 1)),
+                format!("line {}: TPV row: more than {ns} rows", last + 1),
+            ),
+            (
+                with_trace().replacen("TPRT 2 ", &format!("{tpv1}TPRT 2 "), 1),
+                format!("line {}: TPV row before every TPRT row", l("TPRT 2 ")),
+            ),
+            (
+                t.clone() + &format!("TPRT 1 {}\n", [ONE; 11].join(" ")),
+                format!("line {}: TPRT row: out of place", last + 1),
+            ),
+            (
+                t.lines()
+                    .filter(|x| !x.starts_with(&format!("TPVU {ns} ")))
+                    .map(|x| format!("{x}\n"))
+                    .collect(),
+                format!("TPV, TPVU rows: ({ns}, {}), expected {ns}", ns - 1),
             ),
         ];
         for (text, want) in cases {

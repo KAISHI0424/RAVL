@@ -111,6 +111,11 @@
 !          (TPFORC's wake trace of every strip j, from its last vortex,
 !          in PGMAT's axes at alpha = beta = 0; NY, NZ its Trefftz-plane
 !          normal; T327. TPFORC's own code, copied.)
+!   TPV <j> <GAMS(j)> <VY> <VZ> <DWWAKE(j)>   (TPFORC's strip circulation
+!          and the crossflow velocity at strip j's trace centre, copied
+!          from TPFORC; DWWAKE from AERO's own TPFORC call; T328)
+!   TPVU <j> <GAMS_U(j,1:6)> <VY_U(1:6)> <VZ_U(1:6)>   (their unit
+!          sensitivities, every strip)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
       PROGRAM SOLVERDUMP
@@ -121,7 +126,12 @@
       INTEGER I, J, K, K40, N, NROWS, J1, JN, I1, IV, JV, L, KS
       REAL S, BETMD
       REAL TP(3,3), TP_M(3,3), TP_A(3,3), TP_B(3,3)
-      REAL RT1(3), RT2(3), RTC(3), ALFAT, BETAT, DYT, DZT, DST
+      REAL RT1(3,NSMAX), RT2(3,NSMAX), RTC(3,NSMAX)
+      REAL ALFAT, BETAT, DYT, DZT, DST
+      REAL GS(NSMAX), GSU(NSMAX,6), HPI, YOFF, ZOFF, TNY, TNZ, YC, ZC,
+     &     VY, VZ, VYU(6), VZU(6), DSYZ, RCORE, DY1, DY2, DZ1, DZ2,
+     &     RSQ1, RSQ2
+      INTEGER JC
 C
       IF(COMMAND_ARGUMENT_COUNT().NE.1) THEN
        WRITE(*,'(A)') 'usage: solverdump <file.avl>'
@@ -508,15 +518,113 @@ C---- TPFORC's wake trace (atpforc.f, T327)
       DO J = 1, NSTRIP
        I = IJFRST(J) + NVSTRP(J) - 1
        DO K = 1, 3
-        RT1(K) = TP(K,1)*RV1(1,I)+TP(K,2)*RV1(2,I)+TP(K,3)*RV1(3,I)
-        RT2(K) = TP(K,1)*RV2(1,I)+TP(K,2)*RV2(2,I)+TP(K,3)*RV2(3,I)
-        RTC(K) = TP(K,1)*RC (1,I)+TP(K,2)*RC (2,I)+TP(K,3)*RC (3,I)
+        RT1(K,J) = TP(K,1)*RV1(1,I)+TP(K,2)*RV1(2,I)+TP(K,3)*RV1(3,I)
+        RT2(K,J) = TP(K,1)*RV2(1,I)+TP(K,2)*RV2(2,I)+TP(K,3)*RV2(3,I)
+        RTC(K,J) = TP(K,1)*RC (1,I)+TP(K,2)*RC (2,I)+TP(K,3)*RC (3,I)
        ENDDO
-       DYT = RT2(2) - RT1(2)
-       DZT = RT2(3) - RT1(3)
+       DYT = RT2(2,J) - RT1(2,J)
+       DZT = RT2(3,J) - RT1(3,J)
        DST = SQRT(DYT*DYT + DZT*DZT)
        WRITE(*,'(A,1X,I0,11ES25.16E3)') 'TPRT', J,
-     &   (RT1(K), K = 1, 3), (RT2(K), K = 1, 3), (RTC(K), K = 1, 3),
-     &   -DZT / DST, DYT / DST
+     &   (RT1(K,J), K = 1, 3), (RT2(K,J), K = 1, 3),
+     &   (RTC(K,J), K = 1, 3), -DZT / DST, DYT / DST
       ENDDO
+C---- TPFORC's strip circulations and trace velocities (T328), copied
+      HPI = 1.0 / (2.0*PI)
+      YOFF = 2.0*YSYM
+      ZOFF = 2.0*ZSYM
+      DO JC = 1, NSTRIP
+       GS(JC) = 0.
+       DO N = 1, 6
+        GSU(JC,N) = 0.
+       ENDDO
+       I1 = IJFRST(JC)
+       DO I = I1, I1+NVSTRP(JC)-1
+        GS(JC) = GS(JC) + GAM(I)
+        DO N = 1, 6
+         GSU(JC,N) = GSU(JC,N) + GAM_U(I,N)
+        ENDDO
+       ENDDO
+      ENDDO
+      DO 340 JC = 1, NSTRIP
+       DYT = RT2(2,JC) - RT1(2,JC)
+       DZT = RT2(3,JC) - RT1(3,JC)
+       YC = RTC(2,JC)
+       ZC = RTC(3,JC)
+       VY = 0.
+       VZ = 0.
+       DO N = 1, 6
+        VYU(N) = 0.
+        VZU(N) = 0.
+       ENDDO
+       DO 330 JV = 1, NSTRIP
+        DSYZ = SQRT(  (RT2(2,JV)-RT1(2,JV))**2
+     &              + (RT2(3,JV)-RT1(3,JV))**2 )
+        IF(LNCOMP(LSSURF(JC)) .EQ. LNCOMP(LSSURF(JV))) THEN
+         RCORE = 0.
+        ELSE
+         RCORE = MAX( VRCOREC*CHORD(JV) , VRCOREW*DSYZ )
+        ENDIF
+        DY1 = YC - RT1(2,JV)
+        DY2 = YC - RT2(2,JV)
+        DZ1 = ZC - RT1(3,JV)
+        DZ2 = ZC - RT2(3,JV)
+        RSQ1 = SQRT((DY1**2 + DZ1**2)**2 + RCORE**4)
+        RSQ2 = SQRT((DY2**2 + DZ2**2)**2 + RCORE**4)
+        VY = VY + HPI*GS(JV)*( DZ1/RSQ1 - DZ2/RSQ2)
+        VZ = VZ + HPI*GS(JV)*(-DY1/RSQ1 + DY2/RSQ2)
+        DO N = 1, 6
+         VYU(N) = VYU(N) + HPI*GSU(JV,N)*( DZ1/RSQ1 - DZ2/RSQ2)
+         VZU(N) = VZU(N) + HPI*GSU(JV,N)*(-DY1/RSQ1 + DY2/RSQ2)
+        ENDDO
+        IF(IZSYM.NE.0) THEN
+         DY1 = YC -       RT1(2,JV)
+         DY2 = YC -       RT2(2,JV)
+         DZ1 = ZC - (ZOFF-RT1(3,JV))
+         DZ2 = ZC - (ZOFF-RT2(3,JV))
+         RSQ1 = DY1*DY1 + DZ1*DZ1
+         RSQ2 = DY2*DY2 + DZ2*DZ2
+         VY = VY - HPI*GS(JV)*( DZ1/RSQ1 - DZ2/RSQ2)*IZSYM
+         VZ = VZ - HPI*GS(JV)*(-DY1/RSQ1 + DY2/RSQ2)*IZSYM
+         DO N = 1, 6
+          VYU(N) = VYU(N) - HPI*GSU(JV,N)*( DZ1/RSQ1 - DZ2/RSQ2)*IZSYM
+          VZU(N) = VZU(N) - HPI*GSU(JV,N)*(-DY1/RSQ1 + DY2/RSQ2)*IZSYM
+         ENDDO
+        ENDIF
+        IF(IYSYM.NE.0) THEN
+         DY1 = YC - (YOFF-RT1(2,JV))
+         DY2 = YC - (YOFF-RT2(2,JV))
+         DZ1 = ZC -       RT1(3,JV)
+         DZ2 = ZC -       RT2(3,JV)
+         RSQ1 = DY1*DY1 + DZ1*DZ1
+         RSQ2 = DY2*DY2 + DZ2*DZ2
+         VY = VY - HPI*GS(JV)*( DZ1/RSQ1 - DZ2/RSQ2)*IYSYM
+         VZ = VZ - HPI*GS(JV)*(-DY1/RSQ1 + DY2/RSQ2)*IYSYM
+         DO N = 1, 6
+          VYU(N) = VYU(N) - HPI*GSU(JV,N)*( DZ1/RSQ1 - DZ2/RSQ2)*IYSYM
+          VZU(N) = VZU(N) - HPI*GSU(JV,N)*(-DY1/RSQ1 + DY2/RSQ2)*IYSYM
+         ENDDO
+         IF(IZSYM.NE.0) THEN
+          DY1 = YC - (YOFF-RT1(2,JV))
+          DY2 = YC - (YOFF-RT2(2,JV))
+          DZ1 = ZC - (ZOFF-RT1(3,JV))
+          DZ2 = ZC - (ZOFF-RT2(3,JV))
+          RSQ1 = DY1*DY1 + DZ1*DZ1
+          RSQ2 = DY2*DY2 + DZ2*DZ2
+          VY = VY + HPI*GS(JV)*( DZ1/RSQ1 - DZ2/RSQ2)*IYSYM*IZSYM
+          VZ = VZ + HPI*GS(JV)*(-DY1/RSQ1 + DY2/RSQ2)*IYSYM*IZSYM
+          DO N = 1, 6
+           VYU(N) = VYU(N)
+     &       - HPI*GSU(JV,N)*( DZ1/RSQ1 - DZ2/RSQ2)*IYSYM*IZSYM
+           VZU(N) = VZU(N)
+     &       - HPI*GSU(JV,N)*(-DY1/RSQ1 + DY2/RSQ2)*IYSYM*IZSYM
+          ENDDO
+         ENDIF
+        ENDIF
+  330  CONTINUE
+       WRITE(*,'(A,1X,I0,4ES25.16E3)') 'TPV', JC, GS(JC), VY, VZ,
+     &   DWWAKE(JC)
+       WRITE(*,'(A,1X,I0,18ES25.16E3)') 'TPVU', JC,
+     &   (GSU(JC,N), N = 1, 6), (VYU(N), N = 1, 6), (VZU(N), N = 1, 6)
+  340 CONTINUE
       END

@@ -189,7 +189,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `TPFORC` | subroutine | 22 | `ravl_aero::tpforc::trefftz_trace` (`TraceStrip`, `TraceStrip::from_points`) | partial | Part 1 (T327): the wake trace `RT1`, `RT2`, `RTC` and normals `NY`, `NZ` of every strip equal the solver dump's `TPRT` rows on all six solver samples (421 strips, b737 at Mach 0.78) bit for bit on Linux. The velocities (T328) and far-field forces (T329) follow |
+| `TPFORC` | subroutine | 22 | `ravl_aero::tpforc::trefftz_trace` (`TraceStrip`, `TraceStrip::from_points`), `ravl_aero::tpforc::strip_circulations` (`StripCirculation`), `ravl_aero::tpforc::trace_velocities` (`TraceVelocity`) | partial | Part 1 (T327): the wake trace `RT1`, `RT2`, `RTC` and normals `NY`, `NZ` of every strip equal the solver dump's `TPRT` rows on all six solver samples (421 strips, b737 at Mach 0.78) bit for bit on Linux. Part 2 (T328): `GAMS`, `VY`, `VZ`, `DWWAKE` and their unit sensitivities equal the `TPV`/`TPVU` rows bit for bit on every system from AVL's own circulation and trace, and to 1e-10 from RAVL's pipeline; images checked against mirrored wake copies, AVL's subtracted sensitivities for the double image kept. The far-field forces (T329) follow |
 | `PGMAT` | subroutine | 393 | `ravl_aero::tpforc::pg_matrix` (`PgMatrix`, `PgMatrix::apply`) | ported | T327: exact (signed zeros too) at alpha = beta = 0 as TPFORC uses it; `P_M`, `P_A`, `P_B` match central differences, and P is a rotation at Mach 0 (proptest) |
 
 ### `atrim.f`: Trim setup

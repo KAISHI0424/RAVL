@@ -42,7 +42,10 @@ pub use sfforc::{
     surface_loads, surface_local, surface_totals, surfaces_derivs, surfaces_loads, surfaces_local,
     vortex_force, vortex_forces,
 };
-pub use tpforc::{PgMatrix, TraceStrip, pg_matrix, trefftz_trace};
+pub use tpforc::{
+    PgMatrix, StripCirculation, TraceStrip, TraceVelocity, pg_matrix, strip_circulations,
+    trace_velocities, trefftz_trace,
+};
 pub use unit::{
     UNITS, control_unit_rhs, control_unit_solutions, design_unit_rhs, design_unit_solutions,
     unit_rhs, unit_solutions,

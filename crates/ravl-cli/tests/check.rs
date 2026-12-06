@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
-use ravl_io::avl::{AvlFile, parse_avl_in, parse_avl_in_checking};
+use ravl_io::avl::{AvlFile, parse_avl_bytes_in_checking, parse_avl_in};
 use ravl_testdata::{outputs_dir, sample_cases, sample_path, workspace_root};
 
 /// Run `ravl check <name>` in `dir`.
@@ -78,12 +78,12 @@ fn every_scenario_file() {
     for path in &files {
         let dir = path.parent().unwrap();
         let name = path.file_name().unwrap().to_str().unwrap();
-        let src = String::from_utf8_lossy(&std::fs::read(path).unwrap()).into_owned();
+        let src = std::fs::read(path).unwrap();
         let out = check(dir, name);
         let spanwise = |s: &ravl_io::avl::Surface| {
             ravl_geom::input::check_surface_spanwise(s).map_err(Into::into)
         };
-        match parse_avl_in_checking(&src, dir, spanwise) {
+        match parse_avl_bytes_in_checking(&src, dir, spanwise) {
             Ok(f) => {
                 assert_eq!(out.status.code(), Some(0), "{name}");
                 assert_eq!(text(&out.stdout), expected_report(name, &f), "{name}");
@@ -102,9 +102,9 @@ fn every_scenario_file() {
             }
         }
     }
-    // All scenario files so far (T175, T177-T179, T186-T189, T194, T197, T211, T214, T217, T218, T219, T222, T223).
-    assert_eq!(files.len(), 230);
-    assert_eq!((loaded, refused), (126, 104));
+    // All scenario files so far (T175, T177-T179, T186-T189, T194, T197, T211, T214, T217, T218, T219, T222, T223, T196).
+    assert_eq!(files.len(), 237);
+    assert_eq!((loaded, refused), (133, 104));
 }
 
 /// The first number on the AVL log line that ends with `label`, if AVL

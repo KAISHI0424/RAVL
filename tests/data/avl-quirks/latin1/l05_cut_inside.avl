@@ -1,0 +1,17 @@
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaéèê
+0.0
+0 0 0.0
+1.0 1.0 1.0
+0.0 0.0 0.0
+SURFACE
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaéèê
+4 1.0 4 1.0
+SECTION
+0 0 0 1 0
+SECTION
+0 1 0 1 0
+BODY
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaéx
+10 1.0
+BFILE
+pod.dat

@@ -323,7 +323,7 @@ fn check_body_duplicate(bodies: &[Body], active: Active, line: usize) -> Result<
 /// [`super::body_shapes`]).
 // Ported from AVL 3.52 ainput.f: INPUT (keyword loop)
 pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
-    parse(src, None, None)
+    parse(src, None, None, false)
 }
 
 /// Parse a whole `.avl` file as [`parse_avl`] does, reading each `BFILE` and
@@ -347,14 +347,14 @@ pub fn parse_avl_reading(
     src: &str,
     mut read: impl FnMut(&str) -> Result<String, String>,
 ) -> Result<AvlFile, LexError> {
-    parse(src, Some(&mut read), None)
+    parse(src, Some(&mut read), None, false)
 }
 
 /// [`parse_avl_reading`] with the files read from disk, relative to `dir`
 /// (the folder of the `.avl` file) unless a name is absolute.
 pub fn parse_avl_in(src: &str, dir: &std::path::Path) -> Result<AvlFile, LexError> {
     parse_avl_reading(src, |name| {
-        std::fs::read_to_string(dir.join(name)).map_err(|e| e.to_string())
+        crate::text::read_text(&dir.join(name)).map_err(|e| e.to_string())
     })
 }
 
@@ -369,8 +369,29 @@ pub fn parse_avl_in_checking(
     dir: &std::path::Path,
     mut check: impl FnMut(&Surface) -> Result<(), LexError>,
 ) -> Result<AvlFile, LexError> {
-    let mut read = |name: &str| std::fs::read_to_string(dir.join(name)).map_err(|e| e.to_string());
-    parse(src, Some(&mut read), Some(&mut check))
+    let mut read = |name: &str| crate::text::read_text(&dir.join(name)).map_err(|e| e.to_string());
+    parse(src, Some(&mut read), Some(&mut check), false)
+}
+
+/// [`parse_avl_in_checking`] on a file's bytes, read as AVL reads them
+/// (see [`crate::text`]): UTF-8 text as before, with the non-ASCII warning,
+/// and any other text as Latin-1, one character per byte, so every column
+/// limit cuts names where AVL does. A Latin-1 file gets no non-ASCII
+/// warning, since its columns count bytes as AVL's do.
+// Ported from AVL 3.52 ainput.f: INPUT (reads bytes: CHARACTER*80 LINE)
+pub fn parse_avl_bytes_in_checking(
+    bytes: &[u8],
+    dir: &std::path::Path,
+    mut check: impl FnMut(&Surface) -> Result<(), LexError>,
+) -> Result<AvlFile, LexError> {
+    let decoded = crate::text::decode(bytes);
+    let mut read = |name: &str| crate::text::read_text(&dir.join(name)).map_err(|e| e.to_string());
+    parse(
+        &decoded.text,
+        Some(&mut read),
+        Some(&mut check),
+        decoded.latin1,
+    )
 }
 
 /// Checks a surface when it is closed; see [`parse_avl_in_checking`].
@@ -443,6 +464,7 @@ fn parse(
     src: &str,
     mut read: Option<ReadFile<'_>>,
     mut on_close: Option<SurfaceCheck<'_>>,
+    latin1: bool,
 ) -> Result<AvlFile, LexError> {
     let mut lines = Lines::new(src);
     let mut warnings = Vec::new();
@@ -840,7 +862,8 @@ fn parse(
     }
     close_surface(&surfaces, active, &mut on_close)?;
     check_body_duplicate(&bodies, active, lines.last_line)?;
-    if let Some(w) = crate::warning::non_ascii_warning(src, AVL_LIMITS) {
+    // Latin-1 text has one character per byte, so its columns are AVL's.
+    if let Some(w) = crate::warning::non_ascii_warning(src, AVL_LIMITS).filter(|_| !latin1) {
         crate::warning::insert_in_line_order(&mut warnings, w);
     }
     for sf in &surfaces {

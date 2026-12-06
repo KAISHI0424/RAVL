@@ -389,7 +389,7 @@ Theory checks from the cross-check plan (https://claude.ai/artifact/LKEdop9YB3QN
 
 | ID | Tag | Size | Task | Deps | Check | Status |
 |---|---|---|---|---|---|---|
-| T124 | [auto] | S | Closed airfoil section outline (sharp or blunt trailing edge) ready for lofting | T036 | Unit tests: closed, counter-clockwise, no duplicate points | todo |
+| T124 | [auto] | S | Closed airfoil section outline (sharp or blunt trailing edge) ready for lofting | T036 | Unit tests: closed, counter-clockwise, no duplicate points | done (2026-12-06, `task/T124-closed-outline`; `ravl_geom::outline::closed_outline`: counter-clockwise (x, z) polygon, upper TE first, one point for a sharp TE or LE, refuses flat (thickness within 1e-12: d81's camber-only airfoils give 1e-17 noise), crossed, pinched, repeated-point and self-intersecting shapes. Tests: all 178 thick sample sections close (simple, CCW, no repeats, area = trapezoid of thickness to 1e-15), NACA 0012 hand values, all 9,999 NACA designations (only 980 with max camber at 10-20 % fold, from AVL's camber height; pinned), proptests over x ranges) |
 | T125 | [auto] | M | Lofted watertight triangle mesh of one wing surface with closed tips | T124, T069, T037 | Mesh is closed and manifold; volume matches the analytic value for a rectangular NACA 0012 wing | todo |
 | T126 | [auto] | S | Binary and ASCII STL writer with named solids (patches) | T003 | Round trip with a small reader; file sizes exact | todo |
 | T158 | [auto] | S | NACA 4-digit closed-trailing-edge variant (last thickness coefficient -0.1036) for watertight lofting, next to AVL's open one | T034 | Thickness exactly 0 at x = 1; matches published ordinates of NACA 0012 to 1e-6 | todo |

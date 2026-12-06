@@ -8,6 +8,7 @@ pub mod interp;
 pub mod mesh;
 pub mod naca;
 pub mod normals;
+pub mod outline;
 pub mod placement;
 pub mod section;
 pub mod spacing;

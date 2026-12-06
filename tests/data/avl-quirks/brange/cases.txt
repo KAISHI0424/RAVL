@@ -1,0 +1,12 @@
+# name: the BFILE line(s) of each scenario (a pod body behind a wing; OPER, A A 5, X, FB)
+r01_none: no range
+r02_full: full range
+r03_partial: partial range
+r04_front: front half
+r05_point: a single point
+r06_reversed: reversed range
+r07_clamped: range beyond 0..1, clamped
+r08_one_number: one number (ignored)
+r09_text: text (ignored)
+r10_comment: range with a comment
+r11_two_bfiles: two BFILE lines (pod.dat with a range, then pod2.dat with another), the second wins

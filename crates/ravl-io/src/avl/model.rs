@@ -327,7 +327,9 @@ impl Body {
 pub struct BodyFile {
     /// File name, relative to the `.avl` file's folder.
     pub path: String,
-    /// Optional `X1 X2` range after the keyword, as written.
+    /// Optional `X1 X2` range after the keyword, as written. AVL 3.52 reads
+    /// it but never applies it to the body: the whole shape is used (checked
+    /// against AVL on the `brange` scenarios, T194).
     pub x_range: Option<[f64; 2]>,
     /// Line number (from 1) of the line holding the file name.
     pub line: usize,

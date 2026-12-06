@@ -129,3 +129,133 @@ proptest! {
         prop_assert!(half_thickness(t, x, TrailingEdge::Closed) > 0.0);
     }
 }
+
+mod mean_line {
+    use super::*;
+    use ravl_geom::naca_shape::{mean_line, naca4_digits, surface_points};
+
+    /// All cambered designations with camber 1..9 and position 1..9.
+    fn cambered() -> impl Iterator<Item = (f64, f64)> {
+        (1..=9).flat_map(|ic| (1..=9).map(move |ip| (f64::from(ic) / 100.0, f64::from(ip) / 10.0)))
+    }
+
+    #[test]
+    fn height_is_c_at_p_and_zero_at_the_ends() {
+        for (c, p) in cambered() {
+            assert_eq!(mean_line(c, p, p), (c, 0.0), "c {c} p {p}");
+            assert_eq!(mean_line(c, p, 0.0).0, 0.0);
+            assert_eq!(mean_line(c, p, 1.0).0, 0.0);
+        }
+        // Uncambered: zero everywhere.
+        for i in 0..=100 {
+            let x = f64::from(i) / 100.0;
+            let (z, s) = mean_line(0.0, 0.0, x);
+            assert_eq!((z, s.abs()), (0.0, 0.0));
+        }
+    }
+
+    #[test]
+    fn known_heights() {
+        // c x (2p - x)/p^2 and c (1 - x)(1 + x - 2p)/(1 - p)^2 by hand.
+        let cases = [
+            (0.02, 0.4, 0.2, 0.015),
+            (0.02, 0.4, 0.7, 0.015),
+            (0.02, 0.4, 0.1, 0.00875),
+            (0.04, 0.4, 0.1, 0.0175),
+            (0.04, 0.4, 0.4, 0.04),
+            (0.04, 0.4, 0.9, 0.04 * 0.1 * 1.1 / 0.36),
+            (0.06, 0.2, 0.6, 0.06 * 0.4 * 1.2 / 0.64),
+        ];
+        for (c, p, x, z) in cases {
+            let got = mean_line(c, p, x).0;
+            assert!((got - z).abs() <= 1e-16, "c {c} p {p} x {x}: {got} vs {z}");
+        }
+    }
+
+    #[test]
+    fn slope_is_avls() {
+        // AVL's SASEC at its 50 stations, for every cambered designation.
+        for ic in 1..=9 {
+            for ip in 1..=9 {
+                let des = ic * 1000 + ip * 100 + 12;
+                let s = naca4(des, [0.0, 1.0]);
+                let (c, p, _) = naca4_digits(des);
+                for (i, avl) in s.slope.iter().enumerate() {
+                    let x = f64::from(i as u32) / 49.0;
+                    assert_eq!(mean_line(c, p, x).1.to_bits(), avl.to_bits(), "{des} {i}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn avl_height_differs_only_ahead_of_p() {
+        // Behind p, AVL's surface points use the same mean line; ahead of
+        // p they use AVL's other formula (the quirk this shape corrects).
+        for des in [2412, 4412, 6409, 2315] {
+            let s = naca4(des, [0.0, 1.0]);
+            let (_, p, _) = naca4_digits(des);
+            let (mut same, mut differ) = (0, 0);
+            for i in 1..49 {
+                let x = f64::from(i as u32) / 49.0;
+                let (up, lo) = surface_points(des, x, TrailingEdge::Open);
+                let close = (up[1] - s.z_upper[i]).abs() <= 1e-15
+                    && (lo[1] - s.z_lower[i]).abs() <= 1e-15
+                    && (up[0] - s.x_upper[i]).abs() <= 1e-15
+                    && (lo[0] - s.x_lower[i]).abs() <= 1e-15;
+                if x > p {
+                    assert!(close, "{des} station {i}");
+                    same += 1;
+                } else if x < p {
+                    assert!(!close, "{des} station {i}");
+                    differ += 1;
+                }
+            }
+            assert!(same > 20 && differ > 5);
+        }
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(1000))]
+
+        /// The slope is the derivative of the height, the height never
+        /// exceeds c, and the line is continuous at p.
+        #[test]
+        fn slope_is_the_derivative(ic in 1i32..=9, ip in 1i32..=9, x in 0.001f64..0.999) {
+            let (c, p) = (f64::from(ic) / 100.0, f64::from(ip) / 10.0);
+            let (z, s) = mean_line(c, p, x);
+            prop_assert!(z <= c && z >= 0.0);
+            let h = 1e-6;
+            if (x - p).abs() > 2.0 * h {
+                let fd = (mean_line(c, p, x + h).0 - mean_line(c, p, x - h).0) / (2.0 * h);
+                prop_assert!((fd - s).abs() <= 1e-8, "{} vs {}", fd, s);
+            }
+            let e = 1e-12;
+            prop_assert!((mean_line(c, p, p - e).0 - c).abs() < 1e-10);
+            prop_assert!((mean_line(c, p, p + e).0 - c).abs() < 1e-10);
+        }
+
+        /// Upper and lower points sit at y_t from the mean line, along its
+        /// normal, and the section is closed with the closed trailing edge.
+        #[test]
+        fn points_lie_on_the_normal(ic in 0i32..=9, ip in 1i32..=9, it in 1i32..=30, x in 0.0f64..=1.0) {
+            let des = ic * 1000 + ip * 100 + it;
+            let (c, p, t) = naca4_digits(des);
+            let (z, s) = mean_line(c, p, x);
+            for te in [TrailingEdge::Open, TrailingEdge::Closed] {
+                let yt = half_thickness(t, x, te);
+                let (up, lo) = surface_points(des, x, te);
+                for (q, sign) in [(up, 1.0), (lo, -1.0)] {
+                    let d = ((q[0] - x).powi(2) + (q[1] - z).powi(2)).sqrt();
+                    prop_assert!((d - yt).abs() <= 1e-15);
+                    // Along the normal (-s, 1)/|.|: tangent component zero.
+                    let tang = (q[0] - x) + s * (q[1] - z);
+                    prop_assert!(tang.abs() <= 1e-15, "{}", tang);
+                    prop_assert!(sign * (q[1] - z) >= 0.0);
+                }
+            }
+            let (up, lo) = surface_points(des, 1.0, TrailingEdge::Closed);
+            prop_assert_eq!(up, lo);
+        }
+    }
+}

@@ -158,6 +158,16 @@ mod tests {
         );
     }
 
+    /// Found by CI (proptest): the marker under the second of two equal
+    /// lines.
+    #[test]
+    fn marker_under_the_second_of_two_equal_lines() {
+        assert_eq!(
+            render_at("\u{e9}\n\u{e9}\n-", 2, 1),
+            "  x expected a number, found 'x'\n   ,-[f.avl:2:1]\n 1 | \u{e9}\n 2 | \u{e9}\n   : ^\n 3 | -\n   `----\n"
+        );
+    }
+
     proptest::proptest! {
         /// On lines of blank-separated tokens (no tabs), the marker starts
         /// under the column's character and is as long as its token, and
@@ -181,7 +191,8 @@ mod tests {
             let r = render_at(&text, line + 1, column);
             let header = format!(",-[f.avl:{}:{}]", line + 1, column);
             proptest::prop_assert!(r.contains(&header), "{}", r);
-            let shown = format!("| {}\n", text.lines().nth(line).unwrap());
+            // With its line number: two lines can have the same text.
+            let shown = format!(" {} | {}\n", line + 1, text.lines().nth(line).unwrap());
             let at = r.find(&shown).unwrap();
             let marker = r[at + shown.len()..].lines().next().unwrap();
             let width = (line + 1).to_string().len().max(text.lines().count().min(line + 2).to_string().len());

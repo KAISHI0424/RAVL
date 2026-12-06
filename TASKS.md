@@ -41,7 +41,7 @@ How to use this list:
 | T023 | [auto] | Integration test: every sample `.avl` parses (known-bad samples listed explicitly) | T019–T022 | Test passes | done (2026-12-06, `task/T023-all-samples`; no known-bad samples) |
 | T024 | [auto] | Airfoil `.dat` reader (Selig format; detect Lednicer format) | T014 | Reads `sd7037.dat`, `ag35.dat`, all samples | done (2026-12-06, `task/T024-airfoil-reader`) |
 | T025 | [auto] | Body shape file reader | T014 | Reads `fuseBD.dat`, `fuseSupra.dat` | done (2026-12-06, `task/T025-body-file`) |
-| T026 | [auto] | `.mass` parser (units, g, rho, mass table, `*` scale and `+` offset lines) | T014 | Parses `plane.mass`, `b737.mass` | todo |
+| T026 | [auto] | `.mass` parser (units, g, rho, mass table, `*` scale and `+` offset lines) | T014 | Parses `plane.mass`, `b737.mass` | done (2026-12-06, `task/T026-mass`; all 10 sample .mass files parse with no skipped lines) |
 | T027 | [auto] | Mass properties: total mass, CG and inertia about the CG, with units | T026 | Matches AVL's MSHO output for `plane.mass` | todo |
 | T028 | [auto] | `.run` parser (cases, constraints, parameters) | T014 | Parses `vanilla.run`, `b737.run` | todo |
 | T029 | [auto] | `.avl` writer and round-trip test (parse → write → parse gives the same model) | T023 | Round-trip passes for all samples | todo |

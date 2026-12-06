@@ -61,7 +61,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
 | `MASINI` | subroutine | 21 | | todo |  |
-| `MASGET` | subroutine | 54 | | todo |  |
+| `MASGET` | subroutine | 54 | `ravl_io::mass::parse_mass` | in progress | file reading done (T026); mass totals, CG and inertia in T027 |
 | `MASPUT` | subroutine | 331 | | todo |  |
 | `MASSHO` | subroutine | 360 | | todo |  |
 | `APPSHO` | subroutine | 392 | | todo |  |

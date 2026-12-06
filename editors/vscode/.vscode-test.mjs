@@ -7,4 +7,6 @@ export default defineConfig({
   workspaceFolder: "../../reference/avl-3.52/runs",
   launchArgs: ["--disable-extensions"],
   mocha: { ui: "tdd", timeout: 60000 },
+  // T510: CI sets this when the server is bundled in server/.
+  env: { RAVL_EXPECT_BUNDLED: process.env.RAVL_EXPECT_BUNDLED ?? "" },
 });

@@ -24,6 +24,8 @@ export interface RavlApi {
   readonly client: LanguageClient | undefined;
   /** The RAVL Model tree, if the server is running. */
   readonly tree: ModelTreeProvider | undefined;
+  /** The server binary in use, if one was found. */
+  readonly serverPath: string | undefined;
 }
 
 let client: LanguageClient | undefined;
@@ -36,7 +38,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
     ),
     vscode.commands.registerCommand(REVEAL_COMMAND, revealLine),
   );
-  client = await startClient(context);
+  const started = await startClient(context);
+  client = started?.client;
   let tree: ModelTreeProvider | undefined;
   if (client !== undefined) {
     tree = new ModelTreeProvider(client);
@@ -55,7 +58,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<RavlAp
     );
     await tree.refresh();
   }
-  return { version, client, tree };
+  return { version, client, tree, serverPath: started?.serverPath };
 }
 
 export async function deactivate(): Promise<void> {

@@ -9,7 +9,8 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { LanguageClient, LanguageClientOptions, ServerOptions } from "vscode-languageclient/node";
 
-const EXE = process.platform === "win32" ? "ravl-lsp.exe" : "ravl-lsp";
+/** The server's file name on this system. */
+export const EXE = process.platform === "win32" ? "ravl-lsp.exe" : "ravl-lsp";
 
 /** Where the server binary is, or `undefined` if none is found. */
 export function findServer(extensionPath: string): string | undefined {
@@ -24,8 +25,14 @@ export function findServer(extensionPath: string): string | undefined {
   return candidates.find((p) => fs.existsSync(p));
 }
 
+/** A started client and the server it runs. */
+export interface Started {
+  readonly client: LanguageClient;
+  readonly serverPath: string;
+}
+
 /** Start the language client for AVL files; `undefined` if no server is found. */
-export async function startClient(context: vscode.ExtensionContext): Promise<LanguageClient | undefined> {
+export async function startClient(context: vscode.ExtensionContext): Promise<Started | undefined> {
   const command = findServer(context.extensionPath);
   if (command === undefined) {
     void vscode.window.showWarningMessage(
@@ -43,5 +50,5 @@ export async function startClient(context: vscode.ExtensionContext): Promise<Lan
   };
   const client = new LanguageClient("ravl", "RAVL", serverOptions, clientOptions);
   await client.start();
-  return client;
+  return { client, serverPath: command };
 }

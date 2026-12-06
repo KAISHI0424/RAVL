@@ -113,9 +113,9 @@ fn every_scenario_file() {
             }
         }
     }
-    // All scenario files so far (T175, T177-T179, T186-T189, T194, T197, T211, T214, T217, T218, T219, T222, T223, T196, T202, T231).
-    assert_eq!(files.len(), 262);
-    assert_eq!((loaded, refused), (149, 113));
+    // All scenario files so far (T175, T177-T179, T186-T189, T194, T197, T211, T214, T217, T218, T219, T222, T223, T196, T202, T231, T226).
+    assert_eq!(files.len(), 264);
+    assert_eq!((loaded, refused), (151, 113));
     // The 5 Latin-1 files of T196 (T228).
     assert_eq!(notes, 5);
 }

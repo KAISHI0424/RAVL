@@ -14,6 +14,8 @@ const LONG_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " (Rust port of AV
 #[derive(Debug, Parser)]
 #[command(
     name = "ravl",
+    // Usage lines say `ravl`, not the file name (`ravl.exe` on Windows).
+    bin_name = "ravl",
     version = env!("CARGO_PKG_VERSION"),
     long_version = LONG_VERSION,
     about = "RAVL: a Rust port of MIT's AVL (Drela and Youngren)",

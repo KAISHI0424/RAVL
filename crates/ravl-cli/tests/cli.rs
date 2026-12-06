@@ -106,3 +106,26 @@ fn pending_subcommands_say_so() {
             .stderr(format!("ravl {cmd}: not implemented yet (task {task})\n"));
     }
 }
+
+/// The usage lines name `ravl` whatever the executable's file name is
+/// (`ravl.exe` on Windows, or a renamed copy).
+#[test]
+fn usage_names_ravl_whatever_the_file_name() {
+    let src = assert_cmd::cargo::cargo_bin("ravl");
+    let dir = std::env::temp_dir().join(format!("ravl-bin-name-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let copy = dir.join(format!("renamed-ravl{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(&src, &copy).unwrap();
+    let out = std::process::Command::new(&copy).output().unwrap();
+    let help = std::process::Command::new(&copy)
+        .args(["help", "check"])
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("Usage: ravl <COMMAND>"), "{err}");
+    assert!(!err.contains("renamed"), "{err}");
+    let help = String::from_utf8(help.stdout).unwrap();
+    assert!(help.contains("Usage: ravl check "), "{help}");
+}

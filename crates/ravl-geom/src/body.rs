@@ -125,3 +125,53 @@ pub fn body_size(nodes: &[BodyNode]) -> BodySize {
         volume: volb,
     }
 }
+
+/// The longest body name AVL keeps (`CHARACTER*40 BTITLE`).
+pub const BODY_NAME_LIMIT: usize = 40;
+
+/// A body's `YDUPLICATE` image, from [`bdupl`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct BodyImage {
+    /// The image's name: the body's name, trailing blanks removed, then
+    /// " (YDUP)", cut to [`BODY_NAME_LIMIT`] bytes as AVL's `BTITLE` cuts it
+    /// (so a long name loses the suffix), trailing blanks removed.
+    pub name: String,
+    /// The body's nodes mirrored in y = `ydupl`, same radii.
+    pub nodes: Vec<BodyNode>,
+    /// The body's length, area and volume, copied.
+    pub size: BodySize,
+    /// AVL writes one node more than the image has (`DO IVB = 1, NVB+1`):
+    /// the mirror of the image's first node, which is in the next node slot.
+    /// It belongs to no body, but it moves every later body's first node one
+    /// slot on, and SRDSET's body-length test reads it (see
+    /// `ravl_aero::srdset`). `None` for a body without nodes.
+    pub stray_node: Option<BodyNode>,
+}
+
+/// The image of a body (`name`, `nodes`, `size`) mirrored in the plane
+/// y = `ydupl`, as AVL's `BDUPL` builds it for `YDUPLICATE`: y becomes
+/// `-y + 2 ydupl`, x, z and the radius are kept.
+// Ported from AVL 3.52 amake.f: BDUPL
+pub fn bdupl(name: &str, nodes: &[BodyNode], size: BodySize, ydupl: f64) -> BodyImage {
+    let mut full = format!("{} (YDUP)", name.trim_end_matches(' '));
+    if full.len() > BODY_NAME_LIMIT {
+        let mut cut = BODY_NAME_LIMIT;
+        while !full.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        full.truncate(cut);
+    }
+    let yoff = 2.0 * ydupl;
+    let mirror = |n: &BodyNode| BodyNode {
+        point: Vec3::new(n.point.x, -n.point.y + yoff, n.point.z),
+        radius: n.radius,
+    };
+    let image: Vec<BodyNode> = nodes.iter().map(mirror).collect();
+    let stray_node = image.first().map(mirror);
+    BodyImage {
+        name: full.trim_end_matches(' ').to_string(),
+        nodes: image,
+        size,
+        stray_node,
+    }
+}

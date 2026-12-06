@@ -753,6 +753,77 @@ pub const NVMAX: usize = 5000;
 /// `ADIMEN.INC`).
 pub const NFMAX: usize = 100;
 
+/// How much of one of AVL 3.52's array limits a file uses (`ravl check
+/// --limits`, T257).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LimitUse {
+    /// What is counted, as `ravl check --limits` prints it.
+    pub what: &'static str,
+    /// The limit's name in AVL's `ADIMEN.INC`.
+    pub avl_name: &'static str,
+    /// The file's count, as AVL counts it.
+    pub used: usize,
+    /// The limit.
+    pub limit: usize,
+}
+
+/// The file's counts against AVL 3.52's array limits, in this order:
+/// surfaces (`NSURF`, images included) of [`NFMAX`], strips (`NSTRIP`) of
+/// [`NSMAX`], vortices (`NVOR`) of [`NVMAX`], bodies (`NBODY`, images
+/// included) of `NBMAX`, body source-line nodes (`NLNODE`, each image's
+/// stray node included) of `NLMAX`, control variables (`NCONTROL`) of
+/// [`NDMAX`] and design variables (`NDESIGN`) of [`NGMAX`]. `dir` is the
+/// file's folder (for its body shape files). A file that loads can be over
+/// a limit where AVL 3.52 does not check it (the last surface's strips and
+/// vortices, a 101st surface, a 21st body, an image's stray node): AVL then
+/// writes past its arrays, and `ravl check` warns. `None` for a surface AVL
+/// stops on (not met by a file that loads).
+pub fn limit_uses(file: &AvlFile, dir: &std::path::Path) -> Option<Vec<LimitUse>> {
+    let summary = LoadSummary::of(file).ok()?;
+    let shapes = ravl_io::avl::read_body_shapes(file, dir);
+    let nodes = body_layout(file, &shapes).ok()?.nodes.len();
+    let row = |what, avl_name, used, limit| LimitUse {
+        what,
+        avl_name,
+        used,
+        limit,
+    };
+    Some(vec![
+        row("surfaces", "NFMAX", summary.surfaces, NFMAX),
+        row("strips", "NSMAX", summary.strips, NSMAX),
+        row("vortices", "NVMAX", summary.vortices, NVMAX),
+        row("bodies", "NBMAX", summary.bodies, ravl_io::avl::BODY_LIMIT),
+        row(
+            "body nodes",
+            "NLMAX",
+            nodes,
+            ravl_io::avl::BODY_NODES_TOTAL_LIMIT.unsigned_abs() as usize,
+        ),
+        row("control variables", "NDMAX", summary.controls, NDMAX),
+        row("design variables", "NGMAX", summary.designs, NGMAX),
+    ])
+}
+
+/// The lines `ravl check --limits` prints for `uses` ([`limit_uses`]),
+/// after the line `<name>: AVL 3.52 array limits (used of limit):`, one
+/// per limit: `  <what>` in 18 columns, the count in 6, ` of `, the limit
+/// in 5, then the limit's AVL name in brackets, and `  OVER` for a count
+/// over its limit.
+pub fn limits_text(name: &str, uses: &[LimitUse]) -> String {
+    let mut out = format!("{name}: AVL 3.52 array limits (used of limit):\n");
+    for u in uses {
+        out += &format!(
+            "  {:<18}{:>6} of {:>5}  ({}){}\n",
+            u.what,
+            u.used,
+            u.limit,
+            u.avl_name,
+            if u.used > u.limit { "  OVER" } else { "" }
+        );
+    }
+    out
+}
+
 /// AVL's `SDUPL` message when a `YDUPLICATE` image would be surface
 /// [`NFMAX`] + 1, as AVL prints it.
 pub fn sdupl_surface_overflow_message() -> String {

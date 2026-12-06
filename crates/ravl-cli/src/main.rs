@@ -46,6 +46,10 @@ enum Command {
         /// a "controls" list)
         #[arg(long)]
         controls: bool,
+        /// After the report, print the file's counts against AVL 3.52's array
+        /// limits (with --json: a "limits" list)
+        #[arg(long)]
+        limits: bool,
     },
     /// Print the mass summary of a mass file (.mass), as AVL's MASS command does
     Mass {
@@ -75,7 +79,8 @@ fn run(cli: Cli) -> ExitCode {
             file,
             json,
             controls,
-        } => check::run(&file, json, controls),
+            limits,
+        } => check::run(&file, json, controls, limits),
         Command::Mass { .. } => unreachable!("pending"),
     }
 }

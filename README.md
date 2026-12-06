@@ -20,12 +20,12 @@ Tasks in [`TASKS.md`](TASKS.md) by roadmap phase. Generated: run
 | Phase 3: Aerodynamic solver | 22 | 19 | 0 | 1 | 42 |
 | Phase 4: Trim and stability derivatives | 0 | 11 | 0 | 0 | 11 |
 | Phase 5: Flight dynamics | 1 | 8 | 0 | 1 | 10 |
-| Phase 6: CLI release v0.1 | 10 | 9 | 0 | 0 | 19 |
+| Phase 6: CLI release v0.1 | 11 | 8 | 0 | 0 | 19 |
 | Phase 7: GUI to v1.0 | 0 | 9 | 0 | 0 | 9 |
 | Phase 8b: Theory cross-check | 0 | 9 | 0 | 0 | 9 |
 | Phase 9: Bridge to CFD and FEM (STL export) | 0 | 7 | 0 | 0 | 7 |
 | Things only Kaishi can provide | 3 | 0 | 0 | 0 | 3 |
-| **All** | **185** | **99** | **0** | **11** | **295** |
+| **All** | **186** | **98** | **0** | **11** | **295** |
 <!-- status:end -->
 
 ## License

@@ -27,6 +27,8 @@ fn reference_point(path: &Path) -> Result<[f64; 3], String> {
 
 /// Run `ravl mass`: the summary on stdout, the reader's warnings on stderr
 /// (`<file>:<line>: warning: <message>`, as `ravl check` prints them).
+/// AVL prints unit names byte for byte, so the summary of a file read as
+/// Latin-1 is written as Latin-1 bytes, with the Latin-1 note on stderr.
 /// Without an `.avl` file the reference point is the origin, with a note on
 /// stderr. A mass or `.avl` file that can't be read, or an `.avl` file AVL
 /// would refuse, is an error (exit code 1).
@@ -55,6 +57,19 @@ pub fn run(path: &Path, avl: Option<&Path>) -> ExitCode {
     for w in &file.warnings {
         eprintln!("{name}:{}: warning: {}", w.line, w.message);
     }
-    print!("{}", file.report(xyz_ref));
+    if file.latin1 {
+        eprintln!("{name}: note: {}", crate::check::LATIN1_NOTE);
+    }
+    let report = file.report(xyz_ref);
+    // A Latin-1 file's text has no character past U+00FF.
+    let bytes = match ravl_io::text::latin1_bytes(&report).filter(|_| file.latin1) {
+        Some(b) => b,
+        None => report.into_bytes(),
+    };
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    if out.write_all(&bytes).and_then(|()| out.flush()).is_err() {
+        return ExitCode::FAILURE;
+    }
     ExitCode::SUCCESS
 }

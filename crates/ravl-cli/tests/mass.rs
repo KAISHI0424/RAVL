@@ -178,3 +178,59 @@ fn errors_exit_with_code_1() {
             err.line, err.column, err.message
         ));
 }
+
+/// T295: the summary of a non-ASCII file is AVL's bytes: Latin-1 files back
+/// as Latin-1 (AVL prints unit names byte for byte), UTF-8 as UTF-8.
+#[test]
+fn non_ascii_summaries_are_avls_bytes() {
+    let quirks = workspace_root().join("tests/data/avl-quirks");
+    let avl = quirks.join("latin1-mass/c02_ascii.avl");
+    let (mut exact, mut split, mut latin1) = (0, 0, 0);
+    for folder in ["latin1-mass", "utf8-mass", "mass-units"] {
+        let dir = quirks.join(folder);
+        let mut names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| n.ends_with(".mass"))
+            .collect();
+        names.sort();
+        for name in names {
+            let out = ravl()
+                .current_dir(&dir)
+                .args(["mass", &name, "--avl", &avl.display().to_string()])
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(0), "{folder}/{name}");
+            let file = ravl_io::mass::read_mass_file(&dir.join(&name)).unwrap();
+            // The warnings, then the Latin-1 note, exactly.
+            let mut want_err = String::new();
+            for w in &file.warnings {
+                want_err.push_str(&format!("{name}:{}: warning: {}\n", w.line, w.message));
+            }
+            if file.latin1 {
+                want_err.push_str(&format!(
+                    "{name}: note: read as Latin-1: the file is not UTF-8\n"
+                ));
+                latin1 += 1;
+            }
+            assert_eq!(text(&out.stderr), want_err, "{folder}/{name}");
+            let summary = dir.join(name.replace(".mass", ".summary"));
+            let mut want = std::fs::read(&summary).unwrap();
+            want.retain(|&b| b != b'\r');
+            let splits = file
+                .warnings
+                .iter()
+                .any(|w| w.message.contains("AVL cuts it inside"));
+            if splits {
+                // AVL prints partial characters RAVL dropped; the summary
+                // is checked against AVL's line by line in utf8_mass.rs.
+                assert_eq!(text(&out.stdout), file.report([0.0; 3]), "{folder}/{name}");
+                split += 1;
+            } else {
+                assert_eq!(out.stdout, want, "{folder}/{name}");
+                exact += 1;
+            }
+        }
+    }
+    assert_eq!((exact, split, latin1), (20, 5, 4));
+}

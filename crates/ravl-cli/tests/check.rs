@@ -99,9 +99,9 @@ fn every_scenario_file() {
             }
         }
     }
-    // All scenario files so far (T175, T177-T179, T186-T189).
-    assert_eq!(files.len(), 139);
-    assert_eq!((loaded, refused), (67, 72));
+    // All scenario files so far (T175, T177-T179, T186-T189, T197).
+    assert_eq!(files.len(), 153);
+    assert_eq!((loaded, refused), (78, 75));
 }
 
 /// The first number on the AVL log line that ends with `label`, if AVL

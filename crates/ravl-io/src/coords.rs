@@ -121,7 +121,7 @@ pub fn read_coordinates(text: &str) -> Result<CoordinateFile, LexError> {
             GetfltError::NotANumber { column, text } => err(
                 2,
                 column,
-                format!("expected a number, found '{text}' (AVL: File READ error)"),
+                format!("expected a number, found '{text}' {READ_ERROR_TAG}"),
             ),
             GetfltError::PastEnd { column, .. } => err(
                 2,
@@ -158,7 +158,7 @@ pub fn read_coordinates(text: &str) -> Result<CoordinateFile, LexError> {
                 return Err(err(
                     pos + record + 1,
                     column,
-                    format!("expected a number, found '{text}' (AVL: File READ error)"),
+                    format!("expected a number, found '{text}' {READ_ERROR_TAG}"),
                 ));
             }
         };
@@ -221,6 +221,15 @@ pub fn read_coordinates(text: &str) -> Result<CoordinateFile, LexError> {
             .collect(),
     })
 }
+
+/// Whether `e`, from [`read_coordinates`], is a bad number: AVL's "File READ
+/// error", after which `READBL` returns no points (rather than stopping).
+pub fn is_file_read_error(e: &LexError) -> bool {
+    e.message.ends_with(READ_ERROR_TAG)
+}
+
+/// The end of every [`read_coordinates`] error that is AVL's "File READ error".
+const READ_ERROR_TAG: &str = "(AVL: File READ error)";
 
 /// Read a body shape file (`BFILE`): the same format as an airfoil file, giving the
 /// body's side view (upper and lower outline, x along the body).

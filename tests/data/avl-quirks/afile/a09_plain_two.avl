@@ -1,0 +1,16 @@
+AFILE test a09_plain_two
+0.0
+0 0 0.0
+10.0 1.0 10.0
+0.25 0.0 0.0
+SURFACE
+Wing
+8 1.0 12 1.0
+SECTION
+0.0 0.0 0.0 1.0 0.0
+AFILE
+plain2.dat
+SECTION
+0.0 5.0 0.0 1.0 0.0
+AFILE
+plain2.dat

@@ -234,9 +234,15 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
     parse(src, None)
 }
 
-/// Parse a whole `.avl` file as [`parse_avl`] does, reading each `BFILE`
-/// file when its line comes, as AVL does. `read` returns a file's text, or an
-/// error message if it can't be read; names are passed as written.
+/// Parse a whole `.avl` file as [`parse_avl`] does, reading each `BFILE` and
+/// `AFILE` file when its line comes, as AVL does. `read` returns a file's
+/// text, or an error message if it can't be read; names are passed as
+/// written.
+///
+/// An airfoil file AVL can't use (it can't be opened, has a bad number, or
+/// has no points) gives a warning on its file-name line and leaves the
+/// section with no airfoil, AVL's zero camber. One AVL crashes or hangs on
+/// (an empty file, a name line only, a single point) is an error.
 ///
 /// A body whose file can't be used is dropped at once, with a warning on the
 /// file-name line, and the lines after it up to the next `SURFACE` or `BODY`
@@ -262,6 +268,49 @@ pub fn parse_avl_in(src: &str, dir: &std::path::Path) -> Result<AvlFile, LexErro
 
 /// Reads a body shape file's text, or says why it can't.
 type ReadFile<'r> = &'r mut dyn FnMut(&str) -> Result<String, String>;
+
+/// Read an `AFILE` file as AVL does when its line comes: `Ok(None)` when AVL
+/// uses it, `Ok(Some(warning))` when AVL falls back to its default
+/// zero-camber airfoil (the file can't be opened, has a bad number, or has
+/// no points: `READBL` returns `NBL = 0`), and an error where AVL stops or
+/// hangs (a runtime error in `READBL`, or a single point, on which `GETCAM`
+/// loops for ever).
+// Ported from AVL 3.52 ainput.f: INPUT (AFIL: IF(NBL.EQ.0) 'Airfoil file not found')
+fn check_airfoil_file(
+    name: &str,
+    line: usize,
+    read: &mut dyn FnMut(&str) -> Result<String, String>,
+) -> Result<Option<Warning>, LexError> {
+    let not_found = |why: String| {
+        Ok(Some(Warning {
+            line,
+            message: format!(
+                "airfoil file not found: {name} ({why}); AVL 3.52 uses its default \
+                 zero-camber airfoil"
+            ),
+        }))
+    };
+    let refuse = |why: String| {
+        Err(LexError {
+            line,
+            column: 1,
+            message: format!("airfoil file {name}: {why}"),
+        })
+    };
+    let text = match read(name) {
+        Ok(t) => t,
+        Err(e) => return not_found(format!("can't read it: {e}")),
+    };
+    match crate::coords::read_coordinates(&text) {
+        Err(e) if crate::coords::is_file_read_error(&e) => not_found(e.to_string()),
+        Err(e) => refuse(e.to_string()),
+        Ok(c) => match c.points.len() {
+            0 => not_found("no points".into()),
+            1 => refuse("1 point; AVL 3.52 hangs on it".into()),
+            _ => Ok(None),
+        },
+    }
+}
 
 fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError> {
     let mut lines = Lines::new(src);
@@ -620,7 +669,17 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
                     _ => {
                         let l = lines.next_or("an airfoil file name")?;
                         match file_name(l.text) {
-                            Some(name) => Airfoil::File(name),
+                            Some(name) => {
+                                if let Some(r) = read.as_mut()
+                                    && let Some(w) = check_airfoil_file(&name, l.number, *r)?
+                                {
+                                    // AVL falls back to its zero-camber airfoil.
+                                    warnings.push(w);
+                                    sec.airfoil = None;
+                                    continue;
+                                }
+                                Airfoil::File(name)
+                            }
                             None => {
                                 warnings.push(Warning {
                                     line: l.number,

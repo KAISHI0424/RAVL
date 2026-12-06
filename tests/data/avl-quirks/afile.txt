@@ -1,0 +1,48 @@
+# AVL 3.52 on each file in afile/, run in that folder: printf 'LOAD <name>.avl\nOPER\nX\n\nQUIT\n' | timeout 30 xvfb-run -a avl
+# '<name> loads CL' (CLtot of the run at alpha 0), '<name> crashes' (Fortran runtime error), '<name> hangs' (no end within 30 s); '<name> says TEXT': AVL's airfoil-file messages
+a01_good loads 0.15050
+a02_missing loads 0.00000
+a02_missing says File OPEN error:  missing.dat
+a02_missing says **   Airfoil file not found  : missing.dat
+a02_missing says **   Using default zero-camber airfoil
+a02_missing says File OPEN error:  missing.dat
+a02_missing says **   Airfoil file not found  : missing.dat
+a02_missing says **   Using default zero-camber airfoil
+a03_name_only crashes
+a04_one_point hangs
+a05_two_points loads 0.00000
+a06_three_points loads 0.04938
+a07_read_error loads 0.00000
+a07_read_error says File READ error:  readerr.dat
+a07_read_error says **   Airfoil file not found  : readerr.dat
+a07_read_error says **   Using default zero-camber airfoil
+a07_read_error says File READ error:  readerr.dat
+a07_read_error says **   Airfoil file not found  : readerr.dat
+a07_read_error says **   Using default zero-camber airfoil
+a08_empty crashes
+a09_plain_two loads 0.07905
+a10_missing_then_good loads 0.15050
+a10_missing_then_good says File OPEN error:  missing.dat
+a10_missing_then_good says **   Airfoil file not found  : missing.dat
+a10_missing_then_good says **   Using default zero-camber airfoil
+a10_missing_then_good says File OPEN error:  missing.dat
+a10_missing_then_good says **   Airfoil file not found  : missing.dat
+a10_missing_then_good says **   Using default zero-camber airfoil
+a11_good_then_missing loads 0.00000
+a11_good_then_missing says File OPEN error:  missing.dat
+a11_good_then_missing says **   Airfoil file not found  : missing.dat
+a11_good_then_missing says **   Using default zero-camber airfoil
+a11_good_then_missing says File OPEN error:  missing.dat
+a11_good_then_missing says **   Airfoil file not found  : missing.dat
+a11_good_then_missing says **   Using default zero-camber airfoil
+a12_sep999 loads 0.15050
+a13_domain_only loads 0.00000
+a13_domain_only says **   Airfoil file not found  : domain_only.dat
+a13_domain_only says **   Using default zero-camber airfoil
+a13_domain_only says **   Airfoil file not found  : domain_only.dat
+a13_domain_only says **   Using default zero-camber airfoil
+a14_two_markers loads 0.00000
+a14_two_markers says **   Airfoil file not found  : two_markers.dat
+a14_two_markers says **   Using default zero-camber airfoil
+a14_two_markers says **   Airfoil file not found  : two_markers.dat
+a14_two_markers says **   Using default zero-camber airfoil

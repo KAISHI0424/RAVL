@@ -313,6 +313,7 @@ pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, Le
     body_warnings.extend(empty_interval_warnings(&file));
     body_warnings.extend(shapeless_body_warnings(&file, &shapes));
     body_warnings.extend(thickness_leftover_warnings(&file, dir));
+    body_warnings.extend(symmetry_warnings(&file, &shapes, &layout));
     body_warnings.extend(strips.warning);
     body_warnings.extend(strips.vortex_warning);
     body_warnings.extend(strips.surface_warning);
@@ -988,6 +989,131 @@ pub fn empty_interval_warnings(file: &AvlFile) -> Vec<Warning> {
         }
     }
     out
+}
+
+/// RAVL's own notes (AVL 3.52 loads these files silently) on geometry that
+/// sits badly with its images (T285, found by the `sym-images` scenarios
+/// of T272):
+///
+/// - a surface whose strips all lie on its `YDUPLICATE` plane (a fin on
+///   that plane): SDUPL builds the image in the same place, so the file has
+///   two coincident surfaces (a fin on a plane needs no `YDUPLICATE`);
+/// - a body whose source line lies on its `YDUPLICATE` plane: AVL refuses
+///   only a plane at exactly y = 0 with a `TRANSLATE` y of exactly 0, and
+///   builds every other such image on top of the body;
+/// - with a ground plane (`iZsym` 1), a surface or body that reaches below
+///   it (`z < Zsym`): AVL builds it, overlapping its own ground image.
+///
+/// "On" and "below" allow 1e-9 of the surface's or body's size, so a plane
+/// 1e-30 away counts as the same plane. A note per surface (on its
+/// `Nchordwise` line) or body (on its `Nbody` line) and kind.
+pub fn symmetry_warnings(
+    file: &AvlFile,
+    shapes: &[BodyShape],
+    layout: &BodyLayout,
+) -> Vec<Warning> {
+    let mut out = Vec::new();
+    let ground = (file.header.izsym > 0).then_some(file.header.zsym);
+    for s in &file.surfaces {
+        let Ok(strips) = crate::strips::surface_strips(s) else {
+            continue;
+        };
+        if strips.is_empty() {
+            continue;
+        }
+        // Leading and trailing edges at every strip edge.
+        let mut points = Vec::new();
+        for st in &strips {
+            for (le, chord, ainc) in [(st.le1, st.chord1, st.ainc1), (st.le2, st.chord2, st.ainc2)]
+            {
+                points.push(le);
+                points.push(crate::Vec3::new(
+                    le.x + chord * ainc.cos(),
+                    le.y,
+                    le.z - chord * ainc.sin(),
+                ));
+            }
+        }
+        let tol = 1e-9 * extent(&points).max(f64::MIN_POSITIVE);
+        if let Some(yd) = s.y_duplicate
+            && points.iter().all(|p| (p.y - yd).abs() <= tol)
+        {
+            out.push(Warning {
+                line: s.line,
+                message: format!(
+                    "surface '{}' lies on its YDUPLICATE plane y = {yd}: AVL 3.52 builds its \
+                     image in the same place, so the file has two coincident surfaces (a \
+                     surface on that plane needs no YDUPLICATE)",
+                    s.name
+                ),
+            });
+        }
+        if let Some(zg) = ground
+            && points.iter().any(|p| p.z < zg - tol)
+        {
+            out.push(Warning {
+                line: s.line,
+                message: format!(
+                    "surface '{}' reaches below the ground plane z = {zg} (iZsym 1): AVL 3.52 \
+                     builds it there, overlapping its own ground image",
+                    s.name
+                ),
+            });
+        }
+    }
+    let mut k = 0; // index into layout.bodies
+    for (body, shape) in file.bodies.iter().zip(shapes) {
+        if !shape.is_kept() {
+            continue;
+        }
+        let built = &layout.bodies[k];
+        k += 1 + usize::from(body.y_duplicate.is_some());
+        let nodes = &layout.nodes[built.first_node..built.first_node + built.n_nodes];
+        if nodes.is_empty() {
+            continue;
+        }
+        let points: Vec<crate::Vec3> = nodes.iter().map(|n| n.point).collect();
+        let tol = 1e-9 * extent(&points).max(built.length).max(f64::MIN_POSITIVE);
+        if let Some(yd) = body.y_duplicate
+            && points.iter().all(|p| (p.y - yd).abs() <= tol)
+        {
+            out.push(Warning {
+                line: body.line,
+                message: format!(
+                    "body '{}' lies on its YDUPLICATE plane y = {yd}: AVL 3.52 builds its \
+                     image in the same place, so the file has two coincident bodies",
+                    body.name
+                ),
+            });
+        }
+        if let Some(zg) = ground
+            && nodes.iter().any(|n| n.point.z - n.radius.abs() < zg - tol)
+        {
+            out.push(Warning {
+                line: body.line,
+                message: format!(
+                    "body '{}' reaches below the ground plane z = {zg} (iZsym 1): AVL 3.52 \
+                     builds it there, overlapping its own ground image",
+                    body.name
+                ),
+            });
+        }
+    }
+    out
+}
+
+/// The largest coordinate range of `points` (0 for none or one point).
+fn extent(points: &[crate::Vec3]) -> f64 {
+    let range = |f: fn(&crate::Vec3) -> f64| {
+        let (lo, hi) = points
+            .iter()
+            .map(f)
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+                (lo.min(v), hi.max(v))
+            });
+        if hi >= lo { hi - lo } else { 0.0 }
+    };
+    range(|p| p.x).max(range(|p| p.y)).max(range(|p| p.z))
 }
 
 /// A warning for each section whose thickness nodes (MAKESURF's

@@ -11,9 +11,6 @@ authors.workspace = true
 
 [dev-dependencies]
 proptest = { workspace = true }
-# Only for the run-case Mach check against `prandtl_glauert` (T147); a
-# dev-dependency cycle, which cargo allows for integration tests.
-ravl-aero = { path = "../ravl-aero" }
 ravl-testdata = { path = "../ravl-testdata" }
 
 [lints]

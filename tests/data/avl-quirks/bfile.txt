@@ -73,3 +73,9 @@ b25_bad_quotes body 1 0.000000 Pod
 b26_yduplicate_good bodies 2
 b26_yduplicate_good body 1 4.000000 Pod
 b26_yduplicate_good body 2 4.000000 Pod (YDUP)
+b27_on_plane_at_end says ** Cannot duplicate body on symmetry plane
+b27_on_plane_at_end says ** Read error on line   19 ...
+b27_on_plane_at_end says ** File not processed. Current geometry may be corrupted.
+b28_on_plane_then_surface bodies 2
+b28_on_plane_then_surface body 1 4.000000 Pod
+b28_on_plane_then_surface body 2 4.000000 Pod (YDUP)

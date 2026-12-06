@@ -25,3 +25,5 @@ b23_no_bfile: a body with no BFILE
 b24_no_bfile_after_good_body: a second body with no BFILE after a good one
 b25_bad_quotes: BFILE name with an unclosed quote
 b26_yduplicate_good: YDUPLICATE, then a good BFILE (AVL adds an image body)
+b27_on_plane_at_end: good body on the symmetry plane with YDUPLICATE 0.0, closed by the end of the file
+b28_on_plane_then_surface: good body on the symmetry plane with YDUPLICATE 0.0, closed by a SURFACE

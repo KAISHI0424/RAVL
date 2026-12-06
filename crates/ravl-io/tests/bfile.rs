@@ -22,15 +22,17 @@
 //!   (3.078016 for points spanning x = 0..4). The length is checked once
 //!   `GETCAM` is ported (T035); here only the shape is checked.
 //!
-//! One known gap, to be closed by T189: RAVL's parser refuses a body's
-//! `YDUPLICATE 0.0` on the symmetry plane at once, but AVL checks it only
-//! when it builds the body. After a bad `BFILE` (`b15`) the body is gone and
-//! AVL just reports the `YDUPLICATE` line as misplaced; RAVL stops with an
-//! error.
+//! [`parse_avl`] does not read body files, so it can't know a body will be
+//! dropped: it applies a later `YDUPLICATE 0.0` on the symmetry plane to the
+//! body and refuses the file (`b15`), where AVL just reports a misplaced
+//! line. [`parse_avl_in`] reads each `BFILE` when its line comes, as AVL does
+//! (T189): it drops the body at once, so the following lines are misplaced as
+//! in AVL, and it loads every file here with exactly AVL's bodies and
+//! misplaced lines.
 
 use std::collections::BTreeMap;
 
-use ravl_io::avl::{BodyShape, parse_avl, read_body_shapes};
+use ravl_io::avl::{BodyShape, parse_avl, parse_avl_in, read_body_shapes};
 use ravl_testdata::workspace_root;
 
 /// What AVL printed for one scenario file.
@@ -70,7 +72,8 @@ fn avl_runs() -> BTreeMap<String, AvlRun> {
     runs
 }
 
-/// Files RAVL can't load yet (see T189), with the exact error.
+/// Files [`parse_avl`] refuses because it doesn't read body files, with the
+/// exact error; [`parse_avl_in`] loads them.
 const PARSE_ERROR: &[(&str, &str)] = &[(
     "b15_bad_then_yduplicate",
     "line 21, column 1: cannot duplicate body 'Pod' on the symmetry plane",
@@ -82,6 +85,29 @@ fn load(dir: &std::path::Path, name: &str, run: &AvlRun) -> Option<ravl_io::avl:
     let src = std::fs::read_to_string(dir.join(format!("{name}.avl")))
         .unwrap()
         .replace("\r\n", "\n");
+    // AVL refused the file: both parsers must refuse it on the same line.
+    if let Some(n) = run
+        .says
+        .iter()
+        .find_map(|s| s.strip_prefix("** Read error on line"))
+    {
+        let n: usize = n.trim().trim_end_matches("...").trim().parse().unwrap();
+        assert!(run.count.is_none(), "{name}");
+        assert!(
+            run.says
+                .iter()
+                .any(|s| s == "** Cannot duplicate body on symmetry plane")
+        );
+        let e = format!("line {n}, column 1: cannot duplicate body 'Pod' on the symmetry plane");
+        assert_eq!(parse_avl(&src).unwrap_err().to_string(), e, "{name}");
+        let dir = workspace_root().join("tests/data/avl-quirks/bfile");
+        assert_eq!(
+            parse_avl_in(&src, &dir).unwrap_err().to_string(),
+            e,
+            "{name}"
+        );
+        return None;
+    }
     match PARSE_ERROR.iter().find(|(n, _)| *n == name) {
         Some((_, e)) => {
             assert_eq!(parse_avl(&src).unwrap_err().to_string(), *e);
@@ -110,7 +136,7 @@ fn bodies_kept_and_dropped_as_avl_does() {
         .map(|l| l.split_once(':').unwrap().0.to_string())
         .collect();
     let avl = avl_runs();
-    assert_eq!(cases.len(), 26);
+    assert_eq!(cases.len(), 28);
     assert_eq!(avl.keys().collect::<Vec<_>>(), {
         let mut c: Vec<&String> = cases.iter().collect();
         c.sort();
@@ -120,12 +146,11 @@ fn bodies_kept_and_dropped_as_avl_does() {
     let (mut kept_total, mut dropped_total, mut missing_total, mut lengths_checked) = (0, 0, 0, 0);
     for name in &cases {
         let run = &avl[name];
-        let count = run.count.unwrap_or_else(|| panic!("{name}: no body count"));
-        assert_eq!(count, run.bodies.len(), "{name}");
-
         let Some(file) = load(&dir, name, run) else {
             continue;
         };
+        let count = run.count.unwrap_or_else(|| panic!("{name}: no body count"));
+        assert_eq!(count, run.bodies.len(), "{name}");
         let shapes = read_body_shapes(&file, &dir);
         assert_eq!(shapes.len(), file.bodies.len(), "{name}");
 
@@ -204,10 +229,10 @@ fn bodies_kept_and_dropped_as_avl_does() {
             }
         }
     }
-    assert_eq!(kept_total, 16);
+    assert_eq!(kept_total, 17);
     assert_eq!(dropped_total, 16);
     assert_eq!(missing_total, 3);
-    assert_eq!(lengths_checked, 16);
+    assert_eq!(lengths_checked, 18);
 }
 
 /// Every body AVL dropped is one RAVL drops, and AVL said why.
@@ -236,4 +261,88 @@ fn avl_messages_name_the_dropped_files() {
         }
     }
     assert_eq!(n, 13);
+}
+
+/// T189: `parse_avl_in` reads each `BFILE` when its line comes and drops the
+/// body at once, as AVL does.
+#[test]
+fn parse_avl_in_drops_bodies_as_avl_does() {
+    let dir = workspace_root().join("tests/data/avl-quirks/bfile");
+    let (mut files, mut misplaced, mut dropped) = (0, 0, 0);
+    for (name, run) in avl_runs() {
+        let src = std::fs::read_to_string(dir.join(format!("{name}.avl")))
+            .unwrap()
+            .replace("\r\n", "\n");
+        if load(&dir, &name, &run).is_none() && !PARSE_ERROR.iter().any(|(n, _)| *n == name) {
+            continue; // AVL refused it, and so does RAVL (checked in `load`).
+        }
+        files += 1;
+        let file = parse_avl_in(&src, &dir).unwrap_or_else(|e| panic!("{name}: {e}"));
+
+        // The bodies, with AVL's image bodies, against AVL's list.
+        let mut ravl: Vec<String> = Vec::new();
+        for b in &file.bodies {
+            ravl.push(b.name.clone());
+            if b.y_duplicate.is_some() {
+                ravl.push(format!("{} (YDUP)", b.name));
+            }
+        }
+        let mut avl: Vec<String> = run.bodies.iter().map(|(_, n)| n.clone()).collect();
+        if let Some(&(_, i)) = STALE.iter().find(|(n, _)| *n == name) {
+            avl.remove(i);
+        }
+        assert_eq!(ravl, avl, "{name}");
+
+        // The same as parsing without the files and then reading them,
+        // where that loads.
+        let shapes = read_body_shapes(&file, &dir);
+        assert!(shapes.iter().all(BodyShape::is_kept), "{name}");
+        if let Ok(plain) = parse_avl(&src) {
+            let kept: Vec<&str> = plain
+                .bodies
+                .iter()
+                .zip(read_body_shapes(&plain, &dir))
+                .filter(|(_, s)| s.is_kept())
+                .map(|(b, _)| b.name.as_str())
+                .collect();
+            let names: Vec<&str> = file.bodies.iter().map(|b| b.name.as_str()).collect();
+            assert_eq!(names, kept, "{name}");
+        } else {
+            assert!(PARSE_ERROR.iter().any(|(n, _)| *n == name), "{name}");
+        }
+
+        // Misplaced lines: exactly AVL's.
+        let avl_misplaced: Vec<usize> = run
+            .says
+            .iter()
+            .filter_map(|s| s.strip_prefix("** Misplaced line"))
+            .map(|s| s.trim().trim_end_matches("...").trim().parse().unwrap())
+            .collect();
+        let ravl_misplaced: Vec<usize> = file
+            .warnings
+            .iter()
+            .filter(|w| w.message.starts_with("misplaced line"))
+            .map(|w| w.line)
+            .collect();
+        assert_eq!(ravl_misplaced, avl_misplaced, "{name}: {:?}", file.warnings);
+        misplaced += avl_misplaced.len();
+
+        // One drop warning per body AVL says it couldn't read.
+        let drops = file
+            .warnings
+            .iter()
+            .filter(|w| w.message.contains("dropped, as AVL 3.52 drops it"))
+            .count();
+        let avl_drops = run
+            .says
+            .iter()
+            .filter(|s| s.starts_with("** Error reading body"))
+            .count();
+        let stale = usize::from(STALE.iter().any(|(n, _)| *n == name));
+        assert_eq!(drops, avl_drops + stale, "{name}");
+        dropped += drops;
+    }
+    assert_eq!(files, 27);
+    assert_eq!(misplaced, 2);
+    assert_eq!(dropped, 17);
 }

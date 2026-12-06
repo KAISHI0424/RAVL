@@ -20,5 +20,5 @@ pub use model::{
 };
 pub use parse::{
     NAME_LENGTH, TITLE_LENGTH, VARIABLE_NAME_LENGTH, airfoil_points, file_name, parse_avl,
-    parse_header,
+    parse_avl_in, parse_avl_reading, parse_header,
 };

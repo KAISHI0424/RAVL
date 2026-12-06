@@ -82,7 +82,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 |---|---|---|---|---|---|---|
 | T031 | [auto] | S | Choose the vector type (`glam::DVec3` or `nalgebra`), add axis-convention docs and helpers | T003 | Unit tests | done (2026-12-06, `task/T031-vec3`; glam DVec3; CROSS and DOT bit-identical to the Fortran on 78 probe rows) |
 | T032 | [auto] | S | Port spacing functions (`sgutil.f`: equal, cosine, sine, −sine) | T031, T051 | Match values printed by the Fortran | done (2026-12-06, `task/T032-spacing`; SPACER and CSPACER match the Fortran probes (546 calls) to 1e-15) |
-| T033 | [auto] | S | Port the spline-building routines AVL uses (`spline.f`: SCALC, SPLIND, SEGSPL) | T051 | Tests vs Fortran values | todo |
+| T033 | [auto] | S | Port the spline-building routines AVL uses (`spline.f`: SCALC, SPLIND, SEGSPL) | T051 | Tests vs Fortran values | done (2026-12-06, `task/T033-spline-build`; SCALC, SPLIND, SEGSPL bit-identical to the Fortran on 35 probe calls) |
 | T034 | [auto] | S | NACA 4-digit camber and thickness generator | T031 | Tests vs known NACA values | todo |
 | T035 | [auto] | M | Camber-line extraction from airfoil coordinates (`airutil.f`) | T024, T064 | Matches AVL for `sd7037.dat` | todo |
 | T036 | [auto] | S | Section geometry type that keeps the full airfoil shape with thickness, not just the camber line (needed for STL later) | T035 | Unit tests | todo |

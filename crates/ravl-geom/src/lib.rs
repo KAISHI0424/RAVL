@@ -4,6 +4,7 @@ pub mod airfoil;
 pub mod assemble;
 pub mod blend;
 pub mod body;
+pub mod body_mesh;
 pub mod input;
 pub mod interp;
 pub mod loft;
@@ -18,6 +19,7 @@ pub mod span;
 pub mod spline;
 pub mod strips;
 pub mod vec;
+pub mod watertight;
 
 pub use vec::Vec3;
 

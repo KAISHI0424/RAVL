@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T205 body nodes, then T206 body length/area/volume and T207 body images (MAKEBODY, BDUPL)
+1. T206 body length/area/volume and T207 body images (MAKEBODY, BDUPL)
 2. T208 camber slope between sections, T196 Latin-1 text (S, checked against AVL), T202 shape warnings in `ravl check`
 3. T180, T181 `.run` reader (S; T181 also needs T057), then T182
 4. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
@@ -137,7 +137,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T041 | [auto] | M | Normal vectors with camber slope and incidence (ENCALC) | T039, T066 | Matches AVL to 1e-10 | todo |
 | T042 | [auto] | M | Control-surface hinge vectors and normal derivatives | T041, T021, T066 | Matches AVL for `b737` | todo |
 | T043 | [auto] | M | Body line discretization and mirroring (MAKEBODY, BDUPL) | T025, T037, T066 | Matches AVL for `bd.avl` | split (into T205–T207) |
-| T205 | [auto] | S | MAKEBODY, part 1: body nodes and radii from the thread line (`SPACER` over `NVB = Nbody + 1` points with `Bspace`, end points pinned to 0 and 1, `AKIMA` on `XBOD`/`YBOD`/`TBOD`, then the body's `SCALE` and `TRANSLATE`: `RL`, `RADL`) | T201, T032, T062 | A probe running AVL's own block on the BFILE scenario shapes and `fuseBD.dat`, with several Nbody, Bspace (equal, cosine, sine, negative), SCALE and TRANSLATE values, matches bit for bit on Linux (1e-12 elsewhere) | todo |
+| T205 | [auto] | S | MAKEBODY, part 1: body nodes and radii from the thread line (`SPACER` over `NVB = Nbody` points with `Bspace` (capped at 101 with AVL's message), end points pinned to 0 and 1, `AKIMA` on `XBOD`/`YBOD`/`TBOD`, then the body's `SCALE` and `TRANSLATE`: `RL`, `RADL`) | T201, T032, T062 | A probe running AVL's own block on the BFILE scenario shapes and `fuseBD.dat`, with several Nbody, Bspace (equal, cosine, sine, negative), SCALE and TRANSLATE values, matches bit for bit on Linux (1e-12 elsewhere) | done (2026-12-06, `task/T205-body-nodes`; bit-identical on Linux on 6 shapes x 7 layouts incl. KLMAX cap and NaN radii (probe body_nodes)) |
 | T206 | [auto] | S | MAKEBODY, part 2: a body's length, surface area and volume from its nodes and radii (`ELBDY`, `SRFBDY`, `VOLBDY`) | T205 | Equal to the probe bit for bit on Linux; equal to AVL's FB Length, Asurf and Vol (6 decimals) on every `bfile` and `brange` scenario | todo |
 | T207 | [auto] | S | BDUPL: a body's `YDUPLICATE` image (mirrored nodes, same radii, name and count as AVL gives them) | T205 | A probe of AVL's BDUPL on scenario bodies, on and off the symmetry plane, matches exactly; the image's FB row equals AVL's on the `bfile` YDUPLICATE scenarios | todo |
 | T044 | [auto] | S | Geometry comparison test across all samples | T040–T042, T205–T207, T066 | All samples match to 1e-10 | todo |

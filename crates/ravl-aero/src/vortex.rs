@@ -197,14 +197,19 @@ mod tests {
         (p - (a + t * ab)).length()
     }
 
-    /// Whether `p` is at least `d` from the bound leg (when present) and from
+    /// Distance from `p` to the nearest leg: the bound leg (when present) and
     /// both trailing legs (rays from `a` and `b` towards +x).
-    fn clear_of_legs(p: Vec3, a: Vec3, b: Vec3, bound: bool, d: f64) -> bool {
+    fn leg_distance(p: Vec3, a: Vec3, b: Vec3, bound: bool) -> f64 {
         let ray = |q: Vec3| {
             let t = (p.x - q.x).max(0.0);
             (p - (q + Vec3::new(t, 0.0, 0.0))).length()
         };
-        (!bound || segment_distance(p, a, b) >= d) && ray(a) >= d && ray(b) >= d
+        let legs = ray(a).min(ray(b));
+        if bound {
+            legs.min(segment_distance(p, a, b))
+        } else {
+            legs
+        }
     }
 
     proptest! {
@@ -248,7 +253,9 @@ mod tests {
         /// incompressible (`beta = 1`) velocity of the geometry with every x
         /// divided by `beta`, with u divided by `beta` once more. Rounding of
         /// the x differences is the only change, so the match is to 1e-13 of
-        /// the velocity for points not right on a vortex leg.
+        /// the velocity scale of one leg, 2 PI4INV / (beta d), where d >= 0.05
+        /// is the distance to the nearest leg in stretched space. (The legs'
+        /// contributions can cancel, so the net velocity is no scale.)
         #[test]
         fn mach_scaling_is_the_prandtl_glauert_stretch(
             p in point(), a in point(), b in point(), bound in any::<bool>(),
@@ -256,11 +263,12 @@ mod tests {
         ) {
             let beta = (1.0 - mach * mach).sqrt();
             let s = |q: Vec3| Vec3::new(q.x / beta, q.y, q.z);
-            prop_assume!(clear_of_legs(s(p), s(a), s(b), bound, 0.05));
+            let d = leg_distance(s(p), s(a), s(b), bound);
+            prop_assume!(d >= 0.05);
             let v = vorvelc(p, bound, a, b, beta, rc);
             let w = vorvelc(s(p), bound, s(a), s(b), 1.0, rc);
             let expect = Vec3::new(w.x / beta, w.y, w.z);
-            let tol = 1e-13 * v.abs().max_element().max(1e-300);
+            let tol = 1e-13 * 2.0 * PI4INV / (beta * d);
             prop_assert!((v - expect).abs().max_element() <= tol,
                 "beta {}: {:?} vs stretched {:?}", beta, v, expect);
         }

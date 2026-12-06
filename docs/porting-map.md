@@ -27,7 +27,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `CROSS` | subroutine | 492 | `ravl_geom::Vec3::cross` (glam) | replace | bit-identical to the Fortran (probe `cross_dot`) |
 | `DOT` | function | 501 | `ravl_geom::Vec3::dot` (glam) | replace | bit-identical to the Fortran (probe `cross_dot`) |
 | `VORVELC` | subroutine | 508 | `ravl_aero::vortex::vorvelc` | ported | Bit-identical to the probe; keeps AVL's `PI4INV = 0.079577472` |
-| `SRDVELC` | subroutine | 613 | | todo |  |
+| `SRDVELC` | subroutine | 613 | `ravl_aero::body::srdvelc` | ported | Bit-identical to the probe on all 134 rows (T139 data), NaN and infinite values included; keeps `PI4INV`; y-mirror exact, reversal and shift properties (T073) |
 
 ### `ainput.f`: Reading .avl input files
 

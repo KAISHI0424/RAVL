@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T073 SRDVELC port (probe data from T139 ready), then T074, T191 and T192 (VSRD data from T144)
+1. T074 SRDSET, then T191 and T192 VSRD (probe data from T144)
 2. T197 AFILE at its line, T194 BFILE range, T196 Latin-1 text (S, checked against AVL)
 3. T180, T181 `.run` reader (S; T181 also needs T057), then T182
 4. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
@@ -163,7 +163,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T072 | [auto] | S | Vortex-kernel probe data: VORVELC and VVOR outputs for 50+ random and edge-case segments (points on the segment, in the core, far away, Mach 0 and 0.8) | T051 | Probe files committed | done (2026-12-06, `task/T072-vortex-probes`; `vorvelc` (111 calls) and `vvor` (33 lattices) probes) |
 | T139 | [auto] | S | Body-kernel probe data: SRDVELC outputs (source and doublet velocities) for 50+ random and edge-case line segments (points on the axis, in the core, far away, Mach 0 and 0.8) | T051 | Probe file committed; reference CI reproduces it | done (2026-12-06, `task/T139-srdvelc-probe`; probe srdvelc: 134 rows (27 hand cases at Mach 0 and 0.8, 40 random pairs with the segment reversed); srdvelc_probe_data.rs checks the 0/0 cases, reversal, y-mirror and far-field source on AVL's own numbers) |
 | T144 | [auto] | S | Body-influence probe data: VSRD outputs for 20+ small body-line setups (one and two bodies, with and without y and z images, Mach 0 and 0.8) | T051 | Probe file committed; reference CI reproduces it | done (2026-12-06, `task/T144-vsrd-probe`; probe vsrd: 30 setups (2 geometries x 2 Mach x 7 symmetry pairs, plus SRCORE 0 and -0.1), 720 velocity rows; vsrd_probe_data.rs checks completeness and that the y, z and yz images add up linearly as VSRD sums them) |
-| T073 | [auto] | M | Source and doublet line velocity for bodies (`aic.f` SRDVELC) | T045 | Probe values match to 1e-12 | todo |
+| T073 | [auto] | M | Source and doublet line velocity for bodies (`aic.f` SRDVELC) | T045 | Probe values match to 1e-12 | done (2026-12-06, `task/T073-srdvelc`; `ravl_aero::srdvelc` bit-identical to AVL's SRDVELC on all 134 probe rows (1,536 finite values, 72 NaN/infinite in the same places); proptests: y-mirror exact, segment reversal 1e-12, shift invariance (3,000 cases each)) |
 | T074 | [auto] | S | Body source/doublet strength setup (SRDSET) | T073, T043 | Matches the Fortran for `bd` | todo |
 | T075 | [auto] | M | Body influence on the control points (VSRD) | T074 | Matches the Fortran for `bd` to 1e-12 | split (into T191–T192) |
 | T191 | [auto] | S | Body influence (`aic.f` VSRD), part 1: the velocity per unit freestream at control points from every source+doublet segment of every body, without images (`IYSYM = IZSYM = 0`), using the SRDVELC port | T074 | Every no-image setup in `tests/data/probes/vsrd.txt` (T144) matches to 1e-12 relative; zero-length bodies and a single node give zero | todo |

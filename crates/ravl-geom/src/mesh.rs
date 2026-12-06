@@ -20,6 +20,7 @@ use crate::Vec3;
 
 /// One lifting surface (`SURF_*` common blocks, indexed by surface `N`).
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "json", derive(serde::Serialize, serde::Deserialize))]
 pub struct Surface {
     /// Surface name from the `.avl` file (`STITLE(N)`).
     pub name: String,
@@ -55,6 +56,7 @@ pub struct Surface {
 
 /// Hinge data of one control variable on one strip.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "json", derive(serde::Serialize, serde::Deserialize))]
 pub struct StripHinge {
     /// Hinge axis used to rotate the normal vectors (`VHINGE(:,J,N)`).
     pub axis: Vec3,
@@ -67,6 +69,7 @@ pub struct StripHinge {
 
 /// One chordwise strip (`STRP_*` common blocks, indexed by strip `J`).
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "json", derive(serde::Serialize, serde::Deserialize))]
 pub struct Strip {
     /// Index of the surface that holds this strip (`LSSURF(J)`, minus 1).
     pub surface: usize,
@@ -123,6 +126,7 @@ pub struct Strip {
 /// thickness there (`VRTX_S` common block, used for `CPOML` output and kept
 /// for STL export).
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "json", derive(serde::Serialize, serde::Deserialize))]
 pub struct AftNode {
     /// x and y of the node (`XYN1(:,I)` or `XYN2(:,I)`).
     pub xy: [f64; 2],
@@ -134,6 +138,7 @@ pub struct AftNode {
 
 /// One horseshoe vortex element (`VRTX_*` common blocks, indexed by `I`).
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "json", derive(serde::Serialize, serde::Deserialize))]
 pub struct VortexElement {
     /// Left end of the bound leg (`RV1(:,I)`).
     pub left: Vec3,
@@ -179,6 +184,7 @@ pub struct VortexElement {
 
 /// One slender body (`BODY_*` common blocks, indexed by body `L`).
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "json", derive(serde::Serialize, serde::Deserialize))]
 pub struct Body {
     /// Body name from the `.avl` file (`BTITLE(L)`).
     pub name: String,
@@ -201,6 +207,7 @@ pub struct Body {
 
 /// One node of a body's source line (`RL(:,I)`, `RADL(I)`).
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "json", derive(serde::Serialize, serde::Deserialize))]
 pub struct BodyNode {
     /// Node position (`RL(:,I)`).
     pub point: Vec3,
@@ -210,6 +217,7 @@ pub struct BodyNode {
 
 /// The whole vortex-lattice mesh, laid out like AVL's global arrays.
 #[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "json", derive(serde::Serialize, serde::Deserialize))]
 pub struct Mesh {
     /// Number of control variables (`NCONTROL`).
     pub n_controls: usize,

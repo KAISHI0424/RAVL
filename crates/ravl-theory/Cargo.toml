@@ -9,11 +9,17 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+ravl-aero = { path = "../ravl-aero" }
+ravl-io = { path = "../ravl-io" }
+ravl-testdata = { path = "../ravl-testdata" }
 
 [dev-dependencies]
 proptest = { workspace = true }
-ravl-aero = { path = "../ravl-aero" }
 ravl-geom = { path = "../ravl-geom" }
 
 [lints]
 workspace = true
+
+[[bin]]
+name = "theory-plots"
+path = "src/bin/theory-plots.rs"

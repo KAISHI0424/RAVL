@@ -5,7 +5,7 @@
 !
 ! RDLINE sits in ainput.f next to INPUT, which needs most of AVL to link, so
 ! the subroutine between the BEGIN and END markers is copied verbatim from
-! ainput.f lines 1255-1288; a Rust test checks that it still matches the
+! ainput.f lines 1260-1295; a Rust test checks that it still matches the
 ! pinned source. The input is tools/probes/data/rdline_lines.txt, read into a
 ! CHARACTER*256 LINE as INPUT does.
 !

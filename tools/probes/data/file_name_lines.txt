@@ -1,0 +1,400 @@
+sd7037.dat
+  sd7037.dat  
+my foil.dat
+my  foil.dat   
+"my foil.dat"
+  "my foil.dat"  
+" my foil.dat "
+"  padded  "
+"a"
+""
+"
+"open.dat
+  "open.dat   
+pre"fix.dat"post
+before "quoted.dat" after
+"one" "two"
+"""
+""x"
+"a""b"
+"   "
+" "
+"	"
+"	foil.dat	"
+	foil.dat
+foil.dat	
+	"foil.dat"
+"foil.dat"	
+foil.dat ! comment
+foil.dat! comment
+foil.dat   !
+"my foil.dat" ! comment
+"my ! foil.dat"
+"my foil.dat ! comment
+! comment line
+# comment line
+  ! indented bang
+  !"quoted.dat"
+!"quoted.dat"
+  # indented hash
+#"quoted.dat"
+
+   
+	
+C:\airfoils\naca 0012.dat
+"C:\airfoils\naca 0012.dat"
+../airfoils/e387.dat
+'single quoted.dat'
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                                                                                                                                                                                                                                                          "ab"
+                                                                                                                                                                                                                                                             "ab"
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"y"
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ! comment
+"                                                                                                    name                                                                                                    "
+//_  e387.dat	
+'e387.dat"_    
+  !
+   naca\"
+    '"x"# _
+x""1"foil"
+1	".dat00121_-
+.dat-naca!
+_-_naca  
+1e387.dat "my x.dat"
+!_
+".dat
+	\x!#  1
+1-foil!".dat.datmy-
+0012mynaca  .dat.dat
+    x_naca"'
+-"#0012/ !1
+"-	.dat0012'my'/
+-.dat.dat
+"naca.dat!x.dat
+1 "naca_nacanaca
+0012
+\.datmyfoil _e387.dat
+#foil0012-
+e387.datx\"-""
+    e387.dat_  .dat_e387.dat/foil!.dat 
+  
+	"	##
+""
+_!"my
+foil0012x"x!
+  _\my0012	foil#
+\
+naca-
+	  _/naca  /x
+  \"  '	my
+!
+   .dat	naca"
+foil\- 
+  \"e387.dat  !	e387.datmy
+ "
+my	"naca
+    #1	
+  foil'.dat
+ #naca	naca/#naca#foil"
+-\\	
+11  
+0012"/foil
+.dat.datfoil'	
+_my
+  00121e387.dat0012"mye387.dat"
+.dat 1.dat1_  "
+ 'myxnaca
+1/x _- 
+ "!foil.dat1!_    
+/my.datx/.dat#00120012
+"0012" 
+e387.dat'""/" my 
+0012'0012
+#my!!-
+    /
+naca	.dat_1
+__"_
+1naca	nacae387.dat"-"
+nacafoil'  e387.datnaca-/
+!	\!_foil-my
+	naca""1mynaca 
+ !
+  nacafoil\"
+!/!  	  foil   
+naca""_
+    "/"-naca-.dat
+__"11x"  
+foil
+  #1naca
+/x  "1
+0012	\"".datx	1
+    !_\'  
+foil/\/
+   \_foil'.dat'!/ !
+/"\naca! 
+naca!
+""
+e387.dat0012"!
+  "	"	1  	
+"!.dat!#0012_e387.dat /
+ _0012e387.datnaca'_  xmy
+_1  
+"
+.dat# 
+/x.dat
+"
+my_'my
+naca/#
+!!/ 00120012
+my"''"x my
+ e387.dat 'e387.datx1
+1.dat0012foil"/
+  x   _x""!
+    _
+   x.dat'/\.datfoil1#\
+foil-"1
+_#foil-!
+foil1_/'e387.dat-
+ x_  \"e387.dat
+0012e387.dat--!#_	.dat
+e387.dat\-0012"foil
+.datx"!1-\"
+/\mye387.dat   
+/	my
+1-"	-e387.dat
+"my/  x"\0012
+\x"/_	
+.dat 0012"my\.dat
+'#0012my	"'#'!
+"-
+.datmy-nacafoil  ""  
+      0012
+    _-/x.dat! 	e387.dat
+  my'0012_  -
+  naca"  
+-.dat
+__1mye387.dat\
+e387.dat"/
+foil  
+foil/e387.dat"'naca
+foilfoil!foil\e387.datx_
+.datmy!.dat'-''!   
+ e387.datnaca/"
+!" 
+1!  0012foil'/x-0012
+_" \myfoil
+"naca\/#x0012e387.dat1"
+ e387.dat
+_  1
+   
+'/#x"#e387.dat\
+my""e387.dat.dat"x-
+  '/-foil0012#
+  e387.dat-foil!"
+-1"\!nacanaca.date387.dat
+.dat-'"
+  "1e387.datnaca
+.dat1#	foil  
+".date387.dat  x!"_
+mynaca"naca"/my-#my
+    #\"e387.dat1/
+# !  ' /.dat.dat_
+	"!/
+"/my
+nacae387.dat.dat
+0012!//0012"!.date387.datnaca
+_#""
+.dat'foil"\"0012x_my  
+  foilfoil#!#0012	/naca
+"/!e387.dat 
+naca	x "e387.dat-"-
+_my
+	my"e387.dat"	1
+"my
+"_  "0012/	
+/
+"  -'naca! #foil
+e387.dat"
+"my!\"
+-0012 1#"0012""
+ .dat
+/\x naca.dat    
+_naca.dat\_'e387.dat""
+xe387.dat0012"11e387.dat1' 
+  x0012"x"
+"foil0012'e387.datx0012
+0012  
+#_	-x
+0012foilnaca0012
+'#0012
+/  "x.datmy#
+"foile387.datfoil'
+x
+_my'-e387.date387.dat
+\-/
+1	    "'	"1
+!#foil!"
+_0012x
+.dat0012
+1"1.dat xmy!
+"
+my
+_foil!"\'_!
+nacaxx
+"  _""/naca   
+0012" 
+_ .dat/mye387.dat naca\
+".datnaca- ##"	
+    "'	"naca
+   ".dat foil		!\""
+	"/naca'	"     
+  naca'-"   
+!
+e387.date387.dat1"  	.dat--#
+!
+  
+\\0012-	
+	1"x-   
+.dat  "
+  "/-'my/"e387.dat/\
+\foil.date387.dat\	  my/0012   
+"naca0012"
+"	e387.dat1
+   /e387.datnaca0012\"foilmy-  
+1!".dat.dat  0012"my/
+0012  _-	/naca#"
+  foil".dat"naca""#\
+-"    e387.dat0012
+#naca!'my0012-my
+    .dat#naca
+.dat"
+foile387.dat"naca!  	my
+.dat
+ 1'
+ #.dat	"_"e387.dat
+.datfoil
+  .dat 0012".dat_my\1"
+1/0012\
+my/"e387.datnaca\#
+00120012e387.date387.dat0012'\  
+    	_"
+my	1   
+ _'1
+naca!
+''   \!"x_
+   "_  naca"  0012  #
+0012"!#"  ".dat'
+/0012
+    e387.dat#1e387.dat
+0012x	#
+-   
+  -'/foil	foil
+.dat'
+ '
+ .datx
+	e387.dat-my
+   #e387.dat-
+_"!'"
+"!-1-   
+ !e387.dat"'naca! 
+    #"		 e387.datnacafoil	
+     0012
+  "
+  	.dat'\xmy
+ _   
+.dat!  
+  .dat	#/##x1""
+    "1"_0012#foil#
+0012"'my\\//
+1# my\e387.datmy/	/
+foil.dat"  ""
+/
+"// 
+!	
+.date387.dat\"my""  	"
+\ !\  
+1
+  -foil0012/"!_
+my	
+#	
+  "'
+    \x -0012-x
+\my    
+    foil1
+foil_.dat'
+.datnaca.dat
+ _"/!/-/0012 
+/"#naca-my__  1
+ -foilx/naca
+	'  x0012foilfoil"
+_
+  x! naca.dat'
+   \  _""  foil'e387.dat'
+   _/"  #\foil
+  x_
+-
+my!naca 
+my  naca.dat
+"foil
+naca
+_
+-e387.date387.datx\_x#
+naca\/my!my\ "	
+1'/111
+  !\!x0012e387.dat! 
+\_
+    
+'my\"-e387.dat1
+x'my    
+/#my//foilfoil!-
+!'1x#	
+.dat.dat'00120012\
+ 
+__
+    \!"
+e387.dat
+    "!1#x	e387.dat
+"foil""_
+	_	"
+0012'
+\"'e387.date387.dat
+!  '1 /0012"x-
+_ .datmye387.datnacanaca"""
+/\  _x	.dat
+!\"naca""'_
+!\/"
+'1_0012x
+naca"_1"/"	".dat
+  foil"0012"foilmy
+  !"  my100120012"'"
+1e387.dat  xmymy'"
+   x  naca
+_-mynaca1!"\"   
+nacamynaca-0012.dat_"naca
+'-1"mynaca"x_\
+_
+e387.date387.dat
+naca 0012"
+ /e387.dat"#xnacanaca
+\"foil-!"#
+xmy0012naca#  
+   """""e387.dat/e387.dat0012
+x
+\
+    -\naca"0012
+1my_.dat"my'#
+"	naca	x  _"!
+.dat.datnacamy"e387.dat
+-'-!\ 
+my'  
+\naca  0012-
+!\foil"" '/  
+0012'- 
+#/e387.dat
+foil\"	\my".dat/
+#'.dat_1

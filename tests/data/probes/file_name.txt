@@ -1,0 +1,1515 @@
+# AFILE and BFILE file names from AVL 3.52 ainput.f on tools/probes/data/file_name_lines.txt
+@A 1 [sd7037.dat]
+@A 2 [sd7037.dat]
+@A 3 [my foil.dat]
+@A 4 [my  foil.dat]
+@A 5 [my foil.dat]
+@A 6 [my foil.dat]
+@A 7 [my foil.dat]
+@A 8 [padded]
+@A 9 [a]
+
+ ** Bad quotes in file name    10 ...
+ ""
+@A 10 BAD
+
+ ** Bad quotes in file name    11 ...
+ "
+@A 11 BAD
+
+ ** Bad quotes in file name    12 ...
+ "open.dat
+@A 12 BAD
+
+ ** Bad quotes in file name    13 ...
+ "open.dat
+@A 13 BAD
+@A 14 [fix.dat]
+@A 15 [quoted.dat]
+@A 16 [one]
+
+ ** Bad quotes in file name    17 ...
+ """
+@A 17 BAD
+
+ ** Bad quotes in file name    18 ...
+ ""x"
+@A 18 BAD
+@A 19 [a]
+@A 20 []
+@A 21 []
+@A 22 [	]
+@A 23 [	foil.dat	]
+@A 24 [	foil.dat]
+@A 25 [foil.dat	]
+@A 26 [foil.dat]
+@A 27 [foil.dat]
+@A 28 [foil.dat]
+@A 29 [foil.dat]
+@A 30 [foil.dat]
+@A 31 [my foil.dat]
+
+ ** Bad quotes in file name    32 ...
+ "my 
+@A 32 BAD
+
+ ** Bad quotes in file name    33 ...
+ "my foil.dat 
+@A 33 BAD
+@A 36 [! indented bang]
+@A 37 [quoted.dat]
+@A 39 [# indented hash]
+@A 43 [	]
+@A 44 [C:\airfoils\naca 0012.dat]
+@A 45 [C:\airfoils\naca 0012.dat]
+@A 46 [../airfoils/e387.dat]
+@A 47 ['single quoted.dat']
+@A 48 [xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]
+@A 49 [xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]
+@A 50 [xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]
+@A 51 [xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]
+@A 52 [xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]
+
+ ** Bad quotes in file name    53 ...
+ "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+@A 53 BAD
+@A 54 [ab]
+
+ ** Bad quotes in file name    55 ...
+ "ab
+@A 55 BAD
+
+ ** Bad quotes in file name    56 ...
+ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"y
+@A 56 BAD
+@A 57 [xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]
+@A 58 [name]
+@A 59 [//_  e387.dat	]
+
+ ** Bad quotes in file name    60 ...
+ 'e387.dat"_
+@A 60 BAD
+@A 61 [!]
+
+ ** Bad quotes in file name    62 ...
+ naca\"
+@A 62 BAD
+@A 63 [x]
+
+ ** Bad quotes in file name    64 ...
+ x""1"foil"
+@A 64 BAD
+
+ ** Bad quotes in file name    65 ...
+ 1	".dat00121_-
+@A 65 BAD
+@A 66 [.dat-naca]
+@A 67 [_-_naca]
+@A 68 [my x.dat]
+
+ ** Bad quotes in file name    70 ...
+ ".dat
+@A 70 BAD
+@A 71 [	\x]
+@A 72 [1-foil]
+@A 73 [0012mynaca  .dat.dat]
+
+ ** Bad quotes in file name    74 ...
+ x_naca"'
+@A 74 BAD
+
+ ** Bad quotes in file name    75 ...
+ -"#0012/ 
+@A 75 BAD
+
+ ** Bad quotes in file name    76 ...
+ "-	.dat0012'my'/
+@A 76 BAD
+@A 77 [-.dat.dat]
+
+ ** Bad quotes in file name    78 ...
+ "naca.dat
+@A 78 BAD
+
+ ** Bad quotes in file name    79 ...
+ 1 "naca_nacanaca
+@A 79 BAD
+@A 80 [0012]
+@A 81 [\.datmyfoil _e387.dat]
+@A 83 [-]
+@A 84 [e387.dat_  .dat_e387.dat/foil]
+
+ ** Bad quotes in file name    86 ...
+ 	"	##
+@A 86 BAD
+
+ ** Bad quotes in file name    87 ...
+ ""
+@A 87 BAD
+@A 88 [_]
+
+ ** Bad quotes in file name    89 ...
+ foil0012x"x
+@A 89 BAD
+@A 90 [_\my0012	foil#]
+@A 91 [\]
+@A 92 [naca-]
+@A 93 [	  _/naca  /x]
+
+ ** Bad quotes in file name    94 ...
+ \"  '	my
+@A 94 BAD
+
+ ** Bad quotes in file name    96 ...
+ .dat	naca"
+@A 96 BAD
+@A 97 [foil\-]
+
+ ** Bad quotes in file name    98 ...
+ \"e387.dat  
+@A 98 BAD
+
+ ** Bad quotes in file name    99 ...
+ "
+@A 99 BAD
+
+ ** Bad quotes in file name   100 ...
+ my	"naca
+@A 100 BAD
+@A 101 [#1	]
+@A 102 [foil'.dat]
+
+ ** Bad quotes in file name   103 ...
+ #naca	naca/#naca#foil"
+@A 103 BAD
+@A 104 [-\\	]
+@A 105 [11]
+
+ ** Bad quotes in file name   106 ...
+ 0012"/foil
+@A 106 BAD
+@A 107 [.dat.datfoil'	]
+@A 108 [_my]
+@A 109 [mye387.dat]
+
+ ** Bad quotes in file name   110 ...
+ .dat 1.dat1_  "
+@A 110 BAD
+@A 111 ['myxnaca]
+@A 112 [1/x _-]
+
+ ** Bad quotes in file name   113 ...
+ "
+@A 113 BAD
+@A 114 [/my.datx/.dat#00120012]
+@A 115 [0012]
+
+ ** Bad quotes in file name   116 ...
+ e387.dat'""/" my
+@A 116 BAD
+@A 117 [0012'0012]
+@A 119 [/]
+@A 120 [naca	.dat_1]
+
+ ** Bad quotes in file name   121 ...
+ __"_
+@A 121 BAD
+@A 122 [-]
+@A 123 [nacafoil'  e387.datnaca-/]
+
+ ** Bad quotes in file name   125 ...
+ 	naca""1mynaca
+@A 125 BAD
+@A 126 [!]
+
+ ** Bad quotes in file name   127 ...
+ nacafoil\"
+@A 127 BAD
+
+ ** Bad quotes in file name   129 ...
+ naca""_
+@A 129 BAD
+@A 130 [/]
+@A 131 [11x]
+@A 132 [foil]
+@A 133 [#1naca]
+
+ ** Bad quotes in file name   134 ...
+ /x  "1
+@A 134 BAD
+
+ ** Bad quotes in file name   135 ...
+ 0012	\"".datx	1
+@A 135 BAD
+@A 136 [!_\']
+@A 137 [foil/\/]
+@A 138 [\_foil'.dat']
+
+ ** Bad quotes in file name   139 ...
+ /"\naca
+@A 139 BAD
+@A 140 [naca]
+
+ ** Bad quotes in file name   141 ...
+ ""
+@A 141 BAD
+
+ ** Bad quotes in file name   142 ...
+ e387.dat0012"
+@A 142 BAD
+@A 143 [	]
+
+ ** Bad quotes in file name   144 ...
+ "
+@A 144 BAD
+@A 145 [_0012e387.datnaca'_  xmy]
+@A 146 [_1]
+
+ ** Bad quotes in file name   147 ...
+ "
+@A 147 BAD
+@A 148 [.dat#]
+@A 149 [/x.dat]
+
+ ** Bad quotes in file name   150 ...
+ "
+@A 150 BAD
+@A 151 [my_'my]
+@A 152 [naca/#]
+@A 154 ['']
+@A 155 [e387.dat 'e387.datx1]
+
+ ** Bad quotes in file name   156 ...
+ 1.dat0012foil"/
+@A 156 BAD
+
+ ** Bad quotes in file name   157 ...
+ x   _x""
+@A 157 BAD
+@A 158 [_]
+@A 159 [x.dat'/\.datfoil1#\]
+
+ ** Bad quotes in file name   160 ...
+ foil-"1
+@A 160 BAD
+@A 161 [_#foil-]
+@A 162 [foil1_/'e387.dat-]
+
+ ** Bad quotes in file name   163 ...
+ x_  \"e387.dat
+@A 163 BAD
+@A 164 [0012e387.dat--]
+
+ ** Bad quotes in file name   165 ...
+ e387.dat\-0012"foil
+@A 165 BAD
+
+ ** Bad quotes in file name   166 ...
+ .datx"
+@A 166 BAD
+@A 167 [/\mye387.dat]
+@A 168 [/	my]
+
+ ** Bad quotes in file name   169 ...
+ 1-"	-e387.dat
+@A 169 BAD
+@A 170 [my/  x]
+
+ ** Bad quotes in file name   171 ...
+ \x"/_	
+@A 171 BAD
+
+ ** Bad quotes in file name   172 ...
+ .dat 0012"my\.dat
+@A 172 BAD
+
+ ** Bad quotes in file name   173 ...
+ '#0012my	"'#'
+@A 173 BAD
+
+ ** Bad quotes in file name   174 ...
+ "-
+@A 174 BAD
+
+ ** Bad quotes in file name   175 ...
+ .datmy-nacafoil  ""
+@A 175 BAD
+@A 176 [0012]
+@A 177 [_-/x.dat]
+@A 178 [my'0012_  -]
+
+ ** Bad quotes in file name   179 ...
+ naca"
+@A 179 BAD
+@A 180 [-.dat]
+@A 181 [__1mye387.dat\]
+
+ ** Bad quotes in file name   182 ...
+ e387.dat"/
+@A 182 BAD
+@A 183 [foil]
+
+ ** Bad quotes in file name   184 ...
+ foil/e387.dat"'naca
+@A 184 BAD
+@A 185 [foilfoil]
+@A 186 [.datmy]
+
+ ** Bad quotes in file name   187 ...
+ e387.datnaca/"
+@A 187 BAD
+@A 189 [1]
+
+ ** Bad quotes in file name   190 ...
+ _" \myfoil
+@A 190 BAD
+@A 191 [naca\/#x0012e387.dat1]
+@A 192 [e387.dat]
+@A 193 [_  1]
+
+ ** Bad quotes in file name   195 ...
+ '/#x"#e387.dat\
+@A 195 BAD
+
+ ** Bad quotes in file name   196 ...
+ my""e387.dat.dat"x-
+@A 196 BAD
+@A 197 ['/-foil0012#]
+@A 198 [e387.dat-foil]
+
+ ** Bad quotes in file name   199 ...
+ -1"\
+@A 199 BAD
+
+ ** Bad quotes in file name   200 ...
+ .dat-'"
+@A 200 BAD
+
+ ** Bad quotes in file name   201 ...
+ "1e387.datnaca
+@A 201 BAD
+@A 202 [.dat1#	foil]
+
+ ** Bad quotes in file name   203 ...
+ ".date387.dat  x
+@A 203 BAD
+@A 204 [naca]
+
+ ** Bad quotes in file name   205 ...
+ #\"e387.dat1/
+@A 205 BAD
+
+ ** Bad quotes in file name   207 ...
+ 	"
+@A 207 BAD
+
+ ** Bad quotes in file name   208 ...
+ "/my
+@A 208 BAD
+@A 209 [nacae387.dat.dat]
+@A 210 [0012]
+
+ ** Bad quotes in file name   211 ...
+ _#""
+@A 211 BAD
+@A 212 [\]
+@A 213 [foilfoil#]
+
+ ** Bad quotes in file name   214 ...
+ "/
+@A 214 BAD
+@A 215 [e387.dat-]
+@A 216 [_my]
+@A 217 [e387.dat]
+
+ ** Bad quotes in file name   218 ...
+ "my
+@A 218 BAD
+@A 219 [_]
+@A 220 [/]
+
+ ** Bad quotes in file name   221 ...
+ "  -'naca
+@A 221 BAD
+
+ ** Bad quotes in file name   222 ...
+ e387.dat"
+@A 222 BAD
+
+ ** Bad quotes in file name   223 ...
+ "my
+@A 223 BAD
+@A 224 [0012]
+@A 225 [.dat]
+@A 226 [/\x naca.dat]
+
+ ** Bad quotes in file name   227 ...
+ _naca.dat\_'e387.dat""
+@A 227 BAD
+
+ ** Bad quotes in file name   228 ...
+ xe387.dat0012"11e387.dat1'
+@A 228 BAD
+@A 229 [x]
+
+ ** Bad quotes in file name   230 ...
+ "foil0012'e387.datx0012
+@A 230 BAD
+@A 231 [0012]
+@A 233 [0012foilnaca0012]
+@A 234 ['#0012]
+
+ ** Bad quotes in file name   235 ...
+ /  "x.datmy#
+@A 235 BAD
+
+ ** Bad quotes in file name   236 ...
+ "foile387.datfoil'
+@A 236 BAD
+@A 237 [x]
+@A 238 [_my'-e387.date387.dat]
+@A 239 [\-/]
+@A 240 ['	]
+@A 242 [_0012x]
+@A 243 [.dat0012]
+
+ ** Bad quotes in file name   244 ...
+ 1"1.dat xmy
+@A 244 BAD
+
+ ** Bad quotes in file name   245 ...
+ "
+@A 245 BAD
+@A 246 [my]
+@A 247 [_foil]
+@A 248 [nacaxx]
+@A 249 [_]
+
+ ** Bad quotes in file name   250 ...
+ 0012"
+@A 250 BAD
+@A 251 [_ .dat/mye387.dat naca\]
+@A 252 [.datnaca- ##]
+@A 253 ['	]
+
+ ** Bad quotes in file name   254 ...
+ ".dat foil		
+@A 254 BAD
+@A 255 [/naca'	]
+
+ ** Bad quotes in file name   256 ...
+ naca'-"
+@A 256 BAD
+
+ ** Bad quotes in file name   258 ...
+ e387.date387.dat1"  	.dat--#
+@A 258 BAD
+@A 261 [\\0012-	]
+
+ ** Bad quotes in file name   262 ...
+ 	1"x-
+@A 262 BAD
+
+ ** Bad quotes in file name   263 ...
+ .dat  "
+@A 263 BAD
+@A 264 [/-'my/]
+@A 265 [\foil.date387.dat\	  my/0012]
+@A 266 [naca0012]
+
+ ** Bad quotes in file name   267 ...
+ "	e387.dat1
+@A 267 BAD
+
+ ** Bad quotes in file name   268 ...
+ /e387.datnaca0012\"foilmy-
+@A 268 BAD
+@A 269 [1]
+
+ ** Bad quotes in file name   270 ...
+ 0012  _-	/naca#"
+@A 270 BAD
+@A 271 [.dat]
+
+ ** Bad quotes in file name   272 ...
+ -"    e387.dat0012
+@A 272 BAD
+@A 274 [.dat#naca]
+
+ ** Bad quotes in file name   275 ...
+ .dat"
+@A 275 BAD
+
+ ** Bad quotes in file name   276 ...
+ foile387.dat"naca
+@A 276 BAD
+@A 277 [.dat]
+@A 278 [1']
+@A 279 [_]
+@A 280 [.datfoil]
+@A 281 [.dat_my\1]
+@A 282 [1/0012\]
+
+ ** Bad quotes in file name   283 ...
+ my/"e387.datnaca\#
+@A 283 BAD
+@A 284 [00120012e387.date387.dat0012'\]
+
+ ** Bad quotes in file name   285 ...
+ 	_"
+@A 285 BAD
+@A 286 [my	1]
+@A 287 [_'1]
+@A 288 [naca]
+@A 289 [''   \]
+@A 290 [_  naca]
+
+ ** Bad quotes in file name   291 ...
+ 0012"
+@A 291 BAD
+@A 292 [/0012]
+@A 293 [e387.dat#1e387.dat]
+@A 294 [0012x	#]
+@A 295 [-]
+@A 296 [-'/foil	foil]
+@A 297 [.dat']
+@A 298 [']
+@A 299 [.datx]
+@A 300 [	e387.dat-my]
+@A 301 [#e387.dat-]
+
+ ** Bad quotes in file name   302 ...
+ _"
+@A 302 BAD
+
+ ** Bad quotes in file name   303 ...
+ "
+@A 303 BAD
+
+ ** Bad quotes in file name   304 ...
+ !e387.dat"'naca!
+@A 304 BAD
+
+ ** Bad quotes in file name   305 ...
+ #"		 e387.datnacafoil	
+@A 305 BAD
+@A 306 [0012]
+
+ ** Bad quotes in file name   307 ...
+ "
+@A 307 BAD
+@A 308 [	.dat'\xmy]
+@A 309 [_]
+@A 310 [.dat]
+
+ ** Bad quotes in file name   311 ...
+ .dat	#/##x1""
+@A 311 BAD
+@A 312 [1]
+
+ ** Bad quotes in file name   313 ...
+ 0012"'my\\//
+@A 313 BAD
+@A 314 [1# my\e387.datmy/	/]
+@A 315 []
+@A 316 [/]
+
+ ** Bad quotes in file name   317 ...
+ "//
+@A 317 BAD
+@A 319 [my]
+@A 320 [\]
+@A 321 [1]
+
+ ** Bad quotes in file name   322 ...
+ -foil0012/"
+@A 322 BAD
+@A 323 [my	]
+
+ ** Bad quotes in file name   325 ...
+ "'
+@A 325 BAD
+@A 326 [\x -0012-x]
+@A 327 [\my]
+@A 328 [foil1]
+@A 329 [foil_.dat']
+@A 330 [.datnaca.dat]
+
+ ** Bad quotes in file name   331 ...
+ _"/
+@A 331 BAD
+
+ ** Bad quotes in file name   332 ...
+ /"#naca-my__  1
+@A 332 BAD
+@A 333 [-foilx/naca]
+
+ ** Bad quotes in file name   334 ...
+ 	'  x0012foilfoil"
+@A 334 BAD
+@A 335 [_]
+@A 336 [x]
+
+ ** Bad quotes in file name   337 ...
+ \  _""  foil'e387.dat'
+@A 337 BAD
+
+ ** Bad quotes in file name   338 ...
+ _/"  #\foil
+@A 338 BAD
+@A 339 [x_]
+@A 340 [-]
+@A 341 [my]
+@A 342 [my  naca.dat]
+
+ ** Bad quotes in file name   343 ...
+ "foil
+@A 343 BAD
+@A 344 [naca]
+@A 345 [_]
+@A 346 [-e387.date387.datx\_x#]
+@A 347 [naca\/my]
+@A 348 [1'/111]
+@A 349 [!\!x0012e387.dat!]
+@A 350 [\_]
+
+ ** Bad quotes in file name   352 ...
+ 'my\"-e387.dat1
+@A 352 BAD
+@A 353 [x'my]
+@A 354 [/#my//foilfoil]
+@A 356 [.dat.dat'00120012\]
+@A 358 [__]
+@A 359 [\]
+@A 360 [e387.dat]
+
+ ** Bad quotes in file name   361 ...
+ "
+@A 361 BAD
+@A 362 [foil]
+
+ ** Bad quotes in file name   363 ...
+ 	_	"
+@A 363 BAD
+@A 364 [0012']
+
+ ** Bad quotes in file name   365 ...
+ \"'e387.date387.dat
+@A 365 BAD
+
+ ** Bad quotes in file name   367 ...
+ _ .datmye387.datnacanaca"""
+@A 367 BAD
+@A 368 [/\  _x	.dat]
+@A 371 ['1_0012x]
+@A 372 [_1]
+@A 373 [0012]
+@A 374 [my100120012]
+
+ ** Bad quotes in file name   375 ...
+ 1e387.dat  xmymy'"
+@A 375 BAD
+@A 376 [x  naca]
+@A 377 [_-mynaca1]
+
+ ** Bad quotes in file name   378 ...
+ nacamynaca-0012.dat_"naca
+@A 378 BAD
+@A 379 [mynaca]
+@A 380 [_]
+@A 381 [e387.date387.dat]
+
+ ** Bad quotes in file name   382 ...
+ naca 0012"
+@A 382 BAD
+
+ ** Bad quotes in file name   383 ...
+ /e387.dat"#xnacanaca
+@A 383 BAD
+
+ ** Bad quotes in file name   384 ...
+ \"foil-
+@A 384 BAD
+@A 385 [xmy0012naca#]
+
+ ** Bad quotes in file name   386 ...
+ """""e387.dat/e387.dat0012
+@A 386 BAD
+@A 387 [x]
+@A 388 [\]
+
+ ** Bad quotes in file name   389 ...
+ -\naca"0012
+@A 389 BAD
+
+ ** Bad quotes in file name   390 ...
+ 1my_.dat"my'#
+@A 390 BAD
+@A 391 [	naca	x  _]
+
+ ** Bad quotes in file name   392 ...
+ .dat.datnacamy"e387.dat
+@A 392 BAD
+@A 393 [-'-]
+@A 394 [my']
+@A 395 [\naca  0012-]
+@A 397 [0012'-]
+@A 399 [	\my]
+@A EOF 400
+@B 1 [sd7037.dat]
+@B 2 [sd7037.dat]
+@B 3 [my foil.dat]
+@B 4 [my  foil.dat]
+@B 5 [my foil.dat]
+@B 6 [my foil.dat]
+@B 7 [my foil.dat]
+@B 8 [padded]
+@B 9 [a]
+
+ ** Bad quotes in file name    10 ...
+ ""
+@B 10 BAD
+
+ ** Bad quotes in file name    11 ...
+ "
+@B 11 BAD
+
+ ** Bad quotes in file name    12 ...
+ "open.dat
+@B 12 BAD
+
+ ** Bad quotes in file name    13 ...
+ "open.dat
+@B 13 BAD
+@B 14 [fix.dat]
+@B 15 [quoted.dat]
+@B 16 [one]
+
+ ** Bad quotes in file name    17 ...
+ """
+@B 17 BAD
+
+ ** Bad quotes in file name    18 ...
+ ""x"
+@B 18 BAD
+@B 19 [a]
+@B 20 []
+@B 21 []
+@B 22 [	]
+@B 23 [	foil.dat	]
+@B 24 [	foil.dat]
+@B 25 [foil.dat	]
+@B 26 [foil.dat]
+@B 27 [foil.dat]
+@B 28 [foil.dat]
+@B 29 [foil.dat]
+@B 30 [foil.dat]
+@B 31 [my foil.dat]
+
+ ** Bad quotes in file name    32 ...
+ "my 
+@B 32 BAD
+
+ ** Bad quotes in file name    33 ...
+ "my foil.dat 
+@B 33 BAD
+@B 36 [! indented bang]
+@B 37 [quoted.dat]
+@B 39 [# indented hash]
+@B 43 [	]
+@B 44 [C:\airfoils\naca 0012.dat]
+@B 45 [C:\airfoils\naca 0012.dat]
+@B 46 [../airfoils/e387.dat]
+@B 47 ['single quoted.dat']
+@B 48 [xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]
+@B 49 [xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]
+@B 50 [xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]
+@B 51 [xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]
+@B 52 [xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]
+
+ ** Bad quotes in file name    53 ...
+ "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+@B 53 BAD
+@B 54 [ab]
+
+ ** Bad quotes in file name    55 ...
+ "ab
+@B 55 BAD
+
+ ** Bad quotes in file name    56 ...
+ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"y
+@B 56 BAD
+@B 57 [xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]
+@B 58 [name]
+@B 59 [//_  e387.dat	]
+
+ ** Bad quotes in file name    60 ...
+ 'e387.dat"_
+@B 60 BAD
+@B 61 [!]
+
+ ** Bad quotes in file name    62 ...
+ naca\"
+@B 62 BAD
+@B 63 [x]
+
+ ** Bad quotes in file name    64 ...
+ x""1"foil"
+@B 64 BAD
+
+ ** Bad quotes in file name    65 ...
+ 1	".dat00121_-
+@B 65 BAD
+@B 66 [.dat-naca]
+@B 67 [_-_naca]
+@B 68 [my x.dat]
+
+ ** Bad quotes in file name    70 ...
+ ".dat
+@B 70 BAD
+@B 71 [	\x]
+@B 72 [1-foil]
+@B 73 [0012mynaca  .dat.dat]
+
+ ** Bad quotes in file name    74 ...
+ x_naca"'
+@B 74 BAD
+
+ ** Bad quotes in file name    75 ...
+ -"#0012/ 
+@B 75 BAD
+
+ ** Bad quotes in file name    76 ...
+ "-	.dat0012'my'/
+@B 76 BAD
+@B 77 [-.dat.dat]
+
+ ** Bad quotes in file name    78 ...
+ "naca.dat
+@B 78 BAD
+
+ ** Bad quotes in file name    79 ...
+ 1 "naca_nacanaca
+@B 79 BAD
+@B 80 [0012]
+@B 81 [\.datmyfoil _e387.dat]
+@B 83 [-]
+@B 84 [e387.dat_  .dat_e387.dat/foil]
+
+ ** Bad quotes in file name    86 ...
+ 	"	##
+@B 86 BAD
+
+ ** Bad quotes in file name    87 ...
+ ""
+@B 87 BAD
+@B 88 [_]
+
+ ** Bad quotes in file name    89 ...
+ foil0012x"x
+@B 89 BAD
+@B 90 [_\my0012	foil#]
+@B 91 [\]
+@B 92 [naca-]
+@B 93 [	  _/naca  /x]
+
+ ** Bad quotes in file name    94 ...
+ \"  '	my
+@B 94 BAD
+
+ ** Bad quotes in file name    96 ...
+ .dat	naca"
+@B 96 BAD
+@B 97 [foil\-]
+
+ ** Bad quotes in file name    98 ...
+ \"e387.dat  
+@B 98 BAD
+
+ ** Bad quotes in file name    99 ...
+ "
+@B 99 BAD
+
+ ** Bad quotes in file name   100 ...
+ my	"naca
+@B 100 BAD
+@B 101 [#1	]
+@B 102 [foil'.dat]
+
+ ** Bad quotes in file name   103 ...
+ #naca	naca/#naca#foil"
+@B 103 BAD
+@B 104 [-\\	]
+@B 105 [11]
+
+ ** Bad quotes in file name   106 ...
+ 0012"/foil
+@B 106 BAD
+@B 107 [.dat.datfoil'	]
+@B 108 [_my]
+@B 109 [mye387.dat]
+
+ ** Bad quotes in file name   110 ...
+ .dat 1.dat1_  "
+@B 110 BAD
+@B 111 ['myxnaca]
+@B 112 [1/x _-]
+
+ ** Bad quotes in file name   113 ...
+ "
+@B 113 BAD
+@B 114 [/my.datx/.dat#00120012]
+@B 115 [0012]
+
+ ** Bad quotes in file name   116 ...
+ e387.dat'""/" my
+@B 116 BAD
+@B 117 [0012'0012]
+@B 119 [/]
+@B 120 [naca	.dat_1]
+
+ ** Bad quotes in file name   121 ...
+ __"_
+@B 121 BAD
+@B 122 [-]
+@B 123 [nacafoil'  e387.datnaca-/]
+
+ ** Bad quotes in file name   125 ...
+ 	naca""1mynaca
+@B 125 BAD
+@B 126 [!]
+
+ ** Bad quotes in file name   127 ...
+ nacafoil\"
+@B 127 BAD
+
+ ** Bad quotes in file name   129 ...
+ naca""_
+@B 129 BAD
+@B 130 [/]
+@B 131 [11x]
+@B 132 [foil]
+@B 133 [#1naca]
+
+ ** Bad quotes in file name   134 ...
+ /x  "1
+@B 134 BAD
+
+ ** Bad quotes in file name   135 ...
+ 0012	\"".datx	1
+@B 135 BAD
+@B 136 [!_\']
+@B 137 [foil/\/]
+@B 138 [\_foil'.dat']
+
+ ** Bad quotes in file name   139 ...
+ /"\naca
+@B 139 BAD
+@B 140 [naca]
+
+ ** Bad quotes in file name   141 ...
+ ""
+@B 141 BAD
+
+ ** Bad quotes in file name   142 ...
+ e387.dat0012"
+@B 142 BAD
+@B 143 [	]
+
+ ** Bad quotes in file name   144 ...
+ "
+@B 144 BAD
+@B 145 [_0012e387.datnaca'_  xmy]
+@B 146 [_1]
+
+ ** Bad quotes in file name   147 ...
+ "
+@B 147 BAD
+@B 148 [.dat#]
+@B 149 [/x.dat]
+
+ ** Bad quotes in file name   150 ...
+ "
+@B 150 BAD
+@B 151 [my_'my]
+@B 152 [naca/#]
+@B 154 ['']
+@B 155 [e387.dat 'e387.datx1]
+
+ ** Bad quotes in file name   156 ...
+ 1.dat0012foil"/
+@B 156 BAD
+
+ ** Bad quotes in file name   157 ...
+ x   _x""
+@B 157 BAD
+@B 158 [_]
+@B 159 [x.dat'/\.datfoil1#\]
+
+ ** Bad quotes in file name   160 ...
+ foil-"1
+@B 160 BAD
+@B 161 [_#foil-]
+@B 162 [foil1_/'e387.dat-]
+
+ ** Bad quotes in file name   163 ...
+ x_  \"e387.dat
+@B 163 BAD
+@B 164 [0012e387.dat--]
+
+ ** Bad quotes in file name   165 ...
+ e387.dat\-0012"foil
+@B 165 BAD
+
+ ** Bad quotes in file name   166 ...
+ .datx"
+@B 166 BAD
+@B 167 [/\mye387.dat]
+@B 168 [/	my]
+
+ ** Bad quotes in file name   169 ...
+ 1-"	-e387.dat
+@B 169 BAD
+@B 170 [my/  x]
+
+ ** Bad quotes in file name   171 ...
+ \x"/_	
+@B 171 BAD
+
+ ** Bad quotes in file name   172 ...
+ .dat 0012"my\.dat
+@B 172 BAD
+
+ ** Bad quotes in file name   173 ...
+ '#0012my	"'#'
+@B 173 BAD
+
+ ** Bad quotes in file name   174 ...
+ "-
+@B 174 BAD
+
+ ** Bad quotes in file name   175 ...
+ .datmy-nacafoil  ""
+@B 175 BAD
+@B 176 [0012]
+@B 177 [_-/x.dat]
+@B 178 [my'0012_  -]
+
+ ** Bad quotes in file name   179 ...
+ naca"
+@B 179 BAD
+@B 180 [-.dat]
+@B 181 [__1mye387.dat\]
+
+ ** Bad quotes in file name   182 ...
+ e387.dat"/
+@B 182 BAD
+@B 183 [foil]
+
+ ** Bad quotes in file name   184 ...
+ foil/e387.dat"'naca
+@B 184 BAD
+@B 185 [foilfoil]
+@B 186 [.datmy]
+
+ ** Bad quotes in file name   187 ...
+ e387.datnaca/"
+@B 187 BAD
+@B 189 [1]
+
+ ** Bad quotes in file name   190 ...
+ _" \myfoil
+@B 190 BAD
+@B 191 [naca\/#x0012e387.dat1]
+@B 192 [e387.dat]
+@B 193 [_  1]
+
+ ** Bad quotes in file name   195 ...
+ '/#x"#e387.dat\
+@B 195 BAD
+
+ ** Bad quotes in file name   196 ...
+ my""e387.dat.dat"x-
+@B 196 BAD
+@B 197 ['/-foil0012#]
+@B 198 [e387.dat-foil]
+
+ ** Bad quotes in file name   199 ...
+ -1"\
+@B 199 BAD
+
+ ** Bad quotes in file name   200 ...
+ .dat-'"
+@B 200 BAD
+
+ ** Bad quotes in file name   201 ...
+ "1e387.datnaca
+@B 201 BAD
+@B 202 [.dat1#	foil]
+
+ ** Bad quotes in file name   203 ...
+ ".date387.dat  x
+@B 203 BAD
+@B 204 [naca]
+
+ ** Bad quotes in file name   205 ...
+ #\"e387.dat1/
+@B 205 BAD
+
+ ** Bad quotes in file name   207 ...
+ 	"
+@B 207 BAD
+
+ ** Bad quotes in file name   208 ...
+ "/my
+@B 208 BAD
+@B 209 [nacae387.dat.dat]
+@B 210 [0012]
+
+ ** Bad quotes in file name   211 ...
+ _#""
+@B 211 BAD
+@B 212 [\]
+@B 213 [foilfoil#]
+
+ ** Bad quotes in file name   214 ...
+ "/
+@B 214 BAD
+@B 215 [e387.dat-]
+@B 216 [_my]
+@B 217 [e387.dat]
+
+ ** Bad quotes in file name   218 ...
+ "my
+@B 218 BAD
+@B 219 [_]
+@B 220 [/]
+
+ ** Bad quotes in file name   221 ...
+ "  -'naca
+@B 221 BAD
+
+ ** Bad quotes in file name   222 ...
+ e387.dat"
+@B 222 BAD
+
+ ** Bad quotes in file name   223 ...
+ "my
+@B 223 BAD
+@B 224 [0012]
+@B 225 [.dat]
+@B 226 [/\x naca.dat]
+
+ ** Bad quotes in file name   227 ...
+ _naca.dat\_'e387.dat""
+@B 227 BAD
+
+ ** Bad quotes in file name   228 ...
+ xe387.dat0012"11e387.dat1'
+@B 228 BAD
+@B 229 [x]
+
+ ** Bad quotes in file name   230 ...
+ "foil0012'e387.datx0012
+@B 230 BAD
+@B 231 [0012]
+@B 233 [0012foilnaca0012]
+@B 234 ['#0012]
+
+ ** Bad quotes in file name   235 ...
+ /  "x.datmy#
+@B 235 BAD
+
+ ** Bad quotes in file name   236 ...
+ "foile387.datfoil'
+@B 236 BAD
+@B 237 [x]
+@B 238 [_my'-e387.date387.dat]
+@B 239 [\-/]
+@B 240 ['	]
+@B 242 [_0012x]
+@B 243 [.dat0012]
+
+ ** Bad quotes in file name   244 ...
+ 1"1.dat xmy
+@B 244 BAD
+
+ ** Bad quotes in file name   245 ...
+ "
+@B 245 BAD
+@B 246 [my]
+@B 247 [_foil]
+@B 248 [nacaxx]
+@B 249 [_]
+
+ ** Bad quotes in file name   250 ...
+ 0012"
+@B 250 BAD
+@B 251 [_ .dat/mye387.dat naca\]
+@B 252 [.datnaca- ##]
+@B 253 ['	]
+
+ ** Bad quotes in file name   254 ...
+ ".dat foil		
+@B 254 BAD
+@B 255 [/naca'	]
+
+ ** Bad quotes in file name   256 ...
+ naca'-"
+@B 256 BAD
+
+ ** Bad quotes in file name   258 ...
+ e387.date387.dat1"  	.dat--#
+@B 258 BAD
+@B 261 [\\0012-	]
+
+ ** Bad quotes in file name   262 ...
+ 	1"x-
+@B 262 BAD
+
+ ** Bad quotes in file name   263 ...
+ .dat  "
+@B 263 BAD
+@B 264 [/-'my/]
+@B 265 [\foil.date387.dat\	  my/0012]
+@B 266 [naca0012]
+
+ ** Bad quotes in file name   267 ...
+ "	e387.dat1
+@B 267 BAD
+
+ ** Bad quotes in file name   268 ...
+ /e387.datnaca0012\"foilmy-
+@B 268 BAD
+@B 269 [1]
+
+ ** Bad quotes in file name   270 ...
+ 0012  _-	/naca#"
+@B 270 BAD
+@B 271 [.dat]
+
+ ** Bad quotes in file name   272 ...
+ -"    e387.dat0012
+@B 272 BAD
+@B 274 [.dat#naca]
+
+ ** Bad quotes in file name   275 ...
+ .dat"
+@B 275 BAD
+
+ ** Bad quotes in file name   276 ...
+ foile387.dat"naca
+@B 276 BAD
+@B 277 [.dat]
+@B 278 [1']
+@B 279 [_]
+@B 280 [.datfoil]
+@B 281 [.dat_my\1]
+@B 282 [1/0012\]
+
+ ** Bad quotes in file name   283 ...
+ my/"e387.datnaca\#
+@B 283 BAD
+@B 284 [00120012e387.date387.dat0012'\]
+
+ ** Bad quotes in file name   285 ...
+ 	_"
+@B 285 BAD
+@B 286 [my	1]
+@B 287 [_'1]
+@B 288 [naca]
+@B 289 [''   \]
+@B 290 [_  naca]
+
+ ** Bad quotes in file name   291 ...
+ 0012"
+@B 291 BAD
+@B 292 [/0012]
+@B 293 [e387.dat#1e387.dat]
+@B 294 [0012x	#]
+@B 295 [-]
+@B 296 [-'/foil	foil]
+@B 297 [.dat']
+@B 298 [']
+@B 299 [.datx]
+@B 300 [	e387.dat-my]
+@B 301 [#e387.dat-]
+
+ ** Bad quotes in file name   302 ...
+ _"
+@B 302 BAD
+
+ ** Bad quotes in file name   303 ...
+ "
+@B 303 BAD
+
+ ** Bad quotes in file name   304 ...
+ !e387.dat"'naca!
+@B 304 BAD
+
+ ** Bad quotes in file name   305 ...
+ #"		 e387.datnacafoil	
+@B 305 BAD
+@B 306 [0012]
+
+ ** Bad quotes in file name   307 ...
+ "
+@B 307 BAD
+@B 308 [	.dat'\xmy]
+@B 309 [_]
+@B 310 [.dat]
+
+ ** Bad quotes in file name   311 ...
+ .dat	#/##x1""
+@B 311 BAD
+@B 312 [1]
+
+ ** Bad quotes in file name   313 ...
+ 0012"'my\\//
+@B 313 BAD
+@B 314 [1# my\e387.datmy/	/]
+@B 315 []
+@B 316 [/]
+
+ ** Bad quotes in file name   317 ...
+ "//
+@B 317 BAD
+@B 319 [my]
+@B 320 [\]
+@B 321 [1]
+
+ ** Bad quotes in file name   322 ...
+ -foil0012/"
+@B 322 BAD
+@B 323 [my	]
+
+ ** Bad quotes in file name   325 ...
+ "'
+@B 325 BAD
+@B 326 [\x -0012-x]
+@B 327 [\my]
+@B 328 [foil1]
+@B 329 [foil_.dat']
+@B 330 [.datnaca.dat]
+
+ ** Bad quotes in file name   331 ...
+ _"/
+@B 331 BAD
+
+ ** Bad quotes in file name   332 ...
+ /"#naca-my__  1
+@B 332 BAD
+@B 333 [-foilx/naca]
+
+ ** Bad quotes in file name   334 ...
+ 	'  x0012foilfoil"
+@B 334 BAD
+@B 335 [_]
+@B 336 [x]
+
+ ** Bad quotes in file name   337 ...
+ \  _""  foil'e387.dat'
+@B 337 BAD
+
+ ** Bad quotes in file name   338 ...
+ _/"  #\foil
+@B 338 BAD
+@B 339 [x_]
+@B 340 [-]
+@B 341 [my]
+@B 342 [my  naca.dat]
+
+ ** Bad quotes in file name   343 ...
+ "foil
+@B 343 BAD
+@B 344 [naca]
+@B 345 [_]
+@B 346 [-e387.date387.datx\_x#]
+@B 347 [naca\/my]
+@B 348 [1'/111]
+@B 349 [!\!x0012e387.dat!]
+@B 350 [\_]
+
+ ** Bad quotes in file name   352 ...
+ 'my\"-e387.dat1
+@B 352 BAD
+@B 353 [x'my]
+@B 354 [/#my//foilfoil]
+@B 356 [.dat.dat'00120012\]
+@B 358 [__]
+@B 359 [\]
+@B 360 [e387.dat]
+
+ ** Bad quotes in file name   361 ...
+ "
+@B 361 BAD
+@B 362 [foil]
+
+ ** Bad quotes in file name   363 ...
+ 	_	"
+@B 363 BAD
+@B 364 [0012']
+
+ ** Bad quotes in file name   365 ...
+ \"'e387.date387.dat
+@B 365 BAD
+
+ ** Bad quotes in file name   367 ...
+ _ .datmye387.datnacanaca"""
+@B 367 BAD
+@B 368 [/\  _x	.dat]
+@B 371 ['1_0012x]
+@B 372 [_1]
+@B 373 [0012]
+@B 374 [my100120012]
+
+ ** Bad quotes in file name   375 ...
+ 1e387.dat  xmymy'"
+@B 375 BAD
+@B 376 [x  naca]
+@B 377 [_-mynaca1]
+
+ ** Bad quotes in file name   378 ...
+ nacamynaca-0012.dat_"naca
+@B 378 BAD
+@B 379 [mynaca]
+@B 380 [_]
+@B 381 [e387.date387.dat]
+
+ ** Bad quotes in file name   382 ...
+ naca 0012"
+@B 382 BAD
+
+ ** Bad quotes in file name   383 ...
+ /e387.dat"#xnacanaca
+@B 383 BAD
+
+ ** Bad quotes in file name   384 ...
+ \"foil-
+@B 384 BAD
+@B 385 [xmy0012naca#]
+
+ ** Bad quotes in file name   386 ...
+ """""e387.dat/e387.dat0012
+@B 386 BAD
+@B 387 [x]
+@B 388 [\]
+
+ ** Bad quotes in file name   389 ...
+ -\naca"0012
+@B 389 BAD
+
+ ** Bad quotes in file name   390 ...
+ 1my_.dat"my'#
+@B 390 BAD
+@B 391 [	naca	x  _]
+
+ ** Bad quotes in file name   392 ...
+ .dat.datnacamy"e387.dat
+@B 392 BAD
+@B 393 [-'-]
+@B 394 [my']
+@B 395 [\naca  0012-]
+@B 397 [0012'-]
+@B 399 [	\my]
+@B EOF 400

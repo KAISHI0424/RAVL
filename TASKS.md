@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
+1. T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
 2. T293, T294 apparent mass (S); T297 derived unit names after a split (S); T296 `ravl mass --json` (S)
 3. T256 `.run` run-case limit (S, after T182); T266 stale controls waits on forces (T090)
 4. T180 `.run` line classes (S), then T057 run-case tables (M), T181, T182
@@ -220,7 +220,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T063 | [auto] | S | Port the spline evaluation routines SEVAL, DEVAL, D2VAL, SINVRT (`spline.f`) | T033, T051 | Probe values match to 1e-13 relative | done (2026-12-06, `task/T063-spline-eval`; SEVAL, DEVAL, D2VAL, SINVRT bit-identical on 298 probe calls) |
 | T064 | [auto] | S | Port LEFIND and NORMIT (`airutil.f`) | T063 | Probe values match for every sample airfoil file | done (2026-12-06, `task/T064-lefind-normit`; LEFIND and NORMIT bit-identical on all 24 sample airfoil files) |
 | T065 | [auto] | M | Geometry reference dump: a Fortran driver loads each sample through AVL's own INPUT, MAKESURF, MAKEBODY and ENCALC and writes strip, vortex, control-point, normal and body-node arrays (17 digits) to `reference/outputs/<case>/geom.txt` | T051, T010 | Dump exists for every sample AVL can read; reference CI reproduces it | split (into T183–T185) |
-| T183 | [auto] | S | Geometry dump driver, part 1: a Fortran program in `tools/` that loads a sample through AVL's own `INPUT`, `MAKESURF` and `ENCALC` and writes the strip arrays (leading edges, chords, widths, incidences, strip-to-surface map) with 17 digits | T051, T010 | Runs on `vanilla`; output identical on a rerun; strip count equals AVL's log | todo |
+| T183 | [auto] | S | Geometry dump driver, part 1: a Fortran program in `tools/` that loads a sample through AVL's own `INPUT`, `MAKESURF` and `ENCALC` and writes the strip arrays (leading edges, chords, widths, incidences, strip-to-surface map) with 17 digits | T051, T010 | Runs on `vanilla`; output identical on a rerun; strip count equals AVL's log | done (2026-12-06, `task/T183-geom-dump-strips`; tools/geomdump; tests/data/geomdump/vanilla.txt checked by ravl-testdata geomdump test) |
 | T184 | [auto] | S | Geometry dump driver, part 2: add the vortex arrays (bound-leg ends, control points, normals, chordwise spacing, control gains) | T183 | Arrays present for `vanilla` and `b737`; vortex counts equal AVL's log | todo |
 | T185 | [auto] | S | Geometry dump driver, part 3: body-node arrays (`MAKEBODY`), and a dump `reference/outputs/<case>/geom.txt` for every sample AVL can read, reproduced by the reference CI job | T184 | Dump exists for every sample AVL reads (failures listed in the outputs README); reference CI reproduces it | todo |
 | T066 | [auto] | S | Parser for `geom.txt` in `ravl-testdata` | T185 | Unit test loads `vanilla` and `b737` | todo |

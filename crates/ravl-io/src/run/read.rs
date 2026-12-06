@@ -151,7 +151,12 @@ pub enum RunWarningKind {
 impl RunWarning {
     /// The message RAVL prints: `line N: ...`.
     pub fn text(&self) -> String {
-        let what = match &self.kind {
+        format!("line {}: {}", self.line, self.message())
+    }
+
+    /// The message without its line number (T649).
+    pub fn message(&self) -> String {
+        match &self.kind {
             RunWarningKind::Unrecognized(m) => m.clone(),
             RunWarningKind::OutOfRange(i) => format!(
                 "run case index {i} is outside 1..{NRMAX}; the lines up to the next run case are ignored"
@@ -165,8 +170,7 @@ impl RunWarning {
             RunWarningKind::PastColumn80 => {
                 "text past column 80 is ignored (AVL reads 80 columns)".to_string()
             }
-        };
-        format!("line {}: {what}", self.line)
+        }
     }
 }
 

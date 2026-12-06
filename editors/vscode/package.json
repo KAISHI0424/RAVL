@@ -61,6 +61,23 @@
         "command": "ravl.showVersion",
         "title": "RAVL: Show Version"
       }
+    ],
+    "grammars": [
+      {
+        "language": "avl",
+        "scopeName": "source.avl",
+        "path": "./syntaxes/avl.tmLanguage.json"
+      },
+      {
+        "language": "avl-mass",
+        "scopeName": "source.avl-mass",
+        "path": "./syntaxes/avl-mass.tmLanguage.json"
+      },
+      {
+        "language": "avl-run",
+        "scopeName": "source.avl-run",
+        "path": "./syntaxes/avl-run.tmLanguage.json"
+      }
     ]
   },
   "scripts": {
@@ -69,7 +86,9 @@
     "lint": "eslint src",
     "pretest": "npm run compile",
     "test": "vscode-test",
-    "package": "vsce package --out ravl.vsix"
+    "package": "vsce package --out ravl.vsix",
+    "test:grammar": "npm run compile && node --test \"out/grammar-test/**/*.test.js\"",
+    "update:grammar": "npm run compile && node -e \"process.env.RAVL_UPDATE_SNAPSHOTS='1';require('child_process').execFileSync(process.execPath,['--test','out/grammar-test/snapshots.test.js'],{stdio:'inherit'})\""
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",
@@ -80,6 +99,8 @@
     "@vscode/vsce": "^4.1.1",
     "eslint": "^10.0.0",
     "typescript": "^5.9.0",
-    "typescript-eslint": "^8.74.0"
+    "typescript-eslint": "^8.74.0",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.0.0"
   }
 }

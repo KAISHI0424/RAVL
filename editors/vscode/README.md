@@ -17,6 +17,8 @@ syntax colours, error checks and a model tree of the airplane.
 
 ```
 npm run lint
+npm run test:grammar    # colours of every AVL sample file, plus hand-written cases
+npm run update:grammar  # rewrite the colour snapshots after an intended change
 npm test        # runs the tests inside a real VS Code
 npm run package # builds ravl.vsix
 ```

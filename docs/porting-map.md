@@ -218,7 +218,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `PARNSET` | subroutine | 870 | `ravl_io::run::tables::Parameter::unit` | ported | Unit names from `UnitNames` (mass file or defaults); CG keeps AVL's literal `Lunit` (T057) |
 | `VARINI` | subroutine | 909 | | todo |  |
 | `RUNINI` | subroutine | 933 | `ravl_io::run::tables::RunCase::initial` | partial | One run case's defaults from `CaseDefaults`; the case counters (IRUN, NRUN, IRUNE, IRUNT) and the message come with the session (T057) |
-| `RUNGET` | subroutine | 1015 | | todo |  |
+| `RUNGET` | subroutine | 1015 | `ravl_io::run::lines::RunLines::next_line` | partial | Line classes, case index and title (T180); probe `runget_lines` matches on 8,858 lines. Blank index (AVL crashes) gives `IndexMissing`; a `:` in columns 1-3 reads blanks in front (AVL reads outside LINE). Name matching and values: T181, T182 |
 | `RUNSAV` | subroutine | 1148 | | todo |  |
 | `LOWRIT` | function | 1175 | | todo |  |
 | `AOCFIL` | subroutine | 1191 | | todo |  |

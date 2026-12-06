@@ -12,13 +12,15 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T034 NACA 4-digit generator (S), T067 geometry data types (S)
-2. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
-3. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
-4. T141 porting-map test, T142 probe inventory test, T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
-5. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
-6. T126 STL writer (S), then T129 watertight checker
-7. T035 GETCAM camber line (M), T028 `.run` parser (M), then T059, T089, T060, T061
+1. T150 list-directed `READ` reader (S), then T151 and T152
+2. T154 image-plane boundary conditions (S), T155 near-singular warning (S), T153 probe-input CI check (S)
+3. T034 NACA 4-digit generator (S), T067 geometry data types (S)
+4. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
+5. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
+6. T141 porting-map test, T142 probe inventory test, T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
+7. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
+8. T126 STL writer (S), then T129 watertight checker
+9. T035 GETCAM camber line (M), T028 `.run` parser (M), then T059, T089, T060, T061
 
 **Parked until Kaishi says go (2026-12-06):** the GUI tasks (Phase 7: T118, T119, T120, T121, T131, T135, T136, T137, T138) and the theory check (Phase 8b: T122, T123, T130, T133, T148, T149, wanted later). They stay in the list but are not picked until then.
 
@@ -45,6 +47,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T054 | [auto] | S | Build the docs in CI with warnings as errors (`RUSTDOCFLAGS=-D warnings cargo doc --workspace --no-deps`) | T005 | CI job green | todo |
 | T141 | [auto] | S | Porting-map consistency test: every `// Ported from AVL 3.52 <file>: <NAME>` comment in the Rust code has a `ported` row in `docs/porting-map.md` naming that Rust item, and every `ported` row points to an item that exists | T012 | Test passes; fails with the exact routine name when a comment or row is removed | todo |
 | T142 | [auto] | S | Probe inventory test: every probe in `tools/probes/src/` has a committed output in `tests/data/probes/` and every output has a probe | T051 | Test passes; fails naming the file for a missing or extra output | todo |
+| T153 | [auto] | S | Reference CI regenerates every probe input in `tools/probes/data/` from its script and fails on a difference (this task may change the reference CI workflow) | T134 | CI job green; a hand-edited input line makes it fail naming the file | todo |
 | T145 | [auto] | S | README status table (tasks done/open per roadmap phase) generated from `TASKS.md` by a small tool, with a test that fails when the README table is out of date | T003 | Test passes on the committed README; changing a task status without regenerating makes it fail with the phase named | done (2026-12-06, `task/T145-readme-status`; README status table from TASKS.md via the readme-status tool; staleness test) |
 | T128 | [auto] | S | Dependency licence and advisory check in CI with `cargo deny` (every dependency licence compatible with GPL-3.0, no known security advisories) | T005 | CI job green; `cargo deny check licenses` fails on a scratch crate that adds a GPL-incompatible dependency | todo |
 
@@ -77,6 +80,9 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T060 | [auto] | S | Case loader `ravl_io::case::load(path)`: reads the `.avl`, then `<name>.mass` and `<name>.run` beside it as AVL does, and finds AFILE/BFILE files relative to the `.avl` folder | T024, T025, T026, T028 | Unit tests with temporary folders | todo |
 | T061 | [auto] | S | Sample-wide load test: every sample loads with all its airfoil and body files (only `suprabad`, whose body file is missing for AVL too, may fail) | T060 | Test passes | todo |
 | T134 | [auto] | S | Match AVL's `GETFLT` field counting exactly (found by T052): a tab does not separate fields (AVL reads only `1` from `1<TAB>2`), a comma after a blank or another comma counts an empty field that keeps its old value (`1,,2` is 3 fields), and `/` counts as a field and ends the read (`1 2 / 3` is 4 fields with 2 values set). Where AVL stops with a runtime error (`1 ,2`), RAVL returns an error naming the column | T014, T051 | Field count and values match a `GETFLT` probe on 300+ generated lines | done (2026-12-06, `task/T134-getflt-fields`; exact port ravl_io::userio::getflt; matches AVL on all 373 probe lines with N = 0 and 3) |
+| T150 | [auto] | S | Exact list-directed `READ(LINE,*)` reader (the gfortran rules `GETFLT` uses, shared with `userio::list_read`): reads exactly n items, null values keep defaults, `/` ends the read, end of line is an error | T134 | Matches a new probe that does `READ(LINE,*)` of 1, 3 and 6 reals on all 373 GETFLT probe lines (values, ERR and END outcomes) | todo |
+| T151 | [auto] | S | Read the `.avl` header numbers (Mach; IYSYM IZSYM ZSYM; Sref Cref Bref; Xref Yref Zref; optional CDp) with the T150 reader, with AVL's error for a bad line | T150, T016 | Header of every sample unchanged; exact errors for bad, short and slash-ended header lines | todo |
+| T152 | [auto] | S | Read the single-line keyword values that AVL reads with `READ(LINE,*)` (NOWAKE-style flags excluded: `NVB BSPACE`, `YDUPL`, `COMPONENT`, `SCALE`, `TRANSLATE`, `ANGLE`, `CLAF`, `CDCL`, `DESIGN` index) with the T150 reader | T150 | Every sample parses unchanged; exact error for each keyword with a bad value line | todo |
 
 ## Phase 2: Geometry and mesh
 
@@ -115,6 +121,8 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T140 | [auto] | S | Parallel `vvor` with `rayon` (rows of points in parallel) giving bit-identical results to the serial version | T046 | Bit-identical on every VVOR probe case and on a random 500-vortex lattice | done (2026-12-06, `task/T140-parallel-vvor`; rayon over rows; bit-identical on all 33 probe lattices and a 500-vortex lattice in 7 plane setups) |
 | T143 | [auto] | S | Prandtl-Glauert factor `beta = sqrt(1 - Mach^2)` as AVL computes it (`BETM`), with an error for Mach >= 1 or negative instead of AVL's NaN | T031 | Exact for Mach 0, 0.3, 0.8, 0.999; exact error text for 1, 1.2, -0.1, NaN | done (2026-12-06, `task/T143-prandtl-glauert`; bits match gfortran for Mach 0, 0.3, 0.8, 0.999) |
 | T146 | [auto] | S | Mach scaling property of `vorvelc`: the velocity at `beta` equals the `beta = 1` velocity of the geometry with x distances divided by `beta`, with u divided by `beta` (the Prandtl-Glauert stretch AVL uses) | T045, T143 | Property test over 1,000 random segments, points and Mach 0 to 0.95, to 1e-13 relative; bit-identical where `beta` is a power of two | done (2026-12-06, `task/T146-mach-scaling`; 3 property tests (1,000 cases each): 1e-13 general, bit-identical for power-of-two beta and for a point at x = 0) |
+| T154 | [auto] | S | Image-plane boundary conditions in `vvor`: with `iysym = 1` the velocity normal to the plane y = ysym vanishes on it, with `izsym = 1` the same for z = zsym, and with -1 the tangential components vanish instead | T046 | Property tests (1,000 cases each) to 1e-13 of one leg's velocity scale, for points on the planes away from the legs | todo |
+| T155 | [auto] | S | Warn when the influence matrix is nearly singular: `Lu` gains a 1-norm condition estimate, and a solve with an estimate above 1e12 returns a warning (a RAVL addition; AVL solves silently) | T076 | Exact warning text; estimate within a factor 3 of the true condition number on 50 random and Hilbert matrices; well-conditioned AIC-like matrices give no warning | todo |
 | T047 | [auto] | S | Benchmark harness (`criterion`) for the kernels | T046 | `cargo bench` runs | done (2026-12-06, `task/T047-benchmarks`; criterion benches for vorvelc, vinfab, cdcl, vvor (serial/parallel), LU; run once by cargo test) |
 | T071 | [auto] | S | Freestream velocity and its alpha/beta derivatives (`aero.f` VINFAB) | T031, T051 | Probe values match to 1e-14; derivatives checked by finite differences | done (2026-12-06, `task/T071-vinfab`; `ravl_aero::vinfab`; 229 probe rows) |
 | T072 | [auto] | S | Vortex-kernel probe data: VORVELC and VVOR outputs for 50+ random and edge-case segments (points on the segment, in the core, far away, Mach 0 and 0.8) | T051 | Probe files committed | done (2026-12-06, `task/T072-vortex-probes`; `vorvelc` (111 calls) and `vvor` (33 lattices) probes) |
@@ -183,6 +191,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T116 | [auto] | S | `ravl modes`: eigenvalues and the mode table | T111, T108 | Snapshot test for `plane` | todo |
 | T117 | [auto] | S | Release workflow: build Windows, macOS and Linux binaries on a version tag and attach them to a GitHub Release | T005 | Workflow passes on a test tag in a dry run | todo |
 | T132 | [auto] | S | Shell completions and a man page for `ravl` (`clap_complete`, `clap_mangen`), built by a `cargo xtask`-style binary | T111 | Generated files for bash, zsh, fish and PowerShell are non-empty and list every subcommand; man page snapshot test | todo |
+| T156 | [auto] | S | `ravl --version`: RAVL version, the AVL version it ports (3.52) and the GPL-3.0 line | T111 | Exact output test | todo |
 
 ## Phase 7: GUI to v1.0
 

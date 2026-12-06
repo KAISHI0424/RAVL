@@ -51,7 +51,7 @@ fn avl_nlnode() -> BTreeMap<String, usize> {
 fn counts_are_avls_and_reach_every_limit() {
     let nlnode = avl_nlnode();
     assert_eq!(nlnode.len(), 14);
-    let (mut loaded, mut nodes_checked) = (0, 0);
+    let (mut loaded, mut nodes_checked, mut empty) = (0, 0, 0);
     let mut max = [0usize; 7];
     let mut at_limit: Vec<Vec<String>> = vec![Vec::new(); 7];
     let (mut over, mut marked) = ([0usize; 7], 0);
@@ -93,8 +93,14 @@ fn counts_are_avls_and_reach_every_limit() {
             assert_eq!(used[4], n, "{key}");
             nodes_checked += 1;
         }
-        // A body without nodes has none; every body has at least one node.
-        assert_eq!(used[3] == 0, used[4] == 0, "{key}");
+        // A file without bodies has no nodes; bodies have nodes, except
+        // those with Nbody 0 or less (T259) when nothing else gives any.
+        if used[3] == 0 {
+            assert_eq!(used[4], 0, "{key}");
+        } else if used[4] == 0 {
+            assert!(key.starts_with("empty-bodies/e0"), "{key}");
+            empty += 1;
+        }
         for (k, u) in uses.iter().enumerate() {
             if u.used > u.limit {
                 // RAVL warns, naming AVL's arrays (e.g. "500-strip arrays").
@@ -127,9 +133,11 @@ fn counts_are_avls_and_reach_every_limit() {
         }
         loaded += 1;
     }
-    // The 432 files AVL loads too and the 10 point-limits files only RAVL loads.
-    assert_eq!(loaded, 442);
+    // The 442 files AVL loads too and the 10 point-limits files only RAVL loads.
+    assert_eq!(loaded, 452);
     assert_eq!(nodes_checked, 14);
+    // e01, e04, e05, e06: bodies, and no node slot at all.
+    assert_eq!(empty, 4);
     // Over a limit AVL does not check: 21 counts in 20 files.
     assert_eq!(over, [4, 5, 5, 6, 1, 0, 0]);
     assert_eq!(marked, 21);

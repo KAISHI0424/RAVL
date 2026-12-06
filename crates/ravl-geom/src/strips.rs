@@ -334,3 +334,49 @@ pub fn surface_vortices(surface: &Surface) -> Result<Vec<Vec<Vortex>>, SpanSpaci
         .map(|(s, p)| strip_vortices(s, surface.n_chord, surface.c_space, p.claf))
         .collect())
 }
+
+/// The camber slopes at every vortex of `surface`, one list per strip in the
+/// order of [`surface_vortices`]: `[SLOPEC, SLOPEV]`, the blended section
+/// slopes ([`crate::section::blended_slope`]) at the element's control point
+/// and at its vortex. `shapes` holds the surface's section shapes in order
+/// ([`crate::section::section_shape`]).
+///
+/// # Errors
+/// AVL's stop on the spanwise spacing ([`surface_span_nodes`]).
+///
+/// # Panics
+/// If `shapes` has fewer entries than the surface has sections.
+// Ported from AVL 3.52 amake.f: MAKESURF (lines 517-528: SLOPEC, SLOPEV)
+pub fn surface_camber_slopes(
+    surface: &Surface,
+    shapes: &[crate::section::SectionShape],
+) -> Result<Vec<Vec<[f64; 2]>>, SpanSpacingStop> {
+    let nodes = surface_span_nodes(surface)?;
+    let p = Placement::of_surface(surface);
+    let secs = SectionInput::of_surface(surface);
+    let claf: Vec<f64> = surface.sections.iter().map(Section::claf_used).collect();
+    let zero = [0.0; 6];
+    let nvc = surface.n_chord.clamp(0, ravl_io::avl::CHORD_VORTEX_LIMIT) as usize;
+    let mut out = Vec::new();
+    for (isec, w) in secs.windows(2).enumerate() {
+        let iv = place_interval(&p, &w[0], &w[1]);
+        for st in interval_strips(&iv, &nodes, isec) {
+            if nvc == 0 {
+                out.push(Vec::new());
+                continue;
+            }
+            let clafc = strip_polar(&iv, &st, (claf[isec], claf[isec + 1]), (&zero, &zero)).claf;
+            let sp = crate::spacing::cspacer(nvc, surface.c_space, clafc);
+            let chords = [iv.left.chord, iv.right.chord, st.chord];
+            let slope = |x: f64| {
+                crate::section::blended_slope(&shapes[isec], &shapes[isec + 1], x, st.frac, chords)
+            };
+            out.push(
+                (0..nvc)
+                    .map(|i| [slope(sp.control[i]), slope(sp.vortex[i])])
+                    .collect(),
+            );
+        }
+    }
+    Ok(out)
+}

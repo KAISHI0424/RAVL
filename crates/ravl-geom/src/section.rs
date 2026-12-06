@@ -125,3 +125,63 @@ pub fn blended_slope(
     let [chordl, chordr, chordc] = chords;
     (1.0 - fc) * (chordl / chordc) * slopel + fc * (chordr / chordc) * sloper
 }
+
+impl SectionShape {
+    /// AVL's zero-camber airfoil for an `AFILE` it can't read ("Airfoil
+    /// file not found ... Using default zero-camber airfoil"): 50 equally
+    /// spaced stations with zero slope, thickness and outline points.
+    // Ported from AVL 3.52 ainput.f: INPUT (AFILE: IF(NBL.EQ.0) ... zero-camber airfoil)
+    pub fn zero_camber() -> Self {
+        let n = crate::airfoil::AIRFOIL_STATIONS;
+        let zeros = vec![0.0; n];
+        SectionShape {
+            kind: SectionKind::Flat,
+            x: (0..n).map(|i| i as f64 / (n - 1) as f64).collect(),
+            slope: zeros.clone(),
+            thickness: zeros.clone(),
+            x_lower: zeros.clone(),
+            z_lower: zeros.clone(),
+            x_upper: zeros.clone(),
+            z_upper: zeros,
+        }
+    }
+}
+
+/// The shape AVL builds for `section` of a file in folder `dir`: its last
+/// `NACA`, `AIRFOIL` or `AFILE` (with its x/c range), or AVL's flat section
+/// without one. An `AFILE` that can't be read, or has no points, gives
+/// [`SectionShape::zero_camber`], as in AVL.
+///
+/// # Errors
+/// [`crate::airfoil::section_airfoil`]'s, for coordinates AVL can't take a
+/// camber line from (files [`crate::input::load_avl_bytes`] refuses).
+// Ported from AVL 3.52 ainput.f: INPUT (SECTION defaults; keywords NACA, AIRFOIL, AFILE)
+pub fn section_shape(
+    section: &ravl_io::avl::Section,
+    dir: &std::path::Path,
+) -> Result<SectionShape, crate::spline::SplineError> {
+    use ravl_io::avl::Airfoil;
+    let Some(spec) = &section.airfoil else {
+        return Ok(SectionShape::flat());
+    };
+    let range = spec.x_range_used();
+    let from_points = |p: &[[f64; 2]]| {
+        let (x, y): (Vec<f64>, Vec<f64>) = p.iter().map(|q| (q[0], q[1])).unzip();
+        crate::airfoil::section_airfoil(&x, &y, range).map(SectionShape::from)
+    };
+    match &spec.shape {
+        Airfoil::Naca(d) => Ok(crate::naca::naca4(*d, range).into()),
+        Airfoil::Coordinates(p) => from_points(p),
+        Airfoil::File(name) => {
+            let points = ravl_io::text::read_text(&dir.join(name))
+                .ok()
+                .and_then(|t| ravl_io::coords::read_coordinates(&t).ok())
+                .map(|c| c.points)
+                .filter(|p| !p.is_empty());
+            match points {
+                Some(p) => from_points(&p),
+                None => Ok(SectionShape::zero_camber()),
+            }
+        }
+    }
+}

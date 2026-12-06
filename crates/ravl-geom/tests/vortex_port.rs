@@ -13,8 +13,12 @@
 //! images are T252's. Every value must match: bit for bit on Linux (CSPACER
 //! uses libm's cos and sin), 1e-10 relative to the surface's size
 //! elsewhere; the counts and first-vortex indices exactly.
+//!
+//! T245 adds the camber slopes `SLOPEC` and `SLOPEV` (the W line), with the
+//! 11 `afile` scenario files for sections read from airfoil files.
 
-use ravl_geom::strips::{surface_strip_polars, surface_vortices};
+use ravl_geom::section::section_shape;
+use ravl_geom::strips::{surface_camber_slopes, surface_strip_polars, surface_vortices};
 use ravl_io::avl::parse_avl_in;
 use ravl_testdata::{probe_text, workspace_root};
 
@@ -35,8 +39,8 @@ struct FileRun {
     surfs: Vec<Surf>,
     /// Strip j -> (IJFRST, NVSTRP), if printed.
     strips: std::collections::BTreeMap<usize, (usize, usize)>,
-    /// Vortex i -> 15 positions then DXV, CHORDV.
-    vortices: std::collections::BTreeMap<usize, [f64; 17]>,
+    /// Vortex i -> 15 positions then DXV, CHORDV, SLOPEC, SLOPEV.
+    vortices: std::collections::BTreeMap<usize, [f64; 19]>,
 }
 
 fn num(s: &str) -> f64 {
@@ -81,7 +85,7 @@ fn runs() -> (usize, Vec<FileRun>) {
             }
             Some(&"V") => {
                 let r = out.last_mut().unwrap();
-                let mut v = [0.0; 17];
+                let mut v = [0.0; 19];
                 for (k, s) in f[2..17].iter().enumerate() {
                     v[k] = num(s);
                 }
@@ -93,8 +97,10 @@ fn runs() -> (usize, Vec<FileRun>) {
             Some(&"W") => {
                 let r = out.last_mut().unwrap();
                 let v = r.vortices.get_mut(&f[1].parse().unwrap()).unwrap();
-                v[15] = num(f[2]);
-                v[16] = num(f[3]);
+                assert_eq!(f.len(), 6, "{line}");
+                for k in 0..4 {
+                    v[15 + k] = num(f[2 + k]);
+                }
             }
             _ => {}
         }
@@ -110,6 +116,10 @@ fn same(a: f64, b: f64, tol: f64) -> bool {
     }
 }
 
+/// Surfaces from the files that the probe printed (55 samples, the
+/// scenario files and the 11 `afile` files).
+const SURFACES: usize = 161;
+
 const NAMES: [&str; 17] = [
     "RV1x", "RV1y", "RV1z", "RV2x", "RV2y", "RV2z", "RVx", "RVy", "RVz", "RCx", "RCy", "RCz",
     "RSx", "RSy", "RSz", "DXV", "CHORDV",
@@ -118,7 +128,7 @@ const NAMES: [&str; 17] = [
 #[test]
 fn every_sample_vortex_matches_avl() {
     let (tried, runs) = runs();
-    assert_eq!((tried, runs.len()), (97, 84));
+    assert_eq!((tried, runs.len()), (108, 95));
     let (mut compared, mut surfaces, mut strips_seen, mut with_claf) = (0, 0, 0, 0);
     for r in &runs {
         let dir = match r.label.as_str() {
@@ -170,7 +180,7 @@ fn every_sample_vortex_matches_avl() {
                         v.rv1.x, v.rv1.y, v.rv1.z, v.rv2.x, v.rv2.y, v.rv2.z, v.rv.x, v.rv.y,
                         v.rv.z, v.rc.x, v.rc.y, v.rc.z, v.rs.x, v.rs.y, v.rs.z, v.dxv, v.chordv,
                     ];
-                    for (n, (a, b)) in g.iter().zip(w).enumerate() {
+                    for (n, (a, b)) in g.iter().zip(&w[..17]).enumerate() {
                         assert!(
                             same(*a, *b, 1e-10 * size),
                             "{what}: strip {j} vortex {} {} {a:e} vs AVL {b:e}",
@@ -197,10 +207,76 @@ fn every_sample_vortex_matches_avl() {
         })
         .sum();
     assert_eq!(compared, printed_real * 17);
-    assert_eq!(surfaces, 150);
+    assert_eq!(surfaces, SURFACES);
     assert!(strips_seen > 1000, "{strips_seen}");
     // Strips whose CLAFC is not 1 move the control points: they are there.
     assert!(with_claf > 100, "{with_claf}");
+}
+
+/// T245: the camber slopes `SLOPEC` and `SLOPEV` at every printed vortex
+/// of every surface from a file (NACA, AIRFOIL, AFILE (found, missing,
+/// short, unreadable) and flat sections), from `surface_camber_slopes` with
+/// the section shapes of `section_shape`.
+#[test]
+fn every_sample_camber_slope_matches_avl() {
+    let (_, runs) = runs();
+    let (mut compared, mut nonzero, mut afile) = (0, 0, 0);
+    for r in &runs {
+        let dir = match r.label.as_str() {
+            "runs" => workspace_root().join("reference/avl-3.52/runs"),
+            l => workspace_root().join("tests/data/avl-quirks").join(l),
+        };
+        let src = std::fs::read_to_string(dir.join(&r.name))
+            .unwrap()
+            .replace("\r\n", "\n");
+        let file = parse_avl_in(&src, &dir).unwrap();
+        let real: Vec<&Surf> = r.surfs.iter().filter(|s| s.imags == 1).collect();
+        for (avl, s) in real.iter().zip(&file.surfaces) {
+            let what = format!("{} surface {}", r.name, s.name);
+            let shapes: Vec<_> = s
+                .sections
+                .iter()
+                .map(|sec| section_shape(sec, &dir).unwrap_or_else(|e| panic!("{what}: {e:?}")))
+                .collect();
+            let got = surface_camber_slopes(s, &shapes).unwrap();
+            let vort = surface_vortices(s).unwrap();
+            assert_eq!(got.len(), avl.nj, "{what}");
+            for (k, (sl, vs)) in got.iter().zip(&vort).enumerate() {
+                assert_eq!(sl.len(), vs.len(), "{what}: strip {k}");
+                let ijfrst = avl.ifrst + k * avl.nk;
+                for (iv, g) in sl.iter().enumerate() {
+                    let Some(w) = r.vortices.get(&(ijfrst + iv)) else {
+                        continue;
+                    };
+                    for (n, (a, b)) in g.iter().zip(&w[17..]).enumerate() {
+                        assert!(
+                            same(*a, *b, 1e-10 * (1.0 + b.abs())),
+                            "{what}: strip {} vortex {} {} {a:e} vs AVL {b:e}",
+                            avl.jfrst + k,
+                            iv + 1,
+                            ["SLOPEC", "SLOPEV"][n]
+                        );
+                        compared += 1;
+                        nonzero += usize::from(*b != 0.0);
+                        afile += usize::from(r.label == "afile");
+                    }
+                }
+            }
+        }
+    }
+    let printed_real: usize = runs
+        .iter()
+        .map(|r| {
+            r.surfs
+                .iter()
+                .filter(|s| s.imags == 1)
+                .map(|s| r.vortices.range(s.ifrst..s.ifrst + s.nj * s.nk).count())
+                .sum::<usize>()
+        })
+        .sum();
+    assert_eq!(compared, printed_real * 2);
+    assert!(nonzero > 1000, "{nonzero}");
+    assert!(afile > 100, "{afile}");
 }
 
 mod props {

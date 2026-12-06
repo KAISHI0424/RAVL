@@ -2,7 +2,8 @@
 !
 ! Probe for the vortices AVL's MAKESURF builds (T244), after AVL's own INPUT
 ! on the files of probe strips_input (every sample file and the kcmax,
-! nspan-surface, nspan-sum and strips500 scenario files it covers), run the
+! nspan-surface, nspan-sum and strips500 scenario files it covers) and the
+! afile scenario files AVL loads (T245: airfoil files, found or not), run the
 ! same way: one process per file, after a TRY line; a file AVL stops on has
 ! no FILE line. For each surface, its number, image flag (IMAGS), first
 ! strip, strip count, first vortex (IFRST) and chordwise count (NK); for each
@@ -10,8 +11,9 @@
 ! 3 and every 13th), its first vortex (IJFRST) and vortex count (NVSTRP), and
 ! for each of its vortices printed (all of a strip with up to 6, else its
 ! first and last 2 and every 5th), the bound leg's ends and middle
-! (RV1, RV2, RV), the control point (RC), the source point (RS), DXV and
-! CHORDV.
+! (RV1, RV2, RV), the control point (RC), the source point (RS), DXV,
+! CHORDV and the camber slopes at the control point and the vortex
+! (SLOPEC, SLOPEV; T245).
 !
 ! Output per file:
 !   TRY <label>/<name>
@@ -19,12 +21,12 @@
 !   SURF <n> <IMAGS> <JFRST> <NJ> <IFRST> <NK> <name>
 !   S <j> <IJFRST> <NVSTRP>
 !   V <i> <RV1(1:3)> <RV2(1:3)> <RV(1:3)> <RC(1:3)> <RS(1:3)>
-!   W <i> <DXV> <CHORDV>
+!   W <i> <DXV> <CHORDV> <SLOPEC> <SLOPEV>
 ! Other lines are INPUT's own messages.
       PROGRAM PVORTEX
       INCLUDE 'AVL.INC'
       INTEGER NF
-      PARAMETER (NF=97)
+      PARAMETER (NF=108)
       CHARACTER*40 ENT(2,NF)
       CHARACTER*256 FNAME, LABEL, SELF, CWD, CMD
       LOGICAL ERROR
@@ -126,7 +128,18 @@
      &  'strips500', 'u500_sec3.avl',
      &  'strips500', 'u500_sec3_cos.avl',
      &  'strips500', 'u500_sec5_dihedral.avl',
-     &  'strips500', 'u501_sec3.avl' /
+     &  'strips500', 'u501_sec3.avl',
+     &  'afile', 'a01_good.avl',
+     &  'afile', 'a02_missing.avl',
+     &  'afile', 'a05_two_points.avl',
+     &  'afile', 'a06_three_points.avl',
+     &  'afile', 'a07_read_error.avl',
+     &  'afile', 'a09_plain_two.avl',
+     &  'afile', 'a10_missing_then_good.avl',
+     &  'afile', 'a11_good_then_missing.avl',
+     &  'afile', 'a12_sep999.avl',
+     &  'afile', 'a13_domain_only.avl',
+     &  'afile', 'a14_two_markers.avl' /
 C
       IF(COMMAND_ARGUMENT_COUNT().EQ.0) THEN
 C----- parent: run this program once per file
@@ -180,7 +193,8 @@ C
      &     RV1(1,I), RV1(2,I), RV1(3,I), RV2(1,I), RV2(2,I), RV2(3,I),
      &     RV(1,I), RV(2,I), RV(3,I), RC(1,I), RC(2,I), RC(3,I),
      &     RS(1,I), RS(2,I), RS(3,I)
-         WRITE(*,'(A,1X,I0,2ES25.16E3)') 'W', I, DXV(I), CHORDV(I)
+         WRITE(*,'(A,1X,I0,4ES25.16E3)') 'W', I, DXV(I), CHORDV(I),
+     &     SLOPEC(I), SLOPEV(I)
         ENDDO
        ENDDO
       ENDIF

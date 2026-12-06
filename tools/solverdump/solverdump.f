@@ -1,4 +1,4 @@
-! needs: avl_heap_inc.f90, avl_heap.f90, ainput.f, amake.f, sgutil.f, autil.f, aic.f, userio.f, airutil.f, spline.f, asetup.f, matrix-lapackdp.f
+! needs: avl_heap_inc.f90, avl_heap.f90, ainput.f, amake.f, sgutil.f, autil.f, aic.f, userio.f, airutil.f, spline.f, asetup.f, aero.f, atpforc.f, cdcl.f, matrix-lapackdp.f
 ! needs-nodp: matrix-lapacksubs.f
 !
 ! Solver reference dump (T077): loads one .avl file through AVL 3.52's own
@@ -22,7 +22,11 @@
 !  - GDCALC (T316) at two flight states: the state above, then alpha
 !    -3 deg, beta 4 deg, WROT = (-0.07, 0.09, 0.02): the controls'
 !    GAM_D and the design variables' GAM_G solved directly from the
-!    state's VINF, WROT and the bodies' WCSRD_U (as EXEC calls it).
+!    state's VINF, WROT and the bodies' WCSRD_U (as EXEC calls it);
+!  - AERO (T317) back at the first state, after GAMSUM and VELSUM as EXEC
+!    calls them: per strip CFSTRP, CMSTRP (body axes, about XYZREF) and
+!    CLSTRP, CDSTRP, CYSTRP (stability axes), per surface CFSURF, CMSURF,
+!    CLSURF, CDSURF, CYSURF.
 ! The flight state is the file's own: MACH = MACH0 (INPUT sets it),
 ! XYZREF = XYZREF0 (as a new run case starts, avl.f RUNINI), and the core
 ! radii VRCOREC 0, VRCOREW 2, SRCORE 1 (avl.f DEFINI) unless the file has
@@ -70,6 +74,10 @@
 !                        every vortex)
 !   GDG <k> <n> <i> <GAM_G(i,n)>   (GDCALC at state k: every design
 !                        variable, every vortex)
+!   FSTRIP <j> <CFSTRP(1:3,j)> <CMSTRP(1:3,j)> <CLSTRP(j)> <CDSTRP(j)>
+!          <CYSTRP(j)>   (AERO at the STATE above; every strip; T317)
+!   FSURF <is> <CFSURF(1:3,is)> <CMSURF(1:3,is)> <CLSURF(is)>
+!          <CDSURF(is)> <CYSURF(is)>   (every surface)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
       PROGRAM SOLVERDUMP
@@ -306,5 +314,32 @@ C     PARSET sets LCONDEF and LDESDEF after LOAD.
          WRITE(*,'(A,3(1X,I0),ES25.16E3)') 'GDG', KS, N, I, GAM_G(I,N)
         ENDDO
        ENDDO
+      ENDDO
+C
+C---- AERO back at the first state: EXEC follows GDCALC with GAMSUM,
+C     VELSUM and AERO. The force flags are avl.f DEFINI's (LVISC is the
+C     file's, as INPUT sets it).
+      ALFA = 5.0*DTR
+      BETA = -2.0*DTR
+      VINF(1) =  COS(ALFA)*COS(BETA)
+      VINF(2) =          -SIN(BETA)
+      VINF(3) =  SIN(ALFA)*COS(BETA)
+      WROT(1) = 0.12
+      WROT(2) = -0.05
+      WROT(3) = 0.03
+      LNFLD_WV = .FALSE.
+      LTRFORCE = .FALSE.
+      CALL GAMSUM
+      CALL VELSUM
+      CALL AERO
+      DO J = 1, NSTRIP
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'FSTRIP', J,
+     &   (CFSTRP(K,J), K = 1, 3), (CMSTRP(K,J), K = 1, 3),
+     &   CLSTRP(J), CDSTRP(J), CYSTRP(J)
+      ENDDO
+      DO J = 1, NSURF
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'FSURF', J,
+     &   (CFSURF(K,J), K = 1, 3), (CMSURF(K,J), K = 1, 3),
+     &   CLSURF(J), CDSURF(J), CYSURF(J)
       ENDDO
       END

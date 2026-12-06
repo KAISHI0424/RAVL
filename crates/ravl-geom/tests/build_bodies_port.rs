@@ -11,8 +11,7 @@
 //! and `b19` AVL builds a body from points left over from an earlier file,
 //! which RAVL drops (see `ravl-io`'s `bfile` test).
 
-use ravl_geom::airfoil::{Camber, body_thread_line};
-use ravl_geom::body::{BodySpec, build_bodies};
+use ravl_geom::input::body_layout;
 use ravl_io::avl::{BodyShape, parse_avl_in, read_body_shapes};
 use ravl_testdata::{probe_text, workspace_root};
 
@@ -111,33 +110,8 @@ fn matches_avl_input_on_every_file() {
             continue;
         }
         let shapes = read_body_shapes(&file, &dir);
-        let threads: Vec<Option<Camber>> = shapes
-            .iter()
-            .map(|s| match s {
-                BodyShape::Shape(c) => {
-                    let (x, y): (Vec<f64>, Vec<f64>) =
-                        c.points.iter().map(|p| (p[0], p[1])).unzip();
-                    Some(body_thread_line(&x, &y).unwrap())
-                }
-                BodyShape::Missing => None,
-                BodyShape::Dropped(w) => panic!("{what}: {w}"),
-            })
-            .collect();
-        let specs: Vec<BodySpec> = file
-            .bodies
-            .iter()
-            .zip(&threads)
-            .map(|(b, t)| BodySpec {
-                name: &b.name,
-                n_body: usize::try_from(b.n_body).unwrap(),
-                b_space: b.b_space,
-                scale: b.scale,
-                translate: b.translate,
-                y_duplicate: b.y_duplicate,
-                thread: t.as_ref(),
-            })
-            .collect();
-        let layout = build_bodies(&specs);
+        assert!(shapes.iter().all(BodyShape::is_kept), "{what}");
+        let layout = body_layout(&file, &shapes).unwrap();
         assert_eq!(layout.bodies.len(), a.nbody, "{what}: NBODY");
         assert_eq!(layout.nodes.len(), a.nlnode, "{what}: NLNODE");
         assert_eq!(a.nodes.len(), a.nlnode, "{what}");

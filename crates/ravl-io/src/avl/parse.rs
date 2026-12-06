@@ -109,11 +109,13 @@ pub fn airfoil_points(lines: &[Line<'_>]) -> Result<Vec<[f64; 2]>, LexError> {
 // Ported from AVL 3.52 ainput.f: INPUT (header part)
 pub(crate) fn header(
     lines: &mut Lines<'_>,
+    latin1: bool,
     warnings: &mut Vec<Warning>,
 ) -> Result<Header, LexError> {
     let title = fortran_name(
         &lines.next_or("the configuration title")?,
         TITLE_LENGTH,
+        latin1,
         "the title",
         warnings,
     );
@@ -680,7 +682,7 @@ fn parse(
 ) -> Result<AvlFile, LexError> {
     let mut lines = Lines::new(src);
     let mut warnings = Vec::new();
-    let mut header = header(&mut lines, &mut warnings)?;
+    let mut header = header(&mut lines, latin1, &mut warnings)?;
     let mut surfaces: Vec<Surface> = Vec::new();
     let mut bodies: Vec<Body> = Vec::new();
     // The line of each body's `Nbody Bspace`, for the node-limit warning.
@@ -721,6 +723,7 @@ fn parse(
                 let name = fortran_name(
                     &lines.next_or("the surface name")?,
                     NAME_LENGTH,
+                    latin1,
                     "the surface name",
                     &mut warnings,
                 );
@@ -745,6 +748,7 @@ fn parse(
                 let name = fortran_name(
                     &lines.next_or("the body name")?,
                     NAME_LENGTH,
+                    latin1,
                     "the body name",
                     &mut warnings,
                 );
@@ -928,9 +932,11 @@ fn parse(
                     continue;
                 };
                 let v = lines.next_or("name gain Xhinge XYZhvec SgnDup")?;
-                let (name, r) = name_and_numbers(&v, 6, "the control name", &mut warnings)?;
+                let (name, name_bytes, r) =
+                    name_and_numbers(&v, 6, latin1, "the control name", &mut warnings)?;
                 sec.controls.push(Control {
                     name,
+                    name_bytes,
                     gain: r.first().copied().unwrap_or(1.0),
                     x_hinge: r.get(1).copied().unwrap_or(0.0),
                     hinge_axis: if r.len() >= 5 {
@@ -947,9 +953,11 @@ fn parse(
                     continue;
                 };
                 let v = lines.next_or("name weight")?;
-                let (name, r) = name_and_numbers(&v, 1, "the design variable name", &mut warnings)?;
+                let (name, name_bytes, r) =
+                    name_and_numbers(&v, 1, latin1, "the design variable name", &mut warnings)?;
                 sec.designs.push(Design {
                     name,
+                    name_bytes,
                     weight: r.first().copied().unwrap_or(1.0),
                 });
             }
@@ -1184,8 +1192,8 @@ fn airfoil_range(line: &Line<'_>) -> Option<[f64; 2]> {
 }
 
 /// The column limits of an `.avl` file, for the non-ASCII warning.
-const AVL_LIMITS: &str =
-    "256 for lines, 128 and 120 for numbers, 80, 40 and 16 for the title and names";
+/// (The title and names are cut by bytes, as AVL cuts them: [`keep_fortran`].)
+const AVL_LIMITS: &str = "256 for lines, 128 and 120 for numbers";
 
 /// Most source-line nodes AVL gives one body (`KLMAX` in `MAKEBODY`).
 pub const BODY_NODE_LIMIT: i32 = 101;
@@ -1266,31 +1274,72 @@ const NUMBERS_END: usize = 120;
 /// `CHARACTER*16`).
 pub const VARIABLE_NAME_LENGTH: usize = 16;
 
+/// The number of bytes AVL reads for `text`: one per character of a file
+/// read as Latin-1 (`latin1`), the UTF-8 bytes otherwise.
+pub fn avl_bytes(text: &str, latin1: bool) -> usize {
+    if latin1 {
+        text.chars().count()
+    } else {
+        text.len()
+    }
+}
+
 /// `text` stored in a blank-padded Fortran `CHARACTER*len` variable, as AVL
-/// stores a title or name: only the first `len` characters are kept, and
-/// trailing blanks don't show. Warns (naming `what`) when text is lost.
+/// stores a title or name: only the first `len` bytes are kept (AVL counts
+/// bytes, see [`avl_bytes`]), and trailing blanks don't show. Warns (naming
+/// `what`) when text is lost.
+///
+/// When the cut falls inside a UTF-8 character, AVL keeps that character's
+/// first bytes, which are not text; RAVL drops the character whole and says
+/// so in the warning.
+// Ported from AVL 3.52 ainput.f: INPUT (TITLE = LINE(1:NLINE), STITLE(NSURF) = LINE(1:NLINE), ...)
 fn keep_fortran(
     text: &str,
     len: usize,
+    latin1: bool,
     what: &str,
     line: usize,
     warnings: &mut Vec<Warning>,
 ) -> String {
-    let cut = text.char_indices().nth(len).map_or(text.len(), |(b, _)| b);
+    let mut used = 0;
+    let mut cut = text.len();
+    let mut split = None;
+    for (b, c) in text.char_indices() {
+        let w = if latin1 { 1 } else { c.len_utf8() };
+        if used + w > len {
+            cut = b;
+            if used < len {
+                split = Some((c, len - used, w));
+            }
+            break;
+        }
+        used += w;
+    }
     let kept = text[..cut].trim_end_matches(' ');
     if !text[cut..].trim_matches(' ').is_empty() {
-        warnings.push(Warning {
-            line,
-            message: format!("{what} is longer than {len} characters; AVL keeps only '{kept}'"),
-        });
+        let message = match split {
+            None => format!("{what} is longer than {len} bytes; AVL keeps only '{kept}'"),
+            Some((c, k, w)) => format!(
+                "{what} is longer than {len} bytes; AVL cuts it inside '{c}' (keeping {k} of \
+                 its {w} UTF-8 bytes, which are not text); RAVL drops that character and keeps \
+                 '{kept}'"
+            ),
+        };
+        warnings.push(Warning { line, message });
     }
     kept.to_string()
 }
 
 /// A title or name line: AVL's `LINE(1:NLINE)` stored in a `CHARACTER*len`
 /// variable ([`keep_fortran`]).
-fn fortran_name(line: &Line<'_>, len: usize, what: &str, warnings: &mut Vec<Warning>) -> String {
-    keep_fortran(line.text, len, what, line.number, warnings)
+fn fortran_name(
+    line: &Line<'_>,
+    len: usize,
+    latin1: bool,
+    what: &str,
+    warnings: &mut Vec<Warning>,
+) -> String {
+    keep_fortran(line.text, len, latin1, what, line.number, warnings)
 }
 
 /// The file name AVL takes from the line after an `AFILE` or `BFILE`
@@ -1331,12 +1380,15 @@ pub fn file_name(text: &str) -> Option<String> {
 // Ported from AVL 3.52 ainput.f: INPUT (NNAME = INDEX(LINE,' ') - 1; GETFLT)
 /// The name is stored in a `CHARACTER*16` variable ([`VARIABLE_NAME_LENGTH`]);
 /// the numbers are read from columns `NNAME+1` to 120 of the line only.
+/// Also returns the name's bytes as AVL reads them, before the cut (see
+/// [`Control::name_bytes`]).
 fn name_and_numbers(
     line: &Line<'_>,
     max: usize,
+    latin1: bool,
     what: &str,
     warnings: &mut Vec<Warning>,
-) -> Result<(String, Vec<f64>), LexError> {
+) -> Result<(String, Vec<u8>, Vec<f64>), LexError> {
     let end = line.text.find(' ').unwrap_or(line.text.len());
     // AVL reads the numbers from LINE(NNAME+1:120) only.
     let stop = line
@@ -1352,14 +1404,25 @@ fn name_and_numbers(
         column: line.column + end,
     };
     let numbers = rest.getflt(max)?;
+    let token = &line.text[..end];
+    let bytes = if latin1 {
+        // Latin-1 text holds only U+0000 to U+00FF, one byte each.
+        token
+            .chars()
+            .map(|c| u8::try_from(u32::from(c)).unwrap_or(b'?'))
+            .collect()
+    } else {
+        token.as_bytes().to_vec()
+    };
     let name = keep_fortran(
-        &line.text[..end],
+        token,
         VARIABLE_NAME_LENGTH,
+        latin1,
         what,
         line.number,
         warnings,
     );
-    Ok((name, numbers))
+    Ok((name, bytes, numbers))
 }
 
 fn missing(line: &Line<'_>, need: usize, got: usize) -> LexError {
@@ -1374,7 +1437,7 @@ fn missing(line: &Line<'_>, need: usize, got: usize) -> LexError {
 /// Warnings about the header (a title longer than AVL keeps) are dropped;
 /// [`parse_avl`] reports them.
 pub fn parse_header(src: &str) -> Result<Header, LexError> {
-    header(&mut Lines::new(src), &mut Vec::new())
+    header(&mut Lines::new(src), false, &mut Vec::new())
 }
 
 #[cfg(test)]
@@ -1400,7 +1463,7 @@ mod tests {
     #[test]
     fn leaves_first_keyword_unread() {
         let mut lines = Lines::new(VANILLA_HEAD);
-        header(&mut lines, &mut Vec::new()).unwrap();
+        header(&mut lines, false, &mut Vec::new()).unwrap();
         assert_eq!(lines.peek().unwrap().text, "SURFACE");
     }
 
@@ -1847,6 +1910,7 @@ mod tests {
             s[0].controls[0],
             Control {
                 name: "flap".into(),
+                name_bytes: b"flap".to_vec(),
                 gain: 1.0,
                 x_hinge: 0.75,
                 hinge_axis: [0.0; 3],
@@ -2013,7 +2077,7 @@ mod tests {
                     want.push(Warning {
                         line,
                         message: format!(
-                            "{what} is longer than {len} characters; AVL keeps only '{}'",
+                            "{what} is longer than {len} bytes; AVL keeps only '{}'",
                             name(len)
                         ),
                     });
@@ -2066,8 +2130,8 @@ mod tests {
                 (
                     7,
                     "non-ASCII text: AVL counts bytes where RAVL counts characters, so its column \
-                     limits (256 for lines, 128 and 120 for numbers, 80, 40 and 16 for the title \
-                     and names) can cut lines differently from here on"
+                     limits (256 for lines, 128 and 120 for numbers) can cut lines differently \
+                     from here on"
                 ),
                 (9, "line ignored: FOO"),
             ]

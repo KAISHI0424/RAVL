@@ -4013,6 +4013,176 @@
 == two-sections/t07_first_one_section.avl
 == two-sections/t08_one_section_no_nspan.avl
 == two-sections/t09_then_bad_body.avl
+== utf8-names/a01_design_long_ascii.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    2 Design parameters
+== utf8-names/l01_latin1.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    2 Control variables
+    0 Design parameters
+== utf8-names/u01_title_split.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== utf8-names/u02_title_fits.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== utf8-names/u03_title_4byte.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== utf8-names/u04_surface_split.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== utf8-names/u05_surface_fits.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== utf8-names/u06_surface_3byte.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== utf8-names/u07_body_3byte_keep2.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== utf8-names/u08_body_fits.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== utf8-names/u09_control_split.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    2 Control variables
+    0 Design parameters
+== utf8-names/u10_control_16_bytes.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    2 Control variables
+    0 Design parameters
+== utf8-names/u11_control_short.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    1 Control variables
+    0 Design parameters
+== utf8-names/u12_control_split_then_short.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    3 Control variables
+    0 Design parameters
+== utf8-names/u13_design_split.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    2 Design parameters
+== utf8-names/u14_design_prefix.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    1 Design parameters
+== utf8-names/u15_blank_before_cut.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
 == ydup-iysym/y01_surface_iysym1.avl
 == ydup-iysym/y02_surface_iysym_minus1.avl
 == ydup-iysym/y03_surface_iysym3.avl

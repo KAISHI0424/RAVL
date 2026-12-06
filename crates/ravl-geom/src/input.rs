@@ -414,11 +414,10 @@ impl LoadSummary {
 /// section and line, as AVL's INPUT assigns them (`ICONTD`): a name already
 /// declared gets its number, a new one the next (capped at the last of
 /// [`NDMAX`] slots, as AVL's `MIN(NCONTROL, NDMAX)`). A name that fills
-/// AVL's 16 characters never matches (see
-/// [`ravl_io::avl::AvlFile::control_names`]).
+/// AVL's 16 bytes never matches (see [`ravl_io::avl::Control::matches`]).
 // Ported from AVL 3.52 ainput.f: INPUT (CONTROL name lookup: ICONTD)
 pub fn control_numbers(file: &ravl_io::avl::AvlFile) -> Vec<Vec<Vec<usize>>> {
-    let mut names: Vec<&str> = Vec::new();
+    let mut names: Vec<&ravl_io::avl::Control> = Vec::new();
     let mut n_controls = 0usize;
     let mut out = Vec::new();
     for s in &file.surfaces {
@@ -426,16 +425,14 @@ pub fn control_numbers(file: &ravl_io::avl::AvlFile) -> Vec<Vec<Vec<usize>>> {
         for sec in &s.sections {
             let mut nums = Vec::new();
             for c in &sec.controls {
-                let known = names.iter().take(n_controls).position(|k| {
-                    k.chars().count() < ravl_io::avl::VARIABLE_NAME_LENGTH && *k == c.name
-                });
+                let known = names.iter().take(n_controls).position(|k| k.matches(c));
                 let n = known.unwrap_or_else(|| {
                     n_controls += 1;
                     let slot = n_controls.min(NDMAX);
                     if slot > names.len() {
-                        names.push(&c.name);
+                        names.push(c);
                     } else {
-                        names[slot - 1] = &c.name;
+                        names[slot - 1] = c;
                     }
                     slot - 1
                 });
@@ -469,13 +466,13 @@ pub fn control_counts(file: &ravl_io::avl::AvlFile) -> Vec<usize> {
 
 /// Each `DESIGN` line's design-variable number (from 0), per surface,
 /// section and line, as AVL's INPUT assigns them (`IDESTD`): a name whose
-/// length-n start matches a declared name's first n characters gets that
-/// variable's number (see [`ravl_io::avl::AvlFile::design_names`]), a new
+/// n bytes match a declared name's first n bytes gets that variable's
+/// number (see [`ravl_io::avl::Design::find_in`]), a new
 /// one the next (capped at the last of [`NGMAX`] slots, as AVL's
 /// `MIN(NDESIGN, NGMAX)`; MAKESURF refuses such files).
 // Ported from AVL 3.52 ainput.f: INPUT (DESIGN name lookup: IDESTD)
 pub fn design_numbers(file: &ravl_io::avl::AvlFile) -> Vec<Vec<Vec<usize>>> {
-    let mut names: Vec<&str> = Vec::new();
+    let mut names: Vec<&ravl_io::avl::Design> = Vec::new();
     let mut n_designs = 0usize;
     let mut out = Vec::new();
     for s in &file.surfaces {
@@ -483,18 +480,14 @@ pub fn design_numbers(file: &ravl_io::avl::AvlFile) -> Vec<Vec<Vec<usize>>> {
         for sec in &s.sections {
             let mut nums = Vec::new();
             for d in &sec.designs {
-                let n = d.name.len();
-                let known = names
-                    .iter()
-                    .take(n_designs)
-                    .position(|k| k.get(..n).map_or(*k == d.name, |p| p == d.name));
+                let known = d.find_in(&names[..n_designs.min(names.len())]);
                 let k = known.unwrap_or_else(|| {
                     n_designs += 1;
                     let slot = n_designs.min(NGMAX);
                     if slot > names.len() {
-                        names.push(&d.name);
+                        names.push(d);
                     } else {
-                        names[slot - 1] = &d.name;
+                        names[slot - 1] = d;
                     }
                     slot - 1
                 });
@@ -553,9 +546,9 @@ pub fn too_many_designs_message(n: usize) -> String {
 /// again. A slot past the limit is never matched here.
 #[derive(Debug, Default)]
 struct Variables {
-    controls: Vec<String>,
+    controls: Vec<ravl_io::avl::Control>,
     n_controls: usize,
-    designs: Vec<String>,
+    designs: Vec<ravl_io::avl::Design>,
     n_designs: usize,
 }
 
@@ -563,24 +556,26 @@ impl Variables {
     // Ported from AVL 3.52 amake.f: MAKESURF (IF(NCONTROL.GT.NDMAX) ... STOP, IF(NDESIGN.GT.NGMAX) ... STOP)
     fn add(&mut self, s: &Surface) -> Result<(), LexError> {
         for c in s.sections.iter().flat_map(|c| &c.controls) {
-            // A name filling DNAME's 16 characters never matches (see
-            // `AvlFile::control_names`).
-            let same =
-                |k: &String| k.chars().count() < ravl_io::avl::VARIABLE_NAME_LENGTH && *k == c.name;
-            Self::declare(
-                &mut self.controls,
-                &mut self.n_controls,
-                NDMAX,
-                &c.name,
-                same,
-            );
+            // A name filling DNAME's 16 bytes never matches (see
+            // `Control::matches`).
+            Self::declare(&mut self.controls, &mut self.n_controls, NDMAX, c, |k| {
+                k.matches(c)
+            });
         }
         for d in s.sections.iter().flat_map(|c| &c.designs) {
-            // A new name matches a known one's first characters (see
-            // `AvlFile::design_names`).
-            let n = d.name.len();
-            let same = |k: &String| k.get(..n).map_or(*k == d.name, |p| p == d.name);
-            Self::declare(&mut self.designs, &mut self.n_designs, NGMAX, &d.name, same);
+            // A new name matches a known one's first bytes (see
+            // `Design::find_in`).
+            let known: Vec<&ravl_io::avl::Design> =
+                self.designs.iter().take(self.n_designs).collect();
+            if d.find_in(&known).is_none() {
+                self.n_designs += 1;
+                let slot = self.n_designs.min(NGMAX);
+                if slot > self.designs.len() {
+                    self.designs.push(d.clone());
+                } else {
+                    self.designs[slot - 1] = d.clone();
+                }
+            }
         }
         let over = if self.n_controls > NDMAX {
             Some(("control", NDMAX, too_many_controls_message(self.n_controls)))
@@ -610,11 +605,11 @@ impl Variables {
 
     // Ported from AVL 3.52 ainput.f: INPUT (CONTROL and DESIGN name lookup, slot MIN(N, NDMAX/NGMAX))
     fn declare(
-        slots: &mut Vec<String>,
+        slots: &mut Vec<ravl_io::avl::Control>,
         n: &mut usize,
         limit: usize,
-        name: &str,
-        same: impl Fn(&String) -> bool,
+        name: &ravl_io::avl::Control,
+        same: impl Fn(&ravl_io::avl::Control) -> bool,
     ) {
         // DO N = 1, NCONTROL: slots past the limit are outside the array.
         if slots.iter().take(*n).any(same) {
@@ -623,9 +618,9 @@ impl Variables {
         *n += 1;
         let slot = (*n).min(limit);
         if slot > slots.len() {
-            slots.push(name.to_string());
+            slots.push(name.clone());
         } else {
-            slots[slot - 1] = name.to_string();
+            slots[slot - 1] = name.clone();
         }
     }
 }

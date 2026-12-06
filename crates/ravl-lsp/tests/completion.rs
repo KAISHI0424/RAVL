@@ -1,0 +1,191 @@
+//! T516: keyword completion in `.avl` files.
+
+use std::collections::BTreeSet;
+
+use lsp_types::{InsertTextFormat, Position};
+use ravl_lsp::completion::{avl_completion, keyword_allowed, keyword_items, keyword_snippet};
+use ravl_lsp::layout::{KEYWORDS, lsp_lines, roles};
+use ravl_testdata::{runs_dir, workspace_root};
+
+fn read(name: &str) -> String {
+    ravl_io::text::decode(&std::fs::read(runs_dir().join(name)).unwrap())
+        .text
+        .into_owned()
+}
+
+/// The 4-letter keys the parser matches on (`ravl-io` `avl/parse.rs`).
+fn parser_keys() -> BTreeSet<String> {
+    let src =
+        std::fs::read_to_string(workspace_root().join("crates/ravl-io/src/avl/parse.rs")).unwrap();
+    let start = src.find("\"EOF \" => {").expect("keyword match");
+    let mut keys = BTreeSet::new();
+    for line in src[start..].lines() {
+        let t = line.trim_start();
+        let t = t.strip_prefix("k @ (").unwrap_or(t);
+        if !t.starts_with('"') || !t.trim_end().ends_with("=> {") {
+            continue;
+        }
+        for part in t.split('|') {
+            let p = part
+                .trim()
+                .trim_end_matches("=> {")
+                .trim()
+                .trim_end_matches(')');
+            let p = p.trim().trim_matches('"');
+            if p.len() == 4 {
+                keys.insert(p.to_string());
+            }
+        }
+    }
+    keys
+}
+
+#[test]
+fn completion_list_equals_the_parsers_keywords() {
+    let items = keyword_items();
+    let keys: BTreeSet<String> = items
+        .iter()
+        .map(|i| format!("{:<4}", &i.label[..i.label.len().min(4)]))
+        .collect();
+    assert_eq!(keys, parser_keys());
+    assert_eq!(items.len(), KEYWORDS.len());
+    for i in &items {
+        assert_eq!(i.insert_text_format, Some(InsertTextFormat::SNIPPET));
+        let snippet = i.insert_text.as_deref().unwrap();
+        assert!(snippet.starts_with(&i.label), "{snippet}");
+        // Each item's snippet parses back to the keyword with AVL's lexer.
+        assert_eq!(
+            ravl_io::lexer::keyword(snippet.lines().next().unwrap()),
+            format!("{:<4}", &i.label[..i.label.len().min(4)])
+        );
+    }
+}
+
+#[test]
+fn exact_snippets() {
+    assert_eq!(
+        keyword_snippet("SURF").unwrap(),
+        "SURFACE\n${1:name}\n${2:Nchord}  ${3:Cspace}"
+    );
+    assert_eq!(
+        keyword_snippet("SECT").unwrap(),
+        "SECTION\n${1:Xle}  ${2:Yle}  ${3:Zle}  ${4:Chord}  ${5:Ainc}"
+    );
+    assert_eq!(
+        keyword_snippet("CONT").unwrap(),
+        "CONTROL\n${1:name}  ${2:gain}  ${3:Xhinge}  ${4:Xhvec}  ${5:Yhvec}  ${6:Zhvec}  ${7:SgnDup}"
+    );
+    assert_eq!(keyword_snippet("AFIL").unwrap(), "AFILE\n${1:file.dat}");
+    assert_eq!(
+        keyword_snippet("AIRF").unwrap(),
+        "AIRFOIL\n${1:1.0}  ${2:0.0}"
+    );
+    assert_eq!(keyword_snippet("NOWA").unwrap(), "NOWAKE");
+    assert_eq!(keyword_snippet("EOF ").unwrap(), "EOF");
+    assert_eq!(
+        keyword_snippet("BSEC").unwrap(),
+        "BSEC\n${1:Xc}  ${2:Yc}  ${3:Zc}  ${4:Rady}"
+    );
+}
+
+/// A snippet with its placeholders filled by their default text is a
+/// keyword block AVL reads with no warning.
+#[test]
+fn filled_snippets_load_cleanly() {
+    let fill = |s: &str| {
+        let mut out = String::new();
+        let mut rest = s;
+        while let Some(i) = rest.find("${") {
+            out.push_str(&rest[..i]);
+            let j = rest[i..].find('}').unwrap() + i;
+            let inner = &rest[i + 2..j];
+            let text = inner.split_once(':').unwrap().1;
+            // Numbers stand in for column names.
+            let keep = text.chars().next().unwrap().is_ascii_digit()
+                || matches!(text, "name" | "file.dat");
+            out.push_str(if keep { text } else { "1" });
+            rest = &rest[j + 1..];
+        }
+        out + rest
+    };
+    let head = "T\n0\n0 0 0\n1 1 1\n0 0 0\n";
+    let surface = format!(
+        "{}\n{}\n",
+        fill(&keyword_snippet("SURF").unwrap()),
+        fill(&keyword_snippet("SECT").unwrap())
+    );
+    let text = format!(
+        "{head}{surface}{}\n{}\n",
+        fill(&keyword_snippet("CONT").unwrap()),
+        fill(&keyword_snippet("SECT").unwrap())
+    );
+    let file = ravl_geom::input::load_avl_bytes(text.as_bytes(), std::path::Path::new("")).unwrap();
+    assert!(file.warnings.is_empty(), "{:?}", file.warnings);
+    assert_eq!(roles(&text).len(), 5 + 3 + 2 + 2 + 2);
+}
+
+#[test]
+fn where_keywords_are_offered_in_vanilla() {
+    let t = read("vanilla.avl");
+    let at = |l: u32, c: u32| keyword_allowed(&t, Position::new(l, c));
+    // Header lines and their comments.
+    assert!(!at(0, 0) && !at(2, 0) && !at(8, 0) && !at(9, 0));
+    // A keyword line.
+    assert!(at(12, 0) && at(12, 3));
+    // Its name and data lines.
+    assert!(!at(13, 0) && !at(15, 0));
+    // Blank line after the SECTION data and before AFILE: a keyword fits.
+    assert!(at(26, 0));
+    // After the first word of a keyword line.
+    assert!(!at(12, 8));
+    // Comment lines.
+    assert!(!at(16, 0) && !at(24, 0));
+    // Past the last line.
+    assert!(!at(9999, 0));
+    assert!(avl_completion(&t, Position::new(15, 0)).is_empty());
+    assert_eq!(
+        avl_completion(&t, Position::new(26, 0)).len(),
+        KEYWORDS.len()
+    );
+}
+
+#[test]
+fn no_keyword_where_avl_expects_a_line_or_inside_a_point_list() {
+    let t = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\n\nW\n4 1\nSECTION\n\n0 0 0 1 0\nAIRFOIL\n1 0\n\n0 0\n1 0\n\nEOF\n\n";
+    let lines = lsp_lines(t);
+    let got: Vec<String> = (0..lines.len() as u32)
+        .filter(|&l| keyword_allowed(t, Position::new(l, 0)))
+        .map(|l| (l + 1).to_string())
+        .collect();
+    // 6 SURFACE, 10 SECTION, 13 AIRFOIL, 18 blank after the points, 19 EOF.
+    // Not 7 or 11 (a name or data line is still expected), not 15 (inside
+    // the point list), not 20 (after EOF).
+    assert_eq!(got, ["6", "10", "13", "18", "19"]);
+}
+
+#[test]
+fn every_keyword_line_of_every_sample_offers_completion() {
+    let mut n = 0;
+    for e in std::fs::read_dir(runs_dir()).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().and_then(|x| x.to_str()) != Some("avl") {
+            continue;
+        }
+        let t = ravl_io::text::decode(&std::fs::read(&p).unwrap())
+            .text
+            .into_owned();
+        for r in roles(&t) {
+            let pos = Position::new(r.line.number as u32 - 1, r.line.column as u32 - 1);
+            let allowed = keyword_allowed(&t, pos);
+            match r.role {
+                ravl_lsp::layout::Role::Keyword(_) => {
+                    assert!(allowed, "{p:?} line {}", r.line.number);
+                    n += 1;
+                }
+                ravl_lsp::layout::Role::Other => {}
+                _ => assert!(!allowed, "{p:?} line {}", r.line.number),
+            }
+        }
+    }
+    assert!(n > 500, "{n}");
+}

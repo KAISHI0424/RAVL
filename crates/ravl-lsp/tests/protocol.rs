@@ -55,6 +55,8 @@ fn initialize_answers_exact_capabilities_and_shutdown_ends_cleanly() {
                 "hoverProvider": true,
                 "inlayHintProvider": true,
                 "completionProvider": {},
+                "definitionProvider": true,
+                "referencesProvider": true,
                 "documentLinkProvider": {"resolveProvider": false},
                 "foldingRangeProvider": true
             },
@@ -575,4 +577,55 @@ fn completion_request_offers_keywords_where_one_fits() {
         (e.code, e.message.as_str()),
         (-32602, "bad completion parameters")
     );
+}
+
+#[test]
+fn definition_and_references_requests() {
+    let mut s = Server::new();
+    s.handle_notification(notify(
+        DidOpenTextDocument::METHOD,
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: uri(),
+                language_id: "avl".into(),
+                version: 1,
+                text: "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n4 1 4 1\nSECTION\n0 0 0 1 0\nCONTROL\nflap 1 .7 0 0 0 1\nSECTION\n0 1 0 1 0\nCONTROL\nflap 1 .7 0 0 0 1\n".into(),
+            },
+        },
+    ));
+    let at = json!({"uri": "file:///runs/vanilla.avl"});
+    let def = s.handle_request(Request::new(
+        RequestId::from(1),
+        "textDocument/definition".into(),
+        json!({"textDocument": at, "position": {"line": 15, "character": 2}}),
+    ));
+    let loc = |line: u32| {
+        json!({"uri": "file:///runs/vanilla.avl",
+        "range": {"start": {"line": line, "character": 0}, "end": {"line": line, "character": 4}}})
+    };
+    assert_eq!(def.response_result.unwrap(), loc(11));
+    let refs = s.handle_request(Request::new(
+        RequestId::from(2),
+        "textDocument/references".into(),
+        json!({"textDocument": at, "position": {"line": 11, "character": 0}, "context": {"includeDeclaration": true}}),
+    ));
+    assert_eq!(refs.response_result.unwrap(), json!([loc(11), loc(15)]));
+    let none = s.handle_request(Request::new(
+        RequestId::from(3),
+        "textDocument/definition".into(),
+        json!({"textDocument": at, "position": {"line": 9, "character": 0}}),
+    ));
+    assert_eq!(none.response_result.unwrap(), json!(null));
+    for (id, m, msg) in [
+        (4, "textDocument/definition", "bad definition parameters"),
+        (5, "textDocument/references", "bad references parameters"),
+    ] {
+        let bad = s.handle_request(Request::new(
+            RequestId::from(id),
+            m.into(),
+            json!({"nope": 1}),
+        ));
+        let e = bad.response_result.unwrap_err();
+        assert_eq!((e.code, e.message.as_str()), (-32602, msg));
+    }
 }

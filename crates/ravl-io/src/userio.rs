@@ -105,7 +105,18 @@ pub fn getflt_fields(input: &str, n: usize) -> Result<Vec<Field>, GetfltError> {
 
     let count = count_fields(&rec, ilen);
     let nread = if n > 0 { count.min(n) } else { count };
-    list_read(&rec[..ilen], nread, input)
+    list_read(&rec[..ilen], nread, input, &[]).map_err(|e| match e {
+        ListError::Bad { column, text, .. } => GetfltError::NotANumber { column, text },
+        ListError::End {
+            column,
+            wanted,
+            values,
+        } => GetfltError::PastEnd {
+            column,
+            fields: wanted,
+            values,
+        },
+    })
 }
 
 /// Why a list-directed `READ(LINE,*)` of reals failed.
@@ -114,6 +125,8 @@ pub enum ReadError {
     /// An item is not a number (AVL's `ERR=` branch): 1-based `column` and
     /// the item's text.
     NotANumber { column: usize, text: String },
+    /// An INTEGER item is not a whole number (also AVL's `ERR=` branch).
+    NotAnInteger { column: usize, text: String },
     /// The line ends before `wanted` items were read (AVL has no `END=` there,
     /// so it stops with a Fortran runtime error). `column` is just past the
     /// end of the line.
@@ -125,6 +138,12 @@ impl fmt::Display for ReadError {
         match self {
             ReadError::NotANumber { column, text } => {
                 write!(f, "column {column}: expected a number, found '{text}'")
+            }
+            ReadError::NotAnInteger { column, text } => {
+                write!(
+                    f,
+                    "column {column}: expected a whole number, found '{text}'"
+                )
             }
             ReadError::EndOfLine { column, wanted } => write!(
                 f,
@@ -144,12 +163,36 @@ impl std::error::Error for ReadError {}
 /// whole line is read and `!` is an ordinary character.
 // Mirrors gfortran's list-directed READ as AVL 3.52 uses it (e.g. ainput.f: READ (LINE,*,ERR=990))
 pub fn read_reals(line: &str, n: usize) -> Result<Vec<Field>, ReadError> {
-    list_read(line.as_bytes(), n, line).map_err(|e| match e {
-        GetfltError::NotANumber { column, text } => ReadError::NotANumber { column, text },
-        GetfltError::PastEnd { column, fields, .. } => ReadError::EndOfLine {
+    read_items(line, &vec![Item::Real; n])
+}
+
+/// The type of one item of a list-directed `READ`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Item {
+    /// A `REAL` variable.
+    Real,
+    /// An `INTEGER` variable (default kind, 32 bits): an optional sign and
+    /// digits only, so `1.0` is an error.
+    Integer,
+}
+
+/// A list-directed `READ(LINE,*)` of items of the given types, as
+/// [`read_reals`]; integers come back as exact `f64` values.
+// Mirrors gfortran's list-directed READ as AVL 3.52 uses it (e.g. ainput.f: READ (LINE,*,ERR=990) IYSYM, IZSYM, ZSYM)
+pub fn read_items(line: &str, items: &[Item]) -> Result<Vec<Field>, ReadError> {
+    let integer: Vec<bool> = items.iter().map(|&i| i == Item::Integer).collect();
+    list_read(line.as_bytes(), items.len(), line, &integer).map_err(|e| match e {
+        ListError::Bad {
             column,
-            wanted: fields,
-        },
+            text,
+            integer: false,
+        } => ReadError::NotANumber { column, text },
+        ListError::Bad {
+            column,
+            text,
+            integer: true,
+        } => ReadError::NotAnInteger { column, text },
+        ListError::End { column, wanted, .. } => ReadError::EndOfLine { column, wanted },
     })
 }
 
@@ -179,6 +222,22 @@ fn count_fields(rec: &[u8], ilen: usize) -> usize {
     n
 }
 
+/// Why the list-directed read failed (mapped to [`GetfltError`] or [`ReadError`]).
+enum ListError {
+    /// A bad item; `integer` when an INTEGER item was being read.
+    Bad {
+        column: usize,
+        text: String,
+        integer: bool,
+    },
+    /// The record ended before `wanted` items were read.
+    End {
+        column: usize,
+        wanted: usize,
+        values: usize,
+    },
+}
+
 /// Where the list-directed read stands between items.
 #[derive(Clone, Copy, PartialEq)]
 enum Sep {
@@ -190,21 +249,40 @@ enum Sep {
 }
 
 /// gfortran's list-directed `READ(REC,*)` of `nread` reals from `rec`.
-fn list_read(rec: &[u8], nread: usize, input: &str) -> Result<Vec<Field>, GetfltError> {
+fn list_read(
+    rec: &[u8],
+    nread: usize,
+    input: &str,
+    integer: &[bool],
+) -> Result<Vec<Field>, ListError> {
     let col = |pos: usize| input.get(..pos).map_or(pos, |s| s.chars().count()) + 1;
     let is_blank = |c: u8| c == b' ' || c == b'\t';
     let mut out: Vec<Field> = Vec::with_capacity(nread);
     let mut pos = 0;
     let mut sep = Sep::Comma;
     let mut values = 0;
-    // A pending repeat: (count left, value or None for nulls, column).
-    let mut repeat: Option<(usize, Option<f64>, usize)> = None;
+    let is_int = |i: usize| integer.get(i).copied().unwrap_or(false);
+    // A pending repeat: (count left, value or None for nulls, column, and
+    // whether the value was read as an integer).
+    let mut repeat: Option<(usize, Option<f64>, usize, bool)> = None;
 
     while out.len() < nread {
-        if let Some((left, value, column)) = repeat {
+        if let Some((left, value, column, int)) = repeat {
+            // gfortran refuses to repeat a value into an item of another type.
+            if value.is_some() && int != is_int(out.len()) {
+                return Err(ListError::Bad {
+                    column,
+                    integer: is_int(out.len()),
+                    text: String::from_utf8_lossy(&rec[column - 1..])
+                        .split([' ', '\t', ',', '/'])
+                        .next()
+                        .unwrap_or("")
+                        .to_string(),
+                });
+            }
             out.push(Field { value, column });
             repeat = if left > 1 {
-                Some((left - 1, value, column))
+                Some((left - 1, value, column, int))
             } else {
                 None
             };
@@ -214,9 +292,9 @@ fn list_read(rec: &[u8], nread: usize, input: &str) -> Result<Vec<Field>, Getflt
             pos += 1;
         }
         if pos >= rec.len() {
-            return Err(GetfltError::PastEnd {
+            return Err(ListError::End {
                 column: col(rec.len()),
-                fields: nread,
+                wanted: nread,
                 values,
             });
         }
@@ -257,13 +335,16 @@ fn list_read(rec: &[u8], nread: usize, input: &str) -> Result<Vec<Field>, Getflt
             pos += 1;
         }
         let text = &rec[start..pos];
-        let bad = || GetfltError::NotANumber {
+        let bad = || ListError::Bad {
             column: col(start),
             text: String::from_utf8_lossy(text).into_owned(),
+            integer: is_int(out.len()),
         };
         let (count, body) = split_repeat(text).ok_or_else(bad)?;
         let value = if body.is_empty() && count.is_some() {
             None
+        } else if is_int(out.len()) {
+            Some(fortran_integer(body).ok_or_else(bad)?)
         } else {
             Some(fortran_real(body).ok_or_else(bad)?)
         };
@@ -278,7 +359,7 @@ fn list_read(rec: &[u8], nread: usize, input: &str) -> Result<Vec<Field>, Getflt
         if let Some(r) = count
             && r > 1
         {
-            repeat = Some((r - 1, value, field.column));
+            repeat = Some((r - 1, value, field.column, is_int(out.len() - 1)));
         }
 
         // The separator after the value: blanks, then at most one comma.
@@ -312,6 +393,18 @@ fn split_repeat(text: &[u8]) -> Option<(Option<usize>, &[u8])> {
             Some((Some(r), &text[k + 1..]))
         }
     }
+}
+
+/// A default-kind integer in list-directed input: an optional sign and at
+/// least one digit, within the 32-bit range.
+fn fortran_integer(text: &[u8]) -> Option<f64> {
+    let s = std::str::from_utf8(text).ok()?;
+    let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
+    if digits.is_empty() || !digits.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let v: i32 = s.strip_prefix('+').unwrap_or(s).parse().ok()?;
+    Some(f64::from(v))
 }
 
 /// A real in list-directed input, as gfortran reads it: an optional sign,

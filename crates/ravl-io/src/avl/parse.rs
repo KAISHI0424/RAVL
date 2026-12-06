@@ -1,6 +1,7 @@
 //! Parser for `.avl` files.
 
 use crate::lexer::{LexError, Line, significant_lines};
+use crate::userio::{Item, ReadError, read_items};
 
 use super::model::fortran_count;
 use super::{
@@ -72,25 +73,29 @@ pub(crate) fn integer_field(line: &Line<'_>, index: usize) -> Result<i32, LexErr
 // Ported from AVL 3.52 ainput.f: INPUT (header part)
 pub(crate) fn header(lines: &mut Lines<'_>) -> Result<Header, LexError> {
     let title = lines.next_or("the configuration title")?.text.to_string();
-    let mach = lines.next_or("the Mach number")?.first_numbers(1)?[0];
+    let mach = lines.next_or("the Mach number")?.read(&[Item::Real])?[0];
 
-    let sym = lines.next_or("iYsym iZsym Zsym")?;
-    let iysym = integer_field(&sym, 0)?;
-    let izsym = integer_field(&sym, 1)?;
-    let zsym = sym.first_numbers(3)?[2];
+    let sym =
+        lines
+            .next_or("iYsym iZsym Zsym")?
+            .read(&[Item::Integer, Item::Integer, Item::Real])?;
+    // Integer items are exact whole numbers within the i32 range.
+    let (iysym, izsym, zsym) = (sym[0] as i32, sym[1] as i32, sym[2]);
 
-    let r = lines.next_or("Sref Cref Bref")?.first_numbers(3)?;
-    let x = lines.next_or("Xref Yref Zref")?.first_numbers(3)?;
+    let r = lines.next_or("Sref Cref Bref")?.read(&[Item::Real; 3])?;
+    let x = lines.next_or("Xref Yref Zref")?.read(&[Item::Real; 3])?;
 
-    // The CDp line is optional: if the next line does not start with a number,
-    // it is the first keyword and is left for the keyword loop.
+    // The CDp line is optional: AVL tries READ (LINE,*,ERR=8) CDREF0, and a
+    // line that does not start with a number is the first keyword.
     let cdp = match lines.peek() {
-        Some(l) => match l.first_numbers(1) {
-            Ok(v) => {
+        Some(l) => match read_items(l.text, &[Item::Real]) {
+            Ok(_) => {
+                let v = l.read(&[Item::Real])?;
                 lines.advance();
                 Some(v[0])
             }
-            Err(_) => None,
+            Err(ReadError::NotANumber { .. } | ReadError::NotAnInteger { .. }) => None,
+            Err(e) => return Err(l.read_error(&e)),
         },
         None => None,
     };
@@ -582,6 +587,62 @@ mod tests {
         let e = parse_header(src).unwrap_err();
         assert_eq!(e.line, 3);
         assert!(e.message.contains("whole number"), "{e}");
+    }
+
+    /// T151: the header is read with AVL's list-directed READ rules.
+    #[test]
+    fn header_reads_like_avl() {
+        let h = |body: &str| parse_header(&format!("T\n{body}"));
+        let ok = h("0.3 ! Mach\n1, -1, -0.5\n3*1.5\n1 2*0.25\n0.02 extra text\nSURFACE\n").unwrap();
+        assert_eq!(ok.mach, 0.3);
+        assert_eq!((ok.iysym, ok.izsym, ok.zsym), (1, -1, -0.5));
+        assert_eq!((ok.sref, ok.cref, ok.bref), (1.5, 1.5, 1.5));
+        assert_eq!(ok.xyz_ref, [1.0, 0.25, 0.25]);
+        assert_eq!(ok.cdp, Some(0.02));
+        let no_cdp = h("0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\n").unwrap();
+        assert_eq!(no_cdp.cdp, None);
+        // "+1 -0 2" is valid for the integer flags.
+        let signs = h("0\n+1 -0 2\n1 1 1\n0 0 0\n").unwrap();
+        assert_eq!((signs.iysym, signs.izsym, signs.zsym), (1, 0, 2.0));
+    }
+
+    #[test]
+    fn header_exact_errors() {
+        let e = |body: &str| {
+            let e = parse_header(&format!("T\n{body}")).unwrap_err();
+            (e.line, e.column, e.message)
+        };
+        let base = "1 1 1\n0 0 0\n";
+        assert_eq!(
+            e(&format!("0.x\n0 0 0\n{base}")),
+            (2, 1, "expected a number, found '0.x'".to_string())
+        );
+        assert_eq!(
+            e(&format!("0\n1.0 0 0\n{base}")),
+            (3, 1, "expected a whole number, found '1.0'".to_string())
+        );
+        assert_eq!(
+            e(&format!("0\n2147483648 0 0\n{base}")),
+            (
+                3,
+                1,
+                "expected a whole number, found '2147483648'".to_string()
+            )
+        );
+        assert_eq!(
+            e(&format!("0\n1 2*0\n{base}")),
+            (3, 3, "expected a number, found '2*0'".to_string())
+        );
+        assert_eq!(
+            e("0\n0 0 0\n1 1\n0 0 0\n"),
+            (4, 4, "expected 3 numbers, the line ends first".to_string())
+        );
+        let empty = "empty field: AVL would keep a value from an earlier line here".to_string();
+        assert_eq!(e("0\n0 0 0\n1 1 /\n0 0 0\n"), (4, 5, empty.clone()));
+        assert_eq!(e("0\n0 0 0\n1,,1\n0 0 0\n"), (4, 3, empty.clone()));
+        // An empty CDp value is an error too (AVL would keep an old value).
+        assert_eq!(e("0\n0 0 0\n1 1 1\n0 0 0\n,\n"), (6, 1, empty.clone()));
+        assert_eq!(e("0\n0 0 0\n1 1 1\n0 0 0\n  /\n"), (6, 3, empty));
     }
 
     #[test]

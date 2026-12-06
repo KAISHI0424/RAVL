@@ -1,11 +1,11 @@
 //! Airfoil shape utilities, ported from AVL's `airutil.f`: leading-edge search
-//! and normalization to unit chord (and, later, camber-line extraction).
+//! normalization to unit chord, and camber-line extraction.
 //!
 //! Airfoils are closed outlines given as points `(x, y)` running from the
 //! trailing edge over one surface to the leading edge and back along the other,
 //! splined against arc length `s` (see [`crate::spline`]).
 
-use crate::spline::{d2val, deval, seval};
+use crate::spline::{SplineError, d2val, deval, scalc, segspl, seval, sinvrt};
 
 /// Result of [`lefind`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -71,6 +71,99 @@ pub fn normit(sle: f64, x: &mut [f64], xp: &[f64], y: &mut [f64], s: &mut [f64])
         s[i] *= dnorm;
     }
     sle * dnorm
+}
+
+/// Camber line and thickness of an airfoil outline, from [`getcam`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Camber {
+    /// Stations along the chord, cosine-spaced from the leading edge (the first
+    /// point) to the trailing edge (the last).
+    pub x: Vec<f64>,
+    /// Camber: the mean of the two surfaces' `y` at each station.
+    pub y: Vec<f64>,
+    /// Thickness: first surface's `y` minus second surface's `y` at each
+    /// station (0 at the leading edge). It is negative where the outline runs
+    /// along its lower surface first.
+    pub t: Vec<f64>,
+    /// False if [`lefind`] did not converge (AVL prints "LEFIND: Leading edge
+    /// not found" and carries on from the leftmost data point).
+    pub le_found: bool,
+    /// How many of the [`sinvrt`] calls did not converge (AVL prints "SINVRT:
+    /// spline inversion failed" for each and carries on).
+    pub failed_inversions: usize,
+}
+
+/// The number of camber points [`getcam`] makes when asked for 0, as AVL's
+/// `GETCAM` does for `NC <= 0`.
+pub const GETCAM_DEFAULT_POINTS: usize = 30;
+
+/// Camber line and thickness of the airfoil outline `(x, y)`, at `nc` stations
+/// (0 means [`GETCAM_DEFAULT_POINTS`]), as AVL's `GETCAM`.
+///
+/// The outline is splined against arc length, its leading edge found with
+/// [`lefind`], and, if `normalize` is true, scaled to unit chord with the
+/// leading edge at `x = 0` ([`normit`]). The stations are cosine-spaced between
+/// the leading edge and the trailing edge (the mean of the first and last
+/// points); at each one both surfaces are found with [`sinvrt`], each search
+/// starting where the previous station's ended (the first from 0.01 either
+/// side of the leading edge).
+///
+/// AVL uses `normalize = true` and 50 points for a section's `AFILE` or
+/// `AIRFOIL`, and `normalize = false` and 50 points for a body's `BFILE`. AVL
+/// stops if the outline has more than 500 points; RAVL has no such limit.
+///
+/// # Errors
+/// Those of [`segspl`], where AVL stops: fewer than 2 points, or the first or
+/// last point repeated.
+///
+/// # Panics
+/// If `x` and `y` have different lengths.
+// Ported from AVL 3.52 airutil.f: GETCAM
+pub fn getcam(x: &[f64], y: &[f64], nc: usize, normalize: bool) -> Result<Camber, SplineError> {
+    assert_eq!(x.len(), y.len(), "x and y have different lengths");
+    if x.len() < 2 {
+        return Err(SplineError::TooFewPoints);
+    }
+    let (mut x, mut y) = (x.to_vec(), y.to_vec());
+    let n = x.len();
+    let mut s = scalc(&x, &y);
+    let xp = segspl(&x, &s)?;
+    let yp = segspl(&y, &s)?;
+    let le = lefind(&x, &xp, &s);
+    let mut sle = le.s;
+    if normalize {
+        sle = normit(sle, &mut x, &xp, &mut y, &mut s);
+    }
+    let xle = seval(sle, &x, &xp, &s);
+    let yle = seval(sle, &y, &yp, &s);
+    let xte = 0.5 * (x[0] + x[n - 1]);
+
+    let nc = if nc == 0 { GETCAM_DEFAULT_POINTS } else { nc };
+    // Fortran: PI = 4.0*ATAN(1.0), which is exactly the f64 nearest pi.
+    let pi = std::f64::consts::PI;
+    let fnc1 = (nc - 1) as f64;
+    let (mut su, mut sl) = (sle - 0.01, sle + 0.01);
+    let mut camber = Camber {
+        x: vec![xle],
+        y: vec![yle],
+        t: vec![0.0],
+        le_found: le.found,
+        failed_inversions: 0,
+    };
+    for i in 2..=nc {
+        let xout = xle + (xte - xle) * 0.5 * (1.0 - (pi * ((i - 1) as f64) / fnc1).cos());
+        let upper = sinvrt(su, xout, &x, &xp, &s);
+        su = upper.s;
+        let yu = seval(su, &y, &yp, &s);
+        let lower = sinvrt(sl, xout, &x, &xp, &s);
+        sl = lower.s;
+        let yl = seval(sl, &y, &yp, &s);
+        camber.failed_inversions += usize::from(!upper.converged) + usize::from(!lower.converged);
+        camber.x.push(xout);
+        camber.y.push(0.5 * (yu + yl));
+        camber.t.push(yu - yl);
+    }
+    Ok(camber)
 }
 
 #[cfg(test)]

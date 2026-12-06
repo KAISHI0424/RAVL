@@ -55,6 +55,13 @@ suite("column hints", () => {
       "15:34 Sspace:",
       "18:0 Ydupl:",
       "21:0 dAinc:",
+      "25:0 Xle:",
+      "25:8 Yle:",
+      "25:15 Zle:",
+      "25:23 Chord:",
+      "25:31 Ainc:",
+      "25:37 Nspan:",
+      "25:48 Sspace:",
     ]);
   });
 });

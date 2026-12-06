@@ -77,3 +77,51 @@ pub fn body_nodes(
         .collect();
     BodyNodes { nodes, capped_from }
 }
+
+/// A body's size, from [`body_size`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BodySize {
+    /// Length along x, from the first to the last node in x (`ELBDY`).
+    pub length: f64,
+    /// Surface area of the cones between the nodes (`SRFBDY`).
+    pub surface_area: f64,
+    /// Volume of the cones between the nodes (`VOLBDY`).
+    pub volume: f64,
+}
+
+/// The length, surface area and volume of a body with these source-line
+/// nodes, as AVL's `MAKEBODY` sums them: each pair of neighbouring nodes is a
+/// truncated cone of length |dx| between the two radii. The length is the
+/// nodes' x range. With fewer than 2 nodes everything is 0 (AVL reads the
+/// first node's x, or for no nodes an unused array entry).
+// Ported from AVL 3.52 amake.f: MAKEBODY
+pub fn body_size(nodes: &[BodyNode]) -> BodySize {
+    // Fortran: PI = 4.0*ATAN(1.0), exactly the f64 nearest pi.
+    let pi = std::f64::consts::PI;
+    let (mut volb, mut srfb) = (0.0, 0.0);
+    let Some(first) = nodes.first() else {
+        return BodySize {
+            length: 0.0,
+            surface_area: 0.0,
+            volume: 0.0,
+        };
+    };
+    let (mut xbmn, mut xbmx) = (first.point.x, first.point.x);
+    for w in nodes.windows(2) {
+        let (x0, x1) = (w[0].point.x, w[1].point.x);
+        let dx = (x1 - x0).abs();
+        let (r0, r1) = (w[0].radius, w[1].radius);
+        let dvol = pi * dx * (r0 * r0 + r0 * r1 + r1 * r1) / 3.0;
+        let ds = ((r0 - r1) * (r0 - r1) + dx * dx).sqrt();
+        let dsrf = pi * ds * (r0 + r1);
+        srfb += dsrf;
+        volb += dvol;
+        xbmn = xbmn.min(x0).min(x1);
+        xbmx = xbmx.max(x0).max(x1);
+    }
+    BodySize {
+        length: xbmx - xbmn,
+        surface_area: srfb,
+        volume: volb,
+    }
+}

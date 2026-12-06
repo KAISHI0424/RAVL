@@ -12,15 +12,14 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T210 SRDSET with image bodies
-2. T196 Latin-1 text (S, checked against AVL), T202 shape warnings and T211 KLMAX warning in `ravl check`
-3. T180, T181 `.run` reader (S; T181 also needs T057), then T182
-4. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
-5. T113 `ravl mass`, T195 body-shape warning, T193 `--json`, T132 completions (S)
-6. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
-7. T070 geometry JSON export, T037 SCALE/TRANSLATE/ANGLE (S), T159 condition-estimate benchmark (S)
-8. T057 run-case tables (M), T029 `.avl` writer (M), T030 error messages (M)
-9. CI tasks T054, T128, T053, T117 once CI runs again
+1. T196 Latin-1 text (S, checked against AVL), T202 shape warnings and T211 KLMAX warning in `ravl check`
+2. T180, T181 `.run` reader (S; T181 also needs T057), then T182
+3. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
+4. T113 `ravl mass`, T195 body-shape warning, T193 `--json`, T132 completions (S)
+5. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
+6. T070 geometry JSON export, T037 SCALE/TRANSLATE/ANGLE (S), T159 condition-estimate benchmark (S)
+7. T057 run-case tables (M), T029 `.avl` writer (M), T030 error messages (M)
+8. CI tasks T054, T128, T053, T117 once CI runs again
 
 **Waiting for CI (2026-12-06):** GitHub Actions stopped starting jobs (minutes or spending limit). The CI tasks T054, T128 and T053 wait until CI runs again; pull requests stay open, stacked, until then unless Kaishi decides otherwise.
 
@@ -141,7 +140,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T206 | [auto] | S | MAKEBODY, part 2: a body's length, surface area and volume from its nodes and radii (`ELBDY`, `SRFBDY`, `VOLBDY`) | T205 | Equal to the probe bit for bit on Linux; equal to AVL's FB Length, Asurf and Vol (6 decimals) on every `bfile` and `brange` scenario | done (2026-12-06, `task/T206-body-size`; bit-identical on Linux on 6 shapes x 7 layouts (probe body_size); FB length/area/volume equal on 11 brange + 14 bfile bodies) |
 | T207 | [auto] | S | BDUPL: a body's `YDUPLICATE` image (mirrored nodes, same radii, name and count as AVL gives them) | T205 | A probe of AVL's BDUPL on scenario bodies, on and off the symmetry plane, matches exactly; the image's FB row equals AVL's on the `bfile` YDUPLICATE scenarios | done (2026-12-06, `task/T207-bdupl`; exact vs AVL's BDUPL on 7 bodies incl. name cut and stray node (probe bdupl); bfile YDUP images match FB) |
 | T209 | [auto] | S | All bodies of a `.avl` file as AVL builds them: thread line, nodes, size and `YDUPLICATE` image per body in file order, with AVL's node numbering (`LFRST`, `NL`, the stray node after each image) | T205, T206, T207 | A fixed-form probe that runs AVL's own `INPUT` on the `bfile`, `brange` and sample files with bodies and prints `NBODY`, `LFRST`, `NL`, `NLNODE`, `RL`, `RADL` and the sizes: RAVL matches bit for bit on Linux | done (2026-12-06, `task/T209-all-bodies`; bit-identical on Linux to AVL's own INPUT on 45 files (49 run; b27 refused by both; 3 stale-point files documented); 506 node slots incl. 2 stray (probe input_bodies)) |
-| T210 | [auto] | S | SRDSET with image bodies: the body-length test reads the stray node BDUPL leaves after an image (T207) and the next body's first node; check that `srdset` given AVL's node layout reproduces AVL's strengths for bodies on and off the symmetry plane, with and without images | T209, T074 | A probe of AVL's own SRDSET after INPUT on the `bfile` YDUPLICATE scenarios matches to 1e-12 relative | todo |
+| T210 | [auto] | S | SRDSET with image bodies: the body-length test reads the stray node BDUPL leaves after an image (T207) and the next body's first node; check that `srdset` given AVL's node layout reproduces AVL's strengths for bodies on and off the symmetry plane, with and without images | T209, T074 | A probe of AVL's own SRDSET after INPUT on the `bfile` YDUPLICATE scenarios matches to 1e-12 relative | done (2026-12-06, `task/T210-srdset-images`; 28 runs of AVL's INPUT+SRDSET match bit for bit) |
 | T044 | [auto] | S | Geometry comparison test across all samples | T040–T042, T205–T207, T066 | All samples match to 1e-10 | todo |
 | T062 | [auto] | S | Port AKIMA and NRMLIZ (`sgutil.f`) | T051 | Probe values match to 1e-14 relative on 30+ inputs | done (2026-12-06, `task/T062-akima`; AKIMA and NRMLIZ bit-identical on 263 probe calls) |
 | T063 | [auto] | S | Port the spline evaluation routines SEVAL, DEVAL, D2VAL, SINVRT (`spline.f`) | T033, T051 | Probe values match to 1e-13 relative | done (2026-12-06, `task/T063-spline-eval`; SEVAL, DEVAL, D2VAL, SINVRT bit-identical on 298 probe calls) |

@@ -9,8 +9,8 @@ pub mod mach;
 pub mod vortex;
 
 pub use body::{
-    BodyLine, SegmentStrength, SourceDoubletVelocity, UNIT_COMPONENTS, srdset, srdvelc, vsrd,
-    vsrd_par,
+    BodyLine, SegmentStrength, SourceDoubletVelocity, UNIT_COMPONENTS, srdset, srdset_after,
+    srdset_layout, srdvelc, vsrd, vsrd_par,
 };
 pub use cdcl::{PolarOrderError, cdcl};
 pub use freestream::{Freestream, vinfab};

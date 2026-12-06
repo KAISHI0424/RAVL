@@ -99,9 +99,9 @@ fn every_scenario_file() {
             }
         }
     }
-    // All scenario files so far (T175, T177-T179, T186-T189, T194, T197, T211).
-    assert_eq!(files.len(), 172);
-    assert_eq!((loaded, refused), (97, 75));
+    // All scenario files so far (T175, T177-T179, T186-T189, T194, T197, T211, T214).
+    assert_eq!(files.len(), 181);
+    assert_eq!((loaded, refused), (106, 75));
 }
 
 /// The first number on the AVL log line that ends with `label`, if AVL
@@ -227,6 +227,85 @@ fn klmax_scenarios_warn_like_avl() {
         }
         let f = parse_avl_in(&std::fs::read_to_string(dir.join(&file)).unwrap(), &dir).unwrap();
         assert_eq!(counts(&f).1, *n_bodies, "{name}");
+        assert_eq!(stdout, expected_report(&file, &f), "{name}");
+    }
+}
+
+/// T214: a surface over AVL's chordwise (50) or spanwise (500) vortex limit.
+/// Every file in `kcmax/` was run through AVL 3.52 (`kcmax.txt`): `ravl
+/// check` warns once for each message AVL printed, in the same order, on the
+/// surface's `Nchordwise` line, quoting it exactly; none at the limits or for
+/// a `YDUPLICATE` image.
+#[test]
+fn kcmax_scenarios_warn_like_avl() {
+    let dir = workspace_root().join("tests/data/avl-quirks/kcmax");
+    let log = std::fs::read_to_string(dir.with_file_name("kcmax.txt")).unwrap();
+    let mut said: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    let mut surfaces = std::collections::BTreeMap::new();
+    for line in log.lines().filter(|l| !l.starts_with('#')) {
+        let line = line.trim_end_matches('\r');
+        let (name, rest) = line.split_once(' ').unwrap();
+        if let Some(msg) = rest.strip_prefix("say ") {
+            said.entry(name.to_string())
+                .or_default()
+                .push(msg.to_string());
+        } else {
+            let n: usize = rest.strip_prefix("surfaces ").unwrap().parse().unwrap();
+            surfaces.insert(name.to_string(), n);
+        }
+    }
+    assert_eq!(surfaces.len(), 9);
+    assert_eq!(said.values().map(Vec::len).sum::<usize>(), 9);
+    for (name, n_surfaces) in &surfaces {
+        let file = format!("{name}.avl");
+        let src = std::fs::read_to_string(dir.join(&file)).unwrap();
+        let out = check(&dir, &file);
+        assert!(out.status.success(), "{name}");
+        let stdout = text(&out.stdout);
+        let warned: Vec<&str> = stdout.lines().filter(|l| l.contains("MAKESURF")).collect();
+        let expected = said.get(name).cloned().unwrap_or_default();
+        assert_eq!(warned.len(), expected.len(), "{name}: {stdout}");
+        // The Nchordwise lines: the line after each surface name.
+        let lines: Vec<&str> = src.lines().collect();
+        let surface_lines: Vec<usize> = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.starts_with("SURFACE"))
+            .map(|(i, _)| i + 3)
+            .collect();
+        let mut k = 0;
+        for (w, avl) in warned.iter().zip(&expected) {
+            let n: i32 = avl.rsplit(' ').next().unwrap().parse().unwrap();
+            let (what, limit) = if avl.contains("KCMAX") {
+                ("Nchordwise", 50)
+            } else {
+                ("Nspanwise", 500)
+            };
+            // Which surface: the first one at or after the last match whose
+            // count is n (rounded as AVL rounds it).
+            let line = *surface_lines[k..]
+                .iter()
+                .find(|&&l| {
+                    let f: Vec<f64> = lines[l - 1]
+                        .split_whitespace()
+                        .map(|x| x.parse().unwrap())
+                        .collect();
+                    let i = usize::from(what == "Nspanwise") * 2;
+                    f.get(i).is_some_and(|v| (v + 0.001).trunc() as i32 == n)
+                })
+                .unwrap();
+            k = surface_lines.iter().position(|&l| l == line).unwrap();
+            assert_eq!(
+                *w,
+                format!(
+                    "{file}:{line}: warning: {what} {n} is over AVL's limit of {limit}; \
+                     AVL 3.52 prints \"{avl}\" and uses {limit}"
+                ),
+                "{name}"
+            );
+        }
+        let f = parse_avl_in(&src, &dir).unwrap();
+        assert_eq!(counts(&f).0, *n_surfaces, "{name}");
         assert_eq!(stdout, expected_report(&file, &f), "{name}");
     }
 }

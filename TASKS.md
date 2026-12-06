@@ -13,7 +13,7 @@ How to use this list:
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
 1. T196 Latin-1 text (S, checked against AVL), T202 shape warnings in `ravl check`
-2. T214 MAKESURF overflow warning, T216 body chain probe (S)
+2. T217 refuse too many section Nspan, T216 body chain probe (S)
 3. T180, T181 `.run` reader (S; T181 also needs T057), then T182
 4. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
 5. T113 `ravl mass`, T195 body-shape warning, T193 `--json`, T132 completions (S)
@@ -132,7 +132,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T036 | [auto] | S | Section geometry type that keeps the full airfoil shape with thickness, not just the camber line (needed for STL later) | T035 | Unit tests | todo |
 | T037 | [auto] | S | Apply SCALE, TRANSLATE and ANGLE to surfaces and bodies | T031, T023 | Unit tests | todo |
 | T038 | [auto] | L | Spanwise strip generation between sections (`amake.f` MAKESURF, part 1) | T032, T037, T066 | Strip count and positions match AVL for `vanilla` | todo |
-| T039 | [auto] | L | Chordwise vortex and control-point placement (MAKESURF, part 2) | T038, T066 | Matches AVL element output for `vanilla` | todo |
+| T039 | [auto] | L | Chordwise vortex and control-point placement (MAKESURF, part 2), with `Nchordwise` capped at 50 and `Nspanwise` at 500 as AVL does (T214 warns) | T038, T066 | Matches AVL element output for `vanilla` | todo |
 | T040 | [auto] | M | Y-duplicate mirroring with control sign handling (SDUPL) | T039, T066 | Matches AVL for a mirrored sample | todo |
 | T041 | [auto] | M | Normal vectors with camber slope and incidence (ENCALC) | T039, T066 | Matches AVL to 1e-10 | todo |
 | T042 | [auto] | M | Control-surface hinge vectors and normal derivatives | T041, T021, T066 | Matches AVL for `b737` | todo |
@@ -242,7 +242,8 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T195 | [auto] | S | `ravl check` warns about a body with no usable `BFILE` (AVL builds it with zero length and its forces come out NaN) and names the body | T190 | Exact warning on `b23`, `b24` and `b25` in `tests/data/avl-quirks/bfile/`; no warning on the other files | todo |
 | T202 | [auto] | S | `ravl check` prints AVL's shape warnings: a LEFIND failure ("Leading edge not found") or SINVRT failures while building an `AFILE`/`AIRFOIL` section or a `BFILE` body (computed with `section_airfoil` and `body_thread_line`), naming the file line | T200, T201, T190 | Scenario files whose shapes make AVL print these messages (for example a straight 2-point airfoil): RAVL warns exactly where and as often as AVL's log does; no warning on the sample files | todo |
 | T211 | [auto] | S | `ravl check` warns like AVL when a body asks for more than 101 nodes ("MAKEBODY: Array overflow. Increase KLMAX to N") and says RAVL uses 101, naming the body's line | T205, T190 | A scenario file with Nbody 150 run through the reference AVL: the warning matches AVL's message and count; no warning for Nbody 101 | done (2026-12-06, `task/T211-klmax-warning`; warning on the Nbody line quoting AVL's MAKEBODY message; 8 scenario files match AVL) |
-| T214 | [auto] | S | `ravl check` warns like AVL when a surface asks for more than 50 chordwise or 500 spanwise vortices ("MAKESURF: Array overflow. Increase KCMAX to N" / "KSMAX"), quoting AVL's message and saying RAVL uses the limit, on the `Nchordwise Cspace` line, like T211 | T190, T211 | Scenario files (Nchord 50, 51, 80; Nspan 500, 501; both; with YDUPLICATE) run through the reference AVL: warnings match AVL's messages, count and order; none at the limits | todo |
+| T214 | [auto] | S | `ravl check` warns like AVL when a surface asks for more than 50 chordwise or 500 spanwise vortices ("MAKESURF: Array overflow. Increase KCMAX to N" / "KSMAX"), quoting AVL's message and saying RAVL uses the limit, on the `Nchordwise Cspace` line, like T211 | T190, T211 | Scenario files (Nchord 50, 51, 80; Nspan 500, 501; both; with YDUPLICATE) run through the reference AVL: warnings match AVL's messages, count and order; none at the limits | done (2026-12-06, `task/T214-makesurf-overflow`; warnings quote AVL's KCMAX/KSMAX messages; 9 scenario files match AVL) |
+| T217 | [auto] | S | Refuse like AVL a surface without a surface-level `Nspanwise` whose sections' `Nspan` add up to more than 500: AVL prints "*** MAKESURF: Array overflow. Increase KSMAX to N" and stops (for example 2 intervals of 300). `ravl check` and the parser give an error on the surface's line instead of loading it | T214 | Scenario files (sums 500, 501, 600; with and without YDUPLICATE) run through the reference AVL: RAVL refuses exactly the files AVL stops on, with AVL's message quoted; the sample files still load | todo |
 | T112 | [auto] | S | `ravl check <file.avl>`: parse and list warnings, surfaces and bodies | T111, T060 | Snapshot tests for 3 samples | todo |
 | T113 | [auto] | S | `ravl mass <file.mass>`: print AVL's mass summary | T111, T027 | Output equals AVL's log text for all 10 mass samples | todo |
 | T114 | [auto] | M | `ravl run`: run the cases of a `.run` file and print AVL-style totals | T111, T093 | Totals match FT output for `plane` | todo |

@@ -1,0 +1,19 @@
+# AVL 3.52 'LOAD <name>.avl' then QUIT, in kcmax/: each '* MAKESURF: ...' line AVL printed, verbatim after '<name> say ', in order, then '<name> surfaces N' (N = the Solid surfaces count AVL printed, images included).
+s01_nchord50 surfaces 1
+s02_nchord51 say * MAKESURF: Array overflow.  Increase KCMAX to          51
+s02_nchord51 surfaces 1
+s03_nchord80 say * MAKESURF: Array overflow.  Increase KCMAX to          80
+s03_nchord80 surfaces 1
+s04_nspan500 surfaces 1
+s05_nspan501 say * MAKESURF: Array overflow.  Increase KSMAX to         501
+s05_nspan501 surfaces 1
+s06_both say * MAKESURF: Array overflow.  Increase KCMAX to          60
+s06_both say * MAKESURF: Array overflow.  Increase KSMAX to         600
+s06_both surfaces 1
+s07_ydup say * MAKESURF: Array overflow.  Increase KCMAX to          70
+s07_ydup surfaces 2
+s08_two_surfaces say * MAKESURF: Array overflow.  Increase KCMAX to          55
+s08_two_surfaces say * MAKESURF: Array overflow.  Increase KSMAX to         510
+s08_two_surfaces surfaces 2
+s09_nchord_rounding say * MAKESURF: Array overflow.  Increase KCMAX to          52
+s09_nchord_rounding surfaces 1

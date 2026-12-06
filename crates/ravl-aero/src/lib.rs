@@ -1,5 +1,6 @@
 //! RAVL aerodynamics: vortex-lattice influence, solution and forces.
 
+pub mod body;
 pub mod cdcl;
 pub mod freestream;
 pub mod influence;
@@ -7,6 +8,7 @@ pub mod linsolve;
 pub mod mach;
 pub mod vortex;
 
+pub use body::{SourceDoubletVelocity, srdvelc};
 pub use cdcl::{PolarOrderError, cdcl};
 pub use freestream::{Freestream, vinfab};
 pub use influence::{CoreSize, FieldPoint, Horseshoe, ImagePlanes, vvor, vvor_par};

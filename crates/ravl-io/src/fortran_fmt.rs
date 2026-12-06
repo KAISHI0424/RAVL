@@ -1,0 +1,130 @@
+//! Fortran-style number formatting, so RAVL can print the same text as AVL.
+//!
+//! Follows gfortran's output for the edit descriptors AVL uses.
+
+/// Format `value` like Fortran's `Gw.d` edit descriptor (as gfortran prints it).
+///
+/// - Values that round to between 0.1 and 10^d (with `d` significant digits) use
+///   fixed notation with `d` significant digits, right-justified in `w - 4`
+///   characters and followed by 4 blanks: `1.350`, `0.2239`, `1358.` (`G12.4`).
+/// - Zero prints as `0.000` (or `-0.000` for negative zero) the same way.
+/// - Other values use `Ew.d` notation: `0.2463E-01`, `-0.9703E-04`, `0.1701E+06`.
+/// - A value that does not fit prints as `w` asterisks.
+///
+/// The tests' expected strings were checked against gfortran 13.
+pub fn fortran_g(value: f64, w: usize, d: usize) -> String {
+    assert!(d >= 1 && w > 4, "Gw.d needs d >= 1 and w > 4");
+    let sign = if value.is_sign_negative() { "-" } else { "" };
+    if value.is_nan() {
+        return format!("{:>w$}", "NaN");
+    }
+    if value.is_infinite() {
+        let text = if w >= 8 + sign.len() {
+            "Infinity"
+        } else {
+            "Inf"
+        };
+        return format!("{:>w$}", format!("{sign}{text}"));
+    }
+    let abs = value.abs();
+    if abs == 0.0 {
+        return fixed(format!("{sign}{:.*}", d - 1, 0.0), w);
+    }
+    // The decimal exponent of the value rounded to d significant digits.
+    let sci = format!("{:.*e}", d - 1, abs);
+    let (mantissa, exponent) = sci.split_once('e').expect("Rust's {:e} output has an 'e'");
+    let x: i32 = exponent
+        .parse()
+        .expect("Rust's {:e} exponent is an integer");
+    let digits = d as i32;
+    if (-1..digits).contains(&x) {
+        let decimals = (digits - 1 - x) as usize;
+        let mut body = format!("{sign}{abs:.decimals$}");
+        if decimals == 0 {
+            body.push('.');
+        }
+        fixed(body, w)
+    } else {
+        let mantissa: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+        let e = x + 1;
+        let e_sign = if e < 0 { '-' } else { '+' };
+        let exp = if e.abs() <= 99 {
+            format!("E{e_sign}{:02}", e.abs())
+        } else {
+            format!("{e_sign}{:03}", e.abs())
+        };
+        let body = format!("{sign}0.{mantissa}{exp}");
+        if body.len() > w {
+            "*".repeat(w)
+        } else {
+            format!("{body:>w$}")
+        }
+    }
+}
+
+/// Right-justify a fixed-notation `body` in `w - 4` characters, then 4 blanks.
+fn fixed(body: String, w: usize) -> String {
+    let field = w - 4;
+    if body.len() > field {
+        "*".repeat(w)
+    } else {
+        format!("{body:>field$}    ")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn g124(v: f64) -> String {
+        fortran_g(v, 12, 4)
+    }
+
+    #[test]
+    fn fixed_notation_between_0_1_and_10_to_the_d() {
+        assert_eq!(g124(0.1773), "  0.1773    ");
+        assert_eq!(g124(1.350), "   1.350    ");
+        assert_eq!(g124(60.0), "   60.00    ");
+        assert_eq!(g124(-65.27), "  -65.27    ");
+        assert_eq!(g124(1358.0), "   1358.    ");
+        assert_eq!(g124(0.1), "  0.1000    ");
+    }
+
+    #[test]
+    fn zero_keeps_its_sign() {
+        assert_eq!(g124(0.0), "   0.000    ");
+        assert_eq!(g124(-0.0), "  -0.000    ");
+    }
+
+    #[test]
+    fn exponent_notation_outside_that_range() {
+        assert_eq!(g124(0.02463), "  0.2463E-01");
+        assert_eq!(g124(-9.703e-5), " -0.9703E-04");
+        assert_eq!(g124(170_112.5), "  0.1701E+06");
+        assert_eq!(g124(10_000.0), "  0.1000E+05");
+        assert_eq!(g124(1.0e-120), "  0.1000-119");
+    }
+
+    #[test]
+    fn rounding_decides_the_notation() {
+        // Rounds up to 10000 with 4 digits, so it needs exponent notation.
+        assert_eq!(g124(9999.7), "  0.1000E+05");
+        assert_eq!(g124(9999.4), "   9999.    ");
+        // Rounds up to 0.1000, so it stays in fixed notation.
+        assert_eq!(g124(0.099996), "  0.1000    ");
+        assert_eq!(g124(0.09999), "  0.9999E-01");
+        assert_eq!(g124(9.99996), "   10.00    ");
+    }
+
+    #[test]
+    fn special_values() {
+        assert_eq!(g124(f64::NAN), "         NaN");
+        assert_eq!(g124(f64::INFINITY), "    Infinity");
+        assert_eq!(g124(f64::NEG_INFINITY), "   -Infinity");
+    }
+
+    #[test]
+    fn overflow_prints_asterisks() {
+        assert_eq!(fortran_g(-1234.0, 9, 4), "*********");
+    }
+}

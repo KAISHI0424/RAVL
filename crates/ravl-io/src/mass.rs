@@ -28,6 +28,9 @@ use std::path::Path;
 use crate::avl::Warning;
 use crate::lexer::{Line, parse_numbers};
 
+mod properties;
+pub use properties::{DerivedUnits, MassProperties};
+
 /// Number of columns in the mass table (and in `*` and `+` lines).
 pub const MASS_COLUMNS: usize = 10;
 

@@ -61,12 +61,12 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
 | `MASINI` | subroutine | 21 | | todo |  |
-| `MASGET` | subroutine | 54 | `ravl_io::mass::parse_mass` | in progress | file reading done (T026); mass totals, CG and inertia in T027 |
+| `MASGET` | subroutine | 54 | `ravl_io::mass::parse_mass`, `MassFile::properties` | ported | reading (T026); totals, CG, inertia about the CG (T027) |
 | `MASPUT` | subroutine | 331 | | todo |  |
-| `MASSHO` | subroutine | 360 | | todo |  |
+| `MASSHO` | subroutine | 360 | `ravl_io::mass::MassFile::report` | ported | text matches AVL for all 10 sample mass files |
 | `APPSHO` | subroutine | 392 | | todo |  |
 | `APPGET` | subroutine | 420 | | todo |  |
-| `UNITSET` | subroutine | 487 | | todo |  |
+| `UNITSET` | subroutine | 487 | `ravl_io::mass::MassFile::derived_units` | ported | names cut to 32 characters in AVL, kept whole in RAVL |
 
 ### `amode.f`: MODE menu, eigenmode analysis and system matrices
 

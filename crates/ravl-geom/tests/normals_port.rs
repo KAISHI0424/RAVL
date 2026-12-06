@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use ravl_geom::normals::{SAXFR, strip_axes, vortex_normals};
 use ravl_geom::section::section_shape;
 use ravl_geom::strips::{
-    Strip, Vortex, image_strips, image_vortices, surface_area, surface_camber_slopes,
+    Strip, Vortex, avl_surfaces, image_strips, image_vortices, surface_area, surface_camber_slopes,
     surface_strips, surface_vortices,
 };
 use ravl_io::avl::parse_avl_in;
@@ -34,6 +34,12 @@ struct FileRun {
     surfs: Vec<Surf>,
     /// Strip j -> (IJFRST, NVSTRP, ESS, ENSY, ENSZ, SREF).
     axes: BTreeMap<usize, (usize, usize, [f64; 8])>,
+    /// Surface n -> LNCOMP, LFWAKE, LFALBE, LFLOAD.
+    flags: BTreeMap<usize, (i32, [bool; 3])>,
+    /// Strip j -> LSSURF.
+    lssurf: BTreeMap<usize, usize>,
+    /// Vortex i -> LVNC, LVALBE, LVCOMP.
+    vflags: BTreeMap<usize, (bool, bool, i32)>,
     /// Surface n -> SSURF, CAVESURF.
     areas: BTreeMap<usize, [f64; 2]>,
     /// Vortex i -> ENC, ENV.
@@ -87,6 +93,21 @@ fn runs() -> (usize, Vec<FileRun>) {
                     r.areas.insert(n(1), [num(f[2]), num(f[3])]).is_none(),
                     "{line}"
                 );
+            }
+            Some(&"FL") => {
+                let r = out.last_mut().unwrap();
+                let t = |k: usize| f[k] == "T";
+                let v = (f[2].parse().unwrap(), [t(3), t(4), t(5)]);
+                assert!(r.flags.insert(n(1), v).is_none(), "{line}");
+            }
+            Some(&"LS") => {
+                let r = out.last_mut().unwrap();
+                assert!(r.lssurf.insert(n(1), n(2)).is_none(), "{line}");
+            }
+            Some(&"NF") => {
+                let r = out.last_mut().unwrap();
+                let v = (f[2] == "T", f[3] == "T", f[4].parse().unwrap());
+                assert!(r.vflags.insert(n(1), v).is_none(), "{line}");
             }
             Some(&"N") => {
                 let r = out.last_mut().unwrap();
@@ -152,7 +173,7 @@ const NAMES: [&str; 8] = [
 #[test]
 fn every_strip_axis_matches_avl() {
     let (tried, runs) = runs();
-    assert_eq!((tried, runs.len()), (126, 113));
+    assert_eq!((tried, runs.len()), (134, 121));
     let (mut compared, mut images, mut nan) = (0, 0, 0);
     for r in &runs {
         let vort = all_vortices(r);
@@ -325,10 +346,67 @@ fn every_surface_area_matches_avl() {
             surfaces += 1;
         }
     }
-    assert_eq!(surfaces, 268);
+    assert_eq!(surfaces, 268 + 23);
     assert!(images > 80, "{images}");
     // A surface without strips (Nspan 0): AVL sets CAVESURF to 0, not 0/0.
     assert_eq!(zero_width, 1);
+}
+
+/// T267: the surface flags in AVL's numbering (component, wake, alpha-beta,
+/// load), each strip's surface number and each printed vortex's flags,
+/// exactly, on every file including the `flags` scenario files (`NOWAKE`,
+/// `NOALBE`, `NOLOAD`, `COMPONENT`/`INDEX`, default components counting
+/// the images before them).
+#[test]
+fn every_surface_flag_matches_avl() {
+    let (_, runs) = runs();
+    let (mut surfaces, mut vortices, mut custom) = (0, 0, 0);
+    let mut off = [0usize; 3];
+    for r in &runs {
+        let dir = dir_of(&r.label);
+        let src = std::fs::read_to_string(dir.join(&r.name))
+            .unwrap()
+            .replace("\r\n", "\n");
+        let file = parse_avl_in(&src, &dir).unwrap();
+        let got = avl_surfaces(&file);
+        assert_eq!(got.len(), r.surfs.len(), "{}", r.name);
+        for (n, (g, avl)) in got.iter().zip(&r.surfs).enumerate() {
+            let what = format!("{} surface {}", r.name, n + 1);
+            assert_eq!(g.image, avl.imags == -1, "{what}");
+            let (comp, [wake, albe, load]) = r.flags[&(n + 1)];
+            assert_eq!(
+                (g.component, g.wake, g.albe, g.load),
+                (comp, wake, albe, load),
+                "{what}"
+            );
+            custom += usize::from(comp != i32::try_from(n + 1).unwrap());
+            off[0] += usize::from(!wake);
+            off[1] += usize::from(!albe);
+            off[2] += usize::from(!load);
+            for j in avl.jfrst..avl.jfrst + avl.nj {
+                if let Some(&ls) = r.lssurf.get(&j) {
+                    assert_eq!(ls, n + 1, "{what}: strip {j}");
+                }
+                let Some(&(ijfrst, nv, _)) = r.axes.get(&j) else {
+                    continue;
+                };
+                for i in ijfrst..ijfrst + nv {
+                    if let Some(&v) = r.vflags.get(&i) {
+                        assert_eq!(v, (g.wake, g.albe, g.component), "{what}: vortex {i}");
+                        vortices += 1;
+                    }
+                }
+            }
+            surfaces += 1;
+        }
+    }
+    let printed: usize = runs.iter().map(|r| r.vflags.len()).sum();
+    assert_eq!(vortices, printed);
+    assert_eq!(surfaces, 291);
+    // Components that are not the surface's own number (images, COMPONENT,
+    // and surfaces after an image), and surfaces with each flag off.
+    assert!(custom > 50, "{custom}");
+    assert!(off.iter().all(|&k| k >= 2), "{off:?}");
 }
 
 mod props {

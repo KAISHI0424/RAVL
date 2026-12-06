@@ -45,6 +45,63 @@ pub struct NamedSolid {
     pub triangles: Vec<Triangle>,
 }
 
+/// A solid's size (task T646): the library side of `ravl stl --info`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SolidInfo {
+    /// Number of triangles.
+    pub triangles: usize,
+    /// Total area of the triangles.
+    pub area: f64,
+    /// Enclosed volume (divergence theorem), positive for a closed,
+    /// outward-facing solid.
+    pub volume: f64,
+    /// The smallest and largest x, y and z of the corners; `None` with no
+    /// triangles.
+    pub bounds: Option<[[f64; 3]; 2]>,
+}
+
+/// [`SolidInfo`] of a list of triangles. The volume is the sum over the
+/// triangles of `a . (b x c) / 6`, the area the sum of `|(b - a) x (c - a)| / 2`.
+pub fn solid_info(triangles: &[Triangle]) -> SolidInfo {
+    let sub = |p: [f64; 3], q: [f64; 3]| [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+    let cross = |p: [f64; 3], q: [f64; 3]| {
+        [
+            p[1] * q[2] - p[2] * q[1],
+            p[2] * q[0] - p[0] * q[2],
+            p[0] * q[1] - p[1] * q[0],
+        ]
+    };
+    let dot = |p: [f64; 3], q: [f64; 3]| p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+    let (mut area, mut volume) = (0.0, 0.0);
+    let mut bounds: Option<[[f64; 3]; 2]> = None;
+    for t in triangles {
+        let [a, b, c] = t.vertices;
+        volume += dot(a, cross(b, c));
+        let n = cross(sub(b, a), sub(c, a));
+        area += 0.5 * dot(n, n).sqrt();
+        for p in [a, b, c] {
+            let [lo, hi] = bounds.get_or_insert([p, p]);
+            for ((l, h), v) in lo.iter_mut().zip(hi.iter_mut()).zip(p) {
+                *l = l.min(v);
+                *h = h.max(v);
+            }
+        }
+    }
+    SolidInfo {
+        triangles: triangles.len(),
+        area,
+        volume: volume / 6.0,
+        bounds,
+    }
+}
+
+impl NamedSolid {
+    /// The solid's [`SolidInfo`].
+    pub fn info(&self) -> SolidInfo {
+        solid_info(&self.triangles)
+    }
+}
+
 /// A surface or body (with its image, if it has one) that could not be
 /// meshed.
 #[derive(Debug, Clone, PartialEq)]

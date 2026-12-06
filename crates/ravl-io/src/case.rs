@@ -23,7 +23,7 @@ use crate::avl::{AvlFile, parse_avl_bytes_in_checking};
 use crate::lexer::LexError;
 use crate::mass::{MassFile, read_mass_file};
 use crate::run::names::RunNames;
-use crate::run::read::{RunGetError, RunGetReport, RunTables, read_run};
+use crate::run::read::{RunGetError, RunGetReport, RunTables, read_run_bytes};
 
 /// What became of the `.run` file.
 #[derive(Debug, Clone, PartialEq)]
@@ -139,13 +139,14 @@ pub fn load(path: &Path) -> Result<Case, LoadError> {
     let mass = read_mass_file(&mass_path).ok();
 
     let run_path = companion_path(path, "run");
-    let run = match crate::text::read_text(&run_path) {
+    let run = match std::fs::read(&run_path) {
         Err(_) => RunFile::Missing,
-        Ok(text) => {
-            let controls = avl.control_names();
-            let names: Vec<&[u8]> = controls.iter().map(|n| n.as_bytes()).collect();
-            let mut tables = RunTables::zeroed(controls.len());
-            let report = read_run(&text, &RunNames::new(&names), &mut tables);
+        Ok(bytes) => {
+            // AVL matches the .run file's bytes against the .avl file's
+            // (T233).
+            let names = avl.control_name_bytes();
+            let mut tables = RunTables::zeroed(names.len());
+            let report = read_run_bytes(&bytes, &RunNames::new(&names), &mut tables);
             match report.error {
                 None => RunFile::Read { tables, report },
                 Some(RunGetError::ReadError { .. }) => RunFile::ReadError { tables, report },

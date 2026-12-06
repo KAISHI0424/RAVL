@@ -123,36 +123,67 @@ pub struct RunGetReport {
     pub messages: Vec<String>,
     /// `Some` when the file ended early.
     pub error: Option<RunGetError>,
+    /// Whether the file's text was read as Latin-1 ([`crate::text::decode`]):
+    /// its titles and messages then stand for the file's own bytes
+    /// ([`crate::text::latin1_bytes`] gives them back).
+    pub latin1: bool,
 }
 
 /// `LINE(1:NLI)` after `STRIP`: the first 80 bytes, blanks removed at both
 /// ends.
-fn stripped_line(line: &str) -> String {
-    let b = &line.as_bytes()[..line.len().min(80)];
+fn stripped_line(line: &[u8], latin1: bool) -> String {
+    let b = &line[..line.len().min(80)];
     let start = b.iter().position(|&c| c != b' ').unwrap_or(b.len());
     let end = b.iter().rposition(|&c| c != b' ').map_or(start, |e| e + 1);
-    String::from_utf8_lossy(&b[start..end]).into_owned()
+    super::lines::text_of(&b[start..end], latin1)
+}
+
+/// The lines of a file's bytes, as [`str::lines`] splits text: at `\n`,
+/// with a `\r` before it dropped, and no empty line after a final `\n`.
+fn byte_lines(bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let body = bytes.strip_suffix(b"\n").unwrap_or(bytes);
+    let empty = bytes.is_empty();
+    body.split(|&b| b == b'\n')
+        .filter(move |_| !empty)
+        .map(|l| l.strip_suffix(b"\r").unwrap_or(l))
 }
 
 /// Read the lines of a `.run` file into `tables` as `RUNGET` does, with
 /// the name tables of the model.
 // Ported from AVL 3.52 avl.f: RUNGET (values, NRUN, read errors)
 pub fn read_run(text: &str, names: &RunNames, tables: &mut RunTables) -> RunGetReport {
+    read_lines(text.as_bytes(), false, names, tables)
+}
+
+/// [`read_run`] on a `.run` file's bytes, as AVL reads them (T233): text
+/// that is not UTF-8 is read as Latin-1 ([`crate::text::decode`]), and every
+/// cut and match is on the file's own bytes.
+pub fn read_run_bytes(bytes: &[u8], names: &RunNames, tables: &mut RunTables) -> RunGetReport {
+    let latin1 = crate::text::decode(bytes).latin1;
+    read_lines(bytes, latin1, &names.clone().with_latin1(latin1), tables)
+}
+
+fn read_lines(
+    bytes: &[u8],
+    latin1: bool,
+    names: &RunNames,
+    tables: &mut RunTables,
+) -> RunGetReport {
     let mut messages = Vec::new();
     let mut state = RunLines::new();
     // RUNGET's locals CONV and PARV (undefined in AVL before the first read).
     let (mut conv, mut parv) = (0.0, 0.0);
-    for (k, line) in text.lines().enumerate() {
+    for (k, line) in byte_lines(bytes).enumerate() {
         let number = k + 1;
         let ir = state.current() as usize;
         let fail = |e: ReadError| match e {
             ReadError::EndOfLine { .. } => RunGetError::AvlCrash { line: number },
             _ => RunGetError::ReadError {
                 line: number,
-                text: stripped_line(line),
+                text: stripped_line(line, latin1),
             },
         };
-        let error = match state.next_line(line) {
+        let error = match state.next_line_bytes(line, latin1) {
             RunLine::Case { index, title } => {
                 tables.nrun = tables.nrun.max(index);
                 tables.titles[index - 1] = Some(title);
@@ -164,7 +195,7 @@ pub fn read_run(text: &str, names: &RunNames, tables: &mut RunTables) -> RunGetR
             }
             RunLine::ReadError => Some(RunGetError::ReadError {
                 line: number,
-                text: stripped_line(line),
+                text: stripped_line(line, latin1),
             }),
             RunLine::IndexMissing => Some(RunGetError::AvlCrash { line: number }),
             RunLine::Ignored | RunLine::Other => None,
@@ -221,12 +252,14 @@ pub fn read_run(text: &str, names: &RunNames, tables: &mut RunTables) -> RunGetR
             return RunGetReport {
                 messages,
                 error: Some(error),
+                latin1,
             };
         }
     }
     RunGetReport {
         messages,
         error: None,
+        latin1,
     }
 }
 

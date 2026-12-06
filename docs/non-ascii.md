@@ -131,3 +131,14 @@ where it has one:
   and 32 bytes (T287).
 - Coordinate files: the UTF-8 files of the `readbl` probe input,
   `tools/probes/data/coord_files.txt` (T288).
+
+## `.run` files (T233)
+
+`.run` files are read the same way: text that is not UTF-8 is read as
+Latin-1, and `RUNGET`'s cuts (80 bytes per line, 40 per run-case title, 12
+per variable or constraint name, 8 per parameter name) and name matches are
+on the file's own bytes, so they fall where AVL's fall. A `.run` name matches
+a control only when its bytes equal the `.avl` file's (a UTF-8 `.avl` and a
+Latin-1 `.run` do not match, as in AVL). Where a cut splits a UTF-8
+character, AVL keeps its first bytes; RAVL drops them. Checked against the
+reference AVL on `tests/data/run-bytes/` (`run.sh`, `tests/data/run-bytes.txt`).

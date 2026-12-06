@@ -26,6 +26,10 @@ pub struct RunNames {
     variables: Vec<[u8; 12]>,
     constraints: Vec<[u8; 12]>,
     parameters: [[u8; 10]; IPTOT],
+    /// Whether the `.run` file's text was read as Latin-1: names are then
+    /// matched on the file's own bytes (each character one byte), as AVL
+    /// matches them (T233).
+    latin1: bool,
 }
 
 /// Fortran `INDEX(hay, needle) != 0`; an empty needle is found at 1.
@@ -43,11 +47,12 @@ fn cut_strip(text: &[u8], n: usize) -> &[u8] {
 }
 
 /// AVL's warning for a name not in its table, as it prints it
-/// (`WRITE(*,*) 'Ignoring unrecognized <what>: ', NAME`).
-fn warning(what: &str, name: &[u8]) -> String {
+/// (`WRITE(*,*) 'Ignoring unrecognized <what>: ', NAME`), the name as text
+/// the way the file was read ([`super::lines::text_of`]).
+fn warning(what: &str, name: &[u8], latin1: bool) -> String {
     format!(
         " Ignoring unrecognized {what}: {}",
-        String::from_utf8_lossy(name)
+        super::lines::text_of(name, latin1)
     )
 }
 
@@ -72,39 +77,59 @@ impl RunNames {
             variables,
             constraints,
             parameters: Parameter::ALL.map(|p| p.name()),
+            latin1: false,
         }
+    }
+
+    /// The same tables for a `.run` file read as Latin-1 (`latin1`) or as
+    /// UTF-8: the line pieces are then turned back into the file's bytes
+    /// before they are cut and matched (T233).
+    pub fn with_latin1(mut self, latin1: bool) -> Self {
+        self.latin1 = latin1;
+        self
+    }
+
+    /// A line piece as the file's bytes.
+    fn raw(&self, text: &str) -> Vec<u8> {
+        self.latin1
+            .then(|| crate::text::latin1_bytes(text))
+            .flatten()
+            .unwrap_or_else(|| text.as_bytes().to_vec())
     }
 
     /// The variable named by the text before `->` (`LINE(1:KARR-1)`), or
     /// AVL's warning.
     // Ported from AVL 3.52 avl.f: RUNGET (VARN lookup)
     pub fn variable(&self, text: &str) -> Result<Slot<Variable>, String> {
-        let name = cut_strip(text.as_bytes(), VARN_LEN);
+        let raw = self.raw(text);
+        let name = cut_strip(&raw, VARN_LEN);
         match self.variables.iter().position(|v| contains(v, name)) {
             Some(i) if i < IVTOT => Ok(Slot::Fixed(Variable::ALL[i])),
             Some(i) => Ok(Slot::Control(i - IVTOT + 1)),
-            None => Err(warning("variable", name)),
+            None => Err(warning("variable", name, self.latin1)),
         }
     }
 
     /// The constraint named by the text between `->` and `=`
     /// (`LINE(KARR+2:KEQU-1)`), or AVL's warning.
     pub fn constraint(&self, text: &str) -> Result<Slot<Constraint>, String> {
-        let name = cut_strip(text.as_bytes(), VARN_LEN);
+        let raw = self.raw(text);
+        let name = cut_strip(&raw, VARN_LEN);
         match self.constraints.iter().position(|c| contains(c, name)) {
             Some(i) if i < ICTOT => Ok(Slot::Fixed(Constraint::ALL[i])),
             Some(i) => Ok(Slot::Control(i - ICTOT + 1)),
-            None => Err(warning("constraint", name)),
+            None => Err(warning("constraint", name, self.latin1)),
         }
     }
 
     /// The parameter named by the text before `=` (`LINE(1:KEQU-1)`), or
     /// AVL's warning.
     pub fn parameter(&self, text: &str) -> Result<Parameter, String> {
-        let name = cut_strip(text.as_bytes(), PARN_LEN);
+        let raw = self.raw(text);
+        let name = cut_strip(&raw, PARN_LEN);
         match self.parameters.iter().position(|p| contains(p, name)) {
             Some(i) => Ok(Parameter::ALL[i]),
-            None => Err(warning("parameter", name)),
+            None => Err(warning("parameter", name, self.latin1)),
         }
     }
 
@@ -122,6 +147,37 @@ impl RunNames {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn latin1_names_match_the_files_bytes() {
+        let latin1 = RunNames::new(&[b"fl\xe9p"]).with_latin1(true);
+        assert_eq!(latin1.variable(" fl\u{e9}p "), Ok(Slot::Control(1)));
+        // UTF-8 bytes in the .avl file do not match a Latin-1 .run file.
+        let utf8_avl = RunNames::new(&["fl\u{e9}p".as_bytes()]).with_latin1(true);
+        assert_eq!(
+            utf8_avl.variable("fl\u{e9}p"),
+            Err(" Ignoring unrecognized variable: fl\u{e9}p".to_string())
+        );
+        let utf8 = RunNames::new(&["fl\u{e9}p".as_bytes()]);
+        assert_eq!(utf8.constraint("fl\u{e9}p"), Ok(Slot::Control(1)));
+        // PARN's 8 bytes: 8 Latin-1 characters, but only 4 two-byte UTF-8
+        // characters.
+        let t = RunNames::new(&[]).with_latin1(true);
+        assert_eq!(
+            t.parameter("\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}"),
+            Err(format!(
+                " Ignoring unrecognized parameter: {}",
+                "\u{e9}".repeat(8)
+            ))
+        );
+        assert_eq!(
+            RunNames::new(&[]).parameter("\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}"),
+            Err(format!(
+                " Ignoring unrecognized parameter: {}",
+                "\u{e9}".repeat(4)
+            ))
+        );
+    }
 
     #[test]
     fn empty_name_finds_the_first_entry() {

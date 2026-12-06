@@ -88,13 +88,31 @@ fn index(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
-/// `hay[from..to]` as text, empty when `to <= from` (a zero-length Fortran
-/// substring).
-fn piece(hay: &[u8], from: usize, to: usize) -> String {
+/// AVL's bytes as text: each byte one character (U+0000 to U+00FF) for a
+/// file read as Latin-1 ([`crate::text::decode`]), UTF-8 otherwise. A UTF-8
+/// character that RUNGET's cuts (80 bytes per line, 40 per title, 12 or 8
+/// per name) split at the end is dropped: AVL keeps its first bytes, which
+/// are not text (T233).
+pub fn text_of(bytes: &[u8], latin1: bool) -> String {
+    if latin1 {
+        return bytes.iter().map(|&b| char::from(b)).collect();
+    }
+    match std::str::from_utf8(bytes) {
+        Ok(s) => s.to_string(),
+        Err(e) if e.error_len().is_none() => {
+            String::from_utf8_lossy(&bytes[..e.valid_up_to()]).into_owned()
+        }
+        Err(_) => String::from_utf8_lossy(bytes).into_owned(),
+    }
+}
+
+/// `hay[from..to]` as text ([`text_of`]), empty when `to <= from` (a
+/// zero-length Fortran substring).
+fn piece(hay: &[u8], from: usize, to: usize, latin1: bool) -> String {
     if to <= from {
         return String::new();
     }
-    String::from_utf8_lossy(&hay[from..to.min(hay.len())]).into_owned()
+    text_of(&hay[from..to.min(hay.len())], latin1)
 }
 
 /// `STRIP`: drop leading and trailing blanks (not tabs).
@@ -118,8 +136,15 @@ impl RunLines {
     /// Classify one line (without its line end) and update the state.
     // Ported from AVL 3.52 avl.f: RUNGET (line loop, labels 10-30)
     pub fn next_line(&mut self, line: &str) -> RunLine {
-        let bytes = line.as_bytes();
-        let line = &bytes[..bytes.len().min(LINE_LEN)];
+        self.next_line_bytes(line.as_bytes(), false)
+    }
+
+    /// [`RunLines::next_line`] on a line's own bytes, cut and searched as
+    /// AVL's bytes (T233); `latin1` says how the file's text was read
+    /// ([`crate::text::decode`]) and so how the pieces become text
+    /// ([`text_of`]).
+    pub fn next_line_bytes(&mut self, line: &[u8], latin1: bool) -> RunLine {
+        let line = &line[..line.len().min(LINE_LEN)];
         let kcol = index(line, b":");
         let karr = index(line, b"->");
         let kequ = index(line, b"=");
@@ -146,7 +171,7 @@ impl RunLines {
             let title = strip(&rest[..rest.len().min(TITLE_LEN)]);
             return RunLine::Case {
                 index: self.ir as usize,
-                title: String::from_utf8_lossy(title).into_owned(),
+                title: text_of(title, latin1),
             };
         }
         if self.ir == 0 {
@@ -154,13 +179,13 @@ impl RunLines {
         }
         match (karr, kequ) {
             (Some(karr), Some(kequ)) => RunLine::Constraint {
-                variable: piece(line, 0, karr),
-                constraint: piece(line, karr + 2, kequ),
-                value: piece(line, kequ + 1, line.len()),
+                variable: piece(line, 0, karr, latin1),
+                constraint: piece(line, karr + 2, kequ, latin1),
+                value: piece(line, kequ + 1, line.len(), latin1),
             },
             (None, Some(kequ)) => RunLine::Parameter {
-                name: piece(line, 0, kequ),
-                value: piece(line, kequ + 1, line.len()),
+                name: piece(line, 0, kequ, latin1),
+                value: piece(line, kequ + 1, line.len(), latin1),
             },
             _ => RunLine::Other,
         }
@@ -177,6 +202,38 @@ pub fn classify(text: &str) -> Vec<RunLine> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_of_reads_latin1_and_drops_a_cut_utf8_character() {
+        assert_eq!(text_of(b"caf\xe9", true), "caf\u{e9}");
+        assert_eq!(text_of("caf\u{e9}".as_bytes(), false), "caf\u{e9}");
+        assert_eq!(text_of(b"caf\xc3", false), "caf");
+        assert_eq!(text_of(b"\xe2\x82", false), "");
+        // Bytes that are not UTF-8 inside the text (not a cut) stay visible.
+        assert_eq!(text_of(b"a\xffb", false), "a\u{fffd}b");
+    }
+
+    #[test]
+    fn latin1_lines_are_cut_on_bytes() {
+        // 39 Latin-1 bytes before ' 1:': the colon is column 42, inside the
+        // 80-byte LINE, and the index field is the bytes 39-41 (AVL: a read
+        // error); read as UTF-8 text, the same line would be 81 bytes.
+        let mut line = vec![0xe9u8; 39];
+        line.extend_from_slice(b" 1: t");
+        assert_eq!(
+            RunLines::new().next_line_bytes(&line, true),
+            RunLine::ReadError
+        );
+        // A title cut to 40 bytes: 38 'A' after the blank, then one of the
+        // three Latin-1 bytes.
+        let mut line = b" Run case  1: ".to_vec();
+        line.extend_from_slice(&[b'A'; 38]);
+        line.extend_from_slice(b"\xe9\xe9\xe9xyz");
+        let RunLine::Case { title, .. } = RunLines::new().next_line_bytes(&line, true) else {
+            panic!()
+        };
+        assert_eq!(title, format!("{}\u{e9}", "A".repeat(38)));
+    }
 
     #[test]
     fn out_of_range_message_matches_avl() {

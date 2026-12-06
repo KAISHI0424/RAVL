@@ -12,10 +12,10 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T073 SRDVELC port (M; probe data from T139 ready), then T074 and T075 (VSRD data from T144)
+1. T073 SRDVELC port (probe data from T139 ready), then T074, T191 and T192 (VSRD data from T144)
 2. T180, T181 `.run` reader (S; T181 also needs T057), then T182
 3. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
-4. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
+4. T111 CLI skeleton (S), then T190 `ravl check`, T113 `ravl mass` and T132 completions
 5. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
 6. T070 geometry JSON export, T037 SCALE/TRANSLATE/ANGLE (S), T159 condition-estimate benchmark (S)
 7. T035 GETCAM camber line (M), T057 run-case tables (M), T029 `.avl` writer (M), T030 error messages (M)
@@ -161,7 +161,9 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T144 | [auto] | S | Body-influence probe data: VSRD outputs for 20+ small body-line setups (one and two bodies, with and without y and z images, Mach 0 and 0.8) | T051 | Probe file committed; reference CI reproduces it | done (2026-12-06, `task/T144-vsrd-probe`; probe vsrd: 30 setups (2 geometries x 2 Mach x 7 symmetry pairs, plus SRCORE 0 and -0.1), 720 velocity rows; vsrd_probe_data.rs checks completeness and that the y, z and yz images add up linearly as VSRD sums them) |
 | T073 | [auto] | M | Source and doublet line velocity for bodies (`aic.f` SRDVELC) | T045 | Probe values match to 1e-12 | todo |
 | T074 | [auto] | S | Body source/doublet strength setup (SRDSET) | T073, T043 | Matches the Fortran for `bd` | todo |
-| T075 | [auto] | M | Body influence on the control points (VSRD) | T074 | Matches the Fortran for `bd` to 1e-12 | todo |
+| T075 | [auto] | M | Body influence on the control points (VSRD) | T074 | Matches the Fortran for `bd` to 1e-12 | split (into T191–T192) |
+| T191 | [auto] | S | Body influence (`aic.f` VSRD), part 1: the velocity per unit freestream at control points from every source+doublet segment of every body, without images (`IYSYM = IZSYM = 0`), using the SRDVELC port | T074 | Every no-image setup in `tests/data/probes/vsrd.txt` (T144) matches to 1e-12 relative; zero-length bodies and a single node give zero | todo |
+| T192 | [auto] | S | Body influence (VSRD), part 2: y and z image bodies (`IYSYM`, `IZSYM` = ±1, `YSYM`, `ZSYM` offsets, free-surface signs) and Prandtl–Glauert scaling | T191 | Every setup in `vsrd.txt` matches to 1e-12 relative; images linear (property test); `bd` control-point velocities match AVL's to 1e-10 | todo |
 | T076 | [auto] | S | LU factor and solve wrapper on `faer` (replaces LUDCMP/BAKSUB) | T051 | Matches the Fortran solve on random matrices to 1e-12 | done (2026-12-06, `task/T076-lu-faer`; faer partial-pivot LU; within 5.2e-15 of AVL's LAPACK and matrix.f solvers on 31 probe systems) |
 | T077 | [auto] | S | Solver reference dump: extend the Fortran driver to write the AIC matrix and unit-solution circulations for `vanilla`, `plane` and `bd` | T185 | Dump reproducible in reference CI | todo |
 | T078 | [auto] | M | Influence (AIC) matrix assembly in parallel with `rayon` (`asetup.f` SETUP) | T046, T044, T077 | Matches the Fortran AIC to 1e-12 | todo |
@@ -173,7 +175,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T084 | [auto] | M | SFFORC part 2: moments, strip cl/cd/cm and spanwise loading | T083 | Matches AVL's FS output for `vanilla` and `plane` | todo |
 | T085 | [auto] | S | Profile drag per strip from CD(CL) polars (`cdcl.f`) | T083, T020, T127 | Matches AVL for `testcdcl-section` and `testcdcl_surface` | todo |
 | T127 | [auto] | S | Port `cdcl.f` CDCL (the 4-piece CD(CL) polar and its slope dCD/dCL) | T051 | Bit-identical to a Fortran probe on 200+ CL values over the polars of every sample with `CDCL`, including CL exactly at the 3 break points, beyond both stall points, and degenerate polars (equal CL values, zero drag) | done (2026-12-06, `task/T127-cdcl`; `ravl_aero::cdcl`; bit-identical on 432 probe rows; AVL's stall-join slope jump noted) |
-| T086 | [auto] | M | Body forces (BDFORC) | T075, T082 | Matches AVL's FB output for `bd` | todo |
+| T086 | [auto] | M | Body forces (BDFORC) | T192, T082 | Matches AVL's FB output for `bd` | todo |
 | T087 | [auto] | M | Trefftz-plane induced drag (`atpforc.f` TPFORC, PGMAT) | T081 | CDi matches AVL for `vanilla` and `ellip` | todo |
 | T088 | [auto] | S | Total forces and stability-axis moments (AERO) | T084, T085, T086, T087 | Matches FT totals for `vanilla` | todo |
 | T089 | [auto] | S | List the reference cases whose run case needs no trim (only direct alpha, beta and rates), for the Phase 3 force checks | T182 | List committed with a test that re-derives it | todo |
@@ -215,6 +217,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | ID | Tag | Size | Task | Deps | Check | Status |
 |---|---|---|---|---|---|---|
 | T111 | [auto] | S | `ravl` CLI skeleton with `clap`: subcommands, `--help`, `--version` | T003 | `assert_cmd` tests | todo |
+| T190 | [auto] | S | `ravl check <file.avl>`: load a configuration as AVL does (`parse_avl_in`, body files read), print every warning with its line number in AVL's order, exit code 0 when it loads and 1 on an error | T111 | `assert_cmd` tests on every scenario file in `tests/data/avl-quirks/` (output and exit code), and on all sample `.avl` files (exit 0) | todo |
 | T112 | [auto] | S | `ravl check <file.avl>`: parse and list warnings, surfaces and bodies | T111, T060 | Snapshot tests for 3 samples | todo |
 | T113 | [auto] | S | `ravl mass <file.mass>`: print AVL's mass summary | T111, T027 | Output equals AVL's log text for all 10 mass samples | todo |
 | T114 | [auto] | M | `ravl run`: run the cases of a `.run` file and print AVL-style totals | T111, T093 | Totals match FT output for `plane` | todo |

@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T200 section camber and T201 body thread line (GETCAM is ported)
+1. T201 body thread line (GETCAM is ported)
 2. T194 BFILE range, T196 Latin-1 text (S, checked against AVL), T199 parallel VSRD
 3. T180, T181 `.run` reader (S; T181 also needs T057), then T182
 4. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
@@ -124,7 +124,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T033 | [auto] | S | Port the spline-building routines AVL uses (`spline.f`: SCALC, SPLIND, SEGSPL) | T051 | Tests vs Fortran values | done (2026-12-06, `task/T033-spline-build`; SCALC, SPLIND, SEGSPL bit-identical to the Fortran on 35 probe calls) |
 | T034 | [auto] | S | NACA 4-digit camber and thickness generator | T031 | Tests vs known NACA values | done (2026-12-06, `task/T034-naca`; probe naca.f copies ainput.f lines 676–720; 70 sections bit-identical, AVL camber quirk kept and documented; standard camber in T164) |
 | T035 | [auto] | M | Camber-line extraction from airfoil coordinates (`airutil.f`) | T024, T064 | Matches AVL for `sd7037.dat`; also the 3-point body length 3.078016 of `b07_three_points` in `tests/data/avl-quirks/bfile.txt` (left open by T186) | done (2026-12-06, `task/T035-getcam`; GETCAM bit-identical on 40 files x 5 cases (probe getcam); b07 length 3.078016 checked) |
-| T200 | [auto] | S | Section camber from an `AFILE`/`AIRFOIL`, as `INPUT` does: `GETCAM` with LNORM true and 50 points, then `AKIMA` slopes and thickness at the x/c range's points (`XASEC`, `SASEC`, `TASEC`, and the `XLASEC`/`ZLASEC`/`XUASEC`/`ZUASEC` outline for CPOML) | T035 | A probe running AVL's own block on every sample airfoil file, with full and partial x/c ranges, matches to 1e-12 relative | todo |
+| T200 | [auto] | S | Section camber from an `AFILE`/`AIRFOIL`, as `INPUT` does: `GETCAM` with LNORM true and 50 points, then `AKIMA` slopes and thickness at the x/c range's points (`XASEC`, `SASEC`, `TASEC`, and the `XLASEC`/`ZLASEC`/`XUASEC`/`ZUASEC` outline for CPOML) | T035 | A probe running AVL's own block on every sample airfoil file, with full and partial x/c ranges, matches to 1e-12 relative | done (2026-12-06, `task/T200-section-camber`; bit-identical on Linux on 34 files x 6 x/c ranges (probe section_camber)) |
 | T201 | [auto] | S | Body thread line from a `BFILE`, as `INPUT` does: `GETCAM` with LNORM false and `NBOD = 50` points (`XBOD`, `YBOD`, `TBOD`) | T035, T186 | A probe of AVL's block on `fuseBD.dat`, `fuseSupra.dat` and the `tests/data/avl-quirks/bfile/` shapes matches to 1e-12 relative; the thread-line lengths equal AVL's FB lengths in `bfile.txt` (including the 3-point body, 3.078016) | todo |
 | T036 | [auto] | S | Section geometry type that keeps the full airfoil shape with thickness, not just the camber line (needed for STL later) | T035 | Unit tests | todo |
 | T037 | [auto] | S | Apply SCALE, TRANSLATE and ANGLE to surfaces and bodies | T031, T023 | Unit tests | todo |

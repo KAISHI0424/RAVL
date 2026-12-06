@@ -2,11 +2,19 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "ravl: build server",
+      "type": "shell",
+      "command": "cargo build -p ravl-lsp",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": "$rustc"
+    },
+    {
       "label": "ravl: compile extension",
       "type": "shell",
       "command": "npm run compile",
       "options": { "cwd": "${workspaceFolder}/editors/vscode" },
-      "problemMatcher": "$tsc"
+      "problemMatcher": "$tsc",
+      "dependsOn": ["ravl: build server"]
     }
   ]
 }

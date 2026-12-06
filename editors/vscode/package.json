@@ -78,7 +78,35 @@
         "scopeName": "source.avl-run",
         "path": "./syntaxes/avl-run.tmLanguage.json"
       }
-    ]
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "ravl",
+          "title": "RAVL",
+          "icon": "$(symbol-structure)"
+        }
+      ]
+    },
+    "views": {
+      "ravl": [
+        {
+          "id": "ravl.model",
+          "name": "RAVL Model",
+          "icon": "$(symbol-structure)"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "RAVL",
+      "properties": {
+        "ravl.serverPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path to the `ravl-lsp` server. Empty: use the copy bundled with the extension, or `target/debug/ravl-lsp` when running from the RAVL repository."
+        }
+      }
+    }
   },
   "scripts": {
     "compile": "tsc -p ./",
@@ -88,7 +116,8 @@
     "test": "vscode-test",
     "package": "vsce package --out ravl.vsix",
     "test:grammar": "npm run compile && node --test \"out/grammar-test/**/*.test.js\"",
-    "update:grammar": "npm run compile && node -e \"process.env.RAVL_UPDATE_SNAPSHOTS='1';require('child_process').execFileSync(process.execPath,['--test','out/grammar-test/snapshots.test.js'],{stdio:'inherit'})\""
+    "update:grammar": "npm run compile && node -e \"process.env.RAVL_UPDATE_SNAPSHOTS='1';require('child_process').execFileSync(process.execPath,['--test','out/grammar-test/snapshots.test.js'],{stdio:'inherit'})\"",
+    "test:unit": "npm run compile && node --test \"out/grammar-test/**/*.test.js\" \"out/unit-test/**/*.test.js\""
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",
@@ -102,5 +131,8 @@
     "typescript-eslint": "^8.74.0",
     "vscode-oniguruma": "^2.0.1",
     "vscode-textmate": "^9.0.0"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^12.0.0"
   }
 }

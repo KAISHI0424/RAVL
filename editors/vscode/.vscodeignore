@@ -6,7 +6,7 @@ out/test/**
 **/*.map
 **/tsconfig.json
 **/eslint.config.mjs
-node_modules/**
 .gitignore
 test/**
 out/grammar-test/**
+out/unit-test/**

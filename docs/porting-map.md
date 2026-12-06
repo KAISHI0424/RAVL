@@ -343,9 +343,9 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `AKIMA` | subroutine | 23 | | todo |  |
-| `TRP1` | function | 174 | | todo |  |
-| `NRMLIZ` | subroutine | 209 | | todo |  |
+| `AKIMA` | subroutine | 23 | `ravl_geom::interp::akima` | ported | bit-identical to the Fortran (probe `akima_nrmliz`) |
+| `TRP1` | function | 174 | | skip | not called by AVL 3.52 |
+| `NRMLIZ` | subroutine | 209 | `ravl_geom::interp::nrmliz` | ported | bit-identical to the Fortran (probe `akima_nrmliz`) |
 | `SPACER` | subroutine | 235 | `ravl_geom::spacing::spacer` | ported | matches the Fortran probe `spacer` to 1e-15 |
 | `CSPACER` | subroutine | 298 | `ravl_geom::spacing::cspacer` | ported | matches the Fortran probe `cspacer` to 1e-15 |
 

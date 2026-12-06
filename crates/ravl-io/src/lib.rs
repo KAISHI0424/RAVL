@@ -1,0 +1,14 @@
+//! RAVL input/output: AVL input file parsers and writers.
+
+/// Name of this crate, used to check that the workspace builds.
+pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn crate_name_is_set() {
+        assert_eq!(CRATE_NAME, "ravl-io");
+    }
+}

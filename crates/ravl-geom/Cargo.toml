@@ -1,0 +1,10 @@
+[package]
+name = "ravl-geom"
+description = "RAVL geometry: surfaces, bodies, airfoils and the vortex-lattice mesh."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]

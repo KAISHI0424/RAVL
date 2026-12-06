@@ -1,5 +1,6 @@
 //! RAVL geometry: surfaces, bodies, airfoils and the vortex-lattice mesh.
 
+pub mod airfoil;
 pub mod spacing;
 pub mod spline;
 pub mod vec;

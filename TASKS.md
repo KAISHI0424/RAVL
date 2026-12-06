@@ -96,7 +96,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T044 | [auto] | S | Geometry comparison test across all samples | T040–T043, T066 | All samples match to 1e-10 | todo |
 | T062 | [auto] | S | Port AKIMA and NRMLIZ (`sgutil.f`) | T051 | Probe values match to 1e-14 relative on 30+ inputs | todo |
 | T063 | [auto] | S | Port the spline evaluation routines SEVAL, DEVAL, D2VAL, SINVRT (`spline.f`) | T033, T051 | Probe values match to 1e-13 relative | done (2026-12-06, `task/T063-spline-eval`; SEVAL, DEVAL, D2VAL, SINVRT bit-identical on 298 probe calls) |
-| T064 | [auto] | S | Port LEFIND and NORMIT (`airutil.f`) | T063 | Probe values match for every sample airfoil file | todo |
+| T064 | [auto] | S | Port LEFIND and NORMIT (`airutil.f`) | T063 | Probe values match for every sample airfoil file | done (2026-12-06, `task/T064-lefind-normit`; LEFIND and NORMIT bit-identical on all 24 sample airfoil files) |
 | T065 | [auto] | M | Geometry reference dump: a Fortran driver loads each sample through AVL's own INPUT, MAKESURF, MAKEBODY and ENCALC and writes strip, vortex, control-point, normal and body-node arrays (17 digits) to `reference/outputs/<case>/geom.txt` | T051, T010 | Dump exists for every sample AVL can read; reference CI reproduces it | todo |
 | T066 | [auto] | S | Parser for `geom.txt` in `ravl-testdata` | T065 | Unit test loads `vanilla` and `b737` | todo |
 | T067 | [auto] | S | Geometry data types in `ravl-geom` (surface, strip, vortex element, body node), each field documented with the AVL array it mirrors | T031 | Unit tests | todo |

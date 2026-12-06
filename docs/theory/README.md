@@ -1,0 +1,17 @@
+# RAVL theory pages
+
+These pages explain the physics behind RAVL and check it against textbook theory, not only against AVL's own output. They are part of the Phase 8b theory cross-check ([plan](https://claude.ai/artifact/LKEdop9YB3QNMyMJRbh3Zr)).
+
+Every page follows [the page template](template.md). The test `crates/ravl-testdata/tests/theory_docs.rs` checks that each page has the template's sections in order and that every relative link points to a file that exists.
+
+## Pages
+
+| Page | Topic | Fortran it covers |
+|---|---|---|
+| [Input files and units](input-files-and-units.md) | Geometry axes, units, reference quantities, coefficient definitions, mass file | `ainput.f`, `amass.f`, `atpforc.f`, `aero.f` |
+
+## Rules for a page
+
+- Start each formula with the source that gives it (book, edition, equation) and the AVL routine and line that uses it.
+- When RAVL matches AVL but not the theory, record it under "Differences found" as AVL behaviour. RAVL keeps matching AVL; the page explains the gap.
+- Every claim a test can check names that test under "Checks".

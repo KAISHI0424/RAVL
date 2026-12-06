@@ -30,6 +30,114 @@ pub fn point_vortex_velocity(gamma: f64, x: f64, y: f64) -> [f64; 2] {
     [-k * y, k * x]
 }
 
+fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn norm(a: [f64; 3]) -> f64 {
+    dot(a, a).sqrt()
+}
+
+/// Velocity at `p` induced by a straight vortex segment from `a` to `b` with
+/// circulation `gamma` (right-hand rule about a to b), in incompressible flow
+/// with no core:
+///
+/// ```text
+/// V = gamma / (4 pi) * (r1 x r2) / |r1 x r2|^2 * r0 . (r1/|r1| - r2/|r2|)
+/// r0 = b - a,  r1 = p - a,  r2 = p - b
+/// ```
+///
+/// Source: J. Katz and A. Plotkin, *Low-Speed Aerodynamics*, 2nd ed.,
+/// section 10.4.5 (vortex line segment); the Biot-Savart law itself is in
+/// chapter 2.
+///
+/// Returns zero on the segment's line, where the formula is singular.
+pub fn segment_velocity(p: [f64; 3], a: [f64; 3], b: [f64; 3], gamma: f64) -> [f64; 3] {
+    let r0 = sub(b, a);
+    let r1 = sub(p, a);
+    let r2 = sub(p, b);
+    let c = cross(r1, r2);
+    let c2 = dot(c, c);
+    if c2 == 0.0 {
+        return [0.0; 3];
+    }
+    let (n1, n2) = (norm(r1), norm(r2));
+    let k = gamma / (4.0 * PI) / c2
+        * (r0[0] * (r1[0] / n1 - r2[0] / n2)
+            + r0[1] * (r1[1] / n1 - r2[1] / n2)
+            + r0[2] * (r1[2] / n1 - r2[2] / n2));
+    [k * c[0], k * c[1], k * c[2]]
+}
+
+/// Velocity at `p` induced by a semi-infinite straight vortex that starts at
+/// `a` and runs to infinity along the unit vector `e`, with circulation
+/// `gamma` (right-hand rule about `e`), incompressible, no core:
+///
+/// ```text
+/// |V| = gamma / (4 pi h) * (1 + cos t1),   direction e x (p - a) / h
+/// h = |e x (p - a)|,  cos t1 = e . (p - a) / |p - a|
+/// ```
+///
+/// This is the segment formula's `(cos t1 - cos t2) / h` with `t2 = pi` at
+/// infinity. Source: Katz and Plotkin, 2nd ed. (the
+/// `cos beta1 - cos beta2` form of the Biot-Savart law, chapter 2) and the
+/// horseshoe elements of chapter 12.
+///
+/// Returns zero on the line, where the formula is singular.
+pub fn semi_infinite_velocity(p: [f64; 3], a: [f64; 3], e: [f64; 3], gamma: f64) -> [f64; 3] {
+    let r = sub(p, a);
+    let c = cross(e, r);
+    let h2 = dot(c, c);
+    if h2 == 0.0 {
+        return [0.0; 3];
+    }
+    let k = gamma / (4.0 * PI) * (1.0 + dot(e, r) / norm(r)) / h2;
+    [k * c[0], k * c[1], k * c[2]]
+}
+
+/// Velocity at `p` induced by a horseshoe vortex of circulation `gamma`: a
+/// trailing leg from x = +infinity to `a`, the bound leg from `a` to `b`
+/// (only if `bound`), and a trailing leg from `b` back to x = +infinity, all
+/// with the same circulation. Incompressible, no core.
+///
+/// Source: Katz and Plotkin, 2nd ed., chapter 12 (horseshoe vortex as the
+/// element of the vortex-lattice method); the legs are
+/// [`segment_velocity`] and [`semi_infinite_velocity`].
+pub fn horseshoe_velocity(
+    p: [f64; 3],
+    a: [f64; 3],
+    b: [f64; 3],
+    bound: bool,
+    gamma: f64,
+) -> [f64; 3] {
+    let x = [1.0, 0.0, 0.0];
+    // From infinity to a = minus the leg from a to infinity.
+    let la = semi_infinite_velocity(p, a, x, -gamma);
+    let lb = semi_infinite_velocity(p, b, x, gamma);
+    let ab = if bound {
+        segment_velocity(p, a, b, gamma)
+    } else {
+        [0.0; 3]
+    };
+    [
+        la[0] + ab[0] + lb[0],
+        la[1] + ab[1] + lb[1],
+        la[2] + ab[2] + lb[2],
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,6 +206,61 @@ mod tests {
             let a = point_vortex_speed(3.0, r);
             let b = point_vortex_speed(3.0, 2.0 * r);
             assert!(close(a, 2.0 * b, 1e-15));
+        }
+    }
+
+    #[test]
+    fn long_segment_is_a_2d_vortex_and_matches_two_semi_infinite_lines() {
+        // Segment along +y through the origin, point 0.3 below it.
+        let p = [0.0, 0.0, -0.3];
+        let v = segment_velocity(p, [0.0, -1e8, 0.0], [0.0, 1e8, 0.0], 1.0);
+        // Right-hand rule about +y: below the line the flow goes -x.
+        assert!(close(v[0], -point_vortex_speed(1.0, 0.3), 1e-14), "{v:?}");
+        assert_eq!([v[1], v[2]], [0.0, 0.0]);
+        // A finite segment equals the difference of two semi-infinite lines
+        // along its direction, starting at its two ends.
+        let (a, b, q): ([f64; 3], [f64; 3], [f64; 3]) =
+            ([0.1, -0.4, 0.2], [0.3, 0.9, -0.1], [0.7, 0.2, 0.5]);
+        let l = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2) + (b[2] - a[2]).powi(2)).sqrt();
+        let e = [(b[0] - a[0]) / l, (b[1] - a[1]) / l, (b[2] - a[2]) / l];
+        let s = segment_velocity(q, a, b, 2.0);
+        let ra = semi_infinite_velocity(q, a, e, 2.0);
+        let rb = semi_infinite_velocity(q, b, e, 2.0);
+        for k in 0..3 {
+            assert!((s[k] - (ra[k] - rb[k])).abs() <= 1e-14, "{s:?}");
+        }
+        // On the line: zero, not NaN.
+        assert_eq!(
+            segment_velocity([0.0, 5.0, 0.0], [0.0, 0.0, 0.0], [0.0, 1.0, 0.0], 1.0),
+            [0.0; 3]
+        );
+        assert_eq!(
+            semi_infinite_velocity([3.0, 0.0, 0.0], [0.0; 3], [1.0, 0.0, 0.0], 1.0),
+            [0.0; 3]
+        );
+    }
+
+    #[test]
+    fn semi_infinite_line_gives_half_the_2d_value_at_its_start() {
+        // Level with the start (cos t1 = 0): half of gamma / (2 pi h).
+        let v = semi_infinite_velocity([0.0, 0.0, 0.4], [0.0; 3], [1.0, 0.0, 0.0], 1.0);
+        assert!(
+            close(v[1], -0.5 * point_vortex_speed(1.0, 0.4), 1e-15),
+            "{v:?}"
+        );
+        // Far along the line: the full 2-D value.
+        let v = semi_infinite_velocity([1e9, 0.0, 0.4], [0.0; 3], [1.0, 0.0, 0.0], 1.0);
+        assert!(close(v[1], -point_vortex_speed(1.0, 0.4), 1e-15), "{v:?}");
+    }
+
+    #[test]
+    fn horseshoe_without_bound_leg_is_the_two_trailing_legs() {
+        let (p, a, b) = ([0.2, 0.1, 0.3], [0.0, -0.5, 0.0], [0.1, 0.5, 0.05]);
+        let with = horseshoe_velocity(p, a, b, true, 1.0);
+        let without = horseshoe_velocity(p, a, b, false, 1.0);
+        let seg = segment_velocity(p, a, b, 1.0);
+        for k in 0..3 {
+            assert!((with[k] - without[k] - seg[k]).abs() <= 1e-16);
         }
     }
 

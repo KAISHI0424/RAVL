@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T185 geometry reference dump (S): unblocks Phase 2 through T066
+1. T299, T300, T301 geometry reference dump (S): unblocks Phase 2 through T066
 2. T293, T294 apparent mass (S); T297 derived unit names after a split (S); T296 `ravl mass --json` (S)
 3. T256 `.run` run-case limit (S, after T182); T266 stale controls waits on forces (T090)
 4. T180 `.run` line classes (S), then T057 run-case tables (M), T181, T182
@@ -222,8 +222,11 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T065 | [auto] | M | Geometry reference dump: a Fortran driver loads each sample through AVL's own INPUT, MAKESURF, MAKEBODY and ENCALC and writes strip, vortex, control-point, normal and body-node arrays (17 digits) to `reference/outputs/<case>/geom.txt` | T051, T010 | Dump exists for every sample AVL can read; reference CI reproduces it | split (into T183–T185) |
 | T183 | [auto] | S | Geometry dump driver, part 1: a Fortran program in `tools/` that loads a sample through AVL's own `INPUT`, `MAKESURF` and `ENCALC` and writes the strip arrays (leading edges, chords, widths, incidences, strip-to-surface map) with 17 digits | T051, T010 | Runs on `vanilla`; output identical on a rerun; strip count equals AVL's log | done (2026-12-06, `task/T183-geom-dump-strips`; tools/geomdump; tests/data/geomdump/vanilla.txt checked by ravl-testdata geomdump test) |
 | T184 | [auto] | S | Geometry dump driver, part 2: add the vortex arrays (bound-leg ends, control points, normals, chordwise spacing, control gains) | T183 | Arrays present for `vanilla` and `b737`; vortex counts equal AVL's log | done (2026-12-06, `task/T184-geom-dump-vortices`; tests/data/geomdump/vanilla.txt, b737.txt; geomdump test checks them against the vortex, ENCALC and control probes) |
-| T185 | [auto] | S | Geometry dump driver, part 3: body-node arrays (`MAKEBODY`), and a dump `reference/outputs/<case>/geom.txt` for every sample AVL can read, reproduced by the reference CI job | T184 | Dump exists for every sample AVL reads (failures listed in the outputs README); reference CI reproduces it | todo |
-| T066 | [auto] | S | Parser for `geom.txt` in `ravl-testdata` | T185 | Unit test loads `vanilla` and `b737` | todo |
+| T185 | [auto] | S | Geometry dump driver, part 3: body-node arrays (`MAKEBODY`), and a dump `reference/outputs/<case>/geom.txt` for every sample AVL can read, reproduced by the reference CI job | T184 | Dump exists for every sample AVL reads (failures listed in the outputs README); reference CI reproduces it | split (into T299–T301) |
+| T299 | [auto] | S | Geometry dump driver, part 3: body arrays after `MAKEBODY` (per body `LFRST`, `NL`, `ELBDY`, `SRFBDY`, `VOLBDY` and name; per source-line node `RL`, `RADL`) | T184 | Dumps of `bd` and `supra` (bodies) committed; body and node counts equal AVL's log and the `input_bodies` / `body_nodes` probes text for text; one changed digit fails the test | todo |
+| T300 | [auto] | S | Geometry dump for every sample: `reference/outputs/<case>/geom.txt` (compressed if the 60 samples pass about 5 MB of text) for every sample AVL reads, with the ones it can't read listed in the outputs README | T299 | One dump per sample (count checked against `reference/outputs`); each dump's counts equal its `avl.log`; rerun is byte-identical | todo |
+| T301 | [auto] | S | Reference CI job rebuilds `tools/geomdump` and checks that every committed `geom.txt` is reproduced byte for byte (the task may change the reference CI workflow) | T300 | CI job green; a changed dump makes it fail (checked on a throwaway commit) | todo |
+| T066 | [auto] | S | Parser for `geom.txt` in `ravl-testdata` | T300 | Unit test loads `vanilla` and `b737` | todo |
 | T067 | [auto] | S | Geometry data types in `ravl-geom` (surface, strip, vortex element, body node), each field documented with the AVL array it mirrors | T031 | Unit tests | done (2026-12-06, `task/T067-geom-types`; ravl_geom::mesh: Surface, Strip, VortexElement, Body, BodyNode, Mesh::validate for AVL's array layout) |
 | T068 | [auto] | S | Strip and vortex counts per sample match AVL's log ("N Strips", "N Vortices") | T244, T251 | All samples match | todo |
 | T069 | [auto] | S | Interpolate a section shape between two airfoils at a span fraction, keeping thickness (for camber and later for STL) | T036 | Unit tests: end points exact, thickness linear | todo |

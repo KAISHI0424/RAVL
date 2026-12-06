@@ -6,7 +6,8 @@
 //! the outline (T504), the model tree for the extension (`ravl/model`,
 //! T505), hover help on keywords and numbers (T507), column hints before
 //! each number (T508), links to airfoil and body files and folding of
-//! SURFACE, BODY and SECTION blocks (T509), keyword completion (T516); for `.mass` files, hover help
+//! SURFACE, BODY and SECTION blocks (T509), keyword completion (T516), go to definition and references for
+//! CONTROL and DESIGN names (T517); for `.mass` files, hover help
 //! and column hints (T515).
 
 pub mod completion;
@@ -19,6 +20,7 @@ pub mod links;
 pub mod mass;
 pub mod model;
 pub mod outline;
+pub mod variables;
 
 use std::collections::HashMap;
 
@@ -48,6 +50,8 @@ pub fn capabilities() -> ServerCapabilities {
         hover_provider: Some(lsp_types::HoverProviderCapability::Simple(true)),
         inlay_hint_provider: Some(lsp_types::OneOf::Left(true)),
         completion_provider: Some(lsp_types::CompletionOptions::default()),
+        definition_provider: Some(lsp_types::OneOf::Left(true)),
+        references_provider: Some(lsp_types::OneOf::Left(true)),
         document_link_provider: Some(lsp_types::DocumentLinkOptions {
             resolve_provider: Some(false),
             work_done_progress_options: Default::default(),
@@ -301,6 +305,43 @@ impl Server {
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, items);
+        }
+        if r.method == lsp_types::request::GotoDefinition::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::GotoDefinitionParams>(r.params) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad definition parameters".to_string(),
+                );
+            };
+            let tp = p.text_document_position_params;
+            let found = match self.documents.get(&tp.text_document.uri) {
+                Some((doc, language)) if language == AVL_LANGUAGE => {
+                    variables::definition(doc.text(), &tp.text_document.uri, tp.position)
+                }
+                _ => None,
+            };
+            return Response::new_ok(r.id, found);
+        }
+        if r.method == lsp_types::request::References::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::ReferenceParams>(r.params) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad references parameters".to_string(),
+                );
+            };
+            let tp = p.text_document_position;
+            let found = match self.documents.get(&tp.text_document.uri) {
+                Some((doc, language)) if language == AVL_LANGUAGE => variables::references(
+                    doc.text(),
+                    &tp.text_document.uri,
+                    tp.position,
+                    p.context.include_declaration,
+                ),
+                _ => Vec::new(),
+            };
+            return Response::new_ok(r.id, found);
         }
         if r.method == model::METHOD {
             let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(

@@ -21,7 +21,7 @@ RAVL is a GPL-3.0 Rust port of MIT's AVL 3.52 (Drela and Youngren). Read `TASKS.
 
 ## Overnight runs
 
-When asked to "work overnight", repeat: pick the task → branch `task/Txxx-short-name` → implement → run the checks → update `TASKS.md` → commit → push → open a PR (or merge if Kaishi has allowed that). Stop after 10 tasks or at the first `blocked` task that blocks everything else. Then post a summary listing what got done, what's blocked, and the `[needs-you]` items.
+When asked to "work overnight", repeat: pick the task → branch `task/Txxx-short-name` → implement → run the checks → update `TASKS.md` → commit → push → open a PR. Never merge your own PRs: Kaishi reviews them. Stop after 25 tasks or at the first `blocked` task that blocks everything else. Then post a summary listing what got done, what's blocked, and the `[needs-you]` items.
 
 ## Conventions
 

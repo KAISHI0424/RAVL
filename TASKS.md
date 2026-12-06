@@ -12,7 +12,7 @@ How to use this list:
 | ID | Tag | Task | Deps | Check | Status |
 |---|---|---|---|---|---|
 | T001 | [needs-you] | Install Rust on your Windows PC (`rustup`, Visual Studio C++ Build Tools) and VS Code with rust-analyzer | – | `cargo --version` works in PowerShell | todo |
-| T002 | [auto] | Add a Rust `.gitignore` and the GPL-3.0 `LICENSE` file; mention the license in the README | – | Files present; `git status` clean after a build | todo |
+| T002 | [auto] | Add a Rust `.gitignore` and the GPL-3.0 `LICENSE` file; mention the license in the README | – | Files present; `git status` clean after a build | done (2026-12-06, `task/T002-license`) |
 | T003 | [auto] | Create the Cargo workspace with empty library crates `ravl-io`, `ravl-geom`, `ravl-aero`, `ravl-dyn` and binary crates `ravl-cli`, `ravl-app`, each with one trivial test | T002 | `cargo test --workspace` passes | todo |
 | T004 | [auto] | Add `rust-toolchain.toml` (stable), `rustfmt.toml` and workspace clippy lint settings | T003 | Standard checks pass | todo |
 | T005 | [auto] | GitHub Actions CI: fmt, clippy `-D warnings` and tests on Ubuntu, Windows and macOS | T004 | CI green on the PR | todo |

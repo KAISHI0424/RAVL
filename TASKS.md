@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. SFFORC T321–T323, T356; T342, T343 solver property tests (S); T302, T303 dump follow-ups (S); T311, T312 mesh checks (S)
+1. SFFORC T322, T323, T356; T342, T343 solver property tests (S); T302, T303 dump follow-ups (S); T311, T312 mesh checks (S)
 2. T293, T294 apparent mass (S); T297 derived unit names after a split (S); T296 `ravl mass --json` (S)
 3. T256 `.run` run-case limit (S, after T182); T266 stale controls waits on forces (T331)
 4. T180 `.run` line classes (S), then T057 run-case tables (M), T181, T182
@@ -302,7 +302,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T319 | [auto] | S | SFFORC part 2: strip force and moment sums (`CF_STRP`, `CM_STRP` about the strip reference point and `XYZREF`) in AVL's order | T318 | Every strip of the six samples equals the `FSTRIP` rows to 1e-10 | done (2026-12-06, `task/T319-strip-sums`; strip sums equal FSTRIP to 1e-10, bit for bit from AVL's GAM/WV without bodies) |
 | T320 | [auto] | S | SFFORC part 3: per-strip CL, CD, CY in stability axes and the strip's lift coefficient `CLSTRP`, `CDSTRP`, `CYSTRP` | T319 | Every strip of the six samples equals the dump to 1e-10 | done (2026-12-06, `task/T320-strip-stability`; CD/CY/CL equal FSTRIP to 1e-10; bit for bit on Linux from AVL's CFSTRP) |
 | T084 | [auto] | M | SFFORC part 2: moments, strip cl/cd/cm and spanwise loading | T083 | Matches AVL's FS output for `vanilla` and `plane` | split (into T321–T323) |
-| T321 | [auto] | S | SFFORC part 4: surface sums `CFSURF`, `CMSURF`, `CLSURF`, `CDSURF`, `CYSURF` over each surface's strips, and the `LFLOAD` exclusion from totals | T320 | Every surface of the six samples equals the `FSURF` rows to 1e-10; a `NOLOAD` surface stays out of the totals | todo |
+| T321 | [auto] | S | SFFORC part 4: surface sums `CFSURF`, `CMSURF`, `CLSURF`, `CDSURF`, `CYSURF` over each surface's strips, and the `LFLOAD` exclusion from totals | T320 | Every surface of the six samples equals the `FSURF` rows to 1e-10; a `NOLOAD` surface stays out of the totals | done (2026-12-06, `task/T321-surface-sums`; FSURF to 1e-10 from the pipeline, bit for bit from AVL's FSTRIP; NOLOAD totals) |
 | T322 | [auto] | S | SFFORC part 5: spanwise loading (`CNC`, `CLA`, `CLT`, normalized `c cl / cref`) and strip `cm` about its quarter chord, as the FS print uses | T321 | Equals a dump extension on every strip of vanilla and plane to 1e-10 | todo |
 | T323 | [auto] | S | SFFORC part 6: force sensitivities per unit, control and design variable (`CF_U`, `CF_D`, `CF_G` and moments) summed per strip and surface | T321 | Every strip and surface of the six samples equals a dump extension to 1e-10 | todo |
 | T085 | [auto] | S | Profile drag per strip from CD(CL) polars (`cdcl.f`) | T320, T020, T127 | Matches AVL for `testcdcl-section` and `testcdcl_surface` | todo |

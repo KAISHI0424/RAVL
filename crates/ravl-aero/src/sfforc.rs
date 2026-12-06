@@ -315,3 +315,157 @@ pub fn stability_force(cf: Vec3, alpha: f64) -> StabilityForce {
         cl_a: -cf.x * cosa - cf.z * sina,
     }
 }
+
+/// The case reference quantities AVL normalizes totals with (`SREF`,
+/// `CREF`, `BREF`, after INPUT replaces values `<= 0` by 1).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct References {
+    /// `SREF`.
+    pub sref: f64,
+    /// `CREF`.
+    pub cref: f64,
+    /// `BREF`.
+    pub bref: f64,
+}
+
+/// One surface's (or the configuration's) loads, referred to `SREF`,
+/// `CREF`, `BREF`: body-axis force and moment about `XYZREF`, and the
+/// stability-axis lift, drag and side force with their alpha derivatives
+/// at fixed body-axis force.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Loads {
+    /// `CFSURF` / `CFTOT`.
+    pub cf: Vec3,
+    /// `CMSURF` / `CMTOT`: roll and yaw over `BREF`, pitch over `CREF`.
+    pub cm: Vec3,
+    /// `CLSURF` / `CLTOT`.
+    pub cl: f64,
+    /// `CDSURF` / `CDTOT`.
+    pub cd: f64,
+    /// `CYSURF` / `CYTOT`.
+    pub cy: f64,
+    /// `CLS_A` / `CLTOT_A`.
+    pub cl_a: f64,
+    /// `CDS_A` / `CDTOT_A`.
+    pub cd_a: f64,
+    /// `CYS_A` / `CYTOT_A`.
+    pub cy_a: f64,
+}
+
+impl Loads {
+    /// All zero.
+    pub const ZERO: Loads = Loads {
+        cf: Vec3::ZERO,
+        cm: Vec3::ZERO,
+        cl: 0.0,
+        cd: 0.0,
+        cy: 0.0,
+        cl_a: 0.0,
+        cd_a: 0.0,
+        cy_a: 0.0,
+    };
+}
+
+/// Sums one surface's strips into surface loads, in AVL's order and
+/// grouping (`X*SR/SREF` is `(X*SR)/SREF`; moments are
+/// `CMSTRP*(SR/SREF)*(CR/BREF)` and `(CR/CREF)` for pitch).
+///
+/// # Panics
+/// If `strips`, `forces` and `stability` differ in length.
+// Ported from AVL 3.52 aero.f: SFFORC (surface sums, loop 120)
+#[must_use]
+pub fn surface_loads(
+    strips: &[ravl_geom::mesh::Strip],
+    forces: &[StripForce],
+    stability: &[StabilityForce],
+    refs: References,
+) -> Loads {
+    assert_eq!(strips.len(), forces.len(), "one force per strip");
+    assert_eq!(
+        strips.len(),
+        stability.len(),
+        "one stability force per strip"
+    );
+    let (sref, cref, bref) = (refs.sref, refs.cref, refs.bref);
+    let mut l = Loads::ZERO;
+    for ((s, f), st) in strips.iter().zip(forces).zip(stability) {
+        let sr = s.chord * s.width;
+        let cr = s.chord;
+        l.cd += st.cd * sr / sref;
+        l.cy += st.cy * sr / sref;
+        l.cl += st.cl * sr / sref;
+        l.cf.x += f.cf.x * sr / sref;
+        l.cf.y += f.cf.y * sr / sref;
+        l.cf.z += f.cf.z * sr / sref;
+        l.cm.x += f.cm.x * (sr / sref) * (cr / bref);
+        l.cm.y += f.cm.y * (sr / sref) * (cr / cref);
+        l.cm.z += f.cm.z * (sr / sref) * (cr / bref);
+        l.cd_a += st.cd_a * sr / sref;
+        l.cy_a += st.cy_a * sr / sref;
+        l.cl_a += st.cl_a * sr / sref;
+    }
+    l
+}
+
+/// [`surface_loads`] for every surface of `mesh` (images included).
+///
+/// # Panics
+/// If `forces` or `stability` does not hold one entry per strip.
+// Ported from AVL 3.52 aero.f: SFFORC (surface loop 150)
+#[must_use]
+pub fn surfaces_loads(
+    mesh: &Mesh,
+    forces: &[StripForce],
+    stability: &[StabilityForce],
+    refs: References,
+) -> Vec<Loads> {
+    assert_eq!(forces.len(), mesh.strips.len(), "one force per strip");
+    assert_eq!(
+        stability.len(),
+        mesh.strips.len(),
+        "one stability force per strip"
+    );
+    mesh.surfaces
+        .iter()
+        .map(|sf| {
+            let k = sf.first_strip..sf.first_strip + sf.n_span;
+            surface_loads(
+                &mesh.strips[k.clone()],
+                &forces[k.clone()],
+                &stability[k],
+                refs,
+            )
+        })
+        .collect()
+}
+
+/// SFFORC's totals over the surfaces that count in the total loads
+/// (`LFLOAD`, cleared by `NOLOAD`), summed in surface order. Bodies
+/// (BDFORC) come on top of these.
+///
+/// # Panics
+/// If `surfaces` does not hold one entry per surface of `mesh`.
+// Ported from AVL 3.52 aero.f: SFFORC (IF(LFLOAD(IS)) totals)
+#[must_use]
+pub fn surface_totals(mesh: &Mesh, surfaces: &[Loads]) -> Loads {
+    assert_eq!(surfaces.len(), mesh.surfaces.len(), "one load per surface");
+    let mut t = Loads::ZERO;
+    for (sf, l) in mesh.surfaces.iter().zip(surfaces) {
+        if !sf.in_total_loads {
+            continue;
+        }
+        t.cf.x += l.cf.x;
+        t.cf.y += l.cf.y;
+        t.cf.z += l.cf.z;
+        t.cd += l.cd;
+        t.cy += l.cy;
+        t.cl += l.cl;
+        t.cm.x += l.cm.x;
+        t.cm.y += l.cm.y;
+        t.cm.z += l.cm.z;
+        t.cd_a += l.cd_a;
+        t.cy_a += l.cy_a;
+        t.cl_a += l.cl_a;
+    }
+    t
+}

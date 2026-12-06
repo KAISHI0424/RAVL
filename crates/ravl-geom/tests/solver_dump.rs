@@ -143,8 +143,9 @@ fn every_solver_dump_matches_its_geometry() {
     }
     // b737's fuselage-like surfaces shed no wake; the other samples all do.
     assert_eq!(no_wake_total, 5);
-    // 56 rows of plane, 38 of vanilla and 41 of b737, six unit solutions each.
-    assert_eq!(residuals, (56 + 38 + 41) * 6);
+    // 56 rows of plane, 38 of vanilla, 41 of b737 and 33 of testdes, six
+    // unit solutions each (bd and supra have bodies).
+    assert_eq!(residuals, (56 + 38 + 41 + 33) * 6);
 }
 
 /// A changed AIC entry, row sum or circulation fails the checks above
@@ -173,4 +174,48 @@ fn the_checks_catch_a_changed_value() {
     let mut gam = d.gam.clone();
     gam[20][4] *= 1.0 + 1e-9;
     assert!(!solves(&d.rows, &gam));
+}
+
+/// T317: AERO's force rows. Every dump has one `FSTRIP` row per strip and
+/// one `FSURF` row per surface of RAVL's mesh (images included), all
+/// finite, and each strip's stability-axis values are SFFORC's rotation of
+/// its body-axis force by the state's alpha: `CDSTRP = CFX cos a + CFZ sin
+/// a`, `CYSTRP = CFY`, `CLSTRP = -CFX sin a + CFZ cos a` (bit for bit on
+/// Linux; none of the six samples has viscous polars).
+#[test]
+fn force_rows_have_one_row_per_strip_and_surface() {
+    let mut strips = 0;
+    for case in SOLVER_CASES {
+        let d = reference_solver(case).unwrap();
+        let (_, m) = file_and_mesh(case);
+        assert_eq!(d.strip_forces.len(), m.strips.len(), "{case}: strips");
+        assert_eq!(d.surface_forces.len(), m.surfaces.len(), "{case}: surfaces");
+        let alpha = d.state.unwrap().alpha;
+        let (sina, cosa) = (alpha.sin(), alpha.cos());
+        for (j, f) in d.strip_forces.iter().chain(&d.surface_forces).enumerate() {
+            let all = f.cf.iter().chain(&f.cm).chain([&f.cl, &f.cd, &f.cy]);
+            assert!(all.into_iter().all(|x| x.is_finite()), "{case}: row {j}");
+        }
+        for (j, f) in d.strip_forces.iter().enumerate() {
+            let [cfx, cfy, cfz] = f.cf;
+            let pairs = [
+                ("CD", f.cd, cfx * cosa + cfz * sina),
+                ("CY", f.cy, cfy),
+                ("CL", f.cl, -cfx * sina + cfz * cosa),
+            ];
+            for (what, avl, ours) in pairs {
+                let ok = if cfg!(target_os = "linux") {
+                    avl.to_bits() == ours.to_bits()
+                } else {
+                    (avl - ours).abs() <= 1e-15 * (cfx.abs() + cfz.abs())
+                };
+                assert!(ok, "{case}: strip {}: {what} {avl:e} vs {ours:e}", j + 1);
+            }
+            strips += 1;
+        }
+        // Lift is not zero everywhere.
+        assert!(d.surface_forces.iter().any(|f| f.cl.abs() > 1e-3), "{case}");
+    }
+    // vanilla 41, plane 56, bd 83, b737 137, testdes 16, supra 88 strips.
+    assert_eq!(strips, 41 + 56 + 83 + 137 + 16 + 88);
 }

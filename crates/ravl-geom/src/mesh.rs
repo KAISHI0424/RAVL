@@ -110,6 +110,10 @@ pub struct Strip {
     pub incidence: f64,
     /// Incidence at the left and right edges (`AINC1(J)`, `AINC2(J)`).
     pub incidence_edges: [f64; 2],
+    /// d(incidence)/d(design variable), radians per unit, per design
+    /// variable (`AINC_G(J,:)`); an image strip has its parent's.
+    #[cfg_attr(feature = "json", serde(default))]
+    pub incidence_g: Vec<f64>,
     /// True if the strip is outside the fluid and turned off
     /// (`LSTRIPOFF(J)`).
     pub off: bool,
@@ -170,6 +174,14 @@ pub struct VortexElement {
     /// Derivative of the bound-leg normal per control variable
     /// (`ENV_D(:,I,:)`).
     pub normal_vortex_d: Vec<Vec3>,
+    /// Derivative of the control-point normal per design variable
+    /// (`ENC_G(:,I,:)`).
+    #[cfg_attr(feature = "json", serde(default))]
+    pub normal_control_g: Vec<Vec3>,
+    /// Derivative of the bound-leg normal per design variable
+    /// (`ENV_G(:,I,:)`).
+    #[cfg_attr(feature = "json", serde(default))]
+    pub normal_vortex_g: Vec<Vec3>,
     /// Component index (`LVCOMP(I)`).
     pub component: i32,
     /// True if V·n = 0 is enforced at the control point (`LVNC(I)`).
@@ -221,6 +233,9 @@ pub struct BodyNode {
 pub struct Mesh {
     /// Number of control variables (`NCONTROL`).
     pub n_controls: usize,
+    /// Number of design variables (`NDESIGN`).
+    #[cfg_attr(feature = "json", serde(default))]
+    pub n_designs: usize,
     /// Surfaces (`NSURF` of them).
     pub surfaces: Vec<Surface>,
     /// Strips (`NSTRIP`).
@@ -280,6 +295,20 @@ pub enum MeshError {
     },
     /// A vortex element has gains for the wrong number of controls.
     VortexControls {
+        vortex: usize,
+        expected: usize,
+        found: usize,
+    },
+    /// A strip has incidence sensitivities for the wrong number of design
+    /// variables.
+    StripDesigns {
+        strip: usize,
+        expected: usize,
+        found: usize,
+    },
+    /// A vortex element has normal sensitivities for the wrong number of
+    /// design variables.
+    VortexDesigns {
         vortex: usize,
         expected: usize,
         found: usize,
@@ -369,6 +398,22 @@ impl fmt::Display for MeshError {
                 f,
                 "vortex element {vortex}: has gains for {found} controls, expected {expected}"
             ),
+            StripDesigns {
+                strip,
+                expected,
+                found,
+            } => write!(
+                f,
+                "strip {strip}: has incidence sensitivities for {found} design variables, expected {expected}"
+            ),
+            VortexDesigns {
+                vortex,
+                expected,
+                found,
+            } => write!(
+                f,
+                "vortex element {vortex}: has normal sensitivities for {found} design variables, expected {expected}"
+            ),
             BodyNodes {
                 body,
                 expected,
@@ -414,7 +459,8 @@ impl Mesh {
     /// Checks that the mesh is laid out like AVL's arrays: every surface's
     /// strips and every strip's elements form one block, the blocks follow
     /// each other without gaps, and per-control data has `n_controls`
-    /// entries. Returns the first problem found.
+    /// entries (per-design data `n_designs`). Returns the first problem
+    /// found.
     pub fn validate(&self) -> Result<(), MeshError> {
         use MeshError::*;
         let mut next_strip = 0;
@@ -472,6 +518,13 @@ impl Mesh {
                         found: strip.hinges.len(),
                     });
                 }
+                if strip.incidence_g.len() != self.n_designs {
+                    return Err(StripDesigns {
+                        strip: j,
+                        expected: self.n_designs,
+                        found: strip.incidence_g.len(),
+                    });
+                }
                 next_vortex += strip.n_vortices;
             }
             next_strip += surf.n_span;
@@ -498,6 +551,15 @@ impl Mesh {
                     return Err(VortexControls {
                         vortex: i,
                         expected: self.n_controls,
+                        found,
+                    });
+                }
+            }
+            for found in [v.normal_control_g.len(), v.normal_vortex_g.len()] {
+                if found != self.n_designs {
+                    return Err(VortexDesigns {
+                        vortex: i,
+                        expected: self.n_designs,
                         found,
                     });
                 }
@@ -574,6 +636,7 @@ mod tests {
             reference_point: Vec3::ZERO,
             incidence: 0.0,
             incidence_edges: [0.0; 2],
+            incidence_g: vec![0.0; N_DESIGNS],
             off: false,
             viscous: false,
             edge_is_section: [true, true],
@@ -587,6 +650,9 @@ mod tests {
             ],
         }
     }
+
+    /// Design variables of the test meshes.
+    const N_DESIGNS: usize = 2;
 
     fn vortex(n_controls: usize) -> VortexElement {
         let node = AftNode {
@@ -609,6 +675,8 @@ mod tests {
             control_gain: vec![0.0; n_controls],
             normal_control_d: vec![Vec3::ZERO; n_controls],
             normal_vortex_d: vec![Vec3::ZERO; n_controls],
+            normal_control_g: vec![Vec3::ZERO; N_DESIGNS],
+            normal_vortex_g: vec![Vec3::ZERO; N_DESIGNS],
             component: 0,
             enforce_flow_tangency: true,
             sees_freestream: true,
@@ -620,6 +688,7 @@ mod tests {
     fn build(shapes: &[(usize, usize)], bodies: &[usize], n_controls: usize) -> Mesh {
         let mut mesh = Mesh {
             n_controls,
+            n_designs: N_DESIGNS,
             ..Mesh::default()
         };
         for (s, &(n_span, n_chord)) in shapes.iter().enumerate() {
@@ -745,6 +814,24 @@ mod tests {
             (
                 Box::new(|m| m.vortices[4].normal_vortex_d.push(Vec3::X)),
                 "vortex element 4: has gains for 2 controls, expected 1",
+            ),
+            (
+                Box::new(|m| {
+                    m.strips[2].incidence_g.pop();
+                }),
+                "strip 2: has incidence sensitivities for 1 design variables, expected 2",
+            ),
+            (
+                Box::new(|m| m.n_designs = 3),
+                "strip 0: has incidence sensitivities for 2 design variables, expected 3",
+            ),
+            (
+                Box::new(|m| m.vortices[6].normal_control_g.push(Vec3::X)),
+                "vortex element 6: has normal sensitivities for 3 design variables, expected 2",
+            ),
+            (
+                Box::new(|m| m.vortices[9].normal_vortex_g.clear()),
+                "vortex element 9: has normal sensitivities for 0 design variables, expected 2",
             ),
             (
                 Box::new(|m| m.bodies[1].first_node = 2),

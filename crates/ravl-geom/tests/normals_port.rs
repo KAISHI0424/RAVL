@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 
-use ravl_geom::input::{control_counts, control_numbers, design_counts, design_numbers};
+use ravl_geom::input::{control_counts, control_slots, design_counts, design_slots};
 use ravl_geom::normals::{
     SAXFR, design_derivatives, design_terms, normal_derivatives, strip_axes, vortex_normals,
 };
@@ -206,7 +206,7 @@ const NAMES: [&str; 8] = [
 #[test]
 fn every_strip_axis_matches_avl() {
     let (tried, runs) = runs();
-    assert_eq!((tried, runs.len()), (142, 129));
+    assert_eq!((tried, runs.len()), (147, 134));
     let (mut compared, mut images, mut nan) = (0, 0, 0);
     for r in &runs {
         let vort = all_vortices(r);
@@ -379,7 +379,7 @@ fn every_surface_area_matches_avl() {
             surfaces += 1;
         }
     }
-    assert_eq!(surfaces, 268 + 23 + 10);
+    assert_eq!(surfaces, 268 + 23 + 10 + 9 + 2);
     assert!(images > 80, "{images}");
     // A surface without strips (Nspan 0): AVL sets CAVESURF to 0, not 0/0.
     assert_eq!(zero_width, 1);
@@ -435,7 +435,7 @@ fn every_surface_flag_matches_avl() {
     }
     let printed: usize = runs.iter().map(|r| r.vflags.len()).sum();
     assert_eq!(vortices, printed);
-    assert_eq!(surfaces, 301);
+    assert_eq!(surfaces, 312);
     // Components that are not the surface's own number (images, COMPONENT,
     // and surfaces after an image), and surfaces with each flag off.
     assert!(custom > 50, "{custom}");
@@ -450,7 +450,7 @@ fn all_controls(r: &FileRun) -> (Vec<Vec<StripControls>>, usize) {
         .unwrap()
         .replace("\r\n", "\n");
     let file = parse_avl_in(&src, &dir).unwrap();
-    let numbers = control_numbers(&file);
+    let numbers = control_slots(&file);
     let counts = control_counts(&file);
     let total = counts.last().copied().unwrap_or(0);
     let pad = |mut sc: Vec<StripControls>| {
@@ -553,7 +553,7 @@ fn all_ainc_g(r: &FileRun) -> (Vec<Vec<Vec<f64>>>, usize) {
         .unwrap()
         .replace("\r\n", "\n");
     let file = parse_avl_in(&src, &dir).unwrap();
-    let numbers = design_numbers(&file);
+    let numbers = design_slots(&file);
     let counts = design_counts(&file);
     let total = counts.last().copied().unwrap_or(0);
     assert_eq!(total, file.design_names().len(), "{}", r.name);
@@ -657,7 +657,7 @@ fn every_design_sensitivity_matches_avl() {
     let printed: usize = runs.iter().map(|r| r.gderivs.len()).sum();
     assert_eq!(nonzero, printed);
     assert_eq!(strips, runs.iter().map(|r| r.ainc_g.len()).sum::<usize>());
-    assert!(files >= 8, "{files}");
+    assert_eq!(files, 21);
     assert!(nonzero > 400, "{nonzero}");
     assert!(images > 50, "{images}");
     assert!(zero > 20, "{zero}");

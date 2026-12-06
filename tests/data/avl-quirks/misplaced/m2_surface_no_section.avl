@@ -1,0 +1,32 @@
+Misplaced lines m2_surface_no_section
+0.0
+0 0 0.0
+10.0 1.0 10.0
+0.25 0.0 0.0
+SURFACE
+Wing
+8 1.0 12 1.0
+NACA
+2412
+AIRFOIL
+1 0
+0 0
+1 0
+AFILE
+foil.dat
+CLAF
+1.1
+CONTROL
+elevator 1 0.7 0 1 0 1
+DESIGN
+twist 1
+BSEC
+0 0 0 0.1
+BFILE
+fuse.dat
+CDCL
+-1 0.01 0 0.008 1 0.01
+SECTION
+0.0 0.0 0.0 1.0 0.0
+SECTION
+0.0 5.0 0.0 1.0 0.0

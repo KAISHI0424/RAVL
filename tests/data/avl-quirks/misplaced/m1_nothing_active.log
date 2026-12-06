@@ -1,0 +1,148 @@
+
+ ===================================================
+  Athena Vortex Lattice  Program      Version  3.52
+  Copyright (C) 2002   Mark Drela, Harold Youngren
+
+  This software comes with ABSOLUTELY NO WARRANTY,
+    subject to the GNU General Public License.
+
+  Caveat computor
+ ===================================================
+
+ ==========================================================
+   Quit    Exit program
+
+  .OPER    Compute operating-point run cases
+  .MODE    Eigenvalue analysis of run cases
+  .TIME    Time-domain calculations
+
+   LOAD f  Read configuration input file
+   MASS f  Read mass distribution file
+   MSHO    Show mass distribution
+   CASE f  Read run case file
+
+   CINI    Clear and initialize run cases
+   MSET i  Apply mass file data to stored run case(s)
+
+  .PLOP    Plotting options
+   NAME s  Specify new configuration name
+
+ AVL   c>  
+ Reading file: m1_nothing_active.avl  ...
+
+ Configuration: Misplaced lines m1_nothing_active                           
+
+ ** Misplaced line    6 ...
+ YDUPLICATE
+ ** No active surface or body to duplicate
+  * Line    7 ignored: 0.0
+
+ ** Misplaced line    8 ...
+ COMPONENT
+ ** No active surface for component index
+  * Line    9 ignored: 1
+
+ ** Misplaced line   10 ...
+ SCALE
+ ** No active surface or body for scaling
+  * Line   11 ignored: 1 1 1
+
+ ** Misplaced line   12 ...
+ TRANSLATE
+ ** No active surface or body for translation
+  * Line   13 ignored: 0 0 0
+
+ ** Misplaced line   14 ...
+ ANGLE
+ ** No active surface or body for added incid.
+  * Line   15 ignored: 2.0
+
+ ** Misplaced line   16 ...
+ NOWAKE
+ ** No active surface for wake-shedding flag
+
+ ** Misplaced line   17 ...
+ NOALBE
+ ** No active surface for freestream-angles flag
+
+ ** Misplaced line   18 ...
+ NOLOAD
+ ** No active surface for load-disable flag
+
+ ** Misplaced line   19 ...
+ BSEC
+ ** No active body for this section
+  * Line   20 ignored: 0 0 0 0.1
+
+ ** Misplaced line   21 ...
+ SECTION
+ ** No active surface for this section
+  * Line   22 ignored: 0 0 0 1 0
+
+ ** Misplaced line   23 ...
+ NACA
+ ** No active section for this airfoil
+  * Line   24 ignored: 2412
+
+ ** Misplaced line   25 ...
+ AIRFOIL
+ ** No active section for this airfoil
+  * Line   26 ignored: 1 0
+  * Line   27 ignored: 0 0
+  * Line   28 ignored: 1 0
+
+ ** Misplaced line   29 ...
+ AFILE
+ ** No active section for this airfoil
+  * Line   30 ignored: foil.dat
+
+ ** Misplaced line   31 ...
+ BFILE
+ ** No active body for this shape
+  * Line   32 ignored: fuse.dat
+
+ ** Misplaced line   33 ...
+ CDCL
+ ** No active surface or section for this polar
+  * Line   34 ignored: -1 0.01 0 0.008 1 0.01
+
+ ** Misplaced line   35 ...
+ CLAF
+ ** No active section for dCL/da factor
+  * Line   36 ignored: 1.1
+
+ ** Misplaced line   37 ...
+ CONTROL
+ ** No active section for this control
+  * Line   38 ignored: elevator 1 0.7 0 1 0 1
+
+ ** Misplaced line   39 ...
+ DESIGN
+ ** No active section for this design var.
+  * Line   40 ignored: twist 1
+
+ ** Misplaced line   41 ...
+ INDEX
+ ** No active surface for component index
+  * Line   42 ignored: 2
+
+ ** Misplaced line   43 ...
+ AINC
+ ** No active surface or body for added incid.
+  * Line   44 ignored: 1.0
+
+   Building surface: Wing                                    
+
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Initializing run cases...
+
+ AVL   c>  

@@ -322,7 +322,14 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
             }
             k @ ("SCAL" | "TRAN") => {
                 let Some(place) = placement(&mut surfaces, &mut bodies, active) else {
-                    misplaced(&mut warnings, "no active surface or body");
+                    misplaced(
+                        &mut warnings,
+                        if k == "SCAL" {
+                            "no active surface or body for scaling"
+                        } else {
+                            "no active surface or body for translation"
+                        },
+                    );
                     continue;
                 };
                 let v = lines.next_or("x y z values")?.read(&[Item::Real; 3])?;
@@ -335,10 +342,7 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
             }
             "ANGL" | "AINC" => {
                 let Some(place) = placement(&mut surfaces, &mut bodies, active) else {
-                    misplaced(
-                        &mut warnings,
-                        "no active surface or body for added incidence",
-                    );
+                    misplaced(&mut warnings, "no active surface or body for added incid.");
                     continue;
                 };
                 *place.angle_deg = lines.next_or("the incidence angle")?.read(&[Item::Real])?[0];
@@ -376,7 +380,14 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
             }
             k @ ("NOWA" | "NOAL" | "NOLO") => {
                 let Active::Surface(i) = active else {
-                    misplaced(&mut warnings, "no active surface for this flag");
+                    misplaced(
+                        &mut warnings,
+                        match k {
+                            "NOWA" => "no active surface for wake-shedding flag",
+                            "NOAL" => "no active surface for freestream-angles flag",
+                            _ => "no active surface for load-disable flag",
+                        },
+                    );
                     continue;
                 };
                 let s = &mut surfaces[i];
@@ -432,7 +443,7 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
             }
             "DESI" => {
                 let Some(sec) = active_section(&mut surfaces, active) else {
-                    misplaced(&mut warnings, "no active section for this design variable");
+                    misplaced(&mut warnings, "no active section for this design var.");
                     continue;
                 };
                 let v = lines.next_or("name weight")?;

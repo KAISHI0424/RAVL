@@ -1,0 +1,96 @@
+
+ ===================================================
+  Athena Vortex Lattice  Program      Version  3.52
+  Copyright (C) 2002   Mark Drela, Harold Youngren
+
+  This software comes with ABSOLUTELY NO WARRANTY,
+    subject to the GNU General Public License.
+
+  Caveat computor
+ ===================================================
+
+ ==========================================================
+   Quit    Exit program
+
+  .OPER    Compute operating-point run cases
+  .MODE    Eigenvalue analysis of run cases
+  .TIME    Time-domain calculations
+
+   LOAD f  Read configuration input file
+   MASS f  Read mass distribution file
+   MSHO    Show mass distribution
+   CASE f  Read run case file
+
+   CINI    Clear and initialize run cases
+   MSET i  Apply mass file data to stored run case(s)
+
+  .PLOP    Plotting options
+   NAME s  Specify new configuration name
+
+ AVL   c>  
+ Reading file: m2_surface_no_section.avl  ...
+
+ Configuration: Misplaced lines m2_surface_no_section                       
+
+   Building surface: Wing                                    
+
+ ** Misplaced line    9 ...
+ NACA
+ ** No active section for this airfoil
+  * Line   10 ignored: 2412
+
+ ** Misplaced line   11 ...
+ AIRFOIL
+ ** No active section for this airfoil
+  * Line   12 ignored: 1 0
+  * Line   13 ignored: 0 0
+  * Line   14 ignored: 1 0
+
+ ** Misplaced line   15 ...
+ AFILE
+ ** No active section for this airfoil
+  * Line   16 ignored: foil.dat
+
+ ** Misplaced line   17 ...
+ CLAF
+ ** No active section for dCL/da factor
+  * Line   18 ignored: 1.1
+
+ ** Misplaced line   19 ...
+ CONTROL
+ ** No active section for this control
+  * Line   20 ignored: elevator 1 0.7 0 1 0 1
+
+ ** Misplaced line   21 ...
+ DESIGN
+ ** No active section for this design var.
+  * Line   22 ignored: twist 1
+
+ ** Misplaced line   23 ...
+ BSEC
+ ** No active body for this section
+  * Line   24 ignored: 0 0 0 0.1
+
+ ** Misplaced line   25 ...
+ BFILE
+ ** No active body for this shape
+  * Line   26 ignored: fuse.dat
+ ** Polar data for surface (all sections)
+    Reading CD(CL) data for surface
+     CLneg    =   -1.000  CD@CLneg =    0.01000
+     CL@CDmin =    0.000  CDmin    =    0.00800
+     CLpos    =    1.000  CD@CLpos =    0.01000
+
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Initializing run cases...
+
+ AVL   c>  

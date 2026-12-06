@@ -466,6 +466,33 @@ fn close_surface(
     Ok(())
 }
 
+/// The warning for a coordinate file with more points than AVL's arrays
+/// hold (`IBX`, [`crate::coords::AVL_MAX_POINTS`]): AVL's `READBL` stops on
+/// it, RAVL reads it all. (`GETCAM`'s own limit, 500, is never reached.)
+// Ported from AVL 3.52 airutil.f: READBL (IF(IIB(N).GT.IBX) ... STOP)
+fn file_points_warning(what: &str, name: &str, n: usize, line: usize) -> Warning {
+    Warning {
+        line,
+        message: format!(
+            "{what} file {name} has {n} points; AVL 3.52 stops on more than {} (\"*** READBL: \
+             Too many airfoil points. Increase IBX to{n:>12}\"), RAVL reads them all",
+            crate::coords::AVL_MAX_POINTS
+        ),
+    }
+}
+
+/// [`file_points_warning`] for a read coordinate file, if it has too many
+/// points.
+fn too_many_points(
+    what: &str,
+    name: &str,
+    c: &crate::coords::CoordinateFile,
+    line: usize,
+) -> Option<Warning> {
+    c.exceeds_avl_limit()
+        .then(|| file_points_warning(what, name, c.points.len(), line))
+}
+
 /// Reads a body shape file's text, or says why it can't.
 type ReadFile<'r> = &'r mut dyn FnMut(&str) -> Result<String, String>;
 
@@ -681,6 +708,10 @@ fn parse(
                             .map(|r| super::bodies::check_body_file(&bodies[i], &file, r));
                         let dropped = match shape {
                             Some(Ok(c)) => {
+                                if let Some(w) = too_many_points("body", &file.path, &c, file.line)
+                                {
+                                    warnings.push(w);
+                                }
                                 if let Some(check) = on_shape.as_mut() {
                                     warnings.extend(check(&ShapePoints {
                                         kind: ShapeKind::Body,
@@ -911,6 +942,14 @@ fn parse(
                                 if let Some(r) = read.as_mut() {
                                     match check_airfoil_file(&name, l.number, *r)? {
                                         Ok(points) => {
+                                            if points.len() > crate::coords::AVL_MAX_POINTS {
+                                                warnings.push(file_points_warning(
+                                                    "airfoil",
+                                                    &name,
+                                                    points.len(),
+                                                    l.number,
+                                                ));
+                                            }
                                             if let Some(check) = on_shape.as_mut() {
                                                 warnings.extend(check(&ShapePoints {
                                                     kind: ShapeKind::Airfoil,

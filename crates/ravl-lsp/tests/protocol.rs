@@ -54,6 +54,7 @@ fn initialize_answers_exact_capabilities_and_shutdown_ends_cleanly() {
                 "documentSymbolProvider": true,
                 "hoverProvider": true,
                 "inlayHintProvider": true,
+                "completionProvider": {},
                 "documentLinkProvider": {"resolveProvider": false},
                 "foldingRangeProvider": true
             },
@@ -527,4 +528,51 @@ fn mass_documents_get_hover_and_hints_through_the_server() {
         })
         .collect();
     assert_eq!(labels, ["1 mass:", "5 x:", "9 y:", "11 z:"]);
+}
+
+#[test]
+fn completion_request_offers_keywords_where_one_fits() {
+    let mut s = Server::new();
+    s.handle_notification(notify(
+        DidOpenTextDocument::METHOD,
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: uri(),
+                language_id: "avl".into(),
+                version: 1,
+                text: "Plane\n0\n0 0 0\n1 1 1\n0 0 0\nSE\n".into(),
+            },
+        },
+    ));
+    let ask = |s: &mut Server, id: i32, line: u32| {
+        s.handle_request(Request::new(
+            RequestId::from(id),
+            "textDocument/completion".into(),
+            json!({"textDocument": {"uri": "file:///runs/vanilla.avl"}, "position": {"line": line, "character": 2}}),
+        ))
+        .response_result
+        .unwrap()
+    };
+    let items = ask(&mut s, 1, 5);
+    let items = items.as_array().unwrap();
+    assert_eq!(items.len(), 24);
+    let section = items.iter().find(|i| i["label"] == "SECTION").unwrap();
+    assert_eq!(section["kind"], json!(14));
+    assert_eq!(section["insertTextFormat"], json!(2));
+    assert_eq!(
+        section["insertText"],
+        json!("SECTION\n${1:Xle}  ${2:Yle}  ${3:Zle}  ${4:Chord}  ${5:Ainc}")
+    );
+    // In the header: nothing.
+    assert_eq!(ask(&mut s, 2, 1), json!([]));
+    let bad = s.handle_request(Request::new(
+        RequestId::from(3),
+        "textDocument/completion".into(),
+        json!({"nope": 1}),
+    ));
+    let e = bad.response_result.unwrap_err();
+    assert_eq!(
+        (e.code, e.message.as_str()),
+        (-32602, "bad completion parameters")
+    );
 }

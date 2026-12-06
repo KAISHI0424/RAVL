@@ -5,13 +5,20 @@ use std::process::ExitCode;
 
 use ravl_io::avl::AvlFile;
 
+/// The note `ravl check` prints for a file it read as Latin-1.
+pub const LATIN1_NOTE: &str = "read as Latin-1: the file is not UTF-8";
+
 /// What `ravl check` prints for a file that loads: one line per warning, in
-/// the order AVL meets them, then a summary. `name` is the file name as the
-/// user gave it.
-pub fn report(name: &str, file: &AvlFile) -> String {
+/// the order AVL meets them, a note if the file was read as Latin-1 (it is
+/// not UTF-8; see `ravl_io::text`), then a summary. `name` is the file name
+/// as the user gave it.
+pub fn report(name: &str, file: &AvlFile, latin1: bool) -> String {
     let mut out = String::new();
     for w in &file.warnings {
         out.push_str(&format!("{name}:{}: warning: {}\n", w.line, w.message));
+    }
+    if latin1 {
+        out.push_str(&format!("{name}: note: {LATIN1_NOTE}\n"));
     }
     // AVL counts the image surfaces and bodies YDUPLICATE adds.
     let surfaces: usize = file
@@ -52,7 +59,8 @@ pub fn run(path: &Path) -> ExitCode {
     // strips of a surface whose Nspanwise is too few for its sections.
     match ravl_geom::input::load_avl_bytes(&bytes, dir) {
         Ok(file) => {
-            print!("{}", report(&name, &file));
+            let latin1 = ravl_io::text::decode(&bytes).latin1;
+            print!("{}", report(&name, &file, latin1));
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -73,15 +81,20 @@ mod tests {
                    SECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\nBSEC\n1 2 3 4\n";
         let f = parse_avl(src).unwrap();
         assert_eq!(
-            report("w.avl", &f),
+            report("w.avl", &f, false),
             "w.avl:15: warning: misplaced line 'BSEC': no active body for this section\n\
              w.avl:16: warning: line ignored: 1 2 3 4\n\
              w.avl: loaded, 2 surfaces and 0 bodies (images included), 2 warnings\n"
         );
         let f = parse_avl("T\n0\n0 0 0\n1 1 1\n0 0 0\nBODY\nB\n4 1\n").unwrap();
         assert_eq!(
-            report("b.avl", &f),
+            report("b.avl", &f, false),
             "b.avl: loaded, 0 surfaces and 1 body (images included), 0 warnings\n"
+        );
+        assert_eq!(
+            report("b.avl", &f, true),
+            "b.avl: note: read as Latin-1: the file is not UTF-8\n\
+             b.avl: loaded, 0 surfaces and 1 body (images included), 0 warnings\n"
         );
     }
 }

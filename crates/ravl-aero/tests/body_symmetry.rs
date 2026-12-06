@@ -211,7 +211,11 @@ proptest! {
         let (alone, _) = layouts(&bodies);
         let beta = (1.0 - mach * mach).sqrt();
         let e = mirror_error(&alone, beta, Vec3::new(xr, 0.0, zr), srcore, &pts);
-        prop_assert!(e <= 1e-12, "{e:e}");
+        // Off Linux the libm behind the kernels rounds differently, and a
+        // mirrored point can land 2.5e-12 apart (Windows CI): 1e-11 there,
+        // approved by Kaishi on 2026-12-06. Linux keeps 1e-12.
+        let tol = if cfg!(target_os = "linux") { 1e-12 } else { 1e-11 };
+        prop_assert!(e <= tol, "{e:e}");
     }
 
     #[test]

@@ -1,14 +1,12 @@
-//! T181: names on `.run` lines are matched as AVL's own `RUNGET` matches
-//! them. Probe `runget` runs AVL's RUNGET (with PARSET) on every sample
-//! `.run` file and on scenario files (`tools/probes/data/runget_files.txt`);
-//! RAVL's line classes, name tables and list-directed value reads give the
-//! same run-case tables (ICON, CONVAL, PARVAL, titles, NRUN) and the same
-//! messages, in order.
+//! T181, T182: `.run` files are read as AVL's own `RUNGET` reads them.
+//! Probe `runget` runs AVL's RUNGET (with PARSET) on every sample `.run`
+//! file and on scenario files (`tools/probes/data/runget_files.txt`: names,
+//! number forms, read errors, blank fields that crash AVL); RAVL's
+//! `read_run` gives the same run-case tables (ICON, CONVAL, PARVAL, titles,
+//! NRUN), the same messages in order, and the same error or crash.
 
-use ravl_io::run::lines::{RunLine, RunLines, out_of_range_message};
 use ravl_io::run::names::RunNames;
-use ravl_io::run::tables::{ICTOT, IPTOT, IVTOT, Slot};
-use ravl_io::userio::read_reals;
+use ravl_io::run::read::{RunGetError, RunTables, read_error_message, read_run};
 use ravl_testdata::{AVL_VERSION, workspace_root};
 
 fn read(path: &str) -> String {
@@ -25,6 +23,8 @@ type Case = (usize, String, Vec<usize>, Vec<u64>, Vec<u64>);
 struct Probe {
     name: String,
     messages: Vec<String>,
+    /// `None` when AVL crashed (no FILE row); else whether RUNGET failed.
+    error: Option<bool>,
     nrun: usize,
     /// The touched cases.
     cases: Vec<Case>,
@@ -53,7 +53,7 @@ fn probe_files() -> Vec<Probe> {
         let num = |s: &str| s.trim().parse::<f64>().unwrap().to_bits();
         match f[0] {
             "FILE" => {
-                assert_eq!(f[1], "0", "{}: AVL read error", p.name);
+                p.error = Some(f[1] == "1");
                 p.nrun = f[2].parse().unwrap();
             }
             "CASE" => p.cases.push((
@@ -94,99 +94,62 @@ fn sections() -> Vec<(String, Vec<String>, Option<Vec<String>>)> {
     out
 }
 
-/// RAVL's reading of one file: messages and the touched cases, in the
-/// probe's form.
-fn ravl(lines: &[String], controls: &[String]) -> Probe {
+/// RAVL's reading of one file, in the probe's form. `file_name` is the
+/// name RUNGET prints in a read error.
+fn ravl(lines: &[String], controls: &[String], file_name: &str) -> Probe {
     let names = RunNames::new(&controls.iter().map(|c| c.as_bytes()).collect::<Vec<_>>());
-    let nv = IVTOT + controls.len();
-    let nc = ICTOT + controls.len();
-    let mut titles: Vec<Option<Vec<u8>>> = vec![None; 26];
-    let mut icon = vec![vec![0usize; nv]; 26];
-    let mut conval = vec![vec![0.0f64; nc]; 26];
-    let mut parval = vec![vec![0.0f64; IPTOT]; 26];
-    let mut messages = Vec::new();
-    let mut nrun = 0;
-    let mut state = RunLines::new();
-    let value = |text: &str| read_reals(text, 1).unwrap()[0].value;
-    for line in lines {
-        let ir = state.current() as usize;
-        match state.next_line(line) {
-            RunLine::Case { index, title } => {
-                nrun = nrun.max(index);
-                titles[index] = Some(title.into_bytes());
-            }
-            RunLine::OutOfRange { index } => messages.push(out_of_range_message(index)),
-            RunLine::Constraint {
-                variable,
-                constraint,
-                value: v,
-            } => match names.constraint_line(&variable, &constraint) {
-                Ok((var, con)) => {
-                    let iv = match var {
-                        Slot::Fixed(v) => v.index(),
-                        Slot::Control(n) => IVTOT + n,
-                    };
-                    let ic = match con {
-                        Slot::Fixed(c) => c.index(),
-                        Slot::Control(n) => ICTOT + n,
-                    };
-                    let x = value(&v);
-                    icon[ir][iv - 1] = ic;
-                    if let Some(x) = x {
-                        conval[ir][ic - 1] = x;
-                    }
-                }
-                Err(w) => messages.push(w),
-            },
-            RunLine::Parameter { name, value: v } => match names.parameter(&name) {
-                Ok(p) => {
-                    if let Some(x) = value(&v) {
-                        parval[ir][p.index() - 1] = x;
-                    }
-                }
-                Err(w) => messages.push(w),
-            },
-            RunLine::Ignored | RunLine::Other => {}
-            other => panic!("not in these files: {other:?}"),
+    let mut t = RunTables::zeroed(controls.len());
+    let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    let report = read_run(&text, &names, &mut t);
+    let mut messages = report.messages.clone();
+    let error = match &report.error {
+        None => Some(false),
+        Some(RunGetError::ReadError { line, text }) => {
+            let m = read_error_message(file_name, *line, text);
+            messages.extend(m.split('\n').map(str::to_string));
+            Some(true)
         }
-    }
+        Some(RunGetError::AvlCrash { .. }) => None,
+    };
     let mut cases = Vec::new();
-    for ir in 1..=25 {
-        let touched = titles[ir].is_some()
-            || icon[ir].iter().any(|&c| c != 0)
-            || conval[ir].iter().any(|&x| x != 0.0)
-            || parval[ir].iter().any(|&x| x != 0.0);
+    for k in 0..25 {
+        let touched = t.titles[k].is_some()
+            || t.icon[k].iter().any(|&c| c != 0)
+            || t.conval[k].iter().any(|&x| x != 0.0)
+            || t.parval[k].iter().any(|&x| x != 0.0);
         if touched {
-            let hex: String = titles[ir]
+            let hex: String = t.titles[k]
                 .as_deref()
-                .unwrap_or(&[])
-                .iter()
+                .unwrap_or("")
+                .bytes()
                 .map(|b| format!("{b:02X}"))
                 .collect();
             cases.push((
-                ir,
+                k + 1,
                 hex,
-                icon[ir].clone(),
-                conval[ir].iter().map(|x| x.to_bits()).collect(),
-                parval[ir].iter().map(|x| x.to_bits()).collect(),
+                t.icon[k].clone(),
+                t.conval[k].iter().map(|x| x.to_bits()).collect(),
+                t.parval[k].iter().map(|x| x.to_bits()).collect(),
             ));
         }
     }
     Probe {
         name: String::new(),
         messages,
-        nrun,
+        error,
+        nrun: t.nrun,
         cases,
     }
 }
 
 #[test]
-fn names_match_avl_on_every_file() {
+fn every_file_reads_as_in_avl() {
     let probes = probe_files();
     let sections = sections();
     assert_eq!(probes.len(), sections.len());
     let runs = workspace_root().join(format!("reference/avl-{AVL_VERSION}/runs"));
     let mut warnings = 0;
+    let (mut errors, mut crashes) = (0, 0);
     for (p, (name, controls, lines)) in probes.iter().zip(&sections) {
         assert_eq!(&p.name, name);
         let lines = lines.clone().unwrap_or_else(|| {
@@ -194,8 +157,21 @@ fn names_match_avl_on_every_file() {
             let text = String::from_utf8_lossy(&bytes).replace("\r\n", "\n");
             text.lines().map(str::to_string).collect()
         });
-        let r = ravl(&lines, controls);
+        let file_name = name
+            .strip_prefix('@')
+            .unwrap_or("/tmp/ravl-runget-probe.run");
+        let r = ravl(&lines, controls, file_name);
         assert_eq!(r.messages, p.messages, "{name}");
+        assert_eq!(r.error, p.error, "{name}");
+        match p.error {
+            None => crashes += 1,
+            Some(true) => errors += 1,
+            Some(false) => {}
+        }
+        if p.error.is_none() {
+            // AVL crashed: nothing more to compare.
+            continue;
+        }
         assert_eq!(r.nrun, p.nrun, "{name}");
         assert_eq!(r.cases.len(), p.cases.len(), "{name}");
         for (a, b) in r.cases.iter().zip(&p.cases) {
@@ -212,6 +188,14 @@ fn names_match_avl_on_every_file() {
         16
     );
     assert!(warnings >= 20, "{warnings}");
+    assert_eq!((errors, crashes), (6, 3));
+    // Every sample file reads without an error.
+    assert!(
+        probes
+            .iter()
+            .filter(|p| p.name.starts_with('@'))
+            .all(|p| p.error == Some(false))
+    );
 }
 
 /// The probe's copies of PARSET, PARNSET and RUNGET are checked verbatim by

@@ -300,3 +300,96 @@ velocity=241
  beta -> nothing = 270
  nothing = 271
  Mach = 272
+=== v01_numbers | 
+ Run case  1:  number forms
+ alpha = 0.5
+ beta = .5
+ pb/2V = -.5e-3
+ qc/2V = +1
+ rb/2V = 1d3
+ CL = 1D-2
+ CDo = 1e+2
+ bank = 1.5 m/s
+ elevation = 1,2
+ heading = 1 2
+ Mach = ,
+ velocity = /
+ density = 2*5
+ grav.acc. = 3*
+ turn_rad. =   7  
+ load_fac. = 1.0e0	
+ X_cg = 	3
+ Y_cg = 0
+ Z_cg = -0
+ mass = 1e-310
+ Ixx = 1e308
+ Iyy = 1.
+ Izz = -1.e1
+ Ixy = 1.0/
+ Iyz = 5,
+ alpha -> alpha = 0.5
+ beta -> beta = .5
+ pb/2V -> pb/2V = -.5e-3
+ qc/2V -> qc/2V = +1
+ rb/2V -> rb/2V = 1d3
+ alpha -> CL = 1D-2
+ beta -> CY = 1e+2
+ pb/2V -> Cl roll mom = 1.5 m/s
+ qc/2V -> Cm pitchmom = 1,2
+ rb/2V -> Cn yaw  mom = 1 2
+=== e01_con_value | 
+ Run case  1:  a
+ alpha -> CL = abc
+ Mach = 1
+=== e02_par_value | 
+ Run case  1:  a
+ Mach = 0.1
+ Run case  2: b
+ beta = 1.2.3
+ Mach = 2
+=== e03_index | 
+ Run case  1:  a
+ Mach = 0.1
+ Run case  2: b
+ Mach = 0.2
+ Run case x1: c
+ Mach = 3
+=== e04_overflow | 
+ Run case  1:  a
+ Mach = 1e400
+=== e05_nan | 
+ Run case  1:  a
+ Mach = nan
+ CL = 2
+=== e06_inf | 
+ Run case  1:  a
+ Mach = inf
+ CL = 2
+=== e07_letter | 
+ Run case  1:  a
+ Mach = T
+=== e08_long | 
+ Run case  1:  a
+     Mach = 999999999999999999999999999999x                                        ignored
+=== e09_after_unknown | 
+ Run case  1:  a
+ bogus = 1
+ Mach = bad
+ CL = 1
+=== e10_unknown_name_bad_value | 
+ Run case  1:  a
+ bogus = bad
+ Mach = 0.5
+=== c01_blank_con_value | 
+ Run case  1:  a
+ alpha -> CL =
+ Mach = 1
+=== c02_blank_par_value | 
+ Run case  1:  a
+ Mach =    
+=== c03_blank_index | 
+ Run case   :  a
+ Mach = 1
+=== e11_after_crash_case | 
+ Run case  1:  still read
+ Mach = 0.25

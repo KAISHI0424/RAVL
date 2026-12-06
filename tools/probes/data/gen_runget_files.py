@@ -125,6 +125,41 @@ def main():
         lines.append(f" Mach = {v()}")
     out += section("n05_cases", "flap", lines)
 
+    # v01: number forms on constraint and parameter lines (list-directed).
+    forms = ["0.5", ".5", "-.5e-3", "+1", "1d3", "1D-2", "1e+2", "1.5 m/s",
+             "1,2", "1 2", ",", "/", "2*5", "3*", "  7  ", "1.0e0\t", "\t3",
+             "0", "-0", "1e-310", "1e308", "1.", "-1.e1", "1.0/", "5,"]
+    lines = [" Run case  1:  number forms"]
+    for k, f in enumerate(forms):
+        p = PARAMS[k % 26]
+        lines.append(f" {p} = {f}")
+    for k, f in enumerate(forms[:10]):
+        lines.append(f" {VARS[k % 5]} -> {CONS[k]} = {f}")
+    out += section("v01_numbers", "", lines)
+
+    # Errors end the file: AVL prints the line and sets NRUN = 0.
+    errors = [
+        ("e01_con_value", [" Run case  1:  a", " alpha -> CL = abc", " Mach = 1"]),
+        ("e02_par_value", [" Run case  1:  a", " Mach = 0.1", " Run case  2: b",
+                           " beta = 1.2.3", " Mach = 2"]),
+        ("e03_index", [" Run case  1:  a", " Mach = 0.1", " Run case  2: b",
+                       " Mach = 0.2", " Run case x1: c", " Mach = 3"]),
+        ("e04_overflow", [" Run case  1:  a", " Mach = 1e400"]),
+        ("e05_nan", [" Run case  1:  a", " Mach = nan", " CL = 2"]),
+        ("e06_inf", [" Run case  1:  a", " Mach = inf", " CL = 2"]),
+        ("e07_letter", [" Run case  1:  a", " Mach = T"]),
+        ("e08_long", [" Run case  1:  a", "     " + "Mach = " + "9" * 30 + "x" + " " * 40 + "ignored"]),
+        ("e09_after_unknown", [" Run case  1:  a", " bogus = 1", " Mach = bad", " CL = 1"]),
+        ("e10_unknown_name_bad_value", [" Run case  1:  a", " bogus = bad", " Mach = 0.5"]),
+        # A blank value or index: AVL stops with a runtime error (no FILE row).
+        ("c01_blank_con_value", [" Run case  1:  a", " alpha -> CL =", " Mach = 1"]),
+        ("c02_blank_par_value", [" Run case  1:  a", " Mach =    "]),
+        ("c03_blank_index", [" Run case   :  a", " Mach = 1"]),
+        ("e11_after_crash_case", [" Run case  1:  still read", " Mach = 0.25"]),
+    ]
+    for name, lines in errors:
+        out += section(name, "", lines)
+
     for line in out:
         print(line)
 

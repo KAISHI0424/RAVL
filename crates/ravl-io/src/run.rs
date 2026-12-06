@@ -3,9 +3,11 @@
 //! - [`lines`]: which lines start a run case, which are constraint or
 //!   parameter lines, and which are ignored (task T180).
 //! - [`names`]: matching the names on constraint and parameter lines (T181).
+//! - [`read`]: values, `NRUN` and read errors of a whole file (T182).
 //! - [`tables`]: the variables, constraints and parameters of a run case,
 //!   their names, keys, units and defaults (task T057).
 
 pub mod lines;
 pub mod names;
+pub mod read;
 pub mod tables;

@@ -1,0 +1,243 @@
+//! Reading a whole `.run` file as AVL's `RUNGET` (`avl.f`) does (task T182):
+//! the values on constraint and parameter lines, the run-case count `NRUN`
+//! and the read errors.
+//!
+//! `RUNGET` writes into AVL's run-case arrays as it goes and keeps whatever
+//! the file does not set. [`RunTables::zeroed`] is AVL's state at start-up
+//! (fresh, zero arrays); a value line sets the variable's constraint and the
+//! constraint's value (`ICON`, `CONVAL`) or one parameter (`PARVAL`).
+//!
+//! `RUNGET` reads each value into a local variable (`CONV` for constraint
+//! lines, `PARV` for parameter lines) and then stores that variable. A null
+//! value (`,`, `/`, `3*`) leaves the local variable as the previous line of
+//! the same kind set it, so it stores *that* value again, not the old table
+//! entry. Before the first value of its kind the local variable is
+//! undefined in AVL (an uninitialised Fortran local); RAVL uses 0.
+//!
+//! A value that is not a number ends the file: AVL prints
+//! [`read_error_message`], sets `NRUN = 0` and reports an error, and its
+//! caller then sets up default run cases. A blank value field, or a blank
+//! run-case index, makes AVL stop with a Fortran runtime error ("End of
+//! file"); RAVL reports [`RunGetError::AvlCrash`] instead.
+
+use super::lines::{NRMAX, RunLine, RunLines, out_of_range_message};
+use super::names::RunNames;
+use super::tables::{ICTOT, IPTOT, IVTOT, Slot};
+use crate::userio::{ReadError, read_reals};
+
+/// AVL's run-case arrays as `RUNGET` leaves them. Case `ir` (1-based) is
+/// at index `ir - 1`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunTables {
+    /// `NRUN`: the largest run-case index read.
+    pub nrun: usize,
+    /// `RTITLE`: each case's title, `None` while no header has set it.
+    pub titles: Vec<Option<String>>,
+    /// `ICON(IV, IR)`: the 1-based constraint index of each variable (0 =
+    /// never set), fixed variables first, then one per control.
+    pub icon: Vec<Vec<usize>>,
+    /// `CONVAL(IC, IR)`, fixed constraints first, then one per control.
+    pub conval: Vec<Vec<f64>>,
+    /// `PARVAL(IP, IR)`, in `Parameter::ALL` order.
+    pub parval: Vec<[f64; IPTOT]>,
+}
+
+impl RunTables {
+    /// AVL's arrays at start-up: all zero, `NRUN = 0`, for a model with
+    /// `n_controls` controls.
+    pub fn zeroed(n_controls: usize) -> Self {
+        let n = NRMAX as usize;
+        Self {
+            nrun: 0,
+            titles: vec![None; n],
+            icon: vec![vec![0; IVTOT + n_controls]; n],
+            conval: vec![vec![0.0; ICTOT + n_controls]; n],
+            parval: vec![[0.0; IPTOT]; n],
+        }
+    }
+}
+
+/// Why `RUNGET` stopped early.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunGetError {
+    /// A value or run-case index that is not a number (`ERR=80`): AVL
+    /// prints [`read_error_message`] and sets `NRUN = 0`. `line` is
+    /// 1-based; `text` is the line as AVL prints it (80 columns, stripped).
+    ReadError { line: usize, text: String },
+    /// A blank value or run-case index: AVL stops with "Fortran runtime
+    /// error: End of file". `line` is 1-based.
+    AvlCrash { line: usize },
+}
+
+/// AVL's message for a read error (`FORMAT(/' Run case file  ',A,'  read
+/// error on line', I4,':',A)`): a blank line, then the message.
+pub fn read_error_message(file_name: &str, line: usize, text: &str) -> String {
+    format!("\n Run case file  {file_name}  read error on line{line:>4}:{text}")
+}
+
+/// What `RUNGET` printed and how it ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunGetReport {
+    /// The messages, in order: unknown names and run cases out of range.
+    pub messages: Vec<String>,
+    /// `Some` when the file ended early.
+    pub error: Option<RunGetError>,
+}
+
+/// `LINE(1:NLI)` after `STRIP`: the first 80 bytes, blanks removed at both
+/// ends.
+fn stripped_line(line: &str) -> String {
+    let b = &line.as_bytes()[..line.len().min(80)];
+    let start = b.iter().position(|&c| c != b' ').unwrap_or(b.len());
+    let end = b.iter().rposition(|&c| c != b' ').map_or(start, |e| e + 1);
+    String::from_utf8_lossy(&b[start..end]).into_owned()
+}
+
+/// Read the lines of a `.run` file into `tables` as `RUNGET` does, with
+/// the name tables of the model.
+// Ported from AVL 3.52 avl.f: RUNGET (values, NRUN, read errors)
+pub fn read_run(text: &str, names: &RunNames, tables: &mut RunTables) -> RunGetReport {
+    let mut messages = Vec::new();
+    let mut state = RunLines::new();
+    // RUNGET's locals CONV and PARV (undefined in AVL before the first read).
+    let (mut conv, mut parv) = (0.0, 0.0);
+    for (k, line) in text.lines().enumerate() {
+        let number = k + 1;
+        let ir = state.current() as usize;
+        let fail = |e: ReadError| match e {
+            ReadError::EndOfLine { .. } => RunGetError::AvlCrash { line: number },
+            _ => RunGetError::ReadError {
+                line: number,
+                text: stripped_line(line),
+            },
+        };
+        let error = match state.next_line(line) {
+            RunLine::Case { index, title } => {
+                tables.nrun = tables.nrun.max(index);
+                tables.titles[index - 1] = Some(title);
+                None
+            }
+            RunLine::OutOfRange { index } => {
+                messages.push(out_of_range_message(index));
+                None
+            }
+            RunLine::ReadError => Some(RunGetError::ReadError {
+                line: number,
+                text: stripped_line(line),
+            }),
+            RunLine::IndexMissing => Some(RunGetError::AvlCrash { line: number }),
+            RunLine::Ignored | RunLine::Other => None,
+            RunLine::Constraint {
+                variable,
+                constraint,
+                value,
+            } => match names.constraint_line(&variable, &constraint) {
+                Err(w) => {
+                    messages.push(w);
+                    None
+                }
+                Ok((var, con)) => match read_reals(&value, 1) {
+                    Err(e) => Some(fail(e)),
+                    Ok(f) => {
+                        let iv = match var {
+                            Slot::Fixed(v) => v.index(),
+                            Slot::Control(n) => IVTOT + n,
+                        };
+                        let ic = match con {
+                            Slot::Fixed(c) => c.index(),
+                            Slot::Control(n) => ICTOT + n,
+                        };
+                        if let Some(x) = f[0].value {
+                            conv = x;
+                        }
+                        tables.icon[ir - 1][iv - 1] = ic;
+                        tables.conval[ir - 1][ic - 1] = conv;
+                        None
+                    }
+                },
+            },
+            RunLine::Parameter { name, value } => match names.parameter(&name) {
+                Err(w) => {
+                    messages.push(w);
+                    None
+                }
+                Ok(p) => match read_reals(&value, 1) {
+                    Err(e) => Some(fail(e)),
+                    Ok(f) => {
+                        if let Some(x) = f[0].value {
+                            parv = x;
+                        }
+                        tables.parval[ir - 1][p.index() - 1] = parv;
+                        None
+                    }
+                },
+            },
+        };
+        if let Some(error) = error {
+            if matches!(error, RunGetError::ReadError { .. }) {
+                tables.nrun = 0;
+            }
+            return RunGetReport {
+                messages,
+                error: Some(error),
+            };
+        }
+    }
+    RunGetReport {
+        messages,
+        error: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_error_message_matches_avl() {
+        // Printed by the reference AVL for a file `x.run` whose first line
+        // is `:g` (T180 scenario).
+        assert_eq!(
+            read_error_message("x.run", 1, ":g"),
+            "\n Run case file  x.run  read error on line   1::g"
+        );
+    }
+
+    #[test]
+    fn null_value_stores_the_previous_value_of_its_kind() {
+        let names = RunNames::new(&[]);
+        let mut t = RunTables::zeroed(0);
+        let text =
+            " Run case  1: a\n Mach = 0.25\n alpha -> CL = 0.75\n CL = ,\n beta -> beta = /\n";
+        assert_eq!(read_run(text, &names, &mut t).error, None);
+        assert_eq!(t.parval[0][5], 0.25, "CL gets Mach's value");
+        assert_eq!(t.conval[0][1], 0.75, "beta gets the CL constraint's value");
+        assert_eq!(t.icon[0][1], 2);
+    }
+
+    #[test]
+    fn values_and_errors() {
+        let names = RunNames::new(&[]);
+        let mut t = RunTables::zeroed(0);
+        let r = read_run(
+            " Run case  2: two\n alpha -> CL = 0.5\n Mach = 0.3\n CL = x\n",
+            &names,
+            &mut t,
+        );
+        assert_eq!(
+            r.error,
+            Some(RunGetError::ReadError {
+                line: 4,
+                text: "CL = x".into()
+            })
+        );
+        assert_eq!(t.nrun, 0);
+        assert_eq!(t.icon[1][0], 6);
+        assert_eq!(t.conval[1][5], 0.5);
+        assert_eq!(t.parval[1][10], 0.3);
+        let mut t = RunTables::zeroed(0);
+        let r = read_run(" Run case  1: a\n alpha -> CL =\n", &names, &mut t);
+        assert_eq!(r.error, Some(RunGetError::AvlCrash { line: 2 }));
+        assert_eq!(t.nrun, 1);
+    }
+}

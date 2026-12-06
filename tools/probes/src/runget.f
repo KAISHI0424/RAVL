@@ -14,7 +14,8 @@
 ! Input: tools/probes/data/runget_files.txt, sections
 !   === <name> | <control names>     (a name '@x.run' is a sample file)
 ! followed by the scenario file's lines, which the parent process writes to
-! a scratch file in /tmp.
+! the scratch file /tmp/ravl-runget-probe.run (a fixed name, since RUNGET
+! prints it in its read-error message).
 !
 ! Output per file:
 !   TRY <name>
@@ -42,7 +43,7 @@ C----- parent: one child process per section
         CALL GETCWD(CWD)
         SELF = TRIM(CWD) // '/' // TRIM(SELF)
        ENDIF
-       WRITE(TMP,'(A,I0,A)') '/tmp/ravl-runget-', GETPID(), '.run'
+       TMP = '/tmp/ravl-runget-probe.run'
        WRITE(*,'(A)') '# AVL 3.52 RUNGET (with PARSET) on '//
      &   'tools/probes/data/runget_files.txt, one process per file'
        OPEN(10, FILE=INPUT, STATUS='OLD', ACTION='READ')

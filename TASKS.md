@@ -12,9 +12,9 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T103 3x3 utilities (S), T076 LU wrapper on `faer` (S)
-2. T127 CDCL drag polar (S), then T133
-3. T143 Prandtl-Glauert factor (S), T140 parallel `vvor` (S), T047 kernel benchmarks (S)
+1. T076 LU wrapper on `faer` (S), T140 parallel `vvor` (S), T047 kernel benchmarks (S)
+2. T146 Mach scaling property (S), T145 README status table (S)
+3. T133 CDCL theory page after T122, then T148
 4. T134 Exact `GETFLT` field counting (S)
 5. T034 NACA 4-digit generator (S), T067 geometry data types (S)
 6. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
@@ -49,6 +49,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T054 | [auto] | S | Build the docs in CI with warnings as errors (`RUSTDOCFLAGS=-D warnings cargo doc --workspace --no-deps`) | T005 | CI job green | todo |
 | T141 | [auto] | S | Porting-map consistency test: every `// Ported from AVL 3.52 <file>: <NAME>` comment in the Rust code has a `ported` row in `docs/porting-map.md` naming that Rust item, and every `ported` row points to an item that exists | T012 | Test passes; fails with the exact routine name when a comment or row is removed | todo |
 | T142 | [auto] | S | Probe inventory test: every probe in `tools/probes/src/` has a committed output in `tests/data/probes/` and every output has a probe | T051 | Test passes; fails naming the file for a missing or extra output | todo |
+| T145 | [auto] | S | README status table (tasks done/open per roadmap phase) generated from `TASKS.md` by a small tool, with a test that fails when the README table is out of date | T003 | Test passes on the committed README; changing a task status without regenerating makes it fail with the phase named | todo |
 | T128 | [auto] | S | Dependency licence and advisory check in CI with `cargo deny` (every dependency licence compatible with GPL-3.0, no known security advisories) | T005 | CI job green; `cargo deny check licenses` fails on a scratch crate that adds a GPL-incompatible dependency | todo |
 
 ## Phase 1: Reading input files
@@ -117,6 +118,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T046 | [auto] | S | Single horseshoe influence (VVOR) | T045, T072 | Tests vs Fortran values | done (2026-12-06, `task/T046-vvor`; `ravl_aero::vvor`; bit-identical on all 33 probe lattices) |
 | T140 | [auto] | S | Parallel `vvor` with `rayon` (rows of points in parallel) giving bit-identical results to the serial version | T046 | Bit-identical on every VVOR probe case and on a random 500-vortex lattice | todo |
 | T143 | [auto] | S | Prandtl-Glauert factor `beta = sqrt(1 - Mach^2)` as AVL computes it (`BETM`), with an error for Mach >= 1 or negative instead of AVL's NaN | T031 | Exact for Mach 0, 0.3, 0.8, 0.999; exact error text for 1, 1.2, -0.1, NaN | done (2026-12-06, `task/T143-prandtl-glauert`; bits match gfortran for Mach 0, 0.3, 0.8, 0.999) |
+| T146 | [auto] | S | Mach scaling property of `vorvelc`: the velocity at `beta` equals the `beta = 1` velocity of the geometry with x distances divided by `beta`, with u divided by `beta` (the Prandtl-Glauert stretch AVL uses) | T045, T143 | Property test over 1,000 random segments, points and Mach 0 to 0.95, to 1e-13 relative; bit-identical where `beta` is a power of two | todo |
 | T047 | [auto] | S | Benchmark harness (`criterion`) for the kernels | T046 | `cargo bench` runs | todo |
 | T071 | [auto] | S | Freestream velocity and its alpha/beta derivatives (`aero.f` VINFAB) | T031, T051 | Probe values match to 1e-14; derivatives checked by finite differences | done (2026-12-06, `task/T071-vinfab`; `ravl_aero::vinfab`; 229 probe rows) |
 | T072 | [auto] | S | Vortex-kernel probe data: VORVELC and VVOR outputs for 50+ random and edge-case segments (points on the segment, in the core, far away, Mach 0 and 0.8) | T051 | Probe files committed | done (2026-12-06, `task/T072-vortex-probes`; `vorvelc` (111 calls) and `vvor` (33 lattices) probes) |
@@ -140,6 +142,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T087 | [auto] | M | Trefftz-plane induced drag (`atpforc.f` TPFORC, PGMAT) | T081 | CDi matches AVL for `vanilla` and `ellip` | todo |
 | T088 | [auto] | S | Total forces and stability-axis moments (AERO) | T084, T085, T086, T087 | Matches FT totals for `vanilla` | todo |
 | T089 | [auto] | S | List the reference cases whose run case needs no trim (only direct alpha, beta and rates), for the Phase 3 force checks | T028 | List committed with a test that re-derives it | todo |
+| T147 | [auto] | S | Mach range check on run cases: a `.run` case with Mach >= 1 or negative is reported with the case number and the `prandtl_glauert` error text instead of running | T028, T143 | Exact error text for Mach 1.0, 1.5 and -0.2 in a run file; valid Mach 0 to 0.99 cases parse unchanged | todo |
 | T090 | [auto] | M | Force check: CL, CD, CY, Cl, Cm, Cn match AVL's FT output to 1e-6 for every untrimmed reference case | T088, T089, T060 | All listed cases match | todo |
 | T091 | [auto] | S | `criterion` benchmark of the full solve for `b737`, compared with AVL's run time | T088, T047 | Benchmark runs; timing table in the PR | todo |
 
@@ -207,6 +210,8 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T123 | [auto] | S | Elliptic-wing test geometry generator (elliptic chord, any aspect ratio) for analytic checks | T029 | Generated files parse; area and span exact | todo |
 | T130 | [auto] | S | Theory page: the horseshoe vortex and the Biot-Savart law as AVL uses them (VORVELC, finite core, Prandtl-Glauert), with references | T122 | Page builds; every formula names its Fortran routine and line | todo |
 | T133 | [auto] | S | Theory page: the CD(CL) drag polar of `cdcl.f` with a plot of every sample polar | T122, T127 | Page builds; plotted points come from the ported function | todo |
+| T148 | [auto] | S | Theory note on the CDCL slope jump found in T127: dCD/dCL jumps at CLpos and CLneg because the stall branch divides by (CLpos - CLmin) or (CLmin - CLneg); page shows the jump size for every sample polar | T133 | Page builds; a test recomputes each listed jump from `ravl_aero::cdcl` to 1e-12 | todo |
+| T149 | [auto] | S | Analytic check: a high-aspect-ratio rectangular wing's lift slope CLa scales with Mach as the Prandtl-Glauert rule predicts (CLa(M) / CLa(0) against the lifting-line formula with beta) | T090, T123 | Within 1% for Mach 0.2, 0.4, 0.6, 0.7 | todo |
 
 ## Phase 9: Bridge to CFD and FEM (STL export)
 

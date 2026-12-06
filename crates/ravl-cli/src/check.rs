@@ -10,8 +10,10 @@ pub const LATIN1_NOTE: &str = "read as Latin-1: the file is not UTF-8";
 
 /// What `ravl check` prints for a file that loads: one line per warning, in
 /// the order AVL meets them, a note if the file was read as Latin-1 (it is
-/// not UTF-8; see `ravl_io::text`), then a summary. `name` is the file name
-/// as the user gave it.
+/// not UTF-8; see `ravl_io::text`), AVL's own summary after `LOAD` (Mach,
+/// bodies, surfaces, strips, vortices, control and design variables,
+/// symmetry planes; `ravl_geom::input::LoadSummary`), then RAVL's one-line
+/// summary. `name` is the file name as the user gave it.
 pub fn report(name: &str, file: &AvlFile, latin1: bool) -> String {
     let mut out = String::new();
     for w in &file.warnings {
@@ -19,6 +21,10 @@ pub fn report(name: &str, file: &AvlFile, latin1: bool) -> String {
     }
     if latin1 {
         out.push_str(&format!("{name}: note: {LATIN1_NOTE}\n"));
+    }
+    // AVL's own summary after LOAD, as it prints it.
+    if let Ok(summary) = ravl_geom::input::LoadSummary::of(file) {
+        out.push_str(&summary.avl_text());
     }
     // AVL counts the image surfaces and bodies YDUPLICATE adds.
     let surfaces: usize = file
@@ -83,18 +89,26 @@ mod tests {
         assert_eq!(
             report("w.avl", &f, false),
             "w.avl:15: warning: misplaced line 'BSEC': no active body for this section\n\
-             w.avl:16: warning: line ignored: 1 2 3 4\n\
+             w.avl:16: warning: line ignored: 1 2 3 4\n \
+             Mach =    0.0000\n\n    0 Bodies\n    2 Solid surfaces\n    0 Strips\n    0 Vortices\n\n    \
+             0 Control variables\n    0 Design parameters\n\
              w.avl: loaded, 2 surfaces and 0 bodies (images included), 2 warnings\n"
         );
         let f = parse_avl("T\n0\n0 0 0\n1 1 1\n0 0 0\nBODY\nB\n4 1\n").unwrap();
+        let avl = format!(
+            " Mach ={:>10}\n\n    1 Bodies\n    0 Solid surfaces\n    0 Strips\n    0 Vortices\n\n{}",
+            "0.0000", "    0 Control variables\n    0 Design parameters\n"
+        );
         assert_eq!(
             report("b.avl", &f, false),
-            "b.avl: loaded, 0 surfaces and 1 body (images included), 0 warnings\n"
+            format!("{avl}b.avl: loaded, 0 surfaces and 1 body (images included), 0 warnings\n")
         );
         assert_eq!(
             report("b.avl", &f, true),
-            "b.avl: note: read as Latin-1: the file is not UTF-8\n\
-             b.avl: loaded, 0 surfaces and 1 body (images included), 0 warnings\n"
+            format!(
+                "b.avl: note: read as Latin-1: the file is not UTF-8\n{avl}\
+                 b.avl: loaded, 0 surfaces and 1 body (images included), 0 warnings\n"
+            )
         );
     }
 }

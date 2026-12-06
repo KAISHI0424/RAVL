@@ -12,13 +12,12 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T170 exact CONTROL/DESIGN lines (S)
-2. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
-3. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
-4. T141 porting-map test, T142 probe inventory test, T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
-5. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
-6. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
-7. T035 GETCAM camber line (M), T028 `.run` parser (M), then T059, T089, T060, T061
+1. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
+2. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
+3. T141 porting-map test, T142 probe inventory test, T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
+4. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
+5. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
+6. T035 GETCAM camber line (M), T028 `.run` parser (M), then T059, T089, T060, T061
 
 **Parked until Kaishi says go (2026-12-06):** the GUI tasks (Phase 7: T118, T119, T120, T121, T131, T135, T136, T137, T138) and the theory check (Phase 8b: T122, T123, T130, T133, T148, T149, wanted later). They stay in the list but are not picked until then.
 
@@ -90,7 +89,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T167 | [auto] | S | `read_coordinates` never panics: property tests on random text and on generated airfoil files with random lines deleted, duplicated or mutated | T165 | 5,000 cases without a panic; every error has a line number inside the file | done (2026-12-06, `task/T167-coords-no-panic`; property tests (2 x 5,000 cases) on random text and edited sample .dat files; no bug found (w04/w10.dat are not coordinate files: AVL and RAVL both reject them)) |
 | T168 | [auto] | S | Non-ASCII input: AVL counts bytes, RAVL counts characters. Warn once per file (with the first line number) when a `.avl`, `.mass` or coordinate file holds non-ASCII text, and document where column limits (80, 128, 256) could then differ from AVL | T160 | Exact warning text and line number; ASCII samples give no warning | done (2026-12-06, `task/T168-non-ascii`; one warning per file at the first non-ASCII line, naming the column limits of that file kind (.avl, .mass, coordinate files); CoordinateFile gains warnings) |
 | T169 | [auto] | S | The five `MASGET` parameter blocks (`Lunit`, `Munit`, `Tunit`, `g`, `rho`) differ only in their names: a test compares them as text, so the `Lunit` probe (T157) covers all five | T157 | Test passes on AVL 3.52 and fails when one block is edited | done (2026-12-06, `task/T169-masget-blocks`; text check in tests/mass_units_probe.rs; four planted edits each caught) |
-| T170 | [auto] | S | `CONTROL` and `DESIGN` lines exactly as AVL reads them: `GETFLT` sees only `LINE(NNAME+1:120)`, and a control name of 16 or more characters never matches an earlier one (AVL's `NDNAME = INDEX(DNAME,' ') - 1` is -1 for a full `CHARACTER*16` name), so each such line declares a new control variable; design names match on the first `NNAME` characters only | T166 | Exact numbers for a control line longer than 120 columns; exact control and design variable lists for repeated long and prefix names, checked against AVL's output for a test file | todo |
+| T170 | [auto] | S | `CONTROL` and `DESIGN` lines exactly as AVL reads them: `GETFLT` sees only `LINE(NNAME+1:120)`, and a control name of 16 or more characters never matches an earlier one (AVL's `NDNAME = INDEX(DNAME,' ') - 1` is -1 for a full `CHARACTER*16` name), so each such line declares a new control variable; design names match on the first `NNAME` characters only | T166 | Exact numbers for a control line longer than 120 columns; exact control and design variable lists for repeated long and prefix names, checked against AVL's output for a test file | done (2026-12-06, `task/T170-control-lines`; numbers read from LINE(NNAME+1:120) only; control names of 16+ characters never match (7 controls, as AVL lists for tests/data/avl-quirks/controls.avl)) |
 
 ## Phase 2: Geometry and mesh
 

@@ -4,6 +4,7 @@
 //! done yet are listed so `--help` shows the plan, and say so when run.
 
 mod check;
+mod diagnostic;
 mod mass;
 
 use std::path::PathBuf;

@@ -1,0 +1,1261 @@
+>
+> ---------------------------------------------
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ punctuation.separator.rule.avl-run
+> Run case  1:  0 deg. bank                             
+# ^^^^^^^^ keyword.other.avl-run
+#           ^ constant.numeric.avl-run
+#            ^ punctuation.separator.avl-run
+#               ^^^^^^^^^^^ entity.name.section.avl-run
+>
+> alpha        ->  CL          =  0.700000    
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                 ^^^^^^^^ constant.numeric.avl-run
+> beta         ->  Cl roll mom =   0.00000    
+# ^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^^^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> pb/2V        ->  pb/2V       =   0.00000    
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> qc/2V        ->  qc/2V       =   0.00000    
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> rb/2V        ->  rb/2V       =   0.00000    
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> elevator     ->  Cm pitchmom =   0.00000    
+# ^^^^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^^^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> rudder       ->  Cn yaw  mom =   0.00000    
+# ^^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^^^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> 
+> alpha     =   2.68832     deg                             
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> beta      =   0.00000     deg                             
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> pb/2V     =   0.00000                                     
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> qc/2V     =   0.00000                                     
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> rb/2V     =  0.885643E-26                                 
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^^^^^ constant.numeric.avl-run
+> CL        =  0.700000                                     
+# ^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+> CDo       =  0.170000E-01                                 
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^^^^^ constant.numeric.avl-run
+> bank      =   0.00000     deg                             
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> elevation =   0.00000     deg                             
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> heading   =   0.00000     deg                             
+# ^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> Mach      =   0.00000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> velocity  =   5.64806     m/s                             
+# ^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> density   =   1.22500     kg/m^3                          
+# ^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> grav.acc. =   9.81000     m/s^2                           
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^ support.constant.unit.avl-run
+> turn_rad. =   0.00000     m                               
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^ support.constant.unit.avl-run
+> load_fac. =   1.00000                                     
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> X_cg      =   3.40000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> Y_cg      =   0.00000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> Z_cg      =  0.500000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+> mass      =  0.919500     kg                              
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+#                           ^^ support.constant.unit.avl-run
+> Ixx       =  0.205156     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Iyy       =  0.775783E-01 kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Izz       =  0.279039     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Ixy       =   0.00000     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Iyz       =   0.00000     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Izx       = -0.170174E-02 kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#             ^^^^^^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> visc CL_a =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+> visc CL_u =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+> visc CM_a =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+> visc CM_u =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+>
+> ---------------------------------------------
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ punctuation.separator.rule.avl-run
+> Run case  2:  10 deg. bank                            
+# ^^^^^^^^ keyword.other.avl-run
+#           ^ constant.numeric.avl-run
+#            ^ punctuation.separator.avl-run
+#               ^^^^^^^^^^^^ entity.name.section.avl-run
+>
+> alpha        ->  CL          =  0.700000    
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                 ^^^^^^^^ constant.numeric.avl-run
+> beta         ->  Cl roll mom =   0.00000    
+# ^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^^^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> pb/2V        ->  pb/2V       =   0.00000    
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> qc/2V        ->  qc/2V       =  0.117765E-02
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                 ^^^^^^^^^^^^ constant.numeric.avl-run
+> rb/2V        ->  rb/2V       =  0.778743E-01
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                 ^^^^^^^^^^^^ constant.numeric.avl-run
+> elevator     ->  Cm pitchmom =   0.00000    
+# ^^^^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^^^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> rudder       ->  Cn yaw  mom =   0.00000    
+# ^^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^^^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> 
+> alpha     =   2.68832     deg                             
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> beta      =   0.00000     deg                             
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> pb/2V     =   0.00000                                     
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> qc/2V     =   0.00000                                     
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> rb/2V     =  0.885643E-26                                 
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^^^^^ constant.numeric.avl-run
+> CL        =  0.700000                                     
+# ^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+> CDo       =  0.170000E-01                                 
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^^^^^ constant.numeric.avl-run
+> bank      =   10.0000     deg                             
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> elevation =   0.00000     deg                             
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> heading   =   0.00000     deg                             
+# ^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> Mach      =   0.00000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> velocity  =   5.69146     m/s                             
+# ^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> density   =   1.22500     kg/m^3                          
+# ^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> grav.acc. =   9.81000     m/s^2                           
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^ support.constant.unit.avl-run
+> turn_rad. =   18.7266     m                               
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^ support.constant.unit.avl-run
+> load_fac. =   1.01543                                     
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> X_cg      =   3.40000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> Y_cg      =   0.00000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> Z_cg      =  0.500000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+> mass      =  0.919500     kg                              
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+#                           ^^ support.constant.unit.avl-run
+> Ixx       =  0.205156     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Iyy       =  0.775783E-01 kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Izz       =  0.279039     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Ixy       =   0.00000     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Iyz       =   0.00000     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Izx       = -0.170174E-02 kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#             ^^^^^^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> visc CL_a =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+> visc CL_u =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+> visc CM_a =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+> visc CM_u =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+>
+> ---------------------------------------------
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ punctuation.separator.rule.avl-run
+> Run case  3:  20 deg. bank                            
+# ^^^^^^^^ keyword.other.avl-run
+#           ^ constant.numeric.avl-run
+#            ^ punctuation.separator.avl-run
+#               ^^^^^^^^^^^^ entity.name.section.avl-run
+>
+> alpha        ->  CL          =  0.700000    
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                 ^^^^^^^^ constant.numeric.avl-run
+> beta         ->  Cl roll mom =   0.00000    
+# ^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^^^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> pb/2V        ->  pb/2V       =   0.00000    
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> qc/2V        ->  qc/2V       =  0.456854E-02
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                 ^^^^^^^^^^^^ constant.numeric.avl-run
+> rb/2V        ->  rb/2V       =  0.146356    
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                 ^^^^^^^^ constant.numeric.avl-run
+> elevator     ->  Cm pitchmom =   0.00000    
+# ^^^^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^^^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> rudder       ->  Cn yaw  mom =   0.00000    
+# ^^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^^^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> 
+> alpha     =   2.68832     deg                             
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> beta      =   0.00000     deg                             
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> pb/2V     =   0.00000                                     
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> qc/2V     =   0.00000                                     
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> rb/2V     =  0.885643E-26                                 
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^^^^^ constant.numeric.avl-run
+> CL        =  0.700000                                     
+# ^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+> CDo       =  0.170000E-01                                 
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^^^^^ constant.numeric.avl-run
+> bank      =   20.0000     deg                             
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> elevation =   0.00000     deg                             
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> heading   =   0.00000     deg                             
+# ^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> Mach      =   0.00000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> velocity  =   5.82648     m/s                             
+# ^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> density   =   1.22500     kg/m^3                          
+# ^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> grav.acc. =   9.81000     m/s^2                           
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^ support.constant.unit.avl-run
+> turn_rad. =   9.50775     m                               
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^ support.constant.unit.avl-run
+> load_fac. =   1.06418                                     
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> X_cg      =   3.40000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> Y_cg      =   0.00000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> Z_cg      =  0.500000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+> mass      =  0.919500     kg                              
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+#                           ^^ support.constant.unit.avl-run
+> Ixx       =  0.205156     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Iyy       =  0.775783E-01 kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Izz       =  0.279039     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Ixy       =   0.00000     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Iyz       =   0.00000     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Izx       = -0.170174E-02 kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#             ^^^^^^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> visc CL_a =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+> visc CL_u =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+> visc CM_a =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+> visc CM_u =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+>
+> ---------------------------------------------
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ punctuation.separator.rule.avl-run
+> Run case  4:  30 deg. bank                            
+# ^^^^^^^^ keyword.other.avl-run
+#           ^ constant.numeric.avl-run
+#            ^ punctuation.separator.avl-run
+#               ^^^^^^^^^^^^ entity.name.section.avl-run
+>
+> alpha        ->  CL          =  0.700000    
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                 ^^^^^^^^ constant.numeric.avl-run
+> beta         ->  Cl roll mom =   0.00000    
+# ^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^^^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> pb/2V        ->  pb/2V       =   0.00000    
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> qc/2V        ->  qc/2V       =  0.976369E-02
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                 ^^^^^^^^^^^^ constant.numeric.avl-run
+> rb/2V        ->  rb/2V       =  0.197185    
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                 ^^^^^^^^ constant.numeric.avl-run
+> elevator     ->  Cm pitchmom =   0.00000    
+# ^^^^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^^^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> rudder       ->  Cn yaw  mom =   0.00000    
+# ^^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^^^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> 
+> alpha     =   2.68832     deg                             
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> beta      =   0.00000     deg                             
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> pb/2V     =   0.00000                                     
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> qc/2V     =   0.00000                                     
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> rb/2V     =  0.885643E-26                                 
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^^^^^ constant.numeric.avl-run
+> CL        =  0.700000                                     
+# ^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+> CDo       =  0.170000E-01                                 
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^^^^^ constant.numeric.avl-run
+> bank      =   30.0000     deg                             
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> elevation =   0.00000     deg                             
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> heading   =   0.00000     deg                             
+# ^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> Mach      =   0.00000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> velocity  =   6.06924     m/s                             
+# ^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> density   =   1.22500     kg/m^3                          
+# ^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> grav.acc. =   9.81000     m/s^2                           
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^ support.constant.unit.avl-run
+> turn_rad. =   6.50369     m                               
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^ support.constant.unit.avl-run
+> load_fac. =   1.15470                                     
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> X_cg      =   3.40000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> Y_cg      =   0.00000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> Z_cg      =  0.500000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+> mass      =  0.919500     kg                              
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+#                           ^^ support.constant.unit.avl-run
+> Ixx       =  0.205156     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Iyy       =  0.775783E-01 kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Izz       =  0.279039     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Ixy       =   0.00000     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Iyz       =   0.00000     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Izx       = -0.170174E-02 kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#             ^^^^^^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> visc CL_a =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+> visc CL_u =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+> visc CM_a =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+> visc CM_u =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+>
+> ---------------------------------------------
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ punctuation.separator.rule.avl-run
+> Run case  5:  40 deg. bank                            
+# ^^^^^^^^ keyword.other.avl-run
+#           ^ constant.numeric.avl-run
+#            ^ punctuation.separator.avl-run
+#               ^^^^^^^^^^^^ entity.name.section.avl-run
+>
+> alpha        ->  CL          =  0.700000    
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                 ^^^^^^^^ constant.numeric.avl-run
+> beta         ->  Cl roll mom =   0.00000    
+# ^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^^^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> pb/2V        ->  pb/2V       =   0.00000    
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> qc/2V        ->  qc/2V       =  0.161365E-01
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                 ^^^^^^^^^^^^ constant.numeric.avl-run
+> rb/2V        ->  rb/2V       =  0.224230    
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                 ^^^^^^^^ constant.numeric.avl-run
+> elevator     ->  Cm pitchmom =   0.00000    
+# ^^^^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^^^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> rudder       ->  Cn yaw  mom =   0.00000    
+# ^^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^^^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> 
+> alpha     =   2.68832     deg                             
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> beta      =   0.00000     deg                             
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> pb/2V     =   0.00000                                     
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> qc/2V     =   0.00000                                     
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> rb/2V     =  0.885643E-26                                 
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^^^^^ constant.numeric.avl-run
+> CL        =  0.700000                                     
+# ^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+> CDo       =  0.170000E-01                                 
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^^^^^ constant.numeric.avl-run
+> bank      =   40.0000     deg                             
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> elevation =   0.00000     deg                             
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> heading   =   0.00000     deg                             
+# ^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> Mach      =   0.00000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> velocity  =   6.45316     m/s                             
+# ^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> density   =   1.22500     kg/m^3                          
+# ^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> grav.acc. =   9.81000     m/s^2                           
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^ support.constant.unit.avl-run
+> turn_rad. =   5.05897     m                               
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^ support.constant.unit.avl-run
+> load_fac. =   1.30541                                     
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> X_cg      =   3.40000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> Y_cg      =   0.00000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> Z_cg      =  0.500000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+> mass      =  0.919500     kg                              
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+#                           ^^ support.constant.unit.avl-run
+> Ixx       =  0.205156     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Iyy       =  0.775783E-01 kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Izz       =  0.279039     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Ixy       =   0.00000     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Iyz       =   0.00000     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Izx       = -0.170174E-02 kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#             ^^^^^^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> visc CL_a =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+> visc CL_u =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+> visc CM_a =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+> visc CM_u =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+>
+> ---------------------------------------------
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ punctuation.separator.rule.avl-run
+> Run case  6:  50 deg. bank                            
+# ^^^^^^^^ keyword.other.avl-run
+#           ^ constant.numeric.avl-run
+#            ^ punctuation.separator.avl-run
+#               ^^^^^^^^^^^^ entity.name.section.avl-run
+>
+> alpha        ->  CL          =  0.700000    
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                 ^^^^^^^^ constant.numeric.avl-run
+> beta         ->  Cl roll mom =   0.00000    
+# ^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^^^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> pb/2V        ->  pb/2V       =   0.00000    
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> qc/2V        ->  qc/2V       =  0.229183E-01
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                 ^^^^^^^^^^^^ constant.numeric.avl-run
+> rb/2V        ->  rb/2V       =  0.224230    
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                 ^^^^^^^^ constant.numeric.avl-run
+> elevator     ->  Cm pitchmom =   0.00000    
+# ^^^^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^^^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> rudder       ->  Cn yaw  mom =   0.00000    
+# ^^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^^^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> 
+> alpha     =   2.68832     deg                             
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> beta      =   0.00000     deg                             
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> pb/2V     =   0.00000                                     
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> qc/2V     =   0.00000                                     
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> rb/2V     =  0.885643E-26                                 
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^^^^^ constant.numeric.avl-run
+> CL        =  0.700000                                     
+# ^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+> CDo       =  0.170000E-01                                 
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^^^^^ constant.numeric.avl-run
+> bank      =   50.0000     deg                             
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> elevation =   0.00000     deg                             
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> heading   =   0.00000     deg                             
+# ^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> Mach      =   0.00000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> velocity  =   7.04475     m/s                             
+# ^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> density   =   1.22500     kg/m^3                          
+# ^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> grav.acc. =   9.81000     m/s^2                           
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^ support.constant.unit.avl-run
+> turn_rad. =   4.24498     m                               
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^ support.constant.unit.avl-run
+> load_fac. =   1.55572                                     
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> X_cg      =   3.40000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> Y_cg      =   0.00000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> Z_cg      =  0.500000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+> mass      =  0.919500     kg                              
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+#                           ^^ support.constant.unit.avl-run
+> Ixx       =  0.205156     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Iyy       =  0.775783E-01 kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Izz       =  0.279039     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Ixy       =   0.00000     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Iyz       =   0.00000     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Izx       = -0.170174E-02 kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#             ^^^^^^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> visc CL_a =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+> visc CL_u =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+> visc CM_a =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+> visc CM_u =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+>
+> ---------------------------------------------
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ punctuation.separator.rule.avl-run
+> Run case  7:  60 deg. bank                            
+# ^^^^^^^^ keyword.other.avl-run
+#           ^ constant.numeric.avl-run
+#            ^ punctuation.separator.avl-run
+#               ^^^^^^^^^^^^ entity.name.section.avl-run
+>
+> alpha        ->  CL          =  0.700000    
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                 ^^^^^^^^ constant.numeric.avl-run
+> beta         ->  Cl roll mom =   0.00000    
+# ^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^^^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> pb/2V        ->  pb/2V       =   0.00000    
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> qc/2V        ->  qc/2V       =  0.292911E-01
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                 ^^^^^^^^^^^^ constant.numeric.avl-run
+> rb/2V        ->  rb/2V       =  0.197185    
+# ^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                 ^^^^^^^^ constant.numeric.avl-run
+> elevator     ->  Cm pitchmom =   0.00000    
+# ^^^^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^^^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> rudder       ->  Cn yaw  mom =   0.00000    
+# ^^^^^^ variable.other.avl-run
+#              ^^ keyword.operator.avl-run
+#                  ^^^^^^^^^^^ variable.parameter.avl-run
+#                              ^ keyword.operator.assignment.avl-run
+#                                  ^^^^^^^ constant.numeric.avl-run
+> 
+> alpha     =   2.68832     deg                             
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> beta      =   0.00000     deg                             
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> pb/2V     =   0.00000                                     
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> qc/2V     =   0.00000                                     
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> rb/2V     =  0.885643E-26                                 
+# ^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^^^^^ constant.numeric.avl-run
+> CL        =  0.700000                                     
+# ^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+> CDo       =  0.170000E-01                                 
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^^^^^ constant.numeric.avl-run
+> bank      =   60.0000     deg                             
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> elevation =   0.00000     deg                             
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> heading   =   0.00000     deg                             
+# ^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> Mach      =   0.00000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> velocity  =   7.98756     m/s                             
+# ^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^ support.constant.unit.avl-run
+> density   =   1.22500     kg/m^3                          
+# ^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> grav.acc. =   9.81000     m/s^2                           
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^ support.constant.unit.avl-run
+> turn_rad. =   3.75491     m                               
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^ support.constant.unit.avl-run
+> load_fac. =   2.00000                                     
+# ^^^^^^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> X_cg      =   3.40000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> Y_cg      =   0.00000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+> Z_cg      =  0.500000                                     
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+> mass      =  0.919500     kg                              
+# ^^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+#                           ^^ support.constant.unit.avl-run
+> Ixx       =  0.205156     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Iyy       =  0.775783E-01 kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Izz       =  0.279039     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#              ^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Ixy       =   0.00000     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Iyz       =   0.00000     kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#               ^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> Izx       = -0.170174E-02 kg-m^2                          
+# ^^^ variable.parameter.avl-run
+#           ^ keyword.operator.assignment.avl-run
+#             ^^^^^^^^^^^^^ constant.numeric.avl-run
+#                           ^^^^^^ support.constant.unit.avl-run
+> visc CL_a =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+> visc CL_u =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+> visc CM_a =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+> visc CM_u =   0.00000                                     
+#               ^^^^^^^ constant.numeric.avl-run
+>

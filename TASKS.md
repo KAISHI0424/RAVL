@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T268 surface areas, T267 flags, T264 control derivatives (S); T274 UTF-8 name cuts
+1. T267 flags, T264 control derivatives, T263 design sensitivities (S); T274 UTF-8 name cuts
 2. T255 per-section declarations, T259 empty bodies, T258 limits page, T266 stale controls (S)
 3. T269, T270 thickness nodes (S): needed for STL; T263, T264, T265 normals with designs and controls
 4. T180, T181 `.run` reader (S; T181 also needs T057), then T182
@@ -178,7 +178,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T265 | [auto] | S | ENCALC, part E: nonzero design deflections `DELDES` in the incidence of `ENC` and `ENV` | T263 | The probe, run with DELDES 3 degrees per design, equals bit for bit on Linux on the design files of T263 | todo |
 | T266 | [auto] | S | Stale control data after a second `LOAD` in one AVL session: MAKESURF and SDUPL set only the controls declared so far, so a surface built before a control is declared keeps the previous file's `DCONTROL` and `VHINGE` (found in T253); document RAVL's fresh behaviour | T253 | Scenario pairs run through the reference AVL (`LOAD a`, `LOAD b`, `OPER X`) against `LOAD b` alone: the difference recorded in `docs/` with the forces, and RAVL's result equal to the fresh run | todo |
 | T267 | [auto] | S | MAKESURF surface flags per vortex and strip: `LVNC` (`NOWAKE`), `LVALBE` (`NOALBE`), `LVCOMP` (`COMPONENT`/`INDEX`), `LSSURF`, and `LFLOAD` (`NOLOAD`), images included | T252 | A probe of AVL's INPUT on every sample and new flag scenario files: equal on every vortex and strip | todo |
-| T268 | [auto] | S | MAKESURF surface area and mean chord: `SSURF` (sum of strip width times chord) and `CAVESURF`, with AVL's zero-width case, images included | T251 | A probe of AVL's INPUT on every sample: bit for bit on Linux on every surface | todo |
+| T268 | [auto] | S | MAKESURF surface area and mean chord: `SSURF` (sum of strip width times chord) and `CAVESURF`, with AVL's zero-width case, images included | T251 | A probe of AVL's INPUT on every sample: bit for bit on Linux on every surface | done (2026-12-06, `task/T268-surface-area`; SSURF and CAVESURF bit-identical on Linux on all 268 surfaces of 113 files, images included (probe encalc_input SS lines)) |
 | T269 | [auto] | S | MAKESURF thickness nodes for the surface mesh (`USE_CPOML` block): per vortex `XYN1`, `XYN2`, `ZLON1`, `ZUPN1`, `ZLON2`, `ZUPN2` from the sections' upper and lower surfaces (keeps real thickness for STL) | T245 | A probe of AVL's INPUT on every sample (NACA, AIRFOIL, AFILE and flat sections): bit for bit on Linux on every printed vortex | todo |
 | T270 | [auto] | S | SDUPL image thickness nodes: `XYN1`/`XYN2` swapped and mirrored, `ZLON`/`ZUPN` swapped | T269 | The T269 probe's image vortices equal bit for bit on Linux on every sample with `YDUPLICATE` | todo |
 | T271 | [auto] | S | `ravl check --json`: the load summary of T254 as a JSON object (same counts, symmetry planes, warnings with line numbers) | T254, T193 | Exact JSON on 3 samples and 2 scenario files; a property test that the JSON counts equal `LoadSummary` | todo |

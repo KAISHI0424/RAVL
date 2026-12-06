@@ -15,8 +15,8 @@ use std::collections::BTreeMap;
 use ravl_geom::normals::{SAXFR, strip_axes, vortex_normals};
 use ravl_geom::section::section_shape;
 use ravl_geom::strips::{
-    Strip, Vortex, image_strips, image_vortices, surface_camber_slopes, surface_strips,
-    surface_vortices,
+    Strip, Vortex, image_strips, image_vortices, surface_area, surface_camber_slopes,
+    surface_strips, surface_vortices,
 };
 use ravl_io::avl::parse_avl_in;
 use ravl_testdata::{probe_text, workspace_root};
@@ -34,6 +34,8 @@ struct FileRun {
     surfs: Vec<Surf>,
     /// Strip j -> (IJFRST, NVSTRP, ESS, ENSY, ENSZ, SREF).
     axes: BTreeMap<usize, (usize, usize, [f64; 8])>,
+    /// Surface n -> SSURF, CAVESURF.
+    areas: BTreeMap<usize, [f64; 2]>,
     /// Vortex i -> ENC, ENV.
     normals: BTreeMap<usize, [f64; 6]>,
 }
@@ -77,6 +79,14 @@ fn runs() -> (usize, Vec<FileRun>) {
                     v[k] = num(s);
                 }
                 assert!(r.axes.insert(n(1), (n(2), n(3), v)).is_none(), "{line}");
+            }
+            Some(&"SS") => {
+                let r = out.last_mut().unwrap();
+                assert_eq!(f.len(), 4, "{line}");
+                assert!(
+                    r.areas.insert(n(1), [num(f[2]), num(f[3])]).is_none(),
+                    "{line}"
+                );
             }
             Some(&"N") => {
                 let r = out.last_mut().unwrap();
@@ -280,6 +290,45 @@ fn every_vortex_normal_matches_avl() {
     assert_eq!(compared, printed * 6);
     assert!(images > 500, "{images}");
     assert!(cambered > 1000, "{cambered}");
+}
+
+/// T268: every surface's area `SSURF` and mean chord `CAVESURF` (images
+/// get their surface's), bit for bit on Linux, 1e-12 relative elsewhere.
+#[test]
+fn every_surface_area_matches_avl() {
+    let (_, runs) = runs();
+    let (mut surfaces, mut images, mut zero_width) = (0, 0, 0);
+    for r in &runs {
+        let (data, _) = all_data(r);
+        assert_eq!(r.areas.len(), r.surfs.len(), "{}", r.name);
+        let mut real = (0.0, 0.0);
+        for (n, (avl, surf)) in r.surfs.iter().zip(&data).enumerate() {
+            let strips: Vec<Strip> = surf.iter().map(|d| d.0).collect();
+            let got = if avl.imags == 1 {
+                real = surface_area(&strips);
+                real
+            } else {
+                images += 1;
+                real
+            };
+            let w = r.areas[&(n + 1)];
+            for (m, (x, y)) in [got.0, got.1].iter().zip(&w).enumerate() {
+                assert!(
+                    same(*x, *y, 1e-12 * (1.0 + y.abs())),
+                    "{} surface {} {} {x:e} vs AVL {y:e}",
+                    r.name,
+                    n + 1,
+                    ["SSURF", "CAVESURF"][m]
+                );
+            }
+            zero_width += usize::from(strips.iter().all(|s| s.width == 0.0));
+            surfaces += 1;
+        }
+    }
+    assert_eq!(surfaces, 268);
+    assert!(images > 80, "{images}");
+    // A surface without strips (Nspan 0): AVL sets CAVESURF to 0, not 0/0.
+    assert_eq!(zero_width, 1);
 }
 
 mod props {

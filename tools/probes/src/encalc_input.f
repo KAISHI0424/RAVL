@@ -10,12 +10,14 @@
 ! ESS, the Trefftz-plane normal ENSY, ENSZ and the reference point XSREF,
 ! YSREF, ZSREF; for each of its vortices printed (all of a strip with up to
 ! 6, else its first and last 2 and every 5th), the normals at the control
-! point (ENC) and at the vortex (ENV).
+! point (ENC) and at the vortex (ENV). T268 adds each surface's area
+! SSURF and mean chord CAVESURF.
 !
 ! Output per file:
 !   TRY <label>/<name>
 !   FILE <label>/<name> <ERROR 0/1> <NSURF> <NSTRIP> <NVOR>
 !   SURF <n> <IMAGS> <JFRST> <NJ> <IFRST> <NK> <name>
+!   SS <n> <SSURF> <CAVESURF>   (T268: surface area and mean chord)
 !   A <j> <IJFRST> <NVSTRP> <ESS(1:3)> <ENSY> <ENSZ> <XSREF> <YSREF> <ZSREF>
 !   N <i> <ENC(1:3)> <ENV(1:3)>
 ! Other lines are INPUT's own messages.
@@ -196,6 +198,7 @@ C
        DO N = 1, NSURF
         WRITE(*,'(A,6(1X,I0),1X,A)') 'SURF', N,
      &    IMAGS(N), JFRST(N), NJ(N), IFRST(N), NK(N), TRIM(STITLE(N))
+        WRITE(*,'(A,1X,I0,2ES25.16E3)') 'SS', N, SSURF(N), CAVESURF(N)
        ENDDO
        DO J = 1, NSTRIP
         IF(NSTRIP.GT.40 .AND. J.GT.3 .AND. J.LE.NSTRIP-3

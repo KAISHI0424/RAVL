@@ -1,0 +1,22 @@
+# AVL 3.52 'LOAD <name>.avl' in this folder: 'stops' = AVL printed 'ERROR: Redundant y-symmetry specifications...' and ended (STOP); 'loads S B' = AVL loaded the file with S solid surfaces and B bodies (image surfaces and bodies included); 'misplaced N' = AVL reported line N as misplaced; 'ignored N' = AVL ignored line N ("* Line N ignored")
+y01_surface_iysym1 stops
+y02_surface_iysym_minus1 stops
+y03_surface_iysym3 stops
+y04_surface_iysym_minus7 stops
+y05_surface_iysym0 loads 2 0
+y06_surface_nonzero loads 2 0
+y07_surface_minus_zero stops
+y08_surface_tiny loads 2 0
+y09_surface_comment stops
+y10_surface_exponent stops
+y11_second_surface stops
+y12_body_iysym1 stops
+y13_body_iysym0 loads 1 2
+y14_body_on_plane_iysym1 stops
+y15_misplaced loads 1 0
+y15_misplaced misplaced 6
+y15_misplaced ignored 7
+y16_after_dropped_body loads 1 0
+y16_after_dropped_body misplaced 20
+y16_after_dropped_body ignored 21
+y17_surface_iysym1_value_line_number stops

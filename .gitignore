@@ -1,0 +1,15 @@
+# Rust build output
+/target/
+**/*.rs.bk
+*.pdb
+
+# Reference AVL build products (built by tools/build_avl.sh)
+/reference/build/
+
+# Editors and OS files
+.vscode/
+.idea/
+*.swp
+.DS_Store
+._*
+Thumbs.db

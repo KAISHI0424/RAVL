@@ -1,9 +1,11 @@
 //! RAVL aerodynamics: vortex-lattice influence, solution and forces.
 
 pub mod freestream;
+pub mod influence;
 pub mod vortex;
 
 pub use freestream::{Freestream, vinfab};
+pub use influence::{CoreSize, FieldPoint, Horseshoe, ImagePlanes, vvor};
 pub use vortex::vorvelc;
 
 /// Name of this crate, used to check that the workspace builds.

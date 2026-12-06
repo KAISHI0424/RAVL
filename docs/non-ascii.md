@@ -1,0 +1,129 @@
+# Non-ASCII text in AVL's input files
+
+AVL reads its files byte by byte, and every length in it (a line, a name,
+the part of a line it reads numbers from) counts bytes. RAVL reads text as
+characters, so for text that is not plain ASCII it counts the bytes AVL
+would see, cuts where AVL cuts, and says so when the two can't agree. This
+page explains how, with the exact warning texts. Every rule was checked by
+running scenario files through the reference AVL 3.52; the folders are
+listed at the end.
+
+## Which encoding
+
+RAVL reads a file (`.avl`, `.mass`, an `AFILE` airfoil file or a `BFILE`
+body file) as **UTF-8** when its bytes are valid UTF-8. Otherwise it reads
+it as **Latin-1** (ISO 8859-1): one character per byte, so every byte AVL
+sees is one character to RAVL and every limit cuts exactly where AVL's
+does. `ravl check` prints a note for an `.avl` file read this way:
+
+- `read as Latin-1: the file is not UTF-8`
+
+AVL prints names and units byte for byte, so a Latin-1 file's text comes
+out of AVL as Latin-1 bytes and out of RAVL as the same characters.
+
+## AVL's byte limits
+
+| File | What | AVL keeps |
+|---|---|---|
+| `.avl` | a line (`RDLINE`, `CHARACTER*256`) | 256 bytes |
+| `.avl` | numbers read from a line (`GETFLT`) | 128 bytes; after a `CONTROL` or `DESIGN` name, bytes up to 120 |
+| `.avl` | the title | 80 bytes |
+| `.avl` | surface and body names | 40 bytes |
+| `.avl` | control and design variable names | 16 bytes |
+| `.mass` | a line (`MASGET`, `CHARACTER*256`) | 256 bytes |
+| `.mass` | a table row (`GETFLT`) | 128 bytes |
+| `.mass` | a `*` or `+` line | bytes 2 to 80 |
+| `.mass` | a unit name (`Lunit`, `Munit`, `Tunit`, `g`, `rho`) | 32 bytes |
+| `AFILE`, `BFILE` | the name line and the grid-domain line (`READBL`) | 80 bytes |
+
+In UTF-8 text a character takes 1 to 4 bytes, so a name of 20 characters
+can be cut by a 32-byte limit, and a line of 200 characters by a 256-byte
+one. RAVL counts the UTF-8 bytes; in Latin-1 text each character is one
+byte.
+
+AVL builds derived unit names (the force, inertia and other units, such as
+`kg-m^2`) in 32 bytes too. RAVL keeps them whole.
+
+Control and design names are matched on bytes, as AVL matches them
+(RAVL keeps each name's bytes as written for that).
+
+## A limit inside a character
+
+When a limit falls inside a UTF-8 character, AVL keeps the character's
+first bytes. They are not text: AVL prints them as they are, and they are
+not a number. RAVL can't keep part of a character, so:
+
+- **In a title, a name or a unit name** RAVL drops the character and warns.
+  In an `.avl` title or name, blanks before the dropped character are
+  trimmed with it. In a `.mass` unit name and a coordinate file's name
+  they stay, as AVL keeps them (its trimming stops at the partial bytes).
+- **Where AVL reads numbers** RAVL keeps the character whole. It is not a
+  number either, so the line is read (or refused) as AVL reads it: a bad
+  `.mass` row or `*` line is skipped, a coordinate file's domain line is a
+  read error, and a character beyond the numbers a line needs is never
+  read.
+- **At the end of an `.avl` line** (byte 256) RAVL drops the character and
+  warns. It lies past the numbers AVL reads, which end by byte 128.
+- **On a coordinate file's first line** a split character counts as a
+  name character, as AVL's partial bytes do: the line is a name.
+
+## The warnings
+
+Each example below is what RAVL gives for one of the scenario files.
+
+A title or name longer than AVL keeps (the same for the title, a surface,
+body, control or design variable name, with its own limit):
+
+- `the surface name is longer than 40 bytes; AVL keeps only 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaé'`
+
+The same when the cut falls inside a character:
+
+- `the control name is longer than 16 bytes; AVL cuts it inside 'é' (keeping 1 of its 2 UTF-8 bytes, which are not text); RAVL drops that character and keeps 'aaaaaaaaaaaaaaa'`
+- `the title is longer than 80 bytes; AVL cuts it inside '😀' (keeping 3 of its 4 UTF-8 bytes, which are not text); RAVL drops that character and keeps 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'`
+
+An `.avl` line whose 256-byte cut falls inside a character:
+
+- `the line is longer than 256 bytes; AVL cuts it inside 'é' (keeping 1 of its 2 UTF-8 bytes, which are not text); RAVL drops that character`
+
+A `.mass` unit name whose 32-byte cut falls inside a character:
+
+- `the unit name is longer than 32 bytes; AVL cuts it inside 'é' (keeping 1 of its 2 UTF-8 bytes, which are not text); RAVL drops that character`
+
+A `.mass` parameter line whose 256-byte cut falls inside a character of
+the unit name, or of the number (then the line is skipped, as AVL skips
+it):
+
+- `the line is longer than 256 bytes; AVL cuts it inside 'é' (keeping 1 of its 2 UTF-8 bytes, which are not text); RAVL drops that character`
+- `bad data line ignored: expected a number after '=', found '1.0' and part of 'é' (AVL reads 256 bytes of the line)`
+
+A coordinate file's name line whose 80-byte cut falls inside a character:
+
+- `the name line is longer than 80 bytes; AVL cuts it inside 'é' (keeping 1 of its 2 UTF-8 bytes, which are not text); RAVL drops that character`
+
+A bad `.mass` row whose 128-byte cut falls inside a character shows
+U+FFFD (`�`) for AVL's partial bytes in its "bad data line ignored"
+message.
+
+### Retired
+
+Before RAVL counted bytes it gave one general warning at the first
+non-ASCII line of a UTF-8 file, saying that its column limits could cut
+differently from AVL's. It is gone: for `.avl` files since T278, `.mass`
+files since T287 and coordinate files since T288.
+
+## Scenario files
+
+All in `tests/data/avl-quirks/`, each with its AVL log (`<folder>.txt`)
+where it has one:
+
+- `tests/data/avl-quirks/latin1/`: `.avl` files that are not UTF-8 (T196).
+- `tests/data/avl-quirks/latin1-mass/`: Latin-1 and UTF-8 `.mass` and
+  coordinate files (T226).
+- `tests/data/avl-quirks/utf8-names/`: titles and names cut at 80, 40 and
+  16 bytes, inside 2, 3 and 4-byte characters (T274; probe `names_input`).
+- `tests/data/avl-quirks/utf8-lines/`: `.avl` lines cut at 256 bytes and
+  numbers read up to byte 120 (T278).
+- `tests/data/avl-quirks/utf8-mass/`: `.mass` files cut at 256, 128, 80
+  and 32 bytes (T287).
+- Coordinate files: the UTF-8 files of the `readbl` probe input,
+  `tools/probes/data/coord_files.txt` (T288).

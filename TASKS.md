@@ -12,16 +12,15 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T289 non-ASCII text page (S)
-2. T266 stale controls (S), T256 `.run` run-case limit (S, after T182)
-3. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
-4. T180 `.run` line classes (S), then T057 run-case tables (M), T181, T182
-5. T113 `ravl mass`, T156 `--version`, T132 completions (S); T284 porting-map test (S)
-6. (Phase 8b theory tasks are worked in their own thread since 2026-12-06.)
-7. T126 STL writer (S), then T129 watertight checker and T283 body mesh; T158 and T164 NACA shapes for STL (S)
-8. T070 geometry JSON export, T159 condition-estimate benchmark, T068 strip counts (S)
-9. T029 `.avl` writer (M), T030 error messages (M), T036 section type with thickness (S)
-10. CI tasks T054, T128, T053, T117 (CI runs again: the repo is public since 2026-12-06)
+1. T266 stale controls (S), T256 `.run` run-case limit (S, after T182)
+2. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
+3. T180 `.run` line classes (S), then T057 run-case tables (M), T181, T182
+4. T113 `ravl mass`, T156 `--version`, T132 completions (S); T284 porting-map test (S)
+5. (Phase 8b theory tasks are worked in their own thread since 2026-12-06.)
+6. T126 STL writer (S), then T129 watertight checker and T283 body mesh; T158 and T164 NACA shapes for STL (S)
+7. T070 geometry JSON export, T159 condition-estimate benchmark, T068 strip counts (S)
+8. T029 `.avl` writer (M), T030 error messages (M), T036 section type with thickness (S)
+9. CI tasks T054, T128, T053, T117 (CI runs again: the repo is public since 2026-12-06)
 
 **CI (2026-12-06):** GitHub Actions stopped starting jobs overnight (private-repo minutes used up); Kaishi made the repository public that morning, so CI is free again and the held pull requests are merged in stack order as they turn green.
 
@@ -197,7 +196,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T286 | [auto] | S | Error columns in UTF-8 lines: `LexError::column` says characters, but `GETFLT` errors after a multi-byte character give byte columns (found in T278, `utf8-lines/w04` gives 119 for character 112). Report the character column everywhere, from AVL's byte positions | T278 | Unit tests: an error after 0, 1 and several multi-byte characters (2, 3 and 4 bytes) gives the character column, for `GETFLT`, `READ(LINE,*)` and name lines; `w04` gives 112; ASCII columns unchanged on every scenario file (the CLI error lines of `check.rs` stay as they are) | done (2026-12-06, `task/T286-char-columns`; `Line::column_at` turns the readers' byte columns into character columns for GETFLT, READ(LINE,*), CONTROL/DESIGN numbers, airfoil ranges and AIRFOIL points; `utf8-lines/w04` gives 112; unit tests after 2-, 3- and 4-byte characters, a proptest, all ASCII scenario errors unchanged) |
 | T287 | [auto] | S | `.mass` files in UTF-8: AVL's 256-byte line limit counts bytes. Cut mass lines at AVL's byte position (a split character dropped, with a warning, as T278 does for `.avl` files), then retire the `.mass` non-ASCII warning | T278 | Scenario `.mass` files with non-ASCII labels crossing byte 256 run through the reference AVL (LOAD, MASS, MSHO): RAVL's masses, inertias and unit labels equal AVL's; no non-ASCII warning left for `.mass` files | done (2026-12-06, `task/T287-mass-bytes`; 11 UTF-8 scenario files in tests/data/avl-quirks/utf8-mass/ run through AVL: summaries equal AVL's bytes but partial characters, bad lines equal; .mass non-ASCII warning retired) |
 | T288 | [auto] | S | `AFILE`/`BFILE` coordinate files in UTF-8: AVL's 80-byte name and domain lines count bytes. Cut them at AVL's byte position (a split character dropped, with a warning), then retire the coordinate-file non-ASCII warning | T278 | Scenario coordinate files with non-ASCII names crossing byte 80 (name line, and a domain line read as numbers) run through the reference AVL: RAVL's points and its fallbacks equal AVL's (probe `airfoil` or AVL's log); no non-ASCII warning left | done (2026-12-06, `task/T288-coord-bytes`; 10 UTF-8 files added to the readbl probe input (AVL's own READBL): names equal AVL's 80 bytes but partial characters; coordinate non-ASCII warning retired) |
-| T289 | [auto] | S | `docs/non-ascii.md`: how RAVL reads non-ASCII input (UTF-8 or else Latin-1, AVL's byte limits for titles, names, lines and numbers, split characters, the Latin-1 note), with the warning texts | T278 | A test reads the page: every warning or note text RAVL gives for non-ASCII input is quoted on it exactly, and every scenario folder it names exists | todo |
+| T289 | [auto] | S | `docs/non-ascii.md`: how RAVL reads non-ASCII input (UTF-8 or else Latin-1, AVL's byte limits for titles, names, lines and numbers, split characters, the Latin-1 note), with the warning texts | T278 | A test reads the page: every warning or note text RAVL gives for non-ASCII input is quoted on it exactly, and every scenario folder it names exists | done (2026-12-06, `task/T289-non-ascii-page`; docs/non-ascii.md; non_ascii_page test quotes every warning kind from scenario files and checks every message site and folder) |
 | T040 | [auto] | M | Y-duplicate mirroring with control sign handling (SDUPL) | T245, T246, T066 | Matches AVL for a mirrored sample | split (into T251–T253) |
 | T251 | [auto] | S | SDUPL image strips, part 1: each `YDUPLICATE` image strip from its surface's (edges 1 and 2 swapped, `-Y + 2*YDUPL`, `TANLE` negated (AVL never sets the image `TANTE`, which stays 0), `AINC1`/`AINC2` swapped, `CLCD` and `LVISCSTRP` copied), as `ravl_geom::strips::image_strips` | T221, T243 | The `strips_input` and `strip_polar` probes already print AVL's 84 image surfaces: every image strip matches bit for bit on Linux (1e-10 elsewhere); proptest: imaging twice gives the strips back | done (2026-12-06, `task/T251-image-strips`; image_strips bit for bit on AVL's 84 image surfaces (probe strips_input), TANTE 0 as AVL leaves it; proptest: imaging twice gives the strips back) |
 | T252 | [auto] | S | SDUPL image vortices, part 2: the image's vortices (`RV1`/`RV2` swapped and mirrored, `RV`, `RC` mirrored, `DXV`, `CHORDV`, `SLOPEC`, `SLOPEV` copied; AVL leaves `RS` unset) | T244, T245, T251 | The T244 probe's image vortices match bit for bit on Linux on every sample with `YDUPLICATE` | done (2026-12-06, `task/T252-image-vortices`; every printed image vortex bit-identical on Linux (probe vortex_input); AVL leaves image RS at 0) |

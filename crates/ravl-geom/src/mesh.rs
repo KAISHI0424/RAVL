@@ -36,7 +36,7 @@ pub struct Surface {
     /// its strips lies at the root. False for `IMAGS(N) = 1`.
     pub reflected: bool,
     /// Component index for `COMPONENT` / `INDEX` grouping (`LNCOMP(N)`).
-    pub component: usize,
+    pub component: i32,
     /// True if the surface sheds a wake (`LFWAKE(N)`, `NOWAKE` clears it).
     pub sheds_wake: bool,
     /// True if the surface sees the freestream alpha and beta (`LFALBE(N)`,
@@ -171,7 +171,7 @@ pub struct VortexElement {
     /// (`ENV_D(:,I,:)`).
     pub normal_vortex_d: Vec<Vec3>,
     /// Component index (`LVCOMP(I)`).
-    pub component: usize,
+    pub component: i32,
     /// True if V·n = 0 is enforced at the control point (`LVNC(I)`).
     pub enforce_flow_tangency: bool,
     /// True if the control point sees the freestream alpha and beta

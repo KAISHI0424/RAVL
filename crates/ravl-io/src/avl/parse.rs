@@ -49,26 +49,6 @@ impl<'a> Lines<'a> {
     }
 }
 
-/// Parse a whole-number field the way Fortran's list-directed `READ` does:
-/// an optional sign and digits only (`1.0` is an error).
-pub(crate) fn integer_field(line: &Line<'_>, index: usize) -> Result<i32, LexError> {
-    let fields: Vec<&str> = line
-        .text
-        .split([' ', '\t', ','])
-        .filter(|s| !s.is_empty())
-        .collect();
-    let err = |msg: String| LexError {
-        line: line.number,
-        column: line.column,
-        message: msg,
-    };
-    let f = fields
-        .get(index)
-        .ok_or_else(|| err(format!("expected at least {} values", index + 1)))?;
-    f.parse::<i32>()
-        .map_err(|_| err(format!("expected a whole number, found '{f}'")))
-}
-
 /// Read the header lines (title through the optional `CDp` line).
 // Ported from AVL 3.52 ainput.f: INPUT (header part)
 pub(crate) fn header(lines: &mut Lines<'_>) -> Result<Header, LexError> {
@@ -233,9 +213,10 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
             "BODY" => {
                 check_body_duplicate(&bodies, active, line.number)?;
                 let name = lines.next_or("the body name")?.text.to_string();
-                let p = lines.next_or("Nbody Bspace")?;
-                let n = integer_field(&p, 0)?;
-                let bspace = p.first_numbers(2)?[1];
+                let p = lines
+                    .next_or("Nbody Bspace")?
+                    .read(&[Item::Integer, Item::Real])?;
+                let (n, bspace) = (p[0] as i32, p[1]);
                 bodies.push(Body::new(name, n, bspace));
                 active = Active::Body(bodies.len() - 1);
             }
@@ -245,7 +226,7 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                     continue;
                 };
                 let v = lines.next_or("the YDUPLICATE y-location")?;
-                let y = v.first_numbers(1)?[0];
+                let y = v.read(&[Item::Real])?[0];
                 if header.iysym != 0 && y == 0.0 {
                     return Err(LexError {
                         line: v.number,
@@ -263,14 +244,14 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                     continue;
                 };
                 let v = lines.next_or("the component index")?;
-                surfaces[i].component = Some(integer_field(&v, 0)?);
+                surfaces[i].component = Some(v.read(&[Item::Integer])?[0] as i32);
             }
             k @ ("SCAL" | "TRAN") => {
                 let Some(place) = placement(&mut surfaces, &mut bodies, active) else {
                     misplaced(&mut warnings, "no active surface or body");
                     continue;
                 };
-                let v = lines.next_or("x y z values")?.first_numbers(3)?;
+                let v = lines.next_or("x y z values")?.read(&[Item::Real; 3])?;
                 let xyz = [v[0], v[1], v[2]];
                 if k == "SCAL" {
                     *place.scale = xyz;
@@ -286,7 +267,7 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                     );
                     continue;
                 };
-                *place.angle_deg = lines.next_or("the incidence angle")?.first_numbers(1)?[0];
+                *place.angle_deg = lines.next_or("the incidence angle")?.read(&[Item::Real])?[0];
             }
             "BSEC" => {
                 let Active::Body(i) = active else {
@@ -393,7 +374,7 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                     continue;
                 };
                 let v = lines.next_or("the CLAF factor")?;
-                let c = v.first_numbers(1)?[0];
+                let c = v.read(&[Item::Real])?[0];
                 if c <= 0.0 || c >= 2.0 {
                     warnings.push(Warning {
                         line: v.number,
@@ -415,7 +396,9 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                     misplaced(&mut warnings, "no active surface or section for this polar");
                     continue;
                 };
-                let r = lines.next_or("CL1 CD1 CL2 CD2 CL3 CD3")?.first_numbers(6)?;
+                let r = lines
+                    .next_or("CL1 CD1 CL2 CD2 CL3 CD3")?
+                    .read(&[Item::Real; 6])?;
                 let polar = CdCl {
                     points: [[r[0], r[1]], [r[2], r[3]], [r[4], r[5]]],
                 };
@@ -431,7 +414,9 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                 };
                 let x_range = airfoil_range(&line);
                 let shape = match k {
-                    "NACA" => Airfoil::Naca(integer_field(&lines.next_or("a NACA number")?, 0)?),
+                    "NACA" => Airfoil::Naca(
+                        lines.next_or("a NACA number")?.read(&[Item::Integer])?[0] as i32,
+                    ),
                     "AIRF" => {
                         // Coordinate pairs until a line that isn't one; that line is
                         // then read as the next keyword.
@@ -901,6 +886,65 @@ mod tests {
         assert_eq!(s[1].claf_used(), 1.0);
         assert_eq!(f.warnings.len(), 1);
         assert!(f.warnings[0].message.contains("CLAF"));
+    }
+
+    /// T152: keyword value lines are read with AVL's list-directed READ rules.
+    #[test]
+    fn keyword_values_read_like_avl() {
+        const HEAD: &str = "T\n0\n0 0 0\n1 1 1\n0 0 0\n";
+        let surf = format!(
+            "{HEAD}SURFACE\nW\n4 1\nCOMPONENT\n+3\nYDUPLICATE\n2*0.5\nSCALE\n1,2,3 ! s\n\
+             TRANSLATE\n3*0.25\nANGLE\n-2.5d0\nCDCL\n-0.5 0.02 2*0.01 1.2 0.03\n\
+             SECTION\n0 0 0 1 0\nNACA\n0012\nCLAF\n1.1\n"
+        );
+        let f = parse_avl(&surf).unwrap();
+        let w = &f.surfaces[0];
+        assert_eq!(w.component, Some(3));
+        assert_eq!(w.y_duplicate, Some(0.5));
+        assert_eq!(w.scale, [1.0, 2.0, 3.0]);
+        assert_eq!(w.translate, [0.25, 0.25, 0.25]);
+        assert_eq!(w.angle_deg, -2.5);
+        let polar = w.cdcl.as_ref().unwrap();
+        assert_eq!(polar.points, [[-0.5, 0.02], [0.01, 0.01], [1.2, 0.03]]);
+        assert_eq!(
+            w.sections[0].airfoil.as_ref().unwrap().shape,
+            Airfoil::Naca(12)
+        );
+        assert_eq!(w.sections[0].claf, Some(1.1));
+        let body = parse_avl(&format!("{HEAD}BODY\nFuse\n10, 1.0\n")).unwrap();
+        assert_eq!((body.bodies[0].n_body, body.bodies[0].b_space), (10, 1.0));
+    }
+
+    #[test]
+    fn keyword_values_exact_errors() {
+        const HEAD: &str = "T\n0\n0 0 0\n1 1 1\n0 0 0\n";
+        let surf = format!("{HEAD}SURFACE\nW\n4 1\n");
+        let sec = format!("{surf}SECTION\n0 0 0 1 0\n");
+        let e = |src: String| {
+            let e = parse_avl(&src).unwrap_err();
+            (e.line, e.column, e.message)
+        };
+        let num = |t: &str| format!("expected a number, found '{t}'");
+        let whole = |t: &str| format!("expected a whole number, found '{t}'");
+        let short = |n: usize| format!("expected {n} numbers, the line ends first");
+        let empty = "empty field: AVL would keep a value from an earlier line here".to_string();
+        assert_eq!(e(format!("{HEAD}BODY\nF\n10.0 1\n")), (8, 1, whole("10.0")));
+        assert_eq!(e(format!("{HEAD}BODY\nF\n10\n")), (8, 3, short(2)));
+        assert_eq!(e(format!("{surf}YDUPLICATE\ny0\n")), (10, 1, num("y0")));
+        assert_eq!(e(format!("{surf}COMPONENT\n1.5\n")), (10, 1, whole("1.5")));
+        assert_eq!(e(format!("{surf}SCALE\n1 1\n")), (10, 4, short(3)));
+        assert_eq!(
+            e(format!("{surf}TRANSLATE\n1 / 2\n")),
+            (10, 3, empty.clone())
+        );
+        assert_eq!(e(format!("{surf}ANGLE\n,\n")), (10, 1, empty.clone()));
+        assert_eq!(
+            e(format!("{surf}CDCL\n0 0.01 1 0.02 x 0.03\n")),
+            (10, 15, num("x"))
+        );
+        assert_eq!(e(format!("{sec}NACA\n2412.0\n")), (12, 1, whole("2412.0")));
+        assert_eq!(e(format!("{sec}CLAF\n1.1.1\n")), (12, 1, num("1.1.1")));
+        assert_eq!(e(format!("{sec}CLAF\n2*\n")), (12, 1, empty));
     }
 
     #[test]

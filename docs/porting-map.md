@@ -346,8 +346,8 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `AKIMA` | subroutine | 23 | | todo |  |
 | `TRP1` | function | 174 | | todo |  |
 | `NRMLIZ` | subroutine | 209 | | todo |  |
-| `SPACER` | subroutine | 235 | | todo |  |
-| `CSPACER` | subroutine | 298 | | todo |  |
+| `SPACER` | subroutine | 235 | `ravl_geom::spacing::spacer` | ported | matches the Fortran probe `spacer` to 1e-15 |
+| `CSPACER` | subroutine | 298 | `ravl_geom::spacing::cspacer` | ported | matches the Fortran probe `cspacer` to 1e-15 |
 
 ### `spline.f`: Cubic splines
 

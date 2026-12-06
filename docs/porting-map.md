@@ -178,7 +178,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
 | `SETUP` | subroutine | 21 | `ravl_aero::prandtl_glauert` (BETM line only), `ravl_aero::lattice::{horseshoes, control_points, bound_points}` (the VVOR arguments), `ravl_aero::aic::normalwash_aic` (`Aic`: AICN and LVNC before LUDCMP, rows in parallel; `image_planes`, `core_size` from the header) | partial | the normalwash AIC matrix equals AVL's `solver.txt` for vanilla, plane, bd and b737 bit for bit on Linux (every LVNC flag, row sum, diagonal and printed entry; T078); `BETM = SQRT(1.0 - AMACH**2)`, with Mach outside [0,1) an error instead of NaN; the lattice views equal every sample's `geom.txt` VORT rows bit for bit on Linux (T310); reference AIC and unit solutions in `reference/outputs/<case>/solver.txt` (T077) |
-| `GUCALC` | subroutine | 147 | | todo |  |
+| `GUCALC` | subroutine | 147 | `ravl_aero::unit::unit_rhs`, `ravl_aero::unit::unit_solutions` | partial | `GAM_U_0` without bodies: right-hand sides as GUCALC builds them, LU solve plus one step of iterative refinement (not in AVL), equal to AVL's `solver.txt` to 1e-10 for vanilla, plane and b737 (T313); the bodies' `WCSRD_U` terms wait for T314 |
 | `GDCALC` | subroutine | 261 | | todo |  |
 | `MUNGEA` | subroutine | 324 | | todo |  |
 | `MUNGEB` | subroutine | 350 | | todo |  |

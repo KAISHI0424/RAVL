@@ -1,0 +1,47 @@
+// Starting the RAVL language server, ravl-lsp (T506).
+//
+// The server is found, in order: the `ravl.serverPath` setting; a copy
+// bundled in the extension's `server/` folder (T510); the debug build in the
+// repository (`target/debug/ravl-lsp`), for running the extension from source.
+
+import * as fs from "fs";
+import * as path from "path";
+import * as vscode from "vscode";
+import { LanguageClient, LanguageClientOptions, ServerOptions } from "vscode-languageclient/node";
+
+const EXE = process.platform === "win32" ? "ravl-lsp.exe" : "ravl-lsp";
+
+/** Where the server binary is, or `undefined` if none is found. */
+export function findServer(extensionPath: string): string | undefined {
+  const configured = vscode.workspace.getConfiguration("ravl").get<string>("serverPath", "").trim();
+  if (configured !== "") {
+    return configured;
+  }
+  const candidates = [
+    path.join(extensionPath, "server", EXE),
+    path.join(extensionPath, "..", "..", "target", "debug", EXE),
+  ];
+  return candidates.find((p) => fs.existsSync(p));
+}
+
+/** Start the language client for AVL files; `undefined` if no server is found. */
+export async function startClient(context: vscode.ExtensionContext): Promise<LanguageClient | undefined> {
+  const command = findServer(context.extensionPath);
+  if (command === undefined) {
+    void vscode.window.showWarningMessage(
+      "RAVL: the ravl-lsp server was not found, so error checks and the model tree are off. " +
+        "Set 'ravl.serverPath' or build it with 'cargo build -p ravl-lsp'.",
+    );
+    return undefined;
+  }
+  const serverOptions: ServerOptions = { run: { command }, debug: { command } };
+  const clientOptions: LanguageClientOptions = {
+    documentSelector: [
+      { scheme: "file", language: "avl" },
+      { scheme: "untitled", language: "avl" },
+    ],
+  };
+  const client = new LanguageClient("ravl", "RAVL", serverOptions, clientOptions);
+  await client.start();
+  return client;
+}

@@ -1,10 +1,13 @@
-// RAVL extension entry point (T500).
+// RAVL extension entry point (T500, T506).
 //
 // Every feature registers itself here: commands live in `src/commands/`,
 // tree nodes in `src/tree/`, side panels in `src/panels/` (see the design plan,
 // https://claude.ai/artifact/2zVZaKdha9JCV3MmJ29Gs2).
 
 import * as vscode from "vscode";
+import type { LanguageClient } from "vscode-languageclient/node";
+import { startClient } from "./server";
+import { ModelTreeProvider, REVEAL_COMMAND, revealLine } from "./tree/provider";
 
 /** Language ids contributed in `package.json`, one per AVL file kind. */
 export const LANGUAGE_IDS = {
@@ -13,22 +16,48 @@ export const LANGUAGE_IDS = {
   run: "avl-run",
 } as const;
 
-/** What `activate` returns; tests use it to see that activation ran. */
+/** What `activate` returns; tests use it to reach the extension's parts. */
 export interface RavlApi {
   /** The extension's version from `package.json`. */
   readonly version: string;
+  /** The language client, if the server was found and started. */
+  readonly client: LanguageClient | undefined;
+  /** The RAVL Model tree, if the server is running. */
+  readonly tree: ModelTreeProvider | undefined;
 }
 
-export function activate(context: vscode.ExtensionContext): RavlApi {
+let client: LanguageClient | undefined;
+
+export async function activate(context: vscode.ExtensionContext): Promise<RavlApi> {
   const version: string = context.extension.packageJSON.version;
   context.subscriptions.push(
     vscode.commands.registerCommand("ravl.showVersion", () =>
       vscode.window.showInformationMessage(`RAVL ${version}`),
     ),
+    vscode.commands.registerCommand(REVEAL_COMMAND, revealLine),
   );
-  return { version };
+  client = await startClient(context);
+  let tree: ModelTreeProvider | undefined;
+  if (client !== undefined) {
+    tree = new ModelTreeProvider(client);
+    const view = vscode.window.createTreeView("ravl.model", { treeDataProvider: tree, showCollapseAll: true });
+    tree.view = view;
+    const t = tree;
+    context.subscriptions.push(
+      tree,
+      view,
+      vscode.window.onDidChangeActiveTextEditor(() => t.schedule()),
+      vscode.workspace.onDidChangeTextDocument((e) => {
+        if (e.document.uri.toString() === t.document?.toString()) {
+          t.schedule();
+        }
+      }),
+    );
+    await tree.refresh();
+  }
+  return { version, client, tree };
 }
 
-export function deactivate(): void {
-  // Nothing to clean up yet: subscriptions are disposed by VS Code.
+export async function deactivate(): Promise<void> {
+  await client?.stop();
 }

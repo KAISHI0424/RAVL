@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T191 and T192 VSRD (probe data from T144), T074 SRDSET (new probe)
+1. T192 VSRD images (probe data from T144), T074 SRDSET (new probe)
 2. T197 AFILE at its line, T194 BFILE range, T196 Latin-1 text (S, checked against AVL)
 3. T180, T181 `.run` reader (S; T181 also needs T057), then T182
 4. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
@@ -167,7 +167,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T074 | [auto] | S | Body source/doublet strength setup (SRDSET) as a function of the body-line node arrays, checked against a new probe of AVL's SRDSET on synthetic setups (several bodies, Mach 0 and 0.8, `IYSYM` 0 and 1 with bodies on and off the plane, zero-length segments), keeping AVL's `BLEN` quirk (it measures to the node one past the body's last) | T073 | Probe values match bit for bit (or 1e-12 relative); every probe setup covered | todo |
 | T198 | [auto] | S | SRDSET on the `bd` sample: the node arrays from the MAKEBODY port give AVL's source and doublet strengths | T074, T043 | Matches a probe run of AVL's own SRDSET on `bd`'s nodes to 1e-12 relative | todo |
 | T075 | [auto] | M | Body influence on the control points (VSRD) | T074 | Matches the Fortran for `bd` to 1e-12 | split (into T191–T192) |
-| T191 | [auto] | S | Body influence (`aic.f` VSRD), part 1: the velocity per unit freestream at control points from every source+doublet segment of every body, without images (`IYSYM = IZSYM = 0`), using the SRDVELC port (the probe gives its own strengths, so SRDSET is not needed) | T073 | Every no-image setup in `tests/data/probes/vsrd.txt` (T144) matches to 1e-12 relative; zero-length bodies and a single node give zero | todo |
+| T191 | [auto] | S | Body influence (`aic.f` VSRD), part 1: the velocity per unit freestream at control points from every source+doublet segment of every body, without images (`IYSYM = IZSYM = 0`), using the SRDVELC port (the probe gives its own strengths, so SRDSET is not needed) | T073 | Every no-image setup in `tests/data/probes/vsrd.txt` (T144) matches to 1e-12 relative; zero-length bodies and a single node give zero | done (2026-12-06, `task/T191-vsrd-no-images`; `ravl_aero::vsrd` (real segments) bit-identical to AVL's VSRD on all 5 probe setups without images (both geometries, Mach 0 and 0.8, SRCORE 0.25 and 0; 360 values); linearity in strengths and bodies; empty and single-node bodies give zero) |
 | T192 | [auto] | S | Body influence (VSRD), part 2: y and z image bodies (`IYSYM`, `IZSYM` = ±1, `YSYM`, `ZSYM` offsets, free-surface signs) and Prandtl–Glauert scaling | T191 | Every setup in `vsrd.txt` matches to 1e-12 relative; images linear (property test); `bd` control-point velocities match AVL's to 1e-10 | todo |
 | T076 | [auto] | S | LU factor and solve wrapper on `faer` (replaces LUDCMP/BAKSUB) | T051 | Matches the Fortran solve on random matrices to 1e-12 | done (2026-12-06, `task/T076-lu-faer`; faer partial-pivot LU; within 5.2e-15 of AVL's LAPACK and matrix.f solvers on 31 probe systems) |
 | T077 | [auto] | S | Solver reference dump: extend the Fortran driver to write the AIC matrix and unit-solution circulations for `vanilla`, `plane` and `bd` | T185 | Dump reproducible in reference CI | todo |

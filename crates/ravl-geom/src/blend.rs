@@ -1,0 +1,114 @@
+//! A section shape between two others (task T069), keeping thickness.
+//!
+//! AVL never stores a section between two given ones: `MAKESURF` blends the
+//! two sections' slopes (and, for thickness nodes, their outlines) at each
+//! strip as it goes. For lofting a surface (STL export) RAVL needs the whole
+//! shape at a span fraction, so [`blend_sections`] blends every field of two
+//! [`SectionShape`]s station by station, linearly in the span fraction `f`:
+//! `(1 - f) left + f right`. The thickness is therefore linear in `f`, and
+//! `f = 0` and `f = 1` give the two sections exactly.
+//!
+//! AVL samples `NACA`, `AIRFOIL` and `AFILE` sections at the same 50
+//! stations, equally spaced from 0 to 1, so two such sections line up
+//! station by station. AVL's flat default section has only 2 stations
+//! (with all outline points at 0); next to a shaped section it is taken as
+//! the flat plate at that section's stations: zero slope and thickness, and
+//! both surfaces on the shaped section's chord line points.
+
+use crate::section::{SectionKind, SectionShape};
+
+/// Why two sections can't be blended.
+#[derive(Debug, Clone, PartialEq)]
+pub enum BlendError {
+    /// The span fraction is outside 0..=1 (or NaN).
+    BadFraction(f64),
+    /// The two sections' stations differ (counts or positions).
+    Stations { left: usize, right: usize },
+}
+
+impl std::fmt::Display for BlendError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            BlendError::BadFraction(v) => write!(f, "span fraction {v} is outside 0 to 1"),
+            BlendError::Stations { left, right } => write!(
+                f,
+                "sections have different stations ({left} and {right} stations)"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for BlendError {}
+
+/// The flat plate at the stations of `shaped`: zero slope and thickness,
+/// with both surfaces on `shaped`'s chord-line points (the middle of its
+/// upper and lower points in x, at z = 0).
+fn flat_like(shaped: &SectionShape) -> SectionShape {
+    let n = shaped.stations();
+    let x_mid: Vec<f64> = (0..n)
+        .map(|i| 0.5 * (shaped.x_upper[i] + shaped.x_lower[i]))
+        .collect();
+    SectionShape {
+        kind: SectionKind::Flat,
+        x: shaped.x.clone(),
+        slope: vec![0.0; n],
+        thickness: vec![0.0; n],
+        x_lower: x_mid.clone(),
+        z_lower: vec![0.0; n],
+        x_upper: x_mid,
+        z_upper: vec![0.0; n],
+    }
+}
+
+/// The section at span fraction `f` (0 at `left`, 1 at `right`), every
+/// field blended linearly station by station (see the module docs). Its
+/// kind is the shaped one's when the other is flat, the common kind when
+/// both have the same, and [`SectionKind::Airfoil`] for a NACA section
+/// blended with an airfoil.
+///
+/// # Errors
+/// [`BlendError::BadFraction`] for `f` outside 0..=1, and
+/// [`BlendError::Stations`] when the sections' stations differ (two
+/// shaped sections always share AVL's 50 equally spaced stations).
+pub fn blend_sections(
+    left: &SectionShape,
+    right: &SectionShape,
+    f: f64,
+) -> Result<SectionShape, BlendError> {
+    if !(0.0..=1.0).contains(&f) {
+        return Err(BlendError::BadFraction(f));
+    }
+    let flat = |s: &SectionShape| s.kind == SectionKind::Flat && s.stations() == 2;
+    let (l, r) = match (flat(left), flat(right)) {
+        (true, false) => (flat_like(right), right.clone()),
+        (false, true) => (left.clone(), flat_like(left)),
+        _ => (left.clone(), right.clone()),
+    };
+    if l.x != r.x {
+        return Err(BlendError::Stations {
+            left: l.stations(),
+            right: r.stations(),
+        });
+    }
+    let kind = match (l.kind, r.kind) {
+        (SectionKind::Flat, k) | (k, SectionKind::Flat) => k,
+        (a, b) if a == b => a,
+        _ => SectionKind::Airfoil,
+    };
+    let mix = |a: &[f64], b: &[f64]| -> Vec<f64> {
+        a.iter()
+            .zip(b)
+            .map(|(&p, &q)| (1.0 - f) * p + f * q)
+            .collect()
+    };
+    Ok(SectionShape {
+        kind,
+        x: l.x.clone(),
+        slope: mix(&l.slope, &r.slope),
+        thickness: mix(&l.thickness, &r.thickness),
+        x_lower: mix(&l.x_lower, &r.x_lower),
+        z_lower: mix(&l.z_lower, &r.z_lower),
+        x_upper: mix(&l.x_upper, &r.x_upper),
+        z_upper: mix(&l.z_upper, &r.z_upper),
+    })
+}

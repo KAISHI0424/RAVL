@@ -4,7 +4,7 @@
 //! It tracks open documents and publishes RAVL's error checks for `.avl`
 //! files (T503) and `.mass` files (T514). For `.avl` files it also gives
 //! the outline (T504), the model tree for the extension (`ravl/model`,
-//! T505), hover help on keywords and numbers (T507), column hints before
+//! T505), the 3D geometry (`ravl/geometry`, T512), hover help on keywords and numbers (T507), column hints before
 //! each number (T508), links to airfoil and body files and folding of
 //! SURFACE, BODY and SECTION blocks (T509), keyword completion (T516), go to definition and references for
 //! CONTROL and DESIGN names (T517); for `.mass` files, hover help
@@ -13,6 +13,7 @@
 pub mod completion;
 pub mod diagnostics;
 pub mod document;
+pub mod geometry;
 pub mod hints;
 pub mod hover;
 pub mod layout;
@@ -357,6 +358,24 @@ impl Server {
                 Some((doc, language)) if language == AVL_LANGUAGE => {
                     let path = diagnostics::uri_to_path(&p.uri);
                     Response::new_ok(r.id, model::avl_model(doc.text(), path.as_deref()))
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
+        if r.method == geometry::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            ) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad ravl/geometry parameters".to_string(),
+                );
+            };
+            return match self.documents.get(&p.uri) {
+                Some((doc, language)) if language == AVL_LANGUAGE => {
+                    let path = diagnostics::uri_to_path(&p.uri);
+                    Response::new_ok(r.id, geometry::avl_geometry(doc.text(), path.as_deref()))
                 }
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };

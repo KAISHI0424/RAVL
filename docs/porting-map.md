@@ -218,7 +218,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `PARNSET` | subroutine | 870 | | todo |  |
 | `VARINI` | subroutine | 909 | | todo |  |
 | `RUNINI` | subroutine | 933 | | todo |  |
-| `RUNGET` | subroutine | 1015 | | todo |  |
+| `RUNGET` | subroutine | 1015 | `ravl_io::run::lines::RunLines::next_line` | partial | Line classes, case index and title (T180); probe `runget_lines` matches on 8,858 lines. Blank index (AVL crashes) gives `IndexMissing`; a `:` in columns 1-3 reads blanks in front (AVL reads outside LINE). Name matching and values: T181, T182 |
 | `RUNSAV` | subroutine | 1148 | | todo |  |
 | `LOWRIT` | function | 1175 | | todo |  |
 | `AOCFIL` | subroutine | 1191 | | todo |  |

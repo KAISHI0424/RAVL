@@ -68,7 +68,10 @@ impl Cmp<'_> {
 /// The encalc_input probe's A rows for `runs/<case>.avl`: strip, IJFRST,
 /// NVSTRP, then ESS(3), ENSY, ENSZ, XSREF, YSREF, ZSREF.
 fn axis_rows(case: &str) -> Vec<(usize, usize, usize, [f64; 8])> {
-    let text = ravl_testdata::probe_text("encalc_input").unwrap();
+    // Windows checks the probe text out with CRLF line ends.
+    let text = ravl_testdata::probe_text("encalc_input")
+        .unwrap()
+        .replace("\r\n", "\n");
     let head = format!("TRY runs/{case}.avl\n");
     let start = text
         .find(&head)

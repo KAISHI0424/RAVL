@@ -6,13 +6,16 @@
 //!
 //! RAVL's `surface_thickness_nodes` must match bit for bit on Linux (1e-10
 //! of the surface's size elsewhere) on every printed vortex of the files'
-//! own surfaces (images are T270's). Includes the `thickness` scenario
+//! own surfaces, and `image_thickness_nodes` on their `YDUPLICATE`
+//! images (T270). Includes the `thickness` scenario
 //! files: flat-to-NACA, NACA-to-flat, NACA-to-NACA and AIRFOIL intervals.
 
 use std::collections::BTreeMap;
 
 use ravl_geom::section::section_shape;
-use ravl_geom::strips::{outline_slots, surface_thickness_nodes};
+use ravl_geom::strips::{
+    image_strips, image_thickness_nodes, outline_slots, surface_thickness_nodes,
+};
 use ravl_io::avl::parse_avl_in;
 use ravl_testdata::{probe_text, workspace_root};
 
@@ -108,6 +111,7 @@ fn every_thickness_node_matches_avl() {
     let mut by_kind: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
     let mut bad: Vec<String> = Vec::new();
     let (mut thick, mut nan, mut leftover_sections) = (0, 0, 0);
+    let (mut images, mut image_vortices) = (0, 0);
     for r in &runs {
         let dir = dir_of(&r.label);
         let src = std::fs::read_to_string(dir.join(&r.name))
@@ -126,16 +130,27 @@ fn every_thickness_node_matches_avl() {
             .collect();
         let slots = outline_slots(&all_shapes);
         let mut real = file.surfaces.iter().zip(all_shapes.iter().zip(&slots));
+        let mut last = None;
         for avl in &r.surfs {
-            if avl.imags != 1 {
-                continue;
-            }
-            let (s, (shapes, slot)) = real.next().unwrap();
-            let strips = ravl_geom::strips::surface_strips(s).unwrap();
-            let got = surface_thickness_nodes(s, shapes, slot).unwrap();
-            for (isec, sh) in shapes.iter().enumerate() {
-                leftover_sections += usize::from(slot[isec].x_lower.len() > sh.x_lower.len());
-            }
+            let (strips, got, shapes) = if avl.imags == 1 {
+                let (s, (shapes, slot)) = real.next().unwrap();
+                let strips = ravl_geom::strips::surface_strips(s).unwrap();
+                let got = surface_thickness_nodes(s, shapes, slot).unwrap();
+                for (isec, sh) in shapes.iter().enumerate() {
+                    leftover_sections += usize::from(slot[isec].x_lower.len() > sh.x_lower.len());
+                }
+                last = Some((s.y_duplicate, strips.clone(), got.clone(), shapes));
+                (strips, got, shapes)
+            } else {
+                let (ydup, strips, got, shapes) = last.take().unwrap();
+                let y = ydup.unwrap();
+                images += 1;
+                (
+                    image_strips(&strips, y),
+                    image_thickness_nodes(&got, y),
+                    shapes,
+                )
+            };
             assert_eq!(got.len(), avl.nj, "{}", r.name);
             let size = strips
                 .iter()
@@ -166,6 +181,7 @@ fn every_thickness_node_matches_avl() {
                     ];
                     let e = by_kind.entry(kind).or_default();
                     e.0 += 1;
+                    image_vortices += usize::from(avl.imags == -1);
                     thick += usize::from(w[5] != w[4] && w[7] != w[6]);
                     nan += usize::from(w.iter().any(|x| x.is_nan()));
                     let wrong: Vec<usize> = (0..8)
@@ -196,7 +212,6 @@ fn every_thickness_node_matches_avl() {
         .map(|r| {
             r.surfs
                 .iter()
-                .filter(|s| s.imags == 1)
                 .flat_map(|s| s.jfrst..s.jfrst + s.nj)
                 .filter_map(|j| r.strips.get(&j))
                 .map(|&(i0, nv)| (i0..i0 + nv).filter(|i| r.nodes.contains_key(i)).count())
@@ -212,6 +227,8 @@ fn every_thickness_node_matches_avl() {
     assert!(count("left fewer") >= 24, "{by_kind:?}");
     assert!(count("left more") >= 48, "{by_kind:?}");
     assert!(thick > 800, "{thick}");
+    assert!(images > 80, "{images}");
+    assert!(image_vortices > 1000, "{image_vortices}");
     // Sections whose slot holds an earlier surface's longer outline.
     assert!(leftover_sections > 5, "{leftover_sections}");
     // Zero-width strips give NaN nodes in AVL and here.

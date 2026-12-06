@@ -585,6 +585,30 @@ pub fn surface_thickness_nodes(
     Ok(out)
 }
 
+/// The thickness nodes of a surface's `YDUPLICATE` image in the plane
+/// `y = y_dup` (as written), in the order of `nodes` (the image strips of
+/// [`image_strips`] run the other way across, so each element's edges
+/// swap): the first edge takes the second edge's nodes with y mirrored
+/// (`-y + 2 y_dup`), and the reverse; the z values swap edges unchanged.
+// Ported from AVL 3.52 amake.f: SDUPL (lines 870-880: XYN1, XYN2, ZLON1, ZUPN1, ZLON2, ZUPN2)
+pub fn image_thickness_nodes(nodes: &[Vec<PanelNodes>], y_dup: f64) -> Vec<Vec<PanelNodes>> {
+    let y_off = 2.0 * y_dup;
+    nodes
+        .iter()
+        .map(|strip| {
+            strip
+                .iter()
+                .map(|p| PanelNodes {
+                    xy1: [p.xy2[0], -p.xy2[1] + y_off],
+                    xy2: [p.xy1[0], -p.xy1[1] + y_off],
+                    z1: p.z2,
+                    z2: p.z1,
+                })
+                .collect()
+        })
+        .collect()
+}
+
 /// One control variable's data on one strip, as `MAKESURF` sets it. All
 /// zero where the variable has no `CONTROL` line on both ends of the strip's
 /// section interval.

@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T270 image thickness nodes (S), T277 leftover note (S); T274 UTF-8 name cuts; T271 check --json
+1. T277 leftover note (S); T274 UTF-8 name cuts; T271 check --json; T272 symmetry planes
 2. T255 per-section declarations, T259 empty bodies, T258 limits page, T266 stale controls (S)
 3. T269, T270 thickness nodes (S): needed for STL; T263, T264, T265 normals with designs and controls
 4. T180, T181 `.run` reader (S; T181 also needs T057), then T182
@@ -180,7 +180,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T267 | [auto] | S | MAKESURF surface flags per vortex and strip: `LVNC` (`NOWAKE`), `LVALBE` (`NOALBE`), `LVCOMP` (`COMPONENT`/`INDEX`), `LSSURF`, and `LFLOAD` (`NOLOAD`), images included | T252 | A probe of AVL's INPUT on every sample and new flag scenario files: equal on every vortex and strip | done (2026-12-06, `task/T267-surface-flags`; LNCOMP, LFWAKE, LFALBE, LFLOAD, LSSURF and per-vortex LVNC, LVALBE, LVCOMP equal on 121 files incl. 8 flags scenario files (probe encalc_input)) |
 | T268 | [auto] | S | MAKESURF surface area and mean chord: `SSURF` (sum of strip width times chord) and `CAVESURF`, with AVL's zero-width case, images included | T251 | A probe of AVL's INPUT on every sample: bit for bit on Linux on every surface | done (2026-12-06, `task/T268-surface-area`; SSURF and CAVESURF bit-identical on Linux on all 268 surfaces of 113 files, images included (probe encalc_input SS lines)) |
 | T269 | [auto] | S | MAKESURF thickness nodes for the surface mesh (`USE_CPOML` block): per vortex `XYN1`, `XYN2`, `ZLON1`, `ZUPN1`, `ZLON2`, `ZUPN2` from the sections' upper and lower surfaces (keeps real thickness for STL) | T245 | A probe of AVL's INPUT on every sample (NACA, AIRFOIL, AFILE and flat sections): bit for bit on Linux on every printed vortex | split (into T275–T277) |
-| T270 | [auto] | S | SDUPL image thickness nodes: `XYN1`/`XYN2` swapped and mirrored, `ZLON`/`ZUPN` swapped | T275 | The T269 probe's image vortices equal bit for bit on Linux on every sample with `YDUPLICATE` | todo |
+| T270 | [auto] | S | SDUPL image thickness nodes: `XYN1`/`XYN2` swapped and mirrored, `ZLON`/`ZUPN` swapped | T275 | The T269 probe's image vortices equal bit for bit on Linux on every sample with `YDUPLICATE` | done (2026-12-06, `task/T270-image-thickness-nodes`; image XYN1, XYN2, ZLON, ZUPN bit-identical on Linux on 1031 printed image vortices of probe cpoml_input) |
 | T271 | [auto] | S | `ravl check --json`: the load summary of T254 as a JSON object (same counts, symmetry planes, warnings with line numbers) | T254, T193 | Exact JSON on 3 samples and 2 scenario files; a property test that the JSON counts equal `LoadSummary` | todo |
 | T272 | [auto] | S | `IYSYM`/`IZSYM` with `YDUPLICATE` and `Zsym` together in the load summary and strips: AVL's behaviour when a surface's image lies on the symmetry plane (found by scenario runs) | T254 | Scenario files run through the reference AVL: RAVL's summary text and warnings or refusals equal AVL's outcome | todo |
 | T273 | [auto] | S | Control names in the load summary order: AVL's `D1 ... Dn` control list after `OPER` (names as stored, 16-character names, repeats), printed by `ravl check --controls` | T246 | Equal to AVL's OPER listing on every sample with controls and the controls-geom and ndmax files | todo |

@@ -1,0 +1,25 @@
+# AVL 3.52 on each file in brange/: printf 'LOAD <name>.avl\nOPER\nA A 5\nX\nFB\n\nCPOM\n\n\nQUIT\n' | xvfb-run -a avl, run in that folder.
+# '<name> body I LENGTH ASURF VOL CL CD CM CY CN CL NAME': the FB (body forces) row of each body;
+# '<name> cpom full|partial': whether CPOM printed "ERROR in CPOML: implemented only for surfaces defined using full range of input airfoils" (partial) or not (full).
+r01_none body 1 4.000000 5.861608 0.731044 -0.000000 -0.000000 0.012828 0.000000 -0.000000 -0.000000 Pod
+r01_none cpom full
+r02_full body 1 4.000000 5.861608 0.731044 -0.000000 -0.000000 0.012828 0.000000 -0.000000 -0.000000 Pod
+r02_full cpom full
+r03_partial body 1 4.000000 5.861608 0.731044 -0.000000 -0.000000 0.012828 0.000000 -0.000000 -0.000000 Pod
+r03_partial cpom full
+r04_front body 1 4.000000 5.861608 0.731044 -0.000000 -0.000000 0.012828 0.000000 -0.000000 -0.000000 Pod
+r04_front cpom full
+r05_point body 1 4.000000 5.861608 0.731044 -0.000000 -0.000000 0.012828 0.000000 -0.000000 -0.000000 Pod
+r05_point cpom full
+r06_reversed body 1 4.000000 5.861608 0.731044 -0.000000 -0.000000 0.012828 0.000000 -0.000000 -0.000000 Pod
+r06_reversed cpom full
+r07_clamped body 1 4.000000 5.861608 0.731044 -0.000000 -0.000000 0.012828 0.000000 -0.000000 -0.000000 Pod
+r07_clamped cpom full
+r08_one_number body 1 4.000000 5.861608 0.731044 -0.000000 -0.000000 0.012828 0.000000 -0.000000 -0.000000 Pod
+r08_one_number cpom full
+r09_text body 1 4.000000 5.861608 0.731044 -0.000000 -0.000000 0.012828 0.000000 -0.000000 -0.000000 Pod
+r09_text cpom full
+r10_comment body 1 4.000000 5.861608 0.731044 -0.000000 -0.000000 0.012828 0.000000 -0.000000 -0.000000 Pod
+r10_comment cpom full
+r11_two_bfiles body 1 6.000000 7.270907 0.760987 -0.000000 -0.000000 0.013354 0.000000 -0.000000 -0.000000 Pod
+r11_two_bfiles cpom full

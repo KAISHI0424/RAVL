@@ -262,6 +262,39 @@ fn check_section_spans(surfaces: &[Surface], active: Active) -> Result<(), LexEr
     Ok(())
 }
 
+/// A negative section `Nspan` (as AVL reads it, `INT(x + 0.001)`, so -1
+/// is 0 and -5 is -4) on any
+/// section but the last of a surface without a surface-level `Nspanwise`
+/// (none, or 0). AVL then builds the strips by stepping its strip counter
+/// backwards and writing outside its arrays; it loads the file, but its
+/// strips are not those of the file (scenarios in `nspan-negative/`). RAVL
+/// refuses the surface instead, naming the first such section's line.
+// RAVL's own check (AVL 3.52 amake.f: MAKESURF lines 127-149 take NVINT < 0)
+fn check_negative_section_spans(surfaces: &[Surface], active: Active) -> Result<(), LexError> {
+    let Active::Surface(i) = active else {
+        return Ok(());
+    };
+    let s = &surfaces[i];
+    if s.span.as_ref().map_or(0, |p| p.n_span) != 0 {
+        return Ok(());
+    }
+    let n = s.sections.len();
+    for c in &s.sections[..n.saturating_sub(1)] {
+        if let Some(p) = c.span.as_ref().filter(|p| p.n_span < 0) {
+            return Err(LexError {
+                line: c.line,
+                column: 1,
+                message: format!(
+                    "surface '{}': section Nspan is negative (AVL reads {}); AVL 3.52 then \
+                     writes its strips outside its arrays, so RAVL refuses it",
+                    s.name, p.n_span
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// AVL refuses to mirror a body that lies on the mirror plane itself.
 /// It checks this when the body is closed by a new `BODY` or the end of file.
 // Ported from AVL 3.52 ainput.f: INPUT ('Cannot duplicate body on symmetry plane')
@@ -290,7 +323,7 @@ fn check_body_duplicate(bodies: &[Body], active: Active, line: usize) -> Result<
 /// [`super::body_shapes`]).
 // Ported from AVL 3.52 ainput.f: INPUT (keyword loop)
 pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
-    parse(src, None)
+    parse(src, None, None, None, false)
 }
 
 /// Parse a whole `.avl` file as [`parse_avl`] does, reading each `BFILE` and
@@ -314,22 +347,130 @@ pub fn parse_avl_reading(
     src: &str,
     mut read: impl FnMut(&str) -> Result<String, String>,
 ) -> Result<AvlFile, LexError> {
-    parse(src, Some(&mut read))
+    parse(src, Some(&mut read), None, None, false)
 }
 
 /// [`parse_avl_reading`] with the files read from disk, relative to `dir`
 /// (the folder of the `.avl` file) unless a name is absolute.
 pub fn parse_avl_in(src: &str, dir: &std::path::Path) -> Result<AvlFile, LexError> {
     parse_avl_reading(src, |name| {
-        std::fs::read_to_string(dir.join(name)).map_err(|e| e.to_string())
+        crate::text::read_text(&dir.join(name)).map_err(|e| e.to_string())
     })
+}
+
+/// [`parse_avl_in`] with one more check of each surface when AVL builds it
+/// (when the next `SURFACE`, `BODY`, `EOF` or the end of the file closes
+/// it), after the parser's own: `check` returns the error AVL stops with,
+/// if any. AVL stops while it reads, so such an error comes before any
+/// error on a later line, as in AVL. (`ravl check` passes the spanwise
+/// check of `ravl_geom::input`, which needs the geometry crate.)
+pub fn parse_avl_in_checking(
+    src: &str,
+    dir: &std::path::Path,
+    mut check: impl FnMut(&Surface) -> Result<(), LexError>,
+) -> Result<AvlFile, LexError> {
+    let mut read = |name: &str| crate::text::read_text(&dir.join(name)).map_err(|e| e.to_string());
+    parse(src, Some(&mut read), Some(&mut check), None, false)
+}
+
+/// [`parse_avl_in_checking`] on a file's bytes, read as AVL reads them
+/// (see [`crate::text`]): UTF-8 text as before, with the non-ASCII warning,
+/// and any other text as Latin-1, one character per byte, so every column
+/// limit cuts names where AVL does. A Latin-1 file gets no non-ASCII
+/// warning, since its columns count bytes as AVL's do.
+// Ported from AVL 3.52 ainput.f: INPUT (reads bytes: CHARACTER*80 LINE)
+pub fn parse_avl_bytes_in_checking(
+    bytes: &[u8],
+    dir: &std::path::Path,
+    check: impl FnMut(&Surface) -> Result<(), LexError>,
+) -> Result<AvlFile, LexError> {
+    parse_avl_bytes_with(bytes, dir, check, |_| Ok(Vec::new()))
+}
+
+/// [`parse_avl_bytes_in_checking`] with one more hook, `shape`, called on
+/// each airfoil (`AIRFOIL`, or an `AFILE` AVL uses) and body shape (a
+/// `BFILE` AVL uses) when its line comes, where AVL samples it with
+/// `GETCAM`. `shape` returns the warnings AVL would print for it, or the
+/// error AVL stops (or hangs) with. (`ravl check` passes
+/// `ravl_geom::input::check_shape`, which needs the geometry crate.)
+pub fn parse_avl_bytes_with(
+    bytes: &[u8],
+    dir: &std::path::Path,
+    mut surface: impl FnMut(&Surface) -> Result<(), LexError>,
+    mut shape: impl FnMut(&ShapePoints<'_>) -> Result<Vec<Warning>, LexError>,
+) -> Result<AvlFile, LexError> {
+    let decoded = crate::text::decode(bytes);
+    let mut read = |name: &str| crate::text::read_text(&dir.join(name)).map_err(|e| e.to_string());
+    parse(
+        &decoded.text,
+        Some(&mut read),
+        Some(&mut surface),
+        Some(&mut shape),
+        decoded.latin1,
+    )
+}
+
+/// Which kind of shape [`ShapePoints`] holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShapeKind {
+    /// A section's `AIRFOIL` points or `AFILE` file.
+    Airfoil,
+    /// A body's `BFILE` file.
+    Body,
+}
+
+/// A shape's points as AVL passes them to `GETCAM` while it reads the file;
+/// see [`parse_avl_bytes_with`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShapePoints<'a> {
+    /// Airfoil or body.
+    pub kind: ShapeKind,
+    /// The line to name: the `AIRFOIL` keyword line, or the file-name line
+    /// of an `AFILE` or `BFILE`.
+    pub line: usize,
+    /// The points, in the order AVL keeps them.
+    pub points: &'a [[f64; 2]],
+    /// The `X1 X2` range written after the keyword, if any.
+    pub x_range: Option<[f64; 2]>,
+}
+
+impl ShapePoints<'_> {
+    /// The x/c range AVL uses for an airfoil: the written range clamped to
+    /// 0..1, or the whole airfoil (as [`super::AirfoilSpec::x_range_used`]).
+    /// AVL ignores a body's range.
+    pub fn x_range_used(&self) -> [f64; 2] {
+        super::model::range_used(self.x_range)
+    }
+}
+
+/// Checks a shape when it is read; see [`parse_avl_bytes_with`].
+type ShapeCheck<'c> = &'c mut dyn FnMut(&ShapePoints<'_>) -> Result<Vec<Warning>, LexError>;
+
+/// Checks a surface when it is closed; see [`parse_avl_in_checking`].
+type SurfaceCheck<'c> = &'c mut dyn FnMut(&Surface) -> Result<(), LexError>;
+
+/// What AVL's MAKESURF checks when it builds the active surface, in its
+/// order: at least 2 sections, the section-Nspan sum, negative section Nspan
+/// (RAVL's), then `on_close`.
+fn close_surface(
+    surfaces: &[Surface],
+    active: Active,
+    on_close: &mut Option<SurfaceCheck<'_>>,
+) -> Result<(), LexError> {
+    check_section_count(surfaces, active)?;
+    check_section_spans(surfaces, active)?;
+    check_negative_section_spans(surfaces, active)?;
+    if let (Active::Surface(i), Some(check)) = (active, on_close.as_mut()) {
+        check(&surfaces[i])?;
+    }
+    Ok(())
 }
 
 /// Reads a body shape file's text, or says why it can't.
 type ReadFile<'r> = &'r mut dyn FnMut(&str) -> Result<String, String>;
 
-/// Read an `AFILE` file as AVL does when its line comes: `Ok(None)` when AVL
-/// uses it, `Ok(Some(warning))` when AVL falls back to its default
+/// Read an `AFILE` file as AVL does when its line comes: `Ok(Ok(points))`
+/// when AVL uses it, `Ok(Err(warning))` when AVL falls back to its default
 /// zero-camber airfoil (the file can't be opened, has a bad number, or has
 /// no points: `READBL` returns `NBL = 0`), and an error where AVL stops or
 /// hangs (a runtime error in `READBL`, or a single point, on which `GETCAM`
@@ -339,9 +480,9 @@ fn check_airfoil_file(
     name: &str,
     line: usize,
     read: &mut dyn FnMut(&str) -> Result<String, String>,
-) -> Result<Option<Warning>, LexError> {
+) -> Result<Result<Vec<[f64; 2]>, Warning>, LexError> {
     let not_found = |why: String| {
-        Ok(Some(Warning {
+        Ok(Err(Warning {
             line,
             message: format!(
                 "airfoil file not found: {name} ({why}); AVL 3.52 uses its default \
@@ -366,12 +507,18 @@ fn check_airfoil_file(
         Ok(c) => match c.points.len() {
             0 => not_found("no points".into()),
             1 => refuse("1 point; AVL 3.52 hangs on it".into()),
-            _ => Ok(None),
+            _ => Ok(Ok(c.points)),
         },
     }
 }
 
-fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError> {
+fn parse(
+    src: &str,
+    mut read: Option<ReadFile<'_>>,
+    mut on_close: Option<SurfaceCheck<'_>>,
+    mut on_shape: Option<ShapeCheck<'_>>,
+    latin1: bool,
+) -> Result<AvlFile, LexError> {
     let mut lines = Lines::new(src);
     let mut warnings = Vec::new();
     let mut header = header(&mut lines, &mut warnings)?;
@@ -391,8 +538,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
         };
         match line.keyword().as_str() {
             "EOF " => {
-                check_section_count(&surfaces, active)?;
-                check_section_spans(&surfaces, active)?;
+                close_surface(&surfaces, active, &mut on_close)?;
                 check_body_duplicate(&bodies, active, line.number)?;
                 active = Active::None;
                 break;
@@ -410,8 +556,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
                 });
             }
             "SURF" => {
-                check_section_count(&surfaces, active)?;
-                check_section_spans(&surfaces, active)?;
+                close_surface(&surfaces, active, &mut on_close)?;
                 let name = fortran_name(
                     &lines.next_or("the surface name")?,
                     NAME_LENGTH,
@@ -433,8 +578,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
                 active = Active::Surface(surfaces.len() - 1);
             }
             "BODY" => {
-                check_section_count(&surfaces, active)?;
-                check_section_spans(&surfaces, active)?;
+                close_surface(&surfaces, active, &mut on_close)?;
                 check_body_duplicate(&bodies, active, line.number)?;
                 let name = fortran_name(
                     &lines.next_or("the body name")?,
@@ -532,9 +676,24 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
                             x_range,
                             line: l.number,
                         };
-                        let dropped = read.as_mut().and_then(|r| {
-                            super::bodies::check_body_file(&bodies[i], &file, r).err()
-                        });
+                        let shape = read
+                            .as_mut()
+                            .map(|r| super::bodies::check_body_file(&bodies[i], &file, r));
+                        let dropped = match shape {
+                            Some(Ok(c)) => {
+                                if let Some(check) = on_shape.as_mut() {
+                                    warnings.extend(check(&ShapePoints {
+                                        kind: ShapeKind::Body,
+                                        line: file.line,
+                                        points: &c.points,
+                                        x_range,
+                                    })?);
+                                }
+                                None
+                            }
+                            Some(Err(w)) => Some(w),
+                            None => None,
+                        };
                         bodies[i].files.push(file);
                         if let Some(w) = dropped {
                             warnings.push(w);
@@ -579,6 +738,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
                     return Err(missing(&v, 5, r.len()));
                 }
                 surfaces[i].sections.push(Section {
+                    line: v.number,
                     xle: [r[0], r[1], r[2]],
                     chord: r[3],
                     ainc_deg: r[4],
@@ -734,19 +894,39 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
                                 ),
                             });
                         }
+                        if let Some(check) = on_shape.as_mut() {
+                            warnings.extend(check(&ShapePoints {
+                                kind: ShapeKind::Airfoil,
+                                line: line.number,
+                                points: &points,
+                                x_range,
+                            })?);
+                        }
                         Airfoil::Coordinates(points)
                     }
                     _ => {
                         let l = lines.next_or("an airfoil file name")?;
                         match file_name(l.text) {
                             Some(name) => {
-                                if let Some(r) = read.as_mut()
-                                    && let Some(w) = check_airfoil_file(&name, l.number, *r)?
-                                {
-                                    // AVL falls back to its zero-camber airfoil.
-                                    warnings.push(w);
-                                    sec.airfoil = None;
-                                    continue;
+                                if let Some(r) = read.as_mut() {
+                                    match check_airfoil_file(&name, l.number, *r)? {
+                                        Ok(points) => {
+                                            if let Some(check) = on_shape.as_mut() {
+                                                warnings.extend(check(&ShapePoints {
+                                                    kind: ShapeKind::Airfoil,
+                                                    line: l.number,
+                                                    points: &points,
+                                                    x_range,
+                                                })?);
+                                            }
+                                        }
+                                        Err(w) => {
+                                            // AVL falls back to its zero-camber airfoil.
+                                            warnings.push(w);
+                                            sec.airfoil = None;
+                                            continue;
+                                        }
+                                    }
                                 }
                                 Airfoil::File(name)
                             }
@@ -768,10 +948,10 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
             }),
         }
     }
-    check_section_count(&surfaces, active)?;
-    check_section_spans(&surfaces, active)?;
+    close_surface(&surfaces, active, &mut on_close)?;
     check_body_duplicate(&bodies, active, lines.last_line)?;
-    if let Some(w) = crate::warning::non_ascii_warning(src, AVL_LIMITS) {
+    // Latin-1 text has one character per byte, so its columns are AVL's.
+    if let Some(w) = crate::warning::non_ascii_warning(src, AVL_LIMITS).filter(|_| !latin1) {
         crate::warning::insert_in_line_order(&mut warnings, w);
     }
     for sf in &surfaces {

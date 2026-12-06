@@ -10,7 +10,8 @@
 /// extended with the slopes of the end intervals. If `x` starts and ends at the
 /// same value, AVL returns `(y[0], 0)`; so does this function.
 ///
-/// A NaN `xx` returns NaN (AVL's search would loop forever).
+/// A NaN `xx`, or a NaN met in `x` by the search, returns NaN where AVL's
+/// search loops for ever (see [`akima_hangs`]).
 ///
 /// # Panics
 /// If `x` is empty or `x` and `y` differ in length.
@@ -37,6 +38,10 @@ pub fn akima(x: &[f64], y: &[f64], xx: f64) -> (f64, f64) {
         let nstep = (itop - ibot) / 2;
         i = ibot + nstep;
         let xo = x[i] * xordr;
+        if xo.is_nan() && nstep != 0 {
+            // AVL loops for ever here.
+            return (f64::NAN, f64::NAN);
+        }
         if xxo >= xo {
             ibot = i;
         }
@@ -102,6 +107,44 @@ pub fn akima(x: &[f64], y: &[f64], xx: f64) -> (f64, f64) {
     let yy = p0 + xdif * (p1 + xdif * (p2 + xdif * p3));
     let slp = p1 + xdif * (2.0 * p2 + xdif * (3.0 * p3));
     (yy, slp)
+}
+
+/// `true` when AVL's `AKIMA` loops for ever on `x` and `xx`: its binary
+/// search compares with a NaN (`xx` or a point it visits), so neither end of
+/// the interval moves. It doesn't search, and so returns, when `x` starts and
+/// ends at the same (non-NaN) value.
+///
+/// # Panics
+/// If `x` is empty.
+// Ported from AVL 3.52 sgutil.f: AKIMA (search loop at label 20)
+pub fn akima_hangs(x: &[f64], xx: f64) -> bool {
+    let n = x.len();
+    assert!(n >= 1, "x must be non-empty");
+    // Fortran: IF (X(1) .NE. X(N)) GO TO 10, which a NaN takes.
+    if x[0] == x[n - 1] {
+        return false;
+    }
+    let xordr = if x[0] > x[n - 1] { -1.0 } else { 1.0 };
+    let (mut ibot, mut itop) = (0usize, n - 1);
+    let xxo = xx * xordr;
+    loop {
+        let nstep = (itop - ibot) / 2;
+        let i = ibot + nstep;
+        let xo = x[i] * xordr;
+        if xxo.is_nan() || xo.is_nan() {
+            // Neither test moves an end: with nstep > 0 the loop repeats
+            // the same step for ever; with nstep = 0 it leaves.
+            return nstep != 0;
+        }
+        if xxo >= xo {
+            ibot = i;
+        } else {
+            itop = i;
+        }
+        if nstep == 0 {
+            return false;
+        }
+    }
 }
 
 /// Rescale `x` in place so it runs from 0 (first value) to 1 (last value), as

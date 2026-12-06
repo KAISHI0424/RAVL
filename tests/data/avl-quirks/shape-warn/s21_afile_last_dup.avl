@@ -1,0 +1,14 @@
+s21
+0.0
+0 0 0.0
+1.0 1.0 1.0
+0.0 0.0 0.0
+SURFACE
+Wing
+4 1.0 4 1.0
+SECTION
+0 0 0 1 0
+AFILE
+lastdup.dat
+SECTION
+0 1 0 1 0

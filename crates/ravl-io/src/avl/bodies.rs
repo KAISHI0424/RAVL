@@ -103,7 +103,7 @@ pub(super) fn check_body_file(
 /// of the `.avl` file) unless a name is absolute.
 pub fn read_body_shapes(file: &AvlFile, dir: &Path) -> Vec<BodyShape> {
     body_shapes(file, |name| {
-        std::fs::read_to_string(dir.join(name)).map_err(|e| e.to_string())
+        crate::text::read_text(&dir.join(name)).map_err(|e| e.to_string())
     })
 }
 

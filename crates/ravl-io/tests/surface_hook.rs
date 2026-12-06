@@ -1,0 +1,64 @@
+//! T223: `parse_avl_in_checking` runs its check on each surface when AVL
+//! builds it: once per surface, in file order, when the next `SURFACE`,
+//! `BODY`, `EOF` or the end of the file closes it, after the parser's own
+//! checks; its error stops the parse there.
+
+use std::cell::RefCell;
+
+use ravl_io::avl::parse_avl_in_checking;
+use ravl_io::lexer::LexError;
+
+const HEAD: &str = "T\n0\n0 0 0\n1 1 1\n0 0 0\n";
+const SECS: &str = "SECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\n";
+
+fn run(src: &str, fail_on: &str) -> (Result<usize, LexError>, Vec<String>) {
+    let seen = RefCell::new(Vec::new());
+    let r = parse_avl_in_checking(src, std::path::Path::new("."), |s| {
+        seen.borrow_mut().push(format!("{}@{}", s.name, s.line));
+        if s.name == fail_on {
+            Err(LexError {
+                line: s.line,
+                column: 1,
+                message: format!("stop at {}", s.name),
+            })
+        } else {
+            Ok(())
+        }
+    });
+    (r.map(|f| f.surfaces.len()), seen.into_inner())
+}
+
+#[test]
+fn once_per_surface_in_order() {
+    let src = format!(
+        "{HEAD}SURFACE\nA\n4 1\n{SECS}BODY\nB\n4 1\nSURFACE\nC\n4 1\n{SECS}\
+         SURFACE\nD\n4 1\n{SECS}EOF\nSURFACE\nE\nxyz\n"
+    );
+    let (r, seen) = run(&src, "");
+    assert_eq!(r, Ok(3));
+    assert_eq!(seen, ["A@8", "C@18", "D@25"]);
+}
+
+#[test]
+fn its_error_comes_before_later_ones() {
+    let src = format!("{HEAD}SURFACE\nA\n4 1\n{SECS}SURFACE\nB\nxyz\n");
+    let (r, seen) = run(&src, "A");
+    assert_eq!(r.unwrap_err().message, "stop at A");
+    assert_eq!(seen, ["A@8"]);
+    // Without it, the bad line is the error.
+    let (r, _) = run(&src, "");
+    assert_eq!(r.unwrap_err().line, 15);
+}
+
+#[test]
+fn after_the_parsers_own_checks() {
+    // One section: the parser stops first and the hook never runs.
+    let src = format!("{HEAD}SURFACE\nA\n4 1\nSECTION\n0 0 0 1 0\n");
+    let (r, seen) = run(&src, "A");
+    assert!(r.unwrap_err().message.contains("at least 2"));
+    assert!(seen.is_empty());
+    // No surfaces: never called.
+    let (r, seen) = run(&format!("{HEAD}BODY\nB\n4 1\n"), "A");
+    assert_eq!(r, Ok(0));
+    assert!(seen.is_empty());
+}

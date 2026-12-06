@@ -4,6 +4,7 @@
 use proptest::prelude::*;
 use ravl_io::fortran_fmt::fortran_g;
 use ravl_io::lexer::{Line, fortran_number, keyword, parse_numbers, significant_lines};
+use ravl_io::userio::GETFLT_COLUMNS;
 
 /// Every finite `f64`: normal, subnormal and zero, of either sign.
 fn finite() -> impl Strategy<Value = f64> {
@@ -141,11 +142,39 @@ proptest! {
         text.push_str("junk");
         let line = Line { number: 5, text: &text, column: 3 };
         let got = line.getflt(max);
-        if max <= xs.len() {
+        if text.len() > GETFLT_COLUMNS {
+            // AVL's GETFLT reads only the first 128 characters (T134): the
+            // rest of the line does not matter.
+            let short = Line { number: 5, text: &text[..GETFLT_COLUMNS], column: 3 };
+            prop_assert_eq!(got, short.getflt(max));
+        } else if max <= xs.len() {
             let got = got.unwrap();
             prop_assert_eq!(
                 got.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
                 xs[..max].iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+            );
+        } else {
+            let err = got.unwrap_err();
+            prop_assert_eq!(err.column, 3 + text.len() - 4);
+            prop_assert_eq!(err.message, "expected a number, found 'junk'");
+        }
+    }
+
+    /// The same with short numbers, so every line fits in GETFLT's 128 columns.
+    #[test]
+    fn getflt_stops_after_max_fields_short_lines(
+        xs in prop::collection::vec(-9999i32..9999, 0..12),
+        max in 0usize..14,
+    ) {
+        let mut text: String = xs.iter().map(|x| format!("{x} ")).collect();
+        text.push_str("junk");
+        prop_assert!(text.len() <= GETFLT_COLUMNS);
+        let line = Line { number: 5, text: &text, column: 3 };
+        let got = line.getflt(max);
+        if max <= xs.len() {
+            prop_assert_eq!(
+                got.unwrap(),
+                xs[..max].iter().map(|&x| f64::from(x)).collect::<Vec<_>>()
             );
         } else {
             let err = got.unwrap_err();

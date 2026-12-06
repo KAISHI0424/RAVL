@@ -14,6 +14,8 @@
 
 use std::fmt;
 
+use crate::userio::GetfltError;
+
 /// A parse error at a 1-based line and column.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LexError {
@@ -74,26 +76,50 @@ impl<'a> Line<'a> {
         Ok(v)
     }
 
-    /// Like AVL's `GETFLT` with `N = max`: reads the first `min(fields, max)`
-    /// blank- or comma-separated fields, each of which must be a number. Returns
-    /// fewer than `max` values when the line has fewer fields.
+    /// AVL's `GETFLT` with `N = max` ([`crate::userio::getflt_fields`]): the
+    /// first `min(fields, max)` fields, counted and read exactly as AVL does.
+    /// Returns fewer than `max` values when the line has fewer fields.
+    ///
+    /// A null field (`1,,2`, `3*`, or a field after `/`) is an error: AVL
+    /// would keep whatever value an earlier line left in its array there.
+    /// So is a field that is not a number, and a line on which AVL itself
+    /// stops with a runtime error (`1 ,2`).
+    ///
+    /// `max = 0` reads nothing (unlike AVL's `N = 0`, which reads every field:
+    /// use [`Line::numbers`] for that).
     // Ported from AVL 3.52 userio.f: GETFLT (with N > 0)
     pub fn getflt(&self, max: usize) -> Result<Vec<f64>, LexError> {
-        let mut out = Vec::new();
-        for tok in tokens(self.text) {
-            if out.len() == max {
-                break;
-            }
-            match tok {
-                Token::End => break,
-                Token::Field(start, s) => out.push(fortran_number(s).ok_or_else(|| LexError {
-                    line: self.number,
-                    column: self.column + start,
-                    message: format!("expected a number, found '{s}'"),
-                })?),
-            }
+        if max == 0 {
+            return Ok(Vec::new());
         }
-        Ok(out)
+        let at = |column: usize, message: String| LexError {
+            line: self.number,
+            column: self.column + column - 1,
+            message,
+        };
+        let fields = crate::userio::getflt_fields(self.text, max).map_err(|e| match e {
+            GetfltError::NotANumber { column, text } => {
+                at(column, format!("expected a number, found '{text}'"))
+            }
+            GetfltError::PastEnd { column, .. } => {
+                let msg = e.to_string();
+                let msg = msg
+                    .split_once(": ")
+                    .map_or(msg.clone(), |(_, m)| m.to_string());
+                at(column, msg)
+            }
+        })?;
+        fields
+            .iter()
+            .map(|f| {
+                f.value.ok_or_else(|| {
+                    at(
+                        f.column,
+                        "empty field: AVL would keep a value from an earlier line here".to_string(),
+                    )
+                })
+            })
+            .collect()
     }
 
     /// Up to `max` numbers from the start of the line, stopping quietly at the

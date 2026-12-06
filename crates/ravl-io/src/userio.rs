@@ -1,0 +1,499 @@
+//! AVL's `GETFLT` (`userio.f`), ported exactly: its own field count followed
+//! by gfortran's list-directed `READ` of that many values.
+//!
+//! `GETFLT` first counts fields by splitting on blanks and commas only (a tab
+//! is part of a field), then reads that many values with `READ(REC,*)`. The two
+//! rules disagree in places, and AVL's results follow from that:
+//!
+//! - `1<TAB>2` is one field, so only `1` is read.
+//! - `1,,2` is three fields; the middle one is a null value that leaves the
+//!   old value in place.
+//! - `1 2 / 3` is four fields; the `/` ends the read, so only two values are set.
+//! - `1 ,2` is three fields but holds two values, so the `READ` runs past the
+//!   end of the line, and AVL stops with a Fortran runtime error.
+//!   [`getflt`] returns [`GetfltError::PastEnd`] instead.
+//!
+//! Only the first 128 characters are read, and a `!` ends the line.
+
+use std::fmt;
+
+/// The number of characters of a line that `GETFLT` reads.
+pub const GETFLT_COLUMNS: usize = 128;
+
+/// One field that `GETFLT` counted: its value, or `None` for a null value
+/// (AVL keeps the array's old value there), and its 1-based column.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Field {
+    /// The value read, or `None` when the field is null (`,,`, a repeat count
+    /// with no value such as `3*`, or a field after `/`).
+    pub value: Option<f64>,
+    /// 1-based column where the field's text starts (where the `READ` stood
+    /// for a field after `/` or a null value).
+    pub column: usize,
+}
+
+/// Why `GETFLT` could not read a line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GetfltError {
+    /// A field is not a number (AVL's `ERROR = .TRUE.`): 1-based `column`
+    /// where the field starts, and its text.
+    NotANumber { column: usize, text: String },
+    /// `GETFLT` counted more fields than the line holds values, so its `READ`
+    /// runs past the end of the line (as for `1 ,2`). AVL stops with a Fortran
+    /// runtime error there. `column` is just past the last character read.
+    PastEnd {
+        column: usize,
+        fields: usize,
+        values: usize,
+    },
+}
+
+impl fmt::Display for GetfltError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            GetfltError::NotANumber { column, text } => {
+                write!(f, "column {column}: expected a number, found '{text}'")
+            }
+            GetfltError::PastEnd {
+                column,
+                fields,
+                values,
+            } => write!(
+                f,
+                "column {column}: AVL counts {fields} fields here but the line holds only \
+                 {values} (a blank before a comma, as in '1 ,2'); AVL stops with a runtime error"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for GetfltError {}
+
+/// AVL's `GETFLT(INPUT, A, N, ERROR)`: read up to `n` numbers from `input`
+/// into `a` (all fields when `n` is 0) and return how many fields were read.
+/// Null fields leave `a` unchanged, as in AVL.
+///
+/// # Panics
+/// If `a` is shorter than the number of fields read.
+// Ported from AVL 3.52 userio.f: GETFLT
+pub fn getflt(input: &str, a: &mut [f64], n: usize) -> Result<usize, GetfltError> {
+    let fields = getflt_fields(input, n)?;
+    for (slot, field) in a.iter_mut().zip(&fields) {
+        if let Some(v) = field.value {
+            *slot = v;
+        }
+    }
+    assert!(a.len() >= fields.len(), "GETFLT array too short");
+    Ok(fields.len())
+}
+
+/// The fields [`getflt`] reads from `input`, at most `n` of them (all when
+/// `n` is 0), with null fields as `None`.
+// Ported from AVL 3.52 userio.f: GETFLT
+pub fn getflt_fields(input: &str, n: usize) -> Result<Vec<Field>, GetfltError> {
+    let bytes = input.as_bytes();
+    let ilen = bytes.len().min(GETFLT_COLUMNS);
+    // REC(1:ILENP) = INPUT(1:ILEN) // ' ,'
+    let mut rec: Vec<u8> = bytes[..ilen].to_vec();
+    rec.extend_from_slice(b" ,");
+    // Everything from a '!' on is blanked.
+    if let Some(k) = rec.iter().position(|&c| c == b'!') {
+        for c in &mut rec[k.min(ilen)..ilen] {
+            *c = b' ';
+        }
+    }
+
+    let count = count_fields(&rec, ilen);
+    let nread = if n > 0 { count.min(n) } else { count };
+    list_read(&rec[..ilen], nread, input)
+}
+
+/// GETFLT's own field count (its loop over `IPASS`), with 0-based `k`.
+fn count_fields(rec: &[u8], ilen: usize) -> usize {
+    let ilenp = ilen + 2;
+    let mut n = 0;
+    let mut k = 0; // Fortran K - 1
+    for _ in 0..ilen {
+        // INDEX finds the next blank and comma at or after K; the appended
+        // " ," guarantees both exist.
+        let kspace = k + rec[k..ilenp].iter().position(|&c| c == b' ').unwrap();
+        let kcomma = k + rec[k..ilenp].iter().position(|&c| c == b',').unwrap();
+        if k == kspace {
+            k += 1;
+        } else if k == kcomma {
+            n += 1;
+            k += 1;
+        } else {
+            n += 1;
+            k = kspace.min(kcomma) + 1;
+        }
+        if k >= ilen {
+            break;
+        }
+    }
+    n
+}
+
+/// Where the list-directed read stands between items.
+#[derive(Clone, Copy, PartialEq)]
+enum Sep {
+    /// At the start of the record, or just after a comma or `;`: a comma here
+    /// is a null value.
+    Comma,
+    /// After a value separated by blanks only.
+    Blank,
+}
+
+/// gfortran's list-directed `READ(REC,*)` of `nread` reals from `rec`.
+fn list_read(rec: &[u8], nread: usize, input: &str) -> Result<Vec<Field>, GetfltError> {
+    let col = |pos: usize| input.get(..pos).map_or(pos, |s| s.chars().count()) + 1;
+    let is_blank = |c: u8| c == b' ' || c == b'\t';
+    let mut out: Vec<Field> = Vec::with_capacity(nread);
+    let mut pos = 0;
+    let mut sep = Sep::Comma;
+    let mut values = 0;
+    // A pending repeat: (count left, value or None for nulls, column).
+    let mut repeat: Option<(usize, Option<f64>, usize)> = None;
+
+    while out.len() < nread {
+        if let Some((left, value, column)) = repeat {
+            out.push(Field { value, column });
+            repeat = if left > 1 {
+                Some((left - 1, value, column))
+            } else {
+                None
+            };
+            continue;
+        }
+        while pos < rec.len() && is_blank(rec[pos]) {
+            pos += 1;
+        }
+        if pos >= rec.len() {
+            return Err(GetfltError::PastEnd {
+                column: col(rec.len()),
+                fields: nread,
+                values,
+            });
+        }
+        match rec[pos] {
+            b'/' => {
+                // The read ends; the remaining fields keep their old values.
+                while out.len() < nread {
+                    out.push(Field {
+                        value: None,
+                        column: col(pos),
+                    });
+                }
+                break;
+            }
+            b',' if sep == Sep::Comma => {
+                out.push(Field {
+                    value: None,
+                    column: col(pos),
+                });
+                pos += 1;
+                continue;
+            }
+            b';' => {
+                out.push(Field {
+                    value: None,
+                    column: col(pos),
+                });
+                pos += 1;
+                sep = Sep::Comma;
+                continue;
+            }
+            _ => {}
+        }
+
+        // A value: everything up to the next separator.
+        let start = pos;
+        while pos < rec.len() && !is_blank(rec[pos]) && rec[pos] != b',' && rec[pos] != b'/' {
+            pos += 1;
+        }
+        let text = &rec[start..pos];
+        let bad = || GetfltError::NotANumber {
+            column: col(start),
+            text: String::from_utf8_lossy(text).into_owned(),
+        };
+        let (count, body) = split_repeat(text).ok_or_else(bad)?;
+        let value = if body.is_empty() && count.is_some() {
+            None
+        } else {
+            Some(fortran_real(body).ok_or_else(bad)?)
+        };
+        if value.is_some() {
+            values += count.unwrap_or(1);
+        }
+        let field = Field {
+            value,
+            column: col(start),
+        };
+        out.push(field);
+        if let Some(r) = count
+            && r > 1
+        {
+            repeat = Some((r - 1, value, field.column));
+        }
+
+        // The separator after the value: blanks, then at most one comma.
+        while pos < rec.len() && is_blank(rec[pos]) {
+            pos += 1;
+        }
+        if pos < rec.len() && rec[pos] == b',' {
+            pos += 1;
+            sep = Sep::Comma;
+        } else {
+            sep = Sep::Blank;
+        }
+    }
+    Ok(out)
+}
+
+/// Split a list-directed repeat count `r*` off a field: `(Some(r), rest)`, or
+/// `(None, text)` when there is none. `None` for a bad or zero count.
+fn split_repeat(text: &[u8]) -> Option<(Option<usize>, &[u8])> {
+    match text.iter().position(|&c| c == b'*') {
+        None => Some((None, text)),
+        Some(k) => {
+            let digits = &text[..k];
+            if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+                return None;
+            }
+            let r: usize = std::str::from_utf8(digits).ok()?.parse().ok()?;
+            if r == 0 {
+                return None;
+            }
+            Some((Some(r), &text[k + 1..]))
+        }
+    }
+}
+
+/// A real in list-directed input, as gfortran reads it: an optional sign,
+/// digits with an optional point (at least one digit), and an optional
+/// exponent written `E`, `D` or `Q` with an optional sign, or a sign alone
+/// (`1.5+3` is 1500); or `Inf`, `Infinity` or `NaN` in any case.
+fn fortran_real(text: &[u8]) -> Option<f64> {
+    let s = std::str::from_utf8(text).ok()?;
+    let (sign, body) = match s.as_bytes().first()? {
+        b'+' => (1.0, &s[1..]),
+        b'-' => (-1.0, &s[1..]),
+        _ => (1.0, s),
+    };
+    let lower = body.to_ascii_lowercase();
+    if lower == "inf" || lower == "infinity" {
+        return Some(sign * f64::INFINITY);
+    }
+    if lower == "nan" {
+        return Some(f64::NAN);
+    }
+    let b = body.as_bytes();
+    let mut i = 0;
+    let mut digits = 0;
+    while i < b.len() && b[i].is_ascii_digit() {
+        i += 1;
+        digits += 1;
+    }
+    if i < b.len() && b[i] == b'.' {
+        i += 1;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+            digits += 1;
+        }
+    }
+    if digits == 0 {
+        return None;
+    }
+    let mantissa = &body[..i];
+    let mut exponent = String::new();
+    if i < b.len() {
+        let mut j = i;
+        if matches!(b[j], b'e' | b'E' | b'd' | b'D' | b'q' | b'Q') {
+            j += 1;
+        } else if !matches!(b[j], b'+' | b'-') {
+            return None;
+        }
+        let mut exp_sign = "";
+        if j < b.len() && matches!(b[j], b'+' | b'-') {
+            exp_sign = if b[j] == b'-' { "-" } else { "" };
+            j += 1;
+        }
+        let exp_start = j;
+        while j < b.len() && b[j].is_ascii_digit() {
+            j += 1;
+        }
+        if j == exp_start || j != b.len() {
+            return None;
+        }
+        exponent = format!("e{exp_sign}{}", &body[exp_start..j]);
+    }
+    let v: f64 = format!("{mantissa}{exponent}").parse().ok()?;
+    Some(sign * v)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// Values of `getflt_fields(text, n)`, with `None` for null fields.
+    fn vals(text: &str, n: usize) -> Vec<Option<f64>> {
+        getflt_fields(text, n)
+            .unwrap()
+            .iter()
+            .map(|f| f.value)
+            .collect()
+    }
+
+    #[test]
+    fn avl_counting_quirks() {
+        assert_eq!(vals("1 2 3", 0), [Some(1.0), Some(2.0), Some(3.0)]);
+        assert_eq!(vals("1\t2", 0), [Some(1.0)]);
+        assert_eq!(vals("1,,2", 0), [Some(1.0), None, Some(2.0)]);
+        assert_eq!(vals("1 2 / 3", 0), [Some(1.0), Some(2.0), None, None]);
+        assert_eq!(vals(",1", 0), [None, Some(1.0)]);
+        assert_eq!(vals("1,", 0), [Some(1.0)]);
+        assert_eq!(vals("2*7 1", 0), [Some(7.0), Some(7.0)]);
+        assert_eq!(vals("3* 1", 0), [None, None]);
+        assert_eq!(vals("1 ; 2", 0), [Some(1.0), None, Some(2.0)]);
+        assert_eq!(vals("1 2 ! 3", 0), [Some(1.0), Some(2.0)]);
+        assert_eq!(vals("!1 2", 0), []);
+        assert_eq!(vals("", 0), []);
+        assert_eq!(vals("   ", 3), []);
+        // N limits the fields read; 0 reads them all.
+        assert_eq!(vals("1 2 3 4", 2), [Some(1.0), Some(2.0)]);
+        assert_eq!(vals("1 2", 5), [Some(1.0), Some(2.0)]);
+    }
+
+    #[test]
+    fn fortran_real_forms() {
+        let one = |t: &str| vals(t, 0)[0].unwrap();
+        assert_eq!(one("1.5+3"), 1500.0);
+        assert_eq!(one("2-1"), 0.2);
+        assert_eq!(one("1.0D-3"), 1.0e-3);
+        assert_eq!(one("1q2"), 100.0);
+        assert_eq!(one(".5"), 0.5);
+        assert_eq!(one("5."), 5.0);
+        assert_eq!(one("+4"), 4.0);
+        assert_eq!(one("-0").to_bits(), (-0.0f64).to_bits());
+        assert_eq!(one("2.5e-310"), 2.5e-310);
+        assert_eq!(one("inf"), f64::INFINITY);
+        assert_eq!(one("-Infinity"), f64::NEG_INFINITY);
+        assert!(one("NaN").is_nan());
+        assert_eq!(
+            getflt_fields("1,5e", 0),
+            Err(GetfltError::NotANumber {
+                column: 3,
+                text: "5e".into()
+            })
+        );
+        for bad in [
+            "abc", "1.2.3", "e5", "+", "-", ".", "1e", "1e+", "x7", "*", "2**3", "0*5", "1;2",
+            "infx",
+        ] {
+            assert_eq!(
+                getflt_fields(bad, 0),
+                Err(GetfltError::NotANumber {
+                    column: 1,
+                    text: bad.to_string()
+                }),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn exact_errors() {
+        let e = getflt_fields("  1.0 abc 3", 0).unwrap_err();
+        assert_eq!(
+            e,
+            GetfltError::NotANumber {
+                column: 7,
+                text: "abc".into()
+            }
+        );
+        assert_eq!(e.to_string(), "column 7: expected a number, found 'abc'");
+        let e = getflt_fields("1 ,2", 0).unwrap_err();
+        assert_eq!(
+            e,
+            GetfltError::PastEnd {
+                column: 5,
+                fields: 3,
+                values: 2
+            }
+        );
+        assert_eq!(
+            e.to_string(),
+            "column 5: AVL counts 3 fields here but the line holds only 2 (a blank before a \
+             comma, as in '1 ,2'); AVL stops with a runtime error"
+        );
+        // With N = 2 the same line reads fine.
+        assert_eq!(vals("1 ,2", 2), [Some(1.0), Some(2.0)]);
+    }
+
+    #[test]
+    fn only_128_columns_are_read() {
+        let line = format!("{}45 6", " ".repeat(126));
+        assert_eq!(vals(&line, 0), [Some(45.0)]);
+        let line = format!("{}123", " ".repeat(126));
+        assert_eq!(vals(&line, 0), [Some(12.0)]);
+        let fields = getflt_fields(&format!("{}7", " ".repeat(127)), 0).unwrap();
+        assert_eq!(
+            fields,
+            [Field {
+                value: Some(7.0),
+                column: 128
+            }]
+        );
+        assert_eq!(vals(&format!("{}7", " ".repeat(128)), 0), []);
+    }
+
+    #[test]
+    fn getflt_keeps_old_values_in_null_fields() {
+        let mut a = [9.0; 6];
+        assert_eq!(getflt("1,,3 / 4", &mut a, 0), Ok(5));
+        assert_eq!(a, [1.0, 9.0, 3.0, 9.0, 9.0, 9.0]);
+        let mut a = [9.0; 2];
+        assert_eq!(getflt("5 6 7", &mut a, 2), Ok(2));
+        assert_eq!(a, [5.0, 6.0]);
+    }
+
+    fn numbers() -> impl Strategy<Value = Vec<f64>> {
+        prop::collection::vec(-1.0e6f64..1.0e6, 0..8)
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(1000))]
+
+        /// Numbers printed in Rust's shortest form and separated by blanks or
+        /// commas are read back exactly.
+        #[test]
+        fn reads_printed_numbers_exactly(xs in numbers(), comma in any::<bool>()) {
+            let sep = if comma { "," } else { " " };
+            let text = xs.iter().map(|x| format!("{x:?}")).collect::<Vec<_>>().join(sep);
+            prop_assume!(text.len() <= GETFLT_COLUMNS);
+            let got = vals(&text, 0);
+            prop_assert_eq!(got, xs.iter().map(|&x| Some(x)).collect::<Vec<_>>());
+        }
+
+        /// Reading fewer fields gives a prefix of reading them all.
+        #[test]
+        fn limited_read_is_a_prefix(text in "[0-9 ,/;*.!\\t-]{0,40}", n in 1usize..6) {
+            if let Ok(all) = getflt_fields(&text, 0) {
+                let some = getflt_fields(&text, n).unwrap();
+                prop_assert_eq!(&some[..], &all[..some.len()]);
+                prop_assert_eq!(some.len(), all.len().min(n));
+            }
+        }
+
+        /// Never panics, and every field column lies within the line.
+        #[test]
+        fn columns_are_inside_the_line(text in "[0-9a-e ,/;*.!+\\t-]{0,140}") {
+            if let Ok(fields) = getflt_fields(&text, 0) {
+                for f in fields {
+                    prop_assert!(f.column >= 1 && f.column <= text.chars().count().max(1));
+                }
+            }
+        }
+    }
+}

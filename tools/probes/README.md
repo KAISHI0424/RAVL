@@ -9,7 +9,8 @@ itself on many inputs, including edge cases.
   links (from `reference/avl-<version>/src/`). A `! needs-nodp:` line lists files
   that AVL's Makefile compiles without `-fdefault-real-8` (the bundled LAPACK in
   `matrix-lapacksubs.f`). Probes may share code through an `include`d
-  `src/<name>.inc` file (for example `lu_driver.inc`).
+  `src/<name>.inc` file (for example `lu_driver.inc`). Input data a probe reads
+  (such as the GETFLT test lines) lives in `data/`, with the script that made it.
 - `build.sh`: compiles every probe with the reference build's flags
   (`gfortran -O -fomit-frame-pointer -fdefault-real-8`) into
   `reference/build/probes/` (git-ignored).

@@ -50,7 +50,8 @@ fn initialize_answers_exact_capabilities_and_shutdown_ends_cleanly() {
         json!({
             "capabilities": {
                 "positionEncoding": "utf-16",
-                "textDocumentSync": {"openClose": true, "change": 2}
+                "textDocumentSync": {"openClose": true, "change": 2},
+                "documentSymbolProvider": true
             },
             "serverInfo": {"name": "ravl-lsp", "version": env!("CARGO_PKG_VERSION")}
         })
@@ -208,5 +209,55 @@ fn open_change_close_keeps_the_text_in_sync() {
     assert_eq!(
         sent[0].params,
         json!({"uri": "file:///runs/vanilla.avl", "diagnostics": []})
+    );
+}
+
+#[test]
+fn document_symbol_request_answers_the_outline() {
+    let mut s = Server::new();
+    s.handle_notification(notify(
+        DidOpenTextDocument::METHOD,
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: uri(),
+                language_id: "avl".into(),
+                version: 1,
+                text: "Plane\n0\nSURFACE\nWing\n8 1.0\n".into(),
+            },
+        },
+    ));
+    let ask = |s: &mut Server, id: i32, u: &str| {
+        s.handle_request(Request::new(
+            RequestId::from(id),
+            "textDocument/documentSymbol".into(),
+            json!({"textDocument": {"uri": u}}),
+        ))
+    };
+    let r = ask(&mut s, 1, "file:///runs/vanilla.avl");
+    assert_eq!(
+        r.response_result.unwrap(),
+        json!([
+            {"name": "Plane", "detail": "configuration", "kind": 4,
+             "range": {"start": {"line": 0, "character": 0}, "end": {"line": 1, "character": 1}},
+             "selectionRange": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 5}}},
+            {"name": "Wing", "detail": "Nchord 8", "kind": 5,
+             "range": {"start": {"line": 2, "character": 0}, "end": {"line": 4, "character": 5}},
+             "selectionRange": {"start": {"line": 2, "character": 0}, "end": {"line": 2, "character": 7}}}
+        ])
+    );
+    // A document that is not open has no symbols; bad parameters are refused.
+    assert_eq!(
+        ask(&mut s, 2, "file:///x.avl").response_result.unwrap(),
+        json!([])
+    );
+    let bad = s.handle_request(Request::new(
+        RequestId::from(3),
+        "textDocument/documentSymbol".into(),
+        json!({"nope": 1}),
+    ));
+    let e = bad.response_result.unwrap_err();
+    assert_eq!(
+        (e.code, e.message.as_str()),
+        (-32602, "bad documentSymbol parameters")
     );
 }

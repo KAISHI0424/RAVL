@@ -13,14 +13,13 @@ How to use this list:
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
 1. T196 Latin-1 text (S, checked against AVL), T202 shape warnings in `ravl check`
-2. T212 SRDSET Mach property (S)
-3. T180, T181 `.run` reader (S; T181 also needs T057), then T182
-4. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
-5. T113 `ravl mass`, T195 body-shape warning, T193 `--json`, T132 completions (S)
-6. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
-7. T070 geometry JSON export, T037 SCALE/TRANSLATE/ANGLE (S), T159 condition-estimate benchmark (S)
-8. T057 run-case tables (M), T029 `.avl` writer (M), T030 error messages (M)
-9. CI tasks T054, T128, T053, T117 once CI runs again
+2. T180, T181 `.run` reader (S; T181 also needs T057), then T182
+3. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
+4. T113 `ravl mass`, T195 body-shape warning, T193 `--json`, T132 completions (S)
+5. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
+6. T070 geometry JSON export, T037 SCALE/TRANSLATE/ANGLE (S), T159 condition-estimate benchmark (S)
+7. T057 run-case tables (M), T029 `.avl` writer (M), T030 error messages (M)
+8. CI tasks T054, T128, T053, T117 once CI runs again
 
 **Waiting for CI (2026-12-06):** GitHub Actions stopped starting jobs (minutes or spending limit). The CI tasks T054, T128 and T053 wait until CI runs again; pull requests stay open, stacked, until then unless Kaishi decides otherwise.
 
@@ -181,7 +180,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T191 | [auto] | S | Body influence (`aic.f` VSRD), part 1: the velocity per unit freestream at control points from every source+doublet segment of every body, without images (`IYSYM = IZSYM = 0`), using the SRDVELC port (the probe gives its own strengths, so SRDSET is not needed) | T073 | Every no-image setup in `tests/data/probes/vsrd.txt` (T144) matches to 1e-12 relative; zero-length bodies and a single node give zero | done (2026-12-06, `task/T191-vsrd-no-images`; `ravl_aero::vsrd` (real segments) bit-identical to AVL's VSRD on all 5 probe setups without images (both geometries, Mach 0 and 0.8, SRCORE 0.25 and 0; 360 values); linearity in strengths and bodies; empty and single-node bodies give zero) |
 | T192 | [auto] | S | Body influence (VSRD), part 2: y and z image bodies (`IYSYM`, `IZSYM` = ±1, `YSYM`, `ZSYM` offsets, free-surface signs) and Prandtl–Glauert scaling | T191 | Every setup in `vsrd.txt` matches to 1e-12 relative; images linear (property test); `bd` control-point velocities match AVL's to 1e-10 | done (2026-12-06, `task/T192-vsrd-images`; `vsrd` takes `ImagePlanes`: bit-identical to AVL's VSRD on all 30 probe setups (2,160 values: every y/z flag pair, planes off the origin, Mach 0 and 0.8, SRCORE 0.25, 0, -0.1); images equal explicit mirrored bodies (9 flag pairs, 1e-13); the `bd` check moved to T198 (needs the MAKEBODY port)) |
 | T199 | [auto] | S | Parallel `vsrd` with `rayon` (control points in parallel), like `vvor_par` (T140) | T192 | Bit-identical to the serial `vsrd` on every probe setup and on random setups (property test); speed-up measured in a benchmark | done (2026-12-06, `task/T199-vsrd-par`; bit-identical to serial on 30 probe setups + 300 random; bench 2.9x (100 pts) / 3.6x (1000 pts) on 4 cores) |
-| T212 | [auto] | S | Prandtl-Glauert property of `srdset_layout`: the strengths at `beta` equal the `beta = 1` strengths of the layout with x distances divided by `beta`, with the x flow components scaled as SRDSET scales them, like the `vorvelc` property (T146) | T210, T146 | `proptest` over random layouts and Mach 0 to 0.95 to 1e-12 relative; also holds on all 28 `srdset_input` probe runs | todo |
+| T212 | [auto] | S | Prandtl-Glauert property of `srdset_layout`: the strengths at `beta` equal the `beta = 1` strengths of the layout with x distances divided by `beta`, with the x flow components scaled as SRDSET scales them, like the `vorvelc` property (T146) | T210, T146 | `proptest` over random layouts and Mach 0 to 0.95 to 1e-12 relative; also holds on all 28 `srdset_input` probe runs | done (2026-12-06, `task/T212-srdset-mach`; property holds to 1e-12 on 140 probe-file cases and 400 random layouts) |
 | T076 | [auto] | S | LU factor and solve wrapper on `faer` (replaces LUDCMP/BAKSUB) | T051 | Matches the Fortran solve on random matrices to 1e-12 | done (2026-12-06, `task/T076-lu-faer`; faer partial-pivot LU; within 5.2e-15 of AVL's LAPACK and matrix.f solvers on 31 probe systems) |
 | T077 | [auto] | S | Solver reference dump: extend the Fortran driver to write the AIC matrix and unit-solution circulations for `vanilla`, `plane` and `bd` | T185 | Dump reproducible in reference CI | todo |
 | T078 | [auto] | M | Influence (AIC) matrix assembly in parallel with `rayon` (`asetup.f` SETUP) | T046, T044, T077 | Matches the Fortran AIC to 1e-12 | todo |

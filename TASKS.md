@@ -12,26 +12,25 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T072 Vortex-kernel probe data (S): unblocks the solver kernels T045 and T046
-2. T071 Freestream velocity VINFAB (S)
-3. T103 3x3 utilities (S), T076 LU wrapper on `faer` (S)
-4. T127 CDCL drag polar (S), then T133
-5. T134 Exact `GETFLT` field counting (S)
-6. T034 NACA 4-digit generator (S), T067 geometry data types (S)
-7. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
-8. T139 Body-kernel probe data (S)
-9. T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
-10. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
-11. T118 GUI window skeleton (S), then T135, T136, T137 (Siemens-style look) and T131
-12. T126 STL writer (S), then T129 watertight checker
-13. T122 Theory docs folder (S), then T130
-14. T035 GETCAM camber line (M), T028 `.run` parser (M), then T059, T089, T060, T061
+1. T103 3x3 utilities (S), T076 LU wrapper on `faer` (S)
+2. T127 CDCL drag polar (S), then T133
+3. T143 Prandtl-Glauert factor (S), T140 parallel `vvor` (S), T047 kernel benchmarks (S)
+4. T134 Exact `GETFLT` field counting (S)
+5. T034 NACA 4-digit generator (S), T067 geometry data types (S)
+6. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
+7. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
+8. T141 porting-map test, T142 probe inventory test, T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
+9. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
+10. T118 GUI window skeleton (S), then T135, T136, T137 (Siemens-style look) and T131
+11. T126 STL writer (S), then T129 watertight checker
+12. T122 Theory docs folder (S), then T130
+13. T035 GETCAM camber line (M), T028 `.run` parser (M), then T059, T089, T060, T061
 
 ## Phase 0: Setup and reference data
 
 | ID | Tag | Size | Task | Deps | Check | Status |
 |---|---|---|---|---|---|---|
-| T001 | [needs-you] | – | Install Rust on your Windows PC (`rustup`, Visual Studio C++ Build Tools) and VS Code with rust-analyzer | – | `cargo --version` works in PowerShell | todo |
+| T001 | [needs-you] | – | Install Rust on your Windows PC (`rustup`, Visual Studio C++ Build Tools) and VS Code with rust-analyzer | – | `cargo --version` works in PowerShell | done (2026-12-06: Kaishi installed Rust 1.100.1; `cargo test --workspace` passes on the Windows PC in `C:\dev\RAVL`) |
 | T002 | [auto] | – | Add a Rust `.gitignore` and the GPL-3.0 `LICENSE` file; mention the license in the README | – | Files present; `git status` clean after a build | done (2026-12-06, `task/T002-license`) |
 | T003 | [auto] | – | Create the Cargo workspace with empty library crates `ravl-io`, `ravl-geom`, `ravl-aero`, `ravl-dyn` and binary crates `ravl-cli`, `ravl-app`, each with one trivial test | T002 | `cargo test --workspace` passes | done (2026-12-06, `task/T003-workspace`) |
 | T004 | [auto] | – | Add `rust-toolchain.toml` (stable), `rustfmt.toml` and workspace clippy lint settings | T003 | Standard checks pass | done (2026-12-06, `task/T004-tooling`) |
@@ -48,6 +47,8 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T052 | [auto] | S | Add `proptest` and property tests for the lexer and `fortran_g` (numbers printed by Rust parse back exactly; `G12.4` text re-parses to 4 significant digits) | T014, T027 | Property tests pass with 1,000 cases each | done (2026-12-06, `task/T052-proptest`; `crates/ravl-io/tests/properties.rs`; 9 properties, 1,000 cases each) |
 | T053 | [auto] | S | Code-coverage report in CI (`cargo llvm-cov` on Ubuntu, uploaded as an artifact; no gate yet) | T005 | Report produced on the PR | todo |
 | T054 | [auto] | S | Build the docs in CI with warnings as errors (`RUSTDOCFLAGS=-D warnings cargo doc --workspace --no-deps`) | T005 | CI job green | todo |
+| T141 | [auto] | S | Porting-map consistency test: every `// Ported from AVL 3.52 <file>: <NAME>` comment in the Rust code has a `ported` row in `docs/porting-map.md` naming that Rust item, and every `ported` row points to an item that exists | T012 | Test passes; fails with the exact routine name when a comment or row is removed | todo |
+| T142 | [auto] | S | Probe inventory test: every probe in `tools/probes/src/` has a committed output in `tests/data/probes/` and every output has a probe | T051 | Test passes; fails naming the file for a missing or extra output | todo |
 | T128 | [auto] | S | Dependency licence and advisory check in CI with `cargo deny` (every dependency licence compatible with GPL-3.0, no known security advisories) | T005 | CI job green; `cargo deny check licenses` fails on a scratch crate that adds a GPL-incompatible dependency | todo |
 
 ## Phase 1: Reading input files
@@ -114,10 +115,13 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 |---|---|---|---|---|---|---|
 | T045 | [auto] | M | Biot-Savart segment velocity with vortex core and Prandtl-Glauert scaling (`aic.f` VORVELC) | T031, T072 | Analytic limits (infinite line, symmetry) + Fortran values | done (2026-12-06, `task/T045-vorvelc`; `ravl_aero::vorvelc`; bit-identical on all 111 probe rows) |
 | T046 | [auto] | S | Single horseshoe influence (VVOR) | T045, T072 | Tests vs Fortran values | done (2026-12-06, `task/T046-vvor`; `ravl_aero::vvor`; bit-identical on all 33 probe lattices) |
+| T140 | [auto] | S | Parallel `vvor` with `rayon` (rows of points in parallel) giving bit-identical results to the serial version | T046 | Bit-identical on every VVOR probe case and on a random 500-vortex lattice | todo |
+| T143 | [auto] | S | Prandtl-Glauert factor `beta = sqrt(1 - Mach^2)` as AVL computes it (`BETM`), with an error for Mach >= 1 or negative instead of AVL's NaN | T031 | Exact for Mach 0, 0.3, 0.8, 0.999; exact error text for 1, 1.2, -0.1, NaN | todo |
 | T047 | [auto] | S | Benchmark harness (`criterion`) for the kernels | T046 | `cargo bench` runs | todo |
 | T071 | [auto] | S | Freestream velocity and its alpha/beta derivatives (`aero.f` VINFAB) | T031, T051 | Probe values match to 1e-14; derivatives checked by finite differences | done (2026-12-06, `task/T071-vinfab`; `ravl_aero::vinfab`; 229 probe rows) |
 | T072 | [auto] | S | Vortex-kernel probe data: VORVELC and VVOR outputs for 50+ random and edge-case segments (points on the segment, in the core, far away, Mach 0 and 0.8) | T051 | Probe files committed | done (2026-12-06, `task/T072-vortex-probes`; `vorvelc` (111 calls) and `vvor` (33 lattices) probes) |
 | T139 | [auto] | S | Body-kernel probe data: SRDVELC outputs (source and doublet velocities) for 50+ random and edge-case line segments (points on the axis, in the core, far away, Mach 0 and 0.8) | T051 | Probe file committed; reference CI reproduces it | todo |
+| T144 | [auto] | S | Body-influence probe data: VSRD outputs for 20+ small body-line setups (one and two bodies, with and without y and z images, Mach 0 and 0.8) | T051 | Probe file committed; reference CI reproduces it | todo |
 | T073 | [auto] | M | Source and doublet line velocity for bodies (`aic.f` SRDVELC) | T045 | Probe values match to 1e-12 | todo |
 | T074 | [auto] | S | Body source/doublet strength setup (SRDSET) | T073, T043 | Matches the Fortran for `bd` | todo |
 | T075 | [auto] | M | Body influence on the control points (VSRD) | T074 | Matches the Fortran for `bd` to 1e-12 | todo |

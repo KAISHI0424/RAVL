@@ -19,6 +19,6 @@ pub use model::{
     SpanSpacing, Surface, range_is_full,
 };
 pub use parse::{
-    NAME_LENGTH, TITLE_LENGTH, VARIABLE_NAME_LENGTH, airfoil_points, file_name, parse_avl,
-    parse_avl_in, parse_avl_reading, parse_header,
+    BODY_NODE_LIMIT, NAME_LENGTH, TITLE_LENGTH, VARIABLE_NAME_LENGTH, airfoil_points, file_name,
+    makebody_overflow_message, parse_avl, parse_avl_in, parse_avl_reading, parse_header,
 };

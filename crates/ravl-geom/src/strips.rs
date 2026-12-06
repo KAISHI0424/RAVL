@@ -437,6 +437,178 @@ pub fn surface_camber_slopes(
     Ok(out)
 }
 
+/// The aft-panel nodes of one vortex element: where the element's aft edge
+/// (chord fraction `XPT(i+1)`) meets the section outline at each strip edge
+/// (`XYN1`, `ZLON1`, `ZUPN1` at the first edge, `...2` at the second). The
+/// outline stays in the x-z plane (AVL does not turn it with the dihedral).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PanelNodes {
+    /// `XYN1`: x and y at the first edge.
+    pub xy1: [f64; 2],
+    /// `XYN2`: x and y at the second edge.
+    pub xy2: [f64; 2],
+    /// `ZLON1`, `ZUPN1`: lower and upper z at the first edge.
+    pub z1: [f64; 2],
+    /// `ZLON2`, `ZUPN2`: lower and upper z at the second edge.
+    pub z2: [f64; 2],
+}
+
+/// What one of INPUT's section slots holds in AVL's outline arrays
+/// (`XLASEC`, `ZLASEC`, `XUASEC`, `ZUASEC`): the section's own outline
+/// first, then whatever earlier surfaces' sections in the same slot wrote
+/// past it. Points past the end are zero.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OutlineSlot {
+    /// `XLASEC`.
+    pub x_lower: Vec<f64>,
+    /// `ZLASEC`.
+    pub z_lower: Vec<f64>,
+    /// `XUASEC`.
+    pub x_upper: Vec<f64>,
+    /// `ZUASEC`.
+    pub z_upper: Vec<f64>,
+}
+
+/// AVL's outline slots as MAKESURF sees them for each surface, from every
+/// surface's section shapes in file order (`shapes[k][isec]`). INPUT keeps
+/// the outlines in arrays indexed by the section's place in its surface,
+/// shared by all surfaces of the file (they start at zero), and each
+/// section overwrites only its own points: a flat section its first 2, any
+/// other its resampled count. A later surface's short section therefore
+/// still has an earlier surface's longer outline past its own points, which
+/// [`surface_thickness_nodes`] reads (AVL's `NSL` quirk, T276).
+// Ported from AVL 3.52 ainput.f: INPUT (XLASEC, ZLASEC, XUASEC, ZUASEC per section slot)
+pub fn outline_slots(shapes: &[Vec<crate::section::SectionShape>]) -> Vec<Vec<OutlineSlot>> {
+    let mut slots: Vec<OutlineSlot> = Vec::new();
+    let write = |dst: &mut Vec<f64>, src: &[f64]| {
+        if dst.len() < src.len() {
+            dst.resize(src.len(), 0.0);
+        }
+        dst[..src.len()].copy_from_slice(src);
+    };
+    shapes
+        .iter()
+        .map(|surface| {
+            for (isec, sh) in surface.iter().enumerate() {
+                if slots.len() <= isec {
+                    slots.resize(isec + 1, OutlineSlot::default());
+                }
+                let slot = &mut slots[isec];
+                write(&mut slot.x_lower, &sh.x_lower);
+                write(&mut slot.z_lower, &sh.z_lower);
+                write(&mut slot.x_upper, &sh.x_upper);
+                write(&mut slot.z_upper, &sh.z_upper);
+            }
+            slots[..surface.len()].to_vec()
+        })
+        .collect()
+}
+
+/// The thickness nodes of every vortex element of `surface` (AVL's
+/// `USE_CPOML` block), per strip in the order of [`surface_strips`]: each
+/// edge's leading edge plus the aft chord fraction times the edge's chord in
+/// x, and in z the leading edge plus the lower and upper outline (`AKIMA`
+/// of `XLASEC`/`ZLASEC` and `XUASEC`/`ZUASEC` at that fraction) times the
+/// chord. Both edges of a strip take the outlines of the interval's own
+/// sections: the first edge the left section's, the second the right's.
+///
+/// AVL reads the right section's outline with the LEFT section's point
+/// count (`NSL`; amake.f lines 569-572). Where the right section has more
+/// points, this takes its first `NSL`, as AVL does. Where it has fewer, AVL
+/// reads past them into what that section slot still holds from an earlier
+/// surface (zeros past anything ever written), as `slots` gives it
+/// ([`outline_slots`]).
+///
+/// # Errors
+/// AVL's stop on the spanwise spacing ([`surface_span_nodes`]).
+///
+/// # Panics
+/// If `shapes` or `slots` has fewer entries than the surface has sections.
+// Ported from AVL 3.52 amake.f: MAKESURF (lines 555-578: XYN1, XYN2, ZLON1, ZUPN1, ZLON2, ZUPN2)
+pub fn surface_thickness_nodes(
+    surface: &Surface,
+    shapes: &[crate::section::SectionShape],
+    slots: &[OutlineSlot],
+) -> Result<Vec<Vec<PanelNodes>>, SpanSpacingStop> {
+    use crate::interp::akima;
+    let nodes = surface_span_nodes(surface)?;
+    let p = Placement::of_surface(surface);
+    let secs = SectionInput::of_surface(surface);
+    let claf: Vec<f64> = surface.sections.iter().map(Section::claf_used).collect();
+    let zero = [0.0; 6];
+    let nvc = surface.n_chord.clamp(0, ravl_io::avl::CHORD_VORTEX_LIMIT) as usize;
+    // The first `n` points of an outline, padded with zeros.
+    let take = |v: &[f64], n: usize| {
+        let mut out: Vec<f64> = v.iter().copied().take(n).collect();
+        out.resize(n, 0.0);
+        out
+    };
+    let mut out = Vec::new();
+    for (isec, w) in secs.windows(2).enumerate() {
+        let iv = place_interval(&p, &w[0], &w[1]);
+        let nsl = shapes[isec].stations();
+        let (l, r) = (&slots[isec], &slots[isec + 1]);
+        let outline = |s: &OutlineSlot| {
+            [
+                (take(&s.x_lower, nsl), take(&s.z_lower, nsl)),
+                (take(&s.x_upper, nsl), take(&s.z_upper, nsl)),
+            ]
+        };
+        let (ol, or) = (outline(l), outline(r));
+        for st in interval_strips(&iv, &nodes, isec) {
+            if nvc == 0 {
+                out.push(Vec::new());
+                continue;
+            }
+            let clafc = strip_polar(&iv, &st, (claf[isec], claf[isec + 1]), (&zero, &zero)).claf;
+            let sp = crate::spacing::cspacer(nvc, surface.c_space, clafc);
+            out.push(
+                (0..nvc)
+                    .map(|i| {
+                        let x = sp.edges[i + 1];
+                        let z = |o: &[(Vec<f64>, Vec<f64>); 2], le: f64, c: f64| {
+                            let zl = akima(&o[0].0, &o[0].1, x).0;
+                            let zu = akima(&o[1].0, &o[1].1, x).0;
+                            [le + zl * c, le + zu * c]
+                        };
+                        PanelNodes {
+                            xy1: [st.le1.x + x * st.chord1, st.le1.y],
+                            xy2: [st.le2.x + x * st.chord2, st.le2.y],
+                            z1: z(&ol, st.le1.z, st.chord1),
+                            z2: z(&or, st.le2.z, st.chord2),
+                        }
+                    })
+                    .collect(),
+            );
+        }
+    }
+    Ok(out)
+}
+
+/// The thickness nodes of a surface's `YDUPLICATE` image in the plane
+/// `y = y_dup` (as written), in the order of `nodes` (the image strips of
+/// [`image_strips`] run the other way across, so each element's edges
+/// swap): the first edge takes the second edge's nodes with y mirrored
+/// (`-y + 2 y_dup`), and the reverse; the z values swap edges unchanged.
+// Ported from AVL 3.52 amake.f: SDUPL (lines 870-880: XYN1, XYN2, ZLON1, ZUPN1, ZLON2, ZUPN2)
+pub fn image_thickness_nodes(nodes: &[Vec<PanelNodes>], y_dup: f64) -> Vec<Vec<PanelNodes>> {
+    let y_off = 2.0 * y_dup;
+    nodes
+        .iter()
+        .map(|strip| {
+            strip
+                .iter()
+                .map(|p| PanelNodes {
+                    xy1: [p.xy2[0], -p.xy2[1] + y_off],
+                    xy2: [p.xy1[0], -p.xy1[1] + y_off],
+                    z1: p.z2,
+                    z2: p.z1,
+                })
+                .collect()
+        })
+        .collect()
+}
+
 /// One control variable's data on one strip, as `MAKESURF` sets it. All
 /// zero where the variable has no `CONTROL` line on both ends of the strip's
 /// section interval.
@@ -485,9 +657,9 @@ pub struct StripControls {
 }
 
 /// The control data of every strip of `surface`, in the order of
-/// [`surface_strips`]. `numbers` gives, per section, each `CONTROL` line's
-/// control-variable number (AVL's `ICONTD`, from
-/// [`crate::input::control_numbers`]); `n_controls` is AVL's `NCONTROL`
+/// [`surface_strips`]. `slots` gives, per section, the `CONTROL` lines as
+/// MAKESURF reads them, each with its control-variable number (AVL's
+/// `ICONTD`, from [`crate::input::control_slots`]); `n_controls` is AVL's `NCONTROL`
 /// when it builds the surface, the variables declared so far
 /// ([`crate::input::control_counts`]). AVL sets no data for later variables
 /// on this surface: they keep its arrays' starting zeros (all `+0.0`, also
@@ -495,19 +667,19 @@ pub struct StripControls {
 /// and deflections are `-0.0`).
 ///
 /// As in AVL, a variable acts on an interval only when both of its sections
-/// have a line for it, and the last such line of a section counts. AVL keeps
-/// at most 20 lines per section (`ICONX`); files with more are T255's.
+/// have a line for it, and the last such line of a section counts. With
+/// more than 20 lines in a section (`ICONX`), the slots hold what AVL's
+/// do ([`crate::input::control_slots`]).
 ///
 /// # Errors
 /// AVL's stop on the spanwise spacing ([`surface_span_nodes`]).
 ///
 /// # Panics
-/// If `numbers` has fewer entries than the surface has sections, or a
-/// section's entry fewer than its `CONTROL` lines.
+/// If `slots` has fewer entries than the surface has sections.
 // Ported from AVL 3.52 amake.f: MAKESURF (lines 300-310 and 393-461: ISCONL, ISCONR, GAINDA, XLED, XTED, VHINGE, VREFL, PHINGE; lines 541-550: DCONTROL)
 pub fn surface_controls(
     surface: &Surface,
-    numbers: &[Vec<usize>],
+    slots: &[Vec<Option<crate::input::DeclSlot<ravl_io::avl::Control>>>],
     n_controls: usize,
 ) -> Result<Vec<StripControls>, SpanSpacingStop> {
     let nodes = surface_span_nodes(surface)?;
@@ -518,11 +690,12 @@ pub fn surface_controls(
     let nvc = surface.n_chord.clamp(0, ravl_io::avl::CHORD_VORTEX_LIMIT) as usize;
     // ISCONL/ISCONR: the last line of a section for control variable n.
     let line_of = |isec: usize, n: usize| {
-        let lines = &surface.sections[isec].controls;
-        (0..lines.len())
+        slots[isec]
+            .iter()
             .rev()
-            .find(|&k| numbers[isec][k] == n)
-            .map(|k| &lines[k])
+            .flatten()
+            .find(|d| d.number == n)
+            .map(|d| &d.line)
     };
     let mut out = Vec::new();
     for (isec, w) in secs.windows(2).enumerate() {
@@ -662,8 +835,9 @@ pub fn image_controls(controls: &[StripControls], y_dup: f64) -> Vec<StripContro
 
 /// Each strip's incidence sensitivity to the design variables (`AINC_G`,
 /// radians per unit variable), in the order of [`surface_strips`].
-/// `numbers` gives, per section, each `DESIGN` line's variable number
-/// ([`crate::input::design_numbers`]); `n_designs` is AVL's `NDESIGN` when
+/// `slots` gives, per section, the `DESIGN` lines as MAKESURF reads them,
+/// each with its variable number ([`crate::input::design_slots`], which
+/// copies AVL's 20 slots per section); `n_designs` is AVL's `NDESIGN` when
 /// it builds the surface ([`crate::input::design_counts`]), the length of
 /// each strip's list. An image copies its surface's lists (SDUPL).
 ///
@@ -678,12 +852,11 @@ pub fn image_controls(controls: &[StripControls], y_dup: f64) -> Vec<StripContro
 /// AVL's stop on the spanwise spacing ([`surface_span_nodes`]).
 ///
 /// # Panics
-/// If `numbers` has fewer entries than the surface has sections, or a
-/// section's entry fewer than its `DESIGN` lines.
+/// If `slots` has fewer entries than the surface has sections.
 // Ported from AVL 3.52 amake.f: MAKESURF (lines 312-332: CHSINL_G, CHCOSL_G, CHSINR_G, CHCOSR_G; lines 386-391: AINC_G)
 pub fn surface_design_gradients(
     surface: &Surface,
-    numbers: &[Vec<usize>],
+    slots: &[Vec<Option<crate::input::DeclSlot<ravl_io::avl::Design>>>],
     n_designs: usize,
 ) -> Result<Vec<Vec<f64>>, SpanSpacingStop> {
     use crate::placement::DTR;
@@ -692,11 +865,10 @@ pub fn surface_design_gradients(
     let secs = SectionInput::of_surface(surface);
     // The last line of section `isec` for variable n: its d(chsin), d(chcos).
     let ends = |isec: usize, n: usize, chsin: f64, chcos: f64| {
-        let lines = &surface.sections[isec].designs;
         let mut g = (0.0, 0.0);
-        for (k, d) in lines.iter().enumerate() {
-            if numbers[isec][k] == n {
-                g = (chcos * d.weight * DTR, -chsin * d.weight * DTR);
+        for d in slots[isec].iter().flatten() {
+            if d.number == n {
+                g = (chcos * d.line.weight * DTR, -chsin * d.line.weight * DTR);
             }
         }
         g

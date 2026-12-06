@@ -2,6 +2,7 @@
 
 pub mod airfoil;
 pub mod body;
+pub mod input;
 pub mod interp;
 pub mod mesh;
 pub mod naca;

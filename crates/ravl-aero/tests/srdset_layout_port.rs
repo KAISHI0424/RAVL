@@ -10,10 +10,10 @@
 use proptest::prelude::*;
 use ravl_aero::{BodyLine, srdset, srdset_layout};
 use ravl_geom::Vec3;
-use ravl_geom::airfoil::{Camber, body_thread_line};
-use ravl_geom::body::{BodyLayout, BodySpec, build_bodies};
+use ravl_geom::body::BodyLayout;
+use ravl_geom::input::body_layout;
 use ravl_geom::mesh::{Body, BodyNode};
-use ravl_io::avl::{BodyShape, parse_avl_in, read_body_shapes};
+use ravl_io::avl::{parse_avl_in, read_body_shapes};
 use ravl_testdata::{probe_text, workspace_root};
 
 struct Run {
@@ -70,31 +70,7 @@ fn layout(label: &str, name: &str) -> BodyLayout {
         .unwrap()
         .replace("\r\n", "\n");
     let file = parse_avl_in(&src, &dir).unwrap();
-    let threads: Vec<Option<Camber>> = read_body_shapes(&file, &dir)
-        .iter()
-        .map(|s| match s {
-            BodyShape::Shape(c) => {
-                let (x, y): (Vec<f64>, Vec<f64>) = c.points.iter().map(|p| (p[0], p[1])).unzip();
-                Some(body_thread_line(&x, &y).unwrap())
-            }
-            _ => None,
-        })
-        .collect();
-    let specs: Vec<BodySpec> = file
-        .bodies
-        .iter()
-        .zip(&threads)
-        .map(|(b, t)| BodySpec {
-            name: &b.name,
-            n_body: usize::try_from(b.n_body).unwrap(),
-            b_space: b.b_space,
-            scale: b.scale,
-            translate: b.translate,
-            y_duplicate: b.y_duplicate,
-            thread: t.as_ref(),
-        })
-        .collect();
-    build_bodies(&specs)
+    body_layout(&file, &read_body_shapes(&file, &dir)).unwrap()
 }
 
 /// RAVL's strengths in AVL's node-slot layout: [slot][iu] = SRC, DBL(1:3).

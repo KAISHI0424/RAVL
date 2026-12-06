@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T066 `geom.txt` parser (S), then T302, T303 dump follow-ups: unblocks Phase 2 through T066
+1. T302, T303 geometry dump follow-ups (S): unblocks Phase 2 through T066
 2. T293, T294 apparent mass (S); T297 derived unit names after a split (S); T296 `ravl mass --json` (S)
 3. T256 `.run` run-case limit (S, after T182); T266 stale controls waits on forces (T090)
 4. T180 `.run` line classes (S), then T057 run-case tables (M), T181, T182
@@ -228,7 +228,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T301 | [auto] | S | Reference CI job rebuilds `tools/geomdump` and checks that every committed `geom.txt` is reproduced byte for byte (the task may change the reference CI workflow) | T300 | CI job green; a changed dump makes it fail (checked on a throwaway commit) | done (2026-12-06, `task/T301-geom-dump-ci`; reference.yml runs tools/gen_geom_dumps.sh before the compare; a changed dump makes the compare fail (checked locally on a throwaway commit)) |
 | T302 | [auto] | S | Geometry dump, design sensitivities: add `AINC_G` per strip and `ENC_G`, `ENV_G` per vortex (rows only when not zero) for samples with DESIGN lines, and regenerate the affected `geom.txt` files | T300 | Rows equal the `encalc_input` probe's G and NG rows text for text on every sample with designs; design count equals the log; one changed digit fails the test | todo |
 | T303 | [auto] | S | Geometry dump with control deflections: a second section of `geom.txt` (or a `geom-deflected.txt`) with `ENC`, `ENV` after `ENCALC` at fixed nonzero `DELCON` values (for example 1, -2, 3 degrees per control), so RAVL's normal rotation can be checked | T300 | Dump on `vanilla` and `b737`; zero-deflection rows equal the plain dump; a rerun is byte-identical; normals stay unit length | todo |
-| T066 | [auto] | S | Parser for `geom.txt` in `ravl-testdata` | T300 | Unit test loads `vanilla` and `b737` | todo |
+| T066 | [auto] | S | Parser for `geom.txt` in `ravl-testdata` | T300 | Unit test loads `vanilla` and `b737` | done (2026-12-06, `task/T066-geom-parser`; ravl_testdata::parse_geom, reference_geom; every geom.txt reads and writes back character for character) |
 | T067 | [auto] | S | Geometry data types in `ravl-geom` (surface, strip, vortex element, body node), each field documented with the AVL array it mirrors | T031 | Unit tests | done (2026-12-06, `task/T067-geom-types`; ravl_geom::mesh: Surface, Strip, VortexElement, Body, BodyNode, Mesh::validate for AVL's array layout) |
 | T068 | [auto] | S | Strip and vortex counts per sample match AVL's log ("N Strips", "N Vortices") | T244, T251 | All samples match | todo |
 | T069 | [auto] | S | Interpolate a section shape between two airfoils at a span fraction, keeping thickness (for camber and later for STL) | T036 | Unit tests: end points exact, thickness linear | todo |

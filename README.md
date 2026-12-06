@@ -16,7 +16,7 @@ Tasks in [`TASKS.md`](TASKS.md) by roadmap phase. Generated: run
 |---|---:|---:|---:|---:|---:|
 | Phase 0: Setup and reference data | 19 | 3 | 0 | 0 | 22 |
 | Phase 1: Reading input files | 57 | 12 | 0 | 1 | 70 |
-| Phase 2: Geometry and mesh | 78 | 11 | 0 | 9 | 98 |
+| Phase 2: Geometry and mesh | 79 | 10 | 0 | 9 | 98 |
 | Phase 3: Aerodynamic solver | 22 | 19 | 0 | 1 | 42 |
 | Phase 4: Trim and stability derivatives | 0 | 11 | 0 | 0 | 11 |
 | Phase 5: Flight dynamics | 1 | 8 | 0 | 1 | 10 |
@@ -25,7 +25,7 @@ Tasks in [`TASKS.md`](TASKS.md) by roadmap phase. Generated: run
 | Phase 8b: Theory cross-check | 0 | 9 | 0 | 0 | 9 |
 | Phase 9: Bridge to CFD and FEM (STL export) | 0 | 7 | 0 | 0 | 7 |
 | Things only Kaishi can provide | 3 | 0 | 0 | 0 | 3 |
-| **All** | **191** | **100** | **0** | **12** | **303** |
+| **All** | **192** | **99** | **0** | **12** | **303** |
 <!-- status:end -->
 
 ## License

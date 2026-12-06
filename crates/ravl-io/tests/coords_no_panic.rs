@@ -144,6 +144,7 @@ fn every_sample_reads_and_passes_the_check() {
             Ok(f) => {
                 assert!(!NOT_COORDINATES.contains(&name.as_str()), "{name}");
                 assert!(f.points.len() > 2, "{name}");
+                assert!(f.warnings.is_empty(), "{name}: {:?}", f.warnings);
             }
             Err(e) => {
                 assert!(NOT_COORDINATES.contains(&name.as_str()), "{name}: {e}");

@@ -8,7 +8,7 @@ pub mod mass;
 pub mod userio;
 mod warning;
 
-pub use warning::Warning;
+pub use warning::{Warning, first_non_ascii_line, non_ascii_warning};
 
 /// Name of this crate, used to check that the workspace builds.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");

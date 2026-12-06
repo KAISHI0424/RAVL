@@ -43,6 +43,10 @@ const ROW_LIMIT: usize = 128;
 /// AVL reads `*` and `+` lines from column 2 to this column.
 const FACTOR_LIMIT: usize = 80;
 
+/// The column limits of a `.mass` file, for the non-ASCII warning.
+const MASS_LIMITS: &str =
+    "256 for parameter lines, 128 for table rows, 80 for * and + lines, 32 for unit names";
+
 /// Length of AVL's `LINE` and `LINEU` buffers in `MASGET` (`CHARACTER*256`).
 const LINE_LENGTH: usize = 256;
 
@@ -190,6 +194,9 @@ pub fn parse_mass(text: &str) -> MassFile {
             }
             Err(e) => file.warnings.push(bad_line(number, &e.message)),
         }
+    }
+    if let Some(w) = crate::warning::non_ascii_warning(text, MASS_LIMITS) {
+        crate::warning::insert_in_line_order(&mut file.warnings, w);
     }
     file
 }
@@ -519,5 +526,29 @@ mod tests {
         let line = format!("Lunit ={}12345", " ".repeat(246));
         assert_eq!(line.find('1'), Some(253));
         assert_eq!(parse_mass(&line).length_unit.value, 123.0);
+    }
+
+    /// T168: one warning, at the first non-ASCII line, in line order.
+    #[test]
+    fn non_ascii_text_gives_one_warning_at_its_first_line() {
+        let f = parse_mass("x y\n1 2 3 4 ! aile \u{e9}\n2 0 0 0 ! \u{221e}\n");
+        assert_eq!(
+            f.warnings,
+            [
+                Warning {
+                    line: 1,
+                    message: "bad data line ignored: expected a number, found 'x'".into(),
+                },
+                Warning {
+                    line: 2,
+                    message: "non-ASCII text: AVL counts bytes where RAVL counts characters, so \
+                              its column limits (256 for parameter lines, 128 for table rows, 80 \
+                              for * and + lines, 32 for unit names) can cut lines differently \
+                              from here on"
+                        .into(),
+                },
+            ]
+        );
+        assert_eq!(f.items.len(), 2);
     }
 }

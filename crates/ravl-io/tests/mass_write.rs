@@ -171,7 +171,10 @@ proptest! {
         };
         if let Ok(text) = f.write() {
             let back = parse_mass(&text);
-            prop_assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+            // The only warning is the one for non-ASCII text (T168), on its first line.
+            let lines: Vec<usize> = back.warnings.iter().map(|w| w.line).collect();
+            prop_assert_eq!(lines, ravl_io::first_non_ascii_line(&text).into_iter().collect::<Vec<_>>());
+            prop_assert!(back.warnings.iter().all(|w| w.message.starts_with("non-ASCII text: ")), "{:?}", back.warnings);
             assert_same_contents(&f, &back, &text);
         }
     }

@@ -474,6 +474,9 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
         }
     }
     check_body_duplicate(&bodies, active, lines.last_line)?;
+    if let Some(w) = crate::warning::non_ascii_warning(src, AVL_LIMITS) {
+        crate::warning::insert_in_line_order(&mut warnings, w);
+    }
 
     Ok(AvlFile {
         header,
@@ -510,6 +513,10 @@ fn airfoil_range(line: &Line<'_>) -> Option<[f64; 2]> {
         _ => None,
     }
 }
+
+/// The column limits of an `.avl` file, for the non-ASCII warning.
+const AVL_LIMITS: &str =
+    "256 for lines, 128 and 120 for numbers, 80, 40 and 16 for the title and names";
 
 /// Length of AVL's configuration title (`TITLE`, `CHARACTER*80`).
 pub const TITLE_LENGTH: usize = 80;
@@ -1254,5 +1261,30 @@ mod tests {
         let f = parse_avl(&src).unwrap();
         assert_eq!(f.surfaces[0].name, "a".repeat(38));
         assert_eq!(f.warnings.len(), 1);
+    }
+
+    /// T168: one warning, at the first non-ASCII line, in line order.
+    #[test]
+    fn non_ascii_text_gives_one_warning_at_its_first_line() {
+        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nAile \u{e9}\n8 1.0\nFOO\n# \u{221e}\n";
+        let f = parse_avl(src).unwrap();
+        let w: Vec<_> = f
+            .warnings
+            .iter()
+            .map(|w| (w.line, w.message.as_str()))
+            .collect();
+        assert_eq!(
+            w,
+            [
+                (
+                    7,
+                    "non-ASCII text: AVL counts bytes where RAVL counts characters, so its column \
+                     limits (256 for lines, 128 and 120 for numbers, 80, 40 and 16 for the title \
+                     and names) can cut lines differently from here on"
+                ),
+                (9, "line ignored: FOO"),
+            ]
+        );
+        assert_eq!(f.surfaces[0].name, "Aile \u{e9}");
     }
 }

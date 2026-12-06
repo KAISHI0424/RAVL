@@ -36,6 +36,35 @@ impl fmt::Display for Warning {
     }
 }
 
+/// The 1-based number of the first line of `text` that holds a non-ASCII
+/// character.
+pub fn first_non_ascii_line(text: &str) -> Option<usize> {
+    text.lines().position(|l| !l.is_ascii()).map(|i| i + 1)
+}
+
+/// A warning at the first non-ASCII line of `text`, or `None` for ASCII text.
+///
+/// AVL's column limits count bytes, RAVL's count characters, so on a line with
+/// non-ASCII text a limit can cut in a different place. `limits` names the
+/// limits of the file kind, for the message.
+pub fn non_ascii_warning(text: &str, limits: &str) -> Option<Warning> {
+    first_non_ascii_line(text).map(|line| {
+        Warning::new(
+            line,
+            format!(
+                "non-ASCII text: AVL counts bytes where RAVL counts characters, \
+                 so its column limits ({limits}) can cut lines differently from here on"
+            ),
+        )
+    })
+}
+
+/// Insert `w` among `warnings` (kept in line order) after any on the same line.
+pub(crate) fn insert_in_line_order(warnings: &mut Vec<Warning>, w: Warning) {
+    let at = warnings.partition_point(|x| x.line <= w.line);
+    warnings.insert(at, w);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,6 +148,40 @@ mod tests {
                 "line 2: bad data line ignored: expected a number, found 'x'",
                 "line 6: line ignored: BOGUS",
             ]
+        );
+    }
+
+    #[test]
+    fn non_ascii_text_is_found_on_its_first_line() {
+        assert_eq!(first_non_ascii_line(""), None);
+        assert_eq!(first_non_ascii_line("abc\n\tdef ~\n"), None);
+        assert_eq!(first_non_ascii_line("abc\nd\u{e9}f\n\u{221e}\n"), Some(2));
+        assert_eq!(first_non_ascii_line("\u{7f}\n\u{80}"), Some(2));
+        assert_eq!(non_ascii_warning("a\nb", "80"), None);
+        assert_eq!(
+            non_ascii_warning("a\r\nb\r\n# \u{e9}\r\n", "80 for names"),
+            Some(Warning::new(
+                3,
+                "non-ASCII text: AVL counts bytes where RAVL counts characters, \
+                 so its column limits (80 for names) can cut lines differently from here on"
+            ))
+        );
+    }
+
+    #[test]
+    fn insertion_keeps_line_order() {
+        let mut ws = vec![
+            Warning::new(2, "a"),
+            Warning::new(5, "b"),
+            Warning::new(5, "c"),
+        ];
+        insert_in_line_order(&mut ws, Warning::new(5, "x"));
+        insert_in_line_order(&mut ws, Warning::new(1, "y"));
+        insert_in_line_order(&mut ws, Warning::new(9, "z"));
+        let got: Vec<_> = ws.iter().map(|w| (w.line, w.message.as_str())).collect();
+        assert_eq!(
+            got,
+            [(1, "y"), (2, "a"), (5, "b"), (5, "c"), (5, "x"), (9, "z")]
         );
     }
 }

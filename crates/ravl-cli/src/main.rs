@@ -4,6 +4,7 @@
 //! done yet are listed so `--help` shows the plan, and say so when run.
 
 mod check;
+mod mass;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -38,11 +39,27 @@ enum Command {
     Check {
         /// The .avl file
         file: PathBuf,
+        /// Print the result as one JSON object (see docs/cli-json.md)
+        #[arg(long)]
+        json: bool,
+        /// After the report, print AVL's variable/constraint table with the
+        /// D1 ... Dn control variables, as OPER first shows it (with --json:
+        /// a "controls" list)
+        #[arg(long)]
+        controls: bool,
+        /// After the report, print the file's counts against AVL 3.52's array
+        /// limits (with --json: a "limits" list)
+        #[arg(long)]
+        limits: bool,
     },
     /// Print the mass summary of a mass file (.mass), as AVL's MASS command does
     Mass {
         /// The .mass file
         file: PathBuf,
+        /// The .avl file whose reference point (Xref Yref Zref) the summary
+        /// prints [default: <name>.avl beside the mass file, if any]
+        #[arg(long)]
+        avl: Option<PathBuf>,
     },
 }
 
@@ -51,8 +68,7 @@ impl Command {
     /// implement it.
     fn pending_task(&self) -> Option<(&'static str, &'static str)> {
         match self {
-            Command::Check { .. } => None,
-            Command::Mass { .. } => Some(("mass", "T113")),
+            Command::Check { .. } | Command::Mass { .. } => None,
         }
     }
 }
@@ -63,8 +79,13 @@ fn run(cli: Cli) -> ExitCode {
         return ExitCode::FAILURE;
     }
     match cli.command {
-        Command::Check { file } => check::run(&file),
-        Command::Mass { .. } => unreachable!("pending"),
+        Command::Check {
+            file,
+            json,
+            controls,
+            limits,
+        } => check::run(&file, json, controls, limits),
+        Command::Mass { file, avl } => mass::run(&file, avl.as_deref()),
     }
 }
 
@@ -98,8 +119,59 @@ mod tests {
             .collect();
         assert_eq!(names, ["check", "mass"]);
         let cli = Cli::try_parse_from(["ravl", "mass", "a.mass"]).unwrap();
-        assert_eq!(cli.command.pending_task(), Some(("mass", "T113")));
+        assert_eq!(cli.command.pending_task(), None);
         let cli = Cli::try_parse_from(["ravl", "check", "a.avl"]).unwrap();
         assert_eq!(cli.command.pending_task(), None);
+    }
+
+    #[test]
+    fn check_takes_json_before_or_after_the_file() {
+        for args in [
+            ["ravl", "check", "--json", "a.avl"],
+            ["ravl", "check", "a.avl", "--json"],
+        ] {
+            let cli = Cli::try_parse_from(args).unwrap();
+            assert!(matches!(cli.command, Command::Check { json: true, .. }));
+        }
+        let cli = Cli::try_parse_from(["ravl", "check", "a.avl"]).unwrap();
+        assert!(matches!(cli.command, Command::Check { json: false, .. }));
+        assert!(Cli::try_parse_from(["ravl", "check", "--json"]).is_err());
+        assert!(Cli::try_parse_from(["ravl", "mass", "--json", "a.mass"]).is_err());
+    }
+
+    #[test]
+    fn check_controls_flag_alone_and_with_json() {
+        for args in [
+            ["ravl", "check", "--controls", "a.avl"],
+            ["ravl", "check", "a.avl", "--controls"],
+        ] {
+            let cli = Cli::try_parse_from(args).unwrap();
+            assert!(matches!(
+                cli.command,
+                Command::Check {
+                    controls: true,
+                    json: false,
+                    ..
+                }
+            ));
+        }
+        let cli = Cli::try_parse_from(["ravl", "check", "a.avl"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Check {
+                controls: false,
+                ..
+            }
+        ));
+        let cli = Cli::try_parse_from(["ravl", "check", "--controls", "--json", "a.avl"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Check {
+                controls: true,
+                json: true,
+                ..
+            }
+        ));
+        assert!(Cli::try_parse_from(["ravl", "mass", "--controls", "a.mass"]).is_err());
     }
 }

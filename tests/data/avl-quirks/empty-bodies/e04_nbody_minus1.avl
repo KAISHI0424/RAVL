@@ -1,0 +1,19 @@
+EMPTY e04_nbody_minus1
+0.0
+0 0 0.0
+10.0 1.0 10.0
+0.25 0.0 0.0
+SURFACE
+Wing
+8 1.0 12 1.0
+SECTION
+0.0 0.0 0.0 1.0 0.0
+SECTION
+0.0 5.0 0.0 1.0 0.0
+BODY
+Pod
+-1 1.0
+TRANSLATE
+-1.0 0.0 0.0
+BFILE
+pod.dat

@@ -25,7 +25,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 
 **Waiting for CI (2026-12-06):** GitHub Actions stopped starting jobs (minutes or spending limit). The CI tasks T054, T128 and T053 wait until CI runs again; pull requests stay open, stacked, until then unless Kaishi decides otherwise.
 
-**Parked until Kaishi says go (2026-12-06):** the GUI tasks (Phase 7: T118, T119, T120, T121, T131, T135, T136, T137, T138) and the theory check (Phase 8b: T122, T123, T130, T133, T148, T149, wanted later). They stay in the list but are not picked until then.
+**Parked (2026-12-06):** the native `eframe` app tasks (Phase 7: T118, T119, T120, T121, T131, T135, T136, T137, T138), superseded for now by the VS Code extension (Phase 7a, Kaishi approved 2026-12-06; its tasks T500+ are worked by the extension thread) and the theory check (Phase 8b: T122, T123, T130, T133, T148, T149, wanted later). They stay in the list but are not picked until then.
 
 ## Phase 0: Setup and reference data
 
@@ -328,6 +328,27 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T137 | [auto] | S | Colour legend widget for contour plots: vertical scale bar, min/max and tick labels, rainbow and blue-white-red maps | T118 | Unit tests: colour at min, max and middle values exact; tick labels formatted like the Siemens example | todo |
 | T138 | [auto] | S | Viewport styling: light grey gradient background, orientation triad in the lower-left corner, document tab above | T120 | Screenshot test renders without error; triad axes follow the camera rotation (unit test on the matrix) | todo |
 | T131 | [auto] | S | App settings kept between runs (window size, recent files, dark or light theme) with `eframe` storage | T118 | Unit test: settings save and load round trip; missing or corrupt settings fall back to defaults | todo |
+
+## Phase 7a: VS Code extension
+
+The GUI is built first as a VS Code extension (Kaishi's choice, 2026-12-06; plan: https://claude.ai/artifact/2zVZaKdha9JCV3MmJ29Gs2). The extension lives in `editors/vscode/` (TypeScript) and talks to the Rust language server `crates/ravl-lsp`, which reuses the RAVL crates. M1 = T500–T511 (editor and model tree); M2 = 3D geometry; M3 = run and results; M4 = editing helpers. These pull requests stack off `main` and are merged by the porting thread after its own stack.
+
+| ID | Tag | Size | Task | Deps | Check | Status |
+|---|---|---|---|---|---|---|
+| T500 | [auto] | S | Extension skeleton in `editors/vscode/` (TypeScript, `package.json` with the `avl`, `mass` and `run` languages, ESLint, `@vscode/test-electron`) and a CI job that builds, lints, tests and packs a `.vsix` on Ubuntu, Windows and macOS (this task may change CI) | – | CI job green on all three systems; an extension test activates the extension on `vanilla.avl` and finds the `avl` language id | todo |
+| T501 | [auto] | S | Syntax colours: TextMate grammar for `.avl` (keywords, numbers, comments, file names) plus `.mass` and `.run` | T500 | Grammar snapshot tests (`vscode-tmgrammar-test`) over every AVL sample `.avl`, `.mass` and `.run` file; hand-written cases for every keyword, 4-letter abbreviations, `!` and `#` comments, signed and exponent numbers | todo |
+| T502 | [auto] | S | `ravl-lsp` crate skeleton (`tower-lsp-server` or `lsp-server` on stdio): initialize, open/change/close tracking, shutdown | T500 | Protocol tests drive the server in-process: capabilities exact, document text kept in sync through incremental edits (property test: random edits equal the edited string) | todo |
+| T503 | [auto] | S | Diagnostics: `load_avl_bytes` warnings and `LexError`s published as LSP diagnostics with the exact message, line and column | T502 | Every sample loads with exactly the warnings `ravl check` prints; every broken scenario file gives the same message and position as `ravl check` | todo |
+| T504 | [auto] | S | Outline: document symbols for the header, surfaces, sections, controls and bodies, with line ranges | T502 | Symbol trees for 3 samples compared exactly; property test: every symbol range lies inside the file and children lie inside parents, for all samples | todo |
+| T505 | [auto] | S | `ravl/model` request: the model tree as JSON (surfaces, sections, controls grouped by name, bodies, design variables, each with its line), schema in `docs/vscode-model.md` | T503 | Exact JSON for `vanilla` and 2 more samples; for every sample the counts equal `LoadSummary` | todo |
+| T506 | [auto] | S | RAVL Model tree view in the extension: fed by `ravl/model`, refreshed on edit, click jumps to the line, warning and error badges | T505 | Extension tests in CI: tree for `vanilla.avl` has the expected labels, clicking Section 1 moves the cursor to its line, an edit that breaks the file shows the error badge | todo |
+| T507 | [auto] | S | Hover help for every `.avl` keyword (text from AVL's user guide in `reference/avl-3.52/`) and the column name and unit of each number | T503 | Every keyword the parser accepts has a hover (test fails naming a missing one); exact hover text on 10 hand-picked positions | todo |
+| T508 | [auto] | S | Column hints: inlay hints naming each number on SURFACE, SECTION, CONTROL, header and BODY data lines | T504 | Exact hint lists for 3 samples; no hint on comment or blank lines; property test: one hint per number on every data line of every sample | todo |
+| T509 | [auto] | S | Document links for `AFILE` and `BFILE` names (resolved like the loader does) and folding ranges for SURFACE, SECTION and BODY blocks | T504 | Exact links and folding ranges for 3 samples; a missing file gives no link and a warning diagnostic | todo |
+| T510 | [auto] | S | Bundle `ravl-lsp` into a per-platform `.vsix` (win32-x64, darwin-arm64, darwin-x64, linux-x64) in CI; extension finds the bundled server or a `ravl.serverPath` setting | T502, T500 | CI job uploads 4 `.vsix` artifacts; extension test starts the bundled server and gets diagnostics for a broken file | todo |
+| T511 | [needs-you] | – | Install Node.js LTS on your PC, install the `.vsix` from CI, open `vanilla.avl` and tell Claude what to change | T506, T510 | Kaishi's feedback recorded in `docs/vscode-feedback.md` | todo |
+| T512 | [auto] | S | `ravl/geometry` request: section and panel corner points for the 3D view, from the geometry JSON | T070, T505 | Exact JSON for `vanilla`; corner points match the geometry reference dump to 1e-10 | todo |
+| T513 | [auto] | M | 3D geometry panel (webview with three.js): surfaces and bodies, orbit and zoom, tree selection highlighted | T512, T506 | Extension test: panel opens for `vanilla.avl` and reports 3 surfaces drawn; selection message round trip tested | todo |
 
 ## Phase 8b: Theory cross-check
 

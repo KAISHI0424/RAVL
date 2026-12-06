@@ -1,5 +1,10 @@
 # GUI look and feel
 
+> **Changed 2026-12-06:** Kaishi now wants a VS Code-like tool (tree view of the
+> airplane, easy to explore and extend), built first as a VS Code extension
+> (Phase 7a in `TASKS.md`, design plan: https://claude.ai/artifact/2zVZaKdha9JCV3MmJ29Gs2).
+> The Siemens notes below are kept for a possible standalone app later.
+
 Notes for Phase 7 (GUI), from Kaishi's answer to T050 on 2026-12-06.
 
 Kaishi wants RAVL's app to look like **Siemens CFD tools** (Simcenter FloEFD for

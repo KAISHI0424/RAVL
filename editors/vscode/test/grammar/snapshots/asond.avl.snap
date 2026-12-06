@@ -1,0 +1,192 @@
+>#***************************************
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#AVL dataset for Aerosond wing/tail
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#***************************************
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>AEROSONDE
+#^^^^^^^^^ entity.name.type.title.avl
+>#Mach
+#^^^^^ comment.line.avl
+> 0.0    
+# ^^^ constant.numeric.avl
+>#IYsym   IZsym   Zsym
+#^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+> 0       0       0.0
+# ^ constant.numeric.avl
+#         ^ constant.numeric.avl
+#                 ^^^ constant.numeric.avl
+>#Sref    Cref    Bref
+#^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>0.6204   0.2113  2.938
+#^^^^^^ constant.numeric.avl
+#         ^^^^^^ constant.numeric.avl
+#                 ^^^^^ constant.numeric.avl
+>#Xref    Yref    Zref
+#^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>0.07     0.0      0.0
+#^^^^ constant.numeric.avl
+#         ^^^ constant.numeric.avl
+#                  ^^^ constant.numeric.avl
+>#
+#^ comment.line.avl
+>#===================================
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>SURFACE 
+#^^^^^^^ keyword.control.block.avl
+>Wing
+#^^^^ entity.name.section.avl
+>#Nchordwise  Ccpace  Nspanwise  Sspace
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>8            1.0     14         -2.0
+#^ constant.numeric.avl
+#             ^^^ constant.numeric.avl
+#                     ^^ constant.numeric.avl
+#                                ^^^^ constant.numeric.avl
+>YDUPLICATE
+#^^^^^^^^^^ keyword.other.avl
+>0.0
+#^^^ constant.numeric.avl
+>
+>SECTION
+#^^^^^^^ keyword.other.avl
+>#Xle    Yle    Zle     Chord   Ainc
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>0.      0.     0.      0.254    3.  
+#^^ constant.numeric.avl
+#        ^^ constant.numeric.avl
+#               ^^ constant.numeric.avl
+#                       ^^^^^ constant.numeric.avl
+#                                ^^ constant.numeric.avl
+>AFILE
+#^^^^^ keyword.other.file.avl
+>sd7037.dat
+#^^^^^^^^^^ string.unquoted.filename.avl
+>
+>SECTION
+#^^^^^^^ keyword.other.avl
+>#Xle    Yle    Zle     Chord   Ainc
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>0.0172  0.6226 0.      0.2287   3. 
+#^^^^^^ constant.numeric.avl
+#        ^^^^^^ constant.numeric.avl
+#               ^^ constant.numeric.avl
+#                       ^^^^^^ constant.numeric.avl
+#                                ^^ constant.numeric.avl
+>CONTROL
+#^^^^^^^ keyword.other.avl
+>aileron  -1.0  0.77  0. 0. 0.  -1.
+#         ^^^^ constant.numeric.avl
+#               ^^^^ constant.numeric.avl
+#                     ^^ constant.numeric.avl
+#                        ^^ constant.numeric.avl
+#                           ^^ constant.numeric.avl
+#                               ^^^ constant.numeric.avl
+>AFILE
+#^^^^^ keyword.other.file.avl
+>sd7037.dat
+#^^^^^^^^^^ string.unquoted.filename.avl
+>
+>SECTION
+#^^^^^^^ keyword.other.avl
+>#Xle    Yle    Zle     Chord   Ainc
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>0.0407  1.469  0.1193  0.150    3.  
+#^^^^^^ constant.numeric.avl
+#        ^^^^^ constant.numeric.avl
+#               ^^^^^^ constant.numeric.avl
+#                       ^^^^^ constant.numeric.avl
+#                                ^^ constant.numeric.avl
+>CONTROL
+#^^^^^^^ keyword.other.avl
+>aileron  -1.0  0.77  0. 0. 0.  -1.
+#         ^^^^ constant.numeric.avl
+#               ^^^^ constant.numeric.avl
+#                     ^^ constant.numeric.avl
+#                        ^^ constant.numeric.avl
+#                           ^^ constant.numeric.avl
+#                               ^^^ constant.numeric.avl
+>AFILE
+#^^^^^ keyword.other.file.avl
+>sd7037.dat
+#^^^^^^^^^^ string.unquoted.filename.avl
+>
+>#
+#^ comment.line.avl
+>#===================================
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>SURFACE 
+#^^^^^^^ keyword.control.block.avl
+>Tail
+#^^^^ entity.name.section.avl
+>#Nchordwise  Cspace   Nspanwise   Sspace
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>8            1.0       8          1.0
+#^ constant.numeric.avl
+#             ^^^ constant.numeric.avl
+#                       ^ constant.numeric.avl
+#                                  ^^^ constant.numeric.avl
+>YDUPLICATE
+#^^^^^^^^^^ keyword.other.avl
+>0.0
+#^^^ constant.numeric.avl
+>
+>SECTION
+#^^^^^^^ keyword.other.avl
+>#Xle    Yle    Zle     Chord   Ainc  
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>1.069   0.     0.45    0.1143   0.  
+#^^^^^ constant.numeric.avl
+#        ^^ constant.numeric.avl
+#               ^^^^ constant.numeric.avl
+#                       ^^^^^^ constant.numeric.avl
+#                                ^^ constant.numeric.avl
+>CONTROL
+#^^^^^^^ keyword.other.avl
+>elevator  1.0  0.70  0. 0. 0.   1.
+#          ^^^ constant.numeric.avl
+#               ^^^^ constant.numeric.avl
+#                     ^^ constant.numeric.avl
+#                        ^^ constant.numeric.avl
+#                           ^^ constant.numeric.avl
+#                                ^^ constant.numeric.avl
+>CONTROL
+#^^^^^^^ keyword.other.avl
+>rudder   -1.0  0.70  0. 0. 0.  -1.
+#         ^^^^ constant.numeric.avl
+#               ^^^^ constant.numeric.avl
+#                     ^^ constant.numeric.avl
+#                        ^^ constant.numeric.avl
+#                           ^^ constant.numeric.avl
+#                               ^^^ constant.numeric.avl
+>
+>SECTION
+#^^^^^^^ keyword.other.avl
+>#Xle    Yle    Zle     Chord   Ainc
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>1.069   0.45   0.10      0.1143   0. 
+#^^^^^ constant.numeric.avl
+#        ^^^^ constant.numeric.avl
+#               ^^^^ constant.numeric.avl
+#                         ^^^^^^ constant.numeric.avl
+#                                  ^^ constant.numeric.avl
+>CONTROL
+#^^^^^^^ keyword.other.avl
+>elevator  1.0  0.70  0. 0. 0.   1.
+#          ^^^ constant.numeric.avl
+#               ^^^^ constant.numeric.avl
+#                     ^^ constant.numeric.avl
+#                        ^^ constant.numeric.avl
+#                           ^^ constant.numeric.avl
+#                                ^^ constant.numeric.avl
+>CONTROL
+#^^^^^^^ keyword.other.avl
+>rudder   -1.0  0.70  0. 0. 0.  -1.
+#         ^^^^ constant.numeric.avl
+#               ^^^^ constant.numeric.avl
+#                     ^^ constant.numeric.avl
+#                        ^^ constant.numeric.avl
+#                           ^^ constant.numeric.avl
+#                               ^^^ constant.numeric.avl
+>
+>

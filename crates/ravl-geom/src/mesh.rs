@@ -20,6 +20,7 @@ use crate::Vec3;
 
 /// One lifting surface (`SURF_*` common blocks, indexed by surface `N`).
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "json", derive(serde::Serialize, serde::Deserialize))]
 pub struct Surface {
     /// Surface name from the `.avl` file (`STITLE(N)`).
     pub name: String,
@@ -35,7 +36,7 @@ pub struct Surface {
     /// its strips lies at the root. False for `IMAGS(N) = 1`.
     pub reflected: bool,
     /// Component index for `COMPONENT` / `INDEX` grouping (`LNCOMP(N)`).
-    pub component: usize,
+    pub component: i32,
     /// True if the surface sheds a wake (`LFWAKE(N)`, `NOWAKE` clears it).
     pub sheds_wake: bool,
     /// True if the surface sees the freestream alpha and beta (`LFALBE(N)`,
@@ -55,6 +56,7 @@ pub struct Surface {
 
 /// Hinge data of one control variable on one strip.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "json", derive(serde::Serialize, serde::Deserialize))]
 pub struct StripHinge {
     /// Hinge axis used to rotate the normal vectors (`VHINGE(:,J,N)`).
     pub axis: Vec3,
@@ -67,6 +69,7 @@ pub struct StripHinge {
 
 /// One chordwise strip (`STRP_*` common blocks, indexed by strip `J`).
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "json", derive(serde::Serialize, serde::Deserialize))]
 pub struct Strip {
     /// Index of the surface that holds this strip (`LSSURF(J)`, minus 1).
     pub surface: usize,
@@ -123,6 +126,7 @@ pub struct Strip {
 /// thickness there (`VRTX_S` common block, used for `CPOML` output and kept
 /// for STL export).
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "json", derive(serde::Serialize, serde::Deserialize))]
 pub struct AftNode {
     /// x and y of the node (`XYN1(:,I)` or `XYN2(:,I)`).
     pub xy: [f64; 2],
@@ -134,6 +138,7 @@ pub struct AftNode {
 
 /// One horseshoe vortex element (`VRTX_*` common blocks, indexed by `I`).
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "json", derive(serde::Serialize, serde::Deserialize))]
 pub struct VortexElement {
     /// Left end of the bound leg (`RV1(:,I)`).
     pub left: Vec3,
@@ -159,8 +164,14 @@ pub struct VortexElement {
     pub normal_vortex: Vec3,
     /// d(normal angle)/d(control) per control variable (`DCONTROL(I,:)`).
     pub control_gain: Vec<f64>,
+    /// Derivative of the control-point normal per control variable
+    /// (`ENC_D(:,I,:)`).
+    pub normal_control_d: Vec<Vec3>,
+    /// Derivative of the bound-leg normal per control variable
+    /// (`ENV_D(:,I,:)`).
+    pub normal_vortex_d: Vec<Vec3>,
     /// Component index (`LVCOMP(I)`).
-    pub component: usize,
+    pub component: i32,
     /// True if V·n = 0 is enforced at the control point (`LVNC(I)`).
     pub enforce_flow_tangency: bool,
     /// True if the control point sees the freestream alpha and beta
@@ -173,6 +184,7 @@ pub struct VortexElement {
 
 /// One slender body (`BODY_*` common blocks, indexed by body `L`).
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "json", derive(serde::Serialize, serde::Deserialize))]
 pub struct Body {
     /// Body name from the `.avl` file (`BTITLE(L)`).
     pub name: String,
@@ -186,10 +198,16 @@ pub struct Body {
     pub surface_area: f64,
     /// Body volume (`VOLBDY(L)`).
     pub volume: f64,
+    /// True if AVL writes one node slot right after this body that belongs
+    /// to no body: `BDUPL`'s loop over `NVB+1` nodes after a `YDUPLICATE`
+    /// image (see [`crate::body::BodyImage::stray_node`]). The next body
+    /// starts one slot later.
+    pub stray_after: bool,
 }
 
 /// One node of a body's source line (`RL(:,I)`, `RADL(I)`).
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "json", derive(serde::Serialize, serde::Deserialize))]
 pub struct BodyNode {
     /// Node position (`RL(:,I)`).
     pub point: Vec3,
@@ -199,6 +217,7 @@ pub struct BodyNode {
 
 /// The whole vortex-lattice mesh, laid out like AVL's global arrays.
 #[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "json", derive(serde::Serialize, serde::Deserialize))]
 pub struct Mesh {
     /// Number of control variables (`NCONTROL`).
     pub n_controls: usize,
@@ -470,12 +489,18 @@ impl Mesh {
             });
         }
         for (i, v) in self.vortices.iter().enumerate() {
-            if v.control_gain.len() != self.n_controls {
-                return Err(VortexControls {
-                    vortex: i,
-                    expected: self.n_controls,
-                    found: v.control_gain.len(),
-                });
+            for found in [
+                v.control_gain.len(),
+                v.normal_control_d.len(),
+                v.normal_vortex_d.len(),
+            ] {
+                if found != self.n_controls {
+                    return Err(VortexControls {
+                        vortex: i,
+                        expected: self.n_controls,
+                        found,
+                    });
+                }
             }
         }
         let mut next_node = 0;
@@ -493,7 +518,7 @@ impl Mesh {
                     found: body.n_nodes,
                 });
             }
-            next_node += body.n_nodes;
+            next_node += body.n_nodes + usize::from(body.stray_after);
         }
         if self.body_nodes.len() != next_node {
             return Err(BodyNodeCount {
@@ -582,6 +607,8 @@ mod tests {
             normal_control: Vec3::Z,
             normal_vortex: Vec3::Z,
             control_gain: vec![0.0; n_controls],
+            normal_control_d: vec![Vec3::ZERO; n_controls],
+            normal_vortex_d: vec![Vec3::ZERO; n_controls],
             component: 0,
             enforce_flow_tangency: true,
             sees_freestream: true,
@@ -618,6 +645,7 @@ mod tests {
                 length: 1.0,
                 surface_area: 1.0,
                 volume: 1.0,
+                stray_after: false,
             });
             for _ in 0..n {
                 mesh.body_nodes.push(BodyNode {
@@ -711,8 +739,26 @@ mod tests {
                 "vortex element 7: has gains for 2 controls, expected 1",
             ),
             (
+                Box::new(|m| m.vortices[3].normal_control_d.clear()),
+                "vortex element 3: has gains for 0 controls, expected 1",
+            ),
+            (
+                Box::new(|m| m.vortices[4].normal_vortex_d.push(Vec3::X)),
+                "vortex element 4: has gains for 2 controls, expected 1",
+            ),
+            (
                 Box::new(|m| m.bodies[1].first_node = 2),
                 "body 1: first node is 2, expected 3",
+            ),
+            (
+                Box::new(|m| m.bodies[0].stray_after = true),
+                "body 1: first node is 3, expected 4",
+            ),
+            (
+                Box::new(|m| {
+                    m.bodies[1].stray_after = true;
+                }),
+                "the bodies hold 6 nodes, the mesh has 5",
             ),
             (
                 Box::new(|m| m.bodies[1].n_nodes = 1),

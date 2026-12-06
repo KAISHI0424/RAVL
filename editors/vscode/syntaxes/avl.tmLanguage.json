@@ -1,0 +1,130 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "AVL configuration",
+  "scopeName": "source.avl",
+  "comment": "T501. AVL reads a keyword from the first 4 characters of a line, in any case; '#' or '!' in column 1 starts a comment line, and '!' after other text ends the line.",
+  "patterns": [
+    {
+      "include": "#title"
+    },
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#named-block"
+    },
+    {
+      "include": "#file-keyword"
+    },
+    {
+      "include": "#keyword"
+    },
+    {
+      "include": "#inline-comment"
+    },
+    {
+      "include": "#number"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "match": "^[!#].*$",
+      "name": "comment.line.avl"
+    },
+    "inline-comment": {
+      "match": "(?<=\\S)\\s*(!.*)$",
+      "captures": {
+        "1": {
+          "name": "comment.line.exclamation.avl"
+        }
+      }
+    },
+    "number": {
+      "match": "(?<![\\w.+-])[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eEdD][+-]?\\d+)?(?![\\w.])",
+      "name": "constant.numeric.avl"
+    },
+    "named-block": {
+      "comment": "SURFACE and BODY: the next significant line is the name.",
+      "begin": "(?i)^\\s*((?:SURF|BODY)\\S*)(.*)$",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.block.avl"
+        },
+        "2": {
+          "patterns": [
+            {
+              "include": "#inline-comment"
+            }
+          ]
+        }
+      },
+      "end": "^(?![!#])\\s*(\\S.*?)\\s*$",
+      "endCaptures": {
+        "1": {
+          "name": "entity.name.section.avl"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#comment"
+        }
+      ]
+    },
+    "file-keyword": {
+      "comment": "AFILE and BFILE: the next significant line is a file name.",
+      "begin": "(?i)^\\s*((?:AFIL|BFIL)\\S*)(.*)$",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.other.file.avl"
+        },
+        "2": {
+          "patterns": [
+            {
+              "include": "#inline-comment"
+            },
+            {
+              "include": "#number"
+            }
+          ]
+        }
+      },
+      "end": "^(?![!#])\\s*(\\S.*?)\\s*$",
+      "endCaptures": {
+        "1": {
+          "name": "string.unquoted.filename.avl"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#comment"
+        }
+      ]
+    },
+    "keyword": {
+      "match": "(?i)^\\s*((?:SECT|YDUP|SCAL|TRAN|ANGL|AINC|NOWA|NOAL|NOLO|COMP|INDE|NACA|AIRF|CLAF|CDCL|CONT|DESI|CORE|BSEC)\\S*)|(?i)^\\s*(EOF)\\b",
+      "captures": {
+        "1": {
+          "name": "keyword.other.avl"
+        },
+        "2": {
+          "name": "keyword.control.eof.avl"
+        }
+      }
+    },
+    "title": {
+      "comment": "The first significant line of the file is the configuration's title.",
+      "begin": "\\A",
+      "end": "^(?![!#])\\s*(\\S.*?)\\s*$",
+      "endCaptures": {
+        "1": {
+          "name": "entity.name.type.title.avl"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#comment"
+        }
+      ]
+    }
+  }
+}

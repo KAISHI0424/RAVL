@@ -9,6 +9,10 @@ license = "GPL-3.0-or-later"
 repository = "https://github.com/KAISHI0424/RAVL"
 authors = ["RAVL contributors"]
 
+[workspace.dependencies]
+# Property tests (CLAUDE.md rule 4).
+proptest = "1.12"
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_debug_implementations = "warn"

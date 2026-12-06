@@ -362,7 +362,7 @@ Theory checks from the cross-check plan (https://claude.ai/artifact/LKEdop9YB3QN
 
 | ID | Tag | Size | Task | Deps | Check | Status |
 |---|---|---|---|---|---|---|
-| T400 | [auto] | S | `crates/ravl-theory`: a test-only crate (`publish = false`) with `src/analytic.rs` for textbook formulas, each citing book, edition and section, and a first formula (2-D point vortex speed Γ/(2πr)) | T122 | Crate builds; the formula's unit tests pass; added to `docs/theory/README.md` | todo |
+| T400 | [auto] | S | `crates/ravl-theory`: a test-only crate (`publish = false`) with `src/analytic.rs` for textbook formulas, each citing book, edition and section, and a first formula (2-D point vortex speed Γ/(2πr)) | T122 | Crate builds; the formula's unit tests pass; added to `docs/theory/README.md` | done (2026-12-06, `task/T400-theory-crate`) |
 | T401 | [auto] | S | Check K1: `vorvelc` against the closed-form Biot-Savart velocity of a horseshoe (bound segment plus two semi-infinite trailing legs, Katz and Plotkin section 2.11) at Mach 0, zero core, for 200+ random points away from the lines | T400 | Relative error at most 1e-12 | todo |
 | T402 | [auto] | S | Check K2: a very long bound segment tends to the 2-D vortex, and a point near the middle of a very wide horseshoe sees Γ/(2πr) from the bound leg | T400 | Converges to the 2-D value; error falls as 1/length² as theory predicts | todo |
 | T403 | [auto] | S | Check K3: velocity of a closed square vortex ring (built from `vorvelc` pieces) far away matches a point vortex dipole, and its numerical divergence is zero | T400 | Dipole match to 1e-6 at 1000 ring sizes away; divergence below 1e-10 | todo |

@@ -1,0 +1,200 @@
+//! T502: drive the server over an in-memory connection, as the editor does.
+
+use std::thread;
+
+use lsp_server::{Connection, Message, Notification, Request, RequestId, Response};
+use lsp_types::notification::{
+    DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, Exit, Initialized,
+    Notification as _,
+};
+use lsp_types::request::{Initialize, Request as _, Shutdown};
+use lsp_types::{
+    DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams, Position,
+    Range, TextDocumentContentChangeEvent, TextDocumentIdentifier, TextDocumentItem, Uri,
+    VersionedTextDocumentIdentifier,
+};
+use ravl_lsp::Server;
+use serde_json::json;
+
+fn uri() -> Uri {
+    "file:///runs/vanilla.avl".parse().unwrap()
+}
+
+fn notify<P: serde::Serialize>(method: &str, p: P) -> Notification {
+    Notification::new(method.to_string(), p)
+}
+
+#[test]
+fn initialize_answers_exact_capabilities_and_shutdown_ends_cleanly() {
+    let (server_side, client) = Connection::memory();
+    let handle = thread::spawn(move || ravl_lsp::run(&server_side).map_err(|e| e.to_string()));
+
+    client
+        .sender
+        .send(Message::Request(Request::new(
+            RequestId::from(1),
+            Initialize::METHOD.to_string(),
+            json!({"capabilities": {}}),
+        )))
+        .unwrap();
+    let Message::Response(Response {
+        id,
+        response_result,
+    }) = client.receiver.recv().unwrap()
+    else {
+        panic!("expected the initialize response");
+    };
+    assert_eq!(id, RequestId::from(1));
+    assert_eq!(
+        response_result.unwrap(),
+        json!({
+            "capabilities": {
+                "positionEncoding": "utf-16",
+                "textDocumentSync": {"openClose": true, "change": 2}
+            },
+            "serverInfo": {"name": "ravl-lsp", "version": env!("CARGO_PKG_VERSION")}
+        })
+    );
+    client
+        .sender
+        .send(Message::Notification(notify(
+            Initialized::METHOD,
+            json!({}),
+        )))
+        .unwrap();
+
+    // An unknown request gets MethodNotFound, with its name.
+    client
+        .sender
+        .send(Message::Request(Request::new(
+            RequestId::from(2),
+            "ravl/nothing".into(),
+            json!(null),
+        )))
+        .unwrap();
+    let Message::Response(r) = client.receiver.recv().unwrap() else {
+        panic!("expected a response");
+    };
+    let e = r.response_result.unwrap_err();
+    assert_eq!(
+        (e.code, e.message.as_str()),
+        (-32601, "unknown request: ravl/nothing")
+    );
+
+    // An edit to a document that is not open is logged, not fatal.
+    client
+        .sender
+        .send(Message::Notification(notify(
+            DidChangeTextDocument::METHOD,
+            DidChangeTextDocumentParams {
+                text_document: VersionedTextDocumentIdentifier {
+                    uri: uri(),
+                    version: 2,
+                },
+                content_changes: vec![],
+            },
+        )))
+        .unwrap();
+    let Message::Notification(log) = client.receiver.recv().unwrap() else {
+        panic!("expected a log message");
+    };
+    assert_eq!(log.method, "window/logMessage");
+    assert_eq!(
+        log.params,
+        json!({"type": 2, "message": "edit to a document that is not open: file:///runs/vanilla.avl"})
+    );
+
+    client
+        .sender
+        .send(Message::Request(Request::new(
+            RequestId::from(3),
+            Shutdown::METHOD.to_string(),
+            json!(null),
+        )))
+        .unwrap();
+    let Message::Response(r) = client.receiver.recv().unwrap() else {
+        panic!("expected the shutdown response");
+    };
+    assert_eq!(r.id, RequestId::from(3));
+    assert_eq!(r.response_result.unwrap(), json!(null));
+    client
+        .sender
+        .send(Message::Notification(notify(Exit::METHOD, json!(null))))
+        .unwrap();
+    assert_eq!(handle.join().unwrap(), Ok(()));
+}
+
+#[test]
+fn open_change_close_keeps_the_text_in_sync() {
+    let mut s = Server::new();
+    s.handle_notification(notify(
+        DidOpenTextDocument::METHOD,
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: uri(),
+                language_id: "avl".into(),
+                version: 1,
+                text: "Plane Vanilla\r\nSURFACE\r\nWing\r\n".into(),
+            },
+        },
+    ));
+    assert_eq!(s.open_documents(), 1);
+    s.handle_notification(notify(
+        DidChangeTextDocument::METHOD,
+        DidChangeTextDocumentParams {
+            text_document: VersionedTextDocumentIdentifier {
+                uri: uri(),
+                version: 2,
+            },
+            content_changes: vec![
+                TextDocumentContentChangeEvent {
+                    range: Some(Range::new(Position::new(2, 0), Position::new(2, 4))),
+                    range_length: None,
+                    text: "H-stab".into(),
+                },
+                TextDocumentContentChangeEvent {
+                    range: Some(Range::new(Position::new(0, 6), Position::new(0, 6))),
+                    range_length: None,
+                    text: "Very ".into(),
+                },
+            ],
+        },
+    ));
+    let d = s.document(&uri()).unwrap();
+    assert_eq!(d.text(), "Plane Very Vanilla\r\nSURFACE\r\nH-stab\r\n");
+    assert_eq!(d.version(), 2);
+    assert!(s.take_logs().is_empty());
+
+    // A bad edit is logged and changes nothing.
+    s.handle_notification(notify(
+        DidChangeTextDocument::METHOD,
+        DidChangeTextDocumentParams {
+            text_document: VersionedTextDocumentIdentifier {
+                uri: uri(),
+                version: 3,
+            },
+            content_changes: vec![TextDocumentContentChangeEvent {
+                range: Some(Range::new(Position::new(9, 0), Position::new(9, 0))),
+                range_length: None,
+                text: "x".into(),
+            }],
+        },
+    ));
+    assert_eq!(s.document(&uri()).unwrap().version(), 2);
+    assert_eq!(
+        s.take_logs(),
+        vec![
+            "ignored an edit to file:///runs/vanilla.avl: line 9 is past the end of the document (4 lines)"
+                .to_string()
+        ]
+    );
+
+    s.handle_notification(notify(
+        DidCloseTextDocument::METHOD,
+        DidCloseTextDocumentParams {
+            text_document: TextDocumentIdentifier { uri: uri() },
+        },
+    ));
+    assert_eq!(s.open_documents(), 0);
+    assert!(s.document(&uri()).is_none());
+}

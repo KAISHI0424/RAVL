@@ -1,0 +1,27 @@
+# AVL 3.52 'LOAD <name>.avl' then QUIT, in strips500/ (T221): each overflow line AVL printed, verbatim after '<name> say ', then '<name> strips N' and '<name> vortices N' as AVL printed them (none when AVL stopped).
+s0_500 strips 500
+s0_500 vortices 2000
+s1_499 strips 500
+s1_499 vortices 2000
+s250_250 strips 500
+s250_250 vortices 2000
+s499_1 strips 500
+s499_1 vortices 2000
+s500_0 strips 500
+s500_0 vortices 2000
+two_surfaces_500 strips 1000
+two_surfaces_500 vortices 4000
+u499_sec3 strips 499
+u499_sec3 vortices 1996
+u500_scaled strips 500
+u500_scaled vortices 2000
+u500_sec3 strips 500
+u500_sec3 vortices 2000
+u500_sec3_cos strips 500
+u500_sec3_cos vortices 2000
+u500_sec5_dihedral strips 500
+u500_sec5_dihedral vortices 2000
+u501_sec3 say * MAKESURF: Array overflow.  Increase KSMAX to         501
+u501_sec3 strips 500
+u501_sec3 vortices 2000
+ydup_500 say SDUPL: Strip array overflow. Increase NSMAX currently          500

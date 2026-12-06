@@ -92,6 +92,19 @@ fn first_chars(s: &str, n: usize) -> &str {
 /// tells that AVL would stop on it.
 // Ported from AVL 3.52 airutil.f: READBL (one element)
 pub fn read_coordinates(text: &str) -> Result<CoordinateFile, LexError> {
+    coordinates(text, false)
+}
+
+/// [`read_coordinates`] on a file's bytes, read as AVL reads them (see
+/// [`crate::text`]): UTF-8 as before, with the non-ASCII warning, and any
+/// other text as Latin-1, one character per byte, so the 80-column name and
+/// domain lines count bytes as AVL's do (no non-ASCII warning).
+pub fn read_coordinates_bytes(bytes: &[u8]) -> Result<CoordinateFile, LexError> {
+    let d = crate::text::decode(bytes);
+    coordinates(&d.text, d.latin1)
+}
+
+fn coordinates(text: &str, latin1: bool) -> Result<CoordinateFile, LexError> {
     let lines: Vec<&str> = crate::lexer::records(text).collect();
     let err = |line: usize, column: usize, message: String| LexError {
         line,
@@ -217,6 +230,7 @@ pub fn read_coordinates(text: &str) -> Result<CoordinateFile, LexError> {
         format,
         reversed,
         warnings: non_ascii_warning(text, "80 for the name and domain lines")
+            .filter(|_| !latin1)
             .into_iter()
             .collect(),
     })
@@ -258,8 +272,8 @@ pub fn read_coordinate_file(
     dir: &std::path::Path,
     name: &str,
 ) -> std::io::Result<Result<CoordinateFile, LexError>> {
-    let text = std::fs::read_to_string(dir.join(name))?;
-    Ok(read_coordinates(&text))
+    let bytes = std::fs::read(dir.join(name))?;
+    Ok(read_coordinates_bytes(&bytes))
 }
 
 #[cfg(test)]

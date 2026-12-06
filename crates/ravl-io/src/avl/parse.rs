@@ -312,6 +312,134 @@ fn check_body_duplicate(bodies: &[Body], active: Active, line: usize) -> Result<
     Ok(())
 }
 
+/// Most bodies AVL's arrays hold, images included (`NBMAX` in `ADIMEN.INC`).
+pub const BODY_LIMIT: usize = 20;
+
+/// Most body source-line nodes AVL's arrays hold over all bodies (`NLMAX`
+/// in `ADIMEN.INC`).
+pub const BODY_NODES_TOTAL_LIMIT: i32 = 500;
+
+/// AVL's message when a body or its image would bring the body nodes to
+/// `n`, over [`BODY_NODES_TOTAL_LIMIT`], as MAKEBODY and BDUPL print it.
+pub fn nlmax_overflow_message(n: i32) -> String {
+    format!("*** MAKEBODY: Array overflow. Increase NLMAX to{n:>12}")
+}
+
+/// The body nodes AVL adds for `b` (`NLNODE`): MAKEBODY writes `NVB` nodes
+/// (`Nbody` cut to [`BODY_NODE_LIMIT`]), and BDUPL writes `NVB + 1` for the
+/// image (one stray node after it).
+// Ported from AVL 3.52 amake.f: MAKEBODY (DO IVB = 1, NVB: NLNODE = NLNODE + 1)
+fn body_nodes(b: &Body) -> i32 {
+    let nvb = b.n_body.min(BODY_NODE_LIMIT);
+    nvb.max(0)
+        + if b.y_duplicate.is_some() {
+            (nvb + 1).max(0)
+        } else {
+            0
+        }
+}
+
+/// AVL's `BDUPL` message when a `YDUPLICATE` body image would be body
+/// [`BODY_LIMIT`] + 1, as AVL prints it.
+pub fn bdupl_body_overflow_message() -> String {
+    format!("BDUPL: Body array overflow. Increase NBMAX currently {BODY_LIMIT:>12}")
+}
+
+/// What AVL does with the active body when a `SURFACE`, `BODY`, `EOF` line
+/// or the end of the file closes it (after the symmetry-plane check, where
+/// AVL makes one): its body count `NBODY` counts the bodies kept so far and
+/// their images. INPUT keeps a body past [`BODY_LIMIT`] (it builds it over
+/// body 20, `IBODY = MIN(NBODY, NBMAX)`), and AVL then crashes when it runs
+/// a case: a warning on the first such body. `BDUPL` stops when the body's
+/// image would go past the limit.
+// Ported from AVL 3.52 ainput.f: INPUT (IBODY = MIN(NBODY, NBMAX))
+// Ported from AVL 3.52 amake.f: BDUPL (IF(NNI.GT.NBMAX) ... STOP, IF(NLNODE+NVB.GT.NLMAX) ... STOP)
+// Ported from AVL 3.52 amake.f: MAKEBODY (IF(NLNODE+NVB.GT.NLMAX) ... STOP)
+fn close_body(
+    bodies: &[Body],
+    active: Active,
+    line: usize,
+    warnings: &mut Vec<Warning>,
+) -> Result<(), LexError> {
+    let Active::Body(i) = active else {
+        return Ok(());
+    };
+    let b = &bodies[i];
+    let nbody = i
+        + 1
+        + bodies[..i]
+            .iter()
+            .filter(|b| b.y_duplicate.is_some())
+            .count();
+    if nbody == BODY_LIMIT + 1 {
+        crate::warning::insert_in_line_order(
+            warnings,
+            Warning {
+                line: b.line,
+                message: format!(
+                    "body '{}' is body {nbody}, past AVL's {BODY_LIMIT}-body arrays: AVL 3.52 \
+                     builds it over body {BODY_LIMIT} and crashes when it runs a case",
+                    b.name
+                ),
+            },
+        );
+    }
+    // MAKEBODY: IF(NLNODE+NVB.GT.NLMAX) ... STOP.
+    let nlnode: i32 = bodies[..i].iter().map(body_nodes).sum();
+    let nvb = b.n_body.min(BODY_NODE_LIMIT);
+    let total_stop = |n: i32, what: &str| LexError {
+        line,
+        column: 1,
+        message: format!(
+            "body '{}'{what} would bring AVL's body nodes to {n}, over its limit of \
+             {BODY_NODES_TOTAL_LIMIT}; AVL 3.52 prints \"{}\" and stops",
+            b.name,
+            nlmax_overflow_message(n)
+        ),
+    };
+    if nlnode + nvb > BODY_NODES_TOTAL_LIMIT {
+        return Err(total_stop(nlnode + nvb, ""));
+    }
+    if b.y_duplicate.is_some() && nbody >= BODY_LIMIT {
+        return Err(LexError {
+            line,
+            column: 1,
+            message: format!(
+                "body '{}': its YDUPLICATE image would be body {}, over AVL's limit of \
+                 {BODY_LIMIT} bodies; AVL 3.52 prints \"{}\" and stops",
+                b.name,
+                nbody + 1,
+                bdupl_body_overflow_message()
+            ),
+        });
+    }
+    if b.y_duplicate.is_some() {
+        // BDUPL: the same check for the image's NVB nodes, then NVB + 1
+        // written.
+        let after = nlnode + nvb.max(0);
+        if after + nvb > BODY_NODES_TOTAL_LIMIT {
+            return Err(total_stop(after + nvb, ": its YDUPLICATE image"));
+        }
+        let written = nlnode + body_nodes(b);
+        if written > BODY_NODES_TOTAL_LIMIT {
+            crate::warning::insert_in_line_order(
+                warnings,
+                Warning {
+                    line: b.line,
+                    message: format!(
+                        "body '{}' brings AVL's body nodes to {written}, over its \
+                         {BODY_NODES_TOTAL_LIMIT}-node arrays: AVL 3.52's BDUPL checks its \
+                         image's nodes but writes one more, past its arrays without a check, so \
+                         its results for this file can't be trusted",
+                        b.name
+                    ),
+                },
+            );
+        }
+    }
+    Ok(())
+}
+
 /// Parse a whole `.avl` file.
 ///
 /// Follows AVL's `INPUT` routine: keywords are matched on four letters, a keyword
@@ -453,17 +581,48 @@ type SurfaceCheck<'c> = &'c mut dyn FnMut(&Surface) -> Result<(), LexError>;
 /// order: at least 2 sections, the section-Nspan sum, negative section Nspan
 /// (RAVL's), then `on_close`.
 fn close_surface(
-    surfaces: &[Surface],
+    surfaces: &mut [Surface],
     active: Active,
+    closed_at: Option<usize>,
     on_close: &mut Option<SurfaceCheck<'_>>,
 ) -> Result<(), LexError> {
     check_section_count(surfaces, active)?;
     check_section_spans(surfaces, active)?;
     check_negative_section_spans(surfaces, active)?;
-    if let (Active::Surface(i), Some(check)) = (active, on_close.as_mut()) {
-        check(&surfaces[i])?;
+    if let Active::Surface(i) = active {
+        surfaces[i].closed_at = closed_at;
+        if let Some(check) = on_close.as_mut() {
+            check(&surfaces[i])?;
+        }
     }
     Ok(())
+}
+
+/// The warning for a coordinate file with more points than AVL's arrays
+/// hold (`IBX`, [`crate::coords::AVL_MAX_POINTS`]): AVL's `READBL` stops on
+/// it, RAVL reads it all. (`GETCAM`'s own limit, 500, is never reached.)
+// Ported from AVL 3.52 airutil.f: READBL (IF(IIB(N).GT.IBX) ... STOP)
+fn file_points_warning(what: &str, name: &str, n: usize, line: usize) -> Warning {
+    Warning {
+        line,
+        message: format!(
+            "{what} file {name} has {n} points; AVL 3.52 stops on more than {} (\"*** READBL: \
+             Too many airfoil points. Increase IBX to{n:>12}\"), RAVL reads them all",
+            crate::coords::AVL_MAX_POINTS
+        ),
+    }
+}
+
+/// [`file_points_warning`] for a read coordinate file, if it has too many
+/// points.
+fn too_many_points(
+    what: &str,
+    name: &str,
+    c: &crate::coords::CoordinateFile,
+    line: usize,
+) -> Option<Warning> {
+    c.exceeds_avl_limit()
+        .then(|| file_points_warning(what, name, c.points.len(), line))
 }
 
 /// Reads a body shape file's text, or says why it can't.
@@ -538,8 +697,9 @@ fn parse(
         };
         match line.keyword().as_str() {
             "EOF " => {
-                close_surface(&surfaces, active, &mut on_close)?;
+                close_surface(&mut surfaces, active, None, &mut on_close)?;
                 check_body_duplicate(&bodies, active, line.number)?;
+                close_body(&bodies, active, line.number, &mut warnings)?;
                 active = Active::None;
                 break;
             }
@@ -556,7 +716,8 @@ fn parse(
                 });
             }
             "SURF" => {
-                close_surface(&surfaces, active, &mut on_close)?;
+                close_surface(&mut surfaces, active, Some(line.number), &mut on_close)?;
+                close_body(&bodies, active, line.number, &mut warnings)?;
                 let name = fortran_name(
                     &lines.next_or("the surface name")?,
                     NAME_LENGTH,
@@ -578,8 +739,9 @@ fn parse(
                 active = Active::Surface(surfaces.len() - 1);
             }
             "BODY" => {
-                close_surface(&surfaces, active, &mut on_close)?;
+                close_surface(&mut surfaces, active, Some(line.number), &mut on_close)?;
                 check_body_duplicate(&bodies, active, line.number)?;
+                close_body(&bodies, active, line.number, &mut warnings)?;
                 let name = fortran_name(
                     &lines.next_or("the body name")?,
                     NAME_LENGTH,
@@ -589,7 +751,10 @@ fn parse(
                 let l = lines.next_or("Nbody Bspace")?;
                 let p = l.read(&[Item::Integer, Item::Real])?;
                 let (n, bspace) = (p[0] as i32, p[1]);
-                bodies.push(Body::new(name, n, bspace));
+                bodies.push(Body {
+                    line: l.number,
+                    ..Body::new(name, n, bspace)
+                });
                 body_lines.push(l.number);
                 active = Active::Body(bodies.len() - 1);
             }
@@ -681,6 +846,10 @@ fn parse(
                             .map(|r| super::bodies::check_body_file(&bodies[i], &file, r));
                         let dropped = match shape {
                             Some(Ok(c)) => {
+                                if let Some(w) = too_many_points("body", &file.path, &c, file.line)
+                                {
+                                    warnings.push(w);
+                                }
                                 if let Some(check) = on_shape.as_mut() {
                                     warnings.extend(check(&ShapePoints {
                                         kind: ShapeKind::Body,
@@ -886,11 +1055,14 @@ fn parse(
                         if points.len() >= crate::coords::AVL_MAX_POINTS {
                             warnings.push(Warning {
                                 line: line.number,
+                                // AVL's loop index I is one past the last point.
                                 message: format!(
                                     "AIRFOIL has {} points; AVL 3.52 stops on {} or more \
-                                     (Airfoil array overflow), RAVL reads them all",
+                                     (\"*** AINPUT: Airfoil array overflow.  Increase IBX \
+                                     to{:>12}\"), RAVL reads them all",
                                     points.len(),
-                                    crate::coords::AVL_MAX_POINTS
+                                    crate::coords::AVL_MAX_POINTS,
+                                    points.len() + 1
                                 ),
                             });
                         }
@@ -911,6 +1083,14 @@ fn parse(
                                 if let Some(r) = read.as_mut() {
                                     match check_airfoil_file(&name, l.number, *r)? {
                                         Ok(points) => {
+                                            if points.len() > crate::coords::AVL_MAX_POINTS {
+                                                warnings.push(file_points_warning(
+                                                    "airfoil",
+                                                    &name,
+                                                    points.len(),
+                                                    l.number,
+                                                ));
+                                            }
                                             if let Some(check) = on_shape.as_mut() {
                                                 warnings.extend(check(&ShapePoints {
                                                     kind: ShapeKind::Airfoil,
@@ -948,8 +1128,9 @@ fn parse(
             }),
         }
     }
-    close_surface(&surfaces, active, &mut on_close)?;
+    close_surface(&mut surfaces, active, None, &mut on_close)?;
     check_body_duplicate(&bodies, active, lines.last_line)?;
+    close_body(&bodies, active, lines.last_line, &mut warnings)?;
     // Latin-1 text has one character per byte, so its columns are AVL's.
     if let Some(w) = crate::warning::non_ascii_warning(src, AVL_LIMITS).filter(|_| !latin1) {
         crate::warning::insert_in_line_order(&mut warnings, w);

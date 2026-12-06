@@ -6,10 +6,13 @@ pub mod input;
 pub mod interp;
 pub mod mesh;
 pub mod naca;
+pub mod normals;
+pub mod placement;
 pub mod section;
 pub mod spacing;
 pub mod span;
 pub mod spline;
+pub mod strips;
 pub mod vec;
 
 pub use vec::Vec3;

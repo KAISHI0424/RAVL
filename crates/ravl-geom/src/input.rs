@@ -2,7 +2,9 @@
 //! `INPUT` builds it when it reads the file.
 
 use ravl_io::Warning;
-use ravl_io::avl::{AvlFile, BodyShape, ShapeKind, ShapePoints, Surface, parse_avl_bytes_with};
+use ravl_io::avl::{
+    AvlFile, BodyShape, CHORD_VORTEX_LIMIT, ShapeKind, ShapePoints, Surface, parse_avl_bytes_with,
+};
 use ravl_io::lexer::LexError;
 
 use crate::Vec3;
@@ -278,13 +280,23 @@ fn stations(kind: ShapeKind) -> usize {
 /// relative to `dir`. This is what `ravl check` runs.
 ///
 /// Then the bodies are built as AVL builds them ([`body_layout`]), and each
-/// body with a `BFILE` shape that comes out with zero volume gets
-/// [`zero_volume_warnings`]' warning.
+/// body with a `BFILE` shape that comes out with zero volume or a negative
+/// surface area gets [`zero_volume_warnings`]' or [`negative_area_warnings`]'
+/// warning; each section interval left without strips gets
+/// [`empty_interval_warnings`]' warning, and each body without a shape
+/// [`shapeless_body_warnings`]'. AVL's 500-strip arrays are checked as each
+/// surface is built ([`NSMAX`]).
 pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, LexError> {
+    let mut strips = StripCount::default();
+    let mut variables = Variables::default();
     let mut file = parse_avl_bytes_with(
         bytes,
         dir,
-        |s| check_surface_spanwise(s).map_err(Into::into),
+        |s| {
+            check_surface_spanwise(s)?;
+            variables.add(s)?;
+            strips.add(s)
+        },
         check_shape,
     )?;
     let shapes = ravl_io::avl::read_body_shapes(&file, dir);
@@ -294,11 +306,596 @@ pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, Le
         column: 1,
         message: e.to_string(),
     })?;
-    for w in zero_volume_warnings(&file, &shapes, &layout) {
+    let mut body_warnings = zero_volume_warnings(&file, &shapes, &layout);
+    body_warnings.extend(negative_area_warnings(&file, &shapes, &layout));
+    body_warnings.extend(empty_interval_warnings(&file));
+    body_warnings.extend(shapeless_body_warnings(&file, &shapes));
+    body_warnings.extend(strips.warning);
+    body_warnings.extend(strips.vortex_warning);
+    body_warnings.extend(strips.surface_warning);
+    for w in body_warnings {
         let at = file.warnings.partition_point(|v| v.line <= w.line);
         file.warnings.insert(at, w);
     }
     Ok(file)
+}
+
+/// The counts AVL prints when `LOAD` has read a file (INPUT's summary):
+/// Mach number, bodies and solid surfaces (`YDUPLICATE` images included),
+/// strips, vortices, control variables, design parameters, and the symmetry
+/// planes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LoadSummary {
+    /// `MACH`.
+    pub mach: f64,
+    /// `NBODY`: the bodies AVL keeps, and their images.
+    pub bodies: usize,
+    /// `NSURF`: the surfaces and their images.
+    pub surfaces: usize,
+    /// `NSTRIP`: every surface's strips, images included.
+    pub strips: usize,
+    /// `NVOR`: every strip's vortices, images included.
+    pub vortices: usize,
+    /// `NCONTROL`.
+    pub controls: usize,
+    /// `NDESIGN`.
+    pub designs: usize,
+    /// `IYSYM` (-1, 0 or 1).
+    pub iysym: i32,
+    /// `IZSYM` (-1, 0 or 1).
+    pub izsym: i32,
+    /// `ZSYM` (`YSYM` is always 0 in AVL 3.52).
+    pub zsym: f64,
+}
+
+impl LoadSummary {
+    /// The summary of a file that loads ([`load_avl_bytes`]).
+    ///
+    /// # Errors
+    /// AVL's stop on a surface's spanwise spacing (not met by a file that
+    /// loads).
+    pub fn of(file: &AvlFile) -> Result<Self, SpanSpacingStop> {
+        let images = |y: Option<f64>| 1 + usize::from(y.is_some());
+        // The parser already drops the bodies AVL drops (a BFILE it can't use).
+        let bodies = file.bodies.iter().map(|b| images(b.y_duplicate)).sum();
+        let (mut strips, mut vortices) = (0, 0);
+        for s in &file.surfaces {
+            let n = crate::strips::surface_strips(s)?.len() * images(s.y_duplicate);
+            strips += n;
+            vortices += n * s.n_chord.clamp(0, ravl_io::avl::CHORD_VORTEX_LIMIT) as usize;
+        }
+        Ok(LoadSummary {
+            mach: file.header.mach,
+            bodies,
+            surfaces: file.surfaces.iter().map(|s| images(s.y_duplicate)).sum(),
+            strips,
+            vortices,
+            controls: control_counts(file).last().copied().unwrap_or(0),
+            designs: file.design_names().len().min(NGMAX),
+            iysym: file.header.iysym.signum(),
+            izsym: file.header.izsym.signum(),
+            zsym: file.header.zsym,
+        })
+    }
+
+    /// The summary as AVL prints it (its FORMATs 2018, 2019 and 2024-2027),
+    /// one line per entry, blank lines included.
+    // Ported from AVL 3.52 ainput.f: INPUT (lines 1222-1241: WRITE 2018, 2019, 2024-2027)
+    pub fn avl_text(&self) -> String {
+        use ravl_io::fortran_fmt::{fortran_f, fortran_i};
+        let i4 = |n: usize| fortran_i(i64::try_from(n).unwrap_or(i64::MAX), 4);
+        let mut out = format!(" Mach ={}\n\n", fortran_f(self.mach, 10, 4));
+        out += &format!(" {} Bodies\n", i4(self.bodies));
+        out += &format!(" {} Solid surfaces\n", i4(self.surfaces));
+        out += &format!(" {} Strips\n", i4(self.strips));
+        out += &format!(" {} Vortices\n\n", i4(self.vortices));
+        out += &format!(" {} Control variables\n", i4(self.controls));
+        out += &format!(" {} Design parameters\n", i4(self.designs));
+        let ysym = fortran_f(0.0, 10, 4);
+        let zsym = fortran_f(self.zsym, 10, 4);
+        match self.iysym {
+            1 => out += &format!("\n Y Symmetry: Wall plane   at Ysym ={ysym}\n"),
+            -1 => out += &format!("\n Y Symmetry: Free surface at Ysym ={ysym}\n"),
+            _ => {}
+        }
+        match self.izsym {
+            1 => out += &format!("\n Z Symmetry: Ground plane at Zsym ={zsym}\n"),
+            -1 => out += &format!("\n Z Symmetry: Free surface at Zsym ={zsym}\n"),
+            _ => {}
+        }
+        out
+    }
+}
+
+/// Each `CONTROL` line's control-variable number (from 0), per surface,
+/// section and line, as AVL's INPUT assigns them (`ICONTD`): a name already
+/// declared gets its number, a new one the next (capped at the last of
+/// [`NDMAX`] slots, as AVL's `MIN(NCONTROL, NDMAX)`). A name that fills
+/// AVL's 16 characters never matches (see
+/// [`ravl_io::avl::AvlFile::control_names`]).
+// Ported from AVL 3.52 ainput.f: INPUT (CONTROL name lookup: ICONTD)
+pub fn control_numbers(file: &ravl_io::avl::AvlFile) -> Vec<Vec<Vec<usize>>> {
+    let mut names: Vec<&str> = Vec::new();
+    let mut n_controls = 0usize;
+    let mut out = Vec::new();
+    for s in &file.surfaces {
+        let mut secs = Vec::new();
+        for sec in &s.sections {
+            let mut nums = Vec::new();
+            for c in &sec.controls {
+                let known = names.iter().take(n_controls).position(|k| {
+                    k.chars().count() < ravl_io::avl::VARIABLE_NAME_LENGTH && *k == c.name
+                });
+                let n = known.unwrap_or_else(|| {
+                    n_controls += 1;
+                    let slot = n_controls.min(NDMAX);
+                    if slot > names.len() {
+                        names.push(&c.name);
+                    } else {
+                        names[slot - 1] = &c.name;
+                    }
+                    slot - 1
+                });
+                nums.push(n);
+            }
+            secs.push(nums);
+        }
+        out.push(secs);
+    }
+    out
+}
+
+/// AVL's `NCONTROL` when MAKESURF and SDUPL build each surface: the control
+/// variables declared up to and including that surface (MAKESURF runs when
+/// the next `SURFACE` or `BODY` keyword, or the end of the file, closes
+/// it). The two routines set the control data of those variables only;
+/// later ones keep the zeros AVL's arrays start with.
+// Ported from AVL 3.52 amake.f: MAKESURF (DO N = 1, NCONTROL: the count so far)
+pub fn control_counts(file: &ravl_io::avl::AvlFile) -> Vec<usize> {
+    let mut n = 0;
+    control_numbers(file)
+        .iter()
+        .map(|surface| {
+            for k in surface.iter().flatten() {
+                n = n.max(k + 1);
+            }
+            n
+        })
+        .collect()
+}
+
+/// Each `DESIGN` line's design-variable number (from 0), per surface,
+/// section and line, as AVL's INPUT assigns them (`IDESTD`): a name whose
+/// length-n start matches a declared name's first n characters gets that
+/// variable's number (see [`ravl_io::avl::AvlFile::design_names`]), a new
+/// one the next (capped at the last of [`NGMAX`] slots, as AVL's
+/// `MIN(NDESIGN, NGMAX)`; MAKESURF refuses such files).
+// Ported from AVL 3.52 ainput.f: INPUT (DESIGN name lookup: IDESTD)
+pub fn design_numbers(file: &ravl_io::avl::AvlFile) -> Vec<Vec<Vec<usize>>> {
+    let mut names: Vec<&str> = Vec::new();
+    let mut n_designs = 0usize;
+    let mut out = Vec::new();
+    for s in &file.surfaces {
+        let mut secs = Vec::new();
+        for sec in &s.sections {
+            let mut nums = Vec::new();
+            for d in &sec.designs {
+                let n = d.name.len();
+                let known = names
+                    .iter()
+                    .take(n_designs)
+                    .position(|k| k.get(..n).map_or(*k == d.name, |p| p == d.name));
+                let k = known.unwrap_or_else(|| {
+                    n_designs += 1;
+                    let slot = n_designs.min(NGMAX);
+                    if slot > names.len() {
+                        names.push(&d.name);
+                    } else {
+                        names[slot - 1] = &d.name;
+                    }
+                    slot - 1
+                });
+                nums.push(k);
+            }
+            secs.push(nums);
+        }
+        out.push(secs);
+    }
+    out
+}
+
+/// AVL's `NDESIGN` when MAKESURF builds each surface: the design variables
+/// declared up to and including that surface. MAKESURF sets the
+/// sensitivities (`AINC_G`) of those variables only; later ones keep the
+/// zeros AVL's arrays start with.
+// Ported from AVL 3.52 amake.f: MAKESURF (DO N = 1, NDESIGN: the count so far)
+pub fn design_counts(file: &ravl_io::avl::AvlFile) -> Vec<usize> {
+    let mut n = 0;
+    design_numbers(file)
+        .iter()
+        .map(|surface| {
+            for k in surface.iter().flatten() {
+                n = n.max(k + 1);
+            }
+            n
+        })
+        .collect()
+}
+
+/// Most control variables AVL's arrays hold (`NDMAX` in `ADIMEN.INC`).
+pub const NDMAX: usize = 30;
+
+/// Most design variables AVL's arrays hold (`NGMAX` in `ADIMEN.INC`).
+pub const NGMAX: usize = 20;
+
+/// AVL's `MAKESURF` message when the file has declared `n` control
+/// variables, more than [`NDMAX`], as AVL prints it.
+pub fn too_many_controls_message(n: usize) -> String {
+    format!("*** Too many control variables.  Increase NDMAX to{n:>12}")
+}
+
+/// AVL's `MAKESURF` message when the file has declared `n` design
+/// variables, more than [`NGMAX`], as AVL prints it.
+pub fn too_many_designs_message(n: usize) -> String {
+    format!("*** Too many design variables.  Increase NGMAX to{n:>12}")
+}
+
+/// AVL's control and design variable counts (`NCONTROL`, `NDESIGN`) as
+/// INPUT declares them in file order, and MAKESURF's stop when either is
+/// over its limit as it builds a surface (control variables first).
+///
+/// INPUT keeps the names in slots capped at the limit (`ICONTROL =
+/// MIN(NCONTROL, NDMAX)`): once over it, each new name overwrites the last
+/// slot, so the name that slot held before is no longer found and counts
+/// again. A slot past the limit is never matched here.
+#[derive(Debug, Default)]
+struct Variables {
+    controls: Vec<String>,
+    n_controls: usize,
+    designs: Vec<String>,
+    n_designs: usize,
+}
+
+impl Variables {
+    // Ported from AVL 3.52 amake.f: MAKESURF (IF(NCONTROL.GT.NDMAX) ... STOP, IF(NDESIGN.GT.NGMAX) ... STOP)
+    fn add(&mut self, s: &Surface) -> Result<(), LexError> {
+        for c in s.sections.iter().flat_map(|c| &c.controls) {
+            // A name filling DNAME's 16 characters never matches (see
+            // `AvlFile::control_names`).
+            let same =
+                |k: &String| k.chars().count() < ravl_io::avl::VARIABLE_NAME_LENGTH && *k == c.name;
+            Self::declare(
+                &mut self.controls,
+                &mut self.n_controls,
+                NDMAX,
+                &c.name,
+                same,
+            );
+        }
+        for d in s.sections.iter().flat_map(|c| &c.designs) {
+            // A new name matches a known one's first characters (see
+            // `AvlFile::design_names`).
+            let n = d.name.len();
+            let same = |k: &String| k.get(..n).map_or(*k == d.name, |p| p == d.name);
+            Self::declare(&mut self.designs, &mut self.n_designs, NGMAX, &d.name, same);
+        }
+        let over = if self.n_controls > NDMAX {
+            Some(("control", NDMAX, too_many_controls_message(self.n_controls)))
+        } else if self.n_designs > NGMAX {
+            Some(("design", NGMAX, too_many_designs_message(self.n_designs)))
+        } else {
+            None
+        };
+        match over {
+            Some((what, limit, message)) => Err(LexError {
+                line: s.line,
+                column: 1,
+                message: format!(
+                    "surface '{}': the file has declared {} {what} variables by here, over \
+                     AVL's limit of {limit}; AVL 3.52 prints \"{message}\" and stops",
+                    s.name,
+                    if what == "control" {
+                        self.n_controls
+                    } else {
+                        self.n_designs
+                    },
+                ),
+            }),
+            None => Ok(()),
+        }
+    }
+
+    // Ported from AVL 3.52 ainput.f: INPUT (CONTROL and DESIGN name lookup, slot MIN(N, NDMAX/NGMAX))
+    fn declare(
+        slots: &mut Vec<String>,
+        n: &mut usize,
+        limit: usize,
+        name: &str,
+        same: impl Fn(&String) -> bool,
+    ) {
+        // DO N = 1, NCONTROL: slots past the limit are outside the array.
+        if slots.iter().take(*n).any(same) {
+            return;
+        }
+        *n += 1;
+        let slot = (*n).min(limit);
+        if slot > slots.len() {
+            slots.push(name.to_string());
+        } else {
+            slots[slot - 1] = name.to_string();
+        }
+    }
+}
+
+/// Most strips AVL's arrays hold (`NSMAX` in `ADIMEN.INC`).
+pub const NSMAX: usize = 500;
+
+/// Most horseshoe vortices AVL's arrays hold (`NVMAX` in `ADIMEN.INC`).
+pub const NVMAX: usize = 5000;
+
+/// Most surfaces AVL's arrays hold, images included (`NFMAX` in
+/// `ADIMEN.INC`).
+pub const NFMAX: usize = 100;
+
+/// AVL's `SDUPL` message when a `YDUPLICATE` image would be surface
+/// [`NFMAX`] + 1, as AVL prints it.
+pub fn sdupl_surface_overflow_message() -> String {
+    format!("SDUPL: Surface array overflow. Increase NFMAX currently {NFMAX:>12}")
+}
+
+/// AVL's `SDUPL` message when a `YDUPLICATE` image needs more than
+/// [`NSMAX`] strips, as AVL prints it.
+pub fn sdupl_strip_overflow_message() -> String {
+    format!("SDUPL: Strip array overflow. Increase NSMAX currently {NSMAX:>12}")
+}
+
+/// AVL's `SDUPL` message when a `YDUPLICATE` image needs more than
+/// [`NVMAX`] vortices, as AVL prints it.
+pub fn sdupl_vortex_overflow_message() -> String {
+    format!("SDUPL: Vortex array overflow. Increase NVMAX currently {NVMAX:>12}")
+}
+
+/// AVL's strip and vortex counts as it builds the surfaces in file order
+/// (`NSTRIP`, `NVOR`), with their two outcomes past [`NSMAX`] or [`NVMAX`]:
+/// `SDUPL` stops when a `YDUPLICATE` image would go past either, while
+/// `MAKESURF` builds the strips and vortices of a surface from the file past
+/// them without a check (writing outside its arrays). The first such surface
+/// gets a warning on its `Nchordwise` line, once for strips and once for
+/// vortices.
+///
+/// It counts AVL's surfaces too (`NSURF`). INPUT keeps a surface from the
+/// file even past [`NFMAX`] (it caps its index at `NSMAX` instead), but
+/// building surface 101 breaks AVL's reading: the keyword after it gives
+/// "Read error" on that line, so only a file whose surface 101 is its last
+/// loads (with a warning here).
+#[derive(Debug, Default)]
+struct StripCount {
+    surfaces: usize,
+    n: usize,
+    vortices: usize,
+    warning: Option<Warning>,
+    vortex_warning: Option<Warning>,
+    surface_warning: Option<Warning>,
+}
+
+impl StripCount {
+    // Ported from AVL 3.52 amake.f: SDUPL (IF(NSTRIP.GT.NSMAX) ... STOP,
+    // IF(NVOR.GT.NVMAX) ... STOP)
+    fn add(&mut self, s: &Surface) -> Result<(), LexError> {
+        // A surface AVL stops on has been refused by the spanwise check.
+        let n = crate::strips::surface_strips(s).map_or(0, |v| v.len());
+        // MAKESURF: NVC = NVC1, cut to KCMAX; a strip gets NVC vortices.
+        let nvc = s.n_chord.clamp(0, CHORD_VORTEX_LIMIT) as usize;
+        self.surfaces += 1;
+        self.n += n;
+        self.vortices += n * nvc;
+        if self.n > NSMAX && self.warning.is_none() {
+            self.warning = Some(Warning {
+                line: s.line,
+                message: format!(
+                    "surface '{}' brings the strips to {}, over AVL's {NSMAX}-strip arrays: \
+                     AVL 3.52 builds them past its arrays without a check, so its results \
+                     for this file can't be trusted",
+                    s.name, self.n
+                ),
+            });
+        }
+        if self.vortices > NVMAX && self.vortex_warning.is_none() {
+            self.vortex_warning = Some(Warning {
+                line: s.line,
+                message: format!(
+                    "surface '{}' brings the vortices to {}, over AVL's {NVMAX}-vortex arrays: \
+                     AVL 3.52 builds them past its arrays without a check, so its results \
+                     for this file can't be trusted",
+                    s.name, self.vortices
+                ),
+            });
+        }
+        if s.y_duplicate.is_some() && self.surfaces >= NFMAX {
+            return Err(LexError {
+                line: s.line,
+                column: 1,
+                message: format!(
+                    "surface '{}': its YDUPLICATE image would be surface {}, over AVL's limit of \
+                     {NFMAX} surfaces; AVL 3.52 prints \"{}\" and stops",
+                    s.name,
+                    self.surfaces + 1,
+                    sdupl_surface_overflow_message()
+                ),
+            });
+        }
+        if s.y_duplicate.is_some() && n > 0 {
+            // SDUPL adds the image strips one at a time, checking NSTRIP
+            // first and then NVOR after each of the strip's vortices: the
+            // image strip (from 1) at which each check would stop AVL.
+            let strip_stop = NSMAX.saturating_sub(self.n) + 1;
+            let vortex_stop = NVMAX
+                .saturating_sub(self.vortices)
+                .checked_div(nvc)
+                .map_or(usize::MAX, |k| k + 1);
+            let (what, total, message) = if strip_stop <= n && strip_stop <= vortex_stop {
+                ("strips", self.n + n, sdupl_strip_overflow_message())
+            } else if vortex_stop <= n {
+                (
+                    "vortices",
+                    self.vortices + n * nvc,
+                    sdupl_vortex_overflow_message(),
+                )
+            } else {
+                self.n += n;
+                self.vortices += n * nvc;
+                self.surfaces += 1;
+                return Ok(());
+            };
+            let limit = if what == "strips" { NSMAX } else { NVMAX };
+            return Err(LexError {
+                line: s.line,
+                column: 1,
+                message: format!(
+                    "surface '{}': its YDUPLICATE image would bring the {what} to {total}, over \
+                     AVL's limit of {limit}; AVL 3.52 prints \"{message}\" and stops",
+                    s.name,
+                ),
+            });
+        }
+        if s.y_duplicate.is_some() {
+            // An image without strips still takes a surface.
+            self.surfaces += 1;
+        }
+        self.surface_limit(s)
+    }
+
+    /// AVL's outcome for a surface from the file that is its surface
+    /// `NFMAX + 1`: a read error at the keyword that ends it, or a warning
+    /// when the file ends with it.
+    // Ported from AVL 3.52 ainput.f: INPUT (ISURF = MIN(NSURF, NSMAX)), as AVL behaves
+    fn surface_limit(&mut self, s: &Surface) -> Result<(), LexError> {
+        if self.surfaces - usize::from(s.y_duplicate.is_some()) != NFMAX + 1 {
+            return Ok(());
+        }
+        match s.closed_at {
+            Some(line) => Err(LexError {
+                line,
+                column: 1,
+                message: format!(
+                    "surface '{}' is surface {}, past AVL's {NFMAX}-surface arrays: AVL 3.52 \
+                     builds it outside them and then fails on this line (\"** Read error on \
+                     line{line:>5} ...\")",
+                    s.name,
+                    NFMAX + 1
+                ),
+            }),
+            None => {
+                self.surface_warning = Some(Warning {
+                    line: s.line,
+                    message: format!(
+                        "surface '{}' is surface {}, past AVL's {NFMAX}-surface arrays: AVL \
+                         3.52 builds it outside them without a check, so its results for this \
+                         file can't be trusted",
+                        s.name,
+                        NFMAX + 1
+                    ),
+                });
+                Ok(())
+            }
+        }
+    }
+}
+
+/// A warning for each body of `file` that AVL keeps without a shape: it has
+/// no usable `BFILE` line (none, or only one with bad quotes). AVL 3.52
+/// builds it with all its nodes at one point, so every segment has zero
+/// length and no core. When the file has strips, those segments give NaN
+/// velocities at every control point and AVL's whole solution comes out NaN
+/// (`CLtot = NaN`); without strips the body just gives no forces (checked on
+/// the `bfile`, `klmax` and `no-bfile` scenarios). The warning is on the
+/// body's `Nbody Bspace` line.
+pub fn shapeless_body_warnings(file: &AvlFile, shapes: &[BodyShape]) -> Vec<Warning> {
+    let strips: usize = file
+        .surfaces
+        .iter()
+        .map(|s| crate::strips::surface_strips(s).map_or(0, |v| v.len()))
+        .sum();
+    file.bodies
+        .iter()
+        .zip(shapes)
+        .filter(|(_, shape)| matches!(shape, BodyShape::Missing))
+        .map(|(b, _)| Warning {
+            line: b.line,
+            message: if strips > 0 {
+                format!(
+                    "body '{}' has no usable BFILE: AVL 3.52 builds it with all its nodes at one point, \
+                     and its zero-length segments make AVL's whole solution NaN",
+                    b.name
+                )
+            } else {
+                format!(
+                    "body '{}' has no usable BFILE: AVL 3.52 builds it with all its nodes at one point, \
+                     so it gives no forces",
+                    b.name
+                )
+            },
+        })
+        .collect()
+}
+
+/// A warning for each section interval of `file` that AVL builds no strips
+/// for although its two sections are apart: with no surface `Nspanwise`
+/// (none, or 0), an interval takes its first section's `Nspan`, 0 when the
+/// section gives none, and AVL 3.52 builds no strips for 0. The surface
+/// then has a gap of that interval's width (in the y-z plane, after
+/// `SCALE` and `TRANSLATE`): no lift there, and trailing legs at both of
+/// its sides (checked against AVL's `FS` strips on the `nspan-zero`
+/// scenarios). The warning is on the interval's first `SECTION` line.
+pub fn empty_interval_warnings(file: &AvlFile) -> Vec<Warning> {
+    let mut out = Vec::new();
+    for s in &file.surfaces {
+        // A surface AVL stops on has been refused before this.
+        let Ok(nodes) = crate::strips::surface_span_nodes(s) else {
+            continue;
+        };
+        for (k, iv) in crate::placement::surface_intervals(s).iter().enumerate() {
+            if nodes.section_edge[k + 1] == nodes.section_edge[k] && iv.width > 0.0 {
+                out.push(Warning {
+                    line: s.sections[k].line,
+                    message: format!(
+                        "surface '{}' has no Nspanwise and section {} has Nspan 0: AVL 3.52 \
+                         builds no strips between sections {} and {}, leaving a gap {} wide \
+                         in the surface",
+                        s.name,
+                        k + 1,
+                        k + 1,
+                        k + 2,
+                        iv.width
+                    ),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// The bodies of `file` built from a `BFILE` shape, with the line of their
+/// last `BFILE` file name and their body in `layout` (from [`body_layout`]
+/// with `shapes`; an image body follows its body there).
+fn bfile_bodies<'a>(
+    file: &'a AvlFile,
+    shapes: &[BodyShape],
+    layout: &'a BodyLayout,
+) -> Vec<(&'a str, usize, &'a crate::mesh::Body)> {
+    let mut out = Vec::new();
+    let mut k = 0; // index into layout.bodies
+    for (body, shape) in file.bodies.iter().zip(shapes) {
+        if !shape.is_kept() {
+            continue;
+        }
+        let built = &layout.bodies[k];
+        k += 1 + usize::from(body.y_duplicate.is_some());
+        if let (BodyShape::Shape(_), Some(f)) = (shape, body.files.last()) {
+            out.push((body.name.as_str(), f.line, built));
+        }
+    }
+    out
 }
 
 /// A warning for each body of `file` with a `BFILE` shape whose body in
@@ -313,26 +910,42 @@ pub fn zero_volume_warnings(
     shapes: &[BodyShape],
     layout: &BodyLayout,
 ) -> Vec<Warning> {
-    let mut out = Vec::new();
-    let mut k = 0; // index into layout.bodies
-    for (body, shape) in file.bodies.iter().zip(shapes) {
-        if !shape.is_kept() {
-            continue;
-        }
-        let built = &layout.bodies[k];
-        k += 1 + usize::from(body.y_duplicate.is_some());
-        if let (BodyShape::Shape(_), Some(f)) = (shape, body.files.last())
-            && built.volume == 0.0
-        {
-            out.push(Warning {
-                line: f.line,
-                message: format!(
-                    "body '{}' has zero volume as AVL builds it (length {}): its shape has no \
-                     thickness, so AVL 3.52 gives it no forces",
-                    body.name, built.length
-                ),
-            });
-        }
-    }
-    out
+    bfile_bodies(file, shapes, layout)
+        .into_iter()
+        .filter(|(_, _, built)| built.volume == 0.0)
+        .map(|(name, line, built)| Warning {
+            line,
+            message: format!(
+                "body '{name}' has zero volume as AVL builds it (length {}): its shape has no \
+                 thickness, so AVL 3.52 gives it no forces",
+                built.length
+            ),
+        })
+        .collect()
+}
+
+/// A warning for each body of `file` with a `BFILE` shape whose body in
+/// `layout` has a negative surface area: the shape's two sides cross, so
+/// its thickness, and with it the radius of some nodes, comes out negative.
+/// AVL 3.52 prints that area in its body rows and still uses the radii
+/// (checked against AVL's `FB` row of `shape-warn/s16_body_hook`). On the
+/// line of the body's last `BFILE` file name, with the area as AVL prints
+/// it.
+pub fn negative_area_warnings(
+    file: &AvlFile,
+    shapes: &[BodyShape],
+    layout: &BodyLayout,
+) -> Vec<Warning> {
+    bfile_bodies(file, shapes, layout)
+        .into_iter()
+        .filter(|(_, _, built)| built.surface_area < 0.0)
+        .map(|(name, line, built)| Warning {
+            line,
+            message: format!(
+                "body '{name}' has a negative surface area as AVL builds it ({:.6}): its shape's \
+                 two sides cross, so some radii come out negative, and AVL 3.52 uses them",
+                built.surface_area
+            ),
+        })
+        .collect()
 }

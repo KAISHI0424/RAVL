@@ -1,0 +1,22 @@
+default hinge, scaled
+0.0
+0 0 0.0
+10.0 1.0 10.0
+0.0 0.0 0.0
+SURFACE
+Wing
+8 -1.5 7 3.0
+SCALE
+2.0 3.0 0.5
+TRANSLATE
+1.0 2.0 3.0
+ANGLE
+3.0
+SECTION
+0 0.5 0 1.1 0
+CONTROL
+ail 1.0 0.6 0 0 0 -1
+SECTION
+0.35 2.5 0.4 0.6 0
+CONTROL
+ail 1.0 0.8 0 0 0 -1

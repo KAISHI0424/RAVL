@@ -10,15 +10,16 @@
 //!   of the first zero-width strip.
 //! - `dup`: two identical surfaces in one COMPONENT, so every vortex sits on
 //!   a copy of itself. AVL's matrix is singular: it prints `**********` for
-//!   CL, CD and CDff. RAVL reports a zero pivot.
+//!   CL, CD and CDff. RAVL reports a zero pivot in one of the copy's
+//!   columns (64 on Linux; which one depends on the LU's rounding).
 //! - `dup2`: the same two surfaces as separate components. AVL solves it
 //!   (finite forces, CL 0.15715), because vortices of another component get
 //!   the finite core; RAVL solves it too, and the two copies carry the same
 //!   circulations.
 //!
-//! The error texts are exact.
+//! The error texts are exact (the pivot column is pinned on Linux).
 
-use ravl_aero::{Aic, Lu, core_size, image_planes, normalwash_aic, unit_solutions};
+use ravl_aero::{Aic, Lu, LuError, core_size, image_planes, normalwash_aic, unit_solutions};
 use ravl_geom::input::load_avl_bytes;
 use ravl_geom::mesh::Mesh;
 use ravl_testdata::workspace_root;
@@ -185,16 +186,24 @@ fn coincident_vortices_in_one_component_are_singular() {
             i + 1
         );
     }
-    let err = Lu::from_rows(aic.n, &aic.matrix).unwrap_err();
-    assert_eq!(
-        err.to_string(),
-        "matrix is singular: zero pivot in column 64"
-    );
+    // Which pivot vanishes first depends on how the LU's elimination
+    // rounds (faer's kernels differ between systems: column 64 on Linux,
+    // 63 on Windows); it is always one of the copy's columns, and the
+    // text names it.
+    let n2 = aic.n;
+    let column = match Lu::from_rows(n2, &aic.matrix).unwrap_err() {
+        LuError::Singular { column } => column,
+        e => panic!("not a zero pivot: {e}"),
+    };
+    assert!((n..n2).contains(&column), "column {}", column + 1);
+    if cfg!(target_os = "linux") {
+        assert_eq!(column, 63);
+    }
+    let text = format!("matrix is singular: zero pivot in column {}", column + 1);
+    let err = Lu::from_rows(n2, &aic.matrix).unwrap_err();
+    assert_eq!(err.to_string(), text);
     let err = unit_solutions(&mesh, &aic, [0.25, 0.0, 0.0], None).unwrap_err();
-    assert_eq!(
-        err.to_string(),
-        "matrix is singular: zero pivot in column 64"
-    );
+    assert_eq!(err.to_string(), text);
 }
 
 #[test]

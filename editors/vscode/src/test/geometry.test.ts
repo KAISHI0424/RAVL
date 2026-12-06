@@ -1,0 +1,116 @@
+// T513: the 3D geometry panel in a real VS Code: it opens for vanilla.avl,
+// draws its 3 surfaces (5 with YDUPLICATE images), and a selection sent to
+// the webview comes back with what it highlighted.
+
+import * as assert from "assert";
+import * as path from "path";
+import * as vscode from "vscode";
+import type { RavlApi } from "../extension";
+import type { DrawnReport, GeometryPanel, SelectedReport } from "../panels/geometry";
+
+function sample(name: string): vscode.Uri {
+  const folder = vscode.workspace.workspaceFolders?.[0];
+  assert.ok(folder);
+  return vscode.Uri.file(path.join(folder.uri.fsPath, name));
+}
+
+async function api(): Promise<RavlApi> {
+  const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+  assert.ok(ext);
+  return ext.activate();
+}
+
+function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = () => true, ms = 30000): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      sub.dispose();
+      reject(new Error(`timed out waiting for ${what}`));
+    }, ms);
+    const sub = event((v) => {
+      if (ok(v)) {
+        clearTimeout(timer);
+        sub.dispose();
+        resolve(v);
+      }
+    });
+  });
+}
+
+async function selectAndWait(panel: GeometryPanel, id: string | undefined): Promise<SelectedReport> {
+  const got = next(panel.onDidSelect, `selection of ${id}`);
+  panel.select(id);
+  return got;
+}
+
+suite("3D geometry panel", () => {
+  teardown(async () => {
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  test("vanilla.avl: panel opens, draws 3 surfaces, selection round trip", async () => {
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry, client } = await api();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    assert.strictEqual(tree.document?.toString(), uri.toString());
+
+    const drawn = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.uri === uri.toString());
+    await vscode.commands.executeCommand("ravl.showGeometry");
+    const report = await drawn;
+    assert.ok(geometry.visible);
+    assert.deepStrictEqual(report.summary, { surfaces: 5, sources: 3, bodies: 0, panels: 294, triangles: 588 });
+    // The panel is a webview tab beside the editor.
+    const tabs = vscode.window.tabGroups.all.flatMap((g) => g.tabs);
+    assert.ok(
+      tabs.some((t) => t.input instanceof vscode.TabInputWebview && t.label === "RAVL 3D: vanilla.avl"),
+      tabs.map((t) => t.label).join(", "),
+    );
+
+    // Tree ids select the surface and its image, sections select their
+    // surface, other items select nothing.
+    assert.deepStrictEqual(await selectAndWait(geometry, "surface/0"), {
+      selection: { kind: "surface", index: 0 },
+      highlighted: 2,
+    });
+    assert.deepStrictEqual(await selectAndWait(geometry, "surface/2/section/1"), {
+      selection: { kind: "surface", index: 2 },
+      highlighted: 1,
+    });
+    assert.deepStrictEqual(await selectAndWait(geometry, "body/0"), {
+      selection: { kind: "body", index: 0 },
+      highlighted: 0,
+    });
+    assert.deepStrictEqual(await selectAndWait(geometry, "controls"), { selection: null, highlighted: 0 });
+    assert.deepStrictEqual(await selectAndWait(geometry, undefined), { selection: null, highlighted: 0 });
+
+    // Running the command again keeps one panel and redraws.
+    const again = next<DrawnReport>(geometry.onDidDraw, "the redraw");
+    await vscode.commands.executeCommand("ravl.showGeometry");
+    assert.deepStrictEqual((await again).summary.sources, 3);
+    const panels = vscode.window.tabGroups.all
+      .flatMap((g) => g.tabs)
+      .filter((t) => t.input instanceof vscode.TabInputWebview && t.label.startsWith("RAVL 3D"));
+    assert.strictEqual(panels.length, 1);
+  });
+
+  test("an edit that breaks the file redraws with nothing, the fix draws again", async () => {
+    const uri = sample("vanilla.avl");
+    const editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const first = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.summary.sources === 3);
+    await vscode.commands.executeCommand("ravl.showGeometry");
+    await first;
+    // A bad Mach number (line 3, 0-based 2): the file no longer loads.
+    const broken = next<DrawnReport>(geometry.onDidDraw, "the broken drawing", (r) => r.summary.surfaces === 0);
+    await editor.edit((e) => e.replace(new vscode.Range(2, 0, 2, editor.document.lineAt(2).text.length), "x"));
+    await broken;
+    const fixed = next<DrawnReport>(geometry.onDidDraw, "the fixed drawing", (r) => r.summary.sources === 3);
+    await vscode.commands.executeCommand("undo");
+    await fixed;
+    await vscode.commands.executeCommand("workbench.action.files.revert");
+  });
+});

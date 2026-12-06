@@ -22,6 +22,11 @@
 //! DELDES <n> <DELDES(n)>          (every design variable)
 //! GAMSG <n> <i> <GAM_G(i,n)>      (every design variable, every vortex)
 //! SRC <l> <SRC(l)> <DBL(1:3,l)>   (every body node slot)
+//! VEL <i> <WC(1:3,i)> <WV(1:3,i)>  (VELSUM at that state, T082; every vortex)
+//! VSRD <i> <WCSRD(1:3,i)> <WVSRD(1:3,i)>   (every vortex, only with bodies)
+//! VELU <n> <i> <WC_U(1:3,i,n)> <WV_U(1:3,i,n)>   (n = 1..6, sampled rows)
+//! VELD <n> <i> <WC_D(1:3,i,n)> <WV_D(1:3,i,n)>   (every control, sampled rows)
+//! VELG <n> <i> <WC_G(1:3,i,n)> <WV_G(1:3,i,n)>   (every design, sampled rows)
 //! ```
 //!
 //! The sampled rows are [`solver_rows`]. Other lines are AVL's own messages,
@@ -50,6 +55,10 @@ pub struct FlightState {
     /// `WROT`.
     pub wrot: [f64; 3],
 }
+
+/// One sampled velocity row: (row `i`, 1-based; `WC..(1:3, i)`;
+/// `WV..(1:3, i)`).
+pub type VelRow = (usize, [f64; 3], [f64; 3]);
 
 /// One solver dump.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -100,6 +109,17 @@ pub struct SolverDump {
     pub gam_g_state: Vec<Vec<f64>>,
     /// `SRC(l)` and `DBL(1:3, l)` of every body node slot at that state.
     pub src: Vec<(f64, [f64; 3])>,
+    /// VELSUM at that state: `WC(1:3, i)` and `WV(1:3, i)`.
+    pub vel: Vec<([f64; 3], [f64; 3])>,
+    /// `WCSRD(1:3, i)` and `WVSRD(1:3, i)` (empty without bodies).
+    pub vel_bodies: Vec<([f64; 3], [f64; 3])>,
+    /// `WC_U`, `WV_U` on the sampled rows: `vel_u[n]` for unit `n`
+    /// (0-based), each entry (row, WC, WV) with the row 1-based.
+    pub vel_u: Vec<Vec<VelRow>>,
+    /// `WC_D`, `WV_D` on the sampled rows, per control variable.
+    pub vel_d: Vec<Vec<VelRow>>,
+    /// `WC_G`, `WV_G` on the sampled rows, per design variable.
+    pub vel_g: Vec<Vec<VelRow>>,
     /// AVL's own messages.
     pub messages: Vec<String>,
 }
@@ -122,10 +142,40 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 14] = [
+const KEYS: [&str; 19] = [
     "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
-    "DELDES", "GAMSG", "SRC",
+    "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG",
 ];
+
+/// Read the `<n> <i>` of a per-variable row on the sampled rows `rows`
+/// (variables `1..=count` in order, each with every sampled row) and open
+/// variable `n`'s list at its first row. Returns `i`.
+fn sampled_index(
+    f: &mut Fields,
+    table: &mut Vec<Vec<VelRow>>,
+    count: usize,
+    rows: &[usize],
+    what: &str,
+) -> Result<usize, DataError> {
+    let c = f.int()?;
+    let (want_c, want_i) = match table.last() {
+        Some(v) if v.len() < rows.len() => (table.len(), rows[v.len()]),
+        _ => (table.len() + 1, rows[0]),
+    };
+    if c != want_c || c > count {
+        return Err(f.err(&format!("{what} {c}, expected {want_c}")));
+    }
+    f.index(want_i)?;
+    if want_i == rows[0] && table.last().is_none_or(|v| v.len() == rows.len()) {
+        table.push(Vec::with_capacity(rows.len()));
+    }
+    Ok(want_i)
+}
+
+/// The two velocities of a VELSUM row.
+fn two_vec(f: &mut Fields) -> Result<([f64; 3], [f64; 3]), DataError> {
+    Ok((f.vec3()?, f.vec3()?))
+}
 
 /// The number of entries of a per-variable, per-vortex table.
 fn entries<T>(table: &[Vec<T>]) -> usize {
@@ -354,9 +404,65 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     d.deldes.len() == d.ndesign && entries(&d.gam_g_state) == d.ndesign * n,
                     "every GAMSG row",
                 )?;
+                if !d.vel.is_empty() {
+                    return Err(f.err("out of place"));
+                }
                 f.index(d.src.len() + 1)?;
                 let v = f.real()?;
                 d.src.push((v, f.vec3()?));
+            }
+            "VEL" => {
+                order(
+                    d.gam_state.len() == n
+                        && entries(&d.gam_d_state) == d.ncontrol * n
+                        && entries(&d.gam_g_state) == d.ndesign * n,
+                    "every GAMSG row",
+                )?;
+                if !d.vel_bodies.is_empty() || !d.vel_u.is_empty() || d.vel.len() == n {
+                    return Err(f.err("out of place"));
+                }
+                f.index(d.vel.len() + 1)?;
+                d.vel.push(two_vec(&mut f)?);
+            }
+            "VSRD" => {
+                order(d.vel.len() == n, "every VEL row")?;
+                if d.nbody == 0 {
+                    return Err(f.err("without bodies"));
+                }
+                if !d.vel_u.is_empty() || d.vel_bodies.len() == n {
+                    return Err(f.err("out of place"));
+                }
+                f.index(d.vel_bodies.len() + 1)?;
+                d.vel_bodies.push(two_vec(&mut f)?);
+            }
+            "VELU" => {
+                order(d.vel.len() == n, "every VEL row")?;
+                order(d.nbody == 0 || d.vel_bodies.len() == n, "every VSRD row")?;
+                if !d.vel_d.is_empty() {
+                    return Err(f.err("out of place"));
+                }
+                let i = sampled_index(&mut f, &mut d.vel_u, 6, &want_rows, "unit")?;
+                let (c, v) = two_vec(&mut f)?;
+                d.vel_u.last_mut().unwrap().push((i, c, v));
+            }
+            "VELD" => {
+                order(entries(&d.vel_u) == 6 * want_rows.len(), "every VELU row")?;
+                if !d.vel_g.is_empty() {
+                    return Err(f.err("out of place"));
+                }
+                let i = sampled_index(&mut f, &mut d.vel_d, d.ncontrol, &want_rows, "control")?;
+                let (c, v) = two_vec(&mut f)?;
+                d.vel_d.last_mut().unwrap().push((i, c, v));
+            }
+            "VELG" => {
+                order(entries(&d.vel_u) == 6 * want_rows.len(), "every VELU row")?;
+                order(
+                    entries(&d.vel_d) == d.ncontrol * want_rows.len(),
+                    "every VELD row",
+                )?;
+                let i = sampled_index(&mut f, &mut d.vel_g, d.ndesign, &want_rows, "design")?;
+                let (c, v) = two_vec(&mut f)?;
+                d.vel_g.last_mut().unwrap().push((i, c, v));
             }
             "GAMD" => {
                 order(d.gam.len() == n, "every GAM row")?;
@@ -434,6 +540,26 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                 d.deldes.len(),
                 d.ndesign,
                 d.ndesign * d.nvor
+            )));
+        }
+        let rows = want_rows.len();
+        let got = [
+            d.vel.len(),
+            d.vel_bodies.len(),
+            entries(&d.vel_u),
+            entries(&d.vel_d),
+            entries(&d.vel_g),
+        ];
+        let want = [
+            d.nvor,
+            if d.nbody > 0 { d.nvor } else { 0 },
+            6 * rows,
+            d.ncontrol * rows,
+            d.ndesign * rows,
+        ];
+        if got != want {
+            return Err(DataError(format!(
+                "VEL, VSRD, VELU, VELD, VELG rows: {got:?}, expected {want:?}"
             )));
         }
     }
@@ -613,6 +739,25 @@ mod tests {
             t += &format!("GAMSD 1 {i} {ONE}\n");
         }
         t += &format!("SRC 1 {ONE} {z} {z} {TWO}\n");
+        t + &vel_rows(1, 0)
+    }
+
+    /// VELSUM rows for two vortices: VEL, then VELU for six units, VELD for
+    /// `controls` and VELG for `designs` variables.
+    fn vel_rows(controls: usize, designs: usize) -> String {
+        let z = "0.0000000000000000E+000";
+        let row = format!("{ONE} {z} {z} {z} {TWO} {z}");
+        let mut t = String::new();
+        for i in 1..=2 {
+            t += &format!("VEL {i} {row}\n");
+        }
+        for (key, count) in [("VELU", 6), ("VELD", controls), ("VELG", designs)] {
+            for n in 1..=count {
+                for i in 1..=2 {
+                    t += &format!("{key} {n} {i} {row}\n");
+                }
+            }
+        }
         t
     }
 
@@ -644,9 +789,10 @@ mod tests {
                 "line 19: GAMS row: number 3, expected 2",
             ),
             (
-                t.clone() + "SRC 3 1\n",
+                t.replace("VEL 1 ", "SRC 3 1\nVEL 1 "),
                 "line 23: SRC row: number 3, expected 2",
             ),
+            (t.clone() + "SRC 2 1\n", "line 39: SRC row: out of place"),
             (
                 t[..t.find("GAMS 2").unwrap()].to_string(),
                 "1 GAMS rows, expected 2",
@@ -672,6 +818,7 @@ mod tests {
         }
         t.replace("STATE ", &format!("{gamg}STATE "))
             .replace("SRC 1", &format!("{gamsg}SRC 1"))
+            .replace(&vel_rows(1, 0), &vel_rows(1, 1))
     }
 
     #[test]
@@ -742,7 +889,7 @@ mod tests {
             ),
             (
                 t.clone() + &format!("GAM 3 {ONE}\n"),
-                "line 28: GAM row: after the GAMD rows",
+                "line 46: GAM row: after the GAMD rows",
             ),
             (
                 t.replace(
@@ -755,5 +902,86 @@ mod tests {
         for (text, want) in cases {
             assert_eq!(err(&text), want, "{text}");
         }
+    }
+
+    #[test]
+    fn velocity_rows() {
+        let d = parse_solver(&with_design()).unwrap();
+        assert_eq!(d.vel, [([1.0, 0.0, 0.0], [0.0, 2.0, 0.0]); 2]);
+        assert!(d.vel_bodies.is_empty());
+        assert_eq!(d.vel_u.len(), 6);
+        assert_eq!(d.vel_u[5][1], (2, [1.0, 0.0, 0.0], [0.0, 2.0, 0.0]));
+        assert_eq!((d.vel_d.len(), d.vel_g.len()), (1, 1));
+        assert_eq!(d.vel_g[0][0].0, 1);
+        let z = "0.0000000000000000E+000";
+        let row = format!("{ONE} {z} {z} {z} {TWO} {z}");
+        let t = with_design();
+        // VEL rows start at line 28; VELU at 30, VELD at 42, VELG at 44.
+        let cases: Vec<(String, String)> = vec![
+            (
+                t.replace("VEL 2 ", "VEL 3 "),
+                "line 29: VEL row: number 3, expected 2".into(),
+            ),
+            (
+                t.replace(&format!("VEL 2 {row}\n"), ""),
+                "line 29: VELU row before every VEL row".into(),
+            ),
+            (
+                t.replace("VELU 1 1", &format!("VSRD 1 {row}\nVELU 1 1")),
+                "line 30: VSRD row: without bodies".into(),
+            ),
+            (
+                t.replace("VELU 2 1", "VELU 3 1"),
+                "line 32: VELU row: unit 3, expected 2".into(),
+            ),
+            (
+                t.replace("VELU 2 2", "VELU 2 1"),
+                "line 33: VELU row: number 1, expected 2".into(),
+            ),
+            (
+                t.replace(&format!("VELU 6 2 {row}\n"), ""),
+                "line 41: VELD row before every VELU row".into(),
+            ),
+            (
+                t.replace(&format!("VELD 1 2 {row}\n"), ""),
+                "line 43: VELG row before every VELD row".into(),
+            ),
+            (
+                t.replace("VELG 1 2", "VELG 2 1"),
+                "line 45: VELG row: design 2, expected 1".into(),
+            ),
+            (
+                t.replace(&format!("VELG 1 2 {row}\n"), ""),
+                "VEL, VSRD, VELU, VELD, VELG rows: [2, 0, 12, 2, 1], expected [2, 0, 12, 2, 2]"
+                    .into(),
+            ),
+            (
+                t.replace(&format!("VELD 1 1 {row}\n"), &format!("VELD 1 1 {ONE}\n")),
+                "line 42: VELD row: too few fields".into(),
+            ),
+            (
+                t[..t.find("VEL 1").unwrap()].to_string(),
+                "VEL, VSRD, VELU, VELD, VELG rows: [0, 0, 0, 0, 0], expected [2, 0, 12, 2, 2]"
+                    .into(),
+            ),
+            (
+                t.replace("VEL 1 ", "VEL 1 X")
+                    .replace(&format!("VEL 1 X{row}"), "VEL 1 X"),
+                "line 28: VEL row: 'X' is not an ES25.16E3 number".into(),
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(err(&text), want, "{text}");
+        }
+        // With a body, the VSRD rows come between the VEL and VELU rows.
+        let b = t
+            .replace("SOLVER 0 2 0 2 1 1", "SOLVER 0 2 1 2 1 1")
+            .replace("VELU 1 1", &format!("VSRD 1 {row}\nVSRD 2 {row}\nVELU 1 1"));
+        let d = parse_solver(&b).unwrap();
+        assert_eq!(d.vel_bodies.len(), 2);
+        assert_eq!(
+            err(&b.replace(&format!("VSRD 2 {row}\n"), "")),
+            "line 31: VELU row before every VSRD row"
+        );
     }
 }

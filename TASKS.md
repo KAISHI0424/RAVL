@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T082 velocities (S), T316 GDCALC (S), then the forces T083+; T302, T303 dump follow-ups (S); T311, T312 mesh checks (S)
+1. T316 GDCALC (S), then the forces T083+; T302, T303 dump follow-ups (S); T311, T312 mesh checks (S)
 2. T293, T294 apparent mass (S); T297 derived unit names after a split (S); T296 `ravl mass --json` (S)
 3. T256 `.run` run-case limit (S, after T182); T266 stale controls waits on forces (T090)
 4. T180 `.run` line classes (S), then T057 run-case tables (M), T181, T182
@@ -280,7 +280,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T316 | [auto] | S | GDCALC: circulation derivatives at a flight state for the controls (`GAM_D`) and design variables (`GAM_G`), right-hand sides from `VINF`, `WROT` and the bodies' `WCSRD_U` | T315, T081 | Equal to a solver-dump extension at two flight states (alpha, beta, rates) for b737 controls and supra designs, to 1e-10 | todo |
 | T080 | [auto] | S | Control and design-variable unit solutions (GDCALC) | T313, T314, T042 | Matches the dump for `b737` controls | done (2026-12-06, `task/T080-control-unit-solutions`; control part: GUCALC's GAM_U_D (ravl_aero::unit::control_unit_solutions) equals solver.txt for every control of vanilla, plane, bd, b737 to 1e-10 (11.8k vortex-control pairs x 6 units), residuals at round-off; solverdump now prints GAMD rows; the design part GAM_U_G and GDCALC go to T315 (next plan PR)) |
 | T081 | [auto] | S | Circulation for a flight state from the unit solutions (GAMSUM) | T313, T314 | Matches the dump | done (2026-12-06, `task/T081-gamsum`; ravl_aero::gamsum (gamsum, body_strengths); solverdump prints GAMSUM at alpha 5, beta -2, WROT, DELCON; bit for bit on Linux from AVL's unit solutions, 1e-10 from RAVL's, on vanilla, plane, bd, b737; bd's SRC/DBL bit for bit) |
-| T082 | [auto] | S | Induced velocities at the bound vortices (VELSUM) | T081 | Matches the dump | todo |
+| T082 | [auto] | S | Induced velocities at the bound vortices (VELSUM) | T081 | Matches the dump | done (2026-12-06, `task/T082-velsum`; VELSUM (ravl_aero::velsum::velsum) and SETUP's WC_GAM/WV_GAM (velocity_matrices): WC, WV, WCSRD, WVSRD on every vortex and WC_U/WV_U, WC_D/WV_D, WC_G/WV_G on the sampled rows equal solver.txt on all six solver samples, bit for bit on Linux from AVL's circulation (no-body samples; bd, supra 1e-12), 1e-10 from RAVL's; solverdump prints VEL, VSRD, VELU, VELD, VELG rows; mutations (bound leg kept, unit body terms dropped) fail) |
 | T083 | [auto] | M | Strip and surface forces (SFFORC, part 1: forces) | T082 | Matches AVL's FS output for `vanilla` | todo |
 | T084 | [auto] | M | SFFORC part 2: moments, strip cl/cd/cm and spanwise loading | T083 | Matches AVL's FS output for `vanilla` and `plane` | todo |
 | T085 | [auto] | S | Profile drag per strip from CD(CL) polars (`cdcl.f`) | T083, T020, T127 | Matches AVL for `testcdcl-section` and `testcdcl_surface` | todo |

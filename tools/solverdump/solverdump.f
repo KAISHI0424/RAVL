@@ -15,7 +15,10 @@
 !  - GAMSUM at one flight state (T081): alpha 5 deg, beta -2 deg (VINF as
 !    aero.f VINFAB sets it), WROT = (0.12, -0.05, 0.03), DELCON(n) =
 !    0.5 n - 1, DELDES(n) = 0.25 n: GAM, GAM_U, GAM_D, GAM_G and the
-!    bodies' SRC, DBL.
+!    bodies' SRC, DBL;
+!  - VELSUM at that state (T082): the velocities WC at the control points
+!    and WV at the bound midpoints, the bodies' part WCSRD, WVSRD, and
+!    their unit, control and design sensitivities.
 ! The flight state is the file's own: MACH = MACH0 (INPUT sets it),
 ! XYZREF = XYZREF0 (as a new run case starts, avl.f RUNINI), and the core
 ! radii VRCOREC 0, VRCOREW 2, SRCORE 1 (avl.f DEFINI) unless the file has
@@ -47,6 +50,16 @@
 !   DELDES <n> <DELDES(n)>         (every design variable; T315)
 !   GAMSG <n> <i> <GAM_G(i,n)>     (every design variable, every vortex)
 !   SRC <l> <SRC(l)> <DBL(1:3,l)>  (every body node slot, l = 1..NLNODE)
+!   VEL <i> <WC(1:3,i)> <WV(1:3,i)>   (VELSUM at that state, T082; every
+!                        vortex)
+!   VSRD <i> <WCSRD(1:3,i)> <WVSRD(1:3,i)>   (every vortex, only with
+!                        bodies)
+!   VELU <n> <i> <WC_U(1:3,i,n)> <WV_U(1:3,i,n)>   (n = 1..6, sampled
+!                        rows i as for AIC)
+!   VELD <n> <i> <WC_D(1:3,i,n)> <WV_D(1:3,i,n)>   (every control,
+!                        sampled rows)
+!   VELG <n> <i> <WC_G(1:3,i,n)> <WV_G(1:3,i,n)>   (every design
+!                        variable, sampled rows)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
       PROGRAM SOLVERDUMP
@@ -54,7 +67,7 @@
       INCLUDE 'AVL.INC'
       CHARACTER*256 FNAME
       LOGICAL ERROR, ROW
-      INTEGER I, J, K, N, NROWS, J1, JN, I1, IV, JV, L
+      INTEGER I, J, K, K40, N, NROWS, J1, JN, I1, IV, JV, L
       REAL S, BETMD
 C
       IF(COMMAND_ARGUMENT_COUNT().NE.1) THEN
@@ -119,6 +132,7 @@ C
  10    CONTINUE
 C
       K = (NVOR+39)/40
+      K40 = K
       NROWS = 0
       DO I = 1, NVOR
        ROW = NVOR.LE.100 .OR. MOD(I-1,K).EQ.0 .OR. I.EQ.NVOR
@@ -212,5 +226,39 @@ C---- GAMSUM at one flight state; VINF as aero.f VINFAB sets it
       DO L = 1, NLNODE
        WRITE(*,'(A,1X,I0,4ES25.16E3)') 'SRC', L, SRC(L),
      &   DBL(1,L), DBL(2,L), DBL(3,L)
+      ENDDO
+C
+C---- VELSUM at the same state
+      CALL VELSUM
+      DO I = 1, NVOR
+       WRITE(*,'(A,1X,I0,6ES25.16E3)') 'VEL', I,
+     &   (WC(K,I), K = 1, 3), (WV(K,I), K = 1, 3)
+      ENDDO
+      IF(NBODY.GT.0) THEN
+       DO I = 1, NVOR
+        WRITE(*,'(A,1X,I0,6ES25.16E3)') 'VSRD', I,
+     &    (WCSRD(K,I), K = 1, 3), (WVSRD(K,I), K = 1, 3)
+       ENDDO
+      ENDIF
+      DO N = 1, 6
+       DO I = 1, NVOR
+        ROW = NVOR.LE.100 .OR. MOD(I-1,K40).EQ.0 .OR. I.EQ.NVOR
+        IF(ROW) WRITE(*,'(A,2(1X,I0),6ES25.16E3)') 'VELU', N, I,
+     &    (WC_U(K,I,N), K = 1, 3), (WV_U(K,I,N), K = 1, 3)
+       ENDDO
+      ENDDO
+      DO N = 1, NCONTROL
+       DO I = 1, NVOR
+        ROW = NVOR.LE.100 .OR. MOD(I-1,K40).EQ.0 .OR. I.EQ.NVOR
+        IF(ROW) WRITE(*,'(A,2(1X,I0),6ES25.16E3)') 'VELD', N, I,
+     &    (WC_D(K,I,N), K = 1, 3), (WV_D(K,I,N), K = 1, 3)
+       ENDDO
+      ENDDO
+      DO N = 1, NDESIGN
+       DO I = 1, NVOR
+        ROW = NVOR.LE.100 .OR. MOD(I-1,K40).EQ.0 .OR. I.EQ.NVOR
+        IF(ROW) WRITE(*,'(A,2(1X,I0),6ES25.16E3)') 'VELG', N, I,
+     &    (WC_G(K,I,N), K = 1, 3), (WV_G(K,I,N), K = 1, 3)
+       ENDDO
       ENDDO
       END

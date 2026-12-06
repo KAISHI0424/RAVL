@@ -11,6 +11,7 @@ pub mod lattice;
 pub mod linsolve;
 pub mod mach;
 pub mod unit;
+pub mod velsum;
 pub mod vortex;
 
 pub use aic::{Aic, core_size, image_planes, normalwash_aic, normalwash_aic_serial};
@@ -30,6 +31,7 @@ pub use unit::{
     UNITS, control_unit_rhs, control_unit_solutions, design_unit_rhs, design_unit_solutions,
     unit_rhs, unit_solutions,
 };
+pub use velsum::{PointVelocities, Velocities, VelocityMatrices, velocity_matrices, velsum};
 pub use vortex::vorvelc;
 
 /// Name of this crate, used to check that the workspace builds.

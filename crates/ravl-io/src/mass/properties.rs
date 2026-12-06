@@ -172,8 +172,17 @@ impl MassFile {
         let unitm = self.mass_unit.value;
         let g = |v: f64| fortran_g(v, 12, 4);
         let g3 = |v: [f64; 3]| v.map(g).concat();
-        let lname = &self.length_unit.unit;
-        let mname = &self.mass_unit.unit;
+        // AVL prints UNCHL(1:NUL) with NUL = MAX(NUL,1): an empty name
+        // (a `Lunit = 1.0` line with no unit) prints as one blank.
+        let printed = |u: &str| {
+            if u.is_empty() {
+                " ".to_string()
+            } else {
+                u.to_string()
+            }
+        };
+        let lname = printed(&self.length_unit.unit);
+        let mname = printed(&self.mass_unit.unit);
         let iname = self.derived_units().inertia.unit;
 
         let mut out = vec![String::new()];

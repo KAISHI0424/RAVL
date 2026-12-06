@@ -286,20 +286,23 @@ fn columns(raw: &str, from: usize, to: usize) -> &str {
     &raw[byte(from)..byte(to)]
 }
 
-/// True if AVL's column limit cut off anything but blanks or a comment.
+/// True if AVL's column limit cut off anything but blanks (spaces and tabs,
+/// which separate AVL's numbers) or a comment. Any other character, a
+/// Latin-1 NBSP or 0x85 included, is text to AVL.
 fn dropped_text(raw: &str, kept: &str) -> bool {
     if kept.contains('!') {
         return false;
     }
     let rest = &raw[kept.len()..];
     let rest = rest.split('!').next().unwrap_or("");
-    !rest.trim().is_empty()
+    !rest.trim_matches([' ', '\t']).is_empty()
 }
 
-/// The comment after the first `!`, trimmed, if it is not empty.
+/// The comment after the first `!`, with blanks stripped as AVL's `STRIP`
+/// strips them (only the ASCII blank), if it is not empty.
 fn label(raw: &str) -> Option<String> {
     let (_, comment) = raw.split_once('!')?;
-    let comment = comment.trim();
+    let comment = comment.trim_matches(' ');
     (!comment.is_empty()).then(|| comment.to_string())
 }
 

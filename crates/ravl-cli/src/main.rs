@@ -4,6 +4,7 @@
 //! done yet are listed so `--help` shows the plan, and say so when run.
 
 mod check;
+mod mass;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -55,6 +56,10 @@ enum Command {
     Mass {
         /// The .mass file
         file: PathBuf,
+        /// The .avl file whose reference point (Xref Yref Zref) the summary
+        /// prints [default: <name>.avl beside the mass file, if any]
+        #[arg(long)]
+        avl: Option<PathBuf>,
     },
 }
 
@@ -63,8 +68,7 @@ impl Command {
     /// implement it.
     fn pending_task(&self) -> Option<(&'static str, &'static str)> {
         match self {
-            Command::Check { .. } => None,
-            Command::Mass { .. } => Some(("mass", "T113")),
+            Command::Check { .. } | Command::Mass { .. } => None,
         }
     }
 }
@@ -81,7 +85,7 @@ fn run(cli: Cli) -> ExitCode {
             controls,
             limits,
         } => check::run(&file, json, controls, limits),
-        Command::Mass { .. } => unreachable!("pending"),
+        Command::Mass { file, avl } => mass::run(&file, avl.as_deref()),
     }
 }
 
@@ -115,7 +119,7 @@ mod tests {
             .collect();
         assert_eq!(names, ["check", "mass"]);
         let cli = Cli::try_parse_from(["ravl", "mass", "a.mass"]).unwrap();
-        assert_eq!(cli.command.pending_task(), Some(("mass", "T113")));
+        assert_eq!(cli.command.pending_task(), None);
         let cli = Cli::try_parse_from(["ravl", "check", "a.avl"]).unwrap();
         assert_eq!(cli.command.pending_task(), None);
     }

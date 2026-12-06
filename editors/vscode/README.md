@@ -6,6 +6,13 @@ GPL-3.0 Rust port of MIT's AVL 3.52 (Mark Drela and Harold Youngren).
 Status: early development (Phase 7a in `TASKS.md`). The first milestone adds
 syntax colours, error checks and a model tree of the airplane.
 
+**3D view:** run **RAVL: Show 3D Geometry** (or the globe button on the RAVL
+Model tree) to draw the open `.avl` file's surfaces, panels and bodies beside
+the editor. Drag to orbit, Shift+drag or right-drag to pan, scroll to zoom,
+double-click to frame the whole model. Selecting a tree item highlights its
+surface (and its `YDUPLICATE` image); clicking a surface jumps to its
+`SURFACE` line. The view redraws as you edit.
+
 ## Install a build from CI
 
 Every pull request's "VS Code extension" CI run uploads one `.vsix` per

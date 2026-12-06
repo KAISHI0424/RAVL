@@ -49,3 +49,30 @@ Example (shortened, AVL's `vanilla.avl`):
 
 The full answers for `vanilla.avl`, `bd.avl` and `testdes.avl` are in
 `crates/ravl-lsp/tests/model/`.
+
+# `ravl/geometry`: the 3D view JSON
+
+The server also answers `ravl/geometry` (T512) with the points the
+extension's 3D view draws for an open `.avl` document. It is built from the
+same vortex-lattice mesh as the geometry JSON export (`ravl_geom::json`,
+T070), and draws what AVL's own geometry plot (`aplotvl.f`) draws.
+
+**Request:** `{"textDocument": {"uri": "<document uri>"}}`.
+**Answer:** the object below, or `null` when the document is not open or is
+not an AVL configuration file. Points are `[x, y, z]` in AVL's axes (x aft,
+y right, z up), in the file's length unit.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema` | number | Version of this shape, now `1` |
+| `status` | `"loaded"` or `"error"` | Whether the file loads and its mesh builds |
+| `error` | string or `null` | The load or mesh error, for `"error"` |
+| `bounds` | object or `null` | `min` and `max` corners of everything drawn (`null` when nothing is) |
+| `surfaces` | array | One per AVL surface, `YDUPLICATE` images included, in AVL's order |
+| `surfaces[].name`, `source`, `image` | | Name; 0-based index of the `SURFACE` in the file (the model tree's `surfaces`); `true` for an image (it follows its surface and shares its `source`) |
+| `surfaces[].component`, `chordwise`, `spanwise` | number | `COMPONENT` index, vortices per strip, strips |
+| `surfaces[].strips` | array | Per strip, 4 corners: leading edge left and right, trailing edge right and left (`RLE1`, `RLE2`, `RLE2 + CHORD2 x`, `RLE1 + CHORD1 x`: flat chord lines, as AVL plots them) |
+| `surfaces[].panels` | array | Per vortex element, 4 corners in the same order, at the chord fractions `XPT` of `MAKESURF` (summed from `DXV / CHORDV`; the last edge is the trailing edge). The panels tile each strip exactly |
+| `surfaces[].boundLegs` | array | Per vortex element, `[RV1, RV2]` |
+| `surfaces[].controlPoints` | array | Per vortex element, `RC` |
+| `bodies` | array | One per AVL body, images included: `name`, `source` (0-based `BODY` index in the file), `image`, `nodes` (each `[x, y, z, radius]` of the source line, `RL` and `RADL`) |

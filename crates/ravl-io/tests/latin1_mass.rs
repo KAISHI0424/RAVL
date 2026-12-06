@@ -148,7 +148,10 @@ fn latin1_coordinate_files_read_like_their_ascii_twins() {
     assert_eq!((d01.format, d01.reversed), (a03.format, a03.reversed));
     assert!(d01.warnings.is_empty(), "{:?}", d01.warnings);
     let raw = std::fs::read(dir().join("d01_airfoil.dat")).unwrap();
+    // The first record, without its CR when Git checked the file out with
+    // CR LF line ends (Windows), as the reader splits records.
     let first = raw.split(|&b| b == b'\n').next().unwrap();
+    let first = first.strip_suffix(b"\r").unwrap_or(first);
     assert_eq!(latin1_bytes(d01.name.as_deref().unwrap()).unwrap(), first);
     // UTF-8 bytes of the same text: same points, with the warning.
     let text: String = raw.iter().map(|&b| char::from(b)).collect();

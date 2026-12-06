@@ -1,6 +1,6 @@
 ! needs: ainput.f, amake.f, sgutil.f, autil.f, aic.f, userio.f, airutil.f, spline.f
 !
-! Geometry dump (T183, T184): loads one .avl file through AVL 3.52's own INPUT
+! Geometry dump (T183, T184, T299): loads one .avl file through AVL 3.52's own INPUT
 ! (which builds the strips and vortices with MAKESURF, the images with
 ! SDUPL, and the bodies with MAKEBODY/BDUPL) and ENCALC, as AVL's LOAD
 ! command does, and prints AVL's geometry arrays with 17 significant
@@ -11,7 +11,7 @@
 !   geomdump <file.avl>
 !
 ! Output (T183: header, surfaces and strips; T184 the vortices, normals
-! and control gains; T185 adds the bodies):
+! and control gains; T299 the bodies):
 !   # comment lines
 !   FILE <ERROR 0/1> <NSURF> <NSTRIP> <NVOR> <NBODY> <NLNODE> <NCONTROL>
 !        <NDESIGN>
@@ -25,13 +25,16 @@
 !   GAIN <i> <n> <DCONTROL(i,n)> <ENC_D(1:3,i,n)> <ENV_D(1:3,i,n)>
 !        (only when one of the seven is not zero; control deflections are
 !        zero, as when AVL starts)
+!   BODY <ib> [<BTITLE>] <LFRST> <NL> <ELBDY> <SRFBDY> <VOLBDY>
+!   NODE <l> <RL(1:3,l)> <RADL(l)>   (l = 1 to NLNODE, the stray node
+!        after an image body included)
 ! A file AVL stops on prints INPUT's message and no FILE line. Lines that
 ! do not start with one of the keys above are INPUT's own messages.
       PROGRAM GEOMDUMP
       INCLUDE 'AVL.INC'
       CHARACTER*256 FNAME
       LOGICAL ERROR
-      INTEGER IERR, N, J, I
+      INTEGER IERR, N, J, I, IB, L
       LOGICAL NZ
 C
       IF(COMMAND_ARGUMENT_COUNT().NE.1) THEN
@@ -42,7 +45,7 @@ C
       PI = 4.0*ATAN(1.0)
       DTR = PI/180.0
       WRITE(*,'(A)') '# Geometry of AVL 3.52 after INPUT and ENCALC '//
-     &  '(tools/geomdump, T183-T184)'
+     &  '(tools/geomdump, T183-T299)'
       WRITE(*,'(A,A)') '# file: ', TRIM(FNAME)
       CALL INPUT(4,FNAME,ERROR)
       IERR = 0
@@ -88,5 +91,14 @@ C
      &   DCONTROL(I,N), ENC_D(1,I,N), ENC_D(2,I,N), ENC_D(3,I,N),
      &   ENV_D(1,I,N), ENV_D(2,I,N), ENV_D(3,I,N)
        ENDDO
+      ENDDO
+      DO IB = 1, NBODY
+       WRITE(*,'(A,1X,I0,1X,A,A,A,1X,I0,1X,I0,3ES25.16E3)') 'BODY', IB,
+     &   '[', TRIM(BTITLE(IB)), ']', LFRST(IB), NL(IB),
+     &   ELBDY(IB), SRFBDY(IB), VOLBDY(IB)
+      ENDDO
+      DO L = 1, NLNODE
+       WRITE(*,'(A,1X,I0,4ES25.16E3)') 'NODE', L,
+     &   RL(1,L), RL(2,L), RL(3,L), RADL(L)
       ENDDO
       END

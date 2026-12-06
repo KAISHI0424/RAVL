@@ -24,9 +24,9 @@ Tasks in [`TASKS.md`](TASKS.md) by roadmap phase. Generated: run
 | Phase 7: GUI to v1.0 | 0 | 9 | 0 | 0 | 9 |
 | Phase 7a: VS Code extension | 18 | 1 | 0 | 0 | 19 |
 | Phase 8b: Theory cross-check | 13 | 6 | 0 | 0 | 19 |
-| Phase 9: Bridge to CFD and FEM (STL export) | 2 | 5 | 0 | 0 | 7 |
+| Phase 9: Bridge to CFD and FEM (STL export) | 3 | 4 | 0 | 0 | 7 |
 | Things only Kaishi can provide | 3 | 0 | 0 | 0 | 3 |
-| **All** | **247** | **86** | **0** | **14** | **347** |
+| **All** | **248** | **85** | **0** | **14** | **347** |
 <!-- status:end -->
 
 ## License

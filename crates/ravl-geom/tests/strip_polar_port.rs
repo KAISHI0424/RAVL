@@ -10,8 +10,12 @@
 //!   `CLCD` and `LVISCSTRP`, `YDUPLICATE` images included.
 //!
 //! RAVL parses each file and builds each surface's strip polars with
-//! `surface_strip_polars`. Every value must match bit for bit (the blends
-//! are a few products and sums, the same on every system), and each
+//! `surface_strip_polars`. The blends are a few products and sums, so on
+//! given inputs they match AVL bit for bit on every system (the probe
+//! grid). Through whole files every value matches bit for bit on Linux;
+//! elsewhere the strip fractions come from SPACER's cosines, whose libm
+//! may differ by an ulp, so values agree to 1e-12 relative there (Kaishi
+//! approved this on 2026-12-06, as in strips_port). Each
 //! `YDUPLICATE` image carries its surface's polars unchanged, as SDUPL
 //! copies them.
 
@@ -88,6 +92,16 @@ fn probe() -> (Vec<[f64; 7]>, Vec<String>, Vec<FileRun>) {
 
 fn bits_eq(a: f64, b: f64) -> bool {
     a.to_bits() == b.to_bits()
+}
+
+/// Bit for bit on Linux (glibc cos, as AVL's build); 1e-12 relative
+/// elsewhere, where the strip fractions' cosines may differ by an ulp.
+fn file_eq(a: f64, b: f64) -> bool {
+    if cfg!(target_os = "linux") {
+        bits_eq(a, b)
+    } else {
+        a.is_nan() && b.is_nan() || (a - b).abs() <= 1e-12 * a.abs().max(b.abs())
+    }
 }
 
 fn end(chord: f64) -> PlacedSection {
@@ -171,7 +185,7 @@ fn every_strip_polar_matches_avl() {
                 // SDUPL copies CLCD and LVISCSTRP strip by strip.
                 assert_eq!(want.len(), last.len(), "{} image {}", r.name, avl.name);
                 for (w, g) in want.iter().zip(&last) {
-                    assert!(w.0 == g.0 && w.1.iter().zip(&g.1).all(|(a, b)| bits_eq(*a, *b)));
+                    assert!(w.0 == g.0 && w.1.iter().zip(&g.1).all(|(a, b)| file_eq(*a, *b)));
                 }
                 images += 1;
                 continue;
@@ -186,7 +200,7 @@ fn every_strip_polar_matches_avl() {
                 assert_eq!(g.viscous, w.0, "{what}: strip {} LVISCSTRP", j + 1);
                 for (k, (a, b)) in g.clcd.iter().zip(&w.1).enumerate() {
                     assert!(
-                        bits_eq(*a, *b),
+                        file_eq(*a, *b),
                         "{what}: strip {} CLCD({}) {a:e} vs AVL {b:e}",
                         j + 1,
                         k + 1

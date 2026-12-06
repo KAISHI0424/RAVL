@@ -32,6 +32,9 @@
 //! GDG <k> <n> <i> <GAM_G(i,n)>    (GDCALC at state k: every design, every vortex)
 //! FSTRIP <j> <CFSTRP(3)> <CMSTRP(3)> <CLSTRP> <CDSTRP> <CYSTRP>  (AERO at STATE, T317; every strip)
 //! FSURF <is> <CFSURF(3)> <CMSURF(3)> <CLSURF> <CDSURF> <CYSURF>  (every surface)
+//! DCP <i> <DCP(i)> <DCP_U(i,1..6)>   (SFFORC's loading, T318; sampled rows)
+//! DCPD <n> <i> <DCP_D(i,n)>       (every control, sampled rows)
+//! DCPG <n> <i> <DCP_G(i,n)>       (every design, sampled rows)
 //! ```
 //!
 //! The sampled rows are [`solver_rows`]. Other lines are AVL's own messages,
@@ -160,6 +163,13 @@ pub struct SolverDump {
     pub strip_forces: Vec<ForceRow>,
     /// AERO's surface forces at that state.
     pub surface_forces: Vec<ForceRow>,
+    /// SFFORC's `DCP(i)` and `DCP_U(i, 1..6)` on the sampled rows `i`
+    /// (1-based).
+    pub dcp: Vec<(usize, f64, [f64; 6])>,
+    /// `DCP_D(i, n)` on the sampled rows: `dcp_d[n]` holds (row, value).
+    pub dcp_d: Vec<Vec<(usize, f64)>>,
+    /// `DCP_G(i, n)` on the sampled rows.
+    pub dcp_g: Vec<Vec<(usize, f64)>>,
     /// AVL's own messages.
     pub messages: Vec<String>,
 }
@@ -182,18 +192,18 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 24] = [
+const KEYS: [&str; 27] = [
     "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
     "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG", "GDSTATE", "GDD", "GDG",
-    "FSTRIP", "FSURF",
+    "FSTRIP", "FSURF", "DCP", "DCPD", "DCPG",
 ];
 
 /// Read the `<n> <i>` of a per-variable row on the sampled rows `rows`
 /// (variables `1..=count` in order, each with every sampled row) and open
 /// variable `n`'s list at its first row. Returns `i`.
-fn sampled_index(
+fn sampled_index<T>(
     f: &mut Fields,
-    table: &mut Vec<Vec<VelRow>>,
+    table: &mut Vec<Vec<T>>,
     count: usize,
     rows: &[usize],
     what: &str,
@@ -324,10 +334,20 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
             return Err(f.err("before the SOLVER row"));
         }
         let n = d.nvor;
-        if !d.strip_forces.is_empty() && !matches!(key, "FSTRIP" | "FSURF") {
+        if !d.dcp.is_empty() && !matches!(key, "DCP" | "DCPD" | "DCPG") {
+            return Err(f.err("after the DCP rows"));
+        }
+        if !d.strip_forces.is_empty()
+            && !matches!(key, "FSTRIP" | "FSURF" | "DCP" | "DCPD" | "DCPG")
+        {
             return Err(f.err("after the FSTRIP rows"));
         }
-        if !d.gdcalc.is_empty() && !matches!(key, "GDSTATE" | "GDD" | "GDG" | "FSTRIP" | "FSURF") {
+        if !d.gdcalc.is_empty()
+            && !matches!(
+                key,
+                "GDSTATE" | "GDD" | "GDG" | "FSTRIP" | "FSURF" | "DCP" | "DCPD" | "DCPG"
+            )
+        {
             return Err(f.err("after the GDSTATE rows"));
         }
         // Rows come in key order: LVNC, AICS, AIC, GAM.
@@ -566,6 +586,34 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                 f.index(d.strip_forces.len() + 1)?;
                 d.strip_forces.push(force_row(&mut f)?);
             }
+            "DCP" => {
+                order(!d.surface_forces.is_empty(), "the FSURF rows")?;
+                let Some(&want) = want_rows.get(d.dcp.len()) else {
+                    return Err(f.err(&format!("more than {} sampled rows", want_rows.len())));
+                };
+                f.index(want)?;
+                let v = f.real()?;
+                d.dcp.push((want, v, six(&mut f)?));
+            }
+            "DCPD" => {
+                order(d.dcp.len() == want_rows.len(), "every DCP row")?;
+                if !d.dcp_g.is_empty() {
+                    return Err(f.err("out of place"));
+                }
+                let i = sampled_index(&mut f, &mut d.dcp_d, d.ncontrol, &want_rows, "control")?;
+                let v = f.real()?;
+                d.dcp_d.last_mut().unwrap().push((i, v));
+            }
+            "DCPG" => {
+                order(d.dcp.len() == want_rows.len(), "every DCP row")?;
+                order(
+                    entries(&d.dcp_d) == d.ncontrol * want_rows.len(),
+                    "every DCPD row",
+                )?;
+                let i = sampled_index(&mut f, &mut d.dcp_g, d.ndesign, &want_rows, "design")?;
+                let v = f.real()?;
+                d.dcp_g.last_mut().unwrap().push((i, v));
+            }
             "FSURF" => {
                 order(!d.strip_forces.is_empty(), "the FSTRIP rows")?;
                 f.index(d.surface_forces.len() + 1)?;
@@ -694,6 +742,16 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
     }
     if !d.strip_forces.is_empty() && d.surface_forces.is_empty() {
         return Err(DataError("FSTRIP rows without FSURF rows".into()));
+    }
+    if !d.dcp.is_empty() {
+        let rows = want_rows.len();
+        let got = [d.dcp.len(), entries(&d.dcp_d), entries(&d.dcp_g)];
+        let want = [rows, d.ncontrol * rows, d.ndesign * rows];
+        if got != want {
+            return Err(DataError(format!(
+                "DCP, DCPD, DCPG rows: {got:?}, expected {want:?}"
+            )));
+        }
     }
     for (k, g) in d.gdcalc.iter().enumerate() {
         let got = [entries(&g.gam_d), entries(&g.gam_g)];
@@ -1301,6 +1359,74 @@ mod tests {
             (
                 t.replace("FSURF 2 ", "FSURF 2 X"),
                 "line 60: FSURF row: 'X1.0000000000000000E+000' is not an ES25.16E3 number",
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(err(&text), want, "{text}");
+        }
+    }
+
+    /// [`with_forces`] with SFFORC's loading rows (lines 61 to 66).
+    fn with_dcp() -> String {
+        let mut t = with_forces();
+        for i in 1..=2 {
+            t += &format!("DCP {i} {TWO} {ONE} {ONE} {ONE} {ONE} {ONE} {TWO}\n");
+        }
+        for i in 1..=2 {
+            t += &format!("DCPD 1 {i} {ONE}\n");
+        }
+        for i in 1..=2 {
+            t += &format!("DCPG 1 {i} {TWO}\n");
+        }
+        t
+    }
+
+    #[test]
+    fn dcp_rows() {
+        let d = parse_solver(&with_dcp()).unwrap();
+        assert_eq!(d.dcp[1], (2, 2.0, [1.0, 1.0, 1.0, 1.0, 1.0, 2.0]));
+        assert_eq!(d.dcp_d, [vec![(1, 1.0), (2, 1.0)]]);
+        assert_eq!(d.dcp_g, [vec![(1, 2.0), (2, 2.0)]]);
+        let t = with_dcp();
+        let cases: Vec<(String, &str)> = vec![
+            (
+                t.replace("DCP 2", "DCP 3"),
+                "line 62: DCP row: number 3, expected 2",
+            ),
+            (
+                t.replace("DCPD 1 2", "DCPD 2 1"),
+                "line 64: DCPD row: control 2, expected 1",
+            ),
+            (
+                t.replace(&format!("DCPD 1 2 {ONE}\n"), ""),
+                "line 64: DCPG row before every DCPD row",
+            ),
+            (
+                t.replace("DCP 2 ", "DCPD 1 1 ").replace(
+                    &format!("DCPD 1 1 {TWO} {ONE} {ONE} {ONE} {ONE} {ONE} {TWO}"),
+                    &format!("DCPD 1 1 {TWO}"),
+                ),
+                "line 62: DCPD row before every DCP row",
+            ),
+            (
+                t.replace("DCP 1 ", &format!("DCP 1 {ONE}\nFSURF 3 ")),
+                "line 61: DCP row: too few fields",
+            ),
+            (
+                t.replace("DCPG 1 1", &format!("FSURF 3 {ONE}\nDCPG 1 1")),
+                "line 65: FSURF row: after the DCP rows",
+            ),
+            (
+                t.clone() + &format!("DCP 3 {ONE}\n"),
+                "line 67: DCP row: more than 2 sampled rows",
+            ),
+            (
+                t.replace(&format!("DCPG 1 2 {TWO}\n"), ""),
+                "DCP, DCPD, DCPG rows: [2, 2, 1], expected [2, 2, 2]",
+            ),
+            (
+                t.replace("FSURF 1", "DCP 1 1 1 1 1 1 1 1\nFSURF 1"),
+                "line 59: DCP row before the FSURF rows",
             ),
         ];
         for (text, want) in cases {

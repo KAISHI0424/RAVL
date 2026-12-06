@@ -26,7 +26,8 @@
 !  - AERO (T317) back at the first state, after GAMSUM and VELSUM as EXEC
 !    calls them: per strip CFSTRP, CMSTRP (body axes, about XYZREF) and
 !    CLSTRP, CDSTRP, CYSTRP (stability axes), per surface CFSURF, CMSURF,
-!    CLSURF, CDSURF, CYSURF.
+!    CLSURF, CDSURF, CYSURF, and SFFORC's per-vortex loading DCP with
+!    its unit, control and design sensitivities (T318).
 ! The flight state is the file's own: MACH = MACH0 (INPUT sets it),
 ! XYZREF = XYZREF0 (as a new run case starts, avl.f RUNINI), and the core
 ! radii VRCOREC 0, VRCOREW 2, SRCORE 1 (avl.f DEFINI) unless the file has
@@ -78,6 +79,9 @@
 !          <CYSTRP(j)>   (AERO at the STATE above; every strip; T317)
 !   FSURF <is> <CFSURF(1:3,is)> <CMSURF(1:3,is)> <CLSURF(is)>
 !          <CDSURF(is)> <CYSURF(is)>   (every surface)
+!   DCP <i> <DCP(i)> <DCP_U(i,1..6)>   (sampled rows i as for AIC)
+!   DCPD <n> <i> <DCP_D(i,n)>   (every control, sampled rows)
+!   DCPG <n> <i> <DCP_G(i,n)>   (every design variable, sampled rows)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
       PROGRAM SOLVERDUMP
@@ -341,5 +345,24 @@ C     file's, as INPUT sets it).
        WRITE(*,'(A,1X,I0,9ES25.16E3)') 'FSURF', J,
      &   (CFSURF(K,J), K = 1, 3), (CMSURF(K,J), K = 1, 3),
      &   CLSURF(J), CDSURF(J), CYSURF(J)
+      ENDDO
+      DO I = 1, NVOR
+       ROW = NVOR.LE.100 .OR. MOD(I-1,K40).EQ.0 .OR. I.EQ.NVOR
+       IF(ROW) WRITE(*,'(A,1X,I0,7ES25.16E3)') 'DCP', I, DCP(I),
+     &   (DCP_U(I,N), N = 1, 6)
+      ENDDO
+      DO N = 1, NCONTROL
+       DO I = 1, NVOR
+        ROW = NVOR.LE.100 .OR. MOD(I-1,K40).EQ.0 .OR. I.EQ.NVOR
+        IF(ROW) WRITE(*,'(A,2(1X,I0),ES25.16E3)') 'DCPD', N, I,
+     &    DCP_D(I,N)
+       ENDDO
+      ENDDO
+      DO N = 1, NDESIGN
+       DO I = 1, NVOR
+        ROW = NVOR.LE.100 .OR. MOD(I-1,K40).EQ.0 .OR. I.EQ.NVOR
+        IF(ROW) WRITE(*,'(A,2(1X,I0),ES25.16E3)') 'DCPG', N, I,
+     &    DCP_G(I,N)
+       ENDDO
       ENDDO
       END

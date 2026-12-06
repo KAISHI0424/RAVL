@@ -13,7 +13,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
 | `AERO` | subroutine | 21 | | todo |  |
-| `SFFORC` | subroutine | 180 | | todo |  |
+| `SFFORC` | subroutine | 180 | `ravl_aero::sfforc::vortex_force`, `ravl_aero::sfforc::vortex_forces` (`VortexState`, `VortexForce`) | partial | Part 1 (T318): per-vortex `FGAM` and `DCP` with `_U`, `_D`, `_G` sensitivities, far-field option (`LNFLD_WV` off); equal to AVL's `DCP` dump rows on every sampled row of the six samples to 1e-10 from RAVL's pipeline, bit for bit from AVL's own GAM and WV without bodies. Strip and surface sums, hinge moments and viscous drag follow (T319-T323, T099, T085); `LNFLD_WV` on is T356 |
 | `BDFORC` | subroutine | 1401 | | todo |  |
 | `VINFAB` | subroutine | 1582 | `ravl_aero::freestream::vinfab` | ported | Returns a `Freestream` (v, dv/dalpha, dv/dbeta) instead of setting common blocks |
 
@@ -183,7 +183,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `MUNGEA` | subroutine | 324 | | todo |  |
 | `MUNGEB` | subroutine | 350 | | todo |  |
 | `GAMSUM` | subroutine | 373 | `ravl_aero::gamsum::gamsum` (`Circulation`, `Flow`), `ravl_aero::gamsum::body_strengths` | ported | GAM, GAM_U, GAM_D, GAM_G and the bodies' SRC, DBL, every sum in AVL's order: bit for bit on Linux from AVL's own unit solutions, and to 1e-10 from RAVL's, on vanilla, plane, bd and b737 at one flight state (T081) |
-| `VELSUM` | subroutine | 447 | `ravl_aero::velsum::velsum` (`Velocities`, `PointVelocities`) | ported | WC, WV on every vortex, the bodies' WCSRD, WVSRD, and WC_U, WV_U, WC_D, WV_D, WC_G, WV_G on the sampled rows equal AVL's `solver.txt` at one flight state on vanilla, plane, bd, b737, testdes and supra: bit for bit on Linux from AVL's own circulation (samples without bodies; bd and supra to 1e-12), and to 1e-10 from RAVL's (T082) |
+| `VELSUM` | subroutine | 447 | `ravl_aero::velsum::velsum` (`Velocities`, `PointVelocities`) | ported | The horseshoes' own part VC, VV, VC_U, VV_U is kept for SFFORC (T318). WC, WV on every vortex, the bodies' WCSRD, WVSRD, and WC_U, WV_U, WC_D, WV_D, WC_G, WV_G on the sampled rows equal AVL's `solver.txt` at one flight state on vanilla, plane, bd, b737, testdes and supra: bit for bit on Linux from AVL's own circulation (samples without bodies; bd and supra to 1e-12), and to 1e-10 from RAVL's (T082) |
 
 ### `atpforc.f`: Trefftz-plane forces
 

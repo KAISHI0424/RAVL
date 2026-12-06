@@ -17,7 +17,7 @@ How to use this list:
 | T004 | [auto] | Add `rust-toolchain.toml` (stable), `rustfmt.toml` and workspace clippy lint settings | T003 | Standard checks pass | done (2026-12-06, `task/T004-tooling`) |
 | T005 | [auto] | GitHub Actions CI: fmt, clippy `-D warnings` and tests on Ubuntu, Windows and macOS | T004 | CI green on the PR | done (2026-12-06, `task/T005-ci`; CI green on the PR) |
 | T006 | [needs-you] | Turn on branch protection for `main` so it requires CI to pass (GitHub repo Settings → Branches) | T005 | Setting enabled | todo |
-| T007 | [auto] | Copy the AVL 3.52 source into `reference/avl-3.52/` (drop macOS `._*` and `.DS_Store` files), with a README stating its origin and GPL license | T002 | File list matches upstream | todo |
+| T007 | [auto] | Copy the AVL 3.52 source into `reference/avl-3.52/` (drop macOS `._*` and `.DS_Store` files), with a README stating its origin and GPL license | T002 | File list matches upstream | done (2026-12-06, `task/T007-reference-src`; file list matches mirror minus 454 macOS metadata files) |
 | T008 | [auto] | Script `tools/build_avl.sh` that builds the reference AVL with gfortran on Linux (installing gfortran and libX11-dev if missing) | T007 | `reference` binary runs `vanilla.avl` and quits cleanly | todo |
 | T009 | [auto] | Script `tools/run_avl_ref.sh <case>` that drives AVL with a keystroke file and saves forces (FT), stability derivatives (ST) and eigenvalues in MRF format | T008 | Outputs for `vanilla` produced | todo |
 | T010 | [auto] | Generate reference outputs for every sample in `reference/avl-3.52/runs/` into `reference/outputs/`; list samples AVL itself fails on | T009 | One output folder per sample; failures listed in a README | todo |

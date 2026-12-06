@@ -21,6 +21,6 @@ pub use model::{
 pub use parse::{
     BODY_NODE_LIMIT, CHORD_VORTEX_LIMIT, NAME_LENGTH, SPAN_VORTEX_LIMIT, TITLE_LENGTH,
     VARIABLE_NAME_LENGTH, airfoil_points, file_name, makebody_overflow_message,
-    makesurf_overflow_message, parse_avl, parse_avl_in, parse_avl_in_checking, parse_avl_reading,
-    parse_header,
+    makesurf_overflow_message, parse_avl, parse_avl_bytes_in_checking, parse_avl_in,
+    parse_avl_in_checking, parse_avl_reading, parse_header,
 };

@@ -3895,6 +3895,66 @@
     0 Design parameters
 
  Y Symmetry: Wall plane   at Ysym =    0.0000
+== thickness/t01_flat_to_naca.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+== thickness/t02_naca_to_flat.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+== thickness/t03_naca_to_naca.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+== thickness/t04_few_to_many.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+== thickness/t05_many_to_few.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+== thickness/t06_three_sections.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
 == two-sections/t01_no_sections.avl
 == two-sections/t02_one_section.avl
 == two-sections/t03_two_sections.avl

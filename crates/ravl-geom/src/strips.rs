@@ -437,6 +437,102 @@ pub fn surface_camber_slopes(
     Ok(out)
 }
 
+/// The aft-panel nodes of one vortex element: where the element's aft edge
+/// (chord fraction `XPT(i+1)`) meets the section outline at each strip edge
+/// (`XYN1`, `ZLON1`, `ZUPN1` at the first edge, `...2` at the second). The
+/// outline stays in the x-z plane (AVL does not turn it with the dihedral).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PanelNodes {
+    /// `XYN1`: x and y at the first edge.
+    pub xy1: [f64; 2],
+    /// `XYN2`: x and y at the second edge.
+    pub xy2: [f64; 2],
+    /// `ZLON1`, `ZUPN1`: lower and upper z at the first edge.
+    pub z1: [f64; 2],
+    /// `ZLON2`, `ZUPN2`: lower and upper z at the second edge.
+    pub z2: [f64; 2],
+}
+
+/// The thickness nodes of every vortex element of `surface` (AVL's
+/// `USE_CPOML` block), per strip in the order of [`surface_strips`]: each
+/// edge's leading edge plus the aft chord fraction times the edge's chord in
+/// x, and in z the leading edge plus the lower and upper outline (`AKIMA`
+/// of `XLASEC`/`ZLASEC` and `XUASEC`/`ZUASEC` at that fraction) times the
+/// chord. Both edges of a strip take the outlines of the interval's own
+/// sections: the first edge the left section's, the second the right's.
+///
+/// AVL reads the right section's outline with the LEFT section's point
+/// count (`NSL`; amake.f lines 569-572). Where the right section has more
+/// points, this takes its first `NSL`, as AVL does. Where it has fewer, AVL
+/// reads past them into what that section slot last held; this pads with
+/// zeros, which is what AVL reads in a slot no earlier surface filled
+/// further (T276 adds the leftovers).
+///
+/// # Errors
+/// AVL's stop on the spanwise spacing ([`surface_span_nodes`]).
+///
+/// # Panics
+/// If `shapes` has fewer entries than the surface has sections.
+// Ported from AVL 3.52 amake.f: MAKESURF (lines 555-578: XYN1, XYN2, ZLON1, ZUPN1, ZLON2, ZUPN2)
+pub fn surface_thickness_nodes(
+    surface: &Surface,
+    shapes: &[crate::section::SectionShape],
+) -> Result<Vec<Vec<PanelNodes>>, SpanSpacingStop> {
+    use crate::interp::akima;
+    let nodes = surface_span_nodes(surface)?;
+    let p = Placement::of_surface(surface);
+    let secs = SectionInput::of_surface(surface);
+    let claf: Vec<f64> = surface.sections.iter().map(Section::claf_used).collect();
+    let zero = [0.0; 6];
+    let nvc = surface.n_chord.clamp(0, ravl_io::avl::CHORD_VORTEX_LIMIT) as usize;
+    // The first `n` points of an outline, padded with zeros.
+    let take = |v: &[f64], n: usize| {
+        let mut out: Vec<f64> = v.iter().copied().take(n).collect();
+        out.resize(n, 0.0);
+        out
+    };
+    let mut out = Vec::new();
+    for (isec, w) in secs.windows(2).enumerate() {
+        let iv = place_interval(&p, &w[0], &w[1]);
+        let (l, r) = (&shapes[isec], &shapes[isec + 1]);
+        let nsl = l.stations();
+        let outline = |s: &crate::section::SectionShape| {
+            [
+                (take(&s.x_lower, nsl), take(&s.z_lower, nsl)),
+                (take(&s.x_upper, nsl), take(&s.z_upper, nsl)),
+            ]
+        };
+        let (ol, or) = (outline(l), outline(r));
+        for st in interval_strips(&iv, &nodes, isec) {
+            if nvc == 0 {
+                out.push(Vec::new());
+                continue;
+            }
+            let clafc = strip_polar(&iv, &st, (claf[isec], claf[isec + 1]), (&zero, &zero)).claf;
+            let sp = crate::spacing::cspacer(nvc, surface.c_space, clafc);
+            out.push(
+                (0..nvc)
+                    .map(|i| {
+                        let x = sp.edges[i + 1];
+                        let z = |o: &[(Vec<f64>, Vec<f64>); 2], le: f64, c: f64| {
+                            let zl = akima(&o[0].0, &o[0].1, x).0;
+                            let zu = akima(&o[1].0, &o[1].1, x).0;
+                            [le + zl * c, le + zu * c]
+                        };
+                        PanelNodes {
+                            xy1: [st.le1.x + x * st.chord1, st.le1.y],
+                            xy2: [st.le2.x + x * st.chord2, st.le2.y],
+                            z1: z(&ol, st.le1.z, st.chord1),
+                            z2: z(&or, st.le2.z, st.chord2),
+                        }
+                    })
+                    .collect(),
+            );
+        }
+    }
+    Ok(out)
+}
+
 /// One control variable's data on one strip, as `MAKESURF` sets it. All
 /// zero where the variable has no `CONTROL` line on both ends of the strip's
 /// section interval.

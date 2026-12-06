@@ -26,7 +26,8 @@
 use std::path::Path;
 
 use crate::Warning;
-use crate::lexer::{Line, parse_numbers};
+use crate::lexer::Line;
+use crate::userio::{ReadError, read_reals};
 
 mod properties;
 mod write;
@@ -41,6 +42,12 @@ const ROW_LIMIT: usize = 128;
 
 /// AVL reads `*` and `+` lines from column 2 to this column.
 const FACTOR_LIMIT: usize = 80;
+
+/// Length of AVL's `LINE` and `LINEU` buffers in `MASGET` (`CHARACTER*256`).
+const LINE_LENGTH: usize = 256;
+
+/// Length of AVL's unit names (`UNCHL` and the others are `CHARACTER*32`).
+const UNIT_LENGTH: usize = 32;
 
 /// A value and its unit name, such as `Lunit = 0.3048 m`.
 #[derive(Debug, Clone, PartialEq)]
@@ -139,10 +146,12 @@ pub fn parse_mass(text: &str) -> MassFile {
             _ => {}
         }
 
-        if let Some(eq) = raw.find('=').filter(|&eq| eq > 0)
-            && let Some(slot) = parameter(&mut file, &raw[..eq])
+        // AVL's LINE holds 256 characters; `=` and the value are looked for there.
+        let line = columns(raw, 0, LINE_LENGTH);
+        if let Some(eq) = line.find('=').filter(|&eq| eq > 0)
+            && let Some(slot) = parameter(&mut file, &line[..eq])
         {
-            match quantity(&raw[eq + 1..]) {
+            match quantity(&line[eq + 1..], slot.value) {
                 Ok(q) => *slot = q,
                 Err(reason) => file.warnings.push(bad_line(number, &reason)),
             }
@@ -216,15 +225,33 @@ fn names_parameter(key: &str) -> bool {
         .any(|n| key.contains(n))
 }
 
-/// Parse the text after `=`: the first blank-delimited word is the number (read
-/// like a Fortran list-directed `READ`), the rest is the unit name.
-fn quantity(rest: &str) -> Result<Quantity, String> {
+/// Parse the text after `=` as AVL does: strip leading blanks (`STRIP`),
+/// read one REAL from the text up to and including the first blank
+/// (`READ(LINEU(1:KB),*)`), and take the next 32 characters after that blank,
+/// stripped, as the unit name (`UNCHL` is `CHARACTER*32`).
+///
+/// A null value (`,` or `/`) keeps `old`, as the Fortran `READ` leaves the
+/// variable alone; the unit name is still replaced. Nothing after `=` is an
+/// error: AVL's `READ` hits the end of the record and stops with a runtime
+/// error.
+// Ported from AVL 3.52 amass.f: MASGET (the Lunit, Munit, Tunit, g and rho lines)
+fn quantity(rest: &str, old: f64) -> Result<Quantity, String> {
     let rest = rest.trim_start_matches(' ');
-    let (word, unit) = rest.split_once(' ').unwrap_or((rest, ""));
-    let value = parse_numbers(word, 0, 0)
-        .ok()
-        .and_then(|v| v.first().copied())
-        .ok_or_else(|| format!("expected a number after '=', found '{word}'"))?;
+    if rest.is_empty() {
+        return Err("expected a number after '=', the line ends first".to_string());
+    }
+    let (word, unit) = match rest.find(' ') {
+        Some(kb) => (&rest[..=kb], &rest[kb + 1..]),
+        None => (rest, ""),
+    };
+    let value = match read_reals(word, 1) {
+        Ok(fields) => fields[0].value.unwrap_or(old),
+        Err(ReadError::NotANumber { text, .. }) => {
+            return Err(format!("expected a number after '=', found '{text}'"));
+        }
+        Err(_) => return Err("expected a number after '=', the line ends first".to_string()),
+    };
+    let unit: String = unit.chars().take(UNIT_LENGTH).collect();
     Ok(Quantity::new(value, unit.trim_matches(' ')))
 }
 
@@ -412,5 +439,85 @@ mod tests {
         let f = parse_mass("Lunit = 1.0 ft\r\n1 2 3 4\r\n");
         assert_eq!(f.length_unit.unit, "ft");
         assert_eq!(f.items[0].xyz, [2.0, 3.0, 4.0]);
+    }
+
+    /// The value after `=` is one list-directed `READ` of the text up to the
+    /// first blank (after `STRIP`), so commas, repeat counts, `/`, tabs and
+    /// gfortran's number forms behave as in AVL.
+    #[test]
+    fn parameter_values_are_read_like_avl() {
+        let cases = [
+            ("Lunit = 0.0254 m", 0.0254, "m"),
+            ("Lunit=2.5", 2.5, ""),
+            ("Lunit =     3 in", 3.0, "in"),
+            ("Lunit = 2,7 in", 2.0, "in"),
+            ("Lunit = 3*0.5 in", 0.5, "in"),
+            ("Lunit = 4/junk in", 4.0, "in"),
+            ("Lunit = 1.5+3 mm", 1500.0, "mm"),
+            ("Lunit = 2.0D-1 dm", 0.2, "dm"),
+            ("Lunit = 7 ! a comment", 7.0, "! a comment"),
+            ("Lunit =\t6 m", 6.0, "m"),
+            ("Lunit = 6\tm  cm", 6.0, "cm"),
+            // A null value keeps the old number; the unit name still changes.
+            ("Lunit = , ft", 1.0, "ft"),
+            ("Lunit = / ft", 1.0, "ft"),
+            ("Lunit = 2* ft", 1.0, "ft"),
+        ];
+        for (line, value, unit) in cases {
+            let f = parse_mass(line);
+            assert_eq!(f.warnings, [], "{line}");
+            assert_eq!(f.length_unit, Quantity::new(value, unit), "{line}");
+        }
+        // A null value keeps the value an earlier line set.
+        let f = parse_mass("Munit = 3 kg\nMunit = , g\n");
+        assert_eq!(f.mass_unit, Quantity::new(3.0, "g"));
+    }
+
+    #[test]
+    fn bad_parameter_values_give_avl_warnings_and_keep_the_old_value() {
+        let cases = [
+            ("g = 9.81m/s2", "expected a number after '=', found '9.81m'"),
+            ("g = abc", "expected a number after '=', found 'abc'"),
+            ("g = 1..2", "expected a number after '=', found '1..2'"),
+            ("g = ", "expected a number after '=', the line ends first"),
+            ("g =", "expected a number after '=', the line ends first"),
+            (
+                "g =\t m",
+                "expected a number after '=', the line ends first",
+            ),
+        ];
+        for (line, reason) in cases {
+            let f = parse_mass(&format!("g = 2 ft/s^2\n{line}\n"));
+            assert_eq!(f.gravity, Quantity::new(2.0, "ft/s^2"), "{line}");
+            assert_eq!(
+                f.warnings,
+                [Warning {
+                    line: 2,
+                    message: format!("bad data line ignored: {reason}"),
+                }],
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
+    fn unit_names_keep_32_characters_and_lines_keep_256() {
+        let long = "abcdefghijklmnopqrstuvwxyz0123456789";
+        let f = parse_mass(&format!("Tunit = 1 {long}\n"));
+        assert_eq!(f.time_unit, Quantity::new(1.0, &long[..32]));
+        // The 32 characters are counted before leading blanks are stripped.
+        let f = parse_mass(&format!("Tunit = 1 {}s\n", " ".repeat(31)));
+        assert_eq!(f.time_unit, Quantity::new(1.0, "s"));
+        let f = parse_mass(&format!("Tunit = 1 {}s\n", " ".repeat(32)));
+        assert_eq!(f.time_unit, Quantity::new(1.0, ""));
+        // An '=' past column 256 is not seen, so the line is a table row.
+        let row = format!("1{}Lunit = 5", " ".repeat(255));
+        let f = parse_mass(&row);
+        assert_eq!(f.length_unit, Quantity::new(1.0, "Lunit"));
+        assert_eq!(f.items.len(), 1);
+        // A value that runs past column 256 is cut there.
+        let line = format!("Lunit ={}12345", " ".repeat(246));
+        assert_eq!(line.find('1'), Some(253));
+        assert_eq!(parse_mass(&line).length_unit.value, 123.0);
     }
 }

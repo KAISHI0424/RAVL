@@ -3,8 +3,8 @@
 
 use proptest::prelude::*;
 use ravl_io::fortran_fmt::fortran_g;
-use ravl_io::lexer::{Line, fortran_number, keyword, parse_numbers, significant_lines};
-use ravl_io::userio::GETFLT_COLUMNS;
+use ravl_io::lexer::{Line, fortran_number, keyword, significant_lines};
+use ravl_io::userio::{GETFLT_COLUMNS, ReadError, read_reals};
 
 /// Every finite `f64`: normal, subnormal and zero, of either sign.
 fn finite() -> impl Strategy<Value = f64> {
@@ -78,8 +78,8 @@ proptest! {
         prop_assert_eq!(fortran_number(&field), None, "field {:?}", field);
     }
 
-    /// A list of numbers with blank or comma separators reads back exactly,
-    /// and a `!` comment ends the list.
+    /// A list of numbers with blank or comma separators reads back exactly
+    /// with a list-directed `READ` of that many items, whatever follows them.
     #[test]
     fn number_lists_read_back_exactly(
         xs in prop::collection::vec(finite(), 0..20),
@@ -89,13 +89,13 @@ proptest! {
             Just(String::new()),
             Just("  ".to_string()),
             Just(" ! 1 2 3".to_string()),
-            Just("!x".to_string()),
+            Just(" x".to_string()),
             Just(",".to_string()),
             Just(", ! 4".to_string()),
+            Just("/".to_string()),
+            Just(" / 9".to_string()),
         ],
     ) {
-        // A comma with no number before it is a null field in AVL (T134).
-        prop_assume!(!(xs.is_empty() && tail.starts_with(',')));
         let mut text = lead;
         for (i, x) in xs.iter().enumerate() {
             if i > 0 {
@@ -104,31 +104,30 @@ proptest! {
             text.push_str(&format!("{x:e}"));
         }
         text.push_str(&tail);
-        let got = parse_numbers(&text, 3, 1).unwrap();
+        let got = read_reals(&text, xs.len()).unwrap();
         prop_assert_eq!(
-            got.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-            xs.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            got.iter().map(|f| f.value.map(f64::to_bits)).collect::<Vec<_>>(),
+            xs.iter().map(|v| Some(v.to_bits())).collect::<Vec<_>>(),
             "text {:?}", text
         );
     }
 
     /// A word in a list is reported at its own 1-based column with its text.
+    /// (Words starting with `d`, `e`, `i` or `n` are left out: `inf` and
+    /// `nan` are numbers to gfortran.)
     #[test]
     fn a_bad_field_is_reported_at_its_column(
         xs in prop::collection::vec(finite(), 0..10),
-        bad in "[a-cf-zA-CF-Z][a-z]{0,5}",
+        bad in "[a-cf-hj-mo-zA-CF-HJ-MO-Z][a-z]{0,5}",
         k in any::<prop::sample::Index>(),
-        column in 1usize..40,
     ) {
         let k = k.index(xs.len() + 1);
         let mut fields: Vec<String> = xs.iter().map(|x| format!("{x:?}")).collect();
         fields.insert(k, bad.clone());
         let text = fields.join(" ");
         let offset: usize = fields[..k].iter().map(|f| f.chars().count() + 1).sum();
-        let err = parse_numbers(&text, 9, column).unwrap_err();
-        prop_assert_eq!(err.line, 9);
-        prop_assert_eq!(err.column, column + offset);
-        prop_assert_eq!(err.message, format!("expected a number, found '{bad}'"));
+        let err = read_reals(&text, xs.len() + 1).unwrap_err();
+        prop_assert_eq!(err, ReadError::NotANumber { column: 1 + offset, text: bad });
     }
 
     /// `GETFLT` reads at most `max` fields: text after them does not matter,

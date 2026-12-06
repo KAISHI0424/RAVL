@@ -9,8 +9,9 @@
 //! - A `!` after the first character ends the line (inline comment).
 //! - Keywords are matched on their first four characters, case-insensitively
 //!   ([`keyword`]), so `SURFACE`, `surf` and `Surfboard` all mean `SURF`.
-//! - Numbers are separated by blanks or commas, use Fortran syntax (`1.`, `.5`,
-//!   `1.0D-3`), and a `/` ends the list ([`parse_numbers`]).
+//! - Numbers are read like AVL reads them: [`Line::read`] for a Fortran
+//!   list-directed `READ(LINE,*)` and [`Line::getflt`] for `GETFLT`, both
+//!   exact ports of the gfortran rules (see [`crate::userio`]).
 
 use std::fmt;
 
@@ -56,26 +57,6 @@ impl<'a> Line<'a> {
         keyword(self.text)
     }
 
-    /// All numbers on the line (see [`parse_numbers`]).
-    pub fn numbers(&self) -> Result<Vec<f64>, LexError> {
-        parse_numbers(self.text, self.number, self.column)
-    }
-
-    /// Exactly the first `n` numbers on the line; an error if there are fewer.
-    /// Anything after them is ignored, as in a Fortran list-directed `READ`.
-    pub fn first_numbers(&self, n: usize) -> Result<Vec<f64>, LexError> {
-        let mut v = self.numbers_lenient(n)?;
-        if v.len() < n {
-            return Err(LexError {
-                line: self.number,
-                column: self.column + self.text.chars().count(),
-                message: format!("expected {n} numbers, found {}", v.len()),
-            });
-        }
-        v.truncate(n);
-        Ok(v)
-    }
-
     /// AVL's `GETFLT` with `N = max` ([`crate::userio::getflt_fields`]): the
     /// first `min(fields, max)` fields, counted and read exactly as AVL does.
     /// Returns fewer than `max` values when the line has fewer fields.
@@ -86,7 +67,7 @@ impl<'a> Line<'a> {
     /// stops with a runtime error (`1 ,2`).
     ///
     /// `max = 0` reads nothing (unlike AVL's `N = 0`, which reads every field:
-    /// use [`Line::numbers`] for that).
+    /// use [`Line::read_fields`] with a known count for that).
     // Ported from AVL 3.52 userio.f: GETFLT (with N > 0)
     pub fn getflt(&self, max: usize) -> Result<Vec<f64>, LexError> {
         if max == 0 {
@@ -166,26 +147,6 @@ impl<'a> Line<'a> {
             message,
         }
     }
-
-    /// Up to `max` numbers from the start of the line, stopping quietly at the
-    /// first token that is not a number once `max` is reached or text follows.
-    fn numbers_lenient(&self, max: usize) -> Result<Vec<f64>, LexError> {
-        let mut out = Vec::new();
-        for tok in tokens(self.text) {
-            if out.len() == max {
-                break;
-            }
-            match tok {
-                Token::End => break,
-                Token::Field(start, s) => out.push(fortran_number(s).ok_or_else(|| LexError {
-                    line: self.number,
-                    column: self.column + start,
-                    message: format!("expected a number, found '{s}'"),
-                })?),
-            }
-        }
-        Ok(out)
-    }
 }
 
 /// Iterate over the significant lines of `src`, numbering lines from 1.
@@ -224,25 +185,11 @@ pub fn keyword(text: &str) -> String {
     k
 }
 
-/// Parse every number in `text` (blank- or comma-separated, Fortran syntax).
-/// Parsing stops at `!` or `/`. `line` and `column` locate `text` for errors.
-// Ported from AVL 3.52 userio.f: GETFLT
-pub fn parse_numbers(text: &str, line: usize, column: usize) -> Result<Vec<f64>, LexError> {
-    let mut out = Vec::new();
-    for tok in tokens(text) {
-        match tok {
-            Token::End => break,
-            Token::Field(start, s) => out.push(fortran_number(s).ok_or_else(|| LexError {
-                line,
-                column: column + start,
-                message: format!("expected a number, found '{s}'"),
-            })?),
-        }
-    }
-    Ok(out)
-}
-
 /// Parse one number in Fortran syntax: `1`, `1.`, `.5`, `-2.5E3`, `1.0D-3`, `+4d0`.
+///
+/// A looser reader than gfortran's (no `inf`, `nan` or `1.5+3`). It stays
+/// public only for the airfoil coordinate reader ([`crate::coords`]) until
+/// that file moves onto the exact `READ` port (task T165).
 pub fn fortran_number(s: &str) -> Option<f64> {
     let t = s.trim();
     if t.is_empty() {
@@ -255,45 +202,6 @@ pub fn fortran_number(s: &str) -> Option<f64> {
         return None;
     }
     t.replace(['d', 'D'], "e").parse::<f64>().ok()
-}
-
-enum Token<'a> {
-    /// A field and its 0-based character offset in the text.
-    Field(usize, &'a str),
-    /// `!` or `/`: nothing after it is read.
-    End,
-}
-
-fn tokens(text: &str) -> impl Iterator<Item = Token<'_>> {
-    let mut rest = text.char_indices().peekable();
-    let mut done = false;
-    std::iter::from_fn(move || {
-        if done {
-            return None;
-        }
-        while let Some(&(_, c)) = rest.peek() {
-            if c == ' ' || c == '\t' || c == ',' {
-                rest.next();
-            } else {
-                break;
-            }
-        }
-        let (start, c) = rest.next()?;
-        if c == '!' || c == '/' {
-            done = true;
-            return Some(Token::End);
-        }
-        let mut end = start + c.len_utf8();
-        while let Some(&(i, c)) = rest.peek() {
-            if matches!(c, ' ' | '\t' | ',' | '!' | '/') {
-                break;
-            }
-            end = i + c.len_utf8();
-            rest.next();
-        }
-        let col = text[..start].chars().count();
-        Some(Token::Field(col, &text[start..end]))
-    })
 }
 
 #[cfg(test)]
@@ -354,14 +262,6 @@ mod tests {
     }
 
     #[test]
-    fn parses_numbers_with_blanks_and_commas() {
-        assert_eq!(
-            parse_numbers("1, 2.5   -3e2,4", 1, 1).unwrap(),
-            [1.0, 2.5, -300.0, 4.0]
-        );
-    }
-
-    #[test]
     fn parses_fortran_number_forms() {
         for (s, v) in [
             ("1.", 1.0),
@@ -379,42 +279,34 @@ mod tests {
     }
 
     #[test]
-    fn numbers_stop_at_bang_or_slash() {
-        assert_eq!(parse_numbers("1 2 ! 3", 1, 1).unwrap(), [1.0, 2.0]);
-        assert_eq!(parse_numbers("1 2 / 3", 1, 1).unwrap(), [1.0, 2.0]);
-    }
-
-    #[test]
-    fn bad_number_reports_line_and_column() {
-        let e = parse_numbers("1.0  x2", 7, 3).unwrap_err();
-        assert_eq!((e.line, e.column), (7, 8));
-        assert!(e.message.contains("'x2'"));
+    fn read_ignores_text_after_the_items_it_needs() {
+        let src = "  9.0 1.0 15.0  Sref Cref Bref\n";
+        let l = significant_lines(src).next().unwrap();
+        assert_eq!(l.read(&[Item::Real; 3]).unwrap(), [9.0, 1.0, 15.0]);
+        let e = l.read(&[Item::Real; 4]).unwrap_err();
         assert_eq!(
             e.to_string(),
-            "line 7, column 8: expected a number, found 'x2'"
+            "line 1, column 17: expected a number, found 'Sref'"
         );
     }
 
     #[test]
-    fn first_numbers_ignores_trailing_text() {
-        let src = "  9.0 1.0 15.0  Sref Cref Bref\n";
-        let l = significant_lines(src).next().unwrap();
-        assert_eq!(l.first_numbers(3).unwrap(), [9.0, 1.0, 15.0]);
-        assert!(l.numbers().is_err());
-    }
-
-    #[test]
-    fn first_numbers_reports_missing_values() {
-        let l = significant_lines("1.0 2.0\n").next().unwrap();
-        let e = l.first_numbers(3).unwrap_err();
-        assert_eq!(e.line, 1);
-        assert!(e.message.contains("expected 3 numbers, found 2"));
-    }
-
-    #[test]
-    fn first_numbers_fails_on_text_where_a_number_is_needed() {
+    fn read_reports_missing_values_and_text_with_line_and_column() {
+        let l = significant_lines("\n  1.0 2.0\n").next().unwrap();
+        assert_eq!(
+            l.read(&[Item::Real; 3]).unwrap_err().to_string(),
+            "line 2, column 10: expected 3 numbers, the line ends first"
+        );
         let l = significant_lines("SURFACE\n").next().unwrap();
-        assert!(l.first_numbers(1).is_err());
+        assert_eq!(
+            l.read(&[Item::Real]).unwrap_err().to_string(),
+            "line 1, column 1: expected a number, found 'SURFACE'"
+        );
+        let l = significant_lines("   1.0  x2\n").next().unwrap();
+        assert_eq!(
+            l.read(&[Item::Real; 2]).unwrap_err().to_string(),
+            "line 1, column 9: expected a number, found 'x2'"
+        );
     }
 
     #[test]
@@ -438,7 +330,7 @@ mod tests {
         .unwrap();
         let ls: Vec<_> = significant_lines(&src).collect();
         assert_eq!(ls[0].text, "Plane Vanilla");
-        assert_eq!(ls[1].first_numbers(1).unwrap(), [0.0]);
+        assert_eq!(ls[1].read(&[Item::Real]).unwrap(), [0.0]);
         assert!(ls.iter().any(|l| l.keyword() == "SURF"));
     }
 }

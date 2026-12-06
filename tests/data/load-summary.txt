@@ -1220,6 +1220,86 @@
 == eof/s_section.avl
 == eof/s_translate.avl
 == eof/s_yduplicate.avl
+== flags/f01_nowake.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    6 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+== flags/f02_noalbe.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    6 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+== flags/f03_noload.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    6 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+== flags/f04_component.avl
+ Mach =    0.0000
+
+    0 Bodies
+    3 Solid surfaces
+    9 Strips
+   36 Vortices
+
+    0 Control variables
+    0 Design parameters
+== flags/f05_default_after_ydup.avl
+ Mach =    0.0000
+
+    0 Bodies
+    6 Solid surfaces
+   18 Strips
+   72 Vortices
+
+    0 Control variables
+    0 Design parameters
+== flags/f06_component_ydup.avl
+ Mach =    0.0000
+
+    0 Bodies
+    3 Solid surfaces
+    9 Strips
+   36 Vortices
+
+    0 Control variables
+    0 Design parameters
+== flags/f07_all_flags.avl
+ Mach =    0.0000
+
+    0 Bodies
+    3 Solid surfaces
+    9 Strips
+   36 Vortices
+
+    0 Control variables
+    0 Design parameters
+== flags/f08_component_zero.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    6 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
 == image-names/n01_fits_exactly.avl
  Mach =    0.0000
 

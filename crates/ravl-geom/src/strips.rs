@@ -674,3 +674,54 @@ pub fn surface_area(strips: &[Strip]) -> (f64, f64) {
     let cave = if wtot == 0.0 { 0.0 } else { sum / wtot };
     (sum, cave)
 }
+
+/// One of AVL's surfaces, in AVL's numbering (`ISURF`): a surface of the
+/// file, or the `YDUPLICATE` image SDUPL adds right after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AvlSurface {
+    /// The surface of the file it comes from (index into `file.surfaces`).
+    pub surface: usize,
+    /// Whether this is the surface's image (`IMAGS` -1).
+    pub image: bool,
+    /// Component index (`LNCOMP`): the `COMPONENT`/`INDEX` value, else the
+    /// surface's own AVL number, which counts the images before it; an
+    /// image takes its surface's. Every vortex carries it (`LVCOMP`).
+    pub component: i32,
+    /// The surface sheds a wake (`LFWAKE`; false with `NOWAKE`). Every
+    /// vortex carries it as `LVNC` (before `SETUP` changes it).
+    pub wake: bool,
+    /// The surface sees the free stream's alpha and beta (`LFALBE`; false
+    /// with `NOALBE`). Every vortex carries it (`LVALBE`).
+    pub albe: bool,
+    /// The surface's loads count in the totals (`LFLOAD`; false with
+    /// `NOLOAD`).
+    pub load: bool,
+}
+
+/// AVL's surfaces in its order: each surface of the file, then its image if
+/// it has `YDUPLICATE`. A strip's surface number (`LSSURF`) is its surface's
+/// position here, from 1.
+// Ported from AVL 3.52 ainput.f: INPUT (LNCOMP(ISURF) = ISURF; COMPONENT/INDEX; NOWAKE, NOALBE, NOLOAD)
+// Ported from AVL 3.52 amake.f: SDUPL (LNCOMP, LFWAKE, LFALBE, LFLOAD copied to the image)
+pub fn avl_surfaces(file: &ravl_io::avl::AvlFile) -> Vec<AvlSurface> {
+    let mut out: Vec<AvlSurface> = Vec::new();
+    for (k, s) in file.surfaces.iter().enumerate() {
+        let number = i32::try_from(out.len() + 1).unwrap_or(i32::MAX);
+        let real = AvlSurface {
+            surface: k,
+            image: false,
+            component: s.component.unwrap_or(number),
+            wake: s.wake,
+            albe: s.albe,
+            load: s.load,
+        };
+        out.push(real);
+        if s.y_duplicate.is_some() {
+            out.push(AvlSurface {
+                image: true,
+                ..real
+            });
+        }
+    }
+    out
+}

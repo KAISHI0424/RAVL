@@ -1,5 +1,9 @@
 //! RAVL geometry: surfaces, bodies, airfoils and the vortex-lattice mesh.
 
+pub mod vec;
+
+pub use vec::Vec3;
+
 /// Name of this crate, used to check that the workspace builds.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
 

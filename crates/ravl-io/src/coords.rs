@@ -92,7 +92,7 @@ fn first_chars(s: &str, n: usize) -> &str {
 /// tells that AVL would stop on it.
 // Ported from AVL 3.52 airutil.f: READBL (one element)
 pub fn read_coordinates(text: &str) -> Result<CoordinateFile, LexError> {
-    let lines: Vec<&str> = text.lines().collect();
+    let lines: Vec<&str> = crate::lexer::records(text).collect();
     let err = |line: usize, column: usize, message: String| LexError {
         line,
         column,
@@ -232,7 +232,7 @@ pub fn read_body_shape(text: &str) -> Result<CoordinateFile, LexError> {
     let f = read_coordinates(text)?;
     if f.points.len() <= 2 {
         return Err(LexError {
-            line: text.lines().count().max(1),
+            line: crate::lexer::records(text).count().max(1),
             column: 1,
             message: format!(
                 "a body shape needs more than 2 points, found {}",

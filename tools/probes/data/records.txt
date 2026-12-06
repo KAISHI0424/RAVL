@@ -1,0 +1,324 @@
+Plane Vanilla
+0.0
+
+middle
+trailing blanks   
+tab	cr cr lf
+lf cr
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyz
+SURFACE 
+
+
+	
+	Wing	0012my foil.dat
+
+#abcxmy foil.datmy foil.dat
+xWingabc  #abc  
+
+#abc	0012,
+
+1.0 2.01.0 2.0#my foil.dat1.0 2.0abc 
+
+
+Wingx
+
+1.0 2.0SURFACE1.0 2.01.0 2.0
+Wing  
+
+abc!Wing
+
+
+#
+Wing
+
+
+
+xmy foil.databc0012
+
+
+
+,abc!Wing
+1.0 2.0!my foil.dat
+
+ abc#
+,SURFACE,!
+
+,
+
+SURFACE1.0 2.0Wing
+
+
+SURFACE   Wing
+	
+
+
+
+
+  my foil.dat
+
+#abc,
+
+abc
+ 	
+
+
+
+1.0 2.0Wing#
+
+#
+,0012
+
+,my foil.datSURFACE	
+
+SURFACE 
+!  SURFACE,,
+
+my foil.dat
+
+	
+0012
+
+ 
+
+my foil.dat,#
+1.0 2.0
+
+##WingabcSURFACE
+xxx
+  1.0 2.01.0 2.0my foil.dat
+#Wing
+#  xabc!1.0 2.0,  ,1.0 2.0,    
+ abcmy foil.dat 	 
+ x0012
+
+,#abc,
+,abc0012  Wing#
+
+0012SURFACE!0012!1.0 2.0!abcSURFACEmy foil.datxx
+
+!
+
+
+abc#  
+!WingWing!
+my foil.datSURFACE
+
+abc
+
+	00120012  
+SURFACESURFACE#
+0012SURFACESURFACEx
+Wing  1.0 2.0xx
+
+!!1.0 2.0abc!
+#!#,
+!abc
+,  
+
+Wing#
+
+my foil.dat	,#1.0 2.0
+
+1.0 2.0,my foil.datx
+!!Wing
+
+x!
+1.0 2.0SURFACE
+
+
+#Wing
+
+,,#!#
+0012Wing
+0012
+  ,!1.0 2.0
+
+SURFACE1.0 2.0abcabc#
+,
+x
+
+my foil.dat1.0 2.0#  	,
+my foil.dat
+0012,my foil.datmy foil.dat
+Wingmy foil.dat!
+1.0 2.0
+x 	
+
+1.0 2.0, 
+abcxabcabc
+,,!1.0 2.0
+ 
+#
+
+1.0 2.0 	
+
+#my foil.dat0012#Wing
+#!x
+,my foil.dat	
+
+
+SURFACE	my foil.databc
+
+Wing,abc
+,    !#SURFACE!abcWing
+
+1.0 2.0Wing	
+!,x
+abc0012
+
+
+   0012abc
+
+my foil.datmy foil.datmy foil.dat  abcabcabc
+
+
+Wing   
+
+abc
+ 
+
+  x
+my foil.dat1.0 2.0SURFACE
+
+WingWing  #1.0 2.0#x!
+!my foil.datx
+,0012my foil.dat1.0 2.0
+ #Wing
+SURFACE#0012,		SURFACEx#
+
+0012
+ my foil.dat,,
+ abc	#
+
+xSURFACEx
+Wing!
+1.0 2.0,
+x#  
+
+  xWing#
+
+abc	
+ my foil.datSURFACE
+	my foil.datWingSURFACEx
+1.0 2.0abcmy foil.dat
+
+my foil.dat  1.0 2.0
+
+xabc	!
+  
+abcx!!#1.0 2.0SURFACE
+
+
+!x
+
+
+
+
+!
+ 	,#x
+SURFACE#SURFACE
+
+0012abcSURFACExSURFACE!#0012
+xmy foil.dat
+SURFACESURFACE1.0 2.0my foil.datmy foil.dat
+#!	SURFACE
+
+abc  
+
+1.0 2.0
+
+	
+
+	SURFACE# abc
+
+
+ 
+	0012  Wingx1.0 2.00012Wing
+
+Wing
+
+  00121.0 2.0!
+
+
+ 0012  
+
+	
+ !  
+x
+  
+!x			
+
+1.0 2.00012abc,0012,0012xx
+
+	SURFACE1.0 2.0#
+
+my foil.dat
+
+abc#Wingabc
+
+SURFACEmy foil.dat   !Wing0012SURFACE,
+,
+
+
+#abc0012SURFACE
+my foil.dat	Wing
+
+SURFACE  #1.0 2.0xSURFACE	
+
+
+
+!	abc
+
+# 
+,
+SURFACE1.0 2.0x
+x#
+Wing
+my foil.dat,	xabc
+#
+
+my foil.dat, #
+Wingmy foil.dat
+1.0 2.0!
+
+,x 
+0012SURFACExx#
+
+ 1.0 2.0x1.0 2.0
+0012# 
+
+
+abc ,
+my foil.dat1.0 2.0
+
+my foil.datx,
+Wing!SURFACE,0012  0012SURFACE!Wing  Wing 
+Wing1.0 2.0
+,
+,
+
+1.0 2.0abc
+,xx## 
+
+!Wing  1.0 2.0
+
+,WingSURFACE
+1.0 2.000121.0 2.0Wing
+
+my foil.dat	my foil.datWing0012WingWing1.0 2.0abc
+, ,Wing	xWing#xabcSURFACE#	  
+
+
+#
+x
+
+  
+
+!x1.0 2.0my foil.dat!
+x
+
+	abc
+
+00121.0 2.0,Wing 0012SURFACEabc
+last line, no line end

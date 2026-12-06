@@ -39,7 +39,9 @@ impl fmt::Display for Warning {
 /// The 1-based number of the first line of `text` that holds a non-ASCII
 /// character.
 pub fn first_non_ascii_line(text: &str) -> Option<usize> {
-    text.lines().position(|l| !l.is_ascii()).map(|i| i + 1)
+    crate::lexer::records(text)
+        .position(|l| !l.is_ascii())
+        .map(|i| i + 1)
 }
 
 /// A warning at the first non-ASCII line of `text`, or `None` for ASCII text.

@@ -15,7 +15,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `AERO` | subroutine | 21 | | todo |  |
 | `SFFORC` | subroutine | 180 | | todo |  |
 | `BDFORC` | subroutine | 1401 | | todo |  |
-| `VINFAB` | subroutine | 1582 | | todo |  |
+| `VINFAB` | subroutine | 1582 | `ravl_aero::freestream::vinfab` | ported | Returns a `Freestream` (v, dv/dalpha, dv/dbeta) instead of setting common blocks |
 
 ### `aic.f`: Vortex influence coefficients (Biot-Savart)
 

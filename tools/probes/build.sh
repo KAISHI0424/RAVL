@@ -3,7 +3,8 @@
 #
 # Usage: tools/probes/build.sh [avl-version]      (default: 3.52)
 #
-# Each probe is a small Fortran driver, tools/probes/src/<name>.f90, that calls
+# Each probe is a small Fortran driver, tools/probes/src/<name>.f90 (or <name>.f
+# in fixed form, for probes that INCLUDE AVL.INC's common blocks), that calls
 # AVL routines and prints their results. Its first lines name the AVL source
 # files it needs, for example:
 #     ! needs: sgutil.f
@@ -22,8 +23,10 @@ FFLAGS=(-O -fomit-frame-pointer -fdefault-real-8)
 command -v gfortran >/dev/null || { echo "error: gfortran not found (run tools/build_avl.sh first)" >&2; exit 1; }
 
 mkdir -p "$OUT"
-for src in "$ROOT"/tools/probes/src/*.f90; do
-    name="$(basename "$src" .f90)"
+for src in "$ROOT"/tools/probes/src/*.f90 "$ROOT"/tools/probes/src/*.f; do
+    [ -e "$src" ] || continue
+    name="$(basename "$src")"
+    name="${name%.*}"
     needs="$(sed -n 's/^! needs: *//p' "$src" | tr ',' ' ')"
     files=()
     for f in $needs; do

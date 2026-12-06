@@ -8,6 +8,11 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+ravl-geom = { path = "../ravl-geom" }
+
+[dev-dependencies]
+proptest = { workspace = true }
+ravl-testdata = { path = "../ravl-testdata" }
 
 [lints]
 workspace = true

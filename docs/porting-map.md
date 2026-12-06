@@ -353,21 +353,21 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `SPLINE` | subroutine | 21 | | todo |  |
-| `SPLIND` | subroutine | 64 | | todo |  |
-| `SPLINA` | subroutine | 147 | | todo |  |
-| `TRISOL` | subroutine | 190 | | todo |  |
+| `SPLINE` | subroutine | 21 |  | skip | not called by AVL 3.52 |
+| `SPLIND` | subroutine | 64 | `ravl_geom::spline::splind` | ported | bit-identical to the Fortran (probe `spline_build`) |
+| `SPLINA` | subroutine | 147 |  | skip | not called by AVL 3.52 |
+| `TRISOL` | subroutine | 190 | `ravl_geom::spline` (private `trisol`) | ported | bit-identical, through SPLIND |
 | `SEVAL` | function | 224 | | todo |  |
 | `DEVAL` | function | 252 | | todo |  |
 | `D2VAL` | function | 281 | | todo |  |
-| `SEVALL` | subroutine | 312 | | todo |  |
-| `CURV` | function | 355 | | todo |  |
-| `CURVS` | function | 401 | | todo |  |
+| `SEVALL` | subroutine | 312 |  | skip | not called by AVL 3.52 |
+| `CURV` | function | 355 |  | skip | not called by AVL 3.52 |
+| `CURVS` | function | 401 |  | skip | not called by AVL 3.52 |
 | `SINVRT` | subroutine | 455 | | todo |  |
-| `SCALC` | subroutine | 484 | | todo |  |
-| `SEGSPL` | subroutine | 501 | | todo |  |
-| `INTERS` | subroutine | 532 | | todo |  |
-| `NEARPT` | subroutine | 622 | | todo |  |
+| `SCALC` | subroutine | 484 | `ravl_geom::spline::scalc` | ported | bit-identical to the Fortran (probe `spline_build`) |
+| `SEGSPL` | subroutine | 501 | `ravl_geom::spline::segspl` | ported | bit-identical to the Fortran (probe `spline_build`) |
+| `INTERS` | subroutine | 532 |  | skip | not called by AVL 3.52 |
+| `NEARPT` | subroutine | 622 |  | skip | not called by AVL 3.52 |
 
 ### `userio.f`: Terminal input helpers
 

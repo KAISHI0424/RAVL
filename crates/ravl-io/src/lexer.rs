@@ -57,6 +57,21 @@ pub struct Line<'a> {
 }
 
 impl<'a> Line<'a> {
+    /// The 1-based column in the file's line (characters) of the 1-based
+    /// byte column `byte_column` of [`Line::full`] (which starts where
+    /// `text` does). AVL and RAVL's readers count bytes; error columns count
+    /// characters, which differ after a multi-byte UTF-8 character (T286).
+    /// A byte column inside a character gives that character's column; one
+    /// past the end counts the bytes past it as columns.
+    pub fn column_at(&self, byte_column: usize) -> usize {
+        let b = byte_column.saturating_sub(1);
+        let mut k = b.min(self.full.len());
+        while !self.full.is_char_boundary(k) {
+            k -= 1;
+        }
+        self.column + self.full[..k].chars().count() + (b - b.min(self.full.len()))
+    }
+
     /// The line's 4-character keyword (see [`keyword`]).
     pub fn keyword(&self) -> String {
         keyword(self.text)
@@ -80,7 +95,7 @@ impl<'a> Line<'a> {
         }
         let at = |column: usize, message: String| LexError {
             line: self.number,
-            column: self.column + column - 1,
+            column: self.column_at(column),
             message,
         };
         let fields = crate::userio::getflt_fields(self.text, max).map_err(|e| match e {
@@ -121,7 +136,7 @@ impl<'a> Line<'a> {
             .map(|f| {
                 f.value.ok_or_else(|| LexError {
                     line: self.number,
-                    column: self.column + f.column - 1,
+                    column: self.column_at(f.column),
                     message: "empty field: AVL would keep a value from an earlier line here"
                         .to_string(),
                 })
@@ -152,7 +167,7 @@ impl<'a> Line<'a> {
         };
         LexError {
             line: self.number,
-            column: self.column + column - 1,
+            column: self.column_at(column),
             message,
         }
     }
@@ -299,6 +314,82 @@ mod tests {
         significant_lines(src)
             .map(|l| (l.number, l.text, l.column))
             .collect()
+    }
+
+    /// T286: error columns count characters after multi-byte characters
+    /// (2, 3 and 4 UTF-8 bytes), for GETFLT and list-directed reads, and
+    /// for a line with leading blanks.
+    #[test]
+    fn error_columns_count_characters() {
+        for (pre, chars) in [
+            ("", 0),
+            ("\u{e9}", 1),
+            ("\u{20ac}\u{e9}", 2),
+            ("\u{1f600}\u{20ac}\u{e9}a", 4),
+        ] {
+            for lead in ["", "   "] {
+                // GETFLT: "<lead>1 <pre>x 3" fails on the second field.
+                let src = format!("{lead}1 {pre}x 3\n");
+                let l = significant_lines_in(&src, false).next().unwrap();
+                assert_eq!(l.getflt(3).unwrap_err().column, lead.len() + 3, "{src:?}");
+                // A list-directed read of the same line fails there too.
+                let e = l.read(&[Item::Real, Item::Real]).unwrap_err();
+                assert_eq!(e.column, lead.len() + 3, "{src:?}");
+                // After a name with multi-byte characters (as CONTROL and
+                // DESIGN lines are read): "<lead>n<pre> 2 y" fails on y.
+                let name = format!("n{pre}");
+                let src = format!("{lead}{name} 2 y\n");
+                let l = significant_lines_in(&src, false).next().unwrap();
+                let rest = Line {
+                    number: l.number,
+                    text: &l.text[name.len()..],
+                    full: &l.full[name.len()..],
+                    column: l.column_at(name.len() + 1),
+                };
+                assert_eq!(rest.column, lead.len() + 2 + chars);
+                let e = rest.read(&[Item::Real, Item::Real]).unwrap_err();
+                assert_eq!(e.column, lead.len() + chars + 5, "{src:?}");
+                let e = rest.getflt(2).unwrap_err();
+                assert_eq!(e.column, lead.len() + chars + 5, "{src:?}");
+            }
+        }
+    }
+
+    proptest::proptest! {
+        /// For ASCII lines a byte column is the character column; for any
+        /// line, column_at counts the characters before the byte.
+        #[test]
+        fn column_at_counts_characters(
+            lead in 0usize..4,
+            body in proptest::collection::vec(proptest::sample::select(vec!['a', '1', ' ', '\u{e9}', '\u{20ac}', '\u{1f600}']), 1..40),
+        ) {
+            let text: String = std::iter::once('x').chain(body).collect();
+            let src = format!("{}{text}\n", " ".repeat(lead));
+            let l = significant_lines_in(&src, false).next().unwrap();
+            for (b, _) in l.full.char_indices() {
+                let want = l.column + l.full[..b].chars().count();
+                proptest::prop_assert_eq!(l.column_at(b + 1), want);
+                if l.full.is_ascii() {
+                    proptest::prop_assert_eq!(l.column_at(b + 1), l.column + b);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn column_at_examples() {
+        let src = "  a\u{e9}b c\n";
+        let l = significant_lines_in(src, false).next().unwrap();
+        assert_eq!(l.column, 3);
+        // Bytes of "a\u{e9}b c": a=1, \u{e9}=2-3, b=4, ' '=5, c=6.
+        let got: Vec<usize> = (1..=8).map(|b| l.column_at(b)).collect();
+        assert_eq!(got, [3, 4, 4, 5, 6, 7, 8, 9]);
+        // ASCII: byte and character columns agree.
+        let l = significant_lines_in(" abc\n", false).next().unwrap();
+        assert_eq!(
+            (1..=5).map(|b| l.column_at(b)).collect::<Vec<_>>(),
+            [2, 3, 4, 5, 6]
+        );
     }
 
     #[test]

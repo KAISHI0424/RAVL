@@ -48,9 +48,9 @@ fn counts_refusals_and_quotes_like_avl() {
         {
             assert!(msg.starts_with("*** Bad control data line:"), "{msg}");
             let e = got.expect_err(name);
-            // The number field holding the split character, at its byte
-            // column (AVL's; character column 112: see task T286).
-            assert_eq!((e.line, e.column), (14, 119), "{name}");
+            // The number field holding the split character, at its
+            // character column (byte column 119, T286).
+            assert_eq!((e.line, e.column), (14, 112), "{name}");
             assert_eq!(e.message, "expected a number, found '2\u{e9}'");
             stops += 1;
             continue;

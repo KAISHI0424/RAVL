@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T169 MASGET blocks check, T167 coordinate reader no-panic, T166 name lengths, T168 non-ASCII warning (S)
+1. T167 coordinate reader no-panic, T166 name lengths, T168 non-ASCII warning (S)
 2. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
 3. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
 4. T141 porting-map test, T142 probe inventory test, T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
@@ -89,7 +89,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T166 | [auto] | S | Title and names keep AVL's lengths: the configuration title is `CHARACTER*80`, surface and body names `CHARACTER*40` (`STITLE`, `BTITLE`), control and design names as AVL declares them; longer text is cut as AVL cuts it, with a warning naming the line | T160 | Exact names for samples; exact cut and warning text for 79/80/81 and 39/40/41-character names | todo |
 | T167 | [auto] | S | `read_coordinates` never panics: property tests on random text and on generated airfoil files with random lines deleted, duplicated or mutated | T165 | 5,000 cases without a panic; every error has a line number inside the file | todo |
 | T168 | [auto] | S | Non-ASCII input: AVL counts bytes, RAVL counts characters. Warn once per file (with the first line number) when a `.avl`, `.mass` or coordinate file holds non-ASCII text, and document where column limits (80, 128, 256) could then differ from AVL | T160 | Exact warning text and line number; ASCII samples give no warning | todo |
-| T169 | [auto] | S | The five `MASGET` parameter blocks (`Lunit`, `Munit`, `Tunit`, `g`, `rho`) differ only in their names: a test compares them as text, so the `Lunit` probe (T157) covers all five | T157 | Test passes on AVL 3.52 and fails when one block is edited | todo |
+| T169 | [auto] | S | The five `MASGET` parameter blocks (`Lunit`, `Munit`, `Tunit`, `g`, `rho`) differ only in their names: a test compares them as text, so the `Lunit` probe (T157) covers all five | T157 | Test passes on AVL 3.52 and fails when one block is edited | done (2026-12-06, `task/T169-masget-blocks`; text check in tests/mass_units_probe.rs; four planted edits each caught) |
 
 ## Phase 2: Geometry and mesh
 

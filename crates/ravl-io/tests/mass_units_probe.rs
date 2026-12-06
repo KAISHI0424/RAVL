@@ -69,3 +69,85 @@ fn matches_avl_on_every_probe_line() {
     }
     assert!(by_status.iter().all(|&c| c >= 5), "{by_status:?}");
 }
+
+/// The `MASGET` parameter blocks, from `K = INDEX(LINE(1:KEQ-1),'name')`
+/// to their `ENDIF`, with each block's own names replaced by placeholders.
+/// `None` if a block is missing.
+fn parameter_blocks(amass: &str) -> Option<Vec<(String, String)>> {
+    // (key, value variable, unit-name variable, unit-name length variable)
+    const NAMES: [[&str; 4]; 5] = [
+        ["Lunit", "UNITL", "UNCHL", "NUL"],
+        ["Munit", "UNITM", "UNCHM", "NUM"],
+        ["Tunit", "UNITT", "UNCHT", "NUT"],
+        ["g", "GEE0", "UNCHGEE", "NUGEE"],
+        ["rho", "RHO0", "UNCHRHO", "NURHO"],
+    ];
+    let mut out = Vec::new();
+    for [key, value, unit, len] in NAMES {
+        let head = format!("        K = INDEX(LINE(1:KEQ-1),'{key}')\n");
+        let start = amass.find(&head)?;
+        let end = start + amass[start..].find("        ENDIF\n")?;
+        let block = &amass[start..end];
+        // Replace whole identifiers only.
+        let mut norm = String::new();
+        let mut word = String::new();
+        let flush = |word: &mut String, norm: &mut String| {
+            let w = std::mem::take(word);
+            norm.push_str(match w.as_str() {
+                w if w == value => "VALUE",
+                w if w == unit => "UNITNAME",
+                w if w == len => "NLEN",
+                _ => &w,
+            });
+        };
+        for c in block.chars() {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                word.push(c);
+            } else {
+                flush(&mut word, &mut norm);
+                norm.push(c);
+            }
+        }
+        flush(&mut word, &mut norm);
+        out.push((key.to_string(), norm.replace(&format!("'{key}'"), "'KEY'")));
+    }
+    Some(out)
+}
+
+/// The names of the blocks that differ from the `Lunit` block.
+fn differing_blocks(amass: &str) -> Vec<String> {
+    let blocks = parameter_blocks(amass).expect("all five MASGET parameter blocks");
+    let first = blocks[0].1.clone();
+    blocks
+        .into_iter()
+        .filter(|(_, b)| *b != first)
+        .map(|(k, _)| k)
+        .collect()
+}
+
+/// T169: the probe runs only the `Lunit` block; the other four blocks of
+/// `MASGET` must be the same code with other names, so it covers them too.
+#[test]
+fn the_five_parameter_blocks_are_the_same_code() {
+    let path = workspace_root().join(format!(
+        "reference/avl-{}/src/amass.f",
+        ravl_testdata::AVL_VERSION
+    ));
+    let amass = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    assert_eq!(differing_blocks(&amass), Vec::<String>::new());
+
+    // The check notices an edit to any one block.
+    for (from, to) in [
+        (
+            "READ(LINEU(1:KB),*,ERR=40) UNITM",
+            "READ(LINEU(1:KB+1),*,ERR=40) UNITM",
+        ),
+        ("NUGEE = MAX(NUGEE,1)", "NUGEE = MAX(NUGEE,2)"),
+        ("UNCHRHO = LINEU(KB+1:256)", "UNCHRHO = LINEU(KB:256)"),
+        ("CALL STRIP(UNCHT,NUT)", "CALL STRIP(UNCHT,NUL)"),
+    ] {
+        assert_eq!(amass.matches(from).count(), 1, "{from}");
+        let edited = amass.replace(from, to);
+        assert_eq!(differing_blocks(&edited).len(), 1, "{from}");
+    }
+}

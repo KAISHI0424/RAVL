@@ -48,6 +48,61 @@ impl<'a> Lines<'a> {
     pub(crate) fn advance(&mut self) {
         self.pos += 1;
     }
+
+    /// The lines not read yet.
+    pub(crate) fn rest(&self) -> &[Line<'a>] {
+        &self.lines[self.pos.min(self.lines.len())..]
+    }
+}
+
+/// The inline coordinates after an `AIRFOIL` keyword, read exactly as AVL
+/// reads them: `GETFLT` with `N = 2` on each following line, until a line
+/// with fewer than two fields, or one that is not a number, or the end of
+/// the file. That line is not part of the airfoil; AVL reads it as the
+/// next keyword. So `lines[points.len()]`, if any, is the next keyword line.
+///
+/// A null field (`1,,`, `3*`, a field after `/`) keeps the value of the
+/// same coordinate on an earlier line of the block, as AVL's `RINPUT` array
+/// does. On the first line there is no such value in the block (AVL would
+/// use whatever an earlier keyword left in `RINPUT`), so that is an error,
+/// as is a line on which AVL's `READ` runs past the end (`1 ,`).
+///
+/// AVL stops with "Airfoil array overflow" when the block has
+/// [`AVL_MAX_POINTS`](crate::coords::AVL_MAX_POINTS) points or more (its
+/// loop index passes `IBX` at the terminating line); RAVL reads them all and
+/// the parser warns.
+// Ported from AVL 3.52 ainput.f: INPUT (AIRF coordinate loop, lines 756-775)
+pub fn airfoil_points(lines: &[Line<'_>]) -> Result<Vec<[f64; 2]>, LexError> {
+    let mut points = Vec::new();
+    let mut rinput: [Option<f64>; 2] = [None, None];
+    for l in lines {
+        let fields = match crate::userio::getflt_fields(l.text, 2) {
+            Ok(f) if f.len() == 2 => f,
+            // ERROR or NINPUT < 2: the airfoil ends here.
+            Ok(_) | Err(crate::userio::GetfltError::NotANumber { .. }) => break,
+            Err(e @ crate::userio::GetfltError::PastEnd { column, .. }) => {
+                return Err(LexError {
+                    line: l.number,
+                    column: l.column + column - 1,
+                    message: format!("AVL stops with a Fortran runtime error here: {e}"),
+                });
+            }
+        };
+        for (slot, f) in rinput.iter_mut().zip(&fields) {
+            if f.value.is_some() {
+                *slot = f.value;
+            } else if slot.is_none() {
+                return Err(LexError {
+                    line: l.number,
+                    column: l.column + f.column - 1,
+                    message: "empty field: AVL would keep a value from an earlier line here"
+                        .to_string(),
+                });
+            }
+        }
+        points.push([rinput[0].unwrap(), rinput[1].unwrap()]);
+    }
+    Ok(points)
 }
 
 /// Read the header lines (title through the optional `CDp` line).
@@ -439,15 +494,20 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                     "AIRF" => {
                         // Coordinate pairs until a line that isn't one; that line is
                         // then read as the next keyword.
-                        let mut points = Vec::new();
-                        while let Some(l) = lines.peek() {
-                            match l.getflt(2) {
-                                Ok(v) if v.len() == 2 => {
-                                    points.push([v[0], v[1]]);
-                                    lines.advance();
-                                }
-                                _ => break,
-                            }
+                        let points = airfoil_points(lines.rest())?;
+                        for _ in &points {
+                            lines.advance();
+                        }
+                        if points.len() >= crate::coords::AVL_MAX_POINTS {
+                            warnings.push(Warning {
+                                line: line.number,
+                                message: format!(
+                                    "AIRFOIL has {} points; AVL 3.52 stops on {} or more \
+                                     (Airfoil array overflow), RAVL reads them all",
+                                    points.len(),
+                                    crate::coords::AVL_MAX_POINTS
+                                ),
+                            });
                         }
                         Airfoil::Coordinates(points)
                     }

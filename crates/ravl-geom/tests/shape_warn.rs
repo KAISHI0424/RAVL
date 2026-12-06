@@ -63,7 +63,7 @@ fn squeeze(s: &str) -> String {
 #[test]
 fn every_scenario_matches_avls_log() {
     let log = std::fs::read_to_string(dir().with_file_name("shape-warn.txt")).unwrap();
-    let mut seen = 0;
+    let (mut seen, mut stops) = (0, 0);
     for line in log.lines().filter(|l| !l.starts_with('#')) {
         let line = line.trim_end_matches('\r');
         let (name, rest) = line.split_once(' ').unwrap();
@@ -113,11 +113,19 @@ fn every_scenario_matches_avls_log() {
                 squeeze(&e.message).contains(&format!("\"{msg}\" and stops")),
                 "{name}: {e:?}"
             );
-            assert!(
-                src_lines[e.line - 1].starts_with("AIRFOIL"),
-                "{name}: {e:?}"
-            );
+            // On the AIRFOIL line, or the file-name line of an AFILE or
+            // BFILE, with the shape's kind.
+            let kind = if src_lines[e.line - 1].starts_with("AIRFOIL")
+                || src_lines[e.line - 2].starts_with("AFILE")
+            {
+                "airfoil: "
+            } else {
+                assert!(src_lines[e.line - 2].starts_with("BFILE"), "{name}: {e:?}");
+                "body shape: "
+            };
+            assert!(e.message.starts_with(kind), "{name}: {e:?}");
             assert!(expand(seq).is_empty());
+            stops += 1;
         } else {
             assert_eq!(outcome, "hangs", "{name}");
             let e = got.expect_err(name);
@@ -147,7 +155,9 @@ fn every_scenario_matches_avls_log() {
         }
         seen += 1;
     }
-    assert_eq!(seen, 18);
+    // T202's 18 files and T231's 7 SEGSPL stops (first and last point, in
+    // AIRFOIL, AFILE (clockwise too) and BFILE).
+    assert_eq!((seen, stops), (25, 8));
 }
 
 /// The scenario shapes, with AVL's messages for each (`shape-warn/`).

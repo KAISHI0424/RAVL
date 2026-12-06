@@ -282,12 +282,17 @@ fn stations(kind: ShapeKind) -> usize {
 /// surface area gets [`zero_volume_warnings`]' or [`negative_area_warnings`]'
 /// warning; each section interval left without strips gets
 /// [`empty_interval_warnings`]' warning, and each body without a shape
-/// [`shapeless_body_warnings`]'.
+/// [`shapeless_body_warnings`]'. AVL's 500-strip arrays are checked as each
+/// surface is built ([`NSMAX`]).
 pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, LexError> {
+    let mut strips = StripCount::default();
     let mut file = parse_avl_bytes_with(
         bytes,
         dir,
-        |s| check_surface_spanwise(s).map_err(Into::into),
+        |s| {
+            check_surface_spanwise(s)?;
+            strips.add(s)
+        },
         check_shape,
     )?;
     let shapes = ravl_io::avl::read_body_shapes(&file, dir);
@@ -301,11 +306,69 @@ pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, Le
     body_warnings.extend(negative_area_warnings(&file, &shapes, &layout));
     body_warnings.extend(empty_interval_warnings(&file));
     body_warnings.extend(shapeless_body_warnings(&file, &shapes));
+    body_warnings.extend(strips.warning);
     for w in body_warnings {
         let at = file.warnings.partition_point(|v| v.line <= w.line);
         file.warnings.insert(at, w);
     }
     Ok(file)
+}
+
+/// Most strips AVL's arrays hold (`NSMAX` in `ADIMEN.INC`).
+pub const NSMAX: usize = 500;
+
+/// AVL's `SDUPL` message when a `YDUPLICATE` image needs more than
+/// [`NSMAX`] strips, as AVL prints it.
+pub fn sdupl_strip_overflow_message() -> String {
+    format!("SDUPL: Strip array overflow. Increase NSMAX currently {NSMAX:>12}")
+}
+
+/// AVL's strip count as it builds the surfaces in file order (`NSTRIP`),
+/// with its two outcomes past [`NSMAX`]: `SDUPL` stops when a `YDUPLICATE`
+/// image would go past it, while `MAKESURF` builds the strips of a surface
+/// from the file past it without a check (writing outside its arrays). The
+/// first such surface gets a warning on its `Nchordwise` line.
+#[derive(Debug, Default)]
+struct StripCount {
+    n: usize,
+    warning: Option<Warning>,
+}
+
+impl StripCount {
+    // Ported from AVL 3.52 amake.f: SDUPL (IF(NSTRIP.GT.NSMAX) ... STOP)
+    fn add(&mut self, s: &Surface) -> Result<(), LexError> {
+        // A surface AVL stops on has been refused by the spanwise check.
+        let n = crate::strips::surface_strips(s).map_or(0, |v| v.len());
+        self.n += n;
+        if self.n > NSMAX && self.warning.is_none() {
+            self.warning = Some(Warning {
+                line: s.line,
+                message: format!(
+                    "surface '{}' brings the strips to {}, over AVL's {NSMAX}-strip arrays: \
+                     AVL 3.52 builds them past its arrays without a check, so its results \
+                     for this file can't be trusted",
+                    s.name, self.n
+                ),
+            });
+        }
+        if s.y_duplicate.is_some() && n > 0 {
+            if self.n + n > NSMAX {
+                return Err(LexError {
+                    line: s.line,
+                    column: 1,
+                    message: format!(
+                        "surface '{}': its YDUPLICATE image would bring the strips to {}, over \
+                         AVL's limit of {NSMAX}; AVL 3.52 prints \"{}\" and stops",
+                        s.name,
+                        self.n + n,
+                        sdupl_strip_overflow_message()
+                    ),
+                });
+            }
+            self.n += n;
+        }
+        Ok(())
+    }
 }
 
 /// A warning for each body of `file` that AVL keeps without a shape: it has

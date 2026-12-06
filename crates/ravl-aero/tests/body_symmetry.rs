@@ -299,7 +299,7 @@ fn probe_files_keep_the_symmetries() {
         // IYSYM = 1, SRDSET halves a body whose first node has y <= 0.001
         // BLEN, so an image at negative y is halved and its body is not:
         // the mirror property holds for the bodies without their images.
-        // (AVL itself ignores YDUPLICATE 0 when IYSYM is not 0.)
+        // (AVL itself stops on YDUPLICATE 0 when IYSYM is not 0.)
         let images: Vec<usize> = (0..lay.bodies.len())
             .filter(|&k| lay.bodies[k].name.ends_with("(YDUP)"))
             .collect();

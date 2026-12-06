@@ -228,8 +228,8 @@ fn every_sample_strip_matches_avl() {
 /// `YDUPLICATE` image, vortices = strips times `Nchordwise`. `ydup_500`
 /// stops AVL (its image would go past the 500-strip arrays: SDUPL's
 /// "Strip array overflow"), and `two_surfaces_500` gets 1000 strips that
-/// AVL's MAKESURF writes past its arrays without a check; RAVL does not
-/// flag either yet (T241).
+/// AVL's MAKESURF writes past its arrays without a check; `ravl check`
+/// refuses the first and warns about the second (T241, `nsmax.rs`).
 #[test]
 fn strips500_counts_match_avl_log() {
     let dir = workspace_root().join("tests/data/avl-quirks/strips500");

@@ -217,7 +217,8 @@ pub struct BodyLayout {
 /// image's stray node. Node indices (`first_node`) are AVL's `LFRST - 1`.
 ///
 /// A body without a shape gets its `Nbody` nodes all at the `TRANSLATE`
-/// point with radius 0 (and so zero length, area and volume). That is what
+/// point with radius 0 (NaN if scale y times scale z is negative, from
+/// MAKEBODY's square root) (and so zero length, area and volume). That is what
 /// AVL 3.52 gives in its scenarios (`b23`, `b24`), but AVL actually reads an
 /// empty thread line there (`NBOD = 0`), so its result depends on left-over
 /// memory; RAVL fixes it at this value.

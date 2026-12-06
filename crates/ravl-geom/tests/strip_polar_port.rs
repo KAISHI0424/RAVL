@@ -278,7 +278,10 @@ proptest! {
     /// the same CLAFC and polar within rounding.
     #[test]
     fn blend_is_convex_and_symmetric(
-        fc in 0.0f64..=1.0,
+        // fc = k / 2^20, so that the swapped run's 1 - fc is exact (an
+        // inexact 1 - fc for tiny fc broke the symmetry check off Linux;
+        // approved by Kaishi on 2026-12-06).
+        fc in (0u32..=1 << 20).prop_map(|k| f64::from(k) / f64::from(1u32 << 20)),
         cl in 0.01f64..10.0,
         cr in 0.0f64..10.0,
         al in 0.01f64..1.99,

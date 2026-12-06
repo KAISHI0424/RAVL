@@ -1,0 +1,407 @@
+# Names stored by AVL 3.52 INPUT, as hex bytes, one process per file (probe names_input, T274)
+TRY utf8-names/a01_design_long_ascii.avl
+
+ Reading file: a01_design_long_ascii.avl  ...
+
+ Configuration: T                                                           
+
+   Building surface: Wing                                    
+
+   Building body: Pod                                     
+
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    2 Design parameters
+FILE utf8-names/a01_design_long_ascii.avl 0 1 1 0 2
+TITLE 54
+SURF 1 57696E67
+BODY 1 506F64
+GNAME 1 61616161616161616161616161616161
+GNAME 2 61616161616161616161616161616161
+TRY utf8-names/l01_latin1.avl
+
+ Reading file: l01_latin1.avl  ...
+
+ Configuration: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+   Building surface: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa�
+
+   Building body: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa�
+
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    2 Control variables
+    0 Design parameters
+FILE utf8-names/l01_latin1.avl 0 1 1 2 0
+TITLE 61616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161E9
+SURF 1 616161616161616161616161616161616161616161616161616161616161616161616161616161E9
+BODY 1 616161616161616161616161616161616161616161616161616161616161616161616161616161E9
+DNAME 1 616161616161616161616161616161E9
+DNAME 2 616161616161616161616161616161E9
+TRY utf8-names/u01_title_split.avl
+
+ Reading file: u01_title_split.avl  ...
+
+ Configuration: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+   Building surface: Wing                                    
+
+   Building body: Pod                                     
+
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+FILE utf8-names/u01_title_split.avl 0 1 1 0 0
+TITLE 61616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161C3
+SURF 1 57696E67
+BODY 1 506F64
+TRY utf8-names/u02_title_fits.avl
+
+ Reading file: u02_title_fits.avl  ...
+
+ Configuration: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+   Building surface: Wing                                    
+
+   Building body: Pod                                     
+
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+FILE utf8-names/u02_title_fits.avl 0 1 1 0 0
+TITLE 616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161C3A9
+SURF 1 57696E67
+BODY 1 506F64
+TRY utf8-names/u03_title_4byte.avl
+
+ Reading file: u03_title_4byte.avl  ...
+
+ Configuration: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+   Building surface: Wing                                    
+
+   Building body: Pod                                     
+
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+FILE utf8-names/u03_title_4byte.avl 0 1 1 0 0
+TITLE 6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161F09F98
+SURF 1 57696E67
+BODY 1 506F64
+TRY utf8-names/u04_surface_split.avl
+
+ Reading file: u04_surface_split.avl  ...
+
+ Configuration: T                                                           
+
+   Building surface: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa�
+
+   Building body: Pod                                     
+
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+FILE utf8-names/u04_surface_split.avl 0 1 1 0 0
+TITLE 54
+SURF 1 616161616161616161616161616161616161616161616161616161616161616161616161616161C3
+BODY 1 506F64
+TRY utf8-names/u05_surface_fits.avl
+
+ Reading file: u05_surface_fits.avl  ...
+
+ Configuration: T                                                           
+
+   Building surface: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaé
+
+   Building body: Pod                                     
+
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+FILE utf8-names/u05_surface_fits.avl 0 1 1 0 0
+TITLE 54
+SURF 1 6161616161616161616161616161616161616161616161616161616161616161616161616161C3A9
+BODY 1 506F64
+TRY utf8-names/u06_surface_3byte.avl
+
+ Reading file: u06_surface_3byte.avl  ...
+
+ Configuration: T                                                           
+
+   Building surface: 翼翼翼翼翼翼翼翼翼翼翼翼翼�
+
+   Building body: Pod                                     
+
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+FILE utf8-names/u06_surface_3byte.avl 0 1 1 0 0
+TITLE 54
+SURF 1 E7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7
+BODY 1 506F64
+TRY utf8-names/u07_body_3byte_keep2.avl
+
+ Reading file: u07_body_3byte_keep2.avl  ...
+
+ Configuration: T                                                           
+
+   Building surface: Wing                                    
+
+   Building body: aa翼翼翼翼翼翼翼翼翼翼翼翼�
+
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+FILE utf8-names/u07_body_3byte_keep2.avl 0 1 1 0 0
+TITLE 54
+SURF 1 57696E67
+BODY 1 6161E7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BF
+TRY utf8-names/u08_body_fits.avl
+
+ Reading file: u08_body_fits.avl  ...
+
+ Configuration: T                                                           
+
+   Building surface: Wing                                    
+
+   Building body: a翼翼翼翼翼翼翼翼翼翼翼翼翼
+
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+FILE utf8-names/u08_body_fits.avl 0 1 1 0 0
+TITLE 54
+SURF 1 57696E67
+BODY 1 61E7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBCE7BFBC
+TRY utf8-names/u09_control_split.avl
+
+ Reading file: u09_control_split.avl  ...
+
+ Configuration: T                                                           
+
+   Building surface: Wing                                    
+
+   Building body: Pod                                     
+
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    2 Control variables
+    0 Design parameters
+FILE utf8-names/u09_control_split.avl 0 1 1 2 0
+TITLE 54
+SURF 1 57696E67
+BODY 1 506F64
+DNAME 1 616161616161616161616161616161C3
+DNAME 2 616161616161616161616161616161C3
+TRY utf8-names/u10_control_16_bytes.avl
+
+ Reading file: u10_control_16_bytes.avl  ...
+
+ Configuration: T                                                           
+
+   Building surface: Wing                                    
+
+   Building body: Pod                                     
+
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    2 Control variables
+    0 Design parameters
+FILE utf8-names/u10_control_16_bytes.avl 0 1 1 2 0
+TITLE 54
+SURF 1 57696E67
+BODY 1 506F64
+DNAME 1 6161616161616161616161616161C3A9
+DNAME 2 6161616161616161616161616161C3A9
+TRY utf8-names/u11_control_short.avl
+
+ Reading file: u11_control_short.avl  ...
+
+ Configuration: T                                                           
+
+   Building surface: Wing                                    
+
+   Building body: Pod                                     
+
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    1 Control variables
+    0 Design parameters
+FILE utf8-names/u11_control_short.avl 0 1 1 1 0
+TITLE 54
+SURF 1 57696E67
+BODY 1 506F64
+DNAME 1 666C6170C3A9
+TRY utf8-names/u12_control_split_then_short.avl
+
+ Reading file: u12_control_split_then_short.avl  ...
+
+ Configuration: T                                                           
+
+   Building surface: Wing                                    
+
+   Building body: Pod                                     
+
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    3 Control variables
+    0 Design parameters
+FILE utf8-names/u12_control_split_then_short.avl 0 1 1 3 0
+TITLE 54
+SURF 1 57696E67
+BODY 1 506F64
+DNAME 1 616161616161616161616161616161C3
+DNAME 2 616161616161616161616161616161
+DNAME 3 616161616161616161616161616161C3
+TRY utf8-names/u13_design_split.avl
+
+ Reading file: u13_design_split.avl  ...
+
+ Configuration: T                                                           
+
+   Building surface: Wing                                    
+
+   Building body: Pod                                     
+
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    2 Design parameters
+FILE utf8-names/u13_design_split.avl 0 1 1 0 2
+TITLE 54
+SURF 1 57696E67
+BODY 1 506F64
+GNAME 1 616161616161616161616161616161C3
+GNAME 2 616161616161616161616161616161C3
+TRY utf8-names/u14_design_prefix.avl
+
+ Reading file: u14_design_prefix.avl  ...
+
+ Configuration: T                                                           
+
+   Building surface: Wing                                    
+
+   Building body: Pod                                     
+
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    1 Design parameters
+FILE utf8-names/u14_design_prefix.avl 0 1 1 0 1
+TITLE 54
+SURF 1 57696E67
+BODY 1 506F64
+GNAME 1 7477C3A9697374
+TRY utf8-names/u15_blank_before_cut.avl
+
+ Reading file: u15_blank_before_cut.avl  ...
+
+ Configuration: T                                                           
+
+   Building surface: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa �
+
+   Building body: Pod                                     
+
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+FILE utf8-names/u15_blank_before_cut.avl 0 1 1 0 0
+TITLE 54
+SURF 1 616161616161616161616161616161616161616161616161616161616161616161616161616120C3
+BODY 1 506F64

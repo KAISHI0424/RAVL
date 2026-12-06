@@ -1,0 +1,18 @@
+LRANGE test s03_airfoil_partial
+0.0
+0 0 0.0
+10.0 1.0 10.0
+0.25 0.0 0.0
+SURFACE
+Wing
+8 1.0 12 1.0
+SECTION
+0.0 0.0 0.0 1.0 0.0
+AIRFOIL 0 0.95
+1 0
+0.5 0.05
+0 0
+0.5 -0.03
+1 0
+SECTION
+0.0 5.0 0.0 1.0 0.0

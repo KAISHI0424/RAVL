@@ -90,6 +90,19 @@ pub struct Surface {
     pub albe: bool,
     /// `false` after `NOLOAD`: its forces are left out of the totals.
     pub load: bool,
+    /// AVL's `LRANGE` for the surface: `false` once a `NACA`, `AIRFOIL` or
+    /// `AFILE` line with an active section asked for only part of an airfoil
+    /// (see [`range_is_full`]). It stays `false` even when that airfoil is
+    /// later replaced, or its file name has bad quotes, because AVL clears
+    /// the flag as soon as it reads the keyword line. AVL uses it only for
+    /// its surface-shape (CPOML) output.
+    ///
+    /// AVL's `BFILE` also clears `LRANGE(ISURF)` for a partial range, but a
+    /// body is active only while `ISURF` is 0, so that writes `LRANGE(0)`,
+    /// outside the array: in AVL's `SURF_L` common block that is
+    /// `LFLOAD(NFMAX)`, the load flag of surface number `NFMAX`. RAVL does
+    /// not copy this; it matters only for a file with `NFMAX` surfaces.
+    pub full_range: bool,
     /// `SECTION`s from root to tip (in file order).
     pub sections: Vec<Section>,
     /// `CDCL` given before the first section: the default polar of every section.
@@ -225,11 +238,22 @@ impl AirfoilSpec {
         }
     }
 
-    /// `false` when only part of the airfoil is used (AVL's `LRANGE`).
+    /// `false` when only part of the airfoil is used ([`range_is_full`]).
     pub fn full_range(&self) -> bool {
-        let [a, b] = self.x_range_used();
-        !(a > 0.01 || b < 0.99)
+        range_is_full(self.x_range)
     }
+}
+
+/// `false` when an airfoil keyword's optional x/c range (as written) uses
+/// only part of the airfoil: after clamping to 0..1, it starts above 0.01 or
+/// ends below 0.99. AVL then clears the surface's `LRANGE`.
+// Ported from AVL 3.52 ainput.f: INPUT (IF((XFMIN .GT. 0.01) .OR. (XFMAX .LT. 0.99)) LRANGE = .FALSE.)
+pub fn range_is_full(x_range: Option<[f64; 2]>) -> bool {
+    let [a, b] = match x_range {
+        Some([a, b]) => [a.max(0.0), b.min(1.0)],
+        None => [0.0, 1.0],
+    };
+    !(a > 0.01 || b < 0.99)
 }
 
 /// A `BODY` block: a fuselage or nacelle modelled as a slender body.
@@ -318,6 +342,7 @@ impl Surface {
             wake: true,
             albe: true,
             load: true,
+            full_range: true,
             sections: Vec::new(),
             cdcl: None,
         }
@@ -394,11 +419,22 @@ mod tests {
     }
 
     #[test]
+    fn range_is_full_follows_avl_limits() {
+        assert!(range_is_full(None));
+        assert!(range_is_full(Some([0.01, 0.99])));
+        assert!(range_is_full(Some([-1.0, 2.0])));
+        assert!(range_is_full(Some([0.0, 1.0])));
+        assert!(!range_is_full(Some([0.010000001, 1.0])));
+        assert!(!range_is_full(Some([0.0, 0.98999999])));
+        assert!(!range_is_full(Some([0.5, 0.4])));
+    }
+
+    #[test]
     fn new_surface_has_avl_defaults() {
         let s = Surface::new("Wing".into(), 8, 1.0, None);
         assert_eq!(s.scale, [1.0; 3]);
         assert_eq!(s.translate, [0.0; 3]);
-        assert!(s.wake && s.albe && s.load);
+        assert!(s.wake && s.albe && s.load && s.full_range);
         assert_eq!(s.component, None);
     }
 }

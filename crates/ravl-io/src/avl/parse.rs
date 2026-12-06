@@ -3,7 +3,7 @@
 use crate::lexer::{LexError, Line, significant_lines};
 use crate::userio::{Item, ReadError, read_items};
 
-use super::model::fortran_count;
+use super::model::{fortran_count, range_is_full};
 use super::{
     Airfoil, AirfoilSpec, AvlFile, Body, BodyFile, BodySection, CdCl, Control, Design, Header,
     Section, SpanSpacing, Surface, VortexCore, Warning,
@@ -482,11 +482,18 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                 }
             }
             k @ ("NACA" | "AIRF" | "AFIL") => {
+                let x_range = airfoil_range(&line);
+                // AVL clears LRANGE as soon as it has read the keyword line.
+                if let Active::Surface(i) = active
+                    && !surfaces[i].sections.is_empty()
+                    && !range_is_full(x_range)
+                {
+                    surfaces[i].full_range = false;
+                }
                 let Some(sec) = active_section(&mut surfaces, active) else {
                     misplaced(&mut warnings, "no active section for this airfoil");
                     continue;
                 };
-                let x_range = airfoil_range(&line);
                 let shape = match k {
                     "NACA" => Airfoil::Naca(
                         lines.next_or("a NACA number")?.read(&[Item::Integer])?[0] as i32,

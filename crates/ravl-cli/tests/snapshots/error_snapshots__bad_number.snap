@@ -1,0 +1,11 @@
+---
+source: crates/ravl-cli/tests/error_snapshots.rs
+expression: "refused(\"read-errors\", \"r01_mach.avl\")"
+---
+r01_mach.avl:2:1: error: expected a number, found 'x'
+   ,-[r01_mach.avl:2:1]
+ 1 | Read errors r01_mach
+ 2 | x
+   : ^
+ 3 | 0 0 0.0
+   `----

@@ -19,7 +19,11 @@ does. `ravl check` prints a note for an `.avl` file read this way:
 - `read as Latin-1: the file is not UTF-8`
 
 AVL prints names and units byte for byte, so a Latin-1 file's text comes
-out of AVL as Latin-1 bytes and out of RAVL as the same characters.
+out of AVL as Latin-1 bytes. RAVL prints it the same way: `ravl check`
+writes the file's text in its warnings and errors (names, quoted lines) as
+the file's own Latin-1 bytes, and `ravl mass` its summary; the file name
+you typed, and RAVL's own words, stay UTF-8 (T236). The `--json` output is
+always UTF-8.
 
 ## AVL's byte limits
 

@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 mod geom;
 mod mrf;
 mod probes;
+mod solver;
 pub mod status;
 
 pub use geom::{
@@ -25,6 +26,9 @@ pub use geom::{
 };
 pub use mrf::{Eigenvalue, MrfFile, parse_eig, parse_mrf};
 pub use probes::{parse_probe, probe_rows, probe_text, probes_dir};
+pub use solver::{
+    FlightState, SOLVER_CASES, SolverDump, parse_solver, reference_solver, solver_rows,
+};
 
 /// AVL version the reference data comes from.
 pub const AVL_VERSION: &str = "3.52";

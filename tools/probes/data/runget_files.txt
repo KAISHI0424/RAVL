@@ -1,0 +1,592 @@
+=== @b737.run | slat flap aileron elevator rudder
+=== @bd.run | elevator rudder
+=== @bd2.run | elevator rudder
+=== @bdc.run | elevator rudder
+=== @circle.run | 
+=== @greff.run | flap1 flap2 flap3
+=== @plane.run | aileron elevator rudder
+=== @square.run | 
+=== @supergee.run | camber aileron elevator rudder
+=== @supra.run | flap aileron elevator rudder
+=== @supra0.run | flap aileron elevator rudder
+=== @suprad.run | flap aileron elevator rudder
+=== @test.run | flap aileron elevator rudder
+=== @ttest.run | flap aileron elevator rudder
+=== @vanilla.run | flap aileron elevator rudder
+=== @w.run | 
+=== n01_exact | flap aileron
+ Run case  1:  exact names
+
+ alpha        ->  alpha       = 1
+ alpha        ->  beta        = 2
+ alpha        ->  pb/2V       = 3
+ alpha        ->  qc/2V       = 4
+ alpha        ->  rb/2V       = 5
+ alpha        ->  CL          = 6
+ alpha        ->  CY          = 7
+ alpha        ->  Cl roll mom = 8
+ alpha        ->  Cm pitchmom = 9
+ alpha        ->  Cn yaw  mom = 10
+ alpha        ->  flap        = 11
+ alpha        ->  aileron     = 12
+ beta         ->  alpha       = 13
+ beta         ->  beta        = 14
+ beta         ->  pb/2V       = 15
+ beta         ->  qc/2V       = 16
+ beta         ->  rb/2V       = 17
+ beta         ->  CL          = 18
+ beta         ->  CY          = 19
+ beta         ->  Cl roll mom = 20
+ beta         ->  Cm pitchmom = 21
+ beta         ->  Cn yaw  mom = 22
+ beta         ->  flap        = 23
+ beta         ->  aileron     = 24
+ pb/2V        ->  alpha       = 25
+ pb/2V        ->  beta        = 26
+ pb/2V        ->  pb/2V       = 27
+ pb/2V        ->  qc/2V       = 28
+ pb/2V        ->  rb/2V       = 29
+ pb/2V        ->  CL          = 30
+ pb/2V        ->  CY          = 31
+ pb/2V        ->  Cl roll mom = 32
+ pb/2V        ->  Cm pitchmom = 33
+ pb/2V        ->  Cn yaw  mom = 34
+ pb/2V        ->  flap        = 35
+ pb/2V        ->  aileron     = 36
+ qc/2V        ->  alpha       = 37
+ qc/2V        ->  beta        = 38
+ qc/2V        ->  pb/2V       = 39
+ qc/2V        ->  qc/2V       = 40
+ qc/2V        ->  rb/2V       = 41
+ qc/2V        ->  CL          = 42
+ qc/2V        ->  CY          = 43
+ qc/2V        ->  Cl roll mom = 44
+ qc/2V        ->  Cm pitchmom = 45
+ qc/2V        ->  Cn yaw  mom = 46
+ qc/2V        ->  flap        = 47
+ qc/2V        ->  aileron     = 48
+ rb/2V        ->  alpha       = 49
+ rb/2V        ->  beta        = 50
+ rb/2V        ->  pb/2V       = 51
+ rb/2V        ->  qc/2V       = 52
+ rb/2V        ->  rb/2V       = 53
+ rb/2V        ->  CL          = 54
+ rb/2V        ->  CY          = 55
+ rb/2V        ->  Cl roll mom = 56
+ rb/2V        ->  Cm pitchmom = 57
+ rb/2V        ->  Cn yaw  mom = 58
+ rb/2V        ->  flap        = 59
+ rb/2V        ->  aileron     = 60
+ flap         ->  alpha       = 61
+ flap         ->  beta        = 62
+ flap         ->  pb/2V       = 63
+ flap         ->  qc/2V       = 64
+ flap         ->  rb/2V       = 65
+ flap         ->  CL          = 66
+ flap         ->  CY          = 67
+ flap         ->  Cl roll mom = 68
+ flap         ->  Cm pitchmom = 69
+ flap         ->  Cn yaw  mom = 70
+ flap         ->  flap        = 71
+ flap         ->  aileron     = 72
+ aileron      ->  alpha       = 73
+ aileron      ->  beta        = 74
+ aileron      ->  pb/2V       = 75
+ aileron      ->  qc/2V       = 76
+ aileron      ->  rb/2V       = 77
+ aileron      ->  CL          = 78
+ aileron      ->  CY          = 79
+ aileron      ->  Cl roll mom = 80
+ aileron      ->  Cm pitchmom = 81
+ aileron      ->  Cn yaw  mom = 82
+ aileron      ->  flap        = 83
+ aileron      ->  aileron     = 84
+
+ alpha     = 85   unit
+ beta      = 86   unit
+ pb/2V     = 87   unit
+ qc/2V     = 88   unit
+ rb/2V     = 89   unit
+ CL        = 90   unit
+ CDo       = 91   unit
+ bank      = 92   unit
+ elevation = 93   unit
+ heading   = 94   unit
+ Mach      = 95   unit
+ velocity  = 96   unit
+ density   = 97   unit
+ grav.acc. = 98   unit
+ turn_rad. = 99   unit
+ load_fac. = 100   unit
+ X_cg      = 101   unit
+ Y_cg      = 102   unit
+ Z_cg      = 103   unit
+ mass      = 104   unit
+ Ixx       = 105   unit
+ Iyy       = 106   unit
+ Izz       = 107   unit
+ Ixy       = 108   unit
+ Iyz       = 109   unit
+ Izx       = 110   unit
+ visc CL_a = 111   unit
+ visc CL_u = 112   unit
+ visc CM_a = 113   unit
+ visc CM_u = 114   unit
+=== n02_partial | flap elevator verylongcontrol1
+ Run case  2:  name matching
+ a -> CL = 115
+ al -> CL = 116
+ lpha -> CL = 117
+ alph -> CL = 118
+ b -> CL = 119
+ /2V -> CL = 120
+ 2V -> CL = 121
+ pb -> CL = 122
+ q -> CL = 123
+ r -> CL = 124
+ Alpha -> CL = 125
+ ALPHA -> CL = 126
+  -> CL = 127
+   -> CL = 128
+ 	alpha -> CL = 129
+ alpha	 -> CL = 130
+ al pha -> CL = 131
+ alpha_long_name -> CL = 132
+ alphaalphaalph -> CL = 133
+ fl -> CL = 134
+ ap -> CL = 135
+ aileronXX -> CL = 136
+ verylongcontr -> CL = 137
+ verylongcontrol1 -> CL = 138
+ e -> CL = 139
+ x -> CL = 140
+ alpha -> C = 141
+ alpha -> c = 142
+ alpha -> CL = 143
+ alpha -> Cl = 144
+ alpha -> Cm = 145
+ alpha -> Cn = 146
+ alpha -> mom = 147
+ alpha -> roll = 148
+ alpha -> yaw = 149
+ alpha -> yaw  mom = 150
+ alpha -> yaw mom = 151
+ alpha -> pitchmom = 152
+ alpha -> Cl roll mom = 153
+ alpha -> Cl roll mom! = 154
+ alpha -> CY = 155
+ alpha -> Y = 156
+ alpha ->  = 157
+ alpha -> 	CL = 158
+ alpha -> /2V = 159
+ alpha -> flap = 160
+ alpha -> verylongcontr = 161
+ alpha -> verylongcontrol = 162
+ alpha -> a = 163
+ alpha -> e = 164
+ alpha -> unknown = 165
+bogus->bogus=166
+bogus->CL=167
+alpha->bogus=168
+->=169
+beta->=170
+=== n03_params | flap
+ Run case  3:  parameter names
+ alpha = 171
+ beta = 172
+ pb/2V = 173
+ qc/2V = 174
+ rb/2V = 175
+ CL = 176
+ CDo = 177
+ bank = 178
+ elevation = 179
+ heading = 180
+ Mach = 181
+ velocity = 182
+ density = 183
+ grav.acc. = 184
+ turn_rad. = 185
+ load_fac. = 186
+ X_cg = 187
+ Y_cg = 188
+ Z_cg = 189
+ mass = 190
+ Ixx = 191
+ Iyy = 192
+ Izz = 193
+ Ixy = 194
+ Iyz = 195
+ Izx = 196
+ visc CL_a = 197
+ visc CL_u = 198
+ visc CM_a = 199
+ visc CM_u = 200
+ visc CL = 201
+ visc CM = 202
+ visc = 203
+ elevatio = 204
+ elev = 205
+ grav = 206
+ X = 207
+ Y = 208
+ Z = 209
+ cg = 210
+ I = 211
+ Ix = 212
+ Iz = 213
+ a = 214
+ mach = 215
+ MACH = 216
+ Mac = 217
+ density_extra = 218
+  = 219
+   = 220
+ 	Mach = 221
+ bogus = 222
+ load = 223
+ turn = 224
+ CD = 225
+ CDo  = 226
+   velocity   = 227
+ e = 228
+ V = 229
+alpha=230
+beta=231
+pb/2V=232
+qc/2V=233
+rb/2V=234
+CL=235
+CDo=236
+bank=237
+elevation=238
+heading=239
+Mach=240
+velocity=241
+=== n04_controls | betaflap flap2 flap22 CLflap
+ Run case  4:  control names
+ beta -> beta = 242
+ beta -> CL = 243
+ betaflap -> betaflap = 244
+ betaflap -> CL = 245
+ flap -> flap = 246
+ flap -> CL = 247
+ flap2 -> flap2 = 248
+ flap2 -> CL = 249
+ flap22 -> flap22 = 250
+ flap22 -> CL = 251
+ CL -> CL = 252
+ CL -> CL = 253
+ D1 -> D1 = 254
+ D1 -> CL = 255
+ d1 -> d1 = 256
+ d1 -> CL = 257
+=== n05_cases | flap
+ Run case  1:  case 1
+ alpha -> CL = 258
+ nothing -> CL = 259
+ beta -> nothing = 260
+ nothing = 261
+ Mach = 262
+ Run case  3:  case 3
+ alpha -> CL = 263
+ nothing -> CL = 264
+ beta -> nothing = 265
+ nothing = 266
+ Mach = 267
+ Run case  2:  case 2
+ alpha -> CL = 268
+ nothing -> CL = 269
+ beta -> nothing = 270
+ nothing = 271
+ Mach = 272
+=== v01_numbers | 
+ Run case  1:  number forms
+ alpha = 0.5
+ beta = .5
+ pb/2V = -.5e-3
+ qc/2V = +1
+ rb/2V = 1d3
+ CL = 1D-2
+ CDo = 1e+2
+ bank = 1.5 m/s
+ elevation = 1,2
+ heading = 1 2
+ Mach = ,
+ velocity = /
+ density = 2*5
+ grav.acc. = 3*
+ turn_rad. =   7  
+ load_fac. = 1.0e0	
+ X_cg = 	3
+ Y_cg = 0
+ Z_cg = -0
+ mass = 1e-310
+ Ixx = 1e308
+ Iyy = 1.
+ Izz = -1.e1
+ Ixy = 1.0/
+ Iyz = 5,
+ alpha -> alpha = 0.5
+ beta -> beta = .5
+ pb/2V -> pb/2V = -.5e-3
+ qc/2V -> qc/2V = +1
+ rb/2V -> rb/2V = 1d3
+ alpha -> CL = 1D-2
+ beta -> CY = 1e+2
+ pb/2V -> Cl roll mom = 1.5 m/s
+ qc/2V -> Cm pitchmom = 1,2
+ rb/2V -> Cn yaw  mom = 1 2
+=== e01_con_value | 
+ Run case  1:  a
+ alpha -> CL = abc
+ Mach = 1
+=== e02_par_value | 
+ Run case  1:  a
+ Mach = 0.1
+ Run case  2: b
+ beta = 1.2.3
+ Mach = 2
+=== e03_index | 
+ Run case  1:  a
+ Mach = 0.1
+ Run case  2: b
+ Mach = 0.2
+ Run case x1: c
+ Mach = 3
+=== e04_overflow | 
+ Run case  1:  a
+ Mach = 1e400
+=== e05_nan | 
+ Run case  1:  a
+ Mach = nan
+ CL = 2
+=== e06_inf | 
+ Run case  1:  a
+ Mach = inf
+ CL = 2
+=== e07_letter | 
+ Run case  1:  a
+ Mach = T
+=== e08_long | 
+ Run case  1:  a
+     Mach = 999999999999999999999999999999x                                        ignored
+=== e09_after_unknown | 
+ Run case  1:  a
+ bogus = 1
+ Mach = bad
+ CL = 1
+=== e10_unknown_name_bad_value | 
+ Run case  1:  a
+ bogus = bad
+ Mach = 0.5
+=== c01_blank_con_value | 
+ Run case  1:  a
+ alpha -> CL =
+ Mach = 1
+=== c02_blank_par_value | 
+ Run case  1:  a
+ Mach =    
+=== c03_blank_index | 
+ Run case   :  a
+ Mach = 1
+=== e11_after_crash_case | 
+ Run case  1:  still read
+ Mach = 0.25
+=== l01_25_cases | flap
+ Run case  1:  case 1
+ alpha -> CL = 1.5
+ Mach = 0.01
+ Run case  2:  case 2
+ alpha -> CL = 2.5
+ Mach = 0.02
+ Run case  3:  case 3
+ alpha -> CL = 3.5
+ Mach = 0.03
+ Run case  4:  case 4
+ alpha -> CL = 4.5
+ Mach = 0.04
+ Run case  5:  case 5
+ alpha -> CL = 5.5
+ Mach = 0.05
+ Run case  6:  case 6
+ alpha -> CL = 6.5
+ Mach = 0.06
+ Run case  7:  case 7
+ alpha -> CL = 7.5
+ Mach = 0.07
+ Run case  8:  case 8
+ alpha -> CL = 8.5
+ Mach = 0.08
+ Run case  9:  case 9
+ alpha -> CL = 9.5
+ Mach = 0.09
+ Run case 10:  case 10
+ alpha -> CL = 10.5
+ Mach = 0.10
+ Run case 11:  case 11
+ alpha -> CL = 11.5
+ Mach = 0.11
+ Run case 12:  case 12
+ alpha -> CL = 12.5
+ Mach = 0.12
+ Run case 13:  case 13
+ alpha -> CL = 13.5
+ Mach = 0.13
+ Run case 14:  case 14
+ alpha -> CL = 14.5
+ Mach = 0.14
+ Run case 15:  case 15
+ alpha -> CL = 15.5
+ Mach = 0.15
+ Run case 16:  case 16
+ alpha -> CL = 16.5
+ Mach = 0.16
+ Run case 17:  case 17
+ alpha -> CL = 17.5
+ Mach = 0.17
+ Run case 18:  case 18
+ alpha -> CL = 18.5
+ Mach = 0.18
+ Run case 19:  case 19
+ alpha -> CL = 19.5
+ Mach = 0.19
+ Run case 20:  case 20
+ alpha -> CL = 20.5
+ Mach = 0.20
+ Run case 21:  case 21
+ alpha -> CL = 21.5
+ Mach = 0.21
+ Run case 22:  case 22
+ alpha -> CL = 22.5
+ Mach = 0.22
+ Run case 23:  case 23
+ alpha -> CL = 23.5
+ Mach = 0.23
+ Run case 24:  case 24
+ alpha -> CL = 24.5
+ Mach = 0.24
+ Run case 25:  case 25
+ alpha -> CL = 25.5
+ Mach = 0.25
+=== l02_26_cases | flap
+ Run case  1:  case 1
+ alpha -> CL = 1.5
+ Mach = 0.01
+ Run case  2:  case 2
+ alpha -> CL = 2.5
+ Mach = 0.02
+ Run case  3:  case 3
+ alpha -> CL = 3.5
+ Mach = 0.03
+ Run case  4:  case 4
+ alpha -> CL = 4.5
+ Mach = 0.04
+ Run case  5:  case 5
+ alpha -> CL = 5.5
+ Mach = 0.05
+ Run case  6:  case 6
+ alpha -> CL = 6.5
+ Mach = 0.06
+ Run case  7:  case 7
+ alpha -> CL = 7.5
+ Mach = 0.07
+ Run case  8:  case 8
+ alpha -> CL = 8.5
+ Mach = 0.08
+ Run case  9:  case 9
+ alpha -> CL = 9.5
+ Mach = 0.09
+ Run case 10:  case 10
+ alpha -> CL = 10.5
+ Mach = 0.10
+ Run case 11:  case 11
+ alpha -> CL = 11.5
+ Mach = 0.11
+ Run case 12:  case 12
+ alpha -> CL = 12.5
+ Mach = 0.12
+ Run case 13:  case 13
+ alpha -> CL = 13.5
+ Mach = 0.13
+ Run case 14:  case 14
+ alpha -> CL = 14.5
+ Mach = 0.14
+ Run case 15:  case 15
+ alpha -> CL = 15.5
+ Mach = 0.15
+ Run case 16:  case 16
+ alpha -> CL = 16.5
+ Mach = 0.16
+ Run case 17:  case 17
+ alpha -> CL = 17.5
+ Mach = 0.17
+ Run case 18:  case 18
+ alpha -> CL = 18.5
+ Mach = 0.18
+ Run case 19:  case 19
+ alpha -> CL = 19.5
+ Mach = 0.19
+ Run case 20:  case 20
+ alpha -> CL = 20.5
+ Mach = 0.20
+ Run case 21:  case 21
+ alpha -> CL = 21.5
+ Mach = 0.21
+ Run case 22:  case 22
+ alpha -> CL = 22.5
+ Mach = 0.22
+ Run case 23:  case 23
+ alpha -> CL = 23.5
+ Mach = 0.23
+ Run case 24:  case 24
+ alpha -> CL = 24.5
+ Mach = 0.24
+ Run case 25:  case 25
+ alpha -> CL = 25.5
+ Mach = 0.25
+ Run case 26:  case 26
+ alpha -> CL = 26.5
+ Mach = 0.26
+=== l03_26_between | flap
+ Run case  1:  case 1
+ alpha -> CL = 1.5
+ Mach = 0.01
+ Run case 26:  case 26
+ alpha -> CL = 26.5
+ Mach = 0.26
+ Run case  2:  case 2
+ alpha -> CL = 2.5
+ Mach = 0.02
+ Run case 27:  case 27
+ alpha -> CL = 27.5
+ Mach = 0.27
+ Run case 25:  case 25
+ alpha -> CL = 25.5
+ Mach = 0.25
+=== l04_big_and_negative | 
+ Run case  3:  case 3
+ alpha -> CL = 3.5
+ Mach = 0.03
+ Run case100:  case 100
+ alpha -> CL = 100.5
+ Mach = 0.100
+ Run case999:  case 999
+ alpha -> CL = 999.5
+ Mach = 0.999
+ Run case -1:  case -1
+ alpha -> CL = -1.5
+ Mach = 0.-1
+ Run case-99:  case -99
+ alpha -> CL = -99.5
+ Mach = 0.-99
+ Run case  0:  case 0
+ alpha -> CL = 0.5
+ Mach = 0.00
+ Run case  4:  case 4
+ alpha -> CL = 4.5
+ Mach = 0.04
+=== l05_26_only | 
+ Run case 26:  case 26
+ alpha -> CL = 26.5
+ Mach = 0.26

@@ -206,3 +206,76 @@ pub fn vortex_forces(
     assert_eq!(out.len(), n, "every vortex in one strip");
     out
 }
+
+/// SFFORC's sums over one strip (T319): body-axis force and moment
+/// coefficients normalized by the strip area `CHORD * WSTRIP` and chord.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StripForce {
+    /// `CFSTRP` (`CFX`, `CFY`, `CFZ`): the force.
+    pub cf: Vec3,
+    /// `CM_LSTRP`: the moment about the strip's quarter-chord point `RC4`.
+    pub cm_c4: Vec3,
+    /// `CMSTRP`: the moment about `XYZREF`.
+    pub cm: Vec3,
+}
+
+/// SFFORC's force and moment sums of one strip from its vortices' forces
+/// (`forces[k]` and `vortices[k]` for the strip's `k`-th vortex), in AVL's
+/// order. Trailing-leg forces (`LTRFORCE`) and viscous drag are not
+/// included.
+///
+/// # Panics
+/// If `forces` and `vortices` differ in length.
+// Ported from AVL 3.52 aero.f: SFFORC (strip sums CFSTRP, CM_LSTRP, CMSTRP)
+pub fn strip_force(
+    strip: &ravl_geom::mesh::Strip,
+    vortices: &[VortexElement],
+    forces: &[VortexForce],
+    xyzref: [f64; 3],
+) -> StripForce {
+    assert_eq!(vortices.len(), forces.len(), "one force per vortex");
+    let cr = strip.chord;
+    let sr = strip.chord * strip.width;
+    let rc4 = Vec3::new(strip.le.x + 0.25 * cr, strip.le.y, strip.le.z);
+    let (mut cfx, mut cfy, mut cfz) = (0.0, 0.0, 0.0);
+    let (mut cmx, mut cmy, mut cmz) = (0.0, 0.0, 0.0);
+    for (v, f) in vortices.iter().zip(forces) {
+        let r = Vec3::new(v.center.x - rc4.x, v.center.y - rc4.y, v.center.z - rc4.z);
+        let dcfx = f.force.x / sr;
+        let dcfy = f.force.y / sr;
+        let dcfz = f.force.z / sr;
+        cfx += dcfx;
+        cfy += dcfy;
+        cfz += dcfz;
+        cmx += (dcfz * r.y - dcfy * r.z) / cr;
+        cmy += (dcfx * r.z - dcfz * r.x) / cr;
+        cmz += (dcfy * r.x - dcfx * r.y) / cr;
+    }
+    let r = Vec3::new(rc4.x - xyzref[0], rc4.y - xyzref[1], rc4.z - xyzref[2]);
+    StripForce {
+        cf: Vec3::new(cfx, cfy, cfz),
+        cm_c4: Vec3::new(cmx, cmy, cmz),
+        cm: Vec3::new(
+            cmx + (cfz * r.y - cfy * r.z) / cr,
+            cmy + (cfx * r.z - cfz * r.x) / cr,
+            cmz + (cfy * r.x - cfx * r.y) / cr,
+        ),
+    }
+}
+
+/// [`strip_force`] for every strip of `mesh`, from
+/// [`vortex_forces`]' result.
+///
+/// # Panics
+/// If `forces` does not hold one entry per vortex.
+// Ported from AVL 3.52 aero.f: SFFORC (strip loop)
+pub fn strip_forces(mesh: &Mesh, forces: &[VortexForce], xyzref: [f64; 3]) -> Vec<StripForce> {
+    assert_eq!(forces.len(), mesh.vortices.len(), "one force per vortex");
+    mesh.strips
+        .iter()
+        .map(|s| {
+            let k = s.first_vortex..s.first_vortex + s.n_vortices;
+            strip_force(s, &mesh.vortices[k.clone()], &forces[k], xyzref)
+        })
+        .collect()
+}

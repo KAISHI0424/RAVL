@@ -1141,6 +1141,9 @@ dependencies = [
 [[package]]
 name = "ravl-testdata"
 version = "0.0.1"
+dependencies = [
+ "proptest",
+]
 
 [[package]]
 name = "raw-cpuid"

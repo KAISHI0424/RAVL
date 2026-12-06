@@ -3,6 +3,8 @@
 //! - Locate the pinned AVL sample inputs in `reference/avl-3.52/runs/`.
 //! - Load the reference outputs in `reference/outputs/<case>/` (written by
 //!   `tools/gen_ref_outputs.sh`) into plain structs.
+//! - Load the Fortran probe outputs in `tests/data/probes/` (written by
+//!   `tools/probes/run.sh`).
 //!
 //! Only used by tests; never a dependency of the shipped crates.
 
@@ -12,8 +14,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 mod mrf;
+mod probes;
 
 pub use mrf::{Eigenvalue, MrfFile, parse_eig, parse_mrf};
+pub use probes::{parse_probe, probe_rows, probes_dir};
 
 /// AVL version the reference data comes from.
 pub const AVL_VERSION: &str = "3.52";

@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Build the Fortran probe programs in tools/probes/src/ against the pinned AVL source.
+#
+# Usage: tools/probes/build.sh [avl-version]      (default: 3.52)
+#
+# Each probe is a small Fortran driver, tools/probes/src/<name>.f90, that calls
+# AVL routines and prints their results. Its first lines name the AVL source
+# files it needs, for example:
+#     ! needs: sgutil.f
+# Probes are compiled with the same flags as the reference AVL build
+# (gfortran -O -fomit-frame-pointer -fdefault-real-8), so they compute exactly
+# what AVL computes. Executables go to reference/build/probes/ (git-ignored).
+set -euo pipefail
+
+VER="${1:-3.52}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+AVLSRC="$ROOT/reference/avl-$VER/src"
+OUT="$ROOT/reference/build/probes"
+FFLAGS=(-O -fomit-frame-pointer -fdefault-real-8)
+
+[ -d "$AVLSRC" ] || { echo "error: $AVLSRC not found" >&2; exit 1; }
+command -v gfortran >/dev/null || { echo "error: gfortran not found (run tools/build_avl.sh first)" >&2; exit 1; }
+
+mkdir -p "$OUT"
+for src in "$ROOT"/tools/probes/src/*.f90; do
+    name="$(basename "$src" .f90)"
+    needs="$(sed -n 's/^! needs: *//p' "$src" | tr ',' ' ')"
+    files=()
+    for f in $needs; do
+        [ -f "$AVLSRC/$f" ] || { echo "error: $name needs $f, not found in $AVLSRC" >&2; exit 1; }
+        files+=("$AVLSRC/$f")
+    done
+    work="$OUT/$name.build"
+    rm -rf "$work"
+    mkdir -p "$work"
+    (cd "$work" && gfortran "${FFLAGS[@]}" -I"$AVLSRC" -o "$OUT/$name" "${files[@]}" "$src")
+    rm -rf "$work"
+    echo "built $name"
+done

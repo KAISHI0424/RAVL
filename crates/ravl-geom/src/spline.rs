@@ -201,6 +201,105 @@ pub fn segspl(x: &[f64], s: &[f64]) -> Result<Vec<f64>, SplineError> {
     Ok(xs)
 }
 
+/// Index `i` (1 or more) of the spline interval `s[i-1]..s[i]` used for `ss`,
+/// found by AVL's bisection. Points outside the spline use the end intervals.
+/// At a duplicated `s` (a segment joint) AVL's search picks the interval after
+/// the joint; this does the same.
+fn interval(ss: f64, s: &[f64]) -> usize {
+    assert!(s.len() >= 2, "a spline needs at least 2 points");
+    let mut ilow = 0;
+    let mut i = s.len() - 1;
+    while i - ilow > 1 {
+        let imid = (i + ilow) / 2;
+        if ss < s[imid] {
+            i = imid;
+        } else {
+            ilow = imid;
+        }
+    }
+    i
+}
+
+/// The interval data AVL computes before evaluating: `(i, ds, t, cx1, cx2)`.
+fn local(ss: f64, x: &[f64], xs: &[f64], s: &[f64]) -> (usize, f64, f64, f64, f64) {
+    let i = interval(ss, s);
+    let ds = s[i] - s[i - 1];
+    let t = (ss - s[i - 1]) / ds;
+    let cx1 = ds * xs[i - 1] - x[i] + x[i - 1];
+    let cx2 = ds * xs[i] - x[i] + x[i - 1];
+    (i, ds, t, cx1, cx2)
+}
+
+/// Value of the spline `x(s)` at `ss` (`xs` from [`splind`] or [`segspl`]).
+///
+/// # Panics
+/// If the spline has fewer than 2 points.
+// Ported from AVL 3.52 spline.f: SEVAL
+pub fn seval(ss: f64, x: &[f64], xs: &[f64], s: &[f64]) -> f64 {
+    let (i, _, t, cx1, cx2) = local(ss, x, xs, s);
+    t * x[i] + (1.0 - t) * x[i - 1] + (t - t * t) * ((1.0 - t) * cx1 - t * cx2)
+}
+
+/// First derivative `dx/ds` of the spline at `ss`.
+///
+/// # Panics
+/// If the spline has fewer than 2 points.
+// Ported from AVL 3.52 spline.f: DEVAL
+pub fn deval(ss: f64, x: &[f64], xs: &[f64], s: &[f64]) -> f64 {
+    let (i, ds, t, cx1, cx2) = local(ss, x, xs, s);
+    let d = x[i] - x[i - 1] + (1.0 - 4.0 * t + 3.0 * t * t) * cx1 + t * (3.0 * t - 2.0) * cx2;
+    d / ds
+}
+
+/// Second derivative `d2x/ds2` of the spline at `ss`.
+///
+/// # Panics
+/// If the spline has fewer than 2 points.
+// Ported from AVL 3.52 spline.f: D2VAL
+pub fn d2val(ss: f64, x: &[f64], xs: &[f64], s: &[f64]) -> f64 {
+    let (_, ds, t, cx1, cx2) = local(ss, x, xs, s);
+    let d = (6.0 * t - 4.0) * cx1 + (6.0 * t - 2.0) * cx2;
+    d / ds.powi(2)
+}
+
+/// Result of [`sinvrt`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Inversion {
+    /// The `s` reached (the last Newton iterate, even if it did not converge).
+    pub s: f64,
+    /// False if 10 Newton steps were not enough (AVL then prints "SINVRT: spline
+    /// inversion failed" and carries on with the last iterate).
+    pub converged: bool,
+}
+
+/// Solve `x(s) = xi` for `s` by Newton's method from the guess `si`, as AVL's
+/// `SINVRT`. Stops when a step is below 1e-5 of the spline's `s` range, or after
+/// 10 steps. `x(s)` may have several solutions, so the guess picks one.
+///
+/// # Panics
+/// If the spline has fewer than 2 points.
+// Ported from AVL 3.52 spline.f: SINVRT
+pub fn sinvrt(si: f64, xi: f64, x: &[f64], xs: &[f64], s: &[f64]) -> Inversion {
+    let n = s.len();
+    let mut si = si;
+    for _ in 0..10 {
+        let res = seval(si, x, xs, s) - xi;
+        let resp = deval(si, x, xs, s);
+        let ds = -res / resp;
+        si += ds;
+        if (ds / (s[n - 1] - s[0])).abs() < 1.0e-5 {
+            return Inversion {
+                s: si,
+                converged: true,
+            };
+        }
+    }
+    Inversion {
+        s: si,
+        converged: false,
+    }
+}
+
 /// Solve the tridiagonal system with diagonal `a`, sub-diagonal `b`, super-
 /// diagonal `c` and right-hand side `d` (replaced by the solution). `a` and `c`
 /// are overwritten, as in AVL.
@@ -362,6 +461,100 @@ mod tests {
         assert!(scalc(&[], &[]).is_empty());
         assert_eq!(scalc(&[0.0], &[0.0]), [0.0]);
         assert_eq!(scalc(&[0.0, 3.0, 3.0], &[0.0, 4.0, 4.0]), [0.0, 5.0, 5.0]);
+    }
+
+    /// SEVAL, DEVAL, D2VAL and SINVRT on the Fortran's own splines: every value
+    /// bit-for-bit identical (only `+ - * /`), and SINVRT fails exactly where the
+    /// Fortran printed its "inversion failed" message.
+    #[test]
+    fn evaluation_matches_avl_on_every_probe_row() {
+        let text = ravl_testdata::probe_text("spline_eval").unwrap();
+        let mut splines = std::collections::BTreeMap::new();
+        let (mut evals, mut inversions, mut failures) = (0, 0, 0);
+        let mut failed_next = false;
+        for line in text.lines() {
+            if line.contains("SINVRT: spline inversion failed") {
+                failed_next = true;
+                continue;
+            }
+            let r = match ravl_testdata::parse_probe(line).unwrap().pop() {
+                Some(r) => r,
+                None => continue,
+            };
+            let id = r[1] as usize;
+            match r[0] as usize {
+                0 => {
+                    let n = r[2] as usize;
+                    let a = &r[3..];
+                    let sp = (a[..n].to_vec(), a[n..2 * n].to_vec(), a[2 * n..].to_vec());
+                    assert_eq!(sp.2.len(), n);
+                    splines.insert(id, sp);
+                }
+                1 => {
+                    let (s, x, xs) = &splines[&id];
+                    let ss = r[2];
+                    let what = format!("spline {id} at {ss:e}");
+                    assert!(close(seval(ss, x, xs, s), r[3]), "SEVAL {what}");
+                    assert!(close(deval(ss, x, xs, s), r[4]), "DEVAL {what}");
+                    assert!(close(d2val(ss, x, xs, s), r[5]), "D2VAL {what}");
+                    evals += 1;
+                }
+                2 => {
+                    let (s, x, xs) = &splines[&id];
+                    let inv = sinvrt(r[2], r[3], x, xs, s);
+                    let what = format!("SINVRT from {:e} to x = {:e}", r[2], r[3]);
+                    assert!(close(inv.s, r[4]), "{what}: {:e} vs {:e}", inv.s, r[4]);
+                    assert_eq!(inv.converged, !failed_next, "{what}");
+                    failures += usize::from(failed_next);
+                    failed_next = false;
+                    inversions += 1;
+                }
+                k => panic!("unknown kind {k}"),
+            }
+        }
+        assert_eq!(
+            (splines.len(), evals, inversions, failures),
+            (4, 226, 72, 6)
+        );
+    }
+
+    #[test]
+    fn evaluation_of_a_known_cubic() {
+        let f = |s: f64| 0.5 * s.powi(3) - s * s + 2.0 * s - 1.0;
+        let df = |s: f64| 1.5 * s * s - 2.0 * s + 2.0;
+        let d2f = |s: f64| 3.0 * s - 2.0;
+        let s = [0.0, 0.4, 1.1, 1.5, 2.6, 3.0];
+        let x: Vec<f64> = s.iter().map(|&t| f(t)).collect();
+        let xs = splind(&x, &s, SplineEnd::Slope(df(0.0)), SplineEnd::Slope(df(3.0))).unwrap();
+        for t in [0.0, 0.2, 0.4, 1.3, 2.0, 2.99, 3.0] {
+            assert!((seval(t, &x, &xs, &s) - f(t)).abs() < 1e-12, "x at {t}");
+            assert!((deval(t, &x, &xs, &s) - df(t)).abs() < 1e-11, "dx at {t}");
+            assert!((d2val(t, &x, &xs, &s) - d2f(t)).abs() < 1e-10, "d2x at {t}");
+        }
+        // Newton finds where the monotonic cubic equals 1.
+        let inv = sinvrt(1.0, 1.0, &x, &xs, &s);
+        assert!(inv.converged);
+        assert!((f(inv.s) - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn nodes_return_the_data_exactly() {
+        let s = [0.0, 0.7, 1.0, 2.2];
+        let x = [3.0, -1.0, 0.5, 4.0];
+        let xs = splind(&x, &s, SplineEnd::ZeroSecond, SplineEnd::ZeroSecond).unwrap();
+        for k in 0..4 {
+            assert_eq!(seval(s[k], &x, &xs, &s), x[k]);
+        }
+    }
+
+    #[test]
+    fn joints_use_the_interval_after_them() {
+        // At a duplicated s, the bisection lands in the following segment.
+        let s = [0.0, 1.0, 1.0, 2.0];
+        assert_eq!(interval(1.0, &s), 3);
+        assert_eq!(interval(0.5, &s), 1);
+        assert_eq!(interval(-1.0, &s), 1);
+        assert_eq!(interval(9.0, &s), 3);
     }
 
     #[test]

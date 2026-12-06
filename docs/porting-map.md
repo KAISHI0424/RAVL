@@ -357,13 +357,13 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `SPLIND` | subroutine | 64 | `ravl_geom::spline::splind` | ported | bit-identical to the Fortran (probe `spline_build`) |
 | `SPLINA` | subroutine | 147 |  | skip | not called by AVL 3.52 |
 | `TRISOL` | subroutine | 190 | `ravl_geom::spline` (private `trisol`) | ported | bit-identical, through SPLIND |
-| `SEVAL` | function | 224 | | todo |  |
-| `DEVAL` | function | 252 | | todo |  |
-| `D2VAL` | function | 281 | | todo |  |
+| `SEVAL` | function | 224 | `ravl_geom::spline::seval` | ported | bit-identical to the Fortran (probe `spline_eval`) |
+| `DEVAL` | function | 252 | `ravl_geom::spline::deval` | ported | bit-identical to the Fortran (probe `spline_eval`) |
+| `D2VAL` | function | 281 | `ravl_geom::spline::d2val` | ported | bit-identical to the Fortran (probe `spline_eval`) |
 | `SEVALL` | subroutine | 312 |  | skip | not called by AVL 3.52 |
 | `CURV` | function | 355 |  | skip | not called by AVL 3.52 |
 | `CURVS` | function | 401 |  | skip | not called by AVL 3.52 |
-| `SINVRT` | subroutine | 455 | | todo |  |
+| `SINVRT` | subroutine | 455 | `ravl_geom::spline::sinvrt` | ported | bit-identical to the Fortran (probe `spline_eval`) |
 | `SCALC` | subroutine | 484 | `ravl_geom::spline::scalc` | ported | bit-identical to the Fortran (probe `spline_build`) |
 | `SEGSPL` | subroutine | 501 | `ravl_geom::spline::segspl` | ported | bit-identical to the Fortran (probe `spline_build`) |
 | `INTERS` | subroutine | 532 |  | skip | not called by AVL 3.52 |

@@ -12,21 +12,20 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T055 Shared `Warning` type (S)
-2. T056 `.mass` writer (S)
-3. T052 Property tests for the lexer and `fortran_g` (S)
-4. T072 Vortex-kernel probe data (S): unblocks the solver kernels T045 and T046
-5. T071 Freestream velocity VINFAB (S)
-6. T103 3x3 utilities (S), T076 LU wrapper on `faer` (S)
-7. T127 CDCL drag polar (S), then T133
-8. T034 NACA 4-digit generator (S), T067 geometry data types (S)
-9. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
-10. T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
-11. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
-12. T118 GUI window skeleton (S), then T131 settings
-13. T126 STL writer (S), then T129 watertight checker
-14. T122 Theory docs folder (S), then T130
-15. T035 GETCAM camber line (M), T028 `.run` parser (M), then T059, T089, T060, T061
+1. T072 Vortex-kernel probe data (S): unblocks the solver kernels T045 and T046
+2. T071 Freestream velocity VINFAB (S)
+3. T103 3x3 utilities (S), T076 LU wrapper on `faer` (S)
+4. T127 CDCL drag polar (S), then T133
+5. T134 Exact `GETFLT` field counting (S)
+6. T034 NACA 4-digit generator (S), T067 geometry data types (S)
+7. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
+8. T139 Body-kernel probe data (S)
+9. T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
+10. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
+11. T118 GUI window skeleton (S), then T135, T136, T137 (Siemens-style look) and T131
+12. T126 STL writer (S), then T129 watertight checker
+13. T122 Theory docs folder (S), then T130
+14. T035 GETCAM camber line (M), T028 `.run` parser (M), then T059, T089, T060, T061
 
 ## Phase 0: Setup and reference data
 
@@ -37,7 +36,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T003 | [auto] | – | Create the Cargo workspace with empty library crates `ravl-io`, `ravl-geom`, `ravl-aero`, `ravl-dyn` and binary crates `ravl-cli`, `ravl-app`, each with one trivial test | T002 | `cargo test --workspace` passes | done (2026-12-06, `task/T003-workspace`) |
 | T004 | [auto] | – | Add `rust-toolchain.toml` (stable), `rustfmt.toml` and workspace clippy lint settings | T003 | Standard checks pass | done (2026-12-06, `task/T004-tooling`) |
 | T005 | [auto] | – | GitHub Actions CI: fmt, clippy `-D warnings` and tests on Ubuntu, Windows and macOS | T004 | CI green on the PR | done (2026-12-06, `task/T005-ci`; CI green on the PR) |
-| T006 | [needs-you] | – | Turn on branch protection for `main` so it requires CI to pass (GitHub repo Settings → Branches) | T005 | Setting enabled | todo |
+| T006 | [needs-you] | – | Turn on branch protection for `main` so it requires CI to pass (GitHub repo Settings → Branches) | T005 | Setting enabled | done (2026-12-06: Claude added required checks `rustfmt` and `clippy + test` on all three systems to the "Protect main" ruleset at Kaishi's request; GitHub enforces it only once the repo is public or on a paid plan) |
 | T007 | [auto] | – | Copy the AVL 3.52 source into `reference/avl-3.52/` (drop macOS `._*` and `.DS_Store` files), with a README stating its origin and GPL license | T002 | File list matches upstream | done (2026-12-06, `task/T007-reference-src`; file list matches mirror minus 454 macOS metadata files) |
 | T008 | [auto] | – | Script `tools/build_avl.sh` that builds the reference AVL with gfortran on Linux (installing gfortran and libX11-dev if missing) | T007 | `reference` binary runs `vanilla.avl` and quits cleanly | done (2026-12-06, `task/T008-build-avl`; vanilla.avl loads and quits with exit code 0) |
 | T009 | [auto] | – | Script `tools/run_avl_ref.sh <case>` that drives AVL with a keystroke file and saves forces (FT), stability derivatives (ST) and eigenvalues in MRF format | T008 | Outputs for `vanilla` produced | done (2026-12-06, `task/T009-run-avl-ref`; vanilla: 5 run cases FT+ST; plane: FT, ST and eigenvalues) |
@@ -118,6 +117,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T047 | [auto] | S | Benchmark harness (`criterion`) for the kernels | T046 | `cargo bench` runs | todo |
 | T071 | [auto] | S | Freestream velocity and its alpha/beta derivatives (`aero.f` VINFAB) | T031, T051 | Probe values match to 1e-14; derivatives checked by finite differences | todo |
 | T072 | [auto] | S | Vortex-kernel probe data: VORVELC and VVOR outputs for 50+ random and edge-case segments (points on the segment, in the core, far away, Mach 0 and 0.8) | T051 | Probe files committed | todo |
+| T139 | [auto] | S | Body-kernel probe data: SRDVELC outputs (source and doublet velocities) for 50+ random and edge-case line segments (points on the axis, in the core, far away, Mach 0 and 0.8) | T051 | Probe file committed; reference CI reproduces it | todo |
 | T073 | [auto] | M | Source and doublet line velocity for bodies (`aic.f` SRDVELC) | T045 | Probe values match to 1e-12 | todo |
 | T074 | [auto] | S | Body source/doublet strength setup (SRDSET) | T073, T043 | Matches the Fortran for `bd` | todo |
 | T075 | [auto] | M | Body influence on the control points (VSRD) | T074 | Matches the Fortran for `bd` to 1e-12 | todo |
@@ -189,6 +189,10 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T119 | [auto] | S | Open an `.avl` file in the app and list its surfaces and sections in a side panel | T118, T060 | App-state tests | todo |
 | T120 | [auto] | M | 3D viewport (`wgpu` through `eframe`) drawing section leading and trailing edges, with orbit and zoom | T119, T037 | Screenshot test in CI | todo |
 | T121 | [auto] | S | Reload the file automatically when it changes on disk (`notify`) | T119 | Test with a temporary file | todo |
+| T135 | [auto] | S | Ribbon toolbar in the Siemens style (`docs/gui-look.md`): tabs File, Geometry, Analysis, Results, View with grouped labelled buttons wired to placeholder actions | T118 | UI test: every button has a label, tooltip and action id; tab switch shows the right groups | todo |
+| T136 | [auto] | S | Project tree panel docked on the left (input data and results, icon per item type); selection is shared app state | T118 | Unit test: the tree built from a loaded sample lists every surface, body and run case | todo |
+| T137 | [auto] | S | Colour legend widget for contour plots: vertical scale bar, min/max and tick labels, rainbow and blue-white-red maps | T118 | Unit tests: colour at min, max and middle values exact; tick labels formatted like the Siemens example | todo |
+| T138 | [auto] | S | Viewport styling: light grey gradient background, orientation triad in the lower-left corner, document tab above | T120 | Screenshot test renders without error; triad axes follow the camera rotation (unit test on the matrix) | todo |
 | T131 | [auto] | S | App settings kept between runs (window size, recent files, dark or light theme) with `eframe` storage | T118 | Unit test: settings save and load round trip; missing or corrupt settings fall back to defaults | todo |
 
 ## Phase 8b: Theory cross-check
@@ -214,5 +218,5 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | ID | Tag | Size | Task | Deps | Check | Status |
 |---|---|---|---|---|---|---|
 | T048 | [needs-you] | – | Decide the overnight policy: may Claude merge green PRs to `main` itself, or should it leave PRs for your review? And the maximum number of tasks per night (default 10) | – | Answer recorded in `CLAUDE.md` | done (2026-12-06: up to 25 tasks a night; PRs wait for Kaishi's review, no self-merge; superseded on 2026-12-06 by the rules in `CLAUDE.md`) |
-| T049 | [needs-you] | – | Share the `.avl`, `.mass` and `.run` files of the airplanes you actually work on, so they become test cases | – | Files added under `tests/data/user/` | todo |
-| T050 | [needs-you] | – | Before Phase 7 (GUI): send screenshots or names of apps whose look and feel you like | – | Notes added to the roadmap | todo |
+| T049 | [needs-you] | – | Share the `.avl`, `.mass` and `.run` files of the airplanes you actually work on, so they become test cases | – | Files added under `tests/data/user/` | done (2026-12-06: Kaishi chose to test with the AVL 3.52 sample files for now, already in `reference/avl-3.52/runs/` with outputs from the real AVL build; own airplanes can come later) |
+| T050 | [needs-you] | – | Before Phase 7 (GUI): send screenshots or names of apps whose look and feel you like | – | Notes added to the roadmap | done (2026-12-06: like Siemens CFD tools such as Simcenter FloEFD for NX; notes in `docs/gui-look.md`) |

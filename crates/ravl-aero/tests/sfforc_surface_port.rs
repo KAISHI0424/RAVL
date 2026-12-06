@@ -145,6 +145,7 @@ fn avl_strips(d: &SolverDump) -> (Vec<StripForce>, Vec<StabilityForce>) {
             cf: v3(r.cf),
             cm_c4: Vec3::ZERO,
             cm: v3(r.cm),
+            cnc: 0.0,
         })
         .collect();
     let st = d

@@ -77,6 +77,9 @@
 !                        variable, every vortex)
 !   FSTRIP <j> <CFSTRP(1:3,j)> <CMSTRP(1:3,j)> <CLSTRP(j)> <CDSTRP(j)>
 !          <CYSTRP(j)>   (AERO at the STATE above; every strip; T317)
+!   FSPAN <j> <CNC(j)> <CL_LSTRP(j)> <CD_LSTRP(j)> <CMC4_LSTRP(j)>
+!          <CA_LSTRP(j)> <CN_LSTRP(j)> <CLT_LSTRP(j)> <CLA_LSTRP(j)>
+!          <CMLE_LSTRP(j)>   (strip-local loading, every strip; T322)
 !   FSURF <is> <CFSURF(1:3,is)> <CMSURF(1:3,is)> <CLSURF(is)>
 !          <CDSURF(is)> <CYSURF(is)>   (every surface)
 !   DCP <i> <DCP(i)> <DCP_U(i,1..6)>   (sampled rows i as for AIC)
@@ -340,6 +343,11 @@ C     file's, as INPUT sets it).
        WRITE(*,'(A,1X,I0,9ES25.16E3)') 'FSTRIP', J,
      &   (CFSTRP(K,J), K = 1, 3), (CMSTRP(K,J), K = 1, 3),
      &   CLSTRP(J), CDSTRP(J), CYSTRP(J)
+      ENDDO
+      DO J = 1, NSTRIP
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'FSPAN', J, CNC(J),
+     &   CL_LSTRP(J), CD_LSTRP(J), CMC4_LSTRP(J), CA_LSTRP(J),
+     &   CN_LSTRP(J), CLT_LSTRP(J), CLA_LSTRP(J), CMLE_LSTRP(J)
       ENDDO
       DO J = 1, NSURF
        WRITE(*,'(A,1X,I0,9ES25.16E3)') 'FSURF', J,

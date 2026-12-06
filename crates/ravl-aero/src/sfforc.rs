@@ -217,6 +217,9 @@ pub struct StripForce {
     pub cm_c4: Vec3,
     /// `CMSTRP`: the moment about `XYZREF`.
     pub cm: Vec3,
+    /// `CNC`: the spanloading, chord times the force normal to the strip
+    /// in the Trefftz plane (`ENSY`, `ENSZ`), from the bound legs.
+    pub cnc: f64,
 }
 
 /// SFFORC's force and moment sums of one strip from its vortices' forces
@@ -239,6 +242,8 @@ pub fn strip_force(
     let rc4 = Vec3::new(strip.le.x + 0.25 * cr, strip.le.y, strip.le.z);
     let (mut cfx, mut cfy, mut cfz) = (0.0, 0.0, 0.0);
     let (mut cmx, mut cmy, mut cmz) = (0.0, 0.0, 0.0);
+    let mut cnc = 0.0;
+    let (ensy, ensz) = (strip.trefftz_normal_y, strip.trefftz_normal_z);
     for (v, f) in vortices.iter().zip(forces) {
         let r = Vec3::new(v.center.x - rc4.x, v.center.y - rc4.y, v.center.z - rc4.z);
         let dcfx = f.force.x / sr;
@@ -250,6 +255,7 @@ pub fn strip_force(
         cmx += (dcfz * r.y - dcfy * r.z) / cr;
         cmy += (dcfx * r.z - dcfz * r.x) / cr;
         cmz += (dcfy * r.x - dcfx * r.y) / cr;
+        cnc += cr * (ensy * dcfy + ensz * dcfz);
     }
     let r = Vec3::new(rc4.x - xyzref[0], rc4.y - xyzref[1], rc4.z - xyzref[2]);
     StripForce {
@@ -260,6 +266,7 @@ pub fn strip_force(
             cmy + (cfx * r.z - cfz * r.x) / cr,
             cmz + (cfy * r.x - cfx * r.y) / cr,
         ),
+        cnc,
     }
 }
 
@@ -468,4 +475,135 @@ pub fn surface_totals(mesh: &Mesh, surfaces: &[Loads]) -> Loads {
         t.cl_a += l.cl_a;
     }
     t
+}
+
+/// A strip's loading in its own axes, as the strip force print (`FS`) and
+/// the spanloading plots show it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StripLocal {
+    /// `CL_LSTRP`: force along the strip's lift direction, normal to the
+    /// freestream and to the strip's spanwise vector.
+    pub cl: f64,
+    /// `CD_LSTRP`: force along `VINF` (not normalized, as in AVL).
+    pub cd: f64,
+    /// `CMC4_LSTRP`: pitching moment about the quarter chord, about the
+    /// strip's spanwise axis.
+    pub cm_c4: f64,
+    /// `CA_LSTRP`: axial force, rotated by the strip's incidence.
+    pub ca: f64,
+    /// `CN_LSTRP`: normal force, rotated by the strip's incidence.
+    pub cn: f64,
+    /// `CLT_LSTRP`: `CL_LSTRP` referred to the velocity perpendicular to
+    /// the strip's spanwise vector.
+    pub cl_perp: f64,
+    /// `CLA_LSTRP`: `CL_LSTRP` referred to the total local velocity.
+    pub cl_local: f64,
+    /// `CMLE_LSTRP`: moment about the leading edge segment (its direction
+    /// reversed on a `YDUPLICATE` image).
+    pub cm_le: f64,
+}
+
+/// SFFORC's strip-local loading of `strip` from its sums `f`
+/// ([`strip_force`]), at the flight state `flow` with rotation about
+/// `xyzref`. `reflected` is the strip's surface's
+/// [`Surface::reflected`](ravl_geom::mesh::Surface::reflected).
+// Ported from AVL 3.52 aero.f: SFFORC (ULIFT, CL_LSTRP ... CMLE_LSTRP)
+#[must_use]
+pub fn strip_local(
+    strip: &ravl_geom::mesh::Strip,
+    reflected: bool,
+    f: &StripForce,
+    flow: &Flow,
+    xyzref: [f64; 3],
+) -> StripLocal {
+    let (ensy, ensz) = (strip.trefftz_normal_y, strip.trefftz_normal_z);
+    let cr = strip.chord;
+    let (cfx, cfy, cfz) = (f.cf.x, f.cf.y, f.cf.z);
+    let (cmx, cmy, cmz) = (f.cm_c4.x, f.cm_c4.y, f.cm_c4.z);
+    // Lift and drag directions: drag along VINF, lift = VINF x SPN.
+    let spn = Vec3::new(0.0, ensz, -ensy);
+    let udrag = flow.vinf;
+    let mut ulift = cross(udrag, spn);
+    let ulmag = (ulift.x * ulift.x + ulift.y * ulift.y + ulift.z * ulift.z).sqrt();
+    if ulmag == 0.0 {
+        ulift = Vec3::new(0.0, 0.0, 1.0);
+    } else {
+        ulift = Vec3::new(ulift.x / ulmag, ulift.y / ulmag, ulift.z / ulmag);
+    }
+    let cl = ulift.x * cfx + ulift.y * cfy + ulift.z * cfz;
+    let cd = udrag.x * cfx + udrag.y * cfy + udrag.z * cfz;
+    let cm_c4 = ensz * cmy - ensy * cmz;
+    // Axial and normal force, rotated by the incidence.
+    let caxl0 = cfx;
+    let cnrm0 = ensy * cfy + ensz * cfz;
+    let sinainc = strip.incidence.sin();
+    let cosainc = strip.incidence.cos();
+    let ca = caxl0 * cosainc - cnrm0 * sinainc;
+    let cn = cnrm0 * cosainc + caxl0 * sinainc;
+    // Local velocity at the strip reference point.
+    let p = strip.reference_point;
+    let rrot = Vec3::new(p.x - xyzref[0], p.y - xyzref[1], p.z - xyzref[2]);
+    let vrot = cross(rrot, flow.wrot);
+    let veff = Vec3::new(
+        flow.vinf.x + vrot.x,
+        flow.vinf.y + vrot.y,
+        flow.vinf.z + vrot.z,
+    );
+    let vsq = veff.x * veff.x + veff.y * veff.y + veff.z * veff.z;
+    let vsqi = if vsq == 0.0 { 1.0 } else { 1.0 / vsq };
+    let ess = strip.spanwise;
+    let vspan = veff.x * ess.x + veff.y * ess.y + veff.z * ess.z;
+    let vperp = Vec3::new(
+        veff.x - ess.x * vspan,
+        veff.y - ess.y * vspan,
+        veff.z - ess.z * vspan,
+    );
+    let vpsq = vperp.x * vperp.x + vperp.y * vperp.y + vperp.z * vperp.z;
+    let vpsqi = if vpsq == 0.0 { 1.0 } else { 1.0 / vpsq };
+    // Moment about the leading edge segment, through the strip's LE.
+    let rc4 = Vec3::new(strip.le.x + 0.25 * cr, strip.le.y, strip.le.z);
+    let r = Vec3::new(rc4.x - strip.le.x, rc4.y - strip.le.y, rc4.z - strip.le.z);
+    let (l1, l2) = (strip.le_left, strip.le_right);
+    let mut del = Vec3::new(l2.x - l1.x, l2.y - l1.y, l2.z - l1.z);
+    if reflected {
+        del = Vec3::new(-del.x, -del.y, -del.z);
+    }
+    let dmag = (del.x * del.x + del.y * del.y + del.z * del.z).sqrt();
+    let cm_le = if dmag == 0.0 {
+        0.0
+    } else {
+        del.x / dmag * (cmx + (cfz * r.y - cfy * r.z) / cr)
+            + del.y / dmag * (cmy + (cfx * r.z - cfz * r.x) / cr)
+            + del.z / dmag * (cmz + (cfy * r.x - cfx * r.y) / cr)
+    };
+    StripLocal {
+        cl,
+        cd,
+        cm_c4,
+        ca,
+        cn,
+        cl_perp: cl * vpsqi,
+        cl_local: cl * vsqi,
+        cm_le,
+    }
+}
+
+/// [`strip_local`] for every strip of `mesh`.
+///
+/// # Panics
+/// If `forces` does not hold one entry per strip.
+// Ported from AVL 3.52 aero.f: SFFORC (strip loop 100)
+#[must_use]
+pub fn strips_local(
+    mesh: &Mesh,
+    forces: &[StripForce],
+    flow: &Flow,
+    xyzref: [f64; 3],
+) -> Vec<StripLocal> {
+    assert_eq!(forces.len(), mesh.strips.len(), "one force per strip");
+    mesh.strips
+        .iter()
+        .zip(forces)
+        .map(|(s, f)| strip_local(s, mesh.surfaces[s.surface].reflected, f, flow, xyzref))
+        .collect()
 }

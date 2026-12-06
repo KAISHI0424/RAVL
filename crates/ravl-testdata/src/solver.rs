@@ -31,6 +31,8 @@
 //! GDD <k> <n> <i> <GAM_D(i,n)>    (GDCALC at state k: every control, every vortex)
 //! GDG <k> <n> <i> <GAM_G(i,n)>    (GDCALC at state k: every design, every vortex)
 //! FSTRIP <j> <CFSTRP(3)> <CMSTRP(3)> <CLSTRP> <CDSTRP> <CYSTRP>  (AERO at STATE, T317; every strip)
+//! FSPAN <j> <CNC> <CL_LSTRP> <CD_LSTRP> <CMC4_LSTRP> <CA_LSTRP> <CN_LSTRP> <CLT_LSTRP>
+//!       <CLA_LSTRP> <CMLE_LSTRP>   (strip-local loading, T322; every strip)
 //! FSURF <is> <CFSURF(3)> <CMSURF(3)> <CLSURF> <CDSURF> <CYSURF>  (every surface)
 //! DCP <i> <DCP(i)> <DCP_U(i,1..6)>   (SFFORC's loading, T318; sampled rows)
 //! DCPD <n> <i> <DCP_D(i,n)>       (every control, sampled rows)
@@ -94,6 +96,30 @@ pub struct ForceRow {
     pub cd: f64,
     /// `CYSTRP` or `CYSURF`.
     pub cy: f64,
+}
+
+/// SFFORC's strip-local loading on one strip (T322), as the FS print and
+/// the spanloading plots use it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SpanRow {
+    /// `CNC`: spanloading, chord times the normal force coefficient.
+    pub cnc: f64,
+    /// `CL_LSTRP`: lift in the strip's own lift direction.
+    pub cl: f64,
+    /// `CD_LSTRP`: drag along the freestream.
+    pub cd: f64,
+    /// `CMC4_LSTRP`: pitching moment about the quarter chord.
+    pub cm_c4: f64,
+    /// `CA_LSTRP`: axial force in the strip's incidence frame.
+    pub ca: f64,
+    /// `CN_LSTRP`: normal force in the strip's incidence frame.
+    pub cn: f64,
+    /// `CLT_LSTRP`: lift referred to the perpendicular velocity.
+    pub cl_perp: f64,
+    /// `CLA_LSTRP`: lift referred to the total local velocity.
+    pub cl_local: f64,
+    /// `CMLE_LSTRP`: moment about the leading edge segment.
+    pub cm_le: f64,
 }
 
 /// One solver dump.
@@ -161,6 +187,9 @@ pub struct SolverDump {
     pub gdcalc: Vec<GdcalcState>,
     /// AERO's strip forces at the GAMSUM state, strips 1, 2, ... in order.
     pub strip_forces: Vec<ForceRow>,
+    /// SFFORC's strip-local loading, strips 1, 2, ... in order (empty in
+    /// dumps from before T322).
+    pub strip_span: Vec<SpanRow>,
     /// AERO's surface forces at that state.
     pub surface_forces: Vec<ForceRow>,
     /// SFFORC's `DCP(i)` and `DCP_U(i, 1..6)` on the sampled rows `i`
@@ -192,10 +221,10 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 27] = [
+const KEYS: [&str; 28] = [
     "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
     "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG", "GDSTATE", "GDD", "GDG",
-    "FSTRIP", "FSURF", "DCP", "DCPD", "DCPG",
+    "FSTRIP", "FSPAN", "FSURF", "DCP", "DCPD", "DCPG",
 ];
 
 /// Read the `<n> <i>` of a per-variable row on the sampled rows `rows`
@@ -338,14 +367,14 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
             return Err(f.err("after the DCP rows"));
         }
         if !d.strip_forces.is_empty()
-            && !matches!(key, "FSTRIP" | "FSURF" | "DCP" | "DCPD" | "DCPG")
+            && !matches!(key, "FSTRIP" | "FSPAN" | "FSURF" | "DCP" | "DCPD" | "DCPG")
         {
             return Err(f.err("after the FSTRIP rows"));
         }
         if !d.gdcalc.is_empty()
             && !matches!(
                 key,
-                "GDSTATE" | "GDD" | "GDG" | "FSTRIP" | "FSURF" | "DCP" | "DCPD" | "DCPG"
+                "GDSTATE" | "GDD" | "GDG" | "FSTRIP" | "FSPAN" | "FSURF" | "DCP" | "DCPD" | "DCPG"
             )
         {
             return Err(f.err("after the GDSTATE rows"));
@@ -580,11 +609,29 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                 if let Some(g) = d.gdcalc.last() {
                     order(entries(&g.gam_g) == d.ndesign * n, "every GDG row")?;
                 }
-                if !d.surface_forces.is_empty() {
+                if !d.surface_forces.is_empty() || !d.strip_span.is_empty() {
                     return Err(f.err("out of place"));
                 }
                 f.index(d.strip_forces.len() + 1)?;
                 d.strip_forces.push(force_row(&mut f)?);
+            }
+            "FSPAN" => {
+                order(!d.strip_forces.is_empty(), "the FSTRIP rows")?;
+                if !d.surface_forces.is_empty() {
+                    return Err(f.err("out of place"));
+                }
+                f.index(d.strip_span.len() + 1)?;
+                d.strip_span.push(SpanRow {
+                    cnc: f.real()?,
+                    cl: f.real()?,
+                    cd: f.real()?,
+                    cm_c4: f.real()?,
+                    ca: f.real()?,
+                    cn: f.real()?,
+                    cl_perp: f.real()?,
+                    cl_local: f.real()?,
+                    cm_le: f.real()?,
+                });
             }
             "DCP" => {
                 order(!d.surface_forces.is_empty(), "the FSURF rows")?;
@@ -742,6 +789,13 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
     }
     if !d.strip_forces.is_empty() && d.surface_forces.is_empty() {
         return Err(DataError("FSTRIP rows without FSURF rows".into()));
+    }
+    if !d.strip_span.is_empty() && d.strip_span.len() != d.strip_forces.len() {
+        return Err(DataError(format!(
+            "{} FSPAN rows for {} FSTRIP rows",
+            d.strip_span.len(),
+            d.strip_forces.len()
+        )));
     }
     if !d.dcp.is_empty() {
         let rows = want_rows.len();
@@ -1297,6 +1351,72 @@ mod tests {
             t += &format!("FSURF {j} {row}\n");
         }
         t
+    }
+
+    /// [`with_forces`] with an FSPAN row per strip after the FSTRIP rows
+    /// (lines 59 to 61; FSURF moves to 62, 63).
+    fn with_spans() -> String {
+        let t = with_forces();
+        let z = "0.0000000000000000E+000";
+        let mut rows = String::new();
+        for j in 1..=3 {
+            rows += &format!("FSPAN {j} {ONE} {TWO} {z} {ONE} {z} {TWO} {ONE} {z} {TWO}\n");
+        }
+        t.replacen("FSURF 1", &format!("{rows}FSURF 1"), 1)
+    }
+
+    #[test]
+    fn span_rows() {
+        let d = parse_solver(&with_spans()).unwrap();
+        let want = SpanRow {
+            cnc: 1.0,
+            cl: 2.0,
+            cd: 0.0,
+            cm_c4: 1.0,
+            ca: 0.0,
+            cn: 2.0,
+            cl_perp: 1.0,
+            cl_local: 0.0,
+            cm_le: 2.0,
+        };
+        assert_eq!(d.strip_span, vec![want; 3]);
+        assert_eq!(d.surface_forces.len(), 2);
+        // Without FSPAN rows (dumps from before T322) the list is empty.
+        assert!(parse_solver(&with_forces()).unwrap().strip_span.is_empty());
+        let t = with_spans();
+        let cases = [
+            (
+                t.replace("FSPAN 2", "FSPAN 3"),
+                "line 60: FSPAN row: number 3, expected 2",
+            ),
+            (
+                t.replace("FSPAN 3", "FSTRIP 4"),
+                "line 61: FSTRIP row: out of place",
+            ),
+            (
+                t.replace("FSURF 2", "FSPAN 4"),
+                "line 63: FSPAN row: out of place",
+            ),
+            (
+                t.replace("FSTRIP 1", "FSPAN 1"),
+                "line 56: FSPAN row before the FSTRIP rows",
+            ),
+            (
+                t.replacen(&format!("FSPAN 3 {ONE}"), "FSPAN 3", 1),
+                "line 61: FSPAN row: too few fields",
+            ),
+            (
+                {
+                    let i = t.find("FSPAN 3").unwrap();
+                    let j = i + t[i..].find('\n').unwrap() + 1;
+                    format!("{}{}", &t[..i], &t[j..])
+                },
+                "2 FSPAN rows for 3 FSTRIP rows",
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(err(&text), want, "{text}");
+        }
     }
 
     #[test]

@@ -382,7 +382,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `READI` | subroutine | 214 | | replace | terminal I/O |
 | `READR` | subroutine | 245 | | replace | terminal I/O |
 | `GETINT` | subroutine | 277 | | replace | terminal I/O |
-| `GETFLT` | subroutine | 350 | `ravl_io::lexer::parse_numbers` | ported | no 128-character limit |
+| `GETFLT` | subroutine | 350 | `ravl_io::userio::getflt`, `ravl_io::userio::getflt_fields`, `ravl_io::lexer::Line::getflt`, `ravl_io::lexer::parse_numbers` | ported | `userio::getflt` is exact (field count, null values, `/`, repeat counts, 128 columns, `1 ,2` reported as an error where AVL crashes), checked on 373 probe lines; `Line::getflt` uses it and rejects null fields; `parse_numbers` is the looser reader for whole lines |
 | `GETLGV` | subroutine | 424 | | replace | terminal I/O |
 | `STRIP` | subroutine | 498 | | replace | terminal I/O |
 | `SLEN` | subroutine | 535 | | replace | terminal I/O |

@@ -12,15 +12,14 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T134 Exact `GETFLT` field counting (S)
-2. T146 Mach scaling property (S), T145 README status table (S)
-3. T034 NACA 4-digit generator (S), T067 geometry data types (S)
-4. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
-5. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
-6. T141 porting-map test, T142 probe inventory test, T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
-7. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
-8. T126 STL writer (S), then T129 watertight checker
-9. T035 GETCAM camber line (M), T028 `.run` parser (M), then T059, T089, T060, T061
+1. T146 Mach scaling property (S), T145 README status table (S)
+2. T034 NACA 4-digit generator (S), T067 geometry data types (S)
+3. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
+4. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
+5. T141 porting-map test, T142 probe inventory test, T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
+6. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
+7. T126 STL writer (S), then T129 watertight checker
+8. T035 GETCAM camber line (M), T028 `.run` parser (M), then T059, T089, T060, T061
 
 **Parked until Kaishi says go (2026-12-06):** the GUI tasks (Phase 7: T118, T119, T120, T121, T131, T135, T136, T137, T138) and the theory check (Phase 8b: T122, T123, T130, T133, T148, T149, wanted later). They stay in the list but are not picked until then.
 
@@ -78,7 +77,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T059 | [auto] | S | `.run` writer (RUNSAV) and round trip | T028 | Round trip passes for every sample `.run` file | todo |
 | T060 | [auto] | S | Case loader `ravl_io::case::load(path)`: reads the `.avl`, then `<name>.mass` and `<name>.run` beside it as AVL does, and finds AFILE/BFILE files relative to the `.avl` folder | T024, T025, T026, T028 | Unit tests with temporary folders | todo |
 | T061 | [auto] | S | Sample-wide load test: every sample loads with all its airfoil and body files (only `suprabad`, whose body file is missing for AVL too, may fail) | T060 | Test passes | todo |
-| T134 | [auto] | S | Match AVL's `GETFLT` field counting exactly (found by T052): a tab does not separate fields (AVL reads only `1` from `1<TAB>2`), a comma after a blank or another comma counts an empty field that keeps its old value (`1,,2` is 3 fields), and `/` counts as a field and ends the read (`1 2 / 3` is 4 fields with 2 values set). Where AVL stops with a runtime error (`1 ,2`), RAVL returns an error naming the column | T014, T051 | Field count and values match a `GETFLT` probe on 300+ generated lines | todo |
+| T134 | [auto] | S | Match AVL's `GETFLT` field counting exactly (found by T052): a tab does not separate fields (AVL reads only `1` from `1<TAB>2`), a comma after a blank or another comma counts an empty field that keeps its old value (`1,,2` is 3 fields), and `/` counts as a field and ends the read (`1 2 / 3` is 4 fields with 2 values set). Where AVL stops with a runtime error (`1 ,2`), RAVL returns an error naming the column | T014, T051 | Field count and values match a `GETFLT` probe on 300+ generated lines | done (2026-12-06, `task/T134-getflt-fields`; exact port ravl_io::userio::getflt; matches AVL on all 373 probe lines with N = 0 and 3) |
 
 ## Phase 2: Geometry and mesh
 

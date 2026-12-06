@@ -1,0 +1,10 @@
+# AVL 3.52 'LOAD <name>.avl' then QUIT, in two-sections/: '<name> stops <message>' = AVL printed the message (verbatim) and stopped (STOP); '<name> loads S' = AVL loaded the file with S solid surfaces (images included).
+t01_no_sections stops *** Need at least 2 sections per surface.
+t02_one_section stops *** Need at least 2 sections per surface.
+t03_two_sections loads 1
+t04_ydup_one stops *** Need at least 2 sections per surface.
+t05_then_body stops *** Need at least 2 sections per surface.
+t06_second_surface_eof stops *** Need at least 2 sections per surface.
+t07_first_one_section stops *** Need at least 2 sections per surface.
+t08_one_section_no_nspan stops *** Need at least 2 sections per surface.
+t09_then_bad_body stops *** Need at least 2 sections per surface.

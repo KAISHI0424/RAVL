@@ -116,7 +116,7 @@ proptest! {
     #[test]
     fn sum_rule(
         level in prop_oneof![Just(None), Just(Some(0)), (1i32..600).prop_map(Some)],
-        spans in proptest::collection::vec(prop::option::of(0i32..400), 0..5),
+        spans in proptest::collection::vec(prop::option::of(0i32..400), 2..6),
     ) {
         let p = match level {
             Some(n) => format!("4 1 {n} 1"),

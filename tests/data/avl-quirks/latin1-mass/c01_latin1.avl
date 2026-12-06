@@ -1,0 +1,21 @@
+Test
+0.0
+0 0 0.0
+1.0 1.0 1.0
+0.0 0.0 0.0
+SURFACE
+Wing
+8 1.0 8 1.0
+SECTION
+0 0 0 1 0
+AFILE
+d01_airfoil.dat
+SECTION
+0 1 0 1 0
+AFILE
+d01_airfoil.dat
+BODY
+Fuse
+10 1.0
+BFILE
+d02_body.dat

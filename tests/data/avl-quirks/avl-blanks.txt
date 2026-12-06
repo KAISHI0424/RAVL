@@ -1,0 +1,87 @@
+# T237: printf 'LOAD <name>.avl\nOPER\nA A 5\nX\n\nQUIT\n' | avl in avl-blanks/ (GFORTRAN_UNBUFFERED_ALL=y). r00_ref is the base file; each v file puts a tab, NBSP (0xA0), 0x85, form feed or vertical tab before (lead), inside (mid) or after (trail) one line. Each line: <name> then 'error <line>' (AVL's '** Read error on line N'), 'stops <message>' (blanks squeezed, bytes as hex), or 'loads' with the surface name and the control variable names AVL printed (D1, D2, ...), as hex, and AVL's CLtot.
+r00_ref loads surface 57696e67 controls 666c6170 CLtot 0.16540
+v01_mach_tab_lead loads surface 57696e67 controls 666c6170 CLtot 0.16540
+v02_mach_tab_trail loads surface 57696e67 controls 666c6170 CLtot 0.16540
+v03_mach_nbsp_lead error 2
+v04_mach_nbsp_trail error 2
+v05_mach_nel_lead error 2
+v06_mach_nel_trail error 2
+v07_mach_ff_lead error 2
+v08_mach_ff_trail error 2
+v09_mach_vt_lead error 2
+v10_mach_vt_trail error 2
+v11_sref_tab_lead loads surface 57696e67 controls 666c6170 CLtot 0.16540
+v12_sref_tab_mid loads surface 57696e67 controls 666c6170 CLtot 0.16540
+v13_sref_tab_trail loads surface 57696e67 controls 666c6170 CLtot 0.16540
+v14_sref_nbsp_lead error 4
+v15_sref_nbsp_mid error 4
+v16_sref_nbsp_trail error 4
+v17_sref_nel_lead error 4
+v18_sref_nel_mid error 4
+v19_sref_nel_trail error 4
+v20_sref_ff_lead error 4
+v21_sref_ff_mid error 4
+v22_sref_ff_trail error 4
+v23_sref_vt_lead error 4
+v24_sref_vt_mid error 4
+v25_sref_vt_trail error 4
+v26_sect_tab_lead loads surface 57696e67 controls 666c6170 CLtot 0.16540
+v27_sect_tab_mid error 10
+v28_sect_tab_trail loads surface 57696e67 controls 666c6170 CLtot 0.16540
+v29_sect_nbsp_lead error 10
+v30_sect_nbsp_mid error 10
+v31_sect_nbsp_trail error 10
+v32_sect_nel_lead error 10
+v33_sect_nel_mid error 10
+v34_sect_nel_trail error 10
+v35_sect_ff_lead error 10
+v36_sect_ff_mid error 10
+v37_sect_ff_trail error 10
+v38_sect_vt_lead error 10
+v39_sect_vt_mid error 10
+v40_sect_vt_trail error 10
+v41_ctrl_tab_lead loads surface 57696e67 controls 09666c6170,666c6170 CLtot 0.16540
+v42_ctrl_tab_mid loads surface 57696e67 controls 666c617009312e30,666c6170 CLtot 0.16540
+v43_ctrl_tab_trail loads surface 57696e67 controls 666c6170 CLtot 0.16540
+v44_ctrl_nbsp_lead loads surface 57696e67 controls a0666c6170,666c6170 CLtot 0.16540
+v45_ctrl_nbsp_mid loads surface 57696e67 controls 666c6170a0312e30,666c6170 CLtot 0.16540
+v46_ctrl_nbsp_trail stops 42616420636f6e74726f6c2064617461206c696e653a20666c617020312e3020302e372030203120302031a0
+v47_ctrl_nel_lead loads surface 57696e67 controls 85666c6170,666c6170 CLtot 0.16540
+v48_ctrl_nel_mid loads surface 57696e67 controls 666c617085312e30,666c6170 CLtot 0.16540
+v49_ctrl_nel_trail stops 42616420636f6e74726f6c2064617461206c696e653a20666c617020312e3020302e37203020312030203185
+v50_ctrl_ff_lead loads surface 57696e67 controls 0c666c6170,666c6170 CLtot 0.16540
+v51_ctrl_ff_mid loads surface 57696e67 controls 666c61700c312e30,666c6170 CLtot 0.16540
+v52_ctrl_ff_trail stops 42616420636f6e74726f6c2064617461206c696e653a20666c617020312e3020302e3720302031203020310c
+v53_ctrl_vt_lead loads surface 57696e67 controls 0b666c6170,666c6170 CLtot 0.16540
+v54_ctrl_vt_mid loads surface 57696e67 controls 666c61700b312e30,666c6170 CLtot 0.16540
+v55_ctrl_vt_trail stops 42616420636f6e74726f6c2064617461206c696e653a20666c617020312e3020302e3720302031203020310b
+v56_nbody_tab_lead loads surface 57696e67 controls 666c6170 CLtot 0.16540
+v57_nbody_tab_mid loads surface 57696e67 controls 666c6170 CLtot 0.16540
+v58_nbody_tab_trail loads surface 57696e67 controls 666c6170 CLtot 0.16540
+v59_nbody_nbsp_lead error 19
+v60_nbody_nbsp_mid error 19
+v61_nbody_nbsp_trail error 19
+v62_nbody_nel_lead error 19
+v63_nbody_nel_mid error 19
+v64_nbody_nel_trail error 19
+v65_nbody_ff_lead error 19
+v66_nbody_ff_mid error 19
+v67_nbody_ff_trail error 19
+v68_nbody_vt_lead error 19
+v69_nbody_vt_mid error 19
+v70_nbody_vt_trail error 19
+v71_surfname_tab_lead loads surface 0957696e67 controls 666c6170 CLtot 0.16540
+v72_surfname_tab_trail loads surface 57696e6709 controls 666c6170 CLtot 0.16540
+v73_surfname_nbsp_lead loads surface a057696e67 controls 666c6170 CLtot 0.16540
+v74_surfname_nbsp_trail loads surface 57696e67a0 controls 666c6170 CLtot 0.16540
+v75_surfname_nel_lead loads surface 8557696e67 controls 666c6170 CLtot 0.16540
+v76_surfname_nel_trail loads surface 57696e6785 controls 666c6170 CLtot 0.16540
+v77_surfname_ff_lead loads surface 0c57696e67 controls 666c6170 CLtot 0.16540
+v78_surfname_ff_trail loads surface 57696e670c controls 666c6170 CLtot 0.16540
+v79_surfname_vt_lead loads surface 0b57696e67 controls 666c6170 CLtot 0.16540
+v80_surfname_vt_trail loads surface 57696e670b controls 666c6170 CLtot 0.16540
+v81_ctrlname_tab_mid loads surface 57696e67 controls 666c617009312e30,666c6170 CLtot 0.16540
+v82_ctrlname_nbsp_mid loads surface 57696e67 controls 666c6170a0312e30,666c6170 CLtot 0.16540
+v83_ctrlname_nel_mid loads surface 57696e67 controls 666c617085312e30,666c6170 CLtot 0.16540
+v84_ctrlname_ff_mid loads surface 57696e67 controls 666c61700c312e30,666c6170 CLtot 0.16540
+v85_ctrlname_vt_mid loads surface 57696e67 controls 666c61700b312e30,666c6170 CLtot 0.16540

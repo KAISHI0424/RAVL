@@ -2,6 +2,11 @@
 //! every file of the probe input (`tools/probes/data/coord_files.txt`, probe
 //! `readbl`): the same points bit for bit, the same name, and an error where
 //! AVL reports a READ error, stops, or stops with a runtime error.
+//!
+//! T288: names in UTF-8 are AVL's first 80 bytes. Where that cut falls
+//! inside a character AVL prints its first bytes (the probe output is then
+//! not UTF-8); RAVL drops the character with a warning, so the name must
+//! equal AVL's without those bytes.
 
 use ravl_io::coords::read_coordinates;
 use ravl_testdata::workspace_root;
@@ -19,6 +24,9 @@ struct Avl {
     read_error: bool,
     nbl: Option<i64>,
     name: String,
+    /// The name ends with the partial bytes of a character AVL's cut fell
+    /// inside.
+    split: bool,
     points: Vec<[f64; 2]>,
 }
 
@@ -36,7 +44,10 @@ fn matches_avl_on_every_probe_file() {
 
     let mut avl: Vec<Avl> = (0..files.len()).map(|_| Avl::default()).collect();
     let mut current = 0;
-    for row in read("tests/data/probes/readbl.txt").lines() {
+    // Rows are read as UTF-8, a partial character as U+FFFD.
+    let output = std::fs::read(workspace_root().join("tests/data/probes/readbl.txt")).unwrap();
+    let output = String::from_utf8_lossy(&output).replace("\r\n", "\n");
+    for row in output.lines() {
         let cols: Vec<&str> = row.split_whitespace().collect();
         match cols.first().copied() {
             Some("S") => {
@@ -48,7 +59,10 @@ fn matches_avl_on_every_probe_file() {
                 assert_eq!(cols[1].parse::<usize>().unwrap(), current + 1);
                 a.nbl = Some(cols[2].parse().unwrap());
                 let open = row.find('[').unwrap();
-                a.name = row[open + 1..row.len() - 1].to_string();
+                let name = &row[open + 1..row.len() - 1];
+                a.split = name.ends_with('\u{fffd}');
+                assert_eq!(name.matches('\u{fffd}').count(), usize::from(a.split));
+                a.name = name.trim_end_matches('\u{fffd}').to_string();
             }
             Some("P") => {
                 let a = &mut avl[current];
@@ -63,6 +77,7 @@ fn matches_avl_on_every_probe_file() {
     }
 
     let mut kinds = [0usize; 4];
+    let (mut splits, mut utf8_names) = (0, 0);
     for (k, (file, a)) in files.iter().zip(&avl).enumerate() {
         assert!(a.started, "file {}", k + 1);
         let text = file.join("\n") + "\n";
@@ -90,6 +105,22 @@ fn matches_avl_on_every_probe_file() {
             let f = got.unwrap_or_else(|e| panic!("{what}: {e}"));
             assert!(!f.exceeds_avl_limit(), "{what}");
             assert_eq!(f.name.clone().unwrap_or_default(), a.name, "{what}");
+            // The only warning is the split character's (T288).
+            assert_eq!(
+                f.warnings.len(),
+                usize::from(a.split),
+                "{what}: {:?}",
+                f.warnings
+            );
+            if a.split {
+                assert!(
+                    f.warnings[0]
+                        .message
+                        .starts_with("the name line is longer than 80 bytes; AVL cuts it inside")
+                );
+            }
+            splits += usize::from(a.split);
+            utf8_names += usize::from(!a.name.is_ascii());
             assert_eq!(f.points.len(), a.points.len(), "{what}");
             for (i, (p, q)) in f.points.iter().zip(&a.points).enumerate() {
                 assert!(
@@ -104,4 +135,8 @@ fn matches_avl_on_every_probe_file() {
     }
     // Every outcome is covered.
     assert!(kinds.iter().all(|&c| c >= 3), "{kinds:?}");
+    // T288's names: split inside a 2-byte and a 4-byte character, after
+    // blanks, and after numbers; and non-ASCII names AVL read whole or cut
+    // between characters.
+    assert_eq!((splits, utf8_names), (4, 6));
 }

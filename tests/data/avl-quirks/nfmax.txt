@@ -1,0 +1,21 @@
+# AVL 3.52 'LOAD <name>.avl' then QUIT, in nfmax/ (T247): each overflow or read-error line AVL printed, verbatim after '<name> say ', then '<name> surfaces N', '<name> strips N' as AVL printed them (none when AVL stopped or failed).
+f01_plain_100 surfaces 100
+f01_plain_100 strips 100
+f02_ydup_50 surfaces 100
+f02_ydup_50 strips 100
+f03_99_then_ydup say SDUPL: Surface array overflow. Increase NFMAX currently          100
+f04_100_then_ydup say SDUPL: Surface array overflow. Increase NFMAX currently          100
+f05_plain_101 surfaces 101
+f05_plain_101 strips 101
+f06_plain_150 say ** Read error on line  713 ...
+f07_ydup_then_101 surfaces 101
+f07_ydup_then_101 strips 101
+f08_ydup_first_over say SDUPL: Surface array overflow. Increase NFMAX currently          100
+f09_plain_102 say ** Read error on line  713 ...
+f10_ydup50_plain2 say ** Read error on line  463 ...
+f11_101_then_body say ** Read error on line  713 ...
+f12_101_then_eof_line surfaces 101
+f12_101_then_eof_line strips 101
+f13_ydup50_then_ydup say SDUPL: Surface array overflow. Increase NFMAX currently          100
+f14_101_then_comments surfaces 101
+f14_101_then_comments strips 101

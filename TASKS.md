@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T174 CRLF line ends (S)
+1. T174 CRLF line ends, T177 misplaced lines, T178 read errors, T179 end of file after a keyword (S)
 2. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
 3. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
 4. T141 porting-map test, T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
@@ -99,6 +99,9 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T174 | [auto] | S | Windows line ends (CRLF) in `.avl`, `.mass` and coordinate files: a probe shows what the gfortran-built AVL reads from CRLF lines (the `\r` stays in `LINE`); RAVL keeps treating CRLF as a line end and warns once per file where AVL would read the line differently | T160, T051 | Probe on CRLF copies of the RDLINE and file-name inputs; RAVL's lines equal AVL's with the `\r` removed, and the warning appears exactly for the files where they differ | todo |
 | T175 | [auto] | S | Surface `LRANGE` flag exactly as AVL sets it (`ainput.f` lines 321, 669, 753, 835, 937): false once any `NACA`, `AIRFOIL` or `AFILE` line of the surface has a partial x/c range, also when the `AFILE` name then has bad quotes, and when a `BFILE` with a partial range follows (AVL sets the flag of the last surface read) | T172 | A unit test for each of the five lines plus a `.avl` file mixing them, with the flag AVL would set for every surface | done (2026-12-06, `task/T175-lrange`; Surface::full_range (LRANGE) cleared at the keyword line like AVL; 20 scenario files checked against AVL's own CPOM verdict; BFILE's LRANGE(0) write documented) |
 | T176 | [auto] | S | `NACA` designator read exactly as AVL: `READ(LINE,*) IDES` reads the whole 256-character `LINE`, including text after an inline `!` (`2412!x` is a read error in AVL), with gfortran's integer rules (`2412.0`, `+2412`, `24,12`, overflow) | T160, T051 | Probe on 200+ generated designator lines; RAVL's number or error matches AVL's on every line | done (2026-12-06, `task/T176-naca-designator`; Line::full: every READ(LINE,*) line (NACA designator, header, YDUP, SCALE, CDCL, CLAF, ...) now sees the inline comment like AVL; probe naca_line on 260 lines) |
+| T177 | [auto] | S | Misplaced-line warnings exactly as AVL: every `** Misplaced line` branch of `ainput.f` (airfoil keywords with no section, `BFILE`/`BSEC` with no body, `CDCL`, `CLAF`, `CONTROL`, `DESIGN`, flags with no surface, ...) on scenario files run through the reference AVL | T160 | For each scenario file, RAVL warns on exactly the lines AVL's log names, and the rest of the file reads the same (surface and body lists as in AVL's log) | todo |
+| T178 | [auto] | S | Read errors exactly as AVL: a bad value on any `READ(LINE,*)` keyword line makes AVL print `** Read error on line N` and stop loading; scenario files (one per keyword) run through the reference AVL | T176 | For each scenario, RAVL's error names the same line number as AVL's log; files AVL loads, RAVL loads | todo |
+| T179 | [auto] | S | End of file right after a keyword (`NACA`, `AIRFOIL`, `AFILE`, `BFILE`, `SURFACE`, `BODY`, `SECTION`, `CONTROL`, ...): what AVL does there (its `RDLINE` returns `EOF` with a stale `NLINE`), checked with scenario files run through the reference AVL; RAVL's behaviour per keyword documented and tested | T172 | One scenario per keyword with AVL's log committed; RAVL's result (error or the same model as AVL) asserted for each | todo |
 
 ## Phase 2: Geometry and mesh
 

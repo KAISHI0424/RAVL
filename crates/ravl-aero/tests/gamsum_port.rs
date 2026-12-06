@@ -5,7 +5,10 @@
 //! `testdes` and `supra` (T315): `GAM`, `GAM_U`, `GAM_D` and `GAM_G` on every
 //! vortex to 1e-10 of each array's largest value, built from RAVL's own unit
 //! solutions; bd's source and doublet strengths `SRC`, `DBL` on every node
-//! slot bit for bit on Linux (they need no solve). With AVL's own unit
+//! slot bit for bit on Linux (they need no solve); off Linux, where libm
+//! rounds differently, to 1e-12 of the body's largest strength (a
+//! cancellation residue of 1e-14 can differ in every digit; approved by
+//! Kaishi on 2026-12-06, as for body_chain_port). With AVL's own unit
 //! solutions as input, `GAMSUM` itself is bit for bit on Linux.
 
 use ravl_aero::{
@@ -153,17 +156,35 @@ fn circulation_at_a_flight_state_is_avls() {
         let lines = body_lines(&m, beta, v3(r), planes.iysym);
         let s = body_strengths(&lines, &flow);
         let mut slots = vec![None; m.body_nodes.len()];
+        // Each slot's body: AVL's largest SRC or DBL magnitude on it.
+        let mut scale = vec![0.0f64; m.body_nodes.len()];
         for (b, seg) in m.bodies.iter().zip(&s) {
+            let range = b.first_node..b.first_node + seg.len();
+            let peak = d.src[range.clone()].iter().fold(0.0f64, |a, (src, dbl)| {
+                dbl.iter().fold(a.max(src.abs()), |a, x| a.max(x.abs()))
+            });
             for (l, x) in seg.iter().enumerate() {
                 slots[b.first_node + l] = Some(*x);
             }
+            for sc in &mut scale[range] {
+                *sc = peak;
+            }
         }
         assert_eq!(slots.len(), d.src.len(), "{case}: NLNODE");
+        let strength = |what: &str, got: f64, want: f64, peak: f64| {
+            let ok = if cfg!(target_os = "linux") {
+                got.to_bits() == want.to_bits()
+            } else {
+                (got - want).abs() <= 1e-12 * peak
+            };
+            assert!(ok, "{what}: {got:e} vs {want:e} (body peak {peak:e})");
+        };
         for (l, (got, (src, dbl))) in slots.iter().zip(&d.src).enumerate() {
             let x = got.unwrap_or_default();
-            exact(&format!("{case}: SRC({})", l + 1), x.source, *src);
+            let peak = scale[l];
+            strength(&format!("{case}: SRC({})", l + 1), x.source, *src, peak);
             for (k, (g, w)) in x.doublet.iter().zip(dbl).enumerate() {
-                exact(&format!("{case}: DBL({k},{})", l + 1), *g, *w);
+                strength(&format!("{case}: DBL({k},{})", l + 1), *g, *w, peak);
             }
             src_slots += 1;
         }

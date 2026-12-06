@@ -1,0 +1,4 @@
+{
+  "//": "The webview scripts are ES modules (T513); this tells Node so for the unit tests.",
+  "type": "module"
+}

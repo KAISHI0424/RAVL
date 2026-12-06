@@ -172,7 +172,8 @@ mod tests {
     fn parse_avl_reading_drops_at_once() {
         let src = format!(
             "{HEAD}BODY\nA\n4 1\nBFILE\ntwo.dat\nTRANSLATE\n0 0 0\nBFILE\npod.dat\n\
-             BODY\nB\n4 1\nYDUPLICATE\n0\nBFILE\npod.dat\nSURFACE\nW\n4 1\n"
+             BODY\nB\n4 1\nYDUPLICATE\n0\nBFILE\npod.dat\nSURFACE\nW\n4 1\n\
+             SECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\n"
         );
         let mut asked = Vec::new();
         let f = crate::avl::parse_avl_reading(&src, |name| {

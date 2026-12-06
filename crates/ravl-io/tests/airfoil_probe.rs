@@ -193,9 +193,9 @@ fn the_parser_uses_the_points_and_reads_the_next_line_as_a_keyword() {
 
     // 300 points or more: AVL stops, RAVL reads them all and warns.
     let pts = |n: usize| (0..n).map(|i| format!("{i} 0\n")).collect::<String>();
-    let f = parse_avl(&format!("{head}AIRFOIL\n{}", pts(299))).unwrap();
+    let f = parse_avl(&format!("{head}AIRFOIL\n{}SECTION\n0 1 0 1 0\n", pts(299))).unwrap();
     assert!(f.warnings.is_empty(), "{:?}", f.warnings);
-    let f = parse_avl(&format!("{head}AIRFOIL\n{}", pts(300))).unwrap();
+    let f = parse_avl(&format!("{head}AIRFOIL\n{}SECTION\n0 1 0 1 0\n", pts(300))).unwrap();
     assert_eq!(f.warnings.len(), 1);
     assert_eq!(f.warnings[0].line, 11);
     assert_eq!(

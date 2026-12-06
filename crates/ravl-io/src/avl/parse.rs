@@ -203,6 +203,35 @@ fn placement<'a>(
     }
 }
 
+/// AVL stops when it builds a surface with fewer than 2 sections (when the
+/// next `SURFACE`, `BODY`, `EOF` or the end of the file closes it). The
+/// error names the surface's `Nchordwise` line.
+// Ported from AVL 3.52 amake.f: MAKESURF ('*** Need at least 2 sections per surface.', STOP)
+fn check_section_count(
+    surfaces: &[Surface],
+    surface_lines: &[usize],
+    active: Active,
+) -> Result<(), LexError> {
+    let Active::Surface(i) = active else {
+        return Ok(());
+    };
+    let s = &surfaces[i];
+    if s.sections.len() < 2 {
+        return Err(LexError {
+            line: surface_lines[i],
+            column: 1,
+            message: format!(
+                "surface '{}' has {} section{}, AVL needs at least 2; AVL 3.52 prints \
+                 \"*** Need at least 2 sections per surface.\" and stops",
+                s.name,
+                s.sections.len(),
+                if s.sections.len() == 1 { "" } else { "s" }
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// AVL stops when it builds a surface that has no surface-level
 /// `Nspanwise` (none, or 0) and whose sections' `Nspan` (all but the last
 /// section's) add up to more than [`SPAN_VORTEX_LIMIT`]. It builds the
@@ -372,6 +401,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
         };
         match line.keyword().as_str() {
             "EOF " => {
+                check_section_count(&surfaces, &surface_lines, active)?;
                 check_section_spans(&surfaces, &surface_lines, active)?;
                 check_body_duplicate(&bodies, active, line.number)?;
                 active = Active::None;
@@ -390,6 +420,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
                 });
             }
             "SURF" => {
+                check_section_count(&surfaces, &surface_lines, active)?;
                 check_section_spans(&surfaces, &surface_lines, active)?;
                 let name = fortran_name(
                     &lines.next_or("the surface name")?,
@@ -411,6 +442,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
                 active = Active::Surface(surfaces.len() - 1);
             }
             "BODY" => {
+                check_section_count(&surfaces, &surface_lines, active)?;
                 check_section_spans(&surfaces, &surface_lines, active)?;
                 check_body_duplicate(&bodies, active, line.number)?;
                 let name = fortran_name(
@@ -745,6 +777,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
             }),
         }
     }
+    check_section_count(&surfaces, &surface_lines, active)?;
     check_section_spans(&surfaces, &surface_lines, active)?;
     check_body_duplicate(&bodies, active, lines.last_line)?;
     if let Some(w) = crate::warning::non_ascii_warning(src, AVL_LIMITS) {
@@ -994,6 +1027,8 @@ pub fn parse_header(src: &str) -> Result<Header, LexError> {
 
 #[cfg(test)]
 mod tests {
+    /// Two sections, so a surface is complete (AVL needs at least 2).
+    const SECS: &str = "SECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\n";
     use super::*;
 
     const VANILLA_HEAD: &str = "Plane Vanilla\n#Mach\n 0.0\n#IYsym IZsym Zsym\n 0 0 0.0\n\
@@ -1117,7 +1152,8 @@ mod tests {
     const SURF: &str = "T\n0\n0 0 0\n1 1 1\n0 0 0\n\
         SURFACE\nWing\n8 1.0 12 -1.1\nCOMPONENT\n2\nYDUPLICATE\n0.0\n\
         SCALE\n1 1 2\nTRANSLATE\n0.5 0 0.1\nANGLE\n2.0\nNOWAKE\nNOALBE\nNOLOAD\n\
-        SURFACE\nTail\n4, 1.0\nAINC\n-1\nINDEX\n7\n";
+        SECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\n\
+        SURFACE\nTail\n4, 1.0\nAINC\n-1\nINDEX\n7\nSECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\n";
 
     #[test]
     fn parses_surface_keywords() {
@@ -1149,7 +1185,7 @@ mod tests {
 
     #[test]
     fn keywords_match_on_four_letters_any_case() {
-        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nsurf\nW\n4 1\nNowakeplease\nScal\n2 2 2\n";
+        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nsurf\nW\n4 1\nNowakeplease\nScal\n2 2 2\nSECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\n";
         let f = parse_avl(src).unwrap();
         assert!(!f.surfaces[0].wake);
         assert_eq!(f.surfaces[0].scale, [2.0; 3]);
@@ -1157,7 +1193,7 @@ mod tests {
 
     #[test]
     fn misplaced_and_unknown_lines_are_warnings() {
-        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nNOWAKE\nBLAH\nSURFACE\nW\n4 1\n";
+        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nNOWAKE\nBLAH\nSURFACE\nW\n4 1\nSECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\n";
         let f = parse_avl(src).unwrap();
         assert_eq!(f.warnings.len(), 2);
         assert_eq!(f.warnings[0].line, 6);
@@ -1167,7 +1203,7 @@ mod tests {
 
     #[test]
     fn eof_keyword_stops_reading() {
-        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nA\n4 1\nEOF\nSURFACE\nB\n4 1\n";
+        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nA\n4 1\nSECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\nEOF\nSURFACE\nB\n4 1\n";
         assert_eq!(parse_avl(src).unwrap().surfaces.len(), 1);
     }
 
@@ -1183,7 +1219,7 @@ mod tests {
         let src = "T\n0\n1 0 0\n1 1 1\n0 0 0\nSURFACE\nA\n4 1\nYDUP\n0.0\n";
         let e = parse_avl(src).unwrap_err();
         assert_eq!(e.line, 10);
-        assert!(parse_avl(&src.replace("YDUP\n0.0", "YDUP\n1.0")).is_ok());
+        assert!(parse_avl(&format!("{}{SECS}", src.replace("YDUP\n0.0", "YDUP\n1.0"))).is_ok());
     }
 
     #[test]
@@ -1325,7 +1361,7 @@ mod tests {
 
     #[test]
     fn airfoil_before_any_section_is_misplaced() {
-        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n4 1\nNACA\n0012\n";
+        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n4 1\nNACA\n0012\nSECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\n";
         let f = parse_avl(src).unwrap();
         assert!(f.warnings[0].message.contains("misplaced"));
     }
@@ -1373,7 +1409,7 @@ mod tests {
         let surf = format!(
             "{HEAD}SURFACE\nW\n4 1\nCOMPONENT\n+3\nYDUPLICATE\n2*0.5\nSCALE\n1,2,3 ! s\n\
              TRANSLATE\n3*0.25\nANGLE\n-2.5d0\nCDCL\n-0.5 0.02 2*0.01 1.2 0.03\n\
-             SECTION\n0 0 0 1 0\nNACA\n0012\nCLAF\n1.1\n"
+             SECTION\n0 0 0 1 0\nNACA\n0012\nCLAF\n1.1\nSECTION\n0 1 0 1 0\n"
         );
         let f = parse_avl(&surf).unwrap();
         let w = &f.surfaces[0];
@@ -1510,7 +1546,7 @@ mod tests {
 
     const BODY: &str = "T\n0\n0 0 0\n1 1 1\n0 0 0\n\
         BODY\nFuse pod\n12 1.0\nTRANSLATE\n-1 0 0.1\nSCALE\n1 1 2\nBFILE\nfuseBD.dat\n\
-        SURFACE\nWing\n4 1\nSECTION\n0 0 0 1 0\n\
+        SURFACE\nWing\n4 1\nSECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\n\
         BODY\nNacelle\n8, -1.0\nYDUPLICATE\n0\nTRANSLATE\n0 2 0\nBFILE 0 0.9\n\"my body.dat\"\n\
         BSEC\n0 0 0 0.5\nBSEC\n1 0 0 0.4 0.3\nANGLE\n3\n";
 
@@ -1535,7 +1571,7 @@ mod tests {
         assert_eq!(n.sections[1].rad_z, 0.3);
         assert_eq!(n.angle_deg, 3.0);
         // The surface between the bodies keeps its own keywords.
-        assert_eq!(f.surfaces[0].sections.len(), 1);
+        assert_eq!(f.surfaces[0].sections.len(), 2);
         assert_eq!(f.surfaces[0].translate, [0.0; 3]);
         assert!(f.warnings.is_empty(), "{:?}", f.warnings);
     }
@@ -1561,7 +1597,7 @@ mod tests {
         let next = format!("{src}BODY\nC\n10 1\n");
         assert!(parse_avl(&next).is_err());
         // Closed by a SURFACE instead: AVL does not check (kept as in AVL).
-        let surf = format!("{src}SURFACE\nW\n4 1\n");
+        let surf = format!("{src}SURFACE\nW\n4 1\n{SECS}");
         assert!(parse_avl(&surf).is_ok());
     }
 
@@ -1605,7 +1641,7 @@ mod tests {
         ] {
             let src = format!(
                 "{}\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\n{}\n8 1.0 12 1.0\nSECTION\n0 0 0 1 0\n\
-                 CONTROL\n{} 1 0.5 0 1 0 1\nDESIGN\n{} 1\nBODY\n{}\n10 1.0\n",
+                 CONTROL\n{} 1 0.5 0 1 0 1\nDESIGN\n{} 1\nSECTION\n0 1 0 1 0\nBODY\n{}\n10 1.0\n",
                 name(title_len),
                 name(surf_len),
                 name(var_len),
@@ -1635,7 +1671,7 @@ mod tests {
             cut(7, "the surface name", 40, surf_len);
             cut(12, "the control name", 16, var_len);
             cut(14, "the design variable name", 16, var_len);
-            cut(16, "the body name", 40, body_len);
+            cut(18, "the body name", 40, body_len);
             assert_eq!(
                 f.warnings, want,
                 "{title_len} {surf_len} {body_len} {var_len}"
@@ -1647,13 +1683,13 @@ mod tests {
     fn blanks_past_the_length_are_not_text_lost() {
         // 40 characters, then blanks before an inline comment: nothing is lost.
         let wing = "W".repeat(40);
-        let src = format!("T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\n{wing}    ! comment\n8 1.0\n");
+        let src = format!("T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\n{wing}    ! comment\n8 1.0\n{SECS}");
         let f = parse_avl(&src).unwrap();
         assert_eq!(f.surfaces[0].name, wing);
         assert!(f.warnings.is_empty(), "{:?}", f.warnings);
         // A blank inside the kept part stays; trailing blanks of the cut go.
         let src = format!(
-            "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\n{} {}x\n8 1.0\n",
+            "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\n{} {}x\n8 1.0\n{SECS}",
             "a".repeat(38),
             " ".repeat(5)
         );
@@ -1665,7 +1701,7 @@ mod tests {
     /// T168: one warning, at the first non-ASCII line, in line order.
     #[test]
     fn non_ascii_text_gives_one_warning_at_its_first_line() {
-        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nAile \u{e9}\n8 1.0\nFOO\n# \u{221e}\n";
+        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nAile \u{e9}\n8 1.0\nFOO\n# \u{221e}\nSECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\n";
         let f = parse_avl(src).unwrap();
         let w: Vec<_> = f
             .warnings

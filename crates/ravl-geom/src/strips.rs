@@ -335,6 +335,38 @@ pub fn surface_vortices(surface: &Surface) -> Result<Vec<Vec<Vortex>>, SpanSpaci
         .collect())
 }
 
+/// The vortices of a surface's `YDUPLICATE` image in the plane `y = y_dup`
+/// (as written), one list per strip in the order of `vortices` (the image
+/// strips of [`image_strips`] in the same order). Each image element's bound
+/// leg runs the other way (its first end is the mirrored second end), so the
+/// image keeps the same sense of positive circulation; the middle and the
+/// control point are mirrored; `DXV` and `CHORDV` stay. The camber slopes
+/// `SLOPEC` and `SLOPEV` are copied unchanged ([`surface_camber_slopes`]).
+///
+/// AVL's SDUPL does not set an image's source point `RS` (nor does AVL ever
+/// read `RS`), so it stays at the zero AVL's arrays start with: `rs` is
+/// zero here, as AVL prints it.
+// Ported from AVL 3.52 amake.f: SDUPL (lines 841-860: image RV1, RV2, RV, RC, DXV, CHORDV, SLOPEC, SLOPEV)
+pub fn image_vortices(vortices: &[Vec<Vortex>], y_dup: f64) -> Vec<Vec<Vortex>> {
+    use crate::vec::mirror_y;
+    vortices
+        .iter()
+        .map(|vs| {
+            vs.iter()
+                .map(|v| Vortex {
+                    rv1: mirror_y(v.rv2, y_dup),
+                    rv2: mirror_y(v.rv1, y_dup),
+                    rv: mirror_y(v.rv, y_dup),
+                    rc: mirror_y(v.rc, y_dup),
+                    rs: Vec3::ZERO,
+                    dxv: v.dxv,
+                    chordv: v.chordv,
+                })
+                .collect()
+        })
+        .collect()
+}
+
 /// The camber slopes at every vortex of `surface`, one list per strip in the
 /// order of [`surface_vortices`]: `[SLOPEC, SLOPEV]`, the blended section
 /// slopes ([`crate::section::blended_slope`]) at the element's control point

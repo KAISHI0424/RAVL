@@ -18,7 +18,9 @@
 //! 11 `afile` scenario files for sections read from airfoil files.
 
 use ravl_geom::section::section_shape;
-use ravl_geom::strips::{surface_camber_slopes, surface_strip_polars, surface_vortices};
+use ravl_geom::strips::{
+    image_vortices, surface_camber_slopes, surface_strip_polars, surface_vortices,
+};
 use ravl_io::avl::parse_avl_in;
 use ravl_testdata::{probe_text, workspace_root};
 
@@ -279,10 +281,107 @@ fn every_sample_camber_slope_matches_avl() {
     assert!(afile > 100, "{afile}");
 }
 
+/// T252: every `YDUPLICATE` image vortex AVL prints (`IMAGS = -1`, built by
+/// SDUPL right after its surface) equals `image_vortices` of RAVL's
+/// vortices of that surface, with the camber slopes copied: bit for bit on
+/// Linux, 1e-10 of the surface's size elsewhere. AVL leaves every image
+/// source point `RS` at zero.
+#[test]
+fn every_image_vortex_matches_avl() {
+    let (_, runs) = runs();
+    let (mut images, mut compared, mut sloped) = (0usize, 0usize, 0usize);
+    for r in &runs {
+        let dir = match r.label.as_str() {
+            "runs" => workspace_root().join("reference/avl-3.52/runs"),
+            l => workspace_root().join("tests/data/avl-quirks").join(l),
+        };
+        let src = std::fs::read_to_string(dir.join(&r.name))
+            .unwrap()
+            .replace("\r\n", "\n");
+        let file = parse_avl_in(&src, &dir).unwrap();
+        let mut real = file.surfaces.iter();
+        let mut last = None;
+        for avl in &r.surfs {
+            if avl.imags == 1 {
+                let s = real.next().unwrap();
+                let shapes: Vec<_> = s
+                    .sections
+                    .iter()
+                    .map(|sec| section_shape(sec, &dir).unwrap())
+                    .collect();
+                last = Some((
+                    surface_vortices(s).unwrap(),
+                    surface_camber_slopes(s, &shapes).unwrap(),
+                    s.y_duplicate,
+                ));
+                continue;
+            }
+            assert_eq!(avl.imags, -1);
+            let what = format!("{} image {}", r.name, avl.name);
+            let (vort, slopes, ydup) = last.take().expect("an image follows its surface");
+            let got = image_vortices(&vort, ydup.expect("the surface has YDUPLICATE"));
+            assert_eq!(got.len(), avl.nj, "{what}");
+            let size = r
+                .vortices
+                .range(avl.ifrst..avl.ifrst + avl.nj * avl.nk)
+                .flat_map(|(_, v)| v[..15].iter())
+                .fold(1e-300f64, |m, x| m.max(x.abs()));
+            for (k, (vs, sl)) in got.iter().zip(&slopes).enumerate() {
+                let j = avl.jfrst + k;
+                if let Some(&(ijfrst, nvstrp)) = r.strips.get(&j) {
+                    assert_eq!(nvstrp, vs.len(), "{what}: strip {j}");
+                    assert_eq!(ijfrst, avl.ifrst + k * avl.nk, "{what}: strip {j}");
+                }
+                for (iv, (v, s)) in vs.iter().zip(sl).enumerate() {
+                    let Some(w) = r.vortices.get(&(avl.ifrst + k * avl.nk + iv)) else {
+                        continue;
+                    };
+                    assert_eq!(&w[12..15], &[0.0; 3], "{what}: AVL's image RS");
+                    let g = [
+                        v.rv1.x, v.rv1.y, v.rv1.z, v.rv2.x, v.rv2.y, v.rv2.z, v.rv.x, v.rv.y,
+                        v.rv.z, v.rc.x, v.rc.y, v.rc.z, v.rs.x, v.rs.y, v.rs.z, v.dxv, v.chordv,
+                        s[0], s[1],
+                    ];
+                    for (n, (a, b)) in g.iter().zip(w).enumerate() {
+                        let tol = if n < 17 {
+                            1e-10 * size
+                        } else {
+                            1e-10 * (1.0 + b.abs())
+                        };
+                        assert!(
+                            same(*a, *b, tol),
+                            "{what}: strip {j} vortex {} {} {a:e} vs AVL {b:e}",
+                            iv + 1,
+                            [&NAMES[..], &["SLOPEC", "SLOPEV"]].concat()[n]
+                        );
+                        compared += 1;
+                    }
+                    sloped += usize::from(s[0] != 0.0);
+                }
+            }
+            images += 1;
+        }
+    }
+    let printed: usize = runs
+        .iter()
+        .map(|r| {
+            r.surfs
+                .iter()
+                .filter(|s| s.imags == -1)
+                .map(|s| r.vortices.range(s.ifrst..s.ifrst + s.nj * s.nk).count())
+                .sum::<usize>()
+        })
+        .sum();
+    assert_eq!(compared, printed * 19);
+    assert!(images > 40, "{images}");
+    assert!(printed > 800, "{printed}");
+    assert!(sloped > 300, "{sloped}");
+}
+
 mod props {
     use proptest::prelude::*;
     use ravl_geom::Vec3;
-    use ravl_geom::strips::{Strip, strip_vortices};
+    use ravl_geom::strips::{Strip, image_vortices, strip_vortices};
 
     fn strip(le1: Vec3, le2: Vec3, le: Vec3, c: (f64, f64, f64)) -> Strip {
         Strip {
@@ -339,6 +438,35 @@ mod props {
             if !v.is_empty() {
                 let sum: f64 = v.iter().map(|e| e.dxv).sum();
                 prop_assert!((sum - c).abs() <= 1e-12 * c, "{} vs {}", sum, c);
+            }
+        }
+
+        /// Imaging twice in the same plane gives the vortices back (y to
+        /// rounding), except
+        /// the source points, which AVL's image never sets; an image keeps
+        /// the element lengths and chords and puts every point at the
+        /// mirrored y.
+        #[test]
+        fn imaging_twice_is_identity(
+            le1 in v3(), le2 in v3(), le in v3(),
+            c in 0.01f64..5.0, n in 1i32..20, ydup in -10i32..10,
+        ) {
+            let ydup = f64::from(ydup) / 4.0;
+            let s = strip(le1, le2, le, (c, c, c));
+            let v = vec![strip_vortices(&s, n, 1.0, 1.0)];
+            let once = image_vortices(&v, ydup);
+            let twice = image_vortices(&once, ydup);
+            for ((a, b), o) in v[0].iter().zip(&twice[0]).zip(&once[0]) {
+                // x and z exactly; y up to the rounding of -(-y + 2d) + 2d.
+                for (p, q) in [(a.rv1, b.rv1), (a.rv2, b.rv2), (a.rv, b.rv), (a.rc, b.rc)] {
+                    prop_assert_eq!((p.x, p.z), (q.x, q.z));
+                    let tol = 4.0 * f64::EPSILON * (p.y.abs() + 4.0 * ydup.abs());
+                    prop_assert!((p.y - q.y).abs() <= tol, "{} vs {}", p.y, q.y);
+                }
+                prop_assert_eq!((a.dxv, a.chordv), (o.dxv, o.chordv));
+                prop_assert_eq!(o.rs, ravl_geom::Vec3::ZERO);
+                prop_assert_eq!(o.rv1.y, 2.0 * ydup - a.rv2.y);
+                prop_assert_eq!((o.rv1.x, o.rv1.z), (a.rv2.x, a.rv2.z));
             }
         }
     }

@@ -29,7 +29,7 @@ How to use this list:
 
 | ID | Tag | Task | Deps | Check | Status |
 |---|---|---|---|---|---|
-| T014 | [auto] | Line tokenizer: `!`/`#` comments, blank lines, 4-letter keyword matching, number parsing with line/column errors | T003 | Unit tests for each rule | todo |
+| T014 | [auto] | Line tokenizer: `!`/`#` comments, blank lines, 4-letter keyword matching, number parsing with line/column errors | T003 | Unit tests for each rule | done (2026-12-06, `task/T014-tokenizer`) |
 | T015 | [auto] | Data model for the `.avl` header (title, Mach, symmetry flags, Sref/Cref/Bref, Xref/Yref/Zref, optional CDp) | T014 | Unit tests | todo |
 | T016 | [auto] | Parse the `.avl` header | T015 | Parses the header of `vanilla.avl` and `b737.avl` | todo |
 | T017 | [auto] | Data model + parser for `SURFACE` and its keywords (Nchord, Cspace, Nspan, Sspace, COMPONENT, YDUPLICATE, SCALE, TRANSLATE, ANGLE, NOWAKE, NOALBE, NOLOAD) | T016 | Unit tests per keyword | todo |

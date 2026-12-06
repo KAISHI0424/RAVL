@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc eb8e77e09cd2128a8b7fdff9c0af8b88e6de7c339b3da2b7ddb96362d9f41c3b # shrinks to a = SectionInput { le: [0.0, 13.592977191969208, 43.66768022673519], chord: 0.0, ainc: 0.0 }, b = SectionInput { le: [0.0, -14.006159558549877, 24.949597361575883], chord: 0.0, ainc: 0.0 }, sx = 0.0, tx = 0.0, ang = 0.0, s = 7.762706619591278, neg = false, ty = 0.0, tz = 0.0

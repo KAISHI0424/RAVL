@@ -206,7 +206,7 @@ const NAMES: [&str; 8] = [
 #[test]
 fn every_strip_axis_matches_avl() {
     let (tried, runs) = runs();
-    assert_eq!((tried, runs.len()), (146, 133));
+    assert_eq!((tried, runs.len()), (147, 134));
     let (mut compared, mut images, mut nan) = (0, 0, 0);
     for r in &runs {
         let vort = all_vortices(r);
@@ -379,7 +379,7 @@ fn every_surface_area_matches_avl() {
             surfaces += 1;
         }
     }
-    assert_eq!(surfaces, 268 + 23 + 10 + 9);
+    assert_eq!(surfaces, 268 + 23 + 10 + 9 + 2);
     assert!(images > 80, "{images}");
     // A surface without strips (Nspan 0): AVL sets CAVESURF to 0, not 0/0.
     assert_eq!(zero_width, 1);
@@ -435,7 +435,7 @@ fn every_surface_flag_matches_avl() {
     }
     let printed: usize = runs.iter().map(|r| r.vflags.len()).sum();
     assert_eq!(vortices, printed);
-    assert_eq!(surfaces, 310);
+    assert_eq!(surfaces, 312);
     // Components that are not the surface's own number (images, COMPONENT,
     // and surfaces after an image), and surfaces with each flag off.
     assert!(custom > 50, "{custom}");
@@ -657,7 +657,7 @@ fn every_design_sensitivity_matches_avl() {
     let printed: usize = runs.iter().map(|r| r.gderivs.len()).sum();
     assert_eq!(nonzero, printed);
     assert_eq!(strips, runs.iter().map(|r| r.ainc_g.len()).sum::<usize>());
-    assert_eq!(files, 20);
+    assert_eq!(files, 21);
     assert!(nonzero > 400, "{nonzero}");
     assert!(images > 50, "{images}");
     assert!(zero > 20, "{zero}");

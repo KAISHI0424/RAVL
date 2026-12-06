@@ -238,9 +238,9 @@ fn every_sample_and_scenario_file_matches_the_text_output() {
             refused += 1;
         }
     }
-    // The 582 scenario files of `check.rs` and the 55 samples.
-    assert_eq!(files.len(), 637);
-    assert_eq!((loaded, refused), (381 + 55, 201));
+    // The 589 scenario files of `check.rs` and the 55 samples.
+    assert_eq!(files.len(), 644);
+    assert_eq!((loaded, refused), (387 + 55, 202));
     // Summary counts past AVL's I4 field, checked as over 9999.
     assert_eq!(WIDE.load(std::sync::atomic::Ordering::Relaxed), 2);
 }
@@ -314,10 +314,10 @@ fn exact_json_on_samples_and_scenarios() {
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(v["latin1"], false);
     let w = v["warnings"].as_array().unwrap();
-    // The cut name, the non-ASCII note (same line, in that order) and the
-    // body without a shape file.
+    // The cut name and the body without a shape file (no non-ASCII
+    // warning since T278).
     let lines: Vec<u64> = w.iter().map(|w| w["line"].as_u64().unwrap()).collect();
-    assert_eq!(lines, [11, 11, 19]);
+    assert_eq!(lines, [11, 19]);
     assert!(
         w[0]["message"]
             .as_str()
@@ -326,12 +326,6 @@ fn exact_json_on_samples_and_scenarios() {
     );
     assert!(
         w[1]["message"]
-            .as_str()
-            .unwrap()
-            .starts_with("non-ASCII text")
-    );
-    assert!(
-        w[2]["message"]
             .as_str()
             .unwrap()
             .starts_with("body 'Pod' has no usable BFILE")

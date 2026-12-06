@@ -21,8 +21,7 @@ use std::collections::BTreeMap;
 
 use ravl_geom::input::{control_counts, control_numbers, control_slots};
 use ravl_geom::strips::{StripControl, StripControls, image_controls, surface_controls};
-use ravl_io::avl::parse_avl_in;
-use ravl_testdata::{probe_text, workspace_root};
+use ravl_testdata::{probes_dir, workspace_root};
 
 struct Surf {
     imags: i32,
@@ -49,12 +48,26 @@ struct FileRun {
     dcontrol: BTreeMap<usize, Vec<f64>>,
 }
 
+/// A file as AVL reads it: its bytes, as UTF-8 or else Latin-1.
+fn read_file(dir: &std::path::Path, name: &str) -> ravl_io::avl::AvlFile {
+    let bytes = std::fs::read(dir.join(name)).unwrap();
+    ravl_io::avl::parse_avl_bytes_in_checking(&bytes, dir, |_| Ok(()))
+        .unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
 fn num(s: &str) -> f64 {
     s.parse().unwrap_or_else(|_| panic!("bad number {s}"))
 }
 
 fn runs() -> (usize, Vec<FileRun>) {
-    let text = probe_text("control_input").unwrap();
+    // AVL prints names as the file's bytes: a Latin-1 file's names are not
+    // UTF-8 (utf8-lines/w07), so each line is read as UTF-8 or else Latin-1.
+    let probe = "control_input";
+    let bytes = std::fs::read(probes_dir().join(format!("{probe}.txt"))).unwrap();
+    let text: String = bytes
+        .split_inclusive(|&b| b == b'\n')
+        .map(|l| ravl_io::text::decode(l).text.into_owned())
+        .collect();
     let mut tried = 0;
     let mut out: Vec<FileRun> = Vec::new();
     for line in text.lines() {
@@ -163,10 +176,7 @@ fn compare(runs: &[FileRun]) -> Seen {
     let mut seen = Seen::default();
     for r in runs {
         let dir = dir_of(&r.label);
-        let src = std::fs::read_to_string(dir.join(&r.name))
-            .unwrap()
-            .replace("\r\n", "\n");
-        let file = parse_avl_in(&src, &dir).unwrap_or_else(|e| panic!("{}: {e}", r.name));
+        let file = read_file(&dir, &r.name);
         // AVL's control names and count.
         assert_eq!(file.control_names(), r.names, "{}", r.name);
         assert_eq!(r.names.len(), r.ncontrol, "{}", r.name);
@@ -281,7 +291,7 @@ fn compare(runs: &[FileRun]) -> Seen {
 #[test]
 fn every_sample_control_matches_avl() {
     let (tried, runs) = runs();
-    assert_eq!((tried, runs.len()), (65, 65));
+    assert_eq!((tried, runs.len()), (68, 68));
     let seen = compare(&runs);
     // Every printed strip and vortex of a surface from a file is compared.
     let (printed_h, printed_d): (usize, usize) = runs
@@ -326,10 +336,7 @@ fn every_image_control_matches_avl() {
         (0, 0, 0, 0, 0, 0);
     for r in &runs {
         let dir = dir_of(&r.label);
-        let src = std::fs::read_to_string(dir.join(&r.name))
-            .unwrap()
-            .replace("\r\n", "\n");
-        let file = parse_avl_in(&src, &dir).unwrap();
+        let file = read_file(&dir, &r.name);
         let numbers = control_slots(&file);
         let counts = control_counts(&file);
         let mut real = file.surfaces.iter().zip(&numbers).zip(&counts);

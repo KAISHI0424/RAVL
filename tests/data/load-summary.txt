@@ -4575,3 +4575,64 @@
 
     0 Control variables
     2 Design parameters
+== utf8-lines/w01_xhinge_past_byte_120.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+    1 Control variables
+    0 Design parameters
+== utf8-lines/w02_sgndup_past_byte_120.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+    1 Control variables
+    0 Design parameters
+== utf8-lines/w03_weight_past_byte_120.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+    0 Control variables
+    1 Design parameters
+== utf8-lines/w04_split_in_number.avl
+== utf8-lines/w05_quote_past_byte_256.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+    0 Control variables
+    0 Design parameters
+== utf8-lines/w06_split_at_byte_256_comment.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+    0 Control variables
+    0 Design parameters
+== utf8-lines/w07_latin1_xhinge_inside.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+    1 Control variables
+    0 Design parameters

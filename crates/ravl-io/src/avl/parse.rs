@@ -1,6 +1,6 @@
 //! Parser for `.avl` files.
 
-use crate::lexer::{LexError, Line, significant_lines};
+use crate::lexer::{LexError, Line};
 use crate::userio::{Item, ReadError, read_items};
 
 use super::model::{fortran_count, range_is_full};
@@ -21,8 +21,14 @@ pub(crate) struct Lines<'a> {
 
 impl<'a> Lines<'a> {
     pub(crate) fn new(src: &'a str) -> Self {
+        Self::new_in(src, true)
+    }
+
+    /// The lines of `src` read as UTF-8 (`latin1` false) or Latin-1, cut at
+    /// AVL's byte positions ([`crate::lexer::significant_lines_in`]).
+    pub(crate) fn new_in(src: &'a str, latin1: bool) -> Self {
         Lines {
-            lines: significant_lines(src).collect(),
+            lines: crate::lexer::significant_lines_in(src, latin1).collect(),
             pos: 0,
             last_line: crate::lexer::records(src).count().max(1),
         }
@@ -680,7 +686,7 @@ fn parse(
     mut on_shape: Option<ShapeCheck<'_>>,
     latin1: bool,
 ) -> Result<AvlFile, LexError> {
-    let mut lines = Lines::new(src);
+    let mut lines = Lines::new_in(src, latin1);
     let mut warnings = Vec::new();
     let mut header = header(&mut lines, latin1, &mut warnings)?;
     let mut surfaces: Vec<Surface> = Vec::new();
@@ -1139,9 +1145,12 @@ fn parse(
     close_surface(&mut surfaces, active, None, &mut on_close)?;
     check_body_duplicate(&bodies, active, lines.last_line)?;
     close_body(&bodies, active, lines.last_line, &mut warnings)?;
-    // Latin-1 text has one character per byte, so its columns are AVL's.
-    if let Some(w) = crate::warning::non_ascii_warning(src, AVL_LIMITS).filter(|_| !latin1) {
-        crate::warning::insert_in_line_order(&mut warnings, w);
+    // Lines cut inside a UTF-8 character at AVL's 256 bytes (Latin-1 text
+    // has one byte per character and is never split).
+    if !latin1 {
+        for w in crate::lexer::split_line_warnings(src) {
+            crate::warning::insert_in_line_order(&mut warnings, w);
+        }
     }
     for sf in &surfaces {
         for w in surface_limit_warnings(sf, sf.line) {
@@ -1190,10 +1199,6 @@ fn airfoil_range(line: &Line<'_>) -> Option<[f64; 2]> {
         _ => None,
     }
 }
-
-/// The column limits of an `.avl` file, for the non-ASCII warning.
-/// (The title and names are cut by bytes, as AVL cuts them: [`keep_fortran`].)
-const AVL_LIMITS: &str = "256 for lines, 128 and 120 for numbers";
 
 /// Most source-line nodes AVL gives one body (`KLMAX` in `MAKEBODY`).
 pub const BODY_NODE_LIMIT: i32 = 101;
@@ -1390,13 +1395,12 @@ fn name_and_numbers(
     warnings: &mut Vec<Warning>,
 ) -> Result<(String, Vec<u8>, Vec<f64>), LexError> {
     let end = line.text.find(' ').unwrap_or(line.text.len());
-    // AVL reads the numbers from LINE(NNAME+1:120) only.
-    let stop = line
-        .text
-        .char_indices()
-        .nth(NUMBERS_END)
-        .map_or(line.text.len(), |(b, _)| b)
-        .max(end);
+    // AVL reads the numbers from LINE(NNAME+1:120) only, counting bytes. A
+    // character the cut splits is kept whole: before any '!' (which ends
+    // `text`) it is in a number field, so AVL's GETFLT fails on its first
+    // bytes and RAVL's on the whole character.
+    let (cut, split) = crate::lexer::avl_cut(line.text, NUMBERS_END, latin1);
+    let stop = split.map_or(cut, |(c, _, _)| cut + c.len_utf8()).max(end);
     let rest = Line {
         number: line.number,
         text: &line.text[end..stop],
@@ -2114,9 +2118,10 @@ mod tests {
         assert_eq!(f.warnings.len(), 1);
     }
 
-    /// T168: one warning, at the first non-ASCII line, in line order.
+    /// T278: non-ASCII text gets no warning any more (T168's), since lines
+    /// and number columns are cut at AVL's bytes.
     #[test]
-    fn non_ascii_text_gives_one_warning_at_its_first_line() {
+    fn non_ascii_text_gives_no_warning() {
         let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nAile \u{e9}\n8 1.0\nFOO\n# \u{221e}\nSECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\n";
         let f = parse_avl(src).unwrap();
         let w: Vec<_> = f
@@ -2124,18 +2129,7 @@ mod tests {
             .iter()
             .map(|w| (w.line, w.message.as_str()))
             .collect();
-        assert_eq!(
-            w,
-            [
-                (
-                    7,
-                    "non-ASCII text: AVL counts bytes where RAVL counts characters, so its column \
-                     limits (256 for lines, 128 and 120 for numbers) can cut lines differently \
-                     from here on"
-                ),
-                (9, "line ignored: FOO"),
-            ]
-        );
+        assert_eq!(w, [(9, "line ignored: FOO")]);
         assert_eq!(f.surfaces[0].name, "Aile \u{e9}");
     }
 }

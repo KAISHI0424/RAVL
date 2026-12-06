@@ -21,7 +21,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `VVOR` | subroutine | 22 | | todo |  |
+| `VVOR` | subroutine | 22 | `ravl_aero::influence::vvor` | ported | Bit-identical to the probe on 33 lattices; returns the matrix row-major (point, vortex) |
 | `VSRD` | subroutine | 195 | | todo |  |
 | `SRDSET` | subroutine | 371 | | todo |  |
 | `CROSS` | subroutine | 492 | `ravl_geom::Vec3::cross` (glam) | replace | bit-identical to the Fortran (probe `cross_dot`) |

@@ -113,7 +113,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | ID | Tag | Size | Task | Deps | Check | Status |
 |---|---|---|---|---|---|---|
 | T045 | [auto] | M | Biot-Savart segment velocity with vortex core and Prandtl-Glauert scaling (`aic.f` VORVELC) | T031, T072 | Analytic limits (infinite line, symmetry) + Fortran values | done (2026-12-06, `task/T045-vorvelc`; `ravl_aero::vorvelc`; bit-identical on all 111 probe rows) |
-| T046 | [auto] | S | Single horseshoe influence (VVOR) | T045, T072 | Tests vs Fortran values | todo |
+| T046 | [auto] | S | Single horseshoe influence (VVOR) | T045, T072 | Tests vs Fortran values | done (2026-12-06, `task/T046-vvor`; `ravl_aero::vvor`; bit-identical on all 33 probe lattices) |
 | T047 | [auto] | S | Benchmark harness (`criterion`) for the kernels | T046 | `cargo bench` runs | todo |
 | T071 | [auto] | S | Freestream velocity and its alpha/beta derivatives (`aero.f` VINFAB) | T031, T051 | Probe values match to 1e-14; derivatives checked by finite differences | done (2026-12-06, `task/T071-vinfab`; `ravl_aero::vinfab`; 229 probe rows) |
 | T072 | [auto] | S | Vortex-kernel probe data: VORVELC and VVOR outputs for 50+ random and edge-case segments (points on the segment, in the core, far away, Mach 0 and 0.8) | T051 | Probe files committed | done (2026-12-06, `task/T072-vortex-probes`; `vorvelc` (111 calls) and `vvor` (33 lattices) probes) |

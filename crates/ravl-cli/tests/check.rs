@@ -465,8 +465,11 @@ fn shape_messages_print_like_this() {
              s18_mixed.avl:22: warning: body shape: {lefind}\n\
              s18_mixed.avl:22: warning: body 'Fuse' has zero volume as AVL builds it (length \
              1): its shape has no thickness, so AVL 3.52 gives it no forces\n\
-             s18_mixed.avl:29: warning: airfoil: {sinvrt}\n{}\
-             s18_mixed.avl: loaded, 2 surfaces and 1 body (images included), 5 warnings\n",
+             s18_mixed.avl:29: warning: airfoil: {sinvrt}\n\
+             s18_mixed.avl:31: warning: surface 'Tail' section 2: AVL 3.52 reads this \
+             section's outline with section 1's 50 points, so its thickness nodes use points \
+             3-50 left over from an earlier surface's section 2; RAVL does the same\n{}\
+             s18_mixed.avl: loaded, 2 surfaces and 1 body (images included), 6 warnings\n",
             avl_summary("shape-warn/s18_mixed.avl")
         )
     );

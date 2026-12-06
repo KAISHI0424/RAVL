@@ -234,3 +234,84 @@ fn every_thickness_node_matches_avl() {
     // Zero-width strips give NaN nodes in AVL and here.
     assert!(nan > 0, "{nan}");
 }
+
+/// T277: `thickness_leftover_warnings` warns on exactly the sections whose
+/// thickness nodes differ from what fresh (zeroed) section slots would give,
+/// on every file of probe `cpoml_input` (whose nodes match AVL's above), on
+/// the section's `SECTION` line, with the exact text.
+#[test]
+fn leftover_warnings_mark_exactly_the_changed_intervals() {
+    let (_, runs) = runs();
+    let (mut warned, mut files) = (0, Vec::new());
+    for r in &runs {
+        let dir = dir_of(&r.label);
+        let src = std::fs::read_to_string(dir.join(&r.name))
+            .unwrap()
+            .replace("\r\n", "\n");
+        let file = parse_avl_in(&src, &dir).unwrap();
+        let all_shapes: Vec<Vec<_>> = file
+            .surfaces
+            .iter()
+            .map(|s| {
+                s.sections
+                    .iter()
+                    .map(|sec| section_shape(sec, &dir).unwrap())
+                    .collect()
+            })
+            .collect();
+        let slots = outline_slots(&all_shapes);
+        let mut changed = std::collections::BTreeSet::new();
+        for ((s, shapes), slot) in file.surfaces.iter().zip(&all_shapes).zip(&slots) {
+            let fresh = outline_slots(std::slice::from_ref(shapes));
+            let strips = ravl_geom::strips::surface_strips(s).unwrap();
+            let a = surface_thickness_nodes(s, shapes, slot).unwrap();
+            let b = surface_thickness_nodes(s, shapes, &fresh[0]).unwrap();
+            for ((st, x), y) in strips.iter().zip(&a).zip(&b) {
+                let differ = x.iter().zip(y).any(|(p, q)| {
+                    p.z2.iter()
+                        .zip(&q.z2)
+                        .any(|(u, v)| u.to_bits() != v.to_bits())
+                });
+                if differ {
+                    changed.insert(s.sections[st.section + 1].line);
+                }
+                // The first edge never reads leftovers.
+                assert!(
+                    x.iter()
+                        .zip(y)
+                        .all(|(p, q)| p.z1 == q.z1 || p.z1[0].is_nan())
+                );
+            }
+        }
+        let w = ravl_geom::input::thickness_leftover_warnings(&file, &dir);
+        let lines: std::collections::BTreeSet<usize> = w.iter().map(|w| w.line).collect();
+        assert_eq!(lines, changed, "{}", r.name);
+        assert_eq!(lines.len(), w.len(), "{}", r.name);
+        warned += w.len();
+        if !w.is_empty() {
+            files.push(r.name.clone());
+        }
+        if r.name == "t07_leftover_naca.avl" {
+            assert_eq!(w.len(), 1);
+            assert_eq!(w[0].line, 25);
+            assert_eq!(
+                w[0].message,
+                "surface 'Tail' section 2: AVL 3.52 reads this section's outline with section \
+                 1's 50 points, so its thickness nodes use points 3-50 left over from an \
+                 earlier surface's section 2; RAVL does the same"
+            );
+        }
+    }
+    files.sort();
+    assert_eq!(
+        files,
+        [
+            "d81.avl",
+            "d81t.avl",
+            "t07_leftover_naca.avl",
+            "t08_leftover_three.avl",
+            "t09_leftover_ydup.avl"
+        ]
+    );
+    assert_eq!(warned, 5);
+}

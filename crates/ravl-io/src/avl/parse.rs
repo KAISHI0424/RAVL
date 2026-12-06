@@ -559,17 +559,38 @@ fn fortran_name(line: &Line<'_>, len: usize, what: &str, warnings: &mut Vec<Warn
     keep_fortran(line.text, len, what, line.number, warnings)
 }
 
-/// A file name, optionally in double quotes (so it may contain blanks).
-/// `None` for an empty or unclosed quoted name.
-fn file_name(text: &str) -> Option<String> {
-    match text.find('"') {
+/// The file name AVL takes from the line after an `AFILE` or `BFILE`
+/// keyword, given that line's text `LINE(1:NLINE)` (see
+/// [`significant_lines`](crate::lexer::significant_lines)):
+///
+/// - with a double quote on the line, the text between the first quote and
+///   the next one (anything before or after the quotes is ignored);
+/// - without one, the whole text;
+///
+/// then `STRIP`ped of leading and trailing blanks (tabs are kept). The name
+/// may be empty (`"  "`). `None` when AVL reports "Bad quotes in file name"
+/// and skips the keyword: an unclosed quote or an empty pair `""`.
+///
+/// AVL's `CNAME` holds 256 characters, as many as `LINE`, so it never cuts
+/// the name.
+///
+/// When the keyword is the last line of the file, AVL takes the name `EOF`
+/// (`RDLINE`'s end-of-file marker), finds no such file and goes on; RAVL
+/// reports the missing file name as an error instead.
+// Ported from AVL 3.52 ainput.f: INPUT (AFIL and BFIL file name lines)
+pub fn file_name(text: &str) -> Option<String> {
+    let name = match text.find('"') {
         Some(q1) => {
             let rest = &text[q1 + 1..];
-            let q2 = rest.find('"')?;
-            (q2 > 0).then(|| rest[..q2].trim().to_string())
+            // IDQ2 = INDEX(LINE(IDQ1+1:NLINE),'"') must be > 1.
+            match rest.find('"') {
+                Some(q2) if q2 > 0 => &rest[..q2],
+                _ => return None,
+            }
         }
-        None => Some(text.trim().to_string()),
-    }
+        None => text,
+    };
+    Some(name.trim_matches(' ').to_string())
 }
 
 /// A `CONTROL`/`DESIGN` line: the name up to the first blank, then up to `max` numbers.
@@ -915,10 +936,25 @@ mod tests {
 
     #[test]
     fn quoted_file_names() {
-        assert_eq!(file_name("\"my foil.dat\""), Some("my foil.dat".into()));
-        assert_eq!(file_name("  plain.dat "), Some("plain.dat".into()));
-        assert_eq!(file_name("\"\""), None);
-        assert_eq!(file_name("\"open.dat"), None);
+        let f = |t| file_name(t);
+        assert_eq!(f("\"my foil.dat\""), Some("my foil.dat".into()));
+        assert_eq!(f("  plain.dat "), Some("plain.dat".into()));
+        assert_eq!(f("my  foil.dat"), Some("my  foil.dat".into()));
+        assert_eq!(f("\"\""), None);
+        assert_eq!(f("\"open.dat"), None);
+        assert_eq!(f("\""), None);
+        assert_eq!(f("\"\"\""), None);
+        // Text around the quotes is ignored; the first pair counts.
+        assert_eq!(f("pre\"fix.dat\"post"), Some("fix.dat".into()));
+        assert_eq!(f("\"one\" \"two\""), Some("one".into()));
+        assert_eq!(f("\"a\"\"b\""), Some("a".into()));
+        // STRIP removes blanks, not tabs, inside the quotes too.
+        assert_eq!(f("\" my foil.dat \""), Some("my foil.dat".into()));
+        assert_eq!(f("\"   \""), Some(String::new()));
+        assert_eq!(f("\"\t\""), Some("\t".into()));
+        assert_eq!(f("\tfoil.dat\t"), Some("\tfoil.dat\t".into()));
+        // Single quotes are ordinary characters.
+        assert_eq!(f("'a b.dat'"), Some("'a b.dat'".into()));
     }
 
     #[test]

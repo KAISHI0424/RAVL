@@ -203,3 +203,98 @@ pub fn vsrd(
     }
     w.into_iter().map(|[x, y, z]| Vec3::new(x, y, z)).collect()
 }
+
+/// AVL's pi in SRDSET (`DATA PI / 3.14159265 /`).
+#[allow(clippy::approx_constant)] // deliberately AVL's truncated value, not `PI`
+const SRDSET_PI: f64 = 3.14159265;
+
+/// The number of unit flow components SRDSET sets strengths for: x, y, z
+/// freestream, then rotations about x, y, z (about `xyzref`).
+pub const UNIT_COMPONENTS: usize = 6;
+
+/// Set every segment's source and doublet strengths for the 6 unit flow
+/// components (`strengths[l][iu]`, one entry per node; the last node's stays
+/// zero), from the body lines' nodes and radii.
+///
+/// A segment's source is the change of its cross-section area times the
+/// flow along it; its doublet is twice its mean area times its length times
+/// the flow across it. With `iysym = 1`, a body whose first node has
+/// y <= 0.001 * BLEN lies on the symmetry plane and gets half its area (its
+/// image adds the rest). AVL measures BLEN from the first node to the node
+/// one past the body's last: the next body's first node, or for the last
+/// body an unused entry, which is x = 0 in a freshly started AVL. RAVL keeps
+/// that rule.
+// Ported from AVL 3.52 aic.f: SRDSET
+pub fn srdset(beta: f64, xyzref: Vec3, iysym: i32, bodies: &mut [BodyLine]) {
+    let next_x: Vec<f64> = (0..bodies.len())
+        .map(|b| bodies.get(b + 1).map_or(0.0, |n| n.nodes[0].x))
+        .collect();
+    for (body, x_after) in bodies.iter_mut().zip(next_x) {
+        let nodes = &body.nodes;
+        let radii = &body.radii;
+        let mut strengths = vec![[SegmentStrength::default(); UNIT_COMPONENTS]; nodes.len()];
+        if let Some(first) = nodes.first() {
+            // Check for a body on the y-symmetry plane.
+            let blen = (x_after - first.x).abs();
+            let sdfac = if iysym == 1 && first.y <= 0.001 * blen {
+                // The body's y-image will be added on, so use only half the area.
+                0.5
+            } else {
+                1.0
+            };
+            for l in 0..nodes.len() - 1 {
+                let (n1, n2) = (nodes[l], nodes[l + 1]);
+                let drl = [(n2.x - n1.x) / beta, n2.y - n1.y, n2.z - n1.z];
+                let drlmag = (drl[0] * drl[0] + drl[1] * drl[1] + drl[2] * drl[2]).sqrt();
+                let drlmi = if drlmag == 0.0 { 0.0 } else { 1.0 / drlmag };
+                // Unit vector along the segment.
+                let esl = [drl[0] * drlmi, drl[1] * drlmi, drl[2] * drlmi];
+
+                let (r1, r2) = (radii[l], radii[l + 1]);
+                let adel = SRDSET_PI * (r2 * r2 - r1 * r1) * sdfac;
+                let aavg = SRDSET_PI * 0.5 * (r2 * r2 + r1 * r1) * sdfac;
+
+                let rlref = [
+                    0.5 * (n2.x + n1.x) - xyzref.x,
+                    0.5 * (n2.y + n1.y) - xyzref.y,
+                    0.5 * (n2.z + n1.z) - xyzref.z,
+                ];
+
+                // The freestream and rotation components.
+                for (iu, st) in strengths[l].iter_mut().enumerate() {
+                    let mut urel = [0.0; 3];
+                    if iu < 3 {
+                        urel[iu] = 1.0;
+                    } else {
+                        let mut wrot = [0.0; 3];
+                        wrot[iu - 3] = 1.0;
+                        // CROSS(RLREF, WROT, UREL)
+                        urel = [
+                            rlref[1] * wrot[2] - rlref[2] * wrot[1],
+                            rlref[2] * wrot[0] - rlref[0] * wrot[2],
+                            rlref[0] * wrot[1] - rlref[1] * wrot[0],
+                        ];
+                    }
+                    urel[0] /= beta;
+
+                    // U.es, and the velocity in the normal plane, U - (U.es) es.
+                    let us = urel[0] * esl[0] + urel[1] * esl[1] + urel[2] * esl[2];
+                    let un = [
+                        urel[0] - us * esl[0],
+                        urel[1] - us * esl[1],
+                        urel[2] - us * esl[2],
+                    ];
+
+                    // Total source and doublet strength of the segment.
+                    st.source = adel * us;
+                    st.doublet = [
+                        aavg * un[0] * drlmag * 2.0,
+                        aavg * un[1] * drlmag * 2.0,
+                        aavg * un[2] * drlmag * 2.0,
+                    ];
+                }
+            }
+        }
+        body.strengths = strengths.into_iter().map(|s| s.to_vec()).collect();
+    }
+}

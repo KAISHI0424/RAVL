@@ -14,7 +14,7 @@
 
 use std::fmt;
 
-use crate::userio::GetfltError;
+use crate::userio::{Field, GetfltError, Item, ReadError};
 
 /// A parse error at a 1-based line and column.
 #[derive(Debug, Clone, PartialEq)]
@@ -120,6 +120,51 @@ impl<'a> Line<'a> {
                 })
             })
             .collect()
+    }
+
+    /// A list-directed `READ(LINE,*)` of `items` ([`crate::userio::read_items`]),
+    /// as AVL reads most numeric lines. Integers come back as exact `f64`s.
+    /// A null item (`,,`, `3*`, or an item after `/`) is an error, since AVL
+    /// would keep an older value there.
+    pub fn read(&self, items: &[Item]) -> Result<Vec<f64>, LexError> {
+        self.read_fields(items)?
+            .iter()
+            .map(|f| {
+                f.value.ok_or_else(|| LexError {
+                    line: self.number,
+                    column: self.column + f.column - 1,
+                    message: "empty field: AVL would keep a value from an earlier line here"
+                        .to_string(),
+                })
+            })
+            .collect()
+    }
+
+    /// Like [`Line::read`], but with null items as `None` and the reader's own
+    /// error kinds (the column inside [`ReadError`] counts from `text`).
+    pub fn read_fields(&self, items: &[Item]) -> Result<Vec<Field>, LexError> {
+        crate::userio::read_items(self.text, items).map_err(|e| self.read_error(&e))
+    }
+
+    /// A [`ReadError`] as a [`LexError`] at its place in the file.
+    pub fn read_error(&self, e: &ReadError) -> LexError {
+        let (column, message) = match e {
+            ReadError::NotANumber { column, text } => {
+                (*column, format!("expected a number, found '{text}'"))
+            }
+            ReadError::NotAnInteger { column, text } => {
+                (*column, format!("expected a whole number, found '{text}'"))
+            }
+            ReadError::EndOfLine { column, wanted } => (
+                *column,
+                format!("expected {wanted} numbers, the line ends first"),
+            ),
+        };
+        LexError {
+            line: self.number,
+            column: self.column + column - 1,
+            message,
+        }
     }
 
     /// Up to `max` numbers from the start of the line, stopping quietly at the

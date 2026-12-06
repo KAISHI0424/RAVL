@@ -24,15 +24,15 @@ use std::path::Path;
 
 use ravl_io::avl::AvlFile;
 
-use crate::input::{body_layout, control_counts, control_slots};
+use crate::input::{body_layout, control_counts, control_slots, design_counts, design_slots};
 use crate::mesh::{AftNode, Mesh, Strip, StripHinge, Surface, VortexElement};
-use crate::normals::{SAXFR, normal_derivatives, strip_axes, vortex_normals};
+use crate::normals::{SAXFR, design_derivatives, normal_derivatives, strip_axes, vortex_normals};
 use crate::section::section_shape;
 use crate::strips::{
     self, PanelNodes, StripControl, StripControls, StripPolar, avl_surfaces, image_controls,
     image_strips, image_thickness_nodes, image_vortices, outline_slots, surface_area,
-    surface_camber_slopes, surface_controls, surface_strip_polars, surface_strips,
-    surface_thickness_nodes, surface_vortices,
+    surface_camber_slopes, surface_controls, surface_design_gradients, surface_strip_polars,
+    surface_strips, surface_thickness_nodes, surface_vortices,
 };
 
 /// Why a mesh could not be built: AVL stops on these files too.
@@ -55,6 +55,8 @@ struct SurfaceParts {
     controls: Vec<StripControls>,
     polars: Vec<StripPolar>,
     thickness: Vec<Vec<PanelNodes>>,
+    /// `AINC_G` per strip, padded to every design variable.
+    ainc_g: Vec<Vec<f64>>,
     area: (f64, f64),
 }
 
@@ -70,9 +72,13 @@ impl Mesh {
         let counts = control_counts(file);
         let n_controls = counts.last().copied().unwrap_or(0);
         let slots = control_slots(file);
-        let no_design = vec![0.0; file.design_names().len()];
+        let n_designs = file.design_names().len();
+        let dcounts = design_counts(file);
+        let dslots = design_slots(file);
+        let no_design = vec![0.0; n_designs];
         let mut mesh = Mesh {
             n_controls,
+            n_designs,
             ..Mesh::default()
         };
         // Every surface's section shapes, in file order: MAKESURF's outline
@@ -102,6 +108,8 @@ impl Mesh {
                     // SDUPL copies CLCD and LVISCSTRP.
                     polars: prev.polars,
                     thickness: image_thickness_nodes(&prev.thickness, y),
+                    // SDUPL copies AINC_G.
+                    ainc_g: prev.ainc_g,
                     area: prev.area,
                 }
             } else {
@@ -117,6 +125,16 @@ impl Mesh {
                         .map_err(stop)?,
                     controls: surface_controls(s, &slots[avl.surface], counts[avl.surface])
                         .map_err(stop)?,
+                    // AVL's starting zeros for the variables declared after
+                    // this surface.
+                    ainc_g: surface_design_gradients(s, &dslots[avl.surface], dcounts[avl.surface])
+                        .map_err(stop)?
+                        .into_iter()
+                        .map(|mut g| {
+                            g.resize(n_designs, 0.0);
+                            g
+                        })
+                        .collect(),
                     strips,
                 }
             };
@@ -144,7 +162,7 @@ impl Mesh {
                 area: p.area.0,
                 mean_chord: p.area.1,
             });
-            for (((((st, vs), sl), sc), pol), th) in p
+            for ((((((st, vs), sl), sc), pol), th), ainc_g) in p
                 .strips
                 .iter()
                 .zip(&p.vortices)
@@ -152,6 +170,7 @@ impl Mesh {
                 .zip(&p.controls)
                 .zip(&p.polars)
                 .zip(&p.thickness)
+                .zip(&p.ainc_g)
             {
                 // Variables declared after this surface keep AVL's starting
                 // zeros on it (and on its image).
@@ -174,6 +193,7 @@ impl Mesh {
                 let axes = strip_axes(vs, SAXFR);
                 let normals = vortex_normals(st.ainc, &no_design, &axes, vs, sl);
                 let derivs = normal_derivatives(&normals, &padded);
+                let gderivs = design_derivatives(st.ainc, &no_design, ainc_g, &axes, vs, sl);
                 let hinge = |n: usize| {
                     let c = sc.controls.get(n).copied().unwrap_or(StripControl::NONE);
                     StripHinge {
@@ -202,17 +222,19 @@ impl Mesh {
                     reference_point: axes.sref,
                     incidence: st.ainc,
                     incidence_edges: [st.ainc1, st.ainc2],
+                    incidence_g: ainc_g.clone(),
                     off: false,
                     viscous: pol.viscous,
                     edge_is_section: [false; 2],
                     hinges: (0..n_controls).map(hinge).collect(),
                 });
-                for ((((v, [slope_control, slope_vortex]), gains), (n, d)), t) in vs
+                for (((((v, [slope_control, slope_vortex]), gains), (n, d)), t), g) in vs
                     .iter()
                     .zip(sl)
                     .zip(&padded.deflection)
                     .zip(normals.iter().zip(&derivs))
                     .zip(th)
+                    .zip(&gderivs)
                 {
                     mesh.vortices.push(VortexElement {
                         left: v.rv1,
@@ -229,6 +251,8 @@ impl Mesh {
                         control_gain: gains.clone(),
                         normal_control_d: d.iter().map(|x| x[0]).collect(),
                         normal_vortex_d: d.iter().map(|x| x[1]).collect(),
+                        normal_control_g: g.iter().map(|x| x[0]).collect(),
+                        normal_vortex_g: g.iter().map(|x| x[1]).collect(),
                         component,
                         enforce_flow_tangency: avl.wake,
                         sees_freestream: avl.albe,

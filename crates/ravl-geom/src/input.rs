@@ -464,6 +464,85 @@ pub fn control_counts(file: &ravl_io::avl::AvlFile) -> Vec<usize> {
         .collect()
 }
 
+/// The control variables INPUT declares, in slot order (`DNAME(1..NCONTROL)`,
+/// see [`control_numbers`]): for each slot, the `CONTROL` line that filled
+/// it last.
+pub fn declared_controls(file: &ravl_io::avl::AvlFile) -> Vec<&ravl_io::avl::Control> {
+    let mut slots: Vec<&ravl_io::avl::Control> = Vec::new();
+    let mut n_controls = 0usize;
+    for c in file
+        .surfaces
+        .iter()
+        .flat_map(|s| &s.sections)
+        .flat_map(|s| &s.controls)
+    {
+        if slots.iter().take(n_controls).any(|k| k.matches(c)) {
+            continue;
+        }
+        n_controls += 1;
+        let slot = n_controls.min(NDMAX);
+        if slot > slots.len() {
+            slots.push(c);
+        } else {
+            slots[slot - 1] = c;
+        }
+    }
+    slots
+}
+
+/// AVL's variable/constraint table as `OPER` first prints it after `LOAD`
+/// (the default run case: each variable constrained by its own constraint,
+/// all values zero), as the bytes AVL writes: the five flight variables,
+/// then one line per control variable `D1`, `D2`, ... with the first 8
+/// bytes of its 16-byte `DNAME` in the key and the first 12 as the
+/// constraint name. Names are AVL's bytes (`Control::name_bytes`), so a
+/// UTF-8 character cut at byte 8, 12 or 16 is cut here too, as AVL prints
+/// it.
+// Ported from AVL 3.52 avl.f: PARSET (VARKEY, CONNAM for controls) and aoper.f: CONLST (FORMAT 1010, 1020, 1030)
+pub fn variable_table(file: &ravl_io::avl::AvlFile) -> Vec<u8> {
+    // CHARACTER*12: the first 12 bytes, blank-padded.
+    fn c12(b: &[u8]) -> Vec<u8> {
+        let mut v = b[..b.len().min(12)].to_vec();
+        v.resize(12, b' ');
+        v
+    }
+    // WRITE(*,1020) VARKEY, CONNAM, CONVAL = 0 (G12.4), CHSS = '  ' (CHARACTER*4).
+    fn line(out: &mut Vec<u8>, key: &[u8], name: &[u8]) {
+        out.extend_from_slice(b"  ");
+        out.extend(c12(key));
+        out.extend_from_slice(b"  ->  ");
+        out.extend(c12(name));
+        out.extend_from_slice(b"=   0.000         \n");
+    }
+    let mut out = Vec::new();
+    out.extend_from_slice(b"  variable          constraint              \n");
+    out.extend_from_slice(b"  ------------      ------------------------\n");
+    for (key, name) in [
+        ("A lpha", "alpha "),
+        ("B eta", "beta  "),
+        ("R oll  rate", "pb/2V "),
+        ("P itch rate", "qc/2V "),
+        ("Y aw   rate", "rb/2V "),
+    ] {
+        line(&mut out, key.as_bytes(), name.as_bytes());
+    }
+    for (i, c) in declared_controls(file).iter().enumerate() {
+        let n = i + 1;
+        // DNAME: CHARACTER*16, blank-padded.
+        let mut dname = c.name_bytes[..c.name_bytes.len().min(16)].to_vec();
+        dname.resize(16, b' ');
+        let mut key = format!("D{n}").into_bytes();
+        key.push(b' ');
+        if n < 10 {
+            key.push(b' ');
+        }
+        key.extend_from_slice(&dname[..8]);
+        line(&mut out, &key, &dname);
+    }
+    out.extend_from_slice(b"  ------------      ------------------------\n");
+    out
+}
+
 /// Each `DESIGN` line's design-variable number (from 0), per surface,
 /// section and line, as AVL's INPUT assigns them (`IDESTD`): a name whose
 /// n bytes match a declared name's first n bytes gets that variable's

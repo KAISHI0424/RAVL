@@ -99,7 +99,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
 | `OPER` | subroutine | 21 | | todo |  |
-| `CONLST` | subroutine | 856 | | todo |  |
+| `CONLST` | subroutine | 856 | `ravl_geom::input::variable_table` (first listing after `LOAD`) | partial | The table OPER prints before its first run case (FORMAT 1010, 1020, 1030 at the default run case: each variable on its own constraint, values 0) equal byte for byte to AVL's on all 398 sample and scenario files that both load, 101 with controls, up to 30, 6 with names cut inside a UTF-8 character (`tests/data/oper-controls.txt`, T273); other run cases and values come with the run-case port |
 | `CONSET` | subroutine | 888 | | todo |  |
 | `EXEC` | subroutine | 995 | | todo |  |
 | `OPTGET` | subroutine | 1422 | | todo |  |
@@ -214,7 +214,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `PLINIT` | subroutine | 448 | | todo |  |
 | `PLPARS` | subroutine | 554 | | todo |  |
 | `DEFINI` | subroutine | 666 | | todo |  |
-| `PARSET` | subroutine | 750 | | todo |  |
+| `PARSET` | subroutine | 750 | `ravl_geom::input::variable_table` (VARKEY and CONNAM of controls), `ravl_geom::input::declared_controls` (DNAME slots) | partial | Control keys `D<n>` plus the first 8 bytes of DNAME, and constraint names (the first 12), equal to AVL's on 398 files (T273); the other parameter names come with the run-case port |
 | `PARNSET` | subroutine | 870 | | todo |  |
 | `VARINI` | subroutine | 909 | | todo |  |
 | `RUNINI` | subroutine | 933 | | todo |  |

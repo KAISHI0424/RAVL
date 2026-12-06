@@ -1,7 +1,7 @@
 //! T313, T314: the unit-solution circulations `GAM_U_0` (AVL's `GUCALC`)
 //! for the solver samples (`vanilla`, `plane`, `b737` at Mach 0.78 with
-//! no-wake rows, and `bd` with a body, whose `WCSRD_U` enter the right-hand
-//! sides) equal AVL 3.52's (`reference/outputs/<case>/solver.txt`, T077) to
+//! no-wake rows, `bd` and `supra` with a body, whose `WCSRD_U` enter the
+//! right-hand sides, and `testdes`) equal AVL 3.52's (`reference/outputs/<case>/solver.txt`, T077) to
 //! 1e-10 of each unit's largest circulation, on every vortex and all six
 //! units; RAVL's LU solve leaves a residual below 1e-12 of each row's size;
 //! and the right-hand sides behave as GUCALC's (zero on no-wake rows, zero
@@ -61,7 +61,11 @@ fn every_solver_samples_unit_solutions_are_avls() {
         }
         for u in 0..UNITS {
             let peak = d.gam.iter().fold(0.0f64, |a, g| a.max(g[u].abs()));
-            assert!(peak > 0.0 || u == 1, "{case}: unit {u} is all zero");
+            // The flat, untwisted testdes wing (on its symmetry plane) has
+            // no circulation for unit u, v and r; AVL's are exactly zero
+            // there, and so must RAVL's be (tolerance 0).
+            let may_be_zero = u == 1 || (case == "testdes" && (u == 0 || u == 5));
+            assert!(peak > 0.0 || may_be_zero, "{case}: unit {u} is all zero");
             for (j, (g, w)) in gam[u].iter().zip(&d.gam).enumerate() {
                 assert!(
                     (g - w[u]).abs() <= 1e-10 * peak,
@@ -87,7 +91,10 @@ fn every_solver_samples_unit_solutions_are_avls() {
         }
         checked.push(case);
     }
-    assert_eq!(checked, ["vanilla", "plane", "bd", "b737"]);
+    assert_eq!(
+        checked,
+        ["vanilla", "plane", "bd", "b737", "testdes", "supra"]
+    );
 }
 
 #[test]

@@ -110,6 +110,7 @@ fn mass_file() -> impl Strategy<Value = MassFile> {
             items,
             warnings: Vec::new(),
             latin1: false,
+            unit_partial_bytes: [0; 3],
         })
 }
 

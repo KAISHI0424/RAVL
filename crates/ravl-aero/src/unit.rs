@@ -10,7 +10,7 @@
 //! [`crate::body_setup::body_velocities`]) are added to `V` (T314).
 
 use ravl_geom::Vec3;
-use ravl_geom::mesh::Mesh;
+use ravl_geom::mesh::{Mesh, VortexElement};
 
 use crate::aic::Aic;
 use crate::linsolve::{Lu, LuError};
@@ -31,6 +31,35 @@ pub fn unit_rhs(
     lvnc: &[bool],
     xyzref: [f64; 3],
     bodies: Option<&[Vec3]>,
+) -> [Vec<f64>; UNITS] {
+    rhs_with(mesh, lvnc, xyzref, bodies, |v| v.normal_control)
+}
+
+/// The right-hand sides of the six unit solutions' derivatives with respect
+/// to control variable `n` (0-based): `-ENC_D(:,i,n) . V` with GUCALC's unit
+/// velocity `V`; entry `[u][i]`.
+///
+/// # Panics
+/// If `n` is not below the mesh's control count, or as [`unit_rhs`].
+// Ported from AVL 3.52 asetup.f: GUCALC (the GAM_U_D right-hand sides)
+pub fn control_unit_rhs(
+    mesh: &Mesh,
+    lvnc: &[bool],
+    xyzref: [f64; 3],
+    bodies: Option<&[Vec3]>,
+    n: usize,
+) -> [Vec<f64>; UNITS] {
+    assert!(n < mesh.n_controls, "control {n} of {}", mesh.n_controls);
+    rhs_with(mesh, lvnc, xyzref, bodies, |v| v.normal_control_d[n])
+}
+
+/// GUCALC's right-hand sides `-normal(v) . VUNIT` for every unit.
+fn rhs_with(
+    mesh: &Mesh,
+    lvnc: &[bool],
+    xyzref: [f64; 3],
+    bodies: Option<&[Vec3]>,
+    normal: impl Fn(&VortexElement) -> Vec3,
 ) -> [Vec<f64>; UNITS] {
     if let Some(b) = bodies {
         assert_eq!(
@@ -72,8 +101,8 @@ pub fn unit_rhs(
                     }
                     None => vel,
                 };
-                // -DOT(ENC(1,I),VUNIT): DOT adds x, y, z in order.
-                let e = v.normal_control;
+                // -DOT(normal, VUNIT): DOT adds x, y, z in order.
+                let e = normal(v);
                 -(e.x * vel.x + e.y * vel.y + e.z * vel.z)
             })
             .collect()
@@ -91,8 +120,8 @@ fn cross(a: Vec3, b: Vec3) -> Vec3 {
 
 /// The unit-solution circulations `GAM_U_0`: entry `[u][j]` is vortex `j`'s
 /// circulation for unit `u`, solving the AIC matrix against [`unit_rhs`]
-/// (with the bodies' `WCSRD_U` when given)
-/// (LU, then one step of iterative refinement).
+/// (with the bodies' `WCSRD_U` when given; LU, then one step of iterative
+/// refinement).
 // Ported from AVL 3.52 asetup.f: GUCALC (BAKSUB of each unit)
 pub fn unit_solutions(
     mesh: &Mesh,
@@ -101,15 +130,40 @@ pub fn unit_solutions(
     bodies: Option<&[Vec3]>,
 ) -> Result<[Vec<f64>; UNITS], LuError> {
     let lu = Lu::from_rows(aic.n, &aic.matrix)?;
-    let rhs = unit_rhs(mesh, &aic.lvnc, xyzref, bodies);
+    solve_all(&lu, aic, unit_rhs(mesh, &aic.lvnc, xyzref, bodies))
+}
+
+/// The unit solutions' control derivatives `GAM_U_D`: entry `[n][u][j]` is
+/// vortex `j`'s circulation change per unit deflection of control variable
+/// `n` for unit `u` (solved as [`unit_solutions`]).
+// Ported from AVL 3.52 asetup.f: GUCALC (BAKSUB of each GAM_U_D)
+pub fn control_unit_solutions(
+    mesh: &Mesh,
+    aic: &Aic,
+    xyzref: [f64; 3],
+    bodies: Option<&[Vec3]>,
+) -> Result<Vec<[Vec<f64>; UNITS]>, LuError> {
+    let lu = Lu::from_rows(aic.n, &aic.matrix)?;
+    (0..mesh.n_controls)
+        .map(|n| {
+            solve_all(
+                &lu,
+                aic,
+                control_unit_rhs(mesh, &aic.lvnc, xyzref, bodies, n),
+            )
+        })
+        .collect()
+}
+
+/// Solve each right-hand side with `lu`, then one step of iterative
+/// refinement (not in AVL): the residual b - A x, solved for a correction.
+/// It brings every row's residual down to round-off of that row's own
+/// terms, also on rows whose right-hand side is round-off (normals nearly
+/// perpendicular to the unit vector).
+fn solve_all(lu: &Lu, aic: &Aic, rhs: [Vec<f64>; UNITS]) -> Result<[Vec<f64>; UNITS], LuError> {
     let mut out: [Vec<f64>; UNITS] = Default::default();
     for (x, b) in out.iter_mut().zip(&rhs) {
         *x = lu.solve(b)?;
-        // One step of iterative refinement (not in AVL): the residual
-        // b - A x, solved for a correction. It brings every row's residual
-        // down to round-off of that row's own terms, also on rows whose
-        // right-hand side is round-off (normals nearly perpendicular to the
-        // unit vector).
         let r: Vec<f64> = (0..aic.n)
             .map(|i| {
                 let ax = aic

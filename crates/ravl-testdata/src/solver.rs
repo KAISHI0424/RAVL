@@ -8,11 +8,12 @@
 //!
 //! ```text
 //! # comment lines
-//! SOLVER <ERROR 0/1> <NVOR> <NBODY> <NROWS> <MACH> <BETM> <XYZREF(3)>
+//! SOLVER <ERROR 0/1> <NVOR> <NBODY> <NROWS> <NCONTROL> <MACH> <BETM> <XYZREF(3)>
 //! LVNC <i> <T/F>                  (every vortex)
 //! AICS <i> <sum_j AICN(i,j)> <AICN(i,i)>   (every row, summed in j order)
 //! AIC <i> <j> <AICN(i,j)>         (every column of the sampled rows)
 //! GAM <i> <GAM_U_0(i,1..6)>       (every vortex)
+//! GAMD <n> <i> <GAM_U_D(i,1..6,n)> (every control n, every vortex; T080)
 //! ```
 //!
 //! The sampled rows are [`solver_rows`]. Other lines are AVL's own messages,
@@ -35,6 +36,8 @@ pub struct SolverDump {
     pub nvor: usize,
     /// Body count (`NBODY`).
     pub nbody: usize,
+    /// Control variable count (`NCONTROL`).
+    pub ncontrol: usize,
     /// Mach number (`MACH`, the file's `MACH0`).
     pub mach: f64,
     /// Prandtl-Glauert factor `BETM = sqrt(1 - MACH^2)`.
@@ -53,6 +56,9 @@ pub struct SolverDump {
     pub rows: Vec<(usize, Vec<f64>)>,
     /// `GAM_U_0(i, 1..6)`: circulations for unit u, v, w and unit p, q, r.
     pub gam: Vec<[f64; 6]>,
+    /// `GAM_U_D(i, 1..6, n)`: `gam_d[n][i]`, the unit solutions' derivatives
+    /// with respect to control variable `n` (0-based here).
+    pub gam_d: Vec<Vec<[f64; 6]>>,
     /// AVL's own messages.
     pub messages: Vec<String>,
 }
@@ -75,7 +81,7 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 5] = ["SOLVER", "LVNC", "AICS", "AIC", "GAM"];
+const KEYS: [&str; 6] = ["SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD"];
 
 /// Parse a solver dump (see the module docs). A dump of a file AVL stopped
 /// on (`SOLVER 1`) is an error.
@@ -113,6 +119,7 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
             d.nvor = f.int()?;
             d.nbody = f.int()?;
             nrows = f.int()?;
+            d.ncontrol = f.int()?;
             d.mach = f.real()?;
             d.betm = f.real()?;
             d.xyzref = f.vec3()?;
@@ -184,8 +191,32 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     (row, col) = (row + 1, 0);
                 }
             }
+            "GAMD" => {
+                order(d.gam.len() == n, "every GAM row")?;
+                let c = f.int()?;
+                // Controls 1..NCONTROL in order, each with vortices 1..NVOR.
+                let (want_c, want_i) = match d.gam_d.last() {
+                    Some(v) if v.len() < n => (d.gam_d.len(), v.len() + 1),
+                    _ => (d.gam_d.len() + 1, 1),
+                };
+                if c != want_c || c > d.ncontrol {
+                    return Err(f.err(&format!("control {c}, expected {want_c}")));
+                }
+                f.index(want_i)?;
+                if want_i == 1 {
+                    d.gam_d.push(Vec::with_capacity(n));
+                }
+                let mut g = [0.0; 6];
+                for v in &mut g {
+                    *v = f.real()?;
+                }
+                d.gam_d.last_mut().unwrap().push(g);
+            }
             _ => {
                 order(row == nrows && col == 0, "every AIC row")?;
+                if !d.gam_d.is_empty() {
+                    return Err(f.err("after the GAMD rows"));
+                }
                 if d.gam.len() == n {
                     return Err(f.err(&format!("more than {n} rows")));
                 }
@@ -209,6 +240,13 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
             d.nvor
         )));
     }
+    let gamd = d.gam_d.iter().map(Vec::len).sum::<usize>();
+    if gamd != d.ncontrol * d.nvor {
+        return Err(DataError(format!(
+            "{gamd} GAMD rows, expected {}",
+            d.ncontrol * d.nvor
+        )));
+    }
     Ok(d)
 }
 
@@ -222,7 +260,7 @@ mod tests {
     /// A valid two-vortex dump.
     fn dump() -> String {
         let z = "0.0000000000000000E+000";
-        let mut t = format!("# c\n message\nSOLVER 0 2 0 2 {z} {ONE} {z} {z} {z}\n");
+        let mut t = format!("# c\n message\nSOLVER 0 2 0 2 1 {z} {ONE} {z} {z} {z}\n");
         t += "LVNC 1 T\nLVNC 2 F\n";
         t += &format!("AICS 1 {TWO} {ONE}\nAICS 2 {TWO} {ONE}\n");
         for (i, j) in [(1, 1), (1, 2), (2, 1), (2, 2)] {
@@ -230,6 +268,9 @@ mod tests {
         }
         for i in 1..=2 {
             t += &format!("GAM {i} {ONE} {ONE} {ONE} {ONE} {ONE} {TWO}\n");
+        }
+        for i in 1..=2 {
+            t += &format!("GAMD 1 {i} {TWO} {ONE} {ONE} {ONE} {ONE} {ONE}\n");
         }
         t
     }
@@ -246,6 +287,7 @@ mod tests {
         assert_eq!(d.row_sums, [2.0, 2.0]);
         assert_eq!(d.rows, [(1, vec![1.0, 1.0]), (2, vec![1.0, 1.0])]);
         assert_eq!(d.gam[1][5], 2.0);
+        assert_eq!((d.ncontrol, d.gam_d.len(), d.gam_d[0][1][0]), (1, 1, 2.0));
         assert_eq!(d.messages, [" message"]);
     }
 
@@ -277,6 +319,26 @@ mod tests {
             (
                 d.replace("SOLVER 0 2 0 2", "SOLVER 0 2 0 3"),
                 "line 3: SOLVER row: 3 rows, expected 2",
+            ),
+            (
+                d.replace("GAMD 1 2", "GAMD 2 1"),
+                "line 15: GAMD row: control 2, expected 1",
+            ),
+            (
+                d.replace("GAMD 1 2", "GAMD 1 1"),
+                "line 15: GAMD row: number 1, expected 2",
+            ),
+            (
+                d.replace("SOLVER 0 2 0 2 1", "SOLVER 0 2 0 2 2"),
+                "2 GAMD rows, expected 4",
+            ),
+            (
+                d.clone() + "GAMD 2 1\n",
+                "line 16: GAMD row: control 2, expected 2",
+            ),
+            (
+                d.clone() + &format!("GAM 3 {ONE}\n"),
+                "line 16: GAM row: after the GAMD rows",
             ),
             (
                 d.replace("LVNC 2 F", "LVNC 3 F"),
@@ -324,15 +386,15 @@ mod tests {
             ),
             (
                 d.clone() + "LVNC 3 T\n",
-                "line 14: LVNC row: after the AICS rows",
+                "line 16: LVNC row: after the AICS rows",
             ),
             (
                 d.clone() + &format!("AIC 1 1 {ONE}\n"),
-                "line 14: AIC row: after the GAM rows",
+                "line 16: AIC row: after the GAM rows",
             ),
             (
                 d.clone() + "SOLVER 0\n",
-                "line 14: SOLVER row: a second SOLVER row",
+                "line 16: SOLVER row: a second SOLVER row",
             ),
             (
                 d[..d.find("GAM 2").unwrap()].to_string(),

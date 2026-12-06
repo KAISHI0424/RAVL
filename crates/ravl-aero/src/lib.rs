@@ -24,7 +24,7 @@ pub use influence::{CoreSize, FieldPoint, Horseshoe, ImagePlanes, vvor, vvor_par
 pub use lattice::{bound_points, control_points, horseshoes};
 pub use linsolve::{CONDITION_WARNING, ConditionWarning, Lu, LuError};
 pub use mach::{MachError, prandtl_glauert};
-pub use unit::{UNITS, unit_rhs, unit_solutions};
+pub use unit::{UNITS, control_unit_rhs, control_unit_solutions, unit_rhs, unit_solutions};
 pub use vortex::vorvelc;
 
 /// Name of this crate, used to check that the workspace builds.

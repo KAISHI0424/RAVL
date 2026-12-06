@@ -1,0 +1,204 @@
+//! Test helpers for RAVL.
+//!
+//! - Locate the pinned AVL sample inputs in `reference/avl-3.52/runs/`.
+//! - Load the reference outputs in `reference/outputs/<case>/` (written by
+//!   `tools/gen_ref_outputs.sh`) into plain structs.
+//!
+//! Only used by tests; never a dependency of the shipped crates.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+mod mrf;
+
+pub use mrf::{Eigenvalue, MrfFile, parse_eig, parse_mrf};
+
+/// AVL version the reference data comes from.
+pub const AVL_VERSION: &str = "3.52";
+
+/// Error while finding or reading test data.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DataError(pub String);
+
+impl fmt::Display for DataError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for DataError {}
+
+/// Root of the RAVL workspace.
+pub fn workspace_root() -> PathBuf {
+    // This crate lives in <root>/crates/ravl-testdata.
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("crate is two levels below the workspace root")
+        .to_path_buf()
+}
+
+/// Folder with AVL's sample inputs (`.avl`, `.run`, `.mass`, airfoil and body files).
+pub fn runs_dir() -> PathBuf {
+    workspace_root()
+        .join("reference")
+        .join(format!("avl-{AVL_VERSION}"))
+        .join("runs")
+}
+
+/// Folder with the reference outputs, one subfolder per sample.
+pub fn outputs_dir() -> PathBuf {
+    workspace_root().join("reference").join("outputs")
+}
+
+/// Path of a sample file in the runs folder, e.g. `sample_path("vanilla.avl")`.
+pub fn sample_path(name: &str) -> PathBuf {
+    runs_dir().join(name)
+}
+
+/// Names (without extension) of every sample `.avl` file, sorted.
+pub fn sample_cases() -> Vec<String> {
+    let mut cases: Vec<String> = fs::read_dir(runs_dir())
+        .expect("reference runs folder is readable")
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "avl"))
+        .filter_map(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+        .collect();
+    cases.sort();
+    cases
+}
+
+/// Reference outputs of one sample.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReferenceCase {
+    /// Sample name, e.g. `vanilla`.
+    pub name: String,
+    /// Total forces (OPER > FT), one per run case, in run-case order.
+    pub forces: Vec<MrfFile>,
+    /// Stability derivatives (OPER > ST), one per run case, in run-case order.
+    pub stability: Vec<MrfFile>,
+    /// Eigenvalues of all run cases, if the sample has a mass file and AVL succeeded.
+    pub eigenvalues: Option<Vec<Eigenvalue>>,
+}
+
+/// Load the reference outputs of one sample.
+pub fn reference_case(name: &str) -> Result<ReferenceCase, DataError> {
+    let dir = outputs_dir().join(name);
+    if !dir.is_dir() {
+        return Err(DataError(format!("no reference outputs for '{name}'")));
+    }
+    let load_series = |prefix: &str| -> Result<Vec<MrfFile>, DataError> {
+        let mut found = BTreeMap::new();
+        for entry in fs::read_dir(&dir).map_err(|e| DataError(e.to_string()))? {
+            let file = entry.map_err(|e| DataError(e.to_string()))?.file_name();
+            let file = file.to_string_lossy();
+            if let Some(n) = file
+                .strip_prefix(prefix)
+                .and_then(|r| r.strip_suffix(".txt"))
+                .and_then(|n| n.parse::<usize>().ok())
+            {
+                found.insert(n, dir.join(file.as_ref()));
+            }
+        }
+        let mut out = Vec::new();
+        for (i, (n, path)) in found.into_iter().enumerate() {
+            if n != i + 1 {
+                return Err(DataError(format!("{name}: {prefix}{} missing", i + 1)));
+            }
+            out.push(parse_mrf(&read(&path)?).map_err(|e| at(&path, e))?);
+        }
+        Ok(out)
+    };
+    let eig_path = dir.join("eig.txt");
+    let eigenvalues = if eig_path.exists() {
+        Some(parse_eig(&read(&eig_path)?).map_err(|e| at(&eig_path, e))?)
+    } else {
+        None
+    };
+    Ok(ReferenceCase {
+        name: name.to_string(),
+        forces: load_series("ft-")?,
+        stability: load_series("st-")?,
+        eigenvalues,
+    })
+}
+
+fn read(path: &Path) -> Result<String, DataError> {
+    fs::read_to_string(path).map_err(|e| DataError(format!("{}: {e}", path.display())))
+}
+
+fn at(path: &Path, e: DataError) -> DataError {
+    DataError(format!("{}: {}", path.display(), e.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_samples() {
+        let cases = sample_cases();
+        assert_eq!(cases.len(), 55);
+        assert!(cases.contains(&"vanilla".to_string()));
+        assert!(sample_path("sd7037.dat").is_file());
+    }
+
+    #[test]
+    fn loads_vanilla_reference() {
+        let case = reference_case("vanilla").unwrap();
+        assert_eq!(case.forces.len(), 5);
+        assert_eq!(case.stability.len(), 5);
+        assert!(case.eigenvalues.is_none());
+        let ft = &case.forces[0];
+        assert_eq!(ft.kind, "TOT");
+        assert_eq!(ft.title, "Plane Vanilla");
+        assert_eq!(ft.scalar("Sref"), Some(9.0));
+        assert_eq!(ft.scalar("CLtot"), Some(1.166_47));
+        assert_eq!(ft.scalar("Alpha"), Some(8.253_581_622_260_846));
+        assert_eq!(ft.controls.len(), 4);
+        assert_eq!(
+            ft.controls[2],
+            ("elevator".to_string(), 8.498_723_626_682_951)
+        );
+        let st = &case.stability[0];
+        assert_eq!(st.kind, "DERMATS");
+        assert_eq!(st.scalar("CLa"), Some(4.770_992_030_640_923));
+        assert_eq!(
+            st.scalar("Neutral point Xnp"),
+            Some(6.783_861_345_251_313e-1)
+        );
+        assert_eq!(st.vector("CLd*").map(<[f64]>::len), Some(4));
+    }
+
+    #[test]
+    fn loads_eigenvalues() {
+        let case = reference_case("plane").unwrap();
+        let eig = case.eigenvalues.unwrap();
+        assert_eq!(eig.len(), 8);
+        assert_eq!(
+            eig[1],
+            Eigenvalue {
+                run_case: 1,
+                re: -0.249_252_05,
+                im: 2.009_945_1
+            }
+        );
+    }
+
+    #[test]
+    fn every_reference_case_loads() {
+        for case in sample_cases() {
+            let r = reference_case(&case).unwrap_or_else(|e| panic!("{e}"));
+            assert!(!r.forces.is_empty(), "{case}");
+            assert_eq!(r.forces.len(), r.stability.len(), "{case}");
+        }
+    }
+
+    #[test]
+    fn missing_case_is_an_error() {
+        assert!(reference_case("no-such-case").is_err());
+    }
+}

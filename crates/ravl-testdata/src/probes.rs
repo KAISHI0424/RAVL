@@ -23,6 +23,13 @@ pub fn probe_rows(name: &str) -> Result<Vec<Vec<f64>>, DataError> {
     parse_probe(&text).map_err(|e| DataError(format!("{}: {e}", path.display())))
 }
 
+/// The raw text of probe output `<name>.txt`, for probes whose Fortran routines
+/// also print messages (such as SINVRT's "inversion failed").
+pub fn probe_text(name: &str) -> Result<String, DataError> {
+    let path = probes_dir().join(format!("{name}.txt"));
+    fs::read_to_string(&path).map_err(|e| DataError(format!("{}: {e}", path.display())))
+}
+
 /// Parse probe output text (see [`probe_rows`]).
 pub fn parse_probe(text: &str) -> Result<Vec<Vec<f64>>, String> {
     let mut rows = Vec::new();

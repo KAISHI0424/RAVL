@@ -57,3 +57,121 @@ pub fn strip_axes(vortices: &[Vortex], saxfr: f64) -> StripAxes {
         ),
     }
 }
+
+/// The normal vectors of one vortex element, as `ENCALC` sets them with no
+/// control or design deflection.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VortexNormals {
+    /// Unit normal at the control point (`ENC`).
+    pub enc: Vec3,
+    /// Unit normal at the vortex (`ENV`).
+    pub env: Vec3,
+}
+
+/// The normals of a strip's vortices: each is the cross product of the
+/// chord direction, tilted by the strip's incidence `ainc` minus the camber
+/// slope's angle (`SLOPEC` at the control point, `SLOPEV` at the vortex),
+/// with the bound leg's direction, normalised; where that product is zero,
+/// the strip's Trefftz-plane normal `(0, ENSY, ENSZ)` instead.
+///
+/// `design_terms` are the strip's `AINC_G * DELDES` per design variable,
+/// added to the angle one by one as AVL does (zeros for no deflection; T265
+/// gives the rest). `slopes` holds each vortex's `[SLOPEC, SLOPEV]`
+/// ([`crate::strips::surface_camber_slopes`]).
+///
+/// AVL 3.52 does not turn `ENC` and `ENV` by a control deflection: those
+/// lines are commented out in ENCALC, and deflections act only through
+/// `ENC_D` and `ENV_D` (T264).
+///
+/// # Panics
+/// If `slopes` is shorter than `vortices`.
+// Ported from AVL 3.52 amake.f: ENCALC (lines 1033-1137: EB, EC, ENC, ENV)
+pub fn vortex_normals(
+    ainc: f64,
+    design_terms: &[f64],
+    axes: &StripAxes,
+    vortices: &[Vortex],
+    slopes: &[[f64; 2]],
+) -> Vec<VortexNormals> {
+    let es = Vec3::new(0.0, axes.ensy, axes.ensz);
+    vortices
+        .iter()
+        .zip(slopes)
+        .map(|(v, s)| {
+            let d = v.rv2 - v.rv1;
+            let emag = (d.x * d.x + d.y * d.y + d.z * d.z).sqrt();
+            let eb = Vec3::new(d.x / emag, d.y / emag, d.z / emag);
+            let normal = |slope: f64| {
+                let mut ang = ainc - slope.atan();
+                for t in design_terms {
+                    ang += t;
+                }
+                let (sinc, cosc) = (ang.sin(), ang.cos());
+                let ec = Vec3::new(cosc, -sinc * es.y, -sinc * es.z);
+                let c = ec.cross(eb);
+                let m = (c.x * c.x + c.y * c.y + c.z * c.z).sqrt();
+                if m != 0.0 {
+                    Vec3::new(c.x / m, c.y / m, c.z / m)
+                } else {
+                    es
+                }
+            };
+            VortexNormals {
+                enc: normal(s[0]),
+                env: normal(s[1]),
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vortex(rv1: Vec3, rv2: Vec3) -> Vortex {
+        Vortex {
+            rv1,
+            rv2,
+            rv: (rv1 + rv2) * 0.5,
+            rc: (rv1 + rv2) * 0.5,
+            rs: Vec3::ZERO,
+            dxv: 1.0,
+            chordv: 1.0,
+        }
+    }
+
+    /// A bound leg along x with no tilt: the chord direction is parallel to
+    /// it, the cross product is zero, and AVL takes the strip's
+    /// Trefftz-plane normal instead.
+    #[test]
+    fn parallel_chord_and_leg_fall_back_to_the_strip_normal() {
+        let axes = StripAxes {
+            ess: Vec3::Y,
+            ensy: 0.6,
+            ensz: 0.8,
+            sref: Vec3::ZERO,
+        };
+        let v = [vortex(Vec3::ZERO, Vec3::new(2.0, 0.0, 0.0))];
+        let n = vortex_normals(0.0, &[], &axes, &v, &[[0.0, 0.0]]);
+        assert_eq!(n[0].enc, Vec3::new(0.0, 0.6, 0.8));
+        assert_eq!(n[0].env, Vec3::new(0.0, 0.6, 0.8));
+        // A flat strip along y: the normal is +z for no incidence, and the
+        // incidence tilts it aft (x = sin(ainc)) and the camber slope tilts
+        // it back.
+        let flat = StripAxes {
+            ess: Vec3::Y,
+            ensy: 0.0,
+            ensz: 1.0,
+            sref: Vec3::ZERO,
+        };
+        let v = [vortex(Vec3::ZERO, Vec3::new(0.0, 1.0, 0.0))];
+        let n = vortex_normals(0.0, &[], &flat, &v, &[[0.0, 0.0]]);
+        assert_eq!(n[0].enc, Vec3::new(0.0, 0.0, 1.0));
+        let up = vortex_normals(0.1, &[], &flat, &v, &[[0.0, 0.1f64.tan()]]);
+        assert!((up[0].enc.x - 0.1f64.sin()).abs() < 1e-15 && up[0].env.x.abs() < 1e-15);
+        // A design term adds to the angle like the incidence.
+        let d = vortex_normals(0.0, &[0.05, 0.05], &flat, &v, &[[0.0, 0.0]]);
+        let i = vortex_normals(0.1, &[], &flat, &v, &[[0.0, 0.0]]);
+        assert!((d[0].enc - i[0].enc).length() < 1e-15);
+    }
+}

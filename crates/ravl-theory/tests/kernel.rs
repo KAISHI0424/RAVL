@@ -234,3 +234,117 @@ fn wide_horseshoe_tends_to_the_2d_vortex() {
         }
     }
 }
+
+/// A closed vortex ring built from `vorvelc` pieces: corners a, b, c, d in
+/// the plane z = 0, with d = a + (s, 0, 0) and c = b + (s, 0, 0), as the
+/// horseshoe a-b minus the horseshoe d-c. The trailing legs beyond d and c
+/// cancel, leaving the loop a -> b -> c -> d -> a.
+fn ring(p: [f64; 3], a: [f64; 3], b: [f64; 3], s: f64) -> [f64; 3] {
+    let d = [a[0] + s, a[1], a[2]];
+    let c = [b[0] + s, b[1], b[2]];
+    let v =
+        vorvelc(v3(p), true, v3(a), v3(b), 1.0, 0.0) - vorvelc(v3(p), true, v3(d), v3(c), 1.0, 0.0);
+    let v = v / avl_constant_ratio();
+    [v.x, v.y, v.z]
+}
+
+/// Check K3, part 1: far from a square ring of side s the velocity is that
+/// of a doublet of moment Γ s² along the ring's normal, with an error that
+/// falls as (s/r)².
+#[test]
+fn square_ring_far_field_is_a_doublet() {
+    use ravl_theory::analytic::doublet_velocity;
+    let s = 1.0;
+    // Centred on the origin: a = (-s/2, -s/2), b = (-s/2, s/2). The loop
+    // a -> b -> c -> d goes +y then +x then -y then -x: clockwise seen from
+    // +z, so the right-hand-rule normal is -z.
+    let a = [-0.5 * s, -0.5 * s, 0.0];
+    let b = [-0.5 * s, 0.5 * s, 0.0];
+    let m = [0.0, 0.0, -s * s];
+    let dirs: [[f64; 3]; 5] = [
+        [0.0, 0.0, 1.0],
+        [-1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.6, -0.48, 0.64],
+        [-0.36, 0.48, -0.8],
+    ];
+    // Not downstream in the ring's own plane: there the point sits between
+    // the two cancelling pairs of trailing legs, which are each 1e8 times
+    // stronger than the ring, so round-off swamps the comparison.
+    for dir in dirs {
+        let mut coeff_10 = 0.0;
+        for &dist in &[10.0, 100.0, 1000.0] {
+            let p = [dir[0] * dist, dir[1] * dist, dir[2] * dist];
+            let got = ring(p, a, b, s);
+            let want = doublet_velocity(p, m);
+            let err = norm([got[0] - want[0], got[1] - want[1], got[2] - want[2]]) / norm(want);
+            // Measured: 0.5 (s/r)² on the axis, 0.375 (s/r)² in the plane.
+            let coeff = err * (dist / s).powi(2);
+            assert!(coeff <= 0.501, "dir {dir:?}, r {dist}: error {err:e}");
+            if dist == 10.0 {
+                coeff_10 = coeff;
+            }
+            if dist == 1000.0 {
+                assert!(err <= 1e-6, "dir {dir:?}, r {dist}: error {err:e}");
+            }
+            if dist == 100.0 {
+                // The error really is the (s/r)² term: the same coefficient
+                // at r = 10 and 100 (at 1000 round-off starts to show
+                // upstream, from the 1 - cos t cancellation in each
+                // trailing leg, but stays below 1e-6).
+                assert!(
+                    (coeff - coeff_10).abs() <= 1e-2 * coeff_10,
+                    "dir {dir:?}: coefficient {coeff} at 100, {coeff_10} at 10"
+                );
+            }
+        }
+    }
+}
+
+/// Fourth-order central difference of component `k` of `f` along axis `j`.
+fn d4(f: &dyn Fn([f64; 3]) -> [f64; 3], p: [f64; 3], j: usize, k: usize, h: f64) -> f64 {
+    let at = |t: f64| {
+        let mut q = p;
+        q[j] += t;
+        f(q)[k]
+    };
+    (-at(2.0 * h) + 8.0 * at(h) - 8.0 * at(-h) + at(-2.0 * h)) / (12.0 * h)
+}
+
+/// Check K3, part 2: the induced velocity has zero divergence and zero curl
+/// away from the vortex lines (it is a potential flow). Checked for a single
+/// horseshoe and for the closed ring at 200 points.
+#[test]
+fn induced_velocity_is_divergence_and_curl_free() {
+    let mut rng = Lcg(0x4b33);
+    let mut worst = 0.0f64;
+    for _ in 0..200 {
+        let (p, a, b) = case(&mut rng, 0.2);
+        let sx = rng.range(0.2, 1.0);
+        let horseshoe = |q: [f64; 3]| {
+            let v = vorvelc(v3(q), true, v3(a), v3(b), 1.0, 0.0);
+            [v.x, v.y, v.z]
+        };
+        let closed = |q: [f64; 3]| ring(q, a, b, sx);
+        let fields: [&dyn Fn([f64; 3]) -> [f64; 3]; 2] = [&horseshoe, &closed];
+        for f in fields {
+            // Gradient scale: the legs' summed speed over the distance to
+            // the nearest line (the ring's extra legs are of the same size).
+            let dist = dist_segment(p, a, b)
+                .min(dist_ray(p, a))
+                .min(dist_ray(p, b));
+            let scale = scale(p, a, b) / dist;
+            let h = 1.5e-3 * dist;
+            let g = |j, k| d4(f, p, j, k, h);
+            let div = g(0, 0) + g(1, 1) + g(2, 2);
+            let curl = [g(1, 2) - g(2, 1), g(2, 0) - g(0, 2), g(0, 1) - g(1, 0)];
+            let e = div.abs().max(norm(curl)) / scale;
+            worst = worst.max(e);
+            assert!(
+                e <= 1e-10,
+                "p {p:?}: div {div:e}, curl {curl:?}, scale {scale:e}"
+            );
+        }
+    }
+    eprintln!("K3 worst divergence or curl / scale: {worst:e}");
+}

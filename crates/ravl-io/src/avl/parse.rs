@@ -89,7 +89,7 @@ pub fn airfoil_points(lines: &[Line<'_>]) -> Result<Vec<[f64; 2]>, LexError> {
             Err(e @ crate::userio::GetfltError::PastEnd { column, .. }) => {
                 return Err(LexError {
                     line: l.number,
-                    column: l.column + column - 1,
+                    column: l.column_at(column),
                     message: format!("AVL stops with a Fortran runtime error here: {e}"),
                 });
             }
@@ -100,7 +100,7 @@ pub fn airfoil_points(lines: &[Line<'_>]) -> Result<Vec<[f64; 2]>, LexError> {
             } else if slot.is_none() {
                 return Err(LexError {
                     line: l.number,
-                    column: l.column + f.column - 1,
+                    column: l.column_at(f.column),
                     message: "empty field: AVL would keep a value from an earlier line here"
                         .to_string(),
                 });
@@ -1192,7 +1192,7 @@ fn airfoil_range(line: &Line<'_>) -> Option<[f64; 2]> {
         number: line.number,
         text: &line.text[ib - 1..],
         full: &line.text[ib - 1..],
-        column: line.column + ib - 1,
+        column: line.column_at(ib),
     };
     match rest.getflt(2) {
         Ok(v) if v.len() == 2 => Some([v[0], v[1]]),
@@ -1405,7 +1405,7 @@ fn name_and_numbers(
         number: line.number,
         text: &line.text[end..stop],
         full: &line.text[end..stop],
-        column: line.column + end,
+        column: line.column_at(end + 1),
     };
     let numbers = rest.getflt(max)?;
     let token = &line.text[..end];

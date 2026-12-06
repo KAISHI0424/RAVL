@@ -1,8 +1,10 @@
 //! RAVL aerodynamics: vortex-lattice influence, solution and forces.
 
 pub mod freestream;
+pub mod vortex;
 
 pub use freestream::{Freestream, vinfab};
+pub use vortex::vorvelc;
 
 /// Name of this crate, used to check that the workspace builds.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");

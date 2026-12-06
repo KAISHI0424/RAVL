@@ -14,6 +14,11 @@
 //! AIC <i> <j> <AICN(i,j)>         (every column of the sampled rows)
 //! GAM <i> <GAM_U_0(i,1..6)>       (every vortex)
 //! GAMD <n> <i> <GAM_U_D(i,1..6,n)> (every control n, every vortex; T080)
+//! STATE <ALFA> <BETA> <VINF(3)> <WROT(3)>    (GAMSUM's flight state, T081)
+//! DELCON <n> <DELCON(n)>          (every control)
+//! GAMS <i> <GAM(i)> <GAM_U(i,1..6)>         (every vortex)
+//! GAMSD <n> <i> <GAM_D(i,n)>      (every control, every vortex)
+//! SRC <l> <SRC(l)> <DBL(1:3,l)>   (every body node slot)
 //! ```
 //!
 //! The sampled rows are [`solver_rows`]. Other lines are AVL's own messages,
@@ -28,6 +33,19 @@ use crate::geom::Fields;
 /// (`vanilla`, `plane`, `bd`), and Mach 0.78 with surfaces that shed no wake
 /// (`b737`).
 pub const SOLVER_CASES: [&str; 4] = ["vanilla", "plane", "bd", "b737"];
+
+/// The flight state of a solver dump's GAMSUM rows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FlightState {
+    /// `ALFA`, radians.
+    pub alpha: f64,
+    /// `BETA`, radians.
+    pub beta: f64,
+    /// `VINF`.
+    pub vinf: [f64; 3],
+    /// `WROT`.
+    pub wrot: [f64; 3],
+}
 
 /// One solver dump.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -59,6 +77,16 @@ pub struct SolverDump {
     /// `GAM_U_D(i, 1..6, n)`: `gam_d[n][i]`, the unit solutions' derivatives
     /// with respect to control variable `n` (0-based here).
     pub gam_d: Vec<Vec<[f64; 6]>>,
+    /// GAMSUM's flight state: alpha, beta (radians), `VINF`, `WROT`.
+    pub state: Option<FlightState>,
+    /// `DELCON(n)` at that state.
+    pub delcon: Vec<f64>,
+    /// `GAM(i)` and `GAM_U(i, 1..6)` at that state.
+    pub gam_state: Vec<(f64, [f64; 6])>,
+    /// `GAM_D(i, n)` at that state: `gam_d_state[n][i]`.
+    pub gam_d_state: Vec<Vec<f64>>,
+    /// `SRC(l)` and `DBL(1:3, l)` of every body node slot at that state.
+    pub src: Vec<(f64, [f64; 3])>,
     /// AVL's own messages.
     pub messages: Vec<String>,
 }
@@ -81,7 +109,9 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 6] = ["SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD"];
+const KEYS: [&str; 11] = [
+    "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "STATE", "DELCON", "GAMS", "GAMSD", "SRC",
+];
 
 /// Parse a solver dump (see the module docs). A dump of a file AVL stopped
 /// on (`SOLVER 1`) is an error.
@@ -191,8 +221,80 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     (row, col) = (row + 1, 0);
                 }
             }
+            "STATE" => {
+                let c = d.ncontrol;
+                order(
+                    d.gam_d.iter().map(Vec::len).sum::<usize>() == c * n,
+                    "every GAMD row",
+                )?;
+                if d.state.is_some() {
+                    return Err(f.err("a second STATE row"));
+                }
+                d.state = Some(FlightState {
+                    alpha: f.real()?,
+                    beta: f.real()?,
+                    vinf: f.vec3()?,
+                    wrot: f.vec3()?,
+                });
+            }
+            "DELCON" => {
+                order(d.state.is_some(), "the STATE row")?;
+                if !d.gam_state.is_empty() || d.delcon.len() == d.ncontrol {
+                    return Err(f.err("out of place"));
+                }
+                f.index(d.delcon.len() + 1)?;
+                d.delcon.push(f.real()?);
+            }
+            "GAMS" => {
+                order(
+                    d.state.is_some() && d.delcon.len() == d.ncontrol,
+                    "every DELCON row",
+                )?;
+                if !d.gam_d_state.is_empty() || d.gam_state.len() == n {
+                    return Err(f.err("out of place"));
+                }
+                f.index(d.gam_state.len() + 1)?;
+                let g = f.real()?;
+                let mut u = [0.0; 6];
+                for v in &mut u {
+                    *v = f.real()?;
+                }
+                d.gam_state.push((g, u));
+            }
+            "GAMSD" => {
+                order(d.gam_state.len() == n, "every GAMS row")?;
+                if !d.src.is_empty() {
+                    return Err(f.err("out of place"));
+                }
+                let c = f.int()?;
+                let (want_c, want_i) = match d.gam_d_state.last() {
+                    Some(v) if v.len() < n => (d.gam_d_state.len(), v.len() + 1),
+                    _ => (d.gam_d_state.len() + 1, 1),
+                };
+                if c != want_c || c > d.ncontrol {
+                    return Err(f.err(&format!("control {c}, expected {want_c}")));
+                }
+                f.index(want_i)?;
+                if want_i == 1 {
+                    d.gam_d_state.push(Vec::with_capacity(n));
+                }
+                d.gam_d_state.last_mut().unwrap().push(f.real()?);
+            }
+            "SRC" => {
+                order(
+                    d.gam_state.len() == n
+                        && d.gam_d_state.iter().map(Vec::len).sum::<usize>() == d.ncontrol * n,
+                    "every GAMSD row",
+                )?;
+                f.index(d.src.len() + 1)?;
+                let v = f.real()?;
+                d.src.push((v, f.vec3()?));
+            }
             "GAMD" => {
                 order(d.gam.len() == n, "every GAM row")?;
+                if d.state.is_some() {
+                    return Err(f.err("after the STATE row"));
+                }
                 let c = f.int()?;
                 // Controls 1..NCONTROL in order, each with vortices 1..NVOR.
                 let (want_c, want_i) = match d.gam_d.last() {
@@ -237,6 +339,13 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
         return Err(DataError(format!(
             "{} GAM rows, expected {}",
             d.gam.len(),
+            d.nvor
+        )));
+    }
+    if d.state.is_some() && d.gam_state.len() != d.nvor {
+        return Err(DataError(format!(
+            "{} GAMS rows, expected {}",
+            d.gam_state.len(),
             d.nvor
         )));
     }
@@ -405,6 +514,62 @@ mod tests {
                 "line 1: LVNC row: before the SOLVER row",
             ),
             (" only messages\n".to_string(), "no SOLVER row"),
+        ];
+        for (text, want) in cases {
+            assert_eq!(err(&text), want, "{text}");
+        }
+    }
+
+    fn with_state() -> String {
+        let z = "0.0000000000000000E+000";
+        let mut t = dump();
+        t += &format!("STATE {z} {z} {ONE} {z} {z} {z} {z} {z}\n");
+        t += &format!("DELCON 1 {TWO}\n");
+        for i in 1..=2 {
+            t += &format!("GAMS {i} {TWO} {ONE} {ONE} {ONE} {ONE} {ONE} {ONE}\n");
+        }
+        for i in 1..=2 {
+            t += &format!("GAMSD 1 {i} {ONE}\n");
+        }
+        t += &format!("SRC 1 {ONE} {z} {z} {TWO}\n");
+        t
+    }
+
+    #[test]
+    fn a_flight_state() {
+        let d = parse_solver(&with_state()).unwrap();
+        let st = d.state.unwrap();
+        assert_eq!((st.vinf, st.wrot), ([1.0, 0.0, 0.0], [0.0; 3]));
+        assert_eq!(d.delcon, [2.0]);
+        assert_eq!(d.gam_state[1], (2.0, [1.0; 6]));
+        assert_eq!(d.gam_d_state, [vec![1.0, 1.0]]);
+        assert_eq!(d.src, [(1.0, [0.0, 0.0, 2.0])]);
+        let t = with_state();
+        let cases: Vec<(String, &str)> = vec![
+            (
+                t.replace(&format!("DELCON 1 {TWO}\n"), ""),
+                "line 17: GAMS row before every DELCON row",
+            ),
+            (
+                t.replace("GAMSD 1 2", "GAMSD 1 3"),
+                "line 21: GAMSD row: number 3, expected 2",
+            ),
+            (
+                t.replace(&format!("GAMSD 1 2 {ONE}\n"), ""),
+                "line 21: SRC row before every GAMSD row",
+            ),
+            (
+                t.replace("GAMS 2 ", "GAMS 3 "),
+                "line 19: GAMS row: number 3, expected 2",
+            ),
+            (
+                t.clone() + "SRC 3 1\n",
+                "line 23: SRC row: number 3, expected 2",
+            ),
+            (
+                t[..t.find("GAMS 2").unwrap()].to_string(),
+                "1 GAMS rows, expected 2",
+            ),
         ];
         for (text, want) in cases {
             assert_eq!(err(&text), want, "{text}");

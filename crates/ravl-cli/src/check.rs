@@ -10,8 +10,10 @@ pub const LATIN1_NOTE: &str = "read as Latin-1: the file is not UTF-8";
 
 /// What `ravl check` prints for a file that loads: one line per warning, in
 /// the order AVL meets them, a note if the file was read as Latin-1 (it is
-/// not UTF-8; see `ravl_io::text`), then a summary. `name` is the file name
-/// as the user gave it.
+/// not UTF-8; see `ravl_io::text`), AVL's own summary after `LOAD` (Mach,
+/// bodies, surfaces, strips, vortices, control and design variables,
+/// symmetry planes; `ravl_geom::input::LoadSummary`), then RAVL's one-line
+/// summary. `name` is the file name as the user gave it.
 pub fn report(name: &str, file: &AvlFile, latin1: bool) -> String {
     let mut out = String::new();
     for w in &file.warnings {
@@ -20,17 +22,11 @@ pub fn report(name: &str, file: &AvlFile, latin1: bool) -> String {
     if latin1 {
         out.push_str(&format!("{name}: note: {LATIN1_NOTE}\n"));
     }
-    // AVL counts the image surfaces and bodies YDUPLICATE adds.
-    let surfaces: usize = file
-        .surfaces
-        .iter()
-        .map(|s| 1 + usize::from(s.y_duplicate.is_some()))
-        .sum();
-    let bodies: usize = file
-        .bodies
-        .iter()
-        .map(|b| 1 + usize::from(b.y_duplicate.is_some()))
-        .sum();
+    // AVL's own summary after LOAD, as it prints it.
+    if let Ok(summary) = ravl_geom::input::LoadSummary::of(file) {
+        out.push_str(&summary.avl_text());
+    }
+    let (surfaces, bodies) = counts(file);
     let plural =
         |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     out.push_str(&format!(
@@ -42,14 +38,173 @@ pub fn report(name: &str, file: &AvlFile, latin1: bool) -> String {
     out
 }
 
+/// The surfaces and bodies AVL builds: the file's own plus the images
+/// `YDUPLICATE` adds.
+fn counts(file: &AvlFile) -> (usize, usize) {
+    let surfaces = file
+        .surfaces
+        .iter()
+        .map(|s| 1 + usize::from(s.y_duplicate.is_some()))
+        .sum();
+    let bodies = file
+        .bodies
+        .iter()
+        .map(|b| 1 + usize::from(b.y_duplicate.is_some()))
+        .sum();
+    (surfaces, bodies)
+}
+
+/// How `ravl check` ended for a file.
+#[derive(Debug)]
+pub enum Outcome<'a> {
+    /// The file loads; `latin1` when it was read as Latin-1; `controls` to
+    /// add AVL's control variable list (`--controls`).
+    Loaded {
+        file: &'a AvlFile,
+        latin1: bool,
+        controls: bool,
+        /// With `--limits`: the file's counts against AVL's array limits.
+        limits: Option<Vec<ravl_geom::input::LimitUse>>,
+    },
+    /// AVL would refuse the file, or stop while building it.
+    Refused(&'a ravl_io::lexer::LexError),
+    /// The file can't be read (the message says why).
+    Unreadable(String),
+}
+
+/// AVL's summary after `LOAD` as a JSON object (`summary` in
+/// `docs/cli-json.md`): the numbers of [`ravl_geom::input::LoadSummary`],
+/// with AVL's names. A number that is not finite (a `NaN` Mach) is `null`.
+pub fn json_summary(s: &ravl_geom::input::LoadSummary) -> serde_json::Value {
+    serde_json::json!({
+        "mach": s.mach,
+        "bodies": s.bodies,
+        "surfaces": s.surfaces,
+        "strips": s.strips,
+        "vortices": s.vortices,
+        "controls": s.controls,
+        "designs": s.designs,
+        "iysym": s.iysym,
+        "izsym": s.izsym,
+        // AVL 3.52 always prints Ysym = 0.
+        "ysym": 0.0,
+        "zsym": s.zsym,
+    })
+}
+
+/// AVL's control variables as `ravl check --controls --json` lists them
+/// (`controls` in `docs/cli-json.md`): per `D<n>` line of the table
+/// ([`ravl_geom::input::control_rows`]), its number, key and constraint
+/// name as text (trailing blanks dropped; a file read as Latin-1 decoded
+/// as Latin-1; a UTF-8 character AVL cut dropped, as RAVL drops it from
+/// names), and the name's bytes as AVL stored them.
+pub fn json_controls(file: &AvlFile, latin1: bool) -> serde_json::Value {
+    let text = |b: &[u8]| -> String {
+        let s = if latin1 {
+            b.iter().map(|&c| char::from(c)).collect()
+        } else {
+            match std::str::from_utf8(b) {
+                Ok(t) => t.to_string(),
+                // Cut inside its last character: drop it, as RAVL's names do.
+                Err(e) if e.error_len().is_none() => {
+                    String::from_utf8_lossy(&b[..e.valid_up_to()]).into_owned()
+                }
+                Err(_) => String::from_utf8_lossy(b).into_owned(),
+            }
+        };
+        s.trim_end_matches(' ').to_string()
+    };
+    ravl_geom::input::control_rows(file)
+        .iter()
+        .map(|r| {
+            serde_json::json!({
+                "number": r.number,
+                "key": text(&r.key),
+                "constraint": text(&r.constraint),
+                "name": text(&r.dname),
+                "bytes": r.dname,
+            })
+        })
+        .collect()
+}
+
+/// What `ravl check --json` prints: one JSON object on one line, keys in
+/// alphabetical order (schema in `docs/cli-json.md`).
+pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
+    use serde_json::json;
+    let v = match outcome {
+        Outcome::Loaded {
+            file,
+            latin1,
+            controls,
+            limits,
+        } => {
+            let (surfaces, bodies) = counts(file);
+            let warnings: Vec<_> = file
+                .warnings
+                .iter()
+                .map(|w| json!({"line": w.line, "message": w.message}))
+                .collect();
+            // AVL's summary after LOAD (T271); a file that loads always has one.
+            let summary = match ravl_geom::input::LoadSummary::of(file) {
+                Ok(s) => json_summary(&s),
+                Err(_) => serde_json::Value::Null,
+            };
+            let mut v = json!({
+                "file": name,
+                "status": "loaded",
+                "latin1": latin1,
+                "warnings": warnings,
+                "surfaces": surfaces,
+                "bodies": bodies,
+                "summary": summary,
+            });
+            if *controls {
+                v["controls"] = json_controls(file, *latin1);
+            }
+            if let Some(uses) = limits {
+                v["limits"] = uses
+                    .iter()
+                    .map(|u| json!({"what": u.what, "avl": u.avl_name, "used": u.used, "limit": u.limit}))
+                    .collect();
+            }
+            v
+        }
+        Outcome::Refused(e) => json!({
+            "file": name,
+            "status": "error",
+            "error": {"line": e.line, "column": e.column, "message": e.message},
+        }),
+        Outcome::Unreadable(msg) => json!({
+            "file": name,
+            "status": "error",
+            "error": {"line": null, "column": null, "message": msg},
+        }),
+    };
+    format!("{v}\n")
+}
+
 /// Run `ravl check` on `path`: exit code 0 when the file loads, 1 when it
-/// can't be read or AVL would refuse it (or stop while building it).
-pub fn run(path: &Path) -> ExitCode {
+/// can't be read or AVL would refuse it (or stop while building it). With
+/// `json`, the result goes to standard output as one JSON object
+/// ([`json_report`]), errors included. With `controls`, a file that loads
+/// is followed by AVL's variable/constraint table
+/// ([`ravl_geom::input::variable_table`]), written as AVL's bytes, or with
+/// `json` gets a `controls` list ([`json_controls`]). With `limits`, the
+/// file's counts against AVL's array limits follow the report
+/// ([`ravl_geom::input::limits_text`]), or with `json` a `limits` list.
+pub fn run(path: &Path, json: bool, controls: bool, limits: bool) -> ExitCode {
+    // With `json`, `controls` adds the list to the JSON object instead.
     let name = path.display().to_string();
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("ravl check: can't read {name}: {e}");
+            let msg = format!("can't read {name}: {e}");
+            if json {
+                print!("{}", json_report(&name, &Outcome::Unreadable(msg)));
+            } else {
+                eprintln!("ravl check: {msg}");
+            }
             return ExitCode::FAILURE;
         }
     };
@@ -57,10 +212,47 @@ pub fn run(path: &Path) -> ExitCode {
     // AVL reads bytes (text that is not UTF-8 is read as Latin-1), samples
     // each airfoil and body shape at its line, and stops while placing the
     // strips of a surface whose Nspanwise is too few for its sections.
-    match ravl_geom::input::load_avl_bytes(&bytes, dir) {
+    let result = ravl_geom::input::load_avl_bytes(&bytes, dir);
+    let latin1 = ravl_io::text::decode(&bytes).latin1;
+    if json {
+        let outcome = match &result {
+            Ok(file) => Outcome::Loaded {
+                file,
+                latin1,
+                controls,
+                limits: if limits {
+                    ravl_geom::input::limit_uses(file, dir)
+                } else {
+                    None
+                },
+            },
+            Err(e) => Outcome::Refused(e),
+        };
+        print!("{}", json_report(&name, &outcome));
+        return if result.is_ok() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
+    }
+    match result {
         Ok(file) => {
-            let latin1 = ravl_io::text::decode(&bytes).latin1;
             print!("{}", report(&name, &file, latin1));
+            if limits && let Some(uses) = ravl_geom::input::limit_uses(&file, dir) {
+                print!("{}", ravl_geom::input::limits_text(&name, &uses));
+            }
+            if controls {
+                use std::io::Write;
+                let mut out = std::io::stdout().lock();
+                // Names are AVL's bytes, which may cut a UTF-8 character.
+                if out
+                    .write_all(&ravl_geom::input::variable_table(&file))
+                    .and_then(|()| out.flush())
+                    .is_err()
+                {
+                    return ExitCode::FAILURE;
+                }
+            }
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -83,18 +275,164 @@ mod tests {
         assert_eq!(
             report("w.avl", &f, false),
             "w.avl:15: warning: misplaced line 'BSEC': no active body for this section\n\
-             w.avl:16: warning: line ignored: 1 2 3 4\n\
+             w.avl:16: warning: line ignored: 1 2 3 4\n \
+             Mach =    0.0000\n\n    0 Bodies\n    2 Solid surfaces\n    0 Strips\n    0 Vortices\n\n    \
+             0 Control variables\n    0 Design parameters\n\
              w.avl: loaded, 2 surfaces and 0 bodies (images included), 2 warnings\n"
         );
         let f = parse_avl("T\n0\n0 0 0\n1 1 1\n0 0 0\nBODY\nB\n4 1\n").unwrap();
+        let avl = format!(
+            " Mach ={:>10}\n\n    1 Bodies\n    0 Solid surfaces\n    0 Strips\n    0 Vortices\n\n{}",
+            "0.0000", "    0 Control variables\n    0 Design parameters\n"
+        );
         assert_eq!(
             report("b.avl", &f, false),
-            "b.avl: loaded, 0 surfaces and 1 body (images included), 0 warnings\n"
+            format!("{avl}b.avl: loaded, 0 surfaces and 1 body (images included), 0 warnings\n")
         );
         assert_eq!(
             report("b.avl", &f, true),
-            "b.avl: note: read as Latin-1: the file is not UTF-8\n\
-             b.avl: loaded, 0 surfaces and 1 body (images included), 0 warnings\n"
+            format!(
+                "b.avl: note: read as Latin-1: the file is not UTF-8\n{avl}\
+                 b.avl: loaded, 0 surfaces and 1 body (images included), 0 warnings\n"
+            )
         );
+    }
+
+    #[test]
+    fn json_report_exact() {
+        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n4 1\nYDUPLICATE\n0\n\
+                   SECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\nBSEC\n1 2 3 4\n";
+        let f = parse_avl(src).unwrap();
+        assert_eq!(
+            json_report(
+                "w.avl",
+                &Outcome::Loaded {
+                    file: &f,
+                    latin1: false,
+                    controls: false,
+                    limits: None,
+                }
+            ),
+            "{\"bodies\":0,\"file\":\"w.avl\",\"latin1\":false,\"status\":\"loaded\",\
+             \"summary\":{\"bodies\":0,\"controls\":0,\"designs\":0,\"iysym\":0,\"izsym\":0,\
+             \"mach\":0.0,\"strips\":0,\"surfaces\":2,\"vortices\":0,\"ysym\":0.0,\"zsym\":0.0},\
+             \"surfaces\":2,\"warnings\":[{\"line\":15,\"message\":\"misplaced line 'BSEC': \
+             no active body for this section\"},{\"line\":16,\"message\":\"line ignored: 1 2 3 \
+             4\"}]}\n"
+        );
+        let e = ravl_io::lexer::LexError {
+            line: 3,
+            column: 7,
+            message: "bad \"number\"\t\u{e9}".into(),
+        };
+        assert_eq!(
+            json_report("a b.avl", &Outcome::Refused(&e)),
+            "{\"error\":{\"column\":7,\"line\":3,\"message\":\"bad \\\"number\\\"\\t\u{e9}\"},\
+             \"file\":\"a b.avl\",\"status\":\"error\"}\n"
+        );
+        assert_eq!(
+            json_report("x", &Outcome::Unreadable("can't read x".into())),
+            "{\"error\":{\"column\":null,\"line\":null,\"message\":\"can't read x\"},\
+             \"file\":\"x\",\"status\":\"error\"}\n"
+        );
+    }
+
+    #[test]
+    fn json_summary_exact() {
+        let s = ravl_geom::input::LoadSummary {
+            mach: -0.25,
+            bodies: 3,
+            surfaces: 101,
+            strips: 9999,
+            vortices: 10000,
+            controls: 30,
+            designs: 20,
+            iysym: -1,
+            izsym: 1,
+            zsym: -0.05,
+        };
+        assert_eq!(
+            json_summary(&s).to_string(),
+            "{\"bodies\":3,\"controls\":30,\"designs\":20,\"iysym\":-1,\"izsym\":1,\
+             \"mach\":-0.25,\"strips\":9999,\"surfaces\":101,\"vortices\":10000,\
+             \"ysym\":0.0,\"zsym\":-0.05}"
+        );
+        let nan = ravl_geom::input::LoadSummary {
+            mach: f64::NAN,
+            zsym: f64::INFINITY,
+            ..s
+        };
+        let v = json_summary(&nan);
+        assert!(v["mach"].is_null() && v["zsym"].is_null());
+    }
+
+    proptest::proptest! {
+        /// The JSON summary holds exactly the numbers of `LoadSummary`.
+        #[test]
+        fn json_summary_counts_equal_load_summary(
+            counts in proptest::array::uniform5(0usize..usize::MAX),
+            designs in 0usize..=20,
+            iysym in -1i32..=1,
+            izsym in -1i32..=1,
+            mach in proptest::num::f64::NORMAL | proptest::num::f64::ZERO | proptest::num::f64::SUBNORMAL,
+            zsym in proptest::num::f64::NORMAL | proptest::num::f64::ZERO,
+        ) {
+            let s = ravl_geom::input::LoadSummary {
+                mach,
+                bodies: counts[0],
+                surfaces: counts[1],
+                strips: counts[2],
+                vortices: counts[3],
+                controls: counts[4] % 31,
+                designs,
+                iysym,
+                izsym,
+                zsym,
+            };
+            let out = json_summary(&s).to_string();
+            let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+            let n = |k: &str| v[k].as_u64().map(|x| x as usize);
+            proptest::prop_assert_eq!(v.as_object().unwrap().len(), 11);
+            proptest::prop_assert_eq!(n("bodies"), Some(s.bodies));
+            proptest::prop_assert_eq!(n("surfaces"), Some(s.surfaces));
+            proptest::prop_assert_eq!(n("strips"), Some(s.strips));
+            proptest::prop_assert_eq!(n("vortices"), Some(s.vortices));
+            proptest::prop_assert_eq!(n("controls"), Some(s.controls));
+            proptest::prop_assert_eq!(n("designs"), Some(s.designs));
+            proptest::prop_assert_eq!(v["iysym"].as_i64(), Some(i64::from(iysym)));
+            proptest::prop_assert_eq!(v["izsym"].as_i64(), Some(i64::from(izsym)));
+            // Bit for bit: serde_json writes the shortest round-trip decimal.
+            proptest::prop_assert_eq!(v["mach"].as_f64().map(f64::to_bits), Some(mach.to_bits()));
+            proptest::prop_assert_eq!(v["zsym"].as_f64().map(f64::to_bits), Some(zsym.to_bits()));
+            proptest::prop_assert_eq!(v["ysym"].as_f64(), Some(0.0));
+        }
+
+        /// Any warnings and file name survive the JSON round trip, on one line.
+        #[test]
+        fn json_round_trips(
+            name in "\\PC{0,20}",
+            ws in proptest::collection::vec((0usize..100_000, "\\PC{0,40}|[\\x00-\\x1f\"\\\\]{0,5}"), 0..6),
+            latin1: bool,
+        ) {
+            let f = AvlFile {
+                header: parse_avl("T\n0\n0 0 0\n1 1 1\n0 0 0\n").unwrap().header,
+                surfaces: Vec::new(),
+                bodies: Vec::new(),
+                warnings: ws.iter().map(|(l, m)| ravl_io::Warning::new(*l, m.clone())).collect(),
+            };
+            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, limits: None });
+            proptest::prop_assert!(out.ends_with('\n'));
+            proptest::prop_assert_eq!(out.matches('\n').count(), 1);
+            let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+            proptest::prop_assert_eq!(v["file"].as_str(), Some(name.as_str()));
+            proptest::prop_assert_eq!(v["latin1"].as_bool(), Some(latin1));
+            let got: Vec<(usize, String)> = v["warnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|w| (w["line"].as_u64().unwrap() as usize, w["message"].as_str().unwrap().to_string()))
+                .collect();
+            proptest::prop_assert_eq!(got, ws);
+        }
     }
 }

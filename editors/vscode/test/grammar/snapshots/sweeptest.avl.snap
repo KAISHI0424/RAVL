@@ -1,0 +1,79 @@
+>Swept Hershey-Bar Wing
+#^^^^^^^^^^^^^^^^^^^^^^ entity.name.type.title.avl
+>#Mach
+#^^^^^ comment.line.avl
+> 0.0    
+# ^^^ constant.numeric.avl
+>#IYsym   IZsym   Zsym
+#^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+> 1       0       0.0
+# ^ constant.numeric.avl
+#         ^ constant.numeric.avl
+#                 ^^^ constant.numeric.avl
+>#Sref    Cref    Bref
+#^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>0.2      0.1     2.0
+#^^^ constant.numeric.avl
+#         ^^^ constant.numeric.avl
+#                 ^^^ constant.numeric.avl
+>#Xref    Yref    Zref
+#^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>0.5      0.0     0.0
+#^^^ constant.numeric.avl
+#         ^^^ constant.numeric.avl
+#                 ^^^ constant.numeric.avl
+>#
+#^ comment.line.avl
+>SURFACE 
+#^^^^^^^ keyword.control.block.avl
+>WING 
+#^^^^ entity.name.section.avl
+>#Nchordwise  Cspace    Nspanwise   Sspace
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>12           1.0       24          1.0
+#^^ constant.numeric.avl
+#             ^^^ constant.numeric.avl
+#                       ^^ constant.numeric.avl
+#                                   ^^^ constant.numeric.avl
+>#
+#^ comment.line.avl
+>
+>SCALE
+#^^^^^ keyword.other.avl
+>1.0  1.0  1.0
+#^^^ constant.numeric.avl
+#     ^^^ constant.numeric.avl
+#          ^^^ constant.numeric.avl
+>
+>TRANSLATE
+#^^^^^^^^^ keyword.other.avl
+>-0.025  0.0  0.0
+#^^^^^^ constant.numeric.avl
+#        ^^^ constant.numeric.avl
+#             ^^^ constant.numeric.avl
+>
+>SECTION
+#^^^^^^^ keyword.other.avl
+>#Xle    Yle    Zle     Chord   Ainc 
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>0.000   0.000  0.000   0.1      0.  
+#^^^^^ constant.numeric.avl
+#        ^^^^^ constant.numeric.avl
+#               ^^^^^ constant.numeric.avl
+#                       ^^^ constant.numeric.avl
+#                                ^^ constant.numeric.avl
+>
+>SECTION
+#^^^^^^^ keyword.other.avl
+>#Xle    Yle    Zle     Chord   Ainc 
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>1.000   1.000  0.000   0.1      0.  
+#^^^^^ constant.numeric.avl
+#        ^^^^^ constant.numeric.avl
+#               ^^^^^ constant.numeric.avl
+#                       ^^^ constant.numeric.avl
+#                                ^^ constant.numeric.avl
+>
+>
+>
+>

@@ -1,0 +1,125 @@
+//! T078: the normalwash AIC matrix RAVL assembles equals AVL 3.52's, as
+//! `SETUP` builds it before `LUDCMP` (`reference/outputs/<case>/solver.txt`,
+//! T077), for `vanilla`, `plane`, `bd` and `b737` (Mach 0.78, no-wake
+//! surfaces): every `LVNC` flag exactly; every row's sum (added in order)
+//! and diagonal, and every entry of the printed rows, bit for bit on Linux
+//! and within 1e-12 of the row's size elsewhere. The parallel assembly is
+//! bit-identical to the serial one.
+
+use ravl_aero::{core_size, image_planes, normalwash_aic, normalwash_aic_serial, prandtl_glauert};
+use ravl_geom::input::load_avl_bytes;
+use ravl_geom::mesh::Mesh;
+use ravl_testdata::{SOLVER_CASES, reference_solver, runs_dir};
+
+fn load(case: &str) -> (ravl_io::avl::AvlFile, Mesh) {
+    let dir = runs_dir();
+    let bytes = std::fs::read(dir.join(format!("{case}.avl"))).unwrap();
+    let latin1 = ravl_io::text::decode(&bytes).latin1;
+    let file = load_avl_bytes(&bytes, &dir).unwrap_or_else(|e| panic!("{case}: {e}"));
+    let mesh = Mesh::from_avl(&file, &dir, latin1).unwrap_or_else(|e| panic!("{case}: {e}"));
+    (file, mesh)
+}
+
+fn same(case: &str, what: &str, got: f64, want: f64, scale: f64) {
+    let ok = if cfg!(target_os = "linux") {
+        got.to_bits() == want.to_bits()
+    } else {
+        (got - want).abs() <= 1e-12 * scale
+    };
+    assert!(ok, "{case}: {what}: {got:e} vs {want:e}");
+}
+
+#[test]
+fn every_solver_samples_aic_is_avls() {
+    let mut values = 0;
+    for case in SOLVER_CASES {
+        let d = reference_solver(case).unwrap();
+        let (file, m) = load(case);
+        let beta = prandtl_glauert(file.header.mach).unwrap();
+        assert_eq!(beta.to_bits(), d.betm.to_bits(), "{case}: BETM");
+        let planes = image_planes(&file.header);
+        let core = core_size(&file.header);
+        let a = normalwash_aic(&m, beta, &planes, &core);
+        assert_eq!(a.n, d.nvor, "{case}");
+        assert_eq!(a.lvnc, d.lvnc, "{case}: LVNC");
+        for i in 0..a.n {
+            let row = a.row(i);
+            let scale = row.iter().map(|x| x.abs()).sum::<f64>().max(1.0);
+            let sum = row.iter().fold(0.0, |s, x| s + x);
+            same(
+                case,
+                &format!("row {} sum", i + 1),
+                sum,
+                d.row_sums[i],
+                scale,
+            );
+            same(
+                case,
+                &format!("AICN({0},{0})", i + 1),
+                row[i],
+                d.diagonal[i],
+                scale,
+            );
+            values += 2;
+        }
+        for (i1, want) in &d.rows {
+            let row = a.row(i1 - 1);
+            let scale = want.iter().map(|x| x.abs()).sum::<f64>().max(1.0);
+            for (j, (g, w)) in row.iter().zip(want).enumerate() {
+                same(case, &format!("AICN({i1},{})", j + 1), *g, *w, scale);
+                values += 1;
+            }
+        }
+        let serial = normalwash_aic_serial(&m, beta, &planes, &core);
+        assert!(
+            serial
+                .matrix
+                .iter()
+                .zip(&a.matrix)
+                .all(|(s, p)| s.to_bits() == p.to_bits())
+                && serial.lvnc == a.lvnc,
+            "{case}: parallel and serial differ"
+        );
+    }
+    // Row sums and diagonals of 294 + 56 + 484 + 1505 rows, and the printed
+    // rows: 38 x 294, 56 x 56, 39 x 484 and 41 x 1505 entries.
+    assert_eq!(
+        values,
+        2 * (294 + 56 + 484 + 1505) + 38 * 294 + 56 * 56 + 39 * 484 + 41 * 1505
+    );
+}
+
+/// Mutation checks: a wrong Mach number, an extra image plane, a wrong
+/// core size or a dropped no-wake row each change the matrix.
+#[test]
+fn each_input_matters() {
+    let (file, m) = load("b737");
+    let beta = prandtl_glauert(file.header.mach).unwrap();
+    let planes = image_planes(&file.header);
+    let core = core_size(&file.header);
+    let base = normalwash_aic(&m, beta, &planes, &core);
+    let differs = |b: &ravl_aero::Aic| b.matrix != base.matrix;
+    assert!(differs(&normalwash_aic(&m, 1.0, &planes, &core)));
+    let mut p = planes;
+    // b737 is built with YDUPLICATE (iYsym 0): add a y image plane.
+    assert_eq!(planes.iysym, 0);
+    p.iysym = 1;
+    assert!(differs(&normalwash_aic(&m, beta, &p, &core)));
+    // b737's surfaces share one component, so the core size shows on
+    // vanilla, whose surfaces are separate components.
+    let (vf, vm) = load("vanilla");
+    let (vp, vc) = (image_planes(&vf.header), core_size(&vf.header));
+    let mut c = vc;
+    c.width_fraction = 1.0;
+    assert_ne!(
+        normalwash_aic(&vm, 1.0, &vp, &c).matrix,
+        normalwash_aic(&vm, 1.0, &vp, &vc).matrix
+    );
+    let mut all_wake = m.clone();
+    for s in &mut all_wake.surfaces {
+        s.sheds_wake = true;
+    }
+    let b = normalwash_aic(&all_wake, beta, &planes, &core);
+    assert!(differs(&b) && b.lvnc.iter().all(|&x| x));
+    assert_eq!(base.lvnc.iter().filter(|&&x| !x).count(), 5);
+}

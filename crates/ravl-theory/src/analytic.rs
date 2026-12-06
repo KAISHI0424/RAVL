@@ -162,12 +162,57 @@ pub fn doublet_velocity(p: [f64; 3], m: [f64; 3]) -> [f64; 3] {
     ]
 }
 
+/// Area of a trapezoidal wing panel with parallel root and tip chords
+/// `c_root` and `c_tip`, `length` apart (measured along the span, in the
+/// panel's own plane): `length (c_root + c_tip) / 2`.
+///
+/// Source: D. P. Raymer, *Aircraft Design: A Conceptual Approach*, 6th ed.,
+/// chapter 4 (wing geometry: the trapezoidal reference wing).
+pub fn trapezoid_area(c_root: f64, c_tip: f64, length: f64) -> f64 {
+    0.5 * length * (c_root + c_tip)
+}
+
+/// Mean aerodynamic chord of a trapezoidal panel, `∫c² dy / ∫c dy`:
+/// `(2/3) c_root (1 + λ + λ²) / (1 + λ)` with taper ratio
+/// `λ = c_tip / c_root`. Written as `(2/3) (cr² + cr ct + ct²) / (cr + ct)`
+/// so that `c_root = 0` works too.
+///
+/// Source: as [`trapezoid_area`] (Raymer, chapter 4, the MAC formula).
+pub fn trapezoid_mac(c_root: f64, c_tip: f64) -> f64 {
+    2.0 / 3.0 * (c_root * c_root + c_root * c_tip + c_tip * c_tip) / (c_root + c_tip)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn close(a: f64, b: f64, rel: f64) -> bool {
         (a - b).abs() <= rel * b.abs().max(f64::MIN_POSITIVE)
+    }
+
+    /// Area and MAC against Simpson's rule, which is exact for the linear
+    /// chord and its square, plus the textbook special cases.
+    #[test]
+    fn trapezoid_area_and_mac() {
+        for (cr, ct, len) in [
+            (1.0, 1.0, 3.0),
+            (2.0, 0.5, 7.0),
+            (0.0, 1.5, 2.0),
+            (3.0, 0.0, 1.0),
+        ] {
+            let c = |f: f64| cr + f * (ct - cr);
+            let simpson = |g: &dyn Fn(f64) -> f64| len / 6.0 * (g(0.0) + 4.0 * g(0.5) + g(1.0));
+            let area = simpson(&c);
+            let c2 = simpson(&|f| c(f) * c(f));
+            assert!(close(trapezoid_area(cr, ct, len), area, 1e-15));
+            assert!(close(trapezoid_mac(cr, ct), c2 / area, 1e-15));
+        }
+        assert_eq!(trapezoid_mac(1.25, 1.25), 1.25);
+        assert!(close(trapezoid_mac(3.0, 0.0), 2.0, 1e-15));
+        // Raymer's form with taper ratio 0.4.
+        let (cr, lam) = (2.0, 0.4);
+        let raymer = 2.0 / 3.0 * cr * (1.0 + lam + lam * lam) / (1.0 + lam);
+        assert!(close(trapezoid_mac(cr, lam * cr), raymer, 1e-15));
     }
 
     #[test]

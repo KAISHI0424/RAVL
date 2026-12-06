@@ -3,7 +3,7 @@
 use crate::lexer::{LexError, Line, significant_lines};
 
 use super::model::fortran_count;
-use super::{AvlFile, Header, SpanSpacing, Surface, VortexCore, Warning};
+use super::{AvlFile, Header, Section, SpanSpacing, Surface, VortexCore, Warning};
 
 /// Cursor over the significant lines of a file.
 #[derive(Debug)]
@@ -224,6 +224,26 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                     _ => s.load = false,
                 }
             }
+            "SECT" => {
+                let Active::Surface(i) = active else {
+                    misplaced(&mut warnings, "no active surface for this section");
+                    continue;
+                };
+                let v = lines.next_or("Xle Yle Zle Chord Ainc [Nspan Sspace]")?;
+                let r = v.getflt(7)?;
+                if r.len() < 5 {
+                    return Err(missing(&v, 5, r.len()));
+                }
+                surfaces[i].sections.push(Section {
+                    xle: [r[0], r[1], r[2]],
+                    chord: r[3],
+                    ainc_deg: r[4],
+                    span: (r.len() >= 7).then(|| SpanSpacing {
+                        n_span: fortran_count(r[5]),
+                        s_space: r[6],
+                    }),
+                });
+            }
             _ => warnings.push(Warning {
                 line: line.number,
                 message: format!("line ignored: {}", line.text),
@@ -402,6 +422,51 @@ mod tests {
         let names: Vec<_> = f.surfaces.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["Wing", "H-stab", "V-stab"]);
         assert_eq!(f.surfaces[0].y_duplicate, Some(0.0));
+    }
+
+    #[test]
+    fn parses_sections() {
+        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n4 1\n\
+            SECTION\n0 0 0 1.0 2.0\nSECTION\n0.1, 5, 0.2, 0.8, -1, 10, 1.0\n\
+            SECTION\n0 6 0 0.5 0 7\n";
+        let f = parse_avl(src).unwrap();
+        let s = &f.surfaces[0].sections;
+        assert_eq!(s.len(), 3);
+        assert_eq!(s[0].xle, [0.0; 3]);
+        assert_eq!((s[0].chord, s[0].ainc_deg), (1.0, 2.0));
+        assert_eq!(s[0].span, None);
+        assert_eq!(
+            s[1].span,
+            Some(SpanSpacing {
+                n_span: 10,
+                s_space: 1.0
+            })
+        );
+        // Six numbers: AVL only reads Nspan/Sspace when both are there.
+        assert_eq!(s[2].span, None);
+        assert!(f.warnings.is_empty(), "{:?}", f.warnings);
+    }
+
+    #[test]
+    fn section_needs_five_numbers() {
+        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n4 1\nSECTION\n0 0 0 1\n";
+        assert_eq!(parse_avl(src).unwrap_err().line, 10);
+    }
+
+    #[test]
+    fn section_without_surface_is_misplaced() {
+        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSECTION\n0 0 0 1 0\n";
+        let f = parse_avl(src).unwrap();
+        assert!(f.warnings[0].message.contains("misplaced"));
+    }
+
+    #[test]
+    fn parses_vanilla_sections() {
+        let f = parse_avl(&sample("vanilla.avl")).unwrap();
+        let counts: Vec<_> = f.surfaces.iter().map(|s| s.sections.len()).collect();
+        assert_eq!(counts, [2, 2, 2]);
+        let tip = &f.surfaces[0].sections[1];
+        assert_eq!(tip.xle[1], 5.0);
     }
 
     #[test]

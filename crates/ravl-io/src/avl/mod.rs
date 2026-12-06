@@ -10,5 +10,5 @@ mod model;
 mod parse;
 
 pub use header::{Header, Symmetry, VortexCore};
-pub use model::{AvlFile, SpanSpacing, Surface, Warning};
+pub use model::{AvlFile, Section, SpanSpacing, Surface, Warning};
 pub use parse::{parse_avl, parse_header};

@@ -1,7 +1,7 @@
 //! AVL's Trefftz-plane far-field forces (`TPFORC` in atpforc.f), in parts:
 //! the Prandtl-Glauert matrix (`PGMAT`) and the wake trace of each strip
 //! (T327), the strip circulations and the wake's velocities on the trace
-//! (T328).
+//! (T328), and the far-field forces (T329).
 
 use std::f64::consts::PI;
 
@@ -10,6 +10,7 @@ use ravl_geom::mesh::Mesh;
 
 use crate::gamsum::Circulation;
 use crate::influence::{CoreSize, ImagePlanes};
+use crate::sfforc::References;
 use crate::unit::UNITS;
 
 /// `PGMAT`'s Prandtl-Glauert transformation `(xi, eta, zeta) = P (x, y, z)`
@@ -341,4 +342,117 @@ impl TraceVelocity {
             }
         }
     }
+}
+
+/// Far-field lift, side force, induced drag and span efficiency, or one
+/// of their sensitivities.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct FarFieldValues {
+    /// `CLFF`.
+    pub cl: f64,
+    /// `CYFF`.
+    pub cy: f64,
+    /// `CDFF`.
+    pub cd: f64,
+    /// `SPANEF`.
+    pub spanef: f64,
+}
+
+/// TPFORC's results: the far-field totals and their sensitivities to the
+/// six unit components, each control and each design variable.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FarField {
+    /// `CLFF`, `CYFF`, `CDFF`, `SPANEF`.
+    pub value: FarFieldValues,
+    /// The `_U` sensitivities.
+    pub u: [FarFieldValues; UNITS],
+    /// The `_D` sensitivities, per control variable.
+    pub d: Vec<FarFieldValues>,
+    /// The `_G` sensitivities, per design variable.
+    pub g: Vec<FarFieldValues>,
+}
+
+/// TPFORC's Trefftz-plane forces: the kinetic energy of the crossflow,
+/// summed over the strips of surfaces that count in the total loads
+/// (`LFLOAD`), doubled (and `CY` zeroed) with a y symmetry plane
+/// (`IYSYM = 1`), and the span efficiency `(CL^2 + CY^2) / (pi AR CD)`
+/// with `AR = BREF^2 / SREF` (0, and no sensitivity, when `CD` is 0).
+///
+/// # Panics
+/// If `trace`, `gams` or `vel` does not hold one entry per strip.
+// Ported from AVL 3.52 atpforc.f: TPFORC (far-field forces, SPANEF)
+#[must_use]
+pub fn far_field(
+    mesh: &Mesh,
+    trace: &[TraceStrip],
+    gams: &[StripCirculation],
+    vel: &[TraceVelocity],
+    iysym: i32,
+    refs: References,
+) -> FarField {
+    let ns = mesh.strips.len();
+    assert!(
+        trace.len() == ns && gams.len() == ns && vel.len() == ns,
+        "one entry per strip"
+    );
+    let sref = refs.sref;
+    let nd = gams.first().map_or(0, |g| g.gams_d.len());
+    let ng = gams.first().map_or(0, |g| g.gams_g.len());
+    let mut f = FarField {
+        value: FarFieldValues::default(),
+        u: [FarFieldValues::default(); UNITS],
+        d: vec![FarFieldValues::default(); nd],
+        g: vec![FarFieldValues::default(); ng],
+    };
+    for (jc, s) in mesh.strips.iter().enumerate() {
+        if !mesh.surfaces[s.surface].in_total_loads {
+            continue;
+        }
+        let (dyt, dzt) = trace[jc].extent();
+        let (g, v) = (&gams[jc], &vel[jc]);
+        f.value.cl += 2.0 * g.gams * dyt / sref;
+        f.value.cy -= 2.0 * g.gams * dzt / sref;
+        f.value.cd += g.gams * (dzt * v.vy - dyt * v.vz) / sref;
+        let parts = [
+            (&mut f.u[..], &g.gams_u[..], &v.vy_u[..], &v.vz_u[..]),
+            (&mut f.d[..], &g.gams_d[..], &v.vy_d[..], &v.vz_d[..]),
+            (&mut f.g[..], &g.gams_g[..], &v.vy_g[..], &v.vz_g[..]),
+        ];
+        for (out, gs, vy, vz) in parts {
+            for (((o, &gn), &vyn), &vzn) in out.iter_mut().zip(gs).zip(vy).zip(vz) {
+                o.cl += 2.0 * gn * dyt / sref;
+                o.cy -= 2.0 * gn * dzt / sref;
+                o.cd += (gn * (dzt * v.vy - dyt * v.vz) + g.gams * (dzt * vyn - dyt * vzn)) / sref;
+            }
+        }
+    }
+    if iysym == 1 {
+        for o in std::iter::once(&mut f.value)
+            .chain(&mut f.u)
+            .chain(&mut f.d)
+            .chain(&mut f.g)
+        {
+            o.cl *= 2.0;
+            o.cy = 0.0;
+            o.cd *= 2.0;
+        }
+    }
+    let ar = refs.bref * refs.bref / sref;
+    let (cl, cy, cd) = (f.value.cl, f.value.cy, f.value.cd);
+    if cd == 0.0 {
+        f.value.spanef = 0.0;
+        for o in f.u.iter_mut().chain(&mut f.d).chain(&mut f.g) {
+            o.spanef = 0.0;
+        }
+    } else {
+        let spanef = (cl * cl + cy * cy) / (PI * ar * cd);
+        let spanef_cl = 2.0 * cl / (PI * ar * cd);
+        let spanef_cy = 2.0 * cy / (PI * ar * cd);
+        let spanef_cd = -spanef / cd;
+        f.value.spanef = spanef;
+        for o in f.u.iter_mut().chain(&mut f.d).chain(&mut f.g) {
+            o.spanef = spanef_cl * o.cl + spanef_cy * o.cy + spanef_cd * o.cd;
+        }
+    }
+    f
 }

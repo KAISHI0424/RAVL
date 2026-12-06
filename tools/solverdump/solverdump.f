@@ -116,6 +116,10 @@
 !          from TPFORC; DWWAKE from AERO's own TPFORC call; T328)
 !   TPVU <j> <GAMS_U(j,1:6)> <VY_U(1:6)> <VZ_U(1:6)>   (their unit
 !          sensitivities, every strip)
+!   TPFF <CLFF> <CYFF> <CDFF> <SPANEF>   (AERO's own TPFORC call; T329)
+!   TPFFU <n> <CLFF_U(n)> <CYFF_U(n)> <CDFF_U(n)> <SPANEF_U(n)>   (n = 1..6)
+!   TPFFD <n> ... _D ...   (every control)
+!   TPFFG <n> ... _G ...   (every design variable)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
       PROGRAM SOLVERDUMP
@@ -627,4 +631,17 @@ C---- TPFORC's strip circulations and trace velocities (T328), copied
        WRITE(*,'(A,1X,I0,18ES25.16E3)') 'TPVU', JC,
      &   (GSU(JC,N), N = 1, 6), (VYU(N), N = 1, 6), (VZU(N), N = 1, 6)
   340 CONTINUE
+      WRITE(*,'(A,4ES25.16E3)') 'TPFF', CLFF, CYFF, CDFF, SPANEF
+      DO N = 1, 6
+       WRITE(*,'(A,1X,I0,4ES25.16E3)') 'TPFFU', N,
+     &   CLFF_U(N), CYFF_U(N), CDFF_U(N), SPANEF_U(N)
+      ENDDO
+      DO N = 1, NCONTROL
+       WRITE(*,'(A,1X,I0,4ES25.16E3)') 'TPFFD', N,
+     &   CLFF_D(N), CYFF_D(N), CDFF_D(N), SPANEF_D(N)
+      ENDDO
+      DO N = 1, NDESIGN
+       WRITE(*,'(A,1X,I0,4ES25.16E3)') 'TPFFG', N,
+     &   CLFF_G(N), CYFF_G(N), CDFF_G(N), SPANEF_G(N)
+      ENDDO
       END

@@ -43,8 +43,8 @@ pub use sfforc::{
     vortex_force, vortex_forces,
 };
 pub use tpforc::{
-    PgMatrix, StripCirculation, TraceStrip, TraceVelocity, pg_matrix, strip_circulations,
-    trace_velocities, trefftz_trace,
+    FarField, FarFieldValues, PgMatrix, StripCirculation, TraceStrip, TraceVelocity, far_field,
+    pg_matrix, strip_circulations, trace_velocities, trefftz_trace,
 };
 pub use unit::{
     UNITS, control_unit_rhs, control_unit_solutions, design_unit_rhs, design_unit_solutions,

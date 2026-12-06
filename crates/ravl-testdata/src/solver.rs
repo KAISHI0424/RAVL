@@ -52,6 +52,8 @@
 //! TPRT <j> <RT1> <RT2> <RTC> <NY> <NZ>   (TPFORC's wake trace of strip j, T327)
 //! TPV <j> <GAMS> <VY> <VZ> <DWWAKE>       (strip circulation, trace velocity, T328)
 //! TPVU <j> <GAMS_U(1:6)> <VY_U(1:6)> <VZ_U(1:6)>   (after each TPV row)
+//! TPFF <CLFF> <CYFF> <CDFF> <SPANEF>      (Trefftz-plane totals, T329)
+//! TPFFU|TPFFD|TPFFG <n> ...               (their sensitivities: unit, control, design)
 //! ```
 //!
 //! The sampled rows are [`solver_rows`]. Other lines are AVL's own messages,
@@ -209,6 +211,19 @@ pub struct TraceVelRow {
     pub vz_u: [f64; 6],
 }
 
+/// TPFORC's far-field totals or one of their sensitivities (T329).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FarFieldRow {
+    /// `CLFF`.
+    pub cl: f64,
+    /// `CYFF`.
+    pub cy: f64,
+    /// `CDFF`.
+    pub cd: f64,
+    /// `SPANEF`.
+    pub spanef: f64,
+}
+
 /// One solver dump.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SolverDump {
@@ -326,6 +341,14 @@ pub struct SolverDump {
     pub trefftz_vel: Vec<TraceVelRow>,
     /// The number of `TPVU` rows read (one after each `TPV` row).
     trefftz_vel_u: usize,
+    /// TPFORC's far-field totals (None in dumps from before T329).
+    pub far_field: Option<FarFieldRow>,
+    /// Their sensitivities to the six unit components.
+    pub far_field_u: Vec<FarFieldRow>,
+    /// Their sensitivities to each control variable.
+    pub far_field_d: Vec<FarFieldRow>,
+    /// Their sensitivities to each design variable.
+    pub far_field_g: Vec<FarFieldRow>,
     /// AVL's own messages.
     pub messages: Vec<String>,
 }
@@ -348,18 +371,19 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 45] = [
+const KEYS: [&str; 49] = [
     "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
     "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG", "GDSTATE", "GDD", "GDG",
     "FSTRIP", "FSPAN", "FSURF", "FSURFL", "DCP", "DCPD", "DCPG", "FSTRU", "FSTRD", "FSTRG",
     "FSURU", "FSURD", "FSURG", "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT",
-    "TPV", "TPVU",
+    "TPV", "TPVU", "TPFF", "TPFFU", "TPFFD", "TPFFG",
 ];
 
 /// The body and total rows after the sensitivity rows (T324), then the
 /// Trefftz-plane rows (T327).
-const TAIL_KEYS: [&str; 10] = [
-    "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT", "TPV", "TPVU",
+const TAIL_KEYS: [&str; 14] = [
+    "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT", "TPV", "TPVU", "TPFF",
+    "TPFFU", "TPFFD", "TPFFG",
 ];
 
 /// The sensitivity rows after the DCP rows (T323).
@@ -968,7 +992,7 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     && d.total_g.len() == d.ndesign
                     && d.body_total_u.len() == if d.nbody > 0 { 6 } else { 0 };
                 order(tail, "every FTOTG and BTOTU row")?;
-                if !d.trefftz_vel.is_empty() {
+                if !d.trefftz_vel.is_empty() || d.far_field.is_some() {
                     return Err(f.err("out of place"));
                 }
                 if d.trefftz_trace.len() >= d.strip_forces.len() {
@@ -987,6 +1011,9 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                 let ns = d.strip_forces.len();
                 order(ns > 0 && d.trefftz_trace.len() == ns, "every TPRT row")?;
                 let (nv, nu) = (d.trefftz_vel.len(), d.trefftz_vel_u);
+                if d.far_field.is_some() {
+                    return Err(f.err("out of place"));
+                }
                 if key == "TPV" {
                     if nu < nv {
                         return Err(f.err(&format!("TPVU row {nv} missing")));
@@ -1018,6 +1045,49 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     let r = d.trefftz_vel.last_mut().unwrap();
                     (r.gams_u, r.vy_u, r.vz_u) = (six[0], six[1], six[2]);
                     d.trefftz_vel_u += 1;
+                }
+            }
+            "TPFF" | "TPFFU" | "TPFFD" | "TPFFG" => {
+                let ns = d.strip_forces.len();
+                order(
+                    ns > 0 && (d.trefftz_vel.len(), d.trefftz_vel_u) == (ns, ns),
+                    "every TPV and TPVU row",
+                )?;
+                let k = ["TPFF", "TPFFU", "TPFFD", "TPFFG"]
+                    .iter()
+                    .position(|&x| x == key)
+                    .unwrap();
+                let done = [
+                    usize::from(d.far_field.is_some()),
+                    d.far_field_u.len(),
+                    d.far_field_d.len(),
+                    d.far_field_g.len(),
+                ];
+                let full = [1, 6, d.ncontrol, d.ndesign];
+                for p in 0..k {
+                    let name = ["TPFF", "TPFFU", "TPFFD", "TPFFG"][p];
+                    order(done[p] == full[p], &format!("every {name} row"))?;
+                }
+                if done[k + 1..].iter().any(|&c| c > 0) {
+                    return Err(f.err("out of place"));
+                }
+                if done[k] >= full[k] {
+                    return Err(f.err(&format!("more than {} rows", full[k])));
+                }
+                if k > 0 {
+                    f.index(done[k] + 1)?;
+                }
+                let row = FarFieldRow {
+                    cl: f.real()?,
+                    cy: f.real()?,
+                    cd: f.real()?,
+                    spanef: f.real()?,
+                };
+                match k {
+                    0 => d.far_field = Some(row),
+                    1 => d.far_field_u.push(row),
+                    2 => d.far_field_d.push(row),
+                    _ => d.far_field_g.push(row),
                 }
             }
             "FSURFL" => {
@@ -1194,6 +1264,19 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
             d.surface_local.len(),
             d.surface_forces.len()
         )));
+    }
+    if d.far_field.is_some() {
+        let got = [
+            d.far_field_u.len(),
+            d.far_field_d.len(),
+            d.far_field_g.len(),
+        ];
+        let want = [6, d.ncontrol, d.ndesign];
+        if got != want {
+            return Err(DataError(format!(
+                "TPFFU, TPFFD, TPFFG rows: {got:?}, expected {want:?}"
+            )));
+        }
     }
     if !d.trefftz_vel.is_empty()
         && (d.trefftz_vel.len(), d.trefftz_vel_u) != (d.strip_forces.len(), d.strip_forces.len())
@@ -2241,6 +2324,80 @@ mod tests {
                     .map(|x| format!("{x}\n"))
                     .collect(),
                 format!("TPV, TPVU rows: ({ns}, {}), expected {ns}", ns - 1),
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(err(&text), want, "{text}");
+        }
+    }
+
+    fn with_far_field() -> String {
+        let mut t = with_vel();
+        let four = format!("{ONE} {TWO} {ONE} {TWO}");
+        t += &format!("TPFF {four}\n");
+        for n in 1..=6 {
+            t += &format!("TPFFU {n} {four}\n");
+        }
+        t += &format!("TPFFD 1 {four}\nTPFFG 1 {four}\n");
+        t
+    }
+
+    #[test]
+    fn far_field_rows() {
+        let d = parse_solver(&with_far_field()).unwrap();
+        let row = FarFieldRow {
+            cl: 1.0,
+            cy: 2.0,
+            cd: 1.0,
+            spanef: 2.0,
+        };
+        assert_eq!(d.far_field, Some(row));
+        assert_eq!(d.far_field_u, vec![row; 6]);
+        assert_eq!((d.far_field_d.len(), d.far_field_g.len()), (1, 1));
+        assert!(parse_solver(&with_vel()).unwrap().far_field.is_none());
+        let t = with_far_field();
+        let l = |n: &str| line_of(&t, n);
+        let last = t.lines().count();
+        let four = format!("{ONE} {TWO} {ONE} {TWO}");
+        let cases: Vec<(String, String)> = vec![
+            (
+                t.replace("TPFFU 3 ", "TPFFU 4 "),
+                format!("line {}: TPFFU row: number 4, expected 3", l("TPFFU 3 ")),
+            ),
+            (
+                t.clone() + &format!("TPFF {four}\n"),
+                format!("line {}: TPFF row: out of place", last + 1),
+            ),
+            (
+                t.replacen("TPFFU 1 ", &format!("TPFF {four}\nTPFFU 1 "), 1),
+                format!("line {}: TPFF row: more than 1 rows", l("TPFFU 1 ")),
+            ),
+            (
+                t.clone() + &format!("TPFFG 2 {four}\n"),
+                format!("line {}: TPFFG row: more than 1 rows", last + 1),
+            ),
+            (
+                t.replacen("TPFFD 1 ", &format!("TPFFG 1 {four}\nTPFFD 1 "), 1),
+                format!("line {}: TPFFG row before every TPFFD row", l("TPFFD 1 ")),
+            ),
+            (
+                t.replacen("TPFF ", &format!("TPFFU 1 {four}\nTPFF "), 1),
+                format!("line {}: TPFFU row before every TPFF row", l("TPFF ")),
+            ),
+            (
+                with_vel().replacen("TPV 2 ", &format!("TPFF {four}\nTPV 2 "), 1),
+                format!(
+                    "line {}: TPFF row before every TPV and TPVU row",
+                    line_of(&with_vel(), "TPV 2 ")
+                ),
+            ),
+            (
+                t.clone() + &format!("TPV 1 {four}\n"),
+                format!("line {}: TPV row: out of place", last + 1),
+            ),
+            (
+                t[..t.find("TPFFG").unwrap()].to_string(),
+                "TPFFU, TPFFD, TPFFG rows: [6, 1, 0], expected [6, 1, 1]".to_string(),
             ),
         ];
         for (text, want) in cases {

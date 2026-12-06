@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T150 list-directed `READ` reader (S), then T151 and T152
+1. T151 header numbers, T152 keyword values (S), both on the T150 reader
 2. T154 image-plane boundary conditions (S), T155 near-singular warning (S), T153 probe-input CI check (S)
 3. T034 NACA 4-digit generator (S), T067 geometry data types (S)
 4. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
@@ -80,7 +80,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T060 | [auto] | S | Case loader `ravl_io::case::load(path)`: reads the `.avl`, then `<name>.mass` and `<name>.run` beside it as AVL does, and finds AFILE/BFILE files relative to the `.avl` folder | T024, T025, T026, T028 | Unit tests with temporary folders | todo |
 | T061 | [auto] | S | Sample-wide load test: every sample loads with all its airfoil and body files (only `suprabad`, whose body file is missing for AVL too, may fail) | T060 | Test passes | todo |
 | T134 | [auto] | S | Match AVL's `GETFLT` field counting exactly (found by T052): a tab does not separate fields (AVL reads only `1` from `1<TAB>2`), a comma after a blank or another comma counts an empty field that keeps its old value (`1,,2` is 3 fields), and `/` counts as a field and ends the read (`1 2 / 3` is 4 fields with 2 values set). Where AVL stops with a runtime error (`1 ,2`), RAVL returns an error naming the column | T014, T051 | Field count and values match a `GETFLT` probe on 300+ generated lines | done (2026-12-06, `task/T134-getflt-fields`; exact port ravl_io::userio::getflt; matches AVL on all 373 probe lines with N = 0 and 3) |
-| T150 | [auto] | S | Exact list-directed `READ(LINE,*)` reader (the gfortran rules `GETFLT` uses, shared with `userio::list_read`): reads exactly n items, null values keep defaults, `/` ends the read, end of line is an error | T134 | Matches a new probe that does `READ(LINE,*)` of 1, 3 and 6 reals on all 373 GETFLT probe lines (values, ERR and END outcomes) | todo |
+| T150 | [auto] | S | Exact list-directed `READ(LINE,*)` reader (the gfortran rules `GETFLT` uses, shared with `userio::list_read`): reads exactly n items, null values keep defaults, `/` ends the read, end of line is an error | T134 | Matches a new probe that does `READ(LINE,*)` of 1, 3 and 6 reals on all 373 GETFLT probe lines (values, ERR and END outcomes) | done (2026-12-06, `task/T150-list-read`; ravl_io::userio::read_reals; matches gfortran READ on all 373 lines with 1, 3 and 6 items) |
 | T151 | [auto] | S | Read the `.avl` header numbers (Mach; IYSYM IZSYM ZSYM; Sref Cref Bref; Xref Yref Zref; optional CDp) with the T150 reader, with AVL's error for a bad line | T150, T016 | Header of every sample unchanged; exact errors for bad, short and slash-ended header lines | todo |
 | T152 | [auto] | S | Read the single-line keyword values that AVL reads with `READ(LINE,*)` (NOWAKE-style flags excluded: `NVB BSPACE`, `YDUPL`, `COMPONENT`, `SCALE`, `TRANSLATE`, `ANGLE`, `CLAF`, `CDCL`, `DESIGN` index) with the T150 reader | T150 | Every sample parses unchanged; exact error for each keyword with a bad value line | todo |
 

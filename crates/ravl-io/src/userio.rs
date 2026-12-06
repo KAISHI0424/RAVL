@@ -108,6 +108,51 @@ pub fn getflt_fields(input: &str, n: usize) -> Result<Vec<Field>, GetfltError> {
     list_read(&rec[..ilen], nread, input)
 }
 
+/// Why a list-directed `READ(LINE,*)` of reals failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadError {
+    /// An item is not a number (AVL's `ERR=` branch): 1-based `column` and
+    /// the item's text.
+    NotANumber { column: usize, text: String },
+    /// The line ends before `wanted` items were read (AVL has no `END=` there,
+    /// so it stops with a Fortran runtime error). `column` is just past the
+    /// end of the line.
+    EndOfLine { column: usize, wanted: usize },
+}
+
+impl fmt::Display for ReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ReadError::NotANumber { column, text } => {
+                write!(f, "column {column}: expected a number, found '{text}'")
+            }
+            ReadError::EndOfLine { column, wanted } => write!(
+                f,
+                "column {column}: the line ends before {wanted} numbers were read; \
+                 AVL stops with a runtime error"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ReadError {}
+
+/// gfortran's list-directed `READ(LINE,*)` of exactly `n` reals from `line`:
+/// blanks, tabs and commas separate items, `,,` and `r*` give null items
+/// (`None`, AVL keeps the variable's old value), `/` ends the read with the
+/// remaining items null, and `r*v` repeats a value. Unlike [`getflt`], the
+/// whole line is read and `!` is an ordinary character.
+// Mirrors gfortran's list-directed READ as AVL 3.52 uses it (e.g. ainput.f: READ (LINE,*,ERR=990))
+pub fn read_reals(line: &str, n: usize) -> Result<Vec<Field>, ReadError> {
+    list_read(line.as_bytes(), n, line).map_err(|e| match e {
+        GetfltError::NotANumber { column, text } => ReadError::NotANumber { column, text },
+        GetfltError::PastEnd { column, fields, .. } => ReadError::EndOfLine {
+            column,
+            wanted: fields,
+        },
+    })
+}
+
 /// GETFLT's own field count (its loop over `IPASS`), with 0-based `k`.
 fn count_fields(rec: &[u8], ilen: usize) -> usize {
     let ilenp = ilen + 2;
@@ -458,6 +503,46 @@ mod tests {
         assert_eq!(a, [5.0, 6.0]);
     }
 
+    #[test]
+    fn read_reals_rules() {
+        let v = |t: &str, n: usize| -> Vec<Option<f64>> {
+            read_reals(t, n).unwrap().iter().map(|f| f.value).collect()
+        };
+        assert_eq!(v("0.5 2 3", 1), [Some(0.5)]);
+        assert_eq!(v("1 2 3 4", 3), [Some(1.0), Some(2.0), Some(3.0)]);
+        assert_eq!(v("1\t2", 2), [Some(1.0), Some(2.0)]);
+        assert_eq!(v("1,,3", 3), [Some(1.0), None, Some(3.0)]);
+        assert_eq!(v("1 , 2", 2), [Some(1.0), Some(2.0)]);
+        assert_eq!(v("1 / 2", 3), [Some(1.0), None, None]);
+        assert_eq!(v("2*4.5", 2), [Some(4.5), Some(4.5)]);
+        assert_eq!(v("", 0), []);
+        // No 128-column limit, unlike GETFLT.
+        let long = format!("{}9", " ".repeat(200));
+        assert_eq!(v(&long, 1), [Some(9.0)]);
+        // '!' is an ordinary character for READ: the comment is read too.
+        assert_eq!(
+            read_reals("1 2 ! three", 3),
+            Err(ReadError::NotANumber {
+                column: 5,
+                text: "!".into()
+            })
+        );
+        let e = read_reals("1 2", 3).unwrap_err();
+        assert_eq!(
+            e,
+            ReadError::EndOfLine {
+                column: 4,
+                wanted: 3
+            }
+        );
+        assert_eq!(
+            e.to_string(),
+            "column 4: the line ends before 3 numbers were read; AVL stops with a runtime error"
+        );
+        let e = read_reals("1 x", 2).unwrap_err();
+        assert_eq!(e.to_string(), "column 3: expected a number, found 'x'");
+    }
+
     fn numbers() -> impl Strategy<Value = Vec<f64>> {
         prop::collection::vec(-1.0e6f64..1.0e6, 0..8)
     }
@@ -483,6 +568,35 @@ mod tests {
                 let some = getflt_fields(&text, n).unwrap();
                 prop_assert_eq!(&some[..], &all[..some.len()]);
                 prop_assert_eq!(some.len(), all.len().min(n));
+            }
+        }
+
+        /// GETFLT is its field count followed by this READ: on a line it reads
+        /// whole (no '!', at most 128 columns), reading n <= count items gives
+        /// the same result both ways.
+        #[test]
+        fn getflt_is_count_then_read(text in "[0-9 ,/;*.e+\t-]{0,60}", n in 1usize..6) {
+            let mut rec = text.as_bytes().to_vec();
+            rec.extend_from_slice(b" ,");
+            prop_assume!(count_fields(&rec, text.len()) >= n);
+            match (getflt_fields(&text, n), read_reals(&text, n)) {
+                (Ok(a), Ok(b)) => prop_assert_eq!(a, b),
+                (Err(GetfltError::NotANumber { column, text: t }),
+                 Err(ReadError::NotANumber { column: c2, text: t2 })) => {
+                    prop_assert_eq!((column, t), (c2, t2));
+                }
+                (Err(GetfltError::PastEnd { column, .. }), Err(ReadError::EndOfLine { column: c2, .. })) => {
+                    prop_assert_eq!(column, c2);
+                }
+                (a, b) => prop_assert!(false, "GETFLT {:?} but READ {:?}", a, b),
+            }
+        }
+
+        /// Reading one item more extends a successful read by one item.
+        #[test]
+        fn reading_more_extends(text in "[0-9 ,/*.\t-]{0,40}", n in 0usize..6) {
+            if let (Ok(a), Ok(b)) = (read_reals(&text, n), read_reals(&text, n + 1)) {
+                prop_assert_eq!(&b[..n], &a[..]);
             }
         }
 

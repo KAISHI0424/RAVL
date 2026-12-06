@@ -960,6 +960,7 @@ name = "ravl-geom"
 version = "0.0.1"
 dependencies = [
  "glam",
+ "proptest",
  "ravl-testdata",
 ]
 

@@ -99,7 +99,7 @@ fn every_sample_surface_round_trips() {
         if let Err(e) = write_surfaces(&file) {
             // Only a NaN or infinite value read from the file can't be written.
             assert!(matches!(e, WriteError::NotFinite { .. }), "{name}: {e}");
-            refused.push(format!("{}: {e}", name.rsplit('/').next().unwrap()));
+            refused.push(format!("{}: {e}", name.rsplit(['/', '\\']).next().unwrap()));
             continue;
         }
         round_trip(&name, &file);

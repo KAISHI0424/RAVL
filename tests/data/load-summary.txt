@@ -1194,6 +1194,86 @@
 
     7 Control variables
     3 Design parameters
+== designs/d01_both_ends.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   20 Vortices
+
+    0 Control variables
+    1 Design parameters
+== designs/d02_one_end.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   20 Vortices
+
+    0 Control variables
+    1 Design parameters
+== designs/d03_repeats.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   20 Vortices
+
+    0 Control variables
+    2 Design parameters
+== designs/d04_prefix.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   20 Vortices
+
+    0 Control variables
+    2 Design parameters
+== designs/d05_ydup.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   40 Vortices
+
+    0 Control variables
+    1 Design parameters
+== designs/d06_weights.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   20 Vortices
+
+    0 Control variables
+    2 Design parameters
+== designs/d07_scaled.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   20 Vortices
+
+    0 Control variables
+    1 Design parameters
+== designs/d08_two_surfaces.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   40 Vortices
+
+    0 Control variables
+    2 Design parameters
 == eof/b_bfile.avl
 == eof/b_bsec.avl
 == eof/b_yduplicate.avl

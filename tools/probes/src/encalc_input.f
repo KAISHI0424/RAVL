@@ -12,7 +12,8 @@
 ! 6, else its first and last 2 and every 5th), the normals at the control
 ! point (ENC) and at the vortex (ENV). T268 adds each surface's area
 ! SSURF and mean chord CAVESURF; T267 the surface flags (and the flags
-! scenario files); T264 the control derivatives ENC_D, ENV_D.
+! scenario files); T264 the control derivatives ENC_D, ENV_D; T263 the
+! design sensitivities AINC_G, ENC_G, ENV_G (and the designs scenario files).
 !
 ! Output per file:
 !   TRY <label>/<name>
@@ -25,11 +26,13 @@
 !   N <i> <ENC(1:3)> <ENV(1:3)>
 !   NF <i> <LVNC> <LVALBE> <LVCOMP>   (T267)
 !   ND <i> <n> <ENC_D(1:3,i,n)> <ENV_D(1:3,i,n)>   (T264; only when not all zero)
+!   G <j> <AINC_G(j,1:NDESIGN)>   (T263; files with designs)
+!   NG <i> <n> <ENC_G(1:3,i,n)> <ENV_G(1:3,i,n)>   (T263; only when not all zero)
 ! Other lines are INPUT's own messages.
       PROGRAM PENCALC
       INCLUDE 'AVL.INC'
       INTEGER NF
-      PARAMETER (NF=134)
+      PARAMETER (NF=142)
       CHARACTER*40 ENT(2,NF)
       CHARACTER*256 FNAME, LABEL, SELF, CWD, CMD
       LOGICAL ERROR
@@ -168,7 +171,15 @@
      &  'flags', 'f05_default_after_ydup.avl',
      &  'flags', 'f06_component_ydup.avl',
      &  'flags', 'f07_all_flags.avl',
-     &  'flags', 'f08_component_zero.avl' /
+     &  'flags', 'f08_component_zero.avl',
+     &  'designs', 'd01_both_ends.avl',
+     &  'designs', 'd02_one_end.avl',
+     &  'designs', 'd03_repeats.avl',
+     &  'designs', 'd04_prefix.avl',
+     &  'designs', 'd05_ydup.avl',
+     &  'designs', 'd06_weights.avl',
+     &  'designs', 'd07_scaled.avl',
+     &  'designs', 'd08_two_surfaces.avl' /
 C
       IF(COMMAND_ARGUMENT_COUNT().EQ.0) THEN
 C----- parent: run this program once per file
@@ -222,6 +233,8 @@ C
      &    NVSTRP(J), ESS(1,J), ESS(2,J), ESS(3,J), ENSY(J), ENSZ(J),
      &    XSREF(J), YSREF(J), ZSREF(J)
         WRITE(*,'(A,2(1X,I0))') 'LS', J, LSSURF(J)
+        IF(NDESIGN.GT.0) WRITE(*,'(A,1X,I0,20ES25.16E3)') 'G', J,
+     &    (AINC_G(J,N), N = 1, NDESIGN)
         DO IV = 1, NVSTRP(J)
          IF(NVSTRP(J).GT.6 .AND. IV.GT.2 .AND. IV.LE.NVSTRP(J)-2
      &      .AND. MOD(IV,5).NE.0) CYCLE
@@ -230,6 +243,14 @@ C
      &     ENC(1,I), ENC(2,I), ENC(3,I), ENV(1,I), ENV(2,I), ENV(3,I)
          WRITE(*,'(A,1X,I0,2(1X,L1),1X,I0)') 'NF', I,
      &     LVNC(I), LVALBE(I), LVCOMP(I)
+         DO N = 1, NDESIGN
+          IF(ENC_G(1,I,N).NE.0.0 .OR. ENC_G(2,I,N).NE.0.0 .OR.
+     &       ENC_G(3,I,N).NE.0.0 .OR. ENV_G(1,I,N).NE.0.0 .OR.
+     &       ENV_G(2,I,N).NE.0.0 .OR. ENV_G(3,I,N).NE.0.0)
+     &     WRITE(*,'(A,2(1X,I0),6ES25.16E3)') 'NG', I, N,
+     &       ENC_G(1,I,N), ENC_G(2,I,N), ENC_G(3,I,N),
+     &       ENV_G(1,I,N), ENV_G(2,I,N), ENV_G(3,I,N)
+         ENDDO
          DO N = 1, NCONTROL
           IF(ENC_D(1,I,N).NE.0.0 .OR. ENC_D(2,I,N).NE.0.0 .OR.
      &       ENC_D(3,I,N).NE.0.0 .OR. ENV_D(1,I,N).NE.0.0 .OR.

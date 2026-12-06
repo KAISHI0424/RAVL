@@ -464,6 +464,64 @@ pub fn control_counts(file: &ravl_io::avl::AvlFile) -> Vec<usize> {
         .collect()
 }
 
+/// Each `DESIGN` line's design-variable number (from 0), per surface,
+/// section and line, as AVL's INPUT assigns them (`IDESTD`): a name whose
+/// length-n start matches a declared name's first n characters gets that
+/// variable's number (see [`ravl_io::avl::AvlFile::design_names`]), a new
+/// one the next (capped at the last of [`NGMAX`] slots, as AVL's
+/// `MIN(NDESIGN, NGMAX)`; MAKESURF refuses such files).
+// Ported from AVL 3.52 ainput.f: INPUT (DESIGN name lookup: IDESTD)
+pub fn design_numbers(file: &ravl_io::avl::AvlFile) -> Vec<Vec<Vec<usize>>> {
+    let mut names: Vec<&str> = Vec::new();
+    let mut n_designs = 0usize;
+    let mut out = Vec::new();
+    for s in &file.surfaces {
+        let mut secs = Vec::new();
+        for sec in &s.sections {
+            let mut nums = Vec::new();
+            for d in &sec.designs {
+                let n = d.name.len();
+                let known = names
+                    .iter()
+                    .take(n_designs)
+                    .position(|k| k.get(..n).map_or(*k == d.name, |p| p == d.name));
+                let k = known.unwrap_or_else(|| {
+                    n_designs += 1;
+                    let slot = n_designs.min(NGMAX);
+                    if slot > names.len() {
+                        names.push(&d.name);
+                    } else {
+                        names[slot - 1] = &d.name;
+                    }
+                    slot - 1
+                });
+                nums.push(k);
+            }
+            secs.push(nums);
+        }
+        out.push(secs);
+    }
+    out
+}
+
+/// AVL's `NDESIGN` when MAKESURF builds each surface: the design variables
+/// declared up to and including that surface. MAKESURF sets the
+/// sensitivities (`AINC_G`) of those variables only; later ones keep the
+/// zeros AVL's arrays start with.
+// Ported from AVL 3.52 amake.f: MAKESURF (DO N = 1, NDESIGN: the count so far)
+pub fn design_counts(file: &ravl_io::avl::AvlFile) -> Vec<usize> {
+    let mut n = 0;
+    design_numbers(file)
+        .iter()
+        .map(|surface| {
+            for k in surface.iter().flatten() {
+                n = n.max(k + 1);
+            }
+            n
+        })
+        .collect()
+}
+
 /// Most control variables AVL's arrays hold (`NDMAX` in `ADIMEN.INC`).
 pub const NDMAX: usize = 30;
 

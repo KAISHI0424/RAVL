@@ -660,6 +660,76 @@ pub fn image_controls(controls: &[StripControls], y_dup: f64) -> Vec<StripContro
         .collect()
 }
 
+/// Each strip's incidence sensitivity to the design variables (`AINC_G`,
+/// radians per unit variable), in the order of [`surface_strips`].
+/// `numbers` gives, per section, each `DESIGN` line's variable number
+/// ([`crate::input::design_numbers`]); `n_designs` is AVL's `NDESIGN` when
+/// it builds the surface ([`crate::input::design_counts`]), the length of
+/// each strip's list. An image copies its surface's lists (SDUPL).
+///
+/// A section's line turns its chord by `weight` degrees per unit variable
+/// (the last line of the section for a variable counts); a section without
+/// one does not turn. Unlike a control, a variable on one end of an
+/// interval only still acts on it, fading to zero at the other end. Each
+/// strip's sensitivity is that of `atan2` of its interpolated `chord sin`
+/// and `chord cos`.
+///
+/// # Errors
+/// AVL's stop on the spanwise spacing ([`surface_span_nodes`]).
+///
+/// # Panics
+/// If `numbers` has fewer entries than the surface has sections, or a
+/// section's entry fewer than its `DESIGN` lines.
+// Ported from AVL 3.52 amake.f: MAKESURF (lines 312-332: CHSINL_G, CHCOSL_G, CHSINR_G, CHCOSR_G; lines 386-391: AINC_G)
+pub fn surface_design_gradients(
+    surface: &Surface,
+    numbers: &[Vec<usize>],
+    n_designs: usize,
+) -> Result<Vec<Vec<f64>>, SpanSpacingStop> {
+    use crate::placement::DTR;
+    let nodes = surface_span_nodes(surface)?;
+    let p = Placement::of_surface(surface);
+    let secs = SectionInput::of_surface(surface);
+    // The last line of section `isec` for variable n: its d(chsin), d(chcos).
+    let ends = |isec: usize, n: usize, chsin: f64, chcos: f64| {
+        let lines = &surface.sections[isec].designs;
+        let mut g = (0.0, 0.0);
+        for (k, d) in lines.iter().enumerate() {
+            if numbers[isec][k] == n {
+                g = (chcos * d.weight * DTR, -chsin * d.weight * DTR);
+            }
+        }
+        g
+    };
+    let mut out = Vec::new();
+    for (isec, w) in secs.windows(2).enumerate() {
+        let iv = place_interval(&p, &w[0], &w[1]);
+        let (l, r) = (iv.left, iv.right);
+        let gl: Vec<(f64, f64)> = (0..n_designs)
+            .map(|n| ends(isec, n, l.chsin, l.chcos))
+            .collect();
+        let gr: Vec<(f64, f64)> = (0..n_designs)
+            .map(|n| ends(isec + 1, n, r.chsin, r.chcos))
+            .collect();
+        for st in interval_strips(&iv, &nodes, isec) {
+            let fc = st.frac;
+            let chsin = l.chsin + fc * (r.chsin - l.chsin);
+            let chcos = l.chcos + fc * (r.chcos - l.chcos);
+            out.push(
+                gl.iter()
+                    .zip(&gr)
+                    .map(|(a, b)| {
+                        let chsin_g = (1.0 - fc) * a.0 + fc * b.0;
+                        let chcos_g = (1.0 - fc) * a.1 + fc * b.1;
+                        (chcos * chsin_g - chsin * chcos_g) / (chsin * chsin + chcos * chcos)
+                    })
+                    .collect(),
+            );
+        }
+    }
+    Ok(out)
+}
+
 /// A surface's planform area and mean chord, as `MAKESURF` sets them: the
 /// sum of the strips' width times chord (`SSURF`, one side), and that sum
 /// over the strips' total width (`CAVESURF`, 0 when the strips have no

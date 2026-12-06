@@ -1220,6 +1220,106 @@
 == eof/s_section.avl
 == eof/s_translate.avl
 == eof/s_yduplicate.avl
+== image-names/n01_fits_exactly.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== image-names/n02_one_over.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== image-names/n03_forty.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== image-names/n04_inner_blanks.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== image-names/n05_trailing_blanks.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== image-names/n06_cut_in_suffix.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== image-names/n07_cut_at_blank.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== image-names/n08_latin1.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== image-names/n09_utf8.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== image-names/n10_short.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
 == kcmax/s01_nchord50.avl
  Mach =    0.0000
 

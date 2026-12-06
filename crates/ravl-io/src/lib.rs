@@ -5,6 +5,9 @@ pub mod coords;
 pub mod fortran_fmt;
 pub mod lexer;
 pub mod mass;
+mod warning;
+
+pub use warning::Warning;
 
 /// Name of this crate, used to check that the workspace builds.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");

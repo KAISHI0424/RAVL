@@ -25,7 +25,7 @@
 
 use std::path::Path;
 
-use crate::avl::Warning;
+use crate::Warning;
 use crate::lexer::{Line, parse_numbers};
 
 mod properties;

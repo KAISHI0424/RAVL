@@ -1,6 +1,7 @@
 //! Data model for the parts of an `.avl` file after the header.
 
 use super::Header;
+use crate::Warning;
 
 impl AvlFile {
     /// Control variable names in the order AVL numbers them (first appearance).
@@ -51,16 +52,6 @@ pub struct AvlFile {
     pub bodies: Vec<Body>,
     /// Lines AVL would skip with a message (unknown or misplaced keywords).
     pub warnings: Vec<Warning>,
-}
-
-/// A message AVL prints while reading, such as a skipped line or a value it
-/// replaced. Reading continues after it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Warning {
-    /// 1-based line number.
-    pub line: usize,
-    /// Why the line was skipped.
-    pub message: String,
 }
 
 /// A `SURFACE` block: one lifting surface made of sections.

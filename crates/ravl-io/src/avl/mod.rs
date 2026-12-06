@@ -9,9 +9,11 @@ mod header;
 mod model;
 mod parse;
 
+/// The shared reader warning, also available as [`crate::Warning`].
+pub use crate::Warning;
 pub use header::{Header, Symmetry, VortexCore};
 pub use model::{
     Airfoil, AirfoilSpec, AvlFile, Body, BodyFile, BodySection, CdCl, Control, Design, Section,
-    SpanSpacing, Surface, Warning,
+    SpanSpacing, Surface,
 };
 pub use parse::{parse_avl, parse_header};

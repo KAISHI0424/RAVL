@@ -103,8 +103,10 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
 /// Run `ravl check` on `path`: exit code 0 when the file loads, 1 when it
 /// can't be read or AVL would refuse it (or stop while building it). With
 /// `json`, the result goes to standard output as one JSON object
-/// ([`json_report`]), errors included.
-pub fn run(path: &Path, json: bool) -> ExitCode {
+/// ([`json_report`]), errors included. With `controls`, a file that loads
+/// is followed by AVL's variable/constraint table
+/// ([`ravl_geom::input::variable_table`]), written as AVL's bytes.
+pub fn run(path: &Path, json: bool, controls: bool) -> ExitCode {
     let name = path.display().to_string();
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
@@ -139,6 +141,18 @@ pub fn run(path: &Path, json: bool) -> ExitCode {
     match result {
         Ok(file) => {
             print!("{}", report(&name, &file, latin1));
+            if controls {
+                use std::io::Write;
+                let mut out = std::io::stdout().lock();
+                // Names are AVL's bytes, which may cut a UTF-8 character.
+                if out
+                    .write_all(&ravl_geom::input::variable_table(&file))
+                    .and_then(|()| out.flush())
+                    .is_err()
+                {
+                    return ExitCode::FAILURE;
+                }
+            }
             ExitCode::SUCCESS
         }
         Err(e) => {

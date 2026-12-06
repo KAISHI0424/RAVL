@@ -55,7 +55,10 @@ fn help_lists_every_subcommand() {
         ))
         .stdout(predicate::str::contains("<FILE>  The .avl file"))
         .stdout(predicate::str::contains(
-            "--json     Print the result as one JSON object (see docs/cli-json.md)",
+            "--json      Print the result as one JSON object (see docs/cli-json.md)",
+        ))
+        .stdout(predicate::str::contains(
+            "--controls  After the report, print AVL's variable/constraint table with the D1 ... Dn control variables, as OPER first shows it",
         ));
 }
 

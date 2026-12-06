@@ -39,6 +39,10 @@ enum Command {
         /// Print the result as one JSON object (see docs/cli-json.md)
         #[arg(long)]
         json: bool,
+        /// After the report, print AVL's variable/constraint table with the
+        /// D1 ... Dn control variables, as OPER first shows it
+        #[arg(long, conflicts_with = "json")]
+        controls: bool,
     },
     /// Print the mass summary of a mass file (.mass), as AVL's MASS command does
     Mass {
@@ -64,7 +68,11 @@ fn run(cli: Cli) -> ExitCode {
         return ExitCode::FAILURE;
     }
     match cli.command {
-        Command::Check { file, json } => check::run(&file, json),
+        Command::Check {
+            file,
+            json,
+            controls,
+        } => check::run(&file, json, controls),
         Command::Mass { .. } => unreachable!("pending"),
     }
 }
@@ -117,5 +125,35 @@ mod tests {
         assert!(matches!(cli.command, Command::Check { json: false, .. }));
         assert!(Cli::try_parse_from(["ravl", "check", "--json"]).is_err());
         assert!(Cli::try_parse_from(["ravl", "mass", "--json", "a.mass"]).is_err());
+    }
+
+    #[test]
+    fn check_controls_flag_and_its_conflict_with_json() {
+        for args in [
+            ["ravl", "check", "--controls", "a.avl"],
+            ["ravl", "check", "a.avl", "--controls"],
+        ] {
+            let cli = Cli::try_parse_from(args).unwrap();
+            assert!(matches!(
+                cli.command,
+                Command::Check {
+                    controls: true,
+                    json: false,
+                    ..
+                }
+            ));
+        }
+        let cli = Cli::try_parse_from(["ravl", "check", "a.avl"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Check {
+                controls: false,
+                ..
+            }
+        ));
+        let e =
+            Cli::try_parse_from(["ravl", "check", "--controls", "--json", "a.avl"]).unwrap_err();
+        assert_eq!(e.kind(), clap::error::ErrorKind::ArgumentConflict);
+        assert!(Cli::try_parse_from(["ravl", "mass", "--controls", "a.mass"]).is_err());
     }
 }

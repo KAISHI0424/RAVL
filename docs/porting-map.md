@@ -21,7 +21,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `VVOR` | subroutine | 22 | `ravl_aero::influence::vvor` | ported | Bit-identical to the probe on 33 lattices; returns the matrix row-major (point, vortex). `vvor_par` computes the rows in parallel (rayon), bit-identical to `vvor` |
+| `VVOR` | subroutine | 22 | `ravl_aero::influence::vvor` | ported | Bit-identical to the probe on 33 lattices; one row of the loop is `fill_row`; returns the matrix row-major (point, vortex). `vvor_par` computes the rows in parallel (rayon), bit-identical to `vvor` |
 | `VSRD` | subroutine | 195 | | todo |  |
 | `SRDSET` | subroutine | 371 | | todo |  |
 | `CROSS` | subroutine | 492 | `ravl_geom::Vec3::cross` (glam) | replace | bit-identical to the Fortran (probe `cross_dot`) |
@@ -33,7 +33,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `INPUT` | subroutine | 21 | `ravl_io::avl::parse_avl` | in progress | header, CORE, SURFACE, SECTION, NACA/AIRFOIL/AFILE, CLAF, CDCL, CONTROL, DESIGN, BODY done (T016–T022); NACA section geometry (lines 676–720) in `ravl_geom::naca::naca4` (T034), with AVL's camber-height quirk ahead of p; title and names cut to 80/40/16 characters like AVL's CHARACTER variables (T166); CONTROL/DESIGN numbers read to column 120 and AVL's control-name matching (T170, checked against AVL's own listing); AFILE/BFILE file-name lines in `ravl_io::avl::file_name`, exact on 366 probe lines through AVL's own blocks (T172); AIRFOIL inline coordinates in `ravl_io::avl::airfoil_points`, exact on 207 probe blocks through AVL's own loop, including nulls, the 300-point stop and runtime errors (T173); every `READ(LINE,*)` reads the whole LINE with its inline `!` comment, as AVL does (`Line::full`; NACA designator exact on 260 probe lines, T176); surface `LRANGE` as `Surface::full_range`, checked against AVL's CPOM on 20 files (T175); misplaced-line reasons in AVL's exact words, all 16 checked against AVL's log (T177); read errors (T178) and a file ending after a keyword (T179) checked against AVL on 59 scenario files, where RAVL refuses what makes AVL hang (also an AIRFOIL with fewer than 2 points) |
+| `INPUT` | subroutine | 21 | `ravl_io::avl::parse_avl` | in progress | helpers `header`, `sref_used`, `airfoil_range`, `name_and_numbers`, `check_body_duplicate`, `read_body_shape`, and on the model `control_names`, `design_names`, `claf_used`, `ordered`, `x_range_used`, `range_is_full`; header, CORE, SURFACE, SECTION, NACA/AIRFOIL/AFILE, CLAF, CDCL, CONTROL, DESIGN, BODY done (T016–T022); NACA section geometry (lines 676–720) in `ravl_geom::naca::naca4` (T034), with AVL's camber-height quirk ahead of p; title and names cut to 80/40/16 characters like AVL's CHARACTER variables (T166); CONTROL/DESIGN numbers read to column 120 and AVL's control-name matching (T170, checked against AVL's own listing); AFILE/BFILE file-name lines in `ravl_io::avl::file_name`, exact on 366 probe lines through AVL's own blocks (T172); AIRFOIL inline coordinates in `ravl_io::avl::airfoil_points`, exact on 207 probe blocks through AVL's own loop, including nulls, the 300-point stop and runtime errors (T173); every `READ(LINE,*)` reads the whole LINE with its inline `!` comment, as AVL does (`Line::full`; NACA designator exact on 260 probe lines, T176); surface `LRANGE` as `Surface::full_range`, checked against AVL's CPOM on 20 files (T175); misplaced-line reasons in AVL's exact words, all 16 checked against AVL's log (T177); read errors (T178) and a file ending after a keyword (T179) checked against AVL on 59 scenario files, where RAVL refuses what makes AVL hang (also an AIRFOIL with fewer than 2 points) |
 | `RDLINE` | subroutine | 1260 | `ravl_io::lexer::significant_lines` | ported | exact (256 columns, tabs are not blanks, blanks before an inline `!` kept), checked on 378 probe lines (T160); lines split like gfortran's records, at LF, CR LF or a lone CR (`ravl_io::lexer::records`, 500 probe records, T174) |
 | `TOUPER` | subroutine | 1298 | `ravl_io::lexer::keyword` | ported | with `KEYWD = LINE(1:4)` |
 
@@ -52,7 +52,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 |---|---|---|---|---|---|
 | `MAKESURF` | subroutine | 21 | | todo |  |
 | `MAKEBODY` | subroutine | 608 | | todo |  |
-| `SDUPL` | subroutine | 712 | | todo |  |
+| `SDUPL` | subroutine | 712 | `ravl_geom::Vec3::mirror_y` (point mirroring only) | partial | Only the point mirroring `-Y + YOFF` so far |
 | `BDUPL` | subroutine | 894 | | todo |  |
 | `ENCALC` | subroutine | 957 | | todo |  |
 
@@ -61,7 +61,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
 | `MASINI` | subroutine | 21 | | todo |  |
-| `MASGET` | subroutine | 54 | `ravl_io::mass::parse_mass`, `MassFile::properties` | ported | reading (T026); totals, CG, inertia about the CG (T027); parameter lines (`Lunit = value unit`) read exactly, checked on 400 probe lines (T157) |
+| `MASGET` | subroutine | 54 | `ravl_io::mass::parse_mass`, `MassFile::properties` | ported | reading (T026); totals, CG, inertia about the CG (T027); parameter lines (`Lunit = value unit`) read exactly by `quantity`, checked on 400 probe lines (T157) |
 | `MASPUT` | subroutine | 331 | | todo |  |
 | `MASSHO` | subroutine | 360 | `ravl_io::mass::MassFile::report` | ported | text matches AVL for all 10 sample mass files |
 | `APPSHO` | subroutine | 392 | | todo |  |
@@ -356,7 +356,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `SPLINE` | subroutine | 21 |  | skip | not called by AVL 3.52 |
 | `SPLIND` | subroutine | 64 | `ravl_geom::spline::splind` | ported | bit-identical to the Fortran (probe `spline_build`) |
 | `SPLINA` | subroutine | 147 |  | skip | not called by AVL 3.52 |
-| `TRISOL` | subroutine | 190 | `ravl_geom::spline` (private `trisol`) | ported | bit-identical, through SPLIND |
+| `TRISOL` | subroutine | 190 | `ravl_geom::spline::trisol` (private) | ported | bit-identical, through SPLIND |
 | `SEVAL` | function | 224 | `ravl_geom::spline::seval` | ported | bit-identical to the Fortran (probe `spline_eval`) |
 | `DEVAL` | function | 252 | `ravl_geom::spline::deval` | ported | bit-identical to the Fortran (probe `spline_eval`) |
 | `D2VAL` | function | 281 | `ravl_geom::spline::d2val` | ported | bit-identical to the Fortran (probe `spline_eval`) |

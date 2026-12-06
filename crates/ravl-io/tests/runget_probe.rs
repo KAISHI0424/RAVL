@@ -214,3 +214,45 @@ fn probe_copies_runget_parset_parnset() {
         );
     }
 }
+
+/// T256: AVL keeps at most NRMAX = 25 run cases. A 26th (or any index
+/// outside 1..25) prints AVL's NRMAX message and its lines are skipped up
+/// to the next header; the file still reads without an error, so a file
+/// whose only case is 26 leaves NRUN = 0. (The reference AVL, run on the
+/// 26-case file, lists cases 1-25 after the same message.)
+#[test]
+fn run_case_limit_is_25() {
+    let probes = probe_files();
+    let get = |n: &str| probes.iter().find(|p| p.name == n).unwrap();
+    let p25 = get("l01_25_cases");
+    assert_eq!(
+        (p25.error, p25.nrun, p25.cases.len()),
+        (Some(false), 25, 25)
+    );
+    assert!(p25.messages.is_empty());
+    let p26 = get("l02_26_cases");
+    assert_eq!(
+        (p26.error, p26.nrun, p26.cases.len()),
+        (Some(false), 25, 25)
+    );
+    assert_eq!(
+        p26.messages,
+        [" RUNGET:  Run case array limit NRMAX exceeded:          26"]
+    );
+    // The 26th case's lines set nothing: case 25 keeps its own values.
+    assert_eq!(p26.cases[24].4[10], 0.25f64.to_bits());
+    let between = get("l03_26_between");
+    assert_eq!(between.nrun, 25);
+    assert_eq!(
+        between.cases.iter().map(|c| c.0).collect::<Vec<_>>(),
+        [1, 2, 25]
+    );
+    let only = get("l05_26_only");
+    assert_eq!(
+        (only.error, only.nrun, only.cases.len()),
+        (Some(false), 0, 0)
+    );
+    let big = get("l04_big_and_negative");
+    assert_eq!(big.messages.len(), 5);
+    assert_eq!(big.nrun, 4);
+}

@@ -160,6 +160,22 @@ def main():
     for name, lines in errors:
         out += section(name, "", lines)
 
+    # NRMAX = 25 (T256): 25 cases, 26 cases, 26 in the middle, large and
+    # negative indices; lines after a bad index are ignored until the next
+    # header.
+    def cases(indices):
+        lines = []
+        for ir in indices:
+            lines.append(f" Run case{ir:3d}:  case {ir}")
+            lines.append(f" alpha -> CL = {ir}.5")
+            lines.append(f" Mach = 0.{ir:02d}")
+        return lines
+    out += section("l01_25_cases", "flap", cases(range(1, 26)))
+    out += section("l02_26_cases", "flap", cases(range(1, 27)))
+    out += section("l03_26_between", "flap", cases([1, 26, 2, 27, 25]))
+    out += section("l04_big_and_negative", "", cases([3, 100, 999, -1, -99, 0, 4]))
+    out += section("l05_26_only", "", cases([26]))
+
     for line in out:
         print(line)
 

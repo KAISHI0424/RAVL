@@ -393,3 +393,200 @@ velocity=241
 === e11_after_crash_case | 
  Run case  1:  still read
  Mach = 0.25
+=== l01_25_cases | flap
+ Run case  1:  case 1
+ alpha -> CL = 1.5
+ Mach = 0.01
+ Run case  2:  case 2
+ alpha -> CL = 2.5
+ Mach = 0.02
+ Run case  3:  case 3
+ alpha -> CL = 3.5
+ Mach = 0.03
+ Run case  4:  case 4
+ alpha -> CL = 4.5
+ Mach = 0.04
+ Run case  5:  case 5
+ alpha -> CL = 5.5
+ Mach = 0.05
+ Run case  6:  case 6
+ alpha -> CL = 6.5
+ Mach = 0.06
+ Run case  7:  case 7
+ alpha -> CL = 7.5
+ Mach = 0.07
+ Run case  8:  case 8
+ alpha -> CL = 8.5
+ Mach = 0.08
+ Run case  9:  case 9
+ alpha -> CL = 9.5
+ Mach = 0.09
+ Run case 10:  case 10
+ alpha -> CL = 10.5
+ Mach = 0.10
+ Run case 11:  case 11
+ alpha -> CL = 11.5
+ Mach = 0.11
+ Run case 12:  case 12
+ alpha -> CL = 12.5
+ Mach = 0.12
+ Run case 13:  case 13
+ alpha -> CL = 13.5
+ Mach = 0.13
+ Run case 14:  case 14
+ alpha -> CL = 14.5
+ Mach = 0.14
+ Run case 15:  case 15
+ alpha -> CL = 15.5
+ Mach = 0.15
+ Run case 16:  case 16
+ alpha -> CL = 16.5
+ Mach = 0.16
+ Run case 17:  case 17
+ alpha -> CL = 17.5
+ Mach = 0.17
+ Run case 18:  case 18
+ alpha -> CL = 18.5
+ Mach = 0.18
+ Run case 19:  case 19
+ alpha -> CL = 19.5
+ Mach = 0.19
+ Run case 20:  case 20
+ alpha -> CL = 20.5
+ Mach = 0.20
+ Run case 21:  case 21
+ alpha -> CL = 21.5
+ Mach = 0.21
+ Run case 22:  case 22
+ alpha -> CL = 22.5
+ Mach = 0.22
+ Run case 23:  case 23
+ alpha -> CL = 23.5
+ Mach = 0.23
+ Run case 24:  case 24
+ alpha -> CL = 24.5
+ Mach = 0.24
+ Run case 25:  case 25
+ alpha -> CL = 25.5
+ Mach = 0.25
+=== l02_26_cases | flap
+ Run case  1:  case 1
+ alpha -> CL = 1.5
+ Mach = 0.01
+ Run case  2:  case 2
+ alpha -> CL = 2.5
+ Mach = 0.02
+ Run case  3:  case 3
+ alpha -> CL = 3.5
+ Mach = 0.03
+ Run case  4:  case 4
+ alpha -> CL = 4.5
+ Mach = 0.04
+ Run case  5:  case 5
+ alpha -> CL = 5.5
+ Mach = 0.05
+ Run case  6:  case 6
+ alpha -> CL = 6.5
+ Mach = 0.06
+ Run case  7:  case 7
+ alpha -> CL = 7.5
+ Mach = 0.07
+ Run case  8:  case 8
+ alpha -> CL = 8.5
+ Mach = 0.08
+ Run case  9:  case 9
+ alpha -> CL = 9.5
+ Mach = 0.09
+ Run case 10:  case 10
+ alpha -> CL = 10.5
+ Mach = 0.10
+ Run case 11:  case 11
+ alpha -> CL = 11.5
+ Mach = 0.11
+ Run case 12:  case 12
+ alpha -> CL = 12.5
+ Mach = 0.12
+ Run case 13:  case 13
+ alpha -> CL = 13.5
+ Mach = 0.13
+ Run case 14:  case 14
+ alpha -> CL = 14.5
+ Mach = 0.14
+ Run case 15:  case 15
+ alpha -> CL = 15.5
+ Mach = 0.15
+ Run case 16:  case 16
+ alpha -> CL = 16.5
+ Mach = 0.16
+ Run case 17:  case 17
+ alpha -> CL = 17.5
+ Mach = 0.17
+ Run case 18:  case 18
+ alpha -> CL = 18.5
+ Mach = 0.18
+ Run case 19:  case 19
+ alpha -> CL = 19.5
+ Mach = 0.19
+ Run case 20:  case 20
+ alpha -> CL = 20.5
+ Mach = 0.20
+ Run case 21:  case 21
+ alpha -> CL = 21.5
+ Mach = 0.21
+ Run case 22:  case 22
+ alpha -> CL = 22.5
+ Mach = 0.22
+ Run case 23:  case 23
+ alpha -> CL = 23.5
+ Mach = 0.23
+ Run case 24:  case 24
+ alpha -> CL = 24.5
+ Mach = 0.24
+ Run case 25:  case 25
+ alpha -> CL = 25.5
+ Mach = 0.25
+ Run case 26:  case 26
+ alpha -> CL = 26.5
+ Mach = 0.26
+=== l03_26_between | flap
+ Run case  1:  case 1
+ alpha -> CL = 1.5
+ Mach = 0.01
+ Run case 26:  case 26
+ alpha -> CL = 26.5
+ Mach = 0.26
+ Run case  2:  case 2
+ alpha -> CL = 2.5
+ Mach = 0.02
+ Run case 27:  case 27
+ alpha -> CL = 27.5
+ Mach = 0.27
+ Run case 25:  case 25
+ alpha -> CL = 25.5
+ Mach = 0.25
+=== l04_big_and_negative | 
+ Run case  3:  case 3
+ alpha -> CL = 3.5
+ Mach = 0.03
+ Run case100:  case 100
+ alpha -> CL = 100.5
+ Mach = 0.100
+ Run case999:  case 999
+ alpha -> CL = 999.5
+ Mach = 0.999
+ Run case -1:  case -1
+ alpha -> CL = -1.5
+ Mach = 0.-1
+ Run case-99:  case -99
+ alpha -> CL = -99.5
+ Mach = 0.-99
+ Run case  0:  case 0
+ alpha -> CL = 0.5
+ Mach = 0.00
+ Run case  4:  case 4
+ alpha -> CL = 4.5
+ Mach = 0.04
+=== l05_26_only | 
+ Run case 26:  case 26
+ alpha -> CL = 26.5
+ Mach = 0.26

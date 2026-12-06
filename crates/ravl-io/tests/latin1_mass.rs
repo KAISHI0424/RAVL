@@ -171,12 +171,14 @@ fn latin1_coordinate_files_read_like_their_ascii_twins() {
     let first = raw.split(|&b| b == b'\n').next().unwrap();
     let first = first.strip_suffix(b"\r").unwrap_or(first);
     assert_eq!(latin1_bytes(d01.name.as_deref().unwrap()).unwrap(), first);
-    // UTF-8 bytes of the same text: same points, with the warning.
+    // UTF-8 bytes of the same text: the same points and name (it fits in
+    // 80 UTF-8 bytes), and no warning (the non-ASCII one is retired, T288).
     let text: String = raw.iter().map(|&b| char::from(b)).collect();
     let u = read_coordinates_bytes(text.as_bytes()).unwrap();
+    assert!(text.lines().next().unwrap().len() <= 80);
     assert_eq!(u.points, d01.points);
     assert_eq!(u.name, d01.name);
-    assert_eq!(u.warnings.len(), 1);
+    assert!(u.warnings.is_empty(), "{:?}", u.warnings);
 
     let body = |name: &str| {
         let t = ravl_io::text::read_text(&dir().join(name)).unwrap();

@@ -125,7 +125,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T073 | [auto] | M | Source and doublet line velocity for bodies (`aic.f` SRDVELC) | T045 | Probe values match to 1e-12 | todo |
 | T074 | [auto] | S | Body source/doublet strength setup (SRDSET) | T073, T043 | Matches the Fortran for `bd` | todo |
 | T075 | [auto] | M | Body influence on the control points (VSRD) | T074 | Matches the Fortran for `bd` to 1e-12 | todo |
-| T076 | [auto] | S | LU factor and solve wrapper on `faer` (replaces LUDCMP/BAKSUB) | T051 | Matches the Fortran solve on random matrices to 1e-12 | todo |
+| T076 | [auto] | S | LU factor and solve wrapper on `faer` (replaces LUDCMP/BAKSUB) | T051 | Matches the Fortran solve on random matrices to 1e-12 | done (2026-12-06, `task/T076-lu-faer`; faer partial-pivot LU; within 5.2e-15 of AVL's LAPACK and matrix.f solvers on 31 probe systems) |
 | T077 | [auto] | S | Solver reference dump: extend the Fortran driver to write the AIC matrix and unit-solution circulations for `vanilla`, `plane` and `bd` | T065 | Dump reproducible in reference CI | todo |
 | T078 | [auto] | M | Influence (AIC) matrix assembly in parallel with `rayon` (`asetup.f` SETUP) | T046, T044, T077 | Matches the Fortran AIC to 1e-12 | todo |
 | T079 | [auto] | M | Unit solutions for freestream and rotation rates (GUCALC) | T078, T076 | Circulations match the dump to 1e-10 | todo |

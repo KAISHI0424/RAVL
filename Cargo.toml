@@ -12,6 +12,8 @@ authors = ["RAVL contributors"]
 [workspace.dependencies]
 # Property tests (CLAUDE.md rule 4).
 proptest = "1.12"
+# Dense linear algebra (T076: LU solve replacing LUDCMP/BAKSUB).
+faer = { version = "0.24", default-features = false, features = ["std", "linalg"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

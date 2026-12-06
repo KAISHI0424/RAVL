@@ -3,12 +3,14 @@
 pub mod cdcl;
 pub mod freestream;
 pub mod influence;
+pub mod linsolve;
 pub mod mach;
 pub mod vortex;
 
 pub use cdcl::{PolarOrderError, cdcl};
 pub use freestream::{Freestream, vinfab};
 pub use influence::{CoreSize, FieldPoint, Horseshoe, ImagePlanes, vvor};
+pub use linsolve::{Lu, LuError};
 pub use mach::{MachError, prandtl_glauert};
 pub use vortex::vorvelc;
 

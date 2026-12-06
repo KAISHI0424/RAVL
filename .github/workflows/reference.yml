@@ -35,16 +35,18 @@ jobs:
         run: tools/build_avl.sh
       - name: Regenerate reference outputs
         run: tools/gen_ref_outputs.sh
+      - name: Regenerate probe inputs from their scripts
+        run: tools/probes/gen_inputs.sh
       - name: Regenerate Fortran probe outputs
         run: tools/probes/run.sh
       - name: Compare with committed outputs
         # avl.log is left out: crash backtraces in it contain memory addresses.
         run: |
-          changes="$(git status --porcelain -- reference/outputs tests/data/probes ':(exclude)reference/outputs/*/avl.log')"
+          changes="$(git status --porcelain -- reference/outputs tests/data/probes tools/probes/data ':(exclude)reference/outputs/*/avl.log')"
           if [ -n "$changes" ]; then
-            echo "Reference or probe outputs changed:"
+            echo "Reference outputs, probe outputs or probe inputs changed:"
             echo "$changes"
-            git diff --stat -- reference/outputs tests/data/probes ':(exclude)reference/outputs/*/avl.log'
+            git diff --stat -- reference/outputs tests/data/probes tools/probes/data ':(exclude)reference/outputs/*/avl.log'
             exit 1
           fi
-          echo "All reference and probe outputs reproduced exactly."
+          echo "All reference outputs, probe outputs and probe inputs reproduced exactly."

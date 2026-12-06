@@ -14,6 +14,7 @@ pub mod span;
 pub mod spline;
 pub mod strips;
 pub mod vec;
+pub mod watertight;
 
 pub use vec::Vec3;
 

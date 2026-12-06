@@ -9,7 +9,8 @@
 !    sum(Gamma) = 0 rows of surfaces that shed no wake), and
 !  - the unit-solution circulations GAM_U_0(i, 1..6) of GUCALC (unit
 !    freestream u, v, w and unit rotations p, q, r about XYZREF), after
-!    AVL's real SETUP (AIC, LAPACK LU, bodies' SRDSET and VSRD) and GUCALC.
+!    AVL's real SETUP (AIC, LAPACK LU, bodies' SRDSET and VSRD) and GUCALC,
+!    and GUCALC's control sensitivities GAM_U_D(i, 1..6, n) (T080).
 ! The flight state is the file's own: MACH = MACH0 (INPUT sets it),
 ! XYZREF = XYZREF0 (as a new run case starts, avl.f RUNINI), and the core
 ! radii VRCOREC 0, VRCOREW 2, SRCORE 1 (avl.f DEFINI) unless the file has
@@ -21,7 +22,8 @@
 !
 ! Output:
 !   # comment lines
-!   SOLVER <ERROR 0/1> <NVOR> <NBODY> <NROWS> <MACH> <BETM> <XYZREF(1:3)>
+!   SOLVER <ERROR 0/1> <NVOR> <NBODY> <NROWS> <NCONTROL> <MACH> <BETM>
+!          <XYZREF(1:3)>
 !   LVNC <i> <T/F>      (every vortex: T if its control point has a V.n
 !                        equation, F for a no-wake trailing-edge row)
 !   AICS <i> <sum_j AICN(i,j), j = 1..NVOR in order> <AICN(i,i)>
@@ -30,6 +32,7 @@
 !                        when NVOR <= 100, else rows 1, 1+K, 1+2K, ... and
 !                        NVOR, with K = (NVOR+39)/40)
 !   GAM <i> <GAM_U_0(i,1..6)>   (every vortex)
+!   GAMD <n> <i> <GAM_U_D(i,1..6,n)>   (every control n, every vortex)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
       PROGRAM SOLVERDUMP
@@ -108,8 +111,9 @@ C
        IF(ROW) NROWS = NROWS + 1
       ENDDO
       BETMD = BETM
-      WRITE(*,'(A,1X,I1,3(1X,I0),5ES25.16E3)') 'SOLVER', 0, NVOR,
-     &  NBODY, NROWS, MACH, BETMD, XYZREF(1), XYZREF(2), XYZREF(3)
+      WRITE(*,'(A,1X,I1,4(1X,I0),5ES25.16E3)') 'SOLVER', 0, NVOR,
+     &  NBODY, NROWS, NCONTROL, MACH, BETMD,
+     &  XYZREF(1), XYZREF(2), XYZREF(3)
       DO I = 1, NVOR
        WRITE(*,'(A,1X,I0,1X,L1)') 'LVNC', I, LVNC(I)
       ENDDO
@@ -139,5 +143,11 @@ C     and GUCALC, as EXEC calls them for a new Mach number.
       DO I = 1, NVOR
        WRITE(*,'(A,1X,I0,6ES25.16E3)') 'GAM', I,
      &   (GAM_U_0(I,N), N = 1, 6)
+      ENDDO
+      DO N = 1, NCONTROL
+       DO I = 1, NVOR
+        WRITE(*,'(A,2(1X,I0),6ES25.16E3)') 'GAMD', N, I,
+     &    (GAM_U_D(I,K,N), K = 1, 6)
+       ENDDO
       ENDDO
       END

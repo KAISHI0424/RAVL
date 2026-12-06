@@ -102,6 +102,9 @@ pub struct MassFile {
     pub items: Vec<MassItem>,
     /// Lines AVL skips, and text it drops, with the reason.
     pub warnings: Vec<Warning>,
+    /// The file was read as Latin-1 (one byte per character), which is how
+    /// AVL's byte limits count its text ([`crate::text`]).
+    pub latin1: bool,
 }
 
 impl Default for MassFile {
@@ -115,6 +118,7 @@ impl Default for MassFile {
             density: Quantity::new(1.0, "Munit/Lunit^3"),
             items: Vec::new(),
             warnings: Vec::new(),
+            latin1: false,
         }
     }
 }
@@ -139,7 +143,10 @@ pub fn parse_mass_bytes(bytes: &[u8]) -> MassFile {
 }
 
 fn parse(text: &str, latin1: bool) -> MassFile {
-    let mut file = MassFile::default();
+    let mut file = MassFile {
+        latin1,
+        ..MassFile::default()
+    };
     let mut fac = [1.0; MASS_COLUMNS];
     let mut add = [0.0; MASS_COLUMNS];
 

@@ -66,7 +66,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `MASSHO` | subroutine | 360 | `ravl_io::mass::MassFile::report` | ported | text matches AVL for all 10 sample mass files |
 | `APPSHO` | subroutine | 392 | | todo |  |
 | `APPGET` | subroutine | 420 | | todo |  |
-| `UNITSET` | subroutine | 487 | `ravl_io::mass::MassFile::derived_units` | ported | names cut to 32 characters in AVL, kept whole in RAVL |
+| `UNITSET` | subroutine | 487 | `ravl_io::mass::MassFile::derived_units`, `ravl_io::mass::properties::unitset_name` | ported | names cut to 32 bytes in AVL; kept whole by `derived_units`, cut by `unitset_name` for the mass summary (T290) |
 
 ### `amode.f`: MODE menu, eigenmode analysis and system matrices
 

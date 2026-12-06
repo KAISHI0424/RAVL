@@ -23,6 +23,12 @@ fn text(b: &[u8]) -> String {
     String::from_utf8(b.to_vec()).unwrap()
 }
 
+/// The text output as text: UTF-8, or the Latin-1 bytes `ravl check`
+/// prints for a Latin-1 file (T236), one character per byte.
+fn shown(b: &[u8]) -> String {
+    ravl_io::text::decode(b).text.into_owned()
+}
+
 fn avl_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir).unwrap() {
         let p = e.unwrap().path();
@@ -66,7 +72,7 @@ fn compare(dir: &Path, name: &str) -> bool {
                 ],
                 "{name}"
             );
-            let txt = text(&plain.stdout);
+            let txt = shown(&plain.stdout);
             let warn_prefix = format!("{name}:");
             let want: Vec<(u64, String)> = txt
                 .lines()
@@ -118,7 +124,7 @@ fn compare(dir: &Path, name: &str) -> bool {
             assert_eq!(keys, ["error", "file", "status"], "{name}");
             let e = &v["error"];
             assert_eq!(
-                text(&plain.stderr),
+                shown(&plain.stderr),
                 format!(
                     "{name}:{}:{}: error: {}\n",
                     e["line"].as_u64().unwrap(),

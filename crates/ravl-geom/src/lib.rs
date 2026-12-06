@@ -6,6 +6,7 @@ pub mod input;
 pub mod interp;
 pub mod mesh;
 pub mod naca;
+pub mod naca_shape;
 pub mod normals;
 pub mod placement;
 pub mod section;

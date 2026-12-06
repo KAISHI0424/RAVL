@@ -12,15 +12,14 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T250 body-node limit (S)
-2. T244 vortices, T245 camber slopes, T246 controls, then T252 and T253 images, T254 load summary (S)
-3. T180, T181 `.run` reader (S; T181 also needs T057), then T182
-4. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
-5. T113 `ravl mass`, T193 `--json`, T132 completions (S)
-6. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
-7. T070 geometry JSON export, T159 condition-estimate benchmark (S)
-8. T057 run-case tables (M), T029 `.avl` writer (M), T030 error messages (M)
-9. CI tasks T054, T128, T053, T117 once CI runs again
+1. T244 vortices, T245 camber slopes, T246 controls, then T252 and T253 images, T254 load summary (S)
+2. T180, T181 `.run` reader (S; T181 also needs T057), then T182
+3. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
+4. T113 `ravl mass`, T193 `--json`, T132 completions (S)
+5. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
+6. T070 geometry JSON export, T159 condition-estimate benchmark (S)
+7. T057 run-case tables (M), T029 `.avl` writer (M), T030 error messages (M)
+8. CI tasks T054, T128, T053, T117 once CI runs again
 
 **Waiting for CI (2026-12-06):** GitHub Actions stopped starting jobs (minutes or spending limit). The CI tasks T054, T128 and T053 wait until CI runs again; pull requests stay open, stacked, until then unless Kaishi decides otherwise.
 
@@ -162,7 +161,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T247 | [auto] | S | AVL's 100-surface limit (`NFMAX`) as T241 does strips: SDUPL's "Surface array overflow. Increase NFMAX currently 100" stop for an image past 100 surfaces, and what AVL's INPUT does with more than 100 surfaces from the file (found by scenario runs) | T241 | Scenario files run through the reference AVL: refused where AVL stops, with its text; warned or refused where AVL goes past its arrays; no message on the samples | done (2026-12-06, `task/T247-surface-limit`; SDUPL surface stop (4 files) and AVL's read error after surface 101 (4 files, on the closing keyword's line, via new Surface::closed_at), warning when the file ends with surface 101 (4 files); 14 AVL scenario files) |
 | T248 | [auto] | S | AVL's 20-body limit (`NBMAX`): BDUPL's "Body array overflow. Increase NBMAX currently 20" stop for a `YDUPLICATE` body image past 20 bodies, and what INPUT does with more than 20 bodies from the file | T241 | Scenario files run through the reference AVL, as in T247 | done (2026-12-06, `task/T248-body-limit`; BDUPL body stop (3 files, at the closing SURFACE/BODY/end line) and a warning for a body past 20 (AVL loads it over body 20, then its run crashes: 6 files); dropped bodies not counted; 12 AVL scenario files) |
 | T249 | [auto] | S | AVL's control and design variable limits: MAKESURF's "Too many control variables. Increase NDMAX to" (30) and "Too many design variables. Increase NGMAX to" (20), with what AVL does next (found by scenario runs) | T241 | Scenario files with 30, 31, 20 and 21 distinct names (repeated names counted once, as AVL does) run through the reference AVL: RAVL's message or refusal matches AVL's text and outcome; none on the samples | done (2026-12-06, `task/T249-variable-limits`; MAKESURF's NDMAX/NGMAX stops with AVL's count and text (9 files), AVL's capped name slots copied (a repeat of the overwritten 30th name counts again); 13 AVL scenario files + proptest against a separate copy of AVL's array lookup) |
-| T250 | [auto] | S | AVL's 500 body-node limit over all bodies (`NLMAX`): MAKEBODY's "Array overflow. Increase NLMAX to" messages (lines 642 and 923 of `amake.f`, file bodies and `YDUPLICATE` images) as T229 does `KLMAX` | T241 | Scenario files with bodies whose node counts add to 500 and 501 (with and without an image) run through the reference AVL: same outcome and text | todo |
+| T250 | [auto] | S | AVL's 500 body-node limit over all bodies (`NLMAX`): MAKEBODY's "Array overflow. Increase NLMAX to" messages (lines 642 and 923 of `amake.f`, file bodies and `YDUPLICATE` images) as T229 does `KLMAX` | T241 | Scenario files with bodies whose node counts add to 500 and 501 (with and without an image) run through the reference AVL: same outcome and text | done (2026-12-06, `task/T250-node-limit`; MAKEBODY and BDUPL NLMAX stops with AVL's count and text (5 files), and a warning for BDUPL's stray node past 500 (it checks NVB but writes NVB+1); 9 AVL scenario files) |
 | T254 | [auto] | S | `ravl check` prints AVL's load summary after the file's warnings, as AVL prints it after `LOAD`: bodies, solid surfaces (images included), strips, vortices (`****` past 9999), control variables and design parameters, in AVL's I5 layout | T242, T249 | The summary lines equal AVL's on every sample and every loaded `nsmax`, `nvmax` and `strips500` scenario (logs from the reference AVL) | todo |
 | T040 | [auto] | M | Y-duplicate mirroring with control sign handling (SDUPL) | T245, T246, T066 | Matches AVL for a mirrored sample | split (into T251–T253) |
 | T251 | [auto] | S | SDUPL image strips, part 1: each `YDUPLICATE` image strip from its surface's (edges 1 and 2 swapped, `-Y + 2*YDUPL`, `TANLE` negated (AVL never sets the image `TANTE`, which stays 0), `AINC1`/`AINC2` swapped, `CLCD` and `LVISCSTRP` copied), as `ravl_geom::strips::image_strips` | T221, T243 | The `strips_input` and `strip_polar` probes already print AVL's 84 image surfaces: every image strip matches bit for bit on Linux (1e-10 elsewhere); proptest: imaging twice gives the strips back | done (2026-12-06, `task/T251-image-strips`; image_strips bit for bit on AVL's 84 image surfaces (probe strips_input), TANTE 0 as AVL leaves it; proptest: imaging twice gives the strips back) |

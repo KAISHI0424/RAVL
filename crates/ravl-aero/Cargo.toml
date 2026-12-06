@@ -1,0 +1,10 @@
+[package]
+name = "ravl-aero"
+description = "RAVL aerodynamics: vortex-lattice influence, solution and forces."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]

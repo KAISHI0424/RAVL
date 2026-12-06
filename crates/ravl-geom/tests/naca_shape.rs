@@ -85,15 +85,14 @@ fn open_form_is_half_of_avls_thickness() {
     for des in [12, 6, 9, 15, 21, 2412, 4415, 6409] {
         let t = f64::from(des % 100) / 100.0;
         let s = naca4(des, [0.0, 1.0]);
-        for i in 0..s.thickness.len() {
+        for (i, &avl) in s.thickness.iter().enumerate() {
             // AVL's TASEC is the full thickness at its stations (x before
             // NRMLIZ, which leaves [0, 1] unchanged here).
             let x = f64::from(i as u32) / 49.0;
             let mine = 2.0 * half_thickness(t, x, TrailingEdge::Open);
             assert!(
-                (mine - s.thickness[i]).abs() <= 1e-15,
-                "NACA {des:04} station {i}: {mine:e} vs {:e}",
-                s.thickness[i]
+                (mine - avl).abs() <= 1e-15,
+                "NACA {des:04} station {i}: {mine:e} vs {avl:e}"
             );
         }
     }

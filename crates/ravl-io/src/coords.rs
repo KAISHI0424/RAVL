@@ -152,6 +152,37 @@ pub fn read_coordinates(text: &str) -> Result<CoordinateFile, LexError> {
     })
 }
 
+/// Read a body shape file (`BFILE`): the same format as an airfoil file, giving the
+/// body's side view (upper and lower outline, x along the body).
+///
+/// AVL drops a body whose file can't be read or has 2 points or fewer, so that is
+/// an error here.
+// Ported from AVL 3.52 ainput.f: INPUT (BFILE: IF(NB.LE.2) 'Body not defined')
+pub fn read_body_shape(text: &str) -> Result<CoordinateFile, LexError> {
+    let f = read_coordinates(text)?;
+    if f.points.len() <= 2 {
+        return Err(LexError {
+            line: text.lines().count().max(1),
+            column: 1,
+            message: format!(
+                "a body shape needs more than 2 points, found {}",
+                f.points.len()
+            ),
+        });
+    }
+    Ok(f)
+}
+
+/// Read a coordinate file from disk. `name` is taken relative to `dir`, the folder
+/// of the `.avl` file, unless it is absolute.
+pub fn read_coordinate_file(
+    dir: &std::path::Path,
+    name: &str,
+) -> std::io::Result<Result<CoordinateFile, LexError>> {
+    let text = std::fs::read_to_string(dir.join(name))?;
+    Ok(read_coordinates(&text))
+}
+
 /// AVL's `GETFLT` with `N = 4` on the line after a name: an error if any of the
 /// first four fields is not a number.
 fn getflt4(line: &str) -> Result<Vec<f64>, String> {
@@ -258,6 +289,44 @@ mod tests {
         assert!(f.points.len() > 50);
         let f = read_coordinates(&sample("d8f0c.dat")).unwrap();
         assert_eq!(f.format, CoordFormat::Plain);
+    }
+
+    #[test]
+    fn reads_sample_body_files() {
+        let bd = read_body_shape(&sample("fuseBD.dat")).unwrap();
+        assert_eq!(bd.name.as_deref(), Some("BubbleDancer fuselage"));
+        assert_eq!(bd.points[0], [24.168_69, 0.388_517]);
+        assert!(bd.points.len() > 20);
+        let supra = read_body_shape(&sample("fuseSupra.dat")).unwrap();
+        assert_eq!(supra.name.as_deref(), Some("_F3J Fuse"));
+        assert!(supra.points.len() > 20);
+        // Points are counter-clockwise after reading, as AVL leaves them.
+        for f in [&bd, &supra] {
+            let area: f64 = f
+                .points
+                .windows(2)
+                .map(|w| {
+                    (w[1][0] + w[0][0]) * (w[1][1] - w[0][1])
+                        - (w[1][1] + w[0][1]) * (w[1][0] - w[0][0])
+                })
+                .sum();
+            assert!(area >= 0.0);
+        }
+    }
+
+    #[test]
+    fn body_needs_more_than_two_points() {
+        assert!(read_body_shape("B\n1 0\n0 0\n").is_err());
+        assert!(read_body_shape("B\n1 0\n0 0.1\n0 -0.1\n").is_ok());
+    }
+
+    #[test]
+    fn reads_files_relative_to_the_avl_folder() {
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
+        let f = read_coordinate_file(&dir, "sd7037.dat").unwrap().unwrap();
+        assert_eq!(f.name.as_deref(), Some("SD7037"));
+        assert!(read_coordinate_file(&dir, "no-such-file.dat").is_err());
     }
 
     #[test]

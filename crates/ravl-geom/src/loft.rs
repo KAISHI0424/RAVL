@@ -104,6 +104,23 @@ impl IndexedMesh {
             .collect()
     }
 
+    /// The `YDUPLICATE` image of this mesh about the plane y = `ydup`,
+    /// placed as AVL places image surfaces and bodies (`SDUPL`, `BDUPL`:
+    /// `-y + YOFF` with `YOFF = 2 Ydup`): x and z kept, y mirrored, and each
+    /// triangle's last two corners swapped so it still faces outward.
+    /// Vertex `i` of the image is the image of vertex `i`.
+    // Ported from AVL 3.52 amake.f: SDUPL, BDUPL (YOFF = 2.0*YDUPL; -Y + YOFF)
+    pub fn mirrored_y(&self, ydup: f64) -> IndexedMesh {
+        IndexedMesh {
+            vertices: self
+                .vertices
+                .iter()
+                .map(|&v| crate::vec::mirror_y(v, ydup))
+                .collect(),
+            triangles: self.triangles.iter().map(|&[a, b, c]| [a, c, b]).collect(),
+        }
+    }
+
     /// Total surface area.
     pub fn area(&self) -> f64 {
         self.triangles
@@ -114,6 +131,32 @@ impl IndexedMesh {
             })
             .sum()
     }
+}
+
+/// A point's `YDUPLICATE` image about y = `ydup` ([`crate::vec::mirror_y`],
+/// AVL's `-y + 2 Ydup`), as an array.
+pub fn mirror_point_y(p: [f64; 3], ydup: f64) -> [f64; 3] {
+    crate::vec::mirror_y(p.into(), ydup).to_array()
+}
+
+/// [`IndexedMesh::mirrored_y`] for STL triangles (a body mesh,
+/// [`crate::body_mesh::body_mesh`]): every corner mirrored, the last two
+/// corners swapped.
+pub fn mirror_triangles_y(
+    triangles: &[ravl_io::stl::Triangle],
+    ydup: f64,
+) -> Vec<ravl_io::stl::Triangle> {
+    triangles
+        .iter()
+        .map(|t| {
+            let [a, b, c] = t.vertices;
+            ravl_io::stl::Triangle::new(
+                mirror_point_y(a, ydup),
+                mirror_point_y(c, ydup),
+                mirror_point_y(b, ydup),
+            )
+        })
+        .collect()
 }
 
 /// Why rings can't be lofted.

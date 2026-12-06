@@ -315,6 +315,30 @@ fn check_body_duplicate(bodies: &[Body], active: Active, line: usize) -> Result<
 /// Most bodies AVL's arrays hold, images included (`NBMAX` in `ADIMEN.INC`).
 pub const BODY_LIMIT: usize = 20;
 
+/// Most body source-line nodes AVL's arrays hold over all bodies (`NLMAX`
+/// in `ADIMEN.INC`).
+pub const BODY_NODES_TOTAL_LIMIT: i32 = 500;
+
+/// AVL's message when a body or its image would bring the body nodes to
+/// `n`, over [`BODY_NODES_TOTAL_LIMIT`], as MAKEBODY and BDUPL print it.
+pub fn nlmax_overflow_message(n: i32) -> String {
+    format!("*** MAKEBODY: Array overflow. Increase NLMAX to{n:>12}")
+}
+
+/// The body nodes AVL adds for `b` (`NLNODE`): MAKEBODY writes `NVB` nodes
+/// (`Nbody` cut to [`BODY_NODE_LIMIT`]), and BDUPL writes `NVB + 1` for the
+/// image (one stray node after it).
+// Ported from AVL 3.52 amake.f: MAKEBODY (DO IVB = 1, NVB: NLNODE = NLNODE + 1)
+fn body_nodes(b: &Body) -> i32 {
+    let nvb = b.n_body.min(BODY_NODE_LIMIT);
+    nvb.max(0)
+        + if b.y_duplicate.is_some() {
+            (nvb + 1).max(0)
+        } else {
+            0
+        }
+}
+
 /// AVL's `BDUPL` message when a `YDUPLICATE` body image would be body
 /// [`BODY_LIMIT`] + 1, as AVL prints it.
 pub fn bdupl_body_overflow_message() -> String {
@@ -329,7 +353,8 @@ pub fn bdupl_body_overflow_message() -> String {
 /// a case: a warning on the first such body. `BDUPL` stops when the body's
 /// image would go past the limit.
 // Ported from AVL 3.52 ainput.f: INPUT (IBODY = MIN(NBODY, NBMAX))
-// Ported from AVL 3.52 amake.f: BDUPL (IF(NNI.GT.NBMAX) ... STOP)
+// Ported from AVL 3.52 amake.f: BDUPL (IF(NNI.GT.NBMAX) ... STOP, IF(NLNODE+NVB.GT.NLMAX) ... STOP)
+// Ported from AVL 3.52 amake.f: MAKEBODY (IF(NLNODE+NVB.GT.NLMAX) ... STOP)
 fn close_body(
     bodies: &[Body],
     active: Active,
@@ -359,6 +384,22 @@ fn close_body(
             },
         );
     }
+    // MAKEBODY: IF(NLNODE+NVB.GT.NLMAX) ... STOP.
+    let nlnode: i32 = bodies[..i].iter().map(body_nodes).sum();
+    let nvb = b.n_body.min(BODY_NODE_LIMIT);
+    let total_stop = |n: i32, what: &str| LexError {
+        line,
+        column: 1,
+        message: format!(
+            "body '{}'{what} would bring AVL's body nodes to {n}, over its limit of \
+             {BODY_NODES_TOTAL_LIMIT}; AVL 3.52 prints \"{}\" and stops",
+            b.name,
+            nlmax_overflow_message(n)
+        ),
+    };
+    if nlnode + nvb > BODY_NODES_TOTAL_LIMIT {
+        return Err(total_stop(nlnode + nvb, ""));
+    }
     if b.y_duplicate.is_some() && nbody >= BODY_LIMIT {
         return Err(LexError {
             line,
@@ -371,6 +412,30 @@ fn close_body(
                 bdupl_body_overflow_message()
             ),
         });
+    }
+    if b.y_duplicate.is_some() {
+        // BDUPL: the same check for the image's NVB nodes, then NVB + 1
+        // written.
+        let after = nlnode + nvb.max(0);
+        if after + nvb > BODY_NODES_TOTAL_LIMIT {
+            return Err(total_stop(after + nvb, ": its YDUPLICATE image"));
+        }
+        let written = nlnode + body_nodes(b);
+        if written > BODY_NODES_TOTAL_LIMIT {
+            crate::warning::insert_in_line_order(
+                warnings,
+                Warning {
+                    line: b.line,
+                    message: format!(
+                        "body '{}' brings AVL's body nodes to {written}, over its \
+                         {BODY_NODES_TOTAL_LIMIT}-node arrays: AVL 3.52's BDUPL checks its \
+                         image's nodes but writes one more, past its arrays without a check, so \
+                         its results for this file can't be trusted",
+                        b.name
+                    ),
+                },
+            );
+        }
     }
     Ok(())
 }

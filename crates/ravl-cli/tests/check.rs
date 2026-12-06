@@ -114,8 +114,8 @@ fn every_scenario_file() {
         }
     }
     // All scenario files so far (T175, T177-T179, T186-T189, T194, T197, T211, T214, T217, T218, T219, T222, T223, T196, T202, T231, T226, T229, T230, T237, T221, T224, T238, T241).
-    assert_eq!(files.len(), 467);
-    assert_eq!((loaded, refused), (274, 193));
+    assert_eq!(files.len(), 476);
+    assert_eq!((loaded, refused), (278, 198));
     // The 5 Latin-1 files of T196 (T228), and the 10 files of T237 with an
     // NBSP or 0x85 byte that load.
     assert_eq!(notes, 15);

@@ -52,7 +52,8 @@ fn initialize_answers_exact_capabilities_and_shutdown_ends_cleanly() {
                 "positionEncoding": "utf-16",
                 "textDocumentSync": {"openClose": true, "change": 2},
                 "documentSymbolProvider": true,
-                "hoverProvider": true
+                "hoverProvider": true,
+                "inlayHintProvider": true
             },
             "serverInfo": {"name": "ravl-lsp", "version": env!("CARGO_PKG_VERSION")}
         })
@@ -324,5 +325,73 @@ fn hover_request_answers_keyword_and_column_help() {
     assert_eq!(
         (e.code, e.message.as_str()),
         (-32602, "bad hover parameters")
+    );
+}
+
+#[test]
+fn inlay_hint_request_answers_column_hints_in_the_range() {
+    let mut s = Server::new();
+    s.handle_notification(notify(
+        DidOpenTextDocument::METHOD,
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: uri(),
+                language_id: "avl".into(),
+                version: 1,
+                text: "Plane\n0.3\n0 0 0\n1 1 1\n0 0 0\n".into(),
+            },
+        },
+    ));
+    let ask = |s: &mut Server, id: i32, u: &str, from: u32, to: u32| {
+        s.handle_request(Request::new(
+            RequestId::from(id),
+            "textDocument/inlayHint".into(),
+            json!({"textDocument": {"uri": u}, "range": {
+                "start": {"line": from, "character": 0}, "end": {"line": to, "character": 0}}}),
+        ))
+    };
+    assert_eq!(
+        ask(&mut s, 1, "file:///runs/vanilla.avl", 1, 2)
+            .response_result
+            .unwrap(),
+        json!([{
+            "position": {"line": 1, "character": 0},
+            "label": "Mach:",
+            "kind": 2,
+            "tooltip": {"kind": "markdown", "value": "**Mach** - default freestream Mach number for the Prandtl-Glauert correction\n\nheader line 2: Mach, column 1"},
+            "paddingRight": true
+        }])
+    );
+    let all = ask(&mut s, 2, "file:///runs/vanilla.avl", 0, 99)
+        .response_result
+        .unwrap();
+    let labels: Vec<&str> = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h["label"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            "Mach:", "iYsym:", "iZsym:", "Zsym:", "Sref:", "Cref:", "Bref:", "Xref:", "Yref:",
+            "Zref:"
+        ]
+    );
+    assert_eq!(
+        ask(&mut s, 3, "file:///x.avl", 0, 99)
+            .response_result
+            .unwrap(),
+        json!([])
+    );
+    let bad = s.handle_request(Request::new(
+        RequestId::from(4),
+        "textDocument/inlayHint".into(),
+        json!({"nope": 1}),
+    ));
+    let e = bad.response_result.unwrap_err();
+    assert_eq!(
+        (e.code, e.message.as_str()),
+        (-32602, "bad inlayHint parameters")
     );
 }

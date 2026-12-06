@@ -224,7 +224,7 @@ fn char_column(line: &str, utf16: u32) -> usize {
 }
 
 /// The UTF-16 offset of 0-based character column `col` in `line`.
-fn utf16_column(line: &str, col: usize) -> u32 {
+pub(crate) fn utf16_column(line: &str, col: usize) -> u32 {
     line.chars().take(col).map(|c| c.len_utf16() as u32).sum()
 }
 

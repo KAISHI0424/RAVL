@@ -170,6 +170,73 @@ pub fn normal_derivatives(
         .collect()
 }
 
+/// The design sensitivities of a strip's normals (`ENC_G`, `ENV_G`): per
+/// vortex and design variable, how `ENC` and `ENV` turn per unit of the
+/// variable, from the strip's incidence sensitivities `ainc_g`
+/// ([`crate::strips::surface_design_gradients`]). The arguments before
+/// `ainc_g` are those of [`vortex_normals`]. The result is
+/// `[ENC_G, ENV_G]` per vortex, then per design variable; zero where the
+/// normal fell back to the strip's Trefftz-plane normal.
+///
+/// As in AVL 3.52, `ENV_G` takes the normal's stretch from `ENC`, not
+/// `ENV` (`EMAG_G = ENC . d(EC x EB)` in both blocks), so it is exact only
+/// where the two normals agree (no camber-slope difference).
+///
+/// # Panics
+/// If `slopes` is shorter than `vortices`.
+// Ported from AVL 3.52 amake.f: ENCALC (lines 1083-1104 and 1128-1149: EC_G, ECXB_G, EMAG_G, ENC_G, ENV_G)
+pub fn design_derivatives(
+    ainc: f64,
+    design_terms: &[f64],
+    ainc_g: &[f64],
+    axes: &StripAxes,
+    vortices: &[Vortex],
+    slopes: &[[f64; 2]],
+) -> Vec<Vec<[Vec3; 2]>> {
+    let es = Vec3::new(0.0, axes.ensy, axes.ensz);
+    let normals = vortex_normals(ainc, design_terms, axes, vortices, slopes);
+    vortices
+        .iter()
+        .zip(slopes)
+        .zip(&normals)
+        .map(|((v, s), nv)| {
+            let d = v.rv2 - v.rv1;
+            let emag = (d.x * d.x + d.y * d.y + d.z * d.z).sqrt();
+            let eb = Vec3::new(d.x / emag, d.y / emag, d.z / emag);
+            // Per normal: SINC, COSC and the length of EC x EB.
+            let tilt = |slope: f64| {
+                let mut ang = ainc - slope.atan();
+                for t in design_terms {
+                    ang += t;
+                }
+                let (sinc, cosc) = (ang.sin(), ang.cos());
+                let ec = Vec3::new(cosc, -sinc * es.y, -sinc * es.z);
+                let c = ec.cross(eb);
+                (sinc, cosc, (c.x * c.x + c.y * c.y + c.z * c.z).sqrt())
+            };
+            let (c, w) = (tilt(s[0]), tilt(s[1]));
+            let enc = nv.enc;
+            let grad = |(sinc, cosc, m): (f64, f64, f64), n: Vec3, g: f64| {
+                if m == 0.0 {
+                    return Vec3::ZERO;
+                }
+                let ec_g = Vec3::new(-sinc * g, -cosc * es.y * g, -cosc * es.z * g);
+                let x = ec_g.cross(eb);
+                let emag_g = enc.x * x.x + enc.y * x.y + enc.z * x.z;
+                Vec3::new(
+                    (x.x - n.x * emag_g) / m,
+                    (x.y - n.y * emag_g) / m,
+                    (x.z - n.z * emag_g) / m,
+                )
+            };
+            ainc_g
+                .iter()
+                .map(|&g| [grad(c, nv.enc, g), grad(w, nv.env, g)])
+                .collect()
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,6 +282,15 @@ mod tests {
         assert_eq!(n[0].enc, Vec3::new(0.0, 0.0, 1.0));
         let up = vortex_normals(0.1, &[], &flat, &v, &[[0.0, 0.1f64.tan()]]);
         assert!((up[0].enc.x - 0.1f64.sin()).abs() < 1e-15 && up[0].env.x.abs() < 1e-15);
+        // Where a normal falls back, its design sensitivity is zero.
+        let v = [vortex(Vec3::ZERO, Vec3::new(2.0, 0.0, 0.0))];
+        let g = design_derivatives(0.0, &[0.0], &[1.0], &axes, &v, &[[0.0, 0.0]]);
+        assert_eq!(g, vec![vec![[Vec3::ZERO, Vec3::ZERO]]]);
+        let v = [vortex(Vec3::ZERO, Vec3::new(0.0, 1.0, 0.0))];
+        // A flat strip: d(ENC)/d(angle) is (cos, 0, -sin) at angle 0.1.
+        let g = design_derivatives(0.1, &[0.0], &[2.0], &flat, &v, &[[0.0, 0.0]]);
+        let want = Vec3::new(2.0 * 0.1f64.cos(), 0.0, -2.0 * 0.1f64.sin());
+        assert!((g[0][0][0] - want).length() < 1e-15 && (g[0][0][1] - want).length() < 1e-15);
         // A design term adds to the angle like the incidence.
         let d = vortex_normals(0.0, &[0.05, 0.05], &flat, &v, &[[0.0, 0.0]]);
         let i = vortex_normals(0.1, &[], &flat, &v, &[[0.0, 0.0]]);

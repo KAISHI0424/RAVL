@@ -12,13 +12,15 @@
 
 use std::collections::BTreeMap;
 
-use ravl_geom::input::{control_counts, control_numbers};
-use ravl_geom::normals::{SAXFR, normal_derivatives, strip_axes, vortex_normals};
+use ravl_geom::input::{control_counts, control_numbers, design_counts, design_numbers};
+use ravl_geom::normals::{
+    SAXFR, design_derivatives, normal_derivatives, strip_axes, vortex_normals,
+};
 use ravl_geom::section::section_shape;
 use ravl_geom::strips::{
     Strip, StripControl, StripControls, Vortex, avl_surfaces, image_controls, image_strips,
-    image_vortices, surface_area, surface_camber_slopes, surface_controls, surface_strips,
-    surface_vortices,
+    image_vortices, surface_area, surface_camber_slopes, surface_controls,
+    surface_design_gradients, surface_strips, surface_vortices,
 };
 use ravl_io::avl::parse_avl_in;
 use ravl_testdata::{probe_text, workspace_root};
@@ -48,6 +50,10 @@ struct FileRun {
     derivs: BTreeMap<(usize, usize), [f64; 6]>,
     /// Vortex i -> ENC, ENV.
     normals: BTreeMap<usize, [f64; 6]>,
+    /// Strip j -> AINC_G(j, 1..NDESIGN).
+    ainc_g: BTreeMap<usize, Vec<f64>>,
+    /// (Vortex i, design n) -> ENC_G, ENV_G (printed when not all zero).
+    gderivs: BTreeMap<(usize, usize), [f64; 6]>,
 }
 
 fn num(s: &str) -> f64 {
@@ -122,6 +128,20 @@ fn runs() -> (usize, Vec<FileRun>) {
                 }
                 assert!(r.derivs.insert((n(1), n(2)), v).is_none(), "{line}");
             }
+            Some(&"G") => {
+                let r = out.last_mut().unwrap();
+                let v = f[2..].iter().map(|x| num(x)).collect();
+                assert!(r.ainc_g.insert(n(1), v).is_none(), "{line}");
+            }
+            Some(&"NG") => {
+                let r = out.last_mut().unwrap();
+                assert_eq!(f.len(), 9, "{line}");
+                let mut v = [0.0; 6];
+                for (k, x) in f[3..9].iter().enumerate() {
+                    v[k] = num(x);
+                }
+                assert!(r.gderivs.insert((n(1), n(2)), v).is_none(), "{line}");
+            }
             Some(&"N") => {
                 let r = out.last_mut().unwrap();
                 assert_eq!(f.len(), 8, "{line}");
@@ -186,7 +206,7 @@ const NAMES: [&str; 8] = [
 #[test]
 fn every_strip_axis_matches_avl() {
     let (tried, runs) = runs();
-    assert_eq!((tried, runs.len()), (134, 121));
+    assert_eq!((tried, runs.len()), (142, 129));
     let (mut compared, mut images, mut nan) = (0, 0, 0);
     for r in &runs {
         let vort = all_vortices(r);
@@ -359,7 +379,7 @@ fn every_surface_area_matches_avl() {
             surfaces += 1;
         }
     }
-    assert_eq!(surfaces, 268 + 23);
+    assert_eq!(surfaces, 268 + 23 + 10);
     assert!(images > 80, "{images}");
     // A surface without strips (Nspan 0): AVL sets CAVESURF to 0, not 0/0.
     assert_eq!(zero_width, 1);
@@ -415,7 +435,7 @@ fn every_surface_flag_matches_avl() {
     }
     let printed: usize = runs.iter().map(|r| r.vflags.len()).sum();
     assert_eq!(vortices, printed);
-    assert_eq!(surfaces, 291);
+    assert_eq!(surfaces, 301);
     // Components that are not the surface's own number (images, COMPONENT,
     // and surfaces after an image), and surfaces with each flag off.
     assert!(custom > 50, "{custom}");
@@ -524,10 +544,129 @@ fn every_normal_derivative_matches_avl() {
     assert!(zero > 5000, "{zero}");
 }
 
+/// Every surface's strip incidence sensitivities `AINC_G` in AVL's order
+/// (images copy theirs), padded with AVL's starting zeros for variables
+/// declared after the surface.
+fn all_ainc_g(r: &FileRun) -> (Vec<Vec<Vec<f64>>>, usize) {
+    let dir = dir_of(&r.label);
+    let src = std::fs::read_to_string(dir.join(&r.name))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let file = parse_avl_in(&src, &dir).unwrap();
+    let numbers = design_numbers(&file);
+    let counts = design_counts(&file);
+    let total = counts.last().copied().unwrap_or(0);
+    assert_eq!(total, file.design_names().len(), "{}", r.name);
+    let mut out = Vec::new();
+    for (k, s) in file.surfaces.iter().enumerate() {
+        let mut g = surface_design_gradients(s, &numbers[k], counts[k]).unwrap();
+        for x in &mut g {
+            assert_eq!(x.len(), counts[k]);
+            x.resize(total, 0.0);
+        }
+        if s.y_duplicate.is_some() {
+            out.push(g.clone());
+        }
+        out.push(g);
+    }
+    (out, total)
+}
+
+/// T263: each printed strip's `AINC_G` and each printed vortex's design
+/// sensitivities `ENC_G`, `ENV_G` (images included), on every file with
+/// design variables (the `designs` scenario files: both ends, one end,
+/// repeated lines, prefix names, images, weights, scaled chords, variables
+/// declared after a surface): bit for bit on Linux, 1e-12 elsewhere; zero
+/// exactly where AVL's are.
+#[test]
+fn every_design_sensitivity_matches_avl() {
+    let (_, runs) = runs();
+    let (mut strips, mut nonzero, mut zero, mut images, mut files) = (0, 0, 0, 0, 0);
+    for r in &runs {
+        let (data, n_designs) = all_data(r);
+        let (gains, total) = all_ainc_g(r);
+        assert_eq!(total, n_designs);
+        if total == 0 {
+            assert!(r.ainc_g.is_empty() && r.gderivs.is_empty(), "{}", r.name);
+            continue;
+        }
+        files += 1;
+        let zeros = vec![0.0; n_designs];
+        for ((avl, surf), sg) in r.surfs.iter().zip(&data).zip(&gains) {
+            assert_eq!(sg.len(), surf.len(), "{}", r.name);
+            for (k, ((strip, vs, sl), g)) in surf.iter().zip(sg).enumerate() {
+                let j = avl.jfrst + k;
+                let Some(&(ijfrst, _, _)) = r.axes.get(&j) else {
+                    continue;
+                };
+                let w = &r.ainc_g[&j];
+                assert_eq!(w.len(), total, "{} strip {j}", r.name);
+                for (n, (x, y)) in g.iter().zip(w).enumerate() {
+                    assert!(
+                        same(*x, *y, 1e-12),
+                        "{} strip {j} AINC_G {} {x:e} vs AVL {y:e}",
+                        r.name,
+                        n + 1
+                    );
+                }
+                strips += 1;
+                let axes = strip_axes(vs, SAXFR);
+                let got = design_derivatives(strip.ainc, &zeros, g, &axes, vs, sl);
+                assert_eq!(got.len(), vs.len());
+                for (iv, per) in got.iter().enumerate() {
+                    let i = ijfrst + iv;
+                    if !r.normals.contains_key(&i) {
+                        continue;
+                    }
+                    assert_eq!(per.len(), total);
+                    for (n, [enc_g, env_g]) in per.iter().enumerate() {
+                        let gv = [enc_g.x, enc_g.y, enc_g.z, env_g.x, env_g.y, env_g.z];
+                        match r.gderivs.get(&(i, n + 1)) {
+                            Some(w) => {
+                                for (m, (x, y)) in gv.iter().zip(w).enumerate() {
+                                    assert!(
+                                        same(*x, *y, 1e-12),
+                                        "{} strip {j} vortex {} design {} {} {x:e} vs AVL {y:e}",
+                                        r.name,
+                                        iv + 1,
+                                        n + 1,
+                                        [
+                                            "ENC_Gx", "ENC_Gy", "ENC_Gz", "ENV_Gx", "ENV_Gy",
+                                            "ENV_Gz"
+                                        ][m]
+                                    );
+                                }
+                                nonzero += 1;
+                                images += usize::from(avl.imags == -1);
+                            }
+                            None => {
+                                assert!(
+                                    gv.iter().all(|x| *x == 0.0),
+                                    "{} vortex {i} design {}: {gv:?}",
+                                    r.name,
+                                    n + 1
+                                );
+                                zero += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let printed: usize = runs.iter().map(|r| r.gderivs.len()).sum();
+    assert_eq!(nonzero, printed);
+    assert_eq!(strips, runs.iter().map(|r| r.ainc_g.len()).sum::<usize>());
+    assert!(files >= 8, "{files}");
+    assert!(nonzero > 400, "{nonzero}");
+    assert!(images > 50, "{images}");
+    assert!(zero > 20, "{zero}");
+}
+
 mod props {
     use proptest::prelude::*;
     use ravl_geom::Vec3;
-    use ravl_geom::normals::strip_axes;
+    use ravl_geom::normals::{design_derivatives, strip_axes, vortex_normals};
     use ravl_geom::strips::{Strip, image_vortices, strip_vortices};
 
     fn v3() -> impl Strategy<Value = Vec3> {
@@ -535,6 +674,37 @@ mod props {
     }
 
     proptest! {
+        /// ENC_G is the derivative of ENC with the design angle: a finite
+        /// difference of `vortex_normals` with design term `ainc_g * h`
+        /// agrees to O(h); so does ENV_G where the two camber slopes are
+        /// equal (AVL's ENV_G uses ENC's stretch, exact only then).
+        #[test]
+        fn design_derivative_is_the_normal_slope(
+            le1 in v3(), le2 in v3(), c in 0.1f64..5.0, n in 1i32..8,
+            ainc in -0.5f64..0.5, slope in -0.3f64..0.3, g in -2.0f64..2.0,
+        ) {
+            prop_assume!(((le2.y - le1.y).powi(2) + (le2.z - le1.z).powi(2)).sqrt() > 1e-1);
+            let le = (le1 + le2) * 0.5;
+            let s = Strip {
+                le1, le2, le, chord1: c, chord2: c, chord: c,
+                width: 1.0, tan_le: 0.0, tan_te: 0.0, ainc1: 0.0, ainc2: 0.0,
+                ainc: 0.0, section: 0, frac: 0.5,
+            };
+            let v = strip_vortices(&s, n, 1.0, 1.0);
+            let a = strip_axes(&v, 0.25);
+            let sl = vec![[slope, slope]; v.len()];
+            let d = design_derivatives(ainc, &[0.0], &[g], &a, &v, &sl);
+            let h = 1e-6;
+            let p = vortex_normals(ainc, &[g * h], &a, &v, &sl);
+            let m = vortex_normals(ainc, &[-g * h], &a, &v, &sl);
+            for k in 0..v.len() {
+                let fd = (p[k].enc - m[k].enc) * (0.5 / h);
+                let fv = (p[k].env - m[k].env) * (0.5 / h);
+                prop_assert!((fd - d[k][0][0]).length() <= 1e-6 * (1.0 + g.abs()));
+                prop_assert!((fv - d[k][0][1]).length() <= 1e-6 * (1.0 + g.abs()));
+            }
+        }
+
         /// ESS and (0, ENSY, ENSZ) are unit vectors and perpendicular; the
         /// reference point lies on the bound-leg middles' line; a mirror
         /// image's axis is the mirrored axis run the other way (x and z

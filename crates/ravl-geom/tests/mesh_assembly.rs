@@ -10,6 +10,11 @@
 //! derivatives `ENC_D`, `ENV_D` (from the dump; 1e-12 off Linux), and the
 //! strip axes `ESS`, `ENSY`, `ENSZ`, `XSREF`..`ZSREF` (from the
 //! `encalc_input` probe's A rows, which sample the strips).
+//!
+//! T307 adds the bodies and source-line nodes (`MAKEBODY`, `BDUPL`): every
+//! BODY and NODE row of the dumps, and of the `input_bodies` probe on the
+//! `bfile`, `brange` and `empty-bodies` scenario files (images with their
+//! stray node, empty and shapeless bodies).
 
 use ravl_geom::Vec3;
 use ravl_geom::input::load_avl_bytes;
@@ -218,6 +223,26 @@ fn check(case: &str) -> usize {
             }
         }
     }
+    assert_eq!(
+        (m.bodies.len(), m.body_nodes.len()),
+        (d.bodies.len(), d.nodes.len()),
+        "{case}: bodies"
+    );
+    for (b, (g, w)) in m.bodies.iter().zip(&d.bodies).enumerate() {
+        let at = format!("body {}", b + 1);
+        assert_eq!(
+            (g.name.as_str(), g.first_node + 1, g.n_nodes),
+            (w.name.as_str(), w.first_node, w.nodes),
+            "{case}: {at}"
+        );
+        c.eq(&format!("{at} ELBDY"), g.length, w.length);
+        c.eq(&format!("{at} SRFBDY"), g.surface_area, w.area);
+        c.eq(&format!("{at} VOLBDY"), g.volume, w.volume);
+    }
+    for (l, (g, w)) in m.body_nodes.iter().zip(&d.nodes).enumerate() {
+        c.v3(&format!("node {} RL", l + 1), g.point, [w[0], w[1], w[2]]);
+        c.eq(&format!("node {} RADL", l + 1), g.radius, w[3]);
+    }
     c.values
 }
 
@@ -290,4 +315,119 @@ fn a_surface_without_chordwise_vortices_is_refused() {
     let m = Mesh::from_avl(&file, &runs_dir(), false).unwrap();
     assert_eq!((m.strips.len(), m.vortices.len()), (4, 4));
     m.validate().unwrap();
+}
+
+/// One file of the `input_bodies` probe: label/name, body rows (name,
+/// LFRST, NL, ELBDY, SRFBDY, VOLBDY) and node rows (RL, RADL). AVL keeps a
+/// negative `Nbody` as NL.
+struct BodyRun {
+    file: String,
+    bodies: Vec<(String, usize, i64, [f64; 3])>,
+    nodes: Vec<[f64; 4]>,
+}
+
+fn body_runs() -> Vec<BodyRun> {
+    let text = ravl_testdata::probe_text("input_bodies").unwrap();
+    let mut out: Vec<BodyRun> = Vec::new();
+    let nums = |r: &str| -> Vec<f64> { r.split_whitespace().map(|x| x.parse().unwrap()).collect() };
+    for line in text.lines() {
+        if let Some(r) = line.strip_prefix("FILE ") {
+            let f: Vec<&str> = r.split_whitespace().collect();
+            if f[1] == "0" {
+                out.push(BodyRun {
+                    file: f[0].to_string(),
+                    bodies: Vec::new(),
+                    nodes: Vec::new(),
+                });
+            }
+        } else if let Some(r) = line.strip_prefix("BODY ") {
+            let (open, close) = (r.find('[').unwrap(), r.rfind(']').unwrap());
+            let v = nums(&r[close + 1..]);
+            out.last_mut().unwrap().bodies.push((
+                r[open + 1..close].to_string(),
+                v[0] as usize,
+                v[1] as i64,
+                [v[2], v[3], v[4]],
+            ));
+        } else if let Some(r) = line.strip_prefix("NODE ") {
+            let v = nums(r);
+            out.last_mut().unwrap().nodes.push([v[1], v[2], v[3], v[4]]);
+        }
+    }
+    out
+}
+
+#[test]
+fn every_probed_body_file_matches_avls_bodies() {
+    // Bodies AVL builds from a previous file's stale point count: RAVL drops
+    // them (T186, as `build_bodies_port` does).
+    const STALE: [&str; 3] = [
+        "bfile/b03_missing_after_afile.avl",
+        "bfile/b09_read_error_after_afile.avl",
+        "bfile/b19_missing_after_good_body.avl",
+    ];
+    let runs = body_runs();
+    let (mut files, mut images, mut strays, mut values) = (0, 0, 0, 0);
+    for r in &runs {
+        if STALE.contains(&r.file.as_str()) {
+            continue;
+        }
+        let (label, name) = r.file.split_once('/').unwrap();
+        let dir = if label == "runs" {
+            runs_dir()
+        } else {
+            ravl_testdata::workspace_root()
+                .join("tests/data/avl-quirks")
+                .join(label)
+        };
+        let bytes = std::fs::read(dir.join(name)).unwrap();
+        let latin1 = ravl_io::text::decode(&bytes).latin1;
+        let file = load_avl_bytes(&bytes, &dir).unwrap_or_else(|e| panic!("{}: {e}", r.file));
+        let m = Mesh::from_avl(&file, &dir, latin1).unwrap_or_else(|e| panic!("{}: {e}", r.file));
+        files += 1;
+        let size = r
+            .nodes
+            .iter()
+            .flat_map(|n| n[..3].iter())
+            .filter(|x| x.is_finite())
+            .fold(1.0f64, |a, x| a.max(x.abs()));
+        let mut c = Cmp {
+            case: &r.file,
+            tol: 1e-10 * size,
+            values: 0,
+        };
+        assert_eq!(m.bodies.len(), r.bodies.len(), "{}", r.file);
+        assert_eq!(m.body_nodes.len(), r.nodes.len(), "{}", r.file);
+        for (b, (g, w)) in m.bodies.iter().zip(&r.bodies).enumerate() {
+            let at = format!("body {}", b + 1);
+            // A negative Nbody builds no nodes.
+            let nl = usize::try_from(w.2).unwrap_or(0);
+            assert_eq!(
+                (g.name.as_str(), g.first_node + 1, g.n_nodes),
+                (w.0.as_str(), w.1, nl),
+                "{}: {at}",
+                r.file
+            );
+            c.eq(&format!("{at} ELBDY"), g.length, w.3[0]);
+            c.eq(&format!("{at} SRFBDY"), g.surface_area, w.3[1]);
+            c.eq(&format!("{at} VOLBDY"), g.volume, w.3[2]);
+            // A stray slot follows exactly where AVL's next body (or the
+            // node count) starts one later.
+            let next = r.bodies.get(b + 1).map_or(r.nodes.len() + 1, |n| n.1);
+            assert_eq!(g.stray_after, next == w.1 + nl + 1, "{}: {at}", r.file);
+            images += usize::from(g.name.ends_with("(YDUP)"));
+            strays += usize::from(g.stray_after);
+        }
+        for (l, (g, w)) in m.body_nodes.iter().zip(&r.nodes).enumerate() {
+            c.v3(&format!("node {} RL", l + 1), g.point, [w[0], w[1], w[2]]);
+            c.eq(&format!("node {} RADL", l + 1), g.radius, w[3]);
+        }
+        if m.bodies.iter().all(|b| b.n_nodes >= 2) {
+            m.validate().unwrap_or_else(|e| panic!("{}: {e:?}", r.file));
+        }
+        values += c.values;
+    }
+    // The probe's files that AVL loads, less the 3 stale-body files.
+    assert_eq!((files, images, strays), (55, 11, 9));
+    assert!(values > 2000, "{values}");
 }

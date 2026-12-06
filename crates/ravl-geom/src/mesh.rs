@@ -192,6 +192,11 @@ pub struct Body {
     pub surface_area: f64,
     /// Body volume (`VOLBDY(L)`).
     pub volume: f64,
+    /// True if AVL writes one node slot right after this body that belongs
+    /// to no body: `BDUPL`'s loop over `NVB+1` nodes after a `YDUPLICATE`
+    /// image (see [`crate::body::BodyImage::stray_node`]). The next body
+    /// starts one slot later.
+    pub stray_after: bool,
 }
 
 /// One node of a body's source line (`RL(:,I)`, `RADL(I)`).
@@ -505,7 +510,7 @@ impl Mesh {
                     found: body.n_nodes,
                 });
             }
-            next_node += body.n_nodes;
+            next_node += body.n_nodes + usize::from(body.stray_after);
         }
         if self.body_nodes.len() != next_node {
             return Err(BodyNodeCount {
@@ -632,6 +637,7 @@ mod tests {
                 length: 1.0,
                 surface_area: 1.0,
                 volume: 1.0,
+                stray_after: false,
             });
             for _ in 0..n {
                 mesh.body_nodes.push(BodyNode {
@@ -735,6 +741,16 @@ mod tests {
             (
                 Box::new(|m| m.bodies[1].first_node = 2),
                 "body 1: first node is 2, expected 3",
+            ),
+            (
+                Box::new(|m| m.bodies[0].stray_after = true),
+                "body 1: first node is 3, expected 4",
+            ),
+            (
+                Box::new(|m| {
+                    m.bodies[1].stray_after = true;
+                }),
+                "the bodies hold 6 nodes, the mesh has 5",
             ),
             (
                 Box::new(|m| m.bodies[1].n_nodes = 1),

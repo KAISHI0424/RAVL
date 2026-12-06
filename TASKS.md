@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T307 `Mesh` assembly (S), then T044 geometry comparison; T302, T303 dump follow-ups (S): they unblock the AIC assembly (T078) and the solver
+1. T044 geometry comparison (S); T302, T303 dump follow-ups (S): they unblock the AIC assembly (T078) and the solver
 2. T293, T294 apparent mass (S); T297 derived unit names after a split (S); T296 `ravl mass --json` (S)
 3. T256 `.run` run-case limit (S, after T182); T266 stale controls waits on forces (T090)
 4. T180 `.run` line classes (S), then T057 run-case tables (M), T181, T182
@@ -218,7 +218,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T044 | [auto] | S | Geometry comparison test across all samples | T305, T306, T307, T066 | All samples match to 1e-10 | todo |
 | T305 | [auto] | S | `Mesh` assembly, part 1: `ravl_geom::mesh::Mesh::from_avl` builds surfaces, strips and vortex elements of a loaded `.avl` file in AVL's order (each surface, then its `YDUPLICATE` image, as `MAKESURF`/`SDUPL` number them), with `LSSURF`, `IJFRST`, `LVCOMP` and the strip/vortex fields | T066 | On every sample, counts and every STRIP and VORT value equal `geom.txt` (bit for bit on Linux, 1e-10 of the geometry size elsewhere) | done (2026-12-06, `task/T305-mesh-assembly`; ravl_geom::mesh::Mesh::from_avl (assemble.rs); every sample's strips, vortices, slopes and DCONTROL equal geom.txt bit for bit on Linux) |
 | T306 | [auto] | S | `Mesh` assembly, part 2: normals `ENC`, `ENV` and control gains `DCONTROL`, `ENC_D`, `ENV_D` filled by `Mesh::from_avl` (ENCALC at zero deflection) | T305 | On every sample every NORM and GAIN row equals `geom.txt` (bit for bit on Linux, 1e-12 elsewhere); gains absent from the dump are zero | done (2026-12-06, `task/T306-mesh-normals`; Mesh::from_avl fills strip axes, ENC, ENV, ENC_D, ENV_D (new VortexElement fields); bit for bit on Linux against geom.txt and the encalc_input A rows on all 55 samples) |
-| T307 | [auto] | S | `Mesh` assembly, part 3: bodies and source-line nodes (`MAKEBODY`, `BDUPL` images and the stray node) in `Mesh::from_avl` | T305 | On every sample with bodies every BODY and NODE row equals `geom.txt` (bit for bit on Linux, 1e-10 elsewhere) | todo |
+| T307 | [auto] | S | `Mesh` assembly, part 3: bodies and source-line nodes (`MAKEBODY`, `BDUPL` images and the stray node) in `Mesh::from_avl` | T305 | On every sample with bodies every BODY and NODE row equals `geom.txt` (bit for bit on Linux, 1e-10 elsewhere) | done (2026-12-06, `task/T307-mesh-bodies`; Mesh::from_avl fills bodies and nodes (Body::stray_after marks BDUPL's stray slot; validate follows it); equal to geom.txt and the input_bodies probe on 55 files) |
 | T062 | [auto] | S | Port AKIMA and NRMLIZ (`sgutil.f`) | T051 | Probe values match to 1e-14 relative on 30+ inputs | done (2026-12-06, `task/T062-akima`; AKIMA and NRMLIZ bit-identical on 263 probe calls) |
 | T063 | [auto] | S | Port the spline evaluation routines SEVAL, DEVAL, D2VAL, SINVRT (`spline.f`) | T033, T051 | Probe values match to 1e-13 relative | done (2026-12-06, `task/T063-spline-eval`; SEVAL, DEVAL, D2VAL, SINVRT bit-identical on 298 probe calls) |
 | T064 | [auto] | S | Port LEFIND and NORMIT (`airutil.f`) | T063 | Probe values match for every sample airfoil file | done (2026-12-06, `task/T064-lefind-normit`; LEFIND and NORMIT bit-identical on all 24 sample airfoil files) |

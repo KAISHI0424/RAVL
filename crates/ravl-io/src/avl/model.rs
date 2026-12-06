@@ -13,7 +13,8 @@ pub struct AvlFile {
     pub warnings: Vec<Warning>,
 }
 
-/// A line that AVL skips, with the reason. Reading continues after it.
+/// A message AVL prints while reading, such as a skipped line or a value it
+/// replaced. Reading continues after it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Warning {
     /// 1-based line number.
@@ -52,6 +53,8 @@ pub struct Surface {
     pub load: bool,
     /// `SECTION`s from root to tip (in file order).
     pub sections: Vec<Section>,
+    /// `CDCL` given before the first section: the default polar of every section.
+    pub cdcl: Option<CdCl>,
 }
 
 /// A `SECTION` of a surface: a chord line at one spanwise station.
@@ -68,6 +71,59 @@ pub struct Section {
     /// Airfoil from `NACA`, `AIRFOIL` or `AFILE`; a flat plate when absent.
     /// If several are given, the last one counts, as in AVL.
     pub airfoil: Option<AirfoilSpec>,
+    /// `CLAF` lift-slope factor as written (see [`Section::claf_used`]).
+    pub claf: Option<f64>,
+    /// `CDCL` polar for this section (see [`Section::cdcl_used`]).
+    pub cdcl: Option<CdCl>,
+}
+
+impl Section {
+    /// The dCL/dalpha factor AVL uses: 1 when absent or outside 0 < CLAF < 2.
+    // Ported from AVL 3.52 ainput.f: INPUT (CLAF keyword)
+    pub fn claf_used(&self) -> f64 {
+        match self.claf {
+            Some(c) if c > 0.0 && c < 2.0 => c,
+            _ => 1.0,
+        }
+    }
+
+    /// The polar AVL uses for this section: its own, else the surface's.
+    pub fn cdcl_used<'a>(&'a self, surface: &'a Surface) -> Option<&'a CdCl> {
+        self.cdcl.as_ref().or(surface.cdcl.as_ref())
+    }
+}
+
+/// A `CDCL` profile-drag polar: three (CL, CD) points as written.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CdCl {
+    /// `CL1 CD1 CL2 CD2 CL3 CD3` as (CL, CD) pairs, in file order.
+    pub points: [[f64; 2]; 3],
+}
+
+impl CdCl {
+    /// The points ordered as AVL stores them: (CLneg, CDneg), (CL at CDmin, CDmin),
+    /// (CLpos, CDpos). Ties go to the first point, as in AVL.
+    // Ported from AVL 3.52 ainput.f: INPUT (CDCL keyword, LMIN/LMID/LMAX)
+    pub fn ordered(&self) -> [[f64; 2]; 3] {
+        let p = &self.points;
+        let (mut lmax, mut lmin) = (0, 0);
+        for l in 1..3 {
+            if p[l][0] > p[lmax][0] {
+                lmax = l;
+            }
+            if p[l][0] < p[lmin][0] {
+                lmin = l;
+            }
+        }
+        if lmin == lmax {
+            // All three CL values are equal. AVL would index out of bounds here
+            // (LMID = 4); keep the points as written instead.
+            return *p;
+        }
+        // The indices 0, 1, 2 add up to 3, which gives the remaining one.
+        let lmid = 3 - (lmin + lmax);
+        [p[lmin], p[lmid], p[lmax]]
+    }
 }
 
 /// Where a section's airfoil shape comes from.
@@ -133,6 +189,7 @@ impl Surface {
             albe: true,
             load: true,
             sections: Vec::new(),
+            cdcl: None,
         }
     }
 }
@@ -166,6 +223,42 @@ mod tests {
         assert_eq!(spec(Some([0.1, 0.8])).x_range_used(), [0.1, 0.8]);
         assert!(!spec(Some([0.1, 0.8])).full_range());
         assert!(spec(Some([0.005, 0.995])).full_range());
+    }
+
+    #[test]
+    fn claf_outside_range_means_one() {
+        let mut s = Section {
+            xle: [0.0; 3],
+            chord: 1.0,
+            ainc_deg: 0.0,
+            span: None,
+            airfoil: None,
+            claf: None,
+            cdcl: None,
+        };
+        assert_eq!(s.claf_used(), 1.0);
+        s.claf = Some(1.1);
+        assert_eq!(s.claf_used(), 1.1);
+        for bad in [0.0, -1.0, 2.0, 3.0] {
+            s.claf = Some(bad);
+            assert_eq!(s.claf_used(), 1.0, "{bad}");
+        }
+    }
+
+    #[test]
+    fn cdcl_is_ordered_by_cl() {
+        let c = CdCl {
+            points: [[0.5, 0.01], [1.2, 0.02], [-0.4, 0.015]],
+        };
+        assert_eq!(c.ordered(), [[-0.4, 0.015], [0.5, 0.01], [1.2, 0.02]]);
+        let sorted = CdCl {
+            points: [[-0.4, 0.015], [0.5, 0.01], [1.2, 0.02]],
+        };
+        assert_eq!(sorted.ordered(), sorted.points);
+        let flat = CdCl {
+            points: [[0.5, 0.01], [0.5, 0.02], [0.5, 0.03]],
+        };
+        assert_eq!(flat.ordered(), flat.points);
     }
 
     #[test]

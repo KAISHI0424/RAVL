@@ -33,7 +33,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `INPUT` | subroutine | 21 | `ravl_io::avl::parse_avl` | in progress | header, CORE, SURFACE, SECTION, NACA/AIRFOIL/AFILE done (T016–T019) |
+| `INPUT` | subroutine | 21 | `ravl_io::avl::parse_avl` | in progress | header, CORE, SURFACE, SECTION, NACA/AIRFOIL/AFILE, CLAF, CDCL done (T016–T020) |
 | `RDLINE` | subroutine | 1260 | `ravl_io::lexer::significant_lines` | ported | |
 | `TOUPER` | subroutine | 1298 | `ravl_io::lexer::keyword` | ported | with `KEYWD = LINE(1:4)` |
 

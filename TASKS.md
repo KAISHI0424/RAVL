@@ -12,14 +12,15 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T073 SRDVELC port (M; probe data from T139 ready), then the VSRD port (data from T144)
-2. T180, T181 `.run` reader (S; T181 also needs T057), then T182
-3. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
-4. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
-5. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
-6. T070 geometry JSON export, T037 SCALE/TRANSLATE/ANGLE (S), T159 condition-estimate benchmark (S)
-7. T035 GETCAM camber line (M), T057 run-case tables (M), T029 `.avl` writer (M), T030 error messages (M)
-8. CI tasks T054, T128, T053, T117 once CI runs again
+1. T186 unusable BFILE, T187 YDUPLICATE with iYsym, T188 CDCL ordering (S, checked against AVL)
+2. T073 SRDVELC port (M; probe data from T139 ready), then T074 and T075 (VSRD data from T144)
+3. T180, T181 `.run` reader (S; T181 also needs T057), then T182
+4. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
+5. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
+6. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
+7. T070 geometry JSON export, T037 SCALE/TRANSLATE/ANGLE (S), T159 condition-estimate benchmark (S)
+8. T035 GETCAM camber line (M), T057 run-case tables (M), T029 `.avl` writer (M), T030 error messages (M)
+9. CI tasks T054, T128, T053, T117 once CI runs again
 
 **Waiting for CI (2026-12-06):** GitHub Actions stopped starting jobs (minutes or spending limit). The CI tasks T054, T128 and T053 wait until CI runs again; pull requests stay open, stacked, until then unless Kaishi decides otherwise.
 
@@ -103,6 +104,9 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T177 | [auto] | S | Misplaced-line warnings exactly as AVL: every `** Misplaced line` branch of `ainput.f` (airfoil keywords with no section, `BFILE`/`BSEC` with no body, `CDCL`, `CLAF`, `CONTROL`, `DESIGN`, flags with no surface, ...) on scenario files run through the reference AVL | T160 | For each scenario file, RAVL warns on exactly the lines AVL's log names, and the rest of the file reads the same (surface and body lists as in AVL's log) | done (2026-12-06, `task/T177-misplaced-lines`; misplaced reasons now AVL's exact text; 3 scenario files reach all 16 reasons (41 misplaced lines) and match AVL's log line for line, with the ignored data lines and built surfaces/bodies) |
 | T178 | [auto] | S | Read errors exactly as AVL: a bad value on any `READ(LINE,*)` keyword line makes AVL print `** Read error on line N` and stop loading; scenario files (one per keyword) run through the reference AVL | T176 | For each scenario, RAVL's error names the same line number as AVL's log; files AVL loads, RAVL loads | done (2026-12-06, `task/T178-read-errors`; 33 scenario files (one spoilt line each, every READ/GETFLT keyword line) run through AVL: RAVL errors on the same line for all 28 read errors, 3 runtime errors and 1 STOP, and loads the base file AVL loads; no parser change was needed) |
 | T179 | [auto] | S | End of file right after a keyword (`NACA`, `AIRFOIL`, `AFILE`, `BFILE`, `SURFACE`, `BODY`, `SECTION`, `CONTROL`, ...): what AVL does there (its `RDLINE` returns `EOF` with a stale `NLINE`), checked with scenario files run through the reference AVL; RAVL's behaviour per keyword documented and tested | T172 | One scenario per keyword with AVL's log committed; RAVL's result (error or the same model as AVL) asserted for each | done (2026-12-06, `task/T179-eof-after-keyword`; 26 truncated files run through AVL: 21 read errors on the keyword line, AVL hangs after AFILE/BFILE/CONTROL/DESIGN and quits after AIRFOIL; RAVL errors at the last line for all. Found and fixed: AIRFOIL with fewer than 2 points (AVL hangs) is now an error) |
+| T186 | [auto] | S | `BFILE` that AVL cannot use: a missing file, or one with 2 points or fewer, makes AVL print "Error reading body" and drop the whole body (`NBODY - 1`); scenario files run through the reference AVL, and RAVL's model or geometry build drops the same bodies | T165 | For each scenario, RAVL's bodies equal the "Building body" list AVL keeps (from its log and its body count) | todo |
+| T187 | [auto] | S | `YDUPLICATE 0.0` together with `iYsym`: RAVL refuses it with its own message; find what AVL 3.52 does with such files (scenario files run through the reference AVL, surfaces and bodies) and make RAVL match or document the deliberate difference | T023 | Scenario logs committed; RAVL's result asserted for each, with the reason recorded in the test | todo |
+| T188 | [auto] | S | `CDCL` polars exactly as AVL orders them: the three CL, CD pairs sorted into CLneg, CL@CDmin and CLpos by AVL's LMIN/LMID/LMAX rule, including ties and unsorted input, for surface-level and section-level polars; checked against the polar lines AVL prints for scenario files | T023 | Every printed CLneg/CDmin/CLpos triple in the scenario logs matches RAVL's values exactly | todo |
 | T180 | [auto] | S | `.run` line classes exactly as AVL's `RUNGET` (`avl.f`): an 80-column `LINE`; a `:` starts run case `IR` read from `LINE(KCOL-3:KCOL-1)` (cases outside 1..NRMAX are skipped with AVL's message); `->` with `=` is a constraint line, `=` alone a parameter line; every other line, and every line before the first case, is ignored | T014 | Probe that copies RUNGET's classification on 200+ generated lines; class, case index and title (`RTITLE`, stripped) match on every line | todo |
 | T181 | [auto] | S | `.run` names matched as `RUNGET` does: `VARN`/`CONN` (12 characters) and `PARN` (8), stripped, found by `INDEX` (first table entry that contains the text) in `VARNAM`, `CONNAM` and `PARNAM`; "Ignoring unrecognized variable/constraint/parameter" warnings | T180, T057 | Unit tests for every table entry, prefixes, ambiguous and unknown names, with AVL's exact warning text | todo |
 | T182 | [auto] | S | `.run` values and errors as `RUNGET`: `READ(LINE(KEQU+1:80),*)` for constraint and parameter values, a read error ends the file with AVL's message and `NRUN = 0`, `NRUN` is the largest case index; all 16 sample `.run` files read | T181 | Every sample `.run` gives the cases, constraints and parameter values that AVL lists for it (reference outputs); read-error scenarios match AVL's line numbers | todo |

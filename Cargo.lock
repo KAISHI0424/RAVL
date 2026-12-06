@@ -283,6 +283,11 @@ dependencies = [
 [[package]]
 name = "ravl-aero"
 version = "0.0.1"
+dependencies = [
+ "proptest",
+ "ravl-geom",
+ "ravl-testdata",
+]
 
 [[package]]
 name = "ravl-app"

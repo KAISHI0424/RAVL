@@ -4,7 +4,8 @@ Small Fortran programs that call individual AVL routines and print their results
 with 17 significant digits, so RAVL's Rust ports can be compared with the Fortran
 itself on many inputs, including edge cases.
 
-- `src/<name>.f90`: one probe. Its `! needs:` line lists the AVL source files it
+- `src/<name>.f90`: one probe (or `src/<name>.f` in fixed form, for probes that
+  `INCLUDE 'AVL.INC'` to reach AVL's common blocks). Its `! needs:` line lists the AVL source files it
   links (from `reference/avl-<version>/src/`).
 - `build.sh`: compiles every probe with the reference build's flags
   (`gfortran -O -fomit-frame-pointer -fdefault-real-8`) into

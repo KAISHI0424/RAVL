@@ -4,7 +4,7 @@ use crate::lexer::{LexError, Line, significant_lines};
 
 use super::model::fortran_count;
 use super::{
-    Airfoil, AirfoilSpec, AvlFile, Header, Section, SpanSpacing, Surface, VortexCore, Warning,
+    Airfoil, AirfoilSpec, AvlFile, CdCl, Header, Section, SpanSpacing, Surface, VortexCore, Warning,
 };
 
 /// Cursor over the significant lines of a file.
@@ -245,7 +245,38 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                         s_space: r[6],
                     }),
                     airfoil: None,
+                    claf: None,
+                    cdcl: None,
                 });
+            }
+            "CLAF" => {
+                let Some(sec) = active_section(&mut surfaces, active) else {
+                    misplaced(&mut warnings, "no active section for dCL/da factor");
+                    continue;
+                };
+                let v = lines.next_or("the CLAF factor")?;
+                let c = v.first_numbers(1)?[0];
+                if c <= 0.0 || c >= 2.0 {
+                    warnings.push(Warning {
+                        line: v.number,
+                        message: format!("CLAF {c} is outside 0..2; AVL uses 1.0"),
+                    });
+                }
+                sec.claf = Some(c);
+            }
+            "CDCL" => {
+                let Active::Surface(i) = active else {
+                    misplaced(&mut warnings, "no active surface or section for this polar");
+                    continue;
+                };
+                let r = lines.next_or("CL1 CD1 CL2 CD2 CL3 CD3")?.first_numbers(6)?;
+                let polar = CdCl {
+                    points: [[r[0], r[1]], [r[2], r[3]], [r[4], r[5]]],
+                };
+                match surfaces[i].sections.last_mut() {
+                    Some(sec) => sec.cdcl = Some(polar),
+                    None => surfaces[i].cdcl = Some(polar),
+                }
             }
             k @ ("NACA" | "AIRF" | "AFIL") => {
                 let Some(sec) = active_section(&mut surfaces, active) else {
@@ -634,6 +665,45 @@ mod tests {
             .collect();
         assert_eq!(files.len(), 7);
         assert!(files.iter().all(|f| *f == "a1.dat"), "{files:?}");
+    }
+
+    #[test]
+    fn parses_claf_and_cdcl() {
+        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n4 1\n\
+            CDCL\n-0.5 0.02 0.4 0.01 1.2 0.03\n\
+            SECTION\n0 0 0 1 0\nCLAF\n1.1\n\
+            SECTION\n0 1 0 1 0\nCDCL\n0 0.01 1 0.012 -1 0.02\nCLAF\n2.5\n";
+        let f = parse_avl(src).unwrap();
+        let surf = &f.surfaces[0];
+        assert_eq!(surf.cdcl.unwrap().points[1], [0.4, 0.01]);
+        let s = &surf.sections;
+        assert_eq!(s[0].claf, Some(1.1));
+        assert_eq!(s[0].cdcl, None);
+        assert_eq!(s[0].cdcl_used(surf), surf.cdcl.as_ref());
+        assert_eq!(s[1].cdcl.unwrap().points[2], [-1.0, 0.02]);
+        assert_eq!(s[1].cdcl_used(surf), s[1].cdcl.as_ref());
+        assert_eq!(s[1].claf_used(), 1.0);
+        assert_eq!(f.warnings.len(), 1);
+        assert!(f.warnings[0].message.contains("CLAF"));
+    }
+
+    #[test]
+    fn cdcl_needs_six_numbers() {
+        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n4 1\nCDCL\n0 0.01 1 0.02\n";
+        assert_eq!(parse_avl(src).unwrap_err().line, 10);
+    }
+
+    #[test]
+    fn parses_cdcl_samples() {
+        let f = parse_avl(&sample("testcdcl_surface.avl")).unwrap();
+        assert!(f.surfaces.iter().any(|s| s.cdcl.is_some()));
+        let f = parse_avl(&sample("testcdcl-section.avl")).unwrap();
+        assert!(
+            f.surfaces
+                .iter()
+                .flat_map(|s| &s.sections)
+                .any(|s| s.cdcl.is_some())
+        );
     }
 
     #[test]

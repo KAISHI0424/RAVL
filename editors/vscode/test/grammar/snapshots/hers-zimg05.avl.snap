@@ -1,0 +1,166 @@
+>Hershey wing+Image Z-0.5
+#^^^^^^^^^^^^^^^^^^^^^^^^ entity.name.type.title.avl
+>0.0                   !   Mach
+#^^^ constant.numeric.avl
+#                      ^^^^^^^^ comment.line.exclamation.avl
+>0     0     0.0       !   iYsym  iZsym  Zsym
+#^ constant.numeric.avl
+#      ^ constant.numeric.avl
+#            ^^^ constant.numeric.avl
+#                      ^^^^^^^^^^^^^^^^^^^^^^ comment.line.exclamation.avl
+>0.3   0.2   2.0       !   Sref   Cref   Bref   reference area, chord, span
+#^^^ constant.numeric.avl
+#      ^^^ constant.numeric.avl
+#            ^^^ constant.numeric.avl
+#                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.exclamation.avl
+> 0.0  0.0   0.0       !   Xref   Yref   Zref   moment reference location (arb.)
+# ^^^ constant.numeric.avl
+#      ^^^ constant.numeric.avl
+#            ^^^ constant.numeric.avl
+#                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.exclamation.avl
+>0.0                   !   CDp
+#^^^ constant.numeric.avl
+#                      ^^^^^^^ comment.line.exclamation.avl
+>#
+#^ comment.line.avl
+>#==============================================================
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#
+#^ comment.line.avl
+>SURFACE
+#^^^^^^^ keyword.control.block.avl
+>Wing
+#^^^^ entity.name.section.avl
+>1   1.0    25  -2.0  ! Nchord   Cspace   Nspan  Sspace
+#^ constant.numeric.avl
+#    ^^^ constant.numeric.avl
+#           ^^ constant.numeric.avl
+#               ^^^^ constant.numeric.avl
+#                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.exclamation.avl
+>#
+#^ comment.line.avl
+>YDUPLICATE
+#^^^^^^^^^^ keyword.other.avl
+>0.0
+#^^^ constant.numeric.avl
+>#
+#^ comment.line.avl
+># twist angle bias for whole surface
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>ANGLE
+#^^^^^ keyword.other.avl
+>     5.00000    
+#     ^^^^^^^ constant.numeric.avl
+>#
+#^ comment.line.avl
+>SCALE
+#^^^^^ keyword.other.avl
+>  1.0   1.0   0.0
+#  ^^^ constant.numeric.avl
+#        ^^^ constant.numeric.avl
+#              ^^^ constant.numeric.avl
+>#
+#^ comment.line.avl
+># x,y,z bias for whole surface
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>TRANSLATE
+#^^^^^^^^^ keyword.other.avl
+>    0.  0.  0. 
+#    ^^ constant.numeric.avl
+#        ^^ constant.numeric.avl
+#            ^^ constant.numeric.avl
+>#
+#^ comment.line.avl
+>#-----------------------------
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>SECTION
+#^^^^^^^ keyword.other.avl
+>  -0.05          0.0        0.0         0.2         0.000 
+#  ^^^^^ constant.numeric.avl
+#                 ^^^ constant.numeric.avl
+#                            ^^^ constant.numeric.avl
+#                                        ^^^ constant.numeric.avl
+#                                                    ^^^^^ constant.numeric.avl
+>#-----------------------------
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>SECTION
+#^^^^^^^ keyword.other.avl
+>  -0.025          1.0        1.0         0.1         0.000  
+#  ^^^^^^ constant.numeric.avl
+#                  ^^^ constant.numeric.avl
+#                             ^^^ constant.numeric.avl
+#                                         ^^^ constant.numeric.avl
+#                                                     ^^^^^ constant.numeric.avl
+>#-----------------------------
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#
+#^ comment.line.avl
+>SURFACE
+#^^^^^^^ keyword.control.block.avl
+>Wing Image
+#^^^^^^^^^^ entity.name.section.avl
+>1   1.0    25  -2.0  ! Nchord   Cspace   Nspan  Sspace
+#^ constant.numeric.avl
+#    ^^^ constant.numeric.avl
+#           ^^ constant.numeric.avl
+#               ^^^^ constant.numeric.avl
+#                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.exclamation.avl
+>#
+#^ comment.line.avl
+>NOLOAD
+#^^^^^^ keyword.other.avl
+>YDUPLICATE
+#^^^^^^^^^^ keyword.other.avl
+>0.0
+#^^^ constant.numeric.avl
+>#
+#^ comment.line.avl
+># twist angle bias for whole surface
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>ANGLE
+#^^^^^ keyword.other.avl
+>    -5.00000    
+#    ^^^^^^^^ constant.numeric.avl
+>#
+#^ comment.line.avl
+>SCALE
+#^^^^^ keyword.other.avl
+>  1.0   1.0   0.0
+#  ^^^ constant.numeric.avl
+#        ^^^ constant.numeric.avl
+#              ^^^ constant.numeric.avl
+>#
+#^ comment.line.avl
+># x,y,z bias for whole surface
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>TRANSLATE
+#^^^^^^^^^ keyword.other.avl
+>    0.  0.  -0.5 
+#    ^^ constant.numeric.avl
+#        ^^ constant.numeric.avl
+#            ^^^^ constant.numeric.avl
+>#
+#^ comment.line.avl
+>#-----------------------------
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>SECTION
+#^^^^^^^ keyword.other.avl
+>  -0.05          0.0        0.0         0.2         0.000 
+#  ^^^^^ constant.numeric.avl
+#                 ^^^ constant.numeric.avl
+#                            ^^^ constant.numeric.avl
+#                                        ^^^ constant.numeric.avl
+#                                                    ^^^^^ constant.numeric.avl
+>#-----------------------------
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>SECTION
+#^^^^^^^ keyword.other.avl
+>  -0.025          1.0        1.0         0.1         0.000  
+#  ^^^^^^ constant.numeric.avl
+#                  ^^^ constant.numeric.avl
+#                             ^^^ constant.numeric.avl
+#                                         ^^^ constant.numeric.avl
+#                                                     ^^^^^ constant.numeric.avl
+>#-----------------------------
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>

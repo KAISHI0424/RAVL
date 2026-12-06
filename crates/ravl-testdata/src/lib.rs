@@ -3,6 +3,8 @@
 //! - Locate the pinned AVL sample inputs in `reference/avl-3.52/runs/`.
 //! - Load the reference outputs in `reference/outputs/<case>/` (written by
 //!   `tools/gen_ref_outputs.sh`) into plain structs.
+//! - Load the geometry dumps `reference/outputs/<case>/geom.txt` (AVL's own
+//!   geometry arrays, written by `tools/gen_geom_dumps.sh`).
 //! - Load the Fortran probe outputs in `tests/data/probes/` (written by
 //!   `tools/probes/run.sh`).
 //!
@@ -13,12 +15,20 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod geom;
 mod mrf;
 mod probes;
+mod solver;
 pub mod status;
 
+pub use geom::{
+    GeomBody, GeomDump, GeomGain, GeomStrip, GeomSurface, GeomVortex, parse_geom, reference_geom,
+};
 pub use mrf::{Eigenvalue, MrfFile, parse_eig, parse_mrf};
 pub use probes::{parse_probe, probe_rows, probe_text, probes_dir};
+pub use solver::{
+    FlightState, SOLVER_CASES, SolverDump, parse_solver, reference_solver, solver_rows,
+};
 
 /// AVL version the reference data comes from.
 pub const AVL_VERSION: &str = "3.52";

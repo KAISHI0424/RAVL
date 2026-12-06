@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T141 porting-map test, T139 and T144 body-kernel probe data (S), then T073 SRDVELC
+1. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
 2. T180, T181 `.run` reader (S; T181 also needs T057), then T182
 3. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
 4. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
@@ -46,7 +46,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T052 | [auto] | S | Add `proptest` and property tests for the lexer and `fortran_g` (numbers printed by Rust parse back exactly; `G12.4` text re-parses to 4 significant digits) | T014, T027 | Property tests pass with 1,000 cases each | done (2026-12-06, `task/T052-proptest`; `crates/ravl-io/tests/properties.rs`; 9 properties, 1,000 cases each) |
 | T053 | [auto] | S | Code-coverage report in CI (`cargo llvm-cov` on Ubuntu, uploaded as an artifact; no gate yet) | T005 | Report produced on the PR | todo |
 | T054 | [auto] | S | Build the docs in CI with warnings as errors (`RUSTDOCFLAGS=-D warnings cargo doc --workspace --no-deps`) | T005 | CI job green | todo |
-| T141 | [auto] | S | Porting-map consistency test: every `// Ported from AVL 3.52 <file>: <NAME>` comment in the Rust code has a `ported` row in `docs/porting-map.md` naming that Rust item, and every `ported` row points to an item that exists | T012 | Test passes; fails with the exact routine name when a comment or row is removed | todo |
+| T141 | [auto] | S | Porting-map consistency test: every `// Ported from AVL 3.52 <file>: <NAME>` comment in the Rust code has a `ported` row in `docs/porting-map.md` naming that Rust item, and every `ported` row points to an item that exists | T012 | Test passes; fails with the exact routine name when a comment or row is removed | done (2026-12-06, `task/T141-porting-map-test`; tests/porting_map.rs: 51 comments and 268 rows agree (row names the item, ported items exist with their comment); fixed SDUPL, TRISOL, VVOR, INPUT, MASGET rows and the READBL record reader's comment) |
 | T142 | [auto] | S | Probe inventory test: every probe in `tools/probes/src/` has a committed output in `tests/data/probes/` and every output has a probe | T051 | Test passes; fails naming the file for a missing or extra output | done (2026-12-06, `task/T142-probe-inventory`; probe_inventory.rs: probes, outputs, inputs, generators and Rust readers all match up; each gap reported naming the file) |
 | T153 | [auto] | S | Reference CI regenerates every probe input in `tools/probes/data/` from its script and fails on a difference (this task may change the reference CI workflow) | T134 | CI job green; a hand-edited input line makes it fail naming the file | done (2026-12-06, `task/T153-probe-inputs-ci`; tools/probes/gen_inputs.sh; reference CI regenerates tools/probes/data and diffs it) |
 | T145 | [auto] | S | README status table (tasks done/open per roadmap phase) generated from `TASKS.md` by a small tool, with a test that fails when the README table is out of date | T003 | Test passes on the committed README; changing a task status without regenerating makes it fail with the phase named | done (2026-12-06, `task/T145-readme-status`; README status table from TASKS.md via the readme-status tool; staleness test) |

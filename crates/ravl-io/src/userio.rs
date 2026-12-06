@@ -202,7 +202,7 @@ pub enum RecordsError {
 /// span lines and blank lines are skipped. A record end counts as a blank,
 /// except that a `,` at the start of a record after a value is only a
 /// separator and a `;` there is an error, as gfortran does.
-// Mirrors gfortran's list-directed READ as AVL 3.52 uses it (airutil.f READBL: READ(LU,*,END=56,ERR=99) XBT, YBT)
+// Ported from AVL 3.52 airutil.f: READBL (READ(LU,*,END=56,ERR=99) XBT, YBT, gfortran's list-directed rules)
 pub fn read_reals_from_records(
     records: &[&str],
     n: usize,

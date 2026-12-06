@@ -318,8 +318,10 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
     let mut header = header(&mut lines, &mut warnings)?;
     let mut surfaces: Vec<Surface> = Vec::new();
     let mut bodies: Vec<Body> = Vec::new();
-    // The line of each body's `Nbody Bspace`, for the node-limit warning.
+    // The line of each body's `Nbody Bspace` and each surface's
+    // `Nchordwise Cspace` line, for the array-limit warnings.
     let mut body_lines: Vec<usize> = Vec::new();
+    let mut surface_lines: Vec<usize> = Vec::new();
     let mut active = Active::None;
 
     while let Some(line) = lines.peek() {
@@ -364,6 +366,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
                     n_span: fortran_count(r[2]),
                     s_space: r[3],
                 });
+                surface_lines.push(p.number);
                 surfaces.push(Surface::new(name, fortran_count(r[0]), r[1], span));
                 active = Active::Surface(surfaces.len() - 1);
             }
@@ -705,6 +708,11 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
     if let Some(w) = crate::warning::non_ascii_warning(src, AVL_LIMITS) {
         crate::warning::insert_in_line_order(&mut warnings, w);
     }
+    for (sf, &line) in surfaces.iter().zip(&surface_lines) {
+        for w in surface_limit_warnings(sf, line) {
+            crate::warning::insert_in_line_order(&mut warnings, w);
+        }
+    }
     for (b, &line) in bodies.iter().zip(&body_lines) {
         if let Some(w) = body_node_limit_warning(b.n_body, line) {
             crate::warning::insert_in_line_order(&mut warnings, w);
@@ -776,6 +784,45 @@ fn body_node_limit_warning(n_body: i32, line: usize) -> Option<Warning> {
             ),
         )
     })
+}
+
+/// Most chordwise vortices AVL gives one surface (`KCMAX` in `MAKESURF`).
+pub const CHORD_VORTEX_LIMIT: i32 = 50;
+
+/// Most spanwise vortices AVL gives one surface from its `Nspanwise`
+/// (`KSMAX` in `MAKESURF`).
+pub const SPAN_VORTEX_LIMIT: i32 = 500;
+
+/// AVL's `MAKESURF` overflow message for `n` over the array `limit`
+/// (`"KCMAX"` or `"KSMAX"`), as AVL prints it.
+pub fn makesurf_overflow_message(limit: &str, n: i32) -> String {
+    format!("* MAKESURF: Array overflow.  Increase {limit} to{n:>12}")
+}
+
+/// The warnings for a surface (its `Nchordwise Cspace [Nspanwise Sspace]`
+/// on file line `line`) over AVL's limits: `Nchordwise` over
+/// [`CHORD_VORTEX_LIMIT`], then `Nspanwise` over [`SPAN_VORTEX_LIMIT`]. AVL
+/// prints each message when it builds the surface (once, not again for a
+/// `YDUPLICATE` image) and uses the limit.
+// Ported from AVL 3.52 amake.f: MAKESURF (IF(NVC.GT.KCMAX), IF(NVS.GT.KSMAX))
+fn surface_limit_warnings(surface: &Surface, line: usize) -> Vec<Warning> {
+    let over = |what: &str, n: i32, limit: i32, name: &str| {
+        (n > limit).then(|| {
+            Warning::new(
+                line,
+                format!(
+                    "{what} {n} is over AVL's limit of {limit}; AVL 3.52 prints \"{}\" \
+                     and uses {limit}",
+                    makesurf_overflow_message(name, n)
+                ),
+            )
+        })
+    };
+    let span = surface.span.as_ref().map_or(0, |s| s.n_span);
+    over("Nchordwise", surface.n_chord, CHORD_VORTEX_LIMIT, "KCMAX")
+        .into_iter()
+        .chain(over("Nspanwise", span, SPAN_VORTEX_LIMIT, "KSMAX"))
+        .collect()
 }
 
 /// Length of AVL's configuration title (`TITLE`, `CHARACTER*80`).

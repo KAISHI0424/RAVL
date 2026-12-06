@@ -889,3 +889,81 @@ mod props {
         }
     }
 }
+
+/// T315: `Mesh::from_avl` carries every strip's `AINC_G` and every vortex's
+/// `ENC_G`, `ENV_G` as AVL's ENCALC leaves them (the probe's rows, images
+/// and variables declared after a surface included), on every file of
+/// probe `encalc_input` with design variables: bit for bit on Linux, 1e-12
+/// elsewhere; zero exactly where AVL prints none; files without designs
+/// get empty lists.
+#[test]
+fn the_mesh_carries_avls_design_sensitivities() {
+    let (_, runs) = runs();
+    let (mut strips, mut nonzero, mut files) = (0, 0, 0);
+    for r in &runs {
+        let dir = dir_of(&r.label);
+        let bytes = std::fs::read(dir.join(&r.name)).unwrap();
+        let latin1 = ravl_io::text::decode(&bytes).latin1;
+        let file = ravl_geom::input::load_avl_bytes(&bytes, &dir)
+            .unwrap_or_else(|e| panic!("{}: {e}", r.name));
+        let mesh = ravl_geom::mesh::Mesh::from_avl(&file, &dir, latin1)
+            .unwrap_or_else(|e| panic!("{}: {e}", r.name));
+        let total = mesh.n_designs;
+        assert_eq!(total, file.design_names().len(), "{}", r.name);
+        if total == 0 {
+            assert!(r.ainc_g.is_empty() && r.gderivs.is_empty(), "{}", r.name);
+            assert!(mesh.strips.iter().all(|s| s.incidence_g.is_empty()));
+            assert!(
+                mesh.vortices
+                    .iter()
+                    .all(|v| v.normal_control_g.is_empty() && v.normal_vortex_g.is_empty())
+            );
+            continue;
+        }
+        files += 1;
+        for (&j, w) in &r.ainc_g {
+            let g = &mesh.strips[j - 1].incidence_g;
+            assert_eq!(g.len(), w.len(), "{} strip {j}", r.name);
+            for (n, (x, y)) in g.iter().zip(w).enumerate() {
+                assert!(
+                    same(*x, *y, 1e-12),
+                    "{} strip {j} AINC_G {} {x:e} vs AVL {y:e}",
+                    r.name,
+                    n + 1
+                );
+            }
+            strips += 1;
+        }
+        for &i in r.normals.keys() {
+            let v = &mesh.vortices[i - 1];
+            assert_eq!(v.normal_control_g.len(), total);
+            assert_eq!(v.normal_vortex_g.len(), total);
+            for n in 0..total {
+                let (c, w) = (v.normal_control_g[n], v.normal_vortex_g[n]);
+                let gv = [c.x, c.y, c.z, w.x, w.y, w.z];
+                match r.gderivs.get(&(i, n + 1)) {
+                    Some(want) => {
+                        for (m, (x, y)) in gv.iter().zip(want).enumerate() {
+                            assert!(
+                                same(*x, *y, 1e-12),
+                                "{} vortex {i} design {} component {m}: {x:e} vs AVL {y:e}",
+                                r.name,
+                                n + 1
+                            );
+                        }
+                        nonzero += 1;
+                    }
+                    None => assert!(
+                        gv.iter().all(|x| *x == 0.0),
+                        "{} vortex {i} design {}: {gv:?}",
+                        r.name,
+                        n + 1
+                    ),
+                }
+            }
+        }
+    }
+    assert_eq!(files, 21);
+    assert_eq!(strips, runs.iter().map(|r| r.ainc_g.len()).sum::<usize>());
+    assert_eq!(nonzero, runs.iter().map(|r| r.gderivs.len()).sum::<usize>());
+}

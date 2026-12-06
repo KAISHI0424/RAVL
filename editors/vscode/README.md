@@ -6,6 +6,14 @@ GPL-3.0 Rust port of MIT's AVL 3.52 (Mark Drela and Harold Youngren).
 Status: early development (Phase 7a in `TASKS.md`). The first milestone adds
 syntax colours, error checks and a model tree of the airplane.
 
+## Install a build from CI
+
+Every pull request's "VS Code extension" CI run uploads one `.vsix` per
+system (`ravl-win32-x64`, `ravl-darwin-arm64`, `ravl-darwin-x64`,
+`ravl-linux-x64`), with the `ravl-lsp` server inside. Download the one for
+your computer from the run's Artifacts, unzip it, then in VS Code run
+**Extensions: Install from VSIX...** and pick the file.
+
 ## Try it from source
 
 1. Install [Node.js](https://nodejs.org) (LTS) once.

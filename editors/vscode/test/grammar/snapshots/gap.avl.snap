@@ -1,0 +1,112 @@
+>Tapered wing with root gap
+#^^^^^^^^^^^^^^^^^^^^^^^^^^ entity.name.type.title.avl
+>!Mach
+#^^^^^ comment.line.avl
+> 0.0    
+# ^^^ constant.numeric.avl
+>!IYsym   IZsym   Zsym
+#^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+> 1       0       0.
+# ^ constant.numeric.avl
+#         ^ constant.numeric.avl
+#                 ^^ constant.numeric.avl
+>!Sref    Cref    Bref
+#^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>0.314    0.079    2.0
+#^^^^^ constant.numeric.avl
+#         ^^^^^ constant.numeric.avl
+#                  ^^^ constant.numeric.avl
+>!Xref    Yref    Zref
+#^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>-0.05    0.0      0.0
+#^^^^^ constant.numeric.avl
+#         ^^^ constant.numeric.avl
+#                  ^^^ constant.numeric.avl
+>
+>
+>SURFACE 
+#^^^^^^^ keyword.control.block.avl
+>WING 
+#^^^^ entity.name.section.avl
+>!Nchordwise  Space
+#^^^^^^^^^^^^^^^^^^ comment.line.avl
+>12           1.0      90   -2.0
+#^^ constant.numeric.avl
+#             ^^^ constant.numeric.avl
+#                      ^^ constant.numeric.avl
+#                           ^^^^ constant.numeric.avl
+>
+>SCALE 
+#^^^^^ keyword.other.avl
+>1.0    0.9999   1.0
+#^^^ constant.numeric.avl
+#       ^^^^^^ constant.numeric.avl
+#                ^^^ constant.numeric.avl
+>
+>TRANSLATE
+#^^^^^^^^^ keyword.other.avl
+>0.0    0.0001   0.0
+#^^^ constant.numeric.avl
+#       ^^^^^^ constant.numeric.avl
+#                ^^^ constant.numeric.avl
+>
+>SECTION
+#^^^^^^^ keyword.other.avl
+>!Xle    Yle    Zle     Chord   Ainc  Nspanwise  Space
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>-0.1000   0.000  0.000   0.2000   0.
+#^^^^^^^ constant.numeric.avl
+#          ^^^^^ constant.numeric.avl
+#                 ^^^^^ constant.numeric.avl
+#                         ^^^^^^ constant.numeric.avl
+#                                  ^^ constant.numeric.avl
+>NACA
+#^^^^ keyword.other.avl
+>4500
+#^^^^ constant.numeric.avl
+>
+>SECTION
+#^^^^^^^ keyword.other.avl
+>!Xle    Yle    Zle     Chord   Ainc  Nspanwise  Space
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>-0.0900   0.50   0.000   0.1800   0.
+#^^^^^^^ constant.numeric.avl
+#          ^^^^ constant.numeric.avl
+#                 ^^^^^ constant.numeric.avl
+#                         ^^^^^^ constant.numeric.avl
+#                                  ^^ constant.numeric.avl
+>NACA
+#^^^^ keyword.other.avl
+>4500
+#^^^^ constant.numeric.avl
+>
+>SECTION
+#^^^^^^^ keyword.other.avl
+>!Xle    Yle    Zle     Chord   Ainc  Nspanwise  Space
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>-0.0550   0.85   0.000   0.1100   0.
+#^^^^^^^ constant.numeric.avl
+#          ^^^^ constant.numeric.avl
+#                 ^^^^^ constant.numeric.avl
+#                         ^^^^^^ constant.numeric.avl
+#                                  ^^ constant.numeric.avl
+>NACA
+#^^^^ keyword.other.avl
+>4500
+#^^^^ constant.numeric.avl
+>
+>SECTION
+#^^^^^^^ keyword.other.avl
+>!Xle    Yle    Zle     Chord   Ainc  Nspanwise  Space
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>-0.0250   1.00   0.000   0.05     0. 
+#^^^^^^^ constant.numeric.avl
+#          ^^^^ constant.numeric.avl
+#                 ^^^^^ constant.numeric.avl
+#                         ^^^^ constant.numeric.avl
+#                                  ^^ constant.numeric.avl
+>NACA
+#^^^^ keyword.other.avl
+>4500
+#^^^^ constant.numeric.avl
+>

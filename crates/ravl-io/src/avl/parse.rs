@@ -4,7 +4,8 @@ use crate::lexer::{LexError, Line, significant_lines};
 
 use super::model::fortran_count;
 use super::{
-    Airfoil, AirfoilSpec, AvlFile, CdCl, Header, Section, SpanSpacing, Surface, VortexCore, Warning,
+    Airfoil, AirfoilSpec, AvlFile, CdCl, Control, Design, Header, Section, SpanSpacing, Surface,
+    VortexCore, Warning,
 };
 
 /// Cursor over the significant lines of a file.
@@ -247,6 +248,39 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                     airfoil: None,
                     claf: None,
                     cdcl: None,
+                    controls: Vec::new(),
+                    designs: Vec::new(),
+                });
+            }
+            "CONT" => {
+                let Some(sec) = active_section(&mut surfaces, active) else {
+                    misplaced(&mut warnings, "no active section for this control");
+                    continue;
+                };
+                let v = lines.next_or("name gain Xhinge XYZhvec SgnDup")?;
+                let (name, r) = name_and_numbers(&v, 6)?;
+                sec.controls.push(Control {
+                    name,
+                    gain: r.first().copied().unwrap_or(1.0),
+                    x_hinge: r.get(1).copied().unwrap_or(0.0),
+                    hinge_axis: if r.len() >= 5 {
+                        [r[2], r[3], r[4]]
+                    } else {
+                        [0.0; 3]
+                    },
+                    sgn_dup: r.get(5).copied().unwrap_or(1.0),
+                });
+            }
+            "DESI" => {
+                let Some(sec) = active_section(&mut surfaces, active) else {
+                    misplaced(&mut warnings, "no active section for this design variable");
+                    continue;
+                };
+                let v = lines.next_or("name weight")?;
+                let (name, r) = name_and_numbers(&v, 1)?;
+                sec.designs.push(Design {
+                    name,
+                    weight: r.first().copied().unwrap_or(1.0),
                 });
             }
             "CLAF" => {
@@ -370,6 +404,18 @@ fn file_name(text: &str) -> Option<String> {
         }
         None => Some(text.trim().to_string()),
     }
+}
+
+/// A `CONTROL`/`DESIGN` line: the name up to the first blank, then up to `max` numbers.
+// Ported from AVL 3.52 ainput.f: INPUT (NNAME = INDEX(LINE,' ') - 1; GETFLT)
+fn name_and_numbers(line: &Line<'_>, max: usize) -> Result<(String, Vec<f64>), LexError> {
+    let end = line.text.find(' ').unwrap_or(line.text.len());
+    let rest = Line {
+        number: line.number,
+        text: &line.text[end..],
+        column: line.column + end,
+    };
+    Ok((line.text[..end].to_string(), rest.getflt(max)?))
 }
 
 fn missing(line: &Line<'_>, need: usize, got: usize) -> LexError {
@@ -703,6 +749,70 @@ mod tests {
                 .iter()
                 .flat_map(|s| &s.sections)
                 .any(|s| s.cdcl.is_some())
+        );
+    }
+
+    const CTRL: &str = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n4 1\n\
+        SECTION\n0 0 0 1 0\nCONTROL\nflap 1.0 0.75 0. 0. 0. 1.\n\
+        CONTROL\naileron -1.0 0.75 0 0 0 -1 ! sign flips on the mirror\n\
+        DESIGN\ntwist 0.5\n\
+        SECTION\n0 1 0 1 0\nCONTROL\nflap\nCONTROL\nelevator 2 0.6\n\
+        CONTROL\nslat 1 -0.2 0 1 0\nDESIGN\ntw\nDESIGN\ntaper\n";
+
+    #[test]
+    fn parses_controls_and_designs() {
+        let f = parse_avl(CTRL).unwrap();
+        let s = &f.surfaces[0].sections;
+        assert_eq!(
+            s[0].controls[0],
+            Control {
+                name: "flap".into(),
+                gain: 1.0,
+                x_hinge: 0.75,
+                hinge_axis: [0.0; 3],
+                sgn_dup: 1.0
+            }
+        );
+        assert_eq!(s[0].controls[1].sgn_dup, -1.0);
+        assert_eq!(s[0].controls[1].gain, -1.0);
+        assert_eq!(s[0].designs[0].weight, 0.5);
+        assert!(f.warnings.is_empty(), "{:?}", f.warnings);
+    }
+
+    #[test]
+    fn control_defaults_follow_avl() {
+        let f = parse_avl(CTRL).unwrap();
+        let c = &f.surfaces[0].sections[1].controls;
+        // Name only: gain 1, hinge 0, no axis, duplicate sign +1.
+        assert_eq!((c[0].gain, c[0].x_hinge, c[0].sgn_dup), (1.0, 0.0, 1.0));
+        assert_eq!((c[1].gain, c[1].x_hinge), (2.0, 0.6));
+        // Five numbers: the axis is read, the duplicate sign defaults to +1.
+        assert_eq!(c[2].hinge_axis, [0.0, 1.0, 0.0]);
+        assert_eq!(c[2].sgn_dup, 1.0);
+        assert_eq!(f.surfaces[0].sections[1].designs[1].weight, 1.0);
+    }
+
+    #[test]
+    fn variable_names_follow_avl_numbering() {
+        let f = parse_avl(CTRL).unwrap();
+        assert_eq!(f.control_names(), ["flap", "aileron", "elevator", "slat"]);
+        // AVL treats "tw" as a prefix of "twist" and merges them.
+        assert_eq!(f.design_names(), ["twist", "taper"]);
+    }
+
+    #[test]
+    fn bad_control_numbers_are_an_error() {
+        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n4 1\nSECTION\n0 0 0 1 0\n\
+            CONTROL\nflap 1.0 x\n";
+        assert_eq!(parse_avl(src).unwrap_err().line, 12);
+    }
+
+    #[test]
+    fn parses_b737_controls() {
+        let f = parse_avl(&sample("b737.avl")).unwrap();
+        assert_eq!(
+            f.control_names(),
+            ["slat", "flap", "aileron", "elevator", "rudder"]
         );
     }
 

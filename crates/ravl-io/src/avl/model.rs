@@ -2,6 +2,44 @@
 
 use super::Header;
 
+impl AvlFile {
+    /// Control variable names in the order AVL numbers them (first appearance).
+    /// Names match exactly, as in AVL 3.52.
+    pub fn control_names(&self) -> Vec<&str> {
+        let mut names: Vec<&str> = Vec::new();
+        for c in self.sections().flat_map(|s| &s.controls) {
+            if !names.contains(&c.name.as_str()) {
+                names.push(&c.name);
+            }
+        }
+        names
+    }
+
+    /// Design variable names in the order AVL numbers them.
+    ///
+    /// AVL 3.52 matches a new name against the *first n characters* of each
+    /// known name, where n is the new name's length, so `tw` after `twist` is
+    /// the same variable. This keeps that behaviour so results match AVL.
+    // Ported from AVL 3.52 ainput.f: INPUT (DESIGN keyword, GNAME lookup)
+    pub fn design_names(&self) -> Vec<&str> {
+        let mut names: Vec<&str> = Vec::new();
+        for d in self.sections().flat_map(|s| &s.designs) {
+            let n = d.name.len();
+            let known = names
+                .iter()
+                .any(|k| k.get(..n).map_or(*k == d.name.as_str(), |p| p == d.name));
+            if !known {
+                names.push(&d.name);
+            }
+        }
+        names
+    }
+
+    fn sections(&self) -> impl Iterator<Item = &Section> {
+        self.surfaces.iter().flat_map(|s| &s.sections)
+    }
+}
+
 /// A whole `.avl` file, as written (no geometry has been built yet).
 #[derive(Debug, Clone, PartialEq)]
 pub struct AvlFile {
@@ -75,6 +113,36 @@ pub struct Section {
     pub claf: Option<f64>,
     /// `CDCL` polar for this section (see [`Section::cdcl_used`]).
     pub cdcl: Option<CdCl>,
+    /// `CONTROL` declarations: control surfaces hinged at this section.
+    pub controls: Vec<Control>,
+    /// `DESIGN` declarations: design variables acting on this section's incidence.
+    pub designs: Vec<Design>,
+}
+
+/// A `CONTROL` line: `name gain Xhinge XYZhvec SgnDup`.
+/// Missing values take AVL's defaults.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Control {
+    /// Control variable name (shared by every section that uses it).
+    pub name: String,
+    /// Deflection per unit control variable (default 1).
+    pub gain: f64,
+    /// Hinge position as a fraction of chord (default 0). Negative: control is
+    /// ahead of the hinge (a leading-edge flap).
+    pub x_hinge: f64,
+    /// Hinge axis vector; all zeros (the default) means along the hinge line.
+    pub hinge_axis: [f64; 3],
+    /// Deflection sign on the `YDUPLICATE` mirror image (default 1, -1 for ailerons).
+    pub sgn_dup: f64,
+}
+
+/// A `DESIGN` line: `name weight`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Design {
+    /// Design variable name.
+    pub name: String,
+    /// Incidence change per unit design variable (default 1).
+    pub weight: f64,
 }
 
 impl Section {
@@ -235,6 +303,8 @@ mod tests {
             airfoil: None,
             claf: None,
             cdcl: None,
+            controls: Vec::new(),
+            designs: Vec::new(),
         };
         assert_eq!(s.claf_used(), 1.0);
         s.claf = Some(1.1);

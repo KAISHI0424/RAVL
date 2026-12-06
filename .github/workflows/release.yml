@@ -1,0 +1,149 @@
+name: Release
+
+# T117: on a version tag (v0.1.0, ...), build the `ravl` binary for Windows,
+# macOS and Linux and attach the archives to a GitHub Release. A pull request
+# that changes this file (or a manual run) does a dry run: the same builds,
+# checks and archives, uploaded as workflow artifacts, with no Release.
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: [".github/workflows/release.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, exe: ravl, archive: tar.gz, run: true }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, exe: ravl.exe, archive: zip, run: true }
+          - { os: macos-latest, target: aarch64-apple-darwin, exe: ravl, archive: tar.gz, run: true }
+          # Built on the Apple-silicon runner for Intel Macs; not run there.
+          - { os: macos-latest, target: x86_64-apple-darwin, exe: ravl, archive: tar.gz, run: false }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: rustup target add ${{ matrix.target }}
+
+      - name: Check the tag against the workspace version
+        id: version
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 \
+            | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="ravl-cli"))')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+              echo "::error::tag $GITHUB_REF_NAME does not match the workspace version v$version"
+              exit 1
+            fi
+          else
+            echo "Dry run: would release v$version"
+          fi
+
+      - run: cargo build --release --locked -p ravl-cli --target ${{ matrix.target }}
+
+      - name: Smoke-test the binary
+        if: matrix.run
+        run: |
+          bin=target/${{ matrix.target }}/release/${{ matrix.exe }}
+          out=$("$bin" --version)
+          echo "$out"
+          expected="ravl ${{ steps.version.outputs.version }} (Rust port of AVL 3.52)"
+          if [ "$out" != "$expected" ]; then
+            echo "::error::expected '$expected', got '$out'"
+            exit 1
+          fi
+          "$bin" check reference/avl-3.52/runs/plane.avl
+
+      - name: Package
+        id: package
+        run: |
+          name=ravl-v${{ steps.version.outputs.version }}-${{ matrix.target }}
+          mkdir -p "dist/$name"
+          cp "target/${{ matrix.target }}/release/${{ matrix.exe }}" "dist/$name/"
+          cp LICENSE README.md "dist/$name/"
+          cd dist
+          if [ "${{ matrix.archive }}" = zip ]; then
+            7z a -tzip "$name.zip" "$name" >/dev/null
+            file="$name.zip"
+          else
+            tar czf "$name.tar.gz" "$name"
+            file="$name.tar.gz"
+          fi
+          if command -v sha256sum >/dev/null; then
+            sha256sum "$file" > "$file.sha256"
+          else
+            shasum -a 256 "$file" > "$file.sha256"
+          fi
+          cat "$file.sha256"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ravl-${{ matrix.target }}
+          path: |
+            dist/${{ steps.package.outputs.file }}
+            dist/${{ steps.package.outputs.file }}.sha256
+          if-no-files-found: error
+
+  release:
+    name: publish release
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: ls -l dist
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "RAVL $TAG" \
+            --generate-notes \
+            --verify-tag
+
+  dry-run:
+    name: dry run summary
+    needs: build
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Check every archive and checksum
+        run: |
+          cd dist
+          ls -l
+          test "$(ls *.tar.gz | wc -l)" -eq 3
+          test "$(ls *.zip | wc -l)" -eq 1
+          sha256sum -c *.sha256
+          for f in *.tar.gz; do tar tzf "$f" | grep -E '/ravl$'; tar tzf "$f" | grep -E '/LICENSE$'; done
+          unzip -l *.zip | grep -E '/ravl\.exe$'
+          echo "Dry run passed: no release published." >> "$GITHUB_STEP_SUMMARY"

@@ -14,7 +14,8 @@ use super::{
 pub(crate) struct Lines<'a> {
     lines: Vec<Line<'a>>,
     pos: usize,
-    /// Number of the last line of the file, for errors at end of file.
+    /// Number of the last line of the file (1 for an empty file), for
+    /// errors at end of file.
     last_line: usize,
 }
 
@@ -23,7 +24,7 @@ impl<'a> Lines<'a> {
         Lines {
             lines: significant_lines(src).collect(),
             pos: 0,
-            last_line: src.lines().count(),
+            last_line: src.lines().count().max(1),
         }
     }
 

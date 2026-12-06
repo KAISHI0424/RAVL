@@ -1,0 +1,10 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc fe20e4841c7c15c8ba1b0638d346d4e5e37078c0337fd1da05af3883e8354046 # shrinks to pick = Index(2683162774357752963), edits = [Truncate(Index(0)), Delete(Index(0))]
+cc 3cc6729d5a35f294128c21dcb413076da704c273892d42ec57d8531705133e8e # shrinks to lines = [], crlf = false
+cc 23824e8e45220dd0386e2f86dba68cf5de1dff882350ddbfeaf7b1cd166d6602 # shrinks to pick = Index(10397255750636292730), edits = [Duplicate(Index(7633135478776366186))]
+cc 462a95f3424c091289ff0d6551d4faea98dc2af60eff7c6065d5b38c857c30bc # shrinks to lines = ["", "CONTROL ", "flap "]

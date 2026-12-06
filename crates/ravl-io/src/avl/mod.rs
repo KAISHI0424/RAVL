@@ -14,7 +14,7 @@ pub use crate::Warning;
 pub use header::{Header, Symmetry, VortexCore};
 pub use model::{
     Airfoil, AirfoilSpec, AvlFile, Body, BodyFile, BodySection, CdCl, Control, Design, Section,
-    SpanSpacing, Surface,
+    SpanSpacing, Surface, range_is_full,
 };
 pub use parse::{
     NAME_LENGTH, TITLE_LENGTH, VARIABLE_NAME_LENGTH, airfoil_points, file_name, parse_avl,

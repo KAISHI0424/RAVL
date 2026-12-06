@@ -1,0 +1,21 @@
+# AVL 3.52 OPER > CPOM on each file: 'partial' = AVL printed "ERROR in CPOML: implemented only for surfaces defined using full range of input airfoils" (some surface has LRANGE = F), 'full' = it did not
+s01_none full
+s02_naca_partial partial
+s03_airfoil_partial partial
+s04_afile_partial partial
+s05_afile_bad_quotes partial
+s06_replaced partial
+s07_nearly_full full
+s08_boundaries full
+s09_clamped full
+s10_one_number full
+s11_misplaced full
+s12_bfile full
+s13_two_surfaces partial
+s14_yduplicate partial
+s15_unreadable full
+s16_two_blanks partial
+s17_short_line full
+s18_upper_only partial
+s19_body_then_surface full
+s20_tab_range full

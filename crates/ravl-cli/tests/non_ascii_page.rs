@@ -234,6 +234,26 @@ fn the_retired_warning_is_gone() {
             }
         }
     }
+    // T292: no source builds it any more.
+    for krate in ["ravl-io", "ravl-geom", "ravl-cli"] {
+        let src = workspace_root().join("crates").join(krate).join("src");
+        let mut stack = vec![src];
+        while let Some(dir) = stack.pop() {
+            for e in std::fs::read_dir(&dir).unwrap() {
+                let path = e.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().is_some_and(|x| x == "rs") {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    assert!(
+                        !text.contains("non-ASCII text:") && !text.contains("non_ascii_warning"),
+                        "{}",
+                        path.display()
+                    );
+                }
+            }
+        }
+    }
     for e in std::fs::read_dir(quirks().join("utf8-mass")).unwrap() {
         let name = e.unwrap().file_name().into_string().unwrap();
         if name.ends_with(".mass") {

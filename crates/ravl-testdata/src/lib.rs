@@ -27,7 +27,7 @@ pub use geom::{
 pub use mrf::{Eigenvalue, MrfFile, parse_eig, parse_mrf};
 pub use probes::{parse_probe, probe_rows, probe_text, probes_dir};
 pub use solver::{
-    FlightState, ForceRow, SOLVER_CASES, SolverDump, SpanRow, VelRow, parse_solver,
+    DerivRow, FlightState, ForceRow, SOLVER_CASES, SolverDump, SpanRow, VelRow, parse_solver,
     reference_solver, solver_rows,
 };
 

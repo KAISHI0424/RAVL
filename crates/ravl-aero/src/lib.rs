@@ -33,9 +33,10 @@ pub use lattice::{bound_points, control_points, horseshoes};
 pub use linsolve::{CONDITION_WARNING, ConditionWarning, Lu, LuError};
 pub use mach::{MachError, prandtl_glauert};
 pub use sfforc::{
-    Loads, References, StabilityForce, StripForce, StripLocal, VortexForce, VortexState,
-    stability_force, strip_force, strip_forces, strip_local, strips_local, surface_loads,
-    surface_totals, surfaces_loads, vortex_force, vortex_forces,
+    Derivs, Loads, LoadsDeriv, References, StabilityForce, StripDeriv, StripForce, StripLocal,
+    VortexForce, VortexState, derivs_totals, stability_force, strip_derivs, strip_force,
+    strip_forces, strip_local, strips_derivs, strips_local, surface_derivs, surface_loads,
+    surface_totals, surfaces_derivs, surfaces_loads, vortex_force, vortex_forces,
 };
 pub use unit::{
     UNITS, control_unit_rhs, control_unit_solutions, design_unit_rhs, design_unit_solutions,

@@ -85,6 +85,15 @@
 !   DCP <i> <DCP(i)> <DCP_U(i,1..6)>   (sampled rows i as for AIC)
 !   DCPD <n> <i> <DCP_D(i,n)>   (every control, sampled rows)
 !   DCPG <n> <i> <DCP_G(i,n)>   (every design variable, sampled rows)
+!   FSTRU <n> <j> <CFST_U(1:3,j,n)> <CMST_U(1:3,j,n)> <CLST_U(j,n)>
+!          <CDST_U(j,n)> <CYST_U(j,n)> <CNC_U(j,n)>   (n = 1..6, every
+!          strip; T323)
+!   FSTRD <n> <j> ... _D ...   (every control, every strip)
+!   FSTRG <n> <j> ... _G ...   (every design variable, every strip)
+!   FSURU <n> <is> <CFS_U(1:3,is,n)> <CMS_U(1:3,is,n)> <CLS_U(is,n)>
+!          <CDS_U(is,n)> <CYS_U(is,n)>   (n = 1..6, every surface)
+!   FSURD <n> <is> ... _D ...   (every control, every surface)
+!   FSURG <n> <is> ... _G ...   (every design variable, every surface)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
       PROGRAM SOLVERDUMP
@@ -371,6 +380,48 @@ C     file's, as INPUT sets it).
         ROW = NVOR.LE.100 .OR. MOD(I-1,K40).EQ.0 .OR. I.EQ.NVOR
         IF(ROW) WRITE(*,'(A,2(1X,I0),ES25.16E3)') 'DCPG', N, I,
      &    DCP_G(I,N)
+       ENDDO
+      ENDDO
+      DO N = 1, 6
+       DO J = 1, NSTRIP
+        WRITE(*,'(A,2(1X,I0),10ES25.16E3)') 'FSTRU', N, J,
+     &    (CFST_U(K,J,N), K = 1, 3), (CMST_U(K,J,N), K = 1, 3),
+     &    CLST_U(J,N), CDST_U(J,N), CYST_U(J,N), CNC_U(J,N)
+       ENDDO
+      ENDDO
+      DO N = 1, NCONTROL
+       DO J = 1, NSTRIP
+        WRITE(*,'(A,2(1X,I0),10ES25.16E3)') 'FSTRD', N, J,
+     &    (CFST_D(K,J,N), K = 1, 3), (CMST_D(K,J,N), K = 1, 3),
+     &    CLST_D(J,N), CDST_D(J,N), CYST_D(J,N), CNC_D(J,N)
+       ENDDO
+      ENDDO
+      DO N = 1, NDESIGN
+       DO J = 1, NSTRIP
+        WRITE(*,'(A,2(1X,I0),10ES25.16E3)') 'FSTRG', N, J,
+     &    (CFST_G(K,J,N), K = 1, 3), (CMST_G(K,J,N), K = 1, 3),
+     &    CLST_G(J,N), CDST_G(J,N), CYST_G(J,N), CNC_G(J,N)
+       ENDDO
+      ENDDO
+      DO N = 1, 6
+       DO J = 1, NSURF
+        WRITE(*,'(A,2(1X,I0),9ES25.16E3)') 'FSURU', N, J,
+     &    (CFS_U(K,J,N), K = 1, 3), (CMS_U(K,J,N), K = 1, 3),
+     &    CLS_U(J,N), CDS_U(J,N), CYS_U(J,N)
+       ENDDO
+      ENDDO
+      DO N = 1, NCONTROL
+       DO J = 1, NSURF
+        WRITE(*,'(A,2(1X,I0),9ES25.16E3)') 'FSURD', N, J,
+     &    (CFS_D(K,J,N), K = 1, 3), (CMS_D(K,J,N), K = 1, 3),
+     &    CLS_D(J,N), CDS_D(J,N), CYS_D(J,N)
+       ENDDO
+      ENDDO
+      DO N = 1, NDESIGN
+       DO J = 1, NSURF
+        WRITE(*,'(A,2(1X,I0),9ES25.16E3)') 'FSURG', N, J,
+     &    (CFS_G(K,J,N), K = 1, 3), (CMS_G(K,J,N), K = 1, 3),
+     &    CLS_G(J,N), CDS_G(J,N), CYS_G(J,N)
        ENDDO
       ENDDO
       END

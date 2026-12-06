@@ -37,6 +37,11 @@
 //! DCP <i> <DCP(i)> <DCP_U(i,1..6)>   (SFFORC's loading, T318; sampled rows)
 //! DCPD <n> <i> <DCP_D(i,n)>       (every control, sampled rows)
 //! DCPG <n> <i> <DCP_G(i,n)>       (every design, sampled rows)
+//! FSTRU <n> <j> <CFST_U(3)> <CMST_U(3)> <CLST_U> <CDST_U> <CYST_U> <CNC_U>
+//!                                 (SFFORC's strip sensitivities, T323: n = 1..6, every strip)
+//! FSTRD <n> <j> ... / FSTRG <n> <j> ...   (every control / design, every strip)
+//! FSURU <n> <is> <CFS_U(3)> <CMS_U(3)> <CLS_U> <CDS_U> <CYS_U>   (n = 1..6, every surface)
+//! FSURD <n> <is> ... / FSURG <n> <is> ...   (every control / design, every surface)
 //! ```
 //!
 //! The sampled rows are [`solver_rows`]. Other lines are AVL's own messages,
@@ -122,6 +127,17 @@ pub struct SpanRow {
     pub cm_le: f64,
 }
 
+/// One strip's force sensitivity to one variable (T323): `CFST_*`,
+/// `CMST_*` (about `XYZREF`), `CLST_*`, `CDST_*`, `CYST_*` and `CNC_*`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DerivRow {
+    /// The force: the body-axis force and moment and the stability-axis
+    /// lift, drag and side force.
+    pub force: ForceRow,
+    /// The spanloading `CNC_*`.
+    pub cnc: f64,
+}
+
 /// One solver dump.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SolverDump {
@@ -199,6 +215,19 @@ pub struct SolverDump {
     pub dcp_d: Vec<Vec<(usize, f64)>>,
     /// `DCP_G(i, n)` on the sampled rows.
     pub dcp_g: Vec<Vec<(usize, f64)>>,
+    /// SFFORC's strip sensitivities to the six unit components:
+    /// `strip_u[n][j]` (T323; empty in older dumps).
+    pub strip_u: Vec<Vec<DerivRow>>,
+    /// Strip sensitivities to each control variable.
+    pub strip_d: Vec<Vec<DerivRow>>,
+    /// Strip sensitivities to each design variable.
+    pub strip_g: Vec<Vec<DerivRow>>,
+    /// Surface sensitivities to the six unit components: `surface_u[n][is]`.
+    pub surface_u: Vec<Vec<ForceRow>>,
+    /// Surface sensitivities to each control variable.
+    pub surface_d: Vec<Vec<ForceRow>>,
+    /// Surface sensitivities to each design variable.
+    pub surface_g: Vec<Vec<ForceRow>>,
     /// AVL's own messages.
     pub messages: Vec<String>,
 }
@@ -221,11 +250,15 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 28] = [
+const KEYS: [&str; 34] = [
     "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
     "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG", "GDSTATE", "GDD", "GDG",
-    "FSTRIP", "FSPAN", "FSURF", "DCP", "DCPD", "DCPG",
+    "FSTRIP", "FSPAN", "FSURF", "DCP", "DCPD", "DCPG", "FSTRU", "FSTRD", "FSTRG", "FSURU", "FSURD",
+    "FSURG",
 ];
+
+/// The sensitivity rows after the DCP rows (T323).
+const DERIV_KEYS: [&str; 6] = ["FSTRU", "FSTRD", "FSTRG", "FSURU", "FSURD", "FSURG"];
 
 /// Read the `<n> <i>` of a per-variable row on the sampled rows `rows`
 /// (variables `1..=count` in order, each with every sampled row) and open
@@ -363,11 +396,18 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
             return Err(f.err("before the SOLVER row"));
         }
         let n = d.nvor;
-        if !d.dcp.is_empty() && !matches!(key, "DCP" | "DCPD" | "DCPG") {
+        if !d.strip_u.is_empty() && !DERIV_KEYS.contains(&key) {
+            return Err(f.err("after the FSTRU rows"));
+        }
+        if !d.dcp.is_empty()
+            && !matches!(key, "DCP" | "DCPD" | "DCPG")
+            && !DERIV_KEYS.contains(&key)
+        {
             return Err(f.err("after the DCP rows"));
         }
         if !d.strip_forces.is_empty()
             && !matches!(key, "FSTRIP" | "FSPAN" | "FSURF" | "DCP" | "DCPD" | "DCPG")
+            && !DERIV_KEYS.contains(&key)
         {
             return Err(f.err("after the FSTRIP rows"));
         }
@@ -376,6 +416,7 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                 key,
                 "GDSTATE" | "GDD" | "GDG" | "FSTRIP" | "FSPAN" | "FSURF" | "DCP" | "DCPD" | "DCPG"
             )
+            && !DERIV_KEYS.contains(&key)
         {
             return Err(f.err("after the GDSTATE rows"));
         }
@@ -661,6 +702,57 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                 let v = f.real()?;
                 d.dcp_g.last_mut().unwrap().push((i, v));
             }
+            "FSTRU" | "FSTRD" | "FSTRG" | "FSURU" | "FSURD" | "FSURG" => {
+                let rows = want_rows.len();
+                order(
+                    d.dcp.len() == rows
+                        && entries(&d.dcp_d) == d.ncontrol * rows
+                        && entries(&d.dcp_g) == d.ndesign * rows,
+                    "every DCPG row",
+                )?;
+                let (ns, nf) = (d.strip_forces.len(), d.surface_forces.len());
+                let k = DERIV_KEYS.iter().position(|&x| x == key).unwrap();
+                let counts = [6, d.ncontrol, d.ndesign, 6, d.ncontrol, d.ndesign];
+                let lens = [ns, ns, ns, nf, nf, nf];
+                let done = [
+                    entries(&d.strip_u),
+                    entries(&d.strip_d),
+                    entries(&d.strip_g),
+                    entries(&d.surface_u),
+                    entries(&d.surface_d),
+                    entries(&d.surface_g),
+                ];
+                for p in 0..k {
+                    order(
+                        done[p] == counts[p] * lens[p],
+                        &format!("every {} row", DERIV_KEYS[p]),
+                    )?;
+                }
+                if done[k + 1..].iter().any(|&c| c > 0) {
+                    return Err(f.err("out of place"));
+                }
+                let what = ["unit", "control", "design"][k % 3];
+                if k < 3 {
+                    let t = match k {
+                        0 => &mut d.strip_u,
+                        1 => &mut d.strip_d,
+                        _ => &mut d.strip_g,
+                    };
+                    nested_index(&mut f, t, counts[k], ns, what)?;
+                    let force = force_row(&mut f)?;
+                    let cnc = f.real()?;
+                    t.last_mut().unwrap().push(DerivRow { force, cnc });
+                } else {
+                    let t = match k {
+                        3 => &mut d.surface_u,
+                        4 => &mut d.surface_d,
+                        _ => &mut d.surface_g,
+                    };
+                    nested_index(&mut f, t, counts[k], nf, what)?;
+                    let row = force_row(&mut f)?;
+                    t.last_mut().unwrap().push(row);
+                }
+            }
             "FSURF" => {
                 order(!d.strip_forces.is_empty(), "the FSTRIP rows")?;
                 f.index(d.surface_forces.len() + 1)?;
@@ -789,6 +881,24 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
     }
     if !d.strip_forces.is_empty() && d.surface_forces.is_empty() {
         return Err(DataError("FSTRIP rows without FSURF rows".into()));
+    }
+    if !d.strip_u.is_empty() {
+        let (ns, nf) = (d.strip_forces.len(), d.surface_forces.len());
+        let (nc, ng) = (d.ncontrol, d.ndesign);
+        let got = [
+            entries(&d.strip_u),
+            entries(&d.strip_d),
+            entries(&d.strip_g),
+            entries(&d.surface_u),
+            entries(&d.surface_d),
+            entries(&d.surface_g),
+        ];
+        let want = [6 * ns, nc * ns, ng * ns, 6 * nf, nc * nf, ng * nf];
+        if got != want {
+            return Err(DataError(format!(
+                "FSTRU, FSTRD, FSTRG, FSURU, FSURD, FSURG rows: {got:?}, expected {want:?}"
+            )));
+        }
     }
     if !d.strip_span.is_empty() && d.strip_span.len() != d.strip_forces.len() {
         return Err(DataError(format!(
@@ -1499,6 +1609,116 @@ mod tests {
             t += &format!("DCPG 1 {i} {TWO}\n");
         }
         t
+    }
+
+    /// [`with_dcp`] with SFFORC's sensitivity rows: 3 strips and 2
+    /// surfaces, 6 unit components, 1 control and 1 design variable.
+    fn with_derivs() -> String {
+        let z = "0.0000000000000000E+000";
+        let row9 = format!("{ONE} {z} {TWO} {z} {ONE} {z} {TWO} {ONE} {z}");
+        let mut t = with_dcp();
+        for (key, count, len) in [
+            ("FSTRU", 6, 3),
+            ("FSTRD", 1, 3),
+            ("FSTRG", 1, 3),
+            ("FSURU", 6, 2),
+            ("FSURD", 1, 2),
+            ("FSURG", 1, 2),
+        ] {
+            for n in 1..=count {
+                for j in 1..=len {
+                    let extra = if key.starts_with("FSTR") {
+                        format!(" {TWO}")
+                    } else {
+                        String::new()
+                    };
+                    t += &format!("{key} {n} {j} {row9}{extra}\n");
+                }
+            }
+        }
+        t
+    }
+
+    /// The 1-based line of the first `needle` in `t`.
+    fn line_of(t: &str, needle: &str) -> usize {
+        t[..t.find(needle).unwrap()].matches('\n').count() + 1
+    }
+
+    #[test]
+    fn deriv_rows() {
+        let d = parse_solver(&with_derivs()).unwrap();
+        let force = ForceRow {
+            cf: [1.0, 0.0, 2.0],
+            cm: [0.0, 1.0, 0.0],
+            cl: 2.0,
+            cd: 1.0,
+            cy: 0.0,
+        };
+        let strip = DerivRow { force, cnc: 2.0 };
+        assert_eq!(d.strip_u, vec![vec![strip; 3]; 6]);
+        assert_eq!(d.strip_d, vec![vec![strip; 3]; 1]);
+        assert_eq!(d.strip_g, vec![vec![strip; 3]; 1]);
+        assert_eq!(d.surface_u, vec![vec![force; 2]; 6]);
+        assert_eq!(d.surface_d, vec![vec![force; 2]; 1]);
+        assert_eq!(d.surface_g, vec![vec![force; 2]; 1]);
+        // Dumps from before T323 have none.
+        assert!(parse_solver(&with_dcp()).unwrap().strip_u.is_empty());
+        let t = with_derivs();
+        let l = |n: &str| line_of(&t, n);
+        let cases: Vec<(String, String)> = vec![
+            (
+                t.replace("FSTRU 2 3", "FSTRU 2 4"),
+                format!("line {}: FSTRU row: number 4, expected 3", l("FSTRU 2 3")),
+            ),
+            (
+                t.replace("FSTRU 3 1", "FSTRU 4 1"),
+                format!("line {}: FSTRU row: unit 4, expected 3", l("FSTRU 3 1")),
+            ),
+            (
+                t.replace("FSTRD 1 1", "FSTRD 2 1"),
+                format!("line {}: FSTRD row: control 2, expected 1", l("FSTRD 1 1")),
+            ),
+            (
+                t.replace("FSURG 1 1", "FSURG 2 1"),
+                format!("line {}: FSURG row: design 2, expected 1", l("FSURG 1 1")),
+            ),
+            (
+                t.replace("FSTRU 1 1", "FSTRD 1 1"),
+                format!("line {}: FSTRD row before every FSTRU row", l("FSTRU 1 1")),
+            ),
+            (
+                t.replace("FSTRG 1 1", "FSURU 1 1"),
+                format!("line {}: FSURU row before every FSTRG row", l("FSTRG 1 1")),
+            ),
+            (
+                t.replace("FSURG 1 2", "FSTRU 1 1"),
+                format!("line {}: FSTRU row: out of place", l("FSURG 1 2")),
+            ),
+            (
+                t.replace("FSURG 1 2", "DCP 1"),
+                format!("line {}: DCP row: after the FSTRU rows", l("FSURG 1 2")),
+            ),
+            (
+                t.replace("DCPG 1 1", "FSTRU 1 1"),
+                format!("line {}: FSTRU row before every DCPG row", l("DCPG 1 1")),
+            ),
+            (
+                {
+                    let i = t.find("FSURG 1 2").unwrap();
+                    t[..i].to_string()
+                },
+                "FSTRU, FSTRD, FSTRG, FSURU, FSURD, FSURG rows: [18, 3, 3, 12, 2, 1], \
+                 expected [18, 3, 3, 12, 2, 2]"
+                    .to_string(),
+            ),
+            (
+                t.replacen(&format!(" {TWO}\nFSTRU 1 2"), "\nFSTRU 1 2", 1),
+                format!("line {}: FSTRU row: too few fields", l("FSTRU 1 1")),
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(err(&text), want, "{text}");
+        }
     }
 
     #[test]

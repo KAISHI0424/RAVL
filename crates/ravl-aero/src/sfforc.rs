@@ -607,3 +607,285 @@ pub fn strips_local(
         .map(|(s, f)| strip_local(s, mesh.surfaces[s.surface].reflected, f, flow, xyzref))
         .collect()
 }
+
+/// One strip's force sensitivity to one variable (a unit component, a
+/// control or a design variable), as SFFORC sums it from `FGAM_U`,
+/// `FGAM_D` or `FGAM_G`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StripDeriv {
+    /// `CFST_*`: the body-axis force.
+    pub cf: Vec3,
+    /// `CMX_*`, `CMY_*`, `CMZ_*`: the moment about the quarter chord.
+    pub cm_c4: Vec3,
+    /// `CMST_*`: the moment about `XYZREF`.
+    pub cm: Vec3,
+    /// `CNC_*`: the spanloading.
+    pub cnc: f64,
+    /// `CLST_*`: stability-axis lift.
+    pub cl: f64,
+    /// `CDST_*`: stability-axis drag.
+    pub cd: f64,
+    /// `CYST_*`: side force.
+    pub cy: f64,
+}
+
+/// A strip's (or surface's, or the totals') sensitivities to every
+/// variable: the six unit components (`_U`), each control (`_D`) and each
+/// design variable (`_G`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Derivs<T> {
+    /// Per unit component.
+    pub u: [T; UNITS],
+    /// Per control variable.
+    pub d: Vec<T>,
+    /// Per design variable.
+    pub g: Vec<T>,
+}
+
+impl<T> Derivs<T> {
+    /// Applies `f` to every variable's entry, unit components first.
+    fn map<S>(&self, mut f: impl FnMut(&T) -> S) -> Derivs<S> {
+        Derivs {
+            u: std::array::from_fn(|n| f(&self.u[n])),
+            d: self.d.iter().map(&mut f).collect(),
+            g: self.g.iter().map(&mut f).collect(),
+        }
+    }
+}
+
+/// One variable's strip sum: `pick` gives each vortex's `FGAM_*`.
+fn strip_deriv(
+    strip: &ravl_geom::mesh::Strip,
+    vortices: &[VortexElement],
+    forces: &[VortexForce],
+    pick: impl Fn(&VortexForce) -> Vec3,
+    xyzref: [f64; 3],
+    (sina, cosa): (f64, f64),
+) -> StripDeriv {
+    let cr = strip.chord;
+    let sr = strip.chord * strip.width;
+    let rc4 = Vec3::new(strip.le.x + 0.25 * cr, strip.le.y, strip.le.z);
+    let (ensy, ensz) = (strip.trefftz_normal_y, strip.trefftz_normal_z);
+    let (mut cfx, mut cfy, mut cfz) = (0.0, 0.0, 0.0);
+    let (mut cmx, mut cmy, mut cmz) = (0.0, 0.0, 0.0);
+    let mut cnc = 0.0;
+    for (v, f) in vortices.iter().zip(forces) {
+        let r = Vec3::new(v.center.x - rc4.x, v.center.y - rc4.y, v.center.z - rc4.z);
+        let fg = pick(f);
+        let dcfx = fg.x / sr;
+        let dcfy = fg.y / sr;
+        let dcfz = fg.z / sr;
+        cfx += dcfx;
+        cfy += dcfy;
+        cfz += dcfz;
+        cmx += (dcfz * r.y - dcfy * r.z) / cr;
+        cmy += (dcfx * r.z - dcfz * r.x) / cr;
+        cmz += (dcfy * r.x - dcfx * r.y) / cr;
+        cnc += cr * (ensy * dcfy + ensz * dcfz);
+    }
+    let r = Vec3::new(rc4.x - xyzref[0], rc4.y - xyzref[1], rc4.z - xyzref[2]);
+    StripDeriv {
+        cf: Vec3::new(cfx, cfy, cfz),
+        cm_c4: Vec3::new(cmx, cmy, cmz),
+        cm: Vec3::new(
+            cmx + (cfz * r.y - cfy * r.z) / cr,
+            cmy + (cfx * r.z - cfz * r.x) / cr,
+            cmz + (cfy * r.x - cfx * r.y) / cr,
+        ),
+        cnc,
+        cl: -cfx * sina + cfz * cosa,
+        cd: cfx * cosa + cfz * sina,
+        cy: cfy,
+    }
+}
+
+/// SFFORC's strip sensitivities (`CFST_U`, `CMST_U`, `CLST_U`, `CDST_U`,
+/// `CYST_U`, `CNC_U` and their `_D`, `_G` versions) of one strip from its
+/// vortices' forces, at angle of attack `alpha`. Trailing-leg forces and
+/// viscous drag are not included.
+///
+/// # Panics
+/// If `vortices` and `forces` differ in length.
+// Ported from AVL 3.52 aero.f: SFFORC (_U, _D, _G strip sums)
+#[must_use]
+pub fn strip_derivs(
+    strip: &ravl_geom::mesh::Strip,
+    vortices: &[VortexElement],
+    forces: &[VortexForce],
+    xyzref: [f64; 3],
+    alpha: f64,
+) -> Derivs<StripDeriv> {
+    assert_eq!(vortices.len(), forces.len(), "one force per vortex");
+    let sc = (alpha.sin(), alpha.cos());
+    let nd = forces.first().map_or(0, |f| f.force_d.len());
+    let ng = forces.first().map_or(0, |f| f.force_g.len());
+    Derivs {
+        u: std::array::from_fn(|n| {
+            strip_deriv(strip, vortices, forces, |f| f.force_u[n], xyzref, sc)
+        }),
+        d: (0..nd)
+            .map(|n| strip_deriv(strip, vortices, forces, |f| f.force_d[n], xyzref, sc))
+            .collect(),
+        g: (0..ng)
+            .map(|n| strip_deriv(strip, vortices, forces, |f| f.force_g[n], xyzref, sc))
+            .collect(),
+    }
+}
+
+/// [`strip_derivs`] for every strip of `mesh`.
+///
+/// # Panics
+/// If `forces` does not hold one entry per vortex.
+#[must_use]
+pub fn strips_derivs(
+    mesh: &Mesh,
+    forces: &[VortexForce],
+    xyzref: [f64; 3],
+    alpha: f64,
+) -> Vec<Derivs<StripDeriv>> {
+    assert_eq!(forces.len(), mesh.vortices.len(), "one force per vortex");
+    mesh.strips
+        .iter()
+        .map(|s| {
+            let k = s.first_vortex..s.first_vortex + s.n_vortices;
+            strip_derivs(s, &mesh.vortices[k.clone()], &forces[k], xyzref, alpha)
+        })
+        .collect()
+}
+
+/// One surface's (or the totals') sensitivity to one variable, referred
+/// to `SREF`, `CREF`, `BREF`: `CFS_*`, `CMS_*`, `CLS_*`, `CDS_*`, `CYS_*`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LoadsDeriv {
+    /// `CFS_*`.
+    pub cf: Vec3,
+    /// `CMS_*`.
+    pub cm: Vec3,
+    /// `CLS_*`.
+    pub cl: f64,
+    /// `CDS_*`.
+    pub cd: f64,
+    /// `CYS_*`.
+    pub cy: f64,
+}
+
+impl LoadsDeriv {
+    /// All zero.
+    pub const ZERO: LoadsDeriv = LoadsDeriv {
+        cf: Vec3::ZERO,
+        cm: Vec3::ZERO,
+        cl: 0.0,
+        cd: 0.0,
+        cy: 0.0,
+    };
+}
+
+/// Sums one surface's strip sensitivities as [`surface_loads`] sums the
+/// values.
+///
+/// # Panics
+/// If `strips` and `derivs` differ in length, or the strips' variable
+/// counts differ.
+// Ported from AVL 3.52 aero.f: SFFORC (surface _U, _D, _G sums)
+#[must_use]
+pub fn surface_derivs(
+    strips: &[ravl_geom::mesh::Strip],
+    derivs: &[Derivs<StripDeriv>],
+    refs: References,
+) -> Derivs<LoadsDeriv> {
+    assert_eq!(
+        strips.len(),
+        derivs.len(),
+        "one strip sensitivity per strip"
+    );
+    let (sref, cref, bref) = (refs.sref, refs.cref, refs.bref);
+    let mut out = match derivs.first() {
+        Some(d) => d.map(|_| LoadsDeriv::ZERO),
+        None => Derivs {
+            u: [LoadsDeriv::ZERO; UNITS],
+            d: Vec::new(),
+            g: Vec::new(),
+        },
+    };
+    for (s, d) in strips.iter().zip(derivs) {
+        assert_eq!((d.d.len(), d.g.len()), (out.d.len(), out.g.len()));
+        let sr = s.chord * s.width;
+        let cr = s.chord;
+        let all = out.u.iter_mut().chain(&mut out.d).chain(&mut out.g);
+        for (l, x) in all.zip(d.u.iter().chain(&d.d).chain(&d.g)) {
+            l.cd += x.cd * sr / sref;
+            l.cy += x.cy * sr / sref;
+            l.cl += x.cl * sr / sref;
+            l.cf.x += x.cf.x * sr / sref;
+            l.cf.y += x.cf.y * sr / sref;
+            l.cf.z += x.cf.z * sr / sref;
+            l.cm.x += x.cm.x * (sr / sref) * (cr / bref);
+            l.cm.y += x.cm.y * (sr / sref) * (cr / cref);
+            l.cm.z += x.cm.z * (sr / sref) * (cr / bref);
+        }
+    }
+    out
+}
+
+/// [`surface_derivs`] for every surface of `mesh` (images included).
+///
+/// # Panics
+/// If `derivs` does not hold one entry per strip.
+#[must_use]
+pub fn surfaces_derivs(
+    mesh: &Mesh,
+    derivs: &[Derivs<StripDeriv>],
+    refs: References,
+) -> Vec<Derivs<LoadsDeriv>> {
+    assert_eq!(
+        derivs.len(),
+        mesh.strips.len(),
+        "one strip sensitivity per strip"
+    );
+    mesh.surfaces
+        .iter()
+        .map(|sf| {
+            let k = sf.first_strip..sf.first_strip + sf.n_span;
+            surface_derivs(&mesh.strips[k.clone()], &derivs[k], refs)
+        })
+        .collect()
+}
+
+/// SFFORC's sensitivity totals (`CFTOT_U`, ..., `CLTOT_G`) over the
+/// surfaces that count in the total loads (`LFLOAD`), in surface order.
+///
+/// # Panics
+/// If `surfaces` does not hold one entry per surface of `mesh`, or their
+/// variable counts differ.
+// Ported from AVL 3.52 aero.f: SFFORC (IF(LFLOAD(IS)) _U, _D, _G totals)
+#[must_use]
+pub fn derivs_totals(mesh: &Mesh, surfaces: &[Derivs<LoadsDeriv>]) -> Derivs<LoadsDeriv> {
+    assert_eq!(surfaces.len(), mesh.surfaces.len(), "one entry per surface");
+    let mut t = match surfaces.first() {
+        Some(d) => d.map(|_| LoadsDeriv::ZERO),
+        None => Derivs {
+            u: [LoadsDeriv::ZERO; UNITS],
+            d: Vec::new(),
+            g: Vec::new(),
+        },
+    };
+    for (sf, s) in mesh.surfaces.iter().zip(surfaces) {
+        if !sf.in_total_loads {
+            continue;
+        }
+        assert_eq!((s.d.len(), s.g.len()), (t.d.len(), t.g.len()));
+        let all = t.u.iter_mut().chain(&mut t.d).chain(&mut t.g);
+        for (a, x) in all.zip(s.u.iter().chain(&s.d).chain(&s.g)) {
+            a.cd += x.cd;
+            a.cy += x.cy;
+            a.cl += x.cl;
+            a.cf.x += x.cf.x;
+            a.cf.y += x.cf.y;
+            a.cf.z += x.cf.z;
+            a.cm.x += x.cm.x;
+            a.cm.y += x.cm.y;
+            a.cm.z += x.cm.z;
+        }
+    }
+    t
+}

@@ -1,0 +1,16 @@
+zero gain
+0.0
+0 0 0.0
+10.0 1.0 10.0
+0.0 0.0 0.0
+SURFACE
+Wing
+6 1.0 4 1.0
+SECTION
+0 0 0 1 0
+CONTROL
+flap 0 0.7 0 0 0 1
+SECTION
+0 2 0 1 0
+CONTROL
+flap 0 0.7 0 0 0 1

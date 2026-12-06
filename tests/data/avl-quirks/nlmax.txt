@@ -1,0 +1,15 @@
+# AVL 3.52 'LOAD <name>.avl', then OPER, X, in nlmax/ (T250): each overflow line AVL printed, verbatim after '<name> say ', then '<name> bodies N' as AVL printed it after LOAD (none when AVL stopped) and '<name> CLtot X' from the run.
+n01_five_100 bodies 5
+n01_five_100 CLtot -0.02319
+n02_four_100_then_101 say *** MAKEBODY: Array overflow. Increase NLMAX to         501
+n03_images_fit_500 bodies 5
+n03_images_fit_500 CLtot -0.02306
+n04_images_then_501 say *** MAKEBODY: Array overflow. Increase NLMAX to         501
+n05_stray_node_501 bodies 6
+n05_stray_node_501 CLtot 0.06111
+n06_image_check_stop say *** MAKEBODY: Array overflow. Increase NLMAX to         520
+n07_klmax_capped_501 say * MAKEBODY: Array overflow.  Increase KLMAX to         150
+n07_klmax_capped_501 say *** MAKEBODY: Array overflow. Increase NLMAX to         501
+n08_after_stray_node say *** MAKEBODY: Array overflow. Increase NLMAX to         511
+n09_image_fits bodies 6
+n09_image_fits CLtot -0.02319

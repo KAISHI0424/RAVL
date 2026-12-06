@@ -1,0 +1,21 @@
+Test
+0.0
+0 0 0.0
+1.0 1.0 1.0
+0.0 0.0 0.0
+SURFACE
+Wing
+8 1.0 8 1.0
+SECTION
+0 0 0 1 0
+AFILE
+a03_airfoil_ascii.dat
+SECTION
+0 1 0 1 0
+AFILE
+a03_airfoil_ascii.dat
+BODY
+Fuse
+10 1.0
+BFILE
+a04_body_ascii.dat

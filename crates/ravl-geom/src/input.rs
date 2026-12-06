@@ -358,6 +358,25 @@ pub fn control_numbers(file: &ravl_io::avl::AvlFile) -> Vec<Vec<Vec<usize>>> {
     out
 }
 
+/// AVL's `NCONTROL` when MAKESURF and SDUPL build each surface: the control
+/// variables declared up to and including that surface (MAKESURF runs when
+/// the next `SURFACE` or `BODY` keyword, or the end of the file, closes
+/// it). The two routines set the control data of those variables only;
+/// later ones keep the zeros AVL's arrays start with.
+// Ported from AVL 3.52 amake.f: MAKESURF (DO N = 1, NCONTROL: the count so far)
+pub fn control_counts(file: &ravl_io::avl::AvlFile) -> Vec<usize> {
+    let mut n = 0;
+    control_numbers(file)
+        .iter()
+        .map(|surface| {
+            for k in surface.iter().flatten() {
+                n = n.max(k + 1);
+            }
+            n
+        })
+        .collect()
+}
+
 /// Most control variables AVL's arrays hold (`NDMAX` in `ADIMEN.INC`).
 pub const NDMAX: usize = 30;
 

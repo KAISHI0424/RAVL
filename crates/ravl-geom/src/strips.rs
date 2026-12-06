@@ -463,8 +463,12 @@ pub struct StripControls {
 /// The control data of every strip of `surface`, in the order of
 /// [`surface_strips`]. `numbers` gives, per section, each `CONTROL` line's
 /// control-variable number (AVL's `ICONTD`, from
-/// [`crate::input::control_numbers`]); `n_controls` is the file's number of
-/// control variables.
+/// [`crate::input::control_numbers`]); `n_controls` is AVL's `NCONTROL`
+/// when it builds the surface, the variables declared so far
+/// ([`crate::input::control_counts`]). AVL sets no data for later variables
+/// on this surface: they keep its arrays' starting zeros (all `+0.0`, also
+/// on the image, unlike an undeclared-here variable's, whose image hinge y
+/// and deflections are `-0.0`).
 ///
 /// As in AVL, a variable acts on an interval only when both of its sections
 /// have a line for it, and the last such line of a section counts. AVL keeps
@@ -585,4 +589,49 @@ pub fn surface_controls(
         }
     }
     Ok(out)
+}
+
+/// The control data of a surface's `YDUPLICATE` image in the plane
+/// `y = y_dup` (as written), in the order of `controls` (the image strips of
+/// [`image_strips`] in the same order). Each variable's hinge axis is
+/// mirrored (its y component changes sign), its hinge point mirrored, its
+/// `SgnDup` kept, and each element's deflection factor becomes
+/// `-DCONTROL * SgnDup` (so an aileron with `SgnDup -1` deflects the same way
+/// on both sides about the mirrored axis, and a flap with `SgnDup 1` the
+/// opposite way, which is the same physical deflection).
+///
+/// `gain`, `x_le` and `x_te` are not stored by AVL (they are MAKESURF's
+/// working values): here the image keeps the moving part's limits and takes
+/// the gain `-gain * SgnDup`, so that each deflection factor is still the
+/// gain times the element's fraction on the moving part.
+// Ported from AVL 3.52 amake.f: SDUPL (lines 814-824: VREFL, VHINGE, PHINGE; lines 862-866: DCONTROL)
+pub fn image_controls(controls: &[StripControls], y_dup: f64) -> Vec<StripControls> {
+    use crate::vec::{mirror_y, mirror_y_dir};
+    controls
+        .iter()
+        .map(|sc| StripControls {
+            controls: sc
+                .controls
+                .iter()
+                .map(|c| StripControl {
+                    gain: -c.gain * c.reflect,
+                    x_le: c.x_le,
+                    x_te: c.x_te,
+                    hinge: mirror_y_dir(c.hinge),
+                    hinge_point: mirror_y(c.hinge_point, y_dup),
+                    reflect: c.reflect,
+                })
+                .collect(),
+            deflection: sc
+                .deflection
+                .iter()
+                .map(|d| {
+                    d.iter()
+                        .zip(&sc.controls)
+                        .map(|(x, c)| -x * c.reflect)
+                        .collect()
+                })
+                .collect(),
+        })
+        .collect()
 }

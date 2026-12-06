@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T253 image controls, T254 load summary (S)
+1. T254 load summary (S)
 2. T260 image names, T255 per-section declarations, T259 empty bodies, T258 limits page (S)
 3. T180, T181 `.run` reader (S; T181 also needs T057), then T182
 4. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
@@ -173,7 +173,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T040 | [auto] | M | Y-duplicate mirroring with control sign handling (SDUPL) | T245, T246, T066 | Matches AVL for a mirrored sample | split (into T251–T253) |
 | T251 | [auto] | S | SDUPL image strips, part 1: each `YDUPLICATE` image strip from its surface's (edges 1 and 2 swapped, `-Y + 2*YDUPL`, `TANLE` negated (AVL never sets the image `TANTE`, which stays 0), `AINC1`/`AINC2` swapped, `CLCD` and `LVISCSTRP` copied), as `ravl_geom::strips::image_strips` | T221, T243 | The `strips_input` and `strip_polar` probes already print AVL's 84 image surfaces: every image strip matches bit for bit on Linux (1e-10 elsewhere); proptest: imaging twice gives the strips back | done (2026-12-06, `task/T251-image-strips`; image_strips bit for bit on AVL's 84 image surfaces (probe strips_input), TANTE 0 as AVL leaves it; proptest: imaging twice gives the strips back) |
 | T252 | [auto] | S | SDUPL image vortices, part 2: the image's vortices (`RV1`/`RV2` swapped and mirrored, `RV`, `RC` mirrored, `DXV`, `CHORDV`, `SLOPEC`, `SLOPEV` copied; AVL leaves `RS` unset) | T244, T245, T251 | The T244 probe's image vortices match bit for bit on Linux on every sample with `YDUPLICATE` | done (2026-12-06, `task/T252-image-vortices`; every printed image vortex bit-identical on Linux (probe vortex_input); AVL leaves image RS at 0) |
-| T253 | [auto] | S | SDUPL image controls, part 3: `VHINGE` and `PHINGE` mirrored, `DCONTROL` times the control's `SgnDup`, `VREFL` copied | T246, T251 | The T246 probe's image strips match bit for bit on Linux on every sample with controls and `YDUPLICATE` (`b737`, `plane`, `supra`), including a `SgnDup -1` aileron | todo |
+| T253 | [auto] | S | SDUPL image controls, part 3: `VHINGE` and `PHINGE` mirrored, `DCONTROL` times the control's `SgnDup`, `VREFL` copied | T246, T251 | The T246 probe's image strips match bit for bit on Linux on every sample with controls and `YDUPLICATE` (`b737`, `plane`, `supra`), including a `SgnDup -1` aileron | done (2026-12-06, `task/T253-image-controls`; every printed image strip's VHINGE, PHINGE, VREFL and DCONTROL bit-identical on Linux (probe control_input), incl. variables declared after the surface) |
 | T041 | [auto] | M | Normal vectors with camber slope and incidence (ENCALC) | T245, T066 | Matches AVL to 1e-10 | todo |
 | T042 | [auto] | M | Control-surface hinge vectors and normal derivatives | T041, T021, T066 | Matches AVL for `b737` | todo |
 | T043 | [auto] | M | Body line discretization and mirroring (MAKEBODY, BDUPL) | T025, T037, T066 | Matches AVL for `bd.avl` | split (into T205–T207) |

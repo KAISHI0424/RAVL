@@ -19,8 +19,8 @@
 
 use std::collections::BTreeMap;
 
-use ravl_geom::input::control_numbers;
-use ravl_geom::strips::surface_controls;
+use ravl_geom::input::{control_counts, control_numbers};
+use ravl_geom::strips::{StripControl, StripControls, image_controls, surface_controls};
 use ravl_io::avl::parse_avl_in;
 use ravl_testdata::{probe_text, workspace_root};
 
@@ -134,6 +134,18 @@ fn dir_of(label: &str) -> std::path::PathBuf {
     }
 }
 
+/// AVL's arrays start at zero: the data of variables declared after a
+/// surface was built stays `+0.0`.
+fn pad(mut sc: Vec<StripControls>, n: usize) -> Vec<StripControls> {
+    for c in &mut sc {
+        c.controls.resize(n, StripControl::NONE);
+        for d in &mut c.deflection {
+            d.resize(n, 0.0);
+        }
+    }
+    sc
+}
+
 #[derive(Default, Debug)]
 struct Seen {
     hinges: usize,
@@ -144,6 +156,7 @@ struct Seen {
     partial: usize,
     nan: usize,
     negative_refl: usize,
+    later: usize,
 }
 
 fn compare(runs: &[FileRun]) -> Seen {
@@ -158,10 +171,18 @@ fn compare(runs: &[FileRun]) -> Seen {
         assert_eq!(file.control_names(), r.names, "{}", r.name);
         assert_eq!(r.names.len(), r.ncontrol, "{}", r.name);
         let numbers = control_numbers(&file);
+        let counts = control_counts(&file);
         assert_eq!(numbers.len(), file.surfaces.len());
+        assert_eq!(
+            counts.last().copied().unwrap_or(0),
+            r.ncontrol,
+            "{}",
+            r.name
+        );
         let real: Vec<&Surf> = r.surfs.iter().filter(|s| s.imags == 1).collect();
         assert_eq!(real.len(), file.surfaces.len(), "{}", r.name);
-        for ((avl, s), nums) in real.iter().zip(&file.surfaces).zip(&numbers) {
+        for (((avl, s), nums), &count) in real.iter().zip(&file.surfaces).zip(&numbers).zip(&counts)
+        {
             let what = format!("{} surface {}", r.name, s.name);
             assert_eq!(avl.name, s.name.trim_end(), "{what}");
             for (sec, n) in s.sections.iter().zip(nums) {
@@ -172,7 +193,10 @@ fn compare(runs: &[FileRun]) -> Seen {
                     assert!(full || r.names[k] == c.name, "{what}: {}", c.name);
                 }
             }
-            let got = surface_controls(s, nums, r.ncontrol).unwrap();
+            let got = surface_controls(s, nums, count).unwrap();
+            assert!(got.iter().all(|c| c.controls.len() == count), "{what}");
+            seen.later += usize::from(count < r.ncontrol);
+            let got = pad(got, r.ncontrol);
             assert_eq!(got.len(), avl.nj, "{what}");
             let size = r
                 .hinges
@@ -280,6 +304,116 @@ fn every_sample_control_matches_avl() {
     assert!(seen.given_axis > 10, "{seen:?}");
     assert!(seen.negative_refl > 10, "{seen:?}");
     assert!(seen.nan > 0, "{seen:?}");
+    // Surfaces built before some control variable was declared.
+    assert!(seen.later > 10, "{seen:?}");
+}
+
+/// T253: every `YDUPLICATE` image strip's control data AVL prints (the
+/// image built by SDUPL right after its surface) equals `image_controls` of
+/// RAVL's data for that surface: `VHINGE` and `PHINGE` mirrored, `VREFL`
+/// kept and `DCONTROL` times `-SgnDup`; bit for bit on Linux.
+#[test]
+fn every_image_control_matches_avl() {
+    let (_, runs) = runs();
+    let (mut images, mut hinges, mut dcontrol, mut aileron, mut flap, mut later) =
+        (0, 0, 0, 0, 0, 0);
+    for r in &runs {
+        let dir = dir_of(&r.label);
+        let src = std::fs::read_to_string(dir.join(&r.name))
+            .unwrap()
+            .replace("\r\n", "\n");
+        let file = parse_avl_in(&src, &dir).unwrap();
+        let numbers = control_numbers(&file);
+        let counts = control_counts(&file);
+        let mut real = file.surfaces.iter().zip(&numbers).zip(&counts);
+        let mut last = None;
+        for avl in &r.surfs {
+            if avl.imags == 1 {
+                let ((s, nums), &count) = real.next().unwrap();
+                last = Some((
+                    surface_controls(s, nums, count).unwrap(),
+                    s.y_duplicate,
+                    count,
+                ));
+                continue;
+            }
+            assert_eq!(avl.imags, -1);
+            let what = format!("{} image {}", r.name, avl.name);
+            let (sc, ydup, count) = last.take().expect("an image follows its surface");
+            let got = image_controls(&sc, ydup.expect("the surface has YDUPLICATE"));
+            later += usize::from(count < r.ncontrol);
+            let got = pad(got, r.ncontrol);
+            assert_eq!(got.len(), avl.nj, "{what}");
+            for (k, g) in got.iter().enumerate() {
+                let j = avl.jfrst + k;
+                let Some(&(ijfrst, nvstrp)) = r.strips.get(&j) else {
+                    continue;
+                };
+                assert_eq!(ijfrst, avl.ifrst + k * avl.nk, "{what}: strip {j}");
+                for (n, c) in g.controls.iter().enumerate() {
+                    let w = r.hinges[&(j, n + 1)];
+                    let v = [
+                        c.hinge.x,
+                        c.hinge.y,
+                        c.hinge.z,
+                        c.hinge_point.x,
+                        c.hinge_point.y,
+                        c.hinge_point.z,
+                        c.reflect,
+                    ];
+                    for (m, (a, b)) in v.iter().zip(&w).enumerate() {
+                        assert!(
+                            same(*a, *b, 1e-10 * (1.0 + b.abs())),
+                            "{what}: strip {j} control {} {} {a:e} vs AVL {b:e}",
+                            n + 1,
+                            NAMES[m]
+                        );
+                    }
+                    hinges += 1;
+                    aileron += usize::from(c.reflect < 0.0 && c.gain != 0.0);
+                    flap += usize::from(c.reflect > 0.0 && c.gain != 0.0);
+                }
+                assert_eq!(g.deflection.len(), nvstrp, "{what}: strip {j}");
+                for (iv, d) in g.deflection.iter().enumerate() {
+                    let w = &r.dcontrol[&(ijfrst + iv)];
+                    for (n, (a, b)) in d.iter().zip(w).enumerate() {
+                        assert!(
+                            same(*a, *b, 1e-12 * (1.0 + b.abs())),
+                            "{what}: strip {j} vortex {} control {} DCONTROL {a:e} vs AVL {b:e}",
+                            iv + 1,
+                            n + 1
+                        );
+                        // The gain times the fraction still gives it.
+                        if b.is_finite() && g.controls[n].gain != 0.0 {
+                            assert!(*a / g.controls[n].gain >= -1e-15, "{what}");
+                        }
+                        dcontrol += 1;
+                    }
+                }
+            }
+            images += 1;
+        }
+    }
+    let (printed_h, printed_d): (usize, usize) = runs
+        .iter()
+        .map(|r| {
+            let (mut h, mut d) = (0, 0);
+            for s in r.surfs.iter().filter(|s| s.imags == -1) {
+                for (_, &(_, nv)) in r.strips.range(s.jfrst..s.jfrst + s.nj) {
+                    h += r.ncontrol;
+                    d += nv * r.ncontrol;
+                }
+            }
+            (h, d)
+        })
+        .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+    assert_eq!((hinges, dcontrol), (printed_h, printed_d));
+    assert!(images > 30, "{images}");
+    // Image strips under an aileron (SgnDup -1) and under a flap (SgnDup 1).
+    assert!(aileron > 50, "{aileron}");
+    assert!(flap > 50, "{flap}");
+    // Images of surfaces built before a control was declared: +0.0 there.
+    assert!(later > 5, "{later}");
 }
 
 mod props {

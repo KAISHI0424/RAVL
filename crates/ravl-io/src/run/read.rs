@@ -20,7 +20,7 @@
 //! run-case index, makes AVL stop with a Fortran runtime error ("End of
 //! file"); RAVL reports [`RunGetError::AvlCrash`] instead.
 
-use super::lines::{NRMAX, RunLine, RunLines, out_of_range_message};
+use super::lines::{LINE_LEN, NRMAX, RunLine, RunLines, out_of_range_message};
 use super::names::RunNames;
 use super::tables::{ICTOT, IPTOT, IVTOT, Slot};
 use crate::userio::{ReadError, read_reals};
@@ -116,11 +116,75 @@ pub fn read_error_message(file_name: &str, line: usize, text: &str) -> String {
     format!("\n Run case file  {file_name}  read error on line{line:>4}:{text}")
 }
 
+/// A line that `RUNGET` skips, or reads only in part, with its line number
+/// (task T621). AVL prints some of these without a line number
+/// ([`RunGetReport::messages`]) and skips the others silently; the values
+/// read are AVL's either way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunWarning {
+    /// The line, from 1.
+    pub line: usize,
+    /// What happened to it ([`RunWarning::text`] gives the full message).
+    pub kind: RunWarningKind,
+}
+
+/// Why a line gets a [`RunWarning`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunWarningKind {
+    /// An unknown variable, constraint or parameter name: AVL's own message
+    /// (`Ignoring unrecognized ...`), without its leading blank.
+    Unrecognized(String),
+    /// A run-case index outside `1..=NRMAX`: AVL prints its NRMAX message
+    /// and ignores the lines up to the next header.
+    OutOfRange(i64),
+    /// A value line (one with `=`) before the first valid run-case header:
+    /// AVL ignores it without a message.
+    BeforeFirstCase,
+    /// A value line after a header whose index is outside `1..=NRMAX`
+    /// (the index): AVL ignores it without a message.
+    AfterOutOfRange(i64),
+    /// Text past column 80: AVL reads only `LINE`'s 80 columns and drops
+    /// the rest without a message.
+    PastColumn80,
+}
+
+impl RunWarning {
+    /// The message RAVL prints: `line N: ...`.
+    pub fn text(&self) -> String {
+        let what = match &self.kind {
+            RunWarningKind::Unrecognized(m) => m.clone(),
+            RunWarningKind::OutOfRange(i) => format!(
+                "run case index {i} is outside 1..{NRMAX}; the lines up to the next run case are ignored"
+            ),
+            RunWarningKind::BeforeFirstCase => {
+                "value line before the first run case header is ignored".to_string()
+            }
+            RunWarningKind::AfterOutOfRange(i) => {
+                format!("value line in run case {i} (outside 1..{NRMAX}) is ignored")
+            }
+            RunWarningKind::PastColumn80 => {
+                "text past column 80 is ignored (AVL reads 80 columns)".to_string()
+            }
+        };
+        format!("line {}: {what}", self.line)
+    }
+}
+
+impl std::fmt::Display for RunWarning {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text())
+    }
+}
+
 /// What `RUNGET` printed and how it ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunGetReport {
     /// The messages, in order: unknown names and run cases out of range.
     pub messages: Vec<String>,
+    /// RAVL's warnings with line numbers, in line order (T621): one for
+    /// each of [`RunGetReport::messages`], plus the lines AVL skips or cuts
+    /// silently. Lines after an error are not read and get none.
+    pub warnings: Vec<RunWarning>,
     /// `Some` when the file ended early.
     pub error: Option<RunGetError>,
     /// Whether the file's text was read as Latin-1 ([`crate::text::decode`]):
@@ -170,7 +234,10 @@ fn read_lines(
     tables: &mut RunTables,
 ) -> RunGetReport {
     let mut messages = Vec::new();
+    let mut warnings = Vec::new();
     let mut state = RunLines::new();
+    // The last out-of-range index while no valid case is open.
+    let mut out_of_range: Option<i64> = None;
     // RUNGET's locals CONV and PARV (undefined in AVL before the first read).
     let (mut conv, mut parv) = (0.0, 0.0);
     for (k, line) in byte_lines(bytes).enumerate() {
@@ -183,14 +250,44 @@ fn read_lines(
                 text: stripped_line(line, latin1),
             },
         };
+        let mut warn = |kind| {
+            warnings.push(RunWarning { line: number, kind });
+        };
+        if line.len() > LINE_LEN && line[LINE_LEN..].iter().any(|&b| b != b' ' && b != b'\t') {
+            warn(RunWarningKind::PastColumn80);
+        }
+        let has_equals = line[..line.len().min(LINE_LEN)].contains(&b'=');
+        let mut unrecognized = |m: String, messages: &mut Vec<String>| {
+            warnings.push(RunWarning {
+                line: number,
+                kind: RunWarningKind::Unrecognized(m.trim_start_matches(' ').to_string()),
+            });
+            messages.push(m);
+        };
         let error = match state.next_line_bytes(line, latin1) {
             RunLine::Case { index, title } => {
+                out_of_range = None;
                 tables.nrun = tables.nrun.max(index);
                 tables.titles[index - 1] = Some(title);
                 None
             }
             RunLine::OutOfRange { index } => {
+                out_of_range = Some(index);
+                warnings.push(RunWarning {
+                    line: number,
+                    kind: RunWarningKind::OutOfRange(index),
+                });
                 messages.push(out_of_range_message(index));
+                None
+            }
+            RunLine::Ignored if has_equals => {
+                warnings.push(RunWarning {
+                    line: number,
+                    kind: match out_of_range {
+                        Some(i) => RunWarningKind::AfterOutOfRange(i),
+                        None => RunWarningKind::BeforeFirstCase,
+                    },
+                });
                 None
             }
             RunLine::ReadError => Some(RunGetError::ReadError {
@@ -205,7 +302,7 @@ fn read_lines(
                 value,
             } => match names.constraint_line(&variable, &constraint) {
                 Err(w) => {
-                    messages.push(w);
+                    unrecognized(w, &mut messages);
                     None
                 }
                 Ok((var, con)) => match read_reals(&value, 1) {
@@ -230,7 +327,7 @@ fn read_lines(
             },
             RunLine::Parameter { name, value } => match names.parameter(&name) {
                 Err(w) => {
-                    messages.push(w);
+                    unrecognized(w, &mut messages);
                     None
                 }
                 Ok(p) => match read_reals(&value, 1) {
@@ -251,6 +348,7 @@ fn read_lines(
             }
             return RunGetReport {
                 messages,
+                warnings,
                 error: Some(error),
                 latin1,
             };
@@ -258,6 +356,7 @@ fn read_lines(
     }
     RunGetReport {
         messages,
+        warnings,
         error: None,
         latin1,
     }

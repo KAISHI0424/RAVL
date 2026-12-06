@@ -115,6 +115,9 @@ pub struct Surface {
 /// A `SECTION` of a surface: a chord line at one spanwise station.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Section {
+    /// File line of `Xle Yle Zle Chord Ainc [Nspan Sspace]` (1-based; 0 for a
+    /// section not read from a file).
+    pub line: usize,
     /// Leading-edge point `Xle Yle Zle`.
     pub xle: [f64; 3],
     /// `Chord` length.
@@ -254,15 +257,21 @@ impl AirfoilSpec {
     /// The x/c range AVL uses: the written range clamped to 0..1, or the whole airfoil.
     // Ported from AVL 3.52 ainput.f: INPUT (XFMIN = MAX(0,..), XFMAX = MIN(1,..))
     pub fn x_range_used(&self) -> [f64; 2] {
-        match self.x_range {
-            Some([a, b]) => [a.max(0.0), b.min(1.0)],
-            None => [0.0, 1.0],
-        }
+        range_used(self.x_range)
     }
 
     /// `false` when only part of the airfoil is used ([`range_is_full`]).
     pub fn full_range(&self) -> bool {
         range_is_full(self.x_range)
+    }
+}
+
+/// A written `X1 X2` range clamped to 0..1, or the whole airfoil
+/// ([`AirfoilSpec::x_range_used`]).
+pub(crate) fn range_used(x_range: Option<[f64; 2]>) -> [f64; 2] {
+    match x_range {
+        Some([a, b]) => [a.max(0.0), b.min(1.0)],
+        None => [0.0, 1.0],
     }
 }
 
@@ -416,6 +425,7 @@ mod tests {
     #[test]
     fn claf_outside_range_means_one() {
         let mut s = Section {
+            line: 0,
             xle: [0.0; 3],
             chord: 1.0,
             ainc_deg: 0.0,

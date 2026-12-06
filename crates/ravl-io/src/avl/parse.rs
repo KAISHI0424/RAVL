@@ -52,8 +52,16 @@ impl<'a> Lines<'a> {
 
 /// Read the header lines (title through the optional `CDp` line).
 // Ported from AVL 3.52 ainput.f: INPUT (header part)
-pub(crate) fn header(lines: &mut Lines<'_>) -> Result<Header, LexError> {
-    let title = fortran_name(lines.next_or("the configuration title")?.text);
+pub(crate) fn header(
+    lines: &mut Lines<'_>,
+    warnings: &mut Vec<Warning>,
+) -> Result<Header, LexError> {
+    let title = fortran_name(
+        &lines.next_or("the configuration title")?,
+        TITLE_LENGTH,
+        "the title",
+        warnings,
+    );
     let mach = lines.next_or("the Mach number")?.read(&[Item::Real])?[0];
 
     let sym =
@@ -165,10 +173,10 @@ fn check_body_duplicate(bodies: &[Body], active: Active, line: usize) -> Result<
 // Ported from AVL 3.52 ainput.f: INPUT (keyword loop)
 pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
     let mut lines = Lines::new(src);
-    let mut header = header(&mut lines)?;
+    let mut warnings = Vec::new();
+    let mut header = header(&mut lines, &mut warnings)?;
     let mut surfaces: Vec<Surface> = Vec::new();
     let mut bodies: Vec<Body> = Vec::new();
-    let mut warnings = Vec::new();
     let mut active = Active::None;
 
     while let Some(line) = lines.peek() {
@@ -198,7 +206,12 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                 });
             }
             "SURF" => {
-                let name = fortran_name(lines.next_or("the surface name")?.text);
+                let name = fortran_name(
+                    &lines.next_or("the surface name")?,
+                    NAME_LENGTH,
+                    "the surface name",
+                    &mut warnings,
+                );
                 let p = lines.next_or("Nchordwise Cspace [Nspanwise Sspace]")?;
                 let r = p.getflt(4)?;
                 if r.len() < 2 {
@@ -213,7 +226,12 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
             }
             "BODY" => {
                 check_body_duplicate(&bodies, active, line.number)?;
-                let name = fortran_name(lines.next_or("the body name")?.text);
+                let name = fortran_name(
+                    &lines.next_or("the body name")?,
+                    NAME_LENGTH,
+                    "the body name",
+                    &mut warnings,
+                );
                 let p = lines
                     .next_or("Nbody Bspace")?
                     .read(&[Item::Integer, Item::Real])?;
@@ -344,7 +362,7 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                     continue;
                 };
                 let v = lines.next_or("name gain Xhinge XYZhvec SgnDup")?;
-                let (name, r) = name_and_numbers(&v, 6)?;
+                let (name, r) = name_and_numbers(&v, 6, "the control name", &mut warnings)?;
                 sec.controls.push(Control {
                     name,
                     gain: r.first().copied().unwrap_or(1.0),
@@ -363,7 +381,7 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                     continue;
                 };
                 let v = lines.next_or("name weight")?;
-                let (name, r) = name_and_numbers(&v, 1)?;
+                let (name, r) = name_and_numbers(&v, 1, "the design variable name", &mut warnings)?;
                 sec.designs.push(Design {
                     name,
                     weight: r.first().copied().unwrap_or(1.0),
@@ -493,10 +511,41 @@ fn airfoil_range(line: &Line<'_>) -> Option<[f64; 2]> {
     }
 }
 
-/// A title or name line, `LINE(1:NLINE)` stored in a blank-padded Fortran
-/// `CHARACTER` variable: blanks left before an inline `!` don't show.
-fn fortran_name(text: &str) -> String {
-    text.trim_end_matches(' ').to_string()
+/// Length of AVL's configuration title (`TITLE`, `CHARACTER*80`).
+pub const TITLE_LENGTH: usize = 80;
+
+/// Length of AVL's surface and body names (`STITLE`, `BTITLE`, `CHARACTER*40`).
+pub const NAME_LENGTH: usize = 40;
+
+/// Length of AVL's control and design variable names (`DNAME`, `GNAME`,
+/// `CHARACTER*16`).
+pub const VARIABLE_NAME_LENGTH: usize = 16;
+
+/// `text` stored in a blank-padded Fortran `CHARACTER*len` variable, as AVL
+/// stores a title or name: only the first `len` characters are kept, and
+/// trailing blanks don't show. Warns (naming `what`) when text is lost.
+fn keep_fortran(
+    text: &str,
+    len: usize,
+    what: &str,
+    line: usize,
+    warnings: &mut Vec<Warning>,
+) -> String {
+    let cut = text.char_indices().nth(len).map_or(text.len(), |(b, _)| b);
+    let kept = text[..cut].trim_end_matches(' ');
+    if !text[cut..].trim_matches(' ').is_empty() {
+        warnings.push(Warning {
+            line,
+            message: format!("{what} is longer than {len} characters; AVL keeps only '{kept}'"),
+        });
+    }
+    kept.to_string()
+}
+
+/// A title or name line: AVL's `LINE(1:NLINE)` stored in a `CHARACTER*len`
+/// variable ([`keep_fortran`]).
+fn fortran_name(line: &Line<'_>, len: usize, what: &str, warnings: &mut Vec<Warning>) -> String {
+    keep_fortran(line.text, len, what, line.number, warnings)
 }
 
 /// A file name, optionally in double quotes (so it may contain blanks).
@@ -514,14 +563,28 @@ fn file_name(text: &str) -> Option<String> {
 
 /// A `CONTROL`/`DESIGN` line: the name up to the first blank, then up to `max` numbers.
 // Ported from AVL 3.52 ainput.f: INPUT (NNAME = INDEX(LINE,' ') - 1; GETFLT)
-fn name_and_numbers(line: &Line<'_>, max: usize) -> Result<(String, Vec<f64>), LexError> {
+/// The name is stored in a `CHARACTER*16` variable ([`VARIABLE_NAME_LENGTH`]).
+fn name_and_numbers(
+    line: &Line<'_>,
+    max: usize,
+    what: &str,
+    warnings: &mut Vec<Warning>,
+) -> Result<(String, Vec<f64>), LexError> {
     let end = line.text.find(' ').unwrap_or(line.text.len());
     let rest = Line {
         number: line.number,
         text: &line.text[end..],
         column: line.column + end,
     };
-    Ok((line.text[..end].to_string(), rest.getflt(max)?))
+    let numbers = rest.getflt(max)?;
+    let name = keep_fortran(
+        &line.text[..end],
+        VARIABLE_NAME_LENGTH,
+        what,
+        line.number,
+        warnings,
+    );
+    Ok((name, numbers))
 }
 
 fn missing(line: &Line<'_>, need: usize, got: usize) -> LexError {
@@ -533,8 +596,10 @@ fn missing(line: &Line<'_>, need: usize, got: usize) -> LexError {
 }
 
 /// Parse only the header of an `.avl` file.
+/// Warnings about the header (a title longer than AVL keeps) are dropped;
+/// [`parse_avl`] reports them.
 pub fn parse_header(src: &str) -> Result<Header, LexError> {
-    header(&mut Lines::new(src))
+    header(&mut Lines::new(src), &mut Vec::new())
 }
 
 #[cfg(test)]
@@ -558,7 +623,7 @@ mod tests {
     #[test]
     fn leaves_first_keyword_unread() {
         let mut lines = Lines::new(VANILLA_HEAD);
-        header(&mut lines).unwrap();
+        header(&mut lines, &mut Vec::new()).unwrap();
         assert_eq!(lines.peek().unwrap().text, "SURFACE");
     }
 
@@ -1118,5 +1183,76 @@ mod tests {
         assert_eq!((h.sref, h.cref, h.bref), (1260.0, 11.0, 113.0));
         assert_eq!(h.xyz_ref, [60.0, 0.0, 0.0]);
         assert_eq!(h.cdp, None);
+    }
+
+    /// T166: the title keeps 80 characters, surface and body names 40,
+    /// control and design names 16, as AVL's CHARACTER variables do.
+    #[test]
+    fn names_keep_avl_lengths_with_a_warning_when_cut() {
+        let name =
+            |n: usize| -> String { (0..n).map(|i| (b'a' + (i % 26) as u8) as char).collect() };
+        for (title_len, surf_len, body_len, var_len) in [
+            (79, 39, 39, 15),
+            (80, 40, 40, 16),
+            (81, 41, 41, 17),
+            (120, 60, 45, 30),
+        ] {
+            let src = format!(
+                "{}\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\n{}\n8 1.0 12 1.0\nSECTION\n0 0 0 1 0\n\
+                 CONTROL\n{} 1 0.5 0 1 0 1\nDESIGN\n{} 1\nBODY\n{}\n10 1.0\n",
+                name(title_len),
+                name(surf_len),
+                name(var_len),
+                name(var_len),
+                name(body_len),
+            );
+            let f = parse_avl(&src).unwrap();
+            assert_eq!(f.header.title, name(title_len.min(80)));
+            assert_eq!(f.surfaces[0].name, name(surf_len.min(40)));
+            assert_eq!(f.bodies[0].name, name(body_len.min(40)));
+            let sec = &f.surfaces[0].sections[0];
+            assert_eq!(sec.controls[0].name, name(var_len.min(16)));
+            assert_eq!(sec.designs[0].name, name(var_len.min(16)));
+            let mut want = Vec::new();
+            let mut cut = |line: usize, what: &str, len: usize, n: usize| {
+                if n > len {
+                    want.push(Warning {
+                        line,
+                        message: format!(
+                            "{what} is longer than {len} characters; AVL keeps only '{}'",
+                            name(len)
+                        ),
+                    });
+                }
+            };
+            cut(1, "the title", 80, title_len);
+            cut(7, "the surface name", 40, surf_len);
+            cut(12, "the control name", 16, var_len);
+            cut(14, "the design variable name", 16, var_len);
+            cut(16, "the body name", 40, body_len);
+            assert_eq!(
+                f.warnings, want,
+                "{title_len} {surf_len} {body_len} {var_len}"
+            );
+        }
+    }
+
+    #[test]
+    fn blanks_past_the_length_are_not_text_lost() {
+        // 40 characters, then blanks before an inline comment: nothing is lost.
+        let wing = "W".repeat(40);
+        let src = format!("T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\n{wing}    ! comment\n8 1.0\n");
+        let f = parse_avl(&src).unwrap();
+        assert_eq!(f.surfaces[0].name, wing);
+        assert!(f.warnings.is_empty(), "{:?}", f.warnings);
+        // A blank inside the kept part stays; trailing blanks of the cut go.
+        let src = format!(
+            "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\n{} {}x\n8 1.0\n",
+            "a".repeat(38),
+            " ".repeat(5)
+        );
+        let f = parse_avl(&src).unwrap();
+        assert_eq!(f.surfaces[0].name, "a".repeat(38));
+        assert_eq!(f.warnings.len(), 1);
     }
 }

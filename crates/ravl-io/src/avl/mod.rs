@@ -16,4 +16,4 @@ pub use model::{
     Airfoil, AirfoilSpec, AvlFile, Body, BodyFile, BodySection, CdCl, Control, Design, Section,
     SpanSpacing, Surface,
 };
-pub use parse::{parse_avl, parse_header};
+pub use parse::{NAME_LENGTH, TITLE_LENGTH, VARIABLE_NAME_LENGTH, parse_avl, parse_header};

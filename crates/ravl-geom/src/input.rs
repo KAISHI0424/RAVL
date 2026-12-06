@@ -281,7 +281,8 @@ fn stations(kind: ShapeKind) -> usize {
 /// body with a `BFILE` shape that comes out with zero volume or a negative
 /// surface area gets [`zero_volume_warnings`]' or [`negative_area_warnings`]'
 /// warning; each section interval left without strips gets
-/// [`empty_interval_warnings`]' warning.
+/// [`empty_interval_warnings`]' warning, and each body without a shape
+/// [`shapeless_body_warnings`]'.
 pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, LexError> {
     let mut file = parse_avl_bytes_with(
         bytes,
@@ -299,11 +300,49 @@ pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, Le
     let mut body_warnings = zero_volume_warnings(&file, &shapes, &layout);
     body_warnings.extend(negative_area_warnings(&file, &shapes, &layout));
     body_warnings.extend(empty_interval_warnings(&file));
+    body_warnings.extend(shapeless_body_warnings(&file, &shapes));
     for w in body_warnings {
         let at = file.warnings.partition_point(|v| v.line <= w.line);
         file.warnings.insert(at, w);
     }
     Ok(file)
+}
+
+/// A warning for each body of `file` that AVL keeps without a shape: it has
+/// no usable `BFILE` line (none, or only one with bad quotes). AVL 3.52
+/// builds it with all its nodes at one point, so every segment has zero
+/// length and no core. When the file has strips, those segments give NaN
+/// velocities at every control point and AVL's whole solution comes out NaN
+/// (`CLtot = NaN`); without strips the body just gives no forces (checked on
+/// the `bfile`, `klmax` and `no-bfile` scenarios). The warning is on the
+/// body's `Nbody Bspace` line.
+pub fn shapeless_body_warnings(file: &AvlFile, shapes: &[BodyShape]) -> Vec<Warning> {
+    let strips: usize = file
+        .surfaces
+        .iter()
+        .map(|s| crate::strips::surface_strips(s).map_or(0, |v| v.len()))
+        .sum();
+    file.bodies
+        .iter()
+        .zip(shapes)
+        .filter(|(_, shape)| matches!(shape, BodyShape::Missing))
+        .map(|(b, _)| Warning {
+            line: b.line,
+            message: if strips > 0 {
+                format!(
+                    "body '{}' has no usable BFILE: AVL 3.52 builds it with all its nodes at one point, \
+                     and its zero-length segments make AVL's whole solution NaN",
+                    b.name
+                )
+            } else {
+                format!(
+                    "body '{}' has no usable BFILE: AVL 3.52 builds it with all its nodes at one point, \
+                     so it gives no forces",
+                    b.name
+                )
+            },
+        })
+        .collect()
 }
 
 /// A warning for each section interval of `file` that AVL builds no strips

@@ -310,6 +310,9 @@ pub struct Body {
     pub files: Vec<BodyFile>,
     /// `BSEC` lines. AVL 3.52 reads them but does not use them.
     pub sections: Vec<BodySection>,
+    /// File line of `Nbody Bspace` (1-based; 0 for a body not read from a
+    /// file).
+    pub line: usize,
 }
 
 impl Body {
@@ -325,6 +328,7 @@ impl Body {
             angle_deg: 0.0,
             files: Vec::new(),
             sections: Vec::new(),
+            line: 0,
         }
     }
 

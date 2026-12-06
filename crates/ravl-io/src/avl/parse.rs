@@ -616,7 +616,10 @@ fn parse(
                 let l = lines.next_or("Nbody Bspace")?;
                 let p = l.read(&[Item::Integer, Item::Real])?;
                 let (n, bspace) = (p[0] as i32, p[1]);
-                bodies.push(Body::new(name, n, bspace));
+                bodies.push(Body {
+                    line: l.number,
+                    ..Body::new(name, n, bspace)
+                });
                 body_lines.push(l.number);
                 active = Active::Body(bodies.len() - 1);
             }

@@ -1,0 +1,55 @@
+DERMATS
+VERSION 1.0
+Vortex Lattice Output -- Total Forces
+Hershey wing                                                
+     2      | # surfaces
+    50      | # strips
+    50      | # vortices
+  3.000000000000000E-01  1.500000000000000E-01  2.000000000000000E+00      | Sref, Cref, Bref
+  0.000000000000000E+00  0.000000000000000E+00  0.000000000000000E+00      | Xref, Yref, Zref
+Standard axis orientation,  X fwd, Z down         
+ -unnamed-                              
+  0.000000000000000E+00 -0.000000000000000E+00 -0.000000000000000E+00      | Alpha, pb/2V, p'b/2V
+  0.000000000000000E+00  0.000000000000000E+00      | Beta, qc/2V
+  0.000000000000000E+00 -0.000000000000000E+00 -0.000000000000000E+00      | Mach, rb/2V, r'b/2V
+ -0.000000000000000E+00 -0.000000000000000E+00 -0.000000000000000E+00      | CXtot, Cltot, Cl'tot
+  0.000000000000000E+00  0.000000000000000E+00      | CYtot, Cmtot
+ -0.000000000000000E+00 -0.000000000000000E+00 -0.000000000000000E+00      | CZtot, Cntot, Cn'tot
+  0.000000000000000E+00      | CLtot
+  0.000000000000000E+00      | CDtot
+  0.000000000000000E+00  0.000000000000000E+00      | CDvis, CDind
+  0.000000000000000E+00  0.000000000000000E+00  0.000000000000000E+00  0.000000000000000E+00      | Trefftz Plane: CLff, CDff, CYff, e
+CONTROL
+     1
+  0.000000000000000E+00  LEflap          
+DESIGN
+     0
+
+Stability-axis derivatives...
+alpha, beta
+  5.253079704618143E+00 -0.000000000000000E+00  | z' force CL  : CLa, CLb
+  0.000000000000000E+00 -0.000000000000000E+00  | y force CY   : CYa, CYb
+  0.000000000000000E+00 -0.000000000000000E+00  | x' force CD  : CDa, CDb
+  1.110223024625157E-16 -0.000000000000000E+00  | x' mom.  Cl' : Cla, Clb
+  2.821107067658497E-16 -0.000000000000000E+00  | y  mom.  Cm  : Cma, Cmb
+ -0.000000000000000E+00  0.000000000000000E+00  | z' mom.  Cn' : Cna, Cnb
+roll rate  p', pitch rate  q', yaw rate  r'
+ -7.771561172376096E-16  5.489973667818705E+00  0.000000000000000E+00  | z' force CL  : CLp, CLq, CLr
+ -0.000000000000000E+00  0.000000000000000E+00  0.000000000000000E+00  | y force CY   : CYp, CYq, CYr
+ -0.000000000000000E+00  0.000000000000000E+00  0.000000000000000E+00  | x' force CD  : CDp, CDq, CDr
+ -5.912790972379840E-01  3.700743415417189E-16  0.000000000000000E+00  | x' mom.  Cl' : Clp, Clq, Clr
+ -2.465190328815662E-32  3.013804118055759E-16  0.000000000000000E+00  | y  mom.  Cm  : Cmp, Cmq, Cmr
+  0.000000000000000E+00 -0.000000000000000E+00 -0.000000000000000E+00  | z' mom.  Cn' : Cnp, Cnq, Cnr
+   1  | # control vars
+LEflap          
+  2.750471720776700E-02  | z' force CL  : CLd*
+  0.000000000000000E+00  | y force CY   : CYd*
+  0.000000000000000E+00  | x force CD   : CDd*
+  4.336808689942018E-19  | x' mom.  Cl' : Cld*
+  1.477109742701310E-18  | y mom.  Cm   : Cmd*
+ -0.000000000000000E+00  | z' mom.  Cn  : Cnd*
+  0.000000000000000E+00  | Trefftz drag : CDffd*
+  0.000000000000000E+00  | span eff.    : ed*
+   0  | # design vars
+ -8.055580420315274E-18  | Neutral point  Xnp
+ -1.000000000000000E+30  | Clb Cnr / Clr Cnb ( > 1 if spirally stable )

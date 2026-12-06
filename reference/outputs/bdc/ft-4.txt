@@ -1,0 +1,27 @@
+TOT
+VERSION 1.0
+Vortex Lattice Output -- Total Forces
+Bubble Dancer RES, canted dih. breaks                       
+     5      | # surfaces
+   103      | # strips
+   586      | # vortices
+  1.000000000000000E+03  1.000000000000000E+01  1.166000000000000E+02      | Sref, Cref, Bref
+  5.000000000000000E+00  0.000000000000000E+00  5.000000000000000E-01      | Xref, Yref, Zref
+Standard axis orientation,  X fwd, Z down         
+0 deg. bank                             
+ -5.887828180567697E-01  1.986464971702178E-34  1.986497049142733E-34      | Alpha, pb/2V, p'b/2V
+ -1.676099349398961E-15 -8.773139136477320E-54      | Beta, qc/2V
+  0.000000000000000E+00 -1.332832703846915E-36  7.085326287107072E-37      | Mach, rb/2V, r'b/2V
+ -3.567362575273052E-02  8.855872542134804E-19  8.933755409227296E-19      | CXtot, Cltot, Cl'tot
+  6.933163939775481E-18  1.040834085586084E-17      | CYtot, Cmtot
+ -6.996703595445716E-01 -7.624593010016084E-19 -7.533187329346411E-19      | CZtot, Cntot, Cn'tot
+  7.000000000000001E-01      | CLtot
+  2.848191706286210E-02      | CDtot
+  1.700000000000000E-02  1.148191706286210E-02      | CDvis, CDind
+  6.966200338764121E-01  1.162111207287844E-02 -3.043881566945270E-18  9.776811840118844E-01      | Trefftz Plane: CLff, CDff, CYff, e
+CONTROL
+     2
+  3.985047974809710E+00  elevator        
+ -1.077982617853899E-15  rudder          
+DESIGN
+     0

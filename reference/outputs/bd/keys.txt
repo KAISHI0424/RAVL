@@ -1,0 +1,38 @@
+oper
+mrf
+1
+x
+ft ft-1.txt
+st st-1.txt
+2
+x
+ft ft-2.txt
+st st-2.txt
+3
+x
+ft ft-3.txt
+st st-3.txt
+4
+x
+ft ft-4.txt
+st st-4.txt
+5
+x
+ft ft-5.txt
+st st-5.txt
+6
+x
+ft ft-6.txt
+st st-6.txt
+7
+x
+ft ft-7.txt
+st st-7.txt
+
+mode
+0
+n
+w
+eig.txt
+
+quit

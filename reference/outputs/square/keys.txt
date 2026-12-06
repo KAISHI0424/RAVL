@@ -1,0 +1,8 @@
+oper
+mrf
+1
+x
+ft ft-1.txt
+st st-1.txt
+
+quit

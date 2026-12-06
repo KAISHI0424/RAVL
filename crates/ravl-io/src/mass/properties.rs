@@ -111,7 +111,8 @@ impl MassFile {
     ///
     /// If a unit name is blank, the names that use it keep AVL's defaults (such as
     /// `Munit-Lunit^2`), as in a fresh AVL session. AVL also cuts names to 32
-    /// characters; RAVL keeps them whole.
+    /// bytes; RAVL keeps them whole here, and [`MassFile::report`] prints
+    /// them cut, as AVL does.
     // Ported from AVL 3.52 amass.f: UNITSET
     pub fn derived_units(&self) -> DerivedUnits {
         let (l, m, t) = (&self.length_unit, &self.mass_unit, &self.time_unit);
@@ -183,7 +184,7 @@ impl MassFile {
         };
         let lname = printed(&self.length_unit.unit);
         let mname = printed(&self.mass_unit.unit);
-        let iname = self.derived_units().inertia.unit;
+        let iname = unitset_name(&self.derived_units().inertia.unit, self.latin1);
 
         let mut out = vec![String::new()];
         if mname != "Munit" {
@@ -219,9 +220,49 @@ impl MassFile {
     }
 }
 
+/// A derived unit name as AVL's `UNITSET` stores it: in `CHARACTER*32`,
+/// so cut after 32 bytes (one per character in Latin-1 text), then
+/// stripped of trailing blanks. A character the cut falls inside is
+/// dropped (AVL keeps its first bytes, which are not text), and the blanks
+/// before it stay, as they do in AVL.
+// Ported from AVL 3.52 amass.f: UNITSET (UNCHI = ..., CALL STRIP(UNCHI,NUI))
+pub(crate) fn unitset_name(name: &str, latin1: bool) -> String {
+    let (cut, split) = crate::lexer::avl_cut(name, super::UNIT_LENGTH, latin1);
+    let kept = &name[..cut];
+    if split.is_some() {
+        kept.to_string()
+    } else {
+        kept.trim_end_matches(' ').to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::mass::parse_mass;
+
+    #[test]
+    fn unitset_names_are_cut_at_32_bytes() {
+        use super::unitset_name;
+        assert_eq!(unitset_name("kg-m^2", false), "kg-m^2");
+        let n32 = format!("kg-{}^2", "m".repeat(27));
+        assert_eq!(unitset_name(&n32, false), n32);
+        let n33 = format!("kg-{}^2", "m".repeat(28));
+        assert_eq!(unitset_name(&n33, false), format!("kg-{}^", "m".repeat(28)));
+        // Blanks at the cut are stripped.
+        let blanks = format!("kg-m{}^2", " ".repeat(30));
+        assert_eq!(unitset_name(&blanks, false), "kg-m");
+        // UTF-8 counts bytes; Latin-1 one byte per character.
+        let e = "\u{e9}";
+        let wide = format!("kg-{}^2", e.repeat(14));
+        assert_eq!(unitset_name(&wide, false), format!("kg-{}^", e.repeat(14)));
+        assert_eq!(unitset_name(&wide, true), wide);
+        // A character the cut falls inside is dropped, blanks before it stay.
+        let split = format!("kg-m{}{e}^2", " ".repeat(27));
+        assert_eq!(
+            unitset_name(&split, false),
+            format!("kg-m{}", " ".repeat(27))
+        );
+    }
 
     #[test]
     fn single_item_is_its_own_cg_and_inertia() {

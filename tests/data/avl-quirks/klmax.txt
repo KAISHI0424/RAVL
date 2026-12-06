@@ -1,0 +1,16 @@
+# AVL 3.52 'LOAD <name>.avl' then QUIT, in klmax/: each '* MAKEBODY: ...' line AVL printed, verbatim after '<name> say ', in order, then '<name> bodies N' (N = the Bodies count AVL printed, images included).
+k01_nbody150 say * MAKEBODY: Array overflow.  Increase KLMAX to         150
+k01_nbody150 bodies 1
+k02_nbody101 bodies 1
+k03_nbody102 say * MAKEBODY: Array overflow.  Increase KLMAX to         102
+k03_nbody102 bodies 1
+k04_ydup say * MAKEBODY: Array overflow.  Increase KLMAX to         120
+k04_ydup bodies 2
+k05_two_bodies say * MAKEBODY: Array overflow.  Increase KLMAX to         130
+k05_two_bodies say * MAKEBODY: Array overflow.  Increase KLMAX to         200
+k05_two_bodies bodies 2
+k06_dropped bodies 1
+k07_then_surface say * MAKEBODY: Array overflow.  Increase KLMAX to         150
+k07_then_surface bodies 1
+k08_no_bfile say * MAKEBODY: Array overflow.  Increase KLMAX to         300
+k08_no_bfile bodies 1

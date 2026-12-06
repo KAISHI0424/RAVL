@@ -99,9 +99,9 @@ fn every_scenario_file() {
             }
         }
     }
-    // All scenario files so far (T175, T177-T179, T186-T189, T194, T197).
-    assert_eq!(files.len(), 164);
-    assert_eq!((loaded, refused), (89, 75));
+    // All scenario files so far (T175, T177-T179, T186-T189, T194, T197, T211).
+    assert_eq!(files.len(), 172);
+    assert_eq!((loaded, refused), (97, 75));
 }
 
 /// The first number on the AVL log line that ends with `label`, if AVL
@@ -172,4 +172,61 @@ fn body_files_are_found_next_to_the_avl_file() {
         text(&out.stdout),
         "bfile/b01_good.avl: loaded, 1 surface and 1 body (images included), 0 warnings\n"
     );
+}
+
+/// T211: a body over AVL's 101-node limit. Every file in `klmax/` was run
+/// through AVL 3.52 (`klmax.txt`): `ravl check` warns once per body for which
+/// AVL printed its MAKEBODY overflow message, in the same order, quoting it
+/// exactly, and counts the bodies AVL counts. No warning at exactly 101 nodes,
+/// for an image body, or for a body AVL dropped.
+#[test]
+fn klmax_scenarios_warn_like_avl() {
+    let dir = workspace_root().join("tests/data/avl-quirks/klmax");
+    let log = std::fs::read_to_string(dir.with_file_name("klmax.txt")).unwrap();
+    let mut said: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    let mut bodies = std::collections::BTreeMap::new();
+    for line in log.lines().filter(|l| !l.starts_with('#')) {
+        let line = line.trim_end_matches('\r');
+        let (name, rest) = line.split_once(' ').unwrap();
+        if let Some(msg) = rest.strip_prefix("say ") {
+            said.entry(name.to_string())
+                .or_default()
+                .push(msg.to_string());
+        } else {
+            let n: usize = rest.strip_prefix("bodies ").unwrap().parse().unwrap();
+            bodies.insert(name.to_string(), n);
+        }
+    }
+    assert_eq!(bodies.len(), 8);
+    assert_eq!(said.values().map(Vec::len).sum::<usize>(), 7);
+    for (name, n_bodies) in &bodies {
+        let file = format!("{name}.avl");
+        let out = check(&dir, &file);
+        assert!(out.status.success(), "{name}");
+        let stdout = text(&out.stdout);
+        let warned: Vec<&str> = stdout.lines().filter(|l| l.contains("MAKEBODY")).collect();
+        let expected = said.get(name).cloned().unwrap_or_default();
+        assert_eq!(warned.len(), expected.len(), "{name}: {stdout}");
+        for (w, avl) in warned.iter().zip(&expected) {
+            // `<file>:<Nbody line>: warning: Nbody N is over ...`, quoting AVL.
+            let n: i32 = avl.rsplit(' ').next().unwrap().parse().unwrap();
+            let src = std::fs::read_to_string(dir.join(&file)).unwrap();
+            let line = src
+                .lines()
+                .position(|l| l.trim_start().starts_with(&format!("{n} ")))
+                .unwrap()
+                + 1;
+            assert_eq!(
+                *w,
+                format!(
+                    "{file}:{line}: warning: Nbody {n} is over AVL's limit of 101 nodes; \
+                     AVL 3.52 prints \"{avl}\" and, like RAVL, uses 101"
+                ),
+                "{name}"
+            );
+        }
+        let f = parse_avl_in(&std::fs::read_to_string(dir.join(&file)).unwrap(), &dir).unwrap();
+        assert_eq!(counts(&f).1, *n_bodies, "{name}");
+        assert_eq!(stdout, expected_report(&file, &f), "{name}");
+    }
 }

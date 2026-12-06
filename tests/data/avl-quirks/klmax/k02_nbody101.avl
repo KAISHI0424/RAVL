@@ -1,0 +1,10 @@
+KLMAX scenario
+0.0
+0 0 0.0
+1.0 1.0 1.0
+0.0 0.0 0.0
+BODY
+Pod
+101 1.0
+BFILE
+pod.dat

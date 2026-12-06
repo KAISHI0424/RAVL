@@ -318,6 +318,8 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
     let mut header = header(&mut lines, &mut warnings)?;
     let mut surfaces: Vec<Surface> = Vec::new();
     let mut bodies: Vec<Body> = Vec::new();
+    // The line of each body's `Nbody Bspace`, for the node-limit warning.
+    let mut body_lines: Vec<usize> = Vec::new();
     let mut active = Active::None;
 
     while let Some(line) = lines.peek() {
@@ -373,11 +375,11 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
                     "the body name",
                     &mut warnings,
                 );
-                let p = lines
-                    .next_or("Nbody Bspace")?
-                    .read(&[Item::Integer, Item::Real])?;
+                let l = lines.next_or("Nbody Bspace")?;
+                let p = l.read(&[Item::Integer, Item::Real])?;
                 let (n, bspace) = (p[0] as i32, p[1]);
                 bodies.push(Body::new(name, n, bspace));
+                body_lines.push(l.number);
                 active = Active::Body(bodies.len() - 1);
             }
             "YDUP" => {
@@ -470,6 +472,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
                         if let Some(w) = dropped {
                             warnings.push(w);
                             bodies.pop();
+                            body_lines.pop();
                             active = Active::None;
                         }
                     }
@@ -702,6 +705,11 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
     if let Some(w) = crate::warning::non_ascii_warning(src, AVL_LIMITS) {
         crate::warning::insert_in_line_order(&mut warnings, w);
     }
+    for (b, &line) in bodies.iter().zip(&body_lines) {
+        if let Some(w) = body_node_limit_warning(b.n_body, line) {
+            crate::warning::insert_in_line_order(&mut warnings, w);
+        }
+    }
 
     Ok(AvlFile {
         header,
@@ -743,6 +751,32 @@ fn airfoil_range(line: &Line<'_>) -> Option<[f64; 2]> {
 /// The column limits of an `.avl` file, for the non-ASCII warning.
 const AVL_LIMITS: &str =
     "256 for lines, 128 and 120 for numbers, 80, 40 and 16 for the title and names";
+
+/// Most source-line nodes AVL gives one body (`KLMAX` in `MAKEBODY`).
+pub const BODY_NODE_LIMIT: i32 = 101;
+
+/// AVL's `MAKEBODY` overflow message for a body that asks for `n_body`
+/// nodes, as AVL prints it (list-directed: the number in 12 columns).
+pub fn makebody_overflow_message(n_body: i32) -> String {
+    format!("* MAKEBODY: Array overflow.  Increase KLMAX to{n_body:>12}")
+}
+
+/// The warning for a body whose `Nbody` (on file line `line`) is over
+/// [`BODY_NODE_LIMIT`]. AVL prints its overflow message when it builds the
+/// body and uses the limit; RAVL does the same.
+// Ported from AVL 3.52 amake.f: MAKEBODY (IF(NVB.GT.KLMAX) ... NVB = KLMAX)
+fn body_node_limit_warning(n_body: i32, line: usize) -> Option<Warning> {
+    (n_body > BODY_NODE_LIMIT).then(|| {
+        Warning::new(
+            line,
+            format!(
+                "Nbody {n_body} is over AVL's limit of {BODY_NODE_LIMIT} nodes; \
+                 AVL 3.52 prints \"{}\" and, like RAVL, uses {BODY_NODE_LIMIT}",
+                makebody_overflow_message(n_body)
+            ),
+        )
+    })
+}
 
 /// Length of AVL's configuration title (`TITLE`, `CHARACTER*80`).
 pub const TITLE_LENGTH: usize = 80;

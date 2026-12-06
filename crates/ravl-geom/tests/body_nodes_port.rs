@@ -159,3 +159,12 @@ fn scale_and_translate() {
         assert_eq!(b.radius, a.radius);
     }
 }
+
+/// T211: the parser's node-limit warning uses the same limit as MAKEBODY.
+#[test]
+fn parser_limit_is_makebody_limit() {
+    assert_eq!(
+        ravl_io::avl::BODY_NODE_LIMIT,
+        i32::try_from(ravl_geom::body::BODY_NODE_LIMIT).unwrap()
+    );
+}

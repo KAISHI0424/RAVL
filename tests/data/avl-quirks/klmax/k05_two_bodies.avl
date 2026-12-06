@@ -1,0 +1,17 @@
+KLMAX scenario
+0.0
+0 0 0.0
+1.0 1.0 1.0
+0.0 0.0 0.0
+BODY
+Pod
+130 1.0
+BFILE
+pod.dat
+BODY
+Nacelle
+200 1.0
+TRANSLATE
+0 2 0
+BFILE
+pod.dat

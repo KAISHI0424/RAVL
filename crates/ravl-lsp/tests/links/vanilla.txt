@@ -1,0 +1,11 @@
+link 29:0-29:10 sd7037.dat
+link 46:0-46:10 sd7037.dat
+fold 13-56
+fold 24-39
+fold 41-56
+fold 58-84
+fold 70-76
+fold 78-84
+fold 87-108
+fold 94-100
+fold 102-108

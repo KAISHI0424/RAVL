@@ -1,0 +1,357 @@
+//! T193: `ravl check --json <file.avl>`, run as a user runs it, on every
+//! sample and scenario file: the JSON object says what the text output says
+//! (status, warnings with their lines, the Latin-1 note, surface and body
+//! counts, the error with its line and column), standard error stays empty,
+//! and the exit code is the same.
+
+use std::path::{Path, PathBuf};
+
+use assert_cmd::Command;
+use ravl_testdata::workspace_root;
+use serde_json::Value;
+
+fn run(dir: &Path, args: &[&str]) -> std::process::Output {
+    Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn text(b: &[u8]) -> String {
+    String::from_utf8(b.to_vec()).unwrap()
+}
+
+fn avl_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            avl_files(&p, out);
+        } else if p.extension().is_some_and(|x| x == "avl") {
+            out.push(p);
+        }
+    }
+}
+
+/// The number before `word` in the text summary line.
+fn count_before(line: &str, words: &[&str]) -> u64 {
+    let toks: Vec<&str> = line.split([' ', ',']).filter(|t| !t.is_empty()).collect();
+    let i = toks.iter().position(|t| words.contains(t)).unwrap();
+    toks[i - 1].parse().unwrap()
+}
+
+/// Compare `ravl check --json` with `ravl check` for `name` in `dir`.
+/// Returns whether the file loaded.
+fn compare(dir: &Path, name: &str) -> bool {
+    let plain = run(dir, &["check", name]);
+    let json = run(dir, &["check", "--json", name]);
+    assert_eq!(json.status.code(), plain.status.code(), "{name}");
+    assert_eq!(text(&json.stderr), "", "{name}");
+    let out = text(&json.stdout);
+    assert!(
+        out.ends_with('\n') && out.matches('\n').count() == 1,
+        "{name}: {out}"
+    );
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["file"], name, "{name}");
+    let keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+    match v["status"].as_str().unwrap() {
+        "loaded" => {
+            assert_eq!(plain.status.code(), Some(0), "{name}");
+            assert_eq!(
+                keys,
+                [
+                    "bodies", "file", "latin1", "status", "summary", "surfaces", "warnings"
+                ],
+                "{name}"
+            );
+            let txt = text(&plain.stdout);
+            let warn_prefix = format!("{name}:");
+            let want: Vec<(u64, String)> = txt
+                .lines()
+                .filter_map(|l| {
+                    let rest = l.strip_prefix(&warn_prefix)?;
+                    let (line, msg) = rest.split_once(": warning: ")?;
+                    Some((line.parse().ok()?, msg.to_string()))
+                })
+                .collect();
+            let got: Vec<(u64, String)> = v["warnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|w| {
+                    (
+                        w["line"].as_u64().unwrap(),
+                        w["message"].as_str().unwrap().to_string(),
+                    )
+                })
+                .collect();
+            assert_eq!(got, want, "{name}");
+            let note = txt.contains(&format!("{name}: note: read as Latin-1"));
+            assert_eq!(v["latin1"].as_bool(), Some(note), "{name}");
+            let last = txt.lines().last().unwrap();
+            assert!(last.starts_with(&format!("{name}: loaded, ")), "{name}");
+            assert_eq!(
+                v["surfaces"].as_u64(),
+                Some(count_before(last, &["surface", "surfaces"])),
+                "{name}"
+            );
+            assert_eq!(
+                v["bodies"].as_u64(),
+                Some(count_before(last, &["body", "bodies"])),
+                "{name}"
+            );
+            assert_eq!(
+                got.len() as u64,
+                count_before(last, &["warning", "warnings"]),
+                "{name}"
+            );
+            WIDE.fetch_add(
+                summary_matches_text(name, &v["summary"], &txt),
+                std::sync::atomic::Ordering::Relaxed,
+            );
+            true
+        }
+        "error" => {
+            assert_eq!(plain.status.code(), Some(1), "{name}");
+            assert_eq!(keys, ["error", "file", "status"], "{name}");
+            let e = &v["error"];
+            assert_eq!(
+                text(&plain.stderr),
+                format!(
+                    "{name}:{}:{}: error: {}\n",
+                    e["line"].as_u64().unwrap(),
+                    e["column"].as_u64().unwrap(),
+                    e["message"].as_str().unwrap()
+                ),
+                "{name}"
+            );
+            false
+        }
+        s => panic!("{name}: status {s}"),
+    }
+}
+
+/// Counts AVL printed as `****` (over 9999), seen by `compare`.
+static WIDE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The JSON `summary` (T271) says what AVL's summary lines in the text
+/// output say (which `load_summary.rs` pins to the reference AVL): every
+/// count exactly, Mach and Zsym to the 4 decimals AVL prints, and the
+/// symmetry lines present exactly when `iysym`/`izsym` are nonzero.
+fn summary_matches_text(name: &str, s: &Value, txt: &str) -> usize {
+    let keys: Vec<&String> = s.as_object().unwrap().keys().collect();
+    assert_eq!(
+        keys,
+        [
+            "bodies", "controls", "designs", "iysym", "izsym", "mach", "strips", "surfaces",
+            "vortices", "ysym", "zsym"
+        ],
+        "{name}"
+    );
+    let line_with = |tail: &str| -> Option<&str> {
+        txt.lines()
+            .find(|l| !l.starts_with(&format!("{name}:")) && l.ends_with(tail))
+    };
+    // AVL's I4: '****' past 9999.
+    let count = |tail: &str| -> Option<u64> {
+        let t = line_with(tail)
+            .unwrap_or_else(|| panic!("{name}: no '{tail}' line"))
+            .trim_end_matches(tail)
+            .trim();
+        if t == "****" {
+            None
+        } else {
+            Some(t.parse().unwrap())
+        }
+    };
+    let mut wide = 0;
+    for (key, tail) in [
+        ("bodies", " Bodies"),
+        ("surfaces", " Solid surfaces"),
+        ("strips", " Strips"),
+        ("vortices", " Vortices"),
+        ("controls", " Control variables"),
+        ("designs", " Design parameters"),
+    ] {
+        match count(tail) {
+            Some(n) => assert_eq!(s[key].as_u64(), Some(n), "{name}: {key}"),
+            None => {
+                assert!(s[key].as_u64().unwrap() > 9999, "{name}: {key}");
+                wide += 1;
+            }
+        }
+    }
+    // F10.4: '**********' when the number needs more than 10 columns.
+    let f4 = |v: &Value, printed: &str| {
+        let x = v.as_f64().unwrap();
+        let want = format!("{x:.4}");
+        if printed == "*".repeat(10) {
+            assert!(want.len() > 10, "{name}: {x} fits F10.4");
+        } else {
+            assert_eq!(want, printed.trim(), "{name}: {x} vs '{printed}'");
+        }
+    };
+    let mach = txt.lines().find_map(|l| l.strip_prefix(" Mach =")).unwrap();
+    f4(&s["mach"], mach);
+    let y = txt.lines().find(|l| l.starts_with(" Y Symmetry: "));
+    match s["iysym"].as_i64().unwrap() {
+        0 => assert!(y.is_none(), "{name}"),
+        1 => assert!(y.unwrap().contains("Wall plane"), "{name}"),
+        -1 => assert!(y.unwrap().contains("Free surface"), "{name}"),
+        k => panic!("{name}: iysym {k}"),
+    }
+    if let Some(y) = y {
+        f4(&s["ysym"], y.split_once('=').unwrap().1);
+    }
+    assert_eq!(s["ysym"].as_f64(), Some(0.0), "{name}");
+    let z = txt.lines().find(|l| l.starts_with(" Z Symmetry: "));
+    match s["izsym"].as_i64().unwrap() {
+        0 => assert!(z.is_none(), "{name}"),
+        1 => assert!(z.unwrap().contains("Ground plane"), "{name}"),
+        -1 => assert!(z.unwrap().contains("Free surface"), "{name}"),
+        k => panic!("{name}: izsym {k}"),
+    }
+    if let Some(z) = z {
+        f4(&s["zsym"], z.split_once('=').unwrap().1);
+    }
+    wide
+}
+
+#[test]
+fn every_sample_and_scenario_file_matches_the_text_output() {
+    let mut files = Vec::new();
+    avl_files(&workspace_root().join("tests/data/avl-quirks"), &mut files);
+    avl_files(
+        &workspace_root().join("reference/avl-3.52/runs"),
+        &mut files,
+    );
+    files.sort();
+    let (mut loaded, mut refused) = (0, 0);
+    for path in &files {
+        let dir = path.parent().unwrap();
+        let name = path.file_name().unwrap().to_str().unwrap();
+        if compare(dir, name) {
+            loaded += 1;
+        } else {
+            refused += 1;
+        }
+    }
+    // The 599 scenario files of `check.rs` and the 55 samples.
+    assert_eq!(files.len(), 654);
+    assert_eq!((loaded, refused), (397 + 55, 202));
+    // Summary counts past AVL's I4 field, checked as over 9999.
+    assert_eq!(WIDE.load(std::sync::atomic::Ordering::Relaxed), 2);
+}
+
+#[test]
+fn exact_json_on_samples_and_scenarios() {
+    // Three samples (controls, Mach, designs, both symmetry planes) and two
+    // scenario files (a free-surface Y plane, a Z free surface), whole.
+    let runs = workspace_root().join("reference/avl-3.52/runs");
+    let sym = workspace_root().join("tests/data/avl-quirks/symmetry");
+    let loaded = |file: &str, surfaces: u32, summary: &str| {
+        format!(
+            "{{\"bodies\":0,\"file\":\"{file}\",\"latin1\":false,\"status\":\"loaded\",\
+             \"summary\":{{\"bodies\":0,{summary}}},\"surfaces\":{surfaces},\"warnings\":[]}}\n"
+        )
+    };
+    for (dir, file, surfaces, summary) in [
+        (
+            &runs,
+            "vanilla.avl",
+            5,
+            "\"controls\":4,\"designs\":0,\"iysym\":0,\"izsym\":0,\"mach\":0.0,\"strips\":41,\
+             \"surfaces\":5,\"vortices\":294,\"ysym\":0.0,\"zsym\":0.0",
+        ),
+        (
+            &runs,
+            "b737.avl",
+            11,
+            "\"controls\":5,\"designs\":0,\"iysym\":0,\"izsym\":0,\"mach\":0.78,\"strips\":137,\
+             \"surfaces\":11,\"vortices\":1505,\"ysym\":0.0,\"zsym\":0.0",
+        ),
+        (
+            &runs,
+            "greff.avl",
+            1,
+            "\"controls\":3,\"designs\":0,\"iysym\":1,\"izsym\":1,\"mach\":0.0,\"strips\":96,\
+             \"surfaces\":1,\"vortices\":384,\"ysym\":0.0,\"zsym\":-0.05",
+        ),
+        (
+            &sym,
+            "s02_iysym_m5.avl",
+            1,
+            "\"controls\":0,\"designs\":0,\"iysym\":-1,\"izsym\":1,\"mach\":0.3,\"strips\":6,\
+             \"surfaces\":1,\"vortices\":24,\"ysym\":0.0,\"zsym\":-1.25",
+        ),
+        (
+            &sym,
+            "s01_iysym3.avl",
+            1,
+            "\"controls\":0,\"designs\":0,\"iysym\":1,\"izsym\":-1,\"mach\":0.3,\"strips\":6,\
+             \"surfaces\":1,\"vortices\":24,\"ysym\":0.0,\"zsym\":0.3",
+        ),
+    ] {
+        let out = run(dir, &["check", "--json", file]);
+        assert_eq!(text(&out.stdout), loaded(file, surfaces, summary), "{file}");
+    }
+    let out = run(&runs, &["check", "--json", "supra.avl"]);
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        (
+            v["summary"]["designs"].as_u64(),
+            v["summary"]["bodies"].as_u64()
+        ),
+        (Some(1), Some(1))
+    );
+    let dir = workspace_root().join("tests/data/avl-quirks/utf8-names");
+    let out = run(&dir, &["check", "--json", "l01_latin1.avl"]);
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["latin1"], true);
+    let out = run(&dir, &["check", "--json", "u04_surface_split.avl"]);
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["latin1"], false);
+    let w = v["warnings"].as_array().unwrap();
+    // The cut name and the body without a shape file (no non-ASCII
+    // warning since T278).
+    let lines: Vec<u64> = w.iter().map(|w| w["line"].as_u64().unwrap()).collect();
+    assert_eq!(lines, [11, 19]);
+    assert!(
+        w[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("cuts it inside '\u{e9}'")
+    );
+    assert!(
+        w[1]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("body 'Pod' has no usable BFILE")
+    );
+}
+
+#[test]
+fn unreadable_file_is_a_json_error() {
+    let dir = workspace_root();
+    let out = run(&dir, &["check", "--json", "no-such-file.avl"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(text(&out.stderr), "");
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["status"], "error");
+    assert_eq!(v["error"]["line"], Value::Null);
+    assert_eq!(v["error"]["column"], Value::Null);
+    assert!(
+        v["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("can't read no-such-file.avl: ")
+    );
+    // The text form says the same on standard error.
+    let plain = run(&dir, &["check", "no-such-file.avl"]);
+    assert_eq!(
+        text(&plain.stderr),
+        format!("ravl check: {}\n", v["error"]["message"].as_str().unwrap())
+    );
+}

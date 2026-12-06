@@ -1,0 +1,2 @@
+# T226. Mass files: printf "LOAD c02_ascii.avl\nMASS <m>.mass\nQUIT\n" | avl; <m>.summary holds the lines AVL printed between "Mass distribution read ..." and the first "- - - -" line, as bytes (AVL prints the unit names byte for byte). m*: Latin-1, u01: UTF-8, a*: ASCII twins of m* (same numbers).
+# Coordinate files: c01_latin1.avl (Latin-1 airfoil and body files d01, d02) and c02_ascii.avl (ASCII twins a03, a04) run with OPER, A A 5, X, FT, FB: the two logs differ only in the file names (CLtot = 0.16540; body row 4.000000 6.817565 1.050432).

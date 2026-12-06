@@ -36,7 +36,7 @@ How to use this list:
 | T018 | [auto] | Parse `SECTION` lines (Xle, Yle, Zle, Chord, Ainc, optional Nspan, Sspace) | T017 | Unit tests | done (2026-12-06, `task/T018-section`) |
 | T019 | [auto] | Parse airfoil keywords: `NACA`, inline `AIRFOIL`, `AFILE` (with optional X1 X2 range) | T018 | Unit tests | done (2026-12-06, `task/T019-airfoil`) |
 | T020 | [auto] | Parse `CLAF` and `CDCL` | T018 | Unit tests | done (2026-12-06, `task/T020-claf-cdcl`) |
-| T021 | [auto] | Parse `CONTROL` and `DESIGN` | T018 | Unit tests incl. duplicate sign | todo |
+| T021 | [auto] | Parse `CONTROL` and `DESIGN` | T018 | Unit tests incl. duplicate sign | done (2026-12-06, `task/T021-control-design`) |
 | T022 | [auto] | Parse `BODY` blocks with `BFILE`, `SCALE`, `TRANSLATE`, `YDUPLICATE` | T017 | Unit tests | todo |
 | T023 | [auto] | Integration test: every sample `.avl` parses (known-bad samples listed explicitly) | T019–T022 | Test passes | todo |
 | T024 | [auto] | Airfoil `.dat` reader (Selig format; detect Lednicer format) | T014 | Reads `sd7037.dat`, `ag35.dat`, all samples | todo |

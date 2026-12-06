@@ -12,12 +12,15 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
-2. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
-3. T141 porting-map test, T142 probe inventory test, T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
-4. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
-5. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
-6. T035 GETCAM camber line (M), T028 `.run` parser (M), then T059, T089, T060, T061
+1. T142 probe inventory test, T171 variable counts, T172 file names, T173 AIRFOIL probe (S)
+2. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
+3. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
+4. T141 porting-map test, T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
+5. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
+6. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
+7. T035 GETCAM camber line (M), T028 `.run` parser (M), then T059, T089, T060, T061
+
+**Waiting for CI (2026-12-06):** GitHub Actions stopped starting jobs (minutes or spending limit). The CI tasks T054, T128 and T053 wait until CI runs again; pull requests stay open, stacked, until then unless Kaishi decides otherwise.
 
 **Parked until Kaishi says go (2026-12-06):** the GUI tasks (Phase 7: T118, T119, T120, T121, T131, T135, T136, T137, T138) and the theory check (Phase 8b: T122, T123, T130, T133, T148, T149, wanted later). They stay in the list but are not picked until then.
 
@@ -90,6 +93,9 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T168 | [auto] | S | Non-ASCII input: AVL counts bytes, RAVL counts characters. Warn once per file (with the first line number) when a `.avl`, `.mass` or coordinate file holds non-ASCII text, and document where column limits (80, 128, 256) could then differ from AVL | T160 | Exact warning text and line number; ASCII samples give no warning | done (2026-12-06, `task/T168-non-ascii`; one warning per file at the first non-ASCII line, naming the column limits of that file kind (.avl, .mass, coordinate files); CoordinateFile gains warnings) |
 | T169 | [auto] | S | The five `MASGET` parameter blocks (`Lunit`, `Munit`, `Tunit`, `g`, `rho`) differ only in their names: a test compares them as text, so the `Lunit` probe (T157) covers all five | T157 | Test passes on AVL 3.52 and fails when one block is edited | done (2026-12-06, `task/T169-masget-blocks`; text check in tests/mass_units_probe.rs; four planted edits each caught) |
 | T170 | [auto] | S | `CONTROL` and `DESIGN` lines exactly as AVL reads them: `GETFLT` sees only `LINE(NNAME+1:120)`, and a control name of 16 or more characters never matches an earlier one (AVL's `NDNAME = INDEX(DNAME,' ') - 1` is -1 for a full `CHARACTER*16` name), so each such line declares a new control variable; design names match on the first `NNAME` characters only | T166 | Exact numbers for a control line longer than 120 columns; exact control and design variable lists for repeated long and prefix names, checked against AVL's output for a test file | done (2026-12-06, `task/T170-control-lines`; numbers read from LINE(NNAME+1:120) only; control names of 16+ characters never match (7 controls, as AVL lists for tests/data/avl-quirks/controls.avl)) |
+| T171 | [auto] | S | Control and design variable counts for every sample: `control_names().len()` and `design_names().len()` equal the "N Control variables" and "N Design parameters" lines of each `reference/outputs/<case>/avl.log` | T170 | Every sample with a log matches; the test fails naming the case when a count differs | todo |
+| T172 | [auto] | S | `AFILE` and `BFILE` file names exactly as AVL takes them (`ainput.f` lines 805–860 and 940–960: the text after the keyword or the next line, double quotes, `STRIP`, the 256-character `CNAME`), with unit tests for every branch | T160 | Exact names for quoted, unquoted, blank-containing, unclosed-quote and next-line forms, matching a reading of the Fortran line by line | todo |
+| T173 | [auto] | S | `AIRFOIL` inline coordinates exactly as AVL reads them (`ainput.f` from line 723): which lines it takes as coordinates and where it stops, checked by a probe that copies the block verbatim | T160, T051 | Probe on 100+ generated `AIRFOIL` blocks; points and the next keyword line match exactly | todo |
 
 ## Phase 2: Geometry and mesh
 

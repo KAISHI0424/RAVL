@@ -1,7 +1,8 @@
 //! T196: `.avl` text that is not UTF-8. AVL reads bytes, so its 40-column
 //! name cut counts bytes; RAVL reads such a file as Latin-1 (one character
-//! per byte) and cuts where AVL does. UTF-8 files are read as before, with
-//! the non-ASCII warning (their cuts can differ from AVL's).
+//! per byte) and cuts where AVL does. UTF-8 files are read as UTF-8, and
+//! (T274) their names are cut at AVL's byte counts too; a character the cut
+//! splits is dropped whole, with a warning.
 //!
 //! Each file in `tests/data/avl-quirks/latin1/` was loaded in that folder
 //! with `printf 'LOAD <name>.avl\nQUIT\n' | reference/build/avl-3.52/bin/avl`;
@@ -51,14 +52,12 @@ fn names_cut_where_avl_cuts_them() {
         let latin1 = name.starts_with('l');
         // The l files are not UTF-8, the u files are.
         assert_eq!(decode(&bytes).latin1, latin1, "{name}");
-        // Besides that warning, only the cuts of long names and titles.
+        // Only the cuts of long names and titles (no non-ASCII warning
+        // since T278).
         for w in &f.warnings {
-            assert!(
-                w.message.starts_with("non-ASCII text") || w.message.contains("is longer than"),
-                "{name}: {w:?}"
-            );
+            assert!(w.message.contains("is longer than"), "{name}: {w:?}");
         }
-        assert_eq!(non_ascii_warnings(&f), usize::from(!latin1), "{name}");
+        assert_eq!(non_ascii_warnings(&f), 0, "{name}");
         assert_eq!((f.surfaces.len(), f.bodies.len()), (1, 1), "{name}");
         let got = match kind {
             "surface" => &f.surfaces[0].name,
@@ -72,11 +71,25 @@ fn names_cut_where_avl_cuts_them() {
         };
         let avl = unhex(avl_hex);
         if name == "u02_utf8_name39" && kind == "body" {
-            // AVL cuts the UTF-8 'é' after its first byte (40 bytes); RAVL,
-            // reading UTF-8 as characters, keeps it whole (40 characters).
-            // This is what the non-ASCII warning is for.
-            assert_eq!(&got[..40], &avl[..], "{name} {kind}");
-            assert_eq!(hex(&got[39..]), "c3a9", "{name} {kind}");
+            // AVL cuts the UTF-8 'é' after its first byte (40 bytes, the
+            // last not text); RAVL drops the 'é' whole (39 bytes) and warns.
+            assert_eq!(hex(&avl[39..]), "c3", "{name} {kind}");
+            assert_eq!(got, avl[..39], "{name} {kind}");
+            let w: Vec<_> = f
+                .warnings
+                .iter()
+                .filter(|w| w.message.contains("cuts it inside"))
+                .collect();
+            assert_eq!(w.len(), 1, "{name}: {:?}", f.warnings);
+            assert_eq!(
+                w[0].message,
+                format!(
+                    "the body name is longer than 40 bytes; AVL cuts it inside '\u{e9}' \
+                     (keeping 1 of its 2 UTF-8 bytes, which are not text); RAVL drops that \
+                     character and keeps '{}'",
+                    "a".repeat(39)
+                )
+            );
         } else {
             assert_eq!(hex(&got), avl_hex, "{name} {kind}");
         }
@@ -87,7 +100,8 @@ fn names_cut_where_avl_cuts_them() {
 }
 
 /// A Latin-1 name is cut at 40 bytes, as AVL cuts it, wherever the high
-/// bytes fall; the same name in UTF-8 keeps 40 characters.
+/// bytes fall; the same name in UTF-8 is cut at 40 UTF-8 bytes, with a
+/// 2-byte character on byte 40 dropped whole (T274).
 #[test]
 fn latin1_cut_is_40_bytes_for_any_high_byte_position() {
     let dir = workspace_root().join("tests/data/avl-quirks/latin1");
@@ -112,8 +126,19 @@ fn latin1_cut_is_40_bytes_for_any_high_byte_position() {
                 |_| Ok(()),
             )
             .unwrap();
-            assert_eq!(f.surfaces[0].name.chars().count(), 40, "{n_high} {high:#x}");
-            assert_eq!(non_ascii_warnings(&f), usize::from(n_high > 0), "{n_high}");
+            // 45 - n_high one-byte 'a's, then 2-byte characters.
+            let a = 45 - n_high;
+            let kept = if a >= 40 { 40 } else { a + 2 * ((40 - a) / 2) };
+            let got = f.surfaces[0].name.as_bytes();
+            assert_eq!(got, &utf8.as_bytes()[..kept], "{n_high} {high:#x}");
+            let split = a < 40 && (40 - a) % 2 == 1;
+            let splits = f
+                .warnings
+                .iter()
+                .filter(|w| w.message.contains("cuts it inside"))
+                .count();
+            assert_eq!(splits, usize::from(split), "{n_high} {high:#x}");
+            assert_eq!(non_ascii_warnings(&f), 0, "{n_high}");
         }
     }
 }

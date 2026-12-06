@@ -13,7 +13,7 @@
 ! point (ENC) and at the vortex (ENV). T268 adds each surface's area
 ! SSURF and mean chord CAVESURF; T267 the surface flags (and the flags
 ! scenario files); T264 the control derivatives ENC_D, ENV_D; T263 the
-! design sensitivities AINC_G, ENC_G, ENV_G (and the designs scenario files).
+! design sensitivities AINC_G, ENC_G, ENV_G (and the designs scenario files, and the iconx ones with designs, T255).
 !
 ! Output per file:
 !   TRY <label>/<name>
@@ -32,7 +32,7 @@
       PROGRAM PENCALC
       INCLUDE 'AVL.INC'
       INTEGER NF
-      PARAMETER (NF=142)
+      PARAMETER (NF=147)
       CHARACTER*40 ENT(2,NF)
       CHARACTER*256 FNAME, LABEL, SELF, CWD, CMD
       LOGICAL ERROR
@@ -179,7 +179,12 @@
      &  'designs', 'd05_ydup.avl',
      &  'designs', 'd06_weights.avl',
      &  'designs', 'd07_scaled.avl',
-     &  'designs', 'd08_two_surfaces.avl' /
+     &  'designs', 'd08_two_surfaces.avl',
+     &  'iconx', 'd01_designs_20.avl',
+     &  'iconx', 'd03_same_design_21.avl',
+     &  'iconx', 'd05_alias_weight.avl',
+     &  'iconx', 'd06_stale_slots.avl',
+     &  'utf8-lines', 'w03_weight_past_byte_120.avl' /
 C
       IF(COMMAND_ARGUMENT_COUNT().EQ.0) THEN
 C----- parent: run this program once per file

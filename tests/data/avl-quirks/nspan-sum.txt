@@ -1,0 +1,11 @@
+# AVL 3.52 'LOAD <name>.avl' then QUIT, in nspan-sum/: '<name> stops <message>' = AVL printed the '*** MAKESURF' message (verbatim) and stopped (STOP); '<name> loads S' = AVL loaded the file with S solid surfaces (images included).
+n01_sum500 loads 1
+n02_sum501 stops *** MAKESURF: Array overflow. Increase KSMAX to         501
+n03_sum600 stops *** MAKESURF: Array overflow. Increase KSMAX to         600
+n04_ydup stops *** MAKESURF: Array overflow. Increase KSMAX to         600
+n05_surface_nspan loads 1
+n06_surface_nspan_zero stops *** MAKESURF: Array overflow. Increase KSMAX to         600
+n07_last_section loads 1
+n08_then_bad_body stops *** MAKESURF: Array overflow. Increase KSMAX to         600
+n09_second_surface stops *** MAKESURF: Array overflow. Increase KSMAX to         600
+n10_kcmax_then_stop stops *** MAKESURF: Array overflow. Increase KSMAX to         600

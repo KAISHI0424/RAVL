@@ -203,6 +203,44 @@ fn placement<'a>(
     }
 }
 
+/// AVL stops when it builds a surface that has no surface-level
+/// `Nspanwise` (none, or 0) and whose sections' `Nspan` (all but the last
+/// section's) add up to more than [`SPAN_VORTEX_LIMIT`]. It builds the
+/// surface when the next `SURFACE`, `BODY`, `EOF` or the end of the file
+/// closes it. The error names the surface's `Nchordwise` line.
+// Ported from AVL 3.52 amake.f: MAKESURF ('*** MAKESURF: Array overflow. Increase KSMAX to', STOP)
+fn check_section_spans(
+    surfaces: &[Surface],
+    surface_lines: &[usize],
+    active: Active,
+) -> Result<(), LexError> {
+    let Active::Surface(i) = active else {
+        return Ok(());
+    };
+    let s = &surfaces[i];
+    if s.span.as_ref().map_or(0, |p| p.n_span) != 0 {
+        return Ok(());
+    }
+    let n = s.sections.len();
+    let total: i64 = s.sections[..n.saturating_sub(1)]
+        .iter()
+        .map(|c| i64::from(c.span.as_ref().map_or(0, |p| p.n_span)))
+        .sum();
+    if total > i64::from(SPAN_VORTEX_LIMIT) {
+        return Err(LexError {
+            line: surface_lines[i],
+            column: 1,
+            message: format!(
+                "surface '{}': its sections' Nspanwise add up to {total}, over AVL's limit \
+                 of {SPAN_VORTEX_LIMIT}; AVL 3.52 prints \"*** MAKESURF: Array overflow. \
+                 Increase KSMAX to{total:>12}\" and stops",
+                s.name
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// AVL refuses to mirror a body that lies on the mirror plane itself.
 /// It checks this when the body is closed by a new `BODY` or the end of file.
 // Ported from AVL 3.52 ainput.f: INPUT ('Cannot duplicate body on symmetry plane')
@@ -334,6 +372,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
         };
         match line.keyword().as_str() {
             "EOF " => {
+                check_section_spans(&surfaces, &surface_lines, active)?;
                 check_body_duplicate(&bodies, active, line.number)?;
                 active = Active::None;
                 break;
@@ -351,6 +390,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
                 });
             }
             "SURF" => {
+                check_section_spans(&surfaces, &surface_lines, active)?;
                 let name = fortran_name(
                     &lines.next_or("the surface name")?,
                     NAME_LENGTH,
@@ -371,6 +411,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
                 active = Active::Surface(surfaces.len() - 1);
             }
             "BODY" => {
+                check_section_spans(&surfaces, &surface_lines, active)?;
                 check_body_duplicate(&bodies, active, line.number)?;
                 let name = fortran_name(
                     &lines.next_or("the body name")?,
@@ -704,6 +745,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
             }),
         }
     }
+    check_section_spans(&surfaces, &surface_lines, active)?;
     check_body_duplicate(&bodies, active, lines.last_line)?;
     if let Some(w) = crate::warning::non_ascii_warning(src, AVL_LIMITS) {
         crate::warning::insert_in_line_order(&mut warnings, w);

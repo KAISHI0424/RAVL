@@ -312,6 +312,69 @@ fn check_body_duplicate(bodies: &[Body], active: Active, line: usize) -> Result<
     Ok(())
 }
 
+/// Most bodies AVL's arrays hold, images included (`NBMAX` in `ADIMEN.INC`).
+pub const BODY_LIMIT: usize = 20;
+
+/// AVL's `BDUPL` message when a `YDUPLICATE` body image would be body
+/// [`BODY_LIMIT`] + 1, as AVL prints it.
+pub fn bdupl_body_overflow_message() -> String {
+    format!("BDUPL: Body array overflow. Increase NBMAX currently {BODY_LIMIT:>12}")
+}
+
+/// What AVL does with the active body when a `SURFACE`, `BODY`, `EOF` line
+/// or the end of the file closes it (after the symmetry-plane check, where
+/// AVL makes one): its body count `NBODY` counts the bodies kept so far and
+/// their images. INPUT keeps a body past [`BODY_LIMIT`] (it builds it over
+/// body 20, `IBODY = MIN(NBODY, NBMAX)`), and AVL then crashes when it runs
+/// a case: a warning on the first such body. `BDUPL` stops when the body's
+/// image would go past the limit.
+// Ported from AVL 3.52 ainput.f: INPUT (IBODY = MIN(NBODY, NBMAX))
+// Ported from AVL 3.52 amake.f: BDUPL (IF(NNI.GT.NBMAX) ... STOP)
+fn close_body(
+    bodies: &[Body],
+    active: Active,
+    line: usize,
+    warnings: &mut Vec<Warning>,
+) -> Result<(), LexError> {
+    let Active::Body(i) = active else {
+        return Ok(());
+    };
+    let b = &bodies[i];
+    let nbody = i
+        + 1
+        + bodies[..i]
+            .iter()
+            .filter(|b| b.y_duplicate.is_some())
+            .count();
+    if nbody == BODY_LIMIT + 1 {
+        crate::warning::insert_in_line_order(
+            warnings,
+            Warning {
+                line: b.line,
+                message: format!(
+                    "body '{}' is body {nbody}, past AVL's {BODY_LIMIT}-body arrays: AVL 3.52 \
+                     builds it over body {BODY_LIMIT} and crashes when it runs a case",
+                    b.name
+                ),
+            },
+        );
+    }
+    if b.y_duplicate.is_some() && nbody >= BODY_LIMIT {
+        return Err(LexError {
+            line,
+            column: 1,
+            message: format!(
+                "body '{}': its YDUPLICATE image would be body {}, over AVL's limit of \
+                 {BODY_LIMIT} bodies; AVL 3.52 prints \"{}\" and stops",
+                b.name,
+                nbody + 1,
+                bdupl_body_overflow_message()
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// Parse a whole `.avl` file.
 ///
 /// Follows AVL's `INPUT` routine: keywords are matched on four letters, a keyword
@@ -571,6 +634,7 @@ fn parse(
             "EOF " => {
                 close_surface(&mut surfaces, active, None, &mut on_close)?;
                 check_body_duplicate(&bodies, active, line.number)?;
+                close_body(&bodies, active, line.number, &mut warnings)?;
                 active = Active::None;
                 break;
             }
@@ -588,6 +652,7 @@ fn parse(
             }
             "SURF" => {
                 close_surface(&mut surfaces, active, Some(line.number), &mut on_close)?;
+                close_body(&bodies, active, line.number, &mut warnings)?;
                 let name = fortran_name(
                     &lines.next_or("the surface name")?,
                     NAME_LENGTH,
@@ -611,6 +676,7 @@ fn parse(
             "BODY" => {
                 close_surface(&mut surfaces, active, Some(line.number), &mut on_close)?;
                 check_body_duplicate(&bodies, active, line.number)?;
+                close_body(&bodies, active, line.number, &mut warnings)?;
                 let name = fortran_name(
                     &lines.next_or("the body name")?,
                     NAME_LENGTH,
@@ -999,6 +1065,7 @@ fn parse(
     }
     close_surface(&mut surfaces, active, None, &mut on_close)?;
     check_body_duplicate(&bodies, active, lines.last_line)?;
+    close_body(&bodies, active, lines.last_line, &mut warnings)?;
     // Latin-1 text has one character per byte, so its columns are AVL's.
     if let Some(w) = crate::warning::non_ascii_warning(src, AVL_LIMITS).filter(|_| !latin1) {
         crate::warning::insert_in_line_order(&mut warnings, w);

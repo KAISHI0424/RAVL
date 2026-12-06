@@ -1,0 +1,18 @@
+# AVL 3.52 'LOAD <name>.avl' then QUIT, in ndmax/ (T249): the 'Too many' line AVL printed, verbatim after '<name> say ', or '<name> controls N' and '<name> designs N' as AVL printed them after LOAD.
+v01_controls_30 controls 30
+v01_controls_30 designs 0
+v02_controls_31 say *** Too many control variables.  Increase NDMAX to          31
+v03_controls_32_same_surface say *** Too many control variables.  Increase NDMAX to          32
+v04_repeat_31st say *** Too many control variables.  Increase NDMAX to          31
+v05_repeat_30th say *** Too many control variables.  Increase NDMAX to          32
+v06_30_with_repeats controls 30
+v06_30_with_repeats designs 0
+v07_designs_20 controls 0
+v07_designs_20 designs 20
+v08_designs_21 say *** Too many design variables.  Increase NGMAX to          21
+v09_both_over say *** Too many control variables.  Increase NDMAX to          31
+v10_over_in_third say *** Too many control variables.  Increase NDMAX to          31
+v11_full_names say *** Too many control variables.  Increase NDMAX to          31
+v12_design_prefix controls 0
+v12_design_prefix designs 20
+v13_full_names_30 say *** Too many control variables.  Increase NDMAX to          31

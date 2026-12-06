@@ -1,0 +1,16 @@
+# T230: printf 'LOAD <name>.avl\nQUIT\n' | avl in point-limits/: 'loads', or 'stops' and AVL's message before its STOP (blanks squeezed). Files of N points: af<N>.dat (AFILE), bd<N>.dat (BFILE), inline (AIRFOIL).
+p_afile_299 loads
+p_afile_300 loads
+p_afile_301 stops *** READBL: Too many airfoil points. Increase IBX to 301
+p_afile_500 stops *** READBL: Too many airfoil points. Increase IBX to 500
+p_afile_501 stops *** READBL: Too many airfoil points. Increase IBX to 501
+p_airfoil_299 loads
+p_airfoil_300 stops *** AINPUT: Airfoil array overflow. Increase IBX to 301
+p_airfoil_301 stops *** AINPUT: Airfoil array overflow. Increase IBX to 302
+p_airfoil_500 stops *** AINPUT: Airfoil array overflow. Increase IBX to 501
+p_airfoil_501 stops *** AINPUT: Airfoil array overflow. Increase IBX to 502
+p_bfile_299 loads
+p_bfile_300 loads
+p_bfile_301 stops *** READBL: Too many airfoil points. Increase IBX to 301
+p_bfile_500 stops *** READBL: Too many airfoil points. Increase IBX to 500
+p_bfile_501 stops *** READBL: Too many airfoil points. Increase IBX to 501

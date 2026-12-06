@@ -1,0 +1,21 @@
+Blanks
+0.0
+0 0 0.0
+1.0 1.0 1.0
+0.0 0.0 0.0
+SURFACE
+Wing
+8 1.0 8 1.0
+SECTION
+0	0 0 1 0
+CONTROL
+flap 1.0 0.7 0 1 0 1
+SECTION
+0 1 0 1 0
+CONTROL
+flap 1.0 0.7 0 1 0 1
+BODY
+Fuse
+10 1.0
+BFILE
+pod.dat

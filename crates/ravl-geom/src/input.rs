@@ -2,7 +2,9 @@
 //! `INPUT` builds it when it reads the file.
 
 use ravl_io::Warning;
-use ravl_io::avl::{AvlFile, BodyShape, ShapeKind, ShapePoints, Surface, parse_avl_bytes_with};
+use ravl_io::avl::{
+    AvlFile, BodyShape, CHORD_VORTEX_LIMIT, ShapeKind, ShapePoints, Surface, parse_avl_bytes_with,
+};
 use ravl_io::lexer::LexError;
 
 use crate::Vec3;
@@ -307,6 +309,7 @@ pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, Le
     body_warnings.extend(empty_interval_warnings(&file));
     body_warnings.extend(shapeless_body_warnings(&file, &shapes));
     body_warnings.extend(strips.warning);
+    body_warnings.extend(strips.vortex_warning);
     for w in body_warnings {
         let at = file.warnings.partition_point(|v| v.line <= w.line);
         file.warnings.insert(at, w);
@@ -317,29 +320,46 @@ pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, Le
 /// Most strips AVL's arrays hold (`NSMAX` in `ADIMEN.INC`).
 pub const NSMAX: usize = 500;
 
+/// Most horseshoe vortices AVL's arrays hold (`NVMAX` in `ADIMEN.INC`).
+pub const NVMAX: usize = 5000;
+
 /// AVL's `SDUPL` message when a `YDUPLICATE` image needs more than
 /// [`NSMAX`] strips, as AVL prints it.
 pub fn sdupl_strip_overflow_message() -> String {
     format!("SDUPL: Strip array overflow. Increase NSMAX currently {NSMAX:>12}")
 }
 
-/// AVL's strip count as it builds the surfaces in file order (`NSTRIP`),
-/// with its two outcomes past [`NSMAX`]: `SDUPL` stops when a `YDUPLICATE`
-/// image would go past it, while `MAKESURF` builds the strips of a surface
-/// from the file past it without a check (writing outside its arrays). The
-/// first such surface gets a warning on its `Nchordwise` line.
+/// AVL's `SDUPL` message when a `YDUPLICATE` image needs more than
+/// [`NVMAX`] vortices, as AVL prints it.
+pub fn sdupl_vortex_overflow_message() -> String {
+    format!("SDUPL: Vortex array overflow. Increase NVMAX currently {NVMAX:>12}")
+}
+
+/// AVL's strip and vortex counts as it builds the surfaces in file order
+/// (`NSTRIP`, `NVOR`), with their two outcomes past [`NSMAX`] or [`NVMAX`]:
+/// `SDUPL` stops when a `YDUPLICATE` image would go past either, while
+/// `MAKESURF` builds the strips and vortices of a surface from the file past
+/// them without a check (writing outside its arrays). The first such surface
+/// gets a warning on its `Nchordwise` line, once for strips and once for
+/// vortices.
 #[derive(Debug, Default)]
 struct StripCount {
     n: usize,
+    vortices: usize,
     warning: Option<Warning>,
+    vortex_warning: Option<Warning>,
 }
 
 impl StripCount {
-    // Ported from AVL 3.52 amake.f: SDUPL (IF(NSTRIP.GT.NSMAX) ... STOP)
+    // Ported from AVL 3.52 amake.f: SDUPL (IF(NSTRIP.GT.NSMAX) ... STOP,
+    // IF(NVOR.GT.NVMAX) ... STOP)
     fn add(&mut self, s: &Surface) -> Result<(), LexError> {
         // A surface AVL stops on has been refused by the spanwise check.
         let n = crate::strips::surface_strips(s).map_or(0, |v| v.len());
+        // MAKESURF: NVC = NVC1, cut to KCMAX; a strip gets NVC vortices.
+        let nvc = s.n_chord.clamp(0, CHORD_VORTEX_LIMIT) as usize;
         self.n += n;
+        self.vortices += n * nvc;
         if self.n > NSMAX && self.warning.is_none() {
             self.warning = Some(Warning {
                 line: s.line,
@@ -351,21 +371,49 @@ impl StripCount {
                 ),
             });
         }
+        if self.vortices > NVMAX && self.vortex_warning.is_none() {
+            self.vortex_warning = Some(Warning {
+                line: s.line,
+                message: format!(
+                    "surface '{}' brings the vortices to {}, over AVL's {NVMAX}-vortex arrays: \
+                     AVL 3.52 builds them past its arrays without a check, so its results \
+                     for this file can't be trusted",
+                    s.name, self.vortices
+                ),
+            });
+        }
         if s.y_duplicate.is_some() && n > 0 {
-            if self.n + n > NSMAX {
-                return Err(LexError {
-                    line: s.line,
-                    column: 1,
-                    message: format!(
-                        "surface '{}': its YDUPLICATE image would bring the strips to {}, over \
-                         AVL's limit of {NSMAX}; AVL 3.52 prints \"{}\" and stops",
-                        s.name,
-                        self.n + n,
-                        sdupl_strip_overflow_message()
-                    ),
-                });
-            }
-            self.n += n;
+            // SDUPL adds the image strips one at a time, checking NSTRIP
+            // first and then NVOR after each of the strip's vortices: the
+            // image strip (from 1) at which each check would stop AVL.
+            let strip_stop = NSMAX.saturating_sub(self.n) + 1;
+            let vortex_stop = NVMAX
+                .saturating_sub(self.vortices)
+                .checked_div(nvc)
+                .map_or(usize::MAX, |k| k + 1);
+            let (what, total, message) = if strip_stop <= n && strip_stop <= vortex_stop {
+                ("strips", self.n + n, sdupl_strip_overflow_message())
+            } else if vortex_stop <= n {
+                (
+                    "vortices",
+                    self.vortices + n * nvc,
+                    sdupl_vortex_overflow_message(),
+                )
+            } else {
+                self.n += n;
+                self.vortices += n * nvc;
+                return Ok(());
+            };
+            let limit = if what == "strips" { NSMAX } else { NVMAX };
+            return Err(LexError {
+                line: s.line,
+                column: 1,
+                message: format!(
+                    "surface '{}': its YDUPLICATE image would bring the {what} to {total}, over \
+                     AVL's limit of {limit}; AVL 3.52 prints \"{message}\" and stops",
+                    s.name,
+                ),
+            });
         }
         Ok(())
     }

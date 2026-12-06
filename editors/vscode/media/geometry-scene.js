@@ -1,0 +1,176 @@
+// The 3D geometry panel's data side (T513): turns the server's
+// `ravl/geometry` answer (docs/vscode-model.md) into flat vertex arrays for
+// three.js, maps model-tree items to what they select, and frames the
+// camera. No three.js and no DOM here, so Node's test runner checks it
+// (src/unit-test/geometry.test.ts); media/geometry.js draws the arrays.
+//
+// Coordinates stay in AVL's axes (x aft, y right, z up); the panel's camera
+// uses z as up.
+
+/** The `ravl/geometry` shape this panel reads. */
+export const SCHEMA = 1;
+
+/**
+ * What a model-tree item selects in the 3D view: a surface or a body by its
+ * 0-based index in the file (the geometry's `source`), or nothing.
+ * Tree ids: `surface/<i>`, `surface/<i>/section/...`, `body/<i>`.
+ */
+export function selectionOf(nodeId) {
+  if (typeof nodeId !== "string") {
+    return null;
+  }
+  const m = /^(surface|body)\/(\d+)(\/|$)/.exec(nodeId);
+  return m === null ? null : { kind: m[1], index: Number(m[2]) };
+}
+
+/** True if `item` (a scene surface or body of `kind`) is selected. */
+export function isSelected(selection, kind, item) {
+  return selection !== null && selection.kind === kind && item.source === selection.index;
+}
+
+function finite(p) {
+  return Array.isArray(p) && p.length >= 3 && p.slice(0, 3).every((x) => typeof x === "number" && Number.isFinite(x));
+}
+
+/** Two triangles (0,1,2) and (0,2,3) per quad with finite corners. */
+export function quadTriangles(quads) {
+  const out = [];
+  for (const q of quads) {
+    if (q.length !== 4 || !q.every(finite)) {
+      continue;
+    }
+    for (const k of [0, 1, 2, 0, 2, 3]) {
+      out.push(q[k][0], q[k][1], q[k][2]);
+    }
+  }
+  return out;
+}
+
+/** The 4 edges of each quad with finite corners, as line segments. */
+export function quadEdges(quads) {
+  const out = [];
+  for (const q of quads) {
+    if (q.length !== 4 || !q.every(finite)) {
+      continue;
+    }
+    for (let k = 0; k < 4; k++) {
+      const a = q[k];
+      const b = q[(k + 1) % 4];
+      out.push(a[0], a[1], a[2], b[0], b[1], b[2]);
+    }
+  }
+  return out;
+}
+
+/**
+ * A body as line segments: its source line, and a circle of `sides`
+ * segments in the y-z plane around each node with a positive radius.
+ */
+export function bodyLines(nodes, sides = 16) {
+  const out = [];
+  const ok = nodes.filter((n) => finite(n));
+  for (let k = 0; k + 1 < ok.length; k++) {
+    const [a, b] = [ok[k], ok[k + 1]];
+    out.push(a[0], a[1], a[2], b[0], b[1], b[2]);
+  }
+  for (const n of ok) {
+    const r = n[3];
+    if (typeof r !== "number" || !Number.isFinite(r) || r <= 0) {
+      continue;
+    }
+    for (let s = 0; s < sides; s++) {
+      const t0 = (2 * Math.PI * s) / sides;
+      const t1 = (2 * Math.PI * (s + 1)) / sides;
+      out.push(n[0], n[1] + r * Math.cos(t0), n[2] + r * Math.sin(t0));
+      out.push(n[0], n[1] + r * Math.cos(t1), n[2] + r * Math.sin(t1));
+    }
+  }
+  return out;
+}
+
+/**
+ * The scene for a `ravl/geometry` answer: per surface the filled panels
+ * (triangles) and the panel grid (lines), per body its lines. Returns
+ * `null` for an answer this panel cannot read (`null`, or another schema).
+ */
+export function buildScene(geometry) {
+  if (geometry === null || typeof geometry !== "object" || geometry.schema !== SCHEMA) {
+    return null;
+  }
+  const surfaces = (geometry.surfaces ?? []).map((s) => ({
+    name: s.name,
+    source: s.source,
+    image: s.image === true,
+    component: s.component,
+    panels: s.panels.length,
+    triangles: quadTriangles(s.panels),
+    grid: quadEdges(s.panels),
+  }));
+  const bodies = (geometry.bodies ?? []).map((b) => ({
+    name: b.name,
+    source: b.source,
+    image: b.image === true,
+    lines: bodyLines(b.nodes),
+  }));
+  return {
+    status: geometry.status,
+    error: geometry.error ?? null,
+    bounds: geometry.bounds ?? null,
+    surfaces,
+    bodies,
+  };
+}
+
+/** What the panel reports after drawing a scene. */
+export function summary(scene) {
+  if (scene === null) {
+    return { surfaces: 0, sources: 0, bodies: 0, panels: 0, triangles: 0 };
+  }
+  return {
+    surfaces: scene.surfaces.length,
+    sources: new Set(scene.surfaces.map((s) => s.source)).size,
+    bodies: scene.bodies.length,
+    panels: scene.surfaces.reduce((n, s) => n + s.panels, 0),
+    triangles: scene.surfaces.reduce((n, s) => n + s.triangles.length / 9, 0),
+  };
+}
+
+/** How many scene items `selection` highlights. */
+export function highlighted(scene, selection) {
+  if (scene === null) {
+    return 0;
+  }
+  return (
+    scene.surfaces.filter((s) => isSelected(selection, "surface", s)).length +
+    scene.bodies.filter((b) => isSelected(selection, "body", b)).length
+  );
+}
+
+/**
+ * The camera's orbit for `bounds`: its target (the middle of the box) and a
+ * distance that fits the box's diagonal in a field of view of `fovDeg`.
+ * Without bounds, a unit box at the origin.
+ */
+export function frame(bounds, fovDeg = 40) {
+  const min = bounds?.min ?? [-1, -1, -1];
+  const max = bounds?.max ?? [1, 1, 1];
+  const target = [0, 1, 2].map((k) => (min[k] + max[k]) / 2);
+  const diag = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+  const radius = Math.max(diag / 2, 1e-6);
+  const distance = radius / Math.sin(((fovDeg / 2) * Math.PI) / 180);
+  return { target, radius, distance };
+}
+
+/**
+ * The camera position on a sphere around `target`: azimuth from the -x
+ * axis (looking aft at the nose is azimuth 0) toward +y, elevation above
+ * the x-y plane, both in radians.
+ */
+export function orbitPosition(target, distance, azimuth, elevation) {
+  const c = Math.cos(elevation);
+  return [
+    target[0] - distance * c * Math.cos(azimuth),
+    target[1] - distance * c * Math.sin(azimuth),
+    target[2] + distance * Math.sin(elevation),
+  ];
+}

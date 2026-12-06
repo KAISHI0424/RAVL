@@ -188,8 +188,12 @@ fn check(case: &str) -> usize {
     for (i, (v, w)) in m.vortices.iter().zip(&d.vortices).enumerate() {
         let at = format!("vortex {}", i + 1);
         assert_eq!(
-            (v.component, v.enforce_flow_tangency, v.sees_freestream),
-            (w.component, w.enforce_normal, w.sees_freestream),
+            (
+                usize::try_from(v.component).ok(),
+                v.enforce_flow_tangency,
+                v.sees_freestream
+            ),
+            (Some(w.component), w.enforce_normal, w.sees_freestream),
             "{case}: {at}"
         );
         c.v3(&format!("{at} RV1"), v.left, w.rv1);
@@ -430,4 +434,174 @@ fn every_probed_body_file_matches_avls_bodies() {
     // The probe's files that AVL loads, less the 3 stale-body files.
     assert_eq!((files, images, strays), (55, 11, 9));
     assert!(values > 2000, "{values}");
+}
+
+/// The files of a one-process-per-file probe that AVL loaded: label/name
+/// and the probe's lines for it.
+fn probe_files(probe: &str) -> Vec<(String, Vec<String>)> {
+    let text = ravl_testdata::probe_text(probe).unwrap();
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    let mut current: Option<(String, Vec<String>)> = None;
+    for line in text.lines() {
+        if let Some(r) = line.strip_prefix("FILE ") {
+            out.extend(current.take());
+            let f: Vec<&str> = r.split_whitespace().collect();
+            if f[1] == "0" {
+                current = Some((f[0].to_string(), Vec::new()));
+            }
+        } else if line.starts_with("TRY ") {
+            out.extend(current.take());
+        } else if let Some((_, lines)) = current.as_mut() {
+            lines.push(line.to_string());
+        }
+    }
+    out.extend(current);
+    out
+}
+
+/// The mesh of a probe's file `label/name`.
+fn probe_mesh(file: &str) -> Mesh {
+    let (label, name) = file.split_once('/').unwrap();
+    let dir = if label == "runs" {
+        runs_dir()
+    } else {
+        ravl_testdata::workspace_root()
+            .join("tests/data/avl-quirks")
+            .join(label)
+    };
+    let bytes = std::fs::read(dir.join(name)).unwrap();
+    let latin1 = ravl_io::text::decode(&bytes).latin1;
+    let f = load_avl_bytes(&bytes, &dir).unwrap_or_else(|e| panic!("{file}: {e}"));
+    Mesh::from_avl(&f, &dir, latin1).unwrap_or_else(|e| panic!("{file}: {e}"))
+}
+
+fn floats(r: &str) -> Vec<f64> {
+    r.split_whitespace().map(|x| x.parse().unwrap()).collect()
+}
+
+/// T308: every strip's polar `CLCD` and `LVISCSTRP` equal the `strip_polar`
+/// probe (all 55 samples and the cdcl scenario files, images included).
+#[test]
+fn every_strip_polar_matches_avl() {
+    let (mut files, mut strips, mut viscous) = (0, 0, 0);
+    for (file, lines) in probe_files("strip_polar") {
+        let m = probe_mesh(&file);
+        let mut c = Cmp {
+            case: &file,
+            tol: 1e-12,
+            values: 0,
+        };
+        let rows: Vec<Vec<f64>> = lines
+            .iter()
+            .filter_map(|l| l.strip_prefix("P "))
+            .map(floats)
+            .collect();
+        assert_eq!(rows.len(), m.strips.len(), "{file}");
+        for r in &rows {
+            let j = r[0] as usize;
+            let s = &m.strips[j - 1];
+            assert_eq!(s.viscous, r[1] == 1.0, "{file}: strip {j}");
+            for (k, (g, w)) in s.polar.iter().zip(&r[2..]).enumerate() {
+                c.eq_tol(
+                    &format!("strip {j} CLCD({})", k + 1),
+                    *g,
+                    *w,
+                    1e-12 * w.abs().max(1.0),
+                );
+            }
+            viscous += usize::from(s.viscous);
+            strips += 1;
+        }
+        files += 1;
+    }
+    assert_eq!(files, 61);
+    assert!(strips > 4000 && viscous > 500, "{strips} {viscous}");
+}
+
+/// T308: the aft-panel thickness nodes of every vortex the `cpoml_input`
+/// probe prints (all 55 samples and 84 scenario files, images included).
+#[test]
+fn every_thickness_node_matches_avl() {
+    let (mut files, mut nodes) = (0, 0);
+    for (file, lines) in probe_files("cpoml_input") {
+        let m = probe_mesh(&file);
+        let size = m
+            .strips
+            .iter()
+            .flat_map(|s| [s.le_left, s.le_right])
+            .flat_map(|p| [p.x, p.y, p.z])
+            .fold(1.0f64, |a, x| a.max(x.abs()));
+        let mut c = Cmp {
+            case: &file,
+            tol: 1e-10 * size,
+            values: 0,
+        };
+        for r in lines.iter().filter_map(|l| l.strip_prefix("C ")) {
+            let v = floats(r);
+            let i = v[0] as usize;
+            let a = m.vortices[i - 1].aft_nodes;
+            let got = [
+                a[0].xy[0],
+                a[0].xy[1],
+                a[1].xy[0],
+                a[1].xy[1],
+                a[0].z_lower,
+                a[0].z_upper,
+                a[1].z_lower,
+                a[1].z_upper,
+            ];
+            for (k, (g, w)) in got.iter().zip(&v[1..]).enumerate() {
+                let name = [
+                    "XYN1x", "XYN1y", "XYN2x", "XYN2y", "ZLON1", "ZUPN1", "ZLON2", "ZUPN2",
+                ];
+                c.eq(&format!("vortex {i} {}", name[k]), *g, *w);
+            }
+            nodes += 1;
+        }
+        files += 1;
+    }
+    assert_eq!(files, 139);
+    // Every C row of the probe (one per vortex with thickness nodes).
+    assert_eq!(nodes, 7743);
+}
+
+/// T308: `SDUPL` copies `CLCD` and `LVISCSTRP` to the image strips (amake.f
+/// lines 830-832). No probed file has both `CDCL` and `YDUPLICATE`, so this
+/// takes AVL's testcdcl_surface.avl (checked against the probe above), adds
+/// a `YDUPLICATE` (with `IYsym` 0, as AVL needs), and checks that the image
+/// strips carry their parents' polars bit for bit and that the parents are
+/// unchanged.
+#[test]
+fn image_strips_copy_their_parents_polars() {
+    let dir = runs_dir();
+    let text = std::fs::read_to_string(dir.join("testcdcl_surface.avl"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let plain = load_avl_bytes(text.as_bytes(), &dir).unwrap();
+    let plain = Mesh::from_avl(&plain, &dir, false).unwrap();
+    let dup = text
+        .replacen("\n 1       0       0.0\n", "\n 0       0       0.0\n", 1)
+        .replacen("\nCDCL\n", "\nYDUPLICATE\n0.0\nCDCL\n", 1);
+    assert_ne!(dup, text);
+    assert!(dup.contains("YDUPLICATE") && dup.contains("\n 0       0       0.0\n"));
+    let f = load_avl_bytes(dup.as_bytes(), &dir).unwrap();
+    let m = Mesh::from_avl(&f, &dir, false).unwrap();
+    assert_eq!(m.surfaces.len(), 2);
+    assert!(m.surfaces[1].reflected);
+    let n = plain.strips.len();
+    assert_eq!((n, m.strips.len()), (10, 20));
+    for j in 0..n {
+        let (p, s, i) = (&plain.strips[j], &m.strips[j], &m.strips[n + j]);
+        assert_eq!(
+            s.polar.map(f64::to_bits),
+            p.polar.map(f64::to_bits),
+            "strip {j}"
+        );
+        assert_eq!(
+            i.polar.map(f64::to_bits),
+            s.polar.map(f64::to_bits),
+            "image {j}"
+        );
+        assert_eq!((s.viscous, i.viscous), (true, true), "strip {j}");
+    }
 }

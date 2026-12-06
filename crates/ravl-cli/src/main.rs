@@ -11,8 +11,27 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
-/// `--version` text: RAVL's version and the AVL version it ports.
-const LONG_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " (Rust port of AVL 3.52)");
+/// The AVL version RAVL ports (`VERSION` in AVL's `avl.f`), as a literal
+/// for `concat!`.
+macro_rules! avl_version {
+    () => {
+        "3.52"
+    };
+}
+
+/// `--version` text (T156): RAVL's version, the AVL version it ports and
+/// the license, in the GNU style.
+const LONG_VERSION: &str = concat!(
+    env!("CARGO_PKG_VERSION"),
+    "\nRust port of AVL ",
+    avl_version!(),
+    " (Mark Drela and Harold Youngren, MIT)",
+    "\nLicense ",
+    env!("CARGO_PKG_LICENSE"),
+    ": GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.",
+    "\nThis is free software: you are free to change and redistribute it.",
+    "\nThere is NO WARRANTY, to the extent permitted by law."
+);
 
 #[derive(Debug, Parser)]
 #[command(
@@ -104,11 +123,35 @@ mod tests {
     }
 
     #[test]
-    fn version_names_avl() {
+    fn version_names_avl_and_the_license() {
+        let lines: Vec<&str> = LONG_VERSION.lines().collect();
+        assert_eq!(lines.len(), 5);
+        assert_eq!(lines[0], env!("CARGO_PKG_VERSION"));
         assert_eq!(
-            LONG_VERSION,
-            format!("{} (Rust port of AVL 3.52)", env!("CARGO_PKG_VERSION"))
+            lines[1],
+            "Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)"
         );
+        assert_eq!(
+            lines[2],
+            "License GPL-3.0-or-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>."
+        );
+    }
+
+    /// The AVL version named is the pinned reference source's own.
+    #[test]
+    fn avl_version_is_the_reference_sources() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let avl = std::fs::read_to_string(root.join(concat!(
+            "reference/avl-",
+            avl_version!(),
+            "/src/avl.f"
+        )))
+        .unwrap();
+        let set: Vec<&str> = avl
+            .lines()
+            .filter(|l| l.trim_start().starts_with("VERSION ="))
+            .collect();
+        assert_eq!(set, [concat!("      VERSION = ", avl_version!())]);
     }
 
     #[test]

@@ -339,7 +339,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T116 | [auto] | S | `ravl modes`: eigenvalues and the mode table | T111, T108 | Snapshot test for `plane` | todo |
 | T117 | [auto] | S | Release workflow: build Windows, macOS and Linux binaries on a version tag and attach them to a GitHub Release | T005 | Workflow passes on a test tag in a dry run | todo |
 | T132 | [auto] | S | Shell completions and a man page for `ravl` (`clap_complete`, `clap_mangen`), built by a `cargo xtask`-style binary | T111 | Generated files for bash, zsh, fish and PowerShell are non-empty and list every subcommand; man page snapshot test | todo |
-| T156 | [auto] | S | `ravl --version`: RAVL version, the AVL version it ports (3.52) and the GPL-3.0 line | T111 | Exact output test | todo |
+| T156 | [auto] | S | `ravl --version`: RAVL version, the AVL version it ports (3.52) and the GPL-3.0 line | T111 | Exact output test | done (2026-12-06, `task/T156-version`; `ravl --version` (and each subcommand's) prints the version, "Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)" and the GNU-style GPL-3.0-or-later lines; exact-output tests, the license taken from Cargo.toml and AVL's version checked against `VERSION = 3.52` in the pinned avl.f; `-V` stays one line) |
 | T163 | [auto] | S | `ravl check <file.avl>`: parse the file and print warnings and errors with line numbers; exit code 0 or 1 | T111 | Exact output and exit code for a clean sample, a file with warnings and a broken file | todo |
 
 ## Phase 7: GUI to v1.0

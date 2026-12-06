@@ -9,6 +9,7 @@
 //! needs the slope) for the STL export later.
 
 use crate::airfoil::SectionAirfoil;
+use crate::interp::akima;
 use crate::naca::NacaSection;
 
 /// Where a [`SectionShape`] came from.
@@ -99,4 +100,28 @@ impl From<SectionAirfoil> for SectionShape {
             z_upper: s.z_upper,
         }
     }
+}
+
+/// The camber slope at chord fraction `xc` of a strip between two sections,
+/// as AVL's `MAKESURF` sets `SLOPEC` (at a control point) and `SLOPEV` (at a
+/// vortex): each section's slope at `xc` from [`akima`] on its stations,
+/// blended by the strip's span fraction `fc` (0 at `left`, 1 at `right`),
+/// each weighted by its chord over the strip's chord:
+///
+/// `(1 - fc) (c_left / c) s_left + fc (c_right / c) s_right`
+///
+/// with `chords = [c_left, c_right, c]`. Weighting by chord blends the
+/// camber *heights* linearly across the span, not the slopes.
+// Ported from AVL 3.52 amake.f: MAKESURF (lines 517-528)
+pub fn blended_slope(
+    left: &SectionShape,
+    right: &SectionShape,
+    xc: f64,
+    fc: f64,
+    chords: [f64; 3],
+) -> f64 {
+    let (slopel, _) = akima(&left.x, &left.slope, xc);
+    let (sloper, _) = akima(&right.x, &right.slope, xc);
+    let [chordl, chordr, chordc] = chords;
+    (1.0 - fc) * (chordl / chordc) * slopel + fc * (chordr / chordc) * sloper
 }

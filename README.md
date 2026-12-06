@@ -22,10 +22,10 @@ Tasks in [`TASKS.md`](TASKS.md) by roadmap phase. Generated: run
 | Phase 5: Flight dynamics | 1 | 7 | 0 | 0 | 8 |
 | Phase 6: CLI release v0.1 | 7 | 11 | 0 | 0 | 18 |
 | Phase 7: GUI to v1.0 | 0 | 9 | 0 | 0 | 9 |
-| Phase 8b: Theory cross-check | 8 | 8 | 0 | 0 | 16 |
+| Phase 8b: Theory cross-check | 9 | 7 | 0 | 0 | 16 |
 | Phase 9: Bridge to CFD and FEM (STL export) | 0 | 6 | 0 | 0 | 6 |
 | Things only Kaishi can provide | 3 | 0 | 0 | 0 | 3 |
-| **All** | **134** | **104** | **0** | **5** | **243** |
+| **All** | **135** | **103** | **0** | **5** | **243** |
 <!-- status:end -->
 
 ## License

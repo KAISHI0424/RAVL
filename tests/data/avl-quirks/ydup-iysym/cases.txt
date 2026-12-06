@@ -1,0 +1,18 @@
+# name: what the file has
+y01_surface_iysym1: surface YDUPLICATE 0.0 with iYsym 1
+y02_surface_iysym_minus1: surface YDUPLICATE 0.0 with iYsym -1
+y03_surface_iysym3: surface YDUPLICATE 0.0 with iYsym 3 (AVL makes it 1)
+y04_surface_iysym_minus7: surface YDUPLICATE 0.0 with iYsym -7 (AVL makes it -1)
+y05_surface_iysym0: surface YDUPLICATE 0.0 with iYsym 0: allowed
+y06_surface_nonzero: surface YDUPLICATE 0.5 with iYsym 1: allowed
+y07_surface_minus_zero: surface YDUPLICATE -0.0 with iYsym 1
+y08_surface_tiny: surface YDUPLICATE 1e-30 with iYsym 1: not zero
+y09_surface_comment: surface YDUPLICATE 0 with an inline comment, iYsym 1
+y10_surface_exponent: surface YDUPLICATE 0.0D0 with iYsym 1
+y11_second_surface: second surface has YDUPLICATE 0.0, iYsym 1
+y12_body_iysym1: body (y = 1) YDUPLICATE 0.0 with iYsym 1
+y13_body_iysym0: body (y = 1) YDUPLICATE 0.0 with iYsym 0: allowed
+y14_body_on_plane_iysym1: body on the symmetry plane, YDUPLICATE 0.0, iYsym 1
+y15_misplaced: YDUPLICATE 0.0 before any surface, iYsym 1
+y16_after_dropped_body: YDUPLICATE 0.0 after a body dropped for a 1-point BFILE, iYsym 1
+y17_surface_iysym1_value_line_number: blank lines before a second surface with YDUPLICATE 0.0, iYsym 1

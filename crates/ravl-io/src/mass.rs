@@ -128,7 +128,7 @@ pub fn parse_mass(text: &str) -> MassFile {
     let mut fac = [1.0; MASS_COLUMNS];
     let mut add = [0.0; MASS_COLUMNS];
 
-    for (i, raw) in text.lines().enumerate() {
+    for (i, raw) in crate::lexer::records(text).enumerate() {
         let number = i + 1;
         match raw.chars().next() {
             Some('#' | '!') => continue,

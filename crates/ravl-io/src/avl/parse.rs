@@ -24,7 +24,7 @@ impl<'a> Lines<'a> {
         Lines {
             lines: significant_lines(src).collect(),
             pos: 0,
-            last_line: src.lines().count().max(1),
+            last_line: crate::lexer::records(src).count().max(1),
         }
     }
 

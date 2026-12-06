@@ -173,10 +173,11 @@ pub const LINE_LENGTH: usize = 256;
 ///   before it are kept (`NLINE = KEXL-1`).
 ///
 /// [`Line::text`] is AVL's `LINE(1:NLINE)`. AVL counts bytes; RAVL counts
-/// characters, which is the same for ASCII files.
+/// characters, which is the same for ASCII files. Lines are split as
+/// gfortran splits records ([`records`]).
 // Ported from AVL 3.52 ainput.f: RDLINE
 pub fn significant_lines(src: &str) -> impl Iterator<Item = Line<'_>> {
-    src.lines().enumerate().filter_map(|(i, raw)| {
+    records(src).enumerate().filter_map(|(i, raw)| {
         let line = raw
             .char_indices()
             .nth(LINE_LENGTH)
@@ -198,6 +199,29 @@ pub fn significant_lines(src: &str) -> impl Iterator<Item = Line<'_>> {
             full: body,
             column: lead + 1,
         })
+    })
+}
+
+/// The records (lines) of a text file, split the way the gfortran-built
+/// AVL's formatted `READ`s split them: a record ends at `\n`, at `\r\n`
+/// (Windows line ends) or at a lone `\r` (old Mac line ends, or a stray
+/// carriage return), and a terminator at the very end of the file does not
+/// start another record. So `a\rb` is two lines, as in AVL, where
+/// [`str::lines`] would see one line holding a `\r`.
+// Matches libgfortran's formatted sequential READ (checked by the records probe)
+pub fn records(text: &str) -> impl Iterator<Item = &str> + '_ {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let Some(k) = rest.find(['\n', '\r']) else {
+            return Some(std::mem::take(&mut rest));
+        };
+        let record = &rest[..k];
+        let terminator = if rest[k..].starts_with("\r\n") { 2 } else { 1 };
+        rest = &rest[k + terminator..];
+        Some(record)
     })
 }
 

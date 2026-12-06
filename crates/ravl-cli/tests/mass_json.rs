@@ -306,10 +306,13 @@ fn errors_are_json_with_exit_code_1() {
 
 #[test]
 fn the_pages_example_equals_the_output() {
-    let page = std::fs::read_to_string(workspace_root().join("docs/cli-json.md")).unwrap();
+    // Windows CI checks docs out with CRLF line ends.
+    let page = std::fs::read_to_string(workspace_root().join("docs/cli-json.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
     let section = &page[page.find("## `ravl mass --json").unwrap()..];
     let start = section.find("```json\n").unwrap() + 8;
     let example = &section[start..start + section[start..].find("```").unwrap()];
     let (_, out, _) = run(&samples(), &["plane.mass"]);
-    assert_eq!(example.replace("\r\n", "\n"), out);
+    assert_eq!(example, out);
 }

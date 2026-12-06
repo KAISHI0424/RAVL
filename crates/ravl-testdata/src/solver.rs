@@ -34,6 +34,7 @@
 //! FSPAN <j> <CNC> <CL_LSTRP> <CD_LSTRP> <CMC4_LSTRP> <CA_LSTRP> <CN_LSTRP> <CLT_LSTRP>
 //!       <CLA_LSTRP> <CMLE_LSTRP>   (strip-local loading, T322; every strip)
 //! FSURF <is> <CFSURF(3)> <CMSURF(3)> <CLSURF> <CDSURF> <CYSURF>  (every surface)
+//! FSURFL <is> <CF_LSRF(3)> <CM_LSRF(3)> <CL_LSRF> <CD_LSRF>   (surface-local loads, T357)
 //! DCP <i> <DCP(i)> <DCP_U(i,1..6)>   (SFFORC's loading, T318; sampled rows)
 //! DCPD <n> <i> <DCP_D(i,n)>       (every control, sampled rows)
 //! DCPG <n> <i> <DCP_G(i,n)>       (every design, sampled rows)
@@ -138,6 +139,20 @@ pub struct DerivRow {
     pub cnc: f64,
 }
 
+/// SFFORC's surface-local loads on one surface (T357): referred to the
+/// surface's own area and mean chord, moments about its root LE point.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SurfaceLocalRow {
+    /// `CF_LSRF(1:3)`.
+    pub cf: [f64; 3],
+    /// `CM_LSRF(1:3)`.
+    pub cm: [f64; 3],
+    /// `CL_LSRF`: along the surface's lift direction.
+    pub cl: f64,
+    /// `CD_LSRF`: along `VINF`.
+    pub cd: f64,
+}
+
 /// One solver dump.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SolverDump {
@@ -208,6 +223,9 @@ pub struct SolverDump {
     pub strip_span: Vec<SpanRow>,
     /// AERO's surface forces at that state.
     pub surface_forces: Vec<ForceRow>,
+    /// SFFORC's surface-local loads, surfaces 1, 2, ... (empty in dumps
+    /// from before T357).
+    pub surface_local: Vec<SurfaceLocalRow>,
     /// SFFORC's `DCP(i)` and `DCP_U(i, 1..6)` on the sampled rows `i`
     /// (1-based).
     pub dcp: Vec<(usize, f64, [f64; 6])>,
@@ -250,11 +268,11 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 34] = [
+const KEYS: [&str; 35] = [
     "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
     "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG", "GDSTATE", "GDD", "GDG",
-    "FSTRIP", "FSPAN", "FSURF", "DCP", "DCPD", "DCPG", "FSTRU", "FSTRD", "FSTRG", "FSURU", "FSURD",
-    "FSURG",
+    "FSTRIP", "FSPAN", "FSURF", "FSURFL", "DCP", "DCPD", "DCPG", "FSTRU", "FSTRD", "FSTRG",
+    "FSURU", "FSURD", "FSURG",
 ];
 
 /// The sensitivity rows after the DCP rows (T323).
@@ -406,7 +424,10 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
             return Err(f.err("after the DCP rows"));
         }
         if !d.strip_forces.is_empty()
-            && !matches!(key, "FSTRIP" | "FSPAN" | "FSURF" | "DCP" | "DCPD" | "DCPG")
+            && !matches!(
+                key,
+                "FSTRIP" | "FSPAN" | "FSURF" | "FSURFL" | "DCP" | "DCPD" | "DCPG"
+            )
             && !DERIV_KEYS.contains(&key)
         {
             return Err(f.err("after the FSTRIP rows"));
@@ -414,7 +435,16 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
         if !d.gdcalc.is_empty()
             && !matches!(
                 key,
-                "GDSTATE" | "GDD" | "GDG" | "FSTRIP" | "FSPAN" | "FSURF" | "DCP" | "DCPD" | "DCPG"
+                "GDSTATE"
+                    | "GDD"
+                    | "GDG"
+                    | "FSTRIP"
+                    | "FSPAN"
+                    | "FSURF"
+                    | "FSURFL"
+                    | "DCP"
+                    | "DCPD"
+                    | "DCPG"
             )
             && !DERIV_KEYS.contains(&key)
         {
@@ -753,8 +783,21 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     t.last_mut().unwrap().push(row);
                 }
             }
+            "FSURFL" => {
+                order(!d.surface_forces.is_empty(), "the FSURF rows")?;
+                f.index(d.surface_local.len() + 1)?;
+                d.surface_local.push(SurfaceLocalRow {
+                    cf: f.vec3()?,
+                    cm: f.vec3()?,
+                    cl: f.real()?,
+                    cd: f.real()?,
+                });
+            }
             "FSURF" => {
                 order(!d.strip_forces.is_empty(), "the FSTRIP rows")?;
+                if !d.surface_local.is_empty() {
+                    return Err(f.err("out of place"));
+                }
                 f.index(d.surface_forces.len() + 1)?;
                 d.surface_forces.push(force_row(&mut f)?);
             }
@@ -899,6 +942,13 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                 "FSTRU, FSTRD, FSTRG, FSURU, FSURD, FSURG rows: {got:?}, expected {want:?}"
             )));
         }
+    }
+    if !d.surface_local.is_empty() && d.surface_local.len() != d.surface_forces.len() {
+        return Err(DataError(format!(
+            "{} FSURFL rows for {} FSURF rows",
+            d.surface_local.len(),
+            d.surface_forces.len()
+        )));
     }
     if !d.strip_span.is_empty() && d.strip_span.len() != d.strip_forces.len() {
         return Err(DataError(format!(
@@ -1714,6 +1764,65 @@ mod tests {
             (
                 t.replacen(&format!(" {TWO}\nFSTRU 1 2"), "\nFSTRU 1 2", 1),
                 format!("line {}: FSTRU row: too few fields", l("FSTRU 1 1")),
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(err(&text), want, "{text}");
+        }
+    }
+
+    #[test]
+    fn surface_local_rows() {
+        let z = "0.0000000000000000E+000";
+        let mut t = with_forces();
+        for j in 1..=2 {
+            t += &format!("FSURFL {j} {ONE} {z} {TWO} {z} {ONE} {z} {TWO} {ONE}\n");
+        }
+        let d = parse_solver(&t).unwrap();
+        let want = SurfaceLocalRow {
+            cf: [1.0, 0.0, 2.0],
+            cm: [0.0, 1.0, 0.0],
+            cl: 2.0,
+            cd: 1.0,
+        };
+        assert_eq!(d.surface_local, vec![want; 2]);
+        assert!(
+            parse_solver(&with_forces())
+                .unwrap()
+                .surface_local
+                .is_empty()
+        );
+        let l = |n: &str| line_of(&t, n);
+        let cases: Vec<(String, String)> = vec![
+            (
+                t.replace("FSURFL 2", "FSURFL 3"),
+                format!("line {}: FSURFL row: number 3, expected 2", l("FSURFL 2")),
+            ),
+            (
+                t.replace("FSURFL 2", "FSURF 3"),
+                format!("line {}: FSURF row: out of place", l("FSURFL 2")),
+            ),
+            (
+                t.replace("FSURF 1", "FSURFL 1")
+                    .replace("FSURF 2", "FSURFL 2"),
+                format!("line {}: FSURFL row before the FSURF rows", l("FSURF 1")),
+            ),
+            (
+                t.replacen(
+                    &format!(" {TWO} {ONE}\nFSURFL 2"),
+                    &format!(" {TWO}\nFSURFL 2"),
+                    1,
+                ),
+                format!("line {}: FSURFL row: too few fields", l("FSURFL 1")),
+            ),
+            (
+                t[..t.find("FSURFL 2").unwrap()].to_string(),
+                "1 FSURFL rows for 2 FSURF rows".to_string(),
+            ),
+            (
+                t.clone()
+                    + &format!("DCP 1 {ONE} {ONE} {ONE} {ONE} {ONE} {ONE} {ONE}\nFSURFL 3 {ONE}"),
+                format!("line {}: FSURFL row: after the DCP rows", l("FSURFL 2") + 2),
             ),
         ];
         for (text, want) in cases {

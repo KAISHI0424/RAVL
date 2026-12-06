@@ -82,6 +82,8 @@
 !          <CMLE_LSTRP(j)>   (strip-local loading, every strip; T322)
 !   FSURF <is> <CFSURF(1:3,is)> <CMSURF(1:3,is)> <CLSURF(is)>
 !          <CDSURF(is)> <CYSURF(is)>   (every surface)
+!   FSURFL <is> <CF_LSRF(1:3,is)> <CM_LSRF(1:3,is)> <CL_LSRF(is)>
+!          <CD_LSRF(is)>   (surface-local loads, every surface; T357)
 !   DCP <i> <DCP(i)> <DCP_U(i,1..6)>   (sampled rows i as for AIC)
 !   DCPD <n> <i> <DCP_D(i,n)>   (every control, sampled rows)
 !   DCPG <n> <i> <DCP_G(i,n)>   (every design variable, sampled rows)
@@ -362,6 +364,11 @@ C     file's, as INPUT sets it).
        WRITE(*,'(A,1X,I0,9ES25.16E3)') 'FSURF', J,
      &   (CFSURF(K,J), K = 1, 3), (CMSURF(K,J), K = 1, 3),
      &   CLSURF(J), CDSURF(J), CYSURF(J)
+      ENDDO
+      DO J = 1, NSURF
+       WRITE(*,'(A,1X,I0,8ES25.16E3)') 'FSURFL', J,
+     &   (CF_LSRF(K,J), K = 1, 3), (CM_LSRF(K,J), K = 1, 3),
+     &   CL_LSRF(J), CD_LSRF(J)
       ENDDO
       DO I = 1, NVOR
        ROW = NVOR.LE.100 .OR. MOD(I-1,K40).EQ.0 .OR. I.EQ.NVOR

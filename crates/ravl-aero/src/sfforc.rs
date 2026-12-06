@@ -889,3 +889,111 @@ pub fn derivs_totals(mesh: &Mesh, surfaces: &[Derivs<LoadsDeriv>]) -> Derivs<Loa
     }
     t
 }
+
+/// One surface's loads in its own reference: force and moment referred to
+/// the surface's area (`SSURF`) and mean chord (`CAVESURF`), the moment
+/// about the root strip's leading edge, and lift and drag along the
+/// surface's own directions.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SurfaceLocal {
+    /// `CF_LSRF`.
+    pub cf: Vec3,
+    /// `CM_LSRF`: about the first strip's LE point (`RLE1`, or `RLE2` on a
+    /// `YDUPLICATE` image).
+    pub cm: Vec3,
+    /// `CL_LSRF`: along `lift`.
+    pub cl: f64,
+    /// `CD_LSRF`: along `VINF` (not normalized, as in AVL).
+    pub cd: f64,
+    /// `ENAVE`: the area-weighted average strip normal in the Trefftz
+    /// plane, normalized (`(0, 0, 1)` if it vanishes).
+    pub normal: Vec3,
+    /// `ULIFT`: `VINF` x (spanwise vector of `normal`), normalized
+    /// (`(0, 0, 1)` if it vanishes).
+    pub lift: Vec3,
+}
+
+/// SFFORC's surface-local loads of one surface from its strips' sums
+/// ([`strip_force`]) at the flight state `flow`.
+///
+/// # Panics
+/// If `strips` is empty or `strips` and `forces` differ in length.
+// Ported from AVL 3.52 aero.f: SFFORC (CF_LSRF, CM_LSRF, ENAVE, CL_LSRF)
+#[must_use]
+pub fn surface_local(
+    surface: &ravl_geom::mesh::Surface,
+    strips: &[ravl_geom::mesh::Strip],
+    forces: &[StripForce],
+    flow: &Flow,
+) -> SurfaceLocal {
+    assert_eq!(strips.len(), forces.len(), "one force per strip");
+    assert!(!strips.is_empty(), "a surface has strips");
+    let ssurf = surface.area;
+    let cave = surface.mean_chord;
+    let root = if surface.reflected {
+        strips[0].le_right
+    } else {
+        strips[0].le_left
+    };
+    let mut cf = [0.0f64; 3];
+    let mut cm = [0.0f64; 3];
+    let (mut en2, mut en3) = (0.0f64, 0.0f64);
+    for (s, f) in strips.iter().zip(forces) {
+        let sr = s.chord * s.width;
+        let cr = s.chord;
+        let rc4 = [s.le.x + 0.25 * cr, s.le.y, s.le.z];
+        en2 += sr * s.trefftz_normal_y;
+        en3 += sr * s.trefftz_normal_z;
+        let r = [rc4[0] - root.x, rc4[1] - root.y, rc4[2] - root.z];
+        let cfl = [f.cf.x, f.cf.y, f.cf.z];
+        let cml = [f.cm_c4.x, f.cm_c4.y, f.cm_c4.z];
+        // ICRS = (2, 3, 1), JCRS = (3, 1, 2), 0-based here.
+        for k in 0..3 {
+            let (ic, jc) = ((k + 1) % 3, (k + 2) % 3);
+            cf[k] += cfl[k] * sr / ssurf;
+            let dcm = sr / ssurf * cr / cave * (cml[k] + cfl[jc] * r[ic] - cfl[ic] * r[jc]) / cr;
+            cm[k] += dcm;
+        }
+    }
+    let mut en = [0.0, en2 / ssurf, en3 / ssurf];
+    let enmag = (en[0] * en[0] + en[1] * en[1] + en[2] * en[2]).sqrt();
+    if enmag == 0.0 {
+        en[2] = 1.0;
+    } else {
+        en = [en[0] / enmag, en[1] / enmag, en[2] / enmag];
+    }
+    let spn = Vec3::new(0.0, en[2], -en[1]);
+    let udrag = flow.vinf;
+    let mut ulift = cross(udrag, spn);
+    let ulmag = (ulift.x * ulift.x + ulift.y * ulift.y + ulift.z * ulift.z).sqrt();
+    if ulmag == 0.0 {
+        ulift.z = 1.0;
+    } else {
+        ulift = Vec3::new(ulift.x / ulmag, ulift.y / ulmag, ulift.z / ulmag);
+    }
+    let cf = Vec3::new(cf[0], cf[1], cf[2]);
+    SurfaceLocal {
+        cf,
+        cm: Vec3::new(cm[0], cm[1], cm[2]),
+        cl: dot(ulift, cf),
+        cd: dot(udrag, cf),
+        normal: Vec3::new(en[0], en[1], en[2]),
+        lift: ulift,
+    }
+}
+
+/// [`surface_local`] for every surface of `mesh` (images included).
+///
+/// # Panics
+/// If `forces` does not hold one entry per strip.
+#[must_use]
+pub fn surfaces_local(mesh: &Mesh, forces: &[StripForce], flow: &Flow) -> Vec<SurfaceLocal> {
+    assert_eq!(forces.len(), mesh.strips.len(), "one force per strip");
+    mesh.surfaces
+        .iter()
+        .map(|sf| {
+            let k = sf.first_strip..sf.first_strip + sf.n_span;
+            surface_local(sf, &mesh.strips[k.clone()], &forces[k], flow)
+        })
+        .collect()
+}

@@ -1,0 +1,128 @@
+>Simple Wing
+#^^^^^^^^^^^ entity.name.type.title.avl
+>#Mach
+#^^^^^ comment.line.avl
+> 0.0    
+# ^^^ constant.numeric.avl
+>#IYsym   IZsym   Zsym
+#^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+> 0       0       0.0
+# ^ constant.numeric.avl
+#         ^ constant.numeric.avl
+#                 ^^^ constant.numeric.avl
+>#Sref    Cref    Bref
+#^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>30.0     2.0     15.0
+#^^^^ constant.numeric.avl
+#         ^^^ constant.numeric.avl
+#                 ^^^^ constant.numeric.avl
+>#Xref    Yref    Zref
+#^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>0.50     0.0     0.0
+#^^^^ constant.numeric.avl
+#         ^^^ constant.numeric.avl
+#                 ^^^ constant.numeric.avl
+>#
+#^ comment.line.avl
+>#
+#^ comment.line.avl
+>#====================================================================
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>SURFACE 
+#^^^^^^^ keyword.control.block.avl
+>Wing 
+#^^^^ entity.name.section.avl
+>#Nchordwise  Cspace   Nspanwise   Sspace
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>8            1.0       12         1.0
+#^ constant.numeric.avl
+#             ^^^ constant.numeric.avl
+#                       ^^ constant.numeric.avl
+#                                  ^^^ constant.numeric.avl
+>#
+#^ comment.line.avl
+>YDUPLICATE
+#^^^^^^^^^^ keyword.other.avl
+>0.0
+#^^^ constant.numeric.avl
+>#
+#^ comment.line.avl
+>ANGLE
+#^^^^^ keyword.other.avl
+>2.0
+#^^^ constant.numeric.avl
+>#-------------------------------------------------------------
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>SECTION
+#^^^^^^^ keyword.other.avl
+>#Xle    Yle    Zle     Chord   Ainc  Nspanwise  Sspace
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>0.      0.     0.      2.2     0.0   0          0
+#^^ constant.numeric.avl
+#        ^^ constant.numeric.avl
+#               ^^ constant.numeric.avl
+#                       ^^^ constant.numeric.avl
+#                               ^^^ constant.numeric.avl
+#                                     ^ constant.numeric.avl
+#                                                ^ constant.numeric.avl
+>
+>#Cname   Cgain  Xhinge  HingeVec     SgnDup
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>CONTROL
+#^^^^^^^ keyword.other.avl
+>flap     1.0   0.75    0.0 0.0 0.0   1.0
+#         ^^^ constant.numeric.avl
+#               ^^^^ constant.numeric.avl
+#                       ^^^ constant.numeric.avl
+#                           ^^^ constant.numeric.avl
+#                               ^^^ constant.numeric.avl
+#                                     ^^^ constant.numeric.avl
+>
+>CONTROL
+#^^^^^^^ keyword.other.avl
+>aileron  -1.0   0.75    0.0 0.0 0.0  -1.0
+#         ^^^^ constant.numeric.avl
+#                ^^^^ constant.numeric.avl
+#                        ^^^ constant.numeric.avl
+#                            ^^^ constant.numeric.avl
+#                                ^^^ constant.numeric.avl
+#                                     ^^^^ constant.numeric.avl
+>#-------------------------------------------------------------
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>SECTION
+#^^^^^^^ keyword.other.avl
+>#Xle    Yle    Zle     Chord   Ainc  Nspanwise  Sspace
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>0.4     7.5    0.75    1.8     0.0   0          0
+#^^^ constant.numeric.avl
+#        ^^^ constant.numeric.avl
+#               ^^^^ constant.numeric.avl
+#                       ^^^ constant.numeric.avl
+#                               ^^^ constant.numeric.avl
+#                                     ^ constant.numeric.avl
+#                                                ^ constant.numeric.avl
+>
+>#Cname   Cgain  Xhinge  HingeVec     SgnDup
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>CONTROL
+#^^^^^^^ keyword.other.avl
+>flap     1.0   0.75    0.0 0.0 0.0   1.0
+#         ^^^ constant.numeric.avl
+#               ^^^^ constant.numeric.avl
+#                       ^^^ constant.numeric.avl
+#                           ^^^ constant.numeric.avl
+#                               ^^^ constant.numeric.avl
+#                                     ^^^ constant.numeric.avl
+>
+>CONTROL
+#^^^^^^^ keyword.other.avl
+>aileron  -1.0   0.75    0.0 0.0 0.0  -1.0
+#         ^^^^ constant.numeric.avl
+#                ^^^^ constant.numeric.avl
+#                        ^^^ constant.numeric.avl
+#                            ^^^ constant.numeric.avl
+#                                ^^^ constant.numeric.avl
+#                                     ^^^^ constant.numeric.avl
+>#
+#^ comment.line.avl
+>

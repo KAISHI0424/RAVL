@@ -240,3 +240,37 @@ pub fn surface_strip_polars(surface: &Surface) -> Result<Vec<StripPolar>, SpanSp
         })
         .collect())
 }
+
+/// The strips of a surface's `YDUPLICATE` image in the plane `y = y_dup`
+/// (the value as written, not scaled or translated, as AVL uses it), in the
+/// order of `strips`. Each image strip runs the other way: its first edge is
+/// the mirrored second edge of its strip, with the chords and edge
+/// incidences swapped; the sweep slope `tan_le` changes sign; the control
+/// point, chord, width, incidence, section and fraction stay.
+///
+/// AVL's SDUPL never sets an image's `TANTE`, so it stays at the zero its
+/// arrays start with (AVL itself never reads `TANTE`); `tan_te` is 0 here,
+/// as AVL prints it. The image's polars are its strips' polars unchanged
+/// (`CLCD` and `LVISCSTRP` copied).
+// Ported from AVL 3.52 amake.f: SDUPL (lines 776-832: image strips)
+pub fn image_strips(strips: &[Strip], y_dup: f64) -> Vec<Strip> {
+    strips
+        .iter()
+        .map(|s| Strip {
+            le1: crate::vec::mirror_y(s.le2, y_dup),
+            le2: crate::vec::mirror_y(s.le1, y_dup),
+            le: crate::vec::mirror_y(s.le, y_dup),
+            chord1: s.chord2,
+            chord2: s.chord1,
+            chord: s.chord,
+            width: s.width,
+            tan_le: -s.tan_le,
+            tan_te: 0.0,
+            ainc1: s.ainc2,
+            ainc2: s.ainc1,
+            ainc: s.ainc,
+            section: s.section,
+            frac: s.frac,
+        })
+        .collect()
+}

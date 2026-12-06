@@ -1,0 +1,465 @@
+# Porting map: AVL Fortran to RAVL Rust
+
+Every subroutine and function of AVL 3.52 (`reference/avl-3.52/src/`) and the EISPACK routines it uses, with the Rust item it became. Update the row when you port a routine, and put a `// Ported from AVL 3.52 <file>: <ROUTINE>` comment on the Rust item. `tools/porting_map.py check` verifies that no routine is missing.
+
+Status values: `todo` (to port), `ported`, `replace` (rewritten differently in Rust, for example plotting in the GUI), `skip` (not needed, see notes).
+
+When a new AVL version arrives: diff the Fortran, find the changed routines here, and update their Rust items.
+
+## AVL source files built into AVL
+
+### `aero.f`: Forces and moments
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `AERO` | subroutine | 21 | | todo |  |
+| `SFFORC` | subroutine | 180 | | todo |  |
+| `BDFORC` | subroutine | 1401 | | todo |  |
+| `VINFAB` | subroutine | 1582 | | todo |  |
+
+### `aic.f`: Vortex influence coefficients (Biot-Savart)
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `VVOR` | subroutine | 22 | | todo |  |
+| `VSRD` | subroutine | 195 | | todo |  |
+| `SRDSET` | subroutine | 371 | | todo |  |
+| `CROSS` | subroutine | 492 | | todo |  |
+| `DOT` | function | 501 | | todo |  |
+| `VORVELC` | subroutine | 508 | | todo |  |
+| `SRDVELC` | subroutine | 613 | | todo |  |
+
+### `ainput.f`: Reading .avl input files
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `INPUT` | subroutine | 21 | | todo |  |
+| `RDLINE` | subroutine | 1260 | | todo |  |
+| `TOUPER` | subroutine | 1298 | | todo |  |
+
+### `airutil.f`: Airfoil utilities (camber line extraction)
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `READBL` | subroutine | 21 | | todo |  |
+| `GETCAM` | subroutine | 215 | | todo |  |
+| `LEFIND` | subroutine | 272 | | todo |  |
+| `NORMIT` | subroutine | 305 | | todo |  |
+
+### `amake.f`: Geometry: surfaces, strips, vortices, bodies
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `MAKESURF` | subroutine | 21 | | todo |  |
+| `MAKEBODY` | subroutine | 608 | | todo |  |
+| `SDUPL` | subroutine | 712 | | todo |  |
+| `BDUPL` | subroutine | 894 | | todo |  |
+| `ENCALC` | subroutine | 957 | | todo |  |
+
+### `amass.f`: Mass file reading and mass properties
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `MASINI` | subroutine | 21 | | todo |  |
+| `MASGET` | subroutine | 54 | | todo |  |
+| `MASPUT` | subroutine | 331 | | todo |  |
+| `MASSHO` | subroutine | 360 | | todo |  |
+| `APPSHO` | subroutine | 392 | | todo |  |
+| `APPGET` | subroutine | 420 | | todo |  |
+| `UNITSET` | subroutine | 487 | | todo |  |
+
+### `amode.f`: MODE menu, eigenmode analysis and system matrices
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `MODE` | subroutine | 21 | | todo |  |
+| `EIGLST` | subroutine | 621 | | todo |  |
+| `EIGOUT` | subroutine | 655 | | todo |  |
+| `EIGINP` | subroutine | 706 | | todo |  |
+| `RUNCHK` | subroutine | 763 | | todo |  |
+| `SYSMAT` | subroutine | 784 | | todo |  |
+| `APPMAT` | subroutine | 1253 | | todo |  |
+| `SYSSHO` | subroutine | 1531 | | todo |  |
+| `EIGSOL` | subroutine | 1571 | | todo |  |
+| `RUNLST` | subroutine | 1641 | | todo |  |
+| `PARMOD` | subroutine | 1713 | | todo |  |
+
+### `aoml.f`: OML surface pressures (CPOM)
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `CPOML` | subroutine | 23 | | todo |  |
+| `CPTHK` | subroutine | 48 | | todo |  |
+| `CPDUMP` | subroutine | 177 | | todo |  |
+| `SRCPANEL` | subroutine | 412 | | todo |  |
+| `DUMPMARKET` | subroutine | 453 | | todo |  |
+
+### `aoper.f`: OPER menu (run cases, execution, output commands)
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `OPER` | subroutine | 21 | | todo |  |
+| `CONLST` | subroutine | 856 | | todo |  |
+| `CONSET` | subroutine | 888 | | todo |  |
+| `EXEC` | subroutine | 995 | | todo |  |
+| `OPTGET` | subroutine | 1422 | | todo |  |
+| `CFRAC` | subroutine | 1692 | | todo |  |
+| `RCOPY` | subroutine | 1722 | | todo |  |
+| `GETFILE` | subroutine | 1753 | | todo |  |
+
+### `aoutmrf.f`: Machine-readable (MRF) output
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `MRFTOT` | subroutine | 21 | | todo |  |
+| `MRFSURF` | subroutine | 131 | | todo |  |
+| `MRFBODY` | subroutine | 188 | | todo |  |
+| `MRFSTRP` | subroutine | 239 | | todo |  |
+| `MRFELE` | subroutine | 319 | | todo |  |
+| `MRFHINGE` | subroutine | 405 | | todo |  |
+| `MRFCNC` | subroutine | 443 | | todo |  |
+| `MRFVM` | subroutine | 486 | | todo |  |
+
+### `aoutput.f`: Formatted text output of results
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `OUTTOT` | subroutine | 21 | | todo |  |
+| `OUTTOT2` | subroutine | 142 | | todo |  |
+| `OUTSURF` | subroutine | 266 | | todo |  |
+| `OUTBODY` | subroutine | 332 | | todo |  |
+| `OUTSTRP` | subroutine | 414 | | todo |  |
+| `OUTSTRPB` | subroutine | 502 | | todo |  |
+| `OUTELE` | subroutine | 585 | | todo |  |
+| `OUTHINGE` | subroutine | 678 | | todo |  |
+| `OUTCNC` | subroutine | 742 | | todo |  |
+| `DERMATM` | subroutine | 796 | | todo |  |
+| `DERMATS` | subroutine | 1204 | | todo |  |
+| `DERMATB` | subroutine | 1644 | | todo |  |
+| `DUMPIT` | subroutine | 1955 | | todo |  |
+| `GETSA` | subroutine | 1983 | | todo |  |
+
+### `aplotmd.f`: Plotting (Xplot11)
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `PLOTMD` | subroutine | 21 | | replace | plotting, replaced by the GUI |
+| `EVREAL` | subroutine | 682 | | replace | plotting, replaced by the GUI |
+| `EVNORM` | subroutine | 703 | | replace | plotting, replaced by the GUI |
+| `PLOTMODE` | subroutine | 746 | | replace | plotting, replaced by the GUI |
+| `PLEMAP` | subroutine | 1018 | | replace | plotting, replaced by the GUI |
+| `TETRAN` | subroutine | 1137 | | replace | plotting, replaced by the GUI |
+
+### `aplottp.f`: Plotting (Xplot11)
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `PLOTTP` | subroutine | 21 | | replace | plotting, replaced by the GUI |
+
+### `aplotvl.f`: Plotting (Xplot11)
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `PLOTVL` | subroutine | 21 | | replace | plotting, replaced by the GUI |
+| `SELSURF` | subroutine | 601 | | replace | plotting, replaced by the GUI |
+| `PVLINI` | subroutine | 778 | | replace | plotting, replaced by the GUI |
+| `PLOTGEOM` | subroutine | 873 | | replace | plotting, replaced by the GUI |
+| `PLOTLINES` | subroutine | 1928 | | replace | plotting, replaced by the GUI |
+
+### `arrow3d.f`: Plotting (Xplot11)
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `ARWSET` | subroutine | 2 | | replace | plotting, replaced by the GUI |
+| `ARWPLT` | subroutine | 119 | | replace | plotting, replaced by the GUI |
+
+### `asetup.f`: AIC setup, solution of the vortex system
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `SETUP` | subroutine | 21 | | todo |  |
+| `GUCALC` | subroutine | 147 | | todo |  |
+| `GDCALC` | subroutine | 261 | | todo |  |
+| `MUNGEA` | subroutine | 324 | | todo |  |
+| `MUNGEB` | subroutine | 350 | | todo |  |
+| `GAMSUM` | subroutine | 373 | | todo |  |
+| `VELSUM` | subroutine | 447 | | todo |  |
+
+### `atpforc.f`: Trefftz-plane forces
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `TPFORC` | subroutine | 22 | | todo |  |
+| `PGMAT` | subroutine | 393 | | todo |  |
+
+### `atrim.f`: Trim setup
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `TRMSET` | subroutine | 22 | | todo |  |
+
+### `autil.f`: Math utilities
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `M3INV` | subroutine | 21 | | todo |  |
+| `RATEKI3` | subroutine | 91 | | todo |  |
+| `ROTENS3` | subroutine | 162 | | todo |  |
+
+### `avl.f`: Main program, top-level menu and setup
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `AVL` | program | 21 | | todo |  |
+| `PLINIT` | subroutine | 448 | | todo |  |
+| `PLPARS` | subroutine | 554 | | todo |  |
+| `DEFINI` | subroutine | 666 | | todo |  |
+| `PARSET` | subroutine | 750 | | todo |  |
+| `PARNSET` | subroutine | 870 | | todo |  |
+| `VARINI` | subroutine | 909 | | todo |  |
+| `RUNINI` | subroutine | 933 | | todo |  |
+| `RUNGET` | subroutine | 1015 | | todo |  |
+| `RUNSAV` | subroutine | 1148 | | todo |  |
+| `LOWRIT` | function | 1175 | | todo |  |
+| `AOCFIL` | subroutine | 1191 | | todo |  |
+
+### `cdcl.f`: CD(CL) profile drag polars
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `CDCL` | subroutine | 21 | | todo |  |
+
+### `getvm.f`: Strip shear and moment (VM)
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `OUTVM` | subroutine | 21 | | todo |  |
+
+### `hidden.f`: Plotting (Xplot11)
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `TRIINIT` | subroutine | 21 | | replace | plotting, replaced by the GUI |
+| `HIDLIN` | subroutine | 133 | | replace | plotting, replaced by the GUI |
+| `HIDPNT` | subroutine | 394 | | replace | plotting, replaced by the GUI |
+
+### `limits.f`: Plotting (Xplot11)
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `GLIMS` | subroutine | 21 | | replace | plotting, replaced by the GUI |
+| `GRLIMS` | subroutine | 121 | | replace | plotting, replaced by the GUI |
+| `AXLIMS` | subroutine | 211 | | replace | plotting, replaced by the GUI |
+| `HIDINIT` | subroutine | 239 | | replace | plotting, replaced by the GUI |
+| `HIDINITE` | subroutine | 310 | | replace | plotting, replaced by the GUI |
+
+### `matrix-lapackdp.f`: LU solver wrappers (double precision LAPACK)
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `LUDCMP` | subroutine | 2 | | todo |  |
+| `BAKSUB` | subroutine | 18 | | todo |  |
+
+### `matrix-lapacksubs.f`: Bundled LAPACK/BLAS routines
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `DGEMM` | subroutine | 196 | | replace | use a Rust linear algebra crate |
+| `DGETRF` | subroutine | 496 | | replace | use a Rust linear algebra crate |
+| `DGETRS` | subroutine | 1000 | | replace | use a Rust linear algebra crate |
+| `DLAMCH` | function | 1170 | | replace | use a Rust linear algebra crate |
+| `DLAMC3` | function | 1270 | | replace | use a Rust linear algebra crate |
+| `DLASWP` | subroutine | 1404 | | replace | use a Rust linear algebra crate |
+| `DSCAL` | subroutine | 1558 | | replace | use a Rust linear algebra crate |
+| `DTRSM` | subroutine | 1796 | | replace | use a Rust linear algebra crate |
+| `IDAMAX` | function | 2126 | | replace | use a Rust linear algebra crate |
+| `ILAENV` | function | 2343 | | replace | use a Rust linear algebra crate |
+| `IPARMQ` | function | 3126 | | replace | use a Rust linear algebra crate |
+| `ISAMAX` | function | 3373 | | replace | use a Rust linear algebra crate |
+| `LSAME` | function | 3479 | | replace | use a Rust linear algebra crate |
+| `SGEMM` | subroutine | 3737 | | replace | use a Rust linear algebra crate |
+| `SGETRF` | subroutine | 4037 | | replace | use a Rust linear algebra crate |
+| `SGETRS` | subroutine | 4541 | | replace | use a Rust linear algebra crate |
+| `SLAMCH` | function | 4710 | | replace | use a Rust linear algebra crate |
+| `SLAMC3` | function | 4811 | | replace | use a Rust linear algebra crate |
+| `SLASWP` | subroutine | 4945 | | replace | use a Rust linear algebra crate |
+| `SSCAL` | subroutine | 5099 | | replace | use a Rust linear algebra crate |
+| `STRSM` | subroutine | 5337 | | replace | use a Rust linear algebra crate |
+| `XERBLA` | subroutine | 5666 | | replace | use a Rust linear algebra crate |
+| `IEEECK` | function | 5774 | | replace | use a Rust linear algebra crate |
+
+### `obsetup.f`: Off-body flow survey (OB)
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `OBAIC` | subroutine | 21 | | todo |  |
+| `OBVELSUM` | subroutine | 72 | | todo |  |
+| `OBOPER` | subroutine | 120 | | todo |  |
+| `OUTOB` | subroutine | 453 | | todo |  |
+
+### `plsubs.f`: Plotting (Xplot11)
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `PLROOT` | subroutine | 21 | | replace | plotting, replaced by the GUI |
+| `PLTPAR` | subroutine | 207 | | replace | plotting, replaced by the GUI |
+| `PPNAME` | subroutine | 306 | | replace | plotting, replaced by the GUI |
+| `PLNUMS` | subroutine | 444 | | replace | plotting, replaced by the GUI |
+
+### `pltops.f`: Plotting (Xplot11)
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `PLTINI` | subroutine | 21 | | replace | plotting, replaced by the GUI |
+| `PLTSEG` | subroutine | 64 | | replace | plotting, replaced by the GUI |
+| `PLTPOLY` | subroutine | 108 | | replace | plotting, replaced by the GUI |
+| `PLTSYM` | subroutine | 126 | | replace | plotting, replaced by the GUI |
+| `PLTINT` | subroutine | 146 | | replace | plotting, replaced by the GUI |
+| `PLTFLT` | subroutine | 176 | | replace | plotting, replaced by the GUI |
+| `PLTARROW` | subroutine | 215 | | replace | plotting, replaced by the GUI |
+| `ROTATEPT` | subroutine | 249 | | replace | plotting, replaced by the GUI |
+| `OFFINI` | subroutine | 278 | | replace | plotting, replaced by the GUI |
+| `OFFGET` | subroutine | 295 | | replace | plotting, replaced by the GUI |
+| `BGFILL` | subroutine | 333 | | replace | plotting, replaced by the GUI |
+
+### `plutil.f`: Plotting (Xplot11)
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `XYPLOT` | subroutine | 21 | | replace | plotting, replaced by the GUI |
+| `XAXIS2` | subroutine | 32 | | replace | plotting, replaced by the GUI |
+| `VIEWINIT` | subroutine | 100 | | replace | plotting, replaced by the GUI |
+| `VIEWPROJ` | subroutine | 177 | | replace | plotting, replaced by the GUI |
+| `OPLSET` | subroutine | 242 | | replace | plotting, replaced by the GUI |
+| `AXISADJ2` | subroutine | 417 | | replace | plotting, replaced by the GUI |
+
+### `second.f`: CPU timer
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `SECONDS` | subroutine | 2 | | replace | use std::time |
+
+### `sgutil.f`: Spacing and geometry utilities
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `AKIMA` | subroutine | 23 | | todo |  |
+| `TRP1` | function | 174 | | todo |  |
+| `NRMLIZ` | subroutine | 209 | | todo |  |
+| `SPACER` | subroutine | 235 | | todo |  |
+| `CSPACER` | subroutine | 298 | | todo |  |
+
+### `spline.f`: Cubic splines
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `SPLINE` | subroutine | 21 | | todo |  |
+| `SPLIND` | subroutine | 64 | | todo |  |
+| `SPLINA` | subroutine | 147 | | todo |  |
+| `TRISOL` | subroutine | 190 | | todo |  |
+| `SEVAL` | function | 224 | | todo |  |
+| `DEVAL` | function | 252 | | todo |  |
+| `D2VAL` | function | 281 | | todo |  |
+| `SEVALL` | subroutine | 312 | | todo |  |
+| `CURV` | function | 355 | | todo |  |
+| `CURVS` | function | 401 | | todo |  |
+| `SINVRT` | subroutine | 455 | | todo |  |
+| `SCALC` | subroutine | 484 | | todo |  |
+| `SEGSPL` | subroutine | 501 | | todo |  |
+| `INTERS` | subroutine | 532 | | todo |  |
+| `NEARPT` | subroutine | 622 | | todo |  |
+
+### `userio.f`: Terminal input helpers
+
+| Routine | Kind | Line | Rust item | Status | Notes |
+|---|---|---|---|---|---|
+| `ASKI` | subroutine | 25 | | replace | terminal I/O |
+| `ASKR` | subroutine | 51 | | replace | terminal I/O |
+| `ASKL` | subroutine | 77 | | replace | terminal I/O |
+| `ASKS` | subroutine | 104 | | replace | terminal I/O |
+| `ASKC` | subroutine | 126 | | replace | terminal I/O |
+| `LC2UC` | subroutine | 195 | | replace | terminal I/O |
+| `READI` | subroutine | 214 | | replace | terminal I/O |
+| `READR` | subroutine | 245 | | replace | terminal I/O |
+| `GETINT` | subroutine | 277 | | replace | terminal I/O |
+| `GETFLT` | subroutine | 350 | | replace | terminal I/O |
+| `GETLGV` | subroutine | 424 | | replace | terminal I/O |
+| `STRIP` | subroutine | 498 | | replace | terminal I/O |
+| `SLEN` | subroutine | 535 | | replace | terminal I/O |
+| `GETARG0` | subroutine | 555 | | replace | terminal I/O |
+
+## AVL source files not built into AVL
+
+Alternates or leftovers that `bin/Makefile.gfortranDP` does not compile. Listed so nothing is missed; status `skip` unless a later task says otherwise.
+
+| File | Routine | Kind | Line | Status | Notes |
+|---|---|---|---|---|---|
+| `aoutput_bug.f` | `OUTTOT` | subroutine | 21 | skip | |
+| `aoutput_bug.f` | `OUTTOT2` | subroutine | 142 | skip | |
+| `aoutput_bug.f` | `OUTSURF` | subroutine | 266 | skip | |
+| `aoutput_bug.f` | `OUTBODY` | subroutine | 332 | skip | |
+| `aoutput_bug.f` | `OUTSTRP` | subroutine | 414 | skip | |
+| `aoutput_bug.f` | `OUTSTRPB` | subroutine | 502 | skip | |
+| `aoutput_bug.f` | `OUTELE` | subroutine | 585 | skip | |
+| `aoutput_bug.f` | `OUTHINGE` | subroutine | 678 | skip | |
+| `aoutput_bug.f` | `OUTCNC` | subroutine | 742 | skip | |
+| `aoutput_bug.f` | `DERMATM` | subroutine | 796 | skip | |
+| `aoutput_bug.f` | `DERMATS` | subroutine | 1204 | skip | |
+| `aoutput_bug.f` | `DERMATB` | subroutine | 1643 | skip | |
+| `aoutput_bug.f` | `DUMPIT` | subroutine | 1954 | skip | |
+| `aoutput_bug.f` | `GETSA` | subroutine | 1982 | skip | |
+| `atime.f` | `TIME` | subroutine | 21 | skip | |
+| `atime.f` | `TCOPY` | subroutine | 582 | skip | |
+| `atime.f` | `TDSET` | subroutine | 598 | skip | |
+| `ba_trans.f` | `BA2WA_MAT` | subroutine | 2 | skip | |
+| `ba_trans.f` | `BA2SA_MAT` | subroutine | 66 | skip | |
+| `dtest.f` | `DTEST` | program | 2 | skip | |
+| `dtest.f` | `GETVAL` | subroutine | 360 | skip | |
+| `dtest.f` | `STRIP` | subroutine | 381 | skip | |
+| `limits2.f` | `GLIMS` | subroutine | 21 | skip | |
+| `limits2.f` | `GRLIMS` | subroutine | 112 | skip | |
+| `limits2.f` | `AXLIMS` | subroutine | 202 | skip | |
+| `limits2.f` | `HIDINIT` | subroutine | 230 | skip | |
+| `limits2.f` | `HIDINITE` | subroutine | 301 | skip | |
+| `matrix-lapacksp.f` | `LUDCMP` | subroutine | 2 | skip | |
+| `matrix-lapacksp.f` | `BAKSUB` | subroutine | 17 | skip | |
+| `matrix-linpack.f` | `LUDCMP` | subroutine | 2 | skip | |
+| `matrix-linpack.f` | `BAKSUB` | subroutine | 18 | skip | |
+| `matrix-linpack.f` | `SGEFA` | subroutine | 33 | skip | |
+| `matrix-linpack.f` | `SGESL` | subroutine | 138 | skip | |
+| `matrix-linpack.f` | `SAXPY` | subroutine | 257 | skip | |
+| `matrix-linpack.f` | `SDOT` | function | 304 | skip | |
+| `matrix-linpack.f` | `SSCAL` | subroutine | 354 | skip | |
+| `matrix-linpack.f` | `ISAMAX` | function | 398 | skip | |
+| `matrix.f` | `LUDCMP` | subroutine | 21 | skip | |
+| `matrix.f` | `BAKSUB` | subroutine | 92 | skip | |
+| `movie.f` | `MOVIE` | subroutine | 2 | skip | |
+| `second_g77.f` | `SECONDS` | subroutine | 2 | skip | |
+| `second_ifc.f` | `SECONDS` | subroutine | 2 | skip | |
+| `unitset.f` | `MASINI` | subroutine | 21 | skip | |
+| `unitset.f` | `MASGET` | subroutine | 54 | skip | |
+| `unitset.f` | `MASPUT` | subroutine | 331 | skip | |
+| `unitset.f` | `MASSHO` | subroutine | 360 | skip | |
+| `unitset.f` | `APPSHO` | subroutine | 392 | skip | |
+| `unitset.f` | `APPGET` | subroutine | 420 | skip | |
+| `vorvel.f` | `VORVEL` | subroutine | 2 | skip | |
+| `vorvelc.f` | `VORVELC` | subroutine | 2 | skip | |
+
+Editor leftovers in `src/` (`#aero.f#`, `#pltops.f#`, `.#aero.f`) are ignored.
+
+## EISPACK routines used by AVL (`eispack/eispack.f`)
+
+Only `RG` is called from AVL; these are `RG` and every routine it reaches.
+
+| Routine | Line | Rust item | Status | Notes |
+|---|---|---|---|---|
+| `CDIV` | 1 | | todo | |
+| `BALANC` | 169 | | todo | |
+| `BALBAK` | 335 | | todo | |
+| `ELMHES` | 3875 | | todo | |
+| `ELTRAN` | 3973 | | todo | |
+| `HQR` | 4204 | | todo | |
+| `HQR2` | 4438 | | todo | |
+| `RG` | 8454 | | todo | |
+
+The plot library (`plotlib/`) is not ported: RAVL's GUI replaces it.

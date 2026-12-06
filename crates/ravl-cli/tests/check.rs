@@ -20,6 +20,49 @@ fn text(b: &[u8]) -> String {
     String::from_utf8(b.to_vec()).unwrap()
 }
 
+/// The first line of `ravl check`'s error output (T610), with its line end,
+/// after checking the snippet under it: a header naming
+/// `name:line:column`, the file's lines around the error as the file's own
+/// bytes (the error's line itself where it exists and has no tab), and the
+/// closing line.
+fn error_line(stderr: &[u8], name: &str, src: &[u8]) -> String {
+    let lossy = String::from_utf8_lossy(stderr).into_owned();
+    let cut = stderr
+        .iter()
+        .position(|&b| b == b'\n')
+        .expect("an error line")
+        + 1;
+    let (first, rest) = stderr.split_at(cut);
+    let first = String::from_utf8_lossy(first).into_owned();
+    let loc = first
+        .strip_prefix(&format!("{name}:"))
+        .and_then(|r| r.split(": error: ").next())
+        .unwrap_or_else(|| panic!("{lossy}"));
+    let (line, _) = loc.split_once(':').unwrap();
+    let line: usize = line.parse().unwrap();
+    let header = format!(",-[{name}:{loc}]\n");
+    let head_end = rest.iter().position(|&b| b == b'\n').unwrap() + 1;
+    let head = String::from_utf8_lossy(&rest[..head_end]);
+    assert!(
+        head.trim_start_matches(' ') == header && head.starts_with("   "),
+        "{lossy}"
+    );
+    assert!(rest.ends_with(b"`----\n"), "{lossy}");
+    let source = src.split(|&b| b == b'\n').nth(line - 1);
+    if let Some(l) = source.map(|l| l.strip_suffix(b"\r").unwrap_or(l))
+        && !l.is_empty()
+        && !l.contains(&b'\t')
+        && !l.contains(&b'\r')
+    {
+        let want = [&b" | "[..], l, b"\n"].concat();
+        assert!(
+            rest.windows(want.len()).any(|w| w == want),
+            "{name}: line {line} not shown:\n{lossy}"
+        );
+    }
+    first
+}
+
 /// The surface and body counts AVL prints, images included.
 fn counts(f: &AvlFile) -> (usize, usize) {
     let s = f
@@ -144,12 +187,14 @@ fn every_scenario_file() {
                 let mut want = format!("{name}:{}:{}: error: ", e.line, e.column).into_bytes();
                 want.extend(file_bytes(&e.message, latin1));
                 want.push(b'\n');
+                let cut = out.stderr.iter().position(|&b| b == b'\n').unwrap() + 1;
                 assert_eq!(
-                    out.stderr,
-                    want,
+                    &out.stderr[..cut],
+                    &want[..],
                     "{name}: {}",
                     String::from_utf8_lossy(&out.stderr)
                 );
+                error_line(&out.stderr, name, &src);
                 latin1_bytes_out += usize::from(std::str::from_utf8(&out.stderr).is_err());
                 refused += 1;
             }
@@ -419,7 +464,7 @@ fn nspan_surface_scenarios_stop_like_avl() {
             assert_eq!(out.status.code(), Some(1), "{name}");
             assert_eq!(text(&out.stdout), "", "{name}");
             assert_eq!(
-                text(&out.stderr),
+                error_line(&out.stderr, &file, src.as_bytes()),
                 format!(
                     "{file}:{}:1: error: surface '{surface}': Nspanwise {n_span} is too few for \
                      its sections; AVL 3.52 prints \"{first} {second}\" and stops\n",
@@ -454,7 +499,8 @@ fn stops_come_in_avls_order() {
         let out = check(&dir, &file);
         assert_eq!(out.status.code(), Some(1), "{name}");
         assert_eq!(text(&out.stdout), "", "{name}");
-        let err = text(&out.stderr);
+        let src = std::fs::read(dir.join(&file)).unwrap();
+        let err = error_line(&out.stderr, &file, &src);
         if rest == "stops spanwise" {
             assert_eq!(
                 err,
@@ -503,15 +549,16 @@ fn shape_messages_print_like_this() {
     );
     let out = check(&dir, "s09_vertical.avl");
     assert_eq!(out.status.code(), Some(1));
+    let src = |f: &str| std::fs::read(dir.join(f)).unwrap();
     assert_eq!(
-        text(&out.stderr),
+        error_line(&out.stderr, "s09_vertical.avl", &src("s09_vertical.avl")),
         "s09_vertical.avl:11:1: error: airfoil: its camber line is not a number where AVL \
          interpolates it (no usable leading edge); AVL 3.52 hangs on it (AKIMA loops for ever)\n"
     );
     let out = check(&dir, "s10_first_dup.avl");
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(
-        text(&out.stderr),
+        error_line(&out.stderr, "s10_first_dup.avl", &src("s10_first_dup.avl")),
         "s10_first_dup.avl:11:1: error: airfoil: first input point duplicated; AVL 3.52 prints \
          \"SEGSPL:  First input point duplicated\" and stops\n"
     );

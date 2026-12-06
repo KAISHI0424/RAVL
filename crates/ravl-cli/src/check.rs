@@ -286,6 +286,15 @@ pub fn run(path: &Path, json: bool, controls: bool, limits: bool) -> ExitCode {
             let mut line = format!("{name}:{}:{}: error: ", e.line, e.column).into_bytes();
             line.extend(file_text(&e.message, latin1));
             line.push(b'\n');
+            // Then the source lines with a marker under the column (T610):
+            // the header names the file as the user gave it (UTF-8), the
+            // lines are the file's own bytes.
+            let text = ravl_io::text::decode(&bytes).text;
+            let snippet = crate::diagnostic::snippet(&name, &text, &e);
+            let (header, lines) = snippet.split_once('\n').unwrap_or((&snippet, ""));
+            line.extend_from_slice(header.as_bytes());
+            line.push(b'\n');
+            line.extend(file_text(lines, latin1));
             let _ = std::io::stderr().lock().write_all(&line);
             ExitCode::FAILURE
         }

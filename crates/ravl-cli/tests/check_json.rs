@@ -123,8 +123,12 @@ fn compare(dir: &Path, name: &str) -> bool {
             assert_eq!(plain.status.code(), Some(1), "{name}");
             assert_eq!(keys, ["error", "file", "status"], "{name}");
             let e = &v["error"];
+            // The first line; the source snippet under it is checked in
+            // check.rs (T610).
+            let first = shown(&plain.stderr);
+            let first = first.split_inclusive('\n').next().unwrap();
             assert_eq!(
-                shown(&plain.stderr),
+                first,
                 format!(
                     "{name}:{}:{}: error: {}\n",
                     e["line"].as_u64().unwrap(),

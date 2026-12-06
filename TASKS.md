@@ -2,82 +2,206 @@
 
 How to use this list:
 - **Tags:** `[auto]` = Claude can do it alone, including overnight. `[needs-you]` = Kaishi must do or decide it.
-- **Status:** `todo`, `doing`, `done (date, commit)`, or `blocked (reason)`.
+- **Size:** `S` = one routine or feature with its tests (an hour or two), `M` = about half a day, `L` = more than that. Split `L` tasks into smaller ones before starting them.
+- **Status:** `todo`, `doing`, `done (date, branch)`, `blocked (reason)`, or `split (into ...)`.
 - **Deps:** tasks that must be `done` first.
-- **Check:** how to prove the task is good. The standard checks in `CLAUDE.md` (fmt, clippy, test) always run too.
+- **Check:** how to prove the task is good. The strict testing rules in `CLAUDE.md` always apply too.
 - Rules for working on tasks are in `CLAUDE.md`. Roadmap: Phases 0–9 in the RAVL roadmap doc.
+
+## Next up
+
+The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
+
+1. T051 Fortran probe harness (S): unblocks the strict Fortran comparisons
+2. T031 Vector type and axis helpers (S): unblocks most of Phases 2–5
+3. T055 Shared `Warning` type (S)
+4. T056 `.mass` writer (S)
+5. T052 Property tests (S)
+6. T054 Docs build in CI (S)
+7. T111 CLI skeleton (S), then T113 `ravl mass` (S)
+8. T118 GUI window skeleton (S)
+9. T126 STL writer (S)
+10. T122 Theory docs folder (S)
+11. T062, T033, T063, T064, T032 (S): the Fortran utility routines, each against probe values
+12. T028 `.run` parser (M), then T059, T089, T060, T061
 
 ## Phase 0: Setup and reference data
 
-| ID | Tag | Task | Deps | Check | Status |
-|---|---|---|---|---|---|
-| T001 | [needs-you] | Install Rust on your Windows PC (`rustup`, Visual Studio C++ Build Tools) and VS Code with rust-analyzer | – | `cargo --version` works in PowerShell | todo |
-| T002 | [auto] | Add a Rust `.gitignore` and the GPL-3.0 `LICENSE` file; mention the license in the README | – | Files present; `git status` clean after a build | done (2026-12-06, `task/T002-license`) |
-| T003 | [auto] | Create the Cargo workspace with empty library crates `ravl-io`, `ravl-geom`, `ravl-aero`, `ravl-dyn` and binary crates `ravl-cli`, `ravl-app`, each with one trivial test | T002 | `cargo test --workspace` passes | done (2026-12-06, `task/T003-workspace`) |
-| T004 | [auto] | Add `rust-toolchain.toml` (stable), `rustfmt.toml` and workspace clippy lint settings | T003 | Standard checks pass | done (2026-12-06, `task/T004-tooling`) |
-| T005 | [auto] | GitHub Actions CI: fmt, clippy `-D warnings` and tests on Ubuntu, Windows and macOS | T004 | CI green on the PR | done (2026-12-06, `task/T005-ci`; CI green on the PR) |
-| T006 | [needs-you] | Turn on branch protection for `main` so it requires CI to pass (GitHub repo Settings → Branches) | T005 | Setting enabled | todo |
-| T007 | [auto] | Copy the AVL 3.52 source into `reference/avl-3.52/` (drop macOS `._*` and `.DS_Store` files), with a README stating its origin and GPL license | T002 | File list matches upstream | done (2026-12-06, `task/T007-reference-src`; file list matches mirror minus 454 macOS metadata files) |
-| T008 | [auto] | Script `tools/build_avl.sh` that builds the reference AVL with gfortran on Linux (installing gfortran and libX11-dev if missing) | T007 | `reference` binary runs `vanilla.avl` and quits cleanly | done (2026-12-06, `task/T008-build-avl`; vanilla.avl loads and quits with exit code 0) |
-| T009 | [auto] | Script `tools/run_avl_ref.sh <case>` that drives AVL with a keystroke file and saves forces (FT), stability derivatives (ST) and eigenvalues in MRF format | T008 | Outputs for `vanilla` produced | done (2026-12-06, `task/T009-run-avl-ref`; vanilla: 5 run cases FT+ST; plane: FT, ST and eigenvalues) |
-| T010 | [auto] | Generate reference outputs for every sample in `reference/avl-3.52/runs/` into `reference/outputs/`; list samples AVL itself fails on | T009 | One output folder per sample; failures listed in a README | done (2026-12-06, `task/T010-ref-outputs`; 54 of 55 samples fully OK; allegro eigenmode crash listed in reference/outputs/README.md) |
-| T011 | [auto] | CI job that rebuilds AVL and checks that the reference outputs are reproducible | T005, T010 | CI job green | done (2026-12-06, `task/T011-ref-ci`; job green on the PR) |
-| T012 | [auto] | Create `docs/porting-map.md`: every Fortran file and subroutine, with columns for Rust item, status and notes | T007 | Every subroutine listed | done (2026-12-06, `task/T012-porting-map`; `tools/porting_map.py check` passes) |
-| T013 | [auto] | Test helper module that finds sample files and parses reference MRF outputs into structs | T003, T010 | Unit test loads `vanilla` reference | done (2026-12-06, `task/T013-testdata`) |
+| ID | Tag | Size | Task | Deps | Check | Status |
+|---|---|---|---|---|---|---|
+| T001 | [needs-you] | – | Install Rust on your Windows PC (`rustup`, Visual Studio C++ Build Tools) and VS Code with rust-analyzer | – | `cargo --version` works in PowerShell | todo |
+| T002 | [auto] | – | Add a Rust `.gitignore` and the GPL-3.0 `LICENSE` file; mention the license in the README | – | Files present; `git status` clean after a build | done (2026-12-06, `task/T002-license`) |
+| T003 | [auto] | – | Create the Cargo workspace with empty library crates `ravl-io`, `ravl-geom`, `ravl-aero`, `ravl-dyn` and binary crates `ravl-cli`, `ravl-app`, each with one trivial test | T002 | `cargo test --workspace` passes | done (2026-12-06, `task/T003-workspace`) |
+| T004 | [auto] | – | Add `rust-toolchain.toml` (stable), `rustfmt.toml` and workspace clippy lint settings | T003 | Standard checks pass | done (2026-12-06, `task/T004-tooling`) |
+| T005 | [auto] | – | GitHub Actions CI: fmt, clippy `-D warnings` and tests on Ubuntu, Windows and macOS | T004 | CI green on the PR | done (2026-12-06, `task/T005-ci`; CI green on the PR) |
+| T006 | [needs-you] | – | Turn on branch protection for `main` so it requires CI to pass (GitHub repo Settings → Branches) | T005 | Setting enabled | todo |
+| T007 | [auto] | – | Copy the AVL 3.52 source into `reference/avl-3.52/` (drop macOS `._*` and `.DS_Store` files), with a README stating its origin and GPL license | T002 | File list matches upstream | done (2026-12-06, `task/T007-reference-src`; file list matches mirror minus 454 macOS metadata files) |
+| T008 | [auto] | – | Script `tools/build_avl.sh` that builds the reference AVL with gfortran on Linux (installing gfortran and libX11-dev if missing) | T007 | `reference` binary runs `vanilla.avl` and quits cleanly | done (2026-12-06, `task/T008-build-avl`; vanilla.avl loads and quits with exit code 0) |
+| T009 | [auto] | – | Script `tools/run_avl_ref.sh <case>` that drives AVL with a keystroke file and saves forces (FT), stability derivatives (ST) and eigenvalues in MRF format | T008 | Outputs for `vanilla` produced | done (2026-12-06, `task/T009-run-avl-ref`; vanilla: 5 run cases FT+ST; plane: FT, ST and eigenvalues) |
+| T010 | [auto] | – | Generate reference outputs for every sample in `reference/avl-3.52/runs/` into `reference/outputs/`; list samples AVL itself fails on | T009 | One output folder per sample; failures listed in a README | done (2026-12-06, `task/T010-ref-outputs`; 54 of 55 samples fully OK; allegro eigenmode crash listed in reference/outputs/README.md) |
+| T011 | [auto] | – | CI job that rebuilds AVL and checks that the reference outputs are reproducible | T005, T010 | CI job green | done (2026-12-06, `task/T011-ref-ci`; job green on the PR) |
+| T012 | [auto] | – | Create `docs/porting-map.md`: every Fortran file and subroutine, with columns for Rust item, status and notes | T007 | Every subroutine listed | done (2026-12-06, `task/T012-porting-map`; `tools/porting_map.py check` passes) |
+| T013 | [auto] | – | Test helper module that finds sample files and parses reference MRF outputs into structs | T003, T010 | Unit test loads `vanilla` reference | done (2026-12-06, `task/T013-testdata`) |
+| T051 | [auto] | S | Fortran probe harness: `tools/probes/` builds small Fortran driver programs against the pinned AVL sources (double precision) and writes their results to `tests/data/probes/<name>.txt` with 17 significant digits. First probe: SPACER | T008 | Probe output regenerates byte for byte; the reference CI job also checks the probe outputs | todo |
+| T052 | [auto] | S | Add `proptest` and property tests for the lexer and `fortran_g` (numbers printed by Rust parse back exactly; `G12.4` text re-parses to 4 significant digits) | T014, T027 | Property tests pass with 1,000 cases each | todo |
+| T053 | [auto] | S | Code-coverage report in CI (`cargo llvm-cov` on Ubuntu, uploaded as an artifact; no gate yet) | T005 | Report produced on the PR | todo |
+| T054 | [auto] | S | Build the docs in CI with warnings as errors (`RUSTDOCFLAGS=-D warnings cargo doc --workspace --no-deps`) | T005 | CI job green | todo |
 
 ## Phase 1: Reading input files
 
-| ID | Tag | Task | Deps | Check | Status |
-|---|---|---|---|---|---|
-| T014 | [auto] | Line tokenizer: `!`/`#` comments, blank lines, 4-letter keyword matching, number parsing with line/column errors | T003 | Unit tests for each rule | done (2026-12-06, `task/T014-tokenizer`) |
-| T015 | [auto] | Data model for the `.avl` header (title, Mach, symmetry flags, Sref/Cref/Bref, Xref/Yref/Zref, optional CDp) | T014 | Unit tests | done (2026-12-06, `task/T015-header-model`) |
-| T016 | [auto] | Parse the `.avl` header | T015 | Parses the header of `vanilla.avl` and `b737.avl` | done (2026-12-06, `task/T016-parse-header`) |
-| T017 | [auto] | Data model + parser for `SURFACE` and its keywords (Nchord, Cspace, Nspan, Sspace, COMPONENT, YDUPLICATE, SCALE, TRANSLATE, ANGLE, NOWAKE, NOALBE, NOLOAD) | T016 | Unit tests per keyword | done (2026-12-06, `task/T017-surface`) |
-| T018 | [auto] | Parse `SECTION` lines (Xle, Yle, Zle, Chord, Ainc, optional Nspan, Sspace) | T017 | Unit tests | done (2026-12-06, `task/T018-section`) |
-| T019 | [auto] | Parse airfoil keywords: `NACA`, inline `AIRFOIL`, `AFILE` (with optional X1 X2 range) | T018 | Unit tests | done (2026-12-06, `task/T019-airfoil`) |
-| T020 | [auto] | Parse `CLAF` and `CDCL` | T018 | Unit tests | done (2026-12-06, `task/T020-claf-cdcl`) |
-| T021 | [auto] | Parse `CONTROL` and `DESIGN` | T018 | Unit tests incl. duplicate sign | done (2026-12-06, `task/T021-control-design`) |
-| T022 | [auto] | Parse `BODY` blocks with `BFILE`, `SCALE`, `TRANSLATE`, `YDUPLICATE` | T017 | Unit tests | done (2026-12-06, `task/T022-body`) |
-| T023 | [auto] | Integration test: every sample `.avl` parses (known-bad samples listed explicitly) | T019–T022 | Test passes | done (2026-12-06, `task/T023-all-samples`; no known-bad samples) |
-| T024 | [auto] | Airfoil `.dat` reader (Selig format; detect Lednicer format) | T014 | Reads `sd7037.dat`, `ag35.dat`, all samples | done (2026-12-06, `task/T024-airfoil-reader`) |
-| T025 | [auto] | Body shape file reader | T014 | Reads `fuseBD.dat`, `fuseSupra.dat` | done (2026-12-06, `task/T025-body-file`) |
-| T026 | [auto] | `.mass` parser (units, g, rho, mass table, `*` scale and `+` offset lines) | T014 | Parses `plane.mass`, `b737.mass` | done (2026-12-06, `task/T026-mass`; all 10 sample .mass files parse with no skipped lines) |
-| T027 | [auto] | Mass properties: total mass, CG and inertia about the CG, with units | T026 | Matches AVL's MSHO output for `plane.mass` | done (2026-12-06, `task/T027-mass-properties`; mass summary matches AVL's printout character for character for all 10 sample mass files) |
-| T028 | [auto] | `.run` parser (cases, constraints, parameters) | T014 | Parses `vanilla.run`, `b737.run` | todo |
-| T029 | [auto] | `.avl` writer and round-trip test (parse → write → parse gives the same model) | T023 | Round-trip passes for all samples | todo |
-| T030 | [auto] | Friendly error messages (with `miette`) pointing to the file, line and column, plus snapshot tests (`insta`) | T023 | Snapshots for 5 broken inputs | todo |
+| ID | Tag | Size | Task | Deps | Check | Status |
+|---|---|---|---|---|---|---|
+| T014 | [auto] | – | Line tokenizer: `!`/`#` comments, blank lines, 4-letter keyword matching, number parsing with line/column errors | T003 | Unit tests for each rule | done (2026-12-06, `task/T014-tokenizer`) |
+| T015 | [auto] | – | Data model for the `.avl` header (title, Mach, symmetry flags, Sref/Cref/Bref, Xref/Yref/Zref, optional CDp) | T014 | Unit tests | done (2026-12-06, `task/T015-header-model`) |
+| T016 | [auto] | – | Parse the `.avl` header | T015 | Parses the header of `vanilla.avl` and `b737.avl` | done (2026-12-06, `task/T016-parse-header`) |
+| T017 | [auto] | – | Data model + parser for `SURFACE` and its keywords (Nchord, Cspace, Nspan, Sspace, COMPONENT, YDUPLICATE, SCALE, TRANSLATE, ANGLE, NOWAKE, NOALBE, NOLOAD) | T016 | Unit tests per keyword | done (2026-12-06, `task/T017-surface`) |
+| T018 | [auto] | – | Parse `SECTION` lines (Xle, Yle, Zle, Chord, Ainc, optional Nspan, Sspace) | T017 | Unit tests | done (2026-12-06, `task/T018-section`) |
+| T019 | [auto] | – | Parse airfoil keywords: `NACA`, inline `AIRFOIL`, `AFILE` (with optional X1 X2 range) | T018 | Unit tests | done (2026-12-06, `task/T019-airfoil`) |
+| T020 | [auto] | – | Parse `CLAF` and `CDCL` | T018 | Unit tests | done (2026-12-06, `task/T020-claf-cdcl`) |
+| T021 | [auto] | – | Parse `CONTROL` and `DESIGN` | T018 | Unit tests incl. duplicate sign | done (2026-12-06, `task/T021-control-design`) |
+| T022 | [auto] | – | Parse `BODY` blocks with `BFILE`, `SCALE`, `TRANSLATE`, `YDUPLICATE` | T017 | Unit tests | done (2026-12-06, `task/T022-body`) |
+| T023 | [auto] | – | Integration test: every sample `.avl` parses (known-bad samples listed explicitly) | T019–T022 | Test passes | done (2026-12-06, `task/T023-all-samples`; no known-bad samples) |
+| T024 | [auto] | – | Airfoil `.dat` reader (Selig format; detect Lednicer format) | T014 | Reads `sd7037.dat`, `ag35.dat`, all samples | done (2026-12-06, `task/T024-airfoil-reader`) |
+| T025 | [auto] | – | Body shape file reader | T014 | Reads `fuseBD.dat`, `fuseSupra.dat` | done (2026-12-06, `task/T025-body-file`) |
+| T026 | [auto] | – | `.mass` parser (units, g, rho, mass table, `*` scale and `+` offset lines) | T014 | Parses `plane.mass`, `b737.mass` | done (2026-12-06, `task/T026-mass`; all 10 sample .mass files parse with no skipped lines) |
+| T027 | [auto] | – | Mass properties: total mass, CG and inertia about the CG, with units | T026 | Matches AVL's MSHO output for `plane.mass` | done (2026-12-06, `task/T027-mass-properties`; mass summary matches AVL's printout character for character for all 10 sample mass files) |
+| T028 | [auto] | M | `.run` parser (cases, constraints, parameters) | T014 | Parses `vanilla.run`, `b737.run` | todo |
+| T029 | [auto] | M | `.avl` writer and round-trip test (parse → write → parse gives the same model) | T023 | Round-trip passes for all samples | todo |
+| T030 | [auto] | M | Friendly error messages (with `miette`) pointing to the file, line and column, plus snapshot tests (`insta`) | T023 | Snapshots for 5 broken inputs | todo |
+| T055 | [auto] | S | One shared `Warning` type at the `ravl_io` crate root, used by the `.avl` and `.mass` readers (still re-exported from `avl`) | T026 | Unit tests; no public API removed | todo |
+| T056 | [auto] | S | `.mass` writer and round trip (parse → write → parse gives the same units, g, rho and rows) | T026 | Round trip passes for all 10 sample `.mass` files | todo |
+| T057 | [auto] | M | Run-case parameter and variable tables from `avl.f` (PARSET, PARNSET, VARINI, RUNINI): names, unit names and defaults as Rust enums | T027 | Names, units and defaults match `avl.f` for every parameter; unit tests | todo |
+| T058 | [auto] | S | Apply mass properties to run cases like AVL's MASPUT (mass, inertia, CG, g, rho) | T057 | Matches the values AVL writes to `plane.run` and `b737.run` | todo |
+| T059 | [auto] | S | `.run` writer (RUNSAV) and round trip | T028 | Round trip passes for every sample `.run` file | todo |
+| T060 | [auto] | S | Case loader `ravl_io::case::load(path)`: reads the `.avl`, then `<name>.mass` and `<name>.run` beside it as AVL does, and finds AFILE/BFILE files relative to the `.avl` folder | T024, T025, T026, T028 | Unit tests with temporary folders | todo |
+| T061 | [auto] | S | Sample-wide load test: every sample loads with all its airfoil and body files (only `suprabad`, whose body file is missing for AVL too, may fail) | T060 | Test passes | todo |
 
 ## Phase 2: Geometry and mesh
 
-| ID | Tag | Task | Deps | Check | Status |
-|---|---|---|---|---|---|
-| T031 | [auto] | Choose the vector type (`glam::DVec3` or `nalgebra`), add axis-convention docs and helpers | T003 | Unit tests | todo |
-| T032 | [auto] | Port spacing functions (`sgutil.f`: equal, cosine, sine, −sine) | T031 | Match values printed by the Fortran | todo |
-| T033 | [auto] | Port spline routines (`spline.f`: SPLINE, SEVAL, DEVAL) | T003 | Tests vs Fortran values | todo |
-| T034 | [auto] | NACA 4-digit camber and thickness generator | T031 | Tests vs known NACA values | todo |
-| T035 | [auto] | Camber-line extraction from airfoil coordinates (`airutil.f`) | T024, T033 | Matches AVL for `sd7037.dat` | todo |
-| T036 | [auto] | Section geometry type that keeps the full airfoil shape with thickness, not just the camber line (needed for STL later) | T035 | Unit tests | todo |
-| T037 | [auto] | Apply SCALE, TRANSLATE and ANGLE to surfaces and bodies | T031, T023 | Unit tests | todo |
-| T038 | [auto] | Spanwise strip generation between sections (`amake.f` MAKESURF, part 1) | T032, T037 | Strip count and positions match AVL for `vanilla` | todo |
-| T039 | [auto] | Chordwise vortex and control-point placement (MAKESURF, part 2) | T038 | Matches AVL element output for `vanilla` | todo |
-| T040 | [auto] | Y-duplicate mirroring with control sign handling (SDUPL) | T039 | Matches AVL for a mirrored sample | todo |
-| T041 | [auto] | Normal vectors with camber slope and incidence (ENCALC) | T039 | Matches AVL to 1e-10 | todo |
-| T042 | [auto] | Control-surface hinge vectors and normal derivatives | T041, T021 | Matches AVL for `b737` | todo |
-| T043 | [auto] | Body line discretization and mirroring (MAKEBODY, BDUPL) | T025, T037 | Matches AVL for `bd.avl` | todo |
-| T044 | [auto] | Geometry comparison test across all samples | T040–T043 | All samples match to 1e-10 | todo |
+| ID | Tag | Size | Task | Deps | Check | Status |
+|---|---|---|---|---|---|---|
+| T031 | [auto] | S | Choose the vector type (`glam::DVec3` or `nalgebra`), add axis-convention docs and helpers | T003 | Unit tests | todo |
+| T032 | [auto] | S | Port spacing functions (`sgutil.f`: equal, cosine, sine, −sine) | T031, T051 | Match values printed by the Fortran | todo |
+| T033 | [auto] | S | Port the spline-building routines AVL uses (`spline.f`: SCALC, SPLIND, SEGSPL) | T051 | Tests vs Fortran values | todo |
+| T034 | [auto] | S | NACA 4-digit camber and thickness generator | T031 | Tests vs known NACA values | todo |
+| T035 | [auto] | M | Camber-line extraction from airfoil coordinates (`airutil.f`) | T024, T064 | Matches AVL for `sd7037.dat` | todo |
+| T036 | [auto] | S | Section geometry type that keeps the full airfoil shape with thickness, not just the camber line (needed for STL later) | T035 | Unit tests | todo |
+| T037 | [auto] | S | Apply SCALE, TRANSLATE and ANGLE to surfaces and bodies | T031, T023 | Unit tests | todo |
+| T038 | [auto] | L | Spanwise strip generation between sections (`amake.f` MAKESURF, part 1) | T032, T037, T066 | Strip count and positions match AVL for `vanilla` | todo |
+| T039 | [auto] | L | Chordwise vortex and control-point placement (MAKESURF, part 2) | T038, T066 | Matches AVL element output for `vanilla` | todo |
+| T040 | [auto] | M | Y-duplicate mirroring with control sign handling (SDUPL) | T039, T066 | Matches AVL for a mirrored sample | todo |
+| T041 | [auto] | M | Normal vectors with camber slope and incidence (ENCALC) | T039, T066 | Matches AVL to 1e-10 | todo |
+| T042 | [auto] | M | Control-surface hinge vectors and normal derivatives | T041, T021, T066 | Matches AVL for `b737` | todo |
+| T043 | [auto] | M | Body line discretization and mirroring (MAKEBODY, BDUPL) | T025, T037, T066 | Matches AVL for `bd.avl` | todo |
+| T044 | [auto] | S | Geometry comparison test across all samples | T040–T043, T066 | All samples match to 1e-10 | todo |
+| T062 | [auto] | S | Port AKIMA and NRMLIZ (`sgutil.f`) | T051 | Probe values match to 1e-14 relative on 30+ inputs | todo |
+| T063 | [auto] | S | Port the spline evaluation routines SEVAL, DEVAL, D2VAL, SINVRT (`spline.f`) | T033, T051 | Probe values match to 1e-13 relative | todo |
+| T064 | [auto] | S | Port LEFIND and NORMIT (`airutil.f`) | T063 | Probe values match for every sample airfoil file | todo |
+| T065 | [auto] | M | Geometry reference dump: a Fortran driver loads each sample through AVL's own INPUT, MAKESURF, MAKEBODY and ENCALC and writes strip, vortex, control-point, normal and body-node arrays (17 digits) to `reference/outputs/<case>/geom.txt` | T051, T010 | Dump exists for every sample AVL can read; reference CI reproduces it | todo |
+| T066 | [auto] | S | Parser for `geom.txt` in `ravl-testdata` | T065 | Unit test loads `vanilla` and `b737` | todo |
+| T067 | [auto] | S | Geometry data types in `ravl-geom` (surface, strip, vortex element, body node), each field documented with the AVL array it mirrors | T031 | Unit tests | todo |
+| T068 | [auto] | S | Strip and vortex counts per sample match AVL's log ("N Strips", "N Vortices") | T039, T040 | All samples match | todo |
+| T069 | [auto] | S | Interpolate a section shape between two airfoils at a span fraction, keeping thickness (for camber and later for STL) | T036 | Unit tests: end points exact, thickness linear | todo |
+| T070 | [auto] | S | Export geometry to JSON (`serde`) for debugging and the GUI | T067 | Snapshot test for `vanilla` | todo |
 
-## Phase 3 start: Aerodynamic kernels
+## Phase 3: Aerodynamic solver
 
-| ID | Tag | Task | Deps | Check | Status |
-|---|---|---|---|---|---|
-| T045 | [auto] | Biot-Savart segment velocity with vortex core and Prandtl-Glauert scaling (`aic.f` VORVELC) | T031 | Analytic limits (infinite line, symmetry) + Fortran values | todo |
-| T046 | [auto] | Single horseshoe influence (VVOR) | T045 | Tests vs Fortran values | todo |
-| T047 | [auto] | Benchmark harness (`criterion`) for the kernels | T046 | `cargo bench` runs | todo |
+| ID | Tag | Size | Task | Deps | Check | Status |
+|---|---|---|---|---|---|---|
+| T045 | [auto] | M | Biot-Savart segment velocity with vortex core and Prandtl-Glauert scaling (`aic.f` VORVELC) | T031, T072 | Analytic limits (infinite line, symmetry) + Fortran values | todo |
+| T046 | [auto] | S | Single horseshoe influence (VVOR) | T045, T072 | Tests vs Fortran values | todo |
+| T047 | [auto] | S | Benchmark harness (`criterion`) for the kernels | T046 | `cargo bench` runs | todo |
+| T071 | [auto] | S | Freestream velocity and its alpha/beta derivatives (`aero.f` VINFAB) | T031, T051 | Probe values match to 1e-14; derivatives checked by finite differences | todo |
+| T072 | [auto] | S | Vortex-kernel probe data: VORVELC and VVOR outputs for 50+ random and edge-case segments (points on the segment, in the core, far away, Mach 0 and 0.8) | T051 | Probe files committed | todo |
+| T073 | [auto] | M | Source and doublet line velocity for bodies (`aic.f` SRDVELC) | T045 | Probe values match to 1e-12 | todo |
+| T074 | [auto] | S | Body source/doublet strength setup (SRDSET) | T073, T043 | Matches the Fortran for `bd` | todo |
+| T075 | [auto] | M | Body influence on the control points (VSRD) | T074 | Matches the Fortran for `bd` to 1e-12 | todo |
+| T076 | [auto] | S | LU factor and solve wrapper on `faer` (replaces LUDCMP/BAKSUB) | T051 | Matches the Fortran solve on random matrices to 1e-12 | todo |
+| T077 | [auto] | S | Solver reference dump: extend the Fortran driver to write the AIC matrix and unit-solution circulations for `vanilla`, `plane` and `bd` | T065 | Dump reproducible in reference CI | todo |
+| T078 | [auto] | M | Influence (AIC) matrix assembly in parallel with `rayon` (`asetup.f` SETUP) | T046, T044, T077 | Matches the Fortran AIC to 1e-12 | todo |
+| T079 | [auto] | M | Unit solutions for freestream and rotation rates (GUCALC) | T078, T076 | Circulations match the dump to 1e-10 | todo |
+| T080 | [auto] | S | Control and design-variable unit solutions (GDCALC) | T079, T042 | Matches the dump for `b737` controls | todo |
+| T081 | [auto] | S | Circulation for a flight state from the unit solutions (GAMSUM) | T079 | Matches the dump | todo |
+| T082 | [auto] | S | Induced velocities at the bound vortices (VELSUM) | T081 | Matches the dump | todo |
+| T083 | [auto] | M | Strip and surface forces (SFFORC, part 1: forces) | T082 | Matches AVL's FS output for `vanilla` | todo |
+| T084 | [auto] | M | SFFORC part 2: moments, strip cl/cd/cm and spanwise loading | T083 | Matches AVL's FS output for `vanilla` and `plane` | todo |
+| T085 | [auto] | S | Profile drag per strip from CD(CL) polars (`cdcl.f`) | T083, T020 | Matches AVL for `testcdcl-section` and `testcdcl_surface` | todo |
+| T086 | [auto] | M | Body forces (BDFORC) | T075, T082 | Matches AVL's FB output for `bd` | todo |
+| T087 | [auto] | M | Trefftz-plane induced drag (`atpforc.f` TPFORC, PGMAT) | T081 | CDi matches AVL for `vanilla` and `ellip` | todo |
+| T088 | [auto] | S | Total forces and stability-axis moments (AERO) | T084, T085, T086, T087 | Matches FT totals for `vanilla` | todo |
+| T089 | [auto] | S | List the reference cases whose run case needs no trim (only direct alpha, beta and rates), for the Phase 3 force checks | T028 | List committed with a test that re-derives it | todo |
+| T090 | [auto] | M | Force check: CL, CD, CY, Cl, Cm, Cn match AVL's FT output to 1e-6 for every untrimmed reference case | T088, T089, T060 | All listed cases match | todo |
+| T091 | [auto] | S | `criterion` benchmark of the full solve for `b737`, compared with AVL's run time | T088, T047 | Benchmark runs; timing table in the PR | todo |
+
+## Phase 4: Trim and stability derivatives
+
+| ID | Tag | Size | Task | Deps | Check | Status |
+|---|---|---|---|---|---|---|
+| T092 | [auto] | M | Run-case constraint model: which variable is driven by which constraint (CONSET) | T057 | Unit tests for every constraint AVL offers | todo |
+| T093 | [auto] | M | Newton trim loop (EXEC) | T088, T092 | Trims `plane` to AVL's alpha within 1e-8 | todo |
+| T094 | [auto] | S | Level and banked flight setup C1 (TRMSET) | T093 | Matches AVL for `plane` and `b737` run cases | todo |
+| T095 | [auto] | S | Looping flight setup C2 (TRMSET) | T094 | Matches AVL for a looping case | todo |
+| T096 | [auto] | M | Stability-axis derivatives (DERMATS) | T088 | Matches ST output for `vanilla` to 1e-6 | todo |
+| T097 | [auto] | S | Body-axis derivatives (DERMATB) | T096 | Matches AVL's SB output for `vanilla` | todo |
+| T098 | [auto] | S | Neutral point and spiral-stability parameter | T096 | Matches ST output for all untrimmed cases | todo |
+| T099 | [auto] | S | Hinge moments (OUTHINGE) | T084, T080 | Matches AVL's HM output for `b737` | todo |
+| T100 | [auto] | S | Spanwise shear and bending moment (`getvm.f` OUTVM) | T084 | Matches AVL's VM output for `vanilla` | todo |
+| T101 | [auto] | M | Derivative check: every ST value matches AVL to 1e-6 for all samples | T093, T096, T097, T098 | All samples match | todo |
+| T102 | [auto] | S | MRF writers for FT and ST, so RAVL files diff directly against AVL's | T088, T096 | Byte-identical to AVL for `vanilla` except the version line | todo |
+
+## Phase 5: Flight dynamics
+
+| ID | Tag | Size | Task | Deps | Check | Status |
+|---|---|---|---|---|---|---|
+| T103 | [auto] | S | 3x3 utilities M3INV, RATEKI3, ROTENS3 (`autil.f`) | T031, T051 | Probe values match to 1e-14 | todo |
+| T104 | [auto] | M | Apparent mass and inertia (APPGET) | T044, T027 | Matches the "Apparent mass, inertia" block in AVL's log for all 10 mass samples | todo |
+| T105 | [auto] | M | Linear system matrices A and B (SYSMAT, APPMAT) | T096, T103, T104 | Matches the Fortran matrices for `plane` to 1e-8 | todo |
+| T106 | [auto] | S | Eigenvalues with `faer` (replaces EIGSOL and EISPACK) | T105 | Matches `plane.eig` to its 8 printed digits | todo |
+| T107 | [auto] | S | Eigenvalue check against every reference `.eig` file | T106 | All samples match | todo |
+| T108 | [auto] | S | Mode naming (short period, phugoid, Dutch roll, roll, spiral) with frequency, damping ratio and time to half or double amplitude | T106 | Correct names for `plane`, `b737`, `supra` | todo |
+| T109 | [auto] | M | Linear time response to step and doublet control inputs | T105 | Matches an analytic 1-DoF case to 1e-9 | todo |
+| T110 | [auto] | S | Independent check of the time response: modal solution against numerical integration | T109 | Agree to 1e-6 for `plane` | todo |
+
+## Phase 6: CLI release v0.1
+
+| ID | Tag | Size | Task | Deps | Check | Status |
+|---|---|---|---|---|---|---|
+| T111 | [auto] | S | `ravl` CLI skeleton with `clap`: subcommands, `--help`, `--version` | T003 | `assert_cmd` tests | todo |
+| T112 | [auto] | S | `ravl check <file.avl>`: parse and list warnings, surfaces and bodies | T111, T060 | Snapshot tests for 3 samples | todo |
+| T113 | [auto] | S | `ravl mass <file.mass>`: print AVL's mass summary | T111, T027 | Output equals AVL's log text for all 10 mass samples | todo |
+| T114 | [auto] | M | `ravl run`: run the cases of a `.run` file and print AVL-style totals | T111, T093 | Totals match FT output for `plane` | todo |
+| T115 | [auto] | S | `--json` output for `ravl run` | T114 | JSON schema snapshot test | todo |
+| T116 | [auto] | S | `ravl modes`: eigenvalues and the mode table | T111, T108 | Snapshot test for `plane` | todo |
+| T117 | [auto] | S | Release workflow: build Windows, macOS and Linux binaries on a version tag and attach them to a GitHub Release | T005 | Workflow passes on a test tag in a dry run | todo |
+
+## Phase 7: GUI to v1.0
+
+| ID | Tag | Size | Task | Deps | Check | Status |
+|---|---|---|---|---|---|---|
+| T118 | [auto] | S | `ravl-app` window skeleton with `eframe` (title, menu bar, About box); CI builds it on all three systems | T003 | CI green; unit test of the app state | todo |
+| T119 | [auto] | S | Open an `.avl` file in the app and list its surfaces and sections in a side panel | T118, T060 | App-state tests | todo |
+| T120 | [auto] | M | 3D viewport (`wgpu` through `eframe`) drawing section leading and trailing edges, with orbit and zoom | T119, T037 | Screenshot test in CI | todo |
+| T121 | [auto] | S | Reload the file automatically when it changes on disk (`notify`) | T119 | Test with a temporary file | todo |
+
+## Phase 8b: Theory cross-check
+
+| ID | Tag | Size | Task | Deps | Check | Status |
+|---|---|---|---|---|---|---|
+| T122 | [auto] | S | `docs/theory/` folder with a page template and the first page: input files and units | – | Page renders; links checked | todo |
+| T123 | [auto] | S | Elliptic-wing test geometry generator (elliptic chord, any aspect ratio) for analytic checks | T029 | Generated files parse; area and span exact | todo |
+
+## Phase 9: Bridge to CFD and FEM (STL export)
+
+| ID | Tag | Size | Task | Deps | Check | Status |
+|---|---|---|---|---|---|---|
+| T124 | [auto] | S | Closed airfoil section outline (sharp or blunt trailing edge) ready for lofting | T036 | Unit tests: closed, counter-clockwise, no duplicate points | todo |
+| T125 | [auto] | M | Lofted watertight triangle mesh of one wing surface with closed tips | T124, T069, T037 | Mesh is closed and manifold; volume matches the analytic value for a rectangular NACA 0012 wing | todo |
+| T126 | [auto] | S | Binary and ASCII STL writer with named solids (patches) | T003 | Round trip with a small reader; file sizes exact | todo |
 
 ## Things only Kaishi can provide
 
-| ID | Tag | Task | Deps | Check | Status |
-|---|---|---|---|---|---|
-| T048 | [needs-you] | Decide the overnight policy: may Claude merge green PRs to `main` itself, or should it leave PRs for your review? And the maximum number of tasks per night (default 10) | – | Answer recorded in `CLAUDE.md` | done (2026-12-06: up to 25 tasks a night; PRs wait for Kaishi's review, no self-merge) |
-| T049 | [needs-you] | Share the `.avl`, `.mass` and `.run` files of the airplanes you actually work on, so they become test cases | – | Files added under `tests/data/user/` | todo |
-| T050 | [needs-you] | Before Phase 7 (GUI): send screenshots or names of apps whose look and feel you like | – | Notes added to the roadmap | todo |
+| ID | Tag | Size | Task | Deps | Check | Status |
+|---|---|---|---|---|---|---|
+| T048 | [needs-you] | – | Decide the overnight policy: may Claude merge green PRs to `main` itself, or should it leave PRs for your review? And the maximum number of tasks per night (default 10) | – | Answer recorded in `CLAUDE.md` | done (2026-12-06: up to 25 tasks a night; PRs wait for Kaishi's review, no self-merge; superseded on 2026-12-06 by the rules in `CLAUDE.md`) |
+| T049 | [needs-you] | – | Share the `.avl`, `.mass` and `.run` files of the airplanes you actually work on, so they become test cases | – | Files added under `tests/data/user/` | todo |
+| T050 | [needs-you] | – | Before Phase 7 (GUI): send screenshots or names of apps whose look and feel you like | – | Notes added to the roadmap | todo |

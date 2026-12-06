@@ -1,0 +1,14 @@
+exit 0
+--- stdout
+sample.avl:52: warning: line ignored: END
+ Mach =    0.0000
+
+    0 Bodies
+    5 Solid surfaces
+   51 Strips
+  285 Vortices
+
+    0 Control variables
+    0 Design parameters
+sample.avl: loaded, 5 surfaces and 0 bodies (images included), 1 warning
+--- stderr

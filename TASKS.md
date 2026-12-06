@@ -12,15 +12,17 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T266 stale controls (S), T256 `.run` run-case limit (S, after T182)
+1. T113 `ravl mass` (S), then T295 non-ASCII `ravl mass` output (S)
 2. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
-3. T180 `.run` line classes (S), then T057 run-case tables (M), T181, T182
-4. T113 `ravl mass`, T156 `--version`, T132 completions (S); T284 porting-map test (S)
-5. (Phase 8b theory tasks are worked in their own thread since 2026-12-06.)
-6. T126 STL writer (S), then T129 watertight checker and T283 body mesh; T158 and T164 NACA shapes for STL (S)
-7. T070 geometry JSON export, T159 condition-estimate benchmark, T068 strip counts (S)
-8. T029 `.avl` writer (M), T030 error messages (M), T036 section type with thickness (S)
-9. CI tasks T054, T128, T053, T117 (CI runs again: the repo is public since 2026-12-06)
+3. T293, T294 apparent mass (S)
+4. T256 `.run` run-case limit (S, after T182); T266 stale controls waits on forces (T090)
+5. T180 `.run` line classes (S), then T057 run-case tables (M), T181, T182
+6. T156 `--version`, T132 completions (S); T284 porting-map test (S)
+7. (Phase 8b theory tasks are worked in their own thread since 2026-12-06.)
+8. T126 STL writer (S), then T129 watertight checker and T283 body mesh; T158 and T164 NACA shapes for STL (S)
+9. T070 geometry JSON export, T159 condition-estimate benchmark, T068 strip counts (S)
+10. T029 `.avl` writer (M), T030 error messages (M), T036 section type with thickness (S)
+11. CI tasks T054, T128, T053, T117 (CI runs again: the repo is public since 2026-12-06)
 
 **CI (2026-12-06):** GitHub Actions stopped starting jobs overnight (private-repo minutes used up); Kaishi made the repository public that morning, so CI is free again and the held pull requests are merged in stack order as they turn green.
 
@@ -177,7 +179,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T263 | [auto] | S | ENCALC, part C: design sensitivities `ENC_G`, `ENV_G` (`AINC_G` from T249's design lines), copying AVL's `ENV_G`, which normalises with `ENC` | T262 | The probe's ENC_G and ENV_G equal bit for bit on Linux on `testdes` and design scenario files (several designs per section, a design on one end only) | done (2026-12-06, `task/T263-design-sensitivities`; AINC_G, ENC_G, ENV_G bit-identical on Linux on 16 files with designs (575 nonzero vortex-design pairs), 8 designs scenario files) |
 | T264 | [auto] | S | ENCALC, part D: control derivatives `ENC_D`, `ENV_D` (the normal's turn about `VHINGE` per unit `DCONTROL`; AVL 3.52 does not turn `ENC` and `ENV` themselves, those lines are commented out, found in T262) | T262, T253 | The probe, run with DELCON 0 and 7.5 degrees per control, equals bit for bit on Linux on every sample with controls and the controls-geom files, images included | done (2026-12-06, `task/T264-control-derivatives`; ENC_D and ENV_D bit-identical on Linux on 1494 nonzero vortex-control pairs (probe encalc_input), images included) |
 | T265 | [auto] | S | ENCALC, part E: nonzero design deflections `DELDES` in the incidence of `ENC` and `ENV` | T263 | The probe, run with DELDES 3 degrees per design, equals bit for bit on Linux on the design files of T263 | done (2026-12-06, `task/T265-design-deflections`; ENC, ENV, ENC_G, ENV_G bit-identical on Linux with DELDES(n) = n + 2 on the 16 design files (probe encalc_deldes)) |
-| T266 | [auto] | S | Stale control data after a second `LOAD` in one AVL session: MAKESURF and SDUPL set only the controls declared so far, so a surface built before a control is declared keeps the previous file's `DCONTROL` and `VHINGE` (found in T253); document RAVL's fresh behaviour | T253 | Scenario pairs run through the reference AVL (`LOAD a`, `LOAD b`, `OPER X`) against `LOAD b` alone: the difference recorded in `docs/` with the forces, and RAVL's result equal to the fresh run | todo |
+| T266 | [auto] | S | Stale control data after a second `LOAD` in one AVL session: MAKESURF and SDUPL set only the controls declared so far, so a surface built before a control is declared keeps the previous file's `DCONTROL` and `VHINGE` (found in T253); document RAVL's fresh behaviour | T253, T090 | Scenario pairs run through the reference AVL (`LOAD a`, `LOAD b`, `OPER X`) against `LOAD b` alone: the difference recorded in `docs/` with the forces, and RAVL's result equal to the fresh run | todo |
 | T267 | [auto] | S | MAKESURF surface flags per vortex and strip: `LVNC` (`NOWAKE`), `LVALBE` (`NOALBE`), `LVCOMP` (`COMPONENT`/`INDEX`), `LSSURF`, and `LFLOAD` (`NOLOAD`), images included | T252 | A probe of AVL's INPUT on every sample and new flag scenario files: equal on every vortex and strip | done (2026-12-06, `task/T267-surface-flags`; LNCOMP, LFWAKE, LFALBE, LFLOAD, LSSURF and per-vortex LVNC, LVALBE, LVCOMP equal on 121 files incl. 8 flags scenario files (probe encalc_input)) |
 | T268 | [auto] | S | MAKESURF surface area and mean chord: `SSURF` (sum of strip width times chord) and `CAVESURF`, with AVL's zero-width case, images included | T251 | A probe of AVL's INPUT on every sample: bit for bit on Linux on every surface | done (2026-12-06, `task/T268-surface-area`; SSURF and CAVESURF bit-identical on Linux on all 268 surfaces of 113 files, images included (probe encalc_input SS lines)) |
 | T269 | [auto] | S | MAKESURF thickness nodes for the surface mesh (`USE_CPOML` block): per vortex `XYN1`, `XYN2`, `ZLON1`, `ZUPN1`, `ZLON2`, `ZUPN2` from the sections' upper and lower surfaces (keeps real thickness for STL) | T245 | A probe of AVL's INPUT on every sample (NACA, AIRFOIL, AFILE and flat sections): bit for bit on Linux on every printed vortex | split (into T275–T277) |
@@ -296,7 +298,9 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | ID | Tag | Size | Task | Deps | Check | Status |
 |---|---|---|---|---|---|---|
 | T103 | [auto] | S | 3x3 utilities M3INV, RATEKI3, ROTENS3 (`autil.f`) | T031, T051 | Probe values match to 1e-14 | done (2026-12-06, `task/T103-autil3`; `ravl_dyn::autil`; M3INV bit-identical on 71 matrices) |
-| T104 | [auto] | M | Apparent mass and inertia (APPGET) | T044, T027 | Matches the "Apparent mass, inertia" block in AVL's log for all 10 mass samples | todo |
+| T104 | [auto] | M | Apparent mass and inertia (APPGET) | T044, T027 | Matches the "Apparent mass, inertia" block in AVL's log for all 10 mass samples | split (into T293, T294) |
+| T293 | [auto] | S | Apparent mass and inertia, part 1 (`APPGET`, amass.f): per strip the normal `(0, ENSY, ENSZ)`, the mid-chord spanwise unit vector, the perpendicular chord `CPERP`, and the sums `AMASS`, `AINER` for unit air density, times `UNITL**3` and `UNITL**5`; images included | T261, T027 | A probe of AVL's INPUT, MAKESURF, ENCALC and APPGET on every sample and the `ydup`/`sym-images` scenario files equals RAVL bit for bit on Linux, and elsewhere to the tolerance T261's test uses for these strip inputs; zero-width strips and a vertical fin covered | todo |
+| T294 | [auto] | S | Apparent mass and inertia, part 2 (`APPSHO`): the "Apparent mass, inertia" block AVL prints, times air density, with `UNCHM` and the inertia unit cut at 32 bytes (T290) | T293, T290 | Output equals the block in AVL's log for all 10 mass samples, byte for byte, and for 2 scenario `.mass` files with long unit names | todo |
 | T105 | [auto] | M | Linear system matrices A and B (SYSMAT, APPMAT) | T096, T103, T104 | Matches the Fortran matrices for `plane` to 1e-8 | todo |
 | T106 | [auto] | S | Eigenvalues with `faer` (replaces EIGSOL and EISPACK) | T105 | Matches `plane.eig` to its 8 printed digits | todo |
 | T107 | [auto] | S | Eigenvalue check against every reference `.eig` file | T106 | All samples match | todo |
@@ -319,6 +323,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T218 | [auto] | S | Refuse like AVL a surface with fewer than 2 sections: MAKESURF prints "*** Need at least 2 sections per surface." and stops when the surface is built (next `SURFACE`, `BODY`, `EOF` or end of file); RAVL loads it today | T217 | Scenario files (0, 1, 2 sections; with YDUPLICATE; followed by a body) run through the reference AVL: RAVL refuses exactly the files AVL stops on, with AVL's message quoted, on the surface's line | done (2026-12-06, `task/T218-two-sections`; refused on the surface's line quoting AVL; 9 scenario files match AVL) |
 | T112 | [auto] | S | `ravl check <file.avl>`: parse and list warnings, surfaces and bodies | T111, T060 | Snapshot tests for 3 samples | todo |
 | T113 | [auto] | S | `ravl mass <file.mass>`: print AVL's mass summary | T111, T027 | Output equals AVL's log text for all 10 mass samples | todo |
+| T295 | [auto] | S | `ravl mass` on non-ASCII files: print the summary as the file's bytes (Latin-1 text back as Latin-1, as AVL prints unit names byte for byte), with the reader's warnings (line numbers, exact texts) on stderr | T113, T290 | The output equals AVL's summary bytes for every file of `latin1-mass/`, `utf8-mass/` (but partial characters) and `mass-units/`; exact warnings on stderr; exit code 0 | todo |
 | T114 | [auto] | M | `ravl run`: run the cases of a `.run` file and print AVL-style totals | T111, T093 | Totals match FT output for `plane` | todo |
 | T115 | [auto] | S | `--json` output for `ravl run` | T114 | JSON schema snapshot test | todo |
 | T116 | [auto] | S | `ravl modes`: eigenvalues and the mode table | T111, T108 | Snapshot test for `plane` | todo |

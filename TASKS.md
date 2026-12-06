@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T067 geometry data types (S), T157 retire loose readers (S)
+1. T157 retire loose readers (S)
 2. T160 RDLINE probe, T161 and T162 no-panic parsers (S)
 3. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
 4. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
@@ -110,7 +110,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T064 | [auto] | S | Port LEFIND and NORMIT (`airutil.f`) | T063 | Probe values match for every sample airfoil file | done (2026-12-06, `task/T064-lefind-normit`; LEFIND and NORMIT bit-identical on all 24 sample airfoil files) |
 | T065 | [auto] | M | Geometry reference dump: a Fortran driver loads each sample through AVL's own INPUT, MAKESURF, MAKEBODY and ENCALC and writes strip, vortex, control-point, normal and body-node arrays (17 digits) to `reference/outputs/<case>/geom.txt` | T051, T010 | Dump exists for every sample AVL can read; reference CI reproduces it | todo |
 | T066 | [auto] | S | Parser for `geom.txt` in `ravl-testdata` | T065 | Unit test loads `vanilla` and `b737` | todo |
-| T067 | [auto] | S | Geometry data types in `ravl-geom` (surface, strip, vortex element, body node), each field documented with the AVL array it mirrors | T031 | Unit tests | todo |
+| T067 | [auto] | S | Geometry data types in `ravl-geom` (surface, strip, vortex element, body node), each field documented with the AVL array it mirrors | T031 | Unit tests | done (2026-12-06, `task/T067-geom-types`; ravl_geom::mesh: Surface, Strip, VortexElement, Body, BodyNode, Mesh::validate for AVL's array layout) |
 | T068 | [auto] | S | Strip and vortex counts per sample match AVL's log ("N Strips", "N Vortices") | T039, T040 | All samples match | todo |
 | T069 | [auto] | S | Interpolate a section shape between two airfoils at a span fraction, keeping thickness (for camber and later for STL) | T036 | Unit tests: end points exact, thickness linear | todo |
 | T070 | [auto] | S | Export geometry to JSON (`serde`) for debugging and the GUI | T067 | Snapshot test for `vanilla` | todo |

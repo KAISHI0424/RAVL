@@ -323,7 +323,7 @@ fn check_body_duplicate(bodies: &[Body], active: Active, line: usize) -> Result<
 /// [`super::body_shapes`]).
 // Ported from AVL 3.52 ainput.f: INPUT (keyword loop)
 pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
-    parse(src, None)
+    parse(src, None, None)
 }
 
 /// Parse a whole `.avl` file as [`parse_avl`] does, reading each `BFILE` and
@@ -347,7 +347,7 @@ pub fn parse_avl_reading(
     src: &str,
     mut read: impl FnMut(&str) -> Result<String, String>,
 ) -> Result<AvlFile, LexError> {
-    parse(src, Some(&mut read))
+    parse(src, Some(&mut read), None)
 }
 
 /// [`parse_avl_reading`] with the files read from disk, relative to `dir`
@@ -356,6 +356,41 @@ pub fn parse_avl_in(src: &str, dir: &std::path::Path) -> Result<AvlFile, LexErro
     parse_avl_reading(src, |name| {
         std::fs::read_to_string(dir.join(name)).map_err(|e| e.to_string())
     })
+}
+
+/// [`parse_avl_in`] with one more check of each surface when AVL builds it
+/// (when the next `SURFACE`, `BODY`, `EOF` or the end of the file closes
+/// it), after the parser's own: `check` returns the error AVL stops with,
+/// if any. AVL stops while it reads, so such an error comes before any
+/// error on a later line, as in AVL. (`ravl check` passes the spanwise
+/// check of `ravl_geom::input`, which needs the geometry crate.)
+pub fn parse_avl_in_checking(
+    src: &str,
+    dir: &std::path::Path,
+    mut check: impl FnMut(&Surface) -> Result<(), LexError>,
+) -> Result<AvlFile, LexError> {
+    let mut read = |name: &str| std::fs::read_to_string(dir.join(name)).map_err(|e| e.to_string());
+    parse(src, Some(&mut read), Some(&mut check))
+}
+
+/// Checks a surface when it is closed; see [`parse_avl_in_checking`].
+type SurfaceCheck<'c> = &'c mut dyn FnMut(&Surface) -> Result<(), LexError>;
+
+/// What AVL's MAKESURF checks when it builds the active surface, in its
+/// order: at least 2 sections, the section-Nspan sum, negative section Nspan
+/// (RAVL's), then `on_close`.
+fn close_surface(
+    surfaces: &[Surface],
+    active: Active,
+    on_close: &mut Option<SurfaceCheck<'_>>,
+) -> Result<(), LexError> {
+    check_section_count(surfaces, active)?;
+    check_section_spans(surfaces, active)?;
+    check_negative_section_spans(surfaces, active)?;
+    if let (Active::Surface(i), Some(check)) = (active, on_close.as_mut()) {
+        check(&surfaces[i])?;
+    }
+    Ok(())
 }
 
 /// Reads a body shape file's text, or says why it can't.
@@ -404,7 +439,11 @@ fn check_airfoil_file(
     }
 }
 
-fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError> {
+fn parse(
+    src: &str,
+    mut read: Option<ReadFile<'_>>,
+    mut on_close: Option<SurfaceCheck<'_>>,
+) -> Result<AvlFile, LexError> {
     let mut lines = Lines::new(src);
     let mut warnings = Vec::new();
     let mut header = header(&mut lines, &mut warnings)?;
@@ -424,9 +463,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
         };
         match line.keyword().as_str() {
             "EOF " => {
-                check_section_count(&surfaces, active)?;
-                check_section_spans(&surfaces, active)?;
-                check_negative_section_spans(&surfaces, active)?;
+                close_surface(&surfaces, active, &mut on_close)?;
                 check_body_duplicate(&bodies, active, line.number)?;
                 active = Active::None;
                 break;
@@ -444,9 +481,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
                 });
             }
             "SURF" => {
-                check_section_count(&surfaces, active)?;
-                check_section_spans(&surfaces, active)?;
-                check_negative_section_spans(&surfaces, active)?;
+                close_surface(&surfaces, active, &mut on_close)?;
                 let name = fortran_name(
                     &lines.next_or("the surface name")?,
                     NAME_LENGTH,
@@ -468,9 +503,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
                 active = Active::Surface(surfaces.len() - 1);
             }
             "BODY" => {
-                check_section_count(&surfaces, active)?;
-                check_section_spans(&surfaces, active)?;
-                check_negative_section_spans(&surfaces, active)?;
+                close_surface(&surfaces, active, &mut on_close)?;
                 check_body_duplicate(&bodies, active, line.number)?;
                 let name = fortran_name(
                     &lines.next_or("the body name")?,
@@ -805,9 +838,7 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
             }),
         }
     }
-    check_section_count(&surfaces, active)?;
-    check_section_spans(&surfaces, active)?;
-    check_negative_section_spans(&surfaces, active)?;
+    close_surface(&surfaces, active, &mut on_close)?;
     check_body_duplicate(&bodies, active, lines.last_line)?;
     if let Some(w) = crate::warning::non_ascii_warning(src, AVL_LIMITS) {
         crate::warning::insert_in_line_order(&mut warnings, w);

@@ -1,7 +1,8 @@
 //! Geometry from a loaded `.avl` file (`ravl_io::avl::AvlFile`), as AVL's
 //! `INPUT` builds it when it reads the file.
 
-use ravl_io::avl::{AvlFile, BodyShape};
+use ravl_io::avl::{AvlFile, BodyShape, Surface};
+use ravl_io::lexer::LexError;
 
 use crate::Vec3;
 use crate::airfoil::{Camber, body_thread_line};
@@ -133,32 +134,47 @@ impl std::fmt::Display for SpanwiseError {
 
 impl std::error::Error for SpanwiseError {}
 
-/// Check every surface of `file` that gives a surface-level `Nspanwise` (not
-/// 0) as AVL's MAKESURF places its strips, in file order, and return the
-/// first one AVL stops on. (Surfaces without one are checked by the parser:
-/// their sections' `Nspan` can't make AVL stop here.)
-///
-/// AVL stops while it reads the file, so an error the parser reports for a
-/// later line comes first in RAVL; AVL would stop on this surface instead.
-pub fn check_spanwise(file: &AvlFile) -> Result<(), SpanwiseError> {
-    for s in &file.surfaces {
-        let Some(span) = s.span.as_ref().filter(|p| p.n_span != 0) else {
-            continue;
-        };
-        let xyzles: Vec<Vec3> = s
-            .sections
-            .iter()
-            .map(|c| Vec3::new(c.xle[0], c.xle[1], c.xle[2]))
-            .collect();
-        let yzlen = section_arc_lengths(&xyzles);
-        if let Err(stop) = span_nodes_uniform(&yzlen, span.n_span, span.s_space) {
-            return Err(SpanwiseError {
-                line: s.line,
-                surface: s.name.clone(),
-                n_span: span.n_span,
-                stop,
-            });
+/// Check one surface as AVL's MAKESURF places its strips: with a
+/// surface-level `Nspanwise` (not 0), the error AVL stops with if two
+/// neighbouring sections land on the same spanwise node. (A surface without
+/// one is checked by the parser: its sections' `Nspan` can't make AVL stop
+/// here.) For [`ravl_io::avl::parse_avl_in_checking`], which runs it when
+/// AVL would, convert the error with `LexError::from`.
+pub fn check_surface_spanwise(s: &Surface) -> Result<(), SpanwiseError> {
+    let Some(span) = s.span.as_ref().filter(|p| p.n_span != 0) else {
+        return Ok(());
+    };
+    let xyzles: Vec<Vec3> = s
+        .sections
+        .iter()
+        .map(|c| Vec3::new(c.xle[0], c.xle[1], c.xle[2]))
+        .collect();
+    let yzlen = section_arc_lengths(&xyzles);
+    span_nodes_uniform(&yzlen, span.n_span, span.s_space).map_err(|stop| SpanwiseError {
+        line: s.line,
+        surface: s.name.clone(),
+        n_span: span.n_span,
+        stop,
+    })?;
+    Ok(())
+}
+
+impl From<SpanwiseError> for LexError {
+    fn from(e: SpanwiseError) -> Self {
+        LexError {
+            line: e.line,
+            column: 1,
+            message: e.to_string(),
         }
     }
-    Ok(())
+}
+
+/// [`check_surface_spanwise`] on every surface of `file`, in file order: the
+/// first one AVL stops on.
+///
+/// This runs after the whole file is parsed, so an error the parser finds
+/// on a later line comes first; [`ravl_io::avl::parse_avl_in_checking`] with
+/// [`check_surface_spanwise`] reports them in AVL's order.
+pub fn check_spanwise(file: &AvlFile) -> Result<(), SpanwiseError> {
+    file.surfaces.iter().try_for_each(check_surface_spanwise)
 }

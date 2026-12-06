@@ -67,6 +67,9 @@ pub struct AvlFile {
 pub struct Surface {
     /// Surface name (line after `SURFACE`).
     pub name: String,
+    /// File line of `Nchordwise Cspace [Nspanwise Sspace]` (1-based; 0 for a
+    /// surface not read from a file).
+    pub line: usize,
     /// `Nchordwise`: number of chordwise vortices.
     pub n_chord: i32,
     /// `Cspace`: chordwise spacing parameter.
@@ -360,6 +363,7 @@ impl Surface {
     pub fn new(name: String, n_chord: i32, c_space: f64, span: Option<SpanSpacing>) -> Self {
         Surface {
             name,
+            line: 0,
             n_chord,
             c_space,
             span,

@@ -207,18 +207,14 @@ fn placement<'a>(
 /// next `SURFACE`, `BODY`, `EOF` or the end of the file closes it). The
 /// error names the surface's `Nchordwise` line.
 // Ported from AVL 3.52 amake.f: MAKESURF ('*** Need at least 2 sections per surface.', STOP)
-fn check_section_count(
-    surfaces: &[Surface],
-    surface_lines: &[usize],
-    active: Active,
-) -> Result<(), LexError> {
+fn check_section_count(surfaces: &[Surface], active: Active) -> Result<(), LexError> {
     let Active::Surface(i) = active else {
         return Ok(());
     };
     let s = &surfaces[i];
     if s.sections.len() < 2 {
         return Err(LexError {
-            line: surface_lines[i],
+            line: s.line,
             column: 1,
             message: format!(
                 "surface '{}' has {} section{}, AVL needs at least 2; AVL 3.52 prints \
@@ -238,11 +234,7 @@ fn check_section_count(
 /// surface when the next `SURFACE`, `BODY`, `EOF` or the end of the file
 /// closes it. The error names the surface's `Nchordwise` line.
 // Ported from AVL 3.52 amake.f: MAKESURF ('*** MAKESURF: Array overflow. Increase KSMAX to', STOP)
-fn check_section_spans(
-    surfaces: &[Surface],
-    surface_lines: &[usize],
-    active: Active,
-) -> Result<(), LexError> {
+fn check_section_spans(surfaces: &[Surface], active: Active) -> Result<(), LexError> {
     let Active::Surface(i) = active else {
         return Ok(());
     };
@@ -257,7 +249,7 @@ fn check_section_spans(
         .sum();
     if total > i64::from(SPAN_VORTEX_LIMIT) {
         return Err(LexError {
-            line: surface_lines[i],
+            line: s.line,
             column: 1,
             message: format!(
                 "surface '{}': its sections' Nspanwise add up to {total}, over AVL's limit \
@@ -385,10 +377,8 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
     let mut header = header(&mut lines, &mut warnings)?;
     let mut surfaces: Vec<Surface> = Vec::new();
     let mut bodies: Vec<Body> = Vec::new();
-    // The line of each body's `Nbody Bspace` and each surface's
-    // `Nchordwise Cspace` line, for the array-limit warnings.
+    // The line of each body's `Nbody Bspace`, for the node-limit warning.
     let mut body_lines: Vec<usize> = Vec::new();
-    let mut surface_lines: Vec<usize> = Vec::new();
     let mut active = Active::None;
 
     while let Some(line) = lines.peek() {
@@ -401,8 +391,8 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
         };
         match line.keyword().as_str() {
             "EOF " => {
-                check_section_count(&surfaces, &surface_lines, active)?;
-                check_section_spans(&surfaces, &surface_lines, active)?;
+                check_section_count(&surfaces, active)?;
+                check_section_spans(&surfaces, active)?;
                 check_body_duplicate(&bodies, active, line.number)?;
                 active = Active::None;
                 break;
@@ -420,8 +410,8 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
                 });
             }
             "SURF" => {
-                check_section_count(&surfaces, &surface_lines, active)?;
-                check_section_spans(&surfaces, &surface_lines, active)?;
+                check_section_count(&surfaces, active)?;
+                check_section_spans(&surfaces, active)?;
                 let name = fortran_name(
                     &lines.next_or("the surface name")?,
                     NAME_LENGTH,
@@ -437,13 +427,14 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
                     n_span: fortran_count(r[2]),
                     s_space: r[3],
                 });
-                surface_lines.push(p.number);
-                surfaces.push(Surface::new(name, fortran_count(r[0]), r[1], span));
+                let mut surface = Surface::new(name, fortran_count(r[0]), r[1], span);
+                surface.line = p.number;
+                surfaces.push(surface);
                 active = Active::Surface(surfaces.len() - 1);
             }
             "BODY" => {
-                check_section_count(&surfaces, &surface_lines, active)?;
-                check_section_spans(&surfaces, &surface_lines, active)?;
+                check_section_count(&surfaces, active)?;
+                check_section_spans(&surfaces, active)?;
                 check_body_duplicate(&bodies, active, line.number)?;
                 let name = fortran_name(
                     &lines.next_or("the body name")?,
@@ -777,14 +768,14 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
             }),
         }
     }
-    check_section_count(&surfaces, &surface_lines, active)?;
-    check_section_spans(&surfaces, &surface_lines, active)?;
+    check_section_count(&surfaces, active)?;
+    check_section_spans(&surfaces, active)?;
     check_body_duplicate(&bodies, active, lines.last_line)?;
     if let Some(w) = crate::warning::non_ascii_warning(src, AVL_LIMITS) {
         crate::warning::insert_in_line_order(&mut warnings, w);
     }
-    for (sf, &line) in surfaces.iter().zip(&surface_lines) {
-        for w in surface_limit_warnings(sf, line) {
+    for sf in &surfaces {
+        for w in surface_limit_warnings(sf, sf.line) {
             crate::warning::insert_in_line_order(&mut warnings, w);
         }
     }

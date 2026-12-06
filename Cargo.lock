@@ -1105,6 +1105,7 @@ dependencies = [
  "assert_cmd",
  "clap",
  "predicates",
+ "ravl-geom",
  "ravl-io",
  "ravl-testdata",
 ]

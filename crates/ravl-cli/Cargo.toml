@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 clap = { workspace = true }
 ravl-io = { path = "../ravl-io" }
+ravl-geom = { path = "../ravl-geom" }
 
 [dev-dependencies]
 assert_cmd = { workspace = true }

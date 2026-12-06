@@ -1,0 +1,12 @@
+NSPANW scenario
+0.0
+0 0 0.0
+1.0 1.0 1.0
+0.0 0.0 0.0
+SURFACE
+Wing
+4 1.0 2 1.0
+SECTION
+0 0 0 1 0
+SECTION
+0 1 0 1 0

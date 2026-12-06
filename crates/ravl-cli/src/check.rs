@@ -36,7 +36,7 @@ pub fn report(name: &str, file: &AvlFile) -> String {
 }
 
 /// Run `ravl check` on `path`: exit code 0 when the file loads, 1 when it
-/// can't be read or AVL would refuse it.
+/// can't be read or AVL would refuse it (or stop while building it).
 pub fn run(path: &Path) -> ExitCode {
     let name = path.display().to_string();
     let bytes = match std::fs::read(path) {
@@ -50,6 +50,12 @@ pub fn run(path: &Path) -> ExitCode {
     let dir = path.parent().unwrap_or(Path::new(""));
     match parse_avl_in(&text, dir) {
         Ok(file) => {
+            // AVL also stops while placing the strips of a surface whose
+            // Nspanwise is too few for its sections.
+            if let Err(e) = ravl_geom::input::check_spanwise(&file) {
+                eprintln!("{name}:{}:1: error: {e}", e.line);
+                return ExitCode::FAILURE;
+            }
             print!("{}", report(&name, &file));
             ExitCode::SUCCESS
         }

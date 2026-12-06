@@ -3,8 +3,10 @@
 
 use ravl_io::avl::{AvlFile, BodyShape};
 
+use crate::Vec3;
 use crate::airfoil::{Camber, body_thread_line};
 use crate::body::{BodyLayout, BodySpec, build_bodies};
+use crate::span::{SpanSpacingStop, section_arc_lengths, span_nodes_uniform};
 use crate::spline::SplineError;
 
 /// Why the bodies of a file couldn't be built.
@@ -101,4 +103,62 @@ pub fn body_layout(file: &AvlFile, shapes: &[BodyShape]) -> Result<BodyLayout, B
         })
         .collect();
     Ok(build_bodies(&specs))
+}
+
+/// A surface AVL stops on while placing its spanwise strips: its
+/// `Nspanwise` is too small for its sections ([`span_nodes_uniform`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpanwiseError {
+    /// The surface's `Nchordwise Cspace Nspanwise Sspace` line.
+    pub line: usize,
+    /// The surface's name.
+    pub surface: String,
+    /// Its `Nspanwise`.
+    pub n_span: i32,
+    /// Where AVL stops.
+    pub stop: SpanSpacingStop,
+}
+
+impl std::fmt::Display for SpanwiseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let avl = self.stop.avl_message(&self.surface).replace('\n', " ");
+        write!(
+            f,
+            "surface '{}': Nspanwise {} is too few for its sections; AVL 3.52 prints \"{avl}\" \
+             and stops",
+            self.surface, self.n_span
+        )
+    }
+}
+
+impl std::error::Error for SpanwiseError {}
+
+/// Check every surface of `file` that gives a surface-level `Nspanwise` (not
+/// 0) as AVL's MAKESURF places its strips, in file order, and return the
+/// first one AVL stops on. (Surfaces without one are checked by the parser:
+/// their sections' `Nspan` can't make AVL stop here.)
+///
+/// AVL stops while it reads the file, so an error the parser reports for a
+/// later line comes first in RAVL; AVL would stop on this surface instead.
+pub fn check_spanwise(file: &AvlFile) -> Result<(), SpanwiseError> {
+    for s in &file.surfaces {
+        let Some(span) = s.span.as_ref().filter(|p| p.n_span != 0) else {
+            continue;
+        };
+        let xyzles: Vec<Vec3> = s
+            .sections
+            .iter()
+            .map(|c| Vec3::new(c.xle[0], c.xle[1], c.xle[2]))
+            .collect();
+        let yzlen = section_arc_lengths(&xyzles);
+        if let Err(stop) = span_nodes_uniform(&yzlen, span.n_span, span.s_space) {
+            return Err(SpanwiseError {
+                line: s.line,
+                surface: s.name.clone(),
+                n_span: span.n_span,
+                stop,
+            });
+        }
+    }
+    Ok(())
 }

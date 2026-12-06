@@ -84,3 +84,115 @@ pub fn span_nodes_by_section(yzlen: &[f64], nspans: &[usize], sspaces: &[f64]) -
         section_edge,
     }
 }
+
+/// AVL stops building a surface whose `Nspanwise` is too small for its
+/// sections: two neighbouring sections land on the same spanwise node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpanSpacingStop {
+    /// The section AVL names (1-based, `ISEC`).
+    pub section: usize,
+}
+
+impl SpanSpacingStop {
+    /// AVL's two lines for it, `surface` being the surface's name.
+    pub fn avl_message(&self, surface: &str) -> String {
+        format!(
+            "*** Cannot adjust spanwise spacing at section{:>3}, on surface {}\n\
+             *** Insufficient number of spanwise vortices to work with",
+            self.section,
+            surface.trim_end_matches(' ')
+        )
+    }
+}
+
+/// The spanwise nodes when the surface gives `Nspanwise` (`nvs`, not 0):
+/// `nvs` strips spaced by [`spacer`] with `sspace` over the whole span
+/// `yzlen[0]..yzlen[last]` ([`section_arc_lengths`]), then each interior
+/// section is put on its nearest edge (the first one on a tie) and the
+/// edges and control points on either side are stretched linearly so that
+/// the section's edge lies exactly on it, as AVL "fudges" them so that
+/// controls never straddle a strip.
+///
+/// When two neighbouring sections land on the same edge AVL stops
+/// ([`SpanSpacingStop`]); that is always so for a negative `nvs` with 3 or
+/// more sections. A negative `nvs` with 2 sections gives no strips (AVL then
+/// loads the surface with 0 strips); its `section_edge` is `[0, 0]` here
+/// (AVL's `IPTLOC(2)` is `nvs + 1`, which no strip uses).
+// Ported from AVL 3.52 amake.f: MAKESURF (lines 152-226, NVS1 not 0)
+pub fn span_nodes_uniform(
+    yzlen: &[f64],
+    nvs: i32,
+    sspace: f64,
+) -> Result<SpanNodes, SpanSpacingStop> {
+    let nsec = yzlen.len();
+    let n = usize::try_from(nvs).unwrap_or(0);
+    let mut ypt = vec![0.0; n + 1];
+    let mut ycp = vec![0.0; n];
+    if nsec == 0 {
+        return Ok(SpanNodes {
+            edges: Vec::new(),
+            control_points: Vec::new(),
+            section_edge: Vec::new(),
+        });
+    }
+    let (y0, span) = (yzlen[0], yzlen[nsec - 1] - yzlen[0]);
+    ypt[0] = y0;
+    if n > 0 {
+        let fspace = spacer(2 * n + 1, sspace);
+        for ivs in 1..=n {
+            ycp[ivs - 1] = y0 + span * fspace[2 * ivs - 1];
+            ypt[ivs] = y0 + span * fspace[2 * ivs];
+        }
+    }
+    // IPTLOC, 1-based as in AVL; NPT = NVS + 1 may be 0 or negative.
+    let npt = i64::from(nvs) + 1;
+    let mut iptloc = vec![1i64; nsec];
+    for isec in 1..nsec.saturating_sub(1) {
+        let mut yptloc = 1.0e9;
+        for ipt in 1..=npt.max(0) as usize {
+            let yptdel = (yzlen[isec] - ypt[ipt - 1]).abs();
+            if yptdel < yptloc {
+                yptloc = yptdel;
+                iptloc[isec] = ipt as i64;
+            }
+        }
+    }
+    iptloc[0] = 1;
+    iptloc[nsec - 1] = npt;
+    // Fudge the nodes onto the interior sections.
+    for isec in 1..nsec.saturating_sub(1) {
+        for (from, to, left) in [(isec - 1, isec, true), (isec, isec + 1, false)] {
+            let (ipt1, ipt2) = (iptloc[from], iptloc[to]);
+            if ipt1 == ipt2 {
+                return Err(SpanSpacingStop { section: isec + 1 });
+            }
+            // Both are edges 1..=NPT here: interior ones from the search,
+            // the ends 1 and NPT >= 2 (a smaller NPT has stopped above).
+            let (i1, i2) = (ipt1 as usize - 1, ipt2 as usize - 1);
+            let ypt1 = ypt[i1];
+            let (base, yscale) = if left {
+                (
+                    yzlen[isec - 1],
+                    (yzlen[isec] - yzlen[isec - 1]) / (ypt[i2] - ypt[i1]),
+                )
+            } else {
+                (yzlen[isec], (ypt[i2] - yzlen[isec]) / (ypt[i2] - ypt[i1]))
+            };
+            for y in &mut ypt[i1..i2] {
+                *y = base + yscale * (*y - ypt1);
+            }
+            for y in &mut ycp[i1..i2] {
+                *y = base + yscale * (*y - ypt1);
+            }
+        }
+    }
+    let section_edge = iptloc
+        .iter()
+        .map(|&i| usize::try_from(i - 1).unwrap_or(0))
+        .collect();
+    Ok(SpanNodes {
+        edges: ypt,
+        control_points: ycp,
+        section_edge,
+    })
+}

@@ -81,6 +81,17 @@ fn every_scenario_file() {
         let src = String::from_utf8_lossy(&std::fs::read(path).unwrap()).into_owned();
         let out = check(dir, name);
         match parse_avl_in(&src, dir) {
+            Ok(f) if ravl_geom::input::check_spanwise(&f).is_err() => {
+                let e = ravl_geom::input::check_spanwise(&f).unwrap_err();
+                assert_eq!(out.status.code(), Some(1), "{name}");
+                assert_eq!(text(&out.stdout), "", "{name}");
+                assert_eq!(
+                    text(&out.stderr),
+                    format!("{name}:{}:1: error: {e}\n", e.line),
+                    "{name}"
+                );
+                refused += 1;
+            }
             Ok(f) => {
                 assert_eq!(out.status.code(), Some(0), "{name}");
                 assert_eq!(text(&out.stdout), expected_report(name, &f), "{name}");
@@ -99,9 +110,9 @@ fn every_scenario_file() {
             }
         }
     }
-    // All scenario files so far (T175, T177-T179, T186-T189, T194, T197, T211, T214, T217, T218).
-    assert_eq!(files.len(), 200);
-    assert_eq!((loaded, refused), (110, 90));
+    // All scenario files so far (T175, T177-T179, T186-T189, T194, T197, T211, T214, T217, T218, T219).
+    assert_eq!(files.len(), 214);
+    assert_eq!((loaded, refused), (118, 96));
 }
 
 /// The first number on the AVL log line that ends with `label`, if AVL
@@ -308,4 +319,60 @@ fn kcmax_scenarios_warn_like_avl() {
         assert_eq!(counts(&f).0, *n_surfaces, "{name}");
         assert_eq!(stdout, expected_report(&file, &f), "{name}");
     }
+}
+
+/// T219: a surface whose `Nspanwise` is too few for its sections. Every file
+/// in `nspan-surface/` was run through AVL 3.52 (`nspan-surface.txt`): `ravl
+/// check` refuses exactly the files AVL stops on, on the surface's line,
+/// quoting both of AVL's lines, and loads the others with AVL's counts.
+#[test]
+fn nspan_surface_scenarios_stop_like_avl() {
+    let dir = workspace_root().join("tests/data/avl-quirks/nspan-surface");
+    let log = std::fs::read_to_string(dir.with_file_name("nspan-surface.txt")).unwrap();
+    let (mut stops, mut loads) = (0, 0);
+    for line in log.lines().filter(|l| !l.starts_with('#')) {
+        let line = line.trim_end_matches('\r');
+        let (name, rest) = line.split_once(' ').unwrap();
+        let file = format!("{name}.avl");
+        let src = std::fs::read_to_string(dir.join(&file)).unwrap();
+        let out = check(&dir, &file);
+        if let Some(msg) = rest.strip_prefix("stops ") {
+            let (first, second) = msg.split_once(" | ").unwrap();
+            let surface = first.rsplit(' ').next().unwrap();
+            // The surface's Nchordwise line: two lines after its SURFACE line.
+            let lines: Vec<&str> = src.lines().collect();
+            let at = lines
+                .iter()
+                .enumerate()
+                .position(|(i, l)| l.starts_with("SURFACE") && lines[i + 1] == surface)
+                .unwrap();
+            // The count as AVL reads it, INT(x + 0.001): -3 becomes -2.
+            let n_span: f64 = lines[at + 2]
+                .split_whitespace()
+                .nth(2)
+                .unwrap()
+                .parse()
+                .unwrap();
+            let n_span = (n_span + 0.001).trunc() as i32;
+            assert_eq!(out.status.code(), Some(1), "{name}");
+            assert_eq!(text(&out.stdout), "", "{name}");
+            assert_eq!(
+                text(&out.stderr),
+                format!(
+                    "{file}:{}:1: error: surface '{surface}': Nspanwise {n_span} is too few for \
+                     its sections; AVL 3.52 prints \"{first} {second}\" and stops\n",
+                    at + 3
+                ),
+                "{name}"
+            );
+            stops += 1;
+        } else {
+            let n: usize = rest.strip_prefix("loads ").unwrap().parse().unwrap();
+            assert_eq!(out.status.code(), Some(0), "{name}: {}", text(&out.stderr));
+            let f = parse_avl_in(&src, &dir).unwrap();
+            assert_eq!(counts(&f).0, n, "{name}");
+            loads += 1;
+        }
+    }
+    assert_eq!((stops, loads), (6, 8));
 }

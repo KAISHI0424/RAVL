@@ -1,0 +1,15 @@
+# AVL 3.52 'LOAD <name>.avl' then QUIT, in nspan-surface/: '<name> stops <first line> | <second line>' = AVL printed these two lines (verbatim, leading blank removed) and stopped; '<name> loads S' = AVL loaded the file with S solid surfaces (images included).
+u_ns1_sec2 loads 1
+u_ns1_sec3 stops *** Cannot adjust spanwise spacing at section  2, on surface Wing | *** Insufficient number of spanwise vortices to work with
+u_ns1_sec5 stops *** Cannot adjust spanwise spacing at section  2, on surface Wing | *** Insufficient number of spanwise vortices to work with
+u_ns2_sec2 loads 1
+u_ns2_sec3 loads 1
+u_ns2_sec5 stops *** Cannot adjust spanwise spacing at section  2, on surface Wing | *** Insufficient number of spanwise vortices to work with
+u_ns4_sec2 loads 1
+u_ns4_sec3 loads 1
+u_ns4_sec5 loads 1
+u_nsm3_sec2 loads 1
+u_nsm3_sec3 stops *** Cannot adjust spanwise spacing at section  2, on surface Wing | *** Insufficient number of spanwise vortices to work with
+u_nsm3_sec5 stops *** Cannot adjust spanwise spacing at section  2, on surface Wing | *** Insufficient number of spanwise vortices to work with
+u_second_surface stops *** Cannot adjust spanwise spacing at section  2, on surface Tail | *** Insufficient number of spanwise vortices to work with
+u_ydup_ns4_sec5 loads 2

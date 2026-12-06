@@ -177,7 +177,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `SETUP` | subroutine | 21 | `ravl_aero::prandtl_glauert` (BETM line only) | partial | Only `BETM = SQRT(1.0 - AMACH**2)` so far; Mach outside [0,1) is an error instead of NaN |
+| `SETUP` | subroutine | 21 | `ravl_aero::prandtl_glauert` (BETM line only), `ravl_aero::lattice::{horseshoes, control_points, bound_points}` (the VVOR arguments) | partial | `BETM = SQRT(1.0 - AMACH**2)`, with Mach outside [0,1) an error instead of NaN; the lattice views equal every sample's `geom.txt` VORT rows bit for bit on Linux (T310); reference AIC and unit solutions in `reference/outputs/<case>/solver.txt` (T077) |
 | `GUCALC` | subroutine | 147 | | todo |  |
 | `GDCALC` | subroutine | 261 | | todo |  |
 | `MUNGEA` | subroutine | 324 | | todo |  |

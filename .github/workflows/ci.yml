@@ -59,3 +59,37 @@ jobs:
       - run: cargo deny check licenses advisories
       - name: The licence rules reject GPL-incompatible dependencies
         run: .github/scripts/deny-selftest.sh
+
+  coverage:
+    name: coverage report (llvm-cov, no gate)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: rustup component add llvm-tools-preview
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+      - uses: Swatinem/rust-cache@v2
+      # Coverage only: the check job is the test gate, so a failing test
+      # still gives a report here.
+      - name: Run the tests with coverage
+        run: cargo llvm-cov --workspace --ignore-run-fail --no-report
+      - name: Reports (lcov, HTML, summary)
+        run: |
+          cargo llvm-cov report --lcov --output-path lcov.info
+          cargo llvm-cov report --html --output-dir coverage
+          cargo llvm-cov report --summary-only | tee coverage-summary.txt
+          {
+            echo '### Test coverage (llvm-cov, lines)'
+            echo '```'
+            cat coverage-summary.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: |
+            lcov.info
+            coverage/
+            coverage-summary.txt

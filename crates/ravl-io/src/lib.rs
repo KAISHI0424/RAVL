@@ -1,5 +1,6 @@
 //! RAVL input/output: AVL input file parsers and writers.
 
+pub mod avl;
 pub mod lexer;
 
 /// Name of this crate, used to check that the workspace builds.

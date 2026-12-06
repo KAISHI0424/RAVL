@@ -479,3 +479,47 @@ fn latin1_files_get_a_note() {
     assert!(!stdout.contains("note:"), "{stdout}");
     assert!(stdout.contains("warning: non-ASCII text"), "{stdout}");
 }
+
+/// T195: `ravl check` names each body that has no usable `BFILE` (none, or
+/// one with bad quotes), on its `BODY` name line, with the exact text; of
+/// the 28 `bfile` scenario files only b23, b24 and b25 get it (AVL prints
+/// CLtot = NaN for exactly those, `no-bfile.txt`; a missing, short or
+/// unreadable `BFILE` is a different message).
+#[test]
+fn shapeless_body_named_on_bfile_scenarios() {
+    const NAN: &str = "has no usable BFILE: AVL 3.52 builds it with all its nodes at one \
+                       point, and its zero-length segments make AVL's whole solution NaN";
+    let dir = workspace_root().join("tests/data/avl-quirks/bfile");
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.ends_with(".avl"))
+        .collect();
+    names.sort();
+    assert_eq!(names.len(), 28);
+    let expected = [
+        ("b23_no_bfile.avl", vec![(15, "Pod")]),
+        ("b24_no_bfile_after_good_body.avl", vec![(22, "Ghost")]),
+        ("b25_bad_quotes.avl", vec![(15, "Pod")]),
+    ];
+    for name in &names {
+        let out = check(&dir, name);
+        // Only b27 is refused (AVL can't duplicate a body on the plane).
+        assert_eq!(out.status.success(), !name.starts_with("b27"), "{name}");
+        let stdout = text(&out.stdout);
+        let got: Vec<&str> = stdout
+            .lines()
+            .filter(|l| l.contains("has no usable BFILE"))
+            .collect();
+        let want: Vec<String> = expected
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| {
+                v.iter()
+                    .map(|(line, body)| format!("{name}:{line}: warning: body '{body}' {NAN}"))
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert_eq!(got, want, "{name}");
+    }
+}

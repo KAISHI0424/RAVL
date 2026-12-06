@@ -7,6 +7,7 @@
 //! (an image's stray node included). Every strength of every node slot must
 //! match: bit for bit on Linux, to 1e-12 relative elsewhere.
 
+use proptest::prelude::*;
 use ravl_aero::{BodyLine, srdset, srdset_layout};
 use ravl_geom::Vec3;
 use ravl_geom::airfoil::{Camber, body_thread_line};
@@ -235,4 +236,161 @@ fn stray_node_sets_blen() {
     srdset(1.0, xyzref, 0, &mut plain0);
     assert_eq!(lines0, plain0);
     assert_eq!(lines0[1], plain[1]);
+}
+
+// T212: the Prandtl-Glauert property of `srdset_layout`.
+
+/// `layout` with every x (node slots included) divided by `beta`.
+fn stretched(layout: &BodyLayout, beta: f64) -> BodyLayout {
+    let mut out = layout.clone();
+    for n in &mut out.nodes {
+        n.point.x /= beta;
+    }
+    out
+}
+
+/// The largest error, relative to the largest strength, of the property:
+/// SRDSET at `beta` equals, segment by segment, the `beta = 1` strengths of
+/// the stretched layout (`S'`) combined with SRDSET's flow vector at `beta`:
+/// S(iu) = (u_x / beta) S'(x) + u_y S'(y) + u_z S'(z), where u is the unit
+/// freestream (iu < 3) or the rotation flow `rlref x w` (iu >= 3) from the
+/// unstretched geometry. Every strength is linear in that flow vector.
+fn pg_error(layout: &BodyLayout, beta: f64, xyzref: Vec3, iysym: i32) -> f64 {
+    let at_beta = srdset_layout(beta, xyzref, iysym, layout);
+    let xref1 = Vec3::new(xyzref.x / beta, xyzref.y, xyzref.z);
+    let at_one = srdset_layout(1.0, xref1, iysym, &stretched(layout, beta));
+    let scale = at_beta
+        .iter()
+        .flat_map(|b| b.strengths.iter().flatten())
+        .flat_map(|s| std::iter::once(s.source).chain(s.doublet))
+        .fold(0.0f64, |m, v| m.max(v.abs()));
+    let mut worst = 0.0f64;
+    for (b, b1) in at_beta.iter().zip(&at_one) {
+        for l in 0..b.nodes.len().saturating_sub(1) {
+            let (n1, n2) = (b.nodes[l], b.nodes[l + 1]);
+            let r = [
+                0.5 * (n2.x + n1.x) - xyzref.x,
+                0.5 * (n2.y + n1.y) - xyzref.y,
+                0.5 * (n2.z + n1.z) - xyzref.z,
+            ];
+            for iu in 0..6 {
+                let u = if iu < 3 {
+                    let mut u = [0.0; 3];
+                    u[iu] = 1.0;
+                    u
+                } else {
+                    let mut w = [0.0; 3];
+                    w[iu - 3] = 1.0;
+                    [
+                        r[1] * w[2] - r[2] * w[1],
+                        r[2] * w[0] - r[0] * w[2],
+                        r[0] * w[1] - r[1] * w[0],
+                    ]
+                };
+                let c = [u[0] / beta, u[1], u[2]];
+                let s1 = &b1.strengths[l];
+                let want_src: f64 = (0..3).map(|j| c[j] * s1[j].source).sum();
+                let got = &b.strengths[l][iu];
+                let mut err = (got.source - want_src).abs();
+                for k in 0..3 {
+                    let want: f64 = (0..3).map(|j| c[j] * s1[j].doublet[k]).sum();
+                    err = err.max((got.doublet[k] - want).abs());
+                }
+                worst = worst.max(err / scale.max(f64::MIN_POSITIVE));
+            }
+        }
+    }
+    worst
+}
+
+/// The property on every probe file, at several Mach numbers, with the
+/// probe's reference point and both IYSYM values. AVL's symmetry-plane test
+/// measures BLEN in unstretched x, so the stretched layout could halve a
+/// different set of bodies; it doesn't on any of these files.
+#[test]
+fn prandtl_glauert_on_probe_files() {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut checked = 0;
+    for r in runs() {
+        if !seen.insert((r.label.clone(), r.name.clone())) {
+            continue;
+        }
+        let lay = layout(&r.label, &r.name);
+        for mach in [0.0f64, 0.3, 0.5, 0.8, 0.95] {
+            let beta = (1.0 - mach * mach).sqrt();
+            for iysym in [0, 1] {
+                let e = pg_error(&lay, beta, r.xyzref, iysym);
+                assert!(
+                    e <= 1e-12,
+                    "{}/{} Mach {mach} iysym {iysym}: {e:e}",
+                    r.label,
+                    r.name
+                );
+                checked += 1;
+            }
+        }
+    }
+    assert_eq!(checked, 14 * 5 * 2);
+}
+
+fn random_layout() -> impl Strategy<Value = BodyLayout> {
+    // Each body: nodes with increasing x, one y (0, negative, or >= 1, so the
+    // symmetry-plane test can't flip), random z and radii; maybe a stray
+    // node after it.
+    let body = (
+        prop::collection::vec((0.01f64..2.0, -0.5f64..0.5, 0.0f64..0.6), 0..12),
+        -3.0f64..3.0,
+        prop_oneof![Just(0.0), -2.0f64..-0.01, 1.0f64..4.0],
+        any::<bool>(),
+        -5.0f64..5.0,
+    );
+    prop::collection::vec(body, 1..5).prop_map(|bodies| {
+        let mut lay = BodyLayout {
+            bodies: Vec::new(),
+            nodes: Vec::new(),
+            capped: Vec::new(),
+        };
+        for (i, (steps, x0, y, stray, xs)) in bodies.into_iter().enumerate() {
+            let first = lay.nodes.len();
+            let mut x = x0;
+            for (dx, z, r) in &steps {
+                lay.nodes.push(BodyNode {
+                    point: Vec3::new(x, y, *z),
+                    radius: *r,
+                });
+                x += dx;
+            }
+            lay.bodies.push(Body {
+                name: format!("B{i}"),
+                first_node: first,
+                n_nodes: steps.len(),
+                length: 0.0,
+                surface_area: 0.0,
+                volume: 0.0,
+            });
+            if stray {
+                lay.nodes.push(BodyNode {
+                    point: Vec3::new(xs, y, 0.0),
+                    radius: 0.0,
+                });
+            }
+        }
+        lay
+    })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(400))]
+
+    #[test]
+    fn prandtl_glauert_on_random_layouts(
+        lay in random_layout(),
+        mach in 0.0f64..0.95,
+        xref in (-2.0f64..2.0, -1.0f64..1.0, -1.0f64..1.0),
+        iysym in 0i32..2,
+    ) {
+        let beta = (1.0 - mach * mach).sqrt();
+        let e = pg_error(&lay, beta, Vec3::new(xref.0, xref.1, xref.2), iysym);
+        prop_assert!(e <= 1e-12, "{e:e}");
+    }
 }

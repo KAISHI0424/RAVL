@@ -38,6 +38,57 @@ pub fn report(name: &str, file: &AvlFile, latin1: bool) -> String {
     out
 }
 
+/// The lines AVL's `LOAD` prints for each surface and body it starts
+/// building, and for each `YDUPLICATE` image, in the order it prints them
+/// (`ravl check --names`, task T609):
+///
+/// ```text
+///   Building surface: <name>
+///   Building duplicate image-surface: <name> (YDUP)
+///   Building body: <name>
+///   Building duplicate image-body: <name> (YDUP)
+/// ```
+///
+/// Names are AVL's 40-byte titles (an image's ` (YDUP)` is cut there too),
+/// as the file's bytes (Latin-1 bytes for a file read as Latin-1), with
+/// AVL's padding blanks removed. A body AVL dropped for an unusable
+/// `BFILE` still has its line, but no image.
+// Ported from AVL 3.52 ainput.f: INPUT ('Building surface: ', 'Building body: ')
+// and amake.f: SDUPL, BDUPL ('Building duplicate image-...')
+pub fn building_lines(file: &AvlFile, latin1: bool) -> Vec<u8> {
+    // (file line, what, name, image): surfaces, bodies and dropped bodies
+    // in file order.
+    let mut blocks: Vec<(usize, &str, &str, bool)> = Vec::new();
+    for s in &file.surfaces {
+        blocks.push((s.line, "surface", &s.name, s.y_duplicate.is_some()));
+    }
+    for b in &file.bodies {
+        blocks.push((b.line, "body", &b.name, b.y_duplicate.is_some()));
+    }
+    for b in &file.dropped_bodies {
+        blocks.push((b.line, "body", &b.name, false));
+    }
+    blocks.sort_by_key(|b| b.0);
+    let bytes = |text: &str| match ravl_io::text::latin1_bytes(text).filter(|_| latin1) {
+        Some(b) => b,
+        None => text.as_bytes().to_vec(),
+    };
+    let mut out = Vec::new();
+    for (_, what, name, image) in blocks {
+        out.extend_from_slice(format!("  Building {what}: ").as_bytes());
+        out.extend(bytes(name.trim_end_matches(' ')));
+        out.push(b'\n');
+        if image {
+            // SDUPL and BDUPL name the image alike (STITLE, BTITLE: 40 bytes).
+            let image_name = ravl_geom::strips::image_surface_name(name, latin1);
+            out.extend_from_slice(format!("  Building duplicate image-{what}: ").as_bytes());
+            out.extend(bytes(&image_name));
+            out.push(b'\n');
+        }
+    }
+    out
+}
+
 /// The surfaces and bodies AVL builds: the file's own plus the images
 /// `YDUPLICATE` adds.
 fn counts(file: &AvlFile) -> (usize, usize) {
@@ -193,7 +244,9 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
 /// `json` gets a `controls` list ([`json_controls`]). With `limits`, the
 /// file's counts against AVL's array limits follow the report
 /// ([`ravl_geom::input::limits_text`]), or with `json` a `limits` list.
-pub fn run(path: &Path, json: bool, controls: bool, limits: bool) -> ExitCode {
+/// With `names` (text only), AVL's "Building ..." lines
+/// ([`building_lines`]) come before the report.
+pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -> ExitCode {
     // With `json`, `controls` adds the list to the JSON object instead.
     let name = path.display().to_string();
     let bytes = match std::fs::read(path) {
@@ -237,6 +290,18 @@ pub fn run(path: &Path, json: bool, controls: bool, limits: bool) -> ExitCode {
     }
     match result {
         Ok(file) => {
+            if names {
+                use std::io::Write;
+                let mut out = std::io::stdout().lock();
+                // Names are the file's bytes (Latin-1 stays Latin-1).
+                if out
+                    .write_all(&building_lines(&file, latin1))
+                    .and_then(|()| out.flush())
+                    .is_err()
+                {
+                    return ExitCode::FAILURE;
+                }
+            }
             print!("{}", report(&name, &file, latin1));
             if limits && let Some(uses) = ravl_geom::input::limit_uses(&file, dir) {
                 print!("{}", ravl_geom::input::limits_text(&name, &uses));
@@ -418,6 +483,7 @@ mod tests {
                 header: parse_avl("T\n0\n0 0 0\n1 1 1\n0 0 0\n").unwrap().header,
                 surfaces: Vec::new(),
                 bodies: Vec::new(),
+                dropped_bodies: Vec::new(),
                 warnings: ws.iter().map(|(l, m)| ravl_io::Warning::new(*l, m.clone())).collect(),
             };
             let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, limits: None });

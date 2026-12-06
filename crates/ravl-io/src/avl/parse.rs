@@ -566,6 +566,7 @@ fn airfoil_range(line: &Line<'_>) -> Option<[f64; 2]> {
     let rest = Line {
         number: line.number,
         text: &line.text[ib - 1..],
+        full: &line.text[ib - 1..],
         column: line.column + ib - 1,
     };
     match rest.getflt(2) {
@@ -674,6 +675,7 @@ fn name_and_numbers(
     let rest = Line {
         number: line.number,
         text: &line.text[end..stop],
+        full: &line.text[end..stop],
         column: line.column + end,
     };
     let numbers = rest.getflt(max)?;
@@ -1022,6 +1024,7 @@ mod tests {
         let l = |t| Line {
             number: 1,
             text: t,
+            full: t,
             column: 1,
         };
         assert_eq!(airfoil_range(&l("AFILE")), None);

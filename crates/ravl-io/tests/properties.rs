@@ -145,12 +145,12 @@ proptest! {
     ) {
         let mut text: String = xs.iter().map(|x| format!("{x:?} ")).collect();
         text.push_str("junk");
-        let line = Line { number: 5, text: &text, column: 3 };
+        let line = Line { number: 5, text: &text, full: &text, column: 3 };
         let got = line.getflt(max);
         if text.len() > GETFLT_COLUMNS {
             // AVL's GETFLT reads only the first 128 characters (T134): the
             // rest of the line does not matter.
-            let short = Line { number: 5, text: &text[..GETFLT_COLUMNS], column: 3 };
+            let short = Line { number: 5, text: &text[..GETFLT_COLUMNS], full: &text[..GETFLT_COLUMNS], column: 3 };
             prop_assert_eq!(got, short.getflt(max));
         } else if max <= xs.len() {
             let got = got.unwrap();
@@ -174,7 +174,7 @@ proptest! {
         let mut text: String = xs.iter().map(|x| format!("{x} ")).collect();
         text.push_str("junk");
         prop_assert!(text.len() <= GETFLT_COLUMNS);
-        let line = Line { number: 5, text: &text, column: 3 };
+        let line = Line { number: 5, text: &text, full: &text, column: 3 };
         let got = line.getflt(max);
         if max <= xs.len() {
             prop_assert_eq!(

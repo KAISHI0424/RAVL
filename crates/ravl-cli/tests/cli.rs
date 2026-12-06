@@ -109,3 +109,28 @@ fn pending_subcommands_say_so() {
         .stdout("")
         .stderr("ravl mass: not implemented yet (task T113)\n");
 }
+
+/// The usage lines name `ravl` whatever name the program is started under
+/// (`ravl.exe` on Windows: there the tests above check it; here the
+/// process is started with another `argv[0]`).
+#[cfg(unix)]
+#[test]
+fn usage_names_ravl_whatever_the_program_name() {
+    use std::os::unix::process::CommandExt;
+    let bin = assert_cmd::cargo::cargo_bin("ravl");
+    let run = |args: &[&str]| {
+        std::process::Command::new(&bin)
+            .arg0("renamed-ravl.exe")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let out = run(&[]);
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("Usage: ravl <COMMAND>"), "{err}");
+    assert!(!err.contains("renamed"), "{err}");
+    let help = String::from_utf8(run(&["help", "check"]).stdout).unwrap();
+    assert!(help.contains("Usage: ravl check "), "{help}");
+    assert!(!help.contains("renamed"), "{help}");
+}

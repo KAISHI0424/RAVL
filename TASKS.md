@@ -12,16 +12,15 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T290 cut derived unit names (S)
-2. T266 stale controls (S), T256 `.run` run-case limit (S, after T182)
-3. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
-4. T180 `.run` line classes (S), then T057 run-case tables (M), T181, T182
-5. T113 `ravl mass`, T156 `--version`, T132 completions (S); T284 porting-map test (S)
-6. (Phase 8b theory tasks are worked in their own thread since 2026-12-06.)
-7. T126 STL writer (S), then T129 watertight checker and T283 body mesh; T158 and T164 NACA shapes for STL (S)
-8. T070 geometry JSON export, T159 condition-estimate benchmark, T068 strip counts (S)
-9. T029 `.avl` writer (M), T030 error messages (M), T036 section type with thickness (S)
-10. CI tasks T054, T128, T053, T117 (CI runs again: the repo is public since 2026-12-06)
+1. T266 stale controls (S), T256 `.run` run-case limit (S, after T182)
+2. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
+3. T180 `.run` line classes (S), then T057 run-case tables (M), T181, T182
+4. T113 `ravl mass`, T156 `--version`, T132 completions (S); T284 porting-map test (S)
+5. (Phase 8b theory tasks are worked in their own thread since 2026-12-06.)
+6. T126 STL writer (S), then T129 watertight checker and T283 body mesh; T158 and T164 NACA shapes for STL (S)
+7. T070 geometry JSON export, T159 condition-estimate benchmark, T068 strip counts (S)
+8. T029 `.avl` writer (M), T030 error messages (M), T036 section type with thickness (S)
+9. CI tasks T054, T128, T053, T117 (CI runs again: the repo is public since 2026-12-06)
 
 **CI (2026-12-06):** GitHub Actions stopped starting jobs overnight (private-repo minutes used up); Kaishi made the repository public that morning, so CI is free again and the held pull requests are merged in stack order as they turn green.
 
@@ -198,7 +197,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T287 | [auto] | S | `.mass` files in UTF-8: AVL's 256-byte line limit counts bytes. Cut mass lines at AVL's byte position (a split character dropped, with a warning, as T278 does for `.avl` files), then retire the `.mass` non-ASCII warning | T278 | Scenario `.mass` files with non-ASCII labels crossing byte 256 run through the reference AVL (LOAD, MASS, MSHO): RAVL's masses, inertias and unit labels equal AVL's; no non-ASCII warning left for `.mass` files | done (2026-12-06, `task/T287-mass-bytes`; 11 UTF-8 scenario files in tests/data/avl-quirks/utf8-mass/ run through AVL: summaries equal AVL's bytes but partial characters, bad lines equal; .mass non-ASCII warning retired) |
 | T288 | [auto] | S | `AFILE`/`BFILE` coordinate files in UTF-8: AVL's 80-byte name and domain lines count bytes. Cut them at AVL's byte position (a split character dropped, with a warning), then retire the coordinate-file non-ASCII warning | T278 | Scenario coordinate files with non-ASCII names crossing byte 80 (name line, and a domain line read as numbers) run through the reference AVL: RAVL's points and its fallbacks equal AVL's (probe `airfoil` or AVL's log); no non-ASCII warning left | done (2026-12-06, `task/T288-coord-bytes`; 10 UTF-8 files added to the readbl probe input (AVL's own READBL): names equal AVL's 80 bytes but partial characters; coordinate non-ASCII warning retired) |
 | T289 | [auto] | S | `docs/non-ascii.md`: how RAVL reads non-ASCII input (UTF-8 or else Latin-1, AVL's byte limits for titles, names, lines and numbers, split characters, the Latin-1 note), with the warning texts | T278 | A test reads the page: every warning or note text RAVL gives for non-ASCII input is quoted on it exactly, and every scenario folder it names exists | done (2026-12-06, `task/T289-non-ascii-page`; docs/non-ascii.md; non_ascii_page test quotes every warning kind from scenario files and checks every message site and folder) |
-| T290 | [auto] | S | Mass summary (`MASSHO`) with long unit names: AVL's `UNITSET` stores the derived names (force, area, velocity, acceleration, inertia, density) in `CHARACTER*32`, so a name over 32 bytes is cut (and stripped) before it is printed; RAVL prints it whole (found in T287, `utf8-mass/v01`, `v10`). Print the cut name in `MassFile::report`, keep `derived_units` whole | T287 | The T287 summaries (`utf8-mass/*.summary`) equal AVL's bytes on every line, the inertia unit included, apart from partial UTF-8 characters; new scenario `.mass` files with ASCII unit names of 30 to 34 bytes run through AVL give the same summary bytes; a proptest: the printed name is at most 32 bytes | todo |
+| T290 | [auto] | S | Mass summary (`MASSHO`) with long unit names: AVL's `UNITSET` stores the derived names (force, area, velocity, acceleration, inertia, density) in `CHARACTER*32`, so a name over 32 bytes is cut (and stripped) before it is printed; RAVL prints it whole (found in T287, `utf8-mass/v01`, `v10`). Print the cut name in `MassFile::report`, keep `derived_units` whole | T287 | The T287 summaries (`utf8-mass/*.summary`) equal AVL's bytes on every line, the inertia unit included, apart from partial UTF-8 characters; new scenario `.mass` files with ASCII unit names of 30 to 34 bytes run through AVL give the same summary bytes; a proptest: the printed name is at most 32 bytes | done (2026-12-06, `task/T290-derived-unit-names`; mass-units/ (9 files through AVL) and utf8-mass summaries now equal AVL's bytes, inertia unit included (except after a Munit split); Latin-1 counts one byte per character) |
 | T291 | [auto] | S | `.mass` writer: refuse a unit name longer than AVL's 32 bytes (UTF-8 bytes; it would read back cut) with an exact error, as it refuses rows longer than 128 bytes | T287 | Unit names of 32 bytes write and read back unchanged, 33 bytes (ASCII, and a 2-byte character across byte 32) give the exact error; the round-trip proptest covers unit names up to 40 characters of any width | done (2026-12-06, `task/T291-mass-unit-limit`; writer refuses unit names over 32 bytes with an exact error; round-trip proptest covers units of any width up to 40 characters (mutation caught)) |
 | T292 | [auto] | S | Retire `ravl_io::non_ascii_warning` and `first_non_ascii_line` (unused since T287/T288 retired the last non-ASCII warning), and their tests | T289 | No use left in the workspace (`cargo build`), `docs/non-ascii.md` still passes its test, the standard checks pass | done (2026-12-06, `task/T292-retire-non-ascii`; non_ascii_page now also checks no source builds the retired warning) |
 | T040 | [auto] | M | Y-duplicate mirroring with control sign handling (SDUPL) | T245, T246, T066 | Matches AVL for a mirrored sample | split (into T251–T253) |

@@ -109,6 +109,7 @@ fn mass_file() -> impl Strategy<Value = MassFile> {
             density: rho,
             items,
             warnings: Vec::new(),
+            latin1: false,
         })
 }
 

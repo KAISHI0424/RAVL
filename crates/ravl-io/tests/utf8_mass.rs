@@ -7,9 +7,11 @@
 //! summary AVL printed, byte for byte, and the log lists the lines AVL
 //! called bad. Where a limit falls inside a character AVL prints its first
 //! bytes; RAVL drops that character (with a warning), so those bytes are
-//! the only difference allowed. AVL also cuts derived unit names (the
-//! inertia unit) to 32 bytes where RAVL keeps them whole, so where RAVL's
-//! is longer than 32 bytes it must only start with AVL's.
+//! the only difference allowed. The inertia unit, cut at 32 bytes as AVL's
+//! UNITSET cuts it (T290), is equal too, except after a mass unit name cut
+//! inside a character: AVL's inertia name then holds those partial bytes
+//! too, and RAVL's, built without them, may go on past them (up to 32
+//! bytes); it must start with AVL's.
 
 use ravl_io::mass::{MassFile, read_mass_file};
 use ravl_testdata::workspace_root;
@@ -60,6 +62,15 @@ fn without_partial(bytes: &[u8]) -> (String, usize) {
     let text: String = lossy.chars().filter(|&c| c != '\u{fffd}').collect();
     let dropped = bytes.len() - text.len();
     (text, dropped)
+}
+
+/// The line of a file's `Munit` parameter line.
+fn munit_line(name: &str) -> usize {
+    let text = std::fs::read(dir().join(format!("{name}.mass"))).unwrap();
+    let text = String::from_utf8(text).unwrap();
+    text.lines()
+        .position(|l| l.starts_with("Munit"))
+        .map_or(0, |i| i + 1)
 }
 
 fn splits(f: &MassFile) -> usize {
@@ -141,15 +152,19 @@ fn summaries_equal_avls_bytes_but_partial_characters() {
             if let Some((head, unit)) = want.rsplit_once("|  ")
                 && want.contains("Iyy -Iyz")
             {
-                // The inertia unit: AVL's name is UNCHI, cut at 32 bytes
-                // (and then stripped); RAVL's is whole.
+                // The inertia unit: AVL's UNCHI, cut at 32 bytes.
                 let (g_head, g_unit) = g.rsplit_once("|  ").unwrap();
                 assert_eq!(g_head, head, "{name}");
-                if g_unit.len() <= 32 {
+                assert!(g_unit.len() <= 32, "{name}: {g_unit:?}");
+                let mass_unit_split = f.warnings.iter().any(|w| {
+                    w.line == munit_line(&name) && w.message.contains("AVL cuts it inside")
+                });
+                if mass_unit_split {
+                    assert!(g_unit.starts_with(unit), "{name}: {g_unit:?} vs {unit:?}");
+                    assert_ne!(g_unit, unit, "{name}");
+                } else {
                     assert_eq!(g_unit, unit, "{name}");
                     whole_inertia += 1;
-                } else {
-                    assert!(g_unit.starts_with(unit), "{name}: {g_unit:?} vs {unit:?}");
                 }
             } else {
                 assert_eq!(*g, want, "{name}");
@@ -159,7 +174,7 @@ fn summaries_equal_avls_bytes_but_partial_characters() {
         // (unless only in the inertia name).
         assert_eq!(partial_lines > 0, want_splits > 0, "{name}");
     }
-    assert_eq!(whole_inertia, 6);
+    assert_eq!(whole_inertia, 9);
 }
 
 #[test]

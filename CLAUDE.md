@@ -41,6 +41,8 @@ RAVL is a GPL-3.0 Rust port of MIT's AVL 3.52 (Drela and Youngren). Read `TASKS.
 
 Work through the list continuously: pick the task → branch `task/Txxx-short-name` → implement → run the checks → update `TASKS.md` → commit → push → open a pull request. Stop only at a `blocked` task that blocks everything else, or when Kaishi says so. After a session, refresh the progress dashboard and post a summary listing what got done, what's blocked, and the `[needs-you]` items.
 
+**Night shifts** (Kaishi's rule, 2026-12-06): while Kaishi sleeps, keep picking, solving, adding and splitting `[auto]` tasks under these rules, with strict tests, and merge green pull requests. Leave `[needs-you]` tasks and parked tasks (see "Next up" in `TASKS.md`) alone. Refresh the progress dashboard only in the morning. Every morning after a night shift (about 8 AM Chicago time), post a **morning summary** for Kaishi: tasks finished (with pull request links), pull requests merged, tasks blocked and why, tasks added or split, the `[needs-you]` items, and the open-task count.
+
 ## Conventions
 
 - AVL geometry axes: x points aft, y points right, z points up. Stability-axis and body-axis outputs follow AVL exactly.

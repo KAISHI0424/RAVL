@@ -72,3 +72,21 @@ Texts drop trailing blanks. A file read as Latin-1 is decoded as Latin-1.
 Where AVL cuts a name inside a UTF-8 character (at byte 8, 12 or 16), the
 text drops that character, as RAVL's names do, and `bytes` keeps AVL's
 part of it.
+
+## `ravl check --json --limits <file.avl>` (T257)
+
+A file that loads gets a `limits` list: its counts against AVL 3.52's array
+limits, in this order: surfaces (`NFMAX`), strips (`NSMAX`), vortices
+(`NVMAX`), bodies (`NBMAX`), body nodes (`NLMAX`), control variables
+(`NDMAX`), design variables (`NGMAX`).
+
+```json
+"limits":[{"avl":"NFMAX","limit":100,"used":11,"what":"surfaces"}, ...]
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `what` | string | What is counted, as the text output names it |
+| `avl` | string | The limit's name in AVL's `ADIMEN.INC` |
+| `used` | number | The file's count, as AVL counts it (images, and each image body's stray node, included) |
+| `limit` | number | The limit. `used` can be larger where AVL 3.52 does not check it; AVL then writes past its arrays, and `warnings` says so |

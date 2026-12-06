@@ -63,6 +63,8 @@ pub enum Outcome<'a> {
         file: &'a AvlFile,
         latin1: bool,
         controls: bool,
+        /// With `--limits`: the file's counts against AVL's array limits.
+        limits: Option<Vec<ravl_geom::input::LimitUse>>,
     },
     /// AVL would refuse the file, or stop while building it.
     Refused(&'a ravl_io::lexer::LexError),
@@ -135,6 +137,7 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             file,
             latin1,
             controls,
+            limits,
         } => {
             let (surfaces, bodies) = counts(file);
             let warnings: Vec<_> = file
@@ -159,6 +162,12 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             if *controls {
                 v["controls"] = json_controls(file, *latin1);
             }
+            if let Some(uses) = limits {
+                v["limits"] = uses
+                    .iter()
+                    .map(|u| json!({"what": u.what, "avl": u.avl_name, "used": u.used, "limit": u.limit}))
+                    .collect();
+            }
             v
         }
         Outcome::Refused(e) => json!({
@@ -181,8 +190,10 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
 /// ([`json_report`]), errors included. With `controls`, a file that loads
 /// is followed by AVL's variable/constraint table
 /// ([`ravl_geom::input::variable_table`]), written as AVL's bytes, or with
-/// `json` gets a `controls` list ([`json_controls`]).
-pub fn run(path: &Path, json: bool, controls: bool) -> ExitCode {
+/// `json` gets a `controls` list ([`json_controls`]). With `limits`, the
+/// file's counts against AVL's array limits follow the report
+/// ([`ravl_geom::input::limits_text`]), or with `json` a `limits` list.
+pub fn run(path: &Path, json: bool, controls: bool, limits: bool) -> ExitCode {
     // With `json`, `controls` adds the list to the JSON object instead.
     let name = path.display().to_string();
     let bytes = match std::fs::read(path) {
@@ -209,6 +220,11 @@ pub fn run(path: &Path, json: bool, controls: bool) -> ExitCode {
                 file,
                 latin1,
                 controls,
+                limits: if limits {
+                    ravl_geom::input::limit_uses(file, dir)
+                } else {
+                    None
+                },
             },
             Err(e) => Outcome::Refused(e),
         };
@@ -222,6 +238,9 @@ pub fn run(path: &Path, json: bool, controls: bool) -> ExitCode {
     match result {
         Ok(file) => {
             print!("{}", report(&name, &file, latin1));
+            if limits && let Some(uses) = ravl_geom::input::limit_uses(&file, dir) {
+                print!("{}", ravl_geom::input::limits_text(&name, &uses));
+            }
             if controls {
                 use std::io::Write;
                 let mut out = std::io::stdout().lock();
@@ -291,6 +310,7 @@ mod tests {
                     file: &f,
                     latin1: false,
                     controls: false,
+                    limits: None,
                 }
             ),
             "{\"bodies\":0,\"file\":\"w.avl\",\"latin1\":false,\"status\":\"loaded\",\
@@ -400,7 +420,7 @@ mod tests {
                 bodies: Vec::new(),
                 warnings: ws.iter().map(|(l, m)| ravl_io::Warning::new(*l, m.clone())).collect(),
             };
-            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false });
+            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, limits: None });
             proptest::prop_assert!(out.ends_with('\n'));
             proptest::prop_assert_eq!(out.matches('\n').count(), 1);
             let v: serde_json::Value = serde_json::from_str(&out).unwrap();

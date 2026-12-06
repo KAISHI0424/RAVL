@@ -159,6 +159,12 @@ pub struct VortexElement {
     pub normal_vortex: Vec3,
     /// d(normal angle)/d(control) per control variable (`DCONTROL(I,:)`).
     pub control_gain: Vec<f64>,
+    /// Derivative of the control-point normal per control variable
+    /// (`ENC_D(:,I,:)`).
+    pub normal_control_d: Vec<Vec3>,
+    /// Derivative of the bound-leg normal per control variable
+    /// (`ENV_D(:,I,:)`).
+    pub normal_vortex_d: Vec<Vec3>,
     /// Component index (`LVCOMP(I)`).
     pub component: usize,
     /// True if V·n = 0 is enforced at the control point (`LVNC(I)`).
@@ -470,12 +476,18 @@ impl Mesh {
             });
         }
         for (i, v) in self.vortices.iter().enumerate() {
-            if v.control_gain.len() != self.n_controls {
-                return Err(VortexControls {
-                    vortex: i,
-                    expected: self.n_controls,
-                    found: v.control_gain.len(),
-                });
+            for found in [
+                v.control_gain.len(),
+                v.normal_control_d.len(),
+                v.normal_vortex_d.len(),
+            ] {
+                if found != self.n_controls {
+                    return Err(VortexControls {
+                        vortex: i,
+                        expected: self.n_controls,
+                        found,
+                    });
+                }
             }
         }
         let mut next_node = 0;
@@ -582,6 +594,8 @@ mod tests {
             normal_control: Vec3::Z,
             normal_vortex: Vec3::Z,
             control_gain: vec![0.0; n_controls],
+            normal_control_d: vec![Vec3::ZERO; n_controls],
+            normal_vortex_d: vec![Vec3::ZERO; n_controls],
             component: 0,
             enforce_flow_tangency: true,
             sees_freestream: true,
@@ -709,6 +723,14 @@ mod tests {
             (
                 Box::new(|m| m.vortices[7].control_gain.push(1.0)),
                 "vortex element 7: has gains for 2 controls, expected 1",
+            ),
+            (
+                Box::new(|m| m.vortices[3].normal_control_d.clear()),
+                "vortex element 3: has gains for 0 controls, expected 1",
+            ),
+            (
+                Box::new(|m| m.vortices[4].normal_vortex_d.push(Vec3::X)),
+                "vortex element 4: has gains for 2 controls, expected 1",
             ),
             (
                 Box::new(|m| m.bodies[1].first_node = 2),

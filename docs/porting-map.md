@@ -34,8 +34,8 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
 | `INPUT` | subroutine | 21 | | todo |  |
-| `RDLINE` | subroutine | 1260 | | todo |  |
-| `TOUPER` | subroutine | 1298 | | todo |  |
+| `RDLINE` | subroutine | 1260 | `ravl_io::lexer::significant_lines` | ported | |
+| `TOUPER` | subroutine | 1298 | `ravl_io::lexer::keyword` | ported | with `KEYWD = LINE(1:4)` |
 
 ### `airutil.f`: Airfoil utilities (camber line extraction)
 
@@ -382,7 +382,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `READI` | subroutine | 214 | | replace | terminal I/O |
 | `READR` | subroutine | 245 | | replace | terminal I/O |
 | `GETINT` | subroutine | 277 | | replace | terminal I/O |
-| `GETFLT` | subroutine | 350 | | replace | terminal I/O |
+| `GETFLT` | subroutine | 350 | `ravl_io::lexer::parse_numbers` | ported | no 128-character limit |
 | `GETLGV` | subroutine | 424 | | replace | terminal I/O |
 | `STRIP` | subroutine | 498 | | replace | terminal I/O |
 | `SLEN` | subroutine | 535 | | replace | terminal I/O |

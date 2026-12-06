@@ -1,5 +1,7 @@
 //! RAVL input/output: AVL input file parsers and writers.
 
+pub mod lexer;
+
 /// Name of this crate, used to check that the workspace builds.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
 

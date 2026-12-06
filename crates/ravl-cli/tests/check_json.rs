@@ -183,13 +183,15 @@ fn summary_matches_text(name: &str, s: &Value, txt: &str) -> usize {
             }
         }
     }
+    // F10.4: '**********' when the number needs more than 10 columns.
     let f4 = |v: &Value, printed: &str| {
         let x = v.as_f64().unwrap();
-        assert_eq!(
-            format!("{x:.4}"),
-            printed.trim(),
-            "{name}: {x} vs '{printed}'"
-        );
+        let want = format!("{x:.4}");
+        if printed == "*".repeat(10) {
+            assert!(want.len() > 10, "{name}: {x} fits F10.4");
+        } else {
+            assert_eq!(want, printed.trim(), "{name}: {x} vs '{printed}'");
+        }
     };
     let mach = txt.lines().find_map(|l| l.strip_prefix(" Mach =")).unwrap();
     f4(&s["mach"], mach);
@@ -236,9 +238,9 @@ fn every_sample_and_scenario_file_matches_the_text_output() {
             refused += 1;
         }
     }
-    // The 551 scenario files of `check.rs` and the 55 samples.
-    assert_eq!(files.len(), 606);
-    assert_eq!((loaded, refused), (353 + 55, 198));
+    // The 566 scenario files of `check.rs` and the 55 samples.
+    assert_eq!(files.len(), 621);
+    assert_eq!((loaded, refused), (367 + 55, 199));
     // Summary counts past AVL's I4 field, checked as over 9999.
     assert_eq!(WIDE.load(std::sync::atomic::Ordering::Relaxed), 2);
 }

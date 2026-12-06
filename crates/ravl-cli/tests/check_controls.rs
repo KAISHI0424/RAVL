@@ -85,7 +85,7 @@ fn check_controls_prints_avls_table_after_the_report() {
         assert_eq!(with.stdout, expect, "{name}");
         equal += 1;
     }
-    assert_eq!((equal, refused, ravl_only), (398, 198, 10));
+    assert_eq!((equal, refused, ravl_only), (412, 199, 10));
 }
 
 #[test]

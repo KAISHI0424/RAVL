@@ -4262,3 +4262,174 @@
 
  Y Symmetry: Wall plane   at Ysym =    0.0000
 == ydup-iysym/y17_surface_iysym1_value_line_number.avl
+== sym-images/z01_izsym1_ydup0.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Z Symmetry: Ground plane at Zsym =   -0.1000
+== sym-images/z02_izsym_m1_ydup0_body.avl
+ Mach =    0.2000
+
+    2 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Z Symmetry: Free surface at Zsym =    0.5000
+== sym-images/z03_iysym1_ydup2.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+== sym-images/z04_fin_on_ydup_plane.avl
+ Mach =    0.0000
+
+    0 Bodies
+    3 Solid surfaces
+   28 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+== sym-images/z05_zsym_minus_zero.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Z Symmetry: Ground plane at Zsym =   -0.0000
+== sym-images/z06_mach_minus_zero.avl
+ Mach =   -0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Z Symmetry: Ground plane at Zsym =   -0.2500
+== sym-images/z07_both_free_surface_ydup1.avl
+ Mach =    0.1000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Y Symmetry: Free surface at Ysym =    0.0000
+
+ Z Symmetry: Free surface at Zsym =    0.7500
+== sym-images/z08_wing_below_ground.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Z Symmetry: Ground plane at Zsym =    0.5000
+== sym-images/z09_body_on_ydup_plane.avl
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Y Symmetry: Free surface at Ysym =    0.0000
+== sym-images/z10_zsym_tiny_negative.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Z Symmetry: Ground plane at Zsym =   -0.0000
+== sym-images/z11_zsym_huge.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Z Symmetry: Free surface at Zsym =**********
+== sym-images/z12_zsym_minus_huge.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Z Symmetry: Ground plane at Zsym =**********
+== sym-images/z13_mach_huge.avl
+ Mach =99999.9000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+
+ Z Symmetry: Ground plane at Zsym =**********
+== sym-images/z14_body_ydup0_translate_minus_zero.avl
+== sym-images/z15_body_ydup0_translate_tiny.avl
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Z Symmetry: Ground plane at Zsym =   -0.2000

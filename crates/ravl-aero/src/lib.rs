@@ -10,7 +10,7 @@ pub mod vortex;
 pub use cdcl::{PolarOrderError, cdcl};
 pub use freestream::{Freestream, vinfab};
 pub use influence::{CoreSize, FieldPoint, Horseshoe, ImagePlanes, vvor, vvor_par};
-pub use linsolve::{Lu, LuError};
+pub use linsolve::{CONDITION_WARNING, ConditionWarning, Lu, LuError};
 pub use mach::{MachError, prandtl_glauert};
 pub use vortex::vorvelc;
 

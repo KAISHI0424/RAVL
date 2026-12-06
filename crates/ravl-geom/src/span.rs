@@ -46,7 +46,7 @@ pub struct SpanNodes {
 /// section (see [`spacer`]), as in AVL.
 ///
 /// AVL reads a negative `Nspan` too and then writes outside its arrays; RAVL
-/// takes counts as `usize`, so that case is the caller's to refuse.
+/// takes counts as `usize`, and its parser refuses such a surface (T222).
 ///
 /// # Panics
 /// If `nspans` or `sspaces` is shorter than `yzlen` minus one.

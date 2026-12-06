@@ -1,0 +1,6 @@
+# AVL 3.52 'LOAD <name>.avl' then QUIT, in stop-order/: '<name> stops spanwise' = AVL printed '*** Cannot adjust spanwise spacing at section  2, on surface Wing' and stopped, before reading the bad line after the surface; '<name> read-error N' = AVL printed '** Read error on line N' and did not process the file.
+o01_then_bad_body_line stops spanwise
+o02_then_one_section stops spanwise
+o03_then_bad_surface_line stops spanwise
+o04_eof_then_junk stops spanwise
+o05_good_then_bad_body_line read-error 17

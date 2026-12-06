@@ -1,0 +1,12 @@
+# AVL 3.52 on each file in nspan-negative/: printf 'LOAD <name>.avl\nOPER\nA A 5\nX\n\nQUIT\n' | avl. '<name> loads strips N cl C' = AVL loaded it (no STOP) with N strips and CLtot C at alpha 5. A section Nspan below 0 in an interval (not the last section) makes AVL write outside its strip arrays; compare with 4+4+4 strips over 3 intervals, CLtot 0.81986 (sections 0..3, all Nspan 4).
+g01_first_m1 loads strips 0 cl 0.00000
+g02_first_m5 loads strips 8 cl 0.42973
+g03_middle_m1 loads strips 8 cl 0.25898
+g04_middle_m5 loads strips 8 cl 0.25898
+g05_last_interval_m1 loads strips 8 cl 0.42973
+g06_last_interval_m5 loads strips 8 cl 0.42973
+g07_last_section_m5 loads strips 8 cl 0.42973
+g08_two_intervals loads strips 6 cl 0.12675
+g09_rounds_to_zero loads strips 0 cl 0.00000
+g10_minus_half loads strips 0 cl 0.00000
+g11_surface_nspanwise loads strips 8 cl 0.42978

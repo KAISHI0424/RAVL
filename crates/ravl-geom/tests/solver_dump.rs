@@ -1,0 +1,176 @@
+//! T077: the solver dumps `reference/outputs/<case>/solver.txt` (AVL 3.52's
+//! normalwash AIC matrix before `LUDCMP` and `GUCALC`'s unit solutions) are
+//! checked against the geometry RAVL builds for the same file:
+//!
+//! - the header carries the file's Mach number, `BETM = sqrt(1 - M^2)` and
+//!   the file's moment reference point;
+//! - `LVNC` is false exactly at the trailing-edge vortex of every strip on
+//!   a surface that sheds no wake, and those rows are AVL's
+//!   `sum(Gamma) = 0` rows (ones on the strip, zeros elsewhere);
+//! - every printed row adds up, in order, to the dump's row sum bit for bit,
+//!   and its diagonal entry is the dump's diagonal;
+//! - for the samples without bodies, the unit solutions solve the printed
+//!   rows: `sum_j AIC(i,j) GAM(j,u)` equals `GUCALC`'s right-hand side
+//!   (`-ENC . (unit freestream)` and `-ENC . (r x unit rotation)` about
+//!   `XYZREF`, zero on the no-wake rows) to 1e-12 of the row's size.
+
+use ravl_geom::Vec3;
+use ravl_geom::input::load_avl_bytes;
+use ravl_geom::mesh::Mesh;
+use ravl_testdata::{SOLVER_CASES, reference_solver, runs_dir, solver_rows};
+
+fn file_and_mesh(case: &str) -> (ravl_io::avl::AvlFile, Mesh) {
+    let dir = runs_dir();
+    let bytes = std::fs::read(dir.join(format!("{case}.avl"))).unwrap();
+    let latin1 = ravl_io::text::decode(&bytes).latin1;
+    let file = load_avl_bytes(&bytes, &dir).unwrap_or_else(|e| panic!("{case}: {e}"));
+    let mesh = Mesh::from_avl(&file, &dir, latin1).unwrap_or_else(|e| panic!("{case}: {e}"));
+    (file, mesh)
+}
+
+/// The rows AVL's SETUP turns into `sum(Gamma) = 0` rows: the last vortex
+/// of each strip on a surface that sheds no wake (0-based), with the
+/// strip's first vortex.
+fn no_wake_rows(m: &Mesh) -> Vec<(usize, usize)> {
+    let mut rows = Vec::new();
+    for s in m.surfaces.iter().filter(|s| !s.sheds_wake) {
+        for st in &m.strips[s.first_strip..s.first_strip + s.n_span] {
+            rows.push((st.first_vortex + st.n_vortices - 1, st.first_vortex));
+        }
+    }
+    rows
+}
+
+fn dot(a: Vec3, b: Vec3) -> f64 {
+    a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+/// GUCALC's right-hand side for unit solution `u` (0..6) at vortex `i`.
+fn rhs(m: &Mesh, lvnc: bool, i: usize, u: usize, xyzref: [f64; 3]) -> f64 {
+    if !lvnc {
+        return 0.0;
+    }
+    let v = &m.vortices[i];
+    let mut unit = [0.0; 3];
+    if v.sees_freestream {
+        unit[u % 3] = 1.0;
+    }
+    let unit = Vec3::new(unit[0], unit[1], unit[2]);
+    let vel = if u < 3 {
+        unit
+    } else {
+        let r = v.control_point - Vec3::new(xyzref[0], xyzref[1], xyzref[2]);
+        r.cross(unit)
+    };
+    -dot(v.normal_control, vel)
+}
+
+#[test]
+fn every_solver_dump_matches_its_geometry() {
+    let mut no_wake_total = 0;
+    let mut residuals = 0;
+    for case in SOLVER_CASES {
+        let d = reference_solver(case).unwrap();
+        let (file, m) = file_and_mesh(case);
+        let n = m.vortices.len();
+        assert_eq!((d.nvor, d.nbody), (n, m.bodies.len()), "{case}: counts");
+        assert_eq!(d.mach, file.header.mach, "{case}: MACH");
+        assert_eq!(d.betm, (1.0 - d.mach * d.mach).sqrt(), "{case}: BETM");
+        assert_eq!(d.xyzref, file.header.xyz_ref, "{case}: XYZREF");
+
+        // LVNC and the no-wake rows.
+        let nw = no_wake_rows(&m);
+        let mut lvnc = vec![true; n];
+        for &(i, _) in &nw {
+            lvnc[i] = false;
+        }
+        assert_eq!(d.lvnc, lvnc, "{case}: LVNC");
+        for &(i, first) in &nw {
+            assert_eq!(
+                d.row_sums[i],
+                (i + 1 - first) as f64,
+                "{case}: row {}",
+                i + 1
+            );
+            assert_eq!(d.diagonal[i], 1.0, "{case}: row {}", i + 1);
+        }
+        no_wake_total += nw.len();
+
+        // The printed rows.
+        assert_eq!(
+            d.rows.iter().map(|r| r.0).collect::<Vec<_>>(),
+            solver_rows(n),
+            "{case}"
+        );
+        for (i1, row) in &d.rows {
+            let i = i1 - 1;
+            let sum = row.iter().fold(0.0, |s, a| s + a);
+            assert_eq!(
+                sum.to_bits(),
+                d.row_sums[i].to_bits(),
+                "{case}: row {i1} sum"
+            );
+            assert_eq!(
+                row[i].to_bits(),
+                d.diagonal[i].to_bits(),
+                "{case}: row {i1}"
+            );
+            if let Some(&(_, first)) = nw.iter().find(|r| r.0 == i) {
+                for (j, a) in row.iter().enumerate() {
+                    let want = if (first..=i).contains(&j) { 1.0 } else { 0.0 };
+                    assert_eq!(*a, want, "{case}: no-wake row {i1}, column {}", j + 1);
+                }
+            }
+            if d.nbody > 0 {
+                continue;
+            }
+            for u in 0..6 {
+                let b = rhs(&m, d.lvnc[i], i, u, d.xyzref);
+                let (mut ax, mut size) = (0.0, b.abs());
+                for (a, g) in row.iter().zip(&d.gam) {
+                    ax += a * g[u];
+                    size += (a * g[u]).abs();
+                }
+                assert!(
+                    (ax - b).abs() <= 1e-12 * size.max(1e-300),
+                    "{case}: row {i1}, unit solution {u}: {ax:e} vs {b:e}"
+                );
+                residuals += 1;
+            }
+        }
+        assert!(d.gam.iter().flatten().all(|g| g.is_finite()), "{case}: GAM");
+        assert!(d.gam.iter().any(|g| g[2] != 0.0), "{case}: GAM w");
+    }
+    // b737's fuselage-like surfaces shed no wake; the other samples all do.
+    assert_eq!(no_wake_total, 5);
+    // 56 rows of plane, 38 of vanilla and 41 of b737, six unit solutions each.
+    assert_eq!(residuals, (56 + 38 + 41) * 6);
+}
+
+/// A changed AIC entry, row sum or circulation fails the checks above
+/// (mutation check of the test itself, on plane's full matrix).
+#[test]
+fn the_checks_catch_a_changed_value() {
+    let d = reference_solver("plane").unwrap();
+    let (_, m) = file_and_mesh("plane");
+    let solves = |rows: &[(usize, Vec<f64>)], gam: &[[f64; 6]]| {
+        rows.iter().all(|(i1, row)| {
+            (0..6).all(|u| {
+                let b = rhs(&m, true, i1 - 1, u, d.xyzref);
+                let (mut ax, mut size) = (0.0, b.abs());
+                for (a, g) in row.iter().zip(gam) {
+                    ax += a * g[u];
+                    size += (a * g[u]).abs();
+                }
+                (ax - b).abs() <= 1e-12 * size.max(1e-300)
+            })
+        })
+    };
+    assert!(solves(&d.rows, &d.gam));
+    let mut rows = d.rows.clone();
+    rows[7].1[11] *= 1.0 + 1e-9;
+    assert!(!solves(&rows, &d.gam));
+    let mut gam = d.gam.clone();
+    gam[20][4] *= 1.0 + 1e-9;
+    assert!(!solves(&d.rows, &gam));
+}

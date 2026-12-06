@@ -8,16 +8,19 @@
 //!
 //! ```text
 //! # comment lines
-//! SOLVER <ERROR 0/1> <NVOR> <NBODY> <NROWS> <NCONTROL> <MACH> <BETM> <XYZREF(3)>
+//! SOLVER <ERROR 0/1> <NVOR> <NBODY> <NROWS> <NCONTROL> <NDESIGN> <MACH> <BETM> <XYZREF(3)>
 //! LVNC <i> <T/F>                  (every vortex)
 //! AICS <i> <sum_j AICN(i,j)> <AICN(i,i)>   (every row, summed in j order)
 //! AIC <i> <j> <AICN(i,j)>         (every column of the sampled rows)
 //! GAM <i> <GAM_U_0(i,1..6)>       (every vortex)
 //! GAMD <n> <i> <GAM_U_D(i,1..6,n)> (every control n, every vortex; T080)
+//! GAMG <n> <i> <GAM_U_G(i,1..6,n)> (every design variable n, every vortex; T315)
 //! STATE <ALFA> <BETA> <VINF(3)> <WROT(3)>    (GAMSUM's flight state, T081)
 //! DELCON <n> <DELCON(n)>          (every control)
 //! GAMS <i> <GAM(i)> <GAM_U(i,1..6)>         (every vortex)
 //! GAMSD <n> <i> <GAM_D(i,n)>      (every control, every vortex)
+//! DELDES <n> <DELDES(n)>          (every design variable)
+//! GAMSG <n> <i> <GAM_G(i,n)>      (every design variable, every vortex)
 //! SRC <l> <SRC(l)> <DBL(1:3,l)>   (every body node slot)
 //! ```
 //!
@@ -30,9 +33,10 @@ use crate::DataError;
 use crate::geom::Fields;
 
 /// The samples that have a solver dump: Mach 0 without and with a body
-/// (`vanilla`, `plane`, `bd`), and Mach 0.78 with surfaces that shed no wake
-/// (`b737`).
-pub const SOLVER_CASES: [&str; 4] = ["vanilla", "plane", "bd", "b737"];
+/// (`vanilla`, `plane`, `bd`), Mach 0.78 with surfaces that shed no wake
+/// (`b737`), and design variables without and with a body and controls
+/// (`testdes`, `supra`).
+pub const SOLVER_CASES: [&str; 6] = ["vanilla", "plane", "bd", "b737", "testdes", "supra"];
 
 /// The flight state of a solver dump's GAMSUM rows.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -56,6 +60,8 @@ pub struct SolverDump {
     pub nbody: usize,
     /// Control variable count (`NCONTROL`).
     pub ncontrol: usize,
+    /// Design variable count (`NDESIGN`).
+    pub ndesign: usize,
     /// Mach number (`MACH`, the file's `MACH0`).
     pub mach: f64,
     /// Prandtl-Glauert factor `BETM = sqrt(1 - MACH^2)`.
@@ -77,6 +83,9 @@ pub struct SolverDump {
     /// `GAM_U_D(i, 1..6, n)`: `gam_d[n][i]`, the unit solutions' derivatives
     /// with respect to control variable `n` (0-based here).
     pub gam_d: Vec<Vec<[f64; 6]>>,
+    /// `GAM_U_G(i, 1..6, n)`: `gam_g[n][i]`, the unit solutions' derivatives
+    /// with respect to design variable `n` (0-based here).
+    pub gam_g: Vec<Vec<[f64; 6]>>,
     /// GAMSUM's flight state: alpha, beta (radians), `VINF`, `WROT`.
     pub state: Option<FlightState>,
     /// `DELCON(n)` at that state.
@@ -85,6 +94,10 @@ pub struct SolverDump {
     pub gam_state: Vec<(f64, [f64; 6])>,
     /// `GAM_D(i, n)` at that state: `gam_d_state[n][i]`.
     pub gam_d_state: Vec<Vec<f64>>,
+    /// `DELDES(n)` at that state.
+    pub deldes: Vec<f64>,
+    /// `GAM_G(i, n)` at that state: `gam_g_state[n][i]`.
+    pub gam_g_state: Vec<Vec<f64>>,
     /// `SRC(l)` and `DBL(1:3, l)` of every body node slot at that state.
     pub src: Vec<(f64, [f64; 3])>,
     /// AVL's own messages.
@@ -109,9 +122,49 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 11] = [
-    "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "STATE", "DELCON", "GAMS", "GAMSD", "SRC",
+const KEYS: [&str; 14] = [
+    "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
+    "DELDES", "GAMSG", "SRC",
 ];
+
+/// The number of entries of a per-variable, per-vortex table.
+fn entries<T>(table: &[Vec<T>]) -> usize {
+    table.iter().map(Vec::len).sum()
+}
+
+/// Read the `<n> <i>` of a per-variable, per-vortex row (variables
+/// `1..=count` in order, each with vortices `1..=nvor`) and open variable
+/// `n`'s list when `i` is 1. `what` names the variable kind in errors.
+fn nested_index<T>(
+    f: &mut Fields,
+    table: &mut Vec<Vec<T>>,
+    count: usize,
+    nvor: usize,
+    what: &str,
+) -> Result<(), DataError> {
+    let c = f.int()?;
+    let (want_c, want_i) = match table.last() {
+        Some(v) if v.len() < nvor => (table.len(), v.len() + 1),
+        _ => (table.len() + 1, 1),
+    };
+    if c != want_c || c > count {
+        return Err(f.err(&format!("{what} {c}, expected {want_c}")));
+    }
+    f.index(want_i)?;
+    if want_i == 1 {
+        table.push(Vec::with_capacity(nvor));
+    }
+    Ok(())
+}
+
+/// The six reals of a unit-solution row.
+fn six(f: &mut Fields) -> Result<[f64; 6], DataError> {
+    let mut g = [0.0; 6];
+    for v in &mut g {
+        *v = f.real()?;
+    }
+    Ok(g)
+}
 
 /// Parse a solver dump (see the module docs). A dump of a file AVL stopped
 /// on (`SOLVER 1`) is an error.
@@ -150,6 +203,7 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
             d.nbody = f.int()?;
             nrows = f.int()?;
             d.ncontrol = f.int()?;
+            d.ndesign = f.int()?;
             d.mach = f.real()?;
             d.betm = f.real()?;
             d.xyzref = f.vec3()?;
@@ -222,11 +276,11 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                 }
             }
             "STATE" => {
-                let c = d.ncontrol;
                 order(
-                    d.gam_d.iter().map(Vec::len).sum::<usize>() == c * n,
+                    d.gam.len() == n && entries(&d.gam_d) == d.ncontrol * n,
                     "every GAMD row",
                 )?;
+                order(entries(&d.gam_g) == d.ndesign * n, "every GAMG row")?;
                 if d.state.is_some() {
                     return Err(f.err("a second STATE row"));
                 }
@@ -263,28 +317,42 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
             }
             "GAMSD" => {
                 order(d.gam_state.len() == n, "every GAMS row")?;
+                if !d.deldes.is_empty() || !d.src.is_empty() {
+                    return Err(f.err("out of place"));
+                }
+                nested_index(&mut f, &mut d.gam_d_state, d.ncontrol, n, "control")?;
+                d.gam_d_state.last_mut().unwrap().push(f.real()?);
+            }
+            "DELDES" => {
+                order(
+                    d.gam_state.len() == n && entries(&d.gam_d_state) == d.ncontrol * n,
+                    "every GAMSD row",
+                )?;
+                if !d.gam_g_state.is_empty() || d.deldes.len() == d.ndesign {
+                    return Err(f.err("out of place"));
+                }
+                f.index(d.deldes.len() + 1)?;
+                d.deldes.push(f.real()?);
+            }
+            "GAMSG" => {
+                order(
+                    d.gam_state.len() == n && d.deldes.len() == d.ndesign,
+                    "every DELDES row",
+                )?;
                 if !d.src.is_empty() {
                     return Err(f.err("out of place"));
                 }
-                let c = f.int()?;
-                let (want_c, want_i) = match d.gam_d_state.last() {
-                    Some(v) if v.len() < n => (d.gam_d_state.len(), v.len() + 1),
-                    _ => (d.gam_d_state.len() + 1, 1),
-                };
-                if c != want_c || c > d.ncontrol {
-                    return Err(f.err(&format!("control {c}, expected {want_c}")));
-                }
-                f.index(want_i)?;
-                if want_i == 1 {
-                    d.gam_d_state.push(Vec::with_capacity(n));
-                }
-                d.gam_d_state.last_mut().unwrap().push(f.real()?);
+                nested_index(&mut f, &mut d.gam_g_state, d.ndesign, n, "design")?;
+                d.gam_g_state.last_mut().unwrap().push(f.real()?);
             }
             "SRC" => {
                 order(
-                    d.gam_state.len() == n
-                        && d.gam_d_state.iter().map(Vec::len).sum::<usize>() == d.ncontrol * n,
+                    d.gam_state.len() == n && entries(&d.gam_d_state) == d.ncontrol * n,
                     "every GAMSD row",
+                )?;
+                order(
+                    d.deldes.len() == d.ndesign && entries(&d.gam_g_state) == d.ndesign * n,
+                    "every GAMSG row",
                 )?;
                 f.index(d.src.len() + 1)?;
                 let v = f.real()?;
@@ -292,41 +360,36 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
             }
             "GAMD" => {
                 order(d.gam.len() == n, "every GAM row")?;
+                if !d.gam_g.is_empty() || d.state.is_some() {
+                    return Err(f.err("after the GAMG rows"));
+                }
+                // Controls 1..NCONTROL in order, each with vortices 1..NVOR.
+                nested_index(&mut f, &mut d.gam_d, d.ncontrol, n, "control")?;
+                let g = six(&mut f)?;
+                d.gam_d.last_mut().unwrap().push(g);
+            }
+            "GAMG" => {
+                order(
+                    d.gam.len() == n && entries(&d.gam_d) == d.ncontrol * n,
+                    "every GAMD row",
+                )?;
                 if d.state.is_some() {
                     return Err(f.err("after the STATE row"));
                 }
-                let c = f.int()?;
-                // Controls 1..NCONTROL in order, each with vortices 1..NVOR.
-                let (want_c, want_i) = match d.gam_d.last() {
-                    Some(v) if v.len() < n => (d.gam_d.len(), v.len() + 1),
-                    _ => (d.gam_d.len() + 1, 1),
-                };
-                if c != want_c || c > d.ncontrol {
-                    return Err(f.err(&format!("control {c}, expected {want_c}")));
-                }
-                f.index(want_i)?;
-                if want_i == 1 {
-                    d.gam_d.push(Vec::with_capacity(n));
-                }
-                let mut g = [0.0; 6];
-                for v in &mut g {
-                    *v = f.real()?;
-                }
-                d.gam_d.last_mut().unwrap().push(g);
+                nested_index(&mut f, &mut d.gam_g, d.ndesign, n, "design")?;
+                let g = six(&mut f)?;
+                d.gam_g.last_mut().unwrap().push(g);
             }
             _ => {
                 order(row == nrows && col == 0, "every AIC row")?;
-                if !d.gam_d.is_empty() {
+                if !d.gam_d.is_empty() || !d.gam_g.is_empty() || d.state.is_some() {
                     return Err(f.err("after the GAMD rows"));
                 }
                 if d.gam.len() == n {
                     return Err(f.err(&format!("more than {n} rows")));
                 }
                 f.index(d.gam.len() + 1)?;
-                let mut g = [0.0; 6];
-                for v in &mut g {
-                    *v = f.real()?;
-                }
+                let g = six(&mut f)?;
                 d.gam.push(g);
             }
         }
@@ -349,12 +412,30 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
             d.nvor
         )));
     }
-    let gamd = d.gam_d.iter().map(Vec::len).sum::<usize>();
+    let gamd = entries(&d.gam_d);
     if gamd != d.ncontrol * d.nvor {
         return Err(DataError(format!(
             "{gamd} GAMD rows, expected {}",
             d.ncontrol * d.nvor
         )));
+    }
+    let gamg = entries(&d.gam_g);
+    if gamg != d.ndesign * d.nvor {
+        return Err(DataError(format!(
+            "{gamg} GAMG rows, expected {}",
+            d.ndesign * d.nvor
+        )));
+    }
+    if d.state.is_some() {
+        let gamsg = entries(&d.gam_g_state);
+        if d.deldes.len() != d.ndesign || gamsg != d.ndesign * d.nvor {
+            return Err(DataError(format!(
+                "{} DELDES and {gamsg} GAMSG rows, expected {} and {}",
+                d.deldes.len(),
+                d.ndesign,
+                d.ndesign * d.nvor
+            )));
+        }
     }
     Ok(d)
 }
@@ -369,7 +450,7 @@ mod tests {
     /// A valid two-vortex dump.
     fn dump() -> String {
         let z = "0.0000000000000000E+000";
-        let mut t = format!("# c\n message\nSOLVER 0 2 0 2 1 {z} {ONE} {z} {z} {z}\n");
+        let mut t = format!("# c\n message\nSOLVER 0 2 0 2 1 0 {z} {ONE} {z} {z} {z}\n");
         t += "LVNC 1 T\nLVNC 2 F\n";
         t += &format!("AICS 1 {TWO} {ONE}\nAICS 2 {TWO} {ONE}\n");
         for (i, j) in [(1, 1), (1, 2), (2, 1), (2, 2)] {
@@ -438,7 +519,7 @@ mod tests {
                 "line 15: GAMD row: number 1, expected 2",
             ),
             (
-                d.replace("SOLVER 0 2 0 2 1", "SOLVER 0 2 0 2 2"),
+                d.replace("SOLVER 0 2 0 2 1 0", "SOLVER 0 2 0 2 2 0"),
                 "2 GAMD rows, expected 4",
             ),
             (
@@ -569,6 +650,106 @@ mod tests {
             (
                 t[..t.find("GAMS 2").unwrap()].to_string(),
                 "1 GAMS rows, expected 2",
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(err(&text), want, "{text}");
+        }
+    }
+
+    /// [`with_state`] with one design variable: GAMG rows after the GAMD
+    /// rows, DELDES and GAMSG rows after the GAMSD rows.
+    fn with_design() -> String {
+        let z = "0.0000000000000000E+000";
+        let t = with_state().replace("SOLVER 0 2 0 2 1 0", "SOLVER 0 2 0 2 1 1");
+        let mut gamg = String::new();
+        for i in 1..=2 {
+            gamg += &format!("GAMG 1 {i} {z} {z} {TWO} {z} {z} {ONE}\n");
+        }
+        let mut gamsg = format!("DELDES 1 {TWO}\n");
+        for i in 1..=2 {
+            gamsg += &format!("GAMSG 1 {i} {TWO}\n");
+        }
+        t.replace("STATE ", &format!("{gamg}STATE "))
+            .replace("SRC 1", &format!("{gamsg}SRC 1"))
+    }
+
+    #[test]
+    fn design_rows() {
+        let z = "0.0000000000000000E+000";
+        let d = parse_solver(&with_design()).unwrap();
+        assert_eq!((d.ncontrol, d.ndesign), (1, 1));
+        assert_eq!(d.gam_g, [vec![[0.0, 0.0, 2.0, 0.0, 0.0, 1.0]; 2]]);
+        assert_eq!(d.deldes, [2.0]);
+        assert_eq!(d.gam_g_state, [vec![2.0, 2.0]]);
+        assert_eq!(d.src.len(), 1);
+        // Without designs the design tables stay empty.
+        let d = parse_solver(&with_state()).unwrap();
+        assert!(d.gam_g.is_empty() && d.deldes.is_empty() && d.gam_g_state.is_empty());
+        let t = with_design();
+        let cases: Vec<(String, &str)> = vec![
+            (
+                t.replace("SOLVER 0 2 0 2 1 1", "SOLVER 0 2 0 2 1 2"),
+                "line 18: STATE row before every GAMG row",
+            ),
+            (
+                t.replace("GAMG 1 2", "GAMG 2 1"),
+                "line 17: GAMG row: design 2, expected 1",
+            ),
+            (
+                t.replace("GAMG 1 2", "GAMG 1 3"),
+                "line 17: GAMG row: number 3, expected 2",
+            ),
+            (
+                t.replace("GAMG 1 1", "GAMD 1 1"),
+                "line 16: GAMD row: control 1, expected 2",
+            ),
+            (
+                t.replace("GAMD 1 2", "GAMG 1 2"),
+                "line 15: GAMG row before every GAMD row",
+            ),
+            (
+                t.replace(&format!("GAMSD 1 2 {ONE}\n"), ""),
+                "line 23: DELDES row before every GAMSD row",
+            ),
+            (
+                t.replace(&format!("DELDES 1 {TWO}\n"), ""),
+                "line 24: GAMSG row before every DELDES row",
+            ),
+            (
+                t.replace("DELDES 1", "DELDES 2"),
+                "line 24: DELDES row: number 2, expected 1",
+            ),
+            (
+                t.replace("GAMSG 1 2", "GAMSG 2 1"),
+                "line 26: GAMSG row: design 2, expected 1",
+            ),
+            (
+                t.replace(&format!("GAMSG 1 2 {TWO}\n"), ""),
+                "line 26: SRC row before every GAMSG row",
+            ),
+            (
+                t.replace("SRC 1", &format!("GAMSD 1 1 {ONE}\nSRC 1")),
+                "line 27: GAMSD row: out of place",
+            ),
+            (
+                t[..t.find("GAMSG 1 2").unwrap()].to_string(),
+                "1 DELDES and 1 GAMSG rows, expected 1 and 2",
+            ),
+            (
+                t[..t.find("STATE").unwrap()].replace("GAMG 1 2", "GAMX 1 2"),
+                "1 GAMG rows, expected 2",
+            ),
+            (
+                t.clone() + &format!("GAM 3 {ONE}\n"),
+                "line 28: GAM row: after the GAMD rows",
+            ),
+            (
+                t.replace(
+                    "STATE ",
+                    &format!("GAMG 2 1 {z} {z} {z} {z} {z} {z}\nSTATE "),
+                ),
+                "line 18: GAMG row: design 2, expected 2",
             ),
         ];
         for (text, want) in cases {

@@ -143,8 +143,9 @@ fn every_solver_dump_matches_its_geometry() {
     }
     // b737's fuselage-like surfaces shed no wake; the other samples all do.
     assert_eq!(no_wake_total, 5);
-    // 56 rows of plane, 38 of vanilla and 41 of b737, six unit solutions each.
-    assert_eq!(residuals, (56 + 38 + 41) * 6);
+    // 56 rows of plane, 38 of vanilla, 41 of b737 and 33 of testdes, six
+    // unit solutions each (bd and supra have bodies).
+    assert_eq!(residuals, (56 + 38 + 41 + 33) * 6);
 }
 
 /// A changed AIC entry, row sum or circulation fails the checks above

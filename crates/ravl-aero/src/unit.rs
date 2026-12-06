@@ -7,7 +7,9 @@
 //! control point whose surface ignores the freestream (`NOALBE`, `LVALBE`
 //! false) gets `V = 0`. The `sum(Gamma) = 0` rows of no-wake surfaces get 0.
 //! With bodies, their unit velocities at the control points (`WCSRD_U`,
-//! [`crate::body_setup::body_velocities`]) are added to `V` (T314).
+//! [`crate::body_setup::body_velocities`]) are added to `V` (T314). The
+//! control and design derivatives use the same `V` with the normals'
+//! derivatives `ENC_D` (T080) and `ENC_G` (T315).
 
 use ravl_geom::Vec3;
 use ravl_geom::mesh::{Mesh, VortexElement};
@@ -51,6 +53,25 @@ pub fn control_unit_rhs(
 ) -> [Vec<f64>; UNITS] {
     assert!(n < mesh.n_controls, "control {n} of {}", mesh.n_controls);
     rhs_with(mesh, lvnc, xyzref, bodies, |v| v.normal_control_d[n])
+}
+
+/// The right-hand sides of the six unit solutions' derivatives with respect
+/// to design variable `n` (0-based): `-ENC_G(:,i,n) . V` with GUCALC's unit
+/// velocity `V`; entry `[u][i]`.
+///
+/// # Panics
+/// If `n` is not below the mesh's design-variable count, or as
+/// [`unit_rhs`].
+// Ported from AVL 3.52 asetup.f: GUCALC (the GAM_U_G right-hand sides)
+pub fn design_unit_rhs(
+    mesh: &Mesh,
+    lvnc: &[bool],
+    xyzref: [f64; 3],
+    bodies: Option<&[Vec3]>,
+    n: usize,
+) -> [Vec<f64>; UNITS] {
+    assert!(n < mesh.n_designs, "design {n} of {}", mesh.n_designs);
+    rhs_with(mesh, lvnc, xyzref, bodies, |v| v.normal_control_g[n])
 }
 
 /// GUCALC's right-hand sides `-normal(v) . VUNIT` for every unit.
@@ -150,6 +171,28 @@ pub fn control_unit_solutions(
                 &lu,
                 aic,
                 control_unit_rhs(mesh, &aic.lvnc, xyzref, bodies, n),
+            )
+        })
+        .collect()
+}
+
+/// The unit solutions' design derivatives `GAM_U_G`: entry `[n][u][j]` is
+/// vortex `j`'s circulation change per unit of design variable `n` for unit
+/// `u` (solved as [`unit_solutions`]).
+// Ported from AVL 3.52 asetup.f: GUCALC (BAKSUB of each GAM_U_G)
+pub fn design_unit_solutions(
+    mesh: &Mesh,
+    aic: &Aic,
+    xyzref: [f64; 3],
+    bodies: Option<&[Vec3]>,
+) -> Result<Vec<[Vec<f64>; UNITS]>, LuError> {
+    let lu = Lu::from_rows(aic.n, &aic.matrix)?;
+    (0..mesh.n_designs)
+        .map(|n| {
+            solve_all(
+                &lu,
+                aic,
+                design_unit_rhs(mesh, &aic.lvnc, xyzref, bodies, n),
             )
         })
         .collect()

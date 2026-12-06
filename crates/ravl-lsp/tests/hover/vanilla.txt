@@ -1,0 +1,16 @@
+0:3 0-13 | **Title** - the configuration's name
+1:0 none
+2:1 1-4 | **Mach** - default freestream Mach number for the Prandtl-Glauert correction\n\nheader line 2: Mach, column 1
+12:0 0-7 | **SURFACE**\n\nStarts a lifting surface, defined until the next SURFACE or BODY keyword or the end of the file.\n\n```avl\nSURFACE\nsurface name\nNchord  Cspace  [ Nspan  Sspace ]\n```
+13:1 0-4 | **Surface name**
+15:0 0-1 | **Nchord** - number of chordwise horseshoe vortices placed on the surface\n\nSURFACE line, column 1
+15:23 23-25 | **Nspan** - number of spanwise horseshoe vortices placed on the surface [optional]\n\nSURFACE line, column 3
+25:24 23-26 | **Chord** (Lunit) - the airfoil's chord (trailing edge at Xle+Chord, Yle, Zle)\n\nSECTION line, column 4
+26:0 none
+27:4 0-5 | **AFILE**\n\nReads this section's airfoil from an XFOIL-type coordinate file (first line is the airfoil's name). Use double quotes around a name with blanks. Optional X1 X2 on the keyword line take only that x/c range.\n\n```avl\nAFILE\nfilename\n```
+28:3 0-10 | **Airfoil file** - XFOIL-type coordinates, relative to the .avl file's folder
+32:0 0-4 | **name** - name of the control variable\n\nCONTROL line, column 1
+32:16 15-19 | **Xhinge** - x/c of the hinge: > 0 the surface is Xhinge..1 (trailing edge), < 0 it is 0..-Xhinge (leading edge)\n\nCONTROL line, column 3
+32:31 31-34 | **Zhvec** - z of the hinge axis vector\n\nCONTROL line, column 6
+37:0 0-4 | **CLAF**\n\nScales this section's lift slope: dcl/da = 2 pi CLaf (done by moving the control points). About 1 + 0.77 t/c for thick airfoils.\n\n```avl\nCLAF\nCLaf\n```
+38:1 0-3 | **CLaf** - dcl/da scaling factor: dcl/da = 2 pi CLaf (about 1 + 0.77 t/c)\n\nCLAF line, column 1

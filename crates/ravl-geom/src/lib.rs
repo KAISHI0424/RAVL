@@ -1,10 +1,13 @@
 //! RAVL geometry: surfaces, bodies, airfoils and the vortex-lattice mesh.
 
 pub mod airfoil;
+pub mod assemble;
 pub mod body;
 pub mod body_mesh;
 pub mod input;
 pub mod interp;
+#[cfg(feature = "json")]
+pub mod json;
 pub mod mesh;
 pub mod naca;
 pub mod normals;

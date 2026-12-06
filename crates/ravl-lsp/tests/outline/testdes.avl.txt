@@ -1,0 +1,12 @@
+SWEPT HERSEY BAR Wing with Design Variables [configuration] Package 4:0-12:20
+WING [Nchord 8] Class 14:0-47:8
+  Section 1 [y 0.000, chord 0.708] Property 19:0-23:8
+    Des1 [design] Constant 22:0-23:8
+  Section 2 [y 1.375, chord 0.708] Property 25:0-29:8
+    Des2 [design] Constant 28:0-29:8
+  Section 3 [y 2.20, chord 0.708] Property 31:0-35:8
+    Des3 [design] Constant 34:0-35:8
+  Section 4 [y 2.6125, chord 0.708] Property 37:0-41:8
+    Des4 [design] Constant 40:0-41:8
+  Section 5 [y 2.75, chord 0.708] Property 43:0-47:8
+    Des5 [design] Constant 46:0-47:8

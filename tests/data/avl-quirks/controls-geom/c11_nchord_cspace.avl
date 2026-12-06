@@ -1,0 +1,40 @@
+chordwise spacings with a flap
+0.0
+0 0 0.0
+10.0 1.0 10.0
+0.0 0.0 0.0
+SURFACE
+One
+1 1.0 4 1.0
+SECTION
+0 0 0 1 0
+CONTROL
+flap 1 0.7 0 0 0 1
+SECTION
+0 2 0 1 0
+CONTROL
+flap 1 0.7 0 0 0 1
+SURFACE
+Many
+13 -2.3 4 1.0
+SECTION
+0 3 0 1 0
+CONTROL
+flap 1 0.7 0 0 0 1
+SECTION
+0 5 0 1 0
+CONTROL
+flap 1 0.7 0 0 0 1
+SURFACE
+Claf
+9 0.5 4 1.0
+SECTION
+0 6 0 1 0
+CLAF
+1.4
+CONTROL
+flap 1 0.33 0 0 0 1
+SECTION
+0 8 0 1 0
+CONTROL
+flap 1 0.81 0 0 0 1

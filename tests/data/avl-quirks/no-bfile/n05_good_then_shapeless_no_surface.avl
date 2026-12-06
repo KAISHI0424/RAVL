@@ -1,0 +1,17 @@
+NO-BFILE n05_good_then_shapeless_no_surface
+0.0
+0 0 0.0
+10.0 1.0 10.0
+0.25 0.0 0.0
+BODY
+Pod
+10 1.0
+TRANSLATE
+-1 0 0
+BFILE
+pod.dat
+BODY
+Ghost
+10 1.0
+TRANSLATE
+-1 0 0.5

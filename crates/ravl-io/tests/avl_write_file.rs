@@ -49,7 +49,7 @@ fn every_sample_file_round_trips() {
         };
         if let Err(e) = write_avl(&file) {
             assert!(matches!(e, WriteError::NotFinite { .. }), "{name}: {e}");
-            refused.push(format!("{}: {e}", name.rsplit('/').next().unwrap()));
+            refused.push(format!("{}: {e}", name.rsplit(['/', '\\']).next().unwrap()));
             continue;
         }
         let back = round_trip(&name, &file);

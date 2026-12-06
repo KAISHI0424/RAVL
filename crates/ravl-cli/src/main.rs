@@ -60,6 +60,9 @@ enum Command {
         /// prints [default: <name>.avl beside the mass file, if any]
         #[arg(long)]
         avl: Option<PathBuf>,
+        /// Print the summary as one JSON object (see docs/cli-json.md)
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -85,7 +88,7 @@ fn run(cli: Cli) -> ExitCode {
             controls,
             limits,
         } => check::run(&file, json, controls, limits),
-        Command::Mass { file, avl } => mass::run(&file, avl.as_deref()),
+        Command::Mass { file, avl, json } => mass::run(&file, avl.as_deref(), json),
     }
 }
 
@@ -136,7 +139,16 @@ mod tests {
         let cli = Cli::try_parse_from(["ravl", "check", "a.avl"]).unwrap();
         assert!(matches!(cli.command, Command::Check { json: false, .. }));
         assert!(Cli::try_parse_from(["ravl", "check", "--json"]).is_err());
-        assert!(Cli::try_parse_from(["ravl", "mass", "--json", "a.mass"]).is_err());
+        // T296: `ravl mass` takes --json too.
+        for args in [
+            ["ravl", "mass", "--json", "a.mass"],
+            ["ravl", "mass", "a.mass", "--json"],
+        ] {
+            let cli = Cli::try_parse_from(args).unwrap();
+            assert!(matches!(cli.command, Command::Mass { json: true, .. }));
+        }
+        let cli = Cli::try_parse_from(["ravl", "mass", "a.mass"]).unwrap();
+        assert!(matches!(cli.command, Command::Mass { json: false, .. }));
     }
 
     #[test]

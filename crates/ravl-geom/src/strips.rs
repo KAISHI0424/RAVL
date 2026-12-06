@@ -2,7 +2,7 @@
 //! spanwise nodes ([`crate::span`]) and the placed sections
 //! ([`crate::placement`]), before the chordwise vortices.
 
-use ravl_io::avl::{SPAN_VORTEX_LIMIT, Surface};
+use ravl_io::avl::{SPAN_VORTEX_LIMIT, Section, Surface};
 
 use crate::Vec3;
 use crate::placement::{PlacedInterval, Placement, SectionInput, place_interval};
@@ -36,6 +36,11 @@ pub struct Strip {
     pub ainc2: f64,
     /// Incidence at the control point, radians (`AINC`).
     pub ainc: f64,
+    /// The strip's section interval: from section `section` to `section + 1`
+    /// (from 0; AVL's `ISEC` less 1).
+    pub section: usize,
+    /// The control point's fraction of the interval's arc length (`FC`).
+    pub frac: f64,
 }
 
 /// The spanwise nodes of `surface`, as `MAKESURF` sets them: the sections'
@@ -130,6 +135,8 @@ pub fn interval_strips(iv: &PlacedInterval, nodes: &SpanNodes, isec: usize) -> V
                 ainc1: ainc(f1),
                 ainc2: ainc(f2),
                 ainc: ainc(fc),
+                section: isec,
+                frac: fc,
             }
         })
         .collect()
@@ -148,5 +155,88 @@ pub fn surface_strips(surface: &Surface) -> Result<Vec<Strip>, SpanSpacingStop> 
         .windows(2)
         .enumerate()
         .flat_map(|(isec, w)| interval_strips(&place_interval(&p, &w[0], &w[1]), &nodes, isec))
+        .collect())
+}
+
+/// A strip's lift-slope factor and profile-drag polar, as `MAKESURF` sets
+/// them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StripPolar {
+    /// The dCL/dalpha factor at the strip (`CLAFC`): the sections' factors
+    /// blended by the control point's fraction and the chord ratios.
+    pub claf: f64,
+    /// The CD(CL) polar (`CLCD(1:6)`): CLneg, CD at CLneg, CL at CDmin,
+    /// CDmin, CLpos, CD at CLpos, blended from the sections'.
+    pub clcd: [f64; 6],
+    /// Whether the strip has a polar (`LVISCSTRP`): its CDmin is not 0.
+    pub viscous: bool,
+}
+
+/// A section's polar as AVL stores it (`CLCDSEC(1:6)`): its own `CDCL`,
+/// else the surface's, in AVL's order ([`ravl_io::avl::CdCl::ordered`]);
+/// all zeros without one.
+// Ported from AVL 3.52 ainput.f: INPUT (SECTION: CLCDSEC from CLCDSRF; CDCL keyword)
+pub fn section_clcd(section: &Section, surface: &Surface) -> [f64; 6] {
+    section.cdcl_used(surface).map_or([0.0; 6], |c| {
+        let [a, b, d] = c.ordered();
+        [a[0], a[1], b[0], b[1], d[0], d[1]]
+    })
+}
+
+/// The lift-slope factor and polar of `strip`, from the placed sections of
+/// its interval `iv` (their scaled chords) and the two sections' factors
+/// (`claf_l`, `claf_r`, as [`Section::claf_used`] gives them) and polars
+/// (`clcd_l`, `clcd_r`, as [`section_clcd`] gives them).
+// Ported from AVL 3.52 amake.f: MAKESURF (lines 469-490: CLCD, LVISCSTRP, CLAFC)
+pub fn strip_polar(
+    iv: &PlacedInterval,
+    strip: &Strip,
+    (claf_l, claf_r): (f64, f64),
+    (clcd_l, clcd_r): (&[f64; 6], &[f64; 6]),
+) -> StripPolar {
+    let fc = strip.frac;
+    let clcd: [f64; 6] = std::array::from_fn(|l| (1.0 - fc) * clcd_l[l] + fc * clcd_r[l]);
+    let chordc = strip.chord;
+    let claf =
+        (1.0 - fc) * (iv.left.chord / chordc) * claf_l + fc * (iv.right.chord / chordc) * claf_r;
+    StripPolar {
+        claf,
+        clcd,
+        viscous: clcd[3] != 0.0,
+    }
+}
+
+/// [`strip_polar`] for every strip of `surface` (not its `YDUPLICATE`
+/// image), in the order of [`surface_strips`].
+///
+/// # Errors
+/// AVL's stop on the spanwise spacing ([`surface_span_nodes`]).
+pub fn surface_strip_polars(surface: &Surface) -> Result<Vec<StripPolar>, SpanSpacingStop> {
+    let nodes = surface_span_nodes(surface)?;
+    let p = Placement::of_surface(surface);
+    let secs = SectionInput::of_surface(surface);
+    let clcd: Vec<[f64; 6]> = surface
+        .sections
+        .iter()
+        .map(|c| section_clcd(c, surface))
+        .collect();
+    let claf: Vec<f64> = surface.sections.iter().map(Section::claf_used).collect();
+    Ok(secs
+        .windows(2)
+        .enumerate()
+        .flat_map(|(isec, w)| {
+            let iv = place_interval(&p, &w[0], &w[1]);
+            interval_strips(&iv, &nodes, isec)
+                .iter()
+                .map(|st| {
+                    strip_polar(
+                        &iv,
+                        st,
+                        (claf[isec], claf[isec + 1]),
+                        (&clcd[isec], &clcd[isec + 1]),
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
         .collect())
 }

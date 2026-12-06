@@ -310,6 +310,7 @@ pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, Le
     body_warnings.extend(shapeless_body_warnings(&file, &shapes));
     body_warnings.extend(strips.warning);
     body_warnings.extend(strips.vortex_warning);
+    body_warnings.extend(strips.surface_warning);
     for w in body_warnings {
         let at = file.warnings.partition_point(|v| v.line <= w.line);
         file.warnings.insert(at, w);
@@ -322,6 +323,16 @@ pub const NSMAX: usize = 500;
 
 /// Most horseshoe vortices AVL's arrays hold (`NVMAX` in `ADIMEN.INC`).
 pub const NVMAX: usize = 5000;
+
+/// Most surfaces AVL's arrays hold, images included (`NFMAX` in
+/// `ADIMEN.INC`).
+pub const NFMAX: usize = 100;
+
+/// AVL's `SDUPL` message when a `YDUPLICATE` image would be surface
+/// [`NFMAX`] + 1, as AVL prints it.
+pub fn sdupl_surface_overflow_message() -> String {
+    format!("SDUPL: Surface array overflow. Increase NFMAX currently {NFMAX:>12}")
+}
 
 /// AVL's `SDUPL` message when a `YDUPLICATE` image needs more than
 /// [`NSMAX`] strips, as AVL prints it.
@@ -342,12 +353,20 @@ pub fn sdupl_vortex_overflow_message() -> String {
 /// them without a check (writing outside its arrays). The first such surface
 /// gets a warning on its `Nchordwise` line, once for strips and once for
 /// vortices.
+///
+/// It counts AVL's surfaces too (`NSURF`). INPUT keeps a surface from the
+/// file even past [`NFMAX`] (it caps its index at `NSMAX` instead), but
+/// building surface 101 breaks AVL's reading: the keyword after it gives
+/// "Read error" on that line, so only a file whose surface 101 is its last
+/// loads (with a warning here).
 #[derive(Debug, Default)]
 struct StripCount {
+    surfaces: usize,
     n: usize,
     vortices: usize,
     warning: Option<Warning>,
     vortex_warning: Option<Warning>,
+    surface_warning: Option<Warning>,
 }
 
 impl StripCount {
@@ -358,6 +377,7 @@ impl StripCount {
         let n = crate::strips::surface_strips(s).map_or(0, |v| v.len());
         // MAKESURF: NVC = NVC1, cut to KCMAX; a strip gets NVC vortices.
         let nvc = s.n_chord.clamp(0, CHORD_VORTEX_LIMIT) as usize;
+        self.surfaces += 1;
         self.n += n;
         self.vortices += n * nvc;
         if self.n > NSMAX && self.warning.is_none() {
@@ -382,6 +402,19 @@ impl StripCount {
                 ),
             });
         }
+        if s.y_duplicate.is_some() && self.surfaces >= NFMAX {
+            return Err(LexError {
+                line: s.line,
+                column: 1,
+                message: format!(
+                    "surface '{}': its YDUPLICATE image would be surface {}, over AVL's limit of \
+                     {NFMAX} surfaces; AVL 3.52 prints \"{}\" and stops",
+                    s.name,
+                    self.surfaces + 1,
+                    sdupl_surface_overflow_message()
+                ),
+            });
+        }
         if s.y_duplicate.is_some() && n > 0 {
             // SDUPL adds the image strips one at a time, checking NSTRIP
             // first and then NVOR after each of the strip's vortices: the
@@ -402,6 +435,7 @@ impl StripCount {
             } else {
                 self.n += n;
                 self.vortices += n * nvc;
+                self.surfaces += 1;
                 return Ok(());
             };
             let limit = if what == "strips" { NSMAX } else { NVMAX };
@@ -415,7 +449,47 @@ impl StripCount {
                 ),
             });
         }
-        Ok(())
+        if s.y_duplicate.is_some() {
+            // An image without strips still takes a surface.
+            self.surfaces += 1;
+        }
+        self.surface_limit(s)
+    }
+
+    /// AVL's outcome for a surface from the file that is its surface
+    /// `NFMAX + 1`: a read error at the keyword that ends it, or a warning
+    /// when the file ends with it.
+    // Ported from AVL 3.52 ainput.f: INPUT (ISURF = MIN(NSURF, NSMAX)), as AVL behaves
+    fn surface_limit(&mut self, s: &Surface) -> Result<(), LexError> {
+        if self.surfaces - usize::from(s.y_duplicate.is_some()) != NFMAX + 1 {
+            return Ok(());
+        }
+        match s.closed_at {
+            Some(line) => Err(LexError {
+                line,
+                column: 1,
+                message: format!(
+                    "surface '{}' is surface {}, past AVL's {NFMAX}-surface arrays: AVL 3.52 \
+                     builds it outside them and then fails on this line (\"** Read error on \
+                     line{line:>5} ...\")",
+                    s.name,
+                    NFMAX + 1
+                ),
+            }),
+            None => {
+                self.surface_warning = Some(Warning {
+                    line: s.line,
+                    message: format!(
+                        "surface '{}' is surface {}, past AVL's {NFMAX}-surface arrays: AVL \
+                         3.52 builds it outside them without a check, so its results for this \
+                         file can't be trusted",
+                        s.name,
+                        NFMAX + 1
+                    ),
+                });
+                Ok(())
+            }
+        }
     }
 }
 

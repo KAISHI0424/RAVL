@@ -50,6 +50,21 @@ pub struct Surface {
     pub albe: bool,
     /// `false` after `NOLOAD`: its forces are left out of the totals.
     pub load: bool,
+    /// `SECTION`s from root to tip (in file order).
+    pub sections: Vec<Section>,
+}
+
+/// A `SECTION` of a surface: a chord line at one spanwise station.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Section {
+    /// Leading-edge point `Xle Yle Zle`.
+    pub xle: [f64; 3],
+    /// `Chord` length.
+    pub chord: f64,
+    /// `Ainc` incidence angle in degrees.
+    pub ainc_deg: f64,
+    /// `Nspanwise Sspace` for the panel from this section to the next, if given.
+    pub span: Option<SpanSpacing>,
 }
 
 /// Spanwise vortex count and spacing.
@@ -77,6 +92,7 @@ impl Surface {
             wake: true,
             albe: true,
             load: true,
+            sections: Vec::new(),
         }
     }
 }

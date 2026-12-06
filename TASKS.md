@@ -33,7 +33,7 @@ How to use this list:
 | T015 | [auto] | Data model for the `.avl` header (title, Mach, symmetry flags, Sref/Cref/Bref, Xref/Yref/Zref, optional CDp) | T014 | Unit tests | done (2026-12-06, `task/T015-header-model`) |
 | T016 | [auto] | Parse the `.avl` header | T015 | Parses the header of `vanilla.avl` and `b737.avl` | done (2026-12-06, `task/T016-parse-header`) |
 | T017 | [auto] | Data model + parser for `SURFACE` and its keywords (Nchord, Cspace, Nspan, Sspace, COMPONENT, YDUPLICATE, SCALE, TRANSLATE, ANGLE, NOWAKE, NOALBE, NOLOAD) | T016 | Unit tests per keyword | done (2026-12-06, `task/T017-surface`) |
-| T018 | [auto] | Parse `SECTION` lines (Xle, Yle, Zle, Chord, Ainc, optional Nspan, Sspace) | T017 | Unit tests | todo |
+| T018 | [auto] | Parse `SECTION` lines (Xle, Yle, Zle, Chord, Ainc, optional Nspan, Sspace) | T017 | Unit tests | done (2026-12-06, `task/T018-section`) |
 | T019 | [auto] | Parse airfoil keywords: `NACA`, inline `AIRFOIL`, `AFILE` (with optional X1 X2 range) | T018 | Unit tests | todo |
 | T020 | [auto] | Parse `CLAF` and `CDCL` | T018 | Unit tests | todo |
 | T021 | [auto] | Parse `CONTROL` and `DESIGN` | T018 | Unit tests incl. duplicate sign | todo |

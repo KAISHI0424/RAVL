@@ -45,8 +45,13 @@ impl std::error::Error for LexError {}
 pub struct Line<'a> {
     /// 1-based line number in the file.
     pub number: usize,
-    /// The line with leading blanks, the inline `!` comment and trailing blanks removed.
+    /// The line with leading blanks, the inline `!` comment and trailing blanks
+    /// removed: AVL's `LINE(1:NLINE)`.
     pub text: &'a str,
+    /// The whole line after `STRIP`, including an inline `!` comment: what
+    /// AVL's `READ(LINE,*)` reads, since `RDLINE` only shortens `NLINE`.
+    /// Starts at the same place as `text`.
+    pub full: &'a str,
     /// 1-based column in the original line where `text` starts.
     pub column: usize,
 }
@@ -105,6 +110,9 @@ impl<'a> Line<'a> {
 
     /// A list-directed `READ(LINE,*)` of `items` ([`crate::userio::read_items`]),
     /// as AVL reads most numeric lines. Integers come back as exact `f64`s.
+    /// Like AVL, it reads [`Line::full`], so an inline `!` comment that
+    /// touches a value (`2412!x`), or that stands where a value is still
+    /// needed, is an error.
     /// A null item (`,,`, `3*`, or an item after `/`) is an error, since AVL
     /// would keep an older value there.
     pub fn read(&self, items: &[Item]) -> Result<Vec<f64>, LexError> {
@@ -122,9 +130,10 @@ impl<'a> Line<'a> {
     }
 
     /// Like [`Line::read`], but with null items as `None` and the reader's own
-    /// error kinds (the column inside [`ReadError`] counts from `text`).
+    /// error kinds (the column inside [`ReadError`] counts from `full`, which starts where
+    /// `text` does).
     pub fn read_fields(&self, items: &[Item]) -> Result<Vec<Field>, LexError> {
-        crate::userio::read_items(self.text, items).map_err(|e| self.read_error(&e))
+        crate::userio::read_items(self.full, items).map_err(|e| self.read_error(&e))
     }
 
     /// A [`ReadError`] as a [`LexError`] at its place in the file.
@@ -186,6 +195,7 @@ pub fn significant_lines(src: &str) -> impl Iterator<Item = Line<'_>> {
         Some(Line {
             number: i + 1,
             text,
+            full: body,
             column: lead + 1,
         })
     })
@@ -265,6 +275,24 @@ mod tests {
         assert_eq!(keyword("Yduplicate"), "YDUP");
         assert_eq!(keyword("EOF"), "EOF ");
         assert_eq!(keyword(""), "    ");
+    }
+
+    #[test]
+    fn full_keeps_the_inline_comment_that_text_drops() {
+        let ls: Vec<_> = significant_lines("  2412 ! c  \n2412!x\n  !a!b\nab\n").collect();
+        let got: Vec<(&str, &str)> = ls.iter().map(|l| (l.text, l.full)).collect();
+        assert_eq!(
+            got,
+            [
+                ("2412 ", "2412 ! c"),
+                ("2412", "2412!x"),
+                ("!a!b", "!a!b"),
+                ("ab", "ab")
+            ]
+        );
+        for l in &ls {
+            assert!(l.full.starts_with(l.text));
+        }
     }
 
     #[test]

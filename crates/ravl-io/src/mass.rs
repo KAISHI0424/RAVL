@@ -133,9 +133,11 @@ pub fn parse_mass(text: &str) -> MassFile {
         match raw.chars().next() {
             Some('#' | '!') => continue,
             Some(c @ ('*' | '+')) => {
+                let text = columns(raw, 1, FACTOR_LIMIT);
                 let line = Line {
                     number,
-                    text: columns(raw, 1, FACTOR_LIMIT),
+                    text,
+                    full: text,
                     column: 2,
                 };
                 match line.getflt(MASS_COLUMNS) {
@@ -172,6 +174,7 @@ pub fn parse_mass(text: &str) -> MassFile {
         let line = Line {
             number,
             text,
+            full: text,
             column: 1,
         };
         match line.getflt(MASS_COLUMNS) {

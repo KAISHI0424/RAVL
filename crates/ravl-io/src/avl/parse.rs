@@ -4,8 +4,8 @@ use crate::lexer::{LexError, Line, significant_lines};
 
 use super::model::fortran_count;
 use super::{
-    Airfoil, AirfoilSpec, AvlFile, CdCl, Control, Design, Header, Section, SpanSpacing, Surface,
-    VortexCore, Warning,
+    Airfoil, AirfoilSpec, AvlFile, Body, BodyFile, BodySection, CdCl, Control, Design, Header,
+    Section, SpanSpacing, Surface, VortexCore, Warning,
 };
 
 /// Cursor over the significant lines of a file.
@@ -115,6 +115,60 @@ pub(crate) fn header(lines: &mut Lines<'_>) -> Result<Header, LexError> {
 enum Active {
     None,
     Surface(usize),
+    Body(usize),
+}
+
+/// The placement fields shared by surfaces and bodies.
+struct Placement<'a> {
+    y_duplicate: &'a mut Option<f64>,
+    scale: &'a mut [f64; 3],
+    translate: &'a mut [f64; 3],
+    angle_deg: &'a mut f64,
+}
+
+fn placement<'a>(
+    surfaces: &'a mut [Surface],
+    bodies: &'a mut [Body],
+    active: Active,
+) -> Option<Placement<'a>> {
+    match active {
+        Active::Surface(i) => {
+            let s = &mut surfaces[i];
+            Some(Placement {
+                y_duplicate: &mut s.y_duplicate,
+                scale: &mut s.scale,
+                translate: &mut s.translate,
+                angle_deg: &mut s.angle_deg,
+            })
+        }
+        Active::Body(i) => {
+            let b = &mut bodies[i];
+            Some(Placement {
+                y_duplicate: &mut b.y_duplicate,
+                scale: &mut b.scale,
+                translate: &mut b.translate,
+                angle_deg: &mut b.angle_deg,
+            })
+        }
+        Active::None => None,
+    }
+}
+
+/// AVL refuses to mirror a body that lies on the mirror plane itself.
+/// It checks this when the body is closed by a new `BODY` or the end of file.
+// Ported from AVL 3.52 ainput.f: INPUT ('Cannot duplicate body on symmetry plane')
+fn check_body_duplicate(bodies: &[Body], active: Active, line: usize) -> Result<(), LexError> {
+    if let Active::Body(i) = active {
+        let b = &bodies[i];
+        if b.y_duplicate == Some(0.0) && b.translate[1] == 0.0 {
+            return Err(LexError {
+                line,
+                column: 1,
+                message: format!("cannot duplicate body '{}' on the symmetry plane", b.name),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Parse a whole `.avl` file.
@@ -127,6 +181,7 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
     let mut lines = Lines::new(src);
     let mut header = header(&mut lines)?;
     let mut surfaces: Vec<Surface> = Vec::new();
+    let mut bodies: Vec<Body> = Vec::new();
     let mut warnings = Vec::new();
     let mut active = Active::None;
 
@@ -139,7 +194,11 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
             });
         };
         match line.keyword().as_str() {
-            "EOF " => break,
+            "EOF " => {
+                check_body_duplicate(&bodies, active, line.number)?;
+                active = Active::None;
+                break;
+            }
             "CORE" => {
                 let v = lines.next_or("VRCOREC VRCOREW SRCORE")?;
                 let r = v.getflt(3)?;
@@ -166,8 +225,17 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                 surfaces.push(Surface::new(name, fortran_count(r[0]), r[1], span));
                 active = Active::Surface(surfaces.len() - 1);
             }
+            "BODY" => {
+                check_body_duplicate(&bodies, active, line.number)?;
+                let name = lines.next_or("the body name")?.text.to_string();
+                let p = lines.next_or("Nbody Bspace")?;
+                let n = integer_field(&p, 0)?;
+                let bspace = p.first_numbers(2)?[1];
+                bodies.push(Body::new(name, n, bspace));
+                active = Active::Body(bodies.len() - 1);
+            }
             "YDUP" => {
-                let Active::Surface(i) = active else {
+                let Some(place) = placement(&mut surfaces, &mut bodies, active) else {
                     misplaced(&mut warnings, "no active surface or body to duplicate");
                     continue;
                 };
@@ -182,7 +250,7 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                             .into(),
                     });
                 }
-                surfaces[i].y_duplicate = Some(y);
+                *place.y_duplicate = Some(y);
             }
             "INDE" | "COMP" => {
                 let Active::Surface(i) = active else {
@@ -192,28 +260,59 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                 let v = lines.next_or("the component index")?;
                 surfaces[i].component = Some(integer_field(&v, 0)?);
             }
-            "SCAL" | "TRAN" => {
-                let Active::Surface(i) = active else {
+            k @ ("SCAL" | "TRAN") => {
+                let Some(place) = placement(&mut surfaces, &mut bodies, active) else {
                     misplaced(&mut warnings, "no active surface or body");
                     continue;
                 };
                 let v = lines.next_or("x y z values")?.first_numbers(3)?;
                 let xyz = [v[0], v[1], v[2]];
-                if line.keyword() == "SCAL" {
-                    surfaces[i].scale = xyz;
+                if k == "SCAL" {
+                    *place.scale = xyz;
                 } else {
-                    surfaces[i].translate = xyz;
+                    *place.translate = xyz;
                 }
             }
             "ANGL" | "AINC" => {
-                let Active::Surface(i) = active else {
+                let Some(place) = placement(&mut surfaces, &mut bodies, active) else {
                     misplaced(
                         &mut warnings,
                         "no active surface or body for added incidence",
                     );
                     continue;
                 };
-                surfaces[i].angle_deg = lines.next_or("the incidence angle")?.first_numbers(1)?[0];
+                *place.angle_deg = lines.next_or("the incidence angle")?.first_numbers(1)?[0];
+            }
+            "BSEC" => {
+                let Active::Body(i) = active else {
+                    misplaced(&mut warnings, "no active body for this section");
+                    continue;
+                };
+                let v = lines.next_or("Xc Yc Zc Rady [Radz]")?;
+                let r = v.getflt(5)?;
+                if r.len() < 4 {
+                    return Err(missing(&v, 4, r.len()));
+                }
+                bodies[i].sections.push(BodySection {
+                    center: [r[0], r[1], r[2]],
+                    rad_y: r[3],
+                    rad_z: r.get(4).copied().unwrap_or(r[3]),
+                });
+            }
+            "BFIL" => {
+                let Active::Body(i) = active else {
+                    misplaced(&mut warnings, "no active body for this shape");
+                    continue;
+                };
+                let x_range = airfoil_range(&line);
+                let l = lines.next_or("a body file name")?;
+                match file_name(l.text) {
+                    Some(path) => bodies[i].file = Some(BodyFile { path, x_range }),
+                    None => warnings.push(Warning {
+                        line: l.number,
+                        message: format!("bad quotes in file name: {}", l.text),
+                    }),
+                }
             }
             k @ ("NOWA" | "NOAL" | "NOLO") => {
                 let Active::Surface(i) = active else {
@@ -299,6 +398,14 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                 sec.claf = Some(c);
             }
             "CDCL" => {
+                if let Active::Body(i) = active {
+                    // AVL: inside a body with BSEC lines, CDCL is accepted but does
+                    // nothing (its data line is then read as a keyword).
+                    if bodies[i].sections.is_empty() {
+                        misplaced(&mut warnings, "no active surface or section for this polar");
+                    }
+                    continue;
+                }
                 let Active::Surface(i) = active else {
                     misplaced(&mut warnings, "no active surface or section for this polar");
                     continue;
@@ -357,10 +464,12 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
             }),
         }
     }
+    check_body_duplicate(&bodies, active, lines.last_line)?;
 
     Ok(AvlFile {
         header,
         surfaces,
+        bodies,
         warnings,
     })
 }
@@ -369,7 +478,7 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
 fn active_section(surfaces: &mut [Surface], active: Active) -> Option<&mut Section> {
     match active {
         Active::Surface(i) => surfaces[i].sections.last_mut(),
-        Active::None => None,
+        Active::Body(_) | Active::None => None,
     }
 }
 
@@ -814,6 +923,72 @@ mod tests {
             f.control_names(),
             ["slat", "flap", "aileron", "elevator", "rudder"]
         );
+    }
+
+    const BODY: &str = "T\n0\n0 0 0\n1 1 1\n0 0 0\n\
+        BODY\nFuse pod\n12 1.0\nTRANSLATE\n-1 0 0.1\nSCALE\n1 1 2\nBFILE\nfuseBD.dat\n\
+        SURFACE\nWing\n4 1\nSECTION\n0 0 0 1 0\n\
+        BODY\nNacelle\n8, -1.0\nYDUPLICATE\n0\nTRANSLATE\n0 2 0\nBFILE 0 0.9\n\"my body.dat\"\n\
+        BSEC\n0 0 0 0.5\nBSEC\n1 0 0 0.4 0.3\nANGLE\n3\n";
+
+    #[test]
+    fn parses_bodies() {
+        let f = parse_avl(BODY).unwrap();
+        assert_eq!(f.bodies.len(), 2);
+        let b = &f.bodies[0];
+        assert_eq!(b.name, "Fuse pod");
+        assert_eq!((b.n_body, b.b_space), (12, 1.0));
+        assert_eq!(b.translate, [-1.0, 0.0, 0.1]);
+        assert_eq!(b.scale, [1.0, 1.0, 2.0]);
+        assert_eq!(b.file.as_ref().unwrap().path, "fuseBD.dat");
+        let n = &f.bodies[1];
+        assert_eq!(n.y_duplicate, Some(0.0));
+        assert_eq!(n.translate[1], 2.0);
+        let file = n.file.as_ref().unwrap();
+        assert_eq!(file.path, "my body.dat");
+        assert_eq!(file.x_range, Some([0.0, 0.9]));
+        assert_eq!(n.sections.len(), 2);
+        assert_eq!(n.sections[0].rad_z, 0.5);
+        assert_eq!(n.sections[1].rad_z, 0.3);
+        assert_eq!(n.angle_deg, 3.0);
+        // The surface between the bodies keeps its own keywords.
+        assert_eq!(f.surfaces[0].sections.len(), 1);
+        assert_eq!(f.surfaces[0].translate, [0.0; 3]);
+        assert!(f.warnings.is_empty(), "{:?}", f.warnings);
+    }
+
+    #[test]
+    fn body_count_must_be_whole() {
+        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nBODY\nB\n12.0 1.0\n";
+        assert_eq!(parse_avl(src).unwrap_err().line, 8);
+    }
+
+    #[test]
+    fn surface_keywords_in_a_body_are_misplaced() {
+        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nBODY\nB\n12 1.0\nNOWAKE\nSECTION\n0 0 0 1 0\n";
+        let f = parse_avl(src).unwrap();
+        assert!(f.warnings[0].message.contains("misplaced"));
+        assert!(f.warnings[1].message.contains("misplaced"));
+    }
+
+    #[test]
+    fn body_on_symmetry_plane_cannot_be_duplicated() {
+        let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nBODY\nB\n12 1.0\nYDUP\n0\n";
+        assert!(parse_avl(src).is_err());
+        let next = format!("{src}BODY\nC\n10 1\n");
+        assert!(parse_avl(&next).is_err());
+        // Closed by a SURFACE instead: AVL does not check (kept as in AVL).
+        let surf = format!("{src}SURFACE\nW\n4 1\n");
+        assert!(parse_avl(&surf).is_ok());
+    }
+
+    #[test]
+    fn parses_body_samples() {
+        let f = parse_avl(&sample("bd.avl")).unwrap();
+        assert_eq!(f.bodies.len(), 1);
+        assert_eq!(f.bodies[0].file.as_ref().unwrap().path, "fuseBD.dat");
+        let f = parse_avl(&sample("supra.avl")).unwrap();
+        assert!(!f.bodies.is_empty());
     }
 
     #[test]

@@ -107,25 +107,27 @@ fn pending_subcommands_say_so() {
     }
 }
 
-/// The usage lines name `ravl` whatever the executable's file name is
-/// (`ravl.exe` on Windows, or a renamed copy).
+/// The usage lines name `ravl` whatever name the program is started under
+/// (`ravl.exe` on Windows: there the tests above check it; here the
+/// process is started with another `argv[0]`).
+#[cfg(unix)]
 #[test]
-fn usage_names_ravl_whatever_the_file_name() {
-    let src = assert_cmd::cargo::cargo_bin("ravl");
-    let dir = std::env::temp_dir().join(format!("ravl-bin-name-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let copy = dir.join(format!("renamed-ravl{}", std::env::consts::EXE_SUFFIX));
-    std::fs::copy(&src, &copy).unwrap();
-    let out = std::process::Command::new(&copy).output().unwrap();
-    let help = std::process::Command::new(&copy)
-        .args(["help", "check"])
-        .output()
-        .unwrap();
-    std::fs::remove_dir_all(&dir).unwrap();
+fn usage_names_ravl_whatever_the_program_name() {
+    use std::os::unix::process::CommandExt;
+    let bin = assert_cmd::cargo::cargo_bin("ravl");
+    let run = |args: &[&str]| {
+        std::process::Command::new(&bin)
+            .arg0("renamed-ravl.exe")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let out = run(&[]);
     assert_eq!(out.status.code(), Some(2));
     let err = String::from_utf8(out.stderr).unwrap();
     assert!(err.contains("Usage: ravl <COMMAND>"), "{err}");
     assert!(!err.contains("renamed"), "{err}");
-    let help = String::from_utf8(help.stdout).unwrap();
+    let help = String::from_utf8(run(&["help", "check"]).stdout).unwrap();
     assert!(help.contains("Usage: ravl check "), "{help}");
+    assert!(!help.contains("renamed"), "{help}");
 }

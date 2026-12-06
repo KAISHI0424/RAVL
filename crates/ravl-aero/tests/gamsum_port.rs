@@ -1,0 +1,147 @@
+//! T081: the circulation at a flight state (AVL's `GAMSUM`) equals AVL
+//! 3.52's at alpha 5 deg, beta -2 deg, WROT (0.12, -0.05, 0.03) and
+//! DELCON(n) = 0.5 n - 1 (`reference/outputs/<case>/solver.txt`, T077) for
+//! `vanilla`, `plane`, `bd` and `b737`: `GAM`, `GAM_U` and `GAM_D` on every
+//! vortex to 1e-10 of each array's largest value, built from RAVL's own unit
+//! solutions; bd's source and doublet strengths `SRC`, `DBL` on every node
+//! slot bit for bit on Linux (they need no solve). With AVL's own unit
+//! solutions as input, `GAMSUM` itself is bit for bit on Linux.
+
+use ravl_aero::{
+    Flow, UNITS, body_lines, body_strengths, body_velocities, control_unit_solutions, core_size,
+    gamsum, image_planes, normalwash_aic, prandtl_glauert, source_core, unit_solutions, vinfab,
+};
+use ravl_geom::Vec3;
+use ravl_geom::input::load_avl_bytes;
+use ravl_geom::mesh::Mesh;
+use ravl_testdata::{SOLVER_CASES, reference_solver, runs_dir};
+
+fn load(case: &str) -> (ravl_io::avl::AvlFile, Mesh) {
+    let dir = runs_dir();
+    let bytes = std::fs::read(dir.join(format!("{case}.avl"))).unwrap();
+    let latin1 = ravl_io::text::decode(&bytes).latin1;
+    let file = load_avl_bytes(&bytes, &dir).unwrap_or_else(|e| panic!("{case}: {e}"));
+    let mesh = Mesh::from_avl(&file, &dir, latin1).unwrap_or_else(|e| panic!("{case}: {e}"));
+    (file, mesh)
+}
+
+fn v3(a: [f64; 3]) -> Vec3 {
+    Vec3::new(a[0], a[1], a[2])
+}
+
+fn exact(what: &str, got: f64, want: f64) {
+    let ok = if cfg!(target_os = "linux") {
+        got.to_bits() == want.to_bits()
+    } else {
+        (got - want).abs() <= 1e-12 * want.abs().max(1e-300)
+    };
+    assert!(ok, "{what}: {got:e} vs {want:e}");
+}
+
+fn close(what: &str, got: &[f64], want: impl Iterator<Item = f64>) {
+    let want: Vec<f64> = want.collect();
+    assert_eq!(got.len(), want.len(), "{what}");
+    let peak = want.iter().fold(0.0f64, |a, w| a.max(w.abs()));
+    for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+        assert!(
+            (g - w).abs() <= 1e-10 * peak,
+            "{what} {}: {g:e} vs {w:e}",
+            i + 1
+        );
+    }
+}
+
+#[test]
+fn circulation_at_a_flight_state_is_avls() {
+    let mut src_slots = 0;
+    for case in SOLVER_CASES {
+        let d = reference_solver(case).unwrap();
+        let st = d.state.unwrap();
+        // The dump's VINF is AVL's VINFAB at its alpha and beta.
+        let fs = vinfab(st.alpha, st.beta).v;
+        for (g, w) in [fs.x, fs.y, fs.z].into_iter().zip(st.vinf) {
+            exact(&format!("{case}: VINF"), g, w);
+        }
+        let flow = Flow {
+            vinf: v3(st.vinf),
+            wrot: v3(st.wrot),
+        };
+        let (file, m) = load(case);
+        let beta = prandtl_glauert(file.header.mach).unwrap();
+        let planes = image_planes(&file.header);
+        let aic = normalwash_aic(&m, beta, &planes, &core_size(&file.header));
+        let r = file.header.xyz_ref;
+        let srcore = source_core(&file.header);
+        let wc = body_velocities(&m, beta, &planes, srcore, v3(r)).at_control;
+        let bodies = (d.nbody > 0).then_some(wc.as_slice());
+        let g0 = unit_solutions(&m, &aic, r, bodies).unwrap();
+        let gd = control_unit_solutions(&m, &aic, r, bodies).unwrap();
+        let c = gamsum(&g0, &gd, &[], &d.delcon, &[], &flow);
+        close(
+            &format!("{case}: GAM"),
+            &c.gam,
+            d.gam_state.iter().map(|g| g.0),
+        );
+        for u in 0..UNITS {
+            close(
+                &format!("{case}: GAM_U({u})"),
+                &c.gam_u[u],
+                d.gam_state.iter().map(|g| g.1[u]),
+            );
+        }
+        assert_eq!(c.gam_d.len(), d.ncontrol);
+        for (n, (ours, avl)) in c.gam_d.iter().zip(&d.gam_d_state).enumerate() {
+            close(
+                &format!("{case}: GAM_D({})", n + 1),
+                ours,
+                avl.iter().copied(),
+            );
+        }
+
+        // GAMSUM alone, from AVL's own unit solutions: bit for bit.
+        let avl_g0: [Vec<f64>; UNITS] =
+            std::array::from_fn(|u| d.gam.iter().map(|g| g[u]).collect());
+        let avl_gd: Vec<[Vec<f64>; UNITS]> = d
+            .gam_d
+            .iter()
+            .map(|n| std::array::from_fn(|u| n.iter().map(|g| g[u]).collect()))
+            .collect();
+        let a = gamsum(&avl_g0, &avl_gd, &[], &d.delcon, &[], &flow);
+        for (i, (g, w)) in a.gam.iter().zip(&d.gam_state).enumerate() {
+            exact(&format!("{case}: GAM({})", i + 1), *g, w.0);
+            for u in 0..UNITS {
+                exact(
+                    &format!("{case}: GAM_U({},{u})", i + 1),
+                    a.gam_u[u][i],
+                    w.1[u],
+                );
+            }
+        }
+        for (n, (ours, avl)) in a.gam_d.iter().zip(&d.gam_d_state).enumerate() {
+            for (i, (g, w)) in ours.iter().zip(avl).enumerate() {
+                exact(&format!("{case}: GAM_D({},{})", i + 1, n + 1), *g, *w);
+            }
+        }
+
+        // Body strengths on every node slot (stray slots stay zero).
+        let lines = body_lines(&m, beta, v3(r), planes.iysym);
+        let s = body_strengths(&lines, &flow);
+        let mut slots = vec![None; m.body_nodes.len()];
+        for (b, seg) in m.bodies.iter().zip(&s) {
+            for (l, x) in seg.iter().enumerate() {
+                slots[b.first_node + l] = Some(*x);
+            }
+        }
+        assert_eq!(slots.len(), d.src.len(), "{case}: NLNODE");
+        for (l, (got, (src, dbl))) in slots.iter().zip(&d.src).enumerate() {
+            let x = got.unwrap_or_default();
+            exact(&format!("{case}: SRC({})", l + 1), x.source, *src);
+            for (k, (g, w)) in x.doublet.iter().zip(dbl).enumerate() {
+                exact(&format!("{case}: DBL({k},{})", l + 1), *g, *w);
+            }
+            src_slots += 1;
+        }
+    }
+    // bd's 12 node slots.
+    assert_eq!(src_slots, 12);
+}

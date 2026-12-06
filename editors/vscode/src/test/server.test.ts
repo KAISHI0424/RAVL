@@ -8,6 +8,17 @@ import * as vscode from "vscode";
 import type { RavlApi } from "../extension";
 import { EXE, findServer } from "../server";
 
+/** Paths compare equal; on Windows the drive letter's case may differ
+ *  (VS Code gives `d:` in one place and `D:` in another). */
+function samePath(a: string | undefined, b: string): boolean {
+  if (a === undefined) {
+    return false;
+  }
+  return process.platform === "win32"
+    ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase()
+    : path.resolve(a) === path.resolve(b);
+}
+
 suite("server", () => {
   test("the bundled server is found first and is the one running", async () => {
     const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
@@ -20,7 +31,7 @@ suite("server", () => {
     }
     assert.ok(fs.existsSync(bundled), `${bundled} missing`);
     assert.strictEqual(findServer(ext.extensionPath), bundled);
-    assert.strictEqual(api.serverPath, bundled);
+    assert.ok(samePath(api.serverPath, bundled), `${api.serverPath} is not ${bundled}`);
     assert.ok(api.client?.isRunning());
   });
 

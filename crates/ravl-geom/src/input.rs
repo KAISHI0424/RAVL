@@ -288,11 +288,13 @@ fn stations(kind: ShapeKind) -> usize {
 /// surface is built ([`NSMAX`]).
 pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, LexError> {
     let mut strips = StripCount::default();
+    let mut variables = Variables::default();
     let mut file = parse_avl_bytes_with(
         bytes,
         dir,
         |s| {
             check_surface_spanwise(s)?;
+            variables.add(s)?;
             strips.add(s)
         },
         check_shape,
@@ -316,6 +318,111 @@ pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, Le
         file.warnings.insert(at, w);
     }
     Ok(file)
+}
+
+/// Most control variables AVL's arrays hold (`NDMAX` in `ADIMEN.INC`).
+pub const NDMAX: usize = 30;
+
+/// Most design variables AVL's arrays hold (`NGMAX` in `ADIMEN.INC`).
+pub const NGMAX: usize = 20;
+
+/// AVL's `MAKESURF` message when the file has declared `n` control
+/// variables, more than [`NDMAX`], as AVL prints it.
+pub fn too_many_controls_message(n: usize) -> String {
+    format!("*** Too many control variables.  Increase NDMAX to{n:>12}")
+}
+
+/// AVL's `MAKESURF` message when the file has declared `n` design
+/// variables, more than [`NGMAX`], as AVL prints it.
+pub fn too_many_designs_message(n: usize) -> String {
+    format!("*** Too many design variables.  Increase NGMAX to{n:>12}")
+}
+
+/// AVL's control and design variable counts (`NCONTROL`, `NDESIGN`) as
+/// INPUT declares them in file order, and MAKESURF's stop when either is
+/// over its limit as it builds a surface (control variables first).
+///
+/// INPUT keeps the names in slots capped at the limit (`ICONTROL =
+/// MIN(NCONTROL, NDMAX)`): once over it, each new name overwrites the last
+/// slot, so the name that slot held before is no longer found and counts
+/// again. A slot past the limit is never matched here.
+#[derive(Debug, Default)]
+struct Variables {
+    controls: Vec<String>,
+    n_controls: usize,
+    designs: Vec<String>,
+    n_designs: usize,
+}
+
+impl Variables {
+    // Ported from AVL 3.52 amake.f: MAKESURF (IF(NCONTROL.GT.NDMAX) ... STOP, IF(NDESIGN.GT.NGMAX) ... STOP)
+    fn add(&mut self, s: &Surface) -> Result<(), LexError> {
+        for c in s.sections.iter().flat_map(|c| &c.controls) {
+            // A name filling DNAME's 16 characters never matches (see
+            // `AvlFile::control_names`).
+            let same =
+                |k: &String| k.chars().count() < ravl_io::avl::VARIABLE_NAME_LENGTH && *k == c.name;
+            Self::declare(
+                &mut self.controls,
+                &mut self.n_controls,
+                NDMAX,
+                &c.name,
+                same,
+            );
+        }
+        for d in s.sections.iter().flat_map(|c| &c.designs) {
+            // A new name matches a known one's first characters (see
+            // `AvlFile::design_names`).
+            let n = d.name.len();
+            let same = |k: &String| k.get(..n).map_or(*k == d.name, |p| p == d.name);
+            Self::declare(&mut self.designs, &mut self.n_designs, NGMAX, &d.name, same);
+        }
+        let over = if self.n_controls > NDMAX {
+            Some(("control", NDMAX, too_many_controls_message(self.n_controls)))
+        } else if self.n_designs > NGMAX {
+            Some(("design", NGMAX, too_many_designs_message(self.n_designs)))
+        } else {
+            None
+        };
+        match over {
+            Some((what, limit, message)) => Err(LexError {
+                line: s.line,
+                column: 1,
+                message: format!(
+                    "surface '{}': the file has declared {} {what} variables by here, over \
+                     AVL's limit of {limit}; AVL 3.52 prints \"{message}\" and stops",
+                    s.name,
+                    if what == "control" {
+                        self.n_controls
+                    } else {
+                        self.n_designs
+                    },
+                ),
+            }),
+            None => Ok(()),
+        }
+    }
+
+    // Ported from AVL 3.52 ainput.f: INPUT (CONTROL and DESIGN name lookup, slot MIN(N, NDMAX/NGMAX))
+    fn declare(
+        slots: &mut Vec<String>,
+        n: &mut usize,
+        limit: usize,
+        name: &str,
+        same: impl Fn(&String) -> bool,
+    ) {
+        // DO N = 1, NCONTROL: slots past the limit are outside the array.
+        if slots.iter().take(*n).any(same) {
+            return;
+        }
+        *n += 1;
+        let slot = (*n).min(limit);
+        if slot > slots.len() {
+            slots.push(name.to_string());
+        } else {
+            slots[slot - 1] = name.to_string();
+        }
+    }
 }
 
 /// Most strips AVL's arrays hold (`NSMAX` in `ADIMEN.INC`).

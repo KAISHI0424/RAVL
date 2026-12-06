@@ -113,10 +113,9 @@ fn latin1_mass_reads_like_its_ascii_twin() {
 #[test]
 fn latin1_mass_text_reads_like_its_utf8_copy() {
     for n in 0..=200usize {
-        // Labels and units of every Latin-1 character from 0xA1 up, of
-        // growing length, past the 128-column row limit. (NBSP, 0xA0, is
-        // trimmed from a label's ends today; T229 makes it AVL's rule.)
-        let label: String = (0..n).map(|k| char::from(0xa1 + (k % 95) as u8)).collect();
+        // Labels and units of every Latin-1 character from 0xA0 (NBSP) up,
+        // of growing length, past the 128-column row limit.
+        let label: String = (0..n).map(|k| char::from(0xa0 + (k % 96) as u8)).collect();
         let unit: String = (0..(n % 20)).map(|k| char::from(0xc0 + k as u8)).collect();
         let text = format!(
             "# {label}\nLunit = 0.5 m{unit}\nMunit = 2 kg\n 1 2 3 4 5 6 7 ! {label}\n 2 0 0 0 ! x\n"

@@ -274,3 +274,63 @@ pub fn image_strips(strips: &[Strip], y_dup: f64) -> Vec<Strip> {
         })
         .collect()
 }
+
+/// One chordwise vortex element of a strip, as `MAKESURF` places it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Vortex {
+    /// The bound leg's end on the strip's first edge (`RV1`).
+    pub rv1: Vec3,
+    /// The bound leg's end on the strip's second edge (`RV2`).
+    pub rv2: Vec3,
+    /// The bound leg's middle, on the strip's control-point line (`RV`).
+    pub rv: Vec3,
+    /// The control point (`RC`), placed by the strip's lift-slope factor.
+    pub rc: Vec3,
+    /// The source point (`RS`).
+    pub rs: Vec3,
+    /// The element's chordwise length (`DXV`).
+    pub dxv: f64,
+    /// The strip's chord at its control point (`CHORDV`).
+    pub chordv: f64,
+}
+
+/// The vortices of `strip`: `n_chord` elements (AVL's `NVC`: `Nchordwise`
+/// cut to 0..=[`ravl_io::avl::CHORD_VORTEX_LIMIT`]) spaced by
+/// [`crate::spacing::cspacer`] with the surface's `Cspace` and the strip's
+/// lift-slope factor `claf` ([`StripPolar::claf`]).
+// Ported from AVL 3.52 amake.f: MAKESURF (lines 491-534: CSPACER, RV1, RV2, RV, RC, RS, DXV, CHORDV)
+pub fn strip_vortices(strip: &Strip, n_chord: i32, c_space: f64, claf: f64) -> Vec<Vortex> {
+    let nvc = n_chord.clamp(0, ravl_io::avl::CHORD_VORTEX_LIMIT) as usize;
+    if nvc == 0 {
+        return Vec::new();
+    }
+    let sp = crate::spacing::cspacer(nvc, c_space, claf);
+    let chordc = strip.chord;
+    let at = |p: Vec3, dx: f64| Vec3::new(p.x + dx, p.y, p.z);
+    (0..nvc)
+        .map(|i| Vortex {
+            rv1: at(strip.le1, sp.vortex[i] * strip.chord1),
+            rv2: at(strip.le2, sp.vortex[i] * strip.chord2),
+            rv: at(strip.le, sp.vortex[i] * chordc),
+            rc: at(strip.le, sp.control[i] * chordc),
+            rs: at(strip.le, sp.source[i] * chordc),
+            dxv: (sp.edges[i + 1] - sp.edges[i]) * chordc,
+            chordv: chordc,
+        })
+        .collect()
+}
+
+/// [`strip_vortices`] for every strip of `surface` (not its `YDUPLICATE`
+/// image), one list per strip in the order of [`surface_strips`].
+///
+/// # Errors
+/// AVL's stop on the spanwise spacing ([`surface_span_nodes`]).
+pub fn surface_vortices(surface: &Surface) -> Result<Vec<Vec<Vortex>>, SpanSpacingStop> {
+    let strips = surface_strips(surface)?;
+    let polars = surface_strip_polars(surface)?;
+    Ok(strips
+        .iter()
+        .zip(&polars)
+        .map(|(s, p)| strip_vortices(s, surface.n_chord, surface.c_space, p.claf))
+        .collect())
+}

@@ -575,3 +575,22 @@ pub fn data_fields<'a>(data: Data, fs: Vec<Field<'a>>) -> Vec<Field<'a>> {
         .take(data.columns().len())
         .collect()
 }
+
+/// The lines of `text` as LSP splits them (`\n`, `\r\n` or `\r`).
+pub fn lsp_lines(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    loop {
+        match rest.find(['\n', '\r']) {
+            Some(i) => {
+                out.push(&rest[..i]);
+                let skip = if rest[i..].starts_with("\r\n") { 2 } else { 1 };
+                rest = &rest[i + skip..];
+            }
+            None => {
+                out.push(rest);
+                return out;
+            }
+        }
+    }
+}

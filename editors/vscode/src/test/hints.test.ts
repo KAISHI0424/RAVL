@@ -1,0 +1,60 @@
+// T508: column hints (inlay hints) from ravl-lsp in a real VS Code.
+
+import * as assert from "assert";
+import * as path from "path";
+import * as vscode from "vscode";
+import type { RavlApi } from "../extension";
+
+function label(h: vscode.InlayHint): string {
+  return typeof h.label === "string" ? h.label : h.label.map((p) => p.value).join("");
+}
+
+suite("column hints", () => {
+  teardown(async () => {
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+  });
+
+  test("vanilla.avl: header and SECTION numbers are named", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "vanilla.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const range = new vscode.Range(0, 0, 26, 0);
+    const end = Date.now() + 20000;
+    let got: string[] = [];
+    for (;;) {
+      const hs = await vscode.commands.executeCommand<vscode.InlayHint[]>(
+        "vscode.executeInlayHintProvider",
+        uri,
+        range,
+      );
+      got = (hs ?? []).map((h) => `${h.position.line}:${h.position.character} ${label(h)}`);
+      if (got.length > 0 || Date.now() > end) {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.deepStrictEqual(got, [
+      "2:1 Mach:",
+      "4:1 iYsym:",
+      "4:9 iZsym:",
+      "4:17 Zsym:",
+      "6:1 Sref:",
+      "6:9 Cref:",
+      "6:17 Bref:",
+      "8:0 Xref:",
+      "8:9 Yref:",
+      "8:17 Zref:",
+      "15:0 Nchord:",
+      "15:13 Cspace:",
+      "15:23 Nspan:",
+      "15:34 Sspace:",
+      "18:0 Ydupl:",
+      "21:0 dAinc:",
+    ]);
+  });
+});

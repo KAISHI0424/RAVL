@@ -320,6 +320,44 @@ pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, Le
     Ok(file)
 }
 
+/// Each `CONTROL` line's control-variable number (from 0), per surface,
+/// section and line, as AVL's INPUT assigns them (`ICONTD`): a name already
+/// declared gets its number, a new one the next (capped at the last of
+/// [`NDMAX`] slots, as AVL's `MIN(NCONTROL, NDMAX)`). A name that fills
+/// AVL's 16 characters never matches (see
+/// [`ravl_io::avl::AvlFile::control_names`]).
+// Ported from AVL 3.52 ainput.f: INPUT (CONTROL name lookup: ICONTD)
+pub fn control_numbers(file: &ravl_io::avl::AvlFile) -> Vec<Vec<Vec<usize>>> {
+    let mut names: Vec<&str> = Vec::new();
+    let mut n_controls = 0usize;
+    let mut out = Vec::new();
+    for s in &file.surfaces {
+        let mut secs = Vec::new();
+        for sec in &s.sections {
+            let mut nums = Vec::new();
+            for c in &sec.controls {
+                let known = names.iter().take(n_controls).position(|k| {
+                    k.chars().count() < ravl_io::avl::VARIABLE_NAME_LENGTH && *k == c.name
+                });
+                let n = known.unwrap_or_else(|| {
+                    n_controls += 1;
+                    let slot = n_controls.min(NDMAX);
+                    if slot > names.len() {
+                        names.push(&c.name);
+                    } else {
+                        names[slot - 1] = &c.name;
+                    }
+                    slot - 1
+                });
+                nums.push(n);
+            }
+            secs.push(nums);
+        }
+        out.push(secs);
+    }
+    out
+}
+
 /// Most control variables AVL's arrays hold (`NDMAX` in `ADIMEN.INC`).
 pub const NDMAX: usize = 30;
 

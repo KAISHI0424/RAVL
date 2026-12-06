@@ -380,3 +380,177 @@ pub fn surface_camber_slopes(
     }
     Ok(out)
 }
+
+/// One control variable's data on one strip, as `MAKESURF` sets it. All
+/// zero where the variable has no `CONTROL` line on both ends of the strip's
+/// section interval.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StripControl {
+    /// Deflection gain, blended between the interval's two lines (`GAINDA`).
+    pub gain: f64,
+    /// Chordwise start of the moving part, from the strip's leading edge
+    /// (`XLED`): the hinge for a trailing-edge control, 0 for a leading-edge
+    /// one.
+    pub x_le: f64,
+    /// Chordwise end of the moving part (`XTED`): the strip's chord for a
+    /// trailing-edge control, the hinge for a leading-edge one.
+    pub x_te: f64,
+    /// Unit hinge axis (`VHINGE`): the left line's vector times the surface's
+    /// `SCALE`, or along the hinge line when that vector is zero.
+    pub hinge: Vec3,
+    /// A point on the hinge axis (`PHINGE`): the strip's leading edge moved
+    /// aft by the hinge distance.
+    pub hinge_point: Vec3,
+    /// The left line's `SgnDup` (`VREFL`).
+    pub reflect: f64,
+}
+
+impl StripControl {
+    /// No control effect on this strip.
+    pub const NONE: StripControl = StripControl {
+        gain: 0.0,
+        x_le: 0.0,
+        x_te: 0.0,
+        hinge: Vec3::ZERO,
+        hinge_point: Vec3::ZERO,
+        reflect: 0.0,
+    };
+}
+
+/// The control data of one strip: one [`StripControl`] per control variable,
+/// and per vortex the deflection factor of each variable (`DCONTROL`: the
+/// gain times the fraction of the element on the moving part).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StripControls {
+    /// Per control variable, in AVL's numbering.
+    pub controls: Vec<StripControl>,
+    /// Per vortex of the strip, then per control variable.
+    pub deflection: Vec<Vec<f64>>,
+}
+
+/// The control data of every strip of `surface`, in the order of
+/// [`surface_strips`]. `numbers` gives, per section, each `CONTROL` line's
+/// control-variable number (AVL's `ICONTD`, from
+/// [`crate::input::control_numbers`]); `n_controls` is the file's number of
+/// control variables.
+///
+/// As in AVL, a variable acts on an interval only when both of its sections
+/// have a line for it, and the last such line of a section counts. AVL keeps
+/// at most 20 lines per section (`ICONX`); files with more are T255's.
+///
+/// # Errors
+/// AVL's stop on the spanwise spacing ([`surface_span_nodes`]).
+///
+/// # Panics
+/// If `numbers` has fewer entries than the surface has sections, or a
+/// section's entry fewer than its `CONTROL` lines.
+// Ported from AVL 3.52 amake.f: MAKESURF (lines 300-310 and 393-461: ISCONL, ISCONR, GAINDA, XLED, XTED, VHINGE, VREFL, PHINGE; lines 541-550: DCONTROL)
+pub fn surface_controls(
+    surface: &Surface,
+    numbers: &[Vec<usize>],
+    n_controls: usize,
+) -> Result<Vec<StripControls>, SpanSpacingStop> {
+    let nodes = surface_span_nodes(surface)?;
+    let p = Placement::of_surface(surface);
+    let secs = SectionInput::of_surface(surface);
+    let claf: Vec<f64> = surface.sections.iter().map(Section::claf_used).collect();
+    let zero = [0.0; 6];
+    let nvc = surface.n_chord.clamp(0, ravl_io::avl::CHORD_VORTEX_LIMIT) as usize;
+    // ISCONL/ISCONR: the last line of a section for control variable n.
+    let line_of = |isec: usize, n: usize| {
+        let lines = &surface.sections[isec].controls;
+        (0..lines.len())
+            .rev()
+            .find(|&k| numbers[isec][k] == n)
+            .map(|k| &lines[k])
+    };
+    let mut out = Vec::new();
+    for (isec, w) in secs.windows(2).enumerate() {
+        let iv = place_interval(&p, &w[0], &w[1]);
+        let (chordl, chordr) = (iv.left.chord, iv.right.chord);
+        for st in interval_strips(&iv, &nodes, isec) {
+            let fc = st.frac;
+            let controls: Vec<StripControl> = (0..n_controls)
+                .map(|n| {
+                    let (Some(l), Some(r)) = (line_of(isec, n), line_of(isec + 1, n)) else {
+                        return StripControl::NONE;
+                    };
+                    let gain = l.gain * (1.0 - fc) + r.gain * fc;
+                    let xhd = chordl * l.x_hinge * (1.0 - fc) + chordr * r.x_hinge * fc;
+                    let (x_le, x_te) = if xhd >= 0.0 {
+                        (xhd, st.chord)
+                    } else {
+                        (0.0, -xhd)
+                    };
+                    let s = p.scale;
+                    let mut vh = [
+                        l.hinge_axis[0] * s[0],
+                        l.hinge_axis[1] * s[1],
+                        l.hinge_axis[2] * s[2],
+                    ];
+                    let sq = |v: [f64; 3]| v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+                    let mut vsq = sq(vh);
+                    if vsq == 0.0 {
+                        // Default: along the hinge line. AVL adds the scaled
+                        // chords' hinge distances to the leading edges as
+                        // written, then scales the sum.
+                        let (a, b) = (w[0].le, w[1].le);
+                        vh = [
+                            (b[0] + (chordr * r.x_hinge).abs() - a[0] - (chordl * l.x_hinge).abs())
+                                * s[0],
+                            (b[1] - a[1]) * s[1],
+                            (b[2] - a[2]) * s[2],
+                        ];
+                        vsq = sq(vh);
+                    }
+                    let vmod = vsq.sqrt();
+                    let hinge = Vec3::new(vh[0] / vmod, vh[1] / vmod, vh[2] / vmod);
+                    let hx = if xhd >= 0.0 {
+                        st.le.x + xhd
+                    } else {
+                        st.le.x - xhd
+                    };
+                    StripControl {
+                        gain,
+                        x_le,
+                        x_te,
+                        hinge,
+                        hinge_point: Vec3::new(hx, st.le.y, st.le.z),
+                        reflect: l.sgn_dup,
+                    }
+                })
+                .collect();
+            let deflection = if nvc == 0 {
+                Vec::new()
+            } else {
+                let clafc =
+                    strip_polar(&iv, &st, (claf[isec], claf[isec + 1]), (&zero, &zero)).claf;
+                let sp = crate::spacing::cspacer(nvc, surface.c_space, clafc);
+                let chordc = st.chord;
+                (0..nvc)
+                    .map(|i| {
+                        let dxoc = sp.edges[i + 1] - sp.edges[i];
+                        controls
+                            .iter()
+                            .map(|c| {
+                                // MIN(1, MAX(0, f)). A NaN fraction (a zero
+                                // chord) gives 0, as the reference AVL build
+                                // does here (scenario c18).
+                                let frac = |x: f64| {
+                                    let f = (x / chordc - sp.edges[i]) / dxoc;
+                                    if f.is_nan() { 0.0 } else { f.clamp(0.0, 1.0) }
+                                };
+                                c.gain * (frac(c.x_te) - frac(c.x_le))
+                            })
+                            .collect()
+                    })
+                    .collect()
+            };
+            out.push(StripControls {
+                controls,
+                deflection,
+            });
+        }
+    }
+    Ok(out)
+}

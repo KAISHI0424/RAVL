@@ -1,0 +1,12 @@
+s08
+0.0
+0 0 0.0
+1.0 1.0 1.0
+0.0 0.0 0.0
+BODY
+Fuse
+10 1.0
+BFILE
+line3.dat
+BFILE
+pod.dat

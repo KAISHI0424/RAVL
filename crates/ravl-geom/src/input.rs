@@ -1,12 +1,14 @@
 //! Geometry from a loaded `.avl` file (`ravl_io::avl::AvlFile`), as AVL's
 //! `INPUT` builds it when it reads the file.
 
-use ravl_io::avl::{AvlFile, BodyShape, Surface};
+use ravl_io::Warning;
+use ravl_io::avl::{AvlFile, BodyShape, ShapeKind, ShapePoints, Surface, parse_avl_bytes_with};
 use ravl_io::lexer::LexError;
 
 use crate::Vec3;
-use crate::airfoil::{Camber, body_thread_line};
+use crate::airfoil::{AIRFOIL_STATIONS, BODY_STATIONS, Camber, body_thread_line, getcam};
 use crate::body::{BodyLayout, BodySpec, build_bodies};
+use crate::interp::akima_hangs;
 use crate::span::{SpanSpacingStop, section_arc_lengths, span_nodes_uniform};
 use crate::spline::SplineError;
 
@@ -177,4 +179,108 @@ impl From<SpanwiseError> for LexError {
 /// [`check_surface_spanwise`] reports them in AVL's order.
 pub fn check_spanwise(file: &AvlFile) -> Result<(), SpanwiseError> {
     file.surfaces.iter().try_for_each(check_surface_spanwise)
+}
+
+/// AVL's `LEFIND` message, printed when it can't find a shape's leading edge.
+pub const LEFIND_MESSAGE: &str = "** LEFIND: Leading edge not found.  Continuing...";
+
+/// AVL's `SINVRT` message, printed for each camber-line station it can't
+/// place on the outline.
+pub const SINVRT_MESSAGE: &str = "SINVRT: spline inversion failed.  Continuing...";
+
+/// Check a shape as AVL's `INPUT` samples it when its line comes: `GETCAM`
+/// (normalized for an airfoil, not for a body), then for an airfoil the
+/// `AKIMA` interpolation of its camber line at the section's stations.
+///
+/// Returns AVL's messages as warnings on the shape's line: one for a
+/// `LEFIND` failure (AVL then uses its first guess: the point before x
+/// first increases, or the last point) and one giving how many times `SINVRT` failed. It is
+/// an error where AVL stops (`SEGSPL`: the first or last point repeated)
+/// or hangs (an airfoil whose camber line is NaN where `AKIMA` searches it;
+/// see [`crate::interp::akima_hangs`]).
+// Ported from AVL 3.52 ainput.f: INPUT (GETCAM and AKIMA at AFILE, AIRFOIL and BFILE)
+pub fn check_shape(shape: &ShapePoints<'_>) -> Result<Vec<Warning>, LexError> {
+    let (what, airfoil) = match shape.kind {
+        ShapeKind::Airfoil => ("airfoil", true),
+        ShapeKind::Body => ("body shape", false),
+    };
+    let x: Vec<f64> = shape.points.iter().map(|p| p[0]).collect();
+    let y: Vec<f64> = shape.points.iter().map(|p| p[1]).collect();
+    let stop = |message: String| LexError {
+        line: shape.line,
+        column: 1,
+        message,
+    };
+    let c = getcam(&x, &y, stations(shape.kind), airfoil).map_err(|e| {
+        stop(match e {
+            SplineError::FirstPointDuplicated | SplineError::LastPointDuplicated => {
+                let avl = if e == SplineError::FirstPointDuplicated {
+                    "SEGSPL:  First input point duplicated"
+                } else {
+                    "SEGSPL:  Last  input point duplicated"
+                };
+                format!("{what}: {e}; AVL 3.52 prints \"{avl}\" and stops")
+            }
+            _ => format!("{what}: {e}"),
+        })
+    })?;
+    if airfoil {
+        // INPUT: XASEC(I) = XIN(1) + XF*(XIN(NIN)-XIN(1)), then AKIMA(XIN, ...).
+        let [xfmin, xfmax] = shape.x_range_used();
+        let n = c.x.len();
+        let hangs = (0..n).any(|i| {
+            let xf = xfmin + (xfmax - xfmin) * (i as f64) / ((n - 1) as f64);
+            akima_hangs(&c.x, c.x[0] + xf * (c.x[n - 1] - c.x[0]))
+        });
+        if hangs {
+            return Err(stop(format!(
+                "{what}: its camber line is not a number where AVL interpolates it \
+                 (no usable leading edge); AVL 3.52 hangs on it (AKIMA loops for ever)"
+            )));
+        }
+    }
+    let mut warnings = Vec::new();
+    if !c.le_found {
+        warnings.push(Warning {
+            line: shape.line,
+            message: format!(
+                "{what}: AVL 3.52 prints \"{LEFIND_MESSAGE}\" and uses the end of the outline's first \
+                 stretch of falling x as the leading edge"
+            ),
+        });
+    }
+    if c.failed_inversions > 0 {
+        let n = c.failed_inversions;
+        warnings.push(Warning {
+            line: shape.line,
+            message: format!(
+                "{what}: AVL 3.52 prints \"{SINVRT_MESSAGE}\" {n} time{} while it samples the \
+                 camber line",
+                if n == 1 { "" } else { "s" }
+            ),
+        });
+    }
+    Ok(warnings)
+}
+
+/// The number of camber-line points AVL's `INPUT` asks `GETCAM` for.
+fn stations(kind: ShapeKind) -> usize {
+    match kind {
+        ShapeKind::Airfoil => AIRFOIL_STATIONS,
+        ShapeKind::Body => BODY_STATIONS,
+    }
+}
+
+/// Load a `.avl` file's bytes as AVL's `LOAD` does, with every check that
+/// needs the geometry: [`check_shape`] on each airfoil and body shape when
+/// its line comes, and [`check_surface_spanwise`] when each surface is
+/// built (see [`ravl_io::avl::parse_avl_bytes_with`]). Files are read
+/// relative to `dir`. This is what `ravl check` runs.
+pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, LexError> {
+    parse_avl_bytes_with(
+        bytes,
+        dir,
+        |s| check_surface_spanwise(s).map_err(Into::into),
+        check_shape,
+    )
 }

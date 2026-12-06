@@ -1,0 +1,164 @@
+{
+  "bodies": [],
+  "controls": [],
+  "designs": [
+    {
+      "name": "Des1",
+      "uses": [
+        {
+          "line": 22,
+          "section": 1,
+          "surface": "WING"
+        }
+      ]
+    },
+    {
+      "name": "Des2",
+      "uses": [
+        {
+          "line": 28,
+          "section": 2,
+          "surface": "WING"
+        }
+      ]
+    },
+    {
+      "name": "Des3",
+      "uses": [
+        {
+          "line": 34,
+          "section": 3,
+          "surface": "WING"
+        }
+      ]
+    },
+    {
+      "name": "Des4",
+      "uses": [
+        {
+          "line": 40,
+          "section": 4,
+          "surface": "WING"
+        }
+      ]
+    },
+    {
+      "name": "Des5",
+      "uses": [
+        {
+          "line": 46,
+          "section": 5,
+          "surface": "WING"
+        }
+      ]
+    }
+  ],
+  "error": null,
+  "header": {
+    "bref": 5.5,
+    "cdp": null,
+    "cref": 0.708,
+    "iysym": 1,
+    "izsym": 0,
+    "mach": 0.0,
+    "sref": 3.894,
+    "title": "SWEPT HERSEY BAR Wing with Design Variables",
+    "xyzRef": [
+      0.177,
+      0.0,
+      0.0
+    ],
+    "zsym": 0.0
+  },
+  "schema": 1,
+  "status": "loaded",
+  "summary": {
+    "bodies": 0,
+    "controls": 0,
+    "designs": 5,
+    "strips": 16,
+    "surfaces": 1,
+    "vortices": 128
+  },
+  "surfaces": [
+    {
+      "detail": "Nchord 8",
+      "endLine": 47,
+      "line": 14,
+      "name": "WING",
+      "sections": [
+        {
+          "controls": [],
+          "designs": [
+            {
+              "line": 22,
+              "name": "Des1"
+            }
+          ],
+          "detail": "y 0.000, chord 0.708",
+          "endLine": 23,
+          "index": 1,
+          "line": 19
+        },
+        {
+          "controls": [],
+          "designs": [
+            {
+              "line": 28,
+              "name": "Des2"
+            }
+          ],
+          "detail": "y 1.375, chord 0.708",
+          "endLine": 29,
+          "index": 2,
+          "line": 25
+        },
+        {
+          "controls": [],
+          "designs": [
+            {
+              "line": 34,
+              "name": "Des3"
+            }
+          ],
+          "detail": "y 2.20, chord 0.708",
+          "endLine": 35,
+          "index": 3,
+          "line": 31
+        },
+        {
+          "controls": [],
+          "designs": [
+            {
+              "line": 40,
+              "name": "Des4"
+            }
+          ],
+          "detail": "y 2.6125, chord 0.708",
+          "endLine": 41,
+          "index": 4,
+          "line": 37
+        },
+        {
+          "controls": [],
+          "designs": [
+            {
+              "line": 46,
+              "name": "Des5"
+            }
+          ],
+          "detail": "y 2.75, chord 0.708",
+          "endLine": 47,
+          "index": 5,
+          "line": 43
+        }
+      ]
+    }
+  ],
+  "title": {
+    "endLine": 12,
+    "line": 4,
+    "name": "SWEPT HERSEY BAR Wing with Design Variables"
+  },
+  "warnings": 0
+}

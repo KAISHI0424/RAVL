@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T076 LU wrapper on `faer` (S), T140 parallel `vvor` (S), T047 kernel benchmarks (S)
+1. T140 parallel `vvor` (S), T047 kernel benchmarks (S)
 2. T146 Mach scaling property (S), T145 README status table (S)
 3. T134 Exact `GETFLT` field counting (S)
 4. T034 NACA 4-digit generator (S), T067 geometry data types (S)

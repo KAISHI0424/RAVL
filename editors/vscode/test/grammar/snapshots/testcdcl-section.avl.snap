@@ -1,0 +1,95 @@
+>!************************************
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>!Sample "HERSEY BAR" wing AVL dataset
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>!SECTION parabolic drag polars specified
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>!************************************
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>SWEPT HERSEY BAR WING WITH CDCL drag for sections
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ entity.name.type.title.avl
+>!Mach
+#^^^^^ comment.line.avl
+> 0.0    
+# ^^^ constant.numeric.avl
+>!IYsym   IZsym   Zsym
+#^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+> 1       0       0.0
+# ^ constant.numeric.avl
+#         ^ constant.numeric.avl
+#                 ^^^ constant.numeric.avl
+>!Sref    Cref    Bref
+#^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>3.894    0.708   5.5
+#^^^^^ constant.numeric.avl
+#         ^^^^^ constant.numeric.avl
+#                 ^^^ constant.numeric.avl
+>!Xref    Yref    Zref
+#^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>0.177    0.0     0.0
+#^^^^^ constant.numeric.avl
+#         ^^^ constant.numeric.avl
+#                 ^^^ constant.numeric.avl
+>!
+#^ comment.line.avl
+>SURFACE 
+#^^^^^^^ keyword.control.block.avl
+>WING 
+#^^^^ entity.name.section.avl
+>!Nchordwise  Space
+#^^^^^^^^^^^^^^^^^^ comment.line.avl
+> 8           1.0
+# ^ constant.numeric.avl
+#             ^^^ constant.numeric.avl
+>!
+#^ comment.line.avl
+>SECTION
+#^^^^^^^ keyword.other.avl
+>!Xle    Yle    Zle     Chord   Ainc  Nspanwise  Space
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>0.000   0.000  0.000   0.708    0.    10         1.0
+#^^^^^ constant.numeric.avl
+#        ^^^^^ constant.numeric.avl
+#               ^^^^^ constant.numeric.avl
+#                       ^^^^^ constant.numeric.avl
+#                                ^^ constant.numeric.avl
+#                                      ^^ constant.numeric.avl
+#                                                 ^^^ constant.numeric.avl
+>CDCL
+#^^^^ keyword.other.avl
+>!CL1   CD1   CL2   CD2    CL3  CD3
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>-0.5   0.05  0.3   0.008  1.5  0.05
+#^^^^ constant.numeric.avl
+#       ^^^^ constant.numeric.avl
+#             ^^^ constant.numeric.avl
+#                   ^^^^^ constant.numeric.avl
+#                          ^^^ constant.numeric.avl
+#                               ^^^^ constant.numeric.avl
+>SECTION
+#^^^^^^^ keyword.other.avl
+>!Xle    Yle    Zle     Chord   Ainc  Nspanwise  Space
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>1.000   2.75   0.000   0.708    0.     0         0.0
+#^^^^^ constant.numeric.avl
+#        ^^^^ constant.numeric.avl
+#               ^^^^^ constant.numeric.avl
+#                       ^^^^^ constant.numeric.avl
+#                                ^^ constant.numeric.avl
+#                                       ^ constant.numeric.avl
+#                                                 ^^^ constant.numeric.avl
+>CDCL
+#^^^^ keyword.other.avl
+>!CL1   CD1   CL2   CD2    CL3  CD3
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>-0.4   0.06  0.3   0.010  1.2  0.06
+#^^^^ constant.numeric.avl
+#       ^^^^ constant.numeric.avl
+#             ^^^ constant.numeric.avl
+#                   ^^^^^ constant.numeric.avl
+#                          ^^^ constant.numeric.avl
+#                               ^^^^ constant.numeric.avl
+>
+>
+>
+>

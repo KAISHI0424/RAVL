@@ -10,7 +10,7 @@ standard error, and the exit code is the same as without `--json`.
 The file loads (exit code 0):
 
 ```json
-{"bodies":0,"file":"vanilla.avl","latin1":false,"status":"loaded","surfaces":5,"warnings":[]}
+{"bodies":0,"file":"vanilla.avl","latin1":false,"status":"loaded","summary":{"bodies":0,"controls":4,"designs":0,"iysym":0,"izsym":0,"mach":0.0,"strips":41,"surfaces":5,"vortices":294,"ysym":0.0,"zsym":0.0},"surfaces":5,"warnings":[]}
 ```
 
 | Key | Type | Meaning |
@@ -21,6 +21,22 @@ The file loads (exit code 0):
 | `warnings` | array | One `{"line": n, "message": text}` per warning, in the order AVL meets them (the text output's `file:n: warning: text` lines) |
 | `surfaces` | number | Surfaces AVL builds, `YDUPLICATE` images included |
 | `bodies` | number | Bodies AVL builds, `YDUPLICATE` images included |
+| `summary` | object | AVL's own summary after `LOAD` (the text output's ` Mach =` ... lines; T271), below |
+
+`summary` holds the numbers AVL prints, under AVL's names:
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `mach` | number or `null` | `MACH` from the file header (`null` when it is not a finite number) |
+| `bodies`, `surfaces` | number | `NBODY`, `NSURF`: images included (equal to the top-level counts) |
+| `strips`, `vortices` | number | `NSTRIP`, `NVOR`: every surface's strips and vortices, images included. Exact even past 9999, where AVL prints `****` |
+| `controls`, `designs` | number | `NCONTROL`, `NDESIGN`: control and design variables |
+| `iysym` | -1, 0 or 1 | Y symmetry: 1 wall plane, -1 free surface, 0 none (the sign of the file's `iYsym`) |
+| `izsym` | -1, 0 or 1 | Z symmetry: 1 ground plane, -1 free surface, 0 none |
+| `ysym` | number | Always 0 in AVL 3.52 |
+| `zsym` | number or `null` | `Zsym` from the file header |
+
+Numbers are written so that reading them back gives the same 64-bit value.
 
 AVL refuses the file, or RAVL can't read it (exit code 1):
 
@@ -35,5 +51,5 @@ AVL refuses the file, or RAVL can't read it (exit code 1):
 | `error.line`, `error.column` | number or `null` | Where AVL stops (1-based); `null` when the file can't be read at all |
 | `error.message` | string | Why (the text output's `file:line:column: error: message`, or `can't read file: reason`) |
 
-AVL's own summary after `LOAD` (strips, vortices, control and design
-variables, symmetry planes) is added by T271.
+`ravl check --controls` (T273) has no JSON form yet: it can't be combined
+with `--json`.

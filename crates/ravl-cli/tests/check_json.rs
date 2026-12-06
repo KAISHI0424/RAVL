@@ -61,7 +61,9 @@ fn compare(dir: &Path, name: &str) -> bool {
             assert_eq!(plain.status.code(), Some(0), "{name}");
             assert_eq!(
                 keys,
-                ["bodies", "file", "latin1", "status", "surfaces", "warnings"],
+                [
+                    "bodies", "file", "latin1", "status", "summary", "surfaces", "warnings"
+                ],
                 "{name}"
             );
             let txt = text(&plain.stdout);
@@ -105,6 +107,10 @@ fn compare(dir: &Path, name: &str) -> bool {
                 count_before(last, &["warning", "warnings"]),
                 "{name}"
             );
+            WIDE.fetch_add(
+                summary_matches_text(name, &v["summary"], &txt),
+                std::sync::atomic::Ordering::Relaxed,
+            );
             true
         }
         "error" => {
@@ -125,6 +131,90 @@ fn compare(dir: &Path, name: &str) -> bool {
         }
         s => panic!("{name}: status {s}"),
     }
+}
+
+/// Counts AVL printed as `****` (over 9999), seen by `compare`.
+static WIDE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The JSON `summary` (T271) says what AVL's summary lines in the text
+/// output say (which `load_summary.rs` pins to the reference AVL): every
+/// count exactly, Mach and Zsym to the 4 decimals AVL prints, and the
+/// symmetry lines present exactly when `iysym`/`izsym` are nonzero.
+fn summary_matches_text(name: &str, s: &Value, txt: &str) -> usize {
+    let keys: Vec<&String> = s.as_object().unwrap().keys().collect();
+    assert_eq!(
+        keys,
+        [
+            "bodies", "controls", "designs", "iysym", "izsym", "mach", "strips", "surfaces",
+            "vortices", "ysym", "zsym"
+        ],
+        "{name}"
+    );
+    let line_with = |tail: &str| -> Option<&str> {
+        txt.lines()
+            .find(|l| !l.starts_with(&format!("{name}:")) && l.ends_with(tail))
+    };
+    // AVL's I4: '****' past 9999.
+    let count = |tail: &str| -> Option<u64> {
+        let t = line_with(tail)
+            .unwrap_or_else(|| panic!("{name}: no '{tail}' line"))
+            .trim_end_matches(tail)
+            .trim();
+        if t == "****" {
+            None
+        } else {
+            Some(t.parse().unwrap())
+        }
+    };
+    let mut wide = 0;
+    for (key, tail) in [
+        ("bodies", " Bodies"),
+        ("surfaces", " Solid surfaces"),
+        ("strips", " Strips"),
+        ("vortices", " Vortices"),
+        ("controls", " Control variables"),
+        ("designs", " Design parameters"),
+    ] {
+        match count(tail) {
+            Some(n) => assert_eq!(s[key].as_u64(), Some(n), "{name}: {key}"),
+            None => {
+                assert!(s[key].as_u64().unwrap() > 9999, "{name}: {key}");
+                wide += 1;
+            }
+        }
+    }
+    let f4 = |v: &Value, printed: &str| {
+        let x = v.as_f64().unwrap();
+        assert_eq!(
+            format!("{x:.4}"),
+            printed.trim(),
+            "{name}: {x} vs '{printed}'"
+        );
+    };
+    let mach = txt.lines().find_map(|l| l.strip_prefix(" Mach =")).unwrap();
+    f4(&s["mach"], mach);
+    let y = txt.lines().find(|l| l.starts_with(" Y Symmetry: "));
+    match s["iysym"].as_i64().unwrap() {
+        0 => assert!(y.is_none(), "{name}"),
+        1 => assert!(y.unwrap().contains("Wall plane"), "{name}"),
+        -1 => assert!(y.unwrap().contains("Free surface"), "{name}"),
+        k => panic!("{name}: iysym {k}"),
+    }
+    if let Some(y) = y {
+        f4(&s["ysym"], y.split_once('=').unwrap().1);
+    }
+    assert_eq!(s["ysym"].as_f64(), Some(0.0), "{name}");
+    let z = txt.lines().find(|l| l.starts_with(" Z Symmetry: "));
+    match s["izsym"].as_i64().unwrap() {
+        0 => assert!(z.is_none(), "{name}"),
+        1 => assert!(z.unwrap().contains("Ground plane"), "{name}"),
+        -1 => assert!(z.unwrap().contains("Free surface"), "{name}"),
+        k => panic!("{name}: izsym {k}"),
+    }
+    if let Some(z) = z {
+        f4(&s["zsym"], z.split_once('=').unwrap().1);
+    }
+    wide
 }
 
 #[test]
@@ -149,16 +239,70 @@ fn every_sample_and_scenario_file_matches_the_text_output() {
     // The 551 scenario files of `check.rs` and the 55 samples.
     assert_eq!(files.len(), 606);
     assert_eq!((loaded, refused), (353 + 55, 198));
+    // Summary counts past AVL's I4 field, checked as over 9999.
+    assert_eq!(WIDE.load(std::sync::atomic::Ordering::Relaxed), 2);
 }
 
 #[test]
 fn exact_json_on_samples_and_scenarios() {
+    // Three samples (controls, Mach, designs, both symmetry planes) and two
+    // scenario files (a free-surface Y plane, a Z free surface), whole.
     let runs = workspace_root().join("reference/avl-3.52/runs");
-    let out = run(&runs, &["check", "--json", "vanilla.avl"]);
+    let sym = workspace_root().join("tests/data/avl-quirks/symmetry");
+    let loaded = |file: &str, surfaces: u32, summary: &str| {
+        format!(
+            "{{\"bodies\":0,\"file\":\"{file}\",\"latin1\":false,\"status\":\"loaded\",\
+             \"summary\":{{\"bodies\":0,{summary}}},\"surfaces\":{surfaces},\"warnings\":[]}}\n"
+        )
+    };
+    for (dir, file, surfaces, summary) in [
+        (
+            &runs,
+            "vanilla.avl",
+            5,
+            "\"controls\":4,\"designs\":0,\"iysym\":0,\"izsym\":0,\"mach\":0.0,\"strips\":41,\
+             \"surfaces\":5,\"vortices\":294,\"ysym\":0.0,\"zsym\":0.0",
+        ),
+        (
+            &runs,
+            "b737.avl",
+            11,
+            "\"controls\":5,\"designs\":0,\"iysym\":0,\"izsym\":0,\"mach\":0.78,\"strips\":137,\
+             \"surfaces\":11,\"vortices\":1505,\"ysym\":0.0,\"zsym\":0.0",
+        ),
+        (
+            &runs,
+            "greff.avl",
+            1,
+            "\"controls\":3,\"designs\":0,\"iysym\":1,\"izsym\":1,\"mach\":0.0,\"strips\":96,\
+             \"surfaces\":1,\"vortices\":384,\"ysym\":0.0,\"zsym\":-0.05",
+        ),
+        (
+            &sym,
+            "s02_iysym_m5.avl",
+            1,
+            "\"controls\":0,\"designs\":0,\"iysym\":-1,\"izsym\":1,\"mach\":0.3,\"strips\":6,\
+             \"surfaces\":1,\"vortices\":24,\"ysym\":0.0,\"zsym\":-1.25",
+        ),
+        (
+            &sym,
+            "s01_iysym3.avl",
+            1,
+            "\"controls\":0,\"designs\":0,\"iysym\":1,\"izsym\":-1,\"mach\":0.3,\"strips\":6,\
+             \"surfaces\":1,\"vortices\":24,\"ysym\":0.0,\"zsym\":0.3",
+        ),
+    ] {
+        let out = run(dir, &["check", "--json", file]);
+        assert_eq!(text(&out.stdout), loaded(file, surfaces, summary), "{file}");
+    }
+    let out = run(&runs, &["check", "--json", "supra.avl"]);
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(
-        text(&out.stdout),
-        "{\"bodies\":0,\"file\":\"vanilla.avl\",\"latin1\":false,\"status\":\"loaded\",\
-         \"surfaces\":5,\"warnings\":[]}\n"
+        (
+            v["summary"]["designs"].as_u64(),
+            v["summary"]["bodies"].as_u64()
+        ),
+        (Some(1), Some(1))
     );
     let dir = workspace_root().join("tests/data/avl-quirks/utf8-names");
     let out = run(&dir, &["check", "--json", "l01_latin1.avl"]);

@@ -3,10 +3,12 @@
 //!
 //! It tracks open documents and publishes RAVL's error checks for `.avl`
 //! files (T503), their outline (T504) and the model tree for the extension
-//! (`ravl/model`, T505).
+//! (`ravl/model`, T505), and hover help on keywords and numbers (T507).
 
 pub mod diagnostics;
 pub mod document;
+pub mod hover;
+pub mod layout;
 pub mod model;
 pub mod outline;
 
@@ -35,6 +37,7 @@ pub fn capabilities() -> ServerCapabilities {
             },
         )),
         document_symbol_provider: Some(lsp_types::OneOf::Left(true)),
+        hover_provider: Some(lsp_types::HoverProviderCapability::Simple(true)),
         ..ServerCapabilities::default()
     }
 }
@@ -190,6 +193,23 @@ impl Server {
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, lsp_types::DocumentSymbolResponse::Nested(symbols));
+        }
+        if r.method == lsp_types::request::HoverRequest::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::HoverParams>(r.params) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad hover parameters".to_string(),
+                );
+            };
+            let tp = p.text_document_position_params;
+            let hover = match self.documents.get(&tp.text_document.uri) {
+                Some((doc, language)) if language == AVL_LANGUAGE => {
+                    hover::avl_hover(doc.text(), tp.position)
+                }
+                _ => None,
+            };
+            return Response::new_ok(r.id, hover);
         }
         if r.method == model::METHOD {
             let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(

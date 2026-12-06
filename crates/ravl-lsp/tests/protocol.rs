@@ -51,7 +51,8 @@ fn initialize_answers_exact_capabilities_and_shutdown_ends_cleanly() {
             "capabilities": {
                 "positionEncoding": "utf-16",
                 "textDocumentSync": {"openClose": true, "change": 2},
-                "documentSymbolProvider": true
+                "documentSymbolProvider": true,
+                "hoverProvider": true
             },
             "serverInfo": {"name": "ravl-lsp", "version": env!("CARGO_PKG_VERSION")}
         })
@@ -259,5 +260,69 @@ fn document_symbol_request_answers_the_outline() {
     assert_eq!(
         (e.code, e.message.as_str()),
         (-32602, "bad documentSymbol parameters")
+    );
+}
+
+#[test]
+fn hover_request_answers_keyword_and_column_help() {
+    let mut s = Server::new();
+    s.handle_notification(notify(
+        DidOpenTextDocument::METHOD,
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: uri(),
+                language_id: "avl".into(),
+                version: 1,
+                text: "Plane\n0.3\n0 0 0\n1 1 1\n0 0 0\nNOWAKE\n".into(),
+            },
+        },
+    ));
+    let ask = |s: &mut Server, id: i32, u: &str, line: u32, ch: u32| {
+        s.handle_request(Request::new(
+            RequestId::from(id),
+            "textDocument/hover".into(),
+            json!({"textDocument": {"uri": u}, "position": {"line": line, "character": ch}}),
+        ))
+    };
+    assert_eq!(
+        ask(&mut s, 1, "file:///runs/vanilla.avl", 1, 1)
+            .response_result
+            .unwrap(),
+        json!({
+            "contents": {"kind": "markdown", "value": "**Mach** - default freestream Mach number for the Prandtl-Glauert correction\n\nheader line 2: Mach, column 1"},
+            "range": {"start": {"line": 1, "character": 0}, "end": {"line": 1, "character": 3}}
+        })
+    );
+    assert_eq!(
+        ask(&mut s, 2, "file:///runs/vanilla.avl", 5, 0)
+            .response_result
+            .unwrap(),
+        json!({
+            "contents": {"kind": "markdown", "value": "**NOWAKE**\n\nThis surface sheds no wake: its strips get no Kutta condition, so it has near-zero net lift but still a moment."},
+            "range": {"start": {"line": 5, "character": 0}, "end": {"line": 5, "character": 6}}
+        })
+    );
+    // Blank space, a closed document and bad parameters.
+    assert_eq!(
+        ask(&mut s, 3, "file:///runs/vanilla.avl", 2, 1)
+            .response_result
+            .unwrap(),
+        json!(null)
+    );
+    assert_eq!(
+        ask(&mut s, 4, "file:///x.avl", 0, 0)
+            .response_result
+            .unwrap(),
+        json!(null)
+    );
+    let bad = s.handle_request(Request::new(
+        RequestId::from(5),
+        "textDocument/hover".into(),
+        json!({"nope": 1}),
+    ));
+    let e = bad.response_result.unwrap_err();
+    assert_eq!(
+        (e.code, e.message.as_str()),
+        (-32602, "bad hover parameters")
     );
 }

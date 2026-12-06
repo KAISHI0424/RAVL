@@ -1,6 +1,7 @@
 //! RAVL aerodynamics: vortex-lattice influence, solution and forces.
 
 pub mod aic;
+pub mod bdforc;
 pub mod body;
 pub mod body_setup;
 pub mod cdcl;
@@ -17,6 +18,7 @@ pub mod velsum;
 pub mod vortex;
 
 pub use aic::{Aic, core_size, image_planes, normalwash_aic, normalwash_aic_serial};
+pub use bdforc::{BodyForce, body_force, body_forces};
 pub use body::{
     BodyLine, SegmentStrength, SourceDoubletVelocity, UNIT_COMPONENTS, srdset, srdset_after,
     srdset_layout, srdvelc, vsrd, vsrd_par,

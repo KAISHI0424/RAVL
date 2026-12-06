@@ -348,3 +348,105 @@ fn induced_velocity_is_divergence_and_curl_free() {
     }
     eprintln!("K3 worst divergence or curl / scale: {worst:e}");
 }
+
+/// Check K4: exact symmetries of the horseshoe kernel, as property tests on
+/// random geometry, Mach number (Prandtl-Glauert β) and core size.
+mod symmetry {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// Round-off scale for `vorvelc` at β: the incompressible legs' summed
+    /// speed in Prandtl-Glauert coordinates (x / β), times 1/β for the x
+    /// velocity.
+    fn pg_scale(p: [f64; 3], a: [f64; 3], b: [f64; 3], beta: f64) -> f64 {
+        let t = |q: [f64; 3]| [q[0] / beta, q[1], q[2]];
+        scale(t(p), t(a), t(b)) / beta
+    }
+
+    fn arb_case() -> impl Strategy<Value = ([f64; 3], [f64; 3], [f64; 3], f64, f64)> {
+        (
+            prop::array::uniform3(-3.0f64..3.0),
+            prop::array::uniform3(-2.0f64..2.0),
+            prop::array::uniform3(-2.0f64..2.0),
+            0.3f64..=1.0,
+            prop_oneof![Just(0.0), 1e-3f64..0.3],
+        )
+            .prop_filter(
+                "point clear of the legs, legs not degenerate",
+                |(p, a, b, _, _)| {
+                    let len = norm([b[0] - a[0], b[1] - a[1], b[2] - a[2]]);
+                    len > 0.05
+                        && dist_segment(*p, *a, *b)
+                            .min(dist_ray(*p, *a))
+                            .min(dist_ray(*p, *b))
+                            > 0.02 * len.max(1.0)
+                },
+            )
+    }
+
+    fn assert_close(got: Vec3, want: Vec3, s: f64) -> Result<(), TestCaseError> {
+        for k in 0..3 {
+            prop_assert!(
+                (got[k] - want[k]).abs() <= 1e-12 * s,
+                "component {k}: {:e} vs {:e} (scale {s:e})",
+                got[k],
+                want[k]
+            );
+        }
+        Ok(())
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(500))]
+
+        /// Swapping the ends reverses every leg: ∞→b→a→∞ is the original
+        /// horseshoe with the circulation reversed.
+        #[test]
+        fn swapping_the_ends_reverses_the_velocity((p, a, b, beta, rc) in arb_case(), bound: bool) {
+            let v = vorvelc(v3(p), bound, v3(a), v3(b), beta, rc);
+            let w = vorvelc(v3(p), bound, v3(b), v3(a), beta, rc);
+            assert_close(w, -v, pg_scale(p, a, b, beta))?;
+        }
+
+        /// Mirror in y (and, separately, in z): the mirrored horseshoe,
+        /// traversed b' → a' as AVL's image vortices are, induces the
+        /// mirrored velocity at the mirrored point.
+        #[test]
+        fn mirror_images_give_mirrored_velocity((p, a, b, beta, rc) in arb_case(), bound: bool, axis in 1usize..=2) {
+            let m = |q: [f64; 3]| { let mut r = q; r[axis] = -r[axis]; r };
+            let v = vorvelc(v3(p), bound, v3(a), v3(b), beta, rc);
+            let w = vorvelc(v3(m(p)), bound, v3(m(b)), v3(m(a)), beta, rc);
+            let mut mv = v;
+            mv[axis] = -mv[axis];
+            assert_close(w, mv, pg_scale(p, a, b, beta))?;
+        }
+
+        /// Scaling every length (and the core) by k scales the velocity by
+        /// 1/k; moving everything by the same offset changes nothing.
+        #[test]
+        fn scale_and_translation((p, a, b, beta, rc) in arb_case(), bound: bool,
+                                 k in 1e-3f64..1e3, off in prop::array::uniform3(-10.0f64..10.0)) {
+            let v = vorvelc(v3(p), bound, v3(a), v3(b), beta, rc);
+            let s = pg_scale(p, a, b, beta);
+            let sc = |q: [f64; 3]| v3([k * q[0], k * q[1], k * q[2]]);
+            let w = vorvelc(sc(p), bound, sc(a), sc(b), beta, k * rc) * k;
+            assert_close(w, v, s)?;
+            let tr = |q: [f64; 3]| v3([q[0] + off[0], q[1] + off[1], q[2] + off[2]]);
+            let w = vorvelc(tr(p), bound, tr(a), tr(b), beta, rc);
+            // Translation rounds the coordinates, relative to |off|.
+            let grow = 1.0 + norm(off);
+            assert_close(w, v, s * grow * 10.0)?;
+        }
+
+        /// Prandtl-Glauert: at β the kernel is the incompressible kernel in
+        /// coordinates with x divided by β, with the x velocity also divided
+        /// by β (AVL's model of compressibility).
+        #[test]
+        fn prandtl_glauert_is_the_stretched_incompressible_field((p, a, b, beta, rc) in arb_case(), bound: bool) {
+            let t = |q: [f64; 3]| v3([q[0] / beta, q[1], q[2]]);
+            let v = vorvelc(v3(p), bound, v3(a), v3(b), beta, rc);
+            let w = vorvelc(t(p), bound, t(a), t(b), 1.0, rc);
+            assert_close(v, Vec3::new(w.x / beta, w.y, w.z), pg_scale(p, a, b, beta))?;
+        }
+    }
+}

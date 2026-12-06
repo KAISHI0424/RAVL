@@ -9,5 +9,8 @@ authors.workspace = true
 
 [dependencies]
 
+[dev-dependencies]
+ravl-testdata = { path = "../ravl-testdata" }
+
 [lints]
 workspace = true

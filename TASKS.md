@@ -12,13 +12,13 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T034 NACA 4-digit generator (S), T067 geometry data types (S), T157 retire loose readers (S)
+1. T067 geometry data types (S), T157 retire loose readers (S)
 2. T160 RDLINE probe, T161 and T162 no-panic parsers (S)
 3. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
 4. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
 5. T141 porting-map test, T142 probe inventory test, T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
 6. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
-7. T126 STL writer (S), then T129 watertight checker
+7. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
 8. T035 GETCAM camber line (M), T028 `.run` parser (M), then T059, T089, T060, T061
 
 **Parked until Kaishi says go (2026-12-06):** the GUI tasks (Phase 7: T118, T119, T120, T121, T131, T135, T136, T137, T138) and the theory check (Phase 8b: T122, T123, T130, T133, T148, T149, wanted later). They stay in the list but are not picked until then.
@@ -94,7 +94,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T031 | [auto] | S | Choose the vector type (`glam::DVec3` or `nalgebra`), add axis-convention docs and helpers | T003 | Unit tests | done (2026-12-06, `task/T031-vec3`; glam DVec3; CROSS and DOT bit-identical to the Fortran on 78 probe rows) |
 | T032 | [auto] | S | Port spacing functions (`sgutil.f`: equal, cosine, sine, −sine) | T031, T051 | Match values printed by the Fortran | done (2026-12-06, `task/T032-spacing`; SPACER and CSPACER match the Fortran probes (546 calls) to 1e-15) |
 | T033 | [auto] | S | Port the spline-building routines AVL uses (`spline.f`: SCALC, SPLIND, SEGSPL) | T051 | Tests vs Fortran values | done (2026-12-06, `task/T033-spline-build`; SCALC, SPLIND, SEGSPL bit-identical to the Fortran on 35 probe calls) |
-| T034 | [auto] | S | NACA 4-digit camber and thickness generator | T031 | Tests vs known NACA values | todo |
+| T034 | [auto] | S | NACA 4-digit camber and thickness generator | T031 | Tests vs known NACA values | done (2026-12-06, `task/T034-naca`; probe naca.f copies ainput.f lines 676–720; 70 sections bit-identical, AVL camber quirk kept and documented; standard camber in T164) |
 | T035 | [auto] | M | Camber-line extraction from airfoil coordinates (`airutil.f`) | T024, T064 | Matches AVL for `sd7037.dat` | todo |
 | T036 | [auto] | S | Section geometry type that keeps the full airfoil shape with thickness, not just the camber line (needed for STL later) | T035 | Unit tests | todo |
 | T037 | [auto] | S | Apply SCALE, TRANSLATE and ANGLE to surfaces and bodies | T031, T023 | Unit tests | todo |
@@ -231,6 +231,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T125 | [auto] | M | Lofted watertight triangle mesh of one wing surface with closed tips | T124, T069, T037 | Mesh is closed and manifold; volume matches the analytic value for a rectangular NACA 0012 wing | todo |
 | T126 | [auto] | S | Binary and ASCII STL writer with named solids (patches) | T003 | Round trip with a small reader; file sizes exact | todo |
 | T158 | [auto] | S | NACA 4-digit closed-trailing-edge variant (last thickness coefficient -0.1036) for watertight lofting, next to AVL's open one | T034 | Thickness exactly 0 at x = 1; matches published ordinates of NACA 0012 to 1e-6 | todo |
+| T164 | [auto] | S | Standard NACA 4-digit mean line for the STL shape: z = c(2px - x²)/p² ahead of the maximum-camber position, z = c at x = p (AVL's `XLASEC/ZLASEC` use a different formula ahead of p and set ZF = 0 at x = p; see `ravl_geom::naca`) | T034 | Matches published NACA 2412 and 4412 ordinates to 1e-6; slope and thickness unchanged from AVL's | todo |
 | T129 | [auto] | S | Watertight-mesh checker for STL output: every edge shared by exactly two triangles in opposite directions, no zero-area triangles, outward normals (positive enclosed volume) | T126 | Passes for a closed cube and a sphere; fails with the exact reason for a cube with a missing face, a flipped face and a duplicated triangle | todo |
 
 ## Things only Kaishi can provide

@@ -1273,7 +1273,7 @@ pub const NAME_LENGTH: usize = 40;
 
 /// Last column of a `CONTROL` or `DESIGN` line that AVL reads numbers from
 /// (`GETFLT(LINE(NNAME+1:120), ...)`).
-const NUMBERS_END: usize = 120;
+pub const NUMBERS_END: usize = 120;
 
 /// Length of AVL's control and design variable names (`DNAME`, `GNAME`,
 /// `CHARACTER*16`).

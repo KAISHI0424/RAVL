@@ -9,6 +9,7 @@
 
 use std::fmt::Write as _;
 
+use super::NUMBERS_END;
 use super::{Airfoil, AirfoilSpec, CdCl, Control, Design, Header, Section, Surface, VortexCore};
 use crate::lexer::LINE_LENGTH;
 use crate::userio::GETFLT_COLUMNS;
@@ -51,9 +52,6 @@ pub enum WriteError {
         path: String,
     },
 }
-
-/// The last column AVL reads the numbers of a `CONTROL` or `DESIGN` line from.
-pub const NUMBERS_END: usize = 120;
 
 impl std::fmt::Display for WriteError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

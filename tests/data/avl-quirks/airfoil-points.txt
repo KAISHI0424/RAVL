@@ -1,0 +1,4 @@
+# AVL 3.52 'LOAD <name>.avl': hangs (no answer within 20 s) or loaded
+af0 hangs
+af1 hangs
+af2 loaded

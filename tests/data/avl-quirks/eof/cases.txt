@@ -1,0 +1,27 @@
+# name: the file ends right after its last line
+h1_header_1_lines
+h2_header_2_lines
+h3_header_3_lines
+h4_header_4_lines
+k_surface
+k_body
+k_core
+k_surface_name_only
+k_body_name_only
+s_component
+s_yduplicate
+s_scale
+s_translate
+s_angle
+s_section
+s_cdcl
+c_naca
+c_airfoil
+c_afile
+c_claf
+c_cdcl
+c_control
+c_design
+b_bsec
+b_bfile
+b_yduplicate

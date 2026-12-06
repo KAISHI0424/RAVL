@@ -4,7 +4,7 @@
 ! (T209). Run without arguments (from the AVL sample folder, as run.sh does),
 ! it runs itself once per file, in that file's folder, so every file starts
 ! from a fresh process as in AVL: the 10 samples with bodies, and the bfile
-! and brange scenarios. Run as "input_bodies LABEL FILE", it calls INPUT on
+! and brange scenarios (and empty-bodies, T259). Run as "input_bodies LABEL FILE", it calls INPUT on
 ! FILE and prints NBODY, NLNODE and per body its name, LFRST, NL, ELBDY,
 ! SRFBDY, VOLBDY, then RL(1:3,L), RADL(L) for L = 1 to NLNODE (the stray
 ! node after an image body included). Fixed-form, for AVL.INC.
@@ -17,7 +17,7 @@
       PROGRAM PINBOD
       INCLUDE 'AVL.INC'
       INTEGER NF
-      PARAMETER (NF=49)
+      PARAMETER (NF=59)
       CHARACTER*40 ENT(2,NF)
       CHARACTER*256 FNAME, LABEL, SELF, CWD, CMD
       LOGICAL ERROR
@@ -71,7 +71,17 @@
      &  'brange', 'r08_one_number.avl',
      &  'brange', 'r09_text.avl',
      &  'brange', 'r10_comment.avl',
-     &  'brange', 'r11_two_bfiles.avl' /
+     &  'brange', 'r11_two_bfiles.avl',
+     &  'empty-bodies', 'e01_nbody0.avl',
+     &  'empty-bodies', 'e02_nbody0_ydup.avl',
+     &  'empty-bodies', 'e03_nbody0_ydup_after_ydup_body.avl',
+     &  'empty-bodies', 'e04_nbody_minus1.avl',
+     &  'empty-bodies', 'e05_nbody_minus1_ydup.avl',
+     &  'empty-bodies', 'e06_nbody_minus5_ydup.avl',
+     &  'empty-bodies', 'e07_nbody0_ydup_then_body.avl',
+     &  'empty-bodies', 'e08_nbody1_ydup.avl',
+     &  'empty-bodies', 'e09_nbody0_ydup_offset_plane.avl',
+     &  'empty-bodies', 'e10_nbody0_no_bfile_ydup.avl' /
 C
       IF(COMMAND_ARGUMENT_COUNT().EQ.0) THEN
 C----- parent: run this program once per file, in the file's folder

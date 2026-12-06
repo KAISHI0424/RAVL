@@ -12,7 +12,7 @@
 ! 6, else its first and last 2 and every 5th), the normals at the control
 ! point (ENC) and at the vortex (ENV). T268 adds each surface's area
 ! SSURF and mean chord CAVESURF; T267 the surface flags (and the flags
-! scenario files).
+! scenario files); T264 the control derivatives ENC_D, ENV_D.
 !
 ! Output per file:
 !   TRY <label>/<name>
@@ -24,6 +24,7 @@
 !   LS <j> <LSSURF>   (T267)
 !   N <i> <ENC(1:3)> <ENV(1:3)>
 !   NF <i> <LVNC> <LVALBE> <LVCOMP>   (T267)
+!   ND <i> <n> <ENC_D(1:3,i,n)> <ENV_D(1:3,i,n)>   (T264; only when not all zero)
 ! Other lines are INPUT's own messages.
       PROGRAM PENCALC
       INCLUDE 'AVL.INC'
@@ -229,6 +230,14 @@ C
      &     ENC(1,I), ENC(2,I), ENC(3,I), ENV(1,I), ENV(2,I), ENV(3,I)
          WRITE(*,'(A,1X,I0,2(1X,L1),1X,I0)') 'NF', I,
      &     LVNC(I), LVALBE(I), LVCOMP(I)
+         DO N = 1, NCONTROL
+          IF(ENC_D(1,I,N).NE.0.0 .OR. ENC_D(2,I,N).NE.0.0 .OR.
+     &       ENC_D(3,I,N).NE.0.0 .OR. ENV_D(1,I,N).NE.0.0 .OR.
+     &       ENV_D(2,I,N).NE.0.0 .OR. ENV_D(3,I,N).NE.0.0)
+     &     WRITE(*,'(A,2(1X,I0),6ES25.16E3)') 'ND', I, N,
+     &       ENC_D(1,I,N), ENC_D(2,I,N), ENC_D(3,I,N),
+     &       ENV_D(1,I,N), ENV_D(2,I,N), ENV_D(3,I,N)
+         ENDDO
         ENDDO
        ENDDO
       ENDIF

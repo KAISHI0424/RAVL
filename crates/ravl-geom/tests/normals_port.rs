@@ -12,11 +12,13 @@
 
 use std::collections::BTreeMap;
 
-use ravl_geom::normals::{SAXFR, strip_axes, vortex_normals};
+use ravl_geom::input::{control_counts, control_numbers};
+use ravl_geom::normals::{SAXFR, normal_derivatives, strip_axes, vortex_normals};
 use ravl_geom::section::section_shape;
 use ravl_geom::strips::{
-    Strip, Vortex, avl_surfaces, image_strips, image_vortices, surface_area, surface_camber_slopes,
-    surface_strips, surface_vortices,
+    Strip, StripControl, StripControls, Vortex, avl_surfaces, image_controls, image_strips,
+    image_vortices, surface_area, surface_camber_slopes, surface_controls, surface_strips,
+    surface_vortices,
 };
 use ravl_io::avl::parse_avl_in;
 use ravl_testdata::{probe_text, workspace_root};
@@ -42,6 +44,8 @@ struct FileRun {
     vflags: BTreeMap<usize, (bool, bool, i32)>,
     /// Surface n -> SSURF, CAVESURF.
     areas: BTreeMap<usize, [f64; 2]>,
+    /// (Vortex i, control n) -> ENC_D, ENV_D (printed when not all zero).
+    derivs: BTreeMap<(usize, usize), [f64; 6]>,
     /// Vortex i -> ENC, ENV.
     normals: BTreeMap<usize, [f64; 6]>,
 }
@@ -108,6 +112,15 @@ fn runs() -> (usize, Vec<FileRun>) {
                 let r = out.last_mut().unwrap();
                 let v = (f[2] == "T", f[3] == "T", f[4].parse().unwrap());
                 assert!(r.vflags.insert(n(1), v).is_none(), "{line}");
+            }
+            Some(&"ND") => {
+                let r = out.last_mut().unwrap();
+                assert_eq!(f.len(), 9, "{line}");
+                let mut v = [0.0; 6];
+                for (k, x) in f[3..9].iter().enumerate() {
+                    v[k] = num(x);
+                }
+                assert!(r.derivs.insert((n(1), n(2)), v).is_none(), "{line}");
             }
             Some(&"N") => {
                 let r = out.last_mut().unwrap();
@@ -407,6 +420,108 @@ fn every_surface_flag_matches_avl() {
     // and surfaces after an image), and surfaces with each flag off.
     assert!(custom > 50, "{custom}");
     assert!(off.iter().all(|&k| k >= 2), "{off:?}");
+}
+
+/// Every surface's control data in AVL's order (images included), padded
+/// with AVL's starting zeros for variables declared later.
+fn all_controls(r: &FileRun) -> (Vec<Vec<StripControls>>, usize) {
+    let dir = dir_of(&r.label);
+    let src = std::fs::read_to_string(dir.join(&r.name))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let file = parse_avl_in(&src, &dir).unwrap();
+    let numbers = control_numbers(&file);
+    let counts = control_counts(&file);
+    let total = counts.last().copied().unwrap_or(0);
+    let pad = |mut sc: Vec<StripControls>| {
+        for c in &mut sc {
+            c.controls.resize(total, StripControl::NONE);
+            for d in &mut c.deflection {
+                d.resize(total, 0.0);
+            }
+        }
+        sc
+    };
+    let mut out = Vec::new();
+    for (k, s) in file.surfaces.iter().enumerate() {
+        let sc = surface_controls(s, &numbers[k], counts[k]).unwrap();
+        if let Some(y) = s.y_duplicate {
+            let img = image_controls(&sc, y);
+            out.push(pad(sc));
+            out.push(pad(img));
+        } else {
+            out.push(pad(sc));
+        }
+    }
+    (out, total)
+}
+
+/// T264: the control derivatives ENC_D and ENV_D of every printed vortex
+/// and control variable (images included): bit for bit on Linux, 1e-12
+/// elsewhere; zero exactly where AVL's are.
+#[test]
+fn every_normal_derivative_matches_avl() {
+    let (_, runs) = runs();
+    let (mut nonzero, mut zero, mut images) = (0, 0, 0);
+    for r in &runs {
+        let (data, n_designs) = all_data(r);
+        let (controls, total) = all_controls(r);
+        assert_eq!(controls.len(), data.len(), "{}", r.name);
+        let zeros = vec![0.0; n_designs];
+        for ((avl, surf), sc) in r.surfs.iter().zip(&data).zip(&controls) {
+            for (k, ((strip, vs, sl), c)) in surf.iter().zip(sc).enumerate() {
+                let j = avl.jfrst + k;
+                let Some(&(ijfrst, _, _)) = r.axes.get(&j) else {
+                    continue;
+                };
+                let axes = strip_axes(vs, SAXFR);
+                let normals = vortex_normals(strip.ainc, &zeros, &axes, vs, sl);
+                let got = normal_derivatives(&normals, c);
+                for (iv, per) in got.iter().enumerate() {
+                    let i = ijfrst + iv;
+                    if !r.normals.contains_key(&i) {
+                        continue;
+                    }
+                    assert_eq!(per.len(), total);
+                    for (n, [enc_d, env_d]) in per.iter().enumerate() {
+                        let g = [enc_d.x, enc_d.y, enc_d.z, env_d.x, env_d.y, env_d.z];
+                        match r.derivs.get(&(i, n + 1)) {
+                            Some(w) => {
+                                for (m, (x, y)) in g.iter().zip(w).enumerate() {
+                                    assert!(
+                                        same(*x, *y, 1e-12),
+                                        "{} strip {j} vortex {} control {} {} {x:e} vs AVL {y:e}",
+                                        r.name,
+                                        iv + 1,
+                                        n + 1,
+                                        [
+                                            "ENC_Dx", "ENC_Dy", "ENC_Dz", "ENV_Dx", "ENV_Dy",
+                                            "ENV_Dz"
+                                        ][m]
+                                    );
+                                }
+                                nonzero += 1;
+                                images += usize::from(avl.imags == -1);
+                            }
+                            None => {
+                                assert!(
+                                    g.iter().all(|x| *x == 0.0),
+                                    "{} vortex {i}: {g:?}",
+                                    r.name
+                                );
+                                zero += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let printed: usize = runs.iter().map(|r| r.derivs.len()).sum();
+    assert_eq!(nonzero, printed);
+    assert!(nonzero > 1000, "{nonzero}");
+    assert!(images > 300, "{images}");
+    assert!(zero > 5000, "{zero}");
 }
 
 mod props {

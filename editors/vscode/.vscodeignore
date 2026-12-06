@@ -8,3 +8,5 @@ out/test/**
 **/eslint.config.mjs
 node_modules/**
 .gitignore
+test/**
+out/grammar-test/**

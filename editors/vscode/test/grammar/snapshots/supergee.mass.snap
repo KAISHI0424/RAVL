@@ -1,0 +1,213 @@
+>#-------------------------------------------------
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#  SuperGee 
+#^^^^^^^^^^^^ comment.line.avl
+>#
+#^ comment.line.avl
+>#  Dimensional unit and parameter data.
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#  Mass & Inertia breakdown.
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#-------------------------------------------------
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>
+>#  Names and scalings for units to be used for trim and eigenmode calculations.
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#  The Lunit and Munit values scale the mass, xyz, and inertia table data below.
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#  Lunit value will also scale all lengths and areas in the AVL input file.
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>Lunit = 0.0254 m
+#^^^^^ variable.parameter.avl-mass
+#      ^ keyword.operator.assignment.avl-mass
+#        ^^^^^^ constant.numeric.avl-mass
+>Munit = 0.001  kg
+#^^^^^ variable.parameter.avl-mass
+#      ^ keyword.operator.assignment.avl-mass
+#        ^^^^^ constant.numeric.avl-mass
+>Tunit = 1.0    s
+#^^^^^ variable.parameter.avl-mass
+#      ^ keyword.operator.assignment.avl-mass
+#        ^^^ constant.numeric.avl-mass
+>
+>#------------------------- 
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#  Gravity and density to be used as default values in trim setup (saves runtime typing).
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#  Must be in the unit names given above (m,kg,s).
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>g   = 9.81
+#^ variable.parameter.avl-mass
+#    ^ keyword.operator.assignment.avl-mass
+#      ^^^^ constant.numeric.avl-mass
+>rho = 1.225
+#^^^ variable.parameter.avl-mass
+#    ^ keyword.operator.assignment.avl-mass
+#      ^^^^^ constant.numeric.avl-mass
+>
+>#-------------------------
+#^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#  Mass & Inertia breakdown.
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#  x y z  is location of item's own CG.
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#  Ixx... are item's inertias about item's own CG.
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#
+#^ comment.line.avl
+>#  x,y,z system here must be exactly the same one used in the .avl input file
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#     (same orientation, same origin location, same length units)
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#
+#^ comment.line.avl
+>#  mass   x     y     z       Ixx   Iyy   Izz    Ixy  Ixz  Iyz
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.avl
+>#
+#^ comment.line.avl
+>   58.0   3.34  12.0  1.05   4400   180   4580    ! right wing       
+#   ^^^^ constant.numeric.avl-mass
+#          ^^^^ constant.numeric.avl-mass
+#                ^^^^ constant.numeric.avl-mass
+#                      ^^^^ constant.numeric.avl-mass
+#                             ^^^^ constant.numeric.avl-mass
+#                                    ^^^ constant.numeric.avl-mass
+#                                          ^^^^ constant.numeric.avl-mass
+#                                                  ^^^^^^^^^^^^^^^^^^^ comment.line.exclamation.avl-mass
+>   58.0   3.34 -12.0  1.05   4400   180   4580    ! left wing        
+#   ^^^^ constant.numeric.avl-mass
+#          ^^^^ constant.numeric.avl-mass
+#               ^^^^^ constant.numeric.avl-mass
+#                      ^^^^ constant.numeric.avl-mass
+#                             ^^^^ constant.numeric.avl-mass
+#                                    ^^^ constant.numeric.avl-mass
+#                                          ^^^^ constant.numeric.avl-mass
+#                                                  ^^^^^^^^^^^^^^^^^^^ comment.line.exclamation.avl-mass
+>   16.0  -5.2   0.0   0.0       0    80     80    ! fuselage pod
+#   ^^^^ constant.numeric.avl-mass
+#         ^^^^ constant.numeric.avl-mass
+#                ^^^ constant.numeric.avl-mass
+#                      ^^^ constant.numeric.avl-mass
+#                                ^ constant.numeric.avl-mass
+#                                     ^^ constant.numeric.avl-mass
+#                                            ^^ constant.numeric.avl-mass
+#                                                  ^^^^^^^^^^^^^^ comment.line.exclamation.avl-mass
+>   18.0  13.25  0.0   0.0       0   700    700    ! boom+rods
+#   ^^^^ constant.numeric.avl-mass
+#         ^^^^^ constant.numeric.avl-mass
+#                ^^^ constant.numeric.avl-mass
+#                      ^^^ constant.numeric.avl-mass
+#                                ^ constant.numeric.avl-mass
+#                                    ^^^ constant.numeric.avl-mass
+#                                           ^^^ constant.numeric.avl-mass
+#                                                  ^^^^^^^^^^^ comment.line.exclamation.avl-mass
+>   22.0  -7.4   0.0   0.0       0     0      0    ! battery
+#   ^^^^ constant.numeric.avl-mass
+#         ^^^^ constant.numeric.avl-mass
+#                ^^^ constant.numeric.avl-mass
+#                      ^^^ constant.numeric.avl-mass
+#                                ^ constant.numeric.avl-mass
+#                                      ^ constant.numeric.avl-mass
+#                                             ^ constant.numeric.avl-mass
+#                                                  ^^^^^^^^^ comment.line.exclamation.avl-mass
+>    2.0  -2.5   0.0   0.0       0     0      0    ! jack
+#    ^^^ constant.numeric.avl-mass
+#         ^^^^ constant.numeric.avl-mass
+#                ^^^ constant.numeric.avl-mass
+#                      ^^^ constant.numeric.avl-mass
+#                                ^ constant.numeric.avl-mass
+#                                      ^ constant.numeric.avl-mass
+#                                             ^ constant.numeric.avl-mass
+#                                                  ^^^^^^ comment.line.exclamation.avl-mass
+>    9.0  -3.8   0.0   0.0       0     0      0    ! RX
+#    ^^^ constant.numeric.avl-mass
+#         ^^^^ constant.numeric.avl-mass
+#                ^^^ constant.numeric.avl-mass
+#                      ^^^ constant.numeric.avl-mass
+#                                ^ constant.numeric.avl-mass
+#                                      ^ constant.numeric.avl-mass
+#                                             ^ constant.numeric.avl-mass
+#                                                  ^^^^ comment.line.exclamation.avl-mass
+>    9.0  -5.1   0.0   0.0       0     0      0    ! rud servo
+#    ^^^ constant.numeric.avl-mass
+#         ^^^^ constant.numeric.avl-mass
+#                ^^^ constant.numeric.avl-mass
+#                      ^^^ constant.numeric.avl-mass
+#                                ^ constant.numeric.avl-mass
+#                                      ^ constant.numeric.avl-mass
+#                                             ^ constant.numeric.avl-mass
+#                                                  ^^^^^^^^^^^ comment.line.exclamation.avl-mass
+>    6.0  -5.9   0.0   0.0       0     0      0    ! ele servo
+#    ^^^ constant.numeric.avl-mass
+#         ^^^^ constant.numeric.avl-mass
+#                ^^^ constant.numeric.avl-mass
+#                      ^^^ constant.numeric.avl-mass
+#                                ^ constant.numeric.avl-mass
+#                                      ^ constant.numeric.avl-mass
+#                                             ^ constant.numeric.avl-mass
+#                                                  ^^^^^^^^^^^ comment.line.exclamation.avl-mass
+>    9.0   2.6   1.0   0.0       0     0      0    ! R wing servo
+#    ^^^ constant.numeric.avl-mass
+#          ^^^ constant.numeric.avl-mass
+#                ^^^ constant.numeric.avl-mass
+#                      ^^^ constant.numeric.avl-mass
+#                                ^ constant.numeric.avl-mass
+#                                      ^ constant.numeric.avl-mass
+#                                             ^ constant.numeric.avl-mass
+#                                                  ^^^^^^^^^^^^^^ comment.line.exclamation.avl-mass
+>    9.0   2.6  -1.0   0.0       0     0      0    ! L wing servo
+#    ^^^ constant.numeric.avl-mass
+#          ^^^ constant.numeric.avl-mass
+#               ^^^^ constant.numeric.avl-mass
+#                      ^^^ constant.numeric.avl-mass
+#                                ^ constant.numeric.avl-mass
+#                                      ^ constant.numeric.avl-mass
+#                                             ^ constant.numeric.avl-mass
+#                                                  ^^^^^^^^^^^^^^ comment.line.exclamation.avl-mass
+>    2.0   1.0   0.0   0.5       0     0      0    ! wing connector
+#    ^^^ constant.numeric.avl-mass
+#          ^^^ constant.numeric.avl-mass
+#                ^^^ constant.numeric.avl-mass
+#                      ^^^ constant.numeric.avl-mass
+#                                ^ constant.numeric.avl-mass
+#                                      ^ constant.numeric.avl-mass
+#                                             ^ constant.numeric.avl-mass
+#                                                  ^^^^^^^^^^^^^^^^ comment.line.exclamation.avl-mass
+>    1.0   3.0   0.0   0.0       0     0      0    ! wing pins
+#    ^^^ constant.numeric.avl-mass
+#          ^^^ constant.numeric.avl-mass
+#                ^^^ constant.numeric.avl-mass
+#                      ^^^ constant.numeric.avl-mass
+#                                ^ constant.numeric.avl-mass
+#                                      ^ constant.numeric.avl-mass
+#                                             ^ constant.numeric.avl-mass
+#                                                  ^^^^^^^^^^^ comment.line.exclamation.avl-mass
+>    6.0  29.0   0.0   1.0      70     2     72    ! stab
+#    ^^^ constant.numeric.avl-mass
+#         ^^^^ constant.numeric.avl-mass
+#                ^^^ constant.numeric.avl-mass
+#                      ^^^ constant.numeric.avl-mass
+#                               ^^ constant.numeric.avl-mass
+#                                      ^ constant.numeric.avl-mass
+#                                            ^^ constant.numeric.avl-mass
+#                                                  ^^^^^^ comment.line.exclamation.avl-mass
+>    6.0  33.0   0.0   2.0      35    39      4    ! rudder
+#    ^^^ constant.numeric.avl-mass
+#         ^^^^ constant.numeric.avl-mass
+#                ^^^ constant.numeric.avl-mass
+#                      ^^^ constant.numeric.avl-mass
+#                               ^^ constant.numeric.avl-mass
+#                                     ^^ constant.numeric.avl-mass
+#                                             ^ constant.numeric.avl-mass
+#                                                  ^^^^^^^^ comment.line.exclamation.avl-mass
+>    0.0  -8.3   0.0   0.0       0     0      0    ! nose wt.
+#    ^^^ constant.numeric.avl-mass
+#         ^^^^ constant.numeric.avl-mass
+#                ^^^ constant.numeric.avl-mass
+#                      ^^^ constant.numeric.avl-mass
+#                                ^ constant.numeric.avl-mass
+#                                      ^ constant.numeric.avl-mass
+#                                             ^ constant.numeric.avl-mass
+#                                                  ^^^^^^^^^^ comment.line.exclamation.avl-mass
+>
+>

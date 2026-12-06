@@ -2,6 +2,7 @@
 
 pub mod airfoil;
 pub mod assemble;
+pub mod blend;
 pub mod body;
 pub mod input;
 pub mod interp;

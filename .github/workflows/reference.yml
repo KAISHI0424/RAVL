@@ -1,0 +1,45 @@
+name: Reference AVL
+
+# Rebuilds the pinned reference AVL and checks that it reproduces the committed
+# reference outputs exactly. Runs only when the reference or its tooling changes.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "reference/**"
+      - "tools/**"
+      - ".github/workflows/reference.yml"
+  pull_request:
+    paths:
+      - "reference/**"
+      - "tools/**"
+      - ".github/workflows/reference.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: reference-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  reproduce:
+    name: reproduce reference outputs
+    # Pinned to the image the outputs were generated on (gfortran 13), so a runner
+    # image upgrade can't silently change the last digits.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build reference AVL
+        run: tools/build_avl.sh
+      - name: Regenerate reference outputs
+        run: tools/gen_ref_outputs.sh
+      - name: Compare with committed outputs
+        # avl.log is left out: crash backtraces in it contain memory addresses.
+        run: |
+          changes="$(git status --porcelain -- reference/outputs ':(exclude)reference/outputs/*/avl.log')"
+          if [ -n "$changes" ]; then
+            echo "Reference outputs changed:"
+            echo "$changes"
+            git diff --stat -- reference/outputs ':(exclude)reference/outputs/*/avl.log'
+            exit 1
+          fi
+          echo "All reference outputs reproduced exactly."

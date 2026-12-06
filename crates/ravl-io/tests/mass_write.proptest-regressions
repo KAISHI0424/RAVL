@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 4f05ce7cd590f8b338124b23cd1b44a09e5cbf54aaf37fb4a9d53e156674e5a6 # shrinks to values = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], label = None, unit = "¡"
+cc 6463970134ae7a6ad28a23360feae32600802d788ca46f169248004514906f50 # shrinks to f = MassFile { length_unit: Quantity { value: 0.0, unit: "¡𐀀aࠀ¡A¡\0\u{b}¡𐀀\u{e} \0A\u{b}\0aA¡" }, mass_unit: Quantity { value: 0.0, unit: "" }, time_unit: Quantity { value: 0.0, unit: "" }, gravity: Quantity { value: 0.0, unit: "" }, density: Quantity { value: 0.0, unit: "" }, items: [], warnings: [] }

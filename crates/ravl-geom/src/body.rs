@@ -144,8 +144,9 @@ pub struct BodyImage {
     /// the mirror of the image's first node, which is in the next node slot.
     /// It belongs to no body, but it moves every later body's first node one
     /// slot on, and SRDSET's body-length test reads it (see
-    /// `ravl_aero::srdset`). `None` for a body without nodes (AVL then
-    /// still fills one slot, from whatever the next slot held; RAVL does not).
+    /// `ravl_aero::srdset`). `None` for a body without nodes: for `Nbody`
+    /// 0, AVL then still fills one slot by mirroring that slot in place,
+    /// which [`build_bodies`] adds; for a negative `Nbody`, none.
     pub stray_node: Option<BodyNode>,
 }
 
@@ -182,8 +183,9 @@ pub fn bdupl(name: &str, nodes: &[BodyNode], size: BodySize, ydupl: f64) -> Body
 pub struct BodySpec<'a> {
     /// The body's name (`BODY` line).
     pub name: &'a str,
-    /// `Nbody`: number of source-line nodes asked for.
-    pub n_body: usize,
+    /// `Nbody`: number of source-line nodes asked for, as written (AVL
+    /// keeps a negative one as `NL`; it builds no nodes then).
+    pub n_body: i32,
     /// `Bspace`: node spacing.
     pub b_space: f64,
     /// `SCALE` factors.
@@ -216,6 +218,14 @@ pub struct BodyLayout {
 /// `YDUPLICATE`, its image ([`bdupl`]) right after it, followed by the
 /// image's stray node. Node indices (`first_node`) are AVL's `LFRST - 1`.
 ///
+/// A body with `Nbody` 0 or less gets no nodes and zero length, area and
+/// volume (MAKEBODY's loops do not run; its length is a node slot minus
+/// itself). Its image (`BDUPL`, `DO IVB = 1, NVB+1`) still writes one slot
+/// for `Nbody` 0: the slot after the last node, mirrored in place, which in
+/// a fresh AVL holds zeros, so the stray node is (0, 2 `ydupl`, 0) with
+/// radius 0. For a negative `Nbody` the loop does not run and there is no
+/// stray node (T259).
+///
 /// A body without a shape gets its `Nbody` nodes all at the `TRANSLATE`
 /// point with radius 0 (NaN if scale y times scale z is negative, from
 /// MAKEBODY's square root) (and so zero length, area and volume). That is what
@@ -229,8 +239,9 @@ pub fn build_bodies(specs: &[BodySpec]) -> BodyLayout {
         capped: Vec::new(),
     };
     for spec in specs {
+        let n_body = usize::try_from(spec.n_body).unwrap_or(0);
         let made = match spec.thread {
-            Some(t) => body_nodes(t, spec.n_body, spec.b_space, spec.scale, spec.translate),
+            Some(t) => body_nodes(t, n_body, spec.b_space, spec.scale, spec.translate),
             None => {
                 let (s, d) = (spec.scale, spec.translate);
                 let node = BodyNode {
@@ -238,8 +249,8 @@ pub fn build_bodies(specs: &[BodySpec]) -> BodyLayout {
                     radius: (s[1] * s[2]).sqrt() * 0.5 * 0.0,
                 };
                 BodyNodes {
-                    nodes: vec![node; spec.n_body.min(BODY_NODE_LIMIT)],
-                    capped_from: (spec.n_body > BODY_NODE_LIMIT).then_some(spec.n_body),
+                    nodes: vec![node; n_body.min(BODY_NODE_LIMIT)],
+                    capped_from: (n_body > BODY_NODE_LIMIT).then_some(n_body),
                 }
             }
         };
@@ -267,7 +278,18 @@ pub fn build_bodies(specs: &[BodySpec]) -> BodyLayout {
                 volume: img.size.volume,
             });
             out.nodes.extend_from_slice(&img.nodes);
-            out.nodes.extend(img.stray_node);
+            // Nbody 0: BDUPL mirrors the empty next slot in place.
+            let empty = BodyNode {
+                point: Vec3::ZERO,
+                radius: 0.0,
+            };
+            let stray = img.stray_node.or_else(|| {
+                (spec.n_body == 0).then(|| BodyNode {
+                    point: Vec3::new(empty.point.x, -empty.point.y + 2.0 * y, empty.point.z),
+                    radius: empty.radius,
+                })
+            });
+            out.nodes.extend(stray);
         }
     }
     out

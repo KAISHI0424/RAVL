@@ -138,7 +138,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T620 | [auto] | S | The `.run` reader never panics: property tests on random bytes and on sample `.run` files with lines deleted, duplicated or mutated (as T161, T162) | T233 | 5,000 cases without a panic; every error has a line number inside the file | todo |
 | T621 | [auto] | S | Warnings for `.run` lines that AVL's `RUNGET` skips silently (unknown variable, constraint or parameter names; run cases past `NRMAX`), with line numbers; the values read stay AVL's | T181, T256 | Exact warning text on scenario files; values still equal the `runget` probe | todo |
 | T622 | [auto] | S | Case-loader errors for a missing `AFILE` or `BFILE` name the `.avl` line, the path tried and the folder searched | T060 | Exact error text on three scenario files (missing AFILE, missing BFILE, a path with spaces) | todo |
-| T623 | [auto] | S | `.avl` writer property test: generated files (surfaces, sections, NACA/AIRFOIL/AFILE, controls, design variables, bodies, symmetry) written by `write_avl` parse back equal | T607 | 2,000 generated files round-trip to an equal `AvlFile` | todo |
+| T623 | [auto] | S | `.avl` writer property test: generated files (surfaces, sections, NACA/AIRFOIL/AFILE, controls, design variables, bodies, symmetry) written by `write_avl` parse back equal | T607 | 2,000 generated files round-trip to an equal `AvlFile` | done 2026-12-06 (task/T623-writer-props; T607's `random_files_round_trip` already generates exactly this (header with symmetry and CORE, surfaces with NACA/AIRFOIL/AFILE sections, controls, design variables, polars, YDUPLICATE, bodies) and compares bit for bit through Debug; raised from 300 to 2,000 cases, 5 s) |
 
 ## Phase 2: Geometry and mesh
 

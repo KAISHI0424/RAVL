@@ -1,7 +1,9 @@
 //! T607: the whole-file `.avl` writer. Every sample file reads back as the
 //! same model (header, surfaces and bodies), writing is stable, the body
 //! text is exact for a hand case, unwritable bodies are refused, and random
-//! files round trip bit for bit.
+//! files round trip bit for bit (2,000 of them, T623: header, symmetry,
+//! surfaces with NACA, AIRFOIL and AFILE sections, controls, design
+//! variables, polars, and bodies).
 
 use proptest::prelude::*;
 use ravl_io::avl::{
@@ -334,7 +336,8 @@ fn an_empty_name_body_file_reads_back_empty() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(300))]
+    // 2,000 cases (T623): every generated file round trips bit for bit.
+    #![proptest_config(ProptestConfig::with_cases(2000))]
     #[test]
     fn random_files_round_trip(
         header in header_strategy(),

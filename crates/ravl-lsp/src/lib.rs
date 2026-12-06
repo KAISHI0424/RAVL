@@ -6,9 +6,10 @@
 //! the outline (T504), the model tree for the extension (`ravl/model`,
 //! T505), hover help on keywords and numbers (T507), column hints before
 //! each number (T508), links to airfoil and body files and folding of
-//! SURFACE, BODY and SECTION blocks (T509); for `.mass` files, hover help
+//! SURFACE, BODY and SECTION blocks (T509), keyword completion (T516); for `.mass` files, hover help
 //! and column hints (T515).
 
+pub mod completion;
 pub mod diagnostics;
 pub mod document;
 pub mod hints;
@@ -46,6 +47,7 @@ pub fn capabilities() -> ServerCapabilities {
         document_symbol_provider: Some(lsp_types::OneOf::Left(true)),
         hover_provider: Some(lsp_types::HoverProviderCapability::Simple(true)),
         inlay_hint_provider: Some(lsp_types::OneOf::Left(true)),
+        completion_provider: Some(lsp_types::CompletionOptions::default()),
         document_link_provider: Some(lsp_types::DocumentLinkOptions {
             resolve_provider: Some(false),
             work_done_progress_options: Default::default(),
@@ -282,6 +284,23 @@ impl Server {
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, folds);
+        }
+        if r.method == lsp_types::request::Completion::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::CompletionParams>(r.params) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad completion parameters".to_string(),
+                );
+            };
+            let tp = p.text_document_position;
+            let items = match self.documents.get(&tp.text_document.uri) {
+                Some((doc, language)) if language == AVL_LANGUAGE => {
+                    completion::avl_completion(doc.text(), tp.position)
+                }
+                _ => Vec::new(),
+            };
+            return Response::new_ok(r.id, items);
         }
         if r.method == model::METHOD {
             let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(

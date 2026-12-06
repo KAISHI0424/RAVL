@@ -426,6 +426,30 @@ fn keyword_of(line: &Line<'_>) -> Option<&'static str> {
     KEYWORDS.iter().copied().find(|&w| w == k)
 }
 
+/// The lines keyword `k` (a 4-letter key) takes after its own, in order.
+/// `AIRFOIL`'s point list is open-ended and not listed.
+pub fn takes(k: &str) -> Vec<Role> {
+    match k {
+        "SURF" => vec![Role::Name, Role::Data(Data::SurfaceSpacing)],
+        "BODY" => vec![Role::Name, Role::Data(Data::BodySpacing)],
+        "SECT" => vec![Role::Data(Data::Section)],
+        "YDUP" => vec![Role::Data(Data::YDuplicate)],
+        "SCAL" => vec![Role::Data(Data::Scale)],
+        "TRAN" => vec![Role::Data(Data::Translate)],
+        "ANGL" | "AINC" => vec![Role::Data(Data::Angle)],
+        "COMP" | "INDE" => vec![Role::Data(Data::Component)],
+        "NACA" => vec![Role::Data(Data::Naca)],
+        "AFIL" | "BFIL" => vec![Role::FileName],
+        "CLAF" => vec![Role::Data(Data::Claf)],
+        "CDCL" => vec![Role::Data(Data::Cdcl)],
+        "CONT" => vec![Role::Data(Data::Control)],
+        "DESI" => vec![Role::Data(Data::Design)],
+        "CORE" => vec![Role::Data(Data::Core)],
+        "BSEC" => vec![Role::Data(Data::BodySection)],
+        _ => vec![],
+    }
+}
+
 /// The roles of every significant line of `text`, in order. Lines after
 /// `EOF` are not listed (AVL stops reading there).
 pub fn roles(text: &str) -> Vec<LineRole<'_>> {
@@ -484,25 +508,8 @@ pub fn roles(text: &str) -> Vec<LineRole<'_>> {
             role: Role::Keyword(k),
         });
         // The lines this keyword takes, last first (popped from the end).
-        expect = match k {
-            "SURF" => vec![Role::Data(Data::SurfaceSpacing), Role::Name],
-            "BODY" => vec![Role::Data(Data::BodySpacing), Role::Name],
-            "SECT" => vec![Role::Data(Data::Section)],
-            "YDUP" => vec![Role::Data(Data::YDuplicate)],
-            "SCAL" => vec![Role::Data(Data::Scale)],
-            "TRAN" => vec![Role::Data(Data::Translate)],
-            "ANGL" | "AINC" => vec![Role::Data(Data::Angle)],
-            "COMP" | "INDE" => vec![Role::Data(Data::Component)],
-            "NACA" => vec![Role::Data(Data::Naca)],
-            "AFIL" | "BFIL" => vec![Role::FileName],
-            "CLAF" => vec![Role::Data(Data::Claf)],
-            "CDCL" => vec![Role::Data(Data::Cdcl)],
-            "CONT" => vec![Role::Data(Data::Control)],
-            "DESI" => vec![Role::Data(Data::Design)],
-            "CORE" => vec![Role::Data(Data::Core)],
-            "BSEC" => vec![Role::Data(Data::BodySection)],
-            _ => vec![],
-        };
+        expect = takes(k);
+        expect.reverse();
         in_airfoil = k == "AIRF";
         if k == "EOF " {
             break;

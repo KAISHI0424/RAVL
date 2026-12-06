@@ -12,15 +12,15 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T272 symmetry planes (S); T278 UTF-8 line and number columns (S)
-2. T255 per-section declarations, T259 empty bodies, T258 limits page, T266 stale controls (S)
-3. T269, T270 thickness nodes (S): needed for STL; T263, T264, T265 normals with designs and controls
-4. T180, T181 `.run` reader (S; T181 also needs T057), then T182
-5. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
-6. T113 `ravl mass`, T193 `--json`, T132 completions (S)
-7. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
-8. T070 geometry JSON export, T159 condition-estimate benchmark (S)
-9. T057 run-case tables (M), T029 `.avl` writer (M), T030 error messages (M)
+1. T272 symmetry planes (S); T279 control list in JSON (S); T278 UTF-8 line and number columns (S)
+2. T255 per-section declarations, T259 empty bodies, T258 limits page, T257 `--limits`, T266 stale controls (S)
+3. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
+4. T180 `.run` line classes (S), then T057 run-case tables (M), T181, T182
+5. T113 `ravl mass`, T156 `--version`, T132 completions (S); T284 porting-map test (S)
+6. T122 theory folder, then T280, T281, T282 theory pages (S; no forces needed)
+7. T126 STL writer (S), then T129 watertight checker and T283 body mesh; T158 and T164 NACA shapes for STL (S)
+8. T070 geometry JSON export, T159 condition-estimate benchmark, T068 strip counts (S)
+9. T029 `.avl` writer (M), T030 error messages (M), T036 section type with thickness (S)
 10. CI tasks T054, T128, T053, T117 (CI runs again: the repo is public since 2026-12-06)
 
 **CI (2026-12-06):** GitHub Actions stopped starting jobs overnight (private-repo minutes used up); Kaishi made the repository public that morning, so CI is free again and the held pull requests are merged in stack order as they turn green.
@@ -191,6 +191,8 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T276 | [auto] | S | MAKESURF thickness nodes, part B: AVL interpolates the right section's upper and lower surfaces with the LEFT section's point count (`NSL`, amake.f lines 569-572). AIRFOIL, AFILE and NACA sections share one resampled count, so this bites only at a flat (2-point) right section after a non-flat left one: AVL then reads points 3..NSL of that section slot, which hold what an earlier surface's section left there (zeros in a fresh slot, already matched in T275). Model each slot's leftover points and copy the quirk | T275 | Scenario files where a later surface has a NACA-to-flat interval in a slot an earlier surface filled with a NACA or AIRFOIL section: nodes bit for bit on Linux against probe `cpoml_input` | done (2026-12-06, `task/T276-outline-leftovers`; outline_slots models INPUT's shared section slots; nodes bit-identical on Linux with leftovers on 4 thickness scenario files (t07-t10) and all of probe cpoml_input) |
 | T277 | [auto] | S | MAKESURF thickness nodes, part C: a `ravl check` note when an interval's nodes take leftover data from an earlier surface's section (T276), naming the surface, section and file line | T276 | The note's exact text on the T276 scenario files, and no note on every sample and scenario file without leftovers | done (2026-12-06, `task/T277-leftover-note`; a ravl check warning (not a note: it uses the warning list) on exactly the sections whose nodes differ from fresh slots: d81, d81t, t07-t09, s18_mixed) |
 | T278 | [auto] | S | UTF-8 files: AVL's line (256) and number-column (120, 128) limits count bytes too. Cut lines and number fields at AVL's byte positions in UTF-8 files as T274 does for names (a split character dropped, with a warning), then retire the non-ASCII warning | T274 | Scenario files with non-ASCII text crossing column 120, 128 and 256 run through the reference AVL: RAVL's values, names and refusals equal AVL's; no non-ASCII warning left | todo |
+| T279 | [auto] | S | `ravl check --controls --json`: the `D1 ... Dn` control list (T273) as a `controls` array in the JSON (number, key, constraint name; names that AVL cuts inside a UTF-8 character as RAVL's text plus the raw bytes) | T271, T273 | On all 398 files both load, the JSON list says what the text table says; exact JSON on 2 samples and 1 UTF-8 scenario file; schema in `docs/cli-json.md` | todo |
+| T284 | [auto] | S | Porting-map consistency test: every Rust item named in `docs/porting-map.md` (`ravl_x::path::item`) exists in the source, and every function with a `// Ported from AVL 3.52 file.f: ROUTINE` comment is listed on that routine's row | – | Test in `ravl-testdata` fails on a renamed or missing item (checked by a mutated copy of the map); passes on main | todo |
 | T040 | [auto] | M | Y-duplicate mirroring with control sign handling (SDUPL) | T245, T246, T066 | Matches AVL for a mirrored sample | split (into T251–T253) |
 | T251 | [auto] | S | SDUPL image strips, part 1: each `YDUPLICATE` image strip from its surface's (edges 1 and 2 swapped, `-Y + 2*YDUPL`, `TANLE` negated (AVL never sets the image `TANTE`, which stays 0), `AINC1`/`AINC2` swapped, `CLCD` and `LVISCSTRP` copied), as `ravl_geom::strips::image_strips` | T221, T243 | The `strips_input` and `strip_polar` probes already print AVL's 84 image surfaces: every image strip matches bit for bit on Linux (1e-10 elsewhere); proptest: imaging twice gives the strips back | done (2026-12-06, `task/T251-image-strips`; image_strips bit for bit on AVL's 84 image surfaces (probe strips_input), TANTE 0 as AVL leaves it; proptest: imaging twice gives the strips back) |
 | T252 | [auto] | S | SDUPL image vortices, part 2: the image's vortices (`RV1`/`RV2` swapped and mirrored, `RV`, `RC` mirrored, `DXV`, `CHORDV`, `SLOPEC`, `SLOPEV` copied; AVL leaves `RS` unset) | T244, T245, T251 | The T244 probe's image vortices match bit for bit on Linux on every sample with `YDUPLICATE` | done (2026-12-06, `task/T252-image-vortices`; every printed image vortex bit-identical on Linux (probe vortex_input); AVL leaves image RS at 0) |
@@ -342,6 +344,9 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T133 | [auto] | S | Theory page: the CD(CL) drag polar of `cdcl.f` with a plot of every sample polar | T122, T127 | Page builds; plotted points come from the ported function | todo |
 | T148 | [auto] | S | Theory note on the CDCL slope jump found in T127: dCD/dCL jumps at CLpos and CLneg because the stall branch divides by (CLpos - CLmin) or (CLmin - CLneg); page shows the jump size for every sample polar | T133 | Page builds; a test recomputes each listed jump from `ravl_aero::cdcl` to 1e-12 | todo |
 | T149 | [auto] | S | Analytic check: a high-aspect-ratio rectangular wing's lift slope CLa scales with Mach as the Prandtl-Glauert rule predicts (CLa(M) / CLa(0) against the lifting-line formula with beta) | T090, T123 | Within 1% for Mach 0.2, 0.4, 0.6, 0.7 | todo |
+| T280 | [auto] | S | Theory page: spanwise and chordwise vortex spacing (`sgutil.f` SPACER, CSPACER): the cosine, sine and equal laws, AVL's truncated pi (the last node at 1 - 4.5e-11, T220), with a plot of each law | T122 | Page builds; every formula names its routine; plotted nodes come from the ported functions | todo |
+| T281 | [auto] | S | Theory page: how AVL places sections and builds strips (SCALE, TRANSLATE, ANGLE, Ainc, Nspan per section, the interval rules of MAKESURF), with a figure of one sample's strips | T122 | Page builds; the figure's strip edges come from `ravl_geom::strips` | todo |
+| T282 | [auto] | S | Theory page: control surfaces: the hinge line, the default hinge vector, the sign of `YDUPLICATE` images, and how a deflection turns the normals (`ENC_D`, `ENV_D`) without moving the geometry | T122 | Page builds; every formula names its routine and links the porting-map row | todo |
 
 ## Phase 9: Bridge to CFD and FEM (STL export)
 
@@ -353,6 +358,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T158 | [auto] | S | NACA 4-digit closed-trailing-edge variant (last thickness coefficient -0.1036) for watertight lofting, next to AVL's open one | T034 | Thickness exactly 0 at x = 1; matches published ordinates of NACA 0012 to 1e-6 | todo |
 | T164 | [auto] | S | Standard NACA 4-digit mean line for the STL shape: z = c(2px - x²)/p² ahead of the maximum-camber position, z = c at x = p (AVL's `XLASEC/ZLASEC` use a different formula ahead of p and set ZF = 0 at x = p; see `ravl_geom::naca`) | T034 | Matches published NACA 2412 and 4412 ordinates to 1e-6; slope and thickness unchanged from AVL's | todo |
 | T129 | [auto] | S | Watertight-mesh checker for STL output: every edge shared by exactly two triangles in opposite directions, no zero-area triangles, outward normals (positive enclosed volume) | T126 | Passes for a closed cube and a sphere; fails with the exact reason for a cube with a missing face, a flipped face and a duplicated triangle | todo |
+| T283 | [auto] | S | Closed triangle mesh of a body of revolution from a `BODY` (its BFILE outline or AVL's default shape), ends closed with a point, for STL | T126 | Every edge shared by exactly two triangles; volume and wetted area of a cylinder-cone test body within 1e-3 of the analytic values; volume of `bd`'s fuselage within 1e-3 of AVL's printed body volume | todo |
 
 ## Things only Kaishi can provide
 

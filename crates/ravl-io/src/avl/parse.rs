@@ -539,9 +539,31 @@ fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError>
                 let polar = CdCl {
                     points: [[r[0], r[1]], [r[2], r[3]], [r[4], r[5]]],
                 };
-                match surfaces[i].sections.last_mut() {
+                let surf = &mut surfaces[i];
+                // AVL warns when the section before has CDmin <= 0 (its own
+                // polar, or the surface's, or none: zero).
+                // (AVL 3.52 ainput.f, INPUT: 'previous section defined with no polar'.)
+                if let [.., prev, _] = surf.sections.as_slice() {
+                    let cd_min = prev.cdcl.or(surf.cdcl).map_or(0.0, |c| c.ordered()[1][1]);
+                    if cd_min <= 0.0 {
+                        warnings.push(Warning {
+                            line: line.number,
+                            message: "previous section defined with no polar".into(),
+                        });
+                    }
+                }
+                if polar.is_unordered() {
+                    warnings.push(Warning {
+                        line: line.number,
+                        message: "the polar's CL values can't be ordered (none is above or \
+                                  below the first: equal or NaN); AVL 3.52 then reads past its \
+                                  arrays for the middle point, RAVL keeps the points as written"
+                            .into(),
+                    });
+                }
+                match surf.sections.last_mut() {
                     Some(sec) => sec.cdcl = Some(polar),
-                    None => surfaces[i].cdcl = Some(polar),
+                    None => surf.cdcl = Some(polar),
                 }
             }
             k @ ("NACA" | "AIRF" | "AFIL") => {

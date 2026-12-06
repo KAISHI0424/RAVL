@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. SFFORC T356; BDFORC T326; T342, T343 solver property tests (S); T302, T303 dump follow-ups (S); T311, T312 mesh checks (S)
+1. SFFORC T356; AERO totals T088 (needs T329 Trefftz); T342, T343 solver property tests and T311, T312 mesh checks (2nd porting thread); T302, T303 dump follow-ups (S)
 2. T293, T294 apparent mass (S); T297 derived unit names after a split (S); T296 `ravl mass --json` (S)
 3. T256 `.run` run-case limit (S, after T182); T266 stale controls waits on forces (T331)
 4. T180 `.run` line classes (S), then T057 run-case tables (M), T181, T182
@@ -311,7 +311,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T086 | [auto] | M | Body forces (BDFORC) | T192, T082 | Matches AVL's FB output for `bd` | split (into T324–T326) |
 | T324 | [auto] | S | Solver dump, body forces: rows for BDFORC's per-body force and moment (`CFBDY`, `CMBDY`) at the flight state, with unit sensitivities | T082 | bd and supra dumps regenerated; parser exact errors | done (2026-12-06, `task/T324-body-dump`; FBODY, DCPB, FTOT, FTOTU/D/G, BTOTU dump rows; parser exact errors) |
 | T325 | [auto] | S | BDFORC part 1: each body's force and moment from its source and doublet strengths at the flight state | T324, T192 | bd and supra equal the dump to 1e-10 | done (2026-12-06, `task/T325-bdforc`; FBODY and DCPB to 1e-10 from the pipeline, bit for bit from AVL's SRC) |
-| T326 | [auto] | S | BDFORC part 2: the body force sensitivities per unit freestream and rotation | T325 | bd and supra equal the dump to 1e-10 | todo |
+| T326 | [auto] | S | BDFORC part 2: the body force sensitivities per unit freestream and rotation | T325 | bd and supra equal the dump to 1e-10 | done (2026-12-06, `task/T326-bdforc-u`; BTOTU bit for bit on Linux; AVL's VEFF_U beta quirk kept) |
 | T087 | [auto] | M | Trefftz-plane induced drag (`atpforc.f` TPFORC, PGMAT) | T081 | CDi matches AVL for `vanilla` and `ellip` | split (into T327–T329) |
 | T327 | [auto] | S | Trefftz plane, part 1: the wake trace points and normals TPFORC builds per strip (`RT1`, `RT2`, `RTC`, Prandtl-Glauert scaled) | T082 | Equal to a probe of TPFORC's arrays on vanilla, ellip and b737 bit for bit on Linux | todo |
 | T328 | [auto] | S | Trefftz plane, part 2: the induced velocities on the trace (PGMAT-scaled 2D vortex sum) and their unit sensitivities | T327 | Equal to the probe on vanilla, ellip and b737 to 1e-10 | todo |

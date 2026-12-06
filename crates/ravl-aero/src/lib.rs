@@ -18,7 +18,7 @@ pub mod velsum;
 pub mod vortex;
 
 pub use aic::{Aic, core_size, image_planes, normalwash_aic, normalwash_aic_serial};
-pub use bdforc::{BodyForce, body_force, body_forces};
+pub use bdforc::{BodyForce, bodies_total_u, body_force, body_forces};
 pub use body::{
     BodyLine, SegmentStrength, SourceDoubletVelocity, UNIT_COMPONENTS, srdset, srdset_after,
     srdset_layout, srdvelc, vsrd, vsrd_par,

@@ -138,6 +138,30 @@ pub fn horseshoe_velocity(
     ]
 }
 
+/// Far-field velocity at `p` of a 3-D vortex doublet (a small closed vortex
+/// ring) at the origin with moment `m` = circulation × area × unit normal
+/// (right-hand rule about the ring):
+///
+/// ```text
+/// V = 1 / (4 pi) * (3 (m . r^) r^ - m) / r^3
+/// ```
+///
+/// A small closed vortex ring and a doublet of the same moment give the same
+/// far field. Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed.,
+/// section 10.4 (the equivalence of a vortex ring and a doublet panel) and
+/// section 3.5 (the 3-D doublet).
+pub fn doublet_velocity(p: [f64; 3], m: [f64; 3]) -> [f64; 3] {
+    let r = norm(p);
+    let rh = [p[0] / r, p[1] / r, p[2] / r];
+    let mr = dot(m, rh);
+    let k = 1.0 / (4.0 * PI * r * r * r);
+    [
+        k * (3.0 * mr * rh[0] - m[0]),
+        k * (3.0 * mr * rh[1] - m[1]),
+        k * (3.0 * mr * rh[2] - m[2]),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -262,6 +286,17 @@ mod tests {
         for k in 0..3 {
             assert!((with[k] - without[k] - seg[k]).abs() <= 1e-16);
         }
+    }
+
+    #[test]
+    fn doublet_on_and_off_axis() {
+        // On the axis: V = 2 m / (4 pi r^3); in the plane: -m / (4 pi r^3).
+        let m = [0.0, 0.0, 2.0];
+        let on = doublet_velocity([0.0, 0.0, 3.0], m);
+        assert!(close(on[2], 2.0 * 2.0 / (4.0 * PI * 27.0), 1e-15));
+        let side = doublet_velocity([3.0, 0.0, 0.0], m);
+        assert!(close(side[2], -2.0 / (4.0 * PI * 27.0), 1e-15));
+        assert_eq!([side[0], side[1]], [0.0, 0.0]);
     }
 
     mod props {

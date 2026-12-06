@@ -284,8 +284,10 @@ fn stations(kind: ShapeKind) -> usize {
 /// surface area gets [`zero_volume_warnings`]' or [`negative_area_warnings`]'
 /// warning; each section interval left without strips gets
 /// [`empty_interval_warnings`]' warning, and each body without a shape
-/// [`shapeless_body_warnings`]'. AVL's 500-strip arrays are checked as each
-/// surface is built ([`NSMAX`]).
+/// [`shapeless_body_warnings`]', and each section whose thickness nodes
+/// take an earlier surface's leftover outline
+/// [`thickness_leftover_warnings`]'. AVL's 500-strip arrays are checked as
+/// each surface is built ([`NSMAX`]).
 pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, LexError> {
     let mut strips = StripCount::default();
     let mut variables = Variables::default();
@@ -310,6 +312,7 @@ pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, Le
     body_warnings.extend(negative_area_warnings(&file, &shapes, &layout));
     body_warnings.extend(empty_interval_warnings(&file));
     body_warnings.extend(shapeless_body_warnings(&file, &shapes));
+    body_warnings.extend(thickness_leftover_warnings(&file, dir));
     body_warnings.extend(strips.warning);
     body_warnings.extend(strips.vortex_warning);
     body_warnings.extend(strips.surface_warning);
@@ -867,6 +870,57 @@ pub fn empty_interval_warnings(file: &AvlFile) -> Vec<Warning> {
                         k + 1,
                         k + 2,
                         iv.width
+                    ),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// A warning for each section whose thickness nodes (MAKESURF's
+/// `USE_CPOML` block) use outline points left over from an earlier
+/// surface: AVL reads a section's outline with the point count of the
+/// section before it (`NSL`), so a flat section (2 points) after a NACA,
+/// AIRFOIL or AFILE one reads points past its own, which hold what an
+/// earlier surface's section in the same place wrote
+/// ([`crate::strips::outline_slots`]). RAVL copies this; the warning says
+/// where. A section reading zeros past its own points (no earlier surface
+/// wrote there) gets none. The warning is on the section's `SECTION` line.
+// Ported from AVL 3.52 amake.f: MAKESURF (lines 569-572: AKIMA on the right section with NSL points)
+pub fn thickness_leftover_warnings(file: &AvlFile, dir: &std::path::Path) -> Vec<Warning> {
+    let shapes: Option<Vec<Vec<crate::section::SectionShape>>> = file
+        .surfaces
+        .iter()
+        .map(|s| {
+            s.sections
+                .iter()
+                .map(|sec| crate::section::section_shape(sec, dir).ok())
+                .collect()
+        })
+        .collect();
+    // A shape that can't be read has been refused before this.
+    let Some(shapes) = shapes else {
+        return Vec::new();
+    };
+    let slots = crate::strips::outline_slots(&shapes);
+    let mut out = Vec::new();
+    for ((s, sh), slot) in file.surfaces.iter().zip(&shapes).zip(&slots) {
+        for k in 1..sh.len() {
+            let (nsl, nsr) = (sh[k - 1].stations(), sh[k].stations());
+            let held = slot[k].x_lower.len().min(nsl);
+            if nsl > nsr && held > nsr {
+                out.push(Warning {
+                    line: s.sections[k].line,
+                    message: format!(
+                        "surface '{}' section {}: AVL 3.52 reads this section's outline with \
+                         section {}'s {nsl} points, so its thickness nodes use points {}-{held} \
+                         left over from an earlier surface's section {}; RAVL does the same",
+                        s.name,
+                        k + 1,
+                        k,
+                        nsr + 1,
+                        k + 1
                     ),
                 });
             }

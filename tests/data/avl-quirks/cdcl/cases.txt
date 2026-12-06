@@ -1,0 +1,9 @@
+# name: what the CDCL lines test
+c01_surface_orders: surface polars, all 6 orders of three distinct CLs
+c02_section_orders: section polars, all 6 orders
+c03_ties_surface: surface polars with two equal CLs (and -0.0 = 0.0)
+c04_ties_section: section polars with two equal CLs
+c05_extremes: exponents, D exponents, wide values, comments, commas, extra values, tiny values
+c06_no_polar_warning: AVL's 'previous section defined with no polar' warning
+c07_all_equal: three equal CLs (AVL reads past its arrays)
+c08_nan: a NaN CL (AVL reads past its arrays)

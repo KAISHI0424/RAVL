@@ -1,0 +1,222 @@
+# AVL 3.52 'LOAD <name>.avl' in this folder (printf 'LOAD <name>.avl\nQUIT\n' | xvfb-run -a avl): its CDCL messages in order, verbatim after '<name> '
+c01_surface_orders  ** Polar data for surface (all sections)
+c01_surface_orders     Reading CD(CL) data for surface
+c01_surface_orders      CLneg    =   -0.400  CD@CLneg =    0.01500
+c01_surface_orders      CL@CDmin =    0.500  CDmin    =    0.01020
+c01_surface_orders      CLpos    =    1.200  CD@CLpos =    0.02170
+c01_surface_orders  ** Polar data for surface (all sections)
+c01_surface_orders     Reading CD(CL) data for surface
+c01_surface_orders      CLneg    =   -0.400  CD@CLneg =    0.01500
+c01_surface_orders      CL@CDmin =    0.500  CDmin    =    0.01020
+c01_surface_orders      CLpos    =    1.200  CD@CLpos =    0.02170
+c01_surface_orders  ** Polar data for surface (all sections)
+c01_surface_orders     Reading CD(CL) data for surface
+c01_surface_orders      CLneg    =   -0.400  CD@CLneg =    0.01500
+c01_surface_orders      CL@CDmin =    0.500  CDmin    =    0.01020
+c01_surface_orders      CLpos    =    1.200  CD@CLpos =    0.02170
+c01_surface_orders  ** Polar data for surface (all sections)
+c01_surface_orders     Reading CD(CL) data for surface
+c01_surface_orders      CLneg    =   -0.400  CD@CLneg =    0.01500
+c01_surface_orders      CL@CDmin =    0.500  CDmin    =    0.01020
+c01_surface_orders      CLpos    =    1.200  CD@CLpos =    0.02170
+c01_surface_orders  ** Polar data for surface (all sections)
+c01_surface_orders     Reading CD(CL) data for surface
+c01_surface_orders      CLneg    =   -0.400  CD@CLneg =    0.01500
+c01_surface_orders      CL@CDmin =    0.500  CDmin    =    0.01020
+c01_surface_orders      CLpos    =    1.200  CD@CLpos =    0.02170
+c01_surface_orders  ** Polar data for surface (all sections)
+c01_surface_orders     Reading CD(CL) data for surface
+c01_surface_orders      CLneg    =   -0.400  CD@CLneg =    0.01500
+c01_surface_orders      CL@CDmin =    0.500  CDmin    =    0.01020
+c01_surface_orders      CLpos    =    1.200  CD@CLpos =    0.02170
+c02_section_orders     Reading CD(CL) data for section
+c02_section_orders      CLneg    =   -0.400  CD@CLneg =    0.01500
+c02_section_orders      CL@CDmin =    0.500  CDmin    =    0.01020
+c02_section_orders      CLpos    =    1.200  CD@CLpos =    0.02170
+c02_section_orders     Reading CD(CL) data for section
+c02_section_orders      CLneg    =   -0.400  CD@CLneg =    0.01500
+c02_section_orders      CL@CDmin =    0.500  CDmin    =    0.01020
+c02_section_orders      CLpos    =    1.200  CD@CLpos =    0.02170
+c02_section_orders     Reading CD(CL) data for section
+c02_section_orders      CLneg    =   -0.400  CD@CLneg =    0.01500
+c02_section_orders      CL@CDmin =    0.500  CDmin    =    0.01020
+c02_section_orders      CLpos    =    1.200  CD@CLpos =    0.02170
+c02_section_orders     Reading CD(CL) data for section
+c02_section_orders      CLneg    =   -0.400  CD@CLneg =    0.01500
+c02_section_orders      CL@CDmin =    0.500  CDmin    =    0.01020
+c02_section_orders      CLpos    =    1.200  CD@CLpos =    0.02170
+c02_section_orders     Reading CD(CL) data for section
+c02_section_orders      CLneg    =   -0.400  CD@CLneg =    0.01500
+c02_section_orders      CL@CDmin =    0.500  CDmin    =    0.01020
+c02_section_orders      CLpos    =    1.200  CD@CLpos =    0.02170
+c02_section_orders     Reading CD(CL) data for section
+c02_section_orders      CLneg    =   -0.400  CD@CLneg =    0.01500
+c02_section_orders      CL@CDmin =    0.500  CDmin    =    0.01020
+c02_section_orders      CLpos    =    1.200  CD@CLpos =    0.02170
+c03_ties_surface  ** Polar data for surface (all sections)
+c03_ties_surface     Reading CD(CL) data for surface
+c03_ties_surface      CLneg    =    0.500  CD@CLneg =    0.01100
+c03_ties_surface      CL@CDmin =    0.500  CDmin    =    0.01200
+c03_ties_surface      CLpos    =    1.000  CD@CLpos =    0.01300
+c03_ties_surface  ** Polar data for surface (all sections)
+c03_ties_surface     Reading CD(CL) data for surface
+c03_ties_surface      CLneg    =    0.500  CD@CLneg =    0.01100
+c03_ties_surface      CL@CDmin =    0.500  CDmin    =    0.01300
+c03_ties_surface      CLpos    =    1.000  CD@CLpos =    0.01200
+c03_ties_surface  ** Polar data for surface (all sections)
+c03_ties_surface     Reading CD(CL) data for surface
+c03_ties_surface      CLneg    =    0.500  CD@CLneg =    0.01200
+c03_ties_surface      CL@CDmin =    0.500  CDmin    =    0.01300
+c03_ties_surface      CLpos    =    1.000  CD@CLpos =    0.01100
+c03_ties_surface  ** Polar data for surface (all sections)
+c03_ties_surface     Reading CD(CL) data for surface
+c03_ties_surface      CLneg    =    0.500  CD@CLneg =    0.01100
+c03_ties_surface      CL@CDmin =    1.000  CDmin    =    0.01300
+c03_ties_surface      CLpos    =    1.000  CD@CLpos =    0.01200
+c03_ties_surface  ** Polar data for surface (all sections)
+c03_ties_surface     Reading CD(CL) data for surface
+c03_ties_surface      CLneg    =    0.500  CD@CLneg =    0.01200
+c03_ties_surface      CL@CDmin =    1.000  CDmin    =    0.01300
+c03_ties_surface      CLpos    =    1.000  CD@CLpos =    0.01100
+c03_ties_surface  ** Polar data for surface (all sections)
+c03_ties_surface     Reading CD(CL) data for surface
+c03_ties_surface      CLneg    =    0.500  CD@CLneg =    0.01300
+c03_ties_surface      CL@CDmin =    1.000  CDmin    =    0.01200
+c03_ties_surface      CLpos    =    1.000  CD@CLpos =    0.01100
+c03_ties_surface  ** Polar data for surface (all sections)
+c03_ties_surface     Reading CD(CL) data for surface
+c03_ties_surface      CLneg    =   -0.000  CD@CLneg =    0.01100
+c03_ties_surface      CL@CDmin =    0.000  CDmin    =    0.01200
+c03_ties_surface      CLpos    =    0.250  CD@CLpos =    0.01300
+c04_ties_section     Reading CD(CL) data for section
+c04_ties_section      CLneg    =    0.500  CD@CLneg =    0.01100
+c04_ties_section      CL@CDmin =    0.500  CDmin    =    0.01200
+c04_ties_section      CLpos    =    1.000  CD@CLpos =    0.01300
+c04_ties_section     Reading CD(CL) data for section
+c04_ties_section      CLneg    =    0.500  CD@CLneg =    0.01100
+c04_ties_section      CL@CDmin =    0.500  CDmin    =    0.01300
+c04_ties_section      CLpos    =    1.000  CD@CLpos =    0.01200
+c04_ties_section     Reading CD(CL) data for section
+c04_ties_section      CLneg    =    0.500  CD@CLneg =    0.01200
+c04_ties_section      CL@CDmin =    0.500  CDmin    =    0.01300
+c04_ties_section      CLpos    =    1.000  CD@CLpos =    0.01100
+c04_ties_section     Reading CD(CL) data for section
+c04_ties_section      CLneg    =    0.500  CD@CLneg =    0.01100
+c04_ties_section      CL@CDmin =    1.000  CDmin    =    0.01300
+c04_ties_section      CLpos    =    1.000  CD@CLpos =    0.01200
+c04_ties_section     Reading CD(CL) data for section
+c04_ties_section      CLneg    =    0.500  CD@CLneg =    0.01200
+c04_ties_section      CL@CDmin =    1.000  CDmin    =    0.01300
+c04_ties_section      CLpos    =    1.000  CD@CLpos =    0.01100
+c04_ties_section     Reading CD(CL) data for section
+c04_ties_section      CLneg    =    0.500  CD@CLneg =    0.01300
+c04_ties_section      CL@CDmin =    1.000  CDmin    =    0.01200
+c04_ties_section      CLpos    =    1.000  CD@CLpos =    0.01100
+c04_ties_section     Reading CD(CL) data for section
+c04_ties_section      CLneg    =   -0.000  CD@CLneg =    0.01100
+c04_ties_section      CL@CDmin =    0.000  CDmin    =    0.01200
+c04_ties_section      CLpos    =    0.250  CD@CLpos =    0.01300
+c05_extremes     Reading CD(CL) data for section
+c05_extremes      CLneg    =   -1.500  CD@CLneg =    0.01235
+c05_extremes      CL@CDmin =    0.000  CDmin    =    0.00988
+c05_extremes      CLpos    =    2.500  CD@CLpos =    0.03333
+c05_extremes     Reading CD(CL) data for section
+c05_extremes      CLneg    =   -0.001  CD@CLneg =    0.00002
+c05_extremes      CL@CDmin =    0.000  CDmin    =    0.00003
+c05_extremes      CLpos    =    0.001  CD@CLpos =    0.00001
+c05_extremes     Reading CD(CL) data for section
+c05_extremes      CLneg    = -123.457  CD@CLneg =    1.50000
+c05_extremes      CL@CDmin =    0.123  CDmin    = **********
+c05_extremes      CLpos    = 9999.999  CD@CLpos =    0.50000
+c05_extremes     Reading CD(CL) data for section
+c05_extremes      CLneg    =   -0.400  CD@CLneg =    0.02000
+c05_extremes      CL@CDmin =    0.500  CDmin    =    0.01000
+c05_extremes      CLpos    =    1.200  CD@CLpos =    0.03000
+c05_extremes     Reading CD(CL) data for section
+c05_extremes      CLneg    =   -0.400  CD@CLneg =    0.02000
+c05_extremes      CL@CDmin =    0.500  CDmin    =    0.01000
+c05_extremes      CLpos    =    1.200  CD@CLpos =    0.03000
+c05_extremes     Reading CD(CL) data for section
+c05_extremes      CLneg    =   -0.400  CD@CLneg =    0.02000
+c05_extremes      CL@CDmin =    0.500  CDmin    =    0.01000
+c05_extremes      CLpos    =    1.200  CD@CLpos =    0.03000
+c05_extremes     Reading CD(CL) data for section
+c05_extremes      CLneg    =   -0.000  CD@CLneg =   -0.00000
+c05_extremes      CL@CDmin =    0.000  CDmin    =    0.00000
+c05_extremes      CLpos    =    0.000  CD@CLpos =    0.00000
+c06_no_polar_warning  * AINPUT: previous section defined with no polar
+c06_no_polar_warning     Reading CD(CL) data for section
+c06_no_polar_warning      CLneg    =   -0.400  CD@CLneg =    0.01500
+c06_no_polar_warning      CL@CDmin =    0.500  CDmin    =    0.01000
+c06_no_polar_warning      CLpos    =    1.200  CD@CLpos =    0.02000
+c06_no_polar_warning     Reading CD(CL) data for section
+c06_no_polar_warning      CLneg    =   -0.400  CD@CLneg =    0.01500
+c06_no_polar_warning      CL@CDmin =    0.500  CDmin    =    0.00000
+c06_no_polar_warning      CLpos    =    1.200  CD@CLpos =    0.02000
+c06_no_polar_warning  * AINPUT: previous section defined with no polar
+c06_no_polar_warning     Reading CD(CL) data for section
+c06_no_polar_warning      CLneg    =   -0.400  CD@CLneg =    0.01500
+c06_no_polar_warning      CL@CDmin =    0.500  CDmin    =    0.01000
+c06_no_polar_warning      CLpos    =    1.200  CD@CLpos =    0.02000
+c06_no_polar_warning     Reading CD(CL) data for section
+c06_no_polar_warning      CLneg    =   -0.400  CD@CLneg =    0.01500
+c06_no_polar_warning      CL@CDmin =    0.500  CDmin    =   -0.00100
+c06_no_polar_warning      CLpos    =    1.200  CD@CLpos =    0.02000
+c06_no_polar_warning  * AINPUT: previous section defined with no polar
+c06_no_polar_warning     Reading CD(CL) data for section
+c06_no_polar_warning      CLneg    =   -0.400  CD@CLneg =    0.01500
+c06_no_polar_warning      CL@CDmin =    0.500  CDmin    =    0.01000
+c06_no_polar_warning      CLpos    =    1.200  CD@CLpos =    0.02000
+c06_no_polar_warning  ** Polar data for surface (all sections)
+c06_no_polar_warning     Reading CD(CL) data for surface
+c06_no_polar_warning      CLneg    =   -0.400  CD@CLneg =    0.01500
+c06_no_polar_warning      CL@CDmin =    0.500  CDmin    =    0.01000
+c06_no_polar_warning      CLpos    =    1.200  CD@CLpos =    0.02000
+c06_no_polar_warning     Reading CD(CL) data for section
+c06_no_polar_warning      CLneg    =   -0.300  CD@CLneg =    0.01500
+c06_no_polar_warning      CL@CDmin =    0.400  CDmin    =    0.01100
+c06_no_polar_warning      CLpos    =    1.100  CD@CLpos =    0.02000
+c06_no_polar_warning  ** Polar data for surface (all sections)
+c06_no_polar_warning     Reading CD(CL) data for surface
+c06_no_polar_warning      CLneg    =   -0.400  CD@CLneg =    0.01500
+c06_no_polar_warning      CL@CDmin =    0.500  CDmin    =    0.00000
+c06_no_polar_warning      CLpos    =    1.200  CD@CLpos =    0.02000
+c06_no_polar_warning  * AINPUT: previous section defined with no polar
+c06_no_polar_warning     Reading CD(CL) data for section
+c06_no_polar_warning      CLneg    =   -0.300  CD@CLneg =    0.01500
+c06_no_polar_warning      CL@CDmin =    0.400  CDmin    =    0.01100
+c06_no_polar_warning      CLpos    =    1.100  CD@CLpos =    0.02000
+c06_no_polar_warning     Reading CD(CL) data for section
+c06_no_polar_warning      CLneg    =   -0.400  CD@CLneg =    0.01500
+c06_no_polar_warning      CL@CDmin =    0.500  CDmin    =    0.01000
+c06_no_polar_warning      CLpos    =    1.200  CD@CLpos =    0.02000
+c06_no_polar_warning     Reading CD(CL) data for section
+c06_no_polar_warning      CLneg    =   -0.300  CD@CLneg =    0.01500
+c06_no_polar_warning      CL@CDmin =    0.400  CDmin    =    0.01100
+c06_no_polar_warning      CLpos    =    1.100  CD@CLpos =    0.02000
+c06_no_polar_warning     Reading CD(CL) data for section
+c06_no_polar_warning      CLneg    =   -0.400  CD@CLneg =    0.01500
+c06_no_polar_warning      CL@CDmin =    0.500  CDmin    =    0.00000
+c06_no_polar_warning      CLpos    =    1.200  CD@CLpos =    0.02000
+c06_no_polar_warning  * AINPUT: previous section defined with no polar
+c06_no_polar_warning     Reading CD(CL) data for section
+c06_no_polar_warning      CLneg    =   -0.300  CD@CLneg =    0.01500
+c06_no_polar_warning      CL@CDmin =    0.400  CDmin    =    0.01100
+c06_no_polar_warning      CLpos    =    1.100  CD@CLpos =    0.02000
+c07_all_equal     Reading CD(CL) data for section
+c07_all_equal      CLneg    =    0.500  CD@CLneg =    0.01100
+c07_all_equal      CL@CDmin =    0.000  CDmin    =    0.00000
+c07_all_equal      CLpos    =    0.500  CD@CLpos =    0.01100
+c07_all_equal     Reading CD(CL) data for section
+c07_all_equal      CLneg    =   -0.400  CD@CLneg =    0.01500
+c07_all_equal      CL@CDmin =    0.500  CDmin    =    0.01000
+c07_all_equal      CLpos    =    1.200  CD@CLpos =    0.02000
+c08_nan     Reading CD(CL) data for section
+c08_nan      CLneg    =      NaN  CD@CLneg =    0.01100
+c08_nan      CL@CDmin =    0.000  CDmin    =    0.00000
+c08_nan      CLpos    =      NaN  CD@CLpos =    0.01100
+c08_nan  * AINPUT: previous section defined with no polar
+c08_nan     Reading CD(CL) data for section
+c08_nan      CLneg    =   -0.400  CD@CLneg =    0.01500
+c08_nan      CL@CDmin =    0.500  CDmin    =    0.01000
+c08_nan      CLpos    =    1.200  CD@CLpos =    0.02000

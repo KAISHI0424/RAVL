@@ -188,6 +188,32 @@ impl CdCl {
     // Ported from AVL 3.52 ainput.f: INPUT (CDCL keyword, LMIN/LMID/LMAX)
     pub fn ordered(&self) -> [[f64; 2]; 3] {
         let p = &self.points;
+        let (lmin, lmax) = self.lmin_lmax();
+        if lmin == lmax {
+            // See `is_unordered`: AVL would index out of bounds here
+            // (LMID = 4); keep the points as written instead.
+            return *p;
+        }
+        // The indices 0, 1, 2 add up to 3, which gives the remaining one.
+        let lmid = 3 - (lmin + lmax);
+        [p[lmin], p[lmid], p[lmax]]
+    }
+
+    /// Whether AVL's LMIN/LMAX search finds no order: no CL value is above or
+    /// below the first one (all equal, or NaN, where no comparison is true). AVL then
+    /// sets LMID = 4 and reads past its arrays for the middle point, so what
+    /// it stores there is whatever lies in memory; its CLneg and CLpos are
+    /// both the first point. [`CdCl::ordered`] keeps the points as written.
+    pub fn is_unordered(&self) -> bool {
+        let (lmin, lmax) = self.lmin_lmax();
+        lmin == lmax
+    }
+
+    /// AVL's `LMIN`, `LMAX` (from 0): the first smallest and the first
+    /// largest CL, compared with strict `<` and `>` from the first point.
+    // Ported from AVL 3.52 ainput.f: INPUT (CDCL keyword, LMIN/LMAX loop)
+    fn lmin_lmax(&self) -> (usize, usize) {
+        let p = &self.points;
         let (mut lmax, mut lmin) = (0, 0);
         for l in 1..3 {
             if p[l][0] > p[lmax][0] {
@@ -197,14 +223,7 @@ impl CdCl {
                 lmin = l;
             }
         }
-        if lmin == lmax {
-            // All three CL values are equal. AVL would index out of bounds here
-            // (LMID = 4); keep the points as written instead.
-            return *p;
-        }
-        // The indices 0, 1, 2 add up to 3, which gives the remaining one.
-        let lmid = 3 - (lmin + lmax);
-        [p[lmin], p[lmid], p[lmax]]
+        (lmin, lmax)
     }
 }
 

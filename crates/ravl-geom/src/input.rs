@@ -278,8 +278,9 @@ fn stations(kind: ShapeKind) -> usize {
 /// relative to `dir`. This is what `ravl check` runs.
 ///
 /// Then the bodies are built as AVL builds them ([`body_layout`]), and each
-/// body with a `BFILE` shape that comes out with zero volume gets
-/// [`zero_volume_warnings`]' warning.
+/// body with a `BFILE` shape that comes out with zero volume or a negative
+/// surface area gets [`zero_volume_warnings`]' or [`negative_area_warnings`]'
+/// warning.
 pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, LexError> {
     let mut file = parse_avl_bytes_with(
         bytes,
@@ -294,11 +295,36 @@ pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, Le
         column: 1,
         message: e.to_string(),
     })?;
-    for w in zero_volume_warnings(&file, &shapes, &layout) {
+    let mut body_warnings = zero_volume_warnings(&file, &shapes, &layout);
+    body_warnings.extend(negative_area_warnings(&file, &shapes, &layout));
+    for w in body_warnings {
         let at = file.warnings.partition_point(|v| v.line <= w.line);
         file.warnings.insert(at, w);
     }
     Ok(file)
+}
+
+/// The bodies of `file` built from a `BFILE` shape, with the line of their
+/// last `BFILE` file name and their body in `layout` (from [`body_layout`]
+/// with `shapes`; an image body follows its body there).
+fn bfile_bodies<'a>(
+    file: &'a AvlFile,
+    shapes: &[BodyShape],
+    layout: &'a BodyLayout,
+) -> Vec<(&'a str, usize, &'a crate::mesh::Body)> {
+    let mut out = Vec::new();
+    let mut k = 0; // index into layout.bodies
+    for (body, shape) in file.bodies.iter().zip(shapes) {
+        if !shape.is_kept() {
+            continue;
+        }
+        let built = &layout.bodies[k];
+        k += 1 + usize::from(body.y_duplicate.is_some());
+        if let (BodyShape::Shape(_), Some(f)) = (shape, body.files.last()) {
+            out.push((body.name.as_str(), f.line, built));
+        }
+    }
+    out
 }
 
 /// A warning for each body of `file` with a `BFILE` shape whose body in
@@ -313,26 +339,42 @@ pub fn zero_volume_warnings(
     shapes: &[BodyShape],
     layout: &BodyLayout,
 ) -> Vec<Warning> {
-    let mut out = Vec::new();
-    let mut k = 0; // index into layout.bodies
-    for (body, shape) in file.bodies.iter().zip(shapes) {
-        if !shape.is_kept() {
-            continue;
-        }
-        let built = &layout.bodies[k];
-        k += 1 + usize::from(body.y_duplicate.is_some());
-        if let (BodyShape::Shape(_), Some(f)) = (shape, body.files.last())
-            && built.volume == 0.0
-        {
-            out.push(Warning {
-                line: f.line,
-                message: format!(
-                    "body '{}' has zero volume as AVL builds it (length {}): its shape has no \
-                     thickness, so AVL 3.52 gives it no forces",
-                    body.name, built.length
-                ),
-            });
-        }
-    }
-    out
+    bfile_bodies(file, shapes, layout)
+        .into_iter()
+        .filter(|(_, _, built)| built.volume == 0.0)
+        .map(|(name, line, built)| Warning {
+            line,
+            message: format!(
+                "body '{name}' has zero volume as AVL builds it (length {}): its shape has no \
+                 thickness, so AVL 3.52 gives it no forces",
+                built.length
+            ),
+        })
+        .collect()
+}
+
+/// A warning for each body of `file` with a `BFILE` shape whose body in
+/// `layout` has a negative surface area: the shape's two sides cross, so
+/// its thickness, and with it the radius of some nodes, comes out negative.
+/// AVL 3.52 prints that area in its body rows and still uses the radii
+/// (checked against AVL's `FB` row of `shape-warn/s16_body_hook`). On the
+/// line of the body's last `BFILE` file name, with the area as AVL prints
+/// it.
+pub fn negative_area_warnings(
+    file: &AvlFile,
+    shapes: &[BodyShape],
+    layout: &BodyLayout,
+) -> Vec<Warning> {
+    bfile_bodies(file, shapes, layout)
+        .into_iter()
+        .filter(|(_, _, built)| built.surface_area < 0.0)
+        .map(|(name, line, built)| Warning {
+            line,
+            message: format!(
+                "body '{name}' has a negative surface area as AVL builds it ({:.6}): its shape's \
+                 two sides cross, so some radii come out negative, and AVL 3.52 uses them",
+                built.surface_area
+            ),
+        })
+        .collect()
 }

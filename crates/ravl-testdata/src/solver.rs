@@ -27,6 +27,9 @@
 //! VELU <n> <i> <WC_U(1:3,i,n)> <WV_U(1:3,i,n)>   (n = 1..6, sampled rows)
 //! VELD <n> <i> <WC_D(1:3,i,n)> <WV_D(1:3,i,n)>   (every control, sampled rows)
 //! VELG <n> <i> <WC_G(1:3,i,n)> <WV_G(1:3,i,n)>   (every design, sampled rows)
+//! GDSTATE <k> <ALFA> <BETA> <VINF(3)> <WROT(3)>   (GDCALC's flight state k, T316)
+//! GDD <k> <n> <i> <GAM_D(i,n)>    (GDCALC at state k: every control, every vortex)
+//! GDG <k> <n> <i> <GAM_G(i,n)>    (GDCALC at state k: every design, every vortex)
 //! ```
 //!
 //! The sampled rows are [`solver_rows`]. Other lines are AVL's own messages,
@@ -59,6 +62,17 @@ pub struct FlightState {
 /// One sampled velocity row: (row `i`, 1-based; `WC..(1:3, i)`;
 /// `WV..(1:3, i)`).
 pub type VelRow = (usize, [f64; 3], [f64; 3]);
+
+/// GDCALC's circulation derivatives at one flight state (T316).
+#[derive(Debug, Clone, PartialEq)]
+pub struct GdcalcState {
+    /// The flight state: alpha, beta (radians), `VINF`, `WROT`.
+    pub state: FlightState,
+    /// `GAM_D(i, n)`: `gam_d[n][i]`.
+    pub gam_d: Vec<Vec<f64>>,
+    /// `GAM_G(i, n)`: `gam_g[n][i]`.
+    pub gam_g: Vec<Vec<f64>>,
+}
 
 /// One solver dump.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -120,6 +134,9 @@ pub struct SolverDump {
     pub vel_d: Vec<Vec<VelRow>>,
     /// `WC_G`, `WV_G` on the sampled rows, per design variable.
     pub vel_g: Vec<Vec<VelRow>>,
+    /// GDCALC at the flight states `GDSTATE` 1, 2, ... (after the VELSUM
+    /// rows).
+    pub gdcalc: Vec<GdcalcState>,
     /// AVL's own messages.
     pub messages: Vec<String>,
 }
@@ -142,9 +159,9 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 19] = [
+const KEYS: [&str; 22] = [
     "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
-    "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG",
+    "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG", "GDSTATE", "GDD", "GDG",
 ];
 
 /// Read the `<n> <i>` of a per-variable row on the sampled rows `rows`
@@ -272,6 +289,9 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
             return Err(f.err("before the SOLVER row"));
         }
         let n = d.nvor;
+        if !d.gdcalc.is_empty() && !matches!(key, "GDSTATE" | "GDD" | "GDG") {
+            return Err(f.err("after the GDSTATE rows"));
+        }
         // Rows come in key order: LVNC, AICS, AIC, GAM.
         let order = |done: bool, what: &str| -> Result<(), DataError> {
             if done {
@@ -464,6 +484,54 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                 let (c, v) = two_vec(&mut f)?;
                 d.vel_g.last_mut().unwrap().push((i, c, v));
             }
+            "GDSTATE" => {
+                let rows = want_rows.len();
+                order(
+                    d.state.is_some()
+                        && d.vel.len() == n
+                        && entries(&d.vel_u) == 6 * rows
+                        && entries(&d.vel_d) == d.ncontrol * rows
+                        && entries(&d.vel_g) == d.ndesign * rows,
+                    "every VELG row",
+                )?;
+                if let Some(g) = d.gdcalc.last() {
+                    order(entries(&g.gam_d) == d.ncontrol * n, "every GDD row")?;
+                    order(entries(&g.gam_g) == d.ndesign * n, "every GDG row")?;
+                }
+                f.index(d.gdcalc.len() + 1)?;
+                d.gdcalc.push(GdcalcState {
+                    state: FlightState {
+                        alpha: f.real()?,
+                        beta: f.real()?,
+                        vinf: f.vec3()?,
+                        wrot: f.vec3()?,
+                    },
+                    gam_d: Vec::new(),
+                    gam_g: Vec::new(),
+                });
+            }
+            "GDD" => {
+                let k = d.gdcalc.len();
+                let Some(g) = d.gdcalc.last_mut() else {
+                    return Err(f.err("before the GDSTATE row"));
+                };
+                f.index(k)?;
+                if !g.gam_g.is_empty() {
+                    return Err(f.err("out of place"));
+                }
+                nested_index(&mut f, &mut g.gam_d, d.ncontrol, n, "control")?;
+                g.gam_d.last_mut().unwrap().push(f.real()?);
+            }
+            "GDG" => {
+                let k = d.gdcalc.len();
+                let Some(g) = d.gdcalc.last_mut() else {
+                    return Err(f.err("before the GDSTATE row"));
+                };
+                order(entries(&g.gam_d) == d.ncontrol * n, "every GDD row")?;
+                f.index(k)?;
+                nested_index(&mut f, &mut g.gam_g, d.ndesign, n, "design")?;
+                g.gam_g.last_mut().unwrap().push(f.real()?);
+            }
             "GAMD" => {
                 order(d.gam.len() == n, "every GAM row")?;
                 if !d.gam_g.is_empty() || d.state.is_some() {
@@ -560,6 +628,16 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
         if got != want {
             return Err(DataError(format!(
                 "VEL, VSRD, VELU, VELD, VELG rows: {got:?}, expected {want:?}"
+            )));
+        }
+    }
+    for (k, g) in d.gdcalc.iter().enumerate() {
+        let got = [entries(&g.gam_d), entries(&g.gam_g)];
+        let want = [d.ncontrol * d.nvor, d.ndesign * d.nvor];
+        if got != want {
+            return Err(DataError(format!(
+                "GDCALC state {}: GDD, GDG rows {got:?}, expected {want:?}",
+                k + 1
             )));
         }
     }
@@ -983,5 +1061,104 @@ mod tests {
             err(&b.replace(&format!("VSRD 2 {row}\n"), "")),
             "line 31: VELU row before every VSRD row"
         );
+    }
+
+    /// [`with_design`] with two GDCALC states: GDD rows of the control,
+    /// GDG rows of the design variable (lines 46 to 55).
+    fn with_gdcalc() -> String {
+        let z = "0.0000000000000000E+000";
+        let mut t = with_design();
+        for k in 1..=2 {
+            t += &format!("GDSTATE {k} {z} {z} {ONE} {z} {z} {z} {z} {TWO}\n");
+            for i in 1..=2 {
+                t += &format!("GDD {k} 1 {i} {TWO}\n");
+            }
+            for i in 1..=2 {
+                t += &format!("GDG {k} 1 {i} {ONE}\n");
+            }
+        }
+        t
+    }
+
+    #[test]
+    fn gdcalc_rows() {
+        let d = parse_solver(&with_gdcalc()).unwrap();
+        assert_eq!(d.gdcalc.len(), 2);
+        let g = &d.gdcalc[1];
+        assert_eq!(
+            (g.state.vinf, g.state.wrot),
+            ([1.0, 0.0, 0.0], [0.0, 0.0, 2.0])
+        );
+        assert_eq!(g.gam_d, [vec![2.0, 2.0]]);
+        assert_eq!(g.gam_g, [vec![1.0, 1.0]]);
+        // Older dumps without GDCALC rows still parse.
+        assert!(parse_solver(&with_design()).unwrap().gdcalc.is_empty());
+        let z = "0.0000000000000000E+000";
+        let row = format!("{ONE} {z} {z} {z} {TWO} {z}");
+        let t = with_gdcalc();
+        let cases: Vec<(String, &str)> = vec![
+            (
+                t.replace("GDSTATE 2", "GDSTATE 3"),
+                "line 51: GDSTATE row: number 3, expected 2",
+            ),
+            (
+                t.replace("GDD 1 1 1", "GDD 2 1 1"),
+                "line 47: GDD row: number 2, expected 1",
+            ),
+            (
+                t.replace("GDD 1 1 2", "GDD 1 2 1"),
+                "line 48: GDD row: control 2, expected 1",
+            ),
+            (
+                t.replace("GDG 2 1 2", "GDG 2 1 3"),
+                "line 55: GDG row: number 3, expected 2",
+            ),
+            (
+                t.replace(&format!("GDD 1 1 2 {TWO}\n"), ""),
+                "line 48: GDG row before every GDD row",
+            ),
+            (
+                t.replace(&format!("GDG 1 1 2 {ONE}\n"), ""),
+                "line 50: GDSTATE row before every GDG row",
+            ),
+            (
+                t.replace(&format!("GDG 2 1 2 {ONE}\n"), ""),
+                "GDCALC state 2: GDD, GDG rows [2, 1], expected [2, 2]",
+            ),
+            (
+                t.replace(&format!("VELG 1 2 {row}\n"), ""),
+                "line 45: GDSTATE row before every VELG row",
+            ),
+            (
+                t.replace("GDSTATE 1", "GDD 1 1 1 1\nGDSTATE 1"),
+                "line 46: GDD row: before the GDSTATE row",
+            ),
+            (
+                t.replace("GDSTATE 2", &format!("VELG 1 3 {row}\nGDSTATE 2")),
+                "line 51: VELG row: after the GDSTATE rows",
+            ),
+            (
+                t.replace("GDG 1 1 1", "GDD 1 1 3"),
+                "line 49: GDD row: control 1, expected 2",
+            ),
+            (
+                t.clone() + &format!("GDD 2 1 1 {ONE}\n"),
+                "line 56: GDD row: out of place",
+            ),
+            (
+                t.replace("GDD 1 1 1 ", "GDD 1 1 1 X"),
+                "line 47: GDD row: 'X2.0000000000000000E+000' is not an ES25.16E3 number",
+            ),
+            (
+                t.replace(
+                    &format!("GDD 1 1 1 {TWO}"),
+                    &format!("GDD 1 1 1 {TWO} {TWO}"),
+                ),
+                "line 47: GDD row: extra field '2.0000000000000000E+000'",
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(err(&text), want, "{text}");
+        }
     }
 }

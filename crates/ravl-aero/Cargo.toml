@@ -10,6 +10,7 @@ authors.workspace = true
 [dependencies]
 ravl-geom = { path = "../ravl-geom" }
 faer = { workspace = true }
+rayon = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }

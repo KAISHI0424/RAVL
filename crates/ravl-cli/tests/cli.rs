@@ -50,8 +50,16 @@ fn help_lists_every_subcommand() {
         .args(["help", "check"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("Usage: ravl check <FILE>"))
-        .stdout(predicate::str::contains("<FILE>  The .avl file"));
+        .stdout(predicate::str::contains(
+            "Usage: ravl check [OPTIONS] <FILE>",
+        ))
+        .stdout(predicate::str::contains("<FILE>  The .avl file"))
+        .stdout(predicate::str::contains(
+            "--json      Print the result as one JSON object (see docs/cli-json.md)",
+        ))
+        .stdout(predicate::str::contains(
+            "--controls  After the report, print AVL's variable/constraint table with the D1 ... Dn control variables, as OPER first shows it",
+        ));
 }
 
 #[test]
@@ -95,14 +103,18 @@ fn usage_errors_exit_with_code_2() {
         ));
 }
 
+/// `ravl mass` is implemented (T113): a missing file is a read error, not
+/// "not implemented".
 #[test]
-fn pending_subcommands_say_so() {
+fn mass_on_a_missing_file_is_a_read_error() {
     ravl()
         .args(["mass", "a.mass"])
         .assert()
         .code(1)
         .stdout("")
-        .stderr("ravl mass: not implemented yet (task T113)\n");
+        .stderr(predicate::str::starts_with(
+            "ravl mass: can't read a.mass: ",
+        ));
 }
 
 /// The usage lines name `ravl` whatever name the program is started under

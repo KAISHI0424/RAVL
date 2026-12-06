@@ -73,7 +73,11 @@ fn value() -> impl Strategy<Value = f64> {
 fn quantity() -> impl Strategy<Value = Quantity> {
     (
         value(),
-        "([A-Za-z/^*.0-9]{1,6}( [A-Za-z/^*.0-9=!#]{1,6})?)?",
+        prop_oneof![
+            3 => "([A-Za-z/^*.0-9]{1,6}( [A-Za-z/^*.0-9=!#]{1,6})?)?",
+            // T291: up to 40 characters of any width, about 32 bytes.
+            1 => "([^\\s]([^\\r\\n]{0,38}[^\\s])?)?",
+        ],
     )
         .prop_map(|(value, unit)| Quantity { value, unit })
 }
@@ -105,6 +109,7 @@ fn mass_file() -> impl Strategy<Value = MassFile> {
             density: rho,
             items,
             warnings: Vec::new(),
+            latin1: false,
         })
 }
 
@@ -120,7 +125,8 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(1000))]
 
     /// Writing then reading gives the same file, and writing that again gives
-    /// the same text. The only refusal is a row too long for AVL.
+    /// the same text. The only refusals are a unit name longer than AVL's 32
+    /// bytes and a row too long for AVL.
     #[test]
     fn written_files_read_back_unchanged(f in mass_file()) {
         let lengths: Vec<usize> = f
@@ -138,6 +144,26 @@ proptest! {
                 prop_assert_eq!(back.write().unwrap(), text);
             }
             Err(e) => {
+                // The parameters are written first: the first unit name over
+                // 32 bytes.
+                let params = [
+                    ("Lunit", &f.length_unit),
+                    ("Munit", &f.mass_unit),
+                    ("Tunit", &f.time_unit),
+                    ("g", &f.gravity),
+                    ("rho", &f.density),
+                ];
+                if let Some((name, q)) = params.iter().find(|(_, q)| q.unit.len() > 32) {
+                    prop_assert_eq!(
+                        e.message,
+                        format!(
+                            "the {name} unit name '{}' is {} bytes long, but AVL keeps only 32",
+                            q.unit,
+                            q.unit.len()
+                        )
+                    );
+                    return Ok(());
+                }
                 // The first row that is too long, single-spaced.
                 let (i, len) = lengths.iter().enumerate().find(|(_, l)| **l > 128).unwrap();
                 prop_assert_eq!(
@@ -171,10 +197,8 @@ proptest! {
         };
         if let Ok(text) = f.write() {
             let back = parse_mass(&text);
-            // The only warning is the one for non-ASCII text (T168), on its first line.
-            let lines: Vec<usize> = back.warnings.iter().map(|w| w.line).collect();
-            prop_assert_eq!(lines, ravl_io::first_non_ascii_line(&text).into_iter().collect::<Vec<_>>());
-            prop_assert!(back.warnings.iter().all(|w| w.message.starts_with("non-ASCII text: ")), "{:?}", back.warnings);
+            // No warning: since T287 non-ASCII text counts bytes as AVL does.
+            prop_assert!(back.warnings.is_empty(), "{:?}", back.warnings);
             assert_same_contents(&f, &back, &text);
         }
     }

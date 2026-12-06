@@ -12,8 +12,12 @@
 
 use std::collections::BTreeMap;
 
-use ravl_geom::normals::{SAXFR, strip_axes};
-use ravl_geom::strips::{Vortex, image_vortices, surface_vortices};
+use ravl_geom::normals::{SAXFR, strip_axes, vortex_normals};
+use ravl_geom::section::section_shape;
+use ravl_geom::strips::{
+    Strip, Vortex, image_strips, image_vortices, surface_camber_slopes, surface_strips,
+    surface_vortices,
+};
 use ravl_io::avl::parse_avl_in;
 use ravl_testdata::{probe_text, workspace_root};
 
@@ -179,6 +183,103 @@ fn every_strip_axis_matches_avl() {
     assert_eq!(compared, printed * 8);
     assert!(images > 200, "{images}");
     assert!(nan > 0, "{nan}");
+}
+
+/// One surface's strips, vortices and camber slopes, in AVL's order.
+type SurfaceData = Vec<(Strip, Vec<Vortex>, Vec<[f64; 2]>)>;
+
+/// Every surface's strips, vortices and slopes in AVL's order (each surface
+/// from the file, then its image), and the number of design variables.
+fn all_data(r: &FileRun) -> (Vec<SurfaceData>, usize) {
+    let dir = dir_of(&r.label);
+    let src = std::fs::read_to_string(dir.join(&r.name))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let file = parse_avl_in(&src, &dir).unwrap();
+    let mut real = file.surfaces.iter();
+    let mut out: Vec<SurfaceData> = Vec::new();
+    let mut ydup = None;
+    for avl in &r.surfs {
+        if avl.imags == 1 {
+            let s = real.next().unwrap();
+            ydup = s.y_duplicate;
+            let shapes: Vec<_> = s
+                .sections
+                .iter()
+                .map(|sec| section_shape(sec, &dir).unwrap())
+                .collect();
+            let strips = surface_strips(s).unwrap();
+            let vort = surface_vortices(s).unwrap();
+            let slopes = surface_camber_slopes(s, &shapes).unwrap();
+            out.push(
+                strips
+                    .into_iter()
+                    .zip(vort)
+                    .zip(slopes)
+                    .map(|((a, b), c)| (a, b, c))
+                    .collect(),
+            );
+        } else {
+            let prev = out.last().unwrap();
+            let y = ydup.take().unwrap();
+            let strips: Vec<Strip> = prev.iter().map(|d| d.0).collect();
+            let vort: Vec<Vec<Vortex>> = prev.iter().map(|d| d.1.clone()).collect();
+            let img = image_strips(&strips, y)
+                .into_iter()
+                .zip(image_vortices(&vort, y))
+                .zip(prev.iter().map(|d| d.2.clone()))
+                .map(|((a, b), c)| (a, b, c))
+                .collect();
+            out.push(img);
+        }
+    }
+    (out, file.design_names().len())
+}
+
+/// T262: the normals ENC and ENV at no deflection, on every printed vortex
+/// (images included): bit for bit on Linux, 1e-12 elsewhere.
+#[test]
+fn every_vortex_normal_matches_avl() {
+    let (_, runs) = runs();
+    let (mut compared, mut images, mut cambered) = (0, 0, 0);
+    for r in &runs {
+        let (data, n_designs) = all_data(r);
+        let zeros = vec![0.0; n_designs];
+        for (avl, surf) in r.surfs.iter().zip(&data) {
+            assert_eq!(surf.len(), avl.nj, "{}", r.name);
+            for (k, (strip, vs, sl)) in surf.iter().enumerate() {
+                let j = avl.jfrst + k;
+                let Some(&(ijfrst, _, _)) = r.axes.get(&j) else {
+                    continue;
+                };
+                let axes = strip_axes(vs, SAXFR);
+                let got = vortex_normals(strip.ainc, &zeros, &axes, vs, sl);
+                assert_eq!(got.len(), vs.len());
+                for (iv, g) in got.iter().enumerate() {
+                    let Some(w) = r.normals.get(&(ijfrst + iv)) else {
+                        continue;
+                    };
+                    let gv = [g.enc.x, g.enc.y, g.enc.z, g.env.x, g.env.y, g.env.z];
+                    for (m, (x, y)) in gv.iter().zip(w).enumerate() {
+                        assert!(
+                            same(*x, *y, 1e-12),
+                            "{} strip {j} vortex {} {} {x:e} vs AVL {y:e}",
+                            r.name,
+                            iv + 1,
+                            ["ENCx", "ENCy", "ENCz", "ENVx", "ENVy", "ENVz"][m]
+                        );
+                        compared += 1;
+                    }
+                    images += usize::from(avl.imags == -1);
+                    cambered += usize::from(sl[iv][0] != 0.0);
+                }
+            }
+        }
+    }
+    let printed: usize = runs.iter().map(|r| r.normals.len()).sum();
+    assert_eq!(compared, printed * 6);
+    assert!(images > 500, "{images}");
+    assert!(cambered > 1000, "{cambered}");
 }
 
 mod props {

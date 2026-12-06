@@ -1,0 +1,157 @@
+al.avl: surface 1 "WING": 788 triangles
+al.avl: surface 1 image "WING (YDUP)": 788 triangles
+al.avl: surface 2 "Horizontal tail" skipped: section at line 61: section has no thickness
+al.avl: surface 3 "Vertical tail" skipped: section at line 81: section has no thickness
+allegro.avl: surface 1 "WING": 788 triangles
+allegro.avl: surface 1 image "WING (YDUP)": 788 triangles
+allegro.avl: surface 2 "Horizontal tail" skipped: section at line 61: section has no thickness
+allegro.avl: surface 3 "Vertical tail" skipped: section at line 81: section has no thickness
+asond.avl: surface 1 "Wing": 590 triangles
+asond.avl: surface 1 image "Wing (YDUP)": 590 triangles
+asond.avl: surface 2 "Tail" skipped: section at line 55: section has no thickness
+asondnaca.avl: surface 1 "Wing": 590 triangles
+asondnaca.avl: surface 1 image "Wing (YDUP)": 590 triangles
+asondnaca.avl: surface 2 "Tail": 392 triangles
+asondnaca.avl: surface 2 image "Tail (YDUP)": 392 triangles
+b737.avl: surface 1 "Wing": 1382 triangles
+b737.avl: surface 1 image "Wing (YDUP)": 1382 triangles
+b737.avl: surface 2 "Stab" skipped: section at line 132: section has no thickness
+b737.avl: surface 3 "Fin" skipped: section at line 169: section has no thickness
+b737.avl: surface 4 "Fuselage H" skipped: section at line 206: section has no thickness
+b737.avl: surface 5 "Fuselage V Bottom" skipped: section at line 248: section has no thickness
+b737.avl: surface 6 "Fuselage V Top" skipped: section at line 288: section has no thickness
+b737.avl: surface 7 "Nacelle" skipped: section at line 330: section has no thickness
+bd.avl: surface 1 "WING": 1184 triangles
+bd.avl: surface 1 image "WING (YDUP)": 1184 triangles
+bd.avl: body 1 "Fuse pod": 352 triangles
+bd.avl: surface 2 "Horizontal tail" skipped: section at line 77: section has no thickness
+bd.avl: surface 3 "Vertical tail" skipped: section at line 101: section has no thickness
+bd2.avl: surface 1 "WING": 1184 triangles
+bd2.avl: surface 1 image "WING (YDUP)": 1184 triangles
+bd2.avl: body 1 "Fuse pod": 352 triangles
+bd2.avl: surface 2 "Horizontal tail" skipped: section at line 76: section has no thickness
+bd2.avl: surface 3 "Vertical tail" skipped: section at line 100: section has no thickness
+bdc.avl: surface 1 "WING": 1382 triangles
+bdc.avl: surface 1 image "WING (YDUP)": 1382 triangles
+bdc.avl: body 1 "Fuse pod": 352 triangles
+bdc.avl: surface 2 "Horizontal tail" skipped: section at line 81: section has no thickness
+bdc.avl: surface 3 "Vertical tail" skipped: section at line 105: section has no thickness
+btest.avl: surface 1 "Wing" skipped: section at line 30: section has no thickness
+btest2.avl: surface 1 "Wing" skipped: section at line 30: section has no thickness
+circle.avl: surface 1 "Wing" skipped: section at line 23: section has no thickness
+d81.avl: surface 1 "Wing": 984 triangles
+d81.avl: surface 1 image "Wing (YDUP)": 984 triangles
+d81.avl: surface 2 "Stab" skipped: section at line 127: section has no thickness
+d81.avl: surface 3 "Fin" skipped: section at line 172: section has no thickness
+d81.avl: surface 4 "Fuselage" skipped: section at line 208: section has no thickness
+d81t.avl: surface 1 "Wing": 984 triangles
+d81t.avl: surface 1 image "Wing (YDUP)": 984 triangles
+d81t.avl: surface 2 "Stab" skipped: section at line 127: section has no thickness
+d81t.avl: surface 3 "Fin" skipped: section at line 172: section has no thickness
+d81t.avl: surface 4 "Fuselage" skipped: section at line 208: section has no thickness
+d81t.avl: surface 5 "Tunnel Walls" skipped: section at line 252: section has no thickness
+ellip.avl: surface 1 "WING" skipped: section at line 22: section has no thickness
+ellip2.avl: surface 1 "WING 1a" skipped: section at line 24: section has no thickness
+ellip2.avl: surface 2 "WING 1b" skipped: section at line 56: section has no thickness
+ellip2.avl: surface 3 "Rear WING" skipped: section at line 111: section has no thickness
+ellipg.avl: surface 1 "WING" skipped: section at line 29: section has no thickness
+gap.avl: surface 1 "WING" skipped: section at line 25: section has no thickness
+greff.avl: surface 1 "WING" skipped: section at line 22: section has no thickness
+h.avl: surface 1 "Wing" skipped: section at line 44: section has no thickness
+h0.avl: surface 1 "Wing" skipped: section at line 30: section has no thickness
+h03.avl: surface 1 "Wing" skipped: section at line 30: section has no thickness
+h05.avl: surface 1 "Wing" skipped: section at line 30: section has no thickness
+h10.avl: surface 1 "Wing" skipped: section at line 30: section has no thickness
+h20.avl: surface 1 "Wing" skipped: section at line 30: section has no thickness
+h6.avl: surface 1 "Wing": 392 triangles
+h6.avl: surface 1 image "Wing (YDUP)": 392 triangles
+har.avl: surface 1 "Wing" skipped: section at line 30: section has no thickness
+hers-gp10.avl: surface 1 "Wing" skipped: section at line 32: section has no thickness
+hers-gp10.avl: surface 2 "GND Plane1 z=-0.25" skipped: section at line 76: section has no thickness
+hers-gp10.avl: surface 3 "GND Plane2 z=-0.25" skipped: section at line 113: section has no thickness
+hers-gp10.avl: surface 4 "GND Plane3 z=-0.25" skipped: section at line 150: section has no thickness
+hers-zimg05.avl: surface 1 "Wing" skipped: section at line 30: section has no thickness
+hers-zimg05.avl: surface 2 "Wing Image" skipped: section at line 57: section has no thickness
+hers-zsym05.avl: surface 1 "Wing" skipped: section at line 30: section has no thickness
+hers.avl: surface 1 "Wing" skipped: section at line 30: section has no thickness
+hershey.avl: surface 1 "Wing" skipped: section at line 30: section has no thickness
+longwing.avl: surface 1 "Wing" skipped: section at line 44: section has no thickness
+ow.avl: surface 3 "WING": 13856 triangles
+ow.avl: surface 1 "HSTAB" skipped: section at line 25: section has no thickness
+ow.avl: surface 2 "VSTAB" skipped: section at line 39: section has no thickness
+plane.avl: surface 1 "WING" skipped: section at line 26: section has no thickness
+plane.avl: surface 2 "STAB" skipped: section at line 47: section has no thickness
+plane.avl: surface 3 "FIN" skipped: section at line 66: section has no thickness
+sample.avl: surface 1 "WING" skipped: section at line 22: section has no thickness
+sample.avl: surface 2 "STAB" skipped: section at line 38: section has no thickness
+sample.avl: surface 3 "FIN" skipped: section at line 48: section has no thickness
+square.avl: surface 1 "Wing" skipped: section at line 30: section has no thickness
+sub.avl: body 1 "Hull": 736 triangles
+sub.avl: surface 1 "Horizontal tail" skipped: section at line 36: section has no thickness
+sub.avl: surface 2 "Vertical tail" skipped: section at line 60: section has no thickness
+supergee.avl: surface 1 "Wing": 1184 triangles
+supergee.avl: surface 1 image "Wing (YDUP)": 1184 triangles
+supergee.avl: surface 2 "Stab": 392 triangles
+supergee.avl: surface 2 image "Stab (YDUP)": 392 triangles
+supergee.avl: surface 3 "Rudder" skipped: section at line 155: section has no thickness
+supra-big.avl: surface 1 "Inner Wing": 392 triangles
+supra-big.avl: surface 1 image "Inner Wing (YDUP)": 392 triangles
+supra-big.avl: surface 2 "Outer Wing": 986 triangles
+supra-big.avl: surface 2 image "Outer Wing (YDUP)": 986 triangles
+supra-big.avl: body 1 "Fuse pod": 1312 triangles
+supra-big.avl: surface 3 "Stab" skipped: section at line 184: section has no thickness
+supra-big.avl: surface 4 "Fin" skipped: section at line 234: section has no thickness
+supra.avl: surface 1 "Inner Wing": 392 triangles
+supra.avl: surface 1 image "Inner Wing (YDUP)": 392 triangles
+supra.avl: surface 2 "Outer Wing": 986 triangles
+supra.avl: surface 2 image "Outer Wing (YDUP)": 986 triangles
+supra.avl: body 1 "Fuse pod": 864 triangles
+supra.avl: surface 3 "Stab" skipped: section at line 184: section has no thickness
+supra.avl: surface 4 "Fin" skipped: section at line 234: section has no thickness
+supra0.avl: surface 1 "Inner Wing": 392 triangles
+supra0.avl: surface 1 image "Inner Wing (YDUP)": 392 triangles
+supra0.avl: surface 2 "Outer Wing": 986 triangles
+supra0.avl: surface 2 image "Outer Wing (YDUP)": 986 triangles
+supra0.avl: body 1 "Fuse pod": 864 triangles
+supra0.avl: surface 3 "Stab" skipped: section at line 184: section has no thickness
+supra0.avl: surface 4 "Fin" skipped: section at line 234: section has no thickness
+suprabad.avl: surface 1 "Inner Wing": 392 triangles
+suprabad.avl: surface 1 image "Inner Wing (YDUP)": 392 triangles
+suprabad.avl: surface 2 "Outer Wing": 986 triangles
+suprabad.avl: surface 2 image "Outer Wing (YDUP)": 986 triangles
+suprabad.avl: surface 3 "Stab" skipped: section at line 184: section has no thickness
+suprabad.avl: surface 4 "Fin" skipped: section at line 234: section has no thickness
+suprad.avl: surface 1 "Inner Wing": 392 triangles
+suprad.avl: surface 1 image "Inner Wing (YDUP)": 392 triangles
+suprad.avl: surface 2 "Outer Wing": 986 triangles
+suprad.avl: surface 2 image "Outer Wing (YDUP)": 986 triangles
+suprad.avl: body 1 "Fuse pod": 864 triangles
+suprad.avl: surface 3 "Stab" skipped: section at line 184: section has no thickness
+suprad.avl: surface 4 "Fin" skipped: section at line 234: section has no thickness
+supraf.avl: body 1 "Fuse pod": 864 triangles
+sweeptest.avl: surface 1 "WING" skipped: section at line 25: section has no thickness
+test.avl: surface 1 "Wing": 392 triangles
+test.avl: surface 1 image "Wing (YDUP)": 392 triangles
+test.avl: surface 2 "H-stab" skipped: section at line 72: section has no thickness
+test.avl: surface 3 "V-stab" skipped: section at line 96: section has no thickness
+testcdcl-section.avl: surface 1 "WING" skipped: section at line 22: section has no thickness
+testcdcl_surface.avl: surface 1 "WING" skipped: section at line 25: section has no thickness
+testdes.avl: surface 1 "WING" skipped: section at line 22: section has no thickness
+ttest.avl: surface 1 "Wing": 392 triangles
+ttest.avl: surface 1 image "Wing (YDUP)": 392 triangles
+ttest.avl: surface 2 "H-stab" skipped: section at line 73: section has no thickness
+ttest.avl: surface 3 "V-stab" skipped: section at line 97: section has no thickness
+ttest.avl: surface 4 "Tunnel" skipped: section at line 132: section has no thickness
+ttest0cam.avl: surface 1 "Wing" skipped: section at line 27: section has no thickness
+ttest0cam.avl: surface 2 "H-stab" skipped: section at line 73: section has no thickness
+ttest0cam.avl: surface 3 "V-stab" skipped: section at line 97: section has no thickness
+ttest0cam.avl: surface 4 "Tunnel" skipped: section at line 132: section has no thickness
+vanilla.avl: surface 1 "Wing": 392 triangles
+vanilla.avl: surface 1 image "Wing (YDUP)": 392 triangles
+vanilla.avl: surface 2 "H-stab" skipped: section at line 72: section has no thickness
+vanilla.avl: surface 3 "V-stab" skipped: section at line 96: section has no thickness
+vanilla2.avl: surface 1 "Wing": 590 triangles
+vanilla2.avl: surface 2 "H-stab" skipped: section at line 86: section has no thickness
+vanilla2.avl: surface 3 "V-stab" skipped: section at line 110: section has no thickness
+w.avl: surface 1 "Wing" skipped: section at line 30: section has no thickness
+wing.avl: surface 1 "Wing" skipped: section at line 26: section has no thickness

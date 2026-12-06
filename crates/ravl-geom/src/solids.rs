@@ -1,0 +1,159 @@
+//! Every surface and body of a `.avl` file as named closed solids for STL
+//! export (task T641), with their `YDUPLICATE` images, in AVL's order:
+//! the surfaces in file order, each followed by its image, then the bodies
+//! in file order, each followed by its image.
+//!
+//! A surface is lofted with [`crate::loft::wing_mesh`] (real airfoil
+//! thickness), a body meshed around its source line with
+//! [`crate::body_mesh::body_mesh`]. An image is its parent's mesh mirrored
+//! ([`crate::loft::IndexedMesh::mirrored_y`], [`crate::loft::mirror_triangles_y`]),
+//! named as AVL names it (`<name> (YDUP)`, cut at 40 bytes). A surface or
+//! body that can't be meshed (a flat section, a body without a shape) is
+//! listed in [`CaseSolids::skipped`] with the reason, its image with it.
+
+use std::path::Path;
+
+use ravl_io::avl::AvlFile;
+use ravl_io::stl::Triangle;
+
+use crate::body_mesh::body_mesh;
+use crate::input::body_layout;
+use crate::loft::{mirror_triangles_y, wing_mesh};
+use crate::strips::image_surface_name;
+
+/// What a solid is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SolidKind {
+    /// Surface `index` (0-based, in file order).
+    Surface { index: usize },
+    /// The `YDUPLICATE` image of surface `index`.
+    SurfaceImage { index: usize },
+    /// Body `index` (0-based, in file order).
+    Body { index: usize },
+    /// The `YDUPLICATE` image of body `index`.
+    BodyImage { index: usize },
+}
+
+/// One closed solid.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NamedSolid {
+    /// The name, as AVL names the surface or body (images included).
+    pub name: String,
+    /// Which surface or body it is.
+    pub kind: SolidKind,
+    /// Its closed, outward-facing triangles.
+    pub triangles: Vec<Triangle>,
+}
+
+/// A surface or body (with its image, if it has one) that could not be
+/// meshed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Skipped {
+    /// The surface or body, as in [`NamedSolid::kind`] (never an image).
+    pub kind: SolidKind,
+    /// Its name.
+    pub name: String,
+    /// Why.
+    pub reason: String,
+}
+
+/// The solids of a file and what was skipped.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CaseSolids {
+    /// The solids, in AVL's order.
+    pub solids: Vec<NamedSolid>,
+    /// The surfaces and bodies that could not be meshed, in the same order.
+    pub skipped: Vec<Skipped>,
+}
+
+/// Why the bodies of a file could not be laid out at all.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LayoutFailed(pub String);
+
+impl std::fmt::Display for LayoutFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the bodies could not be laid out: {}", self.0)
+    }
+}
+
+impl std::error::Error for LayoutFailed {}
+
+/// Every surface and body of `file` (read from folder `dir`, which its
+/// `AFILE` and `BFILE` names are relative to) as named solids, with
+/// `body_points` points around each body ring. `latin1` says whether the
+/// file was read as Latin-1 ([`ravl_io::text::decode`]), which decides
+/// where AVL cuts a long image name.
+///
+/// # Errors
+/// [`LayoutFailed`] when the bodies can't be laid out as AVL lays them
+/// out ([`crate::input::body_layout`]).
+pub fn case_solids(
+    file: &AvlFile,
+    dir: &Path,
+    latin1: bool,
+    body_points: usize,
+) -> Result<CaseSolids, LayoutFailed> {
+    let mut out = CaseSolids::default();
+    for (index, s) in file.surfaces.iter().enumerate() {
+        match wing_mesh(s, dir) {
+            Ok(m) => {
+                out.solids.push(NamedSolid {
+                    name: s.name.clone(),
+                    kind: SolidKind::Surface { index },
+                    triangles: m.stl_triangles(),
+                });
+                if let Some(yd) = s.y_duplicate {
+                    out.solids.push(NamedSolid {
+                        name: image_surface_name(&s.name, latin1),
+                        kind: SolidKind::SurfaceImage { index },
+                        triangles: m.mirrored_y(yd).stl_triangles(),
+                    });
+                }
+            }
+            Err(e) => out.skipped.push(Skipped {
+                kind: SolidKind::Surface { index },
+                name: s.name.clone(),
+                reason: e.to_string(),
+            }),
+        }
+    }
+    let shapes = ravl_io::avl::read_body_shapes(file, dir);
+    let layout = body_layout(file, &shapes).map_err(|e| LayoutFailed(e.to_string()))?;
+    // AVL's order: each body, then its image.
+    let mut at = 0;
+    for (index, b) in file.bodies.iter().enumerate() {
+        let laid = &layout.bodies[at];
+        let image = b.y_duplicate.map(|yd| (yd, &layout.bodies[at + 1]));
+        at += 1 + usize::from(image.is_some());
+        let nodes = &layout.nodes[laid.first_node..laid.first_node + laid.n_nodes];
+        match body_mesh(nodes, body_points) {
+            Ok(t) => {
+                if let Some((yd, img)) = image {
+                    let mirrored = mirror_triangles_y(&t, yd);
+                    out.solids.push(NamedSolid {
+                        name: laid.name.clone(),
+                        kind: SolidKind::Body { index },
+                        triangles: t,
+                    });
+                    out.solids.push(NamedSolid {
+                        name: img.name.clone(),
+                        kind: SolidKind::BodyImage { index },
+                        triangles: mirrored,
+                    });
+                } else {
+                    out.solids.push(NamedSolid {
+                        name: laid.name.clone(),
+                        kind: SolidKind::Body { index },
+                        triangles: t,
+                    });
+                }
+            }
+            Err(e) => out.skipped.push(Skipped {
+                kind: SolidKind::Body { index },
+                name: laid.name.clone(),
+                reason: e.to_string(),
+            }),
+        }
+    }
+    Ok(out)
+}

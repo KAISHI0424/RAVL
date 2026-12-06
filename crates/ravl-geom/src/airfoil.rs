@@ -5,6 +5,7 @@
 //! trailing edge over one surface to the leading edge and back along the other,
 //! splined against arc length `s` (see [`crate::spline`]).
 
+use crate::interp::{akima, nrmliz};
 use crate::spline::{SplineError, d2val, deval, scalc, segspl, seval, sinvrt};
 
 /// Result of [`lefind`].
@@ -164,6 +165,86 @@ pub fn getcam(x: &[f64], y: &[f64], nc: usize, normalize: bool) -> Result<Camber
         camber.t.push(yu - yl);
     }
     Ok(camber)
+}
+
+/// Number of stations AVL samples an `AFILE` or `AIRFOIL` section at
+/// (`NIN = MIN(50, IBX)`).
+pub const AIRFOIL_STATIONS: usize = 50;
+
+/// A section's airfoil from a coordinate file (`AFILE`) or inline coordinates
+/// (`AIRFOIL`), sampled as AVL's `INPUT` samples it. The fields are the same
+/// as [`crate::naca::NacaSection`]'s.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SectionAirfoil {
+    /// `XASEC`: the stations, rescaled to run from 0 to 1 (`NRMLIZ`).
+    pub x: Vec<f64>,
+    /// `SASEC`: camber-line slope dz/dx at each station.
+    pub slope: Vec<f64>,
+    /// `TASEC`: thickness at each station, as a fraction of chord.
+    pub thickness: Vec<f64>,
+    /// `XLASEC`, `ZLASEC`: lower-surface points (x before rescaling).
+    pub x_lower: Vec<f64>,
+    pub z_lower: Vec<f64>,
+    /// `XUASEC`, `ZUASEC`: upper-surface points (x before rescaling).
+    pub x_upper: Vec<f64>,
+    pub z_upper: Vec<f64>,
+    /// [`Camber::le_found`] of the camber line it was sampled from.
+    pub le_found: bool,
+    /// [`Camber::failed_inversions`] of the camber line it was sampled from.
+    pub failed_inversions: usize,
+}
+
+/// The section airfoil of the outline `(x, y)` between the chord fractions
+/// `x_range[0]` and `x_range[1]` (already clamped to 0..1 by the reader), at
+/// [`AIRFOIL_STATIONS`] stations, as AVL's `INPUT` builds it for `AFILE` and
+/// `AIRFOIL`: the camber line from [`getcam`] (normalized, 50 points), then
+/// the slope, thickness and surface points at each station from [`akima`].
+///
+/// The stations are equally spaced in the range, measured along the camber
+/// line's chord from its first to its last point; the surface points lie a
+/// half thickness straight above and below the camber line (unlike a NACA
+/// section's, which are offset normal to it).
+///
+/// # Errors
+/// Those of [`getcam`].
+///
+/// # Panics
+/// If `x` and `y` have different lengths.
+// Ported from AVL 3.52 ainput.f: INPUT (keywords AFILE and AIRFOIL)
+pub fn section_airfoil(
+    x: &[f64],
+    y: &[f64],
+    x_range: [f64; 2],
+) -> Result<SectionAirfoil, SplineError> {
+    let c = getcam(x, y, AIRFOIL_STATIONS, true)?;
+    let [xfmin, xfmax] = x_range;
+    let n = c.x.len();
+    let mut s = SectionAirfoil {
+        x: Vec::with_capacity(n),
+        slope: Vec::with_capacity(n),
+        thickness: Vec::with_capacity(n),
+        x_lower: Vec::with_capacity(n),
+        z_lower: Vec::with_capacity(n),
+        x_upper: Vec::with_capacity(n),
+        z_upper: Vec::with_capacity(n),
+        le_found: c.le_found,
+        failed_inversions: c.failed_inversions,
+    };
+    for i in 0..n {
+        let xf = xfmin + (xfmax - xfmin) * (i as f64) / ((n - 1) as f64);
+        let xa = c.x[0] + xf * (c.x[n - 1] - c.x[0]);
+        let (zc, slope) = akima(&c.x, &c.y, xa);
+        let (thickness, _) = akima(&c.x, &c.t, xa);
+        s.x.push(xa);
+        s.slope.push(slope);
+        s.thickness.push(thickness);
+        s.x_lower.push(xa);
+        s.x_upper.push(xa);
+        s.z_lower.push(zc - 0.5 * thickness);
+        s.z_upper.push(zc + 0.5 * thickness);
+    }
+    nrmliz(&mut s.x);
+    Ok(s)
 }
 
 #[cfg(test)]

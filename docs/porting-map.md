@@ -202,9 +202,9 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `M3INV` | subroutine | 21 | | todo |  |
-| `RATEKI3` | subroutine | 91 | | todo |  |
-| `ROTENS3` | subroutine | 162 | | todo |  |
+| `M3INV` | subroutine | 21 | `ravl_dyn::autil::m3inv` | ported | Matrices as `[row][column]` |
+| `RATEKI3` | subroutine | 91 | `ravl_dyn::autil::rateki3` | ported | Matrices as `[row][column]` |
+| `ROTENS3` | subroutine | 162 | `ravl_dyn::autil::rotens3` | ported | Matrices as `[row][column]` |
 
 ### `avl.f`: Main program, top-level menu and setup
 

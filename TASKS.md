@@ -163,7 +163,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 
 | ID | Tag | Size | Task | Deps | Check | Status |
 |---|---|---|---|---|---|---|
-| T103 | [auto] | S | 3x3 utilities M3INV, RATEKI3, ROTENS3 (`autil.f`) | T031, T051 | Probe values match to 1e-14 | todo |
+| T103 | [auto] | S | 3x3 utilities M3INV, RATEKI3, ROTENS3 (`autil.f`) | T031, T051 | Probe values match to 1e-14 | done (2026-12-06, `task/T103-autil3`; `ravl_dyn::autil`; M3INV bit-identical on 71 matrices) |
 | T104 | [auto] | M | Apparent mass and inertia (APPGET) | T044, T027 | Matches the "Apparent mass, inertia" block in AVL's log for all 10 mass samples | todo |
 | T105 | [auto] | M | Linear system matrices A and B (SYSMAT, APPMAT) | T096, T103, T104 | Matches the Fortran matrices for `plane` to 1e-8 | todo |
 | T106 | [auto] | S | Eigenvalues with `faer` (replaces EIGSOL and EISPACK) | T105 | Matches `plane.eig` to its 8 printed digits | todo |

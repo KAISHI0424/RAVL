@@ -300,6 +300,10 @@ version = "0.0.1"
 [[package]]
 name = "ravl-dyn"
 version = "0.0.1"
+dependencies = [
+ "proptest",
+ "ravl-testdata",
+]
 
 [[package]]
 name = "ravl-geom"

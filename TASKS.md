@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T077 solver reference dump (S), T310 lattice view (S), then the AIC assembly T078 (M) and the solver; T302, T303 dump follow-ups (S); T311, T312 mesh checks (S)
+1. T313 unit solutions without bodies (S), T240 body velocities (S), then T314, T080, T081 and the forces; T302, T303 dump follow-ups (S); T311, T312 mesh checks (S)
 2. T293, T294 apparent mass (S); T297 derived unit names after a split (S); T296 `ravl mass --json` (S)
 3. T256 `.run` run-case limit (S, after T182); T266 stale controls waits on forces (T090)
 4. T180 `.run` line classes (S), then T057 run-case tables (M), T181, T182
@@ -273,9 +273,11 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T076 | [auto] | S | LU factor and solve wrapper on `faer` (replaces LUDCMP/BAKSUB) | T051 | Matches the Fortran solve on random matrices to 1e-12 | done (2026-12-06, `task/T076-lu-faer`; faer partial-pivot LU; within 5.2e-15 of AVL's LAPACK and matrix.f solvers on 31 probe systems) |
 | T077 | [auto] | S | Solver reference dump: extend the Fortran driver to write the AIC matrix and unit-solution circulations for `vanilla`, `plane` and `bd` | T185 | Dump reproducible in reference CI | done (2026-12-06, `task/T077-solver-dump`; tools/solverdump + tools/gen_solver_dumps.sh write reference/outputs/{vanilla,plane,bd,b737}/solver.txt (AICN before LUDCMP: all row sums and diagonals, ~40 full rows; GUCALC GAM_U_0 for all 6 units), regenerated in reference.yml; parser ravl_testdata::parse_solver; solver_dump.rs checks LVNC/no-wake rows, row sums bit for bit and the unit solutions' residuals to 1e-12) |
 | T078 | [auto] | M | Influence (AIC) matrix assembly in parallel with `rayon` (`asetup.f` SETUP) | T046, T044, T077 | Matches the Fortran AIC to 1e-12 | done (2026-12-06, `task/T078-aic-assembly`; ravl_aero::aic::normalwash_aic (rayon rows, bit-identical to serial); AICN and LVNC equal solver.txt of vanilla, plane, bd, b737 bit for bit on Linux (all row sums, diagonals, LVNC and 133k printed entries); mutations (normal, no-wake strip, add order, Mach, image plane, core) fail) |
-| T079 | [auto] | M | Unit solutions for freestream and rotation rates (GUCALC) | T078, T076 | Circulations match the dump to 1e-10 | todo |
-| T080 | [auto] | S | Control and design-variable unit solutions (GDCALC) | T079, T042 | Matches the dump for `b737` controls | todo |
-| T081 | [auto] | S | Circulation for a flight state from the unit solutions (GAMSUM) | T079 | Matches the dump | todo |
+| T079 | [auto] | M | Unit solutions for freestream and rotation rates (GUCALC) | T078, T076 | Circulations match the dump to 1e-10 | split (into T313, T314) |
+| T313 | [auto] | S | GUCALC part 1: the six unit-solution right-hand sides (`-ENC . unit freestream`, `-ENC . (r x unit rotation)` about `XYZREF`, `LVALBE`, zero on no-wake rows) and their LU solve on the T078 matrix, for configurations without bodies | T078, T076 | `GAM_U_0` equals `solver.txt` for vanilla, plane and b737 to 1e-10 relative on every vortex and unit; residual of every row below 1e-12 of its size | todo |
+| T314 | [auto] | S | GUCALC part 2: the bodies' unit velocities `WCSRD_U` added to the right-hand sides (from T240) | T313, T240 | `GAM_U_0` equals `solver.txt` for bd to 1e-10 relative on every vortex and unit | todo |
+| T080 | [auto] | S | Control and design-variable unit solutions (GDCALC) | T313, T314, T042 | Matches the dump for `b737` controls | todo |
+| T081 | [auto] | S | Circulation for a flight state from the unit solutions (GAMSUM) | T313, T314 | Matches the dump | todo |
 | T082 | [auto] | S | Induced velocities at the bound vortices (VELSUM) | T081 | Matches the dump | todo |
 | T083 | [auto] | M | Strip and surface forces (SFFORC, part 1: forces) | T082 | Matches AVL's FS output for `vanilla` | todo |
 | T084 | [auto] | M | SFFORC part 2: moments, strip cl/cd/cm and spanwise loading | T083 | Matches AVL's FS output for `vanilla` and `plane` | todo |

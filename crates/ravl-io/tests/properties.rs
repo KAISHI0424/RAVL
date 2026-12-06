@@ -3,7 +3,7 @@
 
 use proptest::prelude::*;
 use ravl_io::fortran_fmt::fortran_g;
-use ravl_io::lexer::{Line, fortran_number, keyword, significant_lines};
+use ravl_io::lexer::{Line, keyword, significant_lines};
 use ravl_io::userio::{GETFLT_COLUMNS, ReadError, read_reals};
 
 /// Every finite `f64`: normal, subnormal and zero, of either sign.
@@ -60,22 +60,28 @@ proptest! {
     #[test]
     fn printed_numbers_read_back_exactly(x in finite()) {
         for s in spellings(x) {
-            let y = fortran_number(&s);
+            let y = read_reals(&s, 1).unwrap()[0].value;
             prop_assert_eq!(y.map(f64::to_bits), Some(x.to_bits()), "text {:?}", s);
         }
     }
 
-    /// A field with any character outside digits, `.+-eEdD` is not a number.
+    /// A field with any character outside digits, `.+-eEdD` is not a number
+    /// (`*` is left out: `1*5` is a repeat count, and `,` `/` and blanks are
+    /// separators).
     #[test]
     fn fields_with_other_characters_are_rejected(
         x in finite(),
-        bad in "[a-cf-zA-CF-Z_@#$%^&*()=:;?]",
+        bad in "[a-cf-zA-CF-Z_@#$%^&()=:;?]",
         at in any::<prop::sample::Index>(),
     ) {
         let s = format!("{x:e}");
         let k = at.index(s.len() + 1);
         let field = format!("{}{}{}", &s[..k], bad, &s[k..]);
-        prop_assert_eq!(fortran_number(&field), None, "field {:?}", field);
+        prop_assert_eq!(
+            read_reals(&field, 1),
+            Err(ReadError::NotANumber { column: 1, text: field.clone() }),
+            "field {:?}", field
+        );
     }
 
     /// A list of numbers with blank or comma separators reads back exactly
@@ -265,7 +271,7 @@ fn check_g(x: f64, w: usize, d: usize) -> Result<(), TestCaseError> {
     let text = fortran_g(x, w, d);
     prop_assert_eq!(text.len(), w, "{:?}", text);
     prop_assert!(!text.contains('*'), "{:?}", text);
-    let y = fortran_number(text.trim());
+    let y = read_reals(&text, 1).unwrap()[0].value;
     let rounded: f64 = format!("{:.*e}", d - 1, x).parse().unwrap();
     prop_assert_eq!(
         y.map(f64::to_bits),

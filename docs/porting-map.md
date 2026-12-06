@@ -41,7 +41,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `READBL` | subroutine | 21 | `ravl_io::coords::read_coordinates` | ported | one element (AVL calls it with NBLDS = 1); domain line read but not kept |
+| `READBL` | subroutine | 21 | `ravl_io::coords::read_coordinates`, `ravl_io::userio::read_reals_from_records` | ported | one element (AVL calls it with NBLDS = 1); domain line read but not kept; exact multi-line `READ(LU,*)`, checked on 168 probe files (T165) |
 | `GETCAM` | subroutine | 215 | | todo |  |
 | `LEFIND` | subroutine | 272 | `ravl_geom::airfoil::lefind` | ported | bit-identical on all 24 sample airfoils (probe `lefind_normit`) |
 | `NORMIT` | subroutine | 305 | `ravl_geom::airfoil::normit` | ported | bit-identical on all 24 sample airfoils (probe `lefind_normit`) |

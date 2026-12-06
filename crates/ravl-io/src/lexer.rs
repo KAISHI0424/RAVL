@@ -205,25 +205,6 @@ pub fn keyword(text: &str) -> String {
     k
 }
 
-/// Parse one number in Fortran syntax: `1`, `1.`, `.5`, `-2.5E3`, `1.0D-3`, `+4d0`.
-///
-/// A looser reader than gfortran's (no `inf`, `nan` or `1.5+3`). It stays
-/// public only for the airfoil coordinate reader ([`crate::coords`]) until
-/// that file moves onto the exact `READ` port (task T165).
-pub fn fortran_number(s: &str) -> Option<f64> {
-    let t = s.trim();
-    if t.is_empty() {
-        return None;
-    }
-    let ok = t
-        .chars()
-        .all(|c| c.is_ascii_digit() || matches!(c, '.' | '+' | '-' | 'e' | 'E' | 'd' | 'D'));
-    if !ok || !t.chars().any(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    t.replace(['d', 'D'], "e").parse::<f64>().ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -284,23 +265,6 @@ mod tests {
         assert_eq!(keyword("Yduplicate"), "YDUP");
         assert_eq!(keyword("EOF"), "EOF ");
         assert_eq!(keyword(""), "    ");
-    }
-
-    #[test]
-    fn parses_fortran_number_forms() {
-        for (s, v) in [
-            ("1.", 1.0),
-            (".5", 0.5),
-            ("-.25", -0.25),
-            ("1.0D-3", 1.0e-3),
-            ("+4d0", 4.0),
-            ("2E+1", 20.0),
-        ] {
-            assert_eq!(fortran_number(s), Some(v), "{s}");
-        }
-        for s in ["", "abc", "1x", "-", ".", "inf", "NaN"] {
-            assert_eq!(fortran_number(s), None, "{s}");
-        }
     }
 
     #[test]

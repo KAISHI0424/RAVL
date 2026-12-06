@@ -1,0 +1,22 @@
+link 19:0-19:10 fuseBD.dat
+link 38:0-38:8 ag35.dat
+link 43:0-43:8 ag35.dat
+link 48:0-48:8 ag36.dat
+link 53:0-53:8 ag37.dat
+link 58:0-58:8 ag37.dat
+link 63:0-63:8 ag37.dat
+fold 11-19
+fold 22-63
+fold 35-38
+fold 40-43
+fold 45-48
+fold 50-53
+fold 55-58
+fold 60-63
+fold 66-87
+fold 76-81
+fold 83-87
+fold 90-116
+fold 100-104
+fold 106-110
+fold 112-116

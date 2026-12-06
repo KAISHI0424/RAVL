@@ -1,0 +1,43 @@
+// T518: the RAVL status bar item in a real VS Code.
+
+import * as assert from "assert";
+import * as path from "path";
+import * as vscode from "vscode";
+import type { RavlApi } from "../extension";
+
+async function until(what: string, ok: () => boolean, ms = 20000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!ok()) {
+    if (Date.now() > end) {
+      throw new Error(`timed out waiting for ${what}`);
+    }
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+suite("status bar", () => {
+  teardown(async () => {
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+  });
+
+  test("vanilla.avl counts, an error after a breaking edit, hidden for other files", async () => {
+    const ext = vscode.extensions.getExtension<RavlApi>("ravl.ravl");
+    assert.ok(ext);
+    const { status, tree } = await ext.activate();
+    assert.ok(status && tree, "ravl-lsp was not started (build it with cargo build -p ravl-lsp)");
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "vanilla.avl"));
+    const editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    await tree.refresh();
+    await until("the counts", () => status.item.text === "$(symbol-structure) 5 surfaces, 0 bodies, 41 strips");
+    assert.ok(status.visible);
+    // Break the Mach line.
+    await editor.edit((e) => e.replace(new vscode.Range(2, 0, 2, 4), " x  "));
+    await until("the error", () => status.item.text === "$(error) RAVL: error on line 3");
+    // Another kind of file hides it.
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ language: "plaintext", content: "x" }));
+    await until("hidden", () => !status.visible);
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+  });
+});

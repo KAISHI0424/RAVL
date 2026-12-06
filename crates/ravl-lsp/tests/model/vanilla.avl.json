@@ -1,0 +1,211 @@
+{
+  "bodies": [],
+  "controls": [
+    {
+      "name": "flap",
+      "uses": [
+        {
+          "line": 31,
+          "section": 1,
+          "surface": "Wing"
+        },
+        {
+          "line": 48,
+          "section": 2,
+          "surface": "Wing"
+        }
+      ]
+    },
+    {
+      "name": "aileron",
+      "uses": [
+        {
+          "line": 34,
+          "section": 1,
+          "surface": "Wing"
+        },
+        {
+          "line": 51,
+          "section": 2,
+          "surface": "Wing"
+        }
+      ]
+    },
+    {
+      "name": "elevator",
+      "uses": [
+        {
+          "line": 74,
+          "section": 1,
+          "surface": "H-stab"
+        },
+        {
+          "line": 82,
+          "section": 2,
+          "surface": "H-stab"
+        }
+      ]
+    },
+    {
+      "name": "rudder",
+      "uses": [
+        {
+          "line": 98,
+          "section": 1,
+          "surface": "V-stab"
+        },
+        {
+          "line": 106,
+          "section": 2,
+          "surface": "V-stab"
+        }
+      ]
+    }
+  ],
+  "designs": [],
+  "error": null,
+  "header": {
+    "bref": 10.0,
+    "cdp": null,
+    "cref": 0.9,
+    "iysym": 0,
+    "izsym": 0,
+    "mach": 0.0,
+    "sref": 9.0,
+    "title": "Plane Vanilla",
+    "xyzRef": [
+      0.5,
+      0.0,
+      0.0
+    ],
+    "zsym": 0.0
+  },
+  "schema": 1,
+  "status": "loaded",
+  "summary": {
+    "bodies": 0,
+    "controls": 4,
+    "designs": 0,
+    "strips": 41,
+    "surfaces": 5,
+    "vortices": 294
+  },
+  "surfaces": [
+    {
+      "detail": "Nchord 8, Nspan 12",
+      "endLine": 55,
+      "line": 12,
+      "name": "Wing",
+      "sections": [
+        {
+          "controls": [
+            {
+              "line": 31,
+              "name": "flap"
+            },
+            {
+              "line": 34,
+              "name": "aileron"
+            }
+          ],
+          "designs": [],
+          "detail": "y 0., chord 1.0",
+          "endLine": 38,
+          "index": 1,
+          "line": 23
+        },
+        {
+          "controls": [
+            {
+              "line": 48,
+              "name": "flap"
+            },
+            {
+              "line": 51,
+              "name": "aileron"
+            }
+          ],
+          "designs": [],
+          "detail": "y 5.0, chord 0.6",
+          "endLine": 55,
+          "index": 2,
+          "line": 40
+        }
+      ]
+    },
+    {
+      "detail": "Nchord 6, Nspan 6",
+      "endLine": 83,
+      "line": 57,
+      "name": "H-stab",
+      "sections": [
+        {
+          "controls": [
+            {
+              "line": 74,
+              "name": "elevator"
+            }
+          ],
+          "designs": [],
+          "detail": "y 0.0, chord 0.7",
+          "endLine": 75,
+          "index": 1,
+          "line": 69
+        },
+        {
+          "controls": [
+            {
+              "line": 82,
+              "name": "elevator"
+            }
+          ],
+          "designs": [],
+          "detail": "y 1.25, chord 0.42",
+          "endLine": 83,
+          "index": 2,
+          "line": 77
+        }
+      ]
+    },
+    {
+      "detail": "Nchord 6, Nspan 5",
+      "endLine": 107,
+      "line": 86,
+      "name": "V-stab",
+      "sections": [
+        {
+          "controls": [
+            {
+              "line": 98,
+              "name": "rudder"
+            }
+          ],
+          "designs": [],
+          "detail": "y 0., chord 0.7",
+          "endLine": 99,
+          "index": 1,
+          "line": 93
+        },
+        {
+          "controls": [
+            {
+              "line": 106,
+              "name": "rudder"
+            }
+          ],
+          "designs": [],
+          "detail": "y 0., chord 0.42",
+          "endLine": 107,
+          "index": 2,
+          "line": 101
+        }
+      ]
+    }
+  ],
+  "title": {
+    "endLine": 8,
+    "line": 0,
+    "name": "Plane Vanilla"
+  },
+  "warnings": 0
+}

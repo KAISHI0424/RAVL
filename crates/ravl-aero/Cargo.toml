@@ -9,13 +9,13 @@ authors.workspace = true
 
 [dependencies]
 ravl-geom = { path = "../ravl-geom" }
+ravl-io = { path = "../ravl-io" }
 faer = { workspace = true }
 rayon = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
 proptest = { workspace = true }
-ravl-io = { path = "../ravl-io" }
 ravl-testdata = { path = "../ravl-testdata" }
 
 [[bench]]

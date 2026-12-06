@@ -214,10 +214,10 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `PLINIT` | subroutine | 448 | | todo |  |
 | `PLPARS` | subroutine | 554 | | todo |  |
 | `DEFINI` | subroutine | 666 | | todo |  |
-| `PARSET` | subroutine | 750 | `ravl_geom::input::control_rows` (`ControlRow`: VARKEY and CONNAM of controls, T279), `ravl_geom::input::variable_table`, `ravl_geom::input::declared_controls` (DNAME slots) | partial | Control keys `D<n>` plus the first 8 bytes of DNAME, and constraint names (the first 12), equal to AVL's on 398 files (T273); the other parameter names come with the run-case port |
-| `PARNSET` | subroutine | 870 | | todo |  |
+| `PARSET` | subroutine | 750 | `ravl_geom::input::control_rows` (`ControlRow`: VARKEY and CONNAM of controls, T279), `ravl_geom::input::variable_table`, `ravl_geom::input::declared_controls` (DNAME slots), `ravl_io::run::tables::Variable::name` (with `Variable::key`, `Constraint::name`, `Constraint::key`, `control_constraint_key`, `Parameter::name`, T057) | partial | Control keys `D<n>` plus the first 8 bytes of DNAME, and constraint names (the first 12), equal to AVL's on 398 files (T273); fixed names and keys checked against the avl.f text and all 16 sample `.run` files (T057). LCONDEF/LDESDEF flags: with the solver |
+| `PARNSET` | subroutine | 870 | `ravl_io::run::tables::Parameter::unit` | ported | Unit names from `UnitNames` (mass file or defaults); CG keeps AVL's literal `Lunit` (T057) |
 | `VARINI` | subroutine | 909 | | todo |  |
-| `RUNINI` | subroutine | 933 | | todo |  |
+| `RUNINI` | subroutine | 933 | `ravl_io::run::tables::RunCase::initial` | partial | One run case's defaults from `CaseDefaults`; the case counters (IRUN, NRUN, IRUNE, IRUNT) and the message come with the session (T057) |
 | `RUNGET` | subroutine | 1015 | | todo |  |
 | `RUNSAV` | subroutine | 1148 | | todo |  |
 | `LOWRIT` | function | 1175 | | todo |  |

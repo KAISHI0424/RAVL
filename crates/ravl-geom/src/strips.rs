@@ -659,3 +659,18 @@ pub fn image_controls(controls: &[StripControls], y_dup: f64) -> Vec<StripContro
         })
         .collect()
 }
+
+/// A surface's planform area and mean chord, as `MAKESURF` sets them: the
+/// sum of the strips' width times chord (`SSURF`, one side), and that sum
+/// over the strips' total width (`CAVESURF`, 0 when the strips have no
+/// width). An image gets its surface's values (`SDUPL` copies them).
+// Ported from AVL 3.52 amake.f: MAKESURF (lines 586-602: SSURF, CAVESURF)
+pub fn surface_area(strips: &[Strip]) -> (f64, f64) {
+    let (mut sum, mut wtot) = (0.0, 0.0);
+    for s in strips {
+        sum += s.width * s.chord;
+        wtot += s.width;
+    }
+    let cave = if wtot == 0.0 { 0.0 } else { sum / wtot };
+    (sum, cave)
+}

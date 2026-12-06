@@ -2,11 +2,12 @@
 //! Protocol. The VS Code extension in `editors/vscode` starts it on stdio.
 //!
 //! It tracks open documents and publishes RAVL's error checks for `.avl`
-//! files (T503) and their outline (T504); the model tree comes in a later
-//! task (see `TASKS.md` Phase 7a).
+//! files (T503), their outline (T504) and the model tree for the extension
+//! (`ravl/model`, T505).
 
 pub mod diagnostics;
 pub mod document;
+pub mod model;
 pub mod outline;
 
 use std::collections::HashMap;
@@ -189,6 +190,24 @@ impl Server {
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, lsp_types::DocumentSymbolResponse::Nested(symbols));
+        }
+        if r.method == model::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            ) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad ravl/model parameters".to_string(),
+                );
+            };
+            return match self.documents.get(&p.uri) {
+                Some((doc, language)) if language == AVL_LANGUAGE => {
+                    let path = diagnostics::uri_to_path(&p.uri);
+                    Response::new_ok(r.id, model::avl_model(doc.text(), path.as_deref()))
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
         }
         Response::new_err(
             r.id,

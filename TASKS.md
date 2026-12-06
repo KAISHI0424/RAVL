@@ -12,13 +12,14 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T034 NACA 4-digit generator (S), T067 geometry data types (S)
-2. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
-3. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
-4. T141 porting-map test, T142 probe inventory test, T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
-5. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
-6. T126 STL writer (S), then T129 watertight checker
-7. T035 GETCAM camber line (M), T028 `.run` parser (M), then T059, T089, T060, T061
+1. T034 NACA 4-digit generator (S), T067 geometry data types (S), T157 retire loose readers (S)
+2. T160 RDLINE probe, T161 and T162 no-panic parsers (S)
+3. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
+4. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
+5. T141 porting-map test, T142 probe inventory test, T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
+6. T111 CLI skeleton (S), then T113 `ravl mass` and T132 completions
+7. T126 STL writer (S), then T129 watertight checker
+8. T035 GETCAM camber line (M), T028 `.run` parser (M), then T059, T089, T060, T061
 
 **Parked until Kaishi says go (2026-12-06):** the GUI tasks (Phase 7: T118, T119, T120, T121, T131, T135, T136, T137, T138) and the theory check (Phase 8b: T122, T123, T130, T133, T148, T149, wanted later). They stay in the list but are not picked until then.
 
@@ -81,6 +82,10 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T150 | [auto] | S | Exact list-directed `READ(LINE,*)` reader (the gfortran rules `GETFLT` uses, shared with `userio::list_read`): reads exactly n items, null values keep defaults, `/` ends the read, end of line is an error | T134 | Matches a new probe that does `READ(LINE,*)` of 1, 3 and 6 reals on all 373 GETFLT probe lines (values, ERR and END outcomes) | done (2026-12-06, `task/T150-list-read`; ravl_io::userio::read_reals; matches gfortran READ on all 373 lines with 1, 3 and 6 items) |
 | T151 | [auto] | S | Read the `.avl` header numbers (Mach; IYSYM IZSYM ZSYM; Sref Cref Bref; Xref Yref Zref; optional CDp) with the T150 reader, with AVL's error for a bad line | T150, T016 | Header of every sample unchanged; exact errors for bad, short and slash-ended header lines | done (2026-12-06, `task/T151-header-read`; header read with read_items (INTEGER flags too); new read_ints probe; exact errors) |
 | T152 | [auto] | S | Read the single-line keyword values that AVL reads with `READ(LINE,*)` (NOWAKE-style flags excluded: `NVB BSPACE`, `YDUPL`, `COMPONENT`, `SCALE`, `TRANSLATE`, `ANGLE`, `CLAF`, `CDCL`, `DESIGN` index) with the T150 reader | T150 | Every sample parses unchanged; exact error for each keyword with a bad value line | done (2026-12-06, `task/T152-keyword-read`; BODY, YDUPLICATE, COMPONENT, SCALE, TRANSLATE, ANGLE, CDCL, NACA, CLAF value lines via Line::read; exact errors per keyword) |
+| T157 | [auto] | S | Retire the looser number readers: move the last users of `parse_numbers` / `first_numbers` (the `.mass` unit values) onto the exact `READ` port where AVL uses `READ`, then remove or make private what is unused | T152 | Every sample and mass file parses unchanged; no public loose reader left without a documented reason | todo |
+| T160 | [auto] | S | RDLINE probe: a Fortran driver runs AVL's `RDLINE` (comment lines, blank lines, leading blanks, tabs, `!` after the first column) over a generated file of 300+ lines, and `significant_lines` must return the same lines, numbers and text | T051 | Every line matches the probe exactly | todo |
+| T161 | [auto] | S | `parse_avl` never panics: property tests on random text and on samples with random lines deleted, duplicated or mutated | T023 | 5,000 cases without a panic; every error has a line number inside the file | todo |
+| T162 | [auto] | S | The `.mass` parser never panics: the same kind of property tests as T161 | T026 | 5,000 cases without a panic; every error has a line number inside the file | todo |
 
 ## Phase 2: Geometry and mesh
 
@@ -121,6 +126,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T146 | [auto] | S | Mach scaling property of `vorvelc`: the velocity at `beta` equals the `beta = 1` velocity of the geometry with x distances divided by `beta`, with u divided by `beta` (the Prandtl-Glauert stretch AVL uses) | T045, T143 | Property test over 1,000 random segments, points and Mach 0 to 0.95, to 1e-13 relative; bit-identical where `beta` is a power of two | done (2026-12-06, `task/T146-mach-scaling`; 3 property tests (1,000 cases each): 1e-13 general, bit-identical for power-of-two beta and for a point at x = 0) |
 | T154 | [auto] | S | Image-plane boundary conditions in `vvor`: with `iysym = 1` the velocity normal to the plane y = ysym vanishes on it, with `izsym = 1` the same for z = zsym, and with -1 the tangential components vanish instead | T046 | Property tests (1,000 cases each) to 1e-13 of one leg's velocity scale, for points on the planes away from the legs | done (2026-12-06, `task/T154-image-planes`; property tests for wall and free-surface images in y and z, 1e-13 of one leg's velocity scale) |
 | T155 | [auto] | S | Warn when the influence matrix is nearly singular: `Lu` gains a 1-norm condition estimate, and a solve with an estimate above 1e12 returns a warning (a RAVL addition; AVL solves silently) | T076 | Exact warning text; estimate within a factor 3 of the true condition number on 50 random and Hilbert matrices; well-conditioned AIC-like matrices give no warning | done (2026-12-06, `task/T155-condition`; Hager/LAPACK DLACON 1-norm estimate in Lu; warning above 1e12; within a factor 3 of the exact value on 59 matrices) |
+| T159 | [auto] | S | Benchmark the condition estimate: its cost next to the LU factorization for n = 100, 500, 1000 in the kernels benchmark | T155, T047 | Benchmark runs; the estimate costs under 10% of the factorization at n = 500 (asserted on solve counts, not time) | todo |
 | T047 | [auto] | S | Benchmark harness (`criterion`) for the kernels | T046 | `cargo bench` runs | done (2026-12-06, `task/T047-benchmarks`; criterion benches for vorvelc, vinfab, cdcl, vvor (serial/parallel), LU; run once by cargo test) |
 | T071 | [auto] | S | Freestream velocity and its alpha/beta derivatives (`aero.f` VINFAB) | T031, T051 | Probe values match to 1e-14; derivatives checked by finite differences | done (2026-12-06, `task/T071-vinfab`; `ravl_aero::vinfab`; 229 probe rows) |
 | T072 | [auto] | S | Vortex-kernel probe data: VORVELC and VVOR outputs for 50+ random and edge-case segments (points on the segment, in the core, far away, Mach 0 and 0.8) | T051 | Probe files committed | done (2026-12-06, `task/T072-vortex-probes`; `vorvelc` (111 calls) and `vvor` (33 lattices) probes) |
@@ -190,6 +196,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T117 | [auto] | S | Release workflow: build Windows, macOS and Linux binaries on a version tag and attach them to a GitHub Release | T005 | Workflow passes on a test tag in a dry run | todo |
 | T132 | [auto] | S | Shell completions and a man page for `ravl` (`clap_complete`, `clap_mangen`), built by a `cargo xtask`-style binary | T111 | Generated files for bash, zsh, fish and PowerShell are non-empty and list every subcommand; man page snapshot test | todo |
 | T156 | [auto] | S | `ravl --version`: RAVL version, the AVL version it ports (3.52) and the GPL-3.0 line | T111 | Exact output test | todo |
+| T163 | [auto] | S | `ravl check <file.avl>`: parse the file and print warnings and errors with line numbers; exit code 0 or 1 | T111 | Exact output and exit code for a clean sample, a file with warnings and a broken file | todo |
 
 ## Phase 7: GUI to v1.0
 
@@ -223,6 +230,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T124 | [auto] | S | Closed airfoil section outline (sharp or blunt trailing edge) ready for lofting | T036 | Unit tests: closed, counter-clockwise, no duplicate points | todo |
 | T125 | [auto] | M | Lofted watertight triangle mesh of one wing surface with closed tips | T124, T069, T037 | Mesh is closed and manifold; volume matches the analytic value for a rectangular NACA 0012 wing | todo |
 | T126 | [auto] | S | Binary and ASCII STL writer with named solids (patches) | T003 | Round trip with a small reader; file sizes exact | todo |
+| T158 | [auto] | S | NACA 4-digit closed-trailing-edge variant (last thickness coefficient -0.1036) for watertight lofting, next to AVL's open one | T034 | Thickness exactly 0 at x = 1; matches published ordinates of NACA 0012 to 1e-6 | todo |
 | T129 | [auto] | S | Watertight-mesh checker for STL output: every edge shared by exactly two triangles in opposite directions, no zero-area triangles, outward normals (positive enclosed volume) | T126 | Passes for a closed cube and a sphere; fails with the exact reason for a cube with a missing face, a flipped face and a duplicated triangle | todo |
 
 ## Things only Kaishi can provide

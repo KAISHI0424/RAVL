@@ -214,7 +214,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `PLINIT` | subroutine | 448 | | todo |  |
 | `PLPARS` | subroutine | 554 | | todo |  |
 | `DEFINI` | subroutine | 666 | | todo |  |
-| `PARSET` | subroutine | 750 | `ravl_geom::input::variable_table` (VARKEY and CONNAM of controls), `ravl_geom::input::declared_controls` (DNAME slots) | partial | Control keys `D<n>` plus the first 8 bytes of DNAME, and constraint names (the first 12), equal to AVL's on 398 files (T273); the other parameter names come with the run-case port |
+| `PARSET` | subroutine | 750 | `ravl_geom::input::control_rows` (`ControlRow`: VARKEY and CONNAM of controls, T279), `ravl_geom::input::variable_table`, `ravl_geom::input::declared_controls` (DNAME slots) | partial | Control keys `D<n>` plus the first 8 bytes of DNAME, and constraint names (the first 12), equal to AVL's on 398 files (T273); the other parameter names come with the run-case port |
 | `PARNSET` | subroutine | 870 | | todo |  |
 | `VARINI` | subroutine | 909 | | todo |  |
 | `RUNINI` | subroutine | 933 | | todo |  |

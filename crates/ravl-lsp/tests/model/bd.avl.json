@@ -1,0 +1,220 @@
+{
+  "bodies": [
+    {
+      "detail": "Nbody 12",
+      "endLine": 18,
+      "line": 10,
+      "name": "Fuse pod"
+    }
+  ],
+  "controls": [
+    {
+      "name": "elevator",
+      "uses": [
+        {
+          "line": 79,
+          "section": 1,
+          "surface": "Horizontal tail"
+        },
+        {
+          "line": 85,
+          "section": 2,
+          "surface": "Horizontal tail"
+        }
+      ]
+    },
+    {
+      "name": "rudder",
+      "uses": [
+        {
+          "line": 102,
+          "section": 1,
+          "surface": "Vertical tail"
+        },
+        {
+          "line": 108,
+          "section": 2,
+          "surface": "Vertical tail"
+        },
+        {
+          "line": 114,
+          "section": 3,
+          "surface": "Vertical tail"
+        }
+      ]
+    }
+  ],
+  "designs": [],
+  "error": null,
+  "header": {
+    "bref": 116.6,
+    "cdp": 0.017,
+    "cref": 10.0,
+    "iysym": 0,
+    "izsym": 0,
+    "mach": 0.0,
+    "sref": 1000.0,
+    "title": "Bubble Dancer RES",
+    "xyzRef": [
+      3.4,
+      0.0,
+      0.5
+    ],
+    "zsym": 0.0
+  },
+  "schema": 1,
+  "status": "loaded",
+  "summary": {
+    "bodies": 1,
+    "controls": 2,
+    "designs": 0,
+    "strips": 83,
+    "surfaces": 5,
+    "vortices": 484
+  },
+  "surfaces": [
+    {
+      "detail": "Nchord 6, Nspan 30",
+      "endLine": 62,
+      "line": 21,
+      "name": "WING",
+      "sections": [
+        {
+          "controls": [],
+          "designs": [],
+          "detail": "y 0.0, chord 10.5",
+          "endLine": 37,
+          "index": 1,
+          "line": 34
+        },
+        {
+          "controls": [],
+          "designs": [],
+          "detail": "y 18.0, chord 10.0",
+          "endLine": 42,
+          "index": 2,
+          "line": 39
+        },
+        {
+          "controls": [],
+          "designs": [],
+          "detail": "y 41.66, chord 8.0",
+          "endLine": 47,
+          "index": 3,
+          "line": 44
+        },
+        {
+          "controls": [],
+          "designs": [],
+          "detail": "y 55.75, chord 5.50",
+          "endLine": 52,
+          "index": 4,
+          "line": 49
+        },
+        {
+          "controls": [],
+          "designs": [],
+          "detail": "y 57.64, chord 4.4",
+          "endLine": 57,
+          "index": 5,
+          "line": 54
+        },
+        {
+          "controls": [],
+          "designs": [],
+          "detail": "y 58.3, chord 3.375",
+          "endLine": 62,
+          "index": 6,
+          "line": 59
+        }
+      ]
+    },
+    {
+      "detail": "Nchord 5",
+      "endLine": 86,
+      "line": 65,
+      "name": "Horizontal tail",
+      "sections": [
+        {
+          "controls": [
+            {
+              "line": 79,
+              "name": "elevator"
+            }
+          ],
+          "designs": [],
+          "detail": "y 0.00000, chord 5.5",
+          "endLine": 80,
+          "index": 1,
+          "line": 75
+        },
+        {
+          "controls": [
+            {
+              "line": 85,
+              "name": "elevator"
+            }
+          ],
+          "designs": [],
+          "detail": "y 12.0, chord 3.0",
+          "endLine": 86,
+          "index": 2,
+          "line": 82
+        }
+      ]
+    },
+    {
+      "detail": "Nchord 6",
+      "endLine": 115,
+      "line": 89,
+      "name": "Vertical tail",
+      "sections": [
+        {
+          "controls": [
+            {
+              "line": 102,
+              "name": "rudder"
+            }
+          ],
+          "designs": [],
+          "detail": "y 0.00000, chord 5.00000",
+          "endLine": 103,
+          "index": 1,
+          "line": 99
+        },
+        {
+          "controls": [
+            {
+              "line": 108,
+              "name": "rudder"
+            }
+          ],
+          "designs": [],
+          "detail": "y 0.00000, chord 7.00000",
+          "endLine": 109,
+          "index": 2,
+          "line": 105
+        },
+        {
+          "controls": [
+            {
+              "line": 114,
+              "name": "rudder"
+            }
+          ],
+          "designs": [],
+          "detail": "y 0.00000, chord 3.00000",
+          "endLine": 115,
+          "index": 3,
+          "line": 111
+        }
+      ]
+    }
+  ],
+  "title": {
+    "endLine": 7,
+    "line": 0,
+    "name": "Bubble Dancer RES"
+  },
+  "warnings": 0
+}

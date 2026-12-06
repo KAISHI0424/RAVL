@@ -22,7 +22,7 @@ How to use this list:
 | T009 | [auto] | Script `tools/run_avl_ref.sh <case>` that drives AVL with a keystroke file and saves forces (FT), stability derivatives (ST) and eigenvalues in MRF format | T008 | Outputs for `vanilla` produced | done (2026-12-06, `task/T009-run-avl-ref`; vanilla: 5 run cases FT+ST; plane: FT, ST and eigenvalues) |
 | T010 | [auto] | Generate reference outputs for every sample in `reference/avl-3.52/runs/` into `reference/outputs/`; list samples AVL itself fails on | T009 | One output folder per sample; failures listed in a README | done (2026-12-06, `task/T010-ref-outputs`; 54 of 55 samples fully OK; allegro eigenmode crash listed in reference/outputs/README.md) |
 | T011 | [auto] | CI job that rebuilds AVL and checks that the reference outputs are reproducible | T005, T010 | CI job green | done (2026-12-06, `task/T011-ref-ci`; job green on the PR) |
-| T012 | [auto] | Create `docs/porting-map.md`: every Fortran file and subroutine, with columns for Rust item, status and notes | T007 | Every subroutine listed | todo |
+| T012 | [auto] | Create `docs/porting-map.md`: every Fortran file and subroutine, with columns for Rust item, status and notes | T007 | Every subroutine listed | done (2026-12-06, `task/T012-porting-map`; `tools/porting_map.py check` passes) |
 | T013 | [auto] | Test helper module that finds sample files and parses reference MRF outputs into structs | T003, T010 | Unit test loads `vanilla` reference | todo |
 
 ## Phase 1: Reading input files

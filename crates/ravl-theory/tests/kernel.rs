@@ -188,3 +188,49 @@ fn unit_horseshoe_hand_values() {
     let far = vorvelc(v3([-200.0, 0.0, 0.0]), true, v3(a), v3(b), 1.0, 0.0);
     assert!((near.z / far.z - 4.0).abs() < 1e-3, "{near:?} {far:?}");
 }
+
+/// Check K2: the bound leg of a wide horseshoe tends to the 2-D point vortex
+/// Γ/(2πh) at a point level with it, with the error -h²/(2L²) + O(h⁴/L⁴)
+/// that the finite-segment formula predicts (L = half-span, h = distance).
+/// The trailing legs give no x velocity there, so the x component isolates
+/// the bound leg.
+#[test]
+fn wide_horseshoe_tends_to_the_2d_vortex() {
+    use ravl_theory::analytic::point_vortex_speed;
+    let r = avl_constant_ratio();
+    for &h in &[0.01, 0.3, 1.0] {
+        let mut last_err = f64::INFINITY;
+        for &half in &[10.0, 30.0, 100.0, 1e3, 1e4, 1e5] {
+            let l = half * h;
+            let p = Vec3::new(0.0, 0.0, -h);
+            let v = vorvelc(
+                p,
+                true,
+                Vec3::new(0.0, -l, 0.0),
+                Vec3::new(0.0, l, 0.0),
+                1.0,
+                0.0,
+            ) / r;
+            // Below a leg along +y the flow goes forward (-x).
+            let two_d = -point_vortex_speed(1.0, h);
+            let err = v.x / two_d - 1.0;
+            // Exact finite-segment value: 2-D times L / sqrt(L² + h²).
+            let exact = l / (l * l + h * h).sqrt() - 1.0;
+            assert!(
+                (err - exact).abs() <= 1e-13,
+                "h {h}, L {l}: error {err:e}, segment formula {exact:e}"
+            );
+            // Leading term -h²/(2L²), with the next term 3/8 (h/L)⁴.
+            let lead = -0.5 * (h / l).powi(2);
+            assert!(
+                (err - lead).abs() <= 0.4 * (h / l).powi(4) + 2e-15,
+                "h {h}, L {l}: error {err:e}, leading term {lead:e}"
+            );
+            // It shrinks with every widening.
+            assert!(err.abs() < last_err, "h {h}, L {l}");
+            last_err = err.abs();
+            // No sideways velocity on the centreline.
+            assert_eq!(v.y, 0.0);
+        }
+    }
+}

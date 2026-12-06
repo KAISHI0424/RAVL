@@ -5,6 +5,8 @@ pub mod assemble;
 pub mod body;
 pub mod input;
 pub mod interp;
+#[cfg(feature = "json")]
+pub mod json;
 pub mod mesh;
 pub mod naca;
 pub mod normals;

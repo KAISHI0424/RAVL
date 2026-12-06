@@ -1,9 +1,11 @@
 //! RAVL language server (T502): AVL files in editors over the Language Server
 //! Protocol. The VS Code extension in `editors/vscode` starts it on stdio.
 //!
-//! This first version tracks open documents; diagnostics, outline and the
-//! model tree come in later tasks (T503 onward, see `TASKS.md` Phase 7a).
+//! It tracks open documents and publishes RAVL's error checks for `.avl`
+//! files (T503); outline and the model tree come in later tasks (see
+//! `TASKS.md` Phase 7a).
 
+pub mod diagnostics;
 pub mod document;
 
 use std::collections::HashMap;
@@ -45,14 +47,17 @@ pub fn initialize_result() -> InitializeResult {
     }
 }
 
-/// The server's state: the open documents.
+/// The language id of AVL configuration files (`editors/vscode/package.json`).
+pub const AVL_LANGUAGE: &str = "avl";
+
+/// The server's state: the open documents and the messages waiting to go
+/// to the client.
 #[derive(Debug, Default)]
 pub struct Server {
-    documents: HashMap<Uri, Document>,
-    /// Problems the server met that the client should hear about (for
-    /// example an edit that did not fit); drained by the main loop as log
-    /// messages.
-    pending_logs: Vec<String>,
+    documents: HashMap<Uri, (Document, String)>,
+    /// Notifications for the client (diagnostics, log messages); drained by
+    /// the main loop.
+    outbox: Vec<Notification>,
 }
 
 impl Server {
@@ -63,7 +68,7 @@ impl Server {
 
     /// An open document.
     pub fn document(&self, uri: &Uri) -> Option<&Document> {
-        self.documents.get(uri)
+        self.documents.get(uri).map(|(d, _)| d)
     }
 
     /// How many documents are open.
@@ -71,9 +76,51 @@ impl Server {
         self.documents.len()
     }
 
-    /// Take the messages to log to the client.
-    pub fn take_logs(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.pending_logs)
+    /// Take the notifications waiting for the client, oldest first.
+    pub fn take_outbox(&mut self) -> Vec<Notification> {
+        std::mem::take(&mut self.outbox)
+    }
+
+    fn log(&mut self, message: String) {
+        self.outbox.push(Notification::new(
+            lsp_types::notification::LogMessage::METHOD.to_string(),
+            lsp_types::LogMessageParams {
+                typ: lsp_types::MessageType::WARNING,
+                message,
+            },
+        ));
+    }
+
+    /// Queue the diagnostics of an open document (none for other languages
+    /// than AVL configuration files).
+    fn publish(&mut self, uri: &Uri) {
+        let Some((doc, language)) = self.documents.get(uri) else {
+            return;
+        };
+        if language != AVL_LANGUAGE {
+            return;
+        }
+        let path = diagnostics::uri_to_path(uri);
+        let params = lsp_types::PublishDiagnosticsParams {
+            uri: uri.clone(),
+            diagnostics: diagnostics::avl_diagnostics(doc.text(), path.as_deref()),
+            version: Some(doc.version()),
+        };
+        self.outbox.push(Notification::new(
+            lsp_types::notification::PublishDiagnostics::METHOD.to_string(),
+            params,
+        ));
+    }
+
+    fn clear(&mut self, uri: Uri) {
+        self.outbox.push(Notification::new(
+            lsp_types::notification::PublishDiagnostics::METHOD.to_string(),
+            lsp_types::PublishDiagnosticsParams {
+                uri,
+                diagnostics: Vec::new(),
+                version: None,
+            },
+        ));
     }
 
     /// Handle one notification from the client.
@@ -82,33 +129,39 @@ impl Server {
             DidOpenTextDocument::METHOD => {
                 if let Some(p) = params::<lsp_types::DidOpenTextDocumentParams>(&n) {
                     let d = p.text_document;
+                    let uri = d.uri.clone();
                     self.documents
-                        .insert(d.uri, Document::new(d.text, d.version));
+                        .insert(d.uri, (Document::new(d.text, d.version), d.language_id));
+                    self.publish(&uri);
                 }
             }
             DidChangeTextDocument::METHOD => {
                 if let Some(p) = params::<lsp_types::DidChangeTextDocumentParams>(&n) {
                     let uri = p.text_document.uri;
-                    match self.documents.get_mut(&uri) {
-                        Some(doc) => {
-                            if let Err(e) = doc.apply(&p.content_changes, p.text_document.version) {
-                                self.pending_logs.push(format!(
-                                    "ignored an edit to {}: {}",
-                                    uri.as_str(),
-                                    e.0
-                                ));
-                            }
+                    let applied = self
+                        .documents
+                        .get_mut(&uri)
+                        .map(|(doc, _)| doc.apply(&p.content_changes, p.text_document.version));
+                    match applied {
+                        Some(Ok(())) => self.publish(&uri),
+                        Some(Err(e)) => {
+                            self.log(format!("ignored an edit to {}: {}", uri.as_str(), e.0));
                         }
-                        None => self.pending_logs.push(format!(
-                            "edit to a document that is not open: {}",
-                            uri.as_str()
-                        )),
+                        None => {
+                            self.log(format!(
+                                "edit to a document that is not open: {}",
+                                uri.as_str()
+                            ));
+                        }
                     }
                 }
             }
             DidCloseTextDocument::METHOD => {
-                if let Some(p) = params::<lsp_types::DidCloseTextDocumentParams>(&n) {
-                    self.documents.remove(&p.text_document.uri);
+                if let Some(p) = params::<lsp_types::DidCloseTextDocumentParams>(&n)
+                    && let Some((_, language)) = self.documents.remove(&p.text_document.uri)
+                    && language == AVL_LANGUAGE
+                {
+                    self.clear(p.text_document.uri);
                 }
             }
             _ => {}
@@ -147,15 +200,8 @@ pub fn run(connection: &Connection) -> Result<(), Box<dyn std::error::Error + Se
             Message::Notification(n) => server.handle_notification(n),
             Message::Response(_) => {}
         }
-        for text in server.take_logs() {
-            let log = Notification::new(
-                lsp_types::notification::LogMessage::METHOD.to_string(),
-                lsp_types::LogMessageParams {
-                    typ: lsp_types::MessageType::WARNING,
-                    message: text,
-                },
-            );
-            connection.sender.send(Message::Notification(log))?;
+        for n in server.take_outbox() {
+            connection.sender.send(Message::Notification(n))?;
         }
     }
     Ok(())

@@ -1201,6 +1201,9 @@ dependencies = [
  "lsp-server",
  "lsp-types",
  "proptest",
+ "ravl-geom",
+ "ravl-io",
+ "ravl-testdata",
  "serde",
  "serde_json",
 ]

@@ -1,0 +1,208 @@
+//! Error checks (T503): RAVL's load of an `.avl` file as LSP diagnostics.
+//!
+//! The file is loaded exactly as `ravl check` loads it
+//! ([`ravl_geom::input::load_avl_bytes`]), so the editor shows the same
+//! warnings and the same error, with the same messages.
+
+use std::path::{Path, PathBuf};
+
+use lsp_types::{Diagnostic, DiagnosticSeverity, Position, Range, Uri};
+
+/// The `source` every RAVL diagnostic carries.
+pub const SOURCE: &str = "ravl";
+
+/// The bytes RAVL loads for an open document: the file's bytes on disk when
+/// they read as exactly the editor's text (so a Latin-1 file is loaded as
+/// `ravl check` loads it, counting bytes as AVL does), otherwise the text as
+/// UTF-8, which is how the editor saves it by default.
+pub fn load_bytes(text: &str, path: Option<&Path>) -> Vec<u8> {
+    if let Some(disk) = path.and_then(|p| std::fs::read(p).ok())
+        && ravl_io::text::decode(&disk).text == text
+    {
+        return disk;
+    }
+    text.as_bytes().to_vec()
+}
+
+/// Diagnostics for the text of an `.avl` file at `path` (if it has one on
+/// disk). Airfoil and body files are looked up in the file's folder.
+pub fn avl_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
+    let dir = path.and_then(Path::parent).unwrap_or(Path::new(""));
+    let bytes = load_bytes(text, path);
+    match ravl_geom::input::load_avl_bytes(&bytes, dir) {
+        Ok(file) => file
+            .warnings
+            .iter()
+            .map(|w| diagnostic(text, w.line, 1, DiagnosticSeverity::WARNING, &w.message))
+            .collect(),
+        Err(e) => vec![diagnostic(
+            text,
+            e.line,
+            e.column,
+            DiagnosticSeverity::ERROR,
+            &e.message,
+        )],
+    }
+}
+
+/// A diagnostic from a 1-based line and 1-based character column, running
+/// to the end of that line. Line 0 (no line known) means the first line.
+fn diagnostic(
+    text: &str,
+    line: usize,
+    column: usize,
+    severity: DiagnosticSeverity,
+    message: &str,
+) -> Diagnostic {
+    let row = line.saturating_sub(1);
+    let line_text = nth_line(text, row);
+    let utf16 = |chars: usize| -> u32 {
+        line_text
+            .chars()
+            .take(chars)
+            .map(|c| c.len_utf16() as u32)
+            .sum()
+    };
+    let start = utf16(column.saturating_sub(1));
+    let end = utf16(usize::MAX).max(start);
+    Diagnostic {
+        range: Range::new(
+            Position::new(row as u32, start),
+            Position::new(row as u32, end),
+        ),
+        severity: Some(severity),
+        source: Some(SOURCE.to_string()),
+        message: message.to_string(),
+        ..Diagnostic::default()
+    }
+}
+
+/// Line `n` (0-based) without its line end; empty past the end.
+fn nth_line(text: &str, n: usize) -> &str {
+    let mut rest = text;
+    for _ in 0..n {
+        match rest.find(['\n', '\r']) {
+            Some(i) => {
+                let skip = if rest[i..].starts_with("\r\n") { 2 } else { 1 };
+                rest = &rest[i + skip..];
+            }
+            None => return "",
+        }
+    }
+    let end = rest.find(['\n', '\r']).unwrap_or(rest.len());
+    &rest[..end]
+}
+
+/// The local path of a `file:` URI (percent-decoded; `/c:/x` becomes `c:/x`
+/// on Windows-style paths). `None` for other schemes.
+pub fn uri_to_path(uri: &Uri) -> Option<PathBuf> {
+    let s = uri.as_str();
+    let rest = s.strip_prefix("file://")?;
+    // Drop an authority ("file://host/path"); "localhost" or empty is local.
+    let path = match rest.find('/') {
+        Some(0) => rest,
+        Some(i) if &rest[..i] == "localhost" => &rest[i..],
+        _ => return None,
+    };
+    let bytes = percent_decode(path)?;
+    let mut decoded = String::from_utf8(bytes).ok()?;
+    let b = decoded.as_bytes();
+    if b.len() >= 3 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' {
+        decoded.remove(0);
+    }
+    Some(PathBuf::from(decoded))
+}
+
+fn percent_decode(s: &str) -> Option<Vec<u8>> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            let hex = s.get(i + 1..i + 3)?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn uri(s: &str) -> Uri {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn file_uris_become_paths() {
+        let cases = [
+            (
+                "file:///home/k/runs/vanilla.avl",
+                Some("/home/k/runs/vanilla.avl"),
+            ),
+            (
+                "file:///c%3A/dev/RAVL/b737.avl",
+                Some("c:/dev/RAVL/b737.avl"),
+            ),
+            (
+                "file:///C:/dev/My%20Planes/a.avl",
+                Some("C:/dev/My Planes/a.avl"),
+            ),
+            ("file://localhost/tmp/x.avl", Some("/tmp/x.avl")),
+            ("file:///tmp/%E2%9C%88.avl", Some("/tmp/\u{2708}.avl")),
+            ("file://server/share/x.avl", None),
+            ("untitled:Untitled-1", None),
+        ];
+        for (u, want) in cases {
+            assert_eq!(uri_to_path(&uri(u)), want.map(PathBuf::from), "{u}");
+        }
+    }
+
+    #[test]
+    fn bad_percent_escapes_are_refused() {
+        assert_eq!(percent_decode("a%20b"), Some(b"a b".to_vec()));
+        assert_eq!(percent_decode("bad%zz"), None);
+        assert_eq!(percent_decode("cut%4"), None);
+        assert_eq!(percent_decode("%"), None);
+    }
+
+    #[test]
+    fn nth_line_handles_every_line_end() {
+        let t = "a\r\nbb\rccc\nd";
+        assert_eq!(
+            (0..5).map(|n| nth_line(t, n)).collect::<Vec<_>>(),
+            ["a", "bb", "ccc", "d", ""]
+        );
+    }
+
+    #[test]
+    fn ranges_count_utf16_from_the_column_to_the_line_end() {
+        let t = "x\n\u{1F600}é 1.0 zz\n";
+        let d = diagnostic(t, 2, 4, DiagnosticSeverity::ERROR, "m");
+        // Column 4 is after the emoji (2 units), 'é' and ' '.
+        assert_eq!(
+            d.range,
+            Range::new(Position::new(1, 4), Position::new(1, 10))
+        );
+        assert_eq!(d.severity, Some(DiagnosticSeverity::ERROR));
+        assert_eq!(d.source.as_deref(), Some("ravl"));
+        assert_eq!(d.message, "m");
+        // Line 0 means the first line; a column past the end is an empty range at the end.
+        let d = diagnostic(t, 0, 9, DiagnosticSeverity::WARNING, "w");
+        assert_eq!(
+            d.range,
+            Range::new(Position::new(0, 1), Position::new(0, 1))
+        );
+        // A line past the end of the text gives an empty range there.
+        let d = diagnostic(t, 9, 1, DiagnosticSeverity::WARNING, "w");
+        assert_eq!(
+            d.range,
+            Range::new(Position::new(8, 0), Position::new(8, 0))
+        );
+    }
+}

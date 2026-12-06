@@ -5,8 +5,9 @@
 //! closed surfaces RAVL exports to CFD meshers: the thickness with an open
 //! (published) or closed trailing edge.
 //!
-//! The half-thickness is `y_t = 5 t (0.2969 sqrt(x) - 0.1260 x - 0.3516 x^2
-//! + 0.2843 x^3 - a4 x^4)` with `a4 = 0.1015` for the published sections
+//! The half-thickness is
+//! `y_t = 5 t (0.2969 sqrt(x) - 0.1260 x - 0.3516 x^2 + 0.2843 x^3 - a4 x^4)`
+//! with `a4 = 0.1015` for the published sections
 //! (a trailing edge 0.126 t thick) and `a4 = 0.1036` for the closed variant
 //! used for watertight lofting.
 

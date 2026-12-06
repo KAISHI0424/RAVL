@@ -168,6 +168,74 @@ impl CaseSolids {
     }
 }
 
+/// A surface solid and its image that touch on the `YDUPLICATE` plane
+/// (task T644): the surface's root section lies on y = Ydup, so its tip cap
+/// there and the image's coincide.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TouchingPair {
+    /// The surface (0-based, in file order).
+    pub surface: usize,
+    /// Index of the surface's solid in [`CaseSolids::solids`].
+    pub parent: usize,
+    /// Index of its image's solid.
+    pub image: usize,
+    /// The distinct corners both share on the plane.
+    pub shared: usize,
+    /// The parent's cap triangles on the plane (every corner on it).
+    pub cap_triangles: usize,
+}
+
+/// Corners of `t` that lie on the plane y = `y` (bit for bit), as bits.
+fn on_plane(t: &[Triangle], y: f64) -> std::collections::BTreeSet<[u64; 3]> {
+    t.iter()
+        .flat_map(|t| t.vertices)
+        .filter(|p| p[1] == y)
+        .map(|p| p.map(f64::to_bits))
+        .collect()
+}
+
+/// The surface solids of `c` (from `file`) that touch their image: those
+/// with a cap triangle on y = Ydup (all three corners on it) whose corners
+/// on the plane are, bit for bit, the image's corners on the plane. A
+/// corner at y = Ydup mirrors onto itself exactly (`-Ydup + 2 Ydup`).
+pub fn touching_pairs(c: &CaseSolids, file: &AvlFile) -> Vec<TouchingPair> {
+    let mut out = Vec::new();
+    for (parent, s) in c.solids.iter().enumerate() {
+        let SolidKind::Surface { index } = s.kind else {
+            continue;
+        };
+        let Some(yd) = file.surfaces[index].y_duplicate else {
+            continue;
+        };
+        let Some(image) = c
+            .solids
+            .iter()
+            .position(|t| t.kind == SolidKind::SurfaceImage { index })
+        else {
+            continue;
+        };
+        let cap_triangles = s
+            .triangles
+            .iter()
+            .filter(|t| t.vertices.iter().all(|p| p[1] == yd))
+            .count();
+        if cap_triangles == 0 {
+            continue;
+        }
+        let shared = on_plane(&s.triangles, yd);
+        if shared == on_plane(&c.solids[image].triangles, yd) {
+            out.push(TouchingPair {
+                surface: index,
+                parent,
+                image,
+                shared: shared.len(),
+                cap_triangles,
+            });
+        }
+    }
+    out
+}
+
 /// A surface or body (with its image, if it has one) that could not be
 /// meshed.
 #[derive(Debug, Clone, PartialEq)]

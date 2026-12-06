@@ -42,9 +42,18 @@ fn warns_exactly_where_avl_stops() {
                     msg.starts_with("*** AINPUT: Airfoil array overflow"),
                     "{name}"
                 );
+                // T235: AVL's message word for word, with its number.
                 assert!(
-                    w.message.starts_with(&format!("AIRFOIL has {n} points")),
-                    "{name}"
+                    squeeze(&w.message).contains(&format!("\"{msg}\"")),
+                    "{name}: {w:?}"
+                );
+                assert_eq!(
+                    w.message,
+                    format!(
+                        "AIRFOIL has {n} points; AVL 3.52 stops on 300 or more (\"*** AINPUT: \
+                         Airfoil array overflow.  Increase IBX to{:>12}\"), RAVL reads them all",
+                        n + 1
+                    )
                 );
             } else {
                 // The READBL message, word for word, on the file-name line.

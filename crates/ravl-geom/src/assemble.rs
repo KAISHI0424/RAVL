@@ -11,15 +11,17 @@
 //! `ENCALC` at zero control and design deflection: the strip axes `ESS`,
 //! `ENSY`, `ENSZ`, `XSREF`..`ZSREF` (with `SAXFR` 0.25, as AVL starts), the
 //! normals `ENC`, `ENV` and their control derivatives `ENC_D`, `ENV_D`
-//! (T306). Still at zero, filled by later tasks: the bodies (T307), and the
-//! strip polars, section-edge flags and the airfoil-thickness aft nodes.
+//! (T306); the bodies and their source-line nodes as `MAKEBODY` and `BDUPL`
+//! lay them out, the stray node after each image included (T307). Still at
+//! zero, filled by a later task: the strip polars, section-edge flags and
+//! the airfoil-thickness aft nodes.
 
 use std::fmt;
 use std::path::Path;
 
 use ravl_io::avl::AvlFile;
 
-use crate::input::{control_counts, control_slots};
+use crate::input::{body_layout, control_counts, control_slots};
 use crate::mesh::{AftNode, Mesh, Strip, StripHinge, Surface, VortexElement};
 use crate::normals::{SAXFR, normal_derivatives, strip_axes, vortex_normals};
 use crate::section::section_shape;
@@ -62,6 +64,7 @@ impl Mesh {
     /// cut. See the module notes for the fields filled so far.
     // Ported from AVL 3.52 ainput.f: INPUT (the MAKESURF/SDUPL loop over the surfaces)
     // Ported from AVL 3.52 amake.f: ENCALC (per strip and vortex, at zero deflection)
+    // Ported from AVL 3.52 ainput.f: INPUT (MAKEBODY and BDUPL per body, through body_layout)
     pub fn from_avl(file: &AvlFile, dir: &Path, latin1: bool) -> Result<Mesh, AssembleError> {
         let counts = control_counts(file);
         let n_controls = counts.last().copied().unwrap_or(0);
@@ -219,6 +222,10 @@ impl Mesh {
             }
             parts = Some(p);
         }
+        let shapes = ravl_io::avl::read_body_shapes(file, dir);
+        let layout = body_layout(file, &shapes).map_err(|e| AssembleError(e.to_string()))?;
+        mesh.bodies = layout.bodies;
+        mesh.body_nodes = layout.nodes;
         Ok(mesh)
     }
 }

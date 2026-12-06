@@ -93,7 +93,7 @@ fn variable_table_equals_avl_on_every_file() {
     }
     assert!(bad.is_empty(), "{} differ:\n{}", bad.len(), bad.join("\n"));
     // Every sample and every scenario file both load.
-    assert_eq!(equal, 432);
+    assert_eq!(equal, 442);
     assert_eq!(with_controls, WITH_CONTROLS);
     assert_eq!(max_controls, 30);
     assert_eq!(non_utf8, NON_UTF8);
@@ -114,7 +114,7 @@ fn variable_table_equals_avl_on_every_file() {
         ]
     );
     assert_eq!(neither, 199);
-    assert_eq!(tables.len(), 644);
+    assert_eq!(tables.len(), 654);
     assert_eq!(tables.keys().filter(|k| k.starts_with("runs/")).count(), 55);
 }
 

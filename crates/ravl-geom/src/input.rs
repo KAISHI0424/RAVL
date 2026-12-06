@@ -99,7 +99,7 @@ pub fn body_layout(file: &AvlFile, shapes: &[BodyShape]) -> Result<BodyLayout, B
         .filter(|((_, s), _)| s.is_kept())
         .map(|((b, _), t)| BodySpec {
             name: &b.name,
-            n_body: usize::try_from(b.n_body).unwrap_or(0),
+            n_body: b.n_body,
             b_space: b.b_space,
             scale: b.scale,
             translate: b.translate,
@@ -312,6 +312,7 @@ pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, Le
     body_warnings.extend(negative_area_warnings(&file, &shapes, &layout));
     body_warnings.extend(empty_interval_warnings(&file));
     body_warnings.extend(shapeless_body_warnings(&file, &shapes));
+    body_warnings.extend(empty_body_warnings(&file));
     body_warnings.extend(thickness_leftover_warnings(&file, dir));
     body_warnings.extend(symmetry_warnings(&file, &shapes, &layout));
     body_warnings.extend(iconx_warnings(&file));
@@ -1106,6 +1107,37 @@ impl StripCount {
     }
 }
 
+/// A warning for each body of `file` with `Nbody` 1 or less, on its `BODY`
+/// line. AVL 3.52's MAKEBODY builds it with one node or none (length, area
+/// and volume 0), so it gives no forces, with or without a `BFILE`; for
+/// `Nbody` 0 or less it also writes 1.0 into `XPT(Nbody)`, outside its
+/// spacing array. Such a body's zero-volume and no-`BFILE` warnings are
+/// left out: their reasons (no thickness, zero-length segments) don't apply.
+// Ported from AVL 3.52 amake.f: MAKEBODY (NVB = NVB1 <= 1: no segment; DO IVB = 1, NVB runs at most once)
+pub fn empty_body_warnings(file: &AvlFile) -> Vec<Warning> {
+    file.bodies
+        .iter()
+        .filter(|b| b.n_body <= 1)
+        .map(|b| Warning {
+            line: b.line,
+            message: if b.n_body == 1 {
+                format!(
+                    "body '{}' has Nbody 1: AVL 3.52 builds it with one node (length, area and \
+                     volume 0), so it gives no forces",
+                    b.name
+                )
+            } else {
+                format!(
+                    "body '{}' has Nbody {}: AVL 3.52 builds it with no nodes (length, area and \
+                     volume 0), so it gives no forces (MAKEBODY also writes outside its spacing \
+                     array there)",
+                    b.name, b.n_body
+                )
+            },
+        })
+        .collect()
+}
+
 /// A warning for each body of `file` that AVL keeps without a shape: it has
 /// no usable `BFILE` line (none, or only one with bad quotes). AVL 3.52
 /// builds it with all its nodes at one point, so every segment has zero
@@ -1123,7 +1155,7 @@ pub fn shapeless_body_warnings(file: &AvlFile, shapes: &[BodyShape]) -> Vec<Warn
     file.bodies
         .iter()
         .zip(shapes)
-        .filter(|(_, shape)| matches!(shape, BodyShape::Missing))
+        .filter(|(b, shape)| matches!(shape, BodyShape::Missing) && b.n_body > 1)
         .map(|(b, _)| Warning {
             line: b.line,
             message: if strips > 0 {
@@ -1390,9 +1422,15 @@ pub fn zero_volume_warnings(
     shapes: &[BodyShape],
     layout: &BodyLayout,
 ) -> Vec<Warning> {
+    let empty: Vec<&str> = file
+        .bodies
+        .iter()
+        .filter(|b| b.n_body <= 1)
+        .map(|b| b.name.as_str())
+        .collect();
     bfile_bodies(file, shapes, layout)
         .into_iter()
-        .filter(|(_, _, built)| built.volume == 0.0)
+        .filter(|(name, _, built)| built.volume == 0.0 && !empty.contains(name))
         .map(|(name, line, built)| Warning {
             line,
             message: format!(

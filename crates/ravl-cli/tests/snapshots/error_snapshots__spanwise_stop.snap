@@ -1,0 +1,11 @@
+---
+source: crates/ravl-cli/tests/error_snapshots.rs
+expression: "refused(\"nspan-surface\", \"u_ns1_sec3.avl\")"
+---
+u_ns1_sec3.avl:8:1: error: surface 'Wing': Nspanwise 1 is too few for its sections; AVL 3.52 prints "*** Cannot adjust spanwise spacing at section  2, on surface Wing *** Insufficient number of spanwise vortices to work with" and stops
+   ,-[u_ns1_sec3.avl:8:1]
+ 7 | Wing
+ 8 | 4 1.0 1 1.0
+   : ^
+ 9 | SECTION
+   `----

@@ -1,0 +1,19 @@
+# T233: AVL 3.52 'avl <name>.avl' (reads <name>.run) then QUIT, in tests/data/run-bytes/ (run.sh). Titles and messages are hex of AVL's bytes.
+r01_latin1_short title 1 436166e920fc626572
+r02_latin1_long title 1 4141414141414141414141414141414141414141414141414141414141414141414141414141e9
+r03_utf8_short title 1 436166c3a920c3bc626572
+r04_utf8_split title 1 4141414141414141414141414141414141414141414141414141414141414141414141414141c3
+r05_utf8_many title 1 c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3
+r06_latin1_two_cases title 1 64e970617274
+r06_latin1_two_cases title 2 6172726976e965
+r07_latin1_wide_prefix read-error 1
+r08_utf8_wide_prefix title 1 unset
+r08_utf8_wide_prefix title 2 6f6b
+r09_latin1_unknown_name says 2049676e6f72696e6720756e7265636f676e697a6564207661726961626c653a2076e96c
+r09_latin1_unknown_name says 2049676e6f72696e6720756e7265636f676e697a656420636f6e73747261696e743a2063e96c
+r09_latin1_unknown_name says 2049676e6f72696e6720756e7265636f676e697a656420706172616d657465723a2070e972
+r09_latin1_unknown_name title 1 78
+r10_latin1_control_match title 1 78
+r11_utf8_avl_latin1_run says 2049676e6f72696e6720756e7265636f676e697a6564207661726961626c653a20666ce970
+r11_utf8_avl_latin1_run title 1 78
+r12_utf8_control_match title 1 78

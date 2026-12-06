@@ -163,35 +163,35 @@ pub fn reference_geom(case: &str) -> Result<GeomDump, DataError> {
     parse_geom(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-struct Fields<'a> {
-    line: usize,
-    key: &'a str,
-    rest: std::str::SplitWhitespace<'a>,
+pub(crate) struct Fields<'a> {
+    pub(crate) line: usize,
+    pub(crate) key: &'a str,
+    pub(crate) rest: std::str::SplitWhitespace<'a>,
 }
 
 impl<'a> Fields<'a> {
-    fn err(&self, what: &str) -> DataError {
+    pub(crate) fn err(&self, what: &str) -> DataError {
         DataError(format!("line {}: {} row: {what}", self.line, self.key))
     }
-    fn word(&mut self) -> Result<&'a str, DataError> {
+    pub(crate) fn word(&mut self) -> Result<&'a str, DataError> {
         self.rest.next().ok_or_else(|| self.err("too few fields"))
     }
-    fn int(&mut self) -> Result<usize, DataError> {
+    pub(crate) fn int(&mut self) -> Result<usize, DataError> {
         let w = self.word()?;
         w.parse()
             .map_err(|_| self.err(&format!("'{w}' is not a count")))
     }
-    fn real(&mut self) -> Result<f64, DataError> {
+    pub(crate) fn real(&mut self) -> Result<f64, DataError> {
         let w = self.word()?;
         match w.parse::<f64>() {
             Ok(v) if v.is_finite() && w.contains('E') => Ok(v),
             _ => Err(self.err(&format!("'{w}' is not an ES25.16E3 number"))),
         }
     }
-    fn vec3(&mut self) -> Result<[f64; 3], DataError> {
+    pub(crate) fn vec3(&mut self) -> Result<[f64; 3], DataError> {
         Ok([self.real()?, self.real()?, self.real()?])
     }
-    fn flag(&mut self) -> Result<bool, DataError> {
+    pub(crate) fn flag(&mut self) -> Result<bool, DataError> {
         match self.word()? {
             "T" => Ok(true),
             "F" => Ok(false),
@@ -199,7 +199,7 @@ impl<'a> Fields<'a> {
         }
     }
     /// The row's number, which must be `expect`.
-    fn index(&mut self, expect: usize) -> Result<(), DataError> {
+    pub(crate) fn index(&mut self, expect: usize) -> Result<(), DataError> {
         let n = self.int()?;
         if n != expect {
             return Err(self.err(&format!("number {n}, expected {expect}")));
@@ -207,7 +207,7 @@ impl<'a> Fields<'a> {
         Ok(())
     }
     /// The rest of the line, which must be empty.
-    fn end(mut self) -> Result<(), DataError> {
+    pub(crate) fn end(mut self) -> Result<(), DataError> {
         match self.rest.next() {
             None => Ok(()),
             Some(w) => Err(self.err(&format!("extra field '{w}'"))),

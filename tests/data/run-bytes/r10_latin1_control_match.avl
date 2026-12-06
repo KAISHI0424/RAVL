@@ -1,0 +1,16 @@
+Run bytes base
+0.0
+0 0 0.0
+1.0 1.0 4.0
+0.0 0.0 0.0
+SURFACE
+Wing
+4 1.0 4 1.0
+SECTION
+0.0 0.0 0.0 1.0 0.0
+CONTROL
+flép 1.0 0.7 0 1 0 1.0
+SECTION
+0.0 2.0 0.0 1.0 0.0
+CONTROL
+flép 1.0 0.7 0 1 0 1.0

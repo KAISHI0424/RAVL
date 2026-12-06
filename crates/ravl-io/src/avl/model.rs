@@ -23,6 +23,19 @@ impl AvlFile {
         known.iter().map(|k| k.name.as_str()).collect()
     }
 
+    /// [`AvlFile::control_names`] as the file's own bytes
+    /// ([`Control::name_bytes`]), which AVL's `RUNGET` matches `.run` names
+    /// against (T233).
+    pub fn control_name_bytes(&self) -> Vec<&[u8]> {
+        let mut known: Vec<&Control> = Vec::new();
+        for c in self.sections().flat_map(|s| &s.controls) {
+            if !known.iter().any(|k| k.matches(c)) {
+                known.push(c);
+            }
+        }
+        known.iter().map(|k| k.name_bytes.as_slice()).collect()
+    }
+
     /// Design variable names in the order AVL numbers them.
     ///
     /// AVL 3.52 matches a new name against the *first n bytes* of each

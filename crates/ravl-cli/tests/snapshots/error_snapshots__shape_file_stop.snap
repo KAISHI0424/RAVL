@@ -1,0 +1,11 @@
+---
+source: crates/ravl-cli/tests/error_snapshots.rs
+expression: "refused(\"shape-warn\", \"s10_first_dup.avl\")"
+---
+s10_first_dup.avl:11:1: error: airfoil: first input point duplicated; AVL 3.52 prints "SEGSPL:  First input point duplicated" and stops
+    ,-[s10_first_dup.avl:11:1]
+ 10 | 0 0 0 1 0
+ 11 | AIRFOIL
+    : ^^^^^^^
+ 12 | 1 0
+    `----

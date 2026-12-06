@@ -22,7 +22,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
 | `VVOR` | subroutine | 22 | `ravl_aero::influence::vvor` | ported | Bit-identical to the probe on 33 lattices; one row of the loop is `fill_row`; returns the matrix row-major (point, vortex). `vvor_par` computes the rows in parallel (rayon), bit-identical to `vvor` |
-| `VSRD` | subroutine | 195 | `ravl_aero::body::vsrd` | ported | Bit-identical to the probe on all 30 setups: no images (T191), y and z images, regular and free-surface, planes off the origin, Mach 0 and 0.8, SRCORE > 0, 0 and < 0 (T192) |
+| `VSRD` | subroutine | 195 | `ravl_aero::body::vsrd`, `vsrd_par` (helpers `SourceLines`, `Segment`) | ported | Bit-identical to the probe on all 30 setups: no images (T191), y and z images, regular and free-surface, planes off the origin, Mach 0 and 0.8, SRCORE > 0, 0 and < 0 (T192); `vsrd_par` runs the points in parallel and is bit-identical to `vsrd` (T199) |
 | `SRDSET` | subroutine | 371 | `ravl_aero::body::srdset` | ported | Bit-identical to a probe of AVL's SRDSET on 36 setups (6 geometries, IYSYM 0/1/-1, Mach 0 and 0.8), with AVL's BLEN rule (to the node after the body's last; x = 0 after the last body) and pi = 3.14159265 (T074) |
 | `CROSS` | subroutine | 492 | `ravl_geom::Vec3::cross` (glam) | replace | bit-identical to the Fortran (probe `cross_dot`) |
 | `DOT` | function | 501 | `ravl_geom::Vec3::dot` (glam) | replace | bit-identical to the Fortran (probe `cross_dot`) |

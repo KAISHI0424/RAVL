@@ -10,6 +10,7 @@ pub mod vortex;
 
 pub use body::{
     BodyLine, SegmentStrength, SourceDoubletVelocity, UNIT_COMPONENTS, srdset, srdvelc, vsrd,
+    vsrd_par,
 };
 pub use cdcl::{PolarOrderError, cdcl};
 pub use freestream::{Freestream, vinfab};

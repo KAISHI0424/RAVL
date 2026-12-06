@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T194 BFILE range, T196 Latin-1 text (S, checked against AVL), T199 parallel VSRD
+1. T194 BFILE range, T196 Latin-1 text (S, checked against AVL)
 2. T180, T181 `.run` reader (S; T181 also needs T057), then T182
 3. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
 4. T113 `ravl mass`, T195 body-shape warning, T193 `--json`, T132 completions (S)
@@ -170,7 +170,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T075 | [auto] | M | Body influence on the control points (VSRD) | T074 | Matches the Fortran for `bd` to 1e-12 | split (into T191–T192) |
 | T191 | [auto] | S | Body influence (`aic.f` VSRD), part 1: the velocity per unit freestream at control points from every source+doublet segment of every body, without images (`IYSYM = IZSYM = 0`), using the SRDVELC port (the probe gives its own strengths, so SRDSET is not needed) | T073 | Every no-image setup in `tests/data/probes/vsrd.txt` (T144) matches to 1e-12 relative; zero-length bodies and a single node give zero | done (2026-12-06, `task/T191-vsrd-no-images`; `ravl_aero::vsrd` (real segments) bit-identical to AVL's VSRD on all 5 probe setups without images (both geometries, Mach 0 and 0.8, SRCORE 0.25 and 0; 360 values); linearity in strengths and bodies; empty and single-node bodies give zero) |
 | T192 | [auto] | S | Body influence (VSRD), part 2: y and z image bodies (`IYSYM`, `IZSYM` = ±1, `YSYM`, `ZSYM` offsets, free-surface signs) and Prandtl–Glauert scaling | T191 | Every setup in `vsrd.txt` matches to 1e-12 relative; images linear (property test); `bd` control-point velocities match AVL's to 1e-10 | done (2026-12-06, `task/T192-vsrd-images`; `vsrd` takes `ImagePlanes`: bit-identical to AVL's VSRD on all 30 probe setups (2,160 values: every y/z flag pair, planes off the origin, Mach 0 and 0.8, SRCORE 0.25, 0, -0.1); images equal explicit mirrored bodies (9 flag pairs, 1e-13); the `bd` check moved to T198 (needs the MAKEBODY port)) |
-| T199 | [auto] | S | Parallel `vsrd` with `rayon` (control points in parallel), like `vvor_par` (T140) | T192 | Bit-identical to the serial `vsrd` on every probe setup and on random setups (property test); speed-up measured in a benchmark | todo |
+| T199 | [auto] | S | Parallel `vsrd` with `rayon` (control points in parallel), like `vvor_par` (T140) | T192 | Bit-identical to the serial `vsrd` on every probe setup and on random setups (property test); speed-up measured in a benchmark | done (2026-12-06, `task/T199-vsrd-par`; bit-identical to serial on 30 probe setups + 300 random; bench 2.9x (100 pts) / 3.6x (1000 pts) on 4 cores) |
 | T076 | [auto] | S | LU factor and solve wrapper on `faer` (replaces LUDCMP/BAKSUB) | T051 | Matches the Fortran solve on random matrices to 1e-12 | done (2026-12-06, `task/T076-lu-faer`; faer partial-pivot LU; within 5.2e-15 of AVL's LAPACK and matrix.f solvers on 31 probe systems) |
 | T077 | [auto] | S | Solver reference dump: extend the Fortran driver to write the AIC matrix and unit-solution circulations for `vanilla`, `plane` and `bd` | T185 | Dump reproducible in reference CI | todo |
 | T078 | [auto] | M | Influence (AIC) matrix assembly in parallel with `rayon` (`asetup.f` SETUP) | T046, T044, T077 | Matches the Fortran AIC to 1e-12 | todo |

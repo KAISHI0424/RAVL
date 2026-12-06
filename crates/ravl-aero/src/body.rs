@@ -2,6 +2,7 @@
 //! slender-body model).
 
 use ravl_geom::Vec3;
+use rayon::prelude::*;
 
 use crate::influence::ImagePlanes;
 use crate::vortex::PI4INV;
@@ -138,70 +139,145 @@ pub fn vsrd(
     points: &[Vec3],
     nu: usize,
 ) -> Vec<Vec3> {
-    let fysym = f64::from(planes.iysym);
-    let fzsym = f64::from(planes.izsym);
-    let yoff = 2.0 * planes.ysym;
-    let zoff = 2.0 * planes.zsym;
-    let mut w = vec![[0.0f64; 3]; points.len() * nu];
-    for body in bodies {
-        for l in 0..body.nodes.len().saturating_sub(1) {
-            let (n1, n2) = (body.nodes[l], body.nodes[l + 1]);
-            let (r1, r2) = (body.radii[l], body.radii[l + 1]);
-            let ravg = (0.5 * (r2 * r2 + r1 * r1)).sqrt();
-            let dx = n2.x - n1.x;
-            let dy = n2.y - n1.y;
-            let dz = n2.z - n1.z;
-            let rlavg = (dx * dx + dy * dy + dz * dz).sqrt();
-            let rcore = if srcore > 0.0 {
-                srcore * ravg
-            } else {
-                srcore * rlavg
-            };
-            let strengths = &body.strengths[l];
-            // Mirror images of the segment's ends.
-            let my = |n: Vec3| Vec3::new(n.x, yoff - n.y, n.z);
-            let mz = |n: Vec3| Vec3::new(n.x, n.y, zoff - n.z);
-            for (i, &p) in points.iter().enumerate() {
-                let row = &mut w[i * nu..(i + 1) * nu];
-                // Influence of the real segment.
-                let v = srdvelc(p, n1, n2, beta, rcore);
-                let vs = [v.source.x, v.source.y, v.source.z];
-                for (out, s) in row.iter_mut().zip(&strengths[..nu]) {
-                    for k in 0..3 {
-                        out[k] = out[k]
-                            + vs[k] * s.source
-                            + v.doublet[k][0] * s.doublet[0]
-                            + v.doublet[k][1] * s.doublet[1]
-                            + v.doublet[k][2] * s.doublet[2];
-                    }
-                }
-                // An image: the doublet signs `sd` and the weight `f`.
-                let mut image = |a: Vec3, b: Vec3, sd: [f64; 3], f: f64| {
-                    let v = srdvelc(p, a, b, beta, rcore);
-                    let vs = [v.source.x, v.source.y, v.source.z];
-                    for (out, s) in row.iter_mut().zip(&strengths[..nu]) {
-                        for k in 0..3 {
-                            out[k] += (vs[k] * s.source
-                                + sd[0] * v.doublet[k][0] * s.doublet[0]
-                                + sd[1] * v.doublet[k][1] * s.doublet[1]
-                                + sd[2] * v.doublet[k][2] * s.doublet[2])
-                                * f;
-                        }
-                    }
+    let lines = SourceLines::new(beta, planes, srcore, bodies, nu);
+    let mut w = vec![Vec3::ZERO; points.len() * nu];
+    if nu > 0 {
+        for (row, &p) in w.chunks_mut(nu).zip(points) {
+            lines.fill_row(p, row);
+        }
+    }
+    w
+}
+
+/// [`vsrd`] with the points computed in parallel with `rayon`. Each point's
+/// velocities are summed by the same code in the same order as in [`vsrd`],
+/// so the result is bit-identical to it.
+pub fn vsrd_par(
+    beta: f64,
+    planes: &ImagePlanes,
+    srcore: f64,
+    bodies: &[BodyLine],
+    points: &[Vec3],
+    nu: usize,
+) -> Vec<Vec3> {
+    let lines = SourceLines::new(beta, planes, srcore, bodies, nu);
+    let mut w = vec![Vec3::ZERO; points.len() * nu];
+    if nu > 0 {
+        w.par_chunks_mut(nu)
+            .zip(points.par_iter())
+            .for_each(|(row, &p)| lines.fill_row(p, row));
+    }
+    w
+}
+
+/// One segment of a body line, with its core size, as [`vsrd`] uses it.
+struct Segment<'a> {
+    n1: Vec3,
+    n2: Vec3,
+    rcore: f64,
+    strengths: &'a [SegmentStrength],
+}
+
+/// The inputs of [`vsrd`] that every point shares: all bodies' segments in
+/// AVL's order (body by body, nose to tail).
+struct SourceLines<'a> {
+    beta: f64,
+    planes: &'a ImagePlanes,
+    segments: Vec<Segment<'a>>,
+}
+
+impl<'a> SourceLines<'a> {
+    fn new(
+        beta: f64,
+        planes: &'a ImagePlanes,
+        srcore: f64,
+        bodies: &'a [BodyLine],
+        nu: usize,
+    ) -> Self {
+        let mut segments = Vec::new();
+        for body in bodies {
+            for l in 0..body.nodes.len().saturating_sub(1) {
+                let (n1, n2) = (body.nodes[l], body.nodes[l + 1]);
+                let (r1, r2) = (body.radii[l], body.radii[l + 1]);
+                let ravg = (0.5 * (r2 * r2 + r1 * r1)).sqrt();
+                let dx = n2.x - n1.x;
+                let dy = n2.y - n1.y;
+                let dz = n2.z - n1.z;
+                let rlavg = (dx * dx + dy * dy + dz * dz).sqrt();
+                let rcore = if srcore > 0.0 {
+                    srcore * ravg
+                } else {
+                    srcore * rlavg
                 };
-                if planes.iysym != 0 {
-                    image(my(n1), my(n2), [1.0, -1.0, 1.0], fysym);
+                segments.push(Segment {
+                    n1,
+                    n2,
+                    rcore,
+                    strengths: &body.strengths[l][..nu],
+                });
+            }
+        }
+        Self {
+            beta,
+            planes,
+            segments,
+        }
+    }
+
+    /// The velocities at point `p` per unit component (`row[iu]`), summed
+    /// over the segments in order, each one's real segment before its images.
+    fn fill_row(&self, p: Vec3, row: &mut [Vec3]) {
+        let planes = self.planes;
+        let fysym = f64::from(planes.iysym);
+        let fzsym = f64::from(planes.izsym);
+        let yoff = 2.0 * planes.ysym;
+        let zoff = 2.0 * planes.zsym;
+        // Mirror images of a segment's ends.
+        let my = |n: Vec3| Vec3::new(n.x, yoff - n.y, n.z);
+        let mz = |n: Vec3| Vec3::new(n.x, n.y, zoff - n.z);
+        let mut acc = vec![[0.0f64; 3]; row.len()];
+        for seg in &self.segments {
+            let (n1, n2, rcore) = (seg.n1, seg.n2, seg.rcore);
+            // Influence of the real segment.
+            let v = srdvelc(p, n1, n2, self.beta, rcore);
+            let vs = [v.source.x, v.source.y, v.source.z];
+            for (out, s) in acc.iter_mut().zip(seg.strengths) {
+                for k in 0..3 {
+                    out[k] = out[k]
+                        + vs[k] * s.source
+                        + v.doublet[k][0] * s.doublet[0]
+                        + v.doublet[k][1] * s.doublet[1]
+                        + v.doublet[k][2] * s.doublet[2];
                 }
-                if planes.izsym != 0 {
-                    image(mz(n1), mz(n2), [1.0, 1.0, -1.0], fzsym);
-                    if planes.iysym != 0 {
-                        image(my(mz(n1)), my(mz(n2)), [1.0, -1.0, -1.0], fysym * fzsym);
+            }
+            // An image: the doublet signs `sd` and the weight `f`.
+            let mut image = |a: Vec3, b: Vec3, sd: [f64; 3], f: f64| {
+                let v = srdvelc(p, a, b, self.beta, rcore);
+                let vs = [v.source.x, v.source.y, v.source.z];
+                for (out, s) in acc.iter_mut().zip(seg.strengths) {
+                    for k in 0..3 {
+                        out[k] += (vs[k] * s.source
+                            + sd[0] * v.doublet[k][0] * s.doublet[0]
+                            + sd[1] * v.doublet[k][1] * s.doublet[1]
+                            + sd[2] * v.doublet[k][2] * s.doublet[2])
+                            * f;
                     }
+                }
+            };
+            if planes.iysym != 0 {
+                image(my(n1), my(n2), [1.0, -1.0, 1.0], fysym);
+            }
+            if planes.izsym != 0 {
+                image(mz(n1), mz(n2), [1.0, 1.0, -1.0], fzsym);
+                if planes.iysym != 0 {
+                    image(my(mz(n1)), my(mz(n2)), [1.0, -1.0, -1.0], fysym * fzsym);
                 }
             }
         }
+        for (out, [x, y, z]) in row.iter_mut().zip(acc) {
+            *out = Vec3::new(x, y, z);
+        }
     }
-    w.into_iter().map(|[x, y, z]| Vec3::new(x, y, z)).collect()
 }
 
 /// AVL's pi in SRDSET (`DATA PI / 3.14159265 /`).

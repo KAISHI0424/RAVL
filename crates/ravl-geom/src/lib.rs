@@ -6,6 +6,7 @@ pub mod blend;
 pub mod body;
 pub mod input;
 pub mod interp;
+pub mod loft;
 pub mod mesh;
 pub mod naca;
 pub mod normals;

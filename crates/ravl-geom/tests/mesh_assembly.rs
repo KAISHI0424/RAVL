@@ -15,6 +15,13 @@
 //! BODY and NODE row of the dumps, and of the `input_bodies` probe on the
 //! `bfile`, `brange` and `empty-bodies` scenario files (images with their
 //! stray node, empty and shapeless bodies).
+//!
+//! T044 (geometry comparison across all samples): `every_sample_matches_avls_arrays`
+//! is that comparison. Each of the 55 dumps holds every surface, strip,
+//! vortex, body and node of its sample (no sampling), and `check` first
+//! asserts the mesh has exactly the dump's counts, so every value of every
+//! sample is compared: bit for bit on Linux, within 1e-10 of the geometry
+//! size (1e-12 for unit normals) on Windows and macOS.
 
 use ravl_geom::Vec3;
 use ravl_geom::input::load_avl_bytes;

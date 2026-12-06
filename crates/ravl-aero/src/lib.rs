@@ -5,6 +5,7 @@ pub mod body;
 pub mod body_setup;
 pub mod cdcl;
 pub mod freestream;
+pub mod gamsum;
 pub mod influence;
 pub mod lattice;
 pub mod linsolve;
@@ -20,11 +21,12 @@ pub use body::{
 pub use body_setup::{BodyVelocities, body_lines, body_velocities, source_core};
 pub use cdcl::{PolarOrderError, cdcl};
 pub use freestream::{Freestream, vinfab};
+pub use gamsum::{Circulation, Flow, body_strengths, gamsum};
 pub use influence::{CoreSize, FieldPoint, Horseshoe, ImagePlanes, vvor, vvor_par};
 pub use lattice::{bound_points, control_points, horseshoes};
 pub use linsolve::{CONDITION_WARNING, ConditionWarning, Lu, LuError};
 pub use mach::{MachError, prandtl_glauert};
-pub use unit::{UNITS, unit_rhs, unit_solutions};
+pub use unit::{UNITS, control_unit_rhs, control_unit_solutions, unit_rhs, unit_solutions};
 pub use vortex::vorvelc;
 
 /// Name of this crate, used to check that the workspace builds.

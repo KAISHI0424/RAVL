@@ -1,0 +1,75 @@
+# AVL 3.52 on each file in bfile/: printf 'LOAD <name>.avl\nOPER\nX\nFB\n\n\nQUIT\n' | xvfb-run -a avl, run in that folder.
+# '<name> bodies N': the body count AVL printed after loading (image bodies included);
+# '<name> body I LENGTH NAME': the FB (body forces) row of each body AVL built: index, length, name;
+# '<name> says TEXT': AVL's messages about files and misplaced lines.
+b01_good bodies 1
+b01_good body 1 4.000000 Pod
+b02_missing_first says File OPEN error:  missing.dat
+b02_missing_first says ** Error reading body from missing.dat
+b02_missing_first bodies 0
+b03_missing_after_afile says File OPEN error:  missing.dat
+b03_missing_after_afile bodies 1
+b03_missing_after_afile body 1 1.000000 Pod
+b04_missing_after_airfoil2 says File OPEN error:  missing.dat
+b04_missing_after_airfoil2 says ** Error reading body from missing.dat
+b04_missing_after_airfoil2 bodies 0
+b05_one_point says ** Error reading body from p1.dat
+b05_one_point bodies 0
+b06_two_points says ** Error reading body from p2.dat
+b06_two_points bodies 0
+b07_three_points bodies 1
+b07_three_points body 1 3.078016 Pod
+b08_read_error_first says File READ error:  readerr.dat
+b08_read_error_first says ** Error reading body from readerr.dat
+b08_read_error_first bodies 0
+b09_read_error_after_afile says File READ error:  readerr.dat
+b09_read_error_after_afile bodies 1
+b09_read_error_after_afile body 1 2.500000 Pod
+b10_first_of_two_bad says ** Error reading body from p1.dat
+b10_first_of_two_bad bodies 1
+b10_first_of_two_bad body 1 6.000000 Long pod
+b11_second_of_two_bad says ** Error reading body from p2.dat
+b11_second_of_two_bad bodies 1
+b11_second_of_two_bad body 1 4.000000 Pod
+b12_bad_then_good says ** Error reading body from p1.dat
+b12_bad_then_good says ** Misplaced line   20 ...
+b12_bad_then_good says ** No active body for this shape
+b12_bad_then_good bodies 0
+b13_good_then_bad says ** Error reading body from p1.dat
+b13_good_then_bad bodies 0
+b14_good_then_good bodies 1
+b14_good_then_good body 1 6.000000 Pod
+b15_bad_then_yduplicate says ** Error reading body from p1.dat
+b15_bad_then_yduplicate says ** Misplaced line   20 ...
+b15_bad_then_yduplicate says ** No active surface or body to duplicate
+b15_bad_then_yduplicate bodies 0
+b16_yduplicate_then_bad says ** Error reading body from p1.dat
+b16_yduplicate_then_bad bodies 0
+b17_sep999 bodies 1
+b17_sep999 body 1 4.000000 Pod
+b18_no_name bodies 1
+b18_no_name body 1 4.000000 Pod
+b19_missing_after_good_body says File OPEN error:  missing.dat
+b19_missing_after_good_body bodies 2
+b19_missing_after_good_body body 1 4.000000 Pod
+b19_missing_after_good_body body 2 4.000000 Ghost
+b20_middle_of_three_bad says ** Error reading body from p2.dat
+b20_middle_of_three_bad bodies 2
+b20_middle_of_three_bad body 1 4.000000 Pod
+b20_middle_of_three_bad body 2 6.000000 Long pod
+b21_quoted_name bodies 1
+b21_quoted_name body 1 4.000000 Pod
+b22_two_bad_bodies says ** Error reading body from p1.dat
+b22_two_bad_bodies says ** Error reading body from p2.dat
+b22_two_bad_bodies bodies 0
+b23_no_bfile bodies 1
+b23_no_bfile body 1 0.000000 Pod
+b24_no_bfile_after_good_body bodies 2
+b24_no_bfile_after_good_body body 1 4.000000 Pod
+b24_no_bfile_after_good_body body 2 0.000000 Ghost
+b25_bad_quotes says ** Bad quotes in file name    19 ...
+b25_bad_quotes bodies 1
+b25_bad_quotes body 1 0.000000 Pod
+b26_yduplicate_good bodies 2
+b26_yduplicate_good body 1 4.000000 Pod
+b26_yduplicate_good body 2 4.000000 Pod (YDUP)

@@ -371,7 +371,11 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                 let x_range = airfoil_range(&line);
                 let l = lines.next_or("a body file name")?;
                 match file_name(l.text) {
-                    Some(path) => bodies[i].file = Some(BodyFile { path, x_range }),
+                    Some(path) => bodies[i].files.push(BodyFile {
+                        path,
+                        x_range,
+                        line: l.number,
+                    }),
                     None => warnings.push(Warning {
                         line: l.number,
                         message: format!("bad quotes in file name: {}", l.text),
@@ -1267,11 +1271,11 @@ mod tests {
         assert_eq!((b.n_body, b.b_space), (12, 1.0));
         assert_eq!(b.translate, [-1.0, 0.0, 0.1]);
         assert_eq!(b.scale, [1.0, 1.0, 2.0]);
-        assert_eq!(b.file.as_ref().unwrap().path, "fuseBD.dat");
+        assert_eq!(b.file().unwrap().path, "fuseBD.dat");
         let n = &f.bodies[1];
         assert_eq!(n.y_duplicate, Some(0.0));
         assert_eq!(n.translate[1], 2.0);
-        let file = n.file.as_ref().unwrap();
+        let file = n.file().unwrap();
         assert_eq!(file.path, "my body.dat");
         assert_eq!(file.x_range, Some([0.0, 0.9]));
         assert_eq!(n.sections.len(), 2);
@@ -1313,7 +1317,7 @@ mod tests {
     fn parses_body_samples() {
         let f = parse_avl(&sample("bd.avl")).unwrap();
         assert_eq!(f.bodies.len(), 1);
-        assert_eq!(f.bodies[0].file.as_ref().unwrap().path, "fuseBD.dat");
+        assert_eq!(f.bodies[0].file().unwrap().path, "fuseBD.dat");
         let f = parse_avl(&sample("supra.avl")).unwrap();
         assert!(!f.bodies.is_empty());
     }

@@ -5,12 +5,14 @@
 //! adjustments (for example, a zero reference area meaning 1) are available as
 //! methods.
 
+mod bodies;
 mod header;
 mod model;
 mod parse;
 
 /// The shared reader warning, also available as [`crate::Warning`].
 pub use crate::Warning;
+pub use bodies::{BodyShape, body_shapes, read_body_shapes};
 pub use header::{Header, Symmetry, VortexCore};
 pub use model::{
     Airfoil, AirfoilSpec, AvlFile, Body, BodyFile, BodySection, CdCl, Control, Design, Section,

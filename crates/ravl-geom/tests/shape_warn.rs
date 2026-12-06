@@ -99,13 +99,17 @@ fn every_scenario_matches_avls_log() {
                 };
                 assert!(w.message.starts_with(kind), "{name}: {w:?}");
             }
-            // Only shape warnings and T232's zero-volume ones: these files
-            // are otherwise clean.
+            // Only shape warnings, T232's and T234's body ones and T277's
+            // leftover outline (s18's Tail): these files are otherwise clean.
             assert!(
                 f.warnings
                     .iter()
                     .all(|w| w.message.contains("AVL 3.52 prints")
-                        || w.message.contains("has zero volume as AVL builds it")),
+                        || w.message.contains("has zero volume as AVL builds it")
+                        || w.message
+                            .contains("has a negative surface area as AVL builds it")
+                        || (name == "s18_mixed"
+                            && w.message.contains("left over from an earlier surface"))),
                 "{name}: {:?}",
                 f.warnings
             );
@@ -496,7 +500,7 @@ proptest! {
 #[test]
 fn zero_volume_bodies_match_avls_body_rows() {
     let log = std::fs::read_to_string(dir().with_file_name("shape-warn-fb.txt")).unwrap();
-    let mut flat = 0;
+    let (mut flat, mut crossed) = (0, 0);
     let mut rows = 0;
     for line in log.lines().filter(|l| !l.starts_with('#')) {
         let v: Vec<&str> = line.trim_end_matches('\r').split(' ').collect();
@@ -536,12 +540,34 @@ fn zero_volume_bodies_match_avls_body_rows() {
         } else {
             assert!(warned.is_empty(), "{name}: {warned:?}");
         }
+        // T234: a negative area, as AVL prints it, gets its own warning.
+        let negative: Vec<&ravl_io::Warning> = f
+            .warnings
+            .iter()
+            .filter(|w| w.message.contains("negative surface area"))
+            .collect();
+        if area < 0.0 {
+            crossed += 1;
+            assert_eq!(negative.len(), 1, "{name}");
+            assert_eq!(negative[0].line, f.bodies[0].files.last().unwrap().line);
+            assert_eq!(
+                negative[0].message,
+                format!(
+                    "body 'Fuse' has a negative surface area as AVL builds it ({}): its shape's \
+                     two sides cross, so some radii come out negative, and AVL 3.52 uses them",
+                    v[3]
+                )
+            );
+        } else {
+            assert!(negative.is_empty(), "{name}: {negative:?}");
+        }
         rows += 1;
     }
-    assert_eq!((rows, flat), (6, 3));
+    assert_eq!((rows, flat, crossed), (6, 3, 1));
 }
 
-/// No body of a sample has zero volume, so no sample gets the warning.
+/// No body of a sample has zero volume or a negative area, so no sample
+/// gets either warning.
 #[test]
 fn no_sample_body_is_flat() {
     let runs = sample_path("");
@@ -549,7 +575,8 @@ fn no_sample_body_is_flat() {
         let bytes = std::fs::read(runs.join(format!("{case}.avl"))).unwrap();
         let f = load_avl_bytes(&bytes, &runs).unwrap();
         assert!(
-            !f.warnings.iter().any(|w| w.message.contains("zero volume")),
+            !f.warnings.iter().any(|w| w.message.contains("zero volume")
+                || w.message.contains("negative surface area")),
             "{case}"
         );
     }

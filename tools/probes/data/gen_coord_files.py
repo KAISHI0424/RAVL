@@ -13,7 +13,10 @@ variables undefined. The output is committed; this script documents how it
 was made.
 """
 import math
+import sys
 import random
+
+E = "\u00e9"
 
 
 def foil(n=9, cw=False, fmt="{:.6f} {:.6f}"):
@@ -75,6 +78,21 @@ HAND = [
     ["NAME", "1 0", "0 0"],
     ["NAME", "1 0", "0 0", "1 0"],
     ["NAME", "1.0 0.0", "0.5 0.1\r", "0 0\r"],
+    # T288: UTF-8 names and domain lines, where AVL's 80-byte LINE counts
+    # bytes: 50 two-byte characters (40 kept), a cut inside a 2-byte and a
+    # 4-byte character, exactly 80 bytes, blanks before a split character,
+    # numbers before a split character (a name to AVL), and domain lines
+    # with a character split at byte 80 as their 4th or 5th field.
+    [E * 50] + foil(),
+    ["a" + E * 40] + foil(),
+    ["abc" + "\U0001F600" * 20] + foil(),
+    ["\u20ac" * 26 + "ab"] + foil(),
+    ["x" + " " * 78 + E + "z"] + foil(),
+    ["1 0" + " " * 76 + E] + foil(),
+    ["1 0" + " " * 77 + E, "0 0", "1 0.1"],
+    ["Profil " + E, "-1 2 -1 1 ! " + E * 50] + foil(),
+    ["Profil " + E, "0 1 2" + " " * 74 + E] + foil(),
+    ["Profil " + E, "0 1 2 3" + " " * 72 + E] + foil(),
 ]
 
 TOKS = ["0.5", "-0.25", "1", "0", ".5", "1e-3", "2D-2", "1.5+0", "x", "2*0.1", ",", "/",
@@ -101,6 +119,7 @@ def random_file(rng):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     rng = random.Random(165)
     files = HAND + [random_file(rng) for _ in range(120)]
     for f in files:

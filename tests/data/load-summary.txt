@@ -1,0 +1,4738 @@
+# AVL 3.52's summary after 'LOAD <file>' then QUIT (T254): for each sample (runs/) and scenario file (tests/data/avl-quirks/), '== <path>' then the lines AVL printed from ' Mach =' to the last line before 'Initializing run cases...' (trailing blank lines dropped). No lines: AVL did not get there (it stopped, crashed or hung; 5 s timeout).
+== afile/a01_good.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== afile/a02_missing.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== afile/a03_name_only.avl
+== afile/a04_one_point.avl
+== afile/a05_two_points.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== afile/a06_three_points.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== afile/a07_read_error.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== afile/a08_empty.avl
+== afile/a09_plain_two.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== afile/a10_missing_then_good.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== afile/a11_good_then_missing.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== afile/a12_sep999.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== afile/a13_domain_only.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== afile/a14_two_markers.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== airfoil-points/af0.avl
+== airfoil-points/af1.avl
+== airfoil-points/af2.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== avl-blanks/r00_ref.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    1 Control variables
+    0 Design parameters
+== avl-blanks/v01_mach_tab_lead.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    1 Control variables
+    0 Design parameters
+== avl-blanks/v02_mach_tab_trail.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    1 Control variables
+    0 Design parameters
+== avl-blanks/v03_mach_nbsp_lead.avl
+== avl-blanks/v04_mach_nbsp_trail.avl
+== avl-blanks/v05_mach_nel_lead.avl
+== avl-blanks/v06_mach_nel_trail.avl
+== avl-blanks/v07_mach_ff_lead.avl
+== avl-blanks/v08_mach_ff_trail.avl
+== avl-blanks/v09_mach_vt_lead.avl
+== avl-blanks/v10_mach_vt_trail.avl
+== avl-blanks/v11_sref_tab_lead.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    1 Control variables
+    0 Design parameters
+== avl-blanks/v12_sref_tab_mid.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    1 Control variables
+    0 Design parameters
+== avl-blanks/v13_sref_tab_trail.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    1 Control variables
+    0 Design parameters
+== avl-blanks/v14_sref_nbsp_lead.avl
+== avl-blanks/v15_sref_nbsp_mid.avl
+== avl-blanks/v16_sref_nbsp_trail.avl
+== avl-blanks/v17_sref_nel_lead.avl
+== avl-blanks/v18_sref_nel_mid.avl
+== avl-blanks/v19_sref_nel_trail.avl
+== avl-blanks/v20_sref_ff_lead.avl
+== avl-blanks/v21_sref_ff_mid.avl
+== avl-blanks/v22_sref_ff_trail.avl
+== avl-blanks/v23_sref_vt_lead.avl
+== avl-blanks/v24_sref_vt_mid.avl
+== avl-blanks/v25_sref_vt_trail.avl
+== avl-blanks/v26_sect_tab_lead.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    1 Control variables
+    0 Design parameters
+== avl-blanks/v27_sect_tab_mid.avl
+== avl-blanks/v28_sect_tab_trail.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    1 Control variables
+    0 Design parameters
+== avl-blanks/v29_sect_nbsp_lead.avl
+== avl-blanks/v30_sect_nbsp_mid.avl
+== avl-blanks/v31_sect_nbsp_trail.avl
+== avl-blanks/v32_sect_nel_lead.avl
+== avl-blanks/v33_sect_nel_mid.avl
+== avl-blanks/v34_sect_nel_trail.avl
+== avl-blanks/v35_sect_ff_lead.avl
+== avl-blanks/v36_sect_ff_mid.avl
+== avl-blanks/v37_sect_ff_trail.avl
+== avl-blanks/v38_sect_vt_lead.avl
+== avl-blanks/v39_sect_vt_mid.avl
+== avl-blanks/v40_sect_vt_trail.avl
+== avl-blanks/v41_ctrl_tab_lead.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    2 Control variables
+    0 Design parameters
+== avl-blanks/v42_ctrl_tab_mid.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    2 Control variables
+    0 Design parameters
+== avl-blanks/v43_ctrl_tab_trail.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    1 Control variables
+    0 Design parameters
+== avl-blanks/v44_ctrl_nbsp_lead.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    2 Control variables
+    0 Design parameters
+== avl-blanks/v45_ctrl_nbsp_mid.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    2 Control variables
+    0 Design parameters
+== avl-blanks/v46_ctrl_nbsp_trail.avl
+== avl-blanks/v47_ctrl_nel_lead.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    2 Control variables
+    0 Design parameters
+== avl-blanks/v48_ctrl_nel_mid.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    2 Control variables
+    0 Design parameters
+== avl-blanks/v49_ctrl_nel_trail.avl
+== avl-blanks/v50_ctrl_ff_lead.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    2 Control variables
+    0 Design parameters
+== avl-blanks/v51_ctrl_ff_mid.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    2 Control variables
+    0 Design parameters
+== avl-blanks/v52_ctrl_ff_trail.avl
+== avl-blanks/v53_ctrl_vt_lead.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    2 Control variables
+    0 Design parameters
+== avl-blanks/v54_ctrl_vt_mid.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    2 Control variables
+    0 Design parameters
+== avl-blanks/v55_ctrl_vt_trail.avl
+== avl-blanks/v56_nbody_tab_lead.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    1 Control variables
+    0 Design parameters
+== avl-blanks/v57_nbody_tab_mid.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    1 Control variables
+    0 Design parameters
+== avl-blanks/v58_nbody_tab_trail.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    1 Control variables
+    0 Design parameters
+== avl-blanks/v59_nbody_nbsp_lead.avl
+== avl-blanks/v60_nbody_nbsp_mid.avl
+== avl-blanks/v61_nbody_nbsp_trail.avl
+== avl-blanks/v62_nbody_nel_lead.avl
+== avl-blanks/v63_nbody_nel_mid.avl
+== avl-blanks/v64_nbody_nel_trail.avl
+== avl-blanks/v65_nbody_ff_lead.avl
+== avl-blanks/v66_nbody_ff_mid.avl
+== avl-blanks/v67_nbody_ff_trail.avl
+== avl-blanks/v68_nbody_vt_lead.avl
+== avl-blanks/v69_nbody_vt_mid.avl
+== avl-blanks/v70_nbody_vt_trail.avl
+== avl-blanks/v71_surfname_tab_lead.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    1 Control variables
+    0 Design parameters
+== avl-blanks/v72_surfname_tab_trail.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    1 Control variables
+    0 Design parameters
+== avl-blanks/v73_surfname_nbsp_lead.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    1 Control variables
+    0 Design parameters
+== avl-blanks/v74_surfname_nbsp_trail.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    1 Control variables
+    0 Design parameters
+== avl-blanks/v75_surfname_nel_lead.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    1 Control variables
+    0 Design parameters
+== avl-blanks/v76_surfname_nel_trail.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    1 Control variables
+    0 Design parameters
+== avl-blanks/v77_surfname_ff_lead.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    1 Control variables
+    0 Design parameters
+== avl-blanks/v78_surfname_ff_trail.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    1 Control variables
+    0 Design parameters
+== avl-blanks/v79_surfname_vt_lead.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    1 Control variables
+    0 Design parameters
+== avl-blanks/v80_surfname_vt_trail.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    1 Control variables
+    0 Design parameters
+== avl-blanks/v81_ctrlname_tab_mid.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    2 Control variables
+    0 Design parameters
+== avl-blanks/v82_ctrlname_nbsp_mid.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    2 Control variables
+    0 Design parameters
+== avl-blanks/v83_ctrlname_nel_mid.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    2 Control variables
+    0 Design parameters
+== avl-blanks/v84_ctrlname_ff_mid.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    2 Control variables
+    0 Design parameters
+== avl-blanks/v85_ctrlname_vt_mid.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    2 Control variables
+    0 Design parameters
+== bfile/b01_good.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b02_missing_first.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b03_missing_after_afile.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b04_missing_after_airfoil2.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b05_one_point.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b06_two_points.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b07_three_points.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b08_read_error_first.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b09_read_error_after_afile.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b10_first_of_two_bad.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b11_second_of_two_bad.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b12_bad_then_good.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b13_good_then_bad.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b14_good_then_good.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b15_bad_then_yduplicate.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b16_yduplicate_then_bad.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b17_sep999.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b18_no_name.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b19_missing_after_good_body.avl
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b20_middle_of_three_bad.avl
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b21_quoted_name.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b22_two_bad_bodies.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b23_no_bfile.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b24_no_bfile_after_good_body.avl
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b25_bad_quotes.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b26_yduplicate_good.avl
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== bfile/b27_on_plane_at_end.avl
+== bfile/b28_on_plane_then_surface.avl
+ Mach =    0.0000
+
+    2 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+== brange/r01_none.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== brange/r02_full.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== brange/r03_partial.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== brange/r04_front.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== brange/r05_point.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== brange/r06_reversed.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== brange/r07_clamped.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== brange/r08_one_number.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== brange/r09_text.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== brange/r10_comment.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== brange/r11_two_bfiles.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== cdcl/c01_surface_orders.avl
+ Mach =    0.0000
+
+    0 Bodies
+    6 Solid surfaces
+  240 Strips
+  960 Vortices
+
+    0 Control variables
+    0 Design parameters
+== cdcl/c02_section_orders.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   40 Strips
+  160 Vortices
+
+    0 Control variables
+    0 Design parameters
+== cdcl/c03_ties_surface.avl
+ Mach =    0.0000
+
+    0 Bodies
+    7 Solid surfaces
+  280 Strips
+ 1120 Vortices
+
+    0 Control variables
+    0 Design parameters
+== cdcl/c04_ties_section.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   40 Strips
+  160 Vortices
+
+    0 Control variables
+    0 Design parameters
+== cdcl/c05_extremes.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   40 Strips
+  160 Vortices
+
+    0 Control variables
+    0 Design parameters
+== cdcl/c06_no_polar_warning.avl
+ Mach =    0.0000
+
+    0 Bodies
+    5 Solid surfaces
+  200 Strips
+  800 Vortices
+
+    0 Control variables
+    0 Design parameters
+== cdcl/c07_all_equal.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   40 Strips
+  160 Vortices
+
+    0 Control variables
+    0 Design parameters
+== cdcl/c08_nan.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   40 Strips
+  160 Vortices
+
+    0 Control variables
+    0 Design parameters
+== controls-geom/c01_te_flap.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    1 Control variables
+    0 Design parameters
+== controls-geom/c02_le_flap.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    8 Strips
+   80 Vortices
+
+    1 Control variables
+    0 Design parameters
+== controls-geom/c03_sign_change.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   10 Strips
+   90 Vortices
+
+    1 Control variables
+    0 Design parameters
+== controls-geom/c04_hinge_vector.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    6 Strips
+   42 Vortices
+
+    1 Control variables
+    0 Design parameters
+== controls-geom/c05_default_hinge_scaled.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    7 Strips
+   56 Vortices
+
+    1 Control variables
+    0 Design parameters
+== controls-geom/c06_one_end_only.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    5 Strips
+   30 Vortices
+
+    2 Control variables
+    0 Design parameters
+== controls-geom/c07_repeat_in_section.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    6 Strips
+   48 Vortices
+
+    2 Control variables
+    0 Design parameters
+== controls-geom/c08_xhinge_outside.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   32 Vortices
+
+    2 Control variables
+    0 Design parameters
+== controls-geom/c09_xhinge_zero.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   32 Vortices
+
+    1 Control variables
+    0 Design parameters
+== controls-geom/c10_sgndup.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   10 Strips
+   60 Vortices
+
+    1 Control variables
+    0 Design parameters
+== controls-geom/c11_nchord_cspace.avl
+ Mach =    0.0000
+
+    0 Bodies
+    3 Solid surfaces
+   12 Strips
+   92 Vortices
+
+    1 Control variables
+    0 Design parameters
+== controls-geom/c12_gain_zero.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   24 Vortices
+
+    1 Control variables
+    0 Design parameters
+== controls-geom/c13_two_surfaces.avl
+ Mach =    0.0000
+
+    0 Bodies
+    3 Solid surfaces
+   13 Strips
+   70 Vortices
+
+    4 Control variables
+    0 Design parameters
+== controls-geom/c14_full_names.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   24 Vortices
+
+    2 Control variables
+    0 Design parameters
+== controls-geom/c15_zero_hinge.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    5 Strips
+   30 Vortices
+
+    1 Control variables
+    0 Design parameters
+== controls-geom/c16_defaults.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   24 Vortices
+
+    2 Control variables
+    0 Design parameters
+== controls-geom/c17_zero_chords.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    6 Strips
+   24 Vortices
+
+    2 Control variables
+    0 Design parameters
+== controls-geom/c18_chord_sign_change.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    3 Strips
+   12 Vortices
+
+    2 Control variables
+    0 Design parameters
+== controls.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    7 Control variables
+    3 Design parameters
+== designs/d01_both_ends.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   20 Vortices
+
+    0 Control variables
+    1 Design parameters
+== designs/d02_one_end.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   20 Vortices
+
+    0 Control variables
+    1 Design parameters
+== designs/d03_repeats.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   20 Vortices
+
+    0 Control variables
+    2 Design parameters
+== designs/d04_prefix.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   20 Vortices
+
+    0 Control variables
+    2 Design parameters
+== designs/d05_ydup.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   40 Vortices
+
+    0 Control variables
+    1 Design parameters
+== designs/d06_weights.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   20 Vortices
+
+    0 Control variables
+    2 Design parameters
+== designs/d07_scaled.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   20 Vortices
+
+    0 Control variables
+    1 Design parameters
+== designs/d08_two_surfaces.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   40 Vortices
+
+    0 Control variables
+    2 Design parameters
+== eof/b_bfile.avl
+== eof/b_bsec.avl
+== eof/b_yduplicate.avl
+== eof/c_afile.avl
+== eof/c_airfoil.avl
+== eof/c_cdcl.avl
+== eof/c_claf.avl
+== eof/c_control.avl
+== eof/c_design.avl
+== eof/c_naca.avl
+== eof/h1_header_1_lines.avl
+== eof/h2_header_2_lines.avl
+== eof/h3_header_3_lines.avl
+== eof/h4_header_4_lines.avl
+== eof/k_body.avl
+== eof/k_body_name_only.avl
+== eof/k_core.avl
+== eof/k_surface.avl
+== eof/k_surface_name_only.avl
+== eof/s_angle.avl
+== eof/s_cdcl.avl
+== eof/s_component.avl
+== eof/s_scale.avl
+== eof/s_section.avl
+== eof/s_translate.avl
+== eof/s_yduplicate.avl
+== flags/f01_nowake.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    6 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+== flags/f02_noalbe.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    6 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+== flags/f03_noload.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    6 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+== flags/f04_component.avl
+ Mach =    0.0000
+
+    0 Bodies
+    3 Solid surfaces
+    9 Strips
+   36 Vortices
+
+    0 Control variables
+    0 Design parameters
+== flags/f05_default_after_ydup.avl
+ Mach =    0.0000
+
+    0 Bodies
+    6 Solid surfaces
+   18 Strips
+   72 Vortices
+
+    0 Control variables
+    0 Design parameters
+== flags/f06_component_ydup.avl
+ Mach =    0.0000
+
+    0 Bodies
+    3 Solid surfaces
+    9 Strips
+   36 Vortices
+
+    0 Control variables
+    0 Design parameters
+== flags/f07_all_flags.avl
+ Mach =    0.0000
+
+    0 Bodies
+    3 Solid surfaces
+    9 Strips
+   36 Vortices
+
+    0 Control variables
+    0 Design parameters
+== flags/f08_component_zero.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    6 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+== image-names/n01_fits_exactly.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== image-names/n02_one_over.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== image-names/n03_forty.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== image-names/n04_inner_blanks.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== image-names/n05_trailing_blanks.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== image-names/n06_cut_in_suffix.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== image-names/n07_cut_at_blank.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== image-names/n08_latin1.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== image-names/n09_utf8.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== image-names/n10_short.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== kcmax/s01_nchord50.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+  200 Vortices
+
+    0 Control variables
+    0 Design parameters
+== kcmax/s02_nchord51.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+  200 Vortices
+
+    0 Control variables
+    0 Design parameters
+== kcmax/s03_nchord80.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+  200 Vortices
+
+    0 Control variables
+    0 Design parameters
+== kcmax/s04_nspan500.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+  500 Strips
+  500 Vortices
+
+    0 Control variables
+    0 Design parameters
+== kcmax/s05_nspan501.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+  500 Strips
+  500 Vortices
+
+    0 Control variables
+    0 Design parameters
+== kcmax/s06_both.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+  500 Strips
+ **** Vortices
+
+    0 Control variables
+    0 Design parameters
+== kcmax/s07_ydup.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+  400 Vortices
+
+    0 Control variables
+    0 Design parameters
+== kcmax/s08_two_surfaces.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+  504 Strips
+ 2200 Vortices
+
+    0 Control variables
+    0 Design parameters
+== kcmax/s09_nchord_rounding.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+  200 Vortices
+
+    0 Control variables
+    0 Design parameters
+== klmax/k01_nbody150.avl
+ Mach =    0.0000
+
+    1 Bodies
+    0 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== klmax/k02_nbody101.avl
+ Mach =    0.0000
+
+    1 Bodies
+    0 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== klmax/k03_nbody102.avl
+ Mach =    0.0000
+
+    1 Bodies
+    0 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== klmax/k04_ydup.avl
+ Mach =    0.0000
+
+    2 Bodies
+    0 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== klmax/k05_two_bodies.avl
+ Mach =    0.0000
+
+    2 Bodies
+    0 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== klmax/k06_dropped.avl
+ Mach =    0.0000
+
+    1 Bodies
+    0 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== klmax/k07_then_surface.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    6 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+== klmax/k08_no_bfile.avl
+ Mach =    0.0000
+
+    1 Bodies
+    0 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== latin1-mass/c01_latin1.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    0 Control variables
+    0 Design parameters
+== latin1-mass/c02_ascii.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    0 Control variables
+    0 Design parameters
+== latin1/l01_short.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== latin1/l02_name40.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== latin1/l03_name41.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== latin1/l04_all_high.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== latin1/l05_cut_inside.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== latin1/u01_utf8_short.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== latin1/u02_utf8_name39.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== lrange/s01_none.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== lrange/s02_naca_partial.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== lrange/s03_airfoil_partial.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== lrange/s04_afile_partial.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== lrange/s05_afile_bad_quotes.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== lrange/s06_replaced.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== lrange/s07_nearly_full.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== lrange/s08_boundaries.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== lrange/s09_clamped.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== lrange/s10_one_number.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== lrange/s11_misplaced.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== lrange/s12_bfile.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== lrange/s13_two_surfaces.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+== lrange/s14_yduplicate.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+== lrange/s15_unreadable.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== lrange/s16_two_blanks.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== lrange/s17_short_line.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== lrange/s18_upper_only.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== lrange/s19_body_then_surface.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== lrange/s20_tab_range.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== mass-blanks/c02_ascii.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    8 Strips
+   64 Vortices
+
+    0 Control variables
+    0 Design parameters
+== misplaced/m1_nothing_active.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== misplaced/m2_surface_no_section.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== misplaced/m3_body_active.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nbmax/g01_plain_20.avl
+ Mach =    0.0000
+
+   20 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nbmax/g02_ydup_10.avl
+ Mach =    0.0000
+
+   20 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nbmax/g03_19_then_ydup.avl
+== nbmax/g04_plain_21.avl
+ Mach =    0.0000
+
+   21 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nbmax/g05_plain_25.avl
+ Mach =    0.0000
+
+   25 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nbmax/g06_20_then_ydup.avl
+== nbmax/g07_21_last_big.avl
+ Mach =    0.0000
+
+   21 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nbmax/g08_21_then_surface.avl
+ Mach =    0.0000
+
+   21 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nbmax/g09_ydup_then_21.avl
+ Mach =    0.0000
+
+   21 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nbmax/g10_20_dropped_then_one.avl
+ Mach =    0.0000
+
+   21 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nbmax/g11_19_dropped_then_one.avl
+ Mach =    0.0000
+
+   20 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nbmax/g12_19_then_ydup_then_surface.avl
+== ndmax/v01_controls_30.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   16 Vortices
+
+   30 Control variables
+    0 Design parameters
+== ndmax/v02_controls_31.avl
+== ndmax/v03_controls_32_same_surface.avl
+== ndmax/v04_repeat_31st.avl
+== ndmax/v05_repeat_30th.avl
+== ndmax/v06_30_with_repeats.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   16 Vortices
+
+   30 Control variables
+    0 Design parameters
+== ndmax/v07_designs_20.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   16 Vortices
+
+    0 Control variables
+   20 Design parameters
+== ndmax/v08_designs_21.avl
+== ndmax/v09_both_over.avl
+== ndmax/v10_over_in_third.avl
+== ndmax/v11_full_names.avl
+== ndmax/v12_design_prefix.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   16 Vortices
+
+    0 Control variables
+   20 Design parameters
+== ndmax/v13_full_names_30.avl
+== nfmax/f01_plain_100.avl
+ Mach =    0.0000
+
+    0 Bodies
+  100 Solid surfaces
+  100 Strips
+  100 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nfmax/f02_ydup_50.avl
+ Mach =    0.0000
+
+    0 Bodies
+  100 Solid surfaces
+  100 Strips
+  100 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nfmax/f03_99_then_ydup.avl
+== nfmax/f04_100_then_ydup.avl
+== nfmax/f05_plain_101.avl
+ Mach =    0.0000
+
+    0 Bodies
+  101 Solid surfaces
+  101 Strips
+  101 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nfmax/f06_plain_150.avl
+== nfmax/f07_ydup_then_101.avl
+ Mach =    0.0000
+
+    0 Bodies
+  101 Solid surfaces
+  101 Strips
+  101 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nfmax/f08_ydup_first_over.avl
+== nfmax/f09_plain_102.avl
+== nfmax/f10_ydup50_plain2.avl
+== nfmax/f11_101_then_body.avl
+== nfmax/f12_101_then_eof_line.avl
+ Mach =    0.0000
+
+    0 Bodies
+  101 Solid surfaces
+  101 Strips
+  101 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nfmax/f13_ydup50_then_ydup.avl
+== nfmax/f14_101_then_comments.avl
+ Mach =    0.0000
+
+    0 Bodies
+  101 Solid surfaces
+  101 Strips
+  101 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nlmax/n01_five_100.avl
+ Mach =    0.0000
+
+    5 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nlmax/n02_four_100_then_101.avl
+== nlmax/n03_images_fit_500.avl
+ Mach =    0.0000
+
+    5 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nlmax/n04_images_then_501.avl
+== nlmax/n05_stray_node_501.avl
+ Mach =    0.0000
+
+    6 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nlmax/n06_image_check_stop.avl
+== nlmax/n07_klmax_capped_501.avl
+== nlmax/n08_after_stray_node.avl
+== nlmax/n09_image_fits.avl
+ Mach =    0.0000
+
+    6 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== no-bfile/n01_alone_no_surface.avl
+ Mach =    0.0000
+
+    1 Bodies
+    0 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== no-bfile/n02_before_surface.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== no-bfile/n03_ydup.avl
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== no-bfile/n04_two_shapeless.avl
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== no-bfile/n05_good_then_shapeless_no_surface.avl
+ Mach =    0.0000
+
+    2 Bodies
+    0 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== no-bfile/n06_zero_strip_surface.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== no-bfile/n07_good_only.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== no-bfile/n08_shapeless_scaled.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== no-bfile/n09_bad_quotes_then_good.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nsmax/a01_ydup_250.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+  500 Strips
+ 1000 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nsmax/a02_ydup_251.avl
+== nsmax/a03_second_ydup_fits.avl
+ Mach =    0.0000
+
+    0 Bodies
+    3 Solid surfaces
+  500 Strips
+ 1000 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nsmax/a04_second_ydup_over.avl
+== nsmax/a05_two_surfaces_501.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+  501 Strips
+ 1002 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nsmax/a06_over_then_ydup.avl
+== nsmax/a07_three_500.avl
+ Mach =    0.0000
+
+    0 Bodies
+    3 Solid surfaces
+  500 Strips
+ 1000 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nsmax/a08_ydup_first_then_over.avl
+ Mach =    0.0000
+
+    0 Bodies
+    3 Solid surfaces
+  501 Strips
+ 1002 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-negative/g01_first_m1.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-negative/g02_first_m5.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-negative/g03_middle_m1.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-negative/g04_middle_m5.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-negative/g05_last_interval_m1.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-negative/g06_last_interval_m5.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-negative/g07_last_section_m5.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-negative/g08_two_intervals.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    6 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-negative/g09_rounds_to_zero.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-negative/g10_minus_half.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-negative/g11_surface_nspanwise.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-sum/n01_sum500.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+  500 Strips
+ 2000 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-sum/n02_sum501.avl
+== nspan-sum/n03_sum600.avl
+== nspan-sum/n04_ydup.avl
+== nspan-sum/n05_surface_nspan.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-sum/n06_surface_nspan_zero.avl
+== nspan-sum/n07_last_section.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+  400 Strips
+ 1600 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-sum/n08_then_bad_body.avl
+== nspan-sum/n09_second_surface.avl
+== nspan-sum/n10_kcmax_then_stop.avl
+== nspan-surface/u_ns1_sec2.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    1 Strips
+    4 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-surface/u_ns1_sec3.avl
+== nspan-surface/u_ns1_sec5.avl
+== nspan-surface/u_ns2_sec2.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    2 Strips
+    8 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-surface/u_ns2_sec3.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    2 Strips
+    8 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-surface/u_ns2_sec5.avl
+== nspan-surface/u_ns4_sec2.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-surface/u_ns4_sec3.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-surface/u_ns4_sec5.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-surface/u_nsm3_sec2.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-surface/u_nsm3_sec3.avl
+== nspan-surface/u_nsm3_sec5.avl
+== nspan-surface/u_second_surface.avl
+== nspan-surface/u_ydup_ns4_sec5.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-zero/z01_first.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-zero/z02_middle.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-zero/z03_last.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    5 Strips
+   20 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-zero/z04_all.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-zero/z05_no_nspan_given.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    5 Strips
+   20 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-zero/z06_zero_length.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-zero/z07_surface_nspan.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    6 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-zero/z08_surface_nspan_zero.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    2 Strips
+    8 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-zero/z09_dihedral.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    2 Strips
+    8 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-zero/z10_vertical.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    3 Strips
+   12 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-zero/z11_ydup.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-zero/z12_scaled.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    2 Strips
+    8 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-zero/z13_scale_zero.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    2 Strips
+    8 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-zero/z14_two_surfaces.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    6 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nspan-zero/z15_fraction.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    3 Strips
+   12 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nvmax/b01_ydup_5000.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+  100 Strips
+ 5000 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nvmax/b02_ydup_5100.avl
+== nvmax/b03_one_5000.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+  100 Strips
+ 5000 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nvmax/b04_one_5050.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+  101 Strips
+ 5050 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nvmax/b05_kcmax_capped_fits.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+  100 Strips
+ 5000 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nvmax/b06_kcmax_capped_over.avl
+== nvmax/b07_over_then_ydup.avl
+== nvmax/b08_strips_stop_first.avl
+== nvmax/b09_tie_strips_first.avl
+== nvmax/b10_vortices_stop_first.avl
+== nvmax/b11_two_surfaces_5001.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+  101 Strips
+ 5001 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nvmax/b12_ydup_then_over.avl
+ Mach =    0.0000
+
+    0 Bodies
+    3 Solid surfaces
+  101 Strips
+ 5001 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nvmax/b13_both_over.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+  501 Strips
+ **** Vortices
+
+    0 Control variables
+    0 Design parameters
+== nvmax/b14_second_ydup_fits.avl
+ Mach =    0.0000
+
+    0 Bodies
+    3 Solid surfaces
+  150 Strips
+ 5000 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nvmax/b15_second_ydup_over.avl
+== nvmax/b16_zero_chord_ydup.avl
+ Mach =    0.0000
+
+    0 Bodies
+    3 Solid surfaces
+  120 Strips
+ 5000 Vortices
+
+    0 Control variables
+    0 Design parameters
+== nvmax/b17_negative_chord_ydup.avl
+ Mach =    0.0000
+
+    0 Bodies
+    3 Solid surfaces
+  120 Strips
+ 5000 Vortices
+
+    0 Control variables
+    0 Design parameters
+== point-limits/p_afile_299.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== point-limits/p_afile_300.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== point-limits/p_afile_301.avl
+== point-limits/p_afile_500.avl
+== point-limits/p_afile_501.avl
+== point-limits/p_airfoil_299.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== point-limits/p_airfoil_300.avl
+== point-limits/p_airfoil_301.avl
+== point-limits/p_airfoil_500.avl
+== point-limits/p_airfoil_501.avl
+== point-limits/p_bfile_299.avl
+ Mach =    0.0000
+
+    1 Bodies
+    0 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== point-limits/p_bfile_300.avl
+ Mach =    0.0000
+
+    1 Bodies
+    0 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== point-limits/p_bfile_301.avl
+== point-limits/p_bfile_500.avl
+== point-limits/p_bfile_501.avl
+== read-errors/r00_base.avl
+ Mach =    0.0000
+
+    1 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    1 Control variables
+    1 Design parameters
+== read-errors/r01_mach.avl
+== read-errors/r02_mach_comment.avl
+== read-errors/r03_sym.avl
+== read-errors/r04_sym_real.avl
+== read-errors/r05_sym_short.avl
+== read-errors/r06_sref.avl
+== read-errors/r07_xref.avl
+== read-errors/r08_surface.avl
+== read-errors/r09_surface_short.avl
+== read-errors/r10_component.avl
+== read-errors/r11_component_real.avl
+== read-errors/r12_ydup.avl
+== read-errors/r13_scale.avl
+== read-errors/r14_scale_short.avl
+== read-errors/r15_translate.avl
+== read-errors/r16_angle.avl
+== read-errors/r17_cdcl_surface.avl
+== read-errors/r18_cdcl_short.avl
+== read-errors/r19_section_short.avl
+== read-errors/r20_section.avl
+== read-errors/r21_naca.avl
+== read-errors/r22_naca_real.avl
+== read-errors/r23_claf.avl
+== read-errors/r24_cdcl_section.avl
+== read-errors/r25_control.avl
+== read-errors/r26_design.avl
+== read-errors/r27_body.avl
+== read-errors/r28_body_count.avl
+== read-errors/r29_bsec_short.avl
+== read-errors/r30_bsec.avl
+== read-errors/r31_core_short.avl
+== read-errors/r32_core.avl
+== runs/al.avl
+ Mach =    0.0000
+
+    0 Bodies
+    5 Solid surfaces
+   64 Strips
+  410 Vortices
+
+    2 Control variables
+    0 Design parameters
+== runs/allegro.avl
+ Mach =    0.0000
+
+    0 Bodies
+    5 Solid surfaces
+   64 Strips
+  410 Vortices
+
+    2 Control variables
+    0 Design parameters
+== runs/asond.avl
+ Mach =    0.0000
+
+    0 Bodies
+    4 Solid surfaces
+   44 Strips
+  352 Vortices
+
+    3 Control variables
+    0 Design parameters
+== runs/asondnaca.avl
+ Mach =    0.0000
+
+    0 Bodies
+    4 Solid surfaces
+   44 Strips
+  352 Vortices
+
+    3 Control variables
+    0 Design parameters
+== runs/b737.avl
+ Mach =    0.7800
+
+    0 Bodies
+   11 Solid surfaces
+  137 Strips
+ 1505 Vortices
+
+    5 Control variables
+    0 Design parameters
+== runs/bd.avl
+ Mach =    0.0000
+
+    1 Bodies
+    5 Solid surfaces
+   83 Strips
+  484 Vortices
+
+    2 Control variables
+    0 Design parameters
+== runs/bd2.avl
+ Mach =    0.0000
+
+    1 Bodies
+    5 Solid surfaces
+  101 Strips
+  574 Vortices
+
+    2 Control variables
+    0 Design parameters
+== runs/bdc.avl
+ Mach =    0.0000
+
+    1 Bodies
+    5 Solid surfaces
+  103 Strips
+  586 Vortices
+
+    2 Control variables
+    0 Design parameters
+== runs/btest.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   44 Strips
+   44 Vortices
+
+    0 Control variables
+    0 Design parameters
+== runs/btest2.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   44 Strips
+   44 Vortices
+
+    0 Control variables
+    0 Design parameters
+== runs/circle.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   72 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+== runs/d81.avl
+ Mach =    0.1500
+
+    0 Bodies
+    8 Solid surfaces
+  110 Strips
+ 1038 Vortices
+
+    5 Control variables
+    1 Design parameters
+== runs/d81t.avl
+ Mach =    0.1500
+
+    0 Bodies
+   10 Solid surfaces
+  168 Strips
+ 1618 Vortices
+
+    5 Control variables
+    1 Design parameters
+== runs/ellip.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   96 Strips
+   96 Vortices
+
+    3 Control variables
+    0 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+== runs/ellip2.avl
+ Mach =    0.0000
+
+    0 Bodies
+    3 Solid surfaces
+   96 Strips
+   96 Vortices
+
+    1 Control variables
+    0 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+== runs/ellipg.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   96 Strips
+  960 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+== runs/gap.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   90 Strips
+ 1080 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+== runs/greff.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   96 Strips
+  384 Vortices
+
+    3 Control variables
+    0 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+
+ Z Symmetry: Ground plane at Zsym =   -0.0500
+== runs/h.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   48 Strips
+  768 Vortices
+
+    1 Control variables
+    0 Design parameters
+== runs/h0.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   50 Strips
+   50 Vortices
+
+    1 Control variables
+    0 Design parameters
+
+ Z Symmetry: Ground plane at Zsym =   -0.2000
+== runs/h03.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   50 Strips
+  500 Vortices
+
+    1 Control variables
+    0 Design parameters
+== runs/h05.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   50 Strips
+   50 Vortices
+
+    1 Control variables
+    0 Design parameters
+== runs/h10.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   50 Strips
+   50 Vortices
+
+    1 Control variables
+    0 Design parameters
+== runs/h20.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   50 Strips
+   50 Vortices
+
+    1 Control variables
+    0 Design parameters
+== runs/h6.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   48 Strips
+  768 Vortices
+
+    0 Control variables
+    0 Design parameters
+== runs/har.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   50 Strips
+   50 Vortices
+
+    0 Control variables
+    0 Design parameters
+== runs/hers-gp10.avl
+ Mach =    0.0000
+
+    0 Bodies
+    8 Solid surfaces
+  200 Strips
+ 1550 Vortices
+
+    1 Control variables
+    0 Design parameters
+== runs/hers-zimg05.avl
+ Mach =    0.0000
+
+    0 Bodies
+    4 Solid surfaces
+  100 Strips
+  100 Vortices
+
+    0 Control variables
+    0 Design parameters
+== runs/hers-zsym05.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   50 Strips
+   50 Vortices
+
+    1 Control variables
+    0 Design parameters
+
+ Z Symmetry: Ground plane at Zsym =   -0.2500
+== runs/hers.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   50 Strips
+   50 Vortices
+
+    1 Control variables
+    0 Design parameters
+== runs/hershey.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   50 Strips
+   50 Vortices
+
+    1 Control variables
+    0 Design parameters
+== runs/longwing.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   80 Strips
+  640 Vortices
+
+    2 Control variables
+    0 Design parameters
+== runs/ow.avl
+ Mach =    0.8900
+
+    0 Bodies
+    3 Solid surfaces
+   87 Strips
+  660 Vortices
+
+    0 Control variables
+    0 Design parameters
+== runs/plane.avl
+ Mach =    0.0000
+
+    0 Bodies
+    5 Solid surfaces
+   56 Strips
+   56 Vortices
+
+    3 Control variables
+    0 Design parameters
+== runs/sample.avl
+ Mach =    0.0000
+
+    0 Bodies
+    5 Solid surfaces
+   51 Strips
+  285 Vortices
+
+    0 Control variables
+    0 Design parameters
+== runs/square.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    8 Strips
+  128 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+== runs/sub.avl
+ Mach =    0.0000
+
+    1 Bodies
+    3 Solid surfaces
+   20 Strips
+  100 Vortices
+
+    2 Control variables
+    0 Design parameters
+== runs/supergee.avl
+ Mach =    0.0000
+
+    0 Bodies
+    5 Solid surfaces
+   68 Strips
+  632 Vortices
+
+    4 Control variables
+    0 Design parameters
+== runs/supra-big.avl
+ Mach =    0.0000
+
+    1 Bodies
+    7 Solid surfaces
+  171 Strips
+ 1398 Vortices
+
+    4 Control variables
+    1 Design parameters
+== runs/supra.avl
+ Mach =    0.0000
+
+    1 Bodies
+    7 Solid surfaces
+   88 Strips
+  604 Vortices
+
+    4 Control variables
+    1 Design parameters
+== runs/supra0.avl
+ Mach =    0.0000
+
+    1 Bodies
+    7 Solid surfaces
+   88 Strips
+  604 Vortices
+
+    4 Control variables
+    1 Design parameters
+== runs/suprabad.avl
+ Mach =    0.0000
+
+    0 Bodies
+    7 Solid surfaces
+   88 Strips
+  604 Vortices
+
+    4 Control variables
+    1 Design parameters
+== runs/suprad.avl
+ Mach =    0.0000
+
+    1 Bodies
+    7 Solid surfaces
+   88 Strips
+  604 Vortices
+
+    4 Control variables
+    1 Design parameters
+== runs/supraf.avl
+ Mach =    0.0000
+
+    1 Bodies
+    0 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== runs/sweeptest.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   24 Strips
+  288 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+== runs/test.avl
+ Mach =    0.0000
+
+    0 Bodies
+    5 Solid surfaces
+   41 Strips
+  294 Vortices
+
+    4 Control variables
+    0 Design parameters
+== runs/testcdcl-section.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   10 Strips
+   80 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+== runs/testcdcl_surface.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   10 Strips
+   80 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+== runs/testdes.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   16 Strips
+  128 Vortices
+
+    0 Control variables
+    5 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+== runs/ttest.avl
+ Mach =    0.0000
+
+    0 Bodies
+    7 Solid surfaces
+   81 Strips
+  774 Vortices
+
+    4 Control variables
+    0 Design parameters
+== runs/ttest0cam.avl
+ Mach =    0.0000
+
+    0 Bodies
+    7 Solid surfaces
+   81 Strips
+  774 Vortices
+
+    0 Control variables
+    0 Design parameters
+== runs/vanilla.avl
+ Mach =    0.0000
+
+    0 Bodies
+    5 Solid surfaces
+   41 Strips
+  294 Vortices
+
+    4 Control variables
+    0 Design parameters
+== runs/vanilla2.avl
+ Mach =    0.0000
+
+    0 Bodies
+    4 Solid surfaces
+   29 Strips
+  198 Vortices
+
+    4 Control variables
+    0 Design parameters
+== runs/w.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   80 Strips
+   80 Vortices
+
+    0 Control variables
+    0 Design parameters
+== runs/wing.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    2 Control variables
+    0 Design parameters
+== shape-warn/s01_straight2.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== shape-warn/s02_straight3.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== shape-warn/s03_zigzag_file.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== shape-warn/s04_good.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== shape-warn/s05_body_line.avl
+ Mach =    0.0000
+
+    1 Bodies
+    0 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== shape-warn/s06_body_good.avl
+ Mach =    0.0000
+
+    1 Bodies
+    0 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== shape-warn/s07_two_afiles.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== shape-warn/s08_two_bfiles.avl
+ Mach =    0.0000
+
+    1 Bodies
+    0 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== shape-warn/s09_vertical.avl
+== shape-warn/s10_first_dup.avl
+== shape-warn/s11_straight_range.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== shape-warn/s12_le_first.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== shape-warn/s13_hook.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== shape-warn/s14_s_curve.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== shape-warn/s15_loop.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== shape-warn/s16_body_hook.avl
+ Mach =    0.0000
+
+    1 Bodies
+    0 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== shape-warn/s17_body_vertical.avl
+ Mach =    0.0000
+
+    1 Bodies
+    0 Solid surfaces
+    0 Strips
+    0 Vortices
+
+    0 Control variables
+    0 Design parameters
+== shape-warn/s18_mixed.avl
+ Mach =    0.0000
+
+    1 Bodies
+    2 Solid surfaces
+    8 Strips
+   32 Vortices
+
+    0 Control variables
+    0 Design parameters
+== shape-warn/s19_last_dup.avl
+== shape-warn/s20_afile_first_dup.avl
+== shape-warn/s21_afile_last_dup.avl
+== shape-warn/s22_body_first_dup.avl
+== shape-warn/s23_body_last_dup.avl
+== shape-warn/s24_two_same.avl
+== shape-warn/s25_clockwise_first_dup.avl
+== stop-order/o01_then_bad_body_line.avl
+== stop-order/o02_then_one_section.avl
+== stop-order/o03_then_bad_surface_line.avl
+== stop-order/o04_eof_then_junk.avl
+== stop-order/o05_good_then_bad_body_line.avl
+== strips500/s0_500.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+  500 Strips
+ 2000 Vortices
+
+    0 Control variables
+    0 Design parameters
+== strips500/s1_499.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+  500 Strips
+ 2000 Vortices
+
+    0 Control variables
+    0 Design parameters
+== strips500/s250_250.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+  500 Strips
+ 2000 Vortices
+
+    0 Control variables
+    0 Design parameters
+== strips500/s499_1.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+  500 Strips
+ 2000 Vortices
+
+    0 Control variables
+    0 Design parameters
+== strips500/s500_0.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+  500 Strips
+ 2000 Vortices
+
+    0 Control variables
+    0 Design parameters
+== strips500/two_surfaces_500.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+ 1000 Strips
+ 4000 Vortices
+
+    0 Control variables
+    0 Design parameters
+== strips500/u499_sec3.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+  499 Strips
+ 1996 Vortices
+
+    0 Control variables
+    0 Design parameters
+== strips500/u500_scaled.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+  500 Strips
+ 2000 Vortices
+
+    0 Control variables
+    0 Design parameters
+== strips500/u500_sec3.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+  500 Strips
+ 2000 Vortices
+
+    0 Control variables
+    0 Design parameters
+== strips500/u500_sec3_cos.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+  500 Strips
+ 2000 Vortices
+
+    0 Control variables
+    0 Design parameters
+== strips500/u500_sec5_dihedral.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+  500 Strips
+ 2000 Vortices
+
+    0 Control variables
+    0 Design parameters
+== strips500/u501_sec3.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+  500 Strips
+ 2000 Vortices
+
+    0 Control variables
+    0 Design parameters
+== strips500/ydup_500.avl
+== symmetry/s01_iysym3.avl
+ Mach =    0.3000
+
+    0 Bodies
+    1 Solid surfaces
+    6 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+
+ Z Symmetry: Free surface at Zsym =    0.3000
+== symmetry/s02_iysym_m5.avl
+ Mach =    0.3000
+
+    0 Bodies
+    1 Solid surfaces
+    6 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Y Symmetry: Free surface at Ysym =    0.0000
+
+ Z Symmetry: Ground plane at Zsym =   -1.2500
+== symmetry/s03_izsym_only.avl
+ Mach =    0.3000
+
+    0 Bodies
+    1 Solid surfaces
+    6 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Z Symmetry: Ground plane at Zsym =   -0.1250
+== symmetry/s04_iysym1_izsym0.avl
+ Mach =    0.3000
+
+    0 Bodies
+    1 Solid surfaces
+    6 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+== thickness/t01_flat_to_naca.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+== thickness/t02_naca_to_flat.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+== thickness/t03_naca_to_naca.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+== thickness/t04_few_to_many.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+== thickness/t05_many_to_few.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+== thickness/t06_three_sections.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   24 Vortices
+
+    0 Control variables
+    0 Design parameters
+== thickness/t07_leftover_naca.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    6 Strips
+   36 Vortices
+
+    0 Control variables
+    0 Design parameters
+== thickness/t08_leftover_three.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    6 Strips
+   36 Vortices
+
+    0 Control variables
+    0 Design parameters
+== thickness/t09_leftover_ydup.avl
+ Mach =    0.0000
+
+    0 Bodies
+    4 Solid surfaces
+   12 Strips
+   72 Vortices
+
+    0 Control variables
+    0 Design parameters
+== thickness/t10_flat_first.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+    6 Strips
+   36 Vortices
+
+    0 Control variables
+    0 Design parameters
+== two-sections/t01_no_sections.avl
+== two-sections/t02_one_section.avl
+== two-sections/t03_two_sections.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== two-sections/t04_ydup_one.avl
+== two-sections/t05_then_body.avl
+== two-sections/t06_second_surface_eof.avl
+== two-sections/t07_first_one_section.avl
+== two-sections/t08_one_section_no_nspan.avl
+== two-sections/t09_then_bad_body.avl
+== utf8-names/a01_design_long_ascii.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    2 Design parameters
+== utf8-names/l01_latin1.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    2 Control variables
+    0 Design parameters
+== utf8-names/u01_title_split.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== utf8-names/u02_title_fits.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== utf8-names/u03_title_4byte.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== utf8-names/u04_surface_split.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== utf8-names/u05_surface_fits.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== utf8-names/u06_surface_3byte.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== utf8-names/u07_body_3byte_keep2.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== utf8-names/u08_body_fits.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== utf8-names/u09_control_split.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    2 Control variables
+    0 Design parameters
+== utf8-names/u10_control_16_bytes.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    2 Control variables
+    0 Design parameters
+== utf8-names/u11_control_short.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    1 Control variables
+    0 Design parameters
+== utf8-names/u12_control_split_then_short.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    3 Control variables
+    0 Design parameters
+== utf8-names/u13_design_split.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    2 Design parameters
+== utf8-names/u14_design_prefix.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    1 Design parameters
+== utf8-names/u15_blank_before_cut.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+    4 Strips
+   16 Vortices
+
+    0 Control variables
+    0 Design parameters
+== ydup-iysym/y01_surface_iysym1.avl
+== ydup-iysym/y02_surface_iysym_minus1.avl
+== ydup-iysym/y03_surface_iysym3.avl
+== ydup-iysym/y04_surface_iysym_minus7.avl
+== ydup-iysym/y05_surface_iysym0.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+== ydup-iysym/y06_surface_nonzero.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+== ydup-iysym/y07_surface_minus_zero.avl
+== ydup-iysym/y08_surface_tiny.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+== ydup-iysym/y09_surface_comment.avl
+== ydup-iysym/y10_surface_exponent.avl
+== ydup-iysym/y11_second_surface.avl
+== ydup-iysym/y12_body_iysym1.avl
+== ydup-iysym/y13_body_iysym0.avl
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== ydup-iysym/y14_body_on_plane_iysym1.avl
+== ydup-iysym/y15_misplaced.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+== ydup-iysym/y16_after_dropped_body.avl
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+== ydup-iysym/y17_surface_iysym1_value_line_number.avl
+== sym-images/z01_izsym1_ydup0.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Z Symmetry: Ground plane at Zsym =   -0.1000
+== sym-images/z02_izsym_m1_ydup0_body.avl
+ Mach =    0.2000
+
+    2 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Z Symmetry: Free surface at Zsym =    0.5000
+== sym-images/z03_iysym1_ydup2.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+== sym-images/z04_fin_on_ydup_plane.avl
+ Mach =    0.0000
+
+    0 Bodies
+    3 Solid surfaces
+   28 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+== sym-images/z05_zsym_minus_zero.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Z Symmetry: Ground plane at Zsym =   -0.0000
+== sym-images/z06_mach_minus_zero.avl
+ Mach =   -0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Z Symmetry: Ground plane at Zsym =   -0.2500
+== sym-images/z07_both_free_surface_ydup1.avl
+ Mach =    0.1000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Y Symmetry: Free surface at Ysym =    0.0000
+
+ Z Symmetry: Free surface at Zsym =    0.7500
+== sym-images/z08_wing_below_ground.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Z Symmetry: Ground plane at Zsym =    0.5000
+== sym-images/z09_body_on_ydup_plane.avl
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Y Symmetry: Free surface at Ysym =    0.0000
+== sym-images/z10_zsym_tiny_negative.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Z Symmetry: Ground plane at Zsym =   -0.0000
+== sym-images/z11_zsym_huge.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Z Symmetry: Free surface at Zsym =**********
+== sym-images/z12_zsym_minus_huge.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   24 Strips
+  192 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Z Symmetry: Ground plane at Zsym =**********
+== sym-images/z13_mach_huge.avl
+ Mach =99999.9000
+
+    0 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+
+ Z Symmetry: Ground plane at Zsym =**********
+== sym-images/z14_body_ydup0_translate_minus_zero.avl
+== sym-images/z15_body_ydup0_translate_tiny.avl
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+
+ Z Symmetry: Ground plane at Zsym =   -0.2000
+== iconx/c01_controls_20.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+   20 Control variables
+    0 Design parameters
+== iconx/c02_controls_21.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+   21 Control variables
+    0 Design parameters
+== iconx/c03_same_name_21.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+    1 Control variables
+    0 Design parameters
+== iconx/c04_controls_25.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+   25 Control variables
+    0 Design parameters
+== iconx/c05_21_then_none.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+   21 Control variables
+    0 Design parameters
+== iconx/c06_21_then_one.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+   21 Control variables
+    0 Design parameters
+== iconx/c07_middle_21.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+   21 Control variables
+    0 Design parameters
+== iconx/c08_21_gain_last.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+   20 Control variables
+    0 Design parameters
+== iconx/c09_stale_slots.avl
+ Mach =    0.0000
+
+    0 Bodies
+    3 Solid surfaces
+   30 Strips
+  180 Vortices
+
+    3 Control variables
+    0 Design parameters
+== iconx/c10_alias_same_control.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+    1 Control variables
+    0 Design parameters
+== iconx/d01_designs_20.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+    0 Control variables
+   20 Design parameters
+== iconx/d02_designs_21.avl
+== iconx/d03_same_design_21.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+    0 Control variables
+    1 Design parameters
+== iconx/d04_21_then_none.avl
+== iconx/d05_alias_weight.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+    0 Control variables
+    1 Design parameters
+== iconx/d06_stale_slots.avl
+ Mach =    0.0000
+
+    0 Bodies
+    3 Solid surfaces
+   30 Strips
+  180 Vortices
+
+    0 Control variables
+    2 Design parameters
+== utf8-lines/w01_xhinge_past_byte_120.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+    1 Control variables
+    0 Design parameters
+== utf8-lines/w02_sgndup_past_byte_120.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+    1 Control variables
+    0 Design parameters
+== utf8-lines/w03_weight_past_byte_120.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+    0 Control variables
+    1 Design parameters
+== utf8-lines/w04_split_in_number.avl
+== utf8-lines/w05_quote_past_byte_256.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+    0 Control variables
+    0 Design parameters
+== utf8-lines/w06_split_at_byte_256_comment.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+    0 Control variables
+    0 Design parameters
+== utf8-lines/w07_latin1_xhinge_inside.avl
+ Mach =    0.0000
+
+    0 Bodies
+    2 Solid surfaces
+   20 Strips
+  120 Vortices
+
+    1 Control variables
+    0 Design parameters
+== empty-bodies/e01_nbody0.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== empty-bodies/e02_nbody0_ydup.avl
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== empty-bodies/e03_nbody0_ydup_after_ydup_body.avl
+ Mach =    0.0000
+
+    4 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== empty-bodies/e04_nbody_minus1.avl
+ Mach =    0.0000
+
+    1 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== empty-bodies/e05_nbody_minus1_ydup.avl
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== empty-bodies/e06_nbody_minus5_ydup.avl
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== empty-bodies/e07_nbody0_ydup_then_body.avl
+ Mach =    0.0000
+
+    3 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== empty-bodies/e08_nbody1_ydup.avl
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== empty-bodies/e09_nbody0_ydup_offset_plane.avl
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters
+== empty-bodies/e10_nbody0_no_bfile_ydup.avl
+ Mach =    0.0000
+
+    2 Bodies
+    1 Solid surfaces
+   12 Strips
+   96 Vortices
+
+    0 Control variables
+    0 Design parameters

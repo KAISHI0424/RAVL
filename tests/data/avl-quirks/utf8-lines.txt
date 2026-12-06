@@ -1,0 +1,15 @@
+# AVL 3.52 'LOAD <name>.avl' then QUIT, in utf8-lines/ (T278): '<name> say <line>' for the line AVL printed before it stopped, '<name> quotes <line number>' where AVL printed 'Bad quotes in file name', and '<name> controls N', '<name> designs N' as AVL printed them after LOAD.
+w01_xhinge_past_byte_120 controls 1
+w01_xhinge_past_byte_120 designs 0
+w02_sgndup_past_byte_120 controls 1
+w02_sgndup_past_byte_120 designs 0
+w03_weight_past_byte_120 controls 0
+w03_weight_past_byte_120 designs 1
+w04_split_in_number say *** Bad control data line:  ééééééé                                                    1.0                                                 2é
+w05_quote_past_byte_256 quotes 14
+w05_quote_past_byte_256 controls 0
+w05_quote_past_byte_256 designs 0
+w06_split_at_byte_256_comment controls 0
+w06_split_at_byte_256_comment designs 0
+w07_latin1_xhinge_inside controls 1
+w07_latin1_xhinge_inside designs 0

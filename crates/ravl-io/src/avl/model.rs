@@ -8,40 +8,36 @@ impl AvlFile {
     ///
     /// AVL 3.52 matches a name against a known one only when both have the
     /// same length (`NNAME .EQ. NDNAME`, with `NDNAME = INDEX(DNAME,' ') - 1`).
-    /// A known name that fills all 16 characters of `DNAME` has no blank, so
+    /// A known name that fills all 16 bytes of `DNAME` has no blank, so
     /// its `NDNAME` is -1 and it never matches: every `CONTROL` line with a
-    /// name of 16 or more characters declares a new control variable. This
-    /// keeps that behaviour so results match AVL.
+    /// name of 16 or more bytes declares a new control variable
+    /// ([`Control::matches`]). This keeps that behaviour so results match AVL.
     // Ported from AVL 3.52 ainput.f: INPUT (CONTROL keyword, DNAME lookup)
     pub fn control_names(&self) -> Vec<&str> {
-        let mut names: Vec<&str> = Vec::new();
+        let mut known: Vec<&Control> = Vec::new();
         for c in self.sections().flat_map(|s| &s.controls) {
-            let full = c.name.chars().count() >= super::VARIABLE_NAME_LENGTH;
-            if full || !names.contains(&c.name.as_str()) {
-                names.push(&c.name);
+            if !known.iter().any(|k| k.matches(c)) {
+                known.push(c);
             }
         }
-        names
+        known.iter().map(|k| k.name.as_str()).collect()
     }
 
     /// Design variable names in the order AVL numbers them.
     ///
-    /// AVL 3.52 matches a new name against the *first n characters* of each
+    /// AVL 3.52 matches a new name against the *first n bytes* of each
     /// known name, where n is the new name's length, so `tw` after `twist` is
-    /// the same variable. This keeps that behaviour so results match AVL.
+    /// the same variable ([`Design::find_in`]). This keeps that behaviour so
+    /// results match AVL.
     // Ported from AVL 3.52 ainput.f: INPUT (DESIGN keyword, GNAME lookup)
     pub fn design_names(&self) -> Vec<&str> {
-        let mut names: Vec<&str> = Vec::new();
+        let mut known: Vec<&Design> = Vec::new();
         for d in self.sections().flat_map(|s| &s.designs) {
-            let n = d.name.len();
-            let known = names
-                .iter()
-                .any(|k| k.get(..n).map_or(*k == d.name.as_str(), |p| p == d.name));
-            if !known {
-                names.push(&d.name);
+            if d.find_in(&known).is_none() {
+                known.push(d);
             }
         }
-        names
+        known.iter().map(|k| k.name.as_str()).collect()
     }
 
     fn sections(&self) -> impl Iterator<Item = &Section> {
@@ -70,6 +66,10 @@ pub struct Surface {
     /// File line of `Nchordwise Cspace [Nspanwise Sspace]` (1-based; 0 for a
     /// surface not read from a file).
     pub line: usize,
+    /// File line of the `SURFACE` or `BODY` keyword that ends this surface
+    /// (where AVL builds it with MAKESURF); `None` when the end of the file
+    /// (or an `EOF` line) ends it, or for a surface not read from a file.
+    pub closed_at: Option<usize>,
     /// `Nchordwise`: number of chordwise vortices.
     pub n_chord: i32,
     /// `Cspace`: chordwise spacing parameter.
@@ -145,6 +145,12 @@ pub struct Section {
 pub struct Control {
     /// Control variable name (shared by every section that uses it).
     pub name: String,
+    /// The name as written on the line (up to its first blank) in the bytes
+    /// AVL reads: the UTF-8 bytes, or one byte per character of a file read
+    /// as Latin-1. AVL keeps only 16 of them (`name`), but matches names on
+    /// these bytes ([`Control::matches`]); a name cut inside a UTF-8
+    /// character is shorter in `name` than in AVL.
+    pub name_bytes: Vec<u8>,
     /// Deflection per unit control variable (default 1).
     pub gain: f64,
     /// Hinge position as a fraction of chord (default 0). Negative: control is
@@ -156,13 +162,62 @@ pub struct Control {
     pub sgn_dup: f64,
 }
 
+impl Control {
+    /// Whether AVL takes `new`, on a later `CONTROL` line, for this control
+    /// variable: AVL compares the name lengths first (`NNAME .EQ. NDNAME`,
+    /// with `NDNAME = INDEX(DNAME,' ') - 1`, which is -1 for a full `DNAME`),
+    /// so neither name may fill 16 bytes ([`Control::fills_name`]), and then
+    /// the names.
+    // Ported from AVL 3.52 ainput.f: INPUT (CONTROL keyword, DNAME lookup)
+    pub fn matches(&self, new: &Control) -> bool {
+        let known = &self.name_bytes;
+        let full = super::VARIABLE_NAME_LENGTH;
+        known.len() < full && new.name_bytes == *known
+    }
+}
+
 /// A `DESIGN` line: `name weight`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Design {
     /// Design variable name.
     pub name: String,
+    /// The name as written on the line, in AVL's bytes (see
+    /// [`Control::name_bytes`]).
+    pub name_bytes: Vec<u8>,
     /// Incidence change per unit design variable (default 1).
     pub weight: f64,
+}
+
+impl Design {
+    /// The slot (from 0) of the first of the `known` design variables that
+    /// AVL takes this name for, if any.
+    ///
+    /// AVL compares the name's n bytes with the first n bytes of each known
+    /// `GNAME(K)` (`LINE(1:NNAME) .EQ. GNAME(K)(1:NNAME)`), so a shorter name
+    /// matches a longer known one that starts with it. `GNAME` holds 16
+    /// bytes: a name longer than that is compared past the end of `GNAME(K)`,
+    /// with the bytes AVL's memory holds there, the next slots (16 bytes
+    /// each, blank-padded) and zero bytes after the last one used (AVL's
+    /// arrays start zeroed). So two equal names of 17 bytes are two
+    /// variables, but a third one matches the first, whose next slot now
+    /// starts with the 17th byte.
+    // Ported from AVL 3.52 ainput.f: INPUT (DESIGN keyword, GNAME lookup)
+    pub fn find_in(&self, known: &[&Design]) -> Option<usize> {
+        let len = super::VARIABLE_NAME_LENGTH;
+        let mut memory: Vec<u8> = Vec::with_capacity(known.len() * len);
+        for k in known {
+            let kept = &k.name_bytes[..k.name_bytes.len().min(len)];
+            memory.extend_from_slice(kept);
+            memory.resize(memory.len() + len - kept.len(), b' ');
+        }
+        let n = self.name_bytes.len();
+        (0..known.len()).find(|&k| {
+            let start = k * len;
+            let mut window = memory[start..memory.len().min(start + n)].to_vec();
+            window.resize(n, 0);
+            window == self.name_bytes
+        })
+    }
 }
 
 impl Section {
@@ -310,6 +365,9 @@ pub struct Body {
     pub files: Vec<BodyFile>,
     /// `BSEC` lines. AVL 3.52 reads them but does not use them.
     pub sections: Vec<BodySection>,
+    /// File line of `Nbody Bspace` (1-based; 0 for a body not read from a
+    /// file).
+    pub line: usize,
 }
 
 impl Body {
@@ -325,6 +383,7 @@ impl Body {
             angle_deg: 0.0,
             files: Vec::new(),
             sections: Vec::new(),
+            line: 0,
         }
     }
 
@@ -373,6 +432,7 @@ impl Surface {
         Surface {
             name,
             line: 0,
+            closed_at: None,
             n_chord,
             c_space,
             span,

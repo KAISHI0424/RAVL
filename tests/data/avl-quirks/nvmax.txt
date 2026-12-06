@@ -1,0 +1,30 @@
+# AVL 3.52 'LOAD <name>.avl' then QUIT, in nvmax/ (T242): each overflow line AVL printed, verbatim after '<name> say ', then '<name> strips N' and '<name> vortices N' as AVL printed them (none when AVL stopped; AVL prints **** past 9999).
+b01_ydup_5000 strips 100
+b01_ydup_5000 vortices 5000
+b02_ydup_5100 say SDUPL: Vortex array overflow. Increase NVMAX currently         5000
+b03_one_5000 strips 100
+b03_one_5000 vortices 5000
+b04_one_5050 strips 101
+b04_one_5050 vortices 5050
+b05_kcmax_capped_fits say MAKESURF: Array overflow.  Increase KCMAX to          60
+b05_kcmax_capped_fits strips 100
+b05_kcmax_capped_fits vortices 5000
+b06_kcmax_capped_over say MAKESURF: Array overflow.  Increase KCMAX to          80
+b06_kcmax_capped_over say SDUPL: Vortex array overflow. Increase NVMAX currently         5000
+b07_over_then_ydup say SDUPL: Vortex array overflow. Increase NVMAX currently         5000
+b08_strips_stop_first say SDUPL: Strip array overflow. Increase NSMAX currently          500
+b09_tie_strips_first say SDUPL: Strip array overflow. Increase NSMAX currently          500
+b10_vortices_stop_first say SDUPL: Vortex array overflow. Increase NVMAX currently         5000
+b11_two_surfaces_5001 strips 101
+b11_two_surfaces_5001 vortices 5001
+b12_ydup_then_over strips 101
+b12_ydup_then_over vortices 5001
+b13_both_over strips 501
+b13_both_over vortices ****
+b14_second_ydup_fits strips 150
+b14_second_ydup_fits vortices 5000
+b15_second_ydup_over say SDUPL: Vortex array overflow. Increase NVMAX currently         5000
+b16_zero_chord_ydup strips 120
+b16_zero_chord_ydup vortices 5000
+b17_negative_chord_ydup strips 120
+b17_negative_chord_ydup vortices 5000

@@ -16,13 +16,14 @@
 //! its surface and body counts, images included, and its misplaced and
 //! ignored lines).
 //!
-//! One known gap, to be closed by T189: a `YDUPLICATE` line after a body AVL
-//! dropped (bad `BFILE`) is just a misplaced line to AVL, but RAVL's parser
-//! still applies it to the body and refuses the file (`y16`).
+//! A `YDUPLICATE` line after a body AVL dropped (bad `BFILE`) is just a
+//! misplaced line to AVL (`y16`). [`parse_avl_in`], which reads body files as
+//! AVL does, matches that (T189); [`parse_avl`], which doesn't read them,
+//! still applies the line to the body and refuses the file.
 
 use std::collections::BTreeMap;
 
-use ravl_io::avl::{parse_avl, read_body_shapes};
+use ravl_io::avl::{parse_avl, parse_avl_in, read_body_shapes};
 use ravl_testdata::workspace_root;
 
 #[derive(Debug, Default)]
@@ -33,7 +34,8 @@ struct AvlRun {
     warned: Vec<usize>,
 }
 
-/// Files RAVL can't load yet (see T189), with the exact error.
+/// Files [`parse_avl`] refuses because it doesn't read body files, with the
+/// exact error; [`parse_avl_in`] loads them.
 const PARSE_ERROR: &[(&str, &str)] = &[(
     "y16_after_dropped_body",
     "line 21, column 1: YDUPLICATE 0.0 repeats the y-symmetry already set by iYsym; \
@@ -83,12 +85,17 @@ fn ravl_refuses_what_avl_stops_on() {
         let src = std::fs::read_to_string(dir().join(format!("{name}.avl")))
             .unwrap()
             .replace("\r\n", "\n");
-        let result = parse_avl(&src);
-
-        if let Some((_, e)) = PARSE_ERROR.iter().find(|(n, _)| n == name) {
-            assert_eq!(result.unwrap_err().to_string(), *e, "{name}");
-            assert!(run.loads.is_some(), "{name}");
-            continue;
+        let result = parse_avl_in(&src, &dir());
+        match PARSE_ERROR.iter().find(|(n, _)| n == name) {
+            Some((_, e)) => {
+                assert_eq!(parse_avl(&src).unwrap_err().to_string(), *e, "{name}");
+                assert!(run.loads.is_some(), "{name}");
+            }
+            None => assert_eq!(
+                parse_avl(&src).map_err(|e| e.to_string()),
+                result.clone().map_err(|e| e.to_string()),
+                "{name}"
+            ),
         }
         if run.stops {
             stops += 1;
@@ -123,12 +130,24 @@ fn ravl_refuses_what_avl_stops_on() {
                 .map(|(b, _)| 1 + usize::from(b.y_duplicate.is_some()))
                 .sum();
             assert_eq!(bodies, n_body, "{name}");
-            let warned: Vec<usize> = f.warnings.iter().map(|w| w.line).collect();
+            // Body drops (AVL: "Error reading body") apart.
+            let (drops, rest): (Vec<_>, Vec<_>) = f
+                .warnings
+                .iter()
+                .partition(|w| w.message.contains("dropped, as AVL 3.52 drops it"));
+            let drop_lines: Vec<usize> = drops.iter().map(|w| w.line).collect();
+            let expect: &[usize] = if name == "y16_after_dropped_body" {
+                &[19]
+            } else {
+                &[]
+            };
+            assert_eq!(drop_lines, expect, "{name}");
+            let warned: Vec<usize> = rest.iter().map(|w| w.line).collect();
             assert_eq!(warned, run.warned, "{name}: {:?}", f.warnings);
         }
     }
     assert_eq!(stops, 11);
-    assert_eq!(loads, 5);
+    assert_eq!(loads, 6);
 }
 
 /// Any nonzero iYsym with an exact zero is refused; anything else is kept.

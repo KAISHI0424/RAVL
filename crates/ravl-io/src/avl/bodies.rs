@@ -16,6 +16,11 @@
 //! shape AVL builds is not the one the file asked for. The scenario files in
 //! `tests/data/avl-quirks/bfile/` record both behaviours.
 //!
+//! [`super::parse_avl_reading`] reads each `BFILE` when its line comes and
+//! drops the body at once, so the lines after it are misplaced, as in AVL.
+//! [`body_shapes`] gives the same verdicts for a file parsed without reading
+//! its body files.
+//!
 //! A body with no usable `BFILE` line (none at all, or only lines with bad
 //! quotes) is still built by AVL, with zero length, and the run's forces come
 //! out NaN. RAVL keeps such a body as [`BodyShape::Missing`] so the body list
@@ -23,7 +28,7 @@
 
 use std::path::Path;
 
-use super::model::AvlFile;
+use super::model::{AvlFile, Body, BodyFile};
 use crate::Warning;
 use crate::coords::{CoordinateFile, read_body_shape};
 
@@ -61,27 +66,37 @@ pub fn body_shapes(
         .map(|body| {
             let mut shape = BodyShape::Missing;
             for f in &body.files {
-                let problem = match read(&f.path) {
-                    Err(e) => format!("can't read {}: {e}", f.path),
-                    Ok(text) => match read_body_shape(&text) {
-                        Ok(c) => {
-                            shape = BodyShape::Shape(c);
-                            continue;
-                        }
-                        Err(e) => format!("{}: {e}", f.path),
-                    },
-                };
-                return BodyShape::Dropped(Warning {
-                    line: f.line,
-                    message: format!(
-                        "body \"{}\" dropped, as AVL 3.52 drops it: {problem}",
-                        body.name
-                    ),
-                });
+                match check_body_file(body, f, &mut read) {
+                    Ok(c) => shape = BodyShape::Shape(c),
+                    Err(w) => return BodyShape::Dropped(w),
+                }
             }
             shape
         })
         .collect()
+}
+
+/// Read one `BFILE` file of `body`: its shape, or the warning for dropping
+/// the body.
+pub(super) fn check_body_file(
+    body: &Body,
+    f: &BodyFile,
+    read: &mut dyn FnMut(&str) -> Result<String, String>,
+) -> Result<CoordinateFile, Warning> {
+    let problem = match read(&f.path) {
+        Err(e) => format!("can't read {}: {e}", f.path),
+        Ok(text) => match read_body_shape(&text) {
+            Ok(c) => return Ok(c),
+            Err(e) => format!("{}: {e}", f.path),
+        },
+    };
+    Err(Warning {
+        line: f.line,
+        message: format!(
+            "body \"{}\" dropped, as AVL 3.52 drops it: {problem}",
+            body.name
+        ),
+    })
 }
 
 /// [`body_shapes`] reading the files from disk, relative to `dir` (the folder
@@ -151,5 +166,54 @@ mod tests {
         // Bad quotes: AVL skips the line, the body keeps its shape.
         let s = shapes("BODY\nA\n4 1\nBFILE\npod.dat\nBFILE\n\"x.dat\n");
         assert!(matches!(&s[0], BodyShape::Shape(_)));
+    }
+
+    #[test]
+    fn parse_avl_reading_drops_at_once() {
+        let src = format!(
+            "{HEAD}BODY\nA\n4 1\nBFILE\ntwo.dat\nTRANSLATE\n0 0 0\nBFILE\npod.dat\n\
+             BODY\nB\n4 1\nYDUPLICATE\n0\nBFILE\npod.dat\nSURFACE\nW\n4 1\n"
+        );
+        let mut asked = Vec::new();
+        let f = crate::avl::parse_avl_reading(&src, |name| {
+            asked.push(name.to_string());
+            match name {
+                "pod.dat" => Ok(POD.to_string()),
+                _ => Ok("Two\n1 0\n0 0\n".to_string()),
+            }
+        })
+        .unwrap();
+        // The second BFILE of A is misplaced, so it is never read.
+        assert_eq!(asked, ["two.dat", "pod.dat"]);
+        let names: Vec<&str> = f.bodies.iter().map(|b| b.name.as_str()).collect();
+        assert_eq!(names, ["B"]);
+        assert_eq!(f.bodies[0].y_duplicate, Some(0.0));
+        let w: Vec<(usize, &str)> = f
+            .warnings
+            .iter()
+            .map(|w| (w.line, w.message.as_str()))
+            .collect();
+        assert_eq!(
+            w,
+            [
+                (
+                    10,
+                    "body \"A\" dropped, as AVL 3.52 drops it: two.dat: \
+                     line 3, column 1: a body shape needs more than 2 points, found 2"
+                ),
+                (
+                    11,
+                    "misplaced line 'TRANSLATE': no active surface or body for translation"
+                ),
+                (12, "line ignored: 0 0 0"),
+                (13, "misplaced line 'BFILE': no active body for this shape"),
+                (14, "line ignored: pod.dat"),
+            ]
+        );
+        // Without reading the files, A is kept with both files. B lies on
+        // the plane but is closed by SURFACE, where AVL doesn't check that.
+        let plain = crate::avl::parse_avl(&src).unwrap();
+        assert_eq!(plain.bodies.len(), 2);
+        assert_eq!(plain.bodies[0].files.len(), 2);
     }
 }

@@ -225,8 +225,45 @@ fn check_body_duplicate(bodies: &[Body], active: Active, line: usize) -> Result<
 /// Follows AVL's `INPUT` routine: keywords are matched on four letters, a keyword
 /// that is unknown or has no surface or body to apply to is skipped with a
 /// [`Warning`], and reading stops at the end of the file or at an `EOF` line.
+///
+/// Body shape files are not read, so every body is kept; AVL drops a body
+/// whose `BFILE` it can't use (see [`parse_avl_reading`] and
+/// [`super::body_shapes`]).
 // Ported from AVL 3.52 ainput.f: INPUT (keyword loop)
 pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
+    parse(src, None)
+}
+
+/// Parse a whole `.avl` file as [`parse_avl`] does, reading each `BFILE`
+/// file when its line comes, as AVL does. `read` returns a file's text, or an
+/// error message if it can't be read; names are passed as written.
+///
+/// A body whose file can't be used is dropped at once, with a warning on the
+/// file-name line, and the lines after it up to the next `SURFACE` or `BODY`
+/// are misplaced, as in AVL (which also skips its symmetry checks for the
+/// dropped body). Unlike AVL, a file that can't be opened or read always
+/// drops the body; AVL keeps it if the previous file had more than 2 points,
+/// and builds it from that file's points.
+// Ported from AVL 3.52 ainput.f: INPUT (BFILE: IF(NB.LE.2) NBODY = NBODY - 1, IBODY = 0)
+pub fn parse_avl_reading(
+    src: &str,
+    mut read: impl FnMut(&str) -> Result<String, String>,
+) -> Result<AvlFile, LexError> {
+    parse(src, Some(&mut read))
+}
+
+/// [`parse_avl_reading`] with the files read from disk, relative to `dir`
+/// (the folder of the `.avl` file) unless a name is absolute.
+pub fn parse_avl_in(src: &str, dir: &std::path::Path) -> Result<AvlFile, LexError> {
+    parse_avl_reading(src, |name| {
+        std::fs::read_to_string(dir.join(name)).map_err(|e| e.to_string())
+    })
+}
+
+/// Reads a body shape file's text, or says why it can't.
+type ReadFile<'r> = &'r mut dyn FnMut(&str) -> Result<String, String>;
+
+fn parse(src: &str, mut read: Option<ReadFile<'_>>) -> Result<AvlFile, LexError> {
     let mut lines = Lines::new(src);
     let mut warnings = Vec::new();
     let mut header = header(&mut lines, &mut warnings)?;
@@ -371,11 +408,22 @@ pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
                 let x_range = airfoil_range(&line);
                 let l = lines.next_or("a body file name")?;
                 match file_name(l.text) {
-                    Some(path) => bodies[i].files.push(BodyFile {
-                        path,
-                        x_range,
-                        line: l.number,
-                    }),
+                    Some(path) => {
+                        let file = BodyFile {
+                            path,
+                            x_range,
+                            line: l.number,
+                        };
+                        let dropped = read.as_mut().and_then(|r| {
+                            super::bodies::check_body_file(&bodies[i], &file, r).err()
+                        });
+                        bodies[i].files.push(file);
+                        if let Some(w) = dropped {
+                            warnings.push(w);
+                            bodies.pop();
+                            active = Active::None;
+                        }
+                    }
                     None => warnings.push(Warning {
                         line: l.number,
                         message: format!("bad quotes in file name: {}", l.text),

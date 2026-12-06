@@ -62,7 +62,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 |---|---|---|---|---|---|
 | `MASINI` | subroutine | 21 | | todo |  |
 | `MASGET` | subroutine | 54 | `ravl_io::mass::parse_mass`, `MassFile::properties` | ported | reading (T026); totals, CG, inertia about the CG (T027); parameter lines (`Lunit = value unit`) read exactly by `quantity`, checked on 400 probe lines (T157) |
-| `MASPUT` | subroutine | 331 | | todo |  |
+| `MASPUT` | subroutine | 331 | `ravl_io::run::mass::put_mass` | ported | `MSET i` (T058): `MassValues::from_file` gives `RMASS0`, `RINER0` (products negated), `XYZMASS0`, `GEE0`, `RHO0` (`MASINI`'s without a mass file; masses adding up to zero give AVL's infinite/NaN CG and NaN inertias), `mset_cases` the cases `MSET i` names. Saved cases equal the reference AVL's byte for byte on the 9 samples with `.mass` and `.run` files and 4 scenarios (`tests/data/mset/`) |
 | `MASSHO` | subroutine | 360 | `ravl_io::mass::MassFile::report` | ported | text matches AVL for all 10 sample mass files |
 | `APPSHO` | subroutine | 392 | | todo |  |
 | `APPGET` | subroutine | 420 | | todo |  |

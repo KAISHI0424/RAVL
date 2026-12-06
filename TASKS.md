@@ -13,7 +13,7 @@ How to use this list:
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
 1. T196 Latin-1 text (S, checked against AVL), T202 shape warnings in `ravl check`
-2. T225 spacer properties, T222 negative section Nspan, T223 stop order (S)
+2. T222 negative section Nspan, T223 stop order (S)
 3. T216 body chain probe (S), T221 strips (MAKESURF part C), then T224
 4. T180, T181 `.run` reader (S; T181 also needs T057), then T182
 5. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
@@ -122,7 +122,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 |---|---|---|---|---|---|---|
 | T031 | [auto] | S | Choose the vector type (`glam::DVec3` or `nalgebra`), add axis-convention docs and helpers | T003 | Unit tests | done (2026-12-06, `task/T031-vec3`; glam DVec3; CROSS and DOT bit-identical to the Fortran on 78 probe rows) |
 | T032 | [auto] | S | Port spacing functions (`sgutil.f`: equal, cosine, sine, −sine) | T031, T051 | Match values printed by the Fortran | done (2026-12-06, `task/T032-spacing`; SPACER and CSPACER match the Fortran probes (546 calls) to 1e-15) |
-| T225 | [auto] | S | Property tests for `spacer`: first point exactly 0; last point 1 except a positive sine part, which ends at 1 - 4.5e-11 times its weight (AVL's truncated pi, found in T220); monotone for -3 <= pspace <= 3; cosine spacing symmetric about 0.5; negative pspace mirrors the sine part | T032 | `proptest` over n 2–600 and pspace -3–3 (and 3–6 for the fall-through); every property exact or to the stated bound | todo |
+| T225 | [auto] | S | Property tests for `spacer`: first point exactly 0; last point 1 except a positive sine part, which ends at 1 - 4.5e-11 times its weight (AVL's truncated pi, found in T220); monotone for -3 <= pspace <= 3; cosine spacing symmetric about 0.5; negative pspace mirrors the sine part | T032 | `proptest` over n 2–600 and pspace -3–3 (and 3–6 for the fall-through); every property exact or to the stated bound | done (2026-12-06, `task/T225-spacer-props`; ends, monotone, mirror, symmetry and blend properties hold) |
 | T033 | [auto] | S | Port the spline-building routines AVL uses (`spline.f`: SCALC, SPLIND, SEGSPL) | T051 | Tests vs Fortran values | done (2026-12-06, `task/T033-spline-build`; SCALC, SPLIND, SEGSPL bit-identical to the Fortran on 35 probe calls) |
 | T034 | [auto] | S | NACA 4-digit camber and thickness generator | T031 | Tests vs known NACA values | done (2026-12-06, `task/T034-naca`; probe naca.f copies ainput.f lines 676–720; 70 sections bit-identical, AVL camber quirk kept and documented; standard camber in T164) |
 | T035 | [auto] | M | Camber-line extraction from airfoil coordinates (`airutil.f`) | T024, T064 | Matches AVL for `sd7037.dat`; also the 3-point body length 3.078016 of `b07_three_points` in `tests/data/avl-quirks/bfile.txt` (left open by T186) | done (2026-12-06, `task/T035-getcam`; GETCAM bit-identical on 40 files x 5 cases (probe getcam); b07 length 3.078016 checked) |

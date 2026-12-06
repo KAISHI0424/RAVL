@@ -13,6 +13,7 @@ The textbook formulas live in the test-only crate [`ravl-theory`](../../crates/r
 | Page | Topic | Fortran it covers |
 |---|---|---|
 | [Input files and units](input-files-and-units.md) | Geometry axes, units, reference quantities, coefficient definitions, mass file | `ainput.f`, `amass.f`, `atpforc.f`, `aero.f` |
+| [The horseshoe vortex and the Biot-Savart law](horseshoe-vortex.md) | Velocity of AVL's horseshoe vortex, vortex core, Prandtl-Glauert, images | `aic.f` (VORVELC, VVOR) |
 
 ## Rules for a page
 

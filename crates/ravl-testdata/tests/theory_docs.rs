@@ -332,6 +332,102 @@ const CITATIONS: &[(&str, &str, usize, &str)] = &[
         1053,
         "WROT(1) = CONVAL(ICROTX,IR)*2./BREF",
     ),
+    (
+        "horseshoe-vortex.md",
+        "reference/avl-3.52/src/aic.f",
+        508,
+        "SUBROUTINE VORVELC",
+    ),
+    (
+        "horseshoe-vortex.md",
+        "reference/avl-3.52/src/aic.f",
+        511,
+        "Same as VORVEL, with finite core radius",
+    ),
+    (
+        "horseshoe-vortex.md",
+        "reference/avl-3.52/src/aic.f",
+        516,
+        "Vtan = Gam/2*pi . r/sqrt(r^4 +rcore^4)",
+    ),
+    (
+        "horseshoe-vortex.md",
+        "reference/avl-3.52/src/aic.f",
+        523,
+        "DATA PI4INV  / 0.079577472 /",
+    ),
+    (
+        "horseshoe-vortex.md",
+        "reference/avl-3.52/src/aic.f",
+        526,
+        "A(1) = (X1 - X)/BETA",
+    ),
+    (
+        "horseshoe-vortex.md",
+        "reference/avl-3.52/src/aic.f",
+        548,
+        "IF (LBOUND  .AND.  AMAG*BMAG .NE. 0.0) THEN",
+    ),
+    (
+        "horseshoe-vortex.md",
+        "reference/avl-3.52/src/aic.f",
+        565,
+        "T = (  (BSQ-ADB)/SQRT(SQRT(BSQ**2+RCORE4))",
+    ),
+    (
+        "horseshoe-vortex.md",
+        "reference/avl-3.52/src/aic.f",
+        584,
+        "T = - (1.0 - ADX/AMAG) / SQRT(RSQ**2 + RCORE4)",
+    ),
+    (
+        "horseshoe-vortex.md",
+        "reference/avl-3.52/src/aic.f",
+        599,
+        "T =   (1.0 - BDX/BMAG) / SQRT(RSQ**2 + RCORE4)",
+    ),
+    (
+        "horseshoe-vortex.md",
+        "reference/avl-3.52/src/aic.f",
+        605,
+        "U = U*PI4INV / BETA",
+    ),
+    (
+        "horseshoe-vortex.md",
+        "reference/avl-3.52/src/aic.f",
+        22,
+        "SUBROUTINE VVOR(",
+    ),
+    (
+        "horseshoe-vortex.md",
+        "reference/avl-3.52/src/aic.f",
+        99,
+        "RCORE = 0.0001*DSYZ",
+    ),
+    (
+        "horseshoe-vortex.md",
+        "reference/avl-3.52/src/aic.f",
+        103,
+        "RCORE = MAX( VRCOREC*CHORDV(J) , VRCOREW*DSYZ )",
+    ),
+    (
+        "horseshoe-vortex.md",
+        "reference/avl-3.52/src/aic.f",
+        138,
+        "CALL VORVELC(X,Y,Z,LBOUND,",
+    ),
+    (
+        "horseshoe-vortex.md",
+        "reference/avl-3.52/src/aic.f",
+        140,
+        "RV1(1,J),YOFF-RV1(2,J),RV1(3,J),",
+    ),
+    (
+        "horseshoe-vortex.md",
+        "reference/avl-3.52/avl_doc-AVL350-04242025.txt",
+        341,
+        "VRCOREW = vortex core scaling factor based on strip width (default 2.0)",
+    ),
 ];
 
 #[test]

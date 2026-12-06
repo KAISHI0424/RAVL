@@ -453,15 +453,19 @@ type SurfaceCheck<'c> = &'c mut dyn FnMut(&Surface) -> Result<(), LexError>;
 /// order: at least 2 sections, the section-Nspan sum, negative section Nspan
 /// (RAVL's), then `on_close`.
 fn close_surface(
-    surfaces: &[Surface],
+    surfaces: &mut [Surface],
     active: Active,
+    closed_at: Option<usize>,
     on_close: &mut Option<SurfaceCheck<'_>>,
 ) -> Result<(), LexError> {
     check_section_count(surfaces, active)?;
     check_section_spans(surfaces, active)?;
     check_negative_section_spans(surfaces, active)?;
-    if let (Active::Surface(i), Some(check)) = (active, on_close.as_mut()) {
-        check(&surfaces[i])?;
+    if let Active::Surface(i) = active {
+        surfaces[i].closed_at = closed_at;
+        if let Some(check) = on_close.as_mut() {
+            check(&surfaces[i])?;
+        }
     }
     Ok(())
 }
@@ -565,7 +569,7 @@ fn parse(
         };
         match line.keyword().as_str() {
             "EOF " => {
-                close_surface(&surfaces, active, &mut on_close)?;
+                close_surface(&mut surfaces, active, None, &mut on_close)?;
                 check_body_duplicate(&bodies, active, line.number)?;
                 active = Active::None;
                 break;
@@ -583,7 +587,7 @@ fn parse(
                 });
             }
             "SURF" => {
-                close_surface(&surfaces, active, &mut on_close)?;
+                close_surface(&mut surfaces, active, Some(line.number), &mut on_close)?;
                 let name = fortran_name(
                     &lines.next_or("the surface name")?,
                     NAME_LENGTH,
@@ -605,7 +609,7 @@ fn parse(
                 active = Active::Surface(surfaces.len() - 1);
             }
             "BODY" => {
-                close_surface(&surfaces, active, &mut on_close)?;
+                close_surface(&mut surfaces, active, Some(line.number), &mut on_close)?;
                 check_body_duplicate(&bodies, active, line.number)?;
                 let name = fortran_name(
                     &lines.next_or("the body name")?,
@@ -993,7 +997,7 @@ fn parse(
             }),
         }
     }
-    close_surface(&surfaces, active, &mut on_close)?;
+    close_surface(&mut surfaces, active, None, &mut on_close)?;
     check_body_duplicate(&bodies, active, lines.last_line)?;
     // Latin-1 text has one character per byte, so its columns are AVL's.
     if let Some(w) = crate::warning::non_ascii_warning(src, AVL_LIMITS).filter(|_| !latin1) {

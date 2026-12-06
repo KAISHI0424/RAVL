@@ -65,6 +65,26 @@ pub enum Outcome<'a> {
     Unreadable(String),
 }
 
+/// AVL's summary after `LOAD` as a JSON object (`summary` in
+/// `docs/cli-json.md`): the numbers of [`ravl_geom::input::LoadSummary`],
+/// with AVL's names. A number that is not finite (a `NaN` Mach) is `null`.
+pub fn json_summary(s: &ravl_geom::input::LoadSummary) -> serde_json::Value {
+    serde_json::json!({
+        "mach": s.mach,
+        "bodies": s.bodies,
+        "surfaces": s.surfaces,
+        "strips": s.strips,
+        "vortices": s.vortices,
+        "controls": s.controls,
+        "designs": s.designs,
+        "iysym": s.iysym,
+        "izsym": s.izsym,
+        // AVL 3.52 always prints Ysym = 0.
+        "ysym": 0.0,
+        "zsym": s.zsym,
+    })
+}
+
 /// What `ravl check --json` prints: one JSON object on one line, keys in
 /// alphabetical order (schema in `docs/cli-json.md`).
 pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
@@ -77,6 +97,11 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
                 .iter()
                 .map(|w| json!({"line": w.line, "message": w.message}))
                 .collect();
+            // AVL's summary after LOAD (T271); a file that loads always has one.
+            let summary = match ravl_geom::input::LoadSummary::of(file) {
+                Ok(s) => json_summary(&s),
+                Err(_) => serde_json::Value::Null,
+            };
             json!({
                 "file": name,
                 "status": "loaded",
@@ -84,6 +109,7 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
                 "warnings": warnings,
                 "surfaces": surfaces,
                 "bodies": bodies,
+                "summary": summary,
             })
         }
         Outcome::Refused(e) => json!({
@@ -212,6 +238,8 @@ mod tests {
                 }
             ),
             "{\"bodies\":0,\"file\":\"w.avl\",\"latin1\":false,\"status\":\"loaded\",\
+             \"summary\":{\"bodies\":0,\"controls\":0,\"designs\":0,\"iysym\":0,\"izsym\":0,\
+             \"mach\":0.0,\"strips\":0,\"surfaces\":2,\"vortices\":0,\"ysym\":0.0,\"zsym\":0.0},\
              \"surfaces\":2,\"warnings\":[{\"line\":15,\"message\":\"misplaced line 'BSEC': \
              no active body for this section\"},{\"line\":16,\"message\":\"line ignored: 1 2 3 \
              4\"}]}\n"
@@ -233,7 +261,76 @@ mod tests {
         );
     }
 
+    #[test]
+    fn json_summary_exact() {
+        let s = ravl_geom::input::LoadSummary {
+            mach: -0.25,
+            bodies: 3,
+            surfaces: 101,
+            strips: 9999,
+            vortices: 10000,
+            controls: 30,
+            designs: 20,
+            iysym: -1,
+            izsym: 1,
+            zsym: -0.05,
+        };
+        assert_eq!(
+            json_summary(&s).to_string(),
+            "{\"bodies\":3,\"controls\":30,\"designs\":20,\"iysym\":-1,\"izsym\":1,\
+             \"mach\":-0.25,\"strips\":9999,\"surfaces\":101,\"vortices\":10000,\
+             \"ysym\":0.0,\"zsym\":-0.05}"
+        );
+        let nan = ravl_geom::input::LoadSummary {
+            mach: f64::NAN,
+            zsym: f64::INFINITY,
+            ..s
+        };
+        let v = json_summary(&nan);
+        assert!(v["mach"].is_null() && v["zsym"].is_null());
+    }
+
     proptest::proptest! {
+        /// The JSON summary holds exactly the numbers of `LoadSummary`.
+        #[test]
+        fn json_summary_counts_equal_load_summary(
+            counts in proptest::array::uniform5(0usize..usize::MAX),
+            designs in 0usize..=20,
+            iysym in -1i32..=1,
+            izsym in -1i32..=1,
+            mach in proptest::num::f64::NORMAL | proptest::num::f64::ZERO | proptest::num::f64::SUBNORMAL,
+            zsym in proptest::num::f64::NORMAL | proptest::num::f64::ZERO,
+        ) {
+            let s = ravl_geom::input::LoadSummary {
+                mach,
+                bodies: counts[0],
+                surfaces: counts[1],
+                strips: counts[2],
+                vortices: counts[3],
+                controls: counts[4] % 31,
+                designs,
+                iysym,
+                izsym,
+                zsym,
+            };
+            let out = json_summary(&s).to_string();
+            let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+            let n = |k: &str| v[k].as_u64().map(|x| x as usize);
+            proptest::prop_assert_eq!(v.as_object().unwrap().len(), 11);
+            proptest::prop_assert_eq!(n("bodies"), Some(s.bodies));
+            proptest::prop_assert_eq!(n("surfaces"), Some(s.surfaces));
+            proptest::prop_assert_eq!(n("strips"), Some(s.strips));
+            proptest::prop_assert_eq!(n("vortices"), Some(s.vortices));
+            proptest::prop_assert_eq!(n("controls"), Some(s.controls));
+            proptest::prop_assert_eq!(n("designs"), Some(s.designs));
+            proptest::prop_assert_eq!(v["iysym"].as_i64(), Some(i64::from(iysym)));
+            proptest::prop_assert_eq!(v["izsym"].as_i64(), Some(i64::from(izsym)));
+            // Bit for bit: serde_json writes the shortest round-trip decimal.
+            proptest::prop_assert_eq!(v["mach"].as_f64().map(f64::to_bits), Some(mach.to_bits()));
+            proptest::prop_assert_eq!(v["zsym"].as_f64().map(f64::to_bits), Some(zsym.to_bits()));
+            proptest::prop_assert_eq!(v["ysym"].as_f64(), Some(0.0));
+        }
+
         /// Any warnings and file name survive the JSON round trip, on one line.
         #[test]
         fn json_round_trips(

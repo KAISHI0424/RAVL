@@ -1105,9 +1105,11 @@ dependencies = [
  "assert_cmd",
  "clap",
  "predicates",
+ "proptest",
  "ravl-geom",
  "ravl-io",
  "ravl-testdata",
+ "serde_json",
 ]
 
 [[package]]
@@ -1139,6 +1141,20 @@ dependencies = [
 [[package]]
 name = "ravl-testdata"
 version = "0.0.1"
+dependencies = [
+ "proptest",
+]
+
+[[package]]
+name = "ravl-theory"
+version = "0.0.1"
+dependencies = [
+ "proptest",
+ "ravl-aero",
+ "ravl-geom",
+ "ravl-io",
+ "ravl-testdata",
+]
 
 [[package]]
 name = "raw-cpuid"

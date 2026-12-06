@@ -1,0 +1,207 @@
+//! The whole vortex-lattice [`Mesh`] of a loaded `.avl` file, laid out as
+//! AVL's `INPUT` builds it: each surface of the file (`MAKESURF`), then its
+//! `YDUPLICATE` image (`SDUPL`), their strips and vortex elements numbered
+//! on from the previous surface's.
+//!
+//! Filled so far (T305): the surfaces (names, counts, first indices, image
+//! flag, component and flags, area and mean chord), the strips' geometry
+//! (leading edges, chords, width, sweep slopes, incidences, hinges) and the
+//! vortex elements' geometry (bound legs, control and source points, chords,
+//! camber slopes, control gains `DCONTROL`, component, `LVNC`, `LVALBE`).
+//! Still at zero, filled by later tasks: the `ENCALC` results (strip axes,
+//! normals and their control derivatives; T306), the bodies (T307), and the
+//! strip polars, section-edge flags and the airfoil-thickness aft nodes
+//! (T308).
+
+use std::fmt;
+use std::path::Path;
+
+use ravl_io::avl::AvlFile;
+
+use crate::Vec3;
+use crate::input::{control_counts, control_slots};
+use crate::mesh::{AftNode, Mesh, Strip, StripHinge, Surface, VortexElement};
+use crate::section::section_shape;
+use crate::strips::{
+    self, StripControl, StripControls, avl_surfaces, image_controls, image_strips, image_vortices,
+    surface_area, surface_camber_slopes, surface_controls, surface_strips, surface_vortices,
+};
+
+/// Why a mesh could not be built: AVL stops on these files too.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AssembleError(pub String);
+
+impl fmt::Display for AssembleError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for AssembleError {}
+
+/// One surface's strips, vortices and camber slopes, in AVL's order.
+struct SurfaceParts {
+    strips: Vec<strips::Strip>,
+    vortices: Vec<Vec<strips::Vortex>>,
+    slopes: Vec<Vec<[f64; 2]>>,
+    controls: Vec<StripControls>,
+    area: (f64, f64),
+}
+
+const ZERO: Vec3 = Vec3 {
+    x: 0.0,
+    y: 0.0,
+    z: 0.0,
+};
+
+const NO_NODE: AftNode = AftNode {
+    xy: [0.0, 0.0],
+    z_lower: 0.0,
+    z_upper: 0.0,
+};
+
+impl Mesh {
+    /// The mesh of `file`, whose airfoil and body files are read from `dir`
+    /// (the `.avl` file's folder); `latin1` tells whether the file was read
+    /// as Latin-1 ([`ravl_io::text::decode`]), which sets how image names are
+    /// cut. See the module notes for the fields filled so far.
+    // Ported from AVL 3.52 ainput.f: INPUT (the MAKESURF/SDUPL loop over the surfaces)
+    pub fn from_avl(file: &AvlFile, dir: &Path, latin1: bool) -> Result<Mesh, AssembleError> {
+        let counts = control_counts(file);
+        let n_controls = counts.last().copied().unwrap_or(0);
+        let slots = control_slots(file);
+        let mut mesh = Mesh {
+            n_controls,
+            ..Mesh::default()
+        };
+        let mut parts: Option<SurfaceParts> = None;
+        for avl in avl_surfaces(file) {
+            let s = &file.surfaces[avl.surface];
+            let p = if avl.image {
+                let prev = parts.take().expect("an image follows its surface");
+                let y = s.y_duplicate.expect("an image has YDUPLICATE");
+                SurfaceParts {
+                    strips: image_strips(&prev.strips, y),
+                    vortices: image_vortices(&prev.vortices, y),
+                    slopes: prev.slopes,
+                    controls: image_controls(&prev.controls, y),
+                    area: prev.area,
+                }
+            } else {
+                let stop = |e: crate::span::SpanSpacingStop| AssembleError(e.avl_message(&s.name));
+                let mut shapes = Vec::with_capacity(s.sections.len());
+                for sec in &s.sections {
+                    shapes.push(section_shape(sec, dir).map_err(|e| {
+                        AssembleError(format!("surface {}, line {}: {e}", s.name, sec.line))
+                    })?);
+                }
+                let strips = surface_strips(s).map_err(stop)?;
+                SurfaceParts {
+                    area: surface_area(&strips),
+                    vortices: surface_vortices(s).map_err(stop)?,
+                    slopes: surface_camber_slopes(s, &shapes).map_err(stop)?,
+                    controls: surface_controls(s, &slots[avl.surface], counts[avl.surface])
+                        .map_err(stop)?,
+                    strips,
+                }
+            };
+            let component = usize::try_from(avl.component).map_err(|_| {
+                AssembleError(format!(
+                    "surface {}: component {} is not positive",
+                    s.name, avl.component
+                ))
+            })?;
+            let index = mesh.surfaces.len();
+            let n_chord = p.vortices.first().map_or(0, Vec::len);
+            mesh.surfaces.push(Surface {
+                name: if avl.image {
+                    strips::image_surface_name(&s.name, latin1)
+                } else {
+                    s.name.clone()
+                },
+                n_span: p.strips.len(),
+                n_chord,
+                first_vortex: mesh.vortices.len(),
+                first_strip: mesh.strips.len(),
+                reflected: avl.image,
+                component,
+                sheds_wake: avl.wake,
+                sees_freestream: avl.albe,
+                in_total_loads: avl.load,
+                full_airfoil_range: s.full_range,
+                area: p.area.0,
+                mean_chord: p.area.1,
+            });
+            for (((st, vs), sl), sc) in p
+                .strips
+                .iter()
+                .zip(&p.vortices)
+                .zip(&p.slopes)
+                .zip(&p.controls)
+            {
+                // Variables declared after this surface keep AVL's starting
+                // zeros on it (and on its image).
+                assert_eq!(sc.deflection.len(), vs.len(), "one DCONTROL row per vortex");
+                let hinge = |n: usize| {
+                    let c = sc.controls.get(n).copied().unwrap_or(StripControl::NONE);
+                    StripHinge {
+                        axis: c.hinge,
+                        point: c.hinge_point,
+                        duplicate_sign: c.reflect,
+                    }
+                };
+                mesh.strips.push(Strip {
+                    surface: index,
+                    first_vortex: mesh.vortices.len(),
+                    n_vortices: vs.len(),
+                    le: st.le,
+                    chord: st.chord,
+                    le_left: st.le1,
+                    chord_left: st.chord1,
+                    le_right: st.le2,
+                    chord_right: st.chord2,
+                    width: st.width,
+                    tan_le: st.tan_le,
+                    tan_te: st.tan_te,
+                    polar: [0.0; 6],
+                    spanwise: ZERO,
+                    trefftz_normal_y: 0.0,
+                    trefftz_normal_z: 0.0,
+                    reference_point: ZERO,
+                    incidence: st.ainc,
+                    incidence_edges: [st.ainc1, st.ainc2],
+                    off: false,
+                    viscous: false,
+                    edge_is_section: [false; 2],
+                    hinges: (0..n_controls).map(hinge).collect(),
+                });
+                for ((v, [slope_control, slope_vortex]), gains) in
+                    vs.iter().zip(sl).zip(&sc.deflection)
+                {
+                    let mut control_gain = gains.clone();
+                    control_gain.resize(n_controls, 0.0);
+                    mesh.vortices.push(VortexElement {
+                        left: v.rv1,
+                        right: v.rv2,
+                        center: v.rv,
+                        control_point: v.rc,
+                        source_point: v.rs,
+                        dx: v.dxv,
+                        strip_chord: v.chordv,
+                        slope_vortex: *slope_vortex,
+                        slope_control: *slope_control,
+                        normal_control: ZERO,
+                        normal_vortex: ZERO,
+                        control_gain,
+                        component,
+                        enforce_flow_tangency: avl.wake,
+                        sees_freestream: avl.albe,
+                        aft_nodes: [NO_NODE; 2],
+                    });
+                }
+            }
+            parts = Some(p);
+        }
+        Ok(mesh)
+    }
+}

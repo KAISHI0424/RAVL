@@ -1,0 +1,58 @@
+ICONX d05_alias_weight
+0.0
+0 0 0.0
+4.0 1.0 4.0
+0.25 0 0
+SURFACE
+Wing
+6 1.0 10 1.0
+YDUPLICATE
+0
+SECTION
+0 0 0 1 0
+DESIGN
+twist 1.0
+DESIGN
+twist 2.0
+DESIGN
+twist 3.0
+DESIGN
+twist 4.0
+DESIGN
+twist 5.0
+DESIGN
+twist 6.0
+DESIGN
+twist 7.0
+DESIGN
+twist 8.0
+DESIGN
+twist 9.0
+DESIGN
+twist 10.0
+DESIGN
+twist 11.0
+DESIGN
+twist 12.0
+DESIGN
+twist 13.0
+DESIGN
+twist 14.0
+DESIGN
+twist 15.0
+DESIGN
+twist 16.0
+DESIGN
+twist 17.0
+DESIGN
+twist 18.0
+DESIGN
+twist 19.0
+DESIGN
+twist 20.0
+DESIGN
+twist 21.0
+SECTION
+0 2 0 1 0
+DESIGN
+twist 3.0

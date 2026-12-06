@@ -1,6 +1,8 @@
 //! T221: the strips of every sample surface against AVL's own. Probe
 //! `strips_input` runs AVL 3.52's INPUT (which runs MAKESURF and SDUPL) on
-//! all 55 sample files and on 42 spanwise-spacing scenario files (`kcmax`,
+//! all 55 sample files, on the 15 `sym-images` files (T272: `YDUPLICATE`
+//! planes off y = 0, with symmetry planes) and on 42 spanwise-spacing
+//! scenario files (`kcmax`,
 //! `nspan-surface`, `nspan-sum`, `strips500`: 500-strip surfaces, the 500
 //! cap, Nspan 0 intervals, too-small and negative surface Nspanwise) and
 //! prints every strip's leading edges, chords, width, sweep slopes and
@@ -56,10 +58,24 @@ fn runs() -> (Vec<String>, Vec<FileRun>) {
     let mut tried = Vec::new();
     let mut out: Vec<FileRun> = Vec::new();
     let mut last_j = 0;
+    // After INPUT returns an error (ERROR = 1, AVL's "Read error" without a
+    // STOP: a body duplicated on its own plane), the probe still prints the
+    // arrays; that file counts as not loaded, so skip to the next TRY.
+    let mut skipping = false;
     for line in text.lines() {
         let f: Vec<&str> = line.split_whitespace().collect();
+        if skipping && f.first() != Some(&"TRY") {
+            continue;
+        }
         match f.first() {
-            Some(&"TRY") => tried.push(f[1].to_string()),
+            Some(&"TRY") => {
+                skipping = false;
+                tried.push(f[1].to_string());
+            }
+            Some(&"FILE") if f[2] == "1" => {
+                assert_eq!(tried.last().map(String::as_str), Some(f[1]), "{line}");
+                skipping = true;
+            }
             Some(&"FILE") => {
                 assert_eq!(f[2], "0", "{line}");
                 assert_eq!(tried.last().map(String::as_str), Some(f[1]), "{line}");
@@ -140,8 +156,9 @@ fn same(a: f64, b: f64, tol: f64) -> bool {
 #[test]
 fn every_sample_strip_matches_avl() {
     let (tried, runs) = runs();
-    assert_eq!((tried.len(), runs.len()), (97, 84));
-    // AVL stops on 13 scenario files; RAVL refuses exactly those.
+    assert_eq!((tried.len(), runs.len()), (112, 98));
+    // AVL stops on 13 scenario files and returns an error on 1; RAVL
+    // refuses exactly those.
     for t in &tried {
         let (label, name) = t.split_once('/').unwrap();
         let dir = dir_of(label);
@@ -220,8 +237,8 @@ fn every_sample_strip_matches_avl() {
     let all: usize = runs.iter().map(|r| r.strips.iter().flatten().count()).sum();
     assert_eq!(compared, (all - image_strips) * 18);
     assert_eq!(compared, printed * 18);
-    assert_eq!(surfaces, 150);
-    assert_eq!(images, 84);
+    assert_eq!(surfaces, 165);
+    assert_eq!(images, 95);
 }
 
 /// AVL's strip and vortex counts on the `strips500` files (its log,
@@ -385,7 +402,7 @@ fn every_image_strip_matches_avl() {
             })
         })
         .sum();
-    assert_eq!(images, 84);
+    assert_eq!(images, 95);
     assert_eq!(compared, printed * 18);
     // Image strips whose own strip has a swept trailing edge: their TANTE
     // really is dropped, not just zero already.

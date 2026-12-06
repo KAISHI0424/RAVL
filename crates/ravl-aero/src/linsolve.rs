@@ -63,10 +63,35 @@ impl std::error::Error for LuError {}
 pub struct Lu {
     lu: PartialPivLu<f64>,
     n: usize,
+    /// Estimate of the 1-norm condition number (see [`Lu::condition_estimate`]).
+    cond: f64,
+}
+
+/// The condition number above which [`Lu::warning`] warns.
+pub const CONDITION_WARNING: f64 = 1e12;
+
+/// RAVL's warning that a factored matrix is nearly singular (AVL solves such
+/// systems silently).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ConditionWarning {
+    /// The estimated 1-norm condition number.
+    pub condition: f64,
+}
+
+impl fmt::Display for ConditionWarning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "the influence matrix is nearly singular (condition number about {:.1e}); \
+             the solution may be inaccurate",
+            self.condition
+        )
+    }
 }
 
 impl Lu {
-    /// Factor the square matrix `a`.
+    /// Factor the square matrix `a` (and estimate its condition number, see
+    /// [`Lu::condition_estimate`]).
     // Replaces AVL 3.52 matrix-lapackdp.f: LUDCMP (and the original matrix.f one)
     pub fn new(a: MatRef<'_, f64>) -> Result<Self, LuError> {
         let (rows, cols) = (a.nrows(), a.ncols());
@@ -85,7 +110,16 @@ impl Lu {
         if let Some(column) = (0..rows).find(|&j| u[(j, j)] == 0.0) {
             return Err(LuError::Singular { column });
         }
-        Ok(Self { lu, n: rows })
+        let norm1 = (0..cols)
+            .map(|j| (0..rows).map(|i| a[(i, j)].abs()).sum::<f64>())
+            .fold(0.0, f64::max);
+        let mut out = Self {
+            lu,
+            n: rows,
+            cond: 0.0,
+        };
+        out.cond = norm1 * out.inverse_norm1_estimate();
+        Ok(out)
     }
 
     /// Factor the `n` x `n` matrix stored row by row in `rows`
@@ -138,6 +172,64 @@ impl Lu {
             }
         }
         Ok(())
+    }
+
+    /// An estimate of the 1-norm condition number `|A|_1 |A^-1|_1` (Hager's
+    /// method as in LAPACK's `DLACON`: a few solves with A and its transpose).
+    /// It is a lower bound, nearly always within a factor of 3. 0 for an
+    /// empty matrix.
+    pub fn condition_estimate(&self) -> f64 {
+        self.cond
+    }
+
+    /// A warning when [`Lu::condition_estimate`] exceeds
+    /// [`CONDITION_WARNING`] (1e12): solutions then lose most of their digits.
+    pub fn warning(&self) -> Option<ConditionWarning> {
+        (self.cond > CONDITION_WARNING).then_some(ConditionWarning {
+            condition: self.cond,
+        })
+    }
+
+    /// Hager's estimate of `|A^-1|_1`.
+    fn inverse_norm1_estimate(&self) -> f64 {
+        let n = self.n;
+        if n == 0 {
+            return 0.0;
+        }
+        let mut x = vec![1.0 / n as f64; n];
+        let mut est = 0.0;
+        for _ in 0..5 {
+            let mut y = x.clone();
+            self.lu
+                .solve_in_place(faer::MatMut::from_column_major_slice_mut(&mut y, n, 1));
+            est = y.iter().map(|v| v.abs()).sum::<f64>();
+            let mut z: Vec<f64> = y
+                .iter()
+                .map(|&v| if v >= 0.0 { 1.0 } else { -1.0 })
+                .collect();
+            self.lu
+                .solve_transpose_in_place(faer::MatMut::from_column_major_slice_mut(&mut z, n, 1));
+            let (j, zmax) = z.iter().enumerate().fold((0, -1.0), |(bj, bm), (j, v)| {
+                if v.abs() > bm { (j, v.abs()) } else { (bj, bm) }
+            });
+            let ztx: f64 = z.iter().zip(&x).map(|(a, b)| a * b).sum();
+            if zmax <= ztx {
+                break;
+            }
+            x = vec![0.0; n];
+            x[j] = 1.0;
+        }
+        // LAPACK's alternative estimate guards against unlucky cases.
+        let mut alt: Vec<f64> = (0..n)
+            .map(|i| {
+                let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
+                sign * (1.0 + i as f64 / (n as f64 - 1.0).max(1.0))
+            })
+            .collect();
+        self.lu
+            .solve_in_place(faer::MatMut::from_column_major_slice_mut(&mut alt, n, 1));
+        let alt_est = 2.0 * alt.iter().map(|v| v.abs()).sum::<f64>() / (3.0 * n as f64);
+        est.max(alt_est)
     }
 
     fn check_len(&self, got: usize) -> Result<(), LuError> {
@@ -244,6 +336,84 @@ mod tests {
         assert_eq!(lu.solve(&[]).unwrap(), Vec::<f64>::new());
     }
 
+    /// The exact 1-norm condition number, from the inverse built column by column.
+    fn true_condition(n: usize, a: &[f64]) -> f64 {
+        let lu = Lu::from_rows(n, a).unwrap();
+        let norm1 = |cols: &dyn Fn(usize) -> Vec<f64>| {
+            (0..n)
+                .map(|j| cols(j).iter().map(|v| v.abs()).sum::<f64>())
+                .fold(0.0, f64::max)
+        };
+        let a_norm = norm1(&|j| (0..n).map(|i| a[i * n + j]).collect());
+        let inv_norm = norm1(&|j| {
+            let mut e = vec![0.0; n];
+            e[j] = 1.0;
+            lu.solve(&e).unwrap()
+        });
+        a_norm * inv_norm
+    }
+
+    fn hilbert(n: usize) -> Vec<f64> {
+        (0..n * n)
+            .map(|k| 1.0 / ((k / n + k % n + 1) as f64))
+            .collect()
+    }
+
+    #[test]
+    fn condition_estimate_is_within_a_factor_3() {
+        // Hager's estimate is a lower bound; it must be within a factor 3 of
+        // the exact value, on Hilbert matrices and 50 random ones.
+        let check = |what: &str, n: usize, a: &[f64]| {
+            let est = Lu::from_rows(n, a).unwrap().condition_estimate();
+            let exact = true_condition(n, a);
+            assert!(
+                est <= exact * (1.0 + 1e-6) && est >= exact / 3.0,
+                "{what}: estimate {est:e}, exact {exact:e}"
+            );
+        };
+        for n in 1..=9 {
+            check(&format!("Hilbert {n}"), n, &hilbert(n));
+        }
+        let mut state = 271_828u64;
+        let mut rnd = || {
+            state = state * 48271 % 2_147_483_647;
+            2.0 * state as f64 / 2_147_483_647.0 - 1.0
+        };
+        for k in 0..50 {
+            let n = 2 + k % 19;
+            let mut a: Vec<f64> = (0..n * n).map(|_| rnd()).collect();
+            if k % 5 == 0 {
+                // Make one column tiny: badly conditioned on purpose.
+                for i in 0..n {
+                    a[i * n + k % n] *= 1e-8;
+                }
+            }
+            check(&format!("random {k} (n = {n})"), n, &a);
+        }
+    }
+
+    #[test]
+    fn condition_warning() {
+        let id = Lu::from_rows(3, &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]).unwrap();
+        assert_eq!(id.condition_estimate(), 1.0);
+        assert_eq!(id.warning(), None);
+        assert_eq!(Lu::from_rows(0, &[]).unwrap().condition_estimate(), 0.0);
+        // Hilbert 12 has a condition number near 1e16: RAVL warns.
+        let h = Lu::from_rows(12, &hilbert(12)).unwrap();
+        let w = h.warning().expect("Hilbert 12 should warn");
+        assert!(w.condition > 1e15, "{w:?}");
+        // Hilbert 6 (about 3e7) does not.
+        assert_eq!(Lu::from_rows(6, &hilbert(6)).unwrap().warning(), None);
+        assert_eq!(
+            ConditionWarning {
+                condition: 1.2345e13
+            }
+            .to_string(),
+            "the influence matrix is nearly singular (condition number about 1.2e13); \
+             the solution may be inaccurate"
+        );
+    }
+
     fn system() -> impl Strategy<Value = (usize, Vec<f64>, Vec<f64>)> {
         (1usize..=24).prop_flat_map(|n| {
             (
@@ -279,6 +449,19 @@ mod tests {
             let err: Vec<f64> = got.iter().zip(&x).map(|(g, e)| g - e).collect();
             prop_assert!(max_abs(&err) <= 1e-13 * max_abs(&x).max(1e-300),
                 "error {} for |x| {}", max_abs(&err), max_abs(&x));
+        }
+
+        /// AIC-like diagonally dominant matrices are well conditioned: the
+        /// estimate stays small and there is no warning.
+        #[test]
+        fn dominant_matrices_do_not_warn((n, a, _x) in system()) {
+            let a: Vec<f64> = a.iter().enumerate()
+                .map(|(k, v)| if k / n == k % n { v + (n as f64 + 1.0).copysign(*v) } else { *v })
+                .collect();
+            let lu = Lu::from_rows(n, &a).unwrap();
+            prop_assert!(lu.condition_estimate() >= 1.0 - 1e-12);
+            prop_assert!(lu.condition_estimate() < 100.0, "{}", lu.condition_estimate());
+            prop_assert_eq!(lu.warning(), None);
         }
 
         #[test]

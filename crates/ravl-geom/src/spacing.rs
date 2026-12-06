@@ -2,6 +2,7 @@
 
 /// AVL's `SPACER` uses this truncated value of pi (`DATA PI / 3.1415926535 /`).
 /// RAVL keeps it so that strip positions match AVL's to the last digit.
+#[allow(clippy::approx_constant)] // deliberately AVL's truncated value, not `PI`
 const SPACER_PI: f64 = 3.1415926535;
 
 /// Normalized spacing of `n` points from 0 to 1, as AVL's `SPACER`.

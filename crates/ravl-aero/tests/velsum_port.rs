@@ -168,13 +168,23 @@ fn velocities_at_a_flight_state_are_avls() {
         if d.nbody == 0 {
             exact_rows += check(case, &d, &a, None);
         } else {
-            rows += check(case, &d, &a, Some(1e-12));
+            // Body source/doublet velocities go through libm (sqrt, atan2)
+            // in AVL's own order; off Linux supra's VSRD differs by up to
+            // ~2.4e-12 of its peak (Kaishi approved 1e-11 off Linux,
+            // 2026-12-06).
+            let tol = if cfg!(target_os = "linux") {
+                1e-12
+            } else {
+                1e-11
+            };
+            rows += check(case, &d, &a, Some(tol));
         }
     }
     // Per sample: VEL on every vortex, VSRD on every vortex with bodies,
     // and the sampled rows of 6 units, every control and every design
     // variable. The first pass checks every sample; the second checks the
-    // samples without bodies bit for bit and bd, supra to 1e-12.
+    // samples without bodies bit for bit and bd, supra to 1e-12 (1e-11 off
+    // Linux).
     let per = |nvor: usize, body: bool, nc: usize, ng: usize| {
         nvor + if body { nvor } else { 0 } + solver_rows(nvor).len() * (6 + nc + ng)
     };

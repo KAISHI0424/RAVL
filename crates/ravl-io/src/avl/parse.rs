@@ -917,11 +917,14 @@ fn parse(
                         if points.len() >= crate::coords::AVL_MAX_POINTS {
                             warnings.push(Warning {
                                 line: line.number,
+                                // AVL's loop index I is one past the last point.
                                 message: format!(
                                     "AIRFOIL has {} points; AVL 3.52 stops on {} or more \
-                                     (Airfoil array overflow), RAVL reads them all",
+                                     (\"*** AINPUT: Airfoil array overflow.  Increase IBX \
+                                     to{:>12}\"), RAVL reads them all",
                                     points.len(),
-                                    crate::coords::AVL_MAX_POINTS
+                                    crate::coords::AVL_MAX_POINTS,
+                                    points.len() + 1
                                 ),
                             });
                         }

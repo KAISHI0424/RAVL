@@ -20,7 +20,7 @@ One folder per sample `runs/<case>.avl`:
 | `keys.txt` | The keystrokes sent to AVL |
 | `avl.log` | AVL's screen output |
 | `geom.txt` | AVL's geometry after `INPUT` and `ENCALC` (strips, vortices, normals, control gains, bodies) with 17 digits, written by `tools/gen_geom_dumps.sh` (driver `tools/geomdump/geomdump.f`); every sample has one |
-| `solver.txt` | AVL's normalwash AIC matrix as `SETUP` assembles it (before `LUDCMP`: every row's sum and diagonal, about 40 rows in full) and `GUCALC`'s unit-solution circulations for unit u, v, w, p, q, r and their control derivatives `GAM_U_D`, with 17 digits, written by `tools/gen_solver_dumps.sh` (driver `tools/solverdump/solverdump.f`); only `vanilla`, `plane`, `bd` and `b737` (format in `crates/ravl-testdata/src/solver.rs`) |
+| `solver.txt` | AVL's normalwash AIC matrix as `SETUP` assembles it (before `LUDCMP`: every row's sum and diagonal, about 40 rows in full) and `GUCALC`'s unit-solution circulations for unit u, v, w, p, q, r and their control derivatives `GAM_U_D`, and `GAMSUM`'s circulation and body strengths at one flight state, with 17 digits, written by `tools/gen_solver_dumps.sh` (driver `tools/solverdump/solverdump.f`); only `vanilla`, `plane`, `bd` and `b737` (format in `crates/ravl-testdata/src/solver.rs`) |
 
 Run cases come from `<case>.run`. Samples without a `.run` file use AVL's single default
 case (alpha = 0, all other variables zero). `STATUS.txt` lists the result for every sample.

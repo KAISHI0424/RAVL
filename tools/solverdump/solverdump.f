@@ -10,7 +10,11 @@
 !  - the unit-solution circulations GAM_U_0(i, 1..6) of GUCALC (unit
 !    freestream u, v, w and unit rotations p, q, r about XYZREF), after
 !    AVL's real SETUP (AIC, LAPACK LU, bodies' SRDSET and VSRD) and GUCALC,
-!    and GUCALC's control sensitivities GAM_U_D(i, 1..6, n) (T080).
+!    and GUCALC's control sensitivities GAM_U_D(i, 1..6, n) (T080);
+!  - GAMSUM at one flight state (T081): alpha 5 deg, beta -2 deg (VINF as
+!    aero.f VINFAB sets it), WROT = (0.12, -0.05, 0.03), DELCON(n) =
+!    0.5 n - 1, DELDES(n) = 0.25 n: GAM, GAM_U, GAM_D and the bodies' SRC,
+!    DBL.
 ! The flight state is the file's own: MACH = MACH0 (INPUT sets it),
 ! XYZREF = XYZREF0 (as a new run case starts, avl.f RUNINI), and the core
 ! radii VRCOREC 0, VRCOREW 2, SRCORE 1 (avl.f DEFINI) unless the file has
@@ -33,6 +37,11 @@
 !                        NVOR, with K = (NVOR+39)/40)
 !   GAM <i> <GAM_U_0(i,1..6)>   (every vortex)
 !   GAMD <n> <i> <GAM_U_D(i,1..6,n)>   (every control n, every vortex)
+!   STATE <ALFA> <BETA> <VINF(1:3)> <WROT(1:3)>   (radians)
+!   DELCON <n> <DELCON(n)>         (every control)
+!   GAMS <i> <GAM(i)> <GAM_U(i,1..6)>   (every vortex)
+!   GAMSD <n> <i> <GAM_D(i,n)>     (every control, every vortex)
+!   SRC <l> <SRC(l)> <DBL(1:3,l)>  (every body node slot, l = 1..NLNODE)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
       PROGRAM SOLVERDUMP
@@ -40,7 +49,7 @@
       INCLUDE 'AVL.INC'
       CHARACTER*256 FNAME
       LOGICAL ERROR, ROW
-      INTEGER I, J, K, N, NROWS, J1, JN, I1, IV, JV
+      INTEGER I, J, K, N, NROWS, J1, JN, I1, IV, JV, L
       REAL S, BETMD
 C
       IF(COMMAND_ARGUMENT_COUNT().NE.1) THEN
@@ -149,5 +158,40 @@ C     and GUCALC, as EXEC calls them for a new Mach number.
         WRITE(*,'(A,2(1X,I0),6ES25.16E3)') 'GAMD', N, I,
      &    (GAM_U_D(I,K,N), K = 1, 6)
        ENDDO
+      ENDDO
+C
+C---- GAMSUM at one flight state; VINF as aero.f VINFAB sets it
+      ALFA = 5.0*DTR
+      BETA = -2.0*DTR
+      VINF(1) =  COS(ALFA)*COS(BETA)
+      VINF(2) =          -SIN(BETA)
+      VINF(3) =  SIN(ALFA)*COS(BETA)
+      WROT(1) = 0.12
+      WROT(2) = -0.05
+      WROT(3) = 0.03
+      DO N = 1, NCONTROL
+       DELCON(N) = 0.5*FLOAT(N) - 1.0
+      ENDDO
+      DO N = 1, NDESIGN
+       DELDES(N) = 0.25*FLOAT(N)
+      ENDDO
+      CALL GAMSUM
+      WRITE(*,'(A,8ES25.16E3)') 'STATE', ALFA, BETA,
+     &  VINF(1), VINF(2), VINF(3), WROT(1), WROT(2), WROT(3)
+      DO N = 1, NCONTROL
+       WRITE(*,'(A,1X,I0,ES25.16E3)') 'DELCON', N, DELCON(N)
+      ENDDO
+      DO I = 1, NVOR
+       WRITE(*,'(A,1X,I0,7ES25.16E3)') 'GAMS', I, GAM(I),
+     &   (GAM_U(I,K), K = 1, 6)
+      ENDDO
+      DO N = 1, NCONTROL
+       DO I = 1, NVOR
+        WRITE(*,'(A,2(1X,I0),ES25.16E3)') 'GAMSD', N, I, GAM_D(I,N)
+       ENDDO
+      ENDDO
+      DO L = 1, NLNODE
+       WRITE(*,'(A,1X,I0,4ES25.16E3)') 'SRC', L, SRC(L),
+     &   DBL(1,L), DBL(2,L), DBL(3,L)
       ENDDO
       END

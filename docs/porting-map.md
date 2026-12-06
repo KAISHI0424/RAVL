@@ -182,7 +182,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `GDCALC` | subroutine | 261 | | todo |  |
 | `MUNGEA` | subroutine | 324 | | todo |  |
 | `MUNGEB` | subroutine | 350 | | todo |  |
-| `GAMSUM` | subroutine | 373 | | todo |  |
+| `GAMSUM` | subroutine | 373 | `ravl_aero::gamsum::gamsum` (`Circulation`, `Flow`), `ravl_aero::gamsum::body_strengths` | ported | GAM, GAM_U, GAM_D, GAM_G and the bodies' SRC, DBL, every sum in AVL's order: bit for bit on Linux from AVL's own unit solutions, and to 1e-10 from RAVL's, on vanilla, plane, bd and b737 at one flight state (T081) |
 | `VELSUM` | subroutine | 447 | | todo |  |
 
 ### `atpforc.f`: Trefftz-plane forces

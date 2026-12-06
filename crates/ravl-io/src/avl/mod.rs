@@ -9,6 +9,7 @@ mod bodies;
 mod header;
 mod model;
 mod parse;
+mod write;
 
 /// The shared reader warning, also available as [`crate::Warning`].
 pub use crate::Warning;
@@ -25,3 +26,4 @@ pub use parse::{
     makesurf_overflow_message, nlmax_overflow_message, parse_avl, parse_avl_bytes_in_checking,
     parse_avl_bytes_with, parse_avl_in, parse_avl_in_checking, parse_avl_reading, parse_header,
 };
+pub use write::{WriteError, write_header};

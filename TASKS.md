@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T173 AIRFOIL probe (S)
+1. T173 AIRFOIL probe, T176 NACA designator probe, T175 surface LRANGE flag, T174 CRLF line ends (S)
 2. T065 Geometry reference dump (M): unblocks all of Phase 2 through T066
 3. T139 and T144 body-kernel probe data (S), then T073 SRDVELC
 4. T141 porting-map test, T054 docs build in CI, T128 `cargo deny`, T053 coverage (S)
@@ -96,6 +96,9 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T171 | [auto] | S | Control and design variable counts for every sample: `control_names().len()` and `design_names().len()` equal the "N Control variables" and "N Design parameters" lines of each `reference/outputs/<case>/avl.log` | T170 | Every sample with a log matches; the test fails naming the case when a count differs | done (2026-12-06, `task/T171-variable-counts`; tests/variables.rs: counts match all 55 avl.log summaries (97 controls, 12 designs) and names match every ft-<n>.txt listing) |
 | T172 | [auto] | S | `AFILE` and `BFILE` file names exactly as AVL takes them (`ainput.f` lines 805–860 and 940–960: the text after the keyword or the next line, double quotes, `STRIP`, the 256-character `CNAME`), with unit tests for every branch | T160 | Exact names for quoted, unquoted, blank-containing, unclosed-quote and next-line forms, matching a reading of the Fortran line by line | done (2026-12-06, `task/T172-file-names`; avl::file_name exact (STRIP keeps tabs, empty names, first quote pair); probe file_name runs AVL's AFILE and BFILE blocks on 366 lines; proptests) |
 | T173 | [auto] | S | `AIRFOIL` inline coordinates exactly as AVL reads them (`ainput.f` from line 723): which lines it takes as coordinates and where it stops, checked by a probe that copies the block verbatim | T160, T051 | Probe on 100+ generated `AIRFOIL` blocks; points and the next keyword line match exactly | todo |
+| T174 | [auto] | S | Windows line ends (CRLF) in `.avl`, `.mass` and coordinate files: a probe shows what the gfortran-built AVL reads from CRLF lines (the `\r` stays in `LINE`); RAVL keeps treating CRLF as a line end and warns once per file where AVL would read the line differently | T160, T051 | Probe on CRLF copies of the RDLINE and file-name inputs; RAVL's lines equal AVL's with the `\r` removed, and the warning appears exactly for the files where they differ | todo |
+| T175 | [auto] | S | Surface `LRANGE` flag exactly as AVL sets it (`ainput.f` lines 321, 669, 753, 835, 937): false once any `NACA`, `AIRFOIL` or `AFILE` line of the surface has a partial x/c range, also when the `AFILE` name then has bad quotes, and when a `BFILE` with a partial range follows (AVL sets the flag of the last surface read) | T172 | A unit test for each of the five lines plus a `.avl` file mixing them, with the flag AVL would set for every surface | todo |
+| T176 | [auto] | S | `NACA` designator read exactly as AVL: `READ(LINE,*) IDES` reads the whole 256-character `LINE`, including text after an inline `!` (`2412!x` is a read error in AVL), with gfortran's integer rules (`2412.0`, `+2412`, `24,12`, overflow) | T160, T051 | Probe on 200+ generated designator lines; RAVL's number or error matches AVL's on every line | todo |
 
 ## Phase 2: Geometry and mesh
 

@@ -41,11 +41,19 @@ fn plural(n: usize, one: &str, many: &str) -> String {
 
 /// What `ravl check` must print for a file that loads.
 fn expected_report(name: &str, f: &AvlFile) -> String {
+    expected_report_read(name, f, false)
+}
+
+/// [`expected_report`] for a file read as Latin-1 when `latin1`.
+fn expected_report_read(name: &str, f: &AvlFile, latin1: bool) -> String {
     let mut out: String = f
         .warnings
         .iter()
         .map(|w| format!("{name}:{}: warning: {}\n", w.line, w.message))
         .collect();
+    if latin1 {
+        out += &format!("{name}: note: read as Latin-1: the file is not UTF-8\n");
+    }
     let (s, b) = counts(f);
     out += &format!(
         "{name}: loaded, {} and {} (images included), {}\n",
@@ -74,7 +82,7 @@ fn every_scenario_file() {
     let mut files = Vec::new();
     avl_files(&workspace_root().join("tests/data/avl-quirks"), &mut files);
     files.sort();
-    let (mut loaded, mut refused) = (0, 0);
+    let (mut loaded, mut refused, mut notes) = (0, 0, 0);
     for path in &files {
         let dir = path.parent().unwrap();
         let name = path.file_name().unwrap().to_str().unwrap();
@@ -83,7 +91,13 @@ fn every_scenario_file() {
         match ravl_geom::input::load_avl_bytes(&src, dir) {
             Ok(f) => {
                 assert_eq!(out.status.code(), Some(0), "{name}");
-                assert_eq!(text(&out.stdout), expected_report(name, &f), "{name}");
+                let latin1 = ravl_io::text::decode(&src).latin1;
+                notes += usize::from(latin1);
+                assert_eq!(
+                    text(&out.stdout),
+                    expected_report_read(name, &f, latin1),
+                    "{name}"
+                );
                 assert_eq!(text(&out.stderr), "", "{name}");
                 loaded += 1;
             }
@@ -102,6 +116,8 @@ fn every_scenario_file() {
     // All scenario files so far (T175, T177-T179, T186-T189, T194, T197, T211, T214, T217, T218, T219, T222, T223, T196, T202).
     assert_eq!(files.len(), 255);
     assert_eq!((loaded, refused), (149, 106));
+    // The 5 Latin-1 files of T196 (T228).
+    assert_eq!(notes, 5);
 }
 
 /// The first number on the AVL log line that ends with `label`, if AVL
@@ -436,4 +452,22 @@ fn shape_messages_print_like_this() {
         "s10_first_dup.avl:11:1: error: airfoil: first input point duplicated; AVL 3.52 prints \
          \"SEGSPL:  First input point duplicated\" and stops\n"
     );
+}
+
+/// T228: the Latin-1 note, exactly, on a Latin-1 scenario file.
+#[test]
+fn latin1_files_get_a_note() {
+    let dir = workspace_root().join("tests/data/avl-quirks/latin1");
+    let out = check(&dir, "l01_short.avl");
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        text(&out.stdout),
+        "l01_short.avl: note: read as Latin-1: the file is not UTF-8\n\
+         l01_short.avl: loaded, 1 surface and 1 body (images included), 0 warnings\n"
+    );
+    // A UTF-8 file with the same names: the non-ASCII warning, no note.
+    let out = check(&dir, "u01_utf8_short.avl");
+    let stdout = text(&out.stdout);
+    assert!(!stdout.contains("note:"), "{stdout}");
+    assert!(stdout.contains("warning: non-ASCII text"), "{stdout}");
 }

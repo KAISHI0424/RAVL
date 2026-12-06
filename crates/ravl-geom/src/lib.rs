@@ -2,6 +2,7 @@
 
 pub mod airfoil;
 pub mod interp;
+pub mod mesh;
 pub mod naca;
 pub mod spacing;
 pub mod spline;

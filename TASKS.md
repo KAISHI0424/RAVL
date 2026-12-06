@@ -73,7 +73,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T029 | [auto] | M | `.avl` writer and round-trip test (parse → write → parse gives the same model) | T023 | Round-trip passes for all samples | todo |
 | T030 | [auto] | M | Friendly error messages (with `miette`) pointing to the file, line and column, plus snapshot tests (`insta`) | T023 | Snapshots for 5 broken inputs | todo |
 | T055 | [auto] | S | One shared `Warning` type at the `ravl_io` crate root, used by the `.avl` and `.mass` readers (still re-exported from `avl`) | T026 | Unit tests; no public API removed | done (2026-12-06, `task/T055-warning`; `ravl_io::Warning`, re-exported as `ravl_io::avl::Warning`) |
-| T056 | [auto] | S | `.mass` writer and round trip (parse → write → parse gives the same units, g, rho and rows) | T026 | Round trip passes for all 10 sample `.mass` files | todo |
+| T056 | [auto] | S | `.mass` writer and round trip (parse → write → parse gives the same units, g, rho and rows) | T026 | Round trip passes for all 10 sample `.mass` files | done (2026-12-06, `task/T056-mass-writer`; `MassFile::write`, `write_mass_file`; all 10 samples and 1,000 random files round trip) |
 | T057 | [auto] | M | Run-case parameter and variable tables from `avl.f` (PARSET, PARNSET, VARINI, RUNINI): names, unit names and defaults as Rust enums | T027 | Names, units and defaults match `avl.f` for every parameter; unit tests | todo |
 | T058 | [auto] | S | Apply mass properties to run cases like AVL's MASPUT (mass, inertia, CG, g, rho) | T057 | Matches the values AVL writes to `plane.run` and `b737.run` | todo |
 | T059 | [auto] | S | `.run` writer (RUNSAV) and round trip | T028 | Round trip passes for every sample `.run` file | todo |

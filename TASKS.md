@@ -13,15 +13,14 @@ How to use this list:
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
 1. T196 Latin-1 text (S, checked against AVL), T202 shape warnings in `ravl check`
-2. T223 stop order (S)
-3. T216 body chain probe (S), T221 strips (MAKESURF part C), then T224
-4. T180, T181 `.run` reader (S; T181 also needs T057), then T182
-5. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
-6. T113 `ravl mass`, T195 body-shape warning, T193 `--json`, T132 completions (S)
-7. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
-8. T070 geometry JSON export, T037 SCALE/TRANSLATE/ANGLE (S), T159 condition-estimate benchmark (S)
-9. T057 run-case tables (M), T029 `.avl` writer (M), T030 error messages (M)
-10. CI tasks T054, T128, T053, T117 once CI runs again
+2. T216 body chain probe (S), T221 strips (MAKESURF part C), then T224
+3. T180, T181 `.run` reader (S; T181 also needs T057), then T182
+4. T183, T184, T185 geometry reference dump (S): unblocks Phase 2 through T066
+5. T113 `ravl mass`, T195 body-shape warning, T193 `--json`, T132 completions (S)
+6. T126 STL writer (S), then T129 watertight checker; T158 and T164 NACA shapes for STL (S)
+7. T070 geometry JSON export, T037 SCALE/TRANSLATE/ANGLE (S), T159 condition-estimate benchmark (S)
+8. T057 run-case tables (M), T029 `.avl` writer (M), T030 error messages (M)
+9. CI tasks T054, T128, T053, T117 once CI runs again
 
 **Waiting for CI (2026-12-06):** GitHub Actions stopped starting jobs (minutes or spending limit). The CI tasks T054, T128 and T053 wait until CI runs again; pull requests stay open, stacked, until then unless Kaishi decides otherwise.
 
@@ -137,7 +136,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T220 | [auto] | S | MAKESURF spanwise nodes, part A: the sections' y-z arc lengths (`YZLEN`) and, when the surface gives no `Nspanwise` (or 0), the strip edge and control-point fractions from each interval's own `Nspan`/`Sspace` (`YPT`, `YCP`, `IPTLOC`; amake.f lines 101–150) | T032 | A probe running AVL's own lines 101–150 on 40+ section layouts (straight, dihedral, kinked, zero-length intervals, Nspan 0 and 1, every Sspace sign) matches bit for bit on Linux, 1e-12 elsewhere | done (2026-12-06, `task/T220-span-nodes-a`; bit-identical to AVL's lines 101-150 on 54 layouts) |
 | T219 | [auto] | S | MAKESURF spanwise nodes, part B: with a surface-level `Nspanwise`, the `SPACER` nodes, each interior section's nearest node, the fudge that moves nodes onto the sections, and AVL's stop when two sections share a node ("*** Cannot adjust spanwise spacing at section N, on surface ...", "*** Insufficient number of spanwise vortices to work with"; any Nspanwise too small for the sections, a negative one included); `ravl check` refuses those files quoting AVL (amake.f lines 152–226) | T220 | A probe running AVL's own lines 152–226 on 40+ layouts matches bit for bit on Linux; scenario files (Nspanwise -3, 1, 2, 4 with 2, 3 and 5 sections) run through the reference AVL: RAVL refuses exactly the files AVL stops on | done (2026-12-06, `task/T219-span-nodes-b`; bit-identical on 76 layouts, same 24 stops; ravl check stops like AVL on 14 files) |
 | T222 | [auto] | S | Negative section `Nspan` with no surface `Nspanwise`: AVL's MAKESURF then writes before the start of its strip arrays (`NVS` goes down). Run scenario files through the reference AVL to see what it does (stops, loads, garbage), then make the parser refuse such a section with a clear error naming the line (`span_nodes_by_section` takes `usize`) | T220 | Scenario files (Nspan -1, -5 in the first, middle and last interval) run through AVL, results recorded; RAVL's error text and line exact; files AVL loads cleanly still load | done (2026-12-06, `task/T222-negative-section-nspan`; AVL loads with garbage strips; RAVL refuses the 3 such files on the section line) |
-| T223 | [auto] | S | Report AVL's build-time stops in AVL's order: AVL stops on a surface (T217–T219) while it reads the file, so a parse error on a later line must not hide it. Give the parser a hook called when a surface is closed (next `SURFACE`, `BODY`, `EOF`, end) and run `check_spanwise`'s test there from `ravl check` | T219 | Scenario files with a spanwise stop followed by a bad line: `ravl check` reports the stop, as AVL does; all existing scenario results unchanged | todo |
+| T223 | [auto] | S | Report AVL's build-time stops in AVL's order: AVL stops on a surface (T217–T219) while it reads the file, so a parse error on a later line must not hide it. Give the parser a hook called when a surface is closed (next `SURFACE`, `BODY`, `EOF`, end) and run `check_spanwise`'s test there from `ravl check` | T219 | Scenario files with a spanwise stop followed by a bad line: `ravl check` reports the stop, as AVL does; all existing scenario results unchanged | done (2026-12-06, `task/T223-stop-order`; parse_avl_in_checking hook; 5 stop-order files match AVL) |
 | T224 | [auto] | S | `ravl check` warns about AVL's empty-interval quirk (found in T220): with no surface `Nspanwise`, an interval with `Nspan 0` adds no strips and every later strip moves inward by the interval's length | T220, T221 | Scenario files with Nspan 0 in the first, middle and last interval run through AVL (FS strip positions recorded): the warning appears exactly where strips move, naming the interval's sections; none for sample files | todo |
 | T221 | [auto] | S | MAKESURF strips, part C: from the spanwise nodes to the strips (strip edges and control points in 3-D with SCALE/TRANSLATE, chords, incidences, strip widths; the strip part of amake.f lines 240–420, before the chordwise vortices of T039) | T219, T220, T037 | A probe of AVL's INPUT dumping every strip's `RLE1`, `RLE2`, `RLE`, `CHORD`, `WSTRIP`, `AINC` for every sample file matches to 1e-10 | todo |
 | T039 | [auto] | L | Chordwise vortex and control-point placement (MAKESURF, part 2), with `Nchordwise` capped at 50 and `Nspanwise` at 500 as AVL does (T214 warns) | T221, T066 | Matches AVL element output for `vanilla` | todo |

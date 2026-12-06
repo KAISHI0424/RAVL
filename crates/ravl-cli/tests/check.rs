@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
-use ravl_io::avl::{AvlFile, parse_avl_in};
+use ravl_io::avl::{AvlFile, parse_avl_in, parse_avl_in_checking};
 use ravl_testdata::{outputs_dir, sample_cases, sample_path, workspace_root};
 
 /// Run `ravl check <name>` in `dir`.
@@ -80,18 +80,10 @@ fn every_scenario_file() {
         let name = path.file_name().unwrap().to_str().unwrap();
         let src = String::from_utf8_lossy(&std::fs::read(path).unwrap()).into_owned();
         let out = check(dir, name);
-        match parse_avl_in(&src, dir) {
-            Ok(f) if ravl_geom::input::check_spanwise(&f).is_err() => {
-                let e = ravl_geom::input::check_spanwise(&f).unwrap_err();
-                assert_eq!(out.status.code(), Some(1), "{name}");
-                assert_eq!(text(&out.stdout), "", "{name}");
-                assert_eq!(
-                    text(&out.stderr),
-                    format!("{name}:{}:1: error: {e}\n", e.line),
-                    "{name}"
-                );
-                refused += 1;
-            }
+        let spanwise = |s: &ravl_io::avl::Surface| {
+            ravl_geom::input::check_surface_spanwise(s).map_err(Into::into)
+        };
+        match parse_avl_in_checking(&src, dir, spanwise) {
             Ok(f) => {
                 assert_eq!(out.status.code(), Some(0), "{name}");
                 assert_eq!(text(&out.stdout), expected_report(name, &f), "{name}");
@@ -110,9 +102,9 @@ fn every_scenario_file() {
             }
         }
     }
-    // All scenario files so far (T175, T177-T179, T186-T189, T194, T197, T211, T214, T217, T218, T219, T222).
-    assert_eq!(files.len(), 225);
-    assert_eq!((loaded, refused), (126, 99));
+    // All scenario files so far (T175, T177-T179, T186-T189, T194, T197, T211, T214, T217, T218, T219, T222, T223).
+    assert_eq!(files.len(), 230);
+    assert_eq!((loaded, refused), (126, 104));
 }
 
 /// The first number on the AVL log line that ends with `label`, if AVL
@@ -375,4 +367,40 @@ fn nspan_surface_scenarios_stop_like_avl() {
         }
     }
     assert_eq!((stops, loads), (6, 8));
+}
+
+/// T223: AVL stops on a surface while it reads the file, so the spanwise
+/// stop (T219) comes before an error on a later line. Every file in
+/// `stop-order/` was run through AVL 3.52 (`stop-order.txt`).
+#[test]
+fn stops_come_in_avls_order() {
+    let dir = workspace_root().join("tests/data/avl-quirks/stop-order");
+    let log = std::fs::read_to_string(dir.with_file_name("stop-order.txt")).unwrap();
+    let mut n = 0;
+    for line in log.lines().filter(|l| !l.starts_with('#')) {
+        let line = line.trim_end_matches('\r');
+        let (name, rest) = line.split_once(' ').unwrap();
+        let file = format!("{name}.avl");
+        let out = check(&dir, &file);
+        assert_eq!(out.status.code(), Some(1), "{name}");
+        assert_eq!(text(&out.stdout), "", "{name}");
+        let err = text(&out.stderr);
+        if rest == "stops spanwise" {
+            assert_eq!(
+                err,
+                format!(
+                    "{file}:8:1: error: surface 'Wing': Nspanwise 1 is too few for its sections; \
+                     AVL 3.52 prints \"*** Cannot adjust spanwise spacing at section  2, on \
+                     surface Wing *** Insufficient number of spanwise vortices to work with\" and \
+                     stops\n"
+                ),
+                "{name}"
+            );
+        } else {
+            let at: usize = rest.strip_prefix("read-error ").unwrap().parse().unwrap();
+            assert!(err.starts_with(&format!("{file}:{at}:")), "{name}: {err}");
+        }
+        n += 1;
+    }
+    assert_eq!(n, 5);
 }

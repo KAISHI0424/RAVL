@@ -1,0 +1,10 @@
+//! The `.avl` configuration file: data model and parser.
+//!
+//! The model stores values as written in the file (angles in degrees, raw
+//! symmetry flags), so a file can be written back unchanged. AVL's own
+//! adjustments (for example, a zero reference area meaning 1) are available as
+//! methods.
+
+mod header;
+
+pub use header::{Header, Symmetry, VortexCore};

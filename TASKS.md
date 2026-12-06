@@ -276,7 +276,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 
 | ID | Tag | Size | Task | Deps | Check | Status |
 |---|---|---|---|---|---|---|
-| T122 | [auto] | S | `docs/theory/` folder with a page template and the first page: input files and units | – | Page renders; links checked | todo |
+| T122 | [auto] | S | `docs/theory/` folder with a page template and the first page: input files and units | – | Page renders; links checked | done (2026-12-06, `task/T122-theory-pages`) |
 | T123 | [auto] | S | Elliptic-wing test geometry generator (elliptic chord, any aspect ratio) for analytic checks | T029 | Generated files parse; area and span exact | todo |
 | T130 | [auto] | S | Theory page: the horseshoe vortex and the Biot-Savart law as AVL uses them (VORVELC, finite core, Prandtl-Glauert), with references | T122 | Page builds; every formula names its Fortran routine and line | todo |
 | T133 | [auto] | S | Theory page: the CD(CL) drag polar of `cdcl.f` with a plot of every sample polar | T122, T127 | Page builds; plotted points come from the ported function | todo |

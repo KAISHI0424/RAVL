@@ -28,8 +28,8 @@ pub use mrf::{Eigenvalue, MrfFile, parse_eig, parse_mrf};
 pub use probes::{parse_probe, probe_rows, probe_text, probes_dir};
 pub use solver::{
     DerivRow, FarFieldRow, FlightState, ForceRow, SOLVER_CASES, SolverDump, SpanRow,
-    SurfaceLocalRow, TotalRow, TraceRow, TraceVelRow, VelRow, parse_solver, reference_solver,
-    solver_rows,
+    SurfaceLocalRow, TotalRow, TraceRow, TraceVelRow, VISCOUS_CASES, VelRow, parse_solver,
+    reference_solver, solver_rows,
 };
 
 /// AVL version the reference data comes from.

@@ -37,10 +37,10 @@ pub use linsolve::{CONDITION_WARNING, ConditionWarning, Lu, LuError};
 pub use mach::{MachError, prandtl_glauert};
 pub use sfforc::{
     Derivs, Loads, LoadsDeriv, References, StabilityForce, StripDeriv, StripForce, StripLocal,
-    SurfaceLocal, VortexForce, VortexState, derivs_totals, stability_force, strip_derivs,
-    strip_force, strip_forces, strip_local, strips_derivs, strips_local, surface_derivs,
-    surface_loads, surface_local, surface_totals, surfaces_derivs, surfaces_loads, surfaces_local,
-    vortex_force, vortex_forces,
+    StripViscous, SurfaceLocal, VortexForce, VortexState, add_viscous, derivs_totals,
+    stability_force, strip_derivs, strip_force, strip_forces, strip_local, strip_viscous,
+    strips_derivs, strips_local, strips_viscous, surface_derivs, surface_loads, surface_local,
+    surface_totals, surfaces_derivs, surfaces_loads, surfaces_local, vortex_force, vortex_forces,
 };
 pub use tpforc::{
     FarField, FarFieldValues, PgMatrix, StripCirculation, TraceStrip, TraceVelocity, far_field,

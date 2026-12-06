@@ -70,6 +70,11 @@ use crate::geom::Fields;
 /// (`testdes`, `supra`).
 pub const SOLVER_CASES: [&str; 6] = ["vanilla", "plane", "bd", "b737", "testdes", "supra"];
 
+/// The samples with viscous drag (`CDCL` polars) that also have a solver
+/// dump (T085). They are not in [`SOLVER_CASES`], whose counts many tests
+/// pin.
+pub const VISCOUS_CASES: [&str; 2] = ["testcdcl-section", "testcdcl_surface"];
+
 /// The flight state of a solver dump's GAMSUM rows.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FlightState {

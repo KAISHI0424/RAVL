@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. Trefftz T328, T329 (then AERO totals T088); SFFORC T356; T342, T343 solver property tests and T311, T312 mesh checks (2nd porting thread); T302, T303 dump follow-ups (S)
+1. AERO totals T088 (CDVSURF, IYSYM doubling, CDREF; then the FT totals); SFFORC T356, hinge moments T099; T342, T343 solver property tests and T311, T312 mesh checks (2nd porting thread); T302, T303 dump follow-ups (S)
 2. T293, T294 apparent mass (S); T297 derived unit names after a split (S); T296 `ravl mass --json` (S)
 3. T256 `.run` run-case limit (S, after T182); T266 stale controls waits on forces (T331)
 4. T180 `.run` line classes (S), then T057 run-case tables (M), T181, T182
@@ -306,7 +306,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T321 | [auto] | S | SFFORC part 4: surface sums `CFSURF`, `CMSURF`, `CLSURF`, `CDSURF`, `CYSURF` over each surface's strips, and the `LFLOAD` exclusion from totals | T320 | Every surface of the six samples equals the `FSURF` rows to 1e-10; a `NOLOAD` surface stays out of the totals | done (2026-12-06, `task/T321-surface-sums`; FSURF to 1e-10 from the pipeline, bit for bit from AVL's FSTRIP; NOLOAD totals) |
 | T322 | [auto] | S | SFFORC part 5: spanwise loading (`CNC`, `CLA`, `CLT`, normalized `c cl / cref`) and strip `cm` about its quarter chord, as the FS print uses | T321 | Equals a dump extension on every strip of vanilla and plane to 1e-10 | done (2026-12-06, `task/T322-spanloading`; FSPAN dump rows; 1e-10 from the pipeline, bit for bit from AVL's GAM/WV (CA, CN 1e-15 off Linux)) |
 | T323 | [auto] | S | SFFORC part 6: force sensitivities per unit, control and design variable (`CF_U`, `CF_D`, `CF_G` and moments) summed per strip and surface | T321 | Every strip and surface of the six samples equals a dump extension to 1e-10 | done (2026-12-06, `task/T323-sensitivity-sums`; FSTRU..FSURG dump rows; 1e-10 from the pipeline, surface sums bit for bit from AVL's strip rows) |
-| T085 | [auto] | S | Profile drag per strip from CD(CL) polars (`cdcl.f`) | T320, T020, T127 | Matches AVL for `testcdcl-section` and `testcdcl_surface` | todo |
+| T085 | [auto] | S | Profile drag per strip from CD(CL) polars (`cdcl.f`) | T320, T020, T127 | Matches AVL for `testcdcl-section` and `testcdcl_surface` | done (2026-12-06, `task/T085-viscous-strips`; solver dumps of both CDCL samples; strips bit for bit on Linux; FT CDvis) |
 | T127 | [auto] | S | Port `cdcl.f` CDCL (the 4-piece CD(CL) polar and its slope dCD/dCL) | T051 | Bit-identical to a Fortran probe on 200+ CL values over the polars of every sample with `CDCL`, including CL exactly at the 3 break points, beyond both stall points, and degenerate polars (equal CL values, zero drag) | done (2026-12-06, `task/T127-cdcl`; `ravl_aero::cdcl`; bit-identical on 432 probe rows; AVL's stall-join slope jump noted) |
 | T086 | [auto] | M | Body forces (BDFORC) | T192, T082 | Matches AVL's FB output for `bd` | split (into T324–T326) |
 | T324 | [auto] | S | Solver dump, body forces: rows for BDFORC's per-body force and moment (`CFBDY`, `CMBDY`) at the flight state, with unit sensitivities | T082 | bd and supra dumps regenerated; parser exact errors | done (2026-12-06, `task/T324-body-dump`; FBODY, DCPB, FTOT, FTOTU/D/G, BTOTU dump rows; parser exact errors) |

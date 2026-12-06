@@ -997,3 +997,251 @@ pub fn surfaces_local(mesh: &Mesh, forces: &[StripForce], flow: &Flow) -> Vec<Su
         })
         .collect()
 }
+
+/// SFFORC's lift direction `ULIFT` of a strip (unit `VINF x SPN`, or z
+/// when that vanishes) and its sensitivities `ULIFT_U` to the six unit
+/// components (zero for the rotations).
+fn lift_direction(strip: &ravl_geom::mesh::Strip, vinf: Vec3) -> (Vec3, [Vec3; UNITS]) {
+    let (ensy, ensz) = (strip.trefftz_normal_y, strip.trefftz_normal_z);
+    let spn = [0.0, ensz, -ensy];
+    let udrag = [vinf.x, vinf.y, vinf.z];
+    let first = cross(vinf, Vec3::new(spn[0], spn[1], spn[2]));
+    let ulmag = (first.x * first.x + first.y * first.y + first.z * first.z).sqrt();
+    if ulmag == 0.0 {
+        return (Vec3::new(0.0, 0.0, 1.0), [Vec3::ZERO; UNITS]);
+    }
+    // ICRS = (2, 3, 1), JCRS = (3, 1, 2), 0-based here.
+    const IC: [usize; 3] = [1, 2, 0];
+    const JC: [usize; 3] = [2, 0, 1];
+    let udrag_u = |k: usize, n: usize| if k == n { 1.0 } else { 0.0 };
+    let mut ul = [0.0f64; 3];
+    let mut ul_u = [[0.0f64; UNITS]; 3];
+    for k in 0..3 {
+        let (ic, jc) = (IC[k], JC[k]);
+        ul[k] = udrag[ic] * spn[jc] - udrag[jc] * spn[ic];
+        for (n, x) in ul_u[k].iter_mut().enumerate() {
+            *x = udrag_u(ic, n) * spn[jc] - udrag_u(jc, n) * spn[ic];
+        }
+    }
+    let ulmag = (ul[0] * ul[0] + ul[1] * ul[1] + ul[2] * ul[2]).sqrt();
+    let ulmag_u: [f64; UNITS] = std::array::from_fn(|n| {
+        (ul[0] * ul_u[0][n] + ul[1] * ul_u[1][n] + ul[2] * ul_u[2][n]) / ulmag
+    });
+    for k in 0..3 {
+        ul[k] /= ulmag;
+        for (x, mu) in ul_u[k].iter_mut().zip(ulmag_u) {
+            *x = (*x - ul[k] * mu) / ulmag;
+        }
+    }
+    (
+        Vec3::new(ul[0], ul[1], ul[2]),
+        std::array::from_fn(|n| Vec3::new(ul_u[0][n], ul_u[1][n], ul_u[2][n])),
+    )
+}
+
+/// SFFORC's viscous drag on one strip (T085), from its `CDCL` polar.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StripViscous {
+    /// `CLV`: the strip's inviscid lift coefficient along `ULIFT`.
+    pub clv: f64,
+    /// `CDV`: the polar's drag at `CLV`.
+    pub cdv: f64,
+    /// `CDV_CLV`: the polar's slope there.
+    pub cdv_clv: f64,
+    /// `DCVFX`, `DCVFY`, `DCVFZ`: the viscous force per unit strip area,
+    /// body axes, along the onset velocity at the quarter chord.
+    pub dcvf: Vec3,
+    /// `CDV_LSTRP`: that force along `VINF` (wind-axis viscous drag).
+    pub cdv_lstrp: f64,
+    /// `DCVF*_U`, `_D`, `_G`.
+    pub dcvf_d: Derivs<Vec3>,
+}
+
+/// SFFORC's viscous drag of a strip with a `CDCL` polar: the polar's drag
+/// at the strip's inviscid lift `CLV` (from `force`, `derivs`, before any
+/// viscous term), as a force along the onset velocity at the quarter
+/// chord (freestream plus rotation about `xyzref`).
+///
+/// AVL quirk: the control and design sensitivities of `CLV` use AVL's
+/// `ULIFT_D` and `ULIFT_G`, which SFFORC never sets; RAVL takes them as
+/// zero (static storage), the value a lift direction independent of the
+/// deflections has.
+///
+/// # Errors
+/// If the strip's polar is out of order ([`crate::cdcl`]).
+// Ported from AVL 3.52 aero.f: SFFORC (viscous drag, IF(LVISC.AND.LVISCSTRP(J)))
+pub fn strip_viscous(
+    strip: &ravl_geom::mesh::Strip,
+    force: &StripForce,
+    derivs: &Derivs<StripDeriv>,
+    flow: &Flow,
+    xyzref: [f64; 3],
+) -> Result<StripViscous, crate::cdcl::PolarOrderError> {
+    let cr = strip.chord;
+    let rc4 = Vec3::new(strip.le.x + 0.25 * cr, strip.le.y, strip.le.z);
+    let rrot = Vec3::new(rc4.x - xyzref[0], rc4.y - xyzref[1], rc4.z - xyzref[2]);
+    let vrot = cross(rrot, flow.wrot);
+    let veff = add(flow.vinf, vrot);
+    let veffmag = (veff.x * veff.x + veff.y * veff.y + veff.z * veff.z).sqrt();
+    let veff_u: [Vec3; UNITS] = std::array::from_fn(|n| match n {
+        0 => Vec3::new(1.0, 0.0, 0.0),
+        1 => Vec3::new(0.0, 1.0, 0.0),
+        2 => Vec3::new(0.0, 0.0, 1.0),
+        3 => cross(rrot, Vec3::new(1.0, 0.0, 0.0)),
+        4 => cross(rrot, Vec3::new(0.0, 1.0, 0.0)),
+        _ => cross(rrot, Vec3::new(0.0, 0.0, 1.0)),
+    });
+    let veffmag_u: [f64; UNITS] = std::array::from_fn(|n| {
+        (veff.x * veff_u[n].x + veff.y * veff_u[n].y + veff.z * veff_u[n].z) / veffmag
+    });
+    let (ul, ul_u) = lift_direction(strip, flow.vinf);
+    let cf = force.cf;
+    let clv = ul.x * cf.x + ul.y * cf.y + ul.z * cf.z;
+    let clv_u: [f64; UNITS] = std::array::from_fn(|n| {
+        let c = derivs.u[n].cf;
+        ul.x * c.x
+            + ul_u[n].x * cf.x
+            + ul.y * c.y
+            + ul_u[n].y * cf.y
+            + ul.z * c.z
+            + ul_u[n].z * cf.z
+    });
+    // ULIFT_D and ULIFT_G: never set in AVL, zero here.
+    let clv_q =
+        |c: Vec3| ul.x * c.x + 0.0 * cf.x + ul.y * c.y + 0.0 * cf.y + ul.z * c.z + 0.0 * cf.z;
+    let (cdv, cdv_clv) = crate::cdcl::cdcl(&strip.polar, clv)?;
+    let dcvf = Vec3::new(
+        veff.x * veffmag * cdv,
+        veff.y * veffmag * cdv,
+        veff.z * veffmag * cdv,
+    );
+    let u = flow.vinf;
+    let cdv_lstrp = u.x * dcvf.x + u.y * dcvf.y + u.z * dcvf.z;
+    let dcvf_u: [Vec3; UNITS] = std::array::from_fn(|n| {
+        let (vu, mu, cu) = (veff_u[n], veffmag_u[n], clv_u[n]);
+        Vec3::new(
+            (vu.x * veffmag + veff.x * mu) * cdv + veff.x * veffmag * cdv_clv * cu,
+            (vu.y * veffmag + veff.y * mu) * cdv + veff.y * veffmag * cdv_clv * cu,
+            (vu.z * veffmag + veff.z * mu) * cdv + veff.z * veffmag * cdv_clv * cu,
+        )
+    });
+    let q = |d: &StripDeriv| {
+        let c = clv_q(d.cf);
+        Vec3::new(
+            veff.x * veffmag * cdv_clv * c,
+            veff.y * veffmag * cdv_clv * c,
+            veff.z * veffmag * cdv_clv * c,
+        )
+    };
+    Ok(StripViscous {
+        clv,
+        cdv,
+        cdv_clv,
+        dcvf,
+        cdv_lstrp,
+        dcvf_d: Derivs {
+            u: dcvf_u,
+            d: derivs.d.iter().map(q).collect(),
+            g: derivs.g.iter().map(q).collect(),
+        },
+    })
+}
+
+/// A strip's force and sensitivities with its viscous drag `v` added, as
+/// SFFORC continues: the force (`CFSTRP`) and its moment about `xyzref`
+/// (`CMSTRP`) include it, the quarter-chord moment does not, and the
+/// spanloading `CNC` takes only its sensitivities (`CNC_U`, `_D`, `_G`),
+/// not its value.
+// Ported from AVL 3.52 aero.f: SFFORC (viscous terms added to CFX, CNC_U; CMSTRP)
+#[must_use]
+pub fn add_viscous(
+    strip: &ravl_geom::mesh::Strip,
+    force: &StripForce,
+    derivs: &Derivs<StripDeriv>,
+    v: &StripViscous,
+    xyzref: [f64; 3],
+    alpha: f64,
+) -> (StripForce, Derivs<StripDeriv>) {
+    let cr = strip.chord;
+    let rc4 = Vec3::new(strip.le.x + 0.25 * cr, strip.le.y, strip.le.z);
+    let r = Vec3::new(rc4.x - xyzref[0], rc4.y - xyzref[1], rc4.z - xyzref[2]);
+    let (ensy, ensz) = (strip.trefftz_normal_y, strip.trefftz_normal_z);
+    let moment = |cm_c4: Vec3, cf: Vec3| {
+        Vec3::new(
+            cm_c4.x + (cf.z * r.y - cf.y * r.z) / cr,
+            cm_c4.y + (cf.x * r.z - cf.z * r.x) / cr,
+            cm_c4.z + (cf.y * r.x - cf.x * r.y) / cr,
+        )
+    };
+    let cf = add(force.cf, v.dcvf);
+    let f = StripForce {
+        cf,
+        cm_c4: force.cm_c4,
+        cm: moment(force.cm_c4, cf),
+        cnc: force.cnc,
+    };
+    let (sina, cosa) = (alpha.sin(), alpha.cos());
+    let step = |d: &StripDeriv, dv: &Vec3| {
+        let cf = add(d.cf, *dv);
+        StripDeriv {
+            cf,
+            cm_c4: d.cm_c4,
+            cm: moment(d.cm_c4, cf),
+            cnc: d.cnc + cr * (ensy * dv.y + ensz * dv.z),
+            cl: -cf.x * sina + cf.z * cosa,
+            cd: cf.x * cosa + cf.z * sina,
+            cy: cf.y,
+        }
+    };
+    let d = Derivs {
+        u: std::array::from_fn(|n| step(&derivs.u[n], &v.dcvf_d.u[n])),
+        d: derivs
+            .d
+            .iter()
+            .zip(&v.dcvf_d.d)
+            .map(|(a, b)| step(a, b))
+            .collect(),
+        g: derivs
+            .g
+            .iter()
+            .zip(&v.dcvf_d.g)
+            .map(|(a, b)| step(a, b))
+            .collect(),
+    };
+    (f, d)
+}
+
+/// [`strip_viscous`] and [`add_viscous`] on every strip of `mesh` with a
+/// polar (`LVISCSTRP`), when `lvisc` (AVL's `LVISC`, on whenever the file
+/// has a `CDCL`) is set: `forces` and `derivs` are updated in place, and
+/// each strip's `CDV_LSTRP` returned (0 without viscous drag).
+///
+/// # Errors
+/// If a strip's polar is out of order.
+///
+/// # Panics
+/// If `forces` or `derivs` does not hold one entry per strip.
+pub fn strips_viscous(
+    mesh: &Mesh,
+    forces: &mut [StripForce],
+    derivs: &mut [Derivs<StripDeriv>],
+    flow: &Flow,
+    xyzref: [f64; 3],
+    alpha: f64,
+    lvisc: bool,
+) -> Result<Vec<f64>, crate::cdcl::PolarOrderError> {
+    assert_eq!(forces.len(), mesh.strips.len(), "one force per strip");
+    assert_eq!(derivs.len(), mesh.strips.len(), "one entry per strip");
+    let mut cdv = vec![0.0; mesh.strips.len()];
+    for (j, s) in mesh.strips.iter().enumerate() {
+        if !(lvisc && s.viscous) {
+            continue;
+        }
+        let v = strip_viscous(s, &forces[j], &derivs[j], flow, xyzref)?;
+        let (f, d) = add_viscous(s, &forces[j], &derivs[j], &v, xyzref, alpha);
+        forces[j] = f;
+        derivs[j] = d;
+        cdv[j] = v.cdv_lstrp;
+    }
+    Ok(cdv)
+}

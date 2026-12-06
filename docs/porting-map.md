@@ -26,7 +26,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `SRDSET` | subroutine | 371 | | todo |  |
 | `CROSS` | subroutine | 492 | `ravl_geom::Vec3::cross` (glam) | replace | bit-identical to the Fortran (probe `cross_dot`) |
 | `DOT` | function | 501 | `ravl_geom::Vec3::dot` (glam) | replace | bit-identical to the Fortran (probe `cross_dot`) |
-| `VORVELC` | subroutine | 508 | | todo |  |
+| `VORVELC` | subroutine | 508 | `ravl_aero::vortex::vorvelc` | ported | Bit-identical to the probe; keeps AVL's `PI4INV = 0.079577472` |
 | `SRDVELC` | subroutine | 613 | | todo |  |
 
 ### `ainput.f`: Reading .avl input files

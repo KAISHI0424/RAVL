@@ -1,0 +1,11 @@
+
+ Mass        =    3.450      Munit
+ Mass        =    3.450      kg
+
+ Ref. x,y,z  =    0.000       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.6449       0.000      0.3986E-01  Lunit
+ C.G. x,y,z  =   0.6449       0.000      0.3986E-01  mètre
+
+ Ixx -Ixy -Ixz   |   0.2241      -0.000      0.6493E-01  |
+      Iyy -Iyz = |               0.7697      -0.000      |  kg-mètre^2
+           Izz   |                           0.9435      |

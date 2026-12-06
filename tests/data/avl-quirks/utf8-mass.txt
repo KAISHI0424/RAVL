@@ -1,0 +1,12 @@
+# T287. UTF-8 .mass files whose byte limits (256-byte LINE, 128-byte rows, bytes 2-80 of * and + lines, 32-byte unit names) cut differently from character counts. Each ran as: printf "LOAD ../latin1-mass/c02_ascii.avl\nMASS <m>.mass\nQUIT\n" | avl (reference AVL 3.52). <m>.summary holds the lines AVL printed between "Mass distribution read ..." and the first "- - - -" line, as bytes (it prints unit names byte for byte, partial UTF-8 bytes included). Below: the lines AVL reported as "Bad data line" for each file.
+v01_unit_bytes: bad lines -
+v02_unit_split: bad lines -
+v03_unit_exact: bad lines -
+v04_equals_past_256: bad lines -
+v05_number_cut: bad lines -
+v06_unit_split_256: bad lines -
+v07_row_split: bad lines 4
+v08_factor_split: bad lines 2
+v09_unit_split_wide: bad lines -
+v10_unit_split_blanks: bad lines -
+v11_number_split_256: bad lines 2

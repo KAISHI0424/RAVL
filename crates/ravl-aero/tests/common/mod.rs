@@ -262,3 +262,27 @@ pub fn compare_mrf(what: &str, mine: &str, avl: &str, tol: f64) -> f64 {
     }
     worst
 }
+
+/// Asserts a listing check's `(lines, lines equal byte for byte)` count.
+///
+/// The number of lines is pinned on every system. How many of them RAVL's
+/// own text prints byte for byte like AVL's (the same rounded last digit,
+/// the same sign of a printed zero) depends on the math library, and AVL's
+/// reference outputs were made with glibc, so that count is pinned only
+/// there (`ravl_testdata::GLIBC_MATH`, Kaishi's exact-match rule of
+/// 2026-12-07); elsewhere it is printed. Every line that differs is still
+/// checked by the caller on every system.
+pub fn assert_lines_covered(what: &str, got: (usize, usize), want: (usize, usize)) {
+    assert_eq!(got.0, want.0, "{what}: lines");
+    assert_glibc_count(what, got.1, want.1);
+}
+
+/// Asserts a count that depends on how the math library rounds (lines or
+/// fields equal to AVL's byte for byte) with glibc only; prints it elsewhere.
+pub fn assert_glibc_count(what: &str, got: usize, want: usize) {
+    if ravl_testdata::GLIBC_MATH {
+        assert_eq!(got, want, "{what}");
+    } else {
+        eprintln!("{what}: {got} (glibc: {want})");
+    }
+}

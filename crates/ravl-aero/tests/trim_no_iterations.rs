@@ -24,9 +24,9 @@ fn no_iterations_solve_the_state_as_it_is() {
             let d = vec![0.0; mesh.n_designs];
             let axes = AxisOptions::default();
             let (mut cases, mut skipped) = (0, 0);
-            for ir in 0..reference.forces.len() {
+            for (ir, forces) in reference.forces.iter().enumerate() {
                 let what = format!("{name} case {}", ir + 1);
-                let p = printed_point(&case, &reference.forces[ir], ir, &what);
+                let p = printed_point(&case, forces, ir, &what);
                 let mut run =
                     case_constraints(&case.run, &case.avl.header, mesh.n_controls, ir).unwrap();
                 let body_ref = session_body_reference(&case.run, &case.avl.header, ir).unwrap();

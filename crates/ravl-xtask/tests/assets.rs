@@ -1,0 +1,202 @@
+//! T132: shell completions and man pages of `ravl`. Every completion script
+//! is for the `ravl` command and offers every subcommand and every long
+//! option; the man pages match the snapshots in `tests/data/man`
+//! (refresh with `cargo run -p ravl-xtask -- man crates/ravl-xtask/tests/data/man`
+//! after changing the command line, and review the diff).
+
+use std::path::PathBuf;
+use std::process::Command;
+
+use clap_complete::Shell;
+use ravl_xtask::{SHELLS, command, completion, completion_file_name, man_pages, write_assets};
+
+/// (subcommand, its long options) for every subcommand users run.
+fn subcommands() -> Vec<(String, Vec<String>)> {
+    command()
+        .get_subcommands()
+        .map(|s| {
+            let longs = s
+                .get_arguments()
+                .filter_map(|a| a.get_long().map(str::to_string))
+                .collect();
+            (s.get_name().to_string(), longs)
+        })
+        .collect()
+}
+
+#[test]
+fn the_command_line_is_the_programs() {
+    // The generator documents what `ravl` parses: check and mass, with
+    // check's four flags and mass's --avl and --json.
+    assert_eq!(
+        subcommands(),
+        [
+            (
+                "check".to_string(),
+                vec![
+                    "json".into(),
+                    "controls".into(),
+                    "limits".into(),
+                    "names".into()
+                ]
+            ),
+            ("mass".to_string(), vec!["avl".into(), "json".into()]),
+        ]
+    );
+}
+
+#[test]
+fn every_completion_offers_every_subcommand_and_option() {
+    let subs = subcommands();
+    for shell in SHELLS {
+        let text = String::from_utf8(completion(shell)).unwrap();
+        assert!(text.len() > 1000, "{shell}: {} bytes", text.len());
+        let marker = match shell {
+            Shell::Bash => "complete -F _ravl -o nosort -o bashdefault -o default ravl",
+            Shell::Zsh => "#compdef ravl",
+            Shell::Fish => "complete -c ravl ",
+            Shell::PowerShell => "Register-ArgumentCompleter -Native -CommandName 'ravl'",
+            _ => unreachable!(),
+        };
+        assert!(text.contains(marker), "{shell}: no {marker:?}");
+        for (name, longs) in &subs {
+            assert!(
+                text.contains(name.as_str()),
+                "{shell}: no subcommand {name}"
+            );
+            for long in longs {
+                let option = match shell {
+                    Shell::Fish => format!("-l {long}"),
+                    _ => format!("--{long}"),
+                };
+                assert!(text.contains(&option), "{shell}: no {option} for {name}");
+            }
+        }
+        for global in ["help", "version"] {
+            let option = match shell {
+                Shell::Fish => format!("-l {global}"),
+                _ => format!("--{global}"),
+            };
+            assert!(text.contains(&option), "{shell}: no {option}");
+        }
+    }
+}
+
+fn snapshot_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/man")
+}
+
+#[test]
+fn man_pages_match_the_snapshots() {
+    let pages = man_pages().unwrap();
+    let names: Vec<&str> = pages.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(
+        names,
+        ["ravl.1", "ravl-check.1", "ravl-mass.1", "ravl-help.1"]
+    );
+    let mut on_disk: Vec<String> = std::fs::read_dir(snapshot_dir())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    on_disk.sort();
+    let mut sorted = names.clone();
+    sorted.sort();
+    assert_eq!(on_disk, sorted, "stale or missing snapshots");
+    for (name, text) in &pages {
+        let want = std::fs::read_to_string(snapshot_dir().join(name))
+            .unwrap()
+            .replace("\r\n", "\n");
+        assert_eq!(String::from_utf8(text.clone()).unwrap(), want, "{name}");
+    }
+}
+
+#[test]
+fn main_page_names_version_avl_and_license() {
+    let pages = man_pages().unwrap();
+    let main = String::from_utf8(pages[0].1.clone()).unwrap();
+    let version = env!("CARGO_PKG_VERSION");
+    assert!(main.contains(&format!(".TH ravl 1  \"ravl {version}\"")));
+    assert!(main.contains("Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)"));
+    assert!(main.contains("License GPL\\-3.0\\-or\\-later"));
+    for (name, _) in subcommands() {
+        assert!(main.contains(&format!("ravl\\-{name}(1)")), "{name}");
+    }
+}
+
+fn xtask() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_xtask"))
+}
+
+#[test]
+fn xtask_writes_every_asset() {
+    let dir = std::env::temp_dir().join(format!("ravl-xtask-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let out = xtask().arg("assets").arg(&dir).output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(out.stderr, b"");
+    let listed: Vec<String> = String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    let names = [
+        "ravl.bash",
+        "_ravl",
+        "ravl.fish",
+        "_ravl.ps1",
+        "ravl.1",
+        "ravl-check.1",
+        "ravl-mass.1",
+        "ravl-help.1",
+    ];
+    let expected: Vec<String> = names
+        .iter()
+        .map(|n| dir.join(n).display().to_string())
+        .collect();
+    assert_eq!(listed, expected);
+    for shell in SHELLS {
+        let file = std::fs::read(dir.join(completion_file_name(shell))).unwrap();
+        assert_eq!(file, completion(shell), "{shell}");
+    }
+    for (name, text) in man_pages().unwrap() {
+        assert_eq!(std::fs::read(dir.join(&name)).unwrap(), text, "{name}");
+    }
+    // The library call writes the same files.
+    let again = write_assets(&dir).unwrap();
+    assert_eq!(again.len(), names.len());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn xtask_usage_errors() {
+    for args in [
+        &[][..],
+        &["assets"][..],
+        &["build", "x"][..],
+        &["man", "a", "b"][..],
+    ] {
+        let out = xtask().args(args).output().unwrap();
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert_eq!(out.stdout, b"");
+        assert_eq!(
+            String::from_utf8(out.stderr).unwrap(),
+            "usage: cargo run -p ravl-xtask -- (assets | man) <dir>\n"
+        );
+    }
+}
+
+#[test]
+fn xtask_reports_write_errors() {
+    // A file where the folder should be.
+    let file = std::env::temp_dir().join(format!("ravl-xtask-file-{}", std::process::id()));
+    std::fs::write(&file, "x").unwrap();
+    for task in ["assets", "man"] {
+        let out = xtask().arg(task).arg(&file).output().unwrap();
+        assert_eq!(out.status.code(), Some(1), "{task}");
+        assert_eq!(out.stdout, b"");
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(err.starts_with(&format!("xtask {task}: ")), "{err}");
+        assert!(err.ends_with('\n') && err.lines().count() == 1, "{err}");
+    }
+    std::fs::remove_file(&file).unwrap();
+}

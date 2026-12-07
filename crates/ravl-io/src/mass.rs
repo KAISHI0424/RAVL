@@ -110,6 +110,11 @@ pub struct MassFile {
     /// The file was read as Latin-1 (one byte per character), which is how
     /// AVL's byte limits count its text ([`crate::text`]).
     pub latin1: bool,
+    /// For `Lunit`, `Munit` and `Tunit`: how many bytes AVL keeps after the
+    /// unit name of a character its byte limit fell inside (0 to 3; RAVL
+    /// drops that character, with a warning). AVL's derived unit names
+    /// count those bytes when they cut at 32 (task T297).
+    pub unit_partial_bytes: [usize; 3],
 }
 
 impl Default for MassFile {
@@ -124,6 +129,7 @@ impl Default for MassFile {
             items: Vec::new(),
             warnings: Vec::new(),
             latin1: false,
+            unit_partial_bytes: [0; 3],
         }
     }
 }
@@ -191,14 +197,18 @@ fn parse(text: &str, latin1: bool) -> MassFile {
         let (end, split) = crate::lexer::avl_cut(raw, LINE_LENGTH, latin1);
         let line = &raw[..end];
         if let Some(eq) = line.find('=').filter(|&eq| eq > 0)
+            && let base = base_unit(&line[..eq])
             && let Some(slot) = parameter(&mut file, &line[..eq])
         {
             let past = split.is_none() && dropped_text(raw, line);
             match quantity(&line[eq + 1..], slot.value, split, latin1) {
-                Ok((q, warning)) => {
+                Ok((q, warning, partial)) => {
                     *slot = q;
                     if past {
                         file.warnings.push(past_column(number, LINE_LENGTH));
+                    }
+                    if let Some(k) = base {
+                        file.unit_partial_bytes[k] = partial;
                     }
                     file.warnings.extend(warning.map(|message| Warning {
                         line: number,
@@ -279,6 +289,14 @@ fn parameter<'a>(file: &'a mut MassFile, key: &str) -> Option<&'a mut Quantity> 
     }
 }
 
+/// Which of `Lunit`, `Munit` and `Tunit` (0, 1, 2) the line sets, in
+/// [`parameter`]'s order; `None` for `g`, `rho` and other lines.
+fn base_unit(key: &str) -> Option<usize> {
+    ["Lunit", "Munit", "Tunit"]
+        .iter()
+        .position(|k| key.contains(k))
+}
+
 /// True if AVL reads a line whose text before the `=` is `key` as a parameter
 /// line (see [`parameter`]).
 fn names_parameter(key: &str) -> bool {
@@ -308,7 +326,7 @@ fn quantity(
     old: f64,
     split: Option<(char, usize, usize)>,
     latin1: bool,
-) -> Result<(Quantity, Option<String>), String> {
+) -> Result<(Quantity, Option<String>, usize), String> {
     let rest = rest.trim_start_matches(' ');
     let Some(kb) = rest.find(' ') else {
         // The number runs to the end of LINE: the cut's partial bytes, if
@@ -322,18 +340,21 @@ fn quantity(
         if rest.is_empty() {
             return Err("expected a number after '=', the line ends first".to_string());
         }
-        return quantity_of(rest, "", old).map(|q| (q, None));
+        return quantity_of(rest, "", old).map(|q| (q, None, 0));
     };
     let (word, unit) = (&rest[..=kb], &rest[kb + 1..]);
     let (cut, unit_split) = crate::lexer::avl_cut(unit, UNIT_LENGTH, latin1);
-    let warning = match (unit_split, split) {
-        (Some((c, k, w)), _) => Some(split_message("the unit name", UNIT_LENGTH, c, k, w)),
+    let (warning, partial) = match (unit_split, split) {
+        (Some((c, k, w)), _) => (
+            Some(split_message("the unit name", UNIT_LENGTH, c, k, w)),
+            k,
+        ),
         // The line's own cut lands in the unit name when the name is
         // shorter than 32 bytes.
         (None, Some((c, k, w))) if unit.len() < UNIT_LENGTH => {
-            Some(split_message("the line", LINE_LENGTH, c, k, w))
+            (Some(split_message("the line", LINE_LENGTH, c, k, w)), k)
         }
-        _ => None,
+        _ => (None, 0),
     };
     quantity_of(word, &unit[..cut], old).map(|mut q| {
         if warning.is_some() {
@@ -341,7 +362,7 @@ fn quantity(
             // them stay in it (STRIP trims only after the last non-blank).
             q.unit = unit[..cut].trim_start_matches(' ').to_string();
         }
-        (q, warning)
+        (q, warning, partial)
     })
 }
 

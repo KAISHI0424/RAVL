@@ -5,8 +5,8 @@ use crate::userio::{Item, ReadError, read_items};
 
 use super::model::{fortran_count, range_is_full};
 use super::{
-    Airfoil, AirfoilSpec, AvlFile, Body, BodyFile, BodySection, CdCl, Control, Design, Header,
-    Section, SpanSpacing, Surface, VortexCore, Warning,
+    Airfoil, AirfoilSpec, AvlFile, Body, BodyFile, BodySection, CdCl, Control, Design, DroppedBody,
+    Header, Section, SpanSpacing, Surface, VortexCore, Warning,
 };
 
 /// Cursor over the significant lines of a file.
@@ -691,6 +691,7 @@ fn parse(
     let mut bodies: Vec<Body> = Vec::new();
     // The line of each body's `Nbody Bspace`, for the node-limit warning.
     let mut body_lines: Vec<usize> = Vec::new();
+    let mut dropped_bodies: Vec<DroppedBody> = Vec::new();
     let mut active = Active::None;
 
     while let Some(line) = lines.peek() {
@@ -874,7 +875,12 @@ fn parse(
                         bodies[i].files.push(file);
                         if let Some(w) = dropped {
                             warnings.push(w);
-                            bodies.pop();
+                            if let Some(b) = bodies.pop() {
+                                dropped_bodies.push(DroppedBody {
+                                    name: b.name,
+                                    line: b.line,
+                                });
+                            }
                             body_lines.pop();
                             active = Active::None;
                         }
@@ -1166,6 +1172,7 @@ fn parse(
         surfaces,
         bodies,
         warnings,
+        dropped_bodies,
     })
 }
 
@@ -1271,7 +1278,7 @@ pub const NAME_LENGTH: usize = 40;
 
 /// Last column of a `CONTROL` or `DESIGN` line that AVL reads numbers from
 /// (`GETFLT(LINE(NNAME+1:120), ...)`).
-const NUMBERS_END: usize = 120;
+pub const NUMBERS_END: usize = 120;
 
 /// Length of AVL's control and design variable names (`DNAME`, `GNAME`,
 /// `CHARACTER*16`).

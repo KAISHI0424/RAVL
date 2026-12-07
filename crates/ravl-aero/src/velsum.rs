@@ -5,7 +5,7 @@
 //! horseshoe induces at each control point `RC` (the matrix the normalwash
 //! AIC is dotted from), and `WV_GAM`, the same at each bound-leg midpoint
 //! `RV` (the second `VVOR` call, which skips a horseshoe's own bound leg).
-//! `VELSUM` sums them against the circulation of [`crate::gamsum`]:
+//! `VELSUM` sums them against the circulation of [`crate::gamsum()`]:
 //!
 //! - `VC = WC_GAM . GAM`, `VV = WV_GAM . GAM` (horseshoe velocities), and
 //!   the same sums over `GAM_U`, `GAM_D`, `GAM_G`;

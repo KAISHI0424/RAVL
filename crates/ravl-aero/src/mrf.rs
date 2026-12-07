@@ -111,8 +111,40 @@ fn per_variable(values: &[f64], label: &str) -> String {
     out
 }
 
-/// The control or design block: the count, the names, the eight rows.
-fn variable_block(columns: &[VariableColumn], letter: char, count_label: &str) -> String {
+/// A per-variable row: its label (before the `d*` or `g*`) and its value.
+type VariableRow = (&'static str, fn(&VariableColumn) -> f64);
+
+/// DERMATS's eight per-variable rows.
+const ST_VARIABLE_ROWS: [VariableRow; 8] = [
+    ("| z' force CL  : CL", |c| c.derivs.cl),
+    ("| y force CY   : CY", |c| c.derivs.cy),
+    ("| x force CD   : CD", |c| c.derivs.cd),
+    ("| x' mom.  Cl' : Cl", |c| c.derivs.roll),
+    ("| y mom.  Cm   : Cm", |c| c.derivs.pitch),
+    ("| z' mom.  Cn  : Cn", |c| c.derivs.yaw),
+    ("| Trefftz drag : CDff", |c| c.far_field.cd),
+    ("| span eff.    : e", |c| c.far_field.spanef),
+];
+
+/// DERMATM's per-variable rows; the design block leaves the drag row out.
+const SM_VARIABLE_ROWS: [VariableRow; 8] = [
+    ("| z force      : CL", |c| c.derivs.cl),
+    ("| y force      : CY", |c| c.derivs.cy),
+    ("| x force      : CD", |c| c.derivs.cd),
+    ("| roll  x mom. : Cl", |c| c.derivs.roll),
+    ("| pitch y mom. : Cm", |c| c.derivs.pitch),
+    ("| yaw   z mom. : Cn", |c| c.derivs.yaw),
+    ("| Trefftz drag : CDff", |c| c.far_field.cd),
+    ("| span eff.    : e", |c| c.far_field.spanef),
+];
+
+/// The control or design block: the count, the names, then `rows`.
+fn variable_block(
+    columns: &[VariableColumn],
+    letter: char,
+    count_label: &str,
+    rows: &[VariableRow],
+) -> String {
     let mut out = format!("{}  {count_label}\n", fortran_i(columns.len() as i64, 4));
     if columns.is_empty() {
         return out;
@@ -121,22 +153,26 @@ fn variable_block(columns: &[VariableColumn], letter: char, count_label: &str) -
         out += &byte_field(c.name, 16);
         out += "\n";
     }
-    type Pick = fn(&VariableColumn) -> f64;
-    let rows: [(&str, Pick); 8] = [
-        ("| z' force CL  : CL", |c| c.derivs.cl),
-        ("| y force CY   : CY", |c| c.derivs.cy),
-        ("| x force CD   : CD", |c| c.derivs.cd),
-        ("| x' mom.  Cl' : Cl", |c| c.derivs.roll),
-        ("| y mom.  Cm   : Cm", |c| c.derivs.pitch),
-        ("| z' mom.  Cn  : Cn", |c| c.derivs.yaw),
-        ("| Trefftz drag : CDff", |c| c.far_field.cd),
-        ("| span eff.    : e", |c| c.far_field.spanef),
-    ];
     for (label, pick) in rows {
         let values: Vec<f64> = columns.iter().map(pick).collect();
         out += &per_variable(&values, &format!("{label}{letter}*"));
     }
     out
+}
+
+/// The neutral point and spiral-parameter lines that end DERMATS's and
+/// DERMATM's listings (`-1.0E30` where AVL has none).
+fn summary_lines(summary: &StabilitySummary) -> String {
+    let missing = StabilitySummary::MISSING;
+    line(
+        &[summary.neutral_point.unwrap_or(missing)],
+        2,
+        "| Neutral point  Xnp",
+    ) + &line(
+        &[summary.spiral.unwrap_or(missing)],
+        2,
+        "| Clb Cnr / Clr Cnb ( > 1 if spirally stable )",
+    )
 }
 
 /// DERMATS's machine-readable listing after MRFTOT's
@@ -168,19 +204,51 @@ pub fn stability_derivatives_mrf(
     for (d, label, q) in &six {
         out += &line(&[d.p, d.q, d.r], 2, &format!("{label}{q}p, {q}q, {q}r"));
     }
-    out += &variable_block(controls, 'd', "| # control vars");
-    out += &variable_block(designs, 'g', "| # design vars");
-    let missing = StabilitySummary::MISSING;
-    out += &line(
-        &[summary.neutral_point.unwrap_or(missing)],
-        2,
-        "| Neutral point  Xnp",
-    );
-    out += &line(
-        &[summary.spiral.unwrap_or(missing)],
-        2,
-        "| Clb Cnr / Clr Cnb ( > 1 if spirally stable )",
-    );
+    out += &variable_block(controls, 'd', "| # control vars", &ST_VARIABLE_ROWS);
+    out += &variable_block(designs, 'g', "| # design vars", &ST_VARIABLE_ROWS);
+    out += &summary_lines(summary);
+    out
+}
+
+/// DERMATM's machine-readable listing after MRFTOT's
+/// ([`total_forces_mrf`] with `fileid` `DERMATM`): the forces in
+/// stability axes and the moments about the body axes by alpha, beta and
+/// the body rates, the control and design blocks (the design block has no
+/// `CDg*` row, which the text listing prints), the neutral point and the
+/// spiral parameter.
+// Ported from AVL 3.52 aoutput.f: DERMATM (the MRF output)
+#[must_use]
+pub fn body_moment_derivatives_mrf(
+    force: &ForceDerivatives,
+    moment: &MomentDerivatives,
+    controls: &[VariableColumn],
+    designs: &[VariableColumn],
+    summary: &StabilitySummary,
+) -> String {
+    let six: [(&StabilityDeriv, &str, &str, &str); 6] = [
+        (&force.cl, "| z force CL   : ", "| z force      : ", "CL"),
+        (&force.cy, "| y force CY   : ", "| y force      : ", "CY"),
+        (&force.cd, "| x force CD   : ", "| x force      : ", "CD"),
+        (&moment.cl, "| roll  x mom. : ", "| roll  x mom. : ", "Cl"),
+        (&moment.cm, "| pitch y mom. : ", "| pitch y mom. : ", "Cm"),
+        (&moment.cn, "| yaw   z mom. : ", "| yaw   z mom. : ", "Cn"),
+    ];
+    let mut out = String::from("\nDerivatives...\nalpha, beta\n");
+    for (d, label, _, q) in &six {
+        out += &line(&[d.alpha, d.beta], 2, &format!("{label}{q}a, {q}b"));
+    }
+    out += "roll rate  p, pitch rate  q, yaw rate  r\n";
+    for (d, _, label, q) in &six {
+        out += &line(&[d.p, d.q, d.r], 2, &format!("{label}{q}p, {q}q, {q}r"));
+    }
+    let no_drag: Vec<VariableRow> = SM_VARIABLE_ROWS
+        .iter()
+        .copied()
+        .filter(|(label, _)| !label.ends_with(": CD"))
+        .collect();
+    out += &variable_block(controls, 'd', "| # control vars", &SM_VARIABLE_ROWS);
+    out += &variable_block(designs, 'g', "| # design vars", &no_drag);
+    out += &summary_lines(summary);
     out
 }
 

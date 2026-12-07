@@ -17,13 +17,16 @@
 
 mod common;
 
-use common::{as_refs, load_case, mrf_titles, mrf_values, printed_point, solved, unsigned_zeros};
+use common::{
+    as_refs, compare_mrf, load_case, mrf_titles, mrf_values, printed_point, solved, unsigned_zeros,
+};
+use ravl_aero::aic::image_planes;
 use ravl_aero::tpforc::FarFieldValues;
 use ravl_aero::{
     AxisOptions, ForceDerivatives, MomentDerivatives, StabilityDeriv, StabilitySummary,
     TotalForceHeader, VariableColumn, VariableDerivative, body_moment_derivatives,
-    body_moment_derivatives_text, references, stability_rates, total_force_values,
-    total_forces_text, vinfab,
+    body_moment_derivatives_mrf, body_moment_derivatives_text, references, stability_rates,
+    total_force_values, total_forces_mrf, total_forces_text, vinfab,
 };
 use ravl_testdata::{
     CommandFormat, MrfFile, SOLVER_CASES, command_output, parse_mrf, reference_case,
@@ -32,6 +35,10 @@ use ravl_testdata::{
 /// Lines of the six listings, and how many of them RAVL's own text
 /// equals byte for byte.
 const COVERED: (usize, usize) = (437, 361);
+
+/// RAVL's own MRF file against AVL's: every number to this part of its
+/// line's largest (labels and layout byte for byte).
+const MRF_TOL: f64 = 1e-12;
 
 const XNP: &str = "Neutral point Xnp";
 const SPIRAL: &str = "Clb Cnr / Clr Cnb ( > 1 if spirally stable )";
@@ -158,6 +165,23 @@ fn check(name: &str) -> (usize, usize) {
         &as_refs(&sm.designs),
     ) + &body_moment_derivatives_text(&force, &moment, &controls, &designs, &summary);
     assert_eq!(written, text, "{name}: AVL's numbers through the writers");
+    // T397: and through the MRF writers, AVL's MRF file byte for byte.
+    let mrf_raw = command_output(name, CommandFormat::Mrf, "sm")
+        .unwrap()
+        .replace("\r\n", "\n");
+    let planes = image_planes(&case.avl.header);
+    assert_eq!(
+        total_forces_mrf(
+            "DERMATM",
+            &head,
+            planes,
+            &mrf_values(&sm, name),
+            &as_refs(&sm.controls),
+            &as_refs(&sm.designs),
+        ) + &body_moment_derivatives_mrf(&force, &moment, &controls, &designs, &summary),
+        mrf_raw,
+        "{name}: AVL's numbers through the MRF writers"
+    );
 
     // RAVL's own listing at the state AVL printed.
     let p = printed_point(&case, st, 0, name);
@@ -225,6 +249,27 @@ fn check(name: &str) -> (usize, usize) {
         &own_design_columns,
         &m.summary,
     );
+    // T397: RAVL's own MRF file against AVL's.
+    let worst = compare_mrf(
+        &format!("{name} mrf/sm-1"),
+        &(total_forces_mrf(
+            "DERMATM",
+            &own_head,
+            planes,
+            &total_force_values(&p, &sol, refs, axes),
+            &own_controls,
+            &own_designs,
+        ) + &body_moment_derivatives_mrf(
+            &m.forces,
+            &m.moments,
+            &own_control_columns,
+            &own_design_columns,
+            &m.summary,
+        )),
+        &mrf_raw,
+        MRF_TOL,
+    );
+    eprintln!("{name}: own MRF file to {worst:e} of each line's largest");
 
     let want: Vec<&str> = text.lines().collect();
     let got: Vec<&str> = mine.lines().collect();

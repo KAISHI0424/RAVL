@@ -9,3 +9,4 @@
 
 pub mod analytic;
 pub mod plots;
+pub mod wings;

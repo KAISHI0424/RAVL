@@ -491,6 +491,11 @@ pub const TRIM_ITERATIONS: usize = 20;
 /// deflections) and the step `EXEC` took, in the units it prints them
 /// (FORMAT 1905): alpha and beta in degrees, the rates as `pb/2V`,
 /// `qc/2V` and `rb/2V` (body axes), then each deflection.
+///
+/// `residuals` are the constraint residuals the step started from
+/// ([`constraint_residuals`] at this state, the Newton system's `VRES`) and
+/// `largest_residual` their largest magnitude (NaN if any is NaN), so a
+/// convergence history needs no new solve.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrimStep {
     pub alpha: f64,
@@ -498,6 +503,19 @@ pub struct TrimStep {
     pub wrot: Vec3,
     pub delcon: Vec<f64>,
     pub step: Vec<f64>,
+    pub residuals: Vec<f64>,
+    pub largest_residual: f64,
+}
+
+/// The largest magnitude of `values`, NaN if any is NaN, 0 for none.
+fn largest_magnitude(values: &[f64]) -> f64 {
+    values.iter().fold(0.0f64, |m, v| {
+        if v.is_nan() || m.is_nan() {
+            f64::NAN
+        } else {
+            m.max(v.abs())
+        }
+    })
 }
 
 /// A converged [`exec`]: the operating point it stopped at (with the run
@@ -676,6 +694,8 @@ pub fn exec(
         let (vres, vsys) = newton_system(icon, conval, &p, &solution.totals, &refs, axes)
             .map_err(TrimError::Constraint)?;
         let nv = vres.len();
+        let residuals = vres.clone();
+        let largest_residual = largest_magnitude(&residuals);
         let rows: Vec<f64> = vsys.into_iter().flatten().collect();
         let solved = Lu::from_rows(nv, &rows).and_then(|lu| lu.solve(&vres));
         let delta = match solved {
@@ -705,6 +725,8 @@ pub fn exec(
             wrot: p.wrot,
             delcon: p.delcon.clone(),
             step,
+            residuals,
+            largest_residual,
         });
         let too_large = if (p.alpha + dal).abs() > dmaxa {
             Some((TrimLimit::Alpha, (p.alpha + dal) / dtr))
@@ -1319,6 +1341,16 @@ impl Prepared {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    #[test]
+    fn the_largest_residual_keeps_a_nan() {
+        assert_eq!(largest_magnitude(&[]), 0.0);
+        assert_eq!(largest_magnitude(&[-3.0, 2.0, -0.0]), 3.0);
+        assert!(largest_magnitude(&[f64::NAN, 1.0]).is_nan());
+        assert!(largest_magnitude(&[1.0, f64::NAN]).is_nan());
+        assert!(largest_magnitude(&[5.0, f64::NAN, 9.0]).is_nan());
+        assert_eq!(largest_magnitude(&[f64::NEG_INFINITY, 1.0]), f64::INFINITY);
+    }
 
     fn axes(standard_axes: bool, stability_axis_rates: bool) -> AxisOptions {
         AxisOptions {

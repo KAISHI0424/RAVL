@@ -11,8 +11,9 @@ mod common;
 
 use common::{DTR, compare_mrf, load_case, printed_point, untrimmed_cases};
 use ravl_aero::{
-    AxisOptions, Listing, OperatingPoint, Session, SolvedState, TRIM_ITERATIONS, TrimError,
-    TrimLimit, Trimmed, case_constraints, exec, trim_listing,
+    AxisOptions, Listing, OperatingPoint, Prepared, Session, SolvedState, TRIM_EPS,
+    TRIM_ITERATIONS, TrimError, TrimLimit, Trimmed, case_constraints, constraint_residuals, exec,
+    references, session_body_reference, trim_listing,
 };
 use ravl_geom::Vec3;
 use ravl_io::case::RunFile;
@@ -500,4 +501,109 @@ fn a_session_carries_the_state() {
         .exec(&case.avl, &mesh, &direct, &[], TRIM_ITERATIONS, axes)
         .unwrap();
     assert_eq!(t.steps[0].alpha, 3.0 * DTR);
+}
+
+/// T762: each step carries the residuals it started from. They must equal
+/// `constraint_residuals` at the step's state (solved afresh with the
+/// session's body setup), bit for bit, and `largest_residual` must be
+/// their largest magnitude. The last step of a converged trim is the one
+/// whose Newton update fell below `TRIM_EPS`, so its residuals are what
+/// that update removes: below `TRIM_EPS` on every case (3.87e-7 at worst,
+/// bd2 case 2), and never above the first step's.
+#[test]
+fn every_step_holds_the_residuals_it_started_from() {
+    use rayon::prelude::*;
+    let jobs: Vec<(&Replay, &Replayed)> = all_sessions()
+        .iter()
+        .flat_map(|s| s.cases.iter().map(move |r| (s, r)))
+        .collect();
+    let results: Vec<(usize, usize, f64, f64, String)> = jobs
+        .par_iter()
+        .map(|(s, r)| {
+            let run =
+                case_constraints(&s.case.run, &s.case.avl.header, s.mesh.n_controls, r.ir).unwrap();
+            let body_ref = session_body_reference(&s.case.run, &s.case.avl.header, r.ir).unwrap();
+            let refs = references(&s.case.avl.header);
+            let prepared = Prepared::new(
+                &s.case.avl,
+                &s.mesh,
+                r.trimmed.point.mach,
+                r.trimmed.point.xyz_ref,
+                body_ref,
+            )
+            .unwrap();
+            let deldes = vec![0.0; s.mesh.n_designs];
+            let (mut steps, mut numbers) = (0, 0);
+            for (k, st) in r.trimmed.steps.iter().enumerate() {
+                let mut p = r.trimmed.point.clone();
+                p.alpha = st.alpha;
+                p.beta = st.beta;
+                p.wrot = st.wrot;
+                p.delcon.clone_from(&st.delcon);
+                let sol = prepared.solve(&s.case.avl, &s.mesh, &p, &deldes).unwrap();
+                let want = constraint_residuals(
+                    &run.icon,
+                    &run.conval,
+                    &p,
+                    &sol.totals.loads,
+                    &refs,
+                    AxisOptions::default(),
+                )
+                .unwrap();
+                assert_eq!(
+                    st.residuals.len(),
+                    st.step.len(),
+                    "{} step {}",
+                    r.what,
+                    k + 1
+                );
+                for (i, (o, w)) in st.residuals.iter().zip(&want).enumerate() {
+                    assert_eq!(
+                        o.to_bits(),
+                        w.to_bits(),
+                        "{} step {} residual {}: {o:e} vs {w:e}",
+                        r.what,
+                        k + 1,
+                        i + 1
+                    );
+                }
+                let largest = want.iter().map(|v| v.abs()).fold(0.0f64, f64::max);
+                assert_eq!(
+                    st.largest_residual.to_bits(),
+                    largest.to_bits(),
+                    "{}",
+                    r.what
+                );
+                steps += 1;
+                numbers += want.len();
+            }
+            let last = r.trimmed.steps.last().unwrap();
+            let first = r.trimmed.steps[0].largest_residual;
+            (steps, numbers, last.largest_residual, first, r.what.clone())
+        })
+        .collect();
+    let steps: usize = results.iter().map(|r| r.0).sum();
+    let numbers: usize = results.iter().map(|r| r.1).sum();
+    let worst_last =
+        results
+            .iter()
+            .map(|r| (r.2, r.4.clone()))
+            .fold(
+                (0.0f64, String::new()),
+                |a, b| if b.0 > a.0 { b } else { a },
+            );
+    println!("steps {steps}, residuals {numbers}, worst last step {worst_last:?}");
+    // Every step of every case, and every number in them.
+    assert_eq!((steps, numbers), (187, 1421));
+    for r in &results {
+        // The last step starts below the trim's own limit, and no trim
+        // ends further from its constraints than it started.
+        assert!(r.2 < TRIM_EPS, "{}: last step's residual {:e}", r.4, r.2);
+        assert!(r.2 <= r.3, "{}: {:e} after {:e}", r.4, r.2, r.3);
+    }
+    assert_eq!(worst_last.1, "bd2 case 2");
+    assert!(
+        (3.8e-7..3.9e-7).contains(&worst_last.0),
+        "worst last step {worst_last:?}"
+    );
 }

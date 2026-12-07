@@ -27,7 +27,7 @@ use crate::hinge::{HingeMoment, hinge_moments};
 use crate::linsolve::LuError;
 use crate::mach::{MachError, prandtl_glauert};
 use crate::sfforc::{
-    References, StabilityForce, StripForce, stability_force, strip_forces, strips_derivs,
+    Loads, References, StabilityForce, StripForce, stability_force, strip_forces, strips_derivs,
     strips_viscous, surfaces_derivs, surfaces_loads, vortex_forces,
 };
 use crate::totals::{Totals, aero_totals, surface_viscous_drag};
@@ -295,6 +295,20 @@ pub struct Solution {
     pub hinges: Vec<HingeMoment>,
     /// Each strip's forces and spanloading (SFFORC), in strip order.
     pub strips: Vec<StripForce>,
+    /// Each surface's loads (SFFORC's `CFSURF`, `CMSURF`, `CLSURF`,
+    /// `CDSURF`, `CYSURF`), in surface order, images included.
+    pub surfaces: Vec<Loads>,
+    /// Each surface's viscous drag (`CDVSURF`), in surface order.
+    pub surface_cdv: Vec<f64>,
+    /// Each strip's viscous drag in wind axes (`CDV_LSTRP`, 0 without a
+    /// polar), in strip order.
+    pub strip_cdv: Vec<f64>,
+    /// Each strip's wake downwash at its Trefftz-plane trace (TPFORC's
+    /// `DWWAKE`), in strip order.
+    pub dwwake: Vec<f64>,
+    /// Each vortex's loading across the surface (SFFORC's `DCP`), in
+    /// vortex order.
+    pub dcp: Vec<f64>,
 }
 
 /// The reference area and lengths AVL uses for a file.
@@ -339,15 +353,74 @@ pub fn solve(
 pub fn body_setup_reference(
     executed: impl IntoIterator<Item = (f64, [f64; 3])>,
 ) -> Option<[f64; 3]> {
-    let mut held: Option<(f64, [f64; 3])> = None;
+    let mut session = Session::new();
     for (mach, xyz_ref) in executed {
-        match held {
+        session.enter(mach, xyz_ref);
+    }
+    session.body_reference()
+}
+
+/// One AVL session: run cases executed in order, with the bodies' setup
+/// kept between them as AVL keeps it (see [`body_setup_reference`]). A
+/// new session has no setup; the first case it solves builds one about
+/// its own reference point, and a later case rebuilds it only when its
+/// Mach number differs from the one the setup was built at (compared as
+/// AVL compares them, so a NaN always rebuilds), or after
+/// [`Session::reset_body_setup`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Session {
+    /// The Mach number and reference point of the current setup (AVL's
+    /// `AMACH` and `XYZREF` when `LSRD` was last set).
+    held: Option<(f64, [f64; 3])>,
+}
+
+impl Session {
+    /// A session with nothing executed yet.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The reference point the bodies' setup is built about, if any case
+    /// was executed since the last reset.
+    #[must_use]
+    pub fn body_reference(&self) -> Option<[f64; 3]> {
+        self.held.map(|(_, r)| r)
+    }
+
+    /// What the `M` menu's `X`, `Y` and `Z` commands (and the `O` menu's
+    /// symmetry and core-size options) do to the setup (`LSRD = .FALSE.`):
+    /// the next case builds it again about its own reference point.
+    pub fn reset_body_setup(&mut self) {
+        self.held = None;
+    }
+
+    /// Executes a case at `mach` and `xyz_ref` as far as the body setup
+    /// goes, and returns the point the setup is built about.
+    // Ported from AVL 3.52 aoper.f: EXEC (the LSRD flag)
+    pub fn enter(&mut self, mach: f64, xyz_ref: [f64; 3]) -> [f64; 3] {
+        match self.held {
             // AVL compares the two Mach numbers as they are (`MACH.NE.AMACH`).
-            Some((at, _)) if at == mach => {}
-            _ => held = Some((mach, xyz_ref)),
+            Some((at, r)) if at == mach => r,
+            _ => {
+                self.held = Some((mach, xyz_ref));
+                xyz_ref
+            }
         }
     }
-    held.map(|(_, r)| r)
+
+    /// [`solve`] as the next case of this session: the bodies keep the
+    /// setup of an earlier case where AVL keeps it.
+    pub fn solve(
+        &mut self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<Solution, SolveError> {
+        let body_ref = self.enter(point.mach, point.xyz_ref);
+        solve_with_body_setup(file, mesh, point, deldes, body_ref)
+    }
 }
 
 /// [`body_setup_reference`] for run case `case` (from 0) when the cases
@@ -418,6 +491,7 @@ pub fn solve_with_body_setup(
 
     let forces = vortex_forces(mesh, &circ, &vel, &flow, r);
     let hinges = hinge_moments(mesh, &forces, refs);
+    let dcp: Vec<f64> = forces.iter().map(|f| f.dcp).collect();
     let mut strips = strip_forces(mesh, &forces, r);
     let mut strip_d = strips_derivs(mesh, &forces, r, alpha);
     let cdv = strips_viscous(mesh, &mut strips, &mut strip_d, &flow, r, alpha, true)
@@ -437,11 +511,14 @@ pub fn solve_with_body_setup(
         })
         .collect();
 
+    let surfaces = surfaces_loads(mesh, &strips, &stab, refs);
+    let surface_cdv = surface_viscous_drag(mesh, &cdv, refs);
+    let strip_cdv = cdv;
     let totals = aero_totals(
         mesh,
-        &surfaces_loads(mesh, &strips, &stab, refs),
+        &surfaces,
         &surfaces_derivs(mesh, &strip_d, refs),
-        &surface_viscous_drag(mesh, &cdv, refs),
+        &surface_cdv,
         &bodies,
         planes.iysym,
         point.cdref,
@@ -460,6 +537,11 @@ pub fn solve_with_body_setup(
         far_field,
         hinges,
         strips,
+        surfaces,
+        surface_cdv,
+        strip_cdv,
+        dwwake: trace_v.iter().map(|v| v.dwwake).collect(),
+        dcp,
     })
 }
 
@@ -487,6 +569,58 @@ mod tests {
             (w1 * ca + w3 * sa) * dir - px,
             (w3 * ca - w1 * sa) * dir - rz,
         )
+    }
+
+    #[test]
+    fn a_session_keeps_the_setup_until_the_mach_number_changes_or_a_reset() {
+        let (a, b, c) = ([3.5, 0.0, 0.5], [3.0, 0.1, 0.5], [2.5, 0.0, 0.25]);
+        let mut s = Session::new();
+        assert_eq!(s.body_reference(), None);
+        assert_eq!(s.enter(0.0, a), a);
+        assert_eq!(s.enter(0.0, b), a);
+        assert_eq!(s.body_reference(), Some(a));
+        // The M menu's X, Y, Z: the next case builds the setup at its point,
+        s.reset_body_setup();
+        assert_eq!(s.body_reference(), None);
+        assert_eq!(s.enter(0.0, b), b);
+        // and it stays there for the cases after it.
+        assert_eq!(s.enter(0.0, c), b);
+        // A new Mach number rebuilds, and so does every case at a NaN one
+        // (MACH.NE.AMACH is true for a NaN).
+        assert_eq!(s.enter(0.5, c), c);
+        assert_eq!(s.enter(f64::NAN, a), a);
+        assert_eq!(s.enter(f64::NAN, b), b);
+        assert_eq!(s.enter(0.5, c), c);
+        // -0 equals 0, the smallest change does not.
+        let mut s = Session::new();
+        assert_eq!(s.enter(0.0, a), a);
+        assert_eq!(s.enter(-0.0, b), a);
+        assert_eq!(s.enter(0.0f64.next_up(), c), c);
+        // A clone carries the setup on independently.
+        let mut t = s.clone();
+        t.reset_body_setup();
+        assert_eq!(s.body_reference(), Some(c));
+        assert_eq!(t, Session::new());
+    }
+
+    proptest! {
+        /// A session entered case by case holds what body_setup_reference
+        /// gives for the cases so far, at every step.
+        #[test]
+        fn a_session_follows_body_setup_reference(
+            cases in prop::collection::vec((0u8..3, -50i32..50), 0..12)
+        ) {
+            let cases: Vec<(f64, [f64; 3])> = cases
+                .iter()
+                .map(|&(m, x)| (f64::from(m) * 0.25, [f64::from(x) * 0.1, 0.0, 0.5]))
+                .collect();
+            let mut s = Session::new();
+            for (n, &(mach, at)) in cases.iter().enumerate() {
+                let r = s.enter(mach, at);
+                prop_assert_eq!(Some(r), body_setup_reference(cases[..=n].iter().copied()));
+                prop_assert_eq!(s.body_reference(), Some(r));
+            }
+        }
     }
 
     #[test]

@@ -19,6 +19,7 @@ RAVL is a GPL-3.0 Rust port of MIT's AVL 3.52 (Drela and Youngren). Read `TASKS.
    - Check every sample the reference data covers, not only one.
    - Parsers and writers: valid, invalid and edge-case input, with the exact warning or error, and a round trip where there is a writer.
    - Add property tests (`proptest`) wherever an invariant exists (round trips, symmetry, linearity, conservation).
+   - Exact-match (bit for bit) tests against AVL's numbers can only hold with glibc's math library (Linux), because AVL's reference outputs were made there. On Windows and macOS such a test allows 1e-12 of the compared array's peak instead (`ravl_testdata::exact_match_tol`). Kaishi approved this on 2026-12-07 (00:56 UTC) for every exact-match test, so it needs no new approval each time. Linux stays bit for bit.
 5. **Never weaken a test to make it pass.** No deleting, skipping, `#[ignore]`-ing, or loosening tolerances without Kaishi's approval. If a test fails and you can't fix it within the task, revert your change, mark the task `blocked` with the reason, and move on.
 6. **Record the result.** Update the task's status in `TASKS.md` (`done`, with the date and branch, or `blocked`, with the reason) in the same commit.
 7. **Porting map.** When porting Fortran, add a row to `docs/porting-map.md` linking the Rust item to the Fortran file and subroutine. Keep a short `// Ported from AVL 3.52 aic.f: VVOR` comment on ported functions.
@@ -29,6 +30,7 @@ RAVL is a GPL-3.0 Rust port of MIT's AVL 3.52 (Drela and Youngren). Read `TASKS.
 
 - A task whose strict tests and CI pass is finished. Do not wait for Kaishi's review before moving on or adding tasks. Each task still gets its own pull request, which Kaishi can review at any time.
 - Merging into `main`: Kaishi approved on 2026-12-06 that Claude merges its own pull requests into `main` once the strict tests and CI are green on all three systems. Merge in stack order, with merge commits (not squash), so stacked branches stay clean.
+- One-step stack merges (Kaishi, 2026-12-07 00:56 UTC): a stack of pull requests may merge in one step. Retarget each of its pull requests to `main`, make sure the top branch holds every commit below it and the current `main`, and merge the top pull request once its CI is green on all three systems. GitHub then shows the lower pull requests as merged. The top pull request's run covers them all, so the lower ones need no run of their own.
 
 ## Keeping the task list full
 

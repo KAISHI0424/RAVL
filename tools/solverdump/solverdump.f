@@ -26,7 +26,8 @@
 !  - AERO (T317) back at the first state, after GAMSUM and VELSUM as EXEC
 !    calls them: per strip CFSTRP, CMSTRP (body axes, about XYZREF) and
 !    CLSTRP, CDSTRP, CYSTRP (stability axes), per surface CFSURF, CMSURF,
-!    CLSURF, CDSURF, CYSURF.
+!    CLSURF, CDSURF, CYSURF, and SFFORC's per-vortex loading DCP with
+!    its unit, control and design sensitivities (T318).
 ! The flight state is the file's own: MACH = MACH0 (INPUT sets it),
 ! XYZREF = XYZREF0 (as a new run case starts, avl.f RUNINI), and the core
 ! radii VRCOREC 0, VRCOREW 2, SRCORE 1 (avl.f DEFINI) unless the file has
@@ -76,8 +77,53 @@
 !                        variable, every vortex)
 !   FSTRIP <j> <CFSTRP(1:3,j)> <CMSTRP(1:3,j)> <CLSTRP(j)> <CDSTRP(j)>
 !          <CYSTRP(j)>   (AERO at the STATE above; every strip; T317)
+!   FSPAN <j> <CNC(j)> <CL_LSTRP(j)> <CD_LSTRP(j)> <CMC4_LSTRP(j)>
+!          <CA_LSTRP(j)> <CN_LSTRP(j)> <CLT_LSTRP(j)> <CLA_LSTRP(j)>
+!          <CMLE_LSTRP(j)>   (strip-local loading, every strip; T322)
 !   FSURF <is> <CFSURF(1:3,is)> <CMSURF(1:3,is)> <CLSURF(is)>
 !          <CDSURF(is)> <CYSURF(is)>   (every surface)
+!   FSURFL <is> <CF_LSRF(1:3,is)> <CM_LSRF(1:3,is)> <CL_LSRF(is)>
+!          <CD_LSRF(is)>   (surface-local loads, every surface; T357)
+!   DCP <i> <DCP(i)> <DCP_U(i,1..6)>   (sampled rows i as for AIC)
+!   DCPD <n> <i> <DCP_D(i,n)>   (every control, sampled rows)
+!   DCPG <n> <i> <DCP_G(i,n)>   (every design variable, sampled rows)
+!   FSTRU <n> <j> <CFST_U(1:3,j,n)> <CMST_U(1:3,j,n)> <CLST_U(j,n)>
+!          <CDST_U(j,n)> <CYST_U(j,n)> <CNC_U(j,n)>   (n = 1..6, every
+!          strip; T323)
+!   FSTRD <n> <j> ... _D ...   (every control, every strip)
+!   FSTRG <n> <j> ... _G ...   (every design variable, every strip)
+!   FSURU <n> <is> <CFS_U(1:3,is,n)> <CMS_U(1:3,is,n)> <CLS_U(is,n)>
+!          <CDS_U(is,n)> <CYS_U(is,n)>   (n = 1..6, every surface)
+!   FSURD <n> <is> ... _D ...   (every control, every surface)
+!   FSURG <n> <is> ... _G ...   (every design variable, every surface)
+!   FBODY <ib> <CFBDY(1:3,ib)> <CMBDY(1:3,ib)> <CLBDY(ib)> <CDBDY(ib)>
+!          <CYBDY(ib)>   (BDFORC, every body; T324)
+!   DCPB <ib> <l> <DCPB(1:3,l)>   (every body segment's first node l)
+!   FTOT <CFTOT(1:3)> <CMTOT(1:3)> <CLTOT> <CDTOT> <CYTOT> <CDVTOT>
+!          (AERO's totals: surfaces, bodies, IYSYM, CDREF)
+!   FTOTU <n> <CFTOT_U(1:3,n)> <CMTOT_U(1:3,n)> <CLTOT_U(n)>
+!          <CDTOT_U(n)> <CYTOT_U(n)>   (n = 1..6)
+!   FTOTD <n> ... _D ...   (every control)
+!   FTOTG <n> ... _G ...   (every design variable)
+!   BTOTU <n> ... _U ...   (BDFORC alone from zero totals: the bodies'
+!          unit sensitivities summed in body order; only with bodies)
+!   TPRT <j> <RT1(1:3,j)> <RT2(1:3,j)> <RTC(1:3,j)> <NY> <NZ>
+!          (TPFORC's wake trace of every strip j, from its last vortex,
+!          in PGMAT's axes at alpha = beta = 0; NY, NZ its Trefftz-plane
+!          normal; T327. TPFORC's own code, copied.)
+!   TPV <j> <GAMS(j)> <VY> <VZ> <DWWAKE(j)>   (TPFORC's strip circulation
+!          and the crossflow velocity at strip j's trace centre, copied
+!          from TPFORC; DWWAKE from AERO's own TPFORC call; T328)
+!   TPVU <j> <GAMS_U(j,1:6)> <VY_U(1:6)> <VZ_U(1:6)>   (their unit
+!          sensitivities, every strip)
+!   TPFF <CLFF> <CYFF> <CDFF> <SPANEF>   (AERO's own TPFORC call; T329)
+!   TPFFU <n> <CLFF_U(n)> <CYFF_U(n)> <CDFF_U(n)> <SPANEF_U(n)>   (n = 1..6)
+!   TPFFD <n> ... _D ...   (every control)
+!   TPFFG <n> ... _G ...   (every design variable)
+!   HINGE <l> <CHINGE(l)> <CHINGE_U(l,1:6)>   (SFFORC's hinge moments,
+!          every control l, from AERO's call; T099)
+!   HINGED <l> <n> <CHINGE_D(l,n)>   (every control l and control n)
+!   HINGEG <l> <n> <CHINGE_G(l,n)>   (every control l and design n)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
       PROGRAM SOLVERDUMP
@@ -87,6 +133,13 @@
       LOGICAL ERROR, ROW
       INTEGER I, J, K, K40, N, NROWS, J1, JN, I1, IV, JV, L, KS
       REAL S, BETMD
+      REAL TP(3,3), TP_M(3,3), TP_A(3,3), TP_B(3,3)
+      REAL RT1(3,NSMAX), RT2(3,NSMAX), RTC(3,NSMAX)
+      REAL ALFAT, BETAT, DYT, DZT, DST
+      REAL GS(NSMAX), GSU(NSMAX,6), HPI, YOFF, ZOFF, TNY, TNZ, YC, ZC,
+     &     VY, VZ, VYU(6), VZU(6), DSYZ, RCORE, DY1, DY2, DZ1, DZ2,
+     &     RSQ1, RSQ2
+      INTEGER JC
 C
       IF(COMMAND_ARGUMENT_COUNT().NE.1) THEN
        WRITE(*,'(A)') 'usage: solverdump <file.avl>'
@@ -337,9 +390,279 @@ C     file's, as INPUT sets it).
      &   (CFSTRP(K,J), K = 1, 3), (CMSTRP(K,J), K = 1, 3),
      &   CLSTRP(J), CDSTRP(J), CYSTRP(J)
       ENDDO
+      DO J = 1, NSTRIP
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'FSPAN', J, CNC(J),
+     &   CL_LSTRP(J), CD_LSTRP(J), CMC4_LSTRP(J), CA_LSTRP(J),
+     &   CN_LSTRP(J), CLT_LSTRP(J), CLA_LSTRP(J), CMLE_LSTRP(J)
+      ENDDO
       DO J = 1, NSURF
        WRITE(*,'(A,1X,I0,9ES25.16E3)') 'FSURF', J,
      &   (CFSURF(K,J), K = 1, 3), (CMSURF(K,J), K = 1, 3),
      &   CLSURF(J), CDSURF(J), CYSURF(J)
+      ENDDO
+      DO J = 1, NSURF
+       WRITE(*,'(A,1X,I0,8ES25.16E3)') 'FSURFL', J,
+     &   (CF_LSRF(K,J), K = 1, 3), (CM_LSRF(K,J), K = 1, 3),
+     &   CL_LSRF(J), CD_LSRF(J)
+      ENDDO
+      DO I = 1, NVOR
+       ROW = NVOR.LE.100 .OR. MOD(I-1,K40).EQ.0 .OR. I.EQ.NVOR
+       IF(ROW) WRITE(*,'(A,1X,I0,7ES25.16E3)') 'DCP', I, DCP(I),
+     &   (DCP_U(I,N), N = 1, 6)
+      ENDDO
+      DO N = 1, NCONTROL
+       DO I = 1, NVOR
+        ROW = NVOR.LE.100 .OR. MOD(I-1,K40).EQ.0 .OR. I.EQ.NVOR
+        IF(ROW) WRITE(*,'(A,2(1X,I0),ES25.16E3)') 'DCPD', N, I,
+     &    DCP_D(I,N)
+       ENDDO
+      ENDDO
+      DO N = 1, NDESIGN
+       DO I = 1, NVOR
+        ROW = NVOR.LE.100 .OR. MOD(I-1,K40).EQ.0 .OR. I.EQ.NVOR
+        IF(ROW) WRITE(*,'(A,2(1X,I0),ES25.16E3)') 'DCPG', N, I,
+     &    DCP_G(I,N)
+       ENDDO
+      ENDDO
+      DO N = 1, 6
+       DO J = 1, NSTRIP
+        WRITE(*,'(A,2(1X,I0),10ES25.16E3)') 'FSTRU', N, J,
+     &    (CFST_U(K,J,N), K = 1, 3), (CMST_U(K,J,N), K = 1, 3),
+     &    CLST_U(J,N), CDST_U(J,N), CYST_U(J,N), CNC_U(J,N)
+       ENDDO
+      ENDDO
+      DO N = 1, NCONTROL
+       DO J = 1, NSTRIP
+        WRITE(*,'(A,2(1X,I0),10ES25.16E3)') 'FSTRD', N, J,
+     &    (CFST_D(K,J,N), K = 1, 3), (CMST_D(K,J,N), K = 1, 3),
+     &    CLST_D(J,N), CDST_D(J,N), CYST_D(J,N), CNC_D(J,N)
+       ENDDO
+      ENDDO
+      DO N = 1, NDESIGN
+       DO J = 1, NSTRIP
+        WRITE(*,'(A,2(1X,I0),10ES25.16E3)') 'FSTRG', N, J,
+     &    (CFST_G(K,J,N), K = 1, 3), (CMST_G(K,J,N), K = 1, 3),
+     &    CLST_G(J,N), CDST_G(J,N), CYST_G(J,N), CNC_G(J,N)
+       ENDDO
+      ENDDO
+      DO N = 1, 6
+       DO J = 1, NSURF
+        WRITE(*,'(A,2(1X,I0),9ES25.16E3)') 'FSURU', N, J,
+     &    (CFS_U(K,J,N), K = 1, 3), (CMS_U(K,J,N), K = 1, 3),
+     &    CLS_U(J,N), CDS_U(J,N), CYS_U(J,N)
+       ENDDO
+      ENDDO
+      DO N = 1, NCONTROL
+       DO J = 1, NSURF
+        WRITE(*,'(A,2(1X,I0),9ES25.16E3)') 'FSURD', N, J,
+     &    (CFS_D(K,J,N), K = 1, 3), (CMS_D(K,J,N), K = 1, 3),
+     &    CLS_D(J,N), CDS_D(J,N), CYS_D(J,N)
+       ENDDO
+      ENDDO
+      DO N = 1, NDESIGN
+       DO J = 1, NSURF
+        WRITE(*,'(A,2(1X,I0),9ES25.16E3)') 'FSURG', N, J,
+     &    (CFS_G(K,J,N), K = 1, 3), (CMS_G(K,J,N), K = 1, 3),
+     &    CLS_G(J,N), CDS_G(J,N), CYS_G(J,N)
+       ENDDO
+      ENDDO
+      DO J = 1, NBODY
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'FBODY', J,
+     &   (CFBDY(K,J), K = 1, 3), (CMBDY(K,J), K = 1, 3),
+     &   CLBDY(J), CDBDY(J), CYBDY(J)
+      ENDDO
+      DO J = 1, NBODY
+       DO I = 1, NL(J) - 1
+        L = LFRST(J) + I - 1
+        WRITE(*,'(A,2(1X,I0),3ES25.16E3)') 'DCPB', J, L,
+     &    (DCPB(K,L), K = 1, 3)
+       ENDDO
+      ENDDO
+      WRITE(*,'(A,10ES25.16E3)') 'FTOT', (CFTOT(K), K = 1, 3),
+     &  (CMTOT(K), K = 1, 3), CLTOT, CDTOT, CYTOT, CDVTOT
+      DO N = 1, 6
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'FTOTU', N,
+     &   (CFTOT_U(K,N), K = 1, 3), (CMTOT_U(K,N), K = 1, 3),
+     &   CLTOT_U(N), CDTOT_U(N), CYTOT_U(N)
+      ENDDO
+      DO N = 1, NCONTROL
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'FTOTD', N,
+     &   (CFTOT_D(K,N), K = 1, 3), (CMTOT_D(K,N), K = 1, 3),
+     &   CLTOT_D(N), CDTOT_D(N), CYTOT_D(N)
+      ENDDO
+      DO N = 1, NDESIGN
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'FTOTG', N,
+     &   (CFTOT_G(K,N), K = 1, 3), (CMTOT_G(K,N), K = 1, 3),
+     &   CLTOT_G(N), CDTOT_G(N), CYTOT_G(N)
+      ENDDO
+      IF(NBODY.GT.0) THEN
+       CDTOT = 0.
+       CYTOT = 0.
+       CLTOT = 0.
+       DO K = 1, 3
+        CFTOT(K) = 0.
+        CMTOT(K) = 0.
+       ENDDO
+       DO N = 1, 6
+        CDTOT_U(N) = 0.
+        CYTOT_U(N) = 0.
+        CLTOT_U(N) = 0.
+        DO K = 1, 3
+         CFTOT_U(K,N) = 0.
+         CMTOT_U(K,N) = 0.
+        ENDDO
+       ENDDO
+       CALL BDFORC
+       DO N = 1, 6
+        WRITE(*,'(A,1X,I0,9ES25.16E3)') 'BTOTU', N,
+     &    (CFTOT_U(K,N), K = 1, 3), (CMTOT_U(K,N), K = 1, 3),
+     &    CLTOT_U(N), CDTOT_U(N), CYTOT_U(N)
+       ENDDO
+      ENDIF
+C---- TPFORC's wake trace (atpforc.f, T327)
+      ALFAT = 0.
+      BETAT = 0.
+      CALL PGMAT(AMACH,ALFAT,BETAT,TP,TP_M,TP_A,TP_B)
+      DO J = 1, NSTRIP
+       I = IJFRST(J) + NVSTRP(J) - 1
+       DO K = 1, 3
+        RT1(K,J) = TP(K,1)*RV1(1,I)+TP(K,2)*RV1(2,I)+TP(K,3)*RV1(3,I)
+        RT2(K,J) = TP(K,1)*RV2(1,I)+TP(K,2)*RV2(2,I)+TP(K,3)*RV2(3,I)
+        RTC(K,J) = TP(K,1)*RC (1,I)+TP(K,2)*RC (2,I)+TP(K,3)*RC (3,I)
+       ENDDO
+       DYT = RT2(2,J) - RT1(2,J)
+       DZT = RT2(3,J) - RT1(3,J)
+       DST = SQRT(DYT*DYT + DZT*DZT)
+       WRITE(*,'(A,1X,I0,11ES25.16E3)') 'TPRT', J,
+     &   (RT1(K,J), K = 1, 3), (RT2(K,J), K = 1, 3),
+     &   (RTC(K,J), K = 1, 3), -DZT / DST, DYT / DST
+      ENDDO
+C---- TPFORC's strip circulations and trace velocities (T328), copied
+      HPI = 1.0 / (2.0*PI)
+      YOFF = 2.0*YSYM
+      ZOFF = 2.0*ZSYM
+      DO JC = 1, NSTRIP
+       GS(JC) = 0.
+       DO N = 1, 6
+        GSU(JC,N) = 0.
+       ENDDO
+       I1 = IJFRST(JC)
+       DO I = I1, I1+NVSTRP(JC)-1
+        GS(JC) = GS(JC) + GAM(I)
+        DO N = 1, 6
+         GSU(JC,N) = GSU(JC,N) + GAM_U(I,N)
+        ENDDO
+       ENDDO
+      ENDDO
+      DO 340 JC = 1, NSTRIP
+       DYT = RT2(2,JC) - RT1(2,JC)
+       DZT = RT2(3,JC) - RT1(3,JC)
+       YC = RTC(2,JC)
+       ZC = RTC(3,JC)
+       VY = 0.
+       VZ = 0.
+       DO N = 1, 6
+        VYU(N) = 0.
+        VZU(N) = 0.
+       ENDDO
+       DO 330 JV = 1, NSTRIP
+        DSYZ = SQRT(  (RT2(2,JV)-RT1(2,JV))**2
+     &              + (RT2(3,JV)-RT1(3,JV))**2 )
+        IF(LNCOMP(LSSURF(JC)) .EQ. LNCOMP(LSSURF(JV))) THEN
+         RCORE = 0.
+        ELSE
+         RCORE = MAX( VRCOREC*CHORD(JV) , VRCOREW*DSYZ )
+        ENDIF
+        DY1 = YC - RT1(2,JV)
+        DY2 = YC - RT2(2,JV)
+        DZ1 = ZC - RT1(3,JV)
+        DZ2 = ZC - RT2(3,JV)
+        RSQ1 = SQRT((DY1**2 + DZ1**2)**2 + RCORE**4)
+        RSQ2 = SQRT((DY2**2 + DZ2**2)**2 + RCORE**4)
+        VY = VY + HPI*GS(JV)*( DZ1/RSQ1 - DZ2/RSQ2)
+        VZ = VZ + HPI*GS(JV)*(-DY1/RSQ1 + DY2/RSQ2)
+        DO N = 1, 6
+         VYU(N) = VYU(N) + HPI*GSU(JV,N)*( DZ1/RSQ1 - DZ2/RSQ2)
+         VZU(N) = VZU(N) + HPI*GSU(JV,N)*(-DY1/RSQ1 + DY2/RSQ2)
+        ENDDO
+        IF(IZSYM.NE.0) THEN
+         DY1 = YC -       RT1(2,JV)
+         DY2 = YC -       RT2(2,JV)
+         DZ1 = ZC - (ZOFF-RT1(3,JV))
+         DZ2 = ZC - (ZOFF-RT2(3,JV))
+         RSQ1 = DY1*DY1 + DZ1*DZ1
+         RSQ2 = DY2*DY2 + DZ2*DZ2
+         VY = VY - HPI*GS(JV)*( DZ1/RSQ1 - DZ2/RSQ2)*IZSYM
+         VZ = VZ - HPI*GS(JV)*(-DY1/RSQ1 + DY2/RSQ2)*IZSYM
+         DO N = 1, 6
+          VYU(N) = VYU(N) - HPI*GSU(JV,N)*( DZ1/RSQ1 - DZ2/RSQ2)*IZSYM
+          VZU(N) = VZU(N) - HPI*GSU(JV,N)*(-DY1/RSQ1 + DY2/RSQ2)*IZSYM
+         ENDDO
+        ENDIF
+        IF(IYSYM.NE.0) THEN
+         DY1 = YC - (YOFF-RT1(2,JV))
+         DY2 = YC - (YOFF-RT2(2,JV))
+         DZ1 = ZC -       RT1(3,JV)
+         DZ2 = ZC -       RT2(3,JV)
+         RSQ1 = DY1*DY1 + DZ1*DZ1
+         RSQ2 = DY2*DY2 + DZ2*DZ2
+         VY = VY - HPI*GS(JV)*( DZ1/RSQ1 - DZ2/RSQ2)*IYSYM
+         VZ = VZ - HPI*GS(JV)*(-DY1/RSQ1 + DY2/RSQ2)*IYSYM
+         DO N = 1, 6
+          VYU(N) = VYU(N) - HPI*GSU(JV,N)*( DZ1/RSQ1 - DZ2/RSQ2)*IYSYM
+          VZU(N) = VZU(N) - HPI*GSU(JV,N)*(-DY1/RSQ1 + DY2/RSQ2)*IYSYM
+         ENDDO
+         IF(IZSYM.NE.0) THEN
+          DY1 = YC - (YOFF-RT1(2,JV))
+          DY2 = YC - (YOFF-RT2(2,JV))
+          DZ1 = ZC - (ZOFF-RT1(3,JV))
+          DZ2 = ZC - (ZOFF-RT2(3,JV))
+          RSQ1 = DY1*DY1 + DZ1*DZ1
+          RSQ2 = DY2*DY2 + DZ2*DZ2
+          VY = VY + HPI*GS(JV)*( DZ1/RSQ1 - DZ2/RSQ2)*IYSYM*IZSYM
+          VZ = VZ + HPI*GS(JV)*(-DY1/RSQ1 + DY2/RSQ2)*IYSYM*IZSYM
+          DO N = 1, 6
+           VYU(N) = VYU(N)
+     &       - HPI*GSU(JV,N)*( DZ1/RSQ1 - DZ2/RSQ2)*IYSYM*IZSYM
+           VZU(N) = VZU(N)
+     &       - HPI*GSU(JV,N)*(-DY1/RSQ1 + DY2/RSQ2)*IYSYM*IZSYM
+          ENDDO
+         ENDIF
+        ENDIF
+  330  CONTINUE
+       WRITE(*,'(A,1X,I0,4ES25.16E3)') 'TPV', JC, GS(JC), VY, VZ,
+     &   DWWAKE(JC)
+       WRITE(*,'(A,1X,I0,18ES25.16E3)') 'TPVU', JC,
+     &   (GSU(JC,N), N = 1, 6), (VYU(N), N = 1, 6), (VZU(N), N = 1, 6)
+  340 CONTINUE
+      WRITE(*,'(A,4ES25.16E3)') 'TPFF', CLFF, CYFF, CDFF, SPANEF
+      DO N = 1, 6
+       WRITE(*,'(A,1X,I0,4ES25.16E3)') 'TPFFU', N,
+     &   CLFF_U(N), CYFF_U(N), CDFF_U(N), SPANEF_U(N)
+      ENDDO
+      DO N = 1, NCONTROL
+       WRITE(*,'(A,1X,I0,4ES25.16E3)') 'TPFFD', N,
+     &   CLFF_D(N), CYFF_D(N), CDFF_D(N), SPANEF_D(N)
+      ENDDO
+      DO N = 1, NDESIGN
+       WRITE(*,'(A,1X,I0,4ES25.16E3)') 'TPFFG', N,
+     &   CLFF_G(N), CYFF_G(N), CDFF_G(N), SPANEF_G(N)
+      ENDDO
+C---- SFFORC's hinge moments from AERO's call (T099)
+      DO L = 1, NCONTROL
+       WRITE(*,'(A,1X,I0,7ES25.16E3)') 'HINGE', L, CHINGE(L),
+     &   (CHINGE_U(L,N), N = 1, 6)
+      ENDDO
+      DO L = 1, NCONTROL
+       DO N = 1, NCONTROL
+        WRITE(*,'(A,2(1X,I0),ES25.16E3)') 'HINGED', L, N,
+     &    CHINGE_D(L,N)
+       ENDDO
+      ENDDO
+      DO L = 1, NCONTROL
+       DO N = 1, NDESIGN
+        WRITE(*,'(A,2(1X,I0),ES25.16E3)') 'HINGEG', L, N,
+     &    CHINGE_G(L,N)
+       ENDDO
       ENDDO
       END

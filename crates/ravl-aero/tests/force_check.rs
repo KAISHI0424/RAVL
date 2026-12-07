@@ -101,23 +101,29 @@ fn ft_values(case: &Case, p: &OperatingPoint, s: &Solution) -> Vec<(&'static str
 /// conversion); the rest are results.
 const N_STATE: usize = 14;
 
+/// The names of [`ft_values`], in order.
+const FT_NAMES: [&str; 30] = [
+    "Sref", "Cref", "Bref", "Xref", "Yref", "Zref", "Alpha", "pb/2V", "p'b/2V", "Beta", "qc/2V",
+    "Mach", "rb/2V", "r'b/2V", "CXtot", "Cltot", "Cl'tot", "CYtot", "Cmtot", "CZtot", "Cntot",
+    "Cn'tot", "CLtot", "CDtot", "CDvis", "CDind", "CLff", "CDff", "CYff", "e",
+];
+
 fn scalar(t: &MrfFile, what: &str, k: &str) -> f64 {
     t.scalar(k).unwrap_or_else(|| panic!("{what}: no {k}"))
 }
 
-/// Compares a solution with AVL's FT output; returns the values compared
-/// and the worst result error as a fraction of the largest total.
-fn compare_ft(
-    what: &str,
-    case: &Case,
-    p: &OperatingPoint,
-    s: &Solution,
-    ft: &MrfFile,
-) -> Result<(usize, f64), String> {
-    let ours = ft_values(case, p, s);
-    let size = ours[N_STATE..]
+/// The size FT results are measured against: the largest total AVL
+/// printed, at least 1e-3.
+fn ft_size(what: &str, ft: &MrfFile) -> f64 {
+    FT_NAMES[N_STATE..]
         .iter()
-        .fold(1e-3f64, |a, (k, _)| a.max(scalar(ft, what, k).abs()));
+        .fold(1e-3f64, |a, k| a.max(scalar(ft, what, k).abs()))
+}
+
+/// Compares the numbers of [`ft_values`] with AVL's; returns the worst
+/// result error as a fraction of [`ft_size`].
+fn compare_values(what: &str, ours: &[(&'static str, f64)], ft: &MrfFile) -> Result<f64, String> {
+    let size = ft_size(what, ft);
     let mut worst = 0.0f64;
     for (i, (k, got)) in ours.iter().enumerate() {
         let want = scalar(ft, what, k);
@@ -134,6 +140,20 @@ fn compare_ft(
             return Err(format!("{what}: {k} {got:e} vs {want:e} (error {err:e})"));
         }
     }
+    Ok(worst)
+}
+
+/// Compares a solution with AVL's FT output; returns the values compared
+/// and the worst result error as a fraction of the largest total.
+fn compare_ft(
+    what: &str,
+    case: &Case,
+    p: &OperatingPoint,
+    s: &Solution,
+    ft: &MrfFile,
+) -> Result<(usize, f64), String> {
+    let ours = ft_values(case, p, s);
+    let worst = compare_values(what, &ours, ft)?;
     let names: Vec<String> = case
         .avl
         .control_names()
@@ -589,4 +609,124 @@ fn without_a_run_file_the_default_case_is_the_avl_files() {
     other.cdp = Some(0.02);
     let q = operating_point(&case.run, &other, 4, 0, AxisOptions::default()).unwrap();
     assert_eq!((q.mach, q.xyz_ref, q.cdref), (0.3, [1.0, 2.0, 3.0], 0.02));
+}
+
+/// The untrimmed reference cases of T089's list: (sample, case from 1).
+fn untrimmed_cases() -> Vec<(String, usize)> {
+    let list =
+        std::fs::read_to_string(workspace_root().join("tests/data/untrimmed-cases.txt")).unwrap();
+    list.lines()
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        .map(|l| {
+            let (head, _) = l.split_once(':').unwrap();
+            let (name, ir) = head.split_once(' ').unwrap();
+            (name.to_string(), ir.parse().unwrap())
+        })
+        .collect()
+}
+
+/// What one untrimmed case gave: the number of values compared, the
+/// worst result error, and the features it exercises.
+struct CaseResult {
+    what: String,
+    values: usize,
+    worst: f64,
+    features: [bool; 8],
+}
+
+/// The features counted over the untrimmed cases, in `CaseResult` order.
+const FEATURES: [&str; 8] = [
+    "a run file",
+    "a reference point moved by the run case",
+    "controls",
+    "design variables",
+    "bodies",
+    "a drag polar",
+    "a y symmetry plane",
+    "a z symmetry plane or ground",
+];
+
+fn check_untrimmed(name: &str, ir: usize) -> Result<CaseResult, String> {
+    let what = format!("{name} ft-{ir}");
+    let (case, mesh) = load_case(name);
+    let point = point_of(&case, &mesh, ir - 1).map_err(|e| format!("{what}: {e}"))?;
+    let sol = solve(&case.avl, &mesh, &point, &vec![0.0; mesh.n_designs])
+        .map_err(|e| format!("{what}: {e}"))?;
+    let reference = reference_case(name).map_err(|e| format!("{what}: {e:?}"))?;
+    let ft = &reference.forces[ir - 1];
+    let (values, worst) = compare_ft(&what, &case, &point, &sol, ft)?;
+
+    // The comparison sees an error of 1e-9 of the largest total in any
+    // single result, so an empty list of differences means something.
+    let ours = ft_values(&case, &point, &sol);
+    let size = ft_size(&what, ft);
+    for i in N_STATE..ours.len() {
+        let mut off = ours.clone();
+        off[i].1 += 1e-9 * size;
+        match compare_values(&what, &off, ft) {
+            Err(e) if e.starts_with(&format!("{what}: {} ", FT_NAMES[i])) => {}
+            other => return Err(format!("{what}: a shifted {} gave {other:?}", FT_NAMES[i])),
+        }
+    }
+    let h = &case.avl.header;
+    Ok(CaseResult {
+        what,
+        values,
+        worst,
+        features: [
+            matches!(case.run, RunFile::Read { .. }),
+            point.xyz_ref != h.xyz_ref,
+            mesh.n_controls > 0,
+            mesh.n_designs > 0,
+            !mesh.bodies.is_empty(),
+            mesh.strips.iter().any(|s| s.viscous),
+            h.iysym != 0,
+            h.izsym != 0,
+        ],
+    })
+}
+
+/// T331: every untrimmed reference case, from its files to AVL's FT
+/// output. The list of differences must be empty.
+#[test]
+fn every_untrimmed_reference_case_gives_avls_ft_output() {
+    use rayon::prelude::*;
+    let cases = untrimmed_cases();
+    assert_eq!(cases.len(), 43);
+    let results: Vec<Result<CaseResult, String>> = cases
+        .par_iter()
+        .map(|(name, ir)| check_untrimmed(name, *ir))
+        .collect();
+    let differences: Vec<&String> = results.iter().filter_map(|r| r.as_ref().err()).collect();
+    assert!(
+        differences.is_empty(),
+        "{} of {} cases differ:\n{}",
+        differences.len(),
+        cases.len(),
+        differences
+            .iter()
+            .map(|s| s.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    let ok: Vec<&CaseResult> = results.iter().map(|r| r.as_ref().unwrap()).collect();
+    let values: usize = ok.iter().map(|r| r.values).sum();
+    let worst = ok
+        .iter()
+        .max_by(|a, b| a.worst.total_cmp(&b.worst))
+        .unwrap();
+    eprintln!(
+        "{values} values; worst FT error {:e} of the largest total ({})",
+        worst.worst, worst.what
+    );
+    let counts: Vec<usize> = (0..FEATURES.len())
+        .map(|k| ok.iter().filter(|r| r.features[k]).count())
+        .collect();
+    for (f, n) in FEATURES.iter().zip(&counts) {
+        eprintln!("{n:3} cases with {f}");
+    }
+    // 30 numbers per FT output plus every deflection; and what the 43
+    // cases cover, so a change of the reference set shows here.
+    assert_eq!(values, 1350);
+    assert_eq!(counts, [4, 1, 26, 5, 3, 2, 10, 2]);
 }

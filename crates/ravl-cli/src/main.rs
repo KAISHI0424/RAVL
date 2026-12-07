@@ -29,7 +29,21 @@ fn run(cli: Cli) -> ExitCode {
         } => check::run(&file, json, controls, limits, names),
         Command::Mass { file, avl, json } => mass::run(&file, avl.as_deref(), json),
         Command::Fmt { file, check, write } => fmt::run(&file, fmt::Mode::of(check, write)),
-        Command::Stl { file, output } => stl::run(&file, output.as_deref()),
+        Command::Stl {
+            file,
+            output,
+            ascii,
+            chord_points,
+            body_points,
+        } => stl::run(
+            &file,
+            output.as_deref(),
+            &stl::Options {
+                ascii,
+                chord_points,
+                body_points,
+            },
+        ),
     }
 }
 

@@ -100,14 +100,34 @@ pub enum Command {
         write: bool,
     },
     /// Write the surfaces (with airfoil thickness) and bodies of a
-    /// configuration (.avl) as one binary STL, a named solid each
+    /// configuration (.avl) as one STL file, a named solid each
     Stl {
         /// The .avl file
         file: PathBuf,
         /// The STL file to write [default: FILE with the extension .stl]
         #[arg(short, long, value_name = "OUT.stl")]
         output: Option<PathBuf>,
+        /// Write ASCII STL (a `solid NAME` block per solid, numbers that
+        /// read back exactly) instead of binary
+        #[arg(long)]
+        ascii: bool,
+        /// Resample every wing section to N points along the chord, on
+        /// each of the upper and lower surfaces (cosine spacing, dense at
+        /// the edges) [default: each airfoil's own points]
+        #[arg(long, value_name = "N", value_parser = at_least::<2>)]
+        chord_points: Option<usize>,
+        /// Points around each body ring
+        #[arg(long, value_name = "N", default_value_t = 24, value_parser = at_least::<3>)]
+        body_points: usize,
     },
+}
+
+/// A whole number from `MIN` up, for a count option.
+fn at_least<const MIN: usize>(s: &str) -> Result<usize, String> {
+    match s.parse::<usize>() {
+        Ok(n) if n >= MIN => Ok(n),
+        _ => Err(format!("must be a whole number from {MIN} up")),
+    }
 }
 
 impl Command {

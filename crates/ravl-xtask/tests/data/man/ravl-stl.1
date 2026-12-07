@@ -2,15 +2,24 @@
 .el .ds Aq '
 .TH ravl-stl 1  "ravl-stl 0.0.1" 
 .SH NAME
-ravl\-stl \- Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one binary STL, a named solid each
+ravl\-stl \- Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL file, a named solid each
 .SH SYNOPSIS
-\fBravl stl\fR [\fB\-o\fR|\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl stl\fR [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-ascii\fR] [\fB\-\-chord\-points\fR] [\fB\-\-body\-points\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
-Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one binary STL, a named solid each
+Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL file, a named solid each
 .SH OPTIONS
 .TP
 \fB\-o\fR, \fB\-\-output\fR \fI<OUT.stl>\fR
 The STL file to write [default: FILE with the extension .stl]
+.TP
+\fB\-\-ascii\fR
+Write ASCII STL (a `solid NAME` block per solid, numbers that read back exactly) instead of binary
+.TP
+\fB\-\-chord\-points\fR \fI<N>\fR
+Resample every wing section to N points along the chord, on each of the upper and lower surfaces (cosine spacing, dense at the edges) [default: each airfoil\*(Aqs own points]
+.TP
+\fB\-\-body\-points\fR \fI<N>\fR [default: 24]
+Points around each body ring
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

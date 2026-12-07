@@ -27,7 +27,7 @@ fn subcommands() -> Vec<(String, Vec<String>)> {
 #[test]
 fn the_command_line_is_the_programs() {
     // The generator documents what `ravl` parses: check, mass, fmt and stl,
-    // with check's four flags and mass's --avl and --json.
+    // with check's four flags, mass's --avl and --json, and stl's options.
     assert_eq!(
         subcommands(),
         [
@@ -42,7 +42,15 @@ fn the_command_line_is_the_programs() {
             ),
             ("mass".to_string(), vec!["avl".into(), "json".into()]),
             ("fmt".to_string(), vec!["check".into(), "write".into()]),
-            ("stl".to_string(), vec!["output".into()]),
+            (
+                "stl".to_string(),
+                vec![
+                    "output".into(),
+                    "ascii".into(),
+                    "chord-points".into(),
+                    "body-points".into()
+                ]
+            ),
         ]
     );
 }

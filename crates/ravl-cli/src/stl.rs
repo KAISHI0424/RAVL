@@ -1,5 +1,5 @@
 //! `ravl stl <file.avl> -o out.stl`: the case's surfaces (lofted with their
-//! airfoil thickness) and bodies as one binary STL (task T633).
+//! airfoil thickness) and bodies as one STL file (task T633; options T634).
 //!
 //! The file is loaded as `ravl check` loads it. Every surface and body
 //! becomes a closed solid (`ravl_geom::solids::case_solids`), with its
@@ -13,12 +13,36 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use ravl_geom::loft::MeshOptions;
 use ravl_geom::solids::{CaseSolids, SolidKind, case_solids};
 
 use crate::check::{error_text, warning_lines};
 
-/// Points around each body ring.
+/// Points around each body ring unless `--body-points` says otherwise.
 pub const BODY_POINTS: usize = 24;
+
+/// How `ravl stl` builds and writes the solids (task T634).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Options {
+    /// ASCII STL instead of binary.
+    pub ascii: bool,
+    /// Resample every wing section to this many chordwise points
+    /// (`ravl_geom::loft::MeshOptions::chord_points`); `None` keeps each
+    /// airfoil's own points.
+    pub chord_points: Option<usize>,
+    /// Points around each body ring.
+    pub body_points: usize,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            ascii: false,
+            chord_points: None,
+            body_points: BODY_POINTS,
+        }
+    }
+}
 
 /// The output path: `output` if given, else `<file>` with `.stl` for its
 /// extension.
@@ -35,16 +59,30 @@ fn kind_word(k: SolidKind) -> &'static str {
 }
 
 /// The solids `ravl stl` writes for a loaded file: [`case_solids`] with
-/// [`BODY_POINTS`], touching pairs merged.
+/// `options`' body points, the wings meshed again at its chord points when
+/// it gives them ([`CaseSolids::with_wing_options`]), then touching pairs
+/// merged.
 ///
 /// # Errors
-/// The text of [`ravl_geom::solids::LayoutFailed`].
+/// The text of [`ravl_geom::solids::LayoutFailed`], or of the
+/// [`ravl_geom::loft::WingMeshError`] of a wing that can't be meshed at the
+/// chord points asked for.
 pub fn solids(
     file: &ravl_io::avl::AvlFile,
     dir: &Path,
     latin1: bool,
+    options: &Options,
 ) -> Result<CaseSolids, String> {
-    let c = case_solids(file, dir, latin1, BODY_POINTS).map_err(|e| e.to_string())?;
+    let mut c = case_solids(file, dir, latin1, options.body_points).map_err(|e| e.to_string())?;
+    if options.chord_points.is_some() {
+        let wing = MeshOptions {
+            chord_points: options.chord_points,
+            ..MeshOptions::default()
+        };
+        c = c
+            .with_wing_options(file, dir, &wing)
+            .map_err(|e| e.to_string())?;
+    }
     Ok(c.with_touching_pairs_merged(file))
 }
 
@@ -87,10 +125,10 @@ pub fn summary(out_name: &str, c: &CaseSolids) -> String {
 }
 
 /// Runs `ravl stl`: the file's warnings (as `ravl check` prints them),
-/// [`notes`] and, once written, [`summary`] on stderr; the STL in `output` (default
-/// `<file>.stl`). Exit code 1, with no file written, when the file can't
+/// [`notes`] and, once written, [`summary`] on stderr; the STL (binary, or
+/// ASCII with `options.ascii`) in `output` (default `<file>.stl`). Exit code 1, with no file written, when the file can't
 /// be read or is refused, or when nothing in it can be meshed.
-pub fn run(path: &Path, output: Option<&Path>) -> ExitCode {
+pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
     let name = path.display().to_string();
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
@@ -113,7 +151,7 @@ pub fn run(path: &Path, output: Option<&Path>) -> ExitCode {
     let _ = std::io::stderr()
         .lock()
         .write_all(&warning_lines(&name, &file, latin1));
-    let c = match solids(&file, dir, latin1) {
+    let c = match solids(&file, dir, latin1, options) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("ravl stl: can't mesh {name}: {e}");
@@ -125,7 +163,12 @@ pub fn run(path: &Path, output: Option<&Path>) -> ExitCode {
         eprintln!("ravl stl: nothing in {name} can be meshed; no STL written");
         return ExitCode::FAILURE;
     }
-    let stl = match c.binary_stl() {
+    let stl = if options.ascii {
+        c.ascii_stl().map(String::into_bytes)
+    } else {
+        c.binary_stl()
+    };
+    let stl = match stl {
         Ok(b) => b,
         Err(e) => {
             eprintln!("ravl stl: can't write the STL of {name}: {e}");

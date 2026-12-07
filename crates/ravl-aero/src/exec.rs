@@ -27,7 +27,7 @@ use crate::hinge::{HingeMoment, hinge_moments};
 use crate::linsolve::LuError;
 use crate::mach::{MachError, prandtl_glauert};
 use crate::sfforc::{
-    References, StabilityForce, StripForce, stability_force, strip_forces, strips_derivs,
+    Loads, References, StabilityForce, StripForce, stability_force, strip_forces, strips_derivs,
     strips_viscous, surfaces_derivs, surfaces_loads, vortex_forces,
 };
 use crate::totals::{Totals, aero_totals, surface_viscous_drag};
@@ -295,6 +295,11 @@ pub struct Solution {
     pub hinges: Vec<HingeMoment>,
     /// Each strip's forces and spanloading (SFFORC), in strip order.
     pub strips: Vec<StripForce>,
+    /// Each surface's loads (SFFORC's `CFSURF`, `CMSURF`, `CLSURF`,
+    /// `CDSURF`, `CYSURF`), in surface order, images included.
+    pub surfaces: Vec<Loads>,
+    /// Each surface's viscous drag (`CDVSURF`), in surface order.
+    pub surface_cdv: Vec<f64>,
 }
 
 /// The reference area and lengths AVL uses for a file.
@@ -496,11 +501,13 @@ pub fn solve_with_body_setup(
         })
         .collect();
 
+    let surfaces = surfaces_loads(mesh, &strips, &stab, refs);
+    let surface_cdv = surface_viscous_drag(mesh, &cdv, refs);
     let totals = aero_totals(
         mesh,
-        &surfaces_loads(mesh, &strips, &stab, refs),
+        &surfaces,
         &surfaces_derivs(mesh, &strip_d, refs),
-        &surface_viscous_drag(mesh, &cdv, refs),
+        &surface_cdv,
         &bodies,
         planes.iysym,
         point.cdref,
@@ -519,6 +526,8 @@ pub fn solve_with_body_setup(
         far_field,
         hinges,
         strips,
+        surfaces,
+        surface_cdv,
     })
 }
 

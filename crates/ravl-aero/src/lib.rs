@@ -19,6 +19,7 @@ pub mod lattice;
 pub mod linsolve;
 pub mod mach;
 pub mod outhinge;
+pub mod outst;
 pub mod outtot;
 pub mod sfforc;
 pub mod totals;
@@ -58,6 +59,7 @@ pub use lattice::{bound_points, control_points, horseshoes};
 pub use linsolve::{CONDITION_WARNING, ConditionWarning, Lu, LuError};
 pub use mach::{MachError, prandtl_glauert};
 pub use outhinge::{HingeRow, hinge_moment_dimensional, hinge_table};
+pub use outst::{VariableColumn, stability_derivatives_text};
 pub use outtot::{
     TotalForceHeader, TotalForceValues, axis_type, total_force_values, total_forces_text,
 };

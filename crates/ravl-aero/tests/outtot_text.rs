@@ -11,14 +11,12 @@
 
 mod common;
 
-use common::{load_case, printed_point, solved};
+use common::{as_refs, load_case, mrf_values, printed_point, solved, unsigned_zeros};
 use ravl_aero::{
     AxisOptions, TotalForceHeader, TotalForceValues, references, total_force_values,
     total_forces_text,
 };
-use ravl_testdata::{
-    CommandFormat, MrfFile, SOLVER_CASES, command_output, reference_case, workspace_root,
-};
+use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case, workspace_root};
 
 /// A number below this (and not zero) is rounding noise.
 const NOISE: f64 = 1e-9;
@@ -27,36 +25,6 @@ const NOISE: f64 = 1e-9;
 /// equals byte for byte (the rest hold noise and equal it but for the
 /// sign of a printed zero).
 const COVERED: (usize, usize) = (210, 170);
-
-fn mrf_values(ft: &MrfFile, what: &str) -> TotalForceValues {
-    let s = |k: &str| ft.scalar(k).unwrap_or_else(|| panic!("{what}: no {k}"));
-    TotalForceValues {
-        alpha: s("Alpha"),
-        pb2v: s("pb/2V"),
-        pb2v_s: s("p'b/2V"),
-        beta: s("Beta"),
-        qc2v: s("qc/2V"),
-        mach: s("Mach"),
-        rb2v: s("rb/2V"),
-        rb2v_s: s("r'b/2V"),
-        cx: s("CXtot"),
-        cl_roll: s("Cltot"),
-        cl_roll_s: s("Cl'tot"),
-        cy: s("CYtot"),
-        cm: s("Cmtot"),
-        cz: s("CZtot"),
-        cn: s("Cntot"),
-        cn_s: s("Cn'tot"),
-        cl: s("CLtot"),
-        cd: s("CDtot"),
-        cdv: s("CDvis"),
-        cdi: s("CDind"),
-        clff: s("CLff"),
-        cdff: s("CDff"),
-        cyff: s("CYff"),
-        e: s("e"),
-    }
-}
 
 /// The numbers of each listing line, by line index (the lines that carry
 /// numbers from [`TotalForceValues`] or the deflections).
@@ -83,33 +51,6 @@ fn line_numbers(v: &TotalForceValues, controls: &[f64], designs: &[f64]) -> Vec<
             .map(|(k, d)| (first + k, vec![*d])),
     );
     out
-}
-
-fn as_refs(list: &[(String, f64)]) -> Vec<(&str, f64)> {
-    list.iter().map(|(n, v)| (n.as_str(), *v)).collect()
-}
-
-/// A line with each printed negative zero (`-0.00000` and the like)
-/// turned into a positive one.
-fn unsigned_zeros(line: &str) -> String {
-    ["-0.0000000", "-0.00000", "-0.0000", "-0.000"]
-        .iter()
-        .fold(line.to_string(), |l, z| {
-            let plus = format!(" {}", &z[1..]);
-            l.split(z)
-                .enumerate()
-                .map(|(i, part)| {
-                    // Only a whole field: the zero must not go on with a digit.
-                    if i > 0 && part.starts_with(|c: char| c.is_ascii_digit()) {
-                        format!("{z}{part}")
-                    } else if i > 0 {
-                        format!("{plus}{part}")
-                    } else {
-                        part.to_string()
-                    }
-                })
-                .collect()
-        })
 }
 
 fn noisy(x: f64) -> bool {

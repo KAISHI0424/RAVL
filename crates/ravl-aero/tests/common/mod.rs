@@ -72,3 +72,59 @@ pub fn solved(
     };
     solve_with_body_setup(&case.avl, mesh, p, &vec![0.0; mesh.n_designs], body_ref)
 }
+
+/// The numbers of an FT output (and of the head of an ST output) by the
+/// name they have in the file: the
+/// first [`N_STATE`] describe the state, the rest are results.
+pub const FT_NAMES: [&str; 30] = [
+    "Sref", "Cref", "Bref", "Xref", "Yref", "Zref", "Alpha", "pb/2V", "p'b/2V", "Beta", "qc/2V",
+    "Mach", "rb/2V", "r'b/2V", "CXtot", "Cltot", "Cl'tot", "CYtot", "Cmtot", "CZtot", "Cntot",
+    "Cn'tot", "CLtot", "CDtot", "CDvis", "CDind", "CLff", "CDff", "CYff", "e",
+];
+pub const N_STATE: usize = 14;
+
+/// What the `FT` output prints for a solution, in [`FT_NAMES`] order.
+pub fn ft_values(case: &Case, p: &OperatingPoint, s: &Solution) -> [f64; 30] {
+    let refs = references(&case.avl.header);
+    let dir = AxisOptions::default().dir();
+    let (ca, sa) = (p.alpha.cos(), p.alpha.sin());
+    let w = p.wrot;
+    let (cf, cm) = (s.totals.loads.cf, s.totals.loads.cm);
+    let ff = s.far_field.value;
+    [
+        refs.sref,
+        refs.cref,
+        refs.bref,
+        p.xyz_ref[0],
+        p.xyz_ref[1],
+        p.xyz_ref[2],
+        p.alpha / DTR,
+        dir * w.x * refs.bref / 2.0,
+        dir * (w.x * ca + w.z * sa) * refs.bref / 2.0,
+        p.beta / DTR,
+        w.y * refs.cref / 2.0,
+        p.mach,
+        dir * w.z * refs.bref / 2.0,
+        dir * (w.z * ca - w.x * sa) * refs.bref / 2.0,
+        dir * cf.x,
+        dir * cm.x,
+        dir * (cm.x * ca + cm.z * sa),
+        cf.y,
+        cm.y,
+        dir * cf.z,
+        dir * cm.z,
+        dir * (cm.z * ca - cm.x * sa),
+        s.totals.loads.cl,
+        s.totals.loads.cd,
+        s.totals.cdv,
+        s.totals.loads.cd - s.totals.cdv,
+        ff.cl,
+        ff.cd,
+        ff.cy,
+        ff.spanef,
+    ]
+}
+
+pub fn printed(ft: &MrfFile, what: &str) -> [f64; 30] {
+    FT_NAMES.map(|k| ft.scalar(k).unwrap_or_else(|| panic!("{what}: no {k}")))
+}

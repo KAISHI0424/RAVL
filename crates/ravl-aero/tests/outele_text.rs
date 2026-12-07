@@ -10,6 +10,8 @@
 
 mod common;
 
+use common::assert_lines_covered;
+
 use common::{compare_mrf, load_case, printed_point, solved, unsigned_zeros};
 use ravl_aero::{
     AxisOptions, ElementRow, ElementStrip, ElementSurface, SurfaceForceRow, element_blocks,
@@ -205,5 +207,5 @@ fn the_element_force_listing_is_avls() {
         eprintln!("{name}: {exact} of {lines} lines byte for byte");
         total = (total.0 + lines, total.1 + exact);
     }
-    assert_eq!(total, COVERED);
+    assert_lines_covered("byte-for-byte lines", total, COVERED);
 }

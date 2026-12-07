@@ -27,8 +27,8 @@ use crate::hinge::{HingeMoment, hinge_moments};
 use crate::linsolve::LuError;
 use crate::mach::{MachError, prandtl_glauert};
 use crate::sfforc::{
-    References, StabilityForce, stability_force, strip_forces, strips_derivs, strips_viscous,
-    surfaces_derivs, surfaces_loads, vortex_forces,
+    References, StabilityForce, StripForce, stability_force, strip_forces, strips_derivs,
+    strips_viscous, surfaces_derivs, surfaces_loads, vortex_forces,
 };
 use crate::totals::{Totals, aero_totals, surface_viscous_drag};
 use crate::tpforc::{FarField, far_field, strip_circulations, trace_velocities, trefftz_trace};
@@ -293,6 +293,8 @@ pub struct Solution {
     pub far_field: FarField,
     /// Each control's hinge moment (SFFORC's `CHINGE`), in control order.
     pub hinges: Vec<HingeMoment>,
+    /// Each strip's forces and spanloading (SFFORC), in strip order.
+    pub strips: Vec<StripForce>,
 }
 
 /// The reference area and lengths AVL uses for a file.
@@ -457,6 +459,7 @@ pub fn solve_with_body_setup(
         bodies,
         far_field,
         hinges,
+        strips,
     })
 }
 

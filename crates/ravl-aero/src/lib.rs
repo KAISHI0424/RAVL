@@ -11,6 +11,7 @@ pub mod exec;
 pub mod freestream;
 pub mod gamsum;
 pub mod gdcalc;
+pub mod getvm;
 pub mod hinge;
 pub mod influence;
 pub mod lattice;
@@ -47,6 +48,7 @@ pub use gamsum::{Circulation, Flow, body_strengths, gamsum};
 pub use gdcalc::{
     control_state_rhs, control_state_solutions, design_state_rhs, design_state_solutions,
 };
+pub use getvm::{ShearStation, SurfaceShear, shear_bending};
 pub use hinge::{HingeMoment, hinge_moments};
 pub use influence::{CoreSize, FieldPoint, Horseshoe, ImagePlanes, vvor, vvor_par};
 pub use lattice::{bound_points, control_points, horseshoes};

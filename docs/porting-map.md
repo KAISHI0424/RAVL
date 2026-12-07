@@ -233,7 +233,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `OUTVM` | subroutine | 21 | | todo |  |
+| `OUTVM` | subroutine | 21 | `ravl_aero::getvm::shear_bending` (`SurfaceShear`, `ShearStation`) | partial | The curves of the `VM` command (T100): each surface's spanloading `CNC` summed with the trapezoid rule from the last strip to the first, `2Y/Bref`, `Vz/(q*Sref)` and `Mx/(q*Bref*Sref)` at the root, every strip and the tip. AVL quirks kept: no load at the tip end of the first step, and the half step to the root takes its length from the last pair of strips, not from the first strip's own width. Equal to AVL's MRF listing `mrf/vm-1.txt` of the six solver samples (34 surfaces, 489 stations) to 1.2e-14 with RAVL's spanloading and to 3.4e-16 with AVL's own (`c_cl` of `mrf/fs-1.txt`). The text and MRF printout is T395 |
 
 ### `hidden.f`: Plotting (Xplot11)
 

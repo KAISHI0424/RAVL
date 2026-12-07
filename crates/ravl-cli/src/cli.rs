@@ -99,6 +99,15 @@ pub enum Command {
         #[arg(long)]
         write: bool,
     },
+    /// Write the surfaces (with airfoil thickness) and bodies of a
+    /// configuration (.avl) as one binary STL, a named solid each
+    Stl {
+        /// The .avl file
+        file: PathBuf,
+        /// The STL file to write [default: FILE with the extension .stl]
+        #[arg(short, long, value_name = "OUT.stl")]
+        output: Option<PathBuf>,
+    },
 }
 
 impl Command {
@@ -106,7 +115,10 @@ impl Command {
     /// implement it.
     pub fn pending_task(&self) -> Option<(&'static str, &'static str)> {
         match self {
-            Command::Check { .. } | Command::Mass { .. } | Command::Fmt { .. } => None,
+            Command::Check { .. }
+            | Command::Mass { .. }
+            | Command::Fmt { .. }
+            | Command::Stl { .. } => None,
         }
     }
 }
@@ -159,8 +171,10 @@ mod tests {
             .get_subcommands()
             .map(|c| c.get_name().to_string())
             .collect();
-        assert_eq!(names, ["check", "mass", "fmt"]);
+        assert_eq!(names, ["check", "mass", "fmt", "stl"]);
         let cli = Cli::try_parse_from(["ravl", "fmt", "a.avl", "--check"]).unwrap();
+        assert_eq!(cli.command.pending_task(), None);
+        let cli = Cli::try_parse_from(["ravl", "stl", "a.avl", "-o", "a.stl"]).unwrap();
         assert_eq!(cli.command.pending_task(), None);
         let cli = Cli::try_parse_from(["ravl", "mass", "a.mass"]).unwrap();
         assert_eq!(cli.command.pending_task(), None);

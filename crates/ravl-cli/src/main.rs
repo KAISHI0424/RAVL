@@ -7,6 +7,7 @@ mod check;
 mod diagnostic;
 mod fmt;
 mod mass;
+mod stl;
 
 use std::process::ExitCode;
 
@@ -28,6 +29,7 @@ fn run(cli: Cli) -> ExitCode {
         } => check::run(&file, json, controls, limits, names),
         Command::Mass { file, avl, json } => mass::run(&file, avl.as_deref(), json),
         Command::Fmt { file, check, write } => fmt::run(&file, fmt::Mode::of(check, write)),
+        Command::Stl { file, output } => stl::run(&file, output.as_deref()),
     }
 }
 

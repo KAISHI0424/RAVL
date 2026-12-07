@@ -182,12 +182,67 @@ pub fn trapezoid_mac(c_root: f64, c_tip: f64) -> f64 {
     2.0 / 3.0 * (c_root * c_root + c_root * c_tip + c_tip * c_tip) / (c_root + c_tip)
 }
 
+/// Lift slope (per radian) of an elliptic wing of aspect ratio `ar` by
+/// Prandtl's lifting-line theory with thin-airfoil sections, at the
+/// compressibility factor `beta = sqrt(1 - M²)`:
+/// `2π AR / (AR β + 2)`. At β = 1 this is the incompressible
+/// `2π AR / (AR + 2)`; for β < 1 it is the Göthert (Prandtl-Glauert)
+/// rule applied to the wing: the incompressible slope of a wing of aspect
+/// ratio AR β, divided by β.
+///
+/// Source: J. D. Anderson, *Fundamentals of Aerodynamics*, 6th ed.,
+/// chapter 5 (lifting-line theory, the elliptic wing: `a = a0 / (1 +
+/// a0/(π AR))`) and chapter 11 (the Prandtl-Glauert rule).
+pub fn elliptic_lift_slope(ar: f64, beta: f64) -> f64 {
+    2.0 * PI * ar / (ar * beta + 2.0)
+}
+
+/// Helmbold's lift slope (per radian) of an unswept wing of aspect ratio
+/// `ar` with thin-airfoil sections, at `beta = sqrt(1 - M²)`:
+/// `2π AR / (2 + sqrt(AR² β² + 4))`, the low-aspect-ratio extension of
+/// lifting-line theory, with the Prandtl-Glauert rule as for
+/// [`elliptic_lift_slope`].
+///
+/// Source: Anderson, *Fundamentals of Aerodynamics*, 6th ed., chapter 5
+/// (Helmbold's equation) and chapter 11; the same form with β is the
+/// DATCOM subsonic lift-curve slope for zero sweep.
+pub fn helmbold_lift_slope(ar: f64, beta: f64) -> f64 {
+    2.0 * PI * ar / (2.0 + (ar * ar * beta * beta + 4.0).sqrt())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn close(a: f64, b: f64, rel: f64) -> bool {
         (a - b).abs() <= rel * b.abs().max(f64::MIN_POSITIVE)
+    }
+
+    /// Lift-slope formulas: the textbook limits and the Göthert form.
+    #[test]
+    fn lift_slope_formulas() {
+        // Large AR tends to the 2-D thin-airfoil 2π/β.
+        for beta in [1.0, 0.8, 0.6] {
+            assert!(close(elliptic_lift_slope(1e9, beta), 2.0 * PI / beta, 1e-8));
+            assert!(close(helmbold_lift_slope(1e9, beta), 2.0 * PI / beta, 1e-8));
+        }
+        // Small AR: Jones's slender wing, π AR / 2, for both.
+        assert!(close(elliptic_lift_slope(1e-9, 1.0), PI * 1e-9, 1e-8));
+        assert!(close(helmbold_lift_slope(1e-9, 1.0), PI * 1e-9 / 2.0, 1e-8));
+        // Göthert: slope(AR, β) = slope(AR β, 1) / β.
+        for (ar, beta) in [(6.0, 0.8), (10.0, 0.6), (20.0, 0.714)] {
+            let e = elliptic_lift_slope(ar * beta, 1.0) / beta;
+            assert!(close(elliptic_lift_slope(ar, beta), e, 1e-15));
+            let h = helmbold_lift_slope(ar * beta, 1.0) / beta;
+            assert!(close(helmbold_lift_slope(ar, beta), h, 1e-15));
+        }
+        // AR 8 incompressible: 2π·8/10 and 2π·8/(2 + sqrt 68).
+        assert!(close(elliptic_lift_slope(8.0, 1.0), 1.6 * PI, 1e-15));
+        assert!(close(
+            helmbold_lift_slope(8.0, 1.0),
+            16.0 * PI / (2.0 + 68f64.sqrt()),
+            1e-15
+        ));
     }
 
     /// Area and MAC against Simpson's rule, which is exact for the linear

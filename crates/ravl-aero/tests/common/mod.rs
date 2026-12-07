@@ -218,3 +218,47 @@ pub fn mrf_titles(name: &str, file: &str) -> (String, String) {
         .unwrap_or_else(|| panic!("{name}/{file}: no axis line"));
     (raw[3].to_string(), raw[axis + 1].to_string())
 }
+
+/// Compares RAVL's MRF file with AVL's line for line: everything but the
+/// `ES23.15` numbers byte for byte, each number to `tol` of the largest on
+/// its line (at least 1). Returns the worst error.
+pub fn compare_mrf(what: &str, mine: &str, avl: &str, tol: f64) -> f64 {
+    let got: Vec<&str> = mine.lines().collect();
+    let want: Vec<&str> = avl.lines().collect();
+    assert_eq!(got.len(), want.len(), "{what}");
+    let mut worst = 0.0f64;
+    for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+        let at = format!("{what}: line {}", i + 1);
+        // Numbers are ES23.15 fields at fixed places; everything else must
+        // match byte for byte.
+        let numbers = |l: &str| -> Vec<(usize, f64)> {
+            l.match_indices('E')
+                .filter_map(|(k, _)| {
+                    let start = k.checked_sub(19)?;
+                    l.get(start..k + 4)?.trim().parse().ok().map(|v| (start, v))
+                })
+                .collect()
+        };
+        let (gn, wn) = (numbers(g), numbers(w));
+        assert_eq!(
+            gn.iter().map(|x| x.0).collect::<Vec<_>>(),
+            wn.iter().map(|x| x.0).collect::<Vec<_>>(),
+            "{at}: {g:?} vs {w:?}"
+        );
+        let mask = |l: &str, n: &[(usize, f64)]| {
+            let mut b = l.as_bytes().to_vec();
+            for (start, _) in n {
+                b[*start..start + 23].fill(b'#');
+            }
+            String::from_utf8(b).unwrap()
+        };
+        assert_eq!(mask(g, &gn), mask(w, &wn), "{at}");
+        let peak = wn.iter().fold(1.0f64, |m, x| m.max(x.1.abs()));
+        for ((_, a), (_, b)) in gn.iter().zip(&wn) {
+            let err = (a - b).abs() / peak;
+            assert!(err <= tol, "{at}: {a:e} vs {b:e} ({err:e})");
+            worst = worst.max(err);
+        }
+    }
+    worst
+}

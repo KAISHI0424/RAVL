@@ -10,18 +10,27 @@
 //! so the side force through the writer also shows the two agree. RAVL's
 //! own listing must equal AVL's text in every line but for the sign of a
 //! printed zero, with the lines equal byte for byte counted and pinned.
+//!
+//! T388 adds the MRF writer (MRFSURF): AVL's numbers through it give
+//! `mrf/fn-1.txt` byte for byte, and RAVL's own file equals AVL's line for
+//! line, numbers to 1e-10 of the largest on their line.
 
 mod common;
 
-use common::{load_case, printed_point, solved, unsigned_zeros};
+use common::{compare_mrf, load_case, printed_point, solved, unsigned_zeros};
 use ravl_aero::{
-    AxisOptions, SurfaceForceRow, references, surface_force_rows, surface_forces_text,
+    AxisOptions, SurfaceForceRow, references, surface_force_rows, surface_forces_mrf,
+    surface_forces_text,
 };
 use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case};
 
 /// Lines of the six listings, and how many of them RAVL's own text
 /// equals byte for byte.
 const COVERED: (usize, usize) = (146, 140);
+
+/// RAVL's MRF numbers against AVL's (T388): a part of the largest number
+/// on the line.
+const MRF_TOL: f64 = 1e-10;
 
 /// AVL's surfaces in `mrf/fn-1.txt`: (name, the ten numbers n, Area, CL,
 /// CD, Cm, CY, Cn, Cl, CDi, CDv, the six numbers n, Ssurf, Cave, cl, cd,
@@ -83,6 +92,7 @@ fn check(name: &str) -> (usize, usize) {
                 cd: a[3],
                 cm: a[4],
                 cy: a[5],
+                cy_stability: a[5],
                 cn: a[6],
                 cl_roll: a[7],
                 cdv: a[9],
@@ -92,6 +102,15 @@ fn check(name: &str) -> (usize, usize) {
         })
         .collect();
     let written = surface_forces_text(refs, xyz_ref, axes, &rows);
+    // T388: and through the MRF writer, AVL's MRF file byte for byte.
+    let mrf_raw = command_output(name, CommandFormat::Mrf, "fn")
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert_eq!(
+        surface_forces_mrf(refs, xyz_ref, axes, &rows),
+        mrf_raw,
+        "{name}: AVL's numbers through the MRF writer"
+    );
     assert_eq!(written, text, "{name}: AVL's numbers through the writer");
     // The local viscous drag AVL prints is CDVSURF*SREF/SSURF.
     for (n, a, b) in &avl {
@@ -103,11 +122,14 @@ fn check(name: &str) -> (usize, usize) {
     let p = printed_point(&case, st, 0, name);
     let sol = solved(&case, &mesh, &p, 0, true).unwrap();
     assert_eq!(p.xyz_ref, xyz_ref, "{name}");
-    let mine = surface_forces_text(
-        refs,
-        p.xyz_ref,
-        axes,
-        &surface_force_rows(&mesh, &sol, axes.dir()),
+    let own_rows = surface_force_rows(&mesh, &sol, axes.dir());
+    let mine = surface_forces_text(refs, p.xyz_ref, axes, &own_rows);
+    // T388: RAVL's own MRF file against AVL's.
+    compare_mrf(
+        &format!("{name} mrf/fn-1"),
+        &surface_forces_mrf(refs, p.xyz_ref, axes, &own_rows),
+        &mrf_raw,
+        MRF_TOL,
     );
 
     let want: Vec<&str> = text.lines().collect();

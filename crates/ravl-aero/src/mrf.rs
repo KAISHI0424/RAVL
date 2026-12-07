@@ -5,9 +5,12 @@
 use ravl_io::fortran_fmt::{fortran_es, fortran_i};
 
 use crate::dermats::{ForceDerivatives, MomentDerivatives, StabilityDeriv, StabilitySummary};
+use crate::exec::AxisOptions;
 use crate::influence::ImagePlanes;
 use crate::outst::VariableColumn;
+use crate::outsurf::{SurfaceForceRow, SurfaceStrips};
 use crate::outtot::{TotalForceHeader, TotalForceValues, axis_type, byte_field};
+use crate::sfforc::References;
 
 /// `ES23.15`.
 fn es(x: f64) -> String {
@@ -177,6 +180,148 @@ pub fn stability_derivatives_mrf(
         2,
         "| Clb Cnr / Clr Cnb ( > 1 if spirally stable )",
     );
+    out
+}
+
+/// The head of the surface and strip files: id, version, axes,
+/// references.
+fn reference_head(id: &str, refs: References, xyz_ref: [f64; 3], axes: AxisOptions) -> String {
+    let mut out = format!("{id}\nVERSION 1.0\n{}\n", axis_type(axes));
+    out += &line(&[refs.sref, refs.cref, refs.bref], 6, "| Sref, Cref, Bref");
+    out += &line(&xyz_ref, 6, "| Xref, Yref, Zref");
+    out
+}
+
+/// A name as AVL's `STRIP` leaves a `CHARACTER*40` title.
+fn stripped(name: &str) -> String {
+    byte_field(name, 40).trim_matches(' ').to_string()
+}
+
+/// MRFSURF's listing (the `FN` command's MRF file): per surface its name
+/// (stripped), its loads with the stability-axis side force `CYSURF`, and
+/// its loads referred to its own area and chord.
+// Ported from AVL 3.52 aoutmrf.f: MRFSURF
+#[must_use]
+pub fn surface_forces_mrf(
+    refs: References,
+    xyz_ref: [f64; 3],
+    axes: AxisOptions,
+    rows: &[SurfaceForceRow],
+) -> String {
+    let mut out = reference_head("SURF", refs, xyz_ref, axes);
+    out += &count(rows.len(), "| # surfaces");
+    for (n, r) in rows.iter().enumerate() {
+        let num = fortran_i(n as i64 + 1, 3);
+        out += &format!("SURFACE\n{}\n", stripped(r.name));
+        let values = [
+            r.area,
+            r.cl,
+            r.cd,
+            r.cm,
+            r.cy_stability,
+            r.cn,
+            r.cl_roll,
+            r.cd - r.cdv,
+            r.cdv,
+        ];
+        out += &format!(
+            "{num} {} | Surface Forces (referred to Sref,Cref,Bref, moments in body axes about Xref,Yref,Zref) : n Area CL CD Cm CY Cn Cl CDi CDv\n",
+            values.iter().map(|x| es(*x)).collect::<String>()
+        );
+        let local = [
+            r.area,
+            r.mean_chord,
+            r.cl_local,
+            r.cd_local,
+            r.cdv * refs.sref / r.area,
+        ];
+        out += &format!(
+            "{num} {} | Surface Forces (referred to Ssurf, Cave about root LE on hinge axis) : n Ssurf Cave cl cd cdv\n",
+            local.iter().map(|x| es(*x)).collect::<String>()
+        );
+    }
+    out
+}
+
+/// MRFSTRP's listing (the `FS` command's MRF file): per surface its name
+/// (in 40 bytes), counts, size and loads, then every strip's line with
+/// the centre of pressure unbounded ([`crate::StripForceRow::xcp_raw`]).
+///
+/// # Panics
+/// If a block's `strips` do not number `n_span`.
+// Ported from AVL 3.52 aoutmrf.f: MRFSTRP
+#[must_use]
+pub fn strip_forces_mrf(
+    refs: References,
+    xyz_ref: [f64; 3],
+    axes: AxisOptions,
+    blocks: &[SurfaceStrips],
+) -> String {
+    let i = |k: usize, w: usize| fortran_i(k as i64, w);
+    let mut out = reference_head("STRP", refs, xyz_ref, axes);
+    out +=
+        "Surface and Strip Forces by surface (referred to Sref,Cref,Bref about Xref,Yref,Zref)\n";
+    out += &count(blocks.len(), "| surfaces");
+    for (n, b) in blocks.iter().enumerate() {
+        assert_eq!(b.strips.len(), b.n_span, "one line per strip");
+        let r = &b.surface;
+        out += &format!("SURFACE\n{}\n", byte_field(r.name, 40));
+        out += &format!(
+            "{} {} {} {}    | Surface #, # Chordwise, # Spanwise, First strip\n",
+            i(n + 1, 4),
+            i(b.n_chord, 4),
+            i(b.n_span, 4),
+            i(b.first_strip, 4)
+        );
+        out += &line(
+            &[r.area, r.mean_chord],
+            3,
+            "| Surface area Ssurf, Ave. chord Cave",
+        );
+        out += &line(
+            &[
+                r.cl,
+                r.cl_roll,
+                r.cy_stability,
+                r.cm,
+                r.cd,
+                r.cn,
+                r.cd - r.cdv,
+                r.cdv,
+            ],
+            3,
+            "| CLsurf, Clsurf, CYsurf, Cmsurf, CDsurf, Cnsurf, CDisurf, CDvsurf; Forces referred to Sref, Cref, Bref about Xref, Yref, Zref",
+        );
+        out += &line(
+            &[r.cl_local, r.cd_local],
+            3,
+            "| CL_srf CD_srf; Forces referred to Ssurf, Cave",
+        );
+        out += "Strip Forces referred to Strip Area, Chord\n";
+        out += "j, Xle, Yle, Zle, Chord, Area, c_cl, ai, cl_perp, cl, cd, cdv, cm_c/4, cm_LE, C.P.x/c\n";
+        for (jj, s) in b.strips.iter().enumerate() {
+            out += &i(b.first_strip + jj, 4);
+            for x in [
+                s.le[0],
+                s.le[1],
+                s.le[2],
+                s.chord,
+                s.area,
+                s.cnc,
+                s.dwwake,
+                s.cl_perp,
+                s.cl,
+                s.cd,
+                s.cdv,
+                s.cm_c4,
+                s.cm_le,
+                s.xcp_raw(),
+            ] {
+                out += &es(x);
+            }
+            out += "\n";
+        }
+    }
     out
 }
 

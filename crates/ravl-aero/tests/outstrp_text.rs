@@ -11,13 +11,17 @@
 //! prints as 999). RAVL's own listing must equal AVL's text in every line but
 //! for the sign of a printed zero, with the lines equal byte for byte
 //! counted and pinned.
+//!
+//! T388 adds the MRF writer (MRFSTRP): AVL's numbers through it give
+//! `mrf/fs-1.txt` byte for byte, and RAVL's own file equals AVL's line for
+//! line, numbers to 1e-10 of the largest on their line.
 
 mod common;
 
-use common::{load_case, printed_point, solved, unsigned_zeros};
+use common::{compare_mrf, load_case, printed_point, solved, unsigned_zeros};
 use ravl_aero::{
     AxisOptions, StripForceRow, SurfaceForceRow, SurfaceStrips, references, strip_force_blocks,
-    strip_forces_text,
+    strip_forces_mrf, strip_forces_text,
 };
 use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case};
 
@@ -25,7 +29,19 @@ use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case}
 /// equals byte for byte.
 const COVERED: (usize, usize) = (1035, 972);
 
+/// RAVL's MRF numbers against AVL's (T388): a part of the largest number
+/// on the line.
+const MRF_TOL: f64 = 1e-10;
+
 /// Strip lines whose centre of pressure is noise over noise and differs.
+/// MRF strip lines (AVL's numbers through the writer) whose recomputed
+/// C.P. differs from AVL's in the last of 16 digits.
+const LAST_DIGIT_CP: usize = 59;
+
+/// RAVL's own MRF strip lines whose C.P. on a noise strip differs from
+/// AVL's (the text's NOISY_CP for the MRF file).
+const NOISY_MRF_CP: usize = 57;
+
 const NOISY_CP: usize = 51;
 
 fn nums(l: &str) -> Vec<f64> {
@@ -82,7 +98,12 @@ fn mrf_surfaces(name: &str) -> (Vec<MrfSurface>, [f64; 3]) {
 }
 
 /// (lines, lines equal byte for byte) for one sample.
-fn check(name: &str, noisy_cp: &mut usize) -> (usize, usize) {
+fn check(
+    name: &str,
+    noisy_cp: &mut usize,
+    noisy_mrf_cp: &mut usize,
+    last_digit: &mut usize,
+) -> (usize, usize) {
     let (case, mesh) = load_case(name);
     let text = command_output(name, CommandFormat::Text, "fs")
         .unwrap()
@@ -139,6 +160,7 @@ fn check(name: &str, noisy_cp: &mut usize) -> (usize, usize) {
                     cl: l[0],
                     cl_roll: l[1],
                     cy: l[2],
+                    cy_stability: l[2],
                     cm: l[3],
                     cd: l[4],
                     cn: l[5],
@@ -159,6 +181,37 @@ fn check(name: &str, noisy_cp: &mut usize) -> (usize, usize) {
         assert_eq!(m.loads[6], m.loads[4] - m.loads[7], "{name}: CDi");
     }
     let written = strip_forces_text(refs, xyz_ref, axes, &blocks);
+    // T388: and through the MRF writer, AVL's MRF file byte for byte.
+    let mrf_raw = command_output(name, CommandFormat::Mrf, "fs")
+        .unwrap()
+        .replace("\r\n", "\n");
+    // The C.P. column is recomputed (0.25 - cm_c4/cl) from the 16-digit
+    // cl and cm_c4, so it
+    // may differ from AVL's in the last printed digit; every other byte
+    // must be AVL's.
+    let through = strip_forces_mrf(refs, xyz_ref, axes, &blocks);
+    let (got_mrf, want_mrf): (Vec<&str>, Vec<&str>) =
+        (through.lines().collect(), mrf_raw.lines().collect());
+    assert_eq!(got_mrf.len(), want_mrf.len(), "{name}: MRF lines");
+    assert_eq!(through.ends_with('\n'), mrf_raw.ends_with('\n'), "{name}");
+    for (i, (g, w)) in got_mrf.iter().zip(&want_mrf).enumerate() {
+        if g == w {
+            continue;
+        }
+        assert_eq!(w.len(), 4 + 14 * 23, "{name}: MRF line {} {w}", i + 1);
+        let cut = w.len() - 23;
+        assert_eq!(g[..cut], w[..cut], "{name}: MRF line {}", i + 1);
+        let (a, b): (f64, f64) = (
+            g[cut..].trim().parse().unwrap(),
+            w[cut..].trim().parse().unwrap(),
+        );
+        assert!(
+            (a - b).abs() <= 1e-15 * (0.25 + b.abs()),
+            "{name}: MRF line {} C.P. {a:e} vs {b:e}",
+            i + 1
+        );
+        *last_digit += 1;
+    }
     assert_eq!(written, text, "{name}: AVL's numbers through the writer");
 
     // RAVL's own listing at the state AVL printed.
@@ -166,16 +219,8 @@ fn check(name: &str, noisy_cp: &mut usize) -> (usize, usize) {
     let p = printed_point(&case, st, 0, name);
     let sol = solved(&case, &mesh, &p, 0, true).unwrap();
     assert_eq!(p.xyz_ref, xyz_ref, "{name}");
-    let mine = strip_forces_text(
-        refs,
-        p.xyz_ref,
-        axes,
-        &strip_force_blocks(&mesh, &sol, p.xyz_ref, axes.dir()),
-    );
-
-    let want: Vec<&str> = text.lines().collect();
-    let got: Vec<&str> = mine.lines().collect();
-    assert_eq!(got.len(), want.len(), "{name}");
+    let own_blocks = strip_force_blocks(&mesh, &sol, p.xyz_ref, axes.dir());
+    let mine = strip_forces_text(refs, p.xyz_ref, axes, &own_blocks);
     // Strips whose lift is rounding noise in AVL (a fin at zero sideslip)
     // print a centre of pressure that is noise over noise: there the last
     // field is left out of the comparison.
@@ -185,6 +230,29 @@ fn check(name: &str, noisy_cp: &mut usize) -> (usize, usize) {
         .filter(|r| r[9].abs() < 1e-12)
         .map(|r| r[0] as usize)
         .collect();
+    // T388: RAVL's own MRF file against AVL's, with AVL's C.P. put in on
+    // the noise strips.
+    let own_mrf = strip_forces_mrf(refs, p.xyz_ref, axes, &own_blocks);
+    let mut patched = String::new();
+    for (g, w) in own_mrf.lines().zip(mrf_raw.lines()) {
+        let strip = (w.len() == 4 + 14 * 23)
+            .then(|| w[..4].trim().parse::<usize>().ok())
+            .flatten();
+        if g != w && strip.is_some_and(|j| noise.contains(&j)) && g.len() == w.len() {
+            let cut = w.len() - 23;
+            patched += &g[..cut];
+            patched += &w[cut..];
+            *noisy_mrf_cp += 1;
+        } else {
+            patched += g;
+        }
+        patched.push('\n');
+    }
+    compare_mrf(&format!("{name} mrf/fs-1"), &patched, &mrf_raw, MRF_TOL);
+
+    let want: Vec<&str> = text.lines().collect();
+    let got: Vec<&str> = mine.lines().collect();
+    assert_eq!(got.len(), want.len(), "{name}");
     let strip_of = |line: &str| -> Option<usize> {
         let head = line.get(..6)?;
         (line.len() == 6 + 13 * 9 + 9 && head.starts_with("  "))
@@ -220,11 +288,16 @@ fn check(name: &str, noisy_cp: &mut usize) -> (usize, usize) {
 fn the_strip_force_listing_is_avls() {
     let mut total = (0, 0);
     let mut noisy_cp = 0;
+    let mut last_digit = 0;
+    let mut noisy_mrf_cp = 0;
     for name in SOLVER_CASES {
-        let (lines, exact) = check(name, &mut noisy_cp);
+        let (lines, exact) = check(name, &mut noisy_cp, &mut noisy_mrf_cp, &mut last_digit);
         eprintln!("{name}: {exact} of {lines} lines byte for byte");
         total = (total.0 + lines, total.1 + exact);
     }
     assert_eq!(total, COVERED);
     assert_eq!(noisy_cp, NOISY_CP);
+    assert_eq!(noisy_mrf_cp, NOISY_MRF_CP);
+    eprintln!("{last_digit} MRF strip lines differ in the C.P.'s last digit");
+    assert_eq!(last_digit, LAST_DIGIT_CP);
 }

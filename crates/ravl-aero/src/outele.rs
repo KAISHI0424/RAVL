@@ -264,6 +264,7 @@ mod tests {
             cd: 0.125,
             cm: -0.5,
             cy: 0.25,
+            cy_stability: 0.25,
             cn: 0.0625,
             cl_roll: -0.0,
             cdv: 0.03,

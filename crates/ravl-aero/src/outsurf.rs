@@ -29,6 +29,9 @@ pub struct SurfaceForceRow<'a> {
     pub cd: f64,
     pub cm: f64,
     pub cy: f64,
+    /// `CYSURF`: the side force in stability axes, which the MRF files
+    /// print where the text has `CFSURF(2)`.
+    pub cy_stability: f64,
     /// `DIR*CMSURF(3)` and `DIR*CMSURF(1)`.
     pub cn: f64,
     pub cl_roll: f64,
@@ -70,6 +73,7 @@ pub fn surface_force_rows<'a>(
             cd: l.cd,
             cm: l.cm.y,
             cy: l.cf.y,
+            cy_stability: l.cy,
             cn: dir * l.cm.z,
             cl_roll: dir * l.cm.x,
             cdv: *cdv,
@@ -160,16 +164,23 @@ pub struct StripForceRow {
 }
 
 impl StripForceRow {
+    /// The centre of pressure as the MRF file writes it: `0.25 -
+    /// cm_c4/cl`, or 999 when `cl` is zero (no bounds applied).
+    #[must_use]
+    pub fn xcp_raw(&self) -> f64 {
+        if self.cl != 0.0 {
+            0.25 - self.cm_c4 / self.cl
+        } else {
+            999.0
+        }
+    }
+
     /// The centre of pressure as a part of the chord, as OUTSTRP prints
     /// it: `0.25 - cm_c4/cl`, or 999 when `cl` is zero or the point lies
     /// outside (-1, 2).
     #[must_use]
     pub fn xcp(&self) -> f64 {
-        let xcp = if self.cl != 0.0 {
-            0.25 - self.cm_c4 / self.cl
-        } else {
-            999.0
-        };
+        let xcp = self.xcp_raw();
         if xcp < 2.0 && xcp > -1.0 { xcp } else { 999.0 }
     }
 }
@@ -409,6 +420,7 @@ mod tests {
             cd: 0.25 * x,
             cm: -x,
             cy: 0.5,
+            cy_stability: 0.5,
             cn: -0.0,
             cl_roll: 2.0 * x,
             cdv: 0.06 * x,

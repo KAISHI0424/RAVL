@@ -11,7 +11,7 @@
 
 mod common;
 
-use common::{load_case, mrf_titles, mrf_values, printed_point, solved};
+use common::{compare_mrf, load_case, mrf_titles, mrf_values, printed_point, solved};
 use ravl_aero::aic::image_planes;
 use ravl_aero::tpforc::FarFieldValues;
 use ravl_aero::{
@@ -187,48 +187,6 @@ fn avls_numbers_through_the_writers_give_avls_files() {
     assert_eq!(covered, COVERED);
 }
 
-/// Compares RAVL's file with AVL's line for line; returns the worst error.
-fn compare(what: &str, mine: &str, avl: &str) -> f64 {
-    let got: Vec<&str> = mine.lines().collect();
-    let want: Vec<&str> = avl.lines().collect();
-    assert_eq!(got.len(), want.len(), "{what}");
-    let mut worst = 0.0f64;
-    for (i, (g, w)) in got.iter().zip(&want).enumerate() {
-        let at = format!("{what}: line {}", i + 1);
-        // Numbers are ES23.15 fields at fixed places; everything else must
-        // match byte for byte.
-        let numbers = |l: &str| -> Vec<(usize, f64)> {
-            l.match_indices('E')
-                .filter_map(|(k, _)| {
-                    let start = k.checked_sub(19)?;
-                    l.get(start..k + 4)?.trim().parse().ok().map(|v| (start, v))
-                })
-                .collect()
-        };
-        let (gn, wn) = (numbers(g), numbers(w));
-        assert_eq!(
-            gn.iter().map(|x| x.0).collect::<Vec<_>>(),
-            wn.iter().map(|x| x.0).collect::<Vec<_>>(),
-            "{at}: {g:?} vs {w:?}"
-        );
-        let mask = |l: &str, n: &[(usize, f64)]| {
-            let mut b = l.as_bytes().to_vec();
-            for (start, _) in n {
-                b[*start..start + 23].fill(b'#');
-            }
-            String::from_utf8(b).unwrap()
-        };
-        assert_eq!(mask(g, &gn), mask(w, &wn), "{at}");
-        let peak = wn.iter().fold(1.0f64, |m, x| m.max(x.1.abs()));
-        for ((_, a), (_, b)) in gn.iter().zip(&wn) {
-            let err = (a - b).abs() / peak;
-            assert!(err <= TOL, "{at}: {a:e} vs {b:e} ({err:e})");
-            worst = worst.max(err);
-        }
-    }
-    worst
-}
-
 #[test]
 fn ravls_own_files_equal_avls() {
     for name in SOLVER_CASES {
@@ -266,7 +224,7 @@ fn ravls_own_files_equal_avls() {
         let v = total_force_values(&p, &sol, refs, axes);
         let planes = image_planes(&case.avl.header);
         let ft = total_forces_mrf("TOT", &head, planes, &v, &controls, &designs);
-        let w_ft = compare(&format!("{name} ft-1"), &ft, &raw(name, "ft-1.txt"));
+        let w_ft = compare_mrf(&format!("{name} ft-1"), &ft, &raw(name, "ft-1.txt"), TOL);
 
         let dir = axes.dir();
         let fs = vinfab(p.alpha, p.beta);
@@ -301,7 +259,12 @@ fn ravls_own_files_equal_avls() {
                 &gc,
                 &stability_summary(t, &fs, &rates, p.alpha, p.xyz_ref[0], refs),
             );
-        let w_st = compare(&format!("{name} st-1"), &st_text, &raw(name, "st-1.txt"));
+        let w_st = compare_mrf(
+            &format!("{name} st-1"),
+            &st_text,
+            &raw(name, "st-1.txt"),
+            TOL,
+        );
         eprintln!("{name}: worst {w_ft:e} (FT), {w_st:e} (ST)");
     }
 }

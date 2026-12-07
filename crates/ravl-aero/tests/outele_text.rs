@@ -106,6 +106,7 @@ fn mrf_blocks<'a>(name: &str, lines: &[&str], names: &'a [String]) -> Vec<Elemen
                 cl: l[0],
                 cl_roll: l[1],
                 cy: l[2],
+                cy_stability: l[2],
                 cm: l[3],
                 cd: l[4],
                 cn: l[5],

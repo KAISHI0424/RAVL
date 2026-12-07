@@ -112,9 +112,9 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
 | `MRFTOT` | subroutine | 21 | `ravl_aero::mrf::total_forces_mrf` | ported | The head of every MRF force and derivative file (T102): file id, title (60 bytes), counts (I6), symmetry lines only for an image plane, references, axes, run title (40 bytes), OUTTOT's numbers in ES23.15 (`ravl_io::fortran_fmt::fortran_es`), the control and design lists. AVL's numbers through it give all 89 `ft-<n>.txt` of the 55 samples byte for byte |
-| `MRFSURF` | subroutine | 131 | | todo |  |
+| `MRFSURF` | subroutine | 131 | `ravl_aero::mrf::surface_forces_mrf` | ported | The `FN` MRF file (T388): MRFTOT-like head (references, axes), then per surface two lines of ES23.15 numbers with labels: the forces referred to Sref, Cref, Bref (side force CYSURF in stability axes, where the text has CFSURF(2)) and the surface's own cl, cd, cdv. AVL's numbers through it give `mrf/fn-1.txt` of the six solver samples byte for byte |
 | `MRFBODY` | subroutine | 188 | | todo |  |
-| `MRFSTRP` | subroutine | 239 | | todo |  |
+| `MRFSTRP` | subroutine | 239 | `ravl_aero::mrf::strip_forces_mrf` | ported | The `FS` MRF file (T388): per surface a head in fixed `(3(I4),2X,A)` fields (they run together past 999), the surface's numbers, then one I4 + 14 ES23.15 line per strip. The C.P. is written raw (999 only for cl = 0; the text bounds it to (-1, 2)). AVL's numbers through it give `mrf/fs-1.txt` of the six solver samples byte for byte but for the last digit of a recomputed C.P. |
 | `MRFELE` | subroutine | 319 | | todo |  |
 | `MRFHINGE` | subroutine | 405 | | todo |  |
 | `MRFCNC` | subroutine | 443 | | todo |  |

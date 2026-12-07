@@ -7,62 +7,24 @@
 //! state AVL printed in its ST output of the same case; T360's tests show
 //! that the SB listing is at that state bit for bit.
 
+mod common;
+
+use common::{load_case, printed_point};
+
 use ravl_aero::{
-    AxisOptions, BodyAxisDeriv, BodyAxisDerivatives, OperatingPoint, body_axis_derivatives,
-    references, solve,
+    AxisOptions, BodyAxisDeriv, BodyAxisDerivatives, body_axis_derivatives, references, solve,
 };
-use ravl_geom::Vec3;
-use ravl_geom::mesh::Mesh;
-use ravl_io::case::{Case, RunFile, load};
-use ravl_io::run::tables::Parameter;
 use ravl_testdata::{
-    CommandFormat, MrfFile, SOLVER_CASES, command_output, parse_mrf, reference_case, runs_dir,
+    CommandFormat, MrfFile, SOLVER_CASES, command_output, parse_mrf, reference_case,
 };
 
-const DTR: f64 = std::f64::consts::PI / 180.0;
 /// The limit, as a part of the largest of a variable's six values.
 const TOL: f64 = 1e-12;
-
-fn load_case(name: &str) -> (Case, Mesh) {
-    let dir = runs_dir();
-    let path = dir.join(format!("{name}.avl"));
-    let case = load(&path).unwrap_or_else(|e| panic!("{name}: {e:?}"));
-    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
-    let mesh = Mesh::from_avl(&case.avl, &dir, latin1).unwrap_or_else(|e| panic!("{name}: {e}"));
-    (case, mesh)
-}
-
-/// The state of run case 1 as AVL printed it (`CDo` from the run case).
-fn printed_point(case: &Case, st: &MrfFile, what: &str) -> OperatingPoint {
-    let s = |k: &str| st.scalar(k).unwrap_or_else(|| panic!("{what}: no {k}"));
-    let refs = references(&case.avl.header);
-    let dir = AxisOptions::default().dir();
-    assert!(
-        st.text.iter().any(|l| l.contains("Standard axis")),
-        "{what}: AVL's default axes"
-    );
-    OperatingPoint {
-        alpha: s("Alpha") * DTR,
-        beta: s("Beta") * DTR,
-        wrot: Vec3::new(
-            dir * s("pb/2V") * 2.0 / refs.bref,
-            s("qc/2V") * 2.0 / refs.cref,
-            dir * s("rb/2V") * 2.0 / refs.bref,
-        ),
-        delcon: st.controls.iter().map(|c| c.1).collect(),
-        mach: s("Mach"),
-        xyz_ref: [s("Xref"), s("Yref"), s("Zref")],
-        cdref: match &case.run {
-            RunFile::Read { tables, .. } => tables.parval[0][Parameter::Cd0 as usize],
-            _ => case.avl.header.cdp_used(),
-        },
-    }
-}
 
 fn matrix(name: &str) -> (BodyAxisDerivatives, MrfFile) {
     let (case, mesh) = load_case(name);
     let st = &reference_case(name).unwrap().stability[0];
-    let p = printed_point(&case, st, name);
+    let p = printed_point(&case, st, 0, name);
     let sol = solve(&case.avl, &mesh, &p, &vec![0.0; mesh.n_designs])
         .unwrap_or_else(|e| panic!("{name}: {e}"));
     let got = body_axis_derivatives(
@@ -236,7 +198,7 @@ fn the_wrong_axis_sign_is_caught() {
     for name in SOLVER_CASES {
         let (case, mesh) = load_case(name);
         let st = &reference_case(name).unwrap().stability[0];
-        let p = printed_point(&case, st, name);
+        let p = printed_point(&case, st, 0, name);
         let sol = solve(&case.avl, &mesh, &p, &vec![0.0; mesh.n_designs]).unwrap();
         let geo = body_axis_derivatives(&sol.totals, 1.0, references(&case.avl.header));
         let sb = parse_mrf(&command_output(name, CommandFormat::Mrf, "sb").unwrap()).unwrap();

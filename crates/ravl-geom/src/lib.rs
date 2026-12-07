@@ -16,6 +16,7 @@ pub mod naca_shape;
 pub mod normals;
 pub mod outline;
 pub mod placement;
+pub mod quality;
 pub mod section;
 pub mod solids;
 pub mod spacing;

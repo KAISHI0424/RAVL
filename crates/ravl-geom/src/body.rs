@@ -57,9 +57,29 @@ pub fn body_nodes(
     let mut xpt = spacer(nvb, b_space);
     xpt[0] = 0.0;
     xpt[nvb - 1] = 1.0;
+    BodyNodes {
+        nodes: body_nodes_at(thread, &xpt, scale, translate),
+        capped_from,
+    }
+}
+
+/// Body nodes at the given fractions of the thread line's x range (0 the
+/// nose, 1 the tail), placed as [`body_nodes`] places each of its nodes,
+/// with no limit on the count (task T662: `ravl stl` bodies at a chosen
+/// resolution). [`body_nodes`] is this at its spaced fractions.
+///
+/// # Panics
+/// If the thread line has no points.
+// Ported from AVL 3.52 amake.f: MAKEBODY (node placement, one node)
+pub fn body_nodes_at(
+    thread: &Camber,
+    fractions: &[f64],
+    scale: [f64; 3],
+    translate: [f64; 3],
+) -> Vec<BodyNode> {
     let (xbod, ybod, tbod) = (&thread.x, &thread.y, &thread.t);
     let nbod = xbod.len();
-    let nodes = xpt
+    fractions
         .iter()
         .map(|&f| {
             let xvb = xbod[0] + (xbod[nbod - 1] - xbod[0]) * f;
@@ -74,8 +94,7 @@ pub fn body_nodes(
                 radius: (scale[1] * scale[2]).sqrt() * 0.5 * tvb,
             }
         })
-        .collect();
-    BodyNodes { nodes, capped_from }
+        .collect()
 }
 
 /// A body's size, from [`body_size`].

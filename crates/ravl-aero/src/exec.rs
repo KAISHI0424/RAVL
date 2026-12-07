@@ -306,6 +306,9 @@ pub struct Solution {
     /// Each strip's wake downwash at its Trefftz-plane trace (TPFORC's
     /// `DWWAKE`), in strip order.
     pub dwwake: Vec<f64>,
+    /// Each vortex's loading across the surface (SFFORC's `DCP`), in
+    /// vortex order.
+    pub dcp: Vec<f64>,
 }
 
 /// The reference area and lengths AVL uses for a file.
@@ -488,6 +491,7 @@ pub fn solve_with_body_setup(
 
     let forces = vortex_forces(mesh, &circ, &vel, &flow, r);
     let hinges = hinge_moments(mesh, &forces, refs);
+    let dcp: Vec<f64> = forces.iter().map(|f| f.dcp).collect();
     let mut strips = strip_forces(mesh, &forces, r);
     let mut strip_d = strips_derivs(mesh, &forces, r, alpha);
     let cdv = strips_viscous(mesh, &mut strips, &mut strip_d, &flow, r, alpha, true)
@@ -537,6 +541,7 @@ pub fn solve_with_body_setup(
         surface_cdv,
         strip_cdv,
         dwwake: trace_v.iter().map(|v| v.dwwake).collect(),
+        dcp,
     })
 }
 

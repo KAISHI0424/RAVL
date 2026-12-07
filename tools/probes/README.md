@@ -56,3 +56,6 @@ under `reference/outputs/<case>/probe/`.
   `crates/ravl-aero/tests/newton_system.rs` rebuilds every iteration's system.
   `--opt r` (T754) and `--opt a` (T755) first toggle OPER's option R (rates in
   body axes) or A (geometric axes) and write `<case>-1-r.txt` or `<case>-1-a.txt`.
+  `--deldes "v1 v2 ..."` (T765) first gives the design variables those changes
+  (OPER's `DE`), `--set "a c 0.6;..."` adds OPER lines before `X`, and the
+  lines go to `<case>-1-g.txt`.

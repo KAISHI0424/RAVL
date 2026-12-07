@@ -1,0 +1,70 @@
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Plane Vanilla                                               
+     # Surfaces =   5
+     # Strips   =  56
+     # Vortices =  56
+
+  Sref =  12.000       Cref =  1.0000       Bref =  15.000    
+  Xref = 0.24630E-01   Yref =  0.0000       Zref = 0.22390    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: -unnamed-                               
+
+  Alpha =  -0.14550     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   0.00000     qc/2V =  -0.00000
+  Mach  =     0.000     rb/2V =   0.00000     r'b/2V =   0.00000
+
+  CXtot =  -0.01202     Cltot =  -0.00000     Cl'tot =  -0.00000
+  CYtot =  -0.00000     Cmtot =  -0.00000
+  CZtot =  -0.39048     Cntot =  -0.00000     Cn'tot =  -0.00000
+
+  CLtot =   0.39051
+  CDtot =   0.01103
+  CDvis =   0.00835     CDind = 0.0026830
+  CLff  =   0.39027     CDff  = 0.0026864    | Trefftz
+  CYff  =  -0.00000         e =    0.9625    | Plane  
+
+   aileron         =   0.00000
+   elevator        =   0.94660
+   rudder          =   0.00000
+
+ ---------------------------------------------------------------
+
+ Derivatives...
+                             alpha                beta
+                  ----------------    ----------------
+ z force     |    CLa =   6.264688    CLb =  -0.000000
+ y force     |    CYa =   0.000000    CYb =  -0.107872
+ x force     |    CDa =   0.084602    CDb =   0.000000
+ roll  x mom.|    Cla =   0.000000    Clb =  -0.080658
+ pitch y mom.|    Cma =  -2.777155    Cmb =   0.000000
+ yaw   z mom.|    Cna =  -0.000000    Cnb =   0.030704
+
+                      roll rate  p       pitch rate  q         yaw rate  r
+                  ----------------    ----------------    ----------------
+ z force     |    CLp =   0.000000    CLq =  12.057276    CLr =  -0.000000
+ y force     |    CYp =  -0.157722    CYq =   0.000000    CYr =   0.095069
+ x force     |    CDp =  -0.000000    CDq =   0.137571    CDr =  -0.000000
+ roll  x mom.|    Clp =  -0.722465    Clq =  -0.000000    Clr =   0.108658
+ pitch y mom.|    Cmp =  -0.000000    Cmq = -42.364341    Cmr =  -0.000000
+ yaw   z mom.|    Cnp =  -0.033831    Cnq =  -0.000000    Cnr =  -0.030118
+
+                  aileron      d01     elevator     d02     rudder       d03 
+                  ----------------    ----------------    ----------------
+ z force     |   CLd01 =  -0.000000   CLd02 =   0.010587   CLd03 =  -0.000000
+ y force     |   CYd01 =  -0.005143   CYd02 =   0.000000   CYd03 =  -0.001540
+ x force     |   CDd01 =   0.000000   CDd02 =   0.000108   CDd03 =  -0.000000
+ roll  x mom.|   Cld01 =  -0.020283   Cld02 =  -0.000000   Cld03 =  -0.000059
+ pitch y mom.|   Cmd01 =   0.000000   Cmd02 =  -0.061143   Cmd03 =   0.000000
+ yaw   z mom.|   Cnd01 =   0.000352   Cnd02 =  -0.000000   Cnd03 =   0.000614
+ Trefftz drag| CDffd01 =   0.000000 CDffd02 =   0.000125 CDffd03 =   0.000000
+ span eff.   |    ed01 =  -0.000000    ed02 =   0.007462    ed03 =  -0.000000
+
+
+
+ Neutral point  Xnp =   0.467933
+
+ Clb Cnr / Clr Cnb  =   0.728144    (  > 1 if spirally stable )

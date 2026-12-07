@@ -84,6 +84,30 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Print a configuration (.avl) rewritten in RAVL's layout (every value
+    /// AVL reads is kept; comments and spacing are not)
+    Fmt {
+        /// The .avl file
+        file: PathBuf,
+        /// Print nothing but whether the file would change; exit code 1 if
+        /// it would
+        #[arg(long, conflicts_with = "write")]
+        check: bool,
+        /// Rewrite the file in place, first saving the original as
+        /// FILE.bak (refused if that exists); an unchanged file is left
+        /// alone
+        #[arg(long)]
+        write: bool,
+    },
+    /// Write the surfaces (with airfoil thickness) and bodies of a
+    /// configuration (.avl) as one binary STL, a named solid each
+    Stl {
+        /// The .avl file
+        file: PathBuf,
+        /// The STL file to write [default: FILE with the extension .stl]
+        #[arg(short, long, value_name = "OUT.stl")]
+        output: Option<PathBuf>,
+    },
 }
 
 impl Command {
@@ -91,7 +115,10 @@ impl Command {
     /// implement it.
     pub fn pending_task(&self) -> Option<(&'static str, &'static str)> {
         match self {
-            Command::Check { .. } | Command::Mass { .. } => None,
+            Command::Check { .. }
+            | Command::Mass { .. }
+            | Command::Fmt { .. }
+            | Command::Stl { .. } => None,
         }
     }
 }
@@ -144,7 +171,11 @@ mod tests {
             .get_subcommands()
             .map(|c| c.get_name().to_string())
             .collect();
-        assert_eq!(names, ["check", "mass"]);
+        assert_eq!(names, ["check", "mass", "fmt", "stl"]);
+        let cli = Cli::try_parse_from(["ravl", "fmt", "a.avl", "--check"]).unwrap();
+        assert_eq!(cli.command.pending_task(), None);
+        let cli = Cli::try_parse_from(["ravl", "stl", "a.avl", "-o", "a.stl"]).unwrap();
+        assert_eq!(cli.command.pending_task(), None);
         let cli = Cli::try_parse_from(["ravl", "mass", "a.mass"]).unwrap();
         assert_eq!(cli.command.pending_task(), None);
         let cli = Cli::try_parse_from(["ravl", "check", "a.avl"]).unwrap();

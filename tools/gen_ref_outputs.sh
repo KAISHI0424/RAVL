@@ -6,8 +6,9 @@
 # Runs tools/run_avl_ref.sh on each reference/avl-<version>/runs/*.avl, writing to
 # reference/outputs/<case>/, and records the result of each case in
 # reference/outputs/STATUS.txt ("ok" or "fail: <reason>").
-# Always exits 0 when the sweep itself completed: AVL failing on a sample is data,
-# recorded in STATUS.txt, not an error of this script.
+# AVL failing on a sample of the sweep is data, recorded in STATUS.txt, not an error
+# of this script. Then tools/run_avl_commands.sh saves the other OPER output commands
+# for the solver samples; a failure there makes the script exit 1.
 set -euo pipefail
 
 VER="${1:-3.52}"
@@ -31,3 +32,16 @@ for f in "$ROOT/reference/avl-$VER/runs/"*.avl; do
 done
 grep -c ': ok$' "$STATUS" | xargs echo "ok:"
 grep ': fail' "$STATUS" || true
+
+# The other OPER output commands of the first run case (T360), for the solver
+# samples (ravl_testdata::SOLVER_CASES): a second AVL session per sample, written
+# to <case>/text and <case>/mrf, so the files above stay as they are. These six
+# all run, so a failure here is an error of the tooling.
+status=0
+for c in vanilla plane bd b737 testdes supra; do
+    if ! "$ROOT/tools/run_avl_commands.sh" "$c" "$OUTROOT/$c" "$VER" > /dev/null; then
+        echo "command outputs failed: $c" >&2
+        status=1
+    fi
+done
+exit $status

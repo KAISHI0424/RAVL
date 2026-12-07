@@ -366,3 +366,29 @@ pub fn known_trim_message(message: &str, n_variables: usize) -> bool {
         .and_then(|c| c.parse::<usize>().ok())
         .is_some_and(|c| (1..=n_variables).contains(&c))
 }
+
+/// The lines of a listing from its "Vortex Lattice Output" line on, up to
+/// the next OPER menu (or the end), trailing blank lines dropped.
+pub fn st_block<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut out: Vec<String> = lines
+        .skip_while(|l| *l != " Vortex Lattice Output -- Total Forces")
+        .take_while(|l| !l.starts_with(" Operation of run case"))
+        .map(str::to_string)
+        .collect();
+    while out.last().is_some_and(|l| l.trim().is_empty()) {
+        out.pop();
+    }
+    out
+}
+
+/// Each listing an AVL session log printed to the screen (after its
+/// file-name prompt), as [`st_block`] cuts it.
+pub fn logged_st(log: &str) -> Vec<Vec<String>> {
+    let lines: Vec<&str> = log.lines().collect();
+    lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.starts_with("Enter filename, or <return> for screen output"))
+        .map(|(i, _)| st_block(lines[i + 1..].iter().copied()))
+        .collect()
+}

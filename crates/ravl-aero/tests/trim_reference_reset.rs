@@ -19,43 +19,15 @@
 
 mod common;
 
-use common::{load_case, unsigned_zeros};
+use common::{load_case, logged_st, st_block as block, unsigned_zeros};
 use ravl_aero::listings::{Listing, SolvedState};
 use ravl_aero::{AxisOptions, Session, TRIM_ITERATIONS, case_constraints};
 use ravl_testdata::workspace_root;
-
-const FT_HEAD: &str = " Vortex Lattice Output -- Total Forces";
-const NEXT: &str = " Operation of run case";
 
 fn read(name: &str) -> String {
     std::fs::read_to_string(workspace_root().join(format!("tests/data/refreset/{name}")))
         .unwrap()
         .replace("\r\n", "\n")
-}
-
-/// The lines of a listing from the "Vortex Lattice Output" line on, up to
-/// the next OPER menu (or the end), trailing blank lines dropped.
-fn block<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
-    let mut out: Vec<String> = lines
-        .skip_while(|l| *l != FT_HEAD)
-        .take_while(|l| !l.starts_with(NEXT))
-        .map(str::to_string)
-        .collect();
-    while out.last().is_some_and(|l| l.trim().is_empty()) {
-        out.pop();
-    }
-    out
-}
-
-/// Each ST a log printed to the screen (after its file-name prompt).
-fn logged_st(log: &str) -> Vec<Vec<String>> {
-    let lines: Vec<&str> = log.lines().collect();
-    lines
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| l.starts_with("Enter filename, or <return> for screen output"))
-        .map(|(i, _)| block(lines[i + 1..].iter().copied()))
-        .collect()
 }
 
 fn unsigned(lines: &[String]) -> Vec<String> {

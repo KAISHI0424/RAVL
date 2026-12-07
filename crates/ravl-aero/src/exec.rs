@@ -1001,13 +1001,19 @@ pub fn body_setup_reference(
 /// solutions, velocity matrices) from one case to the next while the Mach
 /// number, the reference point and the bodies' setup point stay the same,
 /// as AVL keeps `LAIC`, `LVEL` and `LSRD`; results are bit for bit those of
-/// a fresh setup. A session serves one configuration: after changing the
-/// geometry, start a new one (or call [`Session::reset_body_setup`]).
+/// a fresh setup. A file with other image planes or core sizes than the
+/// last case's resets the setup, as the `O` menu's `Z`, `CC`, `CW` and
+/// `CS` items do (T780). A session serves one geometry: after changing it,
+/// start a new one (or call [`Session::reset_body_setup`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Session {
     /// The Mach number and reference point of the current setup (AVL's
     /// `AMACH` and `XYZREF` when `LSRD` was last set).
     held: Option<(f64, [f64; 3])>,
+    /// The image planes and core sizes of the last case executed
+    /// ([`setup_options`]): a case with others resets the setup, as the
+    /// `O` menu's `Z`, `CC`, `CW` and `CS` do (T780).
+    options: Option<[u64; 7]>,
     /// The solver setup of the last case executed, reused by the next one
     /// at the same Mach number and points (T768).
     kept: KeptSetup,
@@ -1046,7 +1052,8 @@ impl Session {
     }
 
     /// What OPER's `RE` menu's `X`, `Y` and `Z` items (and the `O` menu's
-    /// symmetry and core-size options) do to the setup (`LSRD = .FALSE.`):
+    /// symmetry and core-size options, which [`Session::exec`] detects in
+    /// the file) do to the setup (`LSRD = .FALSE.`):
     /// the next case builds it again about its own reference point. (The
     /// `M` menu's `X`, `Y` and `Z` change only the run case: the setup is
     /// kept, T777.)
@@ -1070,6 +1077,19 @@ impl Session {
     pub fn set_reference(&mut self, run: &mut RunConstraints, xyz_ref: [f64; 3]) {
         run.xyz_ref = xyz_ref;
         self.reset_body_setup();
+    }
+
+    /// The `O` menu's `Z`, `CC`, `CW` and `CS` items: a file whose image
+    /// planes or core sizes differ from the last case's resets the setup
+    /// ([`Session::reset_body_setup`]), so it is built again about the
+    /// case's own reference point.
+    // Ported from AVL 3.52 aoper.f: OPTGET (LAIC, LSRD, LVEL = .FALSE.)
+    fn check_options(&mut self, header: &Header) {
+        let now = setup_options(header);
+        if self.options.is_some_and(|o| o != now) {
+            self.reset_body_setup();
+        }
+        self.options = Some(now);
     }
 
     /// The solver setup kept for the next case, if any. The next
@@ -1143,13 +1163,14 @@ impl Session {
         axes: AxisOptions,
     ) -> Result<Trimmed, TrimError> {
         let start = self.start(case, mesh.n_controls);
+        self.check_options(&file.header);
         let body_ref = self.enter(case.mach, case.xyz_ref);
         let r = exec_start(file, &case.icon, &case.conval, &start, niter).and_then(|p| {
             let kept = self
                 .kept
                 .0
                 .as_ref()
-                .filter(|k| k.is_for(mesh, p.mach, p.xyz_ref, body_ref));
+                .filter(|k| k.is_for(file, mesh, p.mach, p.xyz_ref, body_ref));
             let prepared = match kept {
                 Some(k) => std::sync::Arc::clone(k),
                 None => std::sync::Arc::new(
@@ -1231,6 +1252,7 @@ impl Session {
         point: &OperatingPoint,
         deldes: &[f64],
     ) -> Result<Solution, SolveError> {
+        self.check_options(&file.header);
         let body_ref = self.enter(point.mach, point.xyz_ref);
         solve_with_body_setup(file, mesh, point, deldes, body_ref)
     }
@@ -1281,6 +1303,25 @@ pub fn solve_with_body_setup(
     Prepared::new(file, mesh, point.mach, point.xyz_ref, body_ref)?.solve(file, mesh, point, deldes)
 }
 
+/// The `O` menu's options a setup is built with, as bits: the image
+/// planes (`IYSYM`, `YSYM`, `IZSYM`, `ZSYM`) and the core sizes
+/// (`VRCOREC`, `VRCOREW`, `SRCORE`). Changing any of them makes AVL
+/// rebuild everything (`LAIC`, `LSRD`, `LVEL` false, `OPTGET`).
+// Ported from AVL 3.52 aoper.f: OPTGET (Z, CC, CW, CS)
+fn setup_options(header: &Header) -> [u64; 7] {
+    let planes = image_planes(header);
+    let core = core_size(header);
+    [
+        u64::from(planes.iysym.cast_unsigned()),
+        planes.ysym.to_bits(),
+        u64::from(planes.izsym.cast_unsigned()),
+        planes.zsym.to_bits(),
+        core.chord_fraction.to_bits(),
+        core.width_fraction.to_bits(),
+        source_core(header).to_bits(),
+    ]
+}
+
 /// The counts [`Prepared`] checks a kept setup against.
 fn mesh_shape(mesh: &Mesh) -> [usize; 6] {
     [
@@ -1309,6 +1350,9 @@ pub struct Prepared {
     /// The mesh's vortex, strip, surface, body, control and design
     /// counts: a cheap guard against a setup kept for another mesh.
     shape: [usize; 6],
+    /// The image planes and core sizes it was built with
+    /// ([`setup_options`]).
+    options: [u64; 7],
     beta: f64,
     planes: crate::influence::ImagePlanes,
     core: crate::influence::CoreSize,
@@ -1357,6 +1401,7 @@ impl Prepared {
             xyz_ref,
             body_ref,
             shape: mesh_shape(mesh),
+            options: setup_options(header),
             beta,
             planes,
             core,
@@ -1381,12 +1426,20 @@ impl Prepared {
     /// Whether this setup is the one `Prepared::new(_, mesh, mach,
     /// xyz_ref, body_ref)` would build for a mesh of `mesh`'s size: the
     /// Mach number and the two points compared bit for bit.
-    fn is_for(&self, mesh: &Mesh, mach: f64, xyz_ref: [f64; 3], body_ref: [f64; 3]) -> bool {
+    fn is_for(
+        &self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        mach: f64,
+        xyz_ref: [f64; 3],
+        body_ref: [f64; 3],
+    ) -> bool {
         let bits = |v: [f64; 3]| v.map(f64::to_bits);
         self.mach.to_bits() == mach.to_bits()
             && bits(self.xyz_ref) == bits(xyz_ref)
             && bits(self.body_ref) == bits(body_ref)
             && self.shape == mesh_shape(mesh)
+            && self.options == setup_options(&file.header)
     }
 
     /// The solver chain at `point` from this setup.

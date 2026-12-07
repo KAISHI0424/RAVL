@@ -416,6 +416,13 @@ pub enum ScaleError {
         /// The unit as written.
         unit: String,
     },
+    /// A shift with a coordinate that is NaN or infinite (task T658).
+    BadShift([f64; 3]),
+    /// The `.mass` file's masses add up to zero, so it has no CG (T658).
+    ZeroMass {
+        /// The path as given.
+        path: String,
+    },
 }
 
 impl std::fmt::Display for ScaleError {
@@ -435,6 +442,14 @@ impl std::fmt::Display for ScaleError {
                 f,
                 "{path}: unknown Lunit unit \"{unit}\" (known units: m, cm, mm, ft, in)"
             ),
+            Self::BadShift(d) => write!(
+                f,
+                "the shift must be three finite numbers, not {} {} {}",
+                d[0], d[1], d[2]
+            ),
+            Self::ZeroMass { path } => {
+                write!(f, "{path}: the masses add up to zero, so there is no CG")
+            }
         }
     }
 }
@@ -518,6 +533,77 @@ impl CaseSolids {
                     .iter()
                     .map(|t| Triangle {
                         vertices: t.vertices.map(|p| p.map(|x| x * k)),
+                    })
+                    .collect(),
+            })
+            .collect();
+        Ok(CaseSolids {
+            solids,
+            skipped: self.skipped.clone(),
+        })
+    }
+}
+
+/// The CG of a `.mass` file's items in `.avl` length units (task T658):
+/// `sum m x / sum m` over the items in file order, the sums starting at
+/// +0, as `MASGET` forms `XYZMASS0` before it multiplies by `Lunit`.
+/// `path` only names the file in the error.
+///
+/// # Errors
+/// [`ScaleError::ZeroMass`] when the masses add up to zero.
+// Ported from AVL 3.52 amass.f: MASGET (CG sums, before the UNITL scaling)
+pub fn mass_cg(mass: &ravl_io::mass::MassFile, path: &str) -> Result<[f64; 3], ScaleError> {
+    let sum_m = mass.items.iter().fold(0.0, |s, i| s + i.mass);
+    if sum_m == 0.0 {
+        return Err(ScaleError::ZeroMass {
+            path: path.to_string(),
+        });
+    }
+    let mut cg = [0.0; 3];
+    for (k, c) in cg.iter_mut().enumerate() {
+        let sum_mx = mass.items.iter().fold(0.0, |s, i| s + i.mass * i.xyz[k]);
+        *c = sum_mx / sum_m;
+    }
+    Ok(cg)
+}
+
+/// [`mass_cg`] of the `.mass` file at `path`.
+///
+/// # Errors
+/// [`ScaleError::MassUnreadable`] when the file can't be read or parsed,
+/// else as [`mass_cg`].
+pub fn mass_file_cg(path: &Path) -> Result<[f64; 3], ScaleError> {
+    let shown = path.display().to_string();
+    let mass = ravl_io::mass::read_mass_file(path).map_err(|e| ScaleError::MassUnreadable {
+        path: shown.clone(),
+        message: e.to_string(),
+    })?;
+    mass_cg(&mass, &shown)
+}
+
+impl CaseSolids {
+    /// The solids moved by `d`: every corner `p` becomes `p + d`, one
+    /// rounding per coordinate (task T658). Use `-cg` from [`mass_cg`] to
+    /// put the CG at the origin. Names, kinds, triangle order and the
+    /// skipped list are kept.
+    ///
+    /// # Errors
+    /// [`ScaleError::BadShift`] when a coordinate of `d` is NaN or infinite.
+    pub fn translated(&self, d: [f64; 3]) -> Result<CaseSolids, ScaleError> {
+        if !d.iter().all(|x| x.is_finite()) {
+            return Err(ScaleError::BadShift(d));
+        }
+        let solids = self
+            .solids
+            .iter()
+            .map(|s| NamedSolid {
+                name: s.name.clone(),
+                kind: s.kind,
+                triangles: s
+                    .triangles
+                    .iter()
+                    .map(|t| Triangle {
+                        vertices: t.vertices.map(|p| [p[0] + d[0], p[1] + d[1], p[2] + d[2]]),
                     })
                     .collect(),
             })

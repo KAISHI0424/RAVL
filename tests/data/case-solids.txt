@@ -86,7 +86,7 @@ sample.avl: surface 1 "WING" skipped: section at line 22: section has no thickne
 sample.avl: surface 2 "STAB" skipped: section at line 38: section has no thickness
 sample.avl: surface 3 "FIN" skipped: section at line 48: section has no thickness
 square.avl: surface 1 "Wing" skipped: section at line 30: section has no thickness
-sub.avl: body 1 "Hull": 736 triangles
+sub.avl: body 1 "Hull": 704 triangles
 sub.avl: surface 1 "Horizontal tail" skipped: section at line 36: section has no thickness
 sub.avl: surface 2 "Vertical tail" skipped: section at line 60: section has no thickness
 supergee.avl: surface 1 "Wing": 1184 triangles

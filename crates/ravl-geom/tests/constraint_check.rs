@@ -16,6 +16,18 @@ use ravl_testdata::{outputs_dir, runs_dir, workspace_root};
 /// (samples, run cases checked) over the reference logs, as in T332.
 const COUNTS: (usize, usize) = (55, 89);
 
+/// A recorded log as AVL wrote it: a Windows checkout turns its line ends
+/// into CR LF, which AVL never printed.
+fn lf(bytes: Vec<u8>) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    for (i, &b) in bytes.iter().enumerate() {
+        if !(b == b'\r' && bytes.get(i + 1) == Some(&b'\n')) {
+            out.push(b);
+        }
+    }
+    out
+}
+
 fn find(hay: &[u8], needle: &[u8]) -> Vec<usize> {
     (0..=hay.len().saturating_sub(needle.len()))
         .filter(|&i| hay[i..].starts_with(needle))
@@ -24,7 +36,8 @@ fn find(hay: &[u8], needle: &[u8]) -> Vec<usize> {
 
 #[test]
 fn xx_refuses_a_shared_constraint_as_avl_prints_it() {
-    let log = std::fs::read(workspace_root().join("tests/data/conset/plane-shared.log")).unwrap();
+    let log =
+        lf(std::fs::read(workspace_root().join("tests/data/conset/plane-shared.log")).unwrap());
     let case = load(&runs_dir().join("plane.avl")).unwrap();
     let RunFile::Read { tables: t, .. } = &case.run else {
         panic!("plane has a .run file");

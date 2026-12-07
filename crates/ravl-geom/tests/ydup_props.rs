@@ -14,7 +14,9 @@
 //! - the source points stay zero and `TANTE` 0 (SDUPL sets neither);
 //! - the normals and axes, which ENCALC computes again on the image, are
 //!   the parent's mirrored (normals: y negated; spanwise axis: x and z
-//!   negated, since the image runs the other way), to 1e-12, and the
+//!   negated, since the image runs the other way), to 1e-12, or to the
+//!   rounding of the mirrored corners over the strip width when that is
+//!   larger (`mirror_tol`), and the
 //!   normals' control derivatives are `SgnDup` times the parent's mirrored.
 //!
 //! Mutating any line of `image_strips`, `image_vortices`, `image_controls`
@@ -163,6 +165,17 @@ fn close(a: V, b: V, tol: f64) -> bool {
     (a - b).length() <= tol * size
 }
 
+/// The tolerance on what ENCALC computes again on a mirrored strip (its
+/// spanwise axis, Trefftz normal and the vortex normals built on them):
+/// 1e-12, or 4 times
+/// the rounding of the mirrored corners (`EPSILON (|2 Ydup| + |y|)`) over
+/// the strip's width, whichever is larger.
+fn mirror_tol(p: &Strip, y_dup: f64) -> f64 {
+    let y = p.le_left.y.abs().max(p.le_right.y.abs());
+    let rounding = f64::EPSILON * (2.0 * y_dup.abs() + y) / p.width;
+    (4.0 * rounding).max(1e-12)
+}
+
 fn check_strip(p: &Strip, i: &Strip, y: f64) -> Result<(), TestCaseError> {
     prop_assert_eq!(i.le, mirror(p.le, y));
     prop_assert_eq!(i.le_left, mirror(p.le_right, y));
@@ -189,10 +202,18 @@ fn check_strip(p: &Strip, i: &Strip, y: f64) -> Result<(), TestCaseError> {
         prop_assert_eq!(hi.duplicate_sign, hp.duplicate_sign);
     }
     // ENCALC's axes on the image: the spanwise axis runs the other way.
+    // ENCALC builds it (and the normals) from the image's own corners, which carry the
+    // rounding of `-y + 2 Ydup` (half an ulp of |y| + |2 Ydup|) at each
+    // end; divided by the strip's length that is the axis's own rounding
+    // (Kaishi, 2026-12-06: 1e-12 or 4 times that bound, whichever is
+    // larger; 3,000 random cases stay under 0.8 times the bound).
     let s = p.spanwise;
-    prop_assert!(close(i.spanwise, V::new(-s.x, s.y, -s.z), 1e-12));
-    prop_assert!((i.trefftz_normal_y + p.trefftz_normal_y).abs() <= 1e-12);
-    prop_assert!((i.trefftz_normal_z - p.trefftz_normal_z).abs() <= 1e-12);
+    prop_assert!(close(i.spanwise, V::new(-s.x, s.y, -s.z), mirror_tol(p, y)));
+    // The Trefftz-plane normal (ENSY, ENSZ) comes from the same corners,
+    // so it carries the same rounding.
+    let tol = mirror_tol(p, y);
+    prop_assert!((i.trefftz_normal_y + p.trefftz_normal_y).abs() <= tol);
+    prop_assert!((i.trefftz_normal_z - p.trefftz_normal_z).abs() <= tol);
     prop_assert!(close(
         i.reference_point,
         mirror(p.reference_point, y),
@@ -206,6 +227,7 @@ fn check_vortex(
     i: &VortexElement,
     y: f64,
     sgn: &[f64],
+    tol: f64,
 ) -> Result<(), TestCaseError> {
     prop_assert_eq!(i.left, mirror(p.right, y));
     prop_assert_eq!(i.right, mirror(p.left, y));
@@ -236,8 +258,9 @@ fn check_vortex(
         prop_assert_eq!((a.z_lower, a.z_upper), (b.z_lower, b.z_upper));
     }
     // ENCALC's normals on the mirrored geometry.
-    prop_assert!(close(i.normal_control, mirror_dir(p.normal_control), 1e-12));
-    prop_assert!(close(i.normal_vortex, mirror_dir(p.normal_vortex), 1e-12));
+    // `tol`: the strip's `mirror_tol` (the normals are built on its axes).
+    prop_assert!(close(i.normal_control, mirror_dir(p.normal_control), tol));
+    prop_assert!(close(i.normal_vortex, mirror_dir(p.normal_vortex), tol));
     // Their derivatives per control: the hinge axis and the normal both
     // mirror (their cross product picks up a minus) and the gain becomes
     // -gain * SgnDup, so the image's derivative is SgnDup times the
@@ -249,7 +272,7 @@ fn check_vortex(
             (i.normal_control_d[n], p.normal_control_d[n]),
             (i.normal_vortex_d[n], p.normal_vortex_d[n]),
         ] {
-            prop_assert!(close(a, mirror_dir(b) * *s, 1e-12), "{a} {b} {s}");
+            prop_assert!(close(a, mirror_dir(b) * *s, tol), "{a} {b} {s}");
         }
     }
     Ok(())
@@ -292,6 +315,7 @@ fn check(c: &Case) -> Result<(), TestCaseError> {
                 &mesh.vortices[i.first_vortex + v],
                 c.y_dup,
                 &sgn,
+                mirror_tol(p, c.y_dup),
             )?;
         }
     }
@@ -351,4 +375,44 @@ fn hand_cases() {
         };
         check(&c).unwrap_or_else(|e| panic!("Ydup {y_dup}, y0 {y0}: {e}"));
     }
+}
+
+/// The case proptest found (on macOS CI, 2026-12-06): narrow, steep
+/// strips (dy 0.01 over 14 strips, dz 0.11) with the plane at Ydup 2.41.
+/// The image's spanwise axis is 1.01e-12 off the mirrored parent's, the
+/// rounding of `-y + 2 Ydup` over a short strip; `mirror_tol` allows it.
+#[test]
+fn narrow_steep_strips_off_the_plane() {
+    let sec = |z| Sec {
+        x: 0.0,
+        dy: 0.01,
+        z,
+        chord: 0.1,
+        ainc: 0.0,
+        naca: 0,
+    };
+    let c = Case {
+        n_chord: 1,
+        c_space: 0.0,
+        n_span: 14,
+        s_space: 1.9,
+        y_dup: 2.41,
+        y0: 0.35,
+        secs: vec![sec(-0.36), sec(-0.25)],
+        control: None,
+    };
+    check(&c).unwrap();
+    // The axis really is off by more than 1e-12 here, so the case keeps
+    // testing the rounding bound.
+    let f = load_avl_bytes(text(&c).as_bytes(), Path::new(".")).unwrap();
+    let m = Mesh::from_avl(&f, Path::new("."), false).unwrap();
+    let n = m.strips.len() / 2;
+    let worst = (0..n)
+        .map(|k| {
+            let (p, i) = (&m.strips[k], &m.strips[n + k]);
+            let s = p.spanwise;
+            (i.spanwise - V::new(-s.x, s.y, -s.z)).length()
+        })
+        .fold(0.0, f64::max);
+    assert!(worst > 1e-12, "{worst:e}");
 }

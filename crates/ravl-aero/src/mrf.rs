@@ -4,6 +4,7 @@
 
 use ravl_io::fortran_fmt::{fortran_es, fortran_i};
 
+use crate::dermatb::{BodyAxisDeriv, BodyAxisDerivatives};
 use crate::dermats::{ForceDerivatives, MomentDerivatives, StabilityDeriv, StabilitySummary};
 use crate::exec::AxisOptions;
 use crate::influence::ImagePlanes;
@@ -180,6 +181,78 @@ pub fn stability_derivatives_mrf(
         2,
         "| Clb Cnr / Clr Cnb ( > 1 if spirally stable )",
     );
+    out
+}
+
+/// The body-axis rows' labels: the quantity and its coefficient name.
+const BODY_ROWS: [(&str, &str); 6] = [
+    ("| x force CX : ", "CX"),
+    ("| y force CY : ", "CY"),
+    ("| z force CZ : ", "CZ"),
+    ("| x mom.  Cl : ", "Cl"),
+    ("| y mom.  Cm : ", "Cm"),
+    ("| z mom.  Cn : ", "Cn"),
+];
+
+/// DERMATB's control or design block: the count, the names in `A`
+/// (16 bytes), the six rows.
+fn body_variable_block(
+    names: &[&str],
+    columns: &[BodyAxisDeriv],
+    letter: char,
+    count_label: &str,
+) -> String {
+    let mut out = format!(
+        "{}  {count_label}
+",
+        fortran_i(columns.len() as i64, 4)
+    );
+    if columns.is_empty() {
+        return out;
+    }
+    for n in names {
+        out += &byte_field(n, 16);
+        out += "\n";
+    }
+    for (row, (label, q)) in BODY_ROWS.iter().enumerate() {
+        let values: Vec<f64> = columns.iter().map(|c| c.rows()[row]).collect();
+        out += &per_variable(&values, &format!("{label}{q}{letter}*"));
+    }
+    out
+}
+
+/// DERMATB's machine-readable listing after MRFTOT's
+/// ([`total_forces_mrf`] with `fileid` `DERMATB`): the body-axis
+/// derivatives by u, v, w and by the rates, then the control and design
+/// blocks. AVL's label of the `CX` rate row reads `CXp, CXq ,CXr`.
+// Ported from AVL 3.52 aoutput.f: DERMATB (the MRF output)
+#[must_use]
+pub fn body_axis_derivatives_mrf(
+    m: &BodyAxisDerivatives,
+    control_names: &[&str],
+    design_names: &[&str],
+) -> String {
+    assert_eq!(control_names.len(), m.controls.len(), "control names");
+    assert_eq!(design_names.len(), m.designs.len(), "design names");
+    let mut out = String::from(
+        "\nGeometry-axis derivatives...\naxial   vel. u, sideslip vel. v, normal  vel. w\n",
+    );
+    for (row, (label, q)) in BODY_ROWS.iter().enumerate() {
+        let values = m.velocity.map(|c| c.rows()[row]);
+        out += &line(&values, 2, &format!("{label}{q}u, {q}v, {q}w"));
+    }
+    out += "roll rate  p, pitch rate  q, yaw rate  r\n";
+    for (row, (label, q)) in BODY_ROWS.iter().enumerate() {
+        let values = m.rate.map(|c| c.rows()[row]);
+        let names = if row == 0 {
+            "CXp, CXq ,CXr".to_string()
+        } else {
+            format!("{q}p, {q}q, {q}r")
+        };
+        out += &line(&values, 2, &format!("{label}{names}"));
+    }
+    out += &body_variable_block(control_names, &m.controls, 'd', "| # control vars");
+    out += &body_variable_block(design_names, &m.designs, 'g', "| # design vars");
     out
 }
 

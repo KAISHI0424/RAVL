@@ -11,10 +11,14 @@
 
 mod common;
 
-use common::{as_refs, load_case, mrf_titles, mrf_values, printed_point, solved, unsigned_zeros};
+use common::{
+    as_refs, compare_mrf, load_case, mrf_titles, mrf_values, printed_point, solved, unsigned_zeros,
+};
+use ravl_aero::aic::image_planes;
 use ravl_aero::{
     AxisOptions, BodyAxisDeriv, BodyAxisDerivatives, TotalForceHeader, body_axis_derivatives,
-    body_axis_derivatives_text, references, total_force_values, total_forces_text,
+    body_axis_derivatives_mrf, body_axis_derivatives_text, references, total_force_values,
+    total_forces_mrf, total_forces_text,
 };
 use ravl_testdata::{
     CommandFormat, MrfFile, SOLVER_CASES, command_output, parse_mrf, reference_case,
@@ -23,6 +27,10 @@ use ravl_testdata::{
 /// Lines of the six listings, and how many of them RAVL's own text
 /// equals byte for byte.
 const COVERED: (usize, usize) = (407, 336);
+
+/// RAVL's own MRF file against AVL's: every number to this part of its
+/// line's largest (labels and layout byte for byte).
+const MRF_TOL: f64 = 1e-12;
 
 const ROWS: [&str; 6] = ["CX", "CY", "CZ", "Cl", "Cm", "Cn"];
 
@@ -110,6 +118,23 @@ fn check(name: &str) -> (usize, usize) {
         &as_refs(&sb.designs),
     ) + &body_axis_derivatives_text(&avl, &control_names, &design_names);
     assert_eq!(written, text, "{name}: AVL's numbers through the writers");
+    // T398: and through the MRF writers, AVL's MRF file byte for byte.
+    let mrf_raw = command_output(name, CommandFormat::Mrf, "sb")
+        .unwrap()
+        .replace("\r\n", "\n");
+    let planes = image_planes(&case.avl.header);
+    assert_eq!(
+        total_forces_mrf(
+            "DERMATB",
+            &head,
+            planes,
+            &mrf_values(&sb, name),
+            &as_refs(&sb.controls),
+            &as_refs(&sb.designs),
+        ) + &body_axis_derivatives_mrf(&avl, &control_names, &design_names),
+        mrf_raw,
+        "{name}: AVL's numbers through the MRF writers"
+    );
 
     // RAVL's own listing at the state AVL printed (the SB session's state
     // is the main session's ST state bit for bit: T360).
@@ -148,6 +173,22 @@ fn check(name: &str) -> (usize, usize) {
         &own_control_names,
         &own_design_names,
     );
+    // T398: RAVL's own MRF file against AVL's.
+    let own_matrix = body_axis_derivatives(&sol.totals, axes.dir(), refs);
+    let worst = compare_mrf(
+        &format!("{name} mrf/sb-1"),
+        &(total_forces_mrf(
+            "DERMATB",
+            &own_head,
+            planes,
+            &total_force_values(&p, &sol, refs, axes),
+            &own_controls,
+            &own_designs,
+        ) + &body_axis_derivatives_mrf(&own_matrix, &own_control_names, &own_design_names)),
+        &mrf_raw,
+        MRF_TOL,
+    );
+    eprintln!("{name}: own MRF file to {worst:e} of each line's largest");
 
     let want: Vec<&str> = text.lines().collect();
     let got: Vec<&str> = mine.lines().collect();

@@ -20,6 +20,49 @@ fn text(b: &[u8]) -> String {
     String::from_utf8(b.to_vec()).unwrap()
 }
 
+/// The first line of `ravl check`'s error output (T610), with its line end,
+/// after checking the snippet under it: a header naming
+/// `name:line:column`, the file's lines around the error as the file's own
+/// bytes (the error's line itself where it exists and has no tab), and the
+/// closing line.
+fn error_line(stderr: &[u8], name: &str, src: &[u8]) -> String {
+    let lossy = String::from_utf8_lossy(stderr).into_owned();
+    let cut = stderr
+        .iter()
+        .position(|&b| b == b'\n')
+        .expect("an error line")
+        + 1;
+    let (first, rest) = stderr.split_at(cut);
+    let first = String::from_utf8_lossy(first).into_owned();
+    let loc = first
+        .strip_prefix(&format!("{name}:"))
+        .and_then(|r| r.split(": error: ").next())
+        .unwrap_or_else(|| panic!("{lossy}"));
+    let (line, _) = loc.split_once(':').unwrap();
+    let line: usize = line.parse().unwrap();
+    let header = format!(",-[{name}:{loc}]\n");
+    let head_end = rest.iter().position(|&b| b == b'\n').unwrap() + 1;
+    let head = String::from_utf8_lossy(&rest[..head_end]);
+    assert!(
+        head.trim_start_matches(' ') == header && head.starts_with("   "),
+        "{lossy}"
+    );
+    assert!(rest.ends_with(b"`----\n"), "{lossy}");
+    let source = src.split(|&b| b == b'\n').nth(line - 1);
+    if let Some(l) = source.map(|l| l.strip_suffix(b"\r").unwrap_or(l))
+        && !l.is_empty()
+        && !l.contains(&b'\t')
+        && !l.contains(&b'\r')
+    {
+        let want = [&b" | "[..], l, b"\n"].concat();
+        assert!(
+            rest.windows(want.len()).any(|w| w == want),
+            "{name}: line {line} not shown:\n{lossy}"
+        );
+    }
+    first
+}
+
 /// The surface and body counts AVL prints, images included.
 fn counts(f: &AvlFile) -> (usize, usize) {
     let s = f
@@ -39,29 +82,40 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// What `ravl check` must print for a file that loads.
+/// What `ravl check` must print for a UTF-8 file that loads.
 fn expected_report(name: &str, f: &AvlFile) -> String {
-    expected_report_read(name, f, false)
+    String::from_utf8(expected_report_read(name, f, false)).unwrap()
 }
 
-/// [`expected_report`] for a file read as Latin-1 when `latin1`.
-fn expected_report_read(name: &str, f: &AvlFile, latin1: bool) -> String {
-    let mut out: String = f
-        .warnings
-        .iter()
-        .map(|w| format!("{name}:{}: warning: {}\n", w.line, w.message))
-        .collect();
-    if latin1 {
-        out += &format!("{name}: note: read as Latin-1: the file is not UTF-8\n");
+/// The file's text as `ravl check` prints it: Latin-1 bytes for a file
+/// read as Latin-1 (T236), unless the text has a character past U+00FF.
+fn file_bytes(text: &str, latin1: bool) -> Vec<u8> {
+    ravl_io::text::latin1_bytes(text)
+        .filter(|_| latin1)
+        .unwrap_or_else(|| text.as_bytes().to_vec())
+}
+
+/// [`expected_report`] for a file read as Latin-1 when `latin1`, as bytes.
+fn expected_report_read(name: &str, f: &AvlFile, latin1: bool) -> Vec<u8> {
+    let mut out = Vec::new();
+    for w in &f.warnings {
+        out.extend(format!("{name}:{}: warning: ", w.line).bytes());
+        out.extend(file_bytes(&w.message, latin1));
+        out.push(b'\n');
     }
-    out += &ravl_geom::input::LoadSummary::of(f).unwrap().avl_text();
+    let mut tail = String::new();
+    if latin1 {
+        tail += &format!("{name}: note: read as Latin-1: the file is not UTF-8\n");
+    }
+    tail += &ravl_geom::input::LoadSummary::of(f).unwrap().avl_text();
     let (s, b) = counts(f);
-    out += &format!(
+    tail += &format!(
         "{name}: loaded, {} and {} (images included), {}\n",
         plural(s, "surface", "surfaces"),
         plural(b, "body", "bodies"),
         plural(f.warnings.len(), "warning", "warnings"),
     );
+    out.extend(tail.bytes());
     out
 }
 
@@ -95,6 +149,22 @@ fn avl_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// `f` with its file-name warnings as `ravl check` prints them when run in
+/// the file's folder `dir` with a bare file name: the shape file tried is
+/// then relative, in the current folder (T622), not under `dir`.
+fn as_run_in_folder(mut f: ravl_io::avl::AvlFile, dir: &Path) -> ravl_io::avl::AvlFile {
+    let dir: PathBuf = dir.components().collect();
+    let prefix = format!("tried {}{}", dir.display(), std::path::MAIN_SEPARATOR);
+    let folder = format!(", in folder {}", dir.display());
+    for w in &mut f.warnings {
+        w.message = w
+            .message
+            .replace(&prefix, "tried ")
+            .replace(&folder, ", in the current folder");
+    }
+    f
+}
+
 /// Every scenario file checked against AVL in `tests/data/avl-quirks/`:
 /// output and exit code exactly as the library's result says.
 #[test]
@@ -103,6 +173,8 @@ fn every_scenario_file() {
     avl_files(&workspace_root().join("tests/data/avl-quirks"), &mut files);
     files.sort();
     let (mut loaded, mut refused, mut notes) = (0, 0, 0);
+    // Outputs that quote a Latin-1 file's own (non-UTF-8) bytes (T236).
+    let mut latin1_bytes_out = 0;
     for path in &files {
         let dir = path.parent().unwrap();
         let name = path.file_name().unwrap().to_str().unwrap();
@@ -110,25 +182,37 @@ fn every_scenario_file() {
         let out = check(dir, name);
         match ravl_geom::input::load_avl_bytes(&src, dir) {
             Ok(f) => {
+                let f = as_run_in_folder(f, dir);
                 assert_eq!(out.status.code(), Some(0), "{name}");
                 let latin1 = ravl_io::text::decode(&src).latin1;
                 notes += usize::from(latin1);
+                let want = expected_report_read(name, &f, latin1);
                 assert_eq!(
-                    text(&out.stdout),
-                    expected_report_read(name, &f, latin1),
-                    "{name}"
+                    out.stdout,
+                    want,
+                    "{name}:\n{}",
+                    String::from_utf8_lossy(&out.stdout)
                 );
+                latin1_bytes_out += usize::from(std::str::from_utf8(&out.stdout).is_err());
                 assert_eq!(text(&out.stderr), "", "{name}");
                 loaded += 1;
             }
             Err(e) => {
                 assert_eq!(out.status.code(), Some(1), "{name}");
                 assert_eq!(text(&out.stdout), "", "{name}");
+                let latin1 = ravl_io::text::decode(&src).latin1;
+                let mut want = format!("{name}:{}:{}: error: ", e.line, e.column).into_bytes();
+                want.extend(file_bytes(&e.message, latin1));
+                want.push(b'\n');
+                let cut = out.stderr.iter().position(|&b| b == b'\n').unwrap() + 1;
                 assert_eq!(
-                    text(&out.stderr),
-                    format!("{name}:{}:{}: error: {}\n", e.line, e.column, e.message),
-                    "{name}"
+                    &out.stderr[..cut],
+                    &want[..],
+                    "{name}: {}",
+                    String::from_utf8_lossy(&out.stderr)
                 );
+                error_line(&out.stderr, name, &src);
+                latin1_bytes_out += usize::from(std::str::from_utf8(&out.stderr).is_err());
                 refused += 1;
             }
         }
@@ -140,7 +224,12 @@ fn every_scenario_file() {
     // NBSP or 0x85 byte that load, T260's Latin-1 image name, T274's and
     // T278's.
     assert_eq!(notes, 18);
+    assert_eq!(latin1_bytes_out, LATIN1_BYTES_OUT);
 }
+
+/// Scenario files whose `ravl check` output (report or error) holds bytes
+/// of a Latin-1 file that are not UTF-8.
+const LATIN1_BYTES_OUT: usize = 28;
 
 /// The first number on the AVL log line that ends with `label`, if AVL
 /// printed it once.
@@ -270,6 +359,7 @@ fn klmax_scenarios_warn_like_avl() {
         // k08's body without BFILE).
         let f = ravl_geom::input::load_avl_bytes(&std::fs::read(dir.join(&file)).unwrap(), &dir)
             .unwrap();
+        let f = as_run_in_folder(f, &dir);
         assert_eq!(counts(&f).1, *n_bodies, "{name}");
         assert_eq!(stdout, expected_report(&file, &f), "{name}");
     }
@@ -392,7 +482,7 @@ fn nspan_surface_scenarios_stop_like_avl() {
             assert_eq!(out.status.code(), Some(1), "{name}");
             assert_eq!(text(&out.stdout), "", "{name}");
             assert_eq!(
-                text(&out.stderr),
+                error_line(&out.stderr, &file, src.as_bytes()),
                 format!(
                     "{file}:{}:1: error: surface '{surface}': Nspanwise {n_span} is too few for \
                      its sections; AVL 3.52 prints \"{first} {second}\" and stops\n",
@@ -427,7 +517,8 @@ fn stops_come_in_avls_order() {
         let out = check(&dir, &file);
         assert_eq!(out.status.code(), Some(1), "{name}");
         assert_eq!(text(&out.stdout), "", "{name}");
-        let err = text(&out.stderr);
+        let src = std::fs::read(dir.join(&file)).unwrap();
+        let err = error_line(&out.stderr, &file, &src);
         if rest == "stops spanwise" {
             assert_eq!(
                 err,
@@ -476,15 +567,16 @@ fn shape_messages_print_like_this() {
     );
     let out = check(&dir, "s09_vertical.avl");
     assert_eq!(out.status.code(), Some(1));
+    let src = |f: &str| std::fs::read(dir.join(f)).unwrap();
     assert_eq!(
-        text(&out.stderr),
+        error_line(&out.stderr, "s09_vertical.avl", &src("s09_vertical.avl")),
         "s09_vertical.avl:11:1: error: airfoil: its camber line is not a number where AVL \
          interpolates it (no usable leading edge); AVL 3.52 hangs on it (AKIMA loops for ever)\n"
     );
     let out = check(&dir, "s10_first_dup.avl");
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(
-        text(&out.stderr),
+        error_line(&out.stderr, "s10_first_dup.avl", &src("s10_first_dup.avl")),
         "s10_first_dup.avl:11:1: error: airfoil: first input point duplicated; AVL 3.52 prints \
          \"SEGSPL:  First input point duplicated\" and stops\n"
     );
@@ -511,6 +603,62 @@ fn latin1_files_get_a_note() {
     assert!(!stdout.contains("note:"), "{stdout}");
     assert!(!stdout.contains("warning:"), "{stdout}");
     assert!(stdout.ends_with("0 warnings\n"), "{stdout}");
+}
+
+/// T236: a Latin-1 file's names print in the file's own bytes, as AVL
+/// prints them. `latin1.txt` holds the surface and body names AVL 3.52
+/// printed ("Building surface: ", "Building body: ") for each `latin1/`
+/// file; every name `ravl check` quotes from a Latin-1 file ("AVL keeps
+/// only '...'") equals AVL's bytes.
+#[test]
+fn latin1_names_print_avls_bytes() {
+    let dir = workspace_root().join("tests/data/avl-quirks/latin1");
+    let log = std::fs::read_to_string(dir.with_file_name("latin1.txt")).unwrap();
+    let hex = |h: &str| -> Vec<u8> {
+        (0..h.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap())
+            .collect()
+    };
+    let mut avl: std::collections::BTreeMap<(String, String), Vec<u8>> = Default::default();
+    for l in log.lines().filter(|l| !l.starts_with('#')) {
+        let mut w = l.trim_end_matches('\r').split(' ');
+        let (file, kind, h) = (w.next().unwrap(), w.next().unwrap(), w.next().unwrap());
+        avl.insert((file.to_string(), kind.to_string()), hex(h));
+    }
+    let mut compared = 0;
+    for ((file, kind), want) in &avl {
+        if !file.starts_with('l') {
+            continue; // UTF-8 files print as before
+        }
+        let out = check(&dir, &format!("{file}.avl"));
+        assert_eq!(out.status.code(), Some(0), "{file}");
+        let marker =
+            format!(": warning: the {kind} name is longer than 40 bytes; AVL keeps only '");
+        let Some(line) = out
+            .stdout
+            .split(|&b| b == b'\n')
+            .find(|l| l.windows(marker.len()).any(|w| w == marker.as_bytes()))
+        else {
+            // A name that fits prints no warning (l01, l02).
+            assert!(want.len() <= 40, "{file} {kind}");
+            continue;
+        };
+        let start = line
+            .windows(marker.len())
+            .position(|w| w == marker.as_bytes())
+            .unwrap()
+            + marker.len();
+        let quoted = &line[start..line.len() - 1];
+        assert_eq!(quoted, want.as_slice(), "{file} {kind}");
+        assert!(
+            std::str::from_utf8(quoted).is_err() || quoted.is_ascii(),
+            "{file} {kind}"
+        );
+        compared += 1;
+    }
+    // l03, l04 and l05: surface and body each.
+    assert_eq!(compared, 6);
 }
 
 /// T195: `ravl check` names each body that has no usable `BFILE` (none, or

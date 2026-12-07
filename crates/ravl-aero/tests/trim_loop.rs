@@ -737,3 +737,51 @@ fn the_residual_falls_quadratically() {
     let q = quadratic_ratios(&damped);
     assert!(q.iter().any(|&q| q > QUAD_C), "damped {damped:?}: {q:?}");
 }
+
+/// T772: the listings of a trimmed state need no new solve. The solution a
+/// trim returns is the one at its final state: FT, ST, FN and FS built
+/// from it equal, byte for byte, those built from a fresh solve at that
+/// state (with the session's body setup), on every trimmed reference case,
+/// and so do the MRF files and the solutions themselves.
+#[test]
+fn a_trim_carries_its_final_solution() {
+    use rayon::prelude::*;
+    let untrimmed = untrimmed_cases();
+    let jobs: Vec<(&Replay, &Replayed)> = all_sessions()
+        .iter()
+        .flat_map(|s| s.cases.iter().map(move |r| (s, r)))
+        .filter(|(s, r)| !untrimmed.contains(&(s.name.clone(), r.ir + 1)))
+        .collect();
+    let compared: usize = jobs
+        .par_iter()
+        .map(|(s, r)| {
+            let body_ref = session_body_reference(&s.case.run, &s.case.avl.header, r.ir).unwrap();
+            let fresh = ravl_aero::solve_with_body_setup(
+                &s.case.avl,
+                &s.mesh,
+                &r.trimmed.point,
+                &vec![0.0; s.mesh.n_designs],
+                body_ref,
+            )
+            .unwrap();
+            let state = |solution| SolvedState {
+                case: &s.case,
+                mesh: &s.mesh,
+                point: &r.trimmed.point,
+                solution,
+                run_case: r.ir,
+                axes: AxisOptions::default(),
+            };
+            // The text prints too few digits to tell a state one step
+            // earlier: compare the solutions themselves too.
+            assert!(r.trimmed.solution == fresh, "{}", r.what);
+            let (kept, again) = (state(&r.trimmed.solution), state(&fresh));
+            for which in [Listing::Ft, Listing::St, Listing::Fn, Listing::Fs] {
+                assert_eq!(kept.text(which), again.text(which), "{} {which:?}", r.what);
+                assert_eq!(kept.mrf(which), again.mrf(which), "{} {which:?}", r.what);
+            }
+            4
+        })
+        .sum();
+    assert_eq!((jobs.len(), compared), (46, 184));
+}

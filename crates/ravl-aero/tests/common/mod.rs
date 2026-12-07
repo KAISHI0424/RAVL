@@ -286,3 +286,61 @@ pub fn assert_glibc_count(what: &str, got: usize, want: usize) {
         eprintln!("{what}: {got} (glibc: {want})");
     }
 }
+
+/// Where a listing test reads AVL's outputs: run case 1 of a sample
+/// (`<cmd>-1.txt`), or the sideslipped state of T390 (`<cmd>-s.txt`).
+#[derive(Clone, Copy, Debug)]
+pub struct Source<'a> {
+    pub name: &'a str,
+    pub sideslip: bool,
+}
+
+impl<'a> Source<'a> {
+    pub fn first(name: &'a str) -> Self {
+        Source {
+            name,
+            sideslip: false,
+        }
+    }
+
+    pub fn sideslipped(name: &'a str) -> Self {
+        Source {
+            name,
+            sideslip: true,
+        }
+    }
+
+    /// AVL's output of `command`, line ends as written on Linux.
+    pub fn output(&self, format: ravl_testdata::CommandFormat, command: &str) -> String {
+        let out = if self.sideslip {
+            ravl_testdata::sideslip_output(self.name, format, command)
+        } else {
+            ravl_testdata::command_output(self.name, format, command)
+        };
+        out.unwrap_or_else(|e| panic!("{self:?} {command}: {e:?}"))
+            .replace("\r\n", "\n")
+    }
+
+    /// The ST output whose header gives the state.
+    pub fn st(&self) -> MrfFile {
+        if self.sideslip {
+            ravl_testdata::parse_mrf(&self.output(ravl_testdata::CommandFormat::Mrf, "st")).unwrap()
+        } else {
+            ravl_testdata::reference_case(self.name).unwrap().stability[0].clone()
+        }
+    }
+
+    /// The file-name tag: `1` or `s`.
+    pub fn tag(&self) -> &'static str {
+        if self.sideslip { "s" } else { "1" }
+    }
+
+    /// `name` for run case 1, `name -s` for the sideslipped state.
+    pub fn label(&self) -> String {
+        if self.sideslip {
+            format!("{} -s", self.name)
+        } else {
+            self.name.to_string()
+        }
+    }
+}

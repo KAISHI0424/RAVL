@@ -13,23 +13,27 @@
 mod common;
 
 use common::{
-    assert_glibc_count, assert_lines_covered, compare_mrf, load_case, printed_point, solved,
-    unsigned_zeros,
+    Source, assert_glibc_count, assert_lines_covered, compare_mrf, load_case, printed_point,
+    solved, unsigned_zeros,
 };
 use ravl_aero::{
     AxisOptions, Listing, References, ShearHeader, ShearStation, SolvedState, SurfaceShear,
     references, shear_bending, shear_bending_mrf, shear_bending_text, total_force_values,
 };
 use ravl_io::fortran_fmt::fortran_es;
-use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case};
+use ravl_testdata::{CommandFormat, SIDESLIP_CASES, SOLVER_CASES};
 
 /// Lines of the six text files, and how many of them RAVL's own text equals
 /// byte for byte (with glibc).
 const COVERED: (usize, usize) = (747, 683);
+/// The same at the sideslipped state (vanilla and bd).
+const COVERED_S: (usize, usize) = (222, 222);
 
 /// Curve rows of a surface without load, where RAVL's and AVL's rounding
 /// noise (below 1e-12 of the listing's largest value) print differently.
 const NOISE: usize = 64;
+/// The same at the sideslipped state.
+const NOISE_S: usize = 0;
 
 /// RAVL's own MRF numbers against AVL's, relative to each line's largest
 /// (at least 1).
@@ -154,14 +158,11 @@ fn curve_row(line: &str) -> Option<(&str, f64, f64)> {
 
 /// (lines, lines equal byte for byte, rows of rounding noise, worst MRF
 /// error) for one sample.
-fn check(name: &str) -> (usize, usize, usize, f64) {
-    let (case, mesh) = load_case(name);
-    let text = command_output(name, CommandFormat::Text, "vm")
-        .unwrap()
-        .replace("\r\n", "\n");
-    let raw = command_output(name, CommandFormat::Mrf, "vm")
-        .unwrap()
-        .replace("\r\n", "\n");
+fn check(src: Source) -> (usize, usize, usize, f64) {
+    let name = &src.label();
+    let (case, mesh) = load_case(src.name);
+    let text = src.output(CommandFormat::Text, "vm");
+    let raw = src.output(CommandFormat::Mrf, "vm");
     let refs = references(&case.avl.header);
 
     // AVL's numbers through the writers: AVL's files, byte for byte.
@@ -199,7 +200,7 @@ fn check(name: &str) -> (usize, usize, usize, f64) {
     );
 
     // RAVL's own at the state AVL printed.
-    let st = &reference_case(name).unwrap().stability[0];
+    let st = &src.st();
     let p = printed_point(&case, st, 0, name);
     let sol = solved(&case, &mesh, &p, 0, true).unwrap();
     let cnc: Vec<f64> = sol.strips.iter().map(|s| s.cnc).collect();
@@ -273,7 +274,7 @@ fn check(name: &str) -> (usize, usize, usize, f64) {
 fn the_vm_listings_are_avls() {
     let (mut total, mut noise) = ((0, 0), 0);
     for name in SOLVER_CASES {
-        let (lines, exact, n, worst) = check(name);
+        let (lines, exact, n, worst) = check(Source::first(name));
         eprintln!(
             "{name}: {exact} of {lines} lines byte for byte, {n} of noise, worst MRF error {worst:e}"
         );
@@ -282,4 +283,21 @@ fn the_vm_listings_are_avls() {
     }
     assert_lines_covered("byte-for-byte lines", total, COVERED);
     assert_glibc_count("rows of rounding noise", noise, NOISE);
+}
+
+/// T725/T726: the same checks at the sideslipped state of T390 (vanilla
+/// and bd at beta 4 deg with roll and yaw rates and the rudder at 5 deg).
+#[test]
+fn the_sideslipped_vm_listings_are_avls() {
+    let (mut total, mut noise) = ((0, 0), 0);
+    for name in SIDESLIP_CASES {
+        let (lines, exact, n, worst) = check(Source::sideslipped(name));
+        eprintln!(
+            "{name} -s: {exact} of {lines} lines byte for byte, {n} of noise, worst MRF error {worst:e}"
+        );
+        total = (total.0 + lines, total.1 + exact);
+        noise += n;
+    }
+    assert_lines_covered("byte-for-byte lines", total, COVERED_S);
+    assert_glibc_count("rows of rounding noise", noise, NOISE_S);
 }

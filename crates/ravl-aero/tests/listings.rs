@@ -5,116 +5,145 @@
 //! they call one by one). FB's name lines carry the body names where AVL
 //! wrote NUL bytes; FS is left to `outstrp_text.rs`, which knows AVL's noisy
 //! centres of pressure. The hinge-moment table (text) is checked here too.
+//!
+//! T725: the same for the sideslipped state of T390 (vanilla and bd), where
+//! FS is checked too (no strip there has a noisy centre of pressure).
 
 mod common;
 
-use common::{assert_lines_covered, compare_mrf, load_case, printed_point, solved, unsigned_zeros};
+use common::{
+    Source, assert_lines_covered, compare_mrf, load_case, printed_point, solved, unsigned_zeros,
+};
 use ravl_aero::{AxisOptions, Listing, SolvedState};
-use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case, workspace_root};
+use ravl_testdata::{CommandFormat, SIDESLIP_CASES, SOLVER_CASES, command_output, workspace_root};
 
 const MRF_TOL: f64 = 1e-10;
 /// Hinge-moment numbers against AVL's, relative to the sample's largest.
 const HM_TOL: f64 = 1e-12;
 /// Hinge-table lines (all, byte for byte with glibc's libm).
 const HM_LINES: (usize, usize) = (60, 51);
+/// The same at the sideslipped state.
+const HM_LINES_S: (usize, usize) = (20, 20);
 
-/// AVL's MRF file of a listing (FT and ST from the main session).
-fn avl_mrf(name: &str, which: Listing) -> String {
-    let raw = match which {
-        Listing::Ft | Listing::St => {
+/// AVL's MRF file of a listing (run case 1: FT and ST from the main
+/// session).
+fn avl_mrf(src: Source, which: Listing) -> String {
+    match which {
+        Listing::Ft | Listing::St if !src.sideslip => {
             let path = workspace_root()
                 .join("reference/outputs")
-                .join(name)
+                .join(src.name)
                 .join(format!("{}-1.txt", which.command()));
-            String::from_utf8(std::fs::read(path).unwrap()).unwrap()
+            String::from_utf8(std::fs::read(path).unwrap())
+                .unwrap()
+                .replace("\r\n", "\n")
         }
-        _ => command_output(name, CommandFormat::Mrf, which.command()).unwrap(),
+        _ => src.output(CommandFormat::Mrf, which.command()),
+    }
+}
+
+/// Checks every MRF file of one state and its hinge-moment table; returns
+/// (files, hinge lines, hinge lines byte for byte).
+fn check(src: Source) -> (usize, usize, usize) {
+    let name = &src.label();
+    let (case, mesh) = load_case(src.name);
+    let p = printed_point(&case, &src.st(), 0, name);
+    let sol = solved(&case, &mesh, &p, 0, true).unwrap();
+    let state = SolvedState {
+        case: &case,
+        mesh: &mesh,
+        point: &p,
+        solution: &sol,
+        run_case: 0,
+        axes: AxisOptions::default(),
     };
-    raw.replace("\r\n", "\n")
+    let mut files = 0;
+    for which in Listing::ALL {
+        // Run case 1's FS file has noisy centres of pressure: left to
+        // outstrp_text.rs. The sideslipped state has none.
+        if which == Listing::Fs && !src.sideslip {
+            continue;
+        }
+        let mut avl = avl_mrf(src, which);
+        if which == Listing::Fb {
+            let mut names = mesh.bodies.iter().map(|b| b.name.trim_matches(' '));
+            avl = avl
+                .lines()
+                .map(|l| {
+                    if l == "\0".repeat(40) {
+                        names.next().unwrap().to_string()
+                    } else {
+                        l.to_string()
+                    }
+                })
+                .map(|l| l + "\n")
+                .collect();
+            assert!(names.next().is_none(), "{name}: body names");
+        }
+        let what = format!("{name} {}", which.command());
+        compare_mrf(&what, &state.listing(which, true), &avl, MRF_TOL);
+        files += 1;
+    }
+    // The hinge-moment table: AVL's layout byte for byte, its words
+    // exactly and its numbers to HM_TOL of the sample's largest hinge
+    // moment (an undeflected aileron's moments are rounding noise).
+    let text = src.output(CommandFormat::Text, "hm");
+    let mine = state.listing(Listing::Hm, false);
+    assert_eq!(mine.lines().count(), text.lines().count(), "{name} hm");
+    let numbers = |l: &str| -> Vec<f64> {
+        l.split_whitespace()
+            .filter_map(|t| t.parse::<f64>().ok())
+            .collect()
+    };
+    let peak = text
+        .lines()
+        .flat_map(&numbers)
+        .map(f64::abs)
+        .fold(0.0, f64::max);
+    let mut exact = 0;
+    for (g, w) in mine.lines().zip(text.lines()) {
+        if unsigned_zeros(g) == unsigned_zeros(w) {
+            exact += 1;
+            continue;
+        }
+        assert_eq!(g.len(), w.len(), "{name} hm: {g:?} vs {w:?}");
+        let words = |l: &str| -> Vec<String> {
+            l.split_whitespace()
+                .filter(|t| t.parse::<f64>().is_err())
+                .map(str::to_string)
+                .collect()
+        };
+        assert_eq!(words(g), words(w), "{name} hm");
+        let (gn, wn) = (numbers(g), numbers(w));
+        assert_eq!(gn.len(), wn.len(), "{name} hm: {g:?} vs {w:?}");
+        for (a, b) in gn.iter().zip(&wn) {
+            assert!((a - b).abs() <= HM_TOL * peak, "{name} hm: {g:?} vs {w:?}");
+        }
+    }
+    (files, text.lines().count(), exact)
+}
+
+/// Sums `check` over samples: (files, hinge lines, byte for byte).
+fn check_all(sources: impl Iterator<Item = Source<'static>>) -> (usize, usize, usize) {
+    sources
+        .map(check)
+        .fold((0, 0, 0), |a, b| (a.0 + b.0, a.1 + b.1, a.2 + b.2))
 }
 
 #[test]
 fn every_mrf_listing_is_avls() {
-    let mut files = 0;
-    let (mut hm_exact, mut hm_noisy) = (0, 0);
-    for name in SOLVER_CASES {
-        let (case, mesh) = load_case(name);
-        let st = &reference_case(name).unwrap().stability[0];
-        let p = printed_point(&case, st, 0, name);
-        let sol = solved(&case, &mesh, &p, 0, true).unwrap();
-        let state = SolvedState {
-            case: &case,
-            mesh: &mesh,
-            point: &p,
-            solution: &sol,
-            run_case: 0,
-            axes: AxisOptions::default(),
-        };
-        for which in Listing::ALL {
-            if which == Listing::Fs {
-                continue;
-            }
-            let mut avl = avl_mrf(name, which);
-            if which == Listing::Fb {
-                let mut names = mesh.bodies.iter().map(|b| b.name.trim_matches(' '));
-                avl = avl
-                    .lines()
-                    .map(|l| {
-                        if l == "\0".repeat(40) {
-                            names.next().unwrap().to_string()
-                        } else {
-                            l.to_string()
-                        }
-                    })
-                    .map(|l| l + "\n")
-                    .collect();
-                assert!(names.next().is_none(), "{name}: body names");
-            }
-            let what = format!("{name} {}", which.command());
-            compare_mrf(&what, &state.listing(which, true), &avl, MRF_TOL);
-            files += 1;
-        }
-        // The hinge-moment table: AVL's layout byte for byte, its words
-        // exactly and its numbers to HM_TOL of the sample's largest hinge
-        // moment (an undeflected aileron's moments are rounding noise).
-        let text = command_output(name, CommandFormat::Text, "hm")
-            .unwrap()
-            .replace("\r\n", "\n");
-        let mine = state.listing(Listing::Hm, false);
-        assert_eq!(mine.lines().count(), text.lines().count(), "{name} hm");
-        let numbers = |l: &str| -> Vec<f64> {
-            l.split_whitespace()
-                .filter_map(|t| t.parse::<f64>().ok())
-                .collect()
-        };
-        let peak = text
-            .lines()
-            .flat_map(&numbers)
-            .map(f64::abs)
-            .fold(0.0, f64::max);
-        for (g, w) in mine.lines().zip(text.lines()) {
-            if unsigned_zeros(g) == unsigned_zeros(w) {
-                hm_exact += 1;
-                continue;
-            }
-            assert_eq!(g.len(), w.len(), "{name} hm: {g:?} vs {w:?}");
-            let words = |l: &str| -> Vec<String> {
-                l.split_whitespace()
-                    .filter(|t| t.parse::<f64>().is_err())
-                    .map(str::to_string)
-                    .collect()
-            };
-            assert_eq!(words(g), words(w), "{name} hm");
-            let (gn, wn) = (numbers(g), numbers(w));
-            assert_eq!(gn.len(), wn.len(), "{name} hm: {g:?} vs {w:?}");
-            for (a, b) in gn.iter().zip(&wn) {
-                assert!((a - b).abs() <= HM_TOL * peak, "{name} hm: {g:?} vs {w:?}");
-            }
-            hm_noisy += 1;
-        }
-    }
-    assert_lines_covered("hinge tables", (hm_exact + hm_noisy, hm_exact), HM_LINES);
+    let (files, lines, exact) = check_all(SOLVER_CASES.into_iter().map(Source::first));
+    assert_lines_covered("hinge tables", (lines, exact), HM_LINES);
     assert_eq!(files, 60);
+}
+
+/// T725: all eleven MRF files at the sideslipped state of T390 (vanilla
+/// and bd), FS included, and the hinge tables.
+#[test]
+fn every_sideslipped_mrf_listing_is_avls() {
+    let (files, lines, exact) = check_all(SIDESLIP_CASES.into_iter().map(Source::sideslipped));
+    assert_lines_covered("hinge tables", (lines, exact), HM_LINES_S);
+    assert_eq!(files, 22);
 }
 
 #[test]

@@ -13,23 +13,24 @@ mod common;
 
 use common::assert_lines_covered;
 
-use common::{compare_mrf, load_case, printed_point, solved, unsigned_zeros};
+use common::{Source, compare_mrf, load_case, printed_point, solved, unsigned_zeros};
 use ravl_aero::{
     AxisOptions, Listing, SolvedState, SpanloadRow, spanload_mrf, spanload_rows, spanload_text,
 };
-use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case};
+use ravl_testdata::{CommandFormat, SIDESLIP_CASES, SOLVER_CASES};
 
 /// Lines of the six files, and how many of them RAVL's own text equals
 /// byte for byte.
 const COVERED: (usize, usize) = (421, 409);
+/// The same at the sideslipped state (vanilla and bd).
+const COVERED_S: (usize, usize) = (124, 124);
 
 const TOL: f64 = 1e-10;
 
 /// AVL's rows of `mrf/cn-1.txt`.
-fn mrf_rows(name: &str) -> Vec<SpanloadRow> {
-    let raw = command_output(name, CommandFormat::Mrf, "cn")
-        .unwrap()
-        .replace("\r\n", "\n");
+fn mrf_rows(src: Source) -> Vec<SpanloadRow> {
+    let name = &src.label();
+    let raw = src.output(CommandFormat::Mrf, "cn");
     let lines: Vec<&str> = raw.lines().collect();
     assert_eq!(
         &lines[..3],
@@ -61,14 +62,13 @@ fn mrf_rows(name: &str) -> Vec<SpanloadRow> {
 }
 
 /// (lines, lines equal byte for byte, worst value error) for one sample.
-fn check(name: &str) -> (usize, usize, f64) {
-    let (case, mesh) = load_case(name);
-    let text = command_output(name, CommandFormat::Text, "cn")
-        .unwrap()
-        .replace("\r\n", "\n");
+fn check(src: Source) -> (usize, usize, f64) {
+    let name = &src.label();
+    let (case, mesh) = load_case(src.name);
+    let text = src.output(CommandFormat::Text, "cn");
 
     // AVL's numbers through the writer: AVL's text, byte for byte.
-    let avl = mrf_rows(name);
+    let avl = mrf_rows(src);
     assert_eq!(avl.len(), mesh.strips.len(), "{name}");
     assert_eq!(
         spanload_text(&avl),
@@ -77,9 +77,7 @@ fn check(name: &str) -> (usize, usize, f64) {
     );
 
     // T711: and through the MRF writer, AVL's MRF file byte for byte.
-    let raw = command_output(name, CommandFormat::Mrf, "cn")
-        .unwrap()
-        .replace("\r\n", "\n");
+    let raw = src.output(CommandFormat::Mrf, "cn");
     assert_eq!(
         spanload_mrf(&avl),
         raw,
@@ -87,7 +85,7 @@ fn check(name: &str) -> (usize, usize, f64) {
     );
 
     // RAVL's own values and text at the state AVL printed.
-    let st = &reference_case(name).unwrap().stability[0];
+    let st = &src.st();
     let p = printed_point(&case, st, 0, name);
     let sol = solved(&case, &mesh, &p, 0, true).unwrap();
     let mine = spanload_rows(&mesh, &sol, p.xyz_ref);
@@ -117,7 +115,7 @@ fn check(name: &str) -> (usize, usize, f64) {
     }
     // T711: RAVL's own MRF file against AVL's, each number to TOL of its
     // line's largest (the columns were checked above).
-    compare_mrf(&format!("{name} mrf/cn-1"), &spanload_mrf(&mine), &raw, TOL);
+    compare_mrf(&format!("{name} mrf/cn"), &spanload_mrf(&mine), &raw, TOL);
     let own = spanload_text(&mine);
     // T723: the listing builder gives the same text.
     let state = SolvedState {
@@ -156,9 +154,22 @@ fn check(name: &str) -> (usize, usize, f64) {
 fn the_spanloading_file_is_avls() {
     let mut total = (0, 0);
     for name in SOLVER_CASES {
-        let (lines, exact, worst) = check(name);
+        let (lines, exact, worst) = check(Source::first(name));
         eprintln!("{name}: {exact} of {lines} lines byte for byte, worst {worst:e}");
         total = (total.0 + lines, total.1 + exact);
     }
     assert_lines_covered("byte-for-byte lines", total, COVERED);
+}
+
+/// T725/T726: the same checks at the sideslipped state of T390 (vanilla
+/// and bd at beta 4 deg with roll and yaw rates and the rudder at 5 deg).
+#[test]
+fn the_sideslipped_spanloading_file_is_avls() {
+    let mut total = (0, 0);
+    for name in SIDESLIP_CASES {
+        let (lines, exact, worst) = check(Source::sideslipped(name));
+        eprintln!("{name} -s: {exact} of {lines} lines byte for byte, worst {worst:e}");
+        total = (total.0 + lines, total.1 + exact);
+    }
+    assert_lines_covered("byte-for-byte lines", total, COVERED_S);
 }

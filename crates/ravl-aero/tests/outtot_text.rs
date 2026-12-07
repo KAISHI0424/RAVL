@@ -13,12 +13,12 @@ mod common;
 
 use common::assert_lines_covered;
 
-use common::{as_refs, load_case, mrf_values, printed_point, solved, unsigned_zeros};
+use common::{Source, as_refs, load_case, mrf_values, printed_point, solved, unsigned_zeros};
 use ravl_aero::{
     AxisOptions, Listing, SolvedState, TotalForceHeader, TotalForceValues, references,
     total_force_values, total_forces_text,
 };
-use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case, workspace_root};
+use ravl_testdata::{CommandFormat, SIDESLIP_CASES, SOLVER_CASES, parse_mrf, workspace_root};
 
 /// A number below this (and not zero) is rounding noise.
 const NOISE: f64 = 1e-9;
@@ -27,6 +27,8 @@ const NOISE: f64 = 1e-9;
 /// equals byte for byte (the rest hold noise and equal it but for the
 /// sign of a printed zero).
 const COVERED: (usize, usize) = (210, 170);
+/// The same at the sideslipped state (vanilla and bd).
+const COVERED_S: (usize, usize) = (68, 68);
 
 /// The numbers of each listing line, by line index (the lines that carry
 /// numbers from [`TotalForceValues`] or the deflections).
@@ -60,23 +62,25 @@ fn noisy(x: f64) -> bool {
 }
 
 /// (lines, lines compared on RAVL's own text) for one sample.
-fn check(name: &str) -> (usize, usize) {
-    let (case, mesh) = load_case(name);
-    let main = reference_case(name).unwrap();
-    let ft = &main.forces[0];
-    let text = command_output(name, CommandFormat::Text, "ft")
-        .unwrap()
-        .replace("\r\n", "\n");
-    let refs = references(&case.avl.header);
-    let s = |k: &str| ft.scalar(k).unwrap_or_else(|| panic!("{name}: no {k}"));
+fn check(src: Source) -> (usize, usize) {
+    let name = &src.label();
+    let (case, mesh) = load_case(src.name);
     // The MRF parser trims its text lines; the titles' leading blanks
     // count, so they come from the file itself.
-    let raw = std::fs::read_to_string(
-        workspace_root().join(format!("reference/outputs/{name}/ft-1.txt")),
-    )
-    .unwrap()
-    .replace("\r\n", "\n");
-    let raw: Vec<&str> = raw.lines().collect();
+    let ft_raw = if src.sideslip {
+        src.output(CommandFormat::Mrf, "ft")
+    } else {
+        std::fs::read_to_string(
+            workspace_root().join(format!("reference/outputs/{}/ft-1.txt", src.name)),
+        )
+        .unwrap()
+        .replace("\r\n", "\n")
+    };
+    let ft = &parse_mrf(&ft_raw).unwrap();
+    let text = src.output(CommandFormat::Text, "ft");
+    let refs = references(&case.avl.header);
+    let s = |k: &str| ft.scalar(k).unwrap_or_else(|| panic!("{name}: no {k}"));
+    let raw: Vec<&str> = ft_raw.lines().collect();
     assert_eq!(raw[3].trim(), ft.title, "{name}");
     let axis = raw
         .iter()
@@ -191,9 +195,22 @@ fn check(name: &str) -> (usize, usize) {
 fn the_total_forces_listing_is_avls() {
     let mut total = (0, 0);
     for name in SOLVER_CASES {
-        let (lines, compared) = check(name);
+        let (lines, compared) = check(Source::first(name));
         eprintln!("{name}: {compared} of {lines} lines compared");
         total = (total.0 + lines, total.1 + compared);
     }
     assert_lines_covered("byte-for-byte lines", total, COVERED);
+}
+
+/// T725/T726: the same checks at the sideslipped state of T390 (vanilla
+/// and bd at beta 4 deg with roll and yaw rates and the rudder at 5 deg).
+#[test]
+fn the_sideslipped_total_forces_listing_is_avls() {
+    let mut total = (0, 0);
+    for name in SIDESLIP_CASES {
+        let (lines, compared) = check(Source::sideslipped(name));
+        eprintln!("{name} -s: {compared} of {lines} lines compared");
+        total = (total.0 + lines, total.1 + compared);
+    }
+    assert_lines_covered("byte-for-byte lines", total, COVERED_S);
 }

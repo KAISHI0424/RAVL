@@ -528,3 +528,87 @@ impl CaseSolids {
         })
     }
 }
+
+/// Room for the solid list in a binary STL header: 80 bytes less
+/// [`ravl_io::stl::BINARY_HEADER_PREFIX`].
+pub const BINARY_NAME_ROOM: usize = 80 - ravl_io::stl::BINARY_HEADER_PREFIX.len();
+
+/// The name a whole-case binary STL carries in its header (task T648):
+/// the STL names joined by `,`, as many whole names as fit in
+/// [`BINARY_NAME_ROOM`] bytes. When some don't fit, the list ends with
+/// `+K`, the number of names left out (`Wing,Wing_YDUP,+3`); with no room
+/// for even one name it is `+K` alone. `none` for an empty list.
+pub fn binary_header_name(names: &[String]) -> String {
+    if names.is_empty() {
+        return "none".to_string();
+    }
+    let all = names.join(",");
+    if all.len() <= BINARY_NAME_ROOM {
+        return all;
+    }
+    // The most whole names that fit with the ",+K" tail.
+    let mut best = format!("+{}", names.len());
+    let mut text = String::new();
+    for (i, n) in names.iter().enumerate() {
+        if !text.is_empty() {
+            text.push(',');
+        }
+        text.push_str(n);
+        let candidate = format!("{text},+{}", names.len() - i - 1);
+        if candidate.len() > BINARY_NAME_ROOM {
+            break;
+        }
+        best = candidate;
+    }
+    best
+}
+
+impl CaseSolids {
+    /// The whole case as one binary STL solid (the format holds one), every
+    /// solid's triangles in order, with [`binary_header_name`] of the
+    /// solids' STL names ([`CaseSolids::stl_solids`]) in the header.
+    /// Coordinates are stored as `f32`: see [`CaseSolids::f32_rounded`] and
+    /// [`CaseSolids::f32_collapsed`].
+    ///
+    /// # Errors
+    /// [`ravl_io::stl::StlError::NotFinite`] for a corner that is not a
+    /// finite `f32`.
+    pub fn binary_stl(&self) -> Result<Vec<u8>, ravl_io::stl::StlError> {
+        let solids = self.stl_solids();
+        let names: Vec<String> = solids.iter().map(|s| s.name.clone()).collect();
+        let triangles = solids.into_iter().flat_map(|s| s.triangles).collect();
+        ravl_io::stl::write_binary(&ravl_io::stl::Solid::new(
+            binary_header_name(&names),
+            triangles,
+        ))
+    }
+
+    /// The solids with every coordinate rounded to `f32` (as a binary STL
+    /// stores it) and back.
+    pub fn f32_rounded(&self) -> CaseSolids {
+        let mut out = self.clone();
+        for s in &mut out.solids {
+            for t in &mut s.triangles {
+                t.vertices = t.vertices.map(|p| p.map(|x| f64::from(x as f32)));
+            }
+        }
+        out
+    }
+
+    /// The triangles (solid index, triangle index) that `f32` rounding
+    /// collapses: two corners round to the same point, or all three to one
+    /// line (a zero normal). An STL mesher sees a hole or a sliver there.
+    pub fn f32_collapsed(&self) -> Vec<(usize, usize)> {
+        let rounded = self.f32_rounded();
+        let mut out = Vec::new();
+        for (i, s) in rounded.solids.iter().enumerate() {
+            for (j, t) in s.triangles.iter().enumerate() {
+                let [a, b, c] = t.vertices;
+                if a == b || b == c || a == c || t.normal() == [0.0; 3] {
+                    out.push((i, j));
+                }
+            }
+        }
+        out
+    }
+}

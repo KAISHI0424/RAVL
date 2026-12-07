@@ -1,0 +1,6 @@
+BODY
+VERSION 1.0
+Standard axis orientation,  X fwd, Z down         
+  3.894000000000000E+00  7.080000000000000E-01  5.500000000000000E+00      | Sref, Cref, Bref
+  1.770000000000000E-01  0.000000000000000E+00  0.000000000000000E+00      | Xref, Yref, Zref
+   0 | # bodies

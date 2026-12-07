@@ -2,7 +2,8 @@
 //! For every sample with a `.mass` and a `.run` file, and the scenarios in
 //! `tests/data/mset/cases` (unit scales, multipliers and products of
 //! inertia; masses that add up to zero; a mass file without items; no mass
-//! file), the reference AVL 3.52 ran `MSET i` right after start-up and
+//! file; every parameter line given twice, of which AVL keeps the last),
+//! the reference AVL 3.52 ran `MSET i` right after start-up and
 //! saved its run cases (`tests/data/mset/run.sh`). RAVL loads the same
 //! case, applies `MSET i` and writes the cases (T059's writer): the bytes
 //! equal AVL's.
@@ -98,11 +99,12 @@ fn mset_then_save_equals_avls_file() {
         }
         files += 1;
     }
-    // 9 samples with MSET 0, 6 of them with MSET 3, 4 scenarios times 3.
-    assert_eq!((files, refused, no_mass, zero_mass), (27, 4, 3, 6));
+    // 9 samples with MSET 0, 6 of them with MSET 3, 5 scenarios times 3
+    // (m05: every parameter line given twice, T656).
+    assert_eq!((files, refused, no_mass, zero_mass), (30, 5, 3, 6));
     // MSET 0 on the samples' 39 cases, MSET 3 on 6 samples, MSET 0 and 2
     // on the scenarios' 5 cases (MSET 9 is refused).
-    assert_eq!(changed, 39 + 6 + 4 * (5 + 1));
+    assert_eq!(changed, 39 + 6 + 5 * (5 + 1));
 }
 
 fn tables_with(nrun: usize, seed: f64) -> RunTables {

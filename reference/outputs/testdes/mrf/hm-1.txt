@@ -1,0 +1,5 @@
+HINGE
+VERSION 1.0
+Standard axis orientation,  X fwd, Z down         
+  3.894000000000000E+00  7.080000000000000E-01      | Sref, Cref
+   0  | # controls

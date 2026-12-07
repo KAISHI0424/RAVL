@@ -23,6 +23,7 @@ use crate::body_setup::{body_lines, body_velocities, source_core};
 use crate::cdcl::PolarOrderError;
 use crate::freestream::vinfab;
 use crate::gamsum::{Flow, body_strengths, gamsum};
+use crate::hinge::{HingeMoment, hinge_moments};
 use crate::linsolve::LuError;
 use crate::mach::{MachError, prandtl_glauert};
 use crate::sfforc::{
@@ -290,6 +291,8 @@ pub struct Solution {
     pub bodies: Vec<BodyForce>,
     /// The Trefftz-plane forces (TPFORC).
     pub far_field: FarField,
+    /// Each control's hinge moment (SFFORC's `CHINGE`), in control order.
+    pub hinges: Vec<HingeMoment>,
 }
 
 /// The reference area and lengths AVL uses for a file.
@@ -314,6 +317,73 @@ pub fn solve(
     point: &OperatingPoint,
     deldes: &[f64],
 ) -> Result<Solution, SolveError> {
+    solve_with_body_setup(file, mesh, point, deldes, point.xyz_ref)
+}
+
+/// The reference point AVL's body setup holds when the last of `executed`
+/// runs. `executed` lists the Mach number and the reference point of the
+/// run cases one AVL session executed, in order.
+///
+/// AVL builds the bodies' source and doublet strengths and their
+/// velocities (`SRDSET`, `VSRD`) about the reference point of the run case
+/// that is executed first, and `EXEC` rebuilds them only when the Mach
+/// number changes (`LSRD`). A later run case that moves the centre of
+/// gravity at the same Mach number therefore keeps the old point in the
+/// body terms of its rate derivatives (the `M` menu's `X`, `Y` and `Z`
+/// commands do rebuild them, so this looks like an oversight in AVL).
+/// Forces without rotation are not touched. `None` when nothing was
+/// executed.
+// Ported from AVL 3.52 aoper.f: EXEC (the LSRD flag)
+pub fn body_setup_reference(
+    executed: impl IntoIterator<Item = (f64, [f64; 3])>,
+) -> Option<[f64; 3]> {
+    let mut held: Option<(f64, [f64; 3])> = None;
+    for (mach, xyz_ref) in executed {
+        match held {
+            // AVL compares the two Mach numbers as they are (`MACH.NE.AMACH`).
+            Some((at, _)) if at == mach => {}
+            _ => held = Some((mach, xyz_ref)),
+        }
+    }
+    held.map(|(_, r)| r)
+}
+
+/// [`body_setup_reference`] for run case `case` (from 0) when the cases
+/// of the run file up to it were executed in order, as the reference
+/// outputs were made. Trimmed cases count too: only their Mach number and
+/// centre of gravity matter. Without a run file there is the one default
+/// case at the `.avl` file's point. `None` when the case does not exist.
+pub fn session_body_reference(run: &RunFile, header: &Header, case: usize) -> Option<[f64; 3]> {
+    match run {
+        RunFile::Read { tables, .. } if case < tables.nrun => {
+            body_setup_reference(tables.parval[..=case].iter().map(|p| {
+                let par = |k: Parameter| p[k as usize];
+                (
+                    par(Parameter::Mach),
+                    [
+                        par(Parameter::XCg),
+                        par(Parameter::YCg),
+                        par(Parameter::ZCg),
+                    ],
+                )
+            }))
+        }
+        RunFile::Read { .. } => None,
+        RunFile::Missing | RunFile::ReadError { .. } => (case == 0).then_some(header.xyz_ref),
+    }
+}
+
+/// [`solve`] with the body setup built about `body_ref` instead of the
+/// point's own reference point: what AVL computes for a run case executed
+/// after others in one session (see [`body_setup_reference`]).
+// Ported from AVL 3.52 aoper.f: EXEC (the calls after the operating point is known)
+pub fn solve_with_body_setup(
+    file: &AvlFile,
+    mesh: &Mesh,
+    point: &OperatingPoint,
+    deldes: &[f64],
+    body_ref: [f64; 3],
+) -> Result<Solution, SolveError> {
     if point.delcon.len() != mesh.n_controls || deldes.len() != mesh.n_designs {
         return Err(SolveError::Deflections {
             controls: (point.delcon.len(), mesh.n_controls),
@@ -323,7 +393,7 @@ pub fn solve(
     let header = &file.header;
     let refs = references(header);
     let r = point.xyz_ref;
-    let rv = Vec3::new(r[0], r[1], r[2]);
+    let rv = Vec3::new(body_ref[0], body_ref[1], body_ref[2]);
     let alpha = point.alpha;
     let flow = Flow {
         vinf: vinfab(alpha, point.beta).v,
@@ -345,6 +415,7 @@ pub fn solve(
     let vel = velsum(&mats, &circ, body_v.as_ref(), &flow);
 
     let forces = vortex_forces(mesh, &circ, &vel, &flow, r);
+    let hinges = hinge_moments(mesh, &forces, refs);
     let mut strips = strip_forces(mesh, &forces, r);
     let mut strip_d = strips_derivs(mesh, &forces, r, alpha);
     let cdv = strips_viscous(mesh, &mut strips, &mut strip_d, &flow, r, alpha, true)
@@ -385,6 +456,7 @@ pub fn solve(
         totals,
         bodies,
         far_field,
+        hinges,
     })
 }
 
@@ -412,6 +484,43 @@ mod tests {
             (w1 * ca + w3 * sa) * dir - px,
             (w3 * ca - w1 * sa) * dir - rz,
         )
+    }
+
+    #[test]
+    fn the_body_setup_stays_at_the_first_case_until_the_mach_number_changes() {
+        let (a, b, c) = ([3.5, 0.0, 0.5], [3.0, 0.1, 0.5], [2.5, 0.0, 0.25]);
+        assert_eq!(body_setup_reference([]), None);
+        assert_eq!(body_setup_reference([(0.0, a)]), Some(a));
+        // Same Mach number: the first case's point stays.
+        assert_eq!(body_setup_reference([(0.0, a), (0.0, b)]), Some(a));
+        assert_eq!(
+            body_setup_reference([(0.0, a), (0.0, b), (0.0, c)]),
+            Some(a)
+        );
+        // A new Mach number rebuilds the setup at the point of that case,
+        assert_eq!(body_setup_reference([(0.0, a), (0.3, b)]), Some(b));
+        // which then stays in turn,
+        assert_eq!(
+            body_setup_reference([(0.0, a), (0.3, b), (0.3, c)]),
+            Some(b)
+        );
+        // and going back to an earlier Mach number rebuilds it again.
+        assert_eq!(
+            body_setup_reference([(0.0, a), (0.3, b), (0.0, c)]),
+            Some(c)
+        );
+        // AVL compares the numbers as they are: the smallest change counts,
+        // and -0 equals 0.
+        assert_eq!(
+            body_setup_reference([(0.3, a), (0.3f64.next_up(), b)]),
+            Some(b)
+        );
+        assert_eq!(body_setup_reference([(0.0, a), (-0.0, b)]), Some(a));
+        // A case that keeps the point changes nothing.
+        assert_eq!(
+            body_setup_reference([(0.0, a), (0.0, a), (0.0, b)]),
+            Some(a)
+        );
     }
 
     #[test]

@@ -204,3 +204,87 @@ proptest! {
         }
     }
 }
+
+/// Any finite value, most with all 17 significant digits (T655).
+fn full_value() -> impl Strategy<Value = f64> {
+    use proptest::num::f64::{NEGATIVE, NORMAL, POSITIVE, SUBNORMAL, ZERO};
+    prop_oneof![
+        6 => -1e6..1e6f64,
+        3 => POSITIVE | NEGATIVE | NORMAL | SUBNORMAL | ZERO,
+        1 => Just(-0.0),
+    ]
+}
+
+/// Rows of full-precision numbers (often too long for one 128-column row
+/// when all ten are given, so some files are refused) with labels up to
+/// 150 characters, which run the line past AVL's 128 columns.
+fn full_item() -> impl Strategy<Value = MassItem> {
+    (
+        prop::array::uniform10(full_value()),
+        0usize..=10,
+        prop::option::of("[A-Za-z0-9_./#!-]([A-Za-z0-9 _./#!-]{0,148}[A-Za-z0-9_./#!-])?"),
+    )
+        .prop_map(|(mut v, zeros, label)| {
+            // Zero the last columns: short rows are the ones AVL reads.
+            for x in v.iter_mut().skip(10 - zeros) {
+                *x = 0.0;
+            }
+            MassItem {
+                line: 0,
+                label,
+                mass: v[0],
+                xyz: [v[1], v[2], v[3]],
+                inertia: [v[4], v[5], v[6], v[7], v[8], v[9]],
+            }
+        })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2000))]
+
+    /// T655: every value written reads back bit for bit (zeros of either
+    /// sign as zero, the writer's one documented change), with no warning
+    /// at all from the reader, T651's skip warnings included; a row the
+    /// writer refuses is exactly the first one whose numbers, single-spaced,
+    /// need more than 128 columns.
+    #[test]
+    fn full_precision_rows_read_back_bit_for_bit(
+        items in prop::collection::vec(full_item(), 1..8),
+        g in full_value(),
+    ) {
+        let f = MassFile {
+            gravity: Quantity { value: g, unit: String::new() },
+            items,
+            ..MassFile::default()
+        };
+        let lengths: Vec<usize> = f
+            .items
+            .iter()
+            .map(|it| it.values().iter().map(|&v| shortest(v)).sum::<usize>() + MASS_COLUMNS - 1)
+            .collect();
+        match f.write() {
+            Ok(text) => {
+                prop_assert!(lengths.iter().all(|&l| l <= 128));
+                let back = parse_mass(&text);
+                prop_assert!(back.warnings.is_empty(), "{:?}\n{}", back.warnings, text);
+                assert_same_contents(&f, &back, &text);
+                for (a, b) in f.items.iter().zip(&back.items) {
+                    for (x, y) in a.values().iter().zip(b.values()) {
+                        prop_assert!(x.to_bits() == y.to_bits() || (*x == 0.0 && y.to_bits() == 0));
+                    }
+                }
+                prop_assert_eq!(back.write().unwrap(), text);
+            }
+            Err(e) => {
+                let (i, len) = lengths.iter().enumerate().find(|(_, l)| **l > 128).unwrap();
+                prop_assert_eq!(
+                    e.message,
+                    format!(
+                        "row {} (line 0): its numbers need {len} characters, but AVL reads only 128",
+                        i + 1
+                    )
+                );
+            }
+        }
+    }
+}

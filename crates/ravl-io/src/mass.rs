@@ -25,6 +25,9 @@
 //!   or after column 256 of a `name = value` line, numbers (or other text)
 //!   after the tenth on a row or a `*`/`+` line, and a row with only 1 to 3
 //!   numbers (mass without a full position). The values read are the same.
+//! - A parameter (`Lunit`, `Munit`, `Tunit`, `g`, `rho`) set again replaces
+//!   the value, as in AVL, and RAVL warns on the later line, naming the line
+//!   that set it before (task T656).
 //!
 //! AVL's quirks are kept on purpose: a blank or comment-only line is a row of
 //! zeros, so it adds the current adders (RAVL keeps such a row only when it
@@ -160,6 +163,8 @@ fn parse(text: &str, latin1: bool) -> MassFile {
     };
     let mut fac = [1.0; MASS_COLUMNS];
     let mut add = [0.0; MASS_COLUMNS];
+    // The line that last set Lunit, Munit, Tunit, g and rho (T656).
+    let mut set_on: [Option<usize>; 5] = [None; 5];
 
     for (i, raw) in crate::lexer::records(text).enumerate() {
         let number = i + 1;
@@ -204,6 +209,17 @@ fn parse(text: &str, latin1: bool) -> MassFile {
             match quantity(&line[eq + 1..], slot.value, split, latin1) {
                 Ok((q, warning, partial)) => {
                     *slot = q;
+                    let k = parameter_index(&line[..eq]);
+                    if let Some(first) = set_on[k] {
+                        file.warnings.push(Warning {
+                            line: number,
+                            message: format!(
+                                "{} is set again (before on line {first}); AVL keeps this value",
+                                PARAMETER_NAMES[k]
+                            ),
+                        });
+                    }
+                    set_on[k] = Some(number);
                     if past {
                         file.warnings.push(past_column(number, LINE_LENGTH));
                     }
@@ -286,6 +302,25 @@ fn parameter<'a>(file: &'a mut MassFile, key: &str) -> Option<&'a mut Quantity> 
         Some(&mut file.density)
     } else {
         None
+    }
+}
+
+/// The parameters in [`parameter`]'s order.
+const PARAMETER_NAMES: [&str; 5] = ["Lunit", "Munit", "Tunit", "g", "rho"];
+
+/// Which of [`PARAMETER_NAMES`] a parameter line sets, in [`parameter`]'s
+/// order of tests (call only where [`parameter`] found one).
+fn parameter_index(key: &str) -> usize {
+    if key.contains("Lunit") {
+        0
+    } else if key.contains("Munit") {
+        1
+    } else if key.contains("Tunit") {
+        2
+    } else if key.contains('g') {
+        3
+    } else {
+        4
     }
 }
 

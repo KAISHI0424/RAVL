@@ -11,6 +11,8 @@
 
 mod common;
 
+use common::assert_lines_covered;
+
 use common::{as_refs, load_case, mrf_values, printed_point, solved, unsigned_zeros};
 use ravl_aero::{
     AxisOptions, TotalForceHeader, TotalForceValues, references, total_force_values,
@@ -179,5 +181,5 @@ fn the_total_forces_listing_is_avls() {
         eprintln!("{name}: {compared} of {lines} lines compared");
         total = (total.0 + lines, total.1 + compared);
     }
-    assert_eq!(total, COVERED);
+    assert_lines_covered("byte-for-byte lines", total, COVERED);
 }

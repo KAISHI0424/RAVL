@@ -18,7 +18,7 @@ use ravl_aero::{
 use ravl_geom::Vec3;
 use ravl_io::case::RunFile;
 use ravl_io::run::tables::Parameter;
-use ravl_testdata::{outputs_dir, reference_case, sample_cases, workspace_root};
+use ravl_testdata::{GLIBC_MATH, outputs_dir, reference_case, sample_cases, workspace_root};
 
 /// Each run case's iteration block in a session log: the header line and
 /// the step lines under it, in order (MODE's own EXEC comes after the run
@@ -784,4 +784,97 @@ fn a_trim_carries_its_final_solution() {
         })
         .sum();
     assert_eq!((jobs.len(), compared), (46, 184));
+}
+
+/// T774: the axis option `A` (geometric axes, `LNASA_SA` off: AVL's `DIR`
+/// +1) only flips the sign of the roll and yaw rate and moment constraints.
+/// Every reference case trimmed with geometric axes and those four targets
+/// negated lands on the state of its standard trim, from the same start
+/// (the state the previous case of the session left) and with the same
+/// body setup.
+#[test]
+fn geometric_axes_flip_the_lateral_targets() {
+    use rayon::prelude::*;
+    let jobs: Vec<(&Replay, usize)> = all_sessions()
+        .iter()
+        .flat_map(|s| (0..s.cases.len()).map(move |k| (s, k)))
+        .collect();
+    let results: Vec<(f64, usize, String)> = jobs
+        .par_iter()
+        .map(|&(s, k)| {
+            let r = &s.cases[k];
+            let run =
+                case_constraints(&s.case.run, &s.case.avl.header, s.mesh.n_controls, r.ir).unwrap();
+            let mut start = Session::new().start(&run, s.mesh.n_controls);
+            if k > 0 {
+                let left = &s.cases[k - 1].trimmed.point;
+                (start.alpha, start.beta, start.wrot) = (left.alpha, left.beta, left.wrot);
+                start.delcon.clone_from(&left.delcon);
+            }
+            let body_ref = session_body_reference(&s.case.run, &s.case.avl.header, r.ir).unwrap();
+            let d = vec![0.0; s.mesh.n_designs];
+            let trim = |conval: &[f64], axes| {
+                exec(
+                    &s.case.avl,
+                    &s.mesh,
+                    &run.icon,
+                    conval,
+                    &start,
+                    &d,
+                    TRIM_ITERATIONS,
+                    axes,
+                    body_ref,
+                )
+                .unwrap_or_else(|e| panic!("{}: {e}", r.what))
+            };
+            let standard = trim(&run.conval, AxisOptions::default());
+            let mut flipped = run.conval.clone();
+            for ic in [3, 5, 8, 10] {
+                flipped[ic - 1] = -flipped[ic - 1];
+            }
+            let geometric = AxisOptions {
+                standard_axes: false,
+                ..AxisOptions::default()
+            };
+            let other = trim(&flipped, geometric);
+            let state = |p: &OperatingPoint| {
+                let mut v = vec![p.alpha, p.beta, p.wrot.x, p.wrot.y, p.wrot.z];
+                v.extend(&p.delcon);
+                v
+            };
+            let (a, b) = (state(&standard.point), state(&other.point));
+            let peak = a.iter().fold(1e-3f64, |m, x| m.max(x.abs()));
+            let err = a
+                .iter()
+                .zip(&b)
+                .fold(0.0f64, |m, (x, y)| m.max((x - y).abs()))
+                / peak;
+            let lateral = run
+                .icon
+                .iter()
+                .filter(|&&c| [3, 5, 8, 10].contains(&c))
+                .count();
+            (err, lateral, r.what.clone())
+        })
+        .collect();
+    let worst = results.iter().fold((0.0f64, String::new()), |w, r| {
+        if r.0 > w.0 { (r.0, r.2.clone()) } else { w }
+    });
+    let with_lateral = results.iter().filter(|r| r.1 > 0).count();
+    let bitwise = results.iter().filter(|r| r.0 == 0.0).count();
+    eprintln!(
+        "{} cases, {with_lateral} with lateral constraints, {bitwise} identical, worst {worst:?}",
+        results.len()
+    );
+    for r in &results {
+        assert!(r.0 <= 1e-12, "{}: {:e}", r.2, r.0);
+    }
+    assert_eq!((results.len(), with_lateral), (89, 89));
+    // Negating a residual's row is exact, so most trims take the very same
+    // steps; the other six (bd cases 2 to 7, a nonzero yaw rate set
+    // directly, which EXEC does not turn by DIR) start elsewhere and meet
+    // within 8.2e-13.
+    if GLIBC_MATH {
+        assert_eq!(bitwise, 83);
+    }
 }

@@ -9,10 +9,12 @@
 //! (T715 checks RAVL's writer and own forces against it).
 
 use ravl_io::fortran_fmt::{fortran_f, fortran_g};
-use ravl_testdata::{SOLVER_CASES, workspace_root};
+use ravl_testdata::{SIDESLIP_CASES, SOLVER_CASES, workspace_root};
 
 /// Lines of the six listings, number fields among them, strip lines.
 const COUNTS: (usize, usize, usize) = (933, 6623, 421);
+/// The same at the sideslipped state (vanilla and bd, T745).
+const COUNTS_S: (usize, usize, usize) = (276, 1952, 124);
 
 fn read(path: &str) -> String {
     String::from_utf8(
@@ -79,12 +81,13 @@ fn rounded(line: &str) -> (String, usize, bool) {
     (out, parts.len(), strip)
 }
 
-#[test]
-fn the_probe_rounds_to_avls_fsb_listing() {
+/// (lines, number fields, strip lines) of the samples at a state (`1` or
+/// `s`), each probe line rounded to AVL's text.
+fn rounds(cases: &[&str], tag: &str) -> (usize, usize, usize) {
     let (mut lines, mut numbers, mut strips) = (0, 0, 0);
-    for name in SOLVER_CASES {
-        let probe = read(&format!("reference/outputs/{name}/probe/fsb-1.txt"));
-        let text = read(&format!("reference/outputs/{name}/text/fsb-1.txt"));
+    for name in cases {
+        let probe = read(&format!("reference/outputs/{name}/probe/fsb-{tag}.txt"));
+        let text = read(&format!("reference/outputs/{name}/text/fsb-{tag}.txt"));
         assert_eq!(probe.lines().count(), text.lines().count(), "{name}");
         for (i, (p, t)) in probe.lines().zip(text.lines()).enumerate() {
             let (r, n, strip) = rounded(p);
@@ -94,7 +97,18 @@ fn the_probe_rounds_to_avls_fsb_listing() {
         }
         lines += text.lines().count();
     }
-    assert_eq!((lines, numbers, strips), COUNTS);
+    (lines, numbers, strips)
+}
+
+#[test]
+fn the_probe_rounds_to_avls_fsb_listing() {
+    assert_eq!(rounds(&SOLVER_CASES, "1"), COUNTS);
+}
+
+/// T745: the probe at the sideslipped state of T390.
+#[test]
+fn the_sideslipped_probe_rounds_to_avls_fsb_listing() {
+    assert_eq!(rounds(&SIDESLIP_CASES, "s"), COUNTS_S);
 }
 
 /// The probe's references and strip counts are the sample's own: a

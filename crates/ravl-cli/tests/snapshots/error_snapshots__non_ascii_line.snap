@@ -1,0 +1,11 @@
+---
+source: crates/ravl-cli/tests/error_snapshots.rs
+expression: "refused(\"utf8-lines\", \"w04_split_in_number.avl\")"
+---
+w04_split_in_number.avl:14:112: error: expected a number, found '2é'
+    ,-[w04_split_in_number.avl:14:112]
+ 13 | CONTROL
+ 14 | ééééééé                                                    1.0                                                 2é
+    :                                                                                                                ^^
+ 15 | SECTION
+    `----

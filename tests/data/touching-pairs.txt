@@ -1,0 +1,19 @@
+al.avl: surface 1 "WING": 99 corners, 97 cap triangles
+allegro.avl: surface 1 "WING": 99 corners, 97 cap triangles
+asond.avl: surface 1 "Wing": 99 corners, 97 cap triangles
+asondnaca.avl: surface 1 "Wing": 99 corners, 97 cap triangles
+asondnaca.avl: surface 2 "Tail": 99 corners, 97 cap triangles
+bd.avl: surface 1 "WING": 99 corners, 97 cap triangles
+bd2.avl: surface 1 "WING": 99 corners, 97 cap triangles
+bdc.avl: surface 1 "WING": 99 corners, 97 cap triangles
+h6.avl: surface 1 "Wing": 99 corners, 97 cap triangles
+supergee.avl: surface 1 "Wing": 99 corners, 97 cap triangles
+supergee.avl: surface 2 "Stab": 99 corners, 97 cap triangles
+supra-big.avl: surface 1 "Inner Wing": 99 corners, 97 cap triangles
+supra.avl: surface 1 "Inner Wing": 99 corners, 97 cap triangles
+supra0.avl: surface 1 "Inner Wing": 99 corners, 97 cap triangles
+suprabad.avl: surface 1 "Inner Wing": 99 corners, 97 cap triangles
+suprad.avl: surface 1 "Inner Wing": 99 corners, 97 cap triangles
+test.avl: surface 1 "Wing": 99 corners, 97 cap triangles
+ttest.avl: surface 1 "Wing": 99 corners, 97 cap triangles
+vanilla.avl: surface 1 "Wing": 99 corners, 97 cap triangles

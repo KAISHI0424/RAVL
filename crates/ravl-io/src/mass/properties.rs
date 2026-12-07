@@ -184,7 +184,7 @@ impl MassFile {
         };
         let lname = printed(&self.length_unit.unit);
         let mname = printed(&self.mass_unit.unit);
-        let iname = unitset_name(&self.derived_units().inertia.unit, self.latin1);
+        let iname = self.avl_inertia_unit();
 
         let mut out = vec![String::new()];
         if mname != "Munit" {
@@ -220,20 +220,69 @@ impl MassFile {
     }
 }
 
+impl MassFile {
+    /// The inertia unit name as AVL's `UNITSET` stores it (`UNCHI`, which
+    /// `MASSHO` prints), without the partial bytes of a character a cut
+    /// fell inside: `UNCHM//'-'//UNCHL//'^2'`, where AVL's mass and length
+    /// names still hold the partial bytes of a character their own cut fell
+    /// inside ([`MassFile::unit_partial_bytes`]), cut at 32 bytes.
+    /// Without both names, AVL's default `Munit-Lunit^2`.
+    // Ported from AVL 3.52 amass.f: UNITSET (UNCHI)
+    pub(crate) fn avl_inertia_unit(&self) -> String {
+        let [pl, pm, _] = self.unit_partial_bytes;
+        let (m, l) = (&self.mass_unit.unit, &self.length_unit.unit);
+        // AVL tests UNCHM(1:1) and UNCHL(1:1): partial bytes are not blank.
+        if (m.is_empty() && pm == 0) || (l.is_empty() && pl == 0) {
+            return "Munit-Lunit^2".to_string();
+        }
+        unitset_cut(&[(m, pm), ("-", 0), (l, pl), ("^2", 0)], self.latin1)
+    }
+}
+
 /// A derived unit name as AVL's `UNITSET` stores it: in `CHARACTER*32`,
 /// so cut after 32 bytes (one per character in Latin-1 text), then
 /// stripped of trailing blanks. A character the cut falls inside is
 /// dropped (AVL keeps its first bytes, which are not text), and the blanks
 /// before it stay, as they do in AVL.
-// Ported from AVL 3.52 amass.f: UNITSET (UNCHI = ..., CALL STRIP(UNCHI,NUI))
+#[cfg(test)]
 pub(crate) fn unitset_name(name: &str, latin1: bool) -> String {
-    let (cut, split) = crate::lexer::avl_cut(name, super::UNIT_LENGTH, latin1);
-    let kept = &name[..cut];
-    if split.is_some() {
-        kept.to_string()
-    } else {
-        kept.trim_end_matches(' ').to_string()
+    unitset_cut(&[(name, 0)], latin1)
+}
+
+/// [`unitset_name`] of the concatenation of `parts`, each a text followed
+/// by that many partial bytes of a character (not text, not blank), as
+/// AVL's names hold them after a cut fell inside a character. The partial
+/// bytes count toward the 32 bytes and keep the blanks before them, and
+/// are left out of the result.
+// Ported from AVL 3.52 amass.f: UNITSET (UNCHI = ..., CALL STRIP(UNCHI,NUI))
+pub(crate) fn unitset_cut(parts: &[(&str, usize)], latin1: bool) -> String {
+    let limit = super::UNIT_LENGTH;
+    // AVL's bytes: Some(c) for a character, None for a partial byte.
+    let mut kept: Vec<Option<char>> = Vec::new();
+    let mut used = 0;
+    'parts: for &(text, partial) in parts {
+        for c in text.chars() {
+            let len = if latin1 { 1 } else { c.len_utf8() };
+            if used + len > limit {
+                // The cut falls inside c: AVL keeps its first bytes.
+                kept.extend(std::iter::repeat_n(None, limit - used));
+                break 'parts;
+            }
+            kept.push(Some(c));
+            used += len;
+        }
+        let n = partial.min(limit - used);
+        kept.extend(std::iter::repeat_n(None, n));
+        used += n;
+        if used == limit {
+            break;
+        }
     }
+    // STRIP: trailing blanks go; partial bytes are not blank.
+    while kept.last() == Some(&Some(' ')) {
+        kept.pop();
+    }
+    kept.into_iter().flatten().collect()
 }
 
 #[cfg(test)]
@@ -262,6 +311,79 @@ mod tests {
             unitset_name(&split, false),
             format!("kg-m{}", " ".repeat(27))
         );
+    }
+
+    /// T297: a `Munit` name cut inside a 2-, 3- or 4-byte character: AVL's
+    /// `UNCHM` is the name plus the character's first bytes, 32 bytes in
+    /// all, so `UNCHI` (`UNCHM//'-'//...`) is cut right after them and
+    /// shows only the mass name (without them).
+    #[test]
+    fn inertia_unit_after_a_mass_name_cut_inside_a_character() {
+        for (c, n, kept) in [
+            ("\u{e9}", 31, 1),
+            ("\u{20ac}", 30, 2),
+            ("\u{20ac}", 31, 1),
+            ("\u{1f600}", 29, 3),
+        ] {
+            let name = "k".repeat(n);
+            let f = parse_mass(&format!("Munit = 1.0 {name}{c}\nLunit = 1.0 m\n"));
+            assert_eq!(f.mass_unit.unit, name);
+            assert_eq!(f.unit_partial_bytes, [0, kept, 0], "{c} {n}");
+            assert_eq!(f.avl_inertia_unit(), name, "{c} {n}");
+            // Without the partial bytes the cut would land later.
+            let mut whole = f.clone();
+            whole.unit_partial_bytes = [0; 3];
+            assert_eq!(whole.avl_inertia_unit(), format!("{name}-m^2")[..32]);
+            // The summary prints it.
+            assert!(
+                f.report([0.0; 3]).contains(&format!("|  {name}\n")),
+                "{c} {n}"
+            );
+        }
+    }
+
+    /// T297: a `Lunit` line cut at AVL's 256 bytes inside a 2-, 3- or
+    /// 4-byte character right after a short name: AVL's `UNCHL` is `m`
+    /// plus the character's first `kept` bytes, and with a mass name of
+    /// `29 - kept` bytes, `UNCHI` reaches 33 bytes, so AVL cuts its `2`.
+    #[test]
+    fn inertia_unit_after_a_length_name_cut_inside_a_character() {
+        for (c, kept) in [
+            ("\u{e9}", 1),
+            ("\u{20ac}", 1),
+            ("\u{20ac}", 2),
+            ("\u{1f600}", 1),
+            ("\u{1f600}", 3),
+        ] {
+            let blanks = " ".repeat(256 - kept - 12);
+            let line = format!("Lunit ={blanks}1.0 m{c}");
+            assert_eq!(line.len() - c.len() + kept, 256);
+            let mass = "k".repeat(29 - kept);
+            let f = parse_mass(&format!("{line}\nMunit = 1.0 {mass}\n"));
+            assert_eq!(f.length_unit.unit, "m", "{c} {kept}");
+            assert_eq!(f.unit_partial_bytes, [kept, 0, 0], "{c} {kept}");
+            assert_eq!(f.avl_inertia_unit(), format!("{mass}-m^"), "{c} {kept}");
+            let mut whole = f.clone();
+            whole.unit_partial_bytes = [0; 3];
+            assert_eq!(whole.avl_inertia_unit(), format!("{mass}-m^2"));
+        }
+    }
+
+    /// A later line for the same unit replaces its partial bytes too, and
+    /// `g`/`rho` lines never set them.
+    #[test]
+    fn partial_bytes_follow_the_last_unit_line() {
+        let long = format!("{}\u{e9}", "k".repeat(31));
+        let f = parse_mass(&format!("Munit = 1.0 {long}\nMunit = 2.0 kg\n"));
+        assert_eq!(f.unit_partial_bytes, [0; 3]);
+        assert_eq!(f.avl_inertia_unit(), "kg-Lunit^2");
+        let f = parse_mass(&format!("g = 9.81 {long}\nrho = 1.2 {long}\n"));
+        assert_eq!(f.unit_partial_bytes, [0; 3]);
+        let f = parse_mass(&format!("Tunit = 1.0 {long}\n"));
+        assert_eq!(f.unit_partial_bytes, [0, 0, 1]);
+        // No mass name: AVL's default.
+        let f = parse_mass("Munit = 1.0\n");
+        assert_eq!(f.avl_inertia_unit(), "Munit-Lunit^2");
     }
 
     #[test]

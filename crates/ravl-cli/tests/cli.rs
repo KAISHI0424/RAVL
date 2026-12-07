@@ -9,13 +9,20 @@ fn ravl() -> Command {
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// The `--version` text after the program name and version (T156).
+const VERSION_TAIL: &str = "Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL-3.0-or-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.
+";
+
 #[test]
 fn version_flags() {
     ravl()
         .arg("--version")
         .assert()
         .success()
-        .stdout(format!("ravl {VERSION} (Rust port of AVL 3.52)\n"))
+        .stdout(format!("ravl {VERSION}\n{VERSION_TAIL}"))
         .stderr("");
     ravl()
         .arg("-V")
@@ -27,7 +34,18 @@ fn version_flags() {
         .args(["check", "--version"])
         .assert()
         .success()
-        .stdout(format!("ravl-check {VERSION} (Rust port of AVL 3.52)\n"));
+        .stdout(format!("ravl-check {VERSION}\n{VERSION_TAIL}"));
+    ravl()
+        .args(["mass", "--version"])
+        .assert()
+        .success()
+        .stdout(format!("ravl-mass {VERSION}\n{VERSION_TAIL}"));
+    // The version flag wins over a missing file and needs no other argument.
+    ravl()
+        .args(["--version", "check"])
+        .assert()
+        .success()
+        .stdout(format!("ravl {VERSION}\n{VERSION_TAIL}"));
 }
 
 #[test]

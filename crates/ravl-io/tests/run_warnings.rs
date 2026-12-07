@@ -1,0 +1,289 @@
+//! T621: warnings with line numbers for `.run` lines that AVL's `RUNGET`
+//! skips (printed or silently) or reads only in part, while the values
+//! read stay AVL's.
+//!
+//! - Exact warning text on scenario `w01_silent` of the `runget` probe
+//!   (whose values `runget_probe.rs` compares with AVL's own RUNGET).
+//! - On every probe section (all 16 samples and the scenarios), each of
+//!   AVL's printed messages has exactly one warning, in the same order, on
+//!   the line that caused it.
+//! - The warnings tell the truth: deleting every line warned as skipped
+//!   (unknown name, out-of-range header's lines, value line before the
+//!   first header) and cutting every line warned as too long to 80 columns
+//!   gives the same run-case tables, and then no warnings of those kinds;
+//!   checked on every section and on random files (proptest).
+
+use proptest::prelude::*;
+use ravl_io::run::names::RunNames;
+use ravl_io::run::read::{RunGetReport, RunTables, RunWarningKind, read_run, read_run_bytes};
+use ravl_testdata::{AVL_VERSION, workspace_root};
+
+fn read(path: &str) -> String {
+    std::fs::read_to_string(workspace_root().join(path))
+        .unwrap()
+        .replace("\r\n", "\n")
+}
+
+/// The probe's input sections: name, control names, the file's lines.
+fn sections() -> Vec<(String, Vec<String>, Vec<String>)> {
+    let text = read("tools/probes/data/runget_files.txt");
+    let runs = workspace_root().join(format!("reference/avl-{AVL_VERSION}/runs"));
+    let mut out: Vec<(String, Vec<String>, Vec<String>)> = Vec::new();
+    for line in text.lines() {
+        if let Some(head) = line.strip_prefix("=== ") {
+            let (name, controls) = head
+                .split_once(" | ")
+                .unwrap_or((head.trim_end_matches(" |"), ""));
+            let name = name.trim().to_string();
+            let controls = controls.split_whitespace().map(str::to_string).collect();
+            let lines = match name.strip_prefix('@') {
+                Some(file) => {
+                    let bytes = std::fs::read(runs.join(file)).unwrap();
+                    String::from_utf8_lossy(&bytes)
+                        .replace("\r\n", "\n")
+                        .lines()
+                        .map(str::to_string)
+                        .collect()
+                }
+                None => Vec::new(),
+            };
+            out.push((name, controls, lines));
+        } else {
+            let l = line.trim_end_matches(' ').to_string();
+            out.last_mut().unwrap().2.push(l);
+        }
+    }
+    out
+}
+
+fn run(lines: &[String], controls: &[String]) -> (RunGetReport, RunTables) {
+    let names = RunNames::new(&controls.iter().map(|c| c.as_bytes()).collect::<Vec<_>>());
+    let mut t = RunTables::zeroed(controls.len());
+    let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    let r = read_run(&text, &names, &mut t);
+    (r, t)
+}
+
+fn texts(r: &RunGetReport) -> Vec<String> {
+    r.warnings.iter().map(|w| w.text()).collect()
+}
+
+#[test]
+fn silent_scenario_exact_warnings() {
+    let s = sections();
+    let (_, controls, lines) = s.iter().find(|s| s.0 == "w01_silent").unwrap();
+    let (r, t) = run(lines, controls);
+    assert_eq!(r.error, None);
+    assert_eq!(
+        texts(&r),
+        [
+            "line 1: value line before the first run case header is ignored",
+            "line 2: value line before the first run case header is ignored",
+            "line 4: text past column 80 is ignored (AVL reads 80 columns)",
+            "line 6: text past column 80 is ignored (AVL reads 80 columns)",
+            "line 7: text past column 80 is ignored (AVL reads 80 columns)",
+            "line 8: Ignoring unrecognized parameter: bogus",
+            "line 9: Ignoring unrecognized constraint: bogus",
+            "line 10: Ignoring unrecognized variable: nothing",
+            "line 11: run case index 26 is outside 1..25; the lines up to the next run case are ignored",
+            "line 12: value line in run case 26 (outside 1..25) is ignored",
+            "line 13: value line in run case 26 (outside 1..25) is ignored",
+            "line 17: run case index 0 is outside 1..25; the lines up to the next run case are ignored",
+            "line 18: value line in run case 0 (outside 1..25) is ignored",
+            "line 19: run case index 99 is outside 1..25; the lines up to the next run case are ignored",
+            "line 20: value line in run case 99 (outside 1..25) is ignored",
+        ]
+    );
+    // Display is the same text.
+    assert_eq!(r.warnings[0].to_string(), texts(&r)[0]);
+    // AVL's values (runget_probe.rs checks them against the probe): the
+    // cut Mach line's value is the first 80 columns' number.
+    assert_eq!(t.nrun, 2);
+    let cut: f64 = format!("0.{}", "1".repeat(69)).parse().unwrap();
+    assert_eq!(t.parval[0][10], cut);
+    assert_eq!(t.conval[1][10], 0.75);
+}
+
+/// The warnings of each kind, by line.
+fn lines_of(r: &RunGetReport, pick: impl Fn(&RunWarningKind) -> bool) -> Vec<usize> {
+    r.warnings
+        .iter()
+        .filter(|w| pick(&w.kind))
+        .map(|w| w.line)
+        .collect()
+}
+
+/// The file with every line warned as skipped deleted and every line warned
+/// as too long cut to 80 columns.
+fn cleaned(lines: &[String], r: &RunGetReport) -> Vec<String> {
+    let skipped = lines_of(r, |k| {
+        matches!(
+            k,
+            RunWarningKind::Unrecognized(_)
+                | RunWarningKind::OutOfRange(_)
+                | RunWarningKind::AfterOutOfRange(_)
+                | RunWarningKind::BeforeFirstCase
+        )
+    });
+    let long = lines_of(r, |k| *k == RunWarningKind::PastColumn80);
+    lines
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !skipped.contains(&(i + 1)))
+        .map(|(i, l)| {
+            if long.contains(&(i + 1)) {
+                String::from_utf8_lossy(&l.as_bytes()[..80]).into_owned()
+            } else {
+                l.clone()
+            }
+        })
+        .collect()
+}
+
+/// Lines of the file up to its error (RUNGET stops there).
+fn read_part(lines: &[String], r: &RunGetReport) -> usize {
+    match &r.error {
+        None => lines.len(),
+        Some(ravl_io::run::read::RunGetError::ReadError { line, .. })
+        | Some(ravl_io::run::read::RunGetError::AvlCrash { line }) => *line - 1,
+    }
+}
+
+/// The checks every file must pass; returns the number of warnings.
+fn check(name: &str, lines: &[String], controls: &[String]) -> usize {
+    let (r, t) = run(lines, controls);
+    // One warning per AVL message, same order, same text.
+    let printed: Vec<String> = r
+        .warnings
+        .iter()
+        .filter_map(|w| match &w.kind {
+            RunWarningKind::Unrecognized(m) => Some(format!(" {m}")),
+            RunWarningKind::OutOfRange(i) => Some(format!(
+                " RUNGET:  Run case array limit NRMAX exceeded:{i:>12}"
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(printed, r.messages, "{name}");
+    // In line order, inside the part RUNGET read (the line with the error
+    // included: it can be too long, which may be what broke its value).
+    let n = read_part(lines, &r);
+    let last = if r.error.is_some() { n + 1 } else { n };
+    assert!(
+        r.warnings.windows(2).all(|w| w[0].line <= w[1].line),
+        "{name}"
+    );
+    assert!(
+        r.warnings.iter().all(|w| w.line >= 1 && w.line <= last),
+        "{name}"
+    );
+    if r.error.is_some() {
+        assert!(
+            r.warnings
+                .iter()
+                .all(|w| w.line < last || w.kind == RunWarningKind::PastColumn80),
+            "{name}"
+        );
+    }
+    for w in &r.warnings {
+        let l = &lines[w.line - 1];
+        match &w.kind {
+            RunWarningKind::Unrecognized(_)
+            | RunWarningKind::BeforeFirstCase
+            | RunWarningKind::AfterOutOfRange(_) => {
+                assert!(
+                    l.as_bytes()[..l.len().min(80)].contains(&b'='),
+                    "{name}: {l}"
+                )
+            }
+            RunWarningKind::OutOfRange(_) => assert!(l.contains(':'), "{name}: {l}"),
+            RunWarningKind::PastColumn80 => assert!(l.len() > 80, "{name}: {l}"),
+        }
+    }
+    // Only for the part RUNGET read (after an error the rest is unread).
+    let head = &lines[..n];
+    let (rh, th) = run(head, controls);
+    let before: Vec<_> = r.warnings.iter().filter(|w| w.line <= n).cloned().collect();
+    assert_eq!(rh.warnings, before, "{name}");
+    let c = cleaned(head, &rh);
+    let (rc, tc) = run(&c, controls);
+    assert_eq!(rc.error, None, "{name}");
+    assert!(rc.messages.is_empty(), "{name}: {:?}", rc.messages);
+    assert!(rc.warnings.is_empty(), "{name}: {:?}", texts(&rc));
+    // Debug text compares NaN values too (and tells -0 from 0).
+    let dbg = |t: &RunTables| format!("{t:?}");
+    assert_eq!(
+        dbg(&tc),
+        dbg(&th),
+        "{name}: the warned lines changed the tables"
+    );
+    if r.error.is_none() {
+        assert_eq!(dbg(&th), dbg(&t), "{name}");
+    }
+    r.warnings.len()
+}
+
+#[test]
+fn every_probe_section_warns_truthfully() {
+    let s = sections();
+    assert_eq!(s.len(), 42);
+    let mut total = 0;
+    let mut samples_with_warnings = Vec::new();
+    for (name, controls, lines) in &s {
+        let k = check(name, lines, controls);
+        if name.starts_with('@') && k > 0 {
+            samples_with_warnings.push(name.clone());
+        }
+        total += k;
+    }
+    assert!(total >= 40, "{total}");
+    // AVL's samples are clean.
+    assert_eq!(samples_with_warnings, Vec::<String>::new());
+}
+
+#[test]
+fn bytes_reader_warns_the_same() {
+    let s = sections();
+    for (name, controls, lines) in &s {
+        let names = RunNames::new(&controls.iter().map(|c| c.as_bytes()).collect::<Vec<_>>());
+        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        let mut t = RunTables::zeroed(controls.len());
+        let a = read_run_bytes(text.as_bytes(), &names, &mut t);
+        let (b, _) = run(lines, controls);
+        assert_eq!(a.warnings, b.warnings, "{name}");
+    }
+}
+
+fn line_strategy() -> impl Strategy<Value = String> {
+    let pieces = prop_oneof![
+        Just(" Run case  1:  a".to_string()),
+        Just(" Run case  2:  b".to_string()),
+        Just(" Run case 26:  c".to_string()),
+        Just(" Run case  0:  d".to_string()),
+        Just(" alpha -> CL = 1.5".to_string()),
+        Just(" beta -> beta = 2".to_string()),
+        Just(" flap -> flap = 0.5".to_string()),
+        Just(" bogus -> CL = 1".to_string()),
+        Just(" alpha -> bogus = 1".to_string()),
+        Just(" Mach = 0.25".to_string()),
+        Just(" CL = 0.75".to_string()),
+        Just(" bogus = 3".to_string()),
+        Just(" Mach = ,".to_string()),
+        Just(" ----------".to_string()),
+        Just(String::new()),
+    ];
+    // Optionally push the line past column 80, or pad it with text there.
+    (pieces, 0usize..4, 0usize..90).prop_map(|(l, how, k)| match how {
+        0 => format!("{}{l}", " ".repeat(k)),
+        1 => format!("{l:<80}{}", "z".repeat(k % 7)),
+        _ => l,
+    })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2000))]
+    #[test]
+    fn random_files_warn_truthfully(lines in prop::collection::vec(line_strategy(), 0..30)) {
+        check("random", &lines, &["flap".to_string()]);
+    }
+}

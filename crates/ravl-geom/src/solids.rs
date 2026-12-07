@@ -285,6 +285,30 @@ impl CaseSolids {
         dir: &Path,
         fraction: f64,
     ) -> Result<CaseSolids, crate::loft::WingMeshError> {
+        let options = crate::loft::MeshOptions {
+            sharp_te: Some(fraction),
+            ..Default::default()
+        };
+        self.with_wing_options(file, dir, &options)
+    }
+
+    /// The solids with every surface (and its `YDUPLICATE` image) meshed
+    /// again as `options` say ([`crate::loft::wing_mesh_opts`]: chord
+    /// points, sharp trailing edges, spanwise refinement; tasks T666, T667).
+    /// Bodies, skips, the order and plates ([`CaseSolids::with_plates`])
+    /// stay as they are.
+    ///
+    /// # Errors
+    /// [`crate::loft::MeshOptions::check`]'s errors; a surface whose new
+    /// mesh fails (a resampled or closed outline that folds) gives its
+    /// error.
+    pub fn with_wing_options(
+        &self,
+        file: &AvlFile,
+        dir: &Path,
+        options: &crate::loft::MeshOptions,
+    ) -> Result<CaseSolids, crate::loft::WingMeshError> {
+        options.check()?;
         let mut out = self.clone();
         let mut meshes = std::collections::HashMap::new();
         for s in &mut out.solids {
@@ -297,10 +321,10 @@ impl CaseSolids {
             let m = match meshes.get(&index) {
                 Some(m) => m,
                 None => {
-                    let m = match crate::loft::wing_mesh_sharp_te(surface, dir, None, fraction) {
+                    let m = match crate::loft::wing_mesh_opts(surface, dir, options) {
                         Ok(m) => Some(m),
-                        // A plate ([`CaseSolids::with_plates`]) has no
-                        // trailing edge to close: it stays.
+                        // A plate ([`CaseSolids::with_plates`]) is not a
+                        // wing mesh: it stays.
                         Err(crate::loft::WingMeshError::Outline {
                             error: crate::outline::OutlineError::NoThickness,
                             ..

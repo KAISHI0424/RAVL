@@ -95,6 +95,52 @@ pub fn fortran_f(value: f64, w: usize, d: usize) -> String {
     }
 }
 
+/// Format `value` like Fortran's `ESw.d` edit descriptor (as gfortran
+/// prints it): one nonzero digit before the point, `d` after, and the
+/// exponent as `E+dd` (or `+ddd` past 99, the `E` dropped), right-justified
+/// in `w` characters: `ES23.15` gives `  1.260000000000000E+03`. Zero
+/// prints as `0.000...E+00` with its sign; a value that does not fit
+/// prints as `w` asterisks.
+pub fn fortran_es(value: f64, w: usize, d: usize) -> String {
+    if value.is_nan() {
+        return format!("{:>w$}", "NaN");
+    }
+    if value.is_infinite() {
+        let sign = if value < 0.0 { "-" } else { "" };
+        let text = if w >= 8 + sign.len() {
+            "Infinity"
+        } else {
+            "Inf"
+        };
+        return format!("{:>w$}", format!("{sign}{text}"));
+    }
+    let sign = if value.is_sign_negative() { "-" } else { "" };
+    let abs = value.abs();
+    let (mantissa, e) = if abs == 0.0 {
+        (format!("{:.d$}", 0.0), 0)
+    } else {
+        let sci = format!("{abs:.d$e}");
+        let (m, x) = sci.split_once('e').expect("Rust's {:e} output has an 'e'");
+        (
+            m.to_string(),
+            x.parse::<i32>()
+                .expect("Rust's {:e} exponent is an integer"),
+        )
+    };
+    let e_sign = if e < 0 { '-' } else { '+' };
+    let exp = if e.abs() <= 99 {
+        format!("E{e_sign}{:02}", e.abs())
+    } else {
+        format!("{e_sign}{:03}", e.abs())
+    };
+    let body = format!("{sign}{mantissa}{exp}");
+    if body.len() > w {
+        "*".repeat(w)
+    } else {
+        format!("{body:>w$}")
+    }
+}
+
 /// Format `value` like Fortran's `Iw` edit descriptor: right-justified in `w`
 /// characters, or `w` asterisks when it does not fit.
 pub fn fortran_i(value: i64, w: usize) -> String {
@@ -158,6 +204,35 @@ mod tests {
         assert_eq!(g124(0.099996), "  0.1000    ");
         assert_eq!(g124(0.09999), "  0.9999E-01");
         assert_eq!(g124(9.99996), "   10.00    ");
+    }
+
+    #[test]
+    fn es_like_gfortran() {
+        let es = |v: f64| fortran_es(v, 23, 15);
+        assert_eq!(es(1260.0), "  1.260000000000000E+03");
+        assert_eq!(es(-1.622686143939999E-03), " -1.622686143939999E-03");
+        let parsed = |t: &str| t.parse::<f64>().unwrap();
+        assert_eq!(
+            es(parsed("6.526860000000001E+01")),
+            "  6.526860000000001E+01"
+        );
+        assert_eq!(es(0.0), "  0.000000000000000E+00");
+        assert_eq!(es(-0.0), " -0.000000000000000E+00");
+        assert_eq!(es(-1.0e30), " -1.000000000000000E+30");
+        assert_eq!(es(8.358068962112109E-26), "  8.358068962112109E-26");
+        assert_eq!(
+            es(parsed("-1.078220193480090E-35")),
+            " -1.078220193480090E-35"
+        );
+        // Rounding carries into the exponent.
+        assert_eq!(fortran_es(9.99999, 10, 3), " 1.000E+01");
+        // Three-digit exponents drop the E.
+        assert_eq!(es(1.5e-300), "  1.500000000000000-300");
+        assert_eq!(es(2.0e100), "  2.000000000000000+100");
+        assert_eq!(fortran_es(-1.0, 9, 3), "*********");
+        assert_eq!(fortran_es(-1.0, 10, 3), "-1.000E+00");
+        assert_eq!(fortran_es(-1.0, 11, 3), " -1.000E+00");
+        assert_eq!(es(f64::NAN), "                    NaN");
     }
 
     #[test]

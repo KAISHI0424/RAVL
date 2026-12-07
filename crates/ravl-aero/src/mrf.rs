@@ -1,0 +1,379 @@
+//! AVL's machine-readable (MRF) listings (aoutmrf.f and the `USEMRF`
+//! branches of aoutput.f): every number in `ES23.15`, each line labelled
+//! after a `|`, so RAVL's files diff directly against AVL's.
+
+use ravl_io::fortran_fmt::{fortran_es, fortran_i};
+
+use crate::dermats::{ForceDerivatives, MomentDerivatives, StabilityDeriv, StabilitySummary};
+use crate::influence::ImagePlanes;
+use crate::outst::VariableColumn;
+use crate::outtot::{TotalForceHeader, TotalForceValues, axis_type, byte_field};
+
+/// `ES23.15`.
+fn es(x: f64) -> String {
+    fortran_es(x, 23, 15)
+}
+
+/// Numbers in `ES23.15`, then `gap` blanks and the label.
+fn line(values: &[f64], gap: usize, label: &str) -> String {
+    let mut out: String = values.iter().map(|x| es(*x)).collect();
+    out += &" ".repeat(gap);
+    out += label;
+    out += "\n";
+    out
+}
+
+/// `I6` and `|` labels as MRFTOT writes its counts.
+fn count(n: usize, label: &str) -> String {
+    format!("{}      {label}\n", fortran_i(n as i64, 6))
+}
+
+/// MRFTOT's listing, the head of every MRF force and derivative file:
+/// `fileid` is its first line (`FT` writes `MRFTOT`'s own callers' ids,
+/// `DERMATS` and so on for the derivative listings). The symmetry lines
+/// appear only for an image plane (`IYSYM`, `IZSYM` nonzero). `v` holds
+/// OUTTOT's numbers, which MRFTOT writes in full.
+// Ported from AVL 3.52 aoutmrf.f: MRFTOT
+#[must_use]
+pub fn total_forces_mrf(
+    fileid: &str,
+    head: &TotalForceHeader,
+    planes: ImagePlanes,
+    v: &TotalForceValues,
+    controls: &[(&str, f64)],
+    designs: &[(&str, f64)],
+) -> String {
+    let mut out = format!("{fileid}\nVERSION 1.0\nVortex Lattice Output -- Total Forces\n");
+    out += &byte_field(head.title, 60);
+    out += "\n";
+    out += &count(head.n_surfaces, "| # surfaces");
+    out += &count(head.n_strips, "| # strips");
+    out += &count(head.n_vortices, "| # vortices");
+    if planes.iysym > 0 {
+        out += &line(&[planes.ysym], 6, "| Y Symmetry: Wall plane");
+    }
+    if planes.iysym < 0 {
+        out += &line(&[planes.ysym], 6, "| Y Symmetry: Free surface");
+    }
+    if planes.izsym > 0 {
+        out += &line(&[planes.zsym], 6, "| Z Symmetry: Ground plane");
+    }
+    if planes.izsym < 0 {
+        out += &line(&[planes.zsym], 6, "| Z Symmetry: Free surface");
+    }
+    let r = head.refs;
+    out += &line(&[r.sref, r.cref, r.bref], 6, "| Sref, Cref, Bref");
+    out += &line(&head.xyz_ref, 6, "| Xref, Yref, Zref");
+    out += &axis_type(head.axes);
+    out += "\n";
+    out += &byte_field(head.run_title, 40);
+    out += "\n";
+    out += &line(&[v.alpha, v.pb2v, v.pb2v_s], 6, "| Alpha, pb/2V, p'b/2V");
+    out += &line(&[v.beta, v.qc2v], 6, "| Beta, qc/2V");
+    out += &line(&[v.mach, v.rb2v, v.rb2v_s], 6, "| Mach, rb/2V, r'b/2V");
+    out += &line(&[v.cx, v.cl_roll, v.cl_roll_s], 6, "| CXtot, Cltot, Cl'tot");
+    out += &line(&[v.cy, v.cm], 6, "| CYtot, Cmtot");
+    out += &line(&[v.cz, v.cn, v.cn_s], 6, "| CZtot, Cntot, Cn'tot");
+    out += &line(&[v.cl], 6, "| CLtot");
+    out += &line(&[v.cd], 6, "| CDtot");
+    out += &line(&[v.cdv, v.cdi], 6, "| CDvis, CDind");
+    out += &line(
+        &[v.clff, v.cdff, v.cyff, v.e],
+        6,
+        "| Trefftz Plane: CLff, CDff, CYff, e",
+    );
+    for (head, list) in [("CONTROL", controls), ("DESIGN", designs)] {
+        out += &format!("{head}\n{}\n", fortran_i(list.len() as i64, 6));
+        for (name, value) in list {
+            out += &format!("{}  {}\n", es(*value), byte_field(name, 16));
+        }
+    }
+    out
+}
+
+/// A row of per-variable values as AVL writes it: `40(ES23.15)` without
+/// advancing, then `(2X,A)`; past 40 values the format starts a new line.
+fn per_variable(values: &[f64], label: &str) -> String {
+    let mut out = String::new();
+    for (n, chunk) in values.chunks(40).enumerate() {
+        if n > 0 {
+            out += "\n";
+        }
+        out += &chunk.iter().map(|x| es(*x)).collect::<String>();
+    }
+    out += "  ";
+    out += label;
+    out += "\n";
+    out
+}
+
+/// The control or design block: the count, the names, the eight rows.
+fn variable_block(columns: &[VariableColumn], letter: char, count_label: &str) -> String {
+    let mut out = format!("{}  {count_label}\n", fortran_i(columns.len() as i64, 4));
+    if columns.is_empty() {
+        return out;
+    }
+    for c in columns {
+        out += &byte_field(c.name, 16);
+        out += "\n";
+    }
+    type Pick = fn(&VariableColumn) -> f64;
+    let rows: [(&str, Pick); 8] = [
+        ("| z' force CL  : CL", |c| c.derivs.cl),
+        ("| y force CY   : CY", |c| c.derivs.cy),
+        ("| x force CD   : CD", |c| c.derivs.cd),
+        ("| x' mom.  Cl' : Cl", |c| c.derivs.roll),
+        ("| y mom.  Cm   : Cm", |c| c.derivs.pitch),
+        ("| z' mom.  Cn  : Cn", |c| c.derivs.yaw),
+        ("| Trefftz drag : CDff", |c| c.far_field.cd),
+        ("| span eff.    : e", |c| c.far_field.spanef),
+    ];
+    for (label, pick) in rows {
+        let values: Vec<f64> = columns.iter().map(pick).collect();
+        out += &per_variable(&values, &format!("{label}{letter}*"));
+    }
+    out
+}
+
+/// DERMATS's machine-readable listing after MRFTOT's
+/// ([`total_forces_mrf`] with `fileid` `DERMATS`): the stability-axis
+/// derivatives, the control and design blocks, the neutral point and the
+/// spiral parameter (`-1.0E30` where AVL has none).
+// Ported from AVL 3.52 aoutput.f: DERMATS (the MRF output)
+#[must_use]
+pub fn stability_derivatives_mrf(
+    force: &ForceDerivatives,
+    moment: &MomentDerivatives,
+    controls: &[VariableColumn],
+    designs: &[VariableColumn],
+    summary: &StabilitySummary,
+) -> String {
+    let six: [(&StabilityDeriv, &str, &str); 6] = [
+        (&force.cl, "| z' force CL  : ", "CL"),
+        (&force.cy, "| y force CY   : ", "CY"),
+        (&force.cd, "| x' force CD  : ", "CD"),
+        (&moment.cl, "| x' mom.  Cl' : ", "Cl"),
+        (&moment.cm, "| y  mom.  Cm  : ", "Cm"),
+        (&moment.cn, "| z' mom.  Cn' : ", "Cn"),
+    ];
+    let mut out = String::from("\nStability-axis derivatives...\nalpha, beta\n");
+    for (d, label, q) in &six {
+        out += &line(&[d.alpha, d.beta], 2, &format!("{label}{q}a, {q}b"));
+    }
+    out += "roll rate  p', pitch rate  q', yaw rate  r'\n";
+    for (d, label, q) in &six {
+        out += &line(&[d.p, d.q, d.r], 2, &format!("{label}{q}p, {q}q, {q}r"));
+    }
+    out += &variable_block(controls, 'd', "| # control vars");
+    out += &variable_block(designs, 'g', "| # design vars");
+    let missing = StabilitySummary::MISSING;
+    out += &line(
+        &[summary.neutral_point.unwrap_or(missing)],
+        2,
+        "| Neutral point  Xnp",
+    );
+    out += &line(
+        &[summary.spiral.unwrap_or(missing)],
+        2,
+        "| Clb Cnr / Clr Cnb ( > 1 if spirally stable )",
+    );
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dermats::VariableDerivative;
+    use crate::exec::AxisOptions;
+    use crate::sfforc::References;
+    use crate::tpforc::FarFieldValues;
+
+    fn head<'a>(title: &'a str, run: &'a str) -> TotalForceHeader<'a> {
+        TotalForceHeader {
+            title,
+            n_surfaces: 5,
+            n_strips: 41,
+            n_vortices: 1234567,
+            refs: References {
+                sref: 9.0,
+                cref: 0.9,
+                bref: 10.0,
+            },
+            xyz_ref: [0.65, 0.0, -0.0],
+            axes: AxisOptions::default(),
+            run_title: run,
+        }
+    }
+
+    const NO_PLANES: ImagePlanes = ImagePlanes {
+        iysym: 0,
+        ysym: 0.0,
+        izsym: 0,
+        zsym: 0.0,
+    };
+
+    #[test]
+    fn the_head_of_every_mrf_file() {
+        let v = TotalForceValues {
+            alpha: 2.5,
+            cl: 0.5,
+            e: 0.875,
+            ..TotalForceValues::default()
+        };
+        let text = total_forces_mrf(
+            "FT",
+            &head("Vanilla", "cruise"),
+            NO_PLANES,
+            &v,
+            &[("flap", 0.25)],
+            &[],
+        );
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(
+            &lines[..3],
+            ["FT", "VERSION 1.0", "Vortex Lattice Output -- Total Forces"]
+        );
+        assert_eq!(lines[3], format!("Vanilla{}", " ".repeat(53)));
+        assert_eq!(lines[4], "     5      | # surfaces");
+        // I6 has no room for a seventh digit.
+        assert_eq!(lines[6], "******      | # vortices");
+        assert_eq!(
+            lines[7],
+            "  9.000000000000000E+00  9.000000000000000E-01  1.000000000000000E+01      | Sref, Cref, Bref"
+        );
+        assert_eq!(
+            lines[8],
+            "  6.500000000000000E-01  0.000000000000000E+00 -0.000000000000000E+00      | Xref, Yref, Zref"
+        );
+        assert_eq!(
+            lines[9],
+            "Standard axis orientation,  X fwd, Z down         "
+        );
+        assert_eq!(lines[10], format!("cruise{}", " ".repeat(34)));
+        assert!(lines[11].starts_with("  2.500000000000000E+00  0.000000000000000E+00"));
+        assert!(lines[11].ends_with("      | Alpha, pb/2V, p'b/2V"));
+        assert_eq!(lines[17], "  5.000000000000000E-01      | CLtot");
+        assert_eq!(
+            lines[20],
+            "  0.000000000000000E+00  0.000000000000000E+00  0.000000000000000E+00  8.750000000000000E-01      | Trefftz Plane: CLff, CDff, CYff, e"
+        );
+        assert_eq!(
+            &lines[21..],
+            [
+                "CONTROL",
+                "     1",
+                "  2.500000000000000E-01  flap            ",
+                "DESIGN",
+                "     0",
+            ]
+        );
+    }
+
+    #[test]
+    fn symmetry_lines_only_for_image_planes() {
+        let v = TotalForceValues::default();
+        let planes = ImagePlanes {
+            iysym: 1,
+            ysym: 0.0,
+            izsym: -1,
+            zsym: -0.5,
+        };
+        let text = total_forces_mrf("ST", &head("x", "y"), planes, &v, &[], &[]);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(
+            &lines[7..9],
+            [
+                "  0.000000000000000E+00      | Y Symmetry: Wall plane",
+                " -5.000000000000000E-01      | Z Symmetry: Free surface",
+            ]
+        );
+        let other = ImagePlanes {
+            iysym: -1,
+            izsym: 1,
+            ..planes
+        };
+        let text = total_forces_mrf("ST", &head("x", "y"), other, &v, &[], &[]);
+        assert!(text.contains("| Y Symmetry: Free surface\n"));
+        assert!(text.contains("| Z Symmetry: Ground plane\n"));
+    }
+
+    fn d(x: f64) -> StabilityDeriv {
+        StabilityDeriv {
+            alpha: x,
+            beta: -x,
+            p: 2.0 * x,
+            q: 0.5,
+            r: -0.25,
+        }
+    }
+
+    fn column(name: &str, x: f64) -> VariableColumn<'_> {
+        VariableColumn {
+            name,
+            derivs: VariableDerivative {
+                cl: x,
+                cy: 0.0,
+                cd: 0.0,
+                roll: 0.0,
+                pitch: 0.0,
+                yaw: 0.0,
+            },
+            far_field: FarFieldValues {
+                cl: 0.0,
+                cy: 0.0,
+                cd: 0.0,
+                spanef: -x,
+            },
+        }
+    }
+
+    #[test]
+    fn the_derivative_listing() {
+        let force = ForceDerivatives {
+            cl: d(1.0),
+            cy: d(0.5),
+            cd: d(0.25),
+        };
+        let moment = MomentDerivatives {
+            cl: d(-1.0),
+            cm: d(0.125),
+            cn: d(2.0),
+        };
+        let summary = StabilitySummary {
+            neutral_point: Some(0.5),
+            spiral: None,
+        };
+        let names: Vec<String> = (0..41).map(|k| format!("c{k}")).collect();
+        let controls: Vec<VariableColumn> = names.iter().map(|n| column(n, 1.0)).collect();
+        let text = stability_derivatives_mrf(&force, &moment, &controls, &[], &summary);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(
+            &lines[..3],
+            ["", "Stability-axis derivatives...", "alpha, beta"]
+        );
+        assert_eq!(
+            lines[3],
+            "  1.000000000000000E+00 -1.000000000000000E+00  | z' force CL  : CLa, CLb"
+        );
+        assert_eq!(lines[9], "roll rate  p', pitch rate  q', yaw rate  r'");
+        assert!(lines[13].ends_with("  | x' mom.  Cl' : Clp, Clq, Clr"));
+        assert_eq!(lines[16], "  41  | # control vars");
+        assert_eq!(lines[17], format!("c0{}", " ".repeat(14)));
+        // 41 values: 40 on a line, the last on the next with the label.
+        let cl_rows = 17 + 41;
+        assert_eq!(lines[cl_rows].len(), 40 * 23);
+        assert_eq!(
+            lines[cl_rows + 1],
+            "  1.000000000000000E+00  | z' force CL  : CLd*"
+        );
+        assert_eq!(
+            *lines.last().unwrap(),
+            " -1.000000000000000E+30  | Clb Cnr / Clr Cnb ( > 1 if spirally stable )"
+        );
+        assert_eq!(
+            lines[lines.len() - 2],
+            "  5.000000000000000E-01  | Neutral point  Xnp"
+        );
+        assert_eq!(lines[lines.len() - 3], "   0  | # design vars");
+    }
+}

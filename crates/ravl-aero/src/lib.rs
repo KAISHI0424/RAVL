@@ -18,6 +18,7 @@ pub mod influence;
 pub mod lattice;
 pub mod linsolve;
 pub mod mach;
+pub mod mrf;
 pub mod outbody;
 pub mod outele;
 pub mod outhinge;
@@ -62,6 +63,7 @@ pub use influence::{CoreSize, FieldPoint, Horseshoe, ImagePlanes, vvor, vvor_par
 pub use lattice::{bound_points, control_points, horseshoes};
 pub use linsolve::{CONDITION_WARNING, ConditionWarning, Lu, LuError};
 pub use mach::{MachError, prandtl_glauert};
+pub use mrf::{stability_derivatives_mrf, total_forces_mrf};
 pub use outbody::{BodyForceHeader, BodyForceRow, body_force_row, body_forces_text};
 pub use outele::{ElementRow, ElementStrip, ElementSurface, element_blocks, element_forces_text};
 pub use outhinge::{HingeRow, hinge_moment_dimensional, hinge_table};

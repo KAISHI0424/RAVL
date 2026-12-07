@@ -190,6 +190,85 @@ impl CaseSolids {
     }
 }
 
+impl CaseSolids {
+    /// The solids with every surface skipped for having no thickness
+    /// replaced by its thin plate ([`crate::plate::plate_mesh`], task T661)
+    /// and the plate's `YDUPLICATE` image, in AVL's order. Other skips stay;
+    /// a surface whose plate fails stays skipped with the plate's reason.
+    ///
+    /// # Errors
+    /// [`crate::plate::PlateError::Ratio`] or
+    /// [`crate::plate::PlateError::ChordPoints`] for bad settings.
+    pub fn with_plates(
+        &self,
+        file: &AvlFile,
+        dir: &Path,
+        latin1: bool,
+        ratio: f64,
+        chord_points: usize,
+    ) -> Result<CaseSolids, crate::plate::PlateError> {
+        use crate::plate::PlateError;
+        if !(ratio.is_finite() && ratio > 0.0) {
+            return Err(PlateError::Ratio(ratio));
+        }
+        if chord_points < 2 {
+            return Err(PlateError::ChordPoints(chord_points));
+        }
+        let mut out = self.clone();
+        out.skipped.clear();
+        for sk in &self.skipped {
+            let SolidKind::Surface { index } = sk.kind else {
+                out.skipped.push(sk.clone());
+                continue;
+            };
+            let s = &file.surfaces[index];
+            let flat = matches!(
+                wing_mesh(s, dir),
+                Err(crate::loft::WingMeshError::Outline {
+                    error: crate::outline::OutlineError::NoThickness,
+                    ..
+                })
+            );
+            if !flat {
+                out.skipped.push(sk.clone());
+                continue;
+            }
+            match crate::plate::plate_mesh(s, dir, ratio, chord_points) {
+                Ok(m) => {
+                    // After every solid of an earlier surface.
+                    let at = out
+                        .solids
+                        .iter()
+                        .position(|n| match n.kind {
+                            SolidKind::Surface { index: i }
+                            | SolidKind::SurfaceImage { index: i } => i > index,
+                            _ => true,
+                        })
+                        .unwrap_or(out.solids.len());
+                    let mut new = vec![NamedSolid {
+                        name: s.name.clone(),
+                        kind: SolidKind::Surface { index },
+                        triangles: m.stl_triangles(),
+                    }];
+                    if let Some(yd) = s.y_duplicate {
+                        new.push(NamedSolid {
+                            name: image_surface_name(&s.name, latin1),
+                            kind: SolidKind::SurfaceImage { index },
+                            triangles: m.mirrored_y(yd).stl_triangles(),
+                        });
+                    }
+                    out.solids.splice(at..at, new);
+                }
+                Err(e) => out.skipped.push(Skipped {
+                    reason: format!("no plate: {e}"),
+                    ..sk.clone()
+                }),
+            }
+        }
+        Ok(out)
+    }
+}
+
 /// A surface solid and its image that touch on the `YDUPLICATE` plane
 /// (task T644): the surface's root section lies on y = Ydup, so its tip cap
 /// there and the image's coincide.

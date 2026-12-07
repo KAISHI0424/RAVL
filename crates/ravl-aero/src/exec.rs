@@ -1053,6 +1053,18 @@ impl Session {
         self.kept = KeptSetup::default();
     }
 
+    /// OPER's `I` command: clear the operating state (alpha, beta, the body
+    /// rates and the deflections) to zero, so the next case starts as a new
+    /// session does. The solver setup is kept. (AVL also zeroes `DELDES`,
+    /// which RAVL passes to each call.)
+    // Ported from AVL 3.52 aoper.f: OPER (I)
+    pub fn clear_state(&mut self) {
+        self.alpha = 0.0;
+        self.beta = 0.0;
+        self.wrot = [0.0; 3];
+        self.delcon.clear();
+    }
+
     /// Executes a case at `mach` and `xyz_ref` as far as the body setup
     /// goes, and returns the point the setup is built about.
     // Ported from AVL 3.52 aoper.f: EXEC (the LSRD flag)

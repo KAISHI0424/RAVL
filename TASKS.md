@@ -12,16 +12,16 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. Force-check harness T330/T331 (T088 done); SFFORC T356, hinge-moment table T358; T342, T343 solver property tests and T311, T312 mesh checks (2nd porting thread); T302, T303 dump follow-ups (S)
-2. T293, T294 apparent mass (S); T297 derived unit names after a split (S); T296 `ravl mass --json` (S)
-3. T256 `.run` run-case limit (S, after T182); T266 stale controls waits on forces (T331)
-4. T180 `.run` line classes (S), then T057 run-case tables (M), T181, T182
-5. T156 `--version`, T132 completions (S); T284 porting-map test (S)
-6. (Phase 8b theory tasks are worked in their own thread since 2026-12-06.)
-7. T126 STL writer (S), then T129 watertight checker and T283 body mesh; T158 and T164 NACA shapes for STL (S)
-8. T070 geometry JSON export, T159 condition-estimate benchmark, T068 strip counts (S)
-9. T029 `.avl` writer (M), T030 error messages (M), T036 section type with thickness (S)
-10. CI tasks T054, T128, T053, T117 (CI runs again: the repo is public since 2026-12-06)
+1. Force-check harness T330, then T331 (S; unblocks T350 `ravl solve`, T266, T362, T363 and the theory thread's force checks)
+2. T098 neutral point, T097 body-axis derivatives, T358 hinge-moment table, T100 shear and bending (S, dependencies done)
+3. T360 reference outputs for FS, FN, FE and FB, then the text writers T347, T348, T349, T361, T359 and the MRF writers T102
+4. T332, T333 run-case constraints, then EXEC T334, T335 (with the T371 trace) and the trim setups T370, T094, T095
+5. T293, T294 apparent mass; T374 SYSMAT reference data, then T338, T339 and the eigenvalues T106
+6. T302, T303, T353, T354 dump follow-ups; T356 near-field option; T364, T365, T366 force property and edge-case tests
+7. CLI: T350 `ravl solve` and its options (T351, T355, T378 to T381); the 2nd porting thread works T624 to T638 and T654 to T665 (fmt, runcases, stl, I/O)
+8. T159 and T091 benchmarks, T382 xtask tests read clap, T383 merge-train scripts in the repository
+9. (Phase 8b theory tasks are worked in their own thread since 2026-12-06.)
+10. For Kaishi: T384, how security advisories should gate pull requests
 
 **CI (2026-12-06):** GitHub Actions stopped starting jobs overnight (private-repo minutes used up); Kaishi made the repository public that morning, so CI is free again and the held pull requests are merged in stack order as they turn green.
 
@@ -303,9 +303,9 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T344 | [auto] | S | Mirror check of the whole solve: a YDUPLICATE wing and the same wing written as two surfaces give the same GAM, velocities and unit solutions | T082 | Bit for bit on Linux for three generated wings | done 2026-12-06 (task/T344-mirror-solve; lattice, normals, AIC, unit RHS and velocity matrices bit for bit on three dyadic wings without incidence; the solves (LU on a permuted matrix) to 1e-13, seen 4e-15; a twisted wing's normals differ by an ulp because AVL interpolates incidence in radians) |
 | T345 | [auto] | S | Benchmark the solve chain (AIC, LU, unit solutions, GAMSUM, VELSUM) on b737 in the kernels benchmark, serial and parallel | T082, T047 | Benchmark runs; parallel results bit-identical to serial | done 2026-12-06 (task/T345-solve-bench; group solve_chain_b737 in benches/kernels.rs, fixture asserts serial == parallel bit for bit; 4-core sandbox: chain 770 ms serial, 542 ms parallel, unit solutions 305 ms of it) |
 | T346 | [auto] | S | Degenerate geometry in the solve: a zero-width strip or coincident vortices give AVL's singular-matrix behaviour as a clear error, not NaN | T082 | Exact error text on three scenario files; AVL's own behaviour pinned by a probe | done 2026-12-06 (task/T346-degenerate-solve; tests/data/degenerate-solve + run.sh with AVL's FT: zero-span strips are NaN in AVL and give RAVL's non-finite-entry error; coincident vortices in one component are singular in both; across components both solve) |
-| T347 | [auto] | S | FS output writer: the strip-force block AVL prints (`FS` command) as exact text from the strip sums | T322 | Byte-identical to AVL's FS output for vanilla and plane except the version line | todo |
-| T348 | [auto] | S | FN output writer: the surface-force block (`FN` command) as exact text | T321 | Byte-identical to AVL's FN output for vanilla and b737 except the version line | todo |
-| T349 | [auto] | S | FE output writer: the element-force block (`FE` command) as exact text | T318 | Byte-identical to AVL's FE output for vanilla except the version line | todo |
+| T347 | [auto] | S | FS output writer: the strip-force block AVL prints (`FS` command) as exact text from the strip sums | T322, T360 | Byte-identical to AVL's FS output for vanilla and plane except the version line | todo |
+| T348 | [auto] | S | FN output writer: the surface-force block (`FN` command) as exact text | T321, T360 | Byte-identical to AVL's FN output for vanilla and b737 except the version line | todo |
+| T349 | [auto] | S | FE output writer: the element-force block (`FE` command) as exact text | T318, T360 | Byte-identical to AVL's FE output for vanilla except the version line | todo |
 | T350 | [auto] | S | `ravl solve <file.avl> [--case N]`: run one untrimmed run case and print the FT totals | T330 | Snapshot tests for vanilla and plane; exit codes for a missing case | todo |
 | T351 | [auto] | S | `ravl solve --json`: the totals and strip forces as JSON with the geometry JSON's number rules | T350 | Round trip of the numbers bit for bit; schema test | todo |
 | T352 | [auto] | S | Prandtl-Glauert check: at Mach M the AIC of a flat wing equals the Mach-0 AIC of the wing stretched by 1/beta in x | T078 | Bit for bit on Linux for three Mach numbers | done 2026-12-06 (task/T352-prandtl-glauert; bit for bit at the three Mach numbers whose beta is a power of two, 1/32-1/256, four symmetry cases; Mach 0.3-0.95 to 4e-13/beta^2) |
@@ -340,6 +340,15 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T330 | [auto] | S | Force-check harness: run the solver chain on one `.run` case (direct alpha, beta, rates, deflections) and compare CL, CD, CY, Cl, Cm, Cn with AVL's FT output parsed by `ravl_testdata` | T088, T060 | vanilla's first run case matches FT to 1e-6 | todo |
 | T331 | [auto] | S | Force check on every untrimmed reference case listed by T089 | T330, T089 | Every listed case matches FT to 1e-6; a list of differences is empty | todo |
 | T091 | [auto] | S | `criterion` benchmark of the full solve for `b737`, compared with AVL's run time | T088, T047 | Benchmark runs; timing table in the PR | todo |
+| T359 | [auto] | S | OUTTOT: the total-forces block of the `FT` command as exact text (`aoutput.f` OUTTOT), from the AERO totals (T088) and the run case's reference values | T088, T331 | Byte-identical to every `ft-<n>.txt` of the untrimmed reference cases except the version line; a mutated format width fails | todo |
+| T360 | [auto] | S | Reference outputs for the other force commands: the reference run scripts also save `fs-<n>.txt`, `fn-<n>.txt`, `fe-<n>.txt` and `fb-<n>.txt` (first run case) for the six solver samples; this task may add files under `reference/outputs/` | T009 | The CI job that reproduces the reference outputs passes; every earlier output file is unchanged byte for byte | todo |
+| T361 | [auto] | S | OUTBODY: the body-force block of the `FB` command as exact text, from BDFORC (T325) | T325, T360 | Byte-identical to AVL's FB output for bd and supra except the version line | todo |
+| T362 | [auto] | S | Force check with a z image: the FT totals of the `hers-zsym05`, `hers-zimg05` and `hers-gp10` samples (`IZSYM` = 1 and -1, ground effect) through the force harness | T331 | Every case matches FT to 1e-6; a mutation that drops the z image fails each one | todo |
+| T363 | [auto] | S | Force check at other Mach numbers: solver dumps of vanilla at Mach 0.3, 0.6 and 0.8 (new `SOLVER_CASES` entries), so Prandtl-Glauert is checked through the whole chain, not only in the AIC | T331, T354 | Every dump row and the FT totals match (bit for bit on Linux for the AIC and circulation rows) | todo |
+| T364 | [auto] | S | Property tests on the totals: moving the geometry and `XYZREF` together changes nothing; scaling lengths by k with `Sref` k^2, `Cref` k, `Bref` k leaves every coefficient unchanged; mirroring sideslip and the yaw and roll rates flips CY, Cl and Cn only | T088 | proptest on vanilla and a generated wing to 1e-12 of the coefficient's size; a mutated moment arm fails | todo |
+| T365 | [auto] | S | Totals of a half model: a wing given with `IYSYM = 1` has the CL, CD and Cm of the same wing written with `YDUPLICATE`, and zero CY, Cl and Cn | T088 | Three generated wings agree to 1e-12; AVL's own numbers for one of them pinned by a solver dump | todo |
+| T366 | [auto] | S | Zero and non-finite reference values in the totals: `Sref`, `Cref` or `Bref` of 0, and a NaN in the header, give what AVL gives (pinned by scenario files through the real routines), as a clear error or the same numbers, never a silent NaN | T088 | Exact text for each scenario file; AVL's behaviour recorded in `docs/porting-map.md` | todo |
+| T367 | [auto] | S | Element loads for the later FEM export: `ravl_aero::loads` returns each vortex's force vector per unit dynamic pressure with its point of application (bound-leg midpoint), in geometry axes | T318 | Their sum and their moment about `XYZREF` equal the surface totals to 1e-12 on the six samples; proptest on a generated wing | todo |
 
 ## Phase 4: Trim and stability derivatives
 
@@ -363,6 +372,12 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T100 | [auto] | S | Spanwise shear and bending moment (`getvm.f` OUTVM) | T323 | Matches AVL's VM output for `vanilla` | todo |
 | T101 | [auto] | M | Derivative check: every ST value matches AVL to 1e-6 for all samples | T335, T337, T097, T098 | All samples match | todo |
 | T102 | [auto] | S | MRF writers for FT and ST, so RAVL files diff directly against AVL's | T088, T337 | Byte-identical to AVL for `vanilla` except the version line | todo |
+| T368 | [auto] | S | ST text block: the stability-derivative listing of the `ST` command as exact text (DERMATS's own WRITE statements), with the neutral point and spiral parameter lines (T098) | T337, T098 | Byte-identical to every `st-<n>.txt` of the untrimmed reference cases except the version line | todo |
+| T369 | [auto] | S | SB text block: the body-axis derivative listing of the `SB` command as exact text (DERMATB); adds `sb-<n>.txt` for vanilla and plane to the reference run scripts | T097 | Byte-identical to AVL's SB output for vanilla and plane except the version line | todo |
+| T370 | [auto] | S | TRMSET probe: a Fortran probe of TRMSET's level and banked flight setup (C1) over 60 states (CL, bank angle, mass, density, gravity, including zero bank and zero mass) with a parser in `ravl_testdata` | T009 | The probe builds in CI; its output parses with exact errors for a damaged file | todo |
+| T371 | [auto] | S | EXEC trace in the solver dump: for plane's trimmed run case, one row per Newton iteration (variables, residuals, step, the limiter used), for T334 and T335 | T316 | Dumps regenerated; earlier rows unchanged; parser exact errors | todo |
+| T372 | [auto] | S | Neutral point by its definition: with `Xref` moved to the neutral point of T098, `Cm_alpha` is zero | T098 | Below 1e-10 of `CL_alpha` on the six samples; a neutral point shifted by 1e-6 chord fails | todo |
+| T373 | [auto] | S | Body-axis against stability-axis derivatives: DERMATB's forces and moments equal DERMATS's rotated by alpha, for every sample and state where the two are defined alike | T097 | Agree to 1e-10 on the six samples; proptest over alpha on vanilla | todo |
 
 ## Phase 5: Flight dynamics
 
@@ -382,6 +397,10 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T340 | [auto] | S | Linear time response to a step control input (matrix exponential of A) | T339 | Matches an analytic 1-DoF case to 1e-9 | todo |
 | T341 | [auto] | S | Linear time response to a doublet and to an initial-state perturbation | T340 | Matches the analytic 1-DoF case to 1e-9 and superposes step responses exactly | todo |
 | T110 | [auto] | S | Independent check of the time response: modal solution against numerical integration | T341 | Agree to 1e-6 for `plane` | todo |
+| T374 | [auto] | S | SYSMAT reference data: a dump of AVL's own A and B matrices (after APPMAT too) for the run cases of plane, b737 and supra with their mass files, rows `ASYS`, `BSYS`, `AAPP`, `BAPP` | T009 | Dump files added under `reference/outputs/`; parser exact errors; the reference job reproduces them | todo |
+| T375 | [auto] | S | Property tests on the eigenvalue solver: complex eigenvalues come in conjugate pairs, their sum is the trace and their product the determinant, and a similarity transform leaves them unchanged | T106 | proptest on random 12 by 12 matrices to 1e-9 of the matrix norm; a solver that drops a pair fails | todo |
+| T376 | [auto] | S | `.eig` writer in AVL's format (the `W` command of the MODE menu) | T106 | Byte-identical to the reference `.eig` files for plane and b737 to their printed digits; round trip with the reader of T107 | todo |
+| T377 | [auto] | S | Root-locus table: the eigenvalues over a sweep of one run-case parameter (velocity, CG position or mass) as rows | T106, T335 | A one-point sweep equals T106's result bit for bit; the row count and order follow the sweep; snapshot for plane | todo |
 
 ## Phase 6: CLI release v0.1
 
@@ -419,6 +438,12 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T630 | [auto] | S | JSON schemas for `check --json`, `mass --json` and the geometry JSON in `docs/schema/`, with a test that validates every sample's output against them | T193, T296, T070 | Every sample validates; outputs with a missing key or a wrong type fail | todo |
 | T631 | [auto] | S | `docs/cli.md`: the CLI reference generated from clap (commands, options, defaults), with a test that the committed page equals the generated one | T132 | Test fails when an option changes without regenerating the page | todo |
 | T632 | [auto] | S | Exit codes of every subcommand (0 ok, 1 input error, 2 usage error) listed in `docs/cli-exit-codes.md` and checked by a table-driven test that runs each row | T631 | Every row of the table runs and gives its code | todo |
+| T378 | [auto] | S | `ravl solve --strips`, `--surfaces`, `--elements`, `--bodies`: also print AVL's FS, FN, FE and FB blocks | T350, T347, T348, T349, T361 | Snapshot tests for vanilla and bd; each block equals the reference output except the version line | todo |
+| T379 | [auto] | S | `ravl derivs <file.avl> [--case N] [--body]`: print the ST block, or the SB block with `--body` | T350, T368, T369 | Snapshot tests for vanilla and plane; exit codes for a missing case | todo |
+| T380 | [auto] | S | `ravl hinge <file.avl> [--case N]`: print the hinge-moment table of T358 | T350, T358 | Snapshot for b737; a file with no control prints AVL's empty table | todo |
+| T381 | [auto] | S | `ravl solve --alpha`, `--beta`, `--mach` and `--control NAME=DEG`: override the run case's direct values | T350 | The overridden run equals a `.run` file edited the same way, bit for bit; exact error for an unknown control name | todo |
+| T382 | [auto] | S | `ravl-xtask` tests read the subcommands and their flags from clap instead of a hand-written list, so a new flag needs only regenerated snapshots (two merges on 2026-12-07 broke on the list) | T132 | A test fixture command with an extra flag is found without editing the test; the man and completion snapshots still gate | todo |
+| T383 | [auto] | S | Merge-train scripts in the repository: `tools/merge-train/` holds the scripts that group open pull requests into stacks, chain the stack tops and print their CI state, with `docs/merging.md` on the one-step stack merge | T005 | Each script runs with `--help`; `shellcheck` and a dry-run test on a fixture pull-request list pass | todo |
 
 ## Phase 7: GUI to v1.0
 
@@ -540,3 +565,4 @@ Theory checks from the cross-check plan (https://claude.ai/artifact/LKEdop9YB3QN
 | T048 | [needs-you] | – | Decide the overnight policy: may Claude merge green PRs to `main` itself, or should it leave PRs for your review? And the maximum number of tasks per night (default 10) | – | Answer recorded in `CLAUDE.md` | done (2026-12-06: up to 25 tasks a night; PRs wait for Kaishi's review, no self-merge; superseded on 2026-12-06 by the rules in `CLAUDE.md`) |
 | T049 | [needs-you] | – | Share the `.avl`, `.mass` and `.run` files of the airplanes you actually work on, so they become test cases | – | Files added under `tests/data/user/` | done (2026-12-06: Kaishi chose to test with the AVL 3.52 sample files for now, already in `reference/avl-3.52/runs/` with outputs from the real AVL build; own airplanes can come later) |
 | T050 | [needs-you] | – | Before Phase 7 (GUI): send screenshots or names of apps whose look and feel you like | – | Notes added to the roadmap | done (2026-12-06: like Siemens CFD tools such as Simcenter FloEFD for NX; notes in `docs/gui-look.md`) |
+| T384 | [needs-you] | – | Decide how security advisories gate pull requests: on 2026-12-07 two new advisories against `serde_json` turned the `cargo deny` job red on every open pull request until `Cargo.lock` was bumped. Options: keep it blocking, make advisories warn on pull requests and block on a weekly scheduled run, or block only on `main` | T128 | Kaishi's choice recorded in `CLAUDE.md` and applied in `ci.yml` | todo |

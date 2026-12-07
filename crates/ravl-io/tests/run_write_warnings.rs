@@ -150,9 +150,9 @@ proptest! {
         // Case ir's lines: blank, dashes, header, blank, then the variables.
         let per_case = 5 + IVTOT + nc + IPTOT;
         let mut want_warnings = Vec::new();
-        for ir in 0..t.nrun {
-            for iv in 0..IVTOT + nc {
-                if t.icon[ir][iv] == 0 {
+        for (ir, icon) in t.icon[..t.nrun].iter().enumerate() {
+            for (iv, &ic) in icon.iter().enumerate() {
+                if ic == 0 {
                     want_warnings.push(RunWarning {
                         line: ir * per_case + 5 + iv,
                         kind: RunWarningKind::Unrecognized(format!(

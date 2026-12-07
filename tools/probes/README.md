@@ -31,3 +31,18 @@ The reference CI job reruns `run.sh` and fails if any committed output changes.
    cases (zero, negative, symmetric, degenerate, very large and very small values).
 2. Run `tools/probes/run.sh` (needs gfortran: `tools/build_avl.sh` installs it).
 3. Commit the probe and its output together.
+
+## Patched-AVL probes
+
+Some AVL listings have no machine-readable form, so their numbers exist only
+rounded in the text. A patched-AVL probe builds a copy of the pinned AVL whose
+only change is the FORMAT statements of one output routine (ES23.15E3 for every
+real number), runs AVL's own session, and saves the listing in full precision
+under `reference/outputs/<case>/probe/`.
+
+- `fsb/` (T714): OUTSTRPB, the `FSB` command (strip forces in body axes).
+  `fsb/patch.py` edits the copy's `aoutput.f`; `fsb/run.sh vanilla plane bd
+  b737 testdes supra` builds it in `reference/build/avl-fsb-<version>/`
+  (git-ignored) and writes `reference/outputs/<case>/probe/fsb-1.txt`.
+  `crates/ravl-aero/tests/fsb_probe.rs` checks that its numbers, rounded as
+  OUTSTRPB prints them, give AVL's `text/fsb-1.txt` byte for byte.

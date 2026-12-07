@@ -87,7 +87,7 @@ fn limits_page_lists_every_limit() {
         }
     }
     // Every limit constant of the two modules is on the page, with its value.
-    assert_eq!(source.len(), 14, "{source:?}");
+    assert_eq!(source.len(), 15, "{source:?}");
     for (name, value) in &source {
         assert_eq!(
             listed.get(name),
@@ -100,7 +100,7 @@ fn limits_page_lists_every_limit() {
         let actual = source.get(name).or_else(|| extra.get(name));
         assert_eq!(actual, Some(value), "{name}");
     }
-    assert_eq!(listed.len(), 17);
+    assert_eq!(listed.len(), 18);
     // Every scenario folder named exists and has AVL's log.
     folders.sort();
     folders.dedup();

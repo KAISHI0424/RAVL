@@ -45,6 +45,28 @@ pub fn read_text(path: &std::path::Path) -> std::io::Result<String> {
     Ok(decode(&bytes).text.into_owned())
 }
 
+/// Read the `AFILE` or `BFILE` file `name` of a `.avl` file in folder
+/// `dir` (an absolute name as it is), as AVL opens it: the text, or why it
+/// can't be read, followed by the path tried and the folder it was looked
+/// for in (task T622): `<OS message>; tried <path>, in folder <folder>`
+/// (`in the current folder` when the `.avl` file's folder is empty), the
+/// path with the system's own separators.
+pub fn read_shape_file(dir: &std::path::Path, name: &str) -> Result<String, String> {
+    let path = dir.join(name);
+    read_text(&path).map_err(|e| {
+        // Rebuilt from its components, so the message shows the system's
+        // own separators whatever mix the folder and name were written
+        // with (`tests/data` inside a Windows path, or a path from a
+        // `file:` URI in the language server).
+        let path: std::path::PathBuf = path.components().collect();
+        let folder = match path.parent() {
+            Some(p) if !p.as_os_str().is_empty() => format!("folder {}", p.display()),
+            _ => "the current folder".to_string(),
+        };
+        format!("{e}; tried {}, in {folder}", path.display())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

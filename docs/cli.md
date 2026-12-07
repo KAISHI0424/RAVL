@@ -1,0 +1,83 @@
+# `ravl` command-line reference
+
+<!-- Generated from the program's own argument definitions by
+     `cargo run -p ravl-xtask -- cli-docs docs/cli.md`; do not edit by hand. -->
+
+RAVL: a Rust port of MIT's AVL (Drela and Youngren)
+
+Usage: `ravl <COMMAND>`
+
+| Command | What it does |
+|---------|--------------|
+| [`ravl check`](#ravl-check) | Load a configuration (.avl) as AVL does and report its problems |
+| [`ravl mass`](#ravl-mass) | Print the mass summary of a mass file (.mass), as AVL's MASS command does |
+| [`ravl fmt`](#ravl-fmt) | Print a configuration (.avl) rewritten in RAVL's layout (every value AVL reads is kept; comments and spacing are not) |
+| [`ravl stl`](#ravl-stl) | Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each |
+
+## `ravl check`
+
+Load a configuration (.avl) as AVL does and report its problems
+
+Usage: `ravl check [OPTIONS] <FILE>`
+
+| Argument | Meaning |
+|----------|---------|
+| `<FILE>` | The .avl file |
+
+| Option | Value | Default | Meaning |
+|--------|-------|---------|---------|
+| `--json` |  |  | Print the result as one JSON object (see docs/cli-json.md) |
+| `--controls` |  |  | After the report, print AVL's variable/constraint table with the D1 ... Dn control variables, as OPER first shows it (with --json: a "controls" list) |
+| `--limits` |  |  | After the report, print the file's counts against AVL 3.52's array limits (with --json: a "limits" list) |
+| `--names` |  |  | Before the report, list the surfaces and bodies (and their YDUPLICATE images) as AVL's LOAD prints them ("Building surface: ..."); text output only |
+
+## `ravl mass`
+
+Print the mass summary of a mass file (.mass), as AVL's MASS command does
+
+Usage: `ravl mass [OPTIONS] <FILE>`
+
+| Argument | Meaning |
+|----------|---------|
+| `<FILE>` | The .mass file |
+
+| Option | Value | Default | Meaning |
+|--------|-------|---------|---------|
+| `--avl` | `<AVL>` |  | The .avl file whose reference point (Xref Yref Zref) the summary prints [default: NAME.avl beside the mass file NAME.mass, if any] |
+| `--json` |  |  | Print the summary as one JSON object (see docs/cli-json.md) |
+
+## `ravl fmt`
+
+Print a configuration (.avl) rewritten in RAVL's layout (every value AVL reads is kept; comments and spacing are not)
+
+Usage: `ravl fmt [OPTIONS] <FILE>`
+
+| Argument | Meaning |
+|----------|---------|
+| `<FILE>` | The .avl file |
+
+| Option | Value | Default | Meaning |
+|--------|-------|---------|---------|
+| `--check` |  |  | Print nothing but whether the file would change; exit code 1 if it would |
+| `--write` |  |  | Rewrite the file in place, first saving the original as FILE.bak (refused if that exists); an unchanged file is left alone |
+
+## `ravl stl`
+
+Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each
+
+Usage: `ravl stl [OPTIONS] <FILE>`
+
+| Argument | Meaning |
+|----------|---------|
+| `<FILE>` | The .avl file |
+
+| Option | Value | Default | Meaning |
+|--------|-------|---------|---------|
+| `-o`, `--output` | `<OUT>` |  | The file to write [default: FILE with the format's extension] |
+| `--format` | `stl, obj, vtk` | `stl` | The file format: stl, obj (Wavefront OBJ, a group per solid) or vtk (VTK legacy PolyData for ParaView, a solid_id per cell) |
+| `--ascii` |  |  | Write ASCII STL (a `solid NAME` block per solid, numbers that read back exactly) instead of binary |
+| `--chord-points` | `<N>` |  | Resample every wing section to N points along the chord, on each of the upper and lower surfaces (cosine spacing, dense at the edges) [default: each airfoil's own points] |
+| `--sharp-te` | `<FRACTION>` |  | Close every blunt trailing edge whose gap is at most FRACTION of the chord (both edge points move to their midpoint), so the thin edge strip of sliver triangles goes away [default: keep every edge as the airfoil gives it] |
+| `--body-points` | `<N>` | `24` | Points around each body ring |
+| `--scale` | `<K\|m>` |  | Multiply every coordinate by K, or give m to convert to metres with the Lunit of FILE's .mass file (FILE with the extension .mass; units m, cm, mm, ft, in) |
+| `--info` |  |  | Also print each solid's triangle count, area, enclosed volume and bounding box (after any scaling) on stderr |

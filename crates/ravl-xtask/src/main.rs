@@ -1,6 +1,7 @@
 //! `cargo run -p ravl-xtask -- assets <dir>`: writes `ravl`'s shell
 //! completions and man pages to `<dir>`; `... -- man <dir>`: the man pages
-//! only (T132).
+//! only (T132); `... -- cli-docs <file>`: the command-line reference page
+//! (`docs/cli.md`, T631).
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -28,8 +29,23 @@ fn main() -> ExitCode {
                 }
             }
         }
+        [task, file] if task == "cli-docs" => {
+            match std::fs::write(file, ravl_xtask::cli_markdown()) {
+                Ok(()) => {
+                    println!("{file}");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("xtask cli-docs: {file}: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         _ => {
-            eprintln!("usage: cargo run -p ravl-xtask -- (assets | man) <dir>");
+            eprintln!(
+                "usage: cargo run -p ravl-xtask -- (assets | man) <dir>\n       \
+                 cargo run -p ravl-xtask -- cli-docs <file>"
+            );
             ExitCode::from(2)
         }
     }

@@ -197,13 +197,16 @@ fn xtask_usage_errors() {
         &["assets"][..],
         &["build", "x"][..],
         &["man", "a", "b"][..],
+        &["cli-docs"][..],
+        &["cli-docs", "a", "b"][..],
     ] {
         let out = xtask().args(args).output().unwrap();
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert_eq!(out.stdout, b"");
         assert_eq!(
             String::from_utf8(out.stderr).unwrap(),
-            "usage: cargo run -p ravl-xtask -- (assets | man) <dir>\n"
+            "usage: cargo run -p ravl-xtask -- (assets | man) <dir>\n       \
+             cargo run -p ravl-xtask -- cli-docs <file>\n"
         );
     }
 }

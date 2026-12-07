@@ -171,7 +171,7 @@ fn from_avls_own_strips_the_sums_are_bit_for_bit() {
         let (file, m) = load(case);
         let (s, st) = avl_strips(&d);
         let l = surfaces_loads(&m, &s, &st, refs_of(&file));
-        compare(case, &l, &d, None);
+        compare(case, &l, &d, ravl_testdata::exact_match_tol());
         // Every strip belongs to exactly one surface, in order.
         let mut next = 0;
         for sf in &m.surfaces {

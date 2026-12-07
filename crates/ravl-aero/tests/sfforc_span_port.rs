@@ -145,16 +145,19 @@ fn from_avls_own_circulation_and_velocities_it_is_bit_for_bit() {
         }
         let s = strip_forces(&m, &f, r);
         let l = strips_local(&m, &s, &flow, r);
+        // Each quantity's peak over the case's strips.
+        let peak: [f64; 9] = std::array::from_fn(|k| {
+            d.strip_span
+                .iter()
+                .map(|row| avl(row)[k].abs())
+                .fold(0.0f64, f64::max)
+        });
         for (j, ((sf, sl), row)) in s.iter().zip(&l).zip(&d.strip_span).enumerate() {
             let (g, w) = (ours(sf, sl), avl(row));
-            let size = sf.cf.x.abs()
-                + (m.strips[j].trefftz_normal_y * sf.cf.y + m.strips[j].trefftz_normal_z * sf.cf.z)
-                    .abs();
             for (k, name) in NAMES.iter().enumerate() {
-                let ok = if cfg!(target_os = "linux") || !matches!(k, 4 | 5) {
-                    g[k].to_bits() == w[k].to_bits()
-                } else {
-                    (g[k] - w[k]).abs() <= 1e-15 * size
+                let ok = match ravl_testdata::exact_match_tol() {
+                    None => g[k].to_bits() == w[k].to_bits(),
+                    Some(t) => (g[k] - w[k]).abs() <= t * peak[k],
                 };
                 assert!(
                     ok,

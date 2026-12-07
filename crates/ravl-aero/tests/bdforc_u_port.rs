@@ -182,7 +182,7 @@ fn body_sensitivities_sum_to_avls_btotu_rows() {
             let peak = want.iter().fold(0.0f64, |a, x| a.max(x.abs()));
             assert!(peak > 0.0, "{}: unit {} all zero", c.name, iu + 1);
             for (k, name) in NAMES.iter().enumerate() {
-                let ok = if cfg!(target_os = "linux") {
+                let ok = if ravl_testdata::GLIBC_MATH {
                     got[k].to_bits() == want[k].to_bits()
                 } else {
                     (got[k] - want[k]).abs() <= 1e-10 * peak

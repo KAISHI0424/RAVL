@@ -49,7 +49,7 @@ const NAMES: [&str; 9] = [
 
 #[test]
 fn trace_is_avls_on_every_sample() {
-    let linux = cfg!(target_os = "linux");
+    let linux = ravl_testdata::GLIBC_MATH;
     let mut strips = 0;
     let mut compressible = 0;
     for case in SOLVER_CASES {

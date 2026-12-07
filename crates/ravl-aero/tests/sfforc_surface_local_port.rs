@@ -148,7 +148,7 @@ fn from_avls_own_circulation_and_velocities_it_is_bit_for_bit() {
         let (file, m) = load(case);
         let s = avl_strip_forces(&d, &m, file.header.xyz_ref);
         let l = surfaces_local(&m, &s, &flow_of(&d));
-        compare(case, &l, &d, None);
+        compare(case, &l, &d, ravl_testdata::exact_match_tol());
         surfaces += l.len();
         images += m.surfaces.iter().filter(|s| s.reflected).count();
     }

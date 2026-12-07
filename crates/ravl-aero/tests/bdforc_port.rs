@@ -81,23 +81,32 @@ fn cases() -> Vec<(&'static str, SolverDump, ravl_io::avl::AvlFile, Mesh)> {
 }
 
 /// Each body's forces against FBODY and its segments against DCPB rows;
-/// `tol` of the peak, or bit for bit (CL, CD to 1e-15 of the force off
-/// Linux) when `None`.
+/// `tol` of each value, or an exact match when `None`: bit for bit, or
+/// [`ravl_testdata::OFF_GLIBC_PEAK_TOL`] of the peak force, moment or
+/// `DCPB` of the case where the body nodes are not AVL's to the last
+/// digit.
 fn compare(case: &str, ours: &[BodyForce], d: &SolverDump, m: &Mesh, tol: Option<f64>) -> usize {
     assert_eq!(ours.len(), d.body_forces.len(), "{case}: bodies");
+    let peak_of =
+        |values: &mut dyn Iterator<Item = f64>| values.fold(0.0f64, |a, x| a.max(x.abs()));
+    let peak_cf = peak_of(&mut d.body_forces.iter().flat_map(|r| r.cf));
+    let peak_cm = peak_of(&mut d.body_forces.iter().flat_map(|r| r.cm));
     for (b, (o, r)) in ours.iter().zip(&d.body_forces).enumerate() {
         let want = [
             r.cf[0], r.cf[1], r.cf[2], r.cm[0], r.cm[1], r.cm[2], r.cl, r.cd, r.cy,
         ];
         let got = values(o);
-        let size = r.cf[0].abs() + r.cf[2].abs();
         for (k, name) in NAMES.iter().enumerate() {
-            let ok = match tol {
-                Some(t) => (got[k] - want[k]).abs() <= t * want[k].abs(),
-                None if cfg!(target_os = "linux") || k < 6 || k == 8 => {
-                    got[k].to_bits() == want[k].to_bits()
-                }
-                None => (got[k] - want[k]).abs() <= 1e-15 * size,
+            // CL, CD and CY are the force turned by alpha.
+            let peak = if (3..6).contains(&k) {
+                peak_cm
+            } else {
+                peak_cf
+            };
+            let ok = match (tol, ravl_testdata::exact_match_tol()) {
+                (Some(t), _) => (got[k] - want[k]).abs() <= t * want[k].abs(),
+                (None, None) => got[k].to_bits() == want[k].to_bits(),
+                (None, Some(t)) => (got[k] - want[k]).abs() <= t * peak,
             };
             assert!(
                 ok,
@@ -129,9 +138,9 @@ fn compare(case: &str, ours: &[BodyForce], d: &SolverDump, m: &Mesh, tol: Option
     for ((b, l, v), (wb, wl, w)) in rows.iter().zip(&d.body_dcp) {
         assert_eq!((b, l), (wb, wl), "{case}");
         for (g, w) in [v.x, v.y, v.z].iter().zip(w) {
-            let ok = match tol {
-                Some(t) => (g - w).abs() <= t * peak,
-                None => g.to_bits() == w.to_bits(),
+            let ok = match (tol, ravl_testdata::exact_match_tol()) {
+                (Some(t), _) | (None, Some(t)) => (g - w).abs() <= t * peak,
+                (None, None) => g.to_bits() == w.to_bits(),
             };
             assert!(ok, "{case}: DCPB {b} {l}: {g:e} vs {w:e}");
         }

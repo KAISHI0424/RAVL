@@ -122,7 +122,7 @@ fn from_avls_own_body_axis_force_it_is_avls_rotation() {
             let size = r.cf[0].abs() + r.cf[2].abs();
             for (what, ours_of, avl_of) in PICKS {
                 let (g, w) = (ours_of(&s), avl_of(r));
-                let ok = if cfg!(target_os = "linux") {
+                let ok = if ravl_testdata::GLIBC_MATH {
                     g.to_bits() == w.to_bits()
                 } else {
                     (g - w).abs() <= 1e-15 * size
@@ -167,12 +167,7 @@ fn from_avls_own_circulation_the_chain_is_bit_for_bit_on_linux() {
             .iter()
             .map(|s| stability_force(s.cf, alpha))
             .collect();
-        let tol = if cfg!(target_os = "linux") {
-            None
-        } else {
-            Some(1e-15)
-        };
-        compare(case, &s, &d, tol);
+        compare(case, &s, &d, ravl_testdata::exact_match_tol());
         strips += s.len();
     }
     // vanilla, plane, b737, testdes.

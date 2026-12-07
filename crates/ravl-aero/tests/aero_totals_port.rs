@@ -324,7 +324,7 @@ fn viscous_drag_from_avls_circulation_is_bit_for_bit_on_linux() {
         let t = totals_from(&file, &m, &f, &flow_of(&d), alpha, &[], DUMP_CDREF);
         let want = d.total.unwrap().cdv;
         assert!(want > 0.0, "{case}");
-        if cfg!(target_os = "linux") {
+        if ravl_testdata::GLIBC_MATH {
             assert_eq!(t.cdv.to_bits(), want.to_bits(), "{case}: {:e}", t.cdv);
         } else {
             assert!((t.cdv - want).abs() <= 1e-10 * want, "{case}");

@@ -240,7 +240,8 @@ fn from_avls_own_strip_rows_the_surface_sums_are_bit_for_bit() {
                 .iter()
                 .map(|v| v.iter().map(surface_row).collect())
                 .collect();
-            surfaces += compare(&format!("{case} FSUR{name}"), &o, &a, None);
+            let tol = ravl_testdata::exact_match_tol();
+            surfaces += compare(&format!("{case} FSUR{name}"), &o, &a, tol);
         }
     }
     assert_eq!(surfaces, 5 * 10 + 5 * 9 + 5 * 8 + 11 * 11 + 11 + 7 * 11);

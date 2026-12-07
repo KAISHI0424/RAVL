@@ -141,7 +141,7 @@ fn from_avls_own_circulation_and_velocities_it_is_bit_for_bit() {
         let r = file.header.xyz_ref;
         let f = avl_vortex_forces(&d, &m, r);
         let s = strip_forces(&m, &f, r);
-        compare(case, &s, &d, None);
+        compare(case, &s, &d, ravl_testdata::exact_match_tol());
         strips += s.len();
     }
     // vanilla, plane, b737, testdes.

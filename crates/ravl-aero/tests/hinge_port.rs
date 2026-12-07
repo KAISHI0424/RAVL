@@ -158,13 +158,13 @@ fn from_avls_circulation_on_plane_it_is_bit_for_bit() {
     let mut n = 0;
     for (b, (ours, avl)) in blocks(&h).iter().zip(avl_blocks(&d)).enumerate() {
         assert_eq!(ours.len(), avl.len(), "{}", BLOCKS[b]);
+        let peak = avl.iter().fold(0.0f64, |a, y| a.max(y.abs()));
         for (i, (x, y)) in ours.iter().zip(&avl).enumerate() {
-            assert_eq!(
-                x.to_bits(),
-                y.to_bits(),
-                "{} {i}: {x:e} vs {y:e}",
-                BLOCKS[b]
-            );
+            let ok = match ravl_testdata::exact_match_tol() {
+                None => x.to_bits() == y.to_bits(),
+                Some(t) => (x - y).abs() <= t * peak,
+            };
+            assert!(ok, "{} {i}: {x:e} vs {y:e}", BLOCKS[b]);
             n += 1;
         }
     }

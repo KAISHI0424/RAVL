@@ -201,7 +201,7 @@ fn from_avls_circulation_and_velocities_it_is_bit_for_bit_on_linux() {
         let f = avl_vortex_forces(&d, &m, r);
         let (s, u, cdv) = with_viscous(&m, &f, &flow_of(&d), r, alpha);
         assert!(cdv.iter().all(|&c| c > 0.0), "{case}");
-        let tol = (!cfg!(target_os = "linux")).then_some(1e-10);
+        let tol = (!ravl_testdata::GLIBC_MATH).then_some(1e-10);
         n += compare(case, &d, &s, &u, alpha, tol);
     }
     assert_eq!(n, 2 * 10 * 7 * 10);

@@ -1045,12 +1045,23 @@ impl Session {
         self.held.map(|(_, r)| r)
     }
 
-    /// What the `M` menu's `X`, `Y` and `Z` commands (and the `O` menu's
+    /// What OPER's `RE` menu's `X`, `Y` and `Z` items (and the `O` menu's
     /// symmetry and core-size options) do to the setup (`LSRD = .FALSE.`):
-    /// the next case builds it again about its own reference point.
+    /// the next case builds it again about its own reference point. (The
+    /// `M` menu's `X`, `Y` and `Z` change only the run case: the setup is
+    /// kept, T777.)
     pub fn reset_body_setup(&mut self) {
         self.held = None;
         self.kept = KeptSetup::default();
+    }
+
+    /// The solver setup kept for the next case, if any. The next
+    /// [`Session::exec`] uses it when its Mach number, reference point and
+    /// bodies' setup point are the setup's, and builds (and keeps) a new
+    /// one otherwise; [`std::sync::Arc::ptr_eq`] tells which happened.
+    #[must_use]
+    pub fn kept_setup(&self) -> Option<std::sync::Arc<Prepared>> {
+        self.kept.0.clone()
     }
 
     /// OPER's `I` command: clear the operating state (alpha, beta, the body

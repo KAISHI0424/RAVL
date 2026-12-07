@@ -51,7 +51,7 @@ fn test_functions(src: &str) -> Vec<String> {
 }
 
 /// The test files whose every test the page must name.
-const TRIM_TESTS: [&str; 18] = [
+const TRIM_TESTS: [&str; 19] = [
     "crates/ravl-geom/tests/constraint_check.rs",
     "crates/ravl-aero/tests/trim_residuals.rs",
     "crates/ravl-aero/tests/newton_system.rs",
@@ -66,6 +66,7 @@ const TRIM_TESTS: [&str; 18] = [
     "crates/ravl-aero/tests/trim_targets.rs",
     "crates/ravl-aero/tests/trim_clear_state.rs",
     "crates/ravl-aero/tests/trim_reference_reset.rs",
+    "crates/ravl-aero/tests/trim_mach_change.rs",
     "crates/ravl-aero/tests/xx.rs",
     "crates/ravl-aero/tests/runsav_after_x.rs",
     "crates/ravl-aero/tests/trim_speed.rs",
@@ -117,7 +118,7 @@ fn the_trim_page_names_real_items_and_tests() {
             );
         }
     }
-    assert_eq!((items, tests, paths), (32, 58, 18));
+    assert_eq!((items, tests, paths), (33, 60, 19));
 }
 
 #[test]

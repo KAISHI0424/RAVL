@@ -31,7 +31,7 @@ pub use commands::{
 pub use geom::{
     GeomBody, GeomDump, GeomGain, GeomStrip, GeomSurface, GeomVortex, parse_geom, reference_geom,
 };
-pub use mrf::{Eigenvalue, MrfFile, parse_eig, parse_mrf};
+pub use mrf::{Eigenvalue, MrfFile, fortran_number, parse_eig, parse_mrf};
 pub use probes::{parse_probe, probe_rows, probe_text, probes_dir};
 pub use solver::{
     DerivRow, FarFieldRow, FlightState, ForceRow, SOLVER_CASES, SolverDump, SpanRow,

@@ -64,8 +64,44 @@ fn err<T>(line: usize, msg: impl Into<String>) -> Result<T, DataError> {
 }
 
 fn number(tok: &str, line: usize) -> Result<f64, DataError> {
-    tok.parse::<f64>()
-        .or_else(|_| err(line, format!("not a number: '{tok}'")))
+    fortran_number(tok).ok_or_else(|| DataError(format!("line {line}: not a number: '{tok}'")))
+}
+
+/// A number as AVL's MRF files write it: Rust's syntax, or a Fortran `ES`
+/// field with a three-digit exponent and no `E` (`1.5+300`).
+pub fn fortran_number(tok: &str) -> Option<f64> {
+    tok.parse::<f64>().ok().or_else(|| fortran_exponent(tok))
+}
+
+/// A Fortran `ES` field whose exponent has three digits drops the `E`
+/// (`1.5+300`, `-2.0-123`): read it with the `E` put back.
+fn fortran_exponent(tok: &str) -> Option<f64> {
+    let at = tok
+        .char_indices()
+        .skip(1)
+        .filter(|(_, c)| *c == '+' || *c == '-')
+        .map(|(k, _)| k)
+        .last()?;
+    let (mantissa, exponent) = tok.split_at(at);
+    if mantissa.ends_with(['E', 'e']) || exponent.len() != 4 {
+        return None;
+    }
+    format!("{mantissa}E{exponent}").parse().ok()
+}
+
+/// A line of AVL's `40(ES23.15)` values without a label: the first part
+/// of a row of more than 40 per-variable values, which Fortran's format
+/// reversion breaks before the label (every token has a decimal point and
+/// is at least 20 characters long).
+fn continuation(line: &str, lineno: usize) -> Option<Vec<f64>> {
+    let tokens: Vec<&str> = line.split_whitespace().collect();
+    if tokens.is_empty() || line.contains('|') {
+        return None;
+    }
+    if !tokens.iter().all(|t| t.contains('.') && t.len() >= 20) {
+        return None;
+    }
+    tokens.iter().map(|t| number(t, lineno).ok()).collect()
 }
 
 /// Parse an MRF file's contents.
@@ -85,6 +121,8 @@ pub fn parse_mrf(src: &str) -> Result<MrfFile, DataError> {
         ..MrfFile::default()
     };
     let mut i = 4;
+    // Values of a row broken over several lines, waiting for its label.
+    let mut pending: Vec<f64> = Vec::new();
     while i < lines.len() {
         let lineno = i + 1;
         let line = lines[i];
@@ -120,14 +158,21 @@ pub fn parse_mrf(src: &str) -> Result<MrfFile, DataError> {
             }
             continue;
         }
+        if let Some(values) = continuation(line, lineno) {
+            pending.extend(values);
+            continue;
+        }
         let Some((nums, label)) = line.split_once('|') else {
+            if !pending.is_empty() {
+                return err(lineno, "a row of values ended without its label");
+            }
             f.text.push(trimmed.to_string());
             continue;
         };
-        let values = nums
-            .split_whitespace()
-            .map(|t| number(t, lineno))
-            .collect::<Result<Vec<f64>, _>>()?;
+        let mut values = std::mem::take(&mut pending);
+        for t in nums.split_whitespace() {
+            values.push(number(t, lineno)?);
+        }
         let label = label.trim();
         if label.starts_with('#') {
             let [count] = values[..] else {
@@ -169,6 +214,9 @@ pub fn parse_mrf(src: &str) -> Result<MrfFile, DataError> {
                 format!("{} values but {} names", values.len(), names.len()),
             );
         }
+    }
+    if !pending.is_empty() {
+        return err(lines.len(), "the file ended inside a row of values");
     }
     Ok(f)
 }
@@ -223,6 +271,42 @@ mod tests {
         assert_eq!(f.control_names, ["flap", "aileron"]);
         assert_eq!(f.vector("CLd*"), Some(&[0.1, 0.2][..]));
         assert_eq!(f.text, ["Standard axis orientation"]);
+    }
+
+    #[test]
+    fn reads_three_digit_exponents_without_e() {
+        assert_eq!(number("1.500000000000000+300", 1).unwrap(), 1.5e300);
+        assert_eq!(number("-2.500000000000000-123", 1).unwrap(), -2.5e-123);
+        assert_eq!(number("2.0E+00", 1).unwrap(), 2.0);
+        assert!(number("1.5+30", 1).is_err());
+        assert!(number("abc", 1).is_err());
+        assert!(number("-", 1).is_err());
+    }
+
+    #[test]
+    fn joins_rows_broken_after_40_values() {
+        // ES23.15 of a one-digit value k.
+        let row = |k: u32| format!("  {}.000000000000000E+00", k % 9 + 1);
+        let first: String = (1..=40).map(row).collect();
+        let src = format!(
+            "{SMALL}{first}\n{}{}  | y force CY   : CYd*\n",
+            row(41),
+            row(42)
+        );
+        let f = parse_mrf(&src).unwrap();
+        let want: Vec<f64> = (1..=42).map(|k| f64::from(k % 9 + 1)).collect();
+        assert_eq!(f.vector("CYd*"), Some(&want[..]));
+        // A broken row without its label is an error, at the end of the
+        // file and before a text line.
+        let dangling = format!("{SMALL}{first}\n");
+        assert!(parse_mrf(&dangling).unwrap_err().0.contains("ended inside"));
+        let before_text = format!("{SMALL}{first}\nSome text\n");
+        assert!(
+            parse_mrf(&before_text)
+                .unwrap_err()
+                .0
+                .contains("without its label")
+        );
     }
 
     #[test]

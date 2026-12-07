@@ -58,7 +58,7 @@ fn check(src: Source) -> (usize, usize, usize) {
         axes: AxisOptions::default(),
     };
     let mut files = 0;
-    for which in Listing::ALL {
+    for which in Listing::ALL.into_iter().filter(|l| l.has_mrf()) {
         // Run case 1's FS file has noisy centres of pressure: left to
         // outstrp_text.rs. The sideslipped state has none.
         if which == Listing::Fs && !src.sideslip {
@@ -81,14 +81,14 @@ fn check(src: Source) -> (usize, usize, usize) {
             assert!(names.next().is_none(), "{name}: body names");
         }
         let what = format!("{name} {}", which.command());
-        compare_mrf(&what, &state.listing(which, true), &avl, MRF_TOL);
+        compare_mrf(&what, &state.mrf(which).unwrap(), &avl, MRF_TOL);
         files += 1;
     }
     // The hinge-moment table: AVL's layout byte for byte, its words
     // exactly and its numbers to HM_TOL of the sample's largest hinge
     // moment (an undeflected aileron's moments are rounding noise).
     let text = src.output(CommandFormat::Text, "hm");
-    let mine = state.listing(Listing::Hm, false);
+    let mine = state.text(Listing::Hm);
     assert_eq!(mine.lines().count(), text.lines().count(), "{name} hm");
     let numbers = |l: &str| -> Vec<f64> {
         l.split_whitespace()
@@ -149,10 +149,17 @@ fn every_sideslipped_mrf_listing_is_avls() {
 #[test]
 fn the_commands_are_the_reference_files_names() {
     let names: Vec<&str> = Listing::ALL.iter().map(|l| l.command()).collect();
+    let mrf: Vec<&str> = Listing::ALL
+        .iter()
+        .filter(|l| l.has_mrf())
+        .map(|l| l.command())
+        .collect();
+    assert_eq!(mrf.len(), 11);
+    assert!(!mrf.contains(&"fsb"));
     assert_eq!(
         names,
         [
-            "ft", "st", "sm", "sb", "fn", "fs", "fe", "fb", "hm", "cn", "vm"
+            "ft", "st", "sm", "sb", "fn", "fs", "fsb", "fe", "fb", "hm", "cn", "vm"
         ]
     );
     for name in &names {

@@ -233,7 +233,7 @@ fn check(src: Source) -> (usize, usize, usize, f64) {
         axes: AxisOptions::default(),
     };
     assert_eq!(
-        state.listing(Listing::Vm, false),
+        state.text(Listing::Vm),
         own_text,
         "{name}: the listing builder"
     );

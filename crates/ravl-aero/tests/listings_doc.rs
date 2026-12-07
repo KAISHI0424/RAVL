@@ -124,12 +124,11 @@ fn the_listings_page_names_real_writers_and_tests() {
             }
         }
     }
-    // Every listing RAVL builds has a row, and FSB (not yet ported) too.
+    // Every listing RAVL builds has a row.
     let mut want: Vec<String> = Listing::ALL
         .iter()
         .map(|l| l.command().to_string())
         .collect();
-    want.push("fsb".to_string());
     want.sort();
     commands.sort();
     assert_eq!(commands, want);

@@ -19,8 +19,8 @@ use common::{
     unsigned_zeros,
 };
 use ravl_aero::{
-    AxisOptions, BodyStripRow, BodyStripSurface, body_strip_blocks, references,
-    strip_forces_body_text,
+    AxisOptions, BodyStripRow, BodyStripSurface, Listing, NoMrfFile, SolvedState,
+    body_strip_blocks, references, strip_forces_body_text,
 };
 use ravl_testdata::{CommandFormat, SOLVER_CASES, workspace_root};
 
@@ -224,6 +224,26 @@ fn check(src: Source) -> (usize, usize, usize, f64) {
         }
     }
     let mine = strip_forces_body_text(refs, p.xyz_ref, axes, &own);
+    // T744: the listing builder gives the same text and refuses an MRF file.
+    let state = SolvedState {
+        case: &case,
+        mesh: &mesh,
+        point: &p,
+        solution: &sol,
+        run_case: 0,
+        axes,
+    };
+    assert_eq!(
+        state.text(Listing::Fsb),
+        mine,
+        "{name}: the listing builder"
+    );
+    let refused = state.mrf(Listing::Fsb).unwrap_err();
+    assert_eq!(refused, NoMrfFile(Listing::Fsb));
+    assert_eq!(
+        refused.to_string(),
+        "AVL writes no machine-readable file for FSB"
+    );
     let want: Vec<&str> = text.lines().collect();
     let got: Vec<&str> = mine.lines().collect();
     assert_eq!(got.len(), want.len(), "{name}");

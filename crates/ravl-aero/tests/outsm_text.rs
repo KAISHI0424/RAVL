@@ -282,11 +282,7 @@ fn check(name: &str) -> (usize, usize) {
         run_case: 0,
         axes: AxisOptions::default(),
     };
-    assert_eq!(
-        state.listing(Listing::Sm, false),
-        mine,
-        "{name}: the listing builder"
-    );
+    assert_eq!(state.text(Listing::Sm), mine, "{name}: the listing builder");
     let want: Vec<&str> = text.lines().collect();
     let got: Vec<&str> = mine.lines().collect();
     assert_eq!(got.len(), want.len(), "{name}");

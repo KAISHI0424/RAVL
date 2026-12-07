@@ -127,7 +127,7 @@ fn check(src: Source) -> (usize, usize, f64) {
         axes: AxisOptions::default(),
     };
     assert_eq!(
-        state.listing(Listing::Cn, false),
+        state.text(Listing::Cn),
         spanload_text(&mine),
         "{name}: the listing builder"
     );

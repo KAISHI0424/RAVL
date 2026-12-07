@@ -1,8 +1,8 @@
 //! Every listing of a solved state in one place (T723): the text and the
 //! machine-readable (MRF) file of AVL's `FT`, `ST`, `SM`, `SB`, `FN`, `FS`,
-//! `FE`, `FB`, `HM`, `CN` and `VM` commands, built from the case, its
-//! lattice, the operating point and its solution, so a caller does not
-//! repeat the setup of each writer.
+//! `FSB` (text only, T744), `FE`, `FB`, `HM`, `CN` and `VM` commands,
+//! built from the case, its lattice, the operating point and its solution,
+//! so a caller does not repeat the setup of each writer.
 
 use ravl_geom::mesh::Mesh;
 use ravl_io::case::{Case, RunFile};
@@ -28,6 +28,7 @@ use crate::outele::{element_blocks, element_forces_text};
 use crate::outhinge::{HingeRow, hinge_table};
 use crate::outsb::body_axis_derivatives_text;
 use crate::outst::{VariableColumn, body_moment_derivatives_text, stability_derivatives_text};
+use crate::outstrpb::{body_strip_blocks, strip_forces_body_text};
 use crate::outsurf::{
     spanload_rows, spanload_text, strip_force_blocks, strip_forces_text, surface_force_rows,
     surface_forces_text,
@@ -54,6 +55,8 @@ pub enum Listing {
     Fn,
     /// Strip forces (`FS`).
     Fs,
+    /// Strip forces in body axes (`FSB`): text only.
+    Fsb,
     /// Element forces (`FE`).
     Fe,
     /// Body forces (`FB`).
@@ -67,14 +70,15 @@ pub enum Listing {
 }
 
 impl Listing {
-    /// All eleven, in AVL's menu order.
-    pub const ALL: [Listing; 11] = [
+    /// All twelve, in AVL's menu order.
+    pub const ALL: [Listing; 12] = [
         Listing::Ft,
         Listing::St,
         Listing::Sm,
         Listing::Sb,
         Listing::Fn,
         Listing::Fs,
+        Listing::Fsb,
         Listing::Fe,
         Listing::Fb,
         Listing::Hm,
@@ -92,6 +96,7 @@ impl Listing {
             Listing::Sb => "sb",
             Listing::Fn => "fn",
             Listing::Fs => "fs",
+            Listing::Fsb => "fsb",
             Listing::Fe => "fe",
             Listing::Fb => "fb",
             Listing::Hm => "hm",
@@ -99,7 +104,29 @@ impl Listing {
             Listing::Vm => "vm",
         }
     }
+
+    /// Whether AVL writes the listing in MRF too (all but `FSB`).
+    #[must_use]
+    pub fn has_mrf(self) -> bool {
+        self != Listing::Fsb
+    }
 }
+
+/// An MRF file asked of a listing AVL writes only as text (`FSB`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoMrfFile(pub Listing);
+
+impl std::fmt::Display for NoMrfFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "AVL writes no machine-readable file for {}",
+            self.0.command().to_uppercase()
+        )
+    }
+}
+
+impl std::error::Error for NoMrfFile {}
 
 /// A solved state of a case and what its listings need.
 #[derive(Debug, Clone, Copy)]
@@ -193,10 +220,27 @@ impl SolvedState<'_> {
         }
     }
 
-    /// The listing as AVL's command writes it to a file (`mrf` false) or in
-    /// its machine-readable form (`mrf` true).
+    /// The listing as AVL's command writes it to a file.
     #[must_use]
-    pub fn listing(&self, which: Listing, mrf: bool) -> String {
+    pub fn text(&self, which: Listing) -> String {
+        self.build(which, false)
+    }
+
+    /// The listing's machine-readable (MRF) file, as AVL's command writes it
+    /// after `MRF`.
+    ///
+    /// # Errors
+    /// [`NoMrfFile`] for `FSB`, which AVL writes only as text.
+    pub fn mrf(&self, which: Listing) -> Result<String, NoMrfFile> {
+        if which.has_mrf() {
+            Ok(self.build(which, true))
+        } else {
+            Err(NoMrfFile(which))
+        }
+    }
+
+    /// The text (`mrf` false) or MRF file of a listing; `FSB` only as text.
+    fn build(&self, which: Listing, mrf: bool) -> String {
         let (p, sol, mesh, axes) = (self.point, self.solution, self.mesh, self.axes);
         let refs = self.refs();
         let dir = axes.dir();
@@ -326,6 +370,15 @@ impl SolvedState<'_> {
                 } else {
                     spanload_text(&rows)
                 }
+            }
+            Listing::Fsb => {
+                debug_assert!(!mrf, "FSB has no MRF file");
+                strip_forces_body_text(
+                    refs,
+                    p.xyz_ref,
+                    axes,
+                    &body_strip_blocks(mesh, sol, p.xyz_ref),
+                )
             }
             Listing::Vm => {
                 let cnc: Vec<f64> = sol.strips.iter().map(|s| s.cnc).collect();

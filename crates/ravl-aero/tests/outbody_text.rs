@@ -178,11 +178,7 @@ fn check(src: Source) -> (usize, usize) {
         run_case: 0,
         axes: AxisOptions::default(),
     };
-    assert_eq!(
-        state.listing(Listing::Fb, false),
-        mine,
-        "{name}: the listing builder"
-    );
+    assert_eq!(state.text(Listing::Fb), mine, "{name}: the listing builder");
     let want: Vec<&str> = text.lines().collect();
     let got: Vec<&str> = mine.lines().collect();
     assert_eq!(got.len(), want.len(), "{name}");

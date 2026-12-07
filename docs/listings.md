@@ -2,7 +2,7 @@
 
 AVL's OPER menu prints the loads and derivatives of a solved state as text listings, and writes the same numbers to machine-readable (MRF) files. This page lists which of those commands RAVL reproduces, the Rust function that writes each one, the command-line call that prints it, and the tests that check it against AVL's own output.
 
-Every listing of a solved state can be built in one place: `ravl_aero::listings::SolvedState::listing(which, mrf)` takes a `Listing` (`Ft`, `St`, `Sm`, `Sb`, `Fn`, `Fs`, `Fe`, `Fb`, `Hm`, `Cn`, `Vm`) and returns the text listing, or the MRF file when `mrf` is true (T723). The writers below are the functions it calls.
+Every listing of a solved state can be built in one place: `ravl_aero::listings::SolvedState` takes a `Listing` (`Ft`, `St`, `Sm`, `Sb`, `Fn`, `Fs`, `Fsb`, `Fe`, `Fb`, `Hm`, `Cn`, `Vm`): `text(which)` returns the text listing and `mrf(which)` the MRF file, or `NoMrfFile` for FSB (T723, T744). The writers below are the functions it calls.
 
 AVL's reference outputs are in `reference/outputs/<case>/text/<cmd>-1.txt` and `reference/outputs/<case>/mrf/<cmd>-1.txt` (run case 1 of the six solver samples, T360), and `<cmd>-s.txt` for the sideslipped state of vanilla and bd (T390). FSB has no MRF form: its numbers in full precision come from the FSB probe, `reference/outputs/<case>/probe/fsb-1.txt` (T714). The layout of each MRF file is in [mrf-format.md](mrf-format.md).
 

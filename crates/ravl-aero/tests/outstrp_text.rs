@@ -262,13 +262,9 @@ fn check(
         run_case: 0,
         axes: AxisOptions::default(),
     };
+    assert_eq!(state.text(Listing::Fs), mine, "{name}: the listing builder");
     assert_eq!(
-        state.listing(Listing::Fs, false),
-        mine,
-        "{name}: the listing builder"
-    );
-    assert_eq!(
-        state.listing(Listing::Fs, true),
+        state.mrf(Listing::Fs).unwrap(),
         own_mrf,
         "{name}: the listing builder's MRF file"
     );

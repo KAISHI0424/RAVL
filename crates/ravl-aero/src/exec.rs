@@ -377,7 +377,6 @@ impl Session {
     /// What the `M` menu's `X`, `Y` and `Z` commands (and the `O` menu's
     /// symmetry and core-size options) do to the setup (`LSRD = .FALSE.`):
     /// the next case builds it again about its own reference point.
-    // Ported from AVL 3.52 aoper.f: OPER (M menu X, Y, Z), OPTGET
     pub fn reset_body_setup(&mut self) {
         self.held = None;
     }

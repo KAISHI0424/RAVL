@@ -1,0 +1,614 @@
+//! Every surface and body of a `.avl` file as named closed solids for STL
+//! export (task T641), with their `YDUPLICATE` images, in AVL's order:
+//! the surfaces in file order, each followed by its image, then the bodies
+//! in file order, each followed by its image.
+//!
+//! A surface is lofted with [`crate::loft::wing_mesh`] (real airfoil
+//! thickness), a body meshed around its source line with
+//! [`crate::body_mesh::body_mesh`]. An image is its parent's mesh mirrored
+//! ([`crate::loft::IndexedMesh::mirrored_y`], [`crate::loft::mirror_triangles_y`]),
+//! named as AVL names it (`<name> (YDUP)`, cut at 40 bytes). A surface or
+//! body that can't be meshed (a flat section, a body without a shape) is
+//! listed in [`CaseSolids::skipped`] with the reason, its image with it.
+
+use std::path::Path;
+
+use ravl_io::avl::AvlFile;
+use ravl_io::stl::Triangle;
+
+use crate::body_mesh::body_mesh;
+use crate::input::body_layout;
+use crate::loft::{mirror_triangles_y, wing_mesh};
+use crate::strips::image_surface_name;
+
+/// What a solid is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SolidKind {
+    /// Surface `index` (0-based, in file order).
+    Surface { index: usize },
+    /// The `YDUPLICATE` image of surface `index`.
+    SurfaceImage { index: usize },
+    /// Body `index` (0-based, in file order).
+    Body { index: usize },
+    /// The `YDUPLICATE` image of body `index`.
+    BodyImage { index: usize },
+}
+
+/// One closed solid.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NamedSolid {
+    /// The name, as AVL names the surface or body (images included).
+    pub name: String,
+    /// Which surface or body it is.
+    pub kind: SolidKind,
+    /// Its closed, outward-facing triangles.
+    pub triangles: Vec<Triangle>,
+}
+
+/// A solid's size (task T646): the library side of `ravl stl --info`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SolidInfo {
+    /// Number of triangles.
+    pub triangles: usize,
+    /// Total area of the triangles.
+    pub area: f64,
+    /// Enclosed volume (divergence theorem), positive for a closed,
+    /// outward-facing solid.
+    pub volume: f64,
+    /// The smallest and largest x, y and z of the corners; `None` with no
+    /// triangles.
+    pub bounds: Option<[[f64; 3]; 2]>,
+}
+
+/// [`SolidInfo`] of a list of triangles. The volume is the sum over the
+/// triangles of `a . (b x c) / 6`, the area the sum of `|(b - a) x (c - a)| / 2`.
+pub fn solid_info(triangles: &[Triangle]) -> SolidInfo {
+    let sub = |p: [f64; 3], q: [f64; 3]| [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+    let cross = |p: [f64; 3], q: [f64; 3]| {
+        [
+            p[1] * q[2] - p[2] * q[1],
+            p[2] * q[0] - p[0] * q[2],
+            p[0] * q[1] - p[1] * q[0],
+        ]
+    };
+    let dot = |p: [f64; 3], q: [f64; 3]| p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+    let (mut area, mut volume) = (0.0, 0.0);
+    let mut bounds: Option<[[f64; 3]; 2]> = None;
+    for t in triangles {
+        let [a, b, c] = t.vertices;
+        volume += dot(a, cross(b, c));
+        let n = cross(sub(b, a), sub(c, a));
+        area += 0.5 * dot(n, n).sqrt();
+        for p in [a, b, c] {
+            let [lo, hi] = bounds.get_or_insert([p, p]);
+            for ((l, h), v) in lo.iter_mut().zip(hi.iter_mut()).zip(p) {
+                *l = l.min(v);
+                *h = h.max(v);
+            }
+        }
+    }
+    SolidInfo {
+        triangles: triangles.len(),
+        area,
+        volume: volume / 6.0,
+        bounds,
+    }
+}
+
+impl NamedSolid {
+    /// The solid's [`SolidInfo`].
+    pub fn info(&self) -> SolidInfo {
+        solid_info(&self.triangles)
+    }
+}
+
+/// A solid name as an STL and OpenFOAM patch name (task T642): ASCII
+/// letters, digits, `_`, `-` and `.` kept, every other character (blanks,
+/// brackets, non-ASCII) made `_`, runs of `_` joined and `_` trimmed at
+/// both ends; `solid` when nothing is left. `Wing (YDUP)` becomes
+/// `Wing_YDUP`.
+pub fn stl_name(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars() {
+        let c = if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.') {
+            c
+        } else {
+            '_'
+        };
+        if !(c == '_' && out.ends_with('_')) {
+            out.push(c);
+        }
+    }
+    let out = out.trim_matches('_');
+    if out.is_empty() {
+        "solid".to_string()
+    } else {
+        out.to_string()
+    }
+}
+
+/// [`stl_name`] of each name, made unique in order: a name already used
+/// gets `_2`, `_3`, ... (the first suffix not used yet).
+pub fn unique_stl_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut used = std::collections::HashSet::new();
+    names
+        .into_iter()
+        .map(|n| {
+            let base = stl_name(n);
+            let mut name = base.clone();
+            let mut k = 2;
+            while used.contains(&name) {
+                name = format!("{base}_{k}");
+                k += 1;
+            }
+            used.insert(name.clone());
+            name
+        })
+        .collect()
+}
+
+impl CaseSolids {
+    /// The solids as named STL solids ([`unique_stl_names`]), in order.
+    pub fn stl_solids(&self) -> Vec<ravl_io::stl::Solid> {
+        unique_stl_names(self.solids.iter().map(|s| s.name.as_str()))
+            .into_iter()
+            .zip(&self.solids)
+            .map(|(name, s)| ravl_io::stl::Solid::new(name, s.triangles.clone()))
+            .collect()
+    }
+
+    /// The whole case as one ASCII STL file, a named `solid` per surface,
+    /// body and image ([`ravl_io::stl::write_ascii`]; its numbers read back
+    /// bit for bit).
+    ///
+    /// # Errors
+    /// [`ravl_io::stl::StlError::NotFinite`] for a NaN or infinite corner.
+    pub fn ascii_stl(&self) -> Result<String, ravl_io::stl::StlError> {
+        ravl_io::stl::write_ascii(&self.stl_solids())
+    }
+}
+
+/// A surface solid and its image that touch on the `YDUPLICATE` plane
+/// (task T644): the surface's root section lies on y = Ydup, so its tip cap
+/// there and the image's coincide.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TouchingPair {
+    /// The surface (0-based, in file order).
+    pub surface: usize,
+    /// Index of the surface's solid in [`CaseSolids::solids`].
+    pub parent: usize,
+    /// Index of its image's solid.
+    pub image: usize,
+    /// The distinct corners both share on the plane.
+    pub shared: usize,
+    /// The parent's cap triangles on the plane (every corner on it).
+    pub cap_triangles: usize,
+}
+
+/// Corners of `t` that lie on the plane y = `y` (bit for bit), as bits.
+fn on_plane(t: &[Triangle], y: f64) -> std::collections::BTreeSet<[u64; 3]> {
+    t.iter()
+        .flat_map(|t| t.vertices)
+        .filter(|p| p[1] == y)
+        .map(|p| p.map(f64::to_bits))
+        .collect()
+}
+
+/// The surface solids of `c` (from `file`) that touch their image: those
+/// with a cap triangle on y = Ydup (all three corners on it) whose corners
+/// on the plane are, bit for bit, the image's corners on the plane. A
+/// corner at y = Ydup mirrors onto itself exactly (`-Ydup + 2 Ydup`).
+pub fn touching_pairs(c: &CaseSolids, file: &AvlFile) -> Vec<TouchingPair> {
+    let mut out = Vec::new();
+    for (parent, s) in c.solids.iter().enumerate() {
+        let SolidKind::Surface { index } = s.kind else {
+            continue;
+        };
+        let Some(yd) = file.surfaces[index].y_duplicate else {
+            continue;
+        };
+        let Some(image) = c
+            .solids
+            .iter()
+            .position(|t| t.kind == SolidKind::SurfaceImage { index })
+        else {
+            continue;
+        };
+        let cap_triangles = s
+            .triangles
+            .iter()
+            .filter(|t| t.vertices.iter().all(|p| p[1] == yd))
+            .count();
+        if cap_triangles == 0 {
+            continue;
+        }
+        let shared = on_plane(&s.triangles, yd);
+        if shared == on_plane(&c.solids[image].triangles, yd) {
+            out.push(TouchingPair {
+                surface: index,
+                parent,
+                image,
+                shared: shared.len(),
+                cap_triangles,
+            });
+        }
+    }
+    out
+}
+
+/// The touching pair `p` of `c` as one closed solid (task T645): the
+/// parent's and the image's triangles without their caps on the plane
+/// y = `y_dup`, so the root ring is shared and no internal wall is left
+/// (which OpenFOAM's `snappyHexMesh` could not mesh). Named and kinded as
+/// the parent.
+pub fn merge_pair(c: &CaseSolids, p: &TouchingPair, y_dup: f64) -> NamedSolid {
+    let off_cap = |t: &&Triangle| !t.vertices.iter().all(|q| q[1] == y_dup);
+    let (s, im) = (&c.solids[p.parent], &c.solids[p.image]);
+    NamedSolid {
+        name: s.name.clone(),
+        kind: s.kind,
+        triangles: s
+            .triangles
+            .iter()
+            .filter(off_cap)
+            .chain(im.triangles.iter().filter(off_cap))
+            .copied()
+            .collect(),
+    }
+}
+
+impl CaseSolids {
+    /// The case with every touching pair ([`touching_pairs`]) merged into
+    /// one solid ([`merge_pair`]) at the parent's place; the image's solid
+    /// is dropped. Other solids and `skipped` are kept as they are.
+    pub fn with_touching_pairs_merged(&self, file: &AvlFile) -> CaseSolids {
+        let pairs = touching_pairs(self, file);
+        let mut solids = Vec::with_capacity(self.solids.len());
+        for (k, s) in self.solids.iter().enumerate() {
+            if let Some(p) = pairs.iter().find(|p| p.parent == k) {
+                let yd = file.surfaces[p.surface].y_duplicate.unwrap_or(0.0);
+                solids.push(merge_pair(self, p, yd));
+            } else if !pairs.iter().any(|p| p.image == k) {
+                solids.push(s.clone());
+            }
+        }
+        CaseSolids {
+            solids,
+            skipped: self.skipped.clone(),
+        }
+    }
+}
+
+/// A surface or body (with its image, if it has one) that could not be
+/// meshed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Skipped {
+    /// The surface or body, as in [`NamedSolid::kind`] (never an image).
+    pub kind: SolidKind,
+    /// Its name.
+    pub name: String,
+    /// Why.
+    pub reason: String,
+}
+
+/// The solids of a file and what was skipped.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CaseSolids {
+    /// The solids, in AVL's order.
+    pub solids: Vec<NamedSolid>,
+    /// The surfaces and bodies that could not be meshed, in the same order.
+    pub skipped: Vec<Skipped>,
+}
+
+/// Why the bodies of a file could not be laid out at all.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LayoutFailed(pub String);
+
+impl std::fmt::Display for LayoutFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the bodies could not be laid out: {}", self.0)
+    }
+}
+
+impl std::error::Error for LayoutFailed {}
+
+/// Every surface and body of `file` (read from folder `dir`, which its
+/// `AFILE` and `BFILE` names are relative to) as named solids, with
+/// `body_points` points around each body ring. `latin1` says whether the
+/// file was read as Latin-1 ([`ravl_io::text::decode`]), which decides
+/// where AVL cuts a long image name.
+///
+/// # Errors
+/// [`LayoutFailed`] when the bodies can't be laid out as AVL lays them
+/// out ([`crate::input::body_layout`]).
+pub fn case_solids(
+    file: &AvlFile,
+    dir: &Path,
+    latin1: bool,
+    body_points: usize,
+) -> Result<CaseSolids, LayoutFailed> {
+    let mut out = CaseSolids::default();
+    for (index, s) in file.surfaces.iter().enumerate() {
+        match wing_mesh(s, dir) {
+            Ok(m) => {
+                out.solids.push(NamedSolid {
+                    name: s.name.clone(),
+                    kind: SolidKind::Surface { index },
+                    triangles: m.stl_triangles(),
+                });
+                if let Some(yd) = s.y_duplicate {
+                    out.solids.push(NamedSolid {
+                        name: image_surface_name(&s.name, latin1),
+                        kind: SolidKind::SurfaceImage { index },
+                        triangles: m.mirrored_y(yd).stl_triangles(),
+                    });
+                }
+            }
+            Err(e) => out.skipped.push(Skipped {
+                kind: SolidKind::Surface { index },
+                name: s.name.clone(),
+                reason: e.to_string(),
+            }),
+        }
+    }
+    let shapes = ravl_io::avl::read_body_shapes(file, dir);
+    let layout = body_layout(file, &shapes).map_err(|e| LayoutFailed(e.to_string()))?;
+    // AVL's order: each body, then its image.
+    let mut at = 0;
+    for (index, b) in file.bodies.iter().enumerate() {
+        let laid = &layout.bodies[at];
+        let image = b.y_duplicate.map(|yd| (yd, &layout.bodies[at + 1]));
+        at += 1 + usize::from(image.is_some());
+        let nodes = &layout.nodes[laid.first_node..laid.first_node + laid.n_nodes];
+        match body_mesh(nodes, body_points) {
+            Ok(t) => {
+                if let Some((yd, img)) = image {
+                    let mirrored = mirror_triangles_y(&t, yd);
+                    out.solids.push(NamedSolid {
+                        name: laid.name.clone(),
+                        kind: SolidKind::Body { index },
+                        triangles: t,
+                    });
+                    out.solids.push(NamedSolid {
+                        name: img.name.clone(),
+                        kind: SolidKind::BodyImage { index },
+                        triangles: mirrored,
+                    });
+                } else {
+                    out.solids.push(NamedSolid {
+                        name: laid.name.clone(),
+                        kind: SolidKind::Body { index },
+                        triangles: t,
+                    });
+                }
+            }
+            Err(e) => out.skipped.push(Skipped {
+                kind: SolidKind::Body { index },
+                name: laid.name.clone(),
+                reason: e.to_string(),
+            }),
+        }
+    }
+    Ok(out)
+}
+
+/// Why a case's solids could not be scaled (task T647).
+#[derive(Debug, Clone, PartialEq)]
+pub enum ScaleError {
+    /// The factor is zero, negative, infinite or NaN.
+    BadFactor(f64),
+    /// The `.mass` file could not be read: its path and the system's message.
+    MassUnreadable {
+        /// The path as given.
+        path: String,
+        /// The system's message.
+        message: String,
+    },
+    /// The `.mass` file has no `Lunit` line, or its `Lunit` line names no unit.
+    NoUnit {
+        /// The path as given.
+        path: String,
+    },
+    /// The `Lunit` unit is not one of m, cm, mm, ft, in.
+    UnknownUnit {
+        /// The path as given.
+        path: String,
+        /// The unit as written.
+        unit: String,
+    },
+}
+
+impl std::fmt::Display for ScaleError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::BadFactor(k) => {
+                write!(f, "the scale factor must be a positive number, not {k}")
+            }
+            Self::MassUnreadable { path, message } => {
+                write!(f, "cannot read the mass file {path}: {message}")
+            }
+            Self::NoUnit { path } => write!(
+                f,
+                "{path}: Lunit names no length unit (write it like `Lunit = 0.0254 m`)"
+            ),
+            Self::UnknownUnit { path, unit } => write!(
+                f,
+                "{path}: unknown Lunit unit \"{unit}\" (known units: m, cm, mm, ft, in)"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ScaleError {}
+
+/// Metres in one `unit`: m, cm, mm, ft (0.3048 m) or in (0.0254 m), as
+/// written (case matters: `M` is not metres). `None` for any other name.
+pub fn metres_per_unit(unit: &str) -> Option<f64> {
+    match unit {
+        "m" => Some(1.0),
+        "cm" => Some(0.01),
+        "mm" => Some(0.001),
+        "ft" => Some(0.3048),
+        "in" => Some(0.0254),
+        _ => None,
+    }
+}
+
+/// Metres in one `.avl` length unit, from a `.mass` file's `Lunit`
+/// (`Lunit = 0.0254 m` gives 0.0254; `Lunit = 2 ft` gives 2 x 0.3048).
+/// `path` only names the file in the errors.
+///
+/// # Errors
+/// [`ScaleError::NoUnit`] when the file sets no `Lunit` unit,
+/// [`ScaleError::UnknownUnit`] for a unit [`metres_per_unit`] doesn't know,
+/// and [`ScaleError::BadFactor`] when the result is not a positive number.
+pub fn lunit_metres(mass: &ravl_io::mass::MassFile, path: &str) -> Result<f64, ScaleError> {
+    let unit = mass.length_unit.unit.as_str();
+    // Without a Lunit line the unit is the placeholder "Lunit".
+    if unit.is_empty() || unit == "Lunit" {
+        return Err(ScaleError::NoUnit {
+            path: path.to_string(),
+        });
+    }
+    let per = metres_per_unit(unit).ok_or_else(|| ScaleError::UnknownUnit {
+        path: path.to_string(),
+        unit: unit.to_string(),
+    })?;
+    check_factor(mass.length_unit.value * per)
+}
+
+/// [`lunit_metres`] of the `.mass` file at `path`.
+///
+/// # Errors
+/// [`ScaleError::MassUnreadable`] when the file can't be read, else as
+/// [`lunit_metres`].
+pub fn mass_file_metres(path: &Path) -> Result<f64, ScaleError> {
+    let shown = path.display().to_string();
+    let mass = ravl_io::mass::read_mass_file(path).map_err(|e| ScaleError::MassUnreadable {
+        path: shown.clone(),
+        message: e.to_string(),
+    })?;
+    lunit_metres(&mass, &shown)
+}
+
+fn check_factor(k: f64) -> Result<f64, ScaleError> {
+    if k.is_finite() && k > 0.0 {
+        Ok(k)
+    } else {
+        Err(ScaleError::BadFactor(k))
+    }
+}
+
+impl CaseSolids {
+    /// Every solid with each coordinate multiplied by `k` (the skipped list
+    /// unchanged). Names, order and triangle winding are kept.
+    ///
+    /// # Errors
+    /// [`ScaleError::BadFactor`] unless `k` is a positive finite number.
+    pub fn scaled(&self, k: f64) -> Result<CaseSolids, ScaleError> {
+        let k = check_factor(k)?;
+        let solids = self
+            .solids
+            .iter()
+            .map(|s| NamedSolid {
+                name: s.name.clone(),
+                kind: s.kind,
+                triangles: s
+                    .triangles
+                    .iter()
+                    .map(|t| Triangle {
+                        vertices: t.vertices.map(|p| p.map(|x| x * k)),
+                    })
+                    .collect(),
+            })
+            .collect();
+        Ok(CaseSolids {
+            solids,
+            skipped: self.skipped.clone(),
+        })
+    }
+}
+
+/// Room for the solid list in a binary STL header: 80 bytes less
+/// [`ravl_io::stl::BINARY_HEADER_PREFIX`].
+pub const BINARY_NAME_ROOM: usize = 80 - ravl_io::stl::BINARY_HEADER_PREFIX.len();
+
+/// The name a whole-case binary STL carries in its header (task T648):
+/// the STL names joined by `,`, as many whole names as fit in
+/// [`BINARY_NAME_ROOM`] bytes. When some don't fit, the list ends with
+/// `+K`, the number of names left out (`Wing,Wing_YDUP,+3`); with no room
+/// for even one name it is `+K` alone. `none` for an empty list.
+pub fn binary_header_name(names: &[String]) -> String {
+    if names.is_empty() {
+        return "none".to_string();
+    }
+    let all = names.join(",");
+    if all.len() <= BINARY_NAME_ROOM {
+        return all;
+    }
+    // The most whole names that fit with the ",+K" tail.
+    let mut best = format!("+{}", names.len());
+    let mut text = String::new();
+    for (i, n) in names.iter().enumerate() {
+        if !text.is_empty() {
+            text.push(',');
+        }
+        text.push_str(n);
+        let candidate = format!("{text},+{}", names.len() - i - 1);
+        if candidate.len() > BINARY_NAME_ROOM {
+            break;
+        }
+        best = candidate;
+    }
+    best
+}
+
+impl CaseSolids {
+    /// The whole case as one binary STL solid (the format holds one), every
+    /// solid's triangles in order, with [`binary_header_name`] of the
+    /// solids' STL names ([`CaseSolids::stl_solids`]) in the header.
+    /// Coordinates are stored as `f32`: see [`CaseSolids::f32_rounded`] and
+    /// [`CaseSolids::f32_collapsed`].
+    ///
+    /// # Errors
+    /// [`ravl_io::stl::StlError::NotFinite`] for a corner that is not a
+    /// finite `f32`.
+    pub fn binary_stl(&self) -> Result<Vec<u8>, ravl_io::stl::StlError> {
+        let solids = self.stl_solids();
+        let names: Vec<String> = solids.iter().map(|s| s.name.clone()).collect();
+        let triangles = solids.into_iter().flat_map(|s| s.triangles).collect();
+        ravl_io::stl::write_binary(&ravl_io::stl::Solid::new(
+            binary_header_name(&names),
+            triangles,
+        ))
+    }
+
+    /// The solids with every coordinate rounded to `f32` (as a binary STL
+    /// stores it) and back.
+    pub fn f32_rounded(&self) -> CaseSolids {
+        let mut out = self.clone();
+        for s in &mut out.solids {
+            for t in &mut s.triangles {
+                t.vertices = t.vertices.map(|p| p.map(|x| f64::from(x as f32)));
+            }
+        }
+        out
+    }
+
+    /// The triangles (solid index, triangle index) that `f32` rounding
+    /// collapses: two corners round to the same point, or all three to one
+    /// line (a zero normal). An STL mesher sees a hole or a sliver there.
+    pub fn f32_collapsed(&self) -> Vec<(usize, usize)> {
+        let rounded = self.f32_rounded();
+        let mut out = Vec::new();
+        for (i, s) in rounded.solids.iter().enumerate() {
+            for (j, t) in s.triangles.iter().enumerate() {
+                let [a, b, c] = t.vertices;
+                if a == b || b == c || a == c || t.normal() == [0.0; 3] {
+                    out.push((i, j));
+                }
+            }
+        }
+        out
+    }
+}

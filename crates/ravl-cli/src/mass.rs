@@ -15,6 +15,84 @@ pub fn avl_for(mass: &Path, avl: Option<&Path>) -> Option<PathBuf> {
     beside.is_file().then_some(beside)
 }
 
+/// A number for JSON: `null` when it is not finite (JSON has no NaN).
+fn number(v: f64) -> serde_json::Value {
+    serde_json::Number::from_f64(v).map_or(serde_json::Value::Null, serde_json::Value::Number)
+}
+
+/// A unit quantity as `ravl mass --json` lists it: the value, the name as
+/// text and the name's bytes in the file (Latin-1 bytes for a file read as
+/// Latin-1).
+fn json_quantity(q: &ravl_io::mass::Quantity, latin1: bool) -> serde_json::Value {
+    let bytes = match ravl_io::text::latin1_bytes(&q.unit).filter(|_| latin1) {
+        Some(b) => b,
+        None => q.unit.as_bytes().to_vec(),
+    };
+    serde_json::json!({"name": q.unit, "name_bytes": bytes, "value": number(q.value)})
+}
+
+/// What `ravl mass --json` prints for a file that loads: one JSON object on
+/// one line, keys in alphabetical order (schema in `docs/cli-json.md`).
+/// `avl` is the `.avl` file that gave the reference point, if any.
+pub fn json_report(
+    name: &str,
+    file: &ravl_io::mass::MassFile,
+    avl: Option<&str>,
+    xyz_ref: [f64; 3],
+) -> String {
+    use serde_json::json;
+    let q = |q: &ravl_io::mass::Quantity| json_quantity(q, file.latin1);
+    let (mass, cg, inertia) = match file.properties() {
+        Some(p) => (p.mass, p.cg.map(number).to_vec(), p.inertia.map(number)),
+        // Masses adding up to zero: AVL's CG and inertia are 0/0.
+        None => (
+            file.items.iter().fold(0.0, |s, i| s + i.mass) * file.mass_unit.value,
+            vec![serde_json::Value::Null; 3],
+            std::array::from_fn(|_| serde_json::Value::Null),
+        ),
+    };
+    let [ixx, iyy, izz, ixy, ixz, iyz] = inertia;
+    let d = file.derived_units();
+    let v = json!({
+        "avl": avl,
+        "cg": cg,
+        "derived_units": {
+            "acceleration": q(&d.acceleration),
+            "area": q(&d.area),
+            "density": q(&d.density),
+            "force": q(&d.force),
+            "inertia": q(&d.inertia),
+            "velocity": q(&d.velocity),
+        },
+        "file": name,
+        "inertia": {"ixx": ixx, "iyy": iyy, "izz": izz, "ixy": ixy, "ixz": ixz, "iyz": iyz},
+        "latin1": file.latin1,
+        "mass": number(mass),
+        "reference_point": xyz_ref.map(number).to_vec(),
+        "status": "loaded",
+        "units": {
+            "density": q(&file.density),
+            "gravity": q(&file.gravity),
+            "length": q(&file.length_unit),
+            "mass": q(&file.mass_unit),
+            "time": q(&file.time_unit),
+        },
+        "warnings": file
+            .warnings
+            .iter()
+            .map(|w| json!({"line": w.line, "message": w.message}))
+            .collect::<Vec<_>>(),
+    });
+    format!("{v}\n")
+}
+
+/// What `ravl mass --json` prints when the mass file or the `.avl` file
+/// can't be used (exit code 1).
+pub fn json_error(name: &str, message: &str) -> String {
+    let v = serde_json::json!({"error": {"message": message}, "file": name, "status": "error"});
+    format!("{v}\n")
+}
+
 /// The reference point of the `.avl` file at `path`, loaded as AVL loads it.
 fn reference_point(path: &Path) -> Result<[f64; 3], String> {
     let name = path.display();
@@ -32,28 +110,44 @@ fn reference_point(path: &Path) -> Result<[f64; 3], String> {
 /// Without an `.avl` file the reference point is the origin, with a note on
 /// stderr. A mass or `.avl` file that can't be read, or an `.avl` file AVL
 /// would refuse, is an error (exit code 1).
-pub fn run(path: &Path, avl: Option<&Path>) -> ExitCode {
+///
+/// With `json`, everything goes to standard output as one JSON object
+/// ([`json_report`], [`json_error`]), and nothing to standard error.
+pub fn run(path: &Path, avl: Option<&Path>, json: bool) -> ExitCode {
     let name = path.display().to_string();
+    let fail = |msg: String| {
+        if json {
+            print!("{}", json_error(&name, &msg));
+        } else {
+            eprintln!("ravl mass: {msg}");
+        }
+        ExitCode::FAILURE
+    };
     let file = match ravl_io::mass::read_mass_file(path) {
         Ok(f) => f,
-        Err(e) => {
-            eprintln!("ravl mass: can't read {name}: {e}");
-            return ExitCode::FAILURE;
-        }
+        Err(e) => return fail(format!("can't read {name}: {e}")),
     };
-    let xyz_ref = match avl_for(path, avl) {
-        Some(a) => match reference_point(&a) {
+    let avl_path = avl_for(path, avl);
+    let xyz_ref = match &avl_path {
+        Some(a) => match reference_point(a) {
             Ok(r) => r,
-            Err(msg) => {
-                eprintln!("ravl mass: {msg}");
-                return ExitCode::FAILURE;
-            }
+            Err(msg) => return fail(msg),
         },
         None => {
-            eprintln!("{name}: note: no .avl file, so the reference point is 0 0 0");
+            if !json {
+                eprintln!("{name}: note: no .avl file, so the reference point is 0 0 0");
+            }
             [0.0; 3]
         }
     };
+    if json {
+        let avl_name = avl_path.map(|a| a.display().to_string());
+        print!(
+            "{}",
+            json_report(&name, &file, avl_name.as_deref(), xyz_ref)
+        );
+        return ExitCode::SUCCESS;
+    }
     for w in &file.warnings {
         eprintln!("{name}:{}: warning: {}", w.line, w.message);
     }

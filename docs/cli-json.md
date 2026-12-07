@@ -7,6 +7,11 @@ standard error, and the exit code is the same as without `--json`.
 
 ## `ravl check --json <file.avl>` (T193)
 
+The JSON output covers the `.avl` file only. The text output also reads
+the run-case file beside it (`<name>.run`, as AVL's start-up does; T628)
+and ends with its warnings and a line such as `vanilla.run: 5 run cases,
+0 warnings`; `ravl runcases --json` gives that file as JSON.
+
 The file loads (exit code 0):
 
 ```json

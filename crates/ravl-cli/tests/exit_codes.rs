@@ -50,6 +50,16 @@ fn every_row_gives_its_code() {
     std::fs::write(dir.join("refused.avl"), "Title\n").unwrap();
     std::fs::copy(dir.join("vanilla.avl"), dir.join("kept.avl")).unwrap();
     std::fs::write(dir.join("kept.avl.bak"), "").unwrap();
+    // T628: a run-case file with a blank value, which stops AVL.
+    std::fs::copy(dir.join("vanilla.avl"), dir.join("stops.avl")).unwrap();
+    let run = std::fs::read(dir.join("vanilla.run")).unwrap();
+    let mut lines: Vec<&[u8]> = run.split_inclusive(|&b| b == b'\n').collect();
+    let at = lines
+        .iter()
+        .position(|l| l.starts_with(b" beta      ="))
+        .unwrap();
+    lines[at] = b" beta      =\n";
+    std::fs::write(dir.join("stops.run"), lines.concat()).unwrap();
 
     let rows = rows(&page);
     let mut seen: BTreeMap<String, BTreeSet<i32>> = BTreeMap::new();
@@ -78,7 +88,7 @@ fn every_row_gives_its_code() {
             seen.entry(sub.to_string()).or_default().insert(*code);
         }
     }
-    assert_eq!(rows.len(), 42);
+    assert_eq!(rows.len(), 44);
     for sub in ["check", "mass", "fmt", "runcases", "stl"] {
         assert_eq!(
             seen[sub],

@@ -16,9 +16,11 @@ and exits with 2.
 
 Each row below is run by a test (`crates/ravl-cli/tests/exit_codes.rs`),
 in order, in a copy of AVL's sample folder (`reference/avl-3.52/runs`) with
-three extra files: `refused.avl`, whose only line is a title, so AVL
-refuses it; `kept.avl`, a copy of `vanilla.avl`; and `kept.avl.bak`, so
-`ravl fmt --write` can't keep its backup.
+five extra files: `refused.avl`, whose only line is a title, so AVL
+refuses it; `kept.avl`, a copy of `vanilla.avl`; `kept.avl.bak`, so
+`ravl fmt --write` can't keep its backup; and `stops.avl`, a copy of
+`vanilla.avl` whose run-case file `stops.run` has a blank value, on which
+AVL's start-up stops.
 
 | Command line | What happens | Code |
 |--------------|--------------|------|
@@ -32,6 +34,8 @@ refuses it; `kept.avl`, a copy of `vanilla.avl`; and `kept.avl.bak`, so
 | `ravl check missing.avl` | The file can't be read | 1 |
 | `ravl check refused.avl` | AVL refuses the file | 1 |
 | `ravl check --json refused.avl` | AVL refuses the file (the JSON says so) | 1 |
+| `ravl check stops.avl` | Loads, but AVL stops on the blank value in `stops.run` | 1 |
+| `ravl check --json stops.avl` | Loads; the JSON output doesn't read the `.run` file | 0 |
 | `ravl check` | No file given | 2 |
 | `ravl check --frobnicate vanilla.avl` | Unknown option | 2 |
 | `ravl mass bd.mass` | Prints the mass summary | 0 |

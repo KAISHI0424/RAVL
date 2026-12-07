@@ -10,4 +10,5 @@ exit 0
     4 Control variables
     1 Design parameters
 supra.avl: loaded, 7 surfaces and 1 body (images included), 0 warnings
+supra.run: 5 run cases, 0 warnings
 --- stderr

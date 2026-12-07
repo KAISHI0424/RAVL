@@ -324,6 +324,15 @@ pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -
                     return ExitCode::FAILURE;
                 }
             }
+            // The .run file AVL's start-up reads beside the .avl file
+            // (task T628).
+            let run_crashed = if crate::input::is_stdin(path) {
+                false
+            } else {
+                let (text, crashed) = run_file_text(path, &file);
+                print!("{text}");
+                crashed
+            };
             if limits && let Some(uses) = ravl_geom::input::limit_uses(&file, dir) {
                 print!("{}", ravl_geom::input::limits_text(&name, &uses));
             }
@@ -339,7 +348,11 @@ pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -
                     return ExitCode::FAILURE;
                 }
             }
-            ExitCode::SUCCESS
+            if run_crashed {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
         }
         Err(e) => {
             use std::io::Write;
@@ -347,6 +360,57 @@ pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -
                 .lock()
                 .write_all(&error_text(&name, &bytes, latin1, &e));
             ExitCode::FAILURE
+        }
+    }
+}
+
+/// What `ravl check` prints after the report about the run-case file AVL's
+/// start-up reads beside `path` (`<name>.run`, task T628), and whether AVL
+/// would stop on it: nothing when there is no such file; else its
+/// warnings (`<run>:<line>: warning: ...`) and one summary line, the run
+/// cases read (`<run>: 2 run cases, 1 warning`), or the error that makes
+/// AVL use its default run cases or stop. Text output only.
+pub fn run_file_text(path: &Path, file: &AvlFile) -> (String, bool) {
+    let run = ravl_io::case::companion_path(path, "run");
+    let Ok(bytes) = std::fs::read(&run) else {
+        return (String::new(), false);
+    };
+    let name = run.display().to_string();
+    let controls = file.control_name_bytes();
+    let mut tables = ravl_io::run::read::RunTables::zeroed(controls.len());
+    let report = ravl_io::run::read::read_run_bytes(
+        &bytes,
+        &ravl_io::run::names::RunNames::new(&controls),
+        &mut tables,
+    );
+    let mut text = String::new();
+    for w in &report.warnings {
+        text.push_str(&format!("{name}:{}: warning: {}\n", w.line, w.message()));
+    }
+    let plural =
+        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let warnings = plural(report.warnings.len(), "warning", "warnings");
+    match &report.error {
+        None => {
+            text.push_str(&format!(
+                "{name}: {}, {warnings}\n",
+                plural(tables.nrun, "run case", "run cases")
+            ));
+            (text, false)
+        }
+        Some(ravl_io::run::read::RunGetError::ReadError { line, text: l }) => {
+            text.push_str(&format!(
+                "{name}:{line}: error: not a number: {l}; AVL 3.52 reads no run cases from the \
+                 file and uses its default ones\n"
+            ));
+            (text, false)
+        }
+        Some(ravl_io::run::read::RunGetError::AvlCrash { line }) => {
+            text.push_str(&format!(
+                "{name}:{line}: error: a blank value or run-case index; AVL 3.52 stops with \
+                 \"Fortran runtime error: End of file\"\n"
+            ));
+            (text, true)
         }
     }
 }

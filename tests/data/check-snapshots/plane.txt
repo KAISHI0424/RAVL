@@ -10,4 +10,5 @@ exit 0
     3 Control variables
     0 Design parameters
 plane.avl: loaded, 5 surfaces and 0 bodies (images included), 0 warnings
+plane.run: 1 run case, 0 warnings
 --- stderr

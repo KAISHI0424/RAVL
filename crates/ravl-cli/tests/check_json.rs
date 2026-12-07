@@ -29,6 +29,15 @@ fn shown(b: &[u8]) -> String {
     ravl_io::text::decode(b).text.into_owned()
 }
 
+fn without_run_lines(name: &str, txt: &str) -> String {
+    let run = format!("{}.run: ", name.strip_suffix(".avl").unwrap_or(name));
+    let run_line = format!("{}.run:", name.strip_suffix(".avl").unwrap_or(name));
+    txt.lines()
+        .filter(|l| !l.starts_with(&run) && !l.starts_with(&run_line))
+        .map(|l| format!("{l}\n"))
+        .collect()
+}
+
 fn avl_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir).unwrap() {
         let p = e.unwrap().path();
@@ -72,7 +81,8 @@ fn compare(dir: &Path, name: &str) -> bool {
                 ],
                 "{name}"
             );
-            let txt = shown(&plain.stdout);
+            // T628: the .run file's lines come after the .avl report.
+            let txt = without_run_lines(name, &shown(&plain.stdout));
             let warn_prefix = format!("{name}:");
             let want: Vec<(u64, String)> = txt
                 .lines()

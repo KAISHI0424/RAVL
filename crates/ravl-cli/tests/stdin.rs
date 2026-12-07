@@ -29,8 +29,14 @@ fn text(b: &[u8]) -> String {
 }
 
 /// `out`'s text with the file name `name` written as `-`, as the stdin run
-/// names it.
+/// names it. The file-path run's `.run` lines (T628) are dropped: stdin has
+/// no file name to pair a `.run` file with.
 fn as_stdin(s: &str, name: &str) -> String {
+    let run = format!("{}.run:", name.strip_suffix(".avl").unwrap_or(name));
+    let s: String = s
+        .split_inclusive('\n')
+        .filter(|l| !l.starts_with(&run))
+        .collect();
     s.replace(&format!("{name}:"), "-:")
         .replace(&format!("\"file\":\"{name}\""), "\"file\":\"-\"")
 }

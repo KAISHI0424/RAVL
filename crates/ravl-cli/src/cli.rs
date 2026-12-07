@@ -116,6 +116,12 @@ pub enum Command {
         /// the edges) [default: each airfoil's own points]
         #[arg(long, value_name = "N", value_parser = at_least::<2>)]
         chord_points: Option<usize>,
+        /// Close every blunt trailing edge whose gap is at most FRACTION of
+        /// the chord (both edge points move to their midpoint), so the thin
+        /// edge strip of sliver triangles goes away [default: keep every
+        /// edge as the airfoil gives it]
+        #[arg(long, value_name = "FRACTION", value_parser = fraction)]
+        sharp_te: Option<f64>,
         /// Points around each body ring
         #[arg(long, value_name = "N", default_value_t = 24, value_parser = at_least::<3>)]
         body_points: usize,
@@ -139,6 +145,14 @@ pub enum Scale {
     Factor(f64),
     /// Convert to metres with the `.mass` file's `Lunit`.
     Metres,
+}
+
+/// A finite number from 0 up, for `--sharp-te`.
+fn fraction(s: &str) -> Result<f64, String> {
+    match s.parse::<f64>() {
+        Ok(f) if f.is_finite() && f >= 0.0 => Ok(f),
+        _ => Err("must be a finite number from 0 up (a fraction of the chord)".into()),
+    }
 }
 
 /// `m`, or a positive finite number, for `--scale`.

@@ -31,6 +31,9 @@ pub struct Options {
     /// (`ravl_geom::loft::MeshOptions::chord_points`); `None` keeps each
     /// airfoil's own points.
     pub chord_points: Option<usize>,
+    /// Close blunt trailing edges up to this fraction of the chord
+    /// (`ravl_geom::loft::MeshOptions::sharp_te`, task T668).
+    pub sharp_te: Option<f64>,
     /// Points around each body ring.
     pub body_points: usize,
     /// Scale every coordinate (task T636).
@@ -44,6 +47,7 @@ impl Default for Options {
         Options {
             ascii: false,
             chord_points: None,
+            sharp_te: None,
             body_points: BODY_POINTS,
             scale: None,
             info: false,
@@ -66,9 +70,9 @@ fn kind_word(k: SolidKind) -> &'static str {
 }
 
 /// The solids `ravl stl` writes for a loaded file: [`case_solids`] with
-/// `options`' body points, the wings meshed again at its chord points when
-/// it gives them ([`CaseSolids::with_wing_options`]), then touching pairs
-/// merged.
+/// `options`' body points, the wings meshed again at its chord points and
+/// with its sharp trailing edges when it gives them
+/// ([`CaseSolids::with_wing_options`]), then touching pairs merged.
 ///
 /// # Errors
 /// The text of [`ravl_geom::solids::LayoutFailed`], or of the
@@ -81,9 +85,10 @@ pub fn solids(
     options: &Options,
 ) -> Result<CaseSolids, String> {
     let mut c = case_solids(file, dir, latin1, options.body_points).map_err(|e| e.to_string())?;
-    if options.chord_points.is_some() {
+    if options.chord_points.is_some() || options.sharp_te.is_some() {
         let wing = MeshOptions {
             chord_points: options.chord_points,
+            sharp_te: options.sharp_te,
             ..MeshOptions::default()
         };
         c = c

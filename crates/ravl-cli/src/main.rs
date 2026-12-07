@@ -34,6 +34,7 @@ fn run(cli: Cli) -> ExitCode {
             output,
             ascii,
             chord_points,
+            sharp_te,
             body_points,
             scale,
             info,
@@ -43,6 +44,7 @@ fn run(cli: Cli) -> ExitCode {
             &stl::Options {
                 ascii,
                 chord_points,
+                sharp_te,
                 body_points,
                 scale,
                 info,

@@ -48,6 +48,7 @@ fn the_command_line_is_the_programs() {
                     "output".into(),
                     "ascii".into(),
                     "chord-points".into(),
+                    "sharp-te".into(),
                     "body-points".into(),
                     "scale".into(),
                     "info".into()

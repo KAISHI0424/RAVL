@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-stl \- Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL file, a named solid each
 .SH SYNOPSIS
-\fBravl stl\fR [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-ascii\fR] [\fB\-\-chord\-points\fR] [\fB\-\-body\-points\fR] [\fB\-\-scale\fR] [\fB\-\-info\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl stl\fR [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-ascii\fR] [\fB\-\-chord\-points\fR] [\fB\-\-sharp\-te\fR] [\fB\-\-body\-points\fR] [\fB\-\-scale\fR] [\fB\-\-info\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL file, a named solid each
 .SH OPTIONS
@@ -17,6 +17,9 @@ Write ASCII STL (a `solid NAME` block per solid, numbers that read back exactly)
 .TP
 \fB\-\-chord\-points\fR \fI<N>\fR
 Resample every wing section to N points along the chord, on each of the upper and lower surfaces (cosine spacing, dense at the edges) [default: each airfoil\*(Aqs own points]
+.TP
+\fB\-\-sharp\-te\fR \fI<FRACTION>\fR
+Close every blunt trailing edge whose gap is at most FRACTION of the chord (both edge points move to their midpoint), so the thin edge strip of sliver triangles goes away [default: keep every edge as the airfoil gives it]
 .TP
 \fB\-\-body\-points\fR \fI<N>\fR [default: 24]
 Points around each body ring

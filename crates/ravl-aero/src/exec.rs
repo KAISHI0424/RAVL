@@ -247,6 +247,68 @@ pub fn operating_point(
     })
 }
 
+/// `EXEC`'s residual `VRES` of each variable of a run case at a solved
+/// state: how far the state (`p`) and its totals (`loads`, AERO's `CLTOT`,
+/// `CYTOT` and `CMTOT` about `p.xyz_ref`) are from the constraint the
+/// variable is driven by. `icon` and `conval` are the run case's `ICON`
+/// and `CONVAL` (fixed constraints first, then one per control), as
+/// [`operating_point`] reads them. Angles are in radians and rates per unit
+/// speed and length, as AVL's Newton system holds them; moments use AVL's
+/// axes (`DIR`) and, with stability-axis rates, are turned by alpha.
+///
+/// # Errors
+/// [`DirectError::Unset`] for a variable whose `ICON` is 0 or past the
+/// last control (AVL prints "? Illegal constraint index" and keeps a stale
+/// residual), [`DirectError::Controls`] when `icon`, `conval` and the
+/// deflections do not agree on the number of controls.
+// Ported from AVL 3.52 aoper.f: EXEC (VRES)
+pub fn constraint_residuals(
+    icon: &[usize],
+    conval: &[f64],
+    p: &OperatingPoint,
+    loads: &Loads,
+    refs: &References,
+    axes: AxisOptions,
+) -> Result<Vec<f64>, DirectError> {
+    let n = p.delcon.len();
+    if icon.len() != IVTOT + n || conval.len() != ICTOT + n {
+        return Err(DirectError::Controls {
+            expected: n,
+            found: icon.len().saturating_sub(IVTOT),
+        });
+    }
+    let (ca, sa) = if axes.stability_axis_rates {
+        (p.alpha.cos(), p.alpha.sin())
+    } else {
+        (1.0, 0.0)
+    };
+    let dir = axes.dir();
+    let dtr = std::f64::consts::PI / 180.0;
+    let (w, cm) = (p.wrot, loads.cm);
+    icon.iter()
+        .enumerate()
+        .map(|(variable, &ic)| {
+            if ic == 0 || ic > ICTOT + n {
+                return Err(DirectError::Unset { variable });
+            }
+            let v = conval[ic - 1];
+            Ok(match Constraint::ALL.get(ic - 1) {
+                Some(Constraint::Alpha) => p.alpha - v * dtr,
+                Some(Constraint::Beta) => p.beta - v * dtr,
+                Some(Constraint::RollRate) => (w.x * ca + w.z * sa) * dir - v * 2.0 / refs.bref,
+                Some(Constraint::PitchRate) => w.y - v * 2.0 / refs.cref,
+                Some(Constraint::YawRate) => (w.z * ca - w.x * sa) * dir - v * 2.0 / refs.bref,
+                Some(Constraint::Cl) => loads.cl - v,
+                Some(Constraint::Cy) => loads.cy - v,
+                Some(Constraint::RollMoment) => (cm.x * ca + cm.z * sa) * dir - v,
+                Some(Constraint::PitchMoment) => cm.y - v,
+                Some(Constraint::YawMoment) => (cm.z * ca - cm.x * sa) * dir - v,
+                None => p.delcon[ic - ICTOT - 1] - v,
+            })
+        })
+        .collect()
+}
+
 /// Why the solver chain stopped.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SolveError {

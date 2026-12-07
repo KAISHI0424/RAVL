@@ -52,7 +52,8 @@ pub use dermats::{
 };
 pub use exec::{
     AxisOptions, DirectError, OperatingPoint, Session, Solution, SolveError, body_setup_reference,
-    operating_point, references, session_body_reference, solve, solve_with_body_setup,
+    constraint_residuals, operating_point, references, session_body_reference, solve,
+    solve_with_body_setup,
 };
 pub use freestream::{Freestream, vinfab};
 pub use gamsum::{Circulation, Flow, body_strengths, gamsum};

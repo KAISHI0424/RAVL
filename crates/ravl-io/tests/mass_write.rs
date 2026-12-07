@@ -209,7 +209,7 @@ proptest! {
 fn full_value() -> impl Strategy<Value = f64> {
     use proptest::num::f64::{NEGATIVE, NORMAL, POSITIVE, SUBNORMAL, ZERO};
     prop_oneof![
-        6 => (-1e6..1e6f64),
+        6 => -1e6..1e6f64,
         3 => POSITIVE | NEGATIVE | NORMAL | SUBNORMAL | ZERO,
         1 => Just(-0.0),
     ]

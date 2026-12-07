@@ -9,10 +9,10 @@
 
 mod common;
 
-use common::{DTR, load_case, printed_point};
+use common::{DTR, compare_mrf, load_case, printed_point, untrimmed_cases};
 use ravl_aero::{
-    AxisOptions, OperatingPoint, Session, TRIM_ITERATIONS, TrimError, TrimLimit, Trimmed, exec,
-    trim_listing,
+    AxisOptions, Listing, OperatingPoint, Session, SolvedState, TRIM_ITERATIONS, TrimError,
+    TrimLimit, Trimmed, exec, trim_listing,
 };
 use ravl_geom::Vec3;
 use ravl_io::case::RunFile;
@@ -44,13 +44,30 @@ fn logged_blocks(log: &str) -> Vec<(String, Vec<String>)> {
 /// One replayed case: what, the trim, the FT state and the log's block.
 struct Replayed {
     what: String,
+    /// The run case, from 0.
+    ir: usize,
     trimmed: Trimmed,
     printed: OperatingPoint,
     listing: String,
     logged: (String, Vec<String>),
 }
 
-fn replay(name: &str) -> Vec<Replayed> {
+/// One sample's session: its files, lattice and replayed cases.
+struct Replay {
+    name: String,
+    case: ravl_io::case::Case,
+    mesh: ravl_geom::mesh::Mesh,
+    cases: Vec<Replayed>,
+}
+
+/// Every reference session, replayed once for all tests.
+fn all_sessions() -> &'static [Replay] {
+    use rayon::prelude::*;
+    static ALL: std::sync::OnceLock<Vec<Replay>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| sample_cases().par_iter().map(|n| replay(n)).collect())
+}
+
+fn replay(name: &str) -> Replay {
     let (case, mesh) = load_case(name);
     let reference = reference_case(name).unwrap();
     let log = std::fs::read_to_string(outputs_dir().join(name).join("avl.log")).unwrap();
@@ -122,13 +139,19 @@ fn replay(name: &str) -> Vec<Replayed> {
         let listing = String::from_utf8(trim_listing(&name_refs, &trimmed.steps)).unwrap();
         out.push(Replayed {
             what,
+            ir,
             trimmed,
             printed,
             listing,
             logged: logged.clone(),
         });
     }
-    out
+    Replay {
+        name: name.to_string(),
+        case,
+        mesh,
+        cases: out,
+    }
 }
 
 /// A printed step that is round-off: AVL's value and RAVL's are both below
@@ -137,16 +160,15 @@ const NOISE: f64 = 1e-9;
 
 #[test]
 fn every_reference_session_replays() {
-    use rayon::prelude::*;
-    let all: Vec<Replayed> = sample_cases().par_iter().flat_map(|n| replay(n)).collect();
+    let all: Vec<&Replayed> = all_sessions().iter().flat_map(|r| &r.cases).collect();
     let (mut cases, mut iterations, mut numbers, mut noise) = (0, 0, 0, 0);
     let mut worst = (0.0f64, String::new());
-    for r in &all {
+    for r in all {
         let (p, w) = (&r.trimmed.point, &r.printed);
-        // The state, to 1e-8 (angles in degrees, rates as pb/2V...).
-        let refs = w.wrot; // body rates per unit length
+        // The state, to 1e-8: angles in degrees, body rates per unit
+        // length, deflections.
         let mut ours = vec![p.alpha / DTR, p.beta / DTR, p.wrot.x, p.wrot.y, p.wrot.z];
-        let mut want = vec![w.alpha / DTR, w.beta / DTR, refs.x, refs.y, refs.z];
+        let mut want = vec![w.alpha / DTR, w.beta / DTR, w.wrot.x, w.wrot.y, w.wrot.z];
         ours.extend(&p.delcon);
         want.extend(&w.delcon);
         for (k, (o, t)) in ours.iter().zip(&want).enumerate() {
@@ -218,8 +240,8 @@ fn iterations_pass_through_avls_states() {
             .filter_map(|l| l.strip_prefix(" XDELCON"))
             .map(nums)
             .collect();
-        let replayed = replay(name);
-        let steps = &replayed[0].trimmed.steps;
+        let replayed = all_sessions().iter().find(|r| r.name == name).unwrap();
+        let steps = &replayed.cases[0].trimmed.steps;
         assert_eq!(steps.len(), states.len(), "{name}");
         for (k, (s, (st, dc))) in steps
             .iter()
@@ -380,4 +402,60 @@ fn failures_stop_as_avl_does() {
         .message();
         assert_eq!(m, format!("{text}  0.50000000000000000     "));
     }
+}
+
+/// The FT or ST file of every run case from RAVL's own trim (not the
+/// printed state) against AVL's, to 1e-10 of each line's largest value (at
+/// least 1; the tasks ask for 1e-6). Returns the files compared and the
+/// worst error with where it is.
+fn own_trim_listing(which: Listing, file: &str) -> (usize, (f64, String)) {
+    let mut files = 0;
+    let mut worst = (0.0f64, String::new());
+    for s in all_sessions() {
+        for r in &s.cases {
+            let state = SolvedState {
+                case: &s.case,
+                mesh: &s.mesh,
+                point: &r.trimmed.point,
+                solution: &r.trimmed.solution,
+                run_case: r.ir,
+                axes: AxisOptions::default(),
+            };
+            let path = outputs_dir()
+                .join(&s.name)
+                .join(format!("{file}-{}.txt", r.ir + 1));
+            let avl = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+            let what = format!("{} {file}-{}", s.name, r.ir + 1);
+            let w = compare_mrf(&what, &state.mrf(which).unwrap(), &avl, 1e-10);
+            if w > worst.0 {
+                worst = (w, what);
+            }
+            files += 1;
+        }
+    }
+    (files, worst)
+}
+
+/// T732: the FT totals of every run case from RAVL's own trim, the 46
+/// trimmed ones among them, with each trimmed case's iteration count.
+#[test]
+fn trimmed_cases_give_avls_ft() {
+    let (files, worst) = own_trim_listing(Listing::Ft, "ft");
+    eprintln!("FT worst {:e} ({})", worst.0, worst.1);
+    let untrimmed = untrimmed_cases();
+    let mut histogram = std::collections::BTreeMap::new();
+    for s in all_sessions() {
+        for r in &s.cases {
+            if !untrimmed.contains(&(s.name.clone(), r.ir + 1)) {
+                eprintln!("{}: {} iterations", r.what, r.trimmed.steps.len());
+                *histogram.entry(r.trimmed.steps.len()).or_insert(0) += 1;
+            }
+        }
+    }
+    assert_eq!(files, 89);
+    // How many iterations the 46 trimmed cases took (as AVL's log shows).
+    assert_eq!(
+        histogram.into_iter().collect::<Vec<_>>(),
+        [(2, 1), (3, 38), (4, 7)]
+    );
 }

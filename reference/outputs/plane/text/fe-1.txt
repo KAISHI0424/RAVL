@@ -1,0 +1,743 @@
+ ---------------------------------------------------------------
+ Vortex Strengths (by surface, by strip)
+
+  Forces referred to Sref, Cref, Bref about Xref, Yref, Zref
+  Standard axis orientation,  X fwd, Z down         
+
+ ******************************************************************************
+  Surface # 1     WING                                    
+     # Chordwise  =  1   # Spanwise = 16   First strip  =   1
+    Surface area =    6.387791       Ave. chord =    0.849819
+     CLsurf  =   0.19444     Clsurf  =  -0.04350
+     CYsurf  =  -0.01296     Cmsurf  =   0.00484
+     CDsurf  =   0.00133     Cnsurf  =   0.00044
+     CDisurf =   0.00133     CDvsurf =   0.00000
+
+  Forces referred to Ssurf, Cave about hinge axis thru LE
+     CLsurf  =   0.36609     CDsurf  =   0.00250
+ ******************************************************************************
+
+ Strip #  1     # Chordwise =  1   First Vortex =   1
+    Xle =  -0.24632    Ave. Chord   =    0.9853   Incidence  =    4.0000 deg
+    Yle =   0.36801    Strip Width  =   0.73676   Strip Area =    0.725915
+    Zle =   0.02453    Strip Dihed. =    3.8141
+
+    cl  =   0.38137       cd  =   0.00239      cdv =   0.00000
+    cn  =   0.38067       ca  =  -0.02326      cnc =   0.37575    wake dnwsh =   0.01295
+    cmLE=  -0.09534    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+    1    -0.00000     0.36756     0.02450     0.98528     0.00000     0.38067
+
+ Strip #  2     # Chordwise =  1   First Vortex =   2
+    Xle =  -0.23900    Ave. Chord   =    0.9560   Incidence  =    4.0000 deg
+    Yle =   1.10048    Strip Width  =   0.72966   Strip Area =    0.697546
+    Zle =   0.07337    Strip Dihed. =    3.8141
+
+    cl  =   0.38560       cd  =   0.00219      cdv =   0.00000
+    cn  =   0.38487       ca  =  -0.02374      cnc =   0.36862    wake dnwsh =   0.01181
+    cmLE=  -0.09639    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+    2    -0.00000     1.09915     0.07328     0.95598     0.00000     0.38487
+
+ Strip #  3     # Chordwise =  1   First Vortex =   3
+    Xle =  -0.23178    Ave. Chord   =    0.9271   Incidence  =    4.0000 deg
+    Yle =   1.82235    Strip Width  =   0.71554   Strip Area =    0.663384
+    Zle =   0.12149    Strip Dihed. =    3.8141
+
+    cl  =   0.38803       cd  =   0.00207      cdv =   0.00000
+    cn  =   0.38729       ca  =  -0.02402      cnc =   0.35974    wake dnwsh =   0.01112
+    cmLE=  -0.09700    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+    3    -0.00000     1.82016     0.12134     0.92711     0.00000     0.38729
+
+ Strip #  4     # Chordwise =  1   First Vortex =   4
+    Xle =  -0.22473    Ave. Chord   =    0.8989   Incidence  =    4.0000 deg
+    Yle =   2.52667    Strip Width  =   0.69453   Strip Area =    0.624335
+    Zle =   0.16844    Strip Dihed. =    3.8141
+
+    cl  =   0.38900       cd  =   0.00202      cdv =   0.00000
+    cn  =   0.38826       ca  =  -0.02414      cnc =   0.34968    wake dnwsh =   0.01007
+    cmLE=  -0.09724    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+    4    -0.00000     2.52363     0.16824     0.89893     0.00000     0.38826
+
+ Strip #  5     # Chordwise =  1   First Vortex =   5
+    Xle =  -0.21793    Ave. Chord   =    0.8717   Incidence  =    4.0000 deg
+    Yle =   3.20666    Strip Width  =   0.66683   Strip Area =    0.581295
+    Zle =   0.21378    Strip Dihed. =    3.8141
+
+    cl  =   0.38867       cd  =   0.00203      cdv =   0.00000
+    cn  =   0.38793       ca  =  -0.02411      cnc =   0.33881    wake dnwsh =   0.01024
+    cmLE=  -0.09716    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+    5    -0.00000     3.20280     0.21352     0.87173     0.00000     0.38793
+
+ Strip #  6     # Chordwise =  1   First Vortex =   6
+    Xle =  -0.21144    Ave. Chord   =    0.8458   Incidence  =    4.0000 deg
+    Yle =   3.85577    Strip Width  =   0.63270   Strip Area =    0.535120
+    Zle =   0.25705    Strip Dihed. =    3.8141
+
+    cl  =   0.38694       cd  =   0.00209      cdv =   0.00000
+    cn  =   0.38621       ca  =  -0.02392      cnc =   0.32726    wake dnwsh =   0.01071
+    cmLE=  -0.09673    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+    6    -0.00000     3.85113     0.25674     0.84577     0.00000     0.38621
+
+ Strip #  7     # Chordwise =  1   First Vortex =   7
+    Xle =  -0.20532    Ave. Chord   =    0.8213   Incidence  =    4.0000 deg
+    Yle =   4.46774    Strip Width  =   0.59249   Strip Area =    0.486602
+    Zle =   0.29785    Strip Dihed. =    3.8141
+
+    cl  =   0.38351       cd  =   0.00223      cdv =   0.00000
+    cn  =   0.38279       ca  =  -0.02355      cnc =   0.31497    wake dnwsh =   0.01157
+    cmLE=  -0.09587    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+    7    -0.00000     4.46236     0.29749     0.82129     0.00000     0.38279
+
+ Strip #  8     # Chordwise =  1   First Vortex =   8
+    Xle =  -0.19963    Ave. Chord   =    0.7985   Incidence  =    4.0000 deg
+    Yle =   5.03669    Strip Width  =   0.54656   Strip Area =    0.436447
+    Zle =   0.33578    Strip Dihed. =    3.8141
+
+    cl  =   0.37779       cd  =   0.00246      cdv =   0.00000
+    cn  =   0.37710       ca  =  -0.02295      cnc =   0.30167    wake dnwsh =   0.01295
+    cmLE=  -0.09444    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+    8    -0.00000     5.03063     0.33538     0.79853     0.00000     0.37710
+
+ Strip #  9     # Chordwise =  1   First Vortex =   9
+    Xle =  -0.19443    Ave. Chord   =    0.7777   Incidence  =    4.0000 deg
+    Yle =   5.55713    Strip Width  =   0.49537   Strip Area =    0.385260
+    Zle =   0.37048    Strip Dihed. =    3.8141
+
+    cl  =   0.36882       cd  =   0.00277      cdv =   0.00000
+    cn  =   0.36817       ca  =  -0.02203      cnc =   0.28683    wake dnwsh =   0.01500
+    cmLE=  -0.09220    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+    9    -0.00000     5.55044     0.37003     0.77771     0.00000     0.36817
+
+ Strip # 10     # Chordwise =  1   First Vortex =  10
+    Xle =  -0.18976    Ave. Chord   =    0.7590   Incidence  =    4.0000 deg
+    Yle =   6.02406    Strip Width  =   0.43942   Strip Area =    0.333534
+    Zle =   0.40160    Strip Dihed. =    3.8141
+
+    cl  =   0.35513       cd  =   0.00319      cdv =   0.00000
+    cn  =   0.35455       ca  =  -0.02069      cnc =   0.26955    wake dnwsh =   0.01794
+    cmLE=  -0.08878    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   10    -0.00000     6.01680     0.40112     0.75904     0.00000     0.35455
+
+ Strip # 11     # Chordwise =  1   First Vortex =  11
+    Xle =  -0.18567    Ave. Chord   =    0.7427   Incidence  =    4.0000 deg
+    Yle =   6.43296    Strip Width  =   0.37923   Strip Area =    0.281645
+    Zle =   0.42886    Strip Dihed. =    3.8141
+
+    cl  =   0.33459       cd  =   0.00368      cdv =   0.00000
+    cn  =   0.33408       ca  =  -0.01882      cnc =   0.24849    wake dnwsh =   0.02197
+    cmLE=  -0.08364    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   11    -0.00000     6.42522     0.42835     0.74268     0.00000     0.33408
+
+ Strip # 12     # Chordwise =  1   First Vortex =  12
+    Xle =  -0.18220    Ave. Chord   =    0.7288   Incidence  =    4.0000 deg
+    Yle =   6.77992    Strip Width  =   0.31539   Strip Area =    0.229854
+    Zle =   0.45199    Strip Dihed. =    3.8141
+
+    cl  =   0.30433       cd  =   0.00414      cdv =   0.00000
+    cn  =   0.30392       ca  =  -0.01633      cnc =   0.22179    wake dnwsh =   0.02717
+    cmLE=  -0.07607    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   12    -0.00000     6.77175     0.45145     0.72880     0.00000     0.30392
+
+ Strip # 13     # Chordwise =  1   First Vortex =  13
+    Xle =  -0.17938    Ave. Chord   =    0.7175   Incidence  =    4.0000 deg
+    Yle =   7.06158    Strip Width  =   0.24851   Strip Area =    0.178313
+    Zle =   0.47077    Strip Dihed. =    3.8141
+
+    cl  =   0.26110       cd  =   0.00434      cdv =   0.00000
+    cn  =   0.26080       ca  =  -0.01322      cnc =   0.18734    wake dnwsh =   0.03325
+    cmLE=  -0.06527    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   13    -0.00000     7.05307     0.47020     0.71754     0.00000     0.26080
+
+ Strip # 14     # Chordwise =  1   First Vortex =  14
+    Xle =  -0.17725    Ave. Chord   =    0.7090   Incidence  =    4.0000 deg
+    Yle =   7.27523    Strip Width  =   0.17923   Strip Area =    0.127075
+    Zle =   0.48502    Strip Dihed. =    3.8141
+
+    cl  =   0.20245       cd  =   0.00397      cdv =   0.00000
+    cn  =   0.20226       ca  =  -0.00965      cnc =   0.14353    wake dnwsh =   0.03921
+    cmLE=  -0.05061    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   14    -0.00000     7.26647     0.48443     0.70899     0.00000     0.20226
+
+ Strip # 15     # Chordwise =  1   First Vortex =  15
+    Xle =  -0.17581    Ave. Chord   =    0.7032   Incidence  =    4.0000 deg
+    Yle =   7.41882    Strip Width  =   0.10824   Strip Area =    0.076116
+    Zle =   0.49459    Strip Dihed. =    3.8141
+
+    cl  =   0.12871       cd  =   0.00281      cdv =   0.00000
+    cn  =   0.12861       ca  =  -0.00585      cnc =   0.09051    wake dnwsh =   0.04365
+    cmLE=  -0.03218    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   15    -0.00000     7.40989     0.49399     0.70325     0.00000     0.12861
+
+ Strip # 16     # Chordwise =  1   First Vortex =  16
+    Xle =  -0.17509    Ave. Chord   =    0.7004   Incidence  =    4.0000 deg
+    Yle =   7.49097    Strip Width  =   0.03619   Strip Area =    0.025349
+    Zle =   0.49940    Strip Dihed. =    3.8141
+
+    cl  =   0.04419       cd  =   0.00101      cdv =   0.00000
+    cn  =   0.04415       ca  =  -0.00196      cnc =   0.03094    wake dnwsh =   0.04585
+    cmLE=  -0.01105    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   16    -0.00000     7.48194     0.49880     0.70036     0.00000     0.04415
+
+ ******************************************************************************
+  Surface # 2     WING (YDUP)                             
+     # Chordwise  =  1   # Spanwise = 16   First strip  =  17
+    Surface area =    6.387791       Ave. chord =    0.849819
+     CLsurf  =   0.19444     Clsurf  =   0.04350
+     CYsurf  =   0.01296     Cmsurf  =   0.00484
+     CDsurf  =   0.00133     Cnsurf  =  -0.00044
+     CDisurf =   0.00133     CDvsurf =   0.00000
+
+  Forces referred to Ssurf, Cave about hinge axis thru LE
+     CLsurf  =   0.36609     CDsurf  =   0.00250
+ ******************************************************************************
+
+ Strip # 17     # Chordwise =  1   First Vortex =  17
+    Xle =  -0.24632    Ave. Chord   =    0.9853   Incidence  =    4.0000 deg
+    Yle =  -0.36801    Strip Width  =   0.73676   Strip Area =    0.725915
+    Zle =   0.02453    Strip Dihed. =   -3.8141
+
+    cl  =   0.38137       cd  =   0.00239      cdv =   0.00000
+    cn  =   0.38067       ca  =  -0.02326      cnc =   0.37575    wake dnwsh =   0.01295
+    cmLE=   0.09534    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   17    -0.00000    -0.36756     0.02450     0.98528     0.00000     0.38067
+
+ Strip # 18     # Chordwise =  1   First Vortex =  18
+    Xle =  -0.23900    Ave. Chord   =    0.9560   Incidence  =    4.0000 deg
+    Yle =  -1.10048    Strip Width  =   0.72966   Strip Area =    0.697546
+    Zle =   0.07337    Strip Dihed. =   -3.8141
+
+    cl  =   0.38560       cd  =   0.00219      cdv =   0.00000
+    cn  =   0.38487       ca  =  -0.02374      cnc =   0.36862    wake dnwsh =   0.01181
+    cmLE=   0.09639    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   18    -0.00000    -1.09915     0.07328     0.95598     0.00000     0.38487
+
+ Strip # 19     # Chordwise =  1   First Vortex =  19
+    Xle =  -0.23178    Ave. Chord   =    0.9271   Incidence  =    4.0000 deg
+    Yle =  -1.82235    Strip Width  =   0.71554   Strip Area =    0.663384
+    Zle =   0.12149    Strip Dihed. =   -3.8141
+
+    cl  =   0.38803       cd  =   0.00207      cdv =   0.00000
+    cn  =   0.38729       ca  =  -0.02402      cnc =   0.35974    wake dnwsh =   0.01112
+    cmLE=   0.09700    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   19    -0.00000    -1.82016     0.12134     0.92711     0.00000     0.38729
+
+ Strip # 20     # Chordwise =  1   First Vortex =  20
+    Xle =  -0.22473    Ave. Chord   =    0.8989   Incidence  =    4.0000 deg
+    Yle =  -2.52667    Strip Width  =   0.69453   Strip Area =    0.624335
+    Zle =   0.16844    Strip Dihed. =   -3.8141
+
+    cl  =   0.38900       cd  =   0.00202      cdv =   0.00000
+    cn  =   0.38826       ca  =  -0.02414      cnc =   0.34968    wake dnwsh =   0.01007
+    cmLE=   0.09724    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   20    -0.00000    -2.52363     0.16824     0.89893     0.00000     0.38826
+
+ Strip # 21     # Chordwise =  1   First Vortex =  21
+    Xle =  -0.21793    Ave. Chord   =    0.8717   Incidence  =    4.0000 deg
+    Yle =  -3.20666    Strip Width  =   0.66683   Strip Area =    0.581295
+    Zle =   0.21378    Strip Dihed. =   -3.8141
+
+    cl  =   0.38867       cd  =   0.00203      cdv =   0.00000
+    cn  =   0.38793       ca  =  -0.02411      cnc =   0.33881    wake dnwsh =   0.01024
+    cmLE=   0.09716    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   21    -0.00000    -3.20280     0.21352     0.87173     0.00000     0.38793
+
+ Strip # 22     # Chordwise =  1   First Vortex =  22
+    Xle =  -0.21144    Ave. Chord   =    0.8458   Incidence  =    4.0000 deg
+    Yle =  -3.85577    Strip Width  =   0.63270   Strip Area =    0.535120
+    Zle =   0.25705    Strip Dihed. =   -3.8141
+
+    cl  =   0.38694       cd  =   0.00209      cdv =   0.00000
+    cn  =   0.38621       ca  =  -0.02392      cnc =   0.32726    wake dnwsh =   0.01071
+    cmLE=   0.09673    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   22    -0.00000    -3.85113     0.25674     0.84577     0.00000     0.38621
+
+ Strip # 23     # Chordwise =  1   First Vortex =  23
+    Xle =  -0.20532    Ave. Chord   =    0.8213   Incidence  =    4.0000 deg
+    Yle =  -4.46774    Strip Width  =   0.59249   Strip Area =    0.486602
+    Zle =   0.29785    Strip Dihed. =   -3.8141
+
+    cl  =   0.38351       cd  =   0.00223      cdv =   0.00000
+    cn  =   0.38279       ca  =  -0.02355      cnc =   0.31497    wake dnwsh =   0.01157
+    cmLE=   0.09587    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   23    -0.00000    -4.46236     0.29749     0.82129     0.00000     0.38279
+
+ Strip # 24     # Chordwise =  1   First Vortex =  24
+    Xle =  -0.19963    Ave. Chord   =    0.7985   Incidence  =    4.0000 deg
+    Yle =  -5.03669    Strip Width  =   0.54656   Strip Area =    0.436447
+    Zle =   0.33578    Strip Dihed. =   -3.8141
+
+    cl  =   0.37779       cd  =   0.00246      cdv =   0.00000
+    cn  =   0.37710       ca  =  -0.02295      cnc =   0.30167    wake dnwsh =   0.01295
+    cmLE=   0.09444    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   24    -0.00000    -5.03063     0.33538     0.79853     0.00000     0.37710
+
+ Strip # 25     # Chordwise =  1   First Vortex =  25
+    Xle =  -0.19443    Ave. Chord   =    0.7777   Incidence  =    4.0000 deg
+    Yle =  -5.55713    Strip Width  =   0.49537   Strip Area =    0.385260
+    Zle =   0.37048    Strip Dihed. =   -3.8141
+
+    cl  =   0.36882       cd  =   0.00277      cdv =   0.00000
+    cn  =   0.36817       ca  =  -0.02203      cnc =   0.28683    wake dnwsh =   0.01500
+    cmLE=   0.09220    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   25    -0.00000    -5.55044     0.37003     0.77771     0.00000     0.36817
+
+ Strip # 26     # Chordwise =  1   First Vortex =  26
+    Xle =  -0.18976    Ave. Chord   =    0.7590   Incidence  =    4.0000 deg
+    Yle =  -6.02406    Strip Width  =   0.43942   Strip Area =    0.333534
+    Zle =   0.40160    Strip Dihed. =   -3.8141
+
+    cl  =   0.35513       cd  =   0.00319      cdv =   0.00000
+    cn  =   0.35455       ca  =  -0.02069      cnc =   0.26955    wake dnwsh =   0.01794
+    cmLE=   0.08878    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   26    -0.00000    -6.01680     0.40112     0.75904     0.00000     0.35455
+
+ Strip # 27     # Chordwise =  1   First Vortex =  27
+    Xle =  -0.18567    Ave. Chord   =    0.7427   Incidence  =    4.0000 deg
+    Yle =  -6.43296    Strip Width  =   0.37923   Strip Area =    0.281645
+    Zle =   0.42886    Strip Dihed. =   -3.8141
+
+    cl  =   0.33459       cd  =   0.00368      cdv =   0.00000
+    cn  =   0.33408       ca  =  -0.01882      cnc =   0.24849    wake dnwsh =   0.02197
+    cmLE=   0.08364    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   27    -0.00000    -6.42522     0.42835     0.74268     0.00000     0.33408
+
+ Strip # 28     # Chordwise =  1   First Vortex =  28
+    Xle =  -0.18220    Ave. Chord   =    0.7288   Incidence  =    4.0000 deg
+    Yle =  -6.77992    Strip Width  =   0.31539   Strip Area =    0.229854
+    Zle =   0.45199    Strip Dihed. =   -3.8141
+
+    cl  =   0.30433       cd  =   0.00414      cdv =   0.00000
+    cn  =   0.30392       ca  =  -0.01633      cnc =   0.22179    wake dnwsh =   0.02717
+    cmLE=   0.07607    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   28    -0.00000    -6.77175     0.45145     0.72880     0.00000     0.30392
+
+ Strip # 29     # Chordwise =  1   First Vortex =  29
+    Xle =  -0.17938    Ave. Chord   =    0.7175   Incidence  =    4.0000 deg
+    Yle =  -7.06158    Strip Width  =   0.24851   Strip Area =    0.178313
+    Zle =   0.47077    Strip Dihed. =   -3.8141
+
+    cl  =   0.26110       cd  =   0.00434      cdv =   0.00000
+    cn  =   0.26080       ca  =  -0.01322      cnc =   0.18734    wake dnwsh =   0.03325
+    cmLE=   0.06527    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   29    -0.00000    -7.05307     0.47020     0.71754     0.00000     0.26080
+
+ Strip # 30     # Chordwise =  1   First Vortex =  30
+    Xle =  -0.17725    Ave. Chord   =    0.7090   Incidence  =    4.0000 deg
+    Yle =  -7.27523    Strip Width  =   0.17923   Strip Area =    0.127075
+    Zle =   0.48502    Strip Dihed. =   -3.8141
+
+    cl  =   0.20245       cd  =   0.00397      cdv =   0.00000
+    cn  =   0.20226       ca  =  -0.00965      cnc =   0.14353    wake dnwsh =   0.03921
+    cmLE=   0.05061    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   30    -0.00000    -7.26647     0.48443     0.70899     0.00000     0.20226
+
+ Strip # 31     # Chordwise =  1   First Vortex =  31
+    Xle =  -0.17581    Ave. Chord   =    0.7032   Incidence  =    4.0000 deg
+    Yle =  -7.41882    Strip Width  =   0.10824   Strip Area =    0.076116
+    Zle =   0.49459    Strip Dihed. =   -3.8141
+
+    cl  =   0.12871       cd  =   0.00281      cdv =   0.00000
+    cn  =   0.12861       ca  =  -0.00585      cnc =   0.09051    wake dnwsh =   0.04365
+    cmLE=   0.03218    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   31    -0.00000    -7.40989     0.49399     0.70325     0.00000     0.12861
+
+ Strip # 32     # Chordwise =  1   First Vortex =  32
+    Xle =  -0.17509    Ave. Chord   =    0.7004   Incidence  =    4.0000 deg
+    Yle =  -7.49097    Strip Width  =   0.03619   Strip Area =    0.025349
+    Zle =   0.49940    Strip Dihed. =   -3.8141
+
+    cl  =   0.04419       cd  =   0.00101      cdv =   0.00000
+    cn  =   0.04415       ca  =  -0.00196      cnc =   0.03094    wake dnwsh =   0.04585
+    cmLE=   0.01105    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   32    -0.00000    -7.48194     0.49880     0.70036     0.00000     0.04415
+
+ ******************************************************************************
+  Surface # 3     STAB                                    
+     # Chordwise  =  1   # Spanwise =  7   First strip  =  33
+    Surface area =    0.699367       Ave. chord =    0.349684
+     CLsurf  =   0.00081     Clsurf  =  -0.00005
+     CYsurf  =  -0.00000     Cmsurf  =  -0.00484
+     CDsurf  =   0.00001     Cnsurf  =   0.00000
+     CDisurf =   0.00001     CDvsurf =   0.00000
+
+  Forces referred to Ssurf, Cave about hinge axis thru LE
+     CLsurf  =   0.01391     CDsurf  =   0.00016
+ ******************************************************************************
+
+ Strip # 33     # Chordwise =  1   First Vortex =  33
+    Xle =   5.90280    Ave. Chord   =    0.3888   Incidence  =    0.0000 deg
+    Yle =   0.22393    Strip Width  =   0.44504   Strip Area =    0.173034
+    Zle =   0.50000    Strip Dihed. =    0.0000
+
+    cl  =   0.01423       cd  =   0.00017      cdv =   0.00000
+    cn  =   0.01423       ca  =   0.00020      cnc =   0.00553    wake dnwsh =   0.01001
+    cmLE=  -0.00356    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   33     6.00000     0.22252     0.50000     0.38880     0.00000     0.01423
+
+ Strip # 34     # Chordwise =  1   First Vortex =  34
+    Xle =   5.90826    Ave. Chord   =    0.3670   Incidence  =    0.0000 deg
+    Yle =   0.66056    Strip Width  =   0.42273   Strip Area =    0.155129
+    Zle =   0.50000    Strip Dihed. =    0.0000
+
+    cl  =   0.01470       cd  =   0.00017      cdv =   0.00000
+    cn  =   0.01470       ca  =   0.00021      cnc =   0.00539    wake dnwsh =   0.00994
+    cmLE=  -0.00367    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   34     6.00000     0.65640     0.50000     0.36697     0.00000     0.01470
+
+ Strip # 35     # Chordwise =  1   First Vortex =  35
+    Xle =   5.91330    Ave. Chord   =    0.3468   Incidence  =    0.0000 deg
+    Yle =   1.06406    Strip Width  =   0.37921   Strip Area =    0.131510
+    Zle =   0.50000    Strip Dihed. =    0.0000
+
+    cl  =   0.01499       cd  =   0.00017      cdv =   0.00000
+    cn  =   0.01499       ca  =   0.00021      cnc =   0.00520    wake dnwsh =   0.00995
+    cmLE=  -0.00375    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   35     6.00000     1.05737     0.50000     0.34680     0.00000     0.01499
+
+ Strip # 36     # Chordwise =  1   First Vortex =  36
+    Xle =   5.91768    Ave. Chord   =    0.3293   Incidence  =    0.0000 deg
+    Yle =   1.41421    Strip Width  =   0.31668   Strip Area =    0.104280
+    Zle =   0.50000    Strip Dihed. =    0.0000
+
+    cl  =   0.01470       cd  =   0.00017      cdv =   0.00000
+    cn  =   0.01470       ca  =   0.00021      cnc =   0.00484    wake dnwsh =   0.01007
+    cmLE=  -0.00367    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   36     6.00000     1.40532     0.50000     0.32929     0.00000     0.01470
+
+ Strip # 37     # Chordwise =  1   First Vortex =  37
+    Xle =   5.92117    Ave. Chord   =    0.3153   Incidence  =    0.0000 deg
+    Yle =   1.69345    Strip Width  =   0.23827   Strip Area =    0.075135
+    Zle =   0.50000    Strip Dihed. =    0.0000
+
+    cl  =   0.01319       cd  =   0.00015      cdv =   0.00000
+    cn  =   0.01319       ca  =   0.00019      cnc =   0.00416    wake dnwsh =   0.01038
+    cmLE=  -0.00330    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   37     6.00000     1.68280     0.50000     0.31533     0.00000     0.01319
+
+ Strip # 38     # Chordwise =  1   First Vortex =  38
+    Xle =   5.92360    Ave. Chord   =    0.3056   Incidence  =    0.0000 deg
+    Yle =   1.88777    Strip Width  =   0.14792   Strip Area =    0.045205
+    Zle =   0.50000    Strip Dihed. =    0.0000
+
+    cl  =   0.00958       cd  =   0.00011      cdv =   0.00000
+    cn  =   0.00958       ca  =   0.00014      cnc =   0.00293    wake dnwsh =   0.01083
+    cmLE=  -0.00240    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   38     6.00000     1.87590     0.50000     0.30561     0.00000     0.00958
+
+ Strip # 39     # Chordwise =  1   First Vortex =  39
+    Xle =   5.92484    Ave. Chord   =    0.3006   Incidence  =    0.0000 deg
+    Yle =   1.98742    Strip Width  =   0.05014   Strip Area =    0.015075
+    Zle =   0.50000    Strip Dihed. =    0.0000
+
+    cl  =   0.00355       cd  =   0.00004      cdv =   0.00000
+    cn  =   0.00355       ca  =   0.00005      cnc =   0.00107    wake dnwsh =   0.01113
+    cmLE=  -0.00089    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   39     6.00000     1.97493     0.50000     0.30063     0.00000     0.00355
+
+ ******************************************************************************
+  Surface # 4     STAB (YDUP)                             
+     # Chordwise  =  1   # Spanwise =  7   First strip  =  40
+    Surface area =    0.699367       Ave. chord =    0.349684
+     CLsurf  =   0.00081     Clsurf  =   0.00005
+     CYsurf  =   0.00000     Cmsurf  =  -0.00484
+     CDsurf  =   0.00001     Cnsurf  =  -0.00000
+     CDisurf =   0.00001     CDvsurf =   0.00000
+
+  Forces referred to Ssurf, Cave about hinge axis thru LE
+     CLsurf  =   0.01391     CDsurf  =   0.00016
+ ******************************************************************************
+
+ Strip # 40     # Chordwise =  1   First Vortex =  40
+    Xle =   5.90280    Ave. Chord   =    0.3888   Incidence  =    0.0000 deg
+    Yle =  -0.22393    Strip Width  =   0.44504   Strip Area =    0.173034
+    Zle =   0.50000    Strip Dihed. =    0.0000
+
+    cl  =   0.01423       cd  =   0.00017      cdv =   0.00000
+    cn  =   0.01423       ca  =   0.00020      cnc =   0.00553    wake dnwsh =   0.01001
+    cmLE=   0.00356    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   40     6.00000    -0.22252     0.50000     0.38880     0.00000     0.01423
+
+ Strip # 41     # Chordwise =  1   First Vortex =  41
+    Xle =   5.90826    Ave. Chord   =    0.3670   Incidence  =    0.0000 deg
+    Yle =  -0.66056    Strip Width  =   0.42273   Strip Area =    0.155129
+    Zle =   0.50000    Strip Dihed. =    0.0000
+
+    cl  =   0.01470       cd  =   0.00017      cdv =   0.00000
+    cn  =   0.01470       ca  =   0.00021      cnc =   0.00539    wake dnwsh =   0.00994
+    cmLE=   0.00367    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   41     6.00000    -0.65640     0.50000     0.36697     0.00000     0.01470
+
+ Strip # 42     # Chordwise =  1   First Vortex =  42
+    Xle =   5.91330    Ave. Chord   =    0.3468   Incidence  =    0.0000 deg
+    Yle =  -1.06406    Strip Width  =   0.37921   Strip Area =    0.131510
+    Zle =   0.50000    Strip Dihed. =    0.0000
+
+    cl  =   0.01499       cd  =   0.00017      cdv =   0.00000
+    cn  =   0.01499       ca  =   0.00021      cnc =   0.00520    wake dnwsh =   0.00995
+    cmLE=   0.00375    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   42     6.00000    -1.05737     0.50000     0.34680     0.00000     0.01499
+
+ Strip # 43     # Chordwise =  1   First Vortex =  43
+    Xle =   5.91768    Ave. Chord   =    0.3293   Incidence  =    0.0000 deg
+    Yle =  -1.41421    Strip Width  =   0.31668   Strip Area =    0.104280
+    Zle =   0.50000    Strip Dihed. =    0.0000
+
+    cl  =   0.01470       cd  =   0.00017      cdv =   0.00000
+    cn  =   0.01470       ca  =   0.00021      cnc =   0.00484    wake dnwsh =   0.01007
+    cmLE=   0.00367    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   43     6.00000    -1.40532     0.50000     0.32929     0.00000     0.01470
+
+ Strip # 44     # Chordwise =  1   First Vortex =  44
+    Xle =   5.92117    Ave. Chord   =    0.3153   Incidence  =    0.0000 deg
+    Yle =  -1.69345    Strip Width  =   0.23827   Strip Area =    0.075135
+    Zle =   0.50000    Strip Dihed. =    0.0000
+
+    cl  =   0.01319       cd  =   0.00015      cdv =   0.00000
+    cn  =   0.01319       ca  =   0.00019      cnc =   0.00416    wake dnwsh =   0.01038
+    cmLE=   0.00330    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   44     6.00000    -1.68280     0.50000     0.31533     0.00000     0.01319
+
+ Strip # 45     # Chordwise =  1   First Vortex =  45
+    Xle =   5.92360    Ave. Chord   =    0.3056   Incidence  =    0.0000 deg
+    Yle =  -1.88777    Strip Width  =   0.14792   Strip Area =    0.045205
+    Zle =   0.50000    Strip Dihed. =    0.0000
+
+    cl  =   0.00958       cd  =   0.00011      cdv =   0.00000
+    cn  =   0.00958       ca  =   0.00014      cnc =   0.00293    wake dnwsh =   0.01083
+    cmLE=   0.00240    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   45     6.00000    -1.87590     0.50000     0.30561     0.00000     0.00958
+
+ Strip # 46     # Chordwise =  1   First Vortex =  46
+    Xle =   5.92484    Ave. Chord   =    0.3006   Incidence  =    0.0000 deg
+    Yle =  -1.98742    Strip Width  =   0.05014   Strip Area =    0.015075
+    Zle =   0.50000    Strip Dihed. =    0.0000
+
+    cl  =   0.00355       cd  =   0.00004      cdv =   0.00000
+    cn  =   0.00355       ca  =   0.00005      cnc =   0.00107    wake dnwsh =   0.01113
+    cmLE=   0.00089    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   46     6.00000    -1.97493     0.50000     0.30063     0.00000     0.00355
+
+ ******************************************************************************
+  Surface # 5     FIN                                     
+     # Chordwise  =  1   # Spanwise = 10   First strip  =  47
+    Surface area =    0.350000       Ave. chord =    0.350000
+     CLsurf  =  -0.00000     Clsurf  =   0.00000
+     CYsurf  =   0.00000     Cmsurf  =  -0.00000
+     CDsurf  =  -0.00000     Cnsurf  =  -0.00000
+     CDisurf =  -0.00000     CDvsurf =   0.00000
+
+  Forces referred to Ssurf, Cave about hinge axis thru LE
+     CLsurf  =  -0.00000     CDsurf  =  -0.00000
+ ******************************************************************************
+
+ Strip # 47     # Chordwise =  1   First Vortex =  47
+    Xle =   5.90015    Ave. Chord   =    0.3994   Incidence  =    0.0000 deg
+    Yle =   0.00000    Strip Width  =   0.02447   Strip Area =    0.009774
+    Zle =   0.50616    Strip Dihed. =   90.0000
+
+    cl  =  -0.00000       cd  =  -0.00000      cdv =   0.00000
+    cn  =  -0.00000       ca  =  -0.00000      cnc =  -0.00000    wake dnwsh =   0.00000
+    cmLE=   0.00000    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   47     6.00000     0.00000     0.51224     0.39938     0.00000    -0.00000
+
+ Strip # 48     # Chordwise =  1   First Vortex =  48
+    Xle =   5.90136    Ave. Chord   =    0.3946   Incidence  =    0.0000 deg
+    Yle =   0.00000    Strip Width  =   0.07102   Strip Area =    0.028021
+    Zle =   0.55450    Strip Dihed. =   90.0000
+
+    cl  =  -0.00000       cd  =  -0.00000      cdv =   0.00000
+    cn  =  -0.00000       ca  =  -0.00000      cnc =  -0.00000    wake dnwsh =   0.00000
+    cmLE=   0.00000    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   48     6.00000     0.00000     0.55998     0.39455     0.00000    -0.00000
+
+ Strip # 49     # Chordwise =  1   First Vortex =  49
+    Xle =   5.90366    Ave. Chord   =    0.3854   Incidence  =    0.0000 deg
+    Yle =   0.00000    Strip Width  =   0.11062   Strip Area =    0.042626
+    Zle =   0.64645    Strip Dihed. =   90.0000
+
+    cl  =  -0.00000       cd  =  -0.00000      cdv =   0.00000
+    cn  =  -0.00000       ca  =  -0.00000      cnc =  -0.00000    wake dnwsh =   0.00000
+    cmLE=   0.00000    cm c/4 =  -0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   49     6.00000     0.00000     0.65080     0.38536     0.00000    -0.00000
+
+ Strip # 50     # Chordwise =  1   First Vortex =  50
+    Xle =   5.90683    Ave. Chord   =    0.3727   Incidence  =    0.0000 deg
+    Yle =   0.00000    Strip Width  =   0.13938   Strip Area =    0.051948
+    Zle =   0.77300    Strip Dihed. =   90.0000
+
+    cl  =  -0.00000       cd  =   0.00000      cdv =   0.00000
+    cn  =  -0.00000       ca  =   0.00000      cnc =  -0.00000    wake dnwsh =   0.00000
+    cmLE=   0.00000    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   50     6.00000     0.00000     0.77580     0.37270     0.00000    -0.00000
+
+ Strip # 51     # Chordwise =  1   First Vortex =  51
+    Xle =   5.91054    Ave. Chord   =    0.3578   Incidence  =    0.0000 deg
+    Yle =   0.00000    Strip Width  =   0.15451   Strip Area =    0.055286
+    Zle =   0.92178    Strip Dihed. =   90.0000
+
+    cl  =  -0.00000       cd  =   0.00000      cdv =   0.00000
+    cn  =  -0.00000       ca  =   0.00000      cnc =  -0.00000    wake dnwsh =  -0.00000
+    cmLE=   0.00000    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   51     6.00000     0.00000     0.92275     0.35782     0.00000    -0.00000
+
+ Strip # 52     # Chordwise =  1   First Vortex =  52
+    Xle =   5.91446    Ave. Chord   =    0.3422   Incidence  =    0.0000 deg
+    Yle =   0.00000    Strip Width  =   0.15451   Strip Area =    0.052869
+    Zle =   1.07822    Strip Dihed. =   90.0000
+
+    cl  =  -0.00000       cd  =  -0.00000      cdv =   0.00000
+    cn  =  -0.00000       ca  =  -0.00000      cnc =  -0.00000    wake dnwsh =   0.00000
+    cmLE=   0.00000    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   52     6.00000     0.00000     1.07725     0.34218     0.00000    -0.00000
+
+ Strip # 53     # Chordwise =  1   First Vortex =  53
+    Xle =   5.91817    Ave. Chord   =    0.3273   Incidence  =    0.0000 deg
+    Yle =   0.00000    Strip Width  =   0.13938   Strip Area =    0.045620
+    Zle =   1.22700    Strip Dihed. =   90.0000
+
+    cl  =  -0.00000       cd  =  -0.00000      cdv =   0.00000
+    cn  =  -0.00000       ca  =  -0.00000      cnc =  -0.00000    wake dnwsh =   0.00000
+    cmLE=   0.00000    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   53     6.00000     0.00000     1.22420     0.32730     0.00000    -0.00000
+
+ Strip # 54     # Chordwise =  1   First Vortex =  54
+    Xle =   5.92134    Ave. Chord   =    0.3146   Incidence  =    0.0000 deg
+    Yle =   0.00000    Strip Width  =   0.11062   Strip Area =    0.034805
+    Zle =   1.35355    Strip Dihed. =   90.0000
+
+    cl  =  -0.00000       cd  =  -0.00000      cdv =   0.00000
+    cn  =  -0.00000       ca  =  -0.00000      cnc =  -0.00000    wake dnwsh =   0.00000
+    cmLE=   0.00000    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   54     6.00000     0.00000     1.34920     0.31464     0.00000    -0.00000
+
+ Strip # 55     # Chordwise =  1   First Vortex =  55
+    Xle =   5.92364    Ave. Chord   =    0.3054   Incidence  =    0.0000 deg
+    Yle =   0.00000    Strip Width  =   0.07102   Strip Area =    0.021693
+    Zle =   1.44550    Strip Dihed. =   90.0000
+
+    cl  =  -0.00000       cd  =  -0.00000      cdv =   0.00000
+    cn  =  -0.00000       ca  =  -0.00000      cnc =  -0.00000    wake dnwsh =   0.00000
+    cmLE=   0.00000    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   55     6.00000     0.00000     1.44002     0.30545     0.00000    -0.00000
+
+ Strip # 56     # Chordwise =  1   First Vortex =  56
+    Xle =   5.92485    Ave. Chord   =    0.3006   Incidence  =    0.0000 deg
+    Yle =   0.00000    Strip Width  =   0.02447   Strip Area =    0.007357
+    Zle =   1.49384    Strip Dihed. =   90.0000
+
+    cl  =  -0.00000       cd  =  -0.00000      cdv =   0.00000
+    cn  =  -0.00000       ca  =  -0.00000      cnc =  -0.00000    wake dnwsh =  -0.00000
+    cmLE=   0.00000    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+   56     6.00000     0.00000     1.48776     0.30062     0.00000    -0.00000
+ ---------------------------------------------------------------

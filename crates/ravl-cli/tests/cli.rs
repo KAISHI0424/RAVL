@@ -62,6 +62,12 @@ fn help_lists_every_subcommand() {
             .stdout(predicate::str::contains(
                 "  mass   Print the mass summary of a mass file (.mass), as AVL's MASS command does",
             ))
+            .stdout(predicate::str::contains(
+                "  fmt    Print a configuration (.avl) rewritten in RAVL's layout (every value AVL reads is kept; comments and spacing are not)",
+            ))
+            .stdout(predicate::str::contains(
+                "  stl    Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one binary STL, a named solid each",
+            ))
             .stdout(predicate::str::contains("  help   "));
     }
     ravl()

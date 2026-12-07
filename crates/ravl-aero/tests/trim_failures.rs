@@ -9,7 +9,7 @@
 //! 1e-10.
 //!
 //! "Trim convergence failed" (20 iterations without a step below `EPS`)
-//! is not reached by any case tried; its text is checked in `trim_loop.rs`.
+//! is reached by a NaN or infinite target: `trim_nan.rs` (T760).
 
 mod common;
 

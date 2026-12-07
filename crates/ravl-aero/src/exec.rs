@@ -700,6 +700,10 @@ pub fn exec(
         let solved = Lu::from_rows(nv, &rows).and_then(|lu| lu.solve(&vres));
         let delta = match solved {
             Ok(x) => x,
+            // A system holding a NaN (the state went NaN on a NaN or
+            // infinite target): AVL's LUDCMP and BAKSUB carry the NaN into
+            // every part of the step and the loop runs on (T760).
+            Err(LuError::NonFinite { .. }) => vec![f64::NAN; nv],
             Err(error) => {
                 return Err(TrimError::Singular {
                     steps,
@@ -756,16 +760,18 @@ pub fn exec(
             *d += dd;
         }
         solution = solve_at(&p).map_err(TrimError::Solve)?;
-        let delmax = [
-            dal.abs(),
-            dbe.abs(),
-            (dwx * refs.bref / 2.0).abs(),
-            (dwy * refs.cref / 2.0).abs(),
-            (dwz * refs.bref / 2.0).abs(),
-        ]
-        .into_iter()
-        .chain(ddc.iter().map(|d| d.abs()))
-        .fold(0.0f64, f64::max);
+        // AVL's DELMAX. A NaN step never converges (AVL 3.52 runs all
+        // NITMAX iterations on a NaN target, T760), so the largest
+        // magnitude keeps a NaN instead of `f64::max`'s dropping it.
+        let mut parts = vec![
+            dal,
+            dbe,
+            dwx * refs.bref / 2.0,
+            dwy * refs.cref / 2.0,
+            dwz * refs.bref / 2.0,
+        ];
+        parts.extend(&ddc);
+        let delmax = largest_magnitude(&parts);
         if delmax < TRIM_EPS {
             return Ok(Trimmed {
                 point: p,

@@ -20,6 +20,11 @@
 //!   count bytes, in UTF-8 text too; see [`parse_mass_bytes`] for a limit
 //!   that falls inside a character.
 //! - A line AVL cannot read is skipped with a warning, as AVL does.
+//! - RAVL also warns, with the line number, where AVL silently drops or
+//!   fills in data (task T651): text after column 80 of a `*` or `+` line
+//!   or after column 256 of a `name = value` line, numbers (or other text)
+//!   after the tenth on a row or a `*`/`+` line, and a row with only 1 to 3
+//!   numbers (mass without a full position). The values read are the same.
 //!
 //! AVL's quirks are kept on purpose: a blank or comment-only line is a row of
 //! zeros, so it adds the current adders (RAVL keeps such a row only when it
@@ -156,7 +161,11 @@ fn parse(text: &str, latin1: bool) -> MassFile {
             Some('#' | '!') => continue,
             Some(c @ ('*' | '+')) => {
                 // `*` and `+` are one byte, so AVL's column 2 is byte 1.
-                let text = &raw[1..cut_keeping(raw, FACTOR_LIMIT, latin1)];
+                let kept = &raw[..cut_keeping(raw, FACTOR_LIMIT, latin1)];
+                let text = &raw[1..kept.len()];
+                if dropped_text(raw, kept) {
+                    file.warnings.push(past_column(number, FACTOR_LIMIT));
+                }
                 let line = Line {
                     number,
                     text,
@@ -165,6 +174,9 @@ fn parse(text: &str, latin1: bool) -> MassFile {
                 };
                 match line.getflt(MASS_COLUMNS) {
                     Ok(v) => {
+                        if more_than_ten(text, &v) {
+                            file.warnings.push(more_than_ten_warning(number));
+                        }
                         let target = if c == '*' { &mut fac } else { &mut add };
                         target[..v.len()].copy_from_slice(&v);
                     }
@@ -181,9 +193,13 @@ fn parse(text: &str, latin1: bool) -> MassFile {
         if let Some(eq) = line.find('=').filter(|&eq| eq > 0)
             && let Some(slot) = parameter(&mut file, &line[..eq])
         {
+            let past = split.is_none() && dropped_text(raw, line);
             match quantity(&line[eq + 1..], slot.value, split, latin1) {
                 Ok((q, warning)) => {
                     *slot = q;
+                    if past {
+                        file.warnings.push(past_column(number, LINE_LENGTH));
+                    }
                     file.warnings.extend(warning.map(|message| Warning {
                         line: number,
                         message,
@@ -196,10 +212,7 @@ fn parse(text: &str, latin1: bool) -> MassFile {
 
         let text = &raw[..cut_keeping(raw, ROW_LIMIT, latin1)];
         if dropped_text(raw, text) {
-            file.warnings.push(Warning {
-                line: number,
-                message: format!("text after column {ROW_LIMIT} is ignored, as in AVL"),
-            });
+            file.warnings.push(past_column(number, ROW_LIMIT));
         }
         let line = Line {
             number,
@@ -209,6 +222,18 @@ fn parse(text: &str, latin1: bool) -> MassFile {
         };
         match line.getflt(MASS_COLUMNS) {
             Ok(v) => {
+                if more_than_ten(text, &v) {
+                    file.warnings.push(more_than_ten_warning(number));
+                }
+                if (1..4).contains(&v.len()) {
+                    file.warnings.push(Warning {
+                        line: number,
+                        message: format!(
+                            "only {} of mass, x, y, z given: the rest are 0, as in AVL",
+                            v.len()
+                        ),
+                    });
+                }
                 let mut r = [0.0; MASS_COLUMNS];
                 r[..v.len()].copy_from_slice(&v);
                 let val: [f64; MASS_COLUMNS] = std::array::from_fn(|k| fac[k] * r[k] + add[k]);
@@ -372,6 +397,32 @@ fn label(raw: &str) -> Option<String> {
     (!comment.is_empty()).then(|| comment.to_string())
 }
 
+/// AVL's `GETFLT` read all ten numbers it was asked for: does the line
+/// hold more (a number, or any text but a comment, after the tenth)?
+fn more_than_ten(text: &str, read: &[f64]) -> bool {
+    read.len() == MASS_COLUMNS
+        && match crate::userio::getflt_fields(text, MASS_COLUMNS + 1) {
+            Ok(f) => f.len() > MASS_COLUMNS,
+            Err(_) => true,
+        }
+}
+
+fn more_than_ten_warning(line: usize) -> Warning {
+    Warning {
+        line,
+        message: format!(
+            "only the first {MASS_COLUMNS} numbers are read, as in AVL: the rest is ignored"
+        ),
+    }
+}
+
+fn past_column(line: usize, column: usize) -> Warning {
+    Warning {
+        line,
+        message: format!("text after column {column} is ignored, as in AVL"),
+    }
+}
+
 fn bad_line(line: usize, reason: &str) -> Warning {
     Warning {
         line,
@@ -482,8 +533,12 @@ mod tests {
         let src = "Mass 1 2\n* 2 x\n1 1\nfoo = 3\n= 4\n";
         let f = parse_mass(src);
         let lines: Vec<usize> = f.warnings.iter().map(|w| w.line).collect();
-        assert_eq!(lines, [1, 2, 4, 5]);
+        assert_eq!(lines, [1, 2, 3, 4, 5]);
         assert!(f.warnings[0].message.starts_with("bad data line ignored"));
+        assert_eq!(
+            f.warnings[2].message,
+            "only 2 of mass, x, y, z given: the rest are 0, as in AVL"
+        );
         // The bad `*` line changed no multiplier.
         assert_eq!(f.items.len(), 1);
         assert_eq!(f.items[0].mass, 1.0);
@@ -514,9 +569,16 @@ mod tests {
         let row = format!("1 2{}9", " ".repeat(130));
         let f = parse_mass(&row);
         assert_eq!(f.items[0].xyz, [2.0, 0.0, 0.0]);
-        assert_eq!(f.warnings.len(), 1);
+        let messages: Vec<&str> = f.warnings.iter().map(|w| w.message.as_str()).collect();
+        assert_eq!(
+            messages,
+            [
+                "text after column 128 is ignored, as in AVL",
+                "only 2 of mass, x, y, z given: the rest are 0, as in AVL"
+            ]
+        );
         // A comment past the limit is not worth a warning.
-        let row = format!("1 2{}! note", " ".repeat(130));
+        let row = format!("1 2 3 4{}! note", " ".repeat(130));
         assert!(parse_mass(&row).warnings.is_empty());
     }
 
@@ -709,14 +771,21 @@ mod tests {
             // GETFLT reads 128 bytes, so the message shows AVL's partial byte.
             "bad data line ignored: expected a number, found '\u{fffd}'"
         );
-        let fac = format!("* 2{}\u{e9}\n1\n", " ".repeat(76));
+        let fac = format!("* 2{}\u{e9}\n1 0 0 0\n", " ".repeat(76));
         assert_eq!(fac.find('\u{e9}'), Some(79));
         let f = parse_mass(&fac);
         assert_eq!(f.items[0].mass, 1.0);
         assert_eq!(f.warnings.len(), 1);
-        // One byte later the character lies past AVL's column 80.
-        let f = parse_mass(&format!("* 2{}\u{e9}\n1\n", " ".repeat(77)));
+        // One byte later the character lies past AVL's column 80: dropped,
+        // with T651's warning.
+        let f = parse_mass(&format!("* 2{}\u{e9}\n1 0 0 0\n", " ".repeat(77)));
         assert_eq!(f.items[0].mass, 2.0);
-        assert!(f.warnings.is_empty());
+        assert_eq!(
+            f.warnings,
+            [Warning {
+                line: 1,
+                message: "text after column 80 is ignored, as in AVL".into()
+            }]
+        );
     }
 }

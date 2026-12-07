@@ -95,6 +95,67 @@ fn mirror_error(layout: &BodyLayout, beta: f64, xyzref: Vec3, srcore: f64, point
     e
 }
 
+/// The size the random mirror check measures against, per unit component:
+/// the sum over the bodies of each body's own largest velocity, with no
+/// image plane, at the points and at their mirror points (where its
+/// image's velocity shows). Bodies and images can cancel in the total, so
+/// a bound on the total alone fails on round-off where the total is small
+/// (Windows CI hit 3.9e-12 of it). Kaishi chose this scale on 2026-12-06.
+fn body_parts_scale(
+    layout: &BodyLayout,
+    beta: f64,
+    xyzref: Vec3,
+    srcore: f64,
+    points: &[Vec3],
+    mirrored: &[Vec3],
+) -> [f64; NU] {
+    let mut out = [0.0f64; NU];
+    for b in &layout.bodies {
+        let one = BodyLayout {
+            bodies: vec![b.clone()],
+            nodes: layout.nodes.clone(),
+            capped: Vec::new(),
+        };
+        let w = field(&one, beta, xyzref, 0, srcore, points);
+        let wm = field(&one, beta, xyzref, 0, srcore, mirrored);
+        for (iu, o) in out.iter_mut().enumerate() {
+            *o += scale(&w, iu) + scale(&wm, iu);
+        }
+    }
+    out
+}
+
+/// [`mirror_error`] relative to [`body_parts_scale`] instead of the total.
+fn mirror_error_of_parts(
+    layout: &BodyLayout,
+    beta: f64,
+    xyzref: Vec3,
+    srcore: f64,
+    points: &[Vec3],
+) -> f64 {
+    let mirrored: Vec<Vec3> = points.iter().map(|&p| mirror(p)).collect();
+    let parts = body_parts_scale(layout, beta, xyzref, srcore, points, &mirrored);
+    let mut e = 0.0f64;
+    for (iysym, sign) in [(1, [1.0, -1.0, 1.0]), (-1, [-1.0, 1.0, -1.0])] {
+        let w = field(layout, beta, xyzref, iysym, srcore, points);
+        let wm = field(layout, beta, xyzref, iysym, srcore, &mirrored);
+        for (iu, &s) in parts.iter().enumerate() {
+            let s = s.max(1e-300);
+            for (ra, rb) in wm.chunks(NU).zip(w.chunks(NU)) {
+                let (va, vb) = (ra[iu], rb[iu]);
+                for (x, y) in [
+                    (va.x, sign[0] * vb.x),
+                    (va.y, sign[1] * vb.y),
+                    (va.z, sign[2] * vb.z),
+                ] {
+                    e = e.max((x - y).abs() / s);
+                }
+            }
+        }
+    }
+    e
+}
+
 fn node(p: Vec3, radius: f64) -> BodyNode {
     BodyNode { point: p, radius }
 }
@@ -210,7 +271,9 @@ proptest! {
     ) {
         let (alone, _) = layouts(&bodies);
         let beta = (1.0 - mach * mach).sqrt();
-        let e = mirror_error(&alone, beta, Vec3::new(xr, 0.0, zr), srcore, &pts);
+        // To 1e-12 of the summed bodies' own velocities, on every system
+        // (Kaishi, 2026-12-06): random bodies and their images can cancel.
+        let e = mirror_error_of_parts(&alone, beta, Vec3::new(xr, 0.0, zr), srcore, &pts);
         prop_assert!(e <= 1e-12, "{e:e}");
     }
 

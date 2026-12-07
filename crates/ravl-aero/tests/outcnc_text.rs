@@ -11,6 +11,8 @@
 
 mod common;
 
+use common::assert_lines_covered;
+
 use common::{compare_mrf, load_case, printed_point, solved, unsigned_zeros};
 use ravl_aero::{SpanloadRow, spanload_mrf, spanload_rows, spanload_text};
 use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case};
@@ -142,5 +144,5 @@ fn the_spanloading_file_is_avls() {
         eprintln!("{name}: {exact} of {lines} lines byte for byte, worst {worst:e}");
         total = (total.0 + lines, total.1 + exact);
     }
-    assert_eq!(total, COVERED);
+    assert_lines_covered("byte-for-byte lines", total, COVERED);
 }

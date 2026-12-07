@@ -137,3 +137,107 @@ pub fn force_derivatives(
         cd: derive(&pick(|d| d.cd), Some(t.loads.cd_a), fs, rates, refs),
     }
 }
+
+/// The stability-axis moment derivatives of DERMATS, as the ST output
+/// prints them: roll `Cl'` and yaw `Cn'` about the stability axes (with
+/// `DIR`), pitch `Cm`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MomentDerivatives {
+    /// `DIR*CR_AL`, ... (`Cla`, `Clb`, `Clp`, `Clq`, `Clr`).
+    pub cl: StabilityDeriv,
+    /// `CM_AL`, ... (`Cma`, ...).
+    pub cm: StabilityDeriv,
+    /// `DIR*CN_AL`, ... (`Cna`, ...).
+    pub cn: StabilityDeriv,
+}
+
+/// `x` times AVL's `DIR` (exact: `dir` is 1 or -1).
+fn signed(x: StabilityDeriv, dir: f64) -> StabilityDeriv {
+    StabilityDeriv {
+        alpha: dir * x.alpha,
+        beta: dir * x.beta,
+        p: dir * x.p,
+        q: dir * x.q,
+        r: dir * x.r,
+    }
+}
+
+/// DERMATS's stability-axis moment derivatives from AERO's totals `t` at
+/// angle of attack `alpha` (radians): the body-axis moments are turned to
+/// the stability axes (`CRSAX = CM(1)*CA + CM(3)*SA`, `CNSAX = CM(3)*CA -
+/// CM(1)*SA`), whose alpha derivatives at fixed body-axis moment
+/// (`CRSAX_A`, `CNSAX_A`) join the roll and yaw alpha derivatives. `dir`
+/// is AVL's axis sign (see [`stability_rates`]); `rates` must be built
+/// with the same `alpha` and `dir`.
+// Ported from AVL 3.52 aoutput.f: DERMATS (moment derivatives)
+#[must_use]
+pub fn moment_derivatives(
+    t: &Totals,
+    fs: &Freestream,
+    rates: &StabilityRates,
+    alpha: f64,
+    dir: f64,
+    refs: References,
+) -> MomentDerivatives {
+    let ca = alpha.cos();
+    let sa = alpha.sin();
+    let cm = t.loads.cm;
+    let crsax_a = -cm.x * sa + cm.z * ca;
+    let cnsax_a = -cm.z * sa - cm.x * ca;
+    let u = &t.derivs.u;
+    let crsax_u: [f64; UNITS] = std::array::from_fn(|k| u[k].cm.x * ca + u[k].cm.z * sa);
+    let cmsax_u: [f64; UNITS] = std::array::from_fn(|k| u[k].cm.y);
+    let cnsax_u: [f64; UNITS] = std::array::from_fn(|k| u[k].cm.z * ca - u[k].cm.x * sa);
+    MomentDerivatives {
+        cl: signed(derive(&crsax_u, Some(crsax_a), fs, rates, refs), dir),
+        cm: derive(&cmsax_u, None, fs, rates, refs),
+        cn: signed(derive(&cnsax_u, Some(cnsax_a), fs, rates, refs), dir),
+    }
+}
+
+/// The derivatives by one control deflection or design variable, as the
+/// ST output prints them (`CLd*`, `CYd*`, `CDd*`, `Cld*`, `Cmd*`, `Cnd*`,
+/// or the `g` ones).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VariableDerivative {
+    /// `CLTOT_D(k)`.
+    pub cl: f64,
+    /// `CYTOT_D(k)`.
+    pub cy: f64,
+    /// `CDTOT_D(k)`.
+    pub cd: f64,
+    /// `DIR*CRSAX_D(k)`: roll about the stability axis.
+    pub roll: f64,
+    /// `CMSAX_D(k)`: pitch.
+    pub pitch: f64,
+    /// `DIR*CNSAX_D(k)`: yaw about the stability axis.
+    pub yaw: f64,
+}
+
+/// DERMATS's control and design derivatives from AERO's totals `t`: the
+/// force sensitivities as they are, the moments turned to the stability
+/// axes at `alpha` (radians) with the sign `dir`. Returns (controls,
+/// designs). The Trefftz-plane ones (`CDffd*`, `ed*`) are
+/// [`crate::tpforc::FarField`]'s own `d` and `g`.
+// Ported from AVL 3.52 aoutput.f: DERMATS (control and design derivatives)
+#[must_use]
+pub fn variable_derivatives(
+    t: &Totals,
+    alpha: f64,
+    dir: f64,
+) -> (Vec<VariableDerivative>, Vec<VariableDerivative>) {
+    let ca = alpha.cos();
+    let sa = alpha.sin();
+    let one = |x: &LoadsDeriv| VariableDerivative {
+        cl: x.cl,
+        cy: x.cy,
+        cd: x.cd,
+        roll: dir * (x.cm.x * ca + x.cm.z * sa),
+        pitch: x.cm.y,
+        yaw: dir * (x.cm.z * ca - x.cm.x * sa),
+    };
+    (
+        t.derivs.d.iter().map(one).collect(),
+        t.derivs.g.iter().map(one).collect(),
+    )
+}

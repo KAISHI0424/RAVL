@@ -30,7 +30,8 @@ pub use body::{
 pub use body_setup::{BodyVelocities, body_lines, body_velocities, source_core};
 pub use cdcl::{PolarOrderError, cdcl};
 pub use dermats::{
-    ForceDerivatives, StabilityDeriv, StabilityRates, force_derivatives, stability_rates,
+    ForceDerivatives, MomentDerivatives, StabilityDeriv, StabilityRates, VariableDerivative,
+    force_derivatives, moment_derivatives, stability_rates, variable_derivatives,
 };
 pub use freestream::{Freestream, vinfab};
 pub use gamsum::{Circulation, Flow, body_strengths, gamsum};

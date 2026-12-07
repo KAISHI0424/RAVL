@@ -134,7 +134,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `OUTHINGE` | subroutine | 678 | | todo |  |
 | `OUTCNC` | subroutine | 742 | | todo |  |
 | `DERMATM` | subroutine | 796 | | todo |  |
-| `DERMATS` | subroutine | 1204 | | todo |  |
+| `DERMATS` | subroutine | 1204 | `ravl_aero::dermats::stability_rates` (`StabilityRates`), `ravl_aero::dermats::force_derivatives` (`ForceDerivatives`, `StabilityDeriv`) | partial | Part 1 (T336): CL, CY, CD by alpha, beta, p', q, r' match all 23 ST outputs of the dumped samples and ellip to 1e-10 (6e-16 on Linux); central differences confirm them. AVL quirks kept: `WROT_A` misses `DIR` (wrong sign in standard axes at nonzero roll/yaw rate), bodies add no alpha derivative at fixed force, `CYTOT_U` has no `CDREF` term. Moments, controls and designs are T337; the MRF and text printout later |
 | `DERMATB` | subroutine | 1644 | | todo |  |
 | `DUMPIT` | subroutine | 1955 | | todo |  |
 | `GETSA` | subroutine | 1983 | | todo |  |

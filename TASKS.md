@@ -337,7 +337,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T094 | [auto] | S | Level and banked flight setup C1 (TRMSET) | T335 | Matches AVL for `plane` and `b737` run cases | todo |
 | T095 | [auto] | S | Looping flight setup C2 (TRMSET) | T094 | Matches AVL for a looping case | todo |
 | T096 | [auto] | M | Stability-axis derivatives (DERMATS) | T088 | Matches ST output for `vanilla` to 1e-6 | split (into T336–T337) |
-| T336 | [auto] | S | DERMATS part 1: stability-axis force derivatives (CL, CY, CD by alpha, beta, p, q, r) | T088 | Matches vanilla's ST output to 1e-6 | todo |
+| T336 | [auto] | S | DERMATS part 1: stability-axis force derivatives (CL, CY, CD by alpha, beta, p, q, r) | T088 | Matches vanilla's ST output to 1e-6 | done (2026-12-07, `task/T336-dermats-forces`; all 23 ST outputs of the dumped samples and ellip match to 6e-16; central differences confirm the derivatives; AVL's WROT_A sign slip (standard axes, nonzero roll/yaw rate) and the missing body alpha terms are kept and pinned by tests) |
 | T337 | [auto] | S | DERMATS part 2: stability-axis moment derivatives and the control and design derivatives | T336 | Matches vanilla's and b737's ST output to 1e-6 | todo |
 | T097 | [auto] | S | Body-axis derivatives (DERMATB) | T337 | Matches AVL's SB output for `vanilla` | todo |
 | T098 | [auto] | S | Neutral point and spiral-stability parameter | T337 | Matches ST output for all untrimmed cases | todo |

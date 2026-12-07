@@ -5,6 +5,7 @@ pub mod bdforc;
 pub mod body;
 pub mod body_setup;
 pub mod cdcl;
+pub mod dermats;
 pub mod freestream;
 pub mod gamsum;
 pub mod gdcalc;
@@ -28,6 +29,9 @@ pub use body::{
 };
 pub use body_setup::{BodyVelocities, body_lines, body_velocities, source_core};
 pub use cdcl::{PolarOrderError, cdcl};
+pub use dermats::{
+    ForceDerivatives, StabilityDeriv, StabilityRates, force_derivatives, stability_rates,
+};
 pub use freestream::{Freestream, vinfab};
 pub use gamsum::{Circulation, Flow, body_strengths, gamsum};
 pub use gdcalc::{

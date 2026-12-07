@@ -61,7 +61,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
 | `MASINI` | subroutine | 21 | | todo |  |
-| `MASGET` | subroutine | 54 | `ravl_io::mass::parse_mass`, `MassFile::properties` | ported | reading (T026); totals, CG, inertia about the CG (T027); parameter lines (`Lunit = value unit`) read exactly by `quantity`, checked on 400 probe lines (T157) |
+| `MASGET` | subroutine | 54 | `ravl_io::mass::parse_mass`, `MassFile::properties`, `ravl_geom::solids::mass_cg` | ported | reading (T026); totals, CG, inertia about the CG (T027); parameter lines (`Lunit = value unit`) read exactly by `quantity`, checked on 400 probe lines (T157); CG in `.avl` units before the UNITL scaling, for moving STL solids (T658) |
 | `MASPUT` | subroutine | 331 | `ravl_io::run::mass::put_mass` | ported | `MSET i` (T058): `MassValues::from_file` gives `RMASS0`, `RINER0` (products negated), `XYZMASS0`, `GEE0`, `RHO0` (`MASINI`'s without a mass file; masses adding up to zero give AVL's infinite/NaN CG and NaN inertias), `mset_cases` the cases `MSET i` names. Saved cases equal the reference AVL's byte for byte on the 9 samples with `.mass` and `.run` files and 4 scenarios (`tests/data/mset/`) |
 | `MASSHO` | subroutine | 360 | `ravl_io::mass::MassFile::report` | ported | text matches AVL for all 10 sample mass files |
 | `APPSHO` | subroutine | 392 | | todo |  |
@@ -101,7 +101,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `OPER` | subroutine | 21 | | todo |  |
 | `CONLST` | subroutine | 856 | `ravl_geom::input::variable_table` (first listing after `LOAD`) | partial | The table OPER prints before its first run case (FORMAT 1010, 1020, 1030 at the default run case: each variable on its own constraint, values 0) equal byte for byte to AVL's on all 398 sample and scenario files that both load, 101 with controls, up to 30, 6 with names cut inside a UTF-8 character (`tests/data/oper-controls.txt`, T273); other run cases and values come with the run-case port |
 | `CONSET` | subroutine | 888 | | todo |  |
-| `EXEC` | subroutine | 995 | | todo |  |
+| `EXEC` | subroutine | 995 | `ravl_aero::exec::operating_point`, `ravl_aero::exec::body_rates`, `ravl_aero::exec::solve` | partial | Run cases whose every variable is set directly (alpha, beta, the rates, each deflection): the reference point, `CDREF` and Mach from the run case, then the solver chain. The roll and yaw rates are the solution of the two rate residuals (`LSA_RATES`, `LNASA_SA`: stability axes and standard-axis signs by default); AVL reaches it by its Newton loop, to rounding. Checked against every number of the FT output of vanilla2, circle and square (7e-16 of the largest total) and against the ST output's alpha, beta, rate and control derivatives by stepping the run case (T330), then against the FT output of all 43 untrimmed reference cases (T331). The Newton loop for trimmed cases is T334 and T335 |
 | `OPTGET` | subroutine | 1422 | | todo |  |
 | `CFRAC` | subroutine | 1692 | | todo |  |
 | `RCOPY` | subroutine | 1722 | | todo |  |

@@ -327,6 +327,26 @@ pub fn case_solids(
     latin1: bool,
     body_points: usize,
 ) -> Result<CaseSolids, LayoutFailed> {
+    case_solids_with(file, dir, latin1, body_points, None)
+}
+
+/// [`case_solids`] with every body that has a shape (`BFILE`) meshed at
+/// `body_stations` rings instead of AVL's `Nbody` nodes (task T662): the
+/// rings sit at cosine-spaced fractions of the thread line's x range
+/// ([`crate::loft::cosine_stations`]), dense at nose and tail, each placed
+/// as AVL places a node ([`crate::body::body_nodes_at`]), and without
+/// AVL's node limit. `None` gives [`case_solids`] exactly. A body with no
+/// shape keeps AVL's nodes; fewer than 2 stations skip the body.
+///
+/// # Errors
+/// As [`case_solids`].
+pub fn case_solids_with(
+    file: &AvlFile,
+    dir: &Path,
+    latin1: bool,
+    body_points: usize,
+    body_stations: Option<usize>,
+) -> Result<CaseSolids, LayoutFailed> {
     let mut out = CaseSolids::default();
     for (index, s) in file.surfaces.iter().enumerate() {
         match wing_mesh(s, dir) {
@@ -359,7 +379,22 @@ pub fn case_solids(
         let laid = &layout.bodies[at];
         let image = b.y_duplicate.map(|yd| (yd, &layout.bodies[at + 1]));
         at += 1 + usize::from(image.is_some());
-        let nodes = &layout.nodes[laid.first_node..laid.first_node + laid.n_nodes];
+        let mut nodes = &layout.nodes[laid.first_node..laid.first_node + laid.n_nodes];
+        let resampled;
+        if let Some(n) = body_stations
+            && let ravl_io::avl::BodyShape::Shape(c) = &shapes[index]
+        {
+            let (x, y): (Vec<f64>, Vec<f64>) = c.points.iter().map(|p| (p[0], p[1])).unzip();
+            if let Ok(thread) = crate::airfoil::body_thread_line(&x, &y) {
+                let fractions = if n >= 2 {
+                    crate::loft::cosine_stations(n)
+                } else {
+                    vec![1.0; n]
+                };
+                resampled = crate::body::body_nodes_at(&thread, &fractions, b.scale, b.translate);
+                nodes = &resampled;
+            }
+        }
         match body_mesh(nodes, body_points) {
             Ok(t) => {
                 if let Some((yd, img)) = image {

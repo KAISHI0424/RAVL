@@ -1313,6 +1313,35 @@ pub fn solve_with_body_setup(
     Prepared::new(file, mesh, point.mach, point.xyz_ref, body_ref)?.solve(file, mesh, point, deldes)
 }
 
+/// Which of the `O` menu's core sizes a typed value is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CoreItem {
+    /// `CC`: vortex core radius over strip chord (`VRCOREC`).
+    Chord,
+    /// `CW`: vortex core radius over strip width (`VRCOREW`).
+    Width,
+    /// `CS`: source core over body radius (`SRCORE`; a negative value
+    /// uses the source line spacing instead).
+    Source,
+}
+
+/// The value the `O` menu stores for a typed core size: `CC` is clamped
+/// to [0, 5], `CW` to [0, 10], and `CS` keeps its sign with its size at
+/// most 5. As gfortran's `MIN` and `MAX` give it, a NaN becomes the upper
+/// limit (5 or 10) and `CS` takes the NaN's sign (`cs -nan` stores -5),
+/// pinned against a recorded session (`tests/data/coreclamp/`).
+// Ported from AVL 3.52 aoper.f: OPTGET (CC, CW, CS)
+pub fn clamp_core(item: CoreItem, value: f64) -> f64 {
+    match item {
+        // VRCOREC = MAX( 0.0 , MIN(5.0,RINPUT(1)) )
+        CoreItem::Chord => 0.0_f64.max(5.0_f64.min(value)),
+        // VRCOREW = MAX( 0.0 , MIN(10.0,RINPUT(1)) )
+        CoreItem::Width => 0.0_f64.max(10.0_f64.min(value)),
+        // SRCORE = SIGN( MIN(5.0,ABS(SRCORE)), SRCORE )
+        CoreItem::Source => 5.0_f64.min(value.abs()).copysign(value),
+    }
+}
+
 /// The `O` menu's options a setup is built with, as bits: the image
 /// planes (`IYSYM`, `YSYM`, `IZSYM`, `ZSYM`) and the core sizes
 /// (`VRCOREC`, `VRCOREW`, `SRCORE`). Changing any of them makes AVL

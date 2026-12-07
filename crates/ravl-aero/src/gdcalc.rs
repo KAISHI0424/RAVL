@@ -1,7 +1,7 @@
 //! Circulation derivatives at a flight state (AVL's `GDCALC`, T316): the
 //! controls' `GAM_D` and the design variables' `GAM_G` solved directly
 //! from the state's `VINF` and `WROT`, instead of summed from the unit
-//! solutions as `GAMSUM` does ([`crate::gamsum`]).
+//! solutions as `GAMSUM` does ([`crate::gamsum()`]).
 //!
 //! At a control point with a V.n equation the right-hand side is
 //! `-ENC_Q . VQ`, with `VQ = VINF + (RC - XYZREF) x WROT` on a surface that

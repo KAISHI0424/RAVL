@@ -2,15 +2,26 @@
 //!
 //! The lattices and matrices are fixed pseudo-random data (Park-Miller, as the
 //! Fortran probes), so runs are comparable over time.
+//!
+//! T345: `solve_chain_b737` times each stage of the solve on AVL's `b737`
+//! sample (AIC, LU, unit and control unit solutions, GAMSUM, velocity
+//! matrices, VELSUM) and the whole chain, serial and parallel; its fixture
+//! check asserts the parallel chain equals the serial one bit for bit.
 
 use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use ravl_aero::{
-    BodyLine, CoreSize, FieldPoint, Horseshoe, ImagePlanes, Lu, UNIT_COMPONENTS, cdcl, srdset,
-    vinfab, vorvelc, vsrd, vsrd_par, vvor, vvor_par,
+    BodyLine, CoreSize, FieldPoint, Flow, Horseshoe, ImagePlanes, Lu, UNIT_COMPONENTS, UNITS,
+    VelocityMatrices, bound_points, cdcl, control_points, control_unit_solutions, core_size,
+    gamsum, horseshoes, image_planes, normalwash_aic, normalwash_aic_serial, prandtl_glauert,
+    srdset, unit_solutions, velocity_matrices, velsum, vinfab, vorvelc, vsrd, vsrd_par, vvor,
+    vvor_par,
 };
 use ravl_geom::Vec3;
+use ravl_geom::input::load_avl_bytes;
+use ravl_geom::mesh::Mesh;
+use ravl_testdata::runs_dir;
 
 /// Park-Miller generator, values in (-1, 1).
 struct Rng(u64);
@@ -191,11 +202,170 @@ fn bench_lu(c: &mut Criterion) {
     group.finish();
 }
 
+/// The solve chain on one geometry: what `solve` returns, for the
+/// serial/parallel comparison.
+struct Solved {
+    gam: Vec<f64>,
+    gam_u: [Vec<f64>; UNITS],
+    gam_d: Vec<Vec<f64>>,
+    control: Vec<Vec3>,
+    bound: Vec<Vec3>,
+}
+
+/// The `b737` sample with everything the solve chain needs.
+struct Case {
+    mesh: Mesh,
+    beta: f64,
+    planes: ImagePlanes,
+    core: CoreSize,
+    xyzref: [f64; 3],
+    flow: Flow,
+    delcon: Vec<f64>,
+}
+
+fn b737() -> Case {
+    let dir = runs_dir();
+    let bytes = std::fs::read(dir.join("b737.avl")).unwrap();
+    let latin1 = ravl_io::text::decode(&bytes).latin1;
+    let file = load_avl_bytes(&bytes, &dir).unwrap();
+    let mesh = Mesh::from_avl(&file, &dir, latin1).unwrap();
+    let deg = std::f64::consts::PI / 180.0;
+    let flow = Flow {
+        vinf: vinfab(5.0 * deg, -2.0 * deg).v,
+        wrot: Vec3::new(0.12, -0.05, 0.03),
+    };
+    let delcon = (1..=mesh.n_controls)
+        .map(|n| 0.5 * n as f64 - 1.0)
+        .collect();
+    Case {
+        beta: prandtl_glauert(file.header.mach).unwrap(),
+        planes: image_planes(&file.header),
+        core: core_size(&file.header),
+        xyzref: file.header.xyz_ref,
+        flow,
+        delcon,
+        mesh,
+    }
+}
+
+/// The velocity matrices with the serial `vvor` (`velocity_matrices` is
+/// the parallel one).
+fn velocity_matrices_serial(c: &Case) -> VelocityMatrices {
+    let hs = horseshoes(&c.mesh);
+    VelocityMatrices {
+        n: hs.len(),
+        at_control: vvor(
+            c.beta,
+            &c.planes,
+            &c.core,
+            &hs,
+            &control_points(&c.mesh),
+            false,
+        ),
+        at_bound: vvor(
+            c.beta,
+            &c.planes,
+            &c.core,
+            &hs,
+            &bound_points(&c.mesh),
+            true,
+        ),
+    }
+}
+
+/// AIC, LU and unit solutions (with the controls'), GAMSUM, velocity
+/// matrices and VELSUM: the chain AVL runs for one untrimmed run case.
+fn solve(c: &Case, parallel: bool) -> Solved {
+    let aic = if parallel {
+        normalwash_aic(&c.mesh, c.beta, &c.planes, &c.core)
+    } else {
+        normalwash_aic_serial(&c.mesh, c.beta, &c.planes, &c.core)
+    };
+    let g0 = unit_solutions(&c.mesh, &aic, c.xyzref, None).unwrap();
+    let gd = control_unit_solutions(&c.mesh, &aic, c.xyzref, None).unwrap();
+    let circ = gamsum(&g0, &gd, &[], &c.delcon, &[], &c.flow);
+    let mats = if parallel {
+        velocity_matrices(&c.mesh, c.beta, &c.planes, &c.core)
+    } else {
+        velocity_matrices_serial(c)
+    };
+    let v = velsum(&mats, &circ, None, &c.flow);
+    Solved {
+        gam: circ.gam,
+        gam_u: circ.gam_u,
+        gam_d: circ.gam_d,
+        control: v.total.control,
+        bound: v.total.bound,
+    }
+}
+
+fn bench_solve_chain(c: &mut Criterion) {
+    let case = b737();
+    // Fixture check: the parallel chain gives the serial one's results bit
+    // for bit, and they are finite and not trivial.
+    let (ser, par) = (solve(&case, false), solve(&case, true));
+    let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    let vbits = |v: &[Vec3]| bits(&v.iter().flat_map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>());
+    assert_eq!(bits(&ser.gam), bits(&par.gam), "GAM");
+    for u in 0..UNITS {
+        assert_eq!(bits(&ser.gam_u[u]), bits(&par.gam_u[u]), "GAM_U {u}");
+    }
+    assert_eq!(ser.gam_d.len(), case.mesh.n_controls);
+    for (d, (a, b)) in ser.gam_d.iter().zip(&par.gam_d).enumerate() {
+        assert_eq!(bits(a), bits(b), "GAM_D {d}");
+    }
+    assert_eq!(vbits(&ser.control), vbits(&par.control), "WC");
+    assert_eq!(vbits(&ser.bound), vbits(&par.bound), "WV");
+    assert_eq!(ser.gam.len(), case.mesh.vortices.len());
+    assert!(ser.gam.iter().all(|g| g.is_finite()));
+    assert!(ser.gam.iter().any(|g| g.abs() > 1e-3));
+
+    let mut group = c.benchmark_group("solve_chain_b737");
+    group.sample_size(10);
+    group.bench_function("aic/serial", |bch| {
+        bch.iter(|| normalwash_aic_serial(&case.mesh, case.beta, &case.planes, &case.core))
+    });
+    group.bench_function("aic/parallel", |bch| {
+        bch.iter(|| normalwash_aic(&case.mesh, case.beta, &case.planes, &case.core))
+    });
+    let aic = normalwash_aic(&case.mesh, case.beta, &case.planes, &case.core);
+    group.bench_function("lu", |bch| {
+        bch.iter(|| Lu::from_rows(aic.n, black_box(&aic.matrix)).unwrap())
+    });
+    group.bench_function("unit_solutions", |bch| {
+        bch.iter(|| {
+            let g0 = unit_solutions(&case.mesh, &aic, case.xyzref, None).unwrap();
+            let gd = control_unit_solutions(&case.mesh, &aic, case.xyzref, None).unwrap();
+            (g0, gd)
+        })
+    });
+    let g0 = unit_solutions(&case.mesh, &aic, case.xyzref, None).unwrap();
+    let gd = control_unit_solutions(&case.mesh, &aic, case.xyzref, None).unwrap();
+    group.bench_function("gamsum", |bch| {
+        bch.iter(|| gamsum(&g0, &gd, &[], &case.delcon, &[], black_box(&case.flow)))
+    });
+    group.bench_function("velocity_matrices/serial", |bch| {
+        bch.iter(|| velocity_matrices_serial(&case))
+    });
+    group.bench_function("velocity_matrices/parallel", |bch| {
+        bch.iter(|| velocity_matrices(&case.mesh, case.beta, &case.planes, &case.core))
+    });
+    let circ = gamsum(&g0, &gd, &[], &case.delcon, &[], &case.flow);
+    let mats = velocity_matrices(&case.mesh, case.beta, &case.planes, &case.core);
+    group.bench_function("velsum", |bch| {
+        bch.iter(|| velsum(&mats, black_box(&circ), None, &case.flow))
+    });
+    group.bench_function("chain/serial", |bch| bch.iter(|| solve(&case, false)));
+    group.bench_function("chain/parallel", |bch| bch.iter(|| solve(&case, true)));
+    group.finish();
+}
+
 criterion_group!(
     kernels,
     bench_point_kernels,
     bench_vvor,
     bench_vsrd,
-    bench_lu
+    bench_lu,
+    bench_solve_chain
 );
 criterion_main!(kernels);

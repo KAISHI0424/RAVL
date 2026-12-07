@@ -42,7 +42,16 @@ fn matches_avl_on_every_probe_line() {
                 assert!(row.ends_with(']'), "{what}");
                 let unit = &row[open + 1..row.len() - 1];
                 let unit = if unit == " " { "" } else { unit };
-                assert_eq!(f.warnings, [], "{what}");
+                // T651: a value line whose text runs past AVL's 256 columns
+                // says so; AVL read it the same way.
+                let past = line.len() > 256 && !line[256..].trim_matches([' ', '\t']).is_empty();
+                let want: Vec<String> = if past {
+                    vec!["text after column 256 is ignored, as in AVL".into()]
+                } else {
+                    vec![]
+                };
+                let got: Vec<String> = f.warnings.iter().map(|w| w.message.clone()).collect();
+                assert_eq!(got, want, "{what}");
                 let expect = if avl == UNCHANGED { default.value } else { avl };
                 let got = f.length_unit.value;
                 assert!(

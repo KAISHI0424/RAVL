@@ -1,0 +1,49 @@
+# T089: AVL 3.52 reference run cases that need no trim: alpha, beta, pb/2V,
+# qc/2V, rb/2V and every control set directly to a value. One line per case:
+# <sample> <case>: <variable>=<value> ..., with the controls by name.
+# Samples without a .run file have AVL's one default case (all zero).
+# Derived by crates/ravl-io/tests/untrimmed_cases.rs; RAVL_UPDATE_SNAPSHOTS=1
+# rewrites it.
+al 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 elevator=0.0 rudder=0.0
+allegro 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 elevator=0.0 rudder=0.0
+asond 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 aileron=0.0 elevator=0.0 rudder=0.0
+asondnaca 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 aileron=0.0 elevator=0.0 rudder=0.0
+btest 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0
+btest2 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0
+circle 1: alpha=5.72958 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0
+d81 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 flap=0.0 slat=0.0 aileron=0.0 elevator=0.0 rudder=0.0
+d81t 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 flap=0.0 slat=0.0 aileron=0.0 elevator=0.0 rudder=0.0
+ellip 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 flap1=0.0 flap2=0.0 flap3=0.0
+ellip2 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 flap1=0.0
+ellipg 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0
+gap 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0
+h 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 LEflap=0.0
+h0 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 LEflap=0.0
+h03 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 LEflap=0.0
+h05 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 LEflap=0.0
+h10 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 LEflap=0.0
+h20 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 LEflap=0.0
+h6 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0
+har 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0
+hers 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 LEflap=0.0
+hers-gp10 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 LEflap=0.0
+hers-zimg05 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0
+hers-zsym05 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 LEflap=0.0
+hershey 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 LEflap=0.0
+longwing 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 flap=0.0 aileron=0.0
+ow 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0
+sample 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0
+square 1: alpha=5.72958 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0
+sub 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 elevator=0.0 rudder=0.0
+supra-big 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 flap=0.0 aileron=0.0 elevator=0.0 rudder=0.0
+suprabad 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 flap=0.0 aileron=0.0 elevator=0.0 rudder=0.0
+supraf 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0
+sweeptest 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0
+test 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 flap=0.0 aileron=0.0 elevator=0.0 rudder=0.0
+testcdcl-section 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0
+testcdcl_surface 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0
+testdes 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0
+ttest 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 flap=0.0 aileron=0.0 elevator=0.0 rudder=0.0
+ttest0cam 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0
+vanilla2 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 flap=0.0 aileron=0.0 elevator=0.0 rudder=0.0
+wing 1: alpha=0.0 beta=0.0 pb/2V=0.0 qc/2V=0.0 rb/2V=0.0 flap=0.0 aileron=0.0

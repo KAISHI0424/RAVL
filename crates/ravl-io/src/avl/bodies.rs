@@ -102,9 +102,7 @@ pub(super) fn check_body_file(
 /// [`body_shapes`] reading the files from disk, relative to `dir` (the folder
 /// of the `.avl` file) unless a name is absolute.
 pub fn read_body_shapes(file: &AvlFile, dir: &Path) -> Vec<BodyShape> {
-    body_shapes(file, |name| {
-        crate::text::read_text(&dir.join(name)).map_err(|e| e.to_string())
-    })
+    body_shapes(file, |name| crate::text::read_shape_file(dir, name))
 }
 
 #[cfg(test)]

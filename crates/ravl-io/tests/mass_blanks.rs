@@ -41,8 +41,21 @@ fn every_file_reads_and_prints_like_avl() {
             .map(|w| w.line)
             .collect();
         assert_eq!(bad, avl_bad, "{name}: {:?}", f.warnings);
-        // Every warning is a bad line (these files have no other problem).
-        assert_eq!(f.warnings.len(), bad.len(), "{name}: {:?}", f.warnings);
+        // Every other warning is T651's: a row with only 1 to 3 numbers.
+        let others: Vec<String> = f
+            .warnings
+            .iter()
+            .filter(|w| !w.message.starts_with("bad data line ignored"))
+            .map(|w| format!("{}: {}", w.line, w.message))
+            .collect();
+        // b01's tab-separated row is one GETFLT field, so AVL reads its
+        // mass only and puts it at the origin, silently.
+        let want: &[&str] = if name == "b01_tabs" {
+            &["4: only 1 of mass, x, y, z given: the rest are 0, as in AVL"]
+        } else {
+            &[]
+        };
+        assert_eq!(others, want, "{name}");
         let ours = latin1_bytes(&f.report([0.0; 3])).unwrap();
         let avl = strip_cr(std::fs::read(dir().join(format!("{name}.summary"))).unwrap());
         assert_eq!(

@@ -63,11 +63,22 @@ jobs:
         if: matrix.run
         run: |
           bin=target/${{ matrix.target }}/release/${{ matrix.exe }}
+          # `--version` is GNU style (T156): the program and its version on
+          # line 1, the AVL version on line 2, then the licence. `-V` prints
+          # line 1 alone.
           out=$("$bin" --version)
           echo "$out"
-          expected="ravl ${{ steps.version.outputs.version }} (Rust port of AVL 3.52)"
-          if [ "$out" != "$expected" ]; then
-            echo "::error::expected '$expected', got '$out'"
+          line1=$(printf '%s\n' "$out" | sed -n 1p)
+          line2=$(printf '%s\n' "$out" | sed -n 2p)
+          want1="ravl ${{ steps.version.outputs.version }}"
+          want2="Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)"
+          if [ "$line1" != "$want1" ] || [ "$line2" != "$want2" ]; then
+            echo "::error::expected '$want1' then '$want2', got '$line1' then '$line2'"
+            exit 1
+          fi
+          short=$("$bin" -V)
+          if [ "$short" != "$want1" ]; then
+            echo "::error::-V: expected '$want1', got '$short'"
             exit 1
           fi
           "$bin" check reference/avl-3.52/runs/plane.avl

@@ -133,7 +133,7 @@ fn the_listings_page_names_real_writers_and_tests() {
     want.sort();
     commands.sort();
     assert_eq!(commands, want);
-    assert_eq!((writers, tests, planned), (22, 27, 9));
+    assert_eq!((writers, tests, planned), (23, 29, 9));
 }
 
 fn capital(s: &str) -> String {

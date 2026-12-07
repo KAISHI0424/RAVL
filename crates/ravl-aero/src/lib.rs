@@ -25,6 +25,7 @@ pub mod outele;
 pub mod outhinge;
 pub mod outsb;
 pub mod outst;
+pub mod outstrpb;
 pub mod outsurf;
 pub mod outtot;
 pub mod sfforc;
@@ -75,6 +76,7 @@ pub use outele::{ElementRow, ElementStrip, ElementSurface, element_blocks, eleme
 pub use outhinge::{HingeRow, hinge_moment_dimensional, hinge_table};
 pub use outsb::body_axis_derivatives_text;
 pub use outst::{VariableColumn, body_moment_derivatives_text, stability_derivatives_text};
+pub use outstrpb::{BodyStripRow, BodyStripSurface, body_strip_blocks, strip_forces_body_text};
 pub use outsurf::{
     SpanloadRow, StripForceRow, SurfaceForceRow, SurfaceStrips, spanload_rows, spanload_text,
     strip_force_blocks, strip_forces_text, surface_force_rows, surface_forces_text,

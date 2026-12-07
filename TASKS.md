@@ -498,7 +498,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T738 | [auto] | S | `ravl trim <file.avl> [--case N]`: run a trimmed run case (EXEC with its constraints) and print the FT totals and the converged variables | T335, T350 | Snapshot tests for plane's trimmed case and one banked case; a case that does not converge gives an exact message and exit code 1 | todo |
 | T739 | [auto] | S | `ravl trim --json`: the converged state and totals as JSON | T738 | Snapshot test; schema and validation test | todo |
 | T740 | [auto] | S | `ravl solve --case all --mrf <dir>`: one subdirectory per run case with its MRF files | T704, T717 | For vanilla's five cases each file equals the writer's output; directory names `case-<n>` | todo |
-| T741 | [auto] | S | `docs/listings.md`: which AVL commands RAVL reproduces (FT, ST, SM, SB, FN, FS, FSB, FE, FB, HM, CN, VM), the Rust writer and the CLI command of each, and the test that checks it against AVL | T716 | A test checks every writer and test file the page names exists | todo |
+| T741 | [auto] | S | `docs/listings.md`: which AVL commands RAVL reproduces (FT, ST, SM, SB, FN, FS, FSB, FE, FB, HM, CN, VM), the Rust writer and the CLI command of each, and the test that checks it against AVL | T716 | A test checks every writer and test file the page names exists | done (2026-12-07, task/T741-listings-doc: `crates/ravl-aero/tests/listings_doc.rs` checks the 22 writers are public functions, the 27 test files exist, every `Listing` and FSB has a row, and a done task's command-line call is a `ravl` subcommand) |
 
 ## Phase 7: GUI to v1.0
 

@@ -46,6 +46,11 @@ refuses it; `kept.avl`, a copy of `vanilla.avl`; and `kept.avl.bak`, so
 | `ravl fmt --write kept.avl` | Refused: `kept.avl.bak` already exists | 1 |
 | `ravl fmt refused.avl` | AVL refuses the file | 1 |
 | `ravl fmt --check --write vanilla.avl` | Options that don't go together | 2 |
+| `ravl runcases b737.run` | Lists b737's run cases | 0 |
+| `ravl runcases vanilla.run --avl b737.avl` | `vanilla.run` names controls `b737.avl` doesn't have: warnings, still listed | 0 |
+| `ravl runcases missing.run` | The `.run` file can't be read | 1 |
+| `ravl runcases refused.run` | AVL refuses `refused.avl`, the configuration it is read with | 1 |
+| `ravl runcases` | No file given | 2 |
 | `ravl stl vanilla.avl -o vanilla.stl` | Writes the STL | 0 |
 | `ravl stl vanilla.avl --format vtk --scale 0.0254 --info` | Writes `vanilla.vtk` | 0 |
 | `ravl stl plane.avl` | Nothing in the file can be meshed | 1 |

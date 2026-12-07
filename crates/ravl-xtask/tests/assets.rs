@@ -26,8 +26,10 @@ fn subcommands() -> Vec<(String, Vec<String>)> {
 
 #[test]
 fn the_command_line_is_the_programs() {
-    // The generator documents what `ravl` parses: check, mass, fmt and stl,
-    // with check's four flags, mass's --avl and --json, and stl's options.
+    // The generator documents what `ravl` parses: check, mass, fmt, runcases
+    // and stl,
+    // with check's four flags, mass's --avl and --json, runcases' --avl and
+    // stl's options.
     assert_eq!(
         subcommands(),
         [
@@ -42,6 +44,7 @@ fn the_command_line_is_the_programs() {
             ),
             ("mass".to_string(), vec!["avl".into(), "json".into()]),
             ("fmt".to_string(), vec!["check".into(), "write".into()]),
+            ("runcases".to_string(), vec!["avl".into()]),
             (
                 "stl".to_string(),
                 vec![
@@ -111,6 +114,7 @@ fn man_pages_match_the_snapshots() {
             "ravl-check.1",
             "ravl-mass.1",
             "ravl-fmt.1",
+            "ravl-runcases.1",
             "ravl-stl.1",
             "ravl-help.1"
         ]
@@ -169,6 +173,7 @@ fn xtask_writes_every_asset() {
         "ravl-check.1",
         "ravl-mass.1",
         "ravl-fmt.1",
+        "ravl-runcases.1",
         "ravl-stl.1",
         "ravl-help.1",
     ];

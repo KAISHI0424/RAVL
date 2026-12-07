@@ -12,6 +12,7 @@ Usage: `ravl <COMMAND>`
 | [`ravl check`](#ravl-check) | Load a configuration (.avl) as AVL does and report its problems |
 | [`ravl mass`](#ravl-mass) | Print the mass summary of a mass file (.mass), as AVL's MASS command does |
 | [`ravl fmt`](#ravl-fmt) | Print a configuration (.avl) rewritten in RAVL's layout (every value AVL reads is kept; comments and spacing are not) |
+| [`ravl runcases`](#ravl-runcases) | List the run cases of a run-case file (.run) as AVL reads them, in the layout AVL saves them in (OPER, S) |
 | [`ravl stl`](#ravl-stl) | Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each |
 
 ## `ravl check`
@@ -60,6 +61,20 @@ Usage: `ravl fmt [OPTIONS] <FILE>`
 |--------|-------|---------|---------|
 | `--check` |  |  | Print nothing but whether the file would change; exit code 1 if it would |
 | `--write` |  |  | Rewrite the file in place, first saving the original as FILE.bak (refused if that exists); an unchanged file is left alone |
+
+## `ravl runcases`
+
+List the run cases of a run-case file (.run) as AVL reads them, in the layout AVL saves them in (OPER, S)
+
+Usage: `ravl runcases [OPTIONS] <FILE>`
+
+| Argument | Meaning |
+|----------|---------|
+| `<FILE>` | The .run file |
+
+| Option | Value | Default | Meaning |
+|--------|-------|---------|---------|
+| `--avl` | `<AVL>` |  | The .avl file whose controls the run cases name [default: NAME.avl for the run-case file NAME.run] |
 
 ## `ravl stl`
 

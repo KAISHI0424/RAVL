@@ -57,18 +57,21 @@ fn help_lists_every_subcommand() {
             .success()
             .stdout(predicate::str::contains("Usage: ravl <COMMAND>"))
             .stdout(predicate::str::contains(
-                "  check  Load a configuration (.avl) as AVL does and report its problems",
+                "  check     Load a configuration (.avl) as AVL does and report its problems",
             ))
             .stdout(predicate::str::contains(
-                "  mass   Print the mass summary of a mass file (.mass), as AVL's MASS command does",
+                "  mass      Print the mass summary of a mass file (.mass), as AVL's MASS command does",
             ))
             .stdout(predicate::str::contains(
-                "  fmt    Print a configuration (.avl) rewritten in RAVL's layout (every value AVL reads is kept; comments and spacing are not)",
+                "  fmt       Print a configuration (.avl) rewritten in RAVL's layout (every value AVL reads is kept; comments and spacing are not)",
             ))
             .stdout(predicate::str::contains(
-                "  stl    Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each",
+                "  runcases  List the run cases of a run-case file (.run) as AVL reads them, in the layout AVL saves them in (OPER, S)",
             ))
-            .stdout(predicate::str::contains("  help   "));
+            .stdout(predicate::str::contains(
+                "  stl       Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each",
+            ))
+            .stdout(predicate::str::contains("  help      "));
     }
     ravl()
         .args(["help", "check"])

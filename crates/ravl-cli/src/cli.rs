@@ -100,6 +100,16 @@ pub enum Command {
         #[arg(long)]
         write: bool,
     },
+    /// List the run cases of a run-case file (.run) as AVL reads them, in
+    /// the layout AVL saves them in (OPER, S)
+    Runcases {
+        /// The .run file
+        file: PathBuf,
+        /// The .avl file whose controls the run cases name [default:
+        /// NAME.avl for the run-case file NAME.run]
+        #[arg(long)]
+        avl: Option<PathBuf>,
+    },
     /// Write the surfaces (with airfoil thickness) and bodies of a
     /// configuration (.avl) as one STL, OBJ or VTK file, a named solid each
     Stl {
@@ -221,7 +231,8 @@ impl Command {
             Command::Check { .. }
             | Command::Mass { .. }
             | Command::Fmt { .. }
-            | Command::Stl { .. } => None,
+            | Command::Stl { .. }
+            | Command::Runcases { .. } => None,
         }
     }
 }
@@ -274,7 +285,7 @@ mod tests {
             .get_subcommands()
             .map(|c| c.get_name().to_string())
             .collect();
-        assert_eq!(names, ["check", "mass", "fmt", "stl"]);
+        assert_eq!(names, ["check", "mass", "fmt", "runcases", "stl"]);
         let cli = Cli::try_parse_from(["ravl", "fmt", "a.avl", "--check"]).unwrap();
         assert_eq!(cli.command.pending_task(), None);
         let cli = Cli::try_parse_from(["ravl", "stl", "a.avl", "-o", "a.stl"]).unwrap();

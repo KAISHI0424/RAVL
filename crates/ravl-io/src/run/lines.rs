@@ -192,6 +192,31 @@ impl RunLines {
     }
 }
 
+/// For a run-case header read as UTF-8: where AVL's cut of the title
+/// splits a character at its end, the number of leftover bytes RAVL drops
+/// ([`text_of`]) and the limit that cut it: [`TITLE_LEN`] bytes of title or
+/// [`LINE_LEN`] columns of line (task T654). `None` for a title that ends on
+/// a whole character, for a line that is no header, and for bytes that are
+/// not UTF-8 before the cut.
+pub fn title_cut(line: &[u8]) -> Option<(usize, usize)> {
+    let full_len = line.len();
+    let line = &line[..line.len().min(LINE_LEN)];
+    let kcol = index(line, b":")?;
+    let rest = &line[kcol + 1..];
+    let limit = if rest.len() > TITLE_LEN {
+        TITLE_LEN
+    } else if full_len > LINE_LEN {
+        LINE_LEN
+    } else {
+        return None;
+    };
+    let title = strip(&rest[..rest.len().min(TITLE_LEN)]);
+    match std::str::from_utf8(title) {
+        Err(e) if e.error_len().is_none() => Some((title.len() - e.valid_up_to(), limit)),
+        _ => None,
+    }
+}
+
 /// Classify every line of a `.run` file's text, as `RUNGET` would if it
 /// went on after a read error (it stops there; see [`RunLine::ReadError`]).
 pub fn classify(text: &str) -> Vec<RunLine> {

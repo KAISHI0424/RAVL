@@ -1,0 +1,77 @@
+al.avl: WING 1382
+allegro.avl: WING 1382
+asond.avl: Wing 986
+asondnaca.avl: Wing 986
+asondnaca.avl: Tail 590
+b737.avl: Wing 1382
+b737.avl: Wing_YDUP 1382
+bd.avl: WING 2174
+bd.avl: Fuse_pod 528
+bd2.avl: WING 2174
+bd2.avl: Fuse_pod 528
+bdc.avl: WING 2570
+bdc.avl: Fuse_pod 528
+btest.avl: nothing to mesh
+btest2.avl: nothing to mesh
+circle.avl: nothing to mesh
+d81.avl: Wing 984
+d81.avl: Wing_YDUP 984
+d81t.avl: Wing 984
+d81t.avl: Wing_YDUP 984
+ellip.avl: nothing to mesh
+ellip2.avl: nothing to mesh
+ellipg.avl: nothing to mesh
+gap.avl: nothing to mesh
+greff.avl: nothing to mesh
+h.avl: nothing to mesh
+h0.avl: nothing to mesh
+h03.avl: nothing to mesh
+h05.avl: nothing to mesh
+h10.avl: nothing to mesh
+h20.avl: nothing to mesh
+h6.avl: Wing 590
+har.avl: nothing to mesh
+hers-gp10.avl: nothing to mesh
+hers-zimg05.avl: nothing to mesh
+hers-zsym05.avl: nothing to mesh
+hers.avl: nothing to mesh
+hershey.avl: nothing to mesh
+longwing.avl: nothing to mesh
+ow.avl: WING 13856
+plane.avl: nothing to mesh
+sample.avl: nothing to mesh
+square.avl: nothing to mesh
+sub.avl: Hull 1056
+supergee.avl: Wing 2174
+supergee.avl: Stab 590
+supra-big.avl: Inner_Wing 590
+supra-big.avl: Outer_Wing 986
+supra-big.avl: Outer_Wing_YDUP 986
+supra-big.avl: Fuse_pod 1968
+supra.avl: Inner_Wing 590
+supra.avl: Outer_Wing 986
+supra.avl: Outer_Wing_YDUP 986
+supra.avl: Fuse_pod 1296
+supra0.avl: Inner_Wing 590
+supra0.avl: Outer_Wing 986
+supra0.avl: Outer_Wing_YDUP 986
+supra0.avl: Fuse_pod 1296
+suprabad.avl: Inner_Wing 590
+suprabad.avl: Outer_Wing 986
+suprabad.avl: Outer_Wing_YDUP 986
+suprad.avl: Inner_Wing 590
+suprad.avl: Outer_Wing 986
+suprad.avl: Outer_Wing_YDUP 986
+suprad.avl: Fuse_pod 1296
+supraf.avl: Fuse_pod 1296
+sweeptest.avl: nothing to mesh
+test.avl: Wing 590
+testcdcl-section.avl: nothing to mesh
+testcdcl_surface.avl: nothing to mesh
+testdes.avl: nothing to mesh
+ttest.avl: Wing 590
+ttest0cam.avl: nothing to mesh
+vanilla.avl: Wing 590
+vanilla2.avl: Wing 590
+w.avl: nothing to mesh
+wing.avl: nothing to mesh

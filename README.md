@@ -15,18 +15,18 @@ Tasks in [`TASKS.md`](TASKS.md) by roadmap phase. Generated: run
 | Section | Done | Open | Blocked | Split | Total |
 |---|---:|---:|---:|---:|---:|
 | Phase 0: Setup and reference data | 22 | 0 | 0 | 0 | 22 |
-| Phase 1: Reading input files | 80 | 3 | 0 | 3 | 86 |
+| Phase 1: Reading input files | 82 | 1 | 0 | 3 | 86 |
 | Phase 2: Geometry and mesh | 93 | 5 | 0 | 9 | 107 |
-| Phase 3: Aerodynamic solver | 59 | 20 | 0 | 7 | 86 |
-| Phase 4: Trim and stability derivatives | 3 | 18 | 0 | 3 | 24 |
+| Phase 3: Aerodynamic solver | 60 | 25 | 0 | 7 | 92 |
+| Phase 4: Trim and stability derivatives | 6 | 20 | 0 | 3 | 29 |
 | Phase 5: Flight dynamics | 1 | 14 | 0 | 3 | 18 |
-| Phase 6: CLI release v0.1 | 19 | 19 | 0 | 0 | 38 |
+| Phase 6: CLI release v0.1 | 21 | 17 | 0 | 0 | 38 |
 | Phase 7: GUI to v1.0 | 0 | 9 | 0 | 0 | 9 |
 | Phase 7a: VS Code extension | 19 | 1 | 0 | 0 | 20 |
 | Phase 8b: Theory cross-check | 14 | 5 | 0 | 0 | 19 |
-| Phase 9: Bridge to CFD and FEM (STL export) | 21 | 15 | 0 | 2 | 38 |
-| Things only Kaishi can provide | 3 | 1 | 0 | 0 | 4 |
-| **All** | **334** | **110** | **0** | **27** | **471** |
+| Phase 9: Bridge to CFD and FEM (STL export) | 24 | 12 | 0 | 2 | 38 |
+| Things only Kaishi can provide | 3 | 2 | 0 | 0 | 5 |
+| **All** | **345** | **111** | **0** | **27** | **483** |
 <!-- status:end -->
 
 ## License

@@ -105,7 +105,7 @@ fn no_reference_run_case_shares_a_constraint() {
     dirs.sort();
     for dir in dirs {
         let name = dir.file_name().unwrap().to_str().unwrap().to_string();
-        let log = std::fs::read(dir.join("avl.log")).unwrap();
+        let log = lf(std::fs::read(dir.join("avl.log")).unwrap());
         assert!(
             find(&log, b"Cannot impose a constraint").is_empty(),
             "{name}"

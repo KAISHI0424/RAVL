@@ -17,6 +17,18 @@ use ravl_testdata::{outputs_dir, runs_dir};
 const COUNTS: (usize, usize, usize, usize) = (55, 89, 48, 0);
 
 /// The first table AVL printed for each run case: (case from 1, bytes).
+/// A logged session as AVL wrote it: a Windows checkout turns its line
+/// ends into CR LF, which AVL never printed.
+fn lf(bytes: Vec<u8>) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    for (i, &b) in bytes.iter().enumerate() {
+        if !(b == b'\r' && bytes.get(i + 1) == Some(&b'\n')) {
+            out.push(b);
+        }
+    }
+    out
+}
+
 fn logged_tables(log: &[u8]) -> Vec<(usize, Vec<u8>)> {
     let lines: Vec<&[u8]> = log.split(|&b| b == b'\n').collect();
     let mut out: Vec<(usize, Vec<u8>)> = Vec::new();
@@ -62,7 +74,7 @@ fn every_logged_run_case_table_is_avls() {
     names.sort();
     for dir in names {
         let name = dir.file_name().unwrap().to_str().unwrap().to_string();
-        let log = std::fs::read(dir.join("avl.log")).unwrap();
+        let log = lf(std::fs::read(dir.join("avl.log")).unwrap());
         let logged = logged_tables(&log);
         assert!(!logged.is_empty(), "{name}: no table in the log");
         let case = load(&runs_dir().join(format!("{name}.avl")))

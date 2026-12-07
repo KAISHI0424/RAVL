@@ -141,6 +141,34 @@ pub fn fortran_es(value: f64, w: usize, d: usize) -> String {
     }
 }
 
+/// Format a double-precision `value` as gfortran's list-directed output
+/// (`WRITE(LU,*)`) prints it after a character item, as AVL's OUTVM writes
+/// `'    2Ymin/Bref = ', YMIN`: 17 significant digits in 26 characters.
+/// Values that round to between 0.1 and 10^17 (and zero) are fixed
+/// notation right-justified in 21 characters and followed by 5 blanks
+/// (`   1.0000000000000000     `, `  0.10000000000000001     `); others are
+/// `d.dddddddddddddddd` with a three-digit exponent, right-justified in 26
+/// (`   9.9999999999999992E-002`). NaN and the infinities are right-justified
+/// in 26. Checked against gfortran by the probe `list_real` (T395).
+pub fn fortran_list_real(value: f64) -> String {
+    const W: usize = 26;
+    if !value.is_finite() {
+        // fortran_es names NaN and the infinities as gfortran does.
+        return fortran_es(value, W, 16);
+    }
+    let abs = value.abs();
+    let sci = format!("{abs:.16e}");
+    let (mantissa, x) = sci.split_once('e').expect("Rust's {:e} output has an 'e'");
+    let x: i32 = x.parse().expect("Rust's {:e} exponent is an integer");
+    if abs == 0.0 || (-1..17).contains(&x) {
+        // G25.17's fixed branch gives the 21 characters and 4 blanks.
+        return fortran_g(value, W - 1, 17) + " ";
+    }
+    let sign = if value.is_sign_negative() { "-" } else { "" };
+    let e_sign = if x < 0 { '-' } else { '+' };
+    format!("{:>W$}", format!("{sign}{mantissa}E{e_sign}{:03}", x.abs()))
+}
+
 /// Format `value` like Fortran's `Iw` edit descriptor: right-justified in `w`
 /// characters, or `w` asterisks when it does not fit.
 pub fn fortran_i(value: i64, w: usize) -> String {

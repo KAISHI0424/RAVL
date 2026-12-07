@@ -7,6 +7,7 @@ use ravl_io::fortran_fmt::{fortran_es, fortran_i};
 use crate::dermatb::{BodyAxisDeriv, BodyAxisDerivatives};
 use crate::dermats::{ForceDerivatives, MomentDerivatives, StabilityDeriv, StabilitySummary};
 use crate::exec::AxisOptions;
+use crate::getvm::{ShearHeader, SurfaceShear};
 use crate::influence::ImagePlanes;
 use crate::outbody::BodyForceRow;
 use crate::outele::ElementSurface;
@@ -631,6 +632,49 @@ pub fn spanload_mrf(rows: &[SpanloadRow]) -> String {
     out += &format!("{}   | # strips\n", fortran_i(rows.len() as i64, 4));
     for r in rows {
         out += &line(&r.values(), 0, "");
+    }
+    out
+}
+
+/// MRFVM's listing (the `VM` command's MRF file): the state, then per
+/// surface its name (all 40 bytes), number and strip count, y range and
+/// curve (root, one station per strip, tip), all in ES23.15.
+// Ported from AVL 3.52 aoutmrf.f: MRFVM
+#[must_use]
+pub fn shear_bending_mrf(head: &ShearHeader, surfaces: &[(&str, &SurfaceShear)]) -> String {
+    let mut out = String::from("VM\nVERSION 1.0\nShear/q and Bending Moment/q vs Y\n");
+    out += &byte_field(head.title, 60);
+    out += "\n";
+    out += &line(
+        &[
+            head.mach,
+            head.alpha,
+            head.cl,
+            head.beta,
+            head.refs.sref,
+            head.refs.bref,
+        ],
+        2,
+        "| Mach, alpha, CLtot, beta, Sref, Bref",
+    );
+    out += &count(surfaces.len(), "| # surfaces");
+    let curve = "| 2Y/Bref, Vz/(q*Sref), Mx/(q*Bref*Sref)";
+    for (n, (name, s)) in surfaces.iter().enumerate() {
+        out += "SURFACE\n";
+        out += &byte_field(name, 40);
+        out += "\n";
+        out += &format!(
+            "{} {}    | Surface #, # strips\n",
+            fortran_i(n as i64 + 1, 4),
+            fortran_i(s.strips.len() as i64, 4)
+        );
+        out += &line(&[s.y_min, s.y_max], 2, "| 2Ymin/Bref, 2Ymax/Bref");
+        let p = |p: &crate::getvm::ShearStation| [p.y, p.shear, p.moment];
+        out += &line(&p(&s.root), 2, &format!("{curve} : root"));
+        for station in &s.strips {
+            out += &line(&p(station), 2, curve);
+        }
+        out += &line(&p(&s.tip), 2, &format!("{curve} : tip"));
     }
     out
 }

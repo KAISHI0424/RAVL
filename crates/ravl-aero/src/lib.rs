@@ -57,7 +57,7 @@ pub use gamsum::{Circulation, Flow, body_strengths, gamsum};
 pub use gdcalc::{
     control_state_rhs, control_state_solutions, design_state_rhs, design_state_solutions,
 };
-pub use getvm::{ShearStation, SurfaceShear, shear_bending};
+pub use getvm::{ShearHeader, ShearStation, SurfaceShear, shear_bending, shear_bending_text};
 pub use hinge::{HingeMoment, hinge_moments};
 pub use influence::{CoreSize, FieldPoint, Horseshoe, ImagePlanes, vvor, vvor_par};
 pub use lattice::{bound_points, control_points, horseshoes};
@@ -65,8 +65,8 @@ pub use linsolve::{CONDITION_WARNING, ConditionWarning, Lu, LuError};
 pub use mach::{MachError, prandtl_glauert};
 pub use mrf::{
     body_axis_derivatives_mrf, body_forces_mrf, body_moment_derivatives_mrf, element_forces_mrf,
-    hinge_moments_mrf, spanload_mrf, stability_derivatives_mrf, strip_forces_mrf,
-    surface_forces_mrf, total_forces_mrf,
+    hinge_moments_mrf, shear_bending_mrf, spanload_mrf, stability_derivatives_mrf,
+    strip_forces_mrf, surface_forces_mrf, total_forces_mrf,
 };
 pub use outbody::{BodyForceHeader, BodyForceRow, body_force_row, body_forces_text};
 pub use outele::{ElementRow, ElementStrip, ElementSurface, element_blocks, element_forces_text};

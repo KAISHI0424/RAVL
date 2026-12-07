@@ -1,8 +1,9 @@
 //! The surface-force listing of AVL's `FN` command (`OUTSURF` in
 //! aoutput.f), as the text AVL prints: each surface's loads referred to
 //! the configuration's reference values, then referred to the surface's
-//! own area and mean chord; and the strip-force listing of the `FS`
-//! command (`OUTSTRP`): each surface's loads, then its strips'.
+//! own area and mean chord; the strip-force listing of the `FS` command
+//! (`OUTSTRP`): each surface's loads, then its strips'; and the `CN`
+//! command's spanloading file (`OUTCNC`).
 
 use ravl_geom::mesh::Mesh;
 use ravl_io::fortran_fmt::{fortran_f, fortran_g, fortran_i};
@@ -314,6 +315,81 @@ pub fn strip_forces_text(
     out
 }
 
+/// One strip's line of the `CN` spanloading file.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SpanloadRow {
+    /// The strip's first vortex's bound-leg midpoint `(RV1 + RV2)/2`.
+    pub mid: [f64; 3],
+    /// `CNC`, `CL_LSTRP`, `CHORD`, `WSTRIP` and `WSTRIP*CHORD`.
+    pub cnc: f64,
+    pub cl: f64,
+    pub chord: f64,
+    pub width: f64,
+    pub area: f64,
+}
+
+impl SpanloadRow {
+    /// The eight numbers in the file's order.
+    #[must_use]
+    pub fn values(&self) -> [f64; 8] {
+        [
+            self.mid[0],
+            self.mid[1],
+            self.mid[2],
+            self.cnc,
+            self.cl,
+            self.chord,
+            self.width,
+            self.area,
+        ]
+    }
+}
+
+/// Every strip's line from a solution at the reference point `xyz_ref`.
+///
+/// # Panics
+/// If `solution` was not solved on `mesh`, or a strip has no vortex.
+#[must_use]
+pub fn spanload_rows(mesh: &Mesh, solution: &Solution, xyz_ref: [f64; 3]) -> Vec<SpanloadRow> {
+    let local = strips_local(mesh, &solution.strips, &solution.flow, xyz_ref);
+    mesh.strips
+        .iter()
+        .enumerate()
+        .map(|(j, s)| {
+            assert!(s.n_vortices > 0, "a strip has vortices");
+            let v = &mesh.vortices[s.first_vortex];
+            SpanloadRow {
+                mid: [
+                    0.5 * (v.left.x + v.right.x),
+                    0.5 * (v.left.y + v.right.y),
+                    0.5 * (v.left.z + v.right.z),
+                ],
+                cnc: solution.strips[j].cnc,
+                cl: local[j].cl,
+                chord: s.chord,
+                width: s.width,
+                area: s.width * s.chord,
+            }
+        })
+        .collect()
+}
+
+/// OUTCNC's text, the spanloading file AVL's `CN` command writes (its
+/// "full" form, the only one AVL 3.52 writes): one line of eight `F12.6`
+/// numbers per strip, no heading.
+// Ported from AVL 3.52 aoutput.f: OUTCNC
+#[must_use]
+pub fn spanload_text(rows: &[SpanloadRow]) -> String {
+    let mut out = String::new();
+    for r in rows {
+        // FORMAT (8(F12.6,1X)): the last blank is not written.
+        let fields: Vec<String> = r.values().iter().map(|x| fortran_f(*x, 12, 6)).collect();
+        out += &fields.join(" ");
+        out += "\n";
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -437,6 +513,22 @@ mod tests {
         .join("\n")
             + "\n";
         assert_eq!(text, want);
+    }
+
+    #[test]
+    fn one_spanloading_line_per_strip() {
+        let r = SpanloadRow {
+            mid: [0.25, -1.5, 0.0],
+            cnc: 1.25,
+            cl: -0.5,
+            chord: 0.75,
+            width: 0.125,
+            area: 0.09375,
+        };
+        let text = spanload_text(&[r, r]);
+        let line = "    0.250000    -1.500000     0.000000     1.250000    -0.500000     0.750000     0.125000     0.093750\n";
+        assert_eq!(text, format!("{line}{line}"));
+        assert_eq!(spanload_text(&[]), "");
     }
 
     #[test]

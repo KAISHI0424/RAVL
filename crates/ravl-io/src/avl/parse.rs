@@ -5,8 +5,8 @@ use crate::userio::{Item, ReadError, read_items};
 
 use super::model::{fortran_count, range_is_full};
 use super::{
-    Airfoil, AirfoilSpec, AvlFile, Body, BodyFile, BodySection, CdCl, Control, Design, Header,
-    Section, SpanSpacing, Surface, VortexCore, Warning,
+    Airfoil, AirfoilSpec, AvlFile, Body, BodyFile, BodySection, CdCl, Control, Design, DroppedBody,
+    Header, Section, SpanSpacing, Surface, VortexCore, Warning,
 };
 
 /// Cursor over the significant lines of a file.
@@ -489,9 +489,7 @@ pub fn parse_avl_reading(
 /// [`parse_avl_reading`] with the files read from disk, relative to `dir`
 /// (the folder of the `.avl` file) unless a name is absolute.
 pub fn parse_avl_in(src: &str, dir: &std::path::Path) -> Result<AvlFile, LexError> {
-    parse_avl_reading(src, |name| {
-        crate::text::read_text(&dir.join(name)).map_err(|e| e.to_string())
-    })
+    parse_avl_reading(src, |name| crate::text::read_shape_file(dir, name))
 }
 
 /// [`parse_avl_in`] with one more check of each surface when AVL builds it
@@ -505,7 +503,7 @@ pub fn parse_avl_in_checking(
     dir: &std::path::Path,
     mut check: impl FnMut(&Surface) -> Result<(), LexError>,
 ) -> Result<AvlFile, LexError> {
-    let mut read = |name: &str| crate::text::read_text(&dir.join(name)).map_err(|e| e.to_string());
+    let mut read = |name: &str| crate::text::read_shape_file(dir, name);
     parse(src, Some(&mut read), Some(&mut check), None, false)
 }
 
@@ -536,7 +534,7 @@ pub fn parse_avl_bytes_with(
     mut shape: impl FnMut(&ShapePoints<'_>) -> Result<Vec<Warning>, LexError>,
 ) -> Result<AvlFile, LexError> {
     let decoded = crate::text::decode(bytes);
-    let mut read = |name: &str| crate::text::read_text(&dir.join(name)).map_err(|e| e.to_string());
+    let mut read = |name: &str| crate::text::read_shape_file(dir, name);
     parse(
         &decoded.text,
         Some(&mut read),
@@ -693,6 +691,7 @@ fn parse(
     let mut bodies: Vec<Body> = Vec::new();
     // The line of each body's `Nbody Bspace`, for the node-limit warning.
     let mut body_lines: Vec<usize> = Vec::new();
+    let mut dropped_bodies: Vec<DroppedBody> = Vec::new();
     let mut active = Active::None;
 
     while let Some(line) = lines.peek() {
@@ -876,7 +875,12 @@ fn parse(
                         bodies[i].files.push(file);
                         if let Some(w) = dropped {
                             warnings.push(w);
-                            bodies.pop();
+                            if let Some(b) = bodies.pop() {
+                                dropped_bodies.push(DroppedBody {
+                                    name: b.name,
+                                    line: b.line,
+                                });
+                            }
                             body_lines.pop();
                             active = Active::None;
                         }
@@ -1168,6 +1172,7 @@ fn parse(
         surfaces,
         bodies,
         warnings,
+        dropped_bodies,
     })
 }
 

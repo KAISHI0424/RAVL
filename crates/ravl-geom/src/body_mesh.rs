@@ -5,7 +5,8 @@
 //! of revolution: a ring of `n_around` points in the y-z plane around each
 //! node (`point + r (0, cos phi, sin phi)`), quads between neighbouring rings
 //! split into two triangles, and each end closed by a fan to one point on the
-//! axis (or, where the end radius is 0, the rings meet in that point
+//! axis (or, where the end radius is 0, or within [`END_POINT_TOLERANCE`]
+//! of the length, the rings meet in that point
 //! directly). Triangles face outward (positive enclosed volume).
 //!
 //! Each ring is a regular polygon, so the mesh volume is exactly
@@ -66,8 +67,16 @@ pub fn polygon_factor(n: usize) -> f64 {
     n * (2.0 * PI / n).sin() / (2.0 * PI)
 }
 
+/// An end node whose radius is at most this fraction of the body's length
+/// (tail x less nose x) is meshed as a point (task T653). AVL's sample
+/// `sub.avl` ends its hull with a radius of about 1e-16 (rounding noise of
+/// the radius from the shape's area), whose ring of 16 points rounds to one
+/// point in single-precision STL.
+pub const END_POINT_TOLERANCE: f64 = 1e-12;
+
 /// The closed, outward-facing triangle mesh of a body with these source-line
 /// `nodes` (nose to tail, x increasing), with `n_around` points per ring.
+/// An end radius within [`END_POINT_TOLERANCE`] of the length is a point.
 pub fn body_mesh(nodes: &[BodyNode], n_around: usize) -> Result<Vec<Triangle>, BodyMeshError> {
     let n = nodes.len();
     if n < 2 {
@@ -92,6 +101,22 @@ pub fn body_mesh(nodes: &[BodyNode], n_around: usize) -> Result<Vec<Triangle>, B
             return Err(BodyMeshError::NotIncreasing { node: i });
         }
     }
+    let end_tol = END_POINT_TOLERANCE * (nodes[n - 1].point.x - nodes[0].point.x);
+    let mut ends = [nodes[0], nodes[n - 1]];
+    for e in &mut ends {
+        if e.radius <= end_tol {
+            e.radius = 0.0;
+        }
+    }
+    let mut owned;
+    let nodes = if ends[0] != nodes[0] || ends[1] != nodes[n - 1] {
+        owned = nodes.to_vec();
+        owned[0] = ends[0];
+        owned[n - 1] = ends[1];
+        &owned[..]
+    } else {
+        nodes
+    };
     if n == 2 && nodes[0].radius == 0.0 && nodes[1].radius == 0.0 {
         return Err(BodyMeshError::Flat);
     }

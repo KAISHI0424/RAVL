@@ -78,6 +78,41 @@ pub enum LoadError {
     RunCrash { path: PathBuf, line: usize },
 }
 
+impl RunFile {
+    /// `RUNGET`'s report, when the file was read (to its end or to an
+    /// error).
+    pub fn report(&self) -> Option<&RunGetReport> {
+        match self {
+            RunFile::Missing => None,
+            RunFile::Read { report, .. } | RunFile::ReadError { report, .. } => Some(report),
+        }
+    }
+}
+
+impl Case {
+    /// The `.run` file's warnings (T621) as `ravl check` prints a file's
+    /// warnings (T649): `<run file>:<line>: warning: <message>`, in line
+    /// order; none without a `.run` file.
+    pub fn run_warnings(&self) -> Vec<String> {
+        self.run
+            .report()
+            .map(|r| {
+                r.warnings
+                    .iter()
+                    .map(|w| {
+                        format!(
+                            "{}:{}: warning: {}",
+                            self.run_path.display(),
+                            w.line,
+                            w.message()
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+}
+
 impl std::fmt::Display for LoadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

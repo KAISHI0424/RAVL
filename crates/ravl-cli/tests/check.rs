@@ -149,6 +149,22 @@ fn avl_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// `f` with its file-name warnings as `ravl check` prints them when run in
+/// the file's folder `dir` with a bare file name: the shape file tried is
+/// then relative, in the current folder (T622), not under `dir`.
+fn as_run_in_folder(mut f: ravl_io::avl::AvlFile, dir: &Path) -> ravl_io::avl::AvlFile {
+    let dir: PathBuf = dir.components().collect();
+    let prefix = format!("tried {}{}", dir.display(), std::path::MAIN_SEPARATOR);
+    let folder = format!(", in folder {}", dir.display());
+    for w in &mut f.warnings {
+        w.message = w
+            .message
+            .replace(&prefix, "tried ")
+            .replace(&folder, ", in the current folder");
+    }
+    f
+}
+
 /// Every scenario file checked against AVL in `tests/data/avl-quirks/`:
 /// output and exit code exactly as the library's result says.
 #[test]
@@ -166,6 +182,7 @@ fn every_scenario_file() {
         let out = check(dir, name);
         match ravl_geom::input::load_avl_bytes(&src, dir) {
             Ok(f) => {
+                let f = as_run_in_folder(f, dir);
                 assert_eq!(out.status.code(), Some(0), "{name}");
                 let latin1 = ravl_io::text::decode(&src).latin1;
                 notes += usize::from(latin1);
@@ -342,6 +359,7 @@ fn klmax_scenarios_warn_like_avl() {
         // k08's body without BFILE).
         let f = ravl_geom::input::load_avl_bytes(&std::fs::read(dir.join(&file)).unwrap(), &dir)
             .unwrap();
+        let f = as_run_in_folder(f, &dir);
         assert_eq!(counts(&f).1, *n_bodies, "{name}");
         assert_eq!(stdout, expected_report(&file, &f), "{name}");
     }

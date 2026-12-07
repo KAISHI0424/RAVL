@@ -16,8 +16,8 @@ pub use crate::Warning;
 pub use bodies::{BodyShape, body_shapes, read_body_shapes};
 pub use header::{Header, Symmetry, VortexCore};
 pub use model::{
-    Airfoil, AirfoilSpec, AvlFile, Body, BodyFile, BodySection, CdCl, Control, Design, Section,
-    SpanSpacing, Surface, range_is_full,
+    Airfoil, AirfoilSpec, AvlFile, Body, BodyFile, BodySection, CdCl, Control, Design, DroppedBody,
+    Section, SpanSpacing, Surface, range_is_full,
 };
 pub use parse::{
     BODY_LIMIT, BODY_NODE_LIMIT, BODY_NODES_TOTAL_LIMIT, CHORD_VORTEX_LIMIT, NAME_LENGTH,

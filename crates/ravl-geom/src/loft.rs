@@ -104,6 +104,23 @@ impl IndexedMesh {
             .collect()
     }
 
+    /// The `YDUPLICATE` image of this mesh about the plane y = `ydup`,
+    /// placed as AVL places image surfaces and bodies (`SDUPL`, `BDUPL`:
+    /// `-y + YOFF` with `YOFF = 2 Ydup`): x and z kept, y mirrored, and each
+    /// triangle's last two corners swapped so it still faces outward.
+    /// Vertex `i` of the image is the image of vertex `i`.
+    // Ported from AVL 3.52 amake.f: SDUPL, BDUPL (YOFF = 2.0*YDUPL; -Y + YOFF)
+    pub fn mirrored_y(&self, ydup: f64) -> IndexedMesh {
+        IndexedMesh {
+            vertices: self
+                .vertices
+                .iter()
+                .map(|&v| crate::vec::mirror_y(v, ydup))
+                .collect(),
+            triangles: self.triangles.iter().map(|&[a, b, c]| [a, c, b]).collect(),
+        }
+    }
+
     /// Total surface area.
     pub fn area(&self) -> f64 {
         self.triangles
@@ -114,6 +131,32 @@ impl IndexedMesh {
             })
             .sum()
     }
+}
+
+/// A point's `YDUPLICATE` image about y = `ydup` ([`crate::vec::mirror_y`],
+/// AVL's `-y + 2 Ydup`), as an array.
+pub fn mirror_point_y(p: [f64; 3], ydup: f64) -> [f64; 3] {
+    crate::vec::mirror_y(p.into(), ydup).to_array()
+}
+
+/// [`IndexedMesh::mirrored_y`] for STL triangles (a body mesh,
+/// [`crate::body_mesh::body_mesh`]): every corner mirrored, the last two
+/// corners swapped.
+pub fn mirror_triangles_y(
+    triangles: &[ravl_io::stl::Triangle],
+    ydup: f64,
+) -> Vec<ravl_io::stl::Triangle> {
+    triangles
+        .iter()
+        .map(|t| {
+            let [a, b, c] = t.vertices;
+            ravl_io::stl::Triangle::new(
+                mirror_point_y(a, ydup),
+                mirror_point_y(c, ydup),
+                mirror_point_y(b, ydup),
+            )
+        })
+        .collect()
 }
 
 /// Why rings can't be lofted.
@@ -280,6 +323,8 @@ pub enum WingMeshError {
     },
     /// The rings could not be lofted.
     Loft(LoftError),
+    /// [`wing_mesh_with`] was asked for fewer than 2 chordwise points.
+    ChordPoints(usize),
 }
 
 impl std::fmt::Display for WingMeshError {
@@ -295,6 +340,9 @@ impl std::fmt::Display for WingMeshError {
                 write!(f, "section at line {line}: {error}")
             }
             WingMeshError::Loft(e) => write!(f, "{e}"),
+            WingMeshError::ChordPoints(n) => {
+                write!(f, "{n} chordwise points: a wing mesh needs at least 2")
+            }
         }
     }
 }
@@ -315,6 +363,33 @@ pub fn wing_mesh(
     surface: &ravl_io::avl::Surface,
     dir: &std::path::Path,
 ) -> Result<IndexedMesh, WingMeshError> {
+    wing_mesh_stations(surface, dir, None)
+}
+
+/// [`wing_mesh`] with every section's outline resampled to `chord_points`
+/// stations ([`resample_shape`], cosine spacing), so every ring has the same
+/// chordwise resolution whatever the airfoils' own station counts (task
+/// T643, the library side of `ravl stl --chord-points`).
+///
+/// # Errors
+/// [`WingMeshError::ChordPoints`] for fewer than 2 points, else as
+/// [`wing_mesh`] (the resampled outline is checked too).
+pub fn wing_mesh_with(
+    surface: &ravl_io::avl::Surface,
+    dir: &std::path::Path,
+    chord_points: usize,
+) -> Result<IndexedMesh, WingMeshError> {
+    if chord_points < 2 {
+        return Err(WingMeshError::ChordPoints(chord_points));
+    }
+    wing_mesh_stations(surface, dir, Some(chord_points))
+}
+
+fn wing_mesh_stations(
+    surface: &ravl_io::avl::Surface,
+    dir: &std::path::Path,
+    chord_points: Option<usize>,
+) -> Result<IndexedMesh, WingMeshError> {
     let intervals = crate::placement::surface_intervals(surface);
     let mut rings = Vec::with_capacity(surface.sections.len());
     for (k, sec) in surface.sections.iter().enumerate() {
@@ -322,11 +397,20 @@ pub fn wing_mesh(
             section: k,
             line: sec.line,
         })?;
-        crate::outline::closed_outline(&shape).map_err(|error| WingMeshError::Outline {
+        let outline_error = |error| WingMeshError::Outline {
             section: k,
             line: sec.line,
             error,
-        })?;
+        };
+        crate::outline::closed_outline(&shape).map_err(outline_error)?;
+        let shape = match chord_points {
+            Some(n) => {
+                let r = resample_shape(&shape, n);
+                crate::outline::closed_outline(&r).map_err(outline_error)?;
+                r
+            }
+            None => shape,
+        };
         let at = match intervals.get(k) {
             Some(i) => i.left,
             None => match intervals.last() {
@@ -337,4 +421,85 @@ pub fn wing_mesh(
         rings.push(section_ring(&shape, &at));
     }
     loft_rings(&rings).map_err(WingMeshError::Loft)
+}
+
+/// Cosine-spaced chord fractions `0.5 (1 - cos(pi j / (n - 1)))`, `j = 0..n`:
+/// exactly 0 first and exactly 1 last, dense at both edges. `n >= 2`.
+pub fn cosine_stations(n: usize) -> Vec<f64> {
+    let last = n - 1;
+    (0..n)
+        .map(|j| {
+            if j == 0 {
+                0.0
+            } else if j == last {
+                1.0
+            } else {
+                0.5 * (1.0 - (std::f64::consts::PI * j as f64 / last as f64).cos())
+            }
+        })
+        .collect()
+}
+
+/// `shape` at `n` cosine-spaced stations ([`cosine_stations`], `n >= 2`):
+/// every per-station value (outline points, slope, thickness) interpolated
+/// linearly in the shape's own stations [`SectionShape::x`]. The first and
+/// last stations keep the shape's own first and last values bit for bit, so
+/// sharp and blunt edges stay as they are. Where the shape repeats a
+/// station (a jump), a target before it interpolates towards the first
+/// value and a target on or after it starts from the last.
+pub fn resample_shape(shape: &SectionShape, n: usize) -> SectionShape {
+    let xs = &shape.x;
+    let m = xs.len();
+    let (x0, x1) = (xs[0], xs[m - 1]);
+    let targets: Vec<f64> = cosine_stations(n)
+        .iter()
+        .enumerate()
+        .map(|(j, &t)| {
+            if j == 0 {
+                x0
+            } else if j == n - 1 {
+                x1
+            } else {
+                x0 + t * (x1 - x0)
+            }
+        })
+        .collect();
+    // For each target: (segment start i, weight w) with value = v[i] + w (v[i+1] - v[i]).
+    let at: Vec<(usize, f64)> = targets
+        .iter()
+        .enumerate()
+        .map(|(j, &t)| {
+            if j == 0 {
+                (0, 0.0)
+            } else if j == n - 1 {
+                (m - 1, 0.0)
+            } else {
+                let i = xs[..m - 1].partition_point(|&x| x <= t).saturating_sub(1);
+                let i = i.min(m - 2);
+                let h = xs[i + 1] - xs[i];
+                (i, if h > 0.0 { (t - xs[i]) / h } else { 0.0 })
+            }
+        })
+        .collect();
+    let f = |v: &[f64]| -> Vec<f64> {
+        at.iter()
+            .map(|&(i, w)| {
+                if w == 0.0 {
+                    v[i]
+                } else {
+                    v[i] + w * (v[i + 1] - v[i])
+                }
+            })
+            .collect()
+    };
+    SectionShape {
+        kind: shape.kind,
+        x: targets.clone(),
+        slope: f(&shape.slope),
+        thickness: f(&shape.thickness),
+        x_lower: f(&shape.x_lower),
+        z_lower: f(&shape.z_lower),
+        x_upper: f(&shape.x_upper),
+        z_upper: f(&shape.z_upper),
+    }
 }

@@ -590,3 +590,24 @@ velocity=241
  Run case 26:  case 26
  alpha -> CL = 26.5
  Mach = 0.26
+=== w01_silent | flap
+ alpha -> CL = 1.25
+ Mach = 0.5
+ ---------------------------------------------
+ Run case  1:  w01 ttttttttttttttttttttttttttttttttttttttttttttttttttxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+ Mach = 0.1
+ Mach = 0.111111111111111111111111111111111111111111111111111111111111111111111999
+                                                                                Mach = 7
+ bogus = 2
+ alpha -> bogus = 3
+ nothing -> CL = 4
+ Run case 26:  past NRMAX
+ alpha -> CL = 26.5
+ Mach = 0.26
+ 
+ Run case  2:  w01b
+ flap -> flap = 0.75                                                                      
+ Run case  0:  zero
+ CL = 3
+ Run case 99:  big
+ CL = 4

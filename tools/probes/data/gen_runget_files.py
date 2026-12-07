@@ -176,6 +176,34 @@ def main():
     out += section("l04_big_and_negative", "", cases([3, 100, 999, -1, -99, 0, 4]))
     out += section("l05_26_only", "", cases([26]))
 
+    # T621: lines RUNGET skips or cuts without a message. Value lines before
+    # the first header and after an out-of-range one, text past column 80
+    # (a value cut short, an `=` past it, a long title), and the printed
+    # unknown names and NRMAX index, each of which RAVL warns about with a
+    # line number.
+    out += section("w01_silent", "flap", [
+        " alpha -> CL = 1.25",
+        " Mach = 0.5",
+        " ---------------------------------------------",
+        " Run case  1:  w01 " + "t" * 50 + "x" * 30,
+        " Mach = 0.1",
+        " Mach = 0." + "1" * 69 + "999",
+        " " * 79 + " Mach = 7",
+        " bogus = 2",
+        " alpha -> bogus = 3",
+        " nothing -> CL = 4",
+        " Run case 26:  past NRMAX",
+        " alpha -> CL = 26.5",
+        " Mach = 0.26",
+        " ",
+        " Run case  2:  w01b",
+        " flap -> flap = 0.75" + " " * 70,
+        " Run case  0:  zero",
+        " CL = 3",
+        " Run case 99:  big",
+        " CL = 4",
+    ])
+
     for line in out:
         print(line)
 

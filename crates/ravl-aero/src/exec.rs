@@ -660,6 +660,40 @@ pub fn exec(
     newton_loop(file, mesh, &prepared, icon, conval, p, deldes, niter, axes)
 }
 
+/// [`exec`] on a setup built beforehand, as AVL's `EXEC` runs when
+/// `LAIC`, `LSRD` and `LVEL` are still true: many trims of one mesh at one
+/// Mach number and reference point share the influence matrices, their
+/// factorization and the unit solutions. The result equals [`exec`]'s
+/// with the setup's body point bit for bit.
+///
+/// # Errors
+/// As [`exec`].
+///
+/// # Panics
+/// If the start (after its direct settings) has another Mach number or
+/// reference point than the setup ([`Prepared::serves`]). The setup must
+/// have been built for `file` and `mesh`.
+// Ported from AVL 3.52 aoper.f: EXEC (the Newton loop, setup kept)
+#[allow(clippy::too_many_arguments)]
+pub fn exec_with_setup(
+    prepared: &Prepared,
+    file: &AvlFile,
+    mesh: &Mesh,
+    icon: &[usize],
+    conval: &[f64],
+    start: &OperatingPoint,
+    deldes: &[f64],
+    niter: usize,
+    axes: AxisOptions,
+) -> Result<Trimmed, TrimError> {
+    let p = exec_start(file, icon, conval, start, niter)?;
+    assert!(
+        prepared.serves(&p),
+        "the setup is for another Mach number or reference point"
+    );
+    newton_loop(file, mesh, prepared, icon, conval, p, deldes, niter, axes)
+}
+
 /// `EXEC`'s start: the constraint tables checked against the number of
 /// controls, then (with `niter` > 0) the flight variables the run case
 /// gives directly set from `start`.

@@ -31,7 +31,29 @@
 //! GDD <k> <n> <i> <GAM_D(i,n)>    (GDCALC at state k: every control, every vortex)
 //! GDG <k> <n> <i> <GAM_G(i,n)>    (GDCALC at state k: every design, every vortex)
 //! FSTRIP <j> <CFSTRP(3)> <CMSTRP(3)> <CLSTRP> <CDSTRP> <CYSTRP>  (AERO at STATE, T317; every strip)
+//! FSPAN <j> <CNC> <CL_LSTRP> <CD_LSTRP> <CMC4_LSTRP> <CA_LSTRP> <CN_LSTRP> <CLT_LSTRP>
+//!       <CLA_LSTRP> <CMLE_LSTRP>   (strip-local loading, T322; every strip)
 //! FSURF <is> <CFSURF(3)> <CMSURF(3)> <CLSURF> <CDSURF> <CYSURF>  (every surface)
+//! FSURFL <is> <CF_LSRF(3)> <CM_LSRF(3)> <CL_LSRF> <CD_LSRF>   (surface-local loads, T357)
+//! DCP <i> <DCP(i)> <DCP_U(i,1..6)>   (SFFORC's loading, T318; sampled rows)
+//! DCPD <n> <i> <DCP_D(i,n)>       (every control, sampled rows)
+//! DCPG <n> <i> <DCP_G(i,n)>       (every design, sampled rows)
+//! FSTRU <n> <j> <CFST_U(3)> <CMST_U(3)> <CLST_U> <CDST_U> <CYST_U> <CNC_U>
+//!                                 (SFFORC's strip sensitivities, T323: n = 1..6, every strip)
+//! FSTRD <n> <j> ... / FSTRG <n> <j> ...   (every control / design, every strip)
+//! FSURU <n> <is> <CFS_U(3)> <CMS_U(3)> <CLS_U> <CDS_U> <CYS_U>   (n = 1..6, every surface)
+//! FSURD <n> <is> ... / FSURG <n> <is> ...   (every control / design, every surface)
+//! FBODY <ib> <CFBDY(3)> <CMBDY(3)> <CLBDY> <CDBDY> <CYBDY>   (BDFORC, T324; every body)
+//! DCPB <ib> <l> <DCPB(1:3,l)>     (every body segment's first node)
+//! FTOT <CFTOT(3)> <CMTOT(3)> <CLTOT> <CDTOT> <CYTOT> <CDVTOT>   (AERO's totals)
+//! FTOTU <n> <CFTOT_U(3)> <CMTOT_U(3)> <CLTOT_U> <CDTOT_U> <CYTOT_U>   (n = 1..6)
+//! FTOTD <n> ... / FTOTG <n> ...   (every control / design)
+//! BTOTU <n> ...                   (BDFORC alone: the bodies' unit sensitivities, n = 1..6)
+//! TPRT <j> <RT1> <RT2> <RTC> <NY> <NZ>   (TPFORC's wake trace of strip j, T327)
+//! TPV <j> <GAMS> <VY> <VZ> <DWWAKE>       (strip circulation, trace velocity, T328)
+//! TPVU <j> <GAMS_U(1:6)> <VY_U(1:6)> <VZ_U(1:6)>   (after each TPV row)
+//! TPFF <CLFF> <CYFF> <CDFF> <SPANEF>      (Trefftz-plane totals, T329)
+//! TPFFU|TPFFD|TPFFG <n> ...               (their sensitivities: unit, control, design)
 //! ```
 //!
 //! The sampled rows are [`solver_rows`]. Other lines are AVL's own messages,
@@ -47,6 +69,11 @@ use crate::geom::Fields;
 /// (`b737`), and design variables without and with a body and controls
 /// (`testdes`, `supra`).
 pub const SOLVER_CASES: [&str; 6] = ["vanilla", "plane", "bd", "b737", "testdes", "supra"];
+
+/// The samples with viscous drag (`CDCL` polars) that also have a solver
+/// dump (T085). They are not in [`SOLVER_CASES`], whose counts many tests
+/// pin.
+pub const VISCOUS_CASES: [&str; 2] = ["testcdcl-section", "testcdcl_surface"];
 
 /// The flight state of a solver dump's GAMSUM rows.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -91,6 +118,115 @@ pub struct ForceRow {
     pub cd: f64,
     /// `CYSTRP` or `CYSURF`.
     pub cy: f64,
+}
+
+/// SFFORC's strip-local loading on one strip (T322), as the FS print and
+/// the spanloading plots use it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SpanRow {
+    /// `CNC`: spanloading, chord times the normal force coefficient.
+    pub cnc: f64,
+    /// `CL_LSTRP`: lift in the strip's own lift direction.
+    pub cl: f64,
+    /// `CD_LSTRP`: drag along the freestream.
+    pub cd: f64,
+    /// `CMC4_LSTRP`: pitching moment about the quarter chord.
+    pub cm_c4: f64,
+    /// `CA_LSTRP`: axial force in the strip's incidence frame.
+    pub ca: f64,
+    /// `CN_LSTRP`: normal force in the strip's incidence frame.
+    pub cn: f64,
+    /// `CLT_LSTRP`: lift referred to the perpendicular velocity.
+    pub cl_perp: f64,
+    /// `CLA_LSTRP`: lift referred to the total local velocity.
+    pub cl_local: f64,
+    /// `CMLE_LSTRP`: moment about the leading edge segment.
+    pub cm_le: f64,
+}
+
+/// One strip's force sensitivity to one variable (T323): `CFST_*`,
+/// `CMST_*` (about `XYZREF`), `CLST_*`, `CDST_*`, `CYST_*` and `CNC_*`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DerivRow {
+    /// The force: the body-axis force and moment and the stability-axis
+    /// lift, drag and side force.
+    pub force: ForceRow,
+    /// The spanloading `CNC_*`.
+    pub cnc: f64,
+}
+
+/// SFFORC's surface-local loads on one surface (T357): referred to the
+/// surface's own area and mean chord, moments about its root LE point.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SurfaceLocalRow {
+    /// `CF_LSRF(1:3)`.
+    pub cf: [f64; 3],
+    /// `CM_LSRF(1:3)`.
+    pub cm: [f64; 3],
+    /// `CL_LSRF`: along the surface's lift direction.
+    pub cl: f64,
+    /// `CD_LSRF`: along `VINF`.
+    pub cd: f64,
+}
+
+/// AERO's totals (T324): the force and moment rows plus the viscous
+/// drag `CDVTOT`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TotalRow {
+    /// `CFTOT`, `CMTOT`, `CLTOT`, `CDTOT`, `CYTOT`.
+    pub force: ForceRow,
+    /// `CDVTOT`.
+    pub cdv: f64,
+}
+
+/// TPFORC's wake trace of one strip (T327): its last vortex's bound-leg
+/// ends and control point in PGMAT's axes (alpha = beta = 0), and the
+/// Trefftz-plane normal of the trace.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TraceRow {
+    /// `RT1(1:3, j)`.
+    pub rt1: [f64; 3],
+    /// `RT2(1:3, j)`.
+    pub rt2: [f64; 3],
+    /// `RTC(1:3, j)`.
+    pub rtc: [f64; 3],
+    /// `NY = -DZT / DST`.
+    pub ny: f64,
+    /// `NZ = DYT / DST`.
+    pub nz: f64,
+}
+
+/// TPFORC's strip circulation and the wake's crossflow velocity at the
+/// strip's trace centre (T328), with their unit sensitivities.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TraceVelRow {
+    /// `GAMS(j)`.
+    pub gams: f64,
+    /// `VY`.
+    pub vy: f64,
+    /// `VZ`.
+    pub vz: f64,
+    /// `DWWAKE(j)`, from AERO's own TPFORC call.
+    pub dwwake: f64,
+    /// `GAMS_U(j, 1:6)`.
+    pub gams_u: [f64; 6],
+    /// `VY_U(1:6)`.
+    pub vy_u: [f64; 6],
+    /// `VZ_U(1:6)`.
+    pub vz_u: [f64; 6],
+}
+
+/// TPFORC's far-field totals or one of their sensitivities (T329).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FarFieldRow {
+    /// `CLFF`.
+    pub cl: f64,
+    /// `CYFF`.
+    pub cy: f64,
+    /// `CDFF`.
+    pub cd: f64,
+    /// `SPANEF`.
+    pub spanef: f64,
 }
 
 /// One solver dump.
@@ -158,8 +294,73 @@ pub struct SolverDump {
     pub gdcalc: Vec<GdcalcState>,
     /// AERO's strip forces at the GAMSUM state, strips 1, 2, ... in order.
     pub strip_forces: Vec<ForceRow>,
+    /// SFFORC's strip-local loading, strips 1, 2, ... in order (empty in
+    /// dumps from before T322).
+    pub strip_span: Vec<SpanRow>,
     /// AERO's surface forces at that state.
     pub surface_forces: Vec<ForceRow>,
+    /// SFFORC's surface-local loads, surfaces 1, 2, ... (empty in dumps
+    /// from before T357).
+    pub surface_local: Vec<SurfaceLocalRow>,
+    /// SFFORC's `DCP(i)` and `DCP_U(i, 1..6)` on the sampled rows `i`
+    /// (1-based).
+    pub dcp: Vec<(usize, f64, [f64; 6])>,
+    /// `DCP_D(i, n)` on the sampled rows: `dcp_d[n]` holds (row, value).
+    pub dcp_d: Vec<Vec<(usize, f64)>>,
+    /// `DCP_G(i, n)` on the sampled rows.
+    pub dcp_g: Vec<Vec<(usize, f64)>>,
+    /// SFFORC's strip sensitivities to the six unit components:
+    /// `strip_u[n][j]` (T323; empty in older dumps).
+    pub strip_u: Vec<Vec<DerivRow>>,
+    /// Strip sensitivities to each control variable.
+    pub strip_d: Vec<Vec<DerivRow>>,
+    /// Strip sensitivities to each design variable.
+    pub strip_g: Vec<Vec<DerivRow>>,
+    /// Surface sensitivities to the six unit components: `surface_u[n][is]`.
+    pub surface_u: Vec<Vec<ForceRow>>,
+    /// Surface sensitivities to each control variable.
+    pub surface_d: Vec<Vec<ForceRow>>,
+    /// Surface sensitivities to each design variable.
+    pub surface_g: Vec<Vec<ForceRow>>,
+    /// BDFORC's per-body force and moment (T324; empty without bodies or
+    /// in older dumps).
+    pub body_forces: Vec<ForceRow>,
+    /// BDFORC's `DCPB(1:3, l)`: (body, node `l`, 1-based, value) for the
+    /// first node of every body segment.
+    pub body_dcp: Vec<(usize, usize, [f64; 3])>,
+    /// AERO's totals (None in older dumps).
+    pub total: Option<TotalRow>,
+    /// AERO's total sensitivities to the six unit components.
+    pub total_u: Vec<ForceRow>,
+    /// AERO's total sensitivities to each control variable.
+    pub total_d: Vec<ForceRow>,
+    /// AERO's total sensitivities to each design variable.
+    pub total_g: Vec<ForceRow>,
+    /// BDFORC alone: the bodies' unit sensitivities summed in body order.
+    pub body_total_u: Vec<ForceRow>,
+    /// TPFORC's wake trace, strips 1, 2, ... (empty in dumps from before
+    /// T327).
+    pub trefftz_trace: Vec<TraceRow>,
+    /// TPFORC's strip circulations and trace velocities, strips 1, 2, ...
+    /// (empty in dumps from before T328).
+    pub trefftz_vel: Vec<TraceVelRow>,
+    /// The number of `TPVU` rows read (one after each `TPV` row).
+    trefftz_vel_u: usize,
+    /// TPFORC's far-field totals (None in dumps from before T329).
+    pub far_field: Option<FarFieldRow>,
+    /// Their sensitivities to the six unit components.
+    pub far_field_u: Vec<FarFieldRow>,
+    /// Their sensitivities to each control variable.
+    pub far_field_d: Vec<FarFieldRow>,
+    /// Their sensitivities to each design variable.
+    pub far_field_g: Vec<FarFieldRow>,
+    /// SFFORC's hinge moments `CHINGE(l)` and `CHINGE_U(l, 1..6)`, every
+    /// control l (empty in dumps from before T099).
+    pub hinge: Vec<(f64, [f64; 6])>,
+    /// `CHINGE_D(l, n)`: `hinge_d[l][n]`.
+    pub hinge_d: Vec<Vec<f64>>,
+    /// `CHINGE_G(l, n)`: `hinge_g[l][n]`.
+    pub hinge_g: Vec<Vec<f64>>,
     /// AVL's own messages.
     pub messages: Vec<String>,
 }
@@ -182,18 +383,30 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 24] = [
+const KEYS: [&str; 52] = [
     "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
     "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG", "GDSTATE", "GDD", "GDG",
-    "FSTRIP", "FSURF",
+    "FSTRIP", "FSPAN", "FSURF", "FSURFL", "DCP", "DCPD", "DCPG", "FSTRU", "FSTRD", "FSTRG",
+    "FSURU", "FSURD", "FSURG", "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT",
+    "TPV", "TPVU", "TPFF", "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG",
 ];
+
+/// The body and total rows after the sensitivity rows (T324), then the
+/// Trefftz-plane rows (T327), then the hinge moments (T099).
+const TAIL_KEYS: [&str; 17] = [
+    "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT", "TPV", "TPVU", "TPFF",
+    "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG",
+];
+
+/// The sensitivity rows after the DCP rows (T323).
+const DERIV_KEYS: [&str; 6] = ["FSTRU", "FSTRD", "FSTRG", "FSURU", "FSURD", "FSURG"];
 
 /// Read the `<n> <i>` of a per-variable row on the sampled rows `rows`
 /// (variables `1..=count` in order, each with every sampled row) and open
 /// variable `n`'s list at its first row. Returns `i`.
-fn sampled_index(
+fn sampled_index<T>(
     f: &mut Fields,
-    table: &mut Vec<Vec<VelRow>>,
+    table: &mut Vec<Vec<T>>,
     count: usize,
     rows: &[usize],
     what: &str,
@@ -211,6 +424,22 @@ fn sampled_index(
         table.push(Vec::with_capacity(rows.len()));
     }
     Ok(want_i)
+}
+
+/// The sensitivity rows read and expected: FSTRU, FSTRD, FSTRG, FSURU,
+/// FSURD, FSURG.
+fn deriv_counts(d: &SolverDump) -> ([usize; 6], [usize; 6]) {
+    let (ns, nf) = (d.strip_forces.len(), d.surface_forces.len());
+    let (nc, ng) = (d.ncontrol, d.ndesign);
+    let got = [
+        entries(&d.strip_u),
+        entries(&d.strip_d),
+        entries(&d.strip_g),
+        entries(&d.surface_u),
+        entries(&d.surface_d),
+        entries(&d.surface_g),
+    ];
+    (got, [6 * ns, nc * ns, ng * ns, 6 * nf, nc * nf, ng * nf])
 }
 
 /// The nine reals of an FSTRIP or FSURF row.
@@ -324,10 +553,47 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
             return Err(f.err("before the SOLVER row"));
         }
         let n = d.nvor;
-        if !d.strip_forces.is_empty() && !matches!(key, "FSTRIP" | "FSURF") {
+        let tail_started = !d.body_forces.is_empty() || !d.body_dcp.is_empty() || d.total.is_some();
+        if tail_started && !TAIL_KEYS.contains(&key) {
+            return Err(f.err("after the FBODY and FTOT rows"));
+        }
+        if !d.strip_u.is_empty() && !DERIV_KEYS.contains(&key) && !TAIL_KEYS.contains(&key) {
+            return Err(f.err("after the FSTRU rows"));
+        }
+        if !d.dcp.is_empty()
+            && !matches!(key, "DCP" | "DCPD" | "DCPG")
+            && !DERIV_KEYS.contains(&key)
+            && !TAIL_KEYS.contains(&key)
+        {
+            return Err(f.err("after the DCP rows"));
+        }
+        if !d.strip_forces.is_empty()
+            && !matches!(
+                key,
+                "FSTRIP" | "FSPAN" | "FSURF" | "FSURFL" | "DCP" | "DCPD" | "DCPG"
+            )
+            && !DERIV_KEYS.contains(&key)
+            && !TAIL_KEYS.contains(&key)
+        {
             return Err(f.err("after the FSTRIP rows"));
         }
-        if !d.gdcalc.is_empty() && !matches!(key, "GDSTATE" | "GDD" | "GDG" | "FSTRIP" | "FSURF") {
+        if !d.gdcalc.is_empty()
+            && !matches!(
+                key,
+                "GDSTATE"
+                    | "GDD"
+                    | "GDG"
+                    | "FSTRIP"
+                    | "FSPAN"
+                    | "FSURF"
+                    | "FSURFL"
+                    | "DCP"
+                    | "DCPD"
+                    | "DCPG"
+            )
+            && !DERIV_KEYS.contains(&key)
+            && !TAIL_KEYS.contains(&key)
+        {
             return Err(f.err("after the GDSTATE rows"));
         }
         // Rows come in key order: LVNC, AICS, AIC, GAM.
@@ -560,14 +826,349 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                 if let Some(g) = d.gdcalc.last() {
                     order(entries(&g.gam_g) == d.ndesign * n, "every GDG row")?;
                 }
-                if !d.surface_forces.is_empty() {
+                if !d.surface_forces.is_empty() || !d.strip_span.is_empty() {
                     return Err(f.err("out of place"));
                 }
                 f.index(d.strip_forces.len() + 1)?;
                 d.strip_forces.push(force_row(&mut f)?);
             }
+            "FSPAN" => {
+                order(!d.strip_forces.is_empty(), "the FSTRIP rows")?;
+                if !d.surface_forces.is_empty() {
+                    return Err(f.err("out of place"));
+                }
+                f.index(d.strip_span.len() + 1)?;
+                d.strip_span.push(SpanRow {
+                    cnc: f.real()?,
+                    cl: f.real()?,
+                    cd: f.real()?,
+                    cm_c4: f.real()?,
+                    ca: f.real()?,
+                    cn: f.real()?,
+                    cl_perp: f.real()?,
+                    cl_local: f.real()?,
+                    cm_le: f.real()?,
+                });
+            }
+            "DCP" => {
+                order(!d.surface_forces.is_empty(), "the FSURF rows")?;
+                let Some(&want) = want_rows.get(d.dcp.len()) else {
+                    return Err(f.err(&format!("more than {} sampled rows", want_rows.len())));
+                };
+                f.index(want)?;
+                let v = f.real()?;
+                d.dcp.push((want, v, six(&mut f)?));
+            }
+            "DCPD" => {
+                order(d.dcp.len() == want_rows.len(), "every DCP row")?;
+                if !d.dcp_g.is_empty() {
+                    return Err(f.err("out of place"));
+                }
+                let i = sampled_index(&mut f, &mut d.dcp_d, d.ncontrol, &want_rows, "control")?;
+                let v = f.real()?;
+                d.dcp_d.last_mut().unwrap().push((i, v));
+            }
+            "DCPG" => {
+                order(d.dcp.len() == want_rows.len(), "every DCP row")?;
+                order(
+                    entries(&d.dcp_d) == d.ncontrol * want_rows.len(),
+                    "every DCPD row",
+                )?;
+                let i = sampled_index(&mut f, &mut d.dcp_g, d.ndesign, &want_rows, "design")?;
+                let v = f.real()?;
+                d.dcp_g.last_mut().unwrap().push((i, v));
+            }
+            "FSTRU" | "FSTRD" | "FSTRG" | "FSURU" | "FSURD" | "FSURG" => {
+                let rows = want_rows.len();
+                order(
+                    d.dcp.len() == rows
+                        && entries(&d.dcp_d) == d.ncontrol * rows
+                        && entries(&d.dcp_g) == d.ndesign * rows,
+                    "every DCPG row",
+                )?;
+                let (ns, nf) = (d.strip_forces.len(), d.surface_forces.len());
+                let k = DERIV_KEYS.iter().position(|&x| x == key).unwrap();
+                let counts = [6, d.ncontrol, d.ndesign, 6, d.ncontrol, d.ndesign];
+                let lens = [ns, ns, ns, nf, nf, nf];
+                let done = [
+                    entries(&d.strip_u),
+                    entries(&d.strip_d),
+                    entries(&d.strip_g),
+                    entries(&d.surface_u),
+                    entries(&d.surface_d),
+                    entries(&d.surface_g),
+                ];
+                for p in 0..k {
+                    order(
+                        done[p] == counts[p] * lens[p],
+                        &format!("every {} row", DERIV_KEYS[p]),
+                    )?;
+                }
+                if done[k + 1..].iter().any(|&c| c > 0) {
+                    return Err(f.err("out of place"));
+                }
+                let what = ["unit", "control", "design"][k % 3];
+                if k < 3 {
+                    let t = match k {
+                        0 => &mut d.strip_u,
+                        1 => &mut d.strip_d,
+                        _ => &mut d.strip_g,
+                    };
+                    nested_index(&mut f, t, counts[k], ns, what)?;
+                    let force = force_row(&mut f)?;
+                    let cnc = f.real()?;
+                    t.last_mut().unwrap().push(DerivRow { force, cnc });
+                } else {
+                    let t = match k {
+                        3 => &mut d.surface_u,
+                        4 => &mut d.surface_d,
+                        _ => &mut d.surface_g,
+                    };
+                    nested_index(&mut f, t, counts[k], nf, what)?;
+                    let row = force_row(&mut f)?;
+                    t.last_mut().unwrap().push(row);
+                }
+            }
+            "FBODY" | "DCPB" | "FTOT" | "FTOTU" | "FTOTD" | "FTOTG" | "BTOTU" => {
+                let (got, want) = deriv_counts(&d);
+                order(!d.strip_u.is_empty() && got == want, "every FSURG row")?;
+                let k = TAIL_KEYS.iter().position(|&x| x == key).unwrap();
+                let done = [
+                    d.body_forces.len(),
+                    d.body_dcp.len(),
+                    usize::from(d.total.is_some()),
+                    d.total_u.len(),
+                    d.total_d.len(),
+                    d.total_g.len(),
+                    d.body_total_u.len(),
+                ];
+                let full = [
+                    d.nbody,
+                    usize::MAX,
+                    1,
+                    6,
+                    d.ncontrol,
+                    d.ndesign,
+                    if d.nbody > 0 { 6 } else { 0 },
+                ];
+                for p in 0..k {
+                    let complete = if p == 1 {
+                        (d.nbody == 0) == (done[1] == 0)
+                    } else {
+                        done[p] == full[p]
+                    };
+                    order(complete, &format!("every {} row", TAIL_KEYS[p]))?;
+                }
+                if done[k + 1..].iter().any(|&c| c > 0) || !d.trefftz_trace.is_empty() {
+                    return Err(f.err("out of place"));
+                }
+                if done[k] >= full[k] {
+                    return Err(f.err(&format!("more than {} rows", full[k])));
+                }
+                match key {
+                    "FTOT" => {
+                        d.total = Some(TotalRow {
+                            force: force_row(&mut f)?,
+                            cdv: f.real()?,
+                        });
+                    }
+                    "DCPB" => {
+                        let ib = f.int()?;
+                        let last = d.body_dcp.last().map_or((1, 0), |&(b, l, _)| (b, l));
+                        if ib < last.0 || ib > d.nbody {
+                            return Err(
+                                f.err(&format!("body {ib}, expected {} to {}", last.0, d.nbody))
+                            );
+                        }
+                        let l = f.int()?;
+                        if l <= last.1 {
+                            return Err(f.err(&format!("node {l} after node {}", last.1)));
+                        }
+                        d.body_dcp.push((ib, l, f.vec3()?));
+                    }
+                    _ => {
+                        f.index(done[k] + 1)?;
+                        let row = force_row(&mut f)?;
+                        match key {
+                            "FBODY" => d.body_forces.push(row),
+                            "FTOTU" => d.total_u.push(row),
+                            "FTOTD" => d.total_d.push(row),
+                            "FTOTG" => d.total_g.push(row),
+                            _ => d.body_total_u.push(row),
+                        }
+                    }
+                }
+            }
+            "TPRT" => {
+                let tail = d.total.is_some()
+                    && d.total_g.len() == d.ndesign
+                    && d.body_total_u.len() == if d.nbody > 0 { 6 } else { 0 };
+                order(tail, "every FTOTG and BTOTU row")?;
+                if !d.trefftz_vel.is_empty() || d.far_field.is_some() {
+                    return Err(f.err("out of place"));
+                }
+                if d.trefftz_trace.len() >= d.strip_forces.len() {
+                    return Err(f.err(&format!("more than {} rows", d.strip_forces.len())));
+                }
+                f.index(d.trefftz_trace.len() + 1)?;
+                d.trefftz_trace.push(TraceRow {
+                    rt1: f.vec3()?,
+                    rt2: f.vec3()?,
+                    rtc: f.vec3()?,
+                    ny: f.real()?,
+                    nz: f.real()?,
+                });
+            }
+            "TPV" | "TPVU" => {
+                let ns = d.strip_forces.len();
+                order(ns > 0 && d.trefftz_trace.len() == ns, "every TPRT row")?;
+                let (nv, nu) = (d.trefftz_vel.len(), d.trefftz_vel_u);
+                if d.far_field.is_some() {
+                    return Err(f.err("out of place"));
+                }
+                if key == "TPV" {
+                    if nu < nv {
+                        return Err(f.err(&format!("TPVU row {nv} missing")));
+                    }
+                    if nv >= ns {
+                        return Err(f.err(&format!("more than {ns} rows")));
+                    }
+                    f.index(nv + 1)?;
+                    d.trefftz_vel.push(TraceVelRow {
+                        gams: f.real()?,
+                        vy: f.real()?,
+                        vz: f.real()?,
+                        dwwake: f.real()?,
+                        gams_u: [0.0; 6],
+                        vy_u: [0.0; 6],
+                        vz_u: [0.0; 6],
+                    });
+                } else {
+                    if nu >= nv {
+                        return Err(f.err(&format!("without its TPV row {}", nu + 1)));
+                    }
+                    f.index(nu + 1)?;
+                    let mut six = [[0.0; 6]; 3];
+                    for a in &mut six {
+                        for x in a {
+                            *x = f.real()?;
+                        }
+                    }
+                    let r = d.trefftz_vel.last_mut().unwrap();
+                    (r.gams_u, r.vy_u, r.vz_u) = (six[0], six[1], six[2]);
+                    d.trefftz_vel_u += 1;
+                }
+            }
+            "TPFF" | "TPFFU" | "TPFFD" | "TPFFG" => {
+                let ns = d.strip_forces.len();
+                order(
+                    ns > 0 && (d.trefftz_vel.len(), d.trefftz_vel_u) == (ns, ns),
+                    "every TPV and TPVU row",
+                )?;
+                let k = ["TPFF", "TPFFU", "TPFFD", "TPFFG"]
+                    .iter()
+                    .position(|&x| x == key)
+                    .unwrap();
+                let done = [
+                    usize::from(d.far_field.is_some()),
+                    d.far_field_u.len(),
+                    d.far_field_d.len(),
+                    d.far_field_g.len(),
+                ];
+                let full = [1, 6, d.ncontrol, d.ndesign];
+                for p in 0..k {
+                    let name = ["TPFF", "TPFFU", "TPFFD", "TPFFG"][p];
+                    order(done[p] == full[p], &format!("every {name} row"))?;
+                }
+                if done[k + 1..].iter().any(|&c| c > 0) || !d.hinge.is_empty() {
+                    return Err(f.err("out of place"));
+                }
+                if done[k] >= full[k] {
+                    return Err(f.err(&format!("more than {} rows", full[k])));
+                }
+                if k > 0 {
+                    f.index(done[k] + 1)?;
+                }
+                let row = FarFieldRow {
+                    cl: f.real()?,
+                    cy: f.real()?,
+                    cd: f.real()?,
+                    spanef: f.real()?,
+                };
+                match k {
+                    0 => d.far_field = Some(row),
+                    1 => d.far_field_u.push(row),
+                    2 => d.far_field_d.push(row),
+                    _ => d.far_field_g.push(row),
+                }
+            }
+            "HINGE" | "HINGED" | "HINGEG" => {
+                let tp = d.far_field.is_some()
+                    && d.far_field_u.len() == 6
+                    && d.far_field_d.len() == d.ncontrol
+                    && d.far_field_g.len() == d.ndesign;
+                order(tp, "every TPFF row")?;
+                let nc = d.ncontrol;
+                let k = ["HINGE", "HINGED", "HINGEG"]
+                    .iter()
+                    .position(|&x| x == key)
+                    .unwrap();
+                let done = [
+                    d.hinge.len(),
+                    d.hinge_d.iter().map(Vec::len).sum::<usize>(),
+                    d.hinge_g.iter().map(Vec::len).sum::<usize>(),
+                ];
+                let full = [nc, nc * nc, nc * d.ndesign];
+                for p in 0..k {
+                    let name = ["HINGE", "HINGED", "HINGEG"][p];
+                    order(done[p] == full[p], &format!("every {name} row"))?;
+                }
+                if done[k + 1..].iter().any(|&c| c > 0) {
+                    return Err(f.err("out of place"));
+                }
+                if done[k] >= full[k] {
+                    return Err(f.err(&format!("more than {} rows", full[k])));
+                }
+                if k == 0 {
+                    f.index(done[0] + 1)?;
+                    let value = f.real()?;
+                    let mut u = [0.0; 6];
+                    for x in &mut u {
+                        *x = f.real()?;
+                    }
+                    d.hinge.push((value, u));
+                } else {
+                    // (l, n) in order: n runs fastest.
+                    let per = if k == 1 { nc } else { d.ndesign };
+                    f.index(done[k] / per + 1)?;
+                    f.index(done[k] % per + 1)?;
+                    let value = f.real()?;
+                    let table = if k == 1 {
+                        &mut d.hinge_d
+                    } else {
+                        &mut d.hinge_g
+                    };
+                    if done[k] % per == 0 {
+                        table.push(Vec::new());
+                    }
+                    table.last_mut().unwrap().push(value);
+                }
+            }
+            "FSURFL" => {
+                order(!d.surface_forces.is_empty(), "the FSURF rows")?;
+                f.index(d.surface_local.len() + 1)?;
+                d.surface_local.push(SurfaceLocalRow {
+                    cf: f.vec3()?,
+                    cm: f.vec3()?,
+                    cl: f.real()?,
+                    cd: f.real()?,
+                });
+            }
             "FSURF" => {
                 order(!d.strip_forces.is_empty(), "the FSTRIP rows")?;
+                if !d.surface_local.is_empty() {
+                    return Err(f.err("out of place"));
+                }
                 f.index(d.surface_forces.len() + 1)?;
                 d.surface_forces.push(force_row(&mut f)?);
             }
@@ -694,6 +1295,100 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
     }
     if !d.strip_forces.is_empty() && d.surface_forces.is_empty() {
         return Err(DataError("FSTRIP rows without FSURF rows".into()));
+    }
+    if d.total.is_some() {
+        let got = [
+            d.body_forces.len(),
+            d.total_u.len(),
+            d.total_d.len(),
+            d.total_g.len(),
+            d.body_total_u.len(),
+        ];
+        let b6 = if d.nbody > 0 { 6 } else { 0 };
+        let want = [d.nbody, 6, d.ncontrol, d.ndesign, b6];
+        if got != want {
+            return Err(DataError(format!(
+                "FBODY, FTOTU, FTOTD, FTOTG, BTOTU rows: {got:?}, expected {want:?}"
+            )));
+        }
+    } else if !d.body_forces.is_empty() || !d.body_dcp.is_empty() {
+        return Err(DataError("FBODY or DCPB rows without the FTOT row".into()));
+    }
+    if !d.strip_u.is_empty() {
+        let (got, want) = deriv_counts(&d);
+        if got != want {
+            return Err(DataError(format!(
+                "FSTRU, FSTRD, FSTRG, FSURU, FSURD, FSURG rows: {got:?}, expected {want:?}"
+            )));
+        }
+    }
+    if !d.surface_local.is_empty() && d.surface_local.len() != d.surface_forces.len() {
+        return Err(DataError(format!(
+            "{} FSURFL rows for {} FSURF rows",
+            d.surface_local.len(),
+            d.surface_forces.len()
+        )));
+    }
+    if !d.hinge.is_empty() {
+        let got = [
+            d.hinge.len(),
+            d.hinge_d.iter().map(Vec::len).sum::<usize>(),
+            d.hinge_g.iter().map(Vec::len).sum::<usize>(),
+        ];
+        let nc = d.ncontrol;
+        let want = [nc, nc * nc, nc * d.ndesign];
+        if got != want {
+            return Err(DataError(format!(
+                "HINGE, HINGED, HINGEG rows: {got:?}, expected {want:?}"
+            )));
+        }
+    }
+    if d.far_field.is_some() {
+        let got = [
+            d.far_field_u.len(),
+            d.far_field_d.len(),
+            d.far_field_g.len(),
+        ];
+        let want = [6, d.ncontrol, d.ndesign];
+        if got != want {
+            return Err(DataError(format!(
+                "TPFFU, TPFFD, TPFFG rows: {got:?}, expected {want:?}"
+            )));
+        }
+    }
+    if !d.trefftz_vel.is_empty()
+        && (d.trefftz_vel.len(), d.trefftz_vel_u) != (d.strip_forces.len(), d.strip_forces.len())
+    {
+        return Err(DataError(format!(
+            "TPV, TPVU rows: ({}, {}), expected {}",
+            d.trefftz_vel.len(),
+            d.trefftz_vel_u,
+            d.strip_forces.len()
+        )));
+    }
+    if !d.trefftz_trace.is_empty() && d.trefftz_trace.len() != d.strip_forces.len() {
+        return Err(DataError(format!(
+            "{} TPRT rows, expected {}",
+            d.trefftz_trace.len(),
+            d.strip_forces.len()
+        )));
+    }
+    if !d.strip_span.is_empty() && d.strip_span.len() != d.strip_forces.len() {
+        return Err(DataError(format!(
+            "{} FSPAN rows for {} FSTRIP rows",
+            d.strip_span.len(),
+            d.strip_forces.len()
+        )));
+    }
+    if !d.dcp.is_empty() {
+        let rows = want_rows.len();
+        let got = [d.dcp.len(), entries(&d.dcp_d), entries(&d.dcp_g)];
+        let want = [rows, d.ncontrol * rows, d.ndesign * rows];
+        if got != want {
+            return Err(DataError(format!(
+                "DCP, DCPD, DCPG rows: {got:?}, expected {want:?}"
+            )));
+        }
     }
     for (k, g) in d.gdcalc.iter().enumerate() {
         let got = [entries(&g.gam_d), entries(&g.gam_g)];
@@ -1241,6 +1936,72 @@ mod tests {
         t
     }
 
+    /// [`with_forces`] with an FSPAN row per strip after the FSTRIP rows
+    /// (lines 59 to 61; FSURF moves to 62, 63).
+    fn with_spans() -> String {
+        let t = with_forces();
+        let z = "0.0000000000000000E+000";
+        let mut rows = String::new();
+        for j in 1..=3 {
+            rows += &format!("FSPAN {j} {ONE} {TWO} {z} {ONE} {z} {TWO} {ONE} {z} {TWO}\n");
+        }
+        t.replacen("FSURF 1", &format!("{rows}FSURF 1"), 1)
+    }
+
+    #[test]
+    fn span_rows() {
+        let d = parse_solver(&with_spans()).unwrap();
+        let want = SpanRow {
+            cnc: 1.0,
+            cl: 2.0,
+            cd: 0.0,
+            cm_c4: 1.0,
+            ca: 0.0,
+            cn: 2.0,
+            cl_perp: 1.0,
+            cl_local: 0.0,
+            cm_le: 2.0,
+        };
+        assert_eq!(d.strip_span, vec![want; 3]);
+        assert_eq!(d.surface_forces.len(), 2);
+        // Without FSPAN rows (dumps from before T322) the list is empty.
+        assert!(parse_solver(&with_forces()).unwrap().strip_span.is_empty());
+        let t = with_spans();
+        let cases = [
+            (
+                t.replace("FSPAN 2", "FSPAN 3"),
+                "line 60: FSPAN row: number 3, expected 2",
+            ),
+            (
+                t.replace("FSPAN 3", "FSTRIP 4"),
+                "line 61: FSTRIP row: out of place",
+            ),
+            (
+                t.replace("FSURF 2", "FSPAN 4"),
+                "line 63: FSPAN row: out of place",
+            ),
+            (
+                t.replace("FSTRIP 1", "FSPAN 1"),
+                "line 56: FSPAN row before the FSTRIP rows",
+            ),
+            (
+                t.replacen(&format!("FSPAN 3 {ONE}"), "FSPAN 3", 1),
+                "line 61: FSPAN row: too few fields",
+            ),
+            (
+                {
+                    let i = t.find("FSPAN 3").unwrap();
+                    let j = i + t[i..].find('\n').unwrap() + 1;
+                    format!("{}{}", &t[..i], &t[j..])
+                },
+                "2 FSPAN rows for 3 FSTRIP rows",
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(err(&text), want, "{text}");
+        }
+    }
+
     #[test]
     fn force_rows() {
         let d = parse_solver(&with_forces()).unwrap();
@@ -1301,6 +2062,612 @@ mod tests {
             (
                 t.replace("FSURF 2 ", "FSURF 2 X"),
                 "line 60: FSURF row: 'X1.0000000000000000E+000' is not an ES25.16E3 number",
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(err(&text), want, "{text}");
+        }
+    }
+
+    /// [`with_forces`] with SFFORC's loading rows (lines 61 to 66).
+    fn with_dcp() -> String {
+        let mut t = with_forces();
+        for i in 1..=2 {
+            t += &format!("DCP {i} {TWO} {ONE} {ONE} {ONE} {ONE} {ONE} {TWO}\n");
+        }
+        for i in 1..=2 {
+            t += &format!("DCPD 1 {i} {ONE}\n");
+        }
+        for i in 1..=2 {
+            t += &format!("DCPG 1 {i} {TWO}\n");
+        }
+        t
+    }
+
+    /// [`with_dcp`] with SFFORC's sensitivity rows: 3 strips and 2
+    /// surfaces, 6 unit components, 1 control and 1 design variable.
+    fn with_derivs() -> String {
+        let z = "0.0000000000000000E+000";
+        let row9 = format!("{ONE} {z} {TWO} {z} {ONE} {z} {TWO} {ONE} {z}");
+        let mut t = with_dcp();
+        for (key, count, len) in [
+            ("FSTRU", 6, 3),
+            ("FSTRD", 1, 3),
+            ("FSTRG", 1, 3),
+            ("FSURU", 6, 2),
+            ("FSURD", 1, 2),
+            ("FSURG", 1, 2),
+        ] {
+            for n in 1..=count {
+                for j in 1..=len {
+                    let extra = if key.starts_with("FSTR") {
+                        format!(" {TWO}")
+                    } else {
+                        String::new()
+                    };
+                    t += &format!("{key} {n} {j} {row9}{extra}\n");
+                }
+            }
+        }
+        t
+    }
+
+    /// The 1-based line of the first `needle` in `t`.
+    fn line_of(t: &str, needle: &str) -> usize {
+        t[..t.find(needle).unwrap()].matches('\n').count() + 1
+    }
+
+    #[test]
+    fn deriv_rows() {
+        let d = parse_solver(&with_derivs()).unwrap();
+        let force = ForceRow {
+            cf: [1.0, 0.0, 2.0],
+            cm: [0.0, 1.0, 0.0],
+            cl: 2.0,
+            cd: 1.0,
+            cy: 0.0,
+        };
+        let strip = DerivRow { force, cnc: 2.0 };
+        assert_eq!(d.strip_u, vec![vec![strip; 3]; 6]);
+        assert_eq!(d.strip_d, vec![vec![strip; 3]; 1]);
+        assert_eq!(d.strip_g, vec![vec![strip; 3]; 1]);
+        assert_eq!(d.surface_u, vec![vec![force; 2]; 6]);
+        assert_eq!(d.surface_d, vec![vec![force; 2]; 1]);
+        assert_eq!(d.surface_g, vec![vec![force; 2]; 1]);
+        // Dumps from before T323 have none.
+        assert!(parse_solver(&with_dcp()).unwrap().strip_u.is_empty());
+        let t = with_derivs();
+        let l = |n: &str| line_of(&t, n);
+        let cases: Vec<(String, String)> = vec![
+            (
+                t.replace("FSTRU 2 3", "FSTRU 2 4"),
+                format!("line {}: FSTRU row: number 4, expected 3", l("FSTRU 2 3")),
+            ),
+            (
+                t.replace("FSTRU 3 1", "FSTRU 4 1"),
+                format!("line {}: FSTRU row: unit 4, expected 3", l("FSTRU 3 1")),
+            ),
+            (
+                t.replace("FSTRD 1 1", "FSTRD 2 1"),
+                format!("line {}: FSTRD row: control 2, expected 1", l("FSTRD 1 1")),
+            ),
+            (
+                t.replace("FSURG 1 1", "FSURG 2 1"),
+                format!("line {}: FSURG row: design 2, expected 1", l("FSURG 1 1")),
+            ),
+            (
+                t.replace("FSTRU 1 1", "FSTRD 1 1"),
+                format!("line {}: FSTRD row before every FSTRU row", l("FSTRU 1 1")),
+            ),
+            (
+                t.replace("FSTRG 1 1", "FSURU 1 1"),
+                format!("line {}: FSURU row before every FSTRG row", l("FSTRG 1 1")),
+            ),
+            (
+                t.replace("FSURG 1 2", "FSTRU 1 1"),
+                format!("line {}: FSTRU row: out of place", l("FSURG 1 2")),
+            ),
+            (
+                t.replace("FSURG 1 2", "DCP 1"),
+                format!("line {}: DCP row: after the FSTRU rows", l("FSURG 1 2")),
+            ),
+            (
+                t.replace("DCPG 1 1", "FSTRU 1 1"),
+                format!("line {}: FSTRU row before every DCPG row", l("DCPG 1 1")),
+            ),
+            (
+                {
+                    let i = t.find("FSURG 1 2").unwrap();
+                    t[..i].to_string()
+                },
+                "FSTRU, FSTRD, FSTRG, FSURU, FSURD, FSURG rows: [18, 3, 3, 12, 2, 1], \
+                 expected [18, 3, 3, 12, 2, 2]"
+                    .to_string(),
+            ),
+            (
+                t.replacen(&format!(" {TWO}\nFSTRU 1 2"), "\nFSTRU 1 2", 1),
+                format!("line {}: FSTRU row: too few fields", l("FSTRU 1 1")),
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(err(&text), want, "{text}");
+        }
+    }
+
+    #[test]
+    fn surface_local_rows() {
+        let z = "0.0000000000000000E+000";
+        let mut t = with_forces();
+        for j in 1..=2 {
+            t += &format!("FSURFL {j} {ONE} {z} {TWO} {z} {ONE} {z} {TWO} {ONE}\n");
+        }
+        let d = parse_solver(&t).unwrap();
+        let want = SurfaceLocalRow {
+            cf: [1.0, 0.0, 2.0],
+            cm: [0.0, 1.0, 0.0],
+            cl: 2.0,
+            cd: 1.0,
+        };
+        assert_eq!(d.surface_local, vec![want; 2]);
+        assert!(
+            parse_solver(&with_forces())
+                .unwrap()
+                .surface_local
+                .is_empty()
+        );
+        let l = |n: &str| line_of(&t, n);
+        let cases: Vec<(String, String)> = vec![
+            (
+                t.replace("FSURFL 2", "FSURFL 3"),
+                format!("line {}: FSURFL row: number 3, expected 2", l("FSURFL 2")),
+            ),
+            (
+                t.replace("FSURFL 2", "FSURF 3"),
+                format!("line {}: FSURF row: out of place", l("FSURFL 2")),
+            ),
+            (
+                t.replace("FSURF 1", "FSURFL 1")
+                    .replace("FSURF 2", "FSURFL 2"),
+                format!("line {}: FSURFL row before the FSURF rows", l("FSURF 1")),
+            ),
+            (
+                t.replacen(
+                    &format!(" {TWO} {ONE}\nFSURFL 2"),
+                    &format!(" {TWO}\nFSURFL 2"),
+                    1,
+                ),
+                format!("line {}: FSURFL row: too few fields", l("FSURFL 1")),
+            ),
+            (
+                t[..t.find("FSURFL 2").unwrap()].to_string(),
+                "1 FSURFL rows for 2 FSURF rows".to_string(),
+            ),
+            (
+                t.clone()
+                    + &format!("DCP 1 {ONE} {ONE} {ONE} {ONE} {ONE} {ONE} {ONE}\nFSURFL 3 {ONE}"),
+                format!("line {}: FSURFL row: after the DCP rows", l("FSURFL 2") + 2),
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(err(&text), want, "{text}");
+        }
+    }
+
+    /// [`with_derivs`] with AERO's totals (no bodies in the test dump).
+    fn with_totals() -> String {
+        let z = "0.0000000000000000E+000";
+        let row9 = format!("{ONE} {z} {TWO} {z} {ONE} {z} {TWO} {ONE} {z}");
+        let mut t = with_derivs();
+        t += &format!("FTOT {row9} {TWO}\n");
+        for n in 1..=6 {
+            t += &format!("FTOTU {n} {row9}\n");
+        }
+        t += &format!("FTOTD 1 {row9}\nFTOTG 1 {row9}\n");
+        t
+    }
+
+    #[test]
+    fn total_rows() {
+        let d = parse_solver(&with_totals()).unwrap();
+        let force = ForceRow {
+            cf: [1.0, 0.0, 2.0],
+            cm: [0.0, 1.0, 0.0],
+            cl: 2.0,
+            cd: 1.0,
+            cy: 0.0,
+        };
+        assert_eq!(d.total, Some(TotalRow { force, cdv: 2.0 }));
+        assert_eq!(d.total_u, vec![force; 6]);
+        assert_eq!((d.total_d.len(), d.total_g.len()), (1, 1));
+        assert!(d.body_forces.is_empty() && d.body_dcp.is_empty() && d.body_total_u.is_empty());
+        assert!(parse_solver(&with_derivs()).unwrap().total.is_none());
+        let t = with_totals();
+        let l = |n: &str| line_of(&t, n);
+        let row9 = &t[t.find("FTOTD 1 ").unwrap() + 8..t.find("\nFTOTG").unwrap()];
+        let cases: Vec<(String, String)> =
+            vec![
+            (
+                t.replace("FTOTU 3", "FTOTU 4"),
+                format!("line {}: FTOTU row: number 4, expected 3", l("FTOTU 3")),
+            ),
+            (
+                t.replace("FTOTD 1", "FTOTD 2"),
+                format!("line {}: FTOTD row: number 2, expected 1", l("FTOTD 1")),
+            ),
+            (
+                t.replace("FTOTU 1", &format!("FTOT {row9} {ONE}\nFTOTU 1")),
+                format!("line {}: FTOT row: more than 1 rows", l("FTOTU 1")),
+            ),
+            (
+                t.replace("FTOT ", &format!("FBODY 1 {row9}\nFTOT ")),
+                format!("line {}: FBODY row: more than 0 rows", l("FTOT ")),
+            ),
+            (
+                t.replace("FTOT ", "DCPB 1 1 1 1 1\nFTOT "),
+                format!("line {}: DCPB row: body 1, expected 1 to 0", l("FTOT ")),
+            ),
+            (
+                t.clone() + &format!("BTOTU 1 {row9}\n"),
+                format!("line {}: BTOTU row: more than 0 rows", t.lines().count() + 1),
+            ),
+            (
+                t.replace("FTOTD 1", &format!("FTOTG 1 {row9}\nFTOTD 1")),
+                format!("line {}: FTOTG row before every FTOTD row", l("FTOTD 1")),
+            ),
+            (
+                t.replace("FTOT ", &format!("FTOTU 1 {row9}\nFTOT ")),
+                format!("line {}: FTOTU row before every FTOT row", l("FTOT ")),
+            ),
+            (
+                t.replace("FTOTU 1", "DCP 1\nFTOTU 1"),
+                format!("line {}: DCP row: after the FBODY and FTOT rows", l("FTOTU 1")),
+            ),
+            (
+                t.replace("FSURG 1 2", "FTOT"),
+                format!("line {}: FTOT row before every FSURG row", l("FSURG 1 2")),
+            ),
+            (
+                t[..t.find("FTOTG").unwrap()].to_string(),
+                "FBODY, FTOTU, FTOTD, FTOTG, BTOTU rows: [0, 6, 1, 0, 0], expected [0, 6, 1, 1, 0]"
+                    .to_string(),
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(err(&text), want, "{text}");
+        }
+    }
+
+    fn with_vel() -> String {
+        let mut t = with_trace();
+        let ns = parse_solver(&t).unwrap().strip_forces.len();
+        let six = |v: &str| [v; 6].join(" ");
+        for j in 1..=ns {
+            t += &format!("TPV {j} {ONE} {TWO} {ONE} {TWO}\n");
+            t += &format!("TPVU {j} {} {} {}\n", six(ONE), six(TWO), six(ONE));
+        }
+        t
+    }
+
+    #[test]
+    fn trace_velocity_rows() {
+        let d = parse_solver(&with_vel()).unwrap();
+        let ns = d.strip_forces.len();
+        let row = TraceVelRow {
+            gams: 1.0,
+            vy: 2.0,
+            vz: 1.0,
+            dwwake: 2.0,
+            gams_u: [1.0; 6],
+            vy_u: [2.0; 6],
+            vz_u: [1.0; 6],
+        };
+        assert_eq!(d.trefftz_vel, vec![row; ns]);
+        assert!(parse_solver(&with_trace()).unwrap().trefftz_vel.is_empty());
+        let t = with_vel();
+        let l = |n: &str| line_of(&t, n);
+        let last = t.lines().count();
+        let tpv1 = format!("TPV 1 {ONE} {TWO} {ONE} {TWO}\n");
+        let cases: Vec<(String, String)> = vec![
+            (
+                t.replace("TPV 2 ", "TPV 3 "),
+                format!("line {}: TPV row: number 3, expected 2", l("TPV 2 ")),
+            ),
+            (
+                t.replace("TPVU 2 ", "TPVU 3 "),
+                format!("line {}: TPVU row: number 3, expected 2", l("TPVU 2 ")),
+            ),
+            (
+                t.replacen("TPVU 1 ", "# TPVU 1 ", 1),
+                format!("line {}: TPV row: TPVU row 1 missing", l("TPV 2 ")),
+            ),
+            (
+                t.replacen(&tpv1, "", 1),
+                format!("line {}: TPVU row: without its TPV row 1", l("TPVU 1 ") - 1),
+            ),
+            (
+                t.clone() + &tpv1.replace("TPV 1", &format!("TPV {}", ns + 1)),
+                format!("line {}: TPV row: more than {ns} rows", last + 1),
+            ),
+            (
+                with_trace().replacen("TPRT 2 ", &format!("{tpv1}TPRT 2 "), 1),
+                format!("line {}: TPV row before every TPRT row", l("TPRT 2 ")),
+            ),
+            (
+                t.clone() + &format!("TPRT 1 {}\n", [ONE; 11].join(" ")),
+                format!("line {}: TPRT row: out of place", last + 1),
+            ),
+            (
+                t.lines()
+                    .filter(|x| !x.starts_with(&format!("TPVU {ns} ")))
+                    .map(|x| format!("{x}\n"))
+                    .collect(),
+                format!("TPV, TPVU rows: ({ns}, {}), expected {ns}", ns - 1),
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(err(&text), want, "{text}");
+        }
+    }
+
+    fn with_far_field() -> String {
+        let mut t = with_vel();
+        let four = format!("{ONE} {TWO} {ONE} {TWO}");
+        t += &format!("TPFF {four}\n");
+        for n in 1..=6 {
+            t += &format!("TPFFU {n} {four}\n");
+        }
+        t += &format!("TPFFD 1 {four}\nTPFFG 1 {four}\n");
+        t
+    }
+
+    fn with_hinge() -> String {
+        let mut t = with_far_field();
+        t += &format!("HINGE 1 {TWO} {ONE} {TWO} {ONE} {TWO} {ONE} {TWO}\n");
+        t += &format!("HINGED 1 1 {ONE}\nHINGEG 1 1 {TWO}\n");
+        t
+    }
+
+    #[test]
+    fn hinge_rows() {
+        let d = parse_solver(&with_hinge()).unwrap();
+        assert_eq!(d.hinge, vec![(2.0, [1.0, 2.0, 1.0, 2.0, 1.0, 2.0])]);
+        assert_eq!(d.hinge_d, vec![vec![1.0]]);
+        assert_eq!(d.hinge_g, vec![vec![2.0]]);
+        assert!(parse_solver(&with_far_field()).unwrap().hinge.is_empty());
+        let t = with_hinge();
+        let l = |n: &str| line_of(&t, n);
+        let last = t.lines().count();
+        let seven = format!("{ONE} {ONE} {ONE} {ONE} {ONE} {ONE} {ONE}");
+        let cases: Vec<(String, String)> = vec![
+            (
+                t.replace("HINGE 1 ", "HINGE 2 "),
+                format!("line {}: HINGE row: number 2, expected 1", l("HINGE 1 ")),
+            ),
+            (
+                t.replace("HINGED 1 1 ", "HINGED 1 2 "),
+                format!("line {}: HINGED row: number 2, expected 1", l("HINGED 1 ")),
+            ),
+            (
+                t.clone() + &format!("HINGE 2 {seven}\n"),
+                format!("line {}: HINGE row: out of place", last + 1),
+            ),
+            (
+                t.clone() + &format!("HINGEG 1 2 {ONE}\n"),
+                format!("line {}: HINGEG row: more than 1 rows", last + 1),
+            ),
+            (
+                t.replacen("HINGED ", &format!("HINGEG 1 1 {ONE}\nHINGED "), 1),
+                format!("line {}: HINGEG row before every HINGED row", l("HINGED ")),
+            ),
+            (
+                t.clone() + &format!("TPFFG 1 {ONE} {ONE} {ONE} {ONE}\n"),
+                format!("line {}: TPFFG row: out of place", last + 1),
+            ),
+            (
+                with_far_field().replacen("TPFFG ", &format!("HINGE 1 {seven}\nTPFFG "), 1),
+                format!(
+                    "line {}: HINGE row before every TPFF row",
+                    line_of(&with_far_field(), "TPFFG ")
+                ),
+            ),
+            (
+                t[..t.find("HINGEG").unwrap()].to_string(),
+                "HINGE, HINGED, HINGEG rows: [1, 1, 0], expected [1, 1, 1]".to_string(),
+            ),
+            (
+                t.replace(
+                    &format!("HINGE 1 {TWO} {ONE} {TWO} {ONE} {TWO} {ONE} {TWO}"),
+                    &format!("HINGE 1 {TWO} {ONE}"),
+                ),
+                format!("line {}: HINGE row: too few fields", l("HINGE 1 ")),
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(err(&text), want, "{text}");
+        }
+    }
+
+    #[test]
+    fn far_field_rows() {
+        let d = parse_solver(&with_far_field()).unwrap();
+        let row = FarFieldRow {
+            cl: 1.0,
+            cy: 2.0,
+            cd: 1.0,
+            spanef: 2.0,
+        };
+        assert_eq!(d.far_field, Some(row));
+        assert_eq!(d.far_field_u, vec![row; 6]);
+        assert_eq!((d.far_field_d.len(), d.far_field_g.len()), (1, 1));
+        assert!(parse_solver(&with_vel()).unwrap().far_field.is_none());
+        let t = with_far_field();
+        let l = |n: &str| line_of(&t, n);
+        let last = t.lines().count();
+        let four = format!("{ONE} {TWO} {ONE} {TWO}");
+        let cases: Vec<(String, String)> = vec![
+            (
+                t.replace("TPFFU 3 ", "TPFFU 4 "),
+                format!("line {}: TPFFU row: number 4, expected 3", l("TPFFU 3 ")),
+            ),
+            (
+                t.clone() + &format!("TPFF {four}\n"),
+                format!("line {}: TPFF row: out of place", last + 1),
+            ),
+            (
+                t.replacen("TPFFU 1 ", &format!("TPFF {four}\nTPFFU 1 "), 1),
+                format!("line {}: TPFF row: more than 1 rows", l("TPFFU 1 ")),
+            ),
+            (
+                t.clone() + &format!("TPFFG 2 {four}\n"),
+                format!("line {}: TPFFG row: more than 1 rows", last + 1),
+            ),
+            (
+                t.replacen("TPFFD 1 ", &format!("TPFFG 1 {four}\nTPFFD 1 "), 1),
+                format!("line {}: TPFFG row before every TPFFD row", l("TPFFD 1 ")),
+            ),
+            (
+                t.replacen("TPFF ", &format!("TPFFU 1 {four}\nTPFF "), 1),
+                format!("line {}: TPFFU row before every TPFF row", l("TPFF ")),
+            ),
+            (
+                with_vel().replacen("TPV 2 ", &format!("TPFF {four}\nTPV 2 "), 1),
+                format!(
+                    "line {}: TPFF row before every TPV and TPVU row",
+                    line_of(&with_vel(), "TPV 2 ")
+                ),
+            ),
+            (
+                t.clone() + &format!("TPV 1 {four}\n"),
+                format!("line {}: TPV row: out of place", last + 1),
+            ),
+            (
+                t[..t.find("TPFFG").unwrap()].to_string(),
+                "TPFFU, TPFFD, TPFFG rows: [6, 1, 0], expected [6, 1, 1]".to_string(),
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(err(&text), want, "{text}");
+        }
+    }
+
+    fn with_trace() -> String {
+        let mut t = with_totals();
+        let ns = parse_solver(&t).unwrap().strip_forces.len();
+        for j in 1..=ns {
+            t += &format!(
+                "TPRT {j} {ONE} {ONE} {TWO} {TWO} {ONE} {TWO} {ONE} {TWO} {ONE} {TWO} {ONE}\n"
+            );
+        }
+        t
+    }
+
+    #[test]
+    fn trace_rows() {
+        let d = parse_solver(&with_trace()).unwrap();
+        let ns = d.strip_forces.len();
+        assert!(ns >= 2);
+        let row = TraceRow {
+            rt1: [1.0, 1.0, 2.0],
+            rt2: [2.0, 1.0, 2.0],
+            rtc: [1.0, 2.0, 1.0],
+            ny: 2.0,
+            nz: 1.0,
+        };
+        assert_eq!(d.trefftz_trace, vec![row; ns]);
+        assert!(
+            parse_solver(&with_totals())
+                .unwrap()
+                .trefftz_trace
+                .is_empty()
+        );
+        let t = with_trace();
+        let l = |n: &str| line_of(&t, n);
+        let first = &t[t.find("TPRT 1 ").unwrap()..];
+        let first = &first[..=first.find('\n').unwrap()];
+        let last = t.lines().count();
+        let cases: Vec<(String, String)> = vec![
+            (
+                t.replace("TPRT 2", "TPRT 3"),
+                format!("line {}: TPRT row: number 3, expected 2", l("TPRT 2")),
+            ),
+            (
+                t.clone() + &first.replace("TPRT 1", &format!("TPRT {}", ns + 1)),
+                format!("line {}: TPRT row: more than {ns} rows", last + 1),
+            ),
+            (
+                with_totals().replace("FTOTG 1", &format!("{first}FTOTG 1")),
+                format!(
+                    "line {}: TPRT row before every FTOTG and BTOTU row",
+                    l("FTOTG 1")
+                ),
+            ),
+            (
+                t.clone() + "DCPB 1 1 1 1 1\n",
+                format!("line {}: DCPB row: out of place", last + 1),
+            ),
+            (
+                t.replace(&format!("TPRT {ns} "), "TPRT_GONE "),
+                format!("{} TPRT rows, expected {ns}", ns - 1),
+            ),
+            (
+                t.replacen(&format!("TPRT 1 {ONE}"), "TPRT 1 x", 1),
+                format!(
+                    "line {}: TPRT row: 'x' is not an ES25.16E3 number",
+                    l("TPRT 1")
+                ),
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(err(&text), want, "{text}");
+        }
+    }
+
+    #[test]
+    fn dcp_rows() {
+        let d = parse_solver(&with_dcp()).unwrap();
+        assert_eq!(d.dcp[1], (2, 2.0, [1.0, 1.0, 1.0, 1.0, 1.0, 2.0]));
+        assert_eq!(d.dcp_d, [vec![(1, 1.0), (2, 1.0)]]);
+        assert_eq!(d.dcp_g, [vec![(1, 2.0), (2, 2.0)]]);
+        let t = with_dcp();
+        let cases: Vec<(String, &str)> = vec![
+            (
+                t.replace("DCP 2", "DCP 3"),
+                "line 62: DCP row: number 3, expected 2",
+            ),
+            (
+                t.replace("DCPD 1 2", "DCPD 2 1"),
+                "line 64: DCPD row: control 2, expected 1",
+            ),
+            (
+                t.replace(&format!("DCPD 1 2 {ONE}\n"), ""),
+                "line 64: DCPG row before every DCPD row",
+            ),
+            (
+                t.replace("DCP 2 ", "DCPD 1 1 ").replace(
+                    &format!("DCPD 1 1 {TWO} {ONE} {ONE} {ONE} {ONE} {ONE} {TWO}"),
+                    &format!("DCPD 1 1 {TWO}"),
+                ),
+                "line 62: DCPD row before every DCP row",
+            ),
+            (
+                t.replace("DCP 1 ", &format!("DCP 1 {ONE}\nFSURF 3 ")),
+                "line 61: DCP row: too few fields",
+            ),
+            (
+                t.replace("DCPG 1 1", &format!("FSURF 3 {ONE}\nDCPG 1 1")),
+                "line 65: FSURF row: after the DCP rows",
+            ),
+            (
+                t.clone() + &format!("DCP 3 {ONE}\n"),
+                "line 67: DCP row: more than 2 sampled rows",
+            ),
+            (
+                t.replace(&format!("DCPG 1 2 {TWO}\n"), ""),
+                "DCP, DCPD, DCPG rows: [2, 2, 1], expected [2, 2, 2]",
+            ),
+            (
+                t.replace("FSURF 1", "DCP 1 1 1 1 1 1 1 1\nFSURF 1"),
+                "line 59: DCP row before the FSURF rows",
             ),
         ];
         for (text, want) in cases {

@@ -27,11 +27,35 @@ pub use geom::{
 pub use mrf::{Eigenvalue, MrfFile, parse_eig, parse_mrf};
 pub use probes::{parse_probe, probe_rows, probe_text, probes_dir};
 pub use solver::{
-    FlightState, SOLVER_CASES, SolverDump, VelRow, parse_solver, reference_solver, solver_rows,
+    DerivRow, FarFieldRow, FlightState, ForceRow, SOLVER_CASES, SolverDump, SpanRow,
+    SurfaceLocalRow, TotalRow, TraceRow, TraceVelRow, VISCOUS_CASES, VelRow, parse_solver,
+    reference_solver, solver_rows,
 };
 
 /// AVL version the reference data comes from.
 pub const AVL_VERSION: &str = "3.52";
+
+/// Whether the math library is glibc's (Linux with the gnu C library).
+/// AVL's reference outputs were made by gfortran on Linux, whose `cos` and
+/// `sin` are glibc's. Rust calls the same ones there, so only on such a
+/// system is RAVL's mesh AVL's to the last digit, and only there can a
+/// result that depends on the mesh be AVL's bit for bit.
+pub const GLIBC_MATH: bool = cfg!(all(target_os = "linux", target_env = "gnu"));
+
+/// What an exact-match test allows where the math library is not glibc's
+/// (Windows, macOS, musl): this fraction of the compared array's peak.
+/// Approved by Kaishi on 2026-12-07 (00:56 UTC) for every exact-match test.
+pub const OFF_GLIBC_PEAK_TOL: f64 = 1e-12;
+
+/// The tolerance of an exact-match test: `None` (bit for bit) with glibc's
+/// math library, [`OFF_GLIBC_PEAK_TOL`] of the array's peak elsewhere.
+pub const fn exact_match_tol() -> Option<f64> {
+    if GLIBC_MATH {
+        None
+    } else {
+        Some(OFF_GLIBC_PEAK_TOL)
+    }
+}
 
 /// Error while finding or reading test data.
 #[derive(Debug, Clone, PartialEq)]

@@ -17,6 +17,7 @@ on:
       - "reference/avl-3.52/runs/**"
       - "Cargo.toml"
       - "Cargo.lock"
+      - "rust-toolchain.toml"
       - ".github/workflows/vscode.yml"
   pull_request:
     paths:
@@ -27,6 +28,7 @@ on:
       - "reference/avl-3.52/runs/**"
       - "Cargo.toml"
       - "Cargo.lock"
+      - "rust-toolchain.toml"
       - ".github/workflows/vscode.yml"
   workflow_dispatch:
 

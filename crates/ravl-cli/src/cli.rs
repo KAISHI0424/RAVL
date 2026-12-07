@@ -109,6 +109,9 @@ pub enum Command {
         /// NAME.avl for the run-case file NAME.run]
         #[arg(long)]
         avl: Option<PathBuf>,
+        /// Print the run cases as one JSON object (see docs/cli-json.md)
+        #[arg(long)]
+        json: bool,
     },
     /// Write the surfaces (with airfoil thickness) and bodies of a
     /// configuration (.avl) as one STL, OBJ or VTK file, a named solid each

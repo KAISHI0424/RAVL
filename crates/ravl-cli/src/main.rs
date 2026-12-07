@@ -31,7 +31,7 @@ fn run(cli: Cli) -> ExitCode {
         } => check::run(&file, json, controls, limits, names),
         Command::Mass { file, avl, json } => mass::run(&file, avl.as_deref(), json),
         Command::Fmt { file, check, write } => fmt::run(&file, fmt::Mode::of(check, write)),
-        Command::Runcases { file, avl } => runcases::run(&file, avl.as_deref()),
+        Command::Runcases { file, avl, json } => runcases::run(&file, avl.as_deref(), json),
         Command::Stl {
             file,
             output,

@@ -75,6 +75,7 @@ Usage: `ravl runcases [OPTIONS] <FILE>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--avl` | `<AVL>` |  | The .avl file whose controls the run cases name [default: NAME.avl for the run-case file NAME.run] |
+| `--json` |  |  | Print the run cases as one JSON object (see docs/cli-json.md) |
 
 ## `ravl stl`
 

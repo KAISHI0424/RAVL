@@ -136,3 +136,48 @@ file (exit code 1):
 
 `error.message` is the text output's message without its `ravl mass: `
 prefix.
+
+## `ravl runcases --json <file.run>` (T627)
+
+The run cases (`ravl runcases`) as one object. Numbers follow the geometry
+JSON's rules: the shortest form that reads back to the same bits, and the
+strings `"NaN"`, `"Infinity"` and `"-Infinity"` where JSON has no number.
+For `b737.run`, shortened (`...`) to its first variable and parameter:
+
+```text
+{"avl":"b737.avl","cases":[{"number":1,"parameters":[{"name":"alpha","unit":"deg","value":1.91843},...],"title":"-unnamed-","variables":[{"constraint":"CL","value":0.544438,"variable":"alpha"},...]}],"file":"b737.run","latin1":false,"status":"read","warnings":[]}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `file` | string | The `.run` file's name as given |
+| `avl` | string | The `.avl` file whose controls the cases name: `--avl`, or `<name>.avl` |
+| `status` | `"read"` | AVL reads the file to its end |
+| `latin1` | bool | The `.run` file is not UTF-8 and was read as Latin-1 |
+| `warnings` | array | One `{"line": n, "message": text}` per line AVL skips or reads only in part (the text output's `file:n: warning: text` lines) |
+| `cases` | array | Run cases 1 to `NRUN`, in order, below |
+
+Each case is `{"number", "title", "variables", "parameters"}`:
+
+- `title`: the case's title, or `null` when no header set it (the text
+  output, like AVL, writes 40 zero bytes there);
+- `variables`: one `{"variable", "constraint", "value"}` per variable
+  (alpha, beta, pb/2V, qc/2V, rb/2V, then each control), with the name of
+  the constraint that drives it and the constraint's value; both `null`
+  when no line set the variable's constraint;
+- `parameters`: AVL's 30 parameters in its order, each `{"name", "unit",
+  "value"}` (the unit as the text output prints it, `""` for none).
+
+Names are as AVL keeps them: 12 bytes for variables and constraints (a
+control's name cut there), 10 for parameters, without trailing blanks.
+
+A file that can't be read, an `.avl` file AVL refuses, or a `.run` file AVL
+stops on or rejects (exit code 1):
+
+```json
+{"error":{"line":null,"message":"can't read missing.avl: No such file or directory (os error 2)"},"file":"missing.run","status":"error"}
+```
+
+`error.line` is the `.run` file's line for a value that is not a number
+(AVL then uses its default run cases) or a blank value (AVL stops), else
+`null`. `error.message` is the text output's message without its prefix.

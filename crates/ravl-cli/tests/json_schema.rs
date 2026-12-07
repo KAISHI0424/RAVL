@@ -10,6 +10,8 @@
 //!   against `check.schema.json`;
 //! - `ravl mass --json` of every sample and scenario `.mass` file, and of a
 //!   missing one, against `mass.schema.json`;
+//! - `ravl runcases --json` of every sample and run-bytes scenario `.run`
+//!   file, and of a missing one, against `runcases.schema.json` (T627);
 //! - the geometry JSON (`ravl_geom::json`) of every sample that meshes
 //!   against `geometry.schema.json`;
 //! - outputs with a required key removed, an unknown key added, or a value
@@ -366,6 +368,59 @@ fn mass_outputs() {
         .unwrap()
         .remove("force");
     assert!(check_against(&bad, &s).unwrap().contains("no key force"));
+}
+
+#[test]
+fn runcases_outputs() {
+    let s = schema("runcases.schema.json");
+    let mut n = 0;
+    for dir in [runs_dir(), workspace_root().join("tests/data/run-bytes")] {
+        let mut names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|f| f.ends_with(".run"))
+            .filter(|f| dir.join(f.replace(".run", ".avl")).is_file())
+            .collect();
+        names.sort();
+        for name in names {
+            let v = ravl(&dir, &["runcases", "--json", &name]);
+            if let Some(e) = check_against(&v, &s) {
+                panic!("{name}: {e}");
+            }
+            if n == 0 {
+                assert_mutations_fail(&v, &s, &name);
+            }
+            n += 1;
+        }
+    }
+    assert_eq!(n, 28);
+    let v = ravl(&runs_dir(), &["runcases", "--json", "missing.run"]);
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["status"], "error");
+    assert_mutations_fail(&v, &s, "missing.run");
+    let v = ravl(&runs_dir(), &["runcases", "--json", "b737.run"]);
+    for (ptr, wrong) in [
+        ("/cases/0/number", json!(0)),
+        ("/cases/0/number", json!(26)),
+        ("/cases/0/parameters/0/value", json!("nan")),
+        ("/cases/0/parameters/0/value", json!(null)),
+        ("/cases/0/variables/0/value", json!("x")),
+        ("/cases/0/variables/0/constraint", json!(3)),
+        ("/cases/0/title", json!(1)),
+        ("/status", json!("loaded")),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(ptr).unwrap() = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{ptr}");
+    }
+    let mut bad = v.clone();
+    bad["cases"][0]["parameters"].as_array_mut().unwrap().pop();
+    assert!(check_against(&bad, &s).unwrap().contains("fewer than 30"));
+    let mut ok = v.clone();
+    ok["cases"][0]["variables"][0]["value"] = json!(null);
+    ok["cases"][0]["variables"][0]["constraint"] = json!(null);
+    ok["cases"][0]["parameters"][0]["value"] = json!("-Infinity");
+    assert_eq!(check_against(&ok, &s), None);
 }
 
 #[test]

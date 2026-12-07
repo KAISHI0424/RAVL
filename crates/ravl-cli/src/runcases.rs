@@ -7,6 +7,11 @@
 //! the `.avl` file given with `--avl`, else the `.run` file's name with
 //! `.avl` (AVL's start-up pairs `<name>.avl` with `<name>.run`). The units
 //! come from the configuration's `.mass` file when there is one, as in AVL.
+//!
+//! With `--json` (task T627) the same cases are one JSON object on stdout
+//! (see `docs/cli-json.md`), numbers in the geometry JSON's rules: shortest
+//! form that reads back bit for bit, and `"NaN"`, `"Infinity"` or
+//! `"-Infinity"` for the values JSON can't hold.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -14,8 +19,8 @@ use std::process::ExitCode;
 
 use ravl_io::case::companion_path;
 use ravl_io::run::names::RunNames;
-use ravl_io::run::read::{RunGetError, RunTables, read_run_bytes};
-use ravl_io::run::tables::UnitNames;
+use ravl_io::run::read::{RunGetError, RunGetReport, RunTables, read_run_bytes};
+use ravl_io::run::tables::{Constraint, ICTOT, IVTOT, Parameter, UnitNames, Variable};
 use ravl_io::run::write::write_run;
 
 use crate::check::error_text;
@@ -31,22 +36,38 @@ pub fn avl_for(run: &Path, avl: Option<&Path>) -> PathBuf {
 /// warnings (`file:line: warning: ...`) on stderr. Exit code 1 when the
 /// `.avl` or `.run` file can't be read or is refused, or when AVL would
 /// stop on or reject the `.run` file (it then uses its default run cases).
-pub fn run(path: &Path, avl: Option<&Path>) -> ExitCode {
+pub fn run(path: &Path, avl: Option<&Path>, json: bool) -> ExitCode {
     let name = path.display().to_string();
     let avl_path = avl_for(path, avl);
     let avl_name = avl_path.display().to_string();
+    // With --json every failure is one error object on stdout.
+    // `message` as JSON has it; the text form adds the program's or the
+    // file's name in front.
+    let fail = |line: Option<usize>, message: String| {
+        if json {
+            println!("{}", json_error(&name, line, &message));
+        } else if let Some(line) = line {
+            eprintln!("{name}:{line}: error: {message}");
+        } else {
+            eprintln!("ravl runcases: {message}");
+        }
+        ExitCode::FAILURE
+    };
     let avl_bytes = match std::fs::read(&avl_path) {
         Ok(b) => b,
-        Err(e) => {
-            eprintln!("ravl runcases: can't read {avl_name}: {e}");
-            return ExitCode::FAILURE;
-        }
+        Err(e) => return fail(None, format!("can't read {avl_name}: {e}")),
     };
     let dir = avl_path.parent().unwrap_or(Path::new(""));
     let latin1 = ravl_io::text::decode(&avl_bytes).latin1;
     let file = match ravl_geom::input::load_avl_bytes(&avl_bytes, dir) {
         Ok(f) => f,
         Err(e) => {
+            if json {
+                let text = error_text(&avl_name, &avl_bytes, latin1, &e);
+                let first = String::from_utf8_lossy(&text);
+                let first = first.lines().next().unwrap_or("").to_string();
+                return fail(None, first);
+            }
             let _ = std::io::stderr()
                 .lock()
                 .write_all(&error_text(&avl_name, &avl_bytes, latin1, &e));
@@ -55,36 +76,39 @@ pub fn run(path: &Path, avl: Option<&Path>) -> ExitCode {
     };
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
-        Err(e) => {
-            eprintln!("ravl runcases: can't read {name}: {e}");
-            return ExitCode::FAILURE;
-        }
+        Err(e) => return fail(None, format!("can't read {name}: {e}")),
     };
     let controls = file.control_name_bytes();
     let mut tables = RunTables::zeroed(controls.len());
     let report = read_run_bytes(&bytes, &RunNames::new(&controls), &mut tables);
-    for w in &report.warnings {
-        eprintln!("{name}:{}: warning: {}", w.line, w.message());
+    if !json {
+        for w in &report.warnings {
+            eprintln!("{name}:{}: warning: {}", w.line, w.message());
+        }
     }
-    match report.error {
+    match &report.error {
         Some(RunGetError::ReadError { line, text }) => {
-            eprintln!(
-                "{name}:{line}: error: not a number: {text}; AVL 3.52 reads no run cases \
-                 from the file and uses its default ones"
+            let msg = format!(
+                "not a number: {text}; AVL 3.52 reads no run cases from the file and uses \
+                 its default ones"
             );
-            return ExitCode::FAILURE;
+            return fail(Some(*line), msg);
         }
         Some(RunGetError::AvlCrash { line }) => {
-            eprintln!(
-                "{name}:{line}: error: a blank value or run-case index; AVL 3.52 stops with \
-                 \"Fortran runtime error: End of file\""
-            );
-            return ExitCode::FAILURE;
+            let msg = "a blank value or run-case index; AVL 3.52 stops with \
+                       \"Fortran runtime error: End of file\""
+                .to_string();
+            return fail(Some(*line), msg);
         }
         None => {}
     }
     let units = ravl_io::mass::read_mass_file(&companion_path(&avl_path, "mass"))
         .map_or_else(|_| UnitNames::default(), |m| UnitNames::from_mass(&m));
+    if json {
+        let v = json_report(&name, &avl_name, &tables, &report, &controls, &units);
+        println!("{v}");
+        return ExitCode::SUCCESS;
+    }
     let out = write_run(&tables, &controls, &units, report.latin1);
     if tables.nrun == 0 {
         eprintln!("{name}: note: no run cases");
@@ -98,4 +122,112 @@ pub fn run(path: &Path, avl: Option<&Path>) -> ExitCode {
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+/// A number in the geometry JSON's rules: a JSON number when finite, else
+/// `"NaN"`, `"Infinity"` or `"-Infinity"`.
+fn number(v: f64) -> serde_json::Value {
+    match serde_json::Number::from_f64(v) {
+        Some(n) => serde_json::Value::Number(n),
+        None if v.is_nan() => "NaN".into(),
+        None if v > 0.0 => "Infinity".into(),
+        None => "-Infinity".into(),
+    }
+}
+
+/// Bytes of a fixed-width name as text, trailing blanks dropped.
+fn name_text(bytes: &[u8], latin1: bool) -> String {
+    let end = bytes.iter().rposition(|&b| b != b' ').map_or(0, |e| e + 1);
+    ravl_io::run::lines::text_of(&bytes[..end], latin1)
+}
+
+/// The `--json` error object.
+pub fn json_error(file: &str, line: Option<usize>, message: &str) -> serde_json::Value {
+    serde_json::json!({
+        "error": {"line": line, "message": message},
+        "file": file,
+        "status": "error",
+    })
+}
+
+/// The `--json` object of a `.run` file read without an error.
+pub fn json_report(
+    file: &str,
+    avl: &str,
+    tables: &RunTables,
+    report: &RunGetReport,
+    controls: &[&[u8]],
+    units: &UnitNames,
+) -> serde_json::Value {
+    let latin1 = report.latin1;
+    // A control's name as AVL keeps it: 16 bytes, then cut to 12 in the
+    // tables' names, as RUNSAV writes it.
+    let control = |n: usize| {
+        let b = controls[n];
+        name_text(&b[..b.len().min(12)], latin1)
+    };
+    let var_name = |iv: usize| {
+        if iv <= IVTOT {
+            name_text(&Variable::ALL[iv - 1].name(), false)
+        } else {
+            control(iv - IVTOT - 1)
+        }
+    };
+    let con_name = |ic: usize| {
+        if ic <= ICTOT {
+            name_text(&Constraint::ALL[ic - 1].name(), false)
+        } else {
+            control(ic - ICTOT - 1)
+        }
+    };
+    let cases: Vec<serde_json::Value> = (0..tables.nrun)
+        .map(|ir| {
+            let variables: Vec<serde_json::Value> = tables.icon[ir]
+                .iter()
+                .enumerate()
+                .map(|(k, &ic)| {
+                    let (constraint, value) = if ic == 0 {
+                        (serde_json::Value::Null, serde_json::Value::Null)
+                    } else {
+                        (con_name(ic).into(), number(tables.conval[ir][ic - 1]))
+                    };
+                    serde_json::json!({
+                        "variable": var_name(k + 1),
+                        "constraint": constraint,
+                        "value": value,
+                    })
+                })
+                .collect();
+            let parameters: Vec<serde_json::Value> = Parameter::ALL
+                .iter()
+                .zip(&tables.parval[ir])
+                .map(|(p, &v)| {
+                    serde_json::json!({
+                        "name": name_text(&p.name(), false),
+                        "unit": p.unit(units).trim_end().to_string(),
+                        "value": number(v),
+                    })
+                })
+                .collect();
+            serde_json::json!({
+                "number": ir + 1,
+                "title": tables.titles[ir],
+                "variables": variables,
+                "parameters": parameters,
+            })
+        })
+        .collect();
+    let warnings: Vec<serde_json::Value> = report
+        .warnings
+        .iter()
+        .map(|w| serde_json::json!({"line": w.line, "message": w.message()}))
+        .collect();
+    serde_json::json!({
+        "avl": avl,
+        "cases": cases,
+        "file": file,
+        "latin1": latin1,
+        "status": "read",
+        "warnings": warnings,
+    })
 }

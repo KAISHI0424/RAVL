@@ -4,13 +4,16 @@
 .SH NAME
 ravl\-runcases \- List the run cases of a run\-case file (.run) as AVL reads them, in the layout AVL saves them in (OPER, S)
 .SH SYNOPSIS
-\fBravl runcases\fR [\fB\-\-avl\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl runcases\fR [\fB\-\-avl\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 List the run cases of a run\-case file (.run) as AVL reads them, in the layout AVL saves them in (OPER, S)
 .SH OPTIONS
 .TP
 \fB\-\-avl\fR \fI<AVL>\fR
 The .avl file whose controls the run cases name [default: NAME.avl for the run\-case file NAME.run]
+.TP
+\fB\-\-json\fR
+Print the run cases as one JSON object (see docs/cli\-json.md)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

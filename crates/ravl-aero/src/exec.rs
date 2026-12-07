@@ -23,6 +23,7 @@ use crate::body_setup::{body_lines, body_velocities, source_core};
 use crate::cdcl::PolarOrderError;
 use crate::freestream::vinfab;
 use crate::gamsum::{Flow, body_strengths, gamsum};
+use crate::hinge::{HingeMoment, hinge_moments};
 use crate::linsolve::LuError;
 use crate::mach::{MachError, prandtl_glauert};
 use crate::sfforc::{
@@ -290,6 +291,8 @@ pub struct Solution {
     pub bodies: Vec<BodyForce>,
     /// The Trefftz-plane forces (TPFORC).
     pub far_field: FarField,
+    /// Each control's hinge moment (SFFORC's `CHINGE`), in control order.
+    pub hinges: Vec<HingeMoment>,
 }
 
 /// The reference area and lengths AVL uses for a file.
@@ -412,6 +415,7 @@ pub fn solve_with_body_setup(
     let vel = velsum(&mats, &circ, body_v.as_ref(), &flow);
 
     let forces = vortex_forces(mesh, &circ, &vel, &flow, r);
+    let hinges = hinge_moments(mesh, &forces, refs);
     let mut strips = strip_forces(mesh, &forces, r);
     let mut strip_d = strips_derivs(mesh, &forces, r, alpha);
     let cdv = strips_viscous(mesh, &mut strips, &mut strip_d, &flow, r, alpha, true)
@@ -452,6 +456,7 @@ pub fn solve_with_body_setup(
         totals,
         bodies,
         far_field,
+        hinges,
     })
 }
 

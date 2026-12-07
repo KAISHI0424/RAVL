@@ -16,6 +16,7 @@ pub mod influence;
 pub mod lattice;
 pub mod linsolve;
 pub mod mach;
+pub mod outhinge;
 pub mod sfforc;
 pub mod totals;
 pub mod tpforc;
@@ -51,6 +52,7 @@ pub use influence::{CoreSize, FieldPoint, Horseshoe, ImagePlanes, vvor, vvor_par
 pub use lattice::{bound_points, control_points, horseshoes};
 pub use linsolve::{CONDITION_WARNING, ConditionWarning, Lu, LuError};
 pub use mach::{MachError, prandtl_glauert};
+pub use outhinge::{HingeRow, hinge_moment_dimensional, hinge_table};
 pub use sfforc::{
     Derivs, Loads, LoadsDeriv, References, StabilityForce, StripDeriv, StripForce, StripLocal,
     StripViscous, SurfaceLocal, VortexForce, VortexState, add_viscous, derivs_totals,

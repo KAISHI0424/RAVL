@@ -12,16 +12,44 @@
 
 mod common;
 
-use common::{load_case, mrf_titles, mrf_values, printed_point, solved, unsigned_zeros};
+use common::{
+    compare_mrf, load_case, mrf_titles, mrf_values, printed_point, solved, unsigned_zeros,
+};
 use ravl_aero::{
-    AxisOptions, BodyForceHeader, BodyForceRow, body_force_row, body_forces_text, references,
-    total_force_values,
+    AxisOptions, BodyForceHeader, BodyForceRow, body_force_row, body_forces_mrf, body_forces_text,
+    references, total_force_values,
 };
 use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, parse_mrf, reference_case};
 
 /// Lines of the six listings, and how many of them RAVL's own text
 /// equals byte for byte.
 const COVERED: (usize, usize) = (92, 92);
+
+/// RAVL's own MRF file against AVL's: every number to this part of its
+/// line's largest (labels and layout byte for byte).
+const MRF_TOL: f64 = 1e-10;
+
+/// AVL's `mrf/fb-1.txt` with the name lines put right: MRFBODY writes
+/// `BTITLE(N)` with an `N` it never sets, which gave 40 NUL bytes in every
+/// reference file; RAVL writes the body's name (stripped) there. Checks
+/// that each such line is exactly the 40 NULs.
+fn mrf_with_names(name: &str, raw: &str, names: &[&str]) -> String {
+    let lines: Vec<&str> = raw.lines().collect();
+    let mut out = String::new();
+    let mut k = 0;
+    for (i, l) in lines.iter().enumerate() {
+        if i > 5 && lines[i - 1] == "BODY" {
+            assert_eq!(*l, "\0".repeat(40), "{name}: AVL's body name line");
+            out += names[k].trim_matches(' ');
+            k += 1;
+        } else {
+            out += l;
+        }
+        out.push('\n');
+    }
+    assert_eq!(k, names.len(), "{name}: body name lines");
+    out
+}
 
 /// The samples with bodies, and how many.
 const WITH_BODIES: [(&str, usize); 2] = [("bd", 1), ("supra", 1)];
@@ -100,6 +128,18 @@ fn check(name: &str) -> (usize, usize) {
         .collect();
     let written = body_forces_text(&head, &mrf_values(&sb, name), &rows);
     assert_eq!(written, text, "{name}: AVL's numbers through the writer");
+    // T389: and through the MRF writer, AVL's MRF file byte for byte but
+    // for the body names AVL fails to write.
+    let raw = command_output(name, CommandFormat::Mrf, "fb")
+        .unwrap()
+        .replace("\r\n", "\n");
+    let body_names: Vec<&str> = mesh.bodies.iter().map(|b| b.name.as_str()).collect();
+    let want_mrf = mrf_with_names(name, &raw, &body_names);
+    assert_eq!(
+        body_forces_mrf(refs, head.xyz_ref, axes, &rows),
+        want_mrf,
+        "{name}: AVL's numbers through the MRF writer"
+    );
 
     // RAVL's own listing at the state AVL printed.
     let st = &reference_case(name).unwrap().stability[0];
@@ -115,6 +155,14 @@ fn check(name: &str) -> (usize, usize) {
         .zip(&sol.bodies)
         .map(|(b, f)| body_force_row(b, f, axes.dir()))
         .collect();
+    // T389: RAVL's own MRF file against AVL's.
+    let worst = compare_mrf(
+        &format!("{name} mrf/fb-1"),
+        &body_forces_mrf(refs, p.xyz_ref, axes, &own_rows),
+        &want_mrf,
+        MRF_TOL,
+    );
+    eprintln!("{name}: own MRF file to {worst:e} of each line's largest");
     let mine = body_forces_text(
         &own_head,
         &total_force_values(&p, &sol, refs, axes),

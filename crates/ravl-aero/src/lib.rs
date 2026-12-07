@@ -64,8 +64,8 @@ pub use lattice::{bound_points, control_points, horseshoes};
 pub use linsolve::{CONDITION_WARNING, ConditionWarning, Lu, LuError};
 pub use mach::{MachError, prandtl_glauert};
 pub use mrf::{
-    body_axis_derivatives_mrf, body_moment_derivatives_mrf, stability_derivatives_mrf,
-    strip_forces_mrf, surface_forces_mrf, total_forces_mrf,
+    body_axis_derivatives_mrf, body_forces_mrf, body_moment_derivatives_mrf, element_forces_mrf,
+    stability_derivatives_mrf, strip_forces_mrf, surface_forces_mrf, total_forces_mrf,
 };
 pub use outbody::{BodyForceHeader, BodyForceRow, body_force_row, body_forces_text};
 pub use outele::{ElementRow, ElementStrip, ElementSurface, element_blocks, element_forces_text};

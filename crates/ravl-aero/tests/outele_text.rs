@@ -10,16 +10,20 @@
 
 mod common;
 
-use common::{load_case, printed_point, solved, unsigned_zeros};
+use common::{compare_mrf, load_case, printed_point, solved, unsigned_zeros};
 use ravl_aero::{
     AxisOptions, ElementRow, ElementStrip, ElementSurface, SurfaceForceRow, element_blocks,
-    element_forces_text,
+    element_forces_mrf, element_forces_text, references,
 };
 use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case};
 
 /// Lines of the six listings, and how many of them RAVL's own text
 /// equals byte for byte.
 const COVERED: (usize, usize) = (8180, 7897);
+
+/// RAVL's own MRF file against AVL's: every number to this part of its
+/// line's largest (labels and layout byte for byte).
+const MRF_TOL: f64 = 1e-10;
 
 fn nums(l: &str) -> Vec<f64> {
     l.split('|')
@@ -143,14 +147,36 @@ fn check(name: &str) -> (usize, usize) {
         .filter(|(a, _)| **a == "SURFACE")
         .map(|(_, b)| b.trim_end().to_string())
         .collect();
-    let written = element_forces_text(axes, &mrf_blocks(name, &lines, &names));
+    let blocks = mrf_blocks(name, &lines, &names);
+    let written = element_forces_text(axes, &blocks);
     assert_eq!(written, text, "{name}: AVL's numbers through the writer");
+    // T389: and through the MRF writer, AVL's MRF file byte for byte.
+    let refs = references(&case.avl.header);
+    let r = nums(lines[3]);
+    assert_eq!(r, [refs.sref, refs.cref, refs.bref], "{name}: references");
+    let x = nums(lines[4]);
+    let xyz_ref = [x[0], x[1], x[2]];
+    assert_eq!(
+        element_forces_mrf(refs, xyz_ref, axes, &blocks),
+        raw,
+        "{name}: AVL's numbers through the MRF writer"
+    );
 
     // RAVL's own listing at the state AVL printed.
     let st = &reference_case(name).unwrap().stability[0];
     let p = printed_point(&case, st, 0, name);
     let sol = solved(&case, &mesh, &p, 0, true).unwrap();
-    let mine = element_forces_text(axes, &element_blocks(&mesh, &sol, p.xyz_ref, axes.dir()));
+    assert_eq!(p.xyz_ref, xyz_ref, "{name}");
+    let own_blocks = element_blocks(&mesh, &sol, p.xyz_ref, axes.dir());
+    let mine = element_forces_text(axes, &own_blocks);
+    // T389: RAVL's own MRF file against AVL's.
+    let worst = compare_mrf(
+        &format!("{name} mrf/fe-1"),
+        &element_forces_mrf(refs, p.xyz_ref, axes, &own_blocks),
+        &raw,
+        MRF_TOL,
+    );
+    eprintln!("{name}: own MRF file to {worst:e} of each line's largest");
 
     let want: Vec<&str> = text.lines().collect();
     let got: Vec<&str> = mine.lines().collect();

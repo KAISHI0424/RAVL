@@ -206,3 +206,172 @@ fn usage_errors() {
             .starts_with("error: unexpected argument 'b.avl'"),
     );
 }
+
+/// A fresh folder holding a copy of every file of the samples' folder.
+fn copy_of_runs(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ravl-fmt-{}-{tag}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for e in std::fs::read_dir(runs_dir()).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_file() {
+            std::fs::copy(&p, dir.join(p.file_name().unwrap())).unwrap();
+        }
+    }
+    dir
+}
+
+fn text(b: &[u8]) -> String {
+    String::from_utf8(b.to_vec()).unwrap()
+}
+
+/// T625: `--check` and `--write` on vanilla, step by step.
+#[test]
+fn check_and_write_vanilla() {
+    let dir = copy_of_runs("vanilla");
+    let original = std::fs::read(dir.join("vanilla.avl")).unwrap();
+    let printed = ravl(&dir, &["fmt", "vanilla.avl"]).stdout;
+    assert_ne!(printed, original);
+
+    // An unformatted file: --check says so, changes nothing.
+    let out = ravl(&dir, &["fmt", "--check", "vanilla.avl"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert_eq!(text(&out.stderr), "ravl fmt: vanilla.avl would change\n");
+    assert_eq!(std::fs::read(dir.join("vanilla.avl")).unwrap(), original);
+    assert!(!dir.join("vanilla.avl.bak").exists());
+
+    // --write keeps the original in vanilla.avl.bak and writes what plain
+    // `ravl fmt` prints.
+    let out = ravl(&dir, &["fmt", "vanilla.avl", "--write"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(out.stdout.is_empty());
+    assert_eq!(
+        text(&out.stderr),
+        "ravl fmt: rewrote vanilla.avl (the original is in vanilla.avl.bak)\n"
+    );
+    assert_eq!(
+        std::fs::read(dir.join("vanilla.avl.bak")).unwrap(),
+        original
+    );
+    assert_eq!(std::fs::read(dir.join("vanilla.avl")).unwrap(), printed);
+
+    // A formatted file: --check and --write are silent and change nothing.
+    for flag in ["--check", "--write"] {
+        let out = ravl(&dir, &["fmt", flag, "vanilla.avl"]);
+        assert_eq!(out.status.code(), Some(0), "{flag}");
+        assert!(out.stdout.is_empty(), "{flag}");
+        assert!(out.stderr.is_empty(), "{flag}: {}", text(&out.stderr));
+        assert_eq!(std::fs::read(dir.join("vanilla.avl")).unwrap(), printed);
+        assert_eq!(
+            std::fs::read(dir.join("vanilla.avl.bak")).unwrap(),
+            original
+        );
+    }
+
+    // An old backup is never overwritten.
+    std::fs::write(dir.join("vanilla.avl"), &original).unwrap();
+    std::fs::write(dir.join("vanilla.avl.bak"), b"older backup").unwrap();
+    let out = ravl(&dir, &["fmt", "--write", "vanilla.avl"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        text(&out.stderr),
+        "ravl fmt: vanilla.avl.bak exists; move it away to rewrite vanilla.avl\n"
+    );
+    assert_eq!(std::fs::read(dir.join("vanilla.avl")).unwrap(), original);
+    assert_eq!(
+        std::fs::read(dir.join("vanilla.avl.bak")).unwrap(),
+        b"older backup"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T625 on every sample: `--write` then `--check` passes and the file is
+/// what plain `ravl fmt` printed; refused files and the unwritable one are
+/// left alone with no backup; `--check`'s exit code says whether the file
+/// equals its formatted text.
+#[test]
+fn check_and_write_every_sample() {
+    let dir = copy_of_runs("all");
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.ends_with(".avl"))
+        .collect();
+    names.sort();
+    let (mut rewritten, mut left) = (0, 0);
+    for name in &names {
+        let original = std::fs::read(dir.join(name)).unwrap();
+        let print = ravl(&dir, &["fmt", name]);
+        let check = ravl(&dir, &["fmt", "--check", name]);
+        let write = ravl(&dir, &["fmt", "--write", name]);
+        let bak = dir.join(format!("{name}.bak"));
+        if !print.status.success() {
+            // Refused or unwritable: same stderr in every mode, nothing
+            // touched.
+            for out in [&check, &write] {
+                assert_eq!(out.status.code(), Some(1), "{name}");
+                assert_eq!(out.stderr, print.stderr, "{name}");
+                assert!(out.stdout.is_empty(), "{name}");
+            }
+            assert_eq!(std::fs::read(dir.join(name)).unwrap(), original, "{name}");
+            assert!(!bak.exists(), "{name}");
+            left += 1;
+            continue;
+        }
+        let same = print.stdout == original;
+        assert_eq!(
+            check.status.code(),
+            Some(if same { 0 } else { 1 }),
+            "{name}"
+        );
+        assert_eq!(write.status.code(), Some(0), "{name}");
+        assert_eq!(
+            std::fs::read(dir.join(name)).unwrap(),
+            print.stdout,
+            "{name}"
+        );
+        assert_eq!(bak.exists(), !same, "{name}");
+        if !same {
+            assert_eq!(std::fs::read(&bak).unwrap(), original, "{name}");
+            rewritten += 1;
+        }
+        let again = ravl(&dir, &["fmt", "--check", name]);
+        assert_eq!(
+            again.status.code(),
+            Some(0),
+            "{name}: {}",
+            text(&again.stderr)
+        );
+    }
+    println!("{rewritten} rewritten, {left} left alone");
+    assert!(rewritten >= 30, "{rewritten}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T625: an unreadable file, and both flags at once.
+#[test]
+fn check_and_write_errors() {
+    let dir = runs_dir();
+    let os = std::fs::read(dir.join("no-such-file.avl"))
+        .unwrap_err()
+        .to_string();
+    for flag in ["--check", "--write"] {
+        let out = ravl(&dir, &["fmt", flag, "no-such-file.avl"]);
+        assert_eq!(out.status.code(), Some(1), "{flag}");
+        assert!(out.stdout.is_empty());
+        assert_eq!(
+            text(&out.stderr),
+            format!("ravl fmt: can't read no-such-file.avl: {os}\n")
+        );
+        assert!(!dir.join("no-such-file.avl.bak").exists());
+    }
+    let out = ravl(&dir, &["fmt", "--check", "--write", "vanilla.avl"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        text(&out.stderr)
+            .starts_with("error: the argument '--check' cannot be used with '--write'\n"),
+        "{}",
+        text(&out.stderr)
+    );
+}

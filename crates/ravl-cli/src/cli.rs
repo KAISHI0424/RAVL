@@ -89,6 +89,15 @@ pub enum Command {
     Fmt {
         /// The .avl file
         file: PathBuf,
+        /// Print nothing but whether the file would change; exit code 1 if
+        /// it would
+        #[arg(long, conflicts_with = "write")]
+        check: bool,
+        /// Rewrite the file in place, first saving the original as
+        /// <FILE>.bak (refused if that exists); an unchanged file is left
+        /// alone
+        #[arg(long)]
+        write: bool,
     },
 }
 
@@ -151,7 +160,7 @@ mod tests {
             .map(|c| c.get_name().to_string())
             .collect();
         assert_eq!(names, ["check", "mass", "fmt"]);
-        let cli = Cli::try_parse_from(["ravl", "fmt", "a.avl"]).unwrap();
+        let cli = Cli::try_parse_from(["ravl", "fmt", "a.avl", "--check"]).unwrap();
         assert_eq!(cli.command.pending_task(), None);
         let cli = Cli::try_parse_from(["ravl", "mass", "a.mass"]).unwrap();
         assert_eq!(cli.command.pending_task(), None);

@@ -41,7 +41,7 @@ fn the_command_line_is_the_programs() {
                 ]
             ),
             ("mass".to_string(), vec!["avl".into(), "json".into()]),
-            ("fmt".to_string(), vec![]),
+            ("fmt".to_string(), vec!["check".into(), "write".into()]),
         ]
     );
 }

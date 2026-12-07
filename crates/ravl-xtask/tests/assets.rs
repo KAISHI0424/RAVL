@@ -26,8 +26,8 @@ fn subcommands() -> Vec<(String, Vec<String>)> {
 
 #[test]
 fn the_command_line_is_the_programs() {
-    // The generator documents what `ravl` parses: check and mass, with
-    // check's four flags and mass's --avl and --json.
+    // The generator documents what `ravl` parses: check, mass, fmt and stl,
+    // with check's four flags and mass's --avl and --json.
     assert_eq!(
         subcommands(),
         [
@@ -41,6 +41,8 @@ fn the_command_line_is_the_programs() {
                 ]
             ),
             ("mass".to_string(), vec!["avl".into(), "json".into()]),
+            ("fmt".to_string(), vec!["check".into(), "write".into()]),
+            ("stl".to_string(), vec!["output".into()]),
         ]
     );
 }
@@ -92,7 +94,14 @@ fn man_pages_match_the_snapshots() {
     let names: Vec<&str> = pages.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
         names,
-        ["ravl.1", "ravl-check.1", "ravl-mass.1", "ravl-help.1"]
+        [
+            "ravl.1",
+            "ravl-check.1",
+            "ravl-mass.1",
+            "ravl-fmt.1",
+            "ravl-stl.1",
+            "ravl-help.1"
+        ]
     );
     let mut on_disk: Vec<String> = std::fs::read_dir(snapshot_dir())
         .unwrap()
@@ -147,6 +156,8 @@ fn xtask_writes_every_asset() {
         "ravl.1",
         "ravl-check.1",
         "ravl-mass.1",
+        "ravl-fmt.1",
+        "ravl-stl.1",
         "ravl-help.1",
     ];
     let expected: Vec<String> = names

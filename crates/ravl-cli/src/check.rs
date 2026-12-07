@@ -27,12 +27,7 @@ pub fn file_text(text: &str, latin1: bool) -> Vec<u8> {
 /// the warnings quote the file's text, written as the file's own bytes
 /// ([`file_text`]).
 pub fn report(name: &str, file: &AvlFile, latin1: bool) -> Vec<u8> {
-    let mut out = Vec::new();
-    for w in &file.warnings {
-        out.extend_from_slice(format!("{name}:{}: warning: ", w.line).as_bytes());
-        out.extend(file_text(&w.message, latin1));
-        out.push(b'\n');
-    }
+    let mut out = warning_lines(name, file, latin1);
     let mut tail = String::new();
     if latin1 {
         tail.push_str(&format!("{name}: note: {LATIN1_NOTE}\n"));
@@ -348,22 +343,41 @@ pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -
         }
         Err(e) => {
             use std::io::Write;
-            let mut line = format!("{name}:{}:{}: error: ", e.line, e.column).into_bytes();
-            line.extend(file_text(&e.message, latin1));
-            line.push(b'\n');
-            // Then the source lines with a marker under the column (T610):
-            // the header names the file as the user gave it (UTF-8), the
-            // lines are the file's own bytes.
-            let text = ravl_io::text::decode(&bytes).text;
-            let snippet = crate::diagnostic::snippet(&name, &text, &e);
-            let (header, lines) = snippet.split_once('\n').unwrap_or((&snippet, ""));
-            line.extend_from_slice(header.as_bytes());
-            line.push(b'\n');
-            line.extend(file_text(lines, latin1));
-            let _ = std::io::stderr().lock().write_all(&line);
+            let _ = std::io::stderr()
+                .lock()
+                .write_all(&error_text(&name, &bytes, latin1, &e));
             ExitCode::FAILURE
         }
     }
+}
+
+/// What `ravl check` (and `ravl fmt`) print on stderr for a file AVL
+/// refuses: `<name>:<line>:<col>: error: <message>`, then the source lines
+/// with a marker under the column (T610). The header names the file as the
+/// user gave it (UTF-8); the message and lines are the file's own bytes.
+pub fn error_text(name: &str, bytes: &[u8], latin1: bool, e: &ravl_io::lexer::LexError) -> Vec<u8> {
+    let mut line = format!("{name}:{}:{}: error: ", e.line, e.column).into_bytes();
+    line.extend(file_text(&e.message, latin1));
+    line.push(b'\n');
+    let text = ravl_io::text::decode(bytes).text;
+    let snippet = crate::diagnostic::snippet(name, &text, e);
+    let (header, lines) = snippet.split_once('\n').unwrap_or((&snippet, ""));
+    line.extend_from_slice(header.as_bytes());
+    line.push(b'\n');
+    line.extend(file_text(lines, latin1));
+    line
+}
+
+/// One `<name>:<line>: warning: <message>` line per warning of `file`, in
+/// the order AVL meets them, the message in the file's own bytes.
+pub fn warning_lines(name: &str, file: &AvlFile, latin1: bool) -> Vec<u8> {
+    let mut out = Vec::new();
+    for w in &file.warnings {
+        out.extend_from_slice(format!("{name}:{}: warning: ", w.line).as_bytes());
+        out.extend(file_text(&w.message, latin1));
+        out.push(b'\n');
+    }
+    out
 }
 
 #[cfg(test)]

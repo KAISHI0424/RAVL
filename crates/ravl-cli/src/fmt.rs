@@ -1,0 +1,137 @@
+//! `ravl fmt <file.avl>`: print the file rewritten in RAVL's layout (task
+//! T624).
+//!
+//! The file is loaded as `ravl check` loads it (so `fmt` accepts exactly
+//! the files AVL accepts), then written by `ravl_io::avl::write_avl`:
+//! every value AVL reads is kept, comments and spacing are not. Reading the
+//! output back gives the same model.
+//!
+//! `--check` only tells whether the file would change (exit code 1 if it
+//! would); `--write` rewrites it in place after saving the original as
+//! `<file>.bak` (task T625).
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use crate::check::{error_text, file_text, warning_lines};
+
+/// The formatted text of `file` as bytes: Latin-1 bytes for a file read as
+/// Latin-1 (names keep the file's bytes), UTF-8 otherwise.
+pub fn formatted(file: &ravl_io::avl::AvlFile, latin1: bool) -> Result<Vec<u8>, String> {
+    let text = ravl_io::avl::write_avl(file).map_err(|e| e.to_string())?;
+    Ok(file_text(&text, latin1))
+}
+
+/// What `ravl fmt` does with the formatted text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Print it on stdout.
+    Print,
+    /// Only say whether the file would change (`--check`).
+    Check,
+    /// Rewrite the file, keeping `<file>.bak` (`--write`).
+    Write,
+}
+
+impl Mode {
+    /// The mode for the `--check` and `--write` flags (clap refuses both).
+    pub fn of(check: bool, write: bool) -> Self {
+        match (check, write) {
+            (true, _) => Mode::Check,
+            (false, true) => Mode::Write,
+            (false, false) => Mode::Print,
+        }
+    }
+}
+
+/// `<file>.bak`: the file's whole name with `.bak` added.
+pub fn backup_path(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(".bak");
+    name.into()
+}
+
+/// Runs `ravl fmt`: the file's warnings (as `ravl check` prints them) on
+/// stderr, then, by `mode`, the formatted file on stdout, nothing or a
+/// line saying the file would change, or the file rewritten. A file that
+/// can't be read, that AVL refuses, or that can't be written gives exit
+/// code 1 and nothing on stdout, as does a file `--check` finds would
+/// change.
+pub fn run(path: &Path, mode: Mode) -> ExitCode {
+    let name = path.display().to_string();
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("ravl fmt: can't read {name}: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let dir = path.parent().unwrap_or(Path::new(""));
+    let latin1 = ravl_io::text::decode(&bytes).latin1;
+    let file = match ravl_geom::input::load_avl_bytes(&bytes, dir) {
+        Ok(f) => f,
+        Err(e) => {
+            let _ = std::io::stderr()
+                .lock()
+                .write_all(&error_text(&name, &bytes, latin1, &e));
+            return ExitCode::FAILURE;
+        }
+    };
+    let _ = std::io::stderr()
+        .lock()
+        .write_all(&warning_lines(&name, &file, latin1));
+    let out = match formatted(&file, latin1) {
+        Ok(out) => out,
+        Err(e) => {
+            eprintln!("ravl fmt: can't write {name} in RAVL's layout: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match mode {
+        Mode::Print => {
+            let mut stdout = std::io::stdout().lock();
+            if stdout
+                .write_all(&out)
+                .and_then(|()| stdout.flush())
+                .is_err()
+            {
+                return ExitCode::FAILURE;
+            }
+            ExitCode::SUCCESS
+        }
+        Mode::Check if out == bytes => ExitCode::SUCCESS,
+        Mode::Check => {
+            eprintln!("ravl fmt: {name} would change");
+            ExitCode::FAILURE
+        }
+        Mode::Write if out == bytes => ExitCode::SUCCESS,
+        Mode::Write => write_in_place(path, &name, &bytes, &out),
+    }
+}
+
+/// Saves `old` as `<path>.bak` (never over an existing file), then writes
+/// `new` to `path`.
+fn write_in_place(path: &Path, name: &str, old: &[u8], new: &[u8]) -> ExitCode {
+    let bak = backup_path(path);
+    let bak_name = bak.display().to_string();
+    let saved = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&bak)
+        .and_then(|mut f| f.write_all(old).and_then(|()| f.sync_all()));
+    if let Err(e) = saved {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            eprintln!("ravl fmt: {bak_name} exists; move it away to rewrite {name}");
+        } else {
+            eprintln!("ravl fmt: can't save {bak_name}: {e}");
+        }
+        return ExitCode::FAILURE;
+    }
+    if let Err(e) = std::fs::write(path, new) {
+        eprintln!("ravl fmt: can't write {name}: {e} (the original is in {bak_name})");
+        return ExitCode::FAILURE;
+    }
+    eprintln!("ravl fmt: rewrote {name} (the original is in {bak_name})");
+    ExitCode::SUCCESS
+}

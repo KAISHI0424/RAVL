@@ -3,18 +3,23 @@
 // The server is found, in order: the `ravl.serverPath` setting; a copy
 // bundled in the extension's `server/` folder (T510); the debug build in the
 // repository (`target/debug/ravl-lsp`), for running the extension from source.
+// In an untrusted folder only the user's own `ravl.serverPath` counts (T519).
 
 import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
 import { LanguageClient, LanguageClientOptions, ServerOptions } from "vscode-languageclient/node";
+import { serverPathSetting } from "./trust";
 
 /** The server's file name on this system. */
 export const EXE = process.platform === "win32" ? "ravl-lsp.exe" : "ravl-lsp";
 
 /** Where the server binary is, or `undefined` if none is found. */
 export function findServer(extensionPath: string): string | undefined {
-  const configured = vscode.workspace.getConfiguration("ravl").get<string>("serverPath", "").trim();
+  const configured = serverPathSetting(
+    vscode.workspace.getConfiguration("ravl").inspect<string>("serverPath"),
+    vscode.workspace.isTrusted,
+  );
   if (configured !== "") {
     return configured;
   }

@@ -1,0 +1,426 @@
+//! T630: the JSON Schemas in `docs/schema/` describe RAVL's JSON output.
+//!
+//! A small validator below (the JSON Schema 2020-12 keywords the schemas
+//! use: `type`, `const`, `enum`, `properties`, `required`,
+//! `additionalProperties: false`, `items`, `minItems`, `maxItems`,
+//! `minimum`, `maximum`, `oneOf`, local `$ref`) is tested on its own, then:
+//!
+//! - `ravl check --json` (plain, and with `--controls --limits`) of every
+//!   sample and scenario `.avl` file, and of a missing file, validates
+//!   against `check.schema.json`;
+//! - `ravl mass --json` of every sample and scenario `.mass` file, and of a
+//!   missing one, against `mass.schema.json`;
+//! - the geometry JSON (`ravl_geom::json`) of every sample that meshes
+//!   against `geometry.schema.json`;
+//! - outputs with a required key removed, an unknown key added, or a value
+//!   of the wrong type fail, with the path of the problem.
+
+use std::path::{Path, PathBuf};
+
+use assert_cmd::Command;
+use ravl_testdata::{runs_dir, workspace_root};
+use serde_json::{Value, json};
+
+/// Why `v` does not satisfy `schema`, with the JSON path, or `None`.
+fn invalid(v: &Value, schema: &Value, root: &Value, path: &str) -> Option<String> {
+    // `true` (not an object): anything goes.
+    let s = schema.as_object()?;
+    if let Some(r) = s.get("$ref").and_then(Value::as_str) {
+        let name = r
+            .strip_prefix("#/$defs/")
+            .unwrap_or_else(|| panic!("ref {r}"));
+        return invalid(v, &root["$defs"][name], root, path);
+    }
+    if let Some(t) = s.get("type") {
+        let types: Vec<&str> = match t {
+            Value::String(t) => vec![t.as_str()],
+            Value::Array(a) => a.iter().map(|x| x.as_str().unwrap()).collect(),
+            _ => panic!("bad type {t}"),
+        };
+        let ok = types.iter().any(|t| match *t {
+            "null" => v.is_null(),
+            "boolean" => v.is_boolean(),
+            "string" => v.is_string(),
+            "number" => v.is_number(),
+            "integer" => v.is_i64() || v.is_u64(),
+            "array" => v.is_array(),
+            "object" => v.is_object(),
+            _ => panic!("bad type {t}"),
+        });
+        if !ok {
+            return Some(format!("{path}: {v} is not {t}"));
+        }
+    }
+    if let Some(c) = s.get("const")
+        && !same(v, c)
+    {
+        return Some(format!("{path}: {v} is not {c}"));
+    }
+    if let Some(e) = s.get("enum")
+        && !e.as_array().unwrap().iter().any(|c| same(v, c))
+    {
+        return Some(format!("{path}: {v} is not one of {e}"));
+    }
+    if let Some(n) = v.as_f64() {
+        if let Some(m) = s.get("minimum").and_then(Value::as_f64)
+            && n < m
+        {
+            return Some(format!("{path}: {v} is below {m}"));
+        }
+        if let Some(m) = s.get("maximum").and_then(Value::as_f64)
+            && n > m
+        {
+            return Some(format!("{path}: {v} is above {m}"));
+        }
+    }
+    if let Some(a) = v.as_array() {
+        if let Some(n) = s.get("minItems").and_then(Value::as_u64)
+            && (a.len() as u64) < n
+        {
+            return Some(format!("{path}: {} items, fewer than {n}", a.len()));
+        }
+        if let Some(n) = s.get("maxItems").and_then(Value::as_u64)
+            && (a.len() as u64) > n
+        {
+            return Some(format!("{path}: {} items, more than {n}", a.len()));
+        }
+        if let Some(items) = s.get("items") {
+            for (i, x) in a.iter().enumerate() {
+                if let Some(e) = invalid(x, items, root, &format!("{path}[{i}]")) {
+                    return Some(e);
+                }
+            }
+        }
+    }
+    if let Some(o) = v.as_object() {
+        let props = s.get("properties").and_then(Value::as_object);
+        for k in s
+            .get("required")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let k = k.as_str().unwrap();
+            if !o.contains_key(k) {
+                return Some(format!("{path}: no key {k}"));
+            }
+        }
+        for (k, x) in o {
+            match props.and_then(|p| p.get(k)) {
+                Some(ps) => {
+                    if let Some(e) = invalid(x, ps, root, &format!("{path}.{k}")) {
+                        return Some(e);
+                    }
+                }
+                None if s.get("additionalProperties") == Some(&Value::Bool(false)) => {
+                    return Some(format!("{path}: unknown key {k}"));
+                }
+                None => {}
+            }
+        }
+    }
+    if let Some(alts) = s.get("oneOf").and_then(Value::as_array) {
+        let errs: Vec<Option<String>> = alts.iter().map(|a| invalid(v, a, root, path)).collect();
+        let fits = errs.iter().filter(|e| e.is_none()).count();
+        if fits != 1 {
+            let why: Vec<String> = errs.into_iter().flatten().collect();
+            return Some(format!("{path}: fits {fits} of oneOf ({})", why.join("; ")));
+        }
+    }
+    None
+}
+
+/// JSON Schema equality: numbers by value (`0` equals `0.0`).
+fn same(a: &Value, b: &Value) -> bool {
+    match (a.as_f64(), b.as_f64()) {
+        (Some(x), Some(y)) => x == y,
+        _ => a == b,
+    }
+}
+
+fn schema(name: &str) -> Value {
+    let path = workspace_root().join("docs/schema").join(name);
+    let text = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace("\r\n", "\n");
+    let s: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        s["$schema"], "https://json-schema.org/draft/2020-12/schema",
+        "{name}"
+    );
+    s
+}
+
+fn check_against(v: &Value, s: &Value) -> Option<String> {
+    invalid(v, s, s, "$")
+}
+
+#[test]
+fn validator() {
+    let s = json!({
+        "$defs": {"f": {"oneOf": [{"type": "number"}, {"enum": ["NaN"]}]}},
+        "type": "object",
+        "properties": {
+            "a": {"type": "integer", "minimum": 1, "maximum": 3},
+            "b": {"type": "array", "items": {"$ref": "#/$defs/f"}, "minItems": 2, "maxItems": 2},
+            "c": {"type": ["string", "null"]},
+            "d": {"const": 0.0},
+        },
+        "required": ["a", "b"],
+        "additionalProperties": false
+    });
+    let ok = |v: Value| check_against(&v, &s);
+    assert_eq!(ok(json!({"a": 1, "b": [1.5, "NaN"]})), None);
+    assert_eq!(ok(json!({"a": 3, "b": [0, 0], "c": null, "d": 0})), None);
+    assert_eq!(ok(json!({"b": [0, 0]})).unwrap(), "$: no key a");
+    assert_eq!(
+        ok(json!({"a": 1.5, "b": [0, 0]})).unwrap(),
+        "$.a: 1.5 is not \"integer\""
+    );
+    assert_eq!(
+        ok(json!({"a": 0, "b": [0, 0]})).unwrap(),
+        "$.a: 0 is below 1"
+    );
+    assert_eq!(
+        ok(json!({"a": 4, "b": [0, 0]})).unwrap(),
+        "$.a: 4 is above 3"
+    );
+    assert_eq!(
+        ok(json!({"a": 1, "b": [0]})).unwrap(),
+        "$.b: 1 items, fewer than 2"
+    );
+    assert_eq!(
+        ok(json!({"a": 1, "b": [0, 0, 0]})).unwrap(),
+        "$.b: 3 items, more than 2"
+    );
+    assert!(
+        ok(json!({"a": 1, "b": [0, "nan"]}))
+            .unwrap()
+            .starts_with("$.b[1]: fits 0 of oneOf")
+    );
+    assert_eq!(
+        ok(json!({"a": 1, "b": [0, 0], "c": 1})).unwrap(),
+        "$.c: 1 is not [\"string\",\"null\"]"
+    );
+    assert_eq!(
+        ok(json!({"a": 1, "b": [0, 0], "d": 1})).unwrap(),
+        "$.d: 1 is not 0.0"
+    );
+    assert_eq!(
+        ok(json!({"a": 1, "b": [0, 0], "e": 1})).unwrap(),
+        "$: unknown key e"
+    );
+    assert_eq!(ok(json!([1])).unwrap(), "$: [1] is not \"object\"");
+    // oneOf needs exactly one fit.
+    let both = json!({"oneOf": [{"type": "number"}, {"type": "integer"}]});
+    assert!(
+        check_against(&json!(1), &both)
+            .unwrap()
+            .contains("fits 2 of oneOf")
+    );
+    assert_eq!(check_against(&json!(1.5), &both), None);
+}
+
+fn ravl(dir: &Path, args: &[&str]) -> Value {
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.stderr.is_empty(), "{args:?}");
+    serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{args:?}: {e}"))
+}
+
+fn files(ext: &str) -> Vec<PathBuf> {
+    fn walk(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                walk(&p, ext, out);
+            } else if p.extension().is_some_and(|x| x == ext) {
+                out.push(p);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&runs_dir(), ext, &mut out);
+    walk(&workspace_root().join("tests/data"), ext, &mut out);
+    out.sort();
+    out
+}
+
+/// Mutations of a valid object that must fail: each required key removed,
+/// an unknown key added, a string value replaced by a number and a number
+/// by a string.
+fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
+    let o = v.as_object().unwrap();
+    for k in o.keys() {
+        let mut m = o.clone();
+        m.remove(k);
+        let e = check_against(&Value::Object(m), s);
+        // Optional keys (`controls`, `limits`) may go.
+        if !["controls", "limits"].contains(&k.as_str()) {
+            assert!(e.is_some(), "{what}: without {k} still valid");
+        }
+    }
+    let mut m = o.clone();
+    m.insert("extra".into(), json!(1));
+    assert!(
+        check_against(&Value::Object(m), s).is_some(),
+        "{what}: extra key"
+    );
+    for (k, x) in o {
+        let wrong = match x {
+            Value::String(_) => json!(1),
+            Value::Number(_) | Value::Bool(_) => json!("1"),
+            Value::Array(_) | Value::Object(_) => json!(true),
+            Value::Null => json!([]),
+        };
+        let mut m = o.clone();
+        m.insert(k.clone(), wrong);
+        assert!(
+            check_against(&Value::Object(m), s).is_some(),
+            "{what}: wrong type at {k}"
+        );
+    }
+}
+
+#[test]
+fn check_outputs() {
+    let s = schema("check.schema.json");
+    let (mut loaded, mut errors) = (0, 0);
+    for p in files("avl") {
+        let dir = p.parent().unwrap();
+        let name = p.file_name().unwrap().to_str().unwrap();
+        for args in [
+            vec!["check", "--json", name],
+            vec!["check", "--json", "--controls", "--limits", name],
+        ] {
+            let v = ravl(dir, &args);
+            if let Some(e) = check_against(&v, &s) {
+                panic!("{}: {args:?}: {e}", p.display());
+            }
+            match v["status"].as_str() {
+                Some("loaded") => loaded += 1,
+                _ => errors += 1,
+            }
+            if loaded == 1 || errors == 1 {
+                assert_mutations_fail(&v, &s, name);
+            }
+        }
+    }
+    let v = ravl(&runs_dir(), &["check", "--json", "missing.avl"]);
+    assert_eq!(check_against(&v, &s), None);
+    assert!(v["error"]["line"].is_null());
+    assert_mutations_fail(&v, &s, "missing.avl");
+    // Every summary shape the samples have: a file with a control list.
+    let v = ravl(
+        &runs_dir(),
+        &["check", "--json", "--controls", "--limits", "b737.avl"],
+    );
+    assert!(!v["controls"].as_array().unwrap().is_empty());
+    let mut bad = v.clone();
+    bad["controls"][0]["bytes"][0] = json!(256);
+    assert!(check_against(&bad, &s).unwrap().contains("above 255"));
+    let mut bad = v.clone();
+    bad["limits"][0]["avl"] = json!("NXMAX");
+    assert!(check_against(&bad, &s).is_some());
+    let mut bad = v.clone();
+    bad["summary"]["iysym"] = json!(2);
+    assert!(check_against(&bad, &s).is_some());
+    assert!(loaded > 500 && errors > 100, "{loaded} {errors}");
+}
+
+#[test]
+fn mass_outputs() {
+    let s = schema("mass.schema.json");
+    let mut n = 0;
+    for p in files("mass") {
+        let dir = p.parent().unwrap();
+        let name = p.file_name().unwrap().to_str().unwrap();
+        let v = ravl(dir, &["mass", "--json", name]);
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{}: {e}", p.display());
+        }
+        if n == 0 {
+            assert_mutations_fail(&v, &s, name);
+        }
+        n += 1;
+    }
+    assert!(n >= 50, "{n}");
+    let v = ravl(&runs_dir(), &["mass", "--json", "missing.mass"]);
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["status"], "error");
+    assert_mutations_fail(&v, &s, "missing.mass");
+    let v = ravl(&runs_dir(), &["mass", "--json", "plane.mass"]);
+    let mut bad = v.clone();
+    bad["cg"] = json!([0.0, 0.0]);
+    assert!(check_against(&bad, &s).unwrap().contains("fewer than 3"));
+    let mut bad = v.clone();
+    bad["units"]["length"]["name_bytes"] = json!(["f"]);
+    assert!(check_against(&bad, &s).is_some());
+    let mut bad = v.clone();
+    bad["derived_units"]
+        .as_object_mut()
+        .unwrap()
+        .remove("force");
+    assert!(check_against(&bad, &s).unwrap().contains("no key force"));
+}
+
+#[test]
+fn geometry_outputs() {
+    let s = schema("geometry.schema.json");
+    let dir = runs_dir();
+    let mut n = 0;
+    for p in files("avl")
+        .into_iter()
+        .filter(|p| p.parent() == Some(dir.as_path()))
+    {
+        let bytes = std::fs::read(&p).unwrap();
+        let latin1 = ravl_io::text::decode(&bytes).latin1;
+        let Ok(file) = ravl_geom::input::load_avl_bytes(&bytes, &dir) else {
+            continue;
+        };
+        let Ok(mesh) = ravl_geom::mesh::Mesh::from_avl(&file, &dir, latin1) else {
+            continue;
+        };
+        let v = ravl_geom::json::to_value(&mesh);
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{}: {e}", p.display());
+        }
+        n += 1;
+    }
+    assert_eq!(n, 55);
+    // Mutations deep in the document.
+    let bytes = std::fs::read(dir.join("vanilla.avl")).unwrap();
+    let file = ravl_geom::input::load_avl_bytes(&bytes, &dir).unwrap();
+    let mesh = ravl_geom::mesh::Mesh::from_avl(&file, &dir, false).unwrap();
+    let v = ravl_geom::json::to_value(&mesh);
+    assert_mutations_fail(&v, &s, "vanilla geometry");
+    for (ptr, wrong) in [
+        ("/mesh/vortices/0/center", json!([0.0, 0.0])),
+        ("/mesh/vortices/0/center/0", json!("nan")),
+        ("/mesh/vortices/0/component", json!(1.5)),
+        ("/mesh/strips/0/polar", json!([0.0, 0.0, 0.0, 0.0, 0.0])),
+        ("/mesh/strips/0/surface", json!(-1)),
+        ("/mesh/surfaces/0/name", json!(null)),
+        ("/mesh/surfaces/0/name", json!(1.0)),
+        ("/schema", json!(2)),
+        ("/axes", json!("x fwd")),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(ptr).unwrap() = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{ptr}");
+    }
+    let mut ok = v.clone();
+    *ok.pointer_mut("/mesh/vortices/0/center/0").unwrap() = json!("-Infinity");
+    *ok.pointer_mut("/mesh/surfaces/0/name").unwrap() = json!("NaN");
+    assert_eq!(check_against(&ok, &s), None);
+    let mut bad = v.clone();
+    bad["mesh"]["vortices"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("dx");
+    assert!(check_against(&bad, &s).unwrap().ends_with("no key dx"));
+}

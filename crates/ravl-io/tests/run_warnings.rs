@@ -198,6 +198,9 @@ fn check(name: &str, lines: &[String], controls: &[String]) -> usize {
             }
             RunWarningKind::OutOfRange(_) => assert!(l.contains(':'), "{name}: {l}"),
             RunWarningKind::PastColumn80 => assert!(l.len() > 80, "{name}: {l}"),
+            RunWarningKind::TitleCut { .. } => {
+                assert!(l.contains(':') && !l.is_ascii(), "{name}: {l}")
+            }
         }
     }
     // Only for the part RUNGET read (after an error the rest is unread).

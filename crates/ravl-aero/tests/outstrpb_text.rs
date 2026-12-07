@@ -270,3 +270,104 @@ fn the_fsb_listing_is_avls() {
     assert_lines_covered("byte-for-byte lines", total, COVERED);
     assert_glibc_count("noisy lines", noisy, NOISY);
 }
+
+/// A surface's body-axis sums from its strips, as SFFORC adds them:
+/// `CFSURF += CF_LSTRP SR/SREF` and `CMSURF += CMSTRP (SR/SREF)(CR/L)`,
+/// with `CMSTRP = CM_LSTRP + CF x (RC4 - XYZREF)/CR` and `L` = `BREF` for
+/// roll and yaw, `CREF` for pitch. `skip` leaves one strip out.
+fn sums_from_strips(
+    b: &BodyStripSurface,
+    refs: [f64; 3],
+    xyz_ref: [f64; 3],
+    skip: Option<usize>,
+) -> [f64; 6] {
+    let [sref, cref, bref] = refs;
+    let mut out = [0.0; 6];
+    for (k, s) in b.strips.iter().enumerate() {
+        if skip == Some(k) {
+            continue;
+        }
+        let (cf, cr, sr) = (s.cf, s.chord, s.area);
+        let r = [s.xc4 - xyz_ref[0], s.y - xyz_ref[1], s.z - xyz_ref[2]];
+        let cm = [
+            s.cm[0] + (cf[2] * r[1] - cf[1] * r[2]) / cr,
+            s.cm[1] + (cf[0] * r[2] - cf[2] * r[0]) / cr,
+            s.cm[2] + (cf[1] * r[0] - cf[0] * r[1]) / cr,
+        ];
+        for l in 0..3 {
+            out[l] += cf[l] * sr / sref;
+        }
+        out[3] += cm[0] * (sr / sref) * (cr / bref);
+        out[4] += cm[1] * (sr / sref) * (cr / cref);
+        out[5] += cm[2] * (sr / sref) * (cr / bref);
+    }
+    out
+}
+
+/// The largest difference between a surface's sums and its strips' (and
+/// the surface's largest sum), checked to `CONSISTENCY_TOL` of that.
+fn consistent(what: &str, b: &BodyStripSurface, refs: [f64; 3], xyz_ref: [f64; 3]) -> f64 {
+    let want = [b.cf[0], b.cf[1], b.cf[2], b.cm[0], b.cm[1], b.cm[2]];
+    let got = sums_from_strips(b, refs, xyz_ref, None);
+    let peak = want.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+    let err = got
+        .iter()
+        .zip(&want)
+        .fold(0.0f64, |m, (g, w)| m.max((g - w).abs()));
+    assert!(
+        err <= CONSISTENCY_TOL * peak,
+        "{what} {}: sums {want:?}, strips {got:?}",
+        b.name.trim()
+    );
+    // Leaving out the strip with the largest force breaks it, for a
+    // surface that carries a load.
+    if peak > 1e-6 {
+        let big = (0..b.strips.len())
+            .max_by(|&i, &j| {
+                let f = |k: usize| b.strips[k].cf[2].abs() * b.strips[k].area;
+                f(i).total_cmp(&f(j))
+            })
+            .unwrap();
+        let short = sums_from_strips(b, refs, xyz_ref, Some(big));
+        let miss = short
+            .iter()
+            .zip(&want)
+            .fold(0.0f64, |m, (g, w)| m.max((g - w).abs()));
+        assert!(miss > 1e3 * CONSISTENCY_TOL * peak, "{what}: strip {big}");
+    }
+    err / peak.max(f64::MIN_POSITIVE)
+}
+
+/// Each surface's body-axis sums against its strips (T747).
+const CONSISTENCY_TOL: f64 = 1e-12;
+
+/// T747: every surface's FSB sums are its strips' forces and moments
+/// moved to the reference point, for AVL's numbers (the probe) and for
+/// RAVL's own.
+#[test]
+fn the_surface_sums_are_the_strips() {
+    let mut surfaces = 0;
+    for name in SOLVER_CASES {
+        let src = Source::first(name);
+        let (case, mesh) = load_case(name);
+        let raw = std::fs::read_to_string(
+            workspace_root().join(format!("reference/outputs/{name}/probe/fsb-1.txt")),
+        )
+        .unwrap()
+        .replace("\r\n", "\n");
+        let refs = references(&case.avl.header);
+        let refs = [refs.sref, refs.cref, refs.bref];
+        let avl = probe(name, &raw, AxisOptions::default().dir());
+        let p = printed_point(&case, &src.st(), 0, name);
+        let sol = solved(&case, &mesh, &p, 0, true).unwrap();
+        let own = body_strip_blocks(&mesh, &sol, p.xyz_ref);
+        let (mut worst_avl, mut worst_own) = (0.0f64, 0.0f64);
+        for (a, o) in avl.blocks.iter().zip(&own) {
+            worst_avl = worst_avl.max(consistent(&format!("{name} AVL"), a, refs, avl.xyz_ref));
+            worst_own = worst_own.max(consistent(&format!("{name} RAVL"), o, refs, p.xyz_ref));
+            surfaces += 1;
+        }
+        eprintln!("{name}: worst {worst_avl:e} (AVL), {worst_own:e} (RAVL)");
+    }
+    assert_eq!(surfaces, 34);
+}

@@ -17,6 +17,7 @@ pub mod normals;
 pub mod outline;
 pub mod placement;
 pub mod section;
+pub mod solids;
 pub mod spacing;
 pub mod span;
 pub mod spline;

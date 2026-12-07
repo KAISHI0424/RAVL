@@ -13,7 +13,7 @@ use common::{DTR, compare_mrf, load_case, printed_point, untrimmed_cases};
 use ravl_aero::{
     AxisOptions, Listing, OperatingPoint, Prepared, Session, SolvedState, TRIM_EPS,
     TRIM_ITERATIONS, TrimError, TrimLimit, Trimmed, case_constraints, constraint_residuals, exec,
-    references, session_body_reference, trim_listing,
+    newton_system, references, session_body_reference, trim_listing,
 };
 use ravl_geom::Vec3;
 use ravl_io::case::RunFile;
@@ -606,4 +606,134 @@ fn every_step_holds_the_residuals_it_started_from() {
         (3.8e-7..3.9e-7).contains(&worst_last.0),
         "worst last step {worst_last:?}"
     );
+}
+
+/// The largest-residual ratio `r_{k+1} / r_k^2` T769 allows (residuals in
+/// AVL's mixed units: radians, rates per unit length, CL, moments,
+/// degrees; vanilla reaches 1.17). A residual below `QUAD_FLOOR` is round-off and ends the
+/// check.
+const QUAD_C: f64 = 2.0;
+const QUAD_FLOOR: f64 = 1e-12;
+
+/// The pairs (k, k+1) from the second step on whose ratio is checked, and
+/// the worst ratio.
+fn quadratic_ratios(res: &[f64]) -> Vec<f64> {
+    (1..res.len().saturating_sub(1))
+        .filter(|&k| res[k + 1] > QUAD_FLOOR)
+        .map(|k| res[k + 1] / (res[k] * res[k]))
+        .collect()
+}
+
+/// Solves `a x = b` by Gaussian elimination with partial pivoting (the
+/// damped loop below needs a solver of its own).
+fn gauss(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Vec<f64> {
+    let n = b.len();
+    for c in 0..n {
+        let p = (c..n)
+            .max_by(|&i, &j| a[i][c].abs().total_cmp(&a[j][c].abs()))
+            .unwrap();
+        a.swap(c, p);
+        b.swap(c, p);
+        let (top, below) = a.split_at_mut(c + 1);
+        let pivot = &top[c];
+        for (r, row) in below.iter_mut().enumerate() {
+            let f = row[c] / pivot[c];
+            for (x, p) in row[c..].iter_mut().zip(&pivot[c..]) {
+                *x -= f * p;
+            }
+            b[c + 1 + r] -= f * b[c];
+        }
+    }
+    let mut x = vec![0.0; n];
+    for r in (0..n).rev() {
+        let s: f64 = (r + 1..n).map(|k| a[r][k] * x[k]).sum();
+        x[r] = (b[r] - s) / a[r][r];
+    }
+    x
+}
+
+/// T769: where AVL's Jacobian misses no term (no bodies, `CDo` 0: the
+/// missing terms are the bodies' drag in the CL row and `CDREF` in the CY
+/// row), the Newton loop converges quadratically: from the second step on,
+/// each step's largest residual is at most `QUAD_C` times the square of
+/// the one before (until round-off). A damped loop (half of each update)
+/// on vanilla case 1 breaks the bound, so the check can fail.
+#[test]
+fn the_residual_falls_quadratically() {
+    let (mut cases, mut pairs) = (0, 0);
+    let mut worst = (0.0f64, String::new());
+    for s in all_sessions() {
+        for r in &s.cases {
+            if !s.mesh.bodies.is_empty() || r.trimmed.point.cdref != 0.0 {
+                continue;
+            }
+            cases += 1;
+            let res: Vec<f64> = r.trimmed.steps.iter().map(|x| x.largest_residual).collect();
+            for q in quadratic_ratios(&res) {
+                pairs += 1;
+                assert!(q <= QUAD_C, "{}: ratio {q:e} in {res:?}", r.what);
+                if q > worst.0 {
+                    worst = (q, r.what.clone());
+                }
+            }
+        }
+    }
+    eprintln!("{cases} cases, {pairs} ratios, worst {worst:?}");
+    // 45 such cases; most converge in one or two steps, so 10 ratios. The
+    // largest are vanilla's (about 1.2, its CL row's scale); the others
+    // stay below 0.1.
+    assert_eq!((cases, pairs), (45, 10));
+    assert_eq!(worst.1, "vanilla case 3");
+    assert!((1.17..1.18).contains(&worst.0), "{worst:?}");
+
+    // The damped loop from the state vanilla case 1 started at.
+    let s = all_sessions().iter().find(|s| s.name == "vanilla").unwrap();
+    let r = &s.cases[0];
+    let run = case_constraints(&s.case.run, &s.case.avl.header, s.mesh.n_controls, 0).unwrap();
+    let refs = references(&s.case.avl.header);
+    let prepared = Prepared::new(
+        &s.case.avl,
+        &s.mesh,
+        r.trimmed.point.mach,
+        r.trimmed.point.xyz_ref,
+        session_body_reference(&s.case.run, &s.case.avl.header, 0).unwrap(),
+    )
+    .unwrap();
+    let first = &r.trimmed.steps[0];
+    let mut p = r.trimmed.point.clone();
+    (p.alpha, p.beta, p.wrot) = (first.alpha, first.beta, first.wrot);
+    p.delcon.clone_from(&first.delcon);
+    let mut damped = Vec::new();
+    for _ in 0..6 {
+        let sol = prepared
+            .solve(&s.case.avl, &s.mesh, &p, &vec![0.0; s.mesh.n_designs])
+            .unwrap();
+        let (vres, vsys) = newton_system(
+            &run.icon,
+            &run.conval,
+            &p,
+            &sol.totals,
+            &refs,
+            AxisOptions::default(),
+        )
+        .unwrap();
+        damped.push(vres.iter().map(|v| v.abs()).fold(0.0f64, f64::max));
+        let d = gauss(vsys, vres);
+        p.alpha -= 0.5 * d[0];
+        p.beta -= 0.5 * d[1];
+        p.wrot = Vec3::new(
+            p.wrot.x - 0.5 * d[2],
+            p.wrot.y - 0.5 * d[3],
+            p.wrot.z - 0.5 * d[4],
+        );
+        for (c, dd) in p.delcon.iter_mut().zip(&d[5..]) {
+            *c -= 0.5 * dd;
+        }
+    }
+    // Its first residual is the Newton loop's, and it does fall, but only
+    // linearly.
+    assert_eq!(damped[0].to_bits(), first.largest_residual.to_bits());
+    assert!(damped.windows(2).all(|w| w[1] < w[0]), "{damped:?}");
+    let q = quadratic_ratios(&damped);
+    assert!(q.iter().any(|&q| q > QUAD_C), "damped {damped:?}: {q:?}");
 }

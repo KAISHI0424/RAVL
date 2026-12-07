@@ -66,6 +66,11 @@ pub enum Command {
         /// limits (with --json: a "limits" list)
         #[arg(long)]
         limits: bool,
+        /// Before the report, list the surfaces and bodies (and their
+        /// YDUPLICATE images) as AVL's LOAD prints them ("Building surface:
+        /// ..."); text output only
+        #[arg(long)]
+        names: bool,
     },
     /// Print the mass summary of a mass file (.mass), as AVL's MASS command does
     Mass {

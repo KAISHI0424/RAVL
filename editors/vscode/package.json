@@ -22,6 +22,15 @@
     "onLanguage:avl-mass",
     "onLanguage:avl-run"
   ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "RAVL only reads AVL files, so it works in Restricted Mode. A folder's own `ravl.serverPath` setting is ignored until you trust the folder; your user setting still applies.",
+      "restrictedConfigurations": [
+        "ravl.serverPath"
+      ]
+    }
+  },
   "contributes": {
     "languages": [
       {
@@ -118,6 +127,19 @@
           "command": "ravl.showGeometry",
           "when": "view == ravl.model",
           "group": "navigation"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "ravl.showGeometry",
+          "when": "resourceLangId == avl",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "ravl.showGeometry",
+          "when": "editorLangId == avl || view == ravl.model || activeWebviewPanelId == ravl.geometry"
         }
       ]
     }

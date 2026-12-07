@@ -65,7 +65,10 @@ pub use outbody::{BodyForceHeader, BodyForceRow, body_force_row, body_forces_tex
 pub use outhinge::{HingeRow, hinge_moment_dimensional, hinge_table};
 pub use outsb::body_axis_derivatives_text;
 pub use outst::{VariableColumn, body_moment_derivatives_text, stability_derivatives_text};
-pub use outsurf::{SurfaceForceRow, surface_force_rows, surface_forces_text};
+pub use outsurf::{
+    StripForceRow, SurfaceForceRow, SurfaceStrips, strip_force_blocks, strip_forces_text,
+    surface_force_rows, surface_forces_text,
+};
 pub use outtot::{
     TotalForceHeader, TotalForceValues, axis_type, total_force_values, total_forces_text,
 };

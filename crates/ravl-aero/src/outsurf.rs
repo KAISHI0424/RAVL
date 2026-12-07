@@ -1,14 +1,15 @@
 //! The surface-force listing of AVL's `FN` command (`OUTSURF` in
 //! aoutput.f), as the text AVL prints: each surface's loads referred to
 //! the configuration's reference values, then referred to the surface's
-//! own area and mean chord.
+//! own area and mean chord; and the strip-force listing of the `FS`
+//! command (`OUTSTRP`): each surface's loads, then its strips'.
 
 use ravl_geom::mesh::Mesh;
 use ravl_io::fortran_fmt::{fortran_f, fortran_g, fortran_i};
 
 use crate::exec::{AxisOptions, Solution};
 use crate::outtot::{axis_type, byte_field};
-use crate::sfforc::{References, surfaces_local};
+use crate::sfforc::{References, strips_local, surfaces_local};
 
 /// The rule above and below the listing.
 const RULE: &str = " ---------------------------------------------------------------";
@@ -135,6 +136,184 @@ pub fn surface_forces_text(
     out
 }
 
+/// One strip's line of the `FS` listing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StripForceRow {
+    /// `RLE`: the leading edge at the strip's middle.
+    pub le: [f64; 3],
+    /// `CHORD` and `WSTRIP*CHORD`.
+    pub chord: f64,
+    pub area: f64,
+    /// `CNC`: the spanloading `c cl` (over `CREF`'s units).
+    pub cnc: f64,
+    /// `DWWAKE`: the wake downwash, printed as the induced angle `ai`.
+    pub dwwake: f64,
+    /// `CLT_LSTRP` (printed `cl_norm`), `CL_LSTRP`, `CD_LSTRP`,
+    /// `CDV_LSTRP`, `CMC4_LSTRP`, `CMLE_LSTRP`.
+    pub cl_perp: f64,
+    pub cl: f64,
+    pub cd: f64,
+    pub cdv: f64,
+    pub cm_c4: f64,
+    pub cm_le: f64,
+}
+
+impl StripForceRow {
+    /// The centre of pressure as a part of the chord, as OUTSTRP prints
+    /// it: `0.25 - cm_c4/cl`, or 999 when `cl` is zero or the point lies
+    /// outside (-1, 2).
+    #[must_use]
+    pub fn xcp(&self) -> f64 {
+        let xcp = if self.cl != 0.0 {
+            0.25 - self.cm_c4 / self.cl
+        } else {
+            999.0
+        };
+        if xcp < 2.0 && xcp > -1.0 { xcp } else { 999.0 }
+    }
+}
+
+/// One surface's block of the `FS` listing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SurfaceStrips<'a> {
+    /// The surface's loads ([`surface_force_rows`]); its `name` prints in
+    /// 40 bytes as `STITLE` holds it.
+    pub surface: SurfaceForceRow<'a>,
+    /// `NK` (chordwise vortices), `NJ` (strips), `JFRST` (the first
+    /// strip, from 1).
+    pub n_chord: usize,
+    pub n_span: usize,
+    pub first_strip: usize,
+    /// The strips' lines, `n_span` of them.
+    pub strips: Vec<StripForceRow>,
+}
+
+/// Every surface's block from a solution at the reference point
+/// `xyz_ref`; `dir` is AVL's `DIR`.
+///
+/// # Panics
+/// If `solution` was not solved on `mesh`.
+#[must_use]
+pub fn strip_force_blocks<'a>(
+    mesh: &'a Mesh,
+    solution: &Solution,
+    xyz_ref: [f64; 3],
+    dir: f64,
+) -> Vec<SurfaceStrips<'a>> {
+    let local = strips_local(mesh, &solution.strips, &solution.flow, xyz_ref);
+    let rows: Vec<StripForceRow> = mesh
+        .strips
+        .iter()
+        .enumerate()
+        .map(|(j, s)| StripForceRow {
+            le: [s.le.x, s.le.y, s.le.z],
+            chord: s.chord,
+            area: s.width * s.chord,
+            cnc: solution.strips[j].cnc,
+            dwwake: solution.dwwake[j],
+            cl_perp: local[j].cl_perp,
+            cl: local[j].cl,
+            cd: local[j].cd,
+            cdv: solution.strip_cdv[j],
+            cm_c4: local[j].cm_c4,
+            cm_le: local[j].cm_le,
+        })
+        .collect();
+    mesh.surfaces
+        .iter()
+        .zip(surface_force_rows(mesh, solution, dir))
+        .map(|(sf, surface)| SurfaceStrips {
+            surface,
+            n_chord: sf.n_chord,
+            n_span: sf.n_span,
+            first_strip: sf.first_strip + 1,
+            strips: rows[sf.first_strip..sf.first_strip + sf.n_span].to_vec(),
+        })
+        .collect()
+}
+
+/// OUTSTRP's text, the listing AVL's `FS` command writes.
+///
+/// # Panics
+/// If a block's `strips` do not number `n_span`.
+// Ported from AVL 3.52 aoutput.f: OUTSTRP
+#[must_use]
+pub fn strip_forces_text(
+    refs: References,
+    xyz_ref: [f64; 3],
+    axes: AxisOptions,
+    blocks: &[SurfaceStrips],
+) -> String {
+    let f = fortran_f;
+    let g = |x: f64| fortran_g(x, 12, 5);
+    let i = |k: usize, w: usize| fortran_i(k as i64, w);
+    let mut out = format!("{RULE}\n Surface and Strip Forces by surface\n");
+    out += &format!(
+        "\n  Sref ={}   Cref ={}   Bref ={}\n  Xref ={}   Yref ={}   Zref ={}\n",
+        g(refs.sref),
+        g(refs.cref),
+        g(refs.bref),
+        g(xyz_ref[0]),
+        g(xyz_ref[1]),
+        g(xyz_ref[2])
+    );
+    for (n, b) in blocks.iter().enumerate() {
+        assert_eq!(b.strips.len(), b.n_span, "one line per strip");
+        let r = &b.surface;
+        out += &format!(
+            "\n  Surface #{}     {}\n",
+            i(n + 1, 2),
+            byte_field(r.name, 40)
+        );
+        out += &format!(
+            "     # Chordwise ={}   # Spanwise ={}     First strip ={}\n",
+            i(b.n_chord, 3),
+            i(b.n_span, 3),
+            i(b.first_strip, 3)
+        );
+        out += &format!(
+            "     Surface area Ssurf ={}     Ave. chord Cave ={}\n",
+            f(r.area, 12, 6),
+            f(r.mean_chord, 12, 6)
+        );
+        out += &format!(
+            "\n Forces referred to Sref, Cref, Bref about Xref, Yref, Zref\n {}\n",
+            axis_type(axes)
+        );
+        for (a, x, c, y) in [
+            ("CLsurf  =", r.cl, "Clsurf  =", r.cl_roll),
+            ("CYsurf  =", r.cy, "Cmsurf  =", r.cm),
+            ("CDsurf  =", r.cd, "Cnsurf  =", r.cn),
+            ("CDisurf =", r.cd - r.cdv, "CDvsurf =", r.cdv),
+        ] {
+            out += &format!("     {a}{}     {c}{}\n", f(x, 10, 5), f(y, 10, 5));
+        }
+        out += &format!(
+            "\n Forces referred to Ssurf, Cave \n     CLsurf  ={}     CDsurf  ={}\n",
+            f(r.cl_local, 10, 5),
+            f(r.cd_local, 10, 5)
+        );
+        out += "\n Strip Forces referred to Strip Area, Chord\n";
+        out += "    j     Xle      Yle      Zle      Chord    Area     c_cl     ai     cl_norm    cl       cd       cdv    cm_c/4     cm_LE   C.P.x/c\n";
+        for (jj, s) in b.strips.iter().enumerate() {
+            out += &format!("  {}", i(b.first_strip + jj, 4));
+            for x in [
+                s.le[0], s.le[1], s.le[2], s.chord, s.area, s.cnc, s.dwwake, s.cl_perp, s.cl, s.cd,
+                s.cdv, s.cm_c4, s.cm_le,
+            ] {
+                out += " ";
+                out += &f(x, 8, 4);
+            }
+            out += " ";
+            out += &f(s.xcp(), 8, 3);
+            out += "\n";
+        }
+    }
+    out += RULE;
+    out += "\n";
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,6 +362,76 @@ mod tests {
             "   n     Ssurf      Cave       cl       cd      cdv",
             "   1     4.500     0.900   1.0000   0.2500   0.0600  Wing",
             "   2     4.500     0.900  -0.4000  -0.1000  -0.0240  Wing (YDUP)",
+            RULE,
+        ]
+        .join("\n")
+            + "\n";
+        assert_eq!(text, want);
+    }
+
+    fn strip(cl: f64, cm_c4: f64) -> StripForceRow {
+        StripForceRow {
+            le: [0.5, -1.25, 0.0],
+            chord: 0.75,
+            area: 0.1875,
+            cnc: 0.5,
+            dwwake: -0.0625,
+            cl_perp: 1.5,
+            cl,
+            cd: 0.03,
+            cdv: 0.0,
+            cm_c4,
+            cm_le: -0.4,
+        }
+    }
+
+    #[test]
+    fn the_centre_of_pressure_falls_back_to_999() {
+        assert_eq!(strip(1.0, -0.05).xcp(), 0.3);
+        assert_eq!(strip(0.0, -0.05).xcp(), 999.0);
+        // 0.25 + 1.75 = 2.0 is outside; 0.25 + 1.5 inside.
+        assert_eq!(strip(1.0, -1.75).xcp(), 999.0);
+        assert_eq!(strip(1.0, -1.5).xcp(), 1.75);
+        // 0.25 - 1.25 = -1.0 is outside too.
+        assert_eq!(strip(1.0, 1.25).xcp(), 999.0);
+        assert_eq!(strip(1.0, 1.0).xcp(), -0.75);
+    }
+
+    #[test]
+    fn the_strip_listing_of_one_surface() {
+        let block = SurfaceStrips {
+            surface: row("Wing", 0.5),
+            n_chord: 8,
+            n_span: 2,
+            first_strip: 13,
+            strips: vec![strip(1.0, -0.05), strip(0.0, 0.0)],
+        };
+        let text = strip_forces_text(REFS, [0.65, 0.0, -0.125], AxisOptions::default(), &[block]);
+        let want = [
+            RULE,
+            " Surface and Strip Forces by surface",
+            "",
+            "  Sref =  9.0000       Cref = 0.90000       Bref =  10.000    ",
+            "  Xref = 0.65000       Yref =  0.0000       Zref =-0.12500    ",
+            "",
+            "  Surface # 1     Wing                                    ",
+            "     # Chordwise =  8   # Spanwise =  2     First strip = 13",
+            "     Surface area Ssurf =    4.500000     Ave. chord Cave =    0.900000",
+            "",
+            " Forces referred to Sref, Cref, Bref about Xref, Yref, Zref",
+            " Standard axis orientation,  X fwd, Z down         ",
+            "     CLsurf  =   0.50000     Clsurf  =   1.00000",
+            "     CYsurf  =   0.50000     Cmsurf  =  -0.50000",
+            "     CDsurf  =   0.12500     Cnsurf  =  -0.00000",
+            "     CDisurf =   0.09500     CDvsurf =   0.03000",
+            "",
+            " Forces referred to Ssurf, Cave ",
+            "     CLsurf  =   1.00000     CDsurf  =   0.25000",
+            "",
+            " Strip Forces referred to Strip Area, Chord",
+            "    j     Xle      Yle      Zle      Chord    Area     c_cl     ai     cl_norm    cl       cd       cdv    cm_c/4     cm_LE   C.P.x/c",
+            "    13   0.5000  -1.2500   0.0000   0.7500   0.1875   0.5000  -0.0625   1.5000   1.0000   0.0300   0.0000  -0.0500  -0.4000    0.300",
+            "    14   0.5000  -1.2500   0.0000   0.7500   0.1875   0.5000  -0.0625   1.5000   0.0000   0.0300   0.0000   0.0000  -0.4000  999.000",
             RULE,
         ]
         .join("\n")

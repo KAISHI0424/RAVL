@@ -300,6 +300,12 @@ pub struct Solution {
     pub surfaces: Vec<Loads>,
     /// Each surface's viscous drag (`CDVSURF`), in surface order.
     pub surface_cdv: Vec<f64>,
+    /// Each strip's viscous drag in wind axes (`CDV_LSTRP`, 0 without a
+    /// polar), in strip order.
+    pub strip_cdv: Vec<f64>,
+    /// Each strip's wake downwash at its Trefftz-plane trace (TPFORC's
+    /// `DWWAKE`), in strip order.
+    pub dwwake: Vec<f64>,
 }
 
 /// The reference area and lengths AVL uses for a file.
@@ -503,6 +509,7 @@ pub fn solve_with_body_setup(
 
     let surfaces = surfaces_loads(mesh, &strips, &stab, refs);
     let surface_cdv = surface_viscous_drag(mesh, &cdv, refs);
+    let strip_cdv = cdv;
     let totals = aero_totals(
         mesh,
         &surfaces,
@@ -528,6 +535,8 @@ pub fn solve_with_body_setup(
         strips,
         surfaces,
         surface_cdv,
+        strip_cdv,
+        dwwake: trace_v.iter().map(|v| v.dwwake).collect(),
     })
 }
 

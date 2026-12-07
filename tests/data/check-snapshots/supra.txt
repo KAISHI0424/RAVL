@@ -1,0 +1,13 @@
+exit 0
+--- stdout
+ Mach =    0.0000
+
+    1 Bodies
+    7 Solid surfaces
+   88 Strips
+  604 Vortices
+
+    4 Control variables
+    1 Design parameters
+supra.avl: loaded, 7 surfaces and 1 body (images included), 0 warnings
+--- stderr

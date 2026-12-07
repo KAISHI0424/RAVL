@@ -1,0 +1,248 @@
+//! T069: a section between two others. On every pair of neighbouring
+//! sections of the AVL samples the ends are exact and the thickness is
+//! linear in the span fraction; thick airfoil blends stay one thickness
+//! apart and close (T124); NACA hand checks, flat sections, errors and
+//! symmetry properties.
+
+use proptest::prelude::*;
+use ravl_geom::blend::{BlendError, blend_sections};
+use ravl_geom::naca::naca4;
+use ravl_geom::outline::closed_outline;
+use ravl_geom::section::{SectionKind, SectionShape, section_shape};
+use ravl_io::avl::parse_avl_in;
+use ravl_testdata::workspace_root;
+
+fn fields(s: &SectionShape) -> [&Vec<f64>; 7] {
+    [
+        &s.x,
+        &s.slope,
+        &s.thickness,
+        &s.x_lower,
+        &s.z_lower,
+        &s.x_upper,
+        &s.z_upper,
+    ]
+}
+
+/// Neighbouring section pairs of every sample surface, with a label.
+fn sample_pairs() -> Vec<(String, SectionShape, SectionShape)> {
+    let dir = workspace_root().join("reference/avl-3.52/runs");
+    let mut names: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.ends_with(".avl"))
+        .collect();
+    names.sort();
+    let mut out = Vec::new();
+    for name in names {
+        let bytes = std::fs::read(dir.join(&name)).unwrap();
+        let src = String::from_utf8_lossy(&bytes).replace("\r\n", "\n");
+        let file = parse_avl_in(&src, &dir).unwrap();
+        for s in &file.surfaces {
+            let shapes: Vec<_> = s
+                .sections
+                .iter()
+                .map(|sec| section_shape(sec, &dir).unwrap())
+                .collect();
+            for (k, w) in shapes.windows(2).enumerate() {
+                let label = format!("{name} line {}", s.sections[k].line);
+                out.push((label, w[0].clone(), w[1].clone()));
+            }
+        }
+    }
+    out
+}
+
+fn is_flat2(s: &SectionShape) -> bool {
+    s.kind == SectionKind::Flat && s.stations() == 2
+}
+
+#[test]
+fn every_sample_pair_blends_with_exact_ends_and_linear_thickness() {
+    let (mut pairs, mut both_flat, mut thick_pairs) = (0, 0, 0);
+    for (label, l, r) in sample_pairs() {
+        let at = |f: f64| blend_sections(&l, &r, f).unwrap();
+        let (b0, b1) = (at(0.0), at(1.0));
+        if is_flat2(&l) && is_flat2(&r) {
+            assert_eq!(b0, l, "{label}");
+            assert_eq!(b1, r, "{label}");
+            both_flat += 1;
+        } else {
+            // The shaped ends come back exactly; a flat end is the flat
+            // plate at the other's stations.
+            for (end, shape) in [(&b0, &l), (&b1, &r)] {
+                if is_flat2(shape) {
+                    assert!(
+                        end.thickness.iter().chain(&end.slope).all(|&v| v == 0.0),
+                        "{label}"
+                    );
+                    assert!(
+                        end.z_upper.iter().chain(&end.z_lower).all(|&v| v == 0.0),
+                        "{label}"
+                    );
+                } else {
+                    for (a, b) in fields(end).into_iter().zip(fields(shape)) {
+                        assert_eq!(a, b, "{label}");
+                    }
+                }
+            }
+        }
+        let n = b0.stations();
+        for f in [0.25, 0.5, 0.75] {
+            let b = at(f);
+            assert_eq!(b.x, b0.x, "{label}");
+            for i in 0..n {
+                let (t0, t1) = (b0.thickness[i], b1.thickness[i]);
+                let lin = t0 + f * (t1 - t0);
+                assert!(
+                    (b.thickness[i] - lin).abs() <= 1e-16,
+                    "{label} f {f} station {i}"
+                );
+            }
+            if l.kind == SectionKind::Airfoil && r.kind == SectionKind::Airfoil {
+                for i in 0..n {
+                    let dz = b.z_upper[i] - b.z_lower[i];
+                    assert_eq!(b.x_upper[i], b.x_lower[i], "{label}");
+                    assert!(
+                        (dz - b.thickness[i]).abs() <= 1e-15,
+                        "{label} f {f} station {i}"
+                    );
+                }
+                if closed_outline(&l).is_ok() && closed_outline(&r).is_ok() {
+                    closed_outline(&b).unwrap();
+                    if f == 0.5 {
+                        thick_pairs += 1;
+                    }
+                }
+            }
+        }
+        pairs += 1;
+    }
+    assert_eq!((pairs, both_flat, thick_pairs), EXPECTED);
+}
+
+/// (neighbouring pairs, pairs of two flat sections, thick airfoil pairs
+/// whose blends close). Every sample pair lines up station by station.
+const EXPECTED: (usize, usize, usize) = (399, 185, 145);
+
+#[test]
+fn halfway_between_naca_0012_and_0006_is_0009() {
+    let (a, b, mid) = (
+        naca4(12, [0.0, 1.0]),
+        naca4(6, [0.0, 1.0]),
+        naca4(9, [0.0, 1.0]),
+    );
+    let m = blend_sections(&a.into(), &b.into(), 0.5).unwrap();
+    let mid: SectionShape = mid.into();
+    assert_eq!(m.kind, SectionKind::Naca);
+    for (got, want) in fields(&m).into_iter().zip(fields(&mid)) {
+        for (g, w) in got.iter().zip(want) {
+            assert!((g - w).abs() <= 1e-16, "{g} vs {w}");
+        }
+    }
+}
+
+#[test]
+fn flat_next_to_a_shaped_section_is_the_flat_plate_on_its_chord() {
+    let naca: SectionShape = naca4(2412, [0.0, 1.0]).into();
+    let flat = SectionShape::flat();
+    for (l, r, f) in [(&flat, &naca, 0.5), (&naca, &flat, 0.5)] {
+        let m = blend_sections(l, r, f).unwrap();
+        assert_eq!(m.kind, SectionKind::Naca);
+        assert_eq!(m.x, naca.x);
+        for i in 0..naca.stations() {
+            assert_eq!(m.thickness[i], 0.5 * naca.thickness[i]);
+            assert_eq!(m.slope[i], 0.5 * naca.slope[i]);
+            let mid = 0.5 * (naca.x_upper[i] + naca.x_lower[i]);
+            assert_eq!(m.x_upper[i], 0.5 * mid + 0.5 * naca.x_upper[i]);
+            assert_eq!(m.z_upper[i], 0.5 * naca.z_upper[i]);
+        }
+    }
+    // Two flat defaults stay the flat default.
+    assert_eq!(blend_sections(&flat, &flat, 0.3).unwrap(), flat);
+}
+
+#[test]
+fn mixed_naca_and_airfoil_is_an_airfoil() {
+    let path = workspace_root().join("reference/avl-3.52/runs/sd7037.dat");
+    let text = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    let c = ravl_io::coords::read_coordinates(&text).unwrap();
+    let (x, y): (Vec<f64>, Vec<f64>) = c.points.iter().map(|p| (p[0], p[1])).unzip();
+    let foil: SectionShape = ravl_geom::airfoil::section_airfoil(&x, &y, [0.0, 1.0])
+        .unwrap()
+        .into();
+    let naca: SectionShape = naca4(2412, [0.0, 1.0]).into();
+    let m = blend_sections(&naca, &foil, 0.4).unwrap();
+    assert_eq!(m.kind, SectionKind::Airfoil);
+    closed_outline(&m).unwrap();
+}
+
+#[test]
+fn bad_inputs_are_refused() {
+    let a: SectionShape = naca4(12, [0.0, 1.0]).into();
+    for f in [-0.1, 1.1, f64::NAN, f64::INFINITY] {
+        let e = blend_sections(&a, &a, f).unwrap_err();
+        assert!(matches!(e, BlendError::BadFraction(v) if v.to_bits() == f.to_bits()));
+    }
+    assert_eq!(
+        BlendError::BadFraction(1.5).to_string(),
+        "span fraction 1.5 is outside 0 to 1"
+    );
+    let mut short = a.clone();
+    for v in [
+        &mut short.x,
+        &mut short.slope,
+        &mut short.thickness,
+        &mut short.x_lower,
+        &mut short.z_lower,
+        &mut short.x_upper,
+        &mut short.z_upper,
+    ] {
+        v.truncate(3);
+    }
+    let e = blend_sections(&short, &a, 0.5).unwrap_err();
+    assert_eq!(e, BlendError::Stations { left: 3, right: 50 });
+    assert_eq!(
+        e.to_string(),
+        "sections have different stations (3 and 50 stations)"
+    );
+    // Same count, moved stations.
+    let mut moved = a.clone();
+    moved.x[1] += 1e-3;
+    assert_eq!(
+        blend_sections(&a, &moved, 0.5),
+        Err(BlendError::Stations {
+            left: 50,
+            right: 50
+        })
+    );
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(300))]
+
+    /// Blending is symmetric, stays between the ends, and is linear: the
+    /// change from f1 to f2 is (f2 - f1) times the change from 0 to 1.
+    #[test]
+    fn blending_is_linear_and_symmetric(
+        d1 in 0i32..10000, d2 in 0i32..10000, a in 0.0f64..0.4, b in 0.6f64..1.0,
+        f1 in 0.0f64..=1.0, f2 in 0.0f64..=1.0,
+    ) {
+        let l: SectionShape = naca4(d1, [a, b]).into();
+        let r: SectionShape = naca4(d2, [a, b]).into();
+        let p = blend_sections(&l, &r, f1).unwrap();
+        let q = blend_sections(&r, &l, 1.0 - f1).unwrap();
+        let s = blend_sections(&l, &r, f2).unwrap();
+        for k in 1..7 {
+            let (lf, rf) = (fields(&l)[k], fields(&r)[k]);
+            for i in 0..l.stations() {
+                let (u, v) = (lf[i], rf[i]);
+                let scale = u.abs().max(v.abs()).max(1e-300);
+                let (pv, qv, sv) = (fields(&p)[k][i], fields(&q)[k][i], fields(&s)[k][i]);
+                prop_assert!((pv - qv).abs() <= 4e-16 * scale);
+                prop_assert!(pv >= u.min(v) - 2e-16 * scale && pv <= u.max(v) + 2e-16 * scale);
+                prop_assert!(((sv - pv) - (f2 - f1) * (v - u)).abs() <= 8e-16 * scale);
+            }
+        }
+    }
+}

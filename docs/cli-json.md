@@ -51,6 +51,9 @@ AVL refuses the file, or RAVL can't read it (exit code 1):
 | `error.line`, `error.column` | number or `null` | Where AVL stops (1-based); `null` when the file can't be read at all |
 | `error.message` | string | Why (the text output's `file:line:column: error: message`, or `can't read file: reason`) |
 
+`--names` (T609: AVL's "Building surface: ..." lines before the text
+report) has no JSON form: with `--json` it changes nothing.
+
 ## `ravl check --json --controls <file.avl>` (T279)
 
 A file that loads gets one more key, `controls`: AVL's control variables

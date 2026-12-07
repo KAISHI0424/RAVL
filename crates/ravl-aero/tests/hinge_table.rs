@@ -12,29 +12,18 @@
 //! ones; and RAVL's own table must equal AVL's in every line whose
 //! numbers are not noise.
 
-use ravl_aero::{
-    AxisOptions, HingeRow, OperatingPoint, References, hinge_table, references, solve,
-};
-use ravl_geom::Vec3;
-use ravl_geom::mesh::Mesh;
-use ravl_io::case::{Case, RunFile, load};
-use ravl_io::run::tables::Parameter;
-use ravl_testdata::{
-    CommandFormat, MrfFile, SOLVER_CASES, command_output, reference_case, runs_dir, workspace_root,
-};
+mod common;
 
-const DTR: f64 = std::f64::consts::PI / 180.0;
+use common::{load_case, printed_point};
+
+use ravl_aero::{HingeRow, OperatingPoint, References, hinge_table, references, solve};
+use ravl_geom::mesh::Mesh;
+use ravl_io::case::{Case, RunFile};
+use ravl_io::run::tables::Parameter;
+use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case, workspace_root};
+
 /// The limit for a hinge moment, as a part of the sample's largest.
 const TOL: f64 = 1e-12;
-
-fn load_case(name: &str) -> (Case, Mesh) {
-    let dir = runs_dir();
-    let path = dir.join(format!("{name}.avl"));
-    let case = load(&path).unwrap_or_else(|e| panic!("{name}: {e:?}"));
-    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
-    let mesh = Mesh::from_avl(&case.avl, &dir, latin1).unwrap_or_else(|e| panic!("{name}: {e}"));
-    (case, mesh)
-}
 
 /// A parameter of run case 1, or AVL's default without a run file.
 fn parameter(case: &Case, which: Parameter, default: f64) -> f64 {
@@ -51,26 +40,6 @@ fn density_velocity(case: &Case) -> (f64, f64) {
         parameter(case, Parameter::Density, 1.0),
         parameter(case, Parameter::Velocity, 0.0),
     )
-}
-
-/// The state of run case 1 as AVL printed it.
-fn printed_point(case: &Case, st: &MrfFile, what: &str) -> OperatingPoint {
-    let s = |k: &str| st.scalar(k).unwrap_or_else(|| panic!("{what}: no {k}"));
-    let refs = references(&case.avl.header);
-    let dir = AxisOptions::default().dir();
-    OperatingPoint {
-        alpha: s("Alpha") * DTR,
-        beta: s("Beta") * DTR,
-        wrot: Vec3::new(
-            dir * s("pb/2V") * 2.0 / refs.bref,
-            s("qc/2V") * 2.0 / refs.cref,
-            dir * s("rb/2V") * 2.0 / refs.bref,
-        ),
-        delcon: st.controls.iter().map(|c| c.1).collect(),
-        mach: s("Mach"),
-        xyz_ref: [s("Xref"), s("Yref"), s("Zref")],
-        cdref: parameter(case, Parameter::Cd0, case.avl.header.cdp_used()),
-    }
 }
 
 /// AVL's full-precision hinge moments: (name as written, `Chinge`) from
@@ -123,7 +92,7 @@ struct Sample {
 fn sample(name: &str) -> Sample {
     let (case, mesh) = load_case(name);
     let main = reference_case(name).unwrap();
-    let point = printed_point(&case, &main.stability[0], name);
+    let point = printed_point(&case, &main.stability[0], 0, name);
     let avl = mrf_hinges(
         &command_output(name, CommandFormat::Mrf, "hm").unwrap(),
         name,

@@ -10,7 +10,7 @@ use ravl_geom::Vec3;
 use ravl_geom::mesh::Mesh;
 use ravl_io::case::{Case, RunFile, load};
 use ravl_io::run::tables::Parameter;
-use ravl_testdata::{MrfFile, runs_dir};
+use ravl_testdata::{MrfFile, runs_dir, workspace_root};
 
 pub const DTR: f64 = std::f64::consts::PI / 180.0;
 
@@ -127,4 +127,19 @@ pub fn ft_values(case: &Case, p: &OperatingPoint, s: &Solution) -> [f64; 30] {
 
 pub fn printed(ft: &MrfFile, what: &str) -> [f64; 30] {
     FT_NAMES.map(|k| ft.scalar(k).unwrap_or_else(|| panic!("{what}: no {k}")))
+}
+
+/// The untrimmed reference cases of `tests/data/untrimmed-cases.txt`
+/// (T089): (sample, run case from 1).
+pub fn untrimmed_cases() -> Vec<(String, usize)> {
+    let list =
+        std::fs::read_to_string(workspace_root().join("tests/data/untrimmed-cases.txt")).unwrap();
+    list.lines()
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        .map(|l| {
+            let (head, _) = l.split_once(':').unwrap();
+            let (name, ir) = head.split_once(' ').unwrap();
+            (name.to_string(), ir.parse().unwrap())
+        })
+        .collect()
 }

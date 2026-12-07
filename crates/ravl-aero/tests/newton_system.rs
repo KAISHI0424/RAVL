@@ -3,6 +3,7 @@
 //!   every iteration (`tools/probes/exec/`, output in
 //!   `tests/data/probes/exec/<case>-1.txt`) for run case 1 of six samples,
 //!   each iteration rebuilt by RAVL at the state AVL printed;
+//!   With design changes set (T765): `testdes-1-g.txt`.
 //! - against central finite differences of the residuals on plane, for
 //!   every constraint AVL offers (AVL's own CY row misses a `CDREF` term,
 //!   which the check pins).
@@ -101,11 +102,29 @@ fn case_one(case: &Case, n_controls: usize) -> (Vec<usize>, Vec<f64>, f64, [f64;
 /// the axis options the session used; returns (iterations, rows, rows
 /// driven by something other than their own value).
 fn rebuild_probe(names: &[&str], suffix: &str, axes: AxisOptions) -> (usize, usize, usize) {
+    rebuild_probe_with(names, suffix, axes, None, &[])
+}
+
+/// [`rebuild_probe`] with design changes (`None`: all zero) and changes to
+/// run case 1's constraints (1-based variable, 1-based constraint, value).
+fn rebuild_probe_with(
+    names: &[&str],
+    suffix: &str,
+    axes: AxisOptions,
+    deldes: Option<&[f64]>,
+    change: &[(usize, usize, f64)],
+) -> (usize, usize, usize) {
     let mut worst = (0.0f64, String::new());
     let (mut iterations, mut rows, mut trimmed_rows) = (0, 0, 0);
     for &name in names {
         let (case, mesh) = load_case(name);
-        let (icon, conval, mach, xyz_ref, cdref) = case_one(&case, mesh.n_controls);
+        let (mut icon, mut conval, mach, xyz_ref, cdref) = case_one(&case, mesh.n_controls);
+        for &(v, c, x) in change {
+            icon[v - 1] = c;
+            conval[c - 1] = x;
+        }
+        let designs = deldes.map_or_else(|| vec![0.0; mesh.n_designs], <[f64]>::to_vec);
+        assert_eq!(designs.len(), mesh.n_designs, "{name}");
         let refs = references(&case.avl.header);
         let printed = probe_file(&format!("{name}-1{suffix}"));
         // RAVL's own Newton loop from AVL's start-up state builds its
@@ -119,7 +138,6 @@ fn rebuild_probe(names: &[&str], suffix: &str, axes: AxisOptions) -> (usize, usi
             xyz_ref,
             cdref,
         };
-        let designs = vec![0.0; mesh.n_designs];
         let trimmed = ravl_aero::exec(
             &case.avl, &mesh, &icon, &conval, &start, &designs, 20, axes, xyz_ref,
         )
@@ -147,7 +165,7 @@ fn rebuild_probe(names: &[&str], suffix: &str, axes: AxisOptions) -> (usize, usi
                 xyz_ref,
                 cdref,
             };
-            let sol = solve(&case.avl, &mesh, &p, &vec![0.0; mesh.n_designs]).unwrap();
+            let sol = solve(&case.avl, &mesh, &p, &designs).unwrap();
             let (vres, vsys) = newton_system(&icon, &conval, &p, &sol.totals, &refs, axes).unwrap();
             assert_eq!(vres.len(), it.rows.len());
             assert_eq!(it.delcon.len(), mesh.n_controls, "{name}");
@@ -201,6 +219,25 @@ fn body_axis_rates_as_avl_builds_them() {
         ..AxisOptions::default()
     };
     assert_eq!(rebuild_probe(&["plane", "bd"], "-r", axes), (6, 45, 24));
+}
+
+/// T765: design changes set (OPER's DE: 0.5, -0.25, 0.75, -1, 0.125 on
+/// testdes's five twist variables) and alpha driven by a CL of 0.6, so the
+/// changes move the trim: AVL's probe (`--deldes`, `--set "a c 0.6"`)
+/// against RAVL's Newton loop and systems with the same `DELDES`.
+#[test]
+fn design_changes_as_avl_builds_them() {
+    let deldes = [0.5, -0.25, 0.75, -1.0, 0.125];
+    let cl = [(1, 6, 0.6)];
+    let axes = AxisOptions::default();
+    let counts = rebuild_probe_with(&["testdes"], "-g", axes, Some(&deldes), &cl);
+    assert_eq!(counts, (3, 15, 3));
+    // The design changes matter: without them the probe's states are not
+    // reached.
+    let without = std::panic::catch_unwind(|| {
+        rebuild_probe_with(&["testdes"], "-g", axes, None, &cl);
+    });
+    assert!(without.is_err(), "the design changes had no effect");
 }
 
 /// Each Newton row is compared to this fraction of its largest entry

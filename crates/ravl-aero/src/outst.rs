@@ -21,12 +21,12 @@ pub struct VariableColumn<'a> {
 }
 
 /// `F11.6`.
-fn f11(x: f64) -> String {
+pub(crate) fn f11(x: f64) -> String {
     fortran_f(x, 11, 6)
 }
 
 /// `I2.2`: two digits with a leading zero; asterisks past 99.
-fn i2(k: usize) -> String {
+pub(crate) fn i2(k: usize) -> String {
     if k < 100 {
         format!("{k:02}")
     } else {
@@ -37,7 +37,7 @@ fn i2(k: usize) -> String {
 /// A Fortran record whose repeated group holds at most `repeat` items:
 /// the head, then the groups; past `repeat` items the format reverts to
 /// the group, so a new line starts with the groups alone.
-fn repeated(head: &str, groups: &[String], repeat: usize) -> String {
+pub(crate) fn repeated(head: &str, groups: &[String], repeat: usize) -> String {
     let mut out = String::new();
     for (n, chunk) in groups.chunks(repeat).enumerate() {
         if n == 0 {

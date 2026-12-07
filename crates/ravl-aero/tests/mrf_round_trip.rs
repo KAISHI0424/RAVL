@@ -1,6 +1,6 @@
 //! T712: every MRF writer read back. The FT, ST, SM and SB files go
-//! through `ravl_testdata::parse_mrf`, the FN file through a plain line
-//! reader; every value read back equals the written one to the 16 printed
+//! through `ravl_testdata::parse_mrf`, the FN, CN and VM files (T730)
+//! through a plain line reader; every value read back equals the written one to the 16 printed
 //! digits (zeros exactly, with their sign), for random states, controls
 //! and designs: values from 1e-300 to 1e300 (three-digit exponents, which
 //! Fortran writes without the `E`), signed zeros, and more than 40
@@ -9,10 +9,11 @@
 use proptest::prelude::*;
 use ravl_aero::{
     AxisOptions, BodyAxisDeriv, BodyAxisDerivatives, FarFieldValues, ForceDerivatives, ImagePlanes,
-    MomentDerivatives, References, StabilityDeriv, StabilitySummary, SurfaceForceRow,
-    TotalForceHeader, TotalForceValues, VariableColumn, VariableDerivative,
-    body_axis_derivatives_mrf, body_moment_derivatives_mrf, stability_derivatives_mrf,
-    surface_forces_mrf, total_forces_mrf,
+    MomentDerivatives, References, ShearHeader, ShearStation, SpanloadRow, StabilityDeriv,
+    StabilitySummary, SurfaceForceRow, SurfaceShear, TotalForceHeader, TotalForceValues,
+    VariableColumn, VariableDerivative, body_axis_derivatives_mrf, body_moment_derivatives_mrf,
+    shear_bending_mrf, spanload_mrf, stability_derivatives_mrf, surface_forces_mrf,
+    total_forces_mrf,
 };
 use ravl_testdata::{MrfFile, fortran_number, parse_mrf};
 
@@ -33,6 +34,16 @@ fn same(what: &str, x: f64, back: f64) {
             "{what}: {x:e} read as {back:e}"
         );
     }
+}
+
+/// The numbers before the `|` of a line (all of a line without one).
+fn line_numbers(l: &str) -> Vec<f64> {
+    l.split('|')
+        .next()
+        .unwrap()
+        .split_whitespace()
+        .map(|t| fortran_number(t).unwrap_or_else(|| panic!("{t}")))
+        .collect()
 }
 
 fn value() -> impl Strategy<Value = f64> {
@@ -389,5 +400,103 @@ proptest! {
                 same("FN", *x, *y);
             }
         }
+    }
+
+    #[test]
+    fn spanload_file_reads_back(v in values(8 * 45), n in 0usize..45) {
+        let rows: Vec<SpanloadRow> = (0..n)
+            .map(|j| {
+                let r = &v[8 * j..8 * j + 8];
+                SpanloadRow {
+                    mid: [r[0], r[1], r[2]],
+                    cnc: r[3],
+                    cl: r[4],
+                    chord: r[5],
+                    width: r[6],
+                    area: r[7],
+                }
+            })
+            .collect();
+        let text = spanload_mrf(&rows);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 4 + n);
+        assert_eq!(&lines[..3], ["CNC", "VERSION 1.0", "Strip Loadings:  XM, YM, ZM, CNCM, CLM, CHM, DYM, ASM"]);
+        assert_eq!(line_numbers(lines[3]), [n as f64]);
+        for (j, r) in rows.iter().enumerate() {
+            let back = line_numbers(lines[4 + j]);
+            assert!(!lines[4 + j].contains('|'));
+            assert_eq!(back.len(), 8, "strip {}", j + 1);
+            for (x, y) in r.values().iter().zip(&back) {
+                same("CN", *x, *y);
+            }
+        }
+    }
+
+    #[test]
+    fn shear_file_reads_back(
+        v in values(6 + 3 * 60),
+        sizes in prop::collection::vec(0usize..12, 0..5),
+    ) {
+        let station = |k: usize| ShearStation { y: v[6 + k], shear: v[7 + k], moment: v[8 + k] };
+        let mut k = 0;
+        let mut next = || {
+            let s = station(k);
+            k = (k + 3) % 177;
+            s
+        };
+        let surfaces: Vec<(String, SurfaceShear)> = sizes
+            .iter()
+            .enumerate()
+            .map(|(n, nj)| {
+                let root = next();
+                let strips = (0..*nj).map(|_| next()).collect();
+                let tip = next();
+                (format!("Wing {n}"), SurfaceShear { y_min: v[n], y_max: -v[n], root, strips, tip })
+            })
+            .collect();
+        let head = ShearHeader {
+            title: "Round trip",
+            mach: v[0],
+            alpha: v[1],
+            cl: v[2],
+            beta: v[3],
+            refs: References { sref: v[4], cref: 1.0, bref: v[5] },
+        };
+        let named: Vec<(&str, &SurfaceShear)> = surfaces.iter().map(|(n, s)| (n.as_str(), s)).collect();
+        let text = shear_bending_mrf(&head, &named);
+        let lines: Vec<&str> = text.lines().collect();
+        let n_lines: usize = 6 + sizes.iter().map(|nj| 6 + nj).sum::<usize>();
+        assert_eq!(lines.len(), n_lines);
+        assert_eq!(lines[3].trim_end(), "Round trip");
+        assert_eq!(lines[3].len(), 60);
+        for (x, y) in [head.mach, head.alpha, head.cl, head.beta, head.refs.sref, head.refs.bref]
+            .iter()
+            .zip(&line_numbers(lines[4]))
+        {
+            same("VM head", *x, *y);
+        }
+        assert_eq!(line_numbers(lines[5]), [sizes.len() as f64]);
+        let mut at = 6;
+        for (n, (name, s)) in surfaces.iter().enumerate() {
+            assert_eq!(lines[at], "SURFACE");
+            assert_eq!(lines[at + 1].trim_end(), name);
+            assert_eq!(line_numbers(lines[at + 2]), [(n + 1) as f64, s.strips.len() as f64]);
+            let range = line_numbers(lines[at + 3]);
+            assert_eq!(range.len(), 2);
+            same("2Ymin/Bref", s.y_min, range[0]);
+            same("2Ymax/Bref", s.y_max, range[1]);
+            let all: Vec<&ShearStation> = std::iter::once(&s.root).chain(&s.strips).chain([&s.tip]).collect();
+            for (j, p) in all.iter().enumerate() {
+                let back = line_numbers(lines[at + 4 + j]);
+                assert_eq!(back.len(), 3);
+                same("2Y/Bref", p.y, back[0]);
+                same("Vz", p.shear, back[1]);
+                same("Mx", p.moment, back[2]);
+            }
+            assert!(lines[at + 4].ends_with(" : root"));
+            assert!(lines[at + 4 + all.len() - 1].ends_with(" : tip"));
+            at += 6 + s.strips.len();
+        }
+        assert_eq!(at, lines.len());
     }
 }

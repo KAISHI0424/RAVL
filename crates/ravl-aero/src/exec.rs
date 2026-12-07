@@ -309,6 +309,134 @@ pub fn constraint_residuals(
         .collect()
 }
 
+/// `EXEC`'s Newton system at a solved state, before `LUDCMP`: the
+/// residual `VRES` of each variable (as [`constraint_residuals`]) and its
+/// row of the Jacobian `VSYS` (one column per variable: alpha, beta, the
+/// three body rates, then the controls). The force and moment rows use
+/// AERO's sensitivities (`CLTOT_U`, `CLTOT_A`, `CYTOT_U`, `CMTOT_U`, the
+/// control derivatives) and `VINFAB`'s `VINF_A` and `VINF_B`, in AVL's
+/// order of operations.
+///
+/// AVL quirk kept: `CYTOT_U` has no `CDREF` term while `CYTOT` has one
+/// (`CDREF*VINF(2)*VMAG`), so the CY row's beta column misses
+/// `CDREF*VINF_B(2)`; and `CLTOT_A` has no body term (AERO adds only the
+/// surfaces' `CLS_A`), so the CL row's alpha column misses minus the
+/// bodies' drag. AVL's trim still converges, just more slowly.
+///
+/// # Errors
+/// As [`constraint_residuals`].
+// Ported from AVL 3.52 aoper.f: EXEC (VRES, VSYS)
+pub fn newton_system(
+    icon: &[usize],
+    conval: &[f64],
+    p: &OperatingPoint,
+    totals: &Totals,
+    refs: &References,
+    axes: AxisOptions,
+) -> Result<(Vec<f64>, Vec<Vec<f64>>), DirectError> {
+    let vres = constraint_residuals(icon, conval, p, &totals.loads, refs, axes)?;
+    let nv = icon.len();
+    let (ca, sa, ca_a, sa_a) = if axes.stability_axis_rates {
+        let (ca, sa) = (p.alpha.cos(), p.alpha.sin());
+        (ca, sa, -sa, ca)
+    } else {
+        (1.0, 0.0, 0.0, 0.0)
+    };
+    let dir = axes.dir();
+    let fs = vinfab(p.alpha, p.beta);
+    let (va, vb) = (fs.v_alpha, fs.v_beta);
+    let (w, cm) = (p.wrot, totals.loads.cm);
+    let u = &totals.derivs.u;
+    let d = &totals.derivs.d;
+    // A derivative's dot product with VINF_A or VINF_B, left to right.
+    let dot = |f: &dyn Fn(usize) -> f64, v: Vec3| f(0) * v.x + f(1) * v.y + f(2) * v.z;
+    let (ia, ib, ix, iy, iz) = (0, 1, 2, 3, 4);
+    let vsys = icon
+        .iter()
+        .map(|&ic| {
+            let mut row = vec![0.0; nv];
+            match Constraint::ALL.get(ic - 1) {
+                Some(Constraint::Alpha) => row[ia] = 1.0,
+                Some(Constraint::Beta) => row[ib] = 1.0,
+                Some(Constraint::RollRate) => {
+                    row[ix] = ca * dir;
+                    row[iz] = sa * dir;
+                    row[ia] = (w.x * ca_a + w.z * sa_a) * dir;
+                }
+                Some(Constraint::PitchRate) => row[iy] = 1.0,
+                Some(Constraint::YawRate) => {
+                    row[ix] = -sa * dir;
+                    row[iz] = ca * dir;
+                    row[ia] = (w.z * ca_a - w.x * sa_a) * dir;
+                }
+                Some(Constraint::Cl) => {
+                    let f = |k: usize| u[k].cl;
+                    row[ia] = dot(&f, va) + totals.loads.cl_a;
+                    row[ib] = dot(&f, vb);
+                    row[ix] = u[3].cl;
+                    row[iy] = u[4].cl;
+                    row[iz] = u[5].cl;
+                    for (n, dn) in d.iter().enumerate() {
+                        row[IVTOT + n] = dn.cl;
+                    }
+                }
+                Some(Constraint::Cy) => {
+                    let f = |k: usize| u[k].cy;
+                    row[ia] = dot(&f, va);
+                    row[ib] = dot(&f, vb);
+                    row[ix] = u[3].cy;
+                    row[iy] = u[4].cy;
+                    row[iz] = u[5].cy;
+                    for (n, dn) in d.iter().enumerate() {
+                        row[IVTOT + n] = dn.cy;
+                    }
+                }
+                Some(Constraint::RollMoment) => {
+                    let fx = |k: usize| u[k].cm.x;
+                    let fz = |k: usize| u[k].cm.z;
+                    row[ia] = dot(&fx, va) * ca * dir
+                        + dot(&fz, va) * sa * dir
+                        + (cm.x * ca_a + cm.z * sa_a) * dir;
+                    row[ib] = dot(&fx, vb) * ca * dir + dot(&fz, vb) * sa * dir;
+                    for (k, i) in [(3, ix), (4, iy), (5, iz)] {
+                        row[i] = (u[k].cm.x * ca + u[k].cm.z * sa) * dir;
+                    }
+                    for (n, dn) in d.iter().enumerate() {
+                        row[IVTOT + n] = (dn.cm.x * ca + dn.cm.z * sa) * dir;
+                    }
+                }
+                Some(Constraint::PitchMoment) => {
+                    let f = |k: usize| u[k].cm.y;
+                    row[ia] = dot(&f, va);
+                    row[ib] = dot(&f, vb);
+                    row[ix] = u[3].cm.y;
+                    row[iy] = u[4].cm.y;
+                    row[iz] = u[5].cm.y;
+                    for (n, dn) in d.iter().enumerate() {
+                        row[IVTOT + n] = dn.cm.y;
+                    }
+                }
+                Some(Constraint::YawMoment) => {
+                    let fx = |k: usize| u[k].cm.x;
+                    let fz = |k: usize| u[k].cm.z;
+                    row[ia] = dot(&fz, va) * ca * dir - dot(&fx, va) * sa * dir
+                        + (cm.z * ca_a - cm.x * sa_a) * dir;
+                    row[ib] = dot(&fz, vb) * ca * dir - dot(&fx, vb) * sa * dir;
+                    for (k, i) in [(3, ix), (4, iy), (5, iz)] {
+                        row[i] = (u[k].cm.z * ca - u[k].cm.x * sa) * dir;
+                    }
+                    for (n, dn) in d.iter().enumerate() {
+                        row[IVTOT + n] = (dn.cm.z * ca - dn.cm.x * sa) * dir;
+                    }
+                }
+                None => row[IVTOT + ic - ICTOT - 1] = 1.0,
+            }
+            row
+        })
+        .collect();
+    Ok((vres, vsys))
+}
+
 /// Why the solver chain stopped.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SolveError {

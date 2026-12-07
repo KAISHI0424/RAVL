@@ -46,3 +46,11 @@ under `reference/outputs/<case>/probe/`.
   (git-ignored) and writes `reference/outputs/<case>/probe/fsb-1.txt`.
   `crates/ravl-aero/tests/fsb_probe.rs` checks that its numbers, rounded as
   OUTSTRPB prints them, give AVL's `text/fsb-1.txt` byte for byte.
+- `exec/` (T334): EXEC's Newton system. Unlike `fsb/`, `exec/patch.py` adds
+  print statements (no FORMAT is changed) to the copy's `aoper.f`: before each
+  `LUDCMP`, the state the system was built at and every row's `VRES` and
+  `VSYS` in ES24.15E3. `exec/run.sh vanilla plane bd b737 testdes supra`
+  builds it in `reference/build/avl-exec-<version>/` and runs OPER, 1, X; the
+  printed lines go to `tests/data/probes/exec/<case>-1.txt` (not under
+  `reference/`, since they are a probe's output, not a listing of AVL's).
+  `crates/ravl-aero/tests/newton_system.rs` rebuilds every iteration's system.

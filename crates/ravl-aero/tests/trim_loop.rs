@@ -459,3 +459,12 @@ fn trimmed_cases_give_avls_ft() {
         [(2, 1), (3, 38), (4, 7)]
     );
 }
+
+/// T733: the stability derivatives (ST) of every run case from RAVL's own
+/// trim, with the session's body setup (T098).
+#[test]
+fn trimmed_cases_give_avls_st() {
+    let (files, worst) = own_trim_listing(Listing::St, "st");
+    eprintln!("ST worst {:e} ({})", worst.0, worst.1);
+    assert_eq!(files, 89);
+}

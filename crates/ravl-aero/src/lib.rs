@@ -13,6 +13,7 @@ pub mod lattice;
 pub mod linsolve;
 pub mod mach;
 pub mod sfforc;
+pub mod totals;
 pub mod tpforc;
 pub mod unit;
 pub mod velsum;
@@ -42,6 +43,7 @@ pub use sfforc::{
     strips_derivs, strips_local, strips_viscous, surface_derivs, surface_loads, surface_local,
     surface_totals, surfaces_derivs, surfaces_loads, surfaces_local, vortex_force, vortex_forces,
 };
+pub use totals::{Totals, aero_totals, surface_viscous_drag};
 pub use tpforc::{
     FarField, FarFieldValues, PgMatrix, StripCirculation, TraceStrip, TraceVelocity, far_field,
     pg_matrix, strip_circulations, trace_velocities, trefftz_trace,

@@ -176,6 +176,7 @@ pub fn bodies_total_u(bodies: &[BodyForce]) -> [LoadsDeriv; UNITS] {
 ///
 /// # Panics
 /// If `sources` does not hold one list per body.
+// Ported from AVL 3.52 aero.f: BDFORC (loop over bodies)
 #[must_use]
 pub fn body_forces(
     lines: &[BodyLine],

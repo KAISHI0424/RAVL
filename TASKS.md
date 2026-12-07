@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. AERO totals T088 (CDVSURF, IYSYM doubling, CDREF; then the FT totals); SFFORC T356, hinge moments T099; T342, T343 solver property tests and T311, T312 mesh checks (2nd porting thread); T302, T303 dump follow-ups (S)
+1. Force-check harness T330/T331 (T088 done); SFFORC T356, hinge moments T099; T342, T343 solver property tests and T311, T312 mesh checks (2nd porting thread); T302, T303 dump follow-ups (S)
 2. T293, T294 apparent mass (S); T297 derived unit names after a split (S); T296 `ravl mass --json` (S)
 3. T256 `.run` run-case limit (S, after T182); T266 stale controls waits on forces (T331)
 4. T180 `.run` line classes (S), then T057 run-case tables (M), T181, T182
@@ -316,7 +316,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T327 | [auto] | S | Trefftz plane, part 1: the wake trace points and normals TPFORC builds per strip (`RT1`, `RT2`, `RTC`, Prandtl-Glauert scaled) | T082 | Equal to a probe of TPFORC's arrays on vanilla, ellip and b737 bit for bit on Linux | done (2026-12-06, `task/T327-trefftz-trace`; TPRT dump rows on all six solver samples (ellip has no solver dump; its FT check is T329)) |
 | T328 | [auto] | S | Trefftz plane, part 2: the induced velocities on the trace (PGMAT-scaled 2D vortex sum) and their unit sensitivities | T327 | Equal to the probe on vanilla, ellip and b737 to 1e-10 | done (2026-12-06, `task/T328-trefftz-velocity`; TPV/TPVU dump rows, bit for bit from AVL's circulation on all six samples) |
 | T329 | [auto] | S | Trefftz plane, part 3: `CLFF`, `CYFF`, `CDFF` and span efficiency `SPANEF` with their sensitivities | T328 | Equal to AVL's FT Trefftz values for vanilla and ellip to 1e-6, and to a dump to 1e-10 | done (2026-12-06, `task/T329-trefftz-forces`; TPFF dump rows bit for bit; FT Trefftz line of vanilla (5 cases) and ellip to 1e-10) |
-| T088 | [auto] | S | Total forces and stability-axis moments (AERO) | T323, T085, T326, T329 | Matches FT totals for `vanilla` | todo |
+| T088 | [auto] | S | Total forces and stability-axis moments (AERO) | T323, T085, T326, T329 | Matches FT totals for `vanilla` | done (2026-12-06, `task/T088-aero-totals`; bit for bit against the FTOT rows from AVL's surface and body rows, 1e-10 from the pipeline; all 23 FT totals of the eight dumped samples and ellip match to 7e-16 on Linux with the run case's CG, Mach and CDo) |
 | T089 | [auto] | S | List the reference cases whose run case needs no trim (only direct alpha, beta and rates), for the Phase 3 force checks | T182 | List committed with a test that re-derives it | todo |
 | T147 | [auto] | S | Mach range check on run cases: a `.run` case with Mach >= 1 or negative is reported with the case number and the `prandtl_glauert` error text instead of running | T182, T143 | Exact error text for Mach 1.0, 1.5 and -0.2 in a run file; valid Mach 0 to 0.99 cases parse unchanged | todo |
 | T090 | [auto] | M | Force check: CL, CD, CY, Cl, Cm, Cn match AVL's FT output to 1e-6 for every untrimmed reference case | T088, T089, T060 | All listed cases match | split (into T330–T331) |

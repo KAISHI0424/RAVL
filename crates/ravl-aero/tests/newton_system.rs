@@ -131,7 +131,7 @@ fn rebuild_probe(names: &[&str], suffix: &str, axes: AxisOptions) -> (usize, usi
             let peak = want.clone().fold(1e-3f64, |a, x| a.max(x.abs()));
             for (o, t) in ours.iter().chain(&step.delcon).zip(want) {
                 assert!(
-                    (o - t).abs() < 1e-10 * peak,
+                    (o - t).abs() < 1e-12 * peak,
                     "{name}{suffix} iteration {}: {o:e} vs {t:e}",
                     it.iter
                 );
@@ -309,4 +309,15 @@ fn jacobian_equals_finite_differences_off_symmetry() {
     x0.extend((0..mesh.n_controls).map(|k| 2.0 + k as f64));
     let worst = finite_differences("bd", &x0);
     eprintln!("bd: worst {worst:e} of the row's peak");
+}
+
+/// T755: OPER's option A (geometric axes, `LNASA_SA` off, `DIR` = +1):
+/// the rate and moment rows change sign.
+#[test]
+fn geometric_axes_as_avl_builds_them() {
+    let axes = AxisOptions {
+        standard_axes: false,
+        ..AxisOptions::default()
+    };
+    assert_eq!(rebuild_probe(&["plane", "b737"], "-a", axes), (6, 54, 18));
 }

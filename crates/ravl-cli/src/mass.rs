@@ -11,6 +11,10 @@ pub fn avl_for(mass: &Path, avl: Option<&Path>) -> Option<PathBuf> {
     if let Some(a) = avl {
         return Some(a.to_path_buf());
     }
+    // Standard input (`-`) has no name to pair.
+    if crate::input::is_stdin(mass) {
+        return None;
+    }
     let beside = mass.with_extension("avl");
     beside.is_file().then_some(beside)
 }
@@ -123,8 +127,8 @@ pub fn run(path: &Path, avl: Option<&Path>, json: bool) -> ExitCode {
         }
         ExitCode::FAILURE
     };
-    let file = match ravl_io::mass::read_mass_file(path) {
-        Ok(f) => f,
+    let file = match crate::input::read(path) {
+        Ok(b) => ravl_io::mass::parse_mass_bytes(&b),
         Err(e) => return fail(format!("can't read {name}: {e}")),
     };
     let avl_path = avl_for(path, avl);

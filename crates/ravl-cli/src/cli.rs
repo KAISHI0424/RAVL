@@ -52,7 +52,8 @@ pub struct Cli {
 pub enum Command {
     /// Load a configuration (.avl) as AVL does and report its problems
     Check {
-        /// The .avl file
+        /// The .avl file, or - to read it from standard input (AFILE and
+        /// BFILE files are then found from the current folder)
         file: PathBuf,
         /// Print the result as one JSON object (see docs/cli-json.md)
         #[arg(long)]
@@ -74,7 +75,7 @@ pub enum Command {
     },
     /// Print the mass summary of a mass file (.mass), as AVL's MASS command does
     Mass {
-        /// The .mass file
+        /// The .mass file, or - to read it from standard input
         file: PathBuf,
         /// The .avl file whose reference point (Xref Yref Zref) the summary
         /// prints [default: NAME.avl beside the mass file NAME.mass, if any]

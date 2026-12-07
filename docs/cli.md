@@ -22,7 +22,7 @@ Usage: `ravl check [OPTIONS] <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
-| `<FILE>` | The .avl file |
+| `<FILE>` | The .avl file, or - to read it from standard input (AFILE and BFILE files are then found from the current folder) |
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
@@ -39,7 +39,7 @@ Usage: `ravl mass [OPTIONS] <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
-| `<FILE>` | The .mass file |
+| `<FILE>` | The .mass file, or - to read it from standard input |
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|

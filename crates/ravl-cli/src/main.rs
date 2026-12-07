@@ -6,6 +6,7 @@
 mod check;
 mod diagnostic;
 mod fmt;
+mod input;
 mod mass;
 mod stl;
 

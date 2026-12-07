@@ -260,7 +260,7 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
 pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -> ExitCode {
     // With `json`, `controls` adds the list to the JSON object instead.
     let name = path.display().to_string();
-    let bytes = match std::fs::read(path) {
+    let bytes = match crate::input::read(path) {
         Ok(b) => b,
         Err(e) => {
             let msg = format!("can't read {name}: {e}");

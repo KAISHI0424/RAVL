@@ -177,6 +177,17 @@ impl CaseSolids {
     pub fn obj(&self) -> Result<String, ravl_io::stl::StlError> {
         ravl_io::obj::write_obj(&self.stl_solids())
     }
+
+    /// The whole case as one VTK legacy PolyData file for ParaView (task
+    /// T664): shared points and a per-cell `solid_id` in solid order, the
+    /// STL names ([`CaseSolids::stl_solids`]) listed in the title line
+    /// ([`ravl_io::vtk::write_vtk`]; its numbers read back bit for bit).
+    ///
+    /// # Errors
+    /// [`ravl_io::stl::StlError::NotFinite`] for a NaN or infinite corner.
+    pub fn vtk(&self) -> Result<String, ravl_io::stl::StlError> {
+        ravl_io::vtk::write_vtk(&self.stl_solids())
+    }
 }
 
 /// A surface solid and its image that touch on the `YDUPLICATE` plane

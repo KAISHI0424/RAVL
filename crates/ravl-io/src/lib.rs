@@ -11,6 +11,7 @@ pub mod run;
 pub mod stl;
 pub mod text;
 pub mod userio;
+pub mod vtk;
 mod warning;
 
 pub use warning::Warning;

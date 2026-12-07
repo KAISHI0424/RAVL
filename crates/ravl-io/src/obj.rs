@@ -25,13 +25,18 @@ use crate::stl::{Solid, StlError, write_ascii};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-/// The OBJ text of `solids` (see the module help), lines ended by `\n`.
+/// Every distinct corner of `solids` once, in first-use order, and each
+/// solid's triangles as 0-based numbers into that list. Corners are equal
+/// when their coordinates are equal numbers (`-0` is returned as `0`). Used
+/// by the OBJ and VTK writers.
 ///
 /// # Errors
-/// [`StlError::BadName`] for a name that is empty, has a blank or control
-/// character, or is not ASCII; [`StlError::NotFinite`] for a NaN or infinite
-/// corner (first solid, triangle, vertex and axis).
-pub fn write_obj(solids: &[Solid]) -> Result<String, StlError> {
+/// As [`write_obj`]: the STL writer's name and finiteness checks, solid by
+/// solid.
+#[allow(clippy::type_complexity)]
+pub fn shared_vertices(
+    solids: &[Solid],
+) -> Result<(Vec<[f64; 3]>, Vec<Vec<[usize; 3]>>), StlError> {
     // The STL writer's checks, solid by solid, in the same order.
     for s in solids {
         write_ascii(&[Solid::new(s.name.clone(), Vec::new())])?;
@@ -59,12 +64,23 @@ pub fn write_obj(solids: &[Solid]) -> Result<String, StlError> {
                 let p = p.map(|x| x + 0.0);
                 *index.entry(p.map(f64::to_bits)).or_insert_with(|| {
                     vertices.push(p);
-                    vertices.len()
+                    vertices.len() - 1
                 })
             }));
         }
         faces.push(f);
     }
+    Ok((vertices, faces))
+}
+
+/// The OBJ text of `solids` (see the module help), lines ended by `\n`.
+///
+/// # Errors
+/// [`StlError::BadName`] for a name that is empty, has a blank or control
+/// character, or is not ASCII; [`StlError::NotFinite`] for a NaN or infinite
+/// corner (first solid, triangle, vertex and axis).
+pub fn write_obj(solids: &[Solid]) -> Result<String, StlError> {
+    let (vertices, faces) = shared_vertices(solids)?;
     let triangles: usize = faces.iter().map(Vec::len).sum();
     let mut out = String::new();
     let _ = writeln!(
@@ -79,7 +95,7 @@ pub fn write_obj(solids: &[Solid]) -> Result<String, StlError> {
     for (s, f) in solids.iter().zip(&faces) {
         let _ = writeln!(out, "g {}", s.name);
         for [a, b, c] in f {
-            let _ = writeln!(out, "f {a} {b} {c}");
+            let _ = writeln!(out, "f {} {} {}", a + 1, b + 1, c + 1);
         }
     }
     Ok(out)

@@ -146,22 +146,40 @@ fn body_rates(px: f64, rz: f64, alpha: f64, axes: AxisOptions) -> (f64, f64) {
     )
 }
 
-/// The operating point of run case `case` (from 0) when each of its
-/// variables is set directly; a case that needs trim is an error.
+/// A run case's constraints and flight condition as `EXEC` reads them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunConstraints {
+    /// `ICON`: each variable's constraint (from 1), the five flight
+    /// variables then the controls.
+    pub icon: Vec<usize>,
+    /// `CONVAL`: each constraint's value, the ten fixed ones then the
+    /// controls'.
+    pub conval: Vec<f64>,
+    /// The run case's Mach number, reference point (CG) and `CDo`.
+    pub mach: f64,
+    pub xyz_ref: [f64; 3],
+    pub cdref: f64,
+}
+
+/// Run case `case` (from 0) of a run file: its constraints, Mach number,
+/// reference point and `CDo`. Without a run file (or with one AVL gave up
+/// on) there is the one default case of `RUNINI`: every variable on its
+/// own constraint, all values zero, and the `.avl` file's Mach number,
+/// reference point and `CDp`.
 ///
-/// Without a run file (or with one AVL gave up on), there is the one
-/// default case of `RUNINI`: everything zero, the Mach number, reference
-/// point and `CDp` of the `.avl` file.
-// Ported from AVL 3.52 aoper.f: EXEC (the direct constraints), avl.f: RUNINI
-pub fn operating_point(
+/// # Errors
+/// [`DirectError::NoSuchCase`] past the cases read, and
+/// [`DirectError::Controls`] when the run file holds another number of
+/// controls.
+// Ported from AVL 3.52 aoper.f: EXEC (PARVAL reads), avl.f: RUNINI
+pub fn case_constraints(
     run: &RunFile,
     header: &Header,
     n_controls: usize,
     case: usize,
-    axes: AxisOptions,
-) -> Result<OperatingPoint, DirectError> {
+) -> Result<RunConstraints, DirectError> {
     let nv = IVTOT + n_controls;
-    let (icon, conval, mach, xyz_ref, cdref) = match run {
+    match run {
         RunFile::Read { tables, .. } => {
             if case >= tables.nrun {
                 return Err(DirectError::NoSuchCase {
@@ -181,17 +199,17 @@ pub fn operating_point(
                 });
             }
             let par = |k: Parameter| p[k as usize];
-            (
-                icon.clone(),
-                conval.clone(),
-                par(Parameter::Mach),
-                [
+            Ok(RunConstraints {
+                icon: icon.clone(),
+                conval: conval.clone(),
+                mach: par(Parameter::Mach),
+                xyz_ref: [
                     par(Parameter::XCg),
                     par(Parameter::YCg),
                     par(Parameter::ZCg),
                 ],
-                par(Parameter::Cd0),
-            )
+                cdref: par(Parameter::Cd0),
+            })
         }
         RunFile::Missing | RunFile::ReadError { .. } => {
             if case >= 1 {
@@ -202,15 +220,38 @@ pub fn operating_point(
                 .map(|v| v.default_constraint().index())
                 .collect();
             icon.extend((1..=n_controls).map(|n| ICTOT + n));
-            (
+            Ok(RunConstraints {
                 icon,
-                vec![0.0; ICTOT + n_controls],
-                header.mach,
-                header.xyz_ref,
-                header.cdp_used(),
-            )
+                conval: vec![0.0; ICTOT + n_controls],
+                mach: header.mach,
+                xyz_ref: header.xyz_ref,
+                cdref: header.cdp_used(),
+            })
         }
-    };
+    }
+}
+
+/// The operating point of run case `case` (from 0) when each of its
+/// variables is set directly; a case that needs trim is an error.
+///
+/// Without a run file (or with one AVL gave up on), there is the one
+/// default case of `RUNINI`: everything zero, the Mach number, reference
+/// point and `CDp` of the `.avl` file.
+// Ported from AVL 3.52 aoper.f: EXEC (the direct constraints), avl.f: RUNINI
+pub fn operating_point(
+    run: &RunFile,
+    header: &Header,
+    n_controls: usize,
+    case: usize,
+    axes: AxisOptions,
+) -> Result<OperatingPoint, DirectError> {
+    let RunConstraints {
+        icon,
+        conval,
+        mach,
+        xyz_ref,
+        cdref,
+    } = case_constraints(run, header, n_controls, case)?;
     for (variable, &ic) in icon.iter().enumerate() {
         let own = if variable < IVTOT {
             Variable::ALL[variable].default_constraint().index()
@@ -490,6 +531,7 @@ pub enum TrimError {
     Singular {
         steps: Vec<TrimStep>,
         error: LuError,
+        point: Box<OperatingPoint>,
     },
     /// A step went past `DMAX` (angles) or `5 DMAX / Bref` (rates):
     /// "Cannot trim". `value` is what AVL prints: the angle in degrees or
@@ -498,13 +540,29 @@ pub enum TrimError {
         steps: Vec<TrimStep>,
         limit: TrimLimit,
         value: f64,
+        point: Box<OperatingPoint>,
     },
     /// No step fell below [`TRIM_EPS`] in the iterations allowed: "Trim
     /// convergence failed".
-    NotConverged { steps: Vec<TrimStep> },
+    NotConverged {
+        steps: Vec<TrimStep>,
+        point: Box<OperatingPoint>,
+    },
 }
 
 impl TrimError {
+    /// The state `EXEC` left when it stopped: the last state it solved at
+    /// (a failing step is not taken), or `None` before the first solve.
+    #[must_use]
+    pub fn point(&self) -> Option<&OperatingPoint> {
+        match self {
+            Self::Singular { point, .. }
+            | Self::TooLarge { point, .. }
+            | Self::NotConverged { point, .. } => Some(point),
+            Self::Constraint(_) | Self::Solve(_) => None,
+        }
+    }
+
     /// The line AVL prints (list-directed, so it starts with a blank).
     #[must_use]
     pub fn message(&self) -> String {
@@ -607,7 +665,13 @@ pub fn exec(
         let solved = Lu::from_rows(nv, &rows).and_then(|lu| lu.solve(&vres));
         let delta = match solved {
             Ok(x) => x,
-            Err(error) => return Err(TrimError::Singular { steps, error }),
+            Err(error) => {
+                return Err(TrimError::Singular {
+                    steps,
+                    error,
+                    point: Box::new(p),
+                });
+            }
         };
         let (dal, dbe) = (-delta[0], -delta[1]);
         let (dwx, dwy, dwz) = (-delta[2], -delta[3], -delta[4]);
@@ -645,6 +709,7 @@ pub fn exec(
                 steps,
                 limit,
                 value,
+                point: Box::new(p),
             });
         }
         p.alpha += dal;
@@ -673,7 +738,10 @@ pub fn exec(
         }
     }
     if niter > 0 {
-        return Err(TrimError::NotConverged { steps });
+        return Err(TrimError::NotConverged {
+            steps,
+            point: Box::new(p),
+        });
     }
     Ok(Trimmed {
         point: p,
@@ -837,6 +905,13 @@ pub struct Session {
     /// The Mach number and reference point of the current setup (AVL's
     /// `AMACH` and `XYZREF` when `LSRD` was last set).
     held: Option<(f64, [f64; 3])>,
+    /// AVL's operating state between run cases (`ALFA`, `BETA`, `WROT`,
+    /// `DELCON`): where the next [`Session::exec`] starts. Zero at
+    /// start-up; an empty `delcon` means every deflection is zero.
+    alpha: f64,
+    beta: f64,
+    wrot: [f64; 3],
+    delcon: Vec<f64>,
 }
 
 impl Session {
@@ -872,6 +947,67 @@ impl Session {
                 xyz_ref
             }
         }
+    }
+
+    /// The operating state the next [`Session::exec`] starts from (alpha
+    /// and beta in radians, the body rates per unit length, the
+    /// deflections, all zero at start-up), with the case's flight
+    /// condition.
+    #[must_use]
+    pub fn start(&self, case: &RunConstraints, n_controls: usize) -> OperatingPoint {
+        let mut delcon = self.delcon.clone();
+        delcon.resize(n_controls, 0.0);
+        OperatingPoint {
+            alpha: self.alpha,
+            beta: self.beta,
+            wrot: Vec3::new(self.wrot[0], self.wrot[1], self.wrot[2]),
+            delcon,
+            mach: case.mach,
+            xyz_ref: case.xyz_ref,
+            cdref: case.cdref,
+        }
+    }
+
+    /// `X` on a run case as the next step of this session: [`exec`] from
+    /// the state the previous case left (see [`Session::start`]), with the
+    /// bodies' setup the session holds. Afterwards the session holds the
+    /// state `EXEC` left, also when it failed (AVL keeps its globals).
+    ///
+    /// # Errors
+    /// As [`exec`].
+    pub fn exec(
+        &mut self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        case: &RunConstraints,
+        deldes: &[f64],
+        niter: usize,
+        axes: AxisOptions,
+    ) -> Result<Trimmed, TrimError> {
+        let start = self.start(case, mesh.n_controls);
+        let body_ref = self.enter(case.mach, case.xyz_ref);
+        let r = exec(
+            file,
+            mesh,
+            &case.icon,
+            &case.conval,
+            &start,
+            deldes,
+            niter,
+            axes,
+            body_ref,
+        );
+        let left = match &r {
+            Ok(t) => Some(&t.point),
+            Err(e) => e.point(),
+        };
+        if let Some(p) = left {
+            self.alpha = p.alpha;
+            self.beta = p.beta;
+            self.wrot = [p.wrot.x, p.wrot.y, p.wrot.z];
+            self.delcon.clone_from(&p.delcon);
+        }
+        r
     }
 
     /// [`solve`] as the next case of this session: the bodies keep the

@@ -12,7 +12,7 @@ mod common;
 use common::{DTR, compare_mrf, load_case, printed_point, untrimmed_cases};
 use ravl_aero::{
     AxisOptions, Listing, OperatingPoint, Session, SolvedState, TRIM_ITERATIONS, TrimError,
-    TrimLimit, Trimmed, exec, trim_listing,
+    TrimLimit, Trimmed, case_constraints, exec, trim_listing,
 };
 use ravl_geom::Vec3;
 use ravl_io::case::RunFile;
@@ -79,62 +79,22 @@ fn replay(name: &str) -> Replay {
         .map(|n| n.as_bytes().to_vec())
         .collect();
     let name_refs: Vec<&[u8]> = names.iter().map(|n| n.as_slice()).collect();
-    let n = mesh.n_controls;
-    let header = &case.avl.header;
     let mut session = Session::new();
-    // AVL's globals at start-up.
-    let (mut alpha, mut beta, mut wrot, mut delcon) =
-        (0.0, 0.0, Vec3::new(0.0, 0.0, 0.0), vec![0.0; n]);
     let mut out = Vec::new();
     for (ir, logged) in blocks.iter().enumerate().take(reference.forces.len()) {
         let what = format!("{name} case {}", ir + 1);
-        let (icon, conval, mach, xyz_ref, cdref) = match &case.run {
-            RunFile::Read { tables: t, .. } => {
-                let par = |k: Parameter| t.parval[ir][k as usize];
-                (
-                    t.icon[ir].clone(),
-                    t.conval[ir].clone(),
-                    par(Parameter::Mach),
-                    [
-                        par(Parameter::XCg),
-                        par(Parameter::YCg),
-                        par(Parameter::ZCg),
-                    ],
-                    par(Parameter::Cd0),
-                )
-            }
-            _ => (
-                (1..=5).chain(11..=10 + n).collect(),
-                vec![0.0; 10 + n],
-                header.mach,
-                header.xyz_ref,
-                header.cdp_used(),
-            ),
-        };
-        let start = OperatingPoint {
-            alpha,
-            beta,
-            wrot,
-            delcon: delcon.clone(),
-            mach,
-            xyz_ref,
-            cdref,
-        };
-        let body_ref = session.enter(mach, xyz_ref);
-        let trimmed = exec(
-            &case.avl,
-            &mesh,
-            &icon,
-            &conval,
-            &start,
-            &vec![0.0; mesh.n_designs],
-            TRIM_ITERATIONS,
-            AxisOptions::default(),
-            body_ref,
-        )
-        .unwrap_or_else(|e| panic!("{what}: {e}"));
-        let p = &trimmed.point;
-        (alpha, beta, wrot, delcon) = (p.alpha, p.beta, p.wrot, p.delcon.clone());
+        let run = case_constraints(&case.run, &case.avl.header, mesh.n_controls, ir).unwrap();
+        // Each case starts from the state the previous one left.
+        let trimmed = session
+            .exec(
+                &case.avl,
+                &mesh,
+                &run,
+                &vec![0.0; mesh.n_designs],
+                TRIM_ITERATIONS,
+                AxisOptions::default(),
+            )
+            .unwrap_or_else(|e| panic!("{what}: {e}"));
         let printed = printed_point(&case, &reference.forces[ir], ir, &what);
         let listing = String::from_utf8(trim_listing(&name_refs, &trimmed.steps)).unwrap();
         out.push(Replayed {
@@ -326,7 +286,7 @@ fn failures_stop_as_avl_does() {
         3
     );
     let e = run(&case, &mesh, &icon, &conval, &start, 2).unwrap_err();
-    assert!(matches!(&e, TrimError::NotConverged { steps } if steps.len() == 2));
+    assert!(matches!(&e, TrimError::NotConverged { steps, .. } if steps.len() == 2));
     assert_eq!(e.message(), " Trim convergence failed");
     // No iterations: the start state as it is (alpha 0, not trimmed, and
     // no direct setting), solved.
@@ -345,6 +305,7 @@ fn failures_stop_as_avl_does() {
         steps,
         limit,
         value,
+        ..
     } = &e
     else {
         panic!("{e:?}");
@@ -377,6 +338,7 @@ fn failures_stop_as_avl_does() {
         steps: Vec::new(),
         limit: TrimLimit::Beta,
         value: line.split('=').nth(1).unwrap().trim().parse().unwrap(),
+        point: Box::new(start.clone()),
     };
     assert_eq!(avl.message(), line);
     assert_eq!(avl.to_string(), line.trim_start());
@@ -398,6 +360,7 @@ fn failures_stop_as_avl_does() {
             steps: Vec::new(),
             limit,
             value: 0.5,
+            point: Box::new(start.clone()),
         }
         .message();
         assert_eq!(m, format!("{text}  0.50000000000000000     "));
@@ -467,4 +430,74 @@ fn trimmed_cases_give_avls_st() {
     let (files, worst) = own_trim_listing(Listing::St, "st");
     eprintln!("ST worst {:e} ({})", worst.0, worst.1);
     assert_eq!(files, 89);
+}
+
+/// T756: a session carries AVL's operating state from one `X` to the
+/// next, also past a failure.
+#[test]
+fn a_session_carries_the_state() {
+    let (case, mesh) = load_case("plane");
+    let n = mesh.n_controls;
+    let run = case_constraints(&case.run, &case.avl.header, n, 0).unwrap();
+    let mut session = Session::new();
+    let fresh = session.start(&run, n);
+    assert_eq!(
+        (fresh.alpha, fresh.beta, fresh.wrot, fresh.delcon.clone()),
+        (0.0, 0.0, Vec3::new(0.0, 0.0, 0.0), vec![0.0; n])
+    );
+    assert_eq!(
+        (fresh.mach, fresh.xyz_ref, fresh.cdref),
+        (run.mach, run.xyz_ref, run.cdref)
+    );
+    let axes = AxisOptions::default();
+    let first = session
+        .exec(&case.avl, &mesh, &run, &[], TRIM_ITERATIONS, axes)
+        .unwrap();
+    assert_eq!(first.steps.len(), 3);
+    let after = session.start(&run, n);
+    assert_eq!(after, first.point);
+    // Executing again starts at the converged state: one step, below EPS.
+    let again = session
+        .exec(&case.avl, &mesh, &run, &[], TRIM_ITERATIONS, axes)
+        .unwrap();
+    assert_eq!(again.steps.len(), 1);
+    assert_eq!(
+        (again.steps[0].alpha, again.steps[0].delcon.clone()),
+        (after.alpha, after.delcon.clone())
+    );
+    // A failing case leaves the state EXEC stopped at (the failing step
+    // not taken): here the converged state after the direct settings
+    // (plane's three rates are set to zero, which clears their round-off),
+    // since the first step fails.
+    let mut high = run.clone();
+    high.conval[5] = 60.0;
+    let mut at = session.start(&high, n);
+    assert!(
+        at.wrot != Vec3::new(0.0, 0.0, 0.0),
+        "round-off left by the trim"
+    );
+    at.wrot = Vec3::new(0.0, 0.0, 0.0);
+    let e = session
+        .exec(&case.avl, &mesh, &high, &[], TRIM_ITERATIONS, axes)
+        .unwrap_err();
+    assert!(
+        matches!(
+            e,
+            TrimError::TooLarge {
+                limit: TrimLimit::Alpha,
+                ..
+            }
+        ),
+        "{e:?}"
+    );
+    assert_eq!(e.point(), Some(&at));
+    assert_eq!(session.start(&high, n), at);
+    // A case that sets alpha directly starts from it.
+    let mut direct = run.clone();
+    direct.icon[0] = 1;
+    direct.conval[0] = 3.0;
+    let t = session
+        .exec(&case.avl, &mesh, &direct, &[], TRIM_ITERATIONS, axes)
+        .unwrap();
+    assert_eq!(t.steps[0].alpha, 3.0 * DTR);
 }

@@ -15,7 +15,7 @@ use ravl_geom::Vec3;
 use ravl_geom::mesh::Mesh;
 use ravl_io::avl::{AvlFile, Header};
 use ravl_io::case::RunFile;
-use ravl_io::run::tables::{Constraint, ICTOT, IVTOT, Parameter, Variable};
+use ravl_io::run::tables::{Constraint, ICTOT, IPTOT, IVTOT, Parameter, Variable};
 
 use crate::aic::{core_size, image_planes, normalwash_aic};
 use crate::bdforc::{BodyForce, body_force};
@@ -748,6 +748,24 @@ pub fn exec(
         solution,
         steps,
     })
+}
+
+/// What a converged `EXEC` stores in the run case's parameters
+/// (`PARVAL`): alpha and beta in degrees, the body rates as `pb/2V`,
+/// `qc/2V` and `rb/2V` (not turned into stability axes, and without the
+/// standard axes' signs), and the total CL. The other parameters are left
+/// as they are. (`EXEC` also marks a trim setup's case as converged,
+/// `ITRIM(IR) = IABS(ITRIM(IR))`; RAVL has no trim setups yet, T094.)
+// Ported from AVL 3.52 aoper.f: EXEC (label 191)
+pub fn store_converged(t: &Trimmed, refs: &References, parval: &mut [f64; IPTOT]) {
+    let dtr = std::f64::consts::PI / 180.0;
+    let p = &t.point;
+    parval[Parameter::Alpha as usize] = p.alpha / dtr;
+    parval[Parameter::Beta as usize] = p.beta / dtr;
+    parval[Parameter::RollRate as usize] = p.wrot.x * 0.5 * refs.bref;
+    parval[Parameter::PitchRate as usize] = p.wrot.y * 0.5 * refs.cref;
+    parval[Parameter::YawRate as usize] = p.wrot.z * 0.5 * refs.bref;
+    parval[Parameter::Cl as usize] = t.solution.totals.loads.cl;
 }
 
 /// The lines `EXEC` prints for its steps (`INFO >= 1`): a header naming

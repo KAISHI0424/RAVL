@@ -55,7 +55,7 @@ pub use exec::{
     TRIM_DMAX, TRIM_EPS, TRIM_ITERATIONS, TrimError, TrimLimit, TrimStep, Trimmed,
     body_setup_reference, case_constraints, constraint_residuals, exec, newton_system,
     operating_point, references, session_body_reference, solve, solve_with_body_setup,
-    trim_listing,
+    store_converged, trim_listing,
 };
 pub use freestream::{Freestream, vinfab};
 pub use gamsum::{Circulation, Flow, body_strengths, gamsum};

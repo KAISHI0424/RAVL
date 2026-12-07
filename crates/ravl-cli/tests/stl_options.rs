@@ -22,7 +22,7 @@ use std::process::Output;
 use assert_cmd::Command;
 use ravl_geom::loft::MeshOptions;
 use ravl_geom::solids::{CaseSolids, SolidKind, case_solids};
-use ravl_testdata::{runs_dir, workspace_root};
+use ravl_testdata::{exact_match_tol, runs_dir, workspace_root};
 
 fn ravl(dir: &Path, args: &[&str]) -> Output {
     Command::cargo_bin("ravl")
@@ -31,6 +31,26 @@ fn ravl(dir: &Path, args: &[&str]) -> Output {
         .args(args)
         .output()
         .unwrap()
+}
+
+/// `got` equals `want` word by word, except that words that read as numbers
+/// may differ by `tol` of the largest number in `want`.
+fn assert_close_text(got: &str, want: &str, tol: f64) {
+    let g: Vec<&str> = got.split_whitespace().collect();
+    let w: Vec<&str> = want.split_whitespace().collect();
+    assert_eq!(g.len(), w.len());
+    let peak = w
+        .iter()
+        .filter_map(|x| x.parse::<f64>().ok())
+        .fold(0.0f64, |m, v| m.max(v.abs()));
+    for (a, b) in g.iter().zip(&w) {
+        match (a.parse::<f64>(), b.parse::<f64>()) {
+            (Ok(x), Ok(y)) => assert!((x - y).abs() <= tol * peak, "{a} vs {b}"),
+            _ => assert_eq!(a, b),
+        }
+    }
+    // Same line layout too.
+    assert_eq!(got.lines().count(), want.lines().count());
 }
 
 fn text(b: &[u8]) -> String {
@@ -161,7 +181,14 @@ fn ascii_vanilla_low_snapshot() {
     let want = std::fs::read_to_string(&path)
         .unwrap()
         .replace("\r\n", "\n");
-    assert_eq!(text(&bytes), want);
+    // The snapshot was written with glibc's libm (Linux), where it must be
+    // equal byte for byte; elsewhere the cosine spacing may move a last
+    // digit, so numbers may differ by 1e-12 of the file's largest
+    // (Kaishi's exact-match rule, 2026-12-07) and all other text must not.
+    match exact_match_tol() {
+        None => assert_eq!(text(&bytes), want),
+        Some(tol) => assert_close_text(&text(&bytes), &want, tol),
+    }
     assert_eq!(
         text(&bytes),
         expected("vanilla.avl", Some(5), 24).ascii_stl().unwrap()

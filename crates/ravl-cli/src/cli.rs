@@ -94,7 +94,7 @@ pub enum Command {
         #[arg(long, conflicts_with = "write")]
         check: bool,
         /// Rewrite the file in place, first saving the original as
-        /// <FILE>.bak (refused if that exists); an unchanged file is left
+        /// FILE.bak (refused if that exists); an unchanged file is left
         /// alone
         #[arg(long)]
         write: bool,

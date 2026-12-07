@@ -1,0 +1,70 @@
+// T519: Restricted Mode support and where the 3D view command shows up.
+
+import * as assert from "assert";
+import * as fs from "fs";
+import * as path from "path";
+import { test } from "node:test";
+import { serverPathSetting } from "../trust";
+
+const PKG = JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "..", "package.json"), "utf8"));
+
+test("the extension runs in Restricted Mode with the server path restricted", () => {
+  const u = PKG.capabilities.untrustedWorkspaces;
+  assert.strictEqual(u.supported, "limited");
+  assert.match(u.description, /ravl\.serverPath/);
+  // Every setting is restricted unless it is known to be safe in an
+  // untrusted folder; today the only setting names a program to run.
+  const settings = Object.keys(PKG.contributes.configuration.properties).sort();
+  const SAFE: string[] = [];
+  assert.deepStrictEqual(
+    [...u.restrictedConfigurations].sort(),
+    settings.filter((s) => !SAFE.includes(s)),
+  );
+  assert.deepStrictEqual(u.restrictedConfigurations, ["ravl.serverPath"]);
+});
+
+test("activation needs no trust-only event", () => {
+  assert.deepStrictEqual(PKG.activationEvents, ["onLanguage:avl", "onLanguage:avl-mass", "onLanguage:avl-run"]);
+});
+
+test("the 3D view command is on the .avl editor title bar, the tree title bar and the palette", () => {
+  const menus = PKG.contributes.menus;
+  assert.deepStrictEqual(menus["editor/title"], [
+    { command: "ravl.showGeometry", when: "resourceLangId == avl", group: "navigation" },
+  ]);
+  assert.deepStrictEqual(menus["view/title"], [
+    { command: "ravl.showGeometry", when: "view == ravl.model", group: "navigation" },
+  ]);
+  assert.deepStrictEqual(menus.commandPalette, [
+    {
+      command: "ravl.showGeometry",
+      when: "editorLangId == avl || view == ravl.model || activeWebviewPanelId == ravl.geometry",
+    },
+  ]);
+  const cmd = PKG.contributes.commands.find((c: { command: string }) => c.command === "ravl.showGeometry");
+  assert.deepStrictEqual(cmd, { command: "ravl.showGeometry", title: "RAVL: Show 3D Geometry", icon: "$(globe)" });
+});
+
+test("trusted folders use the most specific ravl.serverPath", () => {
+  assert.strictEqual(serverPathSetting(undefined, true), "");
+  assert.strictEqual(serverPathSetting({}, true), "");
+  assert.strictEqual(serverPathSetting({ globalValue: " /u/ravl-lsp " }, true), "/u/ravl-lsp");
+  assert.strictEqual(serverPathSetting({ globalValue: "/u", workspaceValue: "/w" }, true), "/w");
+  assert.strictEqual(
+    serverPathSetting({ globalValue: "/u", workspaceValue: "/w", workspaceFolderValue: "/f" }, true),
+    "/f",
+  );
+  // An empty folder value still wins over the user's, as VS Code's get() does.
+  assert.strictEqual(serverPathSetting({ globalValue: "/u", workspaceValue: "" }, true), "");
+});
+
+test("untrusted folders use only the user's own ravl.serverPath", () => {
+  assert.strictEqual(serverPathSetting(undefined, false), "");
+  assert.strictEqual(serverPathSetting({ workspaceValue: "./evil" }, false), "");
+  assert.strictEqual(serverPathSetting({ workspaceFolderValue: "./evil" }, false), "");
+  assert.strictEqual(
+    serverPathSetting({ globalValue: "/u/ravl-lsp", workspaceValue: "./evil", workspaceFolderValue: "./evil" }, false),
+    "/u/ravl-lsp",
+  );
+  assert.strictEqual(serverPathSetting({ globalValue: "  " }, false), "");
+});

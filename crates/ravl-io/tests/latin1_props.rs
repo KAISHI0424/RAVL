@@ -68,6 +68,9 @@ fn unnamed(f: &AvlFile) -> AvlFile {
     for b in &mut f.bodies {
         b.name.clear();
     }
+    for b in &mut f.dropped_bodies {
+        b.name.clear();
+    }
     f
 }
 

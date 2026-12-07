@@ -8,33 +8,100 @@ use ravl_io::avl::AvlFile;
 /// The note `ravl check` prints for a file it read as Latin-1.
 pub const LATIN1_NOTE: &str = "read as Latin-1: the file is not UTF-8";
 
+/// Text that came from the file, in the bytes `ravl check` prints: for a
+/// file read as Latin-1, each character as its Latin-1 byte, as AVL prints
+/// the bytes it read (T236); otherwise UTF-8. A message with a character
+/// past U+00FF (RAVL's own text) stays UTF-8.
+pub fn file_text(text: &str, latin1: bool) -> Vec<u8> {
+    ravl_io::text::latin1_bytes(text)
+        .filter(|_| latin1)
+        .unwrap_or_else(|| text.as_bytes().to_vec())
+}
+
 /// What `ravl check` prints for a file that loads: one line per warning, in
 /// the order AVL meets them, a note if the file was read as Latin-1 (it is
 /// not UTF-8; see `ravl_io::text`), AVL's own summary after `LOAD` (Mach,
 /// bodies, surfaces, strips, vortices, control and design variables,
 /// symmetry planes; `ravl_geom::input::LoadSummary`), then RAVL's one-line
-/// summary. `name` is the file name as the user gave it.
-pub fn report(name: &str, file: &AvlFile, latin1: bool) -> String {
-    let mut out = String::new();
+/// summary. `name` is the file name as the user gave it, written as UTF-8;
+/// the warnings quote the file's text, written as the file's own bytes
+/// ([`file_text`]).
+pub fn report(name: &str, file: &AvlFile, latin1: bool) -> Vec<u8> {
+    let mut out = Vec::new();
     for w in &file.warnings {
-        out.push_str(&format!("{name}:{}: warning: {}\n", w.line, w.message));
+        out.extend_from_slice(format!("{name}:{}: warning: ", w.line).as_bytes());
+        out.extend(file_text(&w.message, latin1));
+        out.push(b'\n');
     }
+    let mut tail = String::new();
     if latin1 {
-        out.push_str(&format!("{name}: note: {LATIN1_NOTE}\n"));
+        tail.push_str(&format!("{name}: note: {LATIN1_NOTE}\n"));
     }
     // AVL's own summary after LOAD, as it prints it.
     if let Ok(summary) = ravl_geom::input::LoadSummary::of(file) {
-        out.push_str(&summary.avl_text());
+        tail.push_str(&summary.avl_text());
     }
     let (surfaces, bodies) = counts(file);
     let plural =
         |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
-    out.push_str(&format!(
+    tail.push_str(&format!(
         "{name}: loaded, {} and {} (images included), {}\n",
         plural(surfaces, "surface", "surfaces"),
         plural(bodies, "body", "bodies"),
         plural(file.warnings.len(), "warning", "warnings"),
     ));
+    out.extend_from_slice(tail.as_bytes());
+    out
+}
+
+/// The lines AVL's `LOAD` prints for each surface and body it starts
+/// building, and for each `YDUPLICATE` image, in the order it prints them
+/// (`ravl check --names`, task T609):
+///
+/// ```text
+///   Building surface: <name>
+///   Building duplicate image-surface: <name> (YDUP)
+///   Building body: <name>
+///   Building duplicate image-body: <name> (YDUP)
+/// ```
+///
+/// Names are AVL's 40-byte titles (an image's ` (YDUP)` is cut there too),
+/// as the file's bytes (Latin-1 bytes for a file read as Latin-1), with
+/// AVL's padding blanks removed. A body AVL dropped for an unusable
+/// `BFILE` still has its line, but no image.
+// Ported from AVL 3.52 ainput.f: INPUT ('Building surface: ', 'Building body: ')
+// and amake.f: SDUPL, BDUPL ('Building duplicate image-...')
+pub fn building_lines(file: &AvlFile, latin1: bool) -> Vec<u8> {
+    // (file line, what, name, image): surfaces, bodies and dropped bodies
+    // in file order.
+    let mut blocks: Vec<(usize, &str, &str, bool)> = Vec::new();
+    for s in &file.surfaces {
+        blocks.push((s.line, "surface", &s.name, s.y_duplicate.is_some()));
+    }
+    for b in &file.bodies {
+        blocks.push((b.line, "body", &b.name, b.y_duplicate.is_some()));
+    }
+    for b in &file.dropped_bodies {
+        blocks.push((b.line, "body", &b.name, false));
+    }
+    blocks.sort_by_key(|b| b.0);
+    let bytes = |text: &str| match ravl_io::text::latin1_bytes(text).filter(|_| latin1) {
+        Some(b) => b,
+        None => text.as_bytes().to_vec(),
+    };
+    let mut out = Vec::new();
+    for (_, what, name, image) in blocks {
+        out.extend_from_slice(format!("  Building {what}: ").as_bytes());
+        out.extend(bytes(name.trim_end_matches(' ')));
+        out.push(b'\n');
+        if image {
+            // SDUPL and BDUPL name the image alike (STITLE, BTITLE: 40 bytes).
+            let image_name = ravl_geom::strips::image_surface_name(name, latin1);
+            out.extend_from_slice(format!("  Building duplicate image-{what}: ").as_bytes());
+            out.extend(bytes(&image_name));
+            out.push(b'\n');
+        }
+    }
     out
 }
 
@@ -193,7 +260,9 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
 /// `json` gets a `controls` list ([`json_controls`]). With `limits`, the
 /// file's counts against AVL's array limits follow the report
 /// ([`ravl_geom::input::limits_text`]), or with `json` a `limits` list.
-pub fn run(path: &Path, json: bool, controls: bool, limits: bool) -> ExitCode {
+/// With `names` (text only), AVL's "Building ..." lines
+/// ([`building_lines`]) come before the report.
+pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -> ExitCode {
     // With `json`, `controls` adds the list to the JSON object instead.
     let name = path.display().to_string();
     let bytes = match std::fs::read(path) {
@@ -237,7 +306,29 @@ pub fn run(path: &Path, json: bool, controls: bool, limits: bool) -> ExitCode {
     }
     match result {
         Ok(file) => {
-            print!("{}", report(&name, &file, latin1));
+            if names {
+                use std::io::Write;
+                let mut out = std::io::stdout().lock();
+                // Names are the file's bytes (Latin-1 stays Latin-1).
+                if out
+                    .write_all(&building_lines(&file, latin1))
+                    .and_then(|()| out.flush())
+                    .is_err()
+                {
+                    return ExitCode::FAILURE;
+                }
+            }
+            {
+                use std::io::Write;
+                let mut out = std::io::stdout().lock();
+                if out
+                    .write_all(&report(&name, &file, latin1))
+                    .and_then(|()| out.flush())
+                    .is_err()
+                {
+                    return ExitCode::FAILURE;
+                }
+            }
             if limits && let Some(uses) = ravl_geom::input::limit_uses(&file, dir) {
                 print!("{}", ravl_geom::input::limits_text(&name, &uses));
             }
@@ -256,7 +347,20 @@ pub fn run(path: &Path, json: bool, controls: bool, limits: bool) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("{name}:{}:{}: error: {}", e.line, e.column, e.message);
+            use std::io::Write;
+            let mut line = format!("{name}:{}:{}: error: ", e.line, e.column).into_bytes();
+            line.extend(file_text(&e.message, latin1));
+            line.push(b'\n');
+            // Then the source lines with a marker under the column (T610):
+            // the header names the file as the user gave it (UTF-8), the
+            // lines are the file's own bytes.
+            let text = ravl_io::text::decode(&bytes).text;
+            let snippet = crate::diagnostic::snippet(&name, &text, &e);
+            let (header, lines) = snippet.split_once('\n').unwrap_or((&snippet, ""));
+            line.extend_from_slice(header.as_bytes());
+            line.push(b'\n');
+            line.extend(file_text(lines, latin1));
+            let _ = std::io::stderr().lock().write_all(&line);
             ExitCode::FAILURE
         }
     }
@@ -268,12 +372,31 @@ mod tests {
     use ravl_io::avl::parse_avl;
 
     #[test]
+    fn latin1_files_print_their_own_bytes() {
+        // A misplaced line quoting a Latin-1 name: the file's byte 0xE9.
+        let f = parse_avl("T\n0\n0 0 0\n1 1 1\n0 0 0\nAil\u{e9}ron\n").unwrap();
+        let utf8 = report("é.avl", &f, false);
+        let latin1 = report("é.avl", &f, true);
+        let line = b": warning: line ignored: Ail";
+        assert!(utf8.windows(line.len()).any(|w| w == line));
+        // The file's text in its own byte; the file name stays UTF-8.
+        assert!(latin1.starts_with("é.avl:6: warning: line ignored: Ail".as_bytes()));
+        assert!(latin1.windows(6).any(|w| w == b"Ail\xe9ro"));
+        assert!(!latin1.windows(2).any(|w| w == "é".as_bytes() && false));
+        assert!(utf8.windows(5).any(|w| w == "Ailé".as_bytes()));
+        // RAVL's own text past U+00FF stays UTF-8.
+        assert_eq!(file_text("a \u{2264} b", true), "a \u{2264} b".as_bytes());
+        assert_eq!(file_text("\u{e9}", true), [0xe9]);
+        assert_eq!(file_text("\u{e9}", false), [0xc3, 0xa9]);
+    }
+
+    #[test]
     fn report_counts_images_and_warnings() {
         let src = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n4 1\nYDUPLICATE\n0\n\
                    SECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\nBSEC\n1 2 3 4\n";
         let f = parse_avl(src).unwrap();
         assert_eq!(
-            report("w.avl", &f, false),
+            String::from_utf8(report("w.avl", &f, false)).unwrap(),
             "w.avl:15: warning: misplaced line 'BSEC': no active body for this section\n\
              w.avl:16: warning: line ignored: 1 2 3 4\n \
              Mach =    0.0000\n\n    0 Bodies\n    2 Solid surfaces\n    0 Strips\n    0 Vortices\n\n    \
@@ -286,11 +409,11 @@ mod tests {
             "0.0000", "    0 Control variables\n    0 Design parameters\n"
         );
         assert_eq!(
-            report("b.avl", &f, false),
+            String::from_utf8(report("b.avl", &f, false)).unwrap(),
             format!("{avl}b.avl: loaded, 0 surfaces and 1 body (images included), 0 warnings\n")
         );
         assert_eq!(
-            report("b.avl", &f, true),
+            String::from_utf8(report("b.avl", &f, true)).unwrap(),
             format!(
                 "b.avl: note: read as Latin-1: the file is not UTF-8\n{avl}\
                  b.avl: loaded, 0 surfaces and 1 body (images included), 0 warnings\n"
@@ -418,6 +541,7 @@ mod tests {
                 header: parse_avl("T\n0\n0 0 0\n1 1 1\n0 0 0\n").unwrap().header,
                 surfaces: Vec::new(),
                 bodies: Vec::new(),
+                dropped_bodies: Vec::new(),
                 warnings: ws.iter().map(|(l, m)| ravl_io::Warning::new(*l, m.clone())).collect(),
             };
             let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, limits: None });

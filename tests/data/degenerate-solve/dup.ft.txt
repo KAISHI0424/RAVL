@@ -1,0 +1,29 @@
+   16 Strips
+   64 Vortices
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Coincident vortices                                         
+     # Surfaces =   2
+     # Strips   =  16
+     # Vortices =  64
+
+  Sref =  4.0000       Cref =  1.0000       Bref =  4.0000    
+  Xref = 0.25000       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case:  -unnamed-                              
+
+  Alpha =   5.00000     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   0.00000     qc/2V =   0.00000
+  Mach  =     0.000     rb/2V =  -0.00000     r'b/2V =  -0.00000
+
+  CXtot =**********     Cltot =  -0.09375     Cl'tot =  11.06254
+  CYtot =   0.00000     Cmtot =   1.00000
+  CZtot =  -8.00000     Cntot = 128.00000     Cn'tot = 127.52109
+
+  CLtot =**********
+  CDtot =**********
+  CDvis =   0.00000     CDind =**********
+  CLff  =   6.00000     CDff  =**********    | Trefftz
+  CYff  =   0.00000         e =    0.0001    | Plane  

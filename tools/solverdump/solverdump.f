@@ -120,6 +120,10 @@
 !   TPFFU <n> <CLFF_U(n)> <CYFF_U(n)> <CDFF_U(n)> <SPANEF_U(n)>   (n = 1..6)
 !   TPFFD <n> ... _D ...   (every control)
 !   TPFFG <n> ... _G ...   (every design variable)
+!   HINGE <l> <CHINGE(l)> <CHINGE_U(l,1:6)>   (SFFORC's hinge moments,
+!          every control l, from AERO's call; T099)
+!   HINGED <l> <n> <CHINGE_D(l,n)>   (every control l and control n)
+!   HINGEG <l> <n> <CHINGE_G(l,n)>   (every control l and design n)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
       PROGRAM SOLVERDUMP
@@ -643,5 +647,22 @@ C---- TPFORC's strip circulations and trace velocities (T328), copied
       DO N = 1, NDESIGN
        WRITE(*,'(A,1X,I0,4ES25.16E3)') 'TPFFG', N,
      &   CLFF_G(N), CYFF_G(N), CDFF_G(N), SPANEF_G(N)
+      ENDDO
+C---- SFFORC's hinge moments from AERO's call (T099)
+      DO L = 1, NCONTROL
+       WRITE(*,'(A,1X,I0,7ES25.16E3)') 'HINGE', L, CHINGE(L),
+     &   (CHINGE_U(L,N), N = 1, 6)
+      ENDDO
+      DO L = 1, NCONTROL
+       DO N = 1, NCONTROL
+        WRITE(*,'(A,2(1X,I0),ES25.16E3)') 'HINGED', L, N,
+     &    CHINGE_D(L,N)
+       ENDDO
+      ENDDO
+      DO L = 1, NCONTROL
+       DO N = 1, NDESIGN
+        WRITE(*,'(A,2(1X,I0),ES25.16E3)') 'HINGEG', L, N,
+     &    CHINGE_G(L,N)
+       ENDDO
       ENDDO
       END

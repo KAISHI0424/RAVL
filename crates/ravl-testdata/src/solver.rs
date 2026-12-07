@@ -354,6 +354,13 @@ pub struct SolverDump {
     pub far_field_d: Vec<FarFieldRow>,
     /// Their sensitivities to each design variable.
     pub far_field_g: Vec<FarFieldRow>,
+    /// SFFORC's hinge moments `CHINGE(l)` and `CHINGE_U(l, 1..6)`, every
+    /// control l (empty in dumps from before T099).
+    pub hinge: Vec<(f64, [f64; 6])>,
+    /// `CHINGE_D(l, n)`: `hinge_d[l][n]`.
+    pub hinge_d: Vec<Vec<f64>>,
+    /// `CHINGE_G(l, n)`: `hinge_g[l][n]`.
+    pub hinge_g: Vec<Vec<f64>>,
     /// AVL's own messages.
     pub messages: Vec<String>,
 }
@@ -376,19 +383,19 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 49] = [
+const KEYS: [&str; 52] = [
     "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
     "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG", "GDSTATE", "GDD", "GDG",
     "FSTRIP", "FSPAN", "FSURF", "FSURFL", "DCP", "DCPD", "DCPG", "FSTRU", "FSTRD", "FSTRG",
     "FSURU", "FSURD", "FSURG", "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT",
-    "TPV", "TPVU", "TPFF", "TPFFU", "TPFFD", "TPFFG",
+    "TPV", "TPVU", "TPFF", "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG",
 ];
 
 /// The body and total rows after the sensitivity rows (T324), then the
-/// Trefftz-plane rows (T327).
-const TAIL_KEYS: [&str; 14] = [
+/// Trefftz-plane rows (T327), then the hinge moments (T099).
+const TAIL_KEYS: [&str; 17] = [
     "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT", "TPV", "TPVU", "TPFF",
-    "TPFFU", "TPFFD", "TPFFG",
+    "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG",
 ];
 
 /// The sensitivity rows after the DCP rows (T323).
@@ -1073,7 +1080,7 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     let name = ["TPFF", "TPFFU", "TPFFD", "TPFFG"][p];
                     order(done[p] == full[p], &format!("every {name} row"))?;
                 }
-                if done[k + 1..].iter().any(|&c| c > 0) {
+                if done[k + 1..].iter().any(|&c| c > 0) || !d.hinge.is_empty() {
                     return Err(f.err("out of place"));
                 }
                 if done[k] >= full[k] {
@@ -1093,6 +1100,58 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     1 => d.far_field_u.push(row),
                     2 => d.far_field_d.push(row),
                     _ => d.far_field_g.push(row),
+                }
+            }
+            "HINGE" | "HINGED" | "HINGEG" => {
+                let tp = d.far_field.is_some()
+                    && d.far_field_u.len() == 6
+                    && d.far_field_d.len() == d.ncontrol
+                    && d.far_field_g.len() == d.ndesign;
+                order(tp, "every TPFF row")?;
+                let nc = d.ncontrol;
+                let k = ["HINGE", "HINGED", "HINGEG"]
+                    .iter()
+                    .position(|&x| x == key)
+                    .unwrap();
+                let done = [
+                    d.hinge.len(),
+                    d.hinge_d.iter().map(Vec::len).sum::<usize>(),
+                    d.hinge_g.iter().map(Vec::len).sum::<usize>(),
+                ];
+                let full = [nc, nc * nc, nc * d.ndesign];
+                for p in 0..k {
+                    let name = ["HINGE", "HINGED", "HINGEG"][p];
+                    order(done[p] == full[p], &format!("every {name} row"))?;
+                }
+                if done[k + 1..].iter().any(|&c| c > 0) {
+                    return Err(f.err("out of place"));
+                }
+                if done[k] >= full[k] {
+                    return Err(f.err(&format!("more than {} rows", full[k])));
+                }
+                if k == 0 {
+                    f.index(done[0] + 1)?;
+                    let value = f.real()?;
+                    let mut u = [0.0; 6];
+                    for x in &mut u {
+                        *x = f.real()?;
+                    }
+                    d.hinge.push((value, u));
+                } else {
+                    // (l, n) in order: n runs fastest.
+                    let per = if k == 1 { nc } else { d.ndesign };
+                    f.index(done[k] / per + 1)?;
+                    f.index(done[k] % per + 1)?;
+                    let value = f.real()?;
+                    let table = if k == 1 {
+                        &mut d.hinge_d
+                    } else {
+                        &mut d.hinge_g
+                    };
+                    if done[k] % per == 0 {
+                        table.push(Vec::new());
+                    }
+                    table.last_mut().unwrap().push(value);
                 }
             }
             "FSURFL" => {
@@ -1269,6 +1328,20 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
             d.surface_local.len(),
             d.surface_forces.len()
         )));
+    }
+    if !d.hinge.is_empty() {
+        let got = [
+            d.hinge.len(),
+            d.hinge_d.iter().map(Vec::len).sum::<usize>(),
+            d.hinge_g.iter().map(Vec::len).sum::<usize>(),
+        ];
+        let nc = d.ncontrol;
+        let want = [nc, nc * nc, nc * d.ndesign];
+        if got != want {
+            return Err(DataError(format!(
+                "HINGE, HINGED, HINGEG rows: {got:?}, expected {want:?}"
+            )));
+        }
     }
     if d.far_field.is_some() {
         let got = [
@@ -2345,6 +2418,73 @@ mod tests {
         }
         t += &format!("TPFFD 1 {four}\nTPFFG 1 {four}\n");
         t
+    }
+
+    fn with_hinge() -> String {
+        let mut t = with_far_field();
+        t += &format!("HINGE 1 {TWO} {ONE} {TWO} {ONE} {TWO} {ONE} {TWO}\n");
+        t += &format!("HINGED 1 1 {ONE}\nHINGEG 1 1 {TWO}\n");
+        t
+    }
+
+    #[test]
+    fn hinge_rows() {
+        let d = parse_solver(&with_hinge()).unwrap();
+        assert_eq!(d.hinge, vec![(2.0, [1.0, 2.0, 1.0, 2.0, 1.0, 2.0])]);
+        assert_eq!(d.hinge_d, vec![vec![1.0]]);
+        assert_eq!(d.hinge_g, vec![vec![2.0]]);
+        assert!(parse_solver(&with_far_field()).unwrap().hinge.is_empty());
+        let t = with_hinge();
+        let l = |n: &str| line_of(&t, n);
+        let last = t.lines().count();
+        let seven = format!("{ONE} {ONE} {ONE} {ONE} {ONE} {ONE} {ONE}");
+        let cases: Vec<(String, String)> = vec![
+            (
+                t.replace("HINGE 1 ", "HINGE 2 "),
+                format!("line {}: HINGE row: number 2, expected 1", l("HINGE 1 ")),
+            ),
+            (
+                t.replace("HINGED 1 1 ", "HINGED 1 2 "),
+                format!("line {}: HINGED row: number 2, expected 1", l("HINGED 1 ")),
+            ),
+            (
+                t.clone() + &format!("HINGE 2 {seven}\n"),
+                format!("line {}: HINGE row: out of place", last + 1),
+            ),
+            (
+                t.clone() + &format!("HINGEG 1 2 {ONE}\n"),
+                format!("line {}: HINGEG row: more than 1 rows", last + 1),
+            ),
+            (
+                t.replacen("HINGED ", &format!("HINGEG 1 1 {ONE}\nHINGED "), 1),
+                format!("line {}: HINGEG row before every HINGED row", l("HINGED ")),
+            ),
+            (
+                t.clone() + &format!("TPFFG 1 {ONE} {ONE} {ONE} {ONE}\n"),
+                format!("line {}: TPFFG row: out of place", last + 1),
+            ),
+            (
+                with_far_field().replacen("TPFFG ", &format!("HINGE 1 {seven}\nTPFFG "), 1),
+                format!(
+                    "line {}: HINGE row before every TPFF row",
+                    line_of(&with_far_field(), "TPFFG ")
+                ),
+            ),
+            (
+                t[..t.find("HINGEG").unwrap()].to_string(),
+                "HINGE, HINGED, HINGEG rows: [1, 1, 0], expected [1, 1, 1]".to_string(),
+            ),
+            (
+                t.replace(
+                    &format!("HINGE 1 {TWO} {ONE} {TWO} {ONE} {TWO} {ONE} {TWO}"),
+                    &format!("HINGE 1 {TWO} {ONE}"),
+                ),
+                format!("line {}: HINGE row: too few fields", l("HINGE 1 ")),
+            ),
+        ];
+        for (text, want) in cases {
+            assert_eq!(err(&text), want, "{text}");
+        }
     }
 
     #[test]

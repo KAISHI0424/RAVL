@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. Force-check harness T330/T331 (T088 done); SFFORC T356, hinge moments T099; T342, T343 solver property tests and T311, T312 mesh checks (2nd porting thread); T302, T303 dump follow-ups (S)
+1. Force-check harness T330/T331 (T088 done); SFFORC T356, hinge-moment table T358; T342, T343 solver property tests and T311, T312 mesh checks (2nd porting thread); T302, T303 dump follow-ups (S)
 2. T293, T294 apparent mass (S); T297 derived unit names after a split (S); T296 `ravl mass --json` (S)
 3. T256 `.run` run-case limit (S, after T182); T266 stale controls waits on forces (T331)
 4. T180 `.run` line classes (S), then T057 run-case tables (M), T181, T182
@@ -341,7 +341,8 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T337 | [auto] | S | DERMATS part 2: stability-axis moment derivatives and the control and design derivatives | T336 | Matches vanilla's and b737's ST output to 1e-6 | todo |
 | T097 | [auto] | S | Body-axis derivatives (DERMATB) | T337 | Matches AVL's SB output for `vanilla` | todo |
 | T098 | [auto] | S | Neutral point and spiral-stability parameter | T337 | Matches ST output for all untrimmed cases | todo |
-| T099 | [auto] | S | Hinge moments (OUTHINGE) | T323, T080 | Matches AVL's HM output for `b737` | todo |
+| T099 | [auto] | S | Hinge moments (OUTHINGE) | T323, T080 | Matches AVL's HM output for `b737` | done (2026-12-07, `task/T099-hinge-moments`; CHINGE with unit, control and design sensitivities; new HINGE/HINGED/HINGEG solver-dump rows (the reference set has no HM output; the text table is T358): bit for bit from AVL's own plane rows, 1e-10 from the pipeline on the five samples with controls, Euler and central-difference checks) |
+| T358 | [auto] | S | OUTHINGE: the hinge-moment table of the `HM` command (`Chinge` per control, AVL's format), from `hinge_moments` (T099); adds an `hm-<n>.txt` reference output for b737 and vanilla to the reference run scripts | T099 | Text matches AVL's HM output exactly for b737 and vanilla | todo |
 | T100 | [auto] | S | Spanwise shear and bending moment (`getvm.f` OUTVM) | T323 | Matches AVL's VM output for `vanilla` | todo |
 | T101 | [auto] | M | Derivative check: every ST value matches AVL to 1e-6 for all samples | T335, T337, T097, T098 | All samples match | todo |
 | T102 | [auto] | S | MRF writers for FT and ST, so RAVL files diff directly against AVL's | T088, T337 | Byte-identical to AVL for `vanilla` except the version line | todo |

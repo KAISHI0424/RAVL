@@ -88,7 +88,7 @@ pub struct ForceDerivatives {
 /// `CDTOT_A`; 0 where AVL adds none), in AVL's order of operations. The
 /// rate derivatives are per unit `RX`, `RY`, `RZ` (`CL_RX`, ...), before
 /// the ST output scales them by `2/BREF` or `2/CREF`.
-fn derive_raw(
+pub(crate) fn derive_raw(
     u: &[f64; UNITS],
     x_a: Option<f64>,
     fs: &Freestream,
@@ -114,7 +114,7 @@ fn derive_raw(
 
 /// One quantity's DERMATS derivatives as the ST output prints them: the
 /// rate derivatives per normalized rate.
-fn derive(
+pub(crate) fn derive(
     u: &[f64; UNITS],
     x_a: Option<f64>,
     fs: &Freestream,
@@ -172,7 +172,7 @@ pub struct MomentDerivatives {
 }
 
 /// `x` times AVL's `DIR` (exact: `dir` is 1 or -1).
-fn signed(x: StabilityDeriv, dir: f64) -> StabilityDeriv {
+pub(crate) fn signed(x: StabilityDeriv, dir: f64) -> StabilityDeriv {
     StabilityDeriv {
         alpha: dir * x.alpha,
         beta: dir * x.beta,
@@ -278,14 +278,14 @@ pub fn stability_summary(
 /// `XNP = XYZREF(1) - CREF*CM_AL/CL_AL`, unless the lift slope is exactly
 /// zero.
 // Ported from AVL 3.52 aoutput.f: DERMATS (XNP)
-fn neutral_point(xref: f64, cref: f64, cm_al: f64, cl_al: f64) -> Option<f64> {
+pub(crate) fn neutral_point(xref: f64, cref: f64, cm_al: f64, cl_al: f64) -> Option<f64> {
     (cl_al != 0.0).then(|| xref - cref * cm_al / cl_al)
 }
 
 /// `BB = CR_BE*CN_RZ / (CR_RZ*CN_BE)` when `|CR_RZ*CN_BE|` is above
 /// 0.0001, from the derivatives per unit sideslip and per unit yaw rate.
 // Ported from AVL 3.52 aoutput.f: DERMATS (BB)
-fn spiral_parameter(cr_be: f64, cr_rz: f64, cn_be: f64, cn_rz: f64) -> Option<f64> {
+pub(crate) fn spiral_parameter(cr_be: f64, cr_rz: f64, cn_be: f64, cn_rz: f64) -> Option<f64> {
     ((cr_rz * cn_be).abs() > 0.0001).then(|| cr_be * cn_rz / (cr_rz * cn_be))
 }
 

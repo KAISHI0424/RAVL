@@ -13,8 +13,8 @@ How to use this list:
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
 1. T350 `ravl solve` (the harness T330 and the force check T331 are done), then T351, T355; T266, T362, T363 are unblocked
-2. T721 musl CI job (catches libm-dependent pins on Linux) and T722 TASKS.md lint
-3. Listings: T723 one builder for every listing, then the sideslipped state T725, T726, image planes T724, run case 2 T727, T728; T710; T385's FSB check through the probe T714 and T715; MRF round trip and parsing T730, T731
+2. T749 `aoutput_bug.f` check
+3. Listings: FSB in the builder T744, its sideslipped state T745, T746 and consistency T747; image planes T724, run case 2 T727, T728
 4. T332, T333 run-case constraints (then T707 trim residuals at AVL's converged states), then EXEC T334, T335 (with the T371 trace), the trimmed-case checks T732, T733 and the trim setups T370, T094, T095
 5. T293, T294 apparent mass; T374 SYSMAT reference data, then T338, T339 and the eigenvalues T106
 6. T302, T303, T353, T354 dump follow-ups; T356 near-field option; T364, T365, T366 force property and edge-case tests
@@ -22,7 +22,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 8. T159 and T091 benchmarks, T382 xtask tests read clap, T383 merge-train scripts in the repository
 9. (Phase 8b theory tasks are worked in their own thread since 2026-12-06; T719, T720 and T743 were added for it on 2026-12-07.)
 10. For Kaishi: T384, how security advisories should gate pull requests; T396, what `ravl solve` does about AVL's stale body setup; T399, whether to print a neutral point by its definition next to AVL's
-11. Task numbers: the porting thread's new tasks continue at T744 (T400 to T699 belong to the theory, extension and second porting threads)
+11. Task numbers: the porting thread's new tasks continue at T750 (T400 to T699 belong to the theory, extension and second porting threads)
 
 **CI (2026-12-06):** GitHub Actions stopped starting jobs overnight (private-repo minutes used up); Kaishi made the repository public that morning, so CI is free again and the held pull requests are merged in stack order as they turn green.
 
@@ -58,6 +58,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T128 | [auto] | S | Dependency licence and advisory check in CI with `cargo deny` (every dependency licence compatible with GPL-3.0, no known security advisories) | T005 | CI job green; `cargo deny check licenses` fails on a scratch crate that adds a GPL-incompatible dependency | done 2026-12-06 (`task/T128-cargo-deny`): `deny.toml` (GPL-3.0-compatible licence list, RustSec advisories with unmaintained and yanked crates failing; one ignore: `paste` unmaintained, only via faer, no vulnerability) and a `deny` job in `ci.yml`; `.github/scripts/deny-selftest.sh` (run in the job) builds scratch workspaces: EPL-1.0, CDDL-1.0, GPL-2.0-only and BSD-4-Clause dependencies (normal and dev) are rejected, MIT accepted |
 | T721 | [auto] | S | CI job on `x86_64-unknown-linux-musl` (`ravl-aero` and `ravl-io` tests): musl's libm rounds like Windows' and macOS', so a count or bit-exact check that only holds with glibc fails on the Linux runner in minutes instead of on Windows an hour later; the seven tests that still gate on `cfg!(target_os = "linux")` (aic_assembly, body_chain_port, body_setup_port, gamsum_port, lattice, srdset_layout_port, velsum_port) and degenerate_solve's pivot column move to `ravl_testdata::GLIBC_MATH` | T005 | The musl job passes; each moved test still passes bit for bit on glibc; this task may change the CI workflow | done (2026-12-07, `task/T721-musl-ci`; CI job `test off glibc (musl libm)` runs the ravl-io, ravl-geom, ravl-aero and ravl-lsp tests on `x86_64-unknown-linux-musl`. All 36 `cfg!(target_os = "linux")` gates in the tests of those crates now read `ravl_testdata::GLIBC_MATH` (same on every CI system so far; on musl they take the approved off-glibc branch), and all four crates pass under musl locally; CLAUDE.md says to gate on `GLIBC_MATH`. ravl-cli is left to its owning thread) |
 | T722 | [auto] | S | TASKS.md lint: a test reads every task row and checks 7 columns, unique IDs, dependencies that exist, a known tag, size and status (`todo`, `doing`, `blocked`, `done (...)`, `split (into ...)`), and that a `done` task's dependencies are done or split | T005 | Passes on TASKS.md; a duplicated ID, a missing dependency or a stray `\|` in a description fails it with the row named | done (2026-12-07, `task/T722-tasks-lint`; `ravl_testdata::tasks_lint::lint_tasks` and `tests/tasks_lint.rs`. Cells split at every unescaped `\|`, as GitHub does; dependency ranges `Txxx–Tyyy` are expanded. It found three rows whose `\|` in a description split the table (T388, T716 and this one), now escaped. Unit tests name every fault with its line) |
+| T749 | [auto] | S | `aoutput_bug.f` check: a test compares its OUTSTRPB, OUTSTRP and OUTTOT with `aoutput.f`'s statement by statement and lists every routine that differs, so the porting map's `skip` rows for `aoutput_bug.f` stay right | T385 | The list of differing routines pinned; a changed statement in either file's copy fails it | todo |
 
 ## Phase 1: Reading input files
 
@@ -371,6 +372,10 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T727 | [auto] | S | Run case 2 reference listings: the command session also runs case 2 of plane and b737 and saves FT, ST, FN, FS, FE, FB, HM, CN and VM as text and MRF (`<cmd>-2.txt`; this task may add files under `reference/outputs/` and change `tools/run_avl_commands.sh`) | T360 | Exact file sets; earlier files unchanged byte for byte; two runs give identical files | todo |
 | T728 | [auto] | S | Run case 2 listing checks: RAVL's own listings at the state AVL printed for case 2 of plane and b737 (T727) against AVL's files, as the case 1 tests check them | T727, T723 | Same rules and tolerances as the case 1 tests; counts pinned | todo |
 | T729 | [auto] | S | `criterion` benchmark of the listing writers on b737 (FE is the largest: about 1500 vortex lines) so writing all eleven files stays well under the solve time | T723 | Benchmark builds in CI; a test asserts all eleven files of b737 are written in under 50 ms in release | todo |
+| T744 | [auto] | S | FSB in the listing builder: `Listing::Fsb` gives OUTSTRPB's text through `SolvedState::listing`; asking for its MRF file is refused (AVL has none) with a typed error instead of a panic | T385, T723 | `outstrpb_text.rs` checks the builder's text equals the writer's for the six samples; the MRF request returns the error | todo |
+| T745 | [auto] | S | FSB probe at the sideslipped state: `tools/probes/fsb/run.sh --state s` sets T390's state (alpha 4, beta 4 deg, rates, rudder 5 deg) and saves `probe/fsb-s.txt` for vanilla and bd (this task may add files under `reference/outputs/`) | T714, T390 | The probe's numbers rounded as OUTSTRPB prints them give `text/fsb-s.txt` byte for byte | todo |
+| T746 | [auto] | S | FSB check at the sideslipped state: `outstrpb_text.rs` also runs vanilla and bd at T390's state against `text/fsb-s.txt` and the T745 probe | T745 | Same rules as the first state; counts pinned (with glibc) | todo |
+| T747 | [auto] | S | Strip and surface consistency of FSB: for every solver sample each surface's body-axis sums equal its strips' `CF_LSTRP` times strip area over `SREF`, and its moments the strips' `CM_LSTRP` moved to `XYZREF` (AVL's `CF_LSRF` sums), for AVL's numbers (the probe) and RAVL's own | T385 | Both to 1e-12 of the surface's largest; a strip left out fails it | todo |
 
 ## Phase 4: Trim and stability derivatives
 
@@ -499,6 +504,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T739 | [auto] | S | `ravl trim --json`: the converged state and totals as JSON | T738 | Snapshot test; schema and validation test | todo |
 | T740 | [auto] | S | `ravl solve --case all --mrf <dir>`: one subdirectory per run case with its MRF files | T704, T717 | For vanilla's five cases each file equals the writer's output; directory names `case-<n>` | todo |
 | T741 | [auto] | S | `docs/listings.md`: which AVL commands RAVL reproduces (FT, ST, SM, SB, FN, FS, FSB, FE, FB, HM, CN, VM), the Rust writer and the CLI command of each, and the test that checks it against AVL | T716 | A test checks every writer and test file the page names exists | done (2026-12-07, task/T741-listings-doc: `crates/ravl-aero/tests/listings_doc.rs` checks the 22 writers are public functions, the 27 test files exist, every `Listing` and FSB has a row, and a done task's command-line call is a `ravl` subcommand) |
+| T748 | [auto] | S | `ravl solve --listing <cmd>`: print any listing of the solved case (`ft`, `st`, `sm`, `sb`, `fn`, `fs`, `fsb`, `fe`, `fb`, `hm`, `cn`, `vm`) through `SolvedState`; an unknown name lists the valid ones | T350, T744 | Snapshot tests for vanilla (all twelve); an unknown name gives an exact message and exit code 2 | todo |
 
 ## Phase 7: GUI to v1.0
 

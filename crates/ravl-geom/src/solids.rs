@@ -166,6 +166,17 @@ impl CaseSolids {
     pub fn ascii_stl(&self) -> Result<String, ravl_io::stl::StlError> {
         ravl_io::stl::write_ascii(&self.stl_solids())
     }
+
+    /// The whole case as one Wavefront OBJ file (task T663): a group per
+    /// solid, named as in [`CaseSolids::stl_solids`], with corners shared
+    /// across the file ([`ravl_io::obj::write_obj`]; its numbers read back
+    /// bit for bit).
+    ///
+    /// # Errors
+    /// [`ravl_io::stl::StlError::NotFinite`] for a NaN or infinite corner.
+    pub fn obj(&self) -> Result<String, ravl_io::stl::StlError> {
+        ravl_io::obj::write_obj(&self.stl_solids())
+    }
 }
 
 /// A surface solid and its image that touch on the `YDUPLICATE` plane

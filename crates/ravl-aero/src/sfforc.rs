@@ -1068,7 +1068,7 @@ pub struct StripViscous {
 /// deflections has.
 ///
 /// # Errors
-/// If the strip's polar is out of order ([`crate::cdcl`]).
+/// If the strip's polar is out of order ([`crate::cdcl()`]).
 // Ported from AVL 3.52 aero.f: SFFORC (viscous drag, IF(LVISC.AND.LVISCSTRP(J)))
 pub fn strip_viscous(
     strip: &ravl_geom::mesh::Strip,

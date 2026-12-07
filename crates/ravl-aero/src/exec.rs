@@ -596,6 +596,17 @@ impl std::fmt::Display for TrimError {
 
 impl std::error::Error for TrimError {}
 
+/// What `XX` did with one run case ([`Session::execute_all`]).
+#[derive(Debug, Clone, PartialEq)]
+pub enum CaseOutcome {
+    /// Two variables share a constraint: skipped, nothing executed.
+    SharedConstraint,
+    /// Converged.
+    Trimmed(Box<Trimmed>),
+    /// `EXEC` stopped (see [`TrimError`]).
+    Failed(TrimError),
+}
+
 /// `EXEC` with `niter` Newton iterations: from the state in `start` (the
 /// session's current alpha, beta, body rates and deflections, with the
 /// run case's Mach number, reference point and `CDo`), first set the
@@ -1026,6 +1037,45 @@ impl Session {
             self.delcon.clone_from(&p.delcon);
         }
         r
+    }
+
+    /// `XX`: every run case of `run` in order, each as the next case of
+    /// this session. A case whose variables share a constraint is skipped
+    /// (AVL prints `ravl_geom::input::shared_constraint_message`); the
+    /// others go through [`Session::exec`] with `TRIM_ITERATIONS`, a
+    /// failure moving on to the next case as AVL does. One outcome per
+    /// case read (without a run file, `RUNINI`'s one case).
+    ///
+    /// # Errors
+    /// The run cases themselves cannot be read (another number of
+    /// controls).
+    // Ported from AVL 3.52 aoper.f: OPER (XX)
+    pub fn execute_all(
+        &mut self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        run: &RunFile,
+        deldes: &[f64],
+        axes: AxisOptions,
+    ) -> Result<Vec<CaseOutcome>, DirectError> {
+        let nrun = match run {
+            RunFile::Read { tables, .. } => tables.nrun,
+            _ => 1,
+        };
+        let mut out = Vec::with_capacity(nrun);
+        for ir in 0..nrun {
+            let case = case_constraints(run, &file.header, mesh.n_controls, ir)?;
+            let shared = !ravl_geom::input::shared_constraints(&case.icon).is_empty();
+            out.push(if shared {
+                CaseOutcome::SharedConstraint
+            } else {
+                match self.exec(file, mesh, &case, deldes, TRIM_ITERATIONS, axes) {
+                    Ok(t) => CaseOutcome::Trimmed(Box::new(t)),
+                    Err(e) => CaseOutcome::Failed(e),
+                }
+            });
+        }
+        Ok(out)
     }
 
     /// [`solve`] as the next case of this session: the bodies keep the

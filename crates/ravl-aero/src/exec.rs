@@ -1055,6 +1055,23 @@ impl Session {
         self.kept = KeptSetup::default();
     }
 
+    /// OPER's `RE` menu's `X`, `Y` and `Z` items: move the run case's
+    /// reference point (AVL's `PARVAL(IPXCG..IPZCG)`) to `xyz_ref` and
+    /// reset the bodies' setup ([`Session::reset_body_setup`]), so the next
+    /// case builds it about the new point. AVL resets it even when the
+    /// point does not change. To move the point as the `M` menu does
+    /// (setup kept), set `run.xyz_ref` alone.
+    ///
+    /// AVL slip not copied: the `Y` item given with its value on the same
+    /// line (`y 0.1`) reads the value into `ZREF` and stores the routine's
+    /// unset local `YREF` as the run case's Y (a denormal such as
+    /// 0.68995-309 in tests/data/refreset/bd-re-y.log); Z is unchanged.
+    // Ported from AVL 3.52 aoper.f: OPER (RE: X, Y, Z)
+    pub fn set_reference(&mut self, run: &mut RunConstraints, xyz_ref: [f64; 3]) {
+        run.xyz_ref = xyz_ref;
+        self.reset_body_setup();
+    }
+
     /// The solver setup kept for the next case, if any. The next
     /// [`Session::exec`] uses it when its Mach number, reference point and
     /// bodies' setup point are the setup's, and builds (and keeps) a new

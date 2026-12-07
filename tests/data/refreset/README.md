@@ -10,7 +10,7 @@ for k in ../../../tests/data/refreset/*.keys; do
 done
 ```
 
-Both execute run case 1 (X_cg 3.4) and print its ST to the screen, move
+`bd-m` and `bd-re` execute run case 1 (X_cg 3.4) and print its ST to the screen, move
 X_cg to 3.0, execute again and print the ST again.
 
 - `bd-m`: X_cg moved in the `M` menu (`PARMOD`, `x 3.0`), which sets only
@@ -23,6 +23,9 @@ The second STs differ in the rate derivatives (CLq, CDq, Cmq by about 1e-3,
 Clr, Cnr) and the spiral parameter only.
 `crates/ravl-aero/tests/trim_reference_reset.rs` replays the sessions.
 
-AVL slip seen in the source (aoper.f, `RE`): the `Y` item given with its
-value (`y 0.1`) stores it in `ZREF`; `EXEC` reads X, Y and Z back from the
-run case, so the only effect is the rebuilt setup.
+- `bd-re-y`: OPER's `RE` menu given `y 0.1`, `y 0.2`, then `x 3.0`, each
+  followed by AVL's reference table. AVL slip (aoper.f, `RE`): the `Y`
+  item given with its value on the line reads it into `ZREF` and stores
+  the routine's unset local `YREF` as the run case's Y, so the table shows
+  `Y ref: 0.68995-309` (stack garbage) and `Z ref` unchanged. RAVL's
+  `Session::set_reference` takes the point as given and does not copy this.

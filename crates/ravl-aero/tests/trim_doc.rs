@@ -118,7 +118,7 @@ fn the_trim_page_names_real_items_and_tests() {
             );
         }
     }
-    assert_eq!((items, tests, paths), (33, 60, 19));
+    assert_eq!((items, tests, paths), (34, 63, 19));
 }
 
 #[test]

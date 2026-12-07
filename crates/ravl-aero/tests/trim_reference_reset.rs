@@ -11,8 +11,11 @@
 //!
 //! The two second STs differ only in the rate derivatives (and the spiral
 //! parameter built from them). RAVL's session gives AVL's ST, to every
-//! printed digit, after each X: without a reset for `bd-m`, after
-//! `Session::reset_body_setup` for `bd-re`.
+//! printed digit, after each X: with the run case's point moved alone for
+//! `bd-m`, after `Session::set_reference` (T779) for `bd-re`.
+//!
+//! A third session, `bd-re-y`, records AVL's slip in `RE`'s `Y` item,
+//! which RAVL does not copy.
 
 mod common;
 
@@ -99,21 +102,37 @@ fn only_the_re_menu_rebuilds_the_body_setup() {
     );
 }
 
+/// How the second X's reference point is set.
+#[derive(Clone, Copy)]
+enum Move {
+    /// As the `M` menu: the run case's point alone.
+    RunCase,
+    /// As OPER's `RE` menu: `Session::set_reference`.
+    Reference,
+}
+
 /// RAVL's session against each recorded one.
-fn replay(name: &str, reset: bool) -> usize {
+fn replay(name: &str, how: Move) -> usize {
     let (case, mesh) = load_case("bd");
     let logged = logged_st(&read(&format!("{name}.log")));
     let mut run = case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
-    assert_eq!(run.xyz_ref[0], 3.4);
+    assert_eq!(run.xyz_ref, [3.4, 0.0, 0.5]);
     let mut session = Session::new();
     let mut lines = 0;
     for (k, avl) in logged.iter().enumerate() {
         if k == 1 {
             // M or RE: X_cg 3.0.
-            run.xyz_ref[0] = 3.0;
-            if reset {
-                session.reset_body_setup();
+            let moved = [3.0, run.xyz_ref[1], run.xyz_ref[2]];
+            match how {
+                Move::RunCase => run.xyz_ref = moved,
+                Move::Reference => {
+                    assert_eq!(session.body_reference(), Some([3.4, 0.0, 0.5]));
+                    session.set_reference(&mut run, moved);
+                    assert_eq!(session.body_reference(), None);
+                    assert!(session.kept_setup().is_none());
+                }
             }
+            assert_eq!(run.xyz_ref, moved);
         }
         let t = session
             .exec(
@@ -125,6 +144,13 @@ fn replay(name: &str, reset: bool) -> usize {
                 AxisOptions::default(),
             )
             .unwrap();
+        assert_eq!(
+            session.body_reference(),
+            Some(match (k, how) {
+                (1, Move::Reference) => [3.0, 0.0, 0.5],
+                _ => [3.4, 0.0, 0.5],
+            })
+        );
         let state = SolvedState {
             case: &case,
             mesh: &mesh,
@@ -143,12 +169,12 @@ fn replay(name: &str, reset: bool) -> usize {
 
 #[test]
 fn the_m_menu_keeps_the_body_setup() {
-    assert_eq!(replay("bd-m", false), 2 * 69);
+    assert_eq!(replay("bd-m", Move::RunCase), 2 * 69);
 }
 
 #[test]
 fn the_re_menu_rebuilds_it() {
-    assert_eq!(replay("bd-re", true), 2 * 69);
+    assert_eq!(replay("bd-re", Move::Reference), 2 * 69);
 }
 
 /// The ST check can fail: without the reset, RAVL does not print the
@@ -156,5 +182,100 @@ fn the_re_menu_rebuilds_it() {
 #[test]
 #[should_panic(expected = "bd-re X 2")]
 fn a_missing_reset_is_caught() {
-    replay("bd-re", false);
+    replay("bd-re", Move::RunCase);
+}
+
+/// Nor the `M` session's with one.
+#[test]
+#[should_panic(expected = "bd-m X 2")]
+fn a_needless_reset_is_caught() {
+    replay("bd-m", Move::Reference);
+}
+
+/// AVL resets the setup whenever an `X`, `Y` or `Z` item is given, even
+/// with the point it already has; the operating state stays.
+#[test]
+fn set_reference_resets_even_at_the_same_point() {
+    let (case, mesh) = load_case("bd");
+    let mut run = case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
+    let mut session = Session::new();
+    let t = session
+        .exec(
+            &case.avl,
+            &mesh,
+            &run,
+            &vec![0.0; mesh.n_designs],
+            TRIM_ITERATIONS,
+            AxisOptions::default(),
+        )
+        .unwrap();
+    assert!(session.kept_setup().is_some());
+    let start = session.start(&run, mesh.n_controls);
+    let point = run.xyz_ref;
+    let mut kept = session.clone();
+    session.set_reference(&mut run, point);
+    assert_eq!(run.xyz_ref, point);
+    assert_eq!(session.body_reference(), None);
+    assert!(session.kept_setup().is_none());
+    assert_eq!(session.start(&run, mesh.n_controls), start);
+    assert_eq!(start.alpha.to_bits(), t.point.alpha.to_bits());
+    // The next case builds the same setup again: the same result as the
+    // session that kept it.
+    let reused = kept
+        .exec(
+            &case.avl,
+            &mesh,
+            &run,
+            &vec![0.0; mesh.n_designs],
+            TRIM_ITERATIONS,
+            AxisOptions::default(),
+        )
+        .unwrap();
+    let again = session
+        .exec(
+            &case.avl,
+            &mesh,
+            &run,
+            &vec![0.0; mesh.n_designs],
+            TRIM_ITERATIONS,
+            AxisOptions::default(),
+        )
+        .unwrap();
+    assert!(again == reused, "a rebuilt setup gives another result");
+    assert!(session.kept_setup().is_some());
+}
+
+/// The values of one line of AVL's `RE` table ("  X ref:  3.4000") in a
+/// log, in order.
+fn table(log: &str, label: &str) -> Vec<String> {
+    log.lines()
+        .filter_map(|l| l.strip_prefix(label))
+        .map(|v| v.trim().to_string())
+        .collect()
+}
+
+/// AVL's `Y` item given with its value on the line (`y 0.1`) reads the
+/// value into `ZREF` and stores the unset local `YREF` as the run case's
+/// Y; the table shows that garbage and Z unchanged. RAVL does not copy it.
+#[test]
+fn avls_y_item_slip_is_recorded() {
+    assert_eq!(
+        read("bd-re-y.keys"),
+        "oper\nre\ny 0.1\ny 0.2\nx 3.0\n\n\nquit\n"
+    );
+    let log = read("bd-re-y.log");
+    assert_eq!(
+        table(&log, "  X ref:"),
+        ["3.4000", "3.4000", "3.4000", "3.0000"]
+    );
+    assert_eq!(
+        table(&log, "  Y ref:"),
+        ["0.0000", "0.68995-309", "0.68995-309", "0.68995-309"]
+    );
+    assert_eq!(table(&log, "  Z ref:"), ["0.50000"; 4]);
+    // RAVL takes the point as given.
+    let (case, mesh) = load_case("bd");
+    let mut run = case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
+    Session::new().set_reference(&mut run, [3.4, 0.1, 0.5]);
+    assert_eq!(run.xyz_ref, [3.4, 0.1, 0.5]);
 }

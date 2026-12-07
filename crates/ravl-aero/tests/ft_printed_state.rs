@@ -263,9 +263,9 @@ fn only_bds_turning_cases_rotate_and_their_body_setup_is_not_stale() {
     let (case, mesh) = load_case("bd");
     assert!(!mesh.bodies.is_empty());
     let outputs = &reference_case("bd").unwrap().forces;
-    for ir in 1..7 {
+    assert_eq!(outputs.len(), 7);
+    for (ir, ft) in outputs.iter().enumerate().skip(1) {
         let what = format!("bd ft-{}", ir + 1);
-        let ft = &outputs[ir];
         let p = printed_point(&case, ft, ir, &what);
         let held = session_body_reference(&case.run, &case.avl.header, ir).unwrap();
         assert_eq!(held, p.xyz_ref, "{what}");

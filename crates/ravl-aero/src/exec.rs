@@ -663,7 +663,11 @@ pub fn exec(
             p.wrot.z = v(Constraint::YawRate) * 2.0 / refs.bref;
         }
     }
-    let solve_at = |p: &OperatingPoint| solve_with_body_setup(file, mesh, p, deldes, body_ref);
+    // AVL keeps the influence matrices, unit solutions and body setup
+    // across the Newton iterations: build them once.
+    let prepared =
+        Prepared::new(file, mesh, p.mach, p.xyz_ref, body_ref).map_err(TrimError::Solve)?;
+    let solve_at = |p: &OperatingPoint| prepared.solve(file, mesh, p, deldes);
     let mut solution = solve_at(&p).map_err(TrimError::Solve)?;
     let mut steps: Vec<TrimStep> = Vec::new();
     let dmaxa = TRIM_DMAX;
@@ -1134,84 +1138,181 @@ pub fn solve_with_body_setup(
             designs: (deldes.len(), mesh.n_designs),
         });
     }
-    let header = &file.header;
-    let refs = references(header);
-    let r = point.xyz_ref;
-    let rv = Vec3::new(body_ref[0], body_ref[1], body_ref[2]);
-    let alpha = point.alpha;
-    let flow = Flow {
-        vinf: vinfab(alpha, point.beta).v,
-        wrot: point.wrot,
-    };
-    let beta = prandtl_glauert(point.mach).map_err(SolveError::Mach)?;
-    let planes = image_planes(header);
-    let core = core_size(header);
+    Prepared::new(file, mesh, point.mach, point.xyz_ref, body_ref)?.solve(file, mesh, point, deldes)
+}
 
-    let aic = normalwash_aic(mesh, beta, &planes, &core);
-    let body_v = (!mesh.bodies.is_empty())
-        .then(|| body_velocities(mesh, beta, &planes, source_core(header), rv));
-    let at_control = body_v.as_ref().map(|b| b.at_control.as_slice());
-    let g0 = unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
-    let gd = control_unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
-    let gg = design_unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
-    let circ = gamsum(&g0, &gd, &gg, &point.delcon, deldes, &flow);
-    let mats = velocity_matrices(mesh, beta, &planes, &core);
-    let vel = velsum(&mats, &circ, body_v.as_ref(), &flow);
+/// What the solver chain builds before it knows the state: the influence
+/// matrices at one Mach number, their unit solutions about one reference
+/// point, the velocity matrices, the bodies' setup and the Trefftz-plane
+/// trace. `EXEC` keeps these across its Newton iterations (they change
+/// only with the Mach number, the reference point or the bodies' setup
+/// point), so a trim builds them once ([`exec`]); each
+/// [`Prepared::solve`] is then the state-dependent part alone, with
+/// results bit for bit equal to [`solve_with_body_setup`].
+#[derive(Debug, Clone)]
+pub struct Prepared {
+    mach: f64,
+    xyz_ref: [f64; 3],
+    beta: f64,
+    planes: crate::influence::ImagePlanes,
+    core: crate::influence::CoreSize,
+    body_v: Option<crate::body_setup::BodyVelocities>,
+    g0: [Vec<f64>; crate::unit::UNITS],
+    gd: Vec<[Vec<f64>; crate::unit::UNITS]>,
+    gg: Vec<[Vec<f64>; crate::unit::UNITS]>,
+    mats: crate::velsum::VelocityMatrices,
+    lines: Vec<crate::body::BodyLine>,
+    trace: Vec<crate::tpforc::TraceStrip>,
+}
 
-    let forces = vortex_forces(mesh, &circ, &vel, &flow, r);
-    let hinges = hinge_moments(mesh, &forces, refs);
-    let dcp: Vec<f64> = forces.iter().map(|f| f.dcp).collect();
-    let mut strips = strip_forces(mesh, &forces, r);
-    let mut strip_d = strips_derivs(mesh, &forces, r, alpha);
-    let cdv = strips_viscous(mesh, &mut strips, &mut strip_d, &flow, r, alpha, true)
-        .map_err(SolveError::Polar)?;
-    let stab: Vec<StabilityForce> = strips
-        .iter()
-        .map(|s| stability_force(s.cf, alpha))
-        .collect();
-
-    let lines = body_lines(mesh, beta, rv, planes.iysym);
-    let bodies: Vec<BodyForce> = lines
-        .iter()
-        .zip(body_strengths(&lines, &flow))
-        .map(|(line, strength)| {
-            let src: Vec<f64> = strength.iter().map(|x| x.source).collect();
-            body_force(line, &src, beta, &flow, alpha, r, refs)
+impl Prepared {
+    /// The state-independent part of the chain at Mach number `mach`,
+    /// reference point `xyz_ref` and the bodies' setup point `body_ref`.
+    ///
+    /// # Errors
+    /// [`SolveError::Mach`] at Mach 1 or above, [`SolveError::Singular`]
+    /// for a singular influence matrix.
+    // Ported from AVL 3.52 aoper.f: EXEC (SETUP, GUCALC, GDCALC; what LAIC, LSRD and LVEL keep)
+    pub fn new(
+        file: &AvlFile,
+        mesh: &Mesh,
+        mach: f64,
+        xyz_ref: [f64; 3],
+        body_ref: [f64; 3],
+    ) -> Result<Self, SolveError> {
+        let header = &file.header;
+        let r = xyz_ref;
+        let rv = Vec3::new(body_ref[0], body_ref[1], body_ref[2]);
+        let beta = prandtl_glauert(mach).map_err(SolveError::Mach)?;
+        let planes = image_planes(header);
+        let core = core_size(header);
+        let aic = normalwash_aic(mesh, beta, &planes, &core);
+        let body_v = (!mesh.bodies.is_empty())
+            .then(|| body_velocities(mesh, beta, &planes, source_core(header), rv));
+        let at_control = body_v.as_ref().map(|b| b.at_control.as_slice());
+        let g0 = unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
+        let gd = control_unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
+        let gg = design_unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
+        let mats = velocity_matrices(mesh, beta, &planes, &core);
+        let lines = body_lines(mesh, beta, rv, planes.iysym);
+        let trace = trefftz_trace(mesh, mach);
+        Ok(Self {
+            mach,
+            xyz_ref,
+            beta,
+            planes,
+            core,
+            body_v,
+            g0,
+            gd,
+            gg,
+            mats,
+            lines,
+            trace,
         })
-        .collect();
+    }
 
-    let surfaces = surfaces_loads(mesh, &strips, &stab, refs);
-    let surface_cdv = surface_viscous_drag(mesh, &cdv, refs);
-    let strip_cdv = cdv;
-    let totals = aero_totals(
-        mesh,
-        &surfaces,
-        &surfaces_derivs(mesh, &strip_d, refs),
-        &surface_cdv,
-        &bodies,
-        planes.iysym,
-        point.cdref,
-        flow.vinf,
-    );
+    /// Whether this setup serves `point` (its Mach number and reference
+    /// point, compared bit for bit).
+    #[must_use]
+    pub fn serves(&self, point: &OperatingPoint) -> bool {
+        self.mach.to_bits() == point.mach.to_bits()
+            && self.xyz_ref.map(f64::to_bits) == point.xyz_ref.map(f64::to_bits)
+    }
 
-    let trace = trefftz_trace(mesh, point.mach);
-    let strip_circ = strip_circulations(mesh, &circ);
-    let trace_v = trace_velocities(mesh, &trace, &strip_circ, planes, core);
-    let far_field = far_field(mesh, &trace, &strip_circ, &trace_v, planes.iysym, refs);
+    /// The solver chain at `point` from this setup.
+    ///
+    /// # Errors
+    /// [`SolveError::Deflections`] when the deflections do not fit the
+    /// mesh, [`SolveError::Polar`] for a drag polar out of order.
+    ///
+    /// # Panics
+    /// If `point` has another Mach number or reference point than the
+    /// setup ([`Prepared::serves`]).
+    // Ported from AVL 3.52 aoper.f: EXEC (GAMSUM, VELSUM, AERO, TPFORC)
+    pub fn solve(
+        &self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<Solution, SolveError> {
+        assert!(
+            self.serves(point),
+            "the setup is for another Mach number or reference point"
+        );
+        if point.delcon.len() != mesh.n_controls || deldes.len() != mesh.n_designs {
+            return Err(SolveError::Deflections {
+                controls: (point.delcon.len(), mesh.n_controls),
+                designs: (deldes.len(), mesh.n_designs),
+            });
+        }
+        let header = &file.header;
+        let refs = references(header);
+        let r = point.xyz_ref;
+        let alpha = point.alpha;
+        let flow = Flow {
+            vinf: vinfab(alpha, point.beta).v,
+            wrot: point.wrot,
+        };
+        let (beta, planes, core) = (self.beta, self.planes, self.core);
+        let circ = gamsum(&self.g0, &self.gd, &self.gg, &point.delcon, deldes, &flow);
+        let vel = velsum(&self.mats, &circ, self.body_v.as_ref(), &flow);
 
-    Ok(Solution {
-        flow,
-        totals,
-        bodies,
-        far_field,
-        hinges,
-        strips,
-        surfaces,
-        surface_cdv,
-        strip_cdv,
-        dwwake: trace_v.iter().map(|v| v.dwwake).collect(),
-        dcp,
-    })
+        let forces = vortex_forces(mesh, &circ, &vel, &flow, r);
+        let hinges = hinge_moments(mesh, &forces, refs);
+        let dcp: Vec<f64> = forces.iter().map(|f| f.dcp).collect();
+        let mut strips = strip_forces(mesh, &forces, r);
+        let mut strip_d = strips_derivs(mesh, &forces, r, alpha);
+        let cdv = strips_viscous(mesh, &mut strips, &mut strip_d, &flow, r, alpha, true)
+            .map_err(SolveError::Polar)?;
+        let stab: Vec<StabilityForce> = strips
+            .iter()
+            .map(|s| stability_force(s.cf, alpha))
+            .collect();
+
+        let bodies: Vec<BodyForce> = self
+            .lines
+            .iter()
+            .zip(body_strengths(&self.lines, &flow))
+            .map(|(line, strength)| {
+                let src: Vec<f64> = strength.iter().map(|x| x.source).collect();
+                body_force(line, &src, beta, &flow, alpha, r, refs)
+            })
+            .collect();
+
+        let surfaces = surfaces_loads(mesh, &strips, &stab, refs);
+        let surface_cdv = surface_viscous_drag(mesh, &cdv, refs);
+        let strip_cdv = cdv;
+        let totals = aero_totals(
+            mesh,
+            &surfaces,
+            &surfaces_derivs(mesh, &strip_d, refs),
+            &surface_cdv,
+            &bodies,
+            planes.iysym,
+            point.cdref,
+            flow.vinf,
+        );
+
+        let strip_circ = strip_circulations(mesh, &circ);
+        let trace_v = trace_velocities(mesh, &self.trace, &strip_circ, planes, core);
+        let far_field = far_field(mesh, &self.trace, &strip_circ, &trace_v, planes.iysym, refs);
+
+        Ok(Solution {
+            flow,
+            totals,
+            bodies,
+            far_field,
+            hinges,
+            strips,
+            surfaces,
+            surface_cdv,
+            strip_cdv,
+            dwwake: trace_v.iter().map(|v| v.dwwake).collect(),
+            dcp,
+        })
+    }
 }
 
 #[cfg(test)]

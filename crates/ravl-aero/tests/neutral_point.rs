@@ -13,29 +13,21 @@
 //! checks here follow the session, and one test shows that the outputs
 //! tell the two apart.
 
+mod common;
+
+use common::{load_case, printed_point, untrimmed_cases};
+
 use ravl_aero::{
     AxisOptions, OperatingPoint, Solution, StabilitySummary, Totals, body_setup_reference,
     operating_point, references, session_body_reference, solve, solve_with_body_setup,
     stability_rates, stability_summary, vinfab,
 };
-use ravl_geom::Vec3;
 use ravl_geom::mesh::Mesh;
-use ravl_io::case::{Case, RunFile, load};
-use ravl_io::run::tables::Parameter;
-use ravl_testdata::{MrfFile, reference_case, runs_dir, sample_cases, workspace_root};
+use ravl_io::case::{Case, RunFile};
+use ravl_testdata::{MrfFile, reference_case, sample_cases};
 
 const XNP: &str = "Neutral point Xnp";
 const SPIRAL: &str = "Clb Cnr / Clr Cnb ( > 1 if spirally stable )";
-const DTR: f64 = std::f64::consts::PI / 180.0;
-
-fn load_case(name: &str) -> (Case, Mesh) {
-    let dir = runs_dir();
-    let path = dir.join(format!("{name}.avl"));
-    let case = load(&path).unwrap_or_else(|e| panic!("{name}: {e:?}"));
-    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
-    let mesh = Mesh::from_avl(&case.avl, &dir, latin1).unwrap_or_else(|e| panic!("{name}: {e}"));
-    (case, mesh)
-}
 
 fn summary(case: &Case, p: &OperatingPoint, t: &Totals) -> StabilitySummary {
     let dir = AxisOptions::default().dir();
@@ -53,34 +45,6 @@ fn summary(case: &Case, p: &OperatingPoint, t: &Totals) -> StabilitySummary {
 fn solved(case: &Case, mesh: &Mesh, p: &OperatingPoint, ir: usize) -> Solution {
     let body_ref = session_body_reference(&case.run, &case.avl.header, ir).unwrap();
     solve_with_body_setup(&case.avl, mesh, p, &vec![0.0; mesh.n_designs], body_ref).unwrap()
-}
-
-/// The state an ST (or FT) output was written at, from its header lines;
-/// `CDo` is not printed, so it comes from the run case.
-fn printed_point(case: &Case, st: &MrfFile, ir: usize, what: &str) -> OperatingPoint {
-    let s = |k: &str| st.scalar(k).unwrap_or_else(|| panic!("{what}: no {k}"));
-    let refs = references(&case.avl.header);
-    let dir = AxisOptions::default().dir();
-    assert!(
-        st.text.iter().any(|l| l.contains("Standard axis")),
-        "{what}: AVL's default axes"
-    );
-    OperatingPoint {
-        alpha: s("Alpha") * DTR,
-        beta: s("Beta") * DTR,
-        wrot: Vec3::new(
-            dir * s("pb/2V") * 2.0 / refs.bref,
-            s("qc/2V") * 2.0 / refs.cref,
-            dir * s("rb/2V") * 2.0 / refs.bref,
-        ),
-        delcon: st.controls.iter().map(|c| c.1).collect(),
-        mach: s("Mach"),
-        xyz_ref: [s("Xref"), s("Yref"), s("Zref")],
-        cdref: match &case.run {
-            RunFile::Read { tables, .. } => tables.parval[ir][Parameter::Cd0 as usize],
-            _ => case.avl.header.cdp_used(),
-        },
-    }
 }
 
 /// Compares with the two lines of the ST output; returns the errors
@@ -126,19 +90,6 @@ type Checked = Result<([f64; 2], [bool; 2]), String>;
 
 /// Limits: the neutral point in chords, the spiral parameter relative.
 const TOL: [f64; 2] = [1e-11, 1e-9];
-
-fn untrimmed_cases() -> Vec<(String, usize)> {
-    let list =
-        std::fs::read_to_string(workspace_root().join("tests/data/untrimmed-cases.txt")).unwrap();
-    list.lines()
-        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
-        .map(|l| {
-            let (head, _) = l.split_once(':').unwrap();
-            let (name, ir) = head.split_once(' ').unwrap();
-            (name.to_string(), ir.parse().unwrap())
-        })
-        .collect()
-}
 
 /// The task's check: every untrimmed case, from its files alone.
 #[test]

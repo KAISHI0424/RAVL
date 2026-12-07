@@ -11,7 +11,7 @@ mod common;
 
 use std::sync::{Mutex, OnceLock};
 
-use common::load_case;
+use common::{known_trim_message as known_message, load_case};
 use proptest::prelude::*;
 use ravl_aero::{AxisOptions, RunConstraints, Session, TRIM_ITERATIONS, case_constraints};
 use ravl_geom::mesh::Mesh;
@@ -44,28 +44,6 @@ fn sample(name: &str) -> &'static Sample {
             .collect()
     });
     &all.iter().find(|(n, _)| n == name).unwrap().1
-}
-
-/// Whether `message` is one `EXEC` can print (or RAVL's singular system).
-fn known_message(message: &str, n_variables: usize) -> bool {
-    const LIMITS: [&str; 5] = [
-        " Cannot trim.  Alpha too large.  a =",
-        " Cannot trim.  Beta too large.  b =",
-        " Cannot trim.  Roll rate too large.  pb/2V =",
-        " Cannot trim.  Pitch rate too large.  qc/2V =",
-        " Cannot trim.  Yaw rate too large.  rb/2V =",
-    ];
-    if let Some(head) = LIMITS.iter().find(|h| message.starts_with(*h)) {
-        // AVL's list-directed value follows.
-        return message[head.len()..].trim().parse::<f64>().is_ok();
-    }
-    if message == " Trim convergence failed" {
-        return true;
-    }
-    message
-        .strip_prefix(" matrix is singular: zero pivot in column ")
-        .and_then(|c| c.parse::<usize>().ok())
-        .is_some_and(|c| (1..=n_variables).contains(&c))
 }
 
 fn value() -> impl Strategy<Value = f64> {

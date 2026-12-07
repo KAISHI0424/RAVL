@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-check \- Load a configuration (.avl) as AVL does and report its problems
 .SH SYNOPSIS
-\fBravl check\fR [\fB\-\-json\fR] [\fB\-\-controls\fR] [\fB\-\-limits\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl check\fR [\fB\-\-json\fR] [\fB\-\-controls\fR] [\fB\-\-limits\fR] [\fB\-\-names\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Load a configuration (.avl) as AVL does and report its problems
 .SH OPTIONS
@@ -17,6 +17,9 @@ After the report, print AVL\*(Aqs variable/constraint table with the D1 ... Dn c
 .TP
 \fB\-\-limits\fR
 After the report, print the file\*(Aqs counts against AVL 3.52\*(Aqs array limits (with \-\-json: a "limits" list)
+.TP
+\fB\-\-names\fR
+Before the report, list the surfaces and bodies (and their YDUPLICATE images) as AVL\*(Aqs LOAD prints them ("Building surface: ..."); text output only
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

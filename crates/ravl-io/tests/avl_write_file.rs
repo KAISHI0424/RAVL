@@ -14,13 +14,15 @@ use ravl_io::avl::{
 mod avl_gen;
 use avl_gen::*;
 
-/// `f` without file positions and warnings: what a written file keeps.
+/// `f` without file positions, warnings and dropped bodies (AVL never
+/// built those, so the writer leaves them out): what a written file keeps.
 fn kept(f: &AvlFile) -> AvlFile {
     AvlFile {
         header: f.header.clone(),
         surfaces: f.surfaces.iter().map(placeless).collect(),
         bodies: f.bodies.iter().map(placeless_body).collect(),
         warnings: Vec::new(),
+        dropped_bodies: Vec::new(),
     }
 }
 

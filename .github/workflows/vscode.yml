@@ -4,10 +4,30 @@ name: VS Code extension
 # the ravl-lsp server bundled, as one .vsix per platform. Tests run inside a
 # real VS Code (downloaded by @vscode/test-electron) with the bundled server.
 
+# Runs only when the extension, its server or what they build from changes
+# (Kaishi, 2026-12-06): solver-only pull requests skip these four jobs.
 on:
   push:
     branches: [main]
+    paths:
+      - "editors/vscode/**"
+      - "crates/ravl-lsp/**"
+      - "crates/ravl-io/**"
+      - "crates/ravl-geom/**"
+      - "reference/avl-3.52/runs/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/vscode.yml"
   pull_request:
+    paths:
+      - "editors/vscode/**"
+      - "crates/ravl-lsp/**"
+      - "crates/ravl-io/**"
+      - "crates/ravl-geom/**"
+      - "reference/avl-3.52/runs/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/vscode.yml"
   workflow_dispatch:
 
 concurrency:

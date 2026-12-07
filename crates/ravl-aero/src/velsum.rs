@@ -78,6 +78,11 @@ pub struct Velocities {
     pub control: Vec<PointVelocities>,
     /// `WC_G`, `WV_G` per design variable.
     pub design: Vec<PointVelocities>,
+    /// `VC`, `VV`: the horseshoes' part alone (SFFORC's far-field forces
+    /// use `VV`).
+    pub horseshoes: PointVelocities,
+    /// `VC_U`, `VV_U`: the horseshoes' part per unit.
+    pub horseshoes_unit: [PointVelocities; UNITS],
 }
 
 /// `sum_j W(i, j) * g(j)` per field point `i`, component by component from
@@ -171,8 +176,9 @@ pub fn velsum(
         control: add(&v.control, &srd.control),
         bound: add(&v.bound, &srd.bound),
     };
+    let hv_unit: [PointVelocities; UNITS] = std::array::from_fn(|u| hv(&circ.gam_u[u]));
     let unit = std::array::from_fn(|u| {
-        let vu = hv(&circ.gam_u[u]);
+        let vu = &hv_unit[u];
         let pick = |all: &[Vec3]| -> Vec<Vec3> { (0..n).map(|i| all[i * UNITS + u]).collect() };
         PointVelocities {
             control: add(&vu.control, &pick(&b.at_control)),
@@ -185,5 +191,7 @@ pub fn velsum(
         unit,
         control: circ.gam_d.iter().map(|g| hv(g)).collect(),
         design: circ.gam_g.iter().map(|g| hv(g)).collect(),
+        horseshoes: v,
+        horseshoes_unit: hv_unit,
     }
 }

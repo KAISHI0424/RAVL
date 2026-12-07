@@ -219,3 +219,62 @@ fn force_rows_have_one_row_per_strip_and_surface() {
     // vanilla 41, plane 56, bd 83, b737 137, testdes 16, supra 88 strips.
     assert_eq!(strips, 41 + 56 + 83 + 137 + 16 + 88);
 }
+
+/// The samples with no image plane and no reference drag.
+const EXACT_TOTALS: [&str; 3] = ["vanilla", "plane", "b737"];
+
+/// T324: BDFORC's and AERO's rows. One FBODY row per body and a DCPB row
+/// for the first node of every body segment; the totals have one row per
+/// unit, control and design variable; BTOTU only with bodies. Without
+/// bodies, image planes or a reference drag, AERO's totals are the
+/// surfaces' sums in surface order, bit for bit (the samples with bodies
+/// all have an image plane or a reference drag).
+#[test]
+fn body_and_total_rows() {
+    let mut exact = 0;
+    for case in SOLVER_CASES {
+        let d = reference_solver(case).unwrap();
+        let (file, m) = file_and_mesh(case);
+        assert_eq!(d.body_forces.len(), m.bodies.len(), "{case}");
+        let segments: usize = m.bodies.iter().map(|b| b.n_nodes - 1).sum();
+        assert_eq!(d.body_dcp.len(), segments, "{case}");
+        for (b, body) in m.bodies.iter().enumerate() {
+            let rows: Vec<_> = d.body_dcp.iter().filter(|r| r.0 == b + 1).collect();
+            let want: Vec<_> = (0..body.n_nodes - 1)
+                .map(|i| body.first_node + i + 1)
+                .collect();
+            assert_eq!(rows.iter().map(|r| r.1).collect::<Vec<_>>(), want, "{case}");
+        }
+        let t = d.total.unwrap();
+        assert_eq!(
+            (d.total_u.len(), d.total_d.len(), d.total_g.len()),
+            (6, d.ncontrol, d.ndesign),
+            "{case}"
+        );
+        let b6 = if m.bodies.is_empty() { 0 } else { 6 };
+        assert_eq!(d.body_total_u.len(), b6, "{case}");
+        assert_eq!(t.cdv, 0.0, "{case}: no viscous drag");
+        let plain = file.header.iysym == 0 && file.header.cdp_used() == 0.0;
+        if !plain {
+            continue;
+        }
+        let rows = d.surface_forces.iter().chain(&d.body_forces);
+        let mut sum = [0.0f64; 9];
+        for r in rows {
+            let v = [
+                r.cf[0], r.cf[1], r.cf[2], r.cm[0], r.cm[1], r.cm[2], r.cl, r.cd, r.cy,
+            ];
+            for (a, b) in sum.iter_mut().zip(v) {
+                *a += b;
+            }
+        }
+        let f = t.force;
+        let got = [
+            f.cf[0], f.cf[1], f.cf[2], f.cm[0], f.cm[1], f.cm[2], f.cl, f.cd, f.cy,
+        ];
+        assert_eq!(got.map(f64::to_bits), sum.map(f64::to_bits), "{case}");
+        assert!(EXACT_TOTALS.contains(&case), "{case}");
+        exact += 1;
+    }
+    assert_eq!(exact, EXACT_TOTALS.len());
+}

@@ -1,36 +1,60 @@
 //! RAVL aerodynamics: vortex-lattice influence, solution and forces.
 
 pub mod aic;
+pub mod bdforc;
 pub mod body;
 pub mod body_setup;
 pub mod cdcl;
+pub mod dermats;
 pub mod freestream;
 pub mod gamsum;
 pub mod gdcalc;
+pub mod hinge;
 pub mod influence;
 pub mod lattice;
 pub mod linsolve;
 pub mod mach;
+pub mod sfforc;
+pub mod totals;
+pub mod tpforc;
 pub mod unit;
 pub mod velsum;
 pub mod vortex;
 
 pub use aic::{Aic, core_size, image_planes, normalwash_aic, normalwash_aic_serial};
+pub use bdforc::{BodyForce, bodies_total_u, body_force, body_forces};
 pub use body::{
     BodyLine, SegmentStrength, SourceDoubletVelocity, UNIT_COMPONENTS, srdset, srdset_after,
     srdset_layout, srdvelc, vsrd, vsrd_par,
 };
 pub use body_setup::{BodyVelocities, body_lines, body_velocities, source_core};
 pub use cdcl::{PolarOrderError, cdcl};
+pub use dermats::{
+    ForceDerivatives, MomentDerivatives, StabilityDeriv, StabilityRates, VariableDerivative,
+    force_derivatives, moment_derivatives, stability_rates, variable_derivatives,
+};
 pub use freestream::{Freestream, vinfab};
 pub use gamsum::{Circulation, Flow, body_strengths, gamsum};
 pub use gdcalc::{
     control_state_rhs, control_state_solutions, design_state_rhs, design_state_solutions,
 };
+pub use hinge::{HingeMoment, hinge_moments};
 pub use influence::{CoreSize, FieldPoint, Horseshoe, ImagePlanes, vvor, vvor_par};
 pub use lattice::{bound_points, control_points, horseshoes};
 pub use linsolve::{CONDITION_WARNING, ConditionWarning, Lu, LuError};
 pub use mach::{MachError, prandtl_glauert};
+pub use sfforc::{
+    Derivs, Loads, LoadsDeriv, References, StabilityForce, StripDeriv, StripForce, StripLocal,
+    StripViscous, SurfaceLocal, VortexForce, VortexState, add_viscous, derivs_totals,
+    stability_force, strip_derivs, strip_force, strip_forces, strip_local, strip_viscous,
+    strips_derivs, strips_local, strips_viscous, surface_derivs, surface_loads, surface_local,
+    surface_totals, surfaces_derivs, surfaces_loads, surfaces_local, vortex_force, vortex_forces,
+};
+pub use totals::{Totals, aero_totals, surface_viscous_drag};
+pub use tpforc::{
+    FarField, FarFieldValues, PgMatrix, StripCirculation, TraceStrip, TraceVelocity, far_field,
+    pg_matrix, strip_circulations, trace_velocities, trefftz_trace,
+};
 pub use unit::{
     UNITS, control_unit_rhs, control_unit_solutions, design_unit_rhs, design_unit_solutions,
     unit_rhs, unit_solutions,

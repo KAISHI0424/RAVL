@@ -1,14 +1,15 @@
 # STL export (`ravl stl`)
 
 `ravl stl` writes the surfaces and bodies of a configuration (`.avl`) as
-closed solids in one STL file, for CFD meshers such as OpenFOAM's
-`snappyHexMesh`. Unlike AVL's own geometry, the solids keep the airfoils'
+closed solids in one STL file (or OBJ or VTK with `--format`), for CFD
+meshers such as OpenFOAM's `snappyHexMesh` and viewers such as ParaView. Unlike AVL's own geometry, the solids keep the airfoils'
 real thickness.
 
 ```sh
 ravl stl vanilla.avl                 # writes vanilla.stl beside the file
 ravl stl b737.avl -o b737.stl --scale m --info
 ravl stl bd.avl -o bd.stl --ascii --chord-points 41 --body-points 32 --sharp-te 0.01
+ravl stl supra.avl --format vtk      # writes supra.vtk for ParaView
 ```
 
 The file is loaded exactly as `ravl check` loads it, and its warnings are
@@ -63,8 +64,9 @@ per solid.
 
 | Option | Default | What it does |
 |--------|---------|--------------|
-| `-o`, `--output OUT.stl` | the `.avl` file with the extension `.stl` | The file to write |
-| `--ascii` | binary | ASCII STL: a `solid NAME` block per solid, numbers that read back exactly |
+| `-o`, `--output OUT` | the `.avl` file with the format's extension (`.stl`, `.obj`, `.vtk`) | The file to write |
+| `--format stl`, `obj` or `vtk` | `stl` | STL; Wavefront OBJ (corners shared across the file, a group `g NAME` per solid); or VTK legacy PolyData for ParaView (shared points, the solid's number as the cell value `solid_id`, the names in the title line). OBJ and VTK keep every coordinate in full double precision |
+| `--ascii` | binary | ASCII STL: a `solid NAME` block per solid, numbers that read back exactly (STL only) |
 | `--chord-points N` | each airfoil's own points | Resample every wing section to N points on each of the upper and lower surfaces (cosine spacing, dense at both edges); N is at least 2 |
 | `--sharp-te FRACTION` | keep every edge | Close each blunt trailing edge whose gap is at most FRACTION of the chord: both edge points move to their midpoint, so the edge strip of sliver triangles goes away. FRACTION is a number from 0 up |
 | `--body-points N` | 24 | Points around each body ring; N is at least 3 |
@@ -83,7 +85,8 @@ written gives exit code 1, and no file is written.
 - `ravl stl: warning: N triangles of NAME collapse in the STL's f32
   coordinates` means some triangles have two corners that round to the same
   single-precision point; binary STL stores single precision, so use
-  `--ascii` or fewer points there.
+  `--ascii`, `--format obj` or `--format vtk`, or fewer points there. OBJ
+  and VTK output gives no such note.
 - Every solid RAVL writes is closed and outward facing: RAVL's tests read
   each sample's STL back and check that every edge is shared by exactly two
   triangles and that the enclosed volume is positive.

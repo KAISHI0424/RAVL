@@ -2,15 +2,30 @@
 .el .ds Aq '
 .TH ravl-stl 1  "ravl-stl 0.0.1" 
 .SH NAME
-ravl\-stl \- Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL file, a named solid each
+ravl\-stl \- Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each
 .SH SYNOPSIS
-\fBravl stl\fR [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-ascii\fR] [\fB\-\-chord\-points\fR] [\fB\-\-sharp\-te\fR] [\fB\-\-body\-points\fR] [\fB\-\-scale\fR] [\fB\-\-info\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl stl\fR [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-format\fR] [\fB\-\-ascii\fR] [\fB\-\-chord\-points\fR] [\fB\-\-sharp\-te\fR] [\fB\-\-body\-points\fR] [\fB\-\-scale\fR] [\fB\-\-info\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
-Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL file, a named solid each
+Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each
 .SH OPTIONS
 .TP
-\fB\-o\fR, \fB\-\-output\fR \fI<OUT.stl>\fR
-The STL file to write [default: FILE with the extension .stl]
+\fB\-o\fR, \fB\-\-output\fR \fI<OUT>\fR
+The file to write [default: FILE with the format\*(Aqs extension]
+.TP
+\fB\-\-format\fR \fI<FORMAT>\fR [default: stl]
+The file format: stl, obj (Wavefront OBJ, a group per solid) or vtk (VTK legacy PolyData for ParaView, a solid_id per cell)
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+stl
+.IP \(bu 2
+obj
+.IP \(bu 2
+vtk
+.RE
 .TP
 \fB\-\-ascii\fR
 Write ASCII STL (a `solid NAME` block per solid, numbers that read back exactly) instead of binary

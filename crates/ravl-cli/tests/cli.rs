@@ -66,7 +66,7 @@ fn help_lists_every_subcommand() {
                 "  fmt    Print a configuration (.avl) rewritten in RAVL's layout (every value AVL reads is kept; comments and spacing are not)",
             ))
             .stdout(predicate::str::contains(
-                "  stl    Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL file, a named solid each",
+                "  stl    Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each",
             ))
             .stdout(predicate::str::contains("  help   "));
     }

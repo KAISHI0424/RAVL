@@ -350,7 +350,7 @@ fn help_text() {
     assert_eq!(r.status.code(), Some(0));
     assert_eq!(
         text(&r.stdout),
-        "Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL file, a named solid each\n\
+        "Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each\n\
          \n\
          Usage: ravl stl [OPTIONS] <FILE>\n\
          \n\
@@ -358,7 +358,8 @@ fn help_text() {
          \x20 <FILE>  The .avl file\n\
          \n\
          Options:\n\
-         \x20 -o, --output <OUT.stl>     The STL file to write [default: FILE with the extension .stl]\n\
+         \x20 -o, --output <OUT>         The file to write [default: FILE with the format's extension]\n\
+         \x20     --format <FORMAT>      The file format: stl, obj (Wavefront OBJ, a group per solid) or vtk (VTK legacy PolyData for ParaView, a solid_id per cell) [default: stl] [possible values: stl, obj, vtk]\n\
          \x20     --ascii                Write ASCII STL (a `solid NAME` block per solid, numbers that read back exactly) instead of binary\n\
          \x20     --chord-points <N>     Resample every wing section to N points along the chord, on each of the upper and lower surfaces (cosine spacing, dense at the edges) [default: each airfoil's own points]\n\
          \x20     --sharp-te <FRACTION>  Close every blunt trailing edge whose gap is at most FRACTION of the chord (both edge points move to their midpoint), so the thin edge strip of sliver triangles goes away [default: keep every edge as the airfoil gives it]\n\

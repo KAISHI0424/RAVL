@@ -32,6 +32,7 @@ fn run(cli: Cli) -> ExitCode {
         Command::Stl {
             file,
             output,
+            format,
             ascii,
             chord_points,
             sharp_te,
@@ -42,6 +43,7 @@ fn run(cli: Cli) -> ExitCode {
             &file,
             output.as_deref(),
             &stl::Options {
+                format,
                 ascii,
                 chord_points,
                 sharp_te,

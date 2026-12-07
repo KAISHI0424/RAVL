@@ -1,5 +1,6 @@
 //! `ravl stl <file.avl> -o out.stl`: the case's surfaces (lofted with their
-//! airfoil thickness) and bodies as one STL file (task T633; options T634).
+//! airfoil thickness) and bodies as one STL file (task T633; options T634),
+//! or as OBJ or VTK (`--format`, task T669).
 //!
 //! The file is loaded as `ravl check` loads it. Every surface and body
 //! becomes a closed solid (`ravl_geom::solids::case_solids`), with its
@@ -13,7 +14,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use ravl_cli::cli::Scale;
+use ravl_cli::cli::{Format, Scale};
 use ravl_geom::loft::MeshOptions;
 use ravl_geom::solids::{CaseSolids, SolidKind, case_solids, mass_file_metres};
 
@@ -25,6 +26,8 @@ pub const BODY_POINTS: usize = 24;
 /// How `ravl stl` builds and writes the solids (task T634).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Options {
+    /// The file format (task T669).
+    pub format: Format,
     /// ASCII STL instead of binary.
     pub ascii: bool,
     /// Resample every wing section to this many chordwise points
@@ -45,6 +48,7 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Options {
+            format: Format::Stl,
             ascii: false,
             chord_points: None,
             sharp_te: None,
@@ -55,10 +59,13 @@ impl Default for Options {
     }
 }
 
-/// The output path: `output` if given, else `<file>` with `.stl` for its
+/// The output path: `output` if given, else `<file>` with the format's
 /// extension.
-pub fn output_path(file: &Path, output: Option<&Path>) -> PathBuf {
-    output.map_or_else(|| file.with_extension("stl"), Path::to_path_buf)
+pub fn output_path(file: &Path, output: Option<&Path>, format: Format) -> PathBuf {
+    output.map_or_else(
+        || file.with_extension(format.extension()),
+        Path::to_path_buf,
+    )
 }
 
 /// "surface" or "body" for a skipped item.
@@ -134,9 +141,9 @@ pub fn apply_scale(
 }
 
 /// The notes `ravl stl` prints before writing: one per skipped surface or
-/// body, then one per solid with triangles that collapse in the STL's
-/// `f32` coordinates.
-pub fn notes(c: &CaseSolids) -> String {
+/// body, then, for STL output (`stl`), one per solid with triangles that
+/// collapse in the STL's `f32` coordinates. OBJ and VTK keep every `f64`.
+pub fn notes(c: &CaseSolids, stl: bool) -> String {
     let mut text = String::new();
     for s in &c.skipped {
         text.push_str(&format!(
@@ -145,6 +152,9 @@ pub fn notes(c: &CaseSolids) -> String {
             s.name,
             s.reason
         ));
+    }
+    if !stl {
+        return text;
     }
     let collapsed = c.f32_collapsed();
     for (i, s) in c.solids.iter().enumerate() {
@@ -200,6 +210,14 @@ pub fn summary(out_name: &str, c: &CaseSolids) -> String {
 /// ASCII with `options.ascii`) in `output` (default `<file>.stl`). Exit code 1, with no file written, when the file can't
 /// be read or is refused, or when nothing in it can be meshed.
 pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
+    if options.ascii && options.format != Format::Stl {
+        eprintln!(
+            "error: --ascii is for STL output only, not --format {}\n\n\
+             For more information, try '--help'.",
+            options.format.extension()
+        );
+        return ExitCode::from(2);
+    }
     let name = path.display().to_string();
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
@@ -239,24 +257,26 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    eprint!("{}", notes(&c));
+    let label = options.format.label();
+    eprint!("{}", notes(&c, options.format == Format::Stl));
     if c.solids.is_empty() {
-        eprintln!("ravl stl: nothing in {name} can be meshed; no STL written");
+        eprintln!("ravl stl: nothing in {name} can be meshed; no {label} written");
         return ExitCode::FAILURE;
     }
-    let stl = if options.ascii {
-        c.ascii_stl().map(String::into_bytes)
-    } else {
-        c.binary_stl()
+    let bytes = match options.format {
+        Format::Stl if options.ascii => c.ascii_stl().map(String::into_bytes),
+        Format::Stl => c.binary_stl(),
+        Format::Obj => c.obj().map(String::into_bytes),
+        Format::Vtk => c.vtk().map(String::into_bytes),
     };
-    let stl = match stl {
+    let stl = match bytes {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("ravl stl: can't write the STL of {name}: {e}");
+            eprintln!("ravl stl: can't write the {label} of {name}: {e}");
             return ExitCode::FAILURE;
         }
     };
-    let out = output_path(path, output);
+    let out = output_path(path, output, options.format);
     let out_name = out.display().to_string();
     if let Err(e) = std::fs::write(&out, &stl) {
         eprintln!("ravl stl: can't write {out_name}: {e}");

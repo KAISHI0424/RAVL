@@ -46,6 +46,7 @@ fn the_command_line_is_the_programs() {
                 "stl".to_string(),
                 vec![
                     "output".into(),
+                    "format".into(),
                     "ascii".into(),
                     "chord-points".into(),
                     "sharp-te".into(),

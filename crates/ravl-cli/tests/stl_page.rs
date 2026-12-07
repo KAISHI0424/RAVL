@@ -74,6 +74,7 @@ fn options_match_the_help() {
             "--ascii",
             "--body-points",
             "--chord-points",
+            "--format",
             "--info",
             "--output",
             "--scale",
@@ -91,8 +92,10 @@ fn options_match_the_help() {
     }
     assert_eq!(rows.len(), in_help.len());
     // The short option and the body points' default agree with the help.
-    assert!(help.contains("-o, --output <OUT.stl>"));
-    assert!(page.contains("| `-o`, `--output OUT.stl` |"));
+    assert!(help.contains("-o, --output <OUT>"));
+    assert!(page.contains("| `-o`, `--output OUT` |"));
+    assert!(help.contains("[default: stl] [possible values: stl, obj, vtk]"));
+    assert!(page.contains("| `--format stl`, `obj` or `vtk` | `stl` |"));
     assert!(help.contains("Points around each body ring [default: 24]"));
     assert!(page.contains("| `--body-points N` | 24 |"));
     assert!(help.contains("--chord-points <N>"));
@@ -147,7 +150,7 @@ fn examples_run() {
         .map(|l| l.split('#').next().unwrap().trim())
         .filter(|l| !l.is_empty())
         .collect();
-    assert_eq!(commands.len(), 3);
+    assert_eq!(commands.len(), 4);
     let dir = std::env::temp_dir().join(format!("ravl-stlpage-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     copy_dir(&runs_dir(), &dir);
@@ -156,7 +159,13 @@ fn examples_run() {
         assert_eq!(&words[..2], ["ravl", "stl"], "{c}");
         let out_file = match words.iter().position(|w| *w == "-o") {
             Some(i) => words[i + 1].to_string(),
-            None => words[2].replace(".avl", ".stl"),
+            None => {
+                let ext = words
+                    .iter()
+                    .position(|w| *w == "--format")
+                    .map_or("stl", |i| words[i + 1]);
+                words[2].replace(".avl", &format!(".{ext}"))
+            }
         };
         let _ = std::fs::remove_file(dir.join(&out_file));
         let out = Command::cargo_bin("ravl")

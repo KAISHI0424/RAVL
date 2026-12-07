@@ -100,13 +100,17 @@ pub enum Command {
         write: bool,
     },
     /// Write the surfaces (with airfoil thickness) and bodies of a
-    /// configuration (.avl) as one STL file, a named solid each
+    /// configuration (.avl) as one STL, OBJ or VTK file, a named solid each
     Stl {
         /// The .avl file
         file: PathBuf,
-        /// The STL file to write [default: FILE with the extension .stl]
-        #[arg(short, long, value_name = "OUT.stl")]
+        /// The file to write [default: FILE with the format's extension]
+        #[arg(short, long, value_name = "OUT")]
         output: Option<PathBuf>,
+        /// The file format: stl, obj (Wavefront OBJ, a group per solid) or
+        /// vtk (VTK legacy PolyData for ParaView, a solid_id per cell)
+        #[arg(long, value_enum, default_value_t = Format::Stl)]
+        format: Format,
         /// Write ASCII STL (a `solid NAME` block per solid, numbers that
         /// read back exactly) instead of binary
         #[arg(long)]
@@ -135,6 +139,40 @@ pub enum Command {
         #[arg(long)]
         info: bool,
     },
+}
+
+/// `ravl stl --format` (task T669).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Format {
+    // Plain comments, not doc comments: clap would show a help line per
+    // value and switch `--help` to its long layout.
+    // STL: binary, or ASCII with `--ascii`.
+    Stl,
+    // Wavefront OBJ: shared corners, a group per solid.
+    Obj,
+    // VTK legacy PolyData: shared points, a `solid_id` per cell.
+    Vtk,
+}
+
+impl Format {
+    /// The file extension, which is also the format's name on the command
+    /// line.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Format::Stl => "stl",
+            Format::Obj => "obj",
+            Format::Vtk => "vtk",
+        }
+    }
+
+    /// The format's name in messages: STL, OBJ or VTK.
+    pub fn label(self) -> &'static str {
+        match self {
+            Format::Stl => "STL",
+            Format::Obj => "OBJ",
+            Format::Vtk => "VTK",
+        }
+    }
 }
 
 /// `ravl stl --scale`: a factor, or metres from the `.mass` file's `Lunit`

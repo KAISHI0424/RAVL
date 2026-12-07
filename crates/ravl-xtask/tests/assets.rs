@@ -49,7 +49,8 @@ fn the_command_line_is_the_programs() {
                     "ascii".into(),
                     "chord-points".into(),
                     "body-points".into(),
-                    "scale".into()
+                    "scale".into(),
+                    "info".into()
                 ]
             ),
         ]

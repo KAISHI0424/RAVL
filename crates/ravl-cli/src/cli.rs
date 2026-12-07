@@ -124,6 +124,10 @@ pub enum Command {
         /// .mass; units m, cm, mm, ft, in)
         #[arg(long, value_name = "K|m", value_parser = scale)]
         scale: Option<Scale>,
+        /// Also print each solid's triangle count, area, enclosed volume
+        /// and bounding box (after any scaling) on stderr
+        #[arg(long)]
+        info: bool,
     },
 }
 

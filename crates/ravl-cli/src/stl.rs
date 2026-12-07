@@ -35,6 +35,8 @@ pub struct Options {
     pub body_points: usize,
     /// Scale every coordinate (task T636).
     pub scale: Option<Scale>,
+    /// Print [`info_lines`] after the summary (task T637).
+    pub info: bool,
 }
 
 impl Default for Options {
@@ -44,6 +46,7 @@ impl Default for Options {
             chord_points: None,
             body_points: BODY_POINTS,
             scale: None,
+            info: false,
         }
     }
 }
@@ -151,6 +154,30 @@ pub fn notes(c: &CaseSolids) -> String {
     text
 }
 
+/// The lines `ravl stl --info` prints after the summary (task T637): per
+/// solid, by its name in the STL, its [`ravl_geom::solids::SolidInfo`]:
+/// triangle count, area, enclosed volume and the x, y and z ranges of its
+/// corners. Numbers print in Rust's shortest form that reads back exactly.
+pub fn info_lines(c: &CaseSolids) -> String {
+    let names = c.stl_solids();
+    let mut text = String::new();
+    for (s, stl) in c.solids.iter().zip(&names) {
+        let i = s.info();
+        let plural = if i.triangles == 1 { "" } else { "s" };
+        text.push_str(&format!(
+            "ravl stl: {}: {} triangle{plural}, area {}, volume {}",
+            stl.name, i.triangles, i.area, i.volume
+        ));
+        if let Some([lo, hi]) = i.bounds {
+            for (k, axis) in ["x", "y", "z"].iter().enumerate() {
+                text.push_str(&format!(", {axis} {} to {}", lo[k], hi[k]));
+            }
+        }
+        text.push('\n');
+    }
+    text
+}
+
 /// The line `ravl stl` prints after writing `out_name`.
 pub fn summary(out_name: &str, c: &CaseSolids) -> String {
     let triangles: usize = c.solids.iter().map(|s| s.triangles.len()).sum();
@@ -231,5 +258,8 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
         return ExitCode::FAILURE;
     }
     eprint!("{}", summary(&out_name, &c));
+    if options.info {
+        eprint!("{}", info_lines(&c));
+    }
     ExitCode::SUCCESS
 }

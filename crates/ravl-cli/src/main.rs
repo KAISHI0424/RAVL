@@ -36,6 +36,7 @@ fn run(cli: Cli) -> ExitCode {
             chord_points,
             body_points,
             scale,
+            info,
         } => stl::run(
             &file,
             output.as_deref(),
@@ -44,6 +45,7 @@ fn run(cli: Cli) -> ExitCode {
                 chord_points,
                 body_points,
                 scale,
+                info,
             },
         ),
     }

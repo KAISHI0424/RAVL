@@ -1,0 +1,263 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/mass.schema.json",
+  "title": "ravl mass --json",
+  "description": "The mass summary of a .mass file (status \"loaded\", exit code 0), or why it could not be made (status \"error\", exit code 1). Numbers that are not finite are null. See docs/cli-json.md.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/loaded"
+    },
+    {
+      "$ref": "#/$defs/error"
+    }
+  ],
+  "$defs": {
+    "warning": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "line",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "quantity": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "name_bytes": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          }
+        },
+        "value": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "name_bytes",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "vec3": {
+      "type": "array",
+      "items": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "loaded": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "status": {
+          "const": "loaded"
+        },
+        "avl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "latin1": {
+          "type": "boolean"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/warning"
+          }
+        },
+        "mass": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cg": {
+          "$ref": "#/$defs/vec3"
+        },
+        "inertia": {
+          "type": "object",
+          "properties": {
+            "ixx": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "iyy": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "izz": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "ixy": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "ixz": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "iyz": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "ixx",
+            "iyy",
+            "izz",
+            "ixy",
+            "ixz",
+            "iyz"
+          ],
+          "additionalProperties": false
+        },
+        "reference_point": {
+          "$ref": "#/$defs/vec3"
+        },
+        "units": {
+          "type": "object",
+          "properties": {
+            "density": {
+              "$ref": "#/$defs/quantity"
+            },
+            "gravity": {
+              "$ref": "#/$defs/quantity"
+            },
+            "length": {
+              "$ref": "#/$defs/quantity"
+            },
+            "mass": {
+              "$ref": "#/$defs/quantity"
+            },
+            "time": {
+              "$ref": "#/$defs/quantity"
+            }
+          },
+          "required": [
+            "density",
+            "gravity",
+            "length",
+            "mass",
+            "time"
+          ],
+          "additionalProperties": false
+        },
+        "derived_units": {
+          "type": "object",
+          "properties": {
+            "acceleration": {
+              "$ref": "#/$defs/quantity"
+            },
+            "area": {
+              "$ref": "#/$defs/quantity"
+            },
+            "density": {
+              "$ref": "#/$defs/quantity"
+            },
+            "force": {
+              "$ref": "#/$defs/quantity"
+            },
+            "inertia": {
+              "$ref": "#/$defs/quantity"
+            },
+            "velocity": {
+              "$ref": "#/$defs/quantity"
+            }
+          },
+          "required": [
+            "acceleration",
+            "area",
+            "density",
+            "force",
+            "inertia",
+            "velocity"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "file",
+        "status",
+        "avl",
+        "latin1",
+        "warnings",
+        "mass",
+        "cg",
+        "inertia",
+        "reference_point",
+        "units",
+        "derived_units"
+      ],
+      "additionalProperties": false
+    },
+    "error": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "status": {
+          "const": "error"
+        },
+        "error": {
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "message"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "file",
+        "status",
+        "error"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

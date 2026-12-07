@@ -391,3 +391,140 @@ pub fn case_solids(
     }
     Ok(out)
 }
+
+/// Why a case's solids could not be scaled (task T647).
+#[derive(Debug, Clone, PartialEq)]
+pub enum ScaleError {
+    /// The factor is zero, negative, infinite or NaN.
+    BadFactor(f64),
+    /// The `.mass` file could not be read: its path and the system's message.
+    MassUnreadable {
+        /// The path as given.
+        path: String,
+        /// The system's message.
+        message: String,
+    },
+    /// The `.mass` file has no `Lunit` line, or its `Lunit` line names no unit.
+    NoUnit {
+        /// The path as given.
+        path: String,
+    },
+    /// The `Lunit` unit is not one of m, cm, mm, ft, in.
+    UnknownUnit {
+        /// The path as given.
+        path: String,
+        /// The unit as written.
+        unit: String,
+    },
+}
+
+impl std::fmt::Display for ScaleError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::BadFactor(k) => {
+                write!(f, "the scale factor must be a positive number, not {k}")
+            }
+            Self::MassUnreadable { path, message } => {
+                write!(f, "cannot read the mass file {path}: {message}")
+            }
+            Self::NoUnit { path } => write!(
+                f,
+                "{path}: Lunit names no length unit (write it like `Lunit = 0.0254 m`)"
+            ),
+            Self::UnknownUnit { path, unit } => write!(
+                f,
+                "{path}: unknown Lunit unit \"{unit}\" (known units: m, cm, mm, ft, in)"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ScaleError {}
+
+/// Metres in one `unit`: m, cm, mm, ft (0.3048 m) or in (0.0254 m), as
+/// written (case matters: `M` is not metres). `None` for any other name.
+pub fn metres_per_unit(unit: &str) -> Option<f64> {
+    match unit {
+        "m" => Some(1.0),
+        "cm" => Some(0.01),
+        "mm" => Some(0.001),
+        "ft" => Some(0.3048),
+        "in" => Some(0.0254),
+        _ => None,
+    }
+}
+
+/// Metres in one `.avl` length unit, from a `.mass` file's `Lunit`
+/// (`Lunit = 0.0254 m` gives 0.0254; `Lunit = 2 ft` gives 2 x 0.3048).
+/// `path` only names the file in the errors.
+///
+/// # Errors
+/// [`ScaleError::NoUnit`] when the file sets no `Lunit` unit,
+/// [`ScaleError::UnknownUnit`] for a unit [`metres_per_unit`] doesn't know,
+/// and [`ScaleError::BadFactor`] when the result is not a positive number.
+pub fn lunit_metres(mass: &ravl_io::mass::MassFile, path: &str) -> Result<f64, ScaleError> {
+    let unit = mass.length_unit.unit.as_str();
+    // Without a Lunit line the unit is the placeholder "Lunit".
+    if unit.is_empty() || unit == "Lunit" {
+        return Err(ScaleError::NoUnit {
+            path: path.to_string(),
+        });
+    }
+    let per = metres_per_unit(unit).ok_or_else(|| ScaleError::UnknownUnit {
+        path: path.to_string(),
+        unit: unit.to_string(),
+    })?;
+    check_factor(mass.length_unit.value * per)
+}
+
+/// [`lunit_metres`] of the `.mass` file at `path`.
+///
+/// # Errors
+/// [`ScaleError::MassUnreadable`] when the file can't be read, else as
+/// [`lunit_metres`].
+pub fn mass_file_metres(path: &Path) -> Result<f64, ScaleError> {
+    let shown = path.display().to_string();
+    let mass = ravl_io::mass::read_mass_file(path).map_err(|e| ScaleError::MassUnreadable {
+        path: shown.clone(),
+        message: e.to_string(),
+    })?;
+    lunit_metres(&mass, &shown)
+}
+
+fn check_factor(k: f64) -> Result<f64, ScaleError> {
+    if k.is_finite() && k > 0.0 {
+        Ok(k)
+    } else {
+        Err(ScaleError::BadFactor(k))
+    }
+}
+
+impl CaseSolids {
+    /// Every solid with each coordinate multiplied by `k` (the skipped list
+    /// unchanged). Names, order and triangle winding are kept.
+    ///
+    /// # Errors
+    /// [`ScaleError::BadFactor`] unless `k` is a positive finite number.
+    pub fn scaled(&self, k: f64) -> Result<CaseSolids, ScaleError> {
+        let k = check_factor(k)?;
+        let solids = self
+            .solids
+            .iter()
+            .map(|s| NamedSolid {
+                name: s.name.clone(),
+                kind: s.kind,
+                triangles: s
+                    .triangles
+                    .iter()
+                    .map(|t| Triangle {
+                        vertices: t.vertices.map(|p| p.map(|x| x * k)),
+                    })
+                    .collect(),
+            })
+            .collect();
+        Ok(CaseSolids {
+            solids,
+            skipped: self.skipped.clone(),
+        })
+    }
+}

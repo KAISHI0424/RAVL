@@ -269,6 +269,59 @@ impl CaseSolids {
     }
 }
 
+impl CaseSolids {
+    /// The solids with every surface (and its `YDUPLICATE` image) meshed
+    /// again with blunt trailing edges of at most `fraction` chords closed
+    /// ([`crate::loft::wing_mesh_sharp_te`], task T666). Bodies, skips and
+    /// the order stay as they are, and so do plates
+    /// ([`CaseSolids::with_plates`]).
+    ///
+    /// # Errors
+    /// [`crate::loft::WingMeshError::SharpTe`] for a bad fraction; a surface
+    /// that meshed before always meshes again (the closed edge is checked).
+    pub fn with_sharp_trailing_edges(
+        &self,
+        file: &AvlFile,
+        dir: &Path,
+        fraction: f64,
+    ) -> Result<CaseSolids, crate::loft::WingMeshError> {
+        let mut out = self.clone();
+        let mut meshes = std::collections::HashMap::new();
+        for s in &mut out.solids {
+            let (index, image) = match s.kind {
+                SolidKind::Surface { index } => (index, false),
+                SolidKind::SurfaceImage { index } => (index, true),
+                _ => continue,
+            };
+            let surface = &file.surfaces[index];
+            let m = match meshes.get(&index) {
+                Some(m) => m,
+                None => {
+                    let m = match crate::loft::wing_mesh_sharp_te(surface, dir, None, fraction) {
+                        Ok(m) => Some(m),
+                        // A plate ([`CaseSolids::with_plates`]) has no
+                        // trailing edge to close: it stays.
+                        Err(crate::loft::WingMeshError::Outline {
+                            error: crate::outline::OutlineError::NoThickness,
+                            ..
+                        }) => None,
+                        Err(e) => return Err(e),
+                    };
+                    meshes.entry(index).or_insert(m)
+                }
+            };
+            let Some(m) = m else {
+                continue;
+            };
+            s.triangles = match (image, surface.y_duplicate) {
+                (true, Some(yd)) => m.mirrored_y(yd).stl_triangles(),
+                _ => m.stl_triangles(),
+            };
+        }
+        Ok(out)
+    }
+}
+
 /// A surface solid and its image that touch on the `YDUPLICATE` plane
 /// (task T644): the surface's root section lies on y = Ydup, so its tip cap
 /// there and the image's coincide.

@@ -325,6 +325,9 @@ pub enum WingMeshError {
     Loft(LoftError),
     /// [`wing_mesh_with`] was asked for fewer than 2 chordwise points.
     ChordPoints(usize),
+    /// [`wing_mesh_sharp_te`] was given a fraction that is not a finite
+    /// number from 0 up.
+    SharpTe(f64),
 }
 
 impl std::fmt::Display for WingMeshError {
@@ -343,6 +346,10 @@ impl std::fmt::Display for WingMeshError {
             WingMeshError::ChordPoints(n) => {
                 write!(f, "{n} chordwise points: a wing mesh needs at least 2")
             }
+            WingMeshError::SharpTe(x) => write!(
+                f,
+                "sharp trailing edge fraction {x} must be a finite number from 0 up"
+            ),
         }
     }
 }
@@ -385,10 +392,68 @@ pub fn wing_mesh_with(
     wing_mesh_stations(surface, dir, Some(chord_points))
 }
 
+/// `shape` with a blunt trailing edge closed (task T666): when the gap
+/// between its last upper and last lower outline points is at most
+/// `fraction` of the chord (the outline's chord fractions), both become
+/// their midpoint, so [`loft_rings`] makes a sharp edge there. A wider gap,
+/// or an already sharp edge, is left as it is (the same shape, bit for bit).
+pub fn sharpen_trailing_edge(shape: &SectionShape, fraction: f64) -> SectionShape {
+    let mut out = shape.clone();
+    let n = shape.stations();
+    if n == 0 {
+        return out;
+    }
+    let (xu, zu) = (shape.x_upper[n - 1], shape.z_upper[n - 1]);
+    let (xl, zl) = (shape.x_lower[n - 1], shape.z_lower[n - 1]);
+    let gap = (xu - xl).hypot(zu - zl);
+    if gap > 0.0 && gap <= fraction {
+        let (xm, zm) = (0.5 * (xu + xl), 0.5 * (zu + zl));
+        out.x_upper[n - 1] = xm;
+        out.x_lower[n - 1] = xm;
+        out.z_upper[n - 1] = zm;
+        out.z_lower[n - 1] = zm;
+    }
+    out
+}
+
+/// [`wing_mesh`] (or [`wing_mesh_with`] when `chord_points` is given) with
+/// every section's blunt trailing edge of at most `sharp_te` chords closed
+/// ([`sharpen_trailing_edge`], task T666): the thin trailing-edge strip,
+/// whose triangles are slivers on thin airfoils, goes away.
+///
+/// # Errors
+/// As [`wing_mesh_with`], and [`WingMeshError::SharpTe`] for a fraction
+/// that is not a finite number from 0 up.
+pub fn wing_mesh_sharp_te(
+    surface: &ravl_io::avl::Surface,
+    dir: &std::path::Path,
+    chord_points: Option<usize>,
+    sharp_te: f64,
+) -> Result<IndexedMesh, WingMeshError> {
+    if !(sharp_te.is_finite() && sharp_te >= 0.0) {
+        return Err(WingMeshError::SharpTe(sharp_te));
+    }
+    if let Some(n) = chord_points
+        && n < 2
+    {
+        return Err(WingMeshError::ChordPoints(n));
+    }
+    wing_mesh_options(surface, dir, chord_points, Some(sharp_te))
+}
+
 fn wing_mesh_stations(
     surface: &ravl_io::avl::Surface,
     dir: &std::path::Path,
     chord_points: Option<usize>,
+) -> Result<IndexedMesh, WingMeshError> {
+    wing_mesh_options(surface, dir, chord_points, None)
+}
+
+fn wing_mesh_options(
+    surface: &ravl_io::avl::Surface,
+    dir: &std::path::Path,
+    chord_points: Option<usize>,
+    sharp_te: Option<f64>,
 ) -> Result<IndexedMesh, WingMeshError> {
     let intervals = crate::placement::surface_intervals(surface);
     let mut rings = Vec::with_capacity(surface.sections.len());
@@ -408,6 +473,14 @@ fn wing_mesh_stations(
                 let r = resample_shape(&shape, n);
                 crate::outline::closed_outline(&r).map_err(outline_error)?;
                 r
+            }
+            None => shape,
+        };
+        let shape = match sharp_te {
+            Some(f) => {
+                let sharp = sharpen_trailing_edge(&shape, f);
+                crate::outline::closed_outline(&sharp).map_err(outline_error)?;
+                sharp
             }
             None => shape,
         };

@@ -93,3 +93,46 @@ limits, in this order: surfaces (`NFMAX`), strips (`NSMAX`), vortices
 | `avl` | string | The limit's name in AVL's `ADIMEN.INC` |
 | `used` | number | The file's count, as AVL counts it (images, and each image body's stray node, included) |
 | `limit` | number | The limit. `used` can be larger where AVL 3.52 does not check it; AVL then writes past its arrays, and `warnings` says so |
+
+## `ravl mass --json <file.mass>` (T296)
+
+The mass summary (`ravl mass`, AVL's `MASSHO`) as one object. For `plane.mass`
+beside `plane.avl`:
+
+```json
+{"avl":"plane.avl","cg":[0.024630000000000003,0.0,0.2239],"derived_units":{"acceleration":{"name":"ft/s^2","name_bytes":[102,116,47,115,94,50],"value":1.0},"area":{"name":"ft^2","name_bytes":[102,116,94,50],"value":1.0},"density":{"name":"slug/ft^3","name_bytes":[115,108,117,103,47,102,116,94,51],"value":1.0},"force":{"name":"lb","name_bytes":[108,98],"value":1.0},"inertia":{"name":"slug-ft^2","name_bytes":[115,108,117,103,45,102,116,94,50],"value":1.0},"velocity":{"name":"ft/s","name_bytes":[102,116,47,115],"value":1.0}},"file":"plane.mass","inertia":{"ixx":1.35,"ixy":0.0,"ixz":0.0,"iyy":0.7509,"iyz":0.0,"izz":2.095},"latin1":false,"mass":0.1773,"reference_point":[0.0,0.0,0.0],"status":"loaded","units":{"density":{"name":"","name_bytes":[],"value":0.002378},"gravity":{"name":"","name_bytes":[],"value":32.18},"length":{"name":"ft","name_bytes":[102,116],"value":1.0},"mass":{"name":"slug","name_bytes":[115,108,117,103],"value":1.0},"time":{"name":"s","name_bytes":[115],"value":1.0}},"warnings":[]}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `file` | string | The mass file's name as given |
+| `status` | `"loaded"` | The file was read (AVL skips the lines it can't read; see `warnings`) |
+| `avl` | string or `null` | The `.avl` file that gave the reference point: `--avl`, or `<name>.avl` beside the mass file; `null` when there is none (the reference point is then 0 0 0; the text output's note) |
+| `latin1` | bool | The file is not UTF-8 and was read as Latin-1 |
+| `warnings` | array | One `{"line": n, "message": text}` per line AVL skips or text it drops, in file order (the text output's `file:n: warning: text` lines) |
+| `mass` | number | Total mass (`RMASS0`), in the named mass unit (`Munit` times the table's sum) |
+| `cg` | array | CG x, y, z (`XYZMASS0`), in the named length unit |
+| `inertia` | object | `ixx`, `iyy`, `izz`, `ixy`, `ixz`, `iyz` about the CG, in the named inertia unit. The products are the sums of `m x y` (and so on) as in the file: AVL's tensor `RINER0`, which the text output prints, has them negated |
+| `reference_point` | array | `Xref Yref Zref` of the `.avl` file, in `Lunit` |
+| `units` | object | The file's five quantities: `length` (`Lunit`), `mass` (`Munit`), `time` (`Tunit`), `gravity` (`g`) and `density` (`rho`) |
+| `derived_units` | object | `acceleration`, `area`, `density`, `force`, `inertia`, `velocity`, as AVL's `UNITSET` derives them |
+
+Each quantity in `units` and `derived_units` is `{"name": text, "name_bytes": [...], "value": number}`:
+the unit name, the name's bytes in the file (Latin-1 bytes for a file read
+as Latin-1), and the value. Names are whole: the text output cuts the
+inertia unit at AVL's 32 bytes. A quantity the file does not set keeps
+AVL's default (value 1, names such as `Lunit` and `Munit/Lunit^3`); a `g` or
+`rho` line with no unit after the number has the name `""`.
+
+When the masses add up to zero, AVL's CG and inertia are 0/0: `cg` and
+every `inertia` entry are `null`, and `mass` is 0.
+
+The mass file or the `.avl` file can't be read, or AVL refuses the `.avl`
+file (exit code 1):
+
+```json
+{"error":{"message":"can't read missing.mass: No such file or directory (os error 2)"},"file":"missing.mass","status":"error"}
+```
+
+`error.message` is the text output's message without its `ravl mass: `
+prefix.

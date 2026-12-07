@@ -23,6 +23,19 @@ impl AvlFile {
         known.iter().map(|k| k.name.as_str()).collect()
     }
 
+    /// [`AvlFile::control_names`] as the file's own bytes
+    /// ([`Control::name_bytes`]), which AVL's `RUNGET` matches `.run` names
+    /// against (T233).
+    pub fn control_name_bytes(&self) -> Vec<&[u8]> {
+        let mut known: Vec<&Control> = Vec::new();
+        for c in self.sections().flat_map(|s| &s.controls) {
+            if !known.iter().any(|k| k.matches(c)) {
+                known.push(c);
+            }
+        }
+        known.iter().map(|k| k.name_bytes.as_slice()).collect()
+    }
+
     /// Design variable names in the order AVL numbers them.
     ///
     /// AVL 3.52 matches a new name against the *first n bytes* of each
@@ -180,7 +193,7 @@ impl Control {
     /// Whether AVL takes `new`, on a later `CONTROL` line, for this control
     /// variable: AVL compares the name lengths first (`NNAME .EQ. NDNAME`,
     /// with `NDNAME = INDEX(DNAME,' ') - 1`, which is -1 for a full `DNAME`),
-    /// so neither name may fill 16 bytes ([`Control::fills_name`]), and then
+    /// so neither name may fill 16 bytes ([`super::VARIABLE_NAME_LENGTH`]), and then
     /// the names.
     // Ported from AVL 3.52 ainput.f: INPUT (CONTROL keyword, DNAME lookup)
     pub fn matches(&self, new: &Control) -> bool {

@@ -489,9 +489,7 @@ pub fn parse_avl_reading(
 /// [`parse_avl_reading`] with the files read from disk, relative to `dir`
 /// (the folder of the `.avl` file) unless a name is absolute.
 pub fn parse_avl_in(src: &str, dir: &std::path::Path) -> Result<AvlFile, LexError> {
-    parse_avl_reading(src, |name| {
-        crate::text::read_text(&dir.join(name)).map_err(|e| e.to_string())
-    })
+    parse_avl_reading(src, |name| crate::text::read_shape_file(dir, name))
 }
 
 /// [`parse_avl_in`] with one more check of each surface when AVL builds it
@@ -505,7 +503,7 @@ pub fn parse_avl_in_checking(
     dir: &std::path::Path,
     mut check: impl FnMut(&Surface) -> Result<(), LexError>,
 ) -> Result<AvlFile, LexError> {
-    let mut read = |name: &str| crate::text::read_text(&dir.join(name)).map_err(|e| e.to_string());
+    let mut read = |name: &str| crate::text::read_shape_file(dir, name);
     parse(src, Some(&mut read), Some(&mut check), None, false)
 }
 
@@ -536,7 +534,7 @@ pub fn parse_avl_bytes_with(
     mut shape: impl FnMut(&ShapePoints<'_>) -> Result<Vec<Warning>, LexError>,
 ) -> Result<AvlFile, LexError> {
     let decoded = crate::text::decode(bytes);
-    let mut read = |name: &str| crate::text::read_text(&dir.join(name)).map_err(|e| e.to_string());
+    let mut read = |name: &str| crate::text::read_shape_file(dir, name);
     parse(
         &decoded.text,
         Some(&mut read),
@@ -1280,7 +1278,7 @@ pub const NAME_LENGTH: usize = 40;
 
 /// Last column of a `CONTROL` or `DESIGN` line that AVL reads numbers from
 /// (`GETFLT(LINE(NNAME+1:120), ...)`).
-const NUMBERS_END: usize = 120;
+pub const NUMBERS_END: usize = 120;
 
 /// Length of AVL's control and design variable names (`DNAME`, `GNAME`,
 /// `CHARACTER*16`).

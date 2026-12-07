@@ -26,7 +26,7 @@ Tasks in [`TASKS.md`](TASKS.md) by roadmap phase. Generated: run
 | Phase 8b: Theory cross-check | 13 | 6 | 0 | 0 | 19 |
 | Phase 9: Bridge to CFD and FEM (STL export) | 0 | 7 | 0 | 0 | 7 |
 | Things only Kaishi can provide | 3 | 0 | 0 | 0 | 3 |
-| **All** | **245** | **116** | **0** | **23** | **384** |
+| **All** | **246** | **116** | **0** | **23** | **385** |
 <!-- status:end -->
 
 ## License

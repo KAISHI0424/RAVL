@@ -236,6 +236,49 @@ pub fn touching_pairs(c: &CaseSolids, file: &AvlFile) -> Vec<TouchingPair> {
     out
 }
 
+/// The touching pair `p` of `c` as one closed solid (task T645): the
+/// parent's and the image's triangles without their caps on the plane
+/// y = `y_dup`, so the root ring is shared and no internal wall is left
+/// (which OpenFOAM's `snappyHexMesh` could not mesh). Named and kinded as
+/// the parent.
+pub fn merge_pair(c: &CaseSolids, p: &TouchingPair, y_dup: f64) -> NamedSolid {
+    let off_cap = |t: &&Triangle| !t.vertices.iter().all(|q| q[1] == y_dup);
+    let (s, im) = (&c.solids[p.parent], &c.solids[p.image]);
+    NamedSolid {
+        name: s.name.clone(),
+        kind: s.kind,
+        triangles: s
+            .triangles
+            .iter()
+            .filter(off_cap)
+            .chain(im.triangles.iter().filter(off_cap))
+            .copied()
+            .collect(),
+    }
+}
+
+impl CaseSolids {
+    /// The case with every touching pair ([`touching_pairs`]) merged into
+    /// one solid ([`merge_pair`]) at the parent's place; the image's solid
+    /// is dropped. Other solids and `skipped` are kept as they are.
+    pub fn with_touching_pairs_merged(&self, file: &AvlFile) -> CaseSolids {
+        let pairs = touching_pairs(self, file);
+        let mut solids = Vec::with_capacity(self.solids.len());
+        for (k, s) in self.solids.iter().enumerate() {
+            if let Some(p) = pairs.iter().find(|p| p.parent == k) {
+                let yd = file.surfaces[p.surface].y_duplicate.unwrap_or(0.0);
+                solids.push(merge_pair(self, p, yd));
+            } else if !pairs.iter().any(|p| p.image == k) {
+                solids.push(s.clone());
+            }
+        }
+        CaseSolids {
+            solids,
+            skipped: self.skipped.clone(),
+        }
+    }
+}
+
 /// A surface or body (with its image, if it has one) that could not be
 /// meshed.
 #[derive(Debug, Clone, PartialEq)]

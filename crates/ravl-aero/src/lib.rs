@@ -6,6 +6,7 @@ pub mod body;
 pub mod body_setup;
 pub mod cdcl;
 pub mod dermats;
+pub mod exec;
 pub mod freestream;
 pub mod gamsum;
 pub mod gdcalc;
@@ -32,6 +33,10 @@ pub use cdcl::{PolarOrderError, cdcl};
 pub use dermats::{
     ForceDerivatives, MomentDerivatives, StabilityDeriv, StabilityRates, VariableDerivative,
     force_derivatives, moment_derivatives, stability_rates, variable_derivatives,
+};
+pub use exec::{
+    AxisOptions, DirectError, OperatingPoint, Solution, SolveError, operating_point, references,
+    solve,
 };
 pub use freestream::{Freestream, vinfab};
 pub use gamsum::{Circulation, Flow, body_strengths, gamsum};

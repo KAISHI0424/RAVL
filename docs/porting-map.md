@@ -117,7 +117,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `MRFSTRP` | subroutine | 239 | `ravl_aero::mrf::strip_forces_mrf` | ported | The `FS` MRF file (T388): per surface a head in fixed `(3(I4),2X,A)` fields (they run together past 999), the surface's numbers, then one I4 + 14 ES23.15 line per strip. The C.P. is written raw (999 only for cl = 0; the text bounds it to (-1, 2)). AVL's numbers through it give `mrf/fs-1.txt` of the six solver samples byte for byte but for the last digit of a recomputed C.P. |
 | `MRFELE` | subroutine | 319 | `ravl_aero::mrf::element_forces_mrf` | ported | The `FE` MRF file (T389): head, then per surface its full 40-byte name, counts, loads (side force CYSURF) and local loads; per strip its head in fixed `(3(I4),2X,A)` fields, geometry and loads; per vortex its midpoint, `DXV`, camber slope and `dCp`. AVL's numbers through it give `mrf/fe-1.txt` of the six solver samples byte for byte |
 | `MRFHINGE` | subroutine | 405 | `ravl_aero::mrf::hinge_moments_mrf` | ported | The `HM` MRF file (T393): head (axes), `Sref, Cref`, the control count in `(I4,2X,A)`, then per control `CHINGE` in ES23.15 and the 16-byte name. AVL's numbers through it give `mrf/hm-1.txt` of the six solver samples byte for byte |
-| `MRFCNC` | subroutine | 443 | | todo |  |
+| `MRFCNC` | subroutine | 443 | `ravl_aero::mrf::spanload_mrf` | ported | The `CN` MRF file (T711): heading, the strip count in `(I4,3X,A)`, then per strip the first vortex's bound-leg midpoint, `CNC`, local `cl`, chord, width and area in ES23.15. AVL's numbers through it give `mrf/cn-1.txt` of the six solver samples byte for byte |
 | `MRFVM` | subroutine | 486 | | todo |  |
 
 ### `aoutput.f`: Formatted text output of results

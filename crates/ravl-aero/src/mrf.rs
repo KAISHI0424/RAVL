@@ -12,7 +12,7 @@ use crate::outbody::BodyForceRow;
 use crate::outele::ElementSurface;
 use crate::outhinge::HingeRow;
 use crate::outst::VariableColumn;
-use crate::outsurf::{SurfaceForceRow, SurfaceStrips};
+use crate::outsurf::{SpanloadRow, SurfaceForceRow, SurfaceStrips};
 use crate::outtot::{TotalForceHeader, TotalForceValues, axis_type, byte_field};
 use crate::sfforc::References;
 
@@ -616,6 +616,21 @@ pub fn hinge_moments_mrf(refs: References, axes: AxisOptions, rows: &[HingeRow])
             es(r.chinge),
             byte_field(r.name, 16)
         );
+    }
+    out
+}
+
+/// MRFCNC's listing (the `CN` command's MRF file): per strip its first
+/// vortex's bound-leg midpoint, `CNC`, the local `cl`, the chord, the
+/// width and the area, all in ES23.15.
+// Ported from AVL 3.52 aoutmrf.f: MRFCNC
+#[must_use]
+pub fn spanload_mrf(rows: &[SpanloadRow]) -> String {
+    let mut out =
+        String::from("CNC\nVERSION 1.0\nStrip Loadings:  XM, YM, ZM, CNCM, CLM, CHM, DYM, ASM\n");
+    out += &format!("{}   | # strips\n", fortran_i(rows.len() as i64, 4));
+    for r in rows {
+        out += &line(&r.values(), 0, "");
     }
     out
 }

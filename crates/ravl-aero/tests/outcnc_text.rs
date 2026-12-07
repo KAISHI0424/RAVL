@@ -11,8 +11,8 @@
 
 mod common;
 
-use common::{load_case, printed_point, solved, unsigned_zeros};
-use ravl_aero::{SpanloadRow, spanload_rows, spanload_text};
+use common::{compare_mrf, load_case, printed_point, solved, unsigned_zeros};
+use ravl_aero::{SpanloadRow, spanload_mrf, spanload_rows, spanload_text};
 use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case};
 
 /// Lines of the six files, and how many of them RAVL's own text equals
@@ -72,6 +72,16 @@ fn check(name: &str) -> (usize, usize, f64) {
         "{name}: AVL's numbers through the writer"
     );
 
+    // T711: and through the MRF writer, AVL's MRF file byte for byte.
+    let raw = command_output(name, CommandFormat::Mrf, "cn")
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert_eq!(
+        spanload_mrf(&avl),
+        raw,
+        "{name}: AVL's numbers through the MRF writer"
+    );
+
     // RAVL's own values and text at the state AVL printed.
     let st = &reference_case(name).unwrap().stability[0];
     let p = printed_point(&case, st, 0, name);
@@ -101,6 +111,9 @@ fn check(name: &str) -> (usize, usize, f64) {
             }
         }
     }
+    // T711: RAVL's own MRF file against AVL's, each number to TOL of its
+    // line's largest (the columns were checked above).
+    compare_mrf(&format!("{name} mrf/cn-1"), &spanload_mrf(&mine), &raw, TOL);
     let own = spanload_text(&mine);
     let want: Vec<&str> = text.lines().collect();
     let got: Vec<&str> = own.lines().collect();

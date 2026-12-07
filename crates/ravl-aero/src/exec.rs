@@ -1079,6 +1079,16 @@ impl Session {
         self.reset_body_setup();
     }
 
+    /// OPER's `RE` menu's `CD` item: set the run case's baseline drag
+    /// `CDo` (AVL's `PARVAL(IPCD0)`, read into `CDREF` by the next
+    /// `EXEC`). Unlike the `X`, `Y` and `Z` items, AVL resets nothing:
+    /// the influence matrix and the bodies' setup are kept, so this only
+    /// sets `run.cdref`. It exists so a replayed session names the item.
+    // Ported from AVL 3.52 aoper.f: OPER (RE: CD)
+    pub fn set_cdref(&self, run: &mut RunConstraints, cdref: f64) {
+        run.cdref = cdref;
+    }
+
     /// The `O` menu's `Z`, `CC`, `CW` and `CS` items: a file whose image
     /// planes or core sizes differ from the last case's resets the setup
     /// ([`Session::reset_body_setup`]), so it is built again about the

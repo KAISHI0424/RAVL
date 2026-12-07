@@ -781,6 +781,41 @@ pub fn constraint_table(
     Ok(out)
 }
 
+/// The variables (from 1) whose constraint another variable also uses:
+/// AVL's well-posedness check before `XX` executes a run case (`LCERRI`).
+/// A run case with any such variable cannot be solved; `XX` prints
+/// [`shared_constraint_message`] and skips it. `icon` holds `ICON(IV)` for
+/// every variable, as for [`constraint_table`].
+///
+/// AVL quirk: only `XX` checks. `X` tests a flag (`LCERR`) that nothing
+/// ever sets, so it runs `EXEC` on a shared constraint anyway (whose Newton
+/// system is then singular).
+// Ported from AVL 3.52 aoper.f: OPER (XX: LCERRI check)
+pub fn shared_constraints(icon: &[usize]) -> Vec<usize> {
+    icon.iter()
+        .enumerate()
+        .filter(|&(iv, &ic)| {
+            icon.iter()
+                .enumerate()
+                .any(|(jv, &jc)| jv != iv && jc == ic)
+        })
+        .map(|(iv, _)| iv + 1)
+        .collect()
+}
+
+/// What `XX` prints for run case `ir` (from 1) when
+/// [`shared_constraints`] is not empty: three list-directed lines (each
+/// starting with a blank; the run-case number is 12 wide, then a blank
+/// separator before `' ...'`).
+// Ported from AVL 3.52 aoper.f: OPER (XX: LCERRI messages)
+pub fn shared_constraint_message(ir: usize) -> String {
+    format!(
+        " ** Run case{ir:>12}  ...\n \
+         ** Flow solution is not possible.\n \
+         ** Cannot impose a constraint more than once.\n"
+    )
+}
+
 /// Each `DESIGN` line's design-variable number (from 0), per surface,
 /// section and line, as AVL's INPUT assigns them (`IDESTD`): a name whose
 /// n bytes match a declared name's first n bytes gets that variable's

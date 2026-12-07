@@ -84,6 +84,12 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Print a configuration (.avl) rewritten in RAVL's layout (every value
+    /// AVL reads is kept; comments and spacing are not)
+    Fmt {
+        /// The .avl file
+        file: PathBuf,
+    },
 }
 
 impl Command {
@@ -91,7 +97,7 @@ impl Command {
     /// implement it.
     pub fn pending_task(&self) -> Option<(&'static str, &'static str)> {
         match self {
-            Command::Check { .. } | Command::Mass { .. } => None,
+            Command::Check { .. } | Command::Mass { .. } | Command::Fmt { .. } => None,
         }
     }
 }
@@ -144,7 +150,9 @@ mod tests {
             .get_subcommands()
             .map(|c| c.get_name().to_string())
             .collect();
-        assert_eq!(names, ["check", "mass"]);
+        assert_eq!(names, ["check", "mass", "fmt"]);
+        let cli = Cli::try_parse_from(["ravl", "fmt", "a.avl"]).unwrap();
+        assert_eq!(cli.command.pending_task(), None);
         let cli = Cli::try_parse_from(["ravl", "mass", "a.mass"]).unwrap();
         assert_eq!(cli.command.pending_task(), None);
         let cli = Cli::try_parse_from(["ravl", "check", "a.avl"]).unwrap();

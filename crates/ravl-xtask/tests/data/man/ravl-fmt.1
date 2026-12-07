@@ -1,0 +1,25 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH ravl-fmt 1  "ravl-fmt 0.0.1" 
+.SH NAME
+ravl\-fmt \- Print a configuration (.avl) rewritten in RAVL\*(Aqs layout (every value AVL reads is kept; comments and spacing are not)
+.SH SYNOPSIS
+\fBravl fmt\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+.SH DESCRIPTION
+Print a configuration (.avl) rewritten in RAVL\*(Aqs layout (every value AVL reads is kept; comments and spacing are not)
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+<\fIFILE\fR>
+The .avl file
+.SH VERSION
+v0.0.1
+Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL\-3.0\-or\-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.

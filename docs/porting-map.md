@@ -127,7 +127,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `OUTTOT` | subroutine | 21 | `ravl_aero::outtot::total_forces_text` (`TotalForceHeader`), `ravl_aero::outtot::total_force_values` (`TotalForceValues`) | ported | The `FT` command's listing as text (T359). The symmetry-plane lines go to the terminal (`WRITE(*,...)`), not to the file, so the text has none; the control and design lists each follow a blank line, even when empty. AVL's own numbers through the writer give the six solver samples' `text/ft-1.txt` byte for byte; RAVL's own listing equals them in every line without rounding noise and differs elsewhere only in the sign of a printed zero |
 | `OUTTOT2` | subroutine | 142 | | todo |  |
 | `OUTSURF` | subroutine | 266 | | todo |  |
-| `OUTBODY` | subroutine | 332 | | todo |  |
+| `OUTBODY` | subroutine | 332 | `ravl_aero::outbody::body_forces_text` (`body_force_row`, `BodyForceRow`, `BodyForceHeader`) | ported | The `FB` listing (T361): the run case's state (OUTTOT's numbers; `q'c/2V` prints `qc/2V`) and one line per body: length, area, volume, `CLBDY`, `CDBDY`, `CMBDY(2)`, `CFBDY(2)`, `DIR*CMBDY(3)`, `DIR*CMBDY(1)`, the name cut to 40 bytes and stripped. AVL's numbers through it give `text/fb-1.txt` of the six solver samples byte for byte, and so does RAVL's own listing |
 | `OUTSTRP` | subroutine | 414 | | todo |  |
 | `OUTSTRPB` | subroutine | 502 | | todo |  |
 | `OUTELE` | subroutine | 585 | | todo |  |

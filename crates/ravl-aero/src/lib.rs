@@ -18,6 +18,7 @@ pub mod influence;
 pub mod lattice;
 pub mod linsolve;
 pub mod mach;
+pub mod outbody;
 pub mod outhinge;
 pub mod outsb;
 pub mod outst;
@@ -59,6 +60,7 @@ pub use influence::{CoreSize, FieldPoint, Horseshoe, ImagePlanes, vvor, vvor_par
 pub use lattice::{bound_points, control_points, horseshoes};
 pub use linsolve::{CONDITION_WARNING, ConditionWarning, Lu, LuError};
 pub use mach::{MachError, prandtl_glauert};
+pub use outbody::{BodyForceHeader, BodyForceRow, body_force_row, body_forces_text};
 pub use outhinge::{HingeRow, hinge_moment_dimensional, hinge_table};
 pub use outsb::body_axis_derivatives_text;
 pub use outst::{VariableColumn, body_moment_derivatives_text, stability_derivatives_text};

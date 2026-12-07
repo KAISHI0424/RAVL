@@ -54,3 +54,5 @@ under `reference/outputs/<case>/probe/`.
   printed lines go to `tests/data/probes/exec/<case>-1.txt` (not under
   `reference/`, since they are a probe's output, not a listing of AVL's).
   `crates/ravl-aero/tests/newton_system.rs` rebuilds every iteration's system.
+  `--opt r` (T754) and `--opt a` (T755) first toggle OPER's option R (rates in
+  body axes) or A (geometric axes) and write `<case>-1-r.txt` or `<case>-1-a.txt`.

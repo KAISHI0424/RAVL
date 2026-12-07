@@ -5,17 +5,25 @@
 # the printed lines (XSTATE, XDELCON, XROW) as
 #   tests/data/probes/exec/<case>-1.txt
 #
-# Usage: tools/probes/exec/run.sh <case>... [--ver 3.52]
+# With --opt r (T754) or --opt a (T755) the session first toggles that
+# item of OPER's option menu (O): R, rates in body axes instead of
+# stability axes (LSA_RATES off); A, geometric axes instead of the standard
+# ones (LNASA_SA off). The lines then go to <case>-1-<opt>.txt.
+#
+# Usage: tools/probes/exec/run.sh <case>... [--ver 3.52] [--opt r|a]
 #   e.g. tools/probes/exec/run.sh vanilla plane bd b737 testdes supra
+#        tools/probes/exec/run.sh plane bd --opt r
 # Needs gfortran, make and the X11 headers (tools/build_avl.sh installs
 # them). Exit code 1 if the build or a run fails.
 set -euo pipefail
 
 VER=3.52
+OPT=""
 CASES=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --ver) VER="$2"; shift 2 ;;
+        --opt) OPT="$2"; shift 2 ;;
         *) CASES+=("$1"); shift ;;
     esac
 done
@@ -40,20 +48,25 @@ if [ ! -x "$AVL" ] || [ "$PATCH" -nt "$AVL" ] || [ "$0" -nt "$AVL" ]; then
         || { echo "error: probe build failed, see $LOG" >&2; tail -20 "$LOG" >&2; exit 1; }
 fi
 
+case "$OPT" in
+    "") SUFFIX=""; SETUP="" ;;
+    r|a) SUFFIX="-$OPT"; SETUP="o\n$OPT\n\n" ;;
+    *) echo "error: --opt must be r or a" >&2; exit 1 ;;
+esac
 OUT="$ROOT/tests/data/probes/exec"
 mkdir -p "$OUT"
 STATUS=0
 for CASE in "${CASES[@]}"; do
     RUN="$(mktemp -d)"
     cp -r "$SRC/runs/." "$RUN/"
-    printf 'oper\n1\nx\n\nquit\n' > "$RUN/keys.txt"
+    printf "oper\n${SETUP}1\nx\n\nquit\n" > "$RUN/keys.txt"
     set +e
     (cd "$RUN" && GFORTRAN_UNBUFFERED_ALL=y timeout 300 "$AVL" "$CASE.avl" < keys.txt > avl.log 2>&1)
     RC=$?
     set -e
     if [ "$RC" -eq 0 ] && grep -q '^ XROW' "$RUN/avl.log"; then
-        grep '^ X\(STATE\|DELCON\|ROW\)' "$RUN/avl.log" > "$OUT/$CASE-1.txt"
-        echo "$CASE: $OUT/$CASE-1.txt"
+        grep '^ X\(STATE\|DELCON\|ROW\)' "$RUN/avl.log" > "$OUT/$CASE-1$SUFFIX.txt"
+        echo "$CASE: $OUT/$CASE-1$SUFFIX.txt"
     else
         echo "$CASE: probe failed (exit $RC)" >&2
         tail -5 "$RUN/avl.log" >&2

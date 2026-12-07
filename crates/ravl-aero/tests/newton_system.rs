@@ -32,7 +32,13 @@ fn nums(s: &str) -> Vec<f64> {
 }
 
 fn probe(name: &str) -> Vec<Iteration> {
-    let path = workspace_root().join(format!("tests/data/probes/exec/{name}-1.txt"));
+    probe_file(&format!("{name}-1"))
+}
+
+/// A probe file of `tests/data/probes/exec/` by its stem.
+fn probe_file(stem: &str) -> Vec<Iteration> {
+    let name = stem;
+    let path = workspace_root().join(format!("tests/data/probes/exec/{stem}.txt"));
     let text = std::fs::read_to_string(path).unwrap();
     let mut out: Vec<Iteration> = Vec::new();
     for line in text.lines() {
@@ -91,15 +97,47 @@ fn case_one(case: &Case, n_controls: usize) -> (Vec<usize>, Vec<f64>, f64, [f64;
     }
 }
 
-#[test]
-fn every_iteration_avl_printed() {
+/// Rebuilds every iteration of the probe files `<name>-1<suffix>.txt` with
+/// the axis options the session used; returns (iterations, rows, rows
+/// driven by something other than their own value).
+fn rebuild_probe(names: &[&str], suffix: &str, axes: AxisOptions) -> (usize, usize, usize) {
     let mut worst = (0.0f64, String::new());
     let (mut iterations, mut rows, mut trimmed_rows) = (0, 0, 0);
-    for name in ["vanilla", "plane", "bd", "b737", "testdes", "supra"] {
+    for &name in names {
         let (case, mesh) = load_case(name);
         let (icon, conval, mach, xyz_ref, cdref) = case_one(&case, mesh.n_controls);
         let refs = references(&case.avl.header);
-        for it in probe(name) {
+        let printed = probe_file(&format!("{name}-1{suffix}"));
+        // RAVL's own Newton loop from AVL's start-up state builds its
+        // systems at the same states, in as many iterations.
+        let start = OperatingPoint {
+            alpha: 0.0,
+            beta: 0.0,
+            wrot: Vec3::new(0.0, 0.0, 0.0),
+            delcon: vec![0.0; mesh.n_controls],
+            mach,
+            xyz_ref,
+            cdref,
+        };
+        let designs = vec![0.0; mesh.n_designs];
+        let trimmed = ravl_aero::exec(
+            &case.avl, &mesh, &icon, &conval, &start, &designs, 20, axes, xyz_ref,
+        )
+        .unwrap_or_else(|e| panic!("{name}{suffix}: {e}"));
+        assert_eq!(trimmed.steps.len(), printed.len(), "{name}{suffix}");
+        for (step, it) in trimmed.steps.iter().zip(&printed) {
+            let ours = [step.alpha, step.beta, step.wrot.x, step.wrot.y, step.wrot.z];
+            let want = it.state.iter().chain(&it.delcon);
+            let peak = want.clone().fold(1e-3f64, |a, x| a.max(x.abs()));
+            for (o, t) in ours.iter().chain(&step.delcon).zip(want) {
+                assert!(
+                    (o - t).abs() < 1e-10 * peak,
+                    "{name}{suffix} iteration {}: {o:e} vs {t:e}",
+                    it.iter
+                );
+            }
+        }
+        for it in printed {
             let p = OperatingPoint {
                 alpha: it.state[0],
                 beta: it.state[1],
@@ -110,15 +148,7 @@ fn every_iteration_avl_printed() {
                 cdref,
             };
             let sol = solve(&case.avl, &mesh, &p, &vec![0.0; mesh.n_designs]).unwrap();
-            let (vres, vsys) = newton_system(
-                &icon,
-                &conval,
-                &p,
-                &sol.totals,
-                &refs,
-                AxisOptions::default(),
-            )
-            .unwrap();
+            let (vres, vsys) = newton_system(&icon, &conval, &p, &sol.totals, &refs, axes).unwrap();
             assert_eq!(vres.len(), it.rows.len());
             assert_eq!(it.delcon.len(), mesh.n_controls, "{name}");
             iterations += 1;
@@ -147,10 +177,30 @@ fn every_iteration_avl_printed() {
             }
         }
     }
-    eprintln!("worst {:e} of the row's peak at {}", worst.0, worst.1);
+    eprintln!(
+        "worst {:e} of the row's peak at {}{suffix}",
+        worst.0, worst.1
+    );
+    (iterations, rows, trimmed_rows)
+}
+
+#[test]
+fn every_iteration_avl_printed() {
+    let names = ["vanilla", "plane", "bd", "b737", "testdes", "supra"];
     // (iterations, rows, rows driven by something other than their own
     // value) over the six sessions.
-    assert_eq!((iterations, rows, trimmed_rows), COUNTS);
+    assert_eq!(rebuild_probe(&names, "", AxisOptions::default()), COUNTS);
+}
+
+/// T754: OPER's option R (rates in body axes, `LSA_RATES` off): the rate
+/// and moment rows are not turned by alpha.
+#[test]
+fn body_axis_rates_as_avl_builds_them() {
+    let axes = AxisOptions {
+        stability_axis_rates: false,
+        ..AxisOptions::default()
+    };
+    assert_eq!(rebuild_probe(&["plane", "bd"], "-r", axes), (6, 45, 24));
 }
 
 /// Each Newton row is compared to this fraction of its largest entry

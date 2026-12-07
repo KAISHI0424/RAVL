@@ -24,6 +24,7 @@ mod mrf;
 mod probes;
 mod solver;
 pub mod status;
+pub mod tasks_lint;
 
 pub use commands::{
     CommandFormat, MRF_COMMANDS, SIDESLIP_CASES, SIDESLIP_MRF_COMMANDS, TEXT_COMMANDS,

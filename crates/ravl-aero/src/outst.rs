@@ -1,6 +1,6 @@
-//! The stability-derivative listing of AVL's `ST` command (`DERMATS`'s
-//! own text output in aoutput.f), as the text AVL prints after the
-//! total-forces listing.
+//! The stability-derivative listings of AVL's `ST` and `SM` commands
+//! (`DERMATS`'s and `DERMATM`'s own text output in aoutput.f), as the text
+//! AVL prints after the total-forces listing.
 
 use ravl_io::fortran_fmt::fortran_f;
 
@@ -55,7 +55,12 @@ pub(crate) fn repeated(head: &str, groups: &[String], repeat: usize) -> String {
 
 /// The variable block: the names, the rule, the eight rows. `letter` is
 /// `d` (controls, at most 30 a line) or `g` (designs, at most 20).
-fn variable_block(columns: &[VariableColumn], letter: char, repeat: usize) -> String {
+fn variable_block(
+    heads: &[&str; 8],
+    columns: &[VariableColumn],
+    letter: char,
+    repeat: usize,
+) -> String {
     let mut out = String::from("\n");
     let names: Vec<String> = columns
         .iter()
@@ -69,17 +74,17 @@ fn variable_block(columns: &[VariableColumn], letter: char, repeat: usize) -> St
         .collect();
     out += &repeated(&" ".repeat(14), &rules, repeat);
     type Pick = fn(&VariableColumn) -> f64;
-    let rows: [(&str, &str, Pick); 8] = [
-        (" z' force CL |", "  CL", |c| c.derivs.cl),
-        (" y  force CY |", "  CY", |c| c.derivs.cy),
-        (" x  force CD |", "  CD", |c| c.derivs.cd),
-        (" x' mom.  Cl'|", "  Cl", |c| c.derivs.roll),
-        (" y  mom.  Cm |", "  Cm", |c| c.derivs.pitch),
-        (" z' mom.  Cn'|", "  Cn", |c| c.derivs.yaw),
-        (" Trefftz drag|", "CDff", |c| c.far_field.cd),
-        (" span eff.   |", "   e", |c| c.far_field.spanef),
+    let rows: [(&str, Pick); 8] = [
+        ("  CL", |c| c.derivs.cl),
+        ("  CY", |c| c.derivs.cy),
+        ("  CD", |c| c.derivs.cd),
+        ("  Cl", |c| c.derivs.roll),
+        ("  Cm", |c| c.derivs.pitch),
+        ("  Cn", |c| c.derivs.yaw),
+        ("CDff", |c| c.far_field.cd),
+        ("   e", |c| c.far_field.spanef),
     ];
-    for (head, label, pick) in rows {
+    for (head, (label, pick)) in heads.iter().zip(rows) {
         let cells: Vec<String> = columns
             .iter()
             .enumerate()
@@ -89,6 +94,107 @@ fn variable_block(columns: &[VariableColumn], letter: char, repeat: usize) -> St
     }
     // Two list-directed WRITE(LU,*) with nothing: empty records.
     out += "\n\n";
+    out
+}
+
+/// The row heads of DERMATS's listing.
+const ST_HEADS: [&str; 8] = [
+    " z' force CL |",
+    " y  force CY |",
+    " x  force CD |",
+    " x' mom.  Cl'|",
+    " y  mom.  Cm |",
+    " z' mom.  Cn'|",
+    " Trefftz drag|",
+    " span eff.   |",
+];
+
+/// The row heads of DERMATM's listing.
+const SM_HEADS: [&str; 8] = [
+    " z force     |",
+    " y force     |",
+    " x force     |",
+    " roll  x mom.|",
+    " pitch y mom.|",
+    " yaw   z mom.|",
+    " Trefftz drag|",
+    " span eff.   |",
+];
+
+/// What sets DERMATS's and DERMATM's listings apart.
+struct Layout {
+    /// The title and the blank lines up to the alpha, beta heads.
+    intro: &'static str,
+    /// The heads of the rate columns.
+    rates: [&'static str; 3],
+    /// The row heads.
+    heads: &'static [&'static str; 8],
+}
+
+/// The listing both routines print: the derivatives by alpha and beta,
+/// by the three rates, by each control and design variable, then the
+/// neutral point and the spiral parameter.
+fn derivatives_text(
+    layout: &Layout,
+    force: &ForceDerivatives,
+    moment: &MomentDerivatives,
+    controls: &[VariableColumn],
+    designs: &[VariableColumn],
+    summary: &StabilitySummary,
+) -> String {
+    let h = layout.heads;
+    let six = [
+        (h[0], "CL", force.cl),
+        (h[1], "CY", force.cy),
+        (h[2], "CD", force.cd),
+        (h[3], "Cl", moment.cl),
+        (h[4], "Cm", moment.cm),
+        (h[5], "Cn", moment.cn),
+    ];
+    let mut out = String::from(layout.intro);
+    out += &format!(
+        "{}    {:>16}    {:>16}\n{}    ----------------    ----------------\n",
+        " ".repeat(14),
+        "alpha",
+        "beta",
+        " ".repeat(14)
+    );
+    for (head, q, d) in &six {
+        out += &format!(
+            "{head}    {q}a ={}    {q}b ={}\n",
+            f11(d.alpha),
+            f11(d.beta)
+        );
+    }
+    let [p, q, r] = layout.rates;
+    out += &format!(
+        "\n{}    {p:>16}    {q:>16}    {r:>16}\n{}    ----------------    ----------------    ----------------\n",
+        " ".repeat(14),
+        " ".repeat(14)
+    );
+    for (head, q, d) in &six {
+        out += &format!(
+            "{head}    {q}p ={}    {q}q ={}    {q}r ={}\n",
+            f11(d.p),
+            f11(d.q),
+            f11(d.r)
+        );
+    }
+    if !controls.is_empty() {
+        out += &variable_block(h, controls, 'd', 30);
+    }
+    if !designs.is_empty() {
+        out += &variable_block(h, designs, 'g', 20);
+    }
+    if let Some(xnp) = summary.neutral_point {
+        out += &format!("\n Neutral point  Xnp ={}\n", f11(xnp));
+    }
+    if let Some(bb) = summary.spiral {
+        out += &format!(
+            "\n Clb Cnr / Clr Cnb  ={}    (  > 1 if spirally stable )\n",
+            f11(bb)
+        );
+    }
     out
 }
 
@@ -106,58 +212,36 @@ pub fn stability_derivatives_text(
     designs: &[VariableColumn],
     summary: &StabilitySummary,
 ) -> String {
-    let six = [
-        (" z' force CL |", "CL", force.cl),
-        (" y  force CY |", "CY", force.cy),
-        (" x  force CD |", "CD", force.cd),
-        (" x' mom.  Cl'|", "Cl", moment.cl),
-        (" y  mom.  Cm |", "Cm", moment.cm),
-        (" z' mom.  Cn'|", "Cn", moment.cn),
-    ];
-    let mut out = String::from("\n Stability-axis derivatives...\n");
-    out += &format!(
-        "\n{}    {:>16}    {:>16}\n{}    ----------------    ----------------\n",
-        " ".repeat(14),
-        "alpha",
-        "beta",
-        " ".repeat(14)
-    );
-    for (head, q, d) in &six {
-        out += &format!(
-            "{head}    {q}a ={}    {q}b ={}\n",
-            f11(d.alpha),
-            f11(d.beta)
-        );
-    }
-    out += &format!(
-        "\n{}       roll rate  p'      pitch rate  q'        yaw rate  r'\n{}    ----------------    ----------------    ----------------\n",
-        " ".repeat(14),
-        " ".repeat(14)
-    );
-    for (head, q, d) in &six {
-        out += &format!(
-            "{head}    {q}p ={}    {q}q ={}    {q}r ={}\n",
-            f11(d.p),
-            f11(d.q),
-            f11(d.r)
-        );
-    }
-    if !controls.is_empty() {
-        out += &variable_block(controls, 'd', 30);
-    }
-    if !designs.is_empty() {
-        out += &variable_block(designs, 'g', 20);
-    }
-    if let Some(xnp) = summary.neutral_point {
-        out += &format!("\n Neutral point  Xnp ={}\n", f11(xnp));
-    }
-    if let Some(bb) = summary.spiral {
-        out += &format!(
-            "\n Clb Cnr / Clr Cnb  ={}    (  > 1 if spirally stable )\n",
-            f11(bb)
-        );
-    }
-    out
+    let layout = Layout {
+        intro: "\n Stability-axis derivatives...\n\n",
+        rates: ["roll rate  p'", "pitch rate  q'", "yaw rate  r'"],
+        heads: &ST_HEADS,
+    };
+    derivatives_text(&layout, force, moment, controls, designs, summary)
+}
+
+/// DERMATM's text (the `SM` command): the same listing as DERMATS's with
+/// the moments about the body axes ([`crate::BodyMomentDerivatives`]),
+/// its own row heads, no blank line before the alpha, beta heads and the
+/// rates unprimed. The control and design columns' `derivs` are
+/// DERMATM's (`roll`, `pitch`, `yaw` about the body axes), and the design
+/// block prints the `CDg*` row that AVL's machine-readable listing leaves
+/// out.
+// Ported from AVL 3.52 aoutput.f: DERMATM (the text output)
+#[must_use]
+pub fn body_moment_derivatives_text(
+    force: &ForceDerivatives,
+    moment: &MomentDerivatives,
+    controls: &[VariableColumn],
+    designs: &[VariableColumn],
+    summary: &StabilitySummary,
+) -> String {
+    let layout = Layout {
+        intro: "\n Derivatives...\n",
+        rates: ["roll rate  p", "pitch rate  q", "yaw rate  r"],
+        heads: &SM_HEADS,
+    };
+    derivatives_text(&layout, force, moment, controls, designs, summary)
 }
 
 #[cfg(test)]
@@ -241,6 +325,44 @@ mod tests {
         assert!(text.contains(" span eff.   |    ed01 =   0.500000    ed02 =  -0.250000\n"));
         assert!(text.contains(" Trefftz drag| CDffg01 =   1.000000\n"));
         assert!(text.contains("    eg01 =   1.000000\n\n\n\n Neutral point"));
+    }
+
+    #[test]
+    fn the_sm_listing_has_its_own_heads_and_no_blank_before_alpha() {
+        let force = ForceDerivatives {
+            cl: d(1.0),
+            cy: d(0.5),
+            cd: d(0.25),
+        };
+        let moment = MomentDerivatives {
+            cl: d(-1.0),
+            cm: d(0.125),
+            cn: d(2.0),
+        };
+        let summary = StabilitySummary {
+            neutral_point: None,
+            spiral: Some(1.5),
+        };
+        let text =
+            body_moment_derivatives_text(&force, &moment, &[], &[column("twist", 1.0)], &summary);
+        assert!(text.starts_with(
+            "\n Derivatives...\n                             alpha                beta\n                  ----------------    ----------------\n z force     |    CLa =   1.000000    CLb =  -1.000000\n"
+        ));
+        assert!(text.contains(
+            "\n                      roll rate  p       pitch rate  q         yaw rate  r\n"
+        ));
+        assert!(text.contains(" roll  x mom.|    Clp =  -2.000000"));
+        assert!(text.contains(" x force     |   CDg01 =   1.000000\n"));
+        assert!(!text.contains("Neutral point"));
+        assert!(
+            text.ends_with(
+                "\n\n\n Clb Cnr / Clr Cnb  =   1.500000    (  > 1 if spirally stable )\n"
+            )
+        );
+        // The same numbers in the ST layout differ only in the heads.
+        let st = stability_derivatives_text(&force, &moment, &[], &[], &summary);
+        assert!(st.starts_with("\n Stability-axis derivatives...\n\n"));
+        assert!(st.contains(" x' mom.  Cl'|    Clp =  -2.000000"));
     }
 
     #[test]

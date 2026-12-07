@@ -61,7 +61,7 @@ pub use linsolve::{CONDITION_WARNING, ConditionWarning, Lu, LuError};
 pub use mach::{MachError, prandtl_glauert};
 pub use outhinge::{HingeRow, hinge_moment_dimensional, hinge_table};
 pub use outsb::body_axis_derivatives_text;
-pub use outst::{VariableColumn, stability_derivatives_text};
+pub use outst::{VariableColumn, body_moment_derivatives_text, stability_derivatives_text};
 pub use outtot::{
     TotalForceHeader, TotalForceValues, axis_type, total_force_values, total_forces_text,
 };

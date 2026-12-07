@@ -12,6 +12,8 @@
 
 mod common;
 
+use common::assert_lines_covered;
+
 use common::{load_case, mrf_titles, mrf_values, printed_point, solved, unsigned_zeros};
 use ravl_aero::{
     AxisOptions, BodyForceHeader, BodyForceRow, body_force_row, body_forces_text, references,
@@ -148,5 +150,5 @@ fn the_body_force_listing_is_avls() {
         eprintln!("{name}: {exact} of {lines} lines byte for byte");
         total = (total.0 + lines, total.1 + exact);
     }
-    assert_eq!(total, COVERED);
+    assert_lines_covered("byte-for-byte lines", total, COVERED);
 }

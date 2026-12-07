@@ -1,0 +1,5 @@
+# T296: masses that add up to zero (AVL's CG and inertia are 0/0)
+Lunit = 0.0254 m
+Munit = 1.0 kg
+ 1.0   2.0  0.0  -3.0   1.0 1.0 1.0
+-1.0   0.0  0.0   0.0   1.0 1.0 1.0

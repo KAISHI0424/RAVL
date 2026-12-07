@@ -22,7 +22,7 @@ use ravl_aero::{
     AxisOptions, BodyStripRow, BodyStripSurface, Listing, NoMrfFile, SolvedState,
     body_strip_blocks, references, strip_forces_body_text,
 };
-use ravl_testdata::{CommandFormat, SOLVER_CASES, workspace_root};
+use ravl_testdata::{CommandFormat, SIDESLIP_CASES, SOLVER_CASES, workspace_root};
 
 /// Lines of the six listings, and how many of them RAVL's own text
 /// equals byte for byte (with glibc).
@@ -31,6 +31,9 @@ const COVERED: (usize, usize) = (933, 855);
 /// surface sums at zero sideslip, 1e-17 and below; the numbers are checked
 /// against the probe's to `TOL` first).
 const NOISY: usize = 78;
+/// The same at the sideslipped state (vanilla and bd, T746).
+const COVERED_S: (usize, usize) = (276, 276);
+const NOISY_S: usize = 0;
 /// RAVL's numbers against the probe's: a part of the largest of the
 /// column in the sample.
 const TOL: f64 = 1e-12;
@@ -269,6 +272,20 @@ fn the_fsb_listing_is_avls() {
     }
     assert_lines_covered("byte-for-byte lines", total, COVERED);
     assert_glibc_count("noisy lines", noisy, NOISY);
+}
+
+/// T746: the same at the sideslipped state of T390 (the probe of T745).
+#[test]
+fn the_sideslipped_fsb_listing_is_avls() {
+    let (mut total, mut noisy) = ((0, 0), 0);
+    for name in SIDESLIP_CASES {
+        let (lines, exact, n, worst) = check(Source::sideslipped(name));
+        eprintln!("{name} -s: {exact} of {lines} lines byte for byte, {n} noisy, worst {worst:e}");
+        total = (total.0 + lines, total.1 + exact);
+        noisy += n;
+    }
+    assert_lines_covered("byte-for-byte lines", total, COVERED_S);
+    assert_glibc_count("noisy lines", noisy, NOISY_S);
 }
 
 /// A surface's body-axis sums from its strips, as SFFORC adds them:

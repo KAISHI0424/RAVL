@@ -5,6 +5,7 @@ pub mod bdforc;
 pub mod body;
 pub mod body_setup;
 pub mod cdcl;
+pub mod dermatb;
 pub mod dermats;
 pub mod exec;
 pub mod freestream;
@@ -30,6 +31,7 @@ pub use body::{
 };
 pub use body_setup::{BodyVelocities, body_lines, body_velocities, source_core};
 pub use cdcl::{PolarOrderError, cdcl};
+pub use dermatb::{BodyAxisDeriv, BodyAxisDerivatives, body_axis_derivatives};
 pub use dermats::{
     ForceDerivatives, MomentDerivatives, StabilityDeriv, StabilityRates, StabilitySummary,
     VariableDerivative, force_derivatives, moment_derivatives, stability_rates, stability_summary,

@@ -8,8 +8,8 @@
 //! each control by its deflection), the loop's answer is known in advance:
 //! [`operating_point`] gives it, and [`solve`] runs the solver chain there
 //! (`SETUP`, `GUCALC`, `GDCALC`, `GAMSUM`, `VELSUM`, `AERO`, `TPFORC`).
-//! Run cases that trim (a variable driven by `CL`, a moment, ...) need the
-//! Newton loop itself, which comes with the trim tasks.
+//! Run cases that trim (a variable driven by `CL`, a moment, ...) go
+//! through [`exec`], AVL's Newton loop on [`newton_system`].
 
 use ravl_geom::Vec3;
 use ravl_geom::mesh::Mesh;
@@ -24,7 +24,7 @@ use crate::cdcl::PolarOrderError;
 use crate::freestream::vinfab;
 use crate::gamsum::{Flow, body_strengths, gamsum};
 use crate::hinge::{HingeMoment, hinge_moments};
-use crate::linsolve::LuError;
+use crate::linsolve::{Lu, LuError};
 use crate::mach::{MachError, prandtl_glauert};
 use crate::sfforc::{
     Loads, References, StabilityForce, StripForce, stability_force, strip_forces, strips_derivs,
@@ -435,6 +435,281 @@ pub fn newton_system(
         })
         .collect();
     Ok((vres, vsys))
+}
+
+/// `EXEC`'s convergence limit on the Newton step (`EPS`) and its largest
+/// angle (`DMAX`, 90 degrees as AVL rounds it).
+pub const TRIM_EPS: f64 = 0.00002;
+#[allow(clippy::approx_constant)] // AVL's rounded value, not pi/2
+pub const TRIM_DMAX: f64 = 1.5708;
+/// `NITMAX`: the iterations `X` allows.
+pub const TRIM_ITERATIONS: usize = 20;
+
+/// One Newton iteration of [`exec`]: the state its system was built at
+/// (alpha and beta in radians, the body rates per unit length, the
+/// deflections) and the step `EXEC` took, in the units it prints them
+/// (FORMAT 1905): alpha and beta in degrees, the rates as `pb/2V`,
+/// `qc/2V` and `rb/2V` (body axes), then each deflection.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrimStep {
+    pub alpha: f64,
+    pub beta: f64,
+    pub wrot: Vec3,
+    pub delcon: Vec<f64>,
+    pub step: Vec<f64>,
+}
+
+/// A converged [`exec`]: the operating point it stopped at (with the run
+/// case's Mach number, reference point and `CDo`), the solution there and
+/// every step taken.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Trimmed {
+    pub point: OperatingPoint,
+    pub solution: Solution,
+    pub steps: Vec<TrimStep>,
+}
+
+/// Which limit a Newton step broke.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrimLimit {
+    Alpha,
+    Beta,
+    RollRate,
+    PitchRate,
+    YawRate,
+}
+
+/// Why [`exec`] stopped without a solution.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TrimError {
+    /// A variable has no constraint (see [`constraint_residuals`]).
+    Constraint(DirectError),
+    /// The solver chain failed at a state.
+    Solve(SolveError),
+    /// The Newton system is singular (AVL divides by zero and carries on).
+    Singular {
+        steps: Vec<TrimStep>,
+        error: LuError,
+    },
+    /// A step went past `DMAX` (angles) or `5 DMAX / Bref` (rates):
+    /// "Cannot trim". `value` is what AVL prints: the angle in degrees or
+    /// the rate as `pb/2V`, `qc/2V` or `rb/2V`.
+    TooLarge {
+        steps: Vec<TrimStep>,
+        limit: TrimLimit,
+        value: f64,
+    },
+    /// No step fell below [`TRIM_EPS`] in the iterations allowed: "Trim
+    /// convergence failed".
+    NotConverged { steps: Vec<TrimStep> },
+}
+
+impl TrimError {
+    /// The line AVL prints (list-directed, so it starts with a blank).
+    #[must_use]
+    pub fn message(&self) -> String {
+        match self {
+            Self::TooLarge { limit, value, .. } => {
+                let what = match limit {
+                    TrimLimit::Alpha => "Alpha too large.  a =",
+                    TrimLimit::Beta => "Beta too large.  b =",
+                    TrimLimit::RollRate => "Roll rate too large.  pb/2V =",
+                    TrimLimit::PitchRate => "Pitch rate too large.  qc/2V =",
+                    TrimLimit::YawRate => "Yaw rate too large.  rb/2V =",
+                };
+                format!(
+                    " Cannot trim.  {what}{}",
+                    ravl_io::fortran_fmt::fortran_list_real(*value)
+                )
+            }
+            Self::NotConverged { .. } => " Trim convergence failed".to_string(),
+            Self::Constraint(e) => format!(" ? {e}"),
+            Self::Solve(e) => format!(" {e}"),
+            Self::Singular { error, .. } => format!(" {error}"),
+        }
+    }
+}
+
+impl std::fmt::Display for TrimError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.message().trim_start())
+    }
+}
+
+impl std::error::Error for TrimError {}
+
+/// `EXEC` with `niter` Newton iterations: from the state in `start` (the
+/// session's current alpha, beta, body rates and deflections, with the
+/// run case's Mach number, reference point and `CDo`), first set the
+/// variables the run case gives directly (alpha by alpha, and so on), then
+/// solve, build the Newton system ([`newton_system`]), step, and repeat
+/// until every step is below [`TRIM_EPS`] (radians, `pb/2V`-style rates,
+/// degrees). A step that would take an angle past [`TRIM_DMAX`] or a rate
+/// past `5 DMAX / Bref` stops as AVL does. `body_ref` is the point the
+/// bodies' setup is built about (see [`Session`]).
+///
+/// With `niter` 0 the state is solved as it is (AVL's `NITER = 0`).
+///
+/// # Errors
+/// [`TrimError`]; each failure carries the steps taken so far.
+// Ported from AVL 3.52 aoper.f: EXEC (the Newton loop)
+#[allow(clippy::too_many_arguments)]
+pub fn exec(
+    file: &AvlFile,
+    mesh: &Mesh,
+    icon: &[usize],
+    conval: &[f64],
+    start: &OperatingPoint,
+    deldes: &[f64],
+    niter: usize,
+    axes: AxisOptions,
+    body_ref: [f64; 3],
+) -> Result<Trimmed, TrimError> {
+    let refs = references(&file.header);
+    let dtr = std::f64::consts::PI / 180.0;
+    let mut p = start.clone();
+    let n = p.delcon.len();
+    if icon.len() != IVTOT + n || conval.len() != ICTOT + n {
+        return Err(TrimError::Constraint(DirectError::Controls {
+            expected: n,
+            found: icon.len().saturating_sub(IVTOT),
+        }));
+    }
+    if niter > 0 {
+        let own = |iv: usize, c: Constraint| icon[iv] == c.index();
+        let v = |c: Constraint| conval[c.index() - 1];
+        if own(0, Constraint::Alpha) {
+            p.alpha = v(Constraint::Alpha) * dtr;
+        }
+        if own(1, Constraint::Beta) {
+            p.beta = v(Constraint::Beta) * dtr;
+        }
+        if own(2, Constraint::RollRate) {
+            p.wrot.x = v(Constraint::RollRate) * 2.0 / refs.bref;
+        }
+        if own(3, Constraint::PitchRate) {
+            p.wrot.y = v(Constraint::PitchRate) * 2.0 / refs.cref;
+        }
+        if own(4, Constraint::YawRate) {
+            p.wrot.z = v(Constraint::YawRate) * 2.0 / refs.bref;
+        }
+    }
+    let solve_at = |p: &OperatingPoint| solve_with_body_setup(file, mesh, p, deldes, body_ref);
+    let mut solution = solve_at(&p).map_err(TrimError::Solve)?;
+    let mut steps: Vec<TrimStep> = Vec::new();
+    let dmaxa = TRIM_DMAX;
+    let dmaxr = 5.0 * TRIM_DMAX / refs.bref;
+    for _ in 0..niter {
+        let (vres, vsys) = newton_system(icon, conval, &p, &solution.totals, &refs, axes)
+            .map_err(TrimError::Constraint)?;
+        let nv = vres.len();
+        let rows: Vec<f64> = vsys.into_iter().flatten().collect();
+        let solved = Lu::from_rows(nv, &rows).and_then(|lu| lu.solve(&vres));
+        let delta = match solved {
+            Ok(x) => x,
+            Err(error) => return Err(TrimError::Singular { steps, error }),
+        };
+        let (dal, dbe) = (-delta[0], -delta[1]);
+        let (dwx, dwy, dwz) = (-delta[2], -delta[3], -delta[4]);
+        let ddc: Vec<f64> = delta[IVTOT..].iter().map(|d| -d).collect();
+        let mut step = vec![
+            dal / dtr,
+            dbe / dtr,
+            dwx * refs.bref / 2.0,
+            dwy * refs.cref / 2.0,
+            dwz * refs.bref / 2.0,
+        ];
+        step.extend(&ddc);
+        steps.push(TrimStep {
+            alpha: p.alpha,
+            beta: p.beta,
+            wrot: p.wrot,
+            delcon: p.delcon.clone(),
+            step,
+        });
+        let too_large = if (p.alpha + dal).abs() > dmaxa {
+            Some((TrimLimit::Alpha, (p.alpha + dal) / dtr))
+        } else if (p.beta + dbe).abs() > dmaxa {
+            Some((TrimLimit::Beta, (p.beta + dbe) / dtr))
+        } else if (p.wrot.x + dwx).abs() > dmaxr {
+            Some((TrimLimit::RollRate, (p.wrot.x + dwx) * refs.bref * 0.5))
+        } else if (p.wrot.y + dwy).abs() > dmaxr {
+            Some((TrimLimit::PitchRate, (p.wrot.y + dwy) * refs.cref * 0.5))
+        } else if (p.wrot.z + dwz).abs() > dmaxr {
+            Some((TrimLimit::YawRate, (p.wrot.z + dwz) * refs.bref * 0.5))
+        } else {
+            None
+        };
+        if let Some((limit, value)) = too_large {
+            return Err(TrimError::TooLarge {
+                steps,
+                limit,
+                value,
+            });
+        }
+        p.alpha += dal;
+        p.beta += dbe;
+        p.wrot = Vec3::new(p.wrot.x + dwx, p.wrot.y + dwy, p.wrot.z + dwz);
+        for (d, dd) in p.delcon.iter_mut().zip(&ddc) {
+            *d += dd;
+        }
+        solution = solve_at(&p).map_err(TrimError::Solve)?;
+        let delmax = [
+            dal.abs(),
+            dbe.abs(),
+            (dwx * refs.bref / 2.0).abs(),
+            (dwy * refs.cref / 2.0).abs(),
+            (dwz * refs.bref / 2.0).abs(),
+        ]
+        .into_iter()
+        .chain(ddc.iter().map(|d| d.abs()))
+        .fold(0.0f64, f64::max);
+        if delmax < TRIM_EPS {
+            return Ok(Trimmed {
+                point: p,
+                solution,
+                steps,
+            });
+        }
+    }
+    if niter > 0 {
+        return Err(TrimError::NotConverged { steps });
+    }
+    Ok(Trimmed {
+        point: p,
+        solution,
+        steps,
+    })
+}
+
+/// The lines `EXEC` prints for its steps (`INFO >= 1`): a header naming
+/// the variables (FORMAT 1902; `names` are the controls' `DNAME`, written
+/// with `A11`: cut or blank-padded to 11 bytes) and one line per step
+/// (FORMAT 1905: `I3`, then `E11.3` for each value).
+// Ported from AVL 3.52 aoper.f: EXEC (FORMAT 1902, 1905)
+pub fn trim_listing(names: &[&[u8]], steps: &[TrimStep]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(b" iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)  ");
+    // The 1X before the names is not written when there are none (the
+    // format stops at the first edit descriptor without an item).
+    if !names.is_empty() {
+        out.push(b' ');
+    }
+    for name in names {
+        let mut a = name.to_vec();
+        a.resize(11, b' ');
+        out.extend_from_slice(&a[..11]);
+    }
+    out.push(b'\n');
+    for (i, s) in steps.iter().enumerate() {
+        out.push(b' ');
+        out.extend_from_slice(ravl_io::fortran_fmt::fortran_i(i as i64 + 1, 3).as_bytes());
+        for v in &s.step {
+            out.extend_from_slice(ravl_io::fortran_fmt::fortran_e(*v, 11, 3).as_bytes());
+        }
+        out.push(b'\n');
+    }
+    out
 }
 
 /// Why the solver chain stopped.

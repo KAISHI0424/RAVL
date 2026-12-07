@@ -386,7 +386,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T333 | [auto] | S | Run-case constraint model, part 2: validation as AVL does it (one constraint per variable, a control driven by a moment, duplicate targets) | T332 | Exact error text for every invalid combination AVL refuses | done (2026-12-07, task/T333-constraint-check) |
 | T093 | [auto] | M | Newton trim loop (EXEC) | T088, T092 | Trims `plane` to AVL's alpha within 1e-8 | split (into T334–T335) |
 | T334 | [auto] | S | EXEC part 1: the Newton system for the constrained variables (residuals and Jacobian from the force sensitivities) | T088, T333 | Jacobian equals finite differences of the residual on plane to 1e-6, and an AVL probe to 1e-10 | done (2026-12-07, task/T334-newton-system) |
-| T335 | [auto] | S | EXEC part 2: the Newton loop with AVL's step limits and convergence test | T334 | Trims plane to AVL's alpha within 1e-8; iteration count equals AVL's | todo |
+| T335 | [auto] | S | EXEC part 2: the Newton loop with AVL's step limits and convergence test | T334 | Trims plane to AVL's alpha within 1e-8; iteration count equals AVL's | done (2026-12-07, task/T335-newton-loop) |
 | T094 | [auto] | S | Level and banked flight setup C1 (TRMSET) | T335 | Matches AVL for `plane` and `b737` run cases | todo |
 | T095 | [auto] | S | Looping flight setup C2 (TRMSET) | T094 | Matches AVL for a looping case | todo |
 | T096 | [auto] | M | Stability-axis derivatives (DERMATS) | T088 | Matches ST output for `vanilla` to 1e-6 | split (into T336–T337) |

@@ -1,0 +1,383 @@
+//! T335: EXEC's Newton loop. Every reference session (55 samples, 89 run
+//! cases, `tools/run_avl_ref.sh`) is replayed: the cases run in order, each
+//! starting from the state the previous one left (as AVL's globals do),
+//! with the session's body setup. Each case must converge to the state its
+//! FT output prints, in as many iterations as AVL's log shows, with the
+//! steps AVL printed; and the iterations of run case 1 of the six probe
+//! samples must pass through the states AVL's EXEC built its systems at
+//! (`tests/data/probes/exec/`, T334).
+
+mod common;
+
+use common::{DTR, load_case, printed_point};
+use ravl_aero::{
+    AxisOptions, OperatingPoint, Session, TRIM_ITERATIONS, TrimError, TrimLimit, Trimmed, exec,
+    trim_listing,
+};
+use ravl_geom::Vec3;
+use ravl_io::case::RunFile;
+use ravl_io::run::tables::Parameter;
+use ravl_testdata::{outputs_dir, reference_case, sample_cases, workspace_root};
+
+/// Each run case's iteration block in a session log: the header line and
+/// the step lines under it, in order (MODE's own EXEC comes after the run
+/// cases' and is not read).
+fn logged_blocks(log: &str) -> Vec<(String, Vec<String>)> {
+    let lines: Vec<&str> = log.lines().collect();
+    let mut out = Vec::new();
+    for (i, l) in lines.iter().enumerate() {
+        if !l.starts_with(" iter d(alpha)") {
+            continue;
+        }
+        let steps = lines[i + 1..]
+            .iter()
+            .take_while(|s| {
+                s.len() > 4 && s.as_bytes()[0] == b' ' && s[1..4].trim().parse::<usize>().is_ok()
+            })
+            .map(|s| s.to_string())
+            .collect();
+        out.push((l.to_string(), steps));
+    }
+    out
+}
+
+/// One replayed case: what, the trim, the FT state and the log's block.
+struct Replayed {
+    what: String,
+    trimmed: Trimmed,
+    printed: OperatingPoint,
+    listing: String,
+    logged: (String, Vec<String>),
+}
+
+fn replay(name: &str) -> Vec<Replayed> {
+    let (case, mesh) = load_case(name);
+    let reference = reference_case(name).unwrap();
+    let log = std::fs::read_to_string(outputs_dir().join(name).join("avl.log")).unwrap();
+    let blocks = logged_blocks(&log);
+    let names: Vec<Vec<u8>> = case
+        .avl
+        .control_names()
+        .iter()
+        .map(|n| n.as_bytes().to_vec())
+        .collect();
+    let name_refs: Vec<&[u8]> = names.iter().map(|n| n.as_slice()).collect();
+    let n = mesh.n_controls;
+    let header = &case.avl.header;
+    let mut session = Session::new();
+    // AVL's globals at start-up.
+    let (mut alpha, mut beta, mut wrot, mut delcon) =
+        (0.0, 0.0, Vec3::new(0.0, 0.0, 0.0), vec![0.0; n]);
+    let mut out = Vec::new();
+    for (ir, logged) in blocks.iter().enumerate().take(reference.forces.len()) {
+        let what = format!("{name} case {}", ir + 1);
+        let (icon, conval, mach, xyz_ref, cdref) = match &case.run {
+            RunFile::Read { tables: t, .. } => {
+                let par = |k: Parameter| t.parval[ir][k as usize];
+                (
+                    t.icon[ir].clone(),
+                    t.conval[ir].clone(),
+                    par(Parameter::Mach),
+                    [
+                        par(Parameter::XCg),
+                        par(Parameter::YCg),
+                        par(Parameter::ZCg),
+                    ],
+                    par(Parameter::Cd0),
+                )
+            }
+            _ => (
+                (1..=5).chain(11..=10 + n).collect(),
+                vec![0.0; 10 + n],
+                header.mach,
+                header.xyz_ref,
+                header.cdp_used(),
+            ),
+        };
+        let start = OperatingPoint {
+            alpha,
+            beta,
+            wrot,
+            delcon: delcon.clone(),
+            mach,
+            xyz_ref,
+            cdref,
+        };
+        let body_ref = session.enter(mach, xyz_ref);
+        let trimmed = exec(
+            &case.avl,
+            &mesh,
+            &icon,
+            &conval,
+            &start,
+            &vec![0.0; mesh.n_designs],
+            TRIM_ITERATIONS,
+            AxisOptions::default(),
+            body_ref,
+        )
+        .unwrap_or_else(|e| panic!("{what}: {e}"));
+        let p = &trimmed.point;
+        (alpha, beta, wrot, delcon) = (p.alpha, p.beta, p.wrot, p.delcon.clone());
+        let printed = printed_point(&case, &reference.forces[ir], ir, &what);
+        let listing = String::from_utf8(trim_listing(&name_refs, &trimmed.steps)).unwrap();
+        out.push(Replayed {
+            what,
+            trimmed,
+            printed,
+            listing,
+            logged: logged.clone(),
+        });
+    }
+    out
+}
+
+/// A printed step that is round-off: AVL's value and RAVL's are both below
+/// this, and need not agree.
+const NOISE: f64 = 1e-9;
+
+#[test]
+fn every_reference_session_replays() {
+    use rayon::prelude::*;
+    let all: Vec<Replayed> = sample_cases().par_iter().flat_map(|n| replay(n)).collect();
+    let (mut cases, mut iterations, mut numbers, mut noise) = (0, 0, 0, 0);
+    let mut worst = (0.0f64, String::new());
+    for r in &all {
+        let (p, w) = (&r.trimmed.point, &r.printed);
+        // The state, to 1e-8 (angles in degrees, rates as pb/2V...).
+        let refs = w.wrot; // body rates per unit length
+        let mut ours = vec![p.alpha / DTR, p.beta / DTR, p.wrot.x, p.wrot.y, p.wrot.z];
+        let mut want = vec![w.alpha / DTR, w.beta / DTR, refs.x, refs.y, refs.z];
+        ours.extend(&p.delcon);
+        want.extend(&w.delcon);
+        for (k, (o, t)) in ours.iter().zip(&want).enumerate() {
+            let err = (o - t).abs() / t.abs().max(1.0);
+            if err > worst.0 {
+                worst = (err, format!("{} variable {}", r.what, k + 1));
+            }
+            assert!(err < 1e-8, "{} variable {}: {o:e} vs {t:e}", r.what, k + 1);
+        }
+        // The iterations and the listing.
+        let (head, logged) = &r.logged;
+        let mut lines = r.listing.lines();
+        assert_eq!(lines.next().unwrap(), head.as_str(), "{}", r.what);
+        let ours: Vec<&str> = lines.collect();
+        assert_eq!(ours.len(), logged.len(), "{}: iterations", r.what);
+        for (o, l) in ours.iter().zip(logged) {
+            assert_eq!(o.len(), l.len(), "{}: {o} vs {l}", r.what);
+            assert_eq!(&o[..4], &l[..4]);
+            for (a, b) in o.as_bytes()[4..]
+                .chunks(11)
+                .zip(l.as_bytes()[4..].chunks(11))
+            {
+                let (a, b) = (
+                    std::str::from_utf8(a).unwrap(),
+                    std::str::from_utf8(b).unwrap(),
+                );
+                let (x, y): (f64, f64) = (a.trim().parse().unwrap(), b.trim().parse().unwrap());
+                numbers += 1;
+                if x.abs() < NOISE && y.abs() < NOISE {
+                    noise += 1;
+                } else {
+                    assert_eq!(a, b, "{}: step {o} vs {l}", r.what);
+                }
+            }
+        }
+        cases += 1;
+        iterations += ours.len();
+    }
+    eprintln!(
+        "{cases} cases, {iterations} iterations, {numbers} printed steps ({noise} round-off); \
+         worst state error {:e} at {}",
+        worst.0, worst.1
+    );
+    assert_eq!((cases, iterations, numbers, noise), COUNTS);
+}
+
+/// (run cases, Newton iterations, printed step values, those that are
+/// round-off on both sides) over the 55 reference sessions.
+const COUNTS: (usize, usize, usize, usize) = (89, 187, 1421, 1077);
+
+/// The probe's systems (T334) were built at these states: RAVL's loop
+/// builds its systems at the same ones, iteration by iteration, for run
+/// case 1 of the six probe samples (a fresh session each).
+#[test]
+fn iterations_pass_through_avls_states() {
+    let mut checked = 0;
+    for name in ["vanilla", "plane", "bd", "b737", "testdes", "supra"] {
+        let path = workspace_root().join(format!("tests/data/probes/exec/{name}-1.txt"));
+        let text = std::fs::read_to_string(path).unwrap();
+        let nums =
+            |l: &str| -> Vec<f64> { l.split_whitespace().map(|t| t.parse().unwrap()).collect() };
+        let states: Vec<Vec<f64>> = text
+            .lines()
+            .filter_map(|l| l.strip_prefix(" XSTATE"))
+            .map(|l| nums(l)[1..].to_vec())
+            .collect();
+        let deflections: Vec<Vec<f64>> = text
+            .lines()
+            .filter_map(|l| l.strip_prefix(" XDELCON"))
+            .map(nums)
+            .collect();
+        let replayed = replay(name);
+        let steps = &replayed[0].trimmed.steps;
+        assert_eq!(steps.len(), states.len(), "{name}");
+        for (k, (s, (st, dc))) in steps
+            .iter()
+            .zip(states.iter().zip(&deflections))
+            .enumerate()
+        {
+            let ours = [s.alpha, s.beta, s.wrot.x, s.wrot.y, s.wrot.z];
+            let peak = st.iter().chain(dc).fold(1e-3f64, |a, x| a.max(x.abs()));
+            for (o, t) in ours.iter().chain(&s.delcon).zip(st.iter().chain(dc)) {
+                assert!(
+                    (o - t).abs() < 1e-10 * peak,
+                    "{name} iteration {}: {o:e} vs {t:e}",
+                    k + 1
+                );
+            }
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 17);
+}
+
+/// Plane's run case 1 as `replay` sets it up for a fresh session.
+fn plane_case_one() -> (
+    ravl_io::case::Case,
+    ravl_geom::mesh::Mesh,
+    Vec<usize>,
+    Vec<f64>,
+    OperatingPoint,
+) {
+    let (case, mesh) = load_case("plane");
+    let RunFile::Read { tables: t, .. } = &case.run else {
+        panic!("plane has a .run file");
+    };
+    let par = |k: Parameter| t.parval[0][k as usize];
+    let start = OperatingPoint {
+        alpha: 0.0,
+        beta: 0.0,
+        wrot: Vec3::new(0.0, 0.0, 0.0),
+        delcon: vec![0.0; mesh.n_controls],
+        mach: par(Parameter::Mach),
+        xyz_ref: [
+            par(Parameter::XCg),
+            par(Parameter::YCg),
+            par(Parameter::ZCg),
+        ],
+        cdref: par(Parameter::Cd0),
+    };
+    let (icon, conval) = (t.icon[0].clone(), t.conval[0].clone());
+    (case, mesh, icon, conval, start)
+}
+
+fn run(
+    case: &ravl_io::case::Case,
+    mesh: &ravl_geom::mesh::Mesh,
+    icon: &[usize],
+    conval: &[f64],
+    start: &OperatingPoint,
+    niter: usize,
+) -> Result<Trimmed, TrimError> {
+    exec(
+        &case.avl,
+        mesh,
+        icon,
+        conval,
+        start,
+        &vec![0.0; mesh.n_designs],
+        niter,
+        AxisOptions::default(),
+        start.xyz_ref,
+    )
+}
+
+#[test]
+fn failures_stop_as_avl_does() {
+    let (case, mesh, icon, conval, start) = plane_case_one();
+    // Plane trims in 3 iterations; 2 are not enough.
+    assert_eq!(
+        run(&case, &mesh, &icon, &conval, &start, 3)
+            .unwrap()
+            .steps
+            .len(),
+        3
+    );
+    let e = run(&case, &mesh, &icon, &conval, &start, 2).unwrap_err();
+    assert!(matches!(&e, TrimError::NotConverged { steps } if steps.len() == 2));
+    assert_eq!(e.message(), " Trim convergence failed");
+    // No iterations: the start state as it is (alpha 0, not trimmed, and
+    // no direct setting), solved.
+    let t = run(&case, &mesh, &icon, &conval, &start, 0).unwrap();
+    assert!(t.steps.is_empty());
+    assert_eq!(
+        (t.point.alpha, t.point.delcon.clone()),
+        (0.0, start.delcon.clone())
+    );
+
+    // A CL plane cannot reach: the first step takes alpha past 90 degrees.
+    let mut high = conval.clone();
+    high[5] = 60.0;
+    let e = run(&case, &mesh, &icon, &high, &start, 20).unwrap_err();
+    let TrimError::TooLarge {
+        steps,
+        limit,
+        value,
+    } = &e
+    else {
+        panic!("{e:?}");
+    };
+    assert_eq!((steps.len(), *limit), (1, TrimLimit::Alpha));
+    assert!(*value > 90.0, "{value}");
+    assert!(
+        e.message()
+            .starts_with(" Cannot trim.  Alpha too large.  a =")
+    );
+
+    // Alpha and beta both driven by CL (T333's session): X still runs
+    // EXEC, which fails; AVL's own failure message is matched by text.
+    let mut shared = icon.clone();
+    shared[1] = 6;
+    let mut cl = conval.clone();
+    cl[5] = 0.5;
+    let e = run(&case, &mesh, &shared, &cl, &start, 20).unwrap_err();
+    assert!(
+        matches!(e, TrimError::Singular { .. } | TrimError::TooLarge { .. }),
+        "{e:?}"
+    );
+    let log = std::fs::read_to_string(workspace_root().join("tests/data/conset/plane-shared.log"))
+        .unwrap();
+    let line = log
+        .lines()
+        .find(|l| l.starts_with(" Cannot trim."))
+        .unwrap();
+    let avl = TrimError::TooLarge {
+        steps: Vec::new(),
+        limit: TrimLimit::Beta,
+        value: line.split('=').nth(1).unwrap().trim().parse().unwrap(),
+    };
+    assert_eq!(avl.message(), line);
+    assert_eq!(avl.to_string(), line.trim_start());
+    for (limit, text) in [
+        (
+            TrimLimit::RollRate,
+            " Cannot trim.  Roll rate too large.  pb/2V =",
+        ),
+        (
+            TrimLimit::PitchRate,
+            " Cannot trim.  Pitch rate too large.  qc/2V =",
+        ),
+        (
+            TrimLimit::YawRate,
+            " Cannot trim.  Yaw rate too large.  rb/2V =",
+        ),
+    ] {
+        let m = TrimError::TooLarge {
+            steps: Vec::new(),
+            limit,
+            value: 0.5,
+        }
+        .message();
+        assert_eq!(m, format!("{text}  0.50000000000000000     "));
+    }
+}

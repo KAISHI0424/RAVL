@@ -15,14 +15,14 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 1. T350 `ravl solve` (the harness T330 and the force check T331 are done), then T351, T355; T266, T362, T363 are unblocked
 2. T749 `aoutput_bug.f` check
 3. Listings: FSB in the builder T744, its sideslipped state T745, T746 and consistency T747; image planes T724, run case 2 T727, T728
-4. Trim (EXEC T332 to T335, T707, T732, T733 done 2026-12-07): follow-ups T763, T764 (T750 to T757, T760 to T762, T765 done; how it works: docs/trim.md); the trim setups T370, T094, T095; in the CLI T759, T758 after T350
+4. Trim (EXEC T332 to T335, T707, T732, T733 done 2026-12-07): follow-ups T767, T768, T769, T764, T766, T763 (T750 to T757, T760 to T762, T765 done; how it works: docs/trim.md); T770 after T350; the trim setups T370, T094, T095; in the CLI T759, T758 after T350
 5. T293, T294 apparent mass; T374 SYSMAT reference data, then T338, T339 and the eigenvalues T106
 6. T302, T303, T353, T354 dump follow-ups; T356 near-field option; T364, T365, T366 force property and edge-case tests
 7. CLI: T350 `ravl solve` and its options (T351, T355, T378 to T381, T703 to T705, T717, T734 to T741); the 2nd porting thread works T624 to T638 and T654 to T665 (fmt, runcases, stl, I/O)
 8. T159 and T091 benchmarks, T382 xtask tests read clap, T383 merge-train scripts in the repository
 9. (Phase 8b theory tasks are worked in their own thread since 2026-12-06; T719, T720 and T743 were added for it on 2026-12-07.)
 10. For Kaishi: T384, how security advisories should gate pull requests; T396, what `ravl solve` does about AVL's stale body setup; T399, whether to print a neutral point by its definition next to AVL's
-11. Task numbers: the porting thread's new tasks continue at T766 (T400 to T699 belong to the theory, extension and second porting threads)
+11. Task numbers: the porting thread's new tasks continue at T771 (T400 to T699 belong to the theory, extension and second porting threads)
 
 **CI (2026-12-06):** GitHub Actions stopped starting jobs overnight (private-repo minutes used up); Kaishi made the repository public that morning, so CI is free again and the held pull requests are merged in stack order as they turn green.
 
@@ -440,6 +440,11 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T763 | [needs-you] | S | Decide whether RAVL offers an exact-Jacobian trim option beside AVL's (AVL's CY row misses `CDREF*VINF_B(2)` and its CL row the bodies' drag, T334): faster convergence but iteration counts that differ from AVL's | T334 | Kaishi's decision recorded in TASKS.md | todo |
 | T764 | [auto] | S | Trim at a sideslipped state: a recorded AVL session trims vanilla and bd with beta driven by the yawing moment and the rudder by the side force from T390's state, and RAVL's session gives the same states and iteration listings | T335, T390 | States to 1e-10, listings byte for byte round-off excepted | todo |
 | T765 | [auto] | S | Trim with design variables set (`DELDES` not zero, OPER's design-variable values): the probe run with a design value on testdes, and RAVL's Newton system and trimmed state against it | T334 | Every row to 1e-12 of its peak; states to 1e-12 | done 2026-12-07 (task/T765-trim-designs): `tools/probes/exec/run.sh` gains `--deldes` (OPER's DE) and `--set`; `testdes-1-g.txt` is run case 1 of testdes with design changes 0.5, -0.25, 0.75, -1, 0.125 and alpha by a CL of 0.6 (with zero changes the old probe file did not move: every variable was set directly). RAVL's loop and systems with the same `DELDES` match all 3 iterations (15 rows) to 3.4e-16 of the row's peak; without the changes the check fails (`newton_system.rs::design_changes_as_avl_builds_them`) |
+| T766 | [auto] | S | Run files with a NaN or infinite value: what RUNGET does with `NaN`, `Inf` and `-Inf` in a constraint value, a parameter (Mach, CG, CDo) and a deflection line, pinned by scenario files through the real routine, and RAVL's `.run` reader giving the same tables or a clear error | T760 | Exact AVL log lines per scenario; RAVL's tables bit for bit (NaN as NaN) or its error message pinned | todo |
+| T767 | [auto] | S | Trim with a singular Newton system: a control with no effect (a surface whose strips carry no load, or a control on a NOLOAD surface) driven by a moment; record what AVL's EXEC prints (it divides by zero) and pin RAVL's outcome: the same steps and message, or `TrimError::Singular` with its text | T335 | A recorded AVL session byte for byte; RAVL's outcome pinned; one changed key fails the test | todo |
+| T768 | [auto] | S | `Session` keeps its `Prepared` setup between run cases while the Mach number and reference point stay the same (AVL keeps LAIC, LVEL and LSRD), so `execute_all` on a sample with many cases sets the solver up once | T751 | `execute_all` results bit for bit equal to today's on all 55 reference sessions; a release test shows the second case of a session costs under half the first | todo |
+| T769 | [auto] | S | Newton convergence property: on cases whose Jacobian has no missing term (no bodies, `CDo` 0), the largest residual falls at least quadratically from the second step on (r_{k+1} <= C r_k^2 with C pinned per sample) | T762 | Holds on every such reference case (count pinned); C found and pinned; a damped step (half the update) fails it | todo |
+| T770 | [auto] | S | Trim history in the CLI's JSON output: `ravl solve --json` on a trimmed run case lists each step's state, step and residuals (`TrimStep`), with a schema in `docs/schema/` | T762, T350 | JSON validates against the schema; the steps equal `exec`'s on plane and b737 case 1; an untrimmed case lists one step | todo |
 
 ## Phase 5: Flight dynamics
 

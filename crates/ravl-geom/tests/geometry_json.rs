@@ -359,6 +359,7 @@ fn the_document_layout_is_fixed() {
             "bodies",
             "body_nodes",
             "n_controls",
+            "n_designs",
             "strips",
             "surfaces",
             "vortices"
@@ -386,13 +387,50 @@ fn an_empty_mesh_round_trips() {
     assert_eq!(
         text,
         "{\n  \"schema\": 1,\n  \"axes\": \"x aft, y right, z up\",\n  \"mesh\": {\n    \
-         \"n_controls\": 0,\n    \"surfaces\": [],\n    \"strips\": [],\n    \
+         \"n_controls\": 0,\n    \"n_designs\": 0,\n    \"surfaces\": [],\n    \"strips\": [],\n    \
          \"vortices\": [],\n    \"bodies\": [],\n    \"body_nodes\": []\n  }\n}\n"
     );
     assert!(same_bits(&from_json(&text).unwrap(), &m));
     // A file without surfaces (supraf) gives a mesh with no elements.
     let s = mesh_of("supraf");
     assert!(same_bits(&from_json(&to_json(&s)).unwrap(), &s));
+}
+
+/// T315 added the design sensitivities (`n_designs`, `incidence_g`,
+/// `normal_control_g`, `normal_vortex_g`); a document written before them
+/// still reads, as a mesh without design variables.
+#[test]
+fn documents_without_design_fields_still_read() {
+    let m = mesh_of("vanilla");
+    assert_eq!(m.n_designs, 0);
+    let mut doc = to_value(&m);
+    let mesh = doc["mesh"].as_object_mut().unwrap();
+    assert!(mesh.remove("n_designs").is_some());
+    for s in mesh["strips"].as_array_mut().unwrap() {
+        assert!(s.as_object_mut().unwrap().remove("incidence_g").is_some());
+    }
+    for v in mesh["vortices"].as_array_mut().unwrap() {
+        let v = v.as_object_mut().unwrap();
+        assert!(v.remove("normal_control_g").is_some());
+        assert!(v.remove("normal_vortex_g").is_some());
+    }
+    let text = serde_json::to_string(&doc).unwrap();
+    assert!(!text.contains("_g\""), "every design field removed");
+    assert!(same_bits(&from_json(&text).unwrap(), &m));
+    // A mesh with design variables keeps them through a round trip.
+    let d = mesh_of("testdes");
+    assert_eq!(d.n_designs, 5);
+    assert!(
+        d.strips
+            .iter()
+            .any(|s| s.incidence_g.iter().any(|&g| g != 0.0))
+    );
+    assert!(
+        d.vortices
+            .iter()
+            .any(|v| v.normal_control_g.iter().any(|g| g.x != 0.0))
+    );
+    assert!(same_bits(&from_json(&to_json(&d)).unwrap(), &d));
 }
 
 fn err(text: &str) -> String {

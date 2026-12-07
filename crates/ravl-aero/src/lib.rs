@@ -42,7 +42,7 @@ pub use dermats::{
     variable_derivatives,
 };
 pub use exec::{
-    AxisOptions, DirectError, OperatingPoint, Solution, SolveError, body_setup_reference,
+    AxisOptions, DirectError, OperatingPoint, Session, Solution, SolveError, body_setup_reference,
     operating_point, references, session_body_reference, solve, solve_with_body_setup,
 };
 pub use freestream::{Freestream, vinfab};

@@ -6,12 +6,18 @@ GPL-3.0 Rust port of MIT's AVL 3.52 (Mark Drela and Harold Youngren).
 Status: early development (Phase 7a in `TASKS.md`). The first milestone adds
 syntax colours, error checks and a model tree of the airplane.
 
-**3D view:** run **RAVL: Show 3D Geometry** (or the globe button on the RAVL
-Model tree) to draw the open `.avl` file's surfaces, panels and bodies beside
+**3D view:** click the globe button at the top right of an open `.avl` file
+(or on the RAVL Model tree, or run **RAVL: Show 3D Geometry**) to draw the open `.avl` file's surfaces, panels and bodies beside
 the editor. Drag to orbit, Shift+drag or right-drag to pan, scroll to zoom,
 double-click to frame the whole model. Selecting a tree item highlights its
 surface (and its `YDUPLICATE` image); clicking a surface jumps to its
 `SURFACE` line. The view redraws as you edit.
+
+**Restricted Mode:** the extension also works in folders you have not
+trusted, because it only reads AVL files. The one difference: a folder's own
+`ravl.serverPath` setting is ignored until you trust the folder (your user
+setting still applies), so an untrusted folder cannot make VS Code run a
+program of its choosing.
 
 ## Install a build from CI
 

@@ -1,0 +1,28 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH ravl-mass 1  "ravl-mass 0.0.1" 
+.SH NAME
+ravl\-mass \- Print the mass summary of a mass file (.mass), as AVL\*(Aqs MASS command does
+.SH SYNOPSIS
+\fBravl mass\fR [\fB\-\-avl\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+.SH DESCRIPTION
+Print the mass summary of a mass file (.mass), as AVL\*(Aqs MASS command does
+.SH OPTIONS
+.TP
+\fB\-\-avl\fR \fI<AVL>\fR
+The .avl file whose reference point (Xref Yref Zref) the summary prints [default: <name>.avl beside the mass file, if any]
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+<\fIFILE\fR>
+The .mass file
+.SH VERSION
+v0.0.1
+Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL\-3.0\-or\-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.

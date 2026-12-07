@@ -14,9 +14,12 @@
 
 mod common;
 
-use common::{load_case, printed_point};
+use common::{compare_mrf, load_case, printed_point};
 
-use ravl_aero::{HingeRow, OperatingPoint, References, hinge_table, references, solve};
+use ravl_aero::{
+    AxisOptions, HingeRow, OperatingPoint, References, hinge_moments_mrf, hinge_table, references,
+    solve,
+};
 use ravl_geom::mesh::Mesh;
 use ravl_io::case::{Case, RunFile};
 use ravl_io::run::tables::Parameter;
@@ -213,6 +216,40 @@ fn ravls_hinge_moments_are_avls() {
         }
     }
     eprintln!("worst {:e} ({})", worst.0, worst.1);
+}
+
+/// T393: the MRF writer. AVL's own numbers through it are AVL's
+/// `mrf/hm-1.txt` byte for byte; RAVL's own file equals AVL's line for
+/// line, the layout byte for byte and each hinge moment to `TOL` of the
+/// sample's largest.
+#[test]
+fn the_mrf_listing_is_avls() {
+    let axes = AxisOptions::default();
+    for name in SOLVER_CASES {
+        let s = sample(name);
+        let raw = command_output(name, CommandFormat::Mrf, "hm")
+            .unwrap()
+            .replace("\r\n", "\n");
+        let chinge: Vec<f64> = s.avl.iter().map(|r| r.1).collect();
+        assert_eq!(
+            hinge_moments_mrf(s.refs, axes, &rows(&s.avl, &chinge, &s.deflections)),
+            raw,
+            "{name}: AVL's numbers through the MRF writer"
+        );
+        let sol = solve(&s.case.avl, &s.mesh, &s.point, &vec![0.0; s.mesh.n_designs]).unwrap();
+        let own: Vec<f64> = sol.hinges.iter().map(|h| h.value).collect();
+        let peak = s.avl.iter().fold(0.0f64, |m, r| m.max(r.1.abs()));
+        // Hinge moments are below 1, so compare_mrf's scale (the line's
+        // largest, at least 1) makes this an absolute limit.
+        assert!(chinge.iter().all(|c| c.abs() < 1.0), "{name}");
+        let worst = compare_mrf(
+            &format!("{name} mrf/hm-1"),
+            &hinge_moments_mrf(s.refs, axes, &rows(&s.avl, &own, &s.point.delcon)),
+            &raw,
+            TOL * peak,
+        );
+        eprintln!("{name}: own MRF file to {worst:e}");
+    }
 }
 
 /// End to end: RAVL's own table. A line is AVL's byte for byte unless one

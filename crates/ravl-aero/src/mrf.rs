@@ -10,6 +10,7 @@ use crate::exec::AxisOptions;
 use crate::influence::ImagePlanes;
 use crate::outbody::BodyForceRow;
 use crate::outele::ElementSurface;
+use crate::outhinge::HingeRow;
 use crate::outst::VariableColumn;
 use crate::outsurf::{SurfaceForceRow, SurfaceStrips};
 use crate::outtot::{TotalForceHeader, TotalForceValues, axis_type, byte_field};
@@ -596,6 +597,25 @@ pub fn element_forces_mrf(
                 vortex += 1;
             }
         }
+    }
+    out
+}
+
+/// MRFHINGE's listing (the `HM` command's MRF file): the references and
+/// one line per control, its `CHINGE` and its name in 16 bytes (the
+/// deflection is not written).
+// Ported from AVL 3.52 aoutmrf.f: MRFHINGE
+#[must_use]
+pub fn hinge_moments_mrf(refs: References, axes: AxisOptions, rows: &[HingeRow]) -> String {
+    let mut out = format!("HINGE\nVERSION 1.0\n{}\n", axis_type(axes));
+    out += &line(&[refs.sref, refs.cref], 6, "| Sref, Cref");
+    out += &format!("{}  | # controls\n", fortran_i(rows.len() as i64, 4));
+    for r in rows {
+        out += &format!(
+            "{}  {}  | Control Hinge Moments (referred to Sref, Cref) : Chinge, Control\n",
+            es(r.chinge),
+            byte_field(r.name, 16)
+        );
     }
     out
 }

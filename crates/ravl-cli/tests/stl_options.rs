@@ -362,6 +362,7 @@ fn help_text() {
          \x20     --ascii             Write ASCII STL (a `solid NAME` block per solid, numbers that read back exactly) instead of binary\n\
          \x20     --chord-points <N>  Resample every wing section to N points along the chord, on each of the upper and lower surfaces (cosine spacing, dense at the edges) [default: each airfoil's own points]\n\
          \x20     --body-points <N>   Points around each body ring [default: 24]\n\
+         \x20     --scale <K|m>       Multiply every coordinate by K, or give m to convert to metres with the Lunit of FILE's .mass file (FILE with the extension .mass; units m, cm, mm, ft, in)\n\
          \x20 -h, --help              Print help\n\
          \x20 -V, --version           Print version\n"
     );

@@ -13,8 +13,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use ravl_cli::cli::Scale;
 use ravl_geom::loft::MeshOptions;
-use ravl_geom::solids::{CaseSolids, SolidKind, case_solids};
+use ravl_geom::solids::{CaseSolids, SolidKind, case_solids, mass_file_metres};
 
 use crate::check::{error_text, warning_lines};
 
@@ -32,6 +33,8 @@ pub struct Options {
     pub chord_points: Option<usize>,
     /// Points around each body ring.
     pub body_points: usize,
+    /// Scale every coordinate (task T636).
+    pub scale: Option<Scale>,
 }
 
 impl Default for Options {
@@ -40,6 +43,7 @@ impl Default for Options {
             ascii: false,
             chord_points: None,
             body_points: BODY_POINTS,
+            scale: None,
         }
     }
 }
@@ -84,6 +88,41 @@ pub fn solids(
             .map_err(|e| e.to_string())?;
     }
     Ok(c.with_touching_pairs_merged(file))
+}
+
+/// The `.mass` file `--scale m` reads: `file` with the extension `.mass`.
+pub fn mass_path(file: &Path) -> PathBuf {
+    file.with_extension("mass")
+}
+
+/// `c` scaled as `scale` says, with the note `ravl stl` prints for
+/// `--scale m` (empty for a plain factor or no scale).
+///
+/// # Errors
+/// The text of the [`ravl_geom::solids::ScaleError`]: a `.mass` file that
+/// can't be read, or whose `Lunit` gives no known unit.
+pub fn apply_scale(
+    c: CaseSolids,
+    file: &Path,
+    scale: Option<Scale>,
+) -> Result<(CaseSolids, String), String> {
+    let (k, note) = match scale {
+        None => return Ok((c, String::new())),
+        Some(Scale::Factor(k)) => (k, String::new()),
+        Some(Scale::Metres) => {
+            let mass = mass_path(file);
+            let k = mass_file_metres(&mass).map_err(|e| e.to_string())?;
+            (
+                k,
+                format!(
+                    "ravl stl: scaling by {k} to metres (Lunit of {})\n",
+                    mass.display()
+                ),
+            )
+        }
+    };
+    let c = c.scaled(k).map_err(|e| e.to_string())?;
+    Ok((c, note))
 }
 
 /// The notes `ravl stl` prints before writing: one per skipped surface or
@@ -155,6 +194,16 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
         Ok(c) => c,
         Err(e) => {
             eprintln!("ravl stl: can't mesh {name}: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let c = match apply_scale(c, path, options.scale) {
+        Ok((c, note)) => {
+            eprint!("{note}");
+            c
+        }
+        Err(e) => {
+            eprintln!("ravl stl: can't scale {name}: {e}");
             return ExitCode::FAILURE;
         }
     };

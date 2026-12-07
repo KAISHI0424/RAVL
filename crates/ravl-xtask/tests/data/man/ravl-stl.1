@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-stl \- Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL file, a named solid each
 .SH SYNOPSIS
-\fBravl stl\fR [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-ascii\fR] [\fB\-\-chord\-points\fR] [\fB\-\-body\-points\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl stl\fR [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-ascii\fR] [\fB\-\-chord\-points\fR] [\fB\-\-body\-points\fR] [\fB\-\-scale\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL file, a named solid each
 .SH OPTIONS
@@ -20,6 +20,9 @@ Resample every wing section to N points along the chord, on each of the upper an
 .TP
 \fB\-\-body\-points\fR \fI<N>\fR [default: 24]
 Points around each body ring
+.TP
+\fB\-\-scale\fR \fI<K|m>\fR
+Multiply every coordinate by K, or give m to convert to metres with the Lunit of FILE\*(Aqs .mass file (FILE with the extension .mass; units m, cm, mm, ft, in)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

@@ -119,7 +119,33 @@ pub enum Command {
         /// Points around each body ring
         #[arg(long, value_name = "N", default_value_t = 24, value_parser = at_least::<3>)]
         body_points: usize,
+        /// Multiply every coordinate by K, or give m to convert to metres
+        /// with the Lunit of FILE's .mass file (FILE with the extension
+        /// .mass; units m, cm, mm, ft, in)
+        #[arg(long, value_name = "K|m", value_parser = scale)]
+        scale: Option<Scale>,
     },
+}
+
+/// `ravl stl --scale`: a factor, or metres from the `.mass` file's `Lunit`
+/// (task T636).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Scale {
+    /// Multiply every coordinate by this positive number.
+    Factor(f64),
+    /// Convert to metres with the `.mass` file's `Lunit`.
+    Metres,
+}
+
+/// `m`, or a positive finite number, for `--scale`.
+fn scale(s: &str) -> Result<Scale, String> {
+    if s == "m" {
+        return Ok(Scale::Metres);
+    }
+    match s.parse::<f64>() {
+        Ok(k) if k.is_finite() && k > 0.0 => Ok(Scale::Factor(k)),
+        _ => Err("must be a positive number, or m for metres from the .mass file's Lunit".into()),
+    }
 }
 
 /// A whole number from `MIN` up, for a count option.

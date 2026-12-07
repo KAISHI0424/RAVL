@@ -110,7 +110,7 @@ fn the_trim_page_names_real_items_and_tests() {
             );
         }
     }
-    assert_eq!((items, tests, paths), (28, 35, 11));
+    assert_eq!((items, tests, paths), (29, 37, 11));
 }
 
 #[test]
@@ -123,6 +123,6 @@ fn a_wrong_name_is_caught() {
     assert!(!declares_pub(&exec, "Prepare"));
     assert!(!declares_pub(&exec, "no_such_item"));
     let fns = test_functions(&read("crates/ravl-aero/tests/trim_speed.rs"));
-    assert_eq!(fns.len(), 3);
+    assert_eq!(fns.len(), 5);
     assert!(!fns.iter().any(|f| f == "state"), "a helper is not a test");
 }

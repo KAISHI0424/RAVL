@@ -652,6 +652,24 @@ pub fn exec(
     axes: AxisOptions,
     body_ref: [f64; 3],
 ) -> Result<Trimmed, TrimError> {
+    let p = exec_start(file, icon, conval, start, niter)?;
+    // AVL keeps the influence matrices, unit solutions and body setup
+    // across the Newton iterations: build them once.
+    let prepared =
+        Prepared::new(file, mesh, p.mach, p.xyz_ref, body_ref).map_err(TrimError::Solve)?;
+    newton_loop(file, mesh, &prepared, icon, conval, p, deldes, niter, axes)
+}
+
+/// `EXEC`'s start: the constraint tables checked against the number of
+/// controls, then (with `niter` > 0) the flight variables the run case
+/// gives directly set from `start`.
+fn exec_start(
+    file: &AvlFile,
+    icon: &[usize],
+    conval: &[f64],
+    start: &OperatingPoint,
+    niter: usize,
+) -> Result<OperatingPoint, TrimError> {
     let refs = references(&file.header);
     let dtr = std::f64::consts::PI / 180.0;
     let mut p = start.clone();
@@ -681,10 +699,27 @@ pub fn exec(
             p.wrot.z = v(Constraint::YawRate) * 2.0 / refs.bref;
         }
     }
-    // AVL keeps the influence matrices, unit solutions and body setup
-    // across the Newton iterations: build them once.
-    let prepared =
-        Prepared::new(file, mesh, p.mach, p.xyz_ref, body_ref).map_err(TrimError::Solve)?;
+    Ok(p)
+}
+
+/// [`exec`] with a setup built already (a [`Session`] keeps one between
+/// run cases, as AVL keeps `LAIC`, `LSRD` and `LVEL`). `start` must carry
+/// the run case's direct settings and `prepared` must serve it.
+#[allow(clippy::too_many_arguments)]
+fn newton_loop(
+    file: &AvlFile,
+    mesh: &Mesh,
+    prepared: &Prepared,
+    icon: &[usize],
+    conval: &[f64],
+    start: OperatingPoint,
+    deldes: &[f64],
+    niter: usize,
+    axes: AxisOptions,
+) -> Result<Trimmed, TrimError> {
+    let refs = references(&file.header);
+    let dtr = std::f64::consts::PI / 180.0;
+    let mut p = start;
     let solve_at = |p: &OperatingPoint| prepared.solve(file, mesh, p, deldes);
     let mut solution = solve_at(&p).map_err(TrimError::Solve)?;
     let mut steps: Vec<TrimStep> = Vec::new();
@@ -961,11 +996,21 @@ pub fn body_setup_reference(
 /// Mach number differs from the one the setup was built at (compared as
 /// AVL compares them, so a NaN always rebuilds), or after
 /// [`Session::reset_body_setup`].
+///
+/// A session also keeps the solver's setup (influence matrices, unit
+/// solutions, velocity matrices) from one case to the next while the Mach
+/// number, the reference point and the bodies' setup point stay the same,
+/// as AVL keeps `LAIC`, `LVEL` and `LSRD`; results are bit for bit those of
+/// a fresh setup. A session serves one configuration: after changing the
+/// geometry, start a new one (or call [`Session::reset_body_setup`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Session {
     /// The Mach number and reference point of the current setup (AVL's
     /// `AMACH` and `XYZREF` when `LSRD` was last set).
     held: Option<(f64, [f64; 3])>,
+    /// The solver setup of the last case executed, reused by the next one
+    /// at the same Mach number and points (T768).
+    kept: KeptSetup,
     /// AVL's operating state between run cases (`ALFA`, `BETA`, `WROT`,
     /// `DELCON`): where the next [`Session::exec`] starts. Zero at
     /// start-up; an empty `delcon` means every deflection is zero.
@@ -973,6 +1018,17 @@ pub struct Session {
     beta: f64,
     wrot: [f64; 3],
     delcon: Vec<f64>,
+}
+
+/// A kept [`Prepared`]. It only saves work: a setup is rebuilt exactly
+/// as it was, so two sessions are equal whatever setups they keep.
+#[derive(Debug, Clone, Default)]
+struct KeptSetup(Option<std::sync::Arc<Prepared>>);
+
+impl PartialEq for KeptSetup {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 impl Session {
@@ -994,6 +1050,7 @@ impl Session {
     /// the next case builds it again about its own reference point.
     pub fn reset_body_setup(&mut self) {
         self.held = None;
+        self.kept = KeptSetup::default();
     }
 
     /// Executes a case at `mach` and `xyz_ref` as far as the body setup
@@ -1047,17 +1104,32 @@ impl Session {
     ) -> Result<Trimmed, TrimError> {
         let start = self.start(case, mesh.n_controls);
         let body_ref = self.enter(case.mach, case.xyz_ref);
-        let r = exec(
-            file,
-            mesh,
-            &case.icon,
-            &case.conval,
-            &start,
-            deldes,
-            niter,
-            axes,
-            body_ref,
-        );
+        let r = exec_start(file, &case.icon, &case.conval, &start, niter).and_then(|p| {
+            let kept = self
+                .kept
+                .0
+                .as_ref()
+                .filter(|k| k.is_for(mesh, p.mach, p.xyz_ref, body_ref));
+            let prepared = match kept {
+                Some(k) => std::sync::Arc::clone(k),
+                None => std::sync::Arc::new(
+                    Prepared::new(file, mesh, p.mach, p.xyz_ref, body_ref)
+                        .map_err(TrimError::Solve)?,
+                ),
+            };
+            self.kept = KeptSetup(Some(std::sync::Arc::clone(&prepared)));
+            newton_loop(
+                file,
+                mesh,
+                &prepared,
+                &case.icon,
+                &case.conval,
+                p,
+                deldes,
+                niter,
+                axes,
+            )
+        });
         let left = match &r {
             Ok(t) => Some(&t.point),
             Err(e) => e.point(),
@@ -1169,6 +1241,18 @@ pub fn solve_with_body_setup(
     Prepared::new(file, mesh, point.mach, point.xyz_ref, body_ref)?.solve(file, mesh, point, deldes)
 }
 
+/// The counts [`Prepared`] checks a kept setup against.
+fn mesh_shape(mesh: &Mesh) -> [usize; 6] {
+    [
+        mesh.vortices.len(),
+        mesh.strips.len(),
+        mesh.surfaces.len(),
+        mesh.bodies.len(),
+        mesh.n_controls,
+        mesh.n_designs,
+    ]
+}
+
 /// What the solver chain builds before it knows the state: the influence
 /// matrices at one Mach number, their unit solutions about one reference
 /// point, the velocity matrices, the bodies' setup and the Trefftz-plane
@@ -1181,6 +1265,10 @@ pub fn solve_with_body_setup(
 pub struct Prepared {
     mach: f64,
     xyz_ref: [f64; 3],
+    body_ref: [f64; 3],
+    /// The mesh's vortex, strip, surface, body, control and design
+    /// counts: a cheap guard against a setup kept for another mesh.
+    shape: [usize; 6],
     beta: f64,
     planes: crate::influence::ImagePlanes,
     core: crate::influence::CoreSize,
@@ -1227,6 +1315,8 @@ impl Prepared {
         Ok(Self {
             mach,
             xyz_ref,
+            body_ref,
+            shape: mesh_shape(mesh),
             beta,
             planes,
             core,
@@ -1246,6 +1336,17 @@ impl Prepared {
     pub fn serves(&self, point: &OperatingPoint) -> bool {
         self.mach.to_bits() == point.mach.to_bits()
             && self.xyz_ref.map(f64::to_bits) == point.xyz_ref.map(f64::to_bits)
+    }
+
+    /// Whether this setup is the one `Prepared::new(_, mesh, mach,
+    /// xyz_ref, body_ref)` would build for a mesh of `mesh`'s size: the
+    /// Mach number and the two points compared bit for bit.
+    fn is_for(&self, mesh: &Mesh, mach: f64, xyz_ref: [f64; 3], body_ref: [f64; 3]) -> bool {
+        let bits = |v: [f64; 3]| v.map(f64::to_bits);
+        self.mach.to_bits() == mach.to_bits()
+            && bits(self.xyz_ref) == bits(xyz_ref)
+            && bits(self.body_ref) == bits(body_ref)
+            && self.shape == mesh_shape(mesh)
     }
 
     /// The solver chain at `point` from this setup.

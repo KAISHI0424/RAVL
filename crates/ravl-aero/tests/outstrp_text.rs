@@ -18,6 +18,8 @@
 
 mod common;
 
+use common::{assert_glibc_count, assert_lines_covered};
+
 use common::{compare_mrf, load_case, printed_point, solved, unsigned_zeros};
 use ravl_aero::{
     AxisOptions, StripForceRow, SurfaceForceRow, SurfaceStrips, references, strip_force_blocks,
@@ -295,9 +297,9 @@ fn the_strip_force_listing_is_avls() {
         eprintln!("{name}: {exact} of {lines} lines byte for byte");
         total = (total.0 + lines, total.1 + exact);
     }
-    assert_eq!(total, COVERED);
-    assert_eq!(noisy_cp, NOISY_CP);
-    assert_eq!(noisy_mrf_cp, NOISY_MRF_CP);
+    assert_lines_covered("byte-for-byte lines", total, COVERED);
+    assert_glibc_count("noisy C.P. lines", noisy_cp, NOISY_CP);
+    assert_glibc_count("noisy MRF C.P. lines", noisy_mrf_cp, NOISY_MRF_CP);
     eprintln!("{last_digit} MRF strip lines differ in the C.P.'s last digit");
     assert_eq!(last_digit, LAST_DIGIT_CP);
 }

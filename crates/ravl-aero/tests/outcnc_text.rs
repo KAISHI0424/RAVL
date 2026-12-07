@@ -14,7 +14,9 @@ mod common;
 use common::assert_lines_covered;
 
 use common::{compare_mrf, load_case, printed_point, solved, unsigned_zeros};
-use ravl_aero::{SpanloadRow, spanload_mrf, spanload_rows, spanload_text};
+use ravl_aero::{
+    AxisOptions, Listing, SolvedState, SpanloadRow, spanload_mrf, spanload_rows, spanload_text,
+};
 use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case};
 
 /// Lines of the six files, and how many of them RAVL's own text equals
@@ -117,6 +119,20 @@ fn check(name: &str) -> (usize, usize, f64) {
     // line's largest (the columns were checked above).
     compare_mrf(&format!("{name} mrf/cn-1"), &spanload_mrf(&mine), &raw, TOL);
     let own = spanload_text(&mine);
+    // T723: the listing builder gives the same text.
+    let state = SolvedState {
+        case: &case,
+        mesh: &mesh,
+        point: &p,
+        solution: &sol,
+        run_case: 0,
+        axes: AxisOptions::default(),
+    };
+    assert_eq!(
+        state.listing(Listing::Cn, false),
+        spanload_text(&mine),
+        "{name}: the listing builder"
+    );
     let want: Vec<&str> = text.lines().collect();
     let got: Vec<&str> = own.lines().collect();
     assert_eq!(got.len(), want.len(), "{name}");

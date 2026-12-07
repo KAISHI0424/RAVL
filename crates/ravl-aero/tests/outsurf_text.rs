@@ -21,8 +21,8 @@ use common::assert_lines_covered;
 
 use common::{compare_mrf, load_case, printed_point, solved, unsigned_zeros};
 use ravl_aero::{
-    AxisOptions, SurfaceForceRow, references, surface_force_rows, surface_forces_mrf,
-    surface_forces_text,
+    AxisOptions, Listing, SolvedState, SurfaceForceRow, references, surface_force_rows,
+    surface_forces_mrf, surface_forces_text,
 };
 use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case};
 
@@ -134,6 +134,20 @@ fn check(name: &str) -> (usize, usize) {
         MRF_TOL,
     );
 
+    // T723: the listing builder gives the same text.
+    let state = SolvedState {
+        case: &case,
+        mesh: &mesh,
+        point: &p,
+        solution: &sol,
+        run_case: 0,
+        axes: AxisOptions::default(),
+    };
+    assert_eq!(
+        state.listing(Listing::Fn, false),
+        mine,
+        "{name}: the listing builder"
+    );
     let want: Vec<&str> = text.lines().collect();
     let got: Vec<&str> = mine.lines().collect();
     assert_eq!(got.len(), want.len(), "{name}");

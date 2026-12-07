@@ -22,8 +22,8 @@ use common::{assert_glibc_count, assert_lines_covered};
 
 use common::{compare_mrf, load_case, printed_point, solved, unsigned_zeros};
 use ravl_aero::{
-    AxisOptions, StripForceRow, SurfaceForceRow, SurfaceStrips, references, strip_force_blocks,
-    strip_forces_mrf, strip_forces_text,
+    AxisOptions, Listing, SolvedState, StripForceRow, SurfaceForceRow, SurfaceStrips, references,
+    strip_force_blocks, strip_forces_mrf, strip_forces_text,
 };
 use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case};
 
@@ -252,6 +252,25 @@ fn check(
     }
     compare_mrf(&format!("{name} mrf/fs-1"), &patched, &mrf_raw, MRF_TOL);
 
+    // T723: the listing builder gives the same text.
+    let state = SolvedState {
+        case: &case,
+        mesh: &mesh,
+        point: &p,
+        solution: &sol,
+        run_case: 0,
+        axes: AxisOptions::default(),
+    };
+    assert_eq!(
+        state.listing(Listing::Fs, false),
+        mine,
+        "{name}: the listing builder"
+    );
+    assert_eq!(
+        state.listing(Listing::Fs, true),
+        own_mrf,
+        "{name}: the listing builder's MRF file"
+    );
     let want: Vec<&str> = text.lines().collect();
     let got: Vec<&str> = mine.lines().collect();
     assert_eq!(got.len(), want.len(), "{name}");

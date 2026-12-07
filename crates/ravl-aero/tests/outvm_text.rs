@@ -17,8 +17,8 @@ use common::{
     unsigned_zeros,
 };
 use ravl_aero::{
-    AxisOptions, References, ShearHeader, ShearStation, SurfaceShear, references, shear_bending,
-    shear_bending_mrf, shear_bending_text, total_force_values,
+    AxisOptions, Listing, References, ShearHeader, ShearStation, SolvedState, SurfaceShear,
+    references, shear_bending, shear_bending_mrf, shear_bending_text, total_force_values,
 };
 use ravl_io::fortran_fmt::fortran_es;
 use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case};
@@ -49,13 +49,13 @@ fn numbers(line: &str) -> Vec<f64> {
 /// `[Mach, alpha, CLtot, beta, Sref, Bref]`, and per surface its name as
 /// written (40 bytes) and curve.
 #[derive(Clone)]
-struct Listing {
+struct AvlVm {
     title: String,
     state: [f64; 6],
     surfaces: Vec<(String, SurfaceShear)>,
 }
 
-fn avl_listing(name: &str, raw: &str) -> Listing {
+fn avl_listing(name: &str, raw: &str) -> AvlVm {
     let lines: Vec<&str> = raw.lines().collect();
     let state: [f64; 6] = numbers(lines[4]).try_into().unwrap();
     let n_surfaces = numbers(lines[5])[0] as usize;
@@ -87,7 +87,7 @@ fn avl_listing(name: &str, raw: &str) -> Listing {
         k += 6 + nj;
     }
     assert_eq!(k, lines.len(), "{name}: lines after the last surface");
-    Listing {
+    AvlVm {
         title: lines[3].to_string(),
         state,
         surfaces,
@@ -222,6 +222,20 @@ fn check(name: &str) -> (usize, usize, usize, f64) {
     let worst = compare_mrf(name, &shear_bending_mrf(&own_head, &own), &raw, MRF_TOL);
 
     let own_text = shear_bending_text(&own_head, &own);
+    // T723: the listing builder gives the same text.
+    let state = SolvedState {
+        case: &case,
+        mesh: &mesh,
+        point: &p,
+        solution: &sol,
+        run_case: 0,
+        axes: AxisOptions::default(),
+    };
+    assert_eq!(
+        state.listing(Listing::Vm, false),
+        own_text,
+        "{name}: the listing builder"
+    );
     let want: Vec<&str> = text.lines().collect();
     let got: Vec<&str> = own_text.lines().collect();
     assert_eq!(got.len(), want.len(), "{name}");

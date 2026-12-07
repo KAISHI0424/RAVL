@@ -18,8 +18,8 @@ use common::{
     compare_mrf, load_case, mrf_titles, mrf_values, printed_point, solved, unsigned_zeros,
 };
 use ravl_aero::{
-    AxisOptions, BodyForceHeader, BodyForceRow, body_force_row, body_forces_mrf, body_forces_text,
-    references, total_force_values,
+    AxisOptions, BodyForceHeader, BodyForceRow, Listing, SolvedState, body_force_row,
+    body_forces_mrf, body_forces_text, references, total_force_values,
 };
 use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, parse_mrf, reference_case};
 
@@ -171,6 +171,20 @@ fn check(name: &str) -> (usize, usize) {
         &own_rows,
     );
 
+    // T723: the listing builder gives the same text.
+    let state = SolvedState {
+        case: &case,
+        mesh: &mesh,
+        point: &p,
+        solution: &sol,
+        run_case: 0,
+        axes: AxisOptions::default(),
+    };
+    assert_eq!(
+        state.listing(Listing::Fb, false),
+        mine,
+        "{name}: the listing builder"
+    );
     let want: Vec<&str> = text.lines().collect();
     let got: Vec<&str> = mine.lines().collect();
     assert_eq!(got.len(), want.len(), "{name}");

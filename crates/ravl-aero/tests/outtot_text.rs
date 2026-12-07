@@ -15,8 +15,8 @@ use common::assert_lines_covered;
 
 use common::{as_refs, load_case, mrf_values, printed_point, solved, unsigned_zeros};
 use ravl_aero::{
-    AxisOptions, TotalForceHeader, TotalForceValues, references, total_force_values,
-    total_forces_text,
+    AxisOptions, Listing, SolvedState, TotalForceHeader, TotalForceValues, references,
+    total_force_values, total_forces_text,
 };
 use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case, workspace_root};
 
@@ -151,6 +151,20 @@ fn check(name: &str) -> (usize, usize) {
         .filter(|((_, a), (_, b))| a.iter().chain(b).any(|x| noisy(*x)))
         .map(|((i, _), _)| *i)
         .collect();
+    // T723: the listing builder gives the same text.
+    let state = SolvedState {
+        case: &case,
+        mesh: &mesh,
+        point: &p,
+        solution: &sol,
+        run_case: 0,
+        axes: AxisOptions::default(),
+    };
+    assert_eq!(
+        state.listing(Listing::Ft, false),
+        mine,
+        "{name}: the listing builder"
+    );
     let want: Vec<&str> = text.lines().collect();
     let got: Vec<&str> = mine.lines().collect();
     assert_eq!(got.len(), want.len(), "{name}");

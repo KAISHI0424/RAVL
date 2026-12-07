@@ -18,9 +18,9 @@ use common::{
 };
 use ravl_aero::aic::image_planes;
 use ravl_aero::{
-    AxisOptions, BodyAxisDeriv, BodyAxisDerivatives, TotalForceHeader, body_axis_derivatives,
-    body_axis_derivatives_mrf, body_axis_derivatives_text, references, total_force_values,
-    total_forces_mrf, total_forces_text,
+    AxisOptions, BodyAxisDeriv, BodyAxisDerivatives, Listing, SolvedState, TotalForceHeader,
+    body_axis_derivatives, body_axis_derivatives_mrf, body_axis_derivatives_text, references,
+    total_force_values, total_forces_mrf, total_forces_text,
 };
 use ravl_testdata::{
     CommandFormat, MrfFile, SOLVER_CASES, command_output, parse_mrf, reference_case,
@@ -192,6 +192,20 @@ fn check(name: &str) -> (usize, usize) {
     );
     eprintln!("{name}: own MRF file to {worst:e} of each line's largest");
 
+    // T723: the listing builder gives the same text.
+    let state = SolvedState {
+        case: &case,
+        mesh: &mesh,
+        point: &p,
+        solution: &sol,
+        run_case: 0,
+        axes: AxisOptions::default(),
+    };
+    assert_eq!(
+        state.listing(Listing::Sb, false),
+        mine,
+        "{name}: the listing builder"
+    );
     let want: Vec<&str> = text.lines().collect();
     let got: Vec<&str> = mine.lines().collect();
     assert_eq!(got.len(), want.len(), "{name}");

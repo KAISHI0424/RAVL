@@ -14,8 +14,8 @@ use common::assert_lines_covered;
 
 use common::{compare_mrf, load_case, printed_point, solved, unsigned_zeros};
 use ravl_aero::{
-    AxisOptions, ElementRow, ElementStrip, ElementSurface, SurfaceForceRow, element_blocks,
-    element_forces_mrf, element_forces_text, references,
+    AxisOptions, ElementRow, ElementStrip, ElementSurface, Listing, SolvedState, SurfaceForceRow,
+    element_blocks, element_forces_mrf, element_forces_text, references,
 };
 use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case};
 
@@ -180,6 +180,20 @@ fn check(name: &str) -> (usize, usize) {
     );
     eprintln!("{name}: own MRF file to {worst:e} of each line's largest");
 
+    // T723: the listing builder gives the same text.
+    let state = SolvedState {
+        case: &case,
+        mesh: &mesh,
+        point: &p,
+        solution: &sol,
+        run_case: 0,
+        axes: AxisOptions::default(),
+    };
+    assert_eq!(
+        state.listing(Listing::Fe, false),
+        mine,
+        "{name}: the listing builder"
+    );
     let want: Vec<&str> = text.lines().collect();
     let got: Vec<&str> = mine.lines().collect();
     assert_eq!(got.len(), want.len(), "{name}");

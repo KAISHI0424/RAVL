@@ -146,6 +146,15 @@ pub enum RunWarningKind {
     /// Text past column 80: AVL reads only `LINE`'s 80 columns and drops
     /// the rest without a message.
     PastColumn80,
+    /// A run-case title cut inside a UTF-8 character by AVL's limit (40
+    /// bytes of title, or 80 columns of line): RAVL drops the character's
+    /// leftover bytes (the first field), which are not text (task T654).
+    TitleCut {
+        /// Leftover bytes dropped.
+        dropped: usize,
+        /// The limit that cut the title: 40 or 80.
+        limit: usize,
+    },
 }
 
 impl RunWarning {
@@ -169,6 +178,18 @@ impl RunWarning {
             }
             RunWarningKind::PastColumn80 => {
                 "text past column 80 is ignored (AVL reads 80 columns)".to_string()
+            }
+            RunWarningKind::TitleCut { dropped, limit } => {
+                let what = if *limit == super::lines::TITLE_LEN {
+                    "title's 40 bytes"
+                } else {
+                    "line's 80 columns"
+                };
+                let bytes = if *dropped == 1 { "byte" } else { "bytes" };
+                format!(
+                    "the run case title is cut inside a character at the end of AVL's {what}; \
+                     RAVL drops the character's {dropped} leftover {bytes}"
+                )
             }
         }
     }
@@ -270,6 +291,12 @@ fn read_lines(
         };
         let error = match state.next_line_bytes(line, latin1) {
             RunLine::Case { index, title } => {
+                if !latin1 && let Some((dropped, limit)) = super::lines::title_cut(line) {
+                    warnings.push(RunWarning {
+                        line: number,
+                        kind: RunWarningKind::TitleCut { dropped, limit },
+                    });
+                }
                 out_of_range = None;
                 tables.nrun = tables.nrun.max(index);
                 tables.titles[index - 1] = Some(title);

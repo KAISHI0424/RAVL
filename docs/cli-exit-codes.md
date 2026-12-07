@@ -1,0 +1,61 @@
+# `ravl` exit codes
+
+Every `ravl` subcommand ends with one of three exit codes:
+
+| Code | Meaning |
+|------|---------|
+| 0 | Done: the input was read and the job was done (warnings don't change this) |
+| 1 | An input problem: a file that can't be read or written, a file AVL refuses, nothing to do with it, or (`ravl fmt --check`) a file that isn't in RAVL's layout |
+| 2 | A usage error: a missing or unknown argument, an option value that isn't allowed, or options that don't go together. Nothing is read or written |
+
+`ravl`, `ravl help` and `--help`/`--version` print help or the version
+and exit with 0; `ravl` with no command prints the help on standard error
+and exits with 2.
+
+## Every case
+
+Each row below is run by a test (`crates/ravl-cli/tests/exit_codes.rs`),
+in order, in a copy of AVL's sample folder (`reference/avl-3.52/runs`) with
+three extra files: `refused.avl`, whose only line is a title, so AVL
+refuses it; `kept.avl`, a copy of `vanilla.avl`; and `kept.avl.bak`, so
+`ravl fmt --write` can't keep its backup.
+
+| Command line | What happens | Code |
+|--------------|--------------|------|
+| `ravl --help` | Prints the help | 0 |
+| `ravl --version` | Prints the version | 0 |
+| `ravl help stl` | Prints the help of `ravl stl` | 0 |
+| `ravl` | No command: the help, on standard error | 2 |
+| `ravl frobnicate` | Unknown command | 2 |
+| `ravl check vanilla.avl` | Loads, with warnings or without | 0 |
+| `ravl check --json --controls --limits vanilla.avl` | Loads, as JSON | 0 |
+| `ravl check missing.avl` | The file can't be read | 1 |
+| `ravl check refused.avl` | AVL refuses the file | 1 |
+| `ravl check --json refused.avl` | AVL refuses the file (the JSON says so) | 1 |
+| `ravl check` | No file given | 2 |
+| `ravl check --frobnicate vanilla.avl` | Unknown option | 2 |
+| `ravl mass bd.mass` | Prints the mass summary | 0 |
+| `ravl mass --json bd.mass` | The summary as JSON | 0 |
+| `ravl mass missing.mass` | The file can't be read | 1 |
+| `ravl mass bd.mass b737.mass` | Two files | 2 |
+| `ravl fmt vanilla.avl` | Prints the file in RAVL's layout | 0 |
+| `ravl fmt --check vanilla.avl` | The file isn't in RAVL's layout | 1 |
+| `ravl fmt --write vanilla.avl` | Rewrites the file, keeping `vanilla.avl.bak` | 0 |
+| `ravl fmt --check vanilla.avl` | The file is now in RAVL's layout | 0 |
+| `ravl fmt --write vanilla.avl` | Nothing to change | 0 |
+| `ravl fmt --write kept.avl` | Refused: `kept.avl.bak` already exists | 1 |
+| `ravl fmt refused.avl` | AVL refuses the file | 1 |
+| `ravl fmt --check --write vanilla.avl` | Options that don't go together | 2 |
+| `ravl stl vanilla.avl -o vanilla.stl` | Writes the STL | 0 |
+| `ravl stl vanilla.avl --format vtk --scale 0.0254 --info` | Writes `vanilla.vtk` | 0 |
+| `ravl stl plane.avl` | Nothing in the file can be meshed | 1 |
+| `ravl stl vanilla.avl --scale m` | No `vanilla.mass` for the scale | 1 |
+| `ravl stl refused.avl` | AVL refuses the file | 1 |
+| `ravl stl missing.avl` | The file can't be read | 1 |
+| `ravl stl vanilla.avl -o no-folder/vanilla.stl` | The output can't be written | 1 |
+| `ravl stl vanilla.avl --chord-points 1` | Too few chord points | 2 |
+| `ravl stl vanilla.avl --body-points 2` | Too few body points | 2 |
+| `ravl stl vanilla.avl --sharp-te=-1` | A negative fraction | 2 |
+| `ravl stl vanilla.avl --scale 0` | A scale that isn't positive | 2 |
+| `ravl stl vanilla.avl --format ply` | Unknown format | 2 |
+| `ravl stl vanilla.avl --ascii --format obj` | `--ascii` is for STL only | 2 |

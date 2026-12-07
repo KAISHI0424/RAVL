@@ -1,0 +1,107 @@
+//! T632: every row of `docs/cli-exit-codes.md`'s "Every case" table runs,
+//! in order, in a copy of the sample folder (plus the page's extra files),
+//! and exits with the row's code. The table covers codes 0, 1 and 2 of
+//! every subcommand, and the codes it uses are the three the page's first
+//! table explains.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use assert_cmd::Command;
+use ravl_testdata::{runs_dir, workspace_root};
+
+fn page() -> String {
+    std::fs::read_to_string(workspace_root().join("docs/cli-exit-codes.md"))
+        .unwrap()
+        .replace("\r\n", "\n")
+}
+
+/// (command line, code) of each row of the "Every case" table.
+fn rows(page: &str) -> Vec<(String, i32)> {
+    let table = &page[page.find("## Every case").unwrap()..];
+    table
+        .lines()
+        .filter(|l| l.starts_with("| `ravl"))
+        .map(|l| {
+            let cells: Vec<&str> = l.trim_matches('|').split(" | ").map(str::trim).collect();
+            assert_eq!(cells.len(), 3, "{l}");
+            let command = cells[0].trim_matches('`').to_string();
+            (command, cells[2].parse().unwrap())
+        })
+        .collect()
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        if e.file_type().unwrap().is_file() {
+            std::fs::copy(e.path(), to.join(e.file_name())).unwrap();
+        }
+    }
+}
+
+#[test]
+fn every_row_gives_its_code() {
+    let page = page();
+    let dir = std::env::temp_dir().join(format!("ravl-exitcodes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    copy_dir(&runs_dir(), &dir);
+    std::fs::write(dir.join("refused.avl"), "Title\n").unwrap();
+    std::fs::copy(dir.join("vanilla.avl"), dir.join("kept.avl")).unwrap();
+    std::fs::write(dir.join("kept.avl.bak"), "").unwrap();
+
+    let rows = rows(&page);
+    let mut seen: BTreeMap<String, BTreeSet<i32>> = BTreeMap::new();
+    for (command, code) in &rows {
+        let words: Vec<&str> = command.split_whitespace().collect();
+        assert_eq!(words[0], "ravl");
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(&words[1..])
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(*code),
+            "{command}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        // Usage errors read and write nothing, and say so on stderr only.
+        if *code == 2 {
+            assert!(out.stdout.is_empty(), "{command}");
+            assert!(!out.stderr.is_empty(), "{command}");
+        }
+        let sub = words.get(1).copied().unwrap_or("");
+        if ["check", "mass", "fmt", "stl"].contains(&sub) {
+            seen.entry(sub.to_string()).or_default().insert(*code);
+        }
+    }
+    assert_eq!(rows.len(), 37);
+    for sub in ["check", "mass", "fmt", "stl"] {
+        assert_eq!(
+            seen[sub],
+            BTreeSet::from([0, 1, 2]),
+            "{sub} needs a row for each code"
+        );
+    }
+    // The rows' side effects the page names.
+    assert!(dir.join("vanilla.avl.bak").is_file());
+    assert!(dir.join("vanilla.stl").is_file());
+    assert!(dir.join("vanilla.vtk").is_file());
+    assert!(!dir.join("kept.avl.bak.bak").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn codes_are_the_explained_ones() {
+    let page = page();
+    let explained: BTreeSet<i32> = page[..page.find("## Every case").unwrap()]
+        .lines()
+        .filter_map(|l| l.strip_prefix("| ")?.split(" | ").next()?.parse().ok())
+        .collect();
+    assert_eq!(explained, BTreeSet::from([0, 1, 2]));
+    let used: BTreeSet<i32> = rows(&page).into_iter().map(|r| r.1).collect();
+    assert_eq!(used, explained);
+}

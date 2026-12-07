@@ -1,0 +1,477 @@
+//! One run case from files to totals, for run cases that need no trim
+//! (`EXEC` in aoper.f with every variable set directly).
+//!
+//! AVL's `EXEC` takes the reference point, the baseline drag and the Mach
+//! number from the run case, sets up the influence matrices, and runs a
+//! Newton loop on the operating variables. When every variable is
+//! constrained by its own value (alpha by alpha, each rate by that rate,
+//! each control by its deflection), the loop's answer is known in advance:
+//! [`operating_point`] gives it, and [`solve`] runs the solver chain there
+//! (`SETUP`, `GUCALC`, `GDCALC`, `GAMSUM`, `VELSUM`, `AERO`, `TPFORC`).
+//! Run cases that trim (a variable driven by `CL`, a moment, ...) need the
+//! Newton loop itself, which comes with the trim tasks.
+
+use ravl_geom::Vec3;
+use ravl_geom::mesh::Mesh;
+use ravl_io::avl::{AvlFile, Header};
+use ravl_io::case::RunFile;
+use ravl_io::run::tables::{Constraint, ICTOT, IVTOT, Parameter, Variable};
+
+use crate::aic::{core_size, image_planes, normalwash_aic};
+use crate::bdforc::{BodyForce, body_force};
+use crate::body_setup::{body_lines, body_velocities, source_core};
+use crate::cdcl::PolarOrderError;
+use crate::freestream::vinfab;
+use crate::gamsum::{Flow, body_strengths, gamsum};
+use crate::linsolve::LuError;
+use crate::mach::{MachError, prandtl_glauert};
+use crate::sfforc::{
+    References, StabilityForce, stability_force, strip_forces, strips_derivs, strips_viscous,
+    surfaces_derivs, surfaces_loads, vortex_forces,
+};
+use crate::totals::{Totals, aero_totals, surface_viscous_drag};
+use crate::tpforc::{FarField, far_field, strip_circulations, trace_velocities, trefftz_trace};
+use crate::unit::{control_unit_solutions, design_unit_solutions, unit_solutions};
+use crate::velsum::{velocity_matrices, velsum};
+
+/// The two axis options of AVL's OPER menu that change what a run case's
+/// rates mean.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AxisOptions {
+    /// `LNASA_SA`: the standard (NASA) stability axes, x forward and z
+    /// down, so roll and yaw rates change sign against the geometry axes.
+    pub standard_axes: bool,
+    /// `LSA_RATES`: the roll and yaw rates of a run case are given in
+    /// stability axes (turned by alpha), not body axes.
+    pub stability_axis_rates: bool,
+}
+
+impl Default for AxisOptions {
+    /// AVL's start-up values (`DEFINI`): both on.
+    fn default() -> Self {
+        Self {
+            standard_axes: true,
+            stability_axis_rates: true,
+        }
+    }
+}
+
+impl AxisOptions {
+    /// `DIR`: -1 for the standard axes, 1 for the geometry axes.
+    #[must_use]
+    pub fn dir(self) -> f64 {
+        if self.standard_axes { -1.0 } else { 1.0 }
+    }
+}
+
+/// The state `EXEC` solves at.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OperatingPoint {
+    /// `ALFA`, radians.
+    pub alpha: f64,
+    /// `BETA`, radians.
+    pub beta: f64,
+    /// `WROT`: the rotation rate in geometry axes, per unit speed and
+    /// length.
+    pub wrot: Vec3,
+    /// `DELCON`: the control deflections, as the run case gives them.
+    pub delcon: Vec<f64>,
+    /// `MACH`, from the run case.
+    pub mach: f64,
+    /// `XYZREF`: the run case's CG.
+    pub xyz_ref: [f64; 3],
+    /// `CDREF`: the run case's `CDo`.
+    pub cdref: f64,
+}
+
+/// Why a run case has no directly known operating point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirectError {
+    /// The run file has no such case (`case` from 0, `nrun` cases).
+    NoSuchCase { case: usize, nrun: usize },
+    /// The file was read for another number of controls.
+    Controls { expected: usize, found: usize },
+    /// The run file never gave this variable a constraint (`ICON` is 0;
+    /// AVL prints "? Illegal constraint index"). Variables count from 0,
+    /// the five fixed ones first, then the controls.
+    Unset { variable: usize },
+    /// This variable is driven by something other than its own value, so
+    /// the case needs trim. `constraint` is AVL's 1-based index.
+    Trimmed { variable: usize, constraint: usize },
+}
+
+impl std::fmt::Display for DirectError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match *self {
+            Self::NoSuchCase { case, nrun } => {
+                write!(f, "run case {} does not exist ({nrun} read)", case + 1)
+            }
+            Self::Controls { expected, found } => write!(
+                f,
+                "the run cases hold {found} controls, the configuration {expected}"
+            ),
+            Self::Unset { variable } => {
+                write!(f, "variable {} has no constraint", variable + 1)
+            }
+            Self::Trimmed {
+                variable,
+                constraint,
+            } => write!(
+                f,
+                "variable {} is driven by constraint {constraint}: the case needs trim",
+                variable + 1
+            ),
+        }
+    }
+}
+
+impl std::error::Error for DirectError {}
+
+/// Body-axis roll and yaw rates from the values a run case gives (`px`,
+/// `rz`, already per unit speed and length): the solution of `EXEC`'s two
+/// rate residuals. A zero rate stays `+0.0`, as in AVL, whose Newton
+/// update adds a zero step to a zero start.
+// Ported from AVL 3.52 aoper.f: EXEC (ICROTX, ICROTZ residuals)
+fn body_rates(px: f64, rz: f64, alpha: f64, axes: AxisOptions) -> (f64, f64) {
+    let (ca, sa) = if axes.stability_axis_rates {
+        (alpha.cos(), alpha.sin())
+    } else {
+        (1.0, 0.0)
+    };
+    let dir = axes.dir();
+    (
+        dir * (px * ca - rz * sa) + 0.0,
+        dir * (rz * ca + px * sa) + 0.0,
+    )
+}
+
+/// The operating point of run case `case` (from 0) when each of its
+/// variables is set directly; a case that needs trim is an error.
+///
+/// Without a run file (or with one AVL gave up on), there is the one
+/// default case of `RUNINI`: everything zero, the Mach number, reference
+/// point and `CDp` of the `.avl` file.
+// Ported from AVL 3.52 aoper.f: EXEC (the direct constraints), avl.f: RUNINI
+pub fn operating_point(
+    run: &RunFile,
+    header: &Header,
+    n_controls: usize,
+    case: usize,
+    axes: AxisOptions,
+) -> Result<OperatingPoint, DirectError> {
+    let nv = IVTOT + n_controls;
+    let (icon, conval, mach, xyz_ref, cdref) = match run {
+        RunFile::Read { tables, .. } => {
+            if case >= tables.nrun {
+                return Err(DirectError::NoSuchCase {
+                    case,
+                    nrun: tables.nrun,
+                });
+            }
+            let (icon, conval, p) = (
+                &tables.icon[case],
+                &tables.conval[case],
+                &tables.parval[case],
+            );
+            if icon.len() != nv || conval.len() != ICTOT + n_controls {
+                return Err(DirectError::Controls {
+                    expected: n_controls,
+                    found: icon.len().saturating_sub(IVTOT),
+                });
+            }
+            let par = |k: Parameter| p[k as usize];
+            (
+                icon.clone(),
+                conval.clone(),
+                par(Parameter::Mach),
+                [
+                    par(Parameter::XCg),
+                    par(Parameter::YCg),
+                    par(Parameter::ZCg),
+                ],
+                par(Parameter::Cd0),
+            )
+        }
+        RunFile::Missing | RunFile::ReadError { .. } => {
+            if case >= 1 {
+                return Err(DirectError::NoSuchCase { case, nrun: 1 });
+            }
+            let mut icon: Vec<usize> = Variable::ALL
+                .iter()
+                .map(|v| v.default_constraint().index())
+                .collect();
+            icon.extend((1..=n_controls).map(|n| ICTOT + n));
+            (
+                icon,
+                vec![0.0; ICTOT + n_controls],
+                header.mach,
+                header.xyz_ref,
+                header.cdp_used(),
+            )
+        }
+    };
+    for (variable, &ic) in icon.iter().enumerate() {
+        let own = if variable < IVTOT {
+            Variable::ALL[variable].default_constraint().index()
+        } else {
+            ICTOT + (variable - IVTOT + 1)
+        };
+        if ic == 0 {
+            return Err(DirectError::Unset { variable });
+        }
+        if ic != own {
+            return Err(DirectError::Trimmed {
+                variable,
+                constraint: ic,
+            });
+        }
+    }
+    let value = |c: Constraint| conval[c.index() - 1];
+    let dtr = std::f64::consts::PI / 180.0;
+    let alpha = value(Constraint::Alpha) * dtr;
+    let (bref, cref) = (header.bref_used(), header.cref_used());
+    let (px, rz) = (
+        value(Constraint::RollRate) * 2.0 / bref,
+        value(Constraint::YawRate) * 2.0 / bref,
+    );
+    let (wx, wz) = body_rates(px, rz, alpha, axes);
+    Ok(OperatingPoint {
+        alpha,
+        beta: value(Constraint::Beta) * dtr,
+        wrot: Vec3::new(wx, value(Constraint::PitchRate) * 2.0 / cref, wz),
+        delcon: conval[ICTOT..].to_vec(),
+        mach,
+        xyz_ref,
+        cdref,
+    })
+}
+
+/// Why the solver chain stopped.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SolveError {
+    /// The Mach number is not below 1.
+    Mach(MachError),
+    /// The influence matrix is singular.
+    Singular(LuError),
+    /// A strip's drag polar is out of order.
+    Polar(PolarOrderError),
+    /// The numbers of deflections do not fit the mesh.
+    Deflections {
+        controls: (usize, usize),
+        designs: (usize, usize),
+    },
+}
+
+impl std::fmt::Display for SolveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Mach(e) => write!(f, "{e}"),
+            Self::Singular(e) => write!(f, "{e}"),
+            Self::Polar(e) => write!(f, "{e}"),
+            Self::Deflections { controls, designs } => write!(
+                f,
+                "{} control deflections for {} controls, {} design values for {} design variables",
+                controls.0, controls.1, designs.0, designs.1
+            ),
+        }
+    }
+}
+
+impl std::error::Error for SolveError {}
+
+/// What `EXEC` leaves for the `FT` output.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Solution {
+    /// `VINF` and `WROT`.
+    pub flow: Flow,
+    /// AERO's totals, about the operating point's reference point.
+    pub totals: Totals,
+    /// Each body's forces (BDFORC), in body order.
+    pub bodies: Vec<BodyForce>,
+    /// The Trefftz-plane forces (TPFORC).
+    pub far_field: FarField,
+}
+
+/// The reference area and lengths AVL uses for a file.
+#[must_use]
+pub fn references(header: &Header) -> References {
+    References {
+        sref: header.sref_used(),
+        cref: header.cref_used(),
+        bref: header.bref_used(),
+    }
+}
+
+/// The solver chain at one operating point: the influence matrices at the
+/// point's Mach number, the unit solutions, their sum at the state, the
+/// velocities, the surface and body forces, the totals and the
+/// Trefftz-plane forces. `deldes` holds the design-variable values (AVL
+/// keeps them outside the run cases; zero unless the user set them).
+// Ported from AVL 3.52 aoper.f: EXEC (the calls after the operating point is known)
+pub fn solve(
+    file: &AvlFile,
+    mesh: &Mesh,
+    point: &OperatingPoint,
+    deldes: &[f64],
+) -> Result<Solution, SolveError> {
+    if point.delcon.len() != mesh.n_controls || deldes.len() != mesh.n_designs {
+        return Err(SolveError::Deflections {
+            controls: (point.delcon.len(), mesh.n_controls),
+            designs: (deldes.len(), mesh.n_designs),
+        });
+    }
+    let header = &file.header;
+    let refs = references(header);
+    let r = point.xyz_ref;
+    let rv = Vec3::new(r[0], r[1], r[2]);
+    let alpha = point.alpha;
+    let flow = Flow {
+        vinf: vinfab(alpha, point.beta).v,
+        wrot: point.wrot,
+    };
+    let beta = prandtl_glauert(point.mach).map_err(SolveError::Mach)?;
+    let planes = image_planes(header);
+    let core = core_size(header);
+
+    let aic = normalwash_aic(mesh, beta, &planes, &core);
+    let body_v = (!mesh.bodies.is_empty())
+        .then(|| body_velocities(mesh, beta, &planes, source_core(header), rv));
+    let at_control = body_v.as_ref().map(|b| b.at_control.as_slice());
+    let g0 = unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
+    let gd = control_unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
+    let gg = design_unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
+    let circ = gamsum(&g0, &gd, &gg, &point.delcon, deldes, &flow);
+    let mats = velocity_matrices(mesh, beta, &planes, &core);
+    let vel = velsum(&mats, &circ, body_v.as_ref(), &flow);
+
+    let forces = vortex_forces(mesh, &circ, &vel, &flow, r);
+    let mut strips = strip_forces(mesh, &forces, r);
+    let mut strip_d = strips_derivs(mesh, &forces, r, alpha);
+    let cdv = strips_viscous(mesh, &mut strips, &mut strip_d, &flow, r, alpha, true)
+        .map_err(SolveError::Polar)?;
+    let stab: Vec<StabilityForce> = strips
+        .iter()
+        .map(|s| stability_force(s.cf, alpha))
+        .collect();
+
+    let lines = body_lines(mesh, beta, rv, planes.iysym);
+    let bodies: Vec<BodyForce> = lines
+        .iter()
+        .zip(body_strengths(&lines, &flow))
+        .map(|(line, strength)| {
+            let src: Vec<f64> = strength.iter().map(|x| x.source).collect();
+            body_force(line, &src, beta, &flow, alpha, r, refs)
+        })
+        .collect();
+
+    let totals = aero_totals(
+        mesh,
+        &surfaces_loads(mesh, &strips, &stab, refs),
+        &surfaces_derivs(mesh, &strip_d, refs),
+        &surface_viscous_drag(mesh, &cdv, refs),
+        &bodies,
+        planes.iysym,
+        point.cdref,
+        flow.vinf,
+    );
+
+    let trace = trefftz_trace(mesh, point.mach);
+    let strip_circ = strip_circulations(mesh, &circ);
+    let trace_v = trace_velocities(mesh, &trace, &strip_circ, planes, core);
+    let far_field = far_field(mesh, &trace, &strip_circ, &trace_v, planes.iysym, refs);
+
+    Ok(Solution {
+        flow,
+        totals,
+        bodies,
+        far_field,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn axes(standard_axes: bool, stability_axis_rates: bool) -> AxisOptions {
+        AxisOptions {
+            standard_axes,
+            stability_axis_rates,
+        }
+    }
+
+    /// EXEC's residuals for the roll and yaw rate constraints.
+    fn residuals(w1: f64, w3: f64, px: f64, rz: f64, alpha: f64, a: AxisOptions) -> (f64, f64) {
+        let (ca, sa) = if a.stability_axis_rates {
+            (alpha.cos(), alpha.sin())
+        } else {
+            (1.0, 0.0)
+        };
+        let dir = a.dir();
+        (
+            (w1 * ca + w3 * sa) * dir - px,
+            (w3 * ca - w1 * sa) * dir - rz,
+        )
+    }
+
+    #[test]
+    fn defaults_are_avls() {
+        let a = AxisOptions::default();
+        assert!(a.standard_axes && a.stability_axis_rates);
+        assert_eq!(a.dir().to_bits(), (-1.0f64).to_bits());
+        assert_eq!(axes(false, true).dir().to_bits(), 1.0f64.to_bits());
+    }
+
+    #[test]
+    fn zero_rates_stay_plus_zero() {
+        for (s, r) in [(true, true), (true, false), (false, true), (false, false)] {
+            let (w1, w3) = body_rates(0.0, 0.0, 0.3, axes(s, r));
+            assert_eq!(w1.to_bits(), 0.0f64.to_bits(), "{s} {r}");
+            assert_eq!(w3.to_bits(), 0.0f64.to_bits(), "{s} {r}");
+        }
+    }
+
+    #[test]
+    fn body_axis_rates_only_change_sign() {
+        let (w1, w3) = body_rates(0.25, -0.5, 0.7, axes(true, false));
+        assert_eq!(
+            (w1.to_bits(), w3.to_bits()),
+            ((-0.25f64).to_bits(), 0.5f64.to_bits())
+        );
+        let (w1, w3) = body_rates(0.25, -0.5, 0.7, axes(false, false));
+        assert_eq!(
+            (w1.to_bits(), w3.to_bits()),
+            (0.25f64.to_bits(), (-0.5f64).to_bits())
+        );
+    }
+
+    #[test]
+    fn a_roll_rate_at_ninety_degrees_is_a_yaw_rate() {
+        let half = std::f64::consts::FRAC_PI_2;
+        let (w1, w3) = body_rates(1.0, 0.0, half, axes(false, true));
+        assert!(w1.abs() < 1e-16 && (w3 - 1.0).abs() < 1e-16, "{w1} {w3}");
+        let (w1, w3) = body_rates(1.0, 0.0, half, axes(true, true));
+        assert!(w1.abs() < 1e-16 && (w3 + 1.0).abs() < 1e-16, "{w1} {w3}");
+    }
+
+    proptest! {
+        /// The rates solve EXEC's residual equations, for all four axis
+        /// settings.
+        #[test]
+        fn rates_zero_execs_residuals(
+            px in -2.0f64..2.0,
+            rz in -2.0f64..2.0,
+            alpha in -1.5f64..1.5,
+            s in any::<bool>(),
+            r in any::<bool>(),
+        ) {
+            let a = axes(s, r);
+            let (w1, w3) = body_rates(px, rz, alpha, a);
+            let (r1, r3) = residuals(w1, w3, px, rz, alpha, a);
+            prop_assert!(r1.abs() <= 1e-15 && r3.abs() <= 1e-15, "{r1:e} {r3:e}");
+            // The turn keeps the size of the rate.
+            let (n0, n1) = (px.hypot(rz), w1.hypot(w3));
+            prop_assert!((n0 - n1).abs() <= 1e-15 * (1.0 + n0));
+        }
+    }
+}

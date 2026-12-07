@@ -3,6 +3,9 @@
 //! - Locate the pinned AVL sample inputs in `reference/avl-3.52/runs/`.
 //! - Load the reference outputs in `reference/outputs/<case>/` (written by
 //!   `tools/gen_ref_outputs.sh`) into plain structs.
+//! - Read the other OPER output commands of the solver samples' first run
+//!   case in `reference/outputs/<case>/text/` and `mrf/` (written by
+//!   `tools/run_avl_commands.sh`).
 //! - Load the geometry dumps `reference/outputs/<case>/geom.txt` (AVL's own
 //!   geometry arrays, written by `tools/gen_geom_dumps.sh`).
 //! - Load the Fortran probe outputs in `tests/data/probes/` (written by
@@ -15,12 +18,16 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod commands;
 mod geom;
 mod mrf;
 mod probes;
 mod solver;
 pub mod status;
 
+pub use commands::{
+    CommandFormat, MRF_COMMANDS, TEXT_COMMANDS, command_output, command_output_path,
+};
 pub use geom::{
     GeomBody, GeomDump, GeomGain, GeomStrip, GeomSurface, GeomVortex, parse_geom, reference_geom,
 };

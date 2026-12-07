@@ -1,0 +1,70 @@
+//! `ravl diff-mrf A B [--tol X]` (task T718): compares two MRF files as
+//! RAVL's tests compare its MRF output with AVL's, and prints the line with
+//! the largest number difference.
+
+use std::path::Path;
+use std::process::ExitCode;
+
+use ravl_cli::mrf_diff::{Mismatch, compare};
+
+/// Runs `ravl diff-mrf`: exit 0 when the files agree within `tol`, 1 when
+/// they differ or can't be read.
+pub fn run(a: &Path, b: &Path, tol: f64) -> ExitCode {
+    let read = |p: &Path| {
+        std::fs::read(p)
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .map_err(|e| eprintln!("ravl diff-mrf: can't read {}: {e}", p.display()))
+    };
+    let (Ok(ta), Ok(tb)) = (read(a), read(b)) else {
+        return ExitCode::FAILURE;
+    };
+    let (na, nb) = (a.display(), b.display());
+    match compare(&ta, &tb) {
+        Ok(s) => {
+            match s.worst {
+                Some(w) => println!(
+                    "line {}: {:e} vs {:e}, {:.2e} of the line's largest",
+                    w.line, w.a, w.b, w.err
+                ),
+                None => println!("every number is equal"),
+            }
+            let over = s.worst.is_some_and(|w| w.err > tol);
+            println!(
+                "{na} and {nb} {} {tol:e}: {} lines, {} numbers",
+                if over {
+                    "differ by more than"
+                } else {
+                    "agree to"
+                },
+                s.lines,
+                s.numbers
+            );
+            if over {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
+        }
+        Err(m) => {
+            let line_of = |t: &str, l: usize| t.lines().nth(l - 1).unwrap_or("").to_string();
+            match m {
+                Mismatch::Lines { a: la, b: lb } => {
+                    println!("{na} has {la} lines, {nb} has {lb}");
+                }
+                Mismatch::Layout { line } | Mismatch::Text { line } => {
+                    let what = if matches!(m, Mismatch::Layout { .. }) {
+                        "the numbers stand at different places"
+                    } else {
+                        "the text differs"
+                    };
+                    println!(
+                        "line {line}: {what}\n< {}\n> {}",
+                        line_of(&ta, line),
+                        line_of(&tb, line)
+                    );
+                }
+            }
+            ExitCode::FAILURE
+        }
+    }
+}

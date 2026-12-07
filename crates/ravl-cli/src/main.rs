@@ -5,6 +5,7 @@
 
 mod check;
 mod diagnostic;
+mod diff_mrf;
 mod fmt;
 mod input;
 mod mass;
@@ -32,6 +33,7 @@ fn run(cli: Cli) -> ExitCode {
         Command::Mass { file, avl, json } => mass::run(&file, avl.as_deref(), json),
         Command::Fmt { file, check, write } => fmt::run(&file, fmt::Mode::of(check, write)),
         Command::Runcases { file, avl, json } => runcases::run(&file, avl.as_deref(), json),
+        Command::DiffMrf { a, b, tol } => diff_mrf::run(&a, &b, tol),
         Command::Stl {
             file,
             output,

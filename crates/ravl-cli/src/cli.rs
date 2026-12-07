@@ -153,6 +153,18 @@ pub enum Command {
         #[arg(long)]
         info: bool,
     },
+    /// Compare two MRF files (AVL's machine-readable output) as RAVL's tests
+    /// do: equal text and layout, numbers within a tolerance
+    DiffMrf {
+        /// The MRF file to check
+        a: PathBuf,
+        /// The reference MRF file (AVL's, for instance)
+        b: PathBuf,
+        /// The largest difference allowed between two numbers, relative to
+        /// the largest number on B's line (at least 1)
+        #[arg(long, value_name = "X", default_value_t = 1e-6, value_parser = tolerance)]
+        tol: f64,
+    },
 }
 
 /// `ravl stl --format` (task T669).
@@ -207,6 +219,14 @@ fn fraction(s: &str) -> Result<f64, String> {
     }
 }
 
+/// A finite number from 0 up, for `ravl diff-mrf --tol`.
+fn tolerance(s: &str) -> Result<f64, String> {
+    match s.parse::<f64>() {
+        Ok(t) if t.is_finite() && t >= 0.0 => Ok(t),
+        _ => Err("must be a finite number from 0 up".into()),
+    }
+}
+
 /// `m`, or a positive finite number, for `--scale`.
 fn scale(s: &str) -> Result<Scale, String> {
     if s == "m" {
@@ -235,7 +255,8 @@ impl Command {
             | Command::Mass { .. }
             | Command::Fmt { .. }
             | Command::Stl { .. }
-            | Command::Runcases { .. } => None,
+            | Command::Runcases { .. }
+            | Command::DiffMrf { .. } => None,
         }
     }
 }
@@ -288,7 +309,13 @@ mod tests {
             .get_subcommands()
             .map(|c| c.get_name().to_string())
             .collect();
-        assert_eq!(names, ["check", "mass", "fmt", "runcases", "stl"]);
+        assert_eq!(
+            names,
+            ["check", "mass", "fmt", "runcases", "stl", "diff-mrf"]
+        );
+        let cli = Cli::try_parse_from(["ravl", "diff-mrf", "a", "b"]).unwrap();
+        assert_eq!(cli.command.pending_task(), None);
+        assert!(matches!(cli.command, Command::DiffMrf { tol, .. } if tol == 1e-6));
         let cli = Cli::try_parse_from(["ravl", "fmt", "a.avl", "--check"]).unwrap();
         assert_eq!(cli.command.pending_task(), None);
         let cli = Cli::try_parse_from(["ravl", "stl", "a.avl", "-o", "a.stl"]).unwrap();

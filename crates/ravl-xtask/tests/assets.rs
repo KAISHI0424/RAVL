@@ -26,10 +26,10 @@ fn subcommands() -> Vec<(String, Vec<String>)> {
 
 #[test]
 fn the_command_line_is_the_programs() {
-    // The generator documents what `ravl` parses: check, mass, fmt, runcases
-    // and stl,
-    // with check's four flags, mass's --avl and --json, runcases' --avl and
-    // stl's options.
+    // The generator documents what `ravl` parses: check, mass, fmt,
+    // runcases, stl and diff-mrf, with check's four flags, mass's --avl and
+    // --json, runcases' --avl and --json, stl's options and diff-mrf's
+    // --tol.
     assert_eq!(
         subcommands(),
         [
@@ -58,6 +58,7 @@ fn the_command_line_is_the_programs() {
                     "info".into()
                 ]
             ),
+            ("diff-mrf".to_string(), vec!["tol".into()]),
         ]
     );
 }
@@ -116,6 +117,7 @@ fn man_pages_match_the_snapshots() {
             "ravl-fmt.1",
             "ravl-runcases.1",
             "ravl-stl.1",
+            "ravl-diff-mrf.1",
             "ravl-help.1"
         ]
     );
@@ -144,7 +146,9 @@ fn main_page_names_version_avl_and_license() {
     assert!(main.contains("Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)"));
     assert!(main.contains("License GPL\\-3.0\\-or\\-later"));
     for (name, _) in subcommands() {
-        assert!(main.contains(&format!("ravl\\-{name}(1)")), "{name}");
+        // Man pages escape every `-` (diff-mrf too).
+        let escaped = name.replace('-', "\\-");
+        assert!(main.contains(&format!("ravl\\-{escaped}(1)")), "{name}");
     }
 }
 
@@ -175,6 +179,7 @@ fn xtask_writes_every_asset() {
         "ravl-fmt.1",
         "ravl-runcases.1",
         "ravl-stl.1",
+        "ravl-diff-mrf.1",
         "ravl-help.1",
     ];
     let expected: Vec<String> = names

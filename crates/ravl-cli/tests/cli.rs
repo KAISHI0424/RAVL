@@ -71,6 +71,9 @@ fn help_lists_every_subcommand() {
             .stdout(predicate::str::contains(
                 "  stl       Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each",
             ))
+            .stdout(predicate::str::contains(
+                "  diff-mrf  Compare two MRF files (AVL's machine-readable output) as RAVL's tests do: equal text and layout, numbers within a tolerance",
+            ))
             .stdout(predicate::str::contains("  help      "));
     }
     ravl()

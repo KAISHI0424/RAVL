@@ -54,7 +54,10 @@ fn every_option_is_on_the_page() {
         .map(|s| s.get_name().to_string())
         .filter(|n| n != "help")
         .collect();
-    assert_eq!(subs, ["check", "mass", "fmt", "runcases", "stl"]);
+    assert_eq!(
+        subs,
+        ["check", "mass", "fmt", "runcases", "stl", "diff-mrf"]
+    );
     for s in cmd.get_subcommands().filter(|s| s.get_name() != "help") {
         let text = section(&page, s.get_name());
         assert!(
@@ -95,7 +98,7 @@ fn every_option_is_on_the_page() {
             }
         }
     }
-    assert_eq!(options, 18);
+    assert_eq!(options, 19);
 }
 
 #[test]

@@ -14,6 +14,7 @@ Usage: `ravl <COMMAND>`
 | [`ravl fmt`](#ravl-fmt) | Print a configuration (.avl) rewritten in RAVL's layout (every value AVL reads is kept; comments and spacing are not) |
 | [`ravl runcases`](#ravl-runcases) | List the run cases of a run-case file (.run) as AVL reads them, in the layout AVL saves them in (OPER, S) |
 | [`ravl stl`](#ravl-stl) | Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each |
+| [`ravl diff-mrf`](#ravl-diff-mrf) | Compare two MRF files (AVL's machine-readable output) as RAVL's tests do: equal text and layout, numbers within a tolerance |
 
 ## `ravl check`
 
@@ -97,3 +98,18 @@ Usage: `ravl stl [OPTIONS] <FILE>`
 | `--body-points` | `<N>` | `24` | Points around each body ring |
 | `--scale` | `<K\|m>` |  | Multiply every coordinate by K, or give m to convert to metres with the Lunit of FILE's .mass file (FILE with the extension .mass; units m, cm, mm, ft, in) |
 | `--info` |  |  | Also print each solid's triangle count, area, enclosed volume and bounding box (after any scaling) on stderr |
+
+## `ravl diff-mrf`
+
+Compare two MRF files (AVL's machine-readable output) as RAVL's tests do: equal text and layout, numbers within a tolerance
+
+Usage: `ravl diff-mrf [OPTIONS] <A> <B>`
+
+| Argument | Meaning |
+|----------|---------|
+| `<A>` | The MRF file to check |
+| `<B>` | The reference MRF file (AVL's, for instance) |
+
+| Option | Value | Default | Meaning |
+|--------|-------|---------|---------|
+| `--tol` | `<X>` | `0.000001` | The largest difference allowed between two numbers, relative to the largest number on B's line (at least 1) |

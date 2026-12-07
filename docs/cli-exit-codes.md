@@ -5,7 +5,7 @@ Every `ravl` subcommand ends with one of three exit codes:
 | Code | Meaning |
 |------|---------|
 | 0 | Done: the input was read and the job was done (warnings don't change this) |
-| 1 | An input problem: a file that can't be read or written, a file AVL refuses, nothing to do with it, or (`ravl fmt --check`) a file that isn't in RAVL's layout |
+| 1 | An input problem: a file that can't be read or written, a file AVL refuses, nothing to do with it, (`ravl fmt --check`) a file that isn't in RAVL's layout, or (`ravl diff-mrf`) files that differ |
 | 2 | A usage error: a missing or unknown argument, an option value that isn't allowed, or options that don't go together. Nothing is read or written |
 
 `ravl`, `ravl help` and `--help`/`--version` print help or the version
@@ -16,11 +16,12 @@ and exits with 2.
 
 Each row below is run by a test (`crates/ravl-cli/tests/exit_codes.rs`),
 in order, in a copy of AVL's sample folder (`reference/avl-3.52/runs`) with
-five extra files: `refused.avl`, whose only line is a title, so AVL
+six extra files: `refused.avl`, whose only line is a title, so AVL
 refuses it; `kept.avl`, a copy of `vanilla.avl`; `kept.avl.bak`, so
 `ravl fmt --write` can't keep its backup; and `stops.avl`, a copy of
 `vanilla.avl` whose run-case file `stops.run` has a blank value, on which
-AVL's start-up stops.
+AVL's start-up stops; and `fs.txt`, AVL's strip-force MRF file for
+`vanilla` (`reference/outputs/vanilla/mrf/fs-1.txt`).
 
 | Command line | What happens | Code |
 |--------------|--------------|------|
@@ -68,3 +69,9 @@ AVL's start-up stops.
 | `ravl stl vanilla.avl --scale 0` | A scale that isn't positive | 2 |
 | `ravl stl vanilla.avl --format ply` | Unknown format | 2 |
 | `ravl stl vanilla.avl --ascii --format obj` | `--ascii` is for STL only | 2 |
+| `ravl diff-mrf fs.txt fs.txt` | The files agree | 0 |
+| `ravl diff-mrf fs.txt vanilla.avl` | The files differ (here in their line counts) | 1 |
+| `ravl diff-mrf fs.txt missing.txt` | A file can't be read | 1 |
+| `ravl diff-mrf fs.txt` | Only one file given | 2 |
+| `ravl diff-mrf fs.txt fs.txt --tol=-1` | A negative tolerance | 2 |
+| `ravl diff-mrf fs.txt fs.txt --tol 1e-10 --tol 1e-6` | `--tol` given twice | 2 |

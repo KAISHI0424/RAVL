@@ -60,6 +60,12 @@ fn every_row_gives_its_code() {
         .unwrap();
     lines[at] = b" beta      =\n";
     std::fs::write(dir.join("stops.run"), lines.concat()).unwrap();
+    // T718: an MRF file of AVL's.
+    std::fs::copy(
+        ravl_testdata::outputs_dir().join("vanilla/mrf/fs-1.txt"),
+        dir.join("fs.txt"),
+    )
+    .unwrap();
 
     let rows = rows(&page);
     let mut seen: BTreeMap<String, BTreeSet<i32>> = BTreeMap::new();
@@ -84,12 +90,12 @@ fn every_row_gives_its_code() {
             assert!(!out.stderr.is_empty(), "{command}");
         }
         let sub = words.get(1).copied().unwrap_or("");
-        if ["check", "mass", "fmt", "runcases", "stl"].contains(&sub) {
+        if ["check", "mass", "fmt", "runcases", "stl", "diff-mrf"].contains(&sub) {
             seen.entry(sub.to_string()).or_default().insert(*code);
         }
     }
-    assert_eq!(rows.len(), 44);
-    for sub in ["check", "mass", "fmt", "runcases", "stl"] {
+    assert_eq!(rows.len(), 50);
+    for sub in ["check", "mass", "fmt", "runcases", "stl", "diff-mrf"] {
         assert_eq!(
             seen[sub],
             BTreeSet::from([0, 1, 2]),

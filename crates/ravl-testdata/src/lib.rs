@@ -26,7 +26,8 @@ mod solver;
 pub mod status;
 
 pub use commands::{
-    CommandFormat, MRF_COMMANDS, TEXT_COMMANDS, command_output, command_output_path,
+    CommandFormat, MRF_COMMANDS, SIDESLIP_CASES, SIDESLIP_MRF_COMMANDS, TEXT_COMMANDS,
+    command_output, command_output_path, sideslip_output,
 };
 pub use geom::{
     GeomBody, GeomDump, GeomGain, GeomStrip, GeomSurface, GeomVortex, parse_geom, reference_geom,

@@ -23,7 +23,10 @@ use ravl_aero::{
 use ravl_geom::mesh::Mesh;
 use ravl_io::case::{Case, RunFile};
 use ravl_io::run::tables::Parameter;
-use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case, workspace_root};
+use ravl_testdata::{
+    CommandFormat, SIDESLIP_CASES, SOLVER_CASES, command_output, parse_mrf, reference_case,
+    sideslip_output, workspace_root,
+};
 
 /// The limit for a hinge moment, as a part of the sample's largest.
 const TOL: f64 = 1e-12;
@@ -93,14 +96,33 @@ struct Sample {
 }
 
 fn sample(name: &str) -> Sample {
+    sample_at(name, false)
+}
+
+/// A sample at its first run case's state, or (`sideslip`) at the
+/// sideslipped state of T390, whose ST listing gives the state.
+fn sample_at(name: &str, sideslip: bool) -> Sample {
     let (case, mesh) = load_case(name);
+    let output = |format, c| {
+        if sideslip {
+            sideslip_output(name, format, c).unwrap()
+        } else {
+            command_output(name, format, c).unwrap()
+        }
+    };
     let main = reference_case(name).unwrap();
-    let point = printed_point(&case, &main.stability[0], 0, name);
-    let avl = mrf_hinges(
-        &command_output(name, CommandFormat::Mrf, "hm").unwrap(),
-        name,
-    );
-    let deflections: Vec<f64> = main.forces[0].controls.iter().map(|c| c.1).collect();
+    let st = if sideslip {
+        parse_mrf(&output(CommandFormat::Mrf, "st")).unwrap()
+    } else {
+        main.stability[0].clone()
+    };
+    let point = printed_point(&case, &st, 0, name);
+    let avl = mrf_hinges(&output(CommandFormat::Mrf, "hm"), name);
+    let deflections: Vec<f64> = if sideslip {
+        st.controls.iter().map(|c| c.1).collect()
+    } else {
+        main.forces[0].controls.iter().map(|c| c.1).collect()
+    };
     assert_eq!(deflections.len(), avl.len(), "{name}");
     assert_eq!(mesh.n_controls, avl.len(), "{name}");
     // The names of the listing are the file's.
@@ -117,7 +139,7 @@ fn sample(name: &str) -> Sample {
     );
     Sample {
         refs: references(&case.avl.header),
-        text: command_output(name, CommandFormat::Text, "hm").unwrap(),
+        text: output(CommandFormat::Text, "hm"),
         case,
         mesh,
         avl,
@@ -250,6 +272,39 @@ fn the_mrf_listing_is_avls() {
         );
         eprintln!("{name}: own MRF file to {worst:e}");
     }
+}
+
+/// T390: the sideslipped state of vanilla and bd (rudder at 5 degrees,
+/// roll and yaw rates): AVL's numbers through the writer are AVL's table
+/// byte for byte, RAVL's hinge moments are AVL's to `TOL` of the largest,
+/// and RAVL's own table is AVL's byte for byte (no hinge moment is
+/// rounding noise there).
+#[test]
+fn the_sideslipped_state_gives_avls_hinge_moments() {
+    let mut lines = 0;
+    for name in SIDESLIP_CASES {
+        let s = sample_at(name, true);
+        let chinge: Vec<f64> = s.avl.iter().map(|r| r.1).collect();
+        let (density, velocity) = density_velocity(&s.case);
+        let table =
+            |c: &[f64], d: &[f64]| hinge_table(s.refs, &rows(&s.avl, c, d), density, velocity);
+        assert_eq!(table(&chinge, &s.deflections), s.text, "{name}");
+        let sol = solve(&s.case.avl, &s.mesh, &s.point, &vec![0.0; s.mesh.n_designs]).unwrap();
+        let own: Vec<f64> = sol.hinges.iter().map(|h| h.value).collect();
+        let peak = chinge.iter().fold(0.0f64, |m, c| m.max(c.abs()));
+        for ((g, w), (n, _)) in own.iter().zip(&chinge).zip(&s.avl) {
+            assert!((g - w).abs() <= TOL * peak, "{name} {n}: {g:e} vs {w:e}");
+            // Every control carries a load here.
+            assert!(w.abs() > 1e-6 * peak, "{name} {n}: {w:e}");
+        }
+        assert_eq!(
+            table(&own, &s.point.delcon),
+            s.text,
+            "{name}: RAVL's own table"
+        );
+        lines += s.avl.len();
+    }
+    assert_eq!(lines, 6);
 }
 
 /// End to end: RAVL's own table. A line is AVL's byte for byte unless one

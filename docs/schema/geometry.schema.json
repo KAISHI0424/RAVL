@@ -1,0 +1,476 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/geometry.schema.json",
+  "title": "RAVL geometry JSON (ravl_geom::json, schema 1)",
+  "description": "The whole mesh AVL builds from an .avl file: surfaces, strips, horseshoe vortices, bodies and body nodes. Vectors are [x, y, z] in AVL's geometry axes; indices are 0-based. A float that is not finite is the string \"NaN\", \"Infinity\" or \"-Infinity\".",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "axes": {
+      "const": "x aft, y right, z up"
+    },
+    "mesh": {
+      "type": "object",
+      "properties": {
+        "n_controls": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "n_designs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "surfaces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "n_span": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "n_chord": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "first_vortex": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "first_strip": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reflected": {
+                "type": "boolean"
+              },
+              "component": {
+                "type": "integer"
+              },
+              "sheds_wake": {
+                "type": "boolean"
+              },
+              "sees_freestream": {
+                "type": "boolean"
+              },
+              "in_total_loads": {
+                "type": "boolean"
+              },
+              "full_airfoil_range": {
+                "type": "boolean"
+              },
+              "area": {
+                "$ref": "#/$defs/float"
+              },
+              "mean_chord": {
+                "$ref": "#/$defs/float"
+              }
+            },
+            "required": [
+              "name",
+              "n_span",
+              "n_chord",
+              "first_vortex",
+              "first_strip",
+              "reflected",
+              "component",
+              "sheds_wake",
+              "sees_freestream",
+              "in_total_loads",
+              "full_airfoil_range",
+              "area",
+              "mean_chord"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "strips": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "surface": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "first_vortex": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "n_vortices": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "le": {
+                "$ref": "#/$defs/vec3"
+              },
+              "chord": {
+                "$ref": "#/$defs/float"
+              },
+              "le_left": {
+                "$ref": "#/$defs/vec3"
+              },
+              "chord_left": {
+                "$ref": "#/$defs/float"
+              },
+              "le_right": {
+                "$ref": "#/$defs/vec3"
+              },
+              "chord_right": {
+                "$ref": "#/$defs/float"
+              },
+              "width": {
+                "$ref": "#/$defs/float"
+              },
+              "tan_le": {
+                "$ref": "#/$defs/float"
+              },
+              "tan_te": {
+                "$ref": "#/$defs/float"
+              },
+              "polar": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/float"
+                },
+                "minItems": 6,
+                "maxItems": 6
+              },
+              "spanwise": {
+                "$ref": "#/$defs/vec3"
+              },
+              "trefftz_normal_y": {
+                "$ref": "#/$defs/float"
+              },
+              "trefftz_normal_z": {
+                "$ref": "#/$defs/float"
+              },
+              "reference_point": {
+                "$ref": "#/$defs/vec3"
+              },
+              "incidence": {
+                "$ref": "#/$defs/float"
+              },
+              "incidence_edges": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/float"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "incidence_g": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/float"
+                }
+              },
+              "off": {
+                "type": "boolean"
+              },
+              "viscous": {
+                "type": "boolean"
+              },
+              "edge_is_section": {
+                "type": "array",
+                "items": {
+                  "type": "boolean"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "hinges": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "axis": {
+                      "$ref": "#/$defs/vec3"
+                    },
+                    "point": {
+                      "$ref": "#/$defs/vec3"
+                    },
+                    "duplicate_sign": {
+                      "$ref": "#/$defs/float"
+                    }
+                  },
+                  "required": [
+                    "axis",
+                    "point",
+                    "duplicate_sign"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "surface",
+              "first_vortex",
+              "n_vortices",
+              "le",
+              "chord",
+              "le_left",
+              "chord_left",
+              "le_right",
+              "chord_right",
+              "width",
+              "tan_le",
+              "tan_te",
+              "polar",
+              "spanwise",
+              "trefftz_normal_y",
+              "trefftz_normal_z",
+              "reference_point",
+              "incidence",
+              "incidence_edges",
+              "incidence_g",
+              "off",
+              "viscous",
+              "edge_is_section",
+              "hinges"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "vortices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "left": {
+                "$ref": "#/$defs/vec3"
+              },
+              "right": {
+                "$ref": "#/$defs/vec3"
+              },
+              "center": {
+                "$ref": "#/$defs/vec3"
+              },
+              "control_point": {
+                "$ref": "#/$defs/vec3"
+              },
+              "source_point": {
+                "$ref": "#/$defs/vec3"
+              },
+              "dx": {
+                "$ref": "#/$defs/float"
+              },
+              "strip_chord": {
+                "$ref": "#/$defs/float"
+              },
+              "slope_vortex": {
+                "$ref": "#/$defs/float"
+              },
+              "slope_control": {
+                "$ref": "#/$defs/float"
+              },
+              "normal_control": {
+                "$ref": "#/$defs/vec3"
+              },
+              "normal_vortex": {
+                "$ref": "#/$defs/vec3"
+              },
+              "control_gain": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/float"
+                }
+              },
+              "normal_control_d": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/vec3"
+                }
+              },
+              "normal_vortex_d": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/vec3"
+                }
+              },
+              "normal_control_g": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/vec3"
+                }
+              },
+              "normal_vortex_g": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/vec3"
+                }
+              },
+              "component": {
+                "type": "integer"
+              },
+              "enforce_flow_tangency": {
+                "type": "boolean"
+              },
+              "sees_freestream": {
+                "type": "boolean"
+              },
+              "aft_nodes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "xy": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/float"
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    },
+                    "z_lower": {
+                      "$ref": "#/$defs/float"
+                    },
+                    "z_upper": {
+                      "$ref": "#/$defs/float"
+                    }
+                  },
+                  "required": [
+                    "xy",
+                    "z_lower",
+                    "z_upper"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 2,
+                "maxItems": 2
+              }
+            },
+            "required": [
+              "left",
+              "right",
+              "center",
+              "control_point",
+              "source_point",
+              "dx",
+              "strip_chord",
+              "slope_vortex",
+              "slope_control",
+              "normal_control",
+              "normal_vortex",
+              "control_gain",
+              "normal_control_d",
+              "normal_vortex_d",
+              "normal_control_g",
+              "normal_vortex_g",
+              "component",
+              "enforce_flow_tangency",
+              "sees_freestream",
+              "aft_nodes"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "bodies": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "first_node": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "n_nodes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "length": {
+                "$ref": "#/$defs/float"
+              },
+              "surface_area": {
+                "$ref": "#/$defs/float"
+              },
+              "volume": {
+                "$ref": "#/$defs/float"
+              },
+              "stray_after": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "first_node",
+              "n_nodes",
+              "length",
+              "surface_area",
+              "volume",
+              "stray_after"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "body_nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "point": {
+                "$ref": "#/$defs/vec3"
+              },
+              "radius": {
+                "$ref": "#/$defs/float"
+              }
+            },
+            "required": [
+              "point",
+              "radius"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "n_controls",
+        "n_designs",
+        "surfaces",
+        "strips",
+        "vortices",
+        "bodies",
+        "body_nodes"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schema",
+    "axes",
+    "mesh"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "float": {
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "enum": [
+            "NaN",
+            "Infinity",
+            "-Infinity"
+          ]
+        }
+      ]
+    },
+    "vec3": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/float"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    }
+  }
+}

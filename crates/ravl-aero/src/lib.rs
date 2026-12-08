@@ -18,7 +18,14 @@ pub mod influence;
 pub mod lattice;
 pub mod linsolve;
 pub mod mach;
+pub mod mrf;
+pub mod outbody;
+pub mod outele;
 pub mod outhinge;
+pub mod outsb;
+pub mod outst;
+pub mod outsurf;
+pub mod outtot;
 pub mod sfforc;
 pub mod totals;
 pub mod tpforc;
@@ -42,7 +49,7 @@ pub use dermats::{
     variable_derivatives,
 };
 pub use exec::{
-    AxisOptions, DirectError, OperatingPoint, Solution, SolveError, body_setup_reference,
+    AxisOptions, DirectError, OperatingPoint, Session, Solution, SolveError, body_setup_reference,
     operating_point, references, session_body_reference, solve, solve_with_body_setup,
 };
 pub use freestream::{Freestream, vinfab};
@@ -56,7 +63,22 @@ pub use influence::{CoreSize, FieldPoint, Horseshoe, ImagePlanes, vvor, vvor_par
 pub use lattice::{bound_points, control_points, horseshoes};
 pub use linsolve::{CONDITION_WARNING, ConditionWarning, Lu, LuError};
 pub use mach::{MachError, prandtl_glauert};
+pub use mrf::{
+    body_axis_derivatives_mrf, body_moment_derivatives_mrf, stability_derivatives_mrf,
+    strip_forces_mrf, surface_forces_mrf, total_forces_mrf,
+};
+pub use outbody::{BodyForceHeader, BodyForceRow, body_force_row, body_forces_text};
+pub use outele::{ElementRow, ElementStrip, ElementSurface, element_blocks, element_forces_text};
 pub use outhinge::{HingeRow, hinge_moment_dimensional, hinge_table};
+pub use outsb::body_axis_derivatives_text;
+pub use outst::{VariableColumn, body_moment_derivatives_text, stability_derivatives_text};
+pub use outsurf::{
+    SpanloadRow, StripForceRow, SurfaceForceRow, SurfaceStrips, spanload_rows, spanload_text,
+    strip_force_blocks, strip_forces_text, surface_force_rows, surface_forces_text,
+};
+pub use outtot::{
+    TotalForceHeader, TotalForceValues, axis_type, total_force_values, total_forces_text,
+};
 pub use sfforc::{
     Derivs, Loads, LoadsDeriv, References, StabilityForce, StripDeriv, StripForce, StripLocal,
     StripViscous, SurfaceLocal, VortexForce, VortexState, add_viscous, derivs_totals,

@@ -1,0 +1,274 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/check.schema.json",
+  "title": "ravl check --json",
+  "description": "One object per run: the file loads (status \"loaded\", exit code 0) or does not (status \"error\", exit code 1). See docs/cli-json.md.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/loaded"
+    },
+    {
+      "$ref": "#/$defs/error"
+    }
+  ],
+  "$defs": {
+    "warning": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "line",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "loaded": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "status": {
+          "const": "loaded"
+        },
+        "latin1": {
+          "type": "boolean"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/warning"
+          }
+        },
+        "surfaces": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bodies": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "summary": {
+          "$ref": "#/$defs/summary"
+        },
+        "controls": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/control"
+          }
+        },
+        "limits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/limit"
+          },
+          "minItems": 7,
+          "maxItems": 7
+        }
+      },
+      "required": [
+        "file",
+        "status",
+        "latin1",
+        "warnings",
+        "surfaces",
+        "bodies",
+        "summary"
+      ],
+      "additionalProperties": false
+    },
+    "summary": {
+      "type": "object",
+      "properties": {
+        "mach": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "bodies": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "surfaces": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "strips": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "vortices": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "controls": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "designs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "iysym": {
+          "enum": [
+            -1,
+            0,
+            1
+          ]
+        },
+        "izsym": {
+          "enum": [
+            -1,
+            0,
+            1
+          ]
+        },
+        "ysym": {
+          "const": 0.0
+        },
+        "zsym": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "mach",
+        "bodies",
+        "surfaces",
+        "strips",
+        "vortices",
+        "controls",
+        "designs",
+        "iysym",
+        "izsym",
+        "ysym",
+        "zsym"
+      ],
+      "additionalProperties": false
+    },
+    "control": {
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "key": {
+          "type": "string"
+        },
+        "constraint": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "maxItems": 16
+        }
+      },
+      "required": [
+        "number",
+        "key",
+        "constraint",
+        "name",
+        "bytes"
+      ],
+      "additionalProperties": false
+    },
+    "limit": {
+      "type": "object",
+      "properties": {
+        "what": {
+          "type": "string"
+        },
+        "avl": {
+          "enum": [
+            "NFMAX",
+            "NSMAX",
+            "NVMAX",
+            "NBMAX",
+            "NLMAX",
+            "NDMAX",
+            "NGMAX"
+          ]
+        },
+        "used": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "what",
+        "avl",
+        "used",
+        "limit"
+      ],
+      "additionalProperties": false
+    },
+    "error": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "status": {
+          "const": "error"
+        },
+        "error": {
+          "type": "object",
+          "properties": {
+            "line": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            },
+            "column": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "line",
+            "column",
+            "message"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "file",
+        "status",
+        "error"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -166,6 +166,184 @@ impl CaseSolids {
     pub fn ascii_stl(&self) -> Result<String, ravl_io::stl::StlError> {
         ravl_io::stl::write_ascii(&self.stl_solids())
     }
+
+    /// The whole case as one Wavefront OBJ file (task T663): a group per
+    /// solid, named as in [`CaseSolids::stl_solids`], with corners shared
+    /// across the file ([`ravl_io::obj::write_obj`]; its numbers read back
+    /// bit for bit).
+    ///
+    /// # Errors
+    /// [`ravl_io::stl::StlError::NotFinite`] for a NaN or infinite corner.
+    pub fn obj(&self) -> Result<String, ravl_io::stl::StlError> {
+        ravl_io::obj::write_obj(&self.stl_solids())
+    }
+
+    /// The whole case as one VTK legacy PolyData file for ParaView (task
+    /// T664): shared points and a per-cell `solid_id` in solid order, the
+    /// STL names ([`CaseSolids::stl_solids`]) listed in the title line
+    /// ([`ravl_io::vtk::write_vtk`]; its numbers read back bit for bit).
+    ///
+    /// # Errors
+    /// [`ravl_io::stl::StlError::NotFinite`] for a NaN or infinite corner.
+    pub fn vtk(&self) -> Result<String, ravl_io::stl::StlError> {
+        ravl_io::vtk::write_vtk(&self.stl_solids())
+    }
+}
+
+impl CaseSolids {
+    /// The solids with every surface skipped for having no thickness
+    /// replaced by its thin plate ([`crate::plate::plate_mesh`], task T661)
+    /// and the plate's `YDUPLICATE` image, in AVL's order. Other skips stay;
+    /// a surface whose plate fails stays skipped with the plate's reason.
+    ///
+    /// # Errors
+    /// [`crate::plate::PlateError::Ratio`] or
+    /// [`crate::plate::PlateError::ChordPoints`] for bad settings.
+    pub fn with_plates(
+        &self,
+        file: &AvlFile,
+        dir: &Path,
+        latin1: bool,
+        ratio: f64,
+        chord_points: usize,
+    ) -> Result<CaseSolids, crate::plate::PlateError> {
+        use crate::plate::PlateError;
+        if !(ratio.is_finite() && ratio > 0.0) {
+            return Err(PlateError::Ratio(ratio));
+        }
+        if chord_points < 2 {
+            return Err(PlateError::ChordPoints(chord_points));
+        }
+        let mut out = self.clone();
+        out.skipped.clear();
+        for sk in &self.skipped {
+            let SolidKind::Surface { index } = sk.kind else {
+                out.skipped.push(sk.clone());
+                continue;
+            };
+            let s = &file.surfaces[index];
+            let flat = matches!(
+                wing_mesh(s, dir),
+                Err(crate::loft::WingMeshError::Outline {
+                    error: crate::outline::OutlineError::NoThickness,
+                    ..
+                })
+            );
+            if !flat {
+                out.skipped.push(sk.clone());
+                continue;
+            }
+            match crate::plate::plate_mesh(s, dir, ratio, chord_points) {
+                Ok(m) => {
+                    // After every solid of an earlier surface.
+                    let at = out
+                        .solids
+                        .iter()
+                        .position(|n| match n.kind {
+                            SolidKind::Surface { index: i }
+                            | SolidKind::SurfaceImage { index: i } => i > index,
+                            _ => true,
+                        })
+                        .unwrap_or(out.solids.len());
+                    let mut new = vec![NamedSolid {
+                        name: s.name.clone(),
+                        kind: SolidKind::Surface { index },
+                        triangles: m.stl_triangles(),
+                    }];
+                    if let Some(yd) = s.y_duplicate {
+                        new.push(NamedSolid {
+                            name: image_surface_name(&s.name, latin1),
+                            kind: SolidKind::SurfaceImage { index },
+                            triangles: m.mirrored_y(yd).stl_triangles(),
+                        });
+                    }
+                    out.solids.splice(at..at, new);
+                }
+                Err(e) => out.skipped.push(Skipped {
+                    reason: format!("no plate: {e}"),
+                    ..sk.clone()
+                }),
+            }
+        }
+        Ok(out)
+    }
+}
+
+impl CaseSolids {
+    /// The solids with every surface (and its `YDUPLICATE` image) meshed
+    /// again with blunt trailing edges of at most `fraction` chords closed
+    /// ([`crate::loft::wing_mesh_sharp_te`], task T666). Bodies, skips and
+    /// the order stay as they are, and so do plates
+    /// ([`CaseSolids::with_plates`]).
+    ///
+    /// # Errors
+    /// [`crate::loft::WingMeshError::SharpTe`] for a bad fraction; a surface
+    /// that meshed before always meshes again (the closed edge is checked).
+    pub fn with_sharp_trailing_edges(
+        &self,
+        file: &AvlFile,
+        dir: &Path,
+        fraction: f64,
+    ) -> Result<CaseSolids, crate::loft::WingMeshError> {
+        let options = crate::loft::MeshOptions {
+            sharp_te: Some(fraction),
+            ..Default::default()
+        };
+        self.with_wing_options(file, dir, &options)
+    }
+
+    /// The solids with every surface (and its `YDUPLICATE` image) meshed
+    /// again as `options` say ([`crate::loft::wing_mesh_opts`]: chord
+    /// points, sharp trailing edges, spanwise refinement; tasks T666, T667).
+    /// Bodies, skips, the order and plates ([`CaseSolids::with_plates`])
+    /// stay as they are.
+    ///
+    /// # Errors
+    /// [`crate::loft::MeshOptions::check`]'s errors; a surface whose new
+    /// mesh fails (a resampled or closed outline that folds) gives its
+    /// error.
+    pub fn with_wing_options(
+        &self,
+        file: &AvlFile,
+        dir: &Path,
+        options: &crate::loft::MeshOptions,
+    ) -> Result<CaseSolids, crate::loft::WingMeshError> {
+        options.check()?;
+        let mut out = self.clone();
+        let mut meshes = std::collections::HashMap::new();
+        for s in &mut out.solids {
+            let (index, image) = match s.kind {
+                SolidKind::Surface { index } => (index, false),
+                SolidKind::SurfaceImage { index } => (index, true),
+                _ => continue,
+            };
+            let surface = &file.surfaces[index];
+            let m = match meshes.get(&index) {
+                Some(m) => m,
+                None => {
+                    let m = match crate::loft::wing_mesh_opts(surface, dir, options) {
+                        Ok(m) => Some(m),
+                        // A plate ([`CaseSolids::with_plates`]) is not a
+                        // wing mesh: it stays.
+                        Err(crate::loft::WingMeshError::Outline {
+                            error: crate::outline::OutlineError::NoThickness,
+                            ..
+                        }) => None,
+                        Err(e) => return Err(e),
+                    };
+                    meshes.entry(index).or_insert(m)
+                }
+            };
+            let Some(m) = m else {
+                continue;
+            };
+            s.triangles = match (image, surface.y_duplicate) {
+                (true, Some(yd)) => m.mirrored_y(yd).stl_triangles(),
+                _ => m.stl_triangles(),
+            };
+        }
+        Ok(out)
+    }
 }
 
 /// A surface solid and its image that touch on the `YDUPLICATE` plane

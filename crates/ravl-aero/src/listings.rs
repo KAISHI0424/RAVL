@@ -166,7 +166,7 @@ pub fn batch_mrf(
                     run_case,
                     axes,
                 }
-                .build(which, true)
+                .build(which, true, &[])
             })
         })
         .collect())

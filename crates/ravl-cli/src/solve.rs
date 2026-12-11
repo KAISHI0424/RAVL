@@ -7,7 +7,9 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use ravl_aero::{
-    AxisOptions, OperatingPoint, TotalForceHeader, operating_point, references, solve,
+    AxisOptions, BodyForceHeader, OperatingPoint, TotalForceHeader, body_force_row,
+    body_forces_text, element_blocks, element_forces_text, operating_point, references, solve,
+    strip_force_blocks, strip_forces_text, surface_force_rows, surface_forces_text,
     total_force_values, total_forces_text,
 };
 use ravl_geom::mesh::Mesh;
@@ -54,7 +56,7 @@ fn run_file(path: &Path, controls: &[&[u8]]) -> Result<RunFile, String> {
 /// Runs `ravl solve`: the listing on stdout; the file's warnings and any
 /// error on stderr. Exit code 1 when the file can't be read or is refused,
 /// when the run case doesn't exist or needs trim, or when the solver stops.
-pub fn run(path: &Path, case: CaseArg, overrides: &Overrides) -> ExitCode {
+pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings) -> ExitCode {
     let name = path.display().to_string();
     let fail = |msg: String| {
         eprintln!("ravl solve: {msg}");
@@ -114,6 +116,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides) -> ExitCode {
         run: &run,
         overrides,
         controls,
+        listings,
     };
     match case {
         CaseArg::One(case) => match model.listing(case) {
@@ -194,6 +197,21 @@ struct Model<'a> {
     overrides: &'a Overrides,
     /// `overrides.controls` by control index.
     controls: Vec<(usize, f64)>,
+    listings: Listings,
+}
+
+/// The listings `ravl solve` prints after the total forces (task T378),
+/// in this order: AVL's FN, FS, FE and FB.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Listings {
+    /// FN: the forces of each surface.
+    pub surfaces: bool,
+    /// FS: the forces of each strip.
+    pub strips: bool,
+    /// FE: the vortex strengths and loads of each element.
+    pub elements: bool,
+    /// FB: the forces of each body.
+    pub bodies: bool,
 }
 
 impl Model<'_> {
@@ -324,6 +342,35 @@ impl Model<'_> {
             .zip(point.delcon.iter().copied())
             .collect();
         let designs: Vec<(&str, f64)> = file.design_names().iter().map(|n| (*n, 0.0)).collect();
-        Ok(total_forces_text(&head, &values, &controls, &designs))
+        let mut out = total_forces_text(&head, &values, &controls, &designs);
+        let (dir, xyz_ref) = (axes.dir(), point.xyz_ref);
+        let l = self.listings;
+        if l.surfaces {
+            let rows = surface_force_rows(mesh, &solution, dir);
+            out += &surface_forces_text(refs, xyz_ref, axes, &rows);
+        }
+        if l.strips {
+            let blocks = strip_force_blocks(mesh, &solution, xyz_ref, dir);
+            out += &strip_forces_text(refs, xyz_ref, axes, &blocks);
+        }
+        if l.elements {
+            out += &element_forces_text(axes, &element_blocks(mesh, &solution, xyz_ref, dir));
+        }
+        if l.bodies {
+            let rows: Vec<_> = mesh
+                .bodies
+                .iter()
+                .zip(&solution.bodies)
+                .map(|(b, f)| body_force_row(b, f, dir))
+                .collect();
+            let head = BodyForceHeader {
+                refs,
+                xyz_ref,
+                axes,
+                run_title: &run_title,
+            };
+            out += &body_forces_text(&head, &values, &rows);
+        }
+        Ok(out)
     }
 }

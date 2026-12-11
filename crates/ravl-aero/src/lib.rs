@@ -53,9 +53,10 @@ pub use dermats::{
 pub use exec::{
     AxisOptions, CaseOutcome, CoreItem, DirectError, OperatingPoint, Prepared, RunConstraints,
     Session, Solution, SolveError, TRIM_DMAX, TRIM_EPS, TRIM_ITERATIONS, TrimError, TrimLimit,
-    TrimStep, Trimmed, body_setup_reference, case_constraints, clamp_core, constraint_residuals,
-    exec, exec_fast_with_setup, exec_with_setup, newton_system, operating_point, references,
-    session_body_reference, solve, solve_with_body_setup, store_converged, trim_listing,
+    TrimOptions, TrimStep, Trimmed, body_setup_reference, case_constraints, clamp_core,
+    constraint_residuals, exec, exec_fast_with_setup, exec_with_options, exec_with_setup,
+    newton_system, newton_system_with, operating_point, references, session_body_reference, solve,
+    solve_with_body_setup, store_converged, trim_listing,
 };
 pub use freestream::{Freestream, vinfab};
 pub use gamsum::{Circulation, Flow, body_strengths, gamsum};

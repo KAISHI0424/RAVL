@@ -14,6 +14,7 @@ The textbook formulas live in the test-only crate [`ravl-theory`](../../crates/r
 |---|---|---|
 | [Input files and units](input-files-and-units.md) | Geometry axes, units, reference quantities, coefficient definitions, mass file | `ainput.f`, `amass.f`, `atpforc.f`, `aero.f` |
 | [The horseshoe vortex and the Biot-Savart law](horseshoe-vortex.md) | Velocity of AVL's horseshoe vortex, vortex core, Prandtl-Glauert, images | `aic.f` (VORVELC, VVOR) |
+| [Vortex spacing: SPACER and CSPACER](vortex-spacing.md) | Equal, cosine and sine spacing, where vortices and control points sit, AVL's truncated pi, plotted from the ports | `sgutil.f` (SPACER, CSPACER), `amake.f` (MAKESURF) |
 | [The CD(CL) profile-drag polar](cdcl-drag-polar.md) | AVL's two-parabola profile-drag polar with stall rise, plotted for every sample polar | `cdcl.f` (CDCL) |
 
 Plots (`*.svg`) are written by `cargo run -p ravl-theory --bin theory-plots`; a test fails if a committed plot is out of date.

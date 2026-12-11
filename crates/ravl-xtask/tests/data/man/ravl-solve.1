@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-solve \- Run one run case of a configuration (.avl, with the .run file beside it) and print AVL\*(Aqs total forces (the FT listing)
 .SH SYNOPSIS
-\fBravl solve\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-surfaces\fR] [\fB\-\-strips\fR] [\fB\-\-elements\fR] [\fB\-\-bodies\fR] [\fB\-\-json\fR] [\fB\-\-mrf\fR] [\fB\-\-trace\fR] [\fB\-\-listing\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl solve\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-surfaces\fR] [\fB\-\-strips\fR] [\fB\-\-elements\fR] [\fB\-\-bodies\fR] [\fB\-\-json\fR] [\fB\-\-mrf\fR] [\fB\-\-trace\fR] [\fB\-\-listing\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration (.avl, with the .run file beside it) and print AVL\*(Aqs total forces (the FT listing)
 .SH OPTIONS
@@ -80,6 +80,12 @@ cn
 .IP \(bu 2
 vm
 .RE
+.TP
+\fB\-\-output\fR \fI<FILE>\fR
+Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless \-\-force
+.TP
+\fB\-\-force\fR
+Replace an existing \-\-output file
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

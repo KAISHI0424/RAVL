@@ -231,6 +231,13 @@ pub enum Command {
             conflicts_with_all = ["surfaces", "strips", "elements", "bodies", "json", "trace"]
         )]
         listing: Vec<ravl_aero::Listing>,
+        /// Write the listing (or JSON) to this file instead of stdout;
+        /// an existing file is refused unless --force
+        #[arg(long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
     },
     /// Run one run case of a configuration and print AVL's total forces and
     /// stability-axis derivatives (the ST listing), or the geometry-axis
@@ -277,6 +284,13 @@ pub enum Command {
         /// (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]
         json: bool,
+        /// Write the listing (or JSON) to this file instead of stdout;
+        /// an existing file is refused unless --force
+        #[arg(long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
     },
     /// Run one run case of a configuration and print AVL's control hinge
     /// moment table (the HM listing)
@@ -313,6 +327,13 @@ pub enum Command {
         /// instead (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]
         json: bool,
+        /// Write the listing (or JSON) to this file instead of stdout;
+        /// an existing file is refused unless --force
+        #[arg(long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
     },
     /// Trim every run case of a configuration as AVL's session does before
     /// its MODE menu, and print the eigenvalues of each case's dynamics as
@@ -365,6 +386,13 @@ pub enum Command {
         /// does (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]
         json: bool,
+        /// Write the listing (or JSON) to this file instead of stdout;
+        /// an existing file is refused unless --force
+        #[arg(long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
     },
     /// Run one run case of a configuration and print AVL's shear force and
     /// bending moment along the span of each surface (the VM listing)
@@ -401,6 +429,13 @@ pub enum Command {
         /// object instead (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]
         json: bool,
+        /// Write the listing (or JSON) to this file instead of stdout;
+        /// an existing file is refused unless --force
+        #[arg(long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
     },
 }
 

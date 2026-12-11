@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-shear \- Run one run case of a configuration and print AVL\*(Aqs shear force and bending moment along the span of each surface (the VM listing)
 .SH SYNOPSIS
-\fBravl shear\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-mrf\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl shear\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-mrf\fR] [\fB\-\-json\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration and print AVL\*(Aqs shear force and bending moment along the span of each surface (the VM listing)
 .SH OPTIONS
@@ -32,6 +32,12 @@ Also write AVL\*(Aqs machine\-readable VM file into this file (with \-\-case all
 .TP
 \fB\-\-json\fR
 Print each case\*(Aqs shear and bending\-moment curves as one JSON object instead (see docs/cli\-json.md)
+.TP
+\fB\-\-output\fR \fI<FILE>\fR
+Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless \-\-force
+.TP
+\fB\-\-force\fR
+Replace an existing \-\-output file
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

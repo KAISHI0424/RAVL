@@ -40,6 +40,8 @@ fn run(cli: Cli) -> ExitCode {
             file,
             case,
             run,
+            output,
+            force,
             alpha,
             beta,
             mach,
@@ -63,6 +65,8 @@ fn run(cli: Cli) -> ExitCode {
             },
             solve::Listings {
                 run,
+                output,
+                force,
                 surfaces,
                 strips,
                 elements,
@@ -82,6 +86,8 @@ fn run(cli: Cli) -> ExitCode {
             file,
             case,
             run,
+            output,
+            force,
             alpha,
             beta,
             mach,
@@ -101,6 +107,8 @@ fn run(cli: Cli) -> ExitCode {
             },
             solve::Listings {
                 run,
+                output,
+                force,
                 derivs: Some(if body {
                     solve::Derivs::Body
                 } else if mixed {
@@ -117,6 +125,8 @@ fn run(cli: Cli) -> ExitCode {
             file,
             case,
             run,
+            output,
+            force,
             alpha,
             beta,
             mach,
@@ -134,6 +144,8 @@ fn run(cli: Cli) -> ExitCode {
             },
             solve::Listings {
                 run,
+                output,
+                force,
                 hinge: true,
                 json,
                 mrf_file: mrf,
@@ -145,6 +157,8 @@ fn run(cli: Cli) -> ExitCode {
             file,
             case,
             run,
+            output,
+            force,
             alpha,
             beta,
             mach,
@@ -162,6 +176,8 @@ fn run(cli: Cli) -> ExitCode {
             },
             solve::Listings {
                 run,
+                output,
+                force,
                 trim: true,
                 trace: !json,
                 json,
@@ -173,6 +189,8 @@ fn run(cli: Cli) -> ExitCode {
             file,
             case,
             run,
+            output,
+            force,
             alpha,
             beta,
             mach,
@@ -190,6 +208,8 @@ fn run(cli: Cli) -> ExitCode {
             },
             solve::Listings {
                 run,
+                output,
+                force,
                 shear: true,
                 listing: vec![ravl_aero::Listing::Vm],
                 mrf_file: mrf,

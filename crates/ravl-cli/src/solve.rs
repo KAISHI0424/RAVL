@@ -91,6 +91,17 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         eprintln!("ravl {command}: {msg}");
         ExitCode::FAILURE
     };
+    // `--output FILE` (T904): refuse an existing file before any work
+    // unless `--force`.
+    if let Some(out) = &listings.output
+        && !listings.force
+        && std::fs::symlink_metadata(out).is_ok()
+    {
+        return fail(format!(
+            "{} exists; add --force to replace it",
+            out.display()
+        ));
+    }
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
         Err(e) => return fail(format!("can't read {name}: {e}")),
@@ -157,64 +168,116 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         run: &run,
         overrides,
         controls,
+        sink: listings
+            .output
+            .as_ref()
+            .map(|_| std::cell::RefCell::new(String::new())),
         listings,
         mrf_text: std::cell::RefCell::new(String::new()),
     };
-    if model.listings.json {
-        return model.print_json(case);
-    }
-    // `ravl shear --mrf FILE` (T734): the MRF text of every case solved,
-    // written once they are all done.
-    let write_mrf = || match &model.listings.mrf_file {
-        Some(out) => std::fs::write(out, model.mrf_text.borrow().as_bytes())
-            .map_err(|e| format!("can't write {}: {e}", out.display())),
-        None => Ok(()),
-    };
-    match case {
-        CaseArg::One(case) => match model.listing(case) {
-            Ok(text) => {
-                print!("{text}");
-                if let Err(msg) = write_mrf() {
-                    return fail(msg);
-                }
-            }
-            Err(Stop::TrimFailed(why)) => return fail(why),
-            Err(Stop::Error(msg)) => return fail(msg),
-        },
-        CaseArg::All => {
-            let n = match &run {
-                RunFile::Read { tables, .. } => tables.nrun,
-                _ => 1,
+    let code = model.print_cases(case, &run, &fail);
+    // `--output FILE` (T904): what would have gone to stdout, if anything.
+    if let (Some(out), Some(sink)) = (&model.listings.output, &model.sink) {
+        let text = sink.borrow();
+        if !text.is_empty() {
+            let written = if model.listings.force {
+                std::fs::write(out, text.as_bytes())
+            } else {
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(out)
+                    .and_then(|mut f| f.write_all(text.as_bytes()))
             };
-            if n == 0 {
-                return fail(format!("{} holds no run cases", model.run_path.display()));
-            }
-            let mut skipped = 0;
-            for case in 1..=n {
-                match model.listing(case) {
-                    Ok(text) => print!("{text}"),
-                    Err(Stop::TrimFailed(why)) => {
-                        eprintln!("ravl {command}: skipped {why}");
-                        skipped += 1;
-                    }
-                    Err(Stop::Error(msg)) => return fail(msg),
-                }
-            }
-            if let Err(msg) = write_mrf() {
-                return fail(msg);
-            }
-            if skipped > 0 {
-                let cases = |k: usize| format!("{k} run case{}", if k == 1 { "" } else { "s" });
-                return fail(format!(
-                    "{} of {} failed to trim and {} skipped",
-                    skipped,
-                    cases(n),
-                    if skipped == 1 { "was" } else { "were" }
-                ));
+            if let Err(e) = written {
+                return fail(format!("can't write {}: {e}", out.display()));
             }
         }
     }
-    ExitCode::SUCCESS
+    code
+}
+
+impl Model<'_> {
+    /// The listings of the run cases asked for, on stdout or into
+    /// `--output`'s text; failures through `fail`.
+    fn print_cases(
+        &self,
+        case: CaseArg,
+        run: &RunFile,
+        fail: &dyn Fn(String) -> ExitCode,
+    ) -> ExitCode {
+        let model = self;
+        let command = &self.command()["ravl ".len()..];
+        if model.listings.json {
+            return model.print_json(case);
+        }
+        // `ravl shear --mrf FILE` (T734): the MRF text of every case solved,
+        // written once they are all done.
+        let write_mrf = || match &model.listings.mrf_file {
+            Some(out) => std::fs::write(out, model.mrf_text.borrow().as_bytes())
+                .map_err(|e| format!("can't write {}: {e}", out.display())),
+            None => Ok(()),
+        };
+        match case {
+            CaseArg::One(case) => match model.listing(case) {
+                Ok(text) => {
+                    model.emit(&text);
+                    if let Err(msg) = write_mrf() {
+                        return fail(msg);
+                    }
+                }
+                Err(Stop::TrimFailed(why)) => return fail(why),
+                Err(Stop::Error(msg)) => return fail(msg),
+            },
+            CaseArg::All => {
+                let n = match run {
+                    RunFile::Read { tables, .. } => tables.nrun,
+                    _ => 1,
+                };
+                if n == 0 {
+                    return fail(format!("{} holds no run cases", model.run_path.display()));
+                }
+                let mut skipped = 0;
+                for case in 1..=n {
+                    match model.listing(case) {
+                        Ok(text) => {
+                            model.emit(&text);
+                        }
+                        Err(Stop::TrimFailed(why)) => {
+                            eprintln!("ravl {command}: skipped {why}");
+                            skipped += 1;
+                        }
+                        Err(Stop::Error(msg)) => return fail(msg),
+                    }
+                }
+                if let Err(msg) = write_mrf() {
+                    return fail(msg);
+                }
+                if skipped > 0 {
+                    let cases = |k: usize| format!("{k} run case{}", if k == 1 { "" } else { "s" });
+                    return fail(format!(
+                        "{} of {} failed to trim and {} skipped",
+                        skipped,
+                        cases(n),
+                        if skipped == 1 { "was" } else { "were" }
+                    ));
+                }
+            }
+        }
+        ExitCode::SUCCESS
+    }
+
+    /// `text` on stdout, or into `--output`'s text; false when stdout
+    /// can't take it.
+    fn emit(&self, text: &str) -> bool {
+        match &self.sink {
+            Some(sink) => {
+                sink.borrow_mut().push_str(text);
+                true
+            }
+            None => std::io::stdout().lock().write_all(text.as_bytes()).is_ok(),
+        }
+    }
 }
 
 /// What `--alpha`, `--beta`, `--mach` and `--control` set (task T381).
@@ -268,6 +331,8 @@ struct Model<'a> {
     /// The MRF files of `listings.listing` for each case solved, in
     /// order, when `listings.mrf_file` is set.
     mrf_text: std::cell::RefCell<String>,
+    /// `--output FILE` (T904): the text that would go to stdout.
+    sink: Option<std::cell::RefCell<String>>,
 }
 
 /// The listings `ravl solve` prints after the total forces (task T378),
@@ -309,6 +374,11 @@ pub struct Listings {
     /// `--run FILE` (T903): read the run cases from this file instead of
     /// the `.run` file beside the `.avl` file.
     pub run: Option<std::path::PathBuf>,
+    /// `--output FILE` (T904): write the listing (or JSON) to this file
+    /// instead of stdout.
+    pub output: Option<std::path::PathBuf>,
+    /// `--force` (T904): replace an existing `--output` file.
+    pub force: bool,
 }
 
 /// ST's columns of the controls or design variables.
@@ -740,7 +810,7 @@ impl Model<'_> {
             "cases": solved,
             "skipped": skipped,
         });
-        if writeln!(std::io::stdout().lock(), "{out}").is_err() || failed {
+        if !self.emit(&format!("{out}\n")) || failed {
             ExitCode::FAILURE
         } else {
             ExitCode::SUCCESS

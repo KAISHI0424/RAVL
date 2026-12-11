@@ -1,0 +1,44 @@
+oper
+c1
+b 30
+c 0.8
+v 20
+m 50
+d 1.1
+g 9.7
+r
+l
+x 3.1
+y 0
+z 0.2
+p 0.02
+b 95
+abc
+20
+c -1
+
+0.7
+v
+25
+bb 10
+q
+9
+2
++
+-
+n
+trim case
+n other name
+
+c2
+r 300
+l 2
+b 10
+c 1.0
+v 30
+mm 40
+3
+
+l
+
+quit

@@ -392,3 +392,124 @@ pub fn logged_st(log: &str) -> Vec<Vec<String>> {
         .map(|(i, _)| st_block(lines[i + 1..].iter().copied()))
         .collect()
 }
+
+/// One unit in the last printed digit of `x` (`0.1234` or `0.123E-04`).
+pub fn last_digit(x: &str) -> f64 {
+    let (mantissa, exp) = match x.split_once(['E', 'e']) {
+        Some((m, e)) => (m, e.parse::<i32>().unwrap()),
+        None => (x, 0),
+    };
+    let decimals = mantissa.split_once('.').map_or(0, |(_, d)| d.len());
+    10f64.powi(exp - i32::try_from(decimals).unwrap())
+}
+
+/// Relative difference allowed between full-precision numbers (15
+/// digits after the point) in [`compare_replay`] and [`compare_file`].
+pub const FULL_PRECISION_REL: f64 = 1e-12;
+
+/// An OPER replay's text against AVL's log from its first `AVL   c>`
+/// prompt: the same lines, apart from numbers that are round-off on both
+/// sides (below 1e-9), or off glibc one unit in the last printed digit,
+/// or full-precision numbers within [`FULL_PRECISION_REL`],
+/// and the text ends where AVL's next `AVL   c>` prompt begins. Returns
+/// how many numbers differ.
+pub fn compare_replay(log: &[u8], text: &[u8]) -> usize {
+    let mark = b" AVL   c>  ";
+    let start = log.windows(mark.len()).position(|w| w == mark).unwrap() + mark.len();
+    let avl = String::from_utf8_lossy(&log[start..]).to_string();
+    let ours = String::from_utf8(text.to_vec()).unwrap();
+    let avl_lines: Vec<&str> = avl.lines().collect();
+    let our_lines: Vec<&str> = ours.lines().collect();
+    let noise = compare_line_pairs(&avl_lines, &our_lines);
+    // RAVL's text ends at the blank line that leaves OPER.
+    assert_eq!(
+        our_lines.len() + 1,
+        avl_lines
+            .iter()
+            .position(|l| l.starts_with(" AVL   c>"))
+            .map_or(0, |p| p + 1),
+        "line count"
+    );
+    noise
+}
+
+/// A file RAVL wrote against AVL's: the same lines, apart from numbers as
+/// [`compare_replay`] allows. Returns how many numbers differ.
+pub fn compare_file(avl: &[u8], ours: &[u8]) -> usize {
+    let avl = String::from_utf8_lossy(avl).to_string();
+    let ours = String::from_utf8(ours.to_vec()).unwrap();
+    let avl_lines: Vec<&str> = avl.lines().collect();
+    let our_lines: Vec<&str> = ours.lines().collect();
+    assert_eq!(our_lines.len(), avl_lines.len(), "line count");
+    assert_eq!(ours.ends_with('\n'), avl.ends_with('\n'), "last newline");
+    compare_line_pairs(&avl_lines, &our_lines)
+}
+
+fn compare_line_pairs(avl_lines: &[&str], our_lines: &[&str]) -> usize {
+    let mut noise = 0;
+    for (k, (a, o)) in avl_lines.iter().zip(our_lines).enumerate() {
+        if a == o {
+            continue;
+        }
+        // Equal but for numbers that are round-off on both sides.
+        // Numbers may follow `=` with no blank (`=-0.11337E-35`).
+        let (sa, so) = (a.replace('=', "= "), o.replace('=', "= "));
+        let (wa, wo): (Vec<&str>, Vec<&str>) = (
+            sa.split_whitespace().collect(),
+            so.split_whitespace().collect(),
+        );
+        assert_eq!(wa.len(), wo.len(), "line {k}:\nAVL:  {a}\nRAVL: {o}");
+        assert_eq!(a.len(), o.len(), "line {k}:\nAVL:  {a}\nRAVL: {o}");
+        for (x, y) in wa.iter().zip(&wo) {
+            if x == y {
+                continue;
+            }
+            let (p, q): (f64, f64) = (
+                x.parse().unwrap_or_else(|_| panic!("line {k}: {a} vs {o}")),
+                y.parse().unwrap_or_else(|_| panic!("line {k}: {a} vs {o}")),
+            );
+            let off_glibc = !ravl_testdata::GLIBC_MATH && (p - q).abs() <= 1.01 * last_digit(x);
+            // Full-precision (MRF, ES23.15) numbers: the trim's round-off,
+            // 1e-12 relative (CLAUDE.md's tolerance for ported numerics).
+            let full = last_digit(x) <= 1e-13 * p.abs().max(f64::MIN_POSITIVE)
+                && (p - q).abs() <= FULL_PRECISION_REL * p.abs().max(q.abs());
+            assert!(
+                (p.abs() < 1e-9 && q.abs() < 1e-9) || off_glibc || full,
+                "line {k}:\nAVL:  {a}\nRAVL: {o}"
+            );
+            noise += 1;
+        }
+    }
+    noise
+}
+
+/// AVL's run cases for a case without a `.run` file: one `RUNINI` case
+/// from the `.avl` file's header (no mass file).
+pub fn runini_tables(
+    file: &ravl_io::avl::AvlFile,
+    n_controls: usize,
+) -> ravl_io::run::read::RunTables {
+    use ravl_io::run::tables::{CaseDefaults, ICTOT, RunCase, Slot};
+    let h = &file.header;
+    let d = CaseDefaults {
+        mach: h.mach,
+        xyz_ref: h.xyz_ref,
+        cd_ref: h.cdp_used(),
+        ..CaseDefaults::default()
+    };
+    let rc = RunCase::initial(n_controls, &d);
+    let mut t = ravl_io::run::read::RunTables::zeroed(n_controls);
+    t.nrun = 1;
+    t.icon[0] = rc
+        .constraints
+        .iter()
+        .map(|c| match c {
+            Slot::Fixed(c) => c.index(),
+            Slot::Control(n) => ICTOT + n,
+        })
+        .collect();
+    t.conval[0] = rc.constraint_values;
+    t.parval[0] = rc.parameters;
+    t.titles[0] = Some(rc.title);
+    t
+}

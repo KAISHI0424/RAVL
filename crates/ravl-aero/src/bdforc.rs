@@ -171,6 +171,48 @@ pub fn bodies_total_u(bodies: &[BodyForce]) -> [LoadsDeriv; UNITS] {
     t
 }
 
+/// Each segment's force of one body per unit dynamic pressure (BDFORC's
+/// `FB` times 2), geometry axes, with the segment's midpoint, where
+/// BDFORC takes its moment: `sum` of these is `CFBDY * SREF`, and of
+/// their moments about `xyzref` `CMBDY * SREF` times `BREF` or `CREF`.
+/// Arguments as [`body_force`].
+// Ported from AVL 3.52 aero.f: BDFORC (FB per segment)
+#[must_use]
+pub fn body_segment_forces(
+    line: &BodyLine,
+    sources: &[f64],
+    beta: f64,
+    flow: &Flow,
+    xyzref: [f64; 3],
+) -> Vec<(Vec3, Vec3)> {
+    let nseg = line.nodes.len().saturating_sub(1);
+    assert!(sources.len() >= nseg, "one source strength per segment");
+    let mut out = Vec::with_capacity(nseg);
+    for (l, &src) in sources.iter().take(nseg).enumerate() {
+        let (p1, p2) = (line.nodes[l], line.nodes[l + 1]);
+        let drl = [(p2.x - p1.x) / beta, p2.y - p1.y, p2.z - p1.z];
+        let drlmag = (drl[0] * drl[0] + drl[1] * drl[1] + drl[2] * drl[2]).sqrt();
+        let drlmi = if drlmag == 0.0 { 0.0 } else { 1.0 / drlmag };
+        let esl = [drl[0] * drlmi, drl[1] * drlmi, drl[2] * drlmi];
+        let mid = Vec3::new(
+            0.5 * (p2.x + p1.x),
+            0.5 * (p2.y + p1.y),
+            0.5 * (p2.z + p1.z),
+        );
+        let rrot = Vec3::new(mid.x - xyzref[0], mid.y - xyzref[1], mid.z - xyzref[2]);
+        let vrot = cross(rrot, flow.wrot);
+        let veff = [
+            (flow.vinf.x + vrot.x) / beta,
+            flow.vinf.y + vrot.y,
+            flow.vinf.z + vrot.z,
+        ];
+        let us = veff[0] * esl[0] + veff[1] * esl[1] + veff[2] * esl[2];
+        let fb: [f64; 3] = std::array::from_fn(|k| (veff[k] - us * esl[k]) * src);
+        out.push((mid, Vec3::new(fb[0] * 2.0, fb[1] * 2.0, fb[2] * 2.0)));
+    }
+    out
+}
+
 /// [`body_force`] for every body: `sources[b][l]` is body `b`'s segment
 /// `l` source strength.
 ///

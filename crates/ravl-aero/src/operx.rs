@@ -1,0 +1,356 @@
+//! OPER's `X` command: execute the current run case in a solver session
+//! and print what AVL prints (the setup messages when the influence
+//! matrices are built, the trim steps, and the default outputs the `O`
+//! menu's print flags choose).
+
+use std::sync::Arc;
+
+use crate::exec::{
+    AxisOptions, Prepared, Session, TRIM_ITERATIONS, TrimError, Trimmed, case_constraints,
+    references, store_converged, trim_listing,
+};
+use crate::listings::{Listing, SolvedState};
+use crate::options::OperOptions;
+use crate::refmenu::References;
+use ravl_geom::mesh::Mesh;
+use ravl_io::avl::VortexCore;
+use ravl_io::case::{Case, RunFile};
+use ravl_io::run::read::{RunGetReport, RunTables};
+
+/// What `X` solves with: the configuration (a copy whose run cases and
+/// reference quantities follow the OPER session), its mesh, and the
+/// session state `EXEC` keeps between cases.
+#[derive(Debug)]
+pub struct OperSolver {
+    /// The case `X` solves; its run file is replaced by OPER's run cases
+    /// at each `X`.
+    pub case: Case,
+    /// The vortex lattice of `case`.
+    pub mesh: Mesh,
+    /// `ALFA`, `BETA`, `WROT`, `DELCON` and the kept setup.
+    pub session: Session,
+    /// The last solution and its axes while it is valid (`LSOL`): the
+    /// listing commands print it.
+    pub last: Option<(Trimmed, AxisOptions)>,
+    /// `SAXFR`: the spanwise axis `mesh` is built with (AVL's 0.25 until
+    /// OPER's `O` menu `S` moves it).
+    pub span_axis: f64,
+    /// The setup the last `X` used, kept after a reset to tell which of
+    /// AVL's `SETUP` messages the next `X` prints.
+    pub last_setup: Option<Arc<Prepared>>,
+}
+
+impl OperSolver {
+    /// A fresh session on `case` and its mesh.
+    #[must_use]
+    pub fn new(case: Case, mesh: Mesh) -> Self {
+        Self {
+            case,
+            mesh,
+            session: Session::new(),
+            last: None,
+            span_axis: 0.25,
+            last_setup: None,
+        }
+    }
+}
+
+/// The lines `SETUP` prints when it builds the influence matrices
+/// (`LAIC`, `LSRD`, `LVEL` false).
+pub const SETUP_MESSAGES: &str = "  Building normalwash AIC matrix...
+  Factoring normalwash AIC matrix...
+  Building source+doublet strength AIC matrix...
+  Building source+doublet velocity AIC matrix...
+  Building bound-vortex velocity matrix...
+";
+
+/// The part of [`SETUP_MESSAGES`] `SETUP` prints for the flags
+/// (`LAIC`, `LSRD`, `LVEL`) that were reset.
+// Ported from AVL 3.52 asetup.f: SETUP (its messages)
+#[must_use]
+pub fn setup_messages(rebuilt: [bool; 3]) -> String {
+    let lines: Vec<&str> = SETUP_MESSAGES.lines().collect();
+    let mut out = String::new();
+    for (on, part) in rebuilt
+        .iter()
+        .zip([&lines[0..2], &lines[2..4], &lines[4..5]])
+    {
+        if *on {
+            for l in part {
+                out += l;
+                out.push('\n');
+            }
+        }
+    }
+    out
+}
+
+/// Give the solver's case OPER's run cases (and `RE`'s reference
+/// quantities).
+fn follow(s: &mut OperSolver, tables: &RunTables, refs: Option<&References>) {
+    let report = match &s.case.run {
+        RunFile::Read { report, .. } => report.clone(),
+        _ => RunGetReport {
+            messages: Vec::new(),
+            warnings: Vec::new(),
+            error: None,
+            latin1: false,
+        },
+    };
+    s.case.run = RunFile::Read {
+        tables: tables.clone(),
+        report,
+    };
+    if let Some(r) = refs {
+        let h = &mut s.case.avl.header;
+        h.sref = r.sref;
+        h.cref = r.cref;
+        h.bref = r.bref;
+    }
+}
+
+/// OPER's `X` on run case `irun` (from 1): the reference point and `CDo`
+/// from the run case, `EXEC` from the state the session holds, the
+/// converged values stored in the run case (label 191), then `OUTTOT`,
+/// `OUTSURF`, `OUTSTRP`, `OUTELE` and `OUTHINGE` as the print flags say
+/// (AVL's defaults without `options`: the totals only). The setup
+/// messages print whenever the session builds a new setup (AVL prints
+/// only the parts it rebuilds; RAVL rebuilds them all).
+///
+/// # Errors
+/// The trim's [`TrimError`] (AVL prints its message, or goes on with
+/// NaN, and shows the prompt; RAVL stops the replay there).
+// Ported from AVL 3.52 aoper.f: OPER (command X)
+pub fn execute(
+    s: &mut OperSolver,
+    tables: &mut RunTables,
+    irun: usize,
+    options: Option<&OperOptions>,
+    refs: Option<&References>,
+    out: &mut Vec<u8>,
+) -> Result<Trimmed, TrimError> {
+    execute_case(s, tables, irun, irun, options, refs, out)
+}
+
+/// OPER's `XX`: every run case in order as the next case of the session.
+/// A case whose variables share a constraint prints
+/// `ravl_geom::input::shared_constraint_message` and is skipped; the
+/// others go through `EXEC` and print what [`execute`] prints. AVL quirk
+/// kept: the outputs show OPER's current run case `irun`'s title and
+/// values (`RTITLE(IRUN)`), not the executed case's.
+///
+/// A trim that fails with "Cannot trim" or "Trim convergence failed"
+/// prints its steps and message, and the next case follows, as in AVL.
+///
+/// # Errors
+/// The first case's other [`TrimError`] (a missing constraint, a solver
+/// error, or a singular Newton system, where AVL goes on with NaN).
+// Ported from AVL 3.52 aoper.f: OPER (command XX)
+pub fn execute_all(
+    s: &mut OperSolver,
+    tables: &mut RunTables,
+    irun: usize,
+    options: Option<&OperOptions>,
+    refs: Option<&References>,
+    out: &mut Vec<u8>,
+) -> Result<(), TrimError> {
+    let nv = ravl_io::run::tables::IVTOT + s.mesh.n_controls;
+    for ir in 1..=tables.nrun {
+        let icon = &tables.icon[ir - 1];
+        if !ravl_geom::input::shared_constraints(&icon[..nv.min(icon.len())]).is_empty() {
+            out.extend_from_slice(ravl_geom::input::shared_constraint_message(ir).as_bytes());
+            continue;
+        }
+        match execute_case(s, tables, ir, irun, options, refs, out) {
+            // AVL prints the message and goes on with the next case.
+            Err(TrimError::TooLarge { .. } | TrimError::NotConverged { .. }) | Ok(_) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+/// `EXEC` on run case `ir` and the outputs, which show run case `shown`.
+fn execute_case(
+    s: &mut OperSolver,
+    tables: &mut RunTables,
+    ir: usize,
+    shown: usize,
+    options: Option<&OperOptions>,
+    refs: Option<&References>,
+    out: &mut Vec<u8>,
+) -> Result<Trimmed, TrimError> {
+    let irun = ir;
+    follow(s, tables, refs);
+    if let Some(o) = options {
+        // OPTGET's Z, CC, CW, CS: the image plane and core sizes the
+        // next setup is built with (a change builds a new one).
+        let h = &mut s.case.avl.header;
+        h.izsym = o.izsym;
+        h.zsym = o.zsym;
+        h.core = Some(VortexCore {
+            chord_factor: o.cores[0],
+            width_factor: o.cores[1],
+            source_factor: o.cores[2],
+        });
+        // S: ENCALC again with the moved axis; the setup is kept.
+        if o.span_axis.to_bits() != s.span_axis.to_bits() {
+            let path = &s.case.avl_path;
+            let dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+            let latin1 = std::fs::read(path).is_ok_and(|b| ravl_io::text::decode(&b).latin1);
+            let mesh = Mesh::from_avl_with_span_axis(&s.case.avl, dir, latin1, o.span_axis)
+                .expect("the mesh built before builds again");
+            s.session.keep_setup_for(&mesh);
+            s.mesh = mesh;
+            s.span_axis = o.span_axis;
+        }
+    }
+    s.last = None;
+    let axes = options.map_or_else(AxisOptions::default, OperOptions::axis_options);
+    let run = case_constraints(&s.case.run, &s.case.avl.header, s.mesh.n_controls, irun - 1)
+        .map_err(TrimError::Constraint)?;
+    let deldes = vec![0.0; s.mesh.n_designs];
+    let r = s
+        .session
+        .exec(&s.case.avl, &s.mesh, &run, &deldes, TRIM_ITERATIONS, axes);
+    let after = s.session.kept_setup();
+    let rebuilt = match (&s.last_setup, &after) {
+        (Some(a), Some(b)) if Arc::ptr_eq(a, b) => [false; 3],
+        (Some(a), Some(b)) => a.avl_rebuilds(b),
+        _ => [true; 3],
+    };
+    if after.is_some() {
+        out.extend_from_slice(setup_messages(rebuilt).as_bytes());
+        s.last_setup = after;
+    }
+    let t = match r {
+        Ok(t) => t,
+        Err(e) => {
+            // The steps taken, then AVL's message; LSOL stays false.
+            if !e.steps().is_empty() {
+                out.push(b'\n');
+                out.extend(trim_listing(&s.case.avl.control_name_bytes(), e.steps()));
+                out.extend_from_slice(e.message().as_bytes());
+                out.push(b'\n');
+            }
+            return Err(e);
+        }
+    };
+    out.push(b'\n');
+    out.extend(trim_listing(&s.case.avl.control_name_bytes(), &t.steps));
+    let r = references(&s.case.avl.header);
+    store_converged(&t, &r, &mut tables.parval[irun - 1]);
+    follow(s, tables, refs);
+    let default = [true, false, false, false];
+    let (print, hinges) = options.map_or((default, false), |o| (o.print, o.print_hinges));
+    for (on, l) in print
+        .iter()
+        .zip([Listing::Ft, Listing::Fn, Listing::Fs, Listing::Fe])
+        .chain(std::iter::once((&hinges, Listing::Hm)))
+    {
+        if *on {
+            let mut text = solved_text(s, &t, shown, axes, l);
+            if l == Listing::Ft {
+                text = with_symmetry(&text, &symmetry_lines(&s.case.avl, options));
+            }
+            out.extend(text.into_bytes());
+        }
+    }
+    s.last = Some((t.clone(), axes));
+    Ok(t)
+}
+
+/// The symmetry lines `OUTTOT` writes to the screen (unit `*`, whatever
+/// its own unit) after the head: the `.avl` file's Y symmetry (`YSYM` is
+/// always 0) and the Z symmetry the options hold (the file's without
+/// them). Empty without symmetry.
+// Ported from AVL 3.52 aoutput.f: OUTTOT (formats 2034-2037)
+#[must_use]
+pub fn symmetry_lines(file: &ravl_io::avl::AvlFile, options: Option<&OperOptions>) -> String {
+    let h = &file.header;
+    let (izsym, zsym) = options.map_or((h.izsym, h.zsym), |o| (o.izsym, o.zsym));
+    let f = |v: f64| ravl_io::fortran_fmt::fortran_f(v, 10, 4);
+    let mut out = String::new();
+    match h.iysym.signum() {
+        1 => out += &format!(" Y Symmetry: Wall plane   at Ysym ={}\n", f(0.0)),
+        -1 => out += &format!(" Y Symmetry: Free surface at Ysym ={}\n", f(0.0)),
+        _ => {}
+    }
+    match izsym.signum() {
+        1 => out += &format!(" Z Symmetry: Ground plane at Zsym ={}\n", f(zsym)),
+        -1 => out += &format!(" Z Symmetry: Free surface at Zsym ={}\n", f(zsym)),
+        _ => {}
+    }
+    out
+}
+
+/// An `FT` text as the screen shows it when `OUTTOT` writes to the
+/// screen: `sym` ([`symmetry_lines`]) after the `# Vortices` line.
+// Ported from AVL 3.52 aoutput.f: OUTTOT (where the screen lines land)
+#[must_use]
+pub fn with_symmetry(text: &str, sym: &str) -> String {
+    let mark = "     # Vortices =";
+    match text
+        .find(mark)
+        .and_then(|i| text[i..].find('\n').map(|j| i + j + 1))
+    {
+        Some(end) if !sym.is_empty() => format!("{}{sym}{}", &text[..end], &text[end..]),
+        _ => text.to_string(),
+    }
+}
+
+fn solved_state<'a>(
+    s: &'a OperSolver,
+    t: &'a Trimmed,
+    irun: usize,
+    axes: AxisOptions,
+) -> SolvedState<'a> {
+    SolvedState {
+        case: &s.case,
+        mesh: &s.mesh,
+        point: &t.point,
+        solution: &t.solution,
+        run_case: irun - 1,
+        axes,
+    }
+}
+
+fn solved_text(s: &OperSolver, t: &Trimmed, irun: usize, axes: AxisOptions, l: Listing) -> String {
+    solved_state(s, t, irun, axes).text(l)
+}
+
+/// The listing a command of OPER prints for the last solution (`LSOL`),
+/// with run case `irun`'s title and values; `None` when there is none
+/// ("* Execute flow calculation first!").
+#[must_use]
+pub fn last_listing(
+    s: &mut OperSolver,
+    tables: &RunTables,
+    irun: usize,
+    refs: Option<&References>,
+    which: Listing,
+) -> Option<String> {
+    last_listing_as(s, tables, irun, refs, which, false)
+}
+
+/// [`last_listing`], or with `mrf` (OPER's `USEMRF` after its `MRF`
+/// command) the listing's machine-readable file where AVL has one (`FSB`
+/// stays text).
+#[must_use]
+pub fn last_listing_as(
+    s: &mut OperSolver,
+    tables: &RunTables,
+    irun: usize,
+    refs: Option<&References>,
+    which: Listing,
+    mrf: bool,
+) -> Option<String> {
+    let (t, axes) = s.last.clone()?;
+    follow(s, tables, refs);
+    let state = solved_state(s, &t, irun, axes);
+    Some(if mrf && which.has_mrf() {
+        state.mrf(which).expect("has an MRF file")
+    } else {
+        state.text(which)
+    })
+}

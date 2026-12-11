@@ -1,0 +1,696 @@
+# ASKC from AVL 3.52 userio.f on tools/probes/data/askc_lines.txt
+# each result: prompt "#   c>  ", then [COMAND]|[CARGS] (80 characters)
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [M   ]|[                                                                                ]
+
+#   c>  [M   ]|[                                                                                ]
+
+#   c>  [MODE]|[                                                                                ]
+
+#   c>  [MODE]|[                                                                                ]
+
+#   c>  [OPER]|[x                                                                               ]
+
+#   c>  [V   ]|[70                                                                              ]
+
+#   c>  [V   ]|[70                                                                              ]
+
+#   c>  [V   ]|[-3                                                                              ]
+
+#   c>  [V   ]|[+3                                                                              ]
+
+#   c>  [V   ]|[.5                                                                              ]
+
+#   c>  [V   ]|[,5                                                                              ]
+
+#   c>  [V   ]|[70                                                                              ]
+
+#   c>  [2   ]|[2                                                                               ]
+
+#   c>  [2,3 ]|[2,3                                                                             ]
+
+#   c>  [-   ]|[-                                                                               ]
+
+#   c>  [+   ]|[+                                                                               ]
+
+#   c>  [.   ]|[.                                                                               ]
+
+#   c>  [,   ]|[,                                                                               ]
+
+#   c>  [-1  ]|[-1                                                                              ]
+
+#   c>  [IXX ]|[2                                                                               ]
+
+#   c>  [IXXI]|[2                                                                               ]
+
+#   c>  [ABCD]|[                                                                                ]
+
+#   c>  [AB  ]|[cd ef                                                                           ]
+
+#   c>  [X	  ]|[1                                                                               ]
+
+#   c>  [	X  ]|[1                                                                               ]
+
+#   c>  [?   ]|[                                                                                ]
+
+#   c>  [!   ]|[                                                                                ]
+
+#   c>  [N   ]|[new name                                                                        ]
+
+#   c>  [N   ]|[                                                                                ]
+
+#   c>  [AAAA]|[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]
+
+#   c>  [B   ]|[1234567890123456789012345678901234567890123456789012345678901234567890123456789 ]
+
+#   c>  [C   ]|[777777777777777777777777777777777777777777777777777777777777                    ]
+
+#   c>  [Z   ]|[1                                                                               ]
+
+#   c>  [Q   ]|[                                                                                ]
+
+#   c>  [D   ]|[1 2 3 4 5                                                                       ]
+
+#   c>  [E   ]|[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ]
+
+#   c>  [F   ]|[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ]
+
+#   c>  [G   ]|[                                                                                ]
+
+#   c>  [{[]}]|[                                                                                ]
+
+#   c>  [A_B ]|[1                                                                               ]
+
+#   c>  [X=  ]|[1                                                                               ]
+
+#   c>  [Q   ]|[                                                                                ]
+
+#   c>  [ZZ  ]|[                                                                                ]
+
+#   c>  [SC  ]|[                                                                                ]
+
+#   c>  [SC  ]|[                                                                                ]
+
+#   c>  [VXC ]|[+c0OuFoBNtr y hM L_lRggVt78hL/s?H !7H+4-6gD!sSJBOpUKaD iYHo4YrsXgF	HZLX05uk*/p  ]
+
+#   c>  [M=QP]|[,P2jXrqIWm/_KGv                                                                 ]
+
+#   c>  [J   ]|[7FK                                                                             ]
+
+#   c>  [27WH]|[27wh                                                                            ]
+
+#   c>  [EPNB]|[                                                                                ]
+
+#   c>  [GD  ]|[8/T                                                                             ]
+
+#   c>  [Y/OC]|[-G*TBuYMDXew8Ap4                                                                ]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [/BOO]|[0Qgtabqn3wA	q.Kxf/D*Ne=GBQUClv3 FXlgDWz?Uap3uxI+WB2Z+ sk6uVet_BVBuwl/mIB        ]
+
+#   c>  [QMLD]|[0= ?s2  tZi2.OFhpE!CWS-0e-y,- IJ!Gc  el!SgYxX8/t uYeIMIE7SPy2 5Wv-4z8qGzJaV_sMut]
+
+#   c>  [B   ]|[+n/R,Qd2Y                                                                       ]
+
+#   c>  [+P_V]|[+p_VNf	7UH                                                                      ]
+
+#   c>  [K   ]|[7R_X6T=cOGcE,M_979 yEJ!z08_L5bYiNnGwNhqxilHEWD*	 2e-0c gdQMc2xV60iy/+vT eAoP J6t]
+
+#   c>  [LCY ]|[plrHF5YsWUkLgueXcM	*0d*H Y c-W*dd4Vz.XOy.2,IV*rv lsENo- .pa4	4x0+QaoD	ot	,s	h   ]
+
+#   c>  [XF  ]|[3                                                                               ]
+
+#   c>  [BWV ]|[6iVFoM                                                                          ]
+
+#   c>  [4VN/]|[4VN/                                                                            ]
+
+#   c>  [H   ]|[8rc-,_e=6YQpocSHn9	 j7X 5Rb0fnij9q0r8I14 .pwn= kE	VAR2ICDkfaavQ X5sySVI XW5sE Ug]
+
+#   c>  [BQOM]|[1 Ko8-T1  WGE*g8Y0DOVAa?lGdd/VTA9_6eeF_PVQbbTYQyzi1m-asG/ 1KG!R8c8+jxiZ	8wbc/ty	]
+
+#   c>  [?SVE]|[8i-P3WOeFZJAB_FNt,Biwf_wm!Fiv*zOX*geEgQAP2g*Sfr5sDxT7+ . b/=e  +Poz8MRQnfhG     ]
+
+#   c>  [FYSS]|[OVMbRja fi=zucI+oEJd.XIhqeNBx5fU+=aiMZHu1DS,2nD 9?G3Kn0x-5S9DeC9RHXPJr8SaqyS8Cj ]
+
+#   c>  [+QHA]|[+QHASG=PUGDBA/O+C+4b 1 k=6y1+!1c1jrzw7rvNGW4ZL=gUW+V7=A_0Bt5kCV YC/A-4?l5, M.E1-]
+
+#   c>  [!BU!]|[91g!Dsq*rw*nLA7KD0q!. =R.22Ih/,CARkLSrM6B5Rz/bZ,5g-w0lqnMhAqvh,LoeCN6Xp=        ]
+
+#   c>  [J?IR]|[07T60_4wZ5XN2EKJ._a kuk r6.Bhx!KLUsr 74HGWg-b+hpNfvwO4Pnaw_le0.I,Tp3e-p	!       ]
+
+#   c>  [E_  ]|[                                                                                ]
+
+#   c>  [JNW ]|[w5WpO64ZSs/Qm=+6                                                                ]
+
+#   c>  [_OU ]|[7k6-?dcFeJpJqC,lSvIMNO_RXzKC8R2j6BwJk+g7zy	zv0Pv8E=+f5cqN7LG/ptg9N1g*MhUkE -930_]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [W   ]|[                                                                                ]
+
+#   c>  [0?YA]|[0?yaF/                                                                          ]
+
+#   c>  [Y   ]|[                                                                                ]
+
+#   c>  [LU  ]|[.N6S=h vXlSvYV.40b_x b+t, r f?A	Tkr,S5                                          ]
+
+#   c>  [NCMY]|[3gA+.cP_iL0q+.hpej9CWUGPU=/ VTLvycML/ t /zptsJSJU/Ra8+S1cw6yrt7g_kAy+EKfPxJfP9 h]
+
+#   c>  [OGOI]|[6/o+d3*0,s5CzNgLa-_p+sibDXOaAbn0x=FT                                            ]
+
+#   c>  [6GKO]|[6GKo?Huml HJ4h1WAmePS! Btq_zQ/gREpjSBU-y+?FggzTv ,7v1FhRhJ,kD6ss/bfUrTfR,BFIkXef]
+
+#   c>  [XI  ]|[8boJDIg+.r4HcIzr9nP6uvX9KS psqO_3hQu59M6f0qy4UD97 Q1rT*7mCqi6tix?yGS3fIIU D	-   ]
+
+#   c>  [K   ]|[8LifRcP                                                                         ]
+
+#   c>  [=   ]|[1q8msBVDhLlccDJYa O                                                             ]
+
+#   c>  [12JO]|[12jo83 k0drg K8S tOLlAahse!7 kCbwQlgtp6wVG f 2lyxwChT9Nl290hUMzOyB!fg_!/.xJJJSL ]
+
+#   c>  [KPEE]|[N29lp6xCKqmB0ZG!oq2FyB7 !kJxoFi_9NF                                             ]
+
+#   c>  [/   ]|[                                                                                ]
+
+#   c>  [DA  ]|[gn                                                                              ]
+
+#   c>  [STMP]|[0._HPdjqjHm9qtK0.Xa0oP0uNOO32T4X4aW*Aya D80ELSeKtoyTW!OVt+H,moShUf TaeDVTG/jib1W]
+
+#   c>  [9=FX]|[9=fXKo8j1?A*Bm jOwp-, =J9_Q8B8 ZUkwO6Q1V                                        ]
+
+#   c>  [GZCC]|[0Nvreh/p-j z.                                                                   ]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [UMGS]|[9?YcnE	qTQXGl5VTP2pS E cm_,47nnN	OYSOz3p6u_tr	5RTvGC+VJI4EvHiciEgCzYN8hkh3H     ]
+
+#   c>  [Q/XP]|[                                                                                ]
+
+#   c>  [K	XL]|[5foA9zA/ dw=MDoZL9h.yWbnOEtk.ti2Q ZZ?/X=dekJlfO_KzL/YUf1q6bkko.MfqYOjIUUp mO    ]
+
+#   c>  [IF  ]|[8npR/enY	b	W633YxT                                                              ]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [NP  ]|[                                                                                ]
+
+#   c>  [.9BQ]|[.9bq-kq-7=E5jE RS,P=97H/YEcc?f-65-7X4IIa9!v_omj*ecU*QYGHXRRKrC,-f,bd5_Y1h/vjSSfg]
+
+#   c>  [2D0U]|[2D0uLPrP_M0GJ p!yiDgZFC/3?2aTDBjy5*kKNHV                                        ]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [LLTM]|[-mbbAdOZ *5lrr e*TgMce?P-tC-Q/S24qzDVjTl mmZeAlUJEw-td+rZbKsNUlU 6LkgdNm?3	uxk L]
+
+#   c>  [S   ]|[3                                                                               ]
+
+#   c>  [J   ]|[                                                                                ]
+
+#   c>  [,HT3]|[,HT3I?QCD,XVY2iX4 XgCp?Up9k,+mTTbH4jE+o nlD	S9	-dXq-LPE-yruhXl_k!Zau! Ff91 XcTqm]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [M   ]|[74.qBv?,G rT37eBC -!sn2XG?Nanu	!/PM/uWFZl7.MlcOAqL5EjWXY4y?! Xl 8NFyo-	AOyKMb!9S]
+
+#   c>  [5,5D]|[5,5DKSDx5Q*p9n	avEH1PDXg!NESm.0CPaG*K=_ x89AG1hC.V/ 1U.3b.E=3=2gT,N f?ykGhieSo7*]
+
+#   c>  [J   ]|[-S                                                                              ]
+
+#   c>  [1F M]|[1F MZDdVti-qrUi* IkoyW .Fg6,lLdNtpqE2zngBOkb*s.5It 	RQm.AT I mL Y7N52nm*+D vnVE ]
+
+#   c>  [YDJ ]|[32wH23a-rJcueboIeW5orhje.flUYkOiPbSXPz9MY1VMZm7.yPYe0PbP*HF9,-!A	=6lNPgQHLwg,J_6]
+
+#   c>  [U   ]|[5rlA+Hzc.cak/jDbyut50pA5pRd7YJ-kwNRgo6x8R8ejby3t/u81_AWd2gb!8K.g30 AWBRyUcQNS3KN]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [CTV ]|[l*.mOL iHPo8_c*l ROy l?83fg=AzhQ4!3Cr.xVc,zJVe?H*VI62C4xvZ0Cv5R9v6!=_NUz5ms_Nmz ]
+
+#   c>  [V   ]|[M1uqrqF7mnZeyK-75ETaQw0wft,n_kTOVnCijQihDeU 8c!I5RHML3?9TBFPUnzdwKG5n9MbWa8.50M ]
+
+#   c>  [WY  ]|[5jt	                                                                            ]
+
+#   c>  [-L-H]|[-L-HgEy6AoyIO6W4YVqE89E70Anv.9-LJL5l-q9pq- /62/E ZfJv5U=mkn5V	VWHSrZQ=7+aSKmA_D1]
+
+#   c>  [1T-J]|[1t-JQc                                                                          ]
+
+#   c>  [*   ]|[3                                                                               ]
+
+#   c>  [?K?I]|[                                                                                ]
+
+#   c>  [EJUD]|[                                                                                ]
+
+#   c>  [HK  ]|[9rxh                                                                            ]
+
+#   c>  [AD  ]|[                                                                                ]
+
+#   c>  [+-  ]|[+-                                                                              ]
+
+#   c>  [R	CW]|[38J98,Qt8J!U=meXljrpK?=SN	UUjDJD-1 ??73n-rK6FTqXEjxI4YdR/j4QmJgKUTT TiR3_3!.    ]
+
+#   c>  [VM  ]|[.R+5mKpX1B7?!_tC5*0knD3!w64IzKaTpg7ZXL5hn6Dlchj XX3/Yv5UuI G803mR	J?e89iD 8-DGdZ]
+
+#   c>  [LTQN]|[0ku/6qW7	pClKts-0zdguhJfUwU2a!zGG_214mS RP=3Nj8yFEgQkWNTHWBG3 843yzNIFe-g0      ]
+
+#   c>  [7=S ]|[7=S                                                                             ]
+
+#   c>  [Y   ]|[                                                                                ]
+
+#   c>  [*!G ]|[                                                                                ]
+
+#   c>  [VZWR]|[                                                                                ]
+
+#   c>  [MM/Y]|[                                                                                ]
+
+#   c>  [YWUG]|[,c3	yiXw.S8K.92oa.FC*Hk=berAZxUYI zFa,Aw02tRmrhajY86A+xY,Z-31vUpwA6/EG3?.4?*RkmJ]
+
+#   c>  [PJ  ]|[                                                                                ]
+
+#   c>  [.*DZ]|[.*DZb                                                                           ]
+
+#   c>  [EPD ]|[3i/Z. IIX8XQK-IUJh?xcdJurpjxhK+w1Xs,XXBpQq RhFpZc6jvnAHI ypd/4p7a9h,PpX+PM_P*h  ]
+
+#   c>  [	XL ]|[                                                                                ]
+
+#   c>  [SM  ]|[                                                                                ]
+
+#   c>  [1K, ]|[1k,                                                                             ]
+
+#   c>  [/B  ]|[                                                                                ]
+
+#   c>  [!?YU]|[4L+bS7q52ra9pGI/Vp+6YQEe81Vo?BchIQx-pnB_p8onHujyPb9w?z0 xq,iJa_Rv GKIgs4I HffTN8]
+
+#   c>  [VT  ]|[                                                                                ]
+
+#   c>  [T	H ]|[3cqtj7V z7wv BbR=gbP 	*!Cn?VFyKy*1yO!?NseUW/ _eql ZWdpoBId ?f8fm lYXylov!d8=gVnq]
+
+#   c>  [8 YL]|[8 Yl!V p	a!W-*Lu+Ne2F9Vy+3 Z	s/6d-zf_zw3c?8EB8-243a?U+fFQgFJjQ2aMIA5MchamqIX5iJN]
+
+#   c>  [6NC9]|[6Nc9bR!6NX=1q2v 4nFH                                                            ]
+
+#   c>  [H/U ]|[9GKX8Nq=rwxU4RZgGv*asCozmP/ Feh Vf6r,WUOWjuG4_	.8EUytU 3gYeRUn VR1=o5I4BFFj--   ]
+
+#   c>  [RT  ]|[5VJQY.?Q                                                                        ]
+
+#   c>  [40GQ]|[40gqSqu*d_RQbEIUkmsqmc=yKVdmf-Z.dys	XHI0e=gD.rj4C!VvXKkBy7ALmLJEX	Ysap cpCxi2cN ]
+
+#   c>  [L/	F]|[9B+-?ska79*qF8lE1iZatfP Bi GO6w	gLQ*81J.2H2RqpYw14he!UshOAt.k kOIWkU	Zo.EJ2B-   ]
+
+#   c>  [M?A ]|[45kF9MKsjwp5Vgy15                                                               ]
+
+#   c>  [ECJ ]|[8                                                                               ]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [GG	O]|[q7 ZvT/QK! Gyob 3!q?7B*9 Z4?=d?hg94GIwu851vdaDSah8Iit9NyVD=8kaNO2ZWrKP!         ]
+
+#   c>  [W/GN]|[-x6!=6g	ngJl3Kxl wY ZKa!o-NGm+zKkSpHuhg u+kO+_1M cY sWI5yxFl1K3?i/B 5/Mzt3h5dpK8]
+
+#   c>  [I_A_]|[67IHW6p7bO6Ih3/VW17dKpX37qWT!A_CAuld*aJ jWN	5A.0_w-3.Bn3ywa AHtT                ]
+
+#   c>  [SJDL]|[CE_                                                                             ]
+
+#   c>  [/S  ]|[7c 0wQuq6d_dqmME*3?JBpsy=bsb_r+oJl!F=Whj19QAv_V5PCVEQ4HXs5f?vwEZ*-P3EH9 m	WS.   ]
+
+#   c>  [L   ]|[-w3GSfww1l0	!nhY3_dnndU9XsLy!8ZCQLm0DOGPgosBGg	9FPOZSJG+C=cG_U4V,LzaYkp?RdM5K/yc]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [JO  ]|[9X                                                                              ]
+
+#   c>  [9XTB]|[9xtbvy	1a1iZksM?FwBRLhgwDIwM*6+O3UfFTObANo*U_3z. !Bi?9? -O_ RzX,a*0Jp.-w/THghZ3l]
+
+#   c>  [UA  ]|[-Ye0k _lSiHuwGg6GC,i2A?QzJ*l,XUml74jlqCfJv _+NAW BrP	6K*Rx?yMLkLhD7EewL?	_nLA+F ]
+
+#   c>  [D   ]|[3DZ8-eV0-nsQS mDLTEz9ofNFOuWNCXHdN! gfStOI+C4clWs4VUq9kD118XSSr20Yikm XTnbF?X72i]
+
+#   c>  [MVH ]|[6XBrh8A8MVwYG 3u9SuXW!coykX9GjLbi3,ET!a!sjiLF,Z=aaMp 2i b U+yPPw0Xl5GkM/GR-s3 !i]
+
+#   c>  [M   ]|[-5IC                                                                            ]
+
+#   c>  [SSD ]|[Ws=Coz5358s-VO4e                                                                ]
+
+#   c>  [!   ]|[                                                                                ]
+
+#   c>  [GY  ]|[8q0aKQanSNYvFcZnZ-                                                              ]
+
+#   c>  [F_N ]|[                                                                                ]
+
+#   c>  [.VUY]|[.vuyU                                                                           ]
+
+#   c>  [NXJC]|[                                                                                ]
+
+#   c>  [YNNE]|[9/p                                                                             ]
+
+#   c>  [6   ]|[6                                                                               ]
+
+#   c>  [GSR_]|[3tD                                                                             ]
+
+#   c>  [RP  ]|[6e?*                                                                            ]
+
+#   c>  [+  K]|[+  KTMa85R2Xl CqlKyLLZCcNp+kXpfksZ LwbGK                                        ]
+
+#   c>  [5LNB]|[5LNB                                                                            ]
+
+#   c>  [ZX! ]|[65Mx 5=PaNdd,KItqZ9Jh8mP-!EyCHZR V/-b                                           ]
+
+#   c>  [AOFW]|[                                                                                ]
+
+#   c>  [WSQ ]|[+42UKTI zUWdON9o78XCwb56fedqG3V-e005oM RVp/eqGL!_6u/jV 3,h6!*uY=ttEsU2k20?Bx    ]
+
+#   c>  [HKBO]|[                                                                                ]
+
+#   c>  [LXGB]|[8Yg06 9Swr k?YcKsErMHav	uHAY	MQ* N41n=Cls+	7WXYiQ-vLMjRY29H1_xI,p7hv1nfvDG?4UAbw]
+
+#   c>  [1M..]|[1M..73Za6n	zT1!FZ4pCum1qE+wFYi/7 J39aROjPnN1-_,iAi.As5xhOyCYYOl3lMuugDISH2eMaDX.]
+
+#   c>  [TGM ]|[-9 i	                                                                           ]
+
+#   c>  [GOP ]|[R6FqX6Vl8f/2 ZtR!g	,bcFlyOym*T,r HNwsOfSSEz8Zao5UTgUP/=/0.B/ZGVbZZCoK-ym_w+ *Cw ]
+
+#   c>  [RE?=]|[-F2a6VQp=ypC?UH                                                                 ]
+
+#   c>  [UCOJ]|[-hkPkP 5JU                                                                      ]
+
+#   c>  [JVY ]|[,Ow0*1L.hRD.vQOA	Qv Cu7*Kt7T/7giXMSj274JpZxMCC2ogDd to p	g vsz  ERFFdTJ/1B V8,  ]
+
+#   c>  [SK  ]|[                                                                                ]
+
+#   c>  [Z   ]|[                                                                                ]
+
+#   c>  [,4Q*]|[,4Q*a2oq6fpYe?N_FagzDH/x H,_Ww=uorg!6,uWpo2	G2= 0Tf !.tKT*v8ciDNlk=uln,xzjL.NSxs]
+
+#   c>  [G_BH]|[5=h,dw?6l1MPHK7lipObaIGu3A,	NwFhSLnOV LFf9 rKC2LS,pt*F/vJYRQW77X!yFuz7r!qpe     ]
+
+#   c>  [CN  ]|[4b4Q03Tj6WOjgl-RRz6DzU s,7N5pGnFCor?_O?aJGRO gtN1zgjC	IG8i.oYqRGCk!gy2cLaPaI=   ]
+
+#   c>  [M   ]|[+*,epZRVtrFhbN9yMGMLt/aUX Ox63!OlmaNV=g                                         ]
+
+#   c>  [SMV ]|[3 ?qd7o/MD2O4/!Zsy/ejl6/p=Ehbg77st/1z_7qoB_MAtpcjK,s4wCGNr43_B t8dL8tSO4i/fMfeo	]
+
+#   c>  [YW  ]|[_ dQjLES?cGLFvZBxD,a-BtYHP6+Nki8HCwxZPwb8Py4ZK M4L6	4n5	/9!hy OFYQNZ8nH=scKkQLQ ]
+
+#   c>  [W   ]|[62=COEYuMhXh4BA88oR                                                             ]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [9USH]|[9uSH                                                                            ]
+
+#   c>  [HM  ]|[2z r                                                                            ]
+
+#   c>  [1I7Q]|[1I7QoDLOE? LXRMBnLr*Dsu3z-4fSnRK4V9I/fu7kmkL 8E,QR/Jhi0gQ39aXzFp?.0h2a	.B,mKp7l=]
+
+#   c>  [9THG]|[9thGWf                                                                          ]
+
+#   c>  [KFSL]|[78yRaqFL8BL+TnG-mG.8bEaF0OJ mSnNm*-JF8AQyfSIPZy+HqH5f/E!Z.a2VFF3,4EDOe58d-x     ]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [T   ]|[35A8z3Y=2RGBcmGK2tOtkJr_*WPQGxQ2	rFDFqPmz?2ZezTz-x4A_t,uF9p=pQri7pFHHL8 sDHzmb!y]
+
+#   c>  [R!ZF]|[5                                                                               ]
+
+#   c>  [JO  ]|[-	qe/c2	4-qFu2ZvlYy6 i 0fdKc80kpHJpXZ5jkd6=HLzvG,cTG*Tnd=LGq36vw+Cf8P TbdH?DP   ]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [+I 7]|[+I 7/RL-94kstB1f281NriEwD9hxa  NL4b59mUu                                        ]
+
+#   c>  [0ZA0]|[0za0zx	*L525Ct/Pze3XwRC4?Ppk6I*F Q?3c5Q,                                        ]
+
+#   c>  [1HX6]|[1Hx6-a/o2L0O1=NQ0lHR                                                            ]
+
+#   c>  [9CFY]|[9CFYw                                                                           ]
+
+#   c>  [9S6E]|[9S6ERQIT+6=TC,zYuu95oRG*V5B8/z.-lC,C,X/-Rg QgOC7AIsgCjOAAcFl-ha5XA 	YMgu0JTvUX.*]
+
+#   c>  [NMW ]|[02                                                                              ]
+
+#   c>  [7+FW]|[7+fWuk_uE2	 -scy81jl_.j50k ?6Jy8SKhY.n.aVbHvMff-j9T2MGmsiBNxCAE=pkKf5 7oXKZk3+Zr]
+
+#   c>  [RNB ]|[                                                                                ]
+
+#   c>  [.GR/]|[.Gr/gHI_Yy2 PvfhU3/eH2jWY_*,FvuAbnhGg WiTMrVVbUgt NkGMK1h,n?1c!equskfd,,oEf__.UU]
+
+#   c>  [TQW!]|[SH.uMwWqK+-fyE CydO!02HN8jth	Q*g2-bfvmN=GL.xIiqd pAwi zlWihnU , l=JQvxPXPD_,Hc8 ]
+
+#   c>  [,Z./]|[,Z./	NlSva                                                                      ]
+
+#   c>  [J   ]|[+*	-ob9EmUz=JcUHR5p/2h4 /CX8rZH7X7ZSi/He OgPjGvq9T*-1h3gianjp-W 3WB5OYG Z4J7x 6?]
+
+#   c>  [TSWG]|[.?gQJ*9+dipV+-!PsS6H9bL4e5vIFa=YlueA	K7*S/5V!x8Z                                ]
+
+#   c>  [JMXI]|[9cnTTXxi_uBQ_!wf6 nDg*bXqmVBaMQuabZ5g-_wEZtVJq?J	7aW_	R6f8ekf9  f6fm.n,BPR      ]
+
+#   c>  [4VZX]|[4VZxu1Okv099.Idj0.6,TjNdjeyM* 05GWjSxRsDoHpL/fZk=./9!R4pednWKCHGE1	86+ Eaa6Er01u]
+
+#   c>  [GTXP]|[3Y                                                                              ]
+
+#   c>  [73UW]|[73uwGZ6                                                                         ]
+
+#   c>  [4LYP]|[4LYPl?zA                                                                        ]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [8G,N]|[8g,NJpwuq*                                                                      ]
+
+#   c>  [FR  ]|[                                                                                ]
+
+#   c>  [9_DF]|[9_DFxZ2,VL,QMT1?PycP0rwWJpaFw,na_2CSppRe1-+uKOyShTD,qpwuI0xcg3D.FH1s42w8hIfQHGL ]
+
+#   c>  [UODL]|[9pl.gpD2AUhCbG.b*iifx+ FsqC0uN*Wc?UNIQ7Uwc!!ILuHm+!/DV6BYwb7oR_GfqLZ3Nwuat      ]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [LYB ]|[9oT?G qT m+iO*Y-Egfgtm 4zXJ12rDFU,4?okP+0ggZcMv7UeVXz827p8AqIr5Fzcgp0DZu?H64*WK5]
+
+#   c>  [J   ]|[66z6                                                                            ]
+
+#   c>  [WXVB]|[2h*NC7XbbAMqv 7ZbANDLsg/n TTRp/rP2FU-FFQfv6xtN_5Jt7HF*w?PLP/?gbxwSkUZvmZ7VxOnJ1j]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [C   ]|[1dp,W2q2wFVWTFjJmT=gEu=lgBPo8!x	g,521i1ulO B7Raw?t2*cZl=YxslvCWD0l4T2 8xQ +EnGf1]
+
+#   c>  [S   ]|[3_= E x nQq!B+GMnvq                                                             ]
+
+#   c>  [THJP]|[-VwxFa8n2G !GR	?dL0-.SMIUHgB!lu9R Gn7jIL4mVky?!nm+aiC= Y+ 2rlgtrBFNFj5Ka        ]
+
+#   c>  [*TXO]|[e                                                                               ]
+
+#   c>  [TVFY]|[                                                                                ]
+
+#   c>  [74V ]|[74v fQF0                                                                        ]
+
+#   c>  [FTNL]|[                                                                                ]
+
+#   c>  [PUEK]|[1u-t892ZpD6zM-w9dD9Mr/=px h nZt 7n/                                             ]
+
+#   c>  [ZS  ]|[lF3S_9U5j9MZL9A03Fm59gmT QkfGBVH2w.71e0HIt3Q+HyD _Ako.j0yv q+/ENlIVieg236eCRXEt ]
+
+#   c>  [A   ]|[7-gW2 vJq=ZXo+M.9C+ ToJ612oRzudQNmhSd1X,Pz1bVnCezZsL2DqyaXLeo3?np*	-rFF=ldSh gJ2]
+
+#   c>  [WDHO]|[6HJ1z?!D5bcY=Hc3DPL=C0w2,IrF	wXgp,_407XoYlL+nvapH3vbozao/ 7dKxp+X*Z 9NmLSWt8    ]
+
+#   c>  [,?  ]|[,?                                                                              ]
+
+#   c>  [30T ]|[30t 4mOk                                                                        ]
+
+#   c>  [V?R ]|[7/gn	Nz	*agKDPW!WmxkCS/mFXcr?Ke	*6Iy,z,3uYAffsyiRb8ZvEa3IOiq4LM3= 2.LIb/5Om     ]
+
+#   c>  [,   ]|[,                                                                               ]
+
+#   c>  [B?K ]|[7S*U  4/x5r7hBoyIaDz0UUGUO2E/EVT	K	ak                                           ]
+
+#   c>  [2   ]|[2                                                                               ]
+
+#   c>  [A__C]|[9 e                                                                             ]
+
+#   c>  [?BGD]|[                                                                                ]
+
+#   c>  [.D+Q]|[.d+qi9.F                                                                        ]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [ITTG]|[-g52 b41dX                                                                      ]
+
+#   c>  [LW  ]|[                                                                                ]
+
+#   c>  [X   ]|[0VM?/dkMz                                                                       ]
+
+#   c>  [3Y! ]|[3Y!                                                                             ]
+
+#   c>  [M   ]|[.fJ6B                                                                           ]
+
+#   c>  [PZ/ ]|[.KF 1ujCg!0/fwagUkVtXfQ!x2GKw93LLEG8r                                           ]
+
+#   c>  [DR_H]|[5 qnfg *r_yiiRm MgQt2PD6J,M2yIE_OpG                                             ]
+
+#   c>  [Q   ]|[9                                                                               ]
+
+#   c>  [M   ]|[4KMUO                                                                           ]
+
+#   c>  [U   ]|[dvmTS7V7cf_=rqUI,nOPLSpRa?.LckYMN.EYx9redX Lz	Dn,EXmUN4fKjhRPzhXXZ6ibbI/	!Uxn0z ]
+
+#   c>  [=I  ]|[3	FkCG5	U wvubFY1uJ+	Bz8CYsxHQIshkIs8a8zhHj	VXG_ribLCKfz2eKftc	99Y1Jll,eour//6 v]
+
+#   c>  [PM  ]|[                                                                                ]
+
+#   c>  [2BG?]|[2bg?RZd kwVEXfI+/138fA,b fFum XqYi_tm3rd,gYziZV2c0N0i9I4g-gx-R/cS1UBBIWR 2qTNvLg]
+
+#   c>  [WGQ!]|[VmJQ b_n9Ej74ocX	8GiS	8pgifc1UM?XNPysk*0N!6u35-	n,MNjHLX_Lfua27?zu              ]
+
+#   c>  [ZM  ]|[8VmtX.Gvv=7ps, BL+G d,OXx/U8pY=cYOZXuyWvY3p?DTNE0GxcAxFa0by75kg9q=giTRr kV8c cK*]
+
+#   c>  [IAKP]|[9wP	LhT_MPoKdSFFLv-gb4i UE*u75=JHpnMR!P5JhUeD7V/VE85_UUIZuu2.DB 674tnqktw,4UZudk]
+
+#   c>  [ERTE]|[                                                                                ]
+
+#   c>  [	   ]|[9V Bd3?boEs_qqauQ_NStcZG!2eaIzYbu+nG?H/                                         ]
+
+#   c>  [DUW ]|[7VWF8h3hrl7y48haC6nYJZfniE6=Th=b g8jfDss?0Uj *88TdLMZ=z	s/O -syHH_x0gxLRTAu0_  x]
+
+#   c>  [A!ON]|[0QI?uqOnnqszw y z+Ht*hk9u?DUJ 2n4ISWxGY3PUx QU. fN./aciW7**5NJCO=HSM,Cd-SL,AQqk,]
+
+#   c>  [	CX!]|[7HUG*NgjEMq1FP2 Rh9SosAPOt	xRYUliiKfpWnbmdaCv8S4Oo_cx+48WaIF 1D	E 3F /b*bb?_    ]
+
+#   c>  [W   ]|[,J                                                                              ]
+
+#   c>  [OGG ]|[-gq	R!0BXIj5viNAgvXi_AQ8.Z*hha8A7eOuMi,uq- 1x?0w9nI?XjogeMozN_kkjFRyDUcMH?8OPtJS]
+
+#   c>  [YR  ]|[0_Yn                                                                            ]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [W   ]|[                                                                                ]
+
+#   c>  [2GYI]|[2gyiD7ePn1h1CREoFw-/VIq6y*.rRPppQRT4y?j3K o?4Ss58bLba Ci2QtVmmJ2S.84hbsG9	L=6jqq]
+
+#   c>  [2CH,]|[2cH,=G T/xCyN	W v?9!R*6 	_3*FxOPWLi BmlcYeDuVheg==EXg55z*k6a?C=uvgR3,NW_TD5R,ksr]
+
+#   c>  [R=N ]|[6x7IZNs                                                                         ]
+
+#   c>  [E   ]|[7S	/4ct-qNBhb4?7m=V                                                             ]
+
+#   c>  [QLX ]|[,nD	zcbb.P tcnEqNsOWpZa+lgPPBvy1tIB-K                                           ]
+
+#   c>  [ZE  ]|[1E1                                                                             ]
+
+#   c>  [SFU ]|[4,.-j                                                                           ]
+
+#   c>  [QCI ]|[                                                                                ]
+
+#   c>  [N   ]|[                                                                                ]
+
+#   c>  [OZG ]|[                                                                                ]
+
+#   c>  [AOHL]|[, *adrAL+hzLLNg-Rnn?3wztKmtiu0Hc.+A*OUxHgqjdV*w9xzGa mSya97izv_AV./Mjw3llB0e SoS]
+
+#   c>  [IWV ]|[2vFP6pHOxZaNRw7QyNtOjjtu8g,rNTX_bc3*                                            ]
+
+#   c>  [O   ]|[                                                                                ]
+
+#   c>  [H   ]|[i4                                                                              ]
+
+#   c>  [3TUG]|[3tUG!n _tA GCa BIO*7                                                            ]
+
+#   c>  [V   ]|[bMfs *IwPPLeaEwYHesiFCq=3D9J/Efjx5BM-TpzjvC_-RQGunjBA9 -XniS0y7DnJT5pHvwUj5t_YX ]
+
+#   c>  [GI  ]|[                                                                                ]
+
+#   c>  [GZDA]|[,S4QQWQ?=*zP78K.9KXOLETkXBj!X.5VdSxJq94n MkvN5oiK+Doe8UK-Dyi9FTAUp- jVr         ]
+
+#   c>  [WS  ]|[.=                                                                              ]
+
+#   c>  [G   ]|[pfp                                                                             ]
+
+#   c>  [3LTD]|[3Ltd-Kt6ne7FZU+z+_	G                                                            ]
+
+#   c>  [2	ZA]|[2	za5                                                                           ]
+
+#   c>  [_?YG]|[*5ie	v4  lVC26Js	KQuPkoMs_/2 d!!OL, 7ucvIXgvub+d22kG/-Fp9GF bL/_ aEf Tih4 vXL!r ]
+
+#   c>  [RZCX]|[0 ADgSfC330FVeQ3MlvL=itVmkIFl*Py	                                               ]
+
+#   c>  [WWVC]|[AyH99,N=RFWyspUabJr XlSRZnUMR2wUDLjPtC0 Lhhm5SBrrc_gCrMp2aGhf?kw1dEmk15+3G2cFG0 ]
+
+#   c>  [PVF_]|[-a=jc7o3Z-                                                                      ]
+
+#   c>  [TB	P]|[ue                                                                              ]
+
+#   c>  [FM  ]|[1-Y8-m                                                                          ]
+
+#   c>  [A_SS]|[-eKHMmuVo4+J30+10-Pqf16RJ bf3Y!8UbegX  XfOnU/HUPVUCj_YC9HB_/C8sRch_rgbg svI,Lrj ]
+
+#   c>  [YQKY]|[6l	6/ 1ESY3Qh7ciOLFsCG+ +A?sFup8lMLmP.dZl,9SIypl86_KfyHKVeoBG7,Bq	Kid7QrCI-+	=, ]
+
+#   c>  [4CG ]|[4cg T8vt0hI*PHk0+P*+o3*,LWyXCwqXPk/qEtGckWHyx oz?XJo./7_OIt_TRBXLd*GiZKJoi6lbPQ ]
+
+#   c>  [AVNH]|[                                                                                ]
+
+#   c>  [N   ]|[5Vj4-C,DCpYDDqVsh,Xd7 1=BkWPFB4	SHP*LO2 t!tZIkLhfedfTgriwAs/K0q,3 6Yjnic!cfbVU  ]
+
+#   c>  [N   ]|[                                                                                ]
+
+#   c>  [IXCV]|[                                                                                ]
+
+#   c>  [RHB ]|[2*0vu	Z                                                                         ]
+
+#   c>  [SXTO]|[                                                                                ]
+
+#   c>  [A_XW]|[                                                                                ]
+
+#   c>  [U   ]|[1                                                                               ]
+
+#   c>  [EDOX]|[-pw?T8GFv4t	1BwT_W2I,aCFV_KW3rGb?K?*kJ66_fJVZFpe/ l/45lyXplTW,ovjcfL1HuUgFlC-P O]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [UOD*]|[                                                                                ]
+
+#   c>  [7KR0]|[7KR0AK-!lQS+v=yE4eTQ+M-V2UJ	. VuX0u! !1 wz O1x=oUE6xfikBUQifbuyfR*f=Z16oB?aY**fZ]
+
+#   c>  [RPWR]|[+=?	4rN3OTwnAfTM*FRtwBJfqlmk!=rWHXF2k7o2e?V ok5puO4+t	Z!lk?9_rse4fKXy8i6*Cy0n3!I]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [,P8M]|[,P8m2                                                                           ]
+
+#   c>  [SFE ]|[3rBc1.3                                                                         ]
+
+#   c>  [0B!U]|[0B!uYe6cV6dS4McIhyoij6 yXUGXaK7g*LoKp0dP7uiVHouNMR?xI41M-Ts_vX,U42yM9+=!KYwV=Phx]
+
+#   c>  [NT  ]|[                                                                                ]
+
+#   c>  [0/9R]|[0/9rR                                                                           ]
+
+#   c>  [PO  ]|[0*                                                                              ]
+
+#   c>  [2APS]|[2apSS/                                                                          ]
+
+#   c>  [1TWH]|[1TwhBndSmA*  f q*H 9dfZ-O,5Fn =MawXG9J k                                        ]
+
+#   c>  [KRXR]|[,yO utp6cJ,+j/.Eq?CiK4Z                                                         ]
+
+#   c>  [YP  ]|[3wbfA8                                                                          ]
+
+#   c>  [H   ]|[3.,_BN aT	!6sWP*3YtDwNEamzzQ	e_M?gqeEVVJB,AJnrfq.=6q3onMb1TD2oaLSs+J4SNs=XBExFCY]
+
+#   c>  [J   ]|[1g                                                                              ]
+
+#   c>  [?PW ]|[MkAR,EiPhbo.joMsqdyUbBeMRhyA4BJJcusPyL*K=jjEp6pW/CrVY*eNxQ9/rdgtDK9UdxL=Pdhv 5W ]
+
+#   c>  [    ]|[                                                                                ]
+
+#   c>  [C!A!]|[4A                                                                              ]

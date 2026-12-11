@@ -70,6 +70,7 @@ pub mod eigen;
 pub mod hq;
 pub mod listing;
 pub mod locus;
+pub mod modemenu;
 pub mod modetime;
 pub mod names;
 pub mod parmod;
@@ -96,14 +97,21 @@ pub use locus::{
     LocusError, LocusRow, inputs_locus, level_density, level_speed_locus, locus_table, root_locus,
     sweep_inputs, sweep_mode_table,
 };
-pub use modetime::{TimeMenu, TimeSettings, time_menu, time_settings_listing};
+pub use modemenu::{
+    CASE_NOT_DEFINED, CaseSelection, LastInteger, MODE_PROMPT, ModeContext, ModeSession, ModeStop,
+    OPTION_NOT_RECOGNIZED, Overlay, arguments_first_integer, default_eig_name, mode_entry_line,
+    mode_menu, mode_session, overlay_command, select_run_case,
+};
+pub use modetime::{
+    TimeMenu, TimeSettings, mode_history, movie_frames, time_menu, time_settings_listing,
+};
 pub use names::{
     ModeInfo, ModeName, ModeShape, mode_info, mode_infos, mode_shape, roll_sideslip_ratio,
     shape_scale,
 };
 pub use parmod::{
-    ParameterError, ParmodState, ParmodStop, askc_split, check_parameter, parameter_listing,
-    parmod, run_fraction, set_parameter,
+    ParameterError, ParmodState, ParmodStop, check_parameter, parameter_listing, parmod,
+    run_fraction, set_parameter,
 };
 pub use response::{
     ANGLE_STATES, AngleUnit, BodePoint, CSV_HEADER, CSV_HEADER_DEG, CsvError, InputError,

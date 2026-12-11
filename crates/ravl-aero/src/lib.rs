@@ -1,4 +1,176 @@
 //! RAVL aerodynamics: vortex-lattice influence, solution and forces.
+//!
+//! The solver chain of AVL's `EXEC` lives in [`mod@exec`]: [`solve`] runs it
+//! from scratch at one [`OperatingPoint`], and [`Prepared`] keeps its
+//! state-independent part (influence matrices, their LU factors, the unit
+//! solutions) so that many states cost little each.
+//!
+//! # Solve one state
+//!
+//! Load a sample, build its setup at the file's Mach number and reference
+//! point, and solve at 4 degrees angle of attack:
+//!
+//! ```
+//! use ravl_aero::{OperatingPoint, Prepared, solve};
+//! use ravl_geom::{Vec3, mesh::Mesh};
+//!
+//! let dir = ravl_testdata::runs_dir();
+//! let path = dir.join("plane.avl");
+//! let case = ravl_io::case::load(&path).unwrap();
+//! let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+//! let mesh = Mesh::from_avl(&case.avl, &dir, latin1).unwrap();
+//! let h = &case.avl.header;
+//!
+//! let prep = Prepared::new(&case.avl, &mesh, h.mach, h.xyz_ref, h.xyz_ref).unwrap();
+//! let point = OperatingPoint {
+//!     alpha: 4f64.to_radians(),
+//!     beta: 0.0,
+//!     wrot: Vec3::new(0.0, 0.0, 0.0),
+//!     delcon: vec![0.0; mesh.n_controls],
+//!     mach: h.mach,
+//!     xyz_ref: h.xyz_ref,
+//!     cdref: h.cdp_used(),
+//! };
+//! let deldes = vec![0.0; mesh.n_designs];
+//! let sol = prep.solve(&case.avl, &mesh, &point, &deldes).unwrap();
+//! let (cl, cd) = (sol.totals.loads.cl, sol.totals.loads.cd);
+//! println!("CL = {cl:.5}  CD = {cd:.5}");
+//!
+//! // The prepared setup gives the fresh chain's numbers bit for bit.
+//! let fresh = solve(&case.avl, &mesh, &point, &deldes).unwrap();
+//! assert_eq!(cl.to_bits(), fresh.totals.loads.cl.to_bits());
+//! assert_eq!(cd.to_bits(), fresh.totals.loads.cd.to_bits());
+//! assert!(cl > 0.0 && cd > 0.0);
+//! ```
+//!
+//! # Trim a run case
+//!
+//! [`Session::exec`] trims a run case of the `.run` file with AVL's
+//! Newton iteration, as OPER's `X` does:
+//!
+//! ```
+//! use ravl_aero::{AxisOptions, Session, TRIM_ITERATIONS, case_constraints};
+//! use ravl_geom::mesh::Mesh;
+//!
+//! let dir = ravl_testdata::runs_dir();
+//! let path = dir.join("plane.avl");
+//! let case = ravl_io::case::load(&path).unwrap();
+//! let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+//! let mesh = Mesh::from_avl(&case.avl, &dir, latin1).unwrap();
+//!
+//! // Run case 1 asks for CL = 0.39051 and Cm = 0 (elevator).
+//! let run = case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
+//! let deldes = vec![0.0; mesh.n_designs];
+//! let mut session = Session::new();
+//! let trim = session
+//!     .exec(&case.avl, &mesh, &run, &deldes, TRIM_ITERATIONS, AxisOptions::default())
+//!     .unwrap();
+//! let alpha = trim.point.alpha.to_degrees();
+//! let elevator = trim.point.delcon[1];
+//! println!("alpha = {alpha:.4} deg  elevator = {elevator:.4} deg");
+//!
+//! // AVL's own output of this run case (its FT listing as MRF).
+//! let ft = std::fs::read_to_string(ravl_testdata::outputs_dir().join("plane/ft-1.txt")).unwrap();
+//! let ft = ravl_testdata::parse_mrf(&ft).unwrap();
+//! let near = |a: f64, b: f64| (a - b).abs() <= 1e-6 * b.abs().max(1.0);
+//! assert!(near(alpha, ft.scalar("Alpha").unwrap()));
+//! assert_eq!(ft.controls[1].0, "elevator");
+//! assert!(near(elevator, ft.controls[1].1));
+//! assert!(near(trim.solution.totals.loads.cl, ft.scalar("CLtot").unwrap()));
+//! ```
+//!
+//! # From the files to the eigenvalues
+//!
+//! The trimmed run case feeds `ravl_dyn`'s state-space system (SYSMAT,
+//! with the mass file and the apparent mass), whose eigenvalues are the
+//! ones AVL's MODE menu lists:
+//!
+//! ```
+//! use ravl_aero::{AxisOptions, Session, TRIM_ITERATIONS, case_constraints, sys_inputs};
+//! use ravl_dyn::{eigenvalues, sysmat};
+//! use ravl_geom::mesh::Mesh;
+//! use ravl_io::case::RunFile;
+//!
+//! let dir = ravl_testdata::runs_dir();
+//! let path = dir.join("plane.avl");
+//! let case = ravl_io::case::load(&path).unwrap();
+//! let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+//! let mesh = Mesh::from_avl(&case.avl, &dir, latin1).unwrap();
+//! let RunFile::Read { tables, .. } = &case.run else { panic!("plane has a .run file") };
+//!
+//! let run = case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
+//! let deldes = vec![0.0; mesh.n_designs];
+//! let trim = Session::new()
+//!     .exec(&case.avl, &mesh, &run, &deldes, TRIM_ITERATIONS, AxisOptions::default())
+//!     .unwrap();
+//!
+//! let mass = ravl_io::mass::read_mass_file(&dir.join("plane.mass")).unwrap();
+//! let inp = sys_inputs(&case.avl, &mesh, tables.parval[0], mass.length_unit.value, &trim.solution);
+//! let a = sysmat(&inp).unwrap().a;
+//! let vee = inp.parval[ravl_dyn::sysmat::ip::VEE];
+//! let values = eigenvalues(&a, vee, inp.bref, inp.unitl).unwrap();
+//! for e in &values {
+//!     println!("{:14.6} {:14.6}", e.re, e.im);
+//! }
+//!
+//! // AVL's eigenvalues of this run case (MODE's W file).
+//! let eig = std::fs::read_to_string(ravl_testdata::outputs_dir().join("plane/eig.txt")).unwrap();
+//! let avl = ravl_testdata::parse_eig(&eig).unwrap();
+//! let avl: Vec<_> = avl.iter().filter(|e| e.run_case == 1).collect();
+//! assert_eq!(values.len(), avl.len());
+//! for w in avl {
+//!     let nearest = values
+//!         .iter()
+//!         .map(|e| (e.re - w.re).hypot(e.im - w.im))
+//!         .fold(f64::INFINITY, f64::min);
+//!     assert!(nearest <= 1e-6 * w.re.hypot(w.im), "AVL {w:?}");
+//! }
+//! ```
+//!
+//! # Sweep alpha
+//!
+//! [`Prepared::solve_batch`] solves many states in parallel with the fast
+//! velocity sum: equal to [`solve`] to round-off, not bit for bit.
+//!
+//! ```
+//! use ravl_aero::{OperatingPoint, Prepared, solve};
+//! use ravl_geom::{Vec3, mesh::Mesh};
+//!
+//! let dir = ravl_testdata::runs_dir();
+//! let path = dir.join("plane.avl");
+//! let case = ravl_io::case::load(&path).unwrap();
+//! let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+//! let mesh = Mesh::from_avl(&case.avl, &dir, latin1).unwrap();
+//! let h = &case.avl.header;
+//! let prep = Prepared::new(&case.avl, &mesh, h.mach, h.xyz_ref, h.xyz_ref).unwrap();
+//! let deldes = vec![0.0; mesh.n_designs];
+//!
+//! let points: Vec<OperatingPoint> = (-4..=10)
+//!     .map(|deg| OperatingPoint {
+//!         alpha: f64::from(deg).to_radians(),
+//!         beta: 0.0,
+//!         wrot: Vec3::new(0.0, 0.0, 0.0),
+//!         delcon: vec![0.0; mesh.n_controls],
+//!         mach: h.mach,
+//!         xyz_ref: h.xyz_ref,
+//!         cdref: h.cdp_used(),
+//!     })
+//!     .collect();
+//! let sweep = prep.solve_batch(&case.avl, &mesh, &points, &deldes);
+//!
+//! let mut last_cl = f64::NEG_INFINITY;
+//! for (point, sol) in points.iter().zip(&sweep) {
+//!     let sol = sol.as_ref().unwrap();
+//!     let (cl, cd) = (sol.totals.loads.cl, sol.totals.loads.cd);
+//!     println!("alpha {:5.1}  CL {cl:8.5}  CD {cd:8.5}", point.alpha.to_degrees());
+//!     let fresh = solve(&case.avl, &mesh, point, &deldes).unwrap();
+//!     assert!((cl - fresh.totals.loads.cl).abs() <= 1e-12 * fresh.totals.loads.cl.abs().max(1.0));
+//!     assert!((cd - fresh.totals.loads.cd).abs() <= 1e-12 * fresh.totals.loads.cd.abs().max(1.0));
+//!     // Below stall the lift grows with alpha.
+//!     assert!(cl > last_cl);
+//!     last_cl = cl;
+//! }
+//! ```
 
 pub mod aic;
 pub mod bdforc;
@@ -18,8 +190,13 @@ pub mod influence;
 pub mod lattice;
 pub mod linsolve;
 pub mod listings;
+pub mod loads;
 pub mod mach;
+pub mod modeinputs;
 pub mod mrf;
+pub mod oper;
+pub mod operx;
+pub mod options;
 pub mod outbody;
 pub mod outele;
 pub mod outhinge;
@@ -28,9 +205,11 @@ pub mod outst;
 pub mod outstrpb;
 pub mod outsurf;
 pub mod outtot;
+pub mod refmenu;
 pub mod sfforc;
 pub mod totals;
 pub mod tpforc;
+pub mod trimmenu;
 pub mod unit;
 pub mod velsum;
 pub mod vortex;
@@ -70,6 +249,7 @@ pub use lattice::{bound_points, control_points, horseshoes};
 pub use linsolve::{CONDITION_WARNING, ConditionWarning, Lu, LuError};
 pub use listings::{Listing, NoMrfFile, SolvedState};
 pub use mach::{MachError, prandtl_glauert};
+pub use modeinputs::sys_inputs;
 pub use mrf::{
     body_axis_derivatives_mrf, body_forces_mrf, body_moment_derivatives_mrf, element_forces_mrf,
     hinge_moments_mrf, shear_bending_mrf, spanload_mrf, stability_derivatives_mrf,
@@ -123,3 +303,8 @@ mod tests {
         assert_eq!(CRATE_NAME, "ravl-aero");
     }
 }
+
+/// `docs/loads.md`, so its code block runs as a doc test.
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/loads.md")]
+pub struct LoadsDoc;

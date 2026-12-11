@@ -11,10 +11,9 @@
 mod common;
 
 use common::load_case;
-use ravl_aero::{AxisOptions, Session, TRIM_ITERATIONS, Trimmed, case_constraints, references};
+use ravl_aero::{AxisOptions, Session, TRIM_ITERATIONS, Trimmed, case_constraints, sys_inputs};
 use ravl_dyn::eigen::eigenvalues;
 use ravl_dyn::sysmat::{NSYS, StateSpace, SysInputs, appmat, ip, sysmat};
-use ravl_geom::apparent::apparent_mass;
 use ravl_io::case::RunFile;
 use ravl_io::mass::read_mass_file;
 use ravl_testdata::{SYS_CASES, StateSystem, outputs_dir, parse_eig, runs_dir, sys_dump};
@@ -29,29 +28,13 @@ fn inputs(name: &str, ir: usize, trimmed: &Trimmed) -> SysInputs {
         panic!("{name} has a .run file");
     };
     let mass = read_mass_file(&runs_dir().join(format!("{name}.mass"))).unwrap();
-    let unitl = mass.length_unit.value;
-    let app = apparent_mass(&mesh, unitl);
-    let refs = references(&case.avl.header);
-    let t = &trimmed.solution.totals;
-    let f = &trimmed.solution.flow;
-    let v = |x: ravl_geom::Vec3| [x.x, x.y, x.z];
-    SysInputs {
-        parval: tables.parval[ir],
-        unitl,
-        sref: refs.sref,
-        cref: refs.cref,
-        bref: refs.bref,
-        amass: app.mass,
-        ainer: app.inertia,
-        vinf: v(f.vinf),
-        wrot: v(f.wrot),
-        cftot: v(t.loads.cf),
-        cmtot: v(t.loads.cm),
-        cftot_u: std::array::from_fn(|k| v(t.derivs.u[k].cf)),
-        cmtot_u: std::array::from_fn(|k| v(t.derivs.u[k].cm)),
-        cftot_d: t.derivs.d.iter().map(|d| v(d.cf)).collect(),
-        cmtot_d: t.derivs.d.iter().map(|d| v(d.cm)).collect(),
-    }
+    sys_inputs(
+        &case.avl,
+        &mesh,
+        tables.parval[ir],
+        mass.length_unit.value,
+        &trimmed.solution,
+    )
 }
 
 /// The MODE pass of the reference session: run case `ir`'s trim after

@@ -1,0 +1,16 @@
+oper
+x
+ft out1.txt
+ft out1.txt
+a
+hm out1.txt
+o
+fn out1.txt
+c
+fn out1.txt
+x
+fs
+out2.txt
+ft nodir/x.txt
+
+quit

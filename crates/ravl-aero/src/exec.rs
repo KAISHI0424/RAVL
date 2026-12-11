@@ -607,6 +607,18 @@ impl TrimError {
         }
     }
 
+    /// The Newton steps `EXEC` printed before it stopped (none for an
+    /// error before the first solve).
+    #[must_use]
+    pub fn steps(&self) -> &[TrimStep] {
+        match self {
+            Self::Singular { steps, .. }
+            | Self::TooLarge { steps, .. }
+            | Self::NotConverged { steps, .. } => steps,
+            Self::Constraint(_) | Self::Solve(_) => &[],
+        }
+    }
+
     /// The line AVL prints (list-directed, so it starts with a blank).
     #[must_use]
     pub fn message(&self) -> String {
@@ -1718,6 +1730,26 @@ impl Prepared {
             && self.xyz_ref.map(f64::to_bits) == point.xyz_ref.map(f64::to_bits)
     }
 
+    /// Which of AVL's setup flags (`LAIC`, `LSRD`, `LVEL`) a session that
+    /// used this setup and then `newer` had reset, so `SETUP` built those
+    /// parts again: all three after a new Mach number, other setup options
+    /// (`Z`, `CC`, `CW`, `CS`) or a mesh with other counts; only `LSRD`
+    /// when just the bodies' setup point moved (`RE`'s X, Y, Z); none when
+    /// only the moment reference point or the spanwise axis moved (AVL
+    /// computes those again at every `EXEC`, or keeps the flags).
+    #[must_use]
+    pub fn avl_rebuilds(&self, newer: &Prepared) -> [bool; 3] {
+        let bits = |v: [f64; 3]| v.map(f64::to_bits);
+        if self.mach.to_bits() != newer.mach.to_bits()
+            || self.options != newer.options
+            || self.shape != newer.shape
+        {
+            [true; 3]
+        } else {
+            [false, bits(self.body_ref) != bits(newer.body_ref), false]
+        }
+    }
+
     /// Whether this setup is the one `Prepared::new(_, mesh, mach,
     /// xyz_ref, body_ref)` would build: the Mach number and the two points
     /// compared bit for bit, the mesh by its counts and its fingerprint.
@@ -1837,6 +1869,119 @@ impl Prepared {
     ) -> Result<Vec<crate::sfforc::VortexForce>, SolveError> {
         self.check_point(mesh, point, deldes)?;
         Ok(self.forces_at(mesh, point, deldes, false).1)
+    }
+
+    /// [`Prepared::vortex_forces`] with the velocities from the unit
+    /// solutions' velocities ([`crate::velsum::velsum_fast`], O(N) per
+    /// state, as [`Prepared::solve_fast`]): equal to round-off, not bit for
+    /// bit. The exact path spends almost all its time in VELSUM's O(N^2)
+    /// sum (T837, T984).
+    ///
+    /// # Errors
+    /// As [`Prepared::vortex_forces`].
+    ///
+    /// # Panics
+    /// As [`Prepared::solve`].
+    pub fn vortex_forces_fast(
+        &self,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<Vec<crate::sfforc::VortexForce>, SolveError> {
+        self.check_point(mesh, point, deldes)?;
+        Ok(self.forces_at(mesh, point, deldes, true).1)
+    }
+
+    /// Each body segment's force at `point` per unit dynamic pressure,
+    /// with its point of application ([`crate::loads::BodyLoad`]), from
+    /// this setup: the per-segment terms BDFORC sums into
+    /// [`Solution::bodies`]. Empty without bodies.
+    ///
+    /// # Panics
+    /// As [`Prepared::solve`].
+    #[must_use]
+    pub fn body_loads(&self, point: &OperatingPoint) -> Vec<crate::loads::BodyLoad> {
+        assert!(self.serves(point), "a point of another setup");
+        let flow = Flow {
+            vinf: vinfab(point.alpha, point.beta).v,
+            wrot: point.wrot,
+        };
+        let mut out = Vec::new();
+        for (body, (line, strength)) in self
+            .lines
+            .iter()
+            .zip(body_strengths(&self.lines, &flow))
+            .enumerate()
+        {
+            let src: Vec<f64> = strength.iter().map(|x| x.source).collect();
+            let forces =
+                crate::bdforc::body_segment_forces(line, &src, self.beta, &flow, point.xyz_ref);
+            for (segment, (at, force)) in forces.into_iter().enumerate() {
+                out.push(crate::loads::BodyLoad {
+                    body,
+                    segment,
+                    point: at,
+                    force,
+                });
+            }
+        }
+        out
+    }
+
+    /// Every load of the state `point`: the vortices' forces
+    /// ([`crate::loads::element_loads`]), the strips' viscous drag
+    /// ([`crate::loads::viscous_loads`]) and the bodies' segment forces
+    /// ([`Prepared::body_loads`]), in that order, per unit dynamic
+    /// pressure. The totals add to them only `CDREF`'s baseline drag and,
+    /// with `IYSYM = 1`, the mirror half; surfaces left out of the totals
+    /// (`NOLOAD`) still have their loads.
+    ///
+    /// # Errors
+    /// As [`Prepared::vortex_forces`], and [`SolveError::Polar`] for a
+    /// drag polar out of order.
+    ///
+    /// # Panics
+    /// As [`Prepared::solve`].
+    pub fn loads(
+        &self,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<Vec<crate::loads::Load>, SolveError> {
+        use crate::loads::{Load, element_loads, viscous_loads};
+        let forces = self.vortex_forces(mesh, point, deldes)?;
+        let mut out: Vec<Load> = element_loads(mesh, &forces)
+            .into_iter()
+            .map(Load::Surface)
+            .collect();
+        let visc = viscous_loads(mesh, &forces, point).map_err(SolveError::Polar)?;
+        out.extend(visc.into_iter().map(Load::Viscous));
+        out.extend(self.body_loads(point).into_iter().map(Load::Body));
+        Ok(out)
+    }
+
+    /// [`Prepared::vortex_forces_fast`] at every state of `points` (each
+    /// with the design-variable values `deldes`), in parallel over the
+    /// states, as [`Prepared::solve_batch`] does for the totals. Each state
+    /// is computed on its own, so the results equal a serial loop of
+    /// [`Prepared::vortex_forces_fast`] bit for bit, in `points` order.
+    ///
+    /// # Panics
+    /// As [`Prepared::solve`], for any state.
+    #[must_use]
+    pub fn vortex_forces_batch(
+        &self,
+        mesh: &Mesh,
+        points: &[OperatingPoint],
+        deldes: &[f64],
+    ) -> Vec<Result<Vec<crate::sfforc::VortexForce>, SolveError>> {
+        use rayon::prelude::*;
+        // Build the unit velocities once, before the states race for them.
+        let _ = self.unit_velocities();
+        points
+            .par_iter()
+            .map(|p| self.vortex_forces_fast(mesh, p, deldes))
+            .collect()
     }
 
     /// The checks every solve from this setup makes first.

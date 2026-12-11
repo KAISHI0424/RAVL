@@ -11,7 +11,7 @@ use ravl_io::fortran_fmt::fortran_g;
 use ravl_io::run::lines::NRMAX;
 use ravl_io::run::read::RunTables;
 use ravl_io::run::tables::{IPTOT, Parameter, UnitNames};
-use ravl_io::userio::{Item, getflt_fields, read_items, read_reals};
+use ravl_io::userio::{askc_split, getflt_fields, getint_fields, read_reals};
 
 /// The run-case fraction `ir/nrun` that `CFRAC` builds for prompts.
 // Ported from AVL 3.52 aoper.f: CFRAC
@@ -122,43 +122,6 @@ pub struct ParmodState<'a> {
     pub irun: &'a mut usize,
     /// `IRUNE` (1-based).
     pub irune: &'a mut usize,
-}
-
-/// Copies run case `from` into run case `to` (1-based), as `RCOPY` does
-/// for the tables RAVL keeps (constraints, values, parameters, title).
-// Ported from AVL 3.52 aoper.f: RCOPY
-fn rcopy(t: &mut RunTables, to: usize, from: usize) {
-    t.icon[to - 1] = t.icon[from - 1].clone();
-    t.conval[to - 1] = t.conval[from - 1].clone();
-    t.parval[to - 1] = t.parval[from - 1];
-    t.titles[to - 1] = t.titles[from - 1].clone();
-}
-
-/// `ASKC`'s split of a line into a 4-character upper-case command and
-/// the argument text.
-// Ported from AVL 3.52 userio.f: ASKC
-#[must_use]
-pub fn askc_split(line: &str) -> (String, String) {
-    // READ (*,1020) LINE: 128 characters, blank-padded; leading blanks
-    // stripped.
-    let raw: String = line.chars().take(128).collect();
-    let text = raw.trim_start_matches(' ');
-    let mut padded: Vec<char> = text.chars().collect();
-    padded.resize(128, ' ');
-    // The first blank, sign, point, comma or digit (0-based); none in 128
-    // characters gives K = 5.
-    let is_stop = |c: char| matches!(c, ' ' | '-' | '+' | '.' | ',') || c.is_ascii_digit();
-    let k = padded.iter().position(|&c| is_stop(c)).unwrap_or(4);
-    let com: String = if k == 0 {
-        padded[..4].iter().collect()
-    } else {
-        padded[..k.min(4)].iter().collect()
-    };
-    let com = format!("{:<4}", com.to_ascii_uppercase());
-    let args: String = padded[k..].iter().collect();
-    let args = args.trim_start_matches(' ');
-    let args: String = args.chars().take(80).collect();
-    (com, args.trim_end_matches(' ').to_string())
 }
 
 /// A session's output and input.
@@ -387,7 +350,7 @@ fn session<'i, I: Iterator<Item = &'i str>>(
             } else {
                 t.nrun += 1;
                 for jr in (ir + 1..=t.nrun).rev() {
-                    rcopy(t, jr, jr - 1);
+                    t.copy_case(jr, jr - 1);
                 }
                 io.say("Initializing new run case from current one");
                 ir += 1;
@@ -400,7 +363,7 @@ fn session<'i, I: Iterator<Item = &'i str>>(
                 io.say("* Cannot delete one remaining run case");
             } else {
                 for jr in ir..t.nrun {
-                    rcopy(t, jr, jr + 1);
+                    t.copy_case(jr, jr + 1);
                 }
                 t.nrun -= 1;
                 *st.irun = (*st.irun).min(t.nrun).max(1);
@@ -411,9 +374,10 @@ fn session<'i, I: Iterator<Item = &'i str>>(
         // A number selects a run case (GETINT of the command).
         if !com.starts_with('T')
             && !com.starts_with('F')
-            && let Ok(f) = read_items(&com, &[Item::Integer])
+            && let Ok(f) = getint_fields(&com, 1)
+            && let Some(field) = f.first()
         {
-            let sel = f[0].value;
+            let sel = field.value;
             match sel {
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                 Some(v) if v >= 1.0 && v <= t.nrun as f64 => ir = v as usize,

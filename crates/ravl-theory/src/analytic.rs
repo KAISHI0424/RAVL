@@ -1052,6 +1052,40 @@ fn image_flat_plate_2d(h_over_c: f64, n: usize, image: f64) -> (f64, f64, f64) {
 /// *Low-Speed Wind Tunnel Testing*, 3rd ed., section 9.2 (streamline
 /// curvature, two-dimensional tests).
 pub fn channel_flat_plate_2d(h_over_c: f64, n: usize, k_max: u32) -> (f64, f64) {
+    image_row_flat_plate_2d(h_over_c, n, k_max, |k| if k % 2 == 0 { 1.0 } else { -1.0 })
+}
+
+/// [`channel_flat_plate_2d`] for a plate midway between a rigid floor and
+/// a free surface (a constant-pressure boundary) of depth `h_over_c`: the
+/// images at `kH` have signs `s(k)` = +, −, −, +, +, ... for k = 1, 2, 3,
+/// ... and `s(−k) = (−1)^k s(k)` (each surface reflection keeps the sign,
+/// each floor reflection flips it). The odd pairs have opposite signs, so
+/// their normal velocities cancel at the plate and the slopes equal those
+/// of a closed tunnel of depth `2H` (the lib test checks this to 1e-12).
+///
+/// Source: Newman, *Marine Hydrodynamics*, section 6.18 (images at a
+/// free surface at infinite Froude number); Katz and Plotkin, section 5.4.
+pub fn floor_and_surface_flat_plate_2d(h_over_c: f64, n: usize, k_max: u32) -> (f64, f64) {
+    let positive = |k: i32| if (k % 4) / 2 == 1 { -1.0 } else { 1.0 };
+    image_row_flat_plate_2d(h_over_c, n, k_max, |k| {
+        if k > 0 {
+            positive(k)
+        } else if k % 2 == 0 {
+            positive(-k)
+        } else {
+            -positive(-k)
+        }
+    })
+}
+
+/// The lumped-vortex plate with images at `kH`, `k = ±1 .. ±k_max`, of
+/// circulation `sign(k)` times the plate's.
+fn image_row_flat_plate_2d(
+    h_over_c: f64,
+    n: usize,
+    k_max: u32,
+    sign: impl Fn(i32) -> f64,
+) -> (f64, f64) {
     let dx = 1.0 / n as f64;
     let xv: Vec<f64> = (0..n).map(|j| (j as f64 + 0.25) * dx).collect();
     let mut a = vec![vec![0.0; n + 1]; n];
@@ -1060,11 +1094,9 @@ pub fn channel_flat_plate_2d(h_over_c: f64, n: usize, k_max: u32) -> (f64, f64) 
         for (cell, &x) in row.iter_mut().zip(&xv) {
             let d = xc - x;
             let mut w = -1.0 / d;
-            for k in 1..=k_max {
+            for k in 1..=k_max as i32 {
                 let z = f64::from(k) * h_over_c;
-                let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
-                // The image pair at ±kH.
-                w -= 2.0 * sign * d / (d * d + z * z);
+                w -= (sign(k) + sign(-k)) * d / (d * d + z * z);
             }
             *cell = w / (2.0 * PI);
         }
@@ -1757,5 +1789,22 @@ mod tests {
         let (cl, _, claa) = free_surface_flat_plate_2d(50.0, 100);
         let point = cl * cl / (8.0 * PI * 50.0);
         assert!((claa / point - 1.0).abs() < 1e-3, "{claa} vs {point}");
+    }
+
+    #[test]
+    fn floor_and_surface_is_a_tunnel_of_twice_the_depth() {
+        // s(k) = +, -, -, +, +, - for k = 1..6.
+        for h in [2.0, 3.0, 5.0] {
+            let (cl, cm) = floor_and_surface_flat_plate_2d(h, 60, 400);
+            let (cl2, cm2) = channel_flat_plate_2d(2.0 * h, 60, 200);
+            assert!((cl / cl2 - 1.0).abs() < 1e-12, "{h}: {cl} {cl2}");
+            assert!((cm / cm2 - 1.0).abs() < 1e-10, "{h}: {cm} {cm2}");
+            // Far weaker than a closed tunnel of depth H.
+            let (clh, _) = channel_flat_plate_2d(h, 60, 400);
+            assert!(
+                cl / (2.0 * PI) - 1.0 < 0.3 * (clh / (2.0 * PI) - 1.0),
+                "{h}"
+            );
+        }
     }
 }

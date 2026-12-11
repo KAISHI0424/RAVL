@@ -20,6 +20,7 @@ pub mod linsolve;
 pub mod listings;
 pub mod mach;
 pub mod mrf;
+pub mod oper;
 pub mod outbody;
 pub mod outele;
 pub mod outhinge;

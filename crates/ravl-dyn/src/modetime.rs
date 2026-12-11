@@ -6,8 +6,8 @@ use ravl_io::fortran_fmt::fortran_g;
 use ravl_io::userio::{RecordsError, getflt, read_reals_from_records};
 
 use crate::eigen::{Complex, Mode};
-use crate::parmod::askc_split;
 use crate::sysmat::NSYS;
+use ravl_io::userio::askc_split;
 
 /// The three time settings MODE's `T` command shows and changes.
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -9,8 +9,9 @@ use ravl_io::userio::getint_fields;
 use crate::eigen::{EigData, read_eig_file};
 use crate::listing::run_list;
 use crate::modetime::{TimeMenu, time_menu};
-use crate::parmod::{ParmodState, ParmodStop, askc_split, parmod};
+use crate::parmod::{ParmodState, ParmodStop, parmod};
 use ravl_io::run::read::RunTables;
+use ravl_io::userio::askc_split;
 
 /// MODE's command prompt (`ASKC(' .MODE^', ...)`), with the blank line
 /// before it.

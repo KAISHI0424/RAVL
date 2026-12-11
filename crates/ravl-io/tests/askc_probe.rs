@@ -4,7 +4,7 @@
 //! lines past 80 and 128 characters. The argument is compared as AVL's
 //! 80-character variable holds it, trailing blanks dropped.
 
-use ravl_dyn::parmod::askc_split;
+use ravl_io::userio::askc_split;
 use ravl_testdata::{probe_text, workspace_root};
 
 #[test]

@@ -9,8 +9,8 @@ use ravl_dyn::modemenu::{
     arguments_first_integer, mode_entry_line, mode_menu, select_run_case,
 };
 use ravl_dyn::modetime::{TimeMenu, time_menu};
-use ravl_dyn::parmod::askc_split;
 use ravl_io::case::{RunFile, load};
+use ravl_io::userio::askc_split;
 use ravl_testdata::{runs_dir, workspace_root};
 
 /// Replays a session; returns `IRUNE` after each command line.

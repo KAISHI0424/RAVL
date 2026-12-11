@@ -110,8 +110,8 @@ pub use names::{
     shape_scale,
 };
 pub use parmod::{
-    ParameterError, ParmodState, ParmodStop, askc_split, check_parameter, parameter_listing,
-    parmod, run_fraction, set_parameter,
+    ParameterError, ParmodState, ParmodStop, check_parameter, parameter_listing, parmod,
+    run_fraction, set_parameter,
 };
 pub use response::{
     ANGLE_STATES, AngleUnit, BodePoint, CSV_HEADER, CSV_HEADER_DEG, CsvError, InputError,

@@ -638,6 +638,33 @@ fn fortran_real(text: &[u8]) -> Option<f64> {
     Some(sign * v)
 }
 
+/// `ASKC`'s split of a line into a 4-character upper-case command and
+/// the argument text.
+// Ported from AVL 3.52 userio.f: ASKC
+#[must_use]
+pub fn askc_split(line: &str) -> (String, String) {
+    // READ (*,1020) LINE: 128 characters, blank-padded; leading blanks
+    // stripped.
+    let raw: String = line.chars().take(128).collect();
+    let text = raw.trim_start_matches(' ');
+    let mut padded: Vec<char> = text.chars().collect();
+    padded.resize(128, ' ');
+    // The first blank, sign, point, comma or digit (0-based); none in 128
+    // characters gives K = 5.
+    let is_stop = |c: char| matches!(c, ' ' | '-' | '+' | '.' | ',') || c.is_ascii_digit();
+    let k = padded.iter().position(|&c| is_stop(c)).unwrap_or(4);
+    let com: String = if k == 0 {
+        padded[..4].iter().collect()
+    } else {
+        padded[..k.min(4)].iter().collect()
+    };
+    let com = format!("{:<4}", com.to_ascii_uppercase());
+    // CARGS = LINE(K:128) into the caller's 80 characters, then STRIP:
+    // the 80 characters are counted from K, blanks included.
+    let args: String = padded[k..].iter().take(80).collect();
+    (com, args.trim_matches(' ').to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

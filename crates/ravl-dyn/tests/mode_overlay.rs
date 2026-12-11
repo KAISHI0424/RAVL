@@ -8,8 +8,8 @@ use ravl_dyn::modemenu::{
     MODE_PROMPT, NameMissing, Overlay, default_eig_name, mode_entry_line, mode_menu,
     overlay_command,
 };
-use ravl_dyn::parmod::askc_split;
 use ravl_io::case::{RunFile, load};
+use ravl_io::userio::askc_split;
 use ravl_testdata::{runs_dir, workspace_root};
 
 fn read_in_runs(name: &str) -> std::io::Result<String> {

@@ -5,10 +5,11 @@
 //! (`run_list`) equals AVL's, so every value the commands set is checked.
 
 use ravl_dyn::listing::run_list;
-use ravl_dyn::parmod::{ParmodState, ParmodStop, askc_split, parameter_listing, parmod};
+use ravl_dyn::parmod::{ParmodState, ParmodStop, parameter_listing, parmod};
 use ravl_io::case::{RunFile, load};
 use ravl_io::run::read::RunTables;
 use ravl_io::run::tables::{Parameter, UnitNames};
+use ravl_io::userio::askc_split;
 use ravl_testdata::{runs_dir, workspace_root};
 
 fn sample(name: &str) -> (RunTables, UnitNames) {

@@ -43,6 +43,21 @@ pub struct RunTables {
 }
 
 impl RunTables {
+    /// Copies run case `from` into run case `to` (both from 1), as `RCOPY`
+    /// does for the tables RAVL keeps (constraints, their values, the
+    /// parameters and the title; `ITRIM` and the eigenmodes live
+    /// elsewhere).
+    ///
+    /// # Panics
+    /// When either index is 0 or past the tables.
+    // Ported from AVL 3.52 aoper.f: RCOPY
+    pub fn copy_case(&mut self, to: usize, from: usize) {
+        self.icon[to - 1] = self.icon[from - 1].clone();
+        self.conval[to - 1] = self.conval[from - 1].clone();
+        self.parval[to - 1] = self.parval[from - 1];
+        self.titles[to - 1] = self.titles[from - 1].clone();
+    }
+
     /// AVL's arrays at start-up: all zero, `NRUN = 0`, for a model with
     /// `n_controls` controls.
     pub fn zeroed(n_controls: usize) -> Self {

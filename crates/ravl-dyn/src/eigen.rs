@@ -255,6 +255,49 @@ pub fn read_eig_file(text: &str) -> Result<EigData, EigFileError> {
     Ok(data)
 }
 
+/// Computed eigenvalues matched with reference data (MODE's `D` overlay
+/// shows both on the root-locus plot; this pairs them for a table).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pairing {
+    /// (index in `computed`, index in `data`, distance |computed - data|),
+    /// in the order they were paired: closest first.
+    pub pairs: Vec<(usize, usize, f64)>,
+    /// Computed eigenvalues left without a data value.
+    pub unpaired_computed: Vec<usize>,
+    /// Data values left without a computed eigenvalue.
+    pub unpaired_data: Vec<usize>,
+}
+
+/// Pairs each computed eigenvalue with a data value (one run case's, as
+/// [`read_eig_file`] reads them), closest pair first: the two values at
+/// the smallest distance are paired and set aside, and so on until one of
+/// the lists runs out (ties go to the lower indices). Not in AVL.
+pub fn pair_with_data(computed: &[Eigenvalue], data: &[Eigenvalue]) -> Pairing {
+    let mut free_c = vec![true; computed.len()];
+    let mut free_d = vec![true; data.len()];
+    let mut pairs = Vec::new();
+    for _ in 0..computed.len().min(data.len()) {
+        let mut best: Option<(usize, usize, f64)> = None;
+        for (i, c) in computed.iter().enumerate().filter(|(i, _)| free_c[*i]) {
+            for (j, d) in data.iter().enumerate().filter(|(j, _)| free_d[*j]) {
+                let dist = (c.re - d.re).hypot(c.im - d.im);
+                if best.is_none_or(|b| dist < b.2) {
+                    best = Some((i, j, dist));
+                }
+            }
+        }
+        let (i, j, dist) = best.expect("both lists have free values");
+        free_c[i] = false;
+        free_d[j] = false;
+        pairs.push((i, j, dist));
+    }
+    Pairing {
+        pairs,
+        unpaired_computed: (0..computed.len()).filter(|&i| free_c[i]).collect(),
+        unpaired_data: (0..data.len()).filter(|&j| free_d[j]).collect(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ETOL, eigenvalues};

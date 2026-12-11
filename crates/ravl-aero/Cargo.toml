@@ -16,6 +16,7 @@ rayon = { workspace = true }
 [dev-dependencies]
 criterion = { workspace = true }
 proptest = { workspace = true }
+ravl-dyn = { path = "../ravl-dyn" }
 ravl-testdata = { path = "../ravl-testdata" }
 
 [[bench]]

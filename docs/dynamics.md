@@ -82,3 +82,44 @@ let x = doublet_response(&a, &b, &[0.02], 0.5, &[0.25, 20.0]);
 assert!(x[0][je::Q] < 0.0);
 assert!(x[1][je::Q].abs() < 1e-6);
 ```
+
+## Animation
+
+MODE's `X` command animates one mode: the eigenvector is scaled so that its largest state change is half of its reference (`EVNORM`: positions over `Bref`, speeds over `V`, rates over `V / Bref`, Euler angles over 0.5 rad), times the user's factor `EIGENF`, and the real part of `EFAC exp(lambda t) v` is added to the trimmed pose. Positions are in Earth axes in the geometry's length unit (x aft, y right, z up, as AVL draws them); angles are bank, elevation and heading in radians. With camera panning on (AVL's default) the trimmed aircraft stays put; with it off it flies its trimmed path. Both come as CSV (`time,x,y,z,phi,theta,psi`) or JSON for the GUI.
+
+```rust
+use ravl_dyn::animation::{frames_csv, mode_frames, moving_mode_frames, read_frames_csv};
+use ravl_dyn::eigen::eigenmodes;
+use ravl_dyn::sysmat::{NSYS, ip, je};
+
+// The pitch oscillator of the example above, flying at 50 m/s with the
+// nose 2 degrees up.
+let mut a = [[0.0; NSYS]; NSYS];
+a[je::W][je::W] = -1.2;
+a[je::W][je::Q] = 50.0;
+a[je::Q][je::W] = -0.08;
+a[je::Q][je::Q] = -1.5;
+let modes = eigenmodes(&a, 50.0, 10.0, 1.0).unwrap();
+let mut parval = [0.0; ip::TOT];
+parval[ip::VEE] = 50.0;
+parval[ip::ALFA] = 2.0;
+parval[ip::THE] = 2.0;
+
+// Panning on: 21 frames over two seconds; no frame moves the aircraft.
+let times: Vec<f64> = (0..21).map(|k| 0.1 * f64::from(k)).collect();
+let frames = mode_frames(&modes[0], &parval, 10.0, 1.0, 1.0, &times);
+assert_eq!(frames.len(), 21);
+assert!(frames.iter().all(|f| f.position == [0.0; 3]));
+// The pitch attitude starts within EVNORM's bound of the trim attitude.
+let trim = 2.0_f64.to_radians();
+assert!((frames[0].angles[1] - trim).abs() <= 0.5 * 0.5);
+
+// The CSV reads back bit for bit.
+let csv = frames_csv(&frames);
+assert!(csv.starts_with("time,x,y,z,phi,theta,psi\n"));
+assert_eq!(read_frames_csv(&csv).unwrap(), frames);
+
+// Panning off: the aircraft also flies forward (-x) at 50 length units a second.
+let moving = moving_mode_frames(&modes[0], &parval, 10.0, 1.0, 1.0, 1.0, 0.1, 21);
+assert!((moving[20].position[0] + 50.0 * 2.0).abs() < 1e-9);
+```

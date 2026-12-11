@@ -32,7 +32,7 @@ fn fields_from_trim_mass_and_references() {
             .unwrap();
         let mass = read_mass_file(&runs_dir().join(format!("{name}.mass"))).unwrap();
         let unitl = mass.length_unit.value;
-        let inp = sys_inputs(&case.avl, &mesh, tables.parval[0], unitl, &trim);
+        let inp = sys_inputs(&case.avl, &mesh, tables.parval[0], unitl, &trim.solution);
 
         let b = |x: f64| x.to_bits();
         let v = |x: ravl_geom::Vec3| [x.x, x.y, x.z].map(f64::to_bits);
@@ -80,4 +80,29 @@ fn fields_from_trim_mass_and_references() {
             "{name}"
         );
     }
+}
+
+/// T982: the tests build SYSMAT's inputs with `sys_inputs`, not with a
+/// struct literal of their own.
+#[test]
+fn no_hand_written_inputs_in_tests() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "rs") {
+            continue;
+        }
+        seen += 1;
+        let text = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("\r\n", "\n");
+        let lines: Vec<&str> = text.lines().collect();
+        for w in lines.windows(2) {
+            let literal =
+                w[0].trim_end().ends_with("SysInputs {") && w[1].trim_start().starts_with("parval");
+            assert!(!literal, "{}: a SysInputs literal", path.display());
+        }
+    }
+    assert!(seen > 100, "{seen} test files");
 }

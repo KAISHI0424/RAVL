@@ -33,7 +33,7 @@ fn inputs(name: &str, ir: usize, trimmed: &Trimmed) -> SysInputs {
         &mesh,
         tables.parval[ir],
         mass.length_unit.value,
-        trimmed,
+        &trimmed.solution,
     )
 }
 

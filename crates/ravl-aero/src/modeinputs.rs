@@ -1,7 +1,7 @@
 //! SYSMAT's inputs from a trimmed run case (MODE's `N` and `S` commands
 //! pass AVL's common blocks to `SYSMAT`; RAVL passes this struct).
 
-use crate::exec::{Trimmed, references};
+use crate::exec::{Solution, references};
 use ravl_dyn::SysInputs;
 use ravl_geom::Vec3;
 use ravl_geom::apparent::apparent_mass;
@@ -9,7 +9,7 @@ use ravl_geom::mesh::Mesh;
 use ravl_io::avl::AvlFile;
 use ravl_io::run::tables::IPTOT;
 
-/// SYSMAT's inputs for a run case trimmed to `trimmed`: the run case's
+/// SYSMAT's inputs for a run case solved (usually trimmed) to `solution`: the run case's
 /// parameters `parval` (`PARVAL`), the mass file's length unit `unitl`
 /// (`UNITL`), the references of `file`, the apparent mass of `mesh` in
 /// that unit, the trimmed flow and its total forces with their unit and
@@ -21,12 +21,12 @@ pub fn sys_inputs(
     mesh: &Mesh,
     parval: [f64; IPTOT],
     unitl: f64,
-    trimmed: &Trimmed,
+    solution: &Solution,
 ) -> SysInputs {
     let app = apparent_mass(mesh, unitl);
     let refs = references(&file.header);
-    let t = &trimmed.solution.totals;
-    let f = &trimmed.solution.flow;
+    let t = &solution.totals;
+    let f = &solution.flow;
     let v = |x: Vec3| [x.x, x.y, x.z];
     SysInputs {
         parval,

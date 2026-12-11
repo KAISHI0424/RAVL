@@ -105,7 +105,7 @@
 //!     .unwrap();
 //!
 //! let mass = ravl_io::mass::read_mass_file(&dir.join("plane.mass")).unwrap();
-//! let inp = sys_inputs(&case.avl, &mesh, tables.parval[0], mass.length_unit.value, &trim);
+//! let inp = sys_inputs(&case.avl, &mesh, tables.parval[0], mass.length_unit.value, &trim.solution);
 //! let a = sysmat(&inp).unwrap().a;
 //! let vee = inp.parval[ravl_dyn::sysmat::ip::VEE];
 //! let values = eigenvalues(&a, vee, inp.bref, inp.unitl).unwrap();

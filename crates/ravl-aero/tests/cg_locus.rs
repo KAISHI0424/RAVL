@@ -18,13 +18,12 @@ mod common;
 use common::load_case;
 use ravl_aero::{
     AxisOptions, Session, TRIM_ITERATIONS, Trimmed, case_constraints, references, stability_rates,
-    stability_summary, vinfab,
+    stability_summary, sys_inputs, vinfab,
 };
 use ravl_dyn::eigen::{eigenmodes, eigenvalues};
 use ravl_dyn::locus::inputs_locus;
 use ravl_dyn::names::{ModeName, mode_infos};
 use ravl_dyn::sysmat::{SysInputs, ip, sysmat};
-use ravl_geom::apparent::apparent_mass;
 use ravl_io::case::RunFile;
 use ravl_io::mass::read_mass_file;
 use ravl_testdata::{outputs_dir, parse_eig, runs_dir};
@@ -38,31 +37,15 @@ fn inputs(xcg: f64, trimmed: &Trimmed) -> SysInputs {
         panic!("{NAME} has a .run file");
     };
     let mass = read_mass_file(&runs_dir().join(format!("{NAME}.mass"))).unwrap();
-    let unitl = mass.length_unit.value;
-    let app = apparent_mass(&mesh, unitl);
-    let refs = references(&case.avl.header);
-    let t = &trimmed.solution.totals;
-    let f = &trimmed.solution.flow;
-    let v = |x: ravl_geom::Vec3| [x.x, x.y, x.z];
     let mut parval = tables.parval[0];
     parval[ip::XCG] = xcg;
-    SysInputs {
+    sys_inputs(
+        &case.avl,
+        &mesh,
         parval,
-        unitl,
-        sref: refs.sref,
-        cref: refs.cref,
-        bref: refs.bref,
-        amass: app.mass,
-        ainer: app.inertia,
-        vinf: v(f.vinf),
-        wrot: v(f.wrot),
-        cftot: v(t.loads.cf),
-        cmtot: v(t.loads.cm),
-        cftot_u: std::array::from_fn(|k| v(t.derivs.u[k].cf)),
-        cmtot_u: std::array::from_fn(|k| v(t.derivs.u[k].cm)),
-        cftot_d: t.derivs.d.iter().map(|d| v(d.cf)).collect(),
-        cmtot_d: t.derivs.d.iter().map(|d| v(d.cm)).collect(),
-    }
+        mass.length_unit.value,
+        &trimmed.solution,
+    )
 }
 
 /// Run case 1 trimmed in a fresh session with the reference point at

@@ -8,10 +8,9 @@
 
 mod common;
 
-use ravl_aero::{AxisOptions, Session, TrimError, TrimLimit, case_constraints, references, solve};
+use ravl_aero::{AxisOptions, Session, TrimError, TrimLimit, case_constraints, solve, sys_inputs};
 use ravl_dyn::eigen::{Eigenvalue, eigenvalues};
-use ravl_dyn::sysmat::{SysInputs, ip, sysmat};
-use ravl_geom::apparent::apparent_mass;
+use ravl_dyn::sysmat::{ip, sysmat};
 use ravl_geom::mesh::Mesh;
 use ravl_io::case::{RunFile, load};
 use ravl_io::mass::read_mass_file;
@@ -73,8 +72,6 @@ fn mode_lists_the_state_exec_left() {
     assert_eq!(tables.nrun, 2);
     let mass = read_mass_file(&dir.join("fail.mass")).unwrap();
     let unitl = mass.length_unit.value;
-    let app = apparent_mass(&mesh, unitl);
-    let refs = references(&case.avl.header);
 
     let mut session = Session::new();
     let mut exec = |ir: usize| {
@@ -110,26 +107,7 @@ fn mode_lists_the_state_exec_left() {
 
     for (ir, p) in [(0, &first.point), (1, &*point)] {
         let sol = solve(&case.avl, &mesh, p, &[]).unwrap();
-        let t = &sol.totals;
-        let f = &sol.flow;
-        let v = |x: ravl_geom::Vec3| [x.x, x.y, x.z];
-        let inp = SysInputs {
-            parval: tables.parval[ir],
-            unitl,
-            sref: refs.sref,
-            cref: refs.cref,
-            bref: refs.bref,
-            amass: app.mass,
-            ainer: app.inertia,
-            vinf: v(f.vinf),
-            wrot: v(f.wrot),
-            cftot: v(t.loads.cf),
-            cmtot: v(t.loads.cm),
-            cftot_u: std::array::from_fn(|k| v(t.derivs.u[k].cf)),
-            cmtot_u: std::array::from_fn(|k| v(t.derivs.u[k].cm)),
-            cftot_d: t.derivs.d.iter().map(|d| v(d.cf)).collect(),
-            cmtot_d: t.derivs.d.iter().map(|d| v(d.cm)).collect(),
-        };
+        let inp = sys_inputs(&case.avl, &mesh, tables.parval[ir], unitl, &sol);
         let a = sysmat(&inp).unwrap().a;
         let got = eigenvalues(&a, inp.parval[ip::VEE], inp.bref, inp.unitl).unwrap();
         assert_eq!(got.len(), listed[ir].len(), "case {}", ir + 1);

@@ -8,9 +8,11 @@
 
 mod common;
 
-use common::{FT_NAMES, N_STATE, ft_values, load_case, printed, printed_point, solved};
+use common::{
+    FT_NAMES, N_STATE, ft_values, load_case, printed, printed_point, solved, untrimmed_cases,
+};
 use ravl_aero::{references, session_body_reference, solve_with_body_setup};
-use ravl_testdata::{reference_case, sample_cases, workspace_root};
+use ravl_testdata::{reference_case, sample_cases};
 
 /// Results are compared to this fraction of the output's largest total.
 const TOL: f64 = 1e-12;
@@ -119,19 +121,6 @@ fn every_output() -> Vec<(String, usize)> {
     jobs
 }
 
-fn untrimmed_cases() -> Vec<(String, usize)> {
-    let list =
-        std::fs::read_to_string(workspace_root().join("tests/data/untrimmed-cases.txt")).unwrap();
-    list.lines()
-        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
-        .map(|l| {
-            let (head, _) = l.split_once(':').unwrap();
-            let (name, ir) = head.split_once(' ').unwrap();
-            (name.to_string(), ir.parse::<usize>().unwrap() - 1)
-        })
-        .collect()
-}
-
 fn run_all(session: bool) -> Vec<Result<Checked, String>> {
     use rayon::prelude::*;
     every_output()
@@ -161,8 +150,12 @@ fn every_reference_ft_output_at_the_printed_state() {
         .iter()
         .max_by(|a, b| a.worst.total_cmp(&b.worst))
         .unwrap();
+    // The list counts run cases from 1.
     let untrimmed = untrimmed_cases();
-    let trimmed = jobs.iter().filter(|j| !untrimmed.contains(j)).count();
+    let trimmed = jobs
+        .iter()
+        .filter(|(name, ir)| !untrimmed.contains(&(name.clone(), ir + 1)))
+        .count();
     let rotating = ok.iter().filter(|c| c.rotating).count();
     let bodies = ok.iter().filter(|c| c.bodies).count();
     eprintln!(

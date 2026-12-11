@@ -204,7 +204,7 @@ fn force_rows_have_one_row_per_strip_and_surface() {
                 ("CL", f.cl, -cfx * sina + cfz * cosa),
             ];
             for (what, avl, ours) in pairs {
-                let ok = if cfg!(target_os = "linux") {
+                let ok = if ravl_testdata::GLIBC_MATH {
                     avl.to_bits() == ours.to_bits()
                 } else {
                     (avl - ours).abs() <= 1e-15 * (cfx.abs() + cfz.abs())

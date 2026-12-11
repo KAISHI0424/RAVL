@@ -785,6 +785,11 @@ pub enum Command {
         /// current one
         #[arg(long, value_name = "DIR")]
         dir: Option<PathBuf>,
+        /// Compare the text with AVL's terminal log of the same keystrokes
+        /// (from its first top-level prompt) and report the first
+        /// difference (exit code 1)
+        #[arg(long, value_name = "LOG")]
+        check: Option<PathBuf>,
     },
     /// Print a completion script for ravl's subcommands and options in
     /// the given shell's language (install it as the shell's docs say)

@@ -404,6 +404,7 @@ Usage: `ravl replay [OPTIONS] <FILE> <KEYS>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--dir` | `<DIR>` |  | Name the files the menus save and read (OPER's S, F and W, MODE's D) from this folder, made if missing, instead of the current one |
+| `--check` | `<LOG>` |  | Compare the text with AVL's terminal log of the same keystrokes (from its first top-level prompt) and report the first difference (exit code 1) |
 
 ## `ravl completions`
 

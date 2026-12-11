@@ -434,7 +434,12 @@ fn run(cli: Cli) -> ExitCode {
                 ..Default::default()
             },
         ),
-        Command::Replay { file, keys, dir } => replay::run(&file, &keys, dir.as_deref()),
+        Command::Replay {
+            file,
+            keys,
+            dir,
+            check,
+        } => replay::run(&file, &keys, dir.as_deref(), check.as_deref()),
         Command::Completions { shell } => {
             // T915: the script on stdout, as `ravl-xtask assets` writes it.
             let mut cmd = <Cli as clap::CommandFactory>::command();

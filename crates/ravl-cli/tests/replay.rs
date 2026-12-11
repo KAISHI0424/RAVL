@@ -11,6 +11,9 @@
 //! - A command RAVL does not replay (in OPER, in MODE, at the top level)
 //!   exits with code 2 and its name, after the text before it; keystrokes
 //!   that end inside a menu exit 1; missing files exit 1.
+//! - T959: `--check LOG`: supra's S/F session matches its log; a changed
+//!   byte is reported at its line with both texts; a log without a prompt
+//!   is refused; `check_log`'s rules on small logs.
 //! - T956: `--dir` names the menus' files from a folder: supra's recorded
 //!   `S`/`F` session prints AVL's text and saves AVL's files there.
 
@@ -375,4 +378,106 @@ fn files_go_into_dir() {
         "ravl replay: can't make {}: ",
         file.join("sub").display()
     )));
+}
+
+/// T959: `--check LOG` compares the text with AVL's log, command by
+/// command from its first top-level prompt.
+#[test]
+fn check_against_avls_log() {
+    let data = workspace_root().join("tests/data/operfile");
+    let cwd = scratch("check");
+    let dir = cwd.join("files");
+    // Each run starts from the files AVL's session had (its S commands
+    // ask before overwriting).
+    let check = |log: &Path| {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::copy(runs_dir().join("supra.run"), dir.join("supra.run")).unwrap();
+        for f in ["bad.run", "warn.run"] {
+            std::fs::copy(data.join(f), dir.join(f)).unwrap();
+        }
+        Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&cwd)
+            .arg("replay")
+            .arg(runs_dir().join("supra.avl"))
+            .arg(data.join("supra-file.keys"))
+            .args(["--dir", "files", "--check"])
+            .arg(log)
+            .output()
+            .unwrap()
+    };
+    let log_path = data.join("supra-file.log");
+    let out = check(&log_path);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        format!(
+            "ravl replay: --check {}: the text matches AVL's log (2 top-level commands)\n",
+            log_path.display()
+        )
+    );
+    // One byte changed inside OPER's text: its line, both texts.
+    let log = std::fs::read(&log_path).unwrap();
+    let at = log
+        .windows(b"Run cases not saved".len())
+        .position(|w| w == b"Run cases not saved")
+        .unwrap();
+    let mut changed = log.clone();
+    changed[at] = b'r';
+    let line = log[..at].iter().filter(|&&b| b == b'\n').count() + 1;
+    let bad = cwd.join("changed.log");
+    std::fs::write(&bad, &changed).unwrap();
+    let out = check(&bad);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        format!(
+            "ravl replay: --check {}: differs at line {line} of the log (top-level command 1):\n  \
+             AVL:   run cases not saved\n  RAVL:  Run cases not saved\n",
+            bad.display()
+        )
+    );
+    // The text on stdout is the replay's all the same.
+    assert_eq!(&out.stdout[..], &check(&log_path).stdout[..]);
+    // No prompt.
+    let none = cwd.join("none.log");
+    std::fs::write(&none, "no prompt here\n").unwrap();
+    let out = check(&none);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        format!(
+            "ravl replay: --check {}: the log has no top-level prompt (\" AVL   c>  \")\n",
+            none.display()
+        )
+    );
+    // A log that ends inside the first command.
+    let start = log.windows(11).position(|w| w == b" AVL   c>  ").unwrap();
+    let short = cwd.join("short.log");
+    std::fs::write(&short, &log[..start + 200]).unwrap();
+    let out = check(&short);
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("differs at line"), "{err}");
+}
+
+/// The comparison itself on small logs.
+#[test]
+fn check_log_rules() {
+    use ravl_cli::logcheck::check_log;
+    let log = b"banner\n AVL   c>  one\ntwo\n AVL   c>  \n AVL   c>  three\n AVL   c>  ";
+    let segs = |s: &[&str]| s.iter().map(|t| t.as_bytes().to_vec()).collect::<Vec<_>>();
+    assert_eq!(check_log(log, &segs(&["one\ntwo", "", "three"])), Ok(()));
+    assert_eq!(check_log(log, &segs(&["one\ntwo"])), Ok(()));
+    assert_eq!(
+        check_log(log, &segs(&["one\ntwX"])),
+        Err("differs at line 3 of the log (top-level command 1):\n  AVL:  two\n  RAVL: twX".into())
+    );
+    assert_eq!(
+        check_log(log, &segs(&["one\ntwo", "", "three", "four"])),
+        Err("the log ends before top-level command 4".into())
+    );
+    let crlf = b"x\r\n AVL   c>  a\r\nb\r\n AVL   c>  ";
+    assert_eq!(check_log(crlf, &segs(&["a\nb"])), Ok(()));
 }

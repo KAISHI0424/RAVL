@@ -84,7 +84,11 @@ fn stop_message(keys: &str, menu: &str, unsupported: Option<&str>, other: String
 ///
 /// With `dir` (task T956) those files are named from `dir` instead, made
 /// first if missing.
-pub fn run(path: &Path, keys_path: &Path, dir: Option<&Path>) -> ExitCode {
+///
+/// With `check` (task T959), once the replay reaches `quit` (or the end of
+/// the keystrokes) its text is compared with AVL's terminal log there
+/// (`ravl_cli::logcheck::check_log`); a difference gives exit code 1.
+pub fn run(path: &Path, keys_path: &Path, dir: Option<&Path>, check: Option<&Path>) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("ravl replay: {msg}");
         ExitCode::FAILURE
@@ -156,10 +160,13 @@ pub fn run(path: &Path, keys_path: &Path, dir: Option<&Path>) -> ExitCode {
     let mut lines = keys.lines();
     let mut stdout = std::io::stdout().lock();
     let mut stop: Option<(String, u8)> = None;
+    // The text of each top-level command before `quit` (empty for a blank
+    // line), for `--check`.
+    let mut segments: Vec<Vec<u8>> = Vec::new();
     while let Some(line) = lines.next() {
         let (com, _) = askc_split(line);
         match com.as_str() {
-            "    " => {}
+            "    " => segments.push(Vec::new()),
             "QUIT" | "Q   " => break,
             "OPER" => {
                 let (text, end) = {
@@ -179,6 +186,7 @@ pub fn run(path: &Path, keys_path: &Path, dir: Option<&Path>) -> ExitCode {
                     oper_session(&mut cx, lines.by_ref())
                 };
                 let _ = stdout.write_all(&text);
+                segments.push(text);
                 if let Err(e) = end {
                     let unsupported = match &e {
                         OperStop::Unsupported(c) => Some(c.as_str()),
@@ -206,6 +214,7 @@ pub fn run(path: &Path, keys_path: &Path, dir: Option<&Path>) -> ExitCode {
                     })
                 };
                 let _ = stdout.write_all(text.as_bytes());
+                segments.push(text.into_bytes());
                 if let Err(e) = end {
                     let unsupported = match &e {
                         ModeStop::Unsupported(c) => Some(c.as_str()),
@@ -232,6 +241,28 @@ pub fn run(path: &Path, keys_path: &Path, dir: Option<&Path>) -> ExitCode {
     }
     let flushed = stdout.flush().is_ok();
     drop(stdout);
+    if let (None, Some(log_path)) = (&stop, check) {
+        let log_name = log_path.display().to_string();
+        let verdict = std::fs::read(log_path)
+            .map_err(|e| format!("can't read {log_name}: {e}"))
+            .and_then(|log| ravl_cli::logcheck::check_log(&log, &segments));
+        return match verdict {
+            Ok(()) => {
+                eprintln!(
+                    "ravl replay: --check {log_name}: the text matches AVL's log ({} top-level \
+                     command{})",
+                    segments.len(),
+                    if segments.len() == 1 { "" } else { "s" }
+                );
+                if flushed {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::FAILURE
+                }
+            }
+            Err(msg) => fail(format!("--check {log_name}: {msg}")),
+        };
+    }
     match stop {
         Some((msg, code)) => {
             eprintln!("ravl replay: {msg}");

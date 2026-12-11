@@ -106,6 +106,7 @@ fn run(cli: Cli) -> ExitCode {
             beta,
             mach,
             controls,
+            json,
         } => solve::run(
             &file,
             case,
@@ -117,6 +118,7 @@ fn run(cli: Cli) -> ExitCode {
             },
             solve::Listings {
                 hinge: true,
+                json,
                 ..Default::default()
             },
         ),

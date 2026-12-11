@@ -245,3 +245,25 @@ Each case holds:
 Any other error (a file that can't be read or is refused, a run case that
 doesn't exist) prints the text's message on stderr, no JSON, and exit
 code 1.
+
+## `ravl hinge --json <file.avl>` (T736)
+
+The control hinge moments (AVL's HM table) of the run cases `ravl hinge`
+solves (`--case N`, default 1, or `--case all`), with the same overrides,
+as one object, the numbers at full precision with the geometry JSON's
+rules. The schema is `docs/schema/hinge.schema.json`. For `b737.avl`,
+shortened (`...`):
+
+```text
+{"cases":[{"Cref":11.0,"Sref":1260.0,"case":1,"density":0.38,"hinges":[{"chinge":-0.005992503801956348,"deflection":0.0,"moment":-986291.2195044905,"name":"slat"},...],"velocity":250.0}],"file":"b737.avl","run":"b737.run","skipped":[]}
+```
+
+`file`, `run` and `skipped` are as for `ravl solve --json`. Each case
+holds `case` (from 1), `Sref` and `Cref` (the `.avl` file's), `density`
+and `velocity` (the run case's; 1 and 0 without a run file, as AVL starts
+up), and `hinges`: per control, in the `.avl` file's order, its `name`,
+`chinge` (the hinge-moment coefficient), `deflection` (degrees) and
+`moment` (`chinge` times `density velocity^2 / 2` times `Sref` and
+`Cref`), which is `null` where AVL prints no moment column (density and
+velocity both 1). Other errors print the text's message on stderr, no
+JSON, and exit code 1.

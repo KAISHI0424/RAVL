@@ -273,6 +273,10 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        /// Print the hinge moments of each case as one JSON object
+        /// instead (see docs/cli-json.md)
+        #[arg(long)]
+        json: bool,
     },
 }
 

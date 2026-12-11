@@ -179,3 +179,4 @@ Usage: `ravl hinge [OPTIONS] <FILE>`
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
+| `--json` |  |  | Print the hinge moments of each case as one JSON object instead (see docs/cli-json.md) |

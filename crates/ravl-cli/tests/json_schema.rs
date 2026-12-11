@@ -15,6 +15,8 @@
 //! - `ravl solve --json --case all` of every sample `.avl` file with a
 //!   `.run` file, and of testdes (AVL's default case), against
 //!   `solve.schema.json` (T351);
+//! - `ravl hinge --json` of vanilla (`--case all`), b737 and testdes
+//!   against `hinge.schema.json` (T736);
 //! - the geometry JSON (`ravl_geom::json`) of every sample that meshes
 //!   against `geometry.schema.json`;
 //! - outputs with a required key removed, an unknown key added, or a value
@@ -533,4 +535,47 @@ fn solve_outputs() {
     let mut ok = ravl(&dir, &["solve", "--json", "test.avl"]);
     ok["cases"][0]["totals"]["e"] = json!("NaN");
     assert_eq!(check_against(&ok, &s), None);
+}
+
+#[test]
+fn hinge_outputs() {
+    let s = schema("hinge.schema.json");
+    let dir = runs_dir();
+    let mut hinges = 0;
+    for args in [
+        &["hinge", "--json", "--case", "all", "vanilla.avl"][..],
+        &["hinge", "--json", "b737.avl"],
+        &["hinge", "--json", "testdes.avl"],
+    ] {
+        let v = ravl(&dir, args);
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{args:?}: {e}");
+        }
+        assert_mutations_fail(&v, &s, args[args.len() - 1]);
+        for c in v["cases"].as_array().unwrap() {
+            hinges += c["hinges"].as_array().unwrap().len();
+        }
+    }
+    assert_eq!(hinges, 25);
+    let v = ravl(&dir, &["hinge", "--json", "b737.avl"]);
+    for (ptr, wrong) in [
+        ("/cases/0/case", json!(0)),
+        ("/cases/0/Sref", json!(null)),
+        ("/cases/0/hinges/0/name", json!(1)),
+        ("/cases/0/hinges/0/chinge", json!("x")),
+        ("/cases/0/hinges/0/moment", json!(true)),
+        ("/cases/0/hinges/0", json!([])),
+        ("/run", json!(1)),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{ptr}");
+    }
+    let mut ok = v.clone();
+    ok["cases"][0]["hinges"][0]["moment"] = Value::Null;
+    ok["cases"][0]["hinges"][1]["chinge"] = json!("NaN");
+    assert_eq!(check_against(&ok, &s), None);
+    let mut extra = v;
+    extra["cases"][0]["hinges"][0]["extra"] = json!(1);
+    assert!(check_against(&extra, &s).is_some());
 }

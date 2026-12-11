@@ -14,10 +14,10 @@ use ravl_aero::{
     AxisOptions, BodyForceHeader, HingeRow, OperatingPoint, Solution, TotalForceHeader,
     TotalForceValues, VariableColumn, VariableDerivative, body_axis_derivatives,
     body_axis_derivatives_text, body_force_row, body_forces_text, element_blocks,
-    element_forces_text, force_derivatives, hinge_table, moment_derivatives, operating_point,
-    references, solve, stability_derivatives_text, stability_rates, stability_summary,
-    strip_force_blocks, strip_forces_text, surface_force_rows, surface_forces_text,
-    total_force_values, total_forces_text, variable_derivatives, vinfab,
+    element_forces_text, force_derivatives, hinge_moment_dimensional, hinge_table,
+    moment_derivatives, operating_point, references, solve, stability_derivatives_text,
+    stability_rates, stability_summary, strip_force_blocks, strip_forces_text, surface_force_rows,
+    surface_forces_text, total_force_values, total_forces_text, variable_derivatives, vinfab,
 };
 use ravl_aero::{
     Session, TRIM_ITERATIONS, TrimStep, Trimmed, case_constraints, exec, trim_listing,
@@ -312,7 +312,78 @@ fn numbers(pairs: &[(&str, f64)]) -> Value {
     )
 }
 
+/// One HM line per control: its name, hinge moment and deflection.
+fn hinge_rows<'a>(
+    names: &[&'a str],
+    solution: &Solution,
+    point: &OperatingPoint,
+) -> Vec<HingeRow<'a>> {
+    names
+        .iter()
+        .zip(&solution.hinges)
+        .zip(&point.delcon)
+        .map(|((n, h), d)| HingeRow {
+            name: n,
+            chinge: h.value,
+            deflection: *d,
+        })
+        .collect()
+}
+
 impl Model<'_> {
+    /// `ravl solve`, `ravl derivs` or `ravl hinge`, for messages.
+    fn command(&self) -> &'static str {
+        if self.listings.hinge {
+            "ravl hinge"
+        } else if self.listings.derivs.is_some() {
+            "ravl derivs"
+        } else {
+            "ravl solve"
+        }
+    }
+
+    /// The run case's density and velocity, which scale the HM table's
+    /// moments (RUNINI's 1 and 0 without a run file).
+    fn density_velocity(&self, case: usize) -> (f64, f64) {
+        let edited = self.edited_run(case);
+        match edited.as_ref().unwrap_or(self.run) {
+            RunFile::Read { tables, .. } => (
+                tables.parval[case - 1][Parameter::Density as usize],
+                tables.parval[case - 1][Parameter::Velocity as usize],
+            ),
+            _ => (1.0, 0.0),
+        }
+    }
+
+    /// `ravl hinge --json` (T736): one case's HM table at full
+    /// precision; `moment` is null where AVL prints no moment column
+    /// (density and velocity both 1).
+    fn hinge_json(&self, s: &Solved) -> Value {
+        let refs = references(&self.file.header);
+        let (density, velocity) = self.density_velocity(s.case);
+        let names = self.file.control_names();
+        let hinges: Vec<Value> = hinge_rows(&names, &s.solution, &s.point)
+            .iter()
+            .map(|r| {
+                json!({
+                    "name": r.name,
+                    "chinge": number(r.chinge),
+                    "deflection": number(r.deflection),
+                    "moment": hinge_moment_dimensional(r.chinge, refs, density, velocity)
+                        .map_or(Value::Null, number),
+                })
+            })
+            .collect();
+        json!({
+            "case": s.case,
+            "Sref": number(refs.sref),
+            "Cref": number(refs.cref),
+            "density": number(density),
+            "velocity": number(velocity),
+            "hinges": hinges,
+        })
+    }
+
     /// EXEC on run case `case` (from 1) with the overrides, from a fresh
     /// session's state (zero angles, rates and deflections), the bodies set
     /// up about the case's own reference point (T759, T396).
@@ -378,7 +449,8 @@ impl Model<'_> {
                 };
                 if n == 0 {
                     eprintln!(
-                        "ravl solve: {} holds no run cases",
+                        "{}: {} holds no run cases",
+                        self.command(),
                         companion_path(self.path, "run").display()
                     );
                     return ExitCode::FAILURE;
@@ -389,11 +461,18 @@ impl Model<'_> {
         let mut solved = Vec::new();
         let mut skipped = Vec::new();
         for k in cases {
+            let solved_json = |s: &Solved| {
+                if self.listings.hinge {
+                    Ok(self.hinge_json(s))
+                } else {
+                    self.json(s)
+                }
+            };
             match self.solved(k) {
-                Ok(s) => match self.json(&s) {
+                Ok(s) => match solved_json(&s) {
                     Ok(v) => solved.push(v),
                     Err(Stop::TrimFailed(why) | Stop::Error(why)) => {
-                        eprintln!("ravl solve: {why}");
+                        eprintln!("{}: {why}", self.command());
                         return ExitCode::FAILURE;
                     }
                 },
@@ -401,7 +480,7 @@ impl Model<'_> {
                     skipped.push(json!({"case": k, "message": why}));
                 }
                 Err(Stop::Error(msg)) => {
-                    eprintln!("ravl solve: {msg}");
+                    eprintln!("{}: {msg}", self.command());
                     return ExitCode::FAILURE;
                 }
             }
@@ -716,26 +795,9 @@ impl Model<'_> {
         let designs: Vec<(&str, f64)> = file.design_names().iter().map(|n| (*n, 0.0)).collect();
         let l = &self.listings;
         if l.hinge {
-            // AVL's HM prints the table alone, scaled by the run case's
-            // density and velocity (RUNINI's 1 and 0 without a run file).
-            let edited = self.edited_run(case);
-            let (density, velocity) = match edited.as_ref().unwrap_or(self.run) {
-                RunFile::Read { tables, .. } => (
-                    tables.parval[case - 1][Parameter::Density as usize],
-                    tables.parval[case - 1][Parameter::Velocity as usize],
-                ),
-                _ => (1.0, 0.0),
-            };
-            let rows: Vec<HingeRow> = control_names
-                .iter()
-                .zip(&solution.hinges)
-                .zip(&point.delcon)
-                .map(|((n, h), d)| HingeRow {
-                    name: n,
-                    chinge: h.value,
-                    deflection: *d,
-                })
-                .collect();
+            // AVL's HM prints the table alone.
+            let (density, velocity) = self.density_velocity(case);
+            let rows = hinge_rows(&control_names, &solution, &point);
             return Ok(hinge_table(refs, &rows, density, velocity));
         }
         // T758: EXEC's iteration listing first, as AVL prints it before

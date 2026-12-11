@@ -44,3 +44,18 @@ too_many_arguments = "allow"
 cast_lossless = "warn"
 dbg_macro = "warn"
 todo = "warn"
+
+# Faster CLI tests (T908): the solver crates run optimised even in debug
+# and test builds, so the trims in ravl-cli's tests take seconds. LLVM
+# keeps IEEE semantics at every opt-level (no fast-math, no FMA
+# contraction), so the numbers stay bit for bit the same.
+[profile.dev.package.ravl-aero]
+opt-level = 2
+[profile.dev.package.ravl-geom]
+opt-level = 2
+[profile.dev.package.ravl-io]
+opt-level = 2
+[profile.dev.package.ravl-dyn]
+opt-level = 2
+[profile.dev.package.faer]
+opt-level = 2

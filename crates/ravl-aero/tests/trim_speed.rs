@@ -76,9 +76,12 @@ fn a_setup_refuses_another_mach_number() {
     let _ = prepared.solve(&case.avl, &mesh, &p, &[]);
 }
 
-/// A Newton iteration (a solve from the setup) costs under a fifth of a
-/// full solve on bd (484 vortices, bodies): in release about an eighth.
-/// The fastest of three runs is compared.
+/// A Newton iteration (a solve from the setup) costs under half of a
+/// full solve on bd (484 vortices, bodies). The solver crates build
+/// optimised in tests too (T908), where an iteration is about a tenth of
+/// a full solve alone and came to 1/4.8 once under load; Kaishi approved
+/// this looser margin (was a fifth) on 2026-12-11. The fastest of three
+/// runs is compared.
 #[test]
 fn an_iteration_costs_a_small_part_of_a_full_solve() {
     let _turn = turn();
@@ -105,7 +108,7 @@ fn an_iteration_costs_a_small_part_of_a_full_solve() {
     });
     eprintln!("bd: iteration {iteration:?}, full solve {full:?}");
     assert!(
-        iteration * 5 < full,
+        iteration * 2 < full,
         "iteration {iteration:?}, full solve {full:?}"
     );
 }

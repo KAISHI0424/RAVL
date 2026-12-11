@@ -50,7 +50,12 @@ fn the_command_line_is_the_programs() {
             ("fmt".to_string(), vec!["check".into(), "write".into()]),
             (
                 "runcases".to_string(),
-                vec!["avl".into(), "json".into(), "needs-trim".into()]
+                vec![
+                    "avl".into(),
+                    "json".into(),
+                    "needs-trim".into(),
+                    "case".into()
+                ]
             ),
             (
                 "stl".to_string(),

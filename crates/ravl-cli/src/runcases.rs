@@ -29,6 +29,7 @@ use ravl_io::run::tables::{Constraint, ICTOT, IVTOT, Parameter, UnitNames, Varia
 use ravl_io::run::write::write_run;
 
 use crate::check::error_text;
+use ravl_cli::cli::CaseArg;
 
 /// The `.avl` file `ravl runcases` reads `run` with: `avl`, else `run`'s
 /// name up to its first `.`, then `avl` (as [`companion_path`] names the
@@ -41,7 +42,16 @@ pub fn avl_for(run: &Path, avl: Option<&Path>) -> PathBuf {
 /// warnings (`file:line: warning: ...`) on stderr. Exit code 1 when the
 /// `.avl` or `.run` file can't be read or is refused, or when AVL would
 /// stop on or reject the `.run` file (it then uses its default run cases).
-pub fn run(path: &Path, avl: Option<&Path>, json: bool, needs_trim: bool) -> ExitCode {
+///
+/// `case` (task T918) selects the run cases printed (all by default; a
+/// list in the order given); a case past the file is an error.
+pub fn run(
+    path: &Path,
+    avl: Option<&Path>,
+    json: bool,
+    needs_trim: bool,
+    case: &CaseArg,
+) -> ExitCode {
     let name = path.display().to_string();
     let avl_path = avl_for(path, avl);
     let avl_name = avl_path.display().to_string();
@@ -107,14 +117,50 @@ pub fn run(path: &Path, avl: Option<&Path>, json: bool, needs_trim: bool) -> Exi
         }
         None => {}
     }
+    // `--case` (T918): the cases asked for, from 0.
+    let wanted: Vec<usize> = match case {
+        CaseArg::All => (0..tables.nrun).collect(),
+        CaseArg::One(k) => vec![k - 1],
+        CaseArg::List(ks) => ks.iter().map(|k| k - 1).collect(),
+    };
+    if let Some(&ir) = wanted.iter().find(|&&ir| ir >= tables.nrun) {
+        return fail(
+            None,
+            format!(
+                "{name}: run case {} does not exist ({} read)",
+                ir + 1,
+                tables.nrun
+            ),
+        );
+    }
     let units = ravl_io::mass::read_mass_file(&companion_path(&avl_path, "mass"))
         .map_or_else(|_| UnitNames::default(), |m| UnitNames::from_mass(&m));
     if json {
-        let v = json_report(&name, &avl_name, &tables, &report, &controls, &units);
+        let mut v = json_report(&name, &avl_name, &tables, &report, &controls, &units);
+        if !matches!(case, CaseArg::All) {
+            let all = v["cases"].as_array().cloned().unwrap_or_default();
+            v["cases"] = wanted.iter().map(|&ir| all[ir].clone()).collect();
+        }
         println!("{v}");
         return ExitCode::SUCCESS;
     }
-    let out = write_run(&tables, &controls, &units, report.latin1);
+    let mut out = write_run(&tables, &controls, &units, report.latin1);
+    if !matches!(case, CaseArg::All) {
+        // Each case's block starts with RUNSAV's separator line.
+        let sep: &[u8] = b"\n ---------------------------------------------\n Run case";
+        let mut starts: Vec<usize> = out
+            .windows(sep.len())
+            .enumerate()
+            .filter(|(_, w)| *w == sep)
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(starts.len(), tables.nrun, "one separator per run case");
+        starts.push(out.len());
+        out = wanted
+            .iter()
+            .flat_map(|&ir| out[starts[ir]..starts[ir + 1]].to_vec())
+            .collect();
+    }
     if tables.nrun == 0 {
         eprintln!("{name}: note: no run cases");
     }
@@ -128,7 +174,7 @@ pub fn run(path: &Path, avl: Option<&Path>, json: bool, needs_trim: bool) -> Exi
     }
     if needs_trim {
         let names = Names::new(&controls, report.latin1);
-        for ir in 0..tables.nrun {
+        for &ir in &wanted {
             let trimmed = trimmed_variables(&tables, ir);
             if trimmed.is_empty() {
                 continue;

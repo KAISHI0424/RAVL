@@ -64,7 +64,10 @@ and per surface and section the table it uses); `case_polars` finds and
 reads the side file of a loaded case, or gives `None` when there is none.
 A line may also name an XFOIL polar file instead of a CSV (a file whose
 first line that is not a comment has no comma); it becomes a one-set
-table through `XfoilPolar::to_set`. Errors are `SideFileError` (the line and what is wrong: an unknown
+table through `XfoilPolar::to_set`. Several files may be listed for one
+section, separated by `;` (`Wing, 1, re3e5.pol; re1e6.pol`), to combine
+XFOIL runs at several Reynolds numbers into one table; two polars of the
+same Reynolds and Mach number are refused. Errors are `SideFileError` (the line and what is wrong: an unknown
 surface, a section number out of range, a section named twice, a CSV that
 could not be read) and `CasePolarsError`, which names the side file.
 

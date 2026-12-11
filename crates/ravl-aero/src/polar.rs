@@ -515,7 +515,10 @@ fn read_table_text(text: &str) -> Result<Vec<PolarSet>, String> {
 /// surface of that name; the section numbered from 1 in file order; the
 /// polar file's path relative to `dir`: a polar CSV, or an XFOIL polar
 /// file, told apart by a comma in the first line that is not a comment).
-/// Lines starting with `#` and blank lines are skipped; a file named on
+/// Several polar files may be listed, separated by `;` (XFOIL runs at
+/// several Reynolds numbers, say): their sets make one table, and two
+/// sets of the same Reynolds and Mach number are refused. Lines starting
+/// with `#` and blank lines are skipped; a file (or list) named on
 /// several lines is read once and shared.
 ///
 /// # Errors
@@ -533,7 +536,7 @@ pub fn read_side_file(
             .map(|s| vec![None; s.sections.len()])
             .collect(),
     };
-    let mut paths: Vec<std::path::PathBuf> = Vec::new();
+    let mut keys: Vec<Vec<std::path::PathBuf>> = Vec::new();
     let mut lines_of: Vec<Vec<usize>> = polars.sections.iter().map(|s| vec![0; s.len()]).collect();
     for (i, l) in text.lines().enumerate() {
         let line = i + 1;
@@ -574,19 +577,37 @@ pub fn read_side_file(
             });
         }
         lines_of[s][k] = line;
-        let path = dir.join(csv);
-        let table = match paths.iter().position(|p| *p == path) {
+        let files: Vec<std::path::PathBuf> =
+            csv.split(';').map(str::trim).map(|f| dir.join(f)).collect();
+        if csv.split(';').any(|f| f.trim().is_empty()) {
+            return Err(SideFileError::Syntax { line });
+        }
+        let table = match keys.iter().position(|p| *p == files) {
             Some(t) => t,
             None => {
-                let err = |message: String| SideFileError::Csv {
-                    line,
-                    path: path.clone(),
-                    message,
-                };
-                let text = std::fs::read_to_string(&path).map_err(|e| err(e.to_string()))?;
-                let sets = read_table_text(&text).map_err(err)?;
+                let mut sets: Vec<PolarSet> = Vec::new();
+                for path in &files {
+                    let err = |message: String| SideFileError::Csv {
+                        line,
+                        path: path.clone(),
+                        message,
+                    };
+                    let text = std::fs::read_to_string(path).map_err(|e| err(e.to_string()))?;
+                    for set in read_table_text(&text).map_err(err)? {
+                        if sets
+                            .iter()
+                            .any(|o| o.reynolds == set.reynolds && o.mach == set.mach)
+                        {
+                            return Err(err(format!(
+                                "a second polar at Re {} and Mach {} for this section",
+                                set.reynolds, set.mach
+                            )));
+                        }
+                        sets.push(set);
+                    }
+                }
                 polars.tables.push(sets);
-                paths.push(path.clone());
+                keys.push(files);
                 polars.tables.len() - 1
             }
         };

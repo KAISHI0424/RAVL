@@ -145,3 +145,55 @@ fn xfoil_polar_files() {
         format!("line 2: {}: {msg}", d.join("nore.pol").display())
     );
 }
+
+/// T1122: several polar files per section, separated by `;`: their sets
+/// make one table, equal to `read_polar_csv` of the sets written together
+/// bit for bit (an XFOIL file and a CSV may mix); two sets of the same
+/// Reynolds and Mach number, or an empty list entry, are refused exactly.
+#[test]
+fn polar_file_lists() {
+    use ravl_io::polar::{read_xfoil_polar, write_polar_csv};
+    let xfoil = |re: &str| {
+        format!(
+            "\n Calculated polar for: NACA 0012\n\n Mach =   0.000     Re =     {re} e 6     Ncrit =   9.000\n\n\
+             \x20  alpha    CL        CD       CDp       CM\n  ------ -------- --------- --------- --------\n\
+             \x20 -2.000  -0.2142   0.00563   0.00103  -0.0026\n   2.000   0.2142   0.00563   0.00103   0.0026\n"
+        )
+    };
+    let d = dir("lists");
+    std::fs::write(d.join("a.pol"), xfoil("0.300")).unwrap();
+    std::fs::write(d.join("b.pol"), xfoil("3.000")).unwrap();
+    let got = read_side_file(
+        "Wing, 1, a.pol; b.pol ;root.csv\nFin, 1, a.pol;b.pol;root.csv\n",
+        &avl(),
+        &d,
+    )
+    .unwrap();
+    let mut sets = vec![
+        read_xfoil_polar(&xfoil("0.300")).unwrap().to_set().unwrap(),
+        read_xfoil_polar(&xfoil("3.000")).unwrap().to_set().unwrap(),
+    ];
+    sets.extend(read_polar_csv(ROOT).unwrap());
+    let want = read_polar_csv(&write_polar_csv(&sets)).unwrap();
+    assert_eq!(got.tables, vec![want], "one table, shared by both lines");
+    assert_eq!(got.sections[0][0], Some(0));
+    assert_eq!(got.sections[1][0], Some(0));
+    // The same Re and Mach twice.
+    let e = read_side_file("Wing, 2, a.pol; a.pol\n", &avl(), &d).unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        format!(
+            "line 1: {}: a second polar at Re 300000 and Mach 0 for this section",
+            d.join("a.pol").display()
+        )
+    );
+    assert_eq!(
+        read_side_file("Wing, 2, a.pol;\n", &avl(), &d)
+            .unwrap_err()
+            .to_string(),
+        read_side_file("Wing, 2\n", &avl(), &d)
+            .unwrap_err()
+            .to_string(),
+        "an empty entry is a syntax error"
+    );
+}

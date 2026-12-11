@@ -219,6 +219,7 @@ Usage: `ravl trim [OPTIONS] <FILE>`
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
+| `--mrf` | `<DIR>` |  | Also write AVL's machine-readable files of each trimmed case (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and fs-N.txt for run case N) into this folder, made if missing, as `ravl solve --mrf` does |
 | `--json` |  |  | Print each trimmed case (its state, Newton steps, totals and forces) as one JSON object instead, as `ravl solve --json` does (see docs/cli-json.md) |
 
 ## `ravl shear`

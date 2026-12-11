@@ -338,10 +338,16 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        /// Also write AVL's machine-readable files of each trimmed case
+        /// (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and
+        /// fs-N.txt for run case N) into this folder, made if missing, as
+        /// `ravl solve --mrf` does
+        #[arg(long, value_name = "DIR")]
+        mrf: Option<PathBuf>,
         /// Print each trimmed case (its state, Newton steps, totals and
         /// forces) as one JSON object instead, as `ravl solve --json`
         /// does (see docs/cli-json.md)
-        #[arg(long)]
+        #[arg(long, conflicts_with = "mrf")]
         json: bool,
     },
     /// Run one run case of a configuration and print AVL's shear force and

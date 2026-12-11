@@ -198,126 +198,130 @@ impl<'i, I: Iterator<Item = &'i str>> Io<'i, I> {
     }
 }
 
-/// How one parameter command checks its value.
-#[derive(Clone, Copy)]
-enum Check {
-    None,
-    /// `-90 < x < 90`.
-    Angle(&'static str),
-    /// `x > 0`.
-    Positive(&'static str),
-    /// `0 <= x <= 0.999`, without the reset that ends the loop.
-    Mach,
+/// A value `PARMOD` refuses, with AVL's message.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ParameterError {
+    /// Bank or elevation angle not between -90 and 90 degrees.
+    Angle(Parameter, f64),
+    /// Mach number below 0 or above 0.999.
+    Mach(f64),
+    /// Speed, mass, an inertia, density or gravity not above 0.
+    NotPositive(Parameter, f64),
 }
 
-/// The parameter commands: (command, parameter, prompt, check).
-const COMMANDS: [(&str, Parameter, &str, Check); 21] = [
-    (
-        "B ",
-        Parameter::Bank,
-        "      Enter bank angle",
-        Check::Angle("bank"),
-    ),
-    (
-        "E ",
-        Parameter::Elevation,
-        "      Enter elevation angle",
-        Check::Angle("elevation"),
-    ),
-    (
-        "MN",
-        Parameter::Mach,
-        "      Enter Mach number",
-        Check::Mach,
-    ),
-    (
-        "V ",
-        Parameter::Velocity,
-        "      Enter velocity",
-        Check::Positive("V"),
-    ),
-    (
-        "M ",
-        Parameter::Mass,
-        "      Enter mass",
-        Check::Positive("m"),
-    ),
-    (
-        "IXX",
-        Parameter::Ixx,
-        "      Enter Ixx",
-        Check::Positive("Ixx"),
-    ),
-    (
-        "IYY",
-        Parameter::Iyy,
-        "      Enter Iyy",
-        Check::Positive("Iyy"),
-    ),
-    (
-        "IZZ",
-        Parameter::Izz,
-        "      Enter Izz",
-        Check::Positive("Izz"),
-    ),
-    ("IXY", Parameter::Ixy, "      Enter Ixy", Check::None),
-    ("IYZ", Parameter::Iyz, "      Enter Iyz", Check::None),
-    ("IZX", Parameter::Izx, "      Enter Izx", Check::None),
-    (
-        "D ",
-        Parameter::Density,
-        "      Enter air density",
-        Check::Positive("rho"),
-    ),
-    (
-        "G ",
-        Parameter::Gravity,
-        "      Enter gravity",
-        Check::Positive("g"),
-    ),
-    (
-        "X ",
-        Parameter::XCg,
-        "      Enter X_cg location",
-        Check::None,
-    ),
-    (
-        "Y ",
-        Parameter::YCg,
-        "      Enter Y_cg location",
-        Check::None,
-    ),
-    (
-        "Z ",
-        Parameter::ZCg,
-        "      Enter Z_cg location",
-        Check::None,
-    ),
-    ("CD", Parameter::Cd0, "      Enter profile CDo", Check::None),
-    (
-        "LA",
-        Parameter::ViscClA,
-        "      Enter added CL_a",
-        Check::None,
-    ),
-    (
-        "LU",
-        Parameter::ViscClU,
-        "      Enter added CL_u",
-        Check::None,
-    ),
-    (
-        "MA",
-        Parameter::ViscCmA,
-        "      Enter added CM_a",
-        Check::None,
-    ),
-    (
-        "MU",
-        Parameter::ViscCmU,
-        "      Enter added CM_u",
-        Check::None,
-    ),
+impl std::fmt::Display for ParameterError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Angle(p, _) => {
+                let name = if *p == Parameter::Bank {
+                    "bank"
+                } else {
+                    "elevation"
+                };
+                write!(f, "* Must have  -90 < {name} < +90")
+            }
+            Self::Mach(_) => write!(f, "* Must have 0 < Mach < 0.999"),
+            Self::NotPositive(p, _) => {
+                let name = match p {
+                    Parameter::Velocity => "V",
+                    Parameter::Mass => "m",
+                    Parameter::Ixx => "Ixx",
+                    Parameter::Iyy => "Iyy",
+                    Parameter::Izz => "Izz",
+                    Parameter::Density => "rho",
+                    _ => "g",
+                };
+                write!(f, "* Must have  {name} > 0")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ParameterError {}
+
+/// `PARMOD`'s check of a new value of `p`: bank and elevation strictly
+/// between -90 and 90 degrees, Mach from 0 to 0.999, speed, mass, the
+/// diagonal inertias, density and gravity above 0; any other parameter
+/// takes any value. AVL's comparisons, so a NaN passes every check.
+///
+/// # Errors
+/// The [`ParameterError`] AVL prints for the value.
+// Ported from AVL 3.52 amode.f: PARMOD (value checks)
+#[allow(clippy::manual_range_contains)]
+pub fn check_parameter(p: Parameter, value: f64) -> Result<(), ParameterError> {
+    match p {
+        Parameter::Bank | Parameter::Elevation if value <= -90.0 || value >= 90.0 => {
+            Err(ParameterError::Angle(p, value))
+        }
+        Parameter::Mach if value < 0.0 || value > 0.999 => Err(ParameterError::Mach(value)),
+        Parameter::Velocity
+        | Parameter::Mass
+        | Parameter::Ixx
+        | Parameter::Iyy
+        | Parameter::Izz
+        | Parameter::Density
+        | Parameter::Gravity
+            if value <= 0.0 =>
+        {
+            Err(ParameterError::NotPositive(p, value))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Sets parameter `p` of run case `ir` (1-based), or of every run case
+/// `1..=nrun` when `all_cases` (PARMOD's repeated key), after
+/// [`check_parameter`].
+///
+/// # Errors
+/// The check's error; nothing is changed then.
+///
+/// # Panics
+/// When `ir` is 0 or past the tables.
+// Ported from AVL 3.52 amode.f: PARMOD (setting a value)
+pub fn set_parameter(
+    tables: &mut RunTables,
+    ir: usize,
+    p: Parameter,
+    value: f64,
+    all_cases: bool,
+) -> Result<(), ParameterError> {
+    check_parameter(p, value)?;
+    let (ir1, ir2) = if all_cases {
+        (1, tables.nrun)
+    } else {
+        (ir, ir)
+    };
+    assert!(ir >= 1 && ir <= tables.parval.len(), "run case {ir}");
+    for jr in ir1..=ir2 {
+        tables.parval[jr - 1][p as usize] = value;
+    }
+    Ok(())
+}
+
+/// The parameter commands: (command, parameter, prompt).
+const COMMANDS: [(&str, Parameter, &str); 21] = [
+    ("B ", Parameter::Bank, "      Enter bank angle"),
+    ("E ", Parameter::Elevation, "      Enter elevation angle"),
+    ("MN", Parameter::Mach, "      Enter Mach number"),
+    ("V ", Parameter::Velocity, "      Enter velocity"),
+    ("M ", Parameter::Mass, "      Enter mass"),
+    ("IXX", Parameter::Ixx, "      Enter Ixx"),
+    ("IYY", Parameter::Iyy, "      Enter Iyy"),
+    ("IZZ", Parameter::Izz, "      Enter Izz"),
+    ("IXY", Parameter::Ixy, "      Enter Ixy"),
+    ("IYZ", Parameter::Iyz, "      Enter Iyz"),
+    ("IZX", Parameter::Izx, "      Enter Izx"),
+    ("D ", Parameter::Density, "      Enter air density"),
+    ("G ", Parameter::Gravity, "      Enter gravity"),
+    ("X ", Parameter::XCg, "      Enter X_cg location"),
+    ("Y ", Parameter::YCg, "      Enter Y_cg location"),
+    ("Z ", Parameter::ZCg, "      Enter Z_cg location"),
+    ("CD", Parameter::Cd0, "      Enter profile CDo"),
+    ("LA", Parameter::ViscClA, "      Enter added CL_a"),
+    ("LU", Parameter::ViscClU, "      Enter added CL_u"),
+    ("MA", Parameter::ViscCmA, "      Enter added CM_a"),
+    ("MU", Parameter::ViscCmU, "      Enter added CM_u"),
 ];
 
 /// Replays `PARMOD(ire)` (`ire` 0 means run case 1) on `input`, one line
@@ -436,7 +440,7 @@ fn session<'i, I: Iterator<Item = &'i str>>(
             (false, ir, ir)
         };
         let found = COMMANDS.iter().find(|(c, ..)| com.starts_with(c));
-        if let Some(&(_, p, prompt, check)) = found {
+        if let Some(&(_, p, prompt)) = found {
             let mut value = t.parval[ir - 1][p as usize];
             let mut from_arg = arg;
             loop {
@@ -444,23 +448,12 @@ fn session<'i, I: Iterator<Item = &'i str>>(
                     Some(v) => v,
                     None => io.askr(prompt, value)?,
                 };
-                let bad = match check {
-                    Check::None => None,
-                    Check::Angle(name) => (value <= -90.0 || value >= 90.0)
-                        .then(|| format!("    * Must have  -90 < {name} < +90")),
-                    Check::Positive(name) => {
-                        (value <= 0.0).then(|| format!("    * Must have  {name} > 0"))
-                    }
-                    // AVL's two comparisons, so a NaN passes as it does there.
-                    #[allow(clippy::manual_range_contains)]
-                    Check::Mach => (value < 0.0 || value > 0.999)
-                        .then(|| "    * Must have 0 < Mach < 0.999".to_string()),
-                };
-                match bad {
-                    None => break,
-                    Some(msg) => {
-                        io.say(&msg);
-                        if matches!(check, Check::Mach) && from_arg.is_some() {
+                match check_parameter(p, value) {
+                    Ok(()) => break,
+                    Err(e) => {
+                        io.say(&format!("    {e}"));
+                        // The Mach command does not reset its source.
+                        if p == Parameter::Mach && from_arg.is_some() {
                             return Err(ParmodStop::MachLoop);
                         }
                         from_arg = None;

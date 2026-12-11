@@ -99,7 +99,10 @@ pub use names::{
     ModeInfo, ModeName, ModeShape, mode_info, mode_infos, mode_shape, roll_sideslip_ratio,
     shape_scale,
 };
-pub use parmod::{ParmodState, ParmodStop, askc_split, parameter_listing, parmod, run_fraction};
+pub use parmod::{
+    ParameterError, ParmodState, ParmodStop, askc_split, check_parameter, parameter_listing,
+    parmod, run_fraction, set_parameter,
+};
 pub use response::{
     ANGLE_STATES, AngleUnit, BodePoint, CSV_HEADER, CSV_HEADER_DEG, CsvError, InputError,
     StepMetrics, UnitHistory, bode, discretize, doublet_response, expm, frequency_response,

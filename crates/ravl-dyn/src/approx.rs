@@ -136,3 +136,64 @@ pub fn mode_approximations(a: &[[f64; NSYS]; NSYS]) -> Approximations {
         dutch_roll: roots2([[a[v][v], a[v][r]], [a[r][v], a[r][r]]]),
     }
 }
+
+/// The approximation of a named mode whose full-system eigenvalue is
+/// `full`: for a pair, the root nearest `full`.
+#[must_use]
+pub fn approximation_of(
+    ap: &Approximations,
+    name: crate::names::ModeName,
+    full: Eigenvalue,
+) -> Eigenvalue {
+    use crate::names::ModeName;
+    let near = |c: &[Eigenvalue; 2]| {
+        let d = |e: &Eigenvalue| (e.re - full.re).hypot(e.im - full.im);
+        if d(&c[1]) < d(&c[0]) { c[1] } else { c[0] }
+    };
+    match name {
+        ModeName::ShortPeriod => near(&ap.short_period),
+        ModeName::Phugoid => near(&ap.phugoid),
+        ModeName::Roll => ap.roll,
+        ModeName::Spiral => ap.spiral,
+        ModeName::DutchRoll => near(&ap.dutch_roll),
+    }
+}
+
+/// A run case's modes next to their approximations, for people: one line
+/// per mode with its name, the full system's eigenvalue, the
+/// approximation ([`approximation_of`]) and their distance relative to
+/// the full eigenvalue's size. Laid out as
+/// [`crate::listing::mode_summary`]. Not in AVL.
+///
+/// # Panics
+/// When `modes` and `infos` differ in length.
+#[must_use]
+pub fn approximation_summary(
+    ir: usize,
+    title: &str,
+    modes: &[crate::eigen::Mode],
+    infos: &[crate::names::ModeInfo],
+    ap: &Approximations,
+) -> String {
+    assert_eq!(modes.len(), infos.len(), "one info per mode");
+    let mut out = format!(" Run case {ir}: {title}\n");
+    out.push_str(&format!(
+        "   {:<13}{:>12}{:>12}{:>12}{:>12}{:>12}\n",
+        "mode", "real", "imag", "approx real", "approx imag", "distance"
+    ));
+    for (m, i) in modes.iter().zip(infos) {
+        let full = m.value;
+        let a = approximation_of(ap, i.name, full);
+        let d = (a.re - full.re).hypot(a.im - full.im) / full.re.hypot(full.im);
+        out.push_str(&format!(
+            "   {:<13}{:>12.4e}{:>12.4e}{:>12.4e}{:>12.4e}{:>12.4e}\n",
+            i.name.label(),
+            full.re,
+            full.im,
+            a.re,
+            a.im,
+            d
+        ));
+    }
+    out
+}

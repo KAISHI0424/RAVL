@@ -75,7 +75,10 @@ pub mod response;
 pub mod runchk;
 pub mod sysmat;
 
-pub use approx::{Approximations, char_poly4, mode_approximations, quadratic_roots};
+pub use approx::{
+    Approximations, approximation_of, approximation_summary, char_poly4, mode_approximations,
+    quadratic_roots,
+};
 pub use autil::{Mat3, Tensor3, m3inv, rateki3, rotens3};
 pub use eigen::{
     Complex, DampingChange, Derivative, ETOL, EigData, EigFileError, EigenError, Eigenvalue,

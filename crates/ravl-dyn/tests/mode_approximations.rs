@@ -19,7 +19,7 @@ mod common;
 use common::inputs_of;
 use faer::Mat;
 use faer::linalg::solvers::DenseSolveCore;
-use ravl_dyn::approx::{Approximations, char_poly4, mode_approximations, quadratic_roots};
+use ravl_dyn::approx::{approximation_of, char_poly4, mode_approximations, quadratic_roots};
 use ravl_dyn::eigen::{Eigenvalue, eigenmodes};
 use ravl_dyn::names::{ModeName, mode_infos};
 use ravl_dyn::sysmat::{NSYS, appmat, ip, je, sysmat};
@@ -204,26 +204,6 @@ fn named(a: &[[f64; NSYS]; NSYS], vee: f64, bref: f64, unitl: f64) -> Vec<(ModeN
         .collect()
 }
 
-/// The approximation matching a named mode: the root of its pair nearest
-/// the mode.
-fn approx_of(ap: &Approximations, name: ModeName, full: Eigenvalue) -> Eigenvalue {
-    let near = |c: &[Eigenvalue]| {
-        *c.iter()
-            .min_by(|x, y| {
-                let d = |e: &&Eigenvalue| (e.re - full.re).hypot(e.im - full.im);
-                d(x).total_cmp(&d(y))
-            })
-            .unwrap()
-    };
-    match name {
-        ModeName::ShortPeriod => near(&ap.short_period),
-        ModeName::Phugoid => near(&ap.phugoid),
-        ModeName::Roll => ap.roll,
-        ModeName::Spiral => ap.spiral,
-        ModeName::DutchRoll => near(&ap.dutch_roll),
-    }
-}
-
 fn rel(a: Eigenvalue, b: Eigenvalue) -> f64 {
     (a.re - b.re).hypot(a.im - b.im) / b.re.hypot(b.im)
 }
@@ -237,7 +217,7 @@ fn approximations_against_the_full_modes() {
     for (what, a, vee, bref, unitl) in systems() {
         let ap = mode_approximations(&a);
         for (name, full) in named(&a, vee, bref, unitl) {
-            let got = approx_of(&ap, name, full);
+            let got = approximation_of(&ap, name, full);
             let d = rel(got, full);
             let e = worst.entry(name.label()).or_insert(0.0);
             *e = e.max(d);

@@ -174,6 +174,17 @@ then for two that it can:
 $ ravl replay plane.avl plane-xfail.keys
 ```
 
+`--dir` names the files the menus save and read (OPER's `S`, `F`, `W`,
+MODE's `D`) from a folder instead of the current one, and `--check LOG`
+compares the text with AVL's own terminal log of the same keystrokes,
+byte for byte from its first top-level prompt, naming the first line that
+differs (exit code 1). Round-off lines of a flow solution or eigenmodes
+can differ in their last digits; the menus' own text matches:
+
+```console
+$ ravl replay plane.avl plane-xfail.keys --dir session
+```
+
 ## Grids of states
 
 `ravl grid` solves every combination of the `--vary` values about a run
@@ -188,4 +199,18 @@ batched solves, equal to round-off):
 $ ravl grid plane.avl --vary alpha=-2:8:6 --vary elevator=-5:5:3 -o carpet.csv
 $ ravl grid vanilla.avl --vary mach=0:0.6:4 --derivatives -o mach.csv
 $ ravl grid plane.avl --vary alpha=-2:8:6 --vary elevator=-5:5:3 --fast -o carpet-fast.csv
+```
+
+The rotation rate's components `wx`, `wy`, `wz` (geometry axes, per unit
+speed and length) are axes too, `--design` sets design variables for
+every state, `--json` prints one object (see [cli-json.md](cli-json.md)),
+`--timing` reports on stderr how many factorized setups the grid took,
+and `--states` solves a saved table's states again:
+
+```console
+$ ravl grid plane.avl --vary alpha=0:4:3 --vary wy=-0.02:0.02:3 -o pitch.csv
+$ ravl grid testdes.avl --vary alpha=0:4:3 --design Des2=3 -o designs.csv
+$ ravl grid plane.avl --vary alpha=0:4:3 --json -o carpet.json
+$ ravl grid vanilla.avl --vary mach=0:0.6:4 --vary xref=0:1:2 --fast --timing
+$ ravl grid plane.avl --states pitch.csv --derivatives -o pitch-derivatives.csv
 ```

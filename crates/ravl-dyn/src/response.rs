@@ -459,6 +459,92 @@ pub fn response_csv(times: &[f64], states: &[[f64; NSYS]]) -> String {
     out
 }
 
+/// [`CSV_HEADER`] with the angle and angular-rate columns in degrees
+/// (`q`, `theta`, `p`, `r`, `phi`, `psi` get a `_deg` suffix), as
+/// [`response_csv_degrees`] writes it.
+pub const CSV_HEADER_DEG: [&str; NSYS + 1] = [
+    "t",
+    "u",
+    "w",
+    "q_deg",
+    "theta_deg",
+    "v",
+    "p_deg",
+    "r_deg",
+    "phi_deg",
+    "x",
+    "y",
+    "z",
+    "psi_deg",
+];
+
+/// The states (indices of [`crate::sysmat::je`]) that are angles or
+/// angular rates.
+pub const ANGLE_STATES: [usize; 6] = [
+    crate::sysmat::je::Q,
+    crate::sysmat::je::TH,
+    crate::sysmat::je::P,
+    crate::sysmat::je::R,
+    crate::sysmat::je::PH,
+    crate::sysmat::je::PS,
+];
+
+/// The unit of a response CSV's angle and angular-rate columns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum AngleUnit {
+    /// Radians and radians per second ([`CSV_HEADER`]).
+    Radians,
+    /// Degrees and degrees per second ([`CSV_HEADER_DEG`]).
+    Degrees,
+}
+
+/// [`response_csv`] with the angle and angular-rate columns in degrees:
+/// each such value times `180 / pi` (`f64::to_degrees`), under
+/// [`CSV_HEADER_DEG`].
+///
+/// # Panics
+/// When `times` and `states` differ in length.
+#[must_use]
+pub fn response_csv_degrees(times: &[f64], states: &[[f64; NSYS]]) -> String {
+    let deg: Vec<[f64; NSYS]> = states
+        .iter()
+        .map(|x| {
+            let mut y = *x;
+            for &i in &ANGLE_STATES {
+                y[i] = y[i].to_degrees();
+            }
+            y
+        })
+        .collect();
+    let text = response_csv(times, &deg);
+    let body = &text[text.find('\n').unwrap_or(text.len())..];
+    CSV_HEADER_DEG.join(",") + body
+}
+
+/// A read response CSV: its angle unit, times and states.
+pub type UnitHistory = (AngleUnit, Vec<f64>, Vec<[f64; NSYS]>);
+
+/// Reads a CSV that [`response_csv`] or [`response_csv_degrees`] wrote,
+/// with the unit its header names; the values are returned as written
+/// (degrees stay degrees).
+///
+/// # Errors
+/// As [`read_response_csv`]; a header that is neither form is
+/// [`CsvError::Header`].
+pub fn read_response_csv_any(text: &str) -> Result<UnitHistory, CsvError> {
+    let header = text.lines().next().unwrap_or("").trim_end_matches('\r');
+    if header == CSV_HEADER_DEG.join(",") {
+        let start = text.find('\n').map_or(text.len(), |k| k + 1);
+        let swapped = CSV_HEADER.join(",") + "\n" + &text[start..];
+        let (t, x) = read_response_csv(&swapped)?;
+        return Ok((AngleUnit::Degrees, t, x));
+    }
+    let (t, x) = read_response_csv(text)?;
+    Ok((AngleUnit::Radians, t, x))
+}
+
 /// Why a response CSV could not be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CsvError {

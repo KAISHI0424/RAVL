@@ -92,10 +92,11 @@ pub use locus::{
 };
 pub use names::{ModeInfo, ModeName, ModeShape, mode_info, mode_infos, mode_shape, shape_scale};
 pub use response::{
-    BodePoint, CSV_HEADER, CsvError, InputError, StepMetrics, bode, discretize, doublet_response,
-    expm, frequency_response, gust_inputs, gust_response, initial_response, input_response,
-    log_frequencies, read_response_csv, response_csv, sampled_response, step_metrics,
-    step_response,
+    ANGLE_STATES, AngleUnit, BodePoint, CSV_HEADER, CSV_HEADER_DEG, CsvError, InputError,
+    StepMetrics, UnitHistory, bode, discretize, doublet_response, expm, frequency_response,
+    gust_inputs, gust_response, initial_response, input_response, log_frequencies,
+    read_response_csv, read_response_csv_any, response_csv, response_csv_degrees, sampled_response,
+    step_metrics, step_response,
 };
 pub use runchk::{ill_posed_message, run_check};
 pub use sysmat::{Missing, NSYS, StateSpace, SysInputs, appmat, refusal_text, sysmat};

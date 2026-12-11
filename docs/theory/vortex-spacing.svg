@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="452" viewBox="0 0 720 452" font-family="sans-serif" font-size="12">
+<rect width="720" height="452" fill="white"/>
+<text x="475.00" y="18" text-anchor="middle">0 = first section or leading edge, 1 = last section or trailing edge</text>
+<text x="236.00" y="62.00" text-anchor="end">SPACER 0.0: equal</text>
+<line x1="250.00" y1="58.00" x2="700.00" y2="58.00" stroke="#999"/>
+<line data-row="0" data-kind="node" data-x="0e0" x1="250.000" y1="48.00" x2="250.000" y2="68.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="0" data-kind="node" data-x="1.6666666666666666e-1" x1="325.000" y1="48.00" x2="325.000" y2="68.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="0" data-kind="node" data-x="3.333333333333333e-1" x1="400.000" y1="48.00" x2="400.000" y2="68.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="0" data-kind="node" data-x="5e-1" x1="475.000" y1="48.00" x2="475.000" y2="68.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="0" data-kind="node" data-x="6.666666666666666e-1" x1="550.000" y1="48.00" x2="550.000" y2="68.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="0" data-kind="node" data-x="8.333333333333334e-1" x1="625.000" y1="48.00" x2="625.000" y2="68.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="0" data-kind="node" data-x="1e0" x1="700.000" y1="48.00" x2="700.000" y2="68.00" stroke="#2a6fb0" stroke-width="2"/>
+<circle data-row="0" data-kind="control" data-x="8.333333333333333e-2" cx="287.500" cy="74.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="0" data-kind="control" data-x="2.5e-1" cx="362.500" cy="74.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="0" data-kind="control" data-x="4.166666666666667e-1" cx="437.500" cy="74.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="0" data-kind="control" data-x="5.833333333333334e-1" cx="512.500" cy="74.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="0" data-kind="control" data-x="7.5e-1" cx="587.500" cy="74.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="0" data-kind="control" data-x="9.166666666666666e-1" cx="662.500" cy="74.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<text x="236.00" y="118.00" text-anchor="end">SPACER 1.0: cosine</text>
+<line x1="250.00" y1="114.00" x2="700.00" y2="114.00" stroke="#999"/>
+<line data-row="1" data-kind="node" data-x="0e0" x1="250.000" y1="104.00" x2="250.000" y2="124.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="1" data-kind="node" data-x="6.69872981040393e-2" x1="280.144" y1="104.00" x2="280.144" y2="124.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="1" data-kind="node" data-x="2.4999999998703948e-1" x1="362.500" y1="104.00" x2="362.500" y2="124.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="1" data-kind="node" data-x="4.999999999775517e-1" x1="475.000" y1="104.00" x2="475.000" y2="124.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="1" data-kind="node" data-x="7.49999999974079e-1" x1="587.500" y1="104.00" x2="587.500" y2="124.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="1" data-kind="node" data-x="9.330127018735124e-1" x1="669.856" y1="104.00" x2="669.856" y2="124.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="1" data-kind="node" data-x="1e0" x1="700.000" y1="104.00" x2="700.000" y2="124.00" stroke="#2a6fb0" stroke-width="2"/>
+<circle data-row="1" data-kind="control" data-x="1.7037086854497507e-2" cx="257.667" cy="130.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="1" data-kind="control" data-x="1.4644660939878956e-1" cx="315.901" cy="130.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="1" data-kind="control" data-x="3.7059047743067014e-1" cx="416.766" cy="130.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="1" data-kind="control" data-x="6.294095225259632e-1" cx="533.234" cy="130.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="1" data-kind="control" data-x="8.535533905694637e-1" cx="634.099" cy="130.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="1" data-kind="control" data-x="9.829629131338824e-1" cx="692.333" cy="130.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<text x="236.00" y="174.00" text-anchor="end">SPACER 2.0: sine</text>
+<line x1="250.00" y1="170.00" x2="700.00" y2="170.00" stroke="#999"/>
+<line data-row="2" data-kind="node" data-x="0e0" x1="250.000" y1="160.00" x2="250.000" y2="180.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="2" data-kind="node" data-x="3.4074173708995015e-2" x1="265.333" y1="160.00" x2="265.333" y2="180.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="2" data-kind="node" data-x="1.339745962080786e-1" x1="310.289" y1="160.00" x2="310.289" y2="180.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="2" data-kind="node" data-x="2.928932187975791e-1" x1="381.802" y1="160.00" x2="381.802" y2="180.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="2" data-kind="node" data-x="4.9999999997407896e-1" x1="475.000" y1="160.00" x2="475.000" y2="180.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="2" data-kind="node" data-x="7.411809548613403e-1" x1="583.531" y1="160.00" x2="583.531" y2="180.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="2" data-kind="node" data-x="9.999999999551034e-1" x1="700.000" y1="160.00" x2="700.000" y2="180.00" stroke="#2a6fb0" stroke-width="2"/>
+<circle data-row="2" data-kind="control" data-x="8.55513862570123e-3" cx="253.850" cy="186.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="2" data-kind="control" data-x="7.612046748441792e-2" cx="284.254" cy="186.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="2" data-kind="control" data-x="2.0664665969737683e-1" cx="342.991" cy="186.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="2" data-kind="control" data-x="3.9123857097050174e-1" cx="426.057" cy="186.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="2" data-kind="control" data-x="6.173165676038009e-1" cx="527.792" cy="186.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="2" data-kind="control" data-x="8.694738077391453e-1" cx="641.263" cy="186.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<text x="236.00" y="230.00" text-anchor="end">SPACER -2.0: minus sine</text>
+<line x1="250.00" y1="226.00" x2="700.00" y2="226.00" stroke="#999"/>
+<line data-row="3" data-kind="node" data-x="0e0" x1="250.000" y1="216.00" x2="250.000" y2="236.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="3" data-kind="node" data-x="2.5881904509529297e-1" x1="366.469" y1="216.00" x2="366.469" y2="236.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="3" data-kind="node" data-x="4.999999999870395e-1" x1="475.000" y1="216.00" x2="475.000" y2="236.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="3" data-kind="node" data-x="7.071067811706742e-1" x1="568.198" y1="216.00" x2="568.198" y2="236.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="3" data-kind="node" data-x="8.660254037694731e-1" x1="639.711" y1="216.00" x2="639.711" y2="236.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="3" data-kind="node" data-x="9.659258262793848e-1" x1="684.667" y1="216.00" x2="684.667" y2="236.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="3" data-kind="node" data-x="1e0" x1="700.000" y1="216.00" x2="700.000" y2="236.00" stroke="#2a6fb0" stroke-width="2"/>
+<circle data-row="3" data-kind="control" data-x="1.305261922163422e-1" cx="308.737" cy="242.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="3" data-kind="control" data-x="3.8268343235472e-1" cx="422.208" cy="242.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="3" data-kind="control" data-x="6.087614289938794e-1" cx="523.943" cy="242.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="3" data-kind="control" data-x="7.933533402752919e-1" cx="607.009" cy="242.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="3" data-kind="control" data-x="9.238795324984008e-1" cx="665.746" cy="242.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="3" data-kind="control" data-x="9.914448613684386e-1" cx="696.150" cy="242.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<text x="236.00" y="286.00" text-anchor="end">SPACER 1.5: half cosine, half sine</text>
+<line x1="250.00" y1="282.00" x2="700.00" y2="282.00" stroke="#999"/>
+<line data-row="4" data-kind="node" data-x="0e0" x1="250.000" y1="272.00" x2="250.000" y2="292.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="4" data-kind="node" data-x="5.053073590651716e-2" x1="272.739" y1="272.00" x2="272.739" y2="292.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="4" data-kind="node" data-x="1.9198729809755904e-1" x1="336.394" y1="272.00" x2="336.394" y2="292.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="4" data-kind="node" data-x="3.964466093875654e-1" x1="428.401" y1="272.00" x2="428.401" y2="292.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="4" data-kind="node" data-x="6.24999999974079e-1" x1="531.250" y1="272.00" x2="531.250" y2="292.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="4" data-kind="node" data-x="8.370968283674263e-1" x1="626.694" y1="272.00" x2="626.694" y2="292.00" stroke="#2a6fb0" stroke-width="2"/>
+<line data-row="4" data-kind="node" data-x="9.999999999775517e-1" x1="700.000" y1="272.00" x2="700.000" y2="292.00" stroke="#2a6fb0" stroke-width="2"/>
+<circle data-row="4" data-kind="control" data-x="1.2796112740099369e-2" cx="255.758" cy="298.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="4" data-kind="control" data-x="1.1128353844160374e-1" cx="300.078" cy="298.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="4" data-kind="control" data-x="2.8861856856402346e-1" cx="379.878" cy="298.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="4" data-kind="control" data-x="5.103240467482324e-1" cx="479.646" cy="298.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="4" data-kind="control" data-x="7.354349790866324e-1" cx="580.946" cy="298.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<circle data-row="4" data-kind="control" data-x="9.262183604365138e-1" cx="666.798" cy="298.00" r="3.5" fill="none" stroke="#2a6fb0" stroke-width="1.5"/>
+<text x="236.00" y="342.00" text-anchor="end">CSPACER 0.0: equal</text>
+<line x1="250.00" y1="338.00" x2="700.00" y2="338.00" stroke="#999"/>
+<line data-row="5" data-kind="node" data-x="0e0" x1="250.000" y1="328.00" x2="250.000" y2="348.00" stroke="#c2571a" stroke-width="2"/>
+<line data-row="5" data-kind="node" data-x="1.25e-1" x1="306.250" y1="328.00" x2="306.250" y2="348.00" stroke="#c2571a" stroke-width="2"/>
+<line data-row="5" data-kind="node" data-x="2.5e-1" x1="362.500" y1="328.00" x2="362.500" y2="348.00" stroke="#c2571a" stroke-width="2"/>
+<line data-row="5" data-kind="node" data-x="3.75e-1" x1="418.750" y1="328.00" x2="418.750" y2="348.00" stroke="#c2571a" stroke-width="2"/>
+<line data-row="5" data-kind="node" data-x="5e-1" x1="475.000" y1="328.00" x2="475.000" y2="348.00" stroke="#c2571a" stroke-width="2"/>
+<line data-row="5" data-kind="node" data-x="6.25e-1" x1="531.250" y1="328.00" x2="531.250" y2="348.00" stroke="#c2571a" stroke-width="2"/>
+<line data-row="5" data-kind="node" data-x="7.5e-1" x1="587.500" y1="328.00" x2="587.500" y2="348.00" stroke="#c2571a" stroke-width="2"/>
+<line data-row="5" data-kind="node" data-x="8.75e-1" x1="643.750" y1="328.00" x2="643.750" y2="348.00" stroke="#c2571a" stroke-width="2"/>
+<line data-row="5" data-kind="node" data-x="1e0" x1="700.000" y1="328.00" x2="700.000" y2="348.00" stroke="#c2571a" stroke-width="2"/>
+<circle data-row="5" data-kind="vortex" data-x="3.125e-2" cx="264.062" cy="322.00" r="3.5" fill="#c2571a"/>
+<circle data-row="5" data-kind="vortex" data-x="1.5625e-1" cx="320.312" cy="322.00" r="3.5" fill="#c2571a"/>
+<circle data-row="5" data-kind="vortex" data-x="2.8125e-1" cx="376.562" cy="322.00" r="3.5" fill="#c2571a"/>
+<circle data-row="5" data-kind="vortex" data-x="4.0625e-1" cx="432.812" cy="322.00" r="3.5" fill="#c2571a"/>
+<circle data-row="5" data-kind="vortex" data-x="5.3125e-1" cx="489.062" cy="322.00" r="3.5" fill="#c2571a"/>
+<circle data-row="5" data-kind="vortex" data-x="6.5625e-1" cx="545.312" cy="322.00" r="3.5" fill="#c2571a"/>
+<circle data-row="5" data-kind="vortex" data-x="7.8125e-1" cx="601.562" cy="322.00" r="3.5" fill="#c2571a"/>
+<circle data-row="5" data-kind="vortex" data-x="9.0625e-1" cx="657.812" cy="322.00" r="3.5" fill="#c2571a"/>
+<circle data-row="5" data-kind="control" data-x="9.375e-2" cx="292.188" cy="354.00" r="3.5" fill="none" stroke="#c2571a" stroke-width="1.5"/>
+<circle data-row="5" data-kind="control" data-x="2.1875e-1" cx="348.438" cy="354.00" r="3.5" fill="none" stroke="#c2571a" stroke-width="1.5"/>
+<circle data-row="5" data-kind="control" data-x="3.4375e-1" cx="404.688" cy="354.00" r="3.5" fill="none" stroke="#c2571a" stroke-width="1.5"/>
+<circle data-row="5" data-kind="control" data-x="4.6875e-1" cx="460.938" cy="354.00" r="3.5" fill="none" stroke="#c2571a" stroke-width="1.5"/>
+<circle data-row="5" data-kind="control" data-x="5.9375e-1" cx="517.188" cy="354.00" r="3.5" fill="none" stroke="#c2571a" stroke-width="1.5"/>
+<circle data-row="5" data-kind="control" data-x="7.1875e-1" cx="573.438" cy="354.00" r="3.5" fill="none" stroke="#c2571a" stroke-width="1.5"/>
+<circle data-row="5" data-kind="control" data-x="8.4375e-1" cx="629.688" cy="354.00" r="3.5" fill="none" stroke="#c2571a" stroke-width="1.5"/>
+<circle data-row="5" data-kind="control" data-x="9.6875e-1" cx="685.938" cy="354.00" r="3.5" fill="none" stroke="#c2571a" stroke-width="1.5"/>
+<text x="236.00" y="398.00" text-anchor="end">CSPACER 1.0: cosine</text>
+<line x1="250.00" y1="394.00" x2="700.00" y2="394.00" stroke="#999"/>
+<line data-row="6" data-kind="node" data-x="0e0" x1="250.000" y1="384.00" x2="250.000" y2="404.00" stroke="#c2571a" stroke-width="2"/>
+<line data-row="6" data-kind="node" data-x="5.241835432246883e-2" x1="273.588" y1="384.00" x2="273.588" y2="404.00" stroke="#c2571a" stroke-width="2"/>
+<line data-row="6" data-kind="node" data-x="1.631521781767214e-1" x1="323.418" y1="384.00" x2="323.418" y2="404.00" stroke="#c2571a" stroke-width="2"/>
+<line data-row="6" data-kind="node" data-x="3.193791669064235e-1" x1="393.721" y1="384.00" x2="393.721" y2="404.00" stroke="#c2571a" stroke-width="2"/>
+<line data-row="6" data-kind="node" data-x="4.9999999999999994e-1" x1="475.000" y1="384.00" x2="475.000" y2="404.00" stroke="#c2571a" stroke-width="2"/>
+<line data-row="6" data-kind="node" data-x="6.806208330935765e-1" x1="556.279" y1="384.00" x2="556.279" y2="404.00" stroke="#c2571a" stroke-width="2"/>
+<line data-row="6" data-kind="node" data-x="8.368478218232787e-1" x1="626.582" y1="384.00" x2="626.582" y2="404.00" stroke="#c2571a" stroke-width="2"/>
+<line data-row="6" data-kind="node" data-x="9.475816456775311e-1" x1="676.412" y1="384.00" x2="676.412" y2="404.00" stroke="#c2571a" stroke-width="2"/>
+<line data-row="6" data-kind="node" data-x="1e0" x1="700.000" y1="384.00" x2="700.000" y2="404.00" stroke="#c2571a" stroke-width="2"/>
+<circle data-row="6" data-kind="vortex" data-x="8.513450158049107e-3" cx="253.831" cy="378.00" r="3.5" fill="#c2571a"/>
+<circle data-row="6" data-kind="vortex" data-x="7.489143213519289e-2" cx="283.701" cy="378.00" r="3.5" fill="#c2571a"/>
+<circle data-row="6" data-kind="vortex" data-x="1.9868268181037174e-1" cx="339.407" cy="378.00" r="3.5" fill="#c2571a"/>
+<circle data-row="6" data-kind="vortex" data-x="3.6316850496395847e-1" cx="413.426" cy="378.00" r="3.5" fill="#c2571a"/>
+<circle data-row="6" data-kind="vortex" data-x="5.461341797316509e-1" cx="495.760" cy="378.00" r="3.5" fill="#c2571a"/>
+<circle data-row="6" data-kind="vortex" data-x="7.228691778882691e-1" cx="575.291" cy="378.00" r="3.5" fill="#c2571a"/>
+<circle data-row="6" data-kind="vortex" data-x="8.695044586103297e-1" cx="641.277" cy="378.00" r="3.5" fill="#c2571a"/>
+<circle data-row="6" data-kind="vortex" data-x="9.662361147021779e-1" cx="684.806" cy="378.00" r="3.5" fill="#c2571a"/>
+<circle data-row="6" data-kind="control" data-x="3.3763885297822094e-2" cx="265.194" cy="410.00" r="3.5" fill="none" stroke="#c2571a" stroke-width="1.5"/>
+<circle data-row="6" data-kind="control" data-x="1.3049554138967046e-1" cx="308.723" cy="410.00" r="3.5" fill="none" stroke="#c2571a" stroke-width="1.5"/>
+<circle data-row="6" data-kind="control" data-x="2.7713082211173085e-1" cx="374.709" cy="410.00" r="3.5" fill="none" stroke="#c2571a" stroke-width="1.5"/>
+<circle data-row="6" data-kind="control" data-x="4.538658202683489e-1" cx="454.240" cy="410.00" r="3.5" fill="none" stroke="#c2571a" stroke-width="1.5"/>
+<circle data-row="6" data-kind="control" data-x="6.368314950360413e-1" cx="536.574" cy="410.00" r="3.5" fill="none" stroke="#c2571a" stroke-width="1.5"/>
+<circle data-row="6" data-kind="control" data-x="8.013173181896281e-1" cx="610.593" cy="410.00" r="3.5" fill="none" stroke="#c2571a" stroke-width="1.5"/>
+<circle data-row="6" data-kind="control" data-x="9.251085678648071e-1" cx="666.299" cy="410.00" r="3.5" fill="none" stroke="#c2571a" stroke-width="1.5"/>
+<circle data-row="6" data-kind="control" data-x="9.91486549841951e-1" cx="696.169" cy="410.00" r="3.5" fill="none" stroke="#c2571a" stroke-width="1.5"/>
+<circle cx="250.00" cy="436.00" r="3.5" fill="#c2571a"/><text x="260.00" y="440.00">bound vortex</text><circle cx="370.00" cy="436.00" r="3.5" fill="none" stroke="#c2571a" stroke-width="1.5"/><text x="380.00" y="440.00">control point</text>
+</svg>

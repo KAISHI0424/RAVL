@@ -5,7 +5,9 @@
 use ravl_io::fortran_fmt::fortran_g;
 use ravl_io::userio::{RecordsError, getflt, read_reals_from_records};
 
+use crate::eigen::{Complex, Mode};
 use crate::parmod::askc_split;
+use crate::sysmat::NSYS;
 
 /// The three time settings MODE's `T` command shows and changes.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -152,4 +154,80 @@ fn run<'i>(
             }
         }
     }
+}
+
+/// Why [`movie_frames`] gives no frame times.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum FrameError {
+    /// `DTMOVIE` is not a positive finite number.
+    Step(f64),
+    /// `TMOVIE` is negative or not finite.
+    Length(f64),
+    /// More than [`MAX_FRAMES`] frames.
+    TooMany(f64),
+}
+
+impl std::fmt::Display for FrameError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Step(v) => write!(f, "the frame step {v} is not a positive number"),
+            Self::Length(v) => write!(f, "the movie length {v} is negative or not a number"),
+            Self::TooMany(n) => write!(f, "{n} frames are more than {MAX_FRAMES}"),
+        }
+    }
+}
+
+impl std::error::Error for FrameError {}
+
+/// The most frames [`movie_frames`] gives.
+pub const MAX_FRAMES: usize = 1_000_000;
+
+/// The frame times of a mode movie, in seconds: 0, `DTMOVIE`,
+/// 2 `DTMOVIE`, ... up to `TMOVIE` (a frame within 1e-9 of a step past
+/// it counts, so 10 / 0.05 gives 201 frames despite rounding). Each time
+/// is `k * DTMOVIE`, not a running sum.
+///
+/// # Errors
+/// [`FrameError`] for a step that is not positive, a negative length, or
+/// more than [`MAX_FRAMES`] frames.
+pub fn movie_frames(s: &TimeSettings) -> Result<Vec<f64>, FrameError> {
+    let (dt, tmax) = (s.dt_frame, s.movie_time);
+    if !(dt.is_finite() && dt > 0.0) {
+        return Err(FrameError::Step(dt));
+    }
+    if !(tmax.is_finite() && tmax >= 0.0) {
+        return Err(FrameError::Length(tmax));
+    }
+    let n = (tmax / dt + 1e-9).floor();
+    if n >= MAX_FRAMES as f64 {
+        return Err(FrameError::TooMany(n + 1.0));
+    }
+    // n is below MAX_FRAMES and not negative.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let n = n as usize;
+    #[allow(clippy::cast_precision_loss)]
+    Ok((0..=n).map(|k| k as f64 * dt).collect())
+}
+
+/// The motion of one mode (the numeric part of MODE's `X` animation):
+/// `Re(a v exp(lambda t))` at each time, for the mode's eigenvalue
+/// `lambda`, its eigenvector `v` and a complex amplitude `a` (its phase
+/// picks where in the cycle the motion starts). At `t = 0` it is
+/// `mode_initial_state(mode, a)`.
+#[must_use]
+pub fn mode_history(mode: &Mode, a: Complex, times: &[f64]) -> Vec<[f64; NSYS]> {
+    let l = mode.value;
+    times
+        .iter()
+        .map(|&t| {
+            let g = (l.re * t).exp();
+            let (s, c) = (l.im * t).sin_cos();
+            // a exp(lambda t)
+            let w = Complex {
+                re: g * (a.re * c - a.im * s),
+                im: g * (a.re * s + a.im * c),
+            };
+            std::array::from_fn(|i| w.re * mode.vector[i].re - w.im * mode.vector[i].im)
+        })
+        .collect()
 }

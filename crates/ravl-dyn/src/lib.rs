@@ -102,7 +102,9 @@ pub use modemenu::{
     OPTION_NOT_RECOGNIZED, Overlay, arguments_first_integer, default_eig_name, mode_entry_line,
     mode_menu, mode_session, overlay_command, select_run_case,
 };
-pub use modetime::{TimeMenu, TimeSettings, time_menu, time_settings_listing};
+pub use modetime::{
+    TimeMenu, TimeSettings, mode_history, movie_frames, time_menu, time_settings_listing,
+};
 pub use names::{
     ModeInfo, ModeName, ModeShape, mode_info, mode_infos, mode_shape, roll_sideslip_ratio,
     shape_scale,

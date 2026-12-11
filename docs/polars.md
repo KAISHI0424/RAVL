@@ -120,8 +120,14 @@ Polars add a table lookup per strip and state on top of the exact solve.
 The cost budget (`cargo run --release -p ravl-aero --example budget`,
 limits in `tools/bench/budget.txt`) times a 25-alpha sweep with one table
 on every section against the same sweep without polars. Measured on
-2026-12-11 (4 cores): b737 564 ms with polars, 413 ms without (1.37x);
-plane 1.7 ms and 1.5 ms (1.19x). The budget allows 3x.
+2026-12-11 (4 cores): b737 388 ms with polars, 397 ms without (0.98x,
+within the noise; 1.37x before the strips' weights were built once per
+sweep); plane 1.7 ms and 1.5 ms (1.14x). The budget allows 3x.
+
+For many states of one configuration, build a `PolarSetup` once
+(`PolarSetup::new`: the polars and every strip's weights) and solve each
+state with `solve_with_polar_setup`; `solve_batch_with_polars` does this
+for you. Each strip's lookup is shared by its drag and its moment.
 
 ## Example
 

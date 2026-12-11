@@ -11,7 +11,8 @@
 #                   T1005, built in parallel since T1004) over 246 fresh
 #                   solves                                         0.0135, 0.027
 #   polar_sweep     a 25-alpha sweep with section polars on every section
-#                   over the same sweep without (T1088)            1.37, 1.19
+#                   over the same sweep without (T1088; 1.37 on b737 before
+#                   T1089 built the strips' weights once)          0.98, 1.14
 # Limits leave about 3x room (plane's setup is ~1 ms, so it is noisy).
 b737.fast_vs_exact = 0.25
 b737.setup_with_fast = 2.0

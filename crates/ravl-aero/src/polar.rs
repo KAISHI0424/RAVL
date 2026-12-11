@@ -718,9 +718,83 @@ pub fn solve_with_span_polars(
             reynolds: reynolds.len(),
         });
     }
-    let weights = strip_weights(file).map_err(PolarSolveError::Spacing)?;
-    let drag = polar_drag(polars, &weights, reynolds, point.mach);
-    let moment = polar_moment(polars, &weights, reynolds, point.mach);
+    let setup = PolarSetup::new(polars, file).map_err(PolarSolveError::Spacing)?;
+    solve_with_polar_setup(prepared, file, mesh, point, deldes, Some(&setup), reynolds)
+}
+
+/// Section polars ready for many solves of one configuration: the polars
+/// and every strip's [`StripWeight`], built once ([`strip_weights`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PolarSetup<'a> {
+    /// The polars.
+    pub polars: &'a SpanPolars,
+    /// Every strip's weights, in the mesh's strip order.
+    pub weights: Vec<StripWeight>,
+}
+
+impl<'a> PolarSetup<'a> {
+    /// The setup of `polars` on the configuration `file`.
+    ///
+    /// # Errors
+    /// AVL's stop on the spanwise spacing ([`strip_weights`]).
+    pub fn new(
+        polars: &'a SpanPolars,
+        file: &ravl_io::avl::AvlFile,
+    ) -> Result<Self, ravl_geom::span::SpanSpacingStop> {
+        Ok(Self {
+            polars,
+            weights: strip_weights(file)?,
+        })
+    }
+}
+
+/// [`solve_with_span_polars`] with the strips' weights built beforehand
+/// ([`PolarSetup`]), for many states of one configuration; each strip's
+/// lookup is done once per solve and shared by its drag and its moment.
+/// Equal to [`solve_with_span_polars`] bit for bit.
+///
+/// # Errors
+/// As [`solve_with_span_polars`] (a [`PolarSolveError::StripCount`] also
+/// when the setup's weights do not cover the mesh's strips).
+pub fn solve_with_polar_setup(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    point: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+    setup: Option<&PolarSetup<'_>>,
+    reynolds: &[f64],
+) -> Result<crate::exec::Solution, PolarSolveError> {
+    let Some(setup) = setup else {
+        return prepared
+            .solve(file, mesh, point, deldes)
+            .map_err(PolarSolveError::Solve);
+    };
+    let n = mesh.strips.len();
+    if reynolds.len() != n || setup.weights.len() != n {
+        return Err(PolarSolveError::StripCount {
+            strips: n,
+            reynolds: reynolds.len(),
+        });
+    }
+    let mach = point.mach;
+    // The last lookup: (strip, cl bits, result). The moment and the drag
+    // of a strip ask at the same cl, one after the other.
+    let last: std::cell::Cell<Option<(usize, u64, Option<SectionPolar>)>> =
+        std::cell::Cell::new(None);
+    let at = |j: usize, cl: f64| {
+        if let Some((k, bits, p)) = last.get()
+            && k == j
+            && bits == cl.to_bits()
+        {
+            return p;
+        }
+        let p = strip_lookup(setup.polars, &setup.weights[j], cl, reynolds[j], mach);
+        last.set(Some((j, cl.to_bits(), p)));
+        p
+    };
+    let drag = |j: usize, cl: f64| at(j, cl).map(|p| (p.cd, p.dcd_dcl));
+    let moment = |j: usize, cl: f64| at(j, cl).map(|p| (p.cm, p.dcm_dcl));
     prepared
         .solve_with_polar_moments(file, mesh, point, deldes, &drag, &moment)
         .map_err(PolarSolveError::Solve)
@@ -974,9 +1048,20 @@ pub fn solve_batch_with_polars(
     reynolds: &[f64],
 ) -> Vec<Result<crate::exec::Solution, PolarSolveError>> {
     use rayon::prelude::*;
+    let setup = match polars.map(|p| PolarSetup::new(p, file)).transpose() {
+        Ok(s) => s,
+        Err(e) => return vec![Err(PolarSolveError::Spacing(e)); points.len()],
+    };
+    if polars.is_some() && reynolds.len() != mesh.strips.len() {
+        let e = PolarSolveError::StripCount {
+            strips: mesh.strips.len(),
+            reynolds: reynolds.len(),
+        };
+        return vec![Err(e); points.len()];
+    }
     points
         .par_iter()
-        .map(|p| solve_with_span_polars(prepared, file, mesh, p, deldes, polars, reynolds))
+        .map(|p| solve_with_polar_setup(prepared, file, mesh, p, deldes, setup.as_ref(), reynolds))
         .collect()
 }
 

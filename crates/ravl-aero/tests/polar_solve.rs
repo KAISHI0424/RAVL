@@ -114,3 +114,42 @@ fn wrong_reynolds_count_is_refused() {
         "1 Reynolds numbers for 16 strips: give one per strip"
     );
 }
+
+/// T1089: a `PolarSetup` built once gives every state exactly what
+/// `solve_with_span_polars` gives it; a setup of another configuration
+/// (another strip count) is refused.
+#[test]
+fn polar_setup_equals_the_one_call() {
+    use ravl_aero::polar::{PolarSetup, solve_with_polar_setup};
+    let d = folder("setup");
+    std::fs::write(
+        d.join("wing.polars"),
+        "Wing, 1, root.csv\nWing, 2, root.csv\nWing, 3, tip.csv\n",
+    )
+    .unwrap();
+    let case = load(&d.join("wing.avl")).unwrap();
+    let polars = case_polars(&case).unwrap().unwrap();
+    let mesh = Mesh::from_avl(&case.avl, &d, false).unwrap();
+    let xyz = [0.25, 0.0, 0.0];
+    let p = Prepared::new(&case.avl, &mesh, 0.0, xyz, xyz).unwrap();
+    let re = strip_reynolds(&mesh, 30.0, 1.0, &isa(1000.0).unwrap());
+    let setup = PolarSetup::new(&polars, &case.avl).unwrap();
+    assert_eq!(setup.weights, strip_weights(&case.avl).unwrap());
+    for alpha in [-0.1, 0.0, 0.05, 0.12, 0.3] {
+        let want =
+            solve_with_span_polars(&p, &case.avl, &mesh, &at(alpha), &[], Some(&polars), &re);
+        let got = solve_with_polar_setup(&p, &case.avl, &mesh, &at(alpha), &[], Some(&setup), &re);
+        assert_eq!(got, want, "alpha {alpha}");
+    }
+    let none = solve_with_polar_setup(&p, &case.avl, &mesh, &at(0.1), &[], None, &[]).unwrap();
+    assert_eq!(none, p.solve(&case.avl, &mesh, &at(0.1), &[]).unwrap());
+    let mut short = setup.clone();
+    short.weights.pop();
+    assert_eq!(
+        solve_with_polar_setup(&p, &case.avl, &mesh, &at(0.1), &[], Some(&short), &re),
+        Err(PolarSolveError::StripCount {
+            strips: 16,
+            reynolds: 16
+        })
+    );
+}

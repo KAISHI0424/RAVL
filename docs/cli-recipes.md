@@ -185,6 +185,48 @@ can differ in their last digits; the menus' own text matches:
 $ ravl replay plane.avl plane-xfail.keys --dir session
 ```
 
+## RAVL's own switches: alpha-dot and rate terms
+
+RAVL adds two switches to OPER's `O` menu, both off by default so the
+menus print AVL's text: `AD` makes `ST` end with the alpha-dot
+derivatives from the lagged wake (CL, CY, CD, Cl', Cm, Cn' per
+alpha-dot Cref/2V), and `RT` makes MODE's `N` and `C` build the system
+with the alpha-dot and beta-dot terms (one RAVL line before the listing
+says so). The `O` menu lists a switch only while it is on. These
+keystrokes (`tests/data/polars/plane-switches.keys`) turn both on, solve,
+print `ST` and the eigenmodes:
+
+```text
+oper
+o
+ad
+rt
+
+x
+st
+
+
+mode
+n
+
+quit
+```
+
+```console
+$ ravl replay plane.avl plane-switches.keys
+```
+
+The same numbers from the command line: `ravl derivs --alpha-dot`
+appends the block to each ST listing, and `ravl modes --rate-terms`
+lists the eigenvalues of the system with the rate terms (with
+`--approximate`, MODE's `C`; the JSON says `"rate_terms": true`):
+
+```console
+$ ravl derivs plane.avl --alpha-dot
+$ ravl modes plane.avl --rate-terms
+$ ravl modes plane.avl --rate-terms --approximate --table
+```
+
 ## Grids of states
 
 `ravl grid` solves every combination of the `--vary` values about a run
@@ -239,4 +281,13 @@ WING, 2, tip.csv
 
 ```console
 $ ravl solve testcdcl-section.avl --run section.run --polars section.polars --strips --output section-polars.txt
+```
+
+At alpha 13 the inner strips' lift coefficients pass the tables' last
+rows; the listing uses each table's edge row there and stderr names the
+strips (`ravl solve: warning: run case 1 of testcdcl-section.avl: section
+polars read past their tables' edges (lift coefficient on strips 1-7)`):
+
+```console
+$ ravl solve testcdcl-section.avl --run section.run --polars section.polars --alpha 13
 ```

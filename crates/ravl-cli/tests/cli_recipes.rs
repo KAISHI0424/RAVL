@@ -62,7 +62,7 @@ fn run(dir: &Path, line: &str) -> std::process::Output {
 fn every_recipe_runs() {
     let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
     let list = recipes(&page);
-    assert_eq!(list.len(), 39);
+    assert_eq!(list.len(), 44);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -71,16 +71,24 @@ fn every_recipe_runs() {
     )
     .unwrap();
     // T1103: the polar recipe's run case, side file and polars.
-    for f in ["section.run", "section.polars", "root.csv", "tip.csv"] {
+    for f in [
+        "section.run",
+        "section.polars",
+        "root.csv",
+        "tip.csv",
+        "plane-switches.keys",
+    ] {
         std::fs::copy(
             workspace_root().join("tests/data/polars").join(f),
             dir.join(f),
         )
         .unwrap();
     }
-    // The side file shown on the page is the one used.
-    let side = std::fs::read_to_string(dir.join("section.polars")).unwrap();
-    assert!(page.contains(&format!("```text\n{side}```\n")), "{side}");
+    // The side file and keystrokes shown on the page are the ones used.
+    for f in ["section.polars", "plane-switches.keys"] {
+        let shown = std::fs::read_to_string(dir.join(f)).unwrap();
+        assert!(page.contains(&format!("```text\n{shown}```\n")), "{f}");
+    }
     let mut shown = 0;
     for (line, want) in &list {
         let out = run(&dir, line);

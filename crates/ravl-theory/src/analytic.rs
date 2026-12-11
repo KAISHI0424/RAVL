@@ -959,6 +959,63 @@ fn lifting_line_coefficients(
     solve_dense(a)
 }
 
+/// Lift and quarter-chord moment slopes `(cl_α, cm_α)` per radian of a
+/// two-dimensional flat plate of chord 1 parallel to the ground at height
+/// `h_over_c`, in linear theory: `n` equal panels, each with a lumped
+/// vortex at its quarter point and a flow-tangency point at its three
+/// quarter point (exact `2π` and `0` in free air for any `n`), and the
+/// ground as image vortices of opposite sign at depth `2h` below. The
+/// load is `cl = 2 ΣΓ/(V c)` and `cm_c/4 = −2 ΣΓ (x − c/4)/(V c²)`.
+/// The third value is the second-order lift `cl_αα` (`cl ≈ cl_α α +
+/// cl_αα α²`): Kutta-Joukowski with the local speed `V + u`, where the
+/// images slow the flow at each bound vortex, `cl_αα = 2 Σ Γ_i u_i`
+/// (per unit α and V); it tends to `−cl_α²/(8π h/c)` far from the ground
+/// (one image vortex at depth 2h).
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., sections
+/// 5.4 (lumped vortex element) and 11.1 (discrete vortex method), with the
+/// ground image of section 5.6 (the plate in ground effect).
+pub fn ground_flat_plate_2d(h_over_c: f64, n: usize) -> (f64, f64, f64) {
+    let dx = 1.0 / n as f64;
+    let xv: Vec<f64> = (0..n).map(|j| (j as f64 + 0.25) * dx).collect();
+    let mut a = vec![vec![0.0; n + 1]; n];
+    for (i, row) in a.iter_mut().enumerate() {
+        let xc = (i as f64 + 0.75) * dx;
+        for (cell, &x) in row.iter_mut().zip(&xv) {
+            let d = xc - x;
+            // Bound vortex and its image (2h below, opposite sign).
+            *cell = (-1.0 / d + d / (d * d + 4.0 * h_over_c * h_over_c)) / (2.0 * PI);
+        }
+        // Tangency w + V α = 0 per unit α and V.
+        row[n] = -1.0;
+    }
+    let gamma = solve_dense(a);
+    let cl: f64 = 2.0 * gamma.iter().sum::<f64>();
+    let cm: f64 = -2.0
+        * gamma
+            .iter()
+            .zip(&xv)
+            .map(|(g, x)| g * (x - 0.25))
+            .sum::<f64>();
+    // Image (counter-rotating, 2h below) streamwise velocity at each bound
+    // vortex: u = −Γ_j 2h / (2π (d² + 4h²)).
+    let h2 = 2.0 * h_over_c;
+    let claa: f64 = 2.0
+        * gamma
+            .iter()
+            .zip(&xv)
+            .map(|(gi, xi)| {
+                let u: f64 = gamma
+                    .iter()
+                    .zip(&xv)
+                    .map(|(gj, xj)| -gj * h2 / (2.0 * PI * ((xi - xj).powi(2) + h2 * h2)))
+                    .sum();
+                gi * u
+            })
+            .sum::<f64>();
+    (cl, cm, claa)
+}
+
 /// Gaussian elimination with partial pivoting of an augmented matrix.
 fn solve_dense(mut a: Vec<Vec<f64>>) -> Vec<f64> {
     let n = a.len();
@@ -1562,5 +1619,35 @@ mod tests {
             let (cl, _, cdi) = ground_lifting_line_loads(ellipse, ar, 0.1, |_| 1.0, 400);
             assert!(cl * cl / (PI * ar * cdi) > 1.3, "{ar}: ground");
         }
+    }
+
+    #[test]
+    fn ground_flat_plate_2d_limits() {
+        // Free air: the lumped-vortex plate is exact for any n.
+        for n in [1, 7, 50] {
+            let (cl, cm, _) = ground_flat_plate_2d(1e9, n);
+            assert!((cl / (2.0 * PI) - 1.0).abs() < 1e-12, "{n}: {cl}");
+            assert!(cm.abs() < 1e-12, "{n}: {cm}");
+        }
+        // Converged in n, lift rising and the load moving aft near the ground.
+        let mut last = 2.0 * PI;
+        for h in [2.0, 1.0, 0.5, 0.25, 0.1] {
+            let (cl, cm, claa) = ground_flat_plate_2d(h, 400);
+            let (cl2, cm2, claa2) = ground_flat_plate_2d(h, 200);
+            assert!(
+                (cl2 / cl - 1.0).abs() < 1e-4 && (cm2 / cm - 1.0).abs() < 1e-3,
+                "{h}"
+            );
+            assert!(
+                (claa2 / claa - 1.0).abs() < 1e-3 && claa < 0.0,
+                "{h}: {claa}"
+            );
+            assert!(cl > last && cm < 0.0, "{h}: {cl} {cm}");
+            last = cl;
+        }
+        // Far away the second-order lift is one image vortex's.
+        let (cl, _, claa) = ground_flat_plate_2d(50.0, 100);
+        let point = -cl * cl / (8.0 * PI * 50.0);
+        assert!((claa / point - 1.0).abs() < 1e-3, "{claa} vs {point}");
     }
 }

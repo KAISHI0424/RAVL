@@ -249,6 +249,8 @@ pub struct SecondState {
     /// `CHINGE(l)` and `CHINGE_U(l, 1..6)`, every control (T822; empty
     /// without controls).
     pub hinge: Vec<(f64, [f64; 6])>,
+    /// TPFORC's `CLFF`, `CYFF`, `CDFF`, `SPANEF` (T823).
+    pub far_field: Option<FarFieldRow>,
 }
 
 /// TPFORC's wake trace of one strip (T327): its last vortex's bound-leg
@@ -460,22 +462,22 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 59] = [
+const KEYS: [&str; 60] = [
     "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
     "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG", "GDSTATE", "GDD", "GDG",
     "FSTRIP", "FSPAN", "FSURF", "FSURFL", "DCP", "DCPD", "DCPG", "FSTRU", "FSTRD", "FSTRG",
     "FSURU", "FSURD", "FSURG", "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT",
     "TPV", "TPVU", "TPFF", "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG", "DCPN",
-    "S2STATE", "S2STRIP", "S2TOT", "S2TOTU", "S2DCP", "S2HINGE",
+    "S2STATE", "S2STRIP", "S2TOT", "S2TOTU", "S2DCP", "S2HINGE", "S2TPFF",
 ];
 
 /// The body and total rows after the sensitivity rows (T324), then the
 /// Trefftz-plane rows (T327), then the hinge moments (T099), the
 /// near-field loading (T356) and the second state (T353).
-const TAIL_KEYS: [&str; 24] = [
+const TAIL_KEYS: [&str; 25] = [
     "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT", "TPV", "TPVU", "TPFF",
     "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG", "DCPN", "S2STATE", "S2STRIP", "S2TOT",
-    "S2TOTU", "S2DCP", "S2HINGE",
+    "S2TOTU", "S2DCP", "S2HINGE", "S2TPFF",
 ];
 
 /// The sensitivity rows after the DCP rows (T323).
@@ -1261,14 +1263,15 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     total_u: Vec::new(),
                     dcp: Vec::new(),
                     hinge: Vec::new(),
+                    far_field: None,
                 });
             }
-            "S2STRIP" | "S2TOT" | "S2TOTU" | "S2DCP" | "S2HINGE" => {
+            "S2STRIP" | "S2TOT" | "S2TOTU" | "S2DCP" | "S2HINGE" | "S2TPFF" => {
                 let (nstrip, ncontrol) = (d.strip_forces.len(), d.ncontrol);
                 let Some(s) = d.second.as_mut() else {
                     return Err(f.err("before the S2STATE row"));
                 };
-                let k = ["S2STRIP", "S2TOT", "S2TOTU", "S2DCP", "S2HINGE"]
+                let k = ["S2STRIP", "S2TOT", "S2TOTU", "S2DCP", "S2HINGE", "S2TPFF"]
                     .iter()
                     .position(|&x| x == key)
                     .unwrap();
@@ -1278,9 +1281,10 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     s.total_u.len(),
                     s.dcp.len(),
                     s.hinge.len(),
+                    usize::from(s.far_field.is_some()),
                 ];
-                let full = [nstrip, 1, 6, want_rows.len(), ncontrol];
-                let names = ["S2STRIP", "S2TOT", "S2TOTU", "S2DCP"];
+                let full = [nstrip, 1, 6, want_rows.len(), ncontrol, 1];
+                let names = ["S2STRIP", "S2TOT", "S2TOTU", "S2DCP", "S2HINGE"];
                 for p in 0..k {
                     if done[p] != full[p] {
                         return Err(DataError(format!(
@@ -1312,6 +1316,14 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                         f.index(done[4] + 1)?;
                         let v = f.real()?;
                         s.hinge.push((v, six(&mut f)?));
+                    }
+                    "S2TPFF" => {
+                        s.far_field = Some(FarFieldRow {
+                            cl: f.real()?,
+                            cy: f.real()?,
+                            cd: f.real()?,
+                            spanef: f.real()?,
+                        });
                     }
                     _ => {
                         f.index(done[k] + 1)?;
@@ -1591,11 +1603,12 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
             s.total_u.len(),
             s.dcp.len(),
             s.hinge.len(),
+            usize::from(s.far_field.is_some()),
         ];
-        let want = [d.strip_forces.len(), 1, 6, want_rows.len(), d.ncontrol];
+        let want = [d.strip_forces.len(), 1, 6, want_rows.len(), d.ncontrol, 1];
         if got != want {
             return Err(DataError(format!(
-                "S2STRIP, S2TOT, S2TOTU, S2DCP, S2HINGE rows: {got:?}, expected {want:?}"
+                "S2STRIP, S2TOT, S2TOTU, S2DCP, S2HINGE, S2TPFF rows: {got:?}, expected {want:?}"
             )));
         }
     }
@@ -2703,6 +2716,12 @@ mod tests {
         lines.iter().map(|l| format!("{l}\n")).collect()
     }
 
+    fn lines_end_with_tpff(text: &str) -> bool {
+        text.lines()
+            .last()
+            .is_some_and(|l| l.starts_with("S2TPFF "))
+    }
+
     #[test]
     fn second_state_rows() {
         // plane (no body): S2STATE after the HINGEG rows, then every
@@ -2711,6 +2730,8 @@ mod tests {
         let d = parse_solver(&plane).unwrap();
         let s = d.second.as_ref().unwrap();
         assert_eq!(s.hinge.len(), 3);
+        assert!(s.far_field.is_some());
+        assert!(lines_end_with_tpff(&plane));
         assert_eq!(d.ncontrol, 3);
         let dtr = std::f64::consts::PI / 180.0;
         assert_eq!(s.state.alpha, -3.0 * dtr);
@@ -2733,13 +2754,17 @@ mod tests {
             (
                 joined(&lines[..n - 1]),
                 format!(
-                    "S2STRIP, S2TOT, S2TOTU, S2DCP, S2HINGE rows: [{ns}, 1, 6, {rows}, 2], \
-                     expected [{ns}, 1, 6, {rows}, 3]"
+                    "S2STRIP, S2TOT, S2TOTU, S2DCP, S2HINGE, S2TPFF rows: \
+                     [{ns}, 1, 6, {rows}, 3, 0], expected [{ns}, 1, 6, {rows}, 3, 1]"
                 ),
             ),
             (
                 plane.clone() + lines[n - 1] + "\n",
-                format!("line {}: S2HINGE row: more than 3 rows", n + 1),
+                format!("line {}: S2TPFF row: more than 1 rows", n + 1),
+            ),
+            (
+                joined(&[&lines[..n - 2], &lines[n - 1..]].concat()),
+                format!("line {}: S2TPFF row before every S2HINGE row", n - 1),
             ),
             (
                 joined(&[&lines[..hinge - 1], &lines[hinge..]].concat()),

@@ -23,6 +23,9 @@
 //!   sensitivities `CHINGE_U` (`S2HINGE` rows) to 1e-12 of the sample's
 //!   largest value of each.
 //!
+//! - T823: the Trefftz-plane `CLFF`, `CYFF`, `CDFF`, `SPANEF`
+//!   (`S2TPFF`) to 1e-12 of the row's largest value.
+//!
 //! The first state is checked by `aero_totals_port`, `sfforc_*_port` and
 //! the FT checks; this one moves alpha and beta to the other sign and
 //! turns every rate, so sign slips and swapped axes show.
@@ -116,6 +119,24 @@ fn compare(case: &str, block: &str, ours: &[[f64; 9]], avl: &[[f64; 9]]) -> usiz
 }
 
 /// RAVL's solve at the dump's second state.
+/// Every sample's dump and RAVL's solve at its second state, computed
+/// once for all tests (the solves are the slow part in a debug build).
+fn solved() -> &'static [(&'static str, SolverDump, Solution)] {
+    static CACHE: std::sync::OnceLock<Vec<(&'static str, SolverDump, Solution)>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| {
+        all_cases()
+            .into_iter()
+            .map(|case| {
+                let d = reference_solver(case).unwrap();
+                let (file, m) = load(case);
+                let sol = solve_second(case, &file, &m, &d);
+                (case, d, sol)
+            })
+            .collect()
+    })
+}
+
 fn solve_second(case: &str, file: &AvlFile, m: &Mesh, d: &SolverDump) -> Solution {
     let s = d
         .second
@@ -154,10 +175,8 @@ fn the_second_state_is_gdcalcs_second() {
 #[test]
 fn ravls_solve_matches_aero_at_the_second_state() {
     let mut counts = Vec::new();
-    for case in all_cases() {
-        let d = reference_solver(case).unwrap();
-        let (file, m) = load(case);
-        let sol = solve_second(case, &file, &m, &d);
+    for (case, d, sol) in solved() {
+        let case = *case;
         let s = d.second.as_ref().unwrap();
         for (got, want) in v(sol.flow.vinf).iter().zip(s.state.vinf) {
             assert!((got - want).abs() <= 1e-15, "{case}");
@@ -221,9 +240,8 @@ fn ravls_solve_matches_aero_at_the_second_state() {
     }
     // Every sample: 9 values per strip, 9 + 1 totals, 54 unit values,
     // one DCP per sampled vortex.
-    for (case, n) in &counts {
-        let d = reference_solver(case).unwrap();
-        let s = d.second.unwrap();
+    for ((case, n), (_, d, _)) in counts.iter().zip(solved()) {
+        let s = d.second.as_ref().unwrap();
         assert_eq!(*n, 9 * s.strips.len() + 10 + 54 + s.dcp.len(), "{case}");
     }
     assert_eq!(counts.iter().map(|c| c.1).sum::<usize>(), PINNED_TOTAL);
@@ -303,8 +321,7 @@ fn hinge_moments_at_the_second_state_are_avls() {
         if avl.is_empty() {
             continue;
         }
-        let (file, m) = load(case);
-        let sol = solve_second(case, &file, &m, &d);
+        let sol = &solved().iter().find(|x| x.0 == case).unwrap().2;
         assert_eq!(sol.hinges.len(), avl.len(), "{case}");
         // Column 0 is CHINGE, 1..=6 CHINGE_U.
         let row = |v: f64, u: &[f64; UNITS]| -> [f64; 7] {
@@ -330,4 +347,25 @@ fn hinge_moments_at_the_second_state_are_avls() {
     assert_eq!(n, PINNED_HINGE);
     // 77 controls on 30 samples.
     assert_eq!(with_controls.len(), 30);
+}
+
+#[test]
+fn trefftz_plane_at_the_second_state_is_avls() {
+    let mut n = 0;
+    for (case, d, sol) in solved() {
+        let want = d.second.as_ref().unwrap().far_field.unwrap();
+        let ff = sol.far_field.value;
+        let ours = [ff.cl, ff.cy, ff.cd, ff.spanef];
+        let avl = [want.cl, want.cy, want.cd, want.spanef];
+        let peak = avl.iter().fold(0.0f64, |a, x| a.max(x.abs()));
+        for (k, (x, y)) in ours.iter().zip(avl).enumerate() {
+            assert!(
+                (x - y).abs() <= TOL * peak,
+                "{case}: S2TPFF {}: {x:e} vs {y:e} (peak {peak:e})",
+                ["CLFF", "CYFF", "CDFF", "SPANEF"][k]
+            );
+            n += 1;
+        }
+    }
+    assert_eq!(n, 4 * 45);
 }

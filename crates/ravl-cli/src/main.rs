@@ -219,6 +219,7 @@ fn run(cli: Cli) -> ExitCode {
             level,
             mass,
             approximate,
+            rate_terms,
             quiet,
         } => {
             let swept = match (speed, mass) {
@@ -227,7 +228,7 @@ fn run(cli: Cli) -> ExitCode {
                 (None, Some(m)) => locus::Swept::Mass(m),
                 (None, None) => unreachable!("clap requires --speed or --mass"),
             };
-            locus::run(&file, case, swept, approximate, quiet)
+            locus::run(&file, case, swept, (approximate, rate_terms), quiet)
         }
         Command::Run {
             file,
@@ -320,6 +321,7 @@ fn run(cli: Cli) -> ExitCode {
             dt,
             degrees,
             approximate,
+            rate_terms,
             quiet,
         } => {
             let input = match (control, gust) {
@@ -342,7 +344,7 @@ fn run(cli: Cli) -> ExitCode {
                 case,
                 &input,
                 (time, dt),
-                (degrees, approximate),
+                (degrees, approximate, rate_terms),
                 quiet,
             )
         }

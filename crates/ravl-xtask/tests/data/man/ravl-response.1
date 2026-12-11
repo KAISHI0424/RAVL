@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-response \- Print the time history of a run case\*(Aqs linear dynamics (the state\-space system `ravl modes` uses, about the case trimmed as AVL\*(Aqs session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states
 .SH SYNOPSIS
-\fBravl response\fR [\fB\-\-case\fR] [\fB\-\-control\fR] [\fB\-\-gust\fR] [\fB\-\-doublet\fR] [\fB\-\-time\fR] [\fB\-\-dt\fR] [\fB\-\-degrees\fR] [\fB\-\-approximate\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-step\fR> <\fIFILE\fR> 
+\fBravl response\fR [\fB\-\-case\fR] [\fB\-\-control\fR] [\fB\-\-gust\fR] [\fB\-\-doublet\fR] [\fB\-\-time\fR] [\fB\-\-dt\fR] [\fB\-\-degrees\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-step\fR> <\fIFILE\fR> 
 .SH DESCRIPTION
 Print the time history of a run case\*(Aqs linear dynamics (the state\-space system `ravl modes` uses, about the case trimmed as AVL\*(Aqs session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states
 .SH OPTIONS
@@ -47,6 +47,9 @@ Write the angles (theta, phi, psi) and rates (p, q, r) in degrees and degrees pe
 .TP
 \fB\-\-approximate\fR
 Use the dynamics by Etkin\*(Aqs approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu\*(Aqs C command builds them
+.TP
+\fB\-\-rate\-terms\fR
+Add RAVL\*(Aqs alpha\-dot and beta\-dot terms (from the lagged wake; not in AVL) to the system, as the MODE menu\*(Aqs N and C build it with the O menu\*(Aqs RT switch on
 .TP
 \fB\-q\fR, \fB\-\-quiet\fR
 Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)

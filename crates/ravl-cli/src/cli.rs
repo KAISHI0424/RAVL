@@ -778,6 +778,11 @@ pub enum Command {
         /// apparent mass), as the MODE menu's C command builds them
         #[arg(long)]
         approximate: bool,
+        /// Add RAVL's alpha-dot and beta-dot terms (from the lagged wake;
+        /// not in AVL) to the system, as the MODE menu's N and C build it
+        /// with the O menu's RT switch on
+        #[arg(long = "rate-terms")]
+        rate_terms: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]
@@ -812,6 +817,11 @@ pub enum Command {
         /// apparent mass), as the MODE menu's C command builds them
         #[arg(long)]
         approximate: bool,
+        /// Add RAVL's alpha-dot and beta-dot terms (from the lagged wake;
+        /// not in AVL, those of the run case's trimmed state) to each
+        /// row's system
+        #[arg(long = "rate-terms")]
+        rate_terms: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]

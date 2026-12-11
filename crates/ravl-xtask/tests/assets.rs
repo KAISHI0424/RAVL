@@ -234,6 +234,7 @@ fn the_command_line_is_the_programs() {
                     "dt".into(),
                     "degrees".into(),
                     "approximate".into(),
+                    "rate-terms".into(),
                     "quiet".into()
                 ]
             ),
@@ -245,6 +246,7 @@ fn the_command_line_is_the_programs() {
                     "level".into(),
                     "mass".into(),
                     "approximate".into(),
+                    "rate-terms".into(),
                     "quiet".into()
                 ]
             ),

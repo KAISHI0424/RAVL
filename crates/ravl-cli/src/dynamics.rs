@@ -65,6 +65,10 @@ pub struct CaseSystem {
     pub inputs: SysInputs,
     /// SYSMAT's `ASYS`, `BSYS` (one column per control) and `RSYS`.
     pub system: StateSpace,
+    /// With rate terms (T1107), the alpha-dot and beta-dot terms at the
+    /// trimmed state that `system` holds (T1109: a root locus adds them
+    /// to each row's system).
+    pub rate_terms: Option<ravl_dyn::lagterms::RateTerms>,
 }
 
 /// What a run case asked for got.
@@ -87,8 +91,8 @@ pub fn session_systems(l: &Loaded, wanted: &[usize]) -> Result<Vec<(usize, Outco
     session_systems_with(l, wanted, false)
 }
 
-/// `system` with the rate terms at `point` (T1107); `Err` with the
-/// reason.
+/// `system` with the rate terms at `point` (T1107), and the terms;
+/// `Err` with the reason.
 fn with_rate_terms(
     file: &AvlFile,
     mesh: &Mesh,
@@ -96,13 +100,15 @@ fn with_rate_terms(
     deldes: &[f64],
     inputs: &SysInputs,
     system: &StateSpace,
-) -> Result<StateSpace, String> {
+) -> Result<(StateSpace, ravl_dyn::lagterms::RateTerms), String> {
     let why = |e: String| format!("no rate terms: {e}");
     let prep = ravl_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
         .map_err(|e| why(e.to_string()))?;
     let terms = ravl_aero::lag::rate_terms(&prep, file, mesh, point, deldes)
         .map_err(|e| why(e.to_string()))?;
-    ravl_dyn::lagterms::with_rate_terms(system, inputs, &terms).map_err(|e| why(e.to_string()))
+    let system = ravl_dyn::lagterms::with_rate_terms(system, inputs, &terms)
+        .map_err(|e| why(e.to_string()))?;
+    Ok((system, terms))
 }
 
 /// [`session_systems`], or with `approximate` (task T1057) each case's
@@ -223,10 +229,14 @@ pub fn session_systems_opts(
                 Ok(system)
             }
         });
+        let mut terms = None;
         let built = match built {
             Ok(system) if rate_terms => {
                 match with_rate_terms(file, mesh, &trimmed.point, &deldes, &inputs, &system) {
-                    Ok(s) => Ok(s),
+                    Ok((s, t)) => {
+                        terms = Some(t);
+                        Ok(s)
+                    }
                     Err(e) => {
                         out.push((
                             k,
@@ -250,6 +260,7 @@ pub fn session_systems_opts(
                         parval,
                         inputs,
                         system,
+                        rate_terms: terms,
                     })),
                 ));
             }

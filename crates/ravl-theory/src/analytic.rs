@@ -367,6 +367,42 @@ fn trailing_leg_w(r: [f64; 3]) -> f64 {
     r[1] / (r[1] * r[1] + r[2] * r[2]) * (1.0 + r[0] / n) / (4.0 * PI)
 }
 
+/// Prandtl's biplane interference factor `σ` of two equal elliptically
+/// loaded wings of span `b` at vertical gap `g` (no stagger, `gap_over_span
+/// = g/b > 0`): the mutual induced drag over each wing's own, so the pair
+/// with lift `L` split equally has `D_i = L² (1 + σ) / (2 π q b²)`.
+/// Computed in the Trefftz plane: the far-wake downwash of one wing
+/// ([`lifting_line_downwash`] far behind) at the other's span, weighted by
+/// its elliptic load, over the wing's own far downwash `2 A_1`.
+///
+/// Source: Prandtl, "Induced drag of multiplanes", NACA TN 182, 1924;
+/// Munk, NACA Report 121 (the stagger theorem: σ does not depend on
+/// stagger). Millikan's fit `σ ≈ (1 − 0.66 g/b)/(1.055 + 3.7 g/b)` is
+/// [`biplane_sigma_fit`].
+pub fn biplane_sigma(gap_over_span: f64) -> f64 {
+    let ell = |e: f64| (1.0 - e * e).max(0.0).sqrt();
+    let ar = 6.0; // σ of elliptic loads does not depend on the wings' AR.
+    let own = lifting_line_downwash(ell, ar, [1e4, 0.0, 0.0], 20, 2001);
+    let n = 200u32;
+    let h = PI / f64::from(n);
+    let mutual: f64 = (0..n)
+        .map(|k| {
+            let th = (f64::from(k) + 0.5) * h;
+            let p = [1e4, -0.5 * th.cos(), gap_over_span];
+            th.sin().powi(2) * lifting_line_downwash(ell, ar, p, 20, 2001) * h
+        })
+        .sum();
+    mutual / (own * PI / 2.0)
+}
+
+/// Millikan's fit to Prandtl's biplane factor, `σ ≈ (1 − 0.66 g/b) /
+/// (1.055 + 3.7 g/b)` (see [`biplane_sigma`]).
+///
+/// Source: Millikan, *Aerodynamics of the Airplane*, 1941, chapter 4.
+pub fn biplane_sigma_fit(gap_over_span: f64) -> f64 {
+    (1.0 - 0.66 * gap_over_span) / (1.055 + 3.7 * gap_over_span)
+}
+
 /// Effective aspect ratio factor `AR_e/AR = 1 + 1.9 h/b` of a wing of
 /// span `b` with end plates of height `h` on both tips (small plates,
 /// `h/b` up to about 0.3).
@@ -578,6 +614,17 @@ mod tests {
         assert!(base > 0.0, "{base}");
         assert!((both(0.2, 0.05) / base - 2.0).abs() < 1e-10);
         assert!((both(0.1, 0.1) / base - 2.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn biplane_sigma_matches_millikans_fit() {
+        let mut last = 1.0;
+        for g in [0.05, 0.1, 0.15, 0.2, 0.3, 0.5] {
+            let (s, fit) = (biplane_sigma(g), biplane_sigma_fit(g));
+            assert!((s / fit - 1.0).abs() < 0.01, "{g}: {s} {fit}");
+            assert!(s < last, "{g}: falls with the gap");
+            last = s;
+        }
     }
 
     #[test]

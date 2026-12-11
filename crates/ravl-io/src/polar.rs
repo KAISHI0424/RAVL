@@ -327,3 +327,226 @@ pub fn write_xfoil_polar(polar: &XfoilPolar) -> String {
     }
     s
 }
+
+/// The columns of a polar CSV file (any case, any order; other columns
+/// are ignored).
+pub const CSV_COLUMNS: [&str; 6] = ["re", "mach", "alpha", "cl", "cd", "cm"];
+
+/// One polar of a CSV file: the rows of one Reynolds and Mach number.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PolarSet {
+    /// Reynolds number.
+    pub reynolds: f64,
+    /// Mach number.
+    pub mach: f64,
+    /// Angles of attack, strictly increasing.
+    pub alpha: Vec<f64>,
+    /// Lift coefficients.
+    pub cl: Vec<f64>,
+    /// Drag coefficients.
+    pub cd: Vec<f64>,
+    /// Moment coefficients.
+    pub cm: Vec<f64>,
+}
+
+/// Why a polar CSV file could not be read. Line numbers count from 1.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PolarCsvError {
+    /// No line other than comments and blanks.
+    Empty,
+    /// The header lacks one of [`CSV_COLUMNS`].
+    MissingColumn {
+        /// The header's line.
+        line: usize,
+        /// The missing column.
+        column: &'static str,
+    },
+    /// The same column twice in the header.
+    DuplicateColumn {
+        /// The header's line.
+        line: usize,
+        /// The column, as the header spells it the second time.
+        column: String,
+    },
+    /// No row after the header.
+    NoRows,
+    /// A row with another number of fields than the header.
+    FieldCount {
+        /// The row's line.
+        line: usize,
+        /// The header's number of fields.
+        expected: usize,
+        /// The row's.
+        found: usize,
+    },
+    /// A field of a polar column is not a finite number.
+    BadNumber {
+        /// The row's line.
+        line: usize,
+        /// The column, as the header spells it.
+        column: String,
+        /// The field.
+        text: String,
+    },
+    /// Alpha does not increase from the previous row of the same Reynolds
+    /// and Mach number.
+    AlphaNotIncreasing {
+        /// The row's line.
+        line: usize,
+        /// Its alpha.
+        alpha: f64,
+        /// The alpha of the previous row of its polar.
+        previous: f64,
+        /// The polar's Reynolds number.
+        reynolds: f64,
+        /// The polar's Mach number.
+        mach: f64,
+    },
+}
+
+impl fmt::Display for PolarCsvError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Empty => f.write_str("empty polar file: no header line"),
+            Self::MissingColumn { line, column } => {
+                write!(f, "line {line}: the header has no {column} column")
+            }
+            Self::DuplicateColumn { line, column } => {
+                write!(f, "line {line}: the header names {column} twice")
+            }
+            Self::NoRows => f.write_str("the polar file has no rows after its header"),
+            Self::FieldCount {
+                line,
+                expected,
+                found,
+            } => write!(f, "line {line}: {found} fields for {expected} columns"),
+            Self::BadNumber { line, column, text } => {
+                write!(f, "line {line}: {column} is not a number: {text}")
+            }
+            Self::AlphaNotIncreasing {
+                line,
+                alpha,
+                previous,
+                reynolds,
+                mach,
+            } => write!(
+                f,
+                "line {line}: alpha {alpha} does not increase from {previous} \
+                 (Re {reynolds}, Mach {mach})"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for PolarCsvError {}
+
+/// Reads a polar CSV file: a header naming [`CSV_COLUMNS`], then one row
+/// per point; rows of the same Reynolds and Mach number form one
+/// [`PolarSet`] (in the order their first rows appear), their alphas
+/// increasing in file order. Fields are separated by commas and trimmed;
+/// lines starting with `#` and blank lines are skipped.
+///
+/// # Errors
+/// [`PolarCsvError`], with the line it stopped on.
+pub fn read_polar_csv(text: &str) -> Result<Vec<PolarSet>, PolarCsvError> {
+    let mut lines = text
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| !skipped(l))
+        .map(|(i, l)| (i + 1, l));
+    let (hline, header) = lines.next().ok_or(PolarCsvError::Empty)?;
+    let names: Vec<&str> = header.split(',').map(str::trim).collect();
+    for (k, name) in names.iter().enumerate() {
+        if names[..k].iter().any(|n| n.eq_ignore_ascii_case(name)) {
+            return Err(PolarCsvError::DuplicateColumn {
+                line: hline,
+                column: (*name).to_string(),
+            });
+        }
+    }
+    let mut index = [0usize; 6];
+    for (slot, column) in index.iter_mut().zip(CSV_COLUMNS) {
+        *slot = names
+            .iter()
+            .position(|n| n.eq_ignore_ascii_case(column))
+            .ok_or(PolarCsvError::MissingColumn {
+                line: hline,
+                column,
+            })?;
+    }
+    let mut sets: Vec<PolarSet> = Vec::new();
+    for (line, l) in lines {
+        let fields: Vec<&str> = l.split(',').map(str::trim).collect();
+        if fields.len() != names.len() {
+            return Err(PolarCsvError::FieldCount {
+                line,
+                expected: names.len(),
+                found: fields.len(),
+            });
+        }
+        let mut v = [0.0; 6];
+        for (x, &k) in v.iter_mut().zip(&index) {
+            *x = fields[k]
+                .parse()
+                .ok()
+                .filter(|x: &f64| x.is_finite())
+                .ok_or_else(|| PolarCsvError::BadNumber {
+                    line,
+                    column: names[k].to_string(),
+                    text: fields[k].to_string(),
+                })?;
+        }
+        let [re, mach, alpha, cl, cd, cm] = v;
+        let set = match sets.iter().position(|s| s.reynolds == re && s.mach == mach) {
+            Some(k) => &mut sets[k],
+            None => {
+                sets.push(PolarSet {
+                    reynolds: re,
+                    mach,
+                    alpha: Vec::new(),
+                    cl: Vec::new(),
+                    cd: Vec::new(),
+                    cm: Vec::new(),
+                });
+                sets.last_mut().expect("just pushed")
+            }
+        };
+        if let Some(&previous) = set.alpha.last()
+            && alpha <= previous
+        {
+            return Err(PolarCsvError::AlphaNotIncreasing {
+                line,
+                alpha,
+                previous,
+                reynolds: re,
+                mach,
+            });
+        }
+        set.alpha.push(alpha);
+        set.cl.push(cl);
+        set.cd.push(cd);
+        set.cm.push(cm);
+    }
+    if sets.is_empty() {
+        return Err(PolarCsvError::NoRows);
+    }
+    Ok(sets)
+}
+
+/// Writes polar sets as CSV (`re,mach,alpha,cl,cd,cm`), every number in
+/// Rust's shortest form that reads back to the same value, so
+/// [`read_polar_csv`] gives the sets back exactly (for sets of distinct
+/// Reynolds and Mach numbers, each with increasing alpha).
+#[must_use]
+pub fn write_polar_csv(sets: &[PolarSet]) -> String {
+    let mut s = String::from("re,mach,alpha,cl,cd,cm\n");
+    for p in sets {
+        for k in 0..p.alpha.len() {
+            s += &format!(
+                "{},{},{},{},{},{}\n",
+                p.reynolds, p.mach, p.alpha[k], p.cl[k], p.cd[k], p.cm[k]
+            );
+        }
+    }
+    s
+}

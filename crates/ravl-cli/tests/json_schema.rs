@@ -12,6 +12,9 @@
 //!   missing one, against `mass.schema.json`;
 //! - `ravl runcases --json` of every sample and run-bytes scenario `.run`
 //!   file, and of a missing one, against `runcases.schema.json` (T627);
+//! - `ravl solve --json --case all` of every sample `.avl` file with a
+//!   `.run` file, and of testdes (AVL's default case), against
+//!   `solve.schema.json` (T351);
 //! - the geometry JSON (`ravl_geom::json`) of every sample that meshes
 //!   against `geometry.schema.json`;
 //! - outputs with a required key removed, an unknown key added, or a value
@@ -478,4 +481,53 @@ fn geometry_outputs() {
         .unwrap()
         .remove("dx");
     assert!(check_against(&bad, &s).unwrap().ends_with("no key dx"));
+}
+
+#[test]
+fn solve_outputs() {
+    let s = schema("solve.schema.json");
+    let dir = runs_dir();
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter_map(|f| f.strip_suffix(".run").map(str::to_string))
+        .filter(|n| dir.join(format!("{n}.avl")).is_file())
+        .collect();
+    names.sort();
+    names.push("testdes".into());
+    let (mut solved, mut skipped) = (0, 0);
+    for name in &names {
+        let v = ravl(
+            &dir,
+            &["solve", "--json", "--case", "all", &format!("{name}.avl")],
+        );
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{name}: {e}");
+        }
+        solved += v["cases"].as_array().unwrap().len();
+        skipped += v["skipped"].as_array().unwrap().len();
+    }
+    assert_eq!((names.len(), solved, skipped), (17, 5, 46));
+    let v = ravl(&dir, &["solve", "--json", "test.avl"]);
+    assert_mutations_fail(&v, &s, "test.avl");
+    let v = ravl(&dir, &["solve", "--json", "vanilla.avl"]);
+    assert_mutations_fail(&v, &s, "vanilla.avl");
+    for (ptr, wrong) in [
+        ("/cases/0/case", json!(0)),
+        ("/cases/0/state/alpha", json!("nan")),
+        ("/cases/0/totals/CL", json!(null)),
+        ("/cases/0/surfaces/0/strips/0/number", json!(0)),
+        ("/cases/0/surfaces/0/strips/0/cl", json!("x")),
+        ("/cases/0/reference/xyz", json!([0, 0])),
+        ("/cases/0/axes", json!("body")),
+        ("/cases/0/controls/0/deflection", json!(true)),
+        ("/run", json!(1)),
+    ] {
+        let mut bad = ravl(&dir, &["solve", "--json", "test.avl"]);
+        *bad.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{ptr}");
+    }
+    let mut ok = ravl(&dir, &["solve", "--json", "test.avl"]);
+    ok["cases"][0]["totals"]["e"] = json!("NaN");
+    assert_eq!(check_against(&ok, &s), None);
 }

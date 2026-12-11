@@ -186,3 +186,54 @@ stops on or rejects (exit code 1):
 `error.line` is the `.run` file's line for a value that is not a number
 (AVL then uses its default run cases) or a blank value (AVL stops), else
 `null`. `error.message` is the text output's message without its prefix.
+
+## `ravl solve --json <file.avl>` (T351)
+
+The run cases `ravl solve` solves (`--case N`, default 1, or `--case all`),
+with the same overrides (`--alpha`, `--beta`, `--mach`, `--control`), as
+one object. It replaces the text listings, so `--surfaces`, `--strips`,
+`--elements` and `--bodies` can't go with it. Numbers follow the geometry
+JSON's rules: the shortest form that reads back to the same bits, and the
+strings `"NaN"`, `"Infinity"` and `"-Infinity"` where JSON has no number.
+The schema is `docs/schema/solve.schema.json`. For `test.avl`, shortened
+(`...`):
+
+```text
+{"cases":[{"axes":"standard","case":1,"configuration":"Plane Vanilla","controls":[{"deflection":0.0,"name":"flap"},...],"counts":{"strips":41,"surfaces":5,"vortices":294},"designs":[],"reference":{"Bref":10.0,"Cref":1.0,"Sref":8.0,"xyz":[0.5,0.0,0.0]},"state":{"Mach":0.0,"alpha":0.0,...},"surfaces":[{"CD":0.009737505646811436,...,"name":"Wing","strips":[{"Xle":0.0008555138625701231,...,"number":1,"xcp":0.3412965126329519},...]},...],"title":"-unnamed-","totals":{"CD":...,...}}],"file":"test.avl","run":"test.run","skipped":[]}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `file` | string | The `.avl` file's name as given |
+| `run` | string or `null` | The `.run` file read, or `null` without one (AVL's one default case) |
+| `cases` | array | The cases solved, in order, below |
+| `skipped` | array | One `{"case", "message"}` per case that needs trim (the text's message); exit code 1 when not empty |
+
+Each case holds:
+
+- `case` (from 1), `title` (the run case's title without leading and
+  trailing blanks), `configuration` (the `.avl` title), `axes`
+  (`"standard"`: AVL's X forward, Z down);
+- `reference`: `Sref`, `Cref`, `Bref` and `xyz` (the case's Xref, Yref,
+  Zref); `counts`: `surfaces`, `strips`, `vortices`;
+- `state`: `alpha` and `beta` (degrees), `Mach`, `pb/2V`, `qc/2V`, `rb/2V`,
+  `p'b/2V`, `r'b/2V`, as the FT listing prints them;
+- `controls` and `designs`: `{"name", "deflection"}` in the `.avl` file's
+  order (degrees; designs are 0);
+- `totals`: `CX`, `CY`, `CZ`, `Cl`, `Cm`, `Cn`, `Cl'`, `Cn'`, `CL`, `CD`,
+  `CDvis`, `CDind`, `CLff`, `CDff`, `CYff` and `e` (the FT listing's
+  `CXtot` ... `e`);
+- `surfaces`: per surface its `name`, `chordwise` vortex count, `area`
+  (Ssurf), `mean_chord` (Cave), `CL`, `CD`, `Cm`, `CY`, `Cn`, `Cl`, `CDv`
+  (the FS listing's `CLsurf` ... `CDvsurf`), `CY_stability` (the side
+  force the MRF file prints), `CL_surface` and `CD_surface` (referred to
+  Ssurf and Cave), and `strips`;
+- each strip: `number` (from 1, across surfaces), `Xle`, `Yle`, `Zle`,
+  `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`,
+  `cm_LE` (the FS listing's columns) and `xcp` (`0.25 - cm_c4/cl`, or 999
+  when `cl` is 0, as the MRF file writes it; the text prints 999 outside
+  (-1, 2)).
+
+Any other error (a file that can't be read or is refused, a run case that
+doesn't exist) prints the text's message on stderr, no JSON, and exit
+code 1.

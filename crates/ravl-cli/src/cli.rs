@@ -202,6 +202,10 @@ pub enum Command {
         /// Also print the forces of each body (AVL's FB listing)
         #[arg(long)]
         bodies: bool,
+        /// Print the state, total forces, and each surface's and strip's
+        /// forces as one JSON object instead (see docs/cli-json.md)
+        #[arg(long, conflicts_with_all = ["surfaces", "strips", "elements", "bodies"])]
+        json: bool,
     },
 }
 

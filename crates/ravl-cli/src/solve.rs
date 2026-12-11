@@ -1,16 +1,17 @@
 //! `ravl solve FILE.avl [--case N]` (task T350): one untrimmed run case,
 //! solved as a fresh AVL session would (the bodies set up about the case's
-//! own reference point, see T098), printed as AVL's `FT` listing.
+//! own reference point, see T098), printed as AVL's `FT` listing (and
+//! FN, FS, FE, FB on request, T378), or as JSON (`--json`, T351).
 
 use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
 use ravl_aero::{
-    AxisOptions, BodyForceHeader, OperatingPoint, TotalForceHeader, body_force_row,
-    body_forces_text, element_blocks, element_forces_text, operating_point, references, solve,
-    strip_force_blocks, strip_forces_text, surface_force_rows, surface_forces_text,
-    total_force_values, total_forces_text,
+    AxisOptions, BodyForceHeader, OperatingPoint, Solution, TotalForceHeader, TotalForceValues,
+    body_force_row, body_forces_text, element_blocks, element_forces_text, operating_point,
+    references, solve, strip_force_blocks, strip_forces_text, surface_force_rows,
+    surface_forces_text, total_force_values, total_forces_text,
 };
 use ravl_geom::mesh::Mesh;
 use ravl_io::case::{RunFile, companion_path};
@@ -20,6 +21,7 @@ use ravl_io::run::tables::{Constraint, ICTOT, IVTOT, Parameter, UNNAMED, Variabl
 
 use ravl_cli::cli::CaseArg;
 use ravl_io::avl::AvlFile;
+use serde_json::{Value, json};
 
 use crate::check::{error_text, warning_lines};
 
@@ -118,6 +120,9 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         controls,
         listings,
     };
+    if listings.json {
+        return model.print_json(case);
+    }
     match case {
         CaseArg::One(case) => match model.listing(case) {
             Ok(text) => print!("{text}"),
@@ -187,6 +192,17 @@ enum Stop {
     Error(String),
 }
 
+/// One run case solved.
+struct Solved {
+    /// The run case, from 1.
+    case: usize,
+    point: OperatingPoint,
+    solution: Solution,
+    values: TotalForceValues,
+    /// The run case's title as the FT listing prints it.
+    run_title: String,
+}
+
 /// A loaded configuration and its run cases.
 struct Model<'a> {
     path: &'a Path,
@@ -201,9 +217,11 @@ struct Model<'a> {
 }
 
 /// The listings `ravl solve` prints after the total forces (task T378),
-/// in this order: AVL's FN, FS, FE and FB.
+/// in this order: AVL's FN, FS, FE and FB; or JSON instead (T351).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Listings {
+    /// Print the solved cases as one JSON object instead of text.
+    pub json: bool,
     /// FN: the forces of each surface.
     pub surfaces: bool,
     /// FS: the forces of each strip.
@@ -214,7 +232,201 @@ pub struct Listings {
     pub bodies: bool,
 }
 
+/// A number in the geometry JSON's rules: a JSON number when finite (the
+/// shortest form that reads back to the same bits), else `"NaN"`,
+/// `"Infinity"` or `"-Infinity"`.
+fn number(v: f64) -> Value {
+    match serde_json::Number::from_f64(v) {
+        Some(n) => Value::Number(n),
+        None if v.is_nan() => "NaN".into(),
+        None if v > 0.0 => "Infinity".into(),
+        None => "-Infinity".into(),
+    }
+}
+
+/// `(name, value)` pairs as a JSON object of numbers, in order.
+fn numbers(pairs: &[(&str, f64)]) -> Value {
+    Value::Object(
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), number(*v)))
+            .collect(),
+    )
+}
+
 impl Model<'_> {
+    /// `ravl solve --json` (T351): every case asked for as one object;
+    /// cases that need trim are listed under `skipped` (exit code 1).
+    fn print_json(&self, case: CaseArg) -> ExitCode {
+        let cases: Vec<usize> = match case {
+            CaseArg::One(k) => vec![k],
+            CaseArg::All => {
+                let n = match self.run {
+                    RunFile::Read { tables, .. } => tables.nrun,
+                    _ => 1,
+                };
+                if n == 0 {
+                    eprintln!(
+                        "ravl solve: {} holds no run cases",
+                        companion_path(self.path, "run").display()
+                    );
+                    return ExitCode::FAILURE;
+                }
+                (1..=n).collect()
+            }
+        };
+        let mut solved = Vec::new();
+        let mut skipped = Vec::new();
+        for k in cases {
+            match self.solved(k) {
+                Ok(s) => solved.push(self.json(&s)),
+                Err(Stop::Trim(why)) => {
+                    skipped.push(json!({"case": k, "message": why}));
+                }
+                Err(Stop::Error(msg)) => {
+                    eprintln!("ravl solve: {msg}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        let run = match self.run {
+            RunFile::Read { .. } => {
+                Value::String(companion_path(self.path, "run").display().to_string())
+            }
+            _ => Value::Null,
+        };
+        let failed = !skipped.is_empty();
+        let out = json!({
+            "file": self.name,
+            "run": run,
+            "cases": solved,
+            "skipped": skipped,
+        });
+        if writeln!(std::io::stdout().lock(), "{out}").is_err() || failed {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        }
+    }
+
+    /// One solved case as JSON: the raw numbers the FT and FS listings
+    /// print (and the C.P. as the MRF file writes it).
+    fn json(&self, s: &Solved) -> Value {
+        let (file, mesh) = (self.file, self.mesh);
+        let axes = AxisOptions::default();
+        let refs = references(&file.header);
+        let p = &s.point;
+        let v = &s.values;
+        let controls: Vec<Value> = file
+            .control_names()
+            .iter()
+            .zip(&p.delcon)
+            .map(|(n, d)| json!({"name": n, "deflection": number(*d)}))
+            .collect();
+        let designs: Vec<Value> = file
+            .design_names()
+            .iter()
+            .map(|n| json!({"name": n, "deflection": number(0.0)}))
+            .collect();
+        let surfaces: Vec<Value> = strip_force_blocks(mesh, &s.solution, p.xyz_ref, axes.dir())
+            .iter()
+            .map(|b| {
+                let r = &b.surface;
+                let strips: Vec<Value> = b
+                    .strips
+                    .iter()
+                    .enumerate()
+                    .map(|(jj, t)| {
+                        let mut o = numbers(&[
+                            ("Xle", t.le[0]),
+                            ("Yle", t.le[1]),
+                            ("Zle", t.le[2]),
+                            ("chord", t.chord),
+                            ("area", t.area),
+                            ("c_cl", t.cnc),
+                            ("ai", t.dwwake),
+                            ("cl_norm", t.cl_perp),
+                            ("cl", t.cl),
+                            ("cd", t.cd),
+                            ("cdv", t.cdv),
+                            ("cm_c4", t.cm_c4),
+                            ("cm_LE", t.cm_le),
+                            ("xcp", t.xcp_raw()),
+                        ]);
+                        o["number"] = json!(b.first_strip + jj);
+                        o
+                    })
+                    .collect();
+                let mut o = numbers(&[
+                    ("area", r.area),
+                    ("mean_chord", r.mean_chord),
+                    ("CL", r.cl),
+                    ("CD", r.cd),
+                    ("Cm", r.cm),
+                    ("CY", r.cy),
+                    ("CY_stability", r.cy_stability),
+                    ("Cn", r.cn),
+                    ("Cl", r.cl_roll),
+                    ("CDv", r.cdv),
+                    ("CL_surface", r.cl_local),
+                    ("CD_surface", r.cd_local),
+                ]);
+                o["name"] = json!(r.name);
+                o["chordwise"] = json!(b.n_chord);
+                o["strips"] = Value::Array(strips);
+                o
+            })
+            .collect();
+        json!({
+            "case": s.case,
+            "title": s.run_title.trim(),
+            "configuration": file.header.title,
+            "axes": if axes.standard_axes { "standard" } else { "geometry" },
+            "reference": {
+                "Sref": number(refs.sref),
+                "Cref": number(refs.cref),
+                "Bref": number(refs.bref),
+                "xyz": p.xyz_ref.iter().map(|x| number(*x)).collect::<Vec<_>>(),
+            },
+            "counts": {
+                "surfaces": mesh.surfaces.len(),
+                "strips": mesh.strips.len(),
+                "vortices": mesh.vortices.len(),
+            },
+            "state": numbers(&[
+                ("alpha", v.alpha),
+                ("beta", v.beta),
+                ("Mach", v.mach),
+                ("pb/2V", v.pb2v),
+                ("qc/2V", v.qc2v),
+                ("rb/2V", v.rb2v),
+                ("p'b/2V", v.pb2v_s),
+                ("r'b/2V", v.rb2v_s),
+            ]),
+            "controls": controls,
+            "designs": designs,
+            "totals": numbers(&[
+                ("CX", v.cx),
+                ("CY", v.cy),
+                ("CZ", v.cz),
+                ("Cl", v.cl_roll),
+                ("Cm", v.cm),
+                ("Cn", v.cn),
+                ("Cl'", v.cl_roll_s),
+                ("Cn'", v.cn_s),
+                ("CL", v.cl),
+                ("CD", v.cd),
+                ("CDvis", v.cdv),
+                ("CDind", v.cdi),
+                ("CLff", v.clff),
+                ("CDff", v.cdff),
+                ("CYff", v.cyff),
+                ("e", v.e),
+            ]),
+            "surfaces": surfaces,
+        })
+    }
+
     /// The run file with run case `case` (from 1) edited as a `.run`
     /// file's lines would set the overrides: each overridden variable
     /// constrained by its own value. `None` without a run file read (the
@@ -273,9 +485,9 @@ impl Model<'_> {
         p
     }
 
-    /// The FT listing of run case `case` (from 1), solved afresh: the
-    /// bodies set up about the case's own reference point (T098).
-    fn listing(&self, case: usize) -> Result<String, Stop> {
+    /// Run case `case` (from 1), solved afresh: the bodies set up about
+    /// the case's own reference point (T098).
+    fn solved(&self, case: usize) -> Result<Solved, Stop> {
         let (file, mesh) = (self.file, self.mesh);
         let edited = self.edited_run(case);
         let run = edited.as_ref().unwrap_or(self.run);
@@ -326,6 +538,29 @@ impl Model<'_> {
                 .unwrap_or_else(|| UNNAMED.trim_start().to_string()),
             _ => UNNAMED.to_string(),
         };
+        Ok(Solved {
+            case,
+            point,
+            solution,
+            values,
+            run_title,
+        })
+    }
+
+    /// The text `ravl solve` prints for run case `case`: FT, then the
+    /// listings asked for.
+    fn listing(&self, case: usize) -> Result<String, Stop> {
+        let (file, mesh) = (self.file, self.mesh);
+        let Solved {
+            point,
+            solution,
+            values,
+            run_title,
+            ..
+        } = self.solved(case)?;
+        let axes = AxisOptions::default();
+        let control_names = file.control_names();
+        let refs = references(&file.header);
         let head = TotalForceHeader {
             title: &file.header.title,
             n_surfaces: mesh.surfaces.len(),

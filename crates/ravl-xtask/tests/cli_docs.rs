@@ -100,7 +100,7 @@ fn every_option_is_on_the_page() {
             }
         }
     }
-    assert_eq!(options, 28);
+    assert_eq!(options, 29);
 }
 
 #[test]

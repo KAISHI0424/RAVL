@@ -1,0 +1,444 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/solve.schema.json",
+  "title": "ravl solve --json",
+  "description": "The run cases ravl solve solved (each with its state, total forces, and each surface's and strip's forces, as the FT and FS listings print them, at full precision) and the cases it skipped because they need trim (exit code 1). Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md.",
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string"
+    },
+    "run": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/case"
+      }
+    },
+    "skipped": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/skipped"
+      }
+    }
+  },
+  "required": [
+    "file",
+    "run",
+    "cases",
+    "skipped"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "float": {
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "enum": [
+            "NaN",
+            "Infinity",
+            "-Infinity"
+          ]
+        }
+      ]
+    },
+    "named": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "deflection": {
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "name",
+        "deflection"
+      ],
+      "additionalProperties": false
+    },
+    "strip": {
+      "type": "object",
+      "properties": {
+        "Xle": {
+          "$ref": "#/$defs/float"
+        },
+        "Yle": {
+          "$ref": "#/$defs/float"
+        },
+        "Zle": {
+          "$ref": "#/$defs/float"
+        },
+        "chord": {
+          "$ref": "#/$defs/float"
+        },
+        "area": {
+          "$ref": "#/$defs/float"
+        },
+        "c_cl": {
+          "$ref": "#/$defs/float"
+        },
+        "ai": {
+          "$ref": "#/$defs/float"
+        },
+        "cl_norm": {
+          "$ref": "#/$defs/float"
+        },
+        "cl": {
+          "$ref": "#/$defs/float"
+        },
+        "cd": {
+          "$ref": "#/$defs/float"
+        },
+        "cdv": {
+          "$ref": "#/$defs/float"
+        },
+        "cm_c4": {
+          "$ref": "#/$defs/float"
+        },
+        "cm_LE": {
+          "$ref": "#/$defs/float"
+        },
+        "xcp": {
+          "$ref": "#/$defs/float"
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "number",
+        "Xle",
+        "Yle",
+        "Zle",
+        "chord",
+        "area",
+        "c_cl",
+        "ai",
+        "cl_norm",
+        "cl",
+        "cd",
+        "cdv",
+        "cm_c4",
+        "cm_LE",
+        "xcp"
+      ],
+      "additionalProperties": false
+    },
+    "surface": {
+      "type": "object",
+      "properties": {
+        "area": {
+          "$ref": "#/$defs/float"
+        },
+        "mean_chord": {
+          "$ref": "#/$defs/float"
+        },
+        "CL": {
+          "$ref": "#/$defs/float"
+        },
+        "CD": {
+          "$ref": "#/$defs/float"
+        },
+        "Cm": {
+          "$ref": "#/$defs/float"
+        },
+        "CY": {
+          "$ref": "#/$defs/float"
+        },
+        "CY_stability": {
+          "$ref": "#/$defs/float"
+        },
+        "Cn": {
+          "$ref": "#/$defs/float"
+        },
+        "Cl": {
+          "$ref": "#/$defs/float"
+        },
+        "CDv": {
+          "$ref": "#/$defs/float"
+        },
+        "CL_surface": {
+          "$ref": "#/$defs/float"
+        },
+        "CD_surface": {
+          "$ref": "#/$defs/float"
+        },
+        "name": {
+          "type": "string"
+        },
+        "chordwise": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "strips": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/strip"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "chordwise",
+        "area",
+        "mean_chord",
+        "CL",
+        "CD",
+        "Cm",
+        "CY",
+        "CY_stability",
+        "Cn",
+        "Cl",
+        "CDv",
+        "CL_surface",
+        "CD_surface",
+        "strips"
+      ],
+      "additionalProperties": false
+    },
+    "case": {
+      "type": "object",
+      "properties": {
+        "case": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "title": {
+          "type": "string"
+        },
+        "configuration": {
+          "type": "string"
+        },
+        "axes": {
+          "enum": [
+            "standard",
+            "geometry"
+          ]
+        },
+        "reference": {
+          "type": "object",
+          "properties": {
+            "Sref": {
+              "$ref": "#/$defs/float"
+            },
+            "Cref": {
+              "$ref": "#/$defs/float"
+            },
+            "Bref": {
+              "$ref": "#/$defs/float"
+            },
+            "xyz": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/float"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          },
+          "required": [
+            "Sref",
+            "Cref",
+            "Bref",
+            "xyz"
+          ],
+          "additionalProperties": false
+        },
+        "counts": {
+          "type": "object",
+          "properties": {
+            "surfaces": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "strips": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "vortices": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "surfaces",
+            "strips",
+            "vortices"
+          ],
+          "additionalProperties": false
+        },
+        "state": {
+          "type": "object",
+          "properties": {
+            "alpha": {
+              "$ref": "#/$defs/float"
+            },
+            "beta": {
+              "$ref": "#/$defs/float"
+            },
+            "Mach": {
+              "$ref": "#/$defs/float"
+            },
+            "pb/2V": {
+              "$ref": "#/$defs/float"
+            },
+            "qc/2V": {
+              "$ref": "#/$defs/float"
+            },
+            "rb/2V": {
+              "$ref": "#/$defs/float"
+            },
+            "p'b/2V": {
+              "$ref": "#/$defs/float"
+            },
+            "r'b/2V": {
+              "$ref": "#/$defs/float"
+            }
+          },
+          "required": [
+            "alpha",
+            "beta",
+            "Mach",
+            "pb/2V",
+            "qc/2V",
+            "rb/2V",
+            "p'b/2V",
+            "r'b/2V"
+          ],
+          "additionalProperties": false
+        },
+        "controls": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/named"
+          }
+        },
+        "designs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/named"
+          }
+        },
+        "totals": {
+          "type": "object",
+          "properties": {
+            "CX": {
+              "$ref": "#/$defs/float"
+            },
+            "CY": {
+              "$ref": "#/$defs/float"
+            },
+            "CZ": {
+              "$ref": "#/$defs/float"
+            },
+            "Cl": {
+              "$ref": "#/$defs/float"
+            },
+            "Cm": {
+              "$ref": "#/$defs/float"
+            },
+            "Cn": {
+              "$ref": "#/$defs/float"
+            },
+            "Cl'": {
+              "$ref": "#/$defs/float"
+            },
+            "Cn'": {
+              "$ref": "#/$defs/float"
+            },
+            "CL": {
+              "$ref": "#/$defs/float"
+            },
+            "CD": {
+              "$ref": "#/$defs/float"
+            },
+            "CDvis": {
+              "$ref": "#/$defs/float"
+            },
+            "CDind": {
+              "$ref": "#/$defs/float"
+            },
+            "CLff": {
+              "$ref": "#/$defs/float"
+            },
+            "CDff": {
+              "$ref": "#/$defs/float"
+            },
+            "CYff": {
+              "$ref": "#/$defs/float"
+            },
+            "e": {
+              "$ref": "#/$defs/float"
+            }
+          },
+          "required": [
+            "CX",
+            "CY",
+            "CZ",
+            "Cl",
+            "Cm",
+            "Cn",
+            "Cl'",
+            "Cn'",
+            "CL",
+            "CD",
+            "CDvis",
+            "CDind",
+            "CLff",
+            "CDff",
+            "CYff",
+            "e"
+          ],
+          "additionalProperties": false
+        },
+        "surfaces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/surface"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "case",
+        "title",
+        "configuration",
+        "axes",
+        "reference",
+        "counts",
+        "state",
+        "controls",
+        "designs",
+        "totals",
+        "surfaces"
+      ]
+    },
+    "skipped": {
+      "type": "object",
+      "properties": {
+        "case": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "case",
+        "message"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

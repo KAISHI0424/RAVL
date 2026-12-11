@@ -13,6 +13,7 @@ use crate::listings::{Listing, SolvedState};
 use crate::options::OperOptions;
 use crate::refmenu::References;
 use ravl_geom::mesh::Mesh;
+use ravl_io::avl::VortexCore;
 use ravl_io::case::{Case, RunFile};
 use ravl_io::run::read::{RunGetReport, RunTables};
 
@@ -145,6 +146,18 @@ fn execute_case(
 ) -> Result<Trimmed, TrimError> {
     let irun = ir;
     follow(s, tables, refs);
+    if let Some(o) = options {
+        // OPTGET's Z, CC, CW, CS: the image plane and core sizes the
+        // next setup is built with (a change builds a new one).
+        let h = &mut s.case.avl.header;
+        h.izsym = o.izsym;
+        h.zsym = o.zsym;
+        h.core = Some(VortexCore {
+            chord_factor: o.cores[0],
+            width_factor: o.cores[1],
+            source_factor: o.cores[2],
+        });
+    }
     s.last = None;
     let axes = options.map_or_else(AxisOptions::default, OperOptions::axis_options);
     let run = case_constraints(&s.case.run, &s.case.avl.header, s.mesh.n_controls, irun - 1)

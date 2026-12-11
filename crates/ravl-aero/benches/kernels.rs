@@ -12,6 +12,10 @@
 //! solved b737 state and all of them together (tests/listings_cost.rs
 //! asserts all of them under 50 ms in release).
 //!
+//! T1003: `grid_plane` times a 246-state Mach x Xref x alpha grid
+//! through `solve_grid` (fast and exact) and as fresh solves; b737's
+//! ratio is in the budget example (`b737.grid_vs_fresh`).
+//!
 //! T345: `solve_chain_b737` times each stage of the solve on AVL's `b737`
 //! sample (AIC, LU, unit and control unit solutions, GAMSUM, velocity
 //! matrices, VELSUM) and the whole chain, serial and parallel; its fixture
@@ -573,6 +577,64 @@ fn bench_listings(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_grid(c: &mut Criterion) {
+    use ravl_aero::sweep::{SweepAxis, SweepVariable, grid, solve_grid};
+    let dir = runs_dir();
+    let path = dir.join("plane.avl");
+    let case = ravl_io::case::load(&path).unwrap();
+    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+    let mesh = Mesh::from_avl(&case.avl, &dir, latin1).unwrap();
+    let h = &case.avl.header;
+    let base = ravl_aero::OperatingPoint {
+        alpha: 0.0,
+        beta: 0.0,
+        wrot: Vec3::new(0.0, 0.0, 0.0),
+        delcon: vec![0.0; mesh.n_controls],
+        mach: h.mach,
+        xyz_ref: h.xyz_ref,
+        cdref: h.cdp_used(),
+    };
+    let axes = [
+        SweepAxis {
+            variable: SweepVariable::Mach,
+            values: vec![0.0, 0.3, 0.6],
+        },
+        SweepAxis {
+            variable: SweepVariable::Xref,
+            values: vec![h.xyz_ref[0], h.xyz_ref[0] + 0.1],
+        },
+        SweepAxis {
+            variable: SweepVariable::Alpha,
+            values: (0..41)
+                .map(|k| (-10.0 + 0.5 * f64::from(k)).to_radians())
+                .collect(),
+        },
+    ];
+    let points = grid(&base, &axes, &case.avl.control_names()).unwrap();
+    // Fixture check: 246 states, 6 setups, all solved.
+    let (r, setups) = solve_grid(&case.avl, &mesh, &points, &[], true);
+    assert_eq!((r.len(), setups), (246, 6));
+    assert!(r.iter().all(Result::is_ok));
+    let mut group = c.benchmark_group("grid_plane");
+    group.sample_size(10);
+    group.bench_function("fast", |bch| {
+        bch.iter(|| solve_grid(&case.avl, &mesh, black_box(&points), &[], true))
+    });
+    group.bench_function("exact", |bch| {
+        bch.iter(|| solve_grid(&case.avl, &mesh, black_box(&points), &[], false))
+    });
+    group.bench_function("fresh", |bch| {
+        bch.iter(|| {
+            points
+                .iter()
+                .map(|p| ravl_aero::solve(&case.avl, &mesh, p, &[]).is_ok())
+                .filter(|&ok| ok)
+                .count()
+        })
+    });
+    group.finish();
+}
+
 criterion_group!(
     kernels,
     bench_point_kernels,
@@ -582,6 +644,7 @@ criterion_group!(
     bench_solve_chain,
     bench_modes,
     bench_vortex_forces,
-    bench_listings
+    bench_listings,
+    bench_grid
 );
 criterion_main!(kernels);

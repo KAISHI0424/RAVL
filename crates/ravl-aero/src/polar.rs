@@ -834,6 +834,32 @@ pub fn trim_case_with_polars(
     deldes: &[f64],
     niter: usize,
 ) -> Result<crate::exec::Trimmed, CasePolarSolveError> {
+    trim_case_with_polars_clamps(prepared, case, mesh, irun, axes, opts, deldes, niter)
+        .map(|(t, _)| t)
+}
+
+/// [`trim_case_with_polars`] that also reports which strips' lookups
+/// clamped at the trimmed state (the solve the trim returns), as
+/// [`solve_with_span_polars_clamps`] reports them for a solve. The trim
+/// is [`trim_case_with_polars`]' bit for bit; without a side file the
+/// list is empty.
+///
+/// # Errors
+/// [`CasePolarSolveError`].
+///
+/// # Panics
+/// As [`trim_case_with_polars`].
+#[allow(clippy::too_many_arguments)]
+pub fn trim_case_with_polars_clamps(
+    prepared: &crate::exec::Prepared,
+    case: &ravl_io::case::Case,
+    mesh: &ravl_geom::mesh::Mesh,
+    irun: usize,
+    axes: crate::exec::AxisOptions,
+    opts: crate::exec::TrimOptions,
+    deldes: &[f64],
+    niter: usize,
+) -> Result<(crate::exec::Trimmed, StripClamps), CasePolarSolveError> {
     let polars = case_polars(case).map_err(CasePolarSolveError::Polars)?;
     let run = crate::exec::case_constraints(&case.run, &case.avl.header, mesh.n_controls, irun)
         .map_err(CasePolarSolveError::Direct)?;
@@ -851,6 +877,7 @@ pub fn trim_case_with_polars(
         return crate::exec::exec_with_options(
             prepared, &case.avl, mesh, icon, conval, &start, deldes, niter, axes, opts,
         )
+        .map(|t| (t, Vec::new()))
         .map_err(CasePolarSolveError::Trim);
     };
     let ravl_io::case::RunFile::Read { tables, .. } = &case.run else {
@@ -861,12 +888,28 @@ pub fn trim_case_with_polars(
         .map_err(CasePolarSolveError::Density)?;
     let weights = strip_weights(&case.avl)
         .map_err(|e| CasePolarSolveError::Solve(PolarSolveError::Spacing(e)))?;
-    let drag = polar_drag(&polars, &weights, &reynolds, run.mach);
-    let moment = polar_moment(&polars, &weights, &reynolds, run.mach);
-    crate::exec::exec_with_polars(
+    // Every solve of the trim calls the drag polar once per strip, the
+    // returned solution's solve last: what it records is that state's.
+    let seen = std::cell::RefCell::new(vec![Clamped::default(); mesh.strips.len()]);
+    let mach = run.mach;
+    let drag = |j: usize, cl: f64| {
+        let p = strip_lookup(&polars, &weights[j], cl, reynolds[j], mach);
+        seen.borrow_mut()[j] = p.map_or(Clamped::default(), |p| p.clamped);
+        p.map(|p| (p.cd, p.dcd_dcl))
+    };
+    let moment = polar_moment(&polars, &weights, &reynolds, mach);
+    let trimmed = crate::exec::exec_with_polars(
         prepared, &case.avl, mesh, icon, conval, &start, deldes, niter, axes, opts, &drag, &moment,
     )
-    .map_err(CasePolarSolveError::Trim)
+    .map_err(CasePolarSolveError::Trim)?;
+    Ok((trimmed, clamped_strips(seen.into_inner())))
+}
+
+fn clamped_strips(seen: Vec<Clamped>) -> StripClamps {
+    seen.into_iter()
+        .enumerate()
+        .filter(|(_, c)| c.any())
+        .collect()
 }
 
 /// The strips whose polar lookups clamped in a solve, with what clamped:
@@ -905,19 +948,13 @@ pub fn solve_with_span_polars_clamps(
     let seen = std::cell::RefCell::new(vec![Clamped::default(); mesh.strips.len()]);
     let mach = point.mach;
     let drag = |j: usize, cl: f64| {
-        let p = strip_lookup(polars, &weights[j], cl, reynolds[j], mach)?;
-        seen.borrow_mut()[j] = p.clamped;
-        Some((p.cd, p.dcd_dcl))
+        let p = strip_lookup(polars, &weights[j], cl, reynolds[j], mach);
+        seen.borrow_mut()[j] = p.map_or(Clamped::default(), |p| p.clamped);
+        p.map(|p| (p.cd, p.dcd_dcl))
     };
     let moment = polar_moment(polars, &weights, reynolds, mach);
     let solution = prepared
         .solve_with_polar_moments(file, mesh, point, deldes, &drag, &moment)
         .map_err(PolarSolveError::Solve)?;
-    let clamps = seen
-        .into_inner()
-        .into_iter()
-        .enumerate()
-        .filter(|(_, c)| c.any())
-        .collect();
-    Ok((solution, clamps))
+    Ok((solution, clamped_strips(seen.into_inner())))
 }

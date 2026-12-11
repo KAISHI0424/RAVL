@@ -3,15 +3,18 @@
 //! elevator: `trim_case_with_polars` equals the pieces by hand bit for
 //! bit and meets both constraints to 1e-10; without the side file it is
 //! `exec` of the run case bit for bit; a non-ISA density gives its message
-//! exactly.
+//! exactly. T1085: the strips whose lookups clamped at the trimmed state
+//! are exactly those a clamp-reporting solve at that state lists (at CL
+//! 0.5 only tail strips, whose download runs past the table; at CL 1.2
+//! wing strips too), and the trim is unchanged bit for bit.
 
 use ravl_aero::exec::{
     AxisOptions, OperatingPoint, Prepared, TRIM_ITERATIONS, TrimOptions, case_constraints,
     constraint_residuals, exec, exec_with_polars, references,
 };
 use ravl_aero::polar::{
-    case_polars, polar_drag, polar_moment, strip_reynolds_for_case, strip_weights,
-    trim_case_with_polars,
+    case_polars, polar_drag, polar_moment, solve_with_span_polars_clamps, strip_reynolds_for_case,
+    strip_weights, trim_case_with_polars, trim_case_with_polars_clamps,
 };
 use ravl_geom::Vec3;
 use ravl_geom::mesh::Mesh;
@@ -30,10 +33,10 @@ const MASS: &str = "Lunit = 0.5 m\nMunit = 1.0 kg\nTunit = 1.0 s\n\
                     g = 9.81\nrho = 1.225\n\
                     1.0 0.3 0.0 0.0 0.0 0.0 0.0\n";
 
-fn run_file(rho: f64) -> String {
+fn run_file(rho: f64, cl: f64) -> String {
     format!(
         "\n ---------------------------------------------\n Run case  1:  trimmed\n\n\
-         alpha        ->  CL          =   0.50000\n beta         ->  beta        =   0.00000\n\
+         alpha        ->  CL          =   {cl}\n beta         ->  beta        =   0.00000\n\
          pb/2V        ->  pb/2V       =   0.00000\n qc/2V        ->  qc/2V       =   0.00000\n\
          rb/2V        ->  rb/2V       =   0.00000\n elevator     ->  Cm pitchmom =   0.00000\n\n\
          velocity  =   40.0000     Lunit/Tunit\n density   =   {rho}     Munit/Lunit^3\n\
@@ -42,6 +45,10 @@ fn run_file(rho: f64) -> String {
 }
 
 fn folder(test: &str, rho: f64, side: bool) -> Case {
+    folder_cl(test, rho, side, 0.5)
+}
+
+fn folder_cl(test: &str, rho: f64, side: bool, cl: f64) -> Case {
     let d = std::env::temp_dir().join(format!(
         "ravl-case-polar-trim-{}-{test}",
         std::process::id()
@@ -50,7 +57,7 @@ fn folder(test: &str, rho: f64, side: bool) -> Case {
     std::fs::create_dir_all(&d).unwrap();
     std::fs::write(d.join("plane.avl"), AVL).unwrap();
     std::fs::write(d.join("plane.mass"), MASS).unwrap();
-    std::fs::write(d.join("plane.run"), run_file(rho)).unwrap();
+    std::fs::write(d.join("plane.run"), run_file(rho, cl)).unwrap();
     std::fs::write(d.join("polar.csv"), CSV).unwrap();
     if side {
         std::fs::write(
@@ -181,4 +188,47 @@ fn non_isa_density_is_refused() {
         err.to_string(),
         "density 0.05 kg/m^3 is outside the ISA's 0.08803 to 1.47808 (20 km to -2 km)"
     );
+}
+
+#[test]
+fn trimmed_state_clamps() {
+    let (axes, opts) = (AxisOptions::default(), TrimOptions::default());
+    for (cl, wing_clamps) in [(0.5, false), (1.2, true)] {
+        let case = folder_cl(&format!("clamps-{cl}"), 1.225, true, cl);
+        let (mesh, p) = setup(&case);
+        let (trimmed, clamps) =
+            trim_case_with_polars_clamps(&p, &case, &mesh, 0, axes, opts, &[], TRIM_ITERATIONS)
+                .unwrap();
+        let plain =
+            trim_case_with_polars(&p, &case, &mesh, 0, axes, opts, &[], TRIM_ITERATIONS).unwrap();
+        assert_eq!(trimmed, plain, "CL {cl}");
+        assert!((trimmed.solution.totals.loads.cl - cl).abs() < 1e-10);
+        let polars = case_polars(&case).unwrap().unwrap();
+        let RunFile::Read { tables, .. } = &case.run else {
+            panic!("run file read");
+        };
+        let re = strip_reynolds_for_case(&mesh, &tables.parval[0], 0.5).unwrap();
+        let (sol, want) = solve_with_span_polars_clamps(
+            &p,
+            &case.avl,
+            &mesh,
+            &trimmed.point,
+            &[],
+            Some(&polars),
+            &re,
+        )
+        .unwrap();
+        assert_eq!(sol, trimmed.solution, "CL {cl}: the same state");
+        assert_eq!(clamps, want, "CL {cl}");
+        // The wing's 24 strips come first, then the tail's.
+        let wing = |j: usize| mesh.strips[j].chord > 0.79;
+        assert_eq!(mesh.strips.iter().filter(|s| s.chord > 0.79).count(), 24);
+        assert!(!clamps.is_empty(), "CL {cl}");
+        assert_eq!(
+            clamps.iter().any(|&(j, _)| wing(j)),
+            wing_clamps,
+            "CL {cl}: {clamps:?}"
+        );
+        assert!(clamps.len() < mesh.strips.len(), "CL {cl}: not every strip");
+    }
 }

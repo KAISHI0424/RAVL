@@ -104,7 +104,8 @@ could not be read) and `CasePolarsError`, which names the side file.
 - `solve_with_span_polars_clamps` solves as `solve_with_span_polars` and
   also lists the strips whose lookups clamped (`StripClamps`: each strip
   with its `Clamped`), so a caller can warn about polars used past their
-  edges.
+  edges; `trim_case_with_polars_clamps` does the same for a trim, at the
+  trimmed state.
 
 ## Example
 

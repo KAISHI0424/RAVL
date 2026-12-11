@@ -151,6 +151,25 @@ impl Missing {
     }
 }
 
+/// What `SYSMAT` and `APPMAT` print when they refuse run case `ir` (from
+/// 1): a blank line and the message of each missing parameter, then a
+/// blank line and "Eigenmodes not computed for run case" with the number
+/// 12 wide (list-directed). AVL's MODE menu then goes on with the matrices
+/// it already held (`S` prints them, `N` takes their eigenvalues).
+// Ported from AVL 3.52 amode.f: SYSMAT (LTERR messages)
+pub fn refusal_text(ir: usize, missing: &[Missing]) -> String {
+    let mut out = String::new();
+    for m in missing {
+        out.push_str("\n ");
+        out.push_str(m.message());
+        out.push('\n');
+    }
+    out.push_str(&format!(
+        "\n Eigenmodes not computed for run case{ir:>12}\n"
+    ));
+    out
+}
+
 /// The state-space system of a run case, as AVL's `SYSMAT` builds it
 /// (apparent mass and inertia added to the real ones, times the density).
 ///

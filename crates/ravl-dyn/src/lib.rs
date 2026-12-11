@@ -72,7 +72,7 @@ pub use eigen::{
 };
 pub use listing::{mode_list, run_list, sys_text};
 pub use runchk::{ill_posed_message, run_check};
-pub use sysmat::{Missing, NSYS, StateSpace, SysInputs, appmat, sysmat};
+pub use sysmat::{Missing, NSYS, StateSpace, SysInputs, appmat, refusal_text, sysmat};
 
 /// Name of this crate, used to check that the workspace builds.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");

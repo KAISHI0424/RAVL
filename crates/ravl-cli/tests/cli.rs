@@ -105,6 +105,9 @@ fn help_lists_every_subcommand() {
                 "  locus        Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode",
             ))
             .stdout(predicate::str::contains(
+                "  replay       Feed an AVL keystroke file (what one types after starting avl FILE) through RAVL's replays of AVL's OPER and MODE menus and print their terminal text (a RAVL addition); a command RAVL does not replay stops it with exit code 2",
+            ))
+            .stdout(predicate::str::contains(
                 "  completions  Print a completion script for ravl's subcommands and options in the given shell's language (install it as the shell's docs say)",
             ))
             .stdout(predicate::str::contains("  help         "));

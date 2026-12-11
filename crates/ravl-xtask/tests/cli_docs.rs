@@ -73,6 +73,7 @@ fn every_option_is_on_the_page() {
             "loads",
             "response",
             "locus",
+            "replay",
             "completions"
         ]
     );

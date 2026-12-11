@@ -11,6 +11,7 @@ mod input;
 mod locus;
 mod mass;
 mod modes;
+mod replay;
 mod response;
 mod runcases;
 mod solve;
@@ -388,6 +389,7 @@ fn run(cli: Cli) -> ExitCode {
                 ..Default::default()
             },
         ),
+        Command::Replay { file, keys } => replay::run(&file, &keys),
         Command::Completions { shell } => {
             // T915: the script on stdout, as `ravl-xtask assets` writes it.
             let mut cmd = <Cli as clap::CommandFactory>::command();

@@ -64,6 +64,9 @@ Print the time history of a run case\*(Aqs linear dynamics (the state\-space sys
 ravl\-locus(1)
 Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode
 .TP
+ravl\-replay(1)
+Feed an AVL keystroke file (what one types after starting avl FILE) through RAVL\*(Aqs replays of AVL\*(Aqs OPER and MODE menus and print their terminal text (a RAVL addition); a command RAVL does not replay stops it with exit code 2
+.TP
 ravl\-completions(1)
 Print a completion script for ravl\*(Aqs subcommands and options in the given shell\*(Aqs language (install it as the shell\*(Aqs docs say)
 .TP

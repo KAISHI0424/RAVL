@@ -6,7 +6,7 @@ Every `ravl` subcommand ends with one of three exit codes:
 |------|---------|
 | 0 | Done: the input was read and the job was done (warnings don't change this) |
 | 1 | An input problem: a file that can't be read or written, a file AVL refuses, nothing to do with it, (`ravl fmt --check`) a file that isn't in RAVL's layout, or (`ravl diff-mrf`) files that differ |
-| 2 | A usage error: a missing or unknown argument, an option value that isn't allowed, or options that don't go together. Nothing is read or written |
+| 2 | A usage error: a missing or unknown argument, an option value that isn't allowed, or options that don't go together. Nothing is read or written. Also (`ravl replay`) a keystroke that RAVL's menu replays don't handle, named on standard error after the text before it |
 
 `ravl`, `ravl help` and `--help`/`--version` print help or the version
 and exit with 0; `ravl` with no command prints the help on standard error
@@ -16,12 +16,14 @@ and exits with 2.
 
 Each row below is run by a test (`crates/ravl-cli/tests/exit_codes.rs`),
 in order, in a copy of AVL's sample folder (`reference/avl-3.52/runs`) with
-six extra files: `refused.avl`, whose only line is a title, so AVL
+seven extra files: `refused.avl`, whose only line is a title, so AVL
 refuses it; `kept.avl`, a copy of `vanilla.avl`; `kept.avl.bak`, so
 `ravl fmt --write` can't keep its backup; and `stops.avl`, a copy of
 `vanilla.avl` whose run-case file `stops.run` has a blank value, on which
 AVL's start-up stops; and `fs.txt`, AVL's strip-force MRF file for
-`vanilla` (`reference/outputs/vanilla/mrf/fs-1.txt`).
+`vanilla` (`reference/outputs/vanilla/mrf/fs-1.txt`); and `oper.keys`,
+AVL keystrokes that solve plane's run case 1 in OPER (`oper`, `x`, a
+blank line, `quit`).
 
 | Command line | What happens | Code |
 |--------------|--------------|------|
@@ -116,5 +118,8 @@ AVL's start-up stops; and `fs.txt`, AVL's strip-force MRF file for
 | `ravl locus plane.avl --speed 10:30:5` | Prints run case 1's eigenvalues at five speeds | 0 |
 | `ravl locus plane.avl --mass 0:1:2` | SYSMAT refuses a zero mass | 1 |
 | `ravl locus plane.avl --speed 10:30` | The sweep needs a count | 2 |
+| `ravl replay plane.avl oper.keys` | Prints OPER's text for the keystrokes | 0 |
+| `ravl replay plane.avl missing.keys` | The keystroke file can't be read | 1 |
+| `ravl replay plane.avl` | The keystroke file is missing | 2 |
 | `ravl completions bash` | Prints the bash completion script | 0 |
 | `ravl completions tcsh` | Not a shell it knows | 2 |

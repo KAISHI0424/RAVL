@@ -708,6 +708,16 @@ pub enum Command {
         #[arg(short, long)]
         quiet: bool,
     },
+    /// Feed an AVL keystroke file (what one types after starting avl
+    /// FILE) through RAVL's replays of AVL's OPER and MODE menus and print
+    /// their terminal text (a RAVL addition); a command RAVL does not
+    /// replay stops it with exit code 2
+    Replay {
+        /// The .avl file (with the .run and .mass files beside it)
+        file: PathBuf,
+        /// The keystroke file: oper and mode enter those menus, quit ends
+        keys: PathBuf,
+    },
     /// Print a completion script for ravl's subcommands and options in
     /// the given shell's language (install it as the shell's docs say)
     Completions {
@@ -1017,6 +1027,7 @@ impl Command {
             | Command::Run { .. }
             | Command::Loads { .. }
             | Command::Locus { .. }
+            | Command::Replay { .. }
             | Command::Trim { .. }
             | Command::Modes { .. } => None,
         }
@@ -1090,6 +1101,7 @@ mod tests {
                 "loads",
                 "response",
                 "locus",
+                "replay",
                 "completions"
             ]
         );

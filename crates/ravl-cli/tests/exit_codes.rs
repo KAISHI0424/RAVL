@@ -67,6 +67,8 @@ fn every_row_gives_its_code() {
     )
     .unwrap();
 
+    // T1058: keystrokes for `ravl replay`.
+    std::fs::write(dir.join("oper.keys"), "oper\nx\n\nquit\n").unwrap();
     let rows = rows(&page);
     let mut seen: BTreeMap<String, BTreeSet<i32>> = BTreeMap::new();
     for (command, code) in &rows {
@@ -92,17 +94,17 @@ fn every_row_gives_its_code() {
         let sub = words.get(1).copied().unwrap_or("");
         if [
             "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge",
-            "modes", "trim", "shear", "run", "loads", "response", "locus",
+            "modes", "trim", "shear", "run", "loads", "response", "locus", "replay",
         ]
         .contains(&sub)
         {
             seen.entry(sub.to_string()).or_default().insert(*code);
         }
     }
-    assert_eq!(rows.len(), 93);
+    assert_eq!(rows.len(), 96);
     for sub in [
         "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge", "modes",
-        "trim", "shear", "run", "loads", "response", "locus",
+        "trim", "shear", "run", "loads", "response", "locus", "replay",
     ] {
         assert_eq!(
             seen[sub],

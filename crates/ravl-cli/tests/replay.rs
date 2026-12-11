@@ -1,0 +1,248 @@
+//! T1058: `ravl replay FILE.avl KEYS` feeds an AVL keystroke file through
+//! OPER's and MODE's replays and prints their text.
+//!
+//! - The recorded sessions of `tests/data/operxfail` (plane, a failed `X`)
+//!   and `tests/data/modenc` (plane `N` then `C`, supra `N` on all cases
+//!   then case 2, supra with an ill-posed case) replayed from the CLI equal,
+//!   byte for byte, the text of `oper_session` and `mode_session` driven
+//!   here as the library tests (`oper_x_fail.rs`, `mode_nc.rs`) drive them,
+//!   and hold what AVL's logs show (the failed trim, 16, 48 and 32 modes,
+//!   the skipped case).
+//! - A command RAVL does not replay (in OPER, in MODE, at the top level)
+//!   exits with code 2 and its name, after the text before it; keystrokes
+//!   that end inside a menu exit 1; missing files exit 1.
+
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use assert_cmd::Command;
+use ravl_aero::oper::{OperContext, RunFiles, oper_session};
+use ravl_aero::operx::OperSolver;
+use ravl_aero::options::OperOptions;
+use ravl_aero::refmenu::References;
+use ravl_dyn::modemenu::{ModeContext, ModeSession, mode_session};
+use ravl_geom::mesh::Mesh;
+use ravl_io::case::RunFile;
+use ravl_io::run::mass::MassValues;
+use ravl_io::run::tables::UnitNames;
+use ravl_testdata::{runs_dir, workspace_root};
+
+fn scratch(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ravl-replay-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn replay(dir: &Path, avl: &Path, keys: &Path) -> Output {
+    Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(dir)
+        .arg("replay")
+        .arg(avl)
+        .arg(keys)
+        .output()
+        .unwrap()
+}
+
+/// The text the library's replays give for `keys` on sample `name`,
+/// driven as the library tests drive them: OPER with its full context,
+/// MODE with OPER's solver, sharing the run cases.
+fn library_text(name: &str, keys: &str) -> Vec<u8> {
+    let path = runs_dir().join(format!("{name}.avl"));
+    let case = ravl_io::case::load(&path).unwrap();
+    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+    let mesh = Mesh::from_avl(&case.avl, &runs_dir(), latin1).unwrap();
+    let RunFile::Read { mut tables, .. } = case.run.clone() else {
+        panic!("{name} has a .run file");
+    };
+    let units = UnitNames::from_mass(case.mass.as_ref().unwrap());
+    let mass = MassValues::from_file(case.mass.as_ref());
+    let mut options = OperOptions::new(&case.avl);
+    let mut references = References::new(&case.avl);
+    let mut files = RunFiles {
+        dir: PathBuf::from("."),
+        default_name: format!("{name}.run"),
+    };
+    let avl = case.avl.clone();
+    let mut solver = OperSolver::new(case, mesh);
+    let mut session = ModeSession::default();
+    let (mut irun, mut irune) = (1, 0);
+    let mut out = Vec::new();
+    let mut lines = keys.lines();
+    loop {
+        match lines.next() {
+            Some("oper") => {
+                let mut cx = OperContext {
+                    file: &avl,
+                    tables: &mut tables,
+                    irun: &mut irun,
+                    irune: &mut irune,
+                    units: &units,
+                    latin1,
+                    files: Some(&mut files),
+                    mass: Some(&mass),
+                    options: Some(&mut options),
+                    references: Some(&mut references),
+                    solver: Some(&mut solver),
+                };
+                let (text, end) = oper_session(&mut cx, lines.by_ref());
+                assert_eq!(end, Ok(()), "{name}");
+                out.extend(text);
+            }
+            Some("mode") => {
+                let mut cx = ModeContext {
+                    tables: &mut tables,
+                    irun: &mut irun,
+                    units: &units,
+                    fildef: name,
+                    solver: Some(&mut solver),
+                };
+                let (text, end) =
+                    mode_session(&mut session, &mut cx, lines.by_ref(), |_| unreachable!());
+                assert_eq!(end, Ok(()), "{name}");
+                out.extend(text.into_bytes());
+            }
+            Some("quit") => break,
+            other => panic!("{name}: {other:?}"),
+        }
+    }
+    assert_eq!(lines.next(), None);
+    out
+}
+
+/// Replays a recorded session from the CLI; checks it against the
+/// library's text and returns it.
+fn recorded(name: &str, keys: &str) -> String {
+    let keys_path = workspace_root().join("tests/data").join(keys);
+    let dir = scratch(&keys.replace('/', "-"));
+    let out = replay(&dir, &runs_dir().join(format!("{name}.avl")), &keys_path);
+    assert!(
+        out.status.success(),
+        "{keys}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stderr.is_empty(), "{keys}");
+    let expected = library_text(name, &std::fs::read_to_string(&keys_path).unwrap());
+    assert!(out.stdout == expected, "{keys}: differs from the library");
+    // Nothing written beside the run.
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "{keys}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn mode_lines(text: &str) -> usize {
+    text.lines().filter(|l| l.starts_with("  mode")).count()
+}
+
+#[test]
+fn plane_failed_trim_equals_the_library() {
+    let text = recorded("plane", "operxfail/plane-xfail.keys");
+    assert_eq!(
+        text.matches(" Cannot trim.  Alpha too large.  a =").count(),
+        1
+    );
+    assert_eq!(text.matches("* Execute flow calculation first!").count(), 1);
+    assert_eq!(
+        text.matches("Vortex Lattice Output -- Total Forces")
+            .count(),
+        2
+    );
+    assert_eq!(text.matches(" Operation of run case").count(), 7);
+}
+
+#[test]
+fn mode_sessions_equal_the_library() {
+    let text = recorded("plane", "modenc/plane-nc.keys");
+    assert_eq!(mode_lines(&text), 16);
+    // N's roll mode, then C's (AVL's log prints the same digits; RAVL
+    // lists the modes in its eigenvalue solver's order).
+    let roll = |v: &str| {
+        text.lines()
+            .filter(|l| l.starts_with("  mode") && l[9..].trim_start().starts_with(v))
+            .count()
+    };
+    assert_eq!((roll("-12.9031 "), roll("-13.6514 ")), (1, 1), "{text}");
+    assert_eq!(mode_lines(&recorded("supra", "modenc/supra-n.keys")), 48);
+    let skip = recorded("supra", "modenc/supra-skip.keys");
+    assert_eq!(mode_lines(&skip), 32);
+    assert_eq!(skip.matches("** Skipping ill-posed run case").count(), 1);
+}
+
+fn stopped(keys: &str, tag: &str) -> Output {
+    let dir = scratch(tag);
+    let k = dir.join("keys.txt");
+    std::fs::write(&k, keys).unwrap();
+    replay(&dir, &runs_dir().join("plane.avl"), &k)
+}
+
+#[test]
+fn unsupported_commands_exit_2_with_their_name() {
+    for (keys, tag, msg, before) in [
+        (
+            "oper\ng\n",
+            "oper-g",
+            "OPER command \"G\" is not replayed by RAVL",
+            " Operation of run case",
+        ),
+        (
+            "oper\ndE\n",
+            "oper-de",
+            "OPER command \"DE\" is not replayed by RAVL",
+            " Operation of run case",
+        ),
+        (
+            "mode\ns\n",
+            "mode-s",
+            "MODE command \"S\" is not replayed by RAVL",
+            "Run-case parameters for eigenmode analyses",
+        ),
+        (
+            "oper\n\nplop\n",
+            "top",
+            "the top-level command \"PLOP\" is not replayed by RAVL",
+            " Operation of run case",
+        ),
+    ] {
+        let out = stopped(keys, tag);
+        assert_eq!(out.status.code(), Some(2), "{keys:?}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.starts_with("ravl replay: "), "{err}");
+        assert!(err.trim_end().ends_with(msg), "{keys:?}: {err}");
+        assert_eq!(err.lines().count(), 1, "{err}");
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains(before),
+            "{keys:?}"
+        );
+    }
+}
+
+#[test]
+fn keystrokes_ending_in_a_menu_exit_1() {
+    for (keys, menu) in [("oper\n", "OPER"), ("mode\n", "MODE")] {
+        let out = stopped(keys, &format!("ended-{menu}"));
+        assert_eq!(out.status.code(), Some(1), "{keys:?}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            err.trim_end().ends_with(&format!(
+                "{menu} stopped: the keystrokes end inside the menu (a blank line leaves it)"
+            )),
+            "{err}"
+        );
+    }
+    // The end of the file at the top level is a normal end.
+    let out = stopped("oper\n\n", "top-end");
+    assert_eq!(out.status.code(), Some(0));
+}
+
+#[test]
+fn missing_files_exit_1() {
+    let dir = scratch("missing");
+    let out = replay(&dir, &runs_dir().join("plane.avl"), &dir.join("none.keys"));
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).starts_with("ravl replay: can't read "));
+    let k = dir.join("keys.txt");
+    std::fs::write(&k, "quit\n").unwrap();
+    let out = replay(&dir, &dir.join("none.avl"), &k);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+}

@@ -223,6 +223,7 @@ fn the_command_line_is_the_programs() {
                     "quiet".into()
                 ]
             ),
+            ("replay".to_string(), vec![]),
             ("completions".to_string(), vec![]),
         ]
     );
@@ -293,6 +294,7 @@ fn man_pages_match_the_snapshots() {
             "ravl-loads.1",
             "ravl-response.1",
             "ravl-locus.1",
+            "ravl-replay.1",
             "ravl-completions.1",
             "ravl-help.1"
         ]
@@ -366,6 +368,7 @@ fn xtask_writes_every_asset() {
         "ravl-loads.1",
         "ravl-response.1",
         "ravl-locus.1",
+        "ravl-replay.1",
         "ravl-completions.1",
         "ravl-help.1",
     ];

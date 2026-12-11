@@ -41,7 +41,7 @@ pub use solver::{
     SurfaceLocalRow, TotalRow, TraceRow, TraceVelRow, VISCOUS_CASES, VelRow, parse_solver,
     reference_solver, solver_rows,
 };
-pub use trmset::{TrimSetupState, parse_trim_setup, trim_setup_states};
+pub use trmset::{TrimSetupState, looping_setup_states, parse_trim_setup, trim_setup_states};
 
 /// AVL version the reference data comes from.
 pub const AVL_VERSION: &str = "3.52";

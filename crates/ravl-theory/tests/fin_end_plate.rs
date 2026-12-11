@@ -37,6 +37,7 @@ use ravl_aero::{OperatingPoint, solve};
 use ravl_geom::Vec3;
 use ravl_geom::mesh::Mesh;
 use ravl_io::avl::parse_avl;
+use ravl_testdata::exact_match_tol;
 use ravl_theory::analytic::{end_plate_factor, helmbold_lift_slope};
 
 const ONE: &str = "COMPONENT\n1\n";
@@ -92,8 +93,13 @@ fn tail_as_end_plate_on_a_free_fin() {
         "{alone} {z_alone}"
     );
     // Mid-height tail: the plane of the fin's mirror symmetry.
+    // Bit for bit with glibc's math; off glibc, 1e-12 of the value
+    // (Kaishi's 2026-12-07 rule for exact-match tests).
     let (mid, _) = fin(&file(0.5, 0.5, 16, ONE, false));
-    assert_eq!(mid, alone);
+    match exact_match_tol() {
+        None => assert_eq!(mid, alone),
+        Some(tol) => assert!((mid - alone).abs() <= tol * alone.abs(), "{mid} {alone}"),
+    }
     // Root tail = T-tail, centre of pressure mirrored.
     let (top, z_top) = fin(&file(0.5, 1.0, 16, ONE, false));
     let (root, z_root) = fin(&file(0.5, 0.0, 16, ONE, false));

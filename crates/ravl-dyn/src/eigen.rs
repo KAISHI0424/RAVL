@@ -436,3 +436,101 @@ pub fn eigenvalue_change(mode: &Mode, left: &LeftMode, da: &[[f64; NSYS]; NSYS])
     }
     Eigenvalue { re, im }
 }
+
+/// A stability derivative of SYSMAT's inputs: a force (`CX`, `CY`, `CZ`)
+/// or moment (`Cl`, `Cm`, `Cn`) coefficient's derivative with respect to
+/// one of the six velocity and rate components (`u`, `v`, `w`, `p`, `q`,
+/// `r`), as `SysInputs::cftot_u` and `SysInputs::cmtot_u` hold them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Derivative {
+    /// `false` for a force, `true` for a moment.
+    pub moment: bool,
+    /// The coefficient's axis: 0, 1, 2 for x, y, z (`CX`/`Cl` ...).
+    pub axis: usize,
+    /// The component: 0 to 5 for `u`, `v`, `w`, `p`, `q`, `r`.
+    pub component: usize,
+}
+
+impl Derivative {
+    /// All 36, forces first, each by axis then component.
+    #[must_use]
+    pub fn all() -> Vec<Self> {
+        let mut out = Vec::with_capacity(36);
+        for moment in [false, true] {
+            for axis in 0..3 {
+                for component in 0..6 {
+                    out.push(Self {
+                        moment,
+                        axis,
+                        component,
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    /// Its name, e.g. `CZ_w` or `Cm_q`.
+    #[must_use]
+    pub fn name(self) -> String {
+        let coef = if self.moment {
+            ["Cl", "Cm", "Cn"][self.axis]
+        } else {
+            ["CX", "CY", "CZ"][self.axis]
+        };
+        format!("{coef}_{}", ["u", "v", "w", "p", "q", "r"][self.component])
+    }
+
+    /// The change of SYSMAT's `A` per unit of this derivative: SYSMAT is
+    /// affine in it, so the difference of the systems at the value plus
+    /// and minus one half.
+    ///
+    /// # Errors
+    /// When SYSMAT refuses the inputs.
+    pub fn matrix_change(
+        self,
+        inp: &crate::sysmat::SysInputs,
+    ) -> Result<[[f64; NSYS]; NSYS], Vec<crate::sysmat::Missing>> {
+        let moved = |d: f64| {
+            let mut p = inp.clone();
+            let table = if self.moment {
+                &mut p.cmtot_u
+            } else {
+                &mut p.cftot_u
+            };
+            table[self.component][self.axis] += d;
+            crate::sysmat::sysmat(&p).map(|s| s.a)
+        };
+        let (a1, a0) = (moved(0.5)?, moved(-0.5)?);
+        Ok(std::array::from_fn(|i| {
+            std::array::from_fn(|j| a1[i][j] - a0[i][j])
+        }))
+    }
+}
+
+/// The sensitivity table: for each of the 36 derivatives ([`Derivative::all`]
+/// order), the change of each mode's eigenvalue per unit of it
+/// ([`eigenvalue_change`]). `modes` and `left` as [`left_modes`] pairs them.
+///
+/// # Errors
+/// When SYSMAT refuses the inputs.
+pub fn sensitivity_table(
+    inp: &crate::sysmat::SysInputs,
+    modes: &[Mode],
+    left: &[LeftMode],
+) -> Result<Vec<(Derivative, Vec<Eigenvalue>)>, Vec<crate::sysmat::Missing>> {
+    Derivative::all()
+        .into_iter()
+        .map(|d| {
+            let da = d.matrix_change(inp)?;
+            Ok((
+                d,
+                modes
+                    .iter()
+                    .zip(left)
+                    .map(|(m, l)| eigenvalue_change(m, l, &da))
+                    .collect(),
+            ))
+        })
+        .collect()
+}

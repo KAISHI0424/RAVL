@@ -1,4 +1,63 @@
 //! RAVL flight dynamics: trim, mass properties and eigenmodes.
+//!
+//! Ports of AVL 3.52's MODE menu (amode.f): the state-space system of a
+//! trimmed run case ([`sysmat`], [`appmat`]), its eigenvalues and
+//! eigenvectors ([`eigenvalues`], [`eigenmodes`], with AVL's `ETOL`
+//! filter), the well-posedness check ([`run_check`]) and MODE's text: the
+//! eigenvalue file ([`eig_file`], [`read_eig_file`]), the run-case table
+//! ([`run_list`]), the system matrices ([`sys_text`]) and the mode listing
+//! ([`mode_list`]).
+//!
+//! # Example
+//!
+//! The eigenvalues of `plane`'s run case from the state AVL's MODE
+//! command trimmed it to (`reference/outputs/plane/sys.txt`): SYSMAT, the
+//! eigenvalues, and the line AVL's `W` command writes for each.
+//!
+//! ```
+//! use ravl_dyn::{SysInputs, eig_file, eigenvalues, sysmat};
+//!
+//! let st = &ravl_testdata::sys_dump("plane").unwrap()[0].state;
+//! let half = |v: &[f64; 6], m: usize| [v[3 * m], v[3 * m + 1], v[3 * m + 2]];
+//! let inp = SysInputs {
+//!     parval: st.parval.clone().try_into().unwrap(),
+//!     unitl: st.refs[0],
+//!     sref: st.refs[1],
+//!     cref: st.refs[2],
+//!     bref: st.refs[3],
+//!     amass: st.amass,
+//!     ainer: st.ainer,
+//!     vinf: st.vinf,
+//!     wrot: st.wrot,
+//!     cftot: half(&st.ftot, 0),
+//!     cmtot: half(&st.ftot, 1),
+//!     cftot_u: st.ftot_u.map(|r| half(&r, 0)),
+//!     cmtot_u: st.ftot_u.map(|r| half(&r, 1)),
+//!     cftot_d: st.ftot_d.iter().map(|r| half(r, 0)).collect(),
+//!     cmtot_d: st.ftot_d.iter().map(|r| half(r, 1)).collect(),
+//! };
+//! let system = sysmat(&inp).unwrap();
+//! let vee = inp.parval[ravl_dyn::sysmat::ip::VEE];
+//! let values = eigenvalues(&system.a, vee, inp.bref, inp.unitl).unwrap();
+//!
+//! // plane's 8 eigenvalues, as AVL wrote them to eig.txt.
+//! let eig = std::fs::read_to_string(ravl_testdata::outputs_dir().join("plane/eig.txt")).unwrap();
+//! let avl = ravl_testdata::parse_eig(&eig).unwrap();
+//! assert_eq!(values.len(), 8);
+//! for w in &avl {
+//!     let nearest = values
+//!         .iter()
+//!         .map(|v| (v.re - w.re).hypot(v.im - w.im))
+//!         .fold(f64::INFINITY, f64::min);
+//!     assert!(nearest <= 1e-6 * w.re.hypot(w.im));
+//! }
+//!
+//! // The file text: three header lines, then one line per eigenvalue.
+//! let text = eig_file("Plane Vanilla", &[(1, values)]);
+//! assert_eq!(text.lines().count(), 3 + 8);
+//! ```
+
+#![warn(missing_docs)]
 
 pub mod autil;
 pub mod eigen;

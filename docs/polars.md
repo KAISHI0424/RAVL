@@ -107,7 +107,12 @@ could not be read) and `CasePolarsError`, which names the side file.
   edges; `trim_case_with_polars_clamps` does the same for a trim, at the
   trimmed state.
 - `solve_batch_with_polars` solves many states (a sweep) in parallel,
-  each exactly as `solve_with_span_polars` solves it alone.
+  each exactly as `solve_with_span_polars` solves it alone;
+  `solve_batch_with_polars_clamps` adds each state's clamped strips.
+- Sweep tables: `polar_row` turns a state into a sweep row and its clamp
+  count, `polar_table_csv` writes the sweep table of `ravl_aero::sweep`
+  with a `CLAMPED_COLUMN` (`clamped`, the number of clamped strips) before
+  `error`, and `read_polar_table_csv` reads it back exactly.
 
 ## Example
 

@@ -979,3 +979,129 @@ pub fn solve_batch_with_polars(
         .map(|p| solve_with_span_polars(prepared, file, mesh, p, deldes, polars, reynolds))
         .collect()
 }
+
+/// [`solve_batch_with_polars`] that also reports each state's clamped
+/// strips, as [`solve_with_span_polars_clamps`] reports them for that
+/// state alone.
+#[must_use]
+pub fn solve_batch_with_polars_clamps(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    points: &[crate::exec::OperatingPoint],
+    deldes: &[f64],
+    polars: Option<&SpanPolars>,
+    reynolds: &[f64],
+) -> Vec<Result<(crate::exec::Solution, StripClamps), PolarSolveError>> {
+    use rayon::prelude::*;
+    points
+        .par_iter()
+        .map(|p| solve_with_span_polars_clamps(prepared, file, mesh, p, deldes, polars, reynolds))
+        .collect()
+}
+
+/// A sweep row ([`crate::sweep::row`]) of a state solved with polars, and
+/// how many of its strips' lookups clamped (`None` for a failed state).
+#[must_use]
+pub fn polar_row(
+    point: &crate::exec::OperatingPoint,
+    result: &Result<(crate::exec::Solution, StripClamps), PolarSolveError>,
+) -> (crate::sweep::SweepRow, Option<usize>) {
+    match result {
+        Ok((solution, clamps)) => (
+            crate::sweep::row(point, &Ok(solution.clone())),
+            Some(clamps.len()),
+        ),
+        Err(e) => {
+            let row = crate::sweep::SweepRow {
+                alpha: point.alpha,
+                beta: point.beta,
+                wrot: [point.wrot.x, point.wrot.y, point.wrot.z],
+                delcon: point.delcon.clone(),
+                result: Err(e.to_string().replace(',', ";").replace(['\n', '\r'], " ")),
+                derivatives: None,
+            };
+            (row, None)
+        }
+    }
+}
+
+/// The column [`polar_table_csv`] adds before `error`: how many strips'
+/// lookups clamped in the state.
+pub const CLAMPED_COLUMN: &str = "clamped";
+
+/// A sweep table with polars: [`crate::sweep::table_csv`] of the rows
+/// with the [`CLAMPED_COLUMN`] before `error` (empty for a failed state).
+///
+/// # Errors
+/// As [`crate::sweep::table_csv`].
+pub fn polar_table_csv(
+    rows: &[(crate::sweep::SweepRow, Option<usize>)],
+) -> Result<String, crate::sweep::TableError> {
+    let plain: Vec<crate::sweep::SweepRow> = rows.iter().map(|(r, _)| r.clone()).collect();
+    let text = crate::sweep::table_csv(&plain)?;
+    let mut out = String::with_capacity(text.len() + 8 * rows.len());
+    for (k, line) in text.lines().enumerate() {
+        // The error text holds no comma (table_csv writes them as
+        // semicolons): the last comma starts the error field.
+        let cut = line.rfind(',').unwrap_or(line.len());
+        let extra = if k == 0 {
+            CLAMPED_COLUMN.to_string()
+        } else {
+            rows[k - 1].1.map_or(String::new(), |n| n.to_string())
+        };
+        out.push_str(&line[..cut]);
+        out.push(',');
+        out.push_str(&extra);
+        out.push_str(&line[cut..]);
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+/// Reads [`polar_table_csv`]'s text back.
+///
+/// # Errors
+/// [`crate::sweep::TableError::Header`] when the header has no
+/// [`CLAMPED_COLUMN`] before `error`, [`crate::sweep::TableError::Line`]
+/// for a line whose count does not read (or is given for a failed state,
+/// or missing for a solved one), else as [`crate::sweep::read_table_csv`].
+pub fn read_polar_table_csv(
+    text: &str,
+) -> Result<Vec<(crate::sweep::SweepRow, Option<usize>)>, crate::sweep::TableError> {
+    use crate::sweep::TableError;
+    let mut plain = String::with_capacity(text.len());
+    let mut counts = Vec::new();
+    for (k, line) in text.lines().enumerate() {
+        let cut = line.rfind(',').ok_or(if k == 0 {
+            TableError::Header
+        } else {
+            TableError::Line { line: k + 1 }
+        })?;
+        let (head, error) = line.split_at(cut);
+        let col = head.rfind(',').map_or(0, |c| c + 1);
+        let field = &head[col..];
+        if k == 0 {
+            if field != CLAMPED_COLUMN {
+                return Err(TableError::Header);
+            }
+        } else if field.is_empty() {
+            counts.push(None);
+        } else {
+            let n = field
+                .parse::<usize>()
+                .map_err(|_| TableError::Line { line: k + 1 })?;
+            counts.push(Some(n));
+        }
+        plain.push_str(&head[..col.saturating_sub(1)]);
+        plain.push_str(error);
+        plain.push('\n');
+    }
+    let rows = crate::sweep::read_table_csv(&plain)?;
+    for (k, (r, n)) in rows.iter().zip(&counts).enumerate() {
+        if r.result.is_ok() != n.is_some() {
+            return Err(TableError::Line { line: k + 2 });
+        }
+    }
+    Ok(rows.into_iter().zip(counts).collect())
+}

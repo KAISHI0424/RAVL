@@ -8,6 +8,9 @@ use ravl_io::userio::getint_fields;
 
 use crate::eigen::{EigData, read_eig_file};
 use crate::listing::run_list;
+use crate::modetime::{TimeMenu, time_menu};
+use crate::parmod::{ParmodState, ParmodStop, askc_split, parmod};
+use ravl_io::run::read::RunTables;
 
 /// MODE's command prompt (`ASKC(' .MODE^', ...)`), with the blank line
 /// before it.
@@ -215,4 +218,146 @@ pub fn overlay_command<'i>(
         Err(_) => out.push_str(" File READ error\n"),
     }
     Ok(out)
+}
+
+/// MODE's state that outlives one command: `IRUNE` (0 = all run cases),
+/// the stale `IINPUT(1)`, the `T` menu, the overlay and the movie toggle
+/// `LSVMOV`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ModeSession {
+    /// `IRUNE`: the run case the commands work on, 0 for all.
+    pub irune: usize,
+    /// `IINPUT(1)` as the last command line left it.
+    pub last: LastInteger,
+    /// The `T` menu's settings and stale number.
+    pub time: TimeMenu,
+    /// The `D` command's overlay (`OVERLAY` is switched off on entry).
+    pub overlay: Overlay,
+    /// `LSVMOV`: the `G` command's movie toggle.
+    pub lsvmov: bool,
+}
+
+/// Why [`mode_session`] stopped before the blank line that leaves MODE.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModeStop {
+    /// The input ended while MODE waited for a line.
+    InputEnded,
+    /// The `M` command's `PARMOD` stopped.
+    Parmod(ParmodStop),
+    /// A command RAVL does not replay here (eigenmodes, system matrices,
+    /// files, plots: `N`, `C`, `S`, `SC`, `W`, `P`, `B`, `R`, `X`, `A`,
+    /// `H`, `U`), as `askc_split` gave it.
+    Unsupported(String),
+}
+
+/// What [`mode_session`] works on besides its own state.
+#[derive(Debug)]
+pub struct ModeContext<'a> {
+    /// The run-case tables `M` changes.
+    pub tables: &'a mut RunTables,
+    /// `IRUN`, OPER's current case (from 1): `M`'s `-` may move it, and
+    /// MODE puts it back on the way out.
+    pub irun: &'a mut usize,
+    /// The unit names of the listings.
+    pub units: &'a UnitNames,
+    /// `FILDEF`, the configuration name AVL was given (for `D`'s default).
+    pub fildef: &'a str,
+}
+
+const UNSUPPORTED: [&str; 12] = [
+    "N   ", "C   ", "S   ", "SC  ", "W   ", "P   ", "B   ", "R   ", "X   ", "A   ", "H   ", "U   ",
+];
+
+/// One call of AVL's MODE menu, replayed line by line: the entry line,
+/// then the menu before each command and the prompt, for the commands
+/// that need no eigenmode computation or plot: a run-case number, `?`,
+/// `M` (`PARMOD` on `IRUNE`), `T`, `D` (files opened with `read`), `G`,
+/// `Z` ("No plot to zoom", the prompt without the menu), unknown commands
+/// and the blank line that leaves (`IRUN` restored). Returns the terminal
+/// text.
+///
+/// # Errors
+/// [`ModeStop`] when the input ends, `PARMOD` stops, or a command needs
+/// what RAVL does not replay here.
+// Ported from AVL 3.52 amode.f: MODE (menu loop)
+pub fn mode_session<'i>(
+    s: &mut ModeSession,
+    cx: &mut ModeContext<'_>,
+    input: impl IntoIterator<Item = &'i str>,
+    mut read: impl FnMut(&str) -> std::io::Result<String>,
+) -> (String, Result<(), ModeStop>) {
+    let mut lines = input.into_iter();
+    let irun0 = *cx.irun;
+    let mut out = mode_entry_line(cx.units);
+    s.overlay.on = false;
+    let mut menu = true;
+    let r = loop {
+        if menu {
+            out.push_str(&mode_menu(
+                &cx.tables.parval[..cx.tables.nrun],
+                cx.units,
+                s.irune,
+                s.lsvmov,
+            ));
+        }
+        menu = true;
+        out.push_str(MODE_PROMPT);
+        let Some(line) = lines.next() else {
+            break Err(ModeStop::InputEnded);
+        };
+        let (com, arg) = askc_split(line);
+        if com == "    " {
+            *cx.irun = irun0;
+            break Ok(());
+        }
+        if com == "?   " {
+            continue;
+        }
+        match select_run_case(&com, cx.tables.nrun, &mut s.last) {
+            CaseSelection::Selected(ir) => {
+                s.irune = ir;
+                continue;
+            }
+            CaseSelection::Undefined => {
+                out.push_str(CASE_NOT_DEFINED);
+                continue;
+            }
+            CaseSelection::NotANumber => arguments_first_integer(&arg, &mut s.last),
+        }
+        match com.as_str() {
+            "M   " => {
+                let mut st = ParmodState {
+                    tables: cx.tables,
+                    irun: cx.irun,
+                    irune: &mut s.irune,
+                };
+                let ire = *st.irune;
+                let (text, end) = parmod(&mut st, cx.units, ire, lines.by_ref());
+                out.push_str(&text);
+                if let Err(e) = end {
+                    break Err(ModeStop::Parmod(e));
+                }
+            }
+            "T   " => {
+                let (text, end) = time_menu(&mut s.time, lines.by_ref());
+                out.push_str(&text);
+                if end.is_err() {
+                    break Err(ModeStop::InputEnded);
+                }
+                menu = false;
+            }
+            "D   " => match overlay_command(&mut s.overlay, cx.fildef, &mut lines, &mut read) {
+                Ok(text) => out.push_str(&text),
+                Err(NameMissing) => break Err(ModeStop::InputEnded),
+            },
+            "G   " => s.lsvmov = !s.lsvmov,
+            "Z   " => {
+                out.push_str(" No plot to zoom\n");
+                menu = false;
+            }
+            c if UNSUPPORTED.contains(&c) => break Err(ModeStop::Unsupported(com)),
+            _ => out.push_str(OPTION_NOT_RECOGNIZED),
+        }
+    };
+    (out, r)
 }

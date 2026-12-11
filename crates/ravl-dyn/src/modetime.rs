@@ -82,6 +82,9 @@ pub fn time_settings_listing(s: &TimeSettings) -> String {
 /// number of a line counts. Values are not checked (AVL takes a negative
 /// or zero time). Other items print "Item not recognized".
 ///
+/// The menu takes lines from `input` only up to its blank line, so a
+/// caller can pass `iter.by_ref()` and go on reading after it.
+///
 /// # Errors
 /// [`InputEnded`] when the input runs out before the blank line.
 // Ported from AVL 3.52 amode.f: MODE (T command)
@@ -89,19 +92,21 @@ pub fn time_menu<'i>(
     menu: &mut TimeMenu,
     input: impl IntoIterator<Item = &'i str>,
 ) -> (String, Result<(), InputEnded>) {
-    let lines: Vec<&str> = input.into_iter().collect();
+    let mut lines = input.into_iter();
     let mut out = String::new();
-    let r = run(menu, &lines, &mut out);
+    let r = run(menu, &mut lines, &mut out);
     (out, r)
 }
 
-fn run(menu: &mut TimeMenu, lines: &[&str], out: &mut String) -> Result<(), InputEnded> {
-    let mut at = 0;
+fn run<'i>(
+    menu: &mut TimeMenu,
+    lines: &mut impl Iterator<Item = &'i str>,
+    out: &mut String,
+) -> Result<(), InputEnded> {
     loop {
         out.push_str(&time_settings_listing(&menu.settings));
         out.push_str("\n Select item,value   c>  ");
-        let line = lines.get(at).ok_or(InputEnded)?;
-        at += 1;
+        let line = lines.next().ok_or(InputEnded)?;
         let (item, arg) = askc_split(line);
         if item == "    " {
             return Ok(());
@@ -121,22 +126,30 @@ fn run(menu: &mut TimeMenu, lines: &[&str], out: &mut String) -> Result<(), Inpu
                 menu.last_number = rinp[0];
                 *value = rinp[0];
             }
-            _ => loop {
+            _ => {
                 out.push_str(" Enter new ");
                 out.push_str(name);
                 out.push_str(": ");
-                match read_reals_from_records(&lines[at..], 1) {
-                    Ok((fields, used)) => {
-                        at += used;
-                        if let Some(v) = fields[0].value {
-                            *value = v;
+                // READ(*,*): records without an item are skipped, a record
+                // that is not a number asks again.
+                loop {
+                    let record = lines.next().ok_or(InputEnded)?;
+                    match read_reals_from_records(&[record], 1) {
+                        Ok((fields, _)) => {
+                            if let Some(v) = fields[0].value {
+                                *value = v;
+                            }
+                            break;
                         }
-                        break;
+                        Err(RecordsError::End) => {}
+                        Err(RecordsError::NotANumber { .. }) => {
+                            out.push_str(" Enter new ");
+                            out.push_str(name);
+                            out.push_str(": ");
+                        }
                     }
-                    Err(RecordsError::End) => return Err(InputEnded),
-                    Err(RecordsError::NotANumber { record, .. }) => at += record + 1,
                 }
-            },
+            }
         }
     }
 }

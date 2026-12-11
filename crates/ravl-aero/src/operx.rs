@@ -31,17 +31,22 @@ pub struct OperSolver {
     /// The last solution and its axes while it is valid (`LSOL`): the
     /// listing commands print it.
     pub last: Option<(Trimmed, AxisOptions)>,
+    /// `DELDES`: the design-variable changes OPER's `DE` sets and `X`
+    /// solves with (zeroed by `I`).
+    pub deldes: Vec<f64>,
 }
 
 impl OperSolver {
     /// A fresh session on `case` and its mesh.
     #[must_use]
     pub fn new(case: Case, mesh: Mesh) -> Self {
+        let deldes = vec![0.0; mesh.n_designs];
         Self {
             case,
             mesh,
             session: Session::new(),
             last: None,
+            deldes,
         }
     }
 }
@@ -150,10 +155,9 @@ fn execute_case(
     let run = case_constraints(&s.case.run, &s.case.avl.header, s.mesh.n_controls, irun - 1)
         .map_err(TrimError::Constraint)?;
     let before = s.session.kept_setup();
-    let deldes = vec![0.0; s.mesh.n_designs];
     let t = s
         .session
-        .exec(&s.case.avl, &s.mesh, &run, &deldes, TRIM_ITERATIONS, axes)?;
+        .exec(&s.case.avl, &s.mesh, &run, &s.deldes, TRIM_ITERATIONS, axes)?;
     let after = s.session.kept_setup();
     let built = match (&before, &after) {
         (Some(a), Some(b)) => !Arc::ptr_eq(a, b),

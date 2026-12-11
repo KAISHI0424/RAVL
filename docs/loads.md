@@ -44,6 +44,10 @@ The bodies' forces (`CFBODY`) are separate from the surfaces'.
 as `BodyLoad`s (BDFORC's per-segment force per unit dynamic pressure, at
 the segment's midpoint); each body's loads sum to its totals.
 
+`Prepared::loads` returns every load of a state at once (surface,
+viscous and body `Load`s, in that order); the totals add only the
+baseline drag `CDo` and, with `IYSYM = 1`, the mirror half.
+
 ## Writing a file
 
 `ravl_aero::loads::write_csv` writes loads of every kind as CSV
@@ -97,6 +101,8 @@ assert!((f.z - want).abs() <= 1e-12 * want.abs());
 - `element_loads_csv.rs`: round trips, the exact line and errors.
 - `body_loads.rs`: each body's loads sum to its totals on bd, bd2 and
   bdc; none without bodies.
+- `prepared_loads.rs`: every load of a state sums to the totals on bd,
+  testcdcl-section and plane.
 - `viscous_loads.rs`: element plus viscous loads sum to the totals on
   the two samples with a polar; none without one.
 - `vortex_forces_fast.rs`, `vortex_forces_batch.rs`: the fast and batch

@@ -1928,6 +1928,38 @@ impl Prepared {
         out
     }
 
+    /// Every load of the state `point`: the vortices' forces
+    /// ([`crate::loads::element_loads`]), the strips' viscous drag
+    /// ([`crate::loads::viscous_loads`]) and the bodies' segment forces
+    /// ([`Prepared::body_loads`]), in that order, per unit dynamic
+    /// pressure. The totals add to them only `CDREF`'s baseline drag and,
+    /// with `IYSYM = 1`, the mirror half; surfaces left out of the totals
+    /// (`NOLOAD`) still have their loads.
+    ///
+    /// # Errors
+    /// As [`Prepared::vortex_forces`], and [`SolveError::Polar`] for a
+    /// drag polar out of order.
+    ///
+    /// # Panics
+    /// As [`Prepared::solve`].
+    pub fn loads(
+        &self,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<Vec<crate::loads::Load>, SolveError> {
+        use crate::loads::{Load, element_loads, viscous_loads};
+        let forces = self.vortex_forces(mesh, point, deldes)?;
+        let mut out: Vec<Load> = element_loads(mesh, &forces)
+            .into_iter()
+            .map(Load::Surface)
+            .collect();
+        let visc = viscous_loads(mesh, &forces, point).map_err(SolveError::Polar)?;
+        out.extend(visc.into_iter().map(Load::Viscous));
+        out.extend(self.body_loads(point).into_iter().map(Load::Body));
+        Ok(out)
+    }
+
     /// [`Prepared::vortex_forces_fast`] at every state of `points` (each
     /// with the design-variable values `deldes`), in parallel over the
     /// states, as [`Prepared::solve_batch`] does for the totals. Each state

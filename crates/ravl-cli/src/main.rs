@@ -39,6 +39,7 @@ fn run(cli: Cli) -> ExitCode {
         Command::Solve {
             file,
             case,
+            run,
             alpha,
             beta,
             mach,
@@ -61,6 +62,7 @@ fn run(cli: Cli) -> ExitCode {
                 controls,
             },
             solve::Listings {
+                run,
                 surfaces,
                 strips,
                 elements,
@@ -79,6 +81,7 @@ fn run(cli: Cli) -> ExitCode {
         Command::Derivs {
             file,
             case,
+            run,
             alpha,
             beta,
             mach,
@@ -97,6 +100,7 @@ fn run(cli: Cli) -> ExitCode {
                 controls,
             },
             solve::Listings {
+                run,
                 derivs: Some(if body {
                     solve::Derivs::Body
                 } else if mixed {
@@ -112,6 +116,7 @@ fn run(cli: Cli) -> ExitCode {
         Command::Hinge {
             file,
             case,
+            run,
             alpha,
             beta,
             mach,
@@ -128,6 +133,7 @@ fn run(cli: Cli) -> ExitCode {
                 controls,
             },
             solve::Listings {
+                run,
                 hinge: true,
                 json,
                 mrf_file: mrf,
@@ -138,6 +144,7 @@ fn run(cli: Cli) -> ExitCode {
         Command::Trim {
             file,
             case,
+            run,
             alpha,
             beta,
             mach,
@@ -154,6 +161,7 @@ fn run(cli: Cli) -> ExitCode {
                 controls,
             },
             solve::Listings {
+                run,
                 trim: true,
                 trace: !json,
                 json,
@@ -164,6 +172,7 @@ fn run(cli: Cli) -> ExitCode {
         Command::Shear {
             file,
             case,
+            run,
             alpha,
             beta,
             mach,
@@ -180,6 +189,7 @@ fn run(cli: Cli) -> ExitCode {
                 controls,
             },
             solve::Listings {
+                run,
                 shear: true,
                 listing: vec![ravl_aero::Listing::Vm],
                 mrf_file: mrf,

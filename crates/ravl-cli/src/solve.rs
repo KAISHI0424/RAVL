@@ -5,7 +5,7 @@
 //! FN, FS, FE, FB on request, T378), or as JSON (`--json`, T351).
 
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use ravl_aero::tpforc::FarFieldValues;
@@ -39,12 +39,13 @@ use serde_json::{Value, json};
 
 use crate::check::{error_text, warning_lines};
 
-/// The run-case file beside `path` as AVL's start-up reads it, with its
-/// warnings (`<run>:<line>: warning: ...`) printed on stderr. `Err` with
-/// the message when AVL would stop on it.
-pub(crate) fn run_file(path: &Path, controls: &[&[u8]]) -> Result<RunFile, String> {
-    let run = companion_path(path, "run");
-    let Ok(bytes) = std::fs::read(&run) else {
+/// The run-case file `run` (the `.run` beside the `.avl` file, or the one
+/// `--run` names) as AVL's start-up reads it, with its warnings
+/// (`<run>:<line>: warning: ...`) printed on stderr; a missing file is
+/// AVL's one default case. `Err` with the message when AVL would stop on
+/// it.
+pub(crate) fn run_file(run: &Path, controls: &[&[u8]]) -> Result<RunFile, String> {
+    let Ok(bytes) = std::fs::read(run) else {
         return Ok(RunFile::Missing);
     };
     let name = run.display().to_string();
@@ -108,7 +109,18 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     let _ = std::io::stderr()
         .lock()
         .write_all(&warning_lines(&name, &file, latin1));
-    let run = match run_file(path, &file.control_name_bytes()) {
+    // `--run FILE` (T903): that file instead of the `.run` beside the
+    // `.avl` file, and it must exist.
+    let run_path = match &listings.run {
+        Some(p) => {
+            if let Err(e) = std::fs::read(p) {
+                return fail(format!("can't read {}: {e}", p.display()));
+            }
+            p.clone()
+        }
+        None => companion_path(path, "run"),
+    };
+    let run = match run_file(&run_path, &file.control_name_bytes()) {
         Ok(r) => r,
         Err(msg) => {
             eprintln!("{msg}");
@@ -138,6 +150,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     }
     let model = Model {
         path,
+        run_path,
         name: &name,
         file: &file,
         mesh: &mesh,
@@ -174,10 +187,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
                 _ => 1,
             };
             if n == 0 {
-                return fail(format!(
-                    "{} holds no run cases",
-                    companion_path(path, "run").display()
-                ));
+                return fail(format!("{} holds no run cases", model.run_path.display()));
             }
             let mut skipped = 0;
             for case in 1..=n {
@@ -245,6 +255,8 @@ struct Solved {
 /// A loaded configuration and its run cases.
 struct Model<'a> {
     path: &'a Path,
+    /// The run-case file read (`--run`, or the `.run` beside the file).
+    run_path: PathBuf,
     name: &'a str,
     file: &'a AvlFile,
     mesh: &'a Mesh,
@@ -294,6 +306,9 @@ pub struct Listings {
     /// `ravl shear --mrf FILE` (T734): also write the MRF file of each
     /// listing in `listing` of every case solved into this file.
     pub mrf_file: Option<std::path::PathBuf>,
+    /// `--run FILE` (T903): read the run cases from this file instead of
+    /// the `.run` file beside the `.avl` file.
+    pub run: Option<std::path::PathBuf>,
 }
 
 /// ST's columns of the controls or design variables.
@@ -403,7 +418,7 @@ impl Model<'_> {
             avl: self.file.clone(),
             mass_path: companion_path(self.path, "mass"),
             mass: None,
-            run_path: companion_path(self.path, "run"),
+            run_path: self.run_path.clone(),
             run: self.edited_run(case).unwrap_or_else(|| self.run.clone()),
         }
     }
@@ -659,7 +674,7 @@ impl Model<'_> {
 
     /// The `.run` file's name as messages print it.
     fn run_name(&self) -> String {
-        companion_path(self.path, "run").display().to_string()
+        self.run_path.display().to_string()
     }
 
     /// `ravl solve --json` (T351): every case asked for as one object;
@@ -676,7 +691,7 @@ impl Model<'_> {
                     eprintln!(
                         "{}: {} holds no run cases",
                         self.command(),
-                        companion_path(self.path, "run").display()
+                        self.run_path.display()
                     );
                     return ExitCode::FAILURE;
                 }
@@ -715,9 +730,7 @@ impl Model<'_> {
             }
         }
         let run = match self.run {
-            RunFile::Read { .. } => {
-                Value::String(companion_path(self.path, "run").display().to_string())
-            }
+            RunFile::Read { .. } => Value::String(self.run_path.display().to_string()),
             _ => Value::Null,
         };
         let failed = !skipped.is_empty();

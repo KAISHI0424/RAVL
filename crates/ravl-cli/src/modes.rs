@@ -58,7 +58,7 @@ pub fn run(path: &Path, case: CaseArg) -> ExitCode {
     let _ = std::io::stderr()
         .lock()
         .write_all(&warning_lines(&name, &file, latin1));
-    let run = match run_file(path, &file.control_name_bytes()) {
+    let run = match run_file(&companion_path(path, "run"), &file.control_name_bytes()) {
         Ok(r) => r,
         Err(msg) => {
             eprintln!("{msg}");

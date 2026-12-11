@@ -133,6 +133,7 @@ Usage: `ravl solve [OPTIONS] <FILE>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--case` | `<N\|all>` | `1` | The run case to run, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those whose trim fails |
+| `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--alpha` | `<DEG>` |  | Set alpha directly to this angle (degrees), as a .run file's `alpha -> alpha = DEG` line does |
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
@@ -159,6 +160,7 @@ Usage: `ravl derivs [OPTIONS] <FILE>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--case` | `<N\|all>` | `1` | The run case to run, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those whose trim fails |
+| `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--alpha` | `<DEG>` |  | Set alpha directly to this angle (degrees) |
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
@@ -181,6 +183,7 @@ Usage: `ravl hinge [OPTIONS] <FILE>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--case` | `<N\|all>` | `1` | The run case to run, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those whose trim fails |
+| `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--alpha` | `<DEG>` |  | Set alpha directly to this angle (degrees) |
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
@@ -215,6 +218,7 @@ Usage: `ravl trim [OPTIONS] <FILE>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--case` | `<N\|all>` | `1` | The run case to trim, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those whose trim fails |
+| `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--alpha` | `<DEG>` |  | Set alpha directly to this angle (degrees) |
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
@@ -235,6 +239,7 @@ Usage: `ravl shear [OPTIONS] <FILE>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--case` | `<N\|all>` | `1` | The run case to run, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those whose trim fails |
+| `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--alpha` | `<DEG>` |  | Set alpha directly to this angle (degrees) |
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |

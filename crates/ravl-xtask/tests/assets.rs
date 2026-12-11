@@ -67,6 +67,7 @@ fn the_command_line_is_the_programs() {
                 "solve".to_string(),
                 vec![
                     "case".into(),
+                    "run".into(),
                     "alpha".into(),
                     "beta".into(),
                     "mach".into(),
@@ -85,6 +86,7 @@ fn the_command_line_is_the_programs() {
                 "derivs".to_string(),
                 vec![
                     "case".into(),
+                    "run".into(),
                     "alpha".into(),
                     "beta".into(),
                     "mach".into(),
@@ -99,6 +101,7 @@ fn the_command_line_is_the_programs() {
                 "hinge".to_string(),
                 vec![
                     "case".into(),
+                    "run".into(),
                     "alpha".into(),
                     "beta".into(),
                     "mach".into(),
@@ -112,6 +115,7 @@ fn the_command_line_is_the_programs() {
                 "trim".to_string(),
                 vec![
                     "case".into(),
+                    "run".into(),
                     "alpha".into(),
                     "beta".into(),
                     "mach".into(),
@@ -124,6 +128,7 @@ fn the_command_line_is_the_programs() {
                 "shear".to_string(),
                 vec![
                     "case".into(),
+                    "run".into(),
                     "alpha".into(),
                     "beta".into(),
                     "mach".into(),

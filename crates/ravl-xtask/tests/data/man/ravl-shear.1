@@ -4,13 +4,16 @@
 .SH NAME
 ravl\-shear \- Run one run case of a configuration and print AVL\*(Aqs shear force and bending moment along the span of each surface (the VM listing)
 .SH SYNOPSIS
-\fBravl shear\fR [\fB\-\-case\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-mrf\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl shear\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-mrf\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration and print AVL\*(Aqs shear force and bending moment along the span of each surface (the VM listing)
 .SH OPTIONS
 .TP
 \fB\-\-case\fR \fI<N|all>\fR [default: 1]
 The run case to run, from 1 (without a .run file, AVL\*(Aqs one default case), or all: every run case in order, skipping (and naming) those whose trim fails
+.TP
+\fB\-\-run\fR \fI<FILE>\fR
+Read the run cases from this .run file instead of the one beside the .avl file
 .TP
 \fB\-\-alpha\fR \fI<DEG>\fR
 Set alpha directly to this angle (degrees)

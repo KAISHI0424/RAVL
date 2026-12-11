@@ -175,6 +175,10 @@ pub enum Command {
         /// naming) those whose trim fails
         #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
         case: CaseArg,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees), as a .run file's
         /// `alpha -> alpha = DEG` line does
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
@@ -239,6 +243,10 @@ pub enum Command {
         /// naming) those whose trim fails
         #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
         case: CaseArg,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
         alpha: Option<f64>,
@@ -280,6 +288,10 @@ pub enum Command {
         /// naming) those whose trim fails
         #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
         case: CaseArg,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
         alpha: Option<f64>,
@@ -325,6 +337,10 @@ pub enum Command {
         /// naming) those whose trim fails
         #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
         case: CaseArg,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
         alpha: Option<f64>,
@@ -360,6 +376,10 @@ pub enum Command {
         /// naming) those whose trim fails
         #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
         case: CaseArg,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
         /// Set alpha directly to this angle (degrees)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
         alpha: Option<f64>,

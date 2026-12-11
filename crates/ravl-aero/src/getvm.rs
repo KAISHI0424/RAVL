@@ -2,7 +2,9 @@
 //! getvm.f): each surface's spanloading integrated from the tip inward.
 
 use ravl_geom::mesh::Mesh;
+use ravl_io::fortran_fmt::{fortran_f, fortran_g, fortran_list_real};
 
+use crate::outtot::byte_field;
 use crate::sfforc::References;
 
 /// One station of a surface's shear and bending-moment curve.
@@ -107,4 +109,57 @@ pub fn shear_bending(mesh: &Mesh, cnc: &[f64], refs: References) -> Vec<SurfaceS
             }
         })
         .collect()
+}
+
+/// The head of the VM listings: the configuration's title and the state.
+#[derive(Debug, Clone, Copy)]
+pub struct ShearHeader<'a> {
+    /// `TITLE` (the first 60 bytes print).
+    pub title: &'a str,
+    /// `AMACH`, `ALFA` and `BETA` in degrees, `CLTOT`.
+    pub mach: f64,
+    pub alpha: f64,
+    pub beta: f64,
+    pub cl: f64,
+    /// `SREF` and `BREF` print; `CREF` does not.
+    pub refs: References,
+}
+
+/// OUTVM's text: the listing AVL's `VM` command writes to a file. Per
+/// surface its number and name (the name on a line of its own, all 40
+/// bytes: FORMAT `(A,I3,A)` runs out before `STITLE`), its y range in
+/// list-directed output, and its curve in `F10.4,G14.6,3X,G14.6`.
+/// `surfaces` holds each surface's name (`STITLE`) and curve in order.
+// Ported from AVL 3.52 getvm.f: OUTVM (the listing)
+#[must_use]
+pub fn shear_bending_text(head: &ShearHeader, surfaces: &[(&str, &SurfaceShear)]) -> String {
+    let f83 = |x: f64| fortran_f(x, 8, 3);
+    let mut out = format!(
+        "\n Shear/q and Bending Moment/q vs Y\n  Configuration: {}\n  Mach  = {}\n  \
+         alpha = {}    CLtot = {}\n  beta  = {}\n\n  Sref  = {}\n  Bref  = {}\n",
+        byte_field(head.title, 60),
+        f83(head.mach),
+        f83(head.alpha),
+        f83(head.cl),
+        f83(head.beta),
+        fortran_f(head.refs.sref, 11, 5),
+        fortran_f(head.refs.bref, 11, 5),
+    );
+    for (n, (name, s)) in surfaces.iter().enumerate() {
+        // List-directed records start with a blank.
+        out += "   \n";
+        out += &format!(" Surface: {:>3}  \n{}\n", n + 1, byte_field(name, 40));
+        out += &format!("     2Ymin/Bref = {}\n", fortran_list_real(s.y_min));
+        out += &format!("     2Ymax/Bref = {}\n", fortran_list_real(s.y_max));
+        out += "   2Y/Bref      Vz/(q*Sref)      Mx/(q*Bref*Sref)\n";
+        for p in std::iter::once(&s.root).chain(&s.strips).chain([&s.tip]) {
+            out += &format!(
+                "{}{}   {}\n",
+                fortran_f(p.y, 10, 4),
+                fortran_g(p.shear, 14, 6),
+                fortran_g(p.moment, 14, 6)
+            );
+        }
+    }
+    out
 }

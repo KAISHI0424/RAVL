@@ -1,14 +1,15 @@
 //! T704: `ravl solve --case all` runs every run case of a file in order,
-//! one FT listing per case; a case that needs trim is named on stderr and
-//! skipped, and the exit code is 1 when any was skipped.
+//! one FT listing per case; a case whose trim fails (T759) is named on
+//! stderr and skipped, and the exit code is 1 when any was skipped.
 //!
-//! - Every sample with a `.run` file: the output equals the listings of
-//!   the cases `--case N` runs, in order, and the skip lines name exactly
-//!   the cases it refuses (all direct: exit 0; none direct: exit 1).
+//! - Samples with a `.run` file (circle: direct; vanilla, plane: trimmed
+//!   in every case): the output equals the listings of the cases
+//!   `--case N` prints, in order, exit 0.
 //! - A sample without a `.run` file: AVL's default case.
-//! - A file with direct and trimmed cases (circle's case, a trimmed copy
-//!   and a direct copy at another alpha): cases 1 and 3, case 2 named,
-//!   exit 1, exact text.
+//! - A file with direct, trimmed and failing cases (circle's case, a copy
+//!   trimmed to CL 0.3, a direct copy at another alpha, a copy asking for
+//!   CL 9): cases 1 to 3 print, case 4 is named with AVL's message, exit
+//!   1, exact text.
 //! - A `.run` file with no case; `--case` values that are neither a
 //!   number from 1 nor `all` (exit 2).
 
@@ -30,8 +31,6 @@ fn ravl(dir: &Path, args: &[&str]) -> Output {
 fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
-
-const POLICY: &str = "ravl solve runs only run cases whose variables are all set directly";
 
 /// The lines of `ravl check`'s report that `ravl solve` also prints on
 /// stderr (the .avl file's warnings and notes).
@@ -58,12 +57,14 @@ fn every_sample_equals_its_single_cases() {
         })
         .collect();
     names.sort();
-    let (mut all_direct, mut none_direct) = (0, 0);
-    for name in &names {
+    assert_eq!(names.len(), 16);
+    // Every case of these trims or is direct; each single case's listing,
+    // in order, is the whole output.
+    for name in ["circle", "vanilla", "plane"] {
         let file = format!("{name}.avl");
         let warn = avl_warnings(&dir, &file);
         let all = ravl(&dir, &["solve", &file, "--case", "all"]);
-        let (mut want_out, mut want_err, mut n, mut skipped) = (String::new(), warn.clone(), 0, 0);
+        let (mut want_out, mut n) = (String::new(), 0);
         loop {
             n += 1;
             let one = ravl(&dir, &["solve", &file, "--case", &n.to_string()]);
@@ -72,35 +73,14 @@ fn every_sample_equals_its_single_cases() {
                 n -= 1;
                 break;
             }
-            if one.status.code() == Some(0) {
-                want_out += &text(&one.stdout);
-            } else {
-                let why = err
-                    .strip_prefix("ravl solve: ")
-                    .and_then(|e| e.strip_suffix(&format!("; {POLICY}\n")))
-                    .unwrap_or_else(|| panic!("{name} case {n}: {err}"));
-                want_err += &format!("ravl solve: skipped {why}\n");
-                skipped += 1;
-            }
+            assert_eq!(one.status.code(), Some(0), "{name} case {n}: {err}");
+            want_out += &text(&one.stdout);
         }
         assert!(n > 0, "{name}");
-        if skipped > 0 {
-            want_err += &format!(
-                "ravl solve: {skipped} of {n} run case{} need trim and {} skipped; {POLICY}\n",
-                if n == 1 { "" } else { "s" },
-                if skipped == 1 { "was" } else { "were" }
-            );
-        }
         assert_eq!(text(&all.stdout), want_out, "{name}");
-        assert_eq!(text(&all.stderr), want_err, "{name}");
-        assert_eq!(all.status.code(), Some(i32::from(skipped > 0)), "{name}");
-        all_direct += usize::from(skipped == 0);
-        none_direct += usize::from(skipped == n);
+        assert_eq!(text(&all.stderr), warn, "{name}");
+        assert_eq!(all.status.code(), Some(0), "{name}");
     }
-    assert_eq!(names.len(), 16);
-    // circle, square, test, ttest run their only case; the other 12 need
-    // trim in every case.
-    assert_eq!((all_direct, none_direct), (4, 12));
 }
 
 #[test]
@@ -122,7 +102,7 @@ fn scratch(tag: &str) -> PathBuf {
 }
 
 #[test]
-fn direct_and_trimmed_cases() {
+fn direct_trimmed_and_failing_cases() {
     let dir = scratch("mixed");
     let one = std::fs::read_to_string(runs_dir().join("circle.run"))
         .unwrap()
@@ -151,21 +131,44 @@ fn direct_and_trimmed_cases() {
         3,
         " alpha        ->  alpha       =   2.00000    \n",
         "2.000000",
+    ) + &case(
+        4,
+        " alpha        ->  CL          =   9.00000    \n",
+        "5.729578",
     );
     std::fs::write(dir.join("circle.run"), run).unwrap();
     let all = ravl(&dir, &["solve", "circle.avl", "--case", "all"]);
-    let c1 = ravl(&dir, &["solve", "circle.avl", "--case", "1"]);
-    let c3 = ravl(&dir, &["solve", "circle.avl", "--case", "3"]);
-    assert_eq!(c1.status.code(), Some(0));
-    assert_eq!(c3.status.code(), Some(0));
-    assert_ne!(c1.stdout, c3.stdout);
-    assert!(text(&c3.stdout).contains("  Alpha =   2.00000 "));
-    assert_eq!(text(&all.stdout), text(&c1.stdout) + &text(&c3.stdout));
+    let c: Vec<Output> = (1..=4)
+        .map(|k| ravl(&dir, &["solve", "circle.avl", "--case", &k.to_string()]))
+        .collect();
+    for (k, out) in c.iter().take(3).enumerate() {
+        assert_eq!(out.status.code(), Some(0), "case {}", k + 1);
+    }
+    assert_ne!(c[0].stdout, c[2].stdout);
+    assert!(text(&c[2].stdout).contains("  Alpha =   2.00000 "));
+    // Case 2 trims alpha to CL 0.3.
+    assert!(text(&c[1].stdout).contains("  CLtot =   0.30000\n"));
+    assert!(!text(&c[1].stdout).contains("  Alpha =   5.72958 "));
+    // Case 4 can't: AVL's message, exit 1.
+    assert_eq!(c[3].status.code(), Some(1));
+    assert!(c[3].stdout.is_empty());
+    let why = text(&c[3].stderr);
+    let why = why
+        .strip_prefix("ravl solve: ")
+        .unwrap_or_else(|| panic!("{why}"));
+    assert!(
+        why.starts_with("run case 4 of circle.run: Cannot trim.  Alpha too large.  a =   "),
+        "{why}"
+    );
+    assert_eq!(
+        text(&all.stdout),
+        text(&c[0].stdout) + &text(&c[1].stdout) + &text(&c[2].stdout)
+    );
     assert_eq!(
         text(&all.stderr),
         format!(
-            "ravl solve: skipped run case 2 of circle.run needs trim (alpha is set by CL)\n\
-             ravl solve: 1 of 3 run cases need trim and was skipped; {POLICY}\n"
+            "ravl solve: skipped {why}\
+             ravl solve: 1 of 4 run cases failed to trim and was skipped\n"
         )
     );
     assert_eq!(all.status.code(), Some(1));

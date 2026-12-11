@@ -31,3 +31,31 @@ The reference CI job reruns `run.sh` and fails if any committed output changes.
    cases (zero, negative, symmetric, degenerate, very large and very small values).
 2. Run `tools/probes/run.sh` (needs gfortran: `tools/build_avl.sh` installs it).
 3. Commit the probe and its output together.
+
+## Patched-AVL probes
+
+Some AVL listings have no machine-readable form, so their numbers exist only
+rounded in the text. A patched-AVL probe builds a copy of the pinned AVL whose
+only change is the FORMAT statements of one output routine (ES23.15E3 for every
+real number), runs AVL's own session, and saves the listing in full precision
+under `reference/outputs/<case>/probe/`.
+
+- `fsb/` (T714): OUTSTRPB, the `FSB` command (strip forces in body axes).
+  `fsb/patch.py` edits the copy's `aoutput.f`; `fsb/run.sh vanilla plane bd
+  b737 testdes supra` builds it in `reference/build/avl-fsb-<version>/`
+  (git-ignored) and writes `reference/outputs/<case>/probe/fsb-1.txt`.
+  `crates/ravl-aero/tests/fsb_probe.rs` checks that its numbers, rounded as
+  OUTSTRPB prints them, give AVL's `text/fsb-1.txt` byte for byte.
+- `exec/` (T334): EXEC's Newton system. Unlike `fsb/`, `exec/patch.py` adds
+  print statements (no FORMAT is changed) to the copy's `aoper.f`: before each
+  `LUDCMP`, the state the system was built at and every row's `VRES` and
+  `VSYS` in ES24.15E3. `exec/run.sh vanilla plane bd b737 testdes supra`
+  builds it in `reference/build/avl-exec-<version>/` and runs OPER, 1, X; the
+  printed lines go to `tests/data/probes/exec/<case>-1.txt` (not under
+  `reference/`, since they are a probe's output, not a listing of AVL's).
+  `crates/ravl-aero/tests/newton_system.rs` rebuilds every iteration's system.
+  `--opt r` (T754) and `--opt a` (T755) first toggle OPER's option R (rates in
+  body axes) or A (geometric axes) and write `<case>-1-r.txt` or `<case>-1-a.txt`.
+  `--deldes "v1 v2 ..."` (T765) first gives the design variables those changes
+  (OPER's `DE`), `--set "a c 0.6;..."` adds OPER lines before `X`, and the
+  lines go to `<case>-1-g.txt`.

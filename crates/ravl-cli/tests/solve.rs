@@ -1,15 +1,16 @@
 //! T350: `ravl solve FILE.avl [--case N]` prints AVL's total-forces
-//! listing (`FT`) of one untrimmed run case.
+//! listing (`FT`) of one run case (trimmed by EXEC's Newton loop when its
+//! variables are not all set directly, T759).
 //!
 //! - testdes case 1: the listing equals AVL's own text listing byte for
 //!   byte (`reference/outputs/testdes/text/ft-1.txt`).
 //! - Every run case of every sample with reference outputs is run: an
-//!   untrimmed case prints a listing whose every number is AVL's (from
+//!   case prints a listing whose every number is AVL's (from
 //!   the full-precision MRF file `ft-N.txt`) rounded as printed, wherever
 //!   a fresh solve is what AVL's session computed (the bodies' setup
-//!   about the case's own reference point, see T098); a trimmed case
-//!   fails with the exact message that names the variable and its
-//!   constraint; the case after the last fails with "does not exist".
+//!   about the case's own reference point, see T098); the 46 cases that
+//!   need trim converge from a fresh session's state to AVL's numbers
+//!   too; the case after the last fails with "does not exist".
 //! - Without a `.run` file: AVL's one default case (exit 0), and case 2
 //!   doesn't exist. A `.run` file with a blank value stops (exit 1); one
 //!   with a value that is not a number warns and solves the default case.
@@ -170,20 +171,18 @@ fn every_reference_run_case() {
             // The .avl file's warnings come first.
             assert!(err.starts_with(&warnings), "{what}: {err}");
             let err = err[warnings.len()..].to_string();
-            if out.status.code() == Some(1) {
-                assert!(
-                    err.starts_with(&format!(
-                        "ravl solve: run case {k} of {name}.run needs trim ("
-                    )),
-                    "{what}: {err}"
-                );
-                assert!(err.ends_with(
-                    "); ravl solve runs only run cases whose variables are all set directly\n"
-                ));
-                assert!(out.stdout.is_empty());
-                trimmed += 1;
-                continue;
-            }
+            // T759: a case that needs trim runs EXEC's Newton loop.
+            let needs_trim = matches!(
+                ravl_aero::operating_point(
+                    &case.run,
+                    &case.avl.header,
+                    case.avl.control_names().len(),
+                    k - 1,
+                    ravl_aero::AxisOptions::default()
+                ),
+                Err(ravl_aero::DirectError::Trimmed { .. })
+            );
+            trimmed += usize::from(needs_trim);
             assert_eq!(out.status.code(), Some(0), "{what}: {err}");
             assert_eq!(err, "", "{what}");
             let own_ref = match &case.run {
@@ -199,9 +198,9 @@ fn every_reference_run_case() {
             };
             let session = ravl_aero::session_body_reference(&case.run, &case.avl.header, k - 1);
             if !case.avl.bodies.is_empty() && session != Some(own_ref) {
-                // AVL's session kept an earlier case's body setup.
+                // AVL's session kept an earlier case's body setup (T098):
+                // that moves the rate derivatives (ST), not these totals.
                 stale += 1;
-                continue;
             }
             numbers += check_numbers(&what, &text(&out.stdout), &reference.forces[k - 1]);
             compared += 1;
@@ -222,9 +221,10 @@ fn every_reference_run_case() {
             "{name}"
         );
     }
-    // AVL's 43 untrimmed and 46 trimmed reference cases; no untrimmed case
-    // of a sample with bodies ran with an earlier case's body setup.
-    assert_eq!((compared, stale, trimmed, numbers), (43, 0, 46, 1488));
+    // All 89 reference cases, 46 of them trimmed by EXEC's Newton loop
+    // (T759); 12 (bd2 and bdc cases 2-7) ran in AVL's session with an
+    // earlier case's body setup, which leaves these totals unchanged.
+    assert_eq!((compared, stale, trimmed, numbers), (89, 12, 46, 3158));
 }
 
 fn scratch(tag: &str) -> PathBuf {

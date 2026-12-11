@@ -2,13 +2,14 @@
 //! surface's and strip's forces as one JSON object, numbers in the
 //! geometry JSON's rules (shortest form that reads back to the same bits).
 //!
-//! - Every solvable run case of every sample (`--case all`, plus AVL's
-//!   default case of testdes): each number reads back bit for bit to what
-//!   `ravl_aero` computes in this process for the same fresh solve.
-//! - The same numbers against the text listings (`ravl solve --case N
+//! - Every run case of every sample (`--case all`, plus AVL's default
+//!   case of testdes; 46 of them trimmed, T759): each number reads back
+//!   bit for bit to what `ravl_aero` computes in this process for the same
+//!   fresh solve or trim.
+//! - The same numbers against the text listings (`ravl solve --case all
 //!   --strips`): each key sits on the column or label it names, to half a
 //!   unit of the printed digit.
-//! - Cases that need trim are listed under `skipped` with the text's
+//! - Cases whose trim fails are listed under `skipped` with the text's
 //!   message (exit code 1); `--json` refuses the text-listing flags.
 
 use std::path::Path;
@@ -16,7 +17,8 @@ use std::process::Output;
 
 use assert_cmd::Command;
 use ravl_aero::{
-    AxisOptions, operating_point, references, solve, strip_force_blocks, total_force_values,
+    AxisOptions, Session, TRIM_ITERATIONS, case_constraints, exec, operating_point, references,
+    solve, strip_force_blocks, total_force_values,
 };
 use ravl_geom::mesh::Mesh;
 use ravl_testdata::runs_dir;
@@ -135,8 +137,33 @@ fn against_aero(dir: &Path, name: &str, c: &Value) -> usize {
     let run = ravl_io::case::load(&path).unwrap().run;
     let axes = AxisOptions::default();
     let n_controls = file.control_names().len();
-    let point = operating_point(&run, &file.header, n_controls, k - 1, axes).unwrap();
-    let solution = solve(&file, &mesh, &point, &vec![0.0; mesh.n_designs]).unwrap();
+    let deldes = vec![0.0; mesh.n_designs];
+    let (point, solution) = match operating_point(&run, &file.header, n_controls, k - 1, axes) {
+        Ok(point) => {
+            let solution = solve(&file, &mesh, &point, &deldes).unwrap();
+            (point, solution)
+        }
+        // T759: EXEC's Newton loop from a fresh session, the bodies set up
+        // about the case's own reference point.
+        Err(ravl_aero::DirectError::Trimmed { .. }) => {
+            let c = case_constraints(&run, &file.header, n_controls, k - 1).unwrap();
+            let start = Session::new().start(&c, n_controls);
+            let t = exec(
+                &file,
+                &mesh,
+                &c.icon,
+                &c.conval,
+                &start,
+                &deldes,
+                TRIM_ITERATIONS,
+                axes,
+                c.xyz_ref,
+            )
+            .unwrap();
+            (t.point, t.solution)
+        }
+        Err(e) => panic!("{name} case {k}: {e}"),
+    };
     let refs = references(&file.header);
     let v = total_force_values(&point, &solution, refs, axes);
     let what = format!("{name} case {k}");
@@ -259,7 +286,24 @@ fn against_text(dir: &Path, name: &str, c: &Value, extra: &[String]) -> usize {
     args.extend(extra.iter().map(String::as_str));
     let out = ravl(dir, &args);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-    let listing = text(&out.stdout);
+    against_listing(name, c, &text(&out.stdout))
+}
+
+/// The listings `--case all --strips` prints, one per case.
+fn per_case(listing: &str) -> Vec<&str> {
+    const HEAD: &str = " ---------------------------------------------------------------\n Vortex Lattice Output -- Total Forces\n";
+    let starts: Vec<usize> = listing.match_indices(HEAD).map(|(i, _)| i).collect();
+    assert_eq!(starts.first(), Some(&0));
+    starts
+        .iter()
+        .zip(starts.iter().skip(1).chain([&listing.len()]))
+        .map(|(a, b)| &listing[*a..*b])
+        .collect()
+}
+
+/// [`against_text`] on a listing already printed.
+fn against_listing(name: &str, c: &Value, listing: &str) -> usize {
+    let k = c["case"].as_u64().unwrap().to_string();
     let what = format!("{name} case {k}");
     let (ft, fs) = listing.split_at(listing.find("Surface and Strip Forces").unwrap());
     let mut n = 0;
@@ -351,7 +395,7 @@ fn against_text(dir: &Path, name: &str, c: &Value, extra: &[String]) -> usize {
 }
 
 #[test]
-fn every_solvable_case_reads_back_bit_for_bit() {
+fn every_case_reads_back_bit_for_bit() {
     let dir = runs_dir();
     let mut names: Vec<String> = std::fs::read_dir(&dir)
         .unwrap()
@@ -377,9 +421,10 @@ fn every_solvable_case_reads_back_bit_for_bit() {
             // The text's message, word for word.
             let t = ravl(&dir, &["solve", &file, "--case", &k.to_string()]);
             let msg = s["message"].as_str().unwrap();
-            assert!(
-                text(&t.stderr).starts_with(&format!("ravl solve: {msg}; ")),
-                "{name} {k}: {msg}"
+            assert_eq!(
+                text(&t.stderr),
+                format!("ravl solve: {msg}\n"),
+                "{name} {k}"
             );
         }
         if name == "testdes" {
@@ -388,14 +433,20 @@ fn every_solvable_case_reads_back_bit_for_bit() {
         } else {
             assert_eq!(v["run"], format!("{name}.run"));
         }
-        for c in cases {
+        // Every case's text listing, from one run.
+        let listings = ravl(&dir, &["solve", &file, "--case", "all", "--strips"]);
+        assert_eq!(listings.status.code(), Some(want_code), "{name}");
+        let listings = text(&listings.stdout);
+        let listings = per_case(&listings);
+        assert_eq!(listings.len(), cases.len(), "{name}");
+        for (c, listing) in cases.iter().zip(listings) {
             bits += against_aero(&dir, name, c);
-            printed += against_text(&dir, name, c, &[]);
+            printed += against_listing(name, c, listing);
         }
         solved += cases.len();
         skipped += run.len();
     }
-    assert_eq!((solved, skipped, bits, printed), (5, 46, 2550, 2437));
+    assert_eq!((solved, skipped, bits, printed), (51, 0, 62769, 60948));
 }
 
 /// The overrides that put run case 1 of `name` at AVL's trimmed state.
@@ -438,16 +489,46 @@ fn trimmed_cases_at_avls_state_match_their_listings() {
 #[test]
 fn one_case_and_refused_flags() {
     let dir = runs_dir();
-    let out = ravl(&dir, &["solve", "vanilla.avl", "--json"]);
+    // A case whose trim fails goes under `skipped`, with the text's message.
+    let scratch = std::env::temp_dir().join(format!("ravl-solve-json-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scratch);
+    std::fs::create_dir_all(&scratch).unwrap();
+    for f in ["vanilla.avl", "sd7037.dat"] {
+        std::fs::copy(dir.join(f), scratch.join(f)).unwrap();
+    }
+    let run = std::fs::read(dir.join("vanilla.run")).unwrap();
+    let run = String::from_utf8_lossy(&run).replacen("=   1.16647", "=   9.00000", 1);
+    assert!(
+        run.contains("alpha        ->  CL          =   9.00000"),
+        "{run}"
+    );
+    std::fs::write(scratch.join("vanilla.run"), run).unwrap();
+    let out = ravl(&scratch, &["solve", "vanilla.avl", "--json", "--case=all"]);
     assert_eq!(out.status.code(), Some(1));
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(v["cases"], serde_json::json!([]));
+    let solved: Vec<u64> = v["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["case"].as_u64().unwrap())
+        .collect();
+    assert_eq!(solved, [2, 3, 4, 5]);
+    let skipped = v["skipped"].as_array().unwrap();
+    assert_eq!(skipped.len(), 1);
+    assert_eq!(skipped[0]["case"], 1);
+    let one = ravl(&scratch, &["solve", "vanilla.avl"]);
     assert_eq!(
-        v["skipped"],
-        serde_json::json!([{"case": 1, "message":
-            "run case 1 of vanilla.run needs trim (alpha is set by CL)"}])
+        text(&one.stderr),
+        format!("ravl solve: {}\n", skipped[0]["message"].as_str().unwrap())
+    );
+    assert!(
+        skipped[0]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("run case 1 of vanilla.run: Cannot trim.  Alpha too large.  a =")
     );
     assert_eq!(text(&out.stderr), "");
+    std::fs::remove_dir_all(&scratch).unwrap();
     let out = ravl(&dir, &["solve", "circle.avl", "--json", "--case=1"]);
     assert_eq!(out.status.code(), Some(0));
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();

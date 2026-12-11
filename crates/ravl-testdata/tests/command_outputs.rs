@@ -6,8 +6,8 @@
 use std::collections::BTreeSet;
 
 use ravl_testdata::{
-    CommandFormat, MRF_COMMANDS, SOLVER_CASES, TEXT_COMMANDS, command_output, outputs_dir,
-    parse_mrf, reference_case,
+    CommandFormat, MRF_COMMANDS, SIDESLIP_CASES, SIDESLIP_MRF_COMMANDS, SOLVER_CASES,
+    TEXT_COMMANDS, command_output, outputs_dir, parse_mrf, reference_case, sideslip_output,
 };
 
 fn files_in(case: &str, folder: &str) -> BTreeSet<String> {
@@ -26,8 +26,27 @@ fn every_solver_sample_has_every_command_output_and_nothing_else() {
             TEXT_COMMANDS.iter().map(|c| format!("{c}-1.txt")).collect();
         text.insert("keys.txt".into());
         text.insert("avl.log".into());
+        let mut mrf: BTreeSet<String> = MRF_COMMANDS.iter().map(|c| format!("{c}-1.txt")).collect();
+        // T390: the sideslipped state of two of them.
+        if SIDESLIP_CASES.contains(&case) {
+            text.extend(TEXT_COMMANDS.iter().map(|c| format!("{c}-s.txt")));
+            text.insert("keys-s.txt".into());
+            text.insert("avl-s.log".into());
+            mrf.extend(SIDESLIP_MRF_COMMANDS.iter().map(|c| format!("{c}-s.txt")));
+            for (format, commands) in [
+                (CommandFormat::Text, &TEXT_COMMANDS[..]),
+                (CommandFormat::Mrf, &SIDESLIP_MRF_COMMANDS[..]),
+            ] {
+                for c in commands {
+                    let s = sideslip_output(case, format, c).unwrap();
+                    assert!(s.lines().count() >= 3, "{case} {format:?} {c}-s");
+                    assert!(!s.contains('\r'), "{case} {format:?} {c}-s");
+                }
+            }
+        } else {
+            assert!(sideslip_output(case, CommandFormat::Text, "ft").is_err());
+        }
         assert_eq!(files_in(case, "text"), text, "{case}/text");
-        let mrf: BTreeSet<String> = MRF_COMMANDS.iter().map(|c| format!("{c}-1.txt")).collect();
         assert_eq!(files_in(case, "mrf"), mrf, "{case}/mrf");
         for (format, commands) in [
             (CommandFormat::Text, &TEXT_COMMANDS[..]),
@@ -45,6 +64,54 @@ fn every_solver_sample_has_every_command_output_and_nothing_else() {
     assert!(command_output("vanilla", CommandFormat::Mrf, "ft").is_err());
     assert!(command_output("vanilla", CommandFormat::Mrf, "fsb").is_err());
     assert!(command_output("ellip", CommandFormat::Text, "ft").is_err());
+    assert!(sideslip_output("vanilla", CommandFormat::Mrf, "fsb").is_err());
+    assert!(sideslip_output("vanilla", CommandFormat::Mrf, "ft").is_ok());
+}
+
+/// T390: the sideslipped session sets run case 1 directly (alpha, beta,
+/// the three rates, every control, the rudder at 5 degrees), then saves
+/// every command as text and in MRF, FT and ST included. Its state is in
+/// each derivative listing's head.
+#[test]
+fn the_sideslipped_session_is_the_documented_one() {
+    for (case, controls) in [
+        ("vanilla", &["flap", "aileron", "elevator", "rudder"][..]),
+        ("bd", &["elevator", "rudder"][..]),
+    ] {
+        let mut want = String::from("oper\n1\na a 4\nb b 4\nr r 0.05\np p 0\ny y 0.03\n");
+        for (k, name) in controls.iter().enumerate() {
+            let v = if *name == "rudder" { 5 } else { 0 };
+            want += &format!("d{0} d{0} {v}\n", k + 1);
+        }
+        want += "x\n";
+        for c in TEXT_COMMANDS {
+            want += &format!("{c} text-{c}-s.txt\n");
+        }
+        want += "mrf\n";
+        for c in SIDESLIP_MRF_COMMANDS {
+            want += &format!("{c} mrf-{c}-s.txt\n");
+        }
+        want += "\nquit\n";
+        let keys = std::fs::read_to_string(outputs_dir().join(case).join("text/keys-s.txt"))
+            .unwrap()
+            .replace("\r\n", "\n");
+        assert_eq!(keys, want, "{case}");
+        for c in ["ft", "st", "sm", "sb"] {
+            let m = parse_mrf(&sideslip_output(case, CommandFormat::Mrf, c).unwrap()).unwrap();
+            let s = |k: &str| m.scalar(k).unwrap_or_else(|| panic!("{case} {c}: no {k}"));
+            assert_eq!(
+                [s("Alpha"), s("Beta"), s("p'b/2V"), s("qc/2V"), s("r'b/2V")],
+                [4.0, 4.0, 0.05, 0.0, 0.03],
+                "{case} {c}"
+            );
+            let names: Vec<&str> = m.controls.iter().map(|c| c.0.as_str()).collect();
+            assert_eq!(names, controls, "{case} {c}");
+            for (name, value) in &m.controls {
+                let want = if name == "rudder" { 5.0 } else { 0.0 };
+                assert_eq!(*value, want, "{case} {c} {name}");
+            }
+        }
+    }
 }
 
 /// The session: run case 1, every command as text, then the MRF toggle

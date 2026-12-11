@@ -1,0 +1,16 @@
+ ---------------------------------------------------------------
+ Body Forces (referred to Sref,Cref,Bref about Xref,Yref,Zref)
+ Standard axis orientation,  X fwd, Z down         
+
+  Sref =   1000.       Cref =   10.0000   Bref =  116.6000
+  Xref =      3.4000   Yref =    0.0000   Zref =    0.5000
+
+ Run case: 0 deg. bank                             
+  Alpha =   4.00000     pb/2V =   0.04779     p'b/2V =   0.05000
+  Beta  =   4.00000     qc/2V =   0.00000     q'c/2V =   0.00000
+  Mach  =     0.000     rb/2V =   0.03341     r'b/2V =   0.03000
+
+
+ Ibdy       Length        Asurf          Vol          CL          CD          Cm          CY          Cn          Cl
+    1    24.168728   135.596150    63.920303    0.000064    0.000004    0.000835   -0.000132   -0.000076    0.000002   Fuse pod
+ ---------------------------------------------------------------

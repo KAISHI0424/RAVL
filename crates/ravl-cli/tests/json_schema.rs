@@ -507,7 +507,7 @@ fn solve_outputs() {
         solved += v["cases"].as_array().unwrap().len();
         skipped += v["skipped"].as_array().unwrap().len();
     }
-    assert_eq!((names.len(), solved, skipped), (17, 5, 46));
+    assert_eq!((names.len(), solved, skipped), (17, 51, 0));
     let v = ravl(&dir, &["solve", "--json", "test.avl"]);
     assert_mutations_fail(&v, &s, "test.avl");
     let v = ravl(&dir, &["solve", "--json", "vanilla.avl"]);

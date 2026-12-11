@@ -61,7 +61,7 @@ fn run(dir: &Path, line: &str) -> std::process::Output {
 fn every_recipe_runs() {
     let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
     let list = recipes(&page);
-    assert_eq!(list.len(), 29);
+    assert_eq!(list.len(), 32);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -92,6 +92,9 @@ fn every_recipe_runs() {
         "b737-loads.csv",
         "loads/vanilla_case5.csv",
         "frames/plane_mode8.csv",
+        "carpet.csv",
+        "mach.csv",
+        "carpet-fast.csv",
     ] {
         assert!(dir.join(file).is_file(), "{file}");
     }

@@ -173,3 +173,19 @@ then for two that it can:
 ```console
 $ ravl replay plane.avl plane-xfail.keys
 ```
+
+## Grids of states
+
+`ravl grid` solves every combination of the `--vary` values about a run
+case's state (trimmed first when the case needs it) and writes one CSV
+row per state: the inputs (angles in radians), the forces and moments and
+the Trefftz-plane values (see [sweeps.md](sweeps.md)). The first `--vary`
+changes slowest. A carpet of alpha by elevator, a Mach sweep with the
+stability derivatives, and the same carpet on the fast path (one setup,
+batched solves, equal to round-off):
+
+```console
+$ ravl grid plane.avl --vary alpha=-2:8:6 --vary elevator=-5:5:3 -o carpet.csv
+$ ravl grid vanilla.avl --vary mach=0:0.6:4 --derivatives -o mach.csv
+$ ravl grid plane.avl --vary alpha=-2:8:6 --vary elevator=-5:5:3 --fast -o carpet-fast.csv
+```

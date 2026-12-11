@@ -3,7 +3,8 @@
 //! after it (up to the next command or the block's end) its shown stdout.
 //! Each command runs, in a copy of the sample folder (the recipes write
 //! files there), with exit code 0; where output is shown it equals the
-//! real stdout.
+//! real stdout. The replay recipe's keystroke file (T948) is copied
+//! in from `tests/data/operxfail`.
 
 use std::path::{Path, PathBuf};
 
@@ -60,8 +61,14 @@ fn run(dir: &Path, line: &str) -> std::process::Output {
 fn every_recipe_runs() {
     let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
     let list = recipes(&page);
-    assert_eq!(list.len(), 25);
+    assert_eq!(list.len(), 29);
     let dir = sample_copy();
+    // T948: the replay recipe's keystrokes.
+    std::fs::copy(
+        workspace_root().join("tests/data/operxfail/plane-xfail.keys"),
+        dir.join("plane-xfail.keys"),
+    )
+    .unwrap();
     let mut shown = 0;
     for (line, want) in &list {
         let out = run(&dir, line);

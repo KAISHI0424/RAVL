@@ -147,3 +147,29 @@ frames/plane_mode6.csv  Dutch roll
 frames/plane_mode7.csv  Dutch roll
 frames/plane_mode8.csv  spiral
 ```
+
+## Full and approximate eigenmodes
+
+`--approximate` takes each run case's dynamics by Etkin's approximate
+expressions (decoupled longitudinal and lateral equations, principal
+inertias, no apparent mass), as AVL's MODE menu `C` builds them, instead
+of the full system of its `N`; comparing the two tables shows how much the
+coupling matters. `ravl response` takes the flag too:
+
+```console
+$ ravl modes plane.avl --table
+$ ravl modes plane.avl --table --approximate
+$ ravl response plane.avl --control elevator --step 1 --approximate
+```
+
+## Replay an AVL session without AVL
+
+`ravl replay` feeds a file of AVL keystrokes (what one types after
+`avl plane`) through RAVL's replays of the OPER and MODE menus and prints
+their text. Here `plane-xfail.keys` (from `tests/data/operxfail`; the test
+copies it beside the samples) asks OPER for a CL the wing can't reach,
+then for two that it can:
+
+```console
+$ ravl replay plane.avl plane-xfail.keys
+```

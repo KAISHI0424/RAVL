@@ -104,7 +104,8 @@ fn the_listings_page_names_real_writers_and_tests() {
             if task_status(&tasks, &ids[0]).starts_with("done") {
                 assert!(
                     cli.contains(&format!("\"{name}\""))
-                        || cli.contains(&format!("{}(", capital(name))),
+                        || cli.contains(&format!("{}(", capital(name)))
+                        || cli.contains(&format!("Command::{} {{", capital(name))),
                     "`ravl {name}` ({}) is done but not in ravl-cli",
                     ids[0]
                 );

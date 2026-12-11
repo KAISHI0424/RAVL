@@ -1,0 +1,125 @@
+//! T1029 (plan P4): the ISA atmosphere and per-strip Reynolds numbers.
+//! Temperature, pressure, density and viscosity at 0, 5 and 11 km equal
+//! the standard table (U.S. Standard Atmosphere 1976 / ISA, as printed
+//! to 4 significant digits); b737's strip Reynolds numbers at its run
+//! case's speed equal `V c Lunit / nu` computed by hand to 1e-12.
+
+mod common;
+
+use common::load_case;
+use ravl_aero::polar::{isa, strip_reynolds};
+use ravl_dyn::sysmat::ip;
+use ravl_io::case::RunFile;
+use ravl_io::mass::read_mass_file;
+use ravl_testdata::runs_dir;
+
+/// 4 significant digits.
+fn digits4(got: f64, table: f64) {
+    assert!(
+        (got - table).abs() <= 0.5e-3 * table.abs(),
+        "{got} vs table {table}"
+    );
+}
+
+#[test]
+fn isa_against_the_standard_table() {
+    // altitude, T (K), p (Pa), rho (kg/m^3), mu (Pa s), nu (m^2/s)
+    let table = [
+        (0.0, 288.15, 1.013e5, 1.225, 1.789e-5, 1.461e-5),
+        (5000.0, 255.65, 5.402e4, 0.7361, 1.628e-5, 2.212e-5),
+        (11_000.0, 216.65, 2.263e4, 0.3639, 1.422e-5, 3.906e-5),
+    ];
+    for (h, t, p, rho, mu, nu) in table {
+        let a = isa(h).unwrap();
+        digits4(a.temperature, t);
+        digits4(a.pressure, p);
+        digits4(a.density, rho);
+        digits4(a.viscosity, mu);
+        digits4(a.kinematic_viscosity(), nu);
+    }
+    // Sea level exactly as defined.
+    let a = isa(0.0).unwrap();
+    assert_eq!((a.temperature, a.pressure), (288.15, 101_325.0));
+    // Continuous at 11 km, isothermal above.
+    let (below, above) = (isa(11_000.0).unwrap(), isa(11_000.000_001).unwrap());
+    // dp/dh is -rho g, about -3.6 Pa/m here: 1e-6 m moves p by 3.6e-6 Pa.
+    assert!((below.pressure - above.pressure).abs() <= 1e-5);
+    assert_eq!(
+        isa(15_000.0).unwrap().temperature,
+        isa(11_000.0).unwrap().temperature
+    );
+    // 20 km geopotential: 5475 Pa in the table.
+    digits4(isa(20_000.0).unwrap().pressure, 5475.0);
+    assert_eq!(isa(-2000.1), None);
+    assert_eq!(isa(20_000.1), None);
+    assert_eq!(isa(f64::NAN), None);
+}
+
+#[test]
+fn b737_strip_reynolds_by_hand() {
+    let (case, mesh) = load_case("b737");
+    let RunFile::Read { tables, .. } = &case.run else {
+        panic!("b737 has a .run file");
+    };
+    let speed = tables.parval[0][ip::VEE];
+    assert!(speed > 0.0, "b737's run case has a speed");
+    let unitl = read_mass_file(&runs_dir().join("b737.mass"))
+        .unwrap()
+        .length_unit
+        .value;
+    for h in [0.0, 5000.0, 11_000.0] {
+        let a = isa(h).unwrap();
+        let re = strip_reynolds(&mesh, speed, unitl, &a);
+        assert_eq!(re.len(), mesh.strips.len());
+        let nu = a.viscosity / a.density;
+        for (r, s) in re.iter().zip(&mesh.strips) {
+            let want = speed * s.chord * unitl / nu;
+            assert!((r - want).abs() <= 1e-12 * want, "{r} vs {want}");
+        }
+        // Higher means thinner air and fewer Reynolds.
+        if h > 0.0 {
+            let sea = strip_reynolds(&mesh, speed, unitl, &isa(0.0).unwrap());
+            assert!(re.iter().zip(&sea).all(|(x, y)| x < y));
+        }
+    }
+}
+
+#[test]
+fn density_gives_the_altitude_back() {
+    use ravl_aero::polar::isa_altitude;
+    for h in [-2000.0, -500.0, 0.0, 5000.0, 11_000.0, 15_000.0, 20_000.0] {
+        let rho = isa(h).unwrap().density;
+        let back = isa_altitude(rho).unwrap();
+        assert!((back - h).abs() <= 1e-9, "{h}: {back}");
+    }
+    assert_eq!(
+        isa_altitude(2.0).unwrap_err().to_string(),
+        "density 2 kg/m^3 is outside the ISA's 0.08803 to 1.47808 (20 km to -2 km)"
+    );
+    assert!(isa_altitude(0.05).is_err());
+    assert!(isa_altitude(f64::NAN).is_err());
+}
+
+#[test]
+fn b737_run_case_density_sets_the_viscosity() {
+    use ravl_aero::polar::{isa_altitude, strip_reynolds_for_case};
+    let (case, mesh) = load_case("b737");
+    let RunFile::Read { tables, .. } = &case.run else {
+        panic!("b737 has a .run file");
+    };
+    let pv = tables.parval[0];
+    let unitl = read_mass_file(&runs_dir().join("b737.mass"))
+        .unwrap()
+        .length_unit
+        .value;
+    let h = isa_altitude(pv[ip::RHO]).unwrap();
+    let want = strip_reynolds(&mesh, pv[ip::VEE], unitl, &isa(h).unwrap());
+    let got = strip_reynolds_for_case(&mesh, &pv, unitl).unwrap();
+    for (g, w) in got.iter().zip(&want) {
+        assert!((g - w).abs() <= 1e-12 * w, "{g} vs {w}");
+    }
+    eprintln!(
+        "b737 run case: rho {} -> ISA altitude {h:.1} m",
+        pv[ip::RHO]
+    );
+}

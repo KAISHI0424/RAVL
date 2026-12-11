@@ -32,7 +32,7 @@ use crate::sfforc::{
 };
 use crate::totals::{Totals, aero_totals, surface_viscous_drag};
 use crate::tpforc::{FarField, far_field, strip_circulations, trace_velocities, trefftz_trace};
-use crate::unit::all_unit_solutions;
+use crate::unit::all_unit_solutions_with_lu;
 use crate::velsum::{velocity_matrices, velsum};
 
 /// The two axis options of AVL's OPER menu that change what a run case's
@@ -903,7 +903,8 @@ fn newton_loop(
     let refs = references(&file.header);
     let dtr = std::f64::consts::PI / 180.0;
     let mut p = start;
-    let solve_at = |p: &OperatingPoint| prepared.solve_with(file, mesh, p, deldes, opts.fast_solve);
+    let solve_at =
+        |p: &OperatingPoint| prepared.solve_with(file, mesh, p, deldes, opts.fast_solve, None);
     let mut solution = solve_at(&p).map_err(TrimError::Solve)?;
     let mut steps: Vec<TrimStep> = Vec::new();
     let dmaxa = TRIM_DMAX;
@@ -1673,6 +1674,10 @@ pub struct Prepared {
     /// built on the first [`Prepared::solve_fast`]: the AVL-compatible
     /// path never pays for them.
     unit_v: std::sync::OnceLock<crate::velsum::UnitVelocities>,
+    /// The normalwash AIC matrix and its LU factors, kept for RAVL's own
+    /// extra right-hand sides (wake-lag derivatives).
+    aic: std::sync::Arc<crate::aic::Aic>,
+    lu: std::sync::Arc<crate::linsolve::Lu>,
     lines: Vec<crate::body::BodyLine>,
     trace: Vec<crate::tpforc::TraceStrip>,
 }
@@ -1702,12 +1707,15 @@ impl Prepared {
         let body_v = (!mesh.bodies.is_empty())
             .then(|| body_velocities(mesh, beta, &planes, source_core(header), rv));
         let at_control = body_v.as_ref().map(|b| b.at_control.as_slice());
-        let crate::unit::UnitSolutions {
-            g0,
-            gd,
-            gg,
-            warning,
-        } = all_unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
+        let (
+            crate::unit::UnitSolutions {
+                g0,
+                gd,
+                gg,
+                warning,
+            },
+            lu,
+        ) = all_unit_solutions_with_lu(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
         let mats = velocity_matrices(mesh, beta, &planes, &core);
         let lines = body_lines(mesh, beta, rv, planes.iysym);
         let trace = trefftz_trace(mesh, mach);
@@ -1728,9 +1736,31 @@ impl Prepared {
             warning,
             mats,
             unit_v: std::sync::OnceLock::new(),
+            aic: std::sync::Arc::new(aic),
+            lu: std::sync::Arc::new(lu),
             lines,
             trace,
         })
+    }
+
+    /// The normalwash AIC matrix this setup was factored from.
+    #[must_use]
+    pub fn aic(&self) -> &crate::aic::Aic {
+        &self.aic
+    }
+
+    /// The LU factors of [`Prepared::aic`].
+    #[must_use]
+    pub fn lu(&self) -> &crate::linsolve::Lu {
+        &self.lu
+    }
+
+    /// The unit solution of flow unit `u` (`GAM_U`: 0, 1, 2 the
+    /// freestream x, y, z; 3, 4, 5 the rotations about x, y, z), one
+    /// circulation per vortex.
+    #[must_use]
+    pub fn unit_gamma(&self, u: usize) -> &[f64] {
+        &self.g0[u]
     }
 
     /// This setup about another reference point `xyz_ref` (the bodies'
@@ -1802,6 +1832,9 @@ impl Prepared {
             warning: self.warning,
             mats: self.mats.clone(),
             unit_v: std::sync::OnceLock::new(),
+            // The AIC does not depend on the reference point.
+            aic: self.aic.clone(),
+            lu: self.lu.clone(),
             lines: self.lines.clone(),
             trace: self.trace.clone(),
         })
@@ -1872,7 +1905,30 @@ impl Prepared {
         point: &OperatingPoint,
         deldes: &[f64],
     ) -> Result<Solution, SolveError> {
-        self.solve_with(file, mesh, point, deldes, false)
+        self.solve_with(file, mesh, point, deldes, false, None)
+    }
+
+    /// [`Prepared::solve`] with each strip's profile drag from `polar`
+    /// instead of AVL's `CDCL` (RAVL's own, improvement plan P6, off unless
+    /// called): `polar(j, cl)` gives strip `j`'s `cd` and `dcd/dcl` at its
+    /// lift coefficient `cl` (as AVL's `CDCL` call sees it), or `None` for
+    /// a strip without profile drag. The drag enters the strip forces,
+    /// their sensitivities and the totals exactly as AVL's does.
+    ///
+    /// # Errors
+    /// As [`Prepared::solve`] (a polar never fails here).
+    ///
+    /// # Panics
+    /// As [`Prepared::solve`].
+    pub fn solve_with_polars(
+        &self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+        polar: &dyn Fn(usize, f64) -> Option<(f64, f64)>,
+    ) -> Result<Solution, SolveError> {
+        self.solve_with(file, mesh, point, deldes, false, Some(polar))
     }
 
     /// [`Prepared::solve`] with the velocities from the unit solutions'
@@ -1892,7 +1948,7 @@ impl Prepared {
         point: &OperatingPoint,
         deldes: &[f64],
     ) -> Result<Solution, SolveError> {
-        self.solve_with(file, mesh, point, deldes, true)
+        self.solve_with(file, mesh, point, deldes, true, None)
     }
 
     /// [`Prepared::solve_fast`] at every state of `points` (each with the
@@ -2101,6 +2157,101 @@ impl Prepared {
 
     /// GAMSUM, VELSUM (exact or fast) and the vortex forces at `point`:
     /// the flow, the forces and the circulation.
+    /// `GAM_U` at `point`'s control and design deflections: the unit
+    /// solutions GAMSUM sums the state's circulation from (unit order as
+    /// [`Prepared::unit_gamma`]).
+    #[must_use]
+    pub fn unit_gammas_at(
+        &self,
+        point: &OperatingPoint,
+        deldes: &[f64],
+    ) -> [Vec<f64>; crate::unit::UNITS] {
+        let flow = Flow {
+            vinf: vinfab(point.alpha, point.beta).v,
+            wrot: point.wrot,
+        };
+        gamsum(&self.g0, &self.gd, &self.gg, &point.delcon, deldes, &flow).gam_u
+    }
+
+    /// RAVL's own (wake-lag derivatives): the force and moment
+    /// coefficients a circulation change `dgam` adds at `point`, to first
+    /// order: per vortex `2 dgam (V x g) + 2 gam (dV x g)`, with `V` the
+    /// onset plus the horseshoes' velocity at the bound-leg midpoint
+    /// (SFFORC's default near field), `gam` the state's circulation, `g`
+    /// the bound leg and `dV` what `dgam` induces there. AVL's geometry
+    /// axes, moments about `point.xyz_ref`, normalized as `CFTOT` and
+    /// `CMTOT` (forces by `Sref`, roll and yaw by `Sref Bref`, pitch by
+    /// `Sref Cref`).
+    ///
+    /// # Errors
+    /// As [`Prepared::solve`].
+    pub fn circulation_coefficients(
+        &self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+        dgam: &[f64],
+    ) -> Result<([f64; 3], [f64; 3]), SolveError> {
+        self.check_point(mesh, point, deldes)?;
+        let refs = references(&file.header);
+        check_references(refs)?;
+        let n = mesh.vortices.len();
+        assert_eq!(dgam.len(), n, "one circulation change per vortex");
+        let flow = Flow {
+            vinf: vinfab(point.alpha, point.beta).v,
+            wrot: point.wrot,
+        };
+        let circ = gamsum(&self.g0, &self.gd, &self.gg, &point.delcon, deldes, &flow);
+        let vel = velsum(&self.mats, &circ, self.body_v.as_ref(), &flow);
+        let r0 = point.xyz_ref;
+        let (mut f, mut m) = ([0.0; 3], [0.0; 3]);
+        for (i, v) in mesh.vortices.iter().enumerate() {
+            let row = &self.mats.at_bound[i * n..(i + 1) * n];
+            let mut dv = [0.0; 3];
+            for (w, d) in row.iter().zip(dgam) {
+                dv[0] += w.x * d;
+                dv[1] += w.y * d;
+                dv[2] += w.z * d;
+            }
+            let rr = [v.center.x - r0[0], v.center.y - r0[1], v.center.z - r0[2]];
+            let w = point.wrot;
+            let vv = vel.horseshoes.bound[i];
+            let veff = [
+                flow.vinf.x + (rr[1] * w.z - rr[2] * w.y) + vv.x,
+                flow.vinf.y + (rr[2] * w.x - rr[0] * w.z) + vv.y,
+                flow.vinf.z + (rr[0] * w.y - rr[1] * w.x) + vv.z,
+            ];
+            let g = [
+                v.right.x - v.left.x,
+                v.right.y - v.left.y,
+                v.right.z - v.left.z,
+            ];
+            let cross = |a: [f64; 3], b: [f64; 3]| {
+                [
+                    a[1] * b[2] - a[2] * b[1],
+                    a[2] * b[0] - a[0] * b[2],
+                    a[0] * b[1] - a[1] * b[0],
+                ]
+            };
+            let (a, b) = (cross(veff, g), cross(dv, g));
+            let df: [f64; 3] =
+                std::array::from_fn(|k| 2.0 * dgam[i] * a[k] + 2.0 * circ.gam[i] * b[k]);
+            let dm = cross(rr, df);
+            for k in 0..3 {
+                f[k] += df[k];
+                m[k] += dm[k];
+            }
+        }
+        let cf = f.map(|x| x / refs.sref);
+        let cm = [
+            m[0] / (refs.sref * refs.bref),
+            m[1] / (refs.sref * refs.cref),
+            m[2] / (refs.sref * refs.bref),
+        ];
+        Ok((cf, cm))
+    }
+
     fn forces_at(
         &self,
         mesh: &Mesh,
@@ -2139,6 +2290,7 @@ impl Prepared {
         point: &OperatingPoint,
         deldes: &[f64],
         fast: bool,
+        polar: Option<&StripPolarFn<'_>>,
     ) -> Result<Solution, SolveError> {
         self.check_point(mesh, point, deldes)?;
         let header = &file.header;
@@ -2152,8 +2304,19 @@ impl Prepared {
         let dcp: Vec<f64> = forces.iter().map(|f| f.dcp).collect();
         let mut strips = strip_forces(mesh, &forces, r);
         let mut strip_d = strips_derivs(mesh, &forces, r, alpha);
-        let cdv = strips_viscous(mesh, &mut strips, &mut strip_d, &flow, r, alpha, true)
-            .map_err(SolveError::Polar)?;
+        let cdv = match polar {
+            None => strips_viscous(mesh, &mut strips, &mut strip_d, &flow, r, alpha, true)
+                .map_err(SolveError::Polar)?,
+            Some(polar) => crate::sfforc::strips_viscous_with(
+                mesh,
+                &mut strips,
+                &mut strip_d,
+                &flow,
+                r,
+                alpha,
+                polar,
+            ),
+        };
         let stab: Vec<StabilityForce> = strips
             .iter()
             .map(|s| stability_force(s.cf, alpha))
@@ -2203,6 +2366,10 @@ impl Prepared {
         })
     }
 }
+
+/// A strip polar for [`Prepared::solve_with_polars`]: strip `j`'s `cd` and
+/// `dcd/dcl` at lift coefficient `cl`.
+type StripPolarFn<'a> = dyn Fn(usize, f64) -> Option<(f64, f64)> + 'a;
 
 #[cfg(test)]
 mod tests {

@@ -57,8 +57,7 @@ impl ModeSolver for OperSolver {
             }
             Err(e @ (TrimError::TooLarge { .. } | TrimError::NotConverged { .. })) => {
                 let p = e.point().expect("a failed trim carries its state");
-                let deldes = vec![0.0; self.mesh.n_designs];
-                solve(&self.case.avl, &self.mesh, p, &deldes).map_err(|e| format!("{e:?}"))?
+                solve(&self.case.avl, &self.mesh, p, &self.deldes).map_err(|e| format!("{e:?}"))?
             }
             Err(e) => return Err(format!("{e}")),
         };

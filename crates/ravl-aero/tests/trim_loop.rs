@@ -119,10 +119,32 @@ fn replay(name: &str) -> Replay {
 /// this, and need not agree.
 const NOISE: f64 = 1e-9;
 
+/// Whether two of AVL's `E11.3` numbers (`0.ddd E±ee`) are at most one
+/// unit of the last printed digit apart, carries included.
+fn last_digit_apart(a: &str, b: &str) -> bool {
+    let unit = |t: &str| {
+        let e: i32 = t.trim().rsplit('E').next().unwrap().parse().unwrap();
+        10f64.powi(e - 3)
+    };
+    let (x, y): (f64, f64) = (a.trim().parse().unwrap(), b.trim().parse().unwrap());
+    (x - y).abs() <= 1.000_001 * unit(a).max(unit(b))
+}
+
+#[test]
+fn last_digit_apart_accepts_one_unit_only() {
+    assert!(last_digit_apart("  0.858E-08", "  0.857E-08"));
+    assert!(last_digit_apart(" -0.621E-10", " -0.620E-10"));
+    assert!(last_digit_apart("  0.100E-07", "  0.999E-08"));
+    assert!(!last_digit_apart("  0.859E-08", "  0.857E-08"));
+    assert!(!last_digit_apart("  0.858E-08", " -0.858E-08"));
+    assert!(!last_digit_apart("  0.858E-08", "  0.858E-07"));
+}
+
 #[test]
 fn every_reference_session_replays() {
     let all: Vec<&Replayed> = all_sessions().iter().flat_map(|r| &r.cases).collect();
     let (mut cases, mut iterations, mut numbers, mut noise) = (0, 0, 0, 0);
+    let mut off_by_one = 0usize;
     let mut worst = (0.0f64, String::new());
     for r in all {
         let (p, w) = (&r.trimmed.point, &r.printed);
@@ -160,8 +182,13 @@ fn every_reference_session_replays() {
                 numbers += 1;
                 if x.abs() < NOISE && y.abs() < NOISE {
                     noise += 1;
-                } else {
+                } else if GLIBC_MATH {
                     assert_eq!(a, b, "{}: step {o} vs {l}", r.what);
+                } else if a != b {
+                    // Off glibc a printed step may round to the next
+                    // value of its last digit (Kaishi, 2026-12-11).
+                    assert!(last_digit_apart(a, b), "{}: step {o} vs {l}", r.what);
+                    off_by_one += 1;
                 }
             }
         }
@@ -169,7 +196,7 @@ fn every_reference_session_replays() {
         iterations += ours.len();
     }
     eprintln!(
-        "{cases} cases, {iterations} iterations, {numbers} printed steps ({noise} round-off); \
+        "{cases} cases, {iterations} iterations, {numbers} printed steps ({noise} round-off, {off_by_one} one digit apart off glibc); \
          worst state error {:e} at {}",
         worst.0, worst.1
     );

@@ -124,6 +124,10 @@
 !          every control l, from AERO's call; T099)
 !   HINGED <l> <n> <CHINGE_D(l,n)>   (every control l and control n)
 !   HINGEG <l> <n> <CHINGE_G(l,n)>   (every control l and design n)
+!   DCPN <i> <DCP(i)> <DCP_U(i,1..6)>   (T356, files with bodies only:
+!          SFFORC again at the same state with the near-field option
+!          LNFLD_WV on (OPER's O menu, N), so the bound-leg forces use the
+!          total velocity WV, bodies included; sampled rows as for DCP)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
       PROGRAM SOLVERDUMP
@@ -665,4 +669,16 @@ C---- SFFORC's hinge moments from AERO's call (T099)
      &    CHINGE_G(L,N)
        ENDDO
       ENDDO
+C---- SFFORC with the near-field option on (T356), last, so every row
+C---- above is the default's
+      IF(NBODY.GT.0) THEN
+       LNFLD_WV = .TRUE.
+       CALL SFFORC
+       DO I = 1, NVOR
+        ROW = NVOR.LE.100 .OR. MOD(I-1,K40).EQ.0 .OR. I.EQ.NVOR
+        IF(ROW) WRITE(*,'(A,1X,I0,7ES25.16E3)') 'DCPN', I, DCP(I),
+     &    (DCP_U(I,N), N = 1, 6)
+       ENDDO
+       LNFLD_WV = .FALSE.
+      ENDIF
       END

@@ -89,11 +89,12 @@ pub use outtot::{
     TotalForceHeader, TotalForceValues, axis_type, total_force_values, total_forces_text,
 };
 pub use sfforc::{
-    Derivs, Loads, LoadsDeriv, References, StabilityForce, StripDeriv, StripForce, StripLocal,
-    StripViscous, SurfaceLocal, VortexForce, VortexState, add_viscous, derivs_totals,
+    Derivs, Loads, LoadsDeriv, NearField, References, StabilityForce, StripDeriv, StripForce,
+    StripLocal, StripViscous, SurfaceLocal, VortexForce, VortexState, add_viscous, derivs_totals,
     stability_force, strip_derivs, strip_force, strip_forces, strip_local, strip_viscous,
     strips_derivs, strips_local, strips_viscous, surface_derivs, surface_loads, surface_local,
     surface_totals, surfaces_derivs, surfaces_loads, surfaces_local, vortex_force, vortex_forces,
+    vortex_forces_with,
 };
 pub use totals::{Totals, aero_totals, surface_viscous_drag};
 pub use tpforc::{

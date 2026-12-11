@@ -54,6 +54,8 @@
 //! TPVU <j> <GAMS_U(1:6)> <VY_U(1:6)> <VZ_U(1:6)>   (after each TPV row)
 //! TPFF <CLFF> <CYFF> <CDFF> <SPANEF>      (Trefftz-plane totals, T329)
 //! TPFFU|TPFFD|TPFFG <n> ...               (their sensitivities: unit, control, design)
+//! DCPN <i> <DCP(i)> <DCP_U(i,1..6)>   (SFFORC with the near-field option LNFLD_WV
+//!       on, T356; files with bodies only, sampled rows, last)
 //! ```
 //!
 //! The sampled rows are [`solver_rows`]. Other lines are AVL's own messages,
@@ -333,6 +335,9 @@ pub struct SolverDump {
     /// SFFORC's `DCP(i)` and `DCP_U(i, 1..6)` on the sampled rows `i`
     /// (1-based).
     pub dcp: Vec<(usize, f64, [f64; 6])>,
+    /// SFFORC's `DCP(i)` and `DCP_U(i, 1..6)` with the near-field option
+    /// `LNFLD_WV` on (T356; files with bodies only, empty otherwise).
+    pub dcp_near: Vec<(usize, f64, [f64; 6])>,
     /// `DCP_D(i, n)` on the sampled rows: `dcp_d[n]` holds (row, value).
     pub dcp_d: Vec<Vec<(usize, f64)>>,
     /// `DCP_G(i, n)` on the sampled rows.
@@ -411,19 +416,19 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 52] = [
+const KEYS: [&str; 53] = [
     "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
     "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG", "GDSTATE", "GDD", "GDG",
     "FSTRIP", "FSPAN", "FSURF", "FSURFL", "DCP", "DCPD", "DCPG", "FSTRU", "FSTRD", "FSTRG",
     "FSURU", "FSURD", "FSURG", "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT",
-    "TPV", "TPVU", "TPFF", "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG",
+    "TPV", "TPVU", "TPFF", "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG", "DCPN",
 ];
 
 /// The body and total rows after the sensitivity rows (T324), then the
 /// Trefftz-plane rows (T327), then the hinge moments (T099).
-const TAIL_KEYS: [&str; 17] = [
+const TAIL_KEYS: [&str; 18] = [
     "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT", "TPV", "TPVU", "TPFF",
-    "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG",
+    "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG", "DCPN",
 ];
 
 /// The sensitivity rows after the DCP rows (T323).
@@ -1151,7 +1156,7 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     let name = ["HINGE", "HINGED", "HINGEG"][p];
                     order(done[p] == full[p], &format!("every {name} row"))?;
                 }
-                if done[k + 1..].iter().any(|&c| c > 0) {
+                if done[k + 1..].iter().any(|&c| c > 0) || !d.dcp_near.is_empty() {
                     return Err(f.err("out of place"));
                 }
                 if done[k] >= full[k] {
@@ -1181,6 +1186,23 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     }
                     table.last_mut().unwrap().push(value);
                 }
+            }
+            "DCPN" => {
+                let nc = d.ncontrol;
+                let hinges = d.hinge.len() == nc
+                    && d.hinge_d.iter().map(Vec::len).sum::<usize>() == nc * nc
+                    && d.hinge_g.iter().map(Vec::len).sum::<usize>() == nc * d.ndesign
+                    && d.far_field.is_some();
+                order(hinges, "every HINGEG row")?;
+                if d.nbody == 0 {
+                    return Err(f.err("in a file without bodies"));
+                }
+                let Some(&want) = want_rows.get(d.dcp_near.len()) else {
+                    return Err(f.err(&format!("more than {} sampled rows", want_rows.len())));
+                };
+                f.index(want)?;
+                let v = f.real()?;
+                d.dcp_near.push((want, v, six(&mut f)?));
             }
             "FSURFL" => {
                 order(!d.surface_forces.is_empty(), "the FSURF rows")?;
@@ -1355,6 +1377,13 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
             "{} FSURFL rows for {} FSURF rows",
             d.surface_local.len(),
             d.surface_forces.len()
+        )));
+    }
+    if !d.dcp_near.is_empty() && d.dcp_near.len() != d.dcp.len() {
+        return Err(DataError(format!(
+            "{} DCPN rows for {} DCP rows",
+            d.dcp_near.len(),
+            d.dcp.len()
         )));
     }
     if !d.hinge.is_empty() {
@@ -2453,6 +2482,54 @@ mod tests {
         t += &format!("HINGE 1 {TWO} {ONE} {TWO} {ONE} {TWO} {ONE} {TWO}\n");
         t += &format!("HINGED 1 1 {ONE}\nHINGEG 1 1 {TWO}\n");
         t
+    }
+
+    #[test]
+    fn near_field_rows() {
+        // Without bodies a DCPN row is refused.
+        let t = with_hinge();
+        let last = t.lines().count();
+        let row = format!("DCPN 1 {ONE} {ONE} {ONE} {ONE} {ONE} {ONE} {ONE}\n");
+        assert_eq!(
+            err(&(t.clone() + &row)),
+            format!("line {}: DCPN row: in a file without bodies", last + 1)
+        );
+        // bd's dump (a body): every sampled row, last; a missing row, a
+        // row too many and a HINGE row after them are refused.
+        let path = crate::outputs_dir().join("bd/solver.txt");
+        let bd = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+        let d = parse_solver(&bd).unwrap();
+        assert_eq!(d.dcp_near.len(), d.dcp.len());
+        assert_eq!(
+            d.dcp_near.iter().map(|r| r.0).collect::<Vec<_>>(),
+            d.dcp.iter().map(|r| r.0).collect::<Vec<_>>()
+        );
+        let lines: Vec<&str> = bd.lines().collect();
+        let first = lines.iter().position(|l| l.starts_with("DCPN ")).unwrap();
+        assert!(lines[first..].iter().all(|l| l.starts_with("DCPN ")));
+        let without_last: String = lines[..lines.len() - 1]
+            .iter()
+            .map(|l| format!("{l}\n"))
+            .collect();
+        assert_eq!(
+            err(&without_last),
+            format!("{} DCPN rows for {} DCP rows", d.dcp.len() - 1, d.dcp.len())
+        );
+        let n = lines.len();
+        let extra = bd.clone() + lines[n - 1] + "\n";
+        assert_eq!(
+            err(&extra),
+            format!(
+                "line {}: DCPN row: more than {} sampled rows",
+                n + 1,
+                d.dcp.len()
+            )
+        );
+        let hinge = bd.clone() + &format!("HINGE 3 {ONE} {ONE} {ONE} {ONE} {ONE} {ONE} {ONE}\n");
+        assert_eq!(
+            err(&hinge),
+            format!("line {}: HINGE row: out of place", n + 1)
+        );
     }
 
     #[test]

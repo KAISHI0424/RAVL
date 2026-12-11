@@ -341,6 +341,7 @@ Usage: `ravl grid [OPTIONS] --vary <VAR=FROM:TO:COUNT> <FILE>`
 | `--fast` |  |  | Solve the states in batches with a shared setup (equal to round-off) instead of each alone |
 | `--derivatives` |  |  | Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma |
 | `--json` |  |  | Print the table as one JSON object instead (see docs/cli-json.md) |
+| `--timing` |  |  | Print on stderr how many states and factorized setups the grid took, and how long each stage took |
 | `-o`, `--output` | `<FILE>` |  | Write the table into this file instead of standard output |
 | `--force` |  |  | Replace an existing --output file |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |

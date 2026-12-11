@@ -659,6 +659,10 @@ pub enum Command {
         /// docs/cli-json.md)
         #[arg(long)]
         json: bool,
+        /// Print on stderr how many states and factorized setups the grid
+        /// took, and how long each stage took
+        #[arg(long)]
+        timing: bool,
         /// Write the table into this file instead of standard output
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,

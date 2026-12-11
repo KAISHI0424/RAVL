@@ -11,6 +11,9 @@
 //! - A state that fails (Mach 1.2) keeps its error in the table, with an
 //!   exact summary on stderr and exit 1; an unknown variable gives the
 //!   exact message (exit 1); a bad range exit 2; `--output` and `--force`.
+//! - T953: `--timing` names the states and the setups `solve_grid` counts
+//!   (2 on the fast path for plane's 2 Mach x 2 xref values, 4 without),
+//!   then the stages; stdout is unchanged byte for byte.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -287,4 +290,77 @@ fn output_file() {
     forced.push("--force");
     assert!(ravl(&dir, &forced).status.success());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T953: `--timing` names the states and the factorized setups
+/// `solve_grid` built, then each stage; stdout is unchanged.
+#[test]
+fn timing_counts_the_setups() {
+    let plane = model("plane");
+    let base = base(&plane);
+    let mut points = Vec::new();
+    for mach in [0.0, 0.4] {
+        for xref in [0.0, 1.0] {
+            let mut p = base.clone();
+            p.mach = mach;
+            p.xyz_ref[0] = xref;
+            points.push(p);
+        }
+    }
+    let deldes = vec![0.0; plane.mesh.n_designs];
+    for (fast, flag) in [(true, Some("--fast")), (false, None)] {
+        let setups = solve_grid(&plane.file, &plane.mesh, &points, &deldes, fast).1;
+        let mut args = vec![
+            "plane.avl",
+            "--vary",
+            "mach=0:0.4:2",
+            "--vary",
+            "xref=0:1:2",
+        ];
+        args.extend(flag);
+        let plain = ravl(&runs_dir(), &args);
+        args.push("--timing");
+        let timed = ravl(&runs_dir(), &args);
+        assert!(timed.status.success());
+        assert!(timed.stdout == plain.stdout, "{flag:?}");
+        let err = String::from_utf8(timed.stderr).unwrap();
+        let lines: Vec<&str> = err.lines().collect();
+        assert_eq!(
+            lines[0],
+            format!(
+                "ravl grid: case 1: 4 states, {setups} factorized setup{}",
+                if setups == 1 { "" } else { "s" }
+            )
+        );
+        let stages: Vec<&str> = lines[1..]
+            .iter()
+            .map(|l| {
+                let rest = l.strip_prefix("ravl grid: case 1: ").unwrap();
+                let (name, ms) = rest.rsplit_once(' ').unwrap();
+                assert_eq!(ms, "ms", "{l}");
+                let (name, value) = name.rsplit_once(' ').unwrap();
+                assert!(value.parse::<f64>().unwrap() >= 0.0, "{l}");
+                name
+            })
+            .collect();
+        assert_eq!(
+            stages,
+            [
+                "trim (EXEC: setup and Newton steps)",
+                "grid (setups and solves of every state)",
+                "listings",
+                "total"
+            ]
+        );
+    }
+    // Without bodies the fast path factors once per Mach number.
+    assert!(plane.mesh.bodies.is_empty());
+    assert_eq!(
+        solve_grid(&plane.file, &plane.mesh, &points, &deldes, true).1,
+        2
+    );
+    assert_eq!(
+        solve_grid(&plane.file, &plane.mesh, &points, &deldes, false).1,
+        4
+    );
 }

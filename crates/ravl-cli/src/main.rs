@@ -270,6 +270,7 @@ fn run(cli: Cli) -> ExitCode {
             fast,
             derivatives,
             json,
+            timing,
             output,
             force,
             quiet,
@@ -281,6 +282,7 @@ fn run(cli: Cli) -> ExitCode {
                 output,
                 force,
                 quiet,
+                timing,
                 grid: Some(solve::Grid {
                     axes: vary.into_iter().map(|(n, s)| (n, s.values())).collect(),
                     fast,

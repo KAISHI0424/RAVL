@@ -382,6 +382,8 @@ pub const SOLVE_STAGE: &str = "solve (GAMSUM, VELSUM, forces)";
 pub const TRIM_STAGE: &str = "trim (EXEC: setup and Newton steps)";
 /// The listings' text, after the solve.
 pub const LISTING_STAGE: &str = "listings";
+/// `ravl grid --timing`'s stage of every state's setup and solve (T953).
+pub const GRID_STAGE: &str = "grid (setups and solves of every state)";
 
 /// One run case solved.
 struct Solved {
@@ -1333,7 +1335,18 @@ impl Model<'_> {
                 self.name
             ))
         })?;
-        let (results, _) = solve_grid(file, self.mesh, &points, &self.deldes, g.fast);
+        let (results, setups) = self.timed(GRID_STAGE, || {
+            solve_grid(file, self.mesh, &points, &self.deldes, g.fast)
+        });
+        if self.listings.timing {
+            let plural = |n: usize| if n == 1 { "" } else { "s" };
+            eprintln!(
+                "ravl grid: case {case}: {} state{}, {setups} factorized setup{}",
+                points.len(),
+                plural(points.len()),
+                plural(setups)
+            );
+        }
         let failed = results.iter().filter(|r| r.is_err()).count();
         self.grid_failed.set((failed, results.len()));
         let refs = references(&file.header);

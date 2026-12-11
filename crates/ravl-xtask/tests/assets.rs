@@ -207,6 +207,7 @@ fn the_command_line_is_the_programs() {
                     "fast".into(),
                     "derivatives".into(),
                     "json".into(),
+                    "timing".into(),
                     "output".into(),
                     "force".into(),
                     "quiet".into()

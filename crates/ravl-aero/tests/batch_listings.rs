@@ -14,14 +14,16 @@ use ravl_geom::Vec3;
 fn grid(case: &ravl_io::case::Case, n_controls: usize) -> Vec<OperatingPoint> {
     let h = &case.avl.header;
     let mut out = Vec::new();
-    for i in 0..4 {
-        for j in 0..3 {
-            for k in 0..4 {
+    for i in 0..4u32 {
+        for j in 0..3u32 {
+            for k in 0..4u32 {
                 out.push(OperatingPoint {
-                    alpha: (-3.0 + 3.0 * i as f64).to_radians(),
-                    beta: (-4.0 + 4.0 * j as f64).to_radians(),
-                    wrot: Vec3::new(0.01 * k as f64, 0.0, -0.005 * k as f64),
-                    delcon: (0..n_controls).map(|n| (k + n) as f64 - 1.5).collect(),
+                    alpha: (-3.0 + 3.0 * f64::from(i)).to_radians(),
+                    beta: (-4.0 + 4.0 * f64::from(j)).to_radians(),
+                    wrot: Vec3::new(0.01 * f64::from(k), 0.0, -0.005 * f64::from(k)),
+                    delcon: (0..n_controls)
+                        .map(|n| (k as usize + n) as f64 - 1.5)
+                        .collect(),
                     mach: h.mach,
                     xyz_ref: h.xyz_ref,
                     cdref: h.cdp_used(),

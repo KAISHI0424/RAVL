@@ -206,6 +206,11 @@ pub enum Command {
         /// forces as one JSON object instead (see docs/cli-json.md)
         #[arg(long, conflicts_with_all = ["surfaces", "strips", "elements", "bodies"])]
         json: bool,
+        /// Also write AVL's machine-readable files of each solved case
+        /// (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and
+        /// fs-N.txt for run case N) into this folder, made if missing
+        #[arg(long, value_name = "DIR", conflicts_with = "json")]
+        mrf: Option<PathBuf>,
     },
     /// Run one run case of a configuration and print AVL's total forces and
     /// stability-axis derivatives (the ST listing), or the geometry-axis

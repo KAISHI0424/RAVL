@@ -88,6 +88,7 @@ AVL's start-up stops; and `fs.txt`, AVL's strip-force MRF file for
 | `ravl solve test.avl --json` | Prints run case 1 as JSON | 0 |
 | `ravl solve vanilla.avl --json` | Prints JSON with run case 1 under `skipped` (it needs trim) | 1 |
 | `ravl solve test.avl --json --strips` | `--json` replaces the text listings | 2 |
+| `ravl solve testdes.avl --mrf testdes.avl` | The folder for the MRF files can't be made (a file has that name) | 1 |
 | `ravl derivs testdes.avl --body` | Prints the total forces and geometry-axis derivatives of run case 1 | 0 |
 | `ravl derivs vanilla.avl` | Run case 1 needs trim | 1 |
 | `ravl derivs testdes.avl --case 0` | Run cases count from 1 | 2 |

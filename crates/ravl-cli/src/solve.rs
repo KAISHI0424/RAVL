@@ -17,6 +17,10 @@ use ravl_aero::{
     strip_force_blocks, strip_forces_text, surface_force_rows, surface_forces_text,
     total_force_values, total_forces_text, variable_derivatives, vinfab,
 };
+use ravl_aero::{
+    body_axis_derivatives_mrf, body_moment_derivatives, body_moment_derivatives_mrf, image_planes,
+    stability_derivatives_mrf, strip_forces_mrf, surface_forces_mrf, total_forces_mrf,
+};
 use ravl_geom::mesh::Mesh;
 use ravl_io::case::{RunFile, companion_path};
 use ravl_io::run::names::RunNames;
@@ -132,7 +136,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         controls,
         listings,
     };
-    if listings.json {
+    if model.listings.json {
         return model.print_json(case);
     }
     match case {
@@ -230,7 +234,7 @@ struct Model<'a> {
 
 /// The listings `ravl solve` prints after the total forces (task T378),
 /// in this order: AVL's FN, FS, FE and FB; or JSON instead (T351).
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Listings {
     /// Print the solved cases as one JSON object instead of text.
     pub json: bool,
@@ -246,6 +250,9 @@ pub struct Listings {
     pub derivs: Option<Derivs>,
     /// `ravl hinge` (T380): AVL's HM table alone, instead of FT.
     pub hinge: bool,
+    /// `--mrf DIR` (T717): also write AVL's machine-readable files of
+    /// each solved case into this folder.
+    pub mrf: Option<std::path::PathBuf>,
 }
 
 /// ST's columns of the controls or design variables.
@@ -621,7 +628,7 @@ impl Model<'_> {
             .zip(point.delcon.iter().copied())
             .collect();
         let designs: Vec<(&str, f64)> = file.design_names().iter().map(|n| (*n, 0.0)).collect();
-        let l = self.listings;
+        let l = &self.listings;
         if l.hinge {
             // AVL's HM prints the table alone, scaled by the run case's
             // density and velocity (RUNINI's 1 and 0 without a run file).
@@ -647,6 +654,65 @@ impl Model<'_> {
         }
         let mut out = total_forces_text(&head, &values, &controls, &designs);
         let (dir, xyz_ref) = (axes.dir(), point.xyz_ref);
+        if let Some(folder) = &l.mrf {
+            let t = &solution.totals;
+            let fs = vinfab(point.alpha, point.beta);
+            let rates = stability_rates(point.wrot, point.alpha, dir);
+            let design_names = file.design_names();
+            let planes = image_planes(&file.header);
+            let tot = |id: &str| total_forces_mrf(id, &head, planes, &values, &controls, &designs);
+            let (dc, dg) = variable_derivatives(t, point.alpha, dir);
+            let st = tot("DERMATS")
+                + &stability_derivatives_mrf(
+                    &force_derivatives(t, &fs, &rates, refs),
+                    &moment_derivatives(t, &fs, &rates, point.alpha, dir, refs),
+                    &columns(&control_names, &dc, &solution.far_field.d),
+                    &columns(&design_names, &dg, &solution.far_field.g),
+                    &stability_summary(t, &fs, &rates, point.alpha, xyz_ref[0], refs),
+                );
+            let m = body_moment_derivatives(t, &fs, &rates, dir, xyz_ref[0], refs);
+            let sm = tot("DERMATM")
+                + &body_moment_derivatives_mrf(
+                    &m.forces,
+                    &m.moments,
+                    &columns(&control_names, &m.controls, &solution.far_field.d),
+                    &columns(&design_names, &m.designs, &solution.far_field.g),
+                    &m.summary,
+                );
+            let sb = tot("DERMATB")
+                + &body_axis_derivatives_mrf(
+                    &body_axis_derivatives(t, dir, refs),
+                    &control_names,
+                    &design_names,
+                );
+            let fn_ = surface_forces_mrf(
+                refs,
+                xyz_ref,
+                axes,
+                &surface_force_rows(mesh, &solution, dir),
+            );
+            let fs_ = strip_forces_mrf(
+                refs,
+                xyz_ref,
+                axes,
+                &strip_force_blocks(mesh, &solution, xyz_ref, dir),
+            );
+            std::fs::create_dir_all(folder).map_err(|e| {
+                Stop::Error(format!("can't make the folder {}: {e}", folder.display()))
+            })?;
+            for (kind, text) in [
+                ("ft", tot("TOT")),
+                ("st", st),
+                ("sb", sb),
+                ("sm", sm),
+                ("fn", fn_),
+                ("fs", fs_),
+            ] {
+                let path = folder.join(format!("{kind}-{case}.txt"));
+                std::fs::write(&path, text)
+                    .map_err(|e| Stop::Error(format!("can't write {}: {e}", path.display())))?;
+            }
+        }
         if l.surfaces {
             let rows = surface_force_rows(mesh, &solution, dir);
             out += &surface_forces_text(refs, xyz_ref, axes, &rows);

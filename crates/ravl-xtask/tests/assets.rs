@@ -30,7 +30,7 @@ fn the_command_line_is_the_programs() {
     // runcases, stl, diff-mrf, solve, derivs and hinge, with check's four flags, mass's --avl and
     // --json, runcases' --avl and --json, stl's options and diff-mrf's
     // --tol, and solve's --case, --alpha, --beta, --mach, --control,
-    // --surfaces, --strips, --elements, --bodies and --json, and derivs's
+    // --surfaces, --strips, --elements, --bodies, --json and --mrf, and derivs's
     // --case, --alpha, --beta, --mach, --control and --body, and hinge's
     // --case and overrides.
     assert_eq!(
@@ -74,7 +74,8 @@ fn the_command_line_is_the_programs() {
                     "strips".into(),
                     "elements".into(),
                     "bodies".into(),
-                    "json".into()
+                    "json".into(),
+                    "mrf".into()
                 ]
             ),
             (

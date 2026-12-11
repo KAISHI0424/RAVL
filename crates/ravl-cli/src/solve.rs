@@ -229,16 +229,26 @@ impl Model<'_> {
                 Err(Stop::TrimFailed(why)) => return fail(why),
                 Err(Stop::Error(msg)) => return fail(msg),
             },
-            CaseArg::All => {
-                let n = match run {
-                    RunFile::Read { tables, .. } => tables.nrun,
-                    _ => 1,
+            CaseArg::All | CaseArg::List(_) => {
+                let cases: Vec<usize> = match case {
+                    CaseArg::List(ks) => ks,
+                    _ => {
+                        let n = match run {
+                            RunFile::Read { tables, .. } => tables.nrun,
+                            _ => 1,
+                        };
+                        if n == 0 {
+                            return fail(format!(
+                                "{} holds no run cases",
+                                model.run_path.display()
+                            ));
+                        }
+                        (1..=n).collect()
+                    }
                 };
-                if n == 0 {
-                    return fail(format!("{} holds no run cases", model.run_path.display()));
-                }
+                let n = cases.len();
                 let mut skipped = 0;
-                for case in 1..=n {
+                for case in cases {
                     match model.listing(case) {
                         Ok(text) => {
                             model.emit(&text);
@@ -752,6 +762,7 @@ impl Model<'_> {
     fn print_json(&self, case: CaseArg) -> ExitCode {
         let cases: Vec<usize> = match case {
             CaseArg::One(k) => vec![k],
+            CaseArg::List(ks) => ks,
             CaseArg::All => {
                 let n = match self.run {
                     RunFile::Read { tables, .. } => tables.nrun,

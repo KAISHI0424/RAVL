@@ -132,7 +132,7 @@ Usage: `ravl solve [OPTIONS] <FILE>`
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
-| `--case` | `<N\|all>` | `1` | The run case to run, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those whose trim fails |
+| `--case` | `<N\|all>` | `1` | The run case to run, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those whose trim fails; or a list of cases and ranges such as 1,3 or 2-4, run in that order |
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--alpha` | `<DEG>` |  | Set alpha directly to this angle (degrees), as a .run file's `alpha -> alpha = DEG` line does |
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
@@ -161,7 +161,7 @@ Usage: `ravl derivs [OPTIONS] <FILE>`
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
-| `--case` | `<N\|all>` | `1` | The run case to run, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those whose trim fails |
+| `--case` | `<N\|all>` | `1` | The run case to run, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those whose trim fails; or a list of cases and ranges such as 1,3 or 2-4, run in that order |
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--alpha` | `<DEG>` |  | Set alpha directly to this angle (degrees) |
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
@@ -186,7 +186,7 @@ Usage: `ravl hinge [OPTIONS] <FILE>`
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
-| `--case` | `<N\|all>` | `1` | The run case to run, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those whose trim fails |
+| `--case` | `<N\|all>` | `1` | The run case to run, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those whose trim fails; or a list of cases and ranges such as 1,3 or 2-4, run in that order |
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--alpha` | `<DEG>` |  | Set alpha directly to this angle (degrees) |
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
@@ -209,7 +209,7 @@ Usage: `ravl modes [OPTIONS] <FILE>`
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
-| `--case` | `<N\|all>` | `all` | The run case to print, from 1, or all (the default); every case is still trimmed in order, as the session does |
+| `--case` | `<N\|all>` | `all` | The run case to print, from 1, or all (the default), or a list of cases and ranges such as 1,3 or 2-4; every case is still trimmed in order, as the session does |
 
 ## `ravl trim`
 
@@ -223,7 +223,7 @@ Usage: `ravl trim [OPTIONS] <FILE>`
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
-| `--case` | `<N\|all>` | `1` | The run case to trim, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those whose trim fails |
+| `--case` | `<N\|all>` | `1` | The run case to trim, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those whose trim fails; or a list of cases and ranges such as 1,3 or 2-4, run in that order |
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--alpha` | `<DEG>` |  | Set alpha directly to this angle (degrees) |
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
@@ -246,7 +246,7 @@ Usage: `ravl shear [OPTIONS] <FILE>`
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
-| `--case` | `<N\|all>` | `1` | The run case to run, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those whose trim fails |
+| `--case` | `<N\|all>` | `1` | The run case to run, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those whose trim fails; or a list of cases and ranges such as 1,3 or 2-4, run in that order |
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--alpha` | `<DEG>` |  | Set alpha directly to this angle (degrees) |
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |

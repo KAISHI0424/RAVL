@@ -78,14 +78,15 @@ pub fn run(path: &Path, case: CaseArg) -> ExitCode {
     }
     let wanted: Vec<usize> = match case {
         CaseArg::All => (1..=n).collect(),
-        CaseArg::One(k) if k <= n => vec![k],
-        CaseArg::One(k) => {
-            return fail(format!(
-                "{run_name} has {n} run case{}, not {k}",
-                if n == 1 { "" } else { "s" }
-            ));
-        }
+        CaseArg::One(k) => vec![k],
+        CaseArg::List(ks) => ks,
     };
+    if let Some(k) = wanted.iter().find(|&&k| k > n) {
+        return fail(format!(
+            "{run_name} has {n} run case{}, not {k}",
+            if n == 1 { "" } else { "s" }
+        ));
+    }
     let mesh = match Mesh::from_avl(&file, dir, latin1) {
         Ok(m) => m,
         Err(e) => return fail(format!("can't build the vortex lattice of {name}: {e}")),

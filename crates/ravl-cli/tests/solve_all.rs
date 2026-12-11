@@ -186,11 +186,26 @@ fn no_cases_and_bad_values() {
         text(&out.stderr),
         "ravl solve: circle.run holds no run cases\n"
     );
-    for bad in ["--case=All", "--case=0", "--case=", "--case=1,2"] {
+    // `--case=1,2` became a list in T907; `1,,2` is still refused.
+    for (bad, why) in [
+        (
+            "--case=All",
+            "must be a whole number from 1 up, all, or a list such as 1,3 or 2-4",
+        ),
+        (
+            "--case=0",
+            "must be a whole number from 1 up, all, or a list such as 1,3 or 2-4",
+        ),
+        (
+            "--case=",
+            "must be a whole number from 1 up, all, or a list such as 1,3 or 2-4",
+        ),
+        ("--case=1,,2", "the list \"1,,2\" has an empty item"),
+    ] {
         let out = ravl(&dir, &["solve", "circle.avl", bad]);
         assert_eq!(out.status.code(), Some(2), "{bad}");
         assert!(
-            text(&out.stderr).contains("must be a whole number from 1 up, or all"),
+            text(&out.stderr).contains(why),
             "{bad}: {}",
             text(&out.stderr)
         );

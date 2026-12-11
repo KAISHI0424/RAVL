@@ -172,7 +172,8 @@ pub enum Command {
         file: PathBuf,
         /// The run case to run, from 1 (without a .run file, AVL's one
         /// default case), or all: every run case in order, skipping (and
-        /// naming) those whose trim fails
+        /// naming) those whose trim fails; or a list of cases and ranges
+        /// such as 1,3 or 2-4, run in that order
         #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
         case: CaseArg,
         /// Read the run cases from this .run file instead of the one
@@ -247,7 +248,8 @@ pub enum Command {
         file: PathBuf,
         /// The run case to run, from 1 (without a .run file, AVL's one
         /// default case), or all: every run case in order, skipping (and
-        /// naming) those whose trim fails
+        /// naming) those whose trim fails; or a list of cases and ranges
+        /// such as 1,3 or 2-4, run in that order
         #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
         case: CaseArg,
         /// Read the run cases from this .run file instead of the one
@@ -299,7 +301,8 @@ pub enum Command {
         file: PathBuf,
         /// The run case to run, from 1 (without a .run file, AVL's one
         /// default case), or all: every run case in order, skipping (and
-        /// naming) those whose trim fails
+        /// naming) those whose trim fails; or a list of cases and ranges
+        /// such as 1,3 or 2-4, run in that order
         #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
         case: CaseArg,
         /// Read the run cases from this .run file instead of the one
@@ -342,8 +345,9 @@ pub enum Command {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit, beside it)
         file: PathBuf,
-        /// The run case to print, from 1, or all (the default); every case
-        /// is still trimmed in order, as the session does
+        /// The run case to print, from 1, or all (the default), or a list
+        /// of cases and ranges such as 1,3 or 2-4; every case is still
+        /// trimmed in order, as the session does
         #[arg(long, value_name = "N|all", default_value = "all", value_parser = case_arg)]
         case: CaseArg,
     },
@@ -355,7 +359,8 @@ pub enum Command {
         file: PathBuf,
         /// The run case to trim, from 1 (without a .run file, AVL's one
         /// default case), or all: every run case in order, skipping (and
-        /// naming) those whose trim fails
+        /// naming) those whose trim fails; or a list of cases and ranges
+        /// such as 1,3 or 2-4, run in that order
         #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
         case: CaseArg,
         /// Read the run cases from this .run file instead of the one
@@ -401,7 +406,8 @@ pub enum Command {
         file: PathBuf,
         /// The run case to run, from 1 (without a .run file, AVL's one
         /// default case), or all: every run case in order, skipping (and
-        /// naming) those whose trim fails
+        /// naming) those whose trim fails; or a list of cases and ranges
+        /// such as 1,3 or 2-4, run in that order
         #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
         case: CaseArg,
         /// Read the run cases from this .run file instead of the one
@@ -474,23 +480,46 @@ fn control_arg(s: &str) -> Result<(String, f64), String> {
         .map_err(|_| format!("must be NAME=DEG: {deg:?} is not a finite number"))
 }
 
-/// `ravl solve --case` (tasks T350, T704).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// `ravl solve --case` (tasks T350, T704, T907).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CaseArg {
     /// One run case, from 1.
     One(usize),
     /// Every run case, in order.
     All,
+    /// A list of cases and ranges (`1,3`, `2-4`), in the order given.
+    List(Vec<usize>),
 }
 
-/// `all`, or a whole number from 1 up, for `ravl solve --case`.
+/// `all`, a whole number from 1 up, or a comma-separated list of such
+/// numbers and ranges `A-B` with A <= B, for `ravl solve --case`.
 fn case_arg(s: &str) -> Result<CaseArg, String> {
     if s == "all" {
         return Ok(CaseArg::All);
     }
-    at_least::<1>(s)
-        .map(CaseArg::One)
-        .map_err(|_| "must be a whole number from 1 up, or all".into())
+    if !s.contains([',', '-']) {
+        return at_least::<1>(s).map(CaseArg::One).map_err(|_| {
+            "must be a whole number from 1 up, all, or a list such as 1,3 or 2-4".into()
+        });
+    }
+    let number = |t: &str| {
+        at_least::<1>(t).map_err(|_| {
+            format!("{t:?} is not a run case number: must be a whole number from 1 up")
+        })
+    };
+    let mut cases = Vec::new();
+    for item in s.split(',') {
+        if item.is_empty() {
+            return Err(format!("the list {s:?} has an empty item"));
+        }
+        let (a, b) = item.split_once('-').unwrap_or((item, item));
+        let (a, b) = (number(a)?, number(b)?);
+        if a > b {
+            return Err(format!("the range {item} goes down (write {b}-{a})"));
+        }
+        cases.extend(a..=b);
+    }
+    Ok(CaseArg::List(cases))
 }
 
 /// `ravl stl --format` (task T669).
@@ -668,6 +697,19 @@ mod tests {
                 ..
             }
         ));
+        // T907: lists and ranges, in the order given.
+        let cli = Cli::try_parse_from(["ravl", "trim", "a.avl", "--case", "5,2-3,1"]).unwrap();
+        let Command::Trim { case, .. } = cli.command else {
+            panic!("not trim")
+        };
+        assert_eq!(case, CaseArg::List(vec![5, 2, 3, 1]));
+        assert_eq!(case_arg("3-3"), Ok(CaseArg::List(vec![3])));
+        assert_eq!(case_arg("7"), Ok(CaseArg::One(7)));
+        for bad in [
+            "", "0", "-1", "1-", "-", ",", "1,", "3-2", "1-2-3", "1.5", "all,1",
+        ] {
+            assert!(case_arg(bad).is_err(), "{bad:?}");
+        }
         let cli = Cli::try_parse_from([
             "ravl",
             "solve",

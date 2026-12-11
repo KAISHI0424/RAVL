@@ -63,6 +63,7 @@ pub mod autil;
 pub mod eigen;
 pub mod listing;
 pub mod names;
+pub mod response;
 pub mod runchk;
 pub mod sysmat;
 
@@ -74,6 +75,7 @@ pub use eigen::{
 };
 pub use listing::{mode_list, run_list, sys_text};
 pub use names::{ModeInfo, ModeName, mode_info, mode_infos};
+pub use response::{expm, step_response};
 pub use runchk::{ill_posed_message, run_check};
 pub use sysmat::{Missing, NSYS, StateSpace, SysInputs, appmat, refusal_text, sysmat};
 

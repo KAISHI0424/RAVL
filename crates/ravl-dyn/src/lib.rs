@@ -64,6 +64,7 @@
 
 #![warn(missing_docs)]
 
+pub mod approx;
 pub mod autil;
 pub mod eigen;
 pub mod hq;
@@ -74,6 +75,7 @@ pub mod response;
 pub mod runchk;
 pub mod sysmat;
 
+pub use approx::{Approximations, char_poly4, mode_approximations, quadratic_roots};
 pub use autil::{Mat3, Tensor3, m3inv, rateki3, rotens3};
 pub use eigen::{
     Complex, DampingChange, Derivative, ETOL, EigData, EigFileError, EigenError, Eigenvalue,

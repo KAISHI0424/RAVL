@@ -4,6 +4,9 @@
 //! modal sum over left and right eigenvectors (T866) for the eight
 //! dynamic states (the position and heading states only add zero modes).
 
+// Index loops kept: they read like the matrix formulas they check.
+#![allow(clippy::needless_range_loop)]
+
 use faer::Mat;
 use faer::linalg::solvers::DenseSolveCore;
 use proptest::prelude::*;

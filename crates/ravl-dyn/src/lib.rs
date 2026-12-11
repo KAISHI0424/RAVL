@@ -1,12 +1,17 @@
 //! RAVL flight dynamics: trim, mass properties and eigenmodes.
 //!
 //! Ports of AVL 3.52's MODE menu (amode.f): the state-space system of a
-//! trimmed run case ([`sysmat`], [`appmat`]), its eigenvalues and
+//! trimmed run case ([`sysmat()`], [`appmat`]), its eigenvalues and
 //! eigenvectors ([`eigenvalues`], [`eigenmodes`], with AVL's `ETOL`
 //! filter), the well-posedness check ([`run_check`]) and MODE's text: the
 //! eigenvalue file ([`eig_file`], [`read_eig_file`]), the run-case table
 //! ([`run_list`]), the system matrices ([`sys_text`]) and the mode listing
-//! ([`mode_list`]).
+//! ([`mode_list`]). RAVL adds what AVL leaves to its plots: left
+//! eigenvectors and sensitivities ([`left_modes`], [`eigenvalue_change`]),
+//! mode names ([`mode_infos`]) and time and frequency responses
+//! ([`step_response`], [`doublet_response`], [`sampled_response`],
+//! [`frequency_response`]). `docs/dynamics.md` maps every part to AVL and
+//! to its tests.
 //!
 //! # Example
 //!
@@ -81,6 +86,11 @@ pub use response::{
 };
 pub use runchk::{ill_posed_message, run_check};
 pub use sysmat::{Missing, NSYS, StateSpace, SysInputs, appmat, refusal_text, sysmat};
+
+/// `docs/dynamics.md`, so its code blocks run as doc tests.
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/dynamics.md")]
+pub struct DynamicsDoc;
 
 /// Name of this crate, used to check that the workspace builds.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");

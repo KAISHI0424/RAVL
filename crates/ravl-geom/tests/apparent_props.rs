@@ -7,6 +7,9 @@
 //!   matrix of d (`d x n = D n`);
 //! - scaling every length by k scales `AMASS` by k^3 and `AINER` by k^5.
 
+// Index loops kept: they read like the matrix formulas they check.
+#![allow(clippy::needless_range_loop)]
+
 use proptest::prelude::*;
 use ravl_geom::Vec3;
 use ravl_geom::apparent::apparent_mass;

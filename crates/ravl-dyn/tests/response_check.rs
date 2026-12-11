@@ -5,6 +5,9 @@
 //! the eight dynamic states against the modal solution
 //! `sum v_k (w_k^H x0) exp(lambda_k t)` (left and right eigenvectors, T866).
 
+// Index loops kept: they read like the matrix formulas they check.
+#![allow(clippy::needless_range_loop)]
+
 use ravl_dyn::eigen::{eigenmodes, left_modes};
 use ravl_dyn::response::{initial_response, step_response};
 use ravl_dyn::sysmat::{NSYS, SysInputs, ip, sysmat};

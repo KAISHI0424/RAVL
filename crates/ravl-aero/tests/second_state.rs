@@ -60,6 +60,9 @@
 //! the FT checks; this one moves alpha and beta to the other sign and
 //! turns every rate, so sign slips and swapped axes show.
 
+// Index loops kept: they read like the matrix formulas they check.
+#![allow(clippy::needless_range_loop)]
+
 use ravl_aero::{
     Flow, OperatingPoint, Prepared, Solution, UNITS, VortexForce, body_velocities,
     control_unit_solutions, core_size, design_unit_solutions, gamsum, image_planes, normalwash_aic,

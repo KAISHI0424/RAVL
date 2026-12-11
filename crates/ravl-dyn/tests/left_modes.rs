@@ -3,6 +3,9 @@
 //! `w^H A = lambda w^H`, `w^H v_j = 0` for the other modes, `w^H v = 1`,
 //! and participation factors that add up to 1.
 
+// Index loops kept: they read like the matrix formulas they check.
+#![allow(clippy::needless_range_loop)]
+
 use ravl_dyn::eigen::{Complex, eigenmodes, left_modes};
 use ravl_dyn::sysmat::{NSYS, SysInputs, ip, sysmat};
 use ravl_testdata::{SYS_CASES, SysState, sys_dump};

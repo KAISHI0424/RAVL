@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-modes \- Trim every run case of a configuration as AVL\*(Aqs session does before its MODE menu, and print the eigenvalues of each case\*(Aqs dynamics as AVL\*(Aqs eigenvalue file (eig.txt) holds them
 .SH SYNOPSIS
-\fBravl modes\fR [\fB\-\-case\fR] [\fB\-\-json\fR] [\fB\-\-eig\fR] [\fB\-\-table\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl modes\fR [\fB\-\-case\fR] [\fB\-\-json\fR] [\fB\-\-eig\fR] [\fB\-\-table\fR] [\fB\-\-animate\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Trim every run case of a configuration as AVL\*(Aqs session does before its MODE menu, and print the eigenvalues of each case\*(Aqs dynamics as AVL\*(Aqs eigenvalue file (eig.txt) holds them
 .SH OPTIONS
@@ -20,6 +20,9 @@ Also write AVL\*(Aqs eigenvalue file (what the MODE menu\*(Aqs W command writes;
 .TP
 \fB\-\-table\fR
 Print each case\*(Aqs modes as a table instead: name, eigenvalue, natural frequency, damping ratio, period and time to half or double amplitude (a RAVL addition)
+.TP
+\fB\-\-animate\fR \fI<DIR>\fR
+Instead, write each mode\*(Aqs animation frames of the one run case asked for (time, position and angles, as CSV for a viewer) into DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed from a fresh session as MODE\*(Aqs N does, and list the files with each mode\*(Aqs name (a RAVL addition)
 .TP
 \fB\-q\fR, \fB\-\-quiet\fR
 Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)

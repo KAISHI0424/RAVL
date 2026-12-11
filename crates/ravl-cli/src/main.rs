@@ -278,7 +278,11 @@ fn run(cli: Cli) -> ExitCode {
             eig,
             quiet,
             table,
-        } => modes::run(&file, case, json, eig.as_deref(), quiet, table),
+            animate,
+        } => match animate {
+            Some(dir) => modes::animate(&file, case, &dir, quiet),
+            None => modes::run(&file, case, json, eig.as_deref(), quiet, table),
+        },
         Command::Trim {
             file,
             case,

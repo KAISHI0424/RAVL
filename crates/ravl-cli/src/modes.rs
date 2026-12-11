@@ -334,3 +334,69 @@ fn run_title(run: &RunFile, k: usize) -> String {
         _ => "-unnamed-".to_string(),
     }
 }
+
+/// `ravl modes --animate DIR` (task T1014): the frames of every mode of
+/// the one run case in `case` (`ravl_aero::mode_animation`: trimmed from a
+/// fresh session with MODE's 10 iterations, frames at the MODE menu's
+/// default `T` settings), each written as
+/// `ravl_dyn::animation::frames_csv` into `DIR/NAME_mode<k>.csv` (k from
+/// 1, in the eigenmodes' order), `DIR` made if missing; stdout lists each
+/// file and its mode's name (`mode_infos`).
+pub fn animate(path: &Path, case: CaseArg, dir: &Path, quiet: bool) -> ExitCode {
+    let fail = |msg: String| {
+        eprintln!("ravl modes: {msg}");
+        ExitCode::FAILURE
+    };
+    let loaded = match load(path, quiet, "modes") {
+        Ok(l) => l,
+        Err(code) => return code,
+    };
+    let run_name = loaded.run_name.clone();
+    let n = match &loaded.run {
+        RunFile::Read { tables, .. } => tables.nrun,
+        _ => 0,
+    };
+    let wanted = match wanted_cases(case, n, &run_name) {
+        Ok(w) => w,
+        Err(msg) => return fail(msg),
+    };
+    let [k] = wanted[..] else {
+        return fail(format!(
+            "--animate writes the modes of one run case: give --case N ({run_name} has {n} run case{})",
+            if n == 1 { "" } else { "s" }
+        ));
+    };
+    let anim = match ravl_aero::mode_animation(
+        &mut ravl_aero::Session::new(),
+        &loaded.file,
+        &loaded.mesh,
+        &loaded.run,
+        k - 1,
+        loaded.unitl,
+        &ravl_dyn::modemenu::ModeSession::default(),
+    ) {
+        Ok(a) => a,
+        Err(e) => {
+            return fail(format!(
+                "run case {k} of {run_name}: {}",
+                e.to_string().trim_end()
+            ));
+        }
+    };
+    if let Err(e) = std::fs::create_dir_all(dir) {
+        return fail(format!("can't make {}: {e}", dir.display()));
+    }
+    let stem = path
+        .file_stem()
+        .map_or_else(|| "modes".into(), |s| s.to_string_lossy().into_owned());
+    let mut listing = String::new();
+    for (m, (frames, info)) in anim.frames.iter().zip(&anim.infos).enumerate() {
+        let file = dir.join(format!("{stem}_mode{}.csv", m + 1));
+        if let Err(e) = std::fs::write(&file, ravl_dyn::animation::frames_csv(frames)) {
+            return fail(format!("can't write {}: {e}", file.display()));
+        }
+        listing.push_str(&format!("{}  {}\n", file.display(), info.name.label()));
+    }
+    let _ = std::io::stdout().lock().write_all(listing.as_bytes());
+    ExitCode::SUCCESS
+}

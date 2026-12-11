@@ -1,0 +1,92 @@
+# Element loads for a structural model
+
+RAVL can hand the aerodynamic load of each vortex to a structural (FEM)
+model. This is RAVL's own feature; AVL computes the same forces inside
+`SFFORC` but only prints their sums.
+
+## What a load is
+
+For each vortex of the lattice, `ravl_aero::loads::element_loads` returns
+an `ElementLoad`:
+
+- `force`: SFFORC's `FGAM = 2 GAM (VEFF x G)`, the bound leg's force per
+  unit dynamic pressure, in geometry axes (x aft, y right, z up);
+- `point`: where it acts, the bound leg's midpoint (`RV`), the point
+  SFFORC takes its moments about;
+- `surface`, `strip`, `vortex`: where it sits in the mesh (from 0, image
+  surfaces included).
+
+`ravl_aero::loads::scaled` multiplies the forces by a dynamic pressure
+`q` (newtons with `q` in pascals and the mesh in metres) and refuses a
+negative or non-finite `q` (`ScaleError`). `ravl_aero::loads::resultant`
+sums loads and their moment about a point.
+
+The forces come from `Prepared::vortex_forces` (AVL's numbers bit for
+bit), `Prepared::vortex_forces_fast` (about 20 times faster on b737, equal
+to round-off) or `Prepared::vortex_forces_batch` (many states in
+parallel).
+
+## What the totals add
+
+A surface's totals (`CFSURF`, `CMSURF`) are its element loads summed,
+plus:
+
+- the viscous drag of strips with a `CDCL` polar (not an element load
+  yet, see T988);
+- the trailing legs' forces when OPER's option `T` (`LTRFORCE`) is on; it
+  is off by default.
+
+The bodies' forces (`CFBODY`) are separate from the surfaces' and are not
+element loads either.
+
+## Writing a file
+
+`ravl_aero::loads::write_csv` writes the loads as CSV (`CSV_HEADER`, then
+one line per load, numbers that read back to the same bits) and
+`ravl_aero::loads::read_csv` reads them back (`CsvError`).
+
+```rust
+use ravl_aero::loads::{element_loads, read_csv, resultant, scaled, write_csv};
+use ravl_aero::{OperatingPoint, Prepared, references};
+use ravl_geom::{Vec3, mesh::Mesh};
+
+let dir = ravl_testdata::runs_dir();
+let path = dir.join("plane.avl");
+let case = ravl_io::case::load(&path).unwrap();
+let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+let mesh = Mesh::from_avl(&case.avl, &dir, latin1).unwrap();
+let h = &case.avl.header;
+let prep = Prepared::new(&case.avl, &mesh, h.mach, h.xyz_ref, h.xyz_ref).unwrap();
+let point = OperatingPoint {
+    alpha: 5f64.to_radians(),
+    beta: 0.0,
+    wrot: Vec3::new(0.0, 0.0, 0.0),
+    delcon: vec![0.0; mesh.n_controls],
+    mach: h.mach,
+    xyz_ref: h.xyz_ref,
+    cdref: h.cdp_used(),
+};
+let loads = element_loads(&mesh, &prep.vortex_forces(&mesh, &point, &[]).unwrap());
+
+// At 30 m/s at sea level.
+let q = 0.5 * 1.225 * 30.0 * 30.0;
+let newtons = scaled(&loads, q).unwrap();
+let csv = write_csv(&newtons);
+assert_eq!(read_csv(&csv).unwrap(), newtons);
+
+// plane has no drag polar, so the loads sum to the surfaces' totals.
+let sol = prep.solve(&case.avl, &mesh, &point, &[]).unwrap();
+let (f, _) = resultant(&newtons, h.xyz_ref);
+let cf_z: f64 = sol.surfaces.iter().map(|s| s.cf.z).sum();
+let want = q * references(h).sref * cf_z;
+assert!((f.z - want).abs() <= 1e-12 * want.abs());
+```
+
+## Tests
+
+- `element_loads.rs`: the surfaces' sums and moments equal their totals
+  on six samples; the point of application matters; a generated wing.
+- `element_loads_scaled.rs`: sums at a dynamic pressure; refused values.
+- `element_loads_csv.rs`: round trips, the exact line and errors.
+- `vortex_forces_fast.rs`, `vortex_forces_batch.rs`: the fast and batch
+  forces.

@@ -303,3 +303,8 @@ mod tests {
         assert_eq!(CRATE_NAME, "ravl-aero");
     }
 }
+
+/// `docs/loads.md`, so its code block runs as a doc test.
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/loads.md")]
+pub struct LoadsDoc;

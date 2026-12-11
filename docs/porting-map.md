@@ -65,7 +65,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `MASPUT` | subroutine | 331 | `ravl_io::run::mass::put_mass` | ported | `MSET i` (T058): `MassValues::from_file` gives `RMASS0`, `RINER0` (products negated), `XYZMASS0`, `GEE0`, `RHO0` (`MASINI`'s without a mass file; masses adding up to zero give AVL's infinite/NaN CG and NaN inertias), `mset_cases` the cases `MSET i` names. Saved cases equal the reference AVL's byte for byte on the 9 samples with `.mass` and `.run` files and 4 scenarios (`tests/data/mset/`) |
 | `MASSHO` | subroutine | 360 | `ravl_io::mass::MassFile::report` | ported | text matches AVL for all 10 sample mass files |
 | `APPSHO` | subroutine | 392 | | todo |  |
-| `APPGET` | subroutine | 420 | | todo |  |
+| `APPGET` | subroutine | 420 | `ravl_geom::apparent::apparent_mass` (`ApparentMass`) | ported | AMASS and AINER bit-identical on Linux on all 157 files AVL loads of probe `appget_input` (the `encalc_input` files, `sym-images`, `ydup-iysym`, `degenerate-solve`), at UNITL 1, 0.3048 and 1.609344 (gfortran's `x**5` is `(x*x*x)*(x*x)`); 24 files with vertical fins, 69 with images; zero-width strips give NaN sums as in AVL (T293) |
 | `UNITSET` | subroutine | 487 | `ravl_io::mass::MassFile::derived_units`, `ravl_io::mass::MassFile::avl_inertia_unit`, `ravl_io::mass::properties::unitset_cut` | ported | names cut to 32 bytes in AVL; kept whole by `derived_units`, cut by `unitset_cut` for the mass summary (T290); `avl_inertia_unit` counts the partial bytes AVL's `UNCHM`/`UNCHL` keep after a cut inside a character (`MassFile::unit_partial_bytes`, T297) |
 
 ### `amode.f`: MODE menu, eigenmode analysis and system matrices

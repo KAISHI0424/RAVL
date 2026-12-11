@@ -109,6 +109,58 @@ pub fn level_density(inp: &SysInputs, v: f64, cl: f64) -> f64 {
     2.0 * inp.parval[ip::MASS] * inp.parval[ip::GEE] / (v * v * srefd * cl)
 }
 
+/// The inputs of a sweep of run-case parameter `index` (`PARVAL`, see
+/// [`ip`]): a copy of `inp` per value with that parameter set, ready for
+/// [`inputs_locus`] or [`sweep_mode_table`].
+///
+/// # Panics
+/// When `index` is not a `PARVAL` index.
+#[must_use]
+pub fn sweep_inputs(inp: &SysInputs, index: usize, values: &[f64]) -> Vec<(f64, SysInputs)> {
+    assert!(index < ip::TOT, "PARVAL index {index}");
+    values
+        .iter()
+        .map(|&v| {
+            let mut p = inp.clone();
+            p.parval[index] = v;
+            (v, p)
+        })
+        .collect()
+}
+
+/// The named modes of each row of a sweep, as text for people: a `#`
+/// header naming the parameter and the columns, then for each row one
+/// line per mode with the row's value, the mode's name
+/// ([`crate::names::mode_infos`] on that row's own system), eigenvalue,
+/// natural frequency and damping ratio. Not in AVL.
+///
+/// # Errors
+/// When SYSMAT refuses a row or the eigensolver fails.
+pub fn sweep_mode_table(parameter: &str, rows: &[(f64, SysInputs)]) -> Result<String, LocusError> {
+    let mut out = format!(
+        "# modes over {parameter}\n# {:>13}  {:<13}{:>15} {:>15} {:>12} {:>9}\n",
+        parameter, "mode", "real", "imag", "freq rad/s", "damping"
+    );
+    for (value, p) in rows {
+        let value = *value;
+        let system = sysmat(p).map_err(|m| LocusError::Refused(value, m))?;
+        let vee = p.parval[ip::VEE];
+        let modes = crate::eigen::eigenmodes(&system.a, vee, p.bref, p.unitl)
+            .map_err(|e| LocusError::Eigen(value, e))?;
+        for (m, i) in modes.iter().zip(crate::names::mode_infos(&modes, vee)) {
+            out.push_str(&format!(
+                "  {value:>13.6e}  {:<13}{:>15.7e} {:>15.7e} {:>12.5e} {:>9.5}\n",
+                i.name.label(),
+                m.value.re,
+                m.value.im,
+                i.natural_frequency,
+                i.damping_ratio
+            ));
+        }
+    }
+    Ok(out)
+}
+
 /// The rows of a sweep: `set` puts each value into a copy of `inp`.
 fn locus_by(
     inp: &SysInputs,

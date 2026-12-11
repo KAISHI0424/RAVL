@@ -93,6 +93,7 @@ pub use hq::{
 pub use listing::{mode_list, mode_summary, run_list, sys_text};
 pub use locus::{
     LocusError, LocusRow, inputs_locus, level_density, level_speed_locus, locus_table, root_locus,
+    sweep_inputs, sweep_mode_table,
 };
 pub use names::{
     ModeInfo, ModeName, ModeShape, mode_info, mode_infos, mode_shape, roll_sideslip_ratio,

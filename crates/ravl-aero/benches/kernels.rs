@@ -15,7 +15,8 @@
 //!
 //! T837: `vortex_forces_b737` times `Prepared::vortex_forces` (each
 //! vortex's force, for the element loads) next to `Prepared::solve` and a
-//! fresh chain (`solve`) at one state of b737; its fixture check asserts
+//! fresh chain (`solve`) at one state of b737 (T984: and
+//! `vortex_forces_fast`); its fixture check asserts
 //! the prepared forces equal a fresh setup's bit for bit and cost less
 //! than the fresh chain.
 
@@ -485,6 +486,9 @@ fn bench_vortex_forces(c: &mut Criterion) {
     group.sample_size(10);
     group.bench_function("prepared/vortex_forces", |bch| {
         bch.iter(|| prep.vortex_forces(&mesh, black_box(&point), &deldes))
+    });
+    group.bench_function("prepared/vortex_forces_fast", |bch| {
+        bch.iter(|| prep.vortex_forces_fast(&mesh, black_box(&point), &deldes))
     });
     group.bench_function("prepared/solve", |bch| {
         bch.iter(|| prep.solve(&file, &mesh, black_box(&point), &deldes))

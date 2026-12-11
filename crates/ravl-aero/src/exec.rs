@@ -1871,6 +1871,27 @@ impl Prepared {
         Ok(self.forces_at(mesh, point, deldes, false).1)
     }
 
+    /// [`Prepared::vortex_forces`] with the velocities from the unit
+    /// solutions' velocities ([`crate::velsum::velsum_fast`], O(N) per
+    /// state, as [`Prepared::solve_fast`]): equal to round-off, not bit for
+    /// bit. The exact path spends almost all its time in VELSUM's O(N^2)
+    /// sum (T837, T984).
+    ///
+    /// # Errors
+    /// As [`Prepared::vortex_forces`].
+    ///
+    /// # Panics
+    /// As [`Prepared::solve`].
+    pub fn vortex_forces_fast(
+        &self,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<Vec<crate::sfforc::VortexForce>, SolveError> {
+        self.check_point(mesh, point, deldes)?;
+        Ok(self.forces_at(mesh, point, deldes, true).1)
+    }
+
     /// The checks every solve from this setup makes first.
     fn check_point(
         &self,

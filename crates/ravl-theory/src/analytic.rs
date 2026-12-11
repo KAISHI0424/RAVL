@@ -403,6 +403,22 @@ pub fn biplane_sigma_fit(gap_over_span: f64) -> f64 {
     (1.0 - 0.66 * gap_over_span) / (1.055 + 3.7 * gap_over_span)
 }
 
+/// Upwash angle per unit lift coefficient, `Δα/CL = (π/48) S/H²`, at a
+/// small wing of area `S` midway between the floor and ceiling of a
+/// closed channel of height `H` (no side walls; `s_over_h2 = S/H²`). The
+/// solid walls reflect the wing's horseshoe into images at heights `nH`
+/// with circulation `(−1)^n Γ`; their trailing legs (semi-infinite at
+/// the wing) give `w/V = −Γ b Σ (−1)^n/(n² H²) / (4π V)` per image pair
+/// row, and `Σ_(n≥1) (−1)^n/n² = −π²/12`. Glauert's form `Δα = δ (S/C) CL`
+/// with the boundary factor folded in.
+///
+/// Source: Glauert, "Wind tunnel interference on wings, bodies and
+/// airscrews", ARC R&M 1566, 1933; Barlow, Rae and Pope, *Low-Speed Wind
+/// Tunnel Testing*, 3rd ed., chapter 10 (the method of images).
+pub fn channel_wall_upwash(s_over_h2: f64) -> f64 {
+    PI / 48.0 * s_over_h2
+}
+
 /// Effective aspect ratio factor `AR_e/AR = 1 + 1.9 h/b` of a wing of
 /// span `b` with end plates of height `h` on both tips (small plates,
 /// `h/b` up to about 0.3).
@@ -625,6 +641,22 @@ mod tests {
             assert!(s < last, "{g}: falls with the gap");
             last = s;
         }
+    }
+
+    #[test]
+    fn channel_wall_upwash_is_the_image_sum() {
+        // Γ b = CL V S / 2; images ±n at nH, signs (−1)^n, semi-infinite
+        // legs: w/V = −(CL S/2) Σ 2 (−1)^n / (n² H²) / (4π).
+        let (s, h) = (0.3, 2.0);
+        let sum: f64 = (1..200_000)
+            .map(|n| {
+                let n = f64::from(n);
+                let sign = if n % 2.0 == 0.0 { 1.0 } else { -1.0 };
+                2.0 * sign / (n * n * h * h)
+            })
+            .sum();
+        let up = -(s / 2.0) * sum / (4.0 * PI);
+        assert!((up / channel_wall_upwash(s / (h * h)) - 1.0).abs() < 1e-9);
     }
 
     #[test]

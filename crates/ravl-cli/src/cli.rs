@@ -84,6 +84,11 @@ pub enum Command {
         /// Print the summary as one JSON object (see docs/cli-json.md)
         #[arg(long)]
         json: bool,
+        /// Also print the apparent mass and inertia of the air around the
+        /// .avl file's configuration after the summary, as AVL's start-up
+        /// does (text output only)
+        #[arg(long, conflicts_with = "json")]
+        apparent: bool,
     },
     /// Print a configuration (.avl) rewritten in RAVL's layout (every value
     /// AVL reads is kept; comments and spacing are not)

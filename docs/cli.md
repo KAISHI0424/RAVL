@@ -56,6 +56,7 @@ Usage: `ravl mass [OPTIONS] <FILE>`
 |--------|-------|---------|---------|
 | `--avl` | `<AVL>` |  | The .avl file whose reference point (Xref Yref Zref) the summary prints [default: NAME.avl beside the mass file NAME.mass, if any] |
 | `--json` |  |  | Print the summary as one JSON object (see docs/cli-json.md) |
+| `--apparent` |  |  | Also print the apparent mass and inertia of the air around the .avl file's configuration after the summary, as AVL's start-up does (text output only) |
 
 ## `ravl fmt`
 

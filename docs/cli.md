@@ -383,6 +383,7 @@ Usage: `ravl locus [OPTIONS] <FILE>`
 | `--speed` | `<FROM:TO:COUNT>` |  | Sweep the flight speed (the run case's velocity units) at the case's density, or in level flight with --level |
 | `--level` |  |  | Sweep the speed in level flight: each row's density makes lift equal weight at the run case's trimmed CL |
 | `--mass` | `<FROM:TO:COUNT>` |  | Instead, sweep the mass (the .mass file's units), scaling the inertias with it (the radii of gyration kept) |
+| `--approximate` |  |  | Use the dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `ravl replay`

@@ -233,6 +233,7 @@ fn the_command_line_is_the_programs() {
                     "speed".into(),
                     "level".into(),
                     "mass".into(),
+                    "approximate".into(),
                     "quiet".into()
                 ]
             ),

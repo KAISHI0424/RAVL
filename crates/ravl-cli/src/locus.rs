@@ -10,8 +10,11 @@ use std::process::ExitCode;
 
 use ravl_cli::cli::{CaseArg, Sweep};
 use ravl_cli::dynamics::{Outcome, session_systems};
-use ravl_dyn::locus::{level_speed_locus, locus_table, mass_locus, root_locus};
+use ravl_dyn::locus::{
+    inputs_locus_with, level_speed_inputs, locus_table, mass_inputs, sweep_inputs,
+};
 use ravl_dyn::sysmat::ip;
+use ravl_dyn::sysmat::{appmat, sysmat};
 use ravl_io::case::RunFile;
 
 use crate::modes::{load, wanted_cases};
@@ -30,7 +33,11 @@ pub enum Swept {
 /// Runs `ravl locus`: the table on stdout, warnings and errors on stderr.
 /// Exit code 1 when the files can't be read, the run case doesn't exist
 /// or gets no system, or a row of the sweep gets no eigenvalues.
-pub fn run(path: &Path, case: usize, swept: Swept, quiet: bool) -> ExitCode {
+///
+/// With `approximate` (task T949) each row's system is APPMAT's (Etkin's
+/// approximate expressions, the MODE menu's `C`; the residuals SYSMAT
+/// gives at the case kept) instead of SYSMAT's.
+pub fn run(path: &Path, case: usize, swept: Swept, approximate: bool, quiet: bool) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("ravl locus: {msg}");
         ExitCode::FAILURE
@@ -50,8 +57,8 @@ pub fn run(path: &Path, case: usize, swept: Swept, quiet: bool) -> ExitCode {
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };
-    let inputs = match outcomes.into_iter().next() {
-        Some((_, Outcome::System(cs))) => cs.inputs,
+    let (inputs, r) = match outcomes.into_iter().next() {
+        Some((_, Outcome::System(cs))) => (cs.inputs, cs.system.r),
         Some((_, Outcome::Skipped(lines))) => {
             for l in &lines {
                 eprintln!("ravl locus: {l}");
@@ -61,10 +68,17 @@ pub fn run(path: &Path, case: usize, swept: Swept, quiet: bool) -> ExitCode {
         None => return fail(format!("run case {case} got no system")),
     };
     let (label, rows) = match swept {
-        Swept::Speed(s) => ("velocity", root_locus(&inputs, ip::VEE, &s.values())),
-        Swept::LevelSpeed(s) => ("velocity", level_speed_locus(&inputs, &s.values())),
-        Swept::Mass(s) => ("mass", mass_locus(&inputs, &s.values())),
+        Swept::Speed(s) => ("velocity", Ok(sweep_inputs(&inputs, ip::VEE, &s.values()))),
+        Swept::LevelSpeed(s) => ("velocity", level_speed_inputs(&inputs, &s.values())),
+        Swept::Mass(s) => ("mass", Ok(mass_inputs(&inputs, &s.values()))),
     };
+    let rows = rows.and_then(|rows| {
+        if approximate {
+            inputs_locus_with(&rows, |p| appmat(p, r))
+        } else {
+            inputs_locus_with(&rows, sysmat)
+        }
+    });
     let rows = match rows {
         Ok(r) => r,
         Err(e) => return fail(format!("run case {case} of {}: {e}", loaded.run_name)),

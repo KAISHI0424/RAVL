@@ -14,6 +14,9 @@
 //!   can't go with `--animate`.
 //! - T947: `ravl response --approximate` writes the time history of that
 //!   system byte for byte (and SYSMAT's without the flag).
+//! - T949: `ravl locus --approximate` writes the root locus of that system
+//!   (speed, level-flight speed, mass) byte for byte (and SYSMAT's without
+//!   the flag).
 
 use std::path::{Path, PathBuf};
 
@@ -291,4 +294,52 @@ fn response_takes_the_approximate_system() {
         assert_eq!(run(&g), gust, "{flag:?}");
     }
     assert_ne!(cs.system.a, app.a);
+}
+
+/// T949: `ravl locus --approximate` is the root locus of APPMAT's system
+/// (SYSMAT's residuals kept); without the flag SYSMAT's, byte for byte.
+#[test]
+fn locus_takes_the_approximate_system() {
+    use ravl_dyn::locus::{
+        inputs_locus, inputs_locus_with, level_speed_inputs, locus_table, mass_inputs, sweep_inputs,
+    };
+    let path = sample("plane.avl");
+    let p = path.to_str().unwrap();
+    let l = loaded(&path);
+    let Outcome::System(cs) = session_systems(&l, &[1]).unwrap().remove(0).1 else {
+        panic!("plane case 1 has a system");
+    };
+    let (inp, r) = (&cs.inputs, cs.system.r);
+    let speeds: Vec<f64> = (0..5).map(|k| 10.0 + 5.0 * f64::from(k)).collect();
+    let masses = [0.5, 1.0, 1.5, 2.0];
+    for (args, label, rows) in [
+        (
+            vec!["--speed", "10:30:5"],
+            "velocity",
+            sweep_inputs(inp, ip::VEE, &speeds),
+        ),
+        (
+            vec!["--speed", "10:30:5", "--level"],
+            "velocity",
+            level_speed_inputs(inp, &speeds).unwrap(),
+        ),
+        (vec!["--mass", "0.5:2:4"], "mass", mass_inputs(inp, &masses)),
+    ] {
+        let run = |extra: Option<&str>| {
+            let out = Command::cargo_bin("ravl")
+                .unwrap()
+                .args(["locus", p])
+                .args(&args)
+                .args(extra)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{args:?} {extra:?}");
+            String::from_utf8(out.stdout).unwrap()
+        };
+        let full = locus_table(label, &inputs_locus(&rows).unwrap());
+        let approx = locus_table(label, &inputs_locus_with(&rows, |q| appmat(q, r)).unwrap());
+        assert_eq!(run(None), full, "{args:?}");
+        assert_eq!(run(Some("--approximate")), approx, "{args:?}");
+        assert_ne!(full, approx, "{args:?}");
+    }
 }

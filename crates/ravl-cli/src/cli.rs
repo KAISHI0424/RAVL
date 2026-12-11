@@ -742,6 +742,11 @@ pub enum Command {
         /// inertias with it (the radii of gyration kept)
         #[arg(long, value_name = "FROM:TO:COUNT", value_parser = sweep_arg)]
         mass: Option<Sweep>,
+        /// Use the dynamics by Etkin's approximate expressions (decoupled
+        /// longitudinal and lateral equations, principal inertias, no
+        /// apparent mass), as the MODE menu's C command builds them
+        #[arg(long)]
+        approximate: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]

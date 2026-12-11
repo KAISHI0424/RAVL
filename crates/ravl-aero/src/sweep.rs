@@ -376,28 +376,32 @@ pub fn solve_grid(
             None => groups.push((key(p), vec![k])),
         }
     }
+    // Each group's setup and states, the groups in parallel (a setup is
+    // most of a large case's cost).
+    let solved: Vec<Vec<Result<Solution, SolveError>>> = groups
+        .par_iter()
+        .map(|(_, members)| {
+            let first = &points[members[0]];
+            match crate::Prepared::new(file, mesh, first.mach, first.xyz_ref, first.xyz_ref) {
+                Err(e) => vec![Err(e); members.len()],
+                Ok(prep) => {
+                    let pts: Vec<OperatingPoint> =
+                        members.iter().map(|&k| points[k].clone()).collect();
+                    if fast {
+                        prep.solve_batch(file, mesh, &pts, deldes)
+                    } else {
+                        pts.par_iter()
+                            .map(|p| prep.solve(file, mesh, p, deldes))
+                            .collect()
+                    }
+                }
+            }
+        })
+        .collect();
     let mut out: Vec<Option<Result<Solution, SolveError>>> = vec![None; points.len()];
-    for (_, members) in &groups {
-        let first = &points[members[0]];
-        match crate::Prepared::new(file, mesh, first.mach, first.xyz_ref, first.xyz_ref) {
-            Err(e) => {
-                for &k in members {
-                    out[k] = Some(Err(e.clone()));
-                }
-            }
-            Ok(prep) => {
-                let pts: Vec<OperatingPoint> = members.iter().map(|&k| points[k].clone()).collect();
-                let res: Vec<_> = if fast {
-                    prep.solve_batch(file, mesh, &pts, deldes)
-                } else {
-                    pts.par_iter()
-                        .map(|p| prep.solve(file, mesh, p, deldes))
-                        .collect()
-                };
-                for (&k, r) in members.iter().zip(res) {
-                    out[k] = Some(r);
-                }
-            }
+    for ((_, members), res) in groups.iter().zip(solved) {
+        for (&k, r) in members.iter().zip(res) {
+            out[k] = Some(r);
         }
     }
     (

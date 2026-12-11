@@ -1407,6 +1407,26 @@ fn mesh_shape(mesh: &Mesh) -> [usize; 6] {
     ]
 }
 
+/// A fingerprint of the whole mesh (every vortex, strip, surface, body
+/// and body node, numbers by their exact values, `-0` apart from `0`), so
+/// a kept setup is not used for a moved surface of the same size. It
+/// hashes the mesh's `Debug` text, which prints every `f64` so that it
+/// reads back to the same bits.
+fn mesh_fingerprint(mesh: &Mesh) -> u64 {
+    use std::fmt::Write as _;
+    use std::hash::Hasher as _;
+    struct Feed(std::hash::DefaultHasher);
+    impl std::fmt::Write for Feed {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            self.0.write(s.as_bytes());
+            Ok(())
+        }
+    }
+    let mut feed = Feed(std::hash::DefaultHasher::new());
+    write!(feed, "{mesh:?}").expect("hashing never fails");
+    feed.0.finish()
+}
+
 /// What the solver chain builds before it knows the state: the influence
 /// matrices at one Mach number, their unit solutions about one reference
 /// point, the velocity matrices, the bodies' setup and the Trefftz-plane
@@ -1423,6 +1443,9 @@ pub struct Prepared {
     /// The mesh's vortex, strip, surface, body, control and design
     /// counts: a cheap guard against a setup kept for another mesh.
     shape: [usize; 6],
+    /// [`mesh_fingerprint`] of the mesh it was built for: the same counts
+    /// with a moved surface are another mesh.
+    fingerprint: u64,
     /// The image planes and core sizes it was built with
     /// ([`setup_options`]).
     options: [u64; 7],
@@ -1474,6 +1497,7 @@ impl Prepared {
             xyz_ref,
             body_ref,
             shape: mesh_shape(mesh),
+            fingerprint: mesh_fingerprint(mesh),
             options: setup_options(header),
             beta,
             planes,
@@ -1497,8 +1521,8 @@ impl Prepared {
     }
 
     /// Whether this setup is the one `Prepared::new(_, mesh, mach,
-    /// xyz_ref, body_ref)` would build for a mesh of `mesh`'s size: the
-    /// Mach number and the two points compared bit for bit.
+    /// xyz_ref, body_ref)` would build: the Mach number and the two points
+    /// compared bit for bit, the mesh by its counts and its fingerprint.
     fn is_for(
         &self,
         file: &AvlFile,
@@ -1512,6 +1536,7 @@ impl Prepared {
             && bits(self.xyz_ref) == bits(xyz_ref)
             && bits(self.body_ref) == bits(body_ref)
             && self.shape == mesh_shape(mesh)
+            && self.fingerprint == mesh_fingerprint(mesh)
             && self.options == setup_options(&file.header)
     }
 

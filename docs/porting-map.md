@@ -77,7 +77,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `EIGOUT` | subroutine | 655 | | todo |  |
 | `EIGINP` | subroutine | 706 | | todo |  |
 | `RUNCHK` | subroutine | 763 | | todo |  |
-| `SYSMAT` | subroutine | 784 | | todo |  |
+| `SYSMAT` | subroutine | 784 | `ravl_dyn::sysmat::sysmat` (`SysInputs`, `StateSpace`, `Missing`) | ported | ASYS, BSYS and RSYS bit-identical on Linux to AVL's on all 7 run cases of plane, b737 and supra, fed the inputs SYSMAT read (`sys.txt`, tools/sysdump, T374/T839); the run case's extra CL_a, CL_u, CM_a, CM_u terms checked against equal changes of the totals' derivatives (T338) |
 | `APPMAT` | subroutine | 1253 | | todo |  |
 | `SYSSHO` | subroutine | 1531 | | todo |  |
 | `EIGSOL` | subroutine | 1571 | | todo |  |

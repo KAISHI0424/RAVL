@@ -294,6 +294,65 @@ fn execute_case(
     Ok(t)
 }
 
+/// RAVL's own block after OPER's `ST` listing (T1063; printed when the
+/// options' `AD` switch is on, [`OperOptions::alpha_dot`]): the
+/// alpha-dot derivatives of the last solution
+/// ([`crate::lag::alpha_dot_derivatives`]) with the setup the last `X`
+/// used (a new one when that no longer serves the state), as
+/// [`alpha_dot_text`] prints them. `None` without a solution; a failed
+/// solve gives one RAVL line saying so.
+#[must_use]
+pub fn alpha_dot_listing(s: &OperSolver) -> Option<String> {
+    let (t, axes) = s.last.as_ref()?;
+    let p = &t.point;
+    let fresh;
+    let prep: &Prepared = match &s.last_setup {
+        Some(a) if a.serves(p) => a,
+        _ => {
+            fresh = Prepared::new(&s.case.avl, &s.mesh, p.mach, p.xyz_ref, p.xyz_ref);
+            match &fresh {
+                Ok(f) => f,
+                Err(e) => return Some(format!(" RAVL: no alpha-dot derivatives: {e}\n")),
+            }
+        }
+    };
+    Some(
+        match crate::lag::alpha_dot_derivatives(prep, &s.case.avl, &s.mesh, p, &s.deldes) {
+            Ok(d) => alpha_dot_text(&d, p.alpha, axes.dir()),
+            Err(e) => format!(" RAVL: no alpha-dot derivatives: {e}\n"),
+        },
+    )
+}
+
+/// The alpha-dot block (T1063) in `ST`'s layout and axes: CL, CY and CD
+/// as [`crate::lag::LagDerivatives`] holds them, and the moments turned
+/// into stability axes at `alpha` with `ST`'s sign `dir` for roll and
+/// yaw (`Cl' = dir (Cl cos a + Cn sin a)`, `Cn' = dir (Cn cos a - Cl
+/// sin a)`, as DERMATS turns its rate derivatives), per unit
+/// `alpha_hat = alpha_dot Cref / 2V`.
+#[must_use]
+pub fn alpha_dot_text(d: &crate::lag::LagDerivatives, alpha: f64, dir: f64) -> String {
+    let (ca, sa) = (alpha.cos(), alpha.sin());
+    let [mx, my, mz] = d.cm;
+    let rows = [
+        (" z' force CL |", "CLad", d.cl),
+        (" y  force CY |", "CYad", d.cy),
+        (" x  force CD |", "CDad", d.cd),
+        (" x' mom.  Cl'|", "Clad", dir * (mx * ca + mz * sa)),
+        (" y  mom.  Cm |", "Cmad", my),
+        (" z' mom.  Cn'|", "Cnad", dir * (mz * ca - mx * sa)),
+    ];
+    let mut out = String::from(
+        "\n RAVL: alpha-dot derivatives (lagged wake, not in AVL)...\n\n\
+         \x20                       alpha-dot\n\
+         \x20                 ----------------\n",
+    );
+    for (head, name, v) in rows {
+        out += &format!("{head}   {name} ={v:11.6}\n");
+    }
+    out
+}
+
 /// The symmetry lines `OUTTOT` writes to the screen (unit `*`, whatever
 /// its own unit) after the head: the `.avl` file's Y symmetry (`YSYM` is
 /// always 0) and the Z symmetry the options hold (the file's without

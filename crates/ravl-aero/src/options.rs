@@ -40,6 +40,9 @@ pub struct OperOptions {
     pub span_axis: f64,
     /// `VRCOREC`, `VRCOREW`, `SRCORE`.
     pub cores: [f64; 3],
+    /// RAVL's own (T1063, item `AD`, off by default): `ST` also prints
+    /// the alpha-dot derivatives ([`crate::operx::alpha_dot_listing`]).
+    pub alpha_dot: bool,
 }
 
 impl OperOptions {
@@ -71,6 +74,7 @@ impl OperOptions {
             zsym: planes.zsym,
             span_axis: 0.25,
             cores: [core.chord_factor, core.width_factor, source_core(h)],
+            alpha_dot: false,
         }
     }
 
@@ -103,7 +107,14 @@ pub fn options_listing(o: &OperOptions) -> String {
     };
     let c50 = |s: &str| format!("{:<50}", s.chars().take(50).collect::<String>());
     let p = &o.print;
-    format!(
+    // RAVL's own switches, listed only while on so AVL's listing stays
+    // byte for byte AVL's.
+    let ravl = if o.alpha_dot {
+        "    AD alpha-dot block after ST (RAVL):  T\n"
+    } else {
+        ""
+    };
+    let avl = format!(
         "\n   ======================================\n    P rint default output for...\n        total     :  {}\n        surfaces  :  {}\n        strips    :  {}\n        elements  :  {}\n\n    H inge mom. output:  {}\n    D erivative output:  {}\n\n    T rail.leg forces :  {}\n    V iscous forces   :  {}\n    B ody forces      :  {}\n    N ear-field forces:  {}\n\n    A xis orient. :  {}\n    R ate,mom axes:  {}\n    Z  symmetry   :  {} @ Z ={}\n    S pan axis x/c:  {}\n    CC core vortex radius/chord ratio:  {}\n    CW core radius/stripwidth ratio:  {}\n    CS source-doublet core/radius ratio:  {}\n",
         l2(p[0]),
         l2(p[1]),
@@ -123,7 +134,8 @@ pub fn options_listing(o: &OperOptions) -> String {
         fortran_f(o.cores[0], 10, 5),
         fortran_f(o.cores[1], 10, 5),
         fortran_f(o.cores[2], 10, 5),
-    )
+    );
+    avl + ravl
 }
 
 /// The input ended while `OPTGET` waited for a line (AVL stops with a
@@ -253,6 +265,9 @@ pub(crate) fn read_one<'i>(
 /// `S`, `CC`, `CW`, `CS` asks, and a `P` line with fewer logicals than its
 /// own count (after a `/`... ) is refused and asked again.
 ///
+/// RAVL's own item `AD` (T1063) toggles [`OperOptions::alpha_dot`] and
+/// says so in a RAVL line; the listing names it only while it is on.
+///
 /// # Errors
 /// [`InputEnded`] when the input ends while AVL waits for a line.
 // Ported from AVL 3.52 aoper.f: OPTGET
@@ -274,6 +289,18 @@ pub fn options_menu<'i>(
         let toggle = |b: &mut bool| *b = !*b;
         match com.as_str() {
             "    " => return Ok(()),
+            // RAVL's own (T1063).
+            "AD  " => {
+                toggle(&mut o.alpha_dot);
+                say(
+                    out,
+                    if o.alpha_dot {
+                        "RAVL: ST will also print the alpha-dot derivatives"
+                    } else {
+                        "RAVL: ST will not print the alpha-dot derivatives"
+                    },
+                );
+            }
             "A   " => toggle(&mut o.axes.standard_axes),
             "R   " => toggle(&mut o.axes.stability_axis_rates),
             "H   " => toggle(&mut o.print_hinges),

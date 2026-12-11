@@ -302,6 +302,51 @@ pub fn lifting_line_span_efficiency(chord: impl Fn(f64) -> f64, ar: f64, n_terms
     a[0] * a[0] / sum
 }
 
+/// Lift coefficient and span efficiency `(CL, e)` of a wing of aspect
+/// ratio `ar` and chord shape `chord(|η|)` whose sections sit at angle of
+/// attack `twist(η)` radians (`a0 = 2π`), from Prandtl's lifting line:
+/// `CL = π AR A1`, `e = A1² / Σ n A_n²`.
+///
+/// Source: Anderson, *Fundamentals of Aerodynamics*, 6th ed., chapter 5.
+pub fn lifting_line_load(
+    chord: impl Fn(f64) -> f64,
+    ar: f64,
+    twist: impl Fn(f64) -> f64,
+    n_terms: usize,
+) -> (f64, f64) {
+    let a = lifting_line_coefficients(chord, ar, twist, n_terms);
+    let sum: f64 = a
+        .iter()
+        .zip(1u32..)
+        .map(|(an, n)| f64::from(n) * an * an)
+        .sum();
+    (PI * ar * a[0], a[0] * a[0] / sum)
+}
+
+/// The section angle of attack (radians) at `η` that gives a wing of
+/// aspect ratio `ar` and chord shape `chord(|η|)` an elliptic lift
+/// distribution with lift coefficient `cl` in lifting-line theory
+/// (`a0 = 2π`): with only `A1 = CL / (π AR)`, the monoplane equation gives
+/// `α = A1 (1 + 4 b √(1 − η²) / (a0 c(η)))`. At the tips it is `A1`.
+///
+/// Source: Anderson, *Fundamentals of Aerodynamics*, 6th ed., chapter 5
+/// (the monoplane equation); Phillips, *Mechanics of Flight*, 2nd ed.,
+/// chapter 1 (washout for minimum induced drag).
+pub fn elliptic_load_twist(chord: impl Fn(f64) -> f64, ar: f64, cl: f64, eta: f64) -> f64 {
+    // b = 1 and S = 1/AR: the chord scaled to mean 1/AR, as in the solver.
+    let m = 4000u32;
+    let h = PI / 2.0 / f64::from(m);
+    let mean: f64 = (0..m)
+        .map(|k| {
+            let t = (f64::from(k) + 0.5) * h;
+            chord(t.sin()) * t.cos() * h
+        })
+        .sum();
+    let c = chord(eta.abs()) / mean / ar;
+    let a1 = cl / (PI * ar);
+    a1 * (1.0 + 4.0 * (1.0 - eta * eta).max(0.0).sqrt() / (2.0 * PI * c))
+}
+
 /// The Fourier coefficients `A_1..A_n` of `Γ = 2 b V Σ A_n sin nθ` for a
 /// wing of aspect ratio `ar`, chord shape `chord(|η|)` and section angle of
 /// attack `twist(η)` (radians), `η = −cos θ`, with `a0 = 2π`, by
@@ -488,6 +533,22 @@ mod tests {
             assert!((e - 1.0).abs() < 1e-12, "{ar}: {e}");
             let rect = lifting_line_span_efficiency(|_| 1.0, ar, 60);
             assert!(rect < 1.0 && rect > 0.85, "{ar}: {rect}");
+        }
+    }
+
+    /// The elliptic-load twist gives e = 1 and the design CL on any chord.
+    #[test]
+    fn elliptic_load_twist_gives_an_elliptic_load() {
+        for (taper, ar, cl) in [(1.0, 6.0, 0.4), (0.4, 10.0, 0.7), (0.2, 8.0, 0.3)] {
+            let ch = |e: f64| 1.0 - (1.0 - taper) * e;
+            let (got_cl, e) =
+                lifting_line_load(ch, ar, |eta| elliptic_load_twist(ch, ar, cl, eta), 40);
+            assert!(close(got_cl, cl, 1e-10), "{taper} {ar}: {got_cl}");
+            assert!((e - 1.0).abs() < 1e-10, "{taper} {ar}: {e}");
+            // Twist is linear in the design CL.
+            let t1 = elliptic_load_twist(ch, ar, cl, 0.3);
+            let t2 = elliptic_load_twist(ch, ar, 2.0 * cl, 0.3);
+            assert!(close(t2, 2.0 * t1, 1e-15));
         }
     }
 

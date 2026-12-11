@@ -361,6 +361,10 @@ pub enum Command {
         /// instead (see docs/cli-json.md)
         #[arg(long)]
         json: bool,
+        /// Also write AVL's eigenvalue file (what the MODE menu's W
+        /// command writes; the text output) into this file
+        #[arg(long, value_name = "FILE")]
+        eig: Option<PathBuf>,
     },
     /// Trim one run case of a configuration with AVL's Newton loop (EXEC,
     /// as OPER's X command does, also for a case that needs no trim) and

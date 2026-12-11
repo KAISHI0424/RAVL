@@ -38,7 +38,10 @@ const MODE_ITERATIONS: usize = 10;
 /// With `json` (task T912) the eigenvalues are one JSON object on stdout
 /// instead (see `docs/cli-json.md`), and a run case that gets none is
 /// listed under `skipped` with the reason instead of on stderr.
-pub fn run(path: &Path, case: CaseArg, json: bool) -> ExitCode {
+///
+/// With `eig` (task T913) the eigenvalue file is also written there, as
+/// the MODE menu's `W` command writes it.
+pub fn run(path: &Path, case: CaseArg, json: bool, eig: Option<&Path>) -> ExitCode {
     let name = path.display().to_string();
     let fail = |msg: String| {
         eprintln!("ravl modes: {msg}");
@@ -210,6 +213,12 @@ pub fn run(path: &Path, case: CaseArg, json: bool) -> ExitCode {
         }
     }
     let failed = !skipped.is_empty();
+    let eig_text = eig_file(&file.header.title, &runs);
+    if let Some(eig) = eig
+        && let Err(e) = std::fs::write(eig, &eig_text)
+    {
+        return fail(format!("can't write {}: {e}", eig.display()));
+    }
     let out = if json {
         let cases: Vec<serde_json::Value> = runs
             .iter()
@@ -239,7 +248,7 @@ pub fn run(path: &Path, case: CaseArg, json: bool) -> ExitCode {
                 eprintln!("ravl modes: {l}");
             }
         }
-        eig_file(&file.header.title, &runs)
+        eig_text
     };
     if write!(std::io::stdout().lock(), "{out}").is_err() || failed {
         ExitCode::FAILURE

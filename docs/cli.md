@@ -21,6 +21,7 @@ Usage: `ravl <COMMAND>`
 | [`ravl modes`](#ravl-modes) | Trim every run case of a configuration as AVL's session does before its MODE menu, and print the eigenvalues of each case's dynamics as AVL's eigenvalue file (eig.txt) holds them |
 | [`ravl trim`](#ravl-trim) | Trim one run case of a configuration with AVL's Newton loop (EXEC, as OPER's X command does, also for a case that needs no trim) and print its iteration listing and the total forces (FT) |
 | [`ravl shear`](#ravl-shear) | Run one run case of a configuration and print AVL's shear force and bending moment along the span of each surface (the VM listing) |
+| [`ravl completions`](#ravl-completions) | Print a completion script for ravl's subcommands and options in the given shell's language (install it as the shell's docs say) |
 
 ## `ravl check`
 
@@ -268,3 +269,14 @@ Usage: `ravl shear [OPTIONS] <FILE>`
 | `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |
 | `--force` |  |  | Replace an existing --output file |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
+
+## `ravl completions`
+
+Print a completion script for ravl's subcommands and options in the given shell's language (install it as the shell's docs say)
+
+Usage: `ravl completions <SHELL>`
+
+| Argument | Meaning |
+|----------|---------|
+| `<SHELL>` | The shell: bash, elvish, fish, powershell or zsh |
+

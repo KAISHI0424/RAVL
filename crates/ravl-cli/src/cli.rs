@@ -496,6 +496,12 @@ pub enum Command {
         #[arg(short, long)]
         quiet: bool,
     },
+    /// Print a completion script for ravl's subcommands and options in
+    /// the given shell's language (install it as the shell's docs say)
+    Completions {
+        /// The shell: bash, elvish, fish, powershell or zsh
+        shell: clap_complete::Shell,
+    },
 }
 
 /// One of AVL's listing commands by its lower-case name, for
@@ -707,6 +713,7 @@ impl Command {
             | Command::Derivs { .. }
             | Command::Hinge { .. }
             | Command::Shear { .. }
+            | Command::Completions { .. }
             | Command::Trim { .. }
             | Command::Modes { .. } => None,
         }
@@ -764,8 +771,19 @@ mod tests {
         assert_eq!(
             names,
             [
-                "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge",
-                "modes", "trim", "shear"
+                "check",
+                "mass",
+                "fmt",
+                "runcases",
+                "stl",
+                "diff-mrf",
+                "solve",
+                "derivs",
+                "hinge",
+                "modes",
+                "trim",
+                "shear",
+                "completions"
             ]
         );
         let cli = Cli::try_parse_from(["ravl", "diff-mrf", "a", "b"]).unwrap();

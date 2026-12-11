@@ -248,6 +248,16 @@ fn run(cli: Cli) -> ExitCode {
                 ..Default::default()
             },
         ),
+        Command::Completions { shell } => {
+            // T915: the script on stdout, as `ravl-xtask assets` writes it.
+            let mut cmd = <Cli as clap::CommandFactory>::command();
+            let mut out = Vec::new();
+            clap_complete::generate(shell, &mut cmd, "ravl", &mut out);
+            if std::io::Write::write_all(&mut std::io::stdout().lock(), &out).is_err() {
+                return ExitCode::FAILURE;
+            }
+            ExitCode::SUCCESS
+        }
         Command::Stl {
             file,
             output,

@@ -104,3 +104,5 @@ AVL's start-up stops; and `fs.txt`, AVL's strip-force MRF file for
 | `ravl shear testdes.avl` | Prints AVL's shear and bending-moment listing of run case 1 | 0 |
 | `ravl shear b737.avl --case 2` | No run case 2 | 1 |
 | `ravl shear testdes.avl --case 0` | Run cases count from 1 | 2 |
+| `ravl completions bash` | Prints the bash completion script | 0 |
+| `ravl completions tcsh` | Not a shell it knows | 2 |

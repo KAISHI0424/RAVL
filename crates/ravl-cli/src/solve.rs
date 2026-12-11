@@ -42,7 +42,7 @@ use crate::check::{error_text, warning_lines};
 /// The run-case file beside `path` as AVL's start-up reads it, with its
 /// warnings (`<run>:<line>: warning: ...`) printed on stderr. `Err` with
 /// the message when AVL would stop on it.
-fn run_file(path: &Path, controls: &[&[u8]]) -> Result<RunFile, String> {
+pub(crate) fn run_file(path: &Path, controls: &[&[u8]]) -> Result<RunFile, String> {
     let run = companion_path(path, "run");
     let Ok(bytes) = std::fs::read(&run) else {
         return Ok(RunFile::Missing);

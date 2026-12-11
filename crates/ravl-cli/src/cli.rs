@@ -293,6 +293,18 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Trim every run case of a configuration as AVL's session does before
+    /// its MODE menu, and print the eigenvalues of each case's dynamics as
+    /// AVL's eigenvalue file (eig.txt) holds them
+    Modes {
+        /// The .avl file (with the .run file, and the .mass file for the
+        /// length unit, beside it)
+        file: PathBuf,
+        /// The run case to print, from 1, or all (the default); every case
+        /// is still trimmed in order, as the session does
+        #[arg(long, value_name = "N|all", default_value = "all", value_parser = case_arg)]
+        case: CaseArg,
+    },
     /// Trim one run case of a configuration with AVL's Newton loop (EXEC,
     /// as OPER's X command does, also for a case that needs no trim) and
     /// print its iteration listing and the total forces (FT)
@@ -505,7 +517,8 @@ impl Command {
             | Command::Derivs { .. }
             | Command::Hinge { .. }
             | Command::Shear { .. }
-            | Command::Trim { .. } => None,
+            | Command::Trim { .. }
+            | Command::Modes { .. } => None,
         }
     }
 }
@@ -562,7 +575,7 @@ mod tests {
             names,
             [
                 "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge",
-                "trim", "shear"
+                "modes", "trim", "shear"
             ]
         );
         let cli = Cli::try_parse_from(["ravl", "diff-mrf", "a", "b"]).unwrap();

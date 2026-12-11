@@ -1361,6 +1361,7 @@ dependencies = [
  "predicates",
  "proptest",
  "ravl-aero",
+ "ravl-dyn",
  "ravl-geom",
  "ravl-io",
  "ravl-testdata",

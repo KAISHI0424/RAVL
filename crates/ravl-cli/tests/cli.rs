@@ -84,6 +84,9 @@ fn help_lists_every_subcommand() {
                 "  hinge     Run one run case of a configuration and print AVL's control hinge moment table (the HM listing)",
             ))
             .stdout(predicate::str::contains(
+                "  modes     Trim every run case of a configuration as AVL's session does before its MODE menu, and print the eigenvalues of each case's dynamics as AVL's eigenvalue file (eig.txt) holds them",
+            ))
+            .stdout(predicate::str::contains(
                 "  trim      Trim one run case of a configuration with AVL's Newton loop (EXEC, as OPER's X command does, also for a case that needs no trim) and print its iteration listing and the total forces (FT)",
             ))
             .stdout(predicate::str::contains(

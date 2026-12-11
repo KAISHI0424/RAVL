@@ -9,6 +9,7 @@ mod diff_mrf;
 mod fmt;
 mod input;
 mod mass;
+mod modes;
 mod runcases;
 mod solve;
 mod stl;
@@ -129,6 +130,7 @@ fn run(cli: Cli) -> ExitCode {
                 ..Default::default()
             },
         ),
+        Command::Modes { file, case } => modes::run(&file, case),
         Command::Trim {
             file,
             case,

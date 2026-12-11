@@ -91,7 +91,9 @@ could not be read) and `CasePolarsError`, which names the side file.
   both inputs of the lookup per strip as `StripConditions` (Reynolds and
   Mach numbers; every strip at the run case's Mach for now), which
   serializes with the default `serde` feature; `solve_with_conditions`
-  solves with each strip at its own Reynolds and Mach number.
+  solves with each strip at its own Reynolds and Mach number, and
+  `trim_with_conditions` and `solve_batch_with_conditions` do the same
+  for trims and sweeps.
 
 ## Solving and trimming with polars
 

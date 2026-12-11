@@ -867,12 +867,81 @@ pub fn trim_with_polar_setup(
     setup: &PolarSetup<'_>,
     reynolds: &[f64],
 ) -> Result<(crate::exec::Trimmed, StripClamps), crate::exec::TrimError> {
+    trim_inner(
+        prepared, file, mesh, icon, conval, start, deldes, niter, axes, opts, setup, reynolds, None,
+    )
+}
+
+/// [`trim_with_polar_setup`] with each strip's own Reynolds and Mach
+/// numbers ([`StripConditions`]); with every strip at the run case's Mach
+/// number it equals [`trim_with_polar_setup`] bit for bit.
+///
+/// # Errors
+/// As [`crate::exec::exec`].
+///
+/// # Panics
+/// As [`trim_with_polar_setup`], or if the Mach list does not cover the
+/// strips.
+#[allow(clippy::too_many_arguments)]
+pub fn trim_with_conditions(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    icon: &[usize],
+    conval: &[f64],
+    start: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+    niter: usize,
+    axes: crate::exec::AxisOptions,
+    opts: crate::exec::TrimOptions,
+    setup: &PolarSetup<'_>,
+    conditions: &StripConditions,
+) -> Result<(crate::exec::Trimmed, StripClamps), crate::exec::TrimError> {
+    assert_eq!(
+        conditions.mach.len(),
+        mesh.strips.len(),
+        "one Mach number per strip"
+    );
+    trim_inner(
+        prepared,
+        file,
+        mesh,
+        icon,
+        conval,
+        start,
+        deldes,
+        niter,
+        axes,
+        opts,
+        setup,
+        &conditions.reynolds,
+        Some(&conditions.mach),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn trim_inner(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    icon: &[usize],
+    conval: &[f64],
+    start: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+    niter: usize,
+    axes: crate::exec::AxisOptions,
+    opts: crate::exec::TrimOptions,
+    setup: &PolarSetup<'_>,
+    reynolds: &[f64],
+    machs: Option<&[f64]>,
+) -> Result<(crate::exec::Trimmed, StripClamps), crate::exec::TrimError> {
     let n = mesh.strips.len();
     assert!(
         reynolds.len() == n && setup.weights.len() == n,
         "one Reynolds number and one weight per strip"
     );
-    let shared = SharedLookup::new(setup, reynolds, start.mach);
+    let mut shared = SharedLookup::new(setup, reynolds, start.mach);
+    shared.machs = machs;
     let drag = |j: usize, cl: f64| shared.drag(j, cl);
     let moment = |j: usize, cl: f64| shared.moment(j, cl);
     let trimmed = crate::exec::exec_with_polars(
@@ -1318,4 +1387,23 @@ pub fn solve_with_conditions(
     prepared
         .solve_with_polar_moments(file, mesh, point, deldes, &drag, &moment)
         .map_err(PolarSolveError::Solve)
+}
+
+/// [`solve_with_conditions`] for many states at once, in parallel, each
+/// as [`solve_with_conditions`] solves it alone.
+#[must_use]
+pub fn solve_batch_with_conditions(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    points: &[crate::exec::OperatingPoint],
+    deldes: &[f64],
+    setup: &PolarSetup<'_>,
+    conditions: &StripConditions,
+) -> Vec<Result<crate::exec::Solution, PolarSolveError>> {
+    use rayon::prelude::*;
+    points
+        .par_iter()
+        .map(|p| solve_with_conditions(prepared, file, mesh, p, deldes, setup, conditions))
+        .collect()
 }

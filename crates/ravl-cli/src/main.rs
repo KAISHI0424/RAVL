@@ -136,6 +136,7 @@ fn run(cli: Cli) -> ExitCode {
             beta,
             mach,
             controls,
+            json,
         } => solve::run(
             &file,
             case,
@@ -147,7 +148,8 @@ fn run(cli: Cli) -> ExitCode {
             },
             solve::Listings {
                 trim: true,
-                trace: true,
+                trace: !json,
+                json,
                 ..Default::default()
             },
         ),

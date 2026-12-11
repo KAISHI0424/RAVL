@@ -246,6 +246,16 @@ Any other error (a file that can't be read or is refused, a run case that
 doesn't exist) prints the text's message on stderr, no JSON, and exit
 code 1.
 
+## `ravl trim --json <file.avl>` (T739)
+
+The run cases `ravl trim` trims (`--case N`, default 1, or `--case all`),
+with the same overrides, as one object in the form of `ravl solve
+--json` above, against the same schema (`docs/schema/solve.schema.json`):
+the converged `state`, `controls` and `totals`, the surfaces and strips,
+and `trim`, EXEC's Newton steps (one step for a case that needs no
+trim). A case whose trim fails is listed under `skipped` with AVL's
+message (exit code 1).
+
 ## `ravl derivs --json <file.avl>` (T735)
 
 The derivatives of the run cases `ravl derivs` solves (`--case N`,

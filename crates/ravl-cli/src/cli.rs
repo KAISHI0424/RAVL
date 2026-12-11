@@ -317,6 +317,11 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        /// Print each trimmed case (its state, Newton steps, totals and
+        /// forces) as one JSON object instead, as `ravl solve --json`
+        /// does (see docs/cli-json.md)
+        #[arg(long)]
+        json: bool,
     },
     /// Run one run case of a configuration and print AVL's shear force and
     /// bending moment along the span of each surface (the VM listing)

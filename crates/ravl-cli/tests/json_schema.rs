@@ -17,6 +17,8 @@
 //!   `solve.schema.json` (T351);
 //! - `ravl derivs --json` (ST, `--body` SB, `--mixed` SM) of vanilla
 //!   (`--case all`) and test against `derivs.schema.json` (T735);
+//! - `ravl trim --json` of plane, bd (`--case all`) and test against
+//!   `solve.schema.json` too (T739);
 //! - `ravl shear --json` of vanilla (`--case all`), bd and testdes
 //!   against `shear.schema.json` (T737);
 //! - `ravl hinge --json` of vanilla (`--case all`), b737 and testdes
@@ -717,4 +719,24 @@ fn shear_outputs() {
     let mut ok = v;
     ok["cases"][0]["surfaces"][0]["stations"][0]["moment"] = json!("-Infinity");
     assert_eq!(check_against(&ok, &s), None);
+}
+
+#[test]
+fn trim_outputs() {
+    let s = schema("solve.schema.json");
+    let dir = runs_dir();
+    let mut cases = 0;
+    for args in [
+        &["trim", "--json", "plane.avl"][..],
+        &["trim", "--json", "--case", "all", "bd.avl"],
+        &["trim", "--json", "test.avl"],
+    ] {
+        let v = ravl(&dir, args);
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{args:?}: {e}");
+        }
+        assert_mutations_fail(&v, &s, args[args.len() - 1]);
+        cases += v["cases"].as_array().unwrap().len();
+    }
+    assert_eq!(cases, 1 + 7 + 1);
 }

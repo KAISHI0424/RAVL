@@ -156,3 +156,81 @@ pub fn lookup(table: &[PolarSet], cl: f64, reynolds: f64, mach: f64) -> SectionP
     out.clamped.mach |= clamped;
     out
 }
+
+/// The International Standard Atmosphere at one altitude.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Atmosphere {
+    /// Temperature, K.
+    pub temperature: f64,
+    /// Pressure, Pa.
+    pub pressure: f64,
+    /// Density, kg/m^3.
+    pub density: f64,
+    /// Dynamic viscosity by Sutherland's law, Pa s.
+    pub viscosity: f64,
+}
+
+impl Atmosphere {
+    /// Kinematic viscosity, m^2/s.
+    #[must_use]
+    pub fn kinematic_viscosity(&self) -> f64 {
+        self.viscosity / self.density
+    }
+}
+
+/// ISA sea-level temperature, K.
+pub const ISA_T0: f64 = 288.15;
+/// ISA sea-level pressure, Pa.
+pub const ISA_P0: f64 = 101_325.0;
+/// ISA lapse rate up to 11 km, K/m.
+pub const ISA_LAPSE: f64 = 0.0065;
+/// ISA gas constant of air, J/(kg K).
+pub const ISA_R: f64 = 287.052_87;
+/// Standard gravity, m/s^2.
+pub const ISA_G0: f64 = 9.806_65;
+/// Sutherland's constant for air, kg/(m s K^0.5).
+pub const SUTHERLAND_C1: f64 = 1.458e-6;
+/// Sutherland's temperature for air, K.
+pub const SUTHERLAND_S: f64 = 110.4;
+
+/// The ISA at geopotential altitude `h` metres, for -2 km to 20 km: the
+/// troposphere's lapse rate up to 11 km, then the isothermal layer at
+/// 216.65 K. `None` outside that range.
+#[must_use]
+pub fn isa(h: f64) -> Option<Atmosphere> {
+    if !(-2000.0..=20_000.0).contains(&h) {
+        return None;
+    }
+    let exponent = ISA_G0 / (ISA_LAPSE * ISA_R);
+    let t11 = ISA_T0 - ISA_LAPSE * 11_000.0;
+    let (temperature, pressure) = if h <= 11_000.0 {
+        let t = ISA_T0 - ISA_LAPSE * h;
+        (t, ISA_P0 * (t / ISA_T0).powf(exponent))
+    } else {
+        let p11 = ISA_P0 * (t11 / ISA_T0).powf(exponent);
+        (t11, p11 * (-ISA_G0 * (h - 11_000.0) / (ISA_R * t11)).exp())
+    };
+    Some(Atmosphere {
+        temperature,
+        pressure,
+        density: pressure / (ISA_R * temperature),
+        viscosity: SUTHERLAND_C1 * temperature.powf(1.5) / (temperature + SUTHERLAND_S),
+    })
+}
+
+/// Each strip's Reynolds number `V c / nu`: `speed` in m/s, the strip
+/// chord in the geometry's units times `unitl` (metres per unit, the
+/// mass file's `Lunit`), `nu` from `atmosphere`.
+#[must_use]
+pub fn strip_reynolds(
+    mesh: &ravl_geom::mesh::Mesh,
+    speed: f64,
+    unitl: f64,
+    atmosphere: &Atmosphere,
+) -> Vec<f64> {
+    let nu = atmosphere.kinematic_viscosity();
+    mesh.strips
+        .iter()
+        .map(|s| speed * (s.chord * unitl) / nu)
+        .collect()
+}

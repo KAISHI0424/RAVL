@@ -166,6 +166,95 @@ pub fn eig_file(title: &str, runs: &[(usize, Vec<Eigenvalue>)]) -> String {
     out
 }
 
+/// Run cases an eigenvalue data file can fill (AVL's `NRMAX`).
+pub const NRMAX: usize = 25;
+
+/// What [`read_eig_file`] read: AVL's `NEIGENDAT` and `EVALDAT`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EigData {
+    /// The eigenvalues of run cases 1 to [`NRMAX`] (`runs[0]` is run case
+    /// 1), at most [`NSYS`] each, in file order.
+    pub runs: Vec<Vec<Eigenvalue>>,
+    /// `true` when a line could not be read: AVL prints "File READ error"
+    /// and keeps the eigenvalues read before it.
+    pub read_error: bool,
+}
+
+/// Why [`read_eig_file`] read nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EigFileError {
+    /// Fewer than the 3 header lines: AVL's `READ` has no `END=` there, so
+    /// AVL stops with a Fortran runtime error.
+    ShortHeader {
+        /// The lines the file has.
+        lines: usize,
+    },
+}
+
+/// Reads an eigenvalue data file as AVL's `EIGINP` does (MODE's `D`
+/// overlay data, a file `W` wrote): 3 header lines of any content, then
+/// list-directed reads of `IR, SIGMA, OMEGA` until the end of the file. A
+/// read may span lines (blank lines are skipped), the rest of a line after
+/// its last value is ignored, and a null value (`,,` or `/`) keeps the
+/// previous read's value. Run cases outside 1 to [`NRMAX`] are skipped,
+/// and values past the [`NSYS`]th of a run case dropped. A value that is
+/// not a number (or a run case that is not a whole number) stops the
+/// reading with [`EigData::read_error`]; a read cut short by the end of
+/// the file stores nothing.
+///
+/// # Errors
+/// [`EigFileError::ShortHeader`] for a file of fewer than 3 lines.
+// Ported from AVL 3.52 amode.f: EIGINP
+pub fn read_eig_file(text: &str) -> Result<EigData, EigFileError> {
+    use ravl_io::userio::{Item, RecordsError, read_items_from_records};
+    let mut records: Vec<&str> = text.split('\n').collect();
+    if records.last() == Some(&"") {
+        records.pop();
+    }
+    if records.len() < 3 {
+        return Err(EigFileError::ShortHeader {
+            lines: records.len(),
+        });
+    }
+    let mut data = EigData {
+        runs: vec![Vec::new(); NRMAX],
+        read_error: false,
+    };
+    // IR, SIGMA and OMEGA keep their values from read to read (a null
+    // value leaves them); before the first read they are taken as zero.
+    let mut values = [0.0f64; 3];
+    let mut at = 3;
+    let items = [Item::Integer, Item::Real, Item::Real];
+    loop {
+        match read_items_from_records(&records[at..], &items) {
+            Ok((fields, used)) => {
+                for (v, f) in values.iter_mut().zip(&fields) {
+                    if let Some(x) = f.value {
+                        *v = x;
+                    }
+                }
+                at += used.max(1);
+                let ir = values[0];
+                if ir >= 1.0 && ir <= NRMAX as f64 {
+                    let run = &mut data.runs[ir as usize - 1];
+                    if run.len() < NSYS {
+                        run.push(Eigenvalue {
+                            re: values[1],
+                            im: values[2],
+                        });
+                    }
+                }
+            }
+            Err(RecordsError::End) => break,
+            Err(RecordsError::NotANumber { .. }) => {
+                data.read_error = true;
+                break;
+            }
+        }
+    }
+    Ok(data)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ETOL, eigenvalues};

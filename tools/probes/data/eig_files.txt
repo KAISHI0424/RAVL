@@ -1,0 +1,157 @@
+=== @../../outputs/plane/eig.txt
+=== @../../outputs/b737/eig.txt
+=== @../../outputs/supra/eig.txt
+=== @../../outputs/bd/eig.txt
+=== @../../outputs/bd2/eig.txt
+=== @../../outputs/bdc/eig.txt
+=== @../../outputs/supergee/eig.txt
+=== @../../outputs/supra0/eig.txt
+=== @../../outputs/suprad/eig.txt
+=== empty
+=== one-line
+# t
+=== two-lines
+# t
+# 
+=== header-only
+# t
+# 
+#   Run case     Eigenvalue
+=== one-value
+# t
+# 
+#   Run case     Eigenvalue
+       1   -0.25          2.0
+=== out-of-range
+# t
+# 
+#   Run case     Eigenvalue
+ 0 1 2
+ 26 3 4
+ -1 5 6
+ 25 7 8
+ 1 9 10
+=== thirteen
+# t
+# 
+#   Run case     Eigenvalue
+ 2 1.5 -1
+ 2 2.5 -2
+ 2 3.5 -3
+ 2 4.5 -4
+ 2 5.5 -5
+ 2 6.5 -6
+ 2 7.5 -7
+ 2 8.5 -8
+ 2 9.5 -9
+ 2 10.5 -10
+ 2 11.5 -11
+ 2 12.5 -12
+ 2 13.5 -13
+=== split-pair
+# t
+# 
+#   Run case     Eigenvalue
+ 3 -0.5
+ 2.0
+ 3
+ 4.0 5.0
+=== blank-lines
+# t
+# 
+#   Run case     Eigenvalue
+
+ 1 1 2
+
+
+ 1 3 4
+
+=== letters
+# t
+# 
+#   Run case     Eigenvalue
+ 1 1 2
+ 1 abc 4
+ 1 5 6
+=== real-run-case
+# t
+# 
+#   Run case     Eigenvalue
+ 1 1 2
+ 1.0 3 4
+=== commas
+# t
+# 
+#   Run case     Eigenvalue
+1,2,3
+2 , 4 , 5
+=== slash
+# t
+# 
+#   Run case     Eigenvalue
+ 4 1.5 2.5
+ 4 7 /
+ 4 /
+=== nulls
+# t
+# 
+#   Run case     Eigenvalue
+ 5 1 2
+ 5,,3
+ ,6,
+=== repeat
+# t
+# 
+#   Run case     Eigenvalue
+ 6 2*1.5
+ 2*6 9
+=== partial-at-end
+# t
+# 
+#   Run case     Eigenvalue
+ 7 1 2
+ 7 3
+=== tabs
+# t
+# 
+#   Run case     Eigenvalue
+	8	1.25	-3.5
+=== exponents
+# t
+# 
+#   Run case     Eigenvalue
+ 9 1.0E-03 -2.5D+02
+ 9 .5e1 -0.
+=== header-letters
+run case data
+more words 1 2 3
+3 4 5
+ 10 1 2
+=== trailing-text
+# t
+# 
+#   Run case     Eigenvalue
+ 11 1 2 extra words
+ 11 3 4
+=== semicolon
+# t
+# 
+#   Run case     Eigenvalue
+ 12;1;2
+=== plus-signs
+# t
+# 
+#   Run case     Eigenvalue
+ +13 +1.5 +2
+=== big-run-case
+# t
+# 
+#   Run case     Eigenvalue
+ 99999999999 1 2
+ 14 1 2
+=== nan-inf
+# t
+# 
+#   Run case     Eigenvalue
+ 15 NaN Infinity
+ 15 -Inf 1

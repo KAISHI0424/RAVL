@@ -183,7 +183,8 @@ pub struct RecordField {
 pub enum RecordsError {
     /// The records ran out first (the `END=` branch).
     End,
-    /// An item is not a number (the `ERR=` branch).
+    /// An item is not a number, or an INTEGER item not a whole number
+    /// (the `ERR=` branch).
     NotANumber {
         /// 0-based record index.
         record: usize,
@@ -207,16 +208,30 @@ pub fn read_reals_from_records(
     records: &[&str],
     n: usize,
 ) -> Result<(Vec<RecordField>, usize), RecordsError> {
+    read_items_from_records(records, &vec![Item::Real; n])
+}
+
+/// [`read_reals_from_records`] for items of the given types: an
+/// [`Item::Integer`] item that is not a whole number is a
+/// [`RecordsError::NotANumber`] (the `ERR=` branch); integers come back as
+/// exact `f64` values.
+// Mirrors gfortran's list-directed READ(LU,*) (e.g. amode.f: EIGINP, READ(LU,*,END=20,ERR=90) IR, SIGMA, OMEGA)
+pub fn read_items_from_records(
+    records: &[&str],
+    items: &[Item],
+) -> Result<(Vec<RecordField>, usize), RecordsError> {
+    let n = items.len();
     if n == 0 {
         return Ok((Vec::new(), 0));
     }
+    let integer: Vec<bool> = items.iter().map(|&i| i == Item::Integer).collect();
     // A read that succeeds or fails on a value within the first k records
     // does the same with more of them, so join a few records at a time.
     let mut k = 1;
     loop {
         let k_now = k.min(records.len());
         let joined = records[..k_now].join("\n");
-        match list_read(joined.as_bytes(), n, &joined, &[]) {
+        match list_read(joined.as_bytes(), n, &joined, &integer) {
             Ok(fields) => {
                 let place = |column: usize| locate(&records[..k_now], column);
                 let out: Vec<RecordField> = fields

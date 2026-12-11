@@ -269,6 +269,7 @@ fn run(cli: Cli) -> ExitCode {
             vary,
             fast,
             derivatives,
+            json,
             output,
             force,
             quiet,
@@ -284,6 +285,7 @@ fn run(cli: Cli) -> ExitCode {
                     axes: vary.into_iter().map(|(n, s)| (n, s.values())).collect(),
                     fast,
                     derivatives,
+                    json,
                 }),
                 ..solve::Listings::default()
             },

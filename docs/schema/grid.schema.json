@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/grid.schema.json",
+  "title": "ravl grid --json",
+  "description": "Every state of a ravl grid sweep about a run case's state: the inputs (angles in radians, the rotation rate in geometry axes, the control deflections in degrees), the totals and Trefftz-plane values, the derivatives with --derivatives, or the state's error. Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md.",
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string"
+    },
+    "run": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "case": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "controls": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "derivatives": {
+      "type": "boolean"
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/row"
+      }
+    }
+  },
+  "required": [
+    "file",
+    "run",
+    "case",
+    "controls",
+    "derivatives",
+    "rows"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "float": {
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "enum": [
+            "NaN",
+            "Infinity",
+            "-Infinity"
+          ]
+        }
+      ]
+    },
+    "row": {
+      "type": "object",
+      "properties": {
+        "alpha": {
+          "$ref": "#/$defs/float"
+        },
+        "beta": {
+          "$ref": "#/$defs/float"
+        },
+        "wrot": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/float"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "delcon": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/float"
+          }
+        },
+        "outputs": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/outputs"
+            }
+          ]
+        },
+        "derivatives": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/derivatives"
+            }
+          ]
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        }
+      },
+      "required": [
+        "alpha",
+        "beta",
+        "wrot",
+        "delcon",
+        "outputs",
+        "derivatives",
+        "error"
+      ],
+      "additionalProperties": false
+    },
+    "outputs": {
+      "type": "object",
+      "properties": {
+        "CL": {
+          "$ref": "#/$defs/float"
+        },
+        "CD": {
+          "$ref": "#/$defs/float"
+        },
+        "CY": {
+          "$ref": "#/$defs/float"
+        },
+        "Cl": {
+          "$ref": "#/$defs/float"
+        },
+        "Cm": {
+          "$ref": "#/$defs/float"
+        },
+        "Cn": {
+          "$ref": "#/$defs/float"
+        },
+        "CLff": {
+          "$ref": "#/$defs/float"
+        },
+        "CDff": {
+          "$ref": "#/$defs/float"
+        },
+        "CYff": {
+          "$ref": "#/$defs/float"
+        },
+        "e": {
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "CL",
+        "CD",
+        "CY",
+        "Cl",
+        "Cm",
+        "Cn",
+        "CLff",
+        "CDff",
+        "CYff",
+        "e"
+      ],
+      "additionalProperties": false
+    },
+    "derivatives": {
+      "type": "object",
+      "properties": {
+        "CLa": {
+          "$ref": "#/$defs/float"
+        },
+        "CYb": {
+          "$ref": "#/$defs/float"
+        },
+        "Clp": {
+          "$ref": "#/$defs/float"
+        },
+        "Cmq": {
+          "$ref": "#/$defs/float"
+        },
+        "Cnr": {
+          "$ref": "#/$defs/float"
+        },
+        "Cma": {
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "CLa",
+        "CYb",
+        "Clp",
+        "Cmq",
+        "Cnr",
+        "Cma"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -655,6 +655,10 @@ pub enum Command {
         /// Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma
         #[arg(long)]
         derivatives: bool,
+        /// Print the table as one JSON object instead (see
+        /// docs/cli-json.md)
+        #[arg(long)]
+        json: bool,
         /// Write the table into this file instead of standard output
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,

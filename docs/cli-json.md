@@ -392,3 +392,32 @@ and `state`: the trimmed `alpha` and `beta` (degrees) and the run case's
 `velocity` and `mass` parameters. In JSON
 mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.
+
+## `ravl grid --json <file.avl> --vary ...` (T952)
+
+The states of `ravl grid` as one object instead of the CSV, the numbers
+as the CSV has them (full precision, with the geometry JSON's rules). The
+schema is `docs/schema/grid.schema.json`. For `test.avl` with
+`--vary alpha=0:2:2`, shortened (`...`):
+
+```text
+{"case":1,"controls":["flap","aileron","elevator","rudder"],"derivatives":false,"file":"test.avl","rows":[{"alpha":0.0,"beta":0.0,"delcon":[0.0,0.0,0.0,0.0],"derivatives":null,"error":null,"outputs":{"CD":0.014573219788971033,"CDff":0.01721388455613786,"CL":0.8111742074152352,...,"e":0.9613154167410527},"wrot":[0.0,0.0,0.0]},...],"run":"test.run"}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `file` | string | The `.avl` file's name as given |
+| `run` | string or null | The `.run` file read, or null without one (AVL's default case) |
+| `case` | integer | The run case whose state the grid varies, from 1 |
+| `controls` | array | The control names, in the order of each row's `delcon` |
+| `derivatives` | boolean | Whether the solved rows carry `derivatives` (`--derivatives`) |
+| `rows` | array | One object per state, in the CSV's order (the first `--vary` slowest) |
+
+Each row holds `alpha` and `beta` (radians), `wrot` (the rotation rate in
+geometry axes, per unit speed and length, as the CSV's `wx`, `wy`, `wz`),
+`delcon` (degrees), `outputs` (`CL`, `CD`, `CY` in stability axes, `Cl`,
+`Cm`, `Cn` in body axes, `CLff`, `CDff`, `CYff` and the span efficiency
+`e`; null for a state that failed), `derivatives` (`CLa`, `CYb`, `Clp`,
+`Cmq`, `Cnr`, `Cma` as the `ST` listing gives them, with `--derivatives`;
+else null) and `error` (the state's error text, else null). A failed state
+gives exit code 1 after the output, as the CSV does.

@@ -27,6 +27,9 @@
 //!   against `hinge.schema.json` (T736);
 //! - `ravl modes --json` of the nine SYS_CASES samples against
 //!   `modes.schema.json` (T912);
+//! - `ravl grid --json` on plane (with derivatives), test and a failed
+//!   Mach row against `grid.schema.json`, its numbers the CSV's bit for
+//!   bit (T952);
 //! - the geometry JSON (`ravl_geom::json`) of every sample that meshes
 //!   against `geometry.schema.json`;
 //! - outputs with a required key removed, an unknown key added, or a value
@@ -844,4 +847,130 @@ fn modes_outputs() {
     let mut no_system = v.clone();
     no_system.as_object_mut().unwrap().remove("system");
     assert!(check_against(&no_system, &s).is_some());
+}
+
+/// T952: `ravl grid --json` against `grid.schema.json`, its numbers equal
+/// to the CSV's bit for bit, and mutations that must fail.
+#[test]
+fn grid_outputs() {
+    use ravl_aero::sweep::{DERIVATIVES, OUTPUTS, read_table_csv};
+    let s = schema("grid.schema.json");
+    let dir = runs_dir();
+    let csv = |args: &[&str]| {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .arg("grid")
+            .args(args)
+            .output()
+            .unwrap();
+        read_table_csv(&String::from_utf8(out.stdout).unwrap()).unwrap()
+    };
+    let bits = |v: &Value| -> u64 {
+        match v {
+            Value::String(t) if t == "NaN" => f64::NAN.to_bits(),
+            _ => v.as_f64().unwrap().to_bits(),
+        }
+    };
+    let cases: [&[&str]; 3] = [
+        &[
+            "plane.avl",
+            "--vary",
+            "alpha=0:4:3",
+            "--vary",
+            "elevator=-2:2:2",
+            "--derivatives",
+        ],
+        &["test.avl", "--vary", "beta=0:4:3", "-q"],
+        &["plane.avl", "--vary", "mach=0.5:1.2:2"],
+    ];
+    let mut failed = 0;
+    for args in cases {
+        let mut j = vec!["grid"];
+        j.extend_from_slice(args);
+        j.push("--json");
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(&j)
+            .output()
+            .unwrap();
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{args:?}: {e}");
+        }
+        assert_mutations_fail(&v, &s, &format!("{args:?}"));
+        let rows = csv(args);
+        let jr = v["rows"].as_array().unwrap();
+        assert_eq!(jr.len(), rows.len());
+        for (r, o) in rows.iter().zip(jr) {
+            assert_eq!(bits(&o["alpha"]), r.alpha.to_bits());
+            assert_eq!(bits(&o["beta"]), r.beta.to_bits());
+            for k in 0..3 {
+                assert_eq!(bits(&o["wrot"][k]), r.wrot[k].to_bits());
+            }
+            for (k, d) in r.delcon.iter().enumerate() {
+                assert_eq!(bits(&o["delcon"][k]), d.to_bits());
+            }
+            match &r.result {
+                Ok(vals) => {
+                    for (n, x) in OUTPUTS.iter().zip(vals) {
+                        assert_eq!(bits(&o["outputs"][n]), x.to_bits(), "{n}");
+                    }
+                    assert_eq!(o["error"], Value::Null);
+                }
+                Err(e) => {
+                    assert_eq!(o["outputs"], Value::Null);
+                    assert_eq!(o["error"], json!(e));
+                    failed += 1;
+                }
+            }
+            match &r.derivatives {
+                Some(d) => {
+                    for (n, x) in DERIVATIVES.iter().zip(d) {
+                        assert_eq!(bits(&o["derivatives"][n]), x.to_bits(), "{n}");
+                    }
+                }
+                None => assert_eq!(o["derivatives"], Value::Null),
+            }
+        }
+    }
+    assert_eq!(failed, 1);
+    let v = {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args([
+                "grid",
+                "plane.avl",
+                "--vary",
+                "alpha=0:4:2",
+                "--derivatives",
+                "--json",
+            ])
+            .output()
+            .unwrap();
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    for (ptr, wrong) in [
+        ("/case", json!(0)),
+        ("/rows/0/wrot", json!([0.0, 0.0])),
+        ("/rows/0/outputs/CL", json!("x")),
+        ("/rows/0/outputs", json!({"CL": 1.0})),
+        ("/rows/0/derivatives/CLa", json!(null)),
+        ("/rows/0/error", json!("")),
+        ("/rows/0/delcon/0", json!(null)),
+        ("/derivatives", json!(1)),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{ptr}");
+    }
+    let mut ok = v.clone();
+    ok["rows"][0]["outputs"] = Value::Null;
+    ok["rows"][0]["derivatives"] = Value::Null;
+    ok["rows"][0]["error"] = json!("Mach 1.2 is outside");
+    ok["rows"][1]["outputs"]["e"] = json!("NaN");
+    ok["run"] = Value::Null;
+    assert_eq!(check_against(&ok, &s), None);
 }

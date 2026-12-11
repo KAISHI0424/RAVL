@@ -340,6 +340,7 @@ Usage: `ravl grid [OPTIONS] --vary <VAR=FROM:TO:COUNT> <FILE>`
 | `--vary` | `<VAR=FROM:TO:COUNT>` |  | A variable and its values: alpha or beta (degrees), mach, xref, or a control's name (degrees); give one --vary per variable, the first changing slowest |
 | `--fast` |  |  | Solve the states in batches with a shared setup (equal to round-off) instead of each alone |
 | `--derivatives` |  |  | Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma |
+| `--json` |  |  | Print the table as one JSON object instead (see docs/cli-json.md) |
 | `-o`, `--output` | `<FILE>` |  | Write the table into this file instead of standard output |
 | `--force` |  |  | Replace an existing --output file |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |

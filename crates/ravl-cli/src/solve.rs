@@ -500,6 +500,8 @@ pub struct Grid {
     pub fast: bool,
     /// `--derivatives`: the table's derivative columns.
     pub derivatives: bool,
+    /// `--json` (T952): one JSON object instead of the CSV.
+    pub json: bool,
 }
 
 /// ST's columns of the controls or design variables.
@@ -1346,8 +1348,57 @@ impl Model<'_> {
                 }
             })
             .collect();
+        if g.json {
+            return Ok(self.grid_json(case, &rows, g.derivatives));
+        }
         table_csv(&rows)
             .map_err(|e| Stop::Error(format!("can't write the table of run case {case}: {e}")))
+    }
+
+    /// `ravl grid --json` (T952): the table's rows as one JSON object
+    /// (docs/schema/grid.schema.json), the numbers as the CSV has them.
+    fn grid_json(
+        &self,
+        case: usize,
+        rows: &[ravl_aero::sweep::SweepRow],
+        derivatives: bool,
+    ) -> String {
+        use ravl_aero::sweep::{DERIVATIVES, OUTPUTS};
+        let named = |names: &[&str], values: &[f64]| -> Value {
+            names
+                .iter()
+                .zip(values)
+                .map(|(n, v)| ((*n).to_string(), number(*v)))
+                .collect::<serde_json::Map<_, _>>()
+                .into()
+        };
+        let rows: Vec<Value> = rows
+            .iter()
+            .map(|r| {
+                json!({
+                    "alpha": number(r.alpha),
+                    "beta": number(r.beta),
+                    "wrot": r.wrot.iter().map(|v| number(*v)).collect::<Vec<_>>(),
+                    "delcon": r.delcon.iter().map(|v| number(*v)).collect::<Vec<_>>(),
+                    "outputs": r.result.as_ref().map_or(Value::Null, |v| named(&OUTPUTS, v)),
+                    "derivatives": r.derivatives.as_ref().map_or(Value::Null, |v| named(&DERIVATIVES, v)),
+                    "error": r.result.as_ref().err().map_or(Value::Null, |e| json!(e)),
+                })
+            })
+            .collect();
+        let run = match self.run {
+            RunFile::Read { .. } => json!(self.run_path.display().to_string()),
+            _ => Value::Null,
+        };
+        let v = json!({
+            "file": self.name,
+            "run": run,
+            "case": case,
+            "controls": self.file.control_names(),
+            "derivatives": derivatives,
+            "rows": rows,
+        });
+        format!("{v}\n")
     }
 
     /// `ravl loads --case all|LIST --output DIR` (T942): each run case's

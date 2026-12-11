@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-grid \- Solve a full\-factorial grid of states about a run case\*(Aqs state (a RAVL addition): every combination of the \-\-vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz\-plane values
 .SH SYNOPSIS
-\fBravl grid\fR [\fB\-\-case\fR] [\fB\-\-fast\fR] [\fB\-\-derivatives\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-vary\fR> <\fIFILE\fR> 
+\fBravl grid\fR [\fB\-\-case\fR] [\fB\-\-fast\fR] [\fB\-\-derivatives\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-vary\fR> <\fIFILE\fR> 
 .SH DESCRIPTION
 Solve a full\-factorial grid of states about a run case\*(Aqs state (a RAVL addition): every combination of the \-\-vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz\-plane values
 .SH OPTIONS
@@ -20,6 +20,9 @@ Solve the states in batches with a shared setup (equal to round\-off) instead of
 .TP
 \fB\-\-derivatives\fR
 Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma
+.TP
+\fB\-\-json\fR
+Print the table as one JSON object instead (see docs/cli\-json.md)
 .TP
 \fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
 Write the table into this file instead of standard output

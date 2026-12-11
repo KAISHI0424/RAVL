@@ -344,6 +344,38 @@ pub fn lifting_line_yawing_moment(
     -PI * ar / 4.0 * sum
 }
 
+/// Roll due to yaw rate over lift, `Cl_r / CL` (per `r b/2V`, standard
+/// axes), of an untwisted wing of aspect ratio `ar` and chord shape
+/// `chord(|η|)` (`a0 = 2π`), from Prandtl's lifting line. A yaw rate about
+/// the stability z axis adds `u = −r y` along the free stream, so each
+/// section's flow angle is unchanged while its speed is `V + u`. Two
+/// terms follow:
+/// - the Kutta-Joukowski force `ρ u Γ0` of the symmetric load, which
+///   gives `(A1 + A3)/(8 A1)` (`1/8` for the elliptic load);
+/// - the circulation's response to the boundary condition
+///   `Γ ∝ (V + u) α`, an antisymmetric twist `α r̂ η` of the same shape
+///   as a rolling wing's, which gives `α |Clp|` with the lifting-line
+///   [`lifting_line_roll_damping`], so `|Clp| / (π AR A1)` over `CL`.
+///
+/// Strip theory (each term undamped by the downwash) gives `1/3` for the
+/// rectangular wing and `1/4` for the elliptic; this tends to those as
+/// the aspect ratio grows. For the elliptic wing it is
+/// `1/8 + (AR + 2)/(8 (AR + 4))`.
+///
+/// Source: Etkin and Reid, *Dynamics of Flight*, 3rd ed., chapter 5
+/// (`Cl_r` of a wing by strip theory); Anderson, *Fundamentals of
+/// Aerodynamics*, 6th ed., chapter 5 (the Fourier lifting line).
+pub fn lifting_line_roll_due_to_yaw_rate(
+    chord: impl Fn(f64) -> f64,
+    ar: f64,
+    n_terms: usize,
+) -> f64 {
+    let a = lifting_line_coefficients(&chord, ar, |_| 1.0, n_terms);
+    let direct = (a[0] + a[2]) / (8.0 * a[0]);
+    let twist = -lifting_line_roll_damping(&chord, ar, n_terms) / (PI * ar * a[0]);
+    direct + twist
+}
+
 /// Downwash angle per radian of angle of attack, `dε/dα`, at the point
 /// `(x, y, z)` (in units of the span `b`, origin at the root quarter
 /// chord, x aft, y right, z up) behind an untwisted wing of aspect ratio
@@ -1249,5 +1281,20 @@ mod tests {
                 prop_assert_eq!(a[1], -b[1]);
             }
         }
+    }
+
+    #[test]
+    fn roll_due_to_yaw_rate_tends_to_strip_theory() {
+        let ellipse = |eta: f64| (1.0 - eta * eta).max(0.0).sqrt();
+        for ar in [4.0, 8.0, 20.0, 50.0] {
+            let want = 0.125 + (ar + 2.0) / (8.0 * (ar + 4.0));
+            let got = lifting_line_roll_due_to_yaw_rate(ellipse, ar, 40);
+            assert!((got - want).abs() < 1e-4, "AR {ar}: {got} {want}");
+        }
+        // Strip theory at large AR: 1/3 rectangular, 1/4 elliptic.
+        let rect = lifting_line_roll_due_to_yaw_rate(|_| 1.0, 2000.0, 60);
+        assert!((rect - 1.0 / 3.0).abs() < 2e-3, "{rect}");
+        let ell = lifting_line_roll_due_to_yaw_rate(ellipse, 2000.0, 40);
+        assert!((ell - 0.25).abs() < 1e-3, "{ell}");
     }
 }

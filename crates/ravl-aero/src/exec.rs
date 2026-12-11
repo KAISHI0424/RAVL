@@ -706,6 +706,7 @@ pub fn exec(
         niter,
         axes,
         TrimOptions::default(),
+        None,
     )
 }
 
@@ -751,6 +752,7 @@ pub fn exec_with_setup(
         niter,
         axes,
         TrimOptions::default(),
+        None,
     )
 }
 
@@ -798,6 +800,7 @@ pub fn exec_fast_with_setup(
             fast_solve: true,
             ..TrimOptions::default()
         },
+        None,
     )
 }
 
@@ -838,7 +841,55 @@ pub fn exec_with_options(
         "the setup is for another Mach number or reference point"
     );
     newton_loop(
-        file, mesh, prepared, icon, conval, p, deldes, niter, axes, opts,
+        file, mesh, prepared, icon, conval, p, deldes, niter, axes, opts, None,
+    )
+}
+
+/// [`exec_with_options`] with each strip's profile drag from `polar` and
+/// its section moment from `moment` (RAVL's own, improvement plan P6/P7),
+/// as [`Prepared::solve_with_polar_moments`] solves them, in every Newton
+/// iteration: the Newton system comes from the same solution's totals and
+/// derivatives, so the polar's drag and moment take part in the trim.
+/// `polar` and `moment` that give `None` for every strip trim as
+/// [`exec_with_options`], bit for bit.
+///
+/// # Errors
+/// As [`exec`].
+///
+/// # Panics
+/// As [`exec_with_setup`].
+#[allow(clippy::too_many_arguments)]
+pub fn exec_with_polars(
+    prepared: &Prepared,
+    file: &AvlFile,
+    mesh: &Mesh,
+    icon: &[usize],
+    conval: &[f64],
+    start: &OperatingPoint,
+    deldes: &[f64],
+    niter: usize,
+    axes: AxisOptions,
+    opts: TrimOptions,
+    polar: &StripPolarFn<'_>,
+    moment: &StripPolarFn<'_>,
+) -> Result<Trimmed, TrimError> {
+    let p = exec_start(file, icon, conval, start, niter)?;
+    assert!(
+        prepared.serves(&p),
+        "the setup is for another Mach number or reference point"
+    );
+    newton_loop(
+        file,
+        mesh,
+        prepared,
+        icon,
+        conval,
+        p,
+        deldes,
+        niter,
+        axes,
+        opts,
+        Some((polar, Some(moment))),
     )
 }
 
@@ -899,12 +950,13 @@ fn newton_loop(
     niter: usize,
     axes: AxisOptions,
     opts: TrimOptions,
+    polar: Option<(&StripPolarFn<'_>, Option<&StripPolarFn<'_>>)>,
 ) -> Result<Trimmed, TrimError> {
     let refs = references(&file.header);
     let dtr = std::f64::consts::PI / 180.0;
     let mut p = start;
     let solve_at =
-        |p: &OperatingPoint| prepared.solve_with(file, mesh, p, deldes, opts.fast_solve, None);
+        |p: &OperatingPoint| prepared.solve_with(file, mesh, p, deldes, opts.fast_solve, polar);
     let mut solution = solve_at(&p).map_err(TrimError::Solve)?;
     let mut steps: Vec<TrimStep> = Vec::new();
     let dmaxa = TRIM_DMAX;
@@ -1443,6 +1495,7 @@ impl Session {
                 niter,
                 axes,
                 TrimOptions::default(),
+                None,
             )
         });
         let left = match &r {

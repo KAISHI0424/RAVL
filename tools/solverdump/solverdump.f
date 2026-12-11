@@ -135,6 +135,7 @@
 !   S2TOT ... as FTOT ...
 !   S2TOTU <n> ... as FTOTU ...   (n = 1..6)
 !   S2DCP <i> <DCP(i)> <DCP_U(i,1..6)>   (sampled rows as for DCP)
+!   S2HINGE <l> <CHINGE(l)> <CHINGE_U(l,1:6)>   (every control; T822)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
       PROGRAM SOLVERDUMP
@@ -719,5 +720,9 @@ C---- the first state's. DELCON and DELDES stay as above.
        ROW = NVOR.LE.100 .OR. MOD(I-1,K40).EQ.0 .OR. I.EQ.NVOR
        IF(ROW) WRITE(*,'(A,1X,I0,7ES25.16E3)') 'S2DCP', I, DCP(I),
      &   (DCP_U(I,N), N = 1, 6)
+      ENDDO
+      DO L = 1, NCONTROL
+       WRITE(*,'(A,1X,I0,7ES25.16E3)') 'S2HINGE', L, CHINGE(L),
+     &   (CHINGE_U(L,N), N = 1, 6)
       ENDDO
       END

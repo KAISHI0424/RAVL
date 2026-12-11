@@ -246,6 +246,9 @@ pub struct SecondState {
     pub total_u: Vec<ForceRow>,
     /// `DCP(i)` and `DCP_U(i, 1..6)` on the sampled rows (as `DCP`).
     pub dcp: Vec<(usize, f64, [f64; 6])>,
+    /// `CHINGE(l)` and `CHINGE_U(l, 1..6)`, every control (T822; empty
+    /// without controls).
+    pub hinge: Vec<(f64, [f64; 6])>,
 }
 
 /// TPFORC's wake trace of one strip (T327): its last vortex's bound-leg
@@ -457,22 +460,22 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 58] = [
+const KEYS: [&str; 59] = [
     "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
     "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG", "GDSTATE", "GDD", "GDG",
     "FSTRIP", "FSPAN", "FSURF", "FSURFL", "DCP", "DCPD", "DCPG", "FSTRU", "FSTRD", "FSTRG",
     "FSURU", "FSURD", "FSURG", "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT",
     "TPV", "TPVU", "TPFF", "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG", "DCPN",
-    "S2STATE", "S2STRIP", "S2TOT", "S2TOTU", "S2DCP",
+    "S2STATE", "S2STRIP", "S2TOT", "S2TOTU", "S2DCP", "S2HINGE",
 ];
 
 /// The body and total rows after the sensitivity rows (T324), then the
 /// Trefftz-plane rows (T327), then the hinge moments (T099), the
 /// near-field loading (T356) and the second state (T353).
-const TAIL_KEYS: [&str; 23] = [
+const TAIL_KEYS: [&str; 24] = [
     "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT", "TPV", "TPVU", "TPFF",
     "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG", "DCPN", "S2STATE", "S2STRIP", "S2TOT",
-    "S2TOTU", "S2DCP",
+    "S2TOTU", "S2DCP", "S2HINGE",
 ];
 
 /// The sensitivity rows after the DCP rows (T323).
@@ -1257,14 +1260,15 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     total: None,
                     total_u: Vec::new(),
                     dcp: Vec::new(),
+                    hinge: Vec::new(),
                 });
             }
-            "S2STRIP" | "S2TOT" | "S2TOTU" | "S2DCP" => {
-                let nstrip = d.strip_forces.len();
+            "S2STRIP" | "S2TOT" | "S2TOTU" | "S2DCP" | "S2HINGE" => {
+                let (nstrip, ncontrol) = (d.strip_forces.len(), d.ncontrol);
                 let Some(s) = d.second.as_mut() else {
                     return Err(f.err("before the S2STATE row"));
                 };
-                let k = ["S2STRIP", "S2TOT", "S2TOTU", "S2DCP"]
+                let k = ["S2STRIP", "S2TOT", "S2TOTU", "S2DCP", "S2HINGE"]
                     .iter()
                     .position(|&x| x == key)
                     .unwrap();
@@ -1273,9 +1277,10 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     usize::from(s.total.is_some()),
                     s.total_u.len(),
                     s.dcp.len(),
+                    s.hinge.len(),
                 ];
-                let full = [nstrip, 1, 6, want_rows.len()];
-                let names = ["S2STRIP", "S2TOT", "S2TOTU"];
+                let full = [nstrip, 1, 6, want_rows.len(), ncontrol];
+                let names = ["S2STRIP", "S2TOT", "S2TOTU", "S2DCP"];
                 for p in 0..k {
                     if done[p] != full[p] {
                         return Err(DataError(format!(
@@ -1302,6 +1307,11 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                         f.index(want)?;
                         let v = f.real()?;
                         s.dcp.push((want, v, six(&mut f)?));
+                    }
+                    "S2HINGE" => {
+                        f.index(done[4] + 1)?;
+                        let v = f.real()?;
+                        s.hinge.push((v, six(&mut f)?));
                     }
                     _ => {
                         f.index(done[k] + 1)?;
@@ -1580,11 +1590,12 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
             usize::from(s.total.is_some()),
             s.total_u.len(),
             s.dcp.len(),
+            s.hinge.len(),
         ];
-        let want = [d.strip_forces.len(), 1, 6, want_rows.len()];
+        let want = [d.strip_forces.len(), 1, 6, want_rows.len(), d.ncontrol];
         if got != want {
             return Err(DataError(format!(
-                "S2STRIP, S2TOT, S2TOTU, S2DCP rows: {got:?}, expected {want:?}"
+                "S2STRIP, S2TOT, S2TOTU, S2DCP, S2HINGE rows: {got:?}, expected {want:?}"
             )));
         }
     }
@@ -2699,6 +2710,8 @@ mod tests {
         let plane = reference_text("plane");
         let d = parse_solver(&plane).unwrap();
         let s = d.second.as_ref().unwrap();
+        assert_eq!(s.hinge.len(), 3);
+        assert_eq!(d.ncontrol, 3);
         let dtr = std::f64::consts::PI / 180.0;
         assert_eq!(s.state.alpha, -3.0 * dtr);
         assert_eq!(s.state.beta, 4.0 * dtr);
@@ -2713,20 +2726,28 @@ mod tests {
         let lines: Vec<&str> = plane.lines().collect();
         let n = lines.len();
         let at = |key: &str| lines.iter().position(|l| l.starts_with(key)).unwrap();
-        let (state, tot) = (at("S2STATE "), at("S2TOT "));
+        let (state, tot, hinge) = (at("S2STATE "), at("S2TOT "), at("S2HINGE "));
         assert!(lines[state..].iter().all(|l| l.starts_with("S2")));
         let (rows, ns) = (d.dcp.len(), s.strips.len());
         let mut cases: Vec<(String, String)> = vec![
             (
                 joined(&lines[..n - 1]),
                 format!(
-                    "S2STRIP, S2TOT, S2TOTU, S2DCP rows: [{ns}, 1, 6, {}], expected [{ns}, 1, 6, {rows}]",
-                    rows - 1
+                    "S2STRIP, S2TOT, S2TOTU, S2DCP, S2HINGE rows: [{ns}, 1, 6, {rows}, 2], \
+                     expected [{ns}, 1, 6, {rows}, 3]"
                 ),
             ),
             (
                 plane.clone() + lines[n - 1] + "\n",
-                format!("line {}: S2DCP row: more than {rows} rows", n + 1),
+                format!("line {}: S2HINGE row: more than 3 rows", n + 1),
+            ),
+            (
+                joined(&[&lines[..hinge - 1], &lines[hinge..]].concat()),
+                format!("line {hinge}: S2HINGE row before every S2DCP row"),
+            ),
+            (
+                joined(&[&lines[..=hinge], &[lines[hinge - 1]], &lines[hinge + 1..]].concat()),
+                format!("line {}: S2DCP row: out of place", hinge + 2),
             ),
             (
                 plane.clone() + lines[state] + "\n",

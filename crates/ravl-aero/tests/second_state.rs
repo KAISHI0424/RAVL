@@ -19,6 +19,10 @@
 //!   forces) to 1e-12 of each unit's peak; a unit AVL leaves at exactly
 //!   zero must be exactly zero here too.
 //!
+//! - T822: every control's hinge moment `CHINGE` and its unit
+//!   sensitivities `CHINGE_U` (`S2HINGE` rows) to 1e-12 of the sample's
+//!   largest value of each.
+//!
 //! The first state is checked by `aero_totals_port`, `sfforc_*_port` and
 //! the FT checks; this one moves alpha and beta to the other sign and
 //! turns every rate, so sign slips and swapped axes show.
@@ -46,6 +50,9 @@ const PINNED_TOTAL: usize = 31_261;
 
 /// `DCP_U` values compared over all samples (T821).
 const PINNED_DCP_U: usize = 13_362;
+
+/// Hinge values compared over all samples with controls (T822).
+const PINNED_HINGE: usize = 539;
 
 /// Units whose `DCP_U` AVL leaves at exactly zero on every sampled row
 /// (0-based: 1 is the side velocity v, as in their unit solutions).
@@ -283,4 +290,44 @@ fn dcp_unit_sensitivities_at_the_second_state_are_avls() {
     }
     assert_eq!(n, PINNED_DCP_U);
     assert_eq!(zero_units, PINNED_ZERO_UNITS);
+}
+
+#[test]
+fn hinge_moments_at_the_second_state_are_avls() {
+    let mut n = 0;
+    let mut with_controls = Vec::new();
+    for case in all_cases() {
+        let d = reference_solver(case).unwrap();
+        let avl = &d.second.as_ref().unwrap().hinge;
+        assert_eq!(avl.len(), d.ncontrol, "{case}");
+        if avl.is_empty() {
+            continue;
+        }
+        let (file, m) = load(case);
+        let sol = solve_second(case, &file, &m, &d);
+        assert_eq!(sol.hinges.len(), avl.len(), "{case}");
+        // Column 0 is CHINGE, 1..=6 CHINGE_U.
+        let row = |v: f64, u: &[f64; UNITS]| -> [f64; 7] {
+            std::array::from_fn(|k| if k == 0 { v } else { u[k - 1] })
+        };
+        let ours: Vec<[f64; 7]> = sol.hinges.iter().map(|h| row(h.value, &h.u)).collect();
+        let want: Vec<[f64; 7]> = avl.iter().map(|h| row(h.0, &h.1)).collect();
+        for k in 0..7 {
+            let peak = want.iter().fold(0.0f64, |a, r| a.max(r[k].abs()));
+            for (l, (x, y)) in ours.iter().zip(&want).enumerate() {
+                assert!(
+                    (x[k] - y[k]).abs() <= TOL * peak,
+                    "{case}: S2HINGE {} column {k}: {:e} vs {:e} (peak {peak:e})",
+                    l + 1,
+                    x[k],
+                    y[k]
+                );
+                n += 1;
+            }
+        }
+        with_controls.push(case);
+    }
+    assert_eq!(n, PINNED_HINGE);
+    // 77 controls on 30 samples.
+    assert_eq!(with_controls.len(), 30);
 }

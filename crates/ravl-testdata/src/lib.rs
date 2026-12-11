@@ -8,6 +8,8 @@
 //!   `tools/run_avl_commands.sh`).
 //! - Load the geometry dumps `reference/outputs/<case>/geom.txt` (AVL's own
 //!   geometry arrays, written by `tools/gen_geom_dumps.sh`).
+//! - Load AVL's system matrices `reference/outputs/<case>/sys.txt`
+//!   (written by `tools/sysdump/run.sh`).
 //! - Load the Fortran probe outputs in `tests/data/probes/` (written by
 //!   `tools/probes/run.sh`).
 //!
@@ -24,6 +26,7 @@ mod mrf;
 mod probes;
 mod solver;
 pub mod status;
+mod sysmat;
 pub mod tasks_lint;
 mod trmset;
 
@@ -42,6 +45,7 @@ pub use solver::{
     SolverDump, SpanRow, SurfaceLocalRow, TotalRow, TraceRow, TraceVelRow, VISCOUS_CASES, VelRow,
     parse_solver, reference_solver, solver_keys, solver_rows,
 };
+pub use sysmat::{SYS_CASES, StateSystem, SystemMatrices, parse_sys, sys_dump};
 pub use trmset::{TrimSetupState, looping_setup_states, parse_trim_setup, trim_setup_states};
 
 /// AVL version the reference data comes from.

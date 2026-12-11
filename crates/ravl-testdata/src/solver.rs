@@ -269,17 +269,22 @@ pub struct SecondState {
     pub cdref_total: Option<TotalRow>,
     /// Their unit sensitivities (`S3TOTU`).
     pub cdref_total_u: Vec<ForceRow>,
+    /// The totals at a third state (alpha 15 deg, beta -10 deg, `WROT` =
+    /// (0.2, -0.15, 0.1), no `CDREF`; `S4TOT`, T832).
+    pub third_total: Option<TotalRow>,
+    /// Their unit sensitivities (`S4TOTU`).
+    pub third_total_u: Vec<ForceRow>,
 }
 
 /// The rows after `S2STATE`, in order.
-const S2_KEYS: [&str; 15] = [
+const S2_KEYS: [&str; 17] = [
     "S2STRIP", "S2TOT", "S2TOTU", "S2DCP", "S2HINGE", "S2TPFF", "S2TOTD", "S2TOTG", "S2FBODY",
-    "S2SURF", "S2SPAN", "S2CDV", "S2CDVS", "S3TOT", "S3TOTU",
+    "S2SURF", "S2SPAN", "S2CDV", "S2CDVS", "S3TOT", "S3TOTU", "S4TOT", "S4TOTU",
 ];
 
 impl SecondState {
     /// The rows read of each [`S2_KEYS`] kind.
-    fn counts(&self) -> [usize; 15] {
+    fn counts(&self) -> [usize; 17] {
         [
             self.strips.len(),
             usize::from(self.total.is_some()),
@@ -296,12 +301,14 @@ impl SecondState {
             self.surface_cdv.len(),
             usize::from(self.cdref_total.is_some()),
             self.cdref_total_u.len(),
+            usize::from(self.third_total.is_some()),
+            self.third_total_u.len(),
         ]
     }
 }
 
 /// The rows a complete second state has of each [`S2_KEYS`] kind.
-fn second_full(d: &SolverDump, sampled: usize) -> [usize; 15] {
+fn second_full(d: &SolverDump, sampled: usize) -> [usize; 17] {
     [
         d.strip_forces.len(),
         1,
@@ -316,6 +323,8 @@ fn second_full(d: &SolverDump, sampled: usize) -> [usize; 15] {
         d.strip_forces.len(),
         d.strip_forces.len(),
         d.surface_forces.len(),
+        1,
+        6,
         1,
         6,
     ]
@@ -530,24 +539,24 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 69] = [
+const KEYS: [&str; 71] = [
     "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
     "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG", "GDSTATE", "GDD", "GDG",
     "FSTRIP", "FSPAN", "FSURF", "FSURFL", "DCP", "DCPD", "DCPG", "FSTRU", "FSTRD", "FSTRG",
     "FSURU", "FSURD", "FSURG", "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT",
     "TPV", "TPVU", "TPFF", "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG", "DCPN",
     "S2STATE", "S2STRIP", "S2TOT", "S2TOTU", "S2DCP", "S2HINGE", "S2TPFF", "S2TOTD", "S2TOTG",
-    "S2FBODY", "S2SURF", "S2SPAN", "S2CDV", "S2CDVS", "S3TOT", "S3TOTU",
+    "S2FBODY", "S2SURF", "S2SPAN", "S2CDV", "S2CDVS", "S3TOT", "S3TOTU", "S4TOT", "S4TOTU",
 ];
 
 /// The body and total rows after the sensitivity rows (T324), then the
 /// Trefftz-plane rows (T327), then the hinge moments (T099), the
 /// near-field loading (T356) and the second state (T353).
-const TAIL_KEYS: [&str; 34] = [
+const TAIL_KEYS: [&str; 36] = [
     "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT", "TPV", "TPVU", "TPFF",
     "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG", "DCPN", "S2STATE", "S2STRIP", "S2TOT",
     "S2TOTU", "S2DCP", "S2HINGE", "S2TPFF", "S2TOTD", "S2TOTG", "S2FBODY", "S2SURF", "S2SPAN",
-    "S2CDV", "S2CDVS", "S3TOT", "S3TOTU",
+    "S2CDV", "S2CDVS", "S3TOT", "S3TOTU", "S4TOT", "S4TOTU",
 ];
 
 /// The sensitivity rows after the DCP rows (T323).
@@ -709,7 +718,7 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
         if tail_started && !TAIL_KEYS.contains(&key) {
             return Err(f.err("after the FBODY and FTOT rows"));
         }
-        if d.second.is_some() && !key.starts_with("S2") && !key.starts_with("S3") {
+        if d.second.is_some() && !["S2", "S3", "S4"].iter().any(|p| key.starts_with(p)) {
             return Err(f.err("after the S2STATE row"));
         }
         if !d.strip_u.is_empty() && !DERIV_KEYS.contains(&key) && !TAIL_KEYS.contains(&key) {
@@ -1343,11 +1352,13 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     surface_cdv: Vec::new(),
                     cdref_total: None,
                     cdref_total_u: Vec::new(),
+                    third_total: None,
+                    third_total_u: Vec::new(),
                 });
             }
             "S2STRIP" | "S2TOT" | "S2TOTU" | "S2DCP" | "S2HINGE" | "S2TPFF" | "S2TOTD"
             | "S2TOTG" | "S2FBODY" | "S2SURF" | "S2SPAN" | "S2CDV" | "S2CDVS" | "S3TOT"
-            | "S3TOTU" => {
+            | "S3TOTU" | "S4TOT" | "S4TOTU" => {
                 let full = second_full(&d, want_rows.len());
                 let Some(s) = d.second.as_mut() else {
                     return Err(f.err("before the S2STATE row"));
@@ -1369,15 +1380,15 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     return Err(f.err(&format!("more than {} rows", full[k])));
                 }
                 match key {
-                    "S2TOT" | "S3TOT" => {
+                    "S2TOT" | "S3TOT" | "S4TOT" => {
                         let row = Some(TotalRow {
                             force: force_row(&mut f)?,
                             cdv: f.real()?,
                         });
-                        if key == "S2TOT" {
-                            s.total = row;
-                        } else {
-                            s.cdref_total = row;
+                        match key {
+                            "S2TOT" => s.total = row,
+                            "S3TOT" => s.cdref_total = row,
+                            _ => s.third_total = row,
                         }
                     }
                     "S2DCP" => {
@@ -1432,6 +1443,7 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                             "S2TOTG" => s.total_g.push(row),
                             "S2FBODY" => s.bodies.push(row),
                             "S3TOTU" => s.cdref_total_u.push(row),
+                            "S4TOTU" => s.third_total_u.push(row),
                             _ => s.surfaces.push(row),
                         }
                     }
@@ -2761,7 +2773,7 @@ mod tests {
             .unwrap()
             .replace("\r\n", "\n")
             .lines()
-            .filter(|l| !l.starts_with("S2") && !l.starts_with("S3"))
+            .filter(|l| !["S2", "S3", "S4"].iter().any(|p| l.starts_with(p)))
             .map(|l| format!("{l}\n"))
             .collect();
         let d = parse_solver(&bd).unwrap();
@@ -2838,13 +2850,13 @@ mod tests {
         let at = |key: &str| lines.iter().position(|l| l.starts_with(key)).unwrap();
         let (state, tot, hinge) = (at("S2STATE "), at("S2TOT "), at("S2HINGE "));
         let (tpff, surf, span) = (at("S2TPFF "), at("S2SURF "), at("S2SPAN "));
-        let (cdv, s3) = (at("S2CDV "), at("S3TOT "));
+        let (cdv, s3, s4) = (at("S2CDV "), at("S3TOT "), at("S4TOT "));
         let nf = d.surface_forces.len();
         assert_eq!(s.surfaces.len(), nf);
         assert!(
             lines[state..]
                 .iter()
-                .all(|l| l.starts_with("S2") || l.starts_with("S3"))
+                .all(|l| ["S2", "S3", "S4"].iter().any(|p| l.starts_with(p)))
         );
         let (rows, ns) = (d.dcp.len(), s.strips.len());
         let mut cases: Vec<(String, String)> = vec![
@@ -2852,14 +2864,18 @@ mod tests {
                 joined(&lines[..n - 1]),
                 format!(
                     "S2STRIP, S2TOT, S2TOTU, S2DCP, S2HINGE, S2TPFF, S2TOTD, S2TOTG, S2FBODY, \
-                     S2SURF, S2SPAN, S2CDV, S2CDVS, S3TOT, S3TOTU rows: \
-                     [{ns}, 1, 6, {rows}, 3, 1, 3, 0, 0, {nf}, {ns}, {ns}, {nf}, 1, 5], \
-                     expected [{ns}, 1, 6, {rows}, 3, 1, 3, 0, 0, {nf}, {ns}, {ns}, {nf}, 1, 6]"
+                     S2SURF, S2SPAN, S2CDV, S2CDVS, S3TOT, S3TOTU, S4TOT, S4TOTU rows: \
+                     [{ns}, 1, 6, {rows}, 3, 1, 3, 0, 0, {nf}, {ns}, {ns}, {nf}, 1, 6, 1, 5], \
+                     expected [{ns}, 1, 6, {rows}, 3, 1, 3, 0, 0, {nf}, {ns}, {ns}, {nf}, 1, 6, 1, 6]"
                 ),
             ),
             (
                 plane.clone() + lines[n - 1] + "\n",
-                format!("line {}: S3TOTU row: more than 6 rows", n + 1),
+                format!("line {}: S4TOTU row: more than 6 rows", n + 1),
+            ),
+            (
+                joined(&[&lines[..s4], &[lines[s4 - 1]], &lines[s4..]].concat()),
+                format!("line {}: S3TOTU row: more than 6 rows", s4 + 1),
             ),
             (
                 joined(&[&lines[..s3], &[lines[s3 - 1]], &lines[s3..]].concat()),

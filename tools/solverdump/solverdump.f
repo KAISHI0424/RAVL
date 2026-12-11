@@ -148,6 +148,9 @@
 !   S3TOT ... as FTOT ...   (AERO again at the second state with
 !          CDREF = 0.02; T830)
 !   S3TOTU <n> ... as FTOTU ...   (n = 1..6)
+!   S4TOT ... as FTOT ...   (GAMSUM, VELSUM, AERO at alpha 15 deg,
+!          beta -10 deg, WROT = (0.2, -0.15, 0.1), CDREF 0; T832)
+!   S4TOTU <n> ... as FTOTU ...   (n = 1..6)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
       PROGRAM SOLVERDUMP
@@ -781,4 +784,24 @@ C---- as EXEC sets CDREF from the run case's CDo.
      &   CLTOT_U(N), CDTOT_U(N), CYTOT_U(N)
       ENDDO
       CDREF = 0.
+C---- A third flight state far from zero (T832): alpha 15 deg, beta
+C---- -10 deg, larger rates; DELCON and DELDES as above, CDREF 0.
+      ALFA = 15.0*DTR
+      BETA = -10.0*DTR
+      VINF(1) =  COS(ALFA)*COS(BETA)
+      VINF(2) =          -SIN(BETA)
+      VINF(3) =  SIN(ALFA)*COS(BETA)
+      WROT(1) = 0.2
+      WROT(2) = -0.15
+      WROT(3) = 0.1
+      CALL GAMSUM
+      CALL VELSUM
+      CALL AERO
+      WRITE(*,'(A,10ES25.16E3)') 'S4TOT', (CFTOT(K), K = 1, 3),
+     &  (CMTOT(K), K = 1, 3), CLTOT, CDTOT, CYTOT, CDVTOT
+      DO N = 1, 6
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'S4TOTU', N,
+     &   (CFTOT_U(K,N), K = 1, 3), (CMTOT_U(K,N), K = 1, 3),
+     &   CLTOT_U(N), CDTOT_U(N), CYTOT_U(N)
+      ENDDO
       END

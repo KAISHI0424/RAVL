@@ -52,6 +52,10 @@
 //!   `CDVTOT` and the u, v, w columns of `CF_U` and `CD_U`, by AERO's
 //!   formulas (to 4 units in the last place), and leaves every other value bit for bit.
 //!
+//! - T832: the totals and their unit sensitivities at a third state far
+//!   from zero (alpha 15 deg, beta -10 deg, `WROT` = (0.2, -0.15, 0.1);
+//!   `S4TOT`, `S4TOTU`) to 1e-12 of peak.
+//!
 //! The first state is checked by `aero_totals_port`, `sfforc_*_port` and
 //! the FT checks; this one moves alpha and beta to the other sign and
 //! turns every rate, so sign slips and swapped axes show.
@@ -151,6 +155,7 @@ fn compare(case: &str, block: &str, ours: &[[f64; 9]], avl: &[[f64; 9]]) -> usiz
 /// Also the mesh and the per-vortex forces at the second state
 /// ([`Prepared::vortex_forces`]: what `Solution` does not keep, `DCP_U`
 /// and the strip-local loads).
+/// Last, the solve at the third state ([`third_point`], T832).
 type Solved = (
     &'static str,
     SolverDump,
@@ -158,6 +163,7 @@ type Solved = (
     Solution,
     Mesh,
     Vec<VortexForce>,
+    Solution,
 );
 
 /// Every sample's [`Solved`], computed once for all tests and in parallel
@@ -187,10 +193,25 @@ fn solved() -> &'static [Solved] {
                 let forces = p
                     .vortex_forces(&m, &point, &d.deldes)
                     .unwrap_or_else(|e| panic!("{case}: {e}"));
-                (case, d, sol, sol_cdref, m, forces)
+                let third = p
+                    .solve(&file, &m, &third_point(&point), &d.deldes)
+                    .unwrap_or_else(|e| panic!("{case}: {e}"));
+                (case, d, sol, sol_cdref, m, forces, third)
             })
             .collect()
     })
+}
+
+/// The dump's third state (T832): alpha 15 deg, beta -10 deg, `WROT` =
+/// (0.2, -0.15, 0.1), the second state's deflections, no baseline drag.
+fn third_point(second: &OperatingPoint) -> OperatingPoint {
+    let dtr = std::f64::consts::PI / 180.0;
+    OperatingPoint {
+        alpha: 15.0 * dtr,
+        beta: -10.0 * dtr,
+        wrot: Vec3::new(0.2, -0.15, 0.1),
+        ..second.clone()
+    }
 }
 
 /// The operating point of the dump's second state (no baseline drag).
@@ -217,7 +238,7 @@ fn point_second(case: &str, file: &AvlFile, d: &SolverDump) -> OperatingPoint {
 fn prepared_equals_a_fresh_solve() {
     // The shared setup changes nothing: vanilla and bd (a body) against
     // `solve`, bit for bit.
-    for (case, d, sol, _, _, _) in solved().iter().filter(|x| ["vanilla", "bd"].contains(&x.0)) {
+    for (case, d, sol, _, _, _, _) in solved().iter().filter(|x| ["vanilla", "bd"].contains(&x.0)) {
         let (file, m) = load(case);
         let fresh = solve(&file, &m, &point_second(case, &file, d), &d.deldes).unwrap();
         assert!(fresh == *sol, "{case}");
@@ -243,7 +264,7 @@ fn the_second_state_is_gdcalcs_second() {
 #[test]
 fn ravls_solve_matches_aero_at_the_second_state() {
     let mut counts = Vec::new();
-    for (case, d, sol, _, _, _) in solved() {
+    for (case, d, sol, _, _, _, _) in solved() {
         let case = *case;
         let s = d.second.as_ref().unwrap();
         for (got, want) in v(sol.flow.vinf).iter().zip(s.state.vinf) {
@@ -308,7 +329,7 @@ fn ravls_solve_matches_aero_at_the_second_state() {
     }
     // Every sample: 9 values per strip, 9 + 1 totals, 54 unit values,
     // one DCP per sampled vortex.
-    for ((case, n), (_, d, _, _, _, _)) in counts.iter().zip(solved()) {
+    for ((case, n), (_, d, _, _, _, _, _)) in counts.iter().zip(solved()) {
         let s = d.second.as_ref().unwrap();
         assert_eq!(*n, 9 * s.strips.len() + 10 + 54 + s.dcp.len(), "{case}");
     }
@@ -341,7 +362,7 @@ fn prepared_vortex_forces_equal_a_fresh_chain() {
     use rayon::prelude::*;
     let n: usize = solved()
         .par_iter()
-        .map(|(case, d, sol, _, m, f)| {
+        .map(|(case, d, sol, _, m, f, _)| {
             let (file, _) = load(case);
             let fresh = fresh_forces(&file, m, d, &sol.flow);
             assert!(fresh == *f, "{case}");
@@ -359,7 +380,7 @@ fn v3(a: [f64; 3]) -> Vec3 {
 fn dcp_unit_sensitivities_at_the_second_state_are_avls() {
     let mut n = 0;
     let mut zero_units = Vec::new();
-    for (case, d, _, _, _, f) in solved() {
+    for (case, d, _, _, _, f, _) in solved() {
         let avl = &d.second.as_ref().unwrap().dcp;
         let ours: Vec<[f64; UNITS]> = avl.iter().map(|x| f[x.0 - 1].dcp_u).collect();
         assert_eq!(ours.len(), avl.len(), "{case}");
@@ -427,7 +448,7 @@ fn hinge_moments_at_the_second_state_are_avls() {
 #[test]
 fn trefftz_plane_at_the_second_state_is_avls() {
     let mut n = 0;
-    for (case, d, sol, _, _, _) in solved() {
+    for (case, d, sol, _, _, _, _) in solved() {
         let want = d.second.as_ref().unwrap().far_field.unwrap();
         let ff = sol.far_field.value;
         let ours = [ff.cl, ff.cy, ff.cd, ff.spanef];
@@ -453,7 +474,7 @@ fn control_and_design_sensitivities_at_the_second_state_are_avls() {
         ]
     };
     let (mut n, mut blocks) = (0, 0);
-    for (case, d, sol, _, _, _) in solved() {
+    for (case, d, sol, _, _, _, _) in solved() {
         let s = d.second.as_ref().unwrap();
         let t = &sol.totals.derivs;
         assert_eq!(t.d.len(), d.ncontrol, "{case}");
@@ -475,7 +496,7 @@ fn control_and_design_sensitivities_at_the_second_state_are_avls() {
 #[test]
 fn body_forces_at_the_second_state_are_avls() {
     let (mut n, mut with_bodies) = (0, Vec::new());
-    for (case, d, sol, _, _, _) in solved() {
+    for (case, d, sol, _, _, _, _) in solved() {
         let avl = &d.second.as_ref().unwrap().bodies;
         assert_eq!(avl.len(), d.nbody, "{case}");
         assert_eq!(sol.bodies.len(), d.nbody, "{case}");
@@ -502,7 +523,7 @@ fn body_forces_at_the_second_state_are_avls() {
 #[test]
 fn surface_forces_at_the_second_state_are_avls() {
     let mut n = 0;
-    for (case, d, sol, _, _, _) in solved() {
+    for (case, d, sol, _, _, _, _) in solved() {
         let avl = &d.second.as_ref().unwrap().surfaces;
         assert_eq!(avl.len(), d.surface_forces.len(), "{case}");
         let ours: Vec<[f64; 9]> = sol
@@ -524,7 +545,7 @@ fn surface_forces_at_the_second_state_are_avls() {
 #[test]
 fn spanloading_at_the_second_state_is_avls() {
     let mut n = 0;
-    for (case, d, sol, _, m, f) in solved() {
+    for (case, d, sol, _, m, f, _) in solved() {
         let (flow, r) = (&sol.flow, &d.xyzref);
         let avl = &d.second.as_ref().unwrap().span;
         // SFFORC adds the polars' viscous drag to the strip forces before
@@ -587,7 +608,7 @@ const SPAN_NAMES: [&str; 9] = [
 fn viscous_drag_at_the_second_state_is_avls() {
     let mut with_polars = Vec::new();
     let mut n = 0;
-    for (case, d, sol, _, _, _) in solved() {
+    for (case, d, sol, _, _, _, _) in solved() {
         let s = d.second.as_ref().unwrap();
         for (what, ours, avl) in [
             ("S2CDV", &sol.strip_cdv, &s.strip_cdv),
@@ -618,7 +639,7 @@ const CDREF: f64 = 0.02;
 #[test]
 fn baseline_drag_at_the_second_state_is_avls() {
     let mut n = 0;
-    for (case, d, _, sol, _, _) in solved() {
+    for (case, d, _, sol, _, _, _) in solved() {
         let case = *case;
         let s = d.second.as_ref().unwrap();
         let t = &sol.totals;
@@ -711,4 +732,42 @@ fn avl_difference_is_cdrefs(case: &str, s: &ravl_testdata::SecondState) -> usize
         }
     }
     n
+}
+
+#[test]
+fn totals_at_the_third_state_are_avls() {
+    let mut n = 0;
+    for (case, d, _, _, _, _, sol) in solved() {
+        let s = d.second.as_ref().unwrap();
+        let t = &sol.totals;
+        let l = &t.loads;
+        let want = s.third_total.unwrap();
+        n += compare(
+            case,
+            "S4TOT",
+            &[[
+                l.cf.x, l.cf.y, l.cf.z, l.cm.x, l.cm.y, l.cm.z, l.cl, l.cd, l.cy,
+            ]],
+            &[row_vals(&want.force)],
+        );
+        assert!(
+            (t.cdv - want.cdv).abs() <= TOL * want.cdv.abs(),
+            "{case}: S4 CDVTOT {:e} vs {:e}",
+            t.cdv,
+            want.cdv
+        );
+        let ours: Vec<[f64; 9]> = t
+            .derivs
+            .u
+            .iter()
+            .map(|x| {
+                [
+                    x.cf.x, x.cf.y, x.cf.z, x.cm.x, x.cm.y, x.cm.z, x.cl, x.cd, x.cy,
+                ]
+            })
+            .collect();
+        let avl: Vec<[f64; 9]> = s.third_total_u.iter().map(row_vals).collect();
+        n += compare(case, "S4TOTU", &ours, &avl) + 1;
+    }
+    assert_eq!(n, 45 * (9 + 1 + 54));
 }

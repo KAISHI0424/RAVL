@@ -413,3 +413,26 @@ pub fn left_modes(a: &[[f64; NSYS]; NSYS], modes: &[Mode]) -> Result<Vec<LeftMod
         })
         .collect()
 }
+
+/// First-order change of a mode's eigenvalue for a change `da` of the
+/// system matrix: `w^H dA v` (with `w^H v = 1`, as [`left_modes`] scales
+/// `w`). Divide `da` by the change of a stability derivative to get the
+/// eigenvalue's derivative with respect to it. A RAVL addition (AVL has no
+/// such output).
+#[must_use]
+pub fn eigenvalue_change(mode: &Mode, left: &LeftMode, da: &[[f64; NSYS]; NSYS]) -> Eigenvalue {
+    let (mut re, mut im) = (0.0, 0.0);
+    for (i, row) in da.iter().enumerate() {
+        // (dA v)_i
+        let (mut xr, mut xi) = (0.0, 0.0);
+        for (d, v) in row.iter().zip(&mode.vector) {
+            xr += d * v.re;
+            xi += d * v.im;
+        }
+        // conj(w_i) * (dA v)_i
+        let w = left.vector[i];
+        re += w.re * xr + w.im * xi;
+        im += w.re * xi - w.im * xr;
+    }
+    Eigenvalue { re, im }
+}

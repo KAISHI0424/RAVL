@@ -69,7 +69,8 @@ pub mod sysmat;
 pub use autil::{Mat3, Tensor3, m3inv, rateki3, rotens3};
 pub use eigen::{
     Complex, ETOL, EigData, EigFileError, EigenError, Eigenvalue, LeftMode, Mode, Pairing,
-    eig_file, eigenmodes, eigenvalues, left_modes, pair_with_data, read_eig_file,
+    eig_file, eigenmodes, eigenvalue_change, eigenvalues, left_modes, pair_with_data,
+    read_eig_file,
 };
 pub use listing::{mode_list, run_list, sys_text};
 pub use names::{ModeInfo, ModeName, mode_info, mode_infos};

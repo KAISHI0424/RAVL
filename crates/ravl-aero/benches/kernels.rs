@@ -3,6 +3,11 @@
 //! The lattices and matrices are fixed pseudo-random data (Park-Miller, as the
 //! Fortran probes), so runs are comparable over time.
 //!
+//! T159: `lu` also times the condition estimate (Hager's method, a few
+//! solves with the factors) next to the factorization; its fixture check
+//! asserts on operation counts that it costs under 10 % of the
+//! factorization from n = 500.
+//!
 //! T345: `solve_chain_b737` times each stage of the solve on AVL's `b737`
 //! sample (AIC, LU, unit and control unit solutions, GAMSUM, velocity
 //! matrices, VELSUM) and the whole chain, serial and parallel; its fixture
@@ -209,6 +214,21 @@ fn bench_lu(c: &mut Criterion) {
         }
         group.bench_with_input(BenchmarkId::new("solve", n), &n, |bch, _| {
             bch.iter(|| lu.solve(black_box(&b)).unwrap())
+        });
+        // T159: the condition estimate next to the factorization. Asserted
+        // on operation counts (2 n^3 / 3 for the factors, 2 n^2 per solve),
+        // not on time: under 10 % of the factorization from n = 500.
+        let solves = lu.condition_solves();
+        assert!((3..=11).contains(&solves), "{solves} solves at n = {n}");
+        let (inv, again) = lu.inverse_norm1();
+        assert_eq!(again, solves, "n = {n}");
+        assert!(inv > 0.0 && inv.is_finite());
+        let (nf, s) = (n as f64, solves as f64);
+        if n >= 500 {
+            assert!(s * 2.0 * nf * nf < 0.1 * 2.0 * nf.powi(3) / 3.0, "n = {n}");
+        }
+        group.bench_with_input(BenchmarkId::new("condition_estimate", n), &n, |bch, _| {
+            bch.iter(|| black_box(&lu).inverse_norm1())
         });
     }
     group.finish();

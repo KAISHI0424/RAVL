@@ -21,6 +21,7 @@ Usage: `ravl <COMMAND>`
 | [`ravl modes`](#ravl-modes) | Trim every run case of a configuration as AVL's session does before its MODE menu, and print the eigenvalues of each case's dynamics as AVL's eigenvalue file (eig.txt) holds them |
 | [`ravl trim`](#ravl-trim) | Trim one run case of a configuration with AVL's Newton loop (EXEC, as OPER's X command does, also for a case that needs no trim) and print its iteration listing and the total forces (FT) |
 | [`ravl shear`](#ravl-shear) | Run one run case of a configuration and print AVL's shear force and bending moment along the span of each surface (the VM listing) |
+| [`ravl run`](#ravl-run) | Run every run case of a run-case file (.run) on its configuration and print AVL's total forces (FT) of each, as `ravl solve --case all --run FILE` does (cases whose trim fails are named on stderr) |
 | [`ravl response`](#ravl-response) | Print the time history of a run case's linear dynamics (the state-space system `ravl modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states |
 | [`ravl locus`](#ravl-locus) | Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode |
 | [`ravl completions`](#ravl-completions) | Print a completion script for ravl's subcommands and options in the given shell's language (install it as the shell's docs say) |
@@ -276,6 +277,24 @@ Usage: `ravl shear [OPTIONS] <FILE>`
 | `--mrf` | `<FILE>` |  | Also write AVL's machine-readable VM file into this file (with --case all, every case's in order) |
 | `--json` |  |  | Print each case's shear and bending-moment curves as one JSON object instead (see docs/cli-json.md) |
 | `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |
+| `--force` |  |  | Replace an existing --output file |
+| `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
+
+## `ravl run`
+
+Run every run case of a run-case file (.run) on its configuration and print AVL's total forces (FT) of each, as `ravl solve --case all --run FILE` does (cases whose trim fails are named on stderr)
+
+Usage: `ravl run [OPTIONS] <FILE>`
+
+| Argument | Meaning |
+|----------|---------|
+| `<FILE>` | The .run file |
+
+| Option | Value | Default | Meaning |
+|--------|-------|---------|---------|
+| `--avl` | `<AVL>` |  | The configuration [default: NAME.avl for the run-case file NAME.run] |
+| `--json` |  |  | Print the run cases' forces as one JSON object instead (as `ravl solve --json`; see docs/cli-json.md) |
+| `--output` | `<FILE>` |  | Write the output into this file instead of standard output |
 | `--force` |  |  | Replace an existing --output file |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 

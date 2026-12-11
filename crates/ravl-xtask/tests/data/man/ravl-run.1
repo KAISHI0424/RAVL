@@ -1,0 +1,40 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH ravl-run 1  "ravl-run 0.0.1" 
+.SH NAME
+ravl\-run \- Run every run case of a run\-case file (.run) on its configuration and print AVL\*(Aqs total forces (FT) of each, as `ravl solve \-\-case all \-\-run FILE` does (cases whose trim fails are named on stderr)
+.SH SYNOPSIS
+\fBravl run\fR [\fB\-\-avl\fR] [\fB\-\-json\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+.SH DESCRIPTION
+Run every run case of a run\-case file (.run) on its configuration and print AVL\*(Aqs total forces (FT) of each, as `ravl solve \-\-case all \-\-run FILE` does (cases whose trim fails are named on stderr)
+.SH OPTIONS
+.TP
+\fB\-\-avl\fR \fI<AVL>\fR
+The configuration [default: NAME.avl for the run\-case file NAME.run]
+.TP
+\fB\-\-json\fR
+Print the run cases\*(Aq forces as one JSON object instead (as `ravl solve \-\-json`; see docs/cli\-json.md)
+.TP
+\fB\-\-output\fR \fI<FILE>\fR
+Write the output into this file instead of standard output
+.TP
+\fB\-\-force\fR
+Replace an existing \-\-output file
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+<\fIFILE\fR>
+The .run file
+.SH VERSION
+v0.0.1
+Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL\-3.0\-or\-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.

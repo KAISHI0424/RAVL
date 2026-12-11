@@ -79,7 +79,9 @@ pub(crate) fn run_file(run: &Path, controls: &[&[u8]], quiet: bool) -> Result<Ru
 /// can't be read or is refused, when the run case doesn't exist, when
 /// its trim fails, or when the solver stops.
 pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings) -> ExitCode {
-    let command = if listings.hinge {
+    let command = if listings.as_run {
+        "run"
+    } else if listings.hinge {
         "hinge"
     } else if listings.shear {
         "shear"
@@ -425,6 +427,9 @@ pub struct Listings {
     pub max_iterations: Option<usize>,
     /// `--quiet` (T916): no `.avl` or `.run` warnings on stderr.
     pub quiet: bool,
+    /// `ravl run FILE.run` (T114): `ravl solve --case all` under its own
+    /// name (messages say `ravl run:`).
+    pub as_run: bool,
 }
 
 /// ST's columns of the controls or design variables.
@@ -500,7 +505,9 @@ fn hinge_rows<'a>(
 impl Model<'_> {
     /// `ravl solve`, `ravl derivs` or `ravl hinge`, for messages.
     fn command(&self) -> &'static str {
-        if self.listings.hinge {
+        if self.listings.as_run {
+            "ravl run"
+        } else if self.listings.hinge {
             "ravl hinge"
         } else if self.listings.shear {
             "ravl shear"

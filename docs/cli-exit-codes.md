@@ -104,6 +104,9 @@ AVL's start-up stops; and `fs.txt`, AVL's strip-force MRF file for
 | `ravl shear testdes.avl` | Prints AVL's shear and bending-moment listing of run case 1 | 0 |
 | `ravl shear b737.avl --case 2` | No run case 2 | 1 |
 | `ravl shear testdes.avl --case 0` | Run cases count from 1 | 2 |
+| `ravl run vanilla.run` | Prints the total forces of each of vanilla's run cases | 0 |
+| `ravl run nosuch.run --avl vanilla.avl` | The run-case file can't be read | 1 |
+| `ravl run` | The .run file is missing | 2 |
 | `ravl response plane.avl --control elevator --step 1` | Prints run case 1's time history after an elevator step, as CSV | 0 |
 | `ravl response plane.avl --control flap --step 1` | plane.avl has no control named flap | 1 |
 | `ravl response plane.avl --gust w` | --step is missing | 2 |

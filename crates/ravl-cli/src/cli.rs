@@ -531,6 +531,31 @@ pub enum Command {
         #[arg(short, long)]
         quiet: bool,
     },
+    /// Run every run case of a run-case file (.run) on its configuration
+    /// and print AVL's total forces (FT) of each, as `ravl solve --case
+    /// all --run FILE` does (cases whose trim fails are named on stderr)
+    Run {
+        /// The .run file
+        file: PathBuf,
+        /// The configuration [default: NAME.avl for the run-case file
+        /// NAME.run]
+        #[arg(long)]
+        avl: Option<PathBuf>,
+        /// Print the run cases' forces as one JSON object instead (as
+        /// `ravl solve --json`; see docs/cli-json.md)
+        #[arg(long)]
+        json: bool,
+        /// Write the output into this file instead of standard output
+        #[arg(long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
+    },
     /// Print the time history of a run case's linear dynamics (the
     /// state-space system `ravl modes` uses, about the case trimmed as
     /// AVL's session does) after a control step or doublet, or a step
@@ -900,6 +925,7 @@ impl Command {
             | Command::Shear { .. }
             | Command::Completions { .. }
             | Command::Response { .. }
+            | Command::Run { .. }
             | Command::Locus { .. }
             | Command::Trim { .. }
             | Command::Modes { .. } => None,
@@ -970,6 +996,7 @@ mod tests {
                 "modes",
                 "trim",
                 "shear",
+                "run",
                 "response",
                 "locus",
                 "completions"

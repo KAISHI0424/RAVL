@@ -15,6 +15,8 @@
 //! - `ravl solve --json --case all` of every sample `.avl` file with a
 //!   `.run` file, and of testdes (AVL's default case), against
 //!   `solve.schema.json` (T351);
+//! - `ravl run --json` of plane, bd and test against `solve.schema.json`
+//!   too (T115);
 //! - `ravl derivs --json` (ST, `--body` SB, `--mixed` SM) of vanilla
 //!   (`--case all`) and test against `derivs.schema.json` (T735);
 //! - `ravl trim --json` of plane, bd (`--case all`) and test against
@@ -491,6 +493,24 @@ fn geometry_outputs() {
         .unwrap()
         .remove("dx");
     assert!(check_against(&bad, &s).unwrap().ends_with("no key dx"));
+}
+
+/// T115: `ravl run FILE.run --json` against `solve.schema.json`.
+#[test]
+fn run_outputs() {
+    let s = schema("solve.schema.json");
+    let dir = runs_dir();
+    let mut cases = 0;
+    for name in ["plane", "bd", "test"] {
+        let v = ravl(&dir, &["run", "--json", &format!("{name}.run")]);
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{name}: {e}");
+        }
+        cases += v["cases"].as_array().unwrap().len();
+    }
+    assert_eq!(cases, 1 + 7 + 1);
+    let v = ravl(&dir, &["run", "--json", "test.run"]);
+    assert_mutations_fail(&v, &s, "test.run");
 }
 
 #[test]

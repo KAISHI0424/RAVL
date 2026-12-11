@@ -99,6 +99,7 @@ fn run(cli: Cli) -> ExitCode {
                 listing,
                 mrf_file: None,
                 max_iterations: None,
+                as_run: false,
             },
         ),
         Command::Derivs {
@@ -196,6 +197,30 @@ fn run(cli: Cli) -> ExitCode {
                 (None, None) => unreachable!("clap requires --speed or --mass"),
             };
             locus::run(&file, case, swept, quiet)
+        }
+        Command::Run {
+            file,
+            avl,
+            json,
+            output,
+            force,
+            quiet,
+        } => {
+            let avl = avl.unwrap_or_else(|| ravl_io::case::companion_path(&file, "avl"));
+            solve::run(
+                &avl,
+                ravl_cli::cli::CaseArg::All,
+                &solve::Overrides::default(),
+                solve::Listings {
+                    run: Some(file),
+                    json,
+                    output,
+                    force,
+                    quiet,
+                    as_run: true,
+                    ..solve::Listings::default()
+                },
+            )
         }
         Command::Response {
             file,

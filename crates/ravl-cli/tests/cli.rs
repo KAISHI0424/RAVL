@@ -93,6 +93,9 @@ fn help_lists_every_subcommand() {
                 "  shear        Run one run case of a configuration and print AVL's shear force and bending moment along the span of each surface (the VM listing)",
             ))
             .stdout(predicate::str::contains(
+                "  run          Run every run case of a run-case file (.run) on its configuration and print AVL's total forces (FT) of each, as `ravl solve --case all --run FILE` does (cases whose trim fails are named on stderr)",
+            ))
+            .stdout(predicate::str::contains(
                 "  response     Print the time history of a run case's linear dynamics (the state-space system `ravl modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states",
             ))
             .stdout(predicate::str::contains(

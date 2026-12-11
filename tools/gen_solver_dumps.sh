@@ -7,7 +7,8 @@
 #
 # Usage: tools/gen_solver_dumps.sh [avl-version]    (default: 3.52)
 # Needs gfortran (tools/build_avl.sh installs it). A sample whose dump fails
-# is listed on stderr and makes the script exit 1.
+# is listed on stderr and makes the script exit 1. The dumps' sizes are pinned
+# in crates/ravl-testdata/tests/reference_sizes.rs (T824): update them there.
 set -euo pipefail
 
 VER="${1:-3.52}"

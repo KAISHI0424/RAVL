@@ -818,6 +818,104 @@ pub fn case_polars(case: &ravl_io::case::Case) -> Result<Option<SpanPolars>, Cas
         .map_err(|e| fail(Some(e), String::new()))
 }
 
+/// Why [`save_case_polars`] saved nothing (or, for [`Self::Io`], stopped
+/// part way).
+#[derive(Debug)]
+pub enum SaveCasePolarsError {
+    /// The polars cannot be written as a side file.
+    Write(SideFileWriteError),
+    /// A table's file name has a folder part (`/` or `\`, or is `.` or
+    /// `..`): tables are saved beside the side file.
+    Folder {
+        /// The table (from 0).
+        table: usize,
+        /// The name.
+        name: String,
+    },
+    /// A table's file would replace the case's `.avl`, mass, run or side
+    /// file.
+    CaseFile {
+        /// The table (from 0).
+        table: usize,
+        /// The name.
+        name: String,
+    },
+    /// A file could not be written.
+    Io {
+        /// The file.
+        path: std::path::PathBuf,
+        /// The system's message.
+        message: String,
+    },
+}
+
+impl std::fmt::Display for SaveCasePolarsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Write(e) => e.fmt(f),
+            Self::Folder { table, name } => write!(
+                f,
+                "polar table {}: {name} has a folder part: give a plain file name",
+                table + 1
+            ),
+            Self::CaseFile { table, name } => write!(
+                f,
+                "polar table {}: {name} would replace one of the case's own files",
+                table + 1
+            ),
+            Self::Io { path, message } => write!(f, "{}: {message}", path.display()),
+        }
+    }
+}
+
+impl std::error::Error for SaveCasePolarsError {}
+
+/// Saves a case's polars: the side file `<name>.polars` beside the `.avl`
+/// file ([`write_side_file`], replacing any) and table `t` as a polar CSV
+/// ([`ravl_io::polar::write_polar_csv`]) named `names[t]` in that folder,
+/// so that [`case_polars`] reads them back.
+///
+/// # Errors
+/// [`SaveCasePolarsError`]; every refusal comes before anything is
+/// written, only [`SaveCasePolarsError::Io`] can leave some files saved.
+pub fn save_case_polars(
+    case: &ravl_io::case::Case,
+    polars: &SpanPolars,
+    names: &[&str],
+) -> Result<(), SaveCasePolarsError> {
+    let text = write_side_file(polars, &case.avl, names).map_err(SaveCasePolarsError::Write)?;
+    let side = ravl_io::case::companion_path(&case.avl_path, "polars");
+    let dir = side.parent().unwrap_or_else(|| std::path::Path::new(""));
+    let own = [&case.avl_path, &case.mass_path, &case.run_path, &side];
+    let mut paths = Vec::with_capacity(names.len());
+    for (t, name) in names.iter().enumerate() {
+        if name.contains(['/', '\\']) || *name == "." || *name == ".." {
+            return Err(SaveCasePolarsError::Folder {
+                table: t,
+                name: (*name).to_string(),
+            });
+        }
+        let path = dir.join(name);
+        if own.iter().any(|p| **p == path) {
+            return Err(SaveCasePolarsError::CaseFile {
+                table: t,
+                name: (*name).to_string(),
+            });
+        }
+        paths.push(path);
+    }
+    let write = |path: &std::path::Path, text: &str| {
+        std::fs::write(path, text).map_err(|e| SaveCasePolarsError::Io {
+            path: path.to_path_buf(),
+            message: e.to_string(),
+        })
+    };
+    for (path, table) in paths.iter().zip(&polars.tables) {
+        write(path, &ravl_io::polar::write_polar_csv(table))?;
+    }
+    write(&side, &text)
+}
+
 /// Why [`solve_with_span_polars`] gave no solution.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PolarSolveError {

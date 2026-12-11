@@ -78,6 +78,11 @@ with a polar, none for the others. Reading it back gives the polars again
 bit for bit; `SideFileWriteError` refuses what could not read back (a
 file name with `,` or `;`, two tables under one name, a surface whose name
 an earlier surface also has).
+`save_case_polars` saves a case's polars in one call: the side file
+beside the `.avl` file (replacing any) and each table as a CSV under its
+name in that folder. `SaveCasePolarsError` refuses, before writing
+anything, a table name with a folder part or one that would replace the
+case's own `.avl`, mass, run or side file.
 
 ## How a strip's cd and cm are found (`ravl_aero::polar`)
 

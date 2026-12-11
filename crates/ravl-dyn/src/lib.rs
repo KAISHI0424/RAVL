@@ -81,7 +81,7 @@ pub mod sysmat;
 
 pub use animation::{
     EFRAC, FRAMES_CSV_HEADER, FramesCsvError, ModeFrame, PathPoint, baseline_path, evnorm,
-    frames_csv, mode_frames, moving_mode_frames, read_frames_csv,
+    frames_csv, mode_frames, moving_mode_frames, read_frames_csv, session_frames,
 };
 pub use approx::{
     Approximations, approximation_of, approximation_summary, char_poly4, mode_approximations,

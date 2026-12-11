@@ -318,3 +318,26 @@ pub fn read_frames_csv(text: &str) -> Result<Vec<ModeFrame>, FramesCsvError> {
     }
     Ok(out)
 }
+
+/// Every mode's animation frames for a MODE session, in one call for the
+/// GUI: the frame times are the session's `T` settings' movie frames
+/// ([`crate::modetime::movie_frames`]), the amplitude factor is AVL's
+/// default `EIGENF` = 1, and the run case is `parval` (with `bref`,
+/// `unitl`) of the session's modes.
+///
+/// # Errors
+/// [`crate::modetime::FrameError`] when the session's settings give no
+/// valid frame times.
+pub fn session_frames(
+    session: &crate::modemenu::ModeSession,
+    modes: &[Mode],
+    parval: &[f64; ip::TOT],
+    bref: f64,
+    unitl: f64,
+) -> Result<Vec<Vec<ModeFrame>>, crate::modetime::FrameError> {
+    let times = crate::modetime::movie_frames(&session.time.settings)?;
+    Ok(modes
+        .iter()
+        .map(|m| mode_frames(m, parval, bref, unitl, 1.0, &times))
+        .collect())
+}

@@ -1161,6 +1161,16 @@ impl Model<'_> {
                     return Err(Stop::Error(format!("{source}: {e}")));
                 }
             };
+        // T1015: RAVL's own solver warnings (a nearly singular influence
+        // matrix, T995), which AVL does not give, on stderr so scripts
+        // see them; stdout stays AVL's listing.
+        for w in &solution.warnings {
+            eprintln!(
+                "{}: warning: run case {case} of {}: {w}",
+                self.command(),
+                self.name
+            );
+        }
         let refs = references(&file.header);
         let values = total_force_values(&point, &solution, refs, axes);
         let run_title = match run {

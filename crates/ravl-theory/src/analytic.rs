@@ -236,6 +236,26 @@ pub fn elliptic_roll_damping(ar: f64) -> f64 {
 /// (the general lifting-line solution); Etkin and Reid, *Dynamics of
 /// Flight*, 3rd ed., chapter 5 (roll damping).
 pub fn lifting_line_roll_damping(chord: impl Fn(f64) -> f64, ar: f64, n_terms: usize) -> f64 {
+    lifting_line_rolling_moment(chord, ar, |eta| eta, n_terms)
+}
+
+/// Rolling moment coefficient `Cl` (right wing down positive, as AVL's
+/// standard axes) of an untwisted wing of aspect ratio `ar` and chord shape
+/// `chord(|η|)`, from Prandtl's lifting-line theory with `a0 = 2π`, when
+/// each section's angle of attack changes by `twist(η)` radians, `η = 2y/b`
+/// from −1 (left tip) to 1 (right tip). Only the antisymmetric part of
+/// `twist` makes a rolling moment. Solved as in
+/// [`lifting_line_roll_damping`] (`twist(η) = η`, per unit `pb/2V`).
+///
+/// Source: Anderson, *Fundamentals of Aerodynamics*, 6th ed., chapter 5;
+/// Etkin and Reid, *Dynamics of Flight*, 3rd ed., chapter 5 (roll damping,
+/// and the dihedral effect, where sideslip β on dihedral Γ adds `±β Γ`).
+pub fn lifting_line_rolling_moment(
+    chord: impl Fn(f64) -> f64,
+    ar: f64,
+    twist: impl Fn(f64) -> f64,
+    n_terms: usize,
+) -> f64 {
     // Scale the chord so the wing has b = 1 and S = 1/AR: mean chord 1/AR.
     // Mean chord by the midpoint rule in eta = sin t, smooth at the tip
     // even where the chord has a square-root edge.
@@ -259,8 +279,7 @@ pub fn lifting_line_roll_damping(chord: impl Fn(f64) -> f64, ar: f64, n_terms: u
             let nn = (j + 1) as f64;
             *cell = (nn * th).sin() * (th.sin() + nn * mu);
         }
-        // Unit roll rate: alpha = 2y/b = eta.
-        row[n] = mu * eta * th.sin();
+        row[n] = mu * twist(eta) * th.sin();
     }
     let x = solve_dense(a);
     PI * ar / 4.0 * x[1]
@@ -312,6 +331,38 @@ mod tests {
         }
         // Strip theory (no induced flow) is the large-AR limit: -a0/8 = -π/4.
         assert!(close(elliptic_roll_damping(1e9), -PI / 4.0, 1e-8));
+    }
+
+    /// The general rolling moment: linear in the twist, blind to its even
+    /// part, equal to the roll damping for `twist(η) = η`, and the
+    /// strip-theory limit `-π/2` for a sign step at large AR.
+    #[test]
+    fn rolling_moment_is_linear_and_antisymmetric() {
+        let rect = |_: f64| 1.0;
+        let step = |e: f64| if e > 0.0 { 1.0 } else { -1.0 };
+        for ar in [4.0, 8.0, 20.0] {
+            let one = lifting_line_rolling_moment(rect, ar, step, 60);
+            let three = lifting_line_rolling_moment(rect, ar, |e| 3.0 * step(e), 60);
+            assert!(close(three, 3.0 * one, 1e-12), "{ar}: {three} vs {one}");
+            // Adding an even twist (washout) leaves Cl unchanged.
+            let even = lifting_line_rolling_moment(rect, ar, |e| step(e) + 0.2 * e * e, 60);
+            assert!(
+                (even - one).abs() < 1e-12 * one.abs(),
+                "{ar}: {even} vs {one}"
+            );
+            assert_eq!(
+                lifting_line_rolling_moment(rect, ar, |e| e, 60),
+                lifting_line_roll_damping(rect, ar, 60)
+            );
+            // Right wing up: right wing down is positive, so Cl < 0.
+            assert!(one < 0.0);
+        }
+        // Strip theory (large AR, rectangle, c = S/b): each wing half
+        // carries a0 c y per unit twist at arm y, so
+        // Cl = -2 ∫0^(b/2) 2π c y dy / (S b) = -π/2. The step's Fourier
+        // series converges slowly (60 terms: 3e-4 short).
+        let big = lifting_line_rolling_moment(rect, 1e9, step, 60);
+        assert!(close(big, -PI / 2.0, 5e-4), "{big}");
     }
 
     /// Lift-slope formulas: the textbook limits and the Göthert form.

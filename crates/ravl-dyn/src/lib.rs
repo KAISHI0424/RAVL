@@ -98,8 +98,9 @@ pub use locus::{
     sweep_inputs, sweep_mode_table,
 };
 pub use modemenu::{
-    CASE_NOT_DEFINED, CaseSelection, LastInteger, MODE_PROMPT, OPTION_NOT_RECOGNIZED,
-    arguments_first_integer, mode_entry_line, mode_menu, select_run_case,
+    CASE_NOT_DEFINED, CaseSelection, LastInteger, MODE_PROMPT, OPTION_NOT_RECOGNIZED, Overlay,
+    arguments_first_integer, default_eig_name, mode_entry_line, mode_menu, overlay_command,
+    select_run_case,
 };
 pub use modetime::{TimeMenu, TimeSettings, time_menu, time_settings_listing};
 pub use names::{

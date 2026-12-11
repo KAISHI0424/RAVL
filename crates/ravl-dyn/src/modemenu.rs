@@ -6,6 +6,7 @@ use ravl_io::run::tables::{IPTOT, Parameter, UnitNames};
 
 use ravl_io::userio::getint_fields;
 
+use crate::eigen::{EigData, read_eig_file};
 use crate::listing::run_list;
 
 /// MODE's command prompt (`ASKC(' .MODE^', ...)`), with the blank line
@@ -127,4 +128,91 @@ pub fn arguments_first_integer(arg: &str, last: &mut LastInteger) {
     #[allow(clippy::cast_possible_truncation)]
     let v = first.map_or(0, |v| v as i32);
     last.0 = Some(v);
+}
+
+/// MODE's eigenvalue overlay (`D` command): AVL's `OVERLAY` flag, the file
+/// name `FEVDEF` and the data `EIGINP` read (`NEIGENDAT`, `EVALDAT`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Overlay {
+    /// `OVERLAY`: the plots show the file's eigenvalues.
+    pub on: bool,
+    /// `FEVDEF`: the file name last used (blank until the first `D`).
+    pub file: String,
+    /// The eigenvalues read from it, kept even when the read failed part
+    /// way (AVL leaves them in `EVALDAT`), `None` before any read.
+    pub data: Option<EigData>,
+}
+
+/// The input ran out where MODE's `D` command reads the file name (AVL
+/// stops with a Fortran end-of-file error).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NameMissing;
+
+/// The default eigenvalue file name from the configuration file name AVL
+/// was given (`FILDEF`, as typed, e.g. `plane` or `plane.avl`): up to and
+/// with its first `.`, then `eig`, or the whole name and `.eig`.
+// Ported from AVL 3.52 amode.f: MODE (D command, default FEVDEF)
+pub fn default_eig_name(fildef: &str) -> String {
+    match fildef.find('.') {
+        Some(k) => format!("{}eig", &fildef[..=k]),
+        None => format!("{}.eig", fildef.trim_end_matches(' ')),
+    }
+}
+
+/// MODE's `D` command: switch the eigenvalue overlay off, or ask for the
+/// file name (the last one, or [`default_eig_name`] of `fildef`, is kept
+/// on a blank answer), read it with `read` and [`read_eig_file`], and
+/// switch it on when that worked. Returns the terminal text.
+///
+/// `read` opens a file by the name given (relative to where AVL runs); an
+/// `Err` is AVL's "File OPEN error". A line that is not readable is "File
+/// READ error" and leaves the overlay off. AVL replots a root-locus plot
+/// after switching on; RAVL has no plots, so nothing follows. A file of
+/// fewer than 3 lines stops AVL with a runtime error; RAVL prints "File
+/// READ error" there.
+///
+/// # Errors
+/// [`NameMissing`] when `input` has no line for the file name.
+// Ported from AVL 3.52 amode.f: MODE (D command)
+pub fn overlay_command<'i>(
+    ov: &mut Overlay,
+    fildef: &str,
+    input: &mut impl Iterator<Item = &'i str>,
+    read: impl FnOnce(&str) -> std::io::Result<String>,
+) -> Result<String, NameMissing> {
+    ov.on = !ov.on;
+    if !ov.on {
+        return Ok(" Overlay plotting disabled\n".to_string());
+    }
+    if ov.file.trim_matches(' ').is_empty() {
+        ov.file = default_eig_name(fildef);
+    }
+    let shown = ov.file.trim_end_matches(' ');
+    let shown = if shown.is_empty() { " " } else { shown };
+    let mut out = format!(" Enter eigenvalue data filename: {shown}\n");
+    let answer: String = input.next().ok_or(NameMissing)?.chars().take(256).collect();
+    if !answer.trim_matches(' ').is_empty() {
+        ov.file = answer;
+    }
+    // EIGINP clears the old data before it opens the file.
+    ov.data = None;
+    ov.on = false;
+    let Ok(text) = read(ov.file.trim_end_matches(' ')) else {
+        out.push_str(" File OPEN error\n");
+        return Ok(out);
+    };
+    match read_eig_file(&text) {
+        Ok(data) => {
+            let failed = data.read_error;
+            ov.data = Some(data);
+            if failed {
+                out.push_str(" File READ error\n");
+            } else {
+                ov.on = true;
+                out.push_str(" Overlay plotting enabled\n");
+            }
+        }
+        Err(_) => out.push_str(" File READ error\n"),
+    }
+    Ok(out)
 }

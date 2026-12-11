@@ -1003,6 +1003,14 @@ pub struct PolarSetup<'a> {
     pub polars: &'a SpanPolars,
     /// Every strip's weights, in the mesh's strip order.
     pub weights: Vec<StripWeight>,
+    /// Simple sweep theory (RAVL's option, `None` by default): each
+    /// strip's cosine of sweep `c`; the polar is asked at `cl / c^2` and
+    /// the cd and cm it gives are scaled by `c^2` back to the strip's
+    /// free-stream dynamic pressure (the slopes `dcd/dcl` and `dcm/dcl`
+    /// are unchanged by the two scalings). See [`PolarSetup::swept`].
+    /// A solve or trim through the setup panics when it does not hold
+    /// one cosine per strip.
+    pub sweep_cos: Option<Vec<f64>>,
 }
 
 impl<'a> PolarSetup<'a> {
@@ -1017,8 +1025,35 @@ impl<'a> PolarSetup<'a> {
         Ok(Self {
             polars,
             weights: strip_weights(file)?,
+            sweep_cos: None,
         })
     }
+
+    /// This setup with simple sweep theory on ([`PolarSetup::sweep_cos`]),
+    /// each strip's [`quarter_chord_sweep_cos`] from `mesh`.
+    #[must_use]
+    pub fn swept(self, mesh: &ravl_geom::mesh::Mesh) -> Self {
+        Self {
+            sweep_cos: Some(mesh.strips.iter().map(quarter_chord_sweep_cos).collect()),
+            ..self
+        }
+    }
+}
+
+/// Simple sweep theory on one lookup: the section polar asked at
+/// `cl / c^2`, its cd and cm scaled by `c^2` (`c` the strip's cosine of
+/// sweep); the slopes are unchanged (`d(c^2 cd(cl/c^2))/dcl = cd'`).
+fn swept_lookup(
+    lookup: impl Fn(f64) -> Option<SectionPolar>,
+    cl: f64,
+    cos: f64,
+) -> Option<SectionPolar> {
+    let c2 = cos * cos;
+    lookup(cl / c2).map(|p| SectionPolar {
+        cd: p.cd * c2,
+        cm: p.cm * c2,
+        ..p
+    })
 }
 
 /// One solve's (or trim's) lookups through a [`PolarSetup`]: each strip's
@@ -1037,6 +1072,13 @@ struct SharedLookup<'s, 'p> {
 
 impl<'s, 'p> SharedLookup<'s, 'p> {
     fn new(setup: &'s PolarSetup<'p>, reynolds: &'s [f64], mach: f64) -> Self {
+        assert!(
+            setup
+                .sweep_cos
+                .as_ref()
+                .is_none_or(|c| c.len() == setup.weights.len()),
+            "one sweep cosine per strip"
+        );
         Self {
             setup,
             reynolds,
@@ -1056,7 +1098,11 @@ impl<'s, 'p> SharedLookup<'s, 'p> {
         }
         let w = &self.setup.weights[j];
         let mach = self.machs.map_or(self.mach, |m| m[j]);
-        let p = strip_lookup(self.setup.polars, w, cl, self.reynolds[j], mach);
+        let at = |cl: f64| strip_lookup(self.setup.polars, w, cl, self.reynolds[j], mach);
+        let p = match &self.setup.sweep_cos {
+            Some(c) => swept_lookup(at, cl, c[j]),
+            None => at(cl),
+        };
         self.last.set(Some((j, cl.to_bits(), p)));
         p
     }
@@ -1782,6 +1828,7 @@ impl PolarSession {
         PolarSetup {
             polars: &self.polars,
             weights: self.weights.clone(),
+            sweep_cos: None,
         }
     }
 

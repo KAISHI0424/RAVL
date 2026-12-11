@@ -152,6 +152,12 @@ case's own `.avl`, mass, run or side file.
   count, `polar_table_csv` writes the sweep table of `ravl_aero::sweep`
   with a `CLAMPED_COLUMN` (`clamped`, the number of clamped strips) before
   `error`, and `read_polar_table_csv` reads it back exactly.
+- Simple sweep theory (RAVL's option, off by default):
+  `PolarSetup::swept` sets the setup's `sweep_cos` to each strip's
+  `quarter_chord_sweep_cos`; every lookup through the setup then asks the
+  polar at `cl / cos^2` and scales the cd and cm it gives by `cos^2`, back
+  to the strip's free-stream dynamic pressure (the slopes are unchanged).
+  An unswept wing solves bit for bit as without it.
 
 ## Modes
 
@@ -228,4 +234,4 @@ The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
 side file: `polar_cl_lookup.rs`, `polar_lookup_props.rs`, `span_polars.rs`, `polar_side_file.rs`, `polar_side_file_props.rs`,
 `case_polars.rs`, `strip_reynolds.rs`. Solving and trimming:
 `polar_drag.rs`, `section_moment.rs`, `polar_solve.rs`,
-`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs` (ravl-aero).
+`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs` (ravl-aero).

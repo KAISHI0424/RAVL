@@ -99,6 +99,51 @@ pub fn execute(
     refs: Option<&References>,
     out: &mut Vec<u8>,
 ) -> Result<Trimmed, TrimError> {
+    execute_case(s, tables, irun, irun, options, refs, out)
+}
+
+/// OPER's `XX`: every run case in order as the next case of the session.
+/// A case whose variables share a constraint prints
+/// `ravl_geom::input::shared_constraint_message` and is skipped; the
+/// others go through `EXEC` and print what [`execute`] prints. AVL quirk
+/// kept: the outputs show OPER's current run case `irun`'s title and
+/// values (`RTITLE(IRUN)`), not the executed case's.
+///
+/// # Errors
+/// The first case's [`TrimError`] that fails (AVL prints the message and
+/// goes on; RAVL stops the replay there).
+// Ported from AVL 3.52 aoper.f: OPER (command XX)
+pub fn execute_all(
+    s: &mut OperSolver,
+    tables: &mut RunTables,
+    irun: usize,
+    options: Option<&OperOptions>,
+    refs: Option<&References>,
+    out: &mut Vec<u8>,
+) -> Result<(), TrimError> {
+    let nv = ravl_io::run::tables::IVTOT + s.mesh.n_controls;
+    for ir in 1..=tables.nrun {
+        let icon = &tables.icon[ir - 1];
+        if !ravl_geom::input::shared_constraints(&icon[..nv.min(icon.len())]).is_empty() {
+            out.extend_from_slice(ravl_geom::input::shared_constraint_message(ir).as_bytes());
+            continue;
+        }
+        execute_case(s, tables, ir, irun, options, refs, out)?;
+    }
+    Ok(())
+}
+
+/// `EXEC` on run case `ir` and the outputs, which show run case `shown`.
+fn execute_case(
+    s: &mut OperSolver,
+    tables: &mut RunTables,
+    ir: usize,
+    shown: usize,
+    options: Option<&OperOptions>,
+    refs: Option<&References>,
+    out: &mut Vec<u8>,
+) -> Result<Trimmed, TrimError> {
+    let irun = ir;
     follow(s, tables, refs);
     s.last = None;
     let axes = options.map_or_else(AxisOptions::default, OperOptions::axis_options);
@@ -130,7 +175,7 @@ pub fn execute(
         .chain(std::iter::once((&hinges, Listing::Hm)))
     {
         if *on {
-            out.extend(solved_text(s, &t, irun, axes, l).into_bytes());
+            out.extend(solved_text(s, &t, shown, axes, l).into_bytes());
         }
     }
     s.last = Some((t.clone(), axes));

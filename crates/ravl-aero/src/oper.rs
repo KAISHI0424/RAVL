@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use crate::exec::TrimError;
 use crate::listings::Listing;
-use crate::operx::{OperSolver, execute, last_listing};
+use crate::operx::{OperSolver, execute, execute_all, last_listing};
 use crate::options::{OperOptions, options_menu};
 use crate::refmenu::{References, reference_menu};
 use crate::trimmenu::{TrimContext, TrimKind, trim_menu};
@@ -165,14 +165,12 @@ pub enum OperStop {
 /// context ([`RunFiles`], [`OperOptions`], [`References`],
 /// [`OperSolver`]). Any other unknown command prints "* Option not
 /// recognized" as AVL does.
-pub const NOT_PORTED: [&str; 8] = [
-    "XX  ", "DE  ", "G   ", "T   ", "W   ", "OB  ", "MRF ", "CPOM",
-];
+pub const NOT_PORTED: [&str; 7] = ["DE  ", "G   ", "T   ", "W   ", "OB  ", "MRF ", "CPOM"];
 
 /// OPER's commands this replay handles only with their context:
 /// [`RunFiles`] (`S`, `F`), [`OperOptions`] (`O`), [`References`] (`RE`)
-/// and an [`OperSolver`] (`X` and the listings of [`LISTINGS`]).
-pub const NEEDS_CONTEXT: [&str; 5] = ["S   ", "F   ", "O   ", "RE  ", "X   "];
+/// and an [`OperSolver`] (`X`, `XX` and the listings of [`LISTINGS`]).
+pub const NEEDS_CONTEXT: [&str; 6] = ["S   ", "F   ", "O   ", "RE  ", "X   ", "XX  "];
 
 /// OPER's listing commands of the last solution and what they print.
 pub const LISTINGS: [(&str, Listing); 12] = [
@@ -355,6 +353,18 @@ fn run<'i>(
             "X   " if cx.solver.is_some() => {
                 let s = cx.solver.as_deref_mut().expect("checked");
                 execute(
+                    s,
+                    cx.tables,
+                    *cx.irun,
+                    cx.options.as_deref(),
+                    cx.references.as_deref(),
+                    out,
+                )
+                .map_err(|e: TrimError| OperStop::Trim(format!("{e:?}")))?;
+            }
+            "XX  " if cx.solver.is_some() => {
+                let s = cx.solver.as_deref_mut().expect("checked");
+                execute_all(
                     s,
                     cx.tables,
                     *cx.irun,

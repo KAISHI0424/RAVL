@@ -14,11 +14,20 @@
 //!
 //! 1e-12 holds with glibc's and musl's math library alike.
 //!
+//! - T821: `DCP_U` (the six unit sensitivities of `DCP`) on the sampled
+//!   vortices from RAVL's chain (unit solutions, GAMSUM, VELSUM, vortex
+//!   forces) to 1e-12 of each unit's peak; a unit AVL leaves at exactly
+//!   zero must be exactly zero here too.
+//!
 //! The first state is checked by `aero_totals_port`, `sfforc_*_port` and
 //! the FT checks; this one moves alpha and beta to the other sign and
 //! turns every rate, so sign slips and swapped axes show.
 
-use ravl_aero::{OperatingPoint, Solution, solve, stability_force};
+use ravl_aero::{
+    Flow, OperatingPoint, Solution, UNITS, body_velocities, control_unit_solutions, core_size,
+    design_unit_solutions, gamsum, image_planes, normalwash_aic, prandtl_glauert, solve,
+    source_core, stability_force, unit_solutions, velocity_matrices, velsum, vortex_forces,
+};
 use ravl_geom::Vec3;
 use ravl_geom::input::load_avl_bytes;
 use ravl_geom::mesh::Mesh;
@@ -34,6 +43,19 @@ const TOL: f64 = 1e-12;
 
 /// Values compared over all 45 samples.
 const PINNED_TOTAL: usize = 31_261;
+
+/// `DCP_U` values compared over all samples (T821).
+const PINNED_DCP_U: usize = 13_362;
+
+/// Units whose `DCP_U` AVL leaves at exactly zero on every sampled row
+/// (0-based: 1 is the side velocity v, as in their unit solutions).
+const PINNED_ZERO_UNITS: [(&str, usize); 5] = [
+    ("har", 1),
+    ("square", 1),
+    ("h03", 1),
+    ("longwing", 1),
+    ("h6", 1),
+];
 
 fn load(case: &str) -> (AvlFile, Mesh) {
     let dir = runs_dir();
@@ -199,4 +221,66 @@ fn ravls_solve_matches_aero_at_the_second_state() {
     }
     assert_eq!(counts.iter().map(|c| c.1).sum::<usize>(), PINNED_TOTAL);
     assert_eq!(counts.len(), 45);
+}
+
+/// RAVL's `DCP_U(i, n)` at the second state on the sampled rows, from the
+/// chain SFFORC runs on (`Solution` keeps `DCP` only).
+fn dcp_u_second(file: &AvlFile, m: &Mesh, d: &SolverDump) -> Vec<[f64; UNITS]> {
+    let s = d.second.as_ref().unwrap();
+    let flow = Flow {
+        vinf: Vec3::new(s.state.vinf[0], s.state.vinf[1], s.state.vinf[2]),
+        wrot: Vec3::new(s.state.wrot[0], s.state.wrot[1], s.state.wrot[2]),
+    };
+    let beta = prandtl_glauert(file.header.mach).unwrap();
+    let planes = image_planes(&file.header);
+    let core = core_size(&file.header);
+    let aic = normalwash_aic(m, beta, &planes, &core);
+    let r = file.header.xyz_ref;
+    let bv = body_velocities(m, beta, &planes, source_core(&file.header), v3(r));
+    let bodies = (d.nbody > 0).then_some(&bv);
+    let wc = bodies.map(|b| b.at_control.as_slice());
+    let g0 = unit_solutions(m, &aic, r, wc).unwrap();
+    let gd = control_unit_solutions(m, &aic, r, wc).unwrap();
+    let gg = design_unit_solutions(m, &aic, r, wc).unwrap();
+    let circ = gamsum(&g0, &gd, &gg, &d.delcon, &d.deldes, &flow);
+    let mats = velocity_matrices(m, beta, &planes, &core);
+    let vel = velsum(&mats, &circ, bodies, &flow);
+    let f = vortex_forces(m, &circ, &vel, &flow, r);
+    s.dcp.iter().map(|x| f[x.0 - 1].dcp_u).collect()
+}
+
+fn v3(a: [f64; 3]) -> Vec3 {
+    Vec3::new(a[0], a[1], a[2])
+}
+
+#[test]
+fn dcp_unit_sensitivities_at_the_second_state_are_avls() {
+    let mut n = 0;
+    let mut zero_units = Vec::new();
+    for case in all_cases() {
+        let d = reference_solver(case).unwrap();
+        let (file, m) = load(case);
+        let ours = dcp_u_second(&file, &m, &d);
+        let avl = &d.second.as_ref().unwrap().dcp;
+        assert_eq!(ours.len(), avl.len(), "{case}");
+        for u in 0..UNITS {
+            let peak = avl.iter().fold(0.0f64, |a, x| a.max(x.2[u].abs()));
+            if peak == 0.0 {
+                zero_units.push((case, u));
+            }
+            for (got, want) in ours.iter().zip(avl) {
+                assert!(
+                    (got[u] - want.2[u]).abs() <= TOL * peak,
+                    "{case}: S2DCP {} DCP_U({}): {:e} vs {:e} (peak {peak:e})",
+                    want.0,
+                    u + 1,
+                    got[u],
+                    want.2[u]
+                );
+                n += 1;
+            }
+        }
+    }
+    assert_eq!(n, PINNED_DCP_U);
+    assert_eq!(zero_units, PINNED_ZERO_UNITS);
 }

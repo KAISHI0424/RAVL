@@ -101,6 +101,10 @@ could not be read) and `CasePolarsError`, which names the side file.
   directly, with the case's side file and the run case's Reynolds numbers;
   `trim_case_with_polars` trims a run case with them (through
   `exec::exec_with_polars`). Their errors are `CasePolarSolveError`.
+- `solve_with_span_polars_clamps` solves as `solve_with_span_polars` and
+  also lists the strips whose lookups clamped (`StripClamps`: each strip
+  with its `Clamped`), so a caller can warn about polars used past their
+  edges.
 
 ## Example
 
@@ -152,4 +156,4 @@ The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
 side file: `polar_cl_lookup.rs`, `span_polars.rs`, `polar_side_file.rs`,
 `case_polars.rs`, `strip_reynolds.rs`. Solving and trimming:
 `polar_drag.rs`, `section_moment.rs`, `polar_solve.rs`,
-`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs` (ravl-aero).
+`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs` (ravl-aero).

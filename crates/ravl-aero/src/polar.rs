@@ -868,3 +868,56 @@ pub fn trim_case_with_polars(
     )
     .map_err(CasePolarSolveError::Trim)
 }
+
+/// The strips whose polar lookups clamped in a solve, with what clamped:
+/// `(strip, Clamped)` in strip order, only strips where
+/// [`Clamped::any`] holds.
+pub type StripClamps = Vec<(usize, Clamped)>;
+
+/// [`solve_with_span_polars`] that also reports which strips' lookups
+/// went past a table's edge (cl, Reynolds or Mach number), at the cl each
+/// strip had in the solve, so a caller can warn. The solution equals
+/// [`solve_with_span_polars`]' bit for bit. Without polars the list is
+/// empty.
+///
+/// # Errors
+/// As [`solve_with_span_polars`].
+pub fn solve_with_span_polars_clamps(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    point: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+    polars: Option<&SpanPolars>,
+    reynolds: &[f64],
+) -> Result<(crate::exec::Solution, StripClamps), PolarSolveError> {
+    let Some(polars) = polars else {
+        let s = solve_with_span_polars(prepared, file, mesh, point, deldes, None, reynolds)?;
+        return Ok((s, Vec::new()));
+    };
+    if reynolds.len() != mesh.strips.len() {
+        return Err(PolarSolveError::StripCount {
+            strips: mesh.strips.len(),
+            reynolds: reynolds.len(),
+        });
+    }
+    let weights = strip_weights(file).map_err(PolarSolveError::Spacing)?;
+    let seen = std::cell::RefCell::new(vec![Clamped::default(); mesh.strips.len()]);
+    let mach = point.mach;
+    let drag = |j: usize, cl: f64| {
+        let p = strip_lookup(polars, &weights[j], cl, reynolds[j], mach)?;
+        seen.borrow_mut()[j] = p.clamped;
+        Some((p.cd, p.dcd_dcl))
+    };
+    let moment = polar_moment(polars, &weights, reynolds, mach);
+    let solution = prepared
+        .solve_with_polar_moments(file, mesh, point, deldes, &drag, &moment)
+        .map_err(PolarSolveError::Solve)?;
+    let clamps = seen
+        .into_inner()
+        .into_iter()
+        .enumerate()
+        .filter(|(_, c)| c.any())
+        .collect();
+    Ok((solution, clamps))
+}

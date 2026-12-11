@@ -1,4 +1,92 @@
 //! RAVL aerodynamics: vortex-lattice influence, solution and forces.
+//!
+//! The solver chain of AVL's `EXEC` lives in [`mod@exec`]: [`solve`] runs it
+//! from scratch at one [`OperatingPoint`], and [`Prepared`] keeps its
+//! state-independent part (influence matrices, their LU factors, the unit
+//! solutions) so that many states cost little each.
+//!
+//! # Solve one state
+//!
+//! Load a sample, build its setup at the file's Mach number and reference
+//! point, and solve at 4 degrees angle of attack:
+//!
+//! ```
+//! use ravl_aero::{OperatingPoint, Prepared, solve};
+//! use ravl_geom::{Vec3, mesh::Mesh};
+//!
+//! let dir = ravl_testdata::runs_dir();
+//! let path = dir.join("plane.avl");
+//! let case = ravl_io::case::load(&path).unwrap();
+//! let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+//! let mesh = Mesh::from_avl(&case.avl, &dir, latin1).unwrap();
+//! let h = &case.avl.header;
+//!
+//! let prep = Prepared::new(&case.avl, &mesh, h.mach, h.xyz_ref, h.xyz_ref).unwrap();
+//! let point = OperatingPoint {
+//!     alpha: 4f64.to_radians(),
+//!     beta: 0.0,
+//!     wrot: Vec3::new(0.0, 0.0, 0.0),
+//!     delcon: vec![0.0; mesh.n_controls],
+//!     mach: h.mach,
+//!     xyz_ref: h.xyz_ref,
+//!     cdref: h.cdp_used(),
+//! };
+//! let deldes = vec![0.0; mesh.n_designs];
+//! let sol = prep.solve(&case.avl, &mesh, &point, &deldes).unwrap();
+//! let (cl, cd) = (sol.totals.loads.cl, sol.totals.loads.cd);
+//! println!("CL = {cl:.5}  CD = {cd:.5}");
+//!
+//! // The prepared setup gives the fresh chain's numbers bit for bit.
+//! let fresh = solve(&case.avl, &mesh, &point, &deldes).unwrap();
+//! assert_eq!(cl.to_bits(), fresh.totals.loads.cl.to_bits());
+//! assert_eq!(cd.to_bits(), fresh.totals.loads.cd.to_bits());
+//! assert!(cl > 0.0 && cd > 0.0);
+//! ```
+//!
+//! # Sweep alpha
+//!
+//! [`Prepared::solve_batch`] solves many states in parallel with the fast
+//! velocity sum: equal to [`solve`] to round-off, not bit for bit.
+//!
+//! ```
+//! use ravl_aero::{OperatingPoint, Prepared, solve};
+//! use ravl_geom::{Vec3, mesh::Mesh};
+//!
+//! let dir = ravl_testdata::runs_dir();
+//! let path = dir.join("plane.avl");
+//! let case = ravl_io::case::load(&path).unwrap();
+//! let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+//! let mesh = Mesh::from_avl(&case.avl, &dir, latin1).unwrap();
+//! let h = &case.avl.header;
+//! let prep = Prepared::new(&case.avl, &mesh, h.mach, h.xyz_ref, h.xyz_ref).unwrap();
+//! let deldes = vec![0.0; mesh.n_designs];
+//!
+//! let points: Vec<OperatingPoint> = (-4..=10)
+//!     .map(|deg| OperatingPoint {
+//!         alpha: f64::from(deg).to_radians(),
+//!         beta: 0.0,
+//!         wrot: Vec3::new(0.0, 0.0, 0.0),
+//!         delcon: vec![0.0; mesh.n_controls],
+//!         mach: h.mach,
+//!         xyz_ref: h.xyz_ref,
+//!         cdref: h.cdp_used(),
+//!     })
+//!     .collect();
+//! let sweep = prep.solve_batch(&case.avl, &mesh, &points, &deldes);
+//!
+//! let mut last_cl = f64::NEG_INFINITY;
+//! for (point, sol) in points.iter().zip(&sweep) {
+//!     let sol = sol.as_ref().unwrap();
+//!     let (cl, cd) = (sol.totals.loads.cl, sol.totals.loads.cd);
+//!     println!("alpha {:5.1}  CL {cl:8.5}  CD {cd:8.5}", point.alpha.to_degrees());
+//!     let fresh = solve(&case.avl, &mesh, point, &deldes).unwrap();
+//!     assert!((cl - fresh.totals.loads.cl).abs() <= 1e-12 * fresh.totals.loads.cl.abs().max(1.0));
+//!     assert!((cd - fresh.totals.loads.cd).abs() <= 1e-12 * fresh.totals.loads.cd.abs().max(1.0));
+//!     // Below stall the lift grows with alpha.
+//!     assert!(cl > last_cl);
+//!     last_cl = cl;
+//! }
+//! ```
 
 pub mod aic;
 pub mod bdforc;

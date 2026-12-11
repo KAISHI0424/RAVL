@@ -546,6 +546,23 @@ pub fn trefftz_optimum_efficiency(traces: &[&[(f64, f64)]], panel: f64) -> f64 {
     lift * lift / (PI * 0.5 * b * b * drag)
 }
 
+/// Slender-body wing-body interference factor `K_W(B)`: lift of the wing
+/// panels in the presence of a circular body of radius `r` over the lift
+/// of the exposed panels joined together, `τ = r/s` (`s` the semispan
+/// including the body). With `K_B(W) = (1 + τ)² − K_W(B)` (the body's
+/// share), the wing-body lift is `(1 + τ)²` times the joined panels'.
+///
+/// Source: Pitts, Nielsen and Kaattari, "Lift and center of pressure of
+/// wing-body-tail combinations at subsonic, transonic, and supersonic
+/// speeds", NACA Report 1307, 1957.
+pub fn wing_body_kw(tau: f64) -> f64 {
+    let t = tau;
+    2.0 / PI
+        * ((1.0 + t.powi(4)) * (0.5 * (0.5 * (1.0 / t - t)).atan() + PI / 4.0)
+            - t * t * ((1.0 / t - t) + 2.0 * t.atan()))
+        / (1.0 - t).powi(2)
+}
+
 /// Effective aspect ratio factor `AR_e/AR = 1 + 1.9 h/b` of a wing of
 /// span `b` with end plates of height `h` on both tips (small plates,
 /// `h/b` up to about 0.3).
@@ -837,6 +854,20 @@ mod tests {
         let wl: &[(f64, f64)] = &[(-1.0, g), (-1.0, 0.0), (1.0, 0.0), (1.0, g)];
         let w = rich(&[wl], 0.02);
         assert!(w > 1.3 && w < b, "{w} {b}");
+    }
+
+    #[test]
+    fn wing_body_kw_limits() {
+        // No body: 1; K_W(B) grows with the body and stays below (1 + τ)².
+        assert!((wing_body_kw(1e-9) - 1.0).abs() < 1e-6);
+        let mut last = 1.0;
+        for t in [0.1, 0.2, 0.3, 0.5, 0.8] {
+            let k = wing_body_kw(t);
+            assert!(k > last && k < (1.0 + t) * (1.0 + t), "{t}: {k}");
+            last = k;
+        }
+        // The closed form at τ = 0.2 (pinned).
+        assert!((wing_body_kw(0.2) - 1.16).abs() < 0.01);
     }
 
     #[test]

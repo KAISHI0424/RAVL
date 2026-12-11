@@ -44,6 +44,10 @@ pub struct OperSolver {
     /// `DELDES`: the design-variable changes OPER's `DE` sets and `X`
     /// solves with (zeroed by `I`).
     pub deldes: Vec<f64>,
+    /// RAVL's own (T1065): MODE's `N` and `C` add the alpha-dot and
+    /// beta-dot terms to the system; OPER copies
+    /// [`OperOptions::rate_terms`] here.
+    pub rate_terms: bool,
 }
 
 impl OperSolver {
@@ -60,6 +64,7 @@ impl OperSolver {
             last_setup: None,
             rsys: [0.0; ravl_dyn::sysmat::NSYS],
             deldes,
+            rate_terms: false,
         }
     }
 }

@@ -433,6 +433,11 @@ fn run<'i>(
                 let mut text = String::new();
                 let r = options_menu(o, lines, &mut text);
                 out.extend(text_bytes(&text, cx.latin1));
+                // RAVL's own (T1065): MODE reads the rate-terms switch
+                // from the solver.
+                if let Some(s) = cx.solver.as_deref_mut() {
+                    s.rate_terms = o.rate_terms;
+                }
                 // Z, CC, CW and CS set LSOL false (RAVL: when they change a
                 // value).
                 if before != (o.izsym, o.zsym, o.cores)

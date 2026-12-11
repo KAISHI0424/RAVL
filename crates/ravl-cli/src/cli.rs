@@ -439,12 +439,17 @@ pub enum Command {
         /// builds them, instead of the full system of its N command
         #[arg(long)]
         approximate: bool,
+        /// Add RAVL's alpha-dot and beta-dot terms (from the lagged wake;
+        /// not in AVL) to each case's system, as the MODE menu's N and C
+        /// build it with the O menu's RT switch on
+        #[arg(long = "rate-terms")]
+        rate_terms: bool,
         /// Instead, write each mode's animation frames of the one run case
         /// asked for (time, position and angles, as CSV for a viewer) into
         /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
         /// from a fresh session as MODE's N does, and list the files with
         /// each mode's name (a RAVL addition)
-        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "approximate"])]
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "approximate", "rate_terms"])]
         animate: Option<PathBuf>,
         /// With --animate: the time between two frames, seconds (the MODE
         /// menu's T value DTMOVIE)

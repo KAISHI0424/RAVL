@@ -87,6 +87,24 @@ pub fn session_systems(l: &Loaded, wanted: &[usize]) -> Result<Vec<(usize, Outco
     session_systems_with(l, wanted, false)
 }
 
+/// `system` with the rate terms at `point` (T1107); `Err` with the
+/// reason.
+fn with_rate_terms(
+    file: &AvlFile,
+    mesh: &Mesh,
+    point: &ravl_aero::OperatingPoint,
+    deldes: &[f64],
+    inputs: &SysInputs,
+    system: &StateSpace,
+) -> Result<StateSpace, String> {
+    let why = |e: String| format!("no rate terms: {e}");
+    let prep = ravl_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
+        .map_err(|e| why(e.to_string()))?;
+    let terms = ravl_aero::lag::rate_terms(&prep, file, mesh, point, deldes)
+        .map_err(|e| why(e.to_string()))?;
+    ravl_dyn::lagterms::with_rate_terms(system, inputs, &terms).map_err(|e| why(e.to_string()))
+}
+
 /// [`session_systems`], or with `approximate` (task T1057) each case's
 /// system by Etkin's approximate expressions instead, as the MODE menu's
 /// `C` command builds it after `N` (`APPMAT` at the trimmed state, the
@@ -98,6 +116,23 @@ pub fn session_systems_with(
     l: &Loaded,
     wanted: &[usize],
     approximate: bool,
+) -> Result<Vec<(usize, Outcome)>, String> {
+    session_systems_opts(l, wanted, approximate, false)
+}
+
+/// [`session_systems_with`], and with `rate_terms` (task T1107) each
+/// case's system with the alpha-dot and beta-dot terms of its trimmed
+/// state (`ravl_aero::lag::rate_terms` on a setup at the state,
+/// `ravl_dyn::lagterms::with_rate_terms`), as the MODE menu's `N` and `C`
+/// build it with the `O` menu's `RT` switch on.
+///
+/// # Errors
+/// A run case's constraints can't be read.
+pub fn session_systems_opts(
+    l: &Loaded,
+    wanted: &[usize],
+    approximate: bool,
+    rate_terms: bool,
 ) -> Result<Vec<(usize, Outcome)>, String> {
     let (file, mesh, run, run_name) = (&l.file, &l.mesh, &l.run, &l.run_name);
     let RunFile::Read { tables, .. } = run else {
@@ -188,6 +223,21 @@ pub fn session_systems_with(
                 Ok(system)
             }
         });
+        let built = match built {
+            Ok(system) if rate_terms => {
+                match with_rate_terms(file, mesh, &trimmed.point, &deldes, &inputs, &system) {
+                    Ok(s) => Ok(s),
+                    Err(e) => {
+                        out.push((
+                            k,
+                            Outcome::Skipped(vec![format!("run case {k} of {run_name}: {e}")]),
+                        ));
+                        continue;
+                    }
+                }
+            }
+            b => b,
+        };
         match built {
             Ok(system) => {
                 let deg = 180.0 / std::f64::consts::PI;

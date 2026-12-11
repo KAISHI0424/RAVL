@@ -145,6 +145,7 @@ fn the_command_line_is_the_programs() {
                     "eig".into(),
                     "table".into(),
                     "approximate".into(),
+                    "rate-terms".into(),
                     "animate".into(),
                     "dt-frame".into(),
                     "movie-time".into(),

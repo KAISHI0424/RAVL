@@ -17,7 +17,7 @@ use std::process::ExitCode;
 
 use ravl_aero::references;
 use ravl_cli::cli::CaseArg;
-use ravl_cli::dynamics::{Loaded, Outcome, session_systems_with};
+use ravl_cli::dynamics::{Loaded, Outcome, session_systems_opts};
 use ravl_dyn::eigen::{Mode, eigenmodes};
 use ravl_dyn::listing::mode_summary;
 use ravl_dyn::names::mode_infos;
@@ -130,13 +130,17 @@ pub(crate) fn wanted_cases(case: CaseArg, n: usize, run_name: &str) -> Result<Ve
 /// With `approximate` (task T1057) every output takes each case's system
 /// by Etkin's approximate expressions instead (the MODE menu's `C`
 /// command after `N`: `APPMAT` at the trimmed state).
+///
+/// With `rate_terms` (task T1107) each system has the alpha-dot and
+/// beta-dot terms (the `O` menu's `RT` switch); the JSON says so with
+/// `"rate_terms": true`.
 pub fn run(
     path: &Path,
     case: CaseArg,
     (json, table): (bool, bool),
     eig: Option<&Path>,
     quiet: bool,
-    approximate: bool,
+    (approximate, rate_terms): (bool, bool),
 ) -> ExitCode {
     let name = path.display().to_string();
     let fail = |msg: String| {
@@ -156,7 +160,7 @@ pub fn run(
         Ok(w) => w,
         Err(msg) => return fail(msg),
     };
-    let outcomes = match session_systems_with(&loaded, &wanted, approximate) {
+    let outcomes = match session_systems_opts(&loaded, &wanted, approximate, rate_terms) {
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };
@@ -239,13 +243,16 @@ pub fn run(
             .iter()
             .map(|(k, lines)| serde_json::json!({"case": k, "message": lines[0]}))
             .collect();
-        let v = serde_json::json!({
+        let mut v = serde_json::json!({
             "file": name,
             "run": run_name,
             "cases": cases,
             "skipped": skipped,
             "system": if approximate { "approximate" } else { "full" },
         });
+        if rate_terms {
+            v["rate_terms"] = serde_json::Value::Bool(true);
+        }
         format!("{v}\n")
     } else if table {
         for (_, lines) in &skipped {

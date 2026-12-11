@@ -350,6 +350,7 @@ fn run(cli: Cli) -> ExitCode {
             quiet,
             table,
             approximate,
+            rate_terms,
             animate,
             dt_frame,
             movie_time,
@@ -361,7 +362,7 @@ fn run(cli: Cli) -> ExitCode {
                 (json, table),
                 eig.as_deref(),
                 quiet,
-                approximate,
+                (approximate, rate_terms),
             ),
         },
         Command::Trim {

@@ -373,6 +373,7 @@ shortened (`...`):
 | `file` | string | The `.avl` file's name as given |
 | `run` | string | The `.run` file read (`ravl modes` needs one) |
 | `system` | string | T946: `full` (SYSMAT's system, the MODE menu's `N`) or `approximate` (APPMAT's, `C`, with `--approximate`) |
+| `rate_terms` | `true` | Only with `--rate-terms` (T1107): each system holds RAVL's alpha-dot and beta-dot terms |
 | `cases` | array | The cases with eigenvalues, in order, below |
 | `skipped` | array | One `{"case", "message"}` per case asked for that got none: its trim failed, it is ill-posed, or its mass or inertia is zero (the text output's first stderr line for it, without `ravl modes: `); exit code 1 when not empty |
 

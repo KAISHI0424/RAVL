@@ -33,6 +33,8 @@
 //! - `ravl solve --json --polars` of testcdcl-section with
 //!   `tests/data/polars` against `solve.schema.json`, its `polars` key a
 //!   non-empty string (T1101);
+//! - `ravl modes --json --rate-terms` of plane against
+//!   `modes.schema.json`, its `rate_terms` only `true` (T1107);
 //! - the geometry JSON (`ravl_geom::json`) of every sample that meshes
 //!   against `geometry.schema.json`;
 //! - outputs with a required key removed, an unknown key added, or a value
@@ -1002,5 +1004,22 @@ fn solve_polars_output() {
         let mut m = v.clone();
         m["polars"] = wrong.clone();
         assert!(check_against(&m, &s).is_some(), "polars {wrong}");
+    }
+}
+
+/// T1107: `ravl modes --json --rate-terms` says so.
+#[test]
+fn modes_rate_terms_output() {
+    let s = schema("modes.schema.json");
+    let v = ravl(
+        &runs_dir(),
+        &["modes", "--json", "--rate-terms", "plane.avl"],
+    );
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["rate_terms"], json!(true));
+    for wrong in [json!(false), json!("true"), json!(1)] {
+        let mut m = v.clone();
+        m["rate_terms"] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "rate_terms {wrong}");
     }
 }

@@ -190,6 +190,7 @@ pub mod influence;
 pub mod lattice;
 pub mod linsolve;
 pub mod listings;
+pub mod loads;
 pub mod mach;
 pub mod modeinputs;
 pub mod mrf;

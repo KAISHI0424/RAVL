@@ -18,18 +18,23 @@
 
 mod common;
 
-use common::{assert_glibc_count, assert_lines_covered};
+use common::{Source, assert_glibc_count, assert_lines_covered};
 
 use common::{compare_mrf, load_case, printed_point, solved, unsigned_zeros};
 use ravl_aero::{
-    AxisOptions, StripForceRow, SurfaceForceRow, SurfaceStrips, references, strip_force_blocks,
-    strip_forces_mrf, strip_forces_text,
+    AxisOptions, Listing, SolvedState, StripForceRow, SurfaceForceRow, SurfaceStrips, references,
+    strip_force_blocks, strip_forces_mrf, strip_forces_text,
 };
-use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case};
+use ravl_testdata::{CommandFormat, SIDESLIP_CASES, SOLVER_CASES};
 
 /// Lines of the six listings, and how many of them RAVL's own text
 /// equals byte for byte.
 const COVERED: (usize, usize) = (1035, 972);
+/// The same at the sideslipped state (vanilla and bd).
+const COVERED_S: (usize, usize) = (306, 306);
+/// The sideslipped state's noisy and last-digit C.P. lines (text, MRF,
+/// last digit).
+const CP_S: (usize, usize, usize) = (0, 0, 9);
 
 /// RAVL's MRF numbers against AVL's (T388): a part of the largest number
 /// on the line.
@@ -66,10 +71,9 @@ struct MrfSurface {
     strips: Vec<Vec<f64>>,
 }
 
-fn mrf_surfaces(name: &str) -> (Vec<MrfSurface>, [f64; 3]) {
-    let raw = command_output(name, CommandFormat::Mrf, "fs")
-        .unwrap()
-        .replace("\r\n", "\n");
+fn mrf_surfaces(src: Source) -> (Vec<MrfSurface>, [f64; 3]) {
+    let name = &src.label();
+    let raw = src.output(CommandFormat::Mrf, "fs");
     let lines: Vec<&str> = raw.lines().collect();
     assert_eq!(&lines[..2], ["STRP", "VERSION 1.0"], "{name}");
     assert!(lines[4].ends_with("| Xref, Yref, Zref"), "{name}");
@@ -101,20 +105,19 @@ fn mrf_surfaces(name: &str) -> (Vec<MrfSurface>, [f64; 3]) {
 
 /// (lines, lines equal byte for byte) for one sample.
 fn check(
-    name: &str,
+    src: Source,
     noisy_cp: &mut usize,
     noisy_mrf_cp: &mut usize,
     last_digit: &mut usize,
 ) -> (usize, usize) {
-    let (case, mesh) = load_case(name);
-    let text = command_output(name, CommandFormat::Text, "fs")
-        .unwrap()
-        .replace("\r\n", "\n");
+    let name = &src.label();
+    let (case, mesh) = load_case(src.name);
+    let text = src.output(CommandFormat::Text, "fs");
     let refs = references(&case.avl.header);
     let axes = AxisOptions::default();
 
     // AVL's numbers through the writer: AVL's text, byte for byte.
-    let (avl, xyz_ref) = mrf_surfaces(name);
+    let (avl, xyz_ref) = mrf_surfaces(src);
     assert_eq!(avl.len(), mesh.surfaces.len(), "{name}");
     let mut worst_xcp = 0.0f64;
     let mut outside = 0;
@@ -184,9 +187,7 @@ fn check(
     }
     let written = strip_forces_text(refs, xyz_ref, axes, &blocks);
     // T388: and through the MRF writer, AVL's MRF file byte for byte.
-    let mrf_raw = command_output(name, CommandFormat::Mrf, "fs")
-        .unwrap()
-        .replace("\r\n", "\n");
+    let mrf_raw = src.output(CommandFormat::Mrf, "fs");
     // The C.P. column is recomputed (0.25 - cm_c4/cl) from the 16-digit
     // cl and cm_c4, so it
     // may differ from AVL's in the last printed digit; every other byte
@@ -217,7 +218,7 @@ fn check(
     assert_eq!(written, text, "{name}: AVL's numbers through the writer");
 
     // RAVL's own listing at the state AVL printed.
-    let st = &reference_case(name).unwrap().stability[0];
+    let st = &src.st();
     let p = printed_point(&case, st, 0, name);
     let sol = solved(&case, &mesh, &p, 0, true).unwrap();
     assert_eq!(p.xyz_ref, xyz_ref, "{name}");
@@ -250,8 +251,23 @@ fn check(
         }
         patched.push('\n');
     }
-    compare_mrf(&format!("{name} mrf/fs-1"), &patched, &mrf_raw, MRF_TOL);
+    compare_mrf(&format!("{name} mrf/fs"), &patched, &mrf_raw, MRF_TOL);
 
+    // T723: the listing builder gives the same text.
+    let state = SolvedState {
+        case: &case,
+        mesh: &mesh,
+        point: &p,
+        solution: &sol,
+        run_case: 0,
+        axes: AxisOptions::default(),
+    };
+    assert_eq!(state.text(Listing::Fs), mine, "{name}: the listing builder");
+    assert_eq!(
+        state.mrf(Listing::Fs).unwrap(),
+        own_mrf,
+        "{name}: the listing builder's MRF file"
+    );
     let want: Vec<&str> = text.lines().collect();
     let got: Vec<&str> = mine.lines().collect();
     assert_eq!(got.len(), want.len(), "{name}");
@@ -293,7 +309,12 @@ fn the_strip_force_listing_is_avls() {
     let mut last_digit = 0;
     let mut noisy_mrf_cp = 0;
     for name in SOLVER_CASES {
-        let (lines, exact) = check(name, &mut noisy_cp, &mut noisy_mrf_cp, &mut last_digit);
+        let (lines, exact) = check(
+            Source::first(name),
+            &mut noisy_cp,
+            &mut noisy_mrf_cp,
+            &mut last_digit,
+        );
         eprintln!("{name}: {exact} of {lines} lines byte for byte");
         total = (total.0 + lines, total.1 + exact);
     }
@@ -302,4 +323,23 @@ fn the_strip_force_listing_is_avls() {
     assert_glibc_count("noisy MRF C.P. lines", noisy_mrf_cp, NOISY_MRF_CP);
     eprintln!("{last_digit} MRF strip lines differ in the C.P.'s last digit");
     assert_eq!(last_digit, LAST_DIGIT_CP);
+}
+
+/// T725/T726: the same checks at the sideslipped state of T390 (vanilla
+/// and bd at beta 4 deg with roll and yaw rates and the rudder at 5 deg).
+#[test]
+fn the_sideslipped_strip_force_listing_is_avls() {
+    let mut total = (0, 0);
+    let (mut noisy_cp, mut noisy_mrf_cp, mut last_digit) = (0, 0, 0);
+    for name in SIDESLIP_CASES {
+        let src = Source::sideslipped(name);
+        let (lines, exact) = check(src, &mut noisy_cp, &mut noisy_mrf_cp, &mut last_digit);
+        eprintln!("{name} -s: {exact} of {lines} lines byte for byte");
+        total = (total.0 + lines, total.1 + exact);
+    }
+    assert_lines_covered("byte-for-byte lines", total, COVERED_S);
+    eprintln!("C.P. lines: {noisy_cp} noisy, {noisy_mrf_cp} noisy in MRF, {last_digit} last digit");
+    assert_glibc_count("noisy C.P. lines", noisy_cp, CP_S.0);
+    assert_glibc_count("noisy MRF C.P. lines", noisy_mrf_cp, CP_S.1);
+    assert_eq!(last_digit, CP_S.2);
 }

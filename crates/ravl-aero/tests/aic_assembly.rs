@@ -21,7 +21,7 @@ fn load(case: &str) -> (ravl_io::avl::AvlFile, Mesh) {
 }
 
 fn same(case: &str, what: &str, got: f64, want: f64, scale: f64) {
-    let ok = if cfg!(target_os = "linux") {
+    let ok = if ravl_testdata::GLIBC_MATH {
         got.to_bits() == want.to_bits()
     } else {
         (got - want).abs() <= 1e-12 * scale

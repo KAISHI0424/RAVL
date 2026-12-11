@@ -286,3 +286,109 @@ pub fn assert_glibc_count(what: &str, got: usize, want: usize) {
         eprintln!("{what}: {got} (glibc: {want})");
     }
 }
+
+/// Where a listing test reads AVL's outputs: run case 1 of a sample
+/// (`<cmd>-1.txt`), or the sideslipped state of T390 (`<cmd>-s.txt`).
+#[derive(Clone, Copy, Debug)]
+pub struct Source<'a> {
+    pub name: &'a str,
+    pub sideslip: bool,
+}
+
+impl<'a> Source<'a> {
+    pub fn first(name: &'a str) -> Self {
+        Source {
+            name,
+            sideslip: false,
+        }
+    }
+
+    pub fn sideslipped(name: &'a str) -> Self {
+        Source {
+            name,
+            sideslip: true,
+        }
+    }
+
+    /// AVL's output of `command`, line ends as written on Linux.
+    pub fn output(&self, format: ravl_testdata::CommandFormat, command: &str) -> String {
+        let out = if self.sideslip {
+            ravl_testdata::sideslip_output(self.name, format, command)
+        } else {
+            ravl_testdata::command_output(self.name, format, command)
+        };
+        out.unwrap_or_else(|e| panic!("{self:?} {command}: {e:?}"))
+            .replace("\r\n", "\n")
+    }
+
+    /// The ST output whose header gives the state.
+    pub fn st(&self) -> MrfFile {
+        if self.sideslip {
+            ravl_testdata::parse_mrf(&self.output(ravl_testdata::CommandFormat::Mrf, "st")).unwrap()
+        } else {
+            ravl_testdata::reference_case(self.name).unwrap().stability[0].clone()
+        }
+    }
+
+    /// The file-name tag: `1` or `s`.
+    pub fn tag(&self) -> &'static str {
+        if self.sideslip { "s" } else { "1" }
+    }
+
+    /// `name` for run case 1, `name -s` for the sideslipped state.
+    pub fn label(&self) -> String {
+        if self.sideslip {
+            format!("{} -s", self.name)
+        } else {
+            self.name.to_string()
+        }
+    }
+}
+
+/// Whether `message` is one `EXEC` can print (or RAVL's singular system).
+pub fn known_trim_message(message: &str, n_variables: usize) -> bool {
+    const LIMITS: [&str; 5] = [
+        " Cannot trim.  Alpha too large.  a =",
+        " Cannot trim.  Beta too large.  b =",
+        " Cannot trim.  Roll rate too large.  pb/2V =",
+        " Cannot trim.  Pitch rate too large.  qc/2V =",
+        " Cannot trim.  Yaw rate too large.  rb/2V =",
+    ];
+    if let Some(head) = LIMITS.iter().find(|h| message.starts_with(*h)) {
+        // AVL's list-directed value follows.
+        return message[head.len()..].trim().parse::<f64>().is_ok();
+    }
+    if message == " Trim convergence failed" {
+        return true;
+    }
+    message
+        .strip_prefix(" matrix is singular: zero pivot in column ")
+        .and_then(|c| c.parse::<usize>().ok())
+        .is_some_and(|c| (1..=n_variables).contains(&c))
+}
+
+/// The lines of a listing from its "Vortex Lattice Output" line on, up to
+/// the next OPER menu (or the end), trailing blank lines dropped.
+pub fn st_block<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut out: Vec<String> = lines
+        .skip_while(|l| *l != " Vortex Lattice Output -- Total Forces")
+        .take_while(|l| !l.starts_with(" Operation of run case"))
+        .map(str::to_string)
+        .collect();
+    while out.last().is_some_and(|l| l.trim().is_empty()) {
+        out.pop();
+    }
+    out
+}
+
+/// Each listing an AVL session log printed to the screen (after its
+/// file-name prompt), as [`st_block`] cuts it.
+pub fn logged_st(log: &str) -> Vec<Vec<String>> {
+    let lines: Vec<&str> = log.lines().collect();
+    lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.starts_with("Enter filename, or <return> for screen output"))
+        .map(|(i, _)| st_block(lines[i + 1..].iter().copied()))
+        .collect()
+}

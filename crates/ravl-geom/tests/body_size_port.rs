@@ -60,7 +60,7 @@ fn matches_avl_on_every_shape_and_layout() {
         .collect();
     let rows = ravl_testdata::parse_probe(&kept).unwrap();
     assert_eq!(rows.len(), FILES.len() * CASES.len());
-    let linux = cfg!(target_os = "linux");
+    let linux = ravl_testdata::GLIBC_MATH;
     let mut nan = 0;
     for (i, r) in rows.iter().enumerate() {
         let (k, c) = (r[0] as usize - 1, r[1] as usize - 1);

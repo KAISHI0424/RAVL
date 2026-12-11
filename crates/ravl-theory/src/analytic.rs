@@ -774,6 +774,37 @@ pub fn thin_airfoil(dzdx: impl Fn(f64) -> f64, n: u32) -> (f64, f64) {
     (al0, PI / 4.0 * (a2 - a1))
 }
 
+/// Thin-airfoil hinge moments of a plain flap hinged at chord fraction
+/// `x_hinge`, per radian of angle of attack and of flap deflection
+/// (trailing edge down positive): `(h_α, h_δ)`, the moment of the load on
+/// the flap about the hinge over `q c²`, positive for an upward load
+/// (it pushes the trailing edge up). Glauert's load
+/// `ΔCp = 4 A0 cot(θ/2) + (4δ/π) ln|sin((θ + θ_h)/2) / sin((θ − θ_h)/2)|`,
+/// `A0 = α + δ (π − θ_h)/π`, `x = (1 − cos θ)/2`, is integrated by the
+/// midpoint rule with `n` panels in `θ` from the hinge to the trailing
+/// edge (the logarithm is integrable).
+///
+/// Source: H. Glauert, "Theoretical relationships for an aerofoil with
+/// hinged flap", ARC R&M 1095, 1927; Abbott and von Doenhoff, *Theory of
+/// Wing Sections*, sec. 8.5 (the flapped thin airfoil).
+pub fn thin_airfoil_hinge_moments(x_hinge: f64, n: u32) -> (f64, f64) {
+    let th_h = (1.0 - 2.0 * x_hinge).acos();
+    let h = (PI - th_h) / f64::from(n);
+    let (mut h_alpha, mut h_delta) = (0.0, 0.0);
+    for k in 0..n {
+        let th = th_h + (f64::from(k) + 0.5) * h;
+        // (x − x_h) dx with x = (1 − cos θ)/2.
+        let w = (th_h.cos() - th.cos()) / 2.0 * th.sin() / 2.0 * h;
+        let cot = (1.0 + th.cos()) / th.sin();
+        let log = (((th + th_h) / 2.0).sin() / ((th - th_h) / 2.0).sin())
+            .abs()
+            .ln();
+        h_alpha += 4.0 * cot * w;
+        h_delta += (4.0 * (PI - th_h) / PI * cot + 4.0 / PI * log) * w;
+    }
+    (h_alpha, h_delta)
+}
+
 /// Thin-airfoil plain-flap effectiveness `dα_L0/dδ` of a flap hinged at
 /// chord fraction `x_hinge`: `−(π − θ_f + sin θ_f)/π`, `cos θ_f = 1 − 2 x_hinge`.
 ///
@@ -1372,6 +1403,20 @@ mod tests {
             let want = -3.0 * (ar + 2.0) / (8.0 * PI * ar * (ar + 4.0));
             let got = lifting_line_yaw_damping(ellipse, ar, 40);
             assert!((got / want - 1.0).abs() < 1e-3, "AR {ar}: {got} {want}");
+        }
+    }
+
+    #[test]
+    fn hinge_moment_per_alpha_has_its_closed_form() {
+        for xh in [0.6, 0.7, 0.8, 0.85] {
+            let th = (1.0f64 - 2.0 * xh).acos();
+            let c = th.cos();
+            let f = |t: f64| t * c + t.sin() * c - t.sin() - t / 2.0 - (2.0 * t).sin() / 4.0;
+            let want = f(PI) - f(th);
+            let (ha, hd) = thin_airfoil_hinge_moments(xh, 200_000);
+            assert!((ha / want - 1.0).abs() < 1e-9, "{xh}: {ha} {want}");
+            // The flap's own load is larger per radian than the plate's.
+            assert!(hd > ha && ha > 0.0, "{xh}: {ha} {hd}");
         }
     }
 }

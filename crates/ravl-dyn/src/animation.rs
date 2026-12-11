@@ -341,3 +341,28 @@ pub fn session_frames(
         .map(|m| mode_frames(m, parval, bref, unitl, 1.0, &times))
         .collect())
 }
+
+/// MODE's `G` movie toggle (`LSVMOV`) for the GUI: when the session has
+/// it on, writes each mode's frames (from [`session_frames`]) with
+/// [`frames_csv`] to `<name>_mode<k>.csv` in `dir` (`k` from 1) and
+/// returns the paths; with it off writes nothing.
+///
+/// # Errors
+/// The first file that cannot be written, as `"<os message>: <path>"`.
+pub fn save_session_frames(
+    session: &crate::modemenu::ModeSession,
+    dir: &std::path::Path,
+    name: &str,
+    frames: &[Vec<ModeFrame>],
+) -> Result<Vec<std::path::PathBuf>, String> {
+    if !session.lsvmov {
+        return Ok(Vec::new());
+    }
+    let mut paths = Vec::with_capacity(frames.len());
+    for (k, f) in frames.iter().enumerate() {
+        let path = dir.join(format!("{name}_mode{}.csv", k + 1));
+        std::fs::write(&path, frames_csv(f)).map_err(|e| format!("{e}: {}", path.display()))?;
+        paths.push(path);
+    }
+    Ok(paths)
+}

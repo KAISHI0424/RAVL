@@ -259,17 +259,19 @@ pub struct SecondState {
     pub bodies: Vec<ForceRow>,
     /// Each surface's forces (as `FSURF`, T827).
     pub surfaces: Vec<ForceRow>,
+    /// Each strip's spanloading and strip-local loads (as `FSPAN`, T828).
+    pub span: Vec<SpanRow>,
 }
 
 /// The rows after `S2STATE`, in order.
-const S2_KEYS: [&str; 10] = [
+const S2_KEYS: [&str; 11] = [
     "S2STRIP", "S2TOT", "S2TOTU", "S2DCP", "S2HINGE", "S2TPFF", "S2TOTD", "S2TOTG", "S2FBODY",
-    "S2SURF",
+    "S2SURF", "S2SPAN",
 ];
 
 impl SecondState {
     /// The rows read of each [`S2_KEYS`] kind.
-    fn counts(&self) -> [usize; 10] {
+    fn counts(&self) -> [usize; 11] {
         [
             self.strips.len(),
             usize::from(self.total.is_some()),
@@ -281,12 +283,13 @@ impl SecondState {
             self.total_g.len(),
             self.bodies.len(),
             self.surfaces.len(),
+            self.span.len(),
         ]
     }
 }
 
 /// The rows a complete second state has of each [`S2_KEYS`] kind.
-fn second_full(d: &SolverDump, sampled: usize) -> [usize; 10] {
+fn second_full(d: &SolverDump, sampled: usize) -> [usize; 11] {
     [
         d.strip_forces.len(),
         1,
@@ -298,6 +301,7 @@ fn second_full(d: &SolverDump, sampled: usize) -> [usize; 10] {
         d.ndesign,
         d.nbody,
         d.surface_forces.len(),
+        d.strip_forces.len(),
     ]
 }
 
@@ -510,23 +514,23 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 64] = [
+const KEYS: [&str; 65] = [
     "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
     "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG", "GDSTATE", "GDD", "GDG",
     "FSTRIP", "FSPAN", "FSURF", "FSURFL", "DCP", "DCPD", "DCPG", "FSTRU", "FSTRD", "FSTRG",
     "FSURU", "FSURD", "FSURG", "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT",
     "TPV", "TPVU", "TPFF", "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG", "DCPN",
     "S2STATE", "S2STRIP", "S2TOT", "S2TOTU", "S2DCP", "S2HINGE", "S2TPFF", "S2TOTD", "S2TOTG",
-    "S2FBODY", "S2SURF",
+    "S2FBODY", "S2SURF", "S2SPAN",
 ];
 
 /// The body and total rows after the sensitivity rows (T324), then the
 /// Trefftz-plane rows (T327), then the hinge moments (T099), the
 /// near-field loading (T356) and the second state (T353).
-const TAIL_KEYS: [&str; 29] = [
+const TAIL_KEYS: [&str; 30] = [
     "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT", "TPV", "TPVU", "TPFF",
     "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG", "DCPN", "S2STATE", "S2STRIP", "S2TOT",
-    "S2TOTU", "S2DCP", "S2HINGE", "S2TPFF", "S2TOTD", "S2TOTG", "S2FBODY", "S2SURF",
+    "S2TOTU", "S2DCP", "S2HINGE", "S2TPFF", "S2TOTD", "S2TOTG", "S2FBODY", "S2SURF", "S2SPAN",
 ];
 
 /// The sensitivity rows after the DCP rows (T323).
@@ -1317,10 +1321,11 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     total_g: Vec::new(),
                     bodies: Vec::new(),
                     surfaces: Vec::new(),
+                    span: Vec::new(),
                 });
             }
             "S2STRIP" | "S2TOT" | "S2TOTU" | "S2DCP" | "S2HINGE" | "S2TPFF" | "S2TOTD"
-            | "S2TOTG" | "S2FBODY" | "S2SURF" => {
+            | "S2TOTG" | "S2FBODY" | "S2SURF" | "S2SPAN" => {
                 let full = second_full(&d, want_rows.len());
                 let Some(s) = d.second.as_mut() else {
                     return Err(f.err("before the S2STATE row"));
@@ -1353,6 +1358,20 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                         f.index(want)?;
                         let v = f.real()?;
                         s.dcp.push((want, v, six(&mut f)?));
+                    }
+                    "S2SPAN" => {
+                        f.index(done[k] + 1)?;
+                        s.span.push(SpanRow {
+                            cnc: f.real()?,
+                            cl: f.real()?,
+                            cd: f.real()?,
+                            cm_c4: f.real()?,
+                            ca: f.real()?,
+                            cn: f.real()?,
+                            cl_perp: f.real()?,
+                            cl_local: f.real()?,
+                            cm_le: f.real()?,
+                        });
                     }
                     "S2HINGE" => {
                         f.index(done[4] + 1)?;
@@ -2781,7 +2800,7 @@ mod tests {
         let n = lines.len();
         let at = |key: &str| lines.iter().position(|l| l.starts_with(key)).unwrap();
         let (state, tot, hinge) = (at("S2STATE "), at("S2TOT "), at("S2HINGE "));
-        let (tpff, surf) = (at("S2TPFF "), at("S2SURF "));
+        let (tpff, surf, span) = (at("S2TPFF "), at("S2SURF "), at("S2SPAN "));
         let nf = d.surface_forces.len();
         assert_eq!(s.surfaces.len(), nf);
         assert!(lines[state..].iter().all(|l| l.starts_with("S2")));
@@ -2791,14 +2810,18 @@ mod tests {
                 joined(&lines[..n - 1]),
                 format!(
                     "S2STRIP, S2TOT, S2TOTU, S2DCP, S2HINGE, S2TPFF, S2TOTD, S2TOTG, S2FBODY, \
-                     S2SURF rows: [{ns}, 1, 6, {rows}, 3, 1, 3, 0, 0, {}], \
-                     expected [{ns}, 1, 6, {rows}, 3, 1, 3, 0, 0, {nf}]",
-                    nf - 1
+                     S2SURF, S2SPAN rows: [{ns}, 1, 6, {rows}, 3, 1, 3, 0, 0, {nf}, {}], \
+                     expected [{ns}, 1, 6, {rows}, 3, 1, 3, 0, 0, {nf}, {ns}]",
+                    ns - 1
                 ),
             ),
             (
                 plane.clone() + lines[n - 1] + "\n",
-                format!("line {}: S2SURF row: more than {nf} rows", n + 1),
+                format!("line {}: S2SPAN row: more than {ns} rows", n + 1),
+            ),
+            (
+                joined(&[&lines[..span], &[lines[span - 1]], &lines[span..]].concat()),
+                format!("line {}: S2SURF row: more than {nf} rows", span + 1),
             ),
             (
                 joined(&[&lines[..surf], &[lines[surf - 1]], &lines[surf..]].concat()),

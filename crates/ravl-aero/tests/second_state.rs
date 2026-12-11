@@ -37,14 +37,20 @@
 //!   `CLSURF`, `CDSURF`, `CYSURF`, images included) to 1e-12 of the
 //!   sample's largest value of each.
 //!
+//! - T828: each strip's spanloading `CNC` and strip-local loads
+//!   (`S2SPAN`: `CL_LSTRP`, `CD_LSTRP`, `CMC4_LSTRP`, `CA_LSTRP`,
+//!   `CN_LSTRP`, `CLT_LSTRP`, `CLA_LSTRP`, `CMLE_LSTRP`) to 1e-12 of the
+//!   sample's largest value of each.
+//!
 //! The first state is checked by `aero_totals_port`, `sfforc_*_port` and
 //! the FT checks; this one moves alpha and beta to the other sign and
 //! turns every rate, so sign slips and swapped axes show.
 
 use ravl_aero::{
-    Flow, OperatingPoint, Solution, UNITS, body_velocities, control_unit_solutions, core_size,
-    design_unit_solutions, gamsum, image_planes, normalwash_aic, prandtl_glauert, solve,
-    source_core, stability_force, unit_solutions, velocity_matrices, velsum, vortex_forces,
+    Flow, OperatingPoint, Solution, UNITS, VortexForce, body_velocities, control_unit_solutions,
+    core_size, design_unit_solutions, gamsum, image_planes, normalwash_aic, prandtl_glauert, solve,
+    source_core, stability_force, strip_forces, strips_derivs, strips_local, strips_viscous,
+    unit_solutions, velocity_matrices, velsum, vortex_forces,
 };
 use ravl_geom::Vec3;
 use ravl_geom::input::load_avl_bytes;
@@ -259,30 +265,47 @@ fn ravls_solve_matches_aero_at_the_second_state() {
     assert_eq!(counts.len(), 45);
 }
 
-/// RAVL's `DCP_U(i, n)` at the second state on the sampled rows, from the
-/// chain SFFORC runs on (`Solution` keeps `DCP` only).
-fn dcp_u_second(file: &AvlFile, m: &Mesh, d: &SolverDump) -> Vec<[f64; UNITS]> {
+/// RAVL's chain at the second state up to SFFORC's vortex forces (what
+/// `Solution` does not keep: `DCP_U`, the strip-local loads): the mesh,
+/// the forces, the flow and the reference point.
+type Chain = (Mesh, Vec<VortexForce>, Flow, [f64; 3]);
+
+fn chain_second(file: &AvlFile, m: Mesh, d: &SolverDump) -> Chain {
     let s = d.second.as_ref().unwrap();
     let flow = Flow {
-        vinf: Vec3::new(s.state.vinf[0], s.state.vinf[1], s.state.vinf[2]),
-        wrot: Vec3::new(s.state.wrot[0], s.state.wrot[1], s.state.wrot[2]),
+        vinf: v3(s.state.vinf),
+        wrot: v3(s.state.wrot),
     };
     let beta = prandtl_glauert(file.header.mach).unwrap();
     let planes = image_planes(&file.header);
     let core = core_size(&file.header);
-    let aic = normalwash_aic(m, beta, &planes, &core);
+    let aic = normalwash_aic(&m, beta, &planes, &core);
     let r = file.header.xyz_ref;
-    let bv = body_velocities(m, beta, &planes, source_core(&file.header), v3(r));
+    let bv = body_velocities(&m, beta, &planes, source_core(&file.header), v3(r));
     let bodies = (d.nbody > 0).then_some(&bv);
     let wc = bodies.map(|b| b.at_control.as_slice());
-    let g0 = unit_solutions(m, &aic, r, wc).unwrap();
-    let gd = control_unit_solutions(m, &aic, r, wc).unwrap();
-    let gg = design_unit_solutions(m, &aic, r, wc).unwrap();
+    let g0 = unit_solutions(&m, &aic, r, wc).unwrap();
+    let gd = control_unit_solutions(&m, &aic, r, wc).unwrap();
+    let gg = design_unit_solutions(&m, &aic, r, wc).unwrap();
     let circ = gamsum(&g0, &gd, &gg, &d.delcon, &d.deldes, &flow);
-    let mats = velocity_matrices(m, beta, &planes, &core);
+    let mats = velocity_matrices(&m, beta, &planes, &core);
     let vel = velsum(&mats, &circ, bodies, &flow);
-    let f = vortex_forces(m, &circ, &vel, &flow, r);
-    s.dcp.iter().map(|x| f[x.0 - 1].dcp_u).collect()
+    let f = vortex_forces(&m, &circ, &vel, &flow, r);
+    (m, f, flow, r)
+}
+
+/// [`chain_second`] of every sample, in [`solved`]'s order, computed once.
+fn chains() -> &'static [Chain] {
+    static CACHE: std::sync::OnceLock<Vec<Chain>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| {
+        solved()
+            .iter()
+            .map(|(case, d, _)| {
+                let (file, m) = load(case);
+                chain_second(&file, m, d)
+            })
+            .collect()
+    })
 }
 
 fn v3(a: [f64; 3]) -> Vec3 {
@@ -293,16 +316,14 @@ fn v3(a: [f64; 3]) -> Vec3 {
 fn dcp_unit_sensitivities_at_the_second_state_are_avls() {
     let mut n = 0;
     let mut zero_units = Vec::new();
-    for case in all_cases() {
-        let d = reference_solver(case).unwrap();
-        let (file, m) = load(case);
-        let ours = dcp_u_second(&file, &m, &d);
+    for ((case, d, _), (_, f, _, _)) in solved().iter().zip(chains()) {
         let avl = &d.second.as_ref().unwrap().dcp;
+        let ours: Vec<[f64; UNITS]> = avl.iter().map(|x| f[x.0 - 1].dcp_u).collect();
         assert_eq!(ours.len(), avl.len(), "{case}");
         for u in 0..UNITS {
             let peak = avl.iter().fold(0.0f64, |a, x| a.max(x.2[u].abs()));
             if peak == 0.0 {
-                zero_units.push((case, u));
+                zero_units.push((*case, u));
             }
             for (got, want) in ours.iter().zip(avl) {
                 assert!(
@@ -456,3 +477,64 @@ fn surface_forces_at_the_second_state_are_avls() {
     // 168 surfaces (images included), 9 values each.
     assert_eq!(n, 168 * 9);
 }
+
+#[test]
+fn spanloading_at_the_second_state_is_avls() {
+    let mut n = 0;
+    for ((case, d, _), (m, f, flow, r)) in solved().iter().zip(chains()) {
+        let avl = &d.second.as_ref().unwrap().span;
+        // SFFORC adds the polars' viscous drag to the strip forces before
+        // the strip-local loads.
+        let alpha = d.second.as_ref().unwrap().state.alpha;
+        let mut sf = strip_forces(m, f, *r);
+        let mut sd = strips_derivs(m, f, *r, alpha);
+        strips_viscous(m, &mut sf, &mut sd, flow, *r, alpha, true).unwrap();
+        let sl = strips_local(m, &sf, flow, *r);
+        assert_eq!(sl.len(), avl.len(), "{case}");
+        let ours: Vec<[f64; 9]> = sf
+            .iter()
+            .zip(&sl)
+            .map(|(a, l)| {
+                [
+                    a.cnc, l.cl, l.cd, l.cm_c4, l.ca, l.cn, l.cl_perp, l.cl_local, l.cm_le,
+                ]
+            })
+            .collect();
+        let want: Vec<[f64; 9]> = avl
+            .iter()
+            .map(|x| {
+                [
+                    x.cnc, x.cl, x.cd, x.cm_c4, x.ca, x.cn, x.cl_perp, x.cl_local, x.cm_le,
+                ]
+            })
+            .collect();
+        for k in 0..9 {
+            let peak = want.iter().fold(0.0f64, |a, r| a.max(r[k].abs()));
+            for (j, (x, y)) in ours.iter().zip(&want).enumerate() {
+                assert!(
+                    (x[k] - y[k]).abs() <= TOL * peak,
+                    "{case}: S2SPAN {} {}: {:e} vs {:e} (peak {peak:e})",
+                    j + 1,
+                    SPAN_NAMES[k],
+                    x[k],
+                    y[k]
+                );
+                n += 1;
+            }
+        }
+    }
+    // 2906 strips, 9 values each.
+    assert_eq!(n, 2906 * 9);
+}
+
+const SPAN_NAMES: [&str; 9] = [
+    "CNC",
+    "CL_LSTRP",
+    "CD_LSTRP",
+    "CMC4_LSTRP",
+    "CA_LSTRP",
+    "CN_LSTRP",
+    "CLT_LSTRP",
+    "CLA_LSTRP",
+    "CMLE_LSTRP",
+];

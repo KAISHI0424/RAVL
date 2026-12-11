@@ -162,3 +162,60 @@ pub fn lag_gamma(
         .collect();
     lu.solve(&rhs)
 }
+
+/// Force and moment coefficients per unit of a nondimensional rate
+/// (`alpha_hat = alpha_dot Cref / 2V` or `beta_hat = beta_dot Bref / 2V`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LagDerivatives {
+    /// Body-axis force coefficients (AVL's geometry axes), `CFTOT`'s
+    /// normalization.
+    pub cf: [f64; 3],
+    /// Moment coefficients about the reference point, `CMTOT`'s
+    /// normalization (geometry axes: x roll, y pitch, z yaw).
+    pub cm: [f64; 3],
+    /// Stability-axis lift, drag and side force.
+    pub cl: f64,
+    /// Stability-axis drag.
+    pub cd: f64,
+    /// Side force.
+    pub cy: f64,
+}
+
+/// The alpha-dot derivatives at `point` (RAVL's own, not in AVL): the
+/// alpha unit circulation `dGAM/dalpha` (GAM_U times the freestream's
+/// alpha derivative), its normalwash on every downstream surface
+/// delayed by the lag time ([`lag_gamma`] with `V = 1`, lags in length
+/// units), the forces of that circulation
+/// ([`Prepared::circulation_coefficients`](crate::exec::Prepared::circulation_coefficients)), per unit `alpha_hat`.
+///
+/// # Errors
+/// As [`Prepared::solve`](crate::exec::Prepared::solve).
+pub fn alpha_dot_derivatives(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &Mesh,
+    point: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+) -> Result<LagDerivatives, crate::exec::SolveError> {
+    let gu = prepared.unit_gammas_at(point, deldes);
+    let va = crate::freestream::vinfab(point.alpha, point.beta).v_alpha;
+    let n = mesh.vortices.len();
+    let gam_a: Vec<f64> = (0..n)
+        .map(|i| gu[0][i] * va.x + gu[1][i] * va.y + gu[2][i] * va.z)
+        .collect();
+    let pairs = lag_distances(mesh);
+    let g = lag_gamma(mesh, prepared.aic(), prepared.lu(), &gam_a, &pairs, 1.0)
+        .map_err(crate::exec::SolveError::Singular)?;
+    // Per unit alpha_dot / V; alpha_hat = alpha_dot Cref / 2V.
+    let cref = crate::exec::references(&file.header).cref;
+    let per_hat: Vec<f64> = g.iter().map(|x| x * 2.0 / cref).collect();
+    let (cf, cm) = prepared.circulation_coefficients(file, mesh, point, deldes, &per_hat)?;
+    let st = crate::sfforc::stability_force(ravl_geom::Vec3::new(cf[0], cf[1], cf[2]), point.alpha);
+    Ok(LagDerivatives {
+        cf,
+        cm,
+        cl: st.cl,
+        cd: st.cd,
+        cy: st.cy,
+    })
+}

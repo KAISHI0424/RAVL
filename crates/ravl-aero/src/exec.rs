@@ -2133,6 +2133,101 @@ impl Prepared {
 
     /// GAMSUM, VELSUM (exact or fast) and the vortex forces at `point`:
     /// the flow, the forces and the circulation.
+    /// `GAM_U` at `point`'s control and design deflections: the unit
+    /// solutions GAMSUM sums the state's circulation from (unit order as
+    /// [`Prepared::unit_gamma`]).
+    #[must_use]
+    pub fn unit_gammas_at(
+        &self,
+        point: &OperatingPoint,
+        deldes: &[f64],
+    ) -> [Vec<f64>; crate::unit::UNITS] {
+        let flow = Flow {
+            vinf: vinfab(point.alpha, point.beta).v,
+            wrot: point.wrot,
+        };
+        gamsum(&self.g0, &self.gd, &self.gg, &point.delcon, deldes, &flow).gam_u
+    }
+
+    /// RAVL's own (wake-lag derivatives): the force and moment
+    /// coefficients a circulation change `dgam` adds at `point`, to first
+    /// order: per vortex `2 dgam (V x g) + 2 gam (dV x g)`, with `V` the
+    /// onset plus the horseshoes' velocity at the bound-leg midpoint
+    /// (SFFORC's default near field), `gam` the state's circulation, `g`
+    /// the bound leg and `dV` what `dgam` induces there. AVL's geometry
+    /// axes, moments about `point.xyz_ref`, normalized as `CFTOT` and
+    /// `CMTOT` (forces by `Sref`, roll and yaw by `Sref Bref`, pitch by
+    /// `Sref Cref`).
+    ///
+    /// # Errors
+    /// As [`Prepared::solve`].
+    pub fn circulation_coefficients(
+        &self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+        dgam: &[f64],
+    ) -> Result<([f64; 3], [f64; 3]), SolveError> {
+        self.check_point(mesh, point, deldes)?;
+        let refs = references(&file.header);
+        check_references(refs)?;
+        let n = mesh.vortices.len();
+        assert_eq!(dgam.len(), n, "one circulation change per vortex");
+        let flow = Flow {
+            vinf: vinfab(point.alpha, point.beta).v,
+            wrot: point.wrot,
+        };
+        let circ = gamsum(&self.g0, &self.gd, &self.gg, &point.delcon, deldes, &flow);
+        let vel = velsum(&self.mats, &circ, self.body_v.as_ref(), &flow);
+        let r0 = point.xyz_ref;
+        let (mut f, mut m) = ([0.0; 3], [0.0; 3]);
+        for (i, v) in mesh.vortices.iter().enumerate() {
+            let row = &self.mats.at_bound[i * n..(i + 1) * n];
+            let mut dv = [0.0; 3];
+            for (w, d) in row.iter().zip(dgam) {
+                dv[0] += w.x * d;
+                dv[1] += w.y * d;
+                dv[2] += w.z * d;
+            }
+            let rr = [v.center.x - r0[0], v.center.y - r0[1], v.center.z - r0[2]];
+            let w = point.wrot;
+            let vv = vel.horseshoes.bound[i];
+            let veff = [
+                flow.vinf.x + (rr[1] * w.z - rr[2] * w.y) + vv.x,
+                flow.vinf.y + (rr[2] * w.x - rr[0] * w.z) + vv.y,
+                flow.vinf.z + (rr[0] * w.y - rr[1] * w.x) + vv.z,
+            ];
+            let g = [
+                v.right.x - v.left.x,
+                v.right.y - v.left.y,
+                v.right.z - v.left.z,
+            ];
+            let cross = |a: [f64; 3], b: [f64; 3]| {
+                [
+                    a[1] * b[2] - a[2] * b[1],
+                    a[2] * b[0] - a[0] * b[2],
+                    a[0] * b[1] - a[1] * b[0],
+                ]
+            };
+            let (a, b) = (cross(veff, g), cross(dv, g));
+            let df: [f64; 3] =
+                std::array::from_fn(|k| 2.0 * dgam[i] * a[k] + 2.0 * circ.gam[i] * b[k]);
+            let dm = cross(rr, df);
+            for k in 0..3 {
+                f[k] += df[k];
+                m[k] += dm[k];
+            }
+        }
+        let cf = f.map(|x| x / refs.sref);
+        let cm = [
+            m[0] / (refs.sref * refs.bref),
+            m[1] / (refs.sref * refs.cref),
+            m[2] / (refs.sref * refs.bref),
+        ];
+        Ok((cf, cm))
+    }
+
     fn forces_at(
         &self,
         mesh: &Mesh,

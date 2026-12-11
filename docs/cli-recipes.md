@@ -90,3 +90,60 @@ $ ravl hinge b737.avl
 $ ravl shear vanilla.avl --case 3 --json
 $ ravl modes supra.avl --case 1 --eig supra-eig.txt
 ```
+
+## Check that every run case solves
+
+`ravl check --solve` runs the file checks, then solves every run case as
+`ravl solve --case all` does and adds a line for each failed trim or
+solver warning, then a summary (exit code 1 when a trim fails):
+
+```console
+$ ravl check vanilla.avl --solve
+```
+
+## Loads for a structural model
+
+`ravl loads` writes the force on every vortex, strip drag polar and body
+segment of a solved (or trimmed) run case as CSV, the input of a finite
+element model (see [loads.md](loads.md)). `--q` is the dynamic pressure:
+in pascals with the geometry in metres the forces are in newtons. Several
+run cases go into a folder, one file each:
+
+```console
+$ ravl loads b737.avl --q 6000 -o b737-loads.csv
+$ ravl loads vanilla.avl --case all -o loads
+loads/vanilla_case1.csv
+loads/vanilla_case2.csv
+loads/vanilla_case3.csv
+loads/vanilla_case4.csv
+loads/vanilla_case5.csv
+```
+
+## Where the time goes
+
+`--timing` prints how long each stage of each run case took on stderr
+(the setup and the solve at the state, or the whole trim, then the
+listings); stdout is unchanged:
+
+```console
+$ ravl solve test.avl --timing
+$ ravl solve vanilla.avl --case all --timing
+```
+
+## Animate the eigenmodes
+
+`ravl modes --animate` writes each mode's motion of one run case (time,
+position and angles) as CSV for a viewer, and names the modes.
+`--dt-frame` and `--movie-time` are the MODE menu's frame step and length:
+
+```console
+$ ravl modes plane.avl --animate frames --dt-frame 0.1 --movie-time 5
+frames/plane_mode1.csv  short period
+frames/plane_mode2.csv  short period
+frames/plane_mode3.csv  phugoid
+frames/plane_mode4.csv  phugoid
+frames/plane_mode5.csv  roll
+frames/plane_mode6.csv  Dutch roll
+frames/plane_mode7.csv  Dutch roll
+frames/plane_mode8.csv  spiral
+```

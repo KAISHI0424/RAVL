@@ -60,7 +60,7 @@ fn run(dir: &Path, line: &str) -> std::process::Output {
 fn every_recipe_runs() {
     let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
     let list = recipes(&page);
-    assert_eq!(list.len(), 19);
+    assert_eq!(list.len(), 25);
     let dir = sample_copy();
     let mut shown = 0;
     for (line, want) in &list {
@@ -76,12 +76,15 @@ fn every_recipe_runs() {
             shown += 1;
         }
     }
-    assert_eq!(shown, 2);
+    assert_eq!(shown, 4);
     for file in [
         "plane-cl.json",
         "alpha-4.json",
         "cases.json",
         "supra-eig.txt",
+        "b737-loads.csv",
+        "loads/vanilla_case5.csv",
+        "frames/plane_mode8.csv",
     ] {
         assert!(dir.join(file).is_file(), "{file}");
     }

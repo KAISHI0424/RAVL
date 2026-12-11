@@ -15,6 +15,7 @@ path = "src/main.rs"
 clap = { workspace = true }
 miette = { workspace = true }
 ravl-io = { path = "../ravl-io" }
+ravl-aero = { path = "../ravl-aero" }
 ravl-geom = { path = "../ravl-geom" }
 serde_json = { workspace = true }
 

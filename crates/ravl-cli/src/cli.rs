@@ -165,6 +165,16 @@ pub enum Command {
         #[arg(long, value_name = "X", default_value_t = 1e-6, value_parser = tolerance)]
         tol: f64,
     },
+    /// Run one run case of a configuration (.avl, with the .run file beside
+    /// it) and print AVL's total forces (the FT listing)
+    Solve {
+        /// The .avl file
+        file: PathBuf,
+        /// The run case to run, from 1 (without a .run file, AVL's one
+        /// default case)
+        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
+        case: usize,
+    },
 }
 
 /// `ravl stl --format` (task T669).
@@ -256,7 +266,8 @@ impl Command {
             | Command::Fmt { .. }
             | Command::Stl { .. }
             | Command::Runcases { .. }
-            | Command::DiffMrf { .. } => None,
+            | Command::DiffMrf { .. }
+            | Command::Solve { .. } => None,
         }
     }
 }
@@ -311,11 +322,16 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["check", "mass", "fmt", "runcases", "stl", "diff-mrf"]
+            [
+                "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve"
+            ]
         );
         let cli = Cli::try_parse_from(["ravl", "diff-mrf", "a", "b"]).unwrap();
         assert_eq!(cli.command.pending_task(), None);
         assert!(matches!(cli.command, Command::DiffMrf { tol, .. } if tol == 1e-6));
+        let cli = Cli::try_parse_from(["ravl", "solve", "a.avl"]).unwrap();
+        assert_eq!(cli.command.pending_task(), None);
+        assert!(matches!(cli.command, Command::Solve { case: 1, .. }));
         let cli = Cli::try_parse_from(["ravl", "fmt", "a.avl", "--check"]).unwrap();
         assert_eq!(cli.command.pending_task(), None);
         let cli = Cli::try_parse_from(["ravl", "stl", "a.avl", "-o", "a.stl"]).unwrap();

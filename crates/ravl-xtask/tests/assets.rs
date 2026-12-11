@@ -27,9 +27,9 @@ fn subcommands() -> Vec<(String, Vec<String>)> {
 #[test]
 fn the_command_line_is_the_programs() {
     // The generator documents what `ravl` parses: check, mass, fmt,
-    // runcases, stl and diff-mrf, with check's four flags, mass's --avl and
+    // runcases, stl, diff-mrf and solve, with check's four flags, mass's --avl and
     // --json, runcases' --avl and --json, stl's options and diff-mrf's
-    // --tol.
+    // --tol, and solve's --case.
     assert_eq!(
         subcommands(),
         [
@@ -59,6 +59,7 @@ fn the_command_line_is_the_programs() {
                 ]
             ),
             ("diff-mrf".to_string(), vec!["tol".into()]),
+            ("solve".to_string(), vec!["case".into()]),
         ]
     );
 }
@@ -118,6 +119,7 @@ fn man_pages_match_the_snapshots() {
             "ravl-runcases.1",
             "ravl-stl.1",
             "ravl-diff-mrf.1",
+            "ravl-solve.1",
             "ravl-help.1"
         ]
     );
@@ -180,6 +182,7 @@ fn xtask_writes_every_asset() {
         "ravl-runcases.1",
         "ravl-stl.1",
         "ravl-diff-mrf.1",
+        "ravl-solve.1",
         "ravl-help.1",
     ];
     let expected: Vec<String> = names

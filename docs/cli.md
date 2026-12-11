@@ -15,6 +15,7 @@ Usage: `ravl <COMMAND>`
 | [`ravl runcases`](#ravl-runcases) | List the run cases of a run-case file (.run) as AVL reads them, in the layout AVL saves them in (OPER, S) |
 | [`ravl stl`](#ravl-stl) | Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each |
 | [`ravl diff-mrf`](#ravl-diff-mrf) | Compare two MRF files (AVL's machine-readable output) as RAVL's tests do: equal text and layout, numbers within a tolerance |
+| [`ravl solve`](#ravl-solve) | Run one run case of a configuration (.avl, with the .run file beside it) and print AVL's total forces (the FT listing) |
 
 ## `ravl check`
 
@@ -113,3 +114,17 @@ Usage: `ravl diff-mrf [OPTIONS] <A> <B>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--tol` | `<X>` | `0.000001` | The largest difference allowed between two numbers, relative to the largest number on B's line (at least 1) |
+
+## `ravl solve`
+
+Run one run case of a configuration (.avl, with the .run file beside it) and print AVL's total forces (the FT listing)
+
+Usage: `ravl solve [OPTIONS] <FILE>`
+
+| Argument | Meaning |
+|----------|---------|
+| `<FILE>` | The .avl file |
+
+| Option | Value | Default | Meaning |
+|--------|-------|---------|---------|
+| `--case` | `<N>` | `1` | The run case to run, from 1 (without a .run file, AVL's one default case) |

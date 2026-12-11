@@ -90,12 +90,18 @@ fn every_row_gives_its_code() {
             assert!(!out.stderr.is_empty(), "{command}");
         }
         let sub = words.get(1).copied().unwrap_or("");
-        if ["check", "mass", "fmt", "runcases", "stl", "diff-mrf"].contains(&sub) {
+        if [
+            "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve",
+        ]
+        .contains(&sub)
+        {
             seen.entry(sub.to_string()).or_default().insert(*code);
         }
     }
-    assert_eq!(rows.len(), 50);
-    for sub in ["check", "mass", "fmt", "runcases", "stl", "diff-mrf"] {
+    assert_eq!(rows.len(), 55);
+    for sub in [
+        "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve",
+    ] {
         assert_eq!(
             seen[sub],
             BTreeSet::from([0, 1, 2]),

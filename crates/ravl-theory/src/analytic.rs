@@ -1126,6 +1126,20 @@ fn image_row_flat_plate_2d(
 /// 5.4 and 11.1 (several lifting elements in one system); Newman, *Marine
 /// Hydrodynamics*, section 6.18 (the free-surface image).
 pub fn plates_flat_2d(plates: &[(f64, f64)], surface: Option<f64>, n: usize) -> Vec<(f64, f64)> {
+    plates_with_image_2d(plates, surface.map(|h| (h, 1.0)), n)
+}
+
+/// [`plates_flat_2d`] with a general image plane `(z, sign)`: the images
+/// mirror at `2z − z_vortex` with `sign` times the circulation (+1 a free
+/// surface, −1 a rigid ground, AVL's `IZsym = 1`).
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., sections
+/// 5.4, 5.6 (ground images) and 11.1.
+pub fn plates_with_image_2d(
+    plates: &[(f64, f64)],
+    image: Option<(f64, f64)>,
+    n: usize,
+) -> Vec<(f64, f64)> {
     let dx = 1.0 / n as f64;
     let m = plates.len() * n;
     // Vortex positions plate by plate.
@@ -1143,8 +1157,8 @@ pub fn plates_flat_2d(plates: &[(f64, f64)], surface: Option<f64>, n: usize) -> 
         let c = (x0 + ((i % n) as f64 + 0.75) * dx, z0);
         for (cell, &v) in row.iter_mut().zip(&xv) {
             *cell = w_at(c, v);
-            if let Some(h) = surface {
-                *cell += w_at(c, (v.0, 2.0 * h - v.1));
+            if let Some((h, sign)) = image {
+                *cell += sign * w_at(c, (v.0, 2.0 * h - v.1));
             }
         }
         row[m] = -1.0;
@@ -1884,5 +1898,18 @@ mod tests {
         let b = plates_flat_2d(&[(0.0, 0.0), (0.0, 1.5)], None, 20);
         assert!(close(a[0].0, b[0].0, 1e-12) && close(a[0].0, b[1].0, 1e-12));
         assert!(close(a[0].1, b[0].1, 1e-10), "{a:?} {b:?}");
+    }
+
+    #[test]
+    fn plates_with_ground_image() {
+        for h in [0.25, 1.0, 4.0] {
+            let r = plates_with_image_2d(&[(0.0, h)], Some((0.0, -1.0)), 40);
+            let (cl, cm, _) = ground_flat_plate_2d(h, 40);
+            assert!(close(r[0].0, cl, 1e-12) && close(r[0].1, cm, 1e-10), "{h}");
+        }
+        // The ground raises the lift; a surface at the same distance cuts it.
+        let a = plates_with_image_2d(&[(0.0, 0.5)], Some((0.0, -1.0)), 20);
+        let b = plates_flat_2d(&[(0.0, 0.5)], Some(0.0), 20);
+        assert!(a[0].0 > 2.0 * PI && b[0].0 < 2.0 * PI);
     }
 }

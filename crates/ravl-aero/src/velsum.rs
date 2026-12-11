@@ -24,7 +24,7 @@ use crate::body_setup::BodyVelocities;
 use crate::gamsum::{Circulation, Flow};
 use crate::influence::{CoreSize, ImagePlanes, vvor_par};
 use crate::lattice::{bound_points, control_points, horseshoes};
-use crate::unit::UNITS;
+use crate::unit::{UNITS, UnitSolutions};
 
 /// `SETUP`'s velocity matrices: entry `i * n + j` is the velocity unit
 /// horseshoe `j` induces at field point `i`.
@@ -193,5 +193,44 @@ pub fn velsum(
         design: circ.gam_g.iter().map(|g| hv(g)).collect(),
         horseshoes: v,
         horseshoes_unit: hv_unit,
+    }
+}
+
+/// The velocities of the unit solutions, summed once per geometry: entry
+/// `unit[u]` is `WC_GAM . GAM_U_0(u)` at the control points and
+/// `WV_GAM . GAM_U_0(u)` at the bound-leg midpoints, and `control[n][u]`,
+/// `design[n][u]` the same for `GAM_U_D`, `GAM_U_G`. Velocity is linear
+/// in circulation, so `VELSUM`'s horseshoe velocities at any state are
+/// sums of these with the deflections and the flow (improvement plan B2a;
+/// not in AVL, which sums `WC_GAM` against the state's circulation each
+/// time).
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnitVelocities {
+    /// Per unit, from `GAM_U_0`.
+    pub unit: [PointVelocities; UNITS],
+    /// Per control variable and unit, from `GAM_U_D`.
+    pub control: Vec<[PointVelocities; UNITS]>,
+    /// Per design variable and unit, from `GAM_U_G`.
+    pub design: Vec<[PointVelocities; UNITS]>,
+}
+
+/// [`UnitVelocities`] of the velocity matrices `m` and the unit solutions
+/// `sol` (each sum as [`velsum`]'s, rows in parallel).
+///
+/// # Panics
+/// If the matrices and the solutions disagree on the vortex count.
+#[must_use]
+pub fn unit_velocities(m: &VelocityMatrices, sol: &UnitSolutions) -> UnitVelocities {
+    let n = m.n;
+    let hv = |g: &[f64]| PointVelocities {
+        control: sum_rows(&m.at_control, n, g),
+        bound: sum_rows(&m.at_bound, n, g),
+    };
+    let per_unit =
+        |g: &[Vec<f64>; UNITS]| -> [PointVelocities; UNITS] { std::array::from_fn(|u| hv(&g[u])) };
+    UnitVelocities {
+        unit: per_unit(&sol.g0),
+        control: sol.gd.iter().map(per_unit).collect(),
+        design: sol.gg.iter().map(per_unit).collect(),
     }
 }

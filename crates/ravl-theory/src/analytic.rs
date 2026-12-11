@@ -274,6 +274,50 @@ pub fn lifting_line_rolling_moment(
     PI * ar / 4.0 * a[1]
 }
 
+/// Span load `c cl / (CL c̄)` at `η` of a wing of aspect ratio `ar` and
+/// chord shape `chord(|η|)` whose sections sit at angle of attack
+/// `twist(η)` (`a0 = 2π`), from Prandtl's lifting line: `c cl = 2Γ/V`
+/// with `Γ = 2 b V Σ A_n sin nθ`, `CL = π AR A_1`, `c̄ = b/AR`, so the
+/// load is `4 Σ A_n sin nθ / (π A_1)`, `η = −cos θ` (it integrates to 2
+/// over `−1 ≤ η ≤ 1`).
+///
+/// Source: Anderson, *Fundamentals of Aerodynamics*, 6th ed., chapter 5.
+pub fn lifting_line_span_load(
+    chord: impl Fn(f64) -> f64,
+    ar: f64,
+    twist: impl Fn(f64) -> f64,
+    n_terms: usize,
+    eta: f64,
+) -> f64 {
+    let a = lifting_line_coefficients(chord, ar, twist, n_terms);
+    let th = (-eta).acos();
+    let sum: f64 = a
+        .iter()
+        .enumerate()
+        .map(|(k, an)| an * ((k + 1) as f64 * th).sin())
+        .sum();
+    4.0 * sum / (PI * a[0])
+}
+
+/// Schrenk's approximate span load `c cl / (CL c̄)` of an untwisted wing
+/// with chord `chord(|η|)` (any scale): the mean of the planform and the
+/// ellipse of the same area, `(c/c̄ + (4/π) √(1 − η²)) / 2`.
+///
+/// Source: Schrenk, "A simple approximation method for obtaining the
+/// spanwise lift distribution", NACA TM 948, 1940.
+pub fn schrenk_span_load(chord: impl Fn(f64) -> f64, eta: f64) -> f64 {
+    // Mean chord over the half span by the midpoint rule in η = sin t.
+    let m = 4000u32;
+    let h = PI / 2.0 / f64::from(m);
+    let mean: f64 = (0..m)
+        .map(|k| {
+            let t = (f64::from(k) + 0.5) * h;
+            chord(t.sin()) * t.cos() * h
+        })
+        .sum();
+    0.5 * (chord(eta.abs()) / mean + 4.0 / PI * (1.0 - eta * eta).max(0.0).sqrt())
+}
+
 /// Induced yawing moment coefficient `Cn` (nose right positive, standard
 /// axes) of a wing of aspect ratio `ar` and chord shape `chord(|η|)` whose
 /// sections sit at angle of attack `twist(η)` radians (`a0 = 2π`), from
@@ -657,6 +701,26 @@ mod tests {
             .sum();
         let up = -(s / 2.0) * sum / (4.0 * PI);
         assert!((up / channel_wall_upwash(s / (h * h)) - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn span_loads_integrate_to_two() {
+        let taper = |e: f64| 1.0 - 0.6 * e;
+        let ell = |e: f64| (1.0 - e * e).max(0.0).sqrt();
+        let n = 2000;
+        let h = 2.0 / f64::from(n);
+        let integral = |f: &dyn Fn(f64) -> f64| -> f64 {
+            (0..n).map(|k| f(-1.0 + (f64::from(k) + 0.5) * h) * h).sum()
+        };
+        let sch = integral(&|e| schrenk_span_load(taper, e));
+        assert!((sch - 2.0).abs() < 1e-4, "{sch}");
+        // The ellipse's lifting-line load is the ellipse itself.
+        for eta in [-0.9, -0.3, 0.0, 0.5, 0.95] {
+            let ll = lifting_line_span_load(ell, 7.0, |_| 1.0, 40, eta);
+            assert!((ll - 4.0 / PI * ell(eta)).abs() < 1e-10, "{eta}: {ll}");
+            let s = schrenk_span_load(ell, eta);
+            assert!((s - 4.0 / PI * ell(eta)).abs() < 1e-5, "{eta}: {s}");
+        }
     }
 
     #[test]

@@ -463,6 +463,89 @@ pub fn channel_wall_upwash(s_over_h2: f64) -> f64 {
     PI / 48.0 * s_over_h2
 }
 
+/// Span efficiency `e = L² / (π q b² D_i)` of the optimally loaded
+/// lifting system whose Trefftz-plane trace is made of the polylines
+/// `traces` (each a list of points `(y, z)` running left to right, the
+/// lifting side's normal on the left of the direction of travel, i.e. up
+/// for a flat wing; span `b` = the y extent of all points), by Munk's
+/// criterion: the circulation that minimises the induced drag at fixed
+/// lift. Each polyline segment is cut into equal panels of constant
+/// circulation, about `panel` long (segment lengths should be multiples
+/// of it: unequal panels at a corner spoil the scheme); the trailing
+/// vortices at the panel ends are 2-D point vortices; normalwash at panel
+/// centres. The error is first order in the panel size (a flat trace of
+/// `n` panels gives `1 + 1/n`), so callers extrapolate from `panel` and
+/// `panel/2`.
+///
+/// Source: Munk, "The minimum induced drag of aerofoils", NACA Report 121,
+/// 1921; Kroo, "Drag due to lift: concepts for prediction and reduction",
+/// Annual Review of Fluid Mechanics 33, 2001 (nonplanar optimum, discrete
+/// Trefftz-plane method).
+pub fn trefftz_optimum_efficiency(traces: &[&[(f64, f64)]], panel: f64) -> f64 {
+    // Panels as (start, end) points.
+    let mut panels: Vec<((f64, f64), (f64, f64))> = Vec::new();
+    for trace in traces {
+        for w in trace.windows(2) {
+            let at = |t: f64| {
+                (
+                    w[0].0 + t * (w[1].0 - w[0].0),
+                    w[0].1 + t * (w[1].1 - w[0].1),
+                )
+            };
+            let n_per_segment = ((w[1].0 - w[0].0).hypot(w[1].1 - w[0].1) / panel)
+                .round()
+                .max(1.0) as usize;
+            for k in 0..n_per_segment {
+                let (t0, t1) = (
+                    k as f64 / n_per_segment as f64,
+                    (k + 1) as f64 / n_per_segment as f64,
+                );
+                panels.push((at(t0), at(t1)));
+            }
+        }
+    }
+    let n = panels.len();
+    let dy: Vec<f64> = panels.iter().map(|(p, q)| q.0 - p.0).collect();
+    let dz: Vec<f64> = panels.iter().map(|(p, q)| q.1 - p.1).collect();
+    let len: Vec<f64> = (0..n).map(|i| dy[i].hypot(dz[i])).collect();
+    // Normalwash at panel i per unit circulation on panel j: panel j's
+    // trailing vortices are +Γ at its first point and −Γ at its second.
+    let wn = |i: usize, j: usize| -> f64 {
+        let (p, q) = panels[i];
+        let (yc, zc) = (0.5 * (p.0 + q.0), 0.5 * (p.1 + q.1));
+        // Normal on the left of travel: (−dz, dy)/len.
+        let (ny, nz) = (-dz[i] / len[i], dy[i] / len[i]);
+        let mut w = 0.0;
+        for (node, sign) in [(panels[j].0, 1.0), (panels[j].1, -1.0)] {
+            let (ry, rz) = (yc - node.0, zc - node.1);
+            let r2 = ry * ry + rz * rz;
+            // Point vortex of strength g, positive clockwise seen from
+            // behind (the left-end vortex of a lifting panel): v = g rz/(2π
+            // r²), w = −g ry/(2π r²), downwash between the two ends.
+            w += sign * (rz * ny - ry * nz) / (2.0 * PI * r2);
+        }
+        w
+    };
+    // ρ = V = 1: L = Σ Γ dy, D = −½ Σ Γ_i wn_i len_i = ½ Γᵀ A Γ with A
+    // the symmetrised matrix below.
+    let mut a = vec![vec![0.0; n + 1]; n];
+    for i in 0..n {
+        for j in 0..n {
+            a[i][j] = -0.5 * (wn(i, j) * len[i] + wn(j, i) * len[j]);
+        }
+        a[i][n] = dy[i];
+    }
+    // Lagrange: A Γ = λ dy; with λ = 1, D = ½ Γᵀ A Γ = ½ L.
+    let g = solve_dense(a);
+    let lift: f64 = g.iter().zip(&dy).map(|(gi, d)| gi * d).sum();
+    let drag = 0.5 * lift;
+    let ys = traces.iter().flat_map(|t| t.iter().map(|p| p.0));
+    let (lo, hi) = ys.fold((f64::MAX, f64::MIN), |(l, h), y| (l.min(y), h.max(y)));
+    let b = hi - lo;
+    // e = L² / (π q b² D), q = ½.
+    lift * lift / (PI * 0.5 * b * b * drag)
+}
+
 /// Effective aspect ratio factor `AR_e/AR = 1 + 1.9 h/b` of a wing of
 /// span `b` with end plates of height `h` on both tips (small plates,
 /// `h/b` up to about 0.3).
@@ -721,6 +804,39 @@ mod tests {
             let s = schrenk_span_load(ell, eta);
             assert!((s - 4.0 / PI * ell(eta)).abs() < 1e-5, "{eta}: {s}");
         }
+    }
+
+    #[test]
+    fn trefftz_optimum_of_known_systems() {
+        let rich = |t: &[&[(f64, f64)]], p: f64| {
+            2.0 * trefftz_optimum_efficiency(t, p / 2.0) - trefftz_optimum_efficiency(t, p)
+        };
+        // Flat wing: the elliptic load, e = 1 (raw: 1 + 1/n).
+        let flat: &[(f64, f64)] = &[(-1.0, 0.0), (1.0, 0.0)];
+        assert!((trefftz_optimum_efficiency(&[flat], 0.1) - 1.05).abs() < 1e-9);
+        assert!((rich(&[flat], 0.1) - 1.0).abs() < 1e-9);
+        let g = 0.4; // h/b = 0.2
+        // Biplane: the optimum is at least Prandtl's elliptic-load value.
+        let up: &[(f64, f64)] = &[(-1.0, g), (1.0, g)];
+        let bi = rich(&[flat, up], 0.02);
+        let prandtl = 2.0 / (1.0 + biplane_sigma(0.2));
+        assert!(bi > prandtl && bi < 1.01 * prandtl, "{bi} {prandtl}");
+        // Box wing against Prandtl's fit (1.04 + 2.81 h/b)/(1 + 0.45 h/b).
+        let bx: &[(f64, f64)] = &[
+            (0.0, g),
+            (-1.0, g),
+            (-1.0, 0.0),
+            (1.0, 0.0),
+            (1.0, g),
+            (0.0, g),
+        ];
+        let fit = (1.04 + 2.81 * 0.2) / (1.0 + 0.45 * 0.2);
+        let b = rich(&[bx], 0.02);
+        assert!((b / fit - 1.0).abs() < 0.01, "{b} {fit}");
+        // Winglets: between the flat wing and the box.
+        let wl: &[(f64, f64)] = &[(-1.0, g), (-1.0, 0.0), (1.0, 0.0), (1.0, g)];
+        let w = rich(&[wl], 0.02);
+        assert!(w > 1.3 && w < b, "{w} {b}");
     }
 
     #[test]

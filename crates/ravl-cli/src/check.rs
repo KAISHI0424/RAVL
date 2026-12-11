@@ -264,7 +264,14 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
 /// ([`ravl_geom::input::limits_text`]), or with `json` a `limits` list.
 /// With `names` (text only), AVL's "Building ..." lines
 /// ([`building_lines`]) come before the report.
-pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -> ExitCode {
+pub fn run(
+    path: &Path,
+    json: bool,
+    controls: bool,
+    limits: bool,
+    names: bool,
+    polars: Option<&Path>,
+) -> ExitCode {
     // With `json`, `controls` adds the list to the JSON object instead.
     let name = path.display().to_string();
     let bytes = match crate::input::read(path) {
@@ -372,6 +379,20 @@ pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -
                 print!("{text}");
                 crashed
             };
+            // T1102: the section-polar side file.
+            let polars_failed = match polars {
+                Some(side) => match polars_text(side, &file) {
+                    Ok((text, failed)) => {
+                        print!("{text}");
+                        failed
+                    }
+                    Err(msg) => {
+                        eprintln!("ravl check: {msg}");
+                        true
+                    }
+                },
+                None => false,
+            };
             if limits && let Some(uses) = ravl_geom::input::limit_uses(&file, dir) {
                 print!("{}", ravl_geom::input::limits_text(&name, &uses));
             }
@@ -387,7 +408,7 @@ pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -
                     return ExitCode::FAILURE;
                 }
             }
-            if run_crashed || refs_error {
+            if run_crashed || refs_error || polars_failed {
                 ExitCode::FAILURE
             } else {
                 ExitCode::SUCCESS
@@ -399,6 +420,44 @@ pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -
                 .lock()
                 .write_all(&error_text(&name, &bytes, latin1, &e));
             ExitCode::FAILURE
+        }
+    }
+}
+
+/// What `ravl check --polars FILE` (T1102) prints for the side file
+/// `side` of `file`: a stopping problem as `FILE:LINE: error: ...`
+/// (`true`: exit code 1), else `FILE: K of N sections have a polar (T
+/// polar tables)`. `Err` when the side file can't be read.
+pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String> {
+    use ravl_aero::polar::SideFileError;
+    let name = side.display().to_string();
+    let text = std::fs::read_to_string(side).map_err(|e| format!("can't read {name}: {e}"))?;
+    let dir = side.parent().unwrap_or(Path::new(""));
+    match ravl_aero::polar::read_side_file(&text, file, dir) {
+        Ok(p) => {
+            let total: usize = p.sections.iter().map(Vec::len).sum();
+            let with = p.sections.iter().flatten().filter(|s| s.is_some()).count();
+            let tables = p.tables.len();
+            Ok((
+                format!(
+                    "{name}: {with} of {total} sections have a polar ({tables} polar table{})\n",
+                    if tables == 1 { "" } else { "s" }
+                ),
+                false,
+            ))
+        }
+        Err(e) => {
+            let line = match &e {
+                SideFileError::Syntax { line }
+                | SideFileError::UnknownSurface { line, .. }
+                | SideFileError::BadSection { line, .. }
+                | SideFileError::Repeated { line, .. }
+                | SideFileError::Csv { line, .. } => *line,
+            };
+            let full = e.to_string();
+            let prefix = format!("line {line}: ");
+            let message = full.strip_prefix(&prefix).unwrap_or(&full);
+            Ok((format!("{name}:{line}: error: {message}\n"), true))
         }
     }
 }

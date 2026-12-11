@@ -78,6 +78,13 @@ pub enum Command {
         /// summary line (text output only)
         #[arg(long, conflicts_with = "json")]
         solve: bool,
+        /// Also check a section-polar side file against the .avl file
+        /// (its lines and polar CSVs, as ravl solve --polars reads them):
+        /// an error as a diagnostic line (exit code 1), else how many
+        /// sections have a polar; with --solve the run cases are solved
+        /// with the polars (text output only)
+        #[arg(long, value_name = "FILE", conflicts_with = "json")]
+        polars: Option<PathBuf>,
     },
     /// Print the mass summary of a mass file (.mass), as AVL's MASS command does
     Mass {

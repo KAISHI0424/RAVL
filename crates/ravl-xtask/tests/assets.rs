@@ -44,7 +44,8 @@ fn the_command_line_is_the_programs() {
                     "controls".into(),
                     "limits".into(),
                     "names".into(),
-                    "solve".into()
+                    "solve".into(),
+                    "polars".into()
                 ]
             ),
             (

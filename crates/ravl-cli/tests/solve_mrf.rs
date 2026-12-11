@@ -13,6 +13,8 @@
 //!   noise.
 //! - The listing on stdout is unchanged by `--mrf`.
 //! - A folder that can't be made: the exact message, exit code 1.
+//! - T740: `--case all` writes every case's files into the folder, each
+//!   equal to what `--case N` writes alone (vanilla's five cases).
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -201,4 +203,46 @@ fn a_folder_that_cant_be_made() {
     // --mrf and --json don't go together.
     let out = ravl(&dir, &["solve", "testdes.avl", "--json", "--mrf=x"]);
     assert_eq!(out.status.code(), Some(2));
+}
+
+/// T740: `--case all --mrf DIR` writes each run case's six files into the
+/// one folder, named by the case number (T717's `<kind>-<case>.txt`), and
+/// each equals the file `--case N --mrf` writes for that case alone, byte
+/// for byte. The listing on stdout is `--case all`'s.
+#[test]
+fn every_case_of_vanilla() {
+    let dir = runs_dir();
+    let all = scratch("vanilla-all");
+    let mrf = format!("--mrf={}", all.display());
+    let out = ravl(&dir, &["solve", "vanilla.avl", "--case", "all", &mrf]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let plain = ravl(&dir, &["solve", "vanilla.avl", "--case", "all"]);
+    assert_eq!(out.stdout, plain.stdout);
+    let mut written: Vec<String> = std::fs::read_dir(&all)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    written.sort();
+    let mut want: Vec<String> = (1..=5)
+        .flat_map(|k| KINDS.map(|kind| format!("{kind}-{k}.txt")))
+        .collect();
+    want.sort();
+    assert_eq!(written, want);
+    for k in 1..=5 {
+        let one = scratch(&format!("vanilla-{k}"));
+        let mrf = format!("--mrf={}", one.display());
+        let case = k.to_string();
+        let out = ravl(&dir, &["solve", "vanilla.avl", "--case", &case, &mrf]);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        for kind in KINDS {
+            let name = format!("{kind}-{k}.txt");
+            let a = std::fs::read(all.join(&name)).unwrap();
+            let b = std::fs::read(one.join(&name)).unwrap();
+            assert!(!b.is_empty(), "{name}");
+            assert_eq!(text(&a), text(&b), "{name}");
+        }
+        assert_eq!(std::fs::read_dir(&one).unwrap().count(), 6, "case {k}");
+        std::fs::remove_dir_all(&one).unwrap();
+    }
+    std::fs::remove_dir_all(&all).unwrap();
 }

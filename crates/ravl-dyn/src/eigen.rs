@@ -441,6 +441,37 @@ pub fn eigenvalue_change(mode: &Mode, left: &LeftMode, da: &[[f64; NSYS]; NSYS])
     Eigenvalue { re, im }
 }
 
+/// How strongly each control excites each mode: `|w^H b_j|` for each left
+/// eigenvector `w` ([`left_modes`], scaled so `w^H v = 1`) and each
+/// column `b_j` of the control matrix `b` (one row per state). With unit
+/// right eigenvectors these are the magnitudes of the modal coordinates
+/// of `B`'s columns. One row per mode, one column per control. A RAVL
+/// addition.
+///
+/// # Panics
+/// When `b` does not have `NSYS` rows of equal length.
+#[must_use]
+pub fn control_participation(left: &[LeftMode], b: &[Vec<f64>]) -> Vec<Vec<f64>> {
+    assert_eq!(b.len(), NSYS, "b needs one row per state");
+    let nc = b[0].len();
+    assert!(b.iter().all(|r| r.len() == nc), "b rows differ in length");
+    left.iter()
+        .map(|l| {
+            (0..nc)
+                .map(|j| {
+                    let (mut re, mut im) = (0.0, 0.0);
+                    for (w, row) in l.vector.iter().zip(b) {
+                        // conj(w_i) b_ij
+                        re += w.re * row[j];
+                        im -= w.im * row[j];
+                    }
+                    re.hypot(im)
+                })
+                .collect()
+        })
+        .collect()
+}
+
 /// First-order changes of an oscillatory mode's damping ratio
 /// `zeta = -Re(lambda) / |lambda|` and natural frequency
 /// `omega_n = |lambda|` (rad/s), as [`damping_change`] gives them.

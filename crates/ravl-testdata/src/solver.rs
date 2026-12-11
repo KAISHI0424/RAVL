@@ -255,16 +255,18 @@ pub struct SecondState {
     pub total_d: Vec<ForceRow>,
     /// The totals' design sensitivities (as `FTOTG`).
     pub total_g: Vec<ForceRow>,
+    /// Each body's forces (as `FBODY`, T826).
+    pub bodies: Vec<ForceRow>,
 }
 
 /// The rows after `S2STATE`, in order.
-const S2_KEYS: [&str; 8] = [
-    "S2STRIP", "S2TOT", "S2TOTU", "S2DCP", "S2HINGE", "S2TPFF", "S2TOTD", "S2TOTG",
+const S2_KEYS: [&str; 9] = [
+    "S2STRIP", "S2TOT", "S2TOTU", "S2DCP", "S2HINGE", "S2TPFF", "S2TOTD", "S2TOTG", "S2FBODY",
 ];
 
 impl SecondState {
     /// The rows read of each [`S2_KEYS`] kind.
-    fn counts(&self) -> [usize; 8] {
+    fn counts(&self) -> [usize; 9] {
         [
             self.strips.len(),
             usize::from(self.total.is_some()),
@@ -274,12 +276,13 @@ impl SecondState {
             usize::from(self.far_field.is_some()),
             self.total_d.len(),
             self.total_g.len(),
+            self.bodies.len(),
         ]
     }
 }
 
 /// The rows a complete second state has of each [`S2_KEYS`] kind.
-fn second_full(d: &SolverDump, sampled: usize) -> [usize; 8] {
+fn second_full(d: &SolverDump, sampled: usize) -> [usize; 9] {
     [
         d.strip_forces.len(),
         1,
@@ -289,6 +292,7 @@ fn second_full(d: &SolverDump, sampled: usize) -> [usize; 8] {
         1,
         d.ncontrol,
         d.ndesign,
+        d.nbody,
     ]
 }
 
@@ -501,22 +505,23 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 62] = [
+const KEYS: [&str; 63] = [
     "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
     "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG", "GDSTATE", "GDD", "GDG",
     "FSTRIP", "FSPAN", "FSURF", "FSURFL", "DCP", "DCPD", "DCPG", "FSTRU", "FSTRD", "FSTRG",
     "FSURU", "FSURD", "FSURG", "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT",
     "TPV", "TPVU", "TPFF", "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG", "DCPN",
     "S2STATE", "S2STRIP", "S2TOT", "S2TOTU", "S2DCP", "S2HINGE", "S2TPFF", "S2TOTD", "S2TOTG",
+    "S2FBODY",
 ];
 
 /// The body and total rows after the sensitivity rows (T324), then the
 /// Trefftz-plane rows (T327), then the hinge moments (T099), the
 /// near-field loading (T356) and the second state (T353).
-const TAIL_KEYS: [&str; 27] = [
+const TAIL_KEYS: [&str; 28] = [
     "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT", "TPV", "TPVU", "TPFF",
     "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG", "DCPN", "S2STATE", "S2STRIP", "S2TOT",
-    "S2TOTU", "S2DCP", "S2HINGE", "S2TPFF", "S2TOTD", "S2TOTG",
+    "S2TOTU", "S2DCP", "S2HINGE", "S2TPFF", "S2TOTD", "S2TOTG", "S2FBODY",
 ];
 
 /// The sensitivity rows after the DCP rows (T323).
@@ -1305,10 +1310,11 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     far_field: None,
                     total_d: Vec::new(),
                     total_g: Vec::new(),
+                    bodies: Vec::new(),
                 });
             }
             "S2STRIP" | "S2TOT" | "S2TOTU" | "S2DCP" | "S2HINGE" | "S2TPFF" | "S2TOTD"
-            | "S2TOTG" => {
+            | "S2TOTG" | "S2FBODY" => {
                 let full = second_full(&d, want_rows.len());
                 let Some(s) = d.second.as_mut() else {
                     return Err(f.err("before the S2STATE row"));
@@ -1362,7 +1368,8 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                             "S2STRIP" => s.strips.push(row),
                             "S2TOTU" => s.total_u.push(row),
                             "S2TOTD" => s.total_d.push(row),
-                            _ => s.total_g.push(row),
+                            "S2TOTG" => s.total_g.push(row),
+                            _ => s.bodies.push(row),
                         }
                     }
                 }
@@ -2774,8 +2781,8 @@ mod tests {
             (
                 joined(&lines[..n - 1]),
                 format!(
-                    "S2STRIP, S2TOT, S2TOTU, S2DCP, S2HINGE, S2TPFF, S2TOTD, S2TOTG rows: \
-                     [{ns}, 1, 6, {rows}, 3, 1, 2, 0], expected [{ns}, 1, 6, {rows}, 3, 1, 3, 0]"
+                    "S2STRIP, S2TOT, S2TOTU, S2DCP, S2HINGE, S2TPFF, S2TOTD, S2TOTG, S2FBODY rows: \
+                     [{ns}, 1, 6, {rows}, 3, 1, 2, 0, 0], expected [{ns}, 1, 6, {rows}, 3, 1, 3, 0, 0]"
                 ),
             ),
             (
@@ -2832,7 +2839,14 @@ mod tests {
             joined(&[&bl[..bs - 1], &bl[bs..]].concat()),
             format!("line {}: S2STATE row before every DCPN row", bs),
         ));
-        assert!(parse_solver(&bd).unwrap().second.is_some());
+        let bd_second = parse_solver(&bd).unwrap().second.unwrap();
+        assert_eq!(bd_second.bodies.len(), 1);
+        // bd's last row is its body's: a second one is refused.
+        let nb = bl.len();
+        cases.push((
+            bd.clone() + bl[nb - 1] + "\n",
+            format!("line {}: S2FBODY row: more than 1 rows", nb + 1),
+        ));
         for (text, want) in cases {
             assert_eq!(err(&text), want);
         }

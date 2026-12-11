@@ -29,6 +29,10 @@
 //! - T825: the totals' control and design sensitivities (`S2TOTD`,
 //!   `S2TOTG`) to 1e-12 of each block's largest value of each quantity.
 //!
+//! - T826: each body's forces (`S2FBODY`: BDFORC's `CFBDY`, `CMBDY`,
+//!   `CLBDY`, `CDBDY`, `CYBDY`) to 1e-12 of the sample's largest value of
+//!   each.
+//!
 //! The first state is checked by `aero_totals_port`, `sfforc_*_port` and
 //! the FT checks; this one moves alpha and beta to the other sign and
 //! turns every rate, so sign slips and swapped axes show.
@@ -398,4 +402,31 @@ fn control_and_design_sensitivities_at_the_second_state_are_avls() {
     }
     // 77 controls on 30 samples and 10 design variables on 6: 9 values each.
     assert_eq!((n, blocks), (783, 36));
+}
+
+#[test]
+fn body_forces_at_the_second_state_are_avls() {
+    let (mut n, mut with_bodies) = (0, Vec::new());
+    for (case, d, sol) in solved() {
+        let avl = &d.second.as_ref().unwrap().bodies;
+        assert_eq!(avl.len(), d.nbody, "{case}");
+        assert_eq!(sol.bodies.len(), d.nbody, "{case}");
+        if avl.is_empty() {
+            continue;
+        }
+        let ours: Vec<[f64; 9]> = sol
+            .bodies
+            .iter()
+            .map(|b| {
+                [
+                    b.cf.x, b.cf.y, b.cf.z, b.cm.x, b.cm.y, b.cm.z, b.cl, b.cd, b.cy,
+                ]
+            })
+            .collect();
+        let avl: Vec<[f64; 9]> = avl.iter().map(row_vals).collect();
+        n += compare(case, "S2FBODY", &ours, &avl);
+        with_bodies.push(*case);
+    }
+    assert_eq!(with_bodies, ["bd", "supra", "sub", "supra-big"]);
+    assert_eq!(n, 4 * 9);
 }

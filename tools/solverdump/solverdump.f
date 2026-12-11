@@ -139,6 +139,7 @@
 !   S2TPFF <CLFF> <CYFF> <CDFF> <SPANEF>   (AERO's TPFORC call; T823)
 !   S2TOTD <n> ... as FTOTD ...   (every control; T825)
 !   S2TOTG <n> ... as FTOTG ...   (every design variable)
+!   S2FBODY <ib> ... as FBODY ...   (every body; T826)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
       PROGRAM SOLVERDUMP
@@ -738,5 +739,10 @@ C---- the first state's. DELCON and DELDES stay as above.
        WRITE(*,'(A,1X,I0,9ES25.16E3)') 'S2TOTG', N,
      &   (CFTOT_G(K,N), K = 1, 3), (CMTOT_G(K,N), K = 1, 3),
      &   CLTOT_G(N), CDTOT_G(N), CYTOT_G(N)
+      ENDDO
+      DO J = 1, NBODY
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'S2FBODY', J,
+     &   (CFBDY(K,J), K = 1, 3), (CMBDY(K,J), K = 1, 3),
+     &   CLBDY(J), CDBDY(J), CYBDY(J)
       ENDDO
       END

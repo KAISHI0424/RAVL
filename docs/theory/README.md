@@ -18,6 +18,7 @@ The textbook formulas live in the test-only crate [`ravl-theory`](../../crates/r
 | [Sections and strips](strips.md) | SCALE, TRANSLATE, ANGLE, Ainc, Nspan per section and the spacing fudge; plot of the b737 wing's strips | `amake.f` (MAKESURF) |
 | [Control surfaces](control-surfaces.md) | Hinge line, default hinge vector, `YDUPLICATE` images and `SgnDup`, deflected normals as a rotation by atan(δ) | `amake.f` (MAKESURF, SDUPL, ENCALC), `asetup.f` |
 | [The CD(CL) profile-drag polar](cdcl-drag-polar.md) | AVL's two-parabola profile-drag polar with stall rise, plotted for every sample polar | `cdcl.f` (CDCL) |
+| [Image planes and ground effect](image-planes.md) | y and z images in VVOR, solid walls and constant-pressure planes, ground effect against Wieselsberger with a plot from fresh solves, the cross-component core | `aic.f` (VVOR) |
 
 Plots (`*.svg`) are written by `cargo run -p ravl-theory --bin theory-plots`; a test fails if a committed plot is out of date.
 

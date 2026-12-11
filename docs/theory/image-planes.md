@@ -1,0 +1,68 @@
+# Image planes and ground effect
+
+AVL can reflect the whole configuration in two planes: the x-z plane `y = Ysym` (`iYsym`) and the x-y plane `z = Zsym` (`iZsym`). Each reflection adds an image of every horseshoe vortex, with the same circulation (a solid wall) or the opposite one (a constant-pressure plane). This gives a half-model on a symmetry plane, ground effect, a free surface, or a wind-tunnel wall at no extra unknowns. The result to take away: the images are exact. An explicit mirror wing gives the same loads to round-off, provided it is in the same `COMPONENT`. The ground-effect results then follow the method of images closely, apart from the chordwise effects that lifting-line models leave out.
+
+## In short
+
+A wall in a flow can be replaced by a "mirror" copy of the wing on its far side: the pair makes the flow tangent to the wall by symmetry. A solid wall (the ground, or the centre plane of a symmetric aircraft) uses a mirror wing that lifts the other way. A free surface uses one that lifts the same way. AVL adds these mirror vortices for you. Near the ground a wing gets more lift and less induced drag; near a free surface it gets less lift and more drag. The plot below shows the lattice against a classic textbook formula for the ground case.
+
+## Theory
+
+The method of images for potential flow (Katz and Plotkin [1], sections 3.11 and 5.6; Milne-Thomson [2], chapter 8). A vortex of circulation `Γ` at height `h` above a solid plane has an image `−Γ` at depth `h` below it; a constant-pressure plane (a free surface at infinite Froude number, or an open-jet boundary) has an image `+Γ` (Newman [3], section 6.18):
+
+```text
+plane at z = Zsym:   image of a point (x, y, z) is (x, y, 2 Zsym − z)
+solid wall:          image circulation −Γ   (iZsym = +1)
+constant pressure:   image circulation +Γ   (iZsym = −1)
+```
+
+For a wing over the ground the far wake and its image form a biplane of gap `2h`, which gives Wieselsberger's induced-drag factor for small `h/b` (McCormick [4], chapter 9):
+
+```text
+CDi/CL² (ground) / CDi/CL² (free air) = 1 − σ,   σ = (1 − 1.32 h/b) / (1.05 + 7.4 h/b)
+```
+
+Under a free surface the image has the same sign, and Prandtl's biplane factor gives `1 + σ(2h/b)` instead. In two dimensions a plate between walls or above the ground is a lumped-vortex plate with a row of image vortices (Katz and Plotkin [1], section 5.4); RAVL's checks use that as their 2D reference.
+
+![Lift and induced drag of an AR 6 wing over the ground, against Wieselsberger](ground-effect.svg)
+
+The plot shows the T417 wing (flat rectangle, aspect ratio 6, 2° incidence, 8 chordwise by 16 spanwise vortices per half) at heights `h/b` 0.1 to 1.5 above an `iZsym = 1` plane, as ratios to the same wing in free air. Every point is a fresh RAVL solve. The dashed line is Wieselsberger's `1 − σ`, which is meant for small heights: it crosses 1 near `h/b` 0.7 and predicts more drag than in free air above that, which the lattice does not.
+
+## How AVL does it
+
+- Documentation: the header's third line is `iYsym iZsym Zsym` (documentation [5], line 283). `iYsym = 1` makes the case symmetric about `Y = 0` with the x-z plane a solid wall, `−1` antisymmetric with the plane at constant `Cp`, `0` no symmetry (lines 292 to 294); `iZsym` does the same about `Z = Zsym` (lines 296 to 298). "Ground effect is simulated with iZsym = 1, and Zsym = location of ground" (line 318). Forces are not calculated on the image surfaces (line 320).
+- `aic.f` `VVOR` (line 22) adds the images for every vortex `J` seen from a point `I`: the y-image (lines 124 to 151), endpoints `YOFF − y` with `YOFF = 2 Ysym` (line 112) and the two ends swapped so the image circulates the other way, weighted by `FYSYM = iYsym` (line 77); the z-image (lines 153 to 162), endpoints `ZOFF − z`, weighted by `FZSYM = iZsym`; and the y-z image (lines 165 to 177), weighted by both. The sign of `iYsym`/`iZsym` is the image's circulation factor, so `−1` gives the same-sign (constant-pressure) image.
+- The vortex core (lines 96 to 106): every vortex gets `RCORE = 0.0001 DSYZ`, but a vortex seen from a control point of another `COMPONENT` gets `MAX(VRCOREC·chord, VRCOREW·width)`. The images reuse the real vortex's core, so they always behave as same-component vortices.
+- The y-image bound leg whose midpoint is the field point itself is left out (lines 128 to 135), as the real vortex's own bound leg is.
+
+## In RAVL
+
+- [`ravl_aero::influence::vvor`](../../crates/ravl-aero/src/influence.rs) and `vvor_par`: the port of `VVOR`, with [`ImagePlanes`](../../crates/ravl-aero/src/influence.rs) holding `iYsym`, `Ysym`, `iZsym`, `Zsym` and [`CoreSize`](../../crates/ravl-aero/src/influence.rs) the core fractions.
+- The same images enter the Trefftz-plane forces ([`ravl_aero::tpforc`](../../crates/ravl-aero/src/tpforc.rs)) and the body sources ([`ravl_aero::body`](../../crates/ravl-aero/src/body.rs)).
+- [`ravl_theory::plots`](../../crates/ravl-theory/src/plots.rs) (`ground_rows`, `ground_svg`) and the `theory-plots` binary write the plot above. The 2D image references are [`ravl_theory::analytic`](../../crates/ravl-theory/src/analytic.rs) `ground_flat_plate_2d`, `free_surface_flat_plate_2d`, `channel_flat_plate_2d` and `floor_and_surface_flat_plate_2d`.
+
+## Checks
+
+- `crates/ravl-theory/tests/image_planes_plot.rs` (T420): the committed plot is what `theory-plots` writes; every plotted point equals a fresh solve to the SVG's 0.0005-pixel rounding; the dashed curve is Wieselsberger's formula.
+- `ground_effect.rs` (T417): the z-image equals an explicit mirror wing in the same component to 1e-12 of the peak strip load; Wieselsberger's factor within 4.0%, 2.0%, 0.6%, 1.9% at `h/b` 0.1, 0.2, 0.3, 0.5.
+- `free_surface.rs` (T436): `iZsym = −1` against the biplane factor `1 + σ`, within 0.7% at every height.
+- `ground_pitch.rs`, `ground_roll.rs`, `ground_dihedral.rs`, `ground_downwash.rs`, `ground_drag.rs` (T455 to T459): ground effect on `CL_α`, `Cm_q`, `Cl_p`, `Cl_β`, the tail's downwash and the induced drag, against an image lifting line; within 0.3% to 5% from `h/b` 0.25 up.
+- `tunnel_walls.rs` (T437): floor and ceiling as explicit image rows against Glauert's tunnel correction.
+- `tunnel_2d.rs`, `tunnel_camber.rs`, `tunnel_flap.rs` (T460 to T462): a wing between y-walls tends to thin-airfoil theory (`cl_α` within 1% of 2π with 32 image pairs).
+- `tunnel_ground.rs`, `tunnel_closed.rs`, `free_surface_2d.rs`, `free_surface_channel.rs` (T463 to T466): the 2D plate over the ground, in a closed tunnel, under a free surface and between a floor and a free surface, against the lumped-vortex image references (0.04% to 0.3%).
+
+## Differences found
+
+- Cross-component core (T417): an explicit mirror wing in a different `COMPONENT` from the real wing gets the larger cross-component core in `VVOR`, which moves the loads by about 7e-5 at `h/b` 0.2. The image itself always uses the real vortex's small core. Put explicit mirror wings in the same component to reproduce the image exactly.
+- Near the ground the lattice feels the ground along the chord: its lift ratio is 1.225 at `h/b` 0.1 against 1.170 from Helmbold's slope at Wieselsberger's effective aspect ratio, and image lifting lines miss 6% to 34% of the near-ground rise in `Cl_p` and `CL_α` (T456). This is lifting-surface physics that lifting-line models leave out, not an AVL error.
+- AVL's force uses the local velocity, which the ground image slows, so near the ground `CL` has a part even in α (12% of the lift of a 2D plate at `h/c` 0.1 and α = 0.02 rad, T463).
+- Under a free surface the y-wall images of a 2D tunnel no longer cancel the trailing vortices' downwash: the span gap doubles (T465).
+
+## References
+
+1. J. Katz and A. Plotkin, *Low-Speed Aerodynamics*, 2nd ed., Cambridge University Press, 2001.
+2. L. M. Milne-Thomson, *Theoretical Hydrodynamics*, 5th ed., Macmillan, 1968.
+3. J. N. Newman, *Marine Hydrodynamics*, MIT Press, 1977.
+4. B. W. McCormick, *Aerodynamics, Aeronautics and Flight Mechanics*, 2nd ed., Wiley, 1995.
+5. M. Drela and H. Youngren, AVL 3.52 documentation, `reference/avl-3.52/avl_doc-AVL350-04242025.txt`.
+6. AVL 3.52 source, `reference/avl-3.52/src/aic.f` (VVOR).

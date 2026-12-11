@@ -450,3 +450,191 @@ pub fn strips_svg_path() -> PathBuf {
         .join("theory")
         .join("strips.svg")
 }
+
+/// One height of the ground-effect plot: the T417 wing (flat rectangle,
+/// AR 6, span 2, incidence 2°, 8 × 16 vortices per half) at `h/b` above
+/// AVL's `IZsym = 1` plane, as ratios to the same wing in free air.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GroundRow {
+    /// Height of the wing over its span.
+    pub hb: f64,
+    /// Lattice `CL` over free air.
+    pub lift: f64,
+    /// Lattice Trefftz-plane `CDi/CL²` over free air.
+    pub drag: f64,
+}
+
+/// Heights drawn on the ground-effect plot.
+pub const GROUND_HEIGHTS: [f64; 9] = [0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.75, 1.0, 1.5];
+
+/// The T417 wing's `(CL, CDi/CL²)` at `hb` above the ground (`None`: free air).
+pub fn ground_wing(hb: Option<f64>) -> (f64, f64) {
+    use ravl_aero::{OperatingPoint, solve};
+    use ravl_geom::Vec3;
+    use ravl_geom::mesh::Mesh;
+    let (iz, zsym) = hb.map_or((0, 0.0), |g| (1, -2.0 * g));
+    let c = 2.0 / 6.0;
+    let text = format!(
+        "W\n0.0\n1 {iz} {zsym}\n{} {c} 2.0\n0.0 0.0 0.0\nSURFACE\nWing\n8 1.0 16 -2.0\n\
+         COMPONENT\n1\nSECTION\n0.0 0.0 0.0 {c} 2.0\nSECTION\n0.0 1.0 0.0 {c} 2.0\n",
+        2.0 * c
+    );
+    let f = parse_avl(&text).expect("the generated wing parses");
+    let mesh = Mesh::from_avl(&f, std::path::Path::new("."), false).expect("and meshes");
+    let op = OperatingPoint {
+        alpha: 0.0,
+        beta: 0.0,
+        wrot: Vec3::ZERO,
+        delcon: vec![],
+        mach: 0.0,
+        xyz_ref: f.header.xyz_ref,
+        cdref: 0.0,
+    };
+    let s = solve(&f, &mesh, &op, &[]).expect("and solves");
+    let cl = s.totals.loads.cl;
+    (cl, s.far_field.value.cd / (cl * cl))
+}
+
+/// The plotted rows, one fresh solve per height.
+pub fn ground_rows() -> Vec<GroundRow> {
+    let (cl0, k0) = ground_wing(None);
+    GROUND_HEIGHTS
+        .iter()
+        .map(|&hb| {
+            let (cl, k) = ground_wing(Some(hb));
+            GroundRow {
+                hb,
+                lift: cl / cl0,
+                drag: k / k0,
+            }
+        })
+        .collect()
+}
+
+/// Wieselsberger's induced-drag factor `1 − σ`,
+/// `σ = (1 − 1.32 h/b)/(1.05 + 7.4 h/b)` (McCormick, *Aerodynamics,
+/// Aeronautics and Flight Mechanics*, 2nd ed., chapter 9).
+pub fn wieselsberger_factor(hb: f64) -> f64 {
+    1.0 - (1.0 - 1.32 * hb) / (1.05 + 7.4 * hb)
+}
+
+/// The plot's axes: h/b 0..1.6 across, ratio 0.2..1.4 up.
+pub const GROUND_AXES: (f64, f64, f64, f64) = (0.0, 1.6, 0.2, 1.4);
+
+/// SVG of the lattice's lift and induced-drag ratios against height, with
+/// Wieselsberger's factor dashed.
+pub fn ground_svg(rows: &[GroundRow]) -> String {
+    let (w, h) = (640.0, 420.0);
+    let (left, right, top, bottom) = (70.0, 20.0, 20.0, 60.0);
+    let (x0, x1, y0, y1) = GROUND_AXES;
+    let sx = |v: f64| left + (w - left - right) * (v - x0) / (x1 - x0);
+    let sy = |v: f64| top + (h - top - bottom) * (y1 - v) / (y1 - y0);
+    let mut s = String::new();
+    let _ = writeln!(
+        s,
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" font-family=\"sans-serif\" font-size=\"12\">"
+    );
+    let _ = writeln!(s, "<rect width=\"{w}\" height=\"{h}\" fill=\"white\"/>");
+    for i in 0..=8 {
+        let v = x0 + (x1 - x0) * f64::from(i) / 8.0;
+        let x = sx(v);
+        let _ = writeln!(
+            s,
+            "<line x1=\"{x:.2}\" y1=\"{:.2}\" x2=\"{x:.2}\" y2=\"{:.2}\" stroke=\"#ddd\"/><text x=\"{x:.2}\" y=\"{:.2}\" text-anchor=\"middle\">{v:.1}</text>",
+            sy(y1),
+            sy(y0),
+            sy(y0) + 16.0
+        );
+    }
+    for i in 0..=6 {
+        let v = y0 + (y1 - y0) * f64::from(i) / 6.0;
+        let y = sy(v);
+        let _ = writeln!(
+            s,
+            "<line x1=\"{:.2}\" y1=\"{y:.2}\" x2=\"{:.2}\" y2=\"{y:.2}\" stroke=\"#ddd\"/><text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"end\">{v:.1}</text>",
+            sx(x0),
+            sx(x1),
+            sx(x0) - 6.0,
+            y + 4.0
+        );
+    }
+    let _ = writeln!(
+        s,
+        "<text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"middle\">h/b (wing height over span)</text>",
+        sx((x0 + x1) / 2.0),
+        h - 12.0
+    );
+    let _ = writeln!(
+        s,
+        "<text x=\"16\" y=\"{:.2}\" text-anchor=\"middle\" transform=\"rotate(-90 16 {:.2})\">ratio to free air</text>",
+        sy(0.8),
+        sy(0.8)
+    );
+    // Wieselsberger, dashed, from h/b 0.05 to 1.5.
+    let pts: Vec<String> = (0..=145)
+        .map(|i| {
+            let hb = 0.05 + 0.01 * f64::from(i);
+            format!("{:.3},{:.3}", sx(hb), sy(wieselsberger_factor(hb)))
+        })
+        .collect();
+    let _ = writeln!(
+        s,
+        "<polyline data-series=\"wieselsberger\" fill=\"none\" stroke=\"#888\" stroke-width=\"1.5\" stroke-dasharray=\"6 4\" points=\"{}\"/>",
+        pts.join(" ")
+    );
+    for (name, color, pick) in [
+        (
+            "drag",
+            COLORS[0],
+            (|r: &GroundRow| r.drag) as fn(&GroundRow) -> f64,
+        ),
+        ("lift", COLORS[1], |r: &GroundRow| r.lift),
+    ] {
+        let pts: Vec<String> = rows
+            .iter()
+            .map(|r| format!("{:.3},{:.3}", sx(r.hb), sy(pick(r))))
+            .collect();
+        let _ = writeln!(
+            s,
+            "<polyline data-series=\"{name}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"2\" points=\"{}\"/>",
+            pts.join(" ")
+        );
+        for r in rows {
+            let _ = writeln!(
+                s,
+                "<circle cx=\"{:.3}\" cy=\"{:.3}\" r=\"3\" fill=\"{color}\"/>",
+                sx(r.hb),
+                sy(pick(r))
+            );
+        }
+    }
+    // Legend.
+    for (k, (label, color, dash)) in [
+        ("lattice CL / CL free air", COLORS[1], ""),
+        ("lattice CDi/CL² / free air", COLORS[0], ""),
+        ("Wieselsberger 1 − σ", "#888", " stroke-dasharray=\"6 4\""),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let y = top + 20.0 + 18.0 * k as f64;
+        let x = left + 330.0;
+        let _ = writeln!(
+            s,
+            "<line x1=\"{x:.2}\" y1=\"{y:.2}\" x2=\"{:.2}\" y2=\"{y:.2}\" stroke=\"{color}\" stroke-width=\"2\"{dash}/><text x=\"{:.2}\" y=\"{:.2}\">{label}</text>",
+            x + 30.0,
+            x + 36.0,
+            y + 4.0
+        );
+    }
+    s.push_str("</svg>\n");
+    s
+}
+
+/// Where the ground-effect plot is committed.
+pub fn ground_svg_path() -> PathBuf {
+    ravl_testdata::workspace_root()
+        .join("docs")
+        .join("theory")
+        .join("ground-effect.svg")
+}

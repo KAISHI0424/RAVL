@@ -250,3 +250,93 @@ pub fn read_table_csv(text: &str) -> Result<Vec<SweepRow>, TableError> {
     }
     Ok(out)
 }
+
+/// A variable a sweep steps through.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SweepVariable {
+    /// Angle of attack, radians.
+    Alpha,
+    /// Sideslip, radians.
+    Beta,
+    /// `WROT`'s x component (geometry axes, per unit speed and length).
+    P,
+    /// `WROT`'s y component.
+    Q,
+    /// `WROT`'s z component.
+    R,
+    /// A control's deflection (degrees), by its name in the `.avl` file.
+    Control(String),
+}
+
+/// One axis of a full-factorial sweep: a variable and its values.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SweepAxis {
+    pub variable: SweepVariable,
+    pub values: Vec<f64>,
+}
+
+/// Why a sweep grid cannot be built.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GridError {
+    /// No control of that name.
+    UnknownControl(String),
+}
+
+impl std::fmt::Display for GridError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnknownControl(name) => write!(f, "no control is named \"{name}\""),
+        }
+    }
+}
+
+impl std::error::Error for GridError {}
+
+/// The states of a full-factorial sweep: every combination of `axes`'
+/// values set on `base` (everything else as `base` has it). The first axis
+/// changes slowest and the last fastest, so the count is the product of
+/// the value-list lengths (none when a list is empty; `base` alone without
+/// axes). `control_names` are the file's controls in order
+/// (`AvlFile::control_names`).
+///
+/// # Errors
+/// [`GridError::UnknownControl`] for a control name not in
+/// `control_names`.
+pub fn grid(
+    base: &OperatingPoint,
+    axes: &[SweepAxis],
+    control_names: &[&str],
+) -> Result<Vec<OperatingPoint>, GridError> {
+    for a in axes {
+        if let SweepVariable::Control(name) = &a.variable
+            && !control_names.contains(&name.as_str())
+        {
+            return Err(GridError::UnknownControl(name.clone()));
+        }
+    }
+    let mut out = vec![base.clone()];
+    for a in axes {
+        let mut next = Vec::with_capacity(out.len() * a.values.len());
+        for p in &out {
+            for &v in &a.values {
+                let mut q = p.clone();
+                match &a.variable {
+                    SweepVariable::Alpha => q.alpha = v,
+                    SweepVariable::Beta => q.beta = v,
+                    SweepVariable::P => q.wrot.x = v,
+                    SweepVariable::Q => q.wrot.y = v,
+                    SweepVariable::R => q.wrot.z = v,
+                    SweepVariable::Control(name) => {
+                        let k = control_names.iter().position(|c| c == name).unwrap_or(0);
+                        if let Some(d) = q.delcon.get_mut(k) {
+                            *d = v;
+                        }
+                    }
+                }
+                next.push(q);
+            }
+        }
+        out = next;
+    }
+    Ok(out)
+}

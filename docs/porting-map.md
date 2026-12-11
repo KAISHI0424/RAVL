@@ -144,9 +144,9 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `PLOTMD` | subroutine | 21 | | replace | plotting, replaced by the GUI |
-| `EVREAL` | subroutine | 682 | | replace | plotting, replaced by the GUI |
-| `EVNORM` | subroutine | 703 | | replace | plotting, replaced by the GUI |
+| `PLOTMD` | subroutine | 21 | `ravl_dyn::animation::mode_frames` (`ModeFrame`) | partial | plotting, replaced by the GUI; the pose of each animation frame with camera panning on (trim attitude plus the scaled mode's real part, positions over UNITL) equals the scaled closed form on plane's and b737's modes to 1e-12 (T929); the baseline flight path with panning off is not ported |
+| `EVREAL` | subroutine | 682 | `ravl_dyn::animation::mode_frames` | ported | inside `mode_frames`, equal to `mode_history` with amplitude EFAC to 1e-12 (T929) |
+| `EVNORM` | subroutine | 703 | `ravl_dyn::animation::evnorm` (`EFRAC`) | ported | hand-computed vectors (largest change per reference, zero vector gives 1) (T929) |
 | `PLOTMODE` | subroutine | 746 | | replace | plotting, replaced by the GUI |
 | `PLEMAP` | subroutine | 1018 | | replace | plotting, replaced by the GUI |
 | `TETRAN` | subroutine | 1137 | | replace | plotting, replaced by the GUI |

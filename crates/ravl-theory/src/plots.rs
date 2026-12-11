@@ -1033,3 +1033,178 @@ pub fn wall_svg_path() -> PathBuf {
         .join("theory")
         .join("tunnel-corrections.svg")
 }
+
+/// The two plates' lattice `cl_α` per radian: the T474 setup (chord 1,
+/// upper plate's leading edge at the origin, lower plate's at
+/// `(stagger, −gap)`, each from AVL's `IYsym = 1` plane to a side wall at
+/// y = 1 with `n` image pairs to y = 1 + 2n, 4 chordwise vortices),
+/// incidence ±0.5° at α = 0, free air.
+pub fn two_plate_lattice(stagger: f64, gap: f64, n: u32) -> [f64; 2] {
+    use ravl_aero::{OperatingPoint, solve};
+    use ravl_geom::Vec3;
+    use ravl_geom::mesh::Mesh;
+    let at = |theta: f64| {
+        let mut s = "T\n0.0\n1 0 0.0\n1.0 1.0 2.0\n0.25 0.0 0.0\n".to_string();
+        for (k, (x, z)) in [(0.0, 0.0), (stagger, -gap)].into_iter().enumerate() {
+            let sec = |y: f64, m: u32| format!("SECTION\n{x} {y} {z} 1.0 {theta} {m} 0.0\n");
+            s += &format!(
+                "SURFACE\nTest{k}\n4 1.0\nCOMPONENT\n1\n{}{}SURFACE\nImages{k}\n4 1.0\nCOMPONENT\n1\n{}{}",
+                sec(0.0, 1),
+                sec(1.0, 1),
+                sec(1.0, 2 * n),
+                sec(1.0 + 2.0 * f64::from(n), 2 * n)
+            );
+        }
+        let f = parse_avl(&s).expect("the generated plates parse");
+        let mesh = Mesh::from_avl(&f, std::path::Path::new("."), false).expect("and mesh");
+        let op = OperatingPoint {
+            alpha: 0.0,
+            beta: 0.0,
+            wrot: Vec3::ZERO,
+            delcon: vec![],
+            mach: 0.0,
+            xyz_ref: f.header.xyz_ref,
+            cdref: 0.0,
+        };
+        let sol = solve(&f, &mesh, &op, &[]).expect("and solve");
+        [sol.surfaces[0].cl, sol.surfaces[2].cl]
+    };
+    let (p, m) = (at(0.5), at(-0.5));
+    let step = 1f64.to_radians();
+    [(p[0] - m[0]) / step, (p[1] - m[1]) / step]
+}
+
+/// Gaps (over chord) drawn on the plate-interference plot.
+pub const INTERFERENCE_GAPS: [f64; 2] = [0.5, 1.0];
+
+/// Staggers with lattice points on the plate-interference plot.
+pub const INTERFERENCE_STAGGERS: [f64; 5] = [-0.5, -0.25, 0.0, 0.25, 0.5];
+
+/// The upper plate's share `cl_α,1/(cl_α,1 + cl_α,2)` of the lumped-vortex
+/// reference ([`crate::analytic::plates_flat_2d`], 50 panels per plate).
+pub fn interference_share(stagger: f64, gap: f64) -> f64 {
+    let r = crate::analytic::plates_flat_2d(&[(0.0, 0.0), (stagger, -gap)], None, 50);
+    r[0].0 / (r[0].0 + r[1].0)
+}
+
+/// The lattice shares at N 32, `[gap][stagger]`, one fresh pair of solves
+/// each.
+pub fn interference_rows() -> Vec<Vec<f64>> {
+    INTERFERENCE_GAPS
+        .iter()
+        .map(|&g| {
+            INTERFERENCE_STAGGERS
+                .iter()
+                .map(|&st| {
+                    let l = two_plate_lattice(st, g, 32);
+                    l[0] / (l[0] + l[1])
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The plot's axes: stagger −1..1 across, share 0.3..0.7 up.
+pub const INTERFERENCE_AXES: (f64, f64, f64, f64) = (-1.0, 1.0, 0.3, 0.7);
+
+/// SVG of the upper plate's share against stagger: the reference curve
+/// for each gap and the lattice points.
+pub fn interference_svg(rows: &[Vec<f64>]) -> String {
+    let (w, h) = (640.0, 420.0);
+    let (left, right, top, bottom) = (70.0, 20.0, 20.0, 60.0);
+    let (x0, x1, y0, y1) = INTERFERENCE_AXES;
+    let sx = |v: f64| left + (w - left - right) * (v - x0) / (x1 - x0);
+    let sy = |v: f64| top + (h - top - bottom) * (y1 - v) / (y1 - y0);
+    let mut s = String::new();
+    let _ = writeln!(
+        s,
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" font-family=\"sans-serif\" font-size=\"12\">"
+    );
+    let _ = writeln!(s, "<rect width=\"{w}\" height=\"{h}\" fill=\"white\"/>");
+    for i in 0..=8 {
+        let v = x0 + (x1 - x0) * f64::from(i) / 8.0;
+        let x = sx(v);
+        let _ = writeln!(
+            s,
+            "<line x1=\"{x:.2}\" y1=\"{:.2}\" x2=\"{x:.2}\" y2=\"{:.2}\" stroke=\"#ddd\"/><text x=\"{x:.2}\" y=\"{:.2}\" text-anchor=\"middle\">{v:.2}</text>",
+            sy(y1),
+            sy(y0),
+            sy(y0) + 16.0
+        );
+    }
+    for i in 0..=8 {
+        let v = y0 + (y1 - y0) * f64::from(i) / 8.0;
+        let y = sy(v);
+        let _ = writeln!(
+            s,
+            "<line x1=\"{:.2}\" y1=\"{y:.2}\" x2=\"{:.2}\" y2=\"{y:.2}\" stroke=\"#ddd\"/><text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"end\">{v:.2}</text>",
+            sx(x0),
+            sx(x1),
+            sx(x0) - 6.0,
+            y + 4.0
+        );
+    }
+    let _ = writeln!(
+        s,
+        "<text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"middle\">stagger / chord (upper plate ahead positive)</text>",
+        sx(0.0),
+        h - 12.0
+    );
+    let _ = writeln!(
+        s,
+        "<text x=\"16\" y=\"{:.2}\" text-anchor=\"middle\" transform=\"rotate(-90 16 {:.2})\">upper plate's share of cl_α</text>",
+        sy(0.5),
+        sy(0.5)
+    );
+    for (k, (&g, row)) in INTERFERENCE_GAPS.iter().zip(rows).enumerate() {
+        let color = COLORS[k];
+        let pts: Vec<String> = (0..=40)
+            .map(|i| {
+                let st = x0 + (x1 - x0) * f64::from(i) / 40.0;
+                format!("{:.3},{:.3}", sx(st), sy(interference_share(st, g)))
+            })
+            .collect();
+        let _ = writeln!(
+            s,
+            "<polyline data-series=\"reference-gap-{g}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"2\" points=\"{}\"/>",
+            pts.join(" ")
+        );
+        let pts: Vec<String> = INTERFERENCE_STAGGERS
+            .iter()
+            .zip(row)
+            .map(|(&st, &v)| format!("{:.3},{:.3}", sx(st), sy(v)))
+            .collect();
+        let _ = writeln!(
+            s,
+            "<polyline data-series=\"lattice-gap-{g}\" fill=\"none\" stroke=\"none\" points=\"{}\"/>",
+            pts.join(" ")
+        );
+        for (&st, &v) in INTERFERENCE_STAGGERS.iter().zip(row) {
+            let _ = writeln!(
+                s,
+                "<circle cx=\"{:.3}\" cy=\"{:.3}\" r=\"4\" fill=\"white\" stroke=\"{color}\" stroke-width=\"2\"/>",
+                sx(st),
+                sy(v)
+            );
+        }
+        let y = top + 20.0 + 18.0 * k as f64;
+        let x = left + 30.0;
+        let _ = writeln!(
+            s,
+            "<line x1=\"{x:.2}\" y1=\"{y:.2}\" x2=\"{:.2}\" y2=\"{y:.2}\" stroke=\"{color}\" stroke-width=\"2\"/><text x=\"{:.2}\" y=\"{:.2}\">gap {g} c: lumped vortices; circles RAVL, N 32</text>",
+            x + 30.0,
+            x + 36.0,
+            y + 4.0
+        );
+    }
+    s.push_str("</svg>\n");
+    s
+}
+
+/// Where the plate-interference plot is committed.
+pub fn interference_svg_path() -> PathBuf {
+    ravl_testdata::workspace_root()
+        .join("docs")
+        .join("theory")
+        .join("plate-interference.svg")
+}

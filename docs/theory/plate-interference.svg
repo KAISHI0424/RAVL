@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420" viewBox="0 0 640 420" font-family="sans-serif" font-size="12">
+<rect width="640" height="420" fill="white"/>
+<line x1="70.00" y1="20.00" x2="70.00" y2="360.00" stroke="#ddd"/><text x="70.00" y="376.00" text-anchor="middle">-1.00</text>
+<line x1="138.75" y1="20.00" x2="138.75" y2="360.00" stroke="#ddd"/><text x="138.75" y="376.00" text-anchor="middle">-0.75</text>
+<line x1="207.50" y1="20.00" x2="207.50" y2="360.00" stroke="#ddd"/><text x="207.50" y="376.00" text-anchor="middle">-0.50</text>
+<line x1="276.25" y1="20.00" x2="276.25" y2="360.00" stroke="#ddd"/><text x="276.25" y="376.00" text-anchor="middle">-0.25</text>
+<line x1="345.00" y1="20.00" x2="345.00" y2="360.00" stroke="#ddd"/><text x="345.00" y="376.00" text-anchor="middle">0.00</text>
+<line x1="413.75" y1="20.00" x2="413.75" y2="360.00" stroke="#ddd"/><text x="413.75" y="376.00" text-anchor="middle">0.25</text>
+<line x1="482.50" y1="20.00" x2="482.50" y2="360.00" stroke="#ddd"/><text x="482.50" y="376.00" text-anchor="middle">0.50</text>
+<line x1="551.25" y1="20.00" x2="551.25" y2="360.00" stroke="#ddd"/><text x="551.25" y="376.00" text-anchor="middle">0.75</text>
+<line x1="620.00" y1="20.00" x2="620.00" y2="360.00" stroke="#ddd"/><text x="620.00" y="376.00" text-anchor="middle">1.00</text>
+<line x1="70.00" y1="360.00" x2="620.00" y2="360.00" stroke="#ddd"/><text x="64.00" y="364.00" text-anchor="end">0.30</text>
+<line x1="70.00" y1="317.50" x2="620.00" y2="317.50" stroke="#ddd"/><text x="64.00" y="321.50" text-anchor="end">0.35</text>
+<line x1="70.00" y1="275.00" x2="620.00" y2="275.00" stroke="#ddd"/><text x="64.00" y="279.00" text-anchor="end">0.40</text>
+<line x1="70.00" y1="232.50" x2="620.00" y2="232.50" stroke="#ddd"/><text x="64.00" y="236.50" text-anchor="end">0.45</text>
+<line x1="70.00" y1="190.00" x2="620.00" y2="190.00" stroke="#ddd"/><text x="64.00" y="194.00" text-anchor="end">0.50</text>
+<line x1="70.00" y1="147.50" x2="620.00" y2="147.50" stroke="#ddd"/><text x="64.00" y="151.50" text-anchor="end">0.55</text>
+<line x1="70.00" y1="105.00" x2="620.00" y2="105.00" stroke="#ddd"/><text x="64.00" y="109.00" text-anchor="end">0.60</text>
+<line x1="70.00" y1="62.50" x2="620.00" y2="62.50" stroke="#ddd"/><text x="64.00" y="66.50" text-anchor="end">0.65</text>
+<line x1="70.00" y1="20.00" x2="620.00" y2="20.00" stroke="#ddd"/><text x="64.00" y="24.00" text-anchor="end">0.70</text>
+<text x="345.00" y="408.00" text-anchor="middle">stagger / chord (upper plate ahead positive)</text>
+<text x="16" y="190.00" text-anchor="middle" transform="rotate(-90 16 190.00)">upper plate's share of cl_α</text>
+<polyline data-series="reference-gap-0.5" fill="none" stroke="#2a6fb0" stroke-width="2" points="70.000,331.633 83.750,330.094 97.500,327.739 111.250,324.575 125.000,320.633 138.750,315.961 152.500,310.616 166.250,304.658 180.000,298.141 193.750,291.116 207.500,283.624 221.250,275.700 235.000,267.374 248.750,258.672 262.500,249.619 276.250,240.245 290.000,230.582 303.750,220.672 317.500,210.564 331.250,200.318 345.000,190.000 358.750,179.682 372.500,169.436 386.250,159.328 400.000,149.418 413.750,139.755 427.500,130.381 441.250,121.328 455.000,112.626 468.750,104.300 482.500,96.376 496.250,88.884 510.000,81.859 523.750,75.342 537.500,69.384 551.250,64.039 565.000,59.367 578.750,55.425 592.500,52.261 606.250,49.906 620.000,48.367"/>
+<polyline data-series="lattice-gap-0.5" fill="none" stroke="none" points="207.500,283.623 276.250,240.285 345.000,190.000 413.750,139.715 482.500,96.377"/>
+<circle cx="207.500" cy="283.623" r="4" fill="white" stroke="#2a6fb0" stroke-width="2"/>
+<circle cx="276.250" cy="240.285" r="4" fill="white" stroke="#2a6fb0" stroke-width="2"/>
+<circle cx="345.000" cy="190.000" r="4" fill="white" stroke="#2a6fb0" stroke-width="2"/>
+<circle cx="413.750" cy="139.715" r="4" fill="white" stroke="#2a6fb0" stroke-width="2"/>
+<circle cx="482.500" cy="96.377" r="4" fill="white" stroke="#2a6fb0" stroke-width="2"/>
+<line x1="100.00" y1="40.00" x2="130.00" y2="40.00" stroke="#2a6fb0" stroke-width="2"/><text x="136.00" y="44.00">gap 0.5 c: lumped vortices; circles RAVL, N 32</text>
+<polyline data-series="reference-gap-1" fill="none" stroke="#c2571a" stroke-width="2" points="70.000,275.523 83.750,273.614 97.500,271.412 111.250,268.912 125.000,266.115 138.750,263.023 152.500,259.641 166.250,255.978 180.000,252.043 193.750,247.851 207.500,243.416 221.250,238.754 235.000,233.884 248.750,228.825 262.500,223.599 276.250,218.227 290.000,212.731 303.750,207.136 317.500,201.466 331.250,195.746 345.000,190.000 358.750,184.254 372.500,178.534 386.250,172.864 400.000,167.269 413.750,161.773 427.500,156.401 441.250,151.175 455.000,146.116 468.750,141.246 482.500,136.584 496.250,132.149 510.000,127.957 523.750,124.022 537.500,120.359 551.250,116.977 565.000,113.885 578.750,111.088 592.500,108.588 606.250,106.386 620.000,104.477"/>
+<polyline data-series="lattice-gap-1" fill="none" stroke="none" points="207.500,243.426 276.250,218.233 345.000,190.000 413.750,161.767 482.500,136.574"/>
+<circle cx="207.500" cy="243.426" r="4" fill="white" stroke="#c2571a" stroke-width="2"/>
+<circle cx="276.250" cy="218.233" r="4" fill="white" stroke="#c2571a" stroke-width="2"/>
+<circle cx="345.000" cy="190.000" r="4" fill="white" stroke="#c2571a" stroke-width="2"/>
+<circle cx="413.750" cy="161.767" r="4" fill="white" stroke="#c2571a" stroke-width="2"/>
+<circle cx="482.500" cy="136.574" r="4" fill="white" stroke="#c2571a" stroke-width="2"/>
+<line x1="100.00" y1="58.00" x2="130.00" y2="58.00" stroke="#c2571a" stroke-width="2"/><text x="136.00" y="62.00">gap 1 c: lumped vortices; circles RAVL, N 32</text>
+</svg>

@@ -7,14 +7,14 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use ravl_aero::{
-    AxisOptions, TotalForceHeader, operating_point, references, solve, total_force_values,
-    total_forces_text,
+    AxisOptions, OperatingPoint, TotalForceHeader, operating_point, references, solve,
+    total_force_values, total_forces_text,
 };
 use ravl_geom::mesh::Mesh;
 use ravl_io::case::{RunFile, companion_path};
 use ravl_io::run::names::RunNames;
 use ravl_io::run::read::{RunGetError, RunTables, read_run_bytes};
-use ravl_io::run::tables::{Constraint, ICTOT, IVTOT, UNNAMED, Variable};
+use ravl_io::run::tables::{Constraint, ICTOT, IVTOT, Parameter, UNNAMED, Variable};
 
 use ravl_cli::cli::CaseArg;
 use ravl_io::avl::AvlFile;
@@ -54,7 +54,7 @@ fn run_file(path: &Path, controls: &[&[u8]]) -> Result<RunFile, String> {
 /// Runs `ravl solve`: the listing on stdout; the file's warnings and any
 /// error on stderr. Exit code 1 when the file can't be read or is refused,
 /// when the run case doesn't exist or needs trim, or when the solver stops.
-pub fn run(path: &Path, case: CaseArg) -> ExitCode {
+pub fn run(path: &Path, case: CaseArg, overrides: &Overrides) -> ExitCode {
     let name = path.display().to_string();
     let fail = |msg: String| {
         eprintln!("ravl solve: {msg}");
@@ -89,12 +89,31 @@ pub fn run(path: &Path, case: CaseArg) -> ExitCode {
         Ok(m) => m,
         Err(e) => return fail(format!("can't build the vortex lattice of {name}: {e}")),
     };
+    let control_names = file.control_names();
+    let mut controls = Vec::new();
+    for (wanted, deg) in &overrides.controls {
+        match control_names.iter().position(|c| c == wanted) {
+            Some(i) => controls.push((i, *deg)),
+            None => {
+                let list = if control_names.is_empty() {
+                    "it has none".to_string()
+                } else {
+                    format!("its controls: {}", control_names.join(", "))
+                };
+                return fail(format!(
+                    "--control {wanted}={deg}: {name} has no control named {wanted:?} ({list})"
+                ));
+            }
+        }
+    }
     let model = Model {
         path,
         name: &name,
         file: &file,
         mesh: &mesh,
         run: &run,
+        overrides,
+        controls,
     };
     match case {
         CaseArg::One(case) => match model.listing(case) {
@@ -143,6 +162,19 @@ pub fn run(path: &Path, case: CaseArg) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// What `--alpha`, `--beta`, `--mach` and `--control` set (task T381).
+#[derive(Debug, Clone, Default)]
+pub struct Overrides {
+    /// Alpha, degrees, set directly.
+    pub alpha: Option<f64>,
+    /// Beta, degrees, set directly.
+    pub beta: Option<f64>,
+    /// The Mach number.
+    pub mach: Option<f64>,
+    /// Control deflections by name, degrees, set directly.
+    pub controls: Vec<(String, f64)>,
+}
+
 /// Why one run case printed no listing.
 enum Stop {
     /// The case needs trim: what `run case N of X.run needs trim (...)`
@@ -159,16 +191,80 @@ struct Model<'a> {
     file: &'a AvlFile,
     mesh: &'a Mesh,
     run: &'a RunFile,
+    overrides: &'a Overrides,
+    /// `overrides.controls` by control index.
+    controls: Vec<(usize, f64)>,
 }
 
 impl Model<'_> {
+    /// The run file with run case `case` (from 1) edited as a `.run`
+    /// file's lines would set the overrides: each overridden variable
+    /// constrained by its own value. `None` without a run file read (the
+    /// default case then takes the overrides in
+    /// [`Self::edited_default_point`]) or without overrides.
+    fn edited_run(&self, case: usize) -> Option<RunFile> {
+        let o = self.overrides;
+        if o.alpha.is_none() && o.beta.is_none() && o.mach.is_none() && self.controls.is_empty() {
+            return None;
+        }
+        let RunFile::Read { tables, report } = self.run else {
+            return None;
+        };
+        let mut tables = tables.clone();
+        let ir = case - 1;
+        if ir < tables.nrun {
+            let mut set = |v: Variable, c: Constraint, value: Option<f64>| {
+                if let Some(x) = value {
+                    tables.icon[ir][v as usize] = c.index();
+                    tables.conval[ir][c.index() - 1] = x;
+                }
+            };
+            set(Variable::Alpha, Constraint::Alpha, o.alpha);
+            set(Variable::Beta, Constraint::Beta, o.beta);
+            for &(i, deg) in &self.controls {
+                tables.icon[ir][IVTOT + i] = ICTOT + i + 1;
+                tables.conval[ir][ICTOT + i] = deg;
+            }
+            if let Some(m) = o.mach {
+                tables.parval[ir][Parameter::Mach as usize] = m;
+            }
+        }
+        Some(RunFile::Read {
+            tables,
+            report: report.clone(),
+        })
+    }
+
+    /// AVL's default case (no run file read) with the overrides: its
+    /// rates are zero, so the angles set directly are all that changes.
+    fn edited_default_point(&self, mut p: OperatingPoint) -> OperatingPoint {
+        let o = self.overrides;
+        let dtr = std::f64::consts::PI / 180.0;
+        if let Some(a) = o.alpha {
+            p.alpha = a * dtr;
+        }
+        if let Some(b) = o.beta {
+            p.beta = b * dtr;
+        }
+        if let Some(m) = o.mach {
+            p.mach = m;
+        }
+        for &(i, deg) in &self.controls {
+            p.delcon[i] = deg;
+        }
+        p
+    }
+
     /// The FT listing of run case `case` (from 1), solved afresh: the
     /// bodies set up about the case's own reference point (T098).
     fn listing(&self, case: usize) -> Result<String, Stop> {
-        let (file, mesh, run) = (self.file, self.mesh, self.run);
+        let (file, mesh) = (self.file, self.mesh);
+        let edited = self.edited_run(case);
+        let run = edited.as_ref().unwrap_or(self.run);
         let axes = AxisOptions::default();
         let control_names = file.control_names();
         let point = match operating_point(run, &file.header, control_names.len(), case - 1, axes) {
+            Ok(p) if edited.is_none() => self.edited_default_point(p),
             Ok(p) => p,
             Err(ravl_aero::DirectError::Trimmed {
                 variable,

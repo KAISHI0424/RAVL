@@ -4,13 +4,25 @@
 .SH NAME
 ravl\-solve \- Run one run case of a configuration (.avl, with the .run file beside it) and print AVL\*(Aqs total forces (the FT listing)
 .SH SYNOPSIS
-\fBravl solve\fR [\fB\-\-case\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl solve\fR [\fB\-\-case\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration (.avl, with the .run file beside it) and print AVL\*(Aqs total forces (the FT listing)
 .SH OPTIONS
 .TP
 \fB\-\-case\fR \fI<N|all>\fR [default: 1]
 The run case to run, from 1 (without a .run file, AVL\*(Aqs one default case), or all: every run case in order, skipping (and naming) those that need trim
+.TP
+\fB\-\-alpha\fR \fI<DEG>\fR
+Set alpha directly to this angle (degrees), as a .run file\*(Aqs `alpha \-> alpha = DEG` line does
+.TP
+\fB\-\-beta\fR \fI<DEG>\fR
+Set beta directly to this angle (degrees)
+.TP
+\fB\-\-mach\fR \fI<M>\fR
+Use this Mach number instead of the run case\*(Aqs
+.TP
+\fB\-\-control\fR \fI<NAME=DEG>\fR
+Set a control\*(Aqs deflection directly (degrees); may be given once per control
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

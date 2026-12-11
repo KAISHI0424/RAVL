@@ -63,8 +63,7 @@ fn every_sample_equals_its_single_cases() {
         let file = format!("{name}.avl");
         let warn = avl_warnings(&dir, &file);
         let all = ravl(&dir, &["solve", &file, "--case", "all"]);
-        let (mut want_out, mut want_err, mut n, mut skipped) =
-            (String::new(), warn.clone(), 0, 0);
+        let (mut want_out, mut want_err, mut n, mut skipped) = (String::new(), warn.clone(), 0, 0);
         loop {
             n += 1;
             let one = ravl(&dir, &["solve", &file, "--case", &n.to_string()]);
@@ -131,12 +130,28 @@ fn direct_and_trimmed_cases() {
     assert!(one.contains(" alpha        ->  alpha       =   5.72958    \n"));
     let case = |n: usize, alpha_line: &str, alpha: &str| {
         one.replace("Run case  1:", &format!("Run case  {n}:"))
-            .replace(" alpha        ->  alpha       =   5.72958    \n", alpha_line)
-            .replace(" alpha     =   5.729578", &format!(" alpha     =   {alpha}"))
+            .replace(
+                " alpha        ->  alpha       =   5.72958    \n",
+                alpha_line,
+            )
+            .replace(
+                " alpha     =   5.729578",
+                &format!(" alpha     =   {alpha}"),
+            )
     };
-    let run = case(1, " alpha        ->  alpha       =   5.72958    \n", "5.729578")
-        + &case(2, " alpha        ->  CL          =   0.30000    \n", "5.729578")
-        + &case(3, " alpha        ->  alpha       =   2.00000    \n", "2.000000");
+    let run = case(
+        1,
+        " alpha        ->  alpha       =   5.72958    \n",
+        "5.729578",
+    ) + &case(
+        2,
+        " alpha        ->  CL          =   0.30000    \n",
+        "5.729578",
+    ) + &case(
+        3,
+        " alpha        ->  alpha       =   2.00000    \n",
+        "2.000000",
+    );
     std::fs::write(dir.join("circle.run"), run).unwrap();
     let all = ravl(&dir, &["solve", "circle.avl", "--case", "all"]);
     let c1 = ravl(&dir, &["solve", "circle.avl", "--case", "1"]);

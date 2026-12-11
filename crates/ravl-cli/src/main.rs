@@ -49,6 +49,7 @@ fn run(cli: Cli) -> ExitCode {
             json,
             mrf,
             trace,
+            listing,
         } => solve::run(
             &file,
             case,
@@ -68,6 +69,7 @@ fn run(cli: Cli) -> ExitCode {
                 hinge: false,
                 mrf,
                 trace,
+                listing,
             },
         ),
         Command::Derivs {

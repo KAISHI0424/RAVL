@@ -216,6 +216,17 @@ pub enum Command {
         /// variable)
         #[arg(long, conflicts_with = "json")]
         trace: bool,
+        /// Print this listing of each solved case instead of the default
+        /// ones, as AVL's command of that name writes it (ST, SM and SB
+        /// start with the totals); may be given more than once, printed in
+        /// the order given
+        #[arg(
+            long,
+            value_name = "CMD",
+            value_parser = listing_arg(),
+            conflicts_with_all = ["surfaces", "strips", "elements", "bodies", "json", "trace"]
+        )]
+        listing: Vec<ravl_aero::Listing>,
     },
     /// Run one run case of a configuration and print AVL's total forces and
     /// stability-axis derivatives (the ST listing), or the geometry-axis
@@ -282,6 +293,20 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+}
+
+/// One of AVL's listing commands by its lower-case name, for
+/// `ravl solve --listing` (T748).
+fn listing_arg() -> impl clap::builder::TypedValueParser<Value = ravl_aero::Listing> {
+    use clap::builder::TypedValueParser;
+    clap::builder::PossibleValuesParser::new(ravl_aero::Listing::ALL.map(|l| l.command())).map(
+        |name| {
+            ravl_aero::Listing::ALL
+                .into_iter()
+                .find(|l| l.command() == name)
+                .expect("a possible value")
+        },
+    )
 }
 
 /// A finite number, for `ravl solve --alpha`, `--beta` and `--mach`.

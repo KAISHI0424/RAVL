@@ -141,6 +141,7 @@ Usage: `ravl solve [OPTIONS] <FILE>`
 | `--json` |  |  | Print the state, total forces, and each surface's and strip's forces as one JSON object instead (see docs/cli-json.md) |
 | `--mrf` | `<DIR>` |  | Also write AVL's machine-readable files of each solved case (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and fs-N.txt for run case N) into this folder, made if missing |
 | `--trace` |  |  | Before the totals of a run case that needs trim, print AVL's listing of its Newton steps (iteration, the change of each variable) |
+| `--listing` | `ft, st, sm, sb, fn, fs, fsb, fe, fb, hm, cn, vm` |  | Print this listing of each solved case instead of the default ones, as AVL's command of that name writes it (ST, SM and SB start with the totals); may be given more than once, printed in the order given |
 
 ## `ravl derivs`
 

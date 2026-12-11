@@ -18,7 +18,7 @@ use ravl_aero::{
     stability_rates, stability_summary, strip_force_blocks, strip_forces_text, surface_force_rows,
     surface_forces_text, total_force_values, total_forces_text, variable_derivatives, vinfab,
 };
-use ravl_aero::{BodyMomentDerivatives, body_moment_derivatives_text};
+use ravl_aero::{BodyMomentDerivatives, Listing, SolvedState, body_moment_derivatives_text};
 use ravl_aero::{
     Session, TRIM_ITERATIONS, TrimStep, Trimmed, case_constraints, exec, trim_listing,
 };
@@ -27,7 +27,7 @@ use ravl_aero::{
     stability_derivatives_mrf, strip_forces_mrf, surface_forces_mrf, total_forces_mrf,
 };
 use ravl_geom::mesh::Mesh;
-use ravl_io::case::{RunFile, companion_path};
+use ravl_io::case::{Case, RunFile, companion_path};
 use ravl_io::run::names::RunNames;
 use ravl_io::run::read::{RunGetError, RunTables, read_run_bytes};
 use ravl_io::run::tables::{Constraint, ICTOT, IVTOT, Parameter, UNNAMED, Variable};
@@ -258,6 +258,9 @@ pub struct Listings {
     /// `--mrf DIR` (T717): also write AVL's machine-readable files of
     /// each solved case into this folder.
     pub mrf: Option<std::path::PathBuf>,
+    /// `--listing CMD` (T748): print these listings (through
+    /// `SolvedState`) instead of the default text.
+    pub listing: Vec<Listing>,
 }
 
 /// ST's columns of the controls or design variables.
@@ -987,6 +990,26 @@ impl Model<'_> {
                 std::fs::write(&path, text)
                     .map_err(|e| Stop::Error(format!("can't write {}: {e}", path.display())))?;
             }
+        }
+        if !l.listing.is_empty() {
+            let edited = self.edited_run(case);
+            let state_case = Case {
+                avl_path: self.path.to_path_buf(),
+                avl: file.clone(),
+                mass_path: companion_path(self.path, "mass"),
+                mass: None,
+                run_path: companion_path(self.path, "run"),
+                run: edited.unwrap_or_else(|| self.run.clone()),
+            };
+            let state = SolvedState {
+                case: &state_case,
+                mesh,
+                point: &point,
+                solution: &solution,
+                run_case: case - 1,
+                axes,
+            };
+            return Ok(l.listing.iter().map(|w| state.text(*w)).collect());
         }
         if l.surfaces {
             let rows = surface_force_rows(mesh, &solution, dir);

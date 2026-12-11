@@ -76,7 +76,8 @@ fn the_command_line_is_the_programs() {
                     "bodies".into(),
                     "json".into(),
                     "mrf".into(),
-                    "trace".into()
+                    "trace".into(),
+                    "listing".into()
                 ]
             ),
             (

@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-solve \- Run one run case of a configuration (.avl, with the .run file beside it) and print AVL\*(Aqs total forces (the FT listing)
 .SH SYNOPSIS
-\fBravl solve\fR [\fB\-\-case\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-surfaces\fR] [\fB\-\-strips\fR] [\fB\-\-elements\fR] [\fB\-\-bodies\fR] [\fB\-\-json\fR] [\fB\-\-mrf\fR] [\fB\-\-trace\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl solve\fR [\fB\-\-case\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-surfaces\fR] [\fB\-\-strips\fR] [\fB\-\-elements\fR] [\fB\-\-bodies\fR] [\fB\-\-json\fR] [\fB\-\-mrf\fR] [\fB\-\-trace\fR] [\fB\-\-listing\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration (.avl, with the .run file beside it) and print AVL\*(Aqs total forces (the FT listing)
 .SH OPTIONS
@@ -44,6 +44,39 @@ Also write AVL\*(Aqs machine\-readable files of each solved case (ft\-N.txt, st\
 .TP
 \fB\-\-trace\fR
 Before the totals of a run case that needs trim, print AVL\*(Aqs listing of its Newton steps (iteration, the change of each variable)
+.TP
+\fB\-\-listing\fR \fI<CMD>\fR
+Print this listing of each solved case instead of the default ones, as AVL\*(Aqs command of that name writes it (ST, SM and SB start with the totals); may be given more than once, printed in the order given
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+ft
+.IP \(bu 2
+st
+.IP \(bu 2
+sm
+.IP \(bu 2
+sb
+.IP \(bu 2
+fn
+.IP \(bu 2
+fs
+.IP \(bu 2
+fsb
+.IP \(bu 2
+fe
+.IP \(bu 2
+fb
+.IP \(bu 2
+hm
+.IP \(bu 2
+cn
+.IP \(bu 2
+vm
+.RE
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

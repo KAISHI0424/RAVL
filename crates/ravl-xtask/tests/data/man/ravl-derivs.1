@@ -1,0 +1,43 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH ravl-derivs 1  "ravl-derivs 0.0.1" 
+.SH NAME
+ravl\-derivs \- Run one run case of a configuration and print AVL\*(Aqs total forces and stability\-axis derivatives (the ST listing), or the geometry\-axis derivatives (SB) with \-\-body
+.SH SYNOPSIS
+\fBravl derivs\fR [\fB\-\-case\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-body\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+.SH DESCRIPTION
+Run one run case of a configuration and print AVL\*(Aqs total forces and stability\-axis derivatives (the ST listing), or the geometry\-axis derivatives (SB) with \-\-body
+.SH OPTIONS
+.TP
+\fB\-\-case\fR \fI<N|all>\fR [default: 1]
+The run case to run, from 1 (without a .run file, AVL\*(Aqs one default case), or all: every run case in order, skipping (and naming) those that need trim
+.TP
+\fB\-\-alpha\fR \fI<DEG>\fR
+Set alpha directly to this angle (degrees)
+.TP
+\fB\-\-beta\fR \fI<DEG>\fR
+Set beta directly to this angle (degrees)
+.TP
+\fB\-\-mach\fR \fI<M>\fR
+Use this Mach number instead of the run case\*(Aqs
+.TP
+\fB\-\-control\fR \fI<NAME=DEG>\fR
+Set a control\*(Aqs deflection directly (degrees); may be given once per control
+.TP
+\fB\-\-body\fR
+Print the geometry\-axis derivatives (AVL\*(Aqs SB listing) instead of the stability\-axis ones (ST)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+<\fIFILE\fR>
+The .avl file
+.SH VERSION
+v0.0.1
+Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL\-3.0\-or\-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.

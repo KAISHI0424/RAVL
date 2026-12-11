@@ -77,6 +77,9 @@ fn help_lists_every_subcommand() {
             .stdout(predicate::str::contains(
                 "  solve     Run one run case of a configuration (.avl, with the .run file beside it) and print AVL's total forces (the FT listing)",
             ))
+            .stdout(predicate::str::contains(
+                "  derivs    Run one run case of a configuration and print AVL's total forces and stability-axis derivatives (the ST listing), or the geometry-axis derivatives (SB) with --body",
+            ))
             .stdout(predicate::str::contains("  help      "));
     }
     ravl()

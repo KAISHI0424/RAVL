@@ -62,6 +62,33 @@ fn run(cli: Cli) -> ExitCode {
                 elements,
                 bodies,
                 json,
+                derivs: None,
+            },
+        ),
+        Command::Derivs {
+            file,
+            case,
+            alpha,
+            beta,
+            mach,
+            controls,
+            body,
+        } => solve::run(
+            &file,
+            case,
+            &solve::Overrides {
+                alpha,
+                beta,
+                mach,
+                controls,
+            },
+            solve::Listings {
+                derivs: Some(if body {
+                    solve::Derivs::Body
+                } else {
+                    solve::Derivs::Stability
+                }),
+                ..Default::default()
             },
         ),
         Command::Stl {

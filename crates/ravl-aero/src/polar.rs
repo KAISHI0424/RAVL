@@ -50,6 +50,8 @@ pub struct SectionPolar {
     /// one before at the last row); 0 when clamped or for a one-row set;
     /// blended like `cd` between sets.
     pub dcd_dcl: f64,
+    /// `dcm/dcl`, from the same segment as `dcd_dcl`.
+    pub dcm_dcl: f64,
     /// What was clamped.
     pub clamped: Clamped,
 }
@@ -66,15 +68,20 @@ pub struct SectionPolar {
 pub fn set_at_cl(set: &PolarSet, cl: f64) -> SectionPolar {
     let n = set.cl.len();
     let slope = |k: usize| (set.cd[k + 1] - set.cd[k]) / (set.cl[k + 1] - set.cl[k]);
+    let mslope = |k: usize| (set.cm[k + 1] - set.cm[k]) / (set.cl[k + 1] - set.cl[k]);
+    let seg = |k: usize| if k + 1 < n { k } else { k - 1 };
     let row = |k: usize, clamped: bool| SectionPolar {
         cd: set.cd[k],
         cm: set.cm[k],
         dcd_dcl: if clamped || n == 1 {
             0.0
-        } else if k + 1 < n {
-            slope(k)
         } else {
-            slope(k - 1)
+            slope(seg(k))
+        },
+        dcm_dcl: if clamped || n == 1 {
+            0.0
+        } else {
+            mslope(seg(k))
         },
         clamped: Clamped {
             cl: clamped,
@@ -92,6 +99,7 @@ pub fn set_at_cl(set: &PolarSet, cl: f64) -> SectionPolar {
                 cd: set.cd[k] + t * (set.cd[k + 1] - set.cd[k]),
                 cm: set.cm[k] + t * (set.cm[k + 1] - set.cm[k]),
                 dcd_dcl: slope(k),
+                dcm_dcl: mslope(k),
                 clamped: Clamped::default(),
             };
         }
@@ -113,6 +121,7 @@ fn blend(a: SectionPolar, b: SectionPolar, t: f64) -> SectionPolar {
         cd: a.cd + t * (b.cd - a.cd),
         cm: a.cm + t * (b.cm - a.cm),
         dcd_dcl: a.dcd_dcl + t * (b.dcd_dcl - a.dcd_dcl),
+        dcm_dcl: a.dcm_dcl + t * (b.dcm_dcl - a.dcm_dcl),
         clamped: a.clamped.or(b.clamped),
     }
 }
@@ -393,6 +402,7 @@ pub fn strip_lookup(
         cd: 0.0,
         cm: 0.0,
         dcd_dcl: 0.0,
+        dcm_dcl: 0.0,
         clamped: Clamped::default(),
     };
     let (a, b) = match (at(l), at(r)) {
@@ -404,6 +414,7 @@ pub fn strip_lookup(
         cd: (1.0 - fc) * a.cd + fc * b.cd,
         cm: (1.0 - fc) * a.cm + fc * b.cm,
         dcd_dcl: (1.0 - fc) * a.dcd_dcl + fc * b.dcd_dcl,
+        dcm_dcl: (1.0 - fc) * a.dcm_dcl + fc * b.dcm_dcl,
         clamped: a.clamped.or(b.clamped),
     })
 }
@@ -579,4 +590,19 @@ pub fn polar_drag<'a>(
     mach: f64,
 ) -> impl Fn(usize, f64) -> Option<(f64, f64)> + 'a {
     move |j, cl| strip_lookup(polars, &weights[j], cl, reynolds[j], mach).map(|p| (p.cd, p.dcd_dcl))
+}
+
+/// The strips' section moments for
+/// [`crate::exec::Prepared::solve_with_polar_moments`]: as [`polar_drag`],
+/// giving `(cm, dcm/dcl)`.
+///
+/// # Panics
+/// (When called) if `weights` or `reynolds` lack strip `j`.
+pub fn polar_moment<'a>(
+    polars: &'a SpanPolars,
+    weights: &'a [StripWeight],
+    reynolds: &'a [f64],
+    mach: f64,
+) -> impl Fn(usize, f64) -> Option<(f64, f64)> + 'a {
+    move |j, cl| strip_lookup(polars, &weights[j], cl, reynolds[j], mach).map(|p| (p.cm, p.dcm_dcl))
 }

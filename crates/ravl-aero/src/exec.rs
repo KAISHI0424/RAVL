@@ -1926,9 +1926,38 @@ impl Prepared {
         mesh: &Mesh,
         point: &OperatingPoint,
         deldes: &[f64],
-        polar: &dyn Fn(usize, f64) -> Option<(f64, f64)>,
+        polar: &StripPolarFn<'_>,
     ) -> Result<Solution, SolveError> {
-        self.solve_with(file, mesh, point, deldes, false, Some(polar))
+        self.solve_with(file, mesh, point, deldes, false, Some((polar, None)))
+    }
+
+    /// [`Prepared::solve_with_polars`] with each strip's section pitching
+    /// moment too ([`crate::sfforc::section_moment`]): `moment(j, cl)`
+    /// gives strip `j`'s `cm` and `dcm/dcl` at its lift coefficient, or
+    /// `None` for none (RAVL's own, improvement plan P6).
+    ///
+    /// # Errors
+    /// As [`Prepared::solve`].
+    ///
+    /// # Panics
+    /// As [`Prepared::solve`].
+    pub fn solve_with_polar_moments(
+        &self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+        polar: &StripPolarFn<'_>,
+        moment: &StripPolarFn<'_>,
+    ) -> Result<Solution, SolveError> {
+        self.solve_with(
+            file,
+            mesh,
+            point,
+            deldes,
+            false,
+            Some((polar, Some(moment))),
+        )
     }
 
     /// [`Prepared::solve`] with the velocities from the unit solutions'
@@ -2290,7 +2319,7 @@ impl Prepared {
         point: &OperatingPoint,
         deldes: &[f64],
         fast: bool,
-        polar: Option<&StripPolarFn<'_>>,
+        polar: Option<(&StripPolarFn<'_>, Option<&StripPolarFn<'_>>)>,
     ) -> Result<Solution, SolveError> {
         self.check_point(mesh, point, deldes)?;
         let header = &file.header;
@@ -2307,7 +2336,7 @@ impl Prepared {
         let cdv = match polar {
             None => strips_viscous(mesh, &mut strips, &mut strip_d, &flow, r, alpha, true)
                 .map_err(SolveError::Polar)?,
-            Some(polar) => crate::sfforc::strips_viscous_with(
+            Some((polar, moment)) => crate::sfforc::strips_viscous_with(
                 mesh,
                 &mut strips,
                 &mut strip_d,
@@ -2315,6 +2344,7 @@ impl Prepared {
                 r,
                 alpha,
                 polar,
+                moment,
             ),
         };
         let stab: Vec<StabilityForce> = strips
@@ -2367,9 +2397,7 @@ impl Prepared {
     }
 }
 
-/// A strip polar for [`Prepared::solve_with_polars`]: strip `j`'s `cd` and
-/// `dcd/dcl` at lift coefficient `cl`.
-type StripPolarFn<'a> = dyn Fn(usize, f64) -> Option<(f64, f64)> + 'a;
+pub use crate::sfforc::StripPolarFn;
 
 #[cfg(test)]
 mod tests {

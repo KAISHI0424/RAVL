@@ -114,3 +114,51 @@ pub fn step_response(
         })
         .collect()
 }
+
+/// The state response at each of `times` to a control doublet from
+/// `x = 0`: `u` for `0 <= t < half`, `-u` for `half <= t < 2 half`, then
+/// zero. Superposes step responses: `s(t) - 2 s(t - half) + s(t - 2 half)`,
+/// with `s` zero before its step.
+///
+/// # Panics
+/// As [`step_response`].
+#[must_use]
+pub fn doublet_response(
+    a: &[[f64; NSYS]; NSYS],
+    b: &[Vec<f64>],
+    u: &[f64],
+    half: f64,
+    times: &[f64],
+) -> Vec<[f64; NSYS]> {
+    let step = |t: f64| -> [f64; NSYS] {
+        if t <= 0.0 {
+            [0.0; NSYS]
+        } else {
+            step_response(a, b, u, &[t])[0]
+        }
+    };
+    times
+        .iter()
+        .map(|&t| {
+            let (s0, s1, s2) = (step(t), step(t - half), step(t - 2.0 * half));
+            std::array::from_fn(|i| s0[i] - 2.0 * s1[i] + s2[i])
+        })
+        .collect()
+}
+
+/// The free response `x(t) = exp(A t) x0` at each of `times` to an initial
+/// state perturbation `x0`.
+#[must_use]
+pub fn initial_response(
+    a: &[[f64; NSYS]; NSYS],
+    x0: &[f64; NSYS],
+    times: &[f64],
+) -> Vec<[f64; NSYS]> {
+    times
+        .iter()
+        .map(|&t| {
+            let e = expm(&Mat::<f64>::from_fn(NSYS, NSYS, |i, j| a[i][j] * t));
+            std::array::from_fn(|i| (0..NSYS).map(|j| e[(i, j)] * x0[j]).sum())
+        })
+        .collect()
+}

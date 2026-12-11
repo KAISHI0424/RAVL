@@ -33,6 +33,10 @@
 //!   `CLBDY`, `CDBDY`, `CYBDY`) to 1e-12 of the sample's largest value of
 //!   each.
 //!
+//! - T827: each surface's forces (`S2SURF`: `CFSURF`, `CMSURF`,
+//!   `CLSURF`, `CDSURF`, `CYSURF`, images included) to 1e-12 of the
+//!   sample's largest value of each.
+//!
 //! The first state is checked by `aero_totals_port`, `sfforc_*_port` and
 //! the FT checks; this one moves alpha and beta to the other sign and
 //! turns every rate, so sign slips and swapped axes show.
@@ -429,4 +433,26 @@ fn body_forces_at_the_second_state_are_avls() {
     }
     assert_eq!(with_bodies, ["bd", "supra", "sub", "supra-big"]);
     assert_eq!(n, 4 * 9);
+}
+
+#[test]
+fn surface_forces_at_the_second_state_are_avls() {
+    let mut n = 0;
+    for (case, d, sol) in solved() {
+        let avl = &d.second.as_ref().unwrap().surfaces;
+        assert_eq!(avl.len(), d.surface_forces.len(), "{case}");
+        let ours: Vec<[f64; 9]> = sol
+            .surfaces
+            .iter()
+            .map(|l| {
+                [
+                    l.cf.x, l.cf.y, l.cf.z, l.cm.x, l.cm.y, l.cm.z, l.cl, l.cd, l.cy,
+                ]
+            })
+            .collect();
+        let avl: Vec<[f64; 9]> = avl.iter().map(row_vals).collect();
+        n += compare(case, "S2SURF", &ours, &avl);
+    }
+    // 168 surfaces (images included), 9 values each.
+    assert_eq!(n, 168 * 9);
 }

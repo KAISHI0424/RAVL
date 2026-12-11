@@ -257,16 +257,19 @@ pub struct SecondState {
     pub total_g: Vec<ForceRow>,
     /// Each body's forces (as `FBODY`, T826).
     pub bodies: Vec<ForceRow>,
+    /// Each surface's forces (as `FSURF`, T827).
+    pub surfaces: Vec<ForceRow>,
 }
 
 /// The rows after `S2STATE`, in order.
-const S2_KEYS: [&str; 9] = [
+const S2_KEYS: [&str; 10] = [
     "S2STRIP", "S2TOT", "S2TOTU", "S2DCP", "S2HINGE", "S2TPFF", "S2TOTD", "S2TOTG", "S2FBODY",
+    "S2SURF",
 ];
 
 impl SecondState {
     /// The rows read of each [`S2_KEYS`] kind.
-    fn counts(&self) -> [usize; 9] {
+    fn counts(&self) -> [usize; 10] {
         [
             self.strips.len(),
             usize::from(self.total.is_some()),
@@ -277,12 +280,13 @@ impl SecondState {
             self.total_d.len(),
             self.total_g.len(),
             self.bodies.len(),
+            self.surfaces.len(),
         ]
     }
 }
 
 /// The rows a complete second state has of each [`S2_KEYS`] kind.
-fn second_full(d: &SolverDump, sampled: usize) -> [usize; 9] {
+fn second_full(d: &SolverDump, sampled: usize) -> [usize; 10] {
     [
         d.strip_forces.len(),
         1,
@@ -293,6 +297,7 @@ fn second_full(d: &SolverDump, sampled: usize) -> [usize; 9] {
         d.ncontrol,
         d.ndesign,
         d.nbody,
+        d.surface_forces.len(),
     ]
 }
 
@@ -505,23 +510,23 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 63] = [
+const KEYS: [&str; 64] = [
     "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
     "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG", "GDSTATE", "GDD", "GDG",
     "FSTRIP", "FSPAN", "FSURF", "FSURFL", "DCP", "DCPD", "DCPG", "FSTRU", "FSTRD", "FSTRG",
     "FSURU", "FSURD", "FSURG", "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT",
     "TPV", "TPVU", "TPFF", "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG", "DCPN",
     "S2STATE", "S2STRIP", "S2TOT", "S2TOTU", "S2DCP", "S2HINGE", "S2TPFF", "S2TOTD", "S2TOTG",
-    "S2FBODY",
+    "S2FBODY", "S2SURF",
 ];
 
 /// The body and total rows after the sensitivity rows (T324), then the
 /// Trefftz-plane rows (T327), then the hinge moments (T099), the
 /// near-field loading (T356) and the second state (T353).
-const TAIL_KEYS: [&str; 28] = [
+const TAIL_KEYS: [&str; 29] = [
     "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT", "TPV", "TPVU", "TPFF",
     "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG", "DCPN", "S2STATE", "S2STRIP", "S2TOT",
-    "S2TOTU", "S2DCP", "S2HINGE", "S2TPFF", "S2TOTD", "S2TOTG", "S2FBODY",
+    "S2TOTU", "S2DCP", "S2HINGE", "S2TPFF", "S2TOTD", "S2TOTG", "S2FBODY", "S2SURF",
 ];
 
 /// The sensitivity rows after the DCP rows (T323).
@@ -1311,10 +1316,11 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     total_d: Vec::new(),
                     total_g: Vec::new(),
                     bodies: Vec::new(),
+                    surfaces: Vec::new(),
                 });
             }
             "S2STRIP" | "S2TOT" | "S2TOTU" | "S2DCP" | "S2HINGE" | "S2TPFF" | "S2TOTD"
-            | "S2TOTG" | "S2FBODY" => {
+            | "S2TOTG" | "S2FBODY" | "S2SURF" => {
                 let full = second_full(&d, want_rows.len());
                 let Some(s) = d.second.as_mut() else {
                     return Err(f.err("before the S2STATE row"));
@@ -1369,7 +1375,8 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                             "S2TOTU" => s.total_u.push(row),
                             "S2TOTD" => s.total_d.push(row),
                             "S2TOTG" => s.total_g.push(row),
-                            _ => s.bodies.push(row),
+                            "S2FBODY" => s.bodies.push(row),
+                            _ => s.surfaces.push(row),
                         }
                     }
                 }
@@ -2774,20 +2781,28 @@ mod tests {
         let n = lines.len();
         let at = |key: &str| lines.iter().position(|l| l.starts_with(key)).unwrap();
         let (state, tot, hinge) = (at("S2STATE "), at("S2TOT "), at("S2HINGE "));
-        let tpff = at("S2TPFF ");
+        let (tpff, surf) = (at("S2TPFF "), at("S2SURF "));
+        let nf = d.surface_forces.len();
+        assert_eq!(s.surfaces.len(), nf);
         assert!(lines[state..].iter().all(|l| l.starts_with("S2")));
         let (rows, ns) = (d.dcp.len(), s.strips.len());
         let mut cases: Vec<(String, String)> = vec![
             (
                 joined(&lines[..n - 1]),
                 format!(
-                    "S2STRIP, S2TOT, S2TOTU, S2DCP, S2HINGE, S2TPFF, S2TOTD, S2TOTG, S2FBODY rows: \
-                     [{ns}, 1, 6, {rows}, 3, 1, 2, 0, 0], expected [{ns}, 1, 6, {rows}, 3, 1, 3, 0, 0]"
+                    "S2STRIP, S2TOT, S2TOTU, S2DCP, S2HINGE, S2TPFF, S2TOTD, S2TOTG, S2FBODY, \
+                     S2SURF rows: [{ns}, 1, 6, {rows}, 3, 1, 3, 0, 0, {}], \
+                     expected [{ns}, 1, 6, {rows}, 3, 1, 3, 0, 0, {nf}]",
+                    nf - 1
                 ),
             ),
             (
                 plane.clone() + lines[n - 1] + "\n",
-                format!("line {}: S2TOTD row: more than 3 rows", n + 1),
+                format!("line {}: S2SURF row: more than {nf} rows", n + 1),
+            ),
+            (
+                joined(&[&lines[..surf], &[lines[surf - 1]], &lines[surf..]].concat()),
+                format!("line {}: S2TOTD row: more than 3 rows", surf + 1),
             ),
             (
                 joined(&[&lines[..tpff - 1], &lines[tpff..]].concat()),
@@ -2841,11 +2856,11 @@ mod tests {
         ));
         let bd_second = parse_solver(&bd).unwrap().second.unwrap();
         assert_eq!(bd_second.bodies.len(), 1);
-        // bd's last row is its body's: a second one is refused.
-        let nb = bl.len();
+        // bd has one body: a second S2FBODY row is refused.
+        let fb = bl.iter().position(|l| l.starts_with("S2FBODY ")).unwrap();
         cases.push((
-            bd.clone() + bl[nb - 1] + "\n",
-            format!("line {}: S2FBODY row: more than 1 rows", nb + 1),
+            joined(&[&bl[..=fb], &[bl[fb]], &bl[fb + 1..]].concat()),
+            format!("line {}: S2FBODY row: more than 1 rows", fb + 2),
         ));
         for (text, want) in cases {
             assert_eq!(err(&text), want);

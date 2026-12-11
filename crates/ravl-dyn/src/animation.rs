@@ -3,6 +3,7 @@
 //! as AVL scales it (`EVNORM`, the user's factor `EIGENF`) and its real
 //! part at each frame time (`EVREAL`) added to the trim attitude.
 
+use crate::autil::{rateki3, rotens3};
 use crate::eigen::{Complex, Mode};
 use crate::sysmat::{NSYS, ip, je};
 
@@ -75,7 +76,6 @@ pub fn mode_frames(
     let dtr = std::f64::consts::PI / 180.0;
     let vee = parval[ip::VEE];
     let efac = evnorm(&mode.vector, bref * unitl, vee) * eigenf;
-    let (sigma, omega) = (mode.value.re, mode.value.im);
     let base = [
         parval[ip::PHI] * dtr,
         parval[ip::THE] * dtr,
@@ -83,24 +83,137 @@ pub fn mode_frames(
     ];
     times
         .iter()
-        .map(|&t| {
-            // EVFAC = CEXP(EVAL*TIMED) * EFAC
-            let g = (sigma * t).exp() * efac;
-            let (s, c) = (omega * t).sin_cos();
-            let f = Complex {
-                re: g * c,
-                im: g * s,
-            };
-            let evr = |j: usize| f.re * mode.vector[j].re - f.im * mode.vector[j].im;
-            ModeFrame {
-                time: t,
-                position: [evr(je::X) / unitl, evr(je::Y) / unitl, evr(je::Z) / unitl],
-                angles: [
-                    base[0] + evr(je::PH),
-                    base[1] + evr(je::TH),
-                    base[2] + evr(je::PS),
-                ],
+        .map(|&t| pose(mode, efac, t, [0.0; 3], base, unitl))
+        .collect()
+}
+
+/// The pose at time `t`: `Re(efac exp(lambda t) v)` added to a baseline
+/// position (AVL length units) and attitude (radians): EVREAL's part.
+fn pose(mode: &Mode, efac: f64, t: f64, pos: [f64; 3], ang: [f64; 3], unitl: f64) -> ModeFrame {
+    let (sigma, omega) = (mode.value.re, mode.value.im);
+    // EVFAC = CEXP(EVAL*TIMED) * EFAC
+    let g = (sigma * t).exp() * efac;
+    let (s, c) = (omega * t).sin_cos();
+    let f = Complex {
+        re: g * c,
+        im: g * s,
+    };
+    let evr = |j: usize| f.re * mode.vector[j].re - f.im * mode.vector[j].im;
+    ModeFrame {
+        time: t,
+        position: [
+            pos[0] + evr(je::X) / unitl,
+            pos[1] + evr(je::Y) / unitl,
+            pos[2] + evr(je::Z) / unitl,
+        ],
+        angles: [
+            ang[0] + evr(je::PH),
+            ang[1] + evr(je::TH),
+            ang[2] + evr(je::PS),
+        ],
+    }
+}
+
+/// One point of the baseline flight path (camera panning off).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PathPoint {
+    /// Time, seconds (AVL's `TIMED`, summed frame by frame).
+    pub time: f64,
+    /// Position in Earth axes, AVL length units, from the origin at time 0.
+    pub position: [f64; 3],
+    /// Bank, elevation and heading, radians.
+    pub angles: [f64; 3],
+}
+
+/// The trimmed aircraft's flight path at `frames` frames `dtimed` seconds
+/// apart, starting at the origin with the run case's attitude: AVL's
+/// predictor-corrector over each frame with the body rates `WROT` and the
+/// freestream `VINF` of the run case (`NTIME` substeps of at most 0.02 rad
+/// of the largest rate).
+// Ported from AVL 3.52 aplotmd.f: PLOTMD (the baseline path, LCPAN off)
+#[must_use]
+pub fn baseline_path(
+    parval: &[f64; ip::TOT],
+    bref: f64,
+    cref: f64,
+    unitl: f64,
+    dtimed: f64,
+    frames: usize,
+) -> Vec<PathPoint> {
+    let dtr = std::f64::consts::PI / 180.0;
+    let (alfa, beta) = (parval[ip::ALFA] * dtr, parval[ip::BETA] * dtr);
+    // VINFAB
+    let vinf = [
+        alfa.cos() * beta.cos(),
+        -beta.sin(),
+        alfa.sin() * beta.cos(),
+    ];
+    let wrot = [
+        parval[ip::ROTX] * 2.0 / bref,
+        parval[ip::ROTX + 1] * 2.0 / cref,
+        parval[ip::ROTX + 2] * 2.0 / bref,
+    ];
+    let wrmax = wrot[0].abs().max(wrot[1].abs()).max(wrot[2].abs());
+    let mut pos = [0.0; 3];
+    let mut ang = [
+        parval[ip::PHI] * dtr,
+        parval[ip::THE] * dtr,
+        parval[ip::PSI] * dtr,
+    ];
+    let mut timed = 0.0;
+    let mut out = Vec::with_capacity(frames);
+    let rates =
+        |rt: &[[f64; 3]; 3], k: usize| rt[k][0] * wrot[0] + rt[k][1] * wrot[1] + rt[k][2] * wrot[2];
+    for frame in 0..frames {
+        if frame > 0 {
+            timed += dtimed;
+            let dtime = dtimed * parval[ip::VEE] / unitl;
+            let damax = wrmax * dtime;
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let ntime = ((damax / 0.02) as usize).max(1);
+            #[allow(clippy::cast_precision_loss)]
+            let dt = dtime / ntime as f64;
+            for _ in 0..ntime {
+                let (rt, _) = rateki3(ang);
+                let dang: [f64; 3] = std::array::from_fn(|k| dt * rates(&rt, k));
+                let angp: [f64; 3] = std::array::from_fn(|k| ang[k] + dang[k]);
+                let (rt, _) = rateki3(angp);
+                let angp: [f64; 3] =
+                    std::array::from_fn(|k| ang[k] + 0.25 * (dang[k] + dt * rates(&rt, k)));
+                let (rt, _) = rateki3(angp);
+                let (tt, _) = rotens3(angp);
+                for k in 0..3 {
+                    pos[k] -= dt * (tt[k][0] * vinf[0] + tt[k][1] * vinf[1] + tt[k][2] * vinf[2]);
+                    ang[k] += dt * rates(&rt, k);
+                }
             }
-        })
+        }
+        out.push(PathPoint {
+            time: timed,
+            position: pos,
+            angles: ang,
+        });
+    }
+    out
+}
+
+/// [`mode_frames`] with camera panning off: each frame's pose is the
+/// [`baseline_path`] point plus the scaled mode at that point's time.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn moving_mode_frames(
+    mode: &Mode,
+    parval: &[f64; ip::TOT],
+    bref: f64,
+    cref: f64,
+    unitl: f64,
+    eigenf: f64,
+    dtimed: f64,
+    frames: usize,
+) -> Vec<ModeFrame> {
+    let efac = evnorm(&mode.vector, bref * unitl, parval[ip::VEE]) * eigenf;
+    baseline_path(parval, bref, cref, unitl, dtimed, frames)
+        .iter()
+        .map(|p| pose(mode, efac, p.time, p.position, p.angles, unitl))
         .collect()
 }

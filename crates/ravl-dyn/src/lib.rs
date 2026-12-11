@@ -79,7 +79,9 @@ pub mod response;
 pub mod runchk;
 pub mod sysmat;
 
-pub use animation::{EFRAC, ModeFrame, evnorm, mode_frames};
+pub use animation::{
+    EFRAC, ModeFrame, PathPoint, baseline_path, evnorm, mode_frames, moving_mode_frames,
+};
 pub use approx::{
     Approximations, approximation_of, approximation_summary, char_poly4, mode_approximations,
     quadratic_roots,

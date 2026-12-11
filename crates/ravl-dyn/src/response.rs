@@ -224,6 +224,137 @@ pub fn sampled_response(
     out
 }
 
+/// Why [`input_response`] refuses a history.
+#[derive(Debug, Clone, PartialEq)]
+pub enum InputError {
+    /// Fewer than two sample times.
+    TooFew(usize),
+    /// The numbers of times and input samples differ.
+    Lengths {
+        /// Number of times.
+        times: usize,
+        /// Number of input samples.
+        inputs: usize,
+    },
+    /// The first step `times[1] - times[0]` is not positive.
+    NotIncreasing(f64),
+    /// The sample times are not evenly spaced: time `index` (0-based) is
+    /// not `times[0] + index * dt` to 1e-9 of `dt`.
+    Uneven {
+        /// The first time out of place.
+        index: usize,
+        /// The time found there.
+        found: f64,
+        /// The time expected there.
+        expected: f64,
+    },
+}
+
+impl std::fmt::Display for InputError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooFew(n) => write!(f, "an input history needs at least 2 times, got {n}"),
+            Self::NotIncreasing(step) => {
+                write!(f, "times must increase: the first step is {step}")
+            }
+            Self::Lengths { times, inputs } => {
+                write!(f, "{times} times but {inputs} input samples")
+            }
+            Self::Uneven {
+                index,
+                found,
+                expected,
+            } => write!(
+                f,
+                "time {} is {found}, expected {expected}: times must be evenly spaced",
+                index + 1
+            ),
+        }
+    }
+}
+
+impl std::error::Error for InputError {}
+
+/// The states at each of `times` for a sampled control history joined by
+/// straight lines (a first-order hold, as MATLAB's `lsim` with
+/// `'foh'`), from `x = 0` at `times[0]`: `inputs[k]` is the controls at
+/// `times[k]`. Exact for a piecewise-linear history: each interval is
+/// `x(k + 1) = Phi x(k) + G1 u(k) + G2 (u(k + 1) - u(k))`, read from the
+/// exponential of `[[A dt, B dt, 0], [0, 0, I], [0, 0, 0]]`. The times
+/// must be evenly spaced.
+///
+/// # Errors
+/// [`InputError`] for fewer than two times, a count of samples that
+/// differs from the times', a first step that is not positive or uneven
+/// times.
+///
+/// # Panics
+/// As [`discretize`], or when a sample's length differs from `b`'s columns.
+pub fn input_response(
+    a: &[[f64; NSYS]; NSYS],
+    b: &[Vec<f64>],
+    times: &[f64],
+    inputs: &[Vec<f64>],
+) -> Result<Vec<[f64; NSYS]>, InputError> {
+    if times.len() < 2 {
+        return Err(InputError::TooFew(times.len()));
+    }
+    if times.len() != inputs.len() {
+        return Err(InputError::Lengths {
+            times: times.len(),
+            inputs: inputs.len(),
+        });
+    }
+    let dt = times[1] - times[0];
+    if dt.is_nan() || dt <= 0.0 {
+        return Err(InputError::NotIncreasing(dt));
+    }
+    for (index, &found) in times.iter().enumerate() {
+        #[allow(clippy::cast_precision_loss)]
+        let expected = times[0] + index as f64 * dt;
+        if (found - expected).abs().is_nan() || (found - expected).abs() > 1e-9 * dt {
+            return Err(InputError::Uneven {
+                index,
+                found,
+                expected,
+            });
+        }
+    }
+    assert_eq!(b.len(), NSYS, "b needs one row per state");
+    let nc = b[0].len();
+    assert!(b.iter().all(|r| r.len() == nc), "b rows differ in length");
+    for u in inputs {
+        assert_eq!(u.len(), nc, "control sample length");
+    }
+    let n = NSYS + 2 * nc;
+    let m = Mat::<f64>::from_fn(n, n, |i, j| {
+        if i < NSYS && j < NSYS {
+            a[i][j] * dt
+        } else if i < NSYS && j < NSYS + nc {
+            b[i][j - NSYS] * dt
+        } else if i >= NSYS && i < NSYS + nc && j == i + nc {
+            1.0
+        } else {
+            0.0
+        }
+    });
+    let e = expm(&m);
+    let mut x = [0.0; NSYS];
+    let mut out = vec![x];
+    for k in 0..inputs.len() - 1 {
+        let (u0, u1) = (&inputs[k], &inputs[k + 1]);
+        x = std::array::from_fn(|i| {
+            let mut v: f64 = (0..NSYS).map(|j| e[(i, j)] * x[j]).sum();
+            for c in 0..nc {
+                v += e[(i, NSYS + c)] * u0[c] + e[(i, NSYS + nc + c)] * (u1[c] - u0[c]);
+            }
+            v
+        });
+        out.push(x);
+    }
+    Ok(out)
+}
+
 /// The frequency response `(i w I - A)^-1 B` at the angular frequency `w`
 /// (rad/s): one row per state, one column per control (the columns of
 /// `b`). At `w = 0` this is `-A^-1 B`, which needs a nonsingular `A`; the

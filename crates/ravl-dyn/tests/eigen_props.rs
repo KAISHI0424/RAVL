@@ -3,6 +3,11 @@
 //! all 12 sum to the trace, and scaling A and the speed by k scales the
 //! eigenvalues by k and keeps the same ones. 64 proptest cases each,
 //! eigenvalues to 1e-9 of the spectral radius.
+//!
+//! T375: on random 12 by 12 matrices too: the eigenvalues come in exact
+//! conjugate pairs, sum to the trace and multiply to the determinant, and a
+//! similarity transform keeps them (to 1e-9 of the matrix norm); dropping
+//! one value of a pair fails the checks.
 
 use faer::linalg::solvers::DenseSolveCore;
 use proptest::prelude::*;
@@ -133,4 +138,96 @@ fn all_of_them_sum_to_the_trace() {
         );
         assert!(im.abs() <= tol, "system {n}: imaginary sum {im}");
     }
+}
+
+/// All 12 eigenvalues of `a` (zero speed: no ETOL filter).
+fn all(a: &[[f64; NSYS]; NSYS]) -> Vec<Eigenvalue> {
+    eigenvalues(a, 0.0, 1.0, 1.0).unwrap()
+}
+
+/// The pair, trace and determinant checks of a full set of eigenvalues.
+fn spectrum_checks(a: &[[f64; NSYS]; NSYS], e: &[Eigenvalue]) -> Result<(), String> {
+    let norm = a.iter().flatten().map(|x| x * x).sum::<f64>().sqrt();
+    if e.len() != NSYS {
+        return Err(format!("{} eigenvalues", e.len()));
+    }
+    for v in e.iter().filter(|v| v.im != 0.0) {
+        let pairs = e.iter().filter(|w| w.re == v.re && w.im == -v.im).count();
+        if pairs != 1 {
+            return Err(format!("{v:?} has {pairs} conjugates"));
+        }
+    }
+    let trace: f64 = (0..NSYS).map(|i| a[i][i]).sum();
+    let (re, im) = e.iter().fold((0.0, 0.0), |s, v| (s.0 + v.re, s.1 + v.im));
+    if (re - trace).abs() > 1e-9 * norm || im.abs() > 1e-9 * norm {
+        return Err(format!("sum {re} {im}, trace {trace}"));
+    }
+    // The product of the eigenvalues and the determinant (by faer's LU),
+    // to 1e-9 of Hadamard's bound on the determinant (the product of the
+    // row norms), which also covers matrices with zero eigenvalues.
+    let (mut pr, mut pi) = (1.0f64, 0.0f64);
+    for v in e {
+        (pr, pi) = (pr * v.re - pi * v.im, pr * v.im + pi * v.re);
+    }
+    let hadamard: f64 = a
+        .iter()
+        .map(|row| row.iter().map(|x| x * x).sum::<f64>().sqrt())
+        .product();
+    let det = faer::Mat::<f64>::from_fn(NSYS, NSYS, |i, j| a[i][j]).determinant();
+    if (pr - det).abs() > 1e-9 * hadamard || pi.abs() > 1e-9 * hadamard {
+        return Err(format!(
+            "product {pr} {pi}, determinant {det}, bound {hadamard}"
+        ));
+    }
+    Ok(())
+}
+
+fn random_matrix(r: &[f64]) -> [[f64; NSYS]; NSYS] {
+    std::array::from_fn(|i| std::array::from_fn(|j| r[i * NSYS + j]))
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn random_matrices_pairs_trace_determinant(
+        r in prop::collection::vec(-1.0f64..1.0, NSYS * NSYS),
+    ) {
+        let a = random_matrix(&r);
+        let e = all(&a);
+        prop_assert!(spectrum_checks(&a, &e).is_ok(), "{:?}", spectrum_checks(&a, &e));
+    }
+
+    #[test]
+    fn random_matrices_similarity(
+        r in prop::collection::vec(-1.0f64..1.0, NSYS * NSYS),
+        q in prop::collection::vec(-1.0f64..1.0, NSYS * NSYS),
+    ) {
+        let a = random_matrix(&r);
+        let t = faer::Mat::<f64>::from_fn(NSYS, NSYS, |i, j| {
+            f64::from(u8::from(i == j)) + 0.2 * q[i * NSYS + j]
+        });
+        let ti = t.partial_piv_lu().inverse();
+        let am = faer::Mat::<f64>::from_fn(NSYS, NSYS, |i, j| a[i][j]);
+        let b = &t * &am * &ti;
+        let b: [[f64; NSYS]; NSYS] = std::array::from_fn(|i| std::array::from_fn(|j| b[(i, j)]));
+        let norm = a.iter().flatten().map(|x| x * x).sum::<f64>().sqrt();
+        let (ea, eb) = (all(&a), all(&b));
+        prop_assert!(same_set(&eb, &ea, 1e-9 * norm).is_ok(), "{:?}", same_set(&eb, &ea, 1e-9 * norm));
+    }
+}
+
+/// A set with one value of a complex pair dropped (and a stand-in added)
+/// fails the checks.
+#[test]
+fn a_dropped_pair_member_fails() {
+    let (a, ..) = systems()[0];
+    let mut e = all(&a);
+    let k = e.iter().position(|v| v.im > 0.0).unwrap();
+    e[k] = Eigenvalue {
+        re: e[k].re,
+        im: 0.0,
+    };
+    assert!(spectrum_checks(&a, &e).is_err());
+    assert!(spectrum_checks(&a, &all(&a)).is_ok());
 }

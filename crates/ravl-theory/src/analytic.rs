@@ -409,6 +409,30 @@ pub fn lifting_line_yaw_due_to_roll_rate(
     tilt + (plus - minus) / 2.0 / cl
 }
 
+/// Yaw damping over lift squared, `Cn_r / CL²` (per `r b/2V`, standard
+/// axes), of an untwisted wing of aspect ratio `ar` and chord shape
+/// `chord(|η|)` (`a0 = 2π`) with no profile drag, from Prandtl's lifting
+/// line. A yaw rate about the stability z axis adds `u = −r y` along the
+/// free stream: it tilts no section force, but the circulation follows
+/// the faster wing, an antisymmetric twist `−α r̂ η`, and the induced drag
+/// of that load against the symmetric one yaws the wing
+/// ([`lifting_line_yawing_moment`], its cross term). With
+/// `α = CL/(π AR A1)` the moment is quadratic in `CL`. For the elliptic
+/// wing it is `−3 (AR + 2)/(8 π AR (AR + 4))`.
+///
+/// Source: Etkin and Reid, *Dynamics of Flight*, 3rd ed., chapter 5 (the
+/// wing's `Cn_r` from the drag of the yawing wing); Anderson,
+/// *Fundamentals of Aerodynamics*, 6th ed., chapter 5 (the Fourier
+/// lifting line and its induced drag).
+pub fn lifting_line_yaw_damping(chord: impl Fn(f64) -> f64, ar: f64, n_terms: usize) -> f64 {
+    let a = lifting_line_coefficients(&chord, ar, |_| 1.0, n_terms);
+    let alpha_per_cl = 1.0 / (PI * ar * a[0]);
+    // Bilinear: the central difference in the yaw rate is exact.
+    let plus = lifting_line_yawing_moment(&chord, ar, |eta| 1.0 - eta, n_terms);
+    let minus = lifting_line_yawing_moment(&chord, ar, |eta| 1.0 + eta, n_terms);
+    (plus - minus) / 2.0 * alpha_per_cl * alpha_per_cl
+}
+
 /// Downwash angle per radian of angle of attack, `dε/dα`, at the point
 /// `(x, y, z)` (in units of the span `b`, origin at the root quarter
 /// chord, x aft, y right, z up) behind an untwisted wing of aspect ratio
@@ -1338,6 +1362,16 @@ mod tests {
             let want = -0.125 + 3.0 / (4.0 * (ar + 4.0));
             let got = lifting_line_yaw_due_to_roll_rate(ellipse, ar, 40);
             assert!((got - want).abs() < 1e-4, "AR {ar}: {got} {want}");
+        }
+    }
+
+    #[test]
+    fn yaw_damping_of_the_elliptic_wing() {
+        let ellipse = |eta: f64| (1.0 - eta * eta).max(0.0).sqrt();
+        for ar in [4.0, 8.0, 20.0, 50.0] {
+            let want = -3.0 * (ar + 2.0) / (8.0 * PI * ar * (ar + 4.0));
+            let got = lifting_line_yaw_damping(ellipse, ar, 40);
+            assert!((got / want - 1.0).abs() < 1e-3, "AR {ar}: {got} {want}");
         }
     }
 }

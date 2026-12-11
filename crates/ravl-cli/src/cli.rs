@@ -175,7 +175,42 @@ pub enum Command {
         /// naming) those that need trim
         #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
         case: CaseArg,
+        /// Set alpha directly to this angle (degrees), as a .run file's
+        /// `alpha -> alpha = DEG` line does
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        alpha: Option<f64>,
+        /// Set beta directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        beta: Option<f64>,
+        /// Use this Mach number instead of the run case's
+        #[arg(long, value_name = "M", value_parser = finite, allow_negative_numbers = true)]
+        mach: Option<f64>,
+        /// Set a control's deflection directly (degrees); may be given
+        /// once per control
+        #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
+        controls: Vec<(String, f64)>,
     },
+}
+
+/// A finite number, for `ravl solve --alpha`, `--beta` and `--mach`.
+fn finite(s: &str) -> Result<f64, String> {
+    match s.parse::<f64>() {
+        Ok(v) if v.is_finite() => Ok(v),
+        _ => Err("must be a finite number".into()),
+    }
+}
+
+/// `NAME=DEG`, for `ravl solve --control`.
+fn control_arg(s: &str) -> Result<(String, f64), String> {
+    let Some((name, deg)) = s.rsplit_once('=') else {
+        return Err("must be NAME=DEG (a control name and a deflection in degrees)".into());
+    };
+    if name.is_empty() {
+        return Err("must be NAME=DEG: the control name is missing".into());
+    }
+    finite(deg)
+        .map(|d| (name.to_string(), d))
+        .map_err(|_| format!("must be NAME=DEG: {deg:?} is not a finite number"))
 }
 
 /// `ravl solve --case` (tasks T350, T704).
@@ -366,6 +401,29 @@ mod tests {
                 ..
             }
         ));
+        let cli = Cli::try_parse_from([
+            "ravl",
+            "solve",
+            "a.avl",
+            "--alpha",
+            "-2.5",
+            "--control",
+            "flap=3",
+            "--control",
+            "a=b=-1",
+        ])
+        .unwrap();
+        let Command::Solve {
+            alpha, controls, ..
+        } = cli.command
+        else {
+            panic!()
+        };
+        assert_eq!(alpha, Some(-2.5));
+        assert_eq!(
+            controls,
+            [("flap".to_string(), 3.0), ("a=b".to_string(), -1.0)]
+        );
         let cli = Cli::try_parse_from(["ravl", "fmt", "a.avl", "--check"]).unwrap();
         assert_eq!(cli.command.pending_task(), None);
         let cli = Cli::try_parse_from(["ravl", "stl", "a.avl", "-o", "a.stl"]).unwrap();

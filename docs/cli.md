@@ -128,3 +128,7 @@ Usage: `ravl solve [OPTIONS] <FILE>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--case` | `<N\|all>` | `1` | The run case to run, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those that need trim |
+| `--alpha` | `<DEG>` |  | Set alpha directly to this angle (degrees), as a .run file's `alpha -> alpha = DEG` line does |
+| `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
+| `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
+| `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |

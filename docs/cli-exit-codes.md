@@ -82,3 +82,6 @@ AVL's start-up stops; and `fs.txt`, AVL's strip-force MRF file for
 | `ravl solve testdes.avl --case 0` | Run cases count from 1 | 2 |
 | `ravl solve circle.avl --case all` | Every run case is solved | 0 |
 | `ravl solve bd.avl --case all` | Run cases that need trim are named and skipped | 1 |
+| `ravl solve circle.avl --alpha 3 --mach 0.2` | Solves run case 1 at alpha 3 and Mach 0.2 | 0 |
+| `ravl solve circle.avl --control flap=2` | `circle.avl` has no control named `flap` | 1 |
+| `ravl solve circle.avl --alpha nan` | Not a finite number | 2 |

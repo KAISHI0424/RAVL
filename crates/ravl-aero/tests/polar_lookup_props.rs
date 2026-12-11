@@ -6,6 +6,9 @@
 //! - the lookup is continuous: just below and just above every set's
 //!   Reynolds and Mach number and every row's cl it agrees with the value
 //!   there to 1e-12 (no jump where the blending switches sets or rows).
+//! - T1094: `dcd_dcl` and `dcm_dcl` equal central differences of the
+//!   lookup in cl away from every row's cl (to 1e-9), and are exactly 0
+//!   past every set's cl range.
 
 use proptest::prelude::*;
 use ravl_aero::polar::lookup;
@@ -100,6 +103,24 @@ proptest! {
                 let q = lookup(&t, cl, re0, s.mach + d);
                 prop_assert!(close(q.cd, at.cd) && close(q.cm, at.cm), "Mach {} {:+e}", s.mach, d);
             }
+        }
+    }
+
+    #[test]
+    fn slopes_are_the_cl_derivatives(t in table(), cl in -1.0f64..2.5, lre in 4.5f64..7.5, mach in -0.1f64..0.8) {
+        let re = 10f64.powf(lre);
+        let h = 1e-6;
+        let near_row = t.iter().flat_map(|s| s.cl.iter()).any(|&c| (c - cl).abs() < 1e-4);
+        prop_assume!(!near_row);
+        let p = lookup(&t, cl, re, mach);
+        let (up, down) = (lookup(&t, cl + h, re, mach), lookup(&t, cl - h, re, mach));
+        let fd_cd = (up.cd - down.cd) / (2.0 * h);
+        let fd_cm = (up.cm - down.cm) / (2.0 * h);
+        prop_assert!((fd_cd - p.dcd_dcl).abs() <= 1e-9 * (1.0 + p.dcd_dcl.abs()), "cd {} vs {}", fd_cd, p.dcd_dcl);
+        prop_assert!((fd_cm - p.dcm_dcl).abs() <= 1e-9 * (1.0 + p.dcm_dcl.abs()), "cm {} vs {}", fd_cm, p.dcm_dcl);
+        let (lo, hi) = bounds(&t, |s| &s.cl);
+        if cl > hi || cl < lo {
+            prop_assert!(p.dcd_dcl == 0.0 && p.dcm_dcl == 0.0 && p.clamped.cl);
         }
     }
 }

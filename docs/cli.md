@@ -16,6 +16,7 @@ Usage: `ravl <COMMAND>`
 | [`ravl stl`](#ravl-stl) | Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each |
 | [`ravl diff-mrf`](#ravl-diff-mrf) | Compare two MRF files (AVL's machine-readable output) as RAVL's tests do: equal text and layout, numbers within a tolerance |
 | [`ravl solve`](#ravl-solve) | Run one run case of a configuration (.avl, with the .run file beside it) and print AVL's total forces (the FT listing) |
+| [`ravl derivs`](#ravl-derivs) | Run one run case of a configuration and print AVL's total forces and stability-axis derivatives (the ST listing), or the geometry-axis derivatives (SB) with --body |
 
 ## `ravl check`
 
@@ -137,3 +138,22 @@ Usage: `ravl solve [OPTIONS] <FILE>`
 | `--elements` |  |  | Also print the vortex strengths and loads of each element (AVL's FE listing) |
 | `--bodies` |  |  | Also print the forces of each body (AVL's FB listing) |
 | `--json` |  |  | Print the state, total forces, and each surface's and strip's forces as one JSON object instead (see docs/cli-json.md) |
+
+## `ravl derivs`
+
+Run one run case of a configuration and print AVL's total forces and stability-axis derivatives (the ST listing), or the geometry-axis derivatives (SB) with --body
+
+Usage: `ravl derivs [OPTIONS] <FILE>`
+
+| Argument | Meaning |
+|----------|---------|
+| `<FILE>` | The .avl file |
+
+| Option | Value | Default | Meaning |
+|--------|-------|---------|---------|
+| `--case` | `<N\|all>` | `1` | The run case to run, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those that need trim |
+| `--alpha` | `<DEG>` |  | Set alpha directly to this angle (degrees) |
+| `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
+| `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
+| `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
+| `--body` |  |  | Print the geometry-axis derivatives (AVL's SB listing) instead of the stability-axis ones (ST) |

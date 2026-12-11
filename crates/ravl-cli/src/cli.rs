@@ -207,6 +207,35 @@ pub enum Command {
         #[arg(long, conflicts_with_all = ["surfaces", "strips", "elements", "bodies"])]
         json: bool,
     },
+    /// Run one run case of a configuration and print AVL's total forces and
+    /// stability-axis derivatives (the ST listing), or the geometry-axis
+    /// derivatives (SB) with --body
+    Derivs {
+        /// The .avl file
+        file: PathBuf,
+        /// The run case to run, from 1 (without a .run file, AVL's one
+        /// default case), or all: every run case in order, skipping (and
+        /// naming) those that need trim
+        #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
+        case: CaseArg,
+        /// Set alpha directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        alpha: Option<f64>,
+        /// Set beta directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        beta: Option<f64>,
+        /// Use this Mach number instead of the run case's
+        #[arg(long, value_name = "M", value_parser = finite, allow_negative_numbers = true)]
+        mach: Option<f64>,
+        /// Set a control's deflection directly (degrees); may be given
+        /// once per control
+        #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
+        controls: Vec<(String, f64)>,
+        /// Print the geometry-axis derivatives (AVL's SB listing) instead
+        /// of the stability-axis ones (ST)
+        #[arg(long)]
+        body: bool,
+    },
 }
 
 /// A finite number, for `ravl solve --alpha`, `--beta` and `--mach`.
@@ -339,7 +368,8 @@ impl Command {
             | Command::Stl { .. }
             | Command::Runcases { .. }
             | Command::DiffMrf { .. }
-            | Command::Solve { .. } => None,
+            | Command::Solve { .. }
+            | Command::Derivs { .. } => None,
         }
     }
 }
@@ -395,7 +425,7 @@ mod tests {
         assert_eq!(
             names,
             [
-                "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve"
+                "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs"
             ]
         );
         let cli = Cli::try_parse_from(["ravl", "diff-mrf", "a", "b"]).unwrap();

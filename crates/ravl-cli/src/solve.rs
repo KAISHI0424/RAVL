@@ -7,11 +7,14 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
+use ravl_aero::tpforc::FarFieldValues;
 use ravl_aero::{
     AxisOptions, BodyForceHeader, OperatingPoint, Solution, TotalForceHeader, TotalForceValues,
-    body_force_row, body_forces_text, element_blocks, element_forces_text, operating_point,
-    references, solve, strip_force_blocks, strip_forces_text, surface_force_rows,
-    surface_forces_text, total_force_values, total_forces_text,
+    VariableColumn, VariableDerivative, body_axis_derivatives, body_axis_derivatives_text,
+    body_force_row, body_forces_text, element_blocks, element_forces_text, force_derivatives,
+    moment_derivatives, operating_point, references, solve, stability_derivatives_text,
+    stability_rates, stability_summary, strip_force_blocks, strip_forces_text, surface_force_rows,
+    surface_forces_text, total_force_values, total_forces_text, variable_derivatives, vinfab,
 };
 use ravl_geom::mesh::Mesh;
 use ravl_io::case::{RunFile, companion_path};
@@ -55,13 +58,19 @@ fn run_file(path: &Path, controls: &[&[u8]]) -> Result<RunFile, String> {
     }
 }
 
-/// Runs `ravl solve`: the listing on stdout; the file's warnings and any
-/// error on stderr. Exit code 1 when the file can't be read or is refused,
-/// when the run case doesn't exist or needs trim, or when the solver stops.
+/// Runs `ravl solve` (or `ravl derivs`, T379): the listing on stdout; the
+/// file's warnings and any error on stderr. Exit code 1 when the file
+/// can't be read or is refused, when the run case doesn't exist or needs
+/// trim, or when the solver stops.
 pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings) -> ExitCode {
+    let command = if listings.derivs.is_some() {
+        "derivs"
+    } else {
+        "solve"
+    };
     let name = path.display().to_string();
     let fail = |msg: String| {
-        eprintln!("ravl solve: {msg}");
+        eprintln!("ravl {command}: {msg}");
         ExitCode::FAILURE
     };
     let bytes = match std::fs::read(path) {
@@ -128,7 +137,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
             Ok(text) => print!("{text}"),
             Err(Stop::Trim(why)) => {
                 return fail(format!(
-                    "{why}; ravl solve runs only run cases whose variables are all set directly"
+                    "{why}; ravl {command} runs only run cases whose variables are all set directly"
                 ));
             }
             Err(Stop::Error(msg)) => return fail(msg),
@@ -149,7 +158,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
                 match model.listing(case) {
                     Ok(text) => print!("{text}"),
                     Err(Stop::Trim(why)) => {
-                        eprintln!("ravl solve: skipped {why}");
+                        eprintln!("ravl {command}: skipped {why}");
                         skipped += 1;
                     }
                     Err(Stop::Error(msg)) => return fail(msg),
@@ -158,7 +167,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
             if skipped > 0 {
                 let cases = |k: usize| format!("{k} run case{}", if k == 1 { "" } else { "s" });
                 return fail(format!(
-                    "{} of {} need trim and {} skipped; ravl solve runs only run cases whose \
+                    "{} of {} need trim and {} skipped; ravl {command} runs only run cases whose \
                      variables are all set directly",
                     skipped,
                     cases(n),
@@ -230,6 +239,36 @@ pub struct Listings {
     pub elements: bool,
     /// FB: the forces of each body.
     pub bodies: bool,
+    /// `ravl derivs` (T379): the derivative listing printed after FT.
+    pub derivs: Option<Derivs>,
+}
+
+/// ST's columns of the controls or design variables.
+fn columns<'a>(
+    names: &[&'a str],
+    derivs: &[VariableDerivative],
+    far_field: &[FarFieldValues],
+) -> Vec<VariableColumn<'a>> {
+    names
+        .iter()
+        .zip(derivs)
+        .zip(far_field)
+        .map(|((n, d), f)| VariableColumn {
+            name: n,
+            derivs: *d,
+            far_field: *f,
+        })
+        .collect()
+}
+
+/// The derivative listing `ravl derivs` prints after the total forces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Derivs {
+    /// AVL's ST: the stability-axis derivatives, neutral point and
+    /// spiral parameter.
+    Stability,
+    /// AVL's SB: the geometry-axis (body-axis) derivatives.
+    Body,
 }
 
 /// A number in the geometry JSON's rules: a JSON number when finite (the
@@ -590,6 +629,30 @@ impl Model<'_> {
         }
         if l.elements {
             out += &element_forces_text(axes, &element_blocks(mesh, &solution, xyz_ref, dir));
+        }
+        match l.derivs {
+            Some(Derivs::Stability) => {
+                let t = &solution.totals;
+                let fs = vinfab(point.alpha, point.beta);
+                let rates = stability_rates(point.wrot, point.alpha, dir);
+                let (dc, dg) = variable_derivatives(t, point.alpha, dir);
+                let design_names = file.design_names();
+                out += &stability_derivatives_text(
+                    &force_derivatives(t, &fs, &rates, refs),
+                    &moment_derivatives(t, &fs, &rates, point.alpha, dir, refs),
+                    &columns(&control_names, &dc, &solution.far_field.d),
+                    &columns(&design_names, &dg, &solution.far_field.g),
+                    &stability_summary(t, &fs, &rates, point.alpha, xyz_ref[0], refs),
+                );
+            }
+            Some(Derivs::Body) => {
+                out += &body_axis_derivatives_text(
+                    &body_axis_derivatives(&solution.totals, dir, refs),
+                    &control_names,
+                    &file.design_names(),
+                );
+            }
+            None => {}
         }
         if l.bodies {
             let rows: Vec<_> = mesh

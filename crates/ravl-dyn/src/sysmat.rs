@@ -43,6 +43,8 @@ pub mod je {
 
 /// Run-case parameter indices (0-based) of AVL's `PARVAL` (`IPALFA` ...).
 pub mod ip {
+    /// `IPCL`: lift coefficient (EXEC stores the trimmed CL here).
+    pub const CL: usize = 5;
     /// `IPPHI`: bank angle, degrees.
     pub const PHI: usize = 7;
     /// `IPTHE`: elevation angle, degrees.

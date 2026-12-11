@@ -24,6 +24,8 @@ pub enum LocusError {
     Refused(f64, Vec<Missing>),
     /// The eigensolver failed on a row.
     Eigen(f64, EigenError),
+    /// A level-flight sweep needs a positive run-case CL (the value held).
+    NoLift(f64),
 }
 
 impl std::fmt::Display for LocusError {
@@ -31,6 +33,7 @@ impl std::fmt::Display for LocusError {
         match self {
             Self::Refused(v, m) => write!(f, "SYSMAT refused the row at {v}: missing {m:?}"),
             Self::Eigen(v, e) => write!(f, "no eigenvalues at {v}: {}", e.0),
+            Self::NoLift(cl) => write!(f, "level flight needs a positive CL, not {cl}"),
         }
     }
 }
@@ -55,10 +58,47 @@ pub fn root_locus(
     values: &[f64],
 ) -> Result<Vec<LocusRow>, LocusError> {
     assert!(index < ip::TOT, "PARVAL index {index}");
+    locus_by(inp, values, |p, v| p.parval[index] = v)
+}
+
+/// The eigenvalues over a sweep of the flight speed in level flight: each
+/// row sets `VEE` to its speed and the density to
+/// `2 m g / (V^2 Sref CL)`, so lift equals weight at the run case's CL
+/// (`PARVAL(IPCL)`, the trimmed value). Rows and columns as
+/// [`root_locus`]'s; a row's `value` is its speed.
+///
+/// # Errors
+/// When the run case's CL is not positive, SYSMAT refuses a row or the
+/// eigensolver fails.
+pub fn level_speed_locus(inp: &SysInputs, speeds: &[f64]) -> Result<Vec<LocusRow>, LocusError> {
+    let cl = inp.parval[ip::CL];
+    if cl.is_nan() || cl <= 0.0 {
+        return Err(LocusError::NoLift(cl));
+    }
+    locus_by(inp, speeds, |p, v| {
+        p.parval[ip::VEE] = v;
+        p.parval[ip::RHO] = level_density(p, v, cl);
+    })
+}
+
+/// The density at which lift equals weight at speed `v` and lift
+/// coefficient `cl`: `2 m g / (v^2 Sref Lunit^2 cl)`.
+#[must_use]
+pub fn level_density(inp: &SysInputs, v: f64, cl: f64) -> f64 {
+    let srefd = inp.sref * (inp.unitl * inp.unitl);
+    2.0 * inp.parval[ip::MASS] * inp.parval[ip::GEE] / (v * v * srefd * cl)
+}
+
+/// The rows of a sweep: `set` puts each value into a copy of `inp`.
+fn locus_by(
+    inp: &SysInputs,
+    values: &[f64],
+    set: impl Fn(&mut SysInputs, f64),
+) -> Result<Vec<LocusRow>, LocusError> {
     let mut rows: Vec<LocusRow> = Vec::with_capacity(values.len());
     for &value in values {
         let mut p = inp.clone();
-        p.parval[index] = value;
+        set(&mut p, value);
         let system = sysmat(&p).map_err(|m| LocusError::Refused(value, m))?;
         let vee = p.parval[ip::VEE];
         let found = eigenvalues(&system.a, vee, p.bref, p.unitl)

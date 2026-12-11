@@ -375,6 +375,26 @@ pub fn newton_system(
     refs: &References,
     axes: AxisOptions,
 ) -> Result<(Vec<f64>, Vec<Vec<f64>>), DirectError> {
+    newton_system_with(icon, conval, p, totals, refs, axes, None)
+}
+
+/// [`newton_system`] with AVL's two missing Jacobian terms added when
+/// `bodies_cd` is `Some` (RAVL's exact-Jacobian option, T812; not in
+/// AVL): the CY row's beta column gets `CDREF*VINF_B(2)` and the CL row's
+/// alpha column minus the bodies' drag (`bodies_cd`, the sum of the
+/// bodies' [`BodyForce`] `cd`). The residuals are the same.
+///
+/// # Errors
+/// As [`constraint_residuals`].
+pub fn newton_system_with(
+    icon: &[usize],
+    conval: &[f64],
+    p: &OperatingPoint,
+    totals: &Totals,
+    refs: &References,
+    axes: AxisOptions,
+    bodies_cd: Option<f64>,
+) -> Result<(Vec<f64>, Vec<Vec<f64>>), DirectError> {
     let vres = constraint_residuals(icon, conval, p, &totals.loads, refs, axes)?;
     let nv = icon.len();
     let (ca, sa, ca_a, sa_a) = if axes.stability_axis_rates {
@@ -413,6 +433,9 @@ pub fn newton_system(
                 Some(Constraint::Cl) => {
                     let f = |k: usize| u[k].cl;
                     row[ia] = dot(&f, va) + totals.loads.cl_a;
+                    if let Some(cd) = bodies_cd {
+                        row[ia] -= cd;
+                    }
                     row[ib] = dot(&f, vb);
                     row[ix] = u[3].cl;
                     row[iy] = u[4].cl;
@@ -425,6 +448,9 @@ pub fn newton_system(
                     let f = |k: usize| u[k].cy;
                     row[ia] = dot(&f, va);
                     row[ib] = dot(&f, vb);
+                    if bodies_cd.is_some() {
+                        row[ib] += p.cdref * vb.y;
+                    }
                     row[ix] = u[3].cy;
                     row[iy] = u[4].cy;
                     row[iz] = u[5].cy;
@@ -658,7 +684,16 @@ pub fn exec(
     let prepared =
         Prepared::new(file, mesh, p.mach, p.xyz_ref, body_ref).map_err(TrimError::Solve)?;
     newton_loop(
-        file, mesh, &prepared, icon, conval, p, deldes, niter, axes, false,
+        file,
+        mesh,
+        &prepared,
+        icon,
+        conval,
+        p,
+        deldes,
+        niter,
+        axes,
+        TrimOptions::default(),
     )
 }
 
@@ -694,7 +729,16 @@ pub fn exec_with_setup(
         "the setup is for another Mach number or reference point"
     );
     newton_loop(
-        file, mesh, prepared, icon, conval, p, deldes, niter, axes, false,
+        file,
+        mesh,
+        prepared,
+        icon,
+        conval,
+        p,
+        deldes,
+        niter,
+        axes,
+        TrimOptions::default(),
     )
 }
 
@@ -729,7 +773,60 @@ pub fn exec_fast_with_setup(
         "the setup is for another Mach number or reference point"
     );
     newton_loop(
-        file, mesh, prepared, icon, conval, p, deldes, niter, axes, true,
+        file,
+        mesh,
+        prepared,
+        icon,
+        conval,
+        p,
+        deldes,
+        niter,
+        axes,
+        TrimOptions {
+            fast_solve: true,
+            ..TrimOptions::default()
+        },
+    )
+}
+
+/// RAVL's own trim options (not in AVL); the default is AVL's trim.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TrimOptions {
+    /// Solve each iteration with [`Prepared::solve_fast`].
+    pub fast_solve: bool,
+    /// Add AVL's two missing Jacobian terms ([`newton_system_with`]):
+    /// the Newton system is then the exact derivative of the residuals.
+    pub exact_jacobian: bool,
+}
+
+/// [`exec_with_setup`] with RAVL's [`TrimOptions`]. With the default
+/// options it is [`exec_with_setup`], bit for bit.
+///
+/// # Errors
+/// As [`exec`].
+///
+/// # Panics
+/// As [`exec_with_setup`].
+#[allow(clippy::too_many_arguments)]
+pub fn exec_with_options(
+    prepared: &Prepared,
+    file: &AvlFile,
+    mesh: &Mesh,
+    icon: &[usize],
+    conval: &[f64],
+    start: &OperatingPoint,
+    deldes: &[f64],
+    niter: usize,
+    axes: AxisOptions,
+    opts: TrimOptions,
+) -> Result<Trimmed, TrimError> {
+    let p = exec_start(file, icon, conval, start, niter)?;
+    assert!(
+        prepared.serves(&p),
+        "the setup is for another Mach number or reference point"
+    );
+    newton_loop(
+        file, mesh, prepared, icon, conval, p, deldes, niter, axes, opts,
     )
 }
 
@@ -789,19 +886,23 @@ fn newton_loop(
     deldes: &[f64],
     niter: usize,
     axes: AxisOptions,
-    fast: bool,
+    opts: TrimOptions,
 ) -> Result<Trimmed, TrimError> {
     let refs = references(&file.header);
     let dtr = std::f64::consts::PI / 180.0;
     let mut p = start;
-    let solve_at = |p: &OperatingPoint| prepared.solve_with(file, mesh, p, deldes, fast);
+    let solve_at = |p: &OperatingPoint| prepared.solve_with(file, mesh, p, deldes, opts.fast_solve);
     let mut solution = solve_at(&p).map_err(TrimError::Solve)?;
     let mut steps: Vec<TrimStep> = Vec::new();
     let dmaxa = TRIM_DMAX;
     let dmaxr = 5.0 * TRIM_DMAX / refs.bref;
     for _ in 0..niter {
-        let (vres, vsys) = newton_system(icon, conval, &p, &solution.totals, &refs, axes)
-            .map_err(TrimError::Constraint)?;
+        let bodies_cd = opts
+            .exact_jacobian
+            .then(|| solution.bodies.iter().map(|b| b.cd).sum::<f64>());
+        let (vres, vsys) =
+            newton_system_with(icon, conval, &p, &solution.totals, &refs, axes, bodies_cd)
+                .map_err(TrimError::Constraint)?;
         let nv = vres.len();
         let residuals = vres.clone();
         let largest_residual = largest_magnitude(&residuals);
@@ -1296,7 +1397,7 @@ impl Session {
                 deldes,
                 niter,
                 axes,
-                false,
+                TrimOptions::default(),
             )
         });
         let left = match &r {

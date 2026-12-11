@@ -101,6 +101,72 @@ fn check_case(case: &str, expect: Option<(usize, usize, usize, usize)>) {
     check_vortices(case, &dump, &c, expect.is_some());
     check_bodies(case, &dump, f[4], f[5]);
     check_designs(case, &dump, f[7]);
+    check_encalc(case, &dump, &c);
+}
+
+/// T303: SS and FL rows (every surface) and A rows (every strip) equal the
+/// `encalc_input` probe's, text for text, on every surface and on every
+/// strip the probe printed. Returns the numbers of (SS, FL, A) rows
+/// compared.
+fn check_encalc(case: &str, dump: &str, c: &Counts) -> (usize, usize, usize) {
+    let (ss, fl, a) = (rows(dump, "SS"), rows(dump, "FL"), rows(dump, "A"));
+    assert_eq!(
+        (ss.len(), fl.len(), a.len()),
+        (c.nsurf, c.nsurf, c.nstrip),
+        "{case}"
+    );
+    for (k, (s, f)) in ss.iter().zip(&fl).enumerate() {
+        assert_eq!((num(s[0]), num(f[0])), (k + 1, k + 1), "{case}");
+        assert_eq!((s.len(), f.len()), (3, 5), "{case}");
+        assert_es(s[1], case);
+        assert_es(s[2], case);
+    }
+    let strips = rows(dump, "STRIP");
+    for (k, r) in a.iter().enumerate() {
+        assert_eq!(num(r[0]), k + 1, "{case}");
+        assert_eq!(r.len(), 11, "{case}");
+        // IJFRST and NVSTRP as the STRIP row has them.
+        assert_eq!(r[1..3], strips[k][2..4], "{case}: strip {}", k + 1);
+        for v in &r[3..] {
+            assert_es(v, case);
+        }
+    }
+    let eblock = probe_block("encalc_input", case);
+    let (pss, pfl, pa) = (rows(&eblock, "SS"), rows(&eblock, "FL"), rows(&eblock, "A"));
+    assert_eq!(pss, ss, "{case}: SS rows");
+    assert_eq!(pfl, fl, "{case}: FL rows");
+    assert_eq!(pa.is_empty(), c.nstrip == 0, "{case}");
+    for p in &pa {
+        let j = num(p[0]);
+        assert_eq!(a[j - 1], *p, "{case}: strip {j} A row");
+    }
+    (ss.len(), fl.len(), pa.len())
+}
+
+/// T303: how many rows of each sample were compared with the probe, in
+/// all (a sample or row that goes missing fails).
+#[test]
+fn encalc_rows_match_the_probe() {
+    let (mut cases, mut total) = (0, (0, 0, 0));
+    for e in std::fs::read_dir(outputs_dir()).unwrap() {
+        let dir = e.unwrap().path();
+        if !dir.join("geom.txt").is_file() {
+            continue;
+        }
+        let case = dir.file_name().unwrap().to_string_lossy().into_owned();
+        let dump = read(&dir.join("geom.txt"));
+        let f: Vec<usize> = rows(&dump, "FILE")[0].iter().map(|s| num(s)).collect();
+        let c = Counts {
+            nsurf: f[1],
+            nstrip: f[2],
+            nvor: f[3],
+            ncontrol: f[6],
+        };
+        let (s, l, a) = check_encalc(&case, &dump, &c);
+        total = (total.0 + s, total.1 + l, total.2 + a);
+        cases += 1;
+    }
+    assert_eq!((cases, total), (55, (203, 203, 662)));
 }
 
 /// T302: DSGN, G and NG rows (the design sensitivities `AINC_G`, `ENC_G`,

@@ -25,6 +25,12 @@
 !   GAIN <i> <n> <DCONTROL(i,n)> <ENC_D(1:3,i,n)> <ENV_D(1:3,i,n)>
 !        (only when one of the seven is not zero; control deflections are
 !        zero, as when AVL starts)
+! T303, every file:
+!   SS <n> <SSURF> <CAVESURF>                       after SURF n
+!   FL <n> <LNCOMP> <LFWAKE> <LFALBE> <LFLOAD>       after SS n
+!   A <j> <IJFRST> <NVSTRP> <ESS(1:3)> <ENSY> <ENSZ> <XSREF> <YSREF>
+!     <ZSREF>                                        after STRIP j
+!   (as the encalc_input probe writes them)
 ! T302, files with design variables only (other dumps are unchanged):
 !   DSGN <n> <GNAME>             after the CTRL rows
 !   G <j> <AINC_G(j,1:NDESIGN)>  after STRIP j, when not all zero
@@ -71,6 +77,9 @@ C
       DO N = 1, NSURF
        WRITE(*,'(A,6(1X,I0),1X,A)') 'SURF', N,
      &   IMAGS(N), JFRST(N), NJ(N), IFRST(N), NK(N), TRIM(STITLE(N))
+       WRITE(*,'(A,1X,I0,2ES25.16E3)') 'SS', N, SSURF(N), CAVESURF(N)
+       WRITE(*,'(A,2(1X,I0),3(1X,L1))') 'FL', N, LNCOMP(N),
+     &   LFWAKE(N), LFALBE(N), LFLOAD(N)
       ENDDO
       DO J = 1, NSTRIP
        WRITE(*,'(A,4(1X,I0),16ES25.16E3)') 'STRIP', J, LSSURF(J),
@@ -80,6 +89,9 @@ C
      &   RLE(1,J), RLE(2,J), RLE(3,J),
      &   CHORD1(J), CHORD2(J), CHORD(J), WSTRIP(J),
      &   AINC1(J), AINC2(J), AINC(J)
+       WRITE(*,'(A,3(1X,I0),8ES25.16E3)') 'A', J, IJFRST(J),
+     &   NVSTRP(J), ESS(1,J), ESS(2,J), ESS(3,J), ENSY(J), ENSZ(J),
+     &   XSREF(J), YSREF(J), ZSREF(J)
        NZ = .FALSE.
        DO N = 1, NDESIGN
         NZ = NZ .OR. AINC_G(J,N).NE.0.0

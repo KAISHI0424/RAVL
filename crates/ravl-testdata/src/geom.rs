@@ -16,6 +16,10 @@
 //!      <RC(3)> <RS(3)> <DXV> <CHORDV> <SLOPEC> <SLOPEV>
 //! NORM <i> <ENC(3)> <ENV(3)>
 //! GAIN <i> <n> <DCONTROL> <ENC_D(3)> <ENV_D(3)>   (only when not all zero)
+//! SS <n> <SSURF> <CAVESURF>                  (T303: after SURF n)
+//! FL <n> <LNCOMP> <LFWAKE> <LFALBE> <LFLOAD>  (T303: after SS n; flags T/F)
+//! A <j> <IJFRST> <NVSTRP> <ESS(3)> <ENSY> <ENSZ> <XSREF> <YSREF> <ZSREF>
+//!                                             (T303: after STRIP j)
 //! DSGN <n> <GNAME>                                  (T302: design names)
 //! G <j> <AINC_G(j,1:NDESIGN)>     (T302: after STRIP j, when not all zero)
 //! NG <i> <n> <ENC_G(3)> <ENV_G(3)>   (T302: after vortex i, when not all zero)
@@ -44,6 +48,13 @@ pub struct GeomSurface {
     pub chordwise: usize,
     /// Surface name (`STITLE`).
     pub name: String,
+    /// Area and mean chord (`SSURF`, `CAVESURF`; `SS` row).
+    pub area: f64,
+    pub mean_chord: f64,
+    /// Component (`LNCOMP`; `FL` row).
+    pub component: usize,
+    /// `LFWAKE`, `LFALBE`, `LFLOAD` (`FL` row).
+    pub flags: [bool; 3],
 }
 
 /// One strip (`STRIP` row).
@@ -69,6 +80,12 @@ pub struct GeomStrip {
     pub ainc1: f64,
     pub ainc2: f64,
     pub ainc: f64,
+    /// ENCALC's spanwise axis (`ESS`; `A` row).
+    pub ess: [f64; 3],
+    /// Trefftz-plane normal (`ENSY`, `ENSZ`).
+    pub ens: [f64; 2],
+    /// Strip reference point (`XSREF`, `YSREF`, `ZSREF`).
+    pub sref: [f64; 3],
     /// Incidence sensitivities to the design variables (`AINC_G`, `G`
     /// row; zeros when the dump has none for the strip, empty without
     /// design variables).
@@ -247,8 +264,9 @@ impl<'a> Fields<'a> {
     }
 }
 
-const KEYS: [&str; 11] = [
-    "FILE", "CTRL", "SURF", "STRIP", "VORT", "NORM", "GAIN", "BODY", "DSGN", "G", "NG",
+const KEYS: [&str; 14] = [
+    "FILE", "CTRL", "SURF", "STRIP", "VORT", "NORM", "GAIN", "BODY", "DSGN", "G", "NG", "SS", "FL",
+    "A",
 ];
 
 /// Parse a geometry dump.
@@ -325,6 +343,10 @@ pub fn parse_geom(text: &str) -> Result<GeomDump, DataError> {
                     first_vortex,
                     chordwise,
                     name,
+                    area: f64::NAN,
+                    mean_chord: f64::NAN,
+                    component: 0,
+                    flags: [false; 3],
                 });
             }
             "STRIP" => {
@@ -343,6 +365,9 @@ pub fn parse_geom(text: &str) -> Result<GeomDump, DataError> {
                     ainc1: f.real()?,
                     ainc2: f.real()?,
                     ainc: f.real()?,
+                    ess: [f64::NAN; 3],
+                    ens: [f64::NAN; 2],
+                    sref: [f64::NAN; 3],
                     ainc_g: vec![0.0; d.designs],
                 };
                 f.end()?;
@@ -405,6 +430,57 @@ pub fn parse_geom(text: &str) -> Result<GeomDump, DataError> {
                 };
                 f.end()?;
                 d.gains.push(g);
+            }
+            "SS" => {
+                let n = d.surfaces.len();
+                f.index(n)?;
+                let (area, mean_chord) = (f.real()?, f.real()?);
+                f.end()?;
+                let sf = &mut d.surfaces[n - 1];
+                if !sf.area.is_nan() {
+                    return Err(DataError(format!(
+                        "line {line}: a second SS row for surface {n}"
+                    )));
+                }
+                (sf.area, sf.mean_chord) = (area, mean_chord);
+            }
+            "FL" => {
+                let n = d.surfaces.len();
+                f.index(n)?;
+                let component = f.int()?;
+                let flags = [f.flag()?, f.flag()?, f.flag()?];
+                f.end()?;
+                let sf = &mut d.surfaces[n - 1];
+                if sf.area.is_nan() || sf.component != 0 {
+                    return Err(DataError(format!(
+                        "line {line}: FL row for surface {n} not right after its SS row"
+                    )));
+                }
+                if component == 0 {
+                    return Err(DataError(format!("line {line}: FL row: component 0")));
+                }
+                (sf.component, sf.flags) = (component, flags);
+            }
+            "A" => {
+                let j = d.strips.len();
+                f.index(j)?;
+                let (first, count) = (f.int()?, f.int()?);
+                let (ess, ens) = (f.vec3()?, [f.real()?, f.real()?]);
+                let sref = f.vec3()?;
+                f.end()?;
+                let st = &mut d.strips[j - 1];
+                if (first, count) != (st.first_vortex, st.vortices) {
+                    return Err(DataError(format!(
+                        "line {line}: A row: vortices {first}, {count}, but the STRIP row says {}, {}",
+                        st.first_vortex, st.vortices
+                    )));
+                }
+                if !st.ess[0].is_nan() {
+                    return Err(DataError(format!(
+                        "line {line}: a second A row for strip {j}"
+                    )));
+                }
+                (st.ess, st.ens, st.sref) = (ess, ens, sref);
             }
             "DSGN" => {
                 f.index(d.design_names.len() + 1)?;
@@ -519,6 +595,15 @@ pub fn parse_geom(text: &str) -> Result<GeomDump, DataError> {
             d.designs
         )));
     }
+    if let Some(n) = d.surfaces.iter().position(|s| s.component == 0) {
+        return Err(DataError(format!(
+            "no SS and FL rows for surface {}",
+            n + 1
+        )));
+    }
+    if let Some(j) = d.strips.iter().position(|s| s.ess[0].is_nan()) {
+        return Err(DataError(format!("no A row for strip {}", j + 1)));
+    }
     if let Some(i) = d.vortices.iter().position(|v| v.enc[0].is_nan()) {
         return Err(DataError(format!("no NORM row for vortex {}", i + 1)));
     }
@@ -544,7 +629,10 @@ mod tests {
             "FILE 0 1 1 2 1 2 1 0".to_string(),
             "CTRL 1 flap  two".to_string(),
             "SURF 1 1 1 1 1 2 Main wing".to_string(),
+            row("SS", "1", 2),
+            "FL 1 1 T T T".to_string(),
             row("STRIP", "1 1 1 2", 16),
+            row("A", "1 1 2", 8),
             row("VORT", "1 1 T F", 19),
             row("NORM", "1", 6),
             "GAIN 1 1 -1.0000000000000000E+000".to_string() + &Z.repeat(6),
@@ -621,33 +709,33 @@ mod tests {
             (
                 "VORT 1 1 T F",
                 "VORT 1 1 X F",
-                "line 7: VORT row: 'X' is not T or F",
+                "line 10: VORT row: 'X' is not T or F",
             ),
             (
                 "NORM 2",
                 "NORM 1",
-                "line 11: NORM row: number 1, expected 2",
+                "line 14: NORM row: number 1, expected 2",
             ),
-            ("GAIN 1 1", "GAIN 1 2", "line 9: GAIN row: control 2"),
+            ("GAIN 1 1", "GAIN 1 2", "line 12: GAIN row: control 2"),
             (
                 "GAIN 1 1 -1.0000000000000000E+000",
                 "GAIN 1 1 -1.0",
-                "line 9: GAIN row: '-1.0' is not an ES25.16E3 number",
+                "line 12: GAIN row: '-1.0' is not an ES25.16E3 number",
             ),
             (
                 "BODY 1 [Fuse pod]",
                 "BODY 1 Fuse pod",
-                "line 12: BODY row: no [name]",
+                "line 15: BODY row: no [name]",
             ),
             (
                 "NODE 2",
                 "NODE 3",
-                "line 14: NODE row: number 3, expected 2",
+                "line 17: NODE row: number 3, expected 2",
             ),
             (
                 "STRIP 1 1 1 2",
                 "STRIP 1 1 1 2 0.0000000000000000E+000",
-                "line 6: STRIP row: extra field '0.0000000000000000E+000'",
+                "line 8: STRIP row: extra field '0.0000000000000000E+000'",
             ),
         ];
         for (from, to, err) in cases {
@@ -655,6 +743,67 @@ mod tests {
             let text = base.replacen(from, to, 1);
             assert_eq!(parse_geom(&text).unwrap_err().0, err, "{from} -> {to}");
         }
+    }
+
+    #[test]
+    fn rejects_broken_encalc_rows() {
+        let base = small();
+        let ss = row("SS", "1", 2);
+        let a = row("A", "1 1 2", 8);
+        let cases: Vec<(String, String, &str)> = vec![
+            (
+                format!("{ss}\n"),
+                String::new(),
+                "line 6: FL row for surface 1 not right after its SS row",
+            ),
+            (
+                "FL 1 1 T T T\n".into(),
+                String::new(),
+                "no SS and FL rows for surface 1",
+            ),
+            (
+                "FL 1 1 T T T".into(),
+                "FL 1 0 T T T".into(),
+                "line 7: FL row: component 0",
+            ),
+            (
+                "FL 1 1 T T T".into(),
+                "FL 1 1 T X T".into(),
+                "line 7: FL row: 'X' is not T or F",
+            ),
+            (
+                ss.clone(),
+                format!("{ss}\n{ss}"),
+                "line 7: a second SS row for surface 1",
+            ),
+            (format!("{a}\n"), String::new(), "no A row for strip 1"),
+            (
+                a.clone(),
+                format!("{a}\n{a}"),
+                "line 10: a second A row for strip 1",
+            ),
+            (
+                a.clone(),
+                row("A", "1 1 3", 8),
+                "line 9: A row: vortices 1, 3, but the STRIP row says 1, 2",
+            ),
+            (
+                a.clone(),
+                row("A", "2 1 2", 8),
+                "line 9: A row: number 2, expected 1",
+            ),
+        ];
+        for (from, to, err) in cases {
+            assert!(base.contains(&from), "{from}");
+            let text = base.replacen(&from, &to, 1);
+            assert_eq!(parse_geom(&text).unwrap_err().0, err, "{from} -> {to}");
+        }
+        let d = parse_geom(&base).unwrap();
+        assert_eq!(
+            (d.surfaces[0].component, d.surfaces[0].flags),
+            (1, [true; 3])
+        );
+        assert_eq!(d.strips[0].ens, [0.0, 0.0]);
     }
 
     /// The small dump with one design variable, a G row on its strip and
@@ -665,8 +814,8 @@ mod tests {
             .replacen("FILE 0 1 1 2 1 2 1 0", "FILE 0 1 1 2 1 2 1 1", 1)
             .replacen("CTRL 1 flap  two", "CTRL 1 flap  two\nDSGN 1 twist  a", 1)
             .replacen(
-                &row("STRIP", "1 1 1 2", 16),
-                &(row("STRIP", "1 1 1 2", 16) + "\nG 1" + one),
+                &row("A", "1 1 2", 8),
+                &(row("A", "1 1 2", 8) + "\nG 1" + one),
                 1,
             )
             .replacen(
@@ -693,14 +842,14 @@ mod tests {
                 "0 DSGN rows, but the FILE row says 1",
             ),
             ("DSGN 1", "DSGN 2", "line 5: DSGN row: number 2, expected 1"),
-            ("G 1 ", "G 2 ", "line 8: G row: strip 2 after STRIP 1"),
+            ("G 1 ", "G 2 ", "line 11: G row: strip 2 after STRIP 1"),
             (
                 "G 1 1.0000000000000000E+000",
                 "G 1 0.0000000000000000E+000",
-                "line 8: G row: all zero",
+                "line 11: G row: all zero",
             ),
-            ("NG 1 1", "NG 1 2", "line 12: NG row: design 2"),
-            ("NG 1 1", "NG 2 1", "line 12: NG row: vortex 2 after VORT 1"),
+            ("NG 1 1", "NG 1 2", "line 15: NG row: design 2"),
+            ("NG 1 1", "NG 2 1", "line 15: NG row: vortex 2 after VORT 1"),
         ];
         for (from, to, err) in cases {
             assert!(base.contains(from), "{from}");
@@ -711,13 +860,13 @@ mod tests {
         let twice = base.replacen(g, &format!("{g}\n{g}"), 1);
         assert_eq!(
             parse_geom(&twice).unwrap_err().0,
-            "line 9: a second G row for strip 1"
+            "line 12: a second G row for strip 1"
         );
         let ng = format!("NG 1 1 1.0000000000000000E+000{}", Z.repeat(5));
         let twice = base.replacen(&ng, &format!("{ng}\n{ng}"), 1);
         assert_eq!(
             parse_geom(&twice).unwrap_err().0,
-            "line 13: NG row: out of order"
+            "line 16: NG row: out of order"
         );
     }
 
@@ -736,18 +885,18 @@ mod tests {
         );
         assert_eq!(
             parse_geom(&two).unwrap_err().0,
-            "line 9: a second NORM row for vortex 1"
+            "line 12: a second NORM row for vortex 1"
         );
         let gain = "GAIN 1 1 -1.0000000000000000E+000".to_string() + &Z.repeat(6);
         let twice = base.replacen(&gain, &format!("{gain}\n{gain}"), 1);
         assert_eq!(
             parse_geom(&twice).unwrap_err().0,
-            "line 10: GAIN row: out of order"
+            "line 13: GAIN row: out of order"
         );
         let early = base.replacen(&gain, &gain.replacen("GAIN 1 1", "GAIN 2 1", 1), 1);
         assert_eq!(
             parse_geom(&early).unwrap_err().0,
-            "line 9: GAIN row: vortex 2 after VORT 1"
+            "line 12: GAIN row: vortex 2 after VORT 1"
         );
     }
 }

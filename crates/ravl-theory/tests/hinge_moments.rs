@@ -74,14 +74,14 @@ fn lattice(ar: f64, xh: f64, nc: u32, ns: u32) -> (f64, f64, f64) {
 
 #[test]
 fn hinge_moments_against_glauert() {
-    // (hinge, Ch_α/2D over CL_α/2π, Ch_δ/2D), measured at AR 20.
+    // (Ch_α/2D over CL_α/2π, Ch_δ/2D) at each hinge, measured at AR 20.
     let measured = [
-        (0.6, 0.9750, 0.9512),
-        (0.7, 0.9584, 0.9674),
-        (0.8, 0.9103, 0.9800),
-        (0.85, 0.9644, 1.0453),
+        (0.9750, 0.9512),
+        (0.9584, 0.9674),
+        (0.9103, 0.9800),
+        (0.9644, 1.0453),
     ];
-    for (xh, want_a, want_d) in measured {
+    for (xh, (want_a, want_d)) in HINGES.into_iter().zip(measured) {
         let (ha, hd) = thin_airfoil_hinge_moments(xh, 200_000);
         let (cla, cha, chd) = lattice(20.0, xh, 16, 12);
         // Upward flap load: negative CHINGE.

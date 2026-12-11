@@ -81,6 +81,25 @@ pub fn level_speed_locus(inp: &SysInputs, speeds: &[f64]) -> Result<Vec<LocusRow
     })
 }
 
+/// The eigenvalues over a sweep of the mass with the radii of gyration
+/// kept: each row sets the mass to its value and scales the six inertias
+/// (`Ixx` ... `Izx`) by the same factor. Rows and columns as
+/// [`root_locus`]'s; a row's `value` is its mass.
+///
+/// # Errors
+/// When SYSMAT refuses a row (a zero mass) or the eigensolver fails.
+pub fn mass_locus(inp: &SysInputs, masses: &[f64]) -> Result<Vec<LocusRow>, LocusError> {
+    let m0 = inp.parval[ip::MASS];
+    locus_by(inp, masses, |p, m| {
+        // At the run case's own mass the factor is exactly 1.
+        let f = m / m0;
+        p.parval[ip::MASS] = m;
+        for k in ip::IXX..ip::IXX + 6 {
+            p.parval[k] = inp.parval[k] * f;
+        }
+    })
+}
+
 /// The density at which lift equals weight at speed `v` and lift
 /// coefficient `cl`: `2 m g / (v^2 Sref Lunit^2 cl)`.
 #[must_use]

@@ -202,3 +202,4 @@ Usage: `ravl shear [OPTIONS] <FILE>`
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
 | `--mrf` | `<FILE>` |  | Also write AVL's machine-readable VM file into this file (with --case all, every case's in order) |
+| `--json` |  |  | Print each case's shear and bending-moment curves as one JSON object instead (see docs/cli-json.md) |

@@ -320,6 +320,10 @@ pub enum Command {
         /// --case all, every case's in order)
         #[arg(long, value_name = "FILE")]
         mrf: Option<PathBuf>,
+        /// Print each case's shear and bending-moment curves as one JSON
+        /// object instead (see docs/cli-json.md)
+        #[arg(long, conflicts_with = "mrf")]
+        json: bool,
     },
 }
 

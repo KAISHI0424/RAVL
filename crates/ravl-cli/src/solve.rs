@@ -22,6 +22,7 @@ use ravl_aero::{BodyMomentDerivatives, Listing, SolvedState, body_moment_derivat
 use ravl_aero::{
     Session, TRIM_ITERATIONS, TrimStep, Trimmed, case_constraints, exec, trim_listing,
 };
+use ravl_aero::{ShearStation, shear_bending};
 use ravl_aero::{
     body_axis_derivatives_mrf, body_moment_derivatives, body_moment_derivatives_mrf, image_planes,
     stability_derivatives_mrf, strip_forces_mrf, surface_forces_mrf, total_forces_mrf,
@@ -387,6 +388,47 @@ impl Model<'_> {
         }
     }
 
+    /// `ravl shear --json` (T737): one case's shear and bending-moment
+    /// curves at full precision, each surface's stations from its root to
+    /// its tip, with the VM listing's header numbers.
+    fn shear_json(&self, s: &Solved) -> Value {
+        let (file, mesh) = (self.file, self.mesh);
+        let axes = AxisOptions::default();
+        let refs = references(&file.header);
+        let p = &s.point;
+        let cnc: Vec<f64> = s.solution.strips.iter().map(|x| x.cnc).collect();
+        let station = |x: &ShearStation| json!({"y": number(x.y), "shear": number(x.shear), "moment": number(x.moment)});
+        let surfaces: Vec<Value> = mesh
+            .surfaces
+            .iter()
+            .zip(shear_bending(mesh, &cnc, refs))
+            .map(|(surface, c)| {
+                let stations: Vec<Value> = std::iter::once(&c.root)
+                    .chain(&c.strips)
+                    .chain(std::iter::once(&c.tip))
+                    .map(station)
+                    .collect();
+                json!({
+                    "name": surface.name,
+                    "y_min": number(c.y_min),
+                    "y_max": number(c.y_max),
+                    "stations": stations,
+                })
+            })
+            .collect();
+        json!({
+            "case": s.case,
+            "title": file.header.title,
+            "Mach": number(p.mach),
+            "alpha": number(p.alpha.to_degrees()),
+            "beta": number(p.beta.to_degrees()),
+            "CL": number(total_force_values(p, &s.solution, refs, axes).cl),
+            "Sref": number(refs.sref),
+            "Bref": number(refs.bref),
+            "surfaces": surfaces,
+        })
+    }
+
     /// `ravl hinge --json` (T736): one case's HM table at full
     /// precision; `moment` is null where AVL prints no moment column
     /// (density and velocity both 1).
@@ -615,6 +657,8 @@ impl Model<'_> {
             let solved_json = |s: &Solved| {
                 if self.listings.hinge {
                     Ok(self.hinge_json(s))
+                } else if self.listings.shear {
+                    Ok(self.shear_json(s))
                 } else if let Some(kind) = self.listings.derivs {
                     Ok(self.derivs_json(kind, s))
                 } else {

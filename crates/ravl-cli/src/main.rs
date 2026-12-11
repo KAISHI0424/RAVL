@@ -136,6 +136,7 @@ fn run(cli: Cli) -> ExitCode {
             mach,
             controls,
             mrf,
+            json,
         } => solve::run(
             &file,
             case,
@@ -149,6 +150,7 @@ fn run(cli: Cli) -> ExitCode {
                 shear: true,
                 listing: vec![ravl_aero::Listing::Vm],
                 mrf_file: mrf,
+                json,
                 ..Default::default()
             },
         ),

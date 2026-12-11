@@ -17,6 +17,8 @@
 //!   `solve.schema.json` (T351);
 //! - `ravl derivs --json` (ST, `--body` SB, `--mixed` SM) of vanilla
 //!   (`--case all`) and test against `derivs.schema.json` (T735);
+//! - `ravl shear --json` of vanilla (`--case all`), bd and testdes
+//!   against `shear.schema.json` (T737);
 //! - `ravl hinge --json` of vanilla (`--case all`), b737 and testdes
 //!   against `hinge.schema.json` (T736);
 //! - the geometry JSON (`ravl_geom::json`) of every sample that meshes
@@ -650,4 +652,69 @@ fn derivs_outputs() {
     let mut bad = ok;
     bad["cases"][0]["case"] = json!(0);
     assert!(check_against(&bad, &s).is_some());
+}
+
+#[test]
+fn shear_outputs() {
+    let s = schema("shear.schema.json");
+    let dir = runs_dir();
+    let mut cases = 0;
+    for args in [
+        &["shear", "--json", "--case", "all", "vanilla.avl"][..],
+        &["shear", "--json", "bd.avl"],
+        &["shear", "--json", "testdes.avl"],
+    ] {
+        let v = ravl(&dir, args);
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{args:?}: {e}");
+        }
+        assert_mutations_fail(&v, &s, args[args.len() - 1]);
+        cases += v["cases"].as_array().unwrap().len();
+    }
+    assert_eq!(cases, 7);
+    let v = ravl(&dir, &["shear", "--json", "test.avl"]);
+    for (ptr, wrong) in [
+        ("/cases/0/case", json!(0)),
+        ("/cases/0/title", json!(1)),
+        ("/cases/0/CL", json!(null)),
+        ("/cases/0/surfaces/0/name", json!(1)),
+        ("/cases/0/surfaces/0/y_min", json!("x")),
+        ("/cases/0/surfaces/0/stations", json!([])),
+        ("/cases/0/surfaces/0/stations/0/shear", json!(true)),
+        ("/cases/0/surfaces/0/stations/0", json!([0, 0, 0])),
+        ("/run", json!(1)),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{ptr}");
+    }
+    for ptr in [
+        "/cases/0",
+        "/cases/0/surfaces/0",
+        "/cases/0/surfaces/0/stations/0",
+    ] {
+        let keys: Vec<String> = v
+            .pointer(ptr)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        for k in keys {
+            let mut bad = v.clone();
+            bad.pointer_mut(ptr)
+                .unwrap()
+                .as_object_mut()
+                .unwrap()
+                .remove(&k);
+            assert!(check_against(&bad, &s).is_some(), "{ptr} without {k}");
+        }
+        let mut bad = v.clone();
+        bad.pointer_mut(ptr).unwrap()["extra"] = json!(1);
+        assert!(check_against(&bad, &s).is_some(), "{ptr} extra");
+    }
+    let mut ok = v;
+    ok["cases"][0]["surfaces"][0]["stations"][0]["moment"] = json!("-Infinity");
+    assert_eq!(check_against(&ok, &s), None);
 }

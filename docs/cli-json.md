@@ -297,3 +297,25 @@ up), and `hinges`: per control, in the `.avl` file's order, its `name`,
 `Cref`), which is `null` where AVL prints no moment column (density and
 velocity both 1). Other errors print the text's message on stderr, no
 JSON, and exit code 1.
+
+## `ravl shear --json <file.avl>` (T737)
+
+The shear force and bending moment along each surface (AVL's VM listing)
+of the run cases `ravl shear` solves (`--case N`, default 1, or `--case
+all`), with the same overrides, as one object, the numbers at full
+precision with the geometry JSON's rules. It can't go with `--mrf`. The
+schema is `docs/schema/shear.schema.json`. For `test.avl`, shortened
+(`...`):
+
+```text
+{"cases":[{"Bref":10.0,"CL":0.8111742074152352,"Mach":0.0,"Sref":8.0,"alpha":0.0,"beta":0.0,"case":1,"surfaces":[{"name":"Wing","stations":[{"moment":0.09863675641283225,"shear":0.4421124743718276,"y":0.0},...],"y_max":1.0,"y_min":0.0},...],"title":"Plane Vanilla"}],"file":"test.avl","run":"test.run","skipped":[]}
+```
+
+`file`, `run` and `skipped` are as for `ravl solve --json`. Each case
+holds `case` (from 1), the listing's header: `title` (the `.avl` title),
+`Mach`, `alpha` and `beta` (degrees), `CL` (CLtot), `Sref` and `Bref`;
+and `surfaces`, in the `.avl` file's order (images included), each with
+its `name`, `y_min` and `y_max` (2Ymin/Bref, 2Ymax/Bref) and `stations`:
+the root, one station per strip and the tip, each `{"y", "shear",
+"moment"}` (2Y/Bref, Vz/(q*Sref), Mx/(q*Bref*Sref)). Other errors print
+the text's message on stderr, no JSON, and exit code 1.

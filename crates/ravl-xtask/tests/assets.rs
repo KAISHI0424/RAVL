@@ -112,7 +112,8 @@ fn the_command_line_is_the_programs() {
                     "beta".into(),
                     "mach".into(),
                     "control".into(),
-                    "mrf".into()
+                    "mrf".into(),
+                    "json".into()
                 ]
             ),
         ]

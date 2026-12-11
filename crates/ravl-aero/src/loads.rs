@@ -9,6 +9,7 @@
 //! polar and, when `LTRFORCE` is on (not the default), the trailing legs'
 //! forces; neither of those is an element load here.
 
+use crate::exec::OperatingPoint;
 use crate::sfforc::VortexForce;
 use ravl_geom::Vec3;
 use ravl_geom::mesh::Mesh;
@@ -52,6 +53,80 @@ pub fn element_loads(mesh: &Mesh, forces: &[VortexForce]) -> Vec<ElementLoad> {
         }
     }
     out
+}
+
+/// One strip's viscous drag force (strips with a `CDCL` polar).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViscousLoad {
+    /// The surface (as `Mesh::surfaces` counts them, images included).
+    pub surface: usize,
+    /// The strip, over the whole mesh.
+    pub strip: usize,
+    /// Where SFFORC applies it: the strip's quarter-chord point at its
+    /// leading edge's y and z.
+    pub point: Vec3,
+    /// The force per unit dynamic pressure (`DCVF` times the strip's
+    /// area), along the onset velocity there, geometry axes.
+    pub force: Vec3,
+}
+
+impl From<ViscousLoad> for ElementLoad {
+    /// As an [`ElementLoad`] with `vortex` set to `usize::MAX` (no
+    /// vortex), so both kinds sum with [`resultant`].
+    fn from(v: ViscousLoad) -> Self {
+        Self {
+            surface: v.surface,
+            strip: v.strip,
+            vortex: usize::MAX,
+            point: v.point,
+            force: v.force,
+        }
+    }
+}
+
+/// The viscous drag of every strip with a `CDCL` polar at `point`, from
+/// `forces` (one per vortex of `mesh`, as for [`element_loads`]): SFFORC's
+/// viscous terms, which AVL adds to the strip and surface totals. Strips
+/// without a polar give none.
+///
+/// # Errors
+/// If a strip's polar is out of order.
+///
+/// # Panics
+/// If `forces` does not hold one entry per vortex.
+// Ported from AVL 3.52 aero.f: SFFORC (viscous drag, IF(LVISC.AND.LVISCSTRP(J)))
+pub fn viscous_loads(
+    mesh: &Mesh,
+    forces: &[VortexForce],
+    point: &OperatingPoint,
+) -> Result<Vec<ViscousLoad>, crate::cdcl::PolarOrderError> {
+    use crate::sfforc::{strip_forces, strip_viscous, strips_derivs};
+    assert_eq!(forces.len(), mesh.vortices.len(), "one force per vortex");
+    let flow = crate::Flow {
+        vinf: crate::vinfab(point.alpha, point.beta).v,
+        wrot: point.wrot,
+    };
+    let r = point.xyz_ref;
+    let strips = strip_forces(mesh, forces, r);
+    let derivs = strips_derivs(mesh, forces, r, point.alpha);
+    let mut out = Vec::new();
+    for surface in 0..mesh.surfaces.len() {
+        for j in mesh.surface_strips(surface) {
+            let s = &mesh.strips[j];
+            if !s.viscous {
+                continue;
+            }
+            let v = strip_viscous(s, &strips[j], &derivs[j], &flow, r)?;
+            let sr = s.chord * s.width;
+            out.push(ViscousLoad {
+                surface,
+                strip: j,
+                point: Vec3::new(s.le.x + 0.25 * s.chord, s.le.y, s.le.z),
+                force: Vec3::new(v.dcvf.x * sr, v.dcvf.y * sr, v.dcvf.z * sr),
+            });
+        }
+    }
+    Ok(out)
 }
 
 /// The sum of `loads`' forces and their moment about `about`

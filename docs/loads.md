@@ -31,8 +31,11 @@ parallel).
 A surface's totals (`CFSURF`, `CMSURF`) are its element loads summed,
 plus:
 
-- the viscous drag of strips with a `CDCL` polar (not an element load
-  yet, see T988);
+- the viscous drag of strips with a `CDCL` polar:
+  `ravl_aero::loads::viscous_loads` gives it as one `ViscousLoad` per such
+  strip, at the strip's quarter-chord point, along the onset velocity
+  there; `ElementLoad::from` turns it into an `ElementLoad` (with
+  `vortex` set to `usize::MAX`) so both kinds sum together;
 - the trailing legs' forces when OPER's option `T` (`LTRFORCE`) is on; it
   is off by default.
 
@@ -88,5 +91,7 @@ assert!((f.z - want).abs() <= 1e-12 * want.abs());
   on six samples; the point of application matters; a generated wing.
 - `element_loads_scaled.rs`: sums at a dynamic pressure; refused values.
 - `element_loads_csv.rs`: round trips, the exact line and errors.
+- `viscous_loads.rs`: element plus viscous loads sum to the totals on
+  the two samples with a polar; none without one.
 - `vortex_forces_fast.rs`, `vortex_forces_batch.rs`: the fast and batch
   forces.

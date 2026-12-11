@@ -1,0 +1,359 @@
+
+ ===================================================
+  Athena Vortex Lattice  Program      Version  3.52
+  Copyright (C) 2002   Mark Drela, Harold Youngren
+
+  This software comes with ABSOLUTELY NO WARRANTY,
+    subject to the GNU General Public License.
+
+  Caveat computor
+ ===================================================
+
+ Reading file: vanilla.avl  ...
+
+ Configuration: Plane Vanilla                                               
+
+   Building surface: Wing                                    
+     Reading airfoil from file: sd7037.dat
+     Reading airfoil from file: sd7037.dat
+  
+   Building duplicate image-surface: Wing (YDUP)                             
+
+   Building surface: H-stab                                  
+  
+   Building duplicate image-surface: H-stab (YDUP)                           
+
+   Building surface: V-stab                                  
+
+ Mach =    0.0000
+
+    0 Bodies
+    5 Solid surfaces
+   41 Strips
+  294 Vortices
+
+    4 Control variables
+    0 Design parameters
+
+ ---------------------------------------------------------------
+ Trying to read file: vanilla.mass  ...
+
+ Mass file  vanilla.mass  open error
+ Internal mass defaults used
+
+ ---------------------------------------------------------------
+ Trying to read file: vanilla.run  ...
+
+
+ Run cases read  ...
+    1: -unnamed-                               
+    2: -unnamed-                               
+    3: -unnamed-                               
+    4: -unnamed-                               
+    5: -unnamed-                               
+
+
+ ==========================================================
+   Quit    Exit program
+
+  .OPER    Compute operating-point run cases
+  .MODE    Eigenvalue analysis of run cases
+  .TIME    Time-domain calculations
+
+   LOAD f  Read configuration input file
+   MASS f  Read mass distribution file
+   MSHO    Show mass distribution
+   CASE f  Read run case file
+
+   CINI    Clear and initialize run cases
+   MSET i  Apply mass file data to stored run case(s)
+
+  .PLOP    Plotting options
+   NAME s  Specify new configuration name
+
+ AVL   c>  
+ Operation of run case 1/5:  -unnamed-                               
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  CL          =   1.166         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>    Building normalwash AIC matrix...
+  Factoring normalwash AIC matrix...
+  Building source+doublet strength AIC matrix...
+  Building source+doublet velocity AIC matrix...
+  Building bound-vortex velocity matrix...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   flap       aileron    elevator   rudder     
+   1  0.804E+01 -0.000E+00 -0.217E-31  0.400E-33 -0.000E+00 -0.000E+00 -0.498E-14  0.986E+01 -0.479E-15
+   2  0.215E+00 -0.000E+00  0.239E-31 -0.345E-18  0.511E-33 -0.000E+00  0.152E-14 -0.136E+01 -0.564E-15
+   3  0.238E-03 -0.000E+00 -0.272E-32  0.345E-18 -0.576E-33 -0.000E+00 -0.146E-15 -0.242E-02 -0.324E-14
+   4  0.381E-09 -0.000E+00  0.368E-37  0.130E-21 -0.000E+00 -0.000E+00  0.162E-14 -0.407E-08  0.763E-14
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Plane Vanilla                                               
+     # Surfaces =   5
+     # Strips   =  41
+     # Vortices = 294
+
+  Sref =  9.0000       Cref = 0.90000       Bref =  10.000    
+  Xref = 0.65000       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: -unnamed-                               
+
+  Alpha =   8.25358     pb/2V =   0.00000     p'b/2V =   0.00000
+  Beta  =   0.00000     qc/2V =  -0.00000
+  Mach  =     0.000     rb/2V =   0.00000     r'b/2V =  -0.00000
+
+  CXtot =   0.12594     Cltot =   0.00000     Cl'tot =   0.00000
+  CYtot =   0.00000     Cmtot =   0.00000
+  CZtot =  -1.16041     Cntot =   0.00000     Cn'tot =   0.00000
+
+  CLtot =   1.16647
+  CDtot =   0.04194
+  CDvis =   0.00000     CDind = 0.0419428
+  CLff  =   1.16320     CDff  = 0.0423483    | Trefftz
+  CYff  =  -0.00000         e =    0.9153    | Plane  
+
+   flap            =   0.00000
+   aileron         =  -0.00000
+   elevator        =   8.49872
+   rudder          =   0.00000
+
+ ---------------------------------------------------------------
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   flap       aileron    elevator   rudder     
+   1  0.102E+00 -0.000E+00 -0.199E-18 -0.583E-20 -0.577E-18 -0.000E+00  0.184E+01 -0.345E-01 -0.249E+00
+   2  0.225E-03 -0.000E+00  0.203E-18  0.683E-20  0.577E-18 -0.000E+00  0.134E-02  0.519E-02  0.164E-01
+   3  0.195E-08 -0.000E+00 -0.454E-20 -0.101E-20 -0.681E-21 -0.000E+00 -0.568E-08  0.395E-07 -0.169E-06
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Plane Vanilla                                               
+     # Surfaces =   5
+     # Strips   =  41
+     # Vortices = 294
+
+  Sref =  9.0000       Cref = 0.90000       Bref =  10.000    
+  Xref = 0.65000       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: -unnamed-                               
+
+  Alpha =   8.35620     pb/2V =   0.00000     p'b/2V =   0.00000
+  Beta  =   5.00000     qc/2V =   0.00000
+  Mach  =     0.000     rb/2V =   0.00000     r'b/2V =   0.00000
+
+  CXtot =   0.12827     Cltot =   0.00000     Cl'tot =  -0.00000
+  CYtot =  -0.01135     Cmtot =   0.00000
+  CZtot =  -1.16014     Cntot =  -0.00000     Cn'tot =  -0.00000
+
+  CLtot =   1.16647
+  CDtot =   0.04169
+  CDvis =   0.00000     CDind = 0.0416881
+  CLff  =   1.16742     CDff  = 0.0430449    | Trefftz
+  CYff  =  -0.01131         e =    0.9071    | Plane  
+
+   flap            =   0.00000
+   aileron         =   1.84080
+   elevator        =   8.46944
+   rudder          =  -0.23215
+
+ ---------------------------------------------------------------
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   flap       aileron    elevator   rudder     
+   1  0.314E+00 -0.000E+00 -0.605E-17 -0.000E+00 -0.000E+00 -0.000E+00  0.188E+01 -0.969E-01 -0.407E-01
+   2  0.772E-03 -0.000E+00  0.603E-17 -0.796E-21 -0.453E-20 -0.000E+00  0.423E-02  0.315E-02  0.511E-01
+   3  0.117E-07 -0.000E+00  0.219E-19  0.796E-21  0.453E-20 -0.000E+00 -0.432E-07  0.335E-06  0.177E-07
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Plane Vanilla                                               
+     # Surfaces =   5
+     # Strips   =  41
+     # Vortices = 294
+
+  Sref =  9.0000       Cref = 0.90000       Bref =  10.000    
+  Xref = 0.65000       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: -unnamed-                               
+
+  Alpha =   8.67087     pb/2V =   0.00000     p'b/2V =   0.00000
+  Beta  =  10.00000     qc/2V =   0.00000
+  Mach  =     0.000     rb/2V =   0.00000     r'b/2V =  -0.00000
+
+  CXtot =   0.13537     Cltot =  -0.00000     Cl'tot =  -0.00000
+  CYtot =  -0.02281     Cmtot =  -0.00000
+  CZtot =  -1.15931     Cntot =  -0.00000     Cn'tot =   0.00000
+
+  CLtot =   1.16647
+  CDtot =   0.04095
+  CDvis =   0.00000     CDind = 0.0409486
+  CLff  =   1.18022     CDff  = 0.0452066    | Trefftz
+  CYff  =  -0.02301         e =    0.8830    | Plane  
+
+   flap            =   0.00000
+   aileron         =   3.72016
+   elevator        =   8.37571
+   rudder          =  -0.22172
+
+ ---------------------------------------------------------------
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   flap       aileron    elevator   rudder     
+   1  0.546E+00 -0.000E+00 -0.129E-16 -0.194E-19 -0.174E-17 -0.000E+00  0.195E+01 -0.176E+00  0.445E+00
+   2  0.204E-02 -0.000E+00  0.129E-16  0.192E-19  0.173E-17 -0.000E+00  0.791E-02 -0.154E-02  0.940E-01
+   3  0.634E-07 -0.000E+00  0.161E-19  0.156E-21  0.445E-20 -0.000E+00 -0.177E-06  0.100E-05  0.244E-05
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Plane Vanilla                                               
+     # Surfaces =   5
+     # Strips   =  41
+     # Vortices = 294
+
+  Sref =  9.0000       Cref = 0.90000       Bref =  10.000    
+  Xref = 0.65000       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: -unnamed-                               
+
+  Alpha =   9.21912     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =  15.00000     qc/2V =  -0.00000
+  Mach  =     0.000     rb/2V =  -0.00000     r'b/2V =  -0.00000
+
+  CXtot =   0.14759     Cltot =   0.00000     Cl'tot =   0.00000
+  CYtot =  -0.03450     Cmtot =  -0.00000
+  CZtot =  -1.15778     Cntot =  -0.00000     Cn'tot =  -0.00000
+
+  CLtot =   1.16647
+  CDtot =   0.03981
+  CDvis =   0.00000     CDind = 0.0398065
+  CLff  =   1.20211     CDff  = 0.0490656    | Trefftz
+  CYff  =  -0.03552         e =    0.8445    | Plane  
+
+   flap            =   0.00000
+   aileron         =   5.68059
+   elevator        =   8.19820
+   rudder          =   0.31692
+
+ ---------------------------------------------------------------
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   flap       aileron    elevator   rudder     
+   1  0.817E+00 -0.000E+00 -0.213E-18 -0.986E-19 -0.583E-18 -0.000E+00  0.208E+01 -0.289E+00  0.130E+01
+   2  0.451E-02 -0.000E+00  0.228E-18  0.989E-19  0.585E-18 -0.000E+00  0.132E-01 -0.105E-01  0.154E+00
+   3  0.286E-06 -0.000E+00 -0.151E-19 -0.263E-21 -0.148E-20 -0.000E+00 -0.544E-06  0.216E-05  0.121E-04
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Plane Vanilla                                               
+     # Surfaces =   5
+     # Strips   =  41
+     # Vortices = 294
+
+  Sref =  9.0000       Cref = 0.90000       Bref =  10.000    
+  Xref = 0.65000       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: -unnamed-                               
+
+  Alpha =  10.04061     pb/2V =   0.00000     p'b/2V =   0.00000
+  Beta  =  20.00000     qc/2V =  -0.00000
+  Mach  =     0.000     rb/2V =   0.00000     r'b/2V =  -0.00000
+
+  CXtot =   0.16553     Cltot =   0.00000     Cl'tot =   0.00000
+  CYtot =  -0.04654     Cmtot =   0.00000
+  CZtot =  -1.15531     Cntot =   0.00000     Cn'tot =   0.00000
+
+  CLtot =   1.16647
+  CDtot =   0.03843
+  CDvis =   0.00000     CDind = 0.0384317
+  CLff  =   1.23396     CDff  = 0.0550708    | Trefftz
+  CYff  =  -0.04939         e =    0.7934    | Plane  
+
+   flap            =   0.00000
+   aileron         =   7.77369
+   elevator        =   7.89840
+   rudder          =   1.76921
+
+ ---------------------------------------------------------------
+
+ Operation of run case 1/5:  -unnamed-                               
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  CL          =   1.166         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+ AVL   c>  

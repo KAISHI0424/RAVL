@@ -35,7 +35,7 @@ fn v3(a: [f64; 3]) -> Vec3 {
 }
 
 fn exact(what: &str, got: f64, want: f64) {
-    let ok = if cfg!(target_os = "linux") {
+    let ok = if ravl_testdata::GLIBC_MATH {
         got.to_bits() == want.to_bits()
     } else {
         (got - want).abs() <= 1e-12 * want.abs().max(1e-300)
@@ -172,7 +172,7 @@ fn circulation_at_a_flight_state_is_avls() {
         }
         assert_eq!(slots.len(), d.src.len(), "{case}: NLNODE");
         let strength = |what: &str, got: f64, want: f64, peak: f64| {
-            let ok = if cfg!(target_os = "linux") {
+            let ok = if ravl_testdata::GLIBC_MATH {
                 got.to_bits() == want.to_bits()
             } else {
                 (got - want).abs() <= 1e-12 * peak

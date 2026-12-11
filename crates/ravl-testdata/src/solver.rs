@@ -75,6 +75,34 @@ pub const SOLVER_CASES: [&str; 6] = ["vanilla", "plane", "bd", "b737", "testdes"
 /// pin.
 pub const VISCOUS_CASES: [&str; 2] = ["testcdcl-section", "testcdcl_surface"];
 
+/// More samples with a solver dump (T815): the samples whose first run
+/// case AVL solves without trim (T089) and that have at most 300 vortices.
+/// The solver checks (AIC, unit solutions, GAMSUM, VELSUM) run on them too;
+/// they are kept apart from [`SOLVER_CASES`], whose counts many tests pin.
+pub const EXTRA_SOLVER_CASES: [&str; 21] = [
+    "btest",
+    "btest2",
+    "circle",
+    "ellip",
+    "ellip2",
+    "h0",
+    "h05",
+    "h10",
+    "h20",
+    "har",
+    "hers",
+    "hers-zimg05",
+    "hers-zsym05",
+    "hershey",
+    "sample",
+    "square",
+    "sub",
+    "sweeptest",
+    "test",
+    "vanilla2",
+    "wing",
+];
+
 /// The flight state of a solver dump's GAMSUM rows.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FlightState {

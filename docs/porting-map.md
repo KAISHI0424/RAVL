@@ -74,7 +74,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 |---|---|---|---|---|---|
 | `MODE` | subroutine | 21 | | todo |  |
 | `EIGLST` | subroutine | 621 | | todo |  |
-| `EIGOUT` | subroutine | 655 | | todo |  |
+| `EIGOUT` | subroutine | 655 | `ravl_dyn::eigen::eig_file` | ported | text only (no file open or overwrite prompt): all 9 reference eig.txt files byte for byte from their values and the .avl title (T844) |
 | `EIGINP` | subroutine | 706 | | todo |  |
 | `RUNCHK` | subroutine | 763 | | todo |  |
 | `SYSMAT` | subroutine | 784 | `ravl_dyn::sysmat::sysmat` (`SysInputs`, `StateSpace`, `Missing`) | ported | ASYS, BSYS and RSYS bit-identical on Linux to AVL's on all 39 run cases of the 9 samples with mass and run files, fed the inputs SYSMAT read (`sys.txt`, tools/sysdump, T374/T839); the run case's extra CL_a, CL_u, CM_a, CM_u terms checked against equal changes of the totals' derivatives (T338) |

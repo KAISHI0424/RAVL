@@ -145,6 +145,27 @@ pub fn eigenmodes(
     Ok(modes)
 }
 
+/// The text of AVL's eigenvalue file (`EIGOUT`, the MODE menu's `W`
+/// command): `# <title>` (the title padded to AVL's 80 characters), `# `,
+/// `#   Run case     Eigenvalue`, then one line `I7, 2G18.8` per
+/// eigenvalue, run case by run case in the order given.
+// Ported from AVL 3.52 amode.f: EIGOUT
+pub fn eig_file(title: &str, runs: &[(usize, Vec<Eigenvalue>)]) -> String {
+    use ravl_io::fortran_fmt::{fortran_g, fortran_i};
+    let title: String = title.chars().take(80).collect();
+    let mut out = format!("# {title:<80}\n# \n#   Run case     Eigenvalue\n");
+    for (run, values) in runs {
+        for e in values {
+            out.push(' ');
+            out.push_str(&fortran_i(*run as i64, 7));
+            out.push_str(&fortran_g(e.re, 18, 8));
+            out.push_str(&fortran_g(e.im, 18, 8));
+            out.push('\n');
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ETOL, eigenvalues};

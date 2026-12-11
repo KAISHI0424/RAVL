@@ -197,18 +197,50 @@ pub fn alpha_dot_derivatives(
     point: &crate::exec::OperatingPoint,
     deldes: &[f64],
 ) -> Result<LagDerivatives, crate::exec::SolveError> {
-    let gu = prepared.unit_gammas_at(point, deldes);
     let va = crate::freestream::vinfab(point.alpha, point.beta).v_alpha;
+    let cref = crate::exec::references(&file.header).cref;
+    lag_derivatives(prepared, file, mesh, point, deldes, va, cref)
+}
+
+/// The beta-dot derivatives at `point` (RAVL's own, not in AVL): as
+/// [`alpha_dot_derivatives`] with the beta unit circulation
+/// `dGAM/dbeta`, so the delayed wash is the sidewash that upstream
+/// surfaces put on fins; per unit `beta_hat = beta_dot Bref / 2V`.
+///
+/// # Errors
+/// As [`Prepared::solve`](crate::exec::Prepared::solve).
+pub fn beta_dot_derivatives(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &Mesh,
+    point: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+) -> Result<LagDerivatives, crate::exec::SolveError> {
+    let vb = crate::freestream::vinfab(point.alpha, point.beta).v_beta;
+    let bref = crate::exec::references(&file.header).bref;
+    lag_derivatives(prepared, file, mesh, point, deldes, vb, bref)
+}
+
+/// The lag derivatives for the freestream direction derivative `dv`
+/// (per radian), per unit `rate * length / 2V`.
+fn lag_derivatives(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &Mesh,
+    point: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+    dv: ravl_geom::Vec3,
+    length: f64,
+) -> Result<LagDerivatives, crate::exec::SolveError> {
+    let gu = prepared.unit_gammas_at(point, deldes);
     let n = mesh.vortices.len();
-    let gam_a: Vec<f64> = (0..n)
-        .map(|i| gu[0][i] * va.x + gu[1][i] * va.y + gu[2][i] * va.z)
+    let gam_d: Vec<f64> = (0..n)
+        .map(|i| gu[0][i] * dv.x + gu[1][i] * dv.y + gu[2][i] * dv.z)
         .collect();
     let pairs = lag_distances(mesh);
-    let g = lag_gamma(mesh, prepared.aic(), prepared.lu(), &gam_a, &pairs, 1.0)
+    let g = lag_gamma(mesh, prepared.aic(), prepared.lu(), &gam_d, &pairs, 1.0)
         .map_err(crate::exec::SolveError::Singular)?;
-    // Per unit alpha_dot / V; alpha_hat = alpha_dot Cref / 2V.
-    let cref = crate::exec::references(&file.header).cref;
-    let per_hat: Vec<f64> = g.iter().map(|x| x * 2.0 / cref).collect();
+    let per_hat: Vec<f64> = g.iter().map(|x| x * 2.0 / length).collect();
     let (cf, cm) = prepared.circulation_coefficients(file, mesh, point, deldes, &per_hat)?;
     let st = crate::sfforc::stability_force(ravl_geom::Vec3::new(cf[0], cf[1], cf[2]), point.alpha);
     Ok(LagDerivatives {

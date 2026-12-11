@@ -258,3 +258,31 @@ pub fn frequency_response(
         })
         .collect()
 }
+
+/// The input columns of a gust: one column each for a gust velocity along
+/// the body axes `u`, `v` and `w` (air moving with that velocity). The
+/// aerodynamic forces and moments see the velocity relative to the air,
+/// so a force or moment row gets minus its `A` entry in the `u`, `v` or
+/// `w` column; the kinematic rows (angles and positions) follow the
+/// aircraft's own velocity and get zero.
+#[must_use]
+pub fn gust_inputs(a: &[[f64; NSYS]; NSYS]) -> Vec<Vec<f64>> {
+    use crate::sysmat::je;
+    let dynamic = [je::U, je::W, je::Q, je::V, je::P, je::R];
+    (0..NSYS)
+        .map(|i| {
+            [je::U, je::V, je::W]
+                .iter()
+                .map(|&c| if dynamic.contains(&i) { -a[i][c] } else { 0.0 })
+                .collect()
+        })
+        .collect()
+}
+
+/// The state response at each of `times` to a step gust `gust` (body-axis
+/// `u`, `v`, `w` components of the air's velocity) from `x = 0`:
+/// [`step_response`] with [`gust_inputs`].
+#[must_use]
+pub fn gust_response(a: &[[f64; NSYS]; NSYS], gust: [f64; 3], times: &[f64]) -> Vec<[f64; NSYS]> {
+    step_response(a, &gust_inputs(a), &gust, times)
+}

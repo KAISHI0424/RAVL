@@ -128,6 +128,8 @@ For many states of one configuration, build a `PolarSetup` once
 (`PolarSetup::new`: the polars and every strip's weights) and solve each
 state with `solve_with_polar_setup`; `solve_batch_with_polars` does this
 for you. Each strip's lookup is shared by its drag and its moment.
+`trim_with_polar_setup` trims through a setup the same way (and returns
+the trimmed state's clamped strips).
 
 ## Example
 

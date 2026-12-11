@@ -175,3 +175,91 @@ fn none_polars_trim_as_without() {
         assert_eq!(got, want, "{opts:?}");
     }
 }
+
+/// T1090: trims through a `PolarSetup` equal `exec_with_polars` with
+/// `polar_drag` and `polar_moment` by hand, bit for bit, over 20 CL
+/// targets; the loop's time with and without the shared lookups goes to
+/// the log (not gated).
+#[test]
+fn polar_setup_trims_equal_the_closures() {
+    use ravl_aero::polar::{
+        PolarSetup, SpanPolars, polar_drag, polar_moment, trim_with_polar_setup,
+    };
+    use ravl_io::polar::read_polar_csv;
+    let (avl, mesh) = plane();
+    let p = Prepared::new(&avl, &mesh, 0.0, XREF, XREF).unwrap();
+    let table = read_polar_csv(
+        "re,mach,alpha,cl,cd,cm\n\
+         5e5,0,-4,-0.30,0.011,-0.020\n5e5,0,8,0.90,0.016,-0.050\n\
+         2e6,0,-4,-0.32,0.008,-0.025\n2e6,0,8,0.95,0.012,-0.055\n",
+    )
+    .unwrap();
+    let polars = SpanPolars {
+        tables: vec![table],
+        sections: vec![vec![Some(0), Some(0)], vec![Some(0), Some(0)]],
+    };
+    let setup = PolarSetup::new(&polars, &avl).unwrap();
+    let re: Vec<f64> = (0..mesh.strips.len())
+        .map(|j| 4e5 + 1e5 * j as f64)
+        .collect();
+    let axes = AxisOptions::default();
+    let opts = TrimOptions::default();
+    let targets: Vec<f64> = (0..20).map(|k| 0.2 + 0.04 * f64::from(k)).collect();
+    let (icon, base) = constraints();
+    let conval_for = |cl: f64| {
+        let mut c = base.clone();
+        c[Constraint::Cl.index() - 1] = cl;
+        c
+    };
+    let t0 = std::time::Instant::now();
+    let by_hand: Vec<_> = targets
+        .iter()
+        .map(|&cl| {
+            let drag = polar_drag(&polars, &setup.weights, &re, 0.0);
+            let moment = polar_moment(&polars, &setup.weights, &re, 0.0);
+            exec_with_polars(
+                &p,
+                &avl,
+                &mesh,
+                &icon,
+                &conval_for(cl),
+                &start(),
+                &[],
+                TRIM_ITERATIONS,
+                axes,
+                opts,
+                &drag,
+                &moment,
+            )
+        })
+        .collect();
+    let hand_time = t0.elapsed();
+    let t1 = std::time::Instant::now();
+    let shared: Vec<_> = targets
+        .iter()
+        .map(|&cl| {
+            trim_with_polar_setup(
+                &p,
+                &avl,
+                &mesh,
+                &icon,
+                &conval_for(cl),
+                &start(),
+                &[],
+                TRIM_ITERATIONS,
+                axes,
+                opts,
+                &setup,
+                &re,
+            )
+        })
+        .collect();
+    let shared_time = t1.elapsed();
+    for (k, (h, s)) in by_hand.iter().zip(&shared).enumerate() {
+        let h = h.as_ref().unwrap();
+        let (s, _) = s.as_ref().unwrap();
+        assert_eq!(h, s, "target {}", targets[k]);
+        assert!((s.solution.totals.loads.cl - targets[k]).abs() < 1e-10);
+    }
+    eprintln!("20 trims: {hand_time:?} by hand, {shared_time:?} with the shared lookups");
+}

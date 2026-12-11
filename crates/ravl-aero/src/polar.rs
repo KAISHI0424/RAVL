@@ -748,6 +748,57 @@ impl<'a> PolarSetup<'a> {
     }
 }
 
+/// One solve's (or trim's) lookups through a [`PolarSetup`]: each strip's
+/// lookup is shared by its moment and its drag (asked at the same cl one
+/// after the other), and the last lookup of each strip's drag is recorded
+/// for the clamp report.
+struct SharedLookup<'s, 'p> {
+    setup: &'s PolarSetup<'p>,
+    reynolds: &'s [f64],
+    mach: f64,
+    last: std::cell::Cell<Option<(usize, u64, Option<SectionPolar>)>>,
+    seen: std::cell::RefCell<Vec<Clamped>>,
+}
+
+impl<'s, 'p> SharedLookup<'s, 'p> {
+    fn new(setup: &'s PolarSetup<'p>, reynolds: &'s [f64], mach: f64) -> Self {
+        Self {
+            setup,
+            reynolds,
+            mach,
+            last: std::cell::Cell::new(None),
+            seen: std::cell::RefCell::new(vec![Clamped::default(); setup.weights.len()]),
+        }
+    }
+
+    fn at(&self, j: usize, cl: f64) -> Option<SectionPolar> {
+        if let Some((k, bits, p)) = self.last.get()
+            && k == j
+            && bits == cl.to_bits()
+        {
+            return p;
+        }
+        let w = &self.setup.weights[j];
+        let p = strip_lookup(self.setup.polars, w, cl, self.reynolds[j], self.mach);
+        self.last.set(Some((j, cl.to_bits(), p)));
+        p
+    }
+
+    fn drag(&self, j: usize, cl: f64) -> Option<(f64, f64)> {
+        let p = self.at(j, cl);
+        self.seen.borrow_mut()[j] = p.map_or(Clamped::default(), |p| p.clamped);
+        p.map(|p| (p.cd, p.dcd_dcl))
+    }
+
+    fn moment(&self, j: usize, cl: f64) -> Option<(f64, f64)> {
+        self.at(j, cl).map(|p| (p.cm, p.dcm_dcl))
+    }
+
+    fn clamps(self) -> StripClamps {
+        clamped_strips(self.seen.into_inner())
+    }
+}
+
 /// [`solve_with_span_polars`] with the strips' weights built beforehand
 /// ([`PolarSetup`]), for many states of one configuration; each strip's
 /// lookup is done once per solve and shared by its drag and its moment.
@@ -777,27 +828,53 @@ pub fn solve_with_polar_setup(
             reynolds: reynolds.len(),
         });
     }
-    let mach = point.mach;
-    // The last lookup: (strip, cl bits, result). The moment and the drag
-    // of a strip ask at the same cl, one after the other.
-    let last: std::cell::Cell<Option<(usize, u64, Option<SectionPolar>)>> =
-        std::cell::Cell::new(None);
-    let at = |j: usize, cl: f64| {
-        if let Some((k, bits, p)) = last.get()
-            && k == j
-            && bits == cl.to_bits()
-        {
-            return p;
-        }
-        let p = strip_lookup(setup.polars, &setup.weights[j], cl, reynolds[j], mach);
-        last.set(Some((j, cl.to_bits(), p)));
-        p
-    };
-    let drag = |j: usize, cl: f64| at(j, cl).map(|p| (p.cd, p.dcd_dcl));
-    let moment = |j: usize, cl: f64| at(j, cl).map(|p| (p.cm, p.dcm_dcl));
+    let shared = SharedLookup::new(setup, reynolds, point.mach);
+    let drag = |j: usize, cl: f64| shared.drag(j, cl);
+    let moment = |j: usize, cl: f64| shared.moment(j, cl);
     prepared
         .solve_with_polar_moments(file, mesh, point, deldes, &drag, &moment)
         .map_err(PolarSolveError::Solve)
+}
+
+/// [`crate::exec::exec_with_polars`] with a [`PolarSetup`] built
+/// beforehand (for many trims of one configuration) and the strips'
+/// Reynolds numbers: each strip's lookup is shared by its moment and drag,
+/// and the strips whose lookups clamped at the trimmed state (the trim's
+/// last solve) come back with the trim.
+///
+/// # Errors
+/// As [`crate::exec::exec`].
+///
+/// # Panics
+/// As [`crate::exec::exec_with_setup`], or if `reynolds` or the setup's
+/// weights do not cover the mesh's strips.
+#[allow(clippy::too_many_arguments)]
+pub fn trim_with_polar_setup(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    icon: &[usize],
+    conval: &[f64],
+    start: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+    niter: usize,
+    axes: crate::exec::AxisOptions,
+    opts: crate::exec::TrimOptions,
+    setup: &PolarSetup<'_>,
+    reynolds: &[f64],
+) -> Result<(crate::exec::Trimmed, StripClamps), crate::exec::TrimError> {
+    let n = mesh.strips.len();
+    assert!(
+        reynolds.len() == n && setup.weights.len() == n,
+        "one Reynolds number and one weight per strip"
+    );
+    let shared = SharedLookup::new(setup, reynolds, start.mach);
+    let drag = |j: usize, cl: f64| shared.drag(j, cl);
+    let moment = |j: usize, cl: f64| shared.moment(j, cl);
+    let trimmed = crate::exec::exec_with_polars(
+        prepared, file, mesh, icon, conval, start, deldes, niter, axes, opts, &drag, &moment,
+    )?;
+    Ok((trimmed, shared.clamps()))
 }
 
 /// Why [`solve_case_with_polars`] gave no solution.
@@ -960,23 +1037,13 @@ pub fn trim_case_with_polars_clamps(
     let unitl = case.mass.as_ref().map_or(1.0, |m| m.length_unit.value);
     let reynolds = strip_reynolds_for_case(mesh, &tables.parval[irun], unitl)
         .map_err(CasePolarSolveError::Density)?;
-    let weights = strip_weights(&case.avl)
+    let setup = PolarSetup::new(&polars, &case.avl)
         .map_err(|e| CasePolarSolveError::Solve(PolarSolveError::Spacing(e)))?;
-    // Every solve of the trim calls the drag polar once per strip, the
-    // returned solution's solve last: what it records is that state's.
-    let seen = std::cell::RefCell::new(vec![Clamped::default(); mesh.strips.len()]);
-    let mach = run.mach;
-    let drag = |j: usize, cl: f64| {
-        let p = strip_lookup(&polars, &weights[j], cl, reynolds[j], mach);
-        seen.borrow_mut()[j] = p.map_or(Clamped::default(), |p| p.clamped);
-        p.map(|p| (p.cd, p.dcd_dcl))
-    };
-    let moment = polar_moment(&polars, &weights, &reynolds, mach);
-    let trimmed = crate::exec::exec_with_polars(
-        prepared, &case.avl, mesh, icon, conval, &start, deldes, niter, axes, opts, &drag, &moment,
+    trim_with_polar_setup(
+        prepared, &case.avl, mesh, icon, conval, &start, deldes, niter, axes, opts, &setup,
+        &reynolds,
     )
-    .map_err(CasePolarSolveError::Trim)?;
-    Ok((trimmed, clamped_strips(seen.into_inner())))
+    .map_err(CasePolarSolveError::Trim)
 }
 
 fn clamped_strips(seen: Vec<Clamped>) -> StripClamps {
@@ -1018,19 +1085,14 @@ pub fn solve_with_span_polars_clamps(
             reynolds: reynolds.len(),
         });
     }
-    let weights = strip_weights(file).map_err(PolarSolveError::Spacing)?;
-    let seen = std::cell::RefCell::new(vec![Clamped::default(); mesh.strips.len()]);
-    let mach = point.mach;
-    let drag = |j: usize, cl: f64| {
-        let p = strip_lookup(polars, &weights[j], cl, reynolds[j], mach);
-        seen.borrow_mut()[j] = p.map_or(Clamped::default(), |p| p.clamped);
-        p.map(|p| (p.cd, p.dcd_dcl))
-    };
-    let moment = polar_moment(polars, &weights, reynolds, mach);
+    let setup = PolarSetup::new(polars, file).map_err(PolarSolveError::Spacing)?;
+    let shared = SharedLookup::new(&setup, reynolds, point.mach);
+    let drag = |j: usize, cl: f64| shared.drag(j, cl);
+    let moment = |j: usize, cl: f64| shared.moment(j, cl);
     let solution = prepared
         .solve_with_polar_moments(file, mesh, point, deldes, &drag, &moment)
         .map_err(PolarSolveError::Solve)?;
-    Ok((solution, clamped_strips(seen.into_inner())))
+    Ok((solution, shared.clamps()))
 }
 
 /// [`solve_with_span_polars`] for many states at once, in parallel (as

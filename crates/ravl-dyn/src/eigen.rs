@@ -341,3 +341,75 @@ mod tests {
         }
     }
 }
+
+/// The left eigenvector of a mode and its participation factors.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LeftMode {
+    /// The left eigenvector `w` (`w^H A = lambda w^H`), scaled so that
+    /// `w^H v = 1` for the mode's (right) eigenvector `v`.
+    pub vector: [Complex; NSYS],
+    /// Participation factors `conj(w_k) v_k` of the states (state order of
+    /// `sysmat::je`): how much each state takes part in the mode. They add
+    /// up to 1.
+    pub participation: [Complex; NSYS],
+}
+
+/// The left eigenvectors and participation factors of `modes` (as
+/// [`eigenmodes`] returns them for `a`), one per mode in the same order.
+/// AVL has no such output; this is a RAVL addition for mode analysis.
+/// Each left eigenvector is the conjugate of the eigenvector of `A^T` whose
+/// eigenvalue lies nearest to the mode's.
+///
+/// # Errors
+/// When `faer`'s eigensolver does not converge on `A^T`, or a mode's left
+/// and right eigenvectors are orthogonal (a defective eigenvalue).
+pub fn left_modes(a: &[[f64; NSYS]; NSYS], modes: &[Mode]) -> Result<Vec<LeftMode>, EigenError> {
+    let m = faer::Mat::<f64>::from_fn(NSYS, NSYS, |i, j| a[j][i]);
+    let evd = m
+        .eigen()
+        .map_err(|e| EigenError(format!("left eigenvectors did not converge: {e:?}")))?;
+    let (u, s) = (evd.U(), evd.S().column_vector());
+    modes
+        .iter()
+        .map(|mode| {
+            let l = mode.value;
+            let j = (0..NSYS)
+                .min_by(|&p, &q| {
+                    let d = |k: usize| (s[k].re - l.re).hypot(s[k].im - l.im);
+                    d(p).total_cmp(&d(q))
+                })
+                .unwrap_or(0);
+            // w = conj(u), so w^H v = sum u_k v_k.
+            let (mut dr, mut di) = (0.0, 0.0);
+            for (k, v) in mode.vector.iter().enumerate() {
+                let c = u[(k, j)];
+                dr += c.re * v.re - c.im * v.im;
+                di += c.re * v.im + c.im * v.re;
+            }
+            let d2 = dr * dr + di * di;
+            if !(d2 > 0.0 && d2.is_finite()) {
+                return Err(EigenError(format!(
+                    "left and right eigenvectors of ({}, {}) are orthogonal",
+                    l.re, l.im
+                )));
+            }
+            // u / d, then w = conj(u / d).
+            let vector: [Complex; NSYS] = std::array::from_fn(|k| {
+                let c = u[(k, j)];
+                let (qr, qi) = ((c.re * dr + c.im * di) / d2, (c.im * dr - c.re * di) / d2);
+                Complex { re: qr, im: -qi }
+            });
+            let participation = std::array::from_fn(|k| {
+                let (w, v) = (vector[k], mode.vector[k]);
+                Complex {
+                    re: w.re * v.re + w.im * v.im,
+                    im: w.re * v.im - w.im * v.re,
+                }
+            });
+            Ok(LeftMode {
+                vector,
+                participation,
+            })
+        })
+        .collect()
+}

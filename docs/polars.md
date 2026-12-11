@@ -1,0 +1,155 @@
+# Section polars
+
+RAVL can take each section's profile drag and pitching moment from
+measured or computed polars (for example XFOIL's) instead of AVL's
+`CDCL` three-point drag curve. This is RAVL's own feature (improvement
+plan P1-P7). Nothing changes unless you ask for it: without polars every
+solve and trim is AVL's, bit for bit.
+
+## The two file formats (`ravl_io::polar`)
+
+**XFOIL polar files** (XFOIL's `PACC` save files). `read_xfoil_polar`
+reads one into an `XfoilPolar`: the header (`Calculated polar for:`, the
+Mach / Re / Ncrit line), the column line and one row per point. The
+columns in `REQUIRED_COLUMNS` (`alpha`, `CL`, `CD`, `CM`, any case) must be
+there; extra columns are kept. Alpha must increase strictly. `#` lines and
+blank lines are skipped. `write_xfoil_polar` writes XFOIL's layout back,
+each column with `column_format`'s width and decimals, so a file XFOIL
+wrote reads and writes back byte for byte. Errors are `PolarError`, with
+the line number.
+
+`XfoilPolar::alpha_range` gives the first and last alpha, and
+`XfoilPolar::at_alpha` gives a `PolarPoint` (CL, CD, CM) linear in alpha
+between rows, or `OutsidePolar` past the ends. `XfoilPolar::to_set` turns a
+polar into a `PolarSet` (its Reynolds and Mach numbers from the header),
+or gives `ToSetError` when the header lacks them. `XfoilPolar::column`
+and `XfoilPolar::values` reach a column by name.
+
+**Polar CSV files**, RAVL's own: a header naming `CSV_COLUMNS`
+(`re,mach,alpha,cl,cd,cm`, any case and order, other columns ignored),
+then one row per point. Rows of one Reynolds and Mach number form one
+`PolarSet`, with alpha increasing in file order:
+
+```text
+re,mach,alpha,cl,cd,cm
+5e5,0,-4,-0.30,0.011,-0.020
+5e5,0,8,0.90,0.016,-0.050
+2e6,0,-4,-0.32,0.008,-0.025
+2e6,0,8,0.95,0.012,-0.055
+```
+
+`read_polar_csv` reads it (errors: `PolarCsvError`, with the line) and
+`write_polar_csv` writes sets back so that they read back exactly.
+`PolarSet::at_alpha` looks a set up in alpha, and `lookup` looks a list of
+sets up at a Reynolds number and alpha (linear in log Re between the two
+sets around it), with `LookupError` when it has no answer.
+
+## Which section uses which polar: the side file
+
+A case's polars live in `<name>.polars` beside its `.avl` file, one line
+per section that has a polar:
+
+```text
+# surface, section (from 1), polar CSV (relative to this file)
+Wing, 1, root.csv
+Wing, 2, root.csv
+Wing, 3, tip.csv
+```
+
+`ravl_aero::polar::read_side_file` reads it into `SpanPolars` (the tables,
+and per surface and section the table it uses); `case_polars` finds and
+reads the side file of a loaded case, or gives `None` when there is none.
+Errors are `SideFileError` (the line and what is wrong: an unknown
+surface, a section number out of range, a section named twice, a CSV that
+could not be read) and `CasePolarsError`, which names the side file.
+
+## How a strip's cd and cm are found (`ravl_aero::polar`)
+
+- `lookup` gives a `SectionPolar` (cd, cm and their slopes `dcd/dcl` and
+  `dcm/dcl`) at the strip's section lift coefficient cl: linear in cl
+  within a set (`set_at_cl`), then linear in log(Re) between the two
+  nearest Reynolds numbers, then linear in Mach between the two nearest
+  Mach numbers. Past an edge each step clamps and says so in `Clamped`
+  (`Clamped::any` tells whether any step did). At a table point the row is
+  returned exactly.
+- A strip between two sections blends its two sections' lookups with
+  AVL's own `CDCL` weights: `strip_weights` gives each strip's
+  `StripWeight` (its surface, left section and fraction), and
+  `strip_lookup` blends. A section without a polar counts as zero, as a
+  section without `CDCL` does in AVL.
+- Each strip's Reynolds number is `V c / nu`: `strip_reynolds` takes the
+  speed, the length unit and an `Atmosphere` from the ISA (`isa`, with
+  its constants `ISA_T0`, `ISA_P0`, `ISA_LAPSE`, `ISA_R`, `ISA_G0`, and
+  Sutherland's law with `SUTHERLAND_C1`, `SUTHERLAND_S`;
+  `Atmosphere::kinematic_viscosity` gives `nu`). For a run case,
+  `strip_reynolds_for_case` takes the run case's velocity and finds the
+  ISA altitude of its density (`isa_altitude`); a density outside -2 to
+  20 km gives `DensityOutsideIsa`.
+
+## Solving and trimming with polars
+
+- `polar_drag` and `polar_moment` build the per-strip functions that
+  `Prepared::solve_with_polars` and `Prepared::solve_with_polar_moments`
+  take. The drag replaces `CDCL`'s; the section moment adds `cm` times the
+  strip's chord, its area and its local dynamic pressure to the strip's
+  moment about its spanwise axis.
+  Their slopes enter the derivatives, so the stability derivatives and the
+  trim Jacobian include them.
+- `solve_with_span_polars` does both in one call at given Reynolds
+  numbers (`PolarSolveError` when the count is wrong);
+  `solve_case_with_polars` solves a run case whose variables are set
+  directly, with the case's side file and the run case's Reynolds numbers;
+  `trim_case_with_polars` trims a run case with them (through
+  `exec::exec_with_polars`). Their errors are `CasePolarSolveError`.
+
+## Example
+
+```rust
+use ravl_aero::exec::{OperatingPoint, Prepared};
+use ravl_aero::polar::{SpanPolars, isa, solve_with_span_polars, strip_reynolds};
+use ravl_geom::{Vec3, mesh::Mesh};
+use ravl_io::{avl::parse_avl, polar::read_polar_csv};
+
+let avl = parse_avl(
+    "Wing\n0.0\n0 0 0.0\n8.0 1.0 8.0\n0.25 0.0 0.0\n0.0\n\
+     SURFACE\nWing\n6 1.0 12 1.0\nYDUPLICATE\n0.0\n\
+     SECTION\n0 0 0 1 0\nSECTION\n0 4 0 1 0\n",
+)
+.unwrap();
+let mesh = Mesh::from_avl(&avl, std::path::Path::new("."), false).unwrap();
+let table = read_polar_csv(
+    "re,mach,alpha,cl,cd,cm\n\
+     5e5,0,-4,-0.30,0.011,-0.020\n5e5,0,8,0.90,0.016,-0.050\n\
+     2e6,0,-4,-0.32,0.008,-0.025\n2e6,0,8,0.95,0.012,-0.055\n",
+)
+.unwrap();
+// Both sections of the one surface use the table.
+let polars = SpanPolars { tables: vec![table], sections: vec![vec![Some(0), Some(0)]] };
+// 30 m/s at 1000 m, the geometry in metres.
+let re = strip_reynolds(&mesh, 30.0, 1.0, &isa(1000.0).unwrap());
+let xref = [0.25, 0.0, 0.0];
+let prepared = Prepared::new(&avl, &mesh, 0.0, xref, xref).unwrap();
+let point = OperatingPoint {
+    alpha: 4f64.to_radians(),
+    beta: 0.0,
+    wrot: Vec3::ZERO,
+    delcon: Vec::new(),
+    mach: 0.0,
+    xyz_ref: xref,
+    cdref: 0.0,
+};
+let with = solve_with_span_polars(&prepared, &avl, &mesh, &point, &[], Some(&polars), &re).unwrap();
+let without = solve_with_span_polars(&prepared, &avl, &mesh, &point, &[], None, &re).unwrap();
+// The polars add profile drag and a nose-down section moment.
+assert!(with.totals.cdv > 0.008 && without.totals.cdv == 0.0);
+assert!(with.totals.loads.cm.y < without.totals.loads.cm.y);
+```
+
+## Tests
+
+The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
+`polar_lookup.rs`, `polar_reynolds.rs` (ravl-io). The lookups and the
+side file: `polar_cl_lookup.rs`, `span_polars.rs`, `polar_side_file.rs`,
+`case_polars.rs`, `strip_reynolds.rs`. Solving and trimming:
+`polar_drag.rs`, `section_moment.rs`, `polar_solve.rs`,
+`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs` (ravl-aero).

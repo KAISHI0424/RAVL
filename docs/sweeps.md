@@ -26,6 +26,9 @@ B). This page shows the library path; a CLI and a sweep file come later.
   base state and `SweepAxis` lists (a `SweepVariable`: alpha, beta, a
   rate component or a control by name; the first axis changes slowest;
   `GridError` for an unknown control).
+- `ravl_aero::sweep::solve_grid` solves any set of states, building one
+  `Prepared` per (Mach number, reference point) pair, so `Mach` and
+  `Xref` axes work too.
 - `ravl_aero::listings::batch_mrf` writes one of AVL's MRF files per
   state, and `Prepared::loads` gives each state's element loads
   (`docs/loads.md`).
@@ -85,4 +88,5 @@ for (p, r) in points.iter().zip(&back) {
 - `sweep_derivatives.rs`: the derivative columns equal the `ST`
   listing's.
 - `sweep_grid.rs`: grid order, counts and errors.
+- `sweep_solve_grid.rs`: Mach and Xref sweeps against single solves.
 - `batch_listings.rs`: one MRF file per state.

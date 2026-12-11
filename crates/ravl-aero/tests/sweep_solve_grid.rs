@@ -1,0 +1,109 @@
+//! T1002: sweeps over the Mach number and the reference point. On bd
+//! (bodies) and supra (controls, design variables) a grid over Mach,
+//! Xref and alpha is solved with one setup per (Mach, Xref) pair: the
+//! exact path equals one `solve` per state bit for bit, the fast path to
+//! 1e-12 of the largest total; a Mach number of 1 gives every state of
+//! its group the setup's error and leaves the others.
+
+mod common;
+
+use common::load_case;
+use ravl_aero::sweep::{SweepAxis, SweepVariable, grid, solve_grid};
+use ravl_aero::{OperatingPoint, SolveError, solve};
+use ravl_geom::Vec3;
+
+fn totals(s: &ravl_aero::Solution) -> [f64; 9] {
+    let t = &s.totals.loads;
+    [
+        t.cf.x, t.cf.y, t.cf.z, t.cm.x, t.cm.y, t.cm.z, t.cl, t.cd, t.cy,
+    ]
+}
+
+#[test]
+fn grid_over_mach_and_xref() {
+    for name in ["bd", "supra"] {
+        let (case, mesh) = load_case(name);
+        let h = &case.avl.header;
+        let base = OperatingPoint {
+            alpha: 0.0,
+            beta: 0.02,
+            wrot: Vec3::new(0.01, 0.0, -0.01),
+            delcon: vec![1.0; mesh.n_controls],
+            mach: h.mach,
+            xyz_ref: h.xyz_ref,
+            cdref: h.cdp_used(),
+        };
+        let axes = [
+            SweepAxis {
+                variable: SweepVariable::Mach,
+                values: vec![0.0, 0.3, 0.6],
+            },
+            SweepAxis {
+                variable: SweepVariable::Xref,
+                values: vec![h.xyz_ref[0], h.xyz_ref[0] + 0.5],
+            },
+            SweepAxis {
+                variable: SweepVariable::Alpha,
+                values: vec![0.02, 0.08],
+            },
+        ];
+        let points = grid(&base, &axes, &case.avl.control_names()).unwrap();
+        assert_eq!(points.len(), 12);
+        let deldes = vec![0.5; mesh.n_designs];
+        let (exact, setups) = solve_grid(&case.avl, &mesh, &points, &deldes, false);
+        assert_eq!(setups, 6, "{name}");
+        let (fast, setups_fast) = solve_grid(&case.avl, &mesh, &points, &deldes, true);
+        assert_eq!(setups_fast, 6, "{name}");
+        for (k, p) in points.iter().enumerate() {
+            let what = format!("{name} state {k}");
+            let single = solve(&case.avl, &mesh, p, &deldes).unwrap();
+            let e = exact[k].as_ref().unwrap();
+            assert_eq!(
+                format!("{e:?}"),
+                format!("{single:?}"),
+                "{what}: exact path"
+            );
+            let f = fast[k].as_ref().unwrap();
+            let (a, b) = (totals(f), totals(&single));
+            let peak = b.iter().fold(0.0f64, |m, x| m.max(x.abs()));
+            for i in 0..9 {
+                assert!((a[i] - b[i]).abs() <= 1e-12 * peak, "{what} item {i}");
+            }
+        }
+        // The Mach number changes the answer (Prandtl-Glauert reaches it).
+        let cl = |k: usize| exact[k].as_ref().unwrap().totals.loads.cl;
+        assert!(cl(9) > cl(1), "{name}: CL at Mach 0.6 above Mach 0");
+    }
+}
+
+#[test]
+fn a_failing_setup_fails_only_its_group() {
+    let (case, mesh) = load_case("vanilla");
+    let h = &case.avl.header;
+    let base = OperatingPoint {
+        alpha: 0.05,
+        beta: 0.0,
+        wrot: Vec3::new(0.0, 0.0, 0.0),
+        delcon: vec![0.0; mesh.n_controls],
+        mach: 0.0,
+        xyz_ref: h.xyz_ref,
+        cdref: 0.0,
+    };
+    let axes = [
+        SweepAxis {
+            variable: SweepVariable::Mach,
+            values: vec![0.2, 1.0],
+        },
+        SweepAxis {
+            variable: SweepVariable::Alpha,
+            values: vec![0.0, 0.1],
+        },
+    ];
+    let points = grid(&base, &axes, &[]).unwrap();
+    let (res, setups) = solve_grid(&case.avl, &mesh, &points, &[], false);
+    assert_eq!(setups, 2);
+    assert!(res[0].is_ok() && res[1].is_ok());
+    for r in &res[2..] {
+        assert!(matches!(r, Err(SolveError::Mach(_))), "{r:?}");
+    }
+}

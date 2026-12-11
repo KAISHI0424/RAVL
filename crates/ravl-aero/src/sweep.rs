@@ -266,6 +266,11 @@ pub enum SweepVariable {
     R,
     /// A control's deflection (degrees), by its name in the `.avl` file.
     Control(String),
+    /// The Mach number (each value needs its own [`crate::Prepared`]).
+    Mach,
+    /// The reference point's x (`XYZREF(1)`; each value needs its own
+    /// [`crate::Prepared`]).
+    Xref,
 }
 
 /// One axis of a full-factorial sweep: a variable and its values.
@@ -326,6 +331,8 @@ pub fn grid(
                     SweepVariable::P => q.wrot.x = v,
                     SweepVariable::Q => q.wrot.y = v,
                     SweepVariable::R => q.wrot.z = v,
+                    SweepVariable::Mach => q.mach = v,
+                    SweepVariable::Xref => q.xyz_ref[0] = v,
                     SweepVariable::Control(name) => {
                         let k = control_names.iter().position(|c| c == name).unwrap_or(0);
                         if let Some(d) = q.delcon.get_mut(k) {
@@ -339,4 +346,64 @@ pub fn grid(
         out = next;
     }
     Ok(out)
+}
+
+/// Solves every state of `points` (from [`grid`] or elsewhere), grouping
+/// them by Mach number and reference point (compared bit for bit) and
+/// building one [`crate::Prepared`] per group (the bodies' setup about the
+/// state's own reference point, as [`crate::solve`] does). `fast` uses
+/// [`crate::Prepared::solve_batch`] (equal to round-off), otherwise
+/// [`crate::Prepared::solve`] per state (bit for bit [`crate::solve`]'s).
+/// Returns the results in `points` order and the number of setups built.
+/// A setup that fails (a Mach number of 1 or more) gives its error to every
+/// state of its group.
+#[must_use]
+pub fn solve_grid(
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    points: &[OperatingPoint],
+    deldes: &[f64],
+    fast: bool,
+) -> (Vec<Result<Solution, SolveError>>, usize) {
+    use rayon::prelude::*;
+    let key = |p: &OperatingPoint| (p.mach.to_bits(), p.xyz_ref.map(f64::to_bits));
+    // (Mach bits, reference point bits) and the states of that setup.
+    type Group = ((u64, [u64; 3]), Vec<usize>);
+    let mut groups: Vec<Group> = Vec::new();
+    for (k, p) in points.iter().enumerate() {
+        match groups.iter_mut().find(|(g, _)| *g == key(p)) {
+            Some((_, members)) => members.push(k),
+            None => groups.push((key(p), vec![k])),
+        }
+    }
+    let mut out: Vec<Option<Result<Solution, SolveError>>> = vec![None; points.len()];
+    for (_, members) in &groups {
+        let first = &points[members[0]];
+        match crate::Prepared::new(file, mesh, first.mach, first.xyz_ref, first.xyz_ref) {
+            Err(e) => {
+                for &k in members {
+                    out[k] = Some(Err(e.clone()));
+                }
+            }
+            Ok(prep) => {
+                let pts: Vec<OperatingPoint> = members.iter().map(|&k| points[k].clone()).collect();
+                let res: Vec<_> = if fast {
+                    prep.solve_batch(file, mesh, &pts, deldes)
+                } else {
+                    pts.par_iter()
+                        .map(|p| prep.solve(file, mesh, p, deldes))
+                        .collect()
+                };
+                for (&k, r) in members.iter().zip(res) {
+                    out[k] = Some(r);
+                }
+            }
+        }
+    }
+    (
+        out.into_iter()
+            .map(|r| r.expect("every state solved"))
+            .collect(),
+        groups.len(),
+    )
 }

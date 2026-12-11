@@ -46,6 +46,7 @@ pub fn evnorm(ev: &[Complex; NSYS], refl: f64, refv: f64) -> f64 {
 
 /// One frame of the animation.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ModeFrame {
     /// The frame's time, seconds.
     pub time: f64,
@@ -116,6 +117,7 @@ fn pose(mode: &Mode, efac: f64, t: f64, pos: [f64; 3], ang: [f64; 3], unitl: f64
 
 /// One point of the baseline flight path (camera panning off).
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct PathPoint {
     /// Time, seconds (AVL's `TIMED`, summed frame by frame).
     pub time: f64,

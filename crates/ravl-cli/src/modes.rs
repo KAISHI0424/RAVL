@@ -24,7 +24,7 @@ use ravl_geom::mesh::Mesh;
 use ravl_io::case::{RunFile, companion_path};
 
 use crate::check::{error_text, warning_lines};
-use crate::solve::run_file;
+use crate::solve::{number, run_file};
 
 /// MODE's `EXEC` iterations (`NITER = 10` in MODE's `N` command).
 const MODE_ITERATIONS: usize = 10;
@@ -34,7 +34,11 @@ const MODE_ITERATIONS: usize = 10;
 /// when the run case doesn't exist, or when any run case asked for gets
 /// no eigenvalues (its trim fails, it is ill-posed, or its mass or
 /// inertia is zero).
-pub fn run(path: &Path, case: CaseArg) -> ExitCode {
+///
+/// With `json` (task T912) the eigenvalues are one JSON object on stdout
+/// instead (see `docs/cli-json.md`), and a run case that gets none is
+/// listed under `skipped` with the reason instead of on stderr.
+pub fn run(path: &Path, case: CaseArg, json: bool) -> ExitCode {
     let name = path.display().to_string();
     let fail = |msg: String| {
         eprintln!("ravl modes: {msg}");
@@ -101,7 +105,6 @@ pub fn run(path: &Path, case: CaseArg) -> ExitCode {
     let deldes = vec![0.0; mesh.n_designs];
     let axes = AxisOptions::default();
     let mut session = Session::new();
-    let mut failed = false;
     let mut exec = |ir: usize, niter: usize| {
         let c = case_constraints(&run, &file.header, mesh.n_controls, ir)
             .map_err(|e| format!("{run_name}: {e}"))?;
@@ -122,6 +125,12 @@ pub fn run(path: &Path, case: CaseArg) -> ExitCode {
         let _ = exec(ir, TRIM_ITERATIONS);
     }
     let mut runs: Vec<(usize, Vec<Eigenvalue>)> = Vec::new();
+    // The state of each case in `runs` (alpha and beta in degrees, the
+    // velocity and mass parameters), for `--json`.
+    let mut states: Vec<serde_json::Value> = Vec::new();
+    // Why a case asked for got no eigenvalues: its stderr lines (after
+    // `ravl modes: `), in order.
+    let mut skipped: Vec<(usize, Vec<String>)> = Vec::new();
     for (ir, parval) in tables.parval.iter().enumerate().take(n) {
         let c = match case_constraints(&run, &file.header, mesh.n_controls, ir) {
             Ok(c) => c,
@@ -132,8 +141,10 @@ pub fn run(path: &Path, case: CaseArg) -> ExitCode {
         if !run_check(&c.icon) {
             // MODE's N skips an ill-posed case without trimming it.
             if asked {
-                eprintln!("ravl modes: skipped ill-posed run case {k} of {run_name}");
-                failed = true;
+                skipped.push((
+                    k,
+                    vec![format!("skipped ill-posed run case {k} of {run_name}")],
+                ));
             }
             continue;
         }
@@ -141,8 +152,7 @@ pub fn run(path: &Path, case: CaseArg) -> ExitCode {
             Ok(t) => t,
             Err(e) => {
                 if asked {
-                    eprintln!("ravl modes: {e}");
-                    failed = true;
+                    skipped.push((k, vec![e]));
                 }
                 continue;
             }
@@ -173,11 +183,12 @@ pub fn run(path: &Path, case: CaseArg) -> ExitCode {
         let system = match sysmat(&inputs) {
             Ok(s) => s,
             Err(missing) => {
-                for m in missing {
-                    eprintln!("ravl modes: run case {k} of {run_name}: {}", m.message());
-                }
-                eprintln!("ravl modes: eigenmodes not computed for run case {k}");
-                failed = true;
+                let mut lines: Vec<String> = missing
+                    .iter()
+                    .map(|m| format!("run case {k} of {run_name}: {}", m.message()))
+                    .collect();
+                lines.push(format!("eigenmodes not computed for run case {k}"));
+                skipped.push((k, lines));
                 continue;
             }
         };
@@ -185,15 +196,52 @@ pub fn run(path: &Path, case: CaseArg) -> ExitCode {
             Ok(mut values) => {
                 values.sort_by(|a, b| a.re.total_cmp(&b.re).then(b.im.total_cmp(&a.im)));
                 runs.push((k, values));
+                let deg = 180.0 / std::f64::consts::PI;
+                states.push(serde_json::json!({
+                    "alpha": number(trimmed.point.alpha * deg),
+                    "beta": number(trimmed.point.beta * deg),
+                    "velocity": number(inputs.parval[ip::VEE]),
+                    "mass": number(inputs.parval[ip::MASS]),
+                }));
             }
             Err(e) => {
-                eprintln!("ravl modes: run case {k} of {run_name}: {}", e.0);
-                failed = true;
+                skipped.push((k, vec![format!("run case {k} of {run_name}: {}", e.0)]));
             }
         }
     }
-    let text = eig_file(&file.header.title, &runs);
-    if write!(std::io::stdout().lock(), "{text}").is_err() || failed {
+    let failed = !skipped.is_empty();
+    let out = if json {
+        let cases: Vec<serde_json::Value> = runs
+            .iter()
+            .zip(states)
+            .map(|((k, values), state)| {
+                let eig: Vec<serde_json::Value> = values
+                    .iter()
+                    .map(|e| serde_json::json!({"re": number(e.re), "im": number(e.im)}))
+                    .collect();
+                serde_json::json!({"case": k, "state": state, "eigenvalues": eig})
+            })
+            .collect();
+        let skipped: Vec<serde_json::Value> = skipped
+            .iter()
+            .map(|(k, lines)| serde_json::json!({"case": k, "message": lines[0]}))
+            .collect();
+        let v = serde_json::json!({
+            "file": name,
+            "run": run_name,
+            "cases": cases,
+            "skipped": skipped,
+        });
+        format!("{v}\n")
+    } else {
+        for (_, lines) in &skipped {
+            for l in lines {
+                eprintln!("ravl modes: {l}");
+            }
+        }
+        eig_file(&file.header.title, &runs)
+    };
+    if write!(std::io::stdout().lock(), "{out}").is_err() || failed {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS

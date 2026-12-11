@@ -357,6 +357,10 @@ pub enum Command {
         /// trimmed in order, as the session does
         #[arg(long, value_name = "N|all", default_value = "all", value_parser = case_arg)]
         case: CaseArg,
+        /// Print each case's eigenvalues and state as one JSON object
+        /// instead (see docs/cli-json.md)
+        #[arg(long)]
+        json: bool,
     },
     /// Trim one run case of a configuration with AVL's Newton loop (EXEC,
     /// as OPER's X command does, also for a case that needs no trim) and

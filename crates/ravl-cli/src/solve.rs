@@ -427,7 +427,7 @@ pub enum Derivs {
 /// A number in the geometry JSON's rules: a JSON number when finite (the
 /// shortest form that reads back to the same bits), else `"NaN"`,
 /// `"Infinity"` or `"-Infinity"`.
-fn number(v: f64) -> Value {
+pub(crate) fn number(v: f64) -> Value {
     match serde_json::Number::from_f64(v) {
         Some(n) => Value::Number(n),
         None if v.is_nan() => "NaN".into(),

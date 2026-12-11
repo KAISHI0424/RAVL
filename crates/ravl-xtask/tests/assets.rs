@@ -119,7 +119,7 @@ fn the_command_line_is_the_programs() {
                     "force".into()
                 ]
             ),
-            ("modes".to_string(), vec!["case".into()]),
+            ("modes".to_string(), vec!["case".into(), "json".into()]),
             (
                 "trim".to_string(),
                 vec![

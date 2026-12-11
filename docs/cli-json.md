@@ -339,3 +339,29 @@ its `name`, `y_min` and `y_max` (2Ymin/Bref, 2Ymax/Bref) and `stations`:
 the root, one station per strip and the tip, each `{"y", "shear",
 "moment"}` (2Y/Bref, Vz/(q*Sref), Mx/(q*Bref*Sref)). Other errors print
 the text's message on stderr, no JSON, and exit code 1.
+
+## `ravl modes --json <file.avl>` (T912)
+
+The eigenvalues of the run cases `ravl modes` asks for (`--case`, default
+all; the session still trims every case in order), as one object, the
+numbers at full precision with the geometry JSON's rules. The schema is
+`docs/schema/modes.schema.json`. For `supra.avl` with `--case 1`,
+shortened (`...`):
+
+```text
+{"cases":[{"case":1,"eigenvalues":[{"im":0.0,"re":-17.42136119924572},{"im":4.013370295857137,"re":-9.722536698060365},...],"state":{"alpha":5.0,"beta":0.0,"mass":1.2502,"velocity":6.54829}}],"file":"supra.avl","run":"supra.run","skipped":[]}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `file` | string | The `.avl` file's name as given |
+| `run` | string | The `.run` file read (`ravl modes` needs one) |
+| `cases` | array | The cases with eigenvalues, in order, below |
+| `skipped` | array | One `{"case", "message"}` per case asked for that got none: its trim failed, it is ill-posed, or its mass or inertia is zero (the text output's first stderr line for it, without `ravl modes: `); exit code 1 when not empty |
+
+Each case holds `case` (from 1), `eigenvalues` (each `{"re", "im"}`: 1/s
+and rad/s, in the text output's order: by real part, then by imaginary
+part from the largest) and `state`: the trimmed `alpha` and `beta`
+(degrees) and the run case's `velocity` and `mass` parameters. In JSON
+mode nothing goes to stderr for a skipped case. Other errors print the
+text's message on stderr, no JSON, and exit code 1.

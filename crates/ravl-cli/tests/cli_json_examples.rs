@@ -106,13 +106,14 @@ fn examples_have_the_outputs_keys() {
     let page = std::fs::read_to_string(workspace_root().join("docs/cli-json.md")).unwrap();
     let dir = runs_dir();
     // Each command with the file its example names.
-    let commands: [(&str, &str); 6] = [
+    let commands: [(&str, &str); 7] = [
         ("solve", "test.avl"),
         ("trim", "plane.avl"),
         ("derivs", "test.avl"),
         ("hinge", "b737.avl"),
         ("shear", "test.avl"),
         ("runcases", "b737.run"),
+        ("modes", "supra.avl"),
     ];
     for (command, file) in commands {
         let example = first_example(&page, command);

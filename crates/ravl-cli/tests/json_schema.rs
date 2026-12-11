@@ -23,6 +23,8 @@
 //!   against `shear.schema.json` (T737);
 //! - `ravl hinge --json` of vanilla (`--case all`), b737 and testdes
 //!   against `hinge.schema.json` (T736);
+//! - `ravl modes --json` of the nine SYS_CASES samples against
+//!   `modes.schema.json` (T912);
 //! - the geometry JSON (`ravl_geom::json`) of every sample that meshes
 //!   against `geometry.schema.json`;
 //! - outputs with a required key removed, an unknown key added, or a value
@@ -739,4 +741,39 @@ fn trim_outputs() {
         cases += v["cases"].as_array().unwrap().len();
     }
     assert_eq!(cases, 1 + 7 + 1);
+}
+
+#[test]
+fn modes_outputs() {
+    let s = schema("modes.schema.json");
+    let dir = runs_dir();
+    let mut values = 0;
+    for name in ravl_testdata::SYS_CASES {
+        let file = format!("{name}.avl");
+        let v = ravl(&dir, &["modes", "--json", &file]);
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{name}: {e}");
+        }
+        assert_mutations_fail(&v, &s, &file);
+        for c in v["cases"].as_array().unwrap() {
+            values += c["eigenvalues"].as_array().unwrap().len();
+        }
+    }
+    assert_eq!(values, 312);
+    let v = ravl(&dir, &["modes", "--json", "--case", "1", "supra.avl"]);
+    for (ptr, wrong) in [
+        ("/cases/0/case", json!(0)),
+        ("/cases/0/state/alpha", json!(null)),
+        ("/cases/0/eigenvalues/0/re", json!("x")),
+        ("/cases/0/eigenvalues/0", json!([])),
+        ("/run", json!(null)),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{ptr}");
+    }
+    let mut ok = v.clone();
+    ok["skipped"] = json!([{"case": 2, "message": "m"}]);
+    ok["cases"][0]["eigenvalues"][0]["im"] = json!("NaN");
+    assert_eq!(check_against(&ok, &s), None);
 }

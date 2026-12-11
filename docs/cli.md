@@ -211,6 +211,7 @@ Usage: `ravl modes [OPTIONS] <FILE>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--case` | `<N\|all>` | `all` | The run case to print, from 1, or all (the default), or a list of cases and ranges such as 1,3 or 2-4; every case is still trimmed in order, as the session does |
+| `--json` |  |  | Print each case's eigenvalues and state as one JSON object instead (see docs/cli-json.md) |
 
 ## `ravl trim`
 

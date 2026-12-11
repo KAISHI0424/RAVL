@@ -158,7 +158,7 @@ fn run(cli: Cli) -> ExitCode {
                 ..Default::default()
             },
         ),
-        Command::Modes { file, case } => modes::run(&file, case),
+        Command::Modes { file, case, json } => modes::run(&file, case, json),
         Command::Trim {
             file,
             case,

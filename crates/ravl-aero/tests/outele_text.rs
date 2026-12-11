@@ -1,0 +1,185 @@
+//! T349: the listing of the `FE` command (OUTELE: each surface's loads,
+//! then each strip's geometry and loads and each vortex's loading `dCp`)
+//! against AVL's own listing of the first run case of the six solver
+//! samples (`reference/outputs/<case>/text/fe-1.txt`; T360).
+//!
+//! AVL's numbers come in full precision from the same session's
+//! `mrf/fe-1.txt` (MRFELE) and must give AVL's text byte for byte. RAVL's
+//! own listing must equal AVL's text in every line but for the sign of a
+//! printed zero, with the lines equal byte for byte counted and pinned.
+
+mod common;
+
+use common::assert_lines_covered;
+
+use common::{load_case, printed_point, solved, unsigned_zeros};
+use ravl_aero::{
+    AxisOptions, ElementRow, ElementStrip, ElementSurface, SurfaceForceRow, element_blocks,
+    element_forces_text,
+};
+use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case};
+
+/// Lines of the six listings, and how many of them RAVL's own text
+/// equals byte for byte.
+const COVERED: (usize, usize) = (8180, 7897);
+
+fn nums(l: &str) -> Vec<f64> {
+    l.split('|')
+        .next()
+        .unwrap()
+        .split_whitespace()
+        .map(|t| t.parse().unwrap())
+        .collect()
+}
+
+/// `mrf/fe-1.txt` as the writer's blocks; `names` keeps the surface
+/// names the blocks borrow, and the vortex numbers are checked on the way.
+fn mrf_blocks<'a>(name: &str, lines: &[&str], names: &'a [String]) -> Vec<ElementSurface<'a>> {
+    assert_eq!(&lines[..2], ["ELE", "VERSION 1.0"], "{name}");
+    assert!(lines[6].ends_with("| # surfaces"), "{name}");
+    let n = nums(lines[6])[0] as usize;
+    assert_eq!(names.len(), n, "{name}");
+    let mut at = 7;
+    let mut vortex = 1.0;
+    let mut out = Vec::new();
+    for (k, sname) in names.iter().enumerate() {
+        assert_eq!(lines[at], "SURFACE", "{name}");
+        assert_eq!(lines[at + 1].trim_end(), sname, "{name}");
+        let counts = nums(lines[at + 2]);
+        assert_eq!(counts[0], (k + 1) as f64, "{name}");
+        let (nk, ns, j1) = (counts[1] as usize, counts[2] as usize, counts[3] as usize);
+        let size = nums(lines[at + 3]);
+        let l = nums(lines[at + 4]);
+        let local = nums(lines[at + 5]);
+        assert_eq!(l[6], l[4] - l[7], "{name}: CDi");
+        at += 6;
+        let mut strips = Vec::new();
+        for jj in 0..ns {
+            assert_eq!(lines[at], "STRIP", "{name}");
+            // '(3(I4),2X,A)': fixed fields, which run together past 999.
+            let fixed = |a: usize| -> f64 { lines[at + 1][a..a + 4].trim().parse().unwrap() };
+            let head = [fixed(0), fixed(4), fixed(8)];
+            assert_eq!(
+                head,
+                [(j1 + jj) as f64, nk as f64, vortex],
+                "{name}: strip head"
+            );
+            let g = nums(lines[at + 2]);
+            let v = nums(lines[at + 3]);
+            assert_eq!((g.len(), v.len()), (8, 9), "{name}");
+            let elements: Vec<ElementRow> = (0..nk)
+                .map(|ii| {
+                    let e = nums(lines[at + 4 + ii]);
+                    assert_eq!(e[0], vortex + ii as f64, "{name}");
+                    ElementRow {
+                        mid: [e[1], e[2], e[3]],
+                        dx: e[4],
+                        slope: e[5],
+                        dcp: e[6],
+                    }
+                })
+                .collect();
+            vortex += nk as f64;
+            strips.push(ElementStrip {
+                le: [g[0], g[3], g[6]],
+                chord: g[1],
+                incidence: g[2],
+                width: g[4],
+                area: g[5],
+                dihedral: g[7],
+                cl: v[0],
+                cd: v[1],
+                cdv: v[2],
+                cn: v[3],
+                ca: v[4],
+                cnc: v[5],
+                dwwake: v[6],
+                cm_le: v[7],
+                cm_c4: v[8],
+                elements,
+            });
+            at += 4 + nk;
+        }
+        out.push(ElementSurface {
+            surface: SurfaceForceRow {
+                name: sname,
+                area: size[0],
+                mean_chord: size[1],
+                cl: l[0],
+                cl_roll: l[1],
+                cy: l[2],
+                cy_stability: l[2],
+                cm: l[3],
+                cd: l[4],
+                cn: l[5],
+                cdv: l[7],
+                cl_local: local[0],
+                cd_local: local[1],
+            },
+            n_chord: nk,
+            n_span: ns,
+            first_strip: j1,
+            strips,
+        });
+    }
+    assert_eq!(lines.len(), at, "{name}");
+    out
+}
+
+/// (lines, lines equal byte for byte) for one sample.
+fn check(name: &str) -> (usize, usize) {
+    let (case, mesh) = load_case(name);
+    let text = command_output(name, CommandFormat::Text, "fe")
+        .unwrap()
+        .replace("\r\n", "\n");
+    let axes = AxisOptions::default();
+
+    // AVL's numbers through the writer: AVL's text, byte for byte.
+    let raw = command_output(name, CommandFormat::Mrf, "fe")
+        .unwrap()
+        .replace("\r\n", "\n");
+    let lines: Vec<&str> = raw.lines().collect();
+    let names: Vec<String> = lines
+        .iter()
+        .zip(lines.iter().skip(1))
+        .filter(|(a, _)| **a == "SURFACE")
+        .map(|(_, b)| b.trim_end().to_string())
+        .collect();
+    let written = element_forces_text(axes, &mrf_blocks(name, &lines, &names));
+    assert_eq!(written, text, "{name}: AVL's numbers through the writer");
+
+    // RAVL's own listing at the state AVL printed.
+    let st = &reference_case(name).unwrap().stability[0];
+    let p = printed_point(&case, st, 0, name);
+    let sol = solved(&case, &mesh, &p, 0, true).unwrap();
+    let mine = element_forces_text(axes, &element_blocks(&mesh, &sol, p.xyz_ref, axes.dir()));
+
+    let want: Vec<&str> = text.lines().collect();
+    let got: Vec<&str> = mine.lines().collect();
+    assert_eq!(got.len(), want.len(), "{name}");
+    let mut exact = 0;
+    for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+        if g == w {
+            exact += 1;
+        } else {
+            assert_eq!(
+                unsigned_zeros(g),
+                unsigned_zeros(w),
+                "{name}: line {}",
+                i + 1
+            );
+        }
+    }
+    (want.len(), exact)
+}
+
+#[test]
+fn the_element_force_listing_is_avls() {
+    let mut total = (0, 0);
+    for name in SOLVER_CASES {
+        let (lines, exact) = check(name);
+        eprintln!("{name}: {exact} of {lines} lines byte for byte");
+        total = (total.0 + lines, total.1 + exact);
+    }
+    assert_lines_covered("byte-for-byte lines", total, COVERED);
+}

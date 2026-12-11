@@ -79,6 +79,75 @@
 //! assert!(near(trim.solution.totals.loads.cl, ft.scalar("CLtot").unwrap()));
 //! ```
 //!
+//! # From the files to the eigenvalues
+//!
+//! The trimmed run case feeds `ravl_dyn`'s state-space system (SYSMAT,
+//! with the mass file and the apparent mass), whose eigenvalues are the
+//! ones AVL's MODE menu lists:
+//!
+//! ```
+//! use ravl_aero::{AxisOptions, Session, TRIM_ITERATIONS, case_constraints, references};
+//! use ravl_dyn::{SysInputs, eigenvalues, sysmat};
+//! use ravl_geom::{apparent::apparent_mass, mesh::Mesh};
+//! use ravl_io::case::RunFile;
+//!
+//! let dir = ravl_testdata::runs_dir();
+//! let path = dir.join("plane.avl");
+//! let case = ravl_io::case::load(&path).unwrap();
+//! let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+//! let mesh = Mesh::from_avl(&case.avl, &dir, latin1).unwrap();
+//! let RunFile::Read { tables, .. } = &case.run else { panic!("plane has a .run file") };
+//!
+//! let run = case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
+//! let deldes = vec![0.0; mesh.n_designs];
+//! let trim = Session::new()
+//!     .exec(&case.avl, &mesh, &run, &deldes, TRIM_ITERATIONS, AxisOptions::default())
+//!     .unwrap();
+//!
+//! let mass = ravl_io::mass::read_mass_file(&dir.join("plane.mass")).unwrap();
+//! let unitl = mass.length_unit.value;
+//! let app = apparent_mass(&mesh, unitl);
+//! let refs = references(&case.avl.header);
+//! let (t, f) = (&trim.solution.totals, &trim.solution.flow);
+//! let v = |x: ravl_geom::Vec3| [x.x, x.y, x.z];
+//! let inp = SysInputs {
+//!     parval: tables.parval[0],
+//!     unitl,
+//!     sref: refs.sref,
+//!     cref: refs.cref,
+//!     bref: refs.bref,
+//!     amass: app.mass,
+//!     ainer: app.inertia,
+//!     vinf: v(f.vinf),
+//!     wrot: v(f.wrot),
+//!     cftot: v(t.loads.cf),
+//!     cmtot: v(t.loads.cm),
+//!     cftot_u: std::array::from_fn(|k| v(t.derivs.u[k].cf)),
+//!     cmtot_u: std::array::from_fn(|k| v(t.derivs.u[k].cm)),
+//!     cftot_d: t.derivs.d.iter().map(|d| v(d.cf)).collect(),
+//!     cmtot_d: t.derivs.d.iter().map(|d| v(d.cm)).collect(),
+//! };
+//! let a = sysmat(&inp).unwrap().a;
+//! let vee = inp.parval[ravl_dyn::sysmat::ip::VEE];
+//! let values = eigenvalues(&a, vee, inp.bref, inp.unitl).unwrap();
+//! for e in &values {
+//!     println!("{:14.6} {:14.6}", e.re, e.im);
+//! }
+//!
+//! // AVL's eigenvalues of this run case (MODE's W file).
+//! let eig = std::fs::read_to_string(ravl_testdata::outputs_dir().join("plane/eig.txt")).unwrap();
+//! let avl = ravl_testdata::parse_eig(&eig).unwrap();
+//! let avl: Vec<_> = avl.iter().filter(|e| e.run_case == 1).collect();
+//! assert_eq!(values.len(), avl.len());
+//! for w in avl {
+//!     let nearest = values
+//!         .iter()
+//!         .map(|e| (e.re - w.re).hypot(e.im - w.im))
+//!         .fold(f64::INFINITY, f64::min);
+//!     assert!(nearest <= 1e-6 * w.re.hypot(w.im), "AVL {w:?}");
+//! }
+//! ```
+//!
 //! # Sweep alpha
 //!
 //! [`Prepared::solve_batch`] solves many states in parallel with the fast

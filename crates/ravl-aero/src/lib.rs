@@ -86,9 +86,9 @@
 //! ones AVL's MODE menu lists:
 //!
 //! ```
-//! use ravl_aero::{AxisOptions, Session, TRIM_ITERATIONS, case_constraints, references};
-//! use ravl_dyn::{SysInputs, eigenvalues, sysmat};
-//! use ravl_geom::{apparent::apparent_mass, mesh::Mesh};
+//! use ravl_aero::{AxisOptions, Session, TRIM_ITERATIONS, case_constraints, sys_inputs};
+//! use ravl_dyn::{eigenvalues, sysmat};
+//! use ravl_geom::mesh::Mesh;
 //! use ravl_io::case::RunFile;
 //!
 //! let dir = ravl_testdata::runs_dir();
@@ -105,28 +105,7 @@
 //!     .unwrap();
 //!
 //! let mass = ravl_io::mass::read_mass_file(&dir.join("plane.mass")).unwrap();
-//! let unitl = mass.length_unit.value;
-//! let app = apparent_mass(&mesh, unitl);
-//! let refs = references(&case.avl.header);
-//! let (t, f) = (&trim.solution.totals, &trim.solution.flow);
-//! let v = |x: ravl_geom::Vec3| [x.x, x.y, x.z];
-//! let inp = SysInputs {
-//!     parval: tables.parval[0],
-//!     unitl,
-//!     sref: refs.sref,
-//!     cref: refs.cref,
-//!     bref: refs.bref,
-//!     amass: app.mass,
-//!     ainer: app.inertia,
-//!     vinf: v(f.vinf),
-//!     wrot: v(f.wrot),
-//!     cftot: v(t.loads.cf),
-//!     cmtot: v(t.loads.cm),
-//!     cftot_u: std::array::from_fn(|k| v(t.derivs.u[k].cf)),
-//!     cmtot_u: std::array::from_fn(|k| v(t.derivs.u[k].cm)),
-//!     cftot_d: t.derivs.d.iter().map(|d| v(d.cf)).collect(),
-//!     cmtot_d: t.derivs.d.iter().map(|d| v(d.cm)).collect(),
-//! };
+//! let inp = sys_inputs(&case.avl, &mesh, tables.parval[0], mass.length_unit.value, &trim);
 //! let a = sysmat(&inp).unwrap().a;
 //! let vee = inp.parval[ravl_dyn::sysmat::ip::VEE];
 //! let values = eigenvalues(&a, vee, inp.bref, inp.unitl).unwrap();
@@ -212,6 +191,7 @@ pub mod lattice;
 pub mod linsolve;
 pub mod listings;
 pub mod mach;
+pub mod modeinputs;
 pub mod mrf;
 pub mod oper;
 pub mod operx;
@@ -268,6 +248,7 @@ pub use lattice::{bound_points, control_points, horseshoes};
 pub use linsolve::{CONDITION_WARNING, ConditionWarning, Lu, LuError};
 pub use listings::{Listing, NoMrfFile, SolvedState};
 pub use mach::{MachError, prandtl_glauert};
+pub use modeinputs::sys_inputs;
 pub use mrf::{
     body_axis_derivatives_mrf, body_forces_mrf, body_moment_derivatives_mrf, element_forces_mrf,
     hinge_moments_mrf, shear_bending_mrf, spanload_mrf, stability_derivatives_mrf,

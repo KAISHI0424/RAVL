@@ -7,6 +7,7 @@ pub mod fortran_fmt;
 pub mod lexer;
 pub mod mass;
 pub mod obj;
+pub mod polar;
 pub mod run;
 pub mod stl;
 pub mod text;

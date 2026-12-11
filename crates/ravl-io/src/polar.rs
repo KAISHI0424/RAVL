@@ -1,0 +1,329 @@
+//! Reader and writer for XFOIL's polar save files (`PACC` output), RAVL's
+//! own (not in AVL; improvement plan P1, task T1026).
+//!
+//! A polar file has a free-text header (XFOIL's version line, `Calculated
+//! polar for: <name>`, the Mach / Re / Ncrit line), then a column line
+//! (`alpha CL CD CDp CM Top_Xtr Bot_Xtr`, any extra columns allowed), a
+//! dashed line, and one row of numbers per point:
+//!
+//! ```text
+//!  Calculated polar for: NACA 0012
+//!
+//!  Mach =   0.000     Re =     1.000 e 6     Ncrit =   9.000
+//!
+//!    alpha    CL        CD       CDp       CM     Top_Xtr  Bot_Xtr
+//!   ------ -------- --------- --------- -------- -------- --------
+//!   -2.000  -0.2142   0.00563   0.00103  -0.0026   0.7914   0.2961
+//! ```
+//!
+//! The reader needs the columns `alpha`, `CL`, `CD` and `CM` (in any
+//! case), every row to hold one number per column, and alpha to increase
+//! strictly from row to row. Lines starting with `#` are comments and
+//! blank lines are skipped anywhere.
+
+use std::fmt;
+
+/// The columns every polar must have, in the order the errors name them.
+pub const REQUIRED_COLUMNS: [&str; 4] = ["alpha", "CL", "CD", "CM"];
+
+/// One XFOIL polar.
+#[derive(Debug, Clone, PartialEq)]
+pub struct XfoilPolar {
+    /// The text after `Calculated polar for:`, trimmed.
+    pub name: Option<String>,
+    /// The Mach number of the `Mach =` line.
+    pub mach: Option<f64>,
+    /// The Reynolds number of the `Re =` line (XFOIL writes it as
+    /// `1.000 e 6`).
+    pub reynolds: Option<f64>,
+    /// The `Ncrit =` value.
+    pub ncrit: Option<f64>,
+    /// The column names as the file spells them.
+    pub columns: Vec<String>,
+    /// One row per point, one number per column.
+    pub rows: Vec<Vec<f64>>,
+}
+
+impl XfoilPolar {
+    /// The index of the column named `name` (any case).
+    #[must_use]
+    pub fn column(&self, name: &str) -> Option<usize> {
+        self.columns
+            .iter()
+            .position(|c| c.eq_ignore_ascii_case(name))
+    }
+
+    /// The values of column `name` (any case), `None` if there is none.
+    #[must_use]
+    pub fn values(&self, name: &str) -> Option<Vec<f64>> {
+        let k = self.column(name)?;
+        Some(self.rows.iter().map(|r| r[k]).collect())
+    }
+}
+
+/// Why a polar file could not be read. Line numbers count from 1.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PolarError {
+    /// No line starts with the column name `alpha`.
+    NoTable,
+    /// The column line lacks one of [`REQUIRED_COLUMNS`].
+    MissingColumn {
+        /// The column line.
+        line: usize,
+        /// The missing column.
+        column: &'static str,
+    },
+    /// The column line has no rows after it.
+    NoRows {
+        /// The column line.
+        line: usize,
+    },
+    /// A row holds another number of fields than there are columns.
+    FieldCount {
+        /// The row's line.
+        line: usize,
+        /// The number of columns.
+        expected: usize,
+        /// The number of fields on the row.
+        found: usize,
+    },
+    /// A field is not a number.
+    BadNumber {
+        /// The row's line.
+        line: usize,
+        /// The column's name as the file spells it.
+        column: String,
+        /// The field.
+        text: String,
+    },
+    /// Alpha does not increase from the row before.
+    AlphaNotIncreasing {
+        /// The row's line.
+        line: usize,
+        /// Its alpha.
+        alpha: f64,
+        /// The alpha of the row before.
+        previous: f64,
+    },
+}
+
+impl fmt::Display for PolarError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoTable => {
+                f.write_str("no polar table: no line starts with the column name alpha")
+            }
+            Self::MissingColumn { line, column } => {
+                write!(f, "line {line}: the column line has no {column} column")
+            }
+            Self::NoRows { line } => write!(f, "line {line}: the polar table has no rows"),
+            Self::FieldCount {
+                line,
+                expected,
+                found,
+            } => write!(f, "line {line}: {found} numbers for {expected} columns"),
+            Self::BadNumber { line, column, text } => {
+                write!(f, "line {line}: {column} is not a number: {text}")
+            }
+            Self::AlphaNotIncreasing {
+                line,
+                alpha,
+                previous,
+            } => write!(
+                f,
+                "line {line}: alpha {alpha} does not increase from {previous} on the row before"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for PolarError {}
+
+/// The number after `key` on `line` (`Mach =   0.000`), if any.
+fn number_after(line: &str, key: &str) -> Option<f64> {
+    let rest = &line[line.find(key)? + key.len()..];
+    rest.split_whitespace().next()?.parse().ok()
+}
+
+/// XFOIL's `Re =     1.000 e 6`: the mantissa, then `e` and the
+/// exponent as separate words.
+fn reynolds_after(line: &str) -> Option<f64> {
+    let rest = &line[line.find("Re =")? + 4..];
+    let mut words = rest.split_whitespace();
+    let mantissa = words.next()?;
+    match (words.next(), words.next()) {
+        (Some("e" | "E"), Some(exp)) => format!("{mantissa}e{exp}").parse().ok(),
+        _ => mantissa.parse().ok(),
+    }
+}
+
+fn skipped(line: &str) -> bool {
+    let t = line.trim();
+    t.is_empty() || t.starts_with('#')
+}
+
+/// Reads an XFOIL polar file.
+///
+/// # Errors
+/// [`PolarError`], with the line it stopped on.
+pub fn read_xfoil_polar(text: &str) -> Result<XfoilPolar, PolarError> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut polar = XfoilPolar {
+        name: None,
+        mach: None,
+        reynolds: None,
+        ncrit: None,
+        columns: Vec::new(),
+        rows: Vec::new(),
+    };
+    let mut header = None;
+    for (i, line) in lines.iter().enumerate() {
+        if skipped(line) {
+            continue;
+        }
+        if let Some(k) = line.find("Calculated polar for:") {
+            let name = line[k + "Calculated polar for:".len()..].trim();
+            polar.name = (!name.is_empty()).then(|| name.to_string());
+        }
+        if line.contains("Mach =") {
+            polar.mach = number_after(line, "Mach =");
+            polar.reynolds = reynolds_after(line);
+            polar.ncrit = number_after(line, "Ncrit =");
+        }
+        let first = line.split_whitespace().next().unwrap_or("");
+        if first.eq_ignore_ascii_case("alpha") {
+            header = Some(i);
+            break;
+        }
+    }
+    let h = header.ok_or(PolarError::NoTable)?;
+    polar.columns = lines[h].split_whitespace().map(str::to_string).collect();
+    for column in REQUIRED_COLUMNS {
+        if polar.column(column).is_none() {
+            return Err(PolarError::MissingColumn {
+                line: h + 1,
+                column,
+            });
+        }
+    }
+    let ka = polar.column("alpha").unwrap_or(0);
+    let n = polar.columns.len();
+    for (i, line) in lines.iter().enumerate().skip(h + 1) {
+        if skipped(line) {
+            continue;
+        }
+        let t = line.trim();
+        if polar.rows.is_empty() && t.chars().all(|c| c == '-' || c.is_whitespace()) {
+            continue;
+        }
+        let fields: Vec<&str> = t.split_whitespace().collect();
+        if fields.len() != n {
+            return Err(PolarError::FieldCount {
+                line: i + 1,
+                expected: n,
+                found: fields.len(),
+            });
+        }
+        let mut row = Vec::with_capacity(n);
+        for (field, column) in fields.iter().zip(&polar.columns) {
+            let v: f64 = field
+                .parse()
+                .ok()
+                .filter(|v: &f64| v.is_finite())
+                .ok_or_else(|| PolarError::BadNumber {
+                    line: i + 1,
+                    column: column.clone(),
+                    text: (*field).to_string(),
+                })?;
+            row.push(v);
+        }
+        if let Some(prev) = polar.rows.last()
+            && row[ka] <= prev[ka]
+        {
+            return Err(PolarError::AlphaNotIncreasing {
+                line: i + 1,
+                alpha: row[ka],
+                previous: prev[ka],
+            });
+        }
+        polar.rows.push(row);
+    }
+    if polar.rows.is_empty() {
+        return Err(PolarError::NoRows { line: h + 1 });
+    }
+    Ok(polar)
+}
+
+/// The field width and decimals XFOIL writes a column with (fields
+/// follow each other without separators): alpha F8.3, CL and CM F9.4, CD
+/// and CDp F10.5, the transition points F9.4, other columns F10.5. A
+/// column whose name is longer gets a field one wider than the name.
+#[must_use]
+pub fn column_format(name: &str) -> (usize, usize) {
+    match name.to_ascii_lowercase().as_str() {
+        "alpha" => (8, 3),
+        "cl" | "cm" | "top_xtr" | "bot_xtr" => (9, 4),
+        _ => (10, 5),
+    }
+}
+
+/// Writes `polar` in XFOIL's layout, each column with
+/// [`column_format`]. Reading the text back gives `polar` again when its
+/// numbers have no more decimals than their columns print (and the
+/// Reynolds number no more than three in its mantissa).
+#[must_use]
+pub fn write_xfoil_polar(polar: &XfoilPolar) -> String {
+    let mut s = String::from("\n       XFOIL         Version 6.99 (written by RAVL)\n\n");
+    if let Some(name) = &polar.name {
+        s += &format!(" Calculated polar for: {name}\n\n");
+    }
+    if polar.mach.is_some() || polar.reynolds.is_some() || polar.ncrit.is_some() {
+        let re = polar.reynolds.unwrap_or(0.0);
+        let exp = if re == 0.0 {
+            0
+        } else {
+            re.abs().log10().floor() as i32
+        };
+        let mantissa = re / 10f64.powi(exp);
+        s += &format!(
+            " Mach = {:7.3}     Re = {:9.3} e {exp}     Ncrit = {:7.3}\n\n",
+            polar.mach.unwrap_or(0.0),
+            mantissa,
+            polar.ncrit.unwrap_or(0.0)
+        );
+    }
+    let formats: Vec<(usize, usize)> = polar
+        .columns
+        .iter()
+        .map(|c| {
+            let (w, d) = column_format(c);
+            (w.max(c.len() + 1), d)
+        })
+        .collect();
+    for (c, (w, _)) in polar.columns.iter().zip(&formats) {
+        s += &format!("{c:>w$}", w = *w);
+    }
+    s.push('\n');
+    for (c, (w, _)) in polar.columns.iter().zip(&formats) {
+        // XFOIL's dashes: 6 under alpha, one fewer than the width elsewhere.
+        let n = if c.eq_ignore_ascii_case("alpha") {
+            w - 2
+        } else {
+            w - 1
+        };
+        s += &format!("{:>w$}", "-".repeat(n), w = *w);
+    }
+    s.push('\n');
+    for row in &polar.rows {
+        for (v, (w, d)) in row.iter().zip(&formats) {
+            let field = format!("{v:>w$.d$}", w = *w, d = *d);
+            // A number wider than its field keeps one blank before it.
+            if !field.starts_with(' ') {
+                s.push(' ');
+            }
+            s += &field;
+        }
+        s.push('\n');
+    }
+    s
+}

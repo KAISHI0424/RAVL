@@ -8,7 +8,8 @@
 # reference/outputs/STATUS.txt ("ok" or "fail: <reason>").
 # AVL failing on a sample of the sweep is data, recorded in STATUS.txt, not an error
 # of this script. Then tools/run_avl_commands.sh saves the other OPER output commands
-# for the solver samples; a failure there makes the script exit 1.
+# for the solver samples (and a second, sideslipped state of vanilla and bd);
+# a failure there makes the script exit 1.
 set -euo pipefail
 
 VER="${1:-3.52}"
@@ -41,6 +42,15 @@ status=0
 for c in vanilla plane bd b737 testdes supra; do
     if ! "$ROOT/tools/run_avl_commands.sh" "$c" "$OUTROOT/$c" "$VER" > /dev/null; then
         echo "command outputs failed: $c" >&2
+        status=1
+    fi
+done
+# A second state (T390): vanilla and bd sideslipped, rolling and yawing with
+# the rudder deflected, so the entries that vanish in symmetric flight are
+# checked; files end in -s.
+for c in vanilla bd; do
+    if ! "$ROOT/tools/run_avl_commands.sh" "$c" "$OUTROOT/$c" "$VER" s > /dev/null; then
+        echo "command outputs (state s) failed: $c" >&2
         status=1
     fi
 done

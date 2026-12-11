@@ -54,7 +54,7 @@ fn compare(what: &str, got: &[Pair], want: &[AvlPair], tol: Option<f64>) {
         for (k, (x, w)) in g.zip(wc.iter().chain(wv)).enumerate() {
             let ok = match tol {
                 Some(t) => (x - w).abs() <= t * peak,
-                None if cfg!(target_os = "linux") => x.to_bits() == w.to_bits(),
+                None if ravl_testdata::GLIBC_MATH => x.to_bits() == w.to_bits(),
                 None => (x - w).abs() <= 1e-12 * peak,
             };
             assert!(ok, "{what}, entry {}, component {k}: {x:e} vs {w:e}", i + 1);
@@ -172,7 +172,7 @@ fn velocities_at_a_flight_state_are_avls() {
             // in AVL's own order; off Linux supra's VSRD differs by up to
             // ~2.4e-12 of its peak (Kaishi approved 1e-11 off Linux,
             // 2026-12-06).
-            let tol = if cfg!(target_os = "linux") {
+            let tol = if ravl_testdata::GLIBC_MATH {
                 1e-12
             } else {
                 1e-11

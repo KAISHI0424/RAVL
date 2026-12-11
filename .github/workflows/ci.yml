@@ -36,6 +36,25 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
+  musl:
+    # musl's libm rounds like the Windows and macOS ones, not like glibc,
+    # which made AVL's reference outputs: a check that holds bit for bit
+    # only with glibc fails here in minutes (T721). The tests gate their
+    # exact-match parts on ravl_testdata::GLIBC_MATH.
+    name: test off glibc (musl libm)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: rustup target add x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+      - name: Geometry, solver, I/O and LSP tests with musl's libm
+        env:
+          CC_x86_64_unknown_linux_musl: gcc
+        run: >-
+          cargo test --release --target x86_64-unknown-linux-musl
+          -p ravl-io -p ravl-geom -p ravl-aero -p ravl-lsp --no-fail-fast
+
   docs:
     name: rustdoc (-D warnings)
     runs-on: ubuntu-latest

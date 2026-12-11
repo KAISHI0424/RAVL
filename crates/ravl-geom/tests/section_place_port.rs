@@ -76,7 +76,7 @@ fn probe() -> (f64, Vec<Case>) {
 /// sin and cos come from the system's libm: bit for bit on Linux (where
 /// gfortran and Rust call the same glibc), 1e-12 of the chord elsewhere.
 fn same_trig(a: f64, b: f64, scale: f64) -> bool {
-    if cfg!(target_os = "linux") {
+    if ravl_testdata::GLIBC_MATH {
         a.to_bits() == b.to_bits()
     } else {
         (a - b).abs() <= 1e-12 * scale.abs().max(1e-300)

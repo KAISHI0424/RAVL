@@ -1,0 +1,454 @@
+
+ ===================================================
+  Athena Vortex Lattice  Program      Version  3.52
+  Copyright (C) 2002   Mark Drela, Harold Youngren
+
+  This software comes with ABSOLUTELY NO WARRANTY,
+    subject to the GNU General Public License.
+
+  Caveat computor
+ ===================================================
+
+ Reading file: bd.avl  ...
+
+ Configuration: Bubble Dancer RES                                           
+
+   Building body: Fuse pod                                
+     Reading body shape from file: fuseBD.dat
+
+   Building surface: WING                                    
+     Reading airfoil from file: ag35.dat
+     Reading airfoil from file: ag35.dat
+     Reading airfoil from file: ag36.dat
+     Reading airfoil from file: ag37.dat
+     Reading airfoil from file: ag37.dat
+     Reading airfoil from file: ag37.dat
+  
+   Building duplicate image-surface: WING (YDUP)                             
+
+   Building surface: Horizontal tail                         
+  
+   Building duplicate image-surface: Horizontal tail (YDUP)                  
+
+   Building surface: Vertical tail                           
+
+ Mach =    0.0000
+
+    1 Bodies
+    5 Solid surfaces
+   83 Strips
+  484 Vortices
+
+    2 Control variables
+    0 Design parameters
+
+ ---------------------------------------------------------------
+ Trying to read file: bd.mass  ...
+
+ Mass distribution read ...
+
+ Mass        =    919.5      Munit
+ Mass        =   0.9195      kg
+
+ Ref. x,y,z  =    3.400       0.000      0.5000      Lunit
+ C.G. x,y,z  =    3.506       0.000      0.8009      Lunit
+ C.G. x,y,z  =   0.8904E-01   0.000      0.2034E-01  m
+
+ Ixx -Ixy -Ixz   |   0.2052      -0.000     -0.1702E-02  |
+      Iyy -Iyz = |               0.7758E-01  -0.000      |  kg-m^2
+           Izz   |                           0.2790      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.1107E-01 -0.7191E-18  |  kg
+           mzz   |                           0.1472      |
+
+ Ixx -Ixy -Ixz   |   0.7459E-01  0.2629E-17 -0.2609E-02  |
+      Iyy -Iyz = |               0.1005E-01 -0.9620E-20  |  kg-m^2
+           Izz   |                           0.9158E-02  |
+
+ ---------------------------------------------------------------
+ Trying to read file: bd.run  ...
+
+
+ Run cases read  ...
+    1: 0 deg. bank                             
+    2: 10 deg. bank                            
+    3: 20 deg. bank                            
+    4: 30 deg. bank                            
+    5: 40 deg. bank                            
+    6: 50 deg. bank                            
+    7: 60 deg. bank                            
+
+
+ ==========================================================
+   Quit    Exit program
+
+  .OPER    Compute operating-point run cases
+  .MODE    Eigenvalue analysis of run cases
+  .TIME    Time-domain calculations
+
+   LOAD f  Read configuration input file
+   MASS f  Read mass distribution file
+   MSHO    Show mass distribution
+   CASE f  Read run case file
+
+   CINI    Clear and initialize run cases
+   MSET i  Apply mass file data to stored run case(s)
+
+  .PLOP    Plotting options
+   NAME s  Specify new configuration name
+
+ AVL   c>  
+ Operation of run case 1/7:  0 deg. bank                             
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  CL          =  0.7000         
+  B eta         ->  Cl roll mom =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  elevator  ->  Cm pitchmom =   0.000         
+  D2  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/7)   c>    Building normalwash AIC matrix...
+  Factoring normalwash AIC matrix...
+  Building source+doublet strength AIC matrix...
+  Building source+doublet velocity AIC matrix...
+  Building bound-vortex velocity matrix...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   elevator   rudder     
+   1  0.277E+01 -0.171E-13 -0.901E-32  0.156E-18 -0.000E+00 -0.466E+00  0.131E-13
+   2  0.103E-01  0.697E-14  0.164E-31 -0.177E-18 -0.678E-34 -0.717E-01 -0.626E-14
+   3  0.217E-06  0.779E-16 -0.800E-32  0.206E-19  0.121E-34 -0.144E-05 -0.475E-15
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Bubble Dancer RES                                           
+     # Surfaces =   5
+     # Strips   =  83
+     # Vortices = 484
+
+  Sref =  1000.0       Cref =  10.000       Bref =  116.60    
+  Xref =  3.4000       Yref =  0.0000       Zref = 0.50000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 0 deg. bank                             
+
+  Alpha =   2.77599     pb/2V =   0.00000     p'b/2V =   0.00000
+  Beta  =  -0.00000     qc/2V =  -0.00000
+  Mach  =     0.000     rb/2V =   0.00000     r'b/2V =   0.00000
+
+  CXtot =   0.00562     Cltot =  -0.00000     Cl'tot =  -0.00000
+  CYtot =   0.00000     Cmtot =  -0.00000
+  CZtot =  -0.70055     Cntot =   0.00000     Cn'tot =   0.00000
+
+  CLtot =   0.70000
+  CDtot =   0.02831
+  CDvis =   0.01700     CDind = 0.0113123
+  CLff  =   0.69697     CDff  = 0.0112105    | Trefftz
+  CYff  =   0.00000         e =    1.0145    | Plane  
+
+   elevator        =  -0.53725
+   rudder          =   0.00000
+
+ ---------------------------------------------------------------
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   elevator   rudder     
+   1 -0.428E-01  0.349E+01  0.383E-02  0.283E-19 -0.156E+00 -0.487E+00  0.143E+01
+   2  0.346E-01 -0.224E-01 -0.693E-04  0.104E-19 -0.484E-06 -0.414E-01  0.150E-01
+   3  0.175E-05  0.282E-05  0.338E-08  0.413E-23 -0.559E-07 -0.118E-04  0.214E-05
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Bubble Dancer RES                                           
+     # Surfaces =   5
+     # Strips   =  83
+     # Vortices = 484
+
+  Sref =  1000.0       Cref =  10.000       Bref =  116.60    
+  Xref =  3.4000       Yref =  0.0000       Zref = 0.50000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 0 deg. bank                             
+
+  Alpha =   2.76777     pb/2V =  -0.00376     p'b/2V =   0.00000
+  Beta  =   3.47071     qc/2V =   0.00118
+  Mach  =     0.000     rb/2V =   0.07778     r'b/2V =   0.07787
+
+  CXtot =   0.00573     Cltot =   0.00000     Cl'tot =   0.00000
+  CYtot =  -0.00601     Cmtot =  -0.00000
+  CZtot =  -0.70054     Cntot =  -0.00000     Cn'tot =  -0.00000
+
+  CLtot =   0.70000
+  CDtot =   0.02813
+  CDvis =   0.01700     CDind = 0.0111336
+  CLff  =   0.69945     CDff  = 0.0113691    | Trefftz
+  CYff  =  -0.00988         e =    1.0077    | Plane  
+
+   elevator        =  -1.06600
+   rudder          =   1.44032
+
+ ---------------------------------------------------------------
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   elevator   rudder     
+   1 -0.109E-02  0.317E+01  0.707E-02  0.157E-18 -0.293E+00 -0.144E+01  0.129E+01
+   2 -0.336E-01 -0.671E-01 -0.912E-04 -0.423E-19 -0.428E-05 -0.886E-01  0.250E-03
+   3  0.220E-04  0.253E-04  0.549E-07 -0.964E-24  0.311E-07  0.457E-05  0.920E-04
+   4 -0.828E-11  0.783E-12 -0.325E-13  0.451E-30  0.925E-14 -0.208E-12  0.335E-10
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Bubble Dancer RES                                           
+     # Surfaces =   5
+     # Strips   =  83
+     # Vortices = 484
+
+  Sref =  1000.0       Cref =  10.000       Bref =  116.60    
+  Xref =  3.4000       Yref =  0.0000       Zref = 0.50000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 0 deg. bank                             
+
+  Alpha =   2.73312     pb/2V =  -0.00698     p'b/2V =  -0.00000
+  Beta  =   6.56884     qc/2V =   0.00457
+  Mach  =     0.000     rb/2V =   0.14619     r'b/2V =   0.14636
+
+  CXtot =   0.00585     Cltot =   0.00000     Cl'tot =   0.00000
+  CYtot =  -0.01137     Cmtot =   0.00000
+  CZtot =  -0.70052     Cntot =   0.00000     Cn'tot =   0.00000
+
+  CLtot =   0.70000
+  CDtot =   0.02767
+  CDvis =   0.01700     CDind = 0.0106741
+  CLff  =   0.70599     CDff  = 0.0117893    | Trefftz
+  CYff  =  -0.01886         e =    0.9905    | Plane  
+
+   elevator        =  -2.59041
+   rudder          =   2.72835
+
+ ---------------------------------------------------------------
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   elevator   rudder     
+   1  0.590E-01  0.246E+01  0.920E-02 -0.126E-17 -0.394E+00 -0.218E+01  0.105E+01
+   2 -0.148E+00 -0.129E+00 -0.104E-03  0.102E-17 -0.140E-04 -0.148E+00 -0.555E-01
+   3  0.191E-03  0.228E-03  0.649E-06  0.116E-22 -0.361E-06 -0.147E-03  0.142E-02
+   4  0.224E-09  0.211E-08  0.202E-11 -0.000E+00  0.110E-11 -0.900E-09  0.297E-08
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Bubble Dancer RES                                           
+     # Surfaces =   5
+     # Strips   =  83
+     # Vortices = 484
+
+  Sref =  1000.0       Cref =  10.000       Bref =  116.60    
+  Xref =  3.4000       Yref =  0.0000       Zref = 0.50000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 0 deg. bank                             
+
+  Alpha =   2.64394     pb/2V =  -0.00910     p'b/2V =  -0.00000
+  Beta  =   8.90189     qc/2V =   0.00976
+  Mach  =     0.000     rb/2V =   0.19698     r'b/2V =   0.19719
+
+  CXtot =   0.00537     Cltot =  -0.00000     Cl'tot =  -0.00000
+  CYtot =  -0.01539     Cmtot =   0.00000
+  CZtot =  -0.70050     Cntot =  -0.00000     Cn'tot =   0.00000
+
+  CLtot =   0.70000
+  CDtot =   0.02715
+  CDvis =   0.01700     CDind = 0.0101511
+  CLff  =   0.71401     CDff  = 0.0123054    | Trefftz
+  CYff  =  -0.02583         e =    0.9713    | Plane  
+
+   elevator        =  -4.92038
+   rudder          =   3.72788
+
+ ---------------------------------------------------------------
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   elevator   rudder     
+   1  0.821E-01  0.143E+01  0.100E-01 -0.427E-18 -0.448E+00 -0.264E+01  0.655E+00
+   2 -0.260E+00 -0.236E+00 -0.376E-03 -0.659E-19 -0.305E-04 -0.176E+00 -0.610E-01
+   3  0.662E-03  0.794E-03  0.255E-05 -0.546E-21 -0.493E-06 -0.616E-03  0.451E-02
+   4  0.514E-08  0.244E-07  0.264E-10 -0.215E-26  0.154E-10 -0.135E-07  0.396E-07
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Bubble Dancer RES                                           
+     # Surfaces =   5
+     # Strips   =  83
+     # Vortices = 484
+
+  Sref =  1000.0       Cref =  10.000       Bref =  116.60    
+  Xref =  3.4000       Yref =  0.0000       Zref = 0.50000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 0 deg. bank                             
+
+  Alpha =   2.46630     pb/2V =  -0.00965     p'b/2V =  -0.00000
+  Beta  =  10.09888     qc/2V =   0.01614
+  Mach  =     0.000     rb/2V =   0.22402     r'b/2V =   0.22423
+
+  CXtot =   0.00356     Cltot =   0.00000     Cl'tot =   0.00000
+  CYtot =  -0.01740     Cmtot =   0.00000
+  CZtot =  -0.70050     Cntot =   0.00000     Cn'tot =   0.00000
+
+  CLtot =   0.70000
+  CDtot =   0.02685
+  CDvis =   0.01700     CDind = 0.0098514
+  CLff  =   0.72000     CDff  = 0.0126788    | Trefftz
+  CYff  =  -0.02961         e =    0.9589    | Plane  
+
+   elevator        =  -7.73993
+   rudder          =   4.32620
+
+ ---------------------------------------------------------------
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   elevator   rudder     
+   1  0.371E-01  0.220E+00  0.950E-02 -0.000E+00 -0.448E+00 -0.276E+01  0.542E-01
+   2 -0.314E+00 -0.373E+00 -0.938E-03 -0.272E-19 -0.458E-04 -0.157E+00  0.489E-01
+   3  0.126E-02  0.143E-02  0.483E-05 -0.816E-22  0.197E-05 -0.124E-02  0.653E-02
+   4  0.168E-07  0.510E-07  0.244E-10  0.508E-26  0.544E-10 -0.461E-07  0.135E-06
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Bubble Dancer RES                                           
+     # Surfaces =   5
+     # Strips   =  83
+     # Vortices = 484
+
+  Sref =  1000.0       Cref =  10.000       Bref =  116.60    
+  Xref =  3.4000       Yref =  0.0000       Zref = 0.50000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 0 deg. bank                             
+
+  Alpha =   2.19044     pb/2V =  -0.00857     p'b/2V =  -0.00000
+  Beta  =   9.94726     qc/2V =   0.02292
+  Mach  =     0.000     rb/2V =   0.22407     r'b/2V =   0.22423
+
+  CXtot =   0.00007     Cltot =  -0.00000     Cl'tot =  -0.00000
+  CYtot =  -0.01702     Cmtot =   0.00000
+  CZtot =  -0.70051     Cntot =   0.00000     Cn'tot =   0.00000
+
+  CLtot =   0.70000
+  CDtot =   0.02696
+  CDvis =   0.01700     CDind = 0.0099607
+  CLff  =   0.72131     CDff  = 0.0127234    | Trefftz
+  CYff  =  -0.02937         e =    0.9590    | Plane  
+
+   elevator        = -10.65462
+   rudder          =   4.43584
+
+ ---------------------------------------------------------------
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   elevator   rudder     
+   1 -0.576E-01 -0.991E+00  0.774E-02  0.585E-18 -0.394E+00 -0.252E+01 -0.641E+00
+   2 -0.277E+00 -0.433E+00 -0.135E-02  0.271E-19 -0.449E-04 -0.115E+00  0.205E+00
+   3  0.120E-02  0.114E-02  0.402E-05  0.435E-21  0.435E-05 -0.134E-02  0.470E-02
+   4  0.813E-08  0.857E-08 -0.621E-10  0.647E-26  0.419E-10 -0.338E-07  0.103E-06
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Bubble Dancer RES                                           
+     # Surfaces =   5
+     # Strips   =  83
+     # Vortices = 484
+
+  Sref =  1000.0       Cref =  10.000       Bref =  116.60    
+  Xref =  3.4000       Yref =  0.0000       Zref = 0.50000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 0 deg. bank                             
+
+  Alpha =   1.85699     pb/2V =  -0.00639     p'b/2V =  -0.00000
+  Beta  =   8.52470     qc/2V =   0.02929
+  Mach  =     0.000     rb/2V =   0.19708     r'b/2V =   0.19718
+
+  CXtot =  -0.00453     Cltot =  -0.00000     Cl'tot =  -0.00000
+  CYtot =  -0.01446     Cmtot =  -0.00000
+  CZtot =  -0.70051     Cntot =  -0.00000     Cn'tot =  -0.00000
+
+  CLtot =   0.70000
+  CDtot =   0.02741
+  CDvis =   0.01700     CDind = 0.0104133
+  CLff  =   0.71793     CDff  = 0.0124465    | Trefftz
+  CYff  =  -0.02525         e =    0.9708    | Plane  
+
+   elevator        = -13.28828
+   rudder          =   4.00484
+
+ ---------------------------------------------------------------
+
+ Operation of run case 1/7:  0 deg. bank                             
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  CL          =  0.7000         
+  B eta         ->  Cl roll mom =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  elevator  ->  Cm pitchmom =   0.000         
+  D2  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/7)   c>  
+ AVL   c>  

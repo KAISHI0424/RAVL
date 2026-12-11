@@ -1,0 +1,64 @@
+# Control surfaces: hinges, images and deflected normals
+
+A `CONTROL` line makes part of a strip's camber line turn about a hinge. AVL 3.52 never moves the geometry or turns the normals for that: it keeps only the derivative of the turned normal at zero deflection and adds it to the flow-tangency condition. This page explains the hinge line, the default hinge vector, how `YDUPLICATE` images deflect, and what the linearized deflection means geometrically. Main result: a deflection δ acts as a rigid rotation by atan(δ), the circulation is exactly linear in δ and the loads are exactly quadratic.
+
+## In short
+
+A flap or aileron is a hinged part of the wing. When it moves, the air must flow along its new angle. AVL handles this without redrawing the wing: it tilts the direction in which it checks the flow, by an amount that grows in proportion to the deflection. For ordinary deflections this is the same small-angle step thin-airfoil theory makes; at 20 degrees it behaves like 19.2 degrees of real rotation.
+
+## Theory
+
+Turning a vector n by angle φ about a unit axis h is Rodrigues' rotation formula (Goldstein, Poole and Safko [1], chapter 4):
+
+```text
+n(φ) = (n·h) h + cos φ (n − (n·h) h) + sin φ (h × n)
+dn/dφ at φ = 0  =  h × n
+```
+
+Thin-airfoil theory treats a deflected flap as a change of camber-line slope, dz/dx = −δ aft of the hinge, which is linear in δ (Anderson [2], chapter 4; Katz and Plotkin [3], chapter 5). A slope of θ is an angle of atan θ.
+
+## How AVL does it
+
+- **The `CONTROL` line** (documentation [4], lines 805 to 826): `name gain Xhinge XYZhvec SgnDup`. A positive `Xhinge` moves the part from `Xhinge` to the trailing edge, a negative one the part from the leading edge to `−Xhinge`. A positive deflection is a right-hand rotation about the hinge vector. A control acts on an interval only when both of its sections have a line for it (line 860 onwards).
+- **Per strip** (`amake.f` MAKESURF, lines 393 to 461): the gain and hinge position are interpolated at the strip's control point (`GAINDA`, `XHD`). The hinge vector `VHINGE` is the left section's `XYZhvec` times `SCALE`, made unit. When that vector is zero, the default runs along the hinge line, from one section's hinge point to the other's (lines 434 to 446). `PHINGE`, a point on the hinge, is the strip's leading edge moved aft by `XHD`.
+- **Per vortex** (lines 541 to 550): `DCONTROL` is the gain times the fraction of the element's chord on the moving part, so an element cut by the hinge gets a partial deflection.
+- **Images** (`SDUPL`, lines 814 to 824 and 862 to 866): the image's hinge vector and hinge point are mirrored in y, and its `DCONTROL` is multiplied by −`SgnDup`. With M the mirror, the image normal turns by `SgnDup·M(dn)`: `SgnDup` +1 (elevator, flap) deflects both sides alike, −1 (aileron) oppositely (documentation lines 823 to 825).
+- **Deflected normals** (`ENCALC`, lines 1160 to 1210): for each control variable, `EQ = VHINGE × (n − (n·VHINGE) VHINGE)` and `ENC_D = DTR·DCONTROL·EQ`, the Rodrigues derivative per degree. The lines that would turn `ENC` itself are commented out (lines 1182 to 1184): "linearize about zero deflection (COSD=1, SIND=0)". The solver puts `ENC_D` only in the right-hand side (`asetup.f` line 177: `GAM_U_D = −ENC_D·V`) and sums `GAM_U + GAM_U_D·DELCON` (line 385).
+
+So flow tangency at a control point is V·(n + θ (h × n)) = 0 with θ = DTR·DCONTROL·δ. When n is across the hinge (n·h = 0, the usual case) that is the condition for the plate turned by φ = atan θ, because n + θ (h × n) is parallel to cos φ n + sin φ (h × n).
+
+| Deflection δ | Acts as a rigid rotation of |
+|---|---|
+| 10° | 9.90° |
+| 20° | 19.24° |
+| 30° | 27.64° |
+
+## In RAVL
+
+- [`ravl_geom::strips::surface_controls`](../../crates/ravl-geom/src/strips.rs) (`StripControl`, `StripControls`): gains, hinge limits, `VHINGE`, `PHINGE`, `VREFL` and `DCONTROL`; [`image_controls`](../../crates/ravl-geom/src/strips.rs) for `YDUPLICATE` images.
+- [`ravl_geom::normals::normal_derivatives`](../../crates/ravl-geom/src/normals.rs): `ENC_D`, `ENV_D`.
+- Porting-map rows: `MAKESURF`, `SDUPL` and `ENCALC` in [`docs/porting-map.md`](../porting-map.md).
+
+## Checks
+
+In [`crates/ravl-theory/tests/controls.rs`](../../crates/ravl-theory/tests/controls.rs) (T282), on the plane, b737, bd and supra samples:
+
+- Every `ENC_D` and `ENV_D` equals DTR·DCONTROL·(h × n) (1e-16), is perpendicular to the normal and to the hinge axis (1e-16), and equals a central difference of Rodrigues' formula (1e-12). Every hinge axis is a unit vector, and off the control both are exactly zero.
+- `DCONTROL` never exceeds the largest gain in the file.
+- Each image has the mirrored hinge axis, the same `SgnDup`, `DCONTROL` times −`SgnDup` exactly, and `ENC_D` equal to `SgnDup` times the mirrored original (1e-15).
+- The normalized linear normal equals Rodrigues' rotation by atan(θ) (1e-15) wherever n·h = 0, at 10, 20 and 30 degrees.
+- On plane and bd, CL, CY and the roll and pitch moments are exactly quadratic in each deflection: their third difference over 0, 10, 20 and 30 degrees is below 1e-12 of their size. (The aileron's CL step is purely quadratic, since its first-order lift cancels.)
+
+## Differences found
+
+1. **Deflections are linearized, not rotations.** A deflection of δ behaves as a rotation by atan(δ): 1% less effective at 10 degrees, 3.8% at 20 and 7.9% at 30, with no geometry change. This is consistent with thin-airfoil theory and is how AVL 3.52 is meant to work (the rotation code is commented out). RAVL keeps it. A full rotation would be an option for the improved models.
+2. **The default hinge vector scales the chords twice in x.** It adds the hinge distances `CHORDR·Xhinge` (chords already times `Xscale`) to the leading edges as written, then multiplies the x difference by `Xscale` again (`amake.f` lines 436 to 443). With an x `SCALE` of 1 this changes nothing. Otherwise the default hinge axis is not quite along the drawn hinge line. RAVL copies it (T246).
+3. **Only the left section's hinge vector is used.** If two sections give different `XYZhvec` for the same control, the interval uses the first section's (line 430). The documentation does not say which applies. RAVL copies it.
+
+## References
+
+1. H. Goldstein, C. Poole and J. Safko, *Classical Mechanics*, 3rd ed., Addison-Wesley, 2002.
+2. J. D. Anderson, *Fundamentals of Aerodynamics*, 6th ed., McGraw-Hill, 2017.
+3. J. Katz and A. Plotkin, *Low-Speed Aerodynamics*, 2nd ed., Cambridge University Press, 2001.
+4. AVL 3.52 documentation: [`avl_doc-AVL350-04242025.txt`](../../reference/avl-3.52/avl_doc-AVL350-04242025.txt), lines 805 to 880 (CONTROL).
+5. AVL 3.52 source: [`amake.f`](../../reference/avl-3.52/src/amake.f) (MAKESURF, SDUPL, ENCALC) and [`asetup.f`](../../reference/avl-3.52/src/asetup.f).

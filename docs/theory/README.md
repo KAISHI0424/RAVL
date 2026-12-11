@@ -16,6 +16,7 @@ The textbook formulas live in the test-only crate [`ravl-theory`](../../crates/r
 | [The horseshoe vortex and the Biot-Savart law](horseshoe-vortex.md) | Velocity of AVL's horseshoe vortex, vortex core, Prandtl-Glauert, images | `aic.f` (VORVELC, VVOR) |
 | [Vortex spacing: SPACER and CSPACER](vortex-spacing.md) | Equal, cosine and sine spacing, where vortices and control points sit, AVL's truncated pi, plotted from the ports | `sgutil.f` (SPACER, CSPACER), `amake.f` (MAKESURF) |
 | [Sections and strips](strips.md) | SCALE, TRANSLATE, ANGLE, Ainc, Nspan per section and the spacing fudge; plot of the b737 wing's strips | `amake.f` (MAKESURF) |
+| [Control surfaces](control-surfaces.md) | Hinge line, default hinge vector, `YDUPLICATE` images and `SgnDup`, deflected normals as a rotation by atan(δ) | `amake.f` (MAKESURF, SDUPL, ENCALC), `asetup.f` |
 | [The CD(CL) profile-drag polar](cdcl-drag-polar.md) | AVL's two-parabola profile-drag polar with stall rise, plotted for every sample polar | `cdcl.f` (CDCL) |
 
 Plots (`*.svg`) are written by `cargo run -p ravl-theory --bin theory-plots`; a test fails if a committed plot is out of date.

@@ -32,7 +32,8 @@ pub use commands::{
     command_output, command_output_path, sideslip_output,
 };
 pub use geom::{
-    GeomBody, GeomDump, GeomGain, GeomStrip, GeomSurface, GeomVortex, parse_geom, reference_geom,
+    GeomBody, GeomDesignGain, GeomDump, GeomGain, GeomStrip, GeomSurface, GeomVortex, parse_geom,
+    reference_geom,
 };
 pub use mrf::{Eigenvalue, LISTING_KINDS, MrfFile, MrfRow, fortran_number, parse_eig, parse_mrf};
 pub use probes::{parse_probe, probe_rows, probe_text, probes_dir};

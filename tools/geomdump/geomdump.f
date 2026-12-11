@@ -25,6 +25,13 @@
 !   GAIN <i> <n> <DCONTROL(i,n)> <ENC_D(1:3,i,n)> <ENV_D(1:3,i,n)>
 !        (only when one of the seven is not zero; control deflections are
 !        zero, as when AVL starts)
+! T302, files with design variables only (other dumps are unchanged):
+!   DSGN <n> <GNAME>             after the CTRL rows
+!   G <j> <AINC_G(j,1:NDESIGN)>  after STRIP j, when not all zero
+!   NG <i> <n> <ENC_G(1:3,i,n)> <ENV_G(1:3,i,n)>
+!        after vortex i's NORM and GAIN rows, when not all zero (design
+!        values are zero, as when AVL starts); G and NG are written as the
+!        encalc_input probe writes them
 !   BODY <ib> [<BTITLE>] <LFRST> <NL> <ELBDY> <SRFBDY> <VOLBDY>
 !   NODE <l> <RL(1:3,l)> <RADL(l)>   (l = 1 to NLNODE, the stray node
 !        after an image body included)
@@ -56,6 +63,9 @@ C
       DO N = 1, NCONTROL
        WRITE(*,'(A,1X,I0,1X,A)') 'CTRL', N, TRIM(DNAME(N))
       ENDDO
+      DO N = 1, NDESIGN
+       WRITE(*,'(A,1X,I0,1X,A)') 'DSGN', N, TRIM(GNAME(N))
+      ENDDO
       SAXFR = 0.25
       CALL ENCALC
       DO N = 1, NSURF
@@ -70,6 +80,12 @@ C
      &   RLE(1,J), RLE(2,J), RLE(3,J),
      &   CHORD1(J), CHORD2(J), CHORD(J), WSTRIP(J),
      &   AINC1(J), AINC2(J), AINC(J)
+       NZ = .FALSE.
+       DO N = 1, NDESIGN
+        NZ = NZ .OR. AINC_G(J,N).NE.0.0
+       ENDDO
+       IF(NZ) WRITE(*,'(A,1X,I0,20ES25.16E3)') 'G', J,
+     &   (AINC_G(J,N), N = 1, NDESIGN)
       ENDDO
       DO I = 1, NVOR
        WRITE(*,'(A,2(1X,I0),2(1X,L1),19ES25.16E3)') 'VORT', I,
@@ -90,6 +106,14 @@ C
         IF(NZ) WRITE(*,'(A,2(1X,I0),7ES25.16E3)') 'GAIN', I, N,
      &   DCONTROL(I,N), ENC_D(1,I,N), ENC_D(2,I,N), ENC_D(3,I,N),
      &   ENV_D(1,I,N), ENV_D(2,I,N), ENV_D(3,I,N)
+       ENDDO
+       DO N = 1, NDESIGN
+        IF(ENC_G(1,I,N).NE.0.0 .OR. ENC_G(2,I,N).NE.0.0 .OR.
+     &     ENC_G(3,I,N).NE.0.0 .OR. ENV_G(1,I,N).NE.0.0 .OR.
+     &     ENV_G(2,I,N).NE.0.0 .OR. ENV_G(3,I,N).NE.0.0)
+     &   WRITE(*,'(A,2(1X,I0),6ES25.16E3)') 'NG', I, N,
+     &     ENC_G(1,I,N), ENC_G(2,I,N), ENC_G(3,I,N),
+     &     ENV_G(1,I,N), ENV_G(2,I,N), ENV_G(3,I,N)
        ENDDO
       ENDDO
       DO IB = 1, NBODY

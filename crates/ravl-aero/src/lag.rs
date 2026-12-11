@@ -251,3 +251,29 @@ fn lag_derivatives(
         cy: st.cy,
     })
 }
+
+/// Both lag derivatives at `point` as the state-space system takes them
+/// ([`ravl_dyn::lagterms::with_rate_terms`]).
+///
+/// # Errors
+/// As [`Prepared::solve`](crate::exec::Prepared::solve).
+pub fn rate_terms(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &Mesh,
+    point: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+) -> Result<ravl_dyn::lagterms::RateTerms, crate::exec::SolveError> {
+    let a = alpha_dot_derivatives(prepared, file, mesh, point, deldes)?;
+    let b = beta_dot_derivatives(prepared, file, mesh, point, deldes)?;
+    let fs = crate::freestream::vinfab(point.alpha, point.beta);
+    let v = |x: ravl_geom::Vec3| [x.x, x.y, x.z];
+    Ok(ravl_dyn::lagterms::RateTerms {
+        cf_alpha: a.cf,
+        cm_alpha: a.cm,
+        cf_beta: b.cf,
+        cm_beta: b.cm,
+        v_alpha: v(fs.v_alpha),
+        v_beta: v(fs.v_beta),
+    })
+}

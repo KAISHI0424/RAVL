@@ -1892,6 +1892,30 @@ impl Prepared {
         Ok(self.forces_at(mesh, point, deldes, true).1)
     }
 
+    /// [`Prepared::vortex_forces_fast`] at every state of `points` (each
+    /// with the design-variable values `deldes`), in parallel over the
+    /// states, as [`Prepared::solve_batch`] does for the totals. Each state
+    /// is computed on its own, so the results equal a serial loop of
+    /// [`Prepared::vortex_forces_fast`] bit for bit, in `points` order.
+    ///
+    /// # Panics
+    /// As [`Prepared::solve`], for any state.
+    #[must_use]
+    pub fn vortex_forces_batch(
+        &self,
+        mesh: &Mesh,
+        points: &[OperatingPoint],
+        deldes: &[f64],
+    ) -> Vec<Result<Vec<crate::sfforc::VortexForce>, SolveError>> {
+        use rayon::prelude::*;
+        // Build the unit velocities once, before the states race for them.
+        let _ = self.unit_velocities();
+        points
+            .par_iter()
+            .map(|p| self.vortex_forces_fast(mesh, p, deldes))
+            .collect()
+    }
+
     /// The checks every solve from this setup makes first.
     fn check_point(
         &self,

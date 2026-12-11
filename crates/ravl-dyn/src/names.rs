@@ -6,6 +6,8 @@ use crate::sysmat::je;
 
 /// The classical aircraft modes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum ModeName {
     /// Longitudinal, mostly angle of attack and pitch (w and q).
     ShortPeriod,
@@ -34,6 +36,7 @@ impl ModeName {
 
 /// A named mode with its frequency, damping and time scales.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ModeInfo {
     /// The mode's name.
     pub name: ModeName,
@@ -170,6 +173,7 @@ fn info(mode: &Mode, name: ModeName) -> ModeInfo {
 /// |lambda|` flown in one time unit of the mode, angles as they are.
 /// Not in AVL.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ModeShape {
     /// The reference state (`sysmat::je::TH` or `sysmat::je::PH`).
     pub reference: usize,

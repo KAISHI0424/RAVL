@@ -11,6 +11,7 @@ use crate::names::{ModeInfo, ModeName};
 /// tracking), B (non-terminal, gradual manoeuvres) or C (terminal: take-off
 /// and landing).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Category {
     /// Category A.
     A,
@@ -24,12 +25,15 @@ pub enum Category {
 /// (land-based `IIL` or carrier-based `IIC`, which differ in Category C),
 /// III large heavy, IV highly manoeuvrable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum AircraftClass {
     /// Class I.
     I,
     /// Class II, land-based.
+    #[cfg_attr(feature = "serde", serde(rename = "II-L"))]
     IIL,
     /// Class II, carrier-based.
+    #[cfg_attr(feature = "serde", serde(rename = "II-C"))]
     IIC,
     /// Class III.
     III,
@@ -40,6 +44,8 @@ pub enum AircraftClass {
 /// A flying-qualities level: 1 is satisfactory, 2 acceptable, 3
 /// controllable; `Worse` fails Level 3.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Level {
     /// Level 1.
     One,

@@ -10,6 +10,7 @@ use crate::sysmat::{Missing, SysInputs, ip, sysmat};
 /// one column per mode (`None` where a mode has no eigenvalue in this
 /// row, as when a complex pair splits or `ETOL` drops a value).
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LocusRow {
     /// The value of the swept parameter.
     pub value: f64,

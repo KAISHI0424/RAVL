@@ -10,6 +10,7 @@ pub const ETOL: f64 = 1.0e-5;
 
 /// A complex eigenvalue: real part (1/s) and imaginary part (rad/s).
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Eigenvalue {
     /// Real part, 1/s.
     pub re: f64,
@@ -50,6 +51,7 @@ pub fn eigenvalues(
 
 /// A complex number (an eigenvector component).
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Complex {
     /// Real part.
     pub re: f64,
@@ -59,6 +61,7 @@ pub struct Complex {
 
 /// A kept eigenvalue and its eigenvector (state order of `sysmat::je`).
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Mode {
     /// The eigenvalue.
     pub value: Eigenvalue,
@@ -344,6 +347,7 @@ mod tests {
 
 /// The left eigenvector of a mode and its participation factors.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LeftMode {
     /// The left eigenvector `w` (`w^H A = lambda w^H`), scaled so that
     /// `w^H v = 1` for the mode's (right) eigenvector `v`.
@@ -442,6 +446,7 @@ pub fn eigenvalue_change(mode: &Mode, left: &LeftMode, da: &[[f64; NSYS]; NSYS])
 /// one of the six velocity and rate components (`u`, `v`, `w`, `p`, `q`,
 /// `r`), as `SysInputs::cftot_u` and `SysInputs::cmtot_u` hold them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Derivative {
     /// `false` for a force, `true` for a moment.
     pub moment: bool,

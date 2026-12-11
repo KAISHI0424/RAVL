@@ -29,6 +29,10 @@ The state has twelve entries in AVL's order (`ravl_dyn::sysmat::je`): forward sp
 
 The trimmed state that `SysInputs` needs comes from `crates/ravl-aero` (see `docs/trim.md`); `crates/ravl-aero/tests/modes_end_to_end.rs` runs the whole chain from the `.avl`, `.mass` and `.run` files to AVL's matrices and eigenvalues.
 
+## JSON
+
+With the `serde` feature (on by default) the results serialize with snake_case keys: eigenvalues, modes, left modes, derivatives, mode names (`"dutch_roll"`), infos, shapes, locus rows, Bode points and the handling-qualities enums (`"B"`, `"II-L"`, `"worse"`). `crates/ravl-dyn/tests/dyn_json.rs::every_sample_round_trips`, `crates/ravl-dyn/tests/dyn_json.rs::plane_locus_and_bode_round_trip` and `crates/ravl-dyn/tests/dyn_json.rs::keys_and_words` pin them.
+
 ## Example
 
 A pitch oscillator (states `w` and `q` only, every other state at rest): its two modes, their names and time scales, and the response to a one-second elevator doublet.

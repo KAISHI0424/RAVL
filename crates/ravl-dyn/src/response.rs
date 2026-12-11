@@ -396,6 +396,7 @@ pub fn read_response_csv(text: &str) -> Result<(Vec<f64>, Vec<[f64; NSYS]>), Csv
 
 /// One point of a Bode table.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct BodePoint {
     /// Angular frequency, rad/s.
     pub w: f64,

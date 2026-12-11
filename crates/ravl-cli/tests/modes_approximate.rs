@@ -194,6 +194,12 @@ fn json_and_table_take_the_approximate_system() {
         assert!((a - c).abs() <= 5e-8 * a.abs().max(1e-30), "{a} {c}");
         assert!((b - d).abs() <= 5e-8 * b.abs().max(1e-7), "{b} {d}");
     }
+    // T946: the JSON names the system; its other keys stay as they were.
+    assert_eq!(v["system"], "approximate");
+    let full: serde_json::Value = serde_json::from_str(&modes(&[p, "--json"])).unwrap();
+    assert_eq!(full["system"], "full");
+    let keys: Vec<&String> = full.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["cases", "file", "run", "skipped", "system"]);
     let table = modes(&[p, "--approximate", "--table"]);
     assert!(table.contains("-1.3651e1"), "{table}");
     assert!(!modes(&[p, "--table"]).contains("-1.3651e1"));

@@ -812,6 +812,8 @@ fn modes_outputs() {
         ("/cases/0/modes/0/damping_ratio", json!(null)),
         ("/cases/0/modes/0/period", json!("1")),
         ("/run", json!(null)),
+        ("/system", json!("etkin")),
+        ("/system", json!(null)),
     ] {
         let mut bad = v.clone();
         *bad.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;
@@ -824,4 +826,22 @@ fn modes_outputs() {
     ok["cases"][0]["modes"][0]["period"] = json!(2.5);
     ok["cases"][0]["modes"][0]["time_to_half"] = json!(null);
     assert_eq!(check_against(&ok, &s), None);
+    // T946: the system the eigenvalues come from.
+    assert_eq!(v["system"], json!("full"));
+    let a = ravl(
+        &dir,
+        &[
+            "modes",
+            "--json",
+            "--approximate",
+            "--case",
+            "1",
+            "supra.avl",
+        ],
+    );
+    assert_eq!(check_against(&a, &s), None);
+    assert_eq!(a["system"], json!("approximate"));
+    let mut no_system = v.clone();
+    no_system.as_object_mut().unwrap().remove("system");
+    assert!(check_against(&no_system, &s).is_some());
 }

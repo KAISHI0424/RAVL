@@ -244,6 +244,7 @@ pub fn run(
             "run": run_name,
             "cases": cases,
             "skipped": skipped,
+            "system": if approximate { "approximate" } else { "full" },
         });
         format!("{v}\n")
     } else if table {

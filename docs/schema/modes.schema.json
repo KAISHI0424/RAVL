@@ -22,13 +22,20 @@
       "items": {
         "$ref": "#/$defs/skipped"
       }
+    },
+    "system": {
+      "enum": [
+        "full",
+        "approximate"
+      ]
     }
   },
   "required": [
     "file",
     "run",
     "cases",
-    "skipped"
+    "skipped",
+    "system"
   ],
   "additionalProperties": false,
   "$defs": {

@@ -46,6 +46,7 @@ fn run(cli: Cli) -> ExitCode {
             strips,
             elements,
             bodies,
+            json,
         } => solve::run(
             &file,
             case,
@@ -60,6 +61,7 @@ fn run(cli: Cli) -> ExitCode {
                 strips,
                 elements,
                 bodies,
+                json,
             },
         ),
         Command::Stl {

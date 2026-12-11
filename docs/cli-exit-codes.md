@@ -85,3 +85,6 @@ AVL's start-up stops; and `fs.txt`, AVL's strip-force MRF file for
 | `ravl solve circle.avl --alpha 3 --mach 0.2` | Solves run case 1 at alpha 3 and Mach 0.2 | 0 |
 | `ravl solve circle.avl --control flap=2` | `circle.avl` has no control named `flap` | 1 |
 | `ravl solve circle.avl --alpha nan` | Not a finite number | 2 |
+| `ravl solve test.avl --json` | Prints run case 1 as JSON | 0 |
+| `ravl solve vanilla.avl --json` | Prints JSON with run case 1 under `skipped` (it needs trim) | 1 |
+| `ravl solve test.avl --json --strips` | `--json` replaces the text listings | 2 |

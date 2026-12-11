@@ -136,3 +136,4 @@ Usage: `ravl solve [OPTIONS] <FILE>`
 | `--strips` |  |  | Also print the forces of each strip (AVL's FS listing) |
 | `--elements` |  |  | Also print the vortex strengths and loads of each element (AVL's FE listing) |
 | `--bodies` |  |  | Also print the forces of each body (AVL's FB listing) |
+| `--json` |  |  | Print the state, total forces, and each surface's and strip's forces as one JSON object instead (see docs/cli-json.md) |

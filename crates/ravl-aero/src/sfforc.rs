@@ -1299,11 +1299,74 @@ pub fn strips_viscous(
     Ok(cdv)
 }
 
+/// A strip polar for [`strips_viscous_with`] and
+/// [`crate::exec::Prepared::solve_with_polars`]: strip `j`'s `cd` and
+/// `dcd/dcl` (or `cm` and `dcm/dcl`) at lift coefficient `cl`, `None` for
+/// none.
+pub type StripPolarFn<'a> = dyn Fn(usize, f64) -> Option<(f64, f64)> + 'a;
+
+/// A strip's force and sensitivities with a section pitching moment
+/// added (RAVL's own, improvement plan P6; not in AVL): `section(cl)`
+/// gives the section's `cm` and `dcm/dcl` at the strip's lift coefficient
+/// (the one AVL's `CDCL` call sees, from `force` before any viscous drag),
+/// and the moment `cm |V_eff|^2` acts about the strip's spanwise axis
+/// (`ESS`), in the strip's normalization (strip area times chord), on
+/// both the quarter-chord and the reference-point moments. `None` when
+/// `section` gives none.
+#[must_use]
+pub fn section_moment(
+    strip: &ravl_geom::mesh::Strip,
+    force: &StripForce,
+    derivs: &Derivs<StripDeriv>,
+    flow: &Flow,
+    xyzref: [f64; 3],
+    section: impl FnOnce(f64) -> Option<(f64, f64)>,
+) -> Option<(Vec3, Derivs<Vec3>)> {
+    let cr = strip.chord;
+    let rc4 = Vec3::new(strip.le.x + 0.25 * cr, strip.le.y, strip.le.z);
+    let rrot = Vec3::new(rc4.x - xyzref[0], rc4.y - xyzref[1], rc4.z - xyzref[2]);
+    let veff = add(flow.vinf, cross(rrot, flow.wrot));
+    let units: [Vec3; 3] = [
+        Vec3::new(1.0, 0.0, 0.0),
+        Vec3::new(0.0, 1.0, 0.0),
+        Vec3::new(0.0, 0.0, 1.0),
+    ];
+    let veff_u: [Vec3; UNITS] = std::array::from_fn(|n| {
+        if n < 3 {
+            units[n]
+        } else {
+            cross(rrot, units[n - 3])
+        }
+    });
+    let dot = |a: Vec3, b: Vec3| a.x * b.x + a.y * b.y + a.z * b.z;
+    let (ul, ul_u) = lift_direction(strip, flow.vinf);
+    let cf = force.cf;
+    let clv = dot(ul, cf);
+    let (cm, dcm) = section(clv)?;
+    let v2 = dot(veff, veff);
+    let e = strip.spanwise;
+    let scale = |k: f64| Vec3::new(e.x * k, e.y * k, e.z * k);
+    let du: [Vec3; UNITS] = std::array::from_fn(|n| {
+        let clv_u = dot(ul, derivs.u[n].cf) + dot(ul_u[n], cf);
+        scale(dcm * clv_u * v2 + cm * 2.0 * dot(veff, veff_u[n]))
+    });
+    let q = |d: &StripDeriv| scale(dcm * dot(ul, d.cf) * v2);
+    Some((
+        scale(cm * v2),
+        Derivs {
+            u: du,
+            d: derivs.d.iter().map(q).collect(),
+            g: derivs.g.iter().map(q).collect(),
+        },
+    ))
+}
+
 /// [`strips_viscous`] with each strip's profile drag from `polar(j, cl)`
 /// (`cd` and `dcd/dcl` of strip `j` at its lift coefficient, `None` for
 /// no profile drag) instead of the strips' `CDCL` (RAVL's polar tables,
 /// improvement plan P6): every strip is asked, viscous in AVL's sense or
-/// not.
+/// not. With `moment`, each strip also gets its [`section_moment`]
+/// (`moment(j, cl)` gives `cm` and `dcm/dcl`).
 ///
 /// # Panics
 /// If `forces` or `derivs` does not hold one entry per strip.
@@ -1314,20 +1377,38 @@ pub fn strips_viscous_with(
     flow: &Flow,
     xyzref: [f64; 3],
     alpha: f64,
-    polar: &dyn Fn(usize, f64) -> Option<(f64, f64)>,
+    polar: &StripPolarFn<'_>,
+    moment: Option<&StripPolarFn<'_>>,
 ) -> Vec<f64> {
     assert_eq!(forces.len(), mesh.strips.len(), "one force per strip");
     assert_eq!(derivs.len(), mesh.strips.len(), "one entry per strip");
     let mut cdv = vec![0.0; mesh.strips.len()];
     for (j, s) in mesh.strips.iter().enumerate() {
+        let couple = moment
+            .and_then(|m| section_moment(s, &forces[j], &derivs[j], flow, xyzref, |cl| m(j, cl)));
         let v = strip_viscous_with(s, &forces[j], &derivs[j], flow, xyzref, |cl| {
             polar(j, cl).ok_or(())
         });
-        let Ok(v) = v else { continue };
-        let (f, d) = add_viscous(s, &forces[j], &derivs[j], &v, xyzref, alpha);
-        forces[j] = f;
-        derivs[j] = d;
-        cdv[j] = v.cdv_lstrp;
+        if let Ok(v) = v {
+            let (f, d) = add_viscous(s, &forces[j], &derivs[j], &v, xyzref, alpha);
+            forces[j] = f;
+            derivs[j] = d;
+            cdv[j] = v.cdv_lstrp;
+        }
+        if let Some((m, dm)) = couple {
+            let f = &mut forces[j];
+            f.cm_c4 = add(f.cm_c4, m);
+            f.cm = add(f.cm, m);
+            let d = &mut derivs[j];
+            for (x, y) in d.u.iter_mut().zip(&dm.u) {
+                x.cm_c4 = add(x.cm_c4, *y);
+                x.cm = add(x.cm, *y);
+            }
+            for (x, y) in d.d.iter_mut().zip(&dm.d).chain(d.g.iter_mut().zip(&dm.g)) {
+                x.cm_c4 = add(x.cm_c4, *y);
+                x.cm = add(x.cm, *y);
+            }
+        }
     }
     cdv
 }

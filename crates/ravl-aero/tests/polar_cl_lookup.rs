@@ -134,6 +134,10 @@ fn slopes_are_the_segments() {
     assert_eq!(set_at_cl(s, -0.3).dcd_dcl, seg(0));
     assert_eq!(set_at_cl(s, 0.8).dcd_dcl, seg(2));
     assert_eq!(set_at_cl(s, 2.0).dcd_dcl, 0.0);
+    let mseg = |k: usize| (s.cm[k + 1] - s.cm[k]) / (s.cl[k + 1] - s.cl[k]);
+    assert_eq!(set_at_cl(s, 0.2).dcm_dcl, mseg(1));
+    assert_eq!(set_at_cl(s, 0.8).dcm_dcl, mseg(2));
+    assert_eq!(set_at_cl(s, -2.0).dcm_dcl, 0.0);
     // Blended in log(Re) like cd.
     let re = (1e5f64 * 1e6).sqrt();
     let got = lookup(&t, 0.3, re, 0.0);

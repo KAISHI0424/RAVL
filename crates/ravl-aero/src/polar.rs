@@ -50,6 +50,8 @@ pub struct SectionPolar {
     /// one before at the last row); 0 when clamped or for a one-row set;
     /// blended like `cd` between sets.
     pub dcd_dcl: f64,
+    /// `dcm/dcl`, from the same segment as `dcd_dcl`.
+    pub dcm_dcl: f64,
     /// What was clamped.
     pub clamped: Clamped,
 }
@@ -66,15 +68,20 @@ pub struct SectionPolar {
 pub fn set_at_cl(set: &PolarSet, cl: f64) -> SectionPolar {
     let n = set.cl.len();
     let slope = |k: usize| (set.cd[k + 1] - set.cd[k]) / (set.cl[k + 1] - set.cl[k]);
+    let mslope = |k: usize| (set.cm[k + 1] - set.cm[k]) / (set.cl[k + 1] - set.cl[k]);
+    let seg = |k: usize| if k + 1 < n { k } else { k - 1 };
     let row = |k: usize, clamped: bool| SectionPolar {
         cd: set.cd[k],
         cm: set.cm[k],
         dcd_dcl: if clamped || n == 1 {
             0.0
-        } else if k + 1 < n {
-            slope(k)
         } else {
-            slope(k - 1)
+            slope(seg(k))
+        },
+        dcm_dcl: if clamped || n == 1 {
+            0.0
+        } else {
+            mslope(seg(k))
         },
         clamped: Clamped {
             cl: clamped,
@@ -92,6 +99,7 @@ pub fn set_at_cl(set: &PolarSet, cl: f64) -> SectionPolar {
                 cd: set.cd[k] + t * (set.cd[k + 1] - set.cd[k]),
                 cm: set.cm[k] + t * (set.cm[k + 1] - set.cm[k]),
                 dcd_dcl: slope(k),
+                dcm_dcl: mslope(k),
                 clamped: Clamped::default(),
             };
         }
@@ -113,6 +121,7 @@ fn blend(a: SectionPolar, b: SectionPolar, t: f64) -> SectionPolar {
         cd: a.cd + t * (b.cd - a.cd),
         cm: a.cm + t * (b.cm - a.cm),
         dcd_dcl: a.dcd_dcl + t * (b.dcd_dcl - a.dcd_dcl),
+        dcm_dcl: a.dcm_dcl + t * (b.dcm_dcl - a.dcm_dcl),
         clamped: a.clamped.or(b.clamped),
     }
 }
@@ -393,6 +402,7 @@ pub fn strip_lookup(
         cd: 0.0,
         cm: 0.0,
         dcd_dcl: 0.0,
+        dcm_dcl: 0.0,
         clamped: Clamped::default(),
     };
     let (a, b) = match (at(l), at(r)) {
@@ -404,6 +414,7 @@ pub fn strip_lookup(
         cd: (1.0 - fc) * a.cd + fc * b.cd,
         cm: (1.0 - fc) * a.cm + fc * b.cm,
         dcd_dcl: (1.0 - fc) * a.dcd_dcl + fc * b.dcd_dcl,
+        dcm_dcl: (1.0 - fc) * a.dcm_dcl + fc * b.dcm_dcl,
         clamped: a.clamped.or(b.clamped),
     })
 }
@@ -579,4 +590,218 @@ pub fn polar_drag<'a>(
     mach: f64,
 ) -> impl Fn(usize, f64) -> Option<(f64, f64)> + 'a {
     move |j, cl| strip_lookup(polars, &weights[j], cl, reynolds[j], mach).map(|p| (p.cd, p.dcd_dcl))
+}
+
+/// The strips' section moments for
+/// [`crate::exec::Prepared::solve_with_polar_moments`]: as [`polar_drag`],
+/// giving `(cm, dcm/dcl)`.
+///
+/// # Panics
+/// (When called) if `weights` or `reynolds` lack strip `j`.
+pub fn polar_moment<'a>(
+    polars: &'a SpanPolars,
+    weights: &'a [StripWeight],
+    reynolds: &'a [f64],
+    mach: f64,
+) -> impl Fn(usize, f64) -> Option<(f64, f64)> + 'a {
+    move |j, cl| strip_lookup(polars, &weights[j], cl, reynolds[j], mach).map(|p| (p.cm, p.dcm_dcl))
+}
+
+/// A side file that could not be read, with its path.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CasePolarsError {
+    /// The side file.
+    pub path: std::path::PathBuf,
+    /// What went wrong: the reader's error, or `None` when the file
+    /// exists but could not be read as text (`message` says why).
+    pub error: Option<SideFileError>,
+    /// The system's message when the file could not be read.
+    pub message: String,
+}
+
+impl std::fmt::Display for CasePolarsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.error {
+            Some(e) => write!(f, "{}: {e}", self.path.display()),
+            None => write!(f, "{}: {}", self.path.display(), self.message),
+        }
+    }
+}
+
+impl std::error::Error for CasePolarsError {}
+
+/// The section polars of a case: its side file `<name>.polars` beside the
+/// `.avl` file (named as [`ravl_io::case::companion_path`] names the mass
+/// and run files), read with [`read_side_file`] relative to its folder;
+/// `None` when there is no such file.
+///
+/// # Errors
+/// [`CasePolarsError`], naming the side file.
+pub fn case_polars(case: &ravl_io::case::Case) -> Result<Option<SpanPolars>, CasePolarsError> {
+    let path = ravl_io::case::companion_path(&case.avl_path, "polars");
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let fail = |error: Option<SideFileError>, message: String| CasePolarsError {
+        path: path.clone(),
+        error,
+        message,
+    };
+    let text = std::fs::read_to_string(&path).map_err(|e| fail(None, e.to_string()))?;
+    let dir = path.parent().unwrap_or_else(|| std::path::Path::new(""));
+    read_side_file(&text, &case.avl, dir)
+        .map(Some)
+        .map_err(|e| fail(Some(e), String::new()))
+}
+
+/// Why [`solve_with_span_polars`] gave no solution.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PolarSolveError {
+    /// AVL's stop on the spanwise spacing, from the strips' weights.
+    Spacing(ravl_geom::span::SpanSpacingStop),
+    /// The solve itself.
+    Solve(crate::exec::SolveError),
+    /// `reynolds` does not hold one number per strip of the mesh.
+    StripCount {
+        /// The mesh's strips.
+        strips: usize,
+        /// The Reynolds numbers given.
+        reynolds: usize,
+    },
+}
+
+impl std::fmt::Display for PolarSolveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Spacing(e) => {
+                write!(f, "cannot adjust spanwise spacing at section {}", e.section)
+            }
+            Self::Solve(e) => write!(f, "{e}"),
+            Self::StripCount { strips, reynolds } => write!(
+                f,
+                "{reynolds} Reynolds numbers for {strips} strips: give one per strip"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for PolarSolveError {}
+
+/// A solve with span polars in one call (RAVL's own, improvement plan
+/// P5-P7): each strip's profile drag ([`polar_drag`]) and section moment
+/// ([`polar_moment`]) at its Reynolds number `reynolds[j]` (for a run case,
+/// [`strip_reynolds_for_case`]) and the point's Mach number, through
+/// [`crate::exec::Prepared::solve_with_polar_moments`]. With `polars`
+/// `None` this is [`crate::exec::Prepared::solve`] (bit for bit) and
+/// `reynolds` is not used.
+///
+/// # Errors
+/// [`PolarSolveError`]: the spacing stop, a Reynolds list of the wrong
+/// length, or the solve's own error.
+pub fn solve_with_span_polars(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    point: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+    polars: Option<&SpanPolars>,
+    reynolds: &[f64],
+) -> Result<crate::exec::Solution, PolarSolveError> {
+    let Some(polars) = polars else {
+        return prepared
+            .solve(file, mesh, point, deldes)
+            .map_err(PolarSolveError::Solve);
+    };
+    if reynolds.len() != mesh.strips.len() {
+        return Err(PolarSolveError::StripCount {
+            strips: mesh.strips.len(),
+            reynolds: reynolds.len(),
+        });
+    }
+    let weights = strip_weights(file).map_err(PolarSolveError::Spacing)?;
+    let drag = polar_drag(polars, &weights, reynolds, point.mach);
+    let moment = polar_moment(polars, &weights, reynolds, point.mach);
+    prepared
+        .solve_with_polar_moments(file, mesh, point, deldes, &drag, &moment)
+        .map_err(PolarSolveError::Solve)
+}
+
+/// Why [`solve_case_with_polars`] gave no solution.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CasePolarSolveError {
+    /// The side file could not be read.
+    Polars(CasePolarsError),
+    /// The run case's point could not be set directly (no such case, or
+    /// it needs trim).
+    Direct(crate::exec::DirectError),
+    /// The case has polars but no run file to give the speed and density.
+    NoRunFile,
+    /// The run case's density is not an ISA one.
+    Density(DensityOutsideIsa),
+    /// The solve.
+    Solve(PolarSolveError),
+}
+
+impl std::fmt::Display for CasePolarSolveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Polars(e) => write!(f, "{e}"),
+            Self::Direct(e) => write!(f, "{e}"),
+            Self::NoRunFile => write!(
+                f,
+                "section polars need the run case's velocity and density: the case has no run file"
+            ),
+            Self::Density(e) => write!(f, "{e}"),
+            Self::Solve(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for CasePolarSolveError {}
+
+/// A run case solved with the case's section polars (RAVL's own,
+/// improvement plan P5-P7): the side file from [`case_polars`], the
+/// strips' Reynolds numbers from run case `irun`'s velocity and density
+/// ([`strip_reynolds_for_case`], lengths in the mass file's `Lunit`, 1
+/// without a mass file), the run case's point as
+/// [`crate::exec::operating_point`] sets it, and [`solve_with_span_polars`].
+/// A case without a side file is [`crate::exec::Prepared::solve`] of that
+/// point, bit for bit. Only run cases whose variables are set directly can
+/// be solved here (trim with polars is a later task).
+///
+/// # Errors
+/// [`CasePolarSolveError`].
+pub fn solve_case_with_polars(
+    prepared: &crate::exec::Prepared,
+    case: &ravl_io::case::Case,
+    mesh: &ravl_geom::mesh::Mesh,
+    irun: usize,
+    axes: crate::exec::AxisOptions,
+    deldes: &[f64],
+) -> Result<crate::exec::Solution, CasePolarSolveError> {
+    let polars = case_polars(case).map_err(CasePolarSolveError::Polars)?;
+    let point =
+        crate::exec::operating_point(&case.run, &case.avl.header, mesh.n_controls, irun, axes)
+            .map_err(CasePolarSolveError::Direct)?;
+    let Some(polars) = polars else {
+        return prepared
+            .solve(&case.avl, mesh, &point, deldes)
+            .map_err(|e| CasePolarSolveError::Solve(PolarSolveError::Solve(e)));
+    };
+    let ravl_io::case::RunFile::Read { tables, .. } = &case.run else {
+        return Err(CasePolarSolveError::NoRunFile);
+    };
+    let unitl = case.mass.as_ref().map_or(1.0, |m| m.length_unit.value);
+    let reynolds = strip_reynolds_for_case(mesh, &tables.parval[irun], unitl)
+        .map_err(CasePolarSolveError::Density)?;
+    solve_with_span_polars(
+        prepared,
+        &case.avl,
+        mesh,
+        &point,
+        deldes,
+        Some(&polars),
+        &reynolds,
+    )
+    .map_err(CasePolarSolveError::Solve)
 }

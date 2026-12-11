@@ -162,3 +162,64 @@ pub fn initial_response(
         })
         .collect()
 }
+
+/// The exact discrete system of a zero-order hold with sample time `dt`:
+/// `Phi = exp(A dt)` and `Gamma = integral_0^dt exp(A s) ds B`, both read
+/// from the exponential of `[[A, B], [0, 0]] dt`.
+///
+/// # Panics
+/// When `b` does not have `NSYS` rows of equal length.
+#[must_use]
+pub fn discretize(
+    a: &[[f64; NSYS]; NSYS],
+    b: &[Vec<f64>],
+    dt: f64,
+) -> ([[f64; NSYS]; NSYS], Vec<Vec<f64>>) {
+    assert_eq!(b.len(), NSYS, "b needs one row per state");
+    let nc = b[0].len();
+    assert!(b.iter().all(|r| r.len() == nc), "b rows differ in length");
+    let n = NSYS + nc;
+    let m = Mat::<f64>::from_fn(n, n, |i, j| {
+        if i >= NSYS {
+            0.0
+        } else if j < NSYS {
+            a[i][j] * dt
+        } else {
+            b[i][j - NSYS] * dt
+        }
+    });
+    let e = expm(&m);
+    let phi = std::array::from_fn(|i| std::array::from_fn(|j| e[(i, j)]));
+    let gamma = (0..NSYS)
+        .map(|i| (0..nc).map(|j| e[(i, NSYS + j)]).collect())
+        .collect();
+    (phi, gamma)
+}
+
+/// The states at the sample times `0, dt, 2 dt, ...` for a control history
+/// held constant over each sample (`us[k]` from `k dt` to `(k + 1) dt`),
+/// from `x = 0`: `x(k + 1) = Phi x(k) + Gamma u(k)`. Returns
+/// `us.len() + 1` states.
+///
+/// # Panics
+/// As [`discretize`], or when a sample's length differs from `b`'s columns.
+#[must_use]
+pub fn sampled_response(
+    a: &[[f64; NSYS]; NSYS],
+    b: &[Vec<f64>],
+    dt: f64,
+    us: &[Vec<f64>],
+) -> Vec<[f64; NSYS]> {
+    let (phi, gamma) = discretize(a, b, dt);
+    let mut x = [0.0; NSYS];
+    let mut out = vec![x];
+    for u in us {
+        assert_eq!(u.len(), b[0].len(), "control sample length");
+        x = std::array::from_fn(|i| {
+            phi[i].iter().zip(&x).map(|(p, v)| p * v).sum::<f64>()
+                + gamma[i].iter().zip(u).map(|(g, c)| g * c).sum::<f64>()
+        });
+        out.push(x);
+    }
+    out
+}

@@ -16,6 +16,9 @@
 //!      <RC(3)> <RS(3)> <DXV> <CHORDV> <SLOPEC> <SLOPEV>
 //! NORM <i> <ENC(3)> <ENV(3)>
 //! GAIN <i> <n> <DCONTROL> <ENC_D(3)> <ENV_D(3)>   (only when not all zero)
+//! DSGN <n> <GNAME>                                  (T302: design names)
+//! G <j> <AINC_G(j,1:NDESIGN)>     (T302: after STRIP j, when not all zero)
+//! NG <i> <n> <ENC_G(3)> <ENV_G(3)>   (T302: after vortex i, when not all zero)
 //! BODY <ib> [<name>] <LFRST> <NL> <ELBDY> <SRFBDY> <VOLBDY>
 //! NODE <l> <RL(3)> <RADL>
 //! ```
@@ -66,6 +69,10 @@ pub struct GeomStrip {
     pub ainc1: f64,
     pub ainc2: f64,
     pub ainc: f64,
+    /// Incidence sensitivities to the design variables (`AINC_G`, `G`
+    /// row; zeros when the dump has none for the strip, empty without
+    /// design variables).
+    pub ainc_g: Vec<f64>,
 }
 
 /// One horseshoe vortex (`VORT` and `NORM` rows).
@@ -109,6 +116,17 @@ pub struct GeomGain {
     pub env_d: [f64; 3],
 }
 
+/// Normal sensitivities of one vortex to one design variable (`NG` row).
+#[derive(Debug, Clone, PartialEq)]
+pub struct GeomDesignGain {
+    /// Vortex (from 1).
+    pub vortex: usize,
+    /// Design variable (from 1).
+    pub design: usize,
+    pub enc_g: [f64; 3],
+    pub env_g: [f64; 3],
+}
+
 /// One body (`BODY` row).
 #[derive(Debug, Clone, PartialEq)]
 pub struct GeomBody {
@@ -137,6 +155,11 @@ pub struct GeomDump {
     pub vortices: Vec<GeomVortex>,
     /// Gains in (vortex, control) order; the ones not listed are zero.
     pub gains: Vec<GeomGain>,
+    /// Design variable names (`GNAME`), in order.
+    pub design_names: Vec<String>,
+    /// Design sensitivities in (vortex, design) order; the ones not
+    /// listed are zero.
+    pub design_gains: Vec<GeomDesignGain>,
     pub bodies: Vec<GeomBody>,
     /// Source-line nodes: `RL(1:3)` and `RADL`.
     pub nodes: Vec<[f64; 4]>,
@@ -145,6 +168,15 @@ pub struct GeomDump {
 }
 
 impl GeomDump {
+    /// The `NG` row of one vortex and design variable, if it is not all
+    /// zero.
+    pub fn design_gain(&self, vortex: usize, design: usize) -> Option<&GeomDesignGain> {
+        self.design_gains
+            .binary_search_by_key(&(vortex, design), |g| (g.vortex, g.design))
+            .ok()
+            .map(|k| &self.design_gains[k])
+    }
+
     /// The gain row of one vortex and control, if it is not all zero.
     pub fn gain(&self, vortex: usize, control: usize) -> Option<&GeomGain> {
         self.gains
@@ -215,8 +247,8 @@ impl<'a> Fields<'a> {
     }
 }
 
-const KEYS: [&str; 8] = [
-    "FILE", "CTRL", "SURF", "STRIP", "VORT", "NORM", "GAIN", "BODY",
+const KEYS: [&str; 11] = [
+    "FILE", "CTRL", "SURF", "STRIP", "VORT", "NORM", "GAIN", "BODY", "DSGN", "G", "NG",
 ];
 
 /// Parse a geometry dump.
@@ -311,6 +343,7 @@ pub fn parse_geom(text: &str) -> Result<GeomDump, DataError> {
                     ainc1: f.real()?,
                     ainc2: f.real()?,
                     ainc: f.real()?,
+                    ainc_g: vec![0.0; d.designs],
                 };
                 f.end()?;
                 d.strips.push(s);
@@ -373,6 +406,55 @@ pub fn parse_geom(text: &str) -> Result<GeomDump, DataError> {
                 f.end()?;
                 d.gains.push(g);
             }
+            "DSGN" => {
+                f.index(d.design_names.len() + 1)?;
+                let name = rest.trim_start().split_once(' ').map_or("", |(_, n)| n);
+                d.design_names.push(name.trim().to_string());
+            }
+            "G" => {
+                let j = f.int()?;
+                if j == 0 || j != d.strips.len() || !d.vortices.is_empty() {
+                    return Err(f.err(&format!("strip {j} after STRIP {}", d.strips.len())));
+                }
+                let mut g = Vec::with_capacity(d.designs);
+                for _ in 0..d.designs {
+                    g.push(f.real()?);
+                }
+                f.end()?;
+                let s = &mut d.strips[j - 1];
+                if s.ainc_g.iter().any(|x| *x != 0.0) {
+                    return Err(DataError(format!(
+                        "line {line}: a second G row for strip {j}"
+                    )));
+                }
+                if g.iter().all(|x| *x == 0.0) {
+                    return Err(DataError(format!("line {line}: G row: all zero")));
+                }
+                s.ainc_g = g;
+            }
+            "NG" => {
+                let (vortex, design) = (f.int()?, f.int()?);
+                if vortex != d.vortices.len() {
+                    return Err(f.err(&format!("vortex {vortex} after VORT {}", d.vortices.len())));
+                }
+                if design == 0 || design > d.designs {
+                    return Err(f.err(&format!("design {design}")));
+                }
+                if d.design_gains
+                    .last()
+                    .is_some_and(|g| (g.vortex, g.design) >= (vortex, design))
+                {
+                    return Err(f.err("out of order"));
+                }
+                let g = GeomDesignGain {
+                    vortex,
+                    design,
+                    enc_g: f.vec3()?,
+                    env_g: f.vec3()?,
+                };
+                f.end()?;
+                d.design_gains.push(g);
+            }
             "BODY" => {
                 f.index(d.bodies.len() + 1)?;
                 let (open, close) = match (rest.find('['), rest.rfind(']')) {
@@ -429,6 +511,13 @@ pub fn parse_geom(text: &str) -> Result<GeomDump, DataError> {
                 "{g} {what} rows, but the FILE row says {w}"
             )));
         }
+    }
+    if d.design_names.len() != d.designs {
+        return Err(DataError(format!(
+            "{} DSGN rows, but the FILE row says {}",
+            d.design_names.len(),
+            d.designs
+        )));
     }
     if let Some(i) = d.vortices.iter().position(|v| v.enc[0].is_nan()) {
         return Err(DataError(format!("no NORM row for vortex {}", i + 1)));
@@ -566,6 +655,70 @@ mod tests {
             let text = base.replacen(from, to, 1);
             assert_eq!(parse_geom(&text).unwrap_err().0, err, "{from} -> {to}");
         }
+    }
+
+    /// The small dump with one design variable, a G row on its strip and
+    /// an NG row on its first vortex.
+    fn small_designs() -> String {
+        let one = " 1.0000000000000000E+000";
+        small()
+            .replacen("FILE 0 1 1 2 1 2 1 0", "FILE 0 1 1 2 1 2 1 1", 1)
+            .replacen("CTRL 1 flap  two", "CTRL 1 flap  two\nDSGN 1 twist  a", 1)
+            .replacen(
+                &row("STRIP", "1 1 1 2", 16),
+                &(row("STRIP", "1 1 1 2", 16) + "\nG 1" + one),
+                1,
+            )
+            .replacen(
+                &row("VORT", "2 1 T T", 19),
+                &(format!("NG 1 1{one}{}\n", Z.repeat(5)) + &row("VORT", "2 1 T T", 19)),
+                1,
+            )
+    }
+
+    #[test]
+    fn reads_design_rows_and_rejects_broken_ones() {
+        let base = small_designs();
+        let d = parse_geom(&base).unwrap();
+        assert_eq!(d.design_names, ["twist  a"]);
+        assert_eq!(d.strips[0].ainc_g, [1.0]);
+        assert_eq!(d.design_gain(1, 1).unwrap().enc_g, [1.0, 0.0, 0.0]);
+        assert!(d.design_gain(2, 1).is_none());
+        // Without designs, a strip's AINC_G is empty.
+        assert!(parse_geom(&small()).unwrap().strips[0].ainc_g.is_empty());
+        let cases: [(&str, &str, &str); 6] = [
+            (
+                "DSGN 1 twist  a\n",
+                "",
+                "0 DSGN rows, but the FILE row says 1",
+            ),
+            ("DSGN 1", "DSGN 2", "line 5: DSGN row: number 2, expected 1"),
+            ("G 1 ", "G 2 ", "line 8: G row: strip 2 after STRIP 1"),
+            (
+                "G 1 1.0000000000000000E+000",
+                "G 1 0.0000000000000000E+000",
+                "line 8: G row: all zero",
+            ),
+            ("NG 1 1", "NG 1 2", "line 12: NG row: design 2"),
+            ("NG 1 1", "NG 2 1", "line 12: NG row: vortex 2 after VORT 1"),
+        ];
+        for (from, to, err) in cases {
+            assert!(base.contains(from), "{from}");
+            let text = base.replacen(from, to, 1);
+            assert_eq!(parse_geom(&text).unwrap_err().0, err, "{from} -> {to}");
+        }
+        let g = "G 1 1.0000000000000000E+000";
+        let twice = base.replacen(g, &format!("{g}\n{g}"), 1);
+        assert_eq!(
+            parse_geom(&twice).unwrap_err().0,
+            "line 9: a second G row for strip 1"
+        );
+        let ng = format!("NG 1 1 1.0000000000000000E+000{}", Z.repeat(5));
+        let twice = base.replacen(&ng, &format!("{ng}\n{ng}"), 1);
+        assert_eq!(
+            parse_geom(&twice).unwrap_err().0,
+            "line 13: NG row: out of order"
+        );
     }
 
     #[test]

@@ -167,6 +167,11 @@ fn check(case: &str) -> usize {
         c.eq(&format!("{at} AINC1"), s.incidence_edges[0], w.ainc1);
         c.eq(&format!("{at} AINC2"), s.incidence_edges[1], w.ainc2);
         c.eq(&format!("{at} AINC"), s.incidence, w.ainc);
+        // T302: AINC_G (the dump's zeros when it has no G row).
+        assert_eq!(s.incidence_g.len(), d.designs, "{case}: {at}");
+        for (n, (g, w)) in s.incidence_g.iter().zip(&w.ainc_g).enumerate() {
+            c.eq(&format!("{at} AINC_G {}", n + 1), *g, *w);
+        }
     }
     // ENCALC's strip axes, on the strips the encalc_input probe prints.
     for r in axis_rows(case) {
@@ -230,6 +235,23 @@ fn check(case: &str) -> usize {
                     let all = [*g, enc_d.x, enc_d.y, enc_d.z, env_d.x, env_d.y, env_d.z];
                     assert!(all.iter().all(|x| *x == 0.0), "{case}: {what}: {all:?}");
                     c.values += 7;
+                }
+            }
+        }
+        // T302: ENC_G, ENV_G.
+        assert_eq!(v.normal_control_g.len(), d.designs, "{case}: {at}");
+        for n in 0..d.designs {
+            let what = format!("{at} design {}", n + 1);
+            let (enc_g, env_g) = (v.normal_control_g[n], v.normal_vortex_g[n]);
+            match d.design_gain(i + 1, n + 1) {
+                Some(r) => {
+                    c.v3_tol(&format!("{what} ENC_G"), enc_g, r.enc_g, 1e-12);
+                    c.v3_tol(&format!("{what} ENV_G"), env_g, r.env_g, 1e-12);
+                }
+                None => {
+                    let all = [enc_g.x, enc_g.y, enc_g.z, env_g.x, env_g.y, env_g.z];
+                    assert!(all.iter().all(|x| *x == 0.0), "{case}: {what}: {all:?}");
+                    c.values += 6;
                 }
             }
         }

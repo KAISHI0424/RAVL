@@ -638,3 +638,182 @@ pub fn ground_svg_path() -> PathBuf {
         .join("theory")
         .join("ground-effect.svg")
 }
+
+/// One mesh of the induced-drag plot: the AR 8 elliptic wing
+/// ([`crate::wings::EllipticWing`], one strip per section interval, 4
+/// chordwise vortices) at α = 0.05 rad.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct InducedRow {
+    /// Section intervals per half wing.
+    pub intervals: usize,
+    /// Trefftz-plane span efficiency `CL²/(π AR CDi)` (AVL's `e`).
+    pub far: f64,
+    /// The same from the near-field (vortex-force) drag and lift.
+    pub near: f64,
+}
+
+/// Meshes drawn on the induced-drag plot.
+pub const INDUCED_INTERVALS: [usize; 6] = [4, 8, 16, 32, 64, 128];
+
+/// The elliptic wing's `(far, near)` span efficiencies with `intervals`
+/// sections and `n_chord` chordwise vortices at `alpha`.
+pub fn elliptic_efficiencies(intervals: usize, n_chord: u32, alpha: f64) -> (f64, f64) {
+    use ravl_aero::{OperatingPoint, solve};
+    use ravl_geom::Vec3;
+    use ravl_geom::mesh::Mesh;
+    let w = crate::wings::EllipticWing {
+        intervals,
+        n_span: 1,
+        n_chord,
+        ..Default::default()
+    };
+    let f = parse_avl(&w.avl_text().expect("a valid wing")).expect("parses");
+    let mesh = Mesh::from_avl(&f, std::path::Path::new("."), false).expect("meshes");
+    let op = OperatingPoint {
+        alpha,
+        beta: 0.0,
+        wrot: Vec3::ZERO,
+        delcon: vec![],
+        mach: 0.0,
+        xyz_ref: f.header.xyz_ref,
+        cdref: 0.0,
+    };
+    let s = solve(&f, &mesh, &op, &[]).expect("solves");
+    let ar = f.header.bref * f.header.bref / f.header.sref;
+    let (t, ff) = (&s.totals.loads, &s.far_field.value);
+    let pi_ar = std::f64::consts::PI * ar;
+    (
+        ff.cl * ff.cl / (pi_ar * ff.cd),
+        t.cl * t.cl / (pi_ar * t.cd),
+    )
+}
+
+/// The plotted rows, one fresh solve per mesh.
+pub fn induced_rows() -> Vec<InducedRow> {
+    INDUCED_INTERVALS
+        .iter()
+        .map(|&intervals| {
+            let (far, near) = elliptic_efficiencies(intervals, 4, 0.05);
+            InducedRow {
+                intervals,
+                far,
+                near,
+            }
+        })
+        .collect()
+}
+
+/// The induced-drag plot's axes: log2(intervals) 2..7 across, e 0.98..1.18 up.
+pub const INDUCED_AXES: (f64, f64, f64, f64) = (2.0, 7.0, 0.98, 1.18);
+
+/// SVG of the far- and near-field span efficiencies against the mesh, with
+/// Munk's bound `e = 1`.
+pub fn induced_svg(rows: &[InducedRow]) -> String {
+    let (w, h) = (640.0, 420.0);
+    let (left, right, top, bottom) = (70.0, 20.0, 20.0, 60.0);
+    let (x0, x1, y0, y1) = INDUCED_AXES;
+    let sx = |v: f64| left + (w - left - right) * (v - x0) / (x1 - x0);
+    let sy = |v: f64| top + (h - top - bottom) * (y1 - v) / (y1 - y0);
+    let mut s = String::new();
+    let _ = writeln!(
+        s,
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" font-family=\"sans-serif\" font-size=\"12\">"
+    );
+    let _ = writeln!(s, "<rect width=\"{w}\" height=\"{h}\" fill=\"white\"/>");
+    for i in 2..=7 {
+        let x = sx(f64::from(i));
+        let _ = writeln!(
+            s,
+            "<line x1=\"{x:.2}\" y1=\"{:.2}\" x2=\"{x:.2}\" y2=\"{:.2}\" stroke=\"#ddd\"/><text x=\"{x:.2}\" y=\"{:.2}\" text-anchor=\"middle\">{}</text>",
+            sy(y1),
+            sy(y0),
+            sy(y0) + 16.0,
+            1u32 << i
+        );
+    }
+    for i in 0..=10 {
+        let v = y0 + (y1 - y0) * f64::from(i) / 10.0;
+        let y = sy(v);
+        let _ = writeln!(
+            s,
+            "<line x1=\"{:.2}\" y1=\"{y:.2}\" x2=\"{:.2}\" y2=\"{y:.2}\" stroke=\"#ddd\"/><text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"end\">{v:.2}</text>",
+            sx(x0),
+            sx(x1),
+            sx(x0) - 6.0,
+            y + 4.0
+        );
+    }
+    let _ = writeln!(
+        s,
+        "<text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"middle\">section intervals per half wing (one strip each, 4 chordwise vortices)</text>",
+        sx((x0 + x1) / 2.0),
+        h - 12.0
+    );
+    let _ = writeln!(
+        s,
+        "<text x=\"16\" y=\"{:.2}\" text-anchor=\"middle\" transform=\"rotate(-90 16 {:.2})\">span efficiency e</text>",
+        sy(1.08),
+        sy(1.08)
+    );
+    let _ = writeln!(
+        s,
+        "<line data-series=\"munk\" x1=\"{:.2}\" y1=\"{:.2}\" x2=\"{:.2}\" y2=\"{:.2}\" stroke=\"#888\" stroke-width=\"1.5\" stroke-dasharray=\"6 4\"/>",
+        sx(x0),
+        sy(1.0),
+        sx(x1),
+        sy(1.0)
+    );
+    for (name, color, pick) in [
+        (
+            "far",
+            COLORS[0],
+            (|r: &InducedRow| r.far) as fn(&InducedRow) -> f64,
+        ),
+        ("near", COLORS[1], |r: &InducedRow| r.near),
+    ] {
+        let pts: Vec<(f64, f64)> = rows
+            .iter()
+            .map(|r| (sx((r.intervals as f64).log2()), sy(pick(r))))
+            .collect();
+        let text: Vec<String> = pts.iter().map(|(x, y)| format!("{x:.3},{y:.3}")).collect();
+        let _ = writeln!(
+            s,
+            "<polyline data-series=\"{name}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"2\" points=\"{}\"/>",
+            text.join(" ")
+        );
+        for (x, y) in pts {
+            let _ = writeln!(
+                s,
+                "<circle cx=\"{x:.3}\" cy=\"{y:.3}\" r=\"3\" fill=\"{color}\"/>"
+            );
+        }
+    }
+    for (k, (label, color, dash)) in [
+        ("Trefftz plane (AVL's e)", COLORS[0], ""),
+        ("near field (vortex forces)", COLORS[1], ""),
+        ("Munk's bound e = 1", "#888", " stroke-dasharray=\"6 4\""),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let y = top + 20.0 + 18.0 * k as f64;
+        let x = left + 330.0;
+        let _ = writeln!(
+            s,
+            "<line x1=\"{x:.2}\" y1=\"{y:.2}\" x2=\"{:.2}\" y2=\"{y:.2}\" stroke=\"{color}\" stroke-width=\"2\"{dash}/><text x=\"{:.2}\" y=\"{:.2}\">{label}</text>",
+            x + 30.0,
+            x + 36.0,
+            y + 4.0
+        );
+    }
+    s.push_str("</svg>\n");
+    s
+}
+
+/// Where the induced-drag plot is committed.
+pub fn induced_svg_path() -> PathBuf {
+    ravl_testdata::workspace_root()
+        .join("docs")
+        .join("theory")
+        .join("induced-drag.svg")
+}

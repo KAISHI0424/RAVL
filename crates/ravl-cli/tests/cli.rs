@@ -80,6 +80,9 @@ fn help_lists_every_subcommand() {
             .stdout(predicate::str::contains(
                 "  derivs    Run one run case of a configuration and print AVL's total forces and stability-axis derivatives (the ST listing), or the geometry-axis derivatives (SB) with --body",
             ))
+            .stdout(predicate::str::contains(
+                "  hinge     Run one run case of a configuration and print AVL's control hinge moment table (the HM listing)",
+            ))
             .stdout(predicate::str::contains("  help      "));
     }
     ravl()

@@ -63,6 +63,7 @@ fn run(cli: Cli) -> ExitCode {
                 bodies,
                 json,
                 derivs: None,
+                hinge: false,
             },
         ),
         Command::Derivs {
@@ -88,6 +89,27 @@ fn run(cli: Cli) -> ExitCode {
                 } else {
                     solve::Derivs::Stability
                 }),
+                ..Default::default()
+            },
+        ),
+        Command::Hinge {
+            file,
+            case,
+            alpha,
+            beta,
+            mach,
+            controls,
+        } => solve::run(
+            &file,
+            case,
+            &solve::Overrides {
+                alpha,
+                beta,
+                mach,
+                controls,
+            },
+            solve::Listings {
+                hinge: true,
                 ..Default::default()
             },
         ),

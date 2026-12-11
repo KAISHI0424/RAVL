@@ -91,3 +91,6 @@ AVL's start-up stops; and `fs.txt`, AVL's strip-force MRF file for
 | `ravl derivs testdes.avl --body` | Prints the total forces and geometry-axis derivatives of run case 1 | 0 |
 | `ravl derivs vanilla.avl` | Run case 1 needs trim | 1 |
 | `ravl derivs testdes.avl --case 0` | Run cases count from 1 | 2 |
+| `ravl hinge testdes.avl` | Prints AVL's (empty) hinge-moment table of run case 1 | 0 |
+| `ravl hinge b737.avl` | Run case 1 needs trim | 1 |
+| `ravl hinge testdes.avl --case 0` | Run cases count from 1 | 2 |

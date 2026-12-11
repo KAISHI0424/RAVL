@@ -368,6 +368,16 @@ pub fn thin_airfoil(dzdx: impl Fn(f64) -> f64, n: u32) -> (f64, f64) {
     (al0, PI / 4.0 * (a2 - a1))
 }
 
+/// Thin-airfoil plain-flap effectiveness `dα_L0/dδ` of a flap hinged at
+/// chord fraction `x_hinge`: `−(π − θ_f + sin θ_f)/π`, `cos θ_f = 1 − 2 x_hinge`.
+///
+/// Source: Anderson, *Fundamentals of Aerodynamics*, 6th ed., chapter 4
+/// (flap effectiveness); the same as [`thin_airfoil`] of a slope step.
+pub fn flap_effectiveness(x_hinge: f64) -> f64 {
+    let th = (1.0 - 2.0 * x_hinge).acos();
+    -(PI - th + th.sin()) / PI
+}
+
 /// Camber-line slope of the NACA 4-digit section with maximum camber `m`
 /// (fraction of chord) at `p` (fraction of chord), at `x`.
 ///
@@ -596,6 +606,10 @@ mod tests {
         let (al0, cm) = thin_airfoil(|x| 4.0 * h * (1.0 - 2.0 * x), 20000);
         assert!(close(al0, -2.0 * h, 1e-8), "{al0}");
         assert!(close(cm, -PI * h, 1e-8), "{cm}");
+        for xh in [0.6, 0.7, 0.75, 0.8, 0.9] {
+            let (al0, _) = thin_airfoil(|x| if x > xh { -1.0 } else { 0.0 }, 200_000);
+            assert!((al0 - flap_effectiveness(xh)).abs() < 1e-5, "{xh}: {al0}");
+        }
         let (al0, cm) = thin_airfoil(|x| naca4_camber_slope(0.02, 0.4, x), 20000);
         assert!(
             (al0.to_degrees() + 2.08).abs() < 0.01,

@@ -20,6 +20,7 @@ The textbook formulas live in the test-only crate [`ravl-theory`](../../crates/r
 | [The CD(CL) profile-drag polar](cdcl-drag-polar.md) | AVL's two-parabola profile-drag polar with stall rise, plotted for every sample polar | `cdcl.f` (CDCL) |
 | [Image planes and ground effect](image-planes.md) | y and z images in VVOR, solid walls and constant-pressure planes, ground effect against Wieselsberger with a plot from fresh solves, the cross-component core | `aic.f` (VVOR) |
 | [Induced drag: Trefftz plane and near field](induced-drag.md) | Trefftz-plane drag and span efficiency against Munk's bound, near field against far field, the coarse-mesh e above 1, with a convergence plot from fresh solves | `atpforc.f` (TPFORC), `aero.f` (SFFORC) |
+| [Wall and tunnel corrections](tunnel-corrections.md) | Side walls, floor and ceiling, ground and free surface as image rows, 2D limits against lumped-vortex references, Richardson in 1/N, with a convergence plot from fresh solves | `aic.f` (VVOR) |
 
 Plots (`*.svg`) are written by `cargo run -p ravl-theory --bin theory-plots`; a test fails if a committed plot is out of date.
 

@@ -5,7 +5,7 @@ use std::fs;
 use ravl_theory::plots::{
     cdcl_svg, cdcl_svg_path, ground_rows, ground_svg, ground_svg_path, induced_rows, induced_svg,
     induced_svg_path, sample_polars, spacing_rows, spacing_svg, spacing_svg_path, strips_surface,
-    strips_svg, strips_svg_path,
+    strips_svg, strips_svg_path, wall_rows, wall_svg, wall_svg_path,
 };
 
 fn main() {
@@ -15,6 +15,7 @@ fn main() {
         (strips_svg_path(), strips_svg(&strips_surface())),
         (ground_svg_path(), ground_svg(&ground_rows())),
         (induced_svg_path(), induced_svg(&induced_rows())),
+        (wall_svg_path(), wall_svg(&wall_rows())),
     ] {
         fs::write(&path, svg).expect("write the plot");
         println!("wrote {}", path.display());

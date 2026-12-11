@@ -817,3 +817,219 @@ pub fn induced_svg_path() -> PathBuf {
         .join("theory")
         .join("induced-drag.svg")
 }
+
+/// The three wall setups of the tunnel-corrections plot, each the T460
+/// plate (chord 1, from AVL's `IYsym = 1` plane to a side wall at y = 1,
+/// N image pairs of the far wall to y = 1 + 2N, 4 chordwise vortices).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WallCase {
+    /// Side walls only: tends to thin-airfoil theory, `cl_α = 2π` (T460).
+    SideWalls,
+    /// A closed tunnel of `c/H = 0.3`: floor as AVL's `IZsym = 1` plane,
+    /// ceiling as 3 explicit image rows (T464).
+    ClosedTunnel,
+    /// A free surface one chord above the plate, AVL's `IZsym = −1`
+    /// plane (T465).
+    FreeSurface,
+}
+
+/// Wall setups in plot order.
+pub const WALL_CASES: [WallCase; 3] = [
+    WallCase::SideWalls,
+    WallCase::ClosedTunnel,
+    WallCase::FreeSurface,
+];
+
+/// Image-pair counts drawn on the tunnel-corrections plot.
+pub const WALL_PAIRS: [u32; 5] = [1, 2, 4, 8, 16];
+
+/// Tunnel height over chord of [`WallCase::ClosedTunnel`].
+pub const CLOSED_TUNNEL_H: f64 = 1.0 / 0.3;
+
+/// The plate's lattice `cl_α/2π` in `case` with `n` image pairs:
+/// incidence ±0.5° at α = 0.
+pub fn wall_plate(case: WallCase, n: u32) -> f64 {
+    use ravl_aero::{OperatingPoint, solve};
+    use ravl_geom::Vec3;
+    use ravl_geom::mesh::Mesh;
+    let h = CLOSED_TUNNEL_H;
+    let (header, rows): (String, Vec<(f64, f64)>) = match case {
+        WallCase::SideWalls => ("1 0 0.0".into(), vec![(0.0, 1.0)]),
+        WallCase::ClosedTunnel => (
+            format!("1 1 {}", -h / 2.0),
+            (0..=3)
+                .map(|k| (f64::from(k) * h, if k % 2 == 0 { 1.0 } else { -1.0 }))
+                .collect(),
+        ),
+        WallCase::FreeSurface => ("1 -1 1.0".into(), vec![(0.0, 1.0)]),
+    };
+    let at = |theta: f64| {
+        let mut s = format!("T\n0.0\n{header}\n1.0 1.0 2.0\n0.25 0.0 0.0\n");
+        for (k, &(z, sign)) in rows.iter().enumerate() {
+            let a = sign * theta;
+            let sec = |y: f64, m: u32| format!("SECTION\n0.0 {y} {z} 1.0 {a} {m} 0.0\n");
+            s += &format!(
+                "SURFACE\nTest{k}\n4 1.0\nCOMPONENT\n1\n{}{}SURFACE\nImages{k}\n4 1.0\nCOMPONENT\n1\n{}{}",
+                sec(0.0, 1),
+                sec(1.0, 1),
+                sec(1.0, 2 * n),
+                sec(1.0 + 2.0 * f64::from(n), 2 * n)
+            );
+        }
+        let f = parse_avl(&s).expect("the generated tunnel parses");
+        let mesh = Mesh::from_avl(&f, std::path::Path::new("."), false).expect("and meshes");
+        let op = OperatingPoint {
+            alpha: 0.0,
+            beta: 0.0,
+            wrot: Vec3::ZERO,
+            delcon: vec![],
+            mach: 0.0,
+            xyz_ref: f.header.xyz_ref,
+            cdref: 0.0,
+        };
+        solve(&f, &mesh, &op, &[]).expect("and solves").surfaces[0].cl
+    };
+    (at(0.5) - at(-0.5)) / 1f64.to_radians() / (2.0 * std::f64::consts::PI)
+}
+
+/// The 2D reference `cl_α/2π` of `case` (the plate with the full image
+/// row, [`crate::analytic`]).
+pub fn wall_reference(case: WallCase) -> f64 {
+    let two_pi = 2.0 * std::f64::consts::PI;
+    match case {
+        WallCase::SideWalls => 1.0,
+        WallCase::ClosedTunnel => {
+            crate::analytic::channel_flat_plate_2d(CLOSED_TUNNEL_H, 200, 1000).0 / two_pi
+        }
+        WallCase::FreeSurface => crate::analytic::free_surface_flat_plate_2d(1.0, 200).0 / two_pi,
+    }
+}
+
+/// The plotted values, `[case][pair count]`, one fresh pair of solves each.
+pub fn wall_rows() -> Vec<Vec<f64>> {
+    WALL_CASES
+        .iter()
+        .map(|&c| WALL_PAIRS.iter().map(|&n| wall_plate(c, n)).collect())
+        .collect()
+}
+
+/// The plot's axes: 1/N 0..1 across, `cl_α/2π` 0.6..1.1 up.
+pub const WALL_AXES: (f64, f64, f64, f64) = (0.0, 1.0, 0.6, 1.1);
+
+/// SVG of `cl_α/2π` against `1/N` for the three wall setups, with each
+/// setup's 2D reference as a dashed line.
+pub fn wall_svg(rows: &[Vec<f64>]) -> String {
+    let (w, h) = (640.0, 420.0);
+    let (left, right, top, bottom) = (70.0, 20.0, 20.0, 60.0);
+    let (x0, x1, y0, y1) = WALL_AXES;
+    let sx = |v: f64| left + (w - left - right) * (v - x0) / (x1 - x0);
+    let sy = |v: f64| top + (h - top - bottom) * (y1 - v) / (y1 - y0);
+    let mut s = String::new();
+    let _ = writeln!(
+        s,
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" font-family=\"sans-serif\" font-size=\"12\">"
+    );
+    let _ = writeln!(s, "<rect width=\"{w}\" height=\"{h}\" fill=\"white\"/>");
+    for i in 0..=4 {
+        let v = x0 + (x1 - x0) * f64::from(i) / 4.0;
+        let x = sx(v);
+        let _ = writeln!(
+            s,
+            "<line x1=\"{x:.2}\" y1=\"{:.2}\" x2=\"{x:.2}\" y2=\"{:.2}\" stroke=\"#ddd\"/><text x=\"{x:.2}\" y=\"{:.2}\" text-anchor=\"middle\">{v:.2}</text>",
+            sy(y1),
+            sy(y0),
+            sy(y0) + 16.0
+        );
+    }
+    for i in 0..=5 {
+        let v = y0 + (y1 - y0) * f64::from(i) / 5.0;
+        let y = sy(v);
+        let _ = writeln!(
+            s,
+            "<line x1=\"{:.2}\" y1=\"{y:.2}\" x2=\"{:.2}\" y2=\"{y:.2}\" stroke=\"#ddd\"/><text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"end\">{v:.1}</text>",
+            sx(x0),
+            sx(x1),
+            sx(x0) - 6.0,
+            y + 4.0
+        );
+    }
+    let _ = writeln!(
+        s,
+        "<text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"middle\">1/N (N = image pairs of the far side wall)</text>",
+        sx((x0 + x1) / 2.0),
+        h - 12.0
+    );
+    let _ = writeln!(
+        s,
+        "<text x=\"16\" y=\"{:.2}\" text-anchor=\"middle\" transform=\"rotate(-90 16 {:.2})\">cl_α / 2π</text>",
+        sy(0.85),
+        sy(0.85)
+    );
+    let names = ["side-walls", "closed-tunnel", "free-surface"];
+    let labels = [
+        "side walls only",
+        "closed tunnel, c/H 0.3",
+        "free surface 1 c above",
+    ];
+    for (k, (case, row)) in WALL_CASES.iter().zip(rows).enumerate() {
+        let color = COLORS[k];
+        let r = wall_reference(*case);
+        let _ = writeln!(
+            s,
+            "<polyline data-series=\"{}-reference\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.5\" stroke-dasharray=\"6 4\" points=\"{:.3},{:.3} {:.3},{:.3}\"/>",
+            names[k],
+            sx(x0),
+            sy(r),
+            sx(x1),
+            sy(r)
+        );
+        let pts: Vec<String> = WALL_PAIRS
+            .iter()
+            .zip(row)
+            .map(|(&n, &v)| format!("{:.3},{:.3}", sx(1.0 / f64::from(n)), sy(v)))
+            .collect();
+        let _ = writeln!(
+            s,
+            "<polyline data-series=\"{}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"2\" points=\"{}\"/>",
+            names[k],
+            pts.join(" ")
+        );
+        for (&n, &v) in WALL_PAIRS.iter().zip(row) {
+            let _ = writeln!(
+                s,
+                "<circle cx=\"{:.3}\" cy=\"{:.3}\" r=\"3\" fill=\"{color}\"/>",
+                sx(1.0 / f64::from(n)),
+                sy(v)
+            );
+        }
+        let y = top + 270.0 + 18.0 * k as f64;
+        let x = left + 300.0;
+        let _ = writeln!(
+            s,
+            "<line x1=\"{x:.2}\" y1=\"{y:.2}\" x2=\"{:.2}\" y2=\"{y:.2}\" stroke=\"{color}\" stroke-width=\"2\"/><text x=\"{:.2}\" y=\"{:.2}\">{}</text>",
+            x + 30.0,
+            x + 36.0,
+            y + 4.0,
+            labels[k]
+        );
+    }
+    let y = top + 270.0 + 18.0 * 3.0;
+    let x = left + 300.0;
+    let _ = writeln!(
+        s,
+        "<line x1=\"{x:.2}\" y1=\"{y:.2}\" x2=\"{:.2}\" y2=\"{y:.2}\" stroke=\"#888\" stroke-width=\"1.5\" stroke-dasharray=\"6 4\"/><text x=\"{:.2}\" y=\"{:.2}\">2D image reference</text>",
+        x + 30.0,
+        x + 36.0,
+        y + 4.0
+    );
+    s.push_str("</svg>\n");
+    s
+}
+
+/// Where the tunnel-corrections plot is committed.
+pub fn wall_svg_path() -> PathBuf {
+    ravl_testdata::workspace_root()
+        .join("docs")
+        .join("theory")
+        .join("tunnel-corrections.svg")
+}

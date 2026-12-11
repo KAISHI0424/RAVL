@@ -17,6 +17,11 @@ ravl-testdata = { path = "../ravl-testdata" }
 [dev-dependencies]
 proptest = { workspace = true }
 
+[features]
+# Slow theory checks (mesh refinement, the big samples): run nightly with
+# `cargo test --release -p ravl-theory --features theory-slow`, not on PRs.
+theory-slow = []
+
 [lints]
 workspace = true
 

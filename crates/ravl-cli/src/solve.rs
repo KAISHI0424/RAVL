@@ -8,6 +8,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
+use ravl_aero::body_moment_derivatives_text;
 use ravl_aero::tpforc::FarFieldValues;
 use ravl_aero::{
     AxisOptions, BodyForceHeader, HingeRow, OperatingPoint, Solution, TotalForceHeader,
@@ -285,6 +286,8 @@ pub enum Derivs {
     Stability,
     /// AVL's SB: the geometry-axis (body-axis) derivatives.
     Body,
+    /// AVL's SM (T703): stability-axis forces with body-axis moments.
+    Mixed,
 }
 
 /// A number in the geometry JSON's rules: a JSON number when finite (the
@@ -833,6 +836,19 @@ impl Model<'_> {
                     &body_axis_derivatives(&solution.totals, dir, refs),
                     &control_names,
                     &file.design_names(),
+                );
+            }
+            Some(Derivs::Mixed) => {
+                let t = &solution.totals;
+                let fs = vinfab(point.alpha, point.beta);
+                let rates = stability_rates(point.wrot, point.alpha, dir);
+                let m = body_moment_derivatives(t, &fs, &rates, dir, xyz_ref[0], refs);
+                out += &body_moment_derivatives_text(
+                    &m.forces,
+                    &m.moments,
+                    &columns(&control_names, &m.controls, &solution.far_field.d),
+                    &columns(&file.design_names(), &m.designs, &solution.far_field.g),
+                    &m.summary,
                 );
             }
             None => {}

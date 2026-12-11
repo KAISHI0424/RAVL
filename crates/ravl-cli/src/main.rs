@@ -78,6 +78,7 @@ fn run(cli: Cli) -> ExitCode {
             mach,
             controls,
             body,
+            mixed,
         } => solve::run(
             &file,
             case,
@@ -90,6 +91,8 @@ fn run(cli: Cli) -> ExitCode {
             solve::Listings {
                 derivs: Some(if body {
                     solve::Derivs::Body
+                } else if mixed {
+                    solve::Derivs::Mixed
                 } else {
                     solve::Derivs::Stability
                 }),

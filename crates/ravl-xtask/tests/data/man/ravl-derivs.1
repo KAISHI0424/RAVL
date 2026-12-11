@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-derivs \- Run one run case of a configuration and print AVL\*(Aqs total forces and stability\-axis derivatives (the ST listing), or the geometry\-axis derivatives (SB) with \-\-body
 .SH SYNOPSIS
-\fBravl derivs\fR [\fB\-\-case\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-body\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl derivs\fR [\fB\-\-case\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-body\fR] [\fB\-\-mixed\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration and print AVL\*(Aqs total forces and stability\-axis derivatives (the ST listing), or the geometry\-axis derivatives (SB) with \-\-body
 .SH OPTIONS
@@ -26,6 +26,9 @@ Set a control\*(Aqs deflection directly (degrees); may be given once per control
 .TP
 \fB\-\-body\fR
 Print the geometry\-axis derivatives (AVL\*(Aqs SB listing) instead of the stability\-axis ones (ST)
+.TP
+\fB\-\-mixed\fR
+Print the stability\-axis forces with body\-axis moments (AVL\*(Aqs SM listing) instead of the stability\-axis derivatives (ST)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

@@ -245,6 +245,10 @@ pub enum Command {
         /// of the stability-axis ones (ST)
         #[arg(long)]
         body: bool,
+        /// Print the stability-axis forces with body-axis moments (AVL's SM
+        /// listing) instead of the stability-axis derivatives (ST)
+        #[arg(long, conflicts_with = "body")]
+        mixed: bool,
     },
     /// Run one run case of a configuration and print AVL's control hinge
     /// moment table (the HM listing)

@@ -87,7 +87,8 @@ fn the_command_line_is_the_programs() {
                     "beta".into(),
                     "mach".into(),
                     "control".into(),
-                    "body".into()
+                    "body".into(),
+                    "mixed".into()
                 ]
             ),
             (

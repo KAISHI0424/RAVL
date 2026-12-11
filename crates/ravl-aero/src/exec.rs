@@ -8,14 +8,14 @@
 //! each control by its deflection), the loop's answer is known in advance:
 //! [`operating_point`] gives it, and [`solve`] runs the solver chain there
 //! (`SETUP`, `GUCALC`, `GDCALC`, `GAMSUM`, `VELSUM`, `AERO`, `TPFORC`).
-//! Run cases that trim (a variable driven by `CL`, a moment, ...) need the
-//! Newton loop itself, which comes with the trim tasks.
+//! Run cases that trim (a variable driven by `CL`, a moment, ...) go
+//! through [`exec`], AVL's Newton loop on [`newton_system`].
 
 use ravl_geom::Vec3;
 use ravl_geom::mesh::Mesh;
 use ravl_io::avl::{AvlFile, Header};
 use ravl_io::case::RunFile;
-use ravl_io::run::tables::{Constraint, ICTOT, IVTOT, Parameter, Variable};
+use ravl_io::run::tables::{Constraint, ICTOT, IPTOT, IVTOT, Parameter, Variable};
 
 use crate::aic::{core_size, image_planes, normalwash_aic};
 use crate::bdforc::{BodyForce, body_force};
@@ -24,10 +24,10 @@ use crate::cdcl::PolarOrderError;
 use crate::freestream::vinfab;
 use crate::gamsum::{Flow, body_strengths, gamsum};
 use crate::hinge::{HingeMoment, hinge_moments};
-use crate::linsolve::LuError;
+use crate::linsolve::{Lu, LuError};
 use crate::mach::{MachError, prandtl_glauert};
 use crate::sfforc::{
-    References, StabilityForce, StripForce, stability_force, strip_forces, strips_derivs,
+    Loads, References, StabilityForce, StripForce, stability_force, strip_forces, strips_derivs,
     strips_viscous, surfaces_derivs, surfaces_loads, vortex_forces,
 };
 use crate::totals::{Totals, aero_totals, surface_viscous_drag};
@@ -146,22 +146,40 @@ fn body_rates(px: f64, rz: f64, alpha: f64, axes: AxisOptions) -> (f64, f64) {
     )
 }
 
-/// The operating point of run case `case` (from 0) when each of its
-/// variables is set directly; a case that needs trim is an error.
+/// A run case's constraints and flight condition as `EXEC` reads them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunConstraints {
+    /// `ICON`: each variable's constraint (from 1), the five flight
+    /// variables then the controls.
+    pub icon: Vec<usize>,
+    /// `CONVAL`: each constraint's value, the ten fixed ones then the
+    /// controls'.
+    pub conval: Vec<f64>,
+    /// The run case's Mach number, reference point (CG) and `CDo`.
+    pub mach: f64,
+    pub xyz_ref: [f64; 3],
+    pub cdref: f64,
+}
+
+/// Run case `case` (from 0) of a run file: its constraints, Mach number,
+/// reference point and `CDo`. Without a run file (or with one AVL gave up
+/// on) there is the one default case of `RUNINI`: every variable on its
+/// own constraint, all values zero, and the `.avl` file's Mach number,
+/// reference point and `CDp`.
 ///
-/// Without a run file (or with one AVL gave up on), there is the one
-/// default case of `RUNINI`: everything zero, the Mach number, reference
-/// point and `CDp` of the `.avl` file.
-// Ported from AVL 3.52 aoper.f: EXEC (the direct constraints), avl.f: RUNINI
-pub fn operating_point(
+/// # Errors
+/// [`DirectError::NoSuchCase`] past the cases read, and
+/// [`DirectError::Controls`] when the run file holds another number of
+/// controls.
+// Ported from AVL 3.52 aoper.f: EXEC (PARVAL reads), avl.f: RUNINI
+pub fn case_constraints(
     run: &RunFile,
     header: &Header,
     n_controls: usize,
     case: usize,
-    axes: AxisOptions,
-) -> Result<OperatingPoint, DirectError> {
+) -> Result<RunConstraints, DirectError> {
     let nv = IVTOT + n_controls;
-    let (icon, conval, mach, xyz_ref, cdref) = match run {
+    match run {
         RunFile::Read { tables, .. } => {
             if case >= tables.nrun {
                 return Err(DirectError::NoSuchCase {
@@ -181,17 +199,17 @@ pub fn operating_point(
                 });
             }
             let par = |k: Parameter| p[k as usize];
-            (
-                icon.clone(),
-                conval.clone(),
-                par(Parameter::Mach),
-                [
+            Ok(RunConstraints {
+                icon: icon.clone(),
+                conval: conval.clone(),
+                mach: par(Parameter::Mach),
+                xyz_ref: [
                     par(Parameter::XCg),
                     par(Parameter::YCg),
                     par(Parameter::ZCg),
                 ],
-                par(Parameter::Cd0),
-            )
+                cdref: par(Parameter::Cd0),
+            })
         }
         RunFile::Missing | RunFile::ReadError { .. } => {
             if case >= 1 {
@@ -202,15 +220,38 @@ pub fn operating_point(
                 .map(|v| v.default_constraint().index())
                 .collect();
             icon.extend((1..=n_controls).map(|n| ICTOT + n));
-            (
+            Ok(RunConstraints {
                 icon,
-                vec![0.0; ICTOT + n_controls],
-                header.mach,
-                header.xyz_ref,
-                header.cdp_used(),
-            )
+                conval: vec![0.0; ICTOT + n_controls],
+                mach: header.mach,
+                xyz_ref: header.xyz_ref,
+                cdref: header.cdp_used(),
+            })
         }
-    };
+    }
+}
+
+/// The operating point of run case `case` (from 0) when each of its
+/// variables is set directly; a case that needs trim is an error.
+///
+/// Without a run file (or with one AVL gave up on), there is the one
+/// default case of `RUNINI`: everything zero, the Mach number, reference
+/// point and `CDp` of the `.avl` file.
+// Ported from AVL 3.52 aoper.f: EXEC (the direct constraints), avl.f: RUNINI
+pub fn operating_point(
+    run: &RunFile,
+    header: &Header,
+    n_controls: usize,
+    case: usize,
+    axes: AxisOptions,
+) -> Result<OperatingPoint, DirectError> {
+    let RunConstraints {
+        icon,
+        conval,
+        mach,
+        xyz_ref,
+        cdref,
+    } = case_constraints(run, header, n_controls, case)?;
     for (variable, &ic) in icon.iter().enumerate() {
         let own = if variable < IVTOT {
             Variable::ALL[variable].default_constraint().index()
@@ -245,6 +286,628 @@ pub fn operating_point(
         xyz_ref,
         cdref,
     })
+}
+
+/// `EXEC`'s residual `VRES` of each variable of a run case at a solved
+/// state: how far the state (`p`) and its totals (`loads`, AERO's `CLTOT`,
+/// `CYTOT` and `CMTOT` about `p.xyz_ref`) are from the constraint the
+/// variable is driven by. `icon` and `conval` are the run case's `ICON`
+/// and `CONVAL` (fixed constraints first, then one per control), as
+/// [`operating_point`] reads them. Angles are in radians and rates per unit
+/// speed and length, as AVL's Newton system holds them; moments use AVL's
+/// axes (`DIR`) and, with stability-axis rates, are turned by alpha.
+///
+/// # Errors
+/// [`DirectError::Unset`] for a variable whose `ICON` is 0 or past the
+/// last control (AVL prints "? Illegal constraint index" and keeps a stale
+/// residual), [`DirectError::Controls`] when `icon`, `conval` and the
+/// deflections do not agree on the number of controls.
+// Ported from AVL 3.52 aoper.f: EXEC (VRES)
+pub fn constraint_residuals(
+    icon: &[usize],
+    conval: &[f64],
+    p: &OperatingPoint,
+    loads: &Loads,
+    refs: &References,
+    axes: AxisOptions,
+) -> Result<Vec<f64>, DirectError> {
+    let n = p.delcon.len();
+    if icon.len() != IVTOT + n || conval.len() != ICTOT + n {
+        return Err(DirectError::Controls {
+            expected: n,
+            found: icon.len().saturating_sub(IVTOT),
+        });
+    }
+    let (ca, sa) = if axes.stability_axis_rates {
+        (p.alpha.cos(), p.alpha.sin())
+    } else {
+        (1.0, 0.0)
+    };
+    let dir = axes.dir();
+    let dtr = std::f64::consts::PI / 180.0;
+    let (w, cm) = (p.wrot, loads.cm);
+    icon.iter()
+        .enumerate()
+        .map(|(variable, &ic)| {
+            if ic == 0 || ic > ICTOT + n {
+                return Err(DirectError::Unset { variable });
+            }
+            let v = conval[ic - 1];
+            Ok(match Constraint::ALL.get(ic - 1) {
+                Some(Constraint::Alpha) => p.alpha - v * dtr,
+                Some(Constraint::Beta) => p.beta - v * dtr,
+                Some(Constraint::RollRate) => (w.x * ca + w.z * sa) * dir - v * 2.0 / refs.bref,
+                Some(Constraint::PitchRate) => w.y - v * 2.0 / refs.cref,
+                Some(Constraint::YawRate) => (w.z * ca - w.x * sa) * dir - v * 2.0 / refs.bref,
+                Some(Constraint::Cl) => loads.cl - v,
+                Some(Constraint::Cy) => loads.cy - v,
+                Some(Constraint::RollMoment) => (cm.x * ca + cm.z * sa) * dir - v,
+                Some(Constraint::PitchMoment) => cm.y - v,
+                Some(Constraint::YawMoment) => (cm.z * ca - cm.x * sa) * dir - v,
+                None => p.delcon[ic - ICTOT - 1] - v,
+            })
+        })
+        .collect()
+}
+
+/// `EXEC`'s Newton system at a solved state, before `LUDCMP`: the
+/// residual `VRES` of each variable (as [`constraint_residuals`]) and its
+/// row of the Jacobian `VSYS` (one column per variable: alpha, beta, the
+/// three body rates, then the controls). The force and moment rows use
+/// AERO's sensitivities (`CLTOT_U`, `CLTOT_A`, `CYTOT_U`, `CMTOT_U`, the
+/// control derivatives) and `VINFAB`'s `VINF_A` and `VINF_B`, in AVL's
+/// order of operations.
+///
+/// AVL quirk kept: `CYTOT_U` has no `CDREF` term while `CYTOT` has one
+/// (`CDREF*VINF(2)*VMAG`), so the CY row's beta column misses
+/// `CDREF*VINF_B(2)`; and `CLTOT_A` has no body term (AERO adds only the
+/// surfaces' `CLS_A`), so the CL row's alpha column misses minus the
+/// bodies' drag. AVL's trim still converges, just more slowly.
+///
+/// # Errors
+/// As [`constraint_residuals`].
+// Ported from AVL 3.52 aoper.f: EXEC (VRES, VSYS)
+pub fn newton_system(
+    icon: &[usize],
+    conval: &[f64],
+    p: &OperatingPoint,
+    totals: &Totals,
+    refs: &References,
+    axes: AxisOptions,
+) -> Result<(Vec<f64>, Vec<Vec<f64>>), DirectError> {
+    let vres = constraint_residuals(icon, conval, p, &totals.loads, refs, axes)?;
+    let nv = icon.len();
+    let (ca, sa, ca_a, sa_a) = if axes.stability_axis_rates {
+        let (ca, sa) = (p.alpha.cos(), p.alpha.sin());
+        (ca, sa, -sa, ca)
+    } else {
+        (1.0, 0.0, 0.0, 0.0)
+    };
+    let dir = axes.dir();
+    let fs = vinfab(p.alpha, p.beta);
+    let (va, vb) = (fs.v_alpha, fs.v_beta);
+    let (w, cm) = (p.wrot, totals.loads.cm);
+    let u = &totals.derivs.u;
+    let d = &totals.derivs.d;
+    // A derivative's dot product with VINF_A or VINF_B, left to right.
+    let dot = |f: &dyn Fn(usize) -> f64, v: Vec3| f(0) * v.x + f(1) * v.y + f(2) * v.z;
+    let (ia, ib, ix, iy, iz) = (0, 1, 2, 3, 4);
+    let vsys = icon
+        .iter()
+        .map(|&ic| {
+            let mut row = vec![0.0; nv];
+            match Constraint::ALL.get(ic - 1) {
+                Some(Constraint::Alpha) => row[ia] = 1.0,
+                Some(Constraint::Beta) => row[ib] = 1.0,
+                Some(Constraint::RollRate) => {
+                    row[ix] = ca * dir;
+                    row[iz] = sa * dir;
+                    row[ia] = (w.x * ca_a + w.z * sa_a) * dir;
+                }
+                Some(Constraint::PitchRate) => row[iy] = 1.0,
+                Some(Constraint::YawRate) => {
+                    row[ix] = -sa * dir;
+                    row[iz] = ca * dir;
+                    row[ia] = (w.z * ca_a - w.x * sa_a) * dir;
+                }
+                Some(Constraint::Cl) => {
+                    let f = |k: usize| u[k].cl;
+                    row[ia] = dot(&f, va) + totals.loads.cl_a;
+                    row[ib] = dot(&f, vb);
+                    row[ix] = u[3].cl;
+                    row[iy] = u[4].cl;
+                    row[iz] = u[5].cl;
+                    for (n, dn) in d.iter().enumerate() {
+                        row[IVTOT + n] = dn.cl;
+                    }
+                }
+                Some(Constraint::Cy) => {
+                    let f = |k: usize| u[k].cy;
+                    row[ia] = dot(&f, va);
+                    row[ib] = dot(&f, vb);
+                    row[ix] = u[3].cy;
+                    row[iy] = u[4].cy;
+                    row[iz] = u[5].cy;
+                    for (n, dn) in d.iter().enumerate() {
+                        row[IVTOT + n] = dn.cy;
+                    }
+                }
+                Some(Constraint::RollMoment) => {
+                    let fx = |k: usize| u[k].cm.x;
+                    let fz = |k: usize| u[k].cm.z;
+                    row[ia] = dot(&fx, va) * ca * dir
+                        + dot(&fz, va) * sa * dir
+                        + (cm.x * ca_a + cm.z * sa_a) * dir;
+                    row[ib] = dot(&fx, vb) * ca * dir + dot(&fz, vb) * sa * dir;
+                    for (k, i) in [(3, ix), (4, iy), (5, iz)] {
+                        row[i] = (u[k].cm.x * ca + u[k].cm.z * sa) * dir;
+                    }
+                    for (n, dn) in d.iter().enumerate() {
+                        row[IVTOT + n] = (dn.cm.x * ca + dn.cm.z * sa) * dir;
+                    }
+                }
+                Some(Constraint::PitchMoment) => {
+                    let f = |k: usize| u[k].cm.y;
+                    row[ia] = dot(&f, va);
+                    row[ib] = dot(&f, vb);
+                    row[ix] = u[3].cm.y;
+                    row[iy] = u[4].cm.y;
+                    row[iz] = u[5].cm.y;
+                    for (n, dn) in d.iter().enumerate() {
+                        row[IVTOT + n] = dn.cm.y;
+                    }
+                }
+                Some(Constraint::YawMoment) => {
+                    let fx = |k: usize| u[k].cm.x;
+                    let fz = |k: usize| u[k].cm.z;
+                    row[ia] = dot(&fz, va) * ca * dir - dot(&fx, va) * sa * dir
+                        + (cm.z * ca_a - cm.x * sa_a) * dir;
+                    row[ib] = dot(&fz, vb) * ca * dir - dot(&fx, vb) * sa * dir;
+                    for (k, i) in [(3, ix), (4, iy), (5, iz)] {
+                        row[i] = (u[k].cm.z * ca - u[k].cm.x * sa) * dir;
+                    }
+                    for (n, dn) in d.iter().enumerate() {
+                        row[IVTOT + n] = (dn.cm.z * ca - dn.cm.x * sa) * dir;
+                    }
+                }
+                None => row[IVTOT + ic - ICTOT - 1] = 1.0,
+            }
+            row
+        })
+        .collect();
+    Ok((vres, vsys))
+}
+
+/// `EXEC`'s convergence limit on the Newton step (`EPS`) and its largest
+/// angle (`DMAX`, 90 degrees as AVL rounds it).
+pub const TRIM_EPS: f64 = 0.00002;
+#[allow(clippy::approx_constant)] // AVL's rounded value, not pi/2
+pub const TRIM_DMAX: f64 = 1.5708;
+/// `NITMAX`: the iterations `X` allows.
+pub const TRIM_ITERATIONS: usize = 20;
+
+/// One Newton iteration of [`exec`]: the state its system was built at
+/// (alpha and beta in radians, the body rates per unit length, the
+/// deflections) and the step `EXEC` took, in the units it prints them
+/// (FORMAT 1905): alpha and beta in degrees, the rates as `pb/2V`,
+/// `qc/2V` and `rb/2V` (body axes), then each deflection.
+///
+/// `residuals` are the constraint residuals the step started from
+/// ([`constraint_residuals`] at this state, the Newton system's `VRES`) and
+/// `largest_residual` their largest magnitude (NaN if any is NaN), so a
+/// convergence history needs no new solve.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrimStep {
+    pub alpha: f64,
+    pub beta: f64,
+    pub wrot: Vec3,
+    pub delcon: Vec<f64>,
+    pub step: Vec<f64>,
+    pub residuals: Vec<f64>,
+    pub largest_residual: f64,
+}
+
+/// The largest magnitude of `values`, NaN if any is NaN, 0 for none.
+fn largest_magnitude(values: &[f64]) -> f64 {
+    values.iter().fold(0.0f64, |m, v| {
+        if v.is_nan() || m.is_nan() {
+            f64::NAN
+        } else {
+            m.max(v.abs())
+        }
+    })
+}
+
+/// A converged [`exec`]: the operating point it stopped at (with the run
+/// case's Mach number, reference point and `CDo`), the solution there and
+/// every step taken.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Trimmed {
+    pub point: OperatingPoint,
+    pub solution: Solution,
+    pub steps: Vec<TrimStep>,
+}
+
+/// Which limit a Newton step broke.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrimLimit {
+    Alpha,
+    Beta,
+    RollRate,
+    PitchRate,
+    YawRate,
+}
+
+/// Why [`exec`] stopped without a solution.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TrimError {
+    /// A variable has no constraint (see [`constraint_residuals`]).
+    Constraint(DirectError),
+    /// The solver chain failed at a state.
+    Solve(SolveError),
+    /// The Newton system is singular (AVL divides by zero and carries on).
+    Singular {
+        steps: Vec<TrimStep>,
+        error: LuError,
+        point: Box<OperatingPoint>,
+    },
+    /// A step went past `DMAX` (angles) or `5 DMAX / Bref` (rates):
+    /// "Cannot trim". `value` is what AVL prints: the angle in degrees or
+    /// the rate as `pb/2V`, `qc/2V` or `rb/2V`.
+    TooLarge {
+        steps: Vec<TrimStep>,
+        limit: TrimLimit,
+        value: f64,
+        point: Box<OperatingPoint>,
+    },
+    /// No step fell below [`TRIM_EPS`] in the iterations allowed: "Trim
+    /// convergence failed".
+    NotConverged {
+        steps: Vec<TrimStep>,
+        point: Box<OperatingPoint>,
+    },
+}
+
+impl TrimError {
+    /// The state `EXEC` left when it stopped: the last state it solved at
+    /// (a failing step is not taken), or `None` before the first solve.
+    #[must_use]
+    pub fn point(&self) -> Option<&OperatingPoint> {
+        match self {
+            Self::Singular { point, .. }
+            | Self::TooLarge { point, .. }
+            | Self::NotConverged { point, .. } => Some(point),
+            Self::Constraint(_) | Self::Solve(_) => None,
+        }
+    }
+
+    /// The line AVL prints (list-directed, so it starts with a blank).
+    #[must_use]
+    pub fn message(&self) -> String {
+        match self {
+            Self::TooLarge { limit, value, .. } => {
+                let what = match limit {
+                    TrimLimit::Alpha => "Alpha too large.  a =",
+                    TrimLimit::Beta => "Beta too large.  b =",
+                    TrimLimit::RollRate => "Roll rate too large.  pb/2V =",
+                    TrimLimit::PitchRate => "Pitch rate too large.  qc/2V =",
+                    TrimLimit::YawRate => "Yaw rate too large.  rb/2V =",
+                };
+                format!(
+                    " Cannot trim.  {what}{}",
+                    ravl_io::fortran_fmt::fortran_list_real(*value)
+                )
+            }
+            Self::NotConverged { .. } => " Trim convergence failed".to_string(),
+            Self::Constraint(e) => format!(" ? {e}"),
+            Self::Solve(e) => format!(" {e}"),
+            Self::Singular { error, .. } => format!(" {error}"),
+        }
+    }
+}
+
+impl std::fmt::Display for TrimError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.message().trim_start())
+    }
+}
+
+impl std::error::Error for TrimError {}
+
+/// What `XX` did with one run case ([`Session::execute_all`]).
+#[derive(Debug, Clone, PartialEq)]
+pub enum CaseOutcome {
+    /// Two variables share a constraint: skipped, nothing executed.
+    SharedConstraint,
+    /// Converged.
+    Trimmed(Box<Trimmed>),
+    /// `EXEC` stopped (see [`TrimError`]).
+    Failed(TrimError),
+}
+
+/// `EXEC` with `niter` Newton iterations: from the state in `start` (the
+/// session's current alpha, beta, body rates and deflections, with the
+/// run case's Mach number, reference point and `CDo`), first set the
+/// variables the run case gives directly (alpha by alpha, and so on), then
+/// solve, build the Newton system ([`newton_system`]), step, and repeat
+/// until every step is below [`TRIM_EPS`] (radians, `pb/2V`-style rates,
+/// degrees). A step that would take an angle past [`TRIM_DMAX`] or a rate
+/// past `5 DMAX / Bref` stops as AVL does. `body_ref` is the point the
+/// bodies' setup is built about (see [`Session`]).
+///
+/// With `niter` 0 the state is solved as it is (AVL's `NITER = 0`).
+///
+/// # Errors
+/// [`TrimError`]; each failure carries the steps taken so far.
+// Ported from AVL 3.52 aoper.f: EXEC (the Newton loop)
+#[allow(clippy::too_many_arguments)]
+pub fn exec(
+    file: &AvlFile,
+    mesh: &Mesh,
+    icon: &[usize],
+    conval: &[f64],
+    start: &OperatingPoint,
+    deldes: &[f64],
+    niter: usize,
+    axes: AxisOptions,
+    body_ref: [f64; 3],
+) -> Result<Trimmed, TrimError> {
+    let p = exec_start(file, icon, conval, start, niter)?;
+    // AVL keeps the influence matrices, unit solutions and body setup
+    // across the Newton iterations: build them once.
+    let prepared =
+        Prepared::new(file, mesh, p.mach, p.xyz_ref, body_ref).map_err(TrimError::Solve)?;
+    newton_loop(file, mesh, &prepared, icon, conval, p, deldes, niter, axes)
+}
+
+/// [`exec`] on a setup built beforehand, as AVL's `EXEC` runs when
+/// `LAIC`, `LSRD` and `LVEL` are still true: many trims of one mesh at one
+/// Mach number and reference point share the influence matrices, their
+/// factorization and the unit solutions. The result equals [`exec`]'s
+/// with the setup's body point bit for bit.
+///
+/// # Errors
+/// As [`exec`].
+///
+/// # Panics
+/// If the start (after its direct settings) has another Mach number or
+/// reference point than the setup ([`Prepared::serves`]). The setup must
+/// have been built for `file` and `mesh`.
+// Ported from AVL 3.52 aoper.f: EXEC (the Newton loop, setup kept)
+#[allow(clippy::too_many_arguments)]
+pub fn exec_with_setup(
+    prepared: &Prepared,
+    file: &AvlFile,
+    mesh: &Mesh,
+    icon: &[usize],
+    conval: &[f64],
+    start: &OperatingPoint,
+    deldes: &[f64],
+    niter: usize,
+    axes: AxisOptions,
+) -> Result<Trimmed, TrimError> {
+    let p = exec_start(file, icon, conval, start, niter)?;
+    assert!(
+        prepared.serves(&p),
+        "the setup is for another Mach number or reference point"
+    );
+    newton_loop(file, mesh, prepared, icon, conval, p, deldes, niter, axes)
+}
+
+/// `EXEC`'s start: the constraint tables checked against the number of
+/// controls, then (with `niter` > 0) the flight variables the run case
+/// gives directly set from `start`.
+fn exec_start(
+    file: &AvlFile,
+    icon: &[usize],
+    conval: &[f64],
+    start: &OperatingPoint,
+    niter: usize,
+) -> Result<OperatingPoint, TrimError> {
+    let refs = references(&file.header);
+    let dtr = std::f64::consts::PI / 180.0;
+    let mut p = start.clone();
+    let n = p.delcon.len();
+    if icon.len() != IVTOT + n || conval.len() != ICTOT + n {
+        return Err(TrimError::Constraint(DirectError::Controls {
+            expected: n,
+            found: icon.len().saturating_sub(IVTOT),
+        }));
+    }
+    if niter > 0 {
+        let own = |iv: usize, c: Constraint| icon[iv] == c.index();
+        let v = |c: Constraint| conval[c.index() - 1];
+        if own(0, Constraint::Alpha) {
+            p.alpha = v(Constraint::Alpha) * dtr;
+        }
+        if own(1, Constraint::Beta) {
+            p.beta = v(Constraint::Beta) * dtr;
+        }
+        if own(2, Constraint::RollRate) {
+            p.wrot.x = v(Constraint::RollRate) * 2.0 / refs.bref;
+        }
+        if own(3, Constraint::PitchRate) {
+            p.wrot.y = v(Constraint::PitchRate) * 2.0 / refs.cref;
+        }
+        if own(4, Constraint::YawRate) {
+            p.wrot.z = v(Constraint::YawRate) * 2.0 / refs.bref;
+        }
+    }
+    Ok(p)
+}
+
+/// [`exec`] with a setup built already (a [`Session`] keeps one between
+/// run cases, as AVL keeps `LAIC`, `LSRD` and `LVEL`). `start` must carry
+/// the run case's direct settings and `prepared` must serve it.
+#[allow(clippy::too_many_arguments)]
+fn newton_loop(
+    file: &AvlFile,
+    mesh: &Mesh,
+    prepared: &Prepared,
+    icon: &[usize],
+    conval: &[f64],
+    start: OperatingPoint,
+    deldes: &[f64],
+    niter: usize,
+    axes: AxisOptions,
+) -> Result<Trimmed, TrimError> {
+    let refs = references(&file.header);
+    let dtr = std::f64::consts::PI / 180.0;
+    let mut p = start;
+    let solve_at = |p: &OperatingPoint| prepared.solve(file, mesh, p, deldes);
+    let mut solution = solve_at(&p).map_err(TrimError::Solve)?;
+    let mut steps: Vec<TrimStep> = Vec::new();
+    let dmaxa = TRIM_DMAX;
+    let dmaxr = 5.0 * TRIM_DMAX / refs.bref;
+    for _ in 0..niter {
+        let (vres, vsys) = newton_system(icon, conval, &p, &solution.totals, &refs, axes)
+            .map_err(TrimError::Constraint)?;
+        let nv = vres.len();
+        let residuals = vres.clone();
+        let largest_residual = largest_magnitude(&residuals);
+        let rows: Vec<f64> = vsys.into_iter().flatten().collect();
+        let solved = Lu::from_rows(nv, &rows).and_then(|lu| lu.solve(&vres));
+        let delta = match solved {
+            Ok(x) => x,
+            // A system holding a NaN (the state went NaN on a NaN or
+            // infinite target): AVL's LUDCMP and BAKSUB carry the NaN into
+            // every part of the step and the loop runs on (T760).
+            Err(LuError::NonFinite { .. }) => vec![f64::NAN; nv],
+            Err(error) => {
+                return Err(TrimError::Singular {
+                    steps,
+                    error,
+                    point: Box::new(p),
+                });
+            }
+        };
+        let (dal, dbe) = (-delta[0], -delta[1]);
+        let (dwx, dwy, dwz) = (-delta[2], -delta[3], -delta[4]);
+        let ddc: Vec<f64> = delta[IVTOT..].iter().map(|d| -d).collect();
+        let mut step = vec![
+            dal / dtr,
+            dbe / dtr,
+            dwx * refs.bref / 2.0,
+            dwy * refs.cref / 2.0,
+            dwz * refs.bref / 2.0,
+        ];
+        step.extend(&ddc);
+        steps.push(TrimStep {
+            alpha: p.alpha,
+            beta: p.beta,
+            wrot: p.wrot,
+            delcon: p.delcon.clone(),
+            step,
+            residuals,
+            largest_residual,
+        });
+        let too_large = if (p.alpha + dal).abs() > dmaxa {
+            Some((TrimLimit::Alpha, (p.alpha + dal) / dtr))
+        } else if (p.beta + dbe).abs() > dmaxa {
+            Some((TrimLimit::Beta, (p.beta + dbe) / dtr))
+        } else if (p.wrot.x + dwx).abs() > dmaxr {
+            Some((TrimLimit::RollRate, (p.wrot.x + dwx) * refs.bref * 0.5))
+        } else if (p.wrot.y + dwy).abs() > dmaxr {
+            Some((TrimLimit::PitchRate, (p.wrot.y + dwy) * refs.cref * 0.5))
+        } else if (p.wrot.z + dwz).abs() > dmaxr {
+            Some((TrimLimit::YawRate, (p.wrot.z + dwz) * refs.bref * 0.5))
+        } else {
+            None
+        };
+        if let Some((limit, value)) = too_large {
+            return Err(TrimError::TooLarge {
+                steps,
+                limit,
+                value,
+                point: Box::new(p),
+            });
+        }
+        p.alpha += dal;
+        p.beta += dbe;
+        p.wrot = Vec3::new(p.wrot.x + dwx, p.wrot.y + dwy, p.wrot.z + dwz);
+        for (d, dd) in p.delcon.iter_mut().zip(&ddc) {
+            *d += dd;
+        }
+        solution = solve_at(&p).map_err(TrimError::Solve)?;
+        // AVL's DELMAX. A NaN step never converges (AVL 3.52 runs all
+        // NITMAX iterations on a NaN target, T760), so the largest
+        // magnitude keeps a NaN instead of `f64::max`'s dropping it.
+        let mut parts = vec![
+            dal,
+            dbe,
+            dwx * refs.bref / 2.0,
+            dwy * refs.cref / 2.0,
+            dwz * refs.bref / 2.0,
+        ];
+        parts.extend(&ddc);
+        let delmax = largest_magnitude(&parts);
+        if delmax < TRIM_EPS {
+            return Ok(Trimmed {
+                point: p,
+                solution,
+                steps,
+            });
+        }
+    }
+    if niter > 0 {
+        return Err(TrimError::NotConverged {
+            steps,
+            point: Box::new(p),
+        });
+    }
+    Ok(Trimmed {
+        point: p,
+        solution,
+        steps,
+    })
+}
+
+/// What a converged `EXEC` stores in the run case's parameters
+/// (`PARVAL`): alpha and beta in degrees, the body rates as `pb/2V`,
+/// `qc/2V` and `rb/2V` (not turned into stability axes, and without the
+/// standard axes' signs), and the total CL. The other parameters are left
+/// as they are. (`EXEC` also marks a trim setup's case as converged,
+/// `ITRIM(IR) = IABS(ITRIM(IR))`; RAVL has no trim setups yet, T094.)
+// Ported from AVL 3.52 aoper.f: EXEC (label 191)
+pub fn store_converged(t: &Trimmed, refs: &References, parval: &mut [f64; IPTOT]) {
+    let dtr = std::f64::consts::PI / 180.0;
+    let p = &t.point;
+    parval[Parameter::Alpha as usize] = p.alpha / dtr;
+    parval[Parameter::Beta as usize] = p.beta / dtr;
+    parval[Parameter::RollRate as usize] = p.wrot.x * 0.5 * refs.bref;
+    parval[Parameter::PitchRate as usize] = p.wrot.y * 0.5 * refs.cref;
+    parval[Parameter::YawRate as usize] = p.wrot.z * 0.5 * refs.bref;
+    parval[Parameter::Cl as usize] = t.solution.totals.loads.cl;
+}
+
+/// The lines `EXEC` prints for its steps (`INFO >= 1`): a header naming
+/// the variables (FORMAT 1902; `names` are the controls' `DNAME`, written
+/// with `A11`: cut or blank-padded to 11 bytes) and one line per step
+/// (FORMAT 1905: `I3`, then `E11.3` for each value).
+// Ported from AVL 3.52 aoper.f: EXEC (FORMAT 1902, 1905)
+pub fn trim_listing(names: &[&[u8]], steps: &[TrimStep]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(b" iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)  ");
+    // The 1X before the names is not written when there are none (the
+    // format stops at the first edit descriptor without an item).
+    if !names.is_empty() {
+        out.push(b' ');
+    }
+    for name in names {
+        let mut a = name.to_vec();
+        a.resize(11, b' ');
+        out.extend_from_slice(&a[..11]);
+    }
+    out.push(b'\n');
+    for (i, s) in steps.iter().enumerate() {
+        out.push(b' ');
+        out.extend_from_slice(ravl_io::fortran_fmt::fortran_i(i as i64 + 1, 3).as_bytes());
+        for v in &s.step {
+            out.extend_from_slice(ravl_io::fortran_fmt::fortran_e(*v, 11, 3).as_bytes());
+        }
+        out.push(b'\n');
+    }
+    out
 }
 
 /// Why the solver chain stopped.
@@ -295,6 +958,20 @@ pub struct Solution {
     pub hinges: Vec<HingeMoment>,
     /// Each strip's forces and spanloading (SFFORC), in strip order.
     pub strips: Vec<StripForce>,
+    /// Each surface's loads (SFFORC's `CFSURF`, `CMSURF`, `CLSURF`,
+    /// `CDSURF`, `CYSURF`), in surface order, images included.
+    pub surfaces: Vec<Loads>,
+    /// Each surface's viscous drag (`CDVSURF`), in surface order.
+    pub surface_cdv: Vec<f64>,
+    /// Each strip's viscous drag in wind axes (`CDV_LSTRP`, 0 without a
+    /// polar), in strip order.
+    pub strip_cdv: Vec<f64>,
+    /// Each strip's wake downwash at its Trefftz-plane trace (TPFORC's
+    /// `DWWAKE`), in strip order.
+    pub dwwake: Vec<f64>,
+    /// Each vortex's loading across the surface (SFFORC's `DCP`), in
+    /// vortex order.
+    pub dcp: Vec<f64>,
 }
 
 /// The reference area and lengths AVL uses for a file.
@@ -339,15 +1016,290 @@ pub fn solve(
 pub fn body_setup_reference(
     executed: impl IntoIterator<Item = (f64, [f64; 3])>,
 ) -> Option<[f64; 3]> {
-    let mut held: Option<(f64, [f64; 3])> = None;
+    let mut session = Session::new();
     for (mach, xyz_ref) in executed {
-        match held {
+        session.enter(mach, xyz_ref);
+    }
+    session.body_reference()
+}
+
+/// One AVL session: run cases executed in order, with the bodies' setup
+/// kept between them as AVL keeps it (see [`body_setup_reference`]). A
+/// new session has no setup; the first case it solves builds one about
+/// its own reference point, and a later case rebuilds it only when its
+/// Mach number differs from the one the setup was built at (compared as
+/// AVL compares them, so a NaN always rebuilds), or after
+/// [`Session::reset_body_setup`].
+///
+/// A session also keeps the solver's setup (influence matrices, unit
+/// solutions, velocity matrices) from one case to the next while the Mach
+/// number, the reference point and the bodies' setup point stay the same,
+/// as AVL keeps `LAIC`, `LVEL` and `LSRD`; results are bit for bit those of
+/// a fresh setup. A file with other image planes or core sizes than the
+/// last case's resets the setup, as the `O` menu's `Z`, `CC`, `CW` and
+/// `CS` items do (T780). A session serves one geometry: after changing it,
+/// start a new one (or call [`Session::reset_body_setup`]).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Session {
+    /// The Mach number and reference point of the current setup (AVL's
+    /// `AMACH` and `XYZREF` when `LSRD` was last set).
+    held: Option<(f64, [f64; 3])>,
+    /// The image planes and core sizes of the last case executed
+    /// ([`setup_options`]): a case with others resets the setup, as the
+    /// `O` menu's `Z`, `CC`, `CW` and `CS` do (T780).
+    options: Option<[u64; 7]>,
+    /// The solver setup of the last case executed, reused by the next one
+    /// at the same Mach number and points (T768).
+    kept: KeptSetup,
+    /// AVL's operating state between run cases (`ALFA`, `BETA`, `WROT`,
+    /// `DELCON`): where the next [`Session::exec`] starts. Zero at
+    /// start-up; an empty `delcon` means every deflection is zero.
+    alpha: f64,
+    beta: f64,
+    wrot: [f64; 3],
+    delcon: Vec<f64>,
+}
+
+/// A kept [`Prepared`]. It only saves work: a setup is rebuilt exactly
+/// as it was, so two sessions are equal whatever setups they keep.
+#[derive(Debug, Clone, Default)]
+struct KeptSetup(Option<std::sync::Arc<Prepared>>);
+
+impl PartialEq for KeptSetup {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Session {
+    /// A session with nothing executed yet.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The reference point the bodies' setup is built about, if any case
+    /// was executed since the last reset.
+    #[must_use]
+    pub fn body_reference(&self) -> Option<[f64; 3]> {
+        self.held.map(|(_, r)| r)
+    }
+
+    /// What OPER's `RE` menu's `X`, `Y` and `Z` items (and the `O` menu's
+    /// symmetry and core-size options, which [`Session::exec`] detects in
+    /// the file) do to the setup (`LSRD = .FALSE.`):
+    /// the next case builds it again about its own reference point. (The
+    /// `M` menu's `X`, `Y` and `Z` change only the run case: the setup is
+    /// kept, T777.)
+    pub fn reset_body_setup(&mut self) {
+        self.held = None;
+        self.kept = KeptSetup::default();
+    }
+
+    /// OPER's `RE` menu's `X`, `Y` and `Z` items: move the run case's
+    /// reference point (AVL's `PARVAL(IPXCG..IPZCG)`) to `xyz_ref` and
+    /// reset the bodies' setup ([`Session::reset_body_setup`]), so the next
+    /// case builds it about the new point. AVL resets it even when the
+    /// point does not change. To move the point as the `M` menu does
+    /// (setup kept), set `run.xyz_ref` alone.
+    ///
+    /// AVL slip not copied: the `Y` item given with its value on the same
+    /// line (`y 0.1`) reads the value into `ZREF` and stores the routine's
+    /// unset local `YREF` as the run case's Y (a denormal such as
+    /// 0.68995-309 in tests/data/refreset/bd-re-y.log); Z is unchanged.
+    // Ported from AVL 3.52 aoper.f: OPER (RE: X, Y, Z)
+    pub fn set_reference(&mut self, run: &mut RunConstraints, xyz_ref: [f64; 3]) {
+        run.xyz_ref = xyz_ref;
+        self.reset_body_setup();
+    }
+
+    /// OPER's `RE` menu's `CD` item: set the run case's baseline drag
+    /// `CDo` (AVL's `PARVAL(IPCD0)`, read into `CDREF` by the next
+    /// `EXEC`). Unlike the `X`, `Y` and `Z` items, AVL resets nothing:
+    /// the influence matrix and the bodies' setup are kept, so this only
+    /// sets `run.cdref`. It exists so a replayed session names the item.
+    // Ported from AVL 3.52 aoper.f: OPER (RE: CD)
+    pub fn set_cdref(&self, run: &mut RunConstraints, cdref: f64) {
+        run.cdref = cdref;
+    }
+
+    /// The `O` menu's `Z`, `CC`, `CW` and `CS` items: a file whose image
+    /// planes or core sizes differ from the last case's resets the setup
+    /// ([`Session::reset_body_setup`]), so it is built again about the
+    /// case's own reference point.
+    // Ported from AVL 3.52 aoper.f: OPTGET (LAIC, LSRD, LVEL = .FALSE.)
+    fn check_options(&mut self, header: &Header) {
+        let now = setup_options(header);
+        if self.options.is_some_and(|o| o != now) {
+            self.reset_body_setup();
+        }
+        self.options = Some(now);
+    }
+
+    /// The solver setup kept for the next case, if any. The next
+    /// [`Session::exec`] uses it when its Mach number, reference point and
+    /// bodies' setup point are the setup's, and builds (and keeps) a new
+    /// one otherwise; [`std::sync::Arc::ptr_eq`] tells which happened.
+    #[must_use]
+    pub fn kept_setup(&self) -> Option<std::sync::Arc<Prepared>> {
+        self.kept.0.clone()
+    }
+
+    /// OPER's `I` command: clear the operating state (alpha, beta, the body
+    /// rates and the deflections) to zero, so the next case starts as a new
+    /// session does. The solver setup is kept. (AVL also zeroes `DELDES`,
+    /// which RAVL passes to each call.)
+    // Ported from AVL 3.52 aoper.f: OPER (I)
+    pub fn clear_state(&mut self) {
+        self.alpha = 0.0;
+        self.beta = 0.0;
+        self.wrot = [0.0; 3];
+        self.delcon.clear();
+    }
+
+    /// Executes a case at `mach` and `xyz_ref` as far as the body setup
+    /// goes, and returns the point the setup is built about.
+    // Ported from AVL 3.52 aoper.f: EXEC (the LSRD flag)
+    pub fn enter(&mut self, mach: f64, xyz_ref: [f64; 3]) -> [f64; 3] {
+        match self.held {
             // AVL compares the two Mach numbers as they are (`MACH.NE.AMACH`).
-            Some((at, _)) if at == mach => {}
-            _ => held = Some((mach, xyz_ref)),
+            Some((at, r)) if at == mach => r,
+            _ => {
+                self.held = Some((mach, xyz_ref));
+                xyz_ref
+            }
         }
     }
-    held.map(|(_, r)| r)
+
+    /// The operating state the next [`Session::exec`] starts from (alpha
+    /// and beta in radians, the body rates per unit length, the
+    /// deflections, all zero at start-up), with the case's flight
+    /// condition.
+    #[must_use]
+    pub fn start(&self, case: &RunConstraints, n_controls: usize) -> OperatingPoint {
+        let mut delcon = self.delcon.clone();
+        delcon.resize(n_controls, 0.0);
+        OperatingPoint {
+            alpha: self.alpha,
+            beta: self.beta,
+            wrot: Vec3::new(self.wrot[0], self.wrot[1], self.wrot[2]),
+            delcon,
+            mach: case.mach,
+            xyz_ref: case.xyz_ref,
+            cdref: case.cdref,
+        }
+    }
+
+    /// `X` on a run case as the next step of this session: [`exec`] from
+    /// the state the previous case left (see [`Session::start`]), with the
+    /// bodies' setup the session holds. Afterwards the session holds the
+    /// state `EXEC` left, also when it failed (AVL keeps its globals).
+    ///
+    /// # Errors
+    /// As [`exec`].
+    pub fn exec(
+        &mut self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        case: &RunConstraints,
+        deldes: &[f64],
+        niter: usize,
+        axes: AxisOptions,
+    ) -> Result<Trimmed, TrimError> {
+        let start = self.start(case, mesh.n_controls);
+        self.check_options(&file.header);
+        let body_ref = self.enter(case.mach, case.xyz_ref);
+        let r = exec_start(file, &case.icon, &case.conval, &start, niter).and_then(|p| {
+            let kept = self
+                .kept
+                .0
+                .as_ref()
+                .filter(|k| k.is_for(file, mesh, p.mach, p.xyz_ref, body_ref));
+            let prepared = match kept {
+                Some(k) => std::sync::Arc::clone(k),
+                None => std::sync::Arc::new(
+                    Prepared::new(file, mesh, p.mach, p.xyz_ref, body_ref)
+                        .map_err(TrimError::Solve)?,
+                ),
+            };
+            self.kept = KeptSetup(Some(std::sync::Arc::clone(&prepared)));
+            newton_loop(
+                file,
+                mesh,
+                &prepared,
+                &case.icon,
+                &case.conval,
+                p,
+                deldes,
+                niter,
+                axes,
+            )
+        });
+        let left = match &r {
+            Ok(t) => Some(&t.point),
+            Err(e) => e.point(),
+        };
+        if let Some(p) = left {
+            self.alpha = p.alpha;
+            self.beta = p.beta;
+            self.wrot = [p.wrot.x, p.wrot.y, p.wrot.z];
+            self.delcon.clone_from(&p.delcon);
+        }
+        r
+    }
+
+    /// `XX`: every run case of `run` in order, each as the next case of
+    /// this session. A case whose variables share a constraint is skipped
+    /// (AVL prints `ravl_geom::input::shared_constraint_message`); the
+    /// others go through [`Session::exec`] with `TRIM_ITERATIONS`, a
+    /// failure moving on to the next case as AVL does. One outcome per
+    /// case read (without a run file, `RUNINI`'s one case).
+    ///
+    /// # Errors
+    /// The run cases themselves cannot be read (another number of
+    /// controls).
+    // Ported from AVL 3.52 aoper.f: OPER (XX)
+    pub fn execute_all(
+        &mut self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        run: &RunFile,
+        deldes: &[f64],
+        axes: AxisOptions,
+    ) -> Result<Vec<CaseOutcome>, DirectError> {
+        let nrun = match run {
+            RunFile::Read { tables, .. } => tables.nrun,
+            _ => 1,
+        };
+        let mut out = Vec::with_capacity(nrun);
+        for ir in 0..nrun {
+            let case = case_constraints(run, &file.header, mesh.n_controls, ir)?;
+            let shared = !ravl_geom::input::shared_constraints(&case.icon).is_empty();
+            out.push(if shared {
+                CaseOutcome::SharedConstraint
+            } else {
+                match self.exec(file, mesh, &case, deldes, TRIM_ITERATIONS, axes) {
+                    Ok(t) => CaseOutcome::Trimmed(Box::new(t)),
+                    Err(e) => CaseOutcome::Failed(e),
+                }
+            });
+        }
+        Ok(out)
+    }
+
+    /// [`solve`] as the next case of this session: the bodies keep the
+    /// setup of an earlier case where AVL keeps it.
+    pub fn solve(
+        &mut self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<Solution, SolveError> {
+        self.check_options(&file.header);
+        let body_ref = self.enter(point.mach, point.xyz_ref);
+        solve_with_body_setup(file, mesh, point, deldes, body_ref)
+    }
 }
 
 /// [`body_setup_reference`] for run case `case` (from 0) when the cases
@@ -392,81 +1344,286 @@ pub fn solve_with_body_setup(
             designs: (deldes.len(), mesh.n_designs),
         });
     }
-    let header = &file.header;
-    let refs = references(header);
-    let r = point.xyz_ref;
-    let rv = Vec3::new(body_ref[0], body_ref[1], body_ref[2]);
-    let alpha = point.alpha;
-    let flow = Flow {
-        vinf: vinfab(alpha, point.beta).v,
-        wrot: point.wrot,
-    };
-    let beta = prandtl_glauert(point.mach).map_err(SolveError::Mach)?;
+    Prepared::new(file, mesh, point.mach, point.xyz_ref, body_ref)?.solve(file, mesh, point, deldes)
+}
+
+/// Which of the `O` menu's core sizes a typed value is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CoreItem {
+    /// `CC`: vortex core radius over strip chord (`VRCOREC`).
+    Chord,
+    /// `CW`: vortex core radius over strip width (`VRCOREW`).
+    Width,
+    /// `CS`: source core over body radius (`SRCORE`; a negative value
+    /// uses the source line spacing instead).
+    Source,
+}
+
+/// The value the `O` menu stores for a typed core size: `CC` is clamped
+/// to [0, 5], `CW` to [0, 10], and `CS` keeps its sign with its size at
+/// most 5. As gfortran's `MIN` and `MAX` give it, a NaN becomes the upper
+/// limit (5 or 10) and `CS` takes the NaN's sign (`cs -nan` stores -5),
+/// pinned against a recorded session (`tests/data/coreclamp/`).
+// Ported from AVL 3.52 aoper.f: OPTGET (CC, CW, CS)
+pub fn clamp_core(item: CoreItem, value: f64) -> f64 {
+    match item {
+        // VRCOREC = MAX( 0.0 , MIN(5.0,RINPUT(1)) )
+        CoreItem::Chord => 0.0_f64.max(5.0_f64.min(value)),
+        // VRCOREW = MAX( 0.0 , MIN(10.0,RINPUT(1)) )
+        CoreItem::Width => 0.0_f64.max(10.0_f64.min(value)),
+        // SRCORE = SIGN( MIN(5.0,ABS(SRCORE)), SRCORE )
+        CoreItem::Source => 5.0_f64.min(value.abs()).copysign(value),
+    }
+}
+
+/// The `O` menu's options a setup is built with, as bits: the image
+/// planes (`IYSYM`, `YSYM`, `IZSYM`, `ZSYM`) and the core sizes
+/// (`VRCOREC`, `VRCOREW`, `SRCORE`). Changing any of them makes AVL
+/// rebuild everything (`LAIC`, `LSRD`, `LVEL` false, `OPTGET`).
+// Ported from AVL 3.52 aoper.f: OPTGET (Z, CC, CW, CS)
+fn setup_options(header: &Header) -> [u64; 7] {
     let planes = image_planes(header);
     let core = core_size(header);
+    [
+        u64::from(planes.iysym.cast_unsigned()),
+        planes.ysym.to_bits(),
+        u64::from(planes.izsym.cast_unsigned()),
+        planes.zsym.to_bits(),
+        core.chord_fraction.to_bits(),
+        core.width_fraction.to_bits(),
+        source_core(header).to_bits(),
+    ]
+}
 
-    let aic = normalwash_aic(mesh, beta, &planes, &core);
-    let body_v = (!mesh.bodies.is_empty())
-        .then(|| body_velocities(mesh, beta, &planes, source_core(header), rv));
-    let at_control = body_v.as_ref().map(|b| b.at_control.as_slice());
-    let g0 = unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
-    let gd = control_unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
-    let gg = design_unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
-    let circ = gamsum(&g0, &gd, &gg, &point.delcon, deldes, &flow);
-    let mats = velocity_matrices(mesh, beta, &planes, &core);
-    let vel = velsum(&mats, &circ, body_v.as_ref(), &flow);
+/// The counts [`Prepared`] checks a kept setup against.
+fn mesh_shape(mesh: &Mesh) -> [usize; 6] {
+    [
+        mesh.vortices.len(),
+        mesh.strips.len(),
+        mesh.surfaces.len(),
+        mesh.bodies.len(),
+        mesh.n_controls,
+        mesh.n_designs,
+    ]
+}
 
-    let forces = vortex_forces(mesh, &circ, &vel, &flow, r);
-    let hinges = hinge_moments(mesh, &forces, refs);
-    let mut strips = strip_forces(mesh, &forces, r);
-    let mut strip_d = strips_derivs(mesh, &forces, r, alpha);
-    let cdv = strips_viscous(mesh, &mut strips, &mut strip_d, &flow, r, alpha, true)
-        .map_err(SolveError::Polar)?;
-    let stab: Vec<StabilityForce> = strips
-        .iter()
-        .map(|s| stability_force(s.cf, alpha))
-        .collect();
+/// What the solver chain builds before it knows the state: the influence
+/// matrices at one Mach number, their unit solutions about one reference
+/// point, the velocity matrices, the bodies' setup and the Trefftz-plane
+/// trace. `EXEC` keeps these across its Newton iterations (they change
+/// only with the Mach number, the reference point or the bodies' setup
+/// point), so a trim builds them once ([`exec`]); each
+/// [`Prepared::solve`] is then the state-dependent part alone, with
+/// results bit for bit equal to [`solve_with_body_setup`].
+#[derive(Debug, Clone)]
+pub struct Prepared {
+    mach: f64,
+    xyz_ref: [f64; 3],
+    body_ref: [f64; 3],
+    /// The mesh's vortex, strip, surface, body, control and design
+    /// counts: a cheap guard against a setup kept for another mesh.
+    shape: [usize; 6],
+    /// The image planes and core sizes it was built with
+    /// ([`setup_options`]).
+    options: [u64; 7],
+    beta: f64,
+    planes: crate::influence::ImagePlanes,
+    core: crate::influence::CoreSize,
+    body_v: Option<crate::body_setup::BodyVelocities>,
+    g0: [Vec<f64>; crate::unit::UNITS],
+    gd: Vec<[Vec<f64>; crate::unit::UNITS]>,
+    gg: Vec<[Vec<f64>; crate::unit::UNITS]>,
+    mats: crate::velsum::VelocityMatrices,
+    lines: Vec<crate::body::BodyLine>,
+    trace: Vec<crate::tpforc::TraceStrip>,
+}
 
-    let lines = body_lines(mesh, beta, rv, planes.iysym);
-    let bodies: Vec<BodyForce> = lines
-        .iter()
-        .zip(body_strengths(&lines, &flow))
-        .map(|(line, strength)| {
-            let src: Vec<f64> = strength.iter().map(|x| x.source).collect();
-            body_force(line, &src, beta, &flow, alpha, r, refs)
+impl Prepared {
+    /// The state-independent part of the chain at Mach number `mach`,
+    /// reference point `xyz_ref` and the bodies' setup point `body_ref`.
+    ///
+    /// # Errors
+    /// [`SolveError::Mach`] at Mach 1 or above, [`SolveError::Singular`]
+    /// for a singular influence matrix.
+    // Ported from AVL 3.52 aoper.f: EXEC (SETUP, GUCALC, GDCALC; what LAIC, LSRD and LVEL keep)
+    pub fn new(
+        file: &AvlFile,
+        mesh: &Mesh,
+        mach: f64,
+        xyz_ref: [f64; 3],
+        body_ref: [f64; 3],
+    ) -> Result<Self, SolveError> {
+        let header = &file.header;
+        let r = xyz_ref;
+        let rv = Vec3::new(body_ref[0], body_ref[1], body_ref[2]);
+        let beta = prandtl_glauert(mach).map_err(SolveError::Mach)?;
+        let planes = image_planes(header);
+        let core = core_size(header);
+        let aic = normalwash_aic(mesh, beta, &planes, &core);
+        let body_v = (!mesh.bodies.is_empty())
+            .then(|| body_velocities(mesh, beta, &planes, source_core(header), rv));
+        let at_control = body_v.as_ref().map(|b| b.at_control.as_slice());
+        let g0 = unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
+        let gd = control_unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
+        let gg = design_unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
+        let mats = velocity_matrices(mesh, beta, &planes, &core);
+        let lines = body_lines(mesh, beta, rv, planes.iysym);
+        let trace = trefftz_trace(mesh, mach);
+        Ok(Self {
+            mach,
+            xyz_ref,
+            body_ref,
+            shape: mesh_shape(mesh),
+            options: setup_options(header),
+            beta,
+            planes,
+            core,
+            body_v,
+            g0,
+            gd,
+            gg,
+            mats,
+            lines,
+            trace,
         })
-        .collect();
+    }
 
-    let totals = aero_totals(
-        mesh,
-        &surfaces_loads(mesh, &strips, &stab, refs),
-        &surfaces_derivs(mesh, &strip_d, refs),
-        &surface_viscous_drag(mesh, &cdv, refs),
-        &bodies,
-        planes.iysym,
-        point.cdref,
-        flow.vinf,
-    );
+    /// Whether this setup serves `point` (its Mach number and reference
+    /// point, compared bit for bit).
+    #[must_use]
+    pub fn serves(&self, point: &OperatingPoint) -> bool {
+        self.mach.to_bits() == point.mach.to_bits()
+            && self.xyz_ref.map(f64::to_bits) == point.xyz_ref.map(f64::to_bits)
+    }
 
-    let trace = trefftz_trace(mesh, point.mach);
-    let strip_circ = strip_circulations(mesh, &circ);
-    let trace_v = trace_velocities(mesh, &trace, &strip_circ, planes, core);
-    let far_field = far_field(mesh, &trace, &strip_circ, &trace_v, planes.iysym, refs);
+    /// Whether this setup is the one `Prepared::new(_, mesh, mach,
+    /// xyz_ref, body_ref)` would build for a mesh of `mesh`'s size: the
+    /// Mach number and the two points compared bit for bit.
+    fn is_for(
+        &self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        mach: f64,
+        xyz_ref: [f64; 3],
+        body_ref: [f64; 3],
+    ) -> bool {
+        let bits = |v: [f64; 3]| v.map(f64::to_bits);
+        self.mach.to_bits() == mach.to_bits()
+            && bits(self.xyz_ref) == bits(xyz_ref)
+            && bits(self.body_ref) == bits(body_ref)
+            && self.shape == mesh_shape(mesh)
+            && self.options == setup_options(&file.header)
+    }
 
-    Ok(Solution {
-        flow,
-        totals,
-        bodies,
-        far_field,
-        hinges,
-        strips,
-    })
+    /// The solver chain at `point` from this setup.
+    ///
+    /// # Errors
+    /// [`SolveError::Deflections`] when the deflections do not fit the
+    /// mesh, [`SolveError::Polar`] for a drag polar out of order.
+    ///
+    /// # Panics
+    /// If `point` has another Mach number or reference point than the
+    /// setup ([`Prepared::serves`]).
+    // Ported from AVL 3.52 aoper.f: EXEC (GAMSUM, VELSUM, AERO, TPFORC)
+    pub fn solve(
+        &self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<Solution, SolveError> {
+        assert!(
+            self.serves(point),
+            "the setup is for another Mach number or reference point"
+        );
+        if point.delcon.len() != mesh.n_controls || deldes.len() != mesh.n_designs {
+            return Err(SolveError::Deflections {
+                controls: (point.delcon.len(), mesh.n_controls),
+                designs: (deldes.len(), mesh.n_designs),
+            });
+        }
+        let header = &file.header;
+        let refs = references(header);
+        let r = point.xyz_ref;
+        let alpha = point.alpha;
+        let flow = Flow {
+            vinf: vinfab(alpha, point.beta).v,
+            wrot: point.wrot,
+        };
+        let (beta, planes, core) = (self.beta, self.planes, self.core);
+        let circ = gamsum(&self.g0, &self.gd, &self.gg, &point.delcon, deldes, &flow);
+        let vel = velsum(&self.mats, &circ, self.body_v.as_ref(), &flow);
+
+        let forces = vortex_forces(mesh, &circ, &vel, &flow, r);
+        let hinges = hinge_moments(mesh, &forces, refs);
+        let dcp: Vec<f64> = forces.iter().map(|f| f.dcp).collect();
+        let mut strips = strip_forces(mesh, &forces, r);
+        let mut strip_d = strips_derivs(mesh, &forces, r, alpha);
+        let cdv = strips_viscous(mesh, &mut strips, &mut strip_d, &flow, r, alpha, true)
+            .map_err(SolveError::Polar)?;
+        let stab: Vec<StabilityForce> = strips
+            .iter()
+            .map(|s| stability_force(s.cf, alpha))
+            .collect();
+
+        let bodies: Vec<BodyForce> = self
+            .lines
+            .iter()
+            .zip(body_strengths(&self.lines, &flow))
+            .map(|(line, strength)| {
+                let src: Vec<f64> = strength.iter().map(|x| x.source).collect();
+                body_force(line, &src, beta, &flow, alpha, r, refs)
+            })
+            .collect();
+
+        let surfaces = surfaces_loads(mesh, &strips, &stab, refs);
+        let surface_cdv = surface_viscous_drag(mesh, &cdv, refs);
+        let strip_cdv = cdv;
+        let totals = aero_totals(
+            mesh,
+            &surfaces,
+            &surfaces_derivs(mesh, &strip_d, refs),
+            &surface_cdv,
+            &bodies,
+            planes.iysym,
+            point.cdref,
+            flow.vinf,
+        );
+
+        let strip_circ = strip_circulations(mesh, &circ);
+        let trace_v = trace_velocities(mesh, &self.trace, &strip_circ, planes, core);
+        let far_field = far_field(mesh, &self.trace, &strip_circ, &trace_v, planes.iysym, refs);
+
+        Ok(Solution {
+            flow,
+            totals,
+            bodies,
+            far_field,
+            hinges,
+            strips,
+            surfaces,
+            surface_cdv,
+            strip_cdv,
+            dwwake: trace_v.iter().map(|v| v.dwwake).collect(),
+            dcp,
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    #[test]
+    fn the_largest_residual_keeps_a_nan() {
+        assert_eq!(largest_magnitude(&[]), 0.0);
+        assert_eq!(largest_magnitude(&[-3.0, 2.0, -0.0]), 3.0);
+        assert!(largest_magnitude(&[f64::NAN, 1.0]).is_nan());
+        assert!(largest_magnitude(&[1.0, f64::NAN]).is_nan());
+        assert!(largest_magnitude(&[5.0, f64::NAN, 9.0]).is_nan());
+        assert_eq!(largest_magnitude(&[f64::NEG_INFINITY, 1.0]), f64::INFINITY);
+    }
 
     fn axes(standard_axes: bool, stability_axis_rates: bool) -> AxisOptions {
         AxisOptions {
@@ -487,6 +1644,58 @@ mod tests {
             (w1 * ca + w3 * sa) * dir - px,
             (w3 * ca - w1 * sa) * dir - rz,
         )
+    }
+
+    #[test]
+    fn a_session_keeps_the_setup_until_the_mach_number_changes_or_a_reset() {
+        let (a, b, c) = ([3.5, 0.0, 0.5], [3.0, 0.1, 0.5], [2.5, 0.0, 0.25]);
+        let mut s = Session::new();
+        assert_eq!(s.body_reference(), None);
+        assert_eq!(s.enter(0.0, a), a);
+        assert_eq!(s.enter(0.0, b), a);
+        assert_eq!(s.body_reference(), Some(a));
+        // The M menu's X, Y, Z: the next case builds the setup at its point,
+        s.reset_body_setup();
+        assert_eq!(s.body_reference(), None);
+        assert_eq!(s.enter(0.0, b), b);
+        // and it stays there for the cases after it.
+        assert_eq!(s.enter(0.0, c), b);
+        // A new Mach number rebuilds, and so does every case at a NaN one
+        // (MACH.NE.AMACH is true for a NaN).
+        assert_eq!(s.enter(0.5, c), c);
+        assert_eq!(s.enter(f64::NAN, a), a);
+        assert_eq!(s.enter(f64::NAN, b), b);
+        assert_eq!(s.enter(0.5, c), c);
+        // -0 equals 0, the smallest change does not.
+        let mut s = Session::new();
+        assert_eq!(s.enter(0.0, a), a);
+        assert_eq!(s.enter(-0.0, b), a);
+        assert_eq!(s.enter(0.0f64.next_up(), c), c);
+        // A clone carries the setup on independently.
+        let mut t = s.clone();
+        t.reset_body_setup();
+        assert_eq!(s.body_reference(), Some(c));
+        assert_eq!(t, Session::new());
+    }
+
+    proptest! {
+        /// A session entered case by case holds what body_setup_reference
+        /// gives for the cases so far, at every step.
+        #[test]
+        fn a_session_follows_body_setup_reference(
+            cases in prop::collection::vec((0u8..3, -50i32..50), 0..12)
+        ) {
+            let cases: Vec<(f64, [f64; 3])> = cases
+                .iter()
+                .map(|&(m, x)| (f64::from(m) * 0.25, [f64::from(x) * 0.1, 0.0, 0.5]))
+                .collect();
+            let mut s = Session::new();
+            for (n, &(mach, at)) in cases.iter().enumerate() {
+                let r = s.enter(mach, at);
+                prop_assert_eq!(Some(r), body_setup_reference(cases[..=n].iter().copied()));
+                prop_assert_eq!(s.body_reference(), Some(r));
+            }
+        }
     }
 
     #[test]

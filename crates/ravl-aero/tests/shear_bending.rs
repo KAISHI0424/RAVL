@@ -8,57 +8,20 @@
 //! `mrf/fs-1.txt`) through RAVL's integration, which isolates the
 //! integration rule from the solver.
 
-use ravl_aero::{
-    AxisOptions, OperatingPoint, References, ShearStation, SurfaceShear, references, shear_bending,
-    solve,
-};
-use ravl_geom::Vec3;
+mod common;
+
+use common::{load_case, printed_point};
+
+use ravl_aero::{References, ShearStation, SurfaceShear, references, shear_bending, solve};
 use ravl_geom::input::load_avl_bytes;
 use ravl_geom::mesh::Mesh;
-use ravl_io::case::{Case, RunFile, load};
-use ravl_io::run::tables::Parameter;
-use ravl_testdata::{
-    CommandFormat, MrfFile, SOLVER_CASES, command_output, reference_case, runs_dir,
-};
+use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case, runs_dir};
 
-const DTR: f64 = std::f64::consts::PI / 180.0;
 /// The limit with RAVL's own spanloading, as a part of a surface's
 /// largest shear or moment (of the listing's for a surface without load).
 const TOL: f64 = 1e-12;
 /// The limit with AVL's spanloading, which the listing gives to 16 digits.
 const TOL_AVL_LOAD: f64 = 1e-14;
-
-fn load_case(name: &str) -> (Case, Mesh) {
-    let dir = runs_dir();
-    let path = dir.join(format!("{name}.avl"));
-    let case = load(&path).unwrap_or_else(|e| panic!("{name}: {e:?}"));
-    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
-    let mesh = Mesh::from_avl(&case.avl, &dir, latin1).unwrap_or_else(|e| panic!("{name}: {e}"));
-    (case, mesh)
-}
-
-/// The state of run case 1 as AVL printed it.
-fn printed_point(case: &Case, st: &MrfFile, what: &str) -> OperatingPoint {
-    let s = |k: &str| st.scalar(k).unwrap_or_else(|| panic!("{what}: no {k}"));
-    let refs = references(&case.avl.header);
-    let dir = AxisOptions::default().dir();
-    OperatingPoint {
-        alpha: s("Alpha") * DTR,
-        beta: s("Beta") * DTR,
-        wrot: Vec3::new(
-            dir * s("pb/2V") * 2.0 / refs.bref,
-            s("qc/2V") * 2.0 / refs.cref,
-            dir * s("rb/2V") * 2.0 / refs.bref,
-        ),
-        delcon: st.controls.iter().map(|c| c.1).collect(),
-        mach: s("Mach"),
-        xyz_ref: [s("Xref"), s("Yref"), s("Zref")],
-        cdref: match &case.run {
-            RunFile::Read { tables, .. } => tables.parval[0][Parameter::Cd0 as usize],
-            _ => case.avl.header.cdp_used(),
-        },
-    }
-}
 
 /// The numbers before the `|` of an MRF line.
 fn numbers(line: &str) -> Vec<f64> {
@@ -231,7 +194,7 @@ fn check_sample(name: &str) -> (usize, usize, f64, f64) {
     assert_eq!(avl.len(), mesh.surfaces.len(), "{name}");
 
     let st = &reference_case(name).unwrap().stability[0];
-    let p = printed_point(&case, st, name);
+    let p = printed_point(&case, st, 0, name);
     let sol = solve(&case.avl, &mesh, &p, &vec![0.0; mesh.n_designs]).unwrap();
     let cnc: Vec<f64> = sol.strips.iter().map(|s| s.cnc).collect();
     let ours = shear_bending(&mesh, &cnc, refs);

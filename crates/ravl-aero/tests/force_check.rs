@@ -6,15 +6,19 @@
 //! output by central differences of the run case's own values. Nothing is
 //! taken from AVL's output to set up the solve.
 
+mod common;
+
+use common::{DTR, load_case, untrimmed_cases};
+
 use ravl_aero::{
     AxisOptions, DirectError, OperatingPoint, Solution, SolveError, operating_point, references,
     solve,
 };
 use ravl_geom::mesh::Mesh;
-use ravl_io::case::{Case, RunFile, load};
+use ravl_io::case::{Case, RunFile};
 use ravl_io::run::read::{RunGetReport, RunTables};
 use ravl_io::run::tables::{Constraint, ICTOT, Parameter, Variable};
-use ravl_testdata::{MrfFile, reference_case, runs_dir, workspace_root};
+use ravl_testdata::{MrfFile, reference_case, workspace_root};
 
 /// The run cases checked here (sample, case from 1): vanilla2 has no
 /// `.run` file (AVL's default case); circle and square are the two
@@ -24,17 +28,6 @@ const CASES: [(&str, usize); 3] = [("vanilla2", 1), ("circle", 1), ("square", 1)
 
 /// Totals are compared to this fraction of the case's largest total.
 const TOL: f64 = 1e-12;
-
-const DTR: f64 = std::f64::consts::PI / 180.0;
-
-fn load_case(name: &str) -> (Case, Mesh) {
-    let dir = runs_dir();
-    let path = dir.join(format!("{name}.avl"));
-    let case = load(&path).unwrap_or_else(|e| panic!("{name}: {e:?}"));
-    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
-    let mesh = Mesh::from_avl(&case.avl, &dir, latin1).unwrap_or_else(|e| panic!("{name}: {e}"));
-    (case, mesh)
-}
 
 fn point_of(case: &Case, mesh: &Mesh, ir: usize) -> Result<OperatingPoint, DirectError> {
     operating_point(
@@ -609,20 +602,6 @@ fn without_a_run_file_the_default_case_is_the_avl_files() {
     other.cdp = Some(0.02);
     let q = operating_point(&case.run, &other, 4, 0, AxisOptions::default()).unwrap();
     assert_eq!((q.mach, q.xyz_ref, q.cdref), (0.3, [1.0, 2.0, 3.0], 0.02));
-}
-
-/// The untrimmed reference cases of T089's list: (sample, case from 1).
-fn untrimmed_cases() -> Vec<(String, usize)> {
-    let list =
-        std::fs::read_to_string(workspace_root().join("tests/data/untrimmed-cases.txt")).unwrap();
-    list.lines()
-        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
-        .map(|l| {
-            let (head, _) = l.split_once(':').unwrap();
-            let (name, ir) = head.split_once(' ').unwrap();
-            (name.to_string(), ir.parse().unwrap())
-        })
-        .collect()
 }
 
 /// What one untrimmed case gave: the number of values compared, the

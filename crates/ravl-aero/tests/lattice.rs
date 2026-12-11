@@ -22,7 +22,7 @@ fn mesh_of(case: &str) -> Mesh {
 
 fn same(case: &str, what: &str, got: Vec3, want: [f64; 3], tol: f64) {
     for (k, (g, w)) in [got.x, got.y, got.z].into_iter().zip(want).enumerate() {
-        let ok = if cfg!(target_os = "linux") {
+        let ok = if ravl_testdata::GLIBC_MATH {
             g.to_bits() == w.to_bits() || (g.is_nan() && w.is_nan())
         } else {
             (g - w).abs() <= tol
@@ -62,7 +62,7 @@ fn every_samples_lattice_is_avls() {
             let comp = usize::try_from(h.component).ok();
             assert_eq!(comp, Some(w.component), "{case}: {}", at("LVCOMP"));
             assert_eq!((c.component, b.component), (h.component, h.component));
-            let ok = if cfg!(target_os = "linux") {
+            let ok = if ravl_testdata::GLIBC_MATH {
                 h.chord.to_bits() == w.chordv.to_bits()
             } else {
                 (h.chord - w.chordv).abs() <= tol

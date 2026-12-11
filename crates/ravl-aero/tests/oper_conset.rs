@@ -31,6 +31,7 @@ fn supra_constraint_commands() {
             irune: &mut irune,
             units: &units,
             latin1: report.latin1,
+            files: None,
         };
         oper_session(&mut cx, lines.by_ref())
     };
@@ -79,6 +80,7 @@ fn keys_and_refusals() {
         irune: &mut irune,
         units: &units,
         latin1: false,
+        files: None,
     };
     // A key must match the whole command: "al" is not "A lpha"'s "A".
     assert_eq!(

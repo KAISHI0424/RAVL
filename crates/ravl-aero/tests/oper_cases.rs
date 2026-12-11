@@ -30,6 +30,7 @@ fn supra_case_commands() {
             irune: &mut irune,
             units: &units,
             latin1: report.latin1,
+            files: None,
         };
         oper_session(&mut cx, lines.by_ref())
     };
@@ -79,6 +80,7 @@ fn other_commands_stop_the_replay() {
         irune: &mut irune,
         units: &units,
         latin1: false,
+        files: None,
     };
     for (input, want) in [
         (&["x"][..], Err(OperStop::Unsupported("X   ".into()))),

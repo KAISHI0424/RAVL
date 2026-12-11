@@ -5,7 +5,10 @@
 use ravl_geom::input::{NoConstraint, constraint_table, control_rows};
 use ravl_io::avl::AvlFile;
 use ravl_io::fortran_fmt::fortran_g;
-use ravl_io::run::read::RunTables;
+use std::path::PathBuf;
+
+use ravl_io::run::names::RunNames;
+use ravl_io::run::read::{RunGetError, RunTables, read_error_message, read_run_bytes};
 use ravl_io::run::tables::{Constraint, UnitNames, Variable, control_constraint_key};
 use ravl_io::run::write::write_run;
 use ravl_io::userio::{Item, askc_split, getflt_fields, read_items};
@@ -95,6 +98,19 @@ pub struct OperContext<'a> {
     /// Whether the titles stand for Latin-1 bytes (see
     /// `ravl_io::run::write::write_run`).
     pub latin1: bool,
+    /// Where `S` and `F` save and fetch run-case files; `None` leaves them
+    /// unsupported.
+    pub files: Option<&'a mut RunFiles>,
+}
+
+/// Where OPER's `S` and `F` commands find run-case files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunFiles {
+    /// The folder file names are taken from (AVL's working folder).
+    pub dir: PathBuf,
+    /// `FRNDEF`: the default run-case file name (AVL starts with the
+    /// `.run` file next to the `.avl` file).
+    pub default_name: String,
 }
 
 /// Why [`oper_session`] stopped before the blank line that leaves OPER.
@@ -108,6 +124,11 @@ pub enum OperStop {
     Unsupported(String),
     /// A variable of the current case names no constraint.
     NoConstraint(NoConstraint),
+    /// `F` read a file with a blank value or run-case index, where AVL
+    /// stops with "Fortran runtime error: End of file" (1-based line).
+    RunCrash { line: usize },
+    /// `S` could not write its file (AVL stops on the failed `OPEN`).
+    WriteFailed(String),
 }
 
 /// AVL's run-case limit `NRMAX`.
@@ -147,9 +168,19 @@ fn run<'i>(
         out.extend_from_slice(text.as_bytes());
         out.push(b'\n');
     };
+    // Label 800 prints the menu; label 810 (after a refused save or a
+    // failed fetch) only the prompt.
+    // The prompt shows CRUN, which label 800 sets (CFRAC): after a failed
+    // fetch it keeps the old NRUN.
+    let mut menu = true;
+    let mut crun = (*cx.irun, cx.tables.nrun);
     loop {
-        out.extend(oper_menu(cx.file, cx.tables, *cx.irun).map_err(OperStop::NoConstraint)?);
-        out.extend_from_slice(oper_prompt(*cx.irun, cx.tables.nrun).as_bytes());
+        if menu {
+            out.extend(oper_menu(cx.file, cx.tables, *cx.irun).map_err(OperStop::NoConstraint)?);
+            crun = (*cx.irun, cx.tables.nrun);
+        }
+        menu = true;
+        out.extend_from_slice(oper_prompt(crun.0, crun.1).as_bytes());
         let line = lines.next().ok_or(OperStop::InputEnded)?;
         let (com, arg) = askc_split(line);
         let t = &mut *cx.tables;
@@ -233,11 +264,123 @@ fn run<'i>(
                 let controls = cx.file.control_name_bytes();
                 out.extend(write_run(t, &controls, cx.units, cx.latin1));
             }
+            "S   " | "F   " if cx.files.is_some() => {
+                menu = save_or_fetch(cx, com.starts_with('S'), lines, out)?;
+            }
             _ => {
                 if !conset(cx, &com, &arg, lines, out)? {
                     return Err(OperStop::Unsupported(com));
                 }
             }
+        }
+    }
+}
+
+/// `STRIP`ped text of a `CHARACTER` variable.
+fn stripped(s: &str) -> &str {
+    s.trim_matches(' ')
+}
+
+/// A title or message as AVL's bytes (Latin-1 when the session reads its
+/// files as Latin-1).
+fn text_bytes(s: &str, latin1: bool) -> Vec<u8> {
+    latin1
+        .then(|| ravl_io::text::latin1_bytes(s))
+        .flatten()
+        .unwrap_or_else(|| s.as_bytes().to_vec())
+}
+
+/// OPER's `S` (save the run cases, asking before overwriting: `LOWRIT`)
+/// and `F` (fetch them: `RUNGET`, then the list of titles). The file name
+/// is asked with `FRNDEF` as the default; a blank answer keeps it, any
+/// other answer becomes the new default. Returns whether the menu follows
+/// (`false`: label 810, the prompt only, after "Run cases not saved" or a
+/// failed fetch).
+// Ported from AVL 3.52 aoper.f: OPER (commands S and F)
+// Ported from AVL 3.52 avl.f: LOWRIT
+fn save_or_fetch<'i>(
+    cx: &mut OperContext<'_>,
+    save: bool,
+    lines: &mut impl Iterator<Item = &'i str>,
+    out: &mut Vec<u8>,
+) -> Result<bool, OperStop> {
+    let files = cx.files.as_deref_mut().expect("checked by the caller");
+    // FRNDEF is STRIPped, then printed (formats 2040 and 2050).
+    files.default_name = stripped(&files.default_name).to_string();
+    out.extend_from_slice(b" Enter run case filename: ");
+    out.extend(text_bytes(&files.default_name, cx.latin1));
+    out.push(b'\n');
+    // FNNEW is CHARACTER*256.
+    let answer: String = lines
+        .next()
+        .ok_or(OperStop::InputEnded)?
+        .chars()
+        .take(256)
+        .collect();
+    if !stripped(&answer).is_empty() {
+        files.default_name = answer;
+    }
+    // OPEN takes the name without its trailing blanks.
+    let name = files.default_name.trim_end_matches(' ').to_string();
+    let path = files.dir.join(&name);
+    let controls = cx.file.control_name_bytes();
+    if save {
+        if path.exists() {
+            // LOWRIT: FNAME(1:K) with K = INDEX(FNAME,' '), the first blank
+            // of the 256-character name (none: K = 0).
+            let padded = format!("{:<256}", files.default_name);
+            let k = padded.find(' ').map_or(0, |k| k + 1);
+            out.extend_from_slice(b" File  ");
+            out.extend(text_bytes(&padded[..k], cx.latin1));
+            out.extend_from_slice(b" exists.  Overwrite?  Y\n");
+            // ANS is CHARACTER*1: INDEX('Nn',ANS) = 0 overwrites.
+            let ans = lines.next().ok_or(OperStop::InputEnded)?;
+            if matches!(ans.chars().next(), Some('N' | 'n')) {
+                out.extend_from_slice(b" Run cases not saved\n");
+                return Ok(false);
+            }
+        }
+        let bytes = write_run(cx.tables, &controls, cx.units, cx.latin1);
+        std::fs::write(&path, bytes)
+            .map_err(|e| OperStop::WriteFailed(format!("{}: {e}", path.display())))?;
+        return Ok(true);
+    }
+    let shown = stripped(&name).to_string();
+    let Ok(bytes) = std::fs::read(&path) else {
+        out.extend_from_slice(b"\n Run case file  ");
+        out.extend(text_bytes(&shown, cx.latin1));
+        out.extend_from_slice(b"  open error\n");
+        return Ok(false);
+    };
+    let report = read_run_bytes(&bytes, &RunNames::new(&controls), cx.tables);
+    for m in &report.messages {
+        out.extend(text_bytes(m, report.latin1));
+        out.push(b'\n');
+    }
+    match report.error {
+        Some(RunGetError::AvlCrash { line }) => Err(OperStop::RunCrash { line }),
+        Some(RunGetError::ReadError { line, text }) => {
+            out.extend(text_bytes(
+                &read_error_message(&shown, line, &text),
+                report.latin1,
+            ));
+            out.push(b'\n');
+            Ok(false)
+        }
+        None => {
+            // Format 2055: the list of titles (CHARACTER*40), and the
+            // record end of the next repeat of its group.
+            out.extend_from_slice(b" Run cases read in ...\n");
+            for ir in 1..=cx.tables.nrun {
+                let title = cx.tables.titles[ir - 1].as_deref().unwrap_or("");
+                let title: String = title.chars().take(40).collect();
+                out.extend_from_slice(format!(" {ir:>4}: ").as_bytes());
+                out.extend(text_bytes(&format!("{title:<40}"), report.latin1));
+                out.push(b'\n');
+            }
+            out.push(b'\n');
+            *cx.irun = (*cx.irun).min(cx.tables.nrun);
+            Ok(true)
         }
     }
 }

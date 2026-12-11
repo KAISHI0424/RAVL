@@ -52,6 +52,7 @@ fn check(name: &str, commands: &[Vec<&str>]) -> Result<(), TestCaseError> {
             irune: &mut irune,
             units: &units,
             latin1: report.latin1,
+            files: None,
         };
         oper_session(&mut cx, input.iter().copied())
     };
@@ -98,6 +99,7 @@ fn adding_stops_at_nrmax() {
             irune: &mut irune,
             units: &units,
             latin1: false,
+            files: None,
         };
         oper_session(&mut cx, input)
     };

@@ -42,6 +42,10 @@
 //!   `CN_LSTRP`, `CLT_LSTRP`, `CLA_LSTRP`, `CMLE_LSTRP`) to 1e-12 of the
 //!   sample's largest value of each.
 //!
+//! - T829: each strip's viscous drag `CDV_LSTRP` (`S2CDV`) and each
+//!   surface's `CDVSURF` (`S2CDVS`): exactly zero without a polar, to
+//!   1e-12 of the sample's largest value with one.
+//!
 //! The first state is checked by `aero_totals_port`, `sfforc_*_port` and
 //! the FT checks; this one moves alpha and beta to the other sign and
 //! turns every rate, so sign slips and swapped axes show.
@@ -538,3 +542,32 @@ const SPAN_NAMES: [&str; 9] = [
     "CLA_LSTRP",
     "CMLE_LSTRP",
 ];
+
+#[test]
+fn viscous_drag_at_the_second_state_is_avls() {
+    let mut with_polars = Vec::new();
+    let mut n = 0;
+    for (case, d, sol) in solved() {
+        let s = d.second.as_ref().unwrap();
+        for (what, ours, avl) in [
+            ("S2CDV", &sol.strip_cdv, &s.strip_cdv),
+            ("S2CDVS", &sol.surface_cdv, &s.surface_cdv),
+        ] {
+            assert_eq!(ours.len(), avl.len(), "{case}: {what}");
+            let peak = avl.iter().fold(0.0f64, |a, x| a.max(x.abs()));
+            for (j, (x, y)) in ours.iter().zip(avl).enumerate() {
+                assert!(
+                    (x - y).abs() <= TOL * peak,
+                    "{case}: {what} {}: {x:e} vs {y:e} (peak {peak:e})",
+                    j + 1
+                );
+                n += 1;
+            }
+        }
+        if s.strip_cdv.iter().any(|&x| x != 0.0) {
+            with_polars.push(*case);
+        }
+    }
+    assert_eq!(with_polars, ["testcdcl-section", "testcdcl_surface"]);
+    assert_eq!(n, 2906 + 168);
+}

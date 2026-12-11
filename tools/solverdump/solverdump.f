@@ -142,6 +142,9 @@
 !   S2FBODY <ib> ... as FBODY ...   (every body; T826)
 !   S2SURF <is> ... as FSURF ...   (every surface; T827)
 !   S2SPAN <j> ... as FSPAN ...   (every strip; T828)
+!   S2CDV <j> <CDV_LSTRP(j)>   (every strip's viscous drag, 0 without
+!          a polar; T829)
+!   S2CDVS <is> <CDVSURF(is)>   (every surface's viscous drag)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
       PROGRAM SOLVERDUMP
@@ -756,5 +759,11 @@ C---- the first state's. DELCON and DELDES stay as above.
        WRITE(*,'(A,1X,I0,9ES25.16E3)') 'S2SPAN', J, CNC(J),
      &   CL_LSTRP(J), CD_LSTRP(J), CMC4_LSTRP(J), CA_LSTRP(J),
      &   CN_LSTRP(J), CLT_LSTRP(J), CLA_LSTRP(J), CMLE_LSTRP(J)
+      ENDDO
+      DO J = 1, NSTRIP
+       WRITE(*,'(A,1X,I0,ES25.16E3)') 'S2CDV', J, CDV_LSTRP(J)
+      ENDDO
+      DO J = 1, NSURF
+       WRITE(*,'(A,1X,I0,ES25.16E3)') 'S2CDVS', J, CDVSURF(J)
       ENDDO
       END

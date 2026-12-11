@@ -89,7 +89,9 @@ could not be read) and `CasePolarsError`, which names the side file.
   ISA altitude of its density (`isa_altitude`); a density outside -2 to
   20 km gives `DensityOutsideIsa`. `strip_conditions_for_case` gives
   both inputs of the lookup per strip as `StripConditions` (Reynolds and
-  Mach numbers; every strip at the run case's Mach for now), which
+  Mach numbers; every strip at the run case's Mach, as AVL leaves it),
+  or `strip_conditions_swept` with simple sweep theory (each strip at
+  the run case's Mach times `quarter_chord_sweep_cos`, an option), which
   serializes with the default `serde` feature; `solve_with_conditions`
   solves with each strip at its own Reynolds and Mach number, and
   `trim_with_conditions` and `solve_batch_with_conditions` do the same

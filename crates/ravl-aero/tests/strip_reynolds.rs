@@ -166,3 +166,46 @@ fn b737_strip_conditions() {
         "density 3 kg/m^3 is outside the ISA's 0.08803 to 1.47808 (20 km to -2 km)"
     );
 }
+
+/// T1096: sweep-corrected strip Mach numbers. An unswept wing keeps the
+/// run case's Mach on every strip bit for bit; a wing swept 30 degrees at
+/// its quarter chord (constant chord) has every strip, the YDUPLICATE
+/// image included, at M cos 30 to 1e-12; the plain conditions are
+/// unchanged.
+#[test]
+fn swept_strip_mach() {
+    use ravl_aero::polar::{
+        quarter_chord_sweep_cos, strip_conditions_for_case, strip_conditions_swept,
+    };
+    let (case, _) = load_case("b737");
+    let RunFile::Read { tables, .. } = &case.run else {
+        panic!("b737 has a .run file");
+    };
+    let mut pv = tables.parval[0];
+    pv[ip::RHO] = 1.0;
+    pv[ip::VEE] = 50.0;
+    pv[ravl_io::run::tables::Parameter::Mach as usize] = 0.6;
+    let tan30 = 30f64.to_radians().tan();
+    for (sweep, want_cos) in [(0.0, 1.0), (tan30 * 4.0, 30f64.to_radians().cos())] {
+        let avl = ravl_io::avl::parse_avl(&format!(
+            "Wing\n0.0\n0 0 0.0\n8.0 1.0 8.0\n0.25 0.0 0.0\n0.0\n\
+             SURFACE\nWing\n4 1.0 10 1.0\nYDUPLICATE\n0.0\n\
+             SECTION\n0 0 0 1 0\nSECTION\n{sweep} 4 0 1 0\n"
+        ))
+        .unwrap();
+        let mesh = ravl_geom::mesh::Mesh::from_avl(&avl, &runs_dir(), false).unwrap();
+        assert_eq!(mesh.strips.len(), 20);
+        let plain = strip_conditions_for_case(&mesh, &pv, 1.0).unwrap();
+        let swept = strip_conditions_swept(&mesh, &pv, 1.0).unwrap();
+        assert_eq!(swept.reynolds, plain.reynolds);
+        assert!(plain.mach.iter().all(|&m| m == 0.6));
+        for (j, (&m, s)) in swept.mach.iter().zip(&mesh.strips).enumerate() {
+            if sweep == 0.0 {
+                assert_eq!(m, 0.6, "strip {j}");
+                assert_eq!(quarter_chord_sweep_cos(s), 1.0);
+            } else {
+                assert!((m - 0.6 * want_cos).abs() <= 1e-12, "strip {j}: {m}");
+            }
+        }
+    }
+}

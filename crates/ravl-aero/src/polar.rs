@@ -1605,3 +1605,33 @@ impl PolarSession {
         )
     }
 }
+
+/// The cosine of a strip's quarter-chord sweep: the line from its left
+/// edge's quarter-chord point to its right edge's, against the y-z plane.
+#[must_use]
+pub fn quarter_chord_sweep_cos(strip: &ravl_geom::mesh::Strip) -> f64 {
+    let (l, r) = (strip.le_left, strip.le_right);
+    let dx = (r.x + 0.25 * strip.chord_right) - (l.x + 0.25 * strip.chord_left);
+    let dyz = (r.y - l.y).hypot(r.z - l.z);
+    let tan = dx / dyz;
+    1.0 / tan.mul_add(tan, 1.0).sqrt()
+}
+
+/// [`strip_conditions_for_case`] with simple sweep theory (RAVL's option,
+/// off unless called): each strip's Mach number is the run case's times
+/// its [`quarter_chord_sweep_cos`], the Mach number of the flow normal to
+/// its quarter-chord line.
+///
+/// # Errors
+/// [`DensityOutsideIsa`] when the run case's density is not an ISA one.
+pub fn strip_conditions_swept(
+    mesh: &ravl_geom::mesh::Mesh,
+    parval: &[f64; ravl_dyn::sysmat::ip::TOT],
+    unitl: f64,
+) -> Result<StripConditions, DensityOutsideIsa> {
+    let mut c = strip_conditions_for_case(mesh, parval, unitl)?;
+    for (m, s) in c.mach.iter_mut().zip(&mesh.strips) {
+        *m *= quarter_chord_sweep_cos(s);
+    }
+    Ok(c)
+}

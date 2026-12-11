@@ -740,6 +740,8 @@ pub enum CasePolarSolveError {
     Density(DensityOutsideIsa),
     /// The solve.
     Solve(PolarSolveError),
+    /// The trim ([`trim_case_with_polars`]).
+    Trim(crate::exec::TrimError),
 }
 
 impl std::fmt::Display for CasePolarSolveError {
@@ -753,6 +755,7 @@ impl std::fmt::Display for CasePolarSolveError {
             ),
             Self::Density(e) => write!(f, "{e}"),
             Self::Solve(e) => write!(f, "{e}"),
+            Self::Trim(e) => write!(f, "{e}"),
         }
     }
 }
@@ -804,4 +807,64 @@ pub fn solve_case_with_polars(
         &reynolds,
     )
     .map_err(CasePolarSolveError::Solve)
+}
+
+/// A run case trimmed with the case's section polars (RAVL's own,
+/// improvement plan P5-P7): [`case_polars`], the strips' Reynolds numbers
+/// from run case `irun` (as [`solve_case_with_polars`]), its constraints
+/// ([`crate::exec::case_constraints`]) and [`crate::exec::exec_with_polars`]
+/// from a fresh start (every variable zero, as an AVL session starts),
+/// `niter` Newton iterations at most. A case without a side file trims as
+/// [`crate::exec::exec_with_options`], bit for bit. `prepared` must be
+/// built at the run case's Mach number and reference point.
+///
+/// # Errors
+/// [`CasePolarSolveError`].
+///
+/// # Panics
+/// If `prepared` serves another Mach number or reference point.
+#[allow(clippy::too_many_arguments)]
+pub fn trim_case_with_polars(
+    prepared: &crate::exec::Prepared,
+    case: &ravl_io::case::Case,
+    mesh: &ravl_geom::mesh::Mesh,
+    irun: usize,
+    axes: crate::exec::AxisOptions,
+    opts: crate::exec::TrimOptions,
+    deldes: &[f64],
+    niter: usize,
+) -> Result<crate::exec::Trimmed, CasePolarSolveError> {
+    let polars = case_polars(case).map_err(CasePolarSolveError::Polars)?;
+    let run = crate::exec::case_constraints(&case.run, &case.avl.header, mesh.n_controls, irun)
+        .map_err(CasePolarSolveError::Direct)?;
+    let start = crate::exec::OperatingPoint {
+        alpha: 0.0,
+        beta: 0.0,
+        wrot: ravl_geom::Vec3::ZERO,
+        delcon: vec![0.0; mesh.n_controls],
+        mach: run.mach,
+        xyz_ref: run.xyz_ref,
+        cdref: run.cdref,
+    };
+    let (icon, conval) = (&run.icon, &run.conval);
+    let Some(polars) = polars else {
+        return crate::exec::exec_with_options(
+            prepared, &case.avl, mesh, icon, conval, &start, deldes, niter, axes, opts,
+        )
+        .map_err(CasePolarSolveError::Trim);
+    };
+    let ravl_io::case::RunFile::Read { tables, .. } = &case.run else {
+        return Err(CasePolarSolveError::NoRunFile);
+    };
+    let unitl = case.mass.as_ref().map_or(1.0, |m| m.length_unit.value);
+    let reynolds = strip_reynolds_for_case(mesh, &tables.parval[irun], unitl)
+        .map_err(CasePolarSolveError::Density)?;
+    let weights = strip_weights(&case.avl)
+        .map_err(|e| CasePolarSolveError::Solve(PolarSolveError::Spacing(e)))?;
+    let drag = polar_drag(&polars, &weights, &reynolds, run.mach);
+    let moment = polar_moment(&polars, &weights, &reynolds, run.mach);
+    crate::exec::exec_with_polars(
+        prepared, &case.avl, mesh, icon, conval, &start, deldes, niter, axes, opts, &drag, &moment,
+    )
+    .map_err(CasePolarSolveError::Trim)
 }

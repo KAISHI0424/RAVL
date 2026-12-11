@@ -433,6 +433,71 @@ pub fn lifting_line_yaw_damping(chord: impl Fn(f64) -> f64, ar: f64, n_terms: us
     (plus - minus) / 2.0 * alpha_per_cl * alpha_per_cl
 }
 
+/// Lift and rolling moment coefficients `(CL, Cl)` (`Cl` right wing
+/// down positive) of an untwisted wing of aspect ratio `ar` and chord
+/// shape `chord(|η|)` (`a0 = 2π`) at height `h_over_b` spans above the
+/// ground, whose sections sit at angle of attack `twist(η)` radians: a
+/// discrete lifting line of `n` horseshoes (edges at `y = −cos(π k/n)/2`,
+/// `b = 1`) whose trailing legs and their ground images (opposite
+/// circulation, `2h` below) set the downwash at each horseshoe's middle,
+/// `Γ_i = (a0 c_i/2)(α_i − w_i)`. Far from the ground it is Prandtl's
+/// lifting line ([`lifting_line_load`], [`lifting_line_rolling_moment`]).
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., chapter 8
+/// (the discrete lifting line) and section 10.4 (ground effect by
+/// images); Wieselsberger's image wing (McCormick, *Aerodynamics,
+/// Aeronautics and Flight Mechanics*, 2nd ed., chapter 9).
+pub fn ground_lifting_line(
+    chord: impl Fn(f64) -> f64,
+    ar: f64,
+    h_over_b: f64,
+    twist: impl Fn(f64) -> f64,
+    n: usize,
+) -> (f64, f64) {
+    // Chord scaled to mean 1/AR (b = 1, S = 1/AR), as in the Fourier
+    // solver.
+    let m = 4000u32;
+    let hm = PI / 2.0 / f64::from(m);
+    let mean: f64 = (0..m)
+        .map(|k| {
+            let t = (f64::from(k) + 0.5) * hm;
+            chord(t.sin()) * t.cos() * hm
+        })
+        .sum();
+    let edges: Vec<f64> = (0..=n)
+        .map(|k| -(PI * k as f64 / n as f64).cos() / 2.0)
+        .collect();
+    let mids: Vec<f64> = (0..n)
+        .map(|k| -(PI * (k as f64 + 0.5) / n as f64).cos() / 2.0)
+        .collect();
+    let d2 = 4.0 * h_over_b * h_over_b;
+    let leg = |yc: f64, yl: f64| {
+        let d = yc - yl;
+        1.0 / d - d / (d * d + d2)
+    };
+    let a0 = 2.0 * PI;
+    let mut a = vec![vec![0.0; n + 1]; n];
+    for (i, row) in a.iter_mut().enumerate() {
+        let yc = mids[i];
+        let half = a0 * chord(2.0 * yc.abs()) / mean / ar / 2.0;
+        for j in 0..n {
+            let w = (leg(yc, edges[j]) - leg(yc, edges[j + 1])) / (4.0 * PI);
+            row[j] = half * w;
+        }
+        row[i] += 1.0;
+        row[n] = half * twist(2.0 * yc);
+    }
+    let gamma = solve_dense(a);
+    let s = 1.0 / ar;
+    let (mut cl, mut roll) = (0.0, 0.0);
+    for (k, g) in gamma.iter().enumerate() {
+        let dy = edges[k + 1] - edges[k];
+        cl += 2.0 * g * dy / s;
+        roll -= 2.0 * g * mids[k] * dy / s;
+    }
+    (cl, roll)
+}
+
 /// Downwash angle per radian of angle of attack, `dε/dα`, at the point
 /// `(x, y, z)` (in units of the span `b`, origin at the root quarter
 /// chord, x aft, y right, z up) behind an untwisted wing of aspect ratio
@@ -1417,6 +1482,34 @@ mod tests {
             assert!((ha / want - 1.0).abs() < 1e-9, "{xh}: {ha} {want}");
             // The flap's own load is larger per radian than the plate's.
             assert!(hd > ha && ha > 0.0, "{xh}: {ha} {hd}");
+        }
+    }
+
+    #[test]
+    fn ground_lifting_line_tends_to_free_air() {
+        let ellipse = |eta: f64| (1.0 - eta * eta).max(0.0).sqrt();
+        for ar in [6.0, 12.0] {
+            for (name, c) in [
+                ("rect", &(|_: f64| 1.0) as &dyn Fn(f64) -> f64),
+                ("ell", &ellipse),
+            ] {
+                let (cl, _) = ground_lifting_line(c, ar, 1e4, |_| 1.0, 400);
+                let (_, clp) = ground_lifting_line(c, ar, 1e4, |eta| eta, 400);
+                let want_cl = lifting_line_lift_slope(c, ar, 60);
+                let want_clp = lifting_line_roll_damping(c, ar, 60);
+                assert!(
+                    (cl / want_cl - 1.0).abs() < 2e-3,
+                    "{name} {ar}: {cl} {want_cl}"
+                );
+                assert!(
+                    (clp / want_clp - 1.0).abs() < 2e-3,
+                    "{name} {ar}: {clp} {want_clp}"
+                );
+            }
+            // The ground raises the lift slope and the roll damping.
+            let (near, _) = ground_lifting_line(|_| 1.0, ar, 0.1, |_| 1.0, 400);
+            let (far, _) = ground_lifting_line(|_| 1.0, ar, 1e4, |_| 1.0, 400);
+            assert!(near > 1.05 * far, "{ar}: {near} {far}");
         }
     }
 }

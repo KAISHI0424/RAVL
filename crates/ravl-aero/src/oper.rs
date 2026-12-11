@@ -2,12 +2,13 @@
 //! table (`CONLST`) and the command list printed before each command
 //! (label 800), and the prompt.
 
-use ravl_geom::input::{NoConstraint, constraint_table};
+use ravl_geom::input::{NoConstraint, constraint_table, control_rows};
 use ravl_io::avl::AvlFile;
+use ravl_io::fortran_fmt::fortran_g;
 use ravl_io::run::read::RunTables;
-use ravl_io::run::tables::UnitNames;
+use ravl_io::run::tables::{Constraint, UnitNames, Variable, control_constraint_key};
 use ravl_io::run::write::write_run;
-use ravl_io::userio::{Item, askc_split, read_items};
+use ravl_io::userio::{Item, askc_split, getflt_fields, read_items};
 
 /// The command list of OPER's menu (format 1052), with its leading blank
 /// line.
@@ -102,7 +103,8 @@ pub enum OperStop {
     /// The input ended while OPER waited for a line.
     InputEnded,
     /// A command this replay does not handle (as `askc_split` gave it):
-    /// everything but `?`, a run-case number, `+`, `-`, `N` and `L`.
+    /// everything but `?`, a run-case number, `+`, `-`, `N`, `L` and the
+    /// variable keys.
     Unsupported(String),
     /// A variable of the current case names no constraint.
     NoConstraint(NoConstraint),
@@ -231,7 +233,194 @@ fn run<'i>(
                 let controls = cx.file.control_name_bytes();
                 out.extend(write_run(t, &controls, cx.units, cx.latin1));
             }
-            _ => return Err(OperStop::Unsupported(com)),
+            _ => {
+                if !conset(cx, &com, &arg, lines, out)? {
+                    return Err(OperStop::Unsupported(com));
+                }
+            }
+        }
+    }
+}
+
+/// The names `CONSET` works with: `VARKEY`, `VARNAM`, `CONKEY` and
+/// `CONNAM` of the fixed variables and constraints, then the controls.
+struct Names {
+    varkey: Vec<Vec<u8>>,
+    varnam: Vec<Vec<u8>>,
+    conkey: Vec<Vec<u8>>,
+    connam: Vec<Vec<u8>>,
+}
+
+fn names(file: &AvlFile) -> Names {
+    let rows = control_rows(file);
+    let pad = |b: &[u8], n: usize| {
+        let mut v = b[..b.len().min(n)].to_vec();
+        v.resize(n, b' ');
+        v
+    };
+    let fixed_keys = [
+        "A lpha",
+        "B eta",
+        "R oll  rate",
+        "P itch rate",
+        "Y aw   rate",
+    ];
+    Names {
+        varkey: fixed_keys
+            .iter()
+            .map(|k| pad(k.as_bytes(), 12))
+            .chain(rows.iter().map(|r| r.key.to_vec()))
+            .collect(),
+        varnam: Variable::ALL
+            .iter()
+            .map(|v| v.name().to_vec())
+            .chain(rows.iter().map(|r| r.constraint.to_vec()))
+            .collect(),
+        conkey: Constraint::ALL
+            .iter()
+            .map(|c| pad(&c.key(), 3))
+            .chain(
+                rows.iter()
+                    .map(|r| control_constraint_key(r.number).to_vec()),
+            )
+            .collect(),
+        connam: Constraint::ALL
+            .iter()
+            .map(|c| c.name().to_vec())
+            .chain(rows.iter().map(|r| r.constraint.to_vec()))
+            .collect(),
+    }
+}
+
+/// `D<n>` typed with a blank (`d 4 rm`): `COMAND(2:3) = COMARG(1:2)`, the
+/// argument's first two characters blanked and the rest stripped.
+fn control_digits(com: &mut [u8], arg: &mut Vec<u8>) {
+    if com.len() >= 3 && &com[..2] == b"D " {
+        let mut a = arg.clone();
+        a.resize(80, b' ');
+        com[1] = a[0];
+        com[2] = a[1];
+        a[0] = b' ';
+        a[1] = b' ';
+        *arg = strip(&a);
+    }
+}
+
+/// `STRIP`: leading and trailing blanks off.
+fn strip(b: &[u8]) -> Vec<u8> {
+    let start = b.iter().position(|&c| c != b' ').unwrap_or(b.len());
+    let end = b.iter().rposition(|&c| c != b' ').map_or(start, |e| e + 1);
+    b[start..end].to_vec()
+}
+
+/// `INDEX(s, ' ') - 1`, or `len` when there is no blank (or it is first).
+fn key_length(s: &[u8], len: usize) -> usize {
+    match s.iter().position(|&c| c == b' ') {
+        Some(k) if k > 0 => k,
+        _ => len,
+    }
+}
+
+/// OPER's variable commands (`CONSET`): when `com` is a variable's key,
+/// set the constraint that drives it, from the argument (`a c 0.5`) or a
+/// menu, and the constraint's value, from the argument or asked. Returns
+/// `false` when `com` is no variable's key.
+// Ported from AVL 3.52 aoper.f: CONSET
+fn conset<'i>(
+    cx: &mut OperContext<'_>,
+    com: &str,
+    arg: &str,
+    lines: &mut impl Iterator<Item = &'i str>,
+    out: &mut Vec<u8>,
+) -> Result<bool, OperStop> {
+    let n = names(cx.file);
+    let ir = *cx.irun - 1;
+    let mut com = com.as_bytes().to_vec();
+    com.resize(4, b' ');
+    let mut arg = arg.as_bytes().to_vec();
+    control_digits(&mut com, &mut arg);
+    let kc = key_length(&com, 4);
+    let Some(iv) = n.varkey.iter().position(|k| {
+        let kv = key_length(k, 12);
+        kc == kv && com[..kc] == k[..kv]
+    }) else {
+        return Ok(false);
+    };
+    // Label 16: find the constraint key in the argument, or ask.
+    let (ic, kc) = loop {
+        arg.make_ascii_uppercase();
+        let mut padded = arg.clone();
+        padded.resize(80, b' ');
+        let kc = key_length(&padded, 80).min(3);
+        if let Some(ic) = n.conkey.iter().position(|k| padded[..kc] == k[..kc]) {
+            break (ic, kc);
+        }
+        out.extend_from_slice(
+            b"\n       constraint            value     \n      - - - - - - - - - - - - - - - - -\n",
+        );
+        for (ic, (key, name)) in n.conkey.iter().zip(&n.connam).enumerate() {
+            let arrow: &[u8] = if cx.tables.icon[ir][iv] == ic + 1 {
+                b"->  "
+            } else {
+                b"    "
+            };
+            out.extend_from_slice(b"   ");
+            out.extend_from_slice(arrow);
+            out.extend_from_slice(key);
+            out.extend_from_slice(b"  ");
+            out.extend_from_slice(name);
+            out.push(b'=');
+            out.extend_from_slice(fortran_g(cx.tables.conval[ir][ic], 12, 4).as_bytes());
+            out.push(b'\n');
+        }
+        out.extend_from_slice(b"\n      Select new  constraint,value  for ");
+        out.extend_from_slice(&n.varnam[iv]);
+        out.extend_from_slice(b"   c>  ");
+        let line = lines.next().ok_or(OperStop::InputEnded)?;
+        let (c2, a2) = askc_split(line);
+        if c2 == "    " {
+            return Ok(true);
+        }
+        let mut c2 = c2.into_bytes();
+        let mut a2 = a2.into_bytes();
+        control_digits(&mut c2, &mut a2);
+        // COMARG = COMAND(1:3) // ' ' // COMARG, in 80 characters.
+        let mut joined = c2[..3].to_vec();
+        joined.push(b' ');
+        joined.extend_from_slice(&a2);
+        joined.truncate(80);
+        arg = joined;
+    };
+    // Label 18.
+    cx.tables.icon[ir][iv] = ic + 1;
+    let mut padded = arg.clone();
+    padded.resize(80, b' ');
+    let rest = String::from_utf8_lossy(&padded[kc..]).into_owned();
+    // A null field would read GETFLT's stale local value in AVL; RAVL
+    // asks instead.
+    let given = getflt_fields(&rest, 1)
+        .ok()
+        .and_then(|f| f.first().and_then(|f| f.value));
+    if let Some(v) = given {
+        cx.tables.conval[ir][ic] = v;
+        return Ok(true);
+    }
+    // Label 19: ask until READR's GETFLT reads the line.
+    loop {
+        out.extend_from_slice(b"\n Enter specified ");
+        out.extend_from_slice(&n.connam[ic]);
+        out.push(b':');
+        out.extend_from_slice(fortran_g(cx.tables.conval[ir][ic], 12, 4).as_bytes());
+        out.push(b'\n');
+        let line = lines.next().ok_or(OperStop::InputEnded)?;
+        let line: String = line.chars().take(80).collect();
+        // READR: GETFLT of up to 40 numbers; a blank line or a null first
+        // field keeps the value, any field that is not a number asks again.
+        if let Ok(f) = getflt_fields(&line, 40) {
+            if let Some(v) = f.first().and_then(|f| f.value) {
+                cx.tables.conval[ir][ic] = v;
+            }
+            return Ok(true);
         }
     }
 }

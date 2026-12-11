@@ -82,7 +82,9 @@ fn other_commands_stop_the_replay() {
     };
     for (input, want) in [
         (&["x"][..], Err(OperStop::Unsupported("X   ".into()))),
-        (&["a 5"][..], Err(OperStop::Unsupported("A   ".into()))),
+        (&["s"][..], Err(OperStop::Unsupported("S   ".into()))),
+        // A variable command with no constraint key shows the menu (T932).
+        (&["a 5"][..], Err(OperStop::InputEnded)),
         (&["?"][..], Err(OperStop::InputEnded)),
         (&["n"][..], Err(OperStop::InputEnded)),
         (&["n", "  lead"][..], Err(OperStop::InputEnded)),

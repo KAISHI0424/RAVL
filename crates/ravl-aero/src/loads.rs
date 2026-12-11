@@ -114,3 +114,81 @@ pub fn scaled(loads: &[ElementLoad], q: f64) -> Result<Vec<ElementLoad>, ScaleEr
         })
         .collect())
 }
+
+/// The header line of [`write_csv`].
+pub const CSV_HEADER: &str = "surface,strip,vortex,x,y,z,fx,fy,fz";
+
+/// `loads` as CSV for a structural model: [`CSV_HEADER`], then one line
+/// per load with the indices from 0 and the numbers in Rust's shortest
+/// form that reads back to the same bits (`{:?}`: `1.5`, `-2.0`, `-0.0`,
+/// `1e-300`). Lines end with `\n`.
+#[must_use]
+pub fn write_csv(loads: &[ElementLoad]) -> String {
+    use std::fmt::Write;
+    let mut out = String::with_capacity(64 * (loads.len() + 1));
+    out.push_str(CSV_HEADER);
+    out.push('\n');
+    for l in loads {
+        let (p, f) = (l.point, l.force);
+        let _ = writeln!(
+            out,
+            "{},{},{},{:?},{:?},{:?},{:?},{:?},{:?}",
+            l.surface, l.strip, l.vortex, p.x, p.y, p.z, f.x, f.y, f.z
+        );
+    }
+    out
+}
+
+/// Why a loads CSV text cannot be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CsvError {
+    /// The first line is not [`CSV_HEADER`].
+    Header,
+    /// Line `line` (from 1) does not hold nine fields: three indices and
+    /// six numbers.
+    Line { line: usize },
+}
+
+impl std::fmt::Display for CsvError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Header => write!(f, "the first line is not \"{CSV_HEADER}\""),
+            Self::Line { line } => write!(
+                f,
+                "line {line}: expected three indices and six numbers separated by commas"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for CsvError {}
+
+/// Reads [`write_csv`]'s text back.
+///
+/// # Errors
+/// [`CsvError::Header`] for another first line, [`CsvError::Line`] for a
+/// line without three indices and six numbers.
+pub fn read_csv(text: &str) -> Result<Vec<ElementLoad>, CsvError> {
+    let mut lines = text.lines();
+    if lines.next() != Some(CSV_HEADER) {
+        return Err(CsvError::Header);
+    }
+    let mut out = Vec::new();
+    for (k, line) in lines.enumerate() {
+        let bad = || CsvError::Line { line: k + 2 };
+        let fields: Vec<&str> = line.split(',').collect();
+        if fields.len() != 9 {
+            return Err(bad());
+        }
+        let idx = |i: usize| fields[i].parse::<usize>().map_err(|_| bad());
+        let num = |i: usize| fields[i].parse::<f64>().map_err(|_| bad());
+        out.push(ElementLoad {
+            surface: idx(0)?,
+            strip: idx(1)?,
+            vortex: idx(2)?,
+            point: Vec3::new(num(3)?, num(4)?, num(5)?),
+            force: Vec3::new(num(6)?, num(7)?, num(8)?),
+        });
+    }
+    Ok(out)
+}

@@ -139,9 +139,12 @@ pub fn execute(
 /// kept: the outputs show OPER's current run case `irun`'s title and
 /// values (`RTITLE(IRUN)`), not the executed case's.
 ///
+/// A trim that fails with "Cannot trim" or "Trim convergence failed"
+/// prints its steps and message, and the next case follows, as in AVL.
+///
 /// # Errors
-/// The first case's [`TrimError`] that fails (AVL prints the message and
-/// goes on; RAVL stops the replay there).
+/// The first case's other [`TrimError`] (a missing constraint, a solver
+/// error, or a singular Newton system, where AVL goes on with NaN).
 // Ported from AVL 3.52 aoper.f: OPER (command XX)
 pub fn execute_all(
     s: &mut OperSolver,
@@ -158,7 +161,11 @@ pub fn execute_all(
             out.extend_from_slice(ravl_geom::input::shared_constraint_message(ir).as_bytes());
             continue;
         }
-        execute_case(s, tables, ir, irun, options, refs, out)?;
+        match execute_case(s, tables, ir, irun, options, refs, out) {
+            // AVL prints the message and goes on with the next case.
+            Err(TrimError::TooLarge { .. } | TrimError::NotConverged { .. }) | Ok(_) => {}
+            Err(e) => return Err(e),
+        }
     }
     Ok(())
 }
@@ -203,17 +210,32 @@ fn execute_case(
     let run = case_constraints(&s.case.run, &s.case.avl.header, s.mesh.n_controls, irun - 1)
         .map_err(TrimError::Constraint)?;
     let deldes = vec![0.0; s.mesh.n_designs];
-    let t = s
+    let r = s
         .session
-        .exec(&s.case.avl, &s.mesh, &run, &deldes, TRIM_ITERATIONS, axes)?;
+        .exec(&s.case.avl, &s.mesh, &run, &deldes, TRIM_ITERATIONS, axes);
     let after = s.session.kept_setup();
     let rebuilt = match (&s.last_setup, &after) {
         (Some(a), Some(b)) if Arc::ptr_eq(a, b) => [false; 3],
         (Some(a), Some(b)) => a.avl_rebuilds(b),
         _ => [true; 3],
     };
-    out.extend_from_slice(setup_messages(rebuilt).as_bytes());
-    s.last_setup = after;
+    if after.is_some() {
+        out.extend_from_slice(setup_messages(rebuilt).as_bytes());
+        s.last_setup = after;
+    }
+    let t = match r {
+        Ok(t) => t,
+        Err(e) => {
+            // The steps taken, then AVL's message; LSOL stays false.
+            if !e.steps().is_empty() {
+                out.push(b'\n');
+                out.extend(trim_listing(&s.case.avl.control_name_bytes(), e.steps()));
+                out.extend_from_slice(e.message().as_bytes());
+                out.push(b'\n');
+            }
+            return Err(e);
+        }
+    };
     out.push(b'\n');
     out.extend(trim_listing(&s.case.avl.control_name_bytes(), &t.steps));
     let r = references(&s.case.avl.header);

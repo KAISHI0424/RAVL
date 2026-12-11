@@ -607,6 +607,18 @@ impl TrimError {
         }
     }
 
+    /// The Newton steps `EXEC` printed before it stopped (none for an
+    /// error before the first solve).
+    #[must_use]
+    pub fn steps(&self) -> &[TrimStep] {
+        match self {
+            Self::Singular { steps, .. }
+            | Self::TooLarge { steps, .. }
+            | Self::NotConverged { steps, .. } => steps,
+            Self::Constraint(_) | Self::Solve(_) => &[],
+        }
+    }
+
     /// The line AVL prints (list-directed, so it starts with a blank).
     #[must_use]
     pub fn message(&self) -> String {

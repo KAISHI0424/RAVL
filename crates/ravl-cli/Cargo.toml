@@ -19,6 +19,7 @@ ravl-io = { path = "../ravl-io" }
 ravl-aero = { path = "../ravl-aero" }
 ravl-dyn = { path = "../ravl-dyn" }
 ravl-geom = { path = "../ravl-geom" }
+rayon = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]

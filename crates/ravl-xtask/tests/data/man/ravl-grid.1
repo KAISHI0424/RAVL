@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-grid \- Solve a full\-factorial grid of states about a run case\*(Aqs state (a RAVL addition): every combination of the \-\-vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz\-plane values
 .SH SYNOPSIS
-\fBravl grid\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-design\fR] [\fB\-\-vary\fR] [\fB\-\-states\fR] [\fB\-\-fast\fR] [\fB\-\-derivatives\fR] [\fB\-\-json\fR] [\fB\-\-timing\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl grid\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-design\fR] [\fB\-\-vary\fR] [\fB\-\-states\fR] [\fB\-\-fast\fR] [\fB\-\-polars\fR] [\fB\-\-derivatives\fR] [\fB\-\-json\fR] [\fB\-\-timing\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Solve a full\-factorial grid of states about a run case\*(Aqs state (a RAVL addition): every combination of the \-\-vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz\-plane values
 .SH OPTIONS
@@ -26,6 +26,9 @@ Instead of \-\-vary, solve the states a table written by ravl grid lists (their 
 .TP
 \fB\-\-fast\fR
 Solve the states in batches with a shared setup (equal to round\-off) instead of each alone
+.TP
+\fB\-\-polars\fR \fI<FILE>\fR
+Solve each state with the section polars this side file names (its lines and polar CSVs, as ravl solve \-\-polars reads them): their drag and moments at each strip\*(Aqs Reynolds number
 .TP
 \fB\-\-derivatives\fR
 Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma

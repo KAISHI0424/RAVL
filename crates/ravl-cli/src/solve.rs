@@ -499,9 +499,10 @@ pub struct Listings {
     /// `ravl grid` (T950): instead of FT, the sweep table about the
     /// case's state.
     pub grid: Option<Grid>,
-    /// `ravl solve --polars FILE` (T1032) and `ravl trim --polars FILE`
-    /// (T1105): each strip's profile drag and section moment from the
-    /// section polars this side file names
+    /// `ravl solve --polars FILE` (T1032), `ravl trim --polars FILE`
+    /// (T1105) and `ravl grid --polars FILE` (T1104): each strip's
+    /// profile drag and section moment from the section polars this side
+    /// file names
     /// (`ravl_aero::polar::solve_with_span_polars_clamps`, and
     /// `ravl_aero::exec::exec_with_polars` for a trim).
     pub polars: Option<PathBuf>,
@@ -535,6 +536,106 @@ fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Result<Polars, S
 
 /// What a clamp note names, and whether a strip's lookup clamped it.
 type ClampKind = (&'static str, fn(&ravl_aero::polar::Clamped) -> bool);
+
+/// `ravl grid --polars` (T1104): each state solved with the section
+/// polars' drag and moments (`solve_with_span_polars_clamps`, as `ravl
+/// solve --polars` solves one), one `Prepared` per Mach number and
+/// reference point. Returns the solutions in `points`' order, the setups
+/// built, and every strip whose lookups clamped at any state (what
+/// clamped, joined over the states). The side file's own stops (the
+/// strips' spacing) end the whole grid.
+fn polar_grid(
+    file: &AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    points: &[OperatingPoint],
+    deldes: &[f64],
+    span: &ravl_aero::polar::SpanPolars,
+    reynolds: &[f64],
+) -> Result<PolarGrid, ravl_aero::polar::PolarSolveError> {
+    use ravl_aero::polar::{PolarSolveError, solve_with_span_polars_clamps};
+    use rayon::prelude::*;
+    let key = |p: &OperatingPoint| (p.mach.to_bits(), p.xyz_ref.map(f64::to_bits));
+    let mut groups: Vec<GridGroup> = Vec::new();
+    for (k, p) in points.iter().enumerate() {
+        match groups.iter_mut().find(|(g, _)| *g == key(p)) {
+            Some((_, members)) => members.push(k),
+            None => groups.push((key(p), vec![k])),
+        }
+    }
+    type Solved = Result<ravl_aero::Solution, ravl_aero::SolveError>;
+    let mut results: Vec<Option<Solved>> = (0..points.len()).map(|_| None).collect();
+    let solved: Vec<(usize, PolarState)> = groups
+        .par_iter()
+        .flat_map_iter(|(_, members)| {
+            let first = &points[members[0]];
+            let prep =
+                ravl_aero::Prepared::new(file, mesh, first.mach, first.xyz_ref, first.xyz_ref);
+            let states: Vec<(usize, PolarState)> = match prep {
+                Err(e) => members
+                    .iter()
+                    .map(|&k| (k, Err(PolarSolveError::Solve(e.clone()))))
+                    .collect(),
+                Ok(prep) => members
+                    .par_iter()
+                    .map(|&k| {
+                        let r = solve_with_span_polars_clamps(
+                            &prep,
+                            file,
+                            mesh,
+                            &points[k],
+                            deldes,
+                            Some(span),
+                            reynolds,
+                        );
+                        (k, r)
+                    })
+                    .collect(),
+            };
+            states
+        })
+        .collect();
+    let mut clamped: Vec<(usize, ravl_aero::polar::Clamped)> = Vec::new();
+    for (k, r) in solved {
+        let r = match r {
+            Err(PolarSolveError::Solve(e)) => Err(e),
+            Err(e) => return Err(e),
+            Ok(r) => Ok(r),
+        };
+        if let Ok((_, clamps)) = &r {
+            for &(strip, c) in clamps {
+                match clamped.iter_mut().find(|(s, _)| *s == strip) {
+                    Some((_, all)) => {
+                        all.cl |= c.cl;
+                        all.reynolds |= c.reynolds;
+                        all.mach |= c.mach;
+                    }
+                    None => clamped.push((strip, c)),
+                }
+            }
+        }
+        results[k] = Some(r.map(|(s, _)| s));
+    }
+    clamped.sort_by_key(|&(s, _)| s);
+    let results = results
+        .into_iter()
+        .map(|r| r.expect("every state solved"))
+        .collect();
+    Ok((results, groups.len(), clamped))
+}
+
+/// What [`polar_grid`] returns: the states' solutions, the setups built
+/// and the clamped strips.
+type PolarGrid = (
+    Vec<Result<ravl_aero::Solution, ravl_aero::SolveError>>,
+    usize,
+    ravl_aero::polar::StripClamps,
+);
+/// A setup's key in [`polar_grid`] (Mach number and reference point
+/// bits) and the states it serves.
+type GridGroup = ((u64, [u64; 3]), Vec<usize>);
+/// One state of [`polar_grid`]: its solution and clamped strips.
+type PolarState =
+    Result<(ravl_aero::Solution, ravl_aero::polar::StripClamps), ravl_aero::polar::PolarSolveError>;
 
 /// `--polars` (T1100): the strips (numbered from 1, runs as `a-b`) whose
 /// polar lookups went past a table's edge, by what was outside: the lift
@@ -1591,9 +1692,31 @@ impl Model<'_> {
             ))
         })?,
         };
-        let (results, setups) = self.timed(GRID_STAGE, || {
-            solve_grid(file, self.mesh, &points, &self.deldes, g.fast)
-        });
+        let (results, setups) = match &self.polars {
+            // T1104: each state with the section polars, as `solve --polars`.
+            Some(polars) => {
+                let reynolds = self.strip_reynolds(case, polars.unitl)?;
+                let (results, setups, clamps) = self
+                    .timed(GRID_STAGE, || {
+                        polar_grid(
+                            file,
+                            self.mesh,
+                            &points,
+                            &self.deldes,
+                            &polars.span,
+                            &reynolds,
+                        )
+                    })
+                    .map_err(|e| {
+                        Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name))
+                    })?;
+                self.warn_clamps(case, &clamps);
+                (results, setups)
+            }
+            None => self.timed(GRID_STAGE, || {
+                solve_grid(file, self.mesh, &points, &self.deldes, g.fast)
+            }),
+        };
         if self.listings.timing {
             let plural = |n: usize| if n == 1 { "" } else { "s" };
             eprintln!(

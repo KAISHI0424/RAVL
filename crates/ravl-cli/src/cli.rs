@@ -704,6 +704,11 @@ pub enum Command {
         /// round-off) instead of each alone
         #[arg(long)]
         fast: bool,
+        /// Solve each state with the section polars this side file names
+        /// (its lines and polar CSVs, as ravl solve --polars reads them):
+        /// their drag and moments at each strip's Reynolds number
+        #[arg(long, value_name = "FILE", conflicts_with = "fast")]
+        polars: Option<PathBuf>,
         /// Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma
         #[arg(long)]
         derivatives: bool,

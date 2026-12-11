@@ -213,6 +213,7 @@ fn the_command_line_is_the_programs() {
                     "vary".into(),
                     "states".into(),
                     "fast".into(),
+                    "polars".into(),
                     "derivatives".into(),
                     "json".into(),
                     "timing".into(),

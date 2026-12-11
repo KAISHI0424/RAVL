@@ -542,7 +542,8 @@ fn fortran_real(text: &[u8]) -> Option<f64> {
         return Some(sign * f64::INFINITY);
     }
     if lower == "nan" {
-        return Some(f64::NAN);
+        // gfortran keeps the sign: `-NaN` reads as a negative NaN (T766).
+        return Some(if sign < 0.0 { -f64::NAN } else { f64::NAN });
     }
     let b = body.as_bytes();
     let mut i = 0;
@@ -637,6 +638,11 @@ mod tests {
         assert_eq!(one("inf"), f64::INFINITY);
         assert_eq!(one("-Infinity"), f64::NEG_INFINITY);
         assert!(one("NaN").is_nan());
+        // The sign of a NaN as gfortran 13 reads it (bits checked with a
+        // list-directed READ into REAL*8, T766).
+        assert_eq!(one("-NaN").to_bits(), 0xFFF8_0000_0000_0000);
+        assert_eq!(one("nan").to_bits(), 0x7FF8_0000_0000_0000);
+        assert_eq!(one("+NAN").to_bits(), 0x7FF8_0000_0000_0000);
         assert_eq!(
             getflt_fields("1,5e", 0),
             Err(GetfltError::NotANumber {

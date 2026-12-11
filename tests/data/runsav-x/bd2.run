@@ -1,0 +1,294 @@
+
+ ---------------------------------------------
+ Run case  1:  0 deg. bank                             
+
+ alpha        ->  CL          =  0.700000    
+ beta         ->  Cl roll mom =   0.00000    
+ pb/2V        ->  pb/2V       =   0.00000    
+ qc/2V        ->  qc/2V       =   0.00000    
+ rb/2V        ->  rb/2V       =   0.00000    
+ elevator     ->  Cm pitchmom =   0.00000    
+ rudder       ->  Cn yaw  mom =   0.00000    
+
+ alpha     = -0.558171E-01 deg                             
+ beta      =  0.177744E-16 deg                             
+ pb/2V     = -0.449611E-34                                 
+ qc/2V     =  0.505399E-54                                 
+ rb/2V     = -0.917259E-37                                 
+ CL        =  0.700000                                     
+ CDo       =  0.170000E-01                                 
+ bank      =   0.00000     deg                             
+ elevation =   0.00000     deg                             
+ heading   =   0.00000     deg                             
+ Mach      =   0.00000                                     
+ velocity  =   5.64806     m/s                             
+ density   =   1.22500     kg/m^3                          
+ grav.acc. =   9.81000     m/s^2                           
+ turn_rad. =   0.00000     m                               
+ load_fac. =   1.00000                                     
+ X_cg      =   3.50000     Lunit                           
+ Y_cg      =   0.00000     Lunit                           
+ Z_cg      =  0.500000     Lunit                           
+ mass      =  0.919500     kg                              
+ Ixx       =  0.205156     kg-m^2                          
+ Iyy       =  0.775783E-01 kg-m^2                          
+ Izz       =  0.279039     kg-m^2                          
+ Ixy       =   0.00000     kg-m^2                          
+ Iyz       =   0.00000     kg-m^2                          
+ Izx       = -0.170174E-02 kg-m^2                          
+ visc CL_a =   0.00000                                     
+ visc CL_u =   0.00000                                     
+ visc CM_a =   0.00000                                     
+ visc CM_u =   0.00000                                     
+
+ ---------------------------------------------
+ Run case  2:  0 deg. bank                             
+
+ alpha        ->  CL          =  0.700000    
+ beta         ->  Cl roll mom =   0.00000    
+ pb/2V        ->  pb/2V       =   0.00000    
+ qc/2V        ->  qc/2V       =   0.00000    
+ rb/2V        ->  rb/2V       =   0.00000    
+ elevator     ->  Cm pitchmom =   0.00000    
+ rudder       ->  Cn yaw  mom =   0.00000    
+
+ alpha     = -0.163827     deg                             
+ beta      = -0.974384E-16 deg                             
+ pb/2V     =  0.294392E-32                                 
+ qc/2V     =  0.289376E-52                                 
+ rb/2V     = -0.476122E-35                                 
+ CL        =  0.700000                                     
+ CDo       =  0.170000E-01                                 
+ bank      =   0.00000     deg                             
+ elevation =   0.00000     deg                             
+ heading   =   0.00000     deg                             
+ Mach      =   0.00000                                     
+ velocity  =   5.64806     m/s                             
+ density   =   1.22500     kg/m^3                          
+ grav.acc. =   9.81000     m/s^2                           
+ turn_rad. =   0.00000     m                               
+ load_fac. =   1.00000                                     
+ X_cg      =   4.00000     Lunit                           
+ Y_cg      =   0.00000     Lunit                           
+ Z_cg      =  0.500000     Lunit                           
+ mass      =  0.919500     kg                              
+ Ixx       =  0.205156     kg-m^2                          
+ Iyy       =  0.775783E-01 kg-m^2                          
+ Izz       =  0.279039     kg-m^2                          
+ Ixy       =   0.00000     kg-m^2                          
+ Iyz       =   0.00000     kg-m^2                          
+ Izx       = -0.170174E-02 kg-m^2                          
+ visc CL_a =   0.00000                                     
+ visc CL_u =   0.00000                                     
+ visc CM_a =   0.00000                                     
+ visc CM_u =   0.00000                                     
+
+ ---------------------------------------------
+ Run case  3:  0 deg. bank                             
+
+ alpha        ->  CL          =  0.700000    
+ beta         ->  Cl roll mom =   0.00000    
+ pb/2V        ->  pb/2V       =   0.00000    
+ qc/2V        ->  qc/2V       =   0.00000    
+ rb/2V        ->  rb/2V       =   0.00000    
+ elevator     ->  Cm pitchmom =   0.00000    
+ rudder       ->  Cn yaw  mom =   0.00000    
+
+ alpha     = -0.271845     deg                             
+ beta      =  0.310565E-14 deg                             
+ pb/2V     =  0.142740E-33                                 
+ qc/2V     =  0.544134E-52                                 
+ rb/2V     = -0.147519E-34                                 
+ CL        =  0.700000                                     
+ CDo       =  0.170000E-01                                 
+ bank      =   0.00000     deg                             
+ elevation =   0.00000     deg                             
+ heading   =   0.00000     deg                             
+ Mach      =   0.00000                                     
+ velocity  =   5.64806     m/s                             
+ density   =   1.22500     kg/m^3                          
+ grav.acc. =   9.81000     m/s^2                           
+ turn_rad. =   0.00000     m                               
+ load_fac. =   1.00000                                     
+ X_cg      =   4.50000     Lunit                           
+ Y_cg      =   0.00000     Lunit                           
+ Z_cg      =  0.500000     Lunit                           
+ mass      =  0.919500     kg                              
+ Ixx       =  0.205156     kg-m^2                          
+ Iyy       =  0.775783E-01 kg-m^2                          
+ Izz       =  0.279039     kg-m^2                          
+ Ixy       =   0.00000     kg-m^2                          
+ Iyz       =   0.00000     kg-m^2                          
+ Izx       = -0.170174E-02 kg-m^2                          
+ visc CL_a =   0.00000                                     
+ visc CL_u =   0.00000                                     
+ visc CM_a =   0.00000                                     
+ visc CM_u =   0.00000                                     
+
+ ---------------------------------------------
+ Run case  4:  0 deg. bank                             
+
+ alpha        ->  CL          =  0.700000    
+ beta         ->  Cl roll mom =   0.00000    
+ pb/2V        ->  pb/2V       =   0.00000    
+ qc/2V        ->  qc/2V       =   0.00000    
+ rb/2V        ->  rb/2V       =   0.00000    
+ elevator     ->  Cm pitchmom =   0.00000    
+ rudder       ->  Cn yaw  mom =   0.00000    
+
+ alpha     = -0.379874     deg                             
+ beta      = -0.600655E-15 deg                             
+ pb/2V     =  0.177136E-33                                 
+ qc/2V     = -0.754765E-54                                 
+ rb/2V     = -0.895519E-36                                 
+ CL        =  0.700000                                     
+ CDo       =  0.170000E-01                                 
+ bank      =   0.00000     deg                             
+ elevation =   0.00000     deg                             
+ heading   =   0.00000     deg                             
+ Mach      =   0.00000                                     
+ velocity  =   5.64806     m/s                             
+ density   =   1.22500     kg/m^3                          
+ grav.acc. =   9.81000     m/s^2                           
+ turn_rad. =   0.00000     m                               
+ load_fac. =   1.00000                                     
+ X_cg      =   5.00000     Lunit                           
+ Y_cg      =   0.00000     Lunit                           
+ Z_cg      =  0.500000     Lunit                           
+ mass      =  0.919500     kg                              
+ Ixx       =  0.205156     kg-m^2                          
+ Iyy       =  0.775783E-01 kg-m^2                          
+ Izz       =  0.279039     kg-m^2                          
+ Ixy       =   0.00000     kg-m^2                          
+ Iyz       =   0.00000     kg-m^2                          
+ Izx       = -0.170174E-02 kg-m^2                          
+ visc CL_a =   0.00000                                     
+ visc CL_u =   0.00000                                     
+ visc CM_a =   0.00000                                     
+ visc CM_u =   0.00000                                     
+
+ ---------------------------------------------
+ Run case  5:  0 deg. bank                             
+
+ alpha        ->  CL          =  0.700000    
+ beta         ->  Cl roll mom =   0.00000    
+ pb/2V        ->  pb/2V       =   0.00000    
+ qc/2V        ->  qc/2V       =   0.00000    
+ rb/2V        ->  rb/2V       =   0.00000    
+ elevator     ->  Cm pitchmom =   0.00000    
+ rudder       ->  Cn yaw  mom =   0.00000    
+
+ alpha     = -0.487921     deg                             
+ beta      = -0.788626E-14 deg                             
+ pb/2V     =  0.575074E-34                                 
+ qc/2V     =  0.985733E-52                                 
+ rb/2V     =  0.149491E-34                                 
+ CL        =  0.700000                                     
+ CDo       =  0.170000E-01                                 
+ bank      =   0.00000     deg                             
+ elevation =   0.00000     deg                             
+ heading   =   0.00000     deg                             
+ Mach      =   0.00000                                     
+ velocity  =   5.64806     m/s                             
+ density   =   1.22500     kg/m^3                          
+ grav.acc. =   9.81000     m/s^2                           
+ turn_rad. =   0.00000     m                               
+ load_fac. =   1.00000                                     
+ X_cg      =   5.50000     Lunit                           
+ Y_cg      =   0.00000     Lunit                           
+ Z_cg      =  0.500000     Lunit                           
+ mass      =  0.919500     kg                              
+ Ixx       =  0.205156     kg-m^2                          
+ Iyy       =  0.775783E-01 kg-m^2                          
+ Izz       =  0.279039     kg-m^2                          
+ Ixy       =   0.00000     kg-m^2                          
+ Iyz       =   0.00000     kg-m^2                          
+ Izx       = -0.170174E-02 kg-m^2                          
+ visc CL_a =   0.00000                                     
+ visc CL_u =   0.00000                                     
+ visc CM_a =   0.00000                                     
+ visc CM_u =   0.00000                                     
+
+ ---------------------------------------------
+ Run case  6:  0 deg. bank                             
+
+ alpha        ->  CL          =  0.700000    
+ beta         ->  Cl roll mom =   0.00000    
+ pb/2V        ->  pb/2V       =   0.00000    
+ qc/2V        ->  qc/2V       =   0.00000    
+ rb/2V        ->  rb/2V       =   0.00000    
+ elevator     ->  Cm pitchmom =   0.00000    
+ rudder       ->  Cn yaw  mom =   0.00000    
+
+ alpha     = -0.595989     deg                             
+ beta      = -0.130364E-14 deg                             
+ pb/2V     = -0.474611E-32                                 
+ qc/2V     =  0.191657E-51                                 
+ rb/2V     =  0.863576E-35                                 
+ CL        =  0.700000                                     
+ CDo       =  0.170000E-01                                 
+ bank      =   0.00000     deg                             
+ elevation =   0.00000     deg                             
+ heading   =   0.00000     deg                             
+ Mach      =   0.00000                                     
+ velocity  =   5.64806     m/s                             
+ density   =   1.22500     kg/m^3                          
+ grav.acc. =   9.81000     m/s^2                           
+ turn_rad. =   0.00000     m                               
+ load_fac. =   1.00000                                     
+ X_cg      =   6.00000     Lunit                           
+ Y_cg      =   0.00000     Lunit                           
+ Z_cg      =  0.500000     Lunit                           
+ mass      =  0.919500     kg                              
+ Ixx       =  0.205156     kg-m^2                          
+ Iyy       =  0.775783E-01 kg-m^2                          
+ Izz       =  0.279039     kg-m^2                          
+ Ixy       =   0.00000     kg-m^2                          
+ Iyz       =   0.00000     kg-m^2                          
+ Izx       = -0.170174E-02 kg-m^2                          
+ visc CL_a =   0.00000                                     
+ visc CL_u =   0.00000                                     
+ visc CM_a =   0.00000                                     
+ visc CM_u =   0.00000                                     
+
+ ---------------------------------------------
+ Run case  7:  0 deg. bank                             
+
+ alpha        ->  CL          =  0.700000    
+ beta         ->  Cl roll mom =   0.00000    
+ pb/2V        ->  pb/2V       =   0.00000    
+ qc/2V        ->  qc/2V       =   0.00000    
+ rb/2V        ->  rb/2V       =   0.00000    
+ elevator     ->  Cm pitchmom =   0.00000    
+ rudder       ->  Cn yaw  mom =   0.00000    
+
+ alpha     = -0.704084     deg                             
+ beta      =  0.151489E-14 deg                             
+ pb/2V     =  0.773708E-33                                 
+ qc/2V     = -0.102583E-29                                 
+ rb/2V     = -0.111163E-34                                 
+ CL        =  0.700000                                     
+ CDo       =  0.170000E-01                                 
+ bank      =   0.00000     deg                             
+ elevation =   0.00000     deg                             
+ heading   =   0.00000     deg                             
+ Mach      =   0.00000                                     
+ velocity  =   5.64806     m/s                             
+ density   =   1.22500     kg/m^3                          
+ grav.acc. =   9.81000     m/s^2                           
+ turn_rad. =   0.00000     m                               
+ load_fac. =   1.00000                                     
+ X_cg      =   6.50000     Lunit                           
+ Y_cg      =   0.00000     Lunit                           
+ Z_cg      =  0.500000     Lunit                           
+ mass      =  0.919500     kg                              
+ Ixx       =  0.205156     kg-m^2                          
+ Iyy       =  0.775783E-01 kg-m^2                          
+ Izz       =  0.279039     kg-m^2                          
+ Ixy       =   0.00000     kg-m^2                          
+ Iyz       =   0.00000     kg-m^2                          
+ Izx       = -0.170174E-02 kg-m^2                          
+ visc CL_a =   0.00000                                     
+ visc CL_u =   0.00000                                     
+ visc CM_a =   0.00000                                     
+ visc CM_u =   0.00000                                     

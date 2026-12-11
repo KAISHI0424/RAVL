@@ -8,7 +8,8 @@ use ravl_io::fortran_fmt::fortran_g;
 use std::path::PathBuf;
 
 use crate::exec::TrimError;
-use crate::operx::{OperSolver, execute};
+use crate::listings::Listing;
+use crate::operx::{OperSolver, execute, last_listing};
 use crate::options::{OperOptions, options_menu};
 use crate::refmenu::{References, reference_menu};
 use crate::trimmenu::{TrimContext, TrimKind, trim_menu};
@@ -137,7 +138,8 @@ pub enum OperStop {
     /// The input ended while OPER waited for a line.
     InputEnded,
     /// A command this replay does not handle (as `askc_split` gave it,
-    /// one of [`NOT_PORTED`]):
+    /// one of [`NOT_PORTED`], or of [`NEEDS_CONTEXT`] and [`LISTINGS`]
+    /// without their context):
     /// everything but `?`, a run-case number, `+`, `-`, `N`, `L`, `M`,
     /// `C1`, `C2`, the variable keys, `S` and `F` when the context has
     /// [`RunFiles`], `O` when it has [`OperOptions`], `RE` when it has
@@ -163,10 +165,29 @@ pub enum OperStop {
 /// context ([`RunFiles`], [`OperOptions`], [`References`],
 /// [`OperSolver`]). Any other unknown command prints "* Option not
 /// recognized" as AVL does.
-pub const NOT_PORTED: [&str; 25] = [
-    "XX  ", "CN  ", "DE  ", "G   ", "T   ", "W   ", "FT  ", "FN  ", "FS  ", "FSB ", "FE  ", "FB  ",
-    "HM  ", "ST  ", "SB  ", "SM  ", "VM  ", "OB  ", "MRF ", "CPOM", "S   ", "F   ", "O   ", "RE  ",
-    "X   ",
+pub const NOT_PORTED: [&str; 8] = [
+    "XX  ", "DE  ", "G   ", "T   ", "W   ", "OB  ", "MRF ", "CPOM",
+];
+
+/// OPER's commands this replay handles only with their context:
+/// [`RunFiles`] (`S`, `F`), [`OperOptions`] (`O`), [`References`] (`RE`)
+/// and an [`OperSolver`] (`X` and the listings of [`LISTINGS`]).
+pub const NEEDS_CONTEXT: [&str; 5] = ["S   ", "F   ", "O   ", "RE  ", "X   "];
+
+/// OPER's listing commands of the last solution and what they print.
+pub const LISTINGS: [(&str, Listing); 12] = [
+    ("FT  ", Listing::Ft),
+    ("FN  ", Listing::Fn),
+    ("FS  ", Listing::Fs),
+    ("FSB ", Listing::Fsb),
+    ("FE  ", Listing::Fe),
+    ("FB  ", Listing::Fb),
+    ("HM  ", Listing::Hm),
+    ("VM  ", Listing::Vm),
+    ("CN  ", Listing::Cn),
+    ("ST  ", Listing::St),
+    ("SM  ", Listing::Sm),
+    ("SB  ", Listing::Sb),
 ];
 
 /// AVL's run-case limit `NRMAX`.
@@ -345,17 +366,57 @@ fn run<'i>(
             }
             "RE  " if cx.references.is_some() => {
                 let r = cx.references.as_deref_mut().expect("checked");
+                r.solution_stale = false;
                 let mut text = String::new();
                 let res = reference_menu(r, cx.tables, *cx.irun, lines, &mut text);
                 out.extend(text_bytes(&text, cx.latin1));
+                // An item that changes the solution sets LSOL false.
+                if r.solution_stale
+                    && let Some(s) = cx.solver.as_deref_mut()
+                {
+                    s.last = None;
+                }
                 res.map_err(|_| OperStop::InputEnded)?;
             }
             "O   " if cx.options.is_some() => {
                 let o = cx.options.as_deref_mut().expect("checked");
+                let before = (o.izsym, o.zsym, o.cores);
                 let mut text = String::new();
                 let r = options_menu(o, lines, &mut text);
                 out.extend(text_bytes(&text, cx.latin1));
+                // Z, CC, CW and CS set LSOL false (RAVL: when they change a
+                // value).
+                if before != (o.izsym, o.zsym, o.cores)
+                    && let Some(s) = cx.solver.as_deref_mut()
+                {
+                    s.last = None;
+                }
                 r.map_err(|_| OperStop::InputEnded)?;
+            }
+            c if cx.solver.is_some() && LISTINGS.iter().any(|(k, _)| *k == c) => {
+                let which = LISTINGS.iter().find(|(k, _)| *k == c).expect("matched").1;
+                let s = cx.solver.as_deref_mut().expect("checked");
+                let Some(text) =
+                    last_listing(s, cx.tables, *cx.irun, cx.references.as_deref(), which)
+                else {
+                    say(out, "* Execute flow calculation first!");
+                    continue;
+                };
+                // GETFILE: the file name from the line, or asked (ASKS).
+                let name = if arg.is_empty() {
+                    out.extend_from_slice(
+                        b"\nEnter filename, or <return> for screen output   s>  ",
+                    );
+                    lines.next().ok_or(OperStop::InputEnded)?.to_string()
+                } else {
+                    arg.clone()
+                };
+                if name.trim_matches(' ').is_empty() {
+                    out.extend(text_bytes(&text, cx.latin1));
+                } else {
+                    // Files are T963's.
+                    return Err(OperStop::Unsupported(com));
+                }
             }
             "M   " => {
                 let mut st = ParmodState {
@@ -378,11 +439,15 @@ fn run<'i>(
                 // ALFA, BETA, WROT, DELCON, DELDES zeroed; LSOL false.
                 if let Some(s) = cx.solver.as_deref_mut() {
                     s.session.clear_state();
+                    s.last = None;
                 }
             }
             _ => {
                 if !conset(cx, &com, &arg, lines, out)? {
-                    if NOT_PORTED.contains(&com.as_str()) {
+                    if NOT_PORTED.contains(&com.as_str())
+                        || NEEDS_CONTEXT.contains(&com.as_str())
+                        || LISTINGS.iter().any(|(c, _)| *c == com)
+                    {
                         return Err(OperStop::Unsupported(com));
                     }
                     out.extend_from_slice(b"\n * Option not recognized\n");

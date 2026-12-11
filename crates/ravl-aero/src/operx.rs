@@ -28,6 +28,9 @@ pub struct OperSolver {
     pub mesh: Mesh,
     /// `ALFA`, `BETA`, `WROT`, `DELCON` and the kept setup.
     pub session: Session,
+    /// The last solution and its axes while it is valid (`LSOL`): the
+    /// listing commands print it.
+    pub last: Option<(Trimmed, AxisOptions)>,
 }
 
 impl OperSolver {
@@ -38,6 +41,7 @@ impl OperSolver {
             case,
             mesh,
             session: Session::new(),
+            last: None,
         }
     }
 }
@@ -96,6 +100,7 @@ pub fn execute(
     out: &mut Vec<u8>,
 ) -> Result<Trimmed, TrimError> {
     follow(s, tables, refs);
+    s.last = None;
     let axes = options.map_or_else(AxisOptions::default, OperOptions::axis_options);
     let run = case_constraints(&s.case.run, &s.case.avl.header, s.mesh.n_controls, irun - 1)
         .map_err(TrimError::Constraint)?;
@@ -117,14 +122,6 @@ pub fn execute(
     let r = references(&s.case.avl.header);
     store_converged(&t, &r, &mut tables.parval[irun - 1]);
     follow(s, tables, refs);
-    let state = SolvedState {
-        case: &s.case,
-        mesh: &s.mesh,
-        point: &t.point,
-        solution: &t.solution,
-        run_case: irun - 1,
-        axes,
-    };
     let default = [true, false, false, false];
     let (print, hinges) = options.map_or((default, false), |o| (o.print, o.print_hinges));
     for (on, l) in print
@@ -133,8 +130,37 @@ pub fn execute(
         .chain(std::iter::once((&hinges, Listing::Hm)))
     {
         if *on {
-            out.extend(state.text(l).into_bytes());
+            out.extend(solved_text(s, &t, irun, axes, l).into_bytes());
         }
     }
+    s.last = Some((t.clone(), axes));
     Ok(t)
+}
+
+fn solved_text(s: &OperSolver, t: &Trimmed, irun: usize, axes: AxisOptions, l: Listing) -> String {
+    SolvedState {
+        case: &s.case,
+        mesh: &s.mesh,
+        point: &t.point,
+        solution: &t.solution,
+        run_case: irun - 1,
+        axes,
+    }
+    .text(l)
+}
+
+/// The listing a command of OPER prints for the last solution (`LSOL`),
+/// with run case `irun`'s title and values; `None` when there is none
+/// ("* Execute flow calculation first!").
+#[must_use]
+pub fn last_listing(
+    s: &mut OperSolver,
+    tables: &RunTables,
+    irun: usize,
+    refs: Option<&References>,
+    which: Listing,
+) -> Option<String> {
+    let (t, axes) = s.last.clone()?;
+    follow(s, tables, refs);
+    Some(solved_text(s, &t, irun, axes, which))
 }

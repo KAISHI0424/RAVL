@@ -421,9 +421,11 @@ pub fn compare_replay(log: &[u8], text: &[u8]) -> usize {
             continue;
         }
         // Equal but for numbers that are round-off on both sides.
+        // Numbers may follow `=` with no blank (`=-0.11337E-35`).
+        let (sa, so) = (a.replace('=', "= "), o.replace('=', "= "));
         let (wa, wo): (Vec<&str>, Vec<&str>) = (
-            a.split_whitespace().collect(),
-            o.split_whitespace().collect(),
+            sa.split_whitespace().collect(),
+            so.split_whitespace().collect(),
         );
         assert_eq!(wa.len(), wo.len(), "line {k}:\nAVL:  {a}\nRAVL: {o}");
         assert_eq!(a.len(), o.len(), "line {k}:\nAVL:  {a}\nRAVL: {o}");

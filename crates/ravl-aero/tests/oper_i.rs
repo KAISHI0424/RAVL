@@ -8,7 +8,7 @@
 
 mod common;
 
-use ravl_aero::oper::{NOT_PORTED, OperContext, OperStop, oper_session};
+use ravl_aero::oper::{LISTINGS, NEEDS_CONTEXT, NOT_PORTED, OperContext, OperStop, oper_session};
 use ravl_aero::operx::OperSolver;
 use ravl_io::case::RunFile;
 use ravl_io::run::tables::UnitNames;
@@ -111,10 +111,11 @@ fn unknown_commands() {
     // `I` without a solver has nothing to clear; the commands not ported
     // stop the replay.
     assert_eq!(oper_session(&mut cx, ["i", ""]).1, Ok(()));
-    for c in NOT_PORTED {
+    let listings = LISTINGS.map(|(c, _)| c);
+    for c in NOT_PORTED.iter().chain(&NEEDS_CONTEXT).chain(&listings) {
         assert_eq!(
-            oper_session(&mut cx, [c]).1,
-            Err(OperStop::Unsupported(c.to_string())),
+            oper_session(&mut cx, [*c]).1,
+            Err(OperStop::Unsupported((*c).to_string())),
             "{c}"
         );
     }

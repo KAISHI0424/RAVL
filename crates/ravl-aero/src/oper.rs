@@ -165,12 +165,13 @@ pub enum OperStop {
 /// context ([`RunFiles`], [`OperOptions`], [`References`],
 /// [`OperSolver`]). Any other unknown command prints "* Option not
 /// recognized" as AVL does.
-pub const NOT_PORTED: [&str; 7] = ["DE  ", "G   ", "T   ", "W   ", "OB  ", "MRF ", "CPOM"];
+pub const NOT_PORTED: [&str; 6] = ["DE  ", "G   ", "T   ", "OB  ", "MRF ", "CPOM"];
 
 /// OPER's commands this replay handles only with their context:
 /// [`RunFiles`] (`S`, `F`), [`OperOptions`] (`O`), [`References`] (`RE`)
-/// and an [`OperSolver`] (`X`, `XX` and the listings of [`LISTINGS`]).
-pub const NEEDS_CONTEXT: [&str; 6] = ["S   ", "F   ", "O   ", "RE  ", "X   ", "XX  "];
+/// and an [`OperSolver`] (`X`, `XX` and the listings of [`LISTINGS`]);
+/// `W` needs both [`RunFiles`] and an [`OperSolver`].
+pub const NEEDS_CONTEXT: [&str; 7] = ["S   ", "F   ", "O   ", "RE  ", "X   ", "XX  ", "W   "];
 
 /// OPER's listing commands of the last solution and what they print.
 pub const LISTINGS: [(&str, Listing); 12] = [
@@ -235,6 +236,9 @@ fn run<'i>(
     // The prompt shows CRUN, which label 800 sets (CFRAC): after a failed
     // fetch it keeps the old NRUN.
     let mut menu = true;
+    // W's forces file (`FNOUT`, `LUOUT` open when `LWRIT`), reset at
+    // each entry to OPER as AVL does.
+    let mut forces: Option<(String, std::fs::File)> = None;
     let mut crun = (*cx.irun, cx.tables.nrun);
     loop {
         if menu {
@@ -430,6 +434,43 @@ fn run<'i>(
                     };
                     let path = files.dir.join(name.trim_end_matches(' '));
                     write_listing(&path, &bytes, out, lines)?;
+                }
+            }
+            "W   " if cx.solver.is_some() && cx.files.is_some() => {
+                let shown = forces.as_ref().map_or("", |(n, _)| n.trim_matches(' '));
+                out.extend_from_slice(format!("Enter forces output file: {shown}\n").as_bytes());
+                let name = lines.next().ok_or(OperStop::InputEnded)?;
+                if !name.trim_matches(' ').is_empty() {
+                    // OPEN with STATUS='UNKNOWN': an old file is rewritten.
+                    let dir = &cx.files.as_deref().expect("checked").dir;
+                    let path = dir.join(name.trim_end_matches(' '));
+                    let file = std::fs::File::create(&path)
+                        .map_err(|e| OperStop::WriteFailed(format!("{}: {e}", path.display())))?;
+                    forces = Some((name.to_string(), file));
+                }
+                let Some((_, file)) = forces.as_mut() else {
+                    say(out, "No action taken.");
+                    continue;
+                };
+                let print = cx
+                    .options
+                    .as_deref()
+                    .map_or([true, false, false, false], |o| o.print);
+                let s = cx.solver.as_deref_mut().expect("checked");
+                for (on, l) in
+                    print
+                        .iter()
+                        .zip([Listing::Ft, Listing::Fn, Listing::Fs, Listing::Fe])
+                {
+                    if !on {
+                        continue;
+                    }
+                    // Without a solution AVL writes whatever its arrays
+                    // hold; RAVL stops.
+                    let text = last_listing(s, cx.tables, *cx.irun, cx.references.as_deref(), l)
+                        .ok_or_else(|| OperStop::Unsupported(com.clone()))?;
+                    std::io::Write::write_all(file, &text_bytes(&text, cx.latin1))
+                        .map_err(|e| OperStop::WriteFailed(e.to_string()))?;
                 }
             }
             "M   " => {

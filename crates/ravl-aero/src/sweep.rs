@@ -2,7 +2,8 @@
 //! ([`crate::Prepared::solve_batch`]), the inputs then the totals and the
 //! Trefftz-plane values, with a reader. RAVL's own format; AVL has none.
 
-use crate::exec::{OperatingPoint, Solution, SolveError};
+use crate::exec::{AxisOptions, OperatingPoint, Solution, SolveError};
+use crate::sfforc::References;
 
 /// The output columns after the inputs, in order: the totals' CL, CD, CY
 /// (stability axes), Cl, Cm, Cn (body axes, `CMTOT`) and the Trefftz
@@ -10,6 +11,29 @@ use crate::exec::{OperatingPoint, Solution, SolveError};
 pub const OUTPUTS: [&str; 10] = [
     "CL", "CD", "CY", "Cl", "Cm", "Cn", "CLff", "CDff", "CYff", "e",
 ];
+
+/// The optional derivative columns (stability axes, as the `ST` listing
+/// prints them): CLa, CYb, Clp, Cmq, Cnr, Cma.
+pub const DERIVATIVES: [&str; 6] = ["CLa", "CYb", "Clp", "Cmq", "Cnr", "Cma"];
+
+/// [`DERIVATIVES`]' values of a solved state, with the `ST` listing's
+/// definitions (`refs` of the file, `axes` the session's axis options).
+#[must_use]
+pub fn derivative_values(
+    point: &OperatingPoint,
+    solution: &Solution,
+    refs: References,
+    axes: AxisOptions,
+) -> [f64; 6] {
+    use crate::dermats::{force_derivatives, moment_derivatives, stability_rates};
+    let dir = axes.dir();
+    let t = &solution.totals;
+    let fs = crate::vinfab(point.alpha, point.beta);
+    let rates = stability_rates(point.wrot, point.alpha, dir);
+    let f = force_derivatives(t, &fs, &rates, refs);
+    let m = moment_derivatives(t, &fs, &rates, point.alpha, dir, refs);
+    [f.cl.alpha, f.cy.beta, m.cl.p, m.cm.q, m.cn.r, m.cm.alpha]
+}
 
 /// One row of a sweep table.
 #[derive(Debug, Clone, PartialEq)]
@@ -25,20 +49,33 @@ pub struct SweepRow {
     /// [`OUTPUTS`]' values, or the solve's error text (commas written as
     /// semicolons, line breaks as blanks).
     pub result: Result<[f64; 10], String>,
+    /// [`DERIVATIVES`]' values, when the table carries them (none for a
+    /// failed state).
+    pub derivatives: Option<[f64; 6]>,
 }
 
 /// The header of a table with `n_controls` controls: `alpha,beta,wx,wy,wz`,
-/// `d1` to `dN`, [`OUTPUTS`], `error`.
+/// `d1` to `dN`, [`OUTPUTS`], [`DERIVATIVES`] when `derivatives`,
+/// `error`.
 #[must_use]
-pub fn header(n_controls: usize) -> String {
+pub fn header_with(n_controls: usize, derivatives: bool) -> String {
     let mut cols: Vec<String> = ["alpha", "beta", "wx", "wy", "wz"]
         .iter()
         .map(|s| (*s).to_string())
         .collect();
     cols.extend((1..=n_controls).map(|k| format!("d{k}")));
     cols.extend(OUTPUTS.iter().map(|s| (*s).to_string()));
+    if derivatives {
+        cols.extend(DERIVATIVES.iter().map(|s| (*s).to_string()));
+    }
     cols.push("error".to_string());
     cols.join(",")
+}
+
+/// [`header_with`] without the derivative columns.
+#[must_use]
+pub fn header(n_controls: usize) -> String {
+    header_with(n_controls, false)
 }
 
 /// The row of one solved (or failed) state.
@@ -58,6 +95,24 @@ pub fn row(point: &OperatingPoint, solution: &Result<Solution, SolveError>) -> S
             }
             Err(e) => Err(e.to_string().replace(',', ";").replace(['\n', '\r'], " ")),
         },
+        derivatives: None,
+    }
+}
+
+/// [`row`] with [`DERIVATIVES`]' values of a solved state.
+#[must_use]
+pub fn row_with_derivatives(
+    point: &OperatingPoint,
+    solution: &Result<Solution, SolveError>,
+    refs: References,
+    axes: AxisOptions,
+) -> SweepRow {
+    SweepRow {
+        derivatives: solution
+            .as_ref()
+            .ok()
+            .map(|s| derivative_values(point, s, refs, axes)),
+        ..row(point, solution)
     }
 }
 
@@ -66,6 +121,8 @@ pub fn row(point: &OperatingPoint, solution: &Result<Solution, SolveError>) -> S
 pub enum TableError {
     /// The states have different numbers of controls (a row, from 0).
     Controls { row: usize },
+    /// Some solved states have derivatives and others not (a row, from 0).
+    Derivatives { row: usize },
     /// The first line is not a sweep header.
     Header,
     /// Line `line` (from 1) does not fit the header.
@@ -78,6 +135,10 @@ impl std::fmt::Display for TableError {
             Self::Controls { row } => {
                 write!(f, "state {row} has another number of controls than state 0")
             }
+            Self::Derivatives { row } => write!(
+                f,
+                "state {row} has derivatives where the others have none, or none where they have"
+            ),
             Self::Header => write!(f, "the first line is not a sweep table header"),
             Self::Line { line } => write!(f, "line {line} does not fit the header"),
         }
@@ -92,14 +153,25 @@ impl std::error::Error for TableError {}
 ///
 /// # Errors
 /// [`TableError::Controls`] when the rows hold different numbers of
-/// controls.
+/// controls, [`TableError::Derivatives`] when some solved rows carry
+/// derivatives and others not (or a failed row carries them).
 pub fn table_csv(rows: &[SweepRow]) -> Result<String, TableError> {
     use std::fmt::Write;
     let nc = rows.first().map_or(0, |r| r.delcon.len());
     if let Some(row) = rows.iter().position(|r| r.delcon.len() != nc) {
         return Err(TableError::Controls { row });
     }
-    let mut out = header(nc);
+    let with = rows
+        .iter()
+        .find(|r| r.result.is_ok())
+        .is_some_and(|r| r.derivatives.is_some());
+    if let Some(row) = rows
+        .iter()
+        .position(|r| r.derivatives.is_some() != (with && r.result.is_ok()))
+    {
+        return Err(TableError::Derivatives { row });
+    }
+    let mut out = header_with(nc, with);
     out.push('\n');
     for r in rows {
         let mut fields: Vec<String> = [r.alpha, r.beta, r.wrot[0], r.wrot[1], r.wrot[2]]
@@ -110,10 +182,12 @@ pub fn table_csv(rows: &[SweepRow]) -> Result<String, TableError> {
         match &r.result {
             Ok(v) => {
                 fields.extend(v.iter().map(|x| format!("{x:?}")));
+                fields.extend(r.derivatives.iter().flatten().map(|x| format!("{x:?}")));
                 fields.push(String::new());
             }
             Err(e) => {
-                fields.extend(std::iter::repeat_n(String::new(), OUTPUTS.len()));
+                let blanks = OUTPUTS.len() + if with { DERIVATIVES.len() } else { 0 };
+                fields.extend(std::iter::repeat_n(String::new(), blanks));
                 fields.push(e.clone());
             }
         }
@@ -131,10 +205,12 @@ pub fn read_table_csv(text: &str) -> Result<Vec<SweepRow>, TableError> {
     let mut lines = text.lines();
     let first = lines.next().ok_or(TableError::Header)?;
     let ncols = first.split(',').count();
+    let with = first.ends_with(&format!("{},error", DERIVATIVES.join(",")));
+    let nd = if with { DERIVATIVES.len() } else { 0 };
     let nc = ncols
-        .checked_sub(5 + OUTPUTS.len() + 1)
+        .checked_sub(5 + OUTPUTS.len() + nd + 1)
         .ok_or(TableError::Header)?;
-    if first != header(nc) {
+    if first != header_with(nc, with) {
         return Err(TableError::Header);
     }
     let mut out = Vec::new();
@@ -149,16 +225,19 @@ pub fn read_table_csv(text: &str) -> Result<Vec<SweepRow>, TableError> {
             .iter()
             .map(|s| num(s))
             .collect::<Result<_, _>>()?;
-        let outs = &f[5 + nc..5 + nc + OUTPUTS.len()];
+        let outs = &f[5 + nc..5 + nc + OUTPUTS.len() + nd];
         let error = f[ncols - 1];
-        let result = if error.is_empty() {
+        let (result, derivatives) = if error.is_empty() {
             let v: Vec<f64> = outs.iter().map(|s| num(s)).collect::<Result<_, _>>()?;
-            Ok(v.try_into().map_err(|_| bad())?)
+            let d = with
+                .then(|| v[OUTPUTS.len()..].try_into().map_err(|_| bad()))
+                .transpose()?;
+            (Ok(v[..OUTPUTS.len()].try_into().map_err(|_| bad())?), d)
         } else {
             if outs.iter().any(|s| !s.is_empty()) {
                 return Err(bad());
             }
-            Err(error.to_string())
+            (Err(error.to_string()), None)
         };
         out.push(SweepRow {
             alpha: inputs[0],
@@ -166,6 +245,7 @@ pub fn read_table_csv(text: &str) -> Result<Vec<SweepRow>, TableError> {
             wrot: [inputs[2], inputs[3], inputs[4]],
             delcon: inputs[5..].to_vec(),
             result,
+            derivatives,
         });
     }
     Ok(out)

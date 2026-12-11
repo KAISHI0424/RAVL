@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-solve \- Run one run case of a configuration (.avl, with the .run file beside it) and print AVL\*(Aqs total forces (the FT listing)
 .SH SYNOPSIS
-\fBravl solve\fR [\fB\-\-case\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-surfaces\fR] [\fB\-\-strips\fR] [\fB\-\-elements\fR] [\fB\-\-bodies\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl solve\fR [\fB\-\-case\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-surfaces\fR] [\fB\-\-strips\fR] [\fB\-\-elements\fR] [\fB\-\-bodies\fR] [\fB\-\-json\fR] [\fB\-\-mrf\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration (.avl, with the .run file beside it) and print AVL\*(Aqs total forces (the FT listing)
 .SH OPTIONS
@@ -38,6 +38,9 @@ Also print the forces of each body (AVL\*(Aqs FB listing)
 .TP
 \fB\-\-json\fR
 Print the state, total forces, and each surface\*(Aqs and strip\*(Aqs forces as one JSON object instead (see docs/cli\-json.md)
+.TP
+\fB\-\-mrf\fR \fI<DIR>\fR
+Also write AVL\*(Aqs machine\-readable files of each solved case (ft\-N.txt, st\-N.txt, sb\-N.txt, sm\-N.txt, fn\-N.txt and fs\-N.txt for run case N) into this folder, made if missing
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

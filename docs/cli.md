@@ -139,6 +139,7 @@ Usage: `ravl solve [OPTIONS] <FILE>`
 | `--elements` |  |  | Also print the vortex strengths and loads of each element (AVL's FE listing) |
 | `--bodies` |  |  | Also print the forces of each body (AVL's FB listing) |
 | `--json` |  |  | Print the state, total forces, and each surface's and strip's forces as one JSON object instead (see docs/cli-json.md) |
+| `--mrf` | `<DIR>` |  | Also write AVL's machine-readable files of each solved case (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and fs-N.txt for run case N) into this folder, made if missing |
 
 ## `ravl derivs`
 

@@ -1236,6 +1236,38 @@ pub fn weissinger_circulation(
     solve_dense(a)
 }
 
+/// Flap effectiveness `cl_δ/cl_α` of AVL's element-fraction flap model on
+/// a 2D flat plate of `n` equal lumped-vortex panels (vortex at each
+/// panel's quarter point, tangency at its three-quarter point, as AVL's
+/// `Nchord n` with `Cspace 0`): each panel's normal turns by `f δ`, `f`
+/// the part of the panel's chord behind the hinge `x_hinge` (AVL's
+/// `FRACTE − FRACLE` in `amake.f` MAKESURF). Tends to thin-airfoil
+/// theory ([`flap_effectiveness`]) as `n` grows.
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., sections
+/// 5.4 and 11.1 (discrete vortex method); AVL 3.52 `amake.f` lines 541
+/// to 549.
+pub fn element_fraction_flap_2d(x_hinge: f64, n: usize) -> f64 {
+    let dx = 1.0 / n as f64;
+    let solve_with = |rhs: &dyn Fn(usize) -> f64| {
+        let mut a = vec![vec![0.0; n + 1]; n];
+        for (i, row) in a.iter_mut().enumerate() {
+            let xc = (i as f64 + 0.75) * dx;
+            for (j, cell) in row.iter_mut().take(n).enumerate() {
+                let d = xc - (j as f64 + 0.25) * dx;
+                *cell = -1.0 / (2.0 * PI * d);
+            }
+            row[n] = -rhs(i);
+        }
+        2.0 * solve_dense(a).iter().sum::<f64>()
+    };
+    let frac = |i: usize| {
+        let (x0, x1) = (i as f64 * dx, (i as f64 + 1.0) * dx);
+        ((x1 - x_hinge.clamp(x0, x1)) / dx).clamp(0.0, 1.0)
+    };
+    solve_with(&frac) / solve_with(&|_| 1.0)
+}
+
 /// Gaussian elimination with partial pivoting of an augmented matrix.
 fn solve_dense(mut a: Vec<Vec<f64>>) -> Vec<f64> {
     let n = a.len();

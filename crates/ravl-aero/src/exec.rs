@@ -1480,6 +1480,10 @@ pub struct Prepared {
     gd: Vec<[Vec<f64>; crate::unit::UNITS]>,
     gg: Vec<[Vec<f64>; crate::unit::UNITS]>,
     mats: crate::velsum::VelocityMatrices,
+    /// The unit solutions' velocities ([`crate::velsum::unit_velocities`]),
+    /// built on the first [`Prepared::solve_fast`]: the AVL-compatible
+    /// path never pays for them.
+    unit_v: std::sync::OnceLock<crate::velsum::UnitVelocities>,
     lines: Vec<crate::body::BodyLine>,
     trace: Vec<crate::tpforc::TraceStrip>,
 }
@@ -1529,6 +1533,7 @@ impl Prepared {
             gd,
             gg,
             mats,
+            unit_v: std::sync::OnceLock::new(),
             lines,
             trace,
         })
@@ -1579,6 +1584,50 @@ impl Prepared {
         point: &OperatingPoint,
         deldes: &[f64],
     ) -> Result<Solution, SolveError> {
+        self.solve_with(file, mesh, point, deldes, false)
+    }
+
+    /// [`Prepared::solve`] with the velocities from the unit solutions'
+    /// velocities ([`crate::velsum::velsum_fast`], O(N) per state; plan
+    /// B3a), built once on the first call. Equal to [`Prepared::solve`]
+    /// to round-off, not bit for bit: for sweeps, not for AVL's numbers.
+    ///
+    /// # Errors
+    /// As [`Prepared::solve`].
+    ///
+    /// # Panics
+    /// As [`Prepared::solve`].
+    pub fn solve_fast(
+        &self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<Solution, SolveError> {
+        self.solve_with(file, mesh, point, deldes, true)
+    }
+
+    /// The unit solutions' velocities, built on the first call.
+    #[must_use]
+    pub fn unit_velocities(&self) -> &crate::velsum::UnitVelocities {
+        self.unit_v.get_or_init(|| {
+            let sol = crate::unit::UnitSolutions {
+                g0: self.g0.clone(),
+                gd: self.gd.clone(),
+                gg: self.gg.clone(),
+            };
+            crate::velsum::unit_velocities(&self.mats, &sol)
+        })
+    }
+
+    fn solve_with(
+        &self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+        fast: bool,
+    ) -> Result<Solution, SolveError> {
         assert!(
             self.serves(point),
             "the setup is for another Mach number or reference point"
@@ -1599,7 +1648,17 @@ impl Prepared {
         };
         let (beta, planes, core) = (self.beta, self.planes, self.core);
         let circ = gamsum(&self.g0, &self.gd, &self.gg, &point.delcon, deldes, &flow);
-        let vel = velsum(&self.mats, &circ, self.body_v.as_ref(), &flow);
+        let vel = if fast {
+            crate::velsum::velsum_fast(
+                self.unit_velocities(),
+                self.body_v.as_ref(),
+                &point.delcon,
+                deldes,
+                &flow,
+            )
+        } else {
+            velsum(&self.mats, &circ, self.body_v.as_ref(), &flow)
+        };
 
         let forces = vortex_forces(mesh, &circ, &vel, &flow, r);
         let hinges = hinge_moments(mesh, &forces, refs);

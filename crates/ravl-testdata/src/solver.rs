@@ -539,6 +539,13 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
+/// Every row key of a solver dump, in the order the rows come (described
+/// in `docs/solver-dump.md`).
+#[must_use]
+pub fn solver_keys() -> &'static [&'static str] {
+    &KEYS
+}
+
 const KEYS: [&str; 71] = [
     "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
     "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG", "GDSTATE", "GDD", "GDG",

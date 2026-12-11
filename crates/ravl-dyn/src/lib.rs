@@ -83,8 +83,9 @@ pub use listing::{mode_list, run_list, sys_text};
 pub use locus::{LocusError, LocusRow, level_density, level_speed_locus, locus_table, root_locus};
 pub use names::{ModeInfo, ModeName, mode_info, mode_infos};
 pub use response::{
-    discretize, doublet_response, expm, frequency_response, gust_inputs, gust_response,
-    initial_response, sampled_response, step_response,
+    CSV_HEADER, CsvError, discretize, doublet_response, expm, frequency_response, gust_inputs,
+    gust_response, initial_response, read_response_csv, response_csv, sampled_response,
+    step_response,
 };
 pub use runchk::{ill_posed_message, run_check};
 pub use sysmat::{Missing, NSYS, StateSpace, SysInputs, appmat, refusal_text, sysmat};

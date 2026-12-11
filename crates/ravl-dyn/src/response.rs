@@ -286,3 +286,110 @@ pub fn gust_inputs(a: &[[f64; NSYS]; NSYS]) -> Vec<Vec<f64>> {
 pub fn gust_response(a: &[[f64; NSYS]; NSYS], gust: [f64; 3], times: &[f64]) -> Vec<[f64; NSYS]> {
     step_response(a, &gust_inputs(a), &gust, times)
 }
+
+/// The column names of a response CSV: time, then the twelve states in
+/// AVL's order (`sysmat::je`).
+pub const CSV_HEADER: [&str; NSYS + 1] = [
+    "t", "u", "w", "q", "theta", "v", "p", "r", "phi", "x", "y", "z", "psi",
+];
+
+/// A time history as CSV: the header line, then one line per time with
+/// the time and the twelve states, each number written in Rust's shortest
+/// form that reads back to the same bits.
+///
+/// # Panics
+/// When `times` and `states` differ in length.
+#[must_use]
+pub fn response_csv(times: &[f64], states: &[[f64; NSYS]]) -> String {
+    assert_eq!(times.len(), states.len(), "one state per time");
+    let mut out = CSV_HEADER.join(",");
+    out.push('\n');
+    for (t, x) in times.iter().zip(states) {
+        out.push_str(&t.to_string());
+        for v in x {
+            out.push(',');
+            out.push_str(&v.to_string());
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// Why a response CSV could not be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CsvError {
+    /// The first line is not [`CSV_HEADER`].
+    Header(String),
+    /// A line has another number of fields than the header.
+    Fields {
+        /// The line, 1-based.
+        line: usize,
+        /// Its number of fields.
+        found: usize,
+    },
+    /// A field is not a number.
+    Number {
+        /// The line, 1-based.
+        line: usize,
+        /// The column, 1-based.
+        column: usize,
+        /// The field's text.
+        text: String,
+    },
+}
+
+impl std::fmt::Display for CsvError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Header(h) => write!(
+                f,
+                "line 1: expected the header {:?}, found {h:?}",
+                CSV_HEADER.join(",")
+            ),
+            Self::Fields { line, found } => {
+                write!(f, "line {line}: {found} fields, expected {}", NSYS + 1)
+            }
+            Self::Number { line, column, text } => {
+                write!(f, "line {line}, column {column}: {text:?} is not a number")
+            }
+        }
+    }
+}
+
+impl std::error::Error for CsvError {}
+
+/// Reads a CSV that [`response_csv`] wrote (CRLF line ends accepted, a
+/// last line without its end too) back into the times and states.
+///
+/// # Errors
+/// On another header, a line with another number of fields, or a field
+/// that is not a number.
+pub fn read_response_csv(text: &str) -> Result<(Vec<f64>, Vec<[f64; NSYS]>), CsvError> {
+    let mut lines = text.lines();
+    let header = lines.next().unwrap_or("").trim_end_matches('\r');
+    if header != CSV_HEADER.join(",") {
+        return Err(CsvError::Header(header.to_string()));
+    }
+    let (mut times, mut states) = (Vec::new(), Vec::new());
+    for (k, l) in lines.enumerate() {
+        let line = k + 2;
+        let fields: Vec<&str> = l.trim_end_matches('\r').split(',').collect();
+        if fields.len() != NSYS + 1 {
+            return Err(CsvError::Fields {
+                line,
+                found: fields.len(),
+            });
+        }
+        let mut nums = [0.0; NSYS + 1];
+        for (c, (f, n)) in fields.iter().zip(&mut nums).enumerate() {
+            *n = f.parse().map_err(|_| CsvError::Number {
+                line,
+                column: c + 1,
+                text: (*f).to_string(),
+            })?;
+        }
+        times.push(nums[0]);
+        states.push(std::array::from_fn(|i| nums[i + 1]));
+    }
+    Ok((times, states))
+}

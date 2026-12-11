@@ -1283,6 +1283,25 @@ pub fn element_fraction_flap_at(
     solve_with(&frac) / solve_with(&|_| 1.0)
 }
 
+/// Lift slope `cl_α` per radian of a 2D flat plate of chord 1 made of
+/// lumped vortices at `vortex` with tangency points at `control` (chord
+/// fractions), such as AVL's spacing with a `CLAF` lift-slope factor
+/// (`ravl_geom::spacing::cspacer`), which moves the control points.
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., sections
+/// 5.4 and 11.1.
+pub fn lumped_plate_lift_slope(vortex: &[f64], control: &[f64]) -> f64 {
+    let n = vortex.len();
+    let mut a = vec![vec![0.0; n + 1]; n];
+    for (i, row) in a.iter_mut().enumerate() {
+        for (j, cell) in row.iter_mut().take(n).enumerate() {
+            *cell = -1.0 / (2.0 * PI * (control[i] - vortex[j]));
+        }
+        row[n] = -1.0;
+    }
+    2.0 * solve_dense(a).iter().sum::<f64>()
+}
+
 /// Gaussian elimination with partial pivoting of an augmented matrix.
 fn solve_dense(mut a: Vec<Vec<f64>>) -> Vec<f64> {
     let n = a.len();

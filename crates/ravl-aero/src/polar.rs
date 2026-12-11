@@ -653,3 +653,75 @@ pub fn case_polars(case: &ravl_io::case::Case) -> Result<Option<SpanPolars>, Cas
         .map(Some)
         .map_err(|e| fail(Some(e), String::new()))
 }
+
+/// Why [`solve_with_span_polars`] gave no solution.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PolarSolveError {
+    /// AVL's stop on the spanwise spacing, from the strips' weights.
+    Spacing(ravl_geom::span::SpanSpacingStop),
+    /// The solve itself.
+    Solve(crate::exec::SolveError),
+    /// `reynolds` does not hold one number per strip of the mesh.
+    StripCount {
+        /// The mesh's strips.
+        strips: usize,
+        /// The Reynolds numbers given.
+        reynolds: usize,
+    },
+}
+
+impl std::fmt::Display for PolarSolveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Spacing(e) => {
+                write!(f, "cannot adjust spanwise spacing at section {}", e.section)
+            }
+            Self::Solve(e) => write!(f, "{e}"),
+            Self::StripCount { strips, reynolds } => write!(
+                f,
+                "{reynolds} Reynolds numbers for {strips} strips: give one per strip"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for PolarSolveError {}
+
+/// A solve with span polars in one call (RAVL's own, improvement plan
+/// P5-P7): each strip's profile drag ([`polar_drag`]) and section moment
+/// ([`polar_moment`]) at its Reynolds number `reynolds[j]` (for a run case,
+/// [`strip_reynolds_for_case`]) and the point's Mach number, through
+/// [`crate::exec::Prepared::solve_with_polar_moments`]. With `polars`
+/// `None` this is [`crate::exec::Prepared::solve`] (bit for bit) and
+/// `reynolds` is not used.
+///
+/// # Errors
+/// [`PolarSolveError`]: the spacing stop, a Reynolds list of the wrong
+/// length, or the solve's own error.
+pub fn solve_with_span_polars(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    point: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+    polars: Option<&SpanPolars>,
+    reynolds: &[f64],
+) -> Result<crate::exec::Solution, PolarSolveError> {
+    let Some(polars) = polars else {
+        return prepared
+            .solve(file, mesh, point, deldes)
+            .map_err(PolarSolveError::Solve);
+    };
+    if reynolds.len() != mesh.strips.len() {
+        return Err(PolarSolveError::StripCount {
+            strips: mesh.strips.len(),
+            reynolds: reynolds.len(),
+        });
+    }
+    let weights = strip_weights(file).map_err(PolarSolveError::Spacing)?;
+    let drag = polar_drag(polars, &weights, reynolds, point.mach);
+    let moment = polar_moment(polars, &weights, reynolds, point.mach);
+    prepared
+        .solve_with_polar_moments(file, mesh, point, deldes, &drag, &moment)
+        .map_err(PolarSolveError::Solve)
+}

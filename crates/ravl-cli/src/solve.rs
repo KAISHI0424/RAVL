@@ -79,7 +79,9 @@ pub(crate) fn run_file(run: &Path, controls: &[&[u8]], quiet: bool) -> Result<Ru
 /// can't be read or is refused, when the run case doesn't exist, when
 /// its trim fails, or when the solver stops.
 pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings) -> ExitCode {
-    let command = if listings.loads.is_some() {
+    let command = if listings.check_solve {
+        "check"
+    } else if listings.loads.is_some() {
         "loads"
     } else if listings.as_run {
         "run"
@@ -205,6 +207,9 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         mrf_text: std::cell::RefCell::new(String::new()),
         stages: std::cell::RefCell::new(Vec::new()),
     };
+    if model.listings.check_solve {
+        return model.check_cases(&run);
+    }
     let code = model.print_cases(case, &run, &fail);
     // `--output FILE` (T904): what would have gone to stdout, if anything.
     if let (Some(out), Some(sink)) = (&model.listings.output, &model.sink) {
@@ -450,6 +455,9 @@ pub struct Listings {
     pub loads: Option<f64>,
     /// `ravl solve --timing` (T355): each case's stage times on stderr.
     pub timing: bool,
+    /// `ravl check --solve` (T941): solve every run case and print what
+    /// went wrong as check diagnostics instead of any listing.
+    pub check_solve: bool,
 }
 
 /// ST's columns of the controls or design variables.
@@ -525,7 +533,9 @@ fn hinge_rows<'a>(
 impl Model<'_> {
     /// `ravl solve`, `ravl derivs` or `ravl hinge`, for messages.
     fn command(&self) -> &'static str {
-        if self.listings.loads.is_some() {
+        if self.listings.check_solve {
+            "ravl check"
+        } else if self.listings.loads.is_some() {
             "ravl loads"
         } else if self.listings.as_run {
             "ravl run"
@@ -1171,7 +1181,11 @@ impl Model<'_> {
         // T1015: RAVL's own solver warnings (a nearly singular influence
         // matrix, T995), which AVL does not give, on stderr so scripts
         // see them; stdout stays AVL's listing.
-        for w in &solution.warnings {
+        for w in solution
+            .warnings
+            .iter()
+            .filter(|_| !self.listings.check_solve)
+        {
             eprintln!(
                 "{}: warning: run case {case} of {}: {w}",
                 self.command(),
@@ -1231,6 +1245,56 @@ impl Model<'_> {
             })
             .collect();
         Ok(write_csv(&loads))
+    }
+
+    /// `ravl check --solve` (T941): every run case solved as `ravl solve
+    /// --case all` solves it; on stdout a line per failed trim or other
+    /// error (`RUN: run case K: error: ...`) and per solver warning
+    /// (`FILE: run case K: warning: ...`), then a summary line. Exit code 1
+    /// when a case failed.
+    fn check_cases(&self, run: &RunFile) -> ExitCode {
+        let n = match run {
+            RunFile::Read { tables, .. } => tables.nrun,
+            _ => 1,
+        };
+        let run_name = self.run_name();
+        let mut text = String::new();
+        let (mut failed, mut warned) = (0, 0);
+        for k in 1..=n {
+            match self.solved(k) {
+                Ok(s) => {
+                    for w in &s.solution.warnings {
+                        warned += 1;
+                        text.push_str(&format!("{}: run case {k}: warning: {w}\n", self.name));
+                    }
+                }
+                Err(Stop::TrimFailed(why)) => {
+                    failed += 1;
+                    let prefix = format!("run case {k} of {run_name}: ");
+                    let msg = why.strip_prefix(&prefix).unwrap_or(&why);
+                    text.push_str(&format!("{run_name}: run case {k}: error: {msg}\n"));
+                }
+                Err(Stop::Error(msg)) => {
+                    failed += 1;
+                    text.push_str(&format!("{}: run case {k}: error: {msg}\n", self.name));
+                }
+            }
+        }
+        let plural =
+            |k: usize, one: &str, many: &str| format!("{k} {}", if k == 1 { one } else { many });
+        text.push_str(&format!(
+            "{}: solved {}, {} failed, {}\n",
+            self.name,
+            plural(n - failed, "run case", "run cases"),
+            failed,
+            plural(warned, "warning", "warnings")
+        ));
+        let _ = std::io::stdout().lock().write_all(text.as_bytes());
+        if failed > 0 {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        }
     }
 
     /// `f()`, its time kept as stage `name` when `--timing` is on.

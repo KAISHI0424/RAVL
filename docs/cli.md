@@ -43,6 +43,7 @@ Usage: `ravl check [OPTIONS] <FILE>`
 | `--controls` |  |  | After the report, print AVL's variable/constraint table with the D1 ... Dn control variables, as OPER first shows it (with --json: a "controls" list) |
 | `--limits` |  |  | After the report, print the file's counts against AVL 3.52's array limits (with --json: a "limits" list) |
 | `--names` |  |  | Before the report, list the surfaces and bodies (and their YDUPLICATE images) as AVL's LOAD prints them ("Building surface: ..."); text output only |
+| `--solve` |  |  | Then also solve every run case as `ravl solve --case all` does (trimmed from a fresh session) and report a failed trim (exit code 1) or a solver warning as a diagnostic line, with a summary line (text output only) |
 
 ## `ravl mass`
 

@@ -43,7 +43,8 @@ fn the_command_line_is_the_programs() {
                     "json".into(),
                     "controls".into(),
                     "limits".into(),
-                    "names".into()
+                    "names".into(),
+                    "solve".into()
                 ]
             ),
             (

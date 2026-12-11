@@ -33,7 +33,24 @@ fn run(cli: Cli) -> ExitCode {
             controls,
             limits,
             names,
-        } => check::run(&file, json, controls, limits, names),
+            solve,
+        } => {
+            let code = check::run(&file, json, controls, limits, names);
+            if !solve || code != std::process::ExitCode::SUCCESS {
+                code
+            } else {
+                solve::run(
+                    &file,
+                    ravl_cli::cli::CaseArg::All,
+                    &solve::Overrides::default(),
+                    solve::Listings {
+                        quiet: true,
+                        check_solve: true,
+                        ..solve::Listings::default()
+                    },
+                )
+            }
+        }
         Command::Mass {
             file,
             avl,
@@ -103,6 +120,7 @@ fn run(cli: Cli) -> ExitCode {
                 as_run: false,
                 loads: None,
                 timing,
+                check_solve: false,
             },
         ),
         Command::Derivs {

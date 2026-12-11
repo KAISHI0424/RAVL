@@ -72,6 +72,12 @@ pub enum Command {
         /// ..."); text output only
         #[arg(long)]
         names: bool,
+        /// Then also solve every run case as `ravl solve --case all` does
+        /// (trimmed from a fresh session) and report a failed trim (exit
+        /// code 1) or a solver warning as a diagnostic line, with a
+        /// summary line (text output only)
+        #[arg(long, conflicts_with = "json")]
+        solve: bool,
     },
     /// Print the mass summary of a mass file (.mass), as AVL's MASS command does
     Mass {

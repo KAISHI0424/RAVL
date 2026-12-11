@@ -207,6 +207,7 @@ pub mod outsurf;
 pub mod outtot;
 pub mod refmenu;
 pub mod sfforc;
+pub mod sweep;
 pub mod totals;
 pub mod tpforc;
 pub mod trimmenu;

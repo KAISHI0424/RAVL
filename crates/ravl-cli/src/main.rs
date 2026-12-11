@@ -266,6 +266,8 @@ fn run(cli: Cli) -> ExitCode {
         Command::Grid {
             file,
             case,
+            run,
+            designs,
             vary,
             fast,
             derivatives,
@@ -277,8 +279,12 @@ fn run(cli: Cli) -> ExitCode {
         } => solve::run(
             &file,
             ravl_cli::cli::CaseArg::One(case),
-            &solve::Overrides::default(),
+            &solve::Overrides {
+                designs,
+                ..solve::Overrides::default()
+            },
             solve::Listings {
+                run,
                 output,
                 force,
                 quiet,

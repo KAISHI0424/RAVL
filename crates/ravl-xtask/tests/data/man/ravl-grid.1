@@ -4,13 +4,19 @@
 .SH NAME
 ravl\-grid \- Solve a full\-factorial grid of states about a run case\*(Aqs state (a RAVL addition): every combination of the \-\-vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz\-plane values
 .SH SYNOPSIS
-\fBravl grid\fR [\fB\-\-case\fR] [\fB\-\-fast\fR] [\fB\-\-derivatives\fR] [\fB\-\-json\fR] [\fB\-\-timing\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-vary\fR> <\fIFILE\fR> 
+\fBravl grid\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-design\fR] [\fB\-\-fast\fR] [\fB\-\-derivatives\fR] [\fB\-\-json\fR] [\fB\-\-timing\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-vary\fR> <\fIFILE\fR> 
 .SH DESCRIPTION
 Solve a full\-factorial grid of states about a run case\*(Aqs state (a RAVL addition): every combination of the \-\-vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz\-plane values
 .SH OPTIONS
 .TP
 \fB\-\-case\fR \fI<N>\fR [default: 1]
 The run case whose state (trimmed when the case needs it) the grid varies, from 1
+.TP
+\fB\-\-run\fR \fI<FILE>\fR
+Read the run cases from this .run file instead of the one beside the .avl file
+.TP
+\fB\-\-design\fR \fI<NAME=VAL>\fR
+Set a design variable (AVL\*(Aqs DELDES) for the case\*(Aqs state and every state of the grid; may be given once per design variable (they are zero otherwise, as in AVL)
 .TP
 \fB\-\-vary\fR \fI<VAR=FROM:TO:COUNT>\fR
 A variable and its values: alpha or beta (degrees), wx, wy or wz (the rotation rate in geometry axes, per unit speed and length), mach, xref, or a control\*(Aqs name (degrees); give one \-\-vary per variable, the first changing slowest

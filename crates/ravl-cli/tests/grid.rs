@@ -13,6 +13,8 @@
 //!   exact message (exit 1); a bad range exit 2; `--output` and `--force`.
 //! - T954: rate axes `wx`, `wy`, `wz` set the rotation rate's geometry-axis
 //!   components as given, with alpha too.
+//! - T955: `--design` (testdes, the default case) and `--run` (a copy of
+//!   plane.run; a missing file's exact error).
 //! - T953: `--timing` names the states and the setups `solve_grid` counts
 //!   (2 on the fast path for plane's 2 Mach x 2 xref values, 4 without),
 //!   then the stages; stdout is unchanged byte for byte.
@@ -79,6 +81,17 @@ fn base(m: &Model) -> OperatingPoint {
 
 /// The table the library gives for `vary` (CLI units) about `base`.
 fn expected(m: &Model, vary: &[(&str, &[f64])], fast: bool, derivatives: bool) -> String {
+    expected_with(m, vary, fast, derivatives, &vec![0.0; m.mesh.n_designs])
+}
+
+/// [`expected`] with design values `deldes` (T955).
+fn expected_with(
+    m: &Model,
+    vary: &[(&str, &[f64])],
+    fast: bool,
+    derivatives: bool,
+    deldes: &[f64],
+) -> String {
     let dtr = std::f64::consts::PI / 180.0;
     let axes: Vec<SweepAxis> = vary
         .iter()
@@ -100,13 +113,12 @@ fn expected(m: &Model, vary: &[(&str, &[f64])], fast: bool, derivatives: bool) -
         })
         .collect();
     let points = grid(&base(m), &axes, &m.file.control_names()).unwrap();
-    let deldes = vec![0.0; m.mesh.n_designs];
     let results = if fast {
-        solve_grid(&m.file, &m.mesh, &points, &deldes, true).0
+        solve_grid(&m.file, &m.mesh, &points, deldes, true).0
     } else {
         points
             .iter()
-            .map(|p| solve(&m.file, &m.mesh, p, &deldes))
+            .map(|p| solve(&m.file, &m.mesh, p, deldes))
             .collect()
     };
     let refs = references(&m.file.header);
@@ -256,8 +268,8 @@ fn refusals() {
     assert_eq!(out.status.code(), Some(2));
 }
 
-fn scratch() -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ravl-grid-{}", std::process::id()));
+fn scratch(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ravl-grid-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -265,7 +277,7 @@ fn scratch() -> PathBuf {
 
 #[test]
 fn output_file() {
-    let dir = scratch();
+    let dir = scratch("output");
     let f = dir.join("t.csv");
     let avl = runs_dir().join("test.avl");
     let args = [
@@ -398,4 +410,60 @@ fn rate_axes() {
             "{axis}"
         );
     }
+}
+
+/// T955: `--design` and `--run`.
+#[test]
+fn designs_and_run_files() {
+    let testdes = model("testdes");
+    assert!(matches!(testdes.run, RunFile::Missing));
+    let mut deldes = vec![0.0; testdes.mesh.n_designs];
+    deldes[1] = 3.0;
+    deldes[4] = -1.5;
+    let vary: &[(&str, &[f64])] = &[("alpha", &[0.0, 2.0])];
+    let got = table(&[
+        "testdes.avl",
+        "--vary",
+        "alpha=0:2:2",
+        "--design",
+        "Des2=3",
+        "--design=Des5=-1.5",
+    ]);
+    assert_eq!(got, expected_with(&testdes, vary, false, false, &deldes));
+    assert_ne!(got, expected(&testdes, vary, false, false));
+    let out = ravl(
+        &runs_dir(),
+        &["testdes.avl", "--vary", "alpha=0:2:2", "--design", "X=1"],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "ravl grid: --design X=1: testdes.avl has no design variable named \"X\" (its design \
+         variables: Des1, Des2, Des3, Des4, Des5)\n"
+    );
+
+    let dir = scratch("run");
+    let copy = dir.join("other.run");
+    std::fs::copy(runs_dir().join("plane.run"), &copy).unwrap();
+    let avl = runs_dir().join("plane.avl");
+    let args = [avl.to_str().unwrap(), "--vary", "alpha=0:2:2"];
+    let plain = ravl(&dir, &args);
+    let mut with_run = args.to_vec();
+    with_run.extend(["--run", copy.to_str().unwrap()]);
+    let other = ravl(&dir, &with_run);
+    assert!(other.status.success());
+    assert!(other.stdout == plain.stdout);
+    let missing = dir.join("none.run");
+    let mut bad = args.to_vec();
+    bad.extend(["--run", missing.to_str().unwrap()]);
+    let out = ravl(&dir, &bad);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .starts_with(&format!("ravl grid: can't read {}: ", missing.display())),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
 }

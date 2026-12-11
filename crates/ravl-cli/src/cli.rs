@@ -643,6 +643,15 @@ pub enum Command {
         /// grid varies, from 1
         #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
         case: usize,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
+        /// Set a design variable (AVL's DELDES) for the case's state and
+        /// every state of the grid; may be given once per design variable
+        /// (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
         /// A variable and its values: alpha or beta (degrees), wx, wy or wz
         /// (the rotation rate in geometry axes, per unit speed and length),
         /// mach, xref, or a control's name (degrees); give one --vary per

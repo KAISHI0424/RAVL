@@ -203,6 +203,8 @@ fn the_command_line_is_the_programs() {
                 "grid".to_string(),
                 vec![
                     "case".into(),
+                    "run".into(),
+                    "design".into(),
                     "vary".into(),
                     "fast".into(),
                     "derivatives".into(),

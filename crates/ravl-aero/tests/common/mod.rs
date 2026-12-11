@@ -482,3 +482,34 @@ fn compare_line_pairs(avl_lines: &[&str], our_lines: &[&str]) -> usize {
     }
     noise
 }
+
+/// AVL's run cases for a case without a `.run` file: one `RUNINI` case
+/// from the `.avl` file's header (no mass file).
+pub fn runini_tables(
+    file: &ravl_io::avl::AvlFile,
+    n_controls: usize,
+) -> ravl_io::run::read::RunTables {
+    use ravl_io::run::tables::{CaseDefaults, ICTOT, RunCase, Slot};
+    let h = &file.header;
+    let d = CaseDefaults {
+        mach: h.mach,
+        xyz_ref: h.xyz_ref,
+        cd_ref: h.cdp_used(),
+        ..CaseDefaults::default()
+    };
+    let rc = RunCase::initial(n_controls, &d);
+    let mut t = ravl_io::run::read::RunTables::zeroed(n_controls);
+    t.nrun = 1;
+    t.icon[0] = rc
+        .constraints
+        .iter()
+        .map(|c| match c {
+            Slot::Fixed(c) => c.index(),
+            Slot::Control(n) => ICTOT + n,
+        })
+        .collect();
+    t.conval[0] = rc.constraint_values;
+    t.parval[0] = rc.parameters;
+    t.titles[0] = Some(rc.title);
+    t
+}

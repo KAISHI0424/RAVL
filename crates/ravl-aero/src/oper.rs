@@ -9,7 +9,9 @@ use std::path::PathBuf;
 
 use crate::exec::TrimError;
 use crate::listings::Listing;
-use crate::operx::{OperSolver, execute, execute_all, last_listing_as};
+use crate::operx::{
+    OperSolver, execute, execute_all, last_listing_as, symmetry_lines, with_symmetry,
+};
 use crate::options::{OperOptions, options_menu};
 use crate::refmenu::{References, reference_menu};
 use crate::trimmenu::{TrimContext, TrimKind, trim_menu};
@@ -436,12 +438,25 @@ fn run<'i>(
                 } else {
                     arg.clone()
                 };
-                let bytes = text_bytes(&text, cx.latin1);
-                let note = mrftot_note(which, use_mrf);
+                let sym = symmetry_lines(cx.file, cx.options.as_deref());
+                // OUTTOT's symmetry lines always go to the screen: inside
+                // the listing when it is shown there, alone for a file.
+                let ft_text = which == Listing::Ft && !use_mrf;
                 if name.trim_matches(' ').is_empty() {
-                    out.extend_from_slice(note.as_bytes());
-                    out.extend(bytes);
+                    let text = if ft_text {
+                        with_symmetry(&text, &sym)
+                    } else {
+                        text
+                    };
+                    out.extend_from_slice(mrftot_note(which, use_mrf).as_bytes());
+                    out.extend(text_bytes(&text, cx.latin1));
                 } else {
+                    let bytes = text_bytes(&text, cx.latin1);
+                    let note = if ft_text {
+                        sym
+                    } else {
+                        mrftot_note(which, use_mrf)
+                    };
                     let Some(files) = cx.files.as_deref() else {
                         return Err(OperStop::Unsupported(com));
                     };
@@ -489,7 +504,12 @@ fn run<'i>(
                         use_mrf,
                     )
                     .ok_or_else(|| OperStop::Unsupported(com.clone()))?;
-                    out.extend_from_slice(mrftot_note(l, use_mrf).as_bytes());
+                    let note = if l == Listing::Ft && !use_mrf {
+                        symmetry_lines(cx.file, cx.options.as_deref())
+                    } else {
+                        mrftot_note(l, use_mrf)
+                    };
+                    out.extend_from_slice(note.as_bytes());
                     std::io::Write::write_all(file, &text_bytes(&text, cx.latin1))
                         .map_err(|e| OperStop::WriteFailed(e.to_string()))?;
                 }
@@ -556,8 +576,6 @@ fn stripped(s: &str) -> &str {
     s.trim_matches(' ')
 }
 
-/// A title or message as AVL's bytes (Latin-1 when the session reads its
-/// files as Latin-1).
 /// The line `MRFTOT` prints on the screen whenever it writes (its debug
 /// `write(*,...)`): after `MRF`, for `FT` (`TOT`) and the derivative
 /// listings (`DERMATS`, `DERMATM`, `DERMATB`); empty otherwise.
@@ -616,6 +634,8 @@ fn write_listing<'l>(
     Ok(())
 }
 
+/// A title or message as AVL's bytes (Latin-1 when the session reads its
+/// files as Latin-1).
 fn text_bytes(s: &str, latin1: bool) -> Vec<u8> {
     latin1
         .then(|| ravl_io::text::latin1_bytes(s))

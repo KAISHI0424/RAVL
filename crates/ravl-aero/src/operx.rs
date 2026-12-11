@@ -175,11 +175,54 @@ fn execute_case(
         .chain(std::iter::once((&hinges, Listing::Hm)))
     {
         if *on {
-            out.extend(solved_text(s, &t, shown, axes, l).into_bytes());
+            let mut text = solved_text(s, &t, shown, axes, l);
+            if l == Listing::Ft {
+                text = with_symmetry(&text, &symmetry_lines(&s.case.avl, options));
+            }
+            out.extend(text.into_bytes());
         }
     }
     s.last = Some((t.clone(), axes));
     Ok(t)
+}
+
+/// The symmetry lines `OUTTOT` writes to the screen (unit `*`, whatever
+/// its own unit) after the head: the `.avl` file's Y symmetry (`YSYM` is
+/// always 0) and the Z symmetry the options hold (the file's without
+/// them). Empty without symmetry.
+// Ported from AVL 3.52 aoutput.f: OUTTOT (formats 2034-2037)
+#[must_use]
+pub fn symmetry_lines(file: &ravl_io::avl::AvlFile, options: Option<&OperOptions>) -> String {
+    let h = &file.header;
+    let (izsym, zsym) = options.map_or((h.izsym, h.zsym), |o| (o.izsym, o.zsym));
+    let f = |v: f64| ravl_io::fortran_fmt::fortran_f(v, 10, 4);
+    let mut out = String::new();
+    match h.iysym.signum() {
+        1 => out += &format!(" Y Symmetry: Wall plane   at Ysym ={}\n", f(0.0)),
+        -1 => out += &format!(" Y Symmetry: Free surface at Ysym ={}\n", f(0.0)),
+        _ => {}
+    }
+    match izsym.signum() {
+        1 => out += &format!(" Z Symmetry: Ground plane at Zsym ={}\n", f(zsym)),
+        -1 => out += &format!(" Z Symmetry: Free surface at Zsym ={}\n", f(zsym)),
+        _ => {}
+    }
+    out
+}
+
+/// An `FT` text as the screen shows it when `OUTTOT` writes to the
+/// screen: `sym` ([`symmetry_lines`]) after the `# Vortices` line.
+// Ported from AVL 3.52 aoutput.f: OUTTOT (where the screen lines land)
+#[must_use]
+pub fn with_symmetry(text: &str, sym: &str) -> String {
+    let mark = "     # Vortices =";
+    match text
+        .find(mark)
+        .and_then(|i| text[i..].find('\n').map(|j| i + j + 1))
+    {
+        Some(end) if !sym.is_empty() => format!("{}{sym}{}", &text[..end], &text[end..]),
+        _ => text.to_string(),
+    }
 }
 
 fn solved_state<'a>(

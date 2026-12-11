@@ -46,12 +46,13 @@ the segment's midpoint); each body's loads sum to its totals.
 
 ## Writing a file
 
-`ravl_aero::loads::write_csv` writes the loads as CSV (`CSV_HEADER`, then
-one line per load, numbers that read back to the same bits) and
-`ravl_aero::loads::read_csv` reads them back (`CsvError`).
+`ravl_aero::loads::write_csv` writes loads of every kind as CSV
+(`CSV_HEADER`, then one line per `Load`: `surface`, `viscous` or `body`,
+its indices, point and force, numbers that read back to the same bits)
+and `ravl_aero::loads::read_csv` reads them back (`CsvError`).
 
 ```rust
-use ravl_aero::loads::{element_loads, read_csv, resultant, scaled, write_csv};
+use ravl_aero::loads::{Load, element_loads, read_csv, resultant, scaled, write_csv};
 use ravl_aero::{OperatingPoint, Prepared, references};
 use ravl_geom::{Vec3, mesh::Mesh};
 
@@ -76,8 +77,9 @@ let loads = element_loads(&mesh, &prep.vortex_forces(&mesh, &point, &[]).unwrap(
 // At 30 m/s at sea level.
 let q = 0.5 * 1.225 * 30.0 * 30.0;
 let newtons = scaled(&loads, q).unwrap();
-let csv = write_csv(&newtons);
-assert_eq!(read_csv(&csv).unwrap(), newtons);
+let rows: Vec<Load> = newtons.iter().copied().map(Load::Surface).collect();
+let csv = write_csv(&rows);
+assert_eq!(read_csv(&csv).unwrap(), rows);
 
 // plane has no drag polar, so the loads sum to the surfaces' totals.
 let sol = prep.solve(&case.avl, &mesh, &point, &[]).unwrap();

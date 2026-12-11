@@ -1249,21 +1249,36 @@ pub fn weissinger_circulation(
 /// to 549.
 pub fn element_fraction_flap_2d(x_hinge: f64, n: usize) -> f64 {
     let dx = 1.0 / n as f64;
+    let edges: Vec<f64> = (0..=n).map(|j| j as f64 * dx).collect();
+    let vortex: Vec<f64> = (0..n).map(|j| (j as f64 + 0.25) * dx).collect();
+    let control: Vec<f64> = (0..n).map(|j| (j as f64 + 0.75) * dx).collect();
+    element_fraction_flap_at(&edges, &vortex, &control, x_hinge)
+}
+
+/// [`element_fraction_flap_2d`] on panels with the given `edges` (n + 1
+/// chord fractions from 0 to 1), lumped vortices at `vortex` and tangency
+/// points at `control` (n each), such as AVL's cosine spacing
+/// (`ravl_geom::spacing::cspacer`).
+pub fn element_fraction_flap_at(
+    edges: &[f64],
+    vortex: &[f64],
+    control: &[f64],
+    x_hinge: f64,
+) -> f64 {
+    let n = vortex.len();
     let solve_with = |rhs: &dyn Fn(usize) -> f64| {
         let mut a = vec![vec![0.0; n + 1]; n];
         for (i, row) in a.iter_mut().enumerate() {
-            let xc = (i as f64 + 0.75) * dx;
             for (j, cell) in row.iter_mut().take(n).enumerate() {
-                let d = xc - (j as f64 + 0.25) * dx;
-                *cell = -1.0 / (2.0 * PI * d);
+                *cell = -1.0 / (2.0 * PI * (control[i] - vortex[j]));
             }
             row[n] = -rhs(i);
         }
         2.0 * solve_dense(a).iter().sum::<f64>()
     };
     let frac = |i: usize| {
-        let (x0, x1) = (i as f64 * dx, (i as f64 + 1.0) * dx);
-        ((x1 - x_hinge.clamp(x0, x1)) / dx).clamp(0.0, 1.0)
+        let (x0, x1) = (edges[i], edges[i + 1]);
+        ((x1 - x_hinge.clamp(x0, x1)) / (x1 - x0)).clamp(0.0, 1.0)
     };
     solve_with(&frac) / solve_with(&|_| 1.0)
 }

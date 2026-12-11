@@ -8,6 +8,10 @@
 //! asserts on operation counts that it costs under 10 % of the
 //! factorization from n = 500.
 //!
+//! T729: `listings_b737` times each listing's text and MRF file of a
+//! solved b737 state and all of them together (tests/listings_cost.rs
+//! asserts all of them under 50 ms in release).
+//!
 //! T345: `solve_chain_b737` times each stage of the solve on AVL's `b737`
 //! sample (AIC, LU, unit and control unit solutions, GAMSUM, velocity
 //! matrices, VELSUM) and the whole chain, serial and parallel; its fixture
@@ -522,6 +526,53 @@ fn bench_vortex_forces(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_listings(c: &mut Criterion) {
+    use ravl_aero::listings::{Listing, SolvedState};
+    let dir = runs_dir();
+    let path = dir.join("b737.avl");
+    let case = ravl_io::case::load(&path).unwrap();
+    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+    let mesh = Mesh::from_avl(&case.avl, &dir, latin1).unwrap();
+    let point = b737_point(&case.avl, &mesh);
+    let sol = ravl_aero::solve(&case.avl, &mesh, &point, &[]).unwrap();
+    let state = SolvedState {
+        case: &case,
+        mesh: &mesh,
+        point: &point,
+        solution: &sol,
+        run_case: 0,
+        axes: ravl_aero::AxisOptions::default(),
+    };
+    // Fixture check: eleven MRF files and twelve texts, none empty.
+    let files = Listing::ALL.iter().filter(|w| w.has_mrf()).count();
+    assert_eq!(files, 11);
+    for which in Listing::ALL {
+        assert!(!state.text(which).is_empty(), "{which:?}");
+    }
+    let mut group = c.benchmark_group("listings_b737");
+    group.sample_size(10);
+    for which in Listing::ALL {
+        let name = which.command();
+        group.bench_function(format!("text/{name}"), |bch| {
+            bch.iter(|| state.text(black_box(which)))
+        });
+        if which.has_mrf() {
+            group.bench_function(format!("mrf/{name}"), |bch| {
+                bch.iter(|| state.mrf(black_box(which)))
+            });
+        }
+    }
+    group.bench_function("all", |bch| {
+        bch.iter(|| {
+            Listing::ALL
+                .iter()
+                .map(|&w| state.text(w).len() + state.mrf(w).map_or(0, |m| m.len()))
+                .sum::<usize>()
+        })
+    });
+    group.finish();
+}
+
 criterion_group!(
     kernels,
     bench_point_kernels,
@@ -530,6 +581,7 @@ criterion_group!(
     bench_lu,
     bench_solve_chain,
     bench_modes,
-    bench_vortex_forces
+    bench_vortex_forces,
+    bench_listings
 );
 criterion_main!(kernels);

@@ -18,7 +18,9 @@ use std::process::ExitCode;
 use ravl_aero::references;
 use ravl_cli::cli::CaseArg;
 use ravl_cli::dynamics::{Loaded, Outcome, session_systems};
+use ravl_dyn::eigen::{Mode, eigenmodes};
 use ravl_dyn::sysmat::ip;
+use ravl_dyn::sysmat::je;
 use ravl_dyn::{Eigenvalue, eig_file, eigenvalues};
 use ravl_geom::mesh::Mesh;
 use ravl_io::case::{RunFile, companion_path};
@@ -145,6 +147,9 @@ pub fn run(path: &Path, case: CaseArg, json: bool, eig: Option<&Path>, quiet: bo
     // The state of each case in `runs` (alpha and beta in degrees, the
     // velocity and mass parameters), for `--json`.
     let mut states: Vec<serde_json::Value> = Vec::new();
+    // Each case's modes with their unit-norm eigenvectors (T857), for
+    // `--json`.
+    let mut vectors: Vec<serde_json::Value> = Vec::new();
     // Why a case asked for got no eigenvalues: its stderr lines (after
     // `ravl modes: `), in order.
     let mut skipped: Vec<(usize, Vec<String>)> = Vec::new();
@@ -158,7 +163,16 @@ pub fn run(path: &Path, case: CaseArg, json: bool, eig: Option<&Path>, quiet: bo
         };
         match eigenvalues(&cs.system.a, cs.parval[ip::VEE], refs.bref, loaded.unitl) {
             Ok(mut values) => {
-                values.sort_by(|a, b| a.re.total_cmp(&b.re).then(b.im.total_cmp(&a.im)));
+                values.sort_by(order);
+                if json {
+                    match eigenmodes(&cs.system.a, cs.parval[ip::VEE], refs.bref, loaded.unitl) {
+                        Ok(modes) => vectors.push(modes_json(modes)),
+                        Err(e) => {
+                            skipped.push((k, vec![format!("run case {k} of {run_name}: {}", e.0)]));
+                            continue;
+                        }
+                    }
+                }
                 runs.push((k, values));
                 states.push(serde_json::json!({
                     "alpha": number(cs.alpha),
@@ -183,12 +197,13 @@ pub fn run(path: &Path, case: CaseArg, json: bool, eig: Option<&Path>, quiet: bo
         let cases: Vec<serde_json::Value> = runs
             .iter()
             .zip(states)
-            .map(|((k, values), state)| {
+            .zip(vectors)
+            .map(|(((k, values), state), modes)| {
                 let eig: Vec<serde_json::Value> = values
                     .iter()
                     .map(|e| serde_json::json!({"re": number(e.re), "im": number(e.im)}))
                     .collect();
-                serde_json::json!({"case": k, "state": state, "eigenvalues": eig})
+                serde_json::json!({"case": k, "state": state, "eigenvalues": eig, "modes": modes})
             })
             .collect();
         let skipped: Vec<serde_json::Value> = skipped
@@ -215,4 +230,51 @@ pub fn run(path: &Path, case: CaseArg, json: bool, eig: Option<&Path>, quiet: bo
     } else {
         ExitCode::SUCCESS
     }
+}
+
+/// The order `ravl modes` prints eigenvalues in: by real part, then the
+/// positive imaginary part first.
+fn order(a: &Eigenvalue, b: &Eigenvalue) -> std::cmp::Ordering {
+    a.re.total_cmp(&b.re).then(b.im.total_cmp(&a.im))
+}
+
+/// The state names of an eigenvector, in AVL's state order, as MODE's
+/// listing (`EIGLST`) labels them.
+pub(crate) const STATE_NAMES: [(&str, usize); 12] = [
+    ("u", je::U),
+    ("w", je::W),
+    ("q", je::Q),
+    ("the", je::TH),
+    ("v", je::V),
+    ("p", je::P),
+    ("r", je::R),
+    ("phi", je::PH),
+    ("x", je::X),
+    ("y", je::Y),
+    ("z", je::Z),
+    ("psi", je::PS),
+];
+
+/// `--json`'s `modes` of a case (T857): each mode's eigenvalue and
+/// unit-norm eigenvector (`ravl_dyn::eigen::eigenmodes`), in the order of
+/// the eigenvalues.
+fn modes_json(mut modes: Vec<Mode>) -> serde_json::Value {
+    modes.sort_by(|a, b| order(&a.value, &b.value));
+    modes
+        .iter()
+        .map(|m| {
+            let vector: Vec<serde_json::Value> = STATE_NAMES
+                .iter()
+                .map(|(name, j)| {
+                    let c = m.vector[*j];
+                    serde_json::json!({"state": name, "re": number(c.re), "im": number(c.im)})
+                })
+                .collect();
+            serde_json::json!({
+                "re": number(m.value.re),
+                "im": number(m.value.im),
+                "vector": vector,
+            })
+        })
+        .collect()
 }

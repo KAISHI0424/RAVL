@@ -340,7 +340,7 @@ the root, one station per strip and the tip, each `{"y", "shear",
 "moment"}` (2Y/Bref, Vz/(q*Sref), Mx/(q*Bref*Sref)). Other errors print
 the text's message on stderr, no JSON, and exit code 1.
 
-## `ravl modes --json <file.avl>` (T912)
+## `ravl modes --json <file.avl>` (T912, T857)
 
 The eigenvalues of the run cases `ravl modes` asks for (`--case`, default
 all; the session still trims every case in order), as one object, the
@@ -349,7 +349,7 @@ numbers at full precision with the geometry JSON's rules. The schema is
 shortened (`...`):
 
 ```text
-{"cases":[{"case":1,"eigenvalues":[{"im":0.0,"re":-17.42136119924572},{"im":4.013370295857137,"re":-9.722536698060365},...],"state":{"alpha":5.0,"beta":0.0,"mass":1.2502,"velocity":6.54829}}],"file":"supra.avl","run":"supra.run","skipped":[]}
+{"cases":[{"case":1,"eigenvalues":[{"im":0.0,"re":-17.42136119924572},{"im":4.013370295857137,"re":-9.722536698060365},...],"modes":[{"im":0.0,"re":-17.42136119924572,"vector":[{"im":0.0,"re":9.642678976182976e-10,"state":"u"},{"im":0.0,"re":-6.7969248928609355e-09,"state":"w"},...]},...],"state":{"alpha":5.0,"beta":0.0,"mass":1.2502,"velocity":6.54829}}],"file":"supra.avl","run":"supra.run","skipped":[]}
 ```
 
 | Key | Type | Meaning |
@@ -361,7 +361,14 @@ shortened (`...`):
 
 Each case holds `case` (from 1), `eigenvalues` (each `{"re", "im"}`: 1/s
 and rad/s, in the text output's order: by real part, then by imaginary
-part from the largest) and `state`: the trimmed `alpha` and `beta`
-(degrees) and the run case's `velocity` and `mass` parameters. In JSON
+part from the largest), `modes` (T857: the same modes in the same order,
+each `{"re", "im", "vector"}` with its eigenvalue as the eigenvector
+solver gives it and its eigenvector scaled to unit 2-norm: twelve
+`{"state", "re", "im"}` in AVL's state order, named as MODE's listing
+names them: `u`, `w`, `q`, `the`, `v`, `p`, `r`, `phi`, `x`, `y`, `z`,
+`psi`; a conjugate pair has conjugate vectors; AVL prints EISPACK's
+unscaled vectors, so its listing differs by a complex factor per mode)
+and `state`: the trimmed `alpha` and `beta` (degrees) and the run case's
+`velocity` and `mass` parameters. In JSON
 mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.

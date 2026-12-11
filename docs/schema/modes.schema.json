@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/modes.schema.json",
   "title": "ravl modes --json",
-  "description": "The eigenvalues of each run case ravl modes asked for, at full precision, with the case's state, and the cases that got none (exit code 1). Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md.",
+  "description": "The eigenvalues of each run case ravl modes asked for, at full precision, and their unit-norm eigenvectors, with the case's state, and the cases that got none (exit code 1). Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md.",
   "type": "object",
   "properties": {
     "file": {
@@ -61,12 +61,19 @@
           "items": {
             "$ref": "#/$defs/eigenvalue"
           }
+        },
+        "modes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/mode"
+          }
         }
       },
       "required": [
         "case",
         "state",
-        "eigenvalues"
+        "eigenvalues",
+        "modes"
       ],
       "additionalProperties": false
     },
@@ -105,6 +112,64 @@
         }
       },
       "required": [
+        "re",
+        "im"
+      ],
+      "additionalProperties": false
+    },
+    "mode": {
+      "type": "object",
+      "properties": {
+        "re": {
+          "$ref": "#/$defs/float"
+        },
+        "im": {
+          "$ref": "#/$defs/float"
+        },
+        "vector": {
+          "type": "array",
+          "minItems": 12,
+          "maxItems": 12,
+          "items": {
+            "$ref": "#/$defs/component"
+          }
+        }
+      },
+      "required": [
+        "re",
+        "im",
+        "vector"
+      ],
+      "additionalProperties": false
+    },
+    "component": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "u",
+            "w",
+            "q",
+            "the",
+            "v",
+            "p",
+            "r",
+            "phi",
+            "x",
+            "y",
+            "z",
+            "psi"
+          ]
+        },
+        "re": {
+          "$ref": "#/$defs/float"
+        },
+        "im": {
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "state",
         "re",
         "im"
       ],

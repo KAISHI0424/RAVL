@@ -83,6 +83,10 @@ beside the `.avl` file (replacing any) and each table as a CSV under its
 name in that folder. `SaveCasePolarsError` refuses, before writing
 anything, a table name with a folder part or one that would replace the
 case's own `.avl`, mass, run or side file.
+`polar_summary` lists, per surface and section, the table a section uses
+and that table's Reynolds, Mach and cl ranges (`SectionPolarSummary`), for
+`ravl check` and the GUI's tree; `polar_summary_text` prints it, one line
+per section, `none` for a section without a polar.
 
 ## How a strip's cd and cm are found (`ravl_aero::polar`)
 

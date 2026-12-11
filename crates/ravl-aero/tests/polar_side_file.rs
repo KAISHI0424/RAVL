@@ -316,3 +316,59 @@ fn written_side_files_read_back() {
         "Wing, 1, a\nWing, 3, b\n"
     );
 }
+
+/// T1129: the polar summary of the two-surface case: the struct pinned,
+/// its text exactly, sections without a polar listed as `none`.
+#[test]
+fn polar_summary_lists_every_section() {
+    use ravl_aero::polar::{SectionPolarSummary, polar_summary, polar_summary_text};
+    let mut root = read_polar_csv(ROOT).unwrap();
+    root.extend(read_polar_csv(TIP).unwrap());
+    let polars = SpanPolars {
+        tables: vec![root, read_polar_csv(TIP).unwrap()],
+        sections: vec![vec![Some(0), None, Some(1)], vec![None, Some(0)]],
+    };
+    let got = polar_summary(&polars, &avl());
+    let line = |surface: &str, section, table, re, cl| SectionPolarSummary {
+        surface: surface.to_string(),
+        section,
+        table,
+        reynolds: re,
+        mach: (0.0, 0.0),
+        cl,
+    };
+    assert_eq!(
+        got,
+        [
+            line("Wing", 1, Some(0), (5e5, 1e6), (-0.3, 0.9)),
+            line("Wing", 2, None, (0.0, 0.0), (0.0, 0.0)),
+            line("Wing", 3, Some(1), (5e5, 5e5), (-0.28, 0.85)),
+            line("Fin", 1, None, (0.0, 0.0), (0.0, 0.0)),
+            line("Fin", 2, Some(0), (5e5, 1e6), (-0.3, 0.9)),
+        ]
+    );
+    assert_eq!(
+        polar_summary_text(&got),
+        "Wing  section 1: table 1, Re 5.000e5 to 1.000e6, Mach 0.00 to 0.00, cl -0.300 to 0.900\n\
+         Wing  section 2: none\n\
+         Wing  section 3: table 2, Re 5.000e5 to 5.000e5, Mach 0.00 to 0.00, cl -0.280 to 0.850\n\
+         Fin   section 1: none\n\
+         Fin   section 2: table 1, Re 5.000e5 to 1.000e6, Mach 0.00 to 0.00, cl -0.300 to 0.900\n"
+    );
+    assert_eq!(polar_summary_text(&[]), "");
+}
+
+/// T1129: the summary goes through JSON and back unchanged (for the CLI's
+/// `--json`).
+#[test]
+fn polar_summary_json_round_trip() {
+    use ravl_aero::polar::{SectionPolarSummary, polar_summary};
+    let polars = SpanPolars {
+        tables: vec![read_polar_csv(ROOT).unwrap()],
+        sections: vec![vec![Some(0), None, Some(0)], vec![None, None]],
+    };
+    let summary = polar_summary(&polars, &avl());
+    let json = serde_json::to_string(&summary).unwrap();
+    let back: Vec<SectionPolarSummary> = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, summary);
+}

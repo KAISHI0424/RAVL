@@ -616,6 +616,105 @@ pub fn read_side_file(
     Ok(polars)
 }
 
+/// One section's line of [`polar_summary`].
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct SectionPolarSummary {
+    /// The surface's name.
+    pub surface: String,
+    /// The section, numbered from 1 in file order.
+    pub section: usize,
+    /// Its table (from 0), `None` for no polar.
+    pub table: Option<usize>,
+    /// The table's smallest and largest Reynolds number.
+    pub reynolds: (f64, f64),
+    /// The table's smallest and largest Mach number.
+    pub mach: (f64, f64),
+    /// The smallest and largest cl of all the table's sets.
+    pub cl: (f64, f64),
+}
+
+/// The section polars at a glance, for `ravl check` and the GUI's tree:
+/// per surface (file order) and section, the table it uses and that
+/// table's Reynolds, Mach and cl ranges (zeros for a section without a
+/// polar). [`polar_summary_text`] prints it.
+///
+/// # Panics
+/// If `polars` does not have `file`'s surfaces and sections, or names a
+/// table it lacks.
+#[must_use]
+pub fn polar_summary(
+    polars: &SpanPolars,
+    file: &ravl_io::avl::AvlFile,
+) -> Vec<SectionPolarSummary> {
+    let range = |v: &mut dyn Iterator<Item = f64>| {
+        v.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| {
+            (lo.min(x), hi.max(x))
+        })
+    };
+    let mut out = Vec::new();
+    for (s, surface) in file.surfaces.iter().enumerate() {
+        assert_eq!(
+            polars.sections[s].len(),
+            surface.sections.len(),
+            "the polars' sections of surface {}",
+            s + 1
+        );
+        for (k, &table) in polars.sections[s].iter().enumerate() {
+            let (reynolds, mach, cl) = match table {
+                Some(t) => {
+                    let sets = &polars.tables[t];
+                    (
+                        range(&mut sets.iter().map(|p| p.reynolds)),
+                        range(&mut sets.iter().map(|p| p.mach)),
+                        range(&mut sets.iter().flat_map(|p| p.cl.iter().copied())),
+                    )
+                }
+                None => ((0.0, 0.0), (0.0, 0.0), (0.0, 0.0)),
+            };
+            out.push(SectionPolarSummary {
+                surface: surface.name.clone(),
+                section: k + 1,
+                table,
+                reynolds,
+                mach,
+                cl,
+            });
+        }
+    }
+    out
+}
+
+/// [`polar_summary`] as text, one line per section:
+/// `Wing  section 1: table 1, Re 5.000e5 to 2.000e6, Mach 0.00 to 0.00, cl -0.320 to 0.950`
+/// (tables numbered from 1), or `... section 2: none`; the surface names
+/// padded to the longest.
+#[must_use]
+pub fn polar_summary_text(summary: &[SectionPolarSummary]) -> String {
+    let width = summary.iter().map(|s| s.surface.len()).max().unwrap_or(0);
+    let mut text = String::new();
+    for s in summary {
+        let head = format!("{:<width$}  section {}: ", s.surface, s.section);
+        let body = match s.table {
+            None => "none".to_string(),
+            Some(t) => format!(
+                "table {}, Re {:.3e} to {:.3e}, Mach {:.2} to {:.2}, cl {:.3} to {:.3}",
+                t + 1,
+                s.reynolds.0,
+                s.reynolds.1,
+                s.mach.0,
+                s.mach.1,
+                s.cl.0,
+                s.cl.1
+            ),
+        };
+        text.push_str(&head);
+        text.push_str(&body);
+        text.push('\n');
+    }
+    text
+}
+
 /// Why [`write_side_file`] could not write a side file that reads back
 /// as the given polars.
 #[derive(Debug, Clone, PartialEq)]

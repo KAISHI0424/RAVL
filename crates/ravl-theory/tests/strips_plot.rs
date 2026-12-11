@@ -6,11 +6,15 @@
 //! - With a surface `Nspanwise`, every section falls exactly on a strip
 //!   edge (AVL's "fudge"), and the strips tile the span.
 //! - The spanwise spacing uses the sections as written, before `SCALE`.
+//! - The SVG was written on Linux (glibc `cos`). Off glibc the plot checks
+//!   allow [`exact_match_tol`] of the largest edge y on each drawn y, and
+//!   one unit of the last printed digit on pixels (Kaishi's 2026-12-07 rule).
 
 use std::fs;
 
 use ravl_geom::placement::surface_intervals;
 use ravl_geom::strips::surface_strips;
+use ravl_testdata::exact_match_tol;
 use ravl_theory::plots::{strips_surface, strips_svg, strips_svg_path};
 
 #[test]
@@ -19,10 +23,46 @@ fn committed_plot_is_current() {
     let got = fs::read_to_string(strips_svg_path())
         .unwrap()
         .replace("\r\n", "\n");
-    assert!(
-        got == want,
-        "docs/theory/strips.svg is out of date; run `cargo run -p ravl-theory --bin theory-plots`"
-    );
+    let stale =
+        "docs/theory/strips.svg is out of date; run `cargo run -p ravl-theory --bin theory-plots`";
+    let Some(tol) = exact_match_tol() else {
+        assert!(got == want, "{stale}");
+        return;
+    };
+    // Off glibc: equal line by line, except that numbers may differ by the
+    // libm tolerance (data-y, relative to the largest) or by one unit of
+    // the last printed digit (pixels, 3 decimals).
+    let (g, w): (Vec<&str>, Vec<&str>) = (got.lines().collect(), want.lines().collect());
+    assert_eq!(g.len(), w.len(), "{stale}");
+    let peak = w
+        .iter()
+        .filter(|l| l.contains("data-y="))
+        .map(|l| attr(l, "data-y").parse::<f64>().unwrap().abs())
+        .fold(0.0, f64::max);
+    for (a, b) in g.iter().zip(&w) {
+        if a == b {
+            continue;
+        }
+        assert!(
+            a.contains("data-y=") && b.contains("data-y="),
+            "{stale}: {a} vs {b}"
+        );
+        let ya: f64 = attr(a, "data-y").parse().unwrap();
+        let yb: f64 = attr(b, "data-y").parse().unwrap();
+        assert!((ya - yb).abs() <= tol * peak, "{stale}: {a} vs {b}");
+        let words = |l: &str| -> Vec<String> { l.split('"').map(str::to_string).collect() };
+        let (wa, wb) = (words(a), words(b));
+        assert_eq!(wa.len(), wb.len(), "{stale}");
+        for (x, y) in wa.iter().zip(&wb) {
+            if x != y {
+                let (fx, fy): (f64, f64) = (x.parse().unwrap(), y.parse().unwrap());
+                assert!(
+                    (fx - fy).abs() <= tol * peak + 0.0011,
+                    "{stale}: {a} vs {b}"
+                );
+            }
+        }
+    }
 }
 
 fn attr<'a>(line: &'a str, name: &str) -> &'a str {
@@ -61,8 +101,13 @@ fn drawn_edges_are_the_ported_strips() {
     let mut want: Vec<f64> = strips.iter().map(|s| s.le1.y).collect();
     want.push(strips.last().unwrap().le2.y);
     assert_eq!(edges.len(), want.len());
+    let peak = want.iter().map(|y| y.abs()).fold(0.0, f64::max);
+    let same = |g: f64, w: f64| match exact_match_tol() {
+        None => g.to_bits() == w.to_bits(),
+        Some(tol) => (g - w).abs() <= tol * peak,
+    };
     for (g, w) in edges.iter().zip(&want) {
-        assert_eq!(g.to_bits(), w.to_bits());
+        assert!(same(*g, *w), "{g:e} vs {w:e}");
     }
     let controls: Vec<f64> = lines
         .iter()
@@ -72,7 +117,7 @@ fn drawn_edges_are_the_ported_strips() {
     let want_cp: Vec<f64> = strips.iter().map(|s| s.le.y).collect();
     assert_eq!(controls.len(), want_cp.len());
     for (g, w) in controls.iter().zip(&want_cp) {
-        assert_eq!(g.to_bits(), w.to_bits());
+        assert!(same(*g, *w), "{g:e} vs {w:e}");
     }
     // One bold line per section.
     let n_sec = lines.iter().filter(|(k, _)| k == "section").count();

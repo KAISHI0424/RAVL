@@ -4,11 +4,16 @@
 //!   `cargo run -p ravl-theory --bin theory-plots` writes.
 //! - Every mark carries the exact value from RAVL's ports of `SPACER` and
 //!   `CSPACER` (bit for bit) and sits where that value maps on the axis.
+//! - The SVG was written on Linux, where `cos` is glibc's. Off glibc both
+//!   checks allow [`exact_match_tol`] of the axis span 1 on each value (the
+//!   project-wide rule Kaishi approved 2026-12-07); Windows's `cos` puts
+//!   one control point 1 ulp off.
 //! - The page's claims about the end nodes and AVL's truncated pi hold.
 
 use std::fs;
 
 use ravl_geom::spacing::{cspacer, spacer};
+use ravl_testdata::exact_match_tol;
 use ravl_theory::plots::{
     CHORD_LAWS, SPACING_PANELS, SPAN_LAWS, SPAN_STRIPS, spacing_rows, spacing_svg, spacing_svg_path,
 };
@@ -23,10 +28,27 @@ fn committed_plot_is_current() {
     let got = fs::read_to_string(spacing_svg_path())
         .unwrap()
         .replace("\r\n", "\n");
-    assert!(
-        got == want,
-        "docs/theory/vortex-spacing.svg is out of date; run `cargo run -p ravl-theory --bin theory-plots`"
-    );
+    let stale = "docs/theory/vortex-spacing.svg is out of date; run `cargo run -p ravl-theory --bin theory-plots`";
+    let Some(tol) = exact_match_tol() else {
+        assert!(got == want, "{stale}");
+        return;
+    };
+    // Off glibc: the same text apart from the marks, whose values may
+    // differ by the libm tolerance and pixels by one unit of the last digit.
+    let plain = |svg: &str| -> Vec<String> {
+        svg.lines()
+            .filter(|l| !l.contains("data-row="))
+            .map(str::to_string)
+            .collect()
+    };
+    assert_eq!(plain(&got), plain(&want), "{stale}");
+    let (g, w) = (marks(&got), marks(&want));
+    assert_eq!(g.len(), w.len(), "{stale}");
+    for (a, b) in g.iter().zip(&w) {
+        assert!(a.0 == b.0 && a.1 == b.1, "{stale}");
+        assert!((a.2 - b.2).abs() <= tol, "{stale}: {a:?} vs {b:?}");
+        assert!((a.3 - b.3).abs() <= 0.0011, "{stale}: {a:?} vs {b:?}");
+    }
 }
 
 fn attr<'a>(line: &'a str, name: &str) -> &'a str {
@@ -74,10 +96,13 @@ fn every_mark_is_the_ported_value_at_its_place() {
     let check = |got: Vec<(f64, f64)>, want: Vec<f64>, what: &str| {
         assert_eq!(got.len(), want.len(), "{what}: count");
         for (k, ((v, px), w)) in got.iter().zip(&want).enumerate() {
-            assert_eq!(v.to_bits(), w.to_bits(), "{what}[{k}]: {v:e} vs {w:e}");
+            match exact_match_tol() {
+                None => assert_eq!(v.to_bits(), w.to_bits(), "{what}[{k}]: {v:e} vs {w:e}"),
+                Some(tol) => assert!((v - w).abs() <= tol, "{what}[{k}]: {v:e} vs {w:e}"),
+            }
             let want_px = 250.0 + 450.0 * w;
             assert!(
-                (px - want_px).abs() <= 0.0005 + 1e-9,
+                (px - want_px).abs() <= 0.0005 + 1e-9 + 450.0 * exact_match_tol().unwrap_or(0.0),
                 "{what}[{k}]: pixel {px} vs {want_px}"
             );
         }

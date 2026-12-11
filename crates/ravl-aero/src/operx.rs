@@ -1,0 +1,140 @@
+//! OPER's `X` command: execute the current run case in a solver session
+//! and print what AVL prints (the setup messages when the influence
+//! matrices are built, the trim steps, and the default outputs the `O`
+//! menu's print flags choose).
+
+use std::sync::Arc;
+
+use crate::exec::{
+    AxisOptions, Session, TRIM_ITERATIONS, TrimError, Trimmed, case_constraints, references,
+    store_converged, trim_listing,
+};
+use crate::listings::{Listing, SolvedState};
+use crate::options::OperOptions;
+use crate::refmenu::References;
+use ravl_geom::mesh::Mesh;
+use ravl_io::case::{Case, RunFile};
+use ravl_io::run::read::{RunGetReport, RunTables};
+
+/// What `X` solves with: the configuration (a copy whose run cases and
+/// reference quantities follow the OPER session), its mesh, and the
+/// session state `EXEC` keeps between cases.
+#[derive(Debug)]
+pub struct OperSolver {
+    /// The case `X` solves; its run file is replaced by OPER's run cases
+    /// at each `X`.
+    pub case: Case,
+    /// The vortex lattice of `case`.
+    pub mesh: Mesh,
+    /// `ALFA`, `BETA`, `WROT`, `DELCON` and the kept setup.
+    pub session: Session,
+}
+
+impl OperSolver {
+    /// A fresh session on `case` and its mesh.
+    #[must_use]
+    pub fn new(case: Case, mesh: Mesh) -> Self {
+        Self {
+            case,
+            mesh,
+            session: Session::new(),
+        }
+    }
+}
+
+/// The lines `SETUP` prints when it builds the influence matrices
+/// (`LAIC`, `LSRD`, `LVEL` false).
+pub const SETUP_MESSAGES: &str = "  Building normalwash AIC matrix...
+  Factoring normalwash AIC matrix...
+  Building source+doublet strength AIC matrix...
+  Building source+doublet velocity AIC matrix...
+  Building bound-vortex velocity matrix...
+";
+
+/// Give the solver's case OPER's run cases (and `RE`'s reference
+/// quantities).
+fn follow(s: &mut OperSolver, tables: &RunTables, refs: Option<&References>) {
+    let report = match &s.case.run {
+        RunFile::Read { report, .. } => report.clone(),
+        _ => RunGetReport {
+            messages: Vec::new(),
+            warnings: Vec::new(),
+            error: None,
+            latin1: false,
+        },
+    };
+    s.case.run = RunFile::Read {
+        tables: tables.clone(),
+        report,
+    };
+    if let Some(r) = refs {
+        let h = &mut s.case.avl.header;
+        h.sref = r.sref;
+        h.cref = r.cref;
+        h.bref = r.bref;
+    }
+}
+
+/// OPER's `X` on run case `irun` (from 1): the reference point and `CDo`
+/// from the run case, `EXEC` from the state the session holds, the
+/// converged values stored in the run case (label 191), then `OUTTOT`,
+/// `OUTSURF`, `OUTSTRP`, `OUTELE` and `OUTHINGE` as the print flags say
+/// (AVL's defaults without `options`: the totals only). The setup
+/// messages print whenever the session builds a new setup (AVL prints
+/// only the parts it rebuilds; RAVL rebuilds them all).
+///
+/// # Errors
+/// The trim's [`TrimError`] (AVL prints its message, or goes on with
+/// NaN, and shows the prompt; RAVL stops the replay there).
+// Ported from AVL 3.52 aoper.f: OPER (command X)
+pub fn execute(
+    s: &mut OperSolver,
+    tables: &mut RunTables,
+    irun: usize,
+    options: Option<&OperOptions>,
+    refs: Option<&References>,
+    out: &mut Vec<u8>,
+) -> Result<Trimmed, TrimError> {
+    follow(s, tables, refs);
+    let axes = options.map_or_else(AxisOptions::default, OperOptions::axis_options);
+    let run = case_constraints(&s.case.run, &s.case.avl.header, s.mesh.n_controls, irun - 1)
+        .map_err(TrimError::Constraint)?;
+    let before = s.session.kept_setup();
+    let deldes = vec![0.0; s.mesh.n_designs];
+    let t = s
+        .session
+        .exec(&s.case.avl, &s.mesh, &run, &deldes, TRIM_ITERATIONS, axes)?;
+    let after = s.session.kept_setup();
+    let built = match (&before, &after) {
+        (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
+        _ => true,
+    };
+    if built {
+        out.extend_from_slice(SETUP_MESSAGES.as_bytes());
+    }
+    out.push(b'\n');
+    out.extend(trim_listing(&s.case.avl.control_name_bytes(), &t.steps));
+    let r = references(&s.case.avl.header);
+    store_converged(&t, &r, &mut tables.parval[irun - 1]);
+    follow(s, tables, refs);
+    let state = SolvedState {
+        case: &s.case,
+        mesh: &s.mesh,
+        point: &t.point,
+        solution: &t.solution,
+        run_case: irun - 1,
+        axes,
+    };
+    let default = [true, false, false, false];
+    let (print, hinges) = options.map_or((default, false), |o| (o.print, o.print_hinges));
+    for (on, l) in print
+        .iter()
+        .zip([Listing::Ft, Listing::Fn, Listing::Fs, Listing::Fe])
+        .chain(std::iter::once((&hinges, Listing::Hm)))
+    {
+        if *on {
+            out.extend(state.text(l).into_bytes());
+        }
+    }
+    Ok(t)
+}

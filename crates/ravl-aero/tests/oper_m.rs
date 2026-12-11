@@ -35,6 +35,7 @@ fn supra_parmod_in_oper() {
             mass: Some(&mass),
             options: None,
             references: None,
+            solver: None,
         };
         oper_session(&mut cx, lines.by_ref())
     };
@@ -84,6 +85,7 @@ fn mach_loop_and_input_end() {
         mass: None,
         options: None,
         references: None,
+        solver: None,
     };
     // PARMOD refuses a Mach number of 2 given on its line forever.
     let (text, end) = oper_session(&mut cx, ["m", "mn 2"]);

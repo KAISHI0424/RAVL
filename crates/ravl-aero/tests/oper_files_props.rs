@@ -113,6 +113,7 @@ fn check(name: &str, commands: &[Vec<&str>]) -> Result<(), TestCaseError> {
             mass: None,
             options: None,
             references: None,
+            solver: None,
         };
         oper_session(&mut cx, input.iter().copied())
     };

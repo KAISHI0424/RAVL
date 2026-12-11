@@ -21,6 +21,7 @@ pub mod listings;
 pub mod mach;
 pub mod mrf;
 pub mod oper;
+pub mod operx;
 pub mod options;
 pub mod outbody;
 pub mod outele;

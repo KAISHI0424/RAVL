@@ -54,6 +54,7 @@ fn supra_save_and_fetch() {
             mass: None,
             options: None,
             references: None,
+            solver: None,
         };
         oper_session(&mut cx, lines.by_ref())
     };
@@ -127,6 +128,7 @@ fn edges() {
         mass: None,
         options: None,
         references: None,
+        solver: None,
     };
     for (input, want, shows) in [
         // The default is printed STRIPped; the input ends at each question.

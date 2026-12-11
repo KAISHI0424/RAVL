@@ -38,6 +38,7 @@ fn supra_options() {
             mass: Some(&mass),
             options: Some(&mut options),
             references: None,
+            solver: None,
         };
         oper_session(&mut cx, lines.by_ref())
     };

@@ -7,6 +7,8 @@ use ravl_io::avl::AvlFile;
 use ravl_io::fortran_fmt::fortran_g;
 use std::path::PathBuf;
 
+use crate::exec::TrimError;
+use crate::operx::{OperSolver, execute};
 use crate::options::{OperOptions, options_menu};
 use crate::refmenu::{References, reference_menu};
 use crate::trimmenu::{TrimContext, TrimKind, trim_menu};
@@ -115,6 +117,8 @@ pub struct OperContext<'a> {
     /// The `RE` menu's reference quantities; `None` leaves `RE`
     /// unsupported.
     pub references: Option<&'a mut References>,
+    /// The solver `X` uses; `None` leaves `X` unsupported.
+    pub solver: Option<&'a mut OperSolver>,
 }
 
 /// Where OPER's `S` and `F` commands find run-case files.
@@ -135,8 +139,8 @@ pub enum OperStop {
     /// A command this replay does not handle (as `askc_split` gave it):
     /// everything but `?`, a run-case number, `+`, `-`, `N`, `L`, `M`,
     /// `C1`, `C2`, the variable keys, `S` and `F` when the context has
-    /// [`RunFiles`], `O` when it has [`OperOptions`] and `RE` when it has
-    /// [`References`].
+    /// [`RunFiles`], `O` when it has [`OperOptions`], `RE` when it has
+    /// [`References`] and `X` when it has an [`OperSolver`].
     Unsupported(String),
     /// A variable of the current case names no constraint.
     NoConstraint(NoConstraint),
@@ -148,6 +152,9 @@ pub enum OperStop {
     /// `M`'s `MN` with an out-of-range Mach number on its own line, which
     /// AVL refuses forever ([`ravl_dyn::parmod::ParmodStop::MachLoop`]).
     MachLoop,
+    /// `X` could not trim the run case (AVL prints the message and shows
+    /// the prompt; RAVL stops the replay): the error's text.
+    Trim(String),
 }
 
 /// AVL's run-case limit `NRMAX`.
@@ -164,7 +171,8 @@ const NRMAX: usize = ravl_io::run::lines::NRMAX as usize;
 /// ([`crate::trimmenu::trim_menu`]), `M` (`PARMOD` on `IRUN`), `S` and
 /// `F` (with [`RunFiles`]), `O` (with [`OperOptions`]:
 /// [`crate::options::options_menu`]), `RE` (with [`References`]:
-/// [`crate::refmenu::reference_menu`]) and the blank line that leaves. Returns the
+/// [`crate::refmenu::reference_menu`]), `X` (with an [`OperSolver`]:
+/// [`crate::operx::execute`]) and the blank line that leaves. Returns the
 /// terminal text as AVL's bytes.
 ///
 /// # Errors
@@ -310,6 +318,18 @@ fn run<'i>(
                 let r = trim_menu(kind, &mut tx, lines, &mut text);
                 out.extend(text_bytes(&text, cx.latin1));
                 r.map_err(|_| OperStop::InputEnded)?;
+            }
+            "X   " if cx.solver.is_some() => {
+                let s = cx.solver.as_deref_mut().expect("checked");
+                execute(
+                    s,
+                    cx.tables,
+                    *cx.irun,
+                    cx.options.as_deref(),
+                    cx.references.as_deref(),
+                    out,
+                )
+                .map_err(|e: TrimError| OperStop::Trim(format!("{e:?}")))?;
             }
             "RE  " if cx.references.is_some() => {
                 let r = cx.references.as_deref_mut().expect("checked");

@@ -42,6 +42,7 @@ fn bd_reference_menu() {
             mass: Some(&mass),
             options: None,
             references: Some(&mut refs),
+            solver: None,
         };
         oper_session(&mut cx, lines.by_ref())
     };

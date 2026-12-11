@@ -39,6 +39,7 @@ fn supra_trim_menus() {
             mass: Some(&mass),
             options: None,
             references: None,
+            solver: None,
         };
         oper_session(&mut cx, lines.by_ref())
     };

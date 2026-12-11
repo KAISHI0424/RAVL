@@ -34,6 +34,7 @@ fn supra_case_commands() {
             mass: None,
             options: None,
             references: None,
+            solver: None,
         };
         oper_session(&mut cx, lines.by_ref())
     };
@@ -87,6 +88,7 @@ fn other_commands_stop_the_replay() {
         mass: None,
         options: None,
         references: None,
+        solver: None,
     };
     for (input, want) in [
         (&["x"][..], Err(OperStop::Unsupported("X   ".into()))),

@@ -103,8 +103,8 @@ pub fn sys_text(a: &[[f64; NSYS]; NSYS], b: &[Vec<f64>], controls: &[&[u8]]) -> 
         }
         if !controls.is_empty() {
             out.push_str("   ");
-            for n in 0..controls.len() {
-                out.push_str(&fortran_g(b[i][n] * usgn[i], 12, 4));
+            for v in &b[i][..controls.len()] {
+                out.push_str(&fortran_g(v * usgn[i], 12, 4));
             }
         }
         out.push('\n');

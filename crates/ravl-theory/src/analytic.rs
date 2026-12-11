@@ -210,6 +210,20 @@ pub fn helmbold_lift_slope(ar: f64, beta: f64) -> f64 {
     2.0 * PI * ar / (2.0 + (ar * ar * beta * beta + 4.0).sqrt())
 }
 
+/// The Helmbold-Diederich lift slope (per radian) of a swept wing of
+/// aspect ratio `ar`, half-chord sweep `sweep_half_chord` (radians) and
+/// thin-airfoil sections (`κ = a0/2π = 1`), at `beta = sqrt(1 - M²)`:
+/// `2π AR / (2 + sqrt(AR² β² (1 + tan²Λ½ / β²) + 4))`. At zero sweep it is
+/// [`helmbold_lift_slope`].
+///
+/// Source: USAF DATCOM, section 4.1.3.2 (subsonic lift-curve slope);
+/// Raymer, *Aircraft Design: A Conceptual Approach*, chapter 12.
+pub fn helmbold_diederich_lift_slope(ar: f64, sweep_half_chord: f64, beta: f64) -> f64 {
+    let t = sweep_half_chord.tan();
+    let b2 = beta * beta;
+    2.0 * PI * ar / (2.0 + (ar * ar * b2 * (1.0 + t * t / b2) + 4.0).sqrt())
+}
+
 /// Roll damping `Clp` (per `pb/2V`) of an untwisted elliptic wing of aspect
 /// ratio `ar` with thin-airfoil sections (`a0 = 2π`), from lifting-line
 /// theory: `−π AR / (4 (AR + 4))`.
@@ -388,6 +402,32 @@ mod tests {
         assert!(close(
             helmbold_lift_slope(8.0, 1.0),
             16.0 * PI / (2.0 + 68f64.sqrt()),
+            1e-15
+        ));
+    }
+
+    /// Helmbold-Diederich: zero sweep is Helmbold; sweep lowers the slope;
+    /// at M = 0 the slope at sweep Λ equals Helmbold's at AR / cos Λ... in
+    /// the AR² (1 + tan²Λ) = (AR / cos Λ)² sense.
+    #[test]
+    fn helmbold_diederich_limits() {
+        for (ar, beta) in [(4.0, 1.0), (8.0, 0.8), (20.0, 0.6)] {
+            assert_eq!(
+                helmbold_diederich_lift_slope(ar, 0.0, beta),
+                helmbold_lift_slope(ar, beta)
+            );
+            let mut last = f64::INFINITY;
+            for deg in [0.0, 15.0, 30.0, 45.0, 60.0] {
+                let s = helmbold_diederich_lift_slope(ar, f64::to_radians(deg), beta);
+                assert!(s < last || deg == 0.0, "{ar} {deg}");
+                last = s;
+            }
+        }
+        let (ar, sw) = (6.0, 0.5_f64);
+        let d = 2.0 + ((ar / sw.cos()).powi(2) + 4.0).sqrt();
+        assert!(close(
+            helmbold_diederich_lift_slope(ar, sw, 1.0),
+            2.0 * PI * ar / d,
             1e-15
         ));
     }

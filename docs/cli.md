@@ -394,13 +394,16 @@ Usage: `ravl locus [OPTIONS] <FILE>`
 
 Feed an AVL keystroke file (what one types after starting avl FILE) through RAVL's replays of AVL's OPER and MODE menus and print their terminal text (a RAVL addition); a command RAVL does not replay stops it with exit code 2
 
-Usage: `ravl replay <FILE> <KEYS>`
+Usage: `ravl replay [OPTIONS] <FILE> <KEYS>`
 
 | Argument | Meaning |
 |----------|---------|
 | `<FILE>` | The .avl file (with the .run and .mass files beside it) |
 | `<KEYS>` | The keystroke file: oper and mode enter those menus, quit ends; - reads standard input |
 
+| Option | Value | Default | Meaning |
+|--------|-------|---------|---------|
+| `--dir` | `<DIR>` |  | Name the files the menus save and read (OPER's S, F and W, MODE's D) from this folder, made if missing, instead of the current one |
 
 ## `ravl completions`
 

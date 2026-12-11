@@ -81,7 +81,10 @@ fn stop_message(keys: &str, menu: &str, unsupported: Option<&str>, other: String
 ///
 /// Files the menus write (`S`, `W`) and read (`F`, MODE's `D`) are named
 /// from the current directory, as in AVL.
-pub fn run(path: &Path, keys_path: &Path) -> ExitCode {
+///
+/// With `dir` (task T956) those files are named from `dir` instead, made
+/// first if missing.
+pub fn run(path: &Path, keys_path: &Path, dir: Option<&Path>) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("ravl replay: {msg}");
         ExitCode::FAILURE
@@ -114,11 +117,11 @@ pub fn run(path: &Path, keys_path: &Path) -> ExitCode {
         Ok(c) => c,
         Err(e) => return fail(format!("{name}: {e}")),
     };
-    let dir = path.parent().unwrap_or(Path::new(""));
+    let avl_dir = path.parent().unwrap_or(Path::new(""));
     let latin1 = std::fs::read(path)
         .map(|b| ravl_io::text::decode(&b).latin1)
         .unwrap_or(false);
-    let mesh = match Mesh::from_avl(&case.avl, dir, latin1) {
+    let mesh = match Mesh::from_avl(&case.avl, avl_dir, latin1) {
         Ok(m) => m,
         Err(e) => return fail(format!("can't build the vortex lattice of {name}: {e}")),
     };
@@ -136,8 +139,14 @@ pub fn run(path: &Path, keys_path: &Path) -> ExitCode {
     let fildef = path
         .file_stem()
         .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+    let files_dir = dir.map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+    if let Some(d) = dir
+        && let Err(e) = std::fs::create_dir_all(d)
+    {
+        return fail(format!("can't make {}: {e}", d.display()));
+    }
     let mut files = RunFiles {
-        dir: PathBuf::from("."),
+        dir: files_dir.clone(),
         default_name: format!("{fildef}.run"),
     };
     let avl = case.avl.clone();
@@ -193,7 +202,7 @@ pub fn run(path: &Path, keys_path: &Path) -> ExitCode {
                         solver: Some(&mut solver),
                     };
                     mode_session(&mut session, &mut cx, lines.by_ref(), |p| {
-                        std::fs::read_to_string(p)
+                        std::fs::read_to_string(files_dir.join(p))
                     })
                 };
                 let _ = stdout.write_all(text.as_bytes());

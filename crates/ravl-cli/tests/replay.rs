@@ -11,6 +11,8 @@
 //! - A command RAVL does not replay (in OPER, in MODE, at the top level)
 //!   exits with code 2 and its name, after the text before it; keystrokes
 //!   that end inside a menu exit 1; missing files exit 1.
+//! - T956: `--dir` names the menus' files from a folder: supra's recorded
+//!   `S`/`F` session prints AVL's text and saves AVL's files there.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -306,4 +308,71 @@ fn keystrokes_from_standard_input() {
             "ravl replay: FILE.avl can't be standard input (-): the replay reads the .run and .mass files beside it; give the keystrokes as - instead\n"
         );
     }
+}
+
+/// T956: `--dir` names the menus' files from that folder: supra's
+/// recorded `S` and `F` session (tests/data/operfile) prints AVL's text
+/// byte for byte and saves AVL's files there, and nothing lands in the
+/// current directory.
+#[test]
+fn files_go_into_dir() {
+    let data = workspace_root().join("tests/data/operfile");
+    let cwd = scratch("dir-cwd");
+    let dir = scratch("dir-files").join("made");
+    // F reads supra.run, warn.run and bad.run from the folder, as AVL
+    // read them from its own.
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("supra.run"), dir.join("supra.run")).unwrap();
+    for f in ["bad.run", "warn.run"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&cwd)
+        .arg("replay")
+        .arg(runs_dir().join("supra.avl"))
+        .arg(data.join("supra-file.keys"))
+        .arg("--dir")
+        .arg(&dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let log = std::fs::read(data.join("supra-file.log")).unwrap();
+    let mark = b" AVL   c>  ";
+    let start = log.windows(mark.len()).position(|w| w == mark).unwrap() + mark.len();
+    let text = &out.stdout;
+    assert!(log.len() >= start + text.len());
+    assert!(&log[start..start + text.len()] == text.as_slice());
+    assert!(log[start + text.len()..].starts_with(b"\n AVL   c>  "));
+    for f in ["new1", "new2"] {
+        assert_eq!(
+            std::fs::read(dir.join(format!("{f}.run"))).unwrap(),
+            std::fs::read(data.join(format!("{f}-avl.run"))).unwrap(),
+            "{f}.run"
+        );
+    }
+    assert_eq!(std::fs::read_dir(&cwd).unwrap().count(), 0);
+    // A folder that can't be made.
+    let file = cwd.join("plain");
+    std::fs::write(&file, "").unwrap();
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&cwd)
+        .arg("replay")
+        .arg(runs_dir().join("supra.avl"))
+        .arg(data.join("supra-file.keys"))
+        .arg("--dir")
+        .arg(file.join("sub"))
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).starts_with(&format!(
+        "ravl replay: can't make {}: ",
+        file.join("sub").display()
+    )));
 }

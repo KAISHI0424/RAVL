@@ -241,7 +241,7 @@ fn the_command_line_is_the_programs() {
                     "quiet".into()
                 ]
             ),
-            ("replay".to_string(), vec![]),
+            ("replay".to_string(), vec!["dir".into()]),
             ("completions".to_string(), vec![]),
         ]
     );

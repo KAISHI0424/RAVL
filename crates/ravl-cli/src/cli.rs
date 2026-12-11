@@ -780,6 +780,11 @@ pub enum Command {
         /// The keystroke file: oper and mode enter those menus, quit ends;
         /// - reads standard input
         keys: PathBuf,
+        /// Name the files the menus save and read (OPER's S, F and W,
+        /// MODE's D) from this folder, made if missing, instead of the
+        /// current one
+        #[arg(long, value_name = "DIR")]
+        dir: Option<PathBuf>,
     },
     /// Print a completion script for ravl's subcommands and options in
     /// the given shell's language (install it as the shell's docs say)

@@ -4,12 +4,14 @@ use std::fs;
 
 use ravl_theory::plots::{
     cdcl_svg, cdcl_svg_path, sample_polars, spacing_rows, spacing_svg, spacing_svg_path,
+    strips_surface, strips_svg, strips_svg_path,
 };
 
 fn main() {
     for (path, svg) in [
         (cdcl_svg_path(), cdcl_svg(&sample_polars())),
         (spacing_svg_path(), spacing_svg(&spacing_rows())),
+        (strips_svg_path(), strips_svg(&strips_surface())),
     ] {
         fs::write(&path, svg).expect("write the plot");
         println!("wrote {}", path.display());

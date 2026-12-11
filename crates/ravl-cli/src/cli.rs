@@ -189,6 +189,19 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        /// Also print the forces of each surface (AVL's FN listing)
+        #[arg(long)]
+        surfaces: bool,
+        /// Also print the forces of each strip (AVL's FS listing)
+        #[arg(long)]
+        strips: bool,
+        /// Also print the vortex strengths and loads of each element (AVL's
+        /// FE listing)
+        #[arg(long)]
+        elements: bool,
+        /// Also print the forces of each body (AVL's FB listing)
+        #[arg(long)]
+        bodies: bool,
     },
 }
 

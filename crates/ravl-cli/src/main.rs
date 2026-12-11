@@ -42,6 +42,10 @@ fn run(cli: Cli) -> ExitCode {
             beta,
             mach,
             controls,
+            surfaces,
+            strips,
+            elements,
+            bodies,
         } => solve::run(
             &file,
             case,
@@ -50,6 +54,12 @@ fn run(cli: Cli) -> ExitCode {
                 beta,
                 mach,
                 controls,
+            },
+            solve::Listings {
+                surfaces,
+                strips,
+                elements,
+                bodies,
             },
         ),
         Command::Stl {

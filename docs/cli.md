@@ -132,3 +132,7 @@ Usage: `ravl solve [OPTIONS] <FILE>`
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
+| `--surfaces` |  |  | Also print the forces of each surface (AVL's FN listing) |
+| `--strips` |  |  | Also print the forces of each strip (AVL's FS listing) |
+| `--elements` |  |  | Also print the vortex strengths and loads of each element (AVL's FE listing) |
+| `--bodies` |  |  | Also print the forces of each body (AVL's FB listing) |

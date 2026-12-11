@@ -29,7 +29,8 @@ fn the_command_line_is_the_programs() {
     // The generator documents what `ravl` parses: check, mass, fmt,
     // runcases, stl, diff-mrf and solve, with check's four flags, mass's --avl and
     // --json, runcases' --avl and --json, stl's options and diff-mrf's
-    // --tol, and solve's --case, --alpha, --beta, --mach and --control.
+    // --tol, and solve's --case, --alpha, --beta, --mach, --control,
+    // --surfaces, --strips, --elements and --bodies.
     assert_eq!(
         subcommands(),
         [
@@ -66,7 +67,11 @@ fn the_command_line_is_the_programs() {
                     "alpha".into(),
                     "beta".into(),
                     "mach".into(),
-                    "control".into()
+                    "control".into(),
+                    "surfaces".into(),
+                    "strips".into(),
+                    "elements".into(),
+                    "bodies".into()
                 ]
             ),
         ]

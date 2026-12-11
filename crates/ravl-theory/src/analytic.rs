@@ -376,6 +376,39 @@ pub fn lifting_line_roll_due_to_yaw_rate(
     direct + twist
 }
 
+/// Yaw due to roll rate over lift, `Cn_p / CL` (per `p b/2V`, standard
+/// axes), of an untwisted wing of aspect ratio `ar` and chord shape
+/// `chord(|η|)` (`a0 = 2π`), from Prandtl's lifting line. A roll rate adds
+/// the normal velocity `p y`, which turns the local flow, so two terms:
+/// - the symmetric load's force tilts with the rotation's upwash (forward
+///   on the wing going down): `−(A1 + A3)/(8 A1)` (`−1/8` elliptic, the
+///   strip-theory value of that wing);
+/// - the induced drag of the rolling wing's antisymmetric load against
+///   the symmetric one ([`lifting_line_yawing_moment`] of the twist
+///   `α + p̂ η`, its part linear in `p̂`); for the elliptic wing
+///   `3/(4 (AR + 4))`.
+///
+/// For the elliptic wing the sum is `−1/8 + 3/(4 (AR + 4))`.
+///
+/// Source: Etkin and Reid, *Dynamics of Flight*, 3rd ed., chapter 5
+/// (`Cn_p` of a wing: the tilt of the lift vector by the roll rate);
+/// Anderson, *Fundamentals of Aerodynamics*, 6th ed., chapter 5 (the
+/// Fourier lifting line and its induced drag).
+pub fn lifting_line_yaw_due_to_roll_rate(
+    chord: impl Fn(f64) -> f64,
+    ar: f64,
+    n_terms: usize,
+) -> f64 {
+    let a = lifting_line_coefficients(&chord, ar, |_| 1.0, n_terms);
+    let cl = PI * ar * a[0];
+    let tilt = -(a[0] + a[2]) / (8.0 * a[0]);
+    // Cn is bilinear in the symmetric and antisymmetric loads, so the
+    // central difference in the roll rate is exact.
+    let plus = lifting_line_yawing_moment(&chord, ar, |eta| 1.0 + eta, n_terms);
+    let minus = lifting_line_yawing_moment(&chord, ar, |eta| 1.0 - eta, n_terms);
+    tilt + (plus - minus) / 2.0 / cl
+}
+
 /// Downwash angle per radian of angle of attack, `dε/dα`, at the point
 /// `(x, y, z)` (in units of the span `b`, origin at the root quarter
 /// chord, x aft, y right, z up) behind an untwisted wing of aspect ratio
@@ -1296,5 +1329,15 @@ mod tests {
         assert!((rect - 1.0 / 3.0).abs() < 2e-3, "{rect}");
         let ell = lifting_line_roll_due_to_yaw_rate(ellipse, 2000.0, 40);
         assert!((ell - 0.25).abs() < 1e-3, "{ell}");
+    }
+
+    #[test]
+    fn yaw_due_to_roll_rate_of_the_elliptic_wing() {
+        let ellipse = |eta: f64| (1.0 - eta * eta).max(0.0).sqrt();
+        for ar in [4.0, 8.0, 20.0, 50.0] {
+            let want = -0.125 + 3.0 / (4.0 * (ar + 4.0));
+            let got = lifting_line_yaw_due_to_roll_rate(ellipse, ar, 40);
+            assert!((got - want).abs() < 1e-4, "AR {ar}: {got} {want}");
+        }
     }
 }

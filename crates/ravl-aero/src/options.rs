@@ -221,7 +221,7 @@ fn getlgv(input: &str, n: usize) -> Result<Vec<Option<bool>>, ()> {
 /// A list-directed `READ(*,*)` of one item over as many lines as it
 /// needs: `Ok(None)` for a null value, `Err(Some(()))` for the `ERR=`
 /// branch, `Err(None)` when the input ends.
-fn read_one<'i>(
+pub(crate) fn read_one<'i>(
     item: Item,
     input: &mut impl Iterator<Item = &'i str>,
 ) -> Result<Option<f64>, Option<()>> {

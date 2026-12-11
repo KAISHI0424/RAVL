@@ -34,6 +34,7 @@ fn supra_constraint_commands() {
             files: None,
             mass: None,
             options: None,
+            references: None,
         };
         oper_session(&mut cx, lines.by_ref())
     };
@@ -85,6 +86,7 @@ fn keys_and_refusals() {
         files: None,
         mass: None,
         options: None,
+        references: None,
     };
     // A key must match the whole command: "al" is not "A lpha"'s "A".
     assert_eq!(

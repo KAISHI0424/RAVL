@@ -8,6 +8,7 @@ use ravl_io::fortran_fmt::fortran_g;
 use std::path::PathBuf;
 
 use crate::options::{OperOptions, options_menu};
+use crate::refmenu::{References, reference_menu};
 use crate::trimmenu::{TrimContext, TrimKind, trim_menu};
 use ravl_dyn::parmod::{ParmodState, ParmodStop, parmod};
 use ravl_io::run::flight::FlightReferences;
@@ -111,6 +112,9 @@ pub struct OperContext<'a> {
     pub mass: Option<&'a MassValues>,
     /// The `O` menu's values; `None` leaves `O` unsupported.
     pub options: Option<&'a mut OperOptions>,
+    /// The `RE` menu's reference quantities; `None` leaves `RE`
+    /// unsupported.
+    pub references: Option<&'a mut References>,
 }
 
 /// Where OPER's `S` and `F` commands find run-case files.
@@ -131,7 +135,8 @@ pub enum OperStop {
     /// A command this replay does not handle (as `askc_split` gave it):
     /// everything but `?`, a run-case number, `+`, `-`, `N`, `L`, `M`,
     /// `C1`, `C2`, the variable keys, `S` and `F` when the context has
-    /// [`RunFiles`], and `O` when it has [`OperOptions`].
+    /// [`RunFiles`], `O` when it has [`OperOptions`] and `RE` when it has
+    /// [`References`].
     Unsupported(String),
     /// A variable of the current case names no constraint.
     NoConstraint(NoConstraint),
@@ -158,7 +163,8 @@ const NRMAX: usize = ravl_io::run::lines::NRMAX as usize;
 /// to the terminal), the variable commands (`CONSET`), `C1` and `C2`
 /// ([`crate::trimmenu::trim_menu`]), `M` (`PARMOD` on `IRUN`), `S` and
 /// `F` (with [`RunFiles`]), `O` (with [`OperOptions`]:
-/// [`crate::options::options_menu`]) and the blank line that leaves. Returns the
+/// [`crate::options::options_menu`]), `RE` (with [`References`]:
+/// [`crate::refmenu::reference_menu`]) and the blank line that leaves. Returns the
 /// terminal text as AVL's bytes.
 ///
 /// # Errors
@@ -304,6 +310,13 @@ fn run<'i>(
                 let r = trim_menu(kind, &mut tx, lines, &mut text);
                 out.extend(text_bytes(&text, cx.latin1));
                 r.map_err(|_| OperStop::InputEnded)?;
+            }
+            "RE  " if cx.references.is_some() => {
+                let r = cx.references.as_deref_mut().expect("checked");
+                let mut text = String::new();
+                let res = reference_menu(r, cx.tables, *cx.irun, lines, &mut text);
+                out.extend(text_bytes(&text, cx.latin1));
+                res.map_err(|_| OperStop::InputEnded)?;
             }
             "O   " if cx.options.is_some() => {
                 let o = cx.options.as_deref_mut().expect("checked");

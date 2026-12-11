@@ -38,6 +38,7 @@ fn supra_trim_menus() {
             files: None,
             mass: Some(&mass),
             options: None,
+            references: None,
         };
         oper_session(&mut cx, lines.by_ref())
     };

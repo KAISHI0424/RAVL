@@ -97,7 +97,12 @@ could not be read) and `CasePolarsError`, which names the side file.
   Mach numbers; every strip at the run case's Mach, as AVL leaves it),
   or `strip_conditions_swept` with simple sweep theory (each strip at
   the run case's Mach times `quarter_chord_sweep_cos`, an option), which
-  serializes with the default `serde` feature; `solve_with_conditions`
+  serializes with the default `serde` feature. A run case's velocity and
+  density are in the case's units (`Lunit/Tunit`, `Munit/Lunit^3`):
+  `unit_scales` reads the SI size of the mass file's units (`UnitScales`;
+  m, cm, mm, km, ft, in, kg, g, slug, lbm, s, ms, min; `UnknownUnit`
+  otherwise; SI without a mass file) and `strip_conditions_in_units` turns
+  the run case into SI first, which every case-level call does; `solve_with_conditions`
   solves with each strip at its own Reynolds and Mach number, and
   `trim_with_conditions` and `solve_batch_with_conditions` do the same
   for trims and sweeps.

@@ -13,12 +13,18 @@ use ravl_aero::exec::{
     constraint_residuals, exec, exec_with_polars, references,
 };
 use ravl_aero::polar::{
-    case_polars, polar_drag, polar_moment, solve_with_span_polars_clamps, strip_reynolds_for_case,
-    strip_weights, trim_case_with_polars, trim_case_with_polars_clamps,
+    case_polars, polar_drag, polar_moment, solve_with_span_polars_clamps,
+    strip_conditions_in_units, strip_weights, trim_case_with_polars, trim_case_with_polars_clamps,
+    unit_scales,
 };
 use ravl_geom::Vec3;
 use ravl_geom::mesh::Mesh;
 use ravl_io::case::{Case, RunFile, load};
+
+/// 1.225 kg/m^3 in the case's units (Munit = 1 kg, Lunit = 0.5 m), and
+/// 0.04 kg/m^3 (above 20 km) for the refusals.
+const RHO: f64 = 0.153125;
+const THIN: f64 = 0.005;
 
 const AVL: &str = "Plane\n0.0\n0 0 0.0\n8.0 1.0 8.0\n0.3 0.0 0.0\n0.0\n\
                    SURFACE\nWing\n6 1.0 12 1.0\nYDUPLICATE\n0.0\nANGLE\n2.0\n\
@@ -91,7 +97,7 @@ fn fresh(mesh: &Mesh) -> OperatingPoint {
 
 #[test]
 fn one_call_equals_the_pieces() {
-    let case = folder("pieces", 1.225, true);
+    let case = folder("pieces", RHO, true);
     let (mesh, p) = setup(&case);
     let (axes, opts) = (AxisOptions::default(), TrimOptions::default());
     let got = trim_case_with_polars(&p, &case, &mesh, 0, axes, opts, &[], TRIM_ITERATIONS).unwrap();
@@ -103,7 +109,13 @@ fn one_call_equals_the_pieces() {
     let RunFile::Read { tables, .. } = &case.run else {
         panic!("run file read");
     };
-    let re = strip_reynolds_for_case(&mesh, &tables.parval[0], 0.5).unwrap();
+    let re = strip_conditions_in_units(
+        &mesh,
+        &tables.parval[0],
+        unit_scales(case.mass.as_ref()).unwrap(),
+    )
+    .unwrap()
+    .reynolds;
     assert!(re.iter().all(|&r| r > 2e5 && r < 2e6), "{re:?}");
     let w = strip_weights(&case.avl).unwrap();
     let drag = polar_drag(&polars, &w, &re, 0.0);
@@ -139,7 +151,7 @@ fn one_call_equals_the_pieces() {
 
 #[test]
 fn no_side_file_is_exec() {
-    let case = folder("plain", 1.225, false);
+    let case = folder("plain", RHO, false);
     let (mesh, p) = setup(&case);
     let axes = AxisOptions::default();
     let got = trim_case_with_polars(
@@ -171,7 +183,7 @@ fn no_side_file_is_exec() {
 
 #[test]
 fn non_isa_density_is_refused() {
-    let case = folder("density", 0.05, true);
+    let case = folder("density", THIN, true);
     let (mesh, p) = setup(&case);
     let err = trim_case_with_polars(
         &p,
@@ -186,7 +198,7 @@ fn non_isa_density_is_refused() {
     .unwrap_err();
     assert_eq!(
         err.to_string(),
-        "density 0.05 kg/m^3 is outside the ISA's 0.08803 to 1.47808 (20 km to -2 km)"
+        "density 0.04 kg/m^3 is outside the ISA's 0.08803 to 1.47808 (20 km to -2 km)"
     );
 }
 
@@ -194,7 +206,7 @@ fn non_isa_density_is_refused() {
 fn trimmed_state_clamps() {
     let (axes, opts) = (AxisOptions::default(), TrimOptions::default());
     for (cl, wing_clamps) in [(0.5, false), (1.2, true)] {
-        let case = folder_cl(&format!("clamps-{cl}"), 1.225, true, cl);
+        let case = folder_cl(&format!("clamps-{cl}"), RHO, true, cl);
         let (mesh, p) = setup(&case);
         let (trimmed, clamps) =
             trim_case_with_polars_clamps(&p, &case, &mesh, 0, axes, opts, &[], TRIM_ITERATIONS)
@@ -207,7 +219,13 @@ fn trimmed_state_clamps() {
         let RunFile::Read { tables, .. } = &case.run else {
             panic!("run file read");
         };
-        let re = strip_reynolds_for_case(&mesh, &tables.parval[0], 0.5).unwrap();
+        let re = strip_conditions_in_units(
+            &mesh,
+            &tables.parval[0],
+            unit_scales(case.mass.as_ref()).unwrap(),
+        )
+        .unwrap()
+        .reynolds;
         let (sol, want) = solve_with_span_polars_clamps(
             &p,
             &case.avl,
@@ -240,10 +258,8 @@ fn trimmed_state_clamps() {
 /// messages.
 #[test]
 fn polar_session_equals_the_free_functions() {
-    use ravl_aero::polar::{
-        PolarSession, solve_batch_with_conditions, solve_with_conditions, strip_conditions_for_case,
-    };
-    let case = folder("session", 1.225, true);
+    use ravl_aero::polar::{PolarSession, solve_batch_with_conditions, solve_with_conditions};
+    let case = folder("session", RHO, true);
     let (mesh, p) = setup(&case);
     let s = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
     let RunFile::Read { tables, .. } = &case.run else {
@@ -251,7 +267,12 @@ fn polar_session_equals_the_free_functions() {
     };
     assert_eq!(
         s.conditions,
-        strip_conditions_for_case(&mesh, &tables.parval[0], 0.5).unwrap()
+        strip_conditions_in_units(
+            &mesh,
+            &tables.parval[0],
+            unit_scales(case.mass.as_ref()).unwrap()
+        )
+        .unwrap()
     );
     assert_eq!(s.weights, strip_weights(&case.avl).unwrap());
     assert_eq!(s.polars, case_polars(&case).unwrap().unwrap());
@@ -293,15 +314,15 @@ fn polar_session_equals_the_free_functions() {
         solve_batch_with_conditions(&p, &case.avl, &mesh, &pts, &[], &su, &s.conditions)
     );
     // Without a side file, a bad density, a missing run case.
-    let plain = folder("session-plain", 1.225, false);
+    let plain = folder("session-plain", RHO, false);
     let (mesh0, _) = setup(&plain);
     assert_eq!(PolarSession::for_case(&plain, &mesh0, 0).unwrap(), None);
-    let thin = folder("session-thin", 0.05, true);
+    let thin = folder("session-thin", THIN, true);
     assert_eq!(
         PolarSession::for_case(&thin, &mesh0, 0)
             .unwrap_err()
             .to_string(),
-        "density 0.05 kg/m^3 is outside the ISA's 0.08803 to 1.47808 (20 km to -2 km)"
+        "density 0.04 kg/m^3 is outside the ISA's 0.08803 to 1.47808 (20 km to -2 km)"
     );
     assert_eq!(
         PolarSession::for_case(&case, &mesh, 4)
@@ -316,7 +337,7 @@ fn polar_session_equals_the_free_functions() {
 #[test]
 fn polar_session_from_memory() {
     use ravl_aero::polar::{PolarSession, StripConditions};
-    let case = folder("session-new", 1.225, true);
+    let case = folder("session-new", RHO, true);
     let (mesh, _) = setup(&case);
     let from_files = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
     let got = PolarSession::new(

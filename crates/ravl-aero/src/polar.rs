@@ -1017,6 +1017,8 @@ pub enum CasePolarSolveError {
     Solve(PolarSolveError),
     /// The trim ([`trim_case_with_polars`]).
     Trim(crate::exec::TrimError),
+    /// A mass-file unit RAVL cannot turn into SI.
+    Units(UnknownUnit),
 }
 
 impl std::fmt::Display for CasePolarSolveError {
@@ -1031,6 +1033,7 @@ impl std::fmt::Display for CasePolarSolveError {
             Self::Density(e) => write!(f, "{e}"),
             Self::Solve(e) => write!(f, "{e}"),
             Self::Trim(e) => write!(f, "{e}"),
+            Self::Units(e) => write!(f, "{e}"),
         }
     }
 }
@@ -1040,8 +1043,9 @@ impl std::error::Error for CasePolarSolveError {}
 /// A run case solved with the case's section polars (RAVL's own,
 /// improvement plan P5-P7): the side file from [`case_polars`], the
 /// strips' Reynolds numbers from run case `irun`'s velocity and density
-/// ([`strip_reynolds_for_case`], lengths in the mass file's `Lunit`, 1
-/// without a mass file), the run case's point as
+/// (with the geometry, turned into SI with the mass file's units,
+/// [`strip_conditions_in_units`]; SI without a mass file), the run case's
+/// point as
 /// [`crate::exec::operating_point`] sets it, and [`solve_with_span_polars`].
 /// A case without a side file is [`crate::exec::Prepared::solve`] of that
 /// point, bit for bit. Only run cases whose variables are set directly can
@@ -1069,9 +1073,7 @@ pub fn solve_case_with_polars(
     let ravl_io::case::RunFile::Read { tables, .. } = &case.run else {
         return Err(CasePolarSolveError::NoRunFile);
     };
-    let unitl = case.mass.as_ref().map_or(1.0, |m| m.length_unit.value);
-    let reynolds = strip_reynolds_for_case(mesh, &tables.parval[irun], unitl)
-        .map_err(CasePolarSolveError::Density)?;
+    let reynolds = case_conditions(case, mesh, &tables.parval[irun])?.reynolds;
     solve_with_span_polars(
         prepared,
         &case.avl,
@@ -1158,9 +1160,7 @@ pub fn trim_case_with_polars_clamps(
     let ravl_io::case::RunFile::Read { tables, .. } = &case.run else {
         return Err(CasePolarSolveError::NoRunFile);
     };
-    let unitl = case.mass.as_ref().map_or(1.0, |m| m.length_unit.value);
-    let reynolds = strip_reynolds_for_case(mesh, &tables.parval[irun], unitl)
-        .map_err(CasePolarSolveError::Density)?;
+    let reynolds = case_conditions(case, mesh, &tables.parval[irun])?.reynolds;
     let setup = PolarSetup::new(&polars, &case.avl)
         .map_err(|e| CasePolarSolveError::Solve(PolarSolveError::Spacing(e)))?;
     trim_with_polar_setup(
@@ -1481,11 +1481,13 @@ pub struct PolarSession {
 
 impl PolarSession {
     /// The session of `case`'s side file and run case `irun`
-    /// ([`case_polars`], [`strip_conditions_for_case`] with the mass file's
-    /// `Lunit`, 1 without one); `None` when the case has no side file.
+    /// ([`case_polars`], [`strip_conditions_in_units`] with the mass
+    /// file's [`unit_scales`], SI without one); `None` when the case has no
+    /// side file.
     ///
     /// # Errors
-    /// [`CasePolarSolveError`]: the side file, no run file, the run case
+    /// [`CasePolarSolveError`]: the side file, no run file, an unknown
+    /// unit, the run case
     /// (`Direct`, none such), a non-ISA density or the spacing stop.
     pub fn for_case(
         case: &ravl_io::case::Case,
@@ -1507,9 +1509,7 @@ impl PolarSession {
             ));
         }
         let parval = &tables.parval[irun];
-        let unitl = case.mass.as_ref().map_or(1.0, |m| m.length_unit.value);
-        let conditions =
-            strip_conditions_for_case(mesh, parval, unitl).map_err(CasePolarSolveError::Density)?;
+        let conditions = case_conditions(case, mesh, parval)?;
         let weights = strip_weights(&case.avl)
             .map_err(|e| CasePolarSolveError::Solve(PolarSolveError::Spacing(e)))?;
         Ok(Some(Self {
@@ -1674,4 +1674,123 @@ pub fn strip_conditions_swept(
         *m *= quarter_chord_sweep_cos(s);
     }
     Ok(c)
+}
+
+/// SI size of a case's units (RAVL's own): metres per `Lunit`, kilograms
+/// per `Munit` and seconds per `Tunit`, from the mass file's unit lines
+/// (`Lunit = 1.0 ft` is 0.3048 m).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UnitScales {
+    /// Metres per length unit.
+    pub length: f64,
+    /// Kilograms per mass unit.
+    pub mass: f64,
+    /// Seconds per time unit.
+    pub time: f64,
+}
+
+impl UnitScales {
+    /// SI units throughout.
+    pub const SI: Self = Self {
+        length: 1.0,
+        mass: 1.0,
+        time: 1.0,
+    };
+}
+
+/// A mass-file unit name RAVL does not know the SI size of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownUnit {
+    /// `"Lunit"`, `"Munit"` or `"Tunit"`.
+    pub which: &'static str,
+    /// The unit name as written.
+    pub unit: String,
+}
+
+impl std::fmt::Display for UnknownUnit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} unit \"{}\" is not one RAVL knows (use m, cm, mm, km, ft, in for lengths, \
+             kg, g, slug, lbm for masses, s, ms, min for times)",
+            self.which, self.unit
+        )
+    }
+}
+
+impl std::error::Error for UnknownUnit {}
+
+/// The SI size of one unit name (any case); AVL's placeholder names
+/// `Lunit`, `Munit` and `Tunit` count as SI.
+fn unit_size(which: &'static str, unit: &str) -> Result<f64, UnknownUnit> {
+    let u = unit.trim().to_ascii_lowercase();
+    let size = match (which, u.as_str()) {
+        ("Lunit", "lunit" | "m" | "meter" | "meters" | "metre" | "metres") => 1.0,
+        ("Lunit", "cm") => 0.01,
+        ("Lunit", "mm") => 0.001,
+        ("Lunit", "km") => 1000.0,
+        ("Lunit", "ft" | "foot" | "feet") => 0.3048,
+        ("Lunit", "in" | "inch" | "inches") => 0.0254,
+        ("Munit", "munit" | "kg") => 1.0,
+        ("Munit", "g") => 0.001,
+        ("Munit", "slug" | "slugs") => 14.593_902_937_206_364,
+        ("Munit", "lbm" | "lb" | "lbs") => 0.453_592_37,
+        ("Tunit", "tunit" | "s" | "sec" | "second" | "seconds") => 1.0,
+        ("Tunit", "ms") => 0.001,
+        ("Tunit", "min") => 60.0,
+        _ => {
+            return Err(UnknownUnit {
+                which,
+                unit: unit.to_string(),
+            });
+        }
+    };
+    Ok(size)
+}
+
+/// The [`UnitScales`] of a mass file (each unit line's number times its
+/// unit name's SI size); SI without a mass file.
+///
+/// # Errors
+/// [`UnknownUnit`] for a unit name RAVL does not know.
+pub fn unit_scales(mass: Option<&ravl_io::mass::MassFile>) -> Result<UnitScales, UnknownUnit> {
+    let Some(m) = mass else {
+        return Ok(UnitScales::SI);
+    };
+    Ok(UnitScales {
+        length: m.length_unit.value * unit_size("Lunit", &m.length_unit.unit)?,
+        mass: m.mass_unit.value * unit_size("Munit", &m.mass_unit.unit)?,
+        time: m.time_unit.value * unit_size("Tunit", &m.time_unit.unit)?,
+    })
+}
+
+/// [`strip_conditions_for_case`] for a run case in the case's own units:
+/// its velocity (`Lunit/Tunit`) and density (`Munit/Lunit^3`) and the
+/// geometry (`Lunit`) turned into SI with `scales` before the ISA
+/// altitude and the Reynolds numbers are found.
+///
+/// # Errors
+/// [`DensityOutsideIsa`] (with the density in kg/m^3) when the run case's
+/// density is not an ISA one.
+pub fn strip_conditions_in_units(
+    mesh: &ravl_geom::mesh::Mesh,
+    parval: &[f64; ravl_dyn::sysmat::ip::TOT],
+    scales: UnitScales,
+) -> Result<StripConditions, DensityOutsideIsa> {
+    use ravl_dyn::sysmat::ip;
+    let mut si = *parval;
+    si[ip::VEE] = parval[ip::VEE] * scales.length / scales.time;
+    si[ip::RHO] = parval[ip::RHO] * scales.mass / scales.length.powi(3);
+    strip_conditions_for_case(mesh, &si, scales.length)
+}
+
+/// A run case's [`StripConditions`] in the case's own units
+/// ([`unit_scales`] of its mass file, [`strip_conditions_in_units`]).
+fn case_conditions(
+    case: &ravl_io::case::Case,
+    mesh: &ravl_geom::mesh::Mesh,
+    parval: &[f64; ravl_dyn::sysmat::ip::TOT],
+) -> Result<StripConditions, CasePolarSolveError> {
+    let scales = unit_scales(case.mass.as_ref()).map_err(CasePolarSolveError::Units)?;
+    strip_conditions_in_units(mesh, parval, scales).map_err(CasePolarSolveError::Density)
 }

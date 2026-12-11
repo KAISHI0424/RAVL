@@ -1,14 +1,15 @@
 //! T1080: a run case solved with the case's section polars. On a temp case
 //! (wing, `.run` with velocity and density, `.mass` with `Lunit`, side
 //! file) `solve_case_with_polars` equals the pieces called by hand bit for
-//! bit; without the side file it equals `Prepared::solve` of the run
+//! bit (the run case's velocity and density in the mass file's units,
+//! T1124); without the side file it equals `Prepared::solve` of the run
 //! case's point bit for bit; a non-ISA density, a missing run file and a
 //! trimmed run case give their exact messages.
 
 use ravl_aero::exec::{AxisOptions, Prepared, operating_point};
 use ravl_aero::polar::{
     CasePolarSolveError, case_polars, solve_case_with_polars, solve_with_span_polars,
-    strip_reynolds_for_case,
+    strip_conditions_in_units, unit_scales,
 };
 use ravl_geom::mesh::Mesh;
 use ravl_io::case::{Case, RunFile, load};
@@ -62,6 +63,10 @@ fn folder(test: &str, run: Option<String>, side: bool) -> Case {
     load(&d.join("wing.avl")).unwrap()
 }
 
+/// 1.225 kg/m^3 in the case's units (Munit = 1 kg, Lunit = 0.5 m); the
+/// run file's velocity 20 Lunit/s is 10 m/s.
+const RHO: f64 = 0.153125;
+
 const DIRECT: &str = " alpha        ->  alpha       =   4.00000";
 const TRIMMED: &str = " alpha        ->  CL          =   0.50000";
 
@@ -75,7 +80,7 @@ fn setup(case: &Case) -> (Mesh, Prepared) {
 
 #[test]
 fn one_call_equals_the_pieces() {
-    let case = folder("pieces", Some(run_file(&[(4.0, DIRECT, 1.225)])), true);
+    let case = folder("pieces", Some(run_file(&[(4.0, DIRECT, RHO)])), true);
     let (mesh, p) = setup(&case);
     let axes = AxisOptions::default();
     let got = solve_case_with_polars(&p, &case, &mesh, 0, axes, &[]).unwrap();
@@ -84,9 +89,11 @@ fn one_call_equals_the_pieces() {
     let RunFile::Read { tables, .. } = &case.run else {
         panic!("run file read");
     };
-    let unitl = case.mass.as_ref().unwrap().length_unit.value;
-    assert_eq!(unitl, 0.5);
-    let re = strip_reynolds_for_case(&mesh, &tables.parval[0], unitl).unwrap();
+    let scales = unit_scales(case.mass.as_ref()).unwrap();
+    assert_eq!((scales.length, scales.mass, scales.time), (0.5, 1.0, 1.0));
+    let re = strip_conditions_in_units(&mesh, &tables.parval[0], scales)
+        .unwrap()
+        .reynolds;
     assert!(re.iter().all(|&r| r > 1e5 && r < 1e6), "{re:?}");
     let point = operating_point(&case.run, &case.avl.header, 0, 0, axes).unwrap();
     assert!((point.alpha - 4f64.to_radians()).abs() < 1e-15);
@@ -99,7 +106,7 @@ fn one_call_equals_the_pieces() {
 
 #[test]
 fn no_side_file_equals_solve() {
-    let case = folder("plain", Some(run_file(&[(4.0, DIRECT, 1.225)])), false);
+    let case = folder("plain", Some(run_file(&[(4.0, DIRECT, RHO)])), false);
     let (mesh, p) = setup(&case);
     let axes = AxisOptions::default();
     let got = solve_case_with_polars(&p, &case, &mesh, 0, axes, &[]).unwrap();
@@ -116,7 +123,7 @@ fn errors_are_exact() {
         solve_case_with_polars(&p, &case, &mesh, 0, axes, &[])
             .unwrap_err()
             .to_string(),
-        "density 2 kg/m^3 is outside the ISA's 0.08803 to 1.47808 (20 km to -2 km)"
+        "density 16 kg/m^3 is outside the ISA's 0.08803 to 1.47808 (20 km to -2 km)"
     );
     let case = folder("norun", None, true);
     let (mesh, p) = setup(&case);
@@ -126,7 +133,7 @@ fn errors_are_exact() {
         err.to_string(),
         "section polars need the run case's velocity and density: the case has no run file"
     );
-    let case = folder("trim", Some(run_file(&[(4.0, TRIMMED, 1.225)])), true);
+    let case = folder("trim", Some(run_file(&[(4.0, TRIMMED, RHO)])), true);
     let (mesh, p) = setup(&case);
     let err = solve_case_with_polars(&p, &case, &mesh, 0, axes, &[]).unwrap_err();
     assert!(matches!(err, CasePolarSolveError::Direct(_)), "{err:?}");

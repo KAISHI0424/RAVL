@@ -209,3 +209,50 @@ fn swept_strip_mach() {
         }
     }
 }
+
+/// T1124: run cases in the case's own units. plane's mass file gives
+/// Lunit 1 ft, Munit 1 slug, Tunit 1 s; its run case (64.54 ft/s,
+/// 0.0005846 slug/ft^3) turned into SI gives the same strip conditions as
+/// `strip_conditions_for_case` of the SI values bit for bit, at an ISA
+/// altitude near 12.2 km (0.301 kg/m^3); unknown unit names are refused exactly; no mass
+/// file means SI.
+#[test]
+fn plane_run_case_in_imperial_units() {
+    use ravl_aero::polar::{
+        UnitScales, isa_altitude, strip_conditions_for_case, strip_conditions_in_units, unit_scales,
+    };
+    let (case, mesh) = load_case("plane");
+    let RunFile::Read { tables, .. } = &case.run else {
+        panic!("plane has a .run file");
+    };
+    let mass = read_mass_file(&runs_dir().join("plane.mass")).unwrap();
+    let s = unit_scales(Some(&mass)).unwrap();
+    assert_eq!(
+        (s.length, s.mass, s.time),
+        (0.3048, 14.593_902_937_206_364, 1.0)
+    );
+    let pv = tables.parval[0];
+    let mut si = pv;
+    si[ip::VEE] = pv[ip::VEE] * 0.3048;
+    si[ip::RHO] = pv[ip::RHO] * 14.593_902_937_206_364 / 0.3048f64.powi(3);
+    assert!((si[ip::VEE] - 19.672).abs() < 1e-3, "{}", si[ip::VEE]);
+    let h = isa_altitude(si[ip::RHO]).unwrap();
+    assert!((11_500.0..13_000.0).contains(&h), "{h} m");
+    assert_eq!(
+        strip_conditions_in_units(&mesh, &pv, s).unwrap(),
+        strip_conditions_for_case(&mesh, &si, 0.3048).unwrap()
+    );
+    // Units RAVL does not know, and the placeholder names.
+    let mut odd = mass.clone();
+    odd.length_unit.unit = "furlong".to_string();
+    assert_eq!(
+        unit_scales(Some(&odd)).unwrap_err().to_string(),
+        "Lunit unit \"furlong\" is not one RAVL knows (use m, cm, mm, km, ft, in for lengths, \
+         kg, g, slug, lbm for masses, s, ms, min for times)"
+    );
+    assert_eq!(unit_scales(None).unwrap(), UnitScales::SI);
+    assert_eq!(
+        unit_scales(Some(&ravl_io::mass::MassFile::default())).unwrap(),
+        UnitScales::SI
+    );
+}

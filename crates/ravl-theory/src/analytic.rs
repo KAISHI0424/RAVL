@@ -270,6 +270,48 @@ pub fn lifting_line_rolling_moment(
     twist: impl Fn(f64) -> f64,
     n_terms: usize,
 ) -> f64 {
+    let a = lifting_line_coefficients(chord, ar, twist, n_terms);
+    PI * ar / 4.0 * a[1]
+}
+
+/// Lift slope `CL_α` (per radian) of an untwisted wing of aspect ratio `ar`
+/// and chord shape `chord(|η|)` with `a0 = 2π` sections, from Prandtl's
+/// lifting-line theory: `CL = π AR A1` for a unit angle of attack, solved
+/// as in [`lifting_line_rolling_moment`].
+///
+/// Source: Anderson, *Fundamentals of Aerodynamics*, 6th ed., chapter 5
+/// (the general lifting-line solution).
+pub fn lifting_line_lift_slope(chord: impl Fn(f64) -> f64, ar: f64, n_terms: usize) -> f64 {
+    let a = lifting_line_coefficients(chord, ar, |_| 1.0, n_terms);
+    PI * ar * a[0]
+}
+
+/// Span efficiency `e = CL² / (π AR CDi) = A1² / Σ n A_n²` of an untwisted
+/// wing of aspect ratio `ar` and chord shape `chord(|η|)`, from Prandtl's
+/// lifting-line theory (1 for the elliptic chord).
+///
+/// Source: Anderson, *Fundamentals of Aerodynamics*, 6th ed., chapter 5
+/// (induced drag of the general lifting line, `δ = Σ n (A_n/A1)²` - 1).
+pub fn lifting_line_span_efficiency(chord: impl Fn(f64) -> f64, ar: f64, n_terms: usize) -> f64 {
+    let a = lifting_line_coefficients(chord, ar, |_| 1.0, n_terms);
+    let sum: f64 = a
+        .iter()
+        .zip(1u32..)
+        .map(|(an, n)| f64::from(n) * an * an)
+        .sum();
+    a[0] * a[0] / sum
+}
+
+/// The Fourier coefficients `A_1..A_n` of `Γ = 2 b V Σ A_n sin nθ` for a
+/// wing of aspect ratio `ar`, chord shape `chord(|η|)` and section angle of
+/// attack `twist(η)` (radians), `η = −cos θ`, with `a0 = 2π`, by
+/// collocation at `n_terms` equally spaced `θ`.
+fn lifting_line_coefficients(
+    chord: impl Fn(f64) -> f64,
+    ar: f64,
+    twist: impl Fn(f64) -> f64,
+    n_terms: usize,
+) -> Vec<f64> {
     // Scale the chord so the wing has b = 1 and S = 1/AR: mean chord 1/AR.
     // Mean chord by the midpoint rule in eta = sin t, smooth at the tip
     // even where the chord has a square-root edge.
@@ -295,8 +337,7 @@ pub fn lifting_line_rolling_moment(
         }
         row[n] = mu * twist(eta) * th.sin();
     }
-    let x = solve_dense(a);
-    PI * ar / 4.0 * x[1]
+    solve_dense(a)
 }
 
 /// Gaussian elimination with partial pivoting of an augmented matrix.
@@ -430,6 +471,24 @@ mod tests {
             2.0 * PI * ar / d,
             1e-15
         ));
+    }
+
+    /// Lifting line for any chord: the elliptic chord gives the closed forms
+    /// (`CL_α = 2π AR / (AR + 2)`, `e = 1`); other chords give `e < 1`.
+    #[test]
+    fn lifting_line_lift_slope_and_span_efficiency() {
+        let ell = |e: f64| (1.0 - e * e).max(0.0).sqrt();
+        for ar in [4.0, 8.0, 20.0] {
+            let cla = lifting_line_lift_slope(ell, ar, 40);
+            assert!(
+                close(cla, elliptic_lift_slope(ar, 1.0), 1e-12),
+                "{ar}: {cla}"
+            );
+            let e = lifting_line_span_efficiency(ell, ar, 40);
+            assert!((e - 1.0).abs() < 1e-12, "{ar}: {e}");
+            let rect = lifting_line_span_efficiency(|_| 1.0, ar, 60);
+            assert!(rect < 1.0 && rect > 0.85, "{ar}: {rect}");
+        }
     }
 
     /// Area and MAC against Simpson's rule, which is exact for the linear

@@ -12,6 +12,9 @@
 //! sample (AIC, LU, unit and control unit solutions, GAMSUM, velocity
 //! matrices, VELSUM) and the whole chain, serial and parallel; its fixture
 //! check asserts the parallel chain equals the serial one bit for bit.
+//! T091: AVL's own time for the same case is `tools/bench/avl_b737.sh`
+//! (2026-12-11, 4 cores: AVL's X 5.5 s; RAVL's chain 0.47 s parallel,
+//! 0.70 s serial).
 //!
 //! T856: `modes` times the eigenmode chain of b737's run case (SYSMAT,
 //! eigenvalues, eigenvectors) from the state AVL's MODE trimmed it to

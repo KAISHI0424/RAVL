@@ -251,7 +251,7 @@ fn run(cli: Cli) -> ExitCode {
             force,
         } => solve::run(
             &file,
-            ravl_cli::cli::CaseArg::One(case),
+            case,
             &solve::Overrides::default(),
             solve::Listings {
                 output,

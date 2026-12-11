@@ -101,9 +101,18 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         eprintln!("ravl {command}: {msg}");
         ExitCode::FAILURE
     };
+    // `ravl loads` for several cases (T942): `--output` is a folder.
+    let loads_dir = listings.loads.is_some() && !matches!(case, CaseArg::One(_));
+    if loads_dir && listings.output.is_none() {
+        return fail(
+            "several run cases need --output DIR: each case's loads go into DIR/NAME_case<k>.csv"
+                .to_string(),
+        );
+    }
     // `--output FILE` (T904): refuse an existing file before any work
     // unless `--force`.
     if let Some(out) = &listings.output
+        && !loads_dir
         && !listings.force
         && std::fs::symlink_metadata(out).is_ok()
     {
@@ -209,6 +218,9 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     };
     if model.listings.check_solve {
         return model.check_cases(&run);
+    }
+    if loads_dir {
+        return model.loads_files(case, &run, &fail);
     }
     let code = model.print_cases(case, &run, &fail);
     // `--output FILE` (T904): what would have gone to stdout, if anything.
@@ -1245,6 +1257,81 @@ impl Model<'_> {
             })
             .collect();
         Ok(write_csv(&loads))
+    }
+
+    /// `ravl loads --case all|LIST --output DIR` (T942): each run case's
+    /// loads CSV as `DIR/NAME_case<k>.csv` (an existing file refused
+    /// unless `--force`), each path listed on stdout; a case whose trim
+    /// fails is named on stderr and skipped, exit code 1 at the end.
+    fn loads_files(
+        &self,
+        case: CaseArg,
+        run: &RunFile,
+        fail: &dyn Fn(String) -> ExitCode,
+    ) -> ExitCode {
+        let dir = self.listings.output.as_deref().expect("checked by run");
+        let q = self.listings.loads.expect("ravl loads");
+        let cases: Vec<usize> = match case {
+            CaseArg::List(ks) => ks,
+            _ => {
+                let n = match run {
+                    RunFile::Read { tables, .. } => tables.nrun,
+                    _ => 1,
+                };
+                (1..=n).collect()
+            }
+        };
+        if let Err(e) = std::fs::create_dir_all(dir) {
+            return fail(format!("can't make {}: {e}", dir.display()));
+        }
+        let stem = self
+            .path
+            .file_stem()
+            .map_or_else(|| "loads".into(), |s| s.to_string_lossy().into_owned());
+        let mut skipped = 0;
+        for &k in &cases {
+            let s = match self.solved(k) {
+                Ok(s) => s,
+                Err(Stop::TrimFailed(why)) => {
+                    eprintln!("ravl loads: skipped {why}");
+                    skipped += 1;
+                    continue;
+                }
+                Err(Stop::Error(msg)) => return fail(msg),
+            };
+            let csv = match self.loads_csv(k, &s.point, q) {
+                Ok(c) => c,
+                Err(Stop::TrimFailed(msg) | Stop::Error(msg)) => return fail(msg),
+            };
+            let file = dir.join(format!("{stem}_case{k}.csv"));
+            let written = if self.listings.force {
+                std::fs::write(&file, csv.as_bytes())
+            } else {
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&file)
+                    .and_then(|mut f| f.write_all(csv.as_bytes()))
+            };
+            if let Err(e) = written {
+                let why = if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    "it exists; add --force to replace it".to_string()
+                } else {
+                    e.to_string()
+                };
+                return fail(format!("can't write {}: {why}", file.display()));
+            }
+            println!("{}", file.display());
+        }
+        if skipped > 0 {
+            let n = cases.len();
+            return fail(format!(
+                "{skipped} of {n} run case{} failed to trim and {} skipped",
+                if n == 1 { "" } else { "s" },
+                if skipped == 1 { "was" } else { "were" }
+            ));
+        }
+        ExitCode::SUCCESS
     }
 
     /// `ravl check --solve` (T941): every run case solved as `ravl solve

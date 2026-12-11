@@ -271,6 +271,7 @@ fn run(cli: Cli) -> ExitCode {
             time,
             dt,
             degrees,
+            approximate,
             quiet,
         } => {
             let input = match (control, gust) {
@@ -288,7 +289,14 @@ fn run(cli: Cli) -> ExitCode {
                 },
                 (None, None) => unreachable!("clap requires --control or --gust"),
             };
-            response::run(&file, case, &input, (time, dt), degrees, quiet)
+            response::run(
+                &file,
+                case,
+                &input,
+                (time, dt),
+                (degrees, approximate),
+                quiet,
+            )
         }
         Command::Modes {
             file,

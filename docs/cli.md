@@ -343,6 +343,7 @@ Usage: `ravl response [OPTIONS] --step <SIZE> <FILE>`
 | `--time` | `<END>` | `10` | The last time, seconds |
 | `--dt` | `<DT>` | `0.1` | The time step, seconds |
 | `--degrees` |  |  | Write the angles (theta, phi, psi) and rates (p, q, r) in degrees and degrees per second instead of radians |
+| `--approximate` |  |  | Use the dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `ravl locus`

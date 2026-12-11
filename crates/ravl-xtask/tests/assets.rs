@@ -210,6 +210,7 @@ fn the_command_line_is_the_programs() {
                     "time".into(),
                     "dt".into(),
                     "degrees".into(),
+                    "approximate".into(),
                     "quiet".into()
                 ]
             ),

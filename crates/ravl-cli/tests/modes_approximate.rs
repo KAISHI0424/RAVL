@@ -12,6 +12,8 @@
 //!   SYSMAT's eigenvalues byte for byte, as before the flag existed.
 //! - `--json` and `--table` take the approximate system too; the flag
 //!   can't go with `--animate`.
+//! - T947: `ravl response --approximate` writes the time history of that
+//!   system byte for byte (and SYSMAT's without the flag).
 
 use std::path::{Path, PathBuf};
 
@@ -223,4 +225,70 @@ fn approximate_refuses_animate() {
         "{err}"
     );
     assert!(!dir.exists());
+}
+
+/// T947: `ravl response --approximate` is the time history of APPMAT's
+/// system at the session trim; without the flag SYSMAT's, byte for byte.
+#[test]
+fn response_takes_the_approximate_system() {
+    use ravl_dyn::response::{gust_response, response_csv, response_csv_degrees, step_response};
+    let path = sample("plane.avl");
+    let p = path.to_str().unwrap();
+    let l = loaded(&path);
+    let Outcome::System(cs) = session_systems(&l, &[1]).unwrap().remove(0).1 else {
+        panic!("plane case 1 has a system");
+    };
+    let app = appmat(&cs.inputs, cs.system.r).unwrap();
+    let elevator = l
+        .file
+        .control_names()
+        .iter()
+        .position(|c| *c == "elevator")
+        .unwrap();
+    let t: Vec<f64> = (0..=20).map(|k| f64::from(k) * 0.1).collect();
+    for (sys, flag) in [(&cs.system, None), (&app, Some("--approximate"))] {
+        let mut u = vec![0.0; sys.b[0].len()];
+        u[elevator] = 1.0;
+        let step = response_csv(&t, &step_response(&sys.a, &sys.b, &u, &t));
+        let gust = response_csv_degrees(&t, &gust_response(&sys.a, [0.0, 0.0, 1.0], &t));
+        let mut a = vec![
+            "response",
+            p,
+            "--control",
+            "elevator",
+            "--step",
+            "1",
+            "--time",
+            "2",
+            "--dt",
+            "0.1",
+        ];
+        let mut g = vec![
+            "response",
+            p,
+            "--gust",
+            "w",
+            "--step",
+            "1",
+            "--time",
+            "2",
+            "--dt",
+            "0.1",
+            "--degrees",
+        ];
+        a.extend(flag);
+        g.extend(flag);
+        let run = |args: &[&str]| {
+            let out = Command::cargo_bin("ravl")
+                .unwrap()
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{args:?}");
+            String::from_utf8(out.stdout).unwrap()
+        };
+        assert_eq!(run(&a), step, "{flag:?}");
+        assert_eq!(run(&g), gust, "{flag:?}");
+    }
+    assert_ne!(cs.system.a, app.a);
 }

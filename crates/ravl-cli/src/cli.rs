@@ -172,7 +172,7 @@ pub enum Command {
         file: PathBuf,
         /// The run case to run, from 1 (without a .run file, AVL's one
         /// default case), or all: every run case in order, skipping (and
-        /// naming) those that need trim
+        /// naming) those whose trim fails
         #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
         case: CaseArg,
         /// Set alpha directly to this angle (degrees), as a .run file's
@@ -220,7 +220,7 @@ pub enum Command {
         file: PathBuf,
         /// The run case to run, from 1 (without a .run file, AVL's one
         /// default case), or all: every run case in order, skipping (and
-        /// naming) those that need trim
+        /// naming) those whose trim fails
         #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
         case: CaseArg,
         /// Set alpha directly to this angle (degrees)
@@ -248,7 +248,7 @@ pub enum Command {
         file: PathBuf,
         /// The run case to run, from 1 (without a .run file, AVL's one
         /// default case), or all: every run case in order, skipping (and
-        /// naming) those that need trim
+        /// naming) those whose trim fails
         #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
         case: CaseArg,
         /// Set alpha directly to this angle (degrees)

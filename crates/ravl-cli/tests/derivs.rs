@@ -8,7 +8,8 @@
 //!   AVL's state (alpha, beta and every deflection from AVL's
 //!   full-precision `st-1.txt` MRF file, set with the T381 overrides):
 //!   every line equals AVL's text but for the sign of a printed zero.
-//! - A case that needs trim or doesn't exist: the exact message, exit 1.
+//! - vanilla's case 1 trimmed by RAVL itself (T759): AVL's ST listing but
+//!   for zero signs. A case that doesn't exist: the exact message, exit 1.
 
 use std::path::Path;
 use std::process::Output;
@@ -123,16 +124,18 @@ fn trimmed_samples_at_avls_state() {
 }
 
 #[test]
-fn refused_cases() {
+fn trimmed_and_refused_cases() {
     let dir = runs_dir();
+    // T759: vanilla's case 1, trimmed by RAVL itself, gives AVL's ST
+    // listing but for the sign of printed zeros.
     let out = ravl(&dir, &["derivs", "vanilla.avl"]);
-    assert_eq!(out.status.code(), Some(1));
-    assert_eq!(text(&out.stdout), "");
-    assert_eq!(
-        text(&out.stderr),
-        "ravl derivs: run case 1 of vanilla.run needs trim (alpha is set by CL); ravl derivs \
-         runs only run cases whose variables are all set directly\n"
-    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let got = text(&out.stdout);
+    let want = avl_text("vanilla", "st");
+    assert_eq!(got.lines().count(), want.lines().count());
+    for (a, b) in got.lines().zip(want.lines()) {
+        assert_eq!(unsigned_zeros(a), unsigned_zeros(b));
+    }
     let out = ravl(&dir, &["derivs", "circle.avl", "--case", "2", "--body"]);
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(text(&out.stdout), "");

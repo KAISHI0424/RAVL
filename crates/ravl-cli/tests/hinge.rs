@@ -11,7 +11,9 @@
 //!   largest, or a deflection below 1e-10 degrees that is not an exact
 //!   zero), which keep the name and the layout; the same rule as
 //!   ravl-aero's hinge_table test.
-//! - A case that needs trim: the exact message, exit 1.
+//! - b737's case 1 trimmed by RAVL itself (T759): AVL's table but for
+//!   the noise lines. A case that doesn't exist, `--case 0`, an unknown
+//!   control: exit 1 or 2.
 
 use std::path::Path;
 use std::process::Output;
@@ -105,16 +107,23 @@ fn samples_at_avls_state() {
 }
 
 #[test]
-fn refused_cases() {
+fn trimmed_and_refused_cases() {
     let dir = runs_dir();
+    // T759: b737's case 1, trimmed by RAVL itself: AVL's table, except
+    // the aileron and rudder lines, where AVL printed rounding noise
+    // (1e-18 in symmetric flight), which keep their name and layout.
     let out = ravl(&dir, &["hinge", "b737.avl"]);
-    assert_eq!(out.status.code(), Some(1));
-    assert_eq!(text(&out.stdout), "");
-    assert_eq!(
-        text(&out.stderr),
-        "ravl hinge: run case 1 of b737.run needs trim (alpha is set by CL); ravl hinge runs \
-         only run cases whose variables are all set directly\n"
-    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let got = text(&out.stdout);
+    let want = avl_text("b737");
+    assert_eq!(got.lines().count(), want.lines().count());
+    for (a, b) in got.lines().zip(want.lines()) {
+        if b.starts_with(" aileron ") || b.starts_with(" rudder ") {
+            assert_eq!((a.len(), &a[..17]), (b.len(), &b[..17]));
+        } else {
+            assert_eq!(a, b);
+        }
+    }
     let out = ravl(&dir, &["hinge", "testdes.avl", "--case", "2"]);
     assert_eq!(out.status.code(), Some(1));
     let out = ravl(&dir, &["hinge", "testdes.avl", "--case", "0"]);

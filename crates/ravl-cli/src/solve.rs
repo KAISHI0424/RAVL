@@ -1,4 +1,5 @@
-//! `ravl solve FILE.avl [--case N]` (task T350): one untrimmed run case,
+//! `ravl solve FILE.avl [--case N]` (task T350): one run case (trimmed by
+//! EXEC's Newton loop when it needs trim, T759),
 //! solved as a fresh AVL session would (the bodies set up about the case's
 //! own reference point, see T098), printed as AVL's `FT` listing (and
 //! FN, FS, FE, FB on request, T378), or as JSON (`--json`, T351).
@@ -17,6 +18,7 @@ use ravl_aero::{
     strip_force_blocks, strip_forces_text, surface_force_rows, surface_forces_text,
     total_force_values, total_forces_text, variable_derivatives, vinfab,
 };
+use ravl_aero::{Session, TRIM_ITERATIONS, case_constraints, exec};
 use ravl_aero::{
     body_axis_derivatives_mrf, body_moment_derivatives, body_moment_derivatives_mrf, image_planes,
     stability_derivatives_mrf, strip_forces_mrf, surface_forces_mrf, total_forces_mrf,
@@ -65,8 +67,8 @@ fn run_file(path: &Path, controls: &[&[u8]]) -> Result<RunFile, String> {
 
 /// Runs `ravl solve` (or `ravl derivs`, T379): the listing on stdout; the
 /// file's warnings and any error on stderr. Exit code 1 when the file
-/// can't be read or is refused, when the run case doesn't exist or needs
-/// trim, or when the solver stops.
+/// can't be read or is refused, when the run case doesn't exist, when
+/// its trim fails, or when the solver stops.
 pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings) -> ExitCode {
     let command = if listings.hinge {
         "hinge"
@@ -142,11 +144,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     match case {
         CaseArg::One(case) => match model.listing(case) {
             Ok(text) => print!("{text}"),
-            Err(Stop::Trim(why)) => {
-                return fail(format!(
-                    "{why}; ravl {command} runs only run cases whose variables are all set directly"
-                ));
-            }
+            Err(Stop::TrimFailed(why)) => return fail(why),
             Err(Stop::Error(msg)) => return fail(msg),
         },
         CaseArg::All => {
@@ -164,7 +162,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
             for case in 1..=n {
                 match model.listing(case) {
                     Ok(text) => print!("{text}"),
-                    Err(Stop::Trim(why)) => {
+                    Err(Stop::TrimFailed(why)) => {
                         eprintln!("ravl {command}: skipped {why}");
                         skipped += 1;
                     }
@@ -174,8 +172,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
             if skipped > 0 {
                 let cases = |k: usize| format!("{k} run case{}", if k == 1 { "" } else { "s" });
                 return fail(format!(
-                    "{} of {} need trim and {} skipped; ravl {command} runs only run cases whose \
-                     variables are all set directly",
+                    "{} of {} failed to trim and {} skipped",
                     skipped,
                     cases(n),
                     if skipped == 1 { "was" } else { "were" }
@@ -201,9 +198,9 @@ pub struct Overrides {
 
 /// Why one run case printed no listing.
 enum Stop {
-    /// The case needs trim: what `run case N of X.run needs trim (...)`
-    /// says.
-    Trim(String),
+    /// EXEC's Newton loop stopped without trimming the case (T759):
+    /// `run case N of X.run: <AVL's message>`; `--case all` skips it.
+    TrimFailed(String),
     /// Any other error, as printed after `ravl solve: `.
     Error(String),
 }
@@ -306,8 +303,13 @@ fn numbers(pairs: &[(&str, f64)]) -> Value {
 }
 
 impl Model<'_> {
+    /// The `.run` file's name as messages print it.
+    fn run_name(&self) -> String {
+        companion_path(self.path, "run").display().to_string()
+    }
+
     /// `ravl solve --json` (T351): every case asked for as one object;
-    /// cases that need trim are listed under `skipped` (exit code 1).
+    /// cases whose trim fails are listed under `skipped` (exit code 1).
     fn print_json(&self, case: CaseArg) -> ExitCode {
         let cases: Vec<usize> = match case {
             CaseArg::One(k) => vec![k],
@@ -331,7 +333,7 @@ impl Model<'_> {
         for k in cases {
             match self.solved(k) {
                 Ok(s) => solved.push(self.json(&s)),
-                Err(Stop::Trim(why)) => {
+                Err(Stop::TrimFailed(why)) => {
                     skipped.push(json!({"case": k, "message": why}));
                 }
                 Err(Stop::Error(msg)) => {
@@ -544,43 +546,58 @@ impl Model<'_> {
         let run = edited.as_ref().unwrap_or(self.run);
         let axes = AxisOptions::default();
         let control_names = file.control_names();
-        let point = match operating_point(run, &file.header, control_names.len(), case - 1, axes) {
-            Ok(p) if edited.is_none() => self.edited_default_point(p),
-            Ok(p) => p,
-            Err(ravl_aero::DirectError::Trimmed {
-                variable,
-                constraint,
-            }) => {
-                let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_string();
-                let var = if variable < IVTOT {
-                    text(&Variable::ALL[variable].name())
-                } else {
-                    control_names[variable - IVTOT].to_string()
-                };
-                let by = if constraint <= ICTOT {
-                    text(&Constraint::ALL[constraint - 1].name())
-                } else {
-                    control_names[constraint - ICTOT - 1].to_string()
-                };
-                return Err(Stop::Trim(format!(
-                    "run case {case} of {} needs trim ({var} is set by {by})",
-                    companion_path(self.path, "run").display()
-                )));
-            }
-            Err(e) => {
-                let source = match run {
-                    RunFile::Read { .. } => companion_path(self.path, "run").display().to_string(),
-                    _ => format!(
-                        "{} (no run-case file read: AVL's one default case)",
-                        self.name
-                    ),
-                };
-                return Err(Stop::Error(format!("{source}: {e}")));
-            }
-        };
-        let solution = solve(file, mesh, &point, &vec![0.0; mesh.n_designs]).map_err(|e| {
-            Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name))
-        })?;
+        let deldes = vec![0.0; mesh.n_designs];
+        let (point, solution) =
+            match operating_point(run, &file.header, control_names.len(), case - 1, axes) {
+                Ok(p) => {
+                    let p = if edited.is_none() {
+                        self.edited_default_point(p)
+                    } else {
+                        p
+                    };
+                    let solution = solve(file, mesh, &p, &deldes).map_err(|e| {
+                        Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name))
+                    })?;
+                    (p, solution)
+                }
+                Err(ravl_aero::DirectError::Trimmed { .. }) => {
+                    // T759: EXEC's Newton loop from a fresh session's state
+                    // (zero angles, rates and deflections), the bodies set
+                    // up about the case's own reference point (T396).
+                    let c = case_constraints(run, &file.header, control_names.len(), case - 1)
+                        .map_err(|e| Stop::Error(format!("{}: {e}", self.run_name())))?;
+                    let start = Session::new().start(&c, control_names.len());
+                    let t = exec(
+                        file,
+                        mesh,
+                        &c.icon,
+                        &c.conval,
+                        &start,
+                        &deldes,
+                        TRIM_ITERATIONS,
+                        axes,
+                        c.xyz_ref,
+                    )
+                    .map_err(|e| {
+                        Stop::TrimFailed(format!(
+                            "run case {case} of {}: {}",
+                            self.run_name(),
+                            e.to_string().trim_end()
+                        ))
+                    })?;
+                    (t.point, t.solution)
+                }
+                Err(e) => {
+                    let source = match run {
+                        RunFile::Read { .. } => self.run_name(),
+                        _ => format!(
+                            "{} (no run-case file read: AVL's one default case)",
+                            self.name
+                        ),
+                    };
+                    return Err(Stop::Error(format!("{source}: {e}")));
+                }
+            };
         let refs = references(&file.header);
         let values = total_force_values(&point, &solution, refs, axes);
         let run_title = match run {

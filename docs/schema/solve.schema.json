@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/solve.schema.json",
   "title": "ravl solve --json",
-  "description": "The run cases ravl solve solved (each with its state, total forces, and each surface's and strip's forces, as the FT and FS listings print them, at full precision) and the cases it skipped because they need trim (exit code 1). Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md.",
+  "description": "The run cases ravl solve solved (each with its state, total forces, and each surface's and strip's forces, as the FT and FS listings print them, at full precision) and the cases it skipped because their trim failed (exit code 1). Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md.",
   "type": "object",
   "properties": {
     "file": {

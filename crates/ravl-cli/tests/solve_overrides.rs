@@ -7,8 +7,8 @@
 //! - test.avl with nonzero roll and yaw rates (so the body rates depend
 //!   on alpha): alpha, beta, Mach, one and two controls, and all at once.
 //! - plane.avl case 1, which needs trim: alpha and every trimmed control
-//!   set directly make it solvable, equal to the edited file; alpha alone
-//!   still needs trim, with the same message as the edited file.
+//!   set directly make it direct, equal to the edited file; with alpha
+//!   alone the controls are trimmed (T759), also equal to the edited file.
 //! - testdes.avl (no `.run`, AVL's default case): the printed state is the
 //!   overridden one.
 //! - An unknown control name: exact error, exit 1; malformed values exit 2.
@@ -148,15 +148,16 @@ fn overrides_equal_an_edited_run_file() {
 }
 
 #[test]
-fn overrides_can_make_a_trimmed_case_direct() {
+fn overrides_on_a_trimmed_case() {
     let dir = scratch("plane");
     let base = std::fs::read_to_string(runs_dir().join("plane.run"))
         .unwrap()
         .replace("\r\n", "\n");
-    // Alpha alone: aileron, elevator and rudder still need trim.
+    // Alpha alone: aileron, elevator and rudder are still trimmed (T759),
+    // as in the edited file.
     assert_eq!(
         same(&dir, "plane", &base, &["--alpha", "4"], &[("alpha", "4")]),
-        1
+        0
     );
     let code = same(
         &dir,

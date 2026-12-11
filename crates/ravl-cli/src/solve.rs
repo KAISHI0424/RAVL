@@ -505,6 +505,9 @@ pub struct Listings {
     /// (`ravl_aero::polar::solve_with_span_polars_clamps`, and
     /// `ravl_aero::exec::exec_with_polars` for a trim).
     pub polars: Option<PathBuf>,
+    /// `ravl derivs --alpha-dot` (T1106): RAVL's alpha-dot block
+    /// (`ravl_aero::operx::alpha_dot_text`) after the ST listing.
+    pub alpha_dot: bool,
 }
 
 /// `--polars` (T1032): the section polars and AVL's `UNITL` for the
@@ -685,6 +688,30 @@ impl Model<'_> {
         } else {
             "ravl solve"
         }
+    }
+
+    /// `ravl derivs --alpha-dot` (T1106): the alpha-dot derivatives at
+    /// `point` (`ravl_aero::lag::alpha_dot_derivatives` on a setup at the
+    /// point, the bodies about its reference point) as OPER's `ST` prints
+    /// them with its `AD` switch on.
+    fn alpha_dot_block(
+        &self,
+        case: usize,
+        point: &ravl_aero::OperatingPoint,
+        dir: f64,
+    ) -> Result<String, Stop> {
+        let (file, mesh) = (self.file, self.mesh);
+        let fail = |e: ravl_aero::SolveError| {
+            Stop::Error(format!(
+                "can't get the alpha-dot derivatives of run case {case} of {}: {e}",
+                self.name
+            ))
+        };
+        let prep = ravl_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
+            .map_err(fail)?;
+        let d = ravl_aero::lag::alpha_dot_derivatives(&prep, file, mesh, point, &self.deldes)
+            .map_err(fail)?;
+        Ok(ravl_aero::operx::alpha_dot_text(&d, point.alpha, dir))
     }
 
     /// `--polars` (T1100): one warning naming the strips whose lookups
@@ -2048,6 +2075,9 @@ impl Model<'_> {
                     &columns(&design_names, &d.designs, &solution.far_field.g),
                     &d.summary,
                 );
+                if l.alpha_dot {
+                    out += &self.alpha_dot_block(case, &point, dir)?;
+                }
             }
             None => {}
         }

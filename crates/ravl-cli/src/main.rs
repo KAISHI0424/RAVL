@@ -118,6 +118,7 @@ fn run(cli: Cli) -> ExitCode {
                 trace,
                 listing,
                 polars,
+                alpha_dot: false,
                 mrf_file: None,
                 max_iterations: None,
                 as_run: false,
@@ -141,6 +142,7 @@ fn run(cli: Cli) -> ExitCode {
             designs,
             body,
             mixed,
+            alpha_dot,
             mrf,
             json,
         } => solve::run(
@@ -168,6 +170,7 @@ fn run(cli: Cli) -> ExitCode {
                 }),
                 json,
                 mrf_file: mrf,
+                alpha_dot,
                 ..Default::default()
             },
         ),

@@ -185,6 +185,7 @@ Usage: `ravl derivs [OPTIONS] <FILE>`
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--body` |  |  | Print the geometry-axis derivatives (AVL's SB listing) instead of the stability-axis ones (ST) |
 | `--mixed` |  |  | Print the stability-axis forces with body-axis moments (AVL's SM listing) instead of the stability-axis derivatives (ST) |
+| `--alpha-dot` |  |  | Also print RAVL's alpha-dot derivatives (CL, CY, CD, Cl', Cm, Cn' per alpha-dot Cref/2V, from the lagged wake; not in AVL) after the ST listing, as OPER's ST prints them with the O menu's AD switch on |
 | `--mrf` | `<FILE>` |  | Also write AVL's machine-readable file of the listing printed (ST, SB or SM) into this file (with --case all, every case's in order) |
 | `--json` |  |  | Print the derivatives of each case as one JSON object instead (see docs/cli-json.md) |
 | `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |

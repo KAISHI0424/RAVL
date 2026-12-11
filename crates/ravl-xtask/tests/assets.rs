@@ -112,6 +112,7 @@ fn the_command_line_is_the_programs() {
                     "design".into(),
                     "body".into(),
                     "mixed".into(),
+                    "alpha-dot".into(),
                     "mrf".into(),
                     "json".into(),
                     "output".into(),

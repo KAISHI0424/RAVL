@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-derivs \- Run one run case of a configuration and print AVL\*(Aqs total forces and stability\-axis derivatives (the ST listing), or the geometry\-axis derivatives (SB) with \-\-body
 .SH SYNOPSIS
-\fBravl derivs\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-body\fR] [\fB\-\-mixed\fR] [\fB\-\-mrf\fR] [\fB\-\-json\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl derivs\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-body\fR] [\fB\-\-mixed\fR] [\fB\-\-alpha\-dot\fR] [\fB\-\-mrf\fR] [\fB\-\-json\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration and print AVL\*(Aqs total forces and stability\-axis derivatives (the ST listing), or the geometry\-axis derivatives (SB) with \-\-body
 .SH OPTIONS
@@ -35,6 +35,9 @@ Print the geometry\-axis derivatives (AVL\*(Aqs SB listing) instead of the stabi
 .TP
 \fB\-\-mixed\fR
 Print the stability\-axis forces with body\-axis moments (AVL\*(Aqs SM listing) instead of the stability\-axis derivatives (ST)
+.TP
+\fB\-\-alpha\-dot\fR
+Also print RAVL\*(Aqs alpha\-dot derivatives (CL, CY, CD, Cl\*(Aq, Cm, Cn\*(Aq per alpha\-dot Cref/2V, from the lagged wake; not in AVL) after the ST listing, as OPER\*(Aqs ST prints them with the O menu\*(Aqs AD switch on
 .TP
 \fB\-\-mrf\fR \fI<FILE>\fR
 Also write AVL\*(Aqs machine\-readable file of the listing printed (ST, SB or SM) into this file (with \-\-case all, every case\*(Aqs in order)

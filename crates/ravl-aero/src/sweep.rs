@@ -352,9 +352,12 @@ pub fn grid(
 /// them by Mach number and reference point (compared bit for bit) and
 /// building one [`crate::Prepared`] per group (the bodies' setup about the
 /// state's own reference point, as [`crate::solve`] does). `fast` uses
-/// [`crate::Prepared::solve_batch`] (equal to round-off), otherwise
+/// [`crate::Prepared::solve_batch`] (equal to round-off) and, on a mesh
+/// without bodies, one factorized setup per Mach number moved to each
+/// reference point ([`crate::Prepared::moved_to`]); otherwise
 /// [`crate::Prepared::solve`] per state (bit for bit [`crate::solve`]'s).
-/// Returns the results in `points` order and the number of setups built.
+/// Returns the results in `points` order and the number of factorized
+/// setups built.
 /// A setup that fails (a Mach number of 1 or more) gives its error to every
 /// state of its group.
 #[must_use]
@@ -376,31 +379,56 @@ pub fn solve_grid(
             None => groups.push((key(p), vec![k])),
         }
     }
-    // Each group's setup and states, the groups in parallel (a setup is
-    // most of a large case's cost).
-    let solved: Vec<Vec<Result<Solution, SolveError>>> = groups
+    let states = |members: &[usize]| -> Vec<OperatingPoint> {
+        members.iter().map(|&k| points[k].clone()).collect()
+    };
+    let run = |prep: &crate::Prepared, members: &[usize]| -> Vec<Result<Solution, SolveError>> {
+        let pts = states(members);
+        if fast {
+            prep.solve_batch(file, mesh, &pts, deldes)
+        } else {
+            pts.par_iter()
+                .map(|p| prep.solve(file, mesh, p, deldes))
+                .collect()
+        }
+    };
+    // The fast path on a mesh without bodies moves one setup per Mach
+    // number to the other reference points (`Prepared::moved_to`, no new
+    // factorization); otherwise each group gets its own setup. The setups
+    // are built in parallel (a setup is most of a large case's cost).
+    let reuse = fast && mesh.bodies.is_empty();
+    let mut by_mach: Vec<(u64, Vec<usize>)> = Vec::new();
+    for (g, (k, _)) in groups.iter().enumerate() {
+        if reuse && let Some((_, gs)) = by_mach.iter_mut().find(|(m, _)| *m == k.0) {
+            gs.push(g);
+        } else {
+            by_mach.push((k.0, vec![g]));
+        }
+    }
+    let solved: Vec<(usize, Vec<Result<Solution, SolveError>>)> = by_mach
         .par_iter()
-        .map(|(_, members)| {
-            let first = &points[members[0]];
-            match crate::Prepared::new(file, mesh, first.mach, first.xyz_ref, first.xyz_ref) {
-                Err(e) => vec![Err(e); members.len()],
-                Ok(prep) => {
-                    let pts: Vec<OperatingPoint> =
-                        members.iter().map(|&k| points[k].clone()).collect();
-                    if fast {
-                        prep.solve_batch(file, mesh, &pts, deldes)
-                    } else {
-                        pts.par_iter()
-                            .map(|p| prep.solve(file, mesh, p, deldes))
-                            .collect()
-                    }
-                }
-            }
+        .flat_map_iter(|(_, gs)| {
+            let first = &points[groups[gs[0]].1[0]];
+            let base = crate::Prepared::new(file, mesh, first.mach, first.xyz_ref, first.xyz_ref);
+            gs.iter()
+                .map(|&g| {
+                    let members = &groups[g].1;
+                    let res = match &base {
+                        Err(e) => vec![Err(e.clone()); members.len()],
+                        Ok(b) if g == gs[0] => run(b, members),
+                        Ok(b) => match b.moved_to(file, mesh, points[members[0]].xyz_ref) {
+                            Err(e) => vec![Err(e); members.len()],
+                            Ok(m) => run(&m, members),
+                        },
+                    };
+                    (g, res)
+                })
+                .collect::<Vec<_>>()
         })
         .collect();
     let mut out: Vec<Option<Result<Solution, SolveError>>> = vec![None; points.len()];
-    for ((_, members), res) in groups.iter().zip(solved) {
-        for (&k, r) in members.iter().zip(res) {
+    for (g, res) in solved {
+        for (&k, r) in groups[g].1.iter().zip(res) {
             out[k] = Some(r);
         }
     }
@@ -408,6 +436,6 @@ pub fn solve_grid(
         out.into_iter()
             .map(|r| r.expect("every state solved"))
             .collect(),
-        groups.len(),
+        by_mach.len(),
     )
 }

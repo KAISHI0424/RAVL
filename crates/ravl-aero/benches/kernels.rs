@@ -611,9 +611,9 @@ fn bench_grid(c: &mut Criterion) {
         },
     ];
     let points = grid(&base, &axes, &case.avl.control_names()).unwrap();
-    // Fixture check: 246 states, 6 setups, all solved.
+    // Fixture check: 246 states, 3 factorized setups (one per Mach), all solved.
     let (r, setups) = solve_grid(&case.avl, &mesh, &points, &[], true);
-    assert_eq!((r.len(), setups), (246, 6));
+    assert_eq!((r.len(), setups), (246, 3));
     assert!(r.iter().all(Result::is_ok));
     let mut group = c.benchmark_group("grid_plane");
     group.sample_size(10);

@@ -107,3 +107,49 @@ fn a_failing_setup_fails_only_its_group() {
         assert!(matches!(r, Err(SolveError::Mach(_))), "{r:?}");
     }
 }
+
+/// T1005: without bodies the fast path factors once per Mach number and
+/// moves that setup to the other reference points; the results still equal
+/// single solves to 1e-12 of the largest total.
+#[test]
+fn fast_grid_without_bodies_reuses_one_setup_per_mach() {
+    let (case, mesh) = load_case("plane");
+    assert!(mesh.bodies.is_empty());
+    let h = &case.avl.header;
+    let base = OperatingPoint {
+        alpha: 0.0,
+        beta: 0.03,
+        wrot: Vec3::new(0.01, 0.005, -0.01),
+        delcon: vec![1.0; mesh.n_controls],
+        mach: h.mach,
+        xyz_ref: h.xyz_ref,
+        cdref: h.cdp_used(),
+    };
+    let axes = [
+        SweepAxis {
+            variable: SweepVariable::Mach,
+            values: vec![0.0, 0.5],
+        },
+        SweepAxis {
+            variable: SweepVariable::Xref,
+            values: vec![h.xyz_ref[0], h.xyz_ref[0] + 0.3, h.xyz_ref[0] - 0.2],
+        },
+        SweepAxis {
+            variable: SweepVariable::Alpha,
+            values: vec![0.02, 0.09],
+        },
+    ];
+    let points = grid(&base, &axes, &case.avl.control_names()).unwrap();
+    let (fast, setups) = solve_grid(&case.avl, &mesh, &points, &[], true);
+    assert_eq!((fast.len(), setups), (12, 2));
+    let (_, exact_setups) = solve_grid(&case.avl, &mesh, &points, &[], false);
+    assert_eq!(exact_setups, 6);
+    for (k, p) in points.iter().enumerate() {
+        let single = solve(&case.avl, &mesh, p, &[]).unwrap();
+        let (a, b) = (totals(fast[k].as_ref().unwrap()), totals(&single));
+        let peak = b.iter().fold(0.0f64, |m, x| m.max(x.abs()));
+        for i in 0..9 {
+            assert!((a[i] - b[i]).abs() <= 1e-12 * peak, "state {k} item {i}");
+        }
+    }
+}

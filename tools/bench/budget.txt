@@ -6,9 +6,10 @@
 #   fast_vs_exact   a fast state over an exact state           0.083, 0.26
 #   setup_with_fast setup with unit velocities over without     1.19, 1.5-2.4
 #   batch_vs_exact  a 48-state batch over 48 exact states       0.024, 0.084
-#   grid_vs_fresh   a 246-state Mach x Xref x alpha grid (T1003, 6 setups
-#                   built in parallel since T1004, fast path) over
-#                   246 fresh solves                               0.019, 0.027
+#   grid_vs_fresh   a 246-state Mach x Xref x alpha grid (T1003; fast path:
+#                   one factorized setup per Mach moved to each Xref since
+#                   T1005, built in parallel since T1004) over 246 fresh
+#                   solves                                         0.0135, 0.027
 # Limits leave about 3x room (plane's setup is ~1 ms, so it is noisy).
 b737.fast_vs_exact = 0.25
 b737.setup_with_fast = 2.0
@@ -16,5 +17,5 @@ b737.batch_vs_exact = 0.1
 plane.fast_vs_exact = 0.8
 plane.setup_with_fast = 5.0
 plane.batch_vs_exact = 0.3
-b737.grid_vs_fresh = 0.06
+b737.grid_vs_fresh = 0.04
 plane.grid_vs_fresh = 0.08

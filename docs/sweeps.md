@@ -28,7 +28,9 @@ B). This page shows the library path; a CLI and a sweep file come later.
   `GridError` for an unknown control).
 - `ravl_aero::sweep::solve_grid` solves any set of states, building one
   `Prepared` per (Mach number, reference point) pair, so `Mach` and
-  `Xref` axes work too.
+  `Xref` axes work too; on the fast path without bodies it factors once
+  per Mach number and moves that setup to each reference point
+  (`Prepared::moved_to`).
 - `ravl_aero::listings::batch_mrf` writes one of AVL's MRF files per
   state, and `Prepared::loads` gives each state's element loads
   (`docs/loads.md`).
@@ -89,4 +91,5 @@ for (p, r) in points.iter().zip(&back) {
   listing's.
 - `sweep_grid.rs`: grid order, counts and errors.
 - `sweep_solve_grid.rs`: Mach and Xref sweeps against single solves.
+- `prepared_moved.rs`: a moved setup against a fresh one.
 - `batch_listings.rs`: one MRF file per state.

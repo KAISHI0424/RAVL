@@ -1722,6 +1722,79 @@ impl Prepared {
         })
     }
 
+    /// This setup about another reference point `xyz_ref` (the bodies'
+    /// setup point moving with it, as [`Prepared::new`]`(file, mesh, mach,
+    /// xyz_ref, xyz_ref)` builds it). Without bodies no new factorization
+    /// is needed: a rotation about the new point is the old one plus a
+    /// uniform onset (`-dr x omega`), so each rotation unit solution (and
+    /// its control and design sensitivities) moves by a combination of the
+    /// freestream ones. Equal to a fresh setup to round-off, not bit for
+    /// bit. With bodies (whose setup depends on the point in other ways)
+    /// it builds the fresh setup.
+    ///
+    /// # Errors
+    /// As [`Prepared::new`], when it builds a fresh setup.
+    pub fn moved_to(
+        &self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        xyz_ref: [f64; 3],
+    ) -> Result<Self, SolveError> {
+        if self.body_v.is_some() || !mesh.bodies.is_empty() {
+            return Prepared::new(file, mesh, self.mach, xyz_ref, xyz_ref);
+        }
+        let dr = [
+            xyz_ref[0] - self.xyz_ref[0],
+            xyz_ref[1] - self.xyz_ref[1],
+            xyz_ref[2] - self.xyz_ref[2],
+        ];
+        // c[k][j]: the freestream unit j's share of rotation unit k,
+        // -(dr x e_k)_j.
+        let c: [[f64; 3]; 3] = std::array::from_fn(|k| {
+            let mut e = [0.0; 3];
+            e[k] = 1.0;
+            let x = [
+                dr[1] * e[2] - dr[2] * e[1],
+                dr[2] * e[0] - dr[0] * e[2],
+                dr[0] * e[1] - dr[1] * e[0],
+            ];
+            [-x[0], -x[1], -x[2]]
+        });
+        let shift = |g: &[Vec<f64>; crate::unit::UNITS]| -> [Vec<f64>; crate::unit::UNITS] {
+            std::array::from_fn(|u| {
+                if u < 3 {
+                    g[u].clone()
+                } else {
+                    let k = u - 3;
+                    (0..g[u].len())
+                        .map(|i| {
+                            g[u][i] + c[k][0] * g[0][i] + c[k][1] * g[1][i] + c[k][2] * g[2][i]
+                        })
+                        .collect()
+                }
+            })
+        };
+        Ok(Self {
+            mach: self.mach,
+            xyz_ref,
+            body_ref: xyz_ref,
+            shape: self.shape,
+            fingerprint: self.fingerprint,
+            options: self.options,
+            beta: self.beta,
+            planes: self.planes,
+            core: self.core,
+            body_v: None,
+            g0: shift(&self.g0),
+            gd: self.gd.iter().map(shift).collect(),
+            gg: self.gg.iter().map(shift).collect(),
+            mats: self.mats.clone(),
+            unit_v: std::sync::OnceLock::new(),
+            lines: self.lines.clone(),
+            trace: self.trace.clone(),
+        })
+    }
+
     /// Whether this setup serves `point` (its Mach number and reference
     /// point, compared bit for bit).
     #[must_use]

@@ -127,7 +127,8 @@ mod run {
         });
         let exact_all = exact * points.len() as f64;
         // T1003: a grid over 3 Mach numbers x 2 Xref x 41 alphas through
-        // `solve_grid` (6 setups, fast path) against as many fresh solves
+        // `solve_grid` (fast path: 3 factorized setups, moved to the 2 Xref)
+        // against as many fresh solves
         // (one fresh solve timed, times the count).
         let grid_pts = ravl_aero::sweep::grid(
             &points[0],
@@ -155,12 +156,12 @@ mod run {
         });
         let grid = best(2, || {
             let (r, setups) = ravl_aero::sweep::solve_grid(&case.avl, &mesh, &grid_pts, &d, true);
-            assert_eq!((r.len(), setups), (246, 6));
+            assert_eq!((r.len(), setups), (246, 3));
             assert!(r.iter().all(Result::is_ok));
             std::thread::sleep(slowdown * 246);
         });
         println!(
-            "{name}: grid of 246 states (6 setups) {:.1} ms; a fresh solve {:.2} ms",
+            "{name}: grid of 246 states (3 setups) {:.1} ms; a fresh solve {:.2} ms",
             grid * 1e3,
             fresh * 1e3
         );

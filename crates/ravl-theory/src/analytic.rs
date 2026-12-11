@@ -300,6 +300,73 @@ pub fn lifting_line_yawing_moment(
     -PI * ar / 4.0 * sum
 }
 
+/// Downwash angle per radian of angle of attack, `dε/dα`, at the point
+/// `(x, y, z)` (in units of the span `b`, origin at the root quarter
+/// chord, x aft, y right, z up) behind an untwisted wing of aspect ratio
+/// `ar` and chord shape `chord(|η|)`, from Prandtl's lifting line: the
+/// load `Γ = 2 b V Σ A_n sin nθ` is cut into `m` horseshoe vortices
+/// (bound leg on the quarter-chord line, trailing legs straight aft in the
+/// wing plane, as AVL's wake) and their Biot-Savart velocities summed.
+/// Far behind the wing on its centre line this tends to `2 CL_α/(π AR)`
+/// for the elliptic wing.
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., chapter 2
+/// (Biot-Savart law of straight vortex segments) and chapter 8; Etkin and
+/// Reid, *Dynamics of Flight*, 3rd ed., chapter 2 (downwash at the tail).
+pub fn lifting_line_downwash(
+    chord: impl Fn(f64) -> f64,
+    ar: f64,
+    point: [f64; 3],
+    n_terms: usize,
+    m: usize,
+) -> f64 {
+    let a = lifting_line_coefficients(chord, ar, |_| 1.0, n_terms);
+    let gamma = |th: f64| -> f64 {
+        2.0 * a
+            .iter()
+            .enumerate()
+            .map(|(k, an)| an * ((k + 1) as f64 * th).sin())
+            .sum::<f64>()
+    };
+    let mut w = 0.0;
+    for k in 0..m {
+        let (t0, t1) = (k as f64 * PI / m as f64, (k + 1) as f64 * PI / m as f64);
+        let g = gamma(0.5 * (t0 + t1));
+        let ya = -0.5 * t0.cos();
+        let yb = -0.5 * t1.cos();
+        let pa = [point[0], point[1] - ya, point[2]];
+        let pb = [point[0], point[1] - yb, point[2]];
+        w += g * (bound_segment_w(pa, pb) + trailing_leg_w(pb) - trailing_leg_w(pa));
+    }
+    -w
+}
+
+/// z velocity per unit circulation at `r1 = P − A`, `r2 = P − B` of the
+/// straight vortex segment from `A` to `B`.
+fn bound_segment_w(r1: [f64; 3], r2: [f64; 3]) -> f64 {
+    let cross = [
+        r1[1] * r2[2] - r1[2] * r2[1],
+        r1[2] * r2[0] - r1[0] * r2[2],
+        r1[0] * r2[1] - r1[1] * r2[0],
+    ];
+    let c2 = cross.iter().map(|c| c * c).sum::<f64>();
+    let n1 = r1.iter().map(|c| c * c).sum::<f64>().sqrt();
+    let n2 = r2.iter().map(|c| c * c).sum::<f64>().sqrt();
+    let r0 = [r1[0] - r2[0], r1[1] - r2[1], r1[2] - r2[2]];
+    let dot = (0..3)
+        .map(|i| r0[i] * (r1[i] / n1 - r2[i] / n2))
+        .sum::<f64>();
+    cross[2] / c2 * dot / (4.0 * PI)
+}
+
+/// z velocity per unit circulation at `r = P − A` of the semi-infinite
+/// vortex from `A` running to `x = +∞`.
+fn trailing_leg_w(r: [f64; 3]) -> f64 {
+    // e × r with e = x: (0, −r_z, r_y); |r × e|² = r_y² + r_z².
+    let n = r.iter().map(|c| c * c).sum::<f64>().sqrt();
+    r[1] / (r[1] * r[1] + r[2] * r[2]) * (1.0 + r[0] / n) / (4.0 * PI)
+}
+
 /// Lift slope `CL_α` (per radian) of an untwisted wing of aspect ratio `ar`
 /// and chord shape `chord(|η|)` with `a0 = 2π` sections, from Prandtl's
 /// lifting-line theory: `CL = π AR A1` for a unit angle of attack, solved

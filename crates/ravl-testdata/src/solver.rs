@@ -77,11 +77,14 @@ pub const SOLVER_CASES: [&str; 6] = ["vanilla", "plane", "bd", "b737", "testdes"
 /// pin.
 pub const VISCOUS_CASES: [&str; 2] = ["testcdcl-section", "testcdcl_surface"];
 
-/// More samples with a solver dump (T815): the samples whose first run
-/// case AVL solves without trim (T089) and that have at most 300 vortices.
+/// More samples with a solver dump (T815, T816): the samples whose first
+/// run case AVL solves without trim (T089) and that have at most 800
+/// vortices, except `h`: its side-velocity unit solution is rounding noise
+/// (about 1e-20) that only glibc's libm reproduces, so it waits for a noise
+/// rule (see T816 in `TASKS.md`).
 /// The solver checks (AIC, unit solutions, GAMSUM, VELSUM) run on them too;
 /// they are kept apart from [`SOLVER_CASES`], whose counts many tests pin.
-pub const EXTRA_SOLVER_CASES: [&str; 21] = [
+pub const EXTRA_SOLVER_CASES: [&str; 32] = [
     "btest",
     "btest2",
     "circle",
@@ -103,6 +106,18 @@ pub const EXTRA_SOLVER_CASES: [&str; 21] = [
     "test",
     "vanilla2",
     "wing",
+    // T816: 301 to 800 vortices.
+    "asond",
+    "asondnaca",
+    "al",
+    "allegro",
+    "h03",
+    "suprabad",
+    "longwing",
+    "ow",
+    "h6",
+    "ttest",
+    "ttest0cam",
 ];
 
 /// The flight state of a solver dump's GAMSUM rows.

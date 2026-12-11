@@ -15,10 +15,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="$ROOT/reference/outputs"
 status=0
 # The viscous-drag samples (CDCL polars, T085) follow the solver samples.
-# Then the samples without trim of T815 (EXTRA_SOLVER_CASES).
+# Then the samples without trim of T815 and T816 (EXTRA_SOLVER_CASES).
 for case in vanilla plane bd b737 testdes supra testcdcl-section testcdcl_surface \
     btest btest2 circle ellip ellip2 h0 h05 h10 h20 har hers hers-zimg05 hers-zsym05 \
-    hershey sample square sub sweeptest test vanilla2 wing; do
+    hershey sample square sub sweeptest test vanilla2 wing \
+    asond asondnaca al allegro h03 suprabad longwing ow h6 ttest ttest0cam; do
     if ! timeout 300 "$ROOT/tools/solverdump/run.sh" "$case" "$VER" > "$OUT/$case/solver.txt.new"; then
         echo "solverdump failed: $case" >&2
         status=1

@@ -216,8 +216,8 @@ fn velocities_at_a_flight_state_are_avls() {
     assert_eq!(exact_rows, all.iter().sum::<usize>() - with_bodies);
 }
 
-/// T815: the same checks on the samples AVL solves without trim that have
-/// at most 300 vortices: every row compared in the first pass, and again
+/// T815, T816: the same checks on the samples AVL solves without trim
+/// that have at most 800 vortices: every row compared in the first pass, and again
 /// bit for bit (to 1e-12 with a body: sub) from AVL's own circulation.
 #[test]
 fn velocities_of_the_extra_samples_are_avls() {
@@ -240,7 +240,7 @@ fn velocities_of_the_extra_samples_are_avls() {
         nvor,
         [
             44, 44, 72, 96, 96, 50, 50, 50, 50, 50, 50, 100, 50, 50, 285, 128, 100, 288, 294, 198,
-            192
+            192, 352, 352, 410, 410, 500, 604, 640, 660, 768, 774, 774
         ]
     );
 }

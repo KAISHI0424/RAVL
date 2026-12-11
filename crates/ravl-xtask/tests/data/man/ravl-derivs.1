@@ -53,6 +53,16 @@ Print version
 .TP
 <\fIFILE\fR>
 The .avl file
+.SH EXAMPLES
+.TP
+\fBravl derivs vanilla.avl\fR
+The stability\-axis derivatives (ST) of run case 1
+.TP
+\fBravl derivs vanilla.avl \-\-body \-\-case 2,3\fR
+The body\-axis derivatives (SB) of run cases 2 and 3
+.TP
+\fBravl derivs test.avl \-\-json\fR
+The derivatives as JSON
 .SH VERSION
 v0.0.1
 Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)

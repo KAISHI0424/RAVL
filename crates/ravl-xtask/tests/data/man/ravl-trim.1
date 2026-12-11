@@ -50,6 +50,16 @@ Print version
 .TP
 <\fIFILE\fR>
 The .avl file
+.SH EXAMPLES
+.TP
+\fBravl trim plane.avl\fR
+Trim run case 1 of plane.avl with its Newton steps
+.TP
+\fBravl trim bd.avl \-\-case 2 \-\-max\-iterations 10\fR
+Run case 2, giving up after 10 Newton steps
+.TP
+\fBravl trim vanilla.avl \-\-case all \-\-mrf trimmed\fR
+Every run case, also writing AVL's machine\-readable files into trimmed
 .SH VERSION
 v0.0.1
 Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)

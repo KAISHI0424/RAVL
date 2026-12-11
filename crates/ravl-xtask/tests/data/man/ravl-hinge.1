@@ -47,6 +47,13 @@ Print version
 .TP
 <\fIFILE\fR>
 The .avl file
+.SH EXAMPLES
+.TP
+\fBravl hinge b737.avl\fR
+The control hinge moments (HM) of run case 1
+.TP
+\fBravl hinge vanilla.avl \-\-case all \-\-mrf hinges.txt\fR
+Every run case's, also into AVL's machine\-readable file hinges.txt
 .SH VERSION
 v0.0.1
 Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)

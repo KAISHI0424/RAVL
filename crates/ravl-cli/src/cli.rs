@@ -171,6 +171,7 @@ pub enum Command {
     },
     /// Run one run case of a configuration (.avl, with the .run file beside
     /// it) and print AVL's total forces (the FT listing)
+    #[command(after_help = SOLVE_EXAMPLES)]
     Solve {
         /// The .avl file
         file: PathBuf,
@@ -247,6 +248,7 @@ pub enum Command {
     /// Run one run case of a configuration and print AVL's total forces and
     /// stability-axis derivatives (the ST listing), or the geometry-axis
     /// derivatives (SB) with --body
+    #[command(after_help = DERIVS_EXAMPLES)]
     Derivs {
         /// The .avl file
         file: PathBuf,
@@ -300,6 +302,7 @@ pub enum Command {
     },
     /// Run one run case of a configuration and print AVL's control hinge
     /// moment table (the HM listing)
+    #[command(after_help = HINGE_EXAMPLES)]
     Hinge {
         /// The .avl file
         file: PathBuf,
@@ -358,6 +361,7 @@ pub enum Command {
     /// Trim one run case of a configuration with AVL's Newton loop (EXEC,
     /// as OPER's X command does, also for a case that needs no trim) and
     /// print its iteration listing and the total forces (FT)
+    #[command(after_help = TRIM_EXAMPLES)]
     Trim {
         /// The .avl file
         file: PathBuf,
@@ -409,6 +413,7 @@ pub enum Command {
     },
     /// Run one run case of a configuration and print AVL's shear force and
     /// bending moment along the span of each surface (the VM listing)
+    #[command(after_help = SHEAR_EXAMPLES)]
     Shear {
         /// The .avl file
         file: PathBuf,
@@ -486,6 +491,44 @@ fn control_arg(s: &str) -> Result<(String, f64), String> {
     finite(deg)
         .map(|d| (name.to_string(), d))
         .map_err(|_| format!("must be NAME=DEG: {deg:?} is not a finite number"))
+}
+
+/// `ravl solve --help`'s examples (task T911), each run by a test.
+const SOLVE_EXAMPLES: &str = "Examples:\n  ravl solve vanilla.avl\n      Trim run case 1 of vanilla.avl (vanilla.run beside it) and print AVL's total forces\n  ravl solve vanilla.avl --case all --surfaces\n      Every run case, each with the forces of each surface\n  ravl solve b737.avl --alpha 4 --control elevator=-2\n      Run case 1 at alpha 4 degrees and elevator -2 degrees, without trim\n  ravl solve vanilla.avl --case 2-4 --json --output vanilla.json\n      Run cases 2 to 4 as JSON, written to vanilla.json\n  ravl solve plane.avl --mrf plane-mrf\n      Also write AVL's machine-readable files into the folder plane-mrf\n";
+
+/// `ravl derivs --help`'s examples (task T911), each run by a test.
+const DERIVS_EXAMPLES: &str = "Examples:\n  ravl derivs vanilla.avl\n      The stability-axis derivatives (ST) of run case 1\n  ravl derivs vanilla.avl --body --case 2,3\n      The body-axis derivatives (SB) of run cases 2 and 3\n  ravl derivs test.avl --json\n      The derivatives as JSON\n";
+
+/// `ravl hinge --help`'s examples (task T911), each run by a test.
+const HINGE_EXAMPLES: &str = "Examples:\n  ravl hinge b737.avl\n      The control hinge moments (HM) of run case 1\n  ravl hinge vanilla.avl --case all --mrf hinges.txt\n      Every run case's, also into AVL's machine-readable file hinges.txt\n";
+
+/// `ravl shear --help`'s examples (task T911), each run by a test.
+const SHEAR_EXAMPLES: &str = "Examples:\n  ravl shear test.avl\n      The shear force and bending moment along each surface (VM)\n  ravl shear vanilla.avl --case 3 --json\n      Run case 3's as JSON\n";
+
+/// `ravl trim --help`'s examples (task T911), each run by a test.
+const TRIM_EXAMPLES: &str = "Examples:\n  ravl trim plane.avl\n      Trim run case 1 of plane.avl with its Newton steps\n  ravl trim bd.avl --case 2 --max-iterations 10\n      Run case 2, giving up after 10 Newton steps\n  ravl trim vanilla.avl --case all --mrf trimmed\n      Every run case, also writing AVL's machine-readable files into trimmed\n";
+
+/// The examples of a subcommand's `--help` (task T911): each
+/// `(command line, what it does)` of its "Examples:" text, where a
+/// command line is indented by 2 and its description by 6.
+pub fn examples(cmd: &clap::Command) -> Vec<(String, String)> {
+    let Some(text) = cmd.get_after_help() else {
+        return Vec::new();
+    };
+    let text = text.to_string();
+    let mut out: Vec<(String, String)> = Vec::new();
+    for line in text.lines().skip_while(|l| *l != "Examples:").skip(1) {
+        if let Some(d) = line.strip_prefix("      ") {
+            let last = out.last_mut().expect("a description after a command");
+            if !last.1.is_empty() {
+                last.1.push(' ');
+            }
+            last.1.push_str(d.trim());
+        } else if let Some(c) = line.strip_prefix("  ") {
+            out.push((c.to_string(), String::new()));
+        }
+    }
+    out
 }
 
 /// `ravl solve --case` (tasks T350, T704, T907).

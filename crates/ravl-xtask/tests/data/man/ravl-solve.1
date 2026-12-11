@@ -95,6 +95,22 @@ Print version
 .TP
 <\fIFILE\fR>
 The .avl file
+.SH EXAMPLES
+.TP
+\fBravl solve vanilla.avl\fR
+Trim run case 1 of vanilla.avl (vanilla.run beside it) and print AVL's total forces
+.TP
+\fBravl solve vanilla.avl \-\-case all \-\-surfaces\fR
+Every run case, each with the forces of each surface
+.TP
+\fBravl solve b737.avl \-\-alpha 4 \-\-control elevator=\-2\fR
+Run case 1 at alpha 4 degrees and elevator \-2 degrees, without trim
+.TP
+\fBravl solve vanilla.avl \-\-case 2\-4 \-\-json \-\-output vanilla.json\fR
+Run cases 2 to 4 as JSON, written to vanilla.json
+.TP
+\fBravl solve plane.avl \-\-mrf plane\-mrf\fR
+Also write AVL's machine\-readable files into the folder plane\-mrf
 .SH VERSION
 v0.0.1
 Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)

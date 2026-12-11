@@ -48,8 +48,26 @@ pub fn man_pages() -> io::Result<Vec<(String, Vec<u8>)>> {
     cmd.build();
     let mut pages = Vec::new();
     let mut page = |name: String, c: clap::Command| -> io::Result<()> {
+        // The "Examples:" of `--help` become an EXAMPLES section (T911),
+        // one command per entry, instead of clap_mangen's EXTRA section,
+        // which would run the lines together.
+        let examples = ravl_cli::cli::examples(&c);
+        let c = if examples.is_empty() {
+            c
+        } else {
+            c.after_help(None::<&str>)
+        };
         let mut out = Vec::new();
         clap_mangen::Man::new(c).render(&mut out)?;
+        if !examples.is_empty() {
+            let mut section = String::from(".SH EXAMPLES\n");
+            for (command, what) in &examples {
+                section += &format!(".TP\n\\fB{}\\fR\n{}\n", roff_text(command), roff_text(what));
+            }
+            let text = String::from_utf8(out).expect("clap_mangen writes UTF-8");
+            let at = text.find(".SH VERSION").unwrap_or(text.len());
+            out = format!("{}{section}{}", &text[..at], &text[at..]).into_bytes();
+        }
         pages.push((format!("{name}.1"), out));
         Ok(())
     };
@@ -59,6 +77,17 @@ pub fn man_pages() -> io::Result<Vec<(String, Vec<u8>)>> {
         page(name.clone(), sub.clone().name(name))?;
     }
     Ok(pages)
+}
+
+/// `s` as roff text on one line: backslashes and hyphens escaped (as
+/// clap_mangen writes them), a leading `.` or `'` guarded.
+fn roff_text(s: &str) -> String {
+    let t = s.replace('\\', "\\e").replace('-', "\\-");
+    if t.starts_with('.') || t.starts_with('\'') {
+        format!("\\&{t}")
+    } else {
+        t
+    }
 }
 
 /// Writes the man pages into `dir` (created if missing) and returns the

@@ -196,7 +196,7 @@ fn coincident_vortices_in_one_component_are_singular() {
         e => panic!("not a zero pivot: {e}"),
     };
     assert!((n..n2).contains(&column), "column {}", column + 1);
-    if cfg!(target_os = "linux") {
+    if ravl_testdata::GLIBC_MATH {
         assert_eq!(column, 63);
     }
     let text = format!("matrix is singular: zero pivot in column {}", column + 1);

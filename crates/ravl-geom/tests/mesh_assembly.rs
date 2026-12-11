@@ -53,7 +53,7 @@ impl Cmp<'_> {
     fn eq_tol(&mut self, what: &str, got: f64, want: f64, tol: f64) {
         let ok = if got.is_nan() || want.is_nan() {
             got.is_nan() && want.is_nan()
-        } else if cfg!(target_os = "linux") {
+        } else if ravl_testdata::GLIBC_MATH {
             got.to_bits() == want.to_bits()
         } else {
             (got - want).abs() <= tol

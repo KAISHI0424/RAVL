@@ -1,8 +1,9 @@
 //! Text the MODE menu prints.
 
-use ravl_io::fortran_fmt::{fortran_g, fortran_i};
+use ravl_io::fortran_fmt::{fortran_f, fortran_g, fortran_i};
 use ravl_io::run::tables::{IPTOT, Parameter, UnitNames};
 
+use crate::eigen::Mode;
 use crate::sysmat::{NSYS, je};
 
 /// The parameters of MODE's run-case table, in its column order.
@@ -108,6 +109,54 @@ pub fn sys_text(a: &[[f64; NSYS]; NSYS], b: &[Vec<f64>], controls: &[&[u8]]) -> 
             }
         }
         out.push('\n');
+    }
+    out
+}
+
+/// The eigenmodes of run case `ir` (from 1) as MODE prints them after `N`
+/// (`EIGLST`): a blank line, `Run case`, the 40-byte run-case title, then
+/// per mode a blank line, its eigenvalue (`G14.6`) and four lines of its
+/// eigenvector (u v x, w p y, q r z, the phi psi; the first two columns
+/// `F11.4`, the third `G12.4`). The vectors print as `modes` hold them, so
+/// their scale is the caller's (AVL prints EISPACK's unscaled vectors).
+// Ported from AVL 3.52 amode.f: EIGLST
+pub fn mode_list(ir: usize, title: &[u8], modes: &[Mode]) -> String {
+    let title = &title[..title.len().min(40)];
+    let mut out = format!(
+        "\n Run case{}:  {:<40}\n",
+        fortran_i(ir as i64, 3),
+        String::from_utf8_lossy(title)
+    );
+    let rows = [
+        [("u  ", je::U), ("v  ", je::V), ("x  ", je::X)],
+        [("w  ", je::W), ("p  ", je::P), ("y  ", je::Y)],
+        [("q  ", je::Q), ("r  ", je::R), ("z  ", je::Z)],
+        [("the", je::TH), ("phi", je::PH), ("psi", je::PS)],
+    ];
+    for (k, m) in modes.iter().enumerate() {
+        out.push_str(&format!(
+            "\n  mode{}:{}{}\n",
+            fortran_i(k as i64 + 1, 2),
+            fortran_g(m.value.re, 14, 6),
+            fortran_g(m.value.im, 14, 6)
+        ));
+        for row in &rows {
+            out.push(' ');
+            for (c, (label, j)) in row.iter().enumerate() {
+                let v = m.vector[*j];
+                out.push_str(label);
+                out.push(':');
+                if c < 2 {
+                    out.push_str(&fortran_f(v.re, 11, 4));
+                    out.push_str(&fortran_f(v.im, 11, 4));
+                    out.push_str("      ");
+                } else {
+                    out.push_str(&fortran_g(v.re, 12, 4));
+                    out.push_str(&fortran_g(v.im, 12, 4));
+                }
+            }
+            out.push('\n');
+        }
     }
     out
 }

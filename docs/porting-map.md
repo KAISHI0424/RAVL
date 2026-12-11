@@ -73,7 +73,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
 | `MODE` | subroutine | 21 | `ravl_dyn::runchk::ill_posed_message` | partial | the N/C commands' "Skipping ill-posed run case" line, byte for byte against a recorded session (T845); the menu itself is todo |
-| `EIGLST` | subroutine | 621 | | todo |  |
+| `EIGLST` | subroutine | 621 | `ravl_dyn::listing::mode_list` | ported | all 39 listings (312 modes) of the 9 reference logs with a mass file reprinted byte for byte from AVL's numbers; RAVL's eigenvectors equal AVL's printed ones after one complex scale per mode (EISPACK leaves them unscaled) to the printed digits plus 2e-4 of the largest component (T848) |
 | `EIGOUT` | subroutine | 655 | `ravl_dyn::eigen::eig_file` | ported | text only (no file open or overwrite prompt): all 9 reference eig.txt files byte for byte from their values and the .avl title (T844) |
 | `EIGINP` | subroutine | 706 | `ravl_dyn::eigen::read_eig_file` | ported | text in, no file open: bit for bit against the `eiginp` probe (EIGINP copied verbatim) on the 9 sample eig.txt files and 24 scenario files (split pairs, nulls, slash, repeat counts, out-of-range run cases, the 12-value cap, read errors kept with the values before them, files of fewer than 3 lines that stop AVL); the list-directed read is `ravl_io::userio::read_items_from_records` (T850) |
 | `RUNCHK` | subroutine | 763 | `ravl_dyn::runchk::run_check` | ported | every reference run case passes; a recorded MODE session (tests/data/runchk) skips a shared-constraint case with AVL's message byte for byte and writes only the passing cases (T845) |

@@ -606,3 +606,50 @@ pub fn polar_moment<'a>(
 ) -> impl Fn(usize, f64) -> Option<(f64, f64)> + 'a {
     move |j, cl| strip_lookup(polars, &weights[j], cl, reynolds[j], mach).map(|p| (p.cm, p.dcm_dcl))
 }
+
+/// A side file that could not be read, with its path.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CasePolarsError {
+    /// The side file.
+    pub path: std::path::PathBuf,
+    /// What went wrong: the reader's error, or `None` when the file
+    /// exists but could not be read as text (`message` says why).
+    pub error: Option<SideFileError>,
+    /// The system's message when the file could not be read.
+    pub message: String,
+}
+
+impl std::fmt::Display for CasePolarsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.error {
+            Some(e) => write!(f, "{}: {e}", self.path.display()),
+            None => write!(f, "{}: {}", self.path.display(), self.message),
+        }
+    }
+}
+
+impl std::error::Error for CasePolarsError {}
+
+/// The section polars of a case: its side file `<name>.polars` beside the
+/// `.avl` file (named as [`ravl_io::case::companion_path`] names the mass
+/// and run files), read with [`read_side_file`] relative to its folder;
+/// `None` when there is no such file.
+///
+/// # Errors
+/// [`CasePolarsError`], naming the side file.
+pub fn case_polars(case: &ravl_io::case::Case) -> Result<Option<SpanPolars>, CasePolarsError> {
+    let path = ravl_io::case::companion_path(&case.avl_path, "polars");
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let fail = |error: Option<SideFileError>, message: String| CasePolarsError {
+        path: path.clone(),
+        error,
+        message,
+    };
+    let text = std::fs::read_to_string(&path).map_err(|e| fail(None, e.to_string()))?;
+    let dir = path.parent().unwrap_or_else(|| std::path::Path::new(""));
+    read_side_file(&text, &case.avl, dir)
+        .map(Some)
+        .map_err(|e| fail(Some(e), String::new()))
+}

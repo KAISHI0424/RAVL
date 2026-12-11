@@ -37,6 +37,7 @@ The plot shows RAVL's AR 8 elliptic test wing (`ravl_theory::wings::EllipticWing
 ## Checks
 
 - `crates/ravl-theory/tests/near_field_drag.rs` (T470): the near-field force along the body axis (to 1e-10), no planform gap on the rectangle or with one vortex on a straight quarter-chord line, and the gap on swept, tapered and elliptic planforms against the chordwise vortices.
+- `crates/ravl-theory/tests/trailing_leg_forces.rs` (T471): pins the `LTRFORCE` code in `aero.f`, `aoper.f` and `avl.f` that shows the trailing-leg option adds no lift or drag.
 - `crates/ravl-theory/tests/induced_drag_plot.rs` (T414): the committed plot is what `theory-plots` writes and its points equal fresh solves; the Trefftz excess `e − 1` is positive and shrinks by a factor 0.4 to 0.55 per doubling (1.1623 at 4 intervals, 1.0035 at 128, to 1e-4); `e` does not depend on α (to 1e-6 from 0.01 to 0.2 rad); the near-field gap follows the chordwise vortices.
 - `slow_refinement.rs` (T409, nightly): the same wing refined to 256 intervals, `e` to within 1.1e-3 of 1.
 - `elliptic_wing.rs` (T123), `strip_loads.rs` (T719): the elliptic wing's geometry and its strip loads against the elliptic load (0.7% to 5.5%).
@@ -48,6 +49,7 @@ The plot shows RAVL's AR 8 elliptic test wing (`ravl_theory::wings::EllipticWing
 - Near field below the Trefftz plane (T414, explained by T470). Two parts:
   - The α part is exact: AVL's wake leaves along the body x axis, so the near-field induced force points along body x. `CD_near = CD_ff cos α` and `CL_near = CL_ff − CD_ff sin α` hold on a rectangular wing to 1e-10, apart from a constant 5.7e-9 in the drag (AVL's truncated `1/(4π)` in the near-field kernel, found in T401).
   - The planform part comes from swept bound legs. It is zero on a rectangular wing for any number of chordwise vortices, and with one chordwise vortex on any wing whose quarter-chord line is straight. Otherwise the near field misses drag, roughly in proportion to the chordwise spacing: on a 30° swept wing 7.0%, 3.8%, 2.1% and 1.4% for 1, 2, 4 and 8 chordwise vortices; on the elliptic wing 1.2% down to 0.33% for 2 to 16 (cosine spacing; equal spacing keeps more). A swept bound leg's Kutta-Joukowski force leaves out what the chordwise legs of a finer lattice would carry. The Trefftz plane has neither error, which is why AVL's documentation recommends it for induced drag.
+  - AVL's optional trailing-leg forces (OPER `O` menu, item `T`, `LTRFORCE`, off by default; not ported to RAVL) cannot close the gap: they take the on-surface trailing legs along x with the free stream plus rotation only, which gives a sideways force and no lift or drag (T471).
 
 ## References
 

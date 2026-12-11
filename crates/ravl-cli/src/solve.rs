@@ -395,6 +395,31 @@ impl Model<'_> {
         }
     }
 
+    /// The case a `SolvedState` of run case `case` needs: the files as
+    /// given, with the run cases as the overrides edit them.
+    fn state_case(&self, case: usize) -> Case {
+        Case {
+            avl_path: self.path.to_path_buf(),
+            avl: self.file.clone(),
+            mass_path: companion_path(self.path, "mass"),
+            mass: None,
+            run_path: companion_path(self.path, "run"),
+            run: self.edited_run(case).unwrap_or_else(|| self.run.clone()),
+        }
+    }
+
+    /// With `--mrf FILE` (T734, T900), add the MRF files of `which` of
+    /// `state` to what the file will hold.
+    fn push_mrf(&self, state: &SolvedState, which: &[Listing]) -> Result<(), Stop> {
+        if self.listings.mrf_file.is_some() {
+            for w in which {
+                let text = state.mrf(*w).map_err(|e| Stop::Error(e.to_string()))?;
+                self.mrf_text.borrow_mut().push_str(&text);
+            }
+        }
+        Ok(())
+    }
+
     /// `ravl shear --json` (T737): one case's shear and bending-moment
     /// curves at full precision, each surface's stations from its root to
     /// its tip, with the VM listing's header numbers.
@@ -1004,7 +1029,20 @@ impl Model<'_> {
         let designs: Vec<(&str, f64)> = file.design_names().iter().map(|n| (*n, 0.0)).collect();
         let l = &self.listings;
         if l.hinge {
-            // AVL's HM prints the table alone.
+            // AVL's HM prints the table alone; `--mrf FILE` (T900) also
+            // keeps its MRF file.
+            if l.mrf_file.is_some() {
+                let state_case = self.state_case(case);
+                let state = SolvedState {
+                    case: &state_case,
+                    mesh,
+                    point: &point,
+                    solution: &solution,
+                    run_case: case - 1,
+                    axes,
+                };
+                self.push_mrf(&state, &[Listing::Hm])?;
+            }
             let (density, velocity) = self.density_velocity(case);
             let rows = hinge_rows(&control_names, &solution, &point);
             return Ok(hinge_table(refs, &rows, density, velocity));
@@ -1077,15 +1115,7 @@ impl Model<'_> {
             }
         }
         if !l.listing.is_empty() {
-            let edited = self.edited_run(case);
-            let state_case = Case {
-                avl_path: self.path.to_path_buf(),
-                avl: file.clone(),
-                mass_path: companion_path(self.path, "mass"),
-                mass: None,
-                run_path: companion_path(self.path, "run"),
-                run: edited.unwrap_or_else(|| self.run.clone()),
-            };
+            let state_case = self.state_case(case);
             let state = SolvedState {
                 case: &state_case,
                 mesh,
@@ -1094,12 +1124,7 @@ impl Model<'_> {
                 run_case: case - 1,
                 axes,
             };
-            if l.mrf_file.is_some() {
-                for w in &l.listing {
-                    let text = state.mrf(*w).map_err(|e| Stop::Error(e.to_string()))?;
-                    self.mrf_text.borrow_mut().push_str(&text);
-                }
-            }
+            self.push_mrf(&state, &l.listing)?;
             return Ok(l.listing.iter().map(|w| state.text(*w)).collect());
         }
         if l.surfaces {

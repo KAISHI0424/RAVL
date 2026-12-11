@@ -288,9 +288,13 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        /// Also write AVL's machine-readable HM file into this file (with
+        /// --case all, every case's in order)
+        #[arg(long, value_name = "FILE")]
+        mrf: Option<PathBuf>,
         /// Print the hinge moments of each case as one JSON object
         /// instead (see docs/cli-json.md)
-        #[arg(long)]
+        #[arg(long, conflicts_with = "mrf")]
         json: bool,
     },
     /// Trim every run case of a configuration as AVL's session does before

@@ -8,6 +8,15 @@ use crate::strips::Vortex;
 /// by AVL's main program; `OPER`'s option can move it within 0..1).
 pub const SAXFR: f64 = 0.25;
 
+/// What OPER's `O` menu `S` item stores for a typed `x`: `MAX(0, MIN(1,
+/// x))`, so a NaN becomes 1 (gfortran's `MIN(1.0, NaN)` is 1, as for the
+/// core sizes, T783).
+// Ported from AVL 3.52 aoper.f: OPTGET (S)
+#[must_use]
+pub fn clamp_span_axis(x: f64) -> f64 {
+    0.0_f64.max(1.0_f64.min(x))
+}
+
 /// A strip's axes, as `ENCALC` sets them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StripAxes {

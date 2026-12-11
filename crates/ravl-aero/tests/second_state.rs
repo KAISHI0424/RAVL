@@ -1,0 +1,202 @@
+//! T353: AERO at a second flight state. The solver dumps end with AVL's
+//! GAMSUM, VELSUM and AERO at GDCALC's second state (alpha -3 deg, beta
+//! 4 deg, `WROT` = (-0.07, 0.09, 0.02), the first state's deflections and
+//! design values): the `S2*` rows of `reference/outputs/<case>/solver.txt`.
+//! RAVL's `solve` at that state matches them on every dumped sample:
+//!
+//! - the state itself: `VINF` from alpha and beta to 1e-15, and the row
+//!   equals GDCALC's second `GDSTATE` row bit for bit;
+//! - every strip's `CFSTRP`, `CMSTRP` and stability-axis `CLSTRP`,
+//!   `CDSTRP`, `CYSTRP` to 1e-12 of the sample's largest value of each;
+//! - the totals `CFTOT`, `CMTOT`, `CLTOT`, `CDTOT`, `CYTOT`, `CDVTOT` and
+//!   their six unit sensitivities to 1e-12 of each block's largest value;
+//! - `DCP` on the sampled vortices to 1e-12 of the largest.
+//!
+//! 1e-12 holds with glibc's and musl's math library alike.
+//!
+//! The first state is checked by `aero_totals_port`, `sfforc_*_port` and
+//! the FT checks; this one moves alpha and beta to the other sign and
+//! turns every rate, so sign slips and swapped axes show.
+
+use ravl_aero::{OperatingPoint, Solution, solve, stability_force};
+use ravl_geom::Vec3;
+use ravl_geom::input::load_avl_bytes;
+use ravl_geom::mesh::Mesh;
+use ravl_testdata::{
+    EXTRA_SOLVER_CASES, ForceRow, SOLVER_CASES, SolverDump, VISCOUS_CASES, reference_solver,
+    runs_dir,
+};
+
+type AvlFile = ravl_io::avl::AvlFile;
+
+/// Fraction of the largest value each comparison allows.
+const TOL: f64 = 1e-12;
+
+/// Values compared over all 40 samples.
+const PINNED_TOTAL: usize = 24_031;
+
+fn load(case: &str) -> (AvlFile, Mesh) {
+    let dir = runs_dir();
+    let bytes = std::fs::read(dir.join(format!("{case}.avl"))).unwrap();
+    let latin1 = ravl_io::text::decode(&bytes).latin1;
+    let file = load_avl_bytes(&bytes, &dir).unwrap_or_else(|e| panic!("{case}: {e}"));
+    let mesh = Mesh::from_avl(&file, &dir, latin1).unwrap_or_else(|e| panic!("{case}: {e}"));
+    (file, mesh)
+}
+
+fn all_cases() -> Vec<&'static str> {
+    SOLVER_CASES
+        .into_iter()
+        .chain(VISCOUS_CASES)
+        .chain(EXTRA_SOLVER_CASES)
+        .collect()
+}
+
+fn v(a: Vec3) -> [f64; 3] {
+    [a.x, a.y, a.z]
+}
+
+fn row_vals(r: &ForceRow) -> [f64; 9] {
+    [
+        r.cf[0], r.cf[1], r.cf[2], r.cm[0], r.cm[1], r.cm[2], r.cl, r.cd, r.cy,
+    ]
+}
+
+const NAMES: [&str; 9] = ["CFX", "CFY", "CFZ", "CMX", "CMY", "CMZ", "CL", "CD", "CY"];
+
+/// Compares rows of nine values to `TOL` of each column's largest AVL
+/// value. Returns the number of values compared.
+fn compare(case: &str, block: &str, ours: &[[f64; 9]], avl: &[[f64; 9]]) -> usize {
+    assert_eq!(ours.len(), avl.len(), "{case}: {block} rows");
+    let mut n = 0;
+    for k in 0..9 {
+        let peak = avl.iter().fold(0.0f64, |m, r| m.max(r[k].abs()));
+        for (i, (x, y)) in ours.iter().zip(avl).enumerate() {
+            assert!(
+                (x[k] - y[k]).abs() <= TOL * peak,
+                "{case}: {block} row {} {}: {:e} vs {:e} (peak {peak:e})",
+                i + 1,
+                NAMES[k],
+                x[k],
+                y[k]
+            );
+            n += 1;
+        }
+    }
+    n
+}
+
+/// RAVL's solve at the dump's second state.
+fn solve_second(case: &str, file: &AvlFile, m: &Mesh, d: &SolverDump) -> Solution {
+    let s = d
+        .second
+        .as_ref()
+        .unwrap_or_else(|| panic!("{case}: no S2STATE"));
+    let point = OperatingPoint {
+        alpha: s.state.alpha,
+        beta: s.state.beta,
+        wrot: Vec3::new(s.state.wrot[0], s.state.wrot[1], s.state.wrot[2]),
+        delcon: d.delcon.clone(),
+        mach: d.mach,
+        xyz_ref: d.xyzref,
+        // The dump never runs EXEC, which sets CDREF from the run case.
+        cdref: 0.0,
+    };
+    assert_eq!(file.header.mach, d.mach, "{case}");
+    solve(file, m, &point, &d.deldes).unwrap_or_else(|e| panic!("{case}: {e}"))
+}
+
+#[test]
+fn the_second_state_is_gdcalcs_second() {
+    for case in all_cases() {
+        let d = reference_solver(case).unwrap();
+        let s = d.second.as_ref().unwrap();
+        assert_eq!(d.gdcalc.len(), 2, "{case}");
+        assert_eq!(s.state, d.gdcalc[1].state, "{case}");
+        let (ca, sa) = (s.state.alpha.cos(), s.state.alpha.sin());
+        let (cb, sb) = (s.state.beta.cos(), s.state.beta.sin());
+        let want = [ca * cb, -sb, sa * cb];
+        for k in 0..3 {
+            assert!((s.state.vinf[k] - want[k]).abs() <= 1e-15, "{case}");
+        }
+    }
+}
+
+#[test]
+fn ravls_solve_matches_aero_at_the_second_state() {
+    let mut counts = Vec::new();
+    for case in all_cases() {
+        let d = reference_solver(case).unwrap();
+        let (file, m) = load(case);
+        let sol = solve_second(case, &file, &m, &d);
+        let s = d.second.as_ref().unwrap();
+        for (got, want) in v(sol.flow.vinf).iter().zip(s.state.vinf) {
+            assert!((got - want).abs() <= 1e-15, "{case}");
+        }
+        let mut n = 0;
+        // Strips.
+        let ours: Vec<[f64; 9]> = sol
+            .strips
+            .iter()
+            .map(|x| {
+                let st = stability_force(x.cf, s.state.alpha);
+                [
+                    x.cf.x, x.cf.y, x.cf.z, x.cm.x, x.cm.y, x.cm.z, st.cl, st.cd, st.cy,
+                ]
+            })
+            .collect();
+        let avl: Vec<[f64; 9]> = s.strips.iter().map(row_vals).collect();
+        n += compare(case, "S2STRIP", &ours, &avl);
+        // Totals and their unit sensitivities.
+        let t = &sol.totals;
+        let l = &t.loads;
+        let total = s.total.unwrap();
+        n += compare(
+            case,
+            "S2TOT",
+            &[[
+                l.cf.x, l.cf.y, l.cf.z, l.cm.x, l.cm.y, l.cm.z, l.cl, l.cd, l.cy,
+            ]],
+            &[row_vals(&total.force)],
+        );
+        assert!(
+            (t.cdv - total.cdv).abs() <= TOL * total.cdv.abs(),
+            "{case}: CDVTOT {:e} vs {:e}",
+            t.cdv,
+            total.cdv
+        );
+        n += 1;
+        let ours: Vec<[f64; 9]> = t
+            .derivs
+            .u
+            .iter()
+            .map(|x| {
+                [
+                    x.cf.x, x.cf.y, x.cf.z, x.cm.x, x.cm.y, x.cm.z, x.cl, x.cd, x.cy,
+                ]
+            })
+            .collect();
+        let avl: Vec<[f64; 9]> = s.total_u.iter().map(row_vals).collect();
+        n += compare(case, "S2TOTU", &ours, &avl);
+        // DCP on the sampled vortices.
+        let peak = s.dcp.iter().fold(0.0f64, |m, r| m.max(r.1.abs()));
+        for &(i, want, _) in &s.dcp {
+            let got = sol.dcp[i - 1];
+            assert!(
+                (got - want).abs() <= TOL * peak,
+                "{case}: S2DCP {i}: {got:e} vs {want:e}"
+            );
+            n += 1;
+        }
+        counts.push((case, n));
+    }
+    // Every sample: 9 values per strip, 9 + 1 totals, 54 unit values,
+    // one DCP per sampled vortex.
+    for (case, n) in &counts {
+        let d = reference_solver(case).unwrap();
+        let s = d.second.unwrap();
+        assert_eq!(*n, 9 * s.strips.len() + 10 + 54 + s.dcp.len(), "{case}");
+    }
+    assert_eq!(counts.iter().map(|c| c.1).sum::<usize>(), PINNED_TOTAL);
+    assert_eq!(counts.len(), 40);
+}

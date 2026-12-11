@@ -224,6 +224,22 @@ pub struct TotalRow {
     pub cdv: f64,
 }
 
+/// AERO again at the dump's second flight state (T353): GDCALC's second
+/// state, with the same deflections and design values as the first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SecondState {
+    /// The flight state: alpha, beta (radians), `VINF`, `WROT`.
+    pub state: FlightState,
+    /// The strip forces, strips 1, 2, ... in order (as `FSTRIP`).
+    pub strips: Vec<ForceRow>,
+    /// The totals (as `FTOT`).
+    pub total: Option<TotalRow>,
+    /// The totals' unit sensitivities (as `FTOTU`), n = 1..6.
+    pub total_u: Vec<ForceRow>,
+    /// `DCP(i)` and `DCP_U(i, 1..6)` on the sampled rows (as `DCP`).
+    pub dcp: Vec<(usize, f64, [f64; 6])>,
+}
+
 /// TPFORC's wake trace of one strip (T327): its last vortex's bound-leg
 /// ends and control point in PGMAT's axes (alpha = beta = 0), and the
 /// Trefftz-plane normal of the trace.
@@ -409,6 +425,8 @@ pub struct SolverDump {
     pub hinge_d: Vec<Vec<f64>>,
     /// `CHINGE_G(l, n)`: `hinge_g[l][n]`.
     pub hinge_g: Vec<Vec<f64>>,
+    /// AERO at the second flight state (T353; None in older dumps).
+    pub second: Option<SecondState>,
     /// AVL's own messages.
     pub messages: Vec<String>,
 }
@@ -431,19 +449,22 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 53] = [
+const KEYS: [&str; 58] = [
     "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
     "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG", "GDSTATE", "GDD", "GDG",
     "FSTRIP", "FSPAN", "FSURF", "FSURFL", "DCP", "DCPD", "DCPG", "FSTRU", "FSTRD", "FSTRG",
     "FSURU", "FSURD", "FSURG", "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT",
     "TPV", "TPVU", "TPFF", "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG", "DCPN",
+    "S2STATE", "S2STRIP", "S2TOT", "S2TOTU", "S2DCP",
 ];
 
 /// The body and total rows after the sensitivity rows (T324), then the
-/// Trefftz-plane rows (T327), then the hinge moments (T099).
-const TAIL_KEYS: [&str; 18] = [
+/// Trefftz-plane rows (T327), then the hinge moments (T099), the
+/// near-field loading (T356) and the second state (T353).
+const TAIL_KEYS: [&str; 23] = [
     "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT", "TPV", "TPVU", "TPFF",
-    "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG", "DCPN",
+    "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG", "DCPN", "S2STATE", "S2STRIP", "S2TOT",
+    "S2TOTU", "S2DCP",
 ];
 
 /// The sensitivity rows after the DCP rows (T323).
@@ -604,6 +625,9 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
         let tail_started = !d.body_forces.is_empty() || !d.body_dcp.is_empty() || d.total.is_some();
         if tail_started && !TAIL_KEYS.contains(&key) {
             return Err(f.err("after the FBODY and FTOT rows"));
+        }
+        if d.second.is_some() && !key.starts_with("S2") {
+            return Err(f.err("after the S2STATE row"));
         }
         if !d.strip_u.is_empty() && !DERIV_KEYS.contains(&key) && !TAIL_KEYS.contains(&key) {
             return Err(f.err("after the FSTRU rows"));
@@ -1202,6 +1226,86 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     table.last_mut().unwrap().push(value);
                 }
             }
+            "S2STATE" => {
+                let nc = d.ncontrol;
+                let hinges = d.hinge.len() == nc
+                    && d.hinge_d.iter().map(Vec::len).sum::<usize>() == nc * nc
+                    && d.hinge_g.iter().map(Vec::len).sum::<usize>() == nc * d.ndesign
+                    && d.far_field.is_some();
+                order(hinges, "every HINGEG row")?;
+                let near = if d.nbody > 0 { want_rows.len() } else { 0 };
+                order(d.dcp_near.len() == near, "every DCPN row")?;
+                if d.second.is_some() {
+                    return Err(f.err("a second one"));
+                }
+                d.second = Some(SecondState {
+                    state: FlightState {
+                        alpha: f.real()?,
+                        beta: f.real()?,
+                        vinf: f.vec3()?,
+                        wrot: f.vec3()?,
+                    },
+                    strips: Vec::new(),
+                    total: None,
+                    total_u: Vec::new(),
+                    dcp: Vec::new(),
+                });
+            }
+            "S2STRIP" | "S2TOT" | "S2TOTU" | "S2DCP" => {
+                let nstrip = d.strip_forces.len();
+                let Some(s) = d.second.as_mut() else {
+                    return Err(f.err("before the S2STATE row"));
+                };
+                let k = ["S2STRIP", "S2TOT", "S2TOTU", "S2DCP"]
+                    .iter()
+                    .position(|&x| x == key)
+                    .unwrap();
+                let done = [
+                    s.strips.len(),
+                    usize::from(s.total.is_some()),
+                    s.total_u.len(),
+                    s.dcp.len(),
+                ];
+                let full = [nstrip, 1, 6, want_rows.len()];
+                let names = ["S2STRIP", "S2TOT", "S2TOTU"];
+                for p in 0..k {
+                    if done[p] != full[p] {
+                        return Err(DataError(format!(
+                            "line {line}: {key} row before every {} row",
+                            names[p]
+                        )));
+                    }
+                }
+                if done[k + 1..].iter().any(|&c| c > 0) {
+                    return Err(f.err("out of place"));
+                }
+                if done[k] >= full[k] {
+                    return Err(f.err(&format!("more than {} rows", full[k])));
+                }
+                match key {
+                    "S2TOT" => {
+                        s.total = Some(TotalRow {
+                            force: force_row(&mut f)?,
+                            cdv: f.real()?,
+                        });
+                    }
+                    "S2DCP" => {
+                        let want = want_rows[done[3]];
+                        f.index(want)?;
+                        let v = f.real()?;
+                        s.dcp.push((want, v, six(&mut f)?));
+                    }
+                    _ => {
+                        f.index(done[k] + 1)?;
+                        let row = force_row(&mut f)?;
+                        if key == "S2STRIP" {
+                            s.strips.push(row);
+                        } else {
+                            s.total_u.push(row);
+                        }
+                    }
+                }
+            }
             "DCPN" => {
                 let nc = d.ncontrol;
                 let hinges = d.hinge.len() == nc
@@ -1459,6 +1563,20 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
         if got != want {
             return Err(DataError(format!(
                 "DCP, DCPD, DCPG rows: {got:?}, expected {want:?}"
+            )));
+        }
+    }
+    if let Some(s) = &d.second {
+        let got = [
+            s.strips.len(),
+            usize::from(s.total.is_some()),
+            s.total_u.len(),
+            s.dcp.len(),
+        ];
+        let want = [d.strip_forces.len(), 1, 6, want_rows.len()];
+        if got != want {
+            return Err(DataError(format!(
+                "S2STRIP, S2TOT, S2TOTU, S2DCP rows: {got:?}, expected {want:?}"
             )));
         }
     }
@@ -2511,9 +2629,17 @@ mod tests {
         );
         // bd's dump (a body): every sampled row, last; a missing row, a
         // row too many and a HINGE row after them are refused.
+        // (Its second-state rows, T353, are left out here.)
         let path = crate::outputs_dir().join("bd/solver.txt");
-        let bd = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+        let bd: String = std::fs::read_to_string(path)
+            .unwrap()
+            .replace("\r\n", "\n")
+            .lines()
+            .filter(|l| !l.starts_with("S2"))
+            .map(|l| format!("{l}\n"))
+            .collect();
         let d = parse_solver(&bd).unwrap();
+        assert!(d.second.is_none());
         assert_eq!(d.dcp_near.len(), d.dcp.len());
         assert_eq!(
             d.dcp_near.iter().map(|r| r.0).collect::<Vec<_>>(),
@@ -2545,6 +2671,93 @@ mod tests {
             err(&hinge),
             format!("line {}: HINGE row: out of place", n + 1)
         );
+    }
+
+    /// A reference dump with `\n` line ends.
+    fn reference_text(case: &str) -> String {
+        let path = crate::outputs_dir().join(case).join("solver.txt");
+        std::fs::read_to_string(path).unwrap().replace("\r\n", "\n")
+    }
+
+    /// The text of `lines` with `\n` after each.
+    fn joined(lines: &[&str]) -> String {
+        lines.iter().map(|l| format!("{l}\n")).collect()
+    }
+
+    #[test]
+    fn second_state_rows() {
+        // plane (no body): S2STATE after the HINGEG rows, then every
+        // strip, the totals, six unit rows and the sampled DCP rows.
+        let plane = reference_text("plane");
+        let d = parse_solver(&plane).unwrap();
+        let s = d.second.as_ref().unwrap();
+        let dtr = std::f64::consts::PI / 180.0;
+        assert_eq!(s.state.alpha, -3.0 * dtr);
+        assert_eq!(s.state.beta, 4.0 * dtr);
+        assert_eq!(s.state.wrot, [-0.07, 0.09, 0.02]);
+        assert_eq!(s.strips.len(), d.strip_forces.len());
+        assert!(s.total.is_some());
+        assert_eq!(s.total_u.len(), 6);
+        assert_eq!(
+            s.dcp.iter().map(|r| r.0).collect::<Vec<_>>(),
+            d.dcp.iter().map(|r| r.0).collect::<Vec<_>>()
+        );
+        let lines: Vec<&str> = plane.lines().collect();
+        let n = lines.len();
+        let at = |key: &str| lines.iter().position(|l| l.starts_with(key)).unwrap();
+        let (state, tot) = (at("S2STATE "), at("S2TOT "));
+        assert!(lines[state..].iter().all(|l| l.starts_with("S2")));
+        let (rows, ns) = (d.dcp.len(), s.strips.len());
+        let mut cases: Vec<(String, String)> = vec![
+            (
+                joined(&lines[..n - 1]),
+                format!(
+                    "S2STRIP, S2TOT, S2TOTU, S2DCP rows: [{ns}, 1, 6, {}], expected [{ns}, 1, 6, {rows}]",
+                    rows - 1
+                ),
+            ),
+            (
+                plane.clone() + lines[n - 1] + "\n",
+                format!("line {}: S2DCP row: more than {rows} rows", n + 1),
+            ),
+            (
+                plane.clone() + lines[state] + "\n",
+                format!("line {}: S2STATE row: a second one", n + 1),
+            ),
+            (
+                plane.clone() + &format!("HINGE 1 {ONE} {ONE} {ONE} {ONE} {ONE} {ONE} {ONE}\n"),
+                format!("line {}: HINGE row: after the S2STATE row", n + 1),
+            ),
+            (
+                joined(&[&lines[..state], &lines[state + 1..]].concat()),
+                format!("line {}: S2STRIP row: before the S2STATE row", state + 1),
+            ),
+            (
+                joined(&[&lines[..tot - 1], &lines[tot..]].concat()),
+                format!("line {}: S2TOT row before every S2STRIP row", tot),
+            ),
+            (
+                joined(&[&lines[..tot], &lines[tot + 1..]].concat()),
+                format!("line {}: S2TOTU row before every S2TOT row", tot + 1),
+            ),
+            (
+                joined(&[&lines[..=tot], &[lines[tot - 1]], &lines[tot + 1..]].concat()),
+                format!("line {}: S2STRIP row: out of place", tot + 2),
+            ),
+        ];
+        // bd (a body): S2STATE needs every DCPN row first.
+        let bd = reference_text("bd");
+        let bl: Vec<&str> = bd.lines().collect();
+        let bs = bl.iter().position(|l| l.starts_with("S2STATE ")).unwrap();
+        assert!(bl[bs - 1].starts_with("DCPN "));
+        cases.push((
+            joined(&[&bl[..bs - 1], &bl[bs..]].concat()),
+            format!("line {}: S2STATE row before every DCPN row", bs),
+        ));
+        assert!(parse_solver(&bd).unwrap().second.is_some());
+        for (text, want) in cases {
+            assert_eq!(err(&text), want);
+        }
     }
 
     #[test]

@@ -128,6 +128,13 @@
 !          SFFORC again at the same state with the near-field option
 !          LNFLD_WV on (OPER's O menu, N), so the bound-leg forces use the
 !          total velocity WV, bodies included; sampled rows as for DCP)
+!   S2STATE <ALFA> <BETA> <VINF(1:3)> <WROT(1:3)>   (T353: GAMSUM,
+!          VELSUM and AERO again at GDCALC's second state, alpha -3 deg,
+!          beta 4 deg, WROT = (-0.07, 0.09, 0.02), same DELCON, DELDES)
+!   S2STRIP <j> ... as FSTRIP ...   (every strip)
+!   S2TOT ... as FTOT ...
+!   S2TOTU <n> ... as FTOTU ...   (n = 1..6)
+!   S2DCP <i> <DCP(i)> <DCP_U(i,1..6)>   (sampled rows as for DCP)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
       PROGRAM SOLVERDUMP
@@ -681,4 +688,36 @@ C---- above is the default's
        ENDDO
        LNFLD_WV = .FALSE.
       ENDIF
+C---- AERO at a second flight state (T353), last, so every row above is
+C---- the first state's. DELCON and DELDES stay as above.
+      ALFA = -3.0*DTR
+      BETA = 4.0*DTR
+      VINF(1) =  COS(ALFA)*COS(BETA)
+      VINF(2) =          -SIN(BETA)
+      VINF(3) =  SIN(ALFA)*COS(BETA)
+      WROT(1) = -0.07
+      WROT(2) = 0.09
+      WROT(3) = 0.02
+      CALL GAMSUM
+      CALL VELSUM
+      CALL AERO
+      WRITE(*,'(A,8ES25.16E3)') 'S2STATE', ALFA, BETA,
+     &  VINF(1), VINF(2), VINF(3), WROT(1), WROT(2), WROT(3)
+      DO J = 1, NSTRIP
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'S2STRIP', J,
+     &   (CFSTRP(K,J), K = 1, 3), (CMSTRP(K,J), K = 1, 3),
+     &   CLSTRP(J), CDSTRP(J), CYSTRP(J)
+      ENDDO
+      WRITE(*,'(A,10ES25.16E3)') 'S2TOT', (CFTOT(K), K = 1, 3),
+     &  (CMTOT(K), K = 1, 3), CLTOT, CDTOT, CYTOT, CDVTOT
+      DO N = 1, 6
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'S2TOTU', N,
+     &   (CFTOT_U(K,N), K = 1, 3), (CMTOT_U(K,N), K = 1, 3),
+     &   CLTOT_U(N), CDTOT_U(N), CYTOT_U(N)
+      ENDDO
+      DO I = 1, NVOR
+       ROW = NVOR.LE.100 .OR. MOD(I-1,K40).EQ.0 .OR. I.EQ.NVOR
+       IF(ROW) WRITE(*,'(A,1X,I0,7ES25.16E3)') 'S2DCP', I, DCP(I),
+     &   (DCP_U(I,N), N = 1, 6)
+      ENDDO
       END

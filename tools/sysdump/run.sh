@@ -21,9 +21,16 @@
 #   APPSTATE, APPREF, ..., APPFTOTD   (T339: the state rows again, as
 #                                      SC's own EXEC left them)
 #   AAPP <i> ..., BAPP <i> ..., RAPP <i> ...   (the same from APPMAT)
-# Values are AVL's own (without SYSSHO's sign changes), ES25.16E3.
+# Values are AVL's own (without SYSSHO's sign changes), ES25.16E3. A run
+# case SYSMAT refuses (no speed, mass or inertia) is listed in a comment
+# line, "# run case N skipped: AVL computed no system (<AVL's messages>)",
+# and has no rows; a sample whose every run case is refused gets no file.
 #
-# Usage: tools/sysdump/run.sh [--ver 3.52] <case>...   (default: plane b737 supra)
+# Usage: tools/sysdump/run.sh [--ver 3.52] <case>...
+#   (default: every sample with a .mass file but allegro: plane b737 supra
+#   bd bd2 bdc supergee supra0 suprad. allegro has no .run file, so its
+#   default run case has no speed: AVL's SYSMAT refuses it and SYSSHO then
+#   prints with an undefined NSYS, which crashes AVL or prints garbage.)
 # Needs gfortran, make and the X11 headers (tools/build_avl.sh installs
 # them). Exit code 1 if the build or a run fails.
 set -euo pipefail
@@ -36,7 +43,7 @@ while [ $# -gt 0 ]; do
         *) CASES+=("$1"); shift ;;
     esac
 done
-[ ${#CASES[@]} -gt 0 ] || CASES=(plane b737 supra)
+[ ${#CASES[@]} -gt 0 ] || CASES=(plane b737 supra bd bd2 bdc supergee supra0 suprad)
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SRC="$ROOT/reference/avl-$VER"
@@ -61,7 +68,11 @@ STATUS=0
 for CASE in "${CASES[@]}"; do
     RUN="$(mktemp -d)"
     cp -r "$SRC/runs/." "$RUN/"
-    NRUN=$(grep -c '^ Run case' "$RUN/$CASE.run")
+    # Without a .run file AVL starts with one default run case.
+    NRUN=1
+    if [ -f "$RUN/$CASE.run" ]; then
+        NRUN=$(grep -c '^ Run case' "$RUN/$CASE.run")
+    fi
     {
         printf 'mode\n'
         for I in $(seq 1 "$NRUN"); do
@@ -79,7 +90,22 @@ for CASE in "${CASES[@]}"; do
         {
             echo "# AVL $VER system matrices of $CASE (tools/sysdump/run.sh, T374): MODE, S and SC per run case"
             awk '
-                /^ SYSCASE/ { app = ($2 == "SC"); if (!app) print "SYS", $3, $4, $5; next }
+                # SYSMAT and APPMAT refuse a run case without speed, mass or
+                # inertia: AVL prints why, then "Eigenmodes not computed".
+                /^ \*\* Zero / { msg = msg "; " substr($0, 5) ; next }
+                /^ Eigenmodes not computed for run case/ { refused = 1; next }
+                /^ SYSCASE/ {
+                    app = ($2 == "SC")
+                    skip = refused
+                    if (refused && !app) {
+                        print "# run case " substr($0, 13, 4) + 0 " skipped: AVL computed no system (" substr(msg, 3) ")"
+                    }
+                    refused = 0
+                    msg = ""
+                    if (!app && !skip) print "SYS", $3, $4, $5
+                    next
+                }
+                skip { next }
                 /^ SYS(STATE|REF|DELCON|PARVAL|AMASS|AINER|FTOT|FTOTU|FTOTD)( |$)/ {
                     $1 = (app ? "APP" : "") substr($1, 4)
                     print
@@ -91,6 +117,13 @@ for CASE in "${CASES[@]}"; do
                     print
                 }' "$RUN/avl.log"
         } > "$OUT"
+        if ! grep -q '^SYS ' "$OUT"; then
+            echo "$CASE: no run case has a system, no sys.txt written:" >&2
+            grep '^# run case' "$OUT" >&2
+            rm -f "$OUT"
+            rm -rf "$RUN"
+            continue
+        fi
         echo "$CASE: $OUT ($NRUN run cases)"
     else
         echo "$CASE: sysdump failed (exit $RC, $N of $((2 * NRUN)) matrices)" >&2

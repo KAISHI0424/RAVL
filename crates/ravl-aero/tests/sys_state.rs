@@ -3,7 +3,7 @@
 //! RAVL's: solving at the printed state, with the session's body setup
 //! (MODE runs the cases 1, 2, ... in order), gives `VINF`, `CFTOT`,
 //! `CMTOT` and their `_U` and `_D` derivatives to 1e-12 of the run case's
-//! largest value, on all 7 run cases of plane, b737 and supra.
+//! largest value, on all 39 run cases of the 9 samples in `SYS_CASES`.
 
 mod common;
 
@@ -69,6 +69,6 @@ fn sysmat_totals_are_ravls_at_the_printed_state() {
             runs += 1;
         }
     }
-    assert_eq!(runs, 7);
-    eprintln!("{exact} of 7 run cases bit for bit");
+    assert_eq!(runs, 39);
+    eprintln!("{exact} of {runs} run cases bit for bit");
 }

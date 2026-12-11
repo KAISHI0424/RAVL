@@ -27,7 +27,20 @@ fn every_dump_loads_with_its_samples_sizes() {
         }
         sizes.push((case, d.len(), d[0].ncontrol));
     }
-    assert_eq!(sizes, [("plane", 1, 3), ("b737", 1, 5), ("supra", 5, 4)]);
+    assert_eq!(
+        sizes,
+        [
+            ("plane", 1, 3),
+            ("b737", 1, 5),
+            ("supra", 5, 4),
+            ("bd", 7, 2),
+            ("bd2", 7, 2),
+            ("bdc", 7, 2),
+            ("supergee", 1, 4),
+            ("supra0", 5, 4),
+            ("suprad", 5, 4)
+        ]
+    );
 }
 
 /// One value of plane's run case 1 as AVL printed it, to the last digit

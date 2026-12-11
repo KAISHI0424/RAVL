@@ -1,10 +1,11 @@
 //! T338: `sysmat` against AVL's own SYSMAT. `reference/outputs/<case>/sys.txt`
-//! (tools/sysdump, T374 and T839) holds, per run case of plane, b737 and
-//! supra, what SYSMAT read (PARVAL, UNITL, the references, AMASS, AINER,
-//! VINF, WROT, CFTOT, CMTOT and their derivatives, all at 17 digits) and
-//! the ASYS, BSYS and RSYS it built. Fed the same inputs, `sysmat` must
-//! give the same matrices: bit for bit with glibc's math library, else to
-//! 1e-12 of each matrix's largest entry. T339 does the same for APPMAT
+//! (tools/sysdump, T374, T839 and T841) holds, per run case of the 9
+//! samples with a mass file and a run file, what SYSMAT read (PARVAL,
+//! UNITL, the references, AMASS, AINER, VINF, WROT, CFTOT, CMTOT and
+//! their derivatives, all at 17 digits) and the ASYS, BSYS and RSYS it
+//! built. Fed the same inputs, `sysmat` must give the same matrices: bit
+//! for bit with glibc's math library, else to 1e-12 of each matrix's
+//! largest entry. T339 does the same for APPMAT
 //! (the `SC` command), fed the state its own EXEC left.
 
 use ravl_dyn::sysmat::{Missing, SysInputs, appmat, ip, sysmat};
@@ -65,7 +66,7 @@ fn sysmat_equals_avls_on_every_run_case() {
             runs += 1;
         }
     }
-    assert_eq!(runs, 7);
+    assert_eq!(runs, 39);
 }
 
 /// Without speed, mass or a principal inertia AVL builds nothing and
@@ -167,7 +168,7 @@ fn appmat_equals_avls_on_every_run_case() {
             runs += 1;
         }
     }
-    assert_eq!(runs, 7);
+    assert_eq!(runs, 39);
 }
 
 /// APPMAT decouples the motions: the longitudinal accelerations (u, w, q)

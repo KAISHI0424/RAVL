@@ -6,8 +6,11 @@
 
 use crate::{DataError, outputs_dir};
 
-/// The samples with a system-matrix dump.
-pub const SYS_CASES: [&str; 3] = ["plane", "b737", "supra"];
+/// The samples with a system-matrix dump: every sample with a `.mass` file
+/// but allegro (no `.run` file, so no speed; see `tools/sysdump/run.sh`).
+pub const SYS_CASES: [&str; 9] = [
+    "plane", "b737", "supra", "bd", "bd2", "bdc", "supergee", "supra0", "suprad",
+];
 
 /// A, B and R of one command: `a[i][j]` is `ASYS(i+1, j+1)`.
 #[derive(Debug, Clone, PartialEq, Default)]

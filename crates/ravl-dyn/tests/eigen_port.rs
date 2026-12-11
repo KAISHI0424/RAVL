@@ -63,6 +63,6 @@ fn eigenvalues_match_avls_eig_files() {
             }
         }
     }
-    // 8 + 8 + 5 x 8 eigenvalues of plane, b737 and supra.
-    assert_eq!(matched, 56);
+    // 312 eigenvalues of the 39 run cases of the 9 samples with eig.txt.
+    assert_eq!(matched, 312);
 }

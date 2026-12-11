@@ -33,6 +33,7 @@ fn supra_parmod_in_oper() {
             latin1: report.latin1,
             files: None,
             mass: Some(&mass),
+            options: None,
         };
         oper_session(&mut cx, lines.by_ref())
     };
@@ -80,6 +81,7 @@ fn mach_loop_and_input_end() {
         latin1: false,
         files: None,
         mass: None,
+        options: None,
     };
     // PARMOD refuses a Mach number of 2 given on its line forever.
     let (text, end) = oper_session(&mut cx, ["m", "mn 2"]);

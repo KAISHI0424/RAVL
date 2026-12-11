@@ -37,6 +37,7 @@ fn supra_trim_menus() {
             latin1: report.latin1,
             files: None,
             mass: Some(&mass),
+            options: None,
         };
         oper_session(&mut cx, lines.by_ref())
     };

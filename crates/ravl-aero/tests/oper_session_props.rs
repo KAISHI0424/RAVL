@@ -54,6 +54,7 @@ fn check(name: &str, commands: &[Vec<&str>]) -> Result<(), TestCaseError> {
             latin1: report.latin1,
             files: None,
             mass: None,
+            options: None,
         };
         oper_session(&mut cx, input.iter().copied())
     };
@@ -102,6 +103,7 @@ fn adding_stops_at_nrmax() {
             latin1: false,
             files: None,
             mass: None,
+            options: None,
         };
         oper_session(&mut cx, input)
     };

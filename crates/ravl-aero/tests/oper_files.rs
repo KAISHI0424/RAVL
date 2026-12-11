@@ -52,6 +52,7 @@ fn supra_save_and_fetch() {
             latin1: report.latin1,
             files: Some(&mut files),
             mass: None,
+            options: None,
         };
         oper_session(&mut cx, lines.by_ref())
     };
@@ -123,6 +124,7 @@ fn edges() {
         latin1: false,
         files: Some(&mut files),
         mass: None,
+        options: None,
     };
     for (input, want, shows) in [
         // The default is printed STRIPped; the input ends at each question.

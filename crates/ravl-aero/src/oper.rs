@@ -7,6 +7,7 @@ use ravl_io::avl::AvlFile;
 use ravl_io::fortran_fmt::fortran_g;
 use std::path::PathBuf;
 
+use crate::options::{OperOptions, options_menu};
 use crate::trimmenu::{TrimContext, TrimKind, trim_menu};
 use ravl_dyn::parmod::{ParmodState, ParmodStop, parmod};
 use ravl_io::run::flight::FlightReferences;
@@ -108,6 +109,8 @@ pub struct OperContext<'a> {
     /// The mass file's values `C1` and `C2` use (`None`: `MASINI`'s, as
     /// AVL without a mass file).
     pub mass: Option<&'a MassValues>,
+    /// The `O` menu's values; `None` leaves `O` unsupported.
+    pub options: Option<&'a mut OperOptions>,
 }
 
 /// Where OPER's `S` and `F` commands find run-case files.
@@ -127,8 +130,8 @@ pub enum OperStop {
     InputEnded,
     /// A command this replay does not handle (as `askc_split` gave it):
     /// everything but `?`, a run-case number, `+`, `-`, `N`, `L`, `M`,
-    /// `C1`, `C2`, the variable keys, and `S` and `F` when the context has
-    /// [`RunFiles`].
+    /// `C1`, `C2`, the variable keys, `S` and `F` when the context has
+    /// [`RunFiles`], and `O` when it has [`OperOptions`].
     Unsupported(String),
     /// A variable of the current case names no constraint.
     NoConstraint(NoConstraint),
@@ -154,7 +157,8 @@ const NRMAX: usize = ravl_io::run::lines::NRMAX as usize;
 /// the argument, or asks: a blank answer keeps the name), `L` (`RUNSAV`
 /// to the terminal), the variable commands (`CONSET`), `C1` and `C2`
 /// ([`crate::trimmenu::trim_menu`]), `M` (`PARMOD` on `IRUN`), `S` and
-/// `F` (with [`RunFiles`]) and the blank line that leaves. Returns the
+/// `F` (with [`RunFiles`]), `O` (with [`OperOptions`]:
+/// [`crate::options::options_menu`]) and the blank line that leaves. Returns the
 /// terminal text as AVL's bytes.
 ///
 /// # Errors
@@ -298,6 +302,13 @@ fn run<'i>(
                 };
                 let mut text = String::new();
                 let r = trim_menu(kind, &mut tx, lines, &mut text);
+                out.extend(text_bytes(&text, cx.latin1));
+                r.map_err(|_| OperStop::InputEnded)?;
+            }
+            "O   " if cx.options.is_some() => {
+                let o = cx.options.as_deref_mut().expect("checked");
+                let mut text = String::new();
+                let r = options_menu(o, lines, &mut text);
                 out.extend(text_bytes(&text, cx.latin1));
                 r.map_err(|_| OperStop::InputEnded)?;
             }

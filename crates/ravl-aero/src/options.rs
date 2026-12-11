@@ -1,0 +1,450 @@
+//! OPER's `O` command (`OPTGET`): the menu of print flags, force options,
+//! axis conventions, Z symmetry, the spanwise reference axis and the
+//! vortex core sizes, replayed without solving. The values live in
+//! [`OperOptions`], which a caller hands on to its solver setup
+//! ([`OperOptions::axis_options`], [`crate::exec::clamp_core`] values,
+//! `ravl_geom::normals::clamp_span_axis`).
+
+use crate::aic::image_planes;
+use crate::body_setup::source_core;
+use crate::exec::{AxisOptions, CoreItem, clamp_core};
+use ravl_geom::normals::clamp_span_axis;
+use ravl_io::avl::AvlFile;
+use ravl_io::fortran_fmt::{fortran_f, fortran_i};
+use ravl_io::userio::{Item, RecordsError, askc_split, getflt_fields, read_items_from_records};
+
+/// The values `OPTGET` shows and changes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OperOptions {
+    /// `LPTOT`, `LPSURF`, `LPSTRP`, `LPELE`: what `X` prints by default.
+    pub print: [bool; 4],
+    /// `LPHINGE`: hinge moments printed by default.
+    pub print_hinges: bool,
+    /// `LPDERIV`: derivatives printed by default.
+    pub print_derivatives: bool,
+    /// `LTRFORCE`: forces on the trailing legs.
+    pub trailing_leg_forces: bool,
+    /// `LVISC`: profile drag in the forces.
+    pub viscous: bool,
+    /// `LBFORCE`: body forces in the totals.
+    pub body_forces: bool,
+    /// `LNFLD_WV`: near-field forces with the bodies' induced velocity.
+    pub near_field_body_velocity: bool,
+    /// `LNASA_SA` and `LSA_RATES`.
+    pub axes: AxisOptions,
+    /// `IZSYM`: Z symmetry flag (-1 free surface, 0 none, 1 ground).
+    pub izsym: i32,
+    /// `ZSYM`: the symmetry plane's z.
+    pub zsym: f64,
+    /// `SAXFR`: chordwise fraction of the spanwise reference axis.
+    pub span_axis: f64,
+    /// `VRCOREC`, `VRCOREW`, `SRCORE`.
+    pub cores: [f64; 3],
+}
+
+impl OperOptions {
+    /// AVL's values after loading `file` (`DEFINI`, then `INPUT`): the
+    /// print flags off but the totals, body forces on, trailing-leg and
+    /// near-field options off, both axis flags on, the file's Z symmetry,
+    /// the axis at 0.25 and cores 0, 2, 1 (or the file's `CORE` line).
+    /// Profile drag is on when a surface or section has a `CDCL` polar
+    /// (`INPUT` sets `LVISC` then).
+    #[must_use]
+    pub fn new(file: &AvlFile) -> Self {
+        let h = &file.header;
+        let planes = image_planes(h);
+        let core = h.core_used();
+        let viscous = file
+            .surfaces
+            .iter()
+            .any(|s| s.cdcl.is_some() || s.sections.iter().any(|c| c.cdcl.is_some()));
+        Self {
+            print: [true, false, false, false],
+            print_hinges: false,
+            print_derivatives: false,
+            trailing_leg_forces: false,
+            viscous,
+            body_forces: true,
+            near_field_body_velocity: false,
+            axes: AxisOptions::default(),
+            izsym: planes.izsym,
+            zsym: planes.zsym,
+            span_axis: 0.25,
+            cores: [core.chord_factor, core.width_factor, source_core(h)],
+        }
+    }
+
+    /// `LNASA_SA` and `LSA_RATES` for a solver session.
+    #[must_use]
+    pub fn axis_options(&self) -> AxisOptions {
+        self.axes
+    }
+}
+
+/// `L2`.
+fn l2(b: bool) -> &'static str {
+    if b { " T" } else { " F" }
+}
+
+/// `OPTGET`'s listing (format 1110), from the blank line of its `/`.
+// Ported from AVL 3.52 aoper.f: OPTGET (format 1110; GETSA)
+#[must_use]
+pub fn options_listing(o: &OperOptions) -> String {
+    // GETSA's SATYPE and the rate-axis text, both CHARACTER*50.
+    let sa = if o.axes.standard_axes {
+        "Standard axis orientation,  X fwd, Z down"
+    } else {
+        "Geometric axis orientation,  X aft, Z up  "
+    };
+    let rot = if o.axes.stability_axis_rates {
+        "Rates,moments about Stability Axes, X along Vinf"
+    } else {
+        "Rates,moments about Body Axes, X along geometric X axis"
+    };
+    let c50 = |s: &str| format!("{:<50}", s.chars().take(50).collect::<String>());
+    let p = &o.print;
+    format!(
+        "\n   ======================================\n    P rint default output for...\n        total     :  {}\n        surfaces  :  {}\n        strips    :  {}\n        elements  :  {}\n\n    H inge mom. output:  {}\n    D erivative output:  {}\n\n    T rail.leg forces :  {}\n    V iscous forces   :  {}\n    B ody forces      :  {}\n    N ear-field forces:  {}\n\n    A xis orient. :  {}\n    R ate,mom axes:  {}\n    Z  symmetry   :  {} @ Z ={}\n    S pan axis x/c:  {}\n    CC core vortex radius/chord ratio:  {}\n    CW core radius/stripwidth ratio:  {}\n    CS source-doublet core/radius ratio:  {}\n",
+        l2(p[0]),
+        l2(p[1]),
+        l2(p[2]),
+        l2(p[3]),
+        l2(o.print_hinges),
+        l2(o.print_derivatives),
+        l2(o.trailing_leg_forces),
+        l2(o.viscous),
+        l2(o.body_forces),
+        l2(o.near_field_body_velocity),
+        c50(sa),
+        c50(rot),
+        fortran_i(i64::from(o.izsym), 2),
+        fortran_f(o.zsym, 10, 4),
+        fortran_f(o.span_axis, 10, 4),
+        fortran_f(o.cores[0], 10, 5),
+        fortran_f(o.cores[1], 10, 5),
+        fortran_f(o.cores[2], 10, 5),
+    )
+}
+
+/// The input ended while `OPTGET` waited for a line (AVL stops with a
+/// Fortran end-of-file error there).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InputEnded;
+
+/// `GETLGV` of up to `n` logical values (`T`/`F`, with or without a
+/// leading `.`, any letters after; `r*` repeats): `Err` when an item is
+/// not a logical. A null item is `None`.
+// Ported from AVL 3.52 userio.f: GETLGV
+fn getlgv(input: &str, n: usize) -> Result<Vec<Option<bool>>, ()> {
+    let text: String = input.chars().take(128).collect();
+    let text = text.split('!').next().unwrap_or("");
+    // GETLGV's count: blanks skipped, each comma one item, each other
+    // token one item.
+    let b: Vec<char> = text.chars().collect();
+    let mut count = 0;
+    let mut k = 0;
+    while k < b.len() {
+        match b[k] {
+            ' ' => k += 1,
+            ',' => {
+                count += 1;
+                k += 1;
+            }
+            _ => {
+                count += 1;
+                while k < b.len() && b[k] != ' ' && b[k] != ',' {
+                    k += 1;
+                }
+                k += 1;
+            }
+        }
+    }
+    let n = count.min(n);
+    // The list-directed READ of n logicals.
+    let mut out = Vec::new();
+    let mut i = 0;
+    let mut after_value = false;
+    while out.len() < n {
+        while i < b.len() && b[i] == ' ' {
+            i += 1;
+        }
+        if i >= b.len() {
+            // An internal record that ends early: gfortran's end-of-file
+            // error, which GETLGV's ERR= branch does not catch; RAVL
+            // refuses the line.
+            return Err(());
+        }
+        match b[i] {
+            ',' => {
+                if after_value {
+                    after_value = false;
+                } else {
+                    out.push(None);
+                }
+                i += 1;
+            }
+            '/' => break,
+            _ => {
+                let start = i;
+                while i < b.len() && !matches!(b[i], ' ' | ',' | '/') {
+                    i += 1;
+                }
+                let token: String = b[start..i].iter().collect();
+                let (repeat, value) = match token.split_once('*') {
+                    Some((r, v)) if !r.is_empty() && r.chars().all(|c| c.is_ascii_digit()) => {
+                        (r.parse::<usize>().map_err(|_| ())?, v.to_string())
+                    }
+                    _ => (1, token),
+                };
+                let v = if value.is_empty() {
+                    None
+                } else {
+                    let v = value.strip_prefix('.').unwrap_or(&value);
+                    match v.chars().next().map(|c| c.to_ascii_uppercase()) {
+                        Some('T') => Some(true),
+                        Some('F') => Some(false),
+                        _ => return Err(()),
+                    }
+                };
+                for _ in 0..repeat {
+                    if out.len() < n {
+                        out.push(v);
+                    }
+                }
+                after_value = true;
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// A list-directed `READ(*,*)` of one item over as many lines as it
+/// needs: `Ok(None)` for a null value, `Err(Some(()))` for the `ERR=`
+/// branch, `Err(None)` when the input ends.
+fn read_one<'i>(
+    item: Item,
+    input: &mut impl Iterator<Item = &'i str>,
+) -> Result<Option<f64>, Option<()>> {
+    let mut records: Vec<&str> = Vec::new();
+    loop {
+        records.push(input.next().ok_or(None)?);
+        match read_items_from_records(&records, &[item]) {
+            Ok((f, _)) => return Ok(f[0].value),
+            Err(RecordsError::End) => {}
+            Err(_) => return Err(Some(())),
+        }
+    }
+}
+
+/// OPER's `O` menu, replayed line by line from its listing to the blank
+/// line that leaves it; the terminal text is appended to `out`. As AVL:
+/// `A`, `R`, `H`, `D` toggle silently, `V`, `B`, `N`, `T` toggle and say
+/// so; `P` sets the four print flags from its line or asks ("Enter print
+/// flags T/F ..."; a blank answer keeps them, a line that is not logical
+/// asks again); `Z` shows the symmetry and reads the flag and, for a
+/// nonzero flag, the plane's z with list-directed reads (blank lines are
+/// skipped; a bad value goes back to the menu unchanged); `S`, `CC`, `CW`,
+/// `CS` take the value from the line or ask with the current one (a blank
+/// answer keeps it, a bad line goes back to the menu) and store it
+/// clamped as AVL does; anything else is "Item not recognized".
+///
+/// Where AVL's result is undefined RAVL picks: a null logical or `Z` flag
+/// keeps the current value (AVL reads a stale local), a null argument of
+/// `S`, `CC`, `CW`, `CS` asks, and a `P` line with fewer logicals than its
+/// own count (after a `/`... ) is refused and asked again.
+///
+/// # Errors
+/// [`InputEnded`] when the input ends while AVL waits for a line.
+// Ported from AVL 3.52 aoper.f: OPTGET
+pub fn options_menu<'i>(
+    o: &mut OperOptions,
+    input: &mut impl Iterator<Item = &'i str>,
+    out: &mut String,
+) -> Result<(), InputEnded> {
+    let line = |input: &mut dyn Iterator<Item = &'i str>| input.next().ok_or(InputEnded);
+    let say = |out: &mut String, s: &str| {
+        out.push(' ');
+        out.push_str(s);
+        out.push('\n');
+    };
+    loop {
+        out.push_str(&options_listing(o));
+        out.push_str("\n ..Select item to change   c>  ");
+        let (com, arg) = askc_split(line(input)?);
+        let toggle = |b: &mut bool| *b = !*b;
+        match com.as_str() {
+            "    " => return Ok(()),
+            "A   " => toggle(&mut o.axes.standard_axes),
+            "R   " => toggle(&mut o.axes.stability_axis_rates),
+            "H   " => toggle(&mut o.print_hinges),
+            "D   " => toggle(&mut o.print_derivatives),
+            "V   " => {
+                toggle(&mut o.viscous);
+                say(
+                    out,
+                    if o.viscous {
+                        "Forces will include profile drag"
+                    } else {
+                        "Forces will not include profile drag"
+                    },
+                );
+            }
+            "B   " => {
+                toggle(&mut o.body_forces);
+                say(
+                    out,
+                    if o.body_forces {
+                        "Forces will include body forces"
+                    } else {
+                        "Forces will not include body forces"
+                    },
+                );
+            }
+            "N   " => {
+                toggle(&mut o.near_field_body_velocity);
+                say(
+                    out,
+                    if o.near_field_body_velocity {
+                        "Near-field forces will include body ind. vel."
+                    } else {
+                        "Near-field forces only use h.v. ind. vel."
+                    },
+                );
+            }
+            "T   " => {
+                toggle(&mut o.trailing_leg_forces);
+                say(
+                    out,
+                    if o.trailing_leg_forces {
+                        "Forces on trailing legs will be included"
+                    } else {
+                        "Forces on trailing legs will not be included"
+                    },
+                );
+            }
+            "P   " => {
+                let mut text = arg;
+                loop {
+                    if !text.starts_with(' ')
+                        && !text.is_empty()
+                        && let Ok(v) = getlgv(&text, 4)
+                    {
+                        for (k, f) in v.iter().enumerate() {
+                            if let Some(f) = f {
+                                o.print[k] = *f;
+                            }
+                        }
+                        break;
+                    }
+                    out.push_str(" Enter print flags T/F (total,surf,strip,elem): ");
+                    // COMARG is CHARACTER*80.
+                    let l: String = line(input)?.chars().take(80).collect();
+                    if l.trim_matches(' ').is_empty() {
+                        break;
+                    }
+                    text = l;
+                }
+            }
+            "Z   " => {
+                out.push_str("  \n Currently:\n");
+                match o.izsym {
+                    0 => out.push_str(" Z Symmetry: No symmetry assumed\n"),
+                    i if i > 0 => out.push_str(&format!(
+                        " Z Symmetry: Ground plane at Zsym ={}\n",
+                        fortran_f(o.zsym, 10, 4)
+                    )),
+                    _ => out.push_str(&format!(
+                        " Z Symmetry: Free surface at Zsym ={}\n",
+                        fortran_f(o.zsym, 10, 4)
+                    )),
+                }
+                out.push_str(" Enter symmetry flag: -1 Free surface\n                       0 no Z symmetry\n                       1 Ground plane\n");
+                let flag = match read_one(Item::Integer, input) {
+                    Ok(v) => v.map_or(o.izsym, |v| {
+                        #[allow(clippy::cast_possible_truncation)]
+                        let i = v as i32;
+                        i
+                    }),
+                    Err(None) => return Err(InputEnded),
+                    Err(Some(())) => continue,
+                };
+                let mut z = 0.0;
+                if flag != 0 {
+                    out.push_str(" Enter Z for symmetry plane: ");
+                    z = match read_one(Item::Real, input) {
+                        Ok(v) => v.unwrap_or(0.0),
+                        Err(None) => return Err(InputEnded),
+                        Err(Some(())) => continue,
+                    };
+                }
+                o.izsym = flag;
+                o.zsym = z;
+            }
+            "S   " | "CC  " | "CW  " | "CS  " => {
+                let (current, prompt, d) = match com.as_str() {
+                    "S   " => (o.span_axis, " Enter x/c location of spanwise ref. axis:", 4),
+                    "CC  " => (o.cores[0], " Enter core vortex radius/strip chord:", 5),
+                    "CW  " => (o.cores[1], " Enter core vortex radius/strip width:", 5),
+                    _ => (o.cores[2], " Enter core source radius/strip width:", 5),
+                };
+                let given = getflt_fields(&arg, 1)
+                    .ok()
+                    .and_then(|f| f.first().and_then(|x| x.value));
+                let value = match given {
+                    Some(v) => v,
+                    None => {
+                        out.push_str(&format!("\n{prompt}{}\n", fortran_f(current, 10, d)));
+                        // READR: 80 characters, GETFLT of up to 40 values.
+                        let l: String = line(input)?.chars().take(80).collect();
+                        match getflt_fields(&l, 40) {
+                            Ok(f) => f.first().and_then(|x| x.value).unwrap_or(current),
+                            Err(_) => continue,
+                        }
+                    }
+                };
+                match com.as_str() {
+                    "S   " => o.span_axis = clamp_span_axis(value),
+                    "CC  " => o.cores[0] = clamp_core(CoreItem::Chord, value),
+                    "CW  " => o.cores[1] = clamp_core(CoreItem::Width, value),
+                    _ => o.cores[2] = clamp_core(CoreItem::Source, value),
+                }
+            }
+            _ => say(out, "Item not recognized"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn getlgv_reads_like_avl() {
+        let t = Some(true);
+        let f = Some(false);
+        assert_eq!(getlgv("f,,t", 4), Ok(vec![f, None, t]));
+        assert_eq!(getlgv(".true. f", 4), Ok(vec![t, f]));
+        // GETLGV counts two items, so the repeat fills both.
+        assert_eq!(getlgv("2*t f", 4), Ok(vec![t, t]));
+        assert_eq!(getlgv("Tx fALSE", 4), Ok(vec![t, f]));
+        assert_eq!(getlgv("t t t t t", 4), Ok(vec![t, t, t, t]));
+        assert_eq!(getlgv("t / f", 4), Ok(vec![t]));
+        assert_eq!(getlgv("t ! f", 4), Ok(vec![t]));
+        assert_eq!(getlgv("", 4), Ok(vec![]));
+        assert_eq!(getlgv("x", 4), Err(()));
+        assert_eq!(getlgv("t 1", 4), Err(()));
+    }
+
+    #[test]
+    fn read_one_skips_blank_lines_and_stops_at_errors() {
+        let mut it = ["", "  ", "3 x"].into_iter();
+        assert_eq!(read_one(Item::Integer, &mut it), Ok(Some(3.0)));
+        assert_eq!(it.next(), None);
+        let mut it = ["1.5"].into_iter();
+        assert_eq!(read_one(Item::Integer, &mut it), Err(Some(())));
+        let mut it = ["", ""].into_iter();
+        assert_eq!(read_one(Item::Real, &mut it), Err(None));
+        let mut it = [","].into_iter();
+        assert_eq!(read_one(Item::Real, &mut it), Ok(None));
+    }
+}

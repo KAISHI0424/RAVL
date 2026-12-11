@@ -11,7 +11,7 @@ pub use eigen::{
     Complex, ETOL, EigData, EigFileError, EigenError, Eigenvalue, Mode, eig_file, eigenmodes,
     eigenvalues, read_eig_file,
 };
-pub use listing::run_list;
+pub use listing::{run_list, sys_text};
 pub use runchk::{ill_posed_message, run_check};
 pub use sysmat::{Missing, NSYS, StateSpace, SysInputs, appmat, sysmat};
 

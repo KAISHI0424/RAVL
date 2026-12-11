@@ -123,3 +123,46 @@ fn b737_run_case_density_sets_the_viscosity() {
         pv[ip::RHO]
     );
 }
+
+/// T1074: a run case's strip conditions: Reynolds numbers as
+/// `strip_reynolds_for_case`, every strip at the run case's Mach number
+/// bit for bit; the struct round trips through JSON exactly.
+#[test]
+fn b737_strip_conditions() {
+    use ravl_aero::polar::{StripConditions, strip_conditions_for_case, strip_reynolds_for_case};
+    let (case, mesh) = load_case("b737");
+    let RunFile::Read { tables, .. } = &case.run else {
+        panic!("b737 has a .run file");
+    };
+    let unitl = read_mass_file(&runs_dir().join("b737.mass"))
+        .unwrap()
+        .length_unit
+        .value;
+    let mut checked = 0;
+    for (ir, &run_pv) in tables.parval.iter().enumerate() {
+        let mut pv = run_pv;
+        pv[ravl_io::run::tables::Parameter::Mach as usize] = 0.1 * ir as f64 + 0.05;
+        let Ok(re) = strip_reynolds_for_case(&mesh, &pv, unitl) else {
+            // A run case without an ISA density refuses both ways.
+            assert!(strip_conditions_for_case(&mesh, &pv, unitl).is_err());
+            continue;
+        };
+        checked += 1;
+        let c = strip_conditions_for_case(&mesh, &pv, unitl).unwrap();
+        assert_eq!(c.reynolds, re);
+        assert_eq!(c.mach.len(), mesh.strips.len());
+        assert!(c.mach.iter().all(|&m| m == 0.1 * ir as f64 + 0.05));
+        let json = serde_json::to_string(&c).unwrap();
+        let back: StripConditions = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, c);
+    }
+    assert!(checked >= 1, "{checked} run cases with an ISA density");
+    let mut bad = tables.parval[0];
+    bad[ip::RHO] = 3.0;
+    assert_eq!(
+        strip_conditions_for_case(&mesh, &bad, unitl)
+            .unwrap_err()
+            .to_string(),
+        "density 3 kg/m^3 is outside the ISA's 0.08803 to 1.47808 (20 km to -2 km)"
+    );
+}

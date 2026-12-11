@@ -1344,6 +1344,8 @@ dependencies = [
  "ravl-io",
  "ravl-testdata",
  "rayon",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

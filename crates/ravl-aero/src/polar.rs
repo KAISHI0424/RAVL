@@ -1252,3 +1252,32 @@ pub fn read_polar_table_csv(
     }
     Ok(rows.into_iter().zip(counts).collect())
 }
+
+/// Each strip's flow conditions for the polar lookup (RAVL's own,
+/// improvement plan P4): its Reynolds number and its Mach number, in the
+/// mesh's strip order.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct StripConditions {
+    /// Each strip's Reynolds number.
+    pub reynolds: Vec<f64>,
+    /// Each strip's Mach number.
+    pub mach: Vec<f64>,
+}
+
+/// [`StripConditions`] of a run case: the Reynolds numbers of
+/// [`strip_reynolds_for_case`] and, for every strip, the run case's Mach
+/// number (the free-stream Mach, as AVL's `CDCL` use leaves it: no sweep
+/// correction).
+///
+/// # Errors
+/// [`DensityOutsideIsa`] when the run case's density is not an ISA one.
+pub fn strip_conditions_for_case(
+    mesh: &ravl_geom::mesh::Mesh,
+    parval: &[f64; ravl_dyn::sysmat::ip::TOT],
+    unitl: f64,
+) -> Result<StripConditions, DensityOutsideIsa> {
+    let reynolds = strip_reynolds_for_case(mesh, parval, unitl)?;
+    let mach = vec![parval[ravl_io::run::tables::Parameter::Mach as usize]; reynolds.len()];
+    Ok(StripConditions { reynolds, mach })
+}

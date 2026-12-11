@@ -87,7 +87,10 @@ could not be read) and `CasePolarsError`, which names the side file.
   `Atmosphere::kinematic_viscosity` gives `nu`). For a run case,
   `strip_reynolds_for_case` takes the run case's velocity and finds the
   ISA altitude of its density (`isa_altitude`); a density outside -2 to
-  20 km gives `DensityOutsideIsa`.
+  20 km gives `DensityOutsideIsa`. `strip_conditions_for_case` gives
+  both inputs of the lookup per strip as `StripConditions` (Reynolds and
+  Mach numbers; every strip at the run case's Mach for now), which
+  serializes with the default `serde` feature.
 
 ## Solving and trimming with polars
 

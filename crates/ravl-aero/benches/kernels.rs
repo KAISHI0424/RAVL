@@ -12,6 +12,12 @@
 //! eigenvalues, eigenvectors) from the state AVL's MODE trimmed it to
 //! (`sys.txt`); its fixture check asserts the chain costs under 1 % of the
 //! parallel solve chain above, which a trim runs at least once.
+//!
+//! T837: `vortex_forces_b737` times `Prepared::vortex_forces` (each
+//! vortex's force, for the element loads) next to `Prepared::solve` and a
+//! fresh chain (`solve`) at one state of b737; its fixture check asserts
+//! the prepared forces equal a fresh setup's bit for bit and cost less
+//! than the fresh chain.
 
 use std::hint::black_box;
 
@@ -432,6 +438,63 @@ fn bench_modes(c: &mut Criterion) {
     group.finish();
 }
 
+/// One state of b737 for `Prepared` and the fresh chain.
+fn b737_point(file: &ravl_io::avl::AvlFile, mesh: &Mesh) -> ravl_aero::OperatingPoint {
+    let deg = std::f64::consts::PI / 180.0;
+    let h = &file.header;
+    ravl_aero::OperatingPoint {
+        alpha: 5.0 * deg,
+        beta: -2.0 * deg,
+        wrot: Vec3::new(0.12, -0.05, 0.03),
+        delcon: (1..=mesh.n_controls)
+            .map(|n| 0.5 * n as f64 - 1.0)
+            .collect(),
+        mach: h.mach,
+        xyz_ref: h.xyz_ref,
+        cdref: h.cdp_used(),
+    }
+}
+
+fn bench_vortex_forces(c: &mut Criterion) {
+    let dir = runs_dir();
+    let bytes = std::fs::read(dir.join("b737.avl")).unwrap();
+    let latin1 = ravl_io::text::decode(&bytes).latin1;
+    let file = load_avl_bytes(&bytes, &dir).unwrap();
+    let mesh = Mesh::from_avl(&file, &dir, latin1).unwrap();
+    let point = b737_point(&file, &mesh);
+    let deldes = vec![0.0; mesh.n_designs];
+    let h = &file.header;
+    let new = || ravl_aero::Prepared::new(&file, &mesh, h.mach, h.xyz_ref, h.xyz_ref).unwrap();
+    let prep = new();
+    // Fixture check: one force per vortex, equal to a fresh setup's bit
+    // for bit, not trivial; and cheaper than a fresh chain.
+    let forces = prep.vortex_forces(&mesh, &point, &deldes).unwrap();
+    assert_eq!(forces.len(), mesh.vortices.len());
+    let fresh = new().vortex_forces(&mesh, &point, &deldes).unwrap();
+    assert_eq!(format!("{forces:?}"), format!("{fresh:?}"));
+    assert!(forces.iter().any(|f| f.force.z.abs() > 1e-6));
+    let t = std::time::Instant::now();
+    black_box(ravl_aero::solve(&file, &mesh, &point, &deldes).unwrap());
+    let chain = t.elapsed();
+    let t = std::time::Instant::now();
+    black_box(prep.vortex_forces(&mesh, &point, &deldes).unwrap());
+    let own = t.elapsed();
+    assert!(own < chain, "vortex_forces {own:?}, fresh chain {chain:?}");
+
+    let mut group = c.benchmark_group("vortex_forces_b737");
+    group.sample_size(10);
+    group.bench_function("prepared/vortex_forces", |bch| {
+        bch.iter(|| prep.vortex_forces(&mesh, black_box(&point), &deldes))
+    });
+    group.bench_function("prepared/solve", |bch| {
+        bch.iter(|| prep.solve(&file, &mesh, black_box(&point), &deldes))
+    });
+    group.bench_function("fresh/solve", |bch| {
+        bch.iter(|| ravl_aero::solve(&file, &mesh, black_box(&point), &deldes))
+    });
+    group.finish();
+}
+
 criterion_group!(
     kernels,
     bench_point_kernels,
@@ -439,6 +502,7 @@ criterion_group!(
     bench_vsrd,
     bench_lu,
     bench_solve_chain,
-    bench_modes
+    bench_modes,
+    bench_vortex_forces
 );
 criterion_main!(kernels);

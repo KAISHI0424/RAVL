@@ -127,4 +127,4 @@ Usage: `ravl solve [OPTIONS] <FILE>`
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
-| `--case` | `<N>` | `1` | The run case to run, from 1 (without a .run file, AVL's one default case) |
+| `--case` | `<N\|all>` | `1` | The run case to run, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those that need trim |

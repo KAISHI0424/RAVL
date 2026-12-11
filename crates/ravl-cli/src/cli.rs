@@ -171,10 +171,30 @@ pub enum Command {
         /// The .avl file
         file: PathBuf,
         /// The run case to run, from 1 (without a .run file, AVL's one
-        /// default case)
-        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
-        case: usize,
+        /// default case), or all: every run case in order, skipping (and
+        /// naming) those that need trim
+        #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
+        case: CaseArg,
     },
+}
+
+/// `ravl solve --case` (tasks T350, T704).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaseArg {
+    /// One run case, from 1.
+    One(usize),
+    /// Every run case, in order.
+    All,
+}
+
+/// `all`, or a whole number from 1 up, for `ravl solve --case`.
+fn case_arg(s: &str) -> Result<CaseArg, String> {
+    if s == "all" {
+        return Ok(CaseArg::All);
+    }
+    at_least::<1>(s)
+        .map(CaseArg::One)
+        .map_err(|_| "must be a whole number from 1 up, or all".into())
 }
 
 /// `ravl stl --format` (task T669).
@@ -331,7 +351,21 @@ mod tests {
         assert!(matches!(cli.command, Command::DiffMrf { tol, .. } if tol == 1e-6));
         let cli = Cli::try_parse_from(["ravl", "solve", "a.avl"]).unwrap();
         assert_eq!(cli.command.pending_task(), None);
-        assert!(matches!(cli.command, Command::Solve { case: 1, .. }));
+        assert!(matches!(
+            cli.command,
+            Command::Solve {
+                case: CaseArg::One(1),
+                ..
+            }
+        ));
+        let cli = Cli::try_parse_from(["ravl", "solve", "a.avl", "--case", "all"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Solve {
+                case: CaseArg::All,
+                ..
+            }
+        ));
         let cli = Cli::try_parse_from(["ravl", "fmt", "a.avl", "--check"]).unwrap();
         assert_eq!(cli.command.pending_task(), None);
         let cli = Cli::try_parse_from(["ravl", "stl", "a.avl", "-o", "a.stl"]).unwrap();

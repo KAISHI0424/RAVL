@@ -425,6 +425,26 @@ pub enum Command {
         /// each mode's name (a RAVL addition)
         #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig"])]
         animate: Option<PathBuf>,
+        /// With --animate: the time between two frames, seconds (the MODE
+        /// menu's T value DTMOVIE)
+        #[arg(
+            long,
+            value_name = "SECONDS",
+            default_value_t = 0.05,
+            requires = "animate",
+            allow_negative_numbers = true
+        )]
+        dt_frame: f64,
+        /// With --animate: the length of the animation, seconds (the MODE
+        /// menu's T value TMOVIE)
+        #[arg(
+            long,
+            value_name = "SECONDS",
+            default_value_t = 10.0,
+            requires = "animate",
+            allow_negative_numbers = true
+        )]
+        movie_time: f64,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]

@@ -342,11 +342,29 @@ fn run_title(run: &RunFile, k: usize) -> String {
 /// `ravl_dyn::animation::frames_csv` into `DIR/NAME_mode<k>.csv` (k from
 /// 1, in the eigenmodes' order), `DIR` made if missing; stdout lists each
 /// file and its mode's name (`mode_infos`).
-pub fn animate(path: &Path, case: CaseArg, dir: &Path, quiet: bool) -> ExitCode {
+///
+/// `times` (task T943) are the movie's frame step and length, the MODE
+/// menu's `T` values `DTMOVIE` and `TMOVIE`; settings that give no frames
+/// are refused before any work with `FrameError`'s text.
+pub fn animate(
+    path: &Path,
+    case: CaseArg,
+    dir: &Path,
+    quiet: bool,
+    (dt_frame, movie_time): (f64, f64),
+) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("ravl modes: {msg}");
         ExitCode::FAILURE
     };
+    let mut session = ravl_dyn::modemenu::ModeSession::default();
+    session.time.settings.dt_frame = dt_frame;
+    session.time.settings.movie_time = movie_time;
+    if let Err(e) = ravl_dyn::modetime::movie_frames(&session.time.settings) {
+        return fail(format!(
+            "--dt-frame {dt_frame}, --movie-time {movie_time}: {e}"
+        ));
+    }
     let loaded = match load(path, quiet, "modes") {
         Ok(l) => l,
         Err(code) => return code,
@@ -373,7 +391,7 @@ pub fn animate(path: &Path, case: CaseArg, dir: &Path, quiet: bool) -> ExitCode 
         &loaded.run,
         k - 1,
         loaded.unitl,
-        &ravl_dyn::modemenu::ModeSession::default(),
+        &session,
     ) {
         Ok(a) => a,
         Err(e) => {

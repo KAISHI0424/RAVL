@@ -297,8 +297,10 @@ fn run(cli: Cli) -> ExitCode {
             quiet,
             table,
             animate,
+            dt_frame,
+            movie_time,
         } => match animate {
-            Some(dir) => modes::animate(&file, case, &dir, quiet),
+            Some(dir) => modes::animate(&file, case, &dir, quiet, (dt_frame, movie_time)),
             None => modes::run(&file, case, json, eig.as_deref(), quiet, table),
         },
         Command::Trim {

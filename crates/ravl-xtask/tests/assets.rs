@@ -143,6 +143,8 @@ fn the_command_line_is_the_programs() {
                     "eig".into(),
                     "table".into(),
                     "animate".into(),
+                    "dt-frame".into(),
+                    "movie-time".into(),
                     "quiet".into()
                 ]
             ),

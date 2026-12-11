@@ -103,7 +103,10 @@ pub use unit::{
     UNITS, UnitSolutions, all_unit_solutions, control_unit_rhs, control_unit_solutions,
     design_unit_rhs, design_unit_solutions, unit_rhs, unit_solutions,
 };
-pub use velsum::{PointVelocities, Velocities, VelocityMatrices, velocity_matrices, velsum};
+pub use velsum::{
+    PointVelocities, UnitVelocities, Velocities, VelocityMatrices, unit_velocities,
+    velocity_matrices, velsum,
+};
 pub use vortex::vorvelc;
 
 /// Name of this crate, used to check that the workspace builds.

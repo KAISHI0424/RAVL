@@ -673,7 +673,7 @@ From the improvement plan Kaishi approved on 2026-12-10 (https://claude.ai/artif
 
 | ID | Tag | Size | Task | Deps | Check | Status |
 |---|---|---|---|---|---|---|
-| T787 | [auto] | S | Factor the influence matrix once and share the LU among unit, control and design solutions (plan B1) | T082 | Bit-identical results on every sample; b737 setup benchmark drops by at least one LU time; AVL-compatible results unchanged bit for bit | todo |
+| T787 | [auto] | S | Factor the influence matrix once and share the LU among unit, control and design solutions (plan B1) | T082 | Bit-identical results on every sample; b737 setup benchmark drops by at least one LU time; AVL-compatible results unchanged bit for bit | done 2026-12-11 (task/T787-factor-once): b737 setup's unit solutions 410-450 ms -> 230 ms (one LU is 90 ms; the separate functions factored three times) |
 | T788 | [auto] | S | Unit velocities: per unit flow and per control, the velocity at control points and bound midpoints, summed once per geometry (plan B2a) | T787 | Equal to VELSUM's per-unit sums to 1e-13 relative on every sample; AVL-compatible results unchanged bit for bit | todo |
 | T789 | [auto] | S | Fast VELSUM: per-state velocities as an O(N) combination of T788 (plan B2b) | T788 | Matches exact VELSUM to 1e-12 relative on every reference state; proptest on random states; b737 per-state time under 1 ms; AVL-compatible results unchanged bit for bit | todo |
 | T790 | [auto] | S | Prepared model: everything per geometry and Mach (mesh, factor, unit solutions and velocities), reusing T785's mesh fingerprint (plan B3a) | T789, T785 | Same forces as solve to 1e-12 on every untrimmed reference case; AVL-compatible results unchanged bit for bit | todo |

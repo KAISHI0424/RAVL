@@ -32,7 +32,7 @@ use crate::sfforc::{
 };
 use crate::totals::{Totals, aero_totals, surface_viscous_drag};
 use crate::tpforc::{FarField, far_field, strip_circulations, trace_velocities, trefftz_trace};
-use crate::unit::{control_unit_solutions, design_unit_solutions, unit_solutions};
+use crate::unit::all_unit_solutions;
 use crate::velsum::{velocity_matrices, velsum};
 
 /// The two axis options of AVL's OPER menu that change what a run case's
@@ -1509,9 +1509,8 @@ impl Prepared {
         let body_v = (!mesh.bodies.is_empty())
             .then(|| body_velocities(mesh, beta, &planes, source_core(header), rv));
         let at_control = body_v.as_ref().map(|b| b.at_control.as_slice());
-        let g0 = unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
-        let gd = control_unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
-        let gg = design_unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
+        let crate::unit::UnitSolutions { g0, gd, gg } =
+            all_unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
         let mats = velocity_matrices(mesh, beta, &planes, &core);
         let lines = body_lines(mesh, beta, rv, planes.iysym);
         let trace = trefftz_trace(mesh, mach);

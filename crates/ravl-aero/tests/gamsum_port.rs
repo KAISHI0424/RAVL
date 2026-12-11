@@ -199,13 +199,17 @@ fn circulation_at_a_flight_state_is_avls() {
     assert_eq!(src_slots, 12 + 28);
 }
 
-/// T815, T816: the same checks on the samples AVL solves without trim
-/// that have at most 800 vortices.
+/// T815, T816, T817: the same checks on the samples AVL solves without
+/// trim (up to 1618 vortices).
 #[test]
 fn circulation_of_the_extra_samples_is_avls() {
     let slots: Vec<usize> = EXTRA_SOLVER_CASES.iter().map(|c| check_gamsum(c)).collect();
-    // Only sub has a body (24 node slots).
+    // Only sub (24 node slots) and supra-big (42) have a body.
     let mut want = vec![0; EXTRA_SOLVER_CASES.len()];
     want[EXTRA_SOLVER_CASES.iter().position(|c| *c == "sub").unwrap()] = 24;
+    want[EXTRA_SOLVER_CASES
+        .iter()
+        .position(|c| *c == "supra-big")
+        .unwrap()] = 42;
     assert_eq!(slots, want);
 }

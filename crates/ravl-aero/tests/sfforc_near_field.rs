@@ -2,7 +2,7 @@
 //! menu, `N`): the bound-leg forces use the total velocity `WV`, the
 //! bodies' sources and doublets included, instead of the horseshoes' `VV`.
 //!
-//! - The samples with bodies (bd, supra, sub): `DCP` and `DCP_U` with the
+//! - The samples with bodies (bd, supra, sub, supra-big): `DCP` and `DCP_U` with the
 //!   option on equal the dump's `DCPN` rows (AVL's SFFORC called again with
 //!   `LNFLD_WV = .TRUE.`) on every sampled row to 1e-10 of each array's
 //!   peak, and differ from the default's rows.
@@ -104,7 +104,10 @@ fn near_field_loading_with_bodies_is_avls() {
         );
         checked.push((*case, rows.len()));
     }
-    assert_eq!(checked, [("bd", 39), ("supra", 39), ("sub", 100)]);
+    assert_eq!(
+        checked,
+        [("bd", 39), ("supra", 39), ("sub", 100), ("supra-big", 41)]
+    );
 }
 
 #[test]
@@ -120,5 +123,5 @@ fn without_bodies_both_options_agree_bit_for_bit() {
         assert!(a == b, "{case}");
         n += 1;
     }
-    assert_eq!(n, SOLVER_CASES.len() + EXTRA_SOLVER_CASES.len() - 3);
+    assert_eq!(n, SOLVER_CASES.len() + EXTRA_SOLVER_CASES.len() - 4);
 }

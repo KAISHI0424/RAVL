@@ -114,8 +114,8 @@ fn every_solver_samples_unit_solutions_are_avls() {
     );
 }
 
-/// T815, T816: the same checks on the samples AVL solves without trim
-/// that have at most 800 vortices.
+/// T815, T816, T817: the same checks on the samples AVL solves without
+/// trim (up to 1618 vortices).
 #[test]
 fn every_extra_samples_unit_solutions_are_avls() {
     let zero: Vec<(&str, Vec<usize>)> = EXTRA_SOLVER_CASES
@@ -153,13 +153,18 @@ fn every_extra_samples_unit_solutions_are_avls() {
             ("asondnaca", none.clone()),
             ("al", none.clone()),
             ("allegro", none.clone()),
-            ("h03", uvr),
+            ("h03", uvr.clone()),
             ("suprabad", none.clone()),
             ("longwing", vec![1]),
             ("ow", none.clone()),
             ("h6", vec![1]),
             ("ttest", none.clone()),
-            ("ttest0cam", none)
+            ("ttest0cam", none.clone()),
+            ("ellipg", uvr),
+            ("d81", none.clone()),
+            ("supra-big", none.clone()),
+            ("hers-gp10", none.clone()),
+            ("d81t", none)
         ]
     );
 }

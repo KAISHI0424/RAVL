@@ -77,14 +77,16 @@ pub const SOLVER_CASES: [&str; 6] = ["vanilla", "plane", "bd", "b737", "testdes"
 /// pin.
 pub const VISCOUS_CASES: [&str; 2] = ["testcdcl-section", "testcdcl_surface"];
 
-/// More samples with a solver dump (T815, T816): the samples whose first
-/// run case AVL solves without trim (T089) and that have at most 800
-/// vortices, except `h`: its side-velocity unit solution is rounding noise
-/// (about 1e-20) that only glibc's libm reproduces, so it waits for a noise
-/// rule (see T816 in `TASKS.md`).
+/// More samples with a solver dump (T815, T816, T817): the samples whose
+/// first run case AVL solves without trim (T089), up to 1618 vortices,
+/// except `h` and `gap`: `h`'s side-velocity unit solution is rounding
+/// noise (about 1e-20) that only glibc's libm reproduces, and `gap`'s
+/// closely stacked wings amplify libm's last-digit differences to about
+/// 3e-12 of the peak velocity under musl, past the 1e-12 off-glibc
+/// allowance; both wait for a rule (T820 in `TASKS.md`).
 /// The solver checks (AIC, unit solutions, GAMSUM, VELSUM) run on them too;
 /// they are kept apart from [`SOLVER_CASES`], whose counts many tests pin.
-pub const EXTRA_SOLVER_CASES: [&str; 32] = [
+pub const EXTRA_SOLVER_CASES: [&str; 37] = [
     "btest",
     "btest2",
     "circle",
@@ -118,6 +120,12 @@ pub const EXTRA_SOLVER_CASES: [&str; 32] = [
     "h6",
     "ttest",
     "ttest0cam",
+    // T817: 960 to 1618 vortices (dumps of 2.3 to 6.7 MB).
+    "ellipg",
+    "d81",
+    "supra-big",
+    "hers-gp10",
+    "d81t",
 ];
 
 /// The flight state of a solver dump's GAMSUM rows.

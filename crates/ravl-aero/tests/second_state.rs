@@ -32,8 +32,8 @@ type AvlFile = ravl_io::avl::AvlFile;
 /// Fraction of the largest value each comparison allows.
 const TOL: f64 = 1e-12;
 
-/// Values compared over all 40 samples.
-const PINNED_TOTAL: usize = 24_031;
+/// Values compared over all 45 samples.
+const PINNED_TOTAL: usize = 31_261;
 
 fn load(case: &str) -> (AvlFile, Mesh) {
     let dir = runs_dir();
@@ -198,5 +198,5 @@ fn ravls_solve_matches_aero_at_the_second_state() {
         assert_eq!(*n, 9 * s.strips.len() + 10 + 54 + s.dcp.len(), "{case}");
     }
     assert_eq!(counts.iter().map(|c| c.1).sum::<usize>(), PINNED_TOTAL);
-    assert_eq!(counts.len(), 40);
+    assert_eq!(counts.len(), 45);
 }

@@ -137,8 +137,8 @@ fn each_input_matters() {
     assert_eq!(base.lvnc.iter().filter(|&&x| !x).count(), 5);
 }
 
-/// T815, T816: the same checks on the samples AVL solves without trim
-/// that have at most 800 vortices.
+/// T815, T816, T817: the same checks on the samples AVL solves without
+/// trim (up to 1618 vortices).
 #[test]
 fn every_extra_samples_aic_is_avls() {
     let values: Vec<usize> = EXTRA_SOLVER_CASES.iter().map(|c| check_aic(c)).collect();
@@ -148,7 +148,7 @@ fn every_extra_samples_aic_is_avls() {
         [
             2024, 2024, 5328, 9408, 9408, 2600, 2600, 2600, 2600, 2600, 2600, 10200, 2600, 2600,
             11115, 4480, 10200, 11232, 11760, 8514, 8064, 14784, 14784, 16810, 16810, 21000, 24764,
-            27520, 27720, 32256, 32508, 32508
+            27520, 27720, 32256, 32508, 32508, 41280, 44634, 60114, 66650, 69574
         ]
     );
 }

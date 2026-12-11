@@ -197,7 +197,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `TRMSET` | subroutine | 22 | | todo |  |
+| `TRMSET` | subroutine | 22 | `ravl_io::run::flight::level_flight`, `ravl_io::run::flight::level_flight_recompute`, `RunTables::level_flight_setup` | partial | `C1` (T094): the setup from label 100 and the recompute after each menu command (label 5) equal the TRMSET probe (T370, 60 states) bit for bit with glibc, messages text for text; `C1`, `B 30`, `C 0.6` on plane and b737 then `S` give AVL's run file byte for byte (`tests/data/level-flight`). The `C2` looping setup (T095) and the interactive menu itself (prompts, `+`/`-`/`N`, `X`/`Y`/`Z`/`P`, repeated keys for all cases) are not ported yet |
 
 ### `autil.f`: Math utilities
 

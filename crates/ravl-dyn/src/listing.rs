@@ -160,3 +160,42 @@ pub fn mode_list(ir: usize, title: &[u8], modes: &[Mode]) -> String {
     }
     out
 }
+
+/// A run case's modes as a table for people: one line per mode with its
+/// name, eigenvalue, natural frequency, damping ratio, period and time to
+/// half or double amplitude (`-` where a mode has none). Not in AVL; the
+/// table `ravl modes` and the GUI show. `infos` are the modes' names and
+/// time scales (as [`crate::names::mode_infos`] gives them), in the order
+/// of `modes`.
+///
+/// # Panics
+/// When `modes` and `infos` differ in length.
+#[must_use]
+pub fn mode_summary(
+    ir: usize,
+    title: &str,
+    modes: &[Mode],
+    infos: &[crate::names::ModeInfo],
+) -> String {
+    assert_eq!(modes.len(), infos.len(), "one info per mode");
+    let mut out = format!(" Run case {ir}: {title}\n");
+    out.push_str(&format!(
+        "   {:<13}{:>12}{:>12}{:>12}{:>10}{:>12}{:>12}{:>12}\n",
+        "mode", "real", "imag", "freq rad/s", "damping", "period s", "t half s", "t double s"
+    ));
+    let opt = |v: Option<f64>| v.map_or_else(|| format!("{:>12}", "-"), |x| format!("{x:>12.4e}"));
+    for (m, i) in modes.iter().zip(infos) {
+        out.push_str(&format!(
+            "   {:<13}{:>12.4e}{:>12.4e}{:>12.4e}{:>10.4}{}{}{}\n",
+            i.name.label(),
+            m.value.re,
+            m.value.im,
+            i.natural_frequency,
+            i.damping_ratio,
+            opt(i.period),
+            opt(i.time_to_half),
+            opt(i.time_to_double)
+        ));
+    }
+    out
+}

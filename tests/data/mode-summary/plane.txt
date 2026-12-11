@@ -1,0 +1,10 @@
+ Run case 1: plane
+   mode                 real        imag  freq rad/s   damping    period s    t half s  t double s
+   short period    -7.0556e0    6.7358e0    9.7546e0    0.7233   9.3281e-1   9.8241e-2           -
+   short period    -7.0556e0   -6.7358e0    9.7546e0    0.7233   9.3281e-1   9.8241e-2           -
+   phugoid        -6.4809e-3   5.2064e-1   5.2068e-1    0.0124    1.2068e1    1.0695e2           -
+   phugoid        -6.4809e-3  -5.2064e-1   5.2068e-1    0.0124    1.2068e1    1.0695e2           -
+   roll            -1.2903e1    0.0000e0    1.2903e1    1.0000           -   5.3719e-2           -
+   Dutch roll     -2.4925e-1    2.0099e0    2.0253e0    0.1231    3.1260e0    2.7809e0           -
+   Dutch roll     -2.4925e-1   -2.0099e0    2.0253e0    0.1231    3.1260e0    2.7809e0           -
+   spiral          1.7024e-2    0.0000e0   1.7024e-2   -1.0000           -           -    4.0715e1

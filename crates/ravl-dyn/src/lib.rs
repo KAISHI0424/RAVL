@@ -79,7 +79,7 @@ pub use eigen::{
     eig_file, eigenmodes, eigenvalue_change, eigenvalues, left_modes, pair_with_data,
     read_eig_file,
 };
-pub use listing::{mode_list, run_list, sys_text};
+pub use listing::{mode_list, mode_summary, run_list, sys_text};
 pub use locus::{LocusError, LocusRow, level_density, level_speed_locus, locus_table, root_locus};
 pub use names::{ModeInfo, ModeName, ModeShape, mode_info, mode_infos, mode_shape, shape_scale};
 pub use response::{

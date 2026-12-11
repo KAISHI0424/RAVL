@@ -1,0 +1,50 @@
+ Run case 1: supra
+   mode                 real        imag  freq rad/s   damping    period s    t half s  t double s
+   short period    -9.7225e0    4.0134e0    1.0518e1    0.9243    1.5656e0   7.1293e-2           -
+   short period    -9.7225e0   -4.0134e0    1.0518e1    0.9243    1.5656e0   7.1293e-2           -
+   roll            -1.7421e1    0.0000e0    1.7421e1    1.0000           -   3.9787e-2           -
+   phugoid        -1.5253e-1    1.0201e0    1.0314e0    0.1479    6.1596e0    4.5445e0           -
+   phugoid        -1.5253e-1   -1.0201e0    1.0314e0    0.1479    6.1596e0    4.5445e0           -
+   Dutch roll      -1.1031e0    2.5796e0    2.8056e0    0.3932    2.4357e0   6.2834e-1           -
+   Dutch roll      -1.1031e0   -2.5796e0    2.8056e0    0.3932    2.4357e0   6.2834e-1           -
+   spiral          1.6770e-2    0.0000e0   1.6770e-2   -1.0000           -           -    4.1332e1
+ Run case 2: supra
+   mode                 real        imag  freq rad/s   damping    period s    t half s  t double s
+   short period    -1.1611e1    4.0352e0    1.2293e1    0.9446    1.5571e0   5.9695e-2           -
+   short period    -1.1611e1   -4.0352e0    1.2293e1    0.9446    1.5571e0   5.9695e-2           -
+   roll            -2.1294e1    0.0000e0    2.1294e1    1.0000           -   3.2552e-2           -
+   phugoid        -8.6992e-2   7.2450e-1   7.2971e-1    0.1192    8.6724e0    7.9679e0           -
+   phugoid        -8.6992e-2  -7.2450e-1   7.2971e-1    0.1192    8.6724e0    7.9679e0           -
+   Dutch roll      -1.0130e0    2.9642e0    3.1325e0    0.3234    2.1197e0   6.8422e-1           -
+   Dutch roll      -1.0130e0   -2.9642e0    3.1325e0    0.3234    2.1197e0   6.8422e-1           -
+   spiral          7.4604e-3    0.0000e0   7.4604e-3   -1.0000           -           -    9.2910e1
+ Run case 3: supra
+   mode                 real        imag  freq rad/s   damping    period s    t half s  t double s
+   short period    -1.3901e1    4.4225e0    1.4588e1    0.9529    1.4207e0   4.9862e-2           -
+   short period    -1.3901e1   -4.4225e0    1.4588e1    0.9529    1.4207e0   4.9862e-2           -
+   roll            -2.5660e1    0.0000e0    2.5660e1    1.0000           -   2.7012e-2           -
+   phugoid        -7.4588e-2   5.7599e-1   5.8080e-1    0.1284    1.0908e1    9.2931e0           -
+   phugoid        -7.4588e-2  -5.7599e-1   5.8080e-1    0.1284    1.0908e1    9.2931e0           -
+   Dutch roll      -1.1134e0    3.4597e0    3.6344e0    0.3064    1.8161e0   6.2254e-1           -
+   Dutch roll      -1.1134e0   -3.4597e0    3.6344e0    0.3064    1.8161e0   6.2254e-1           -
+   spiral         -4.6329e-3    0.0000e0   4.6329e-3    1.0000           -    1.4961e2           -
+ Run case 4: supra
+   mode                 real        imag  freq rad/s   damping    period s    t half s  t double s
+   short period    -1.8396e1    5.3112e0    1.9148e1    0.9608    1.1830e0   3.7678e-2           -
+   short period    -1.8396e1   -5.3112e0    1.9148e1    0.9608    1.1830e0   3.7678e-2           -
+   roll            -3.4105e1    0.0000e0    3.4105e1    1.0000           -   2.0324e-2           -
+   phugoid        -7.2265e-2   4.0833e-1   4.1468e-1    0.1743    1.5387e1    9.5918e0           -
+   phugoid        -7.2265e-2  -4.0833e-1   4.1468e-1    0.1743    1.5387e1    9.5918e0           -
+   Dutch roll      -1.3941e0    4.4647e0    4.6773e0    0.2981    1.4073e0   4.9720e-1           -
+   Dutch roll      -1.3941e0   -4.4647e0    4.6773e0    0.2981    1.4073e0   4.9720e-1           -
+   spiral         -1.6476e-2    0.0000e0   1.6476e-2    1.0000           -    4.2069e1           -
+ Run case 5: supra
+   mode                 real        imag  freq rad/s   damping    period s    t half s  t double s
+   short period    -2.6002e1    6.9902e0    2.6926e1    0.9657   8.9885e-1   2.6657e-2           -
+   short period    -2.6002e1   -6.9902e0    2.6926e1    0.9657   8.9885e-1   2.6657e-2           -
+   roll            -4.8293e1    0.0000e0    4.8293e1    1.0000           -   1.4353e-2           -
+   phugoid        -8.8654e-2   2.6615e-1   2.8053e-1    0.3160    2.3607e1    7.8185e0           -
+   phugoid        -8.8654e-2  -2.6615e-1   2.8053e-1    0.3160    2.3607e1    7.8185e0           -
+   Dutch roll      -1.9391e0    6.2084e0    6.5042e0    0.2981    1.0120e0   3.5746e-1           -
+   Dutch roll      -1.9391e0   -6.2084e0    6.5042e0    0.2981    1.0120e0   3.5746e-1           -
+   spiral         -1.9819e-2    0.0000e0   1.9819e-2    1.0000           -    3.4974e1           -

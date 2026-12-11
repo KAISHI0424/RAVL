@@ -4,6 +4,8 @@
 
 use ravl_io::run::tables::{IPTOT, Parameter, UnitNames};
 
+use ravl_io::userio::getint_fields;
+
 use crate::listing::run_list;
 
 /// MODE's command prompt (`ASKC(' .MODE^', ...)`), with the blank line
@@ -53,4 +55,76 @@ pub fn mode_menu(parval: &[[f64; IPTOT]], units: &UnitNames, irune: usize, lsvmo
     out.push_str("  Z oom\n");
     out.push_str("  U nzoom\n");
     out
+}
+
+/// What MODE prints when a number selects no run case.
+pub const CASE_NOT_DEFINED: &str = "\n * Selected new run case is not defined\n";
+
+/// What a MODE command line does as a run-case selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaseSelection {
+    /// The command is not a number (or starts with `T` or `F`): MODE goes
+    /// on to its commands.
+    NotANumber,
+    /// `IRUNE` becomes this (0 = all run cases).
+    Selected(usize),
+    /// The number is below 0 or past the last run case
+    /// ([`CASE_NOT_DEFINED`]); `IRUNE` stays.
+    Undefined,
+}
+
+/// MODE's `IINPUT(1)`: the first integer the last command line left.
+///
+/// A command made of an empty field (`,`) selects whatever this holds, as
+/// AVL's `GETINT` leaves a null value's slot alone. AVL starts with an
+/// undefined value there (the recorded build said "not defined"), so RAVL
+/// starts with `None`, which selects nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LastInteger(pub Option<i32>);
+
+/// MODE's run-case selection: `GETINT` of the 4-character command
+/// (`askc_split`'s first part) with one number. A whole number from 0 to
+/// `nrun` selects that run case (0 = all), others are undefined; a
+/// command starting with `T` or `F`, or one `GETINT` refuses, is not a
+/// selection. An empty field (`,`) selects [`LastInteger`].
+// Ported from AVL 3.52 amode.f: MODE (run-case selection)
+pub fn select_run_case(command: &str, nrun: usize, last: &mut LastInteger) -> CaseSelection {
+    let Ok(fields) = getint_fields(command, 1) else {
+        return CaseSelection::NotANumber;
+    };
+    let Some(field) = fields.first() else {
+        return CaseSelection::NotANumber;
+    };
+    if command.starts_with('T') || command.starts_with('F') {
+        return CaseSelection::NotANumber;
+    }
+    if let Some(v) = field.value {
+        // getint_fields gives exact i32 values.
+        #[allow(clippy::cast_possible_truncation)]
+        let v = v as i32;
+        last.0 = Some(v);
+    }
+    match last.0 {
+        #[allow(clippy::cast_sign_loss)]
+        Some(v) if v >= 0 && (v as usize) <= nrun => CaseSelection::Selected(v as usize),
+        _ => CaseSelection::Undefined,
+    }
+}
+
+/// `IINPUT(1)` after MODE reads a command's arguments (`GETINT` of
+/// `COMARG` into a zeroed array): the first argument when the list read
+/// takes it as an integer, even if a later one fails (`q 3 x` leaves 3),
+/// else 0 (no argument, an empty field, `2.5`, a word).
+///
+/// Where AVL stops with a runtime error (`1 ,2`: its field count runs past
+/// the line) RAVL reads the first number.
+// Ported from AVL 3.52 amode.f: MODE (command arguments, GETINT)
+pub fn arguments_first_integer(arg: &str, last: &mut LastInteger) {
+    let first = getint_fields(arg, 1)
+        .ok()
+        .and_then(|f| f.first().and_then(|f| f.value));
+    // getint_fields gives exact i32 values.
+    #[allow(clippy::cast_possible_truncation)]
+    let v = first.map_or(0, |v| v as i32);
+    last.0 = Some(v);
 }

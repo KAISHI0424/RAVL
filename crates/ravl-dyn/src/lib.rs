@@ -97,7 +97,10 @@ pub use locus::{
     LocusError, LocusRow, inputs_locus, level_density, level_speed_locus, locus_table, root_locus,
     sweep_inputs, sweep_mode_table,
 };
-pub use modemenu::{MODE_PROMPT, OPTION_NOT_RECOGNIZED, mode_entry_line, mode_menu};
+pub use modemenu::{
+    CASE_NOT_DEFINED, CaseSelection, LastInteger, MODE_PROMPT, OPTION_NOT_RECOGNIZED,
+    arguments_first_integer, mode_entry_line, mode_menu, select_run_case,
+};
 pub use modetime::{TimeMenu, TimeSettings, time_menu, time_settings_listing};
 pub use names::{
     ModeInfo, ModeName, ModeShape, mode_info, mode_infos, mode_shape, roll_sideslip_ratio,

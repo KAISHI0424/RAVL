@@ -32,6 +32,9 @@ pub struct OperSolver {
     /// The last solution and its axes while it is valid (`LSOL`): the
     /// listing commands print it.
     pub last: Option<(Trimmed, AxisOptions)>,
+    /// `SAXFR`: the spanwise axis `mesh` is built with (AVL's 0.25 until
+    /// OPER's `O` menu `S` moves it).
+    pub span_axis: f64,
 }
 
 impl OperSolver {
@@ -43,6 +46,7 @@ impl OperSolver {
             mesh,
             session: Session::new(),
             last: None,
+            span_axis: 0.25,
         }
     }
 }
@@ -157,6 +161,17 @@ fn execute_case(
             width_factor: o.cores[1],
             source_factor: o.cores[2],
         });
+        // S: ENCALC again with the moved axis; the setup is kept.
+        if o.span_axis.to_bits() != s.span_axis.to_bits() {
+            let path = &s.case.avl_path;
+            let dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+            let latin1 = std::fs::read(path).is_ok_and(|b| ravl_io::text::decode(&b).latin1);
+            let mesh = Mesh::from_avl_with_span_axis(&s.case.avl, dir, latin1, o.span_axis)
+                .expect("the mesh built before builds again");
+            s.session.keep_setup_for(&mesh);
+            s.mesh = mesh;
+            s.span_axis = o.span_axis;
+        }
     }
     s.last = None;
     let axes = options.map_or_else(AxisOptions::default, OperOptions::axis_options);

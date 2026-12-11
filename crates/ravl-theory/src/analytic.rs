@@ -1302,6 +1302,43 @@ pub fn lumped_plate_lift_slope(vortex: &[f64], control: &[f64]) -> f64 {
     2.0 * solve_dense(a).iter().sum::<f64>()
 }
 
+/// The limit as `N → ∞` of a sequence `v(N)` from a wall tunnel with `N`
+/// image pairs (T485): the last four points fit
+/// `v = L − a/N − b ln N/N² + c/N²` exactly, and with five or more points
+/// the last five also fit an added `d/N³`. Returns `(L, residual)`, the
+/// residual being `|L₄ − L₅|` (`f64::NAN` with only four points).
+///
+/// Source: Richardson extrapolation with a logarithmic term, as for
+/// lifting-line expansions in the aspect ratio (Van Dyke, *Perturbation
+/// Methods in Fluid Mechanics*, 1975, section 9.5).
+pub fn tunnel_limit(points: &[(u32, f64)]) -> (f64, f64) {
+    assert!(points.len() >= 4, "tunnel_limit needs four points");
+    let row = |n: u32, v: f64, k: usize| {
+        let n = f64::from(n);
+        let all = [
+            1.0,
+            -1.0 / n,
+            -n.ln() / (n * n),
+            1.0 / (n * n),
+            1.0 / (n * n * n),
+        ];
+        let mut r: Vec<f64> = all[..k].to_vec();
+        r.push(v);
+        r
+    };
+    let fit = |pts: &[(u32, f64)]| {
+        let k = pts.len();
+        solve_dense(pts.iter().map(|&(n, v)| row(n, v, k)).collect())[0]
+    };
+    let l4 = fit(&points[points.len() - 4..]);
+    let residual = if points.len() >= 5 {
+        (l4 - fit(&points[points.len() - 5..])).abs()
+    } else {
+        f64::NAN
+    };
+    (l4, residual)
+}
+
 /// Gaussian elimination with partial pivoting of an augmented matrix.
 fn solve_dense(mut a: Vec<Vec<f64>>) -> Vec<f64> {
     let n = a.len();
@@ -2046,5 +2083,26 @@ mod tests {
         let t = weissinger_circulation(1.0, 0.5, 0.0, 0.2, 16);
         let r = weissinger_circulation(1.0, 0.5, 0.0, 0.5, 16);
         assert!(t[0] < r[0] && t[15] < r[15]);
+    }
+
+    #[test]
+    fn tunnel_limit_recovers_a_known_expansion() {
+        let f = |n: f64| 2.5 - 0.3 / n - 0.07 * n.ln() / (n * n) + 0.2 / (n * n);
+        let pts: Vec<(u32, f64)> = [8u32, 16, 32, 64, 128]
+            .iter()
+            .map(|&n| (n, f(f64::from(n))))
+            .collect();
+        let (l, r) = tunnel_limit(&pts);
+        assert!((l - 2.5).abs() < 1e-12 && r < 1e-11, "{l} {r}");
+        let (_, r4) = tunnel_limit(&pts[1..]);
+        assert!(r4.is_nan());
+        // A cubic term shows in the residual.
+        let g = |n: f64| f(n) + 3.0 / (n * n * n);
+        let pts: Vec<(u32, f64)> = [8u32, 16, 32, 64, 128]
+            .iter()
+            .map(|&n| (n, g(f64::from(n))))
+            .collect();
+        let (l, r) = tunnel_limit(&pts);
+        assert!((l - 2.5).abs() > 1e-7 && r > 1e-7, "{l} {r}");
     }
 }

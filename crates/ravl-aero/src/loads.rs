@@ -75,3 +75,42 @@ pub fn resultant(loads: &[ElementLoad], about: [f64; 3]) -> (Vec3, Vec3) {
     }
     (Vec3::new(f[0], f[1], f[2]), Vec3::new(m[0], m[1], m[2]))
 }
+
+/// Why loads cannot be scaled to a dynamic pressure.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ScaleError {
+    /// The dynamic pressure is negative, NaN or infinite.
+    DynamicPressure(f64),
+}
+
+impl std::fmt::Display for ScaleError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::DynamicPressure(q) => write!(
+                f,
+                "dynamic pressure {q} is not a finite number of zero or more"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ScaleError {}
+
+/// `loads` at dynamic pressure `q`: each force times `q`, the points
+/// kept. With `q` in pascals and the mesh in metres the forces are in
+/// newtons; any consistent units work the same way.
+///
+/// # Errors
+/// [`ScaleError::DynamicPressure`] for a negative, NaN or infinite `q`.
+pub fn scaled(loads: &[ElementLoad], q: f64) -> Result<Vec<ElementLoad>, ScaleError> {
+    if !(q.is_finite() && q >= 0.0) {
+        return Err(ScaleError::DynamicPressure(q));
+    }
+    Ok(loads
+        .iter()
+        .map(|l| ElementLoad {
+            force: Vec3::new(q * l.force.x, q * l.force.y, q * l.force.z),
+            ..*l
+        })
+        .collect())
+}

@@ -112,6 +112,9 @@ blank line, `quit`).
 | `ravl loads test.avl` | Writes the load of every vortex of test's run case 1 as CSV | 0 |
 | `ravl loads test.avl --case 9` | test.run has no run case 9 | 1 |
 | `ravl loads test.avl --q=-1` | A negative dynamic pressure | 2 |
+| `ravl grid test.avl --vary alpha=0:4:3` | Prints the forces of test's run case 1 at three angles of attack | 0 |
+| `ravl grid test.avl --vary nosuch=0:1:2` | test.avl has no control named nosuch | 1 |
+| `ravl grid test.avl --vary alpha=0:4` | The range needs a count | 2 |
 | `ravl response plane.avl --control elevator --step 1` | Prints run case 1's time history after an elevator step, as CSV | 0 |
 | `ravl response plane.avl --control flap --step 1` | plane.avl has no control named flap | 1 |
 | `ravl response plane.avl --gust w` | --step is missing | 2 |

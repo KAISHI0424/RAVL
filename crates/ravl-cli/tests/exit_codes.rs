@@ -94,17 +94,17 @@ fn every_row_gives_its_code() {
         let sub = words.get(1).copied().unwrap_or("");
         if [
             "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge",
-            "modes", "trim", "shear", "run", "loads", "response", "locus", "replay",
+            "modes", "trim", "shear", "run", "loads", "grid", "response", "locus", "replay",
         ]
         .contains(&sub)
         {
             seen.entry(sub.to_string()).or_default().insert(*code);
         }
     }
-    assert_eq!(rows.len(), 96);
+    assert_eq!(rows.len(), 99);
     for sub in [
         "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge", "modes",
-        "trim", "shear", "run", "loads", "response", "locus", "replay",
+        "trim", "shear", "run", "loads", "grid", "response", "locus", "replay",
     ] {
         assert_eq!(
             seen[sub],

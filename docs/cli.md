@@ -23,6 +23,7 @@ Usage: `ravl <COMMAND>`
 | [`ravl shear`](#ravl-shear) | Run one run case of a configuration and print AVL's shear force and bending moment along the span of each surface (the VM listing) |
 | [`ravl run`](#ravl-run) | Run every run case of a run-case file (.run) on its configuration and print AVL's total forces (FT) of each, as `ravl solve --case all --run FILE` does (cases whose trim fails are named on stderr) |
 | [`ravl loads`](#ravl-loads) | Write the aerodynamic load of every vortex, strip drag polar and body segment of a run case's solved (or trimmed) state as CSV, for a structural model (see docs/loads.md) |
+| [`ravl grid`](#ravl-grid) | Solve a full-factorial grid of states about a run case's state (a RAVL addition): every combination of the --vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz-plane values |
 | [`ravl response`](#ravl-response) | Print the time history of a run case's linear dynamics (the state-space system `ravl modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states |
 | [`ravl locus`](#ravl-locus) | Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode |
 | [`ravl replay`](#ravl-replay) | Feed an AVL keystroke file (what one types after starting avl FILE) through RAVL's replays of AVL's OPER and MODE menus and print their terminal text (a RAVL addition); a command RAVL does not replay stops it with exit code 2 |
@@ -322,6 +323,26 @@ Usage: `ravl loads [OPTIONS] <FILE>`
 | `--q` | `<PA>` | `1` | The dynamic pressure that multiplies each force [default: 1, the forces per unit dynamic pressure]; in pascals with the geometry in metres the forces are in newtons |
 | `-o`, `--output` | `<FILE\|DIR>` |  | Write the CSV into this file instead of standard output; with several run cases, the folder for their files (made if missing) |
 | `--force` |  |  | Replace an existing --output file (or case files in the folder) |
+
+## `ravl grid`
+
+Solve a full-factorial grid of states about a run case's state (a RAVL addition): every combination of the --vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz-plane values
+
+Usage: `ravl grid [OPTIONS] --vary <VAR=FROM:TO:COUNT> <FILE>`
+
+| Argument | Meaning |
+|----------|---------|
+| `<FILE>` | The .avl file (with the .run file beside it) |
+
+| Option | Value | Default | Meaning |
+|--------|-------|---------|---------|
+| `--case` | `<N>` | `1` | The run case whose state (trimmed when the case needs it) the grid varies, from 1 |
+| `--vary` | `<VAR=FROM:TO:COUNT>` |  | A variable and its values: alpha or beta (degrees), mach, xref, or a control's name (degrees); give one --vary per variable, the first changing slowest |
+| `--fast` |  |  | Solve the states in batches with a shared setup (equal to round-off) instead of each alone |
+| `--derivatives` |  |  | Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma |
+| `-o`, `--output` | `<FILE>` |  | Write the table into this file instead of standard output |
+| `--force` |  |  | Replace an existing --output file |
+| `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `ravl response`
 

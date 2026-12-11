@@ -632,6 +632,40 @@ pub enum Command {
         #[arg(long, requires = "output")]
         force: bool,
     },
+    /// Solve a full-factorial grid of states about a run case's state (a
+    /// RAVL addition): every combination of the --vary values, as a CSV
+    /// table of the inputs (angles in radians), forces, moments and
+    /// Trefftz-plane values
+    Grid {
+        /// The .avl file (with the .run file beside it)
+        file: PathBuf,
+        /// The run case whose state (trimmed when the case needs it) the
+        /// grid varies, from 1
+        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
+        case: usize,
+        /// A variable and its values: alpha or beta (degrees), mach, xref,
+        /// or a control's name (degrees); give one --vary per variable, the
+        /// first changing slowest
+        #[arg(long, value_name = "VAR=FROM:TO:COUNT", required = true, value_parser = vary_arg)]
+        vary: Vec<(String, Sweep)>,
+        /// Solve the states in batches with a shared setup (equal to
+        /// round-off) instead of each alone
+        #[arg(long)]
+        fast: bool,
+        /// Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma
+        #[arg(long)]
+        derivatives: bool,
+        /// Write the table into this file instead of standard output
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
+    },
     /// Print the time history of a run case's linear dynamics (the
     /// state-space system `ravl modes` uses, about the case trimmed as
     /// AVL's session does) after a control step or doublet, or a step
@@ -805,6 +839,25 @@ pub fn sweep_arg(s: &str) -> Result<Sweep, String> {
         format!("must be FROM:TO:COUNT: the count {count:?} must be a whole number from 2 up")
     })?;
     Ok(Sweep { from, to, count })
+}
+
+/// `VAR=FROM:TO:COUNT`, for `ravl grid --vary` (T950).
+fn vary_arg(s: &str) -> Result<(String, Sweep), String> {
+    let Some((name, range)) = s.split_once('=') else {
+        return Err("must be VAR=FROM:TO:COUNT, such as alpha=0:10:11".into());
+    };
+    if name.is_empty() {
+        return Err("must be VAR=FROM:TO:COUNT: the variable name is missing".into());
+    }
+    sweep_arg(range)
+        .map(|r| (name.to_string(), r))
+        .map_err(|e| {
+            e.replace(
+                "must be FROM:TO:COUNT, such as 10:30:21",
+                "must be VAR=FROM:TO:COUNT, such as alpha=0:10:11",
+            )
+            .replace("must be FROM:TO:COUNT:", "must be VAR=FROM:TO:COUNT:")
+        })
 }
 
 /// `NAME=VAL`, for `--design` (T917).
@@ -1033,6 +1086,7 @@ impl Command {
             | Command::Run { .. }
             | Command::Loads { .. }
             | Command::Locus { .. }
+            | Command::Grid { .. }
             | Command::Replay { .. }
             | Command::Trim { .. }
             | Command::Modes { .. } => None,
@@ -1105,6 +1159,7 @@ mod tests {
                 "shear",
                 "run",
                 "loads",
+                "grid",
                 "response",
                 "locus",
                 "replay",

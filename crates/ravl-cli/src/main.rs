@@ -122,6 +122,7 @@ fn run(cli: Cli) -> ExitCode {
                 loads: None,
                 timing,
                 check_solve: false,
+                grid: None,
             },
         ),
         Command::Derivs {
@@ -258,6 +259,31 @@ fn run(cli: Cli) -> ExitCode {
                 output,
                 force,
                 loads: Some(q),
+                ..solve::Listings::default()
+            },
+        ),
+        Command::Grid {
+            file,
+            case,
+            vary,
+            fast,
+            derivatives,
+            output,
+            force,
+            quiet,
+        } => solve::run(
+            &file,
+            ravl_cli::cli::CaseArg::One(case),
+            &solve::Overrides::default(),
+            solve::Listings {
+                output,
+                force,
+                quiet,
+                grid: Some(solve::Grid {
+                    axes: vary.into_iter().map(|(n, s)| (n, s.values())).collect(),
+                    fast,
+                    derivatives,
+                }),
                 ..solve::Listings::default()
             },
         ),

@@ -83,6 +83,8 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         "check"
     } else if listings.loads.is_some() {
         "loads"
+    } else if listings.grid.is_some() {
+        "grid"
     } else if listings.as_run {
         "run"
     } else if listings.hinge {
@@ -215,6 +217,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         listings,
         mrf_text: std::cell::RefCell::new(String::new()),
         stages: std::cell::RefCell::new(Vec::new()),
+        grid_failed: std::cell::Cell::new((0, 0)),
     };
     if model.listings.check_solve {
         return model.check_cases(&run);
@@ -222,7 +225,15 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     if loads_dir {
         return model.loads_files(case, &run, &fail);
     }
-    let code = model.print_cases(case, &run, &fail);
+    let mut code = model.print_cases(case, &run, &fail);
+    // `ravl grid` (T950): the table is written whole, failed states with
+    // their error; then exit code 1.
+    if let (failed @ 1.., total) = model.grid_failed.get() {
+        code = fail(format!(
+            "{failed} of {total} state{} failed to solve (see the table's error column)",
+            if total == 1 { "" } else { "s" }
+        ));
+    }
     // `--output FILE` (T904): what would have gone to stdout, if anything.
     if let (Some(out), Some(sink)) = (&model.listings.output, &model.sink) {
         let text = sink.borrow();
@@ -407,6 +418,9 @@ struct Model<'a> {
     sink: Option<std::cell::RefCell<String>>,
     /// `--timing` (T355): the stages of the case being solved, in order.
     stages: std::cell::RefCell<Vec<(&'static str, std::time::Duration)>>,
+    /// `ravl grid` (T950): the states that failed to solve, and how many
+    /// the table holds.
+    grid_failed: std::cell::Cell<(usize, usize)>,
 }
 
 /// The listings `ravl solve` prints after the total forces (task T378),
@@ -470,6 +484,22 @@ pub struct Listings {
     /// `ravl check --solve` (T941): solve every run case and print what
     /// went wrong as check diagnostics instead of any listing.
     pub check_solve: bool,
+    /// `ravl grid` (T950): instead of FT, the sweep table about the
+    /// case's state.
+    pub grid: Option<Grid>,
+}
+
+/// What `ravl grid` (T950) sweeps and how.
+#[derive(Debug, Clone, Default)]
+pub struct Grid {
+    /// Each `--vary`: the variable's name (`alpha`, `beta`, `mach`,
+    /// `xref` or a control's name) and its values (degrees for angles and
+    /// deflections), the first changing slowest.
+    pub axes: Vec<(String, Vec<f64>)>,
+    /// `--fast`: `Prepared::solve_batch` and moved setups.
+    pub fast: bool,
+    /// `--derivatives`: the table's derivative columns.
+    pub derivatives: bool,
 }
 
 /// ST's columns of the controls or design variables.
@@ -549,6 +579,8 @@ impl Model<'_> {
             "ravl check"
         } else if self.listings.loads.is_some() {
             "ravl loads"
+        } else if self.listings.grid.is_some() {
+            "ravl grid"
         } else if self.listings.as_run {
             "ravl run"
         } else if self.listings.hinge {
@@ -1259,6 +1291,65 @@ impl Model<'_> {
         Ok(write_csv(&loads))
     }
 
+    /// `ravl grid` (T950): every combination of `g`'s values set on run
+    /// case `case`'s solved state `point` (`ravl_aero::sweep::grid`),
+    /// solved by `solve_grid` and written by `table_csv` (angles in the
+    /// table in radians, as the library writes them). A state that fails
+    /// to solve has its error in the table.
+    fn grid_csv(&self, case: usize, point: &OperatingPoint, g: &Grid) -> Result<String, Stop> {
+        use ravl_aero::sweep::{
+            SweepAxis, SweepVariable, grid, row, row_with_derivatives, solve_grid, table_csv,
+        };
+        let file = self.file;
+        let control_names = file.control_names();
+        let dtr = std::f64::consts::PI / 180.0;
+        let axes: Vec<SweepAxis> = g
+            .axes
+            .iter()
+            .map(|(name, values)| {
+                let (variable, scale) = match name.as_str() {
+                    "alpha" => (SweepVariable::Alpha, dtr),
+                    "beta" => (SweepVariable::Beta, dtr),
+                    "mach" => (SweepVariable::Mach, 1.0),
+                    "xref" => (SweepVariable::Xref, 1.0),
+                    c => (SweepVariable::Control(c.to_string()), 1.0),
+                };
+                SweepAxis {
+                    variable,
+                    values: values.iter().map(|v| v * scale).collect(),
+                }
+            })
+            .collect();
+        let points = grid(point, &axes, &control_names).map_err(|e| {
+            let list = if control_names.is_empty() {
+                "it has none".to_string()
+            } else {
+                format!("its controls: {}", control_names.join(", "))
+            };
+            Stop::Error(format!(
+                "--vary: {e}; vary alpha, beta, mach, xref or a control of {} ({list})",
+                self.name
+            ))
+        })?;
+        let (results, _) = solve_grid(file, self.mesh, &points, &self.deldes, g.fast);
+        let failed = results.iter().filter(|r| r.is_err()).count();
+        self.grid_failed.set((failed, results.len()));
+        let refs = references(&file.header);
+        let rows: Vec<_> = points
+            .iter()
+            .zip(&results)
+            .map(|(p, r)| {
+                if g.derivatives {
+                    row_with_derivatives(p, r, refs, AxisOptions::default())
+                } else {
+                    row(p, r)
+                }
+            })
+            .collect();
+        table_csv(&rows)
+            .map_err(|e| Stop::Error(format!("can't write the table of run case {case}: {e}")))
+    }
+
     /// `ravl loads --case all|LIST --output DIR` (T942): each run case's
     /// loads CSV as `DIR/NAME_case<k>.csv` (an existing file refused
     /// unless `--force`), each path listed on stdout; a case whose trim
@@ -1444,6 +1535,9 @@ impl Model<'_> {
         } = self.solved(case)?;
         if let Some(q) = self.listings.loads {
             return self.loads_csv(case, &point, q);
+        }
+        if let Some(g) = &self.listings.grid {
+            return self.grid_csv(case, &point, g);
         }
         let axes = AxisOptions::default();
         let control_names = file.control_names();

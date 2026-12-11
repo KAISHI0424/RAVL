@@ -99,6 +99,9 @@ fn help_lists_every_subcommand() {
                 "  loads        Write the aerodynamic load of every vortex, strip drag polar and body segment of a run case's solved (or trimmed) state as CSV, for a structural model (see docs/loads.md)",
             ))
             .stdout(predicate::str::contains(
+                "  grid         Solve a full-factorial grid of states about a run case's state (a RAVL addition): every combination of the --vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz-plane values",
+            ))
+            .stdout(predicate::str::contains(
                 "  response     Print the time history of a run case's linear dynamics (the state-space system `ravl modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states",
             ))
             .stdout(predicate::str::contains(

@@ -1,0 +1,46 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH ravl-grid 1  "ravl-grid 0.0.1" 
+.SH NAME
+ravl\-grid \- Solve a full\-factorial grid of states about a run case\*(Aqs state (a RAVL addition): every combination of the \-\-vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz\-plane values
+.SH SYNOPSIS
+\fBravl grid\fR [\fB\-\-case\fR] [\fB\-\-fast\fR] [\fB\-\-derivatives\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-vary\fR> <\fIFILE\fR> 
+.SH DESCRIPTION
+Solve a full\-factorial grid of states about a run case\*(Aqs state (a RAVL addition): every combination of the \-\-vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz\-plane values
+.SH OPTIONS
+.TP
+\fB\-\-case\fR \fI<N>\fR [default: 1]
+The run case whose state (trimmed when the case needs it) the grid varies, from 1
+.TP
+\fB\-\-vary\fR \fI<VAR=FROM:TO:COUNT>\fR
+A variable and its values: alpha or beta (degrees), mach, xref, or a control\*(Aqs name (degrees); give one \-\-vary per variable, the first changing slowest
+.TP
+\fB\-\-fast\fR
+Solve the states in batches with a shared setup (equal to round\-off) instead of each alone
+.TP
+\fB\-\-derivatives\fR
+Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma
+.TP
+\fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
+Write the table into this file instead of standard output
+.TP
+\fB\-\-force\fR
+Replace an existing \-\-output file
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+<\fIFILE\fR>
+The .avl file (with the .run file beside it)
+.SH VERSION
+v0.0.1
+Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL\-3.0\-or\-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.

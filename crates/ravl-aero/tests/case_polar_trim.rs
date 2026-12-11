@@ -6,7 +6,8 @@
 //! exactly. T1085: the strips whose lookups clamped at the trimmed state
 //! are exactly those a clamp-reporting solve at that state lists (at CL
 //! 0.5 only tail strips, whose download runs past the table; at CL 1.2
-//! wing strips too), and the trim is unchanged bit for bit.
+//! wing strips too), and the trim is unchanged bit for bit. T1128: a
+//! session from polars saved into the case equals the in-memory one.
 
 use ravl_aero::exec::{
     AxisOptions, OperatingPoint, Prepared, TRIM_ITERATIONS, TrimOptions, case_constraints,
@@ -358,5 +359,69 @@ fn polar_session_from_memory() {
             .unwrap_err()
             .to_string(),
         format!("{} Mach numbers for {n} strips: give one per strip", n - 1)
+    );
+}
+
+/// T1128: polars saved with `save_case_polars` into a case without a side
+/// file give, through `PolarSession::for_case` (the case not reloaded), a
+/// session equal to the in-memory one, with equal solves bit for bit; a
+/// refused save leaves the session as before.
+#[test]
+fn polar_session_from_saved_polars() {
+    use ravl_aero::polar::{PolarSession, SpanPolars, save_case_polars};
+    use ravl_io::polar::read_polar_csv;
+    let case = folder("session-saved", RHO, false);
+    let (mesh, p) = setup(&case);
+    assert_eq!(PolarSession::for_case(&case, &mesh, 0).unwrap(), None);
+    let tail = "re,mach,alpha,cl,cd,cm\n5e5,0,-6,-0.4,0.02,0.0\n5e5,0,6,0.4,0.02,0.0\n";
+    let polars = SpanPolars {
+        tables: vec![read_polar_csv(CSV).unwrap(), read_polar_csv(tail).unwrap()],
+        sections: vec![vec![Some(0), Some(0)], vec![Some(1), None]],
+    };
+    let RunFile::Read { tables, .. } = &case.run else {
+        panic!("run file read");
+    };
+    let conditions = strip_conditions_in_units(
+        &mesh,
+        &tables.parval[0],
+        unit_scales(case.mass.as_ref()).unwrap(),
+    )
+    .unwrap();
+    let memory = PolarSession::new(polars.clone(), &case.avl, &mesh, conditions).unwrap();
+    save_case_polars(&case, &polars, &["wing.csv", "tail.csv"]).unwrap();
+    let saved = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
+    assert_eq!(saved, memory);
+    let pts: Vec<OperatingPoint> = (0..3)
+        .map(|k| OperatingPoint {
+            alpha: 0.04 * f64::from(k),
+            delcon: vec![-1.0],
+            ..fresh(&mesh)
+        })
+        .collect();
+    for pt in &pts {
+        let a = saved.solve(&p, &case.avl, &mesh, pt, &[]).unwrap();
+        let b = memory.solve(&p, &case.avl, &mesh, pt, &[]).unwrap();
+        // The profile drag the polars give, bit for bit, then the rest.
+        assert_eq!(a.totals.cdv.to_bits(), b.totals.cdv.to_bits());
+        let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&a.strip_cdv), bits(&b.strip_cdv));
+        assert!(a.totals.cdv > 0.0);
+        assert_eq!(a, b);
+    }
+    // A refused save (a name that would replace the run file) changes
+    // nothing.
+    let other = SpanPolars {
+        tables: vec![read_polar_csv(tail).unwrap()],
+        sections: vec![vec![Some(0), None], vec![None, None]],
+    };
+    assert_eq!(
+        save_case_polars(&case, &other, &["plane.run"])
+            .unwrap_err()
+            .to_string(),
+        "polar table 1: plane.run would replace one of the case's own files"
+    );
+    assert_eq!(
+        PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap(),
+        memory
     );
 }

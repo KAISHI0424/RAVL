@@ -30,6 +30,9 @@
 //! - `ravl grid --json` on plane (with derivatives), test and a failed
 //!   Mach row against `grid.schema.json`, its numbers the CSV's bit for
 //!   bit (T952);
+//! - `ravl solve --json --polars` of testcdcl-section with
+//!   `tests/data/polars` against `solve.schema.json`, its `polars` key a
+//!   non-empty string (T1101);
 //! - the geometry JSON (`ravl_geom::json`) of every sample that meshes
 //!   against `geometry.schema.json`;
 //! - outputs with a required key removed, an unknown key added, or a value
@@ -973,4 +976,31 @@ fn grid_outputs() {
     ok["rows"][1]["outputs"]["e"] = json!("NaN");
     ok["run"] = Value::Null;
     assert_eq!(check_against(&ok, &s), None);
+}
+
+/// T1101: `ravl solve --json --polars` names the side file.
+#[test]
+fn solve_polars_output() {
+    let s = schema("solve.schema.json");
+    let data = workspace_root().join("tests/data/polars");
+    let (run, side) = (data.join("section.run"), data.join("section.polars"));
+    let v = ravl(
+        &runs_dir(),
+        &[
+            "solve",
+            "--json",
+            "testcdcl-section.avl",
+            "--run",
+            run.to_str().unwrap(),
+            "--polars",
+            side.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["polars"], side.to_str().unwrap());
+    for wrong in [json!(1), json!(""), json!(null)] {
+        let mut m = v.clone();
+        m["polars"] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "polars {wrong}");
+    }
 }

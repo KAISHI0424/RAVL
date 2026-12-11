@@ -986,18 +986,51 @@ impl Model<'_> {
             }
         }
         let start = Session::new().start(&c, n);
-        exec(
-            file,
-            mesh,
-            &c.icon,
-            &c.conval,
-            &start,
-            &self.deldes,
-            self.listings.max_iterations.unwrap_or(TRIM_ITERATIONS),
-            AxisOptions::default(),
-            c.xyz_ref,
-        )
-        .map_err(|e| {
+        let niter = self.listings.max_iterations.unwrap_or(TRIM_ITERATIONS);
+        let r = match &self.polars {
+            // T1101: EXEC with the section polars' drag and moments
+            // (a direct case's one step for the JSON's `trim`).
+            Some(polars) => {
+                use ravl_aero::polar::{polar_drag, polar_moment, strip_weights};
+                let reynolds = self.strip_reynolds(case, polars.unitl)?;
+                // The lattice was built from the same strips, so its stop
+                // came first.
+                let weights = strip_weights(file)
+                    .map_err(|e| Stop::Error(format!("{}: spanwise spacing: {e:?}", self.name)))?;
+                let drag = polar_drag(&polars.span, &weights, &reynolds, start.mach);
+                let moment = polar_moment(&polars.span, &weights, &reynolds, start.mach);
+                let prep = ravl_aero::Prepared::new(file, mesh, start.mach, c.xyz_ref, c.xyz_ref)
+                    .map_err(|e| {
+                    Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name))
+                })?;
+                ravl_aero::exec::exec_with_polars(
+                    &prep,
+                    file,
+                    mesh,
+                    &c.icon,
+                    &c.conval,
+                    &start,
+                    &self.deldes,
+                    niter,
+                    AxisOptions::default(),
+                    ravl_aero::TrimOptions::default(),
+                    &drag,
+                    &moment,
+                )
+            }
+            None => exec(
+                file,
+                mesh,
+                &c.icon,
+                &c.conval,
+                &start,
+                &self.deldes,
+                niter,
+                AxisOptions::default(),
+                c.xyz_ref,
+            ),
+        };
+        r.map_err(|e| {
             Stop::TrimFailed(format!(
                 "run case {case} of {}: {}",
                 self.run_name(),
@@ -1069,12 +1102,16 @@ impl Model<'_> {
             _ => Value::Null,
         };
         let failed = !skipped.is_empty();
-        let out = json!({
+        let mut out = json!({
             "file": self.name,
             "run": run,
             "cases": solved,
             "skipped": skipped,
         });
+        // T1101: the side file `--polars` read, as given.
+        if let Some(p) = &self.listings.polars {
+            out["polars"] = Value::String(p.display().to_string());
+        }
         if !self.emit(&format!("{out}\n")) || failed {
             ExitCode::FAILURE
         } else {

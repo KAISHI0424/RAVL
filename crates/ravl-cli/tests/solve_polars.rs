@@ -9,6 +9,10 @@
 //!   `solve_with_span_polars_clamps`), byte for byte, and they differ
 //!   from the CDCL solve; nothing on stderr (every lookup inside the
 //!   tables).
+//! - T1101: `--json` with `--polars`: the totals (CD, CDvis, Cm) and every
+//!   strip's cd, cdv and cm_c4 equal the library's solution bit for bit;
+//!   the top level names the side file (`polars`); without the flag the
+//!   JSON has no `polars` key and equals the plain solve's.
 //! - T1100: lookups past a table's edge are named on stderr in one line
 //!   per case, the strips those the library reports; stdout unchanged.
 //! - Without the flag the output is the plain solve's, byte for byte.
@@ -315,4 +319,58 @@ fn lookups_past_the_tables_are_named_on_stderr() {
         &["solve", "hb.avl", "--polars", "hb.polars", "--alpha", "9"],
     );
     assert_eq!(text(&out.stderr), "");
+}
+
+#[test]
+fn json_holds_the_polar_solution_bit_for_bit() {
+    let d = scratch("json");
+    let json =
+        |args: &[&str]| -> serde_json::Value { serde_json::from_str(&stdout(&d, args)).unwrap() };
+    let v = json(&["solve", "hb.avl", "--polars", "hb.polars", "--json"]);
+    assert_eq!(v["polars"], "hb.polars");
+    // The library's solution, as polar_solve builds it.
+    let path = d.join("hb.avl");
+    let case = ravl_io::case::load(&path).unwrap();
+    let file = &case.avl;
+    let mesh = Mesh::from_avl(file, &d, false).unwrap();
+    let axes = AxisOptions::default();
+    let point = operating_point(&case.run, &file.header, 0, 0, axes).unwrap();
+    let RunFile::Read { tables, .. } = &case.run else {
+        panic!("hb.run not read")
+    };
+    let polars = read_side_file(SIDE, file, &d).unwrap();
+    let reynolds = strip_reynolds_for_case(&mesh, &tables.parval[0], 1.0).unwrap();
+    let prep = Prepared::new(file, &mesh, point.mach, point.xyz_ref, point.xyz_ref).unwrap();
+    let (solution, _) =
+        solve_with_span_polars_clamps(&prep, file, &mesh, &point, &[], Some(&polars), &reynolds)
+            .unwrap();
+    let refs = ravl_aero::references(&file.header);
+    let t = ravl_aero::total_force_values(&point, &solution, refs, axes);
+    let totals = &v["cases"][0]["totals"];
+    for (key, want) in [("CD", t.cd), ("CDvis", t.cdv), ("Cm", t.cm)] {
+        assert_eq!(
+            totals[key].as_f64().unwrap().to_bits(),
+            want.to_bits(),
+            "{key}"
+        );
+    }
+    let blocks = ravl_aero::strip_force_blocks(&mesh, &solution, point.xyz_ref, axes.dir());
+    let strips: Vec<&serde_json::Value> = v["cases"][0]["surfaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["strips"].as_array().unwrap())
+        .collect();
+    let want: Vec<_> = blocks.iter().flat_map(|b| b.strips.iter()).collect();
+    assert_eq!(strips.len(), want.len());
+    assert_eq!(strips.len(), 10);
+    for (got, w) in strips.iter().zip(&want) {
+        for (key, x) in [("cd", w.cd), ("cdv", w.cdv), ("cm_c4", w.cm_c4)] {
+            assert_eq!(got[key].as_f64().unwrap().to_bits(), x.to_bits(), "{key}");
+        }
+    }
+    // Without the flag: no `polars` key, and the CDCL solve's numbers.
+    let plain = json(&["solve", "hb.avl", "--json"]);
+    assert!(plain.get("polars").is_none());
+    assert_ne!(plain["cases"][0]["totals"]["CDvis"], totals["CDvis"]);
 }

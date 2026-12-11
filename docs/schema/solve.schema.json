@@ -25,6 +25,11 @@
       "items": {
         "$ref": "#/$defs/skipped"
       }
+    },
+    "polars": {
+      "type": "string",
+      "minLength": 1,
+      "description": "ravl solve --polars FILE: the side file as given (T1101)."
     }
   },
   "required": [

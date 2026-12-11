@@ -225,6 +225,7 @@ The schema is `docs/schema/solve.schema.json`. For `test.avl`, shortened
 | `run` | string or `null` | The `.run` file read, or `null` without one (AVL's one default case) |
 | `cases` | array | The cases solved, in order, below |
 | `skipped` | array | One `{"case", "message"}` per case whose trim fails (the text's message, AVL's "Cannot trim" or "Trim convergence failed"); exit code 1 when not empty |
+| `polars` | string | Only with `--polars FILE` (T1101): the side file as given; the totals and strips then hold the section polars' drag and moments |
 
 Each case holds:
 

@@ -347,6 +347,39 @@ pub fn elliptic_load_twist(chord: impl Fn(f64) -> f64, ar: f64, cl: f64, eta: f6
     a1 * (1.0 + 4.0 * (1.0 - eta * eta).max(0.0).sqrt() / (2.0 * PI * c))
 }
 
+/// Thin-airfoil zero-lift angle and quarter-chord moment `(α_L0, cm_c/4)`
+/// (radians, per unit chord) of a camber line with slope `dzdx(x)`,
+/// `0 <= x <= 1`: `α_L0 = −(1/π) ∫ dz/dx (cos θ − 1) dθ`,
+/// `cm_c/4 = (π/4)(A2 − A1)`, `A_n = (2/π) ∫ dz/dx cos nθ dθ`,
+/// `x = (1 − cos θ)/2`, by the midpoint rule with `n` panels in `θ`.
+///
+/// Source: Anderson, *Fundamentals of Aerodynamics*, 6th ed., chapter 4
+/// (the cambered airfoil).
+pub fn thin_airfoil(dzdx: impl Fn(f64) -> f64, n: u32) -> (f64, f64) {
+    let h = PI / f64::from(n);
+    let (mut al0, mut a1, mut a2) = (0.0, 0.0, 0.0);
+    for k in 0..n {
+        let th = (f64::from(k) + 0.5) * h;
+        let s = dzdx(0.5 * (1.0 - th.cos())) * h;
+        al0 -= s * (th.cos() - 1.0) / PI;
+        a1 += 2.0 / PI * s * th.cos();
+        a2 += 2.0 / PI * s * (2.0 * th).cos();
+    }
+    (al0, PI / 4.0 * (a2 - a1))
+}
+
+/// Camber-line slope of the NACA 4-digit section with maximum camber `m`
+/// (fraction of chord) at `p` (fraction of chord), at `x`.
+///
+/// Source: Abbott and von Doenhoff, *Theory of Wing Sections*, section 6.4.
+pub fn naca4_camber_slope(m: f64, p: f64, x: f64) -> f64 {
+    if x < p {
+        2.0 * m / (p * p) * (p - x)
+    } else {
+        2.0 * m / ((1.0 - p) * (1.0 - p)) * (p - x)
+    }
+}
+
 /// The Fourier coefficients `A_1..A_n` of `Γ = 2 b V Σ A_n sin nθ` for a
 /// wing of aspect ratio `ar`, chord shape `chord(|η|)` and section angle of
 /// attack `twist(η)` (radians), `η = −cos θ`, with `a0 = 2π`, by
@@ -550,6 +583,26 @@ mod tests {
             let t2 = elliptic_load_twist(ch, ar, 2.0 * cl, 0.3);
             assert!(close(t2, 2.0 * t1, 1e-15));
         }
+    }
+
+    /// Thin-airfoil theory: a flat plate has neither zero-lift angle nor
+    /// moment; a parabolic camber line z = 4 h x (1 − x) gives
+    /// `α_L0 = −2h` and `cm_c/4 = −π h`; NACA 2412 gives the textbook
+    /// −2.08° and −0.053.
+    #[test]
+    fn thin_airfoil_values() {
+        assert_eq!(thin_airfoil(|_| 0.0, 100), (0.0, 0.0));
+        let h = 0.03;
+        let (al0, cm) = thin_airfoil(|x| 4.0 * h * (1.0 - 2.0 * x), 20000);
+        assert!(close(al0, -2.0 * h, 1e-8), "{al0}");
+        assert!(close(cm, -PI * h, 1e-8), "{cm}");
+        let (al0, cm) = thin_airfoil(|x| naca4_camber_slope(0.02, 0.4, x), 20000);
+        assert!(
+            (al0.to_degrees() + 2.08).abs() < 0.01,
+            "{}",
+            al0.to_degrees()
+        );
+        assert!((cm + 0.053).abs() < 0.001, "{cm}");
     }
 
     /// Area and MAC against Simpson's rule, which is exact for the linear

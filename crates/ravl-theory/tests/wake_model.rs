@@ -61,7 +61,11 @@ fn incidence_keeps_the_problem_linear() {
         assert!((near / cd / r1 - 1.0).abs() < 1e-12, "{deg}");
         // CL goes as tan(incidence) (not sin).
         let s = deg.to_radians().tan() / 1f64.to_radians().tan();
-        assert!((cl / cl1 / s - 1.0).abs() < 1e-12, "{deg}: {}", cl / cl1 / s - 1.0);
+        assert!(
+            (cl / cl1 / s - 1.0).abs() < 1e-12,
+            "{deg}: {}",
+            cl / cl1 / s - 1.0
+        );
     }
 }
 

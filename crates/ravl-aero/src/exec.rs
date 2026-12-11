@@ -32,7 +32,7 @@ use crate::sfforc::{
 };
 use crate::totals::{Totals, aero_totals, surface_viscous_drag};
 use crate::tpforc::{FarField, far_field, strip_circulations, trace_velocities, trefftz_trace};
-use crate::unit::all_unit_solutions;
+use crate::unit::all_unit_solutions_with_lu;
 use crate::velsum::{velocity_matrices, velsum};
 
 /// The two axis options of AVL's OPER menu that change what a run case's
@@ -1673,6 +1673,10 @@ pub struct Prepared {
     /// built on the first [`Prepared::solve_fast`]: the AVL-compatible
     /// path never pays for them.
     unit_v: std::sync::OnceLock<crate::velsum::UnitVelocities>,
+    /// The normalwash AIC matrix and its LU factors, kept for RAVL's own
+    /// extra right-hand sides (wake-lag derivatives).
+    aic: std::sync::Arc<crate::aic::Aic>,
+    lu: std::sync::Arc<crate::linsolve::Lu>,
     lines: Vec<crate::body::BodyLine>,
     trace: Vec<crate::tpforc::TraceStrip>,
 }
@@ -1702,12 +1706,15 @@ impl Prepared {
         let body_v = (!mesh.bodies.is_empty())
             .then(|| body_velocities(mesh, beta, &planes, source_core(header), rv));
         let at_control = body_v.as_ref().map(|b| b.at_control.as_slice());
-        let crate::unit::UnitSolutions {
-            g0,
-            gd,
-            gg,
-            warning,
-        } = all_unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
+        let (
+            crate::unit::UnitSolutions {
+                g0,
+                gd,
+                gg,
+                warning,
+            },
+            lu,
+        ) = all_unit_solutions_with_lu(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
         let mats = velocity_matrices(mesh, beta, &planes, &core);
         let lines = body_lines(mesh, beta, rv, planes.iysym);
         let trace = trefftz_trace(mesh, mach);
@@ -1728,9 +1735,23 @@ impl Prepared {
             warning,
             mats,
             unit_v: std::sync::OnceLock::new(),
+            aic: std::sync::Arc::new(aic),
+            lu: std::sync::Arc::new(lu),
             lines,
             trace,
         })
+    }
+
+    /// The normalwash AIC matrix this setup was factored from.
+    #[must_use]
+    pub fn aic(&self) -> &crate::aic::Aic {
+        &self.aic
+    }
+
+    /// The LU factors of [`Prepared::aic`].
+    #[must_use]
+    pub fn lu(&self) -> &crate::linsolve::Lu {
+        &self.lu
     }
 
     /// The unit solution of flow unit `u` (`GAM_U`: 0, 1, 2 the
@@ -1810,6 +1831,9 @@ impl Prepared {
             warning: self.warning,
             mats: self.mats.clone(),
             unit_v: std::sync::OnceLock::new(),
+            // The AIC does not depend on the reference point.
+            aic: self.aic.clone(),
+            lu: self.lu.clone(),
             lines: self.lines.clone(),
             trace: self.trace.clone(),
         })

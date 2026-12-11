@@ -228,6 +228,20 @@ pub fn all_unit_solutions(
     xyzref: [f64; 3],
     bodies: Option<&[Vec3]>,
 ) -> Result<UnitSolutions, LuError> {
+    all_unit_solutions_with_lu(mesh, aic, xyzref, bodies).map(|(s, _)| s)
+}
+
+/// [`all_unit_solutions`] and the LU factors it solved with, for callers
+/// that solve more right-hand sides later (RAVL's wake-lag derivatives).
+///
+/// # Errors
+/// As [`all_unit_solutions`].
+pub fn all_unit_solutions_with_lu(
+    mesh: &Mesh,
+    aic: &Aic,
+    xyzref: [f64; 3],
+    bodies: Option<&[Vec3]>,
+) -> Result<(UnitSolutions, Lu), LuError> {
     let lu = Lu::from_rows(aic.n, &aic.matrix)?;
     let g0 = solve_all(&lu, aic, unit_rhs(mesh, &aic.lvnc, xyzref, bodies))?;
     let gd = (0..mesh.n_controls)
@@ -248,12 +262,16 @@ pub fn all_unit_solutions(
             )
         })
         .collect::<Result<_, _>>()?;
-    Ok(UnitSolutions {
-        g0,
-        gd,
-        gg,
-        warning: lu.warning(),
-    })
+    let warning = lu.warning();
+    Ok((
+        UnitSolutions {
+            g0,
+            gd,
+            gg,
+            warning,
+        },
+        lu,
+    ))
 }
 
 /// Solve each right-hand side with `lu`, then one step of iterative

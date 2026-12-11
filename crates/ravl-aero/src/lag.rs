@@ -101,3 +101,64 @@ pub fn lag_distances(mesh: &Mesh) -> Vec<LagPair> {
     }
     out
 }
+
+/// The normalwash the wake lag adds per unit rate of change of a flow
+/// variable: at control point `k` of each pair's downstream surface,
+/// `-(1/vinf) sum_m AIC(k,m) gam(m) lag(k,m)` over the pair's upstream
+/// vortices `m` (the upstream normalwash arrives `lag/vinf` late, so a
+/// changing `gam` leaves it behind by that much). Zero on the rows that
+/// are not V.n equations (`LVNC` false) and on surfaces downstream of
+/// nothing.
+#[must_use]
+pub fn lag_normalwash(
+    mesh: &Mesh,
+    aic: &Aic,
+    gam: &[f64],
+    pairs: &[LagPair],
+    vinf: f64,
+) -> Vec<f64> {
+    assert_eq!(gam.len(), aic.n, "one circulation per vortex");
+    let mut dw = vec![0.0; aic.n];
+    for p in pairs {
+        let (si, sj) = (&mesh.surfaces[p.upstream], &mesh.surfaces[p.downstream]);
+        let cols = vortices(si);
+        let ni = cols.len();
+        for (r, k) in vortices(sj).enumerate() {
+            if !aic.lvnc[k] {
+                continue;
+            }
+            let row = &aic.row(k)[cols.clone()];
+            let lag = &p.distance[r * ni..(r + 1) * ni];
+            let s: f64 = row
+                .iter()
+                .zip(&gam[cols.clone()])
+                .zip(lag)
+                .map(|((a, g), l)| a * g * l)
+                .sum();
+            dw[k] -= s / vinf;
+        }
+    }
+    dw
+}
+
+/// The circulation that answers [`lag_normalwash`] (the lattice cancels
+/// the added normalwash): one back-substitution with the factored `lu`
+/// of `aic`. For `gam` the alpha unit solution this is the alpha-dot
+/// circulation per unit alpha-dot (radians per second at speed `vinf`).
+///
+/// # Errors
+/// [`LuError`](crate::linsolve::LuError) when `lu` does not fit.
+pub fn lag_gamma(
+    mesh: &Mesh,
+    aic: &Aic,
+    lu: &crate::linsolve::Lu,
+    gam: &[f64],
+    pairs: &[LagPair],
+    vinf: f64,
+) -> Result<Vec<f64>, crate::linsolve::LuError> {
+    let rhs: Vec<f64> = lag_normalwash(mesh, aic, gam, pairs, vinf)
+        .into_iter()
+        .map(|w| -w)
+        .collect();
+    lu.solve(&rhs)
+}

@@ -16,6 +16,9 @@ use ravl_io::run::names::RunNames;
 use ravl_io::run::read::{RunGetError, RunTables, read_run_bytes};
 use ravl_io::run::tables::{Constraint, ICTOT, IVTOT, UNNAMED, Variable};
 
+use ravl_cli::cli::CaseArg;
+use ravl_io::avl::AvlFile;
+
 use crate::check::{error_text, warning_lines};
 
 /// The run-case file beside `path` as AVL's start-up reads it, with its
@@ -51,7 +54,7 @@ fn run_file(path: &Path, controls: &[&[u8]]) -> Result<RunFile, String> {
 /// Runs `ravl solve`: the listing on stdout; the file's warnings and any
 /// error on stderr. Exit code 1 when the file can't be read or is refused,
 /// when the run case doesn't exist or needs trim, or when the solver stops.
-pub fn run(path: &Path, case: usize) -> ExitCode {
+pub fn run(path: &Path, case: CaseArg) -> ExitCode {
     let name = path.display().to_string();
     let fail = |msg: String| {
         eprintln!("ravl solve: {msg}");
@@ -86,67 +89,145 @@ pub fn run(path: &Path, case: usize) -> ExitCode {
         Ok(m) => m,
         Err(e) => return fail(format!("can't build the vortex lattice of {name}: {e}")),
     };
-    let axes = AxisOptions::default();
-    let control_names = file.control_names();
-    let point = match operating_point(&run, &file.header, control_names.len(), case - 1, axes) {
-        Ok(p) => p,
-        Err(ravl_aero::DirectError::Trimmed {
-            variable,
-            constraint,
-        }) => {
-            let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_string();
-            let var = if variable < IVTOT {
-                text(&Variable::ALL[variable].name())
-            } else {
-                control_names[variable - IVTOT].to_string()
+    let model = Model {
+        path,
+        name: &name,
+        file: &file,
+        mesh: &mesh,
+        run: &run,
+    };
+    match case {
+        CaseArg::One(case) => match model.listing(case) {
+            Ok(text) => print!("{text}"),
+            Err(Stop::Trim(why)) => {
+                return fail(format!(
+                    "{why}; ravl solve runs only run cases whose variables are all set directly"
+                ));
+            }
+            Err(Stop::Error(msg)) => return fail(msg),
+        },
+        CaseArg::All => {
+            let n = match &run {
+                RunFile::Read { tables, .. } => tables.nrun,
+                _ => 1,
             };
-            let by = if constraint <= ICTOT {
-                text(&Constraint::ALL[constraint - 1].name())
-            } else {
-                control_names[constraint - ICTOT - 1].to_string()
-            };
-            return fail(format!(
-                "run case {case} of {} needs trim ({var} is set by {by}); ravl solve runs \
-                 only run cases whose variables are all set directly",
-                companion_path(path, "run").display()
-            ));
+            if n == 0 {
+                return fail(format!(
+                    "{} holds no run cases",
+                    companion_path(path, "run").display()
+                ));
+            }
+            let mut skipped = 0;
+            for case in 1..=n {
+                match model.listing(case) {
+                    Ok(text) => print!("{text}"),
+                    Err(Stop::Trim(why)) => {
+                        eprintln!("ravl solve: skipped {why}");
+                        skipped += 1;
+                    }
+                    Err(Stop::Error(msg)) => return fail(msg),
+                }
+            }
+            if skipped > 0 {
+                let cases = |k: usize| format!("{k} run case{}", if k == 1 { "" } else { "s" });
+                return fail(format!(
+                    "{} of {} need trim and {} skipped; ravl solve runs only run cases whose \
+                     variables are all set directly",
+                    skipped,
+                    cases(n),
+                    if skipped == 1 { "was" } else { "were" }
+                ));
+            }
         }
-        Err(e) => {
-            let source = match run {
-                RunFile::Read { .. } => companion_path(path, "run").display().to_string(),
-                _ => format!("{name} (no run-case file read: AVL's one default case)"),
-            };
-            return fail(format!("{source}: {e}"));
-        }
-    };
-    let solution = match solve(&file, &mesh, &point, &vec![0.0; mesh.n_designs]) {
-        Ok(s) => s,
-        Err(e) => return fail(format!("can't solve run case {case} of {name}: {e}")),
-    };
-    let refs = references(&file.header);
-    let values = total_force_values(&point, &solution, refs, axes);
-    let run_title = match &run {
-        RunFile::Read { tables, .. } => tables.titles[case - 1]
-            .clone()
-            .unwrap_or_else(|| UNNAMED.trim_start().to_string()),
-        _ => UNNAMED.to_string(),
-    };
-    let head = TotalForceHeader {
-        title: &file.header.title,
-        n_surfaces: mesh.surfaces.len(),
-        n_strips: mesh.strips.len(),
-        n_vortices: mesh.vortices.len(),
-        refs,
-        xyz_ref: point.xyz_ref,
-        axes,
-        run_title: &run_title,
-    };
-    let controls: Vec<(&str, f64)> = control_names
-        .iter()
-        .copied()
-        .zip(point.delcon.iter().copied())
-        .collect();
-    let designs: Vec<(&str, f64)> = file.design_names().iter().map(|n| (*n, 0.0)).collect();
-    print!("{}", total_forces_text(&head, &values, &controls, &designs));
+    }
     ExitCode::SUCCESS
+}
+
+/// Why one run case printed no listing.
+enum Stop {
+    /// The case needs trim: what `run case N of X.run needs trim (...)`
+    /// says.
+    Trim(String),
+    /// Any other error, as printed after `ravl solve: `.
+    Error(String),
+}
+
+/// A loaded configuration and its run cases.
+struct Model<'a> {
+    path: &'a Path,
+    name: &'a str,
+    file: &'a AvlFile,
+    mesh: &'a Mesh,
+    run: &'a RunFile,
+}
+
+impl Model<'_> {
+    /// The FT listing of run case `case` (from 1), solved afresh: the
+    /// bodies set up about the case's own reference point (T098).
+    fn listing(&self, case: usize) -> Result<String, Stop> {
+        let (file, mesh, run) = (self.file, self.mesh, self.run);
+        let axes = AxisOptions::default();
+        let control_names = file.control_names();
+        let point = match operating_point(run, &file.header, control_names.len(), case - 1, axes) {
+            Ok(p) => p,
+            Err(ravl_aero::DirectError::Trimmed {
+                variable,
+                constraint,
+            }) => {
+                let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_string();
+                let var = if variable < IVTOT {
+                    text(&Variable::ALL[variable].name())
+                } else {
+                    control_names[variable - IVTOT].to_string()
+                };
+                let by = if constraint <= ICTOT {
+                    text(&Constraint::ALL[constraint - 1].name())
+                } else {
+                    control_names[constraint - ICTOT - 1].to_string()
+                };
+                return Err(Stop::Trim(format!(
+                    "run case {case} of {} needs trim ({var} is set by {by})",
+                    companion_path(self.path, "run").display()
+                )));
+            }
+            Err(e) => {
+                let source = match run {
+                    RunFile::Read { .. } => companion_path(self.path, "run").display().to_string(),
+                    _ => format!(
+                        "{} (no run-case file read: AVL's one default case)",
+                        self.name
+                    ),
+                };
+                return Err(Stop::Error(format!("{source}: {e}")));
+            }
+        };
+        let solution = solve(file, mesh, &point, &vec![0.0; mesh.n_designs]).map_err(|e| {
+            Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name))
+        })?;
+        let refs = references(&file.header);
+        let values = total_force_values(&point, &solution, refs, axes);
+        let run_title = match run {
+            RunFile::Read { tables, .. } => tables.titles[case - 1]
+                .clone()
+                .unwrap_or_else(|| UNNAMED.trim_start().to_string()),
+            _ => UNNAMED.to_string(),
+        };
+        let head = TotalForceHeader {
+            title: &file.header.title,
+            n_surfaces: mesh.surfaces.len(),
+            n_strips: mesh.strips.len(),
+            n_vortices: mesh.vortices.len(),
+            refs,
+            xyz_ref: point.xyz_ref,
+            axes,
+            run_title: &run_title,
+        };
+        let controls: Vec<(&str, f64)> = control_names
+            .iter()
+            .copied()
+            .zip(point.delcon.iter().copied())
+            .collect();
+        let designs: Vec<(&str, f64)> = file.design_names().iter().map(|n| (*n, 0.0)).collect();
+        Ok(total_forces_text(&head, &values, &controls, &designs))
+    }
 }

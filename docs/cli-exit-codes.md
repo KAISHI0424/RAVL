@@ -80,3 +80,5 @@ AVL's start-up stops; and `fs.txt`, AVL's strip-force MRF file for
 | `ravl solve testdes.avl --case 2` | No run case 2 | 1 |
 | `ravl solve stops.avl` | AVL stops on the blank value in `stops.run` | 1 |
 | `ravl solve testdes.avl --case 0` | Run cases count from 1 | 2 |
+| `ravl solve circle.avl --case all` | Every run case is solved | 0 |
+| `ravl solve bd.avl --case all` | Run cases that need trim are named and skipped | 1 |

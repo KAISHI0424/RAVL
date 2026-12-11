@@ -163,6 +163,19 @@ pub fn initial_response(
         .collect()
 }
 
+/// The real initial state that excites one mode alone (with its conjugate,
+/// for an oscillatory mode): `Re(a v)` for the mode's eigenvector `v` and
+/// a complex amplitude `a` (its phase picks where in the cycle the motion
+/// starts). Its free response ([`initial_response`]) is
+/// `Re(a v exp(lambda t))`.
+#[must_use]
+pub fn mode_initial_state(mode: &crate::eigen::Mode, a: crate::eigen::Complex) -> [f64; NSYS] {
+    std::array::from_fn(|i| {
+        let v = mode.vector[i];
+        a.re * v.re - a.im * v.im
+    })
+}
+
 /// The exact discrete system of a zero-order hold with sample time `dt`:
 /// `Phi = exp(A dt)` and `Gamma = integral_0^dt exp(A s) ds B`, both read
 /// from the exponential of `[[A, B], [0, 0]] dt`.

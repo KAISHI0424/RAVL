@@ -976,6 +976,27 @@ fn lifting_line_coefficients(
 /// 5.4 (lumped vortex element) and 11.1 (discrete vortex method), with the
 /// ground image of section 5.6 (the plate in ground effect).
 pub fn ground_flat_plate_2d(h_over_c: f64, n: usize) -> (f64, f64, f64) {
+    image_flat_plate_2d(h_over_c, n, -1.0)
+}
+
+/// [`ground_flat_plate_2d`] below a free surface (a constant-pressure
+/// boundary, AVL's `IZsym = −1`) at height `h_over_c` above the plate:
+/// the image has the plate's own circulation, so the surface cuts the
+/// lift. Returns `(cl_α, cm_α, cl_αα)` as [`ground_flat_plate_2d`] does
+/// (`cl_αα` tends to `+cl_α²/(8π h/c)` far away: the image speeds the
+/// flow up).
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., sections
+/// 5.4 and 11.1; the linearized free surface at infinite Froude number is
+/// a symmetry plane for the potential's perturbation with images of the
+/// same sign (Newman, *Marine Hydrodynamics*, section 6.18).
+pub fn free_surface_flat_plate_2d(h_over_c: f64, n: usize) -> (f64, f64, f64) {
+    image_flat_plate_2d(h_over_c, n, 1.0)
+}
+
+/// The lumped-vortex plate with one image row at depth `2h`, circulation
+/// `image` times the plate's (−1 ground, +1 free surface).
+fn image_flat_plate_2d(h_over_c: f64, n: usize, image: f64) -> (f64, f64, f64) {
     let dx = 1.0 / n as f64;
     let xv: Vec<f64> = (0..n).map(|j| (j as f64 + 0.25) * dx).collect();
     let mut a = vec![vec![0.0; n + 1]; n];
@@ -983,8 +1004,8 @@ pub fn ground_flat_plate_2d(h_over_c: f64, n: usize) -> (f64, f64, f64) {
         let xc = (i as f64 + 0.75) * dx;
         for (cell, &x) in row.iter_mut().zip(&xv) {
             let d = xc - x;
-            // Bound vortex and its image (2h below, opposite sign).
-            *cell = (-1.0 / d + d / (d * d + 4.0 * h_over_c * h_over_c)) / (2.0 * PI);
+            // Bound vortex and its image (2h away, `image` times as strong).
+            *cell = (-1.0 / d - image * d / (d * d + 4.0 * h_over_c * h_over_c)) / (2.0 * PI);
         }
         // Tangency w + V α = 0 per unit α and V.
         row[n] = -1.0;
@@ -997,8 +1018,8 @@ pub fn ground_flat_plate_2d(h_over_c: f64, n: usize) -> (f64, f64, f64) {
             .zip(&xv)
             .map(|(g, x)| g * (x - 0.25))
             .sum::<f64>();
-    // Image (counter-rotating, 2h below) streamwise velocity at each bound
-    // vortex: u = −Γ_j 2h / (2π (d² + 4h²)).
+    // The image's streamwise velocity at each bound vortex:
+    // u = image Γ_j 2h / (2π (d² + 4h²)).
     let h2 = 2.0 * h_over_c;
     let claa: f64 = 2.0
         * gamma
@@ -1008,7 +1029,7 @@ pub fn ground_flat_plate_2d(h_over_c: f64, n: usize) -> (f64, f64, f64) {
                 let u: f64 = gamma
                     .iter()
                     .zip(&xv)
-                    .map(|(gj, xj)| -gj * h2 / (2.0 * PI * ((xi - xj).powi(2) + h2 * h2)))
+                    .map(|(gj, xj)| image * gj * h2 / (2.0 * PI * ((xi - xj).powi(2) + h2 * h2)))
                     .sum();
                 gi * u
             })
@@ -1715,5 +1736,26 @@ mod tests {
                 "{c_h}: {gain} vs {sigma}"
             );
         }
+    }
+
+    #[test]
+    fn free_surface_flat_plate_2d_limits() {
+        let (cl, cm, _) = free_surface_flat_plate_2d(1e9, 9);
+        assert!((cl / (2.0 * PI) - 1.0).abs() < 1e-12 && cm.abs() < 1e-12);
+        // Lift falling towards the surface, load moving forward.
+        let mut last = 2.0 * PI;
+        for h in [2.0, 1.0, 0.5, 0.25] {
+            let (cl, cm, claa) = free_surface_flat_plate_2d(h, 400);
+            let (cl2, cm2, _) = free_surface_flat_plate_2d(h, 200);
+            assert!(
+                (cl2 / cl - 1.0).abs() < 1e-4 && (cm2 / cm - 1.0).abs() < 1e-3,
+                "{h}"
+            );
+            assert!(cl < last && cm > 0.0 && claa > 0.0, "{h}: {cl} {cm} {claa}");
+            last = cl;
+        }
+        let (cl, _, claa) = free_surface_flat_plate_2d(50.0, 100);
+        let point = cl * cl / (8.0 * PI * 50.0);
+        assert!((claa / point - 1.0).abs() < 1e-3, "{claa} vs {point}");
     }
 }

@@ -214,3 +214,26 @@ $ ravl grid plane.avl --vary alpha=0:4:3 --json -o carpet.json
 $ ravl grid vanilla.avl --vary mach=0:0.6:4 --vary xref=0:1:2 --fast --timing
 $ ravl grid plane.avl --states pitch.csv --derivatives -o pitch-derivatives.csv
 ```
+
+## Profile drag from section polars
+
+`ravl solve --polars FILE` takes each strip's profile drag from polar
+tables instead of the `.avl` file's `CDCL` lines (RAVL's own, not AVL's).
+FILE names one table per section, `surface, section, CSV file`, the CSV
+paths relative to FILE; each CSV has the columns `re,mach,alpha,cl,cd,cm`,
+one row per point, the rows of each Reynolds and Mach number together in
+increasing alpha. The strips' Reynolds numbers come from the
+run case's velocity and the ISA altitude of its density, so the run case
+needs both (here 30 m/s at sea level); run cases that need trim are
+refused. The strips' `cd` and `cdv` columns and the totals' `CDvis` then
+hold the polars' drag:
+
+```text
+# testcdcl-section: a polar for each of its two sections
+WING, 1, root.csv
+WING, 2, tip.csv
+```
+
+```console
+$ ravl solve testcdcl-section.avl --run section.run --polars section.polars --strips --output section-polars.txt
+```

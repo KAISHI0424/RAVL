@@ -4,7 +4,8 @@
 //! Each command runs, in a copy of the sample folder (the recipes write
 //! files there), with exit code 0; where output is shown it equals the
 //! real stdout. The replay recipe's keystroke file (T948) is copied
-//! in from `tests/data/operxfail`.
+//! in from `tests/data/operxfail`, the polar recipe's files (T1103) from
+//! `tests/data/polars`.
 
 use std::path::{Path, PathBuf};
 
@@ -61,7 +62,7 @@ fn run(dir: &Path, line: &str) -> std::process::Output {
 fn every_recipe_runs() {
     let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
     let list = recipes(&page);
-    assert_eq!(list.len(), 38);
+    assert_eq!(list.len(), 39);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -69,6 +70,17 @@ fn every_recipe_runs() {
         dir.join("plane-xfail.keys"),
     )
     .unwrap();
+    // T1103: the polar recipe's run case, side file and polars.
+    for f in ["section.run", "section.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(
+            workspace_root().join("tests/data/polars").join(f),
+            dir.join(f),
+        )
+        .unwrap();
+    }
+    // The side file shown on the page is the one used.
+    let side = std::fs::read_to_string(dir.join("section.polars")).unwrap();
+    assert!(page.contains(&format!("```text\n{side}```\n")), "{side}");
     let mut shown = 0;
     for (line, want) in &list {
         let out = run(&dir, line);
@@ -99,6 +111,7 @@ fn every_recipe_runs() {
         "designs.csv",
         "carpet.json",
         "pitch-derivatives.csv",
+        "section-polars.txt",
     ] {
         assert!(dir.join(file).is_file(), "{file}");
     }

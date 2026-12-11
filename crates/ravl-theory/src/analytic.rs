@@ -210,12 +210,108 @@ pub fn helmbold_lift_slope(ar: f64, beta: f64) -> f64 {
     2.0 * PI * ar / (2.0 + (ar * ar * beta * beta + 4.0).sqrt())
 }
 
+/// Roll damping `Clp` (per `pb/2V`) of an untwisted elliptic wing of aspect
+/// ratio `ar` with thin-airfoil sections (`a0 = 2π`), from lifting-line
+/// theory: `−π AR / (4 (AR + 4))`.
+///
+/// Source: the lifting-line (monoplane) equation solved in Fourier terms
+/// (Anderson, *Fundamentals of Aerodynamics*, 6th ed., chapter 5) for the
+/// antisymmetric twist `α = (pb/2V) 2y/b` of a rolling wing (Etkin and
+/// Reid, *Dynamics of Flight*, 3rd ed., chapter 5); for the elliptic chord
+/// only the `sin 2θ` term is excited. [`lifting_line_roll_damping`] gives
+/// the same for any planform.
+pub fn elliptic_roll_damping(ar: f64) -> f64 {
+    -PI * ar / (4.0 * (ar + 4.0))
+}
+
+/// Roll damping `Clp` (per `pb/2V`) of an untwisted wing of aspect ratio
+/// `ar` from Prandtl's lifting-line theory with `a0 = 2π`, for the chord
+/// shape `chord(η)` (any scale; `η = |2y/b|` from 0 at the root to 1 at the
+/// tip). The monoplane equation
+/// `Σ A_n sin nθ (sin θ + n μ) = μ α sin θ`, `μ = c a0 / (4 b)`, with
+/// `y = −(b/2) cos θ`, is collocated at `n_terms` equally spaced angles
+/// and `Cl = (π AR / 4) A_2`.
+///
+/// Source: Anderson, *Fundamentals of Aerodynamics*, 6th ed., chapter 5
+/// (the general lifting-line solution); Etkin and Reid, *Dynamics of
+/// Flight*, 3rd ed., chapter 5 (roll damping).
+pub fn lifting_line_roll_damping(chord: impl Fn(f64) -> f64, ar: f64, n_terms: usize) -> f64 {
+    // Scale the chord so the wing has b = 1 and S = 1/AR: mean chord 1/AR.
+    // Mean chord by the midpoint rule in eta = sin t, smooth at the tip
+    // even where the chord has a square-root edge.
+    let m = 4000u32;
+    let h = PI / 2.0 / f64::from(m);
+    let mean: f64 = (0..m)
+        .map(|k| {
+            let t = (f64::from(k) + 0.5) * h;
+            chord(t.sin()) * t.cos() * h
+        })
+        .sum();
+    let c = |eta: f64| chord(eta) / mean / ar;
+    let a0 = 2.0 * PI;
+    let n = n_terms;
+    let mut a = vec![vec![0.0; n + 1]; n];
+    for (k, row) in a.iter_mut().enumerate() {
+        let th = (k + 1) as f64 * PI / (n + 1) as f64;
+        let eta = -th.cos();
+        let mu = c(eta.abs()) * a0 / 4.0;
+        for (j, cell) in row.iter_mut().take(n).enumerate() {
+            let nn = (j + 1) as f64;
+            *cell = (nn * th).sin() * (th.sin() + nn * mu);
+        }
+        // Unit roll rate: alpha = 2y/b = eta.
+        row[n] = mu * eta * th.sin();
+    }
+    let x = solve_dense(a);
+    PI * ar / 4.0 * x[1]
+}
+
+/// Gaussian elimination with partial pivoting of an augmented matrix.
+fn solve_dense(mut a: Vec<Vec<f64>>) -> Vec<f64> {
+    let n = a.len();
+    for col in 0..n {
+        let piv = (col..n)
+            .max_by(|&i, &j| a[i][col].abs().total_cmp(&a[j][col].abs()))
+            .unwrap_or(col);
+        a.swap(col, piv);
+        let (top, rest) = a.split_at_mut(col + 1);
+        let pivot = &top[col];
+        for row in rest {
+            let f = row[col] / pivot[col];
+            for (cell, p) in row.iter_mut().zip(pivot).skip(col) {
+                *cell -= f * p;
+            }
+        }
+    }
+    let mut x = vec![0.0; n];
+    for r in (0..n).rev() {
+        let s: f64 = (r + 1..n).map(|k| a[r][k] * x[k]).sum();
+        x[r] = (a[r][n] - s) / a[r][r];
+    }
+    x
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn close(a: f64, b: f64, rel: f64) -> bool {
         (a - b).abs() <= rel * b.abs().max(f64::MIN_POSITIVE)
+    }
+
+    /// The lifting-line solver reproduces the elliptic wing's closed form.
+    #[test]
+    fn lifting_line_roll_damping_of_the_ellipse_is_the_closed_form() {
+        for ar in [2.0, 4.0, 8.0, 20.0] {
+            let got = lifting_line_roll_damping(|e| (1.0 - e * e).sqrt(), ar, 40);
+            assert!(
+                close(got, elliptic_roll_damping(ar), 1e-10),
+                "AR {ar}: {got} vs {}",
+                elliptic_roll_damping(ar)
+            );
+        }
+        // Strip theory (no induced flow) is the large-AR limit: -a0/8 = -π/4.
+        assert!(close(elliptic_roll_damping(1e9), -PI / 4.0, 1e-8));
     }
 
     /// Lift-slope formulas: the textbook limits and the Göthert form.

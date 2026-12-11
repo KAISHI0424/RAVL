@@ -10,6 +10,7 @@ mod fmt;
 mod input;
 mod mass;
 mod modes;
+mod response;
 mod runcases;
 mod solve;
 mod stl;
@@ -168,6 +169,35 @@ fn run(cli: Cli) -> ExitCode {
                 ..Default::default()
             },
         ),
+        Command::Response {
+            file,
+            case,
+            control,
+            gust,
+            step,
+            doublet,
+            time,
+            dt,
+            degrees,
+            quiet,
+        } => {
+            let input = match (control, gust) {
+                (Some(name), _) => response::Input::Control {
+                    name,
+                    step,
+                    doublet,
+                },
+                (None, Some(axis)) => response::Input::Gust {
+                    axis: ["u", "v", "w"]
+                        .iter()
+                        .position(|a| *a == axis)
+                        .expect("clap checked the axis"),
+                    step,
+                },
+                (None, None) => unreachable!("clap requires --control or --gust"),
+            };
+            response::run(&file, case, &input, (time, dt), degrees, quiet)
+        }
         Command::Modes {
             file,
             case,

@@ -21,6 +21,7 @@ Usage: `ravl <COMMAND>`
 | [`ravl modes`](#ravl-modes) | Trim every run case of a configuration as AVL's session does before its MODE menu, and print the eigenvalues of each case's dynamics as AVL's eigenvalue file (eig.txt) holds them |
 | [`ravl trim`](#ravl-trim) | Trim one run case of a configuration with AVL's Newton loop (EXEC, as OPER's X command does, also for a case that needs no trim) and print its iteration listing and the total forces (FT) |
 | [`ravl shear`](#ravl-shear) | Run one run case of a configuration and print AVL's shear force and bending moment along the span of each surface (the VM listing) |
+| [`ravl response`](#ravl-response) | Print the time history of a run case's linear dynamics (the state-space system `ravl modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states |
 | [`ravl completions`](#ravl-completions) | Print a completion script for ravl's subcommands and options in the given shell's language (install it as the shell's docs say) |
 
 ## `ravl check`
@@ -268,6 +269,28 @@ Usage: `ravl shear [OPTIONS] <FILE>`
 | `--json` |  |  | Print each case's shear and bending-moment curves as one JSON object instead (see docs/cli-json.md) |
 | `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |
 | `--force` |  |  | Replace an existing --output file |
+| `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
+
+## `ravl response`
+
+Print the time history of a run case's linear dynamics (the state-space system `ravl modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states
+
+Usage: `ravl response [OPTIONS] --step <SIZE> <FILE>`
+
+| Argument | Meaning |
+|----------|---------|
+| `<FILE>` | The .avl file (with the .run file, and the .mass file for the length unit and the mass, beside it) |
+
+| Option | Value | Default | Meaning |
+|--------|-------|---------|---------|
+| `--case` | `<N>` | `1` | The run case, from 1; every case before it is still trimmed in order, as the session does |
+| `--control` | `<NAME>` |  | Deflect this control (its name in the .avl file) |
+| `--gust` | `u, v, w` |  | Instead, a step gust along this body axis |
+| `--step` | `<SIZE>` |  | The control's deflection (its units, degrees for AVL's controls) or the gust's air velocity (the run case's speed units) |
+| `--doublet` | `<HALF>` |  | Make the control input a doublet: the step for HALF seconds, its negative for HALF seconds, then zero |
+| `--time` | `<END>` | `10` | The last time, seconds |
+| `--dt` | `<DT>` | `0.1` | The time step, seconds |
+| `--degrees` |  |  | Write the angles (theta, phi, psi) and rates (p, q, r) in degrees and degrees per second instead of radians |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `ravl completions`

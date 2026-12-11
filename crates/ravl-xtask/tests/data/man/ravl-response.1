@@ -1,0 +1,64 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH ravl-response 1  "ravl-response 0.0.1" 
+.SH NAME
+ravl\-response \- Print the time history of a run case\*(Aqs linear dynamics (the state\-space system `ravl modes` uses, about the case trimmed as AVL\*(Aqs session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states
+.SH SYNOPSIS
+\fBravl response\fR [\fB\-\-case\fR] [\fB\-\-control\fR] [\fB\-\-gust\fR] [\fB\-\-doublet\fR] [\fB\-\-time\fR] [\fB\-\-dt\fR] [\fB\-\-degrees\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-step\fR> <\fIFILE\fR> 
+.SH DESCRIPTION
+Print the time history of a run case\*(Aqs linear dynamics (the state\-space system `ravl modes` uses, about the case trimmed as AVL\*(Aqs session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states
+.SH OPTIONS
+.TP
+\fB\-\-case\fR \fI<N>\fR [default: 1]
+The run case, from 1; every case before it is still trimmed in order, as the session does
+.TP
+\fB\-\-control\fR \fI<NAME>\fR
+Deflect this control (its name in the .avl file)
+.TP
+\fB\-\-gust\fR \fI<AXIS>\fR
+Instead, a step gust along this body axis
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+u
+.IP \(bu 2
+v
+.IP \(bu 2
+w
+.RE
+.TP
+\fB\-\-step\fR \fI<SIZE>\fR
+The control\*(Aqs deflection (its units, degrees for AVL\*(Aqs controls) or the gust\*(Aqs air velocity (the run case\*(Aqs speed units)
+.TP
+\fB\-\-doublet\fR \fI<HALF>\fR
+Make the control input a doublet: the step for HALF seconds, its negative for HALF seconds, then zero
+.TP
+\fB\-\-time\fR \fI<END>\fR [default: 10]
+The last time, seconds
+.TP
+\fB\-\-dt\fR \fI<DT>\fR [default: 0.1]
+The time step, seconds
+.TP
+\fB\-\-degrees\fR
+Write the angles (theta, phi, psi) and rates (p, q, r) in degrees and degrees per second instead of radians
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+<\fIFILE\fR>
+The .avl file (with the .run file, and the .mass file for the length unit and the mass, beside it)
+.SH VERSION
+v0.0.1
+Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL\-3.0\-or\-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.

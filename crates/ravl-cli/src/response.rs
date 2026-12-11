@@ -1,0 +1,136 @@
+//! `ravl response FILE.avl` (task T881): the time history of a run case's
+//! linear dynamics (SYSMAT's system about the case trimmed as AVL's
+//! session does, as `ravl modes` builds it) after a control step or
+//! doublet, or a step gust, from rest, as CSV (`ravl_dyn::response`).
+
+use std::io::Write;
+use std::path::Path;
+use std::process::ExitCode;
+
+use ravl_cli::dynamics::{Outcome, session_systems};
+use ravl_dyn::response::{
+    doublet_response, gust_response, response_csv, response_csv_degrees, step_response,
+};
+use ravl_io::case::RunFile;
+
+use crate::modes::{load, wanted_cases};
+
+/// What disturbs the aircraft.
+#[derive(Debug, Clone)]
+pub enum Input {
+    /// A control deflected by `step` at `t = 0` and held, or as a doublet
+    /// (`step` for `half` seconds, then `-step` for `half`, then zero).
+    Control {
+        /// The control's name in the `.avl` file.
+        name: String,
+        /// The deflection, in the control's units (degrees for AVL's
+        /// controls).
+        step: f64,
+        /// A doublet's half period, seconds.
+        doublet: Option<f64>,
+    },
+    /// A step gust along a body axis (0 = u, 1 = v, 2 = w) of `step`
+    /// velocity units.
+    Gust {
+        /// The axis.
+        axis: usize,
+        /// The air's velocity.
+        step: f64,
+    },
+}
+
+/// The time points: `0, dt, 2 dt, ...` up to `end` (rounded to a whole
+/// number of steps).
+#[must_use]
+pub fn times(end: f64, dt: f64) -> Vec<f64> {
+    // Both are checked positive and finite by the argument parser.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let n = (end / dt).round() as usize;
+    #[allow(clippy::cast_precision_loss)]
+    (0..=n).map(|k| k as f64 * dt).collect()
+}
+
+/// Runs `ravl response`: the CSV on stdout, warnings and errors on
+/// stderr. Exit code 1 when the files can't be read, the run case doesn't
+/// exist or gets no system (its trim fails, it is ill-posed, or its mass,
+/// speed or inertia is zero), or the control doesn't exist.
+pub fn run(
+    path: &Path,
+    case: usize,
+    input: &Input,
+    (end, dt): (f64, f64),
+    degrees: bool,
+    quiet: bool,
+) -> ExitCode {
+    let name = path.display().to_string();
+    let fail = |msg: String| {
+        eprintln!("ravl response: {msg}");
+        ExitCode::FAILURE
+    };
+    let loaded = match load(path, quiet, "response") {
+        Ok(l) => l,
+        Err(code) => return code,
+    };
+    let n = match &loaded.run {
+        RunFile::Read { tables, .. } => tables.nrun,
+        _ => 0,
+    };
+    if let Err(msg) = wanted_cases(ravl_cli::cli::CaseArg::One(case), n, &loaded.run_name) {
+        return fail(msg);
+    }
+    let controls = loaded.file.control_names();
+    let control = match input {
+        Input::Control { name: wanted, .. } => match controls.iter().position(|c| c == wanted) {
+            Some(i) => Some(i),
+            None => {
+                let list = if controls.is_empty() {
+                    "it has none".to_string()
+                } else {
+                    format!("its controls: {}", controls.join(", "))
+                };
+                return fail(format!("{name} has no control named {wanted:?} ({list})"));
+            }
+        },
+        Input::Gust { .. } => None,
+    };
+    let outcomes = match session_systems(&loaded, &[case]) {
+        Ok(o) => o,
+        Err(msg) => return fail(msg),
+    };
+    let system = match outcomes.into_iter().next() {
+        Some((_, Outcome::System(cs))) => cs.system,
+        Some((_, Outcome::Skipped(lines))) => {
+            for l in &lines {
+                eprintln!("ravl response: {l}");
+            }
+            return ExitCode::FAILURE;
+        }
+        None => return fail(format!("run case {case} got no system")),
+    };
+    let t = times(end, dt);
+    let states = match (input, control) {
+        (Input::Control { step, doublet, .. }, Some(i)) => {
+            let mut u = vec![0.0; system.b[0].len()];
+            u[i] = *step;
+            match doublet {
+                Some(half) => doublet_response(&system.a, &system.b, &u, *half, &t),
+                None => step_response(&system.a, &system.b, &u, &t),
+            }
+        }
+        (Input::Gust { axis, step }, _) => {
+            let mut g = [0.0; 3];
+            g[*axis] = *step;
+            gust_response(&system.a, g, &t)
+        }
+        (Input::Control { .. }, None) => unreachable!("the control was found above"),
+    };
+    let csv = if degrees {
+        response_csv_degrees(&t, &states)
+    } else {
+        response_csv(&t, &states)
+    };
+    if std::io::stdout().lock().write_all(csv.as_bytes()).is_err() {
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}

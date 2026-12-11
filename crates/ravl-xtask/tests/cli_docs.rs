@@ -69,6 +69,7 @@ fn every_option_is_on_the_page() {
             "modes",
             "trim",
             "shear",
+            "response",
             "completions"
         ]
     );
@@ -112,7 +113,7 @@ fn every_option_is_on_the_page() {
             }
         }
     }
-    assert_eq!(options, 90);
+    assert_eq!(options, 99);
 }
 
 #[test]

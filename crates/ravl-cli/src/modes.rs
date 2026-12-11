@@ -15,19 +15,92 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use ravl_aero::{AxisOptions, Session, TRIM_ITERATIONS, case_constraints, references};
+use ravl_aero::references;
 use ravl_cli::cli::CaseArg;
+use ravl_cli::dynamics::{Loaded, Outcome, session_systems};
 use ravl_dyn::sysmat::ip;
-use ravl_dyn::{Eigenvalue, SysInputs, eig_file, eigenvalues, run_check, sysmat};
-use ravl_geom::apparent::apparent_mass;
+use ravl_dyn::{Eigenvalue, eig_file, eigenvalues};
 use ravl_geom::mesh::Mesh;
 use ravl_io::case::{RunFile, companion_path};
 
 use crate::check::{error_text, warning_lines};
 use crate::solve::{number, run_file};
 
-/// MODE's `EXEC` iterations (`NITER = 10` in MODE's `N` command).
-const MODE_ITERATIONS: usize = 10;
+/// Loads the configuration at `path` for `ravl <command>` (modes,
+/// response): its warnings (unless `quiet`) and errors on stderr, the
+/// run cases from the `.run` file beside it (which must hold some), the
+/// lattice and `UNITL`. `Err` with the exit code after printing why.
+pub(crate) fn load(path: &Path, quiet: bool, command: &str) -> Result<Loaded, ExitCode> {
+    let name = path.display().to_string();
+    let fail = |msg: String| {
+        eprintln!("ravl {command}: {msg}");
+        ExitCode::FAILURE
+    };
+    let bytes = std::fs::read(path).map_err(|e| fail(format!("can't read {name}: {e}")))?;
+    let dir = path.parent().unwrap_or(Path::new(""));
+    let latin1 = ravl_io::text::decode(&bytes).latin1;
+    let file = match ravl_geom::input::load_avl_bytes(&bytes, dir) {
+        Ok(f) => f,
+        Err(e) => {
+            let _ = std::io::stderr()
+                .lock()
+                .write_all(&error_text(&name, &bytes, latin1, &e));
+            return Err(ExitCode::FAILURE);
+        }
+    };
+    if !quiet {
+        let _ = std::io::stderr()
+            .lock()
+            .write_all(&warning_lines(&name, &file, latin1));
+    }
+    let run = match run_file(
+        &companion_path(path, "run"),
+        &file.control_name_bytes(),
+        quiet,
+    ) {
+        Ok(r) => r,
+        Err(msg) => {
+            eprintln!("{msg}");
+            return Err(ExitCode::FAILURE);
+        }
+    };
+    let run_name = companion_path(path, "run").display().to_string();
+    let RunFile::Read { tables, .. } = &run else {
+        return Err(fail(format!(
+            "{run_name}: can't be read; the eigenvalues need its run cases (mass, \
+             inertia, velocity)"
+        )));
+    };
+    if tables.nrun == 0 {
+        return Err(fail(format!("{run_name} holds no run cases")));
+    }
+    let mesh = Mesh::from_avl(&file, dir, latin1)
+        .map_err(|e| fail(format!("can't build the vortex lattice of {name}: {e}")))?;
+    Ok(Loaded {
+        file,
+        mesh,
+        run,
+        run_name,
+        unitl: Loaded::unitl_for(path),
+    })
+}
+
+/// The run cases `case` names (from 1), or the message when one is past
+/// the file's `n`.
+pub(crate) fn wanted_cases(case: CaseArg, n: usize, run_name: &str) -> Result<Vec<usize>, String> {
+    let wanted: Vec<usize> = match case {
+        CaseArg::All => (1..=n).collect(),
+        CaseArg::One(k) => vec![k],
+        CaseArg::List(ks) => ks,
+    };
+    match wanted.iter().find(|&&k| k > n) {
+        Some(k) => Err(format!(
+            "{run_name} has {n} run case{}, not {k}",
+            if n == 1 { "" } else { "s" }
+        )),
+        None => Ok(wanted),
+    }
+}
 
 /// Runs `ravl modes`: the eigenvalue file on stdout, warnings and errors
 /// on stderr. Exit code 1 when the files can't be read or are refused,
@@ -50,92 +123,24 @@ pub fn run(path: &Path, case: CaseArg, json: bool, eig: Option<&Path>, quiet: bo
         eprintln!("ravl modes: {msg}");
         ExitCode::FAILURE
     };
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
-        Err(e) => return fail(format!("can't read {name}: {e}")),
+    let loaded = match load(path, quiet, "modes") {
+        Ok(l) => l,
+        Err(code) => return code,
     };
-    let dir = path.parent().unwrap_or(Path::new(""));
-    let latin1 = ravl_io::text::decode(&bytes).latin1;
-    let file = match ravl_geom::input::load_avl_bytes(&bytes, dir) {
-        Ok(f) => f,
-        Err(e) => {
-            let _ = std::io::stderr()
-                .lock()
-                .write_all(&error_text(&name, &bytes, latin1, &e));
-            return ExitCode::FAILURE;
-        }
+    let run_name = loaded.run_name.clone();
+    let n = match &loaded.run {
+        RunFile::Read { tables, .. } => tables.nrun,
+        _ => 0,
     };
-    if !quiet {
-        let _ = std::io::stderr()
-            .lock()
-            .write_all(&warning_lines(&name, &file, latin1));
-    }
-    let run = match run_file(
-        &companion_path(path, "run"),
-        &file.control_name_bytes(),
-        quiet,
-    ) {
-        Ok(r) => r,
-        Err(msg) => {
-            eprintln!("{msg}");
-            return ExitCode::FAILURE;
-        }
+    let wanted = match wanted_cases(case, n, &run_name) {
+        Ok(w) => w,
+        Err(msg) => return fail(msg),
     };
-    let run_name = companion_path(path, "run").display().to_string();
-    let RunFile::Read { tables, .. } = &run else {
-        return fail(format!(
-            "{run_name}: can't be read; the eigenvalues need its run cases (mass, \
-             inertia, velocity)"
-        ));
+    let outcomes = match session_systems(&loaded, &wanted) {
+        Ok(o) => o,
+        Err(msg) => return fail(msg),
     };
-    let n = tables.nrun;
-    if n == 0 {
-        return fail(format!("{run_name} holds no run cases"));
-    }
-    let wanted: Vec<usize> = match case {
-        CaseArg::All => (1..=n).collect(),
-        CaseArg::One(k) => vec![k],
-        CaseArg::List(ks) => ks,
-    };
-    if let Some(k) = wanted.iter().find(|&&k| k > n) {
-        return fail(format!(
-            "{run_name} has {n} run case{}, not {k}",
-            if n == 1 { "" } else { "s" }
-        ));
-    }
-    let mesh = match Mesh::from_avl(&file, dir, latin1) {
-        Ok(m) => m,
-        Err(e) => return fail(format!("can't build the vortex lattice of {name}: {e}")),
-    };
-    // AVL's UNITL: the mass file's Lunit, 1 without a mass file.
-    let mass_path = companion_path(path, "mass");
-    let unitl = ravl_io::mass::read_mass_file(&mass_path)
-        .map(|m| m.length_unit.value)
-        .unwrap_or(1.0);
-    let app = apparent_mass(&mesh, unitl);
-    let refs = references(&file.header);
-    let deldes = vec![0.0; mesh.n_designs];
-    let axes = AxisOptions::default();
-    let mut session = Session::new();
-    let mut exec = |ir: usize, niter: usize| {
-        let c = case_constraints(&run, &file.header, mesh.n_controls, ir)
-            .map_err(|e| format!("{run_name}: {e}"))?;
-        session
-            .exec(&file, &mesh, &c, &deldes, niter, axes)
-            .map_err(|e| {
-                format!(
-                    "run case {} of {run_name}: {}",
-                    ir + 1,
-                    e.to_string().trim_end()
-                )
-            })
-    };
-    // OPER's X for every case, then MODE's N. A case whose X fails
-    // leaves the session where EXEC stopped, as in AVL; only MODE's own
-    // EXEC decides whether the case gets eigenvalues.
-    for ir in 0..n {
-        let _ = exec(ir, TRIM_ITERATIONS);
-    }
+    let refs = references(&loaded.file.header);
     let mut runs: Vec<(usize, Vec<Eigenvalue>)> = Vec::new();
     // The state of each case in `runs` (alpha and beta in degrees, the
     // velocity and mass parameters), for `--json`.
@@ -143,77 +148,23 @@ pub fn run(path: &Path, case: CaseArg, json: bool, eig: Option<&Path>, quiet: bo
     // Why a case asked for got no eigenvalues: its stderr lines (after
     // `ravl modes: `), in order.
     let mut skipped: Vec<(usize, Vec<String>)> = Vec::new();
-    for (ir, parval) in tables.parval.iter().enumerate().take(n) {
-        let c = match case_constraints(&run, &file.header, mesh.n_controls, ir) {
-            Ok(c) => c,
-            Err(e) => return fail(format!("{run_name}: {e}")),
-        };
-        let k = ir + 1;
-        let asked = wanted.contains(&k);
-        if !run_check(&c.icon) {
-            // MODE's N skips an ill-posed case without trimming it.
-            if asked {
-                skipped.push((
-                    k,
-                    vec![format!("skipped ill-posed run case {k} of {run_name}")],
-                ));
-            }
-            continue;
-        }
-        let trimmed = match exec(ir, MODE_ITERATIONS) {
-            Ok(t) => t,
-            Err(e) => {
-                if asked {
-                    skipped.push((k, vec![e]));
-                }
-                continue;
-            }
-        };
-        if !asked {
-            continue;
-        }
-        let t = &trimmed.solution.totals;
-        let f = &trimmed.solution.flow;
-        let v = |x: ravl_geom::Vec3| [x.x, x.y, x.z];
-        let inputs = SysInputs {
-            parval: *parval,
-            unitl,
-            sref: refs.sref,
-            cref: refs.cref,
-            bref: refs.bref,
-            amass: app.mass,
-            ainer: app.inertia,
-            vinf: v(f.vinf),
-            wrot: v(f.wrot),
-            cftot: v(t.loads.cf),
-            cmtot: v(t.loads.cm),
-            cftot_u: std::array::from_fn(|u| v(t.derivs.u[u].cf)),
-            cmtot_u: std::array::from_fn(|u| v(t.derivs.u[u].cm)),
-            cftot_d: t.derivs.d.iter().map(|d| v(d.cf)).collect(),
-            cmtot_d: t.derivs.d.iter().map(|d| v(d.cm)).collect(),
-        };
-        let system = match sysmat(&inputs) {
-            Ok(s) => s,
-            Err(missing) => {
-                let mut lines: Vec<String> = missing
-                    .iter()
-                    .map(|m| format!("run case {k} of {run_name}: {}", m.message()))
-                    .collect();
-                lines.push(format!("eigenmodes not computed for run case {k}"));
+    for (k, outcome) in outcomes {
+        let cs = match outcome {
+            Outcome::System(cs) => cs,
+            Outcome::Skipped(lines) => {
                 skipped.push((k, lines));
                 continue;
             }
         };
-        match eigenvalues(&system.a, inputs.parval[ip::VEE], refs.bref, unitl) {
+        match eigenvalues(&cs.system.a, cs.parval[ip::VEE], refs.bref, loaded.unitl) {
             Ok(mut values) => {
                 values.sort_by(|a, b| a.re.total_cmp(&b.re).then(b.im.total_cmp(&a.im)));
                 runs.push((k, values));
-                let deg = 180.0 / std::f64::consts::PI;
                 states.push(serde_json::json!({
-                    "alpha": number(trimmed.point.alpha * deg),
-                    "beta": number(trimmed.point.beta * deg),
-                    "velocity": number(inputs.parval[ip::VEE]),
-                    "mass": number(inputs.parval[ip::MASS]),
+                    "alpha": number(cs.alpha),
+                    "beta": number(cs.beta),
+                    "velocity": number(cs.parval[ip::VEE]),
+                    "mass": number(cs.parval[ip::MASS]),
                 }));
             }
             Err(e) => {
@@ -222,7 +173,7 @@ pub fn run(path: &Path, case: CaseArg, json: bool, eig: Option<&Path>, quiet: bo
         }
     }
     let failed = !skipped.is_empty();
-    let eig_text = eig_file(&file.header.title, &runs);
+    let eig_text = eig_file(&loaded.file.header.title, &runs);
     if let Some(eig) = eig
         && let Err(e) = std::fs::write(eig, &eig_text)
     {

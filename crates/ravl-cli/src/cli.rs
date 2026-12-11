@@ -496,6 +496,53 @@ pub enum Command {
         #[arg(short, long)]
         quiet: bool,
     },
+    /// Print the time history of a run case's linear dynamics (the
+    /// state-space system `ravl modes` uses, about the case trimmed as
+    /// AVL's session does) after a control step or doublet, or a step
+    /// gust, from rest, as CSV: the time, then the twelve states
+    Response {
+        /// The .avl file (with the .run file, and the .mass file for the
+        /// length unit and the mass, beside it)
+        file: PathBuf,
+        /// The run case, from 1; every case before it is still trimmed
+        /// in order, as the session does
+        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
+        case: usize,
+        /// Deflect this control (its name in the .avl file)
+        #[arg(
+            long,
+            value_name = "NAME",
+            required_unless_present = "gust",
+            conflicts_with = "gust"
+        )]
+        control: Option<String>,
+        /// Instead, a step gust along this body axis
+        #[arg(long, value_name = "AXIS", value_parser = ["u", "v", "w"])]
+        gust: Option<String>,
+        /// The control's deflection (its units, degrees for AVL's
+        /// controls) or the gust's air velocity (the run case's speed
+        /// units)
+        #[arg(long, value_name = "SIZE", value_parser = finite, allow_negative_numbers = true)]
+        step: f64,
+        /// Make the control input a doublet: the step for HALF seconds,
+        /// its negative for HALF seconds, then zero
+        #[arg(long, value_name = "HALF", value_parser = positive, conflicts_with = "gust")]
+        doublet: Option<f64>,
+        /// The last time, seconds
+        #[arg(long, value_name = "END", default_value_t = 10.0, value_parser = positive)]
+        time: f64,
+        /// The time step, seconds
+        #[arg(long, value_name = "DT", default_value_t = 0.1, value_parser = positive)]
+        dt: f64,
+        /// Write the angles (theta, phi, psi) and rates (p, q, r) in
+        /// degrees and degrees per second instead of radians
+        #[arg(long)]
+        degrees: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
+    },
     /// Print a completion script for ravl's subcommands and options in
     /// the given shell's language (install it as the shell's docs say)
     Completions {
@@ -523,6 +570,14 @@ fn finite(s: &str) -> Result<f64, String> {
     match s.parse::<f64>() {
         Ok(v) if v.is_finite() => Ok(v),
         _ => Err("must be a finite number".into()),
+    }
+}
+
+/// A finite number above zero, for `ravl response`'s times.
+fn positive(s: &str) -> Result<f64, String> {
+    match s.parse::<f64>() {
+        Ok(v) if v.is_finite() && v > 0.0 => Ok(v),
+        _ => Err("must be a finite number above zero".into()),
     }
 }
 
@@ -714,6 +769,7 @@ impl Command {
             | Command::Hinge { .. }
             | Command::Shear { .. }
             | Command::Completions { .. }
+            | Command::Response { .. }
             | Command::Trim { .. }
             | Command::Modes { .. } => None,
         }
@@ -783,6 +839,7 @@ mod tests {
                 "modes",
                 "trim",
                 "shear",
+                "response",
                 "completions"
             ]
         );

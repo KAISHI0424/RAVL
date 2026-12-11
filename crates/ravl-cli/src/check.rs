@@ -324,6 +324,9 @@ pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -
                     return ExitCode::FAILURE;
                 }
             }
+            // T818: reference values AVL changes or keeps silently.
+            let (refs_text, refs_error) = reference_lines(&name, &bytes, &file);
+            print!("{refs_text}");
             // The .run file AVL's start-up reads beside the .avl file
             // (task T628).
             let run_crashed = if crate::input::is_stdin(path) {
@@ -348,7 +351,7 @@ pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -
                     return ExitCode::FAILURE;
                 }
             }
-            if run_crashed {
+            if run_crashed || refs_error {
                 ExitCode::FAILURE
             } else {
                 ExitCode::SUCCESS
@@ -362,6 +365,70 @@ pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -
             ExitCode::FAILURE
         }
     }
+}
+
+/// What `ravl check` says about the reference values `Sref Cref Bref`
+/// (the fourth significant line; T818), and whether any is an error:
+///
+/// - zero or less: `<name>:<line>:<col>: warning: Sref is 0, not positive;
+///   AVL uses 1 instead` (AVL's INPUT sets it to 1 without a word);
+/// - NaN or infinite: `<name>:<line>:<col>: error: Sref is NaN, not a
+///   finite number; AVL keeps it and its results are NaN (RAVL's solver
+///   refuses it)`.
+///
+/// The column is the value's own on that line.
+pub fn reference_lines(name: &str, bytes: &[u8], file: &AvlFile) -> (String, bool) {
+    let h = &file.header;
+    let values = [("Sref", h.sref), ("Cref", h.cref), ("Bref", h.bref)];
+    if values.iter().all(|(_, v)| v.is_finite() && *v > 0.0) {
+        return (String::new(), false);
+    }
+    let decoded = ravl_io::text::decode(bytes);
+    let line = ravl_io::lexer::significant_lines_in(&decoded.text, decoded.latin1).nth(3);
+    // The byte offsets in the line of its first three fields (separated by
+    // blanks, tabs or commas, as a list-directed READ takes them).
+    let starts: Vec<usize> = line.map_or_else(Vec::new, |l| {
+        let mut out = Vec::new();
+        let mut inside = false;
+        for (i, c) in l.full.char_indices() {
+            let sep = matches!(c, ' ' | '\t' | ',');
+            if !sep && !inside {
+                out.push(i);
+            }
+            inside = !sep;
+        }
+        out
+    });
+    let mut text = String::new();
+    let mut error = false;
+    // Short: 0, -12, 0.5; 1e300, 1e-9 in exponent form.
+    let show = |v: f64| {
+        if v == 0.0 || !v.is_finite() || (1e-4..1e16).contains(&v.abs()) {
+            format!("{v}")
+        } else {
+            format!("{v:e}")
+        }
+    };
+    for (k, (label, v)) in values.iter().enumerate() {
+        let shown = show(*v);
+        let at = match (line, starts.get(k)) {
+            (Some(l), Some(&b)) => format!("{}:{}", l.number, l.column_at(b + 1)),
+            (Some(l), None) => format!("{}:{}", l.number, l.column),
+            _ => "0:0".to_string(),
+        };
+        if !v.is_finite() {
+            error = true;
+            text.push_str(&format!(
+                "{name}:{at}: error: {label} is {shown}, not a finite number; AVL keeps it and its \
+                 results are NaN (RAVL's solver refuses it)\n"
+            ));
+        } else if *v <= 0.0 {
+            text.push_str(&format!(
+                "{name}:{at}: warning: {label} is {shown}, not positive; AVL uses 1 instead\n"
+            ));
+        }
+    }
+    (text, error)
 }
 
 /// What `ravl check` prints after the report about the run-case file AVL's

@@ -12,7 +12,8 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-1. T350 `ravl solve` (the harness T330 and the force check T331 are done), then T351, T355; T266, T362, T363 are unblocked
+1. Fast iteration (Phase 10, improvement plan Wave B, Kaishi approved 2026-12-10): T785 mesh fingerprint, then T787 factor once, T788 and T789 fast VELSUM, T790 to T792 Prepared batches and trim
+1b. T350 `ravl solve` (2nd porting thread owns crates/ravl-cli since 2026-12-11) (the harness T330 and the force check T331 are done), then T351, T355; T266, T362, T363 are unblocked
 2. T749 `aoutput_bug.f` check
 3. Listings: FSB in the builder T744, its sideslipped state T745, T746 and consistency T747; image planes T724, run case 2 T727, T728
 4. Trim (EXEC T332 to T335, T707, T732, T733 done 2026-12-07): follow-ups T782 to T786, T763 (T750 to T757, T760 to T762, T764 to T769, T771 to T781 done; how it works: docs/trim.md); T770 after T350; the trim setups T370, T094, T095; in the CLI T759, T758 after T350
@@ -22,7 +23,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 8. T159 and T091 benchmarks, T382 xtask tests read clap, T383 merge-train scripts in the repository
 9. (Phase 8b theory tasks are worked in their own thread since 2026-12-06; T719, T720 and T743 were added for it on 2026-12-07.)
 10. For Kaishi: T384, how security advisories should gate pull requests; T396, what `ravl solve` does about AVL's stale body setup; T399, whether to print a neutral point by its definition next to AVL's
-11. Task numbers: the porting thread's new tasks continue at T779 (T400 to T699 belong to the theory, extension and second porting threads)
+11. Task numbers: the porting thread's new tasks continue at T812 (T400 to T699 belong to the theory, extension and second porting threads)
 
 **CI (2026-12-06):** GitHub Actions stopped starting jobs overnight (private-repo minutes used up); Kaishi made the repository public that morning, so CI is free again and the held pull requests are merged in stack order as they turn green.
 
@@ -532,7 +533,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T704 | [auto] | S | `ravl solve --case all`: run every direct run case of a file in order, one FT block per case; a case that needs trim is named and skipped, and the exit code says so | T350 | Snapshot for a sample with direct and trimmed cases; exit codes for all direct, some skipped and none direct | todo |
 | T705 | [auto] | S | `ravl shear <file.avl> [--case N]`: print the shear and bending-moment listing of the VM command | T350, T395 | Snapshot tests for vanilla and bd; equal to the reference `text/vm-1.txt` except the version line where the state is the reference's | todo |
 | T717 | [auto] | S | `ravl solve --mrf <dir>`: also write AVL's machine-readable files (`ft-1.txt`, `st-1.txt`, `sb-1.txt`, `sm-1.txt`, `fn-1.txt`, `fs-1.txt`) for the solved case into a directory | T350, T388, T397, T398 | For vanilla, each file equals the corresponding `ravl_aero` writer's output byte for byte; an unwritable directory gives an exact error and exit code 1 | todo |
-| T718 | [auto] | S | `ravl diff-mrf <a> <b> [--tol X]`: compare two MRF files as the tests do (labels and layout exact, numbers to a tolerance of each line's largest) and print the worst line, so users can diff RAVL against AVL | T102 | Exit 0 on vanilla's AVL file against RAVL's at 1e-10, exit 1 with the exact line message when a number is moved by 1e-6; unit tests for a missing line and a changed label | todo |
+| T718 | [auto] | S | `ravl diff-mrf <a> <b> [--tol X]`: compare two MRF files as the tests do (labels and layout exact, numbers to a tolerance of each line's largest) and print the worst line, so users can diff RAVL against AVL | T102 | Exit 0 on vanilla's AVL file against RAVL's at 1e-10, exit 1 with the exact line message when a number is moved by 1e-6; unit tests for a missing line and a changed label | done 2026-12-07 (task/T718-diff-mrf) |
 | T734 | [auto] | S | `ravl shear --mrf <file>`: also write the VM MRF file | T705 | For vanilla the file equals `shear_bending_mrf`'s output byte for byte; an unwritable path gives an exact error and exit code 1 | todo |
 | T735 | [auto] | S | `ravl derivs --json`: the ST (or SB with `--body`) derivatives as JSON with the geometry JSON's number rules | T379 | Snapshot tests for vanilla and bd; JSON schema in `docs/schema/` and a test that the output validates | todo |
 | T736 | [auto] | S | `ravl hinge --json`: the hinge moments as JSON | T380 | Snapshot test for vanilla; schema and validation test | todo |
@@ -663,6 +664,38 @@ Theory checks from the cross-check plan (https://claude.ai/artifact/LKEdop9YB3QN
 | T668 | [auto] | S | `ravl stl --sharp-te <fraction>` (and the same for OBJ/VTK output once those flags exist): close blunt trailing edges with `CaseSolids::with_sharp_trailing_edges` | T666, T633 | Help and man snapshots updated; bad fractions give the exact error and exit 2; b737 output differs from the default only in the wing solids, which equal the library's sharpened meshes bit for bit | done 2026-12-07 (task/T668-stl-sharp-te): `ravl stl --sharp-te FRACTION` (finite, from 0; else usage error exit 2) through `MeshOptions::sharp_te` with `--chord-points`. OBJ/VTK flags don't exist yet (their CLI task will reuse it). tests/stl_sharp_te.rs: every sample equals the library's bytes at 0.01 (22 of 24 change) and with --chord-points 9; 0 gives the default file; b737's 2 wing solids and bd's wing equal `with_sharp_trailing_edges` bit for bit with fewer triangles, bd's body unchanged; exact usage errors; help text, completions and man pages updated |
 | T669 | [auto] | S | `ravl stl --format stl\|obj\|vtk`: write the case's solids as OBJ (`CaseSolids::obj`) or VTK (`CaseSolids::vtk`) with every other option; default output FILE.obj / FILE.vtk | T663, T664, T668 | Every sample's OBJ and VTK equal the library's bytes; with the other options too; `--ascii` with OBJ/VTK and an unknown format are usage errors with exact text | done 2026-12-07 (task/T669-stl-format): `--format` (clap value enum, default stl); f32 note only for STL; `--ascii` + obj/vtk exits 2 before reading; tests/stl_format.rs (24 samples, 4 option combinations, default names, usage errors); docs/stl-export.md row and example; help, completions and man pages updated |
 | T670 | [auto] | S | `ravl diff-mrf` on RAVL's own MRF output: once T102 writes MRF files, compare RAVL's vanilla files with AVL's through the command (T718's tests use AVL's reference files and edited copies only, as no RAVL MRF writer exists yet) | T718, T102 | `ravl diff-mrf` exits 0 on every vanilla MRF file of RAVL's against AVL's at `--tol 1e-10`, and prints the worst line | todo |
+
+## Phase 10: Fast iteration (improvement plan, Wave B)
+
+From the improvement plan Kaishi approved on 2026-12-10 (https://claude.ai/artifact/2RR4cCbyG418WH7NHimEXg). Every feature is an option; AVL-compatible mode stays the default and its results stay bit for bit. Wave A (accuracy) rows follow later.
+
+| ID | Tag | Size | Task | Deps | Check | Status |
+|---|---|---|---|---|---|---|
+| T787 | [auto] | S | Factor the influence matrix once and share the LU among unit, control and design solutions (plan B1) | T082 | Bit-identical results on every sample; b737 setup benchmark drops by at least one LU time; AVL-compatible results unchanged bit for bit | todo |
+| T788 | [auto] | S | Unit velocities: per unit flow and per control, the velocity at control points and bound midpoints, summed once per geometry (plan B2a) | T787 | Equal to VELSUM's per-unit sums to 1e-13 relative on every sample; AVL-compatible results unchanged bit for bit | todo |
+| T789 | [auto] | S | Fast VELSUM: per-state velocities as an O(N) combination of T788 (plan B2b) | T788 | Matches exact VELSUM to 1e-12 relative on every reference state; proptest on random states; b737 per-state time under 1 ms; AVL-compatible results unchanged bit for bit | todo |
+| T790 | [auto] | S | Prepared model: everything per geometry and Mach (mesh, factor, unit solutions and velocities), reusing T785's mesh fingerprint (plan B3a) | T789, T785 | Same forces as solve to 1e-12 on every untrimmed reference case; AVL-compatible results unchanged bit for bit | todo |
+| T791 | [auto] | S | Prepared::evaluate for a batch of states, parallel over states (plan B3b) | T790 | Parallel results bit-identical to serial; batch of 1 equals single evaluate; AVL-compatible results unchanged bit for bit | todo |
+| T792 | [auto] | S | Trim inside Prepared (Newton on the factored matrix) (plan B3c) | T790, T335 | Equals EXEC's trimmed states to 1e-10 on every trimmed reference case; AVL-compatible results unchanged bit for bit | todo |
+| T793 | [auto] | S | Cost-budget benchmark: states per second and setup time on b737 and plane, feature on and off in the same run; nightly job fails when a ratio passes its budget (a CI-change task) (plan B3d) | T791 | Job runs; an injected slowdown fails it; AVL-compatible results unchanged bit for bit | todo |
+| T794 | [needs-you] | S | Choose the sweep file format (TOML proposed in the improvement plan) (plan B4a) | none | Decision recorded; AVL-compatible results unchanged bit for bit | todo |
+| T795 | [auto] | S | Sweep file parser and schema with exact errors (plan B4b) | T794 | Valid, invalid and edge-case files; errors name the line; AVL-compatible results unchanged bit for bit | todo |
+| T796 | [auto] | S | Parameter binding: set .avl model values by path (surface, section, control, body, run-case values) and derived expressions (plan B4c) | T795 | Round trip: a bound model written with write_avl equals editing the file by hand; AVL-compatible results unchanged bit for bit | todo |
+| T797 | [auto] | S | Sampling: lists, ranges, full factorial, Latin hypercube with a seed (plan B4d) | T795 | Counts and seeds reproducible; proptest on bounds; AVL-compatible results unchanged bit for bit | todo |
+| T798 | [auto] | S | Sweep runner: geometries in parallel (single-threaded kernels inside), states per geometry via Prepared (plan B4e) | T791, T796, T797 | Each row equals a single ravl solve of that case to 1e-12; AVL-compatible results unchanged bit for bit | todo |
+| T799 | [auto] | S | CSV results writer (inputs, forces, derivatives, trim, modes) (plan B5a) | T798 | Snapshot test; column order stable; AVL-compatible results unchanged bit for bit | todo |
+| T800 | [auto] | S | Parquet writer (Apache-2.0 arrow crates, checked by cargo deny) (plan B5b) | T799 | Read back equals the CSV values bit for bit; AVL-compatible results unchanged bit for bit | todo |
+| T801 | [auto] | S | `ravl sweep` CLI command with progress and a summary (plan B5c) | T799, T350 | CLI tests; exit codes; AVL-compatible results unchanged bit for bit | todo |
+| T802 | [auto] | S | Geometry sensitivities by central differences, parallel over parameters (plan B6a) | T798 | Matches a fine finite-difference reference to 1e-6 on plane; AVL-compatible results unchanged bit for bit | todo |
+| T803 | [auto] | S | Step-size control and error estimate for T802 (plan B6b) | T802 | Error estimate bounds the true error on analytic wings; AVL-compatible results unchanged bit for bit | todo |
+| T804 | [auto] | S | Sensitivity columns in the sweep output (plan B6c) | T802, T799 | Snapshot test; AVL-compatible results unchanged bit for bit | todo |
+| T805 | [auto] | S | ravl-py crate with PyO3: load, prepare, evaluate (plan B7a) | T791 | Python tests equal Rust results bit for bit; AVL-compatible results unchanged bit for bit | todo |
+| T806 | [auto] | S | numpy arrays for strip and vortex outputs (plan B7b) | T805 | Shapes and values match Rust; AVL-compatible results unchanged bit for bit | todo |
+| T807 | [auto] | S | Sweep API and pandas-friendly table from Python (plan B7c) | T805, T798 | Equal to the CSV of the same sweep; AVL-compatible results unchanged bit for bit | todo |
+| T808 | [auto] | S | CI wheels for Linux, Windows, macOS with maturin (a CI-change task) (plan B7d) | T805 | Wheels install and pass tests on all three systems; AVL-compatible results unchanged bit for bit | todo |
+| T809 | [needs-you] | S | Create the PyPI project and its trusted-publisher link (plan B7e) | T808 | pip install ravl works; AVL-compatible results unchanged bit for bit | todo |
+| T810 | [auto] | M | Incremental matrix update for one moved surface (rows and columns only); split before starting (plan B8a) | T790 | Equals a full rebuild to 1e-12; AVL-compatible results unchanged bit for bit | todo |
+| T811 | [auto] | M | Schur-complement factor update for that surface; split before starting (plan B8b) | T810 | Solutions equal a full factor to 1e-10; tail sweep at least 3 times faster; AVL-compatible results unchanged bit for bit | todo |
 
 ## Things only Kaishi can provide
 

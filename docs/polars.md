@@ -42,7 +42,10 @@ re,mach,alpha,cl,cd,cm
 `write_polar_csv` writes sets back so that they read back exactly.
 `PolarSet::at_alpha` looks a set up in alpha, and `lookup` looks a list of
 sets up at a Reynolds number and alpha (linear in log Re between the two
-sets around it), with `LookupError` when it has no answer.
+sets around it), with `LookupError` when it has no answer. `lookup_mach`
+works at any Mach number between the sets' own (linear in Mach between
+the two nearest), with `MachLookupError` naming the Mach number whose
+lookup failed.
 
 ## Which section uses which polar: the side file
 
@@ -185,7 +188,7 @@ assert!(with.totals.loads.cm.y < without.totals.loads.cm.y);
 ## Tests
 
 The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
-`polar_lookup.rs`, `polar_reynolds.rs` (ravl-io). The lookups and the
+`polar_lookup.rs`, `polar_reynolds.rs`, `polar_mach.rs` (ravl-io). The lookups and the
 side file: `polar_cl_lookup.rs`, `span_polars.rs`, `polar_side_file.rs`,
 `case_polars.rs`, `strip_reynolds.rs`. Solving and trimming:
 `polar_drag.rs`, `section_moment.rs`, `polar_solve.rs`,

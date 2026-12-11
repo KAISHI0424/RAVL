@@ -808,3 +808,81 @@ pub fn lookup(
         cm: lerp(a.cm, b.cm),
     })
 }
+
+/// Why [`lookup_mach`] has no answer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MachLookupError {
+    /// There are no sets.
+    NoSets,
+    /// The Mach number lies outside the sets' Mach numbers (or is NaN).
+    OutsideMach {
+        /// The Mach number asked for.
+        mach: f64,
+        /// The lowest set's.
+        first: f64,
+        /// The highest set's.
+        last: f64,
+    },
+    /// A Mach number the answer needs has no answer ([`lookup`]'s error).
+    At {
+        /// That Mach number.
+        mach: f64,
+        /// [`lookup`]'s refusal there.
+        error: LookupError,
+    },
+}
+
+impl fmt::Display for MachLookupError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoSets => write!(f, "no polars"),
+            Self::OutsideMach { mach, first, last } => write!(
+                f,
+                "Mach {mach} is outside the polars' range {first} to {last}"
+            ),
+            Self::At { mach, error } => write!(f, "at Mach {mach}: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for MachLookupError {}
+
+/// [`lookup`] at any Mach number between the sets' own: at a set's Mach
+/// number that [`lookup`] exactly; between two, [`lookup`] at the two
+/// nearest Mach numbers around it, then linear in Mach.
+///
+/// # Errors
+/// [`MachLookupError`]: a Mach number outside the sets' range, or a
+/// [`lookup`] error at a Mach number the answer needs (naming it).
+pub fn lookup_mach(
+    sets: &[PolarSet],
+    mach: f64,
+    reynolds: f64,
+    alpha: f64,
+) -> Result<PolarPoint, MachLookupError> {
+    let mut machs: Vec<f64> = sets.iter().map(|s| s.mach).collect();
+    machs.sort_by(f64::total_cmp);
+    machs.dedup();
+    let (Some(&first), Some(&last)) = (machs.first(), machs.last()) else {
+        return Err(MachLookupError::NoSets);
+    };
+    if !(first..=last).contains(&mach) {
+        return Err(MachLookupError::OutsideMach { mach, first, last });
+    }
+    let at = |m: f64| {
+        lookup(sets, m, reynolds, alpha).map_err(|error| MachLookupError::At { mach: m, error })
+    };
+    let i = machs.partition_point(|&m| m < mach);
+    if machs[i] == mach {
+        return at(mach);
+    }
+    let (lo, hi) = (machs[i - 1], machs[i]);
+    let (a, b) = (at(lo)?, at(hi)?);
+    let t = (mach - lo) / (hi - lo);
+    let lerp = |x: f64, y: f64| x + t * (y - x);
+    Ok(PolarPoint {
+        cl: lerp(a.cl, b.cl),
+        cd: lerp(a.cd, b.cd),
+        cm: lerp(a.cm, b.cm),
+    })
+}

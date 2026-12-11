@@ -45,7 +45,7 @@ pub use solver::{
     SolverDump, SpanRow, SurfaceLocalRow, TotalRow, TraceRow, TraceVelRow, VISCOUS_CASES, VelRow,
     parse_solver, reference_solver, solver_keys, solver_rows,
 };
-pub use sysmat::{SYS_CASES, StateSystem, SystemMatrices, parse_sys, sys_dump};
+pub use sysmat::{SYS_CASES, StateSystem, SysState, SystemMatrices, parse_sys, sys_dump};
 pub use trmset::{TrimSetupState, looping_setup_states, parse_trim_setup, trim_setup_states};
 
 /// AVL version the reference data comes from.

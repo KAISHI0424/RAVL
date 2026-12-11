@@ -7,6 +7,14 @@
 # <case>.run), and writes reference/outputs/<case>/sys.txt:
 #   # comment lines
 #   SYS <run case> <NSYS> <NCONTROL>
+#   STATE <ALFA> <BETA> <VINF(1:3)> <WROT(1:3)>   (T839: as EXEC left them)
+#   REF <UNITL> <SREF> <CREF> <BREF> <XYZREF(1:3)>
+#   DELCON <DELCON(1..NCONTROL)>
+#   PARVAL <PARVAL(1..IPTOT, run case)>
+#   AMASS <k> <AMASS(k,1:3)>,  AINER <k> <AINER(k,1:3)>   (k = 1..3)
+#   FTOT <CFTOT(1:3)> <CMTOT(1:3)>
+#   FTOTU <iu> <CFTOT_U(1:3,iu)> <CMTOT_U(1:3,iu)>   (iu = 1..6)
+#   FTOTD <n> <CFTOT_D(1:3,n)> <CMTOT_D(1:3,n)>     (every control)
 #   ASYS <i> <ASYS(i,1..NSYS)>        (SYSMAT, every row)
 #   BSYS <i> <BSYS(i,1..NCONTROL)>
 #   RSYS <i> <RSYS(i)>
@@ -70,7 +78,11 @@ for CASE in "${CASES[@]}"; do
             echo "# AVL $VER system matrices of $CASE (tools/sysdump/run.sh, T374): MODE, S and SC per run case"
             awk '
                 /^ SYSCASE/ { app = ($2 == "SC"); if (!app) print "SYS", $3, $4, $5; next }
-                /^ SYS[ABR]/ {
+                /^ SYS(STATE|REF|DELCON|PARVAL|AMASS|AINER|FTOT|FTOTU|FTOTD)( |$)/ {
+                    if (!app) { $1 = substr($1, 4); print }
+                    next
+                }
+                /^ SYS[ABR] / {
                     key = substr($1, 4, 1)
                     $1 = (app ? key "APP" : key "SYS")
                     print

@@ -76,13 +76,16 @@ fn b737_lists_its_run_cases() {
     assert_eq!(text(&out.stderr), "");
     let bytes = std::fs::read(dir.join("b737.avl")).unwrap();
     let stdin = ravl(&dir, &["check", "-"], Some(bytes));
-    let want =
-        text(&stdin.stdout).replace("-:", "b737.avl:") + "b737.run: 1 run case, 0 warnings\n";
+    // From stdin there is no b737.mass beside it (T298), nor a .run file.
+    let mass = "b737.mass: mass 77146 kg, C.G. 19.8939 0 0.355272 m, 11 items, 0 warnings\n";
+    let want = text(&stdin.stdout).replace("-:", "b737.avl:")
+        + mass
+        + "b737.run: 1 run case, 0 warnings\n";
     assert_eq!(text(&out.stdout), want);
-    assert!(text(&out.stdout).ends_with(
+    assert!(text(&out.stdout).ends_with(&format!(
         "b737.avl: loaded, 11 surfaces and 0 bodies (images included), 0 warnings\n\
-         b737.run: 1 run case, 0 warnings\n"
-    ));
+         {mass}b737.run: 1 run case, 0 warnings\n"
+    )));
 }
 
 #[test]

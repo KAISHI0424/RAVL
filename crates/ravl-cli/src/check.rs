@@ -127,6 +127,9 @@ pub enum Outcome<'a> {
         controls: bool,
         /// With `--limits`: the file's counts against AVL's array limits.
         limits: Option<Vec<ravl_geom::input::LimitUse>>,
+        /// `<name>.mass` beside the file, if any (T298): `ravl mass --json`'s
+        /// object for it.
+        mass: Option<serde_json::Value>,
     },
     /// AVL would refuse the file, or stop while building it.
     Refused(&'a ravl_io::lexer::LexError),
@@ -200,6 +203,7 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             latin1,
             controls,
             limits,
+            mass,
         } => {
             let (surfaces, bodies) = counts(file);
             let warnings: Vec<_> = file
@@ -223,6 +227,9 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             });
             if *controls {
                 v["controls"] = json_controls(file, *latin1);
+            }
+            if let Some(m) = mass {
+                v["mass"] = m.clone();
             }
             if let Some(uses) = limits {
                 v["limits"] = uses
@@ -284,6 +291,19 @@ pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -
                 file,
                 latin1,
                 controls,
+                mass: if crate::input::is_stdin(path) {
+                    None
+                } else {
+                    beside_mass(path).map(|(mass_name, m)| {
+                        serde_json::from_str(&crate::mass::json_report(
+                            &mass_name,
+                            &m,
+                            Some(&name),
+                            file.header.xyz_ref,
+                        ))
+                        .expect("ravl mass --json is JSON")
+                    })
+                },
                 limits: if limits {
                     ravl_geom::input::limit_uses(file, dir)
                 } else {
@@ -327,6 +347,22 @@ pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -
             // T818: reference values AVL changes or keeps silently.
             let (refs_text, refs_error) = reference_lines(&name, &bytes, &file);
             print!("{refs_text}");
+            // The .mass file AVL's start-up reads beside the .avl file
+            // (T298), before the .run file.
+            if !crate::input::is_stdin(path)
+                && let Some((mass_name, m)) = beside_mass(path)
+            {
+                use std::io::Write;
+                let text = mass_lines(&mass_name, &m);
+                let bytes = match ravl_io::text::latin1_bytes(&text).filter(|_| m.latin1) {
+                    Some(b) => b,
+                    None => text.into_bytes(),
+                };
+                let mut out = std::io::stdout().lock();
+                if out.write_all(&bytes).and_then(|()| out.flush()).is_err() {
+                    return ExitCode::FAILURE;
+                }
+            }
             // The .run file AVL's start-up reads beside the .avl file
             // (task T628).
             let run_crashed = if crate::input::is_stdin(path) {
@@ -365,6 +401,71 @@ pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -
             ExitCode::FAILURE
         }
     }
+}
+
+/// `<name>.mass` beside the `.avl` file at `path`, read as AVL's `LOAD`
+/// reads it, with its name as messages print it; `None` when there is no
+/// such file (AVL then goes on without one).
+pub fn beside_mass(path: &Path) -> Option<(String, ravl_io::mass::MassFile)> {
+    let p = ravl_io::case::companion_path(path, "mass");
+    let bytes = std::fs::read(&p).ok()?;
+    Some((
+        p.display().to_string(),
+        ravl_io::mass::parse_mass_bytes(&bytes),
+    ))
+}
+
+/// What `ravl check` prints for the mass file beside the `.avl` file
+/// (T298): its warnings (`<mass>:<line>: warning: ...`, as `ravl mass`
+/// prints them), then one summary line: `<mass>: mass M <unit>, C.G. X Y Z
+/// <unit>, N items, W warnings` (the numbers in the named units, to six
+/// significant digits), or, when the masses sum to zero, `<mass>: mass 0,
+/// so AVL gets no C.G. (N items, W warnings)`.
+pub fn mass_lines(mass_name: &str, m: &ravl_io::mass::MassFile) -> String {
+    let mut out = String::new();
+    for w in &m.warnings {
+        out.push_str(&format!("{mass_name}:{}: warning: {}\n", w.line, w.message));
+    }
+    let plural =
+        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let counts = format!(
+        "{}, {}",
+        plural(m.items.len(), "item", "items"),
+        plural(m.warnings.len(), "warning", "warnings")
+    );
+    // Six significant digits, in the shortest form that shows them.
+    let short = |v: f64| -> String {
+        let r: f64 = format!("{v:.5e}").parse().unwrap_or(v);
+        if r == 0.0 {
+            "0".to_string()
+        } else if (1e-4..1e15).contains(&r.abs()) {
+            format!("{r}")
+        } else {
+            format!("{r:e}")
+        }
+    };
+    let unit = |u: &str, default: &str| {
+        if u.is_empty() {
+            default.to_string()
+        } else {
+            u.to_string()
+        }
+    };
+    match m.properties() {
+        Some(p) => out.push_str(&format!(
+            "{mass_name}: mass {} {}, C.G. {} {} {} {}, {counts}\n",
+            short(p.mass),
+            unit(&m.mass_unit.unit, "Munit"),
+            short(p.cg[0]),
+            short(p.cg[1]),
+            short(p.cg[2]),
+            unit(&m.length_unit.unit, "Lunit"),
+        )),
+        None => out.push_str(&format!(
+            "{mass_name}: mass 0, so AVL gets no C.G. ({counts})\n"
+        )),
+    }
+    out
 }
 
 /// What `ravl check` says about the reference values `Sref Cref Bref`
@@ -579,6 +680,7 @@ mod tests {
                     latin1: false,
                     controls: false,
                     limits: None,
+                    mass: None,
                 }
             ),
             "{\"bodies\":0,\"file\":\"w.avl\",\"latin1\":false,\"status\":\"loaded\",\
@@ -689,7 +791,7 @@ mod tests {
                 dropped_bodies: Vec::new(),
                 warnings: ws.iter().map(|(l, m)| ravl_io::Warning::new(*l, m.clone())).collect(),
             };
-            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, limits: None });
+            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, limits: None, mass: None });
             proptest::prop_assert!(out.ends_with('\n'));
             proptest::prop_assert_eq!(out.matches('\n').count(), 1);
             let v: serde_json::Value = serde_json::from_str(&out).unwrap();

@@ -264,9 +264,18 @@ fn every_sample_loads_with_avls_counts() {
             has_run,
             "{name}: {last_line}"
         );
+        // Before them, the mass file's lines (T298), when there is one.
+        let mass = format!("{case}.mass");
+        assert_eq!(
+            stdout
+                .lines()
+                .any(|l| l.starts_with(&format!("{mass}: mass "))),
+            runs.join(&mass).is_file(),
+            "{name}"
+        );
         let last = stdout
             .lines()
-            .rfind(|l| !l.starts_with(&format!("{run}:")))
+            .rfind(|l| !l.starts_with(&format!("{run}:")) && !l.starts_with(&format!("{mass}:")))
             .unwrap();
         assert!(last.starts_with(&format!("{name}: loaded, ")), "{last}");
         let Ok(log) = std::fs::read_to_string(outputs_dir().join(&case).join("avl.log")) else {

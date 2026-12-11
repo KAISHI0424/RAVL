@@ -10,5 +10,6 @@ exit 0
     3 Control variables
     0 Design parameters
 plane.avl: loaded, 5 surfaces and 0 bodies (images included), 0 warnings
+plane.mass: mass 0.1773 slug, C.G. 0.02463 0 0.2239 ft, 1 item, 0 warnings
 plane.run: 1 run case, 0 warnings
 --- stderr

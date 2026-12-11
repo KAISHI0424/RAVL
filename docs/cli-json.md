@@ -81,6 +81,18 @@ Where AVL cuts a name inside a UTF-8 character (at byte 8, 12 or 16), the
 text drops that character, as RAVL's names do, and `bytes` keeps AVL's
 part of it.
 
+## The mass file beside it (T298)
+
+When `<name>.mass` is beside `<name>.avl` (as AVL's `LOAD` reads it), a
+file that loads also gets a `mass` object: what `ravl mass --json
+<name>.mass --avl <name>.avl` prints (see `ravl mass --json` below). The
+text output lists the mass file's warnings and one summary line after the
+`.avl` report and before the `.run` file's lines:
+
+```text
+plane.mass: mass 0.1773 slug, C.G. 0.02463 0 0.2239 ft, 1 item, 0 warnings
+```
+
 ## `ravl check --json --limits <file.avl>` (T257)
 
 A file that loads gets a `limits` list: its counts against AVL 3.52's array

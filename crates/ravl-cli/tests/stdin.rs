@@ -29,13 +29,25 @@ fn text(b: &[u8]) -> String {
 }
 
 /// `out`'s text with the file name `name` written as `-`, as the stdin run
-/// names it. The file-path run's `.run` lines (T628) are dropped: stdin has
-/// no file name to pair a `.run` file with.
+/// names it. The file-path run's `.run` lines (T628) and `.mass` lines and
+/// JSON `mass` object (T298) are dropped: stdin has no file name to pair a
+/// `.run` or `.mass` file with.
 fn as_stdin(s: &str, name: &str) -> String {
-    let run = format!("{}.run:", name.strip_suffix(".avl").unwrap_or(name));
+    let stem = name.strip_suffix(".avl").unwrap_or(name);
+    let (run, mass) = (format!("{stem}.run:"), format!("{stem}.mass:"));
     let s: String = s
         .split_inclusive('\n')
-        .filter(|l| !l.starts_with(&run))
+        .filter(|l| !l.starts_with(&run) && !l.starts_with(&mass))
+        .map(|l| match serde_json::from_str::<serde_json::Value>(l) {
+            // `ravl check`'s `mass` object (`ravl mass` has a `mass` number).
+            Ok(serde_json::Value::Object(mut o))
+                if o.get("mass").is_some_and(serde_json::Value::is_object) =>
+            {
+                o.remove("mass");
+                format!("{}\n", serde_json::Value::Object(o))
+            }
+            _ => l.to_string(),
+        })
         .collect();
     s.replace(&format!("{name}:"), "-:")
         .replace(&format!("\"file\":\"{name}\""), "\"file\":\"-\"")

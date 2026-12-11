@@ -1111,6 +1111,25 @@ pub fn strip_viscous(
     flow: &Flow,
     xyzref: [f64; 3],
 ) -> Result<StripViscous, crate::cdcl::PolarOrderError> {
+    strip_viscous_with(strip, force, derivs, flow, xyzref, |cl| {
+        crate::cdcl::cdcl(&strip.polar, cl)
+    })
+}
+
+/// [`strip_viscous`] with the profile drag `cd` and its slope `dcd/dcl`
+/// from `polar` at the strip's lift coefficient (RAVL's polar tables,
+/// improvement plan P6) instead of the strip's `CDCL`.
+///
+/// # Errors
+/// What `polar` returns.
+pub fn strip_viscous_with<E>(
+    strip: &ravl_geom::mesh::Strip,
+    force: &StripForce,
+    derivs: &Derivs<StripDeriv>,
+    flow: &Flow,
+    xyzref: [f64; 3],
+    polar: impl FnOnce(f64) -> Result<(f64, f64), E>,
+) -> Result<StripViscous, E> {
     let cr = strip.chord;
     let rc4 = Vec3::new(strip.le.x + 0.25 * cr, strip.le.y, strip.le.z);
     let rrot = Vec3::new(rc4.x - xyzref[0], rc4.y - xyzref[1], rc4.z - xyzref[2]);
@@ -1143,7 +1162,7 @@ pub fn strip_viscous(
     // ULIFT_D and ULIFT_G: never set in AVL, zero here.
     let clv_q =
         |c: Vec3| ul.x * c.x + 0.0 * cf.x + ul.y * c.y + 0.0 * cf.y + ul.z * c.z + 0.0 * cf.z;
-    let (cdv, cdv_clv) = crate::cdcl::cdcl(&strip.polar, clv)?;
+    let (cdv, cdv_clv) = polar(clv)?;
     let dcvf = Vec3::new(
         veff.x * veffmag * cdv,
         veff.y * veffmag * cdv,
@@ -1278,4 +1297,37 @@ pub fn strips_viscous(
         cdv[j] = v.cdv_lstrp;
     }
     Ok(cdv)
+}
+
+/// [`strips_viscous`] with each strip's profile drag from `polar(j, cl)`
+/// (`cd` and `dcd/dcl` of strip `j` at its lift coefficient, `None` for
+/// no profile drag) instead of the strips' `CDCL` (RAVL's polar tables,
+/// improvement plan P6): every strip is asked, viscous in AVL's sense or
+/// not.
+///
+/// # Panics
+/// If `forces` or `derivs` does not hold one entry per strip.
+pub fn strips_viscous_with(
+    mesh: &Mesh,
+    forces: &mut [StripForce],
+    derivs: &mut [Derivs<StripDeriv>],
+    flow: &Flow,
+    xyzref: [f64; 3],
+    alpha: f64,
+    polar: &dyn Fn(usize, f64) -> Option<(f64, f64)>,
+) -> Vec<f64> {
+    assert_eq!(forces.len(), mesh.strips.len(), "one force per strip");
+    assert_eq!(derivs.len(), mesh.strips.len(), "one entry per strip");
+    let mut cdv = vec![0.0; mesh.strips.len()];
+    for (j, s) in mesh.strips.iter().enumerate() {
+        let v = strip_viscous_with(s, &forces[j], &derivs[j], flow, xyzref, |cl| {
+            polar(j, cl).ok_or(())
+        });
+        let Ok(v) = v else { continue };
+        let (f, d) = add_viscous(s, &forces[j], &derivs[j], &v, xyzref, alpha);
+        forces[j] = f;
+        derivs[j] = d;
+        cdv[j] = v.cdv_lstrp;
+    }
+    cdv
 }

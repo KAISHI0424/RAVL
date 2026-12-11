@@ -121,3 +121,22 @@ fn outside_the_table_clamps_and_says_so() {
     // NaN is clamped, never interpolated.
     assert!(lookup(&t, 0.4, f64::NAN, 0.0).clamped.reynolds);
 }
+
+#[test]
+fn slopes_are_the_segments() {
+    let t = table();
+    let s = &t[0];
+    let seg = |k: usize| (s.cd[k + 1] - s.cd[k]) / (s.cl[k + 1] - s.cl[k]);
+    // Inside a segment, at a row (the segment after it), at the last row
+    // (the segment before), clamped (0).
+    assert_eq!(set_at_cl(s, 0.2).dcd_dcl, seg(1));
+    assert_eq!(set_at_cl(s, 0.1).dcd_dcl, seg(1));
+    assert_eq!(set_at_cl(s, -0.3).dcd_dcl, seg(0));
+    assert_eq!(set_at_cl(s, 0.8).dcd_dcl, seg(2));
+    assert_eq!(set_at_cl(s, 2.0).dcd_dcl, 0.0);
+    // Blended in log(Re) like cd.
+    let re = (1e5f64 * 1e6).sqrt();
+    let got = lookup(&t, 0.3, re, 0.0);
+    let (a, b) = (set_at_cl(&t[0], 0.3), set_at_cl(&t[1], 0.3));
+    close(got.dcd_dcl, 0.5 * (a.dcd_dcl + b.dcd_dcl));
+}

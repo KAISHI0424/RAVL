@@ -903,7 +903,8 @@ fn newton_loop(
     let refs = references(&file.header);
     let dtr = std::f64::consts::PI / 180.0;
     let mut p = start;
-    let solve_at = |p: &OperatingPoint| prepared.solve_with(file, mesh, p, deldes, opts.fast_solve);
+    let solve_at =
+        |p: &OperatingPoint| prepared.solve_with(file, mesh, p, deldes, opts.fast_solve, None);
     let mut solution = solve_at(&p).map_err(TrimError::Solve)?;
     let mut steps: Vec<TrimStep> = Vec::new();
     let dmaxa = TRIM_DMAX;
@@ -1904,7 +1905,30 @@ impl Prepared {
         point: &OperatingPoint,
         deldes: &[f64],
     ) -> Result<Solution, SolveError> {
-        self.solve_with(file, mesh, point, deldes, false)
+        self.solve_with(file, mesh, point, deldes, false, None)
+    }
+
+    /// [`Prepared::solve`] with each strip's profile drag from `polar`
+    /// instead of AVL's `CDCL` (RAVL's own, improvement plan P6, off unless
+    /// called): `polar(j, cl)` gives strip `j`'s `cd` and `dcd/dcl` at its
+    /// lift coefficient `cl` (as AVL's `CDCL` call sees it), or `None` for
+    /// a strip without profile drag. The drag enters the strip forces,
+    /// their sensitivities and the totals exactly as AVL's does.
+    ///
+    /// # Errors
+    /// As [`Prepared::solve`] (a polar never fails here).
+    ///
+    /// # Panics
+    /// As [`Prepared::solve`].
+    pub fn solve_with_polars(
+        &self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+        polar: &dyn Fn(usize, f64) -> Option<(f64, f64)>,
+    ) -> Result<Solution, SolveError> {
+        self.solve_with(file, mesh, point, deldes, false, Some(polar))
     }
 
     /// [`Prepared::solve`] with the velocities from the unit solutions'
@@ -1924,7 +1948,7 @@ impl Prepared {
         point: &OperatingPoint,
         deldes: &[f64],
     ) -> Result<Solution, SolveError> {
-        self.solve_with(file, mesh, point, deldes, true)
+        self.solve_with(file, mesh, point, deldes, true, None)
     }
 
     /// [`Prepared::solve_fast`] at every state of `points` (each with the
@@ -2266,6 +2290,7 @@ impl Prepared {
         point: &OperatingPoint,
         deldes: &[f64],
         fast: bool,
+        polar: Option<&StripPolarFn<'_>>,
     ) -> Result<Solution, SolveError> {
         self.check_point(mesh, point, deldes)?;
         let header = &file.header;
@@ -2279,8 +2304,19 @@ impl Prepared {
         let dcp: Vec<f64> = forces.iter().map(|f| f.dcp).collect();
         let mut strips = strip_forces(mesh, &forces, r);
         let mut strip_d = strips_derivs(mesh, &forces, r, alpha);
-        let cdv = strips_viscous(mesh, &mut strips, &mut strip_d, &flow, r, alpha, true)
-            .map_err(SolveError::Polar)?;
+        let cdv = match polar {
+            None => strips_viscous(mesh, &mut strips, &mut strip_d, &flow, r, alpha, true)
+                .map_err(SolveError::Polar)?,
+            Some(polar) => crate::sfforc::strips_viscous_with(
+                mesh,
+                &mut strips,
+                &mut strip_d,
+                &flow,
+                r,
+                alpha,
+                polar,
+            ),
+        };
         let stab: Vec<StabilityForce> = strips
             .iter()
             .map(|s| stability_force(s.cf, alpha))
@@ -2330,6 +2366,10 @@ impl Prepared {
         })
     }
 }
+
+/// A strip polar for [`Prepared::solve_with_polars`]: strip `j`'s `cd` and
+/// `dcd/dcl` at lift coefficient `cl`.
+type StripPolarFn<'a> = dyn Fn(usize, f64) -> Option<(f64, f64)> + 'a;
 
 #[cfg(test)]
 mod tests {

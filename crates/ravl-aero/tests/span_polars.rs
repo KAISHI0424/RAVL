@@ -130,3 +130,21 @@ fn a_section_without_a_polar_counts_as_zero() {
     let got = strip_lookup(&polars, &w, 3.0, 1e6, 0.0).unwrap();
     assert!(got.clamped.cl);
 }
+
+#[test]
+fn polar_drag_is_strip_lookup_for_the_solver() {
+    use ravl_aero::polar::polar_drag;
+    let (avl, mesh) = model([0.0, 1.0, 0.0]);
+    let w = strip_weights(&avl).unwrap();
+    let polars = SpanPolars {
+        tables: vec![constant(0.01, 0.0), constant(0.03, 0.0)],
+        sections: vec![vec![Some(0), Some(1), None], vec![None, None]],
+    };
+    let re: Vec<f64> = (0..mesh.strips.len()).map(|j| 1e6 + j as f64).collect();
+    let f = polar_drag(&polars, &w, &re, 0.0);
+    for j in 0..mesh.strips.len() {
+        let want = strip_lookup(&polars, &w[j], 0.4, re[j], 0.0).map(|p| (p.cd, p.dcd_dcl));
+        assert_eq!(f(j, 0.4), want, "strip {j}");
+    }
+    assert_eq!(f(mesh.strips.len() - 1, 0.4), None, "the fin");
+}

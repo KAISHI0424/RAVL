@@ -80,6 +80,7 @@ fn run(cli: Cli) -> ExitCode {
                 trace,
                 listing,
                 mrf_file: None,
+                max_iterations: None,
             },
         ),
         Command::Derivs {
@@ -163,6 +164,7 @@ fn run(cli: Cli) -> ExitCode {
             beta,
             mach,
             controls,
+            max_iterations,
             mrf,
             json,
         } => solve::run(
@@ -176,6 +178,7 @@ fn run(cli: Cli) -> ExitCode {
             },
             solve::Listings {
                 run,
+                max_iterations,
                 output,
                 force,
                 trim: true,

@@ -380,6 +380,10 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        /// The most Newton iterations EXEC may take before it gives up
+        /// (AVL's 20 by default)
+        #[arg(long, value_name = "N", value_parser = at_least::<1>)]
+        max_iterations: Option<usize>,
         /// Also write AVL's machine-readable files of each trimmed case
         /// (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and
         /// fs-N.txt for run case N) into this folder, made if missing, as

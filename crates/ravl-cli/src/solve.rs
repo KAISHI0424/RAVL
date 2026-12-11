@@ -389,6 +389,9 @@ pub struct Listings {
     pub output: Option<std::path::PathBuf>,
     /// `--force` (T904): replace an existing `--output` file.
     pub force: bool,
+    /// `ravl trim --max-iterations N` (T910): EXEC's iteration limit
+    /// instead of AVL's `NITMAX` (20).
+    pub max_iterations: Option<usize>,
 }
 
 /// ST's columns of the controls or design variables.
@@ -739,7 +742,7 @@ impl Model<'_> {
             &c.conval,
             &start,
             &vec![0.0; mesh.n_designs],
-            TRIM_ITERATIONS,
+            self.listings.max_iterations.unwrap_or(TRIM_ITERATIONS),
             AxisOptions::default(),
             c.xyz_ref,
         )

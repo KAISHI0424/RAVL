@@ -126,6 +126,7 @@ fn the_command_line_is_the_programs() {
                     "beta".into(),
                     "mach".into(),
                     "control".into(),
+                    "max-iterations".into(),
                     "mrf".into(),
                     "json".into(),
                     "output".into(),

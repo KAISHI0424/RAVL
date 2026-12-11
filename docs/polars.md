@@ -62,7 +62,9 @@ Wing, 3, tip.csv
 `ravl_aero::polar::read_side_file` reads it into `SpanPolars` (the tables,
 and per surface and section the table it uses); `case_polars` finds and
 reads the side file of a loaded case, or gives `None` when there is none.
-Errors are `SideFileError` (the line and what is wrong: an unknown
+A line may also name an XFOIL polar file instead of a CSV (a file whose
+first line that is not a comment has no comma); it becomes a one-set
+table through `XfoilPolar::to_set`. Errors are `SideFileError` (the line and what is wrong: an unknown
 surface, a section number out of range, a section named twice, a CSV that
 could not be read) and `CasePolarsError`, which names the side file.
 

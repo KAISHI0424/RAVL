@@ -94,3 +94,54 @@ fn exact_errors() {
         )
     );
 }
+
+/// T1093: a side file may name XFOIL polar files. The polars equal those
+/// of the CSV written from the XFOIL file (`write_polar_csv` of
+/// `to_set`) bit for bit; an XFOIL header without the Reynolds number is
+/// refused with `ToSetError`'s message on the side file's line.
+#[test]
+fn xfoil_polar_files() {
+    use ravl_io::polar::{read_xfoil_polar, write_polar_csv};
+    const XFOIL: &str = "
+       XFOIL         Version 6.99
+
+ Calculated polar for: NACA 0012
+
+ Mach =   0.000     Re =     1.000 e 6     Ncrit =   9.000
+
+   alpha    CL        CD       CDp       CM     Top_Xtr  Bot_Xtr
+  ------ -------- --------- --------- -------- -------- --------
+  -2.000  -0.2142   0.00563   0.00103  -0.0026   0.7914   0.2961
+   0.000   0.0000   0.00540   0.00091   0.0000   0.5381   0.5381
+   2.000   0.2142   0.00563   0.00103   0.0026   0.2961   0.7914
+";
+    let d = dir("xfoil");
+    std::fs::write(d.join("n0012.pol"), XFOIL).unwrap();
+    let set = read_xfoil_polar(XFOIL).unwrap().to_set().unwrap();
+    std::fs::write(
+        d.join("n0012.csv"),
+        write_polar_csv(std::slice::from_ref(&set)),
+    )
+    .unwrap();
+    let side = |f: &str| format!("Wing, 1, {f}\nWing, 3, {f}\n");
+    let from_xfoil = read_side_file(&side("n0012.pol"), &avl(), &d).unwrap();
+    let from_csv = read_side_file(&side("n0012.csv"), &avl(), &d).unwrap();
+    assert_eq!(from_xfoil, from_csv);
+    assert_eq!(from_xfoil.tables, vec![vec![set]]);
+    // No Reynolds number in the header.
+    std::fs::write(
+        d.join("nore.pol"),
+        XFOIL.replace("     Re =     1.000 e 6", ""),
+    )
+    .unwrap();
+    let e = read_side_file("# x\nWing, 2, nore.pol\n", &avl(), &d).unwrap_err();
+    let msg = read_xfoil_polar(&XFOIL.replace("     Re =     1.000 e 6", ""))
+        .unwrap()
+        .to_set()
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        e.to_string(),
+        format!("line 2: {}: {msg}", d.join("nore.pol").display())
+    );
+}

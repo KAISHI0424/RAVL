@@ -492,12 +492,31 @@ impl std::fmt::Display for SideFileError {
 
 impl std::error::Error for SideFileError {}
 
+/// One polar table from a file's text: a polar CSV
+/// ([`ravl_io::polar::read_polar_csv`]) when its first line that is not
+/// blank or a `#` comment holds a comma, otherwise an XFOIL polar file
+/// ([`ravl_io::polar::read_xfoil_polar`]) turned into one set
+/// ([`ravl_io::polar::XfoilPolar::to_set`]).
+fn read_table_text(text: &str) -> Result<Vec<PolarSet>, String> {
+    let first = text
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !l.starts_with('#'));
+    if first.is_some_and(|l| l.contains(',')) {
+        return ravl_io::polar::read_polar_csv(text).map_err(|e| e.to_string());
+    }
+    let polar = ravl_io::polar::read_xfoil_polar(text).map_err(|e| e.to_string())?;
+    let set = polar.to_set().map_err(|e| e.to_string())?;
+    Ok(vec![set])
+}
+
 /// Reads a section-polar side file: one `surface, section, file` line
 /// per section with a polar (the surface by its `.avl` name, the first
 /// surface of that name; the section numbered from 1 in file order; the
-/// polar CSV's path relative to `dir`). Lines starting with `#` and
-/// blank lines are skipped; a file named on several lines is read once
-/// and shared.
+/// polar file's path relative to `dir`: a polar CSV, or an XFOIL polar
+/// file, told apart by a comma in the first line that is not a comment).
+/// Lines starting with `#` and blank lines are skipped; a file named on
+/// several lines is read once and shared.
 ///
 /// # Errors
 /// [`SideFileError`], with the line it stopped on.
@@ -565,7 +584,7 @@ pub fn read_side_file(
                     message,
                 };
                 let text = std::fs::read_to_string(&path).map_err(|e| err(e.to_string()))?;
-                let sets = ravl_io::polar::read_polar_csv(&text).map_err(|e| err(e.to_string()))?;
+                let sets = read_table_text(&text).map_err(err)?;
                 polars.tables.push(sets);
                 paths.push(path.clone());
                 polars.tables.len() - 1

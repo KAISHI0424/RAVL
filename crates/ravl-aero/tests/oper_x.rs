@@ -88,11 +88,22 @@ fn failures_and_no_solver() {
         references: None,
         solver: Some(&mut solver),
     };
-    // A CL the wing cannot reach: "Cannot trim" stops the replay.
-    let (_, end) = oper_session(&mut cx, ["a c 100", "x"]);
-    assert!(matches!(end, Err(OperStop::Trim(_))), "{end:?}");
-    // Without options X prints the totals only.
-    let (text, end) = oper_session(&mut cx, ["a c 0.5", "x", ""]);
+    // A CL the wing cannot reach: "Cannot trim", then the prompt again
+    // (T978, Kaishi's OK 2026-12-11); FT has no solution to list.
+    let (text, end) = oper_session(&mut cx, ["a c 100", "x", "ft", ""]);
+    assert_eq!(end, Ok(()));
+    let text = String::from_utf8(text).unwrap();
+    assert!(
+        text.contains(" Cannot trim.  Alpha too large.  a ="),
+        "{text}"
+    );
+    assert!(
+        text.contains(" * Execute flow calculation first!"),
+        "{text}"
+    );
+    // Without options X prints the totals only (alpha back to 0 first:
+    // AVL starts the trim from the state the failure left).
+    let (text, end) = oper_session(&mut cx, ["a a 0", "x", "a c 0.5", "x", ""]);
     assert_eq!(end, Ok(()));
     let text = String::from_utf8(text).unwrap();
     assert!(text.contains(" Vortex Lattice Output -- Total Forces"));

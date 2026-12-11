@@ -3,10 +3,26 @@
 //! The lattices and matrices are fixed pseudo-random data (Park-Miller, as the
 //! Fortran probes), so runs are comparable over time.
 //!
+//! T159: `lu` also times the condition estimate (Hager's method, a few
+//! solves with the factors) next to the factorization; its fixture check
+//! asserts on operation counts that it costs under 10 % of the
+//! factorization from n = 500.
+//!
+//! T729: `listings_b737` times each listing's text and MRF file of a
+//! solved b737 state and all of them together (tests/listings_cost.rs
+//! asserts all of them under 50 ms in release).
+//!
+//! T1003: `grid_plane` times a 246-state Mach x Xref x alpha grid
+//! through `solve_grid` (fast and exact) and as fresh solves; b737's
+//! ratio is in the budget example (`b737.grid_vs_fresh`).
+//!
 //! T345: `solve_chain_b737` times each stage of the solve on AVL's `b737`
 //! sample (AIC, LU, unit and control unit solutions, GAMSUM, velocity
 //! matrices, VELSUM) and the whole chain, serial and parallel; its fixture
 //! check asserts the parallel chain equals the serial one bit for bit.
+//! T091: AVL's own time for the same case is `tools/bench/avl_b737.sh`
+//! (2026-12-11, 4 cores: AVL's X 5.5 s; RAVL's chain 0.47 s parallel,
+//! 0.70 s serial).
 //!
 //! T856: `modes` times the eigenmode chain of b737's run case (SYSMAT,
 //! eigenvalues, eigenvectors) from the state AVL's MODE trimmed it to
@@ -209,6 +225,21 @@ fn bench_lu(c: &mut Criterion) {
         }
         group.bench_with_input(BenchmarkId::new("solve", n), &n, |bch, _| {
             bch.iter(|| lu.solve(black_box(&b)).unwrap())
+        });
+        // T159: the condition estimate next to the factorization. Asserted
+        // on operation counts (2 n^3 / 3 for the factors, 2 n^2 per solve),
+        // not on time: under 10 % of the factorization from n = 500.
+        let solves = lu.condition_solves();
+        assert!((3..=11).contains(&solves), "{solves} solves at n = {n}");
+        let (inv, again) = lu.inverse_norm1();
+        assert_eq!(again, solves, "n = {n}");
+        assert!(inv > 0.0 && inv.is_finite());
+        let (nf, s) = (n as f64, solves as f64);
+        if n >= 500 {
+            assert!(s * 2.0 * nf * nf < 0.1 * 2.0 * nf.powi(3) / 3.0, "n = {n}");
+        }
+        group.bench_with_input(BenchmarkId::new("condition_estimate", n), &n, |bch, _| {
+            bch.iter(|| black_box(&lu).inverse_norm1())
         });
     }
     group.finish();
@@ -499,6 +530,111 @@ fn bench_vortex_forces(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_listings(c: &mut Criterion) {
+    use ravl_aero::listings::{Listing, SolvedState};
+    let dir = runs_dir();
+    let path = dir.join("b737.avl");
+    let case = ravl_io::case::load(&path).unwrap();
+    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+    let mesh = Mesh::from_avl(&case.avl, &dir, latin1).unwrap();
+    let point = b737_point(&case.avl, &mesh);
+    let sol = ravl_aero::solve(&case.avl, &mesh, &point, &[]).unwrap();
+    let state = SolvedState {
+        case: &case,
+        mesh: &mesh,
+        point: &point,
+        solution: &sol,
+        run_case: 0,
+        axes: ravl_aero::AxisOptions::default(),
+    };
+    // Fixture check: eleven MRF files and twelve texts, none empty.
+    let files = Listing::ALL.iter().filter(|w| w.has_mrf()).count();
+    assert_eq!(files, 11);
+    for which in Listing::ALL {
+        assert!(!state.text(which).is_empty(), "{which:?}");
+    }
+    let mut group = c.benchmark_group("listings_b737");
+    group.sample_size(10);
+    for which in Listing::ALL {
+        let name = which.command();
+        group.bench_function(format!("text/{name}"), |bch| {
+            bch.iter(|| state.text(black_box(which)))
+        });
+        if which.has_mrf() {
+            group.bench_function(format!("mrf/{name}"), |bch| {
+                bch.iter(|| state.mrf(black_box(which)))
+            });
+        }
+    }
+    group.bench_function("all", |bch| {
+        bch.iter(|| {
+            Listing::ALL
+                .iter()
+                .map(|&w| state.text(w).len() + state.mrf(w).map_or(0, |m| m.len()))
+                .sum::<usize>()
+        })
+    });
+    group.finish();
+}
+
+fn bench_grid(c: &mut Criterion) {
+    use ravl_aero::sweep::{SweepAxis, SweepVariable, grid, solve_grid};
+    let dir = runs_dir();
+    let path = dir.join("plane.avl");
+    let case = ravl_io::case::load(&path).unwrap();
+    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+    let mesh = Mesh::from_avl(&case.avl, &dir, latin1).unwrap();
+    let h = &case.avl.header;
+    let base = ravl_aero::OperatingPoint {
+        alpha: 0.0,
+        beta: 0.0,
+        wrot: Vec3::new(0.0, 0.0, 0.0),
+        delcon: vec![0.0; mesh.n_controls],
+        mach: h.mach,
+        xyz_ref: h.xyz_ref,
+        cdref: h.cdp_used(),
+    };
+    let axes = [
+        SweepAxis {
+            variable: SweepVariable::Mach,
+            values: vec![0.0, 0.3, 0.6],
+        },
+        SweepAxis {
+            variable: SweepVariable::Xref,
+            values: vec![h.xyz_ref[0], h.xyz_ref[0] + 0.1],
+        },
+        SweepAxis {
+            variable: SweepVariable::Alpha,
+            values: (0..41)
+                .map(|k| (-10.0 + 0.5 * f64::from(k)).to_radians())
+                .collect(),
+        },
+    ];
+    let points = grid(&base, &axes, &case.avl.control_names()).unwrap();
+    // Fixture check: 246 states, 3 factorized setups (one per Mach), all solved.
+    let (r, setups) = solve_grid(&case.avl, &mesh, &points, &[], true);
+    assert_eq!((r.len(), setups), (246, 3));
+    assert!(r.iter().all(Result::is_ok));
+    let mut group = c.benchmark_group("grid_plane");
+    group.sample_size(10);
+    group.bench_function("fast", |bch| {
+        bch.iter(|| solve_grid(&case.avl, &mesh, black_box(&points), &[], true))
+    });
+    group.bench_function("exact", |bch| {
+        bch.iter(|| solve_grid(&case.avl, &mesh, black_box(&points), &[], false))
+    });
+    group.bench_function("fresh", |bch| {
+        bch.iter(|| {
+            points
+                .iter()
+                .map(|p| ravl_aero::solve(&case.avl, &mesh, p, &[]).is_ok())
+                .filter(|&ok| ok)
+                .count()
+        })
+    });
+    group.finish();
+}
+
 criterion_group!(
     kernels,
     bench_point_kernels,
@@ -507,6 +643,8 @@ criterion_group!(
     bench_lu,
     bench_solve_chain,
     bench_modes,
-    bench_vortex_forces
+    bench_vortex_forces,
+    bench_listings,
+    bench_grid
 );
 criterion_main!(kernels);

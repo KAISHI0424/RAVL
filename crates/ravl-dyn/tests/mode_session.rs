@@ -38,6 +38,7 @@ fn supra_session() {
             irun: &mut irun,
             units: &units,
             fildef: "supra",
+            solver: None,
         };
         mode_session(&mut s, &mut cx, lines.by_ref(), read_in_runs)
     };
@@ -86,6 +87,7 @@ fn stops_and_unsupported_commands() {
             irun: &mut irun,
             units: &units,
             fildef: "supra",
+            solver: None,
         };
         mode_session(&mut s, &mut cx, input.iter().copied(), read_in_runs).1
     };

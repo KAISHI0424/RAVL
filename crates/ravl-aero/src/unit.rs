@@ -211,6 +211,9 @@ pub struct UnitSolutions {
     pub gd: Vec<[Vec<f64>; UNITS]>,
     /// `GAM_U_G` ([`design_unit_solutions`]).
     pub gg: Vec<[Vec<f64>; UNITS]>,
+    /// RAVL's warning when the AIC matrix is nearly singular
+    /// ([`Lu::warning`]; AVL is silent).
+    pub warning: Option<crate::linsolve::ConditionWarning>,
 }
 
 /// [`UnitSolutions`] of `mesh`: one LU factorization of `aic`, then every
@@ -245,7 +248,12 @@ pub fn all_unit_solutions(
             )
         })
         .collect::<Result<_, _>>()?;
-    Ok(UnitSolutions { g0, gd, gg })
+    Ok(UnitSolutions {
+        g0,
+        gd,
+        gg,
+        warning: lu.warning(),
+    })
 }
 
 /// Solve each right-hand side with `lu`, then one step of iterative

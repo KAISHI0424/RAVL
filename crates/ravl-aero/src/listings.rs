@@ -128,6 +128,50 @@ impl std::fmt::Display for NoMrfFile {
 
 impl std::error::Error for NoMrfFile {}
 
+/// The MRF file `which` of every state of a batch (sweep output, plan
+/// B5): `solutions[k]` solved at `points[k]` (as
+/// [`crate::Prepared::solve_batch`] returns them), each written as
+/// [`SolvedState::mrf`] writes it, in parallel over the states. A state
+/// whose solve failed gives `None`.
+///
+/// # Errors
+/// [`NoMrfFile`] for `FSB`.
+///
+/// # Panics
+/// If `points` and `solutions` differ in length.
+pub fn batch_mrf(
+    case: &Case,
+    mesh: &Mesh,
+    points: &[OperatingPoint],
+    solutions: &[Result<Solution, crate::exec::SolveError>],
+    run_case: usize,
+    axes: AxisOptions,
+    which: Listing,
+) -> Result<Vec<Option<String>>, NoMrfFile> {
+    use rayon::prelude::*;
+    assert_eq!(points.len(), solutions.len(), "one solution per state");
+    if !which.has_mrf() {
+        return Err(NoMrfFile(which));
+    }
+    Ok(points
+        .par_iter()
+        .zip(solutions)
+        .map(|(point, sol)| {
+            sol.as_ref().ok().map(|solution| {
+                SolvedState {
+                    case,
+                    mesh,
+                    point,
+                    solution,
+                    run_case,
+                    axes,
+                }
+                .build(which, true)
+            })
+        })
+        .collect())
+}
+
 /// A solved state of a case and what its listings need.
 #[derive(Debug, Clone, Copy)]
 pub struct SolvedState<'a> {

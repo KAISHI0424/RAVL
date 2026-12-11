@@ -75,6 +75,7 @@ fn check(name: &str, commands: &[Vec<&str>]) -> Result<(), TestCaseError> {
             irun: &mut irun,
             units: &units,
             fildef: name,
+            solver: None,
         };
         mode_session(&mut s, &mut cx, input.iter().copied(), read_in_runs)
     };

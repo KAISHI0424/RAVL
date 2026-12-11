@@ -126,6 +126,46 @@ mod run {
             std::thread::sleep(slowdown * 48);
         });
         let exact_all = exact * points.len() as f64;
+        // T1003: a grid over 3 Mach numbers x 2 Xref x 41 alphas through
+        // `solve_grid` (fast path: 3 factorized setups, moved to the 2 Xref)
+        // against as many fresh solves
+        // (one fresh solve timed, times the count).
+        let grid_pts = ravl_aero::sweep::grid(
+            &points[0],
+            &[
+                ravl_aero::sweep::SweepAxis {
+                    variable: ravl_aero::sweep::SweepVariable::Mach,
+                    values: vec![0.0, 0.3, 0.6],
+                },
+                ravl_aero::sweep::SweepAxis {
+                    variable: ravl_aero::sweep::SweepVariable::Xref,
+                    values: vec![h.xyz_ref[0], h.xyz_ref[0] + 0.1],
+                },
+                ravl_aero::sweep::SweepAxis {
+                    variable: ravl_aero::sweep::SweepVariable::Alpha,
+                    values: (0..41)
+                        .map(|k| (-10.0 + 0.5 * f64::from(k)) * dtr)
+                        .collect(),
+                },
+            ],
+            &case.avl.control_names(),
+        )
+        .unwrap();
+        let fresh = best(2, || {
+            drop(ravl_aero::solve(&case.avl, &mesh, p0, &d).unwrap());
+        });
+        let grid = best(2, || {
+            let (r, setups) = ravl_aero::sweep::solve_grid(&case.avl, &mesh, &grid_pts, &d, true);
+            assert_eq!((r.len(), setups), (246, 3));
+            assert!(r.iter().all(Result::is_ok));
+            std::thread::sleep(slowdown * 246);
+        });
+        println!(
+            "{name}: grid of 246 states (3 setups) {:.1} ms; a fresh solve {:.2} ms",
+            grid * 1e3,
+            fresh * 1e3
+        );
+        ratios.insert(format!("{name}.grid_vs_fresh"), grid / (fresh * 246.0));
         println!(
             "{name}: {} vortices; setup {:.1} ms without, {:.1} ms with unit velocities; \
              exact state {:.3} ms, fast state {:.3} ms; 48 states {:.2} ms ({:.0} states/s)",
@@ -192,9 +232,14 @@ mod tests {
             std::fs::read_to_string(ravl_testdata::workspace_root().join("tools/bench/budget.txt"))
                 .unwrap();
         let b = parse_budget(&text).unwrap();
-        assert_eq!(b.len(), 6);
+        assert_eq!(b.len(), 8);
         for s in ["b737", "plane"] {
-            for r in ["fast_vs_exact", "setup_with_fast", "batch_vs_exact"] {
+            for r in [
+                "fast_vs_exact",
+                "setup_with_fast",
+                "batch_vs_exact",
+                "grid_vs_fresh",
+            ] {
                 assert!(b.contains_key(&format!("{s}.{r}")), "{s}.{r}");
             }
         }

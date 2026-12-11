@@ -65,6 +65,8 @@ pub struct Lu {
     n: usize,
     /// Estimate of the 1-norm condition number (see [`Lu::condition_estimate`]).
     cond: f64,
+    /// The triangular-pair solves the estimate took.
+    cond_solves: usize,
 }
 
 /// The condition number above which [`Lu::warning`] warns.
@@ -117,8 +119,11 @@ impl Lu {
             lu,
             n: rows,
             cond: 0.0,
+            cond_solves: 0,
         };
-        out.cond = norm1 * out.inverse_norm1_estimate();
+        let (inv, solves) = out.inverse_norm1_estimate();
+        out.cond = norm1 * inv;
+        out.cond_solves = solves;
         Ok(out)
     }
 
@@ -182,6 +187,20 @@ impl Lu {
         self.cond
     }
 
+    /// How many solves with the factors (each one forward and one back
+    /// substitution, O(n^2), with A or its transpose) the condition
+    /// estimate took: at most 11, next to the factorization's O(n^3).
+    pub fn condition_solves(&self) -> usize {
+        self.cond_solves
+    }
+
+    /// Hager's estimate of `|A^-1|_1` computed again from the factors, and
+    /// the solves it took (for benchmarks; [`Lu::condition_estimate`] keeps
+    /// the value from the factorization).
+    pub fn inverse_norm1(&self) -> (f64, usize) {
+        self.inverse_norm1_estimate()
+    }
+
     /// A warning when [`Lu::condition_estimate`] exceeds
     /// [`CONDITION_WARNING`] (1e12): solutions then lose most of their digits.
     pub fn warning(&self) -> Option<ConditionWarning> {
@@ -190,18 +209,20 @@ impl Lu {
         })
     }
 
-    /// Hager's estimate of `|A^-1|_1`.
-    fn inverse_norm1_estimate(&self) -> f64 {
+    /// Hager's estimate of `|A^-1|_1`, and the solves it took.
+    fn inverse_norm1_estimate(&self) -> (f64, usize) {
         let n = self.n;
         if n == 0 {
-            return 0.0;
+            return (0.0, 0);
         }
+        let mut solves = 0;
         let mut x = vec![1.0 / n as f64; n];
         let mut est = 0.0;
         for _ in 0..5 {
             let mut y = x.clone();
             self.lu
                 .solve_in_place(faer::MatMut::from_column_major_slice_mut(&mut y, n, 1));
+            solves += 1;
             est = y.iter().map(|v| v.abs()).sum::<f64>();
             let mut z: Vec<f64> = y
                 .iter()
@@ -209,6 +230,7 @@ impl Lu {
                 .collect();
             self.lu
                 .solve_transpose_in_place(faer::MatMut::from_column_major_slice_mut(&mut z, n, 1));
+            solves += 1;
             let (j, zmax) = z.iter().enumerate().fold((0, -1.0), |(bj, bm), (j, v)| {
                 if v.abs() > bm { (j, v.abs()) } else { (bj, bm) }
             });
@@ -228,8 +250,9 @@ impl Lu {
             .collect();
         self.lu
             .solve_in_place(faer::MatMut::from_column_major_slice_mut(&mut alt, n, 1));
+        solves += 1;
         let alt_est = 2.0 * alt.iter().map(|v| v.abs()).sum::<f64>() / (3.0 * n as f64);
-        est.max(alt_est)
+        (est.max(alt_est), solves)
     }
 
     fn check_len(&self, got: usize) -> Result<(), LuError> {
@@ -390,6 +413,38 @@ mod tests {
             }
             check(&format!("random {k} (n = {n})"), n, &a);
         }
+    }
+
+    #[test]
+    fn condition_solves_are_counted() {
+        // T159: the estimate's solves: 3 to 11 (one or more Hager rounds of
+        // two, plus the alternative), the same when computed again, and the
+        // estimate itself the factorization's bit for bit.
+        let mut state = 314_159u64;
+        let mut rnd = || {
+            state = state * 48271 % 2_147_483_647;
+            2.0 * state as f64 / 2_147_483_647.0 - 1.0
+        };
+        for n in [1, 2, 5, 30, 120] {
+            let a: Vec<f64> = (0..n * n).map(|_| rnd()).collect();
+            let lu = Lu::from_rows(n, &a).unwrap();
+            let solves = lu.condition_solves();
+            assert!(
+                (3..=11).contains(&solves) && solves % 2 == 1,
+                "{solves} at n = {n}"
+            );
+            let (inv, again) = lu.inverse_norm1();
+            assert_eq!(again, solves);
+            let norm1 = (0..n)
+                .map(|j| (0..n).map(|i| a[i * n + j].abs()).sum::<f64>())
+                .fold(0.0, f64::max);
+            assert_eq!((norm1 * inv).to_bits(), lu.condition_estimate().to_bits());
+        }
+        let empty = Lu::from_rows(0, &[]).unwrap();
+        assert_eq!(
+            (empty.condition_solves(), empty.inverse_norm1()),
+            (0, (0.0, 0))
+        );
     }
 
     #[test]

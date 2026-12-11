@@ -64,6 +64,7 @@
 
 #![warn(missing_docs)]
 
+pub mod animation;
 pub mod approx;
 pub mod autil;
 pub mod eigen;
@@ -78,6 +79,11 @@ pub mod response;
 pub mod runchk;
 pub mod sysmat;
 
+pub use animation::{
+    EFRAC, FRAMES_CSV_HEADER, FramesCsvError, ModeFrame, PathPoint, baseline_path, evnorm,
+    frames_csv, mode_frames, moving_mode_frames, read_frames_csv, save_session_frames,
+    session_frames,
+};
 pub use approx::{
     Approximations, approximation_of, approximation_summary, char_poly4, mode_approximations,
     quadratic_roots,

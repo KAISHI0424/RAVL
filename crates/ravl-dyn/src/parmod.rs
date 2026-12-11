@@ -11,7 +11,7 @@ use ravl_io::fortran_fmt::fortran_g;
 use ravl_io::run::lines::NRMAX;
 use ravl_io::run::read::RunTables;
 use ravl_io::run::tables::{IPTOT, Parameter, UnitNames};
-use ravl_io::userio::{Item, getflt_fields, read_items, read_reals};
+use ravl_io::userio::{getflt_fields, getint_fields, read_reals};
 
 /// The run-case fraction `ir/nrun` that `CFRAC` builds for prompts.
 // Ported from AVL 3.52 aoper.f: CFRAC
@@ -411,9 +411,10 @@ fn session<'i, I: Iterator<Item = &'i str>>(
         // A number selects a run case (GETINT of the command).
         if !com.starts_with('T')
             && !com.starts_with('F')
-            && let Ok(f) = read_items(&com, &[Item::Integer])
+            && let Ok(f) = getint_fields(&com, 1)
+            && let Some(field) = f.first()
         {
-            let sel = f[0].value;
+            let sel = field.value;
             match sel {
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                 Some(v) if v >= 1.0 && v <= t.nrun as f64 => ir = v as usize,

@@ -170,13 +170,16 @@ pub enum OperStop {
 /// context ([`RunFiles`], [`OperOptions`], [`References`],
 /// [`OperSolver`]). Any other unknown command prints "* Option not
 /// recognized" as AVL does.
-pub const NOT_PORTED: [&str; 5] = ["DE  ", "G   ", "T   ", "OB  ", "CPOM"];
+pub const NOT_PORTED: [&str; 4] = ["G   ", "T   ", "OB  ", "CPOM"];
 
 /// OPER's commands this replay handles only with their context:
 /// [`RunFiles`] (`S`, `F`), [`OperOptions`] (`O`), [`References`] (`RE`)
 /// and an [`OperSolver`] (`X`, `XX` and the listings of [`LISTINGS`]);
-/// `W` needs both [`RunFiles`] and an [`OperSolver`].
-pub const NEEDS_CONTEXT: [&str; 7] = ["S   ", "F   ", "O   ", "RE  ", "X   ", "XX  ", "W   "];
+/// `W` needs both [`RunFiles`] and an [`OperSolver`]; `DE` an
+/// [`OperSolver`] (which keeps `DELDES`).
+pub const NEEDS_CONTEXT: [&str; 8] = [
+    "S   ", "F   ", "O   ", "RE  ", "X   ", "XX  ", "W   ", "DE  ",
+];
 
 /// OPER's listing commands of the last solution and what they print.
 pub const LISTINGS: [(&str, Listing); 12] = [
@@ -250,6 +253,9 @@ fn run<'i>(
     if let Some(s) = cx.solver.as_deref_mut() {
         s.last = None;
     }
+    // `RINP`: DE's numbers, kept from line to line (a lone `k` takes the
+    // change the last pair left).
+    let mut rinp = [0.0; 20];
     let mut crun = (*cx.irun, cx.tables.nrun);
     loop {
         if menu {
@@ -540,6 +546,16 @@ fn run<'i>(
                     b"MRF: all subsequent output in full-precision machine readable format\n",
                 );
             }
+            "DE  " if cx.solver.is_some() => {
+                let names = cx.file.design_names();
+                if names.is_empty() {
+                    say(out, "* No design parameters are declared");
+                    menu = false;
+                    continue;
+                }
+                let s = cx.solver.as_deref_mut().expect("checked");
+                design_menu(s, &names, &mut rinp, lines, out)?;
+            }
             "M   " => {
                 let mut st = ParmodState {
                     tables: cx.tables,
@@ -562,6 +578,7 @@ fn run<'i>(
                 if let Some(s) = cx.solver.as_deref_mut() {
                     s.session.clear_state();
                     s.last = None;
+                    s.deldes.fill(0.0);
                 }
             }
             _ => {
@@ -594,6 +611,72 @@ fn trim_number(arg: &str) -> Option<u8> {
 /// `STRIP`ped text of a `CHARACTER` variable.
 fn stripped(s: &str) -> &str {
     s.trim_matches(' ')
+}
+
+/// `GNAME` is `CHARACTER*16`.
+const GNAME_LENGTH: usize = 16;
+
+/// OPER's `DE`: the table of design changes (format 1036/1037), then
+/// `k, change` lines until a blank one (`?` shows the table again). AVL
+/// quirks kept: only a line's first pair counts; a lone `k` takes the
+/// change left in `RINP` by the last line; "* Bad input" asks again. An
+/// index out of range prints "Index k out of bounds. Input ignored." (AVL
+/// then writes `DELDES(N)` out of bounds anyway; RAVL ignores it).
+fn design_menu<'l>(
+    s: &mut OperSolver,
+    names: &[&str],
+    rinp: &mut [f64; 20],
+    lines: &mut impl Iterator<Item = &'l str>,
+    out: &mut Vec<u8>,
+) -> Result<(), OperStop> {
+    'table: loop {
+        out.extend_from_slice(
+            b"\n ================================================\n Current design parameter changes:\n\n    k   Parameter      change\n",
+        );
+        for (k, name) in names.iter().enumerate() {
+            let mut field = name.as_bytes().to_vec();
+            field.resize(GNAME_LENGTH, b' ');
+            out.extend_from_slice(format!(" {:4}   ", k + 1).as_bytes());
+            out.extend_from_slice(&field[..GNAME_LENGTH]);
+            out.extend_from_slice(fortran_g(s.deldes[k], 14, 5).as_bytes());
+            out.push(b'\n');
+        }
+        out.extend_from_slice(b"\n");
+        let mut prompt = true;
+        loop {
+            if prompt {
+                out.extend_from_slice(b" Enter  k, design changes (<return> if done) ...\n");
+            }
+            prompt = false;
+            let line = lines.next().ok_or(OperStop::InputEnded)?.trim_matches(' ');
+            if line.starts_with('?') {
+                continue 'table;
+            }
+            if line.is_empty() {
+                return Ok(());
+            }
+            let mut a = [0.0; 40];
+            a[..20].copy_from_slice(rinp);
+            let Ok(n) = ravl_io::userio::getflt(line, &mut a, 40) else {
+                out.extend_from_slice(b" * Bad input\n");
+                prompt = true;
+                continue;
+            };
+            rinp.copy_from_slice(&a[..20]);
+            if n == 0 {
+                continue 'table;
+            }
+            let k = a[0].trunc();
+            if k >= 1.0 && k <= names.len() as f64 {
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let k = k as usize;
+                s.deldes[k - 1] = a[1];
+            } else {
+                out.extend_from_slice(b" Index k out of bounds. Input ignored.\n");
+            }
+            s.last = None;
+        }
+    }
 }
 
 /// The line `MRFTOT` prints on the screen whenever it writes (its debug

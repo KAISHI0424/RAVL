@@ -41,12 +41,16 @@ pub struct OperSolver {
     /// `RSYS` as MODE's last `N` or `C` left it (`APPMAT` keeps most of
     /// its rows).
     pub rsys: [f64; ravl_dyn::sysmat::NSYS],
+    /// `DELDES`: the design-variable changes OPER's `DE` sets and `X`
+    /// solves with (zeroed by `I`).
+    pub deldes: Vec<f64>,
 }
 
 impl OperSolver {
     /// A fresh session on `case` and its mesh.
     #[must_use]
     pub fn new(case: Case, mesh: Mesh) -> Self {
+        let deldes = vec![0.0; mesh.n_designs];
         Self {
             case,
             mesh,
@@ -55,6 +59,7 @@ impl OperSolver {
             span_axis: 0.25,
             last_setup: None,
             rsys: [0.0; ravl_dyn::sysmat::NSYS],
+            deldes,
         }
     }
 }
@@ -193,10 +198,9 @@ pub fn exec_with_text(
     axes: AxisOptions,
     out: &mut Vec<u8>,
 ) -> Result<Trimmed, TrimError> {
-    let deldes = vec![0.0; s.mesh.n_designs];
     let r = s
         .session
-        .exec(&s.case.avl, &s.mesh, run, &deldes, iterations, axes);
+        .exec(&s.case.avl, &s.mesh, run, &s.deldes, iterations, axes);
     let after = s.session.kept_setup();
     let rebuilt = match (&s.last_setup, &after) {
         (Some(a), Some(b)) if Arc::ptr_eq(a, b) => [false; 3],
@@ -346,7 +350,7 @@ fn solved_state<'a>(
 }
 
 fn solved_text(s: &OperSolver, t: &Trimmed, irun: usize, axes: AxisOptions, l: Listing) -> String {
-    solved_state(s, t, irun, axes).text(l)
+    solved_state(s, t, irun, axes).text_with_designs(l, &s.deldes)
 }
 
 /// The listing a command of OPER prints for the last solution (`LSOL`),
@@ -379,8 +383,10 @@ pub fn last_listing_as(
     follow(s, tables, refs);
     let state = solved_state(s, &t, irun, axes);
     Some(if mrf && which.has_mrf() {
-        state.mrf(which).expect("has an MRF file")
+        state
+            .mrf_with_designs(which, &s.deldes)
+            .expect("has an MRF file")
     } else {
-        state.text(which)
+        state.text_with_designs(which, &s.deldes)
     })
 }

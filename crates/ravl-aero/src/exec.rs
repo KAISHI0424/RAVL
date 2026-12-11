@@ -1065,6 +1065,16 @@ pub enum SolveError {
         controls: (usize, usize),
         designs: (usize, usize),
     },
+    /// A reference area or length of the `.avl` header (`Sref`, `Cref`,
+    /// `Bref`) is NaN or infinite. AVL replaces only values of zero or
+    /// less (by 1) and goes on: a NaN gives NaN coefficients, an infinite
+    /// span NaN trim steps (`tests/data/refvalues`). RAVL refuses instead.
+    Reference {
+        /// `"Sref"`, `"Cref"` or `"Bref"`.
+        name: &'static str,
+        /// The value as read.
+        value: f64,
+    },
 }
 
 impl std::fmt::Display for SolveError {
@@ -1077,6 +1087,10 @@ impl std::fmt::Display for SolveError {
                 f,
                 "{} control deflections for {} controls, {} design values for {} design variables",
                 controls.0, controls.1, designs.0, designs.1
+            ),
+            Self::Reference { name, value } => write!(
+                f,
+                "the reference value {name} in the .avl header is {value}; it must be a finite number (0 or less means 1)"
             ),
         }
     }
@@ -1113,6 +1127,21 @@ pub struct Solution {
     /// Each vortex's loading across the surface (SFFORC's `DCP`), in
     /// vortex order.
     pub dcp: Vec<f64>,
+}
+
+/// [`SolveError::Reference`] for the first of `Sref`, `Cref` and `Bref`
+/// that is NaN or infinite.
+fn check_references(refs: References) -> Result<(), SolveError> {
+    for (name, value) in [
+        ("Sref", refs.sref),
+        ("Cref", refs.cref),
+        ("Bref", refs.bref),
+    ] {
+        if !value.is_finite() {
+            return Err(SolveError::Reference { name, value });
+        }
+    }
+    Ok(())
 }
 
 /// The reference area and lengths AVL uses for a file.
@@ -1807,6 +1836,7 @@ impl Prepared {
         }
         let header = &file.header;
         let refs = references(header);
+        check_references(refs)?;
         let r = point.xyz_ref;
         let alpha = point.alpha;
         let flow = Flow {

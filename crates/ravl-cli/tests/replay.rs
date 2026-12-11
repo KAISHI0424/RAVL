@@ -190,9 +190,9 @@ fn unsupported_commands_exit_2_with_their_name() {
             " Operation of run case",
         ),
         (
-            "oper\ndE\n",
-            "oper-de",
-            "OPER command \"DE\" is not replayed by RAVL",
+            "oper\nt\n",
+            "oper-t",
+            "OPER command \"T\" is not replayed by RAVL",
             " Operation of run case",
         ),
         (

@@ -200,8 +200,16 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
             }
         }
     }
+    let polars = match &listings.polars {
+        Some(p) => match read_polars(p, &file, path) {
+            Ok(polars) => Some(polars),
+            Err(msg) => return fail(msg),
+        },
+        None => None,
+    };
     let model = Model {
         path,
+        polars,
         deldes,
         run_path,
         name: &name,
@@ -423,6 +431,8 @@ struct Model<'a> {
     /// `ravl grid` (T950): the states that failed to solve, and how many
     /// the table holds.
     grid_failed: std::cell::Cell<(usize, usize)>,
+    /// `--polars FILE` (T1032), read.
+    polars: Option<Polars>,
 }
 
 /// The listings `ravl solve` prints after the total forces (task T378),
@@ -489,6 +499,37 @@ pub struct Listings {
     /// `ravl grid` (T950): instead of FT, the sweep table about the
     /// case's state.
     pub grid: Option<Grid>,
+    /// `ravl solve --polars FILE` (T1032): each strip's profile drag from
+    /// the section polars this side file names
+    /// (`Prepared::solve_with_polars`); direct run cases only.
+    pub polars: Option<PathBuf>,
+}
+
+/// `--polars` (T1032): the section polars, each strip's sections and
+/// blending weight, and AVL's `UNITL` for the strips' Reynolds numbers.
+struct Polars {
+    span: ravl_aero::polar::SpanPolars,
+    weights: Vec<ravl_aero::polar::StripWeight>,
+    unitl: f64,
+}
+
+/// Reads `--polars FILE` (T1032) for the configuration `file` at
+/// `avl_path`: the side file (its CSVs relative to it), the strips'
+/// weights, and the `.mass` file's `Lunit`. `Err` holds the message.
+fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Result<Polars, String> {
+    let shown = side.display();
+    let text = std::fs::read_to_string(side).map_err(|e| format!("can't read {shown}: {e}"))?;
+    let dir = side.parent().unwrap_or(Path::new(""));
+    let span =
+        ravl_aero::polar::read_side_file(&text, file, dir).map_err(|e| format!("{shown}: {e}"))?;
+    // The lattice was built from the same strips, so its stop came first.
+    let weights = ravl_aero::polar::strip_weights(file).map_err(|e| format!("{shown}: {e:?}"))?;
+    Ok(Polars {
+        span,
+        weights,
+        unitl: ravl_io::mass::read_mass_file(&companion_path(avl_path, "mass"))
+            .map_or(1.0, |m| m.length_unit.value),
+    })
 }
 
 /// What `ravl grid` (T950) sweeps and how.
@@ -601,6 +642,45 @@ impl Model<'_> {
         } else {
             "ravl solve"
         }
+    }
+
+    /// `--polars` (T1032): EXEC has no polar drag, so a run case that
+    /// needs trim is refused.
+    fn direct_only(&self, case: usize) -> Result<(), Stop> {
+        if self.polars.is_some() {
+            return Err(Stop::Error(format!(
+                "run case {case} of {} needs trim; --polars solves only run cases \
+                 that set alpha, beta, the rates and the controls directly",
+                self.name
+            )));
+        }
+        Ok(())
+    }
+
+    /// `--polars` (T1032): each strip's Reynolds number at run case
+    /// `case`'s velocity, the viscosity at its density's ISA altitude
+    /// (`ravl_aero::polar::strip_reynolds`), the chords times `unitl`.
+    fn strip_reynolds(&self, case: usize, unitl: f64) -> Result<Vec<f64>, Stop> {
+        use ravl_aero::polar::{isa, isa_altitude, strip_reynolds};
+        let (density, velocity) = self.density_velocity(case);
+        let stop = |why: String| {
+            Stop::Error(format!(
+                "run case {case} of {}: --polars needs {why}",
+                self.name
+            ))
+        };
+        if !(velocity.is_finite() && velocity > 0.0) {
+            return Err(stop(format!(
+                "a positive velocity for the strips' Reynolds numbers (it is {velocity})"
+            )));
+        }
+        let atmosphere = isa_altitude(density).ok().and_then(isa).ok_or_else(|| {
+            stop(format!(
+                "an ISA density: {}",
+                ravl_aero::polar::DensityOutsideIsa(density)
+            ))
+        })?;
+        Ok(strip_reynolds(self.mesh, velocity, unitl, &atmosphere))
     }
 
     /// The run case's density and velocity, which scale the HM table's
@@ -1185,6 +1265,7 @@ impl Model<'_> {
         let (point, solution, steps) =
             match operating_point(run, &file.header, control_names.len(), case - 1, axes) {
                 Ok(_) if self.listings.trim => {
+                    self.direct_only(case)?;
                     // T738: AVL's X command runs EXEC on a direct case too.
                     let t = self.timed(TRIM_STAGE, || self.exec_case(case))?;
                     (t.point, t.solution, t.steps)
@@ -1198,7 +1279,23 @@ impl Model<'_> {
                     let cant = |e: ravl_aero::SolveError| {
                         Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name))
                     };
-                    let solution = if self.listings.timing {
+                    let solution = if let Some(polars) = &self.polars {
+                        let reynolds = self.strip_reynolds(case, polars.unitl)?;
+                        let drag = ravl_aero::polar::polar_drag(
+                            &polars.span,
+                            &polars.weights,
+                            &reynolds,
+                            p.mach,
+                        );
+                        let prep = self.timed(SETUP_STAGE, || {
+                            ravl_aero::Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref)
+                        });
+                        let prep = prep.map_err(cant)?;
+                        self.timed(SOLVE_STAGE, || {
+                            prep.solve_with_polars(file, mesh, &p, deldes, &drag)
+                        })
+                        .map_err(cant)?
+                    } else if self.listings.timing {
                         // `solve`'s two halves, timed apart: the same calls.
                         let prep = self.timed(SETUP_STAGE, || {
                             ravl_aero::Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref)
@@ -1212,6 +1309,7 @@ impl Model<'_> {
                     (p, solution, Vec::new())
                 }
                 Err(ravl_aero::DirectError::Trimmed { .. }) => {
+                    self.direct_only(case)?;
                     // T759: EXEC's Newton loop from a fresh session's state
                     // (zero angles, rates and deflections), the bodies set
                     // up about the case's own reference point (T396).

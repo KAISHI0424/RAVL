@@ -88,6 +88,7 @@ fn run(cli: Cli) -> ExitCode {
             trace,
             timing,
             listing,
+            polars,
         } => solve::run(
             &file,
             case,
@@ -116,6 +117,7 @@ fn run(cli: Cli) -> ExitCode {
                 mrf,
                 trace,
                 listing,
+                polars,
                 mrf_file: None,
                 max_iterations: None,
                 as_run: false,

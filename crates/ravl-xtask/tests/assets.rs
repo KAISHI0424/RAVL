@@ -85,6 +85,7 @@ fn the_command_line_is_the_programs() {
                     "mach".into(),
                     "control".into(),
                     "design".into(),
+                    "polars".into(),
                     "surfaces".into(),
                     "strips".into(),
                     "elements".into(),

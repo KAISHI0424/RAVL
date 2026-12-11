@@ -19,8 +19,10 @@ fn avl() -> AvlFile {
     .unwrap()
 }
 
-fn dir() -> std::path::PathBuf {
-    let d = std::env::temp_dir().join(format!("ravl-side-{}", std::process::id()));
+/// A folder of its own per test (tests run in parallel and rewrite the
+/// files).
+fn dir(test: &str) -> std::path::PathBuf {
+    let d = std::env::temp_dir().join(format!("ravl-side-{}-{test}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
     std::fs::write(d.join("root.csv"), ROOT).unwrap();
     std::fs::write(d.join("tip.csv"), TIP).unwrap();
@@ -30,7 +32,7 @@ fn dir() -> std::path::PathBuf {
 
 #[test]
 fn a_valid_side_file_equals_the_hand_built_polars() {
-    let d = dir();
+    let d = dir("valid");
     let got = read_side_file(
         "# section polars\nWing, 1, root.csv\n\n Wing ,2, root.csv\nWing, 3, tip.csv\nFin, 2, tip.csv\n",
         &avl(),
@@ -50,7 +52,7 @@ fn a_valid_side_file_equals_the_hand_built_polars() {
 
 #[test]
 fn exact_errors() {
-    let d = dir();
+    let d = dir("errors");
     let e = |text: &str| read_side_file(text, &avl(), &d).unwrap_err().to_string();
     let syntax = "line 1: expected `surface, section, polar file`";
     assert_eq!(e("Wing, 1\n"), syntax);

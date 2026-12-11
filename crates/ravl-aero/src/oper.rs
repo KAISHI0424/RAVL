@@ -8,6 +8,7 @@ use ravl_io::fortran_fmt::fortran_g;
 use std::path::PathBuf;
 
 use crate::trimmenu::{TrimContext, TrimKind, trim_menu};
+use ravl_dyn::parmod::{ParmodState, ParmodStop, parmod};
 use ravl_io::run::flight::FlightReferences;
 use ravl_io::run::mass::MassValues;
 use ravl_io::run::names::RunNames;
@@ -125,8 +126,9 @@ pub enum OperStop {
     /// The input ended while OPER waited for a line.
     InputEnded,
     /// A command this replay does not handle (as `askc_split` gave it):
-    /// everything but `?`, a run-case number, `+`, `-`, `N`, `L` and the
-    /// variable keys.
+    /// everything but `?`, a run-case number, `+`, `-`, `N`, `L`, `M`,
+    /// `C1`, `C2`, the variable keys, and `S` and `F` when the context has
+    /// [`RunFiles`].
     Unsupported(String),
     /// A variable of the current case names no constraint.
     NoConstraint(NoConstraint),
@@ -135,6 +137,9 @@ pub enum OperStop {
     RunCrash { line: usize },
     /// `S` could not write its file (AVL stops on the failed `OPEN`).
     WriteFailed(String),
+    /// `M`'s `MN` with an out-of-range Mach number on its own line, which
+    /// AVL refuses forever ([`ravl_dyn::parmod::ParmodStop::MachLoop`]).
+    MachLoop,
 }
 
 /// AVL's run-case limit `NRMAX`.
@@ -147,8 +152,10 @@ const NRMAX: usize = ravl_io::run::lines::NRMAX as usize;
 /// (copies the current case after it and moves to it), `-` (deletes it;
 /// "* Cannot delete one remaining run case"), `N` (names the case from
 /// the argument, or asks: a blank answer keeps the name), `L` (`RUNSAV`
-/// to the terminal) and the blank line that leaves. Returns the terminal
-/// text as AVL's bytes.
+/// to the terminal), the variable commands (`CONSET`), `C1` and `C2`
+/// ([`crate::trimmenu::trim_menu`]), `M` (`PARMOD` on `IRUN`), `S` and
+/// `F` (with [`RunFiles`]) and the blank line that leaves. Returns the
+/// terminal text as AVL's bytes.
 ///
 /// # Errors
 /// [`OperStop`] when the input ends, a command is not one of these, or a
@@ -293,6 +300,20 @@ fn run<'i>(
                 let r = trim_menu(kind, &mut tx, lines, &mut text);
                 out.extend(text_bytes(&text, cx.latin1));
                 r.map_err(|_| OperStop::InputEnded)?;
+            }
+            "M   " => {
+                let mut st = ParmodState {
+                    tables: cx.tables,
+                    irun: cx.irun,
+                    irune: cx.irune,
+                };
+                let ire = *st.irun;
+                let (text, r) = parmod(&mut st, cx.units, ire, &mut *lines);
+                out.extend(text_bytes(&text, cx.latin1));
+                r.map_err(|e| match e {
+                    ParmodStop::InputEnded => OperStop::InputEnded,
+                    ParmodStop::MachLoop => OperStop::MachLoop,
+                })?;
             }
             "S   " | "F   " if cx.files.is_some() => {
                 menu = save_or_fetch(cx, com.starts_with('S'), lines, out)?;

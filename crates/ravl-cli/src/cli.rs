@@ -401,6 +401,11 @@ pub enum Command {
         /// command writes; the text output) into this file
         #[arg(long, value_name = "FILE")]
         eig: Option<PathBuf>,
+        /// Print each case's modes as a table instead: name, eigenvalue,
+        /// natural frequency, damping ratio, period and time to half or
+        /// double amplitude (a RAVL addition)
+        #[arg(long, conflicts_with = "json")]
+        table: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]

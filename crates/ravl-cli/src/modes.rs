@@ -19,6 +19,8 @@ use ravl_aero::references;
 use ravl_cli::cli::CaseArg;
 use ravl_cli::dynamics::{Loaded, Outcome, session_systems};
 use ravl_dyn::eigen::{Mode, eigenmodes};
+use ravl_dyn::listing::mode_summary;
+use ravl_dyn::names::mode_infos;
 use ravl_dyn::sysmat::ip;
 use ravl_dyn::sysmat::je;
 use ravl_dyn::{Eigenvalue, eig_file, eigenvalues};
@@ -119,7 +121,19 @@ pub(crate) fn wanted_cases(case: CaseArg, n: usize, run_name: &str) -> Result<Ve
 ///
 /// With `quiet` (task T916) the `.avl` and `.run` files' warnings are left
 /// out.
-pub fn run(path: &Path, case: CaseArg, json: bool, eig: Option<&Path>, quiet: bool) -> ExitCode {
+///
+/// With `table` (task T116) each case's modes print as a table for people
+/// instead (`ravl_dyn::listing::mode_summary`: name, eigenvalue, natural
+/// frequency, damping ratio, period, time to half or double), the cases
+/// separated by a blank line.
+pub fn run(
+    path: &Path,
+    case: CaseArg,
+    json: bool,
+    eig: Option<&Path>,
+    quiet: bool,
+    table: bool,
+) -> ExitCode {
     let name = path.display().to_string();
     let fail = |msg: String| {
         eprintln!("ravl modes: {msg}");
@@ -150,6 +164,8 @@ pub fn run(path: &Path, case: CaseArg, json: bool, eig: Option<&Path>, quiet: bo
     // Each case's modes with their unit-norm eigenvectors (T857), for
     // `--json`.
     let mut vectors: Vec<serde_json::Value> = Vec::new();
+    // Each case's mode table (T116), for `--table`.
+    let mut tables: Vec<String> = Vec::new();
     // Why a case asked for got no eigenvalues: its stderr lines (after
     // `ravl modes: `), in order.
     let mut skipped: Vec<(usize, Vec<String>)> = Vec::new();
@@ -164,9 +180,18 @@ pub fn run(path: &Path, case: CaseArg, json: bool, eig: Option<&Path>, quiet: bo
         match eigenvalues(&cs.system.a, cs.parval[ip::VEE], refs.bref, loaded.unitl) {
             Ok(mut values) => {
                 values.sort_by(order);
-                if json {
+                if json || table {
                     match eigenmodes(&cs.system.a, cs.parval[ip::VEE], refs.bref, loaded.unitl) {
-                        Ok(modes) => vectors.push(modes_json(modes)),
+                        Ok(mut modes) => {
+                            if table {
+                                modes.sort_by(|a, b| order(&a.value, &b.value));
+                                let infos = mode_infos(&modes, cs.parval[ip::VEE]);
+                                let title = run_title(&loaded.run, k);
+                                tables.push(mode_summary(k, &title, &modes, &infos));
+                            } else {
+                                vectors.push(modes_json(modes));
+                            }
+                        }
                         Err(e) => {
                             skipped.push((k, vec![format!("run case {k} of {run_name}: {}", e.0)]));
                             continue;
@@ -217,6 +242,13 @@ pub fn run(path: &Path, case: CaseArg, json: bool, eig: Option<&Path>, quiet: bo
             "skipped": skipped,
         });
         format!("{v}\n")
+    } else if table {
+        for (_, lines) in &skipped {
+            for l in lines {
+                eprintln!("ravl modes: {l}");
+            }
+        }
+        tables.join("\n")
     } else {
         for (_, lines) in &skipped {
             for l in lines {
@@ -277,4 +309,17 @@ fn modes_json(mut modes: Vec<Mode>) -> serde_json::Value {
             })
         })
         .collect()
+}
+
+/// Run case `k`'s (from 1) title, trimmed, or `-unnamed-`.
+fn run_title(run: &RunFile, k: usize) -> String {
+    match run {
+        RunFile::Read { tables, .. } => tables
+            .titles
+            .get(k - 1)
+            .cloned()
+            .flatten()
+            .map_or_else(|| "-unnamed-".to_string(), |t| t.trim().to_string()),
+        _ => "-unnamed-".to_string(),
+    }
 }

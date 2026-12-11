@@ -135,7 +135,13 @@ fn the_command_line_is_the_programs() {
             ),
             (
                 "modes".to_string(),
-                vec!["case".into(), "json".into(), "eig".into(), "quiet".into()]
+                vec![
+                    "case".into(),
+                    "json".into(),
+                    "eig".into(),
+                    "table".into(),
+                    "quiet".into()
+                ]
             ),
             (
                 "trim".to_string(),

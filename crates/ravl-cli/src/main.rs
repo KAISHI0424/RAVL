@@ -232,7 +232,8 @@ fn run(cli: Cli) -> ExitCode {
             json,
             eig,
             quiet,
-        } => modes::run(&file, case, json, eig.as_deref(), quiet),
+            table,
+        } => modes::run(&file, case, json, eig.as_deref(), quiet, table),
         Command::Trim {
             file,
             case,

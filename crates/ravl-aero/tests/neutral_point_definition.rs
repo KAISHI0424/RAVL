@@ -23,52 +23,20 @@
 //! 4. AVL's `XNP` therefore moves when it is evaluated about another
 //!    reference point, by a known amount.
 
+mod common;
+
+use common::{load_case, printed_point};
+
 use ravl_aero::{
     AxisOptions, OperatingPoint, UNITS, force_derivatives, moment_derivatives, references, solve,
     stability_rates, stability_summary, vinfab,
 };
-use ravl_geom::Vec3;
 use ravl_geom::mesh::Mesh;
-use ravl_io::case::{Case, RunFile, load};
-use ravl_io::run::tables::Parameter;
-use ravl_testdata::{MrfFile, SOLVER_CASES, reference_case, runs_dir};
+use ravl_io::case::Case;
+use ravl_testdata::{SOLVER_CASES, reference_case};
 
 /// The samples whose run case 1 has a baseline drag (`CDo`).
 const BASELINE_DRAG: [&str; 3] = ["plane", "bd", "supra"];
-
-const DTR: f64 = std::f64::consts::PI / 180.0;
-
-fn load_case(name: &str) -> (Case, Mesh) {
-    let dir = runs_dir();
-    let path = dir.join(format!("{name}.avl"));
-    let case = load(&path).unwrap_or_else(|e| panic!("{name}: {e:?}"));
-    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
-    let mesh = Mesh::from_avl(&case.avl, &dir, latin1).unwrap_or_else(|e| panic!("{name}: {e}"));
-    (case, mesh)
-}
-
-/// The state of run case 1 as AVL printed it.
-fn printed_point(case: &Case, st: &MrfFile, what: &str) -> OperatingPoint {
-    let s = |k: &str| st.scalar(k).unwrap_or_else(|| panic!("{what}: no {k}"));
-    let refs = references(&case.avl.header);
-    let dir = AxisOptions::default().dir();
-    OperatingPoint {
-        alpha: s("Alpha") * DTR,
-        beta: s("Beta") * DTR,
-        wrot: Vec3::new(
-            dir * s("pb/2V") * 2.0 / refs.bref,
-            s("qc/2V") * 2.0 / refs.cref,
-            dir * s("rb/2V") * 2.0 / refs.bref,
-        ),
-        delcon: st.controls.iter().map(|c| c.1).collect(),
-        mach: s("Mach"),
-        xyz_ref: [s("Xref"), s("Yref"), s("Zref")],
-        cdref: match &case.run {
-            RunFile::Read { tables, .. } => tables.parval[0][Parameter::Cd0 as usize],
-            _ => case.avl.header.cdp_used(),
-        },
-    }
-}
 
 /// The slopes at one reference point.
 #[derive(Debug, Clone, Copy)]
@@ -98,7 +66,7 @@ impl Sample {
     fn new(name: &'static str) -> Self {
         let (case, mesh) = load_case(name);
         let st = &reference_case(name).unwrap().stability[0];
-        let point = printed_point(&case, st, name);
+        let point = printed_point(&case, st, 0, name);
         let cref = references(&case.avl.header).cref;
         Sample {
             name,

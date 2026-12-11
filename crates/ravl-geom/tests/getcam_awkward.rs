@@ -101,7 +101,7 @@ fn rows() -> Vec<Row> {
 fn matches_avl_on_every_awkward_outline() {
     let rows = rows();
     assert_eq!(rows.len(), FILES.len() * CASES.len());
-    let linux = cfg!(target_os = "linux");
+    let linux = ravl_testdata::GLIBC_MATH;
     let (mut sinvrt_total, mut nan_total, mut compared) = (0, 0, 0);
     for (k, r) in rows.iter().enumerate() {
         assert_eq!((r.id, r.case), (k / 5 + 1, k % 5 + 1));

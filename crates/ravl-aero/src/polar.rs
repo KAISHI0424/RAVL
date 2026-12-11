@@ -958,3 +958,24 @@ pub fn solve_with_span_polars_clamps(
         .map_err(PolarSolveError::Solve)?;
     Ok((solution, clamped_strips(seen.into_inner())))
 }
+
+/// [`solve_with_span_polars`] for many states at once, in parallel (as
+/// [`crate::exec::Prepared::solve_batch`] runs them, but each state solved
+/// exactly as [`solve_with_span_polars`] solves it alone, bit for bit), for
+/// sweeps with section polars. The results keep the order of `points`.
+#[must_use]
+pub fn solve_batch_with_polars(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    points: &[crate::exec::OperatingPoint],
+    deldes: &[f64],
+    polars: Option<&SpanPolars>,
+    reynolds: &[f64],
+) -> Vec<Result<crate::exec::Solution, PolarSolveError>> {
+    use rayon::prelude::*;
+    points
+        .par_iter()
+        .map(|p| solve_with_span_polars(prepared, file, mesh, p, deldes, polars, reynolds))
+        .collect()
+}

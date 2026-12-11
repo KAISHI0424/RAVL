@@ -106,6 +106,8 @@ could not be read) and `CasePolarsError`, which names the side file.
   with its `Clamped`), so a caller can warn about polars used past their
   edges; `trim_case_with_polars_clamps` does the same for a trim, at the
   trimmed state.
+- `solve_batch_with_polars` solves many states (a sweep) in parallel,
+  each exactly as `solve_with_span_polars` solves it alone.
 
 ## Example
 
@@ -157,4 +159,4 @@ The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
 side file: `polar_cl_lookup.rs`, `span_polars.rs`, `polar_side_file.rs`,
 `case_polars.rs`, `strip_reynolds.rs`. Solving and trimming:
 `polar_drag.rs`, `section_moment.rs`, `polar_solve.rs`,
-`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs` (ravl-aero).
+`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs` (ravl-aero).

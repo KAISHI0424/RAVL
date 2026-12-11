@@ -4,7 +4,7 @@ pub mod autil;
 pub mod sysmat;
 
 pub use autil::{Mat3, Tensor3, m3inv, rateki3, rotens3};
-pub use sysmat::{Missing, NSYS, StateSpace, SysInputs, sysmat};
+pub use sysmat::{Missing, NSYS, StateSpace, SysInputs, appmat, sysmat};
 
 /// Name of this crate, used to check that the workspace builds.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");

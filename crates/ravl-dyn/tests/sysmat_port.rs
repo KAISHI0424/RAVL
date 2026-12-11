@@ -4,13 +4,17 @@
 //! VINF, WROT, CFTOT, CMTOT and their derivatives, all at 17 digits) and
 //! the ASYS, BSYS and RSYS it built. Fed the same inputs, `sysmat` must
 //! give the same matrices: bit for bit with glibc's math library, else to
-//! 1e-12 of each matrix's largest entry.
+//! 1e-12 of each matrix's largest entry. T339 does the same for APPMAT
+//! (the `SC` command), fed the state its own EXEC left.
 
-use ravl_dyn::sysmat::{Missing, SysInputs, ip, sysmat};
-use ravl_testdata::{SYS_CASES, SystemMatrices, sys_dump};
+use ravl_dyn::sysmat::{Missing, SysInputs, appmat, ip, sysmat};
+use ravl_testdata::{SYS_CASES, SysState, SystemMatrices, sys_dump};
 
 fn inputs(s: &SystemMatrices) -> SysInputs {
-    let st = &s.state;
+    inputs_of(&s.state)
+}
+
+fn inputs_of(st: &SysState) -> SysInputs {
     let half = |v: &[f64; 6], m: usize| [v[3 * m], v[3 * m + 1], v[3 * m + 2]];
     SysInputs {
         parval: st.parval.clone().try_into().unwrap(),
@@ -136,4 +140,58 @@ fn extra_derivatives_act_like_total_derivatives() {
     check(ip::CLU, &|i| i.cftot_u[0][2] -= d);
     check(ip::CMA, &|i| i.cmtot_u[2][1] += d);
     check(ip::CMU, &|i| i.cmtot_u[0][1] -= d);
+}
+
+/// T339: APPMAT (Etkin's approximate system) equals AVL's AAPP, BAPP and
+/// RAPP on every run case, fed the state the `SC` command's EXEC left and
+/// the residuals the `S` command left in `RSYS` (APPMAT sets only the psi,
+/// x, y and z rows).
+#[test]
+fn appmat_equals_avls_on_every_run_case() {
+    let mut runs = 0;
+    for name in SYS_CASES {
+        for s in sys_dump(name).unwrap() {
+            let what = format!("{name} run {}", s.run);
+            let before: [f64; 12] = s.sysmat.r.clone().try_into().unwrap();
+            let sys = appmat(&inputs_of(&s.app_state), before)
+                .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            let a: Vec<f64> = sys.a.iter().flatten().copied().collect();
+            let want: Vec<f64> = s.appmat.a.iter().flatten().copied().collect();
+            assert_close(&format!("{what} AAPP"), &a, &want);
+            let b: Vec<f64> = sys.b.iter().flatten().copied().collect();
+            let want: Vec<f64> = s.appmat.b.iter().flatten().copied().collect();
+            assert_close(&format!("{what} BAPP"), &b, &want);
+            assert_close(&format!("{what} RAPP"), &sys.r, &s.appmat.r);
+            // The stale rows are the S command's residuals.
+            assert_eq!(sys.r[..8], s.sysmat.r[..8], "{what}");
+            runs += 1;
+        }
+    }
+    assert_eq!(runs, 7);
+}
+
+/// APPMAT decouples the motions: the longitudinal accelerations (u, w, q)
+/// have no lateral entries (v, p, r, phi, psi) and the lateral ones no
+/// longitudinal entries, unlike SYSMAT's.
+#[test]
+fn appmat_decouples_longitudinal_and_lateral() {
+    use ravl_dyn::sysmat::je;
+    let s = &sys_dump("supra").unwrap()[0];
+    let sys = appmat(&inputs_of(&s.app_state), [0.0; 12]).unwrap();
+    for row in [je::U, je::W, je::Q] {
+        for col in [je::V, je::P, je::R, je::PH, je::PS] {
+            assert_eq!(sys.a[row][col], 0.0, "row {row} col {col}");
+        }
+    }
+    for row in [je::V, je::P, je::R] {
+        for col in [je::U, je::W, je::Q, je::TH] {
+            assert_eq!(sys.a[row][col], 0.0, "row {row} col {col}");
+        }
+    }
+    let missing = {
+        let mut inp = inputs_of(&s.app_state);
+        inp.parval[ip::IXX + 2] = 0.0;
+        appmat(&inp, [0.0; 12]).unwrap_err()
+    };
+    assert_eq!(missing, [Missing::Izz]);
 }

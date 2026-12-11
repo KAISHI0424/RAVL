@@ -18,6 +18,8 @@
 #   ASYS <i> <ASYS(i,1..NSYS)>        (SYSMAT, every row)
 #   BSYS <i> <BSYS(i,1..NCONTROL)>
 #   RSYS <i> <RSYS(i)>
+#   APPSTATE, APPREF, ..., APPFTOTD   (T339: the state rows again, as
+#                                      SC's own EXEC left them)
 #   AAPP <i> ..., BAPP <i> ..., RAPP <i> ...   (the same from APPMAT)
 # Values are AVL's own (without SYSSHO's sign changes), ES25.16E3.
 #
@@ -79,7 +81,8 @@ for CASE in "${CASES[@]}"; do
             awk '
                 /^ SYSCASE/ { app = ($2 == "SC"); if (!app) print "SYS", $3, $4, $5; next }
                 /^ SYS(STATE|REF|DELCON|PARVAL|AMASS|AINER|FTOT|FTOTU|FTOTD)( |$)/ {
-                    if (!app) { $1 = substr($1, 4); print }
+                    $1 = (app ? "APP" : "") substr($1, 4)
+                    print
                     next
                 }
                 /^ SYS[ABR] / {

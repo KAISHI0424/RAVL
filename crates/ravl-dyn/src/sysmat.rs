@@ -378,3 +378,157 @@ pub fn sysmat(inp: &SysInputs) -> Result<StateSpace, Vec<Missing>> {
 
     Ok(StateSpace { a, b, r })
 }
+
+/// The state-space system of a run case by Etkin's approximate
+/// expressions, as AVL's `APPMAT` (the MODE menu's `SC` command) builds
+/// it: the longitudinal and lateral equations decoupled, principal
+/// inertias only, no apparent mass.
+///
+/// AVL does not clear `RSYS` here: only the psi, x, y and z rows get a
+/// residual, and the other rows keep what the array held before (in AVL's
+/// MODE menu, the residuals of the last `S` command). `r_before` is that
+/// array.
+///
+/// # Errors
+/// Every missing parameter, in AVL's order (as [`sysmat`]).
+// Ported from AVL 3.52 amode.f: APPMAT
+// Index loops kept as in the Fortran, so the port reads line by line.
+#[allow(clippy::needless_range_loop)]
+pub fn appmat(inp: &SysInputs, r_before: [f64; NSYS]) -> Result<StateSpace, Vec<Missing>> {
+    let pv = &inp.parval;
+    let pi = 4.0 * 1.0f64.atan();
+    let dtr = pi / 180.0;
+    let gee = pv[ip::GEE];
+    let rho = pv[ip::RHO];
+    let vee = pv[ip::VEE];
+    let (phi, the, psi) = (pv[ip::PHI], pv[ip::THE], pv[ip::PSI]);
+    let rmass = pv[ip::MASS];
+    let (rinxx, rinyy, rinzz) = (pv[ip::IXX], pv[ip::IXX + 1], pv[ip::IXX + 2]);
+
+    let mut missing = Vec::new();
+    if vee <= 0.0 {
+        missing.push(Missing::Velocity);
+    }
+    if rmass <= 0.0 {
+        missing.push(Missing::Mass);
+    }
+    for (v, m) in [
+        (rinxx, Missing::Ixx),
+        (rinyy, Missing::Iyy),
+        (rinzz, Missing::Izz),
+    ] {
+        if v <= 0.0 {
+            missing.push(m);
+        }
+    }
+    if !missing.is_empty() {
+        return Err(missing);
+    }
+
+    let unitl = inp.unitl;
+    let srefd = inp.sref * (unitl * unitl);
+    let brefd = inp.bref * unitl;
+    let crefd = inp.cref * unitl;
+    let qs = 0.5 * rho * (vee * vee) * srefd;
+    let qsc = qs * crefd;
+    let qsb = qs * brefd;
+    let rot = vee / unitl;
+
+    let ang = [phi * dtr, the * dtr, psi * dtr];
+    let (tt, tt_ang) = rotens3(ang);
+    let (rt, rt_ang) = rateki3(ang);
+
+    let nc = inp.cftot_d.len();
+    let mut a = [[0.0; NSYS]; NSYS];
+    let mut b = vec![vec![0.0; nc]; NSYS];
+    let mut r = r_before;
+    let (cf_u, cm_u) = (&inp.cftot_u, &inp.cmtot_u);
+    let vinf = inp.vinf;
+    let wrot = inp.wrot;
+
+    // x-acceleration
+    let ieq = je::U;
+    a[ieq][je::U] = -cf_u[0][0] * qs / rmass / vee;
+    a[ieq][je::W] = -cf_u[2][0] * qs / rmass / vee;
+    a[ieq][je::Q] = cf_u[4][0] * qs / rmass / rot + vinf[2] * vee;
+    a[ieq][je::TH] = gee;
+    for n in 0..nc {
+        b[ieq][n] = inp.cftot_d[n][0] * qs / rmass;
+    }
+    // z-acceleration
+    let ieq = je::W;
+    a[ieq][je::U] = -cf_u[0][2] * qs / rmass / vee;
+    a[ieq][je::W] = -cf_u[2][2] * qs / rmass / vee;
+    a[ieq][je::Q] = cf_u[4][2] * qs / rmass / rot - vinf[0] * vee;
+    for n in 0..nc {
+        b[ieq][n] = inp.cftot_d[n][2] * qs / rmass;
+    }
+    // y-angular acceleration
+    let ieq = je::Q;
+    a[ieq][je::U] = -cm_u[0][1] * qsc / rinyy / vee;
+    a[ieq][je::W] = -cm_u[2][1] * qsc / rinyy / vee;
+    a[ieq][je::Q] = cm_u[4][1] * qsc / rinyy / rot;
+    for n in 0..nc {
+        b[ieq][n] = inp.cmtot_d[n][1] * qsc / rinyy;
+    }
+    // theta rate
+    a[je::TH][je::Q] = 1.0;
+
+    // y-acceleration
+    let ieq = je::V;
+    a[ieq][je::V] = -cf_u[1][1] * qs / rmass / vee;
+    a[ieq][je::P] = cf_u[3][1] * qs / rmass / rot - vinf[2] * vee;
+    a[ieq][je::R] = cf_u[5][1] * qs / rmass / rot + vinf[0] * vee;
+    a[ieq][je::PH] = gee;
+    for n in 0..nc {
+        b[ieq][n] = inp.cftot_d[n][1] * qs / rmass;
+    }
+    // x-angular acceleration
+    let ieq = je::P;
+    a[ieq][je::V] = -cm_u[1][0] * qsb / rinxx / vee;
+    a[ieq][je::P] = cm_u[3][0] * qsb / rinxx / rot;
+    a[ieq][je::R] = cm_u[5][0] * qsb / rinxx / rot;
+    for n in 0..nc {
+        b[ieq][n] = inp.cmtot_d[n][0] * qsb / rinxx;
+    }
+    // z-angular acceleration
+    let ieq = je::R;
+    a[ieq][je::V] = -cm_u[1][2] * qsb / rinzz / vee;
+    a[ieq][je::P] = cm_u[3][2] * qsb / rinzz / rot;
+    a[ieq][je::R] = cm_u[5][2] * qsb / rinzz / rot;
+    for n in 0..nc {
+        b[ieq][n] = inp.cmtot_d[n][2] * qsb / rinzz;
+    }
+    // phi rate
+    a[je::PH][je::P] = -1.0;
+
+    let ang_cols = [je::PH, je::TH, je::PS];
+    // psi rate
+    let (ieq, k) = (je::PS, 2);
+    r[ieq] = rot * (rt[k][0] * wrot[0] + rt[k][1] * wrot[1] + rt[k][2] * wrot[2]);
+    a[ieq][je::P] = rt[k][0];
+    a[ieq][je::Q] = rt[k][1];
+    a[ieq][je::R] = rt[k][2];
+    for (m, &col) in ang_cols.iter().enumerate() {
+        a[ieq][col] = rot
+            * (rt_ang[k][0][m] * wrot[0] + rt_ang[k][1][m] * wrot[1] + rt_ang[k][2][m] * wrot[2]);
+    }
+
+    // Earth-axis velocities.
+    let rows = [je::X, je::Y, je::Z];
+    for k in 0..3 {
+        let ieq = rows[k];
+        r[ieq] = -(tt[k][0] * vinf[0] + tt[k][1] * vinf[1] + tt[k][2] * vinf[2]) * vee;
+        a[ieq][je::U] = tt[k][0];
+        a[ieq][je::V] = tt[k][1];
+        a[ieq][je::W] = tt[k][2];
+        for (m, &col) in ang_cols.iter().enumerate() {
+            a[ieq][col] = -(tt_ang[k][0][m] * vinf[0]
+                + tt_ang[k][1][m] * vinf[1]
+                + tt_ang[k][2][m] * vinf[2])
+                * vee;
+        }
+    }
+
+    Ok(StateSpace { a, b, r })
+}

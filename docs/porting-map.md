@@ -78,7 +78,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `EIGINP` | subroutine | 706 | | todo |  |
 | `RUNCHK` | subroutine | 763 | | todo |  |
 | `SYSMAT` | subroutine | 784 | `ravl_dyn::sysmat::sysmat` (`SysInputs`, `StateSpace`, `Missing`) | ported | ASYS, BSYS and RSYS bit-identical on Linux to AVL's on all 7 run cases of plane, b737 and supra, fed the inputs SYSMAT read (`sys.txt`, tools/sysdump, T374/T839); the run case's extra CL_a, CL_u, CM_a, CM_u terms checked against equal changes of the totals' derivatives (T338) |
-| `APPMAT` | subroutine | 1253 | | todo |  |
+| `APPMAT` | subroutine | 1253 | `ravl_dyn::sysmat::appmat` | ported | Etkin's approximate decoupled system (no apparent mass, despite the name); AAPP, BAPP and RAPP bit-identical on Linux to AVL's on all 7 run cases of plane, b737 and supra, fed the state the SC command's own EXEC left (`sys.txt` APP* rows); AVL leaves RSYS's rows 1-8 as the previous S command set them, which `appmat`'s `r_before` keeps (T339) |
 | `SYSSHO` | subroutine | 1531 | | todo |  |
 | `EIGSOL` | subroutine | 1571 | | todo |  |
 | `RUNLST` | subroutine | 1641 | | todo |  |

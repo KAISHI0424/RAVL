@@ -60,8 +60,11 @@ pub struct SystemMatrices {
     pub nsys: usize,
     /// `NCONTROL`.
     pub ncontrol: usize,
-    /// The state and totals before the matrices (T839).
+    /// The state and totals before SYSMAT's matrices (T839).
     pub state: SysState,
+    /// The state and totals before APPMAT's matrices: the `SC` command
+    /// runs EXEC again, so they may differ in the last digits (T339).
+    pub app_state: SysState,
     /// `SYSMAT`'s (rows `ASYS`, `BSYS`, `RSYS`).
     pub sysmat: StateSystem,
     /// `APPMAT`'s (rows `AAPP`, `BAPP`, `RAPP`).
@@ -85,18 +88,21 @@ type Expect = (&'static str, Option<usize>, usize);
 
 /// The rows of one run case after its `SYS` line, in order.
 fn expected_rows(nsys: usize, ncontrol: usize) -> Vec<Expect> {
-    let mut e: Vec<Expect> = vec![
-        ("STATE", None, 8),
-        ("REF", None, 7),
-        ("DELCON", None, ncontrol),
-        ("PARVAL", None, PARVAL_COUNT),
-    ];
-    e.extend((1..=3).map(|k| ("AMASS", Some(k), 3)));
-    e.extend((1..=3).map(|k| ("AINER", Some(k), 3)));
-    e.push(("FTOT", None, 6));
-    e.extend((1..=6).map(|k| ("FTOTU", Some(k), 6)));
-    e.extend((1..=ncontrol).map(|k| ("FTOTD", Some(k), 6)));
-    for keys in [["ASYS", "BSYS", "RSYS"], ["AAPP", "BAPP", "RAPP"]] {
+    let mut e: Vec<Expect> = Vec::new();
+    for (state, keys) in [
+        (STATE_KEYS, ["ASYS", "BSYS", "RSYS"]),
+        (APP_STATE_KEYS, ["AAPP", "BAPP", "RAPP"]),
+    ] {
+        let [st, rf, dc, pv, am, ai, ft, fu, fd] = state;
+        e.push((st, None, 8));
+        e.push((rf, None, 7));
+        e.push((dc, None, ncontrol));
+        e.push((pv, None, PARVAL_COUNT));
+        e.extend((1..=3).map(|k| (am, Some(k), 3)));
+        e.extend((1..=3).map(|k| (ai, Some(k), 3)));
+        e.push((ft, None, 6));
+        e.extend((1..=6).map(|k| (fu, Some(k), 6)));
+        e.extend((1..=ncontrol).map(|k| (fd, Some(k), 6)));
         for i in 1..=nsys {
             e.push((keys[0], Some(i), nsys));
             e.push((keys[1], Some(i), ncontrol));
@@ -106,12 +112,32 @@ fn expected_rows(nsys: usize, ncontrol: usize) -> Vec<Expect> {
     e
 }
 
+/// The state rows before SYSMAT's matrices (T839) ...
+const STATE_KEYS: [&str; 9] = [
+    "STATE", "REF", "DELCON", "PARVAL", "AMASS", "AINER", "FTOT", "FTOTU", "FTOTD",
+];
+/// ... and before APPMAT's, as the `SC` command's own EXEC left them (T339).
+const APP_STATE_KEYS: [&str; 9] = [
+    "APPSTATE",
+    "APPREF",
+    "APPDELCON",
+    "APPPARVAL",
+    "APPAMASS",
+    "APPAINER",
+    "APPFTOT",
+    "APPFTOTU",
+    "APPFTOTD",
+];
+
 /// AVL 3.52's number of run-case parameters (`IPTOT`).
 const PARVAL_COUNT: usize = 30;
 
 /// Store one row's values.
 fn store(cur: &mut SystemMatrices, key: &str, idx: Option<usize>, v: Vec<f64>) {
-    let st = &mut cur.state;
+    let (st, key) = match key.strip_prefix("APP") {
+        Some(k) => (&mut cur.app_state, k),
+        None => (&mut cur.state, key),
+    };
     let i = idx.unwrap_or(1) - 1;
     let six = |v: &[f64]| -> [f64; 6] { v.try_into().unwrap() };
     let three = |v: &[f64]| -> [f64; 3] { v.try_into().unwrap() };
@@ -134,9 +160,9 @@ fn store(cur: &mut SystemMatrices, key: &str, idx: Option<usize>, v: Vec<f64>) {
         "FTOTU" => st.ftot_u[i] = six(&v),
         "FTOTD" => st.ftot_d.push(six(&v)),
         "ASYS" => cur.sysmat.a.push(v),
+        "AAPP" => cur.appmat.a.push(v),
         "BSYS" => cur.sysmat.b.push(v),
         "RSYS" => cur.sysmat.r.push(v[0]),
-        "AAPP" => cur.appmat.a.push(v),
         "BAPP" => cur.appmat.b.push(v),
         _ => cur.appmat.r.push(v[0]),
     }
@@ -147,7 +173,8 @@ fn store(cur: &mut SystemMatrices, key: &str, idx: Option<usize>, v: Vec<f64>) {
 /// state rows `STATE`, `REF`, `DELCON`, `PARVAL`, `AMASS 1..3`,
 /// `AINER 1..3`, `FTOT`, `FTOTU 1..6`, `FTOTD 1..NCONTROL` (T839), then
 /// for each state i the rows `ASYS i`, `BSYS i`, `RSYS i`, then the same
-/// with `AAPP`, `BAPP`, `RAPP`.
+/// state rows with the prefix `APP` (T339) and the rows `AAPP`, `BAPP`,
+/// `RAPP`.
 ///
 /// # Errors
 /// The first line out of place, with its number and the row expected
@@ -190,6 +217,7 @@ pub fn parse_sys(text: &str) -> Result<Vec<SystemMatrices>, String> {
                 nsys,
                 ncontrol,
                 state: SysState::default(),
+                app_state: SysState::default(),
                 sysmat: StateSystem::default(),
                 appmat: StateSystem::default(),
             });
@@ -247,20 +275,26 @@ mod tests {
 
     /// A valid dump with one run case of 2 states and 1 control.
     fn small() -> String {
-        let mut s = String::from("# comment\nSYS 1 2 1\n");
-        s += "STATE 1 2 3 4 5 6 7 8\nREF 1 12 1 15 0.25 0 0\nDELCON 0.5\n";
-        s += &format!("PARVAL{}\n", " 0.125".repeat(30));
-        for key in ["AMASS", "AINER"] {
-            for k in 1..=3 {
-                s += &format!("{key} {k} {k} 0 -1\n");
+        let state = |p: &str| {
+            let mut s = format!("{p}STATE 1 2 3 4 5 6 7 8\n{p}REF 1 12 1 15 0.25 0 0\n");
+            s += &format!("{p}DELCON 0.5\n{p}PARVAL{}\n", " 0.125".repeat(30));
+            for key in ["AMASS", "AINER"] {
+                for k in 1..=3 {
+                    s += &format!("{p}{key} {k} {k} 0 -1\n");
+                }
             }
-        }
-        s += "FTOT 1 2 3 4 5 6\n";
-        for k in 1..=6 {
-            s += &format!("FTOTU {k} {k} 0 0 0 0 -1\n");
-        }
-        s += "FTOTD 1 0 0 0.5 0 0 0\n";
-        for (a, b, r) in [("ASYS", "BSYS", "RSYS"), ("AAPP", "BAPP", "RAPP")] {
+            s += &format!("{p}FTOT 1 2 3 4 5 6\n");
+            for k in 1..=6 {
+                s += &format!("{p}FTOTU {k} {k} 0 0 0 0 -1\n");
+            }
+            s + &format!("{p}FTOTD 1 0 0 0.5 0 0 0\n")
+        };
+        let mut s = String::from("# comment\nSYS 1 2 1\n");
+        for (p, (a, b, r)) in [
+            ("", ("ASYS", "BSYS", "RSYS")),
+            ("APP", ("AAPP", "BAPP", "RAPP")),
+        ] {
+            s += &state(p);
             for i in 1..=2 {
                 s += &format!("{a} {i} {i}.5 -2.0E+000\n{b} {i} 3\n{r} {i} 0.25\n");
             }
@@ -290,6 +324,7 @@ mod tests {
         assert_eq!(d[0].sysmat.a, vec![vec![1.5, -2.0], vec![2.5, -2.0]]);
         assert_eq!(d[0].appmat.b, vec![vec![3.0], vec![3.0]]);
         assert_eq!(d[0].appmat.r, vec![0.25, 0.25]);
+        assert_eq!(d[0].app_state, d[0].state);
     }
 
     #[test]
@@ -351,7 +386,11 @@ mod tests {
             ),
             (
                 s.replace("AAPP 1", "ASYS 1"),
-                "line 27: expected AAPP 1, found \"ASYS 1 1.5 -2.0E+000\"",
+                "line 45: expected AAPP 1, found \"ASYS 1 1.5 -2.0E+000\"",
+            ),
+            (
+                s.replace("APPFTOT 1", "FTOT 1"),
+                "line 37: expected APPFTOT, found \"FTOT 1 2 3 4 5 6\"",
             ),
             (
                 s.lines().take(25).map(|l| format!("{l}\n")).collect(),
@@ -359,9 +398,9 @@ mod tests {
             ),
             (
                 s.clone() + "SYS 3 2 1\n",
-                "line 33: run case 3 out of order (expected 2)",
+                "line 51: run case 3 out of order (expected 2)",
             ),
-            (s.clone() + "\n", "line 33: expected a SYS line, found \"\""),
+            (s.clone() + "\n", "line 51: expected a SYS line, found \"\""),
         ];
         for (text, want) in cases {
             assert_eq!(parse_sys(&text).unwrap_err(), want, "{text}");

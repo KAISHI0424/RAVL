@@ -393,3 +393,65 @@ pub fn read_response_csv(text: &str) -> Result<(Vec<f64>, Vec<[f64; NSYS]>), Csv
     }
     Ok((times, states))
 }
+
+/// One point of a Bode table.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BodePoint {
+    /// Angular frequency, rad/s.
+    pub w: f64,
+    /// Magnitude `20 log10 |G|`, dB.
+    pub magnitude_db: f64,
+    /// Phase of `G`, degrees, unwrapped along the table (the first point
+    /// in (-180, 180]).
+    pub phase_deg: f64,
+}
+
+/// The Bode table of state `state`'s response to control `control` at
+/// each of `freqs` (rad/s, in the order given; use [`log_frequencies`]
+/// for a log-spaced set): magnitude in dB and phase in degrees, the phase
+/// unwrapped so that it never jumps by more than 180 degrees from one
+/// point to the next.
+///
+/// # Panics
+/// As [`frequency_response`], or when `state` or `control` is out of range.
+#[must_use]
+pub fn bode(
+    a: &[[f64; NSYS]; NSYS],
+    b: &[Vec<f64>],
+    state: usize,
+    control: usize,
+    freqs: &[f64],
+) -> Vec<BodePoint> {
+    let mut out: Vec<BodePoint> = Vec::with_capacity(freqs.len());
+    for &w in freqs {
+        let g = frequency_response(a, b, w)[state][control];
+        let mut phase = g.im.atan2(g.re).to_degrees();
+        if let Some(prev) = out.last() {
+            phase += 360.0 * ((prev.phase_deg - phase) / 360.0).round();
+        }
+        out.push(BodePoint {
+            w,
+            magnitude_db: 20.0 * g.re.hypot(g.im).log10(),
+            phase_deg: phase,
+        });
+    }
+    out
+}
+
+/// `n` frequencies spaced evenly in log from `w0` to `w1` (both included;
+/// `n` of 1 gives `w0`).
+#[must_use]
+pub fn log_frequencies(w0: f64, w1: f64, n: usize) -> Vec<f64> {
+    let (l0, l1) = (w0.log10(), w1.log10());
+    (0..n)
+        .map(|k| {
+            if k == 0 {
+                w0
+            } else if k + 1 == n {
+                w1
+            } else {
+                10f64.powf(l0 + (l1 - l0) * k as f64 / (n - 1) as f64)
+            }
+        })
+        .collect()
+}

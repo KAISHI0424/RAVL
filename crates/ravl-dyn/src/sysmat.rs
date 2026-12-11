@@ -43,6 +43,12 @@ pub mod je {
 
 /// Run-case parameter indices (0-based) of AVL's `PARVAL` (`IPALFA` ...).
 pub mod ip {
+    /// `IPALFA`: angle of attack, degrees.
+    pub const ALFA: usize = 0;
+    /// `IPBETA`: sideslip angle, degrees.
+    pub const BETA: usize = 1;
+    /// `IPROTX`: first of the rates `pb/2V`, `qc/2V`, `rb/2V`.
+    pub const ROTX: usize = 2;
     /// `IPCL`: lift coefficient (EXEC stores the trimmed CL here).
     pub const CL: usize = 5;
     /// `IPPHI`: bank angle, degrees.

@@ -192,6 +192,7 @@ pub mod linsolve;
 pub mod listings;
 pub mod loads;
 pub mod mach;
+pub mod modeanim;
 pub mod modeinputs;
 pub mod mrf;
 pub mod oper;
@@ -207,6 +208,7 @@ pub mod outsurf;
 pub mod outtot;
 pub mod refmenu;
 pub mod sfforc;
+pub mod sweep;
 pub mod totals;
 pub mod tpforc;
 pub mod trimmenu;
@@ -249,6 +251,7 @@ pub use lattice::{bound_points, control_points, horseshoes};
 pub use linsolve::{CONDITION_WARNING, ConditionWarning, Lu, LuError};
 pub use listings::{Listing, NoMrfFile, SolvedState};
 pub use mach::{MachError, prandtl_glauert};
+pub use modeanim::{AnimationError, MODE_ITERATIONS, ModeAnimation, mode_animation};
 pub use modeinputs::sys_inputs;
 pub use mrf::{
     body_axis_derivatives_mrf, body_forces_mrf, body_moment_derivatives_mrf, element_forces_mrf,
@@ -308,3 +311,8 @@ mod tests {
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/loads.md")]
 pub struct LoadsDoc;
+
+/// `docs/sweeps.md`, so its code block runs as a doc test.
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/sweeps.md")]
+pub struct SweepsDoc;

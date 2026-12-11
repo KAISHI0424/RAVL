@@ -1,0 +1,441 @@
+//! Sweep output (improvement plan B5): one CSV row per state of a batch
+//! ([`crate::Prepared::solve_batch`]), the inputs then the totals and the
+//! Trefftz-plane values, with a reader. RAVL's own format; AVL has none.
+
+use crate::exec::{AxisOptions, OperatingPoint, Solution, SolveError};
+use crate::sfforc::References;
+
+/// The output columns after the inputs, in order: the totals' CL, CD, CY
+/// (stability axes), Cl, Cm, Cn (body axes, `CMTOT`) and the Trefftz
+/// plane's CLff, CDff, CYff and span efficiency.
+pub const OUTPUTS: [&str; 10] = [
+    "CL", "CD", "CY", "Cl", "Cm", "Cn", "CLff", "CDff", "CYff", "e",
+];
+
+/// The optional derivative columns (stability axes, as the `ST` listing
+/// prints them): CLa, CYb, Clp, Cmq, Cnr, Cma.
+pub const DERIVATIVES: [&str; 6] = ["CLa", "CYb", "Clp", "Cmq", "Cnr", "Cma"];
+
+/// [`DERIVATIVES`]' values of a solved state, with the `ST` listing's
+/// definitions (`refs` of the file, `axes` the session's axis options).
+#[must_use]
+pub fn derivative_values(
+    point: &OperatingPoint,
+    solution: &Solution,
+    refs: References,
+    axes: AxisOptions,
+) -> [f64; 6] {
+    use crate::dermats::{force_derivatives, moment_derivatives, stability_rates};
+    let dir = axes.dir();
+    let t = &solution.totals;
+    let fs = crate::vinfab(point.alpha, point.beta);
+    let rates = stability_rates(point.wrot, point.alpha, dir);
+    let f = force_derivatives(t, &fs, &rates, refs);
+    let m = moment_derivatives(t, &fs, &rates, point.alpha, dir, refs);
+    [f.cl.alpha, f.cy.beta, m.cl.p, m.cm.q, m.cn.r, m.cm.alpha]
+}
+
+/// One row of a sweep table.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SweepRow {
+    /// Angle of attack, radians.
+    pub alpha: f64,
+    /// Sideslip, radians.
+    pub beta: f64,
+    /// The rotation rate in geometry axes (`WROT`).
+    pub wrot: [f64; 3],
+    /// The control deflections, degrees.
+    pub delcon: Vec<f64>,
+    /// [`OUTPUTS`]' values, or the solve's error text (commas written as
+    /// semicolons, line breaks as blanks).
+    pub result: Result<[f64; 10], String>,
+    /// [`DERIVATIVES`]' values, when the table carries them (none for a
+    /// failed state).
+    pub derivatives: Option<[f64; 6]>,
+}
+
+/// The header of a table with `n_controls` controls: `alpha,beta,wx,wy,wz`,
+/// `d1` to `dN`, [`OUTPUTS`], [`DERIVATIVES`] when `derivatives`,
+/// `error`.
+#[must_use]
+pub fn header_with(n_controls: usize, derivatives: bool) -> String {
+    let mut cols: Vec<String> = ["alpha", "beta", "wx", "wy", "wz"]
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect();
+    cols.extend((1..=n_controls).map(|k| format!("d{k}")));
+    cols.extend(OUTPUTS.iter().map(|s| (*s).to_string()));
+    if derivatives {
+        cols.extend(DERIVATIVES.iter().map(|s| (*s).to_string()));
+    }
+    cols.push("error".to_string());
+    cols.join(",")
+}
+
+/// [`header_with`] without the derivative columns.
+#[must_use]
+pub fn header(n_controls: usize) -> String {
+    header_with(n_controls, false)
+}
+
+/// The row of one solved (or failed) state.
+#[must_use]
+pub fn row(point: &OperatingPoint, solution: &Result<Solution, SolveError>) -> SweepRow {
+    SweepRow {
+        alpha: point.alpha,
+        beta: point.beta,
+        wrot: [point.wrot.x, point.wrot.y, point.wrot.z],
+        delcon: point.delcon.clone(),
+        result: match solution {
+            Ok(s) => {
+                let (t, ff) = (&s.totals.loads, &s.far_field.value);
+                Ok([
+                    t.cl, t.cd, t.cy, t.cm.x, t.cm.y, t.cm.z, ff.cl, ff.cd, ff.cy, ff.spanef,
+                ])
+            }
+            Err(e) => Err(e.to_string().replace(',', ";").replace(['\n', '\r'], " ")),
+        },
+        derivatives: None,
+    }
+}
+
+/// [`row`] with [`DERIVATIVES`]' values of a solved state.
+#[must_use]
+pub fn row_with_derivatives(
+    point: &OperatingPoint,
+    solution: &Result<Solution, SolveError>,
+    refs: References,
+    axes: AxisOptions,
+) -> SweepRow {
+    SweepRow {
+        derivatives: solution
+            .as_ref()
+            .ok()
+            .map(|s| derivative_values(point, s, refs, axes)),
+        ..row(point, solution)
+    }
+}
+
+/// Why a sweep table cannot be written or read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TableError {
+    /// The states have different numbers of controls (a row, from 0).
+    Controls { row: usize },
+    /// Some solved states have derivatives and others not (a row, from 0).
+    Derivatives { row: usize },
+    /// The first line is not a sweep header.
+    Header,
+    /// Line `line` (from 1) does not fit the header.
+    Line { line: usize },
+}
+
+impl std::fmt::Display for TableError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Controls { row } => {
+                write!(f, "state {row} has another number of controls than state 0")
+            }
+            Self::Derivatives { row } => write!(
+                f,
+                "state {row} has derivatives where the others have none, or none where they have"
+            ),
+            Self::Header => write!(f, "the first line is not a sweep table header"),
+            Self::Line { line } => write!(f, "line {line} does not fit the header"),
+        }
+    }
+}
+
+impl std::error::Error for TableError {}
+
+/// `rows` as CSV: [`header`], then one line per row, numbers in Rust's
+/// shortest form that reads back to the same bits; a failed state leaves
+/// the output columns empty and fills `error`. Lines end with `\n`.
+///
+/// # Errors
+/// [`TableError::Controls`] when the rows hold different numbers of
+/// controls, [`TableError::Derivatives`] when some solved rows carry
+/// derivatives and others not (or a failed row carries them).
+pub fn table_csv(rows: &[SweepRow]) -> Result<String, TableError> {
+    use std::fmt::Write;
+    let nc = rows.first().map_or(0, |r| r.delcon.len());
+    if let Some(row) = rows.iter().position(|r| r.delcon.len() != nc) {
+        return Err(TableError::Controls { row });
+    }
+    let with = rows
+        .iter()
+        .find(|r| r.result.is_ok())
+        .is_some_and(|r| r.derivatives.is_some());
+    if let Some(row) = rows
+        .iter()
+        .position(|r| r.derivatives.is_some() != (with && r.result.is_ok()))
+    {
+        return Err(TableError::Derivatives { row });
+    }
+    let mut out = header_with(nc, with);
+    out.push('\n');
+    for r in rows {
+        let mut fields: Vec<String> = [r.alpha, r.beta, r.wrot[0], r.wrot[1], r.wrot[2]]
+            .iter()
+            .chain(&r.delcon)
+            .map(|x| format!("{x:?}"))
+            .collect();
+        match &r.result {
+            Ok(v) => {
+                fields.extend(v.iter().map(|x| format!("{x:?}")));
+                fields.extend(r.derivatives.iter().flatten().map(|x| format!("{x:?}")));
+                fields.push(String::new());
+            }
+            Err(e) => {
+                let blanks = OUTPUTS.len() + if with { DERIVATIVES.len() } else { 0 };
+                fields.extend(std::iter::repeat_n(String::new(), blanks));
+                fields.push(e.clone());
+            }
+        }
+        let _ = writeln!(out, "{}", fields.join(","));
+    }
+    Ok(out)
+}
+
+/// Reads [`table_csv`]'s text back.
+///
+/// # Errors
+/// [`TableError::Header`] for a first line that is no sweep header,
+/// [`TableError::Line`] for a line that does not fit it.
+pub fn read_table_csv(text: &str) -> Result<Vec<SweepRow>, TableError> {
+    let mut lines = text.lines();
+    let first = lines.next().ok_or(TableError::Header)?;
+    let ncols = first.split(',').count();
+    let with = first.ends_with(&format!("{},error", DERIVATIVES.join(",")));
+    let nd = if with { DERIVATIVES.len() } else { 0 };
+    let nc = ncols
+        .checked_sub(5 + OUTPUTS.len() + nd + 1)
+        .ok_or(TableError::Header)?;
+    if first != header_with(nc, with) {
+        return Err(TableError::Header);
+    }
+    let mut out = Vec::new();
+    for (k, line) in lines.enumerate() {
+        let bad = || TableError::Line { line: k + 2 };
+        let f: Vec<&str> = line.split(',').collect();
+        if f.len() != ncols {
+            return Err(bad());
+        }
+        let num = |s: &str| s.parse::<f64>().map_err(|_| bad());
+        let inputs: Vec<f64> = f[..5 + nc]
+            .iter()
+            .map(|s| num(s))
+            .collect::<Result<_, _>>()?;
+        let outs = &f[5 + nc..5 + nc + OUTPUTS.len() + nd];
+        let error = f[ncols - 1];
+        let (result, derivatives) = if error.is_empty() {
+            let v: Vec<f64> = outs.iter().map(|s| num(s)).collect::<Result<_, _>>()?;
+            let d = with
+                .then(|| v[OUTPUTS.len()..].try_into().map_err(|_| bad()))
+                .transpose()?;
+            (Ok(v[..OUTPUTS.len()].try_into().map_err(|_| bad())?), d)
+        } else {
+            if outs.iter().any(|s| !s.is_empty()) {
+                return Err(bad());
+            }
+            (Err(error.to_string()), None)
+        };
+        out.push(SweepRow {
+            alpha: inputs[0],
+            beta: inputs[1],
+            wrot: [inputs[2], inputs[3], inputs[4]],
+            delcon: inputs[5..].to_vec(),
+            result,
+            derivatives,
+        });
+    }
+    Ok(out)
+}
+
+/// A variable a sweep steps through.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SweepVariable {
+    /// Angle of attack, radians.
+    Alpha,
+    /// Sideslip, radians.
+    Beta,
+    /// `WROT`'s x component (geometry axes, per unit speed and length).
+    P,
+    /// `WROT`'s y component.
+    Q,
+    /// `WROT`'s z component.
+    R,
+    /// A control's deflection (degrees), by its name in the `.avl` file.
+    Control(String),
+    /// The Mach number (each value needs its own [`crate::Prepared`]).
+    Mach,
+    /// The reference point's x (`XYZREF(1)`; each value needs its own
+    /// [`crate::Prepared`]).
+    Xref,
+}
+
+/// One axis of a full-factorial sweep: a variable and its values.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SweepAxis {
+    pub variable: SweepVariable,
+    pub values: Vec<f64>,
+}
+
+/// Why a sweep grid cannot be built.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GridError {
+    /// No control of that name.
+    UnknownControl(String),
+}
+
+impl std::fmt::Display for GridError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnknownControl(name) => write!(f, "no control is named \"{name}\""),
+        }
+    }
+}
+
+impl std::error::Error for GridError {}
+
+/// The states of a full-factorial sweep: every combination of `axes`'
+/// values set on `base` (everything else as `base` has it). The first axis
+/// changes slowest and the last fastest, so the count is the product of
+/// the value-list lengths (none when a list is empty; `base` alone without
+/// axes). `control_names` are the file's controls in order
+/// (`AvlFile::control_names`).
+///
+/// # Errors
+/// [`GridError::UnknownControl`] for a control name not in
+/// `control_names`.
+pub fn grid(
+    base: &OperatingPoint,
+    axes: &[SweepAxis],
+    control_names: &[&str],
+) -> Result<Vec<OperatingPoint>, GridError> {
+    for a in axes {
+        if let SweepVariable::Control(name) = &a.variable
+            && !control_names.contains(&name.as_str())
+        {
+            return Err(GridError::UnknownControl(name.clone()));
+        }
+    }
+    let mut out = vec![base.clone()];
+    for a in axes {
+        let mut next = Vec::with_capacity(out.len() * a.values.len());
+        for p in &out {
+            for &v in &a.values {
+                let mut q = p.clone();
+                match &a.variable {
+                    SweepVariable::Alpha => q.alpha = v,
+                    SweepVariable::Beta => q.beta = v,
+                    SweepVariable::P => q.wrot.x = v,
+                    SweepVariable::Q => q.wrot.y = v,
+                    SweepVariable::R => q.wrot.z = v,
+                    SweepVariable::Mach => q.mach = v,
+                    SweepVariable::Xref => q.xyz_ref[0] = v,
+                    SweepVariable::Control(name) => {
+                        let k = control_names.iter().position(|c| c == name).unwrap_or(0);
+                        if let Some(d) = q.delcon.get_mut(k) {
+                            *d = v;
+                        }
+                    }
+                }
+                next.push(q);
+            }
+        }
+        out = next;
+    }
+    Ok(out)
+}
+
+/// Solves every state of `points` (from [`grid`] or elsewhere), grouping
+/// them by Mach number and reference point (compared bit for bit) and
+/// building one [`crate::Prepared`] per group (the bodies' setup about the
+/// state's own reference point, as [`crate::solve`] does). `fast` uses
+/// [`crate::Prepared::solve_batch`] (equal to round-off) and, on a mesh
+/// without bodies, one factorized setup per Mach number moved to each
+/// reference point ([`crate::Prepared::moved_to`]); otherwise
+/// [`crate::Prepared::solve`] per state (bit for bit [`crate::solve`]'s).
+/// Returns the results in `points` order and the number of factorized
+/// setups built.
+/// A setup that fails (a Mach number of 1 or more) gives its error to every
+/// state of its group.
+#[must_use]
+pub fn solve_grid(
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    points: &[OperatingPoint],
+    deldes: &[f64],
+    fast: bool,
+) -> (Vec<Result<Solution, SolveError>>, usize) {
+    use rayon::prelude::*;
+    let key = |p: &OperatingPoint| (p.mach.to_bits(), p.xyz_ref.map(f64::to_bits));
+    // (Mach bits, reference point bits) and the states of that setup.
+    type Group = ((u64, [u64; 3]), Vec<usize>);
+    let mut groups: Vec<Group> = Vec::new();
+    for (k, p) in points.iter().enumerate() {
+        match groups.iter_mut().find(|(g, _)| *g == key(p)) {
+            Some((_, members)) => members.push(k),
+            None => groups.push((key(p), vec![k])),
+        }
+    }
+    let states = |members: &[usize]| -> Vec<OperatingPoint> {
+        members.iter().map(|&k| points[k].clone()).collect()
+    };
+    let run = |prep: &crate::Prepared, members: &[usize]| -> Vec<Result<Solution, SolveError>> {
+        let pts = states(members);
+        if fast {
+            prep.solve_batch(file, mesh, &pts, deldes)
+        } else {
+            pts.par_iter()
+                .map(|p| prep.solve(file, mesh, p, deldes))
+                .collect()
+        }
+    };
+    // The fast path on a mesh without bodies moves one setup per Mach
+    // number to the other reference points (`Prepared::moved_to`, no new
+    // factorization); otherwise each group gets its own setup. The setups
+    // are built in parallel (a setup is most of a large case's cost).
+    let reuse = fast && mesh.bodies.is_empty();
+    let mut by_mach: Vec<(u64, Vec<usize>)> = Vec::new();
+    for (g, (k, _)) in groups.iter().enumerate() {
+        if reuse && let Some((_, gs)) = by_mach.iter_mut().find(|(m, _)| *m == k.0) {
+            gs.push(g);
+        } else {
+            by_mach.push((k.0, vec![g]));
+        }
+    }
+    let solved: Vec<(usize, Vec<Result<Solution, SolveError>>)> = by_mach
+        .par_iter()
+        .flat_map_iter(|(_, gs)| {
+            let first = &points[groups[gs[0]].1[0]];
+            let base = crate::Prepared::new(file, mesh, first.mach, first.xyz_ref, first.xyz_ref);
+            gs.iter()
+                .map(|&g| {
+                    let members = &groups[g].1;
+                    let res = match &base {
+                        Err(e) => vec![Err(e.clone()); members.len()],
+                        Ok(b) if g == gs[0] => run(b, members),
+                        Ok(b) => match b.moved_to(file, mesh, points[members[0]].xyz_ref) {
+                            Err(e) => vec![Err(e); members.len()],
+                            Ok(m) => run(&m, members),
+                        },
+                    };
+                    (g, res)
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let mut out: Vec<Option<Result<Solution, SolveError>>> = vec![None; points.len()];
+    for (g, res) in solved {
+        for (&k, r) in groups[g].1.iter().zip(res) {
+            out[k] = Some(r);
+        }
+    }
+    (
+        out.into_iter()
+            .map(|r| r.expect("every state solved"))
+            .collect(),
+        by_mach.len(),
+    )
+}

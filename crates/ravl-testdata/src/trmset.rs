@@ -37,7 +37,20 @@ pub struct TrimSetupState {
 /// # Errors
 /// A missing or damaged file (see [`parse_trim_setup`]).
 pub fn trim_setup_states() -> Result<Vec<TrimSetupState>, DataError> {
-    let path = probes_dir().join("trmset_c1.txt");
+    probe_states("trmset_c1.txt")
+}
+
+/// The states of `tests/data/probes/trmset_c2.txt`: the looping flight
+/// setup (`C2`, `tools/probes/src/trmset_c2.f`, T095), in the same format.
+///
+/// # Errors
+/// A missing or damaged file (see [`parse_trim_setup`]).
+pub fn looping_setup_states() -> Result<Vec<TrimSetupState>, DataError> {
+    probe_states("trmset_c2.txt")
+}
+
+fn probe_states(name: &str) -> Result<Vec<TrimSetupState>, DataError> {
+    let path = probes_dir().join(name);
     let text = std::fs::read_to_string(&path)
         .map_err(|e| DataError(format!("{}: {e}", path.display())))?;
     parse_trim_setup(&text).map_err(|e| DataError(format!("{}: {e}", path.display())))

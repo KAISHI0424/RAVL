@@ -2,7 +2,10 @@
 //! `OPER` menu): from a run case's bank angle, CL, velocity, density,
 //! gravity and mass, the velocity or CL, turn radius and load factor of
 //! level or banked horizontal flight, and the CL and rotation-rate
-//! constraints that trim the case to it (T094).
+//! constraints that trim the case to it (T094); and steady pitch rate
+//! (looping) flight (the `C2` command): from the CL, turn radius, load
+//! factor and velocity, the ones left at zero, and the CL and pitch-rate
+//! constraints (T095).
 
 use super::mass::MassValues;
 use super::read::RunTables;
@@ -21,6 +24,9 @@ pub struct FlightReferences {
 
 /// `ITRIM` of a level or banked flight case not yet converged.
 pub const LEVEL_FLIGHT_UNCONVERGED: i32 = -1;
+
+/// `ITRIM` of a looping flight case not yet converged.
+pub const LOOPING_FLIGHT_UNCONVERGED: i32 = -2;
 
 impl RunTables {
     /// `TRMSET`'s setup for level or banked horizontal flight (`C1`), on
@@ -61,17 +67,53 @@ impl RunTables {
             m,
         )
     }
+
+    /// `TRMSET`'s setup for steady pitch rate (looping) flight (`C2`), on
+    /// run case `ir` (from 1). The same start as
+    /// [`level_flight_setup`](Self::level_flight_setup) (CL from a CL
+    /// constraint, the defaults), then, as AVL, in this order:
+    ///
+    /// - a turn radius of zero is set from a positive CL;
+    /// - a CL of zero is set from a positive turn radius;
+    /// - a load factor of zero is set from a positive CL, velocity and
+    ///   gravity;
+    /// - a velocity of zero is set from a positive load factor, CL and
+    ///   gravity;
+    /// - the elevation becomes 0, alpha is driven by CL, and the three
+    ///   rates by their own values (`qc/2V` = Cref/(2 R) for a positive
+    ///   radius, the others 0).
+    ///
+    /// Returns the lines AVL prints; `ITRIM` becomes
+    /// [`LOOPING_FLIGHT_UNCONVERGED`] (the tables do not keep it).
+    ///
+    /// # Panics
+    /// If case `ir` is not in the tables.
+    pub fn looping_flight_setup(
+        &mut self,
+        ir: usize,
+        refs: FlightReferences,
+        m: &MassValues,
+    ) -> Vec<String> {
+        let k = ir - 1;
+        looping_flight(
+            &mut self.icon[k],
+            &mut self.conval[k],
+            &mut self.parval[k],
+            ir,
+            refs,
+            m,
+        )
+    }
 }
 
-/// [`RunTables::level_flight_setup`] on one case's `ICON`, `CONVAL` and
-/// `PARVAL`.
-// Ported from AVL 3.52 atrim.f: TRMSET (label 100 to the KTRIM = 1 loop)
-pub fn level_flight(
-    icon: &mut [usize],
-    conval: &mut [f64],
+/// `TRMSET`'s start for both setups (label 100 to label 5): the CL from a
+/// CL constraint when the CL is zero, the blank line, and the defaults for
+/// a density, gravity or mass of zero or less.
+// Ported from AVL 3.52 atrim.f: TRMSET (label 100 to label 5)
+fn setup_start(
+    icon: &[usize],
+    conval: &[f64],
     p: &mut [f64; IPTOT],
-    ir: usize,
-    refs: FlightReferences,
     m: &MassValues,
 ) -> Vec<String> {
     let mut out = Vec::new();
@@ -92,6 +134,40 @@ pub fn level_flight(
     if p[ip(Parameter::Mass)] <= 0.0 {
         p[ip(Parameter::Mass)] = m.mass;
     }
+    out
+}
+
+/// AVL's message for a parameter TRMSET sets (format 7500).
+fn setting_new(what: &str, ir: usize) -> String {
+    format!("     .. setting new {what} for run case{ir:>3}")
+}
+
+/// Alpha driven by CL and the three rates by their own constraints, with
+/// these values (the end of both setup loops).
+fn set_constraints(icon: &mut [usize], conval: &mut [f64], cl: f64, w: [f64; 3]) {
+    let iccl = Constraint::Cl.index();
+    conval[iccl - 1] = cl;
+    conval[Constraint::RollRate.index() - 1] = w[0];
+    conval[Constraint::PitchRate.index() - 1] = w[1];
+    conval[Constraint::YawRate.index() - 1] = w[2];
+    icon[Variable::Alpha.index() - 1] = iccl;
+    icon[Variable::RollRate.index() - 1] = Constraint::RollRate.index();
+    icon[Variable::PitchRate.index() - 1] = Constraint::PitchRate.index();
+    icon[Variable::YawRate.index() - 1] = Constraint::YawRate.index();
+}
+
+/// [`RunTables::level_flight_setup`] on one case's `ICON`, `CONVAL` and
+/// `PARVAL`.
+// Ported from AVL 3.52 atrim.f: TRMSET (label 100 to the KTRIM = 1 loop)
+pub fn level_flight(
+    icon: &mut [usize],
+    conval: &mut [f64],
+    p: &mut [f64; IPTOT],
+    ir: usize,
+    refs: FlightReferences,
+    m: &MassValues,
+) -> Vec<String> {
+    let mut out = setup_start(icon, conval, p, m);
     level_flight_recompute(icon, conval, p, ir, refs, m.length_unit, &mut out);
     out
 }
@@ -114,11 +190,10 @@ pub fn level_flight_recompute(
     out: &mut Vec<String>,
 ) {
     let ip = |k: Parameter| k as usize;
-    let iccl = Constraint::Cl.index();
     let crefd = refs.cref * unitl;
     let brefd = refs.bref * unitl;
     let srefd = refs.sref * (unitl * unitl);
-    let msg = |what: &str| format!("     .. setting new {what} for run case{ir:>3}");
+    let msg = |what: &str| setting_new(what, ir);
 
     let phi = p[ip(Parameter::Bank)];
     let mut cl = p[ip(Parameter::Cl)];
@@ -154,12 +229,72 @@ pub fn level_flight_recompute(
     } else {
         (0.0, 0.0, 0.0)
     };
-    conval[iccl - 1] = cl;
-    conval[Constraint::RollRate.index() - 1] = whx;
-    conval[Constraint::PitchRate.index() - 1] = why;
-    conval[Constraint::YawRate.index() - 1] = whz;
-    icon[Variable::Alpha.index() - 1] = iccl;
-    icon[Variable::RollRate.index() - 1] = Constraint::RollRate.index();
-    icon[Variable::PitchRate.index() - 1] = Constraint::PitchRate.index();
-    icon[Variable::YawRate.index() - 1] = Constraint::YawRate.index();
+    set_constraints(icon, conval, cl, [whx, why, whz]);
+}
+
+/// [`RunTables::looping_flight_setup`] on one case's `ICON`, `CONVAL` and
+/// `PARVAL`.
+// Ported from AVL 3.52 atrim.f: TRMSET (label 100 to the KTRIM = 2 loop)
+pub fn looping_flight(
+    icon: &mut [usize],
+    conval: &mut [f64],
+    p: &mut [f64; IPTOT],
+    ir: usize,
+    refs: FlightReferences,
+    m: &MassValues,
+) -> Vec<String> {
+    let mut out = setup_start(icon, conval, p, m);
+    looping_flight_recompute(icon, conval, p, ir, refs, m.length_unit, &mut out);
+    out
+}
+
+/// The part of [`looping_flight`] that `TRMSET` reruns after each command
+/// of its `C2` menu (label 5: `C` sets the CL and clears the turn radius
+/// and load factor, `R` sets the turn radius and clears the CL and load
+/// factor, `L` sets the load factor and clears the velocity). `unitl` is
+/// the length unit; AVL's messages are appended to `out`.
+// Ported from AVL 3.52 atrim.f: TRMSET (label 5, the KTRIM = 2 loop)
+pub fn looping_flight_recompute(
+    icon: &mut [usize],
+    conval: &mut [f64],
+    p: &mut [f64; IPTOT],
+    ir: usize,
+    refs: FlightReferences,
+    unitl: f64,
+    out: &mut Vec<String>,
+) {
+    let ip = |k: Parameter| k as usize;
+    let crefd = refs.cref * unitl;
+    let srefd = refs.sref * (unitl * unitl);
+
+    let mut cl = p[ip(Parameter::Cl)];
+    let mut vee = p[ip(Parameter::Velocity)];
+    let mut rad = p[ip(Parameter::TurnRadius)];
+    let rho = p[ip(Parameter::Density)];
+    let gee = p[ip(Parameter::Gravity)];
+    let mut fac = p[ip(Parameter::LoadFactor)];
+    let rmass = p[ip(Parameter::Mass)];
+    if rad == 0.0 && cl > 0.0 {
+        rad = rmass / (0.5 * rho * srefd * cl);
+        p[ip(Parameter::TurnRadius)] = rad;
+        out.push(setting_new("turn radius", ir));
+    }
+    if rad > 0.0 && cl == 0.0 {
+        cl = rmass / (0.5 * rho * srefd * rad);
+        p[ip(Parameter::Cl)] = cl;
+        out.push(setting_new("CL", ir));
+    }
+    if fac == 0.0 && cl > 0.0 && vee > 0.0 && gee > 0.0 {
+        fac = 0.5 * rho * (vee * vee) * srefd * cl / (rmass * gee);
+        p[ip(Parameter::LoadFactor)] = fac;
+        out.push(setting_new("load factor", ir));
+    }
+    if fac > 0.0 && cl > 0.0 && vee == 0.0 && gee > 0.0 {
+        vee = (fac * rmass * gee / (0.5 * rho * srefd * cl)).sqrt();
+        p[ip(Parameter::Velocity)] = vee;
+        out.push(setting_new("velocity", ir));
+    }
+    p[ip(Parameter::Elevation)] = 0.0;
+    let why = if rad > 0.0 { crefd / (2.0 * rad) } else { 0.0 };
+    set_constraints(icon, conval, cl, [0.0, why, 0.0]);
 }

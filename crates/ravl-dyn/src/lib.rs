@@ -66,6 +66,7 @@
 
 pub mod autil;
 pub mod eigen;
+pub mod hq;
 pub mod listing;
 pub mod locus;
 pub mod names;
@@ -78,6 +79,10 @@ pub use eigen::{
     Complex, Derivative, ETOL, EigData, EigFileError, EigenError, Eigenvalue, LeftMode, Mode,
     Pairing, eig_file, eigenmodes, eigenvalue_change, eigenvalues, left_modes, pair_with_data,
     read_eig_file, sensitivity_table,
+};
+pub use hq::{
+    AircraftClass, Category, Level, dutch_roll_level, mode_level, phugoid_level, roll_level,
+    short_period_level, spiral_level,
 };
 pub use listing::{mode_list, mode_summary, run_list, sys_text};
 pub use locus::{LocusError, LocusRow, level_density, level_speed_locus, locus_table, root_locus};

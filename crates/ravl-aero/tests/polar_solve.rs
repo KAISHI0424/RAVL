@@ -153,3 +153,69 @@ fn polar_setup_equals_the_one_call() {
         })
     );
 }
+
+/// T1095: strip conditions. Every strip at the point's Mach number equals
+/// `solve_with_polar_setup` bit for bit; one strip at Mach 0.5 equals a
+/// solve whose polar closures look that strip (only) up at 0.5.
+#[test]
+fn strip_conditions_set_each_strips_mach() {
+    use ravl_aero::polar::{
+        PolarSetup, SpanPolars, StripConditions, solve_with_conditions, solve_with_polar_setup,
+        strip_lookup,
+    };
+    use ravl_io::polar::read_polar_csv;
+    let d = folder("conditions");
+    let case = load(&d.join("wing.avl")).unwrap();
+    let mesh = Mesh::from_avl(&case.avl, &d, false).unwrap();
+    let xyz = [0.25, 0.0, 0.0];
+    let p = Prepared::new(&case.avl, &mesh, 0.0, xyz, xyz).unwrap();
+    let table = read_polar_csv(
+        "re,mach,alpha,cl,cd,cm\n\
+         1e6,0,-4,-0.3,0.009,-0.02\n1e6,0,8,0.9,0.013,-0.05\n\
+         1e6,0.6,-4,-0.36,0.012,-0.03\n1e6,0.6,8,1.1,0.019,-0.08\n",
+    )
+    .unwrap();
+    let polars = SpanPolars {
+        tables: vec![table],
+        sections: vec![vec![Some(0); 3]],
+    };
+    let setup = PolarSetup::new(&polars, &case.avl).unwrap();
+    let n = mesh.strips.len();
+    let re = vec![1e6; n];
+    let same = StripConditions {
+        reynolds: re.clone(),
+        mach: vec![0.0; n],
+    };
+    for alpha in [0.0, 0.07] {
+        let want = solve_with_polar_setup(&p, &case.avl, &mesh, &at(alpha), &[], Some(&setup), &re);
+        let got = solve_with_conditions(&p, &case.avl, &mesh, &at(alpha), &[], &setup, &same);
+        assert_eq!(got, want, "alpha {alpha}");
+    }
+    let k = 5;
+    let mut one = same.clone();
+    one.mach[k] = 0.5;
+    let mach = |j: usize| if j == k { 0.5 } else { 0.0 };
+    let w = &setup.weights;
+    let drag = |j: usize, cl: f64| {
+        strip_lookup(&polars, &w[j], cl, 1e6, mach(j)).map(|s| (s.cd, s.dcd_dcl))
+    };
+    let moment = |j: usize, cl: f64| {
+        strip_lookup(&polars, &w[j], cl, 1e6, mach(j)).map(|s| (s.cm, s.dcm_dcl))
+    };
+    let want = p
+        .solve_with_polar_moments(&case.avl, &mesh, &at(0.07), &[], &drag, &moment)
+        .unwrap();
+    let got = solve_with_conditions(&p, &case.avl, &mesh, &at(0.07), &[], &setup, &one).unwrap();
+    assert_eq!(got, want);
+    let base = solve_with_conditions(&p, &case.avl, &mesh, &at(0.07), &[], &setup, &same).unwrap();
+    assert!(
+        got.totals.cdv > base.totals.cdv,
+        "Mach 0.5 raises that strip's cd"
+    );
+    let mut short = same;
+    short.mach.pop();
+    assert!(matches!(
+        solve_with_conditions(&p, &case.avl, &mesh, &at(0.0), &[], &setup, &short),
+        Err(PolarSolveError::StripCount { .. })
+    ));
+}

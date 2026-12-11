@@ -756,6 +756,8 @@ struct SharedLookup<'s, 'p> {
     setup: &'s PolarSetup<'p>,
     reynolds: &'s [f64],
     mach: f64,
+    /// Each strip's own Mach number, in place of `mach`.
+    machs: Option<&'s [f64]>,
     last: std::cell::Cell<Option<(usize, u64, Option<SectionPolar>)>>,
     seen: std::cell::RefCell<Vec<Clamped>>,
 }
@@ -766,6 +768,7 @@ impl<'s, 'p> SharedLookup<'s, 'p> {
             setup,
             reynolds,
             mach,
+            machs: None,
             last: std::cell::Cell::new(None),
             seen: std::cell::RefCell::new(vec![Clamped::default(); setup.weights.len()]),
         }
@@ -779,7 +782,8 @@ impl<'s, 'p> SharedLookup<'s, 'p> {
             return p;
         }
         let w = &self.setup.weights[j];
-        let p = strip_lookup(self.setup.polars, w, cl, self.reynolds[j], self.mach);
+        let mach = self.machs.map_or(self.mach, |m| m[j]);
+        let p = strip_lookup(self.setup.polars, w, cl, self.reynolds[j], mach);
         self.last.set(Some((j, cl.to_bits(), p)));
         p
     }
@@ -1280,4 +1284,38 @@ pub fn strip_conditions_for_case(
     let reynolds = strip_reynolds_for_case(mesh, parval, unitl)?;
     let mach = vec![parval[ravl_io::run::tables::Parameter::Mach as usize]; reynolds.len()];
     Ok(StripConditions { reynolds, mach })
+}
+
+/// [`solve_with_polar_setup`] with each strip's own Reynolds and Mach
+/// numbers ([`StripConditions`]) instead of the point's Mach number for
+/// every strip. With every strip at the point's Mach number it equals
+/// [`solve_with_polar_setup`] bit for bit.
+///
+/// # Errors
+/// As [`solve_with_polar_setup`] ([`PolarSolveError::StripCount`] also
+/// when the Mach list does not cover the strips).
+pub fn solve_with_conditions(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    point: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+    setup: &PolarSetup<'_>,
+    conditions: &StripConditions,
+) -> Result<crate::exec::Solution, PolarSolveError> {
+    let n = mesh.strips.len();
+    let StripConditions { reynolds, mach } = conditions;
+    if reynolds.len() != n || mach.len() != n || setup.weights.len() != n {
+        return Err(PolarSolveError::StripCount {
+            strips: n,
+            reynolds: reynolds.len(),
+        });
+    }
+    let mut shared = SharedLookup::new(setup, reynolds, point.mach);
+    shared.machs = Some(mach);
+    let drag = |j: usize, cl: f64| shared.drag(j, cl);
+    let moment = |j: usize, cl: f64| shared.moment(j, cl);
+    prepared
+        .solve_with_polar_moments(file, mesh, point, deldes, &drag, &moment)
+        .map_err(PolarSolveError::Solve)
 }

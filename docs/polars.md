@@ -90,7 +90,8 @@ could not be read) and `CasePolarsError`, which names the side file.
   20 km gives `DensityOutsideIsa`. `strip_conditions_for_case` gives
   both inputs of the lookup per strip as `StripConditions` (Reynolds and
   Mach numbers; every strip at the run case's Mach for now), which
-  serializes with the default `serde` feature.
+  serializes with the default `serde` feature; `solve_with_conditions`
+  solves with each strip at its own Reynolds and Mach number.
 
 ## Solving and trimming with polars
 

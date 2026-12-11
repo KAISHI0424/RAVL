@@ -18,7 +18,7 @@ use ravl_aero::{
     strip_force_blocks, strip_forces_text, surface_force_rows, surface_forces_text,
     total_force_values, total_forces_text, variable_derivatives, vinfab,
 };
-use ravl_aero::{Session, TRIM_ITERATIONS, case_constraints, exec};
+use ravl_aero::{Session, TRIM_ITERATIONS, TrimStep, case_constraints, exec, trim_listing};
 use ravl_aero::{
     body_axis_derivatives_mrf, body_moment_derivatives, body_moment_derivatives_mrf, image_planes,
     stability_derivatives_mrf, strip_forces_mrf, surface_forces_mrf, total_forces_mrf,
@@ -214,6 +214,8 @@ struct Solved {
     values: TotalForceValues,
     /// The run case's title as the FT listing prints it.
     run_title: String,
+    /// EXEC's Newton steps when the case was trimmed (T758), else none.
+    steps: Vec<TrimStep>,
 }
 
 /// A loaded configuration and its run cases.
@@ -247,6 +249,9 @@ pub struct Listings {
     pub derivs: Option<Derivs>,
     /// `ravl hinge` (T380): AVL's HM table alone, instead of FT.
     pub hinge: bool,
+    /// `--trace` (T758): EXEC's iteration listing before each trimmed
+    /// case's totals.
+    pub trace: bool,
     /// `--mrf DIR` (T717): also write AVL's machine-readable files of
     /// each solved case into this folder.
     pub mrf: Option<std::path::PathBuf>,
@@ -547,7 +552,7 @@ impl Model<'_> {
         let axes = AxisOptions::default();
         let control_names = file.control_names();
         let deldes = vec![0.0; mesh.n_designs];
-        let (point, solution) =
+        let (point, solution, steps) =
             match operating_point(run, &file.header, control_names.len(), case - 1, axes) {
                 Ok(p) => {
                     let p = if edited.is_none() {
@@ -558,7 +563,7 @@ impl Model<'_> {
                     let solution = solve(file, mesh, &p, &deldes).map_err(|e| {
                         Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name))
                     })?;
-                    (p, solution)
+                    (p, solution, Vec::new())
                 }
                 Err(ravl_aero::DirectError::Trimmed { .. }) => {
                     // T759: EXEC's Newton loop from a fresh session's state
@@ -585,7 +590,7 @@ impl Model<'_> {
                             e.to_string().trim_end()
                         ))
                     })?;
-                    (t.point, t.solution)
+                    (t.point, t.solution, t.steps)
                 }
                 Err(e) => {
                     let source = match run {
@@ -612,6 +617,7 @@ impl Model<'_> {
             solution,
             values,
             run_title,
+            steps,
         })
     }
 
@@ -624,6 +630,7 @@ impl Model<'_> {
             solution,
             values,
             run_title,
+            steps,
             ..
         } = self.solved(case)?;
         let axes = AxisOptions::default();
@@ -669,7 +676,13 @@ impl Model<'_> {
                 .collect();
             return Ok(hinge_table(refs, &rows, density, velocity));
         }
-        let mut out = total_forces_text(&head, &values, &controls, &designs);
+        // T758: EXEC's iteration listing first, as AVL prints it before
+        // the totals (FORMAT 1902 and 1905); none for a direct case.
+        let mut out = String::new();
+        if l.trace && !steps.is_empty() {
+            out += &String::from_utf8_lossy(&trim_listing(&file.control_name_bytes(), &steps));
+        }
+        out += &total_forces_text(&head, &values, &controls, &designs);
         let (dir, xyz_ref) = (axes.dir(), point.xyz_ref);
         if let Some(folder) = &l.mrf {
             let t = &solution.totals;

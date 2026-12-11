@@ -211,6 +211,11 @@ pub enum Command {
         /// fs-N.txt for run case N) into this folder, made if missing
         #[arg(long, value_name = "DIR", conflicts_with = "json")]
         mrf: Option<PathBuf>,
+        /// Before the totals of a run case that needs trim, print AVL's
+        /// listing of its Newton steps (iteration, the change of each
+        /// variable)
+        #[arg(long, conflicts_with = "json")]
+        trace: bool,
     },
     /// Run one run case of a configuration and print AVL's total forces and
     /// stability-axis derivatives (the ST listing), or the geometry-axis

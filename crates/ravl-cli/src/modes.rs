@@ -189,7 +189,7 @@ pub fn run(
                                 let title = run_title(&loaded.run, k);
                                 tables.push(mode_summary(k, &title, &modes, &infos));
                             } else {
-                                vectors.push(modes_json(modes));
+                                vectors.push(modes_json(modes, cs.parval[ip::VEE]));
                             }
                         }
                         Err(e) => {
@@ -289,12 +289,17 @@ pub(crate) const STATE_NAMES: [(&str, usize); 12] = [
 
 /// `--json`'s `modes` of a case (T857): each mode's eigenvalue and
 /// unit-norm eigenvector (`ravl_dyn::eigen::eigenmodes`), in the order of
-/// the eigenvalues.
-fn modes_json(mut modes: Vec<Mode>) -> serde_json::Value {
+/// the eigenvalues, with its name and time scales (T742:
+/// `ravl_dyn::names::mode_infos` at the speed `vee`; `null` where a mode
+/// has none).
+fn modes_json(mut modes: Vec<Mode>, vee: f64) -> serde_json::Value {
     modes.sort_by(|a, b| order(&a.value, &b.value));
+    let infos = mode_infos(&modes, vee);
+    let opt = |v: Option<f64>| v.map_or(serde_json::Value::Null, number);
     modes
         .iter()
-        .map(|m| {
+        .zip(&infos)
+        .map(|(m, info)| {
             let vector: Vec<serde_json::Value> = STATE_NAMES
                 .iter()
                 .map(|(name, j)| {
@@ -306,6 +311,12 @@ fn modes_json(mut modes: Vec<Mode>) -> serde_json::Value {
                 "re": number(m.value.re),
                 "im": number(m.value.im),
                 "vector": vector,
+                "name": serde_json::to_value(info.name).expect("a mode name serializes"),
+                "natural_frequency": number(info.natural_frequency),
+                "damping_ratio": number(info.damping_ratio),
+                "period": opt(info.period),
+                "time_to_half": opt(info.time_to_half),
+                "time_to_double": opt(info.time_to_double),
             })
         })
         .collect()

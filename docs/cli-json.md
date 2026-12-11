@@ -340,7 +340,7 @@ the root, one station per strip and the tip, each `{"y", "shear",
 "moment"}` (2Y/Bref, Vz/(q*Sref), Mx/(q*Bref*Sref)). Other errors print
 the text's message on stderr, no JSON, and exit code 1.
 
-## `ravl modes --json <file.avl>` (T912, T857)
+## `ravl modes --json <file.avl>` (T912, T857, T742)
 
 The eigenvalues of the run cases `ravl modes` asks for (`--case`, default
 all; the session still trims every case in order), as one object, the
@@ -349,7 +349,7 @@ numbers at full precision with the geometry JSON's rules. The schema is
 shortened (`...`):
 
 ```text
-{"cases":[{"case":1,"eigenvalues":[{"im":0.0,"re":-17.42136119924572},{"im":4.013370295857137,"re":-9.722536698060365},...],"modes":[{"im":0.0,"re":-17.42136119924572,"vector":[{"im":0.0,"re":9.642678976182976e-10,"state":"u"},{"im":0.0,"re":-6.7969248928609355e-09,"state":"w"},...]},...],"state":{"alpha":5.0,"beta":0.0,"mass":1.2502,"velocity":6.54829}}],"file":"supra.avl","run":"supra.run","skipped":[]}
+{"cases":[{"case":1,"eigenvalues":[{"im":0.0,"re":-17.42136119924572},{"im":4.013370295857137,"re":-9.722536698060365},...],"modes":[{"damping_ratio":1.0,"im":0.0,"name":"roll","natural_frequency":17.42136119924572,"period":null,"re":-17.42136119924572,...,"vector":[{"im":0.0,"re":9.642678976182976e-10,"state":"u"},{"im":0.0,"re":-6.7969248928609355e-09,"state":"w"},...]},...],"state":{"alpha":5.0,"beta":0.0,"mass":1.2502,"velocity":6.54829}}],"file":"supra.avl","run":"supra.run","skipped":[]}
 ```
 
 | Key | Type | Meaning |
@@ -367,7 +367,11 @@ solver gives it and its eigenvector scaled to unit 2-norm: twelve
 `{"state", "re", "im"}` in AVL's state order, named as MODE's listing
 names them: `u`, `w`, `q`, `the`, `v`, `p`, `r`, `phi`, `x`, `y`, `z`,
 `psi`; a conjugate pair has conjugate vectors; AVL prints EISPACK's
-unscaled vectors, so its listing differs by a complex factor per mode)
+unscaled vectors, so its listing differs by a complex factor per mode;
+T742: also each mode's `name` (`short_period`, `phugoid`, `dutch_roll`,
+`roll` or `spiral`), `natural_frequency` (rad/s), `damping_ratio`,
+`period`, `time_to_half` and `time_to_double` (s; `null` where the mode
+has none), as `ravl modes --table` prints them)
 and `state`: the trimmed `alpha` and `beta` (degrees) and the run case's
 `velocity` and `mass` parameters. In JSON
 mode nothing goes to stderr for a skipped case. Other errors print the

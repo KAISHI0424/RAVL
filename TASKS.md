@@ -573,7 +573,7 @@ The planned order of the next tasks: easiest first, preferring tasks that unbloc
 | T375 | [auto] | S | Property tests on the eigenvalue solver: complex eigenvalues come in conjugate pairs, their sum is the trace and their product the determinant, and a similarity transform leaves them unchanged | T106 | proptest on random 12 by 12 matrices to 1e-9 of the matrix norm; a solver that drops a pair fails | done 2026-12-11 (task/T375-eigen-random-props; with T855) |
 | T376 | [auto] | S | `.eig` writer in AVL's format (the `W` command of the MODE menu) | T106 | Byte-identical to the reference `.eig` files for plane and b737 to their printed digits; round trip with the reader of T107 | done 2026-12-11 (covered by T844 (eig_file, all 9 eig.txt byte for byte) and T850 (reader, round trip)) |
 | T377 | [auto] | S | Root-locus table: the eigenvalues over a sweep of one run-case parameter (velocity, CG position or mass) as rows | T106, T335 | A one-point sweep equals T106's result bit for bit; the row count and order follow the sweep; snapshot for plane | done 2026-12-11 (task/T377-root-locus) |
-| T742 | [auto] | S | `ravl modes --json`: eigenvalues and the mode table as JSON | T116 | Snapshot test for plane; schema and validation test | todo |
+| T742 | [auto] | S | `ravl modes --json`: eigenvalues and the mode table as JSON | T116 | Snapshot test for plane; schema and validation test | done 2026-12-11 (task/T742-modes-json-table, 2nd porting thread; each `modes` entry also has `name`, `natural_frequency`, `damping_ratio`, `period`, `time_to_half`, `time_to_double` from `mode_infos`; schema updated; tests/modes_vectors.rs: bit for bit vs the library, plane names, equal to `--table`; json_schema.rs mutations) |
 
 ## Phase 6: CLI release v0.1
 

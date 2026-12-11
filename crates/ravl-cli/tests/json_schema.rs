@@ -774,6 +774,9 @@ fn modes_outputs() {
         ("/cases/0/modes/0/vector", json!([])),
         ("/cases/0/modes/0/re", json!(null)),
         ("/cases/0/modes", json!({})),
+        ("/cases/0/modes/0/name", json!("roll mode")),
+        ("/cases/0/modes/0/damping_ratio", json!(null)),
+        ("/cases/0/modes/0/period", json!("1")),
         ("/run", json!(null)),
     ] {
         let mut bad = v.clone();
@@ -784,5 +787,7 @@ fn modes_outputs() {
     ok["skipped"] = json!([{"case": 2, "message": "m"}]);
     ok["cases"][0]["eigenvalues"][0]["im"] = json!("NaN");
     ok["cases"][0]["modes"][0]["vector"][3]["re"] = json!("-Infinity");
+    ok["cases"][0]["modes"][0]["period"] = json!(2.5);
+    ok["cases"][0]["modes"][0]["time_to_half"] = json!(null);
     assert_eq!(check_against(&ok, &s), None);
 }

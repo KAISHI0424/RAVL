@@ -6,6 +6,10 @@
 //!   system `ravl_cli::dynamics::session_systems` builds, to the last bit,
 //!   in the eigenvalues' order (by real part, then the positive imaginary
 //!   part first).
+//! - T742: each mode's name and time scales equal `mode_infos` of those
+//!   modes to the last bit (`null` where a mode has none); plane's modes
+//!   are roll, short period (2), Dutch roll (2), phugoid (2) and spiral;
+//!   each number printed as `ravl modes --table` prints it is the table's.
 //! - The vectors: twelve components named `u w q the v p r phi x y z psi`,
 //!   unit 2-norm, `A v = lambda v`, conjugate pairs with conjugate vectors;
 //!   each mode's eigenvalue is its `eigenvalues` entry.
@@ -15,6 +19,7 @@ use std::path::{Path, PathBuf};
 use assert_cmd::Command;
 use ravl_cli::dynamics::{CaseSystem, Loaded, Outcome, session_systems};
 use ravl_dyn::eigen::eigenmodes;
+use ravl_dyn::names::mode_infos;
 use ravl_dyn::sysmat::NSYS;
 use ravl_geom::mesh::Mesh;
 use ravl_io::case::{RunFile, companion_path};
@@ -115,7 +120,86 @@ fn modes_equal_the_library_bit_for_bit() {
                     .total_cmp(&b.value.re)
                     .then(b.value.im.total_cmp(&a.value.im))
             });
+            let infos = mode_infos(&want, inp.parval[ravl_dyn::sysmat::ip::VEE]);
             let modes = c["modes"].as_array().unwrap();
+            for (m, info) in modes.iter().zip(&infos) {
+                assert_eq!(
+                    m["name"],
+                    serde_json::to_value(info.name).unwrap(),
+                    "{file} {k}"
+                );
+                let bits = |v: &Value| v.as_f64().map(f64::to_bits);
+                assert_eq!(
+                    bits(&m["natural_frequency"]),
+                    Some(info.natural_frequency.to_bits())
+                );
+                assert_eq!(
+                    bits(&m["damping_ratio"]),
+                    Some(info.damping_ratio.to_bits())
+                );
+                for (key, v) in [
+                    ("period", info.period),
+                    ("time_to_half", info.time_to_half),
+                    ("time_to_double", info.time_to_double),
+                ] {
+                    assert_eq!(bits(&m[key]), v.map(f64::to_bits), "{file} {k} {key}");
+                    assert_eq!(m[key].is_null(), v.is_none(), "{file} {k} {key}");
+                }
+            }
+            if file == "plane.avl" {
+                let names: Vec<&str> = modes.iter().map(|m| m["name"].as_str().unwrap()).collect();
+                assert_eq!(
+                    names,
+                    [
+                        "roll",
+                        "short_period",
+                        "short_period",
+                        "dutch_roll",
+                        "dutch_roll",
+                        "phugoid",
+                        "phugoid",
+                        "spiral"
+                    ]
+                );
+            }
+            // The table prints the same numbers (`{:.4e}`, damping `{:.4}`).
+            let table = Command::cargo_bin("ravl")
+                .unwrap()
+                .args([
+                    "modes",
+                    path.to_str().unwrap(),
+                    "--table",
+                    "--case",
+                    &k.to_string(),
+                ])
+                .output()
+                .unwrap();
+            let table = String::from_utf8(table.stdout).unwrap();
+            let rows: Vec<&str> = table.lines().skip(2).collect();
+            assert_eq!(rows.len(), modes.len(), "{file} {k}");
+            for (row, m) in rows.iter().zip(modes) {
+                let e = |key: &str| {
+                    m[key]
+                        .as_f64()
+                        .map_or_else(|| "-".to_string(), |x| format!("{x:.4e}"))
+                };
+                let want_cells = [
+                    e("re"),
+                    e("im"),
+                    e("natural_frequency"),
+                    format!("{:.4}", f(&m["damping_ratio"])),
+                    e("period"),
+                    e("time_to_half"),
+                    e("time_to_double"),
+                ];
+                let cells: Vec<&str> = row.split_whitespace().collect();
+                let n = cells.len();
+                assert_eq!(
+                    cells[n - 7..],
+                    want_cells.each_ref().map(String::as_str),
+                    "{file} {k}: {row}"
+                );
+            }
             let values = c["eigenvalues"].as_array().unwrap();
             assert_eq!(modes.len(), want.len(), "{file} {k}");
             assert_eq!(modes.len(), values.len(), "{file} {k}");

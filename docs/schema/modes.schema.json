@@ -46,6 +46,16 @@
         }
       ]
     },
+    "optional_float": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/float"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "case": {
       "type": "object",
       "properties": {
@@ -133,12 +143,42 @@
           "items": {
             "$ref": "#/$defs/component"
           }
+        },
+        "name": {
+          "enum": [
+            "short_period",
+            "phugoid",
+            "dutch_roll",
+            "roll",
+            "spiral"
+          ]
+        },
+        "natural_frequency": {
+          "$ref": "#/$defs/float"
+        },
+        "damping_ratio": {
+          "$ref": "#/$defs/float"
+        },
+        "period": {
+          "$ref": "#/$defs/optional_float"
+        },
+        "time_to_half": {
+          "$ref": "#/$defs/optional_float"
+        },
+        "time_to_double": {
+          "$ref": "#/$defs/optional_float"
         }
       },
       "required": [
         "re",
         "im",
-        "vector"
+        "vector",
+        "name",
+        "natural_frequency",
+        "damping_ratio",
+        "period",
+        "time_to_half",
+        "time_to_double"
       ],
       "additionalProperties": false
     },

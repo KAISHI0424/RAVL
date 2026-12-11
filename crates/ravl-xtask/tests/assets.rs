@@ -84,7 +84,8 @@ fn the_command_line_is_the_programs() {
                     "trace".into(),
                     "listing".into(),
                     "output".into(),
-                    "force".into()
+                    "force".into(),
+                    "quiet".into()
                 ]
             ),
             (
@@ -101,7 +102,8 @@ fn the_command_line_is_the_programs() {
                     "mrf".into(),
                     "json".into(),
                     "output".into(),
-                    "force".into()
+                    "force".into(),
+                    "quiet".into()
                 ]
             ),
             (
@@ -116,12 +118,13 @@ fn the_command_line_is_the_programs() {
                     "mrf".into(),
                     "json".into(),
                     "output".into(),
-                    "force".into()
+                    "force".into(),
+                    "quiet".into()
                 ]
             ),
             (
                 "modes".to_string(),
-                vec!["case".into(), "json".into(), "eig".into()]
+                vec!["case".into(), "json".into(), "eig".into(), "quiet".into()]
             ),
             (
                 "trim".to_string(),
@@ -137,7 +140,8 @@ fn the_command_line_is_the_programs() {
                     "mrf".into(),
                     "json".into(),
                     "output".into(),
-                    "force".into()
+                    "force".into(),
+                    "quiet".into()
                 ]
             ),
             (
@@ -152,7 +156,8 @@ fn the_command_line_is_the_programs() {
                     "mrf".into(),
                     "json".into(),
                     "output".into(),
-                    "force".into()
+                    "force".into(),
+                    "quiet".into()
                 ]
             ),
         ]

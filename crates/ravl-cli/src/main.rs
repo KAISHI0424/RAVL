@@ -45,6 +45,7 @@ fn run(cli: Cli) -> ExitCode {
             file,
             case,
             run,
+            quiet,
             output,
             force,
             alpha,
@@ -71,6 +72,7 @@ fn run(cli: Cli) -> ExitCode {
             },
             solve::Listings {
                 run,
+                quiet,
                 output,
                 force,
                 surfaces,
@@ -93,6 +95,7 @@ fn run(cli: Cli) -> ExitCode {
             file,
             case,
             run,
+            quiet,
             output,
             force,
             alpha,
@@ -115,6 +118,7 @@ fn run(cli: Cli) -> ExitCode {
             },
             solve::Listings {
                 run,
+                quiet,
                 output,
                 force,
                 derivs: Some(if body {
@@ -133,6 +137,7 @@ fn run(cli: Cli) -> ExitCode {
             file,
             case,
             run,
+            quiet,
             output,
             force,
             alpha,
@@ -153,6 +158,7 @@ fn run(cli: Cli) -> ExitCode {
             },
             solve::Listings {
                 run,
+                quiet,
                 output,
                 force,
                 hinge: true,
@@ -166,11 +172,13 @@ fn run(cli: Cli) -> ExitCode {
             case,
             json,
             eig,
-        } => modes::run(&file, case, json, eig.as_deref()),
+            quiet,
+        } => modes::run(&file, case, json, eig.as_deref(), quiet),
         Command::Trim {
             file,
             case,
             run,
+            quiet,
             output,
             force,
             alpha,
@@ -193,6 +201,7 @@ fn run(cli: Cli) -> ExitCode {
             },
             solve::Listings {
                 run,
+                quiet,
                 max_iterations,
                 output,
                 force,
@@ -207,6 +216,7 @@ fn run(cli: Cli) -> ExitCode {
             file,
             case,
             run,
+            quiet,
             output,
             force,
             alpha,
@@ -227,6 +237,7 @@ fn run(cli: Cli) -> ExitCode {
             },
             solve::Listings {
                 run,
+                quiet,
                 output,
                 force,
                 shear: true,

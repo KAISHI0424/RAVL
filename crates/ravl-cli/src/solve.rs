@@ -43,24 +43,28 @@ use crate::check::{error_text, warning_lines};
 /// `--run` names) as AVL's start-up reads it, with its warnings
 /// (`<run>:<line>: warning: ...`) printed on stderr; a missing file is
 /// AVL's one default case. `Err` with the message when AVL would stop on
-/// it.
-pub(crate) fn run_file(run: &Path, controls: &[&[u8]]) -> Result<RunFile, String> {
+/// it. `quiet` (`--quiet`, T916) leaves the warnings out.
+pub(crate) fn run_file(run: &Path, controls: &[&[u8]], quiet: bool) -> Result<RunFile, String> {
     let Ok(bytes) = std::fs::read(run) else {
         return Ok(RunFile::Missing);
     };
     let name = run.display().to_string();
     let mut tables = RunTables::zeroed(controls.len());
     let report = read_run_bytes(&bytes, &RunNames::new(controls), &mut tables);
-    for w in &report.warnings {
-        eprintln!("{name}:{}: warning: {}", w.line, w.message());
+    if !quiet {
+        for w in &report.warnings {
+            eprintln!("{name}:{}: warning: {}", w.line, w.message());
+        }
     }
     match report.error {
         None => Ok(RunFile::Read { tables, report }),
         Some(RunGetError::ReadError { line, ref text }) => {
-            eprintln!(
-                "{name}:{line}: warning: not a number: {text}; AVL 3.52 reads no run cases \
-                 from the file and uses its default one"
-            );
+            if !quiet {
+                eprintln!(
+                    "{name}:{line}: warning: not a number: {text}; AVL 3.52 reads no run \
+                     cases from the file and uses its default one"
+                );
+            }
             Ok(RunFile::ReadError { tables, report })
         }
         Some(RunGetError::AvlCrash { line }) => Err(format!(
@@ -117,9 +121,11 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
             return ExitCode::FAILURE;
         }
     };
-    let _ = std::io::stderr()
-        .lock()
-        .write_all(&warning_lines(&name, &file, latin1));
+    if !listings.quiet {
+        let _ = std::io::stderr()
+            .lock()
+            .write_all(&warning_lines(&name, &file, latin1));
+    }
     // `--run FILE` (T903): that file instead of the `.run` beside the
     // `.avl` file, and it must exist.
     let run_path = match &listings.run {
@@ -131,7 +137,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         }
         None => companion_path(path, "run"),
     };
-    let run = match run_file(&run_path, &file.control_name_bytes()) {
+    let run = match run_file(&run_path, &file.control_name_bytes(), listings.quiet) {
         Ok(r) => r,
         Err(msg) => {
             eprintln!("{msg}");
@@ -394,6 +400,8 @@ pub struct Listings {
     /// `ravl trim --max-iterations N` (T910): EXEC's iteration limit
     /// instead of AVL's `NITMAX` (20).
     pub max_iterations: Option<usize>,
+    /// `--quiet` (T916): no `.avl` or `.run` warnings on stderr.
+    pub quiet: bool,
 }
 
 /// ST's columns of the controls or design variables.

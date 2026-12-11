@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-hinge \- Run one run case of a configuration and print AVL\*(Aqs control hinge moment table (the HM listing)
 .SH SYNOPSIS
-\fBravl hinge\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-mrf\fR] [\fB\-\-json\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl hinge\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-mrf\fR] [\fB\-\-json\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration and print AVL\*(Aqs control hinge moment table (the HM listing)
 .SH OPTIONS
@@ -38,6 +38,9 @@ Write the listing (or JSON) to this file instead of stdout; an existing file is 
 .TP
 \fB\-\-force\fR
 Replace an existing \-\-output file
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

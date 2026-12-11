@@ -41,7 +41,10 @@ const MODE_ITERATIONS: usize = 10;
 ///
 /// With `eig` (task T913) the eigenvalue file is also written there, as
 /// the MODE menu's `W` command writes it.
-pub fn run(path: &Path, case: CaseArg, json: bool, eig: Option<&Path>) -> ExitCode {
+///
+/// With `quiet` (task T916) the `.avl` and `.run` files' warnings are left
+/// out.
+pub fn run(path: &Path, case: CaseArg, json: bool, eig: Option<&Path>, quiet: bool) -> ExitCode {
     let name = path.display().to_string();
     let fail = |msg: String| {
         eprintln!("ravl modes: {msg}");
@@ -62,10 +65,16 @@ pub fn run(path: &Path, case: CaseArg, json: bool, eig: Option<&Path>) -> ExitCo
             return ExitCode::FAILURE;
         }
     };
-    let _ = std::io::stderr()
-        .lock()
-        .write_all(&warning_lines(&name, &file, latin1));
-    let run = match run_file(&companion_path(path, "run"), &file.control_name_bytes()) {
+    if !quiet {
+        let _ = std::io::stderr()
+            .lock()
+            .write_all(&warning_lines(&name, &file, latin1));
+    }
+    let run = match run_file(
+        &companion_path(path, "run"),
+        &file.control_name_bytes(),
+        quiet,
+    ) {
         Ok(r) => r,
         Err(msg) => {
             eprintln!("{msg}");

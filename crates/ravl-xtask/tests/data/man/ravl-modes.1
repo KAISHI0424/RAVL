@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-modes \- Trim every run case of a configuration as AVL\*(Aqs session does before its MODE menu, and print the eigenvalues of each case\*(Aqs dynamics as AVL\*(Aqs eigenvalue file (eig.txt) holds them
 .SH SYNOPSIS
-\fBravl modes\fR [\fB\-\-case\fR] [\fB\-\-json\fR] [\fB\-\-eig\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl modes\fR [\fB\-\-case\fR] [\fB\-\-json\fR] [\fB\-\-eig\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Trim every run case of a configuration as AVL\*(Aqs session does before its MODE menu, and print the eigenvalues of each case\*(Aqs dynamics as AVL\*(Aqs eigenvalue file (eig.txt) holds them
 .SH OPTIONS
@@ -17,6 +17,9 @@ Print each case\*(Aqs eigenvalues and state as one JSON object instead (see docs
 .TP
 \fB\-\-eig\fR \fI<FILE>\fR
 Also write AVL\*(Aqs eigenvalue file (what the MODE menu\*(Aqs W command writes; the text output) into this file
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

@@ -244,6 +244,10 @@ pub enum Command {
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
         force: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
     },
     /// Run one run case of a configuration and print AVL's total forces and
     /// stability-axis derivatives (the ST listing), or the geometry-axis
@@ -299,6 +303,10 @@ pub enum Command {
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
         force: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
     },
     /// Run one run case of a configuration and print AVL's control hinge
     /// moment table (the HM listing)
@@ -344,6 +352,10 @@ pub enum Command {
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
         force: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
     },
     /// Trim every run case of a configuration as AVL's session does before
     /// its MODE menu, and print the eigenvalues of each case's dynamics as
@@ -365,6 +377,10 @@ pub enum Command {
         /// command writes; the text output) into this file
         #[arg(long, value_name = "FILE")]
         eig: Option<PathBuf>,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
     },
     /// Trim one run case of a configuration with AVL's Newton loop (EXEC,
     /// as OPER's X command does, also for a case that needs no trim) and
@@ -422,6 +438,10 @@ pub enum Command {
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
         force: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
     },
     /// Run one run case of a configuration and print AVL's shear force and
     /// bending moment along the span of each surface (the VM listing)
@@ -467,6 +487,10 @@ pub enum Command {
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
         force: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
     },
 }
 

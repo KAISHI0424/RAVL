@@ -2,11 +2,13 @@
 
 pub mod autil;
 pub mod eigen;
+pub mod listing;
 pub mod runchk;
 pub mod sysmat;
 
 pub use autil::{Mat3, Tensor3, m3inv, rateki3, rotens3};
 pub use eigen::{Complex, ETOL, EigenError, Eigenvalue, Mode, eig_file, eigenmodes, eigenvalues};
+pub use listing::run_list;
 pub use runchk::{ill_posed_message, run_check};
 pub use sysmat::{Missing, NSYS, StateSpace, SysInputs, appmat, sysmat};
 

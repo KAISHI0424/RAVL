@@ -81,7 +81,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `APPMAT` | subroutine | 1253 | `ravl_dyn::sysmat::appmat` | ported | Etkin's approximate decoupled system (no apparent mass, despite the name); AAPP, BAPP and RAPP bit-identical on Linux to AVL's on all 39 run cases of the 9 samples with mass and run files, fed the state the SC command's own EXEC left (`sys.txt` APP* rows); AVL leaves RSYS's rows 1-8 as the previous S command set them, which `appmat`'s `r_before` keeps (T339); from RAVL's own trim in the sysdump session's order, A, B and R to 1e-10 of peak on all 39 run cases (T852) |
 | `SYSSHO` | subroutine | 1531 | | todo |  |
 | `EIGSOL` | subroutine | 1571 | `ravl_dyn::eigen::eigenvalues`, `ravl_dyn::eigen::eigenmodes` | ported | EISPACK RG replaced by faer's general eigensolver (faer's order, not EISPACK's) with AVL's ETOL filter: from `sysmat` fed `sys.txt`'s inputs, all 312 eigenvalues of the 9 samples' eig.txt (39 run cases) to their 8 printed digits, none extra (T106); eigenvectors of unit 2-norm (RG leaves them unscaled), real for real modes, conjugate for a conjugate pair as EIGSOL stores them, A v = lambda v to 1e-10 of the norms (T843) |
-| `RUNLST` | subroutine | 1641 | | todo |  |
+| `RUNLST` | subroutine | 1641 | `ravl_dyn::listing::run_list` | ported | all 36 tables of the 9 reference session logs with a mass file byte for byte from RAVL's own trims (EXEC's PARVAL update), round-off zeros (below 1e-9, 58 fields, beta of the body samples) excepted (T851) |
 | `PARMOD` | subroutine | 1713 | | todo |  |
 
 ### `aoml.f`: OML surface pressures (CPOM)

@@ -114,6 +114,14 @@ could not be read) and `CasePolarsError`, which names the side file.
   with a `CLAMPED_COLUMN` (`clamped`, the number of clamped strips) before
   `error`, and `read_polar_table_csv` reads it back exactly.
 
+## Modes
+
+A state trimmed with polars carries the polars' slopes in its solution's
+derivatives, so `sys_inputs` of that solution builds MODE's system with
+them: on plane, a section cm of -0.03 - 0.05 cl raises the short period
+from 6.74 to 7.05 rad/s (`polar_modes.rs`). Sections without a polar give
+SYSMAT's system bit for bit.
+
 ## Cost
 
 Polars add a table lookup per strip and state on top of the exact solve.
@@ -181,4 +189,4 @@ The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
 side file: `polar_cl_lookup.rs`, `span_polars.rs`, `polar_side_file.rs`,
 `case_polars.rs`, `strip_reynolds.rs`. Solving and trimming:
 `polar_drag.rs`, `section_moment.rs`, `polar_solve.rs`,
-`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs` (ravl-aero).
+`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs` (ravl-aero).

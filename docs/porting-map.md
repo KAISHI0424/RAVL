@@ -76,7 +76,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `EIGLST` | subroutine | 621 | | todo |  |
 | `EIGOUT` | subroutine | 655 | `ravl_dyn::eigen::eig_file` | ported | text only (no file open or overwrite prompt): all 9 reference eig.txt files byte for byte from their values and the .avl title (T844) |
 | `EIGINP` | subroutine | 706 | | todo |  |
-| `RUNCHK` | subroutine | 763 | | todo |  |
+| `RUNCHK` | subroutine | 763 | `ravl_dyn::runchk::{run_check, ill_posed_message}` | ported | every reference run case passes; a recorded MODE session (tests/data/runchk) skips a shared-constraint case with AVL's message byte for byte and writes only the passing cases (T845) |
 | `SYSMAT` | subroutine | 784 | `ravl_dyn::sysmat::sysmat` (`SysInputs`, `StateSpace`, `Missing`) | ported | ASYS, BSYS and RSYS bit-identical on Linux to AVL's on all 39 run cases of the 9 samples with mass and run files, fed the inputs SYSMAT read (`sys.txt`, tools/sysdump, T374/T839); the run case's extra CL_a, CL_u, CM_a, CM_u terms checked against equal changes of the totals' derivatives (T338) |
 | `APPMAT` | subroutine | 1253 | `ravl_dyn::sysmat::appmat` | ported | Etkin's approximate decoupled system (no apparent mass, despite the name); AAPP, BAPP and RAPP bit-identical on Linux to AVL's on all 39 run cases of the 9 samples with mass and run files, fed the state the SC command's own EXEC left (`sys.txt` APP* rows); AVL leaves RSYS's rows 1-8 as the previous S command set them, which `appmat`'s `r_before` keeps (T339) |
 | `SYSSHO` | subroutine | 1531 | | todo |  |

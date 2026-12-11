@@ -415,8 +415,34 @@ pub fn compare_replay(log: &[u8], text: &[u8]) -> usize {
     let ours = String::from_utf8(text.to_vec()).unwrap();
     let avl_lines: Vec<&str> = avl.lines().collect();
     let our_lines: Vec<&str> = ours.lines().collect();
+    let noise = compare_line_pairs(&avl_lines, &our_lines);
+    // RAVL's text ends at the blank line that leaves OPER.
+    assert_eq!(
+        our_lines.len() + 1,
+        avl_lines
+            .iter()
+            .position(|l| l.starts_with(" AVL   c>"))
+            .map_or(0, |p| p + 1),
+        "line count"
+    );
+    noise
+}
+
+/// A file RAVL wrote against AVL's: the same lines, apart from numbers as
+/// [`compare_replay`] allows. Returns how many numbers differ.
+pub fn compare_file(avl: &[u8], ours: &[u8]) -> usize {
+    let avl = String::from_utf8_lossy(avl).to_string();
+    let ours = String::from_utf8(ours.to_vec()).unwrap();
+    let avl_lines: Vec<&str> = avl.lines().collect();
+    let our_lines: Vec<&str> = ours.lines().collect();
+    assert_eq!(our_lines.len(), avl_lines.len(), "line count");
+    assert_eq!(ours.ends_with('\n'), avl.ends_with('\n'), "last newline");
+    compare_line_pairs(&avl_lines, &our_lines)
+}
+
+fn compare_line_pairs(avl_lines: &[&str], our_lines: &[&str]) -> usize {
     let mut noise = 0;
-    for (k, (a, o)) in avl_lines.iter().zip(&our_lines).enumerate() {
+    for (k, (a, o)) in avl_lines.iter().zip(our_lines).enumerate() {
         if a == o {
             continue;
         }
@@ -445,14 +471,5 @@ pub fn compare_replay(log: &[u8], text: &[u8]) -> usize {
             noise += 1;
         }
     }
-    // RAVL's text ends at the blank line that leaves OPER.
-    assert_eq!(
-        our_lines.len() + 1,
-        avl_lines
-            .iter()
-            .position(|l| l.starts_with(" AVL   c>"))
-            .map_or(0, |p| p + 1),
-        "line count"
-    );
     noise
 }

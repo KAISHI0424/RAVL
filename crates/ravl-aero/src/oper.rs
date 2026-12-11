@@ -421,11 +421,15 @@ fn run<'i>(
                 } else {
                     arg.clone()
                 };
+                let bytes = text_bytes(&text, cx.latin1);
                 if name.trim_matches(' ').is_empty() {
-                    out.extend(text_bytes(&text, cx.latin1));
+                    out.extend(bytes);
                 } else {
-                    // Files are T963's.
-                    return Err(OperStop::Unsupported(com));
+                    let Some(files) = cx.files.as_deref() else {
+                        return Err(OperStop::Unsupported(com));
+                    };
+                    let path = files.dir.join(name.trim_end_matches(' '));
+                    write_listing(&path, &bytes, out, lines)?;
                 }
             }
             "M   " => {
@@ -486,6 +490,39 @@ fn stripped(s: &str) -> &str {
 
 /// A title or message as AVL's bytes (Latin-1 when the session reads its
 /// files as Latin-1).
+/// `GETFILE` with a file name and the listing's write: an existing file
+/// asks "Append/Overwrite/Cancel" (`A` or `a` appends, `O` or `o`
+/// overwrites, any other answer prints "* Data not written"); a new file
+/// is created; a name that cannot be opened prints "* Filename error *".
+// Ported from AVL 3.52 aoper.f: GETFILE
+fn write_listing<'l>(
+    path: &std::path::Path,
+    bytes: &[u8],
+    out: &mut Vec<u8>,
+    lines: &mut impl Iterator<Item = &'l str>,
+) -> Result<(), OperStop> {
+    use std::io::Write;
+    let failed = |e: std::io::Error| OperStop::WriteFailed(format!("{}: {e}", path.display()));
+    if path.is_file() {
+        out.extend_from_slice(b"\n File exists.  Append/Overwrite/Cancel  (A/O/C)?  C\n");
+        let ans = lines.next().ok_or(OperStop::InputEnded)?;
+        match ans.bytes().next().unwrap_or(b' ') {
+            b'A' | b'a' => {
+                let mut f = std::fs::OpenOptions::new()
+                    .append(true)
+                    .open(path)
+                    .map_err(failed)?;
+                f.write_all(bytes).map_err(failed)?;
+            }
+            b'O' | b'o' => std::fs::write(path, bytes).map_err(failed)?,
+            _ => out.extend_from_slice(b" * Data not written\n"),
+        }
+    } else if std::fs::write(path, bytes).is_err() {
+        out.extend_from_slice(b" * Filename error *\n");
+    }
+    Ok(())
+}
+
 fn text_bytes(s: &str, latin1: bool) -> Vec<u8> {
     latin1
         .then(|| ravl_io::text::latin1_bytes(s))

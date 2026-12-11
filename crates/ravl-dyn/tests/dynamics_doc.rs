@@ -59,19 +59,25 @@ fn test_functions(src: &str) -> Vec<String> {
     out
 }
 
-const MODULES: [&str; 7] = [
-    "autil", "eigen", "listing", "names", "response", "runchk", "sysmat",
-];
+/// The crate's modules, from the `pub mod` lines of lib.rs, so a new
+/// module must be on the page too.
+fn modules() -> Vec<String> {
+    pub_items(&read("crates/ravl-dyn/src/lib.rs"))
+        .into_iter()
+        .filter(|m| m != "CRATE_NAME" && m != "DynamicsDoc")
+        .collect()
+}
 
 fn page_problems(page: &str) -> Vec<String> {
     let mut problems = Vec::new();
+    let modules = modules();
     let words = quoted(page);
     // Named items exist.
     for w in &words {
         if let Some(path) = w.strip_prefix("ravl_dyn::") {
             let mut parts = path.split("::");
             let (m, item) = (parts.next().unwrap(), parts.next());
-            if !MODULES.contains(&m) {
+            if !modules.iter().any(|x| x == m) {
                 problems.push(format!("no module {w}"));
             } else if let Some(item) = item
                 && !pub_items(&read(&format!("crates/ravl-dyn/src/{m}.rs")))
@@ -83,7 +89,7 @@ fn page_problems(page: &str) -> Vec<String> {
         }
     }
     // Every public item is named.
-    for m in MODULES {
+    for m in &modules {
         for item in pub_items(&read(&format!("crates/ravl-dyn/src/{m}.rs"))) {
             let name = format!("ravl_dyn::{m}::{item}");
             if !words.contains(&name.as_str()) {

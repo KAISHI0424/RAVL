@@ -1,0 +1,126 @@
+//! Root-locus tables (a RAVL addition; AVL's MODE menu plots one run
+//! case's eigenvalues at a time): the eigenvalues of SYSMAT's system over
+//! a sweep of one run-case parameter, with each mode followed from one
+//! row to the next.
+
+use crate::eigen::{EigenError, Eigenvalue, eigenvalues, pair_with_data};
+use crate::sysmat::{Missing, SysInputs, ip, sysmat};
+
+/// One row of a root-locus table: the swept value and the eigenvalues,
+/// one column per mode (`None` where a mode has no eigenvalue in this
+/// row, as when a complex pair splits or `ETOL` drops a value).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LocusRow {
+    /// The value of the swept parameter.
+    pub value: f64,
+    /// The eigenvalues, one column per followed mode.
+    pub eigenvalues: Vec<Option<Eigenvalue>>,
+}
+
+/// Why a root locus stopped.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LocusError {
+    /// SYSMAT refused a row (its value, and what was missing).
+    Refused(f64, Vec<Missing>),
+    /// The eigensolver failed on a row.
+    Eigen(f64, EigenError),
+}
+
+impl std::fmt::Display for LocusError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused(v, m) => write!(f, "SYSMAT refused the row at {v}: missing {m:?}"),
+            Self::Eigen(v, e) => write!(f, "no eigenvalues at {v}: {}", e.0),
+        }
+    }
+}
+
+impl std::error::Error for LocusError {}
+
+/// The eigenvalues of SYSMAT's system with run-case parameter `index`
+/// (`PARVAL`, see [`ip`]) set to each of `values` in turn, every other
+/// input kept. The first row holds [`eigenvalues`]' result in its order;
+/// each later row puts each eigenvalue in the column of the nearest one of
+/// the row before (closest pairs first, as [`pair_with_data`]), and an
+/// eigenvalue left over starts a new column.
+///
+/// # Errors
+/// When SYSMAT refuses a row or the eigensolver fails.
+///
+/// # Panics
+/// When `index` is not a `PARVAL` index.
+pub fn root_locus(
+    inp: &SysInputs,
+    index: usize,
+    values: &[f64],
+) -> Result<Vec<LocusRow>, LocusError> {
+    assert!(index < ip::TOT, "PARVAL index {index}");
+    let mut rows: Vec<LocusRow> = Vec::with_capacity(values.len());
+    for &value in values {
+        let mut p = inp.clone();
+        p.parval[index] = value;
+        let system = sysmat(&p).map_err(|m| LocusError::Refused(value, m))?;
+        let vee = p.parval[ip::VEE];
+        let found = eigenvalues(&system.a, vee, p.bref, p.unitl)
+            .map_err(|e| LocusError::Eigen(value, e))?;
+        let eigenvalues = match rows.last() {
+            None => found.into_iter().map(Some).collect(),
+            Some(prev) => follow(&prev.eigenvalues, &found),
+        };
+        rows.push(LocusRow { value, eigenvalues });
+    }
+    // Earlier rows get empty cells for the columns started later.
+    let width = rows.last().map_or(0, |r| r.eigenvalues.len());
+    for r in &mut rows {
+        r.eigenvalues.resize(width, None);
+    }
+    Ok(rows)
+}
+
+/// Puts `found` in the columns of `prev` by nearest value; leftovers go to
+/// new columns.
+fn follow(prev: &[Option<Eigenvalue>], found: &[Eigenvalue]) -> Vec<Option<Eigenvalue>> {
+    let cols: Vec<usize> = (0..prev.len()).filter(|&c| prev[c].is_some()).collect();
+    let known: Vec<Eigenvalue> = cols.iter().filter_map(|&c| prev[c]).collect();
+    let pairing = pair_with_data(found, &known);
+    let mut row = vec![None; prev.len()];
+    for &(i, j, _) in &pairing.pairs {
+        row[cols[j]] = Some(found[i]);
+    }
+    for &i in &pairing.unpaired_computed {
+        row.push(Some(found[i]));
+    }
+    row
+}
+
+/// The text of a root-locus table: a `#` header naming the parameter and
+/// the columns, then one line per row with the value and each column's
+/// real and imaginary parts (`ES15.7` style; a missing cell prints `-`).
+#[must_use]
+pub fn locus_table(parameter: &str, rows: &[LocusRow]) -> String {
+    let width = rows.first().map_or(0, |r| r.eigenvalues.len());
+    let mut out = format!("# root locus over {parameter}\n# {:>13}", parameter);
+    for c in 1..=width {
+        out.push_str(&format!(
+            " {:>15} {:>15}",
+            format!("re{c}"),
+            format!("im{c}")
+        ));
+    }
+    out.push('\n');
+    let num = |x: f64| format!(" {x:>15.7e}");
+    for r in rows {
+        out.push_str(&format!("  {:>13.6e}", r.value));
+        for e in &r.eigenvalues {
+            match e {
+                Some(e) => {
+                    out.push_str(&num(e.re));
+                    out.push_str(&num(e.im));
+                }
+                None => out.push_str(&format!(" {:>15} {:>15}", "-", "-")),
+            }
+        }
+        out.push('\n');
+    }
+    out
+}

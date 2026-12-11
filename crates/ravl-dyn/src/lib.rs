@@ -67,6 +67,7 @@
 pub mod autil;
 pub mod eigen;
 pub mod listing;
+pub mod locus;
 pub mod names;
 pub mod response;
 pub mod runchk;
@@ -79,6 +80,7 @@ pub use eigen::{
     read_eig_file,
 };
 pub use listing::{mode_list, run_list, sys_text};
+pub use locus::{LocusError, LocusRow, locus_table, root_locus};
 pub use names::{ModeInfo, ModeName, mode_info, mode_infos};
 pub use response::{
     discretize, doublet_response, expm, frequency_response, initial_response, sampled_response,

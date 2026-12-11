@@ -217,3 +217,102 @@ pub fn moving_mode_frames(
         .map(|p| pose(mode, efac, p.time, p.position, p.angles, unitl))
         .collect()
 }
+
+/// The header of [`frames_csv`].
+pub const FRAMES_CSV_HEADER: &str = "time,x,y,z,phi,theta,psi";
+
+/// Animation frames as CSV for the GUI: [`FRAMES_CSV_HEADER`], then one
+/// line per frame (time, position, angles in radians), each number in
+/// Rust's `{:?}` form, which reads back to the same bits.
+#[must_use]
+pub fn frames_csv(frames: &[ModeFrame]) -> String {
+    let mut out = String::from(FRAMES_CSV_HEADER);
+    out.push('\n');
+    for f in frames {
+        out.push_str(&format!("{:?}", f.time));
+        for v in f.position.iter().chain(&f.angles) {
+            out.push_str(&format!(",{v:?}"));
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// Why a frames CSV could not be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FramesCsvError {
+    /// The first line is not [`FRAMES_CSV_HEADER`].
+    Header(String),
+    /// A line has another number of fields than seven.
+    Fields {
+        /// The line, 1-based.
+        line: usize,
+        /// Its number of fields.
+        found: usize,
+    },
+    /// A field is not a number.
+    Number {
+        /// The line, 1-based.
+        line: usize,
+        /// The column, 1-based.
+        column: usize,
+        /// The field's text.
+        text: String,
+    },
+}
+
+impl std::fmt::Display for FramesCsvError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Header(h) => write!(
+                f,
+                "line 1: expected the header {FRAMES_CSV_HEADER:?}, found {h:?}"
+            ),
+            Self::Fields { line, found } => write!(f, "line {line}: {found} fields, expected 7"),
+            Self::Number { line, column, text } => {
+                write!(f, "line {line}, column {column}: {text:?} is not a number")
+            }
+        }
+    }
+}
+
+impl std::error::Error for FramesCsvError {}
+
+/// Reads a CSV that [`frames_csv`] wrote (CRLF line ends and a last line
+/// without its end accepted) back into the frames.
+///
+/// # Errors
+/// On another header, a line with another number of fields, or a field
+/// that is not a number.
+pub fn read_frames_csv(text: &str) -> Result<Vec<ModeFrame>, FramesCsvError> {
+    let mut lines = text.lines();
+    let header = lines.next().unwrap_or("").trim_end_matches('\r');
+    if header != FRAMES_CSV_HEADER {
+        return Err(FramesCsvError::Header(header.to_string()));
+    }
+    let mut out = Vec::new();
+    for (k, l) in lines.enumerate() {
+        let line = k + 2;
+        let fields: Vec<&str> = l.trim_end_matches('\r').split(',').collect();
+        if fields.len() != 7 {
+            return Err(FramesCsvError::Fields {
+                line,
+                found: fields.len(),
+            });
+        }
+        let mut n = [0.0; 7];
+        for (c, (f, v)) in fields.iter().zip(&mut n).enumerate() {
+            *v = f.parse().map_err(|_| FramesCsvError::Number {
+                line,
+                column: c + 1,
+                text: (*f).to_string(),
+            })?;
+        }
+        out.push(ModeFrame {
+            time: n[0],
+            position: [n[1], n[2], n[3]],
+            angles: [n[4], n[5], n[6]],
+        });
+    }
+    Ok(out)
+}

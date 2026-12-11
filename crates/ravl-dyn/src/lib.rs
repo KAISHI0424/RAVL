@@ -80,7 +80,8 @@ pub mod runchk;
 pub mod sysmat;
 
 pub use animation::{
-    EFRAC, ModeFrame, PathPoint, baseline_path, evnorm, mode_frames, moving_mode_frames,
+    EFRAC, FRAMES_CSV_HEADER, FramesCsvError, ModeFrame, PathPoint, baseline_path, evnorm,
+    frames_csv, mode_frames, moving_mode_frames, read_frames_csv,
 };
 pub use approx::{
     Approximations, approximation_of, approximation_summary, char_poly4, mode_approximations,

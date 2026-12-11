@@ -494,8 +494,8 @@ pub struct Listings {
 /// What `ravl grid` (T950) sweeps and how.
 #[derive(Debug, Clone, Default)]
 pub struct Grid {
-    /// Each `--vary`: the variable's name (`alpha`, `beta`, `mach`,
-    /// `xref` or a control's name) and its values (degrees for angles and
+    /// Each `--vary`: the variable's name (`alpha`, `beta`, `wx`, `wy`,
+    /// `wz`, `mach`, `xref` or a control's name) and its values (degrees for angles and
     /// deflections), the first changing slowest.
     pub axes: Vec<(String, Vec<f64>)>,
     /// `--fast`: `Prepared::solve_batch` and moved setups.
@@ -1316,6 +1316,9 @@ impl Model<'_> {
                     "beta" => (SweepVariable::Beta, dtr),
                     "mach" => (SweepVariable::Mach, 1.0),
                     "xref" => (SweepVariable::Xref, 1.0),
+                    "wx" => (SweepVariable::P, 1.0),
+                    "wy" => (SweepVariable::Q, 1.0),
+                    "wz" => (SweepVariable::R, 1.0),
                     c => (SweepVariable::Control(c.to_string()), 1.0),
                 };
                 SweepAxis {
@@ -1331,7 +1334,7 @@ impl Model<'_> {
                 format!("its controls: {}", control_names.join(", "))
             };
             Stop::Error(format!(
-                "--vary: {e}; vary alpha, beta, mach, xref or a control of {} ({list})",
+                "--vary: {e}; vary alpha, beta, wx, wy, wz, mach, xref or a control of {} ({list})",
                 self.name
             ))
         })?;

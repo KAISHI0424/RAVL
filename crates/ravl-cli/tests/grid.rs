@@ -11,6 +11,8 @@
 //! - A state that fails (Mach 1.2) keeps its error in the table, with an
 //!   exact summary on stderr and exit 1; an unknown variable gives the
 //!   exact message (exit 1); a bad range exit 2; `--output` and `--force`.
+//! - T954: rate axes `wx`, `wy`, `wz` set the rotation rate's geometry-axis
+//!   components as given, with alpha too.
 //! - T953: `--timing` names the states and the setups `solve_grid` counts
 //!   (2 on the fast path for plane's 2 Mach x 2 xref values, 4 without),
 //!   then the stages; stdout is unchanged byte for byte.
@@ -86,6 +88,9 @@ fn expected(m: &Model, vary: &[(&str, &[f64])], fast: bool, derivatives: bool) -
                 "beta" => (SweepVariable::Beta, dtr),
                 "mach" => (SweepVariable::Mach, 1.0),
                 "xref" => (SweepVariable::Xref, 1.0),
+                "wx" => (SweepVariable::P, 1.0),
+                "wy" => (SweepVariable::Q, 1.0),
+                "wz" => (SweepVariable::R, 1.0),
                 c => (SweepVariable::Control(c.to_string()), 1.0),
             };
             SweepAxis {
@@ -223,8 +228,8 @@ fn refusals() {
     assert!(out.stdout.is_empty());
     assert_eq!(
         String::from_utf8_lossy(&out.stderr),
-        "ravl grid: --vary: no control is named \"flap\"; vary alpha, beta, mach, xref or a \
-         control of plane.avl (its controls: aileron, elevator, rudder)\n"
+        "ravl grid: --vary: no control is named \"flap\"; vary alpha, beta, wx, wy, wz, mach, \
+         xref or a control of plane.avl (its controls: aileron, elevator, rudder)\n"
     );
     for (arg, msg) in [
         (
@@ -363,4 +368,34 @@ fn timing_counts_the_setups() {
         solve_grid(&plane.file, &plane.mesh, &points, &deldes, false).1,
         4
     );
+}
+
+/// T954: `wx`, `wy` and `wz` axes.
+#[test]
+fn rate_axes() {
+    let plane = model("plane");
+    let vary: &[(&str, &[f64])] = &[("alpha", &[0.0, 4.0]), ("wy", &[-0.02, 0.0, 0.02])];
+    let got = table(&[
+        "plane.avl",
+        "--vary",
+        "alpha=0:4:2",
+        "--vary",
+        "wy=-0.02:0.02:3",
+    ]);
+    assert_eq!(got, expected(&plane, vary, false, false));
+    // The rate is the value given in every state, whatever alpha is.
+    let wy: Vec<&str> = got
+        .lines()
+        .skip(1)
+        .map(|l| l.split(',').nth(3).unwrap())
+        .collect();
+    assert_eq!(wy, ["-0.02", "0.0", "0.02", "-0.02", "0.0", "0.02"]);
+    for axis in ["wx", "wz"] {
+        let arg = format!("{axis}=0:0.01:2");
+        assert_eq!(
+            table(&["plane.avl", "--vary", &arg]),
+            expected(&plane, &[(axis, &[0.0, 0.01])], false, false),
+            "{axis}"
+        );
+    }
 }

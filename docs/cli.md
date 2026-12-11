@@ -337,7 +337,7 @@ Usage: `ravl grid [OPTIONS] --vary <VAR=FROM:TO:COUNT> <FILE>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--case` | `<N>` | `1` | The run case whose state (trimmed when the case needs it) the grid varies, from 1 |
-| `--vary` | `<VAR=FROM:TO:COUNT>` |  | A variable and its values: alpha or beta (degrees), mach, xref, or a control's name (degrees); give one --vary per variable, the first changing slowest |
+| `--vary` | `<VAR=FROM:TO:COUNT>` |  | A variable and its values: alpha or beta (degrees), wx, wy or wz (the rotation rate in geometry axes, per unit speed and length), mach, xref, or a control's name (degrees); give one --vary per variable, the first changing slowest |
 | `--fast` |  |  | Solve the states in batches with a shared setup (equal to round-off) instead of each alone |
 | `--derivatives` |  |  | Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma |
 | `--json` |  |  | Print the table as one JSON object instead (see docs/cli-json.md) |

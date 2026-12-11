@@ -89,7 +89,8 @@ for (p, r) in points.iter().zip(&back) {
 `ravl grid FILE.avl --vary VAR=FROM:TO:COUNT ...` runs `grid` and
 `solve_grid` about a run case's state (trimmed first when the case needs
 it, as `ravl solve` trims) and prints `table_csv`. The variables are
-`alpha` and `beta` (degrees), `mach`, `xref` and the controls by name
+`alpha` and `beta` (degrees), the rotation rate `wx`, `wy`, `wz` (geometry
+axes, per unit speed and length), `mach`, `xref` and the controls by name
 (degrees); `--fast` takes the fast path, `--derivatives` adds the
 derivative columns, and a state that fails keeps its error in the table
 (exit code 1). Recipes are in [cli-recipes.md](cli-recipes.md#grids-of-states).

@@ -643,9 +643,10 @@ pub enum Command {
         /// grid varies, from 1
         #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
         case: usize,
-        /// A variable and its values: alpha or beta (degrees), mach, xref,
-        /// or a control's name (degrees); give one --vary per variable, the
-        /// first changing slowest
+        /// A variable and its values: alpha or beta (degrees), wx, wy or wz
+        /// (the rotation rate in geometry axes, per unit speed and length),
+        /// mach, xref, or a control's name (degrees); give one --vary per
+        /// variable, the first changing slowest
         #[arg(long, value_name = "VAR=FROM:TO:COUNT", required = true, value_parser = vary_arg)]
         vary: Vec<(String, Sweep)>,
         /// Solve the states in batches with a shared setup (equal to

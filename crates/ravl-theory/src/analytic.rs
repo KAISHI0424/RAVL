@@ -1113,6 +1113,59 @@ fn image_row_flat_plate_2d(
     (cl, cm)
 }
 
+/// Lift and own quarter-chord moment slopes `(cl_α, cm_α)` per radian of
+/// each of several two-dimensional flat plates of chord 1, parallel to the
+/// stream, with leading edges at `(x, z)` (z up), in each other's field
+/// (a biplane or tandem in 2D), optionally under a free surface at height
+/// `surface` (a constant-pressure boundary: images of the same sign
+/// mirrored at `2 surface − z`). Lumped vortices on `n` panels per plate
+/// as in [`ground_flat_plate_2d`]; a vortex Γ at `(x0, z0)` induces
+/// `w = −Γ (x − x0)/(2π r²)` at `(x, z)`.
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., sections
+/// 5.4 and 11.1 (several lifting elements in one system); Newman, *Marine
+/// Hydrodynamics*, section 6.18 (the free-surface image).
+pub fn plates_flat_2d(plates: &[(f64, f64)], surface: Option<f64>, n: usize) -> Vec<(f64, f64)> {
+    let dx = 1.0 / n as f64;
+    let m = plates.len() * n;
+    // Vortex positions plate by plate.
+    let xv: Vec<(f64, f64)> = plates
+        .iter()
+        .flat_map(|&(x0, z0)| (0..n).map(move |j| (x0 + (j as f64 + 0.25) * dx, z0)))
+        .collect();
+    let w_at = |(x, z): (f64, f64), (x0, z0): (f64, f64)| {
+        let (ddx, ddz) = (x - x0, z - z0);
+        -ddx / (2.0 * PI * (ddx * ddx + ddz * ddz))
+    };
+    let mut a = vec![vec![0.0; m + 1]; m];
+    for (i, row) in a.iter_mut().enumerate() {
+        let (x0, z0) = plates[i / n];
+        let c = (x0 + ((i % n) as f64 + 0.75) * dx, z0);
+        for (cell, &v) in row.iter_mut().zip(&xv) {
+            *cell = w_at(c, v);
+            if let Some(h) = surface {
+                *cell += w_at(c, (v.0, 2.0 * h - v.1));
+            }
+        }
+        row[m] = -1.0;
+    }
+    let gamma = solve_dense(a);
+    plates
+        .iter()
+        .enumerate()
+        .map(|(p, &(x0, _))| {
+            let g = &gamma[p * n..(p + 1) * n];
+            let cl = 2.0 * g.iter().sum::<f64>();
+            let cm = -2.0
+                * g.iter()
+                    .zip(&xv[p * n..(p + 1) * n])
+                    .map(|(g, v)| g * (v.0 - x0 - 0.25))
+                    .sum::<f64>();
+            (cl, cm)
+        })
+        .collect()
+}
+
 /// Gaussian elimination with partial pivoting of an augmented matrix.
 fn solve_dense(mut a: Vec<Vec<f64>>) -> Vec<f64> {
     let n = a.len();
@@ -1806,5 +1859,30 @@ mod tests {
                 "{h}"
             );
         }
+    }
+
+    #[test]
+    fn plates_flat_2d_limits() {
+        // One plate under a surface at depth h = the image-pair formula.
+        for h in [0.5, 1.0, 3.0] {
+            let r = plates_flat_2d(&[(0.0, 0.0)], Some(h), 40);
+            let (cl, cm, _) = free_surface_flat_plate_2d(h, 40);
+            assert!(close(r[0].0, cl, 1e-12) && close(r[0].1, cm, 1e-10), "{h}");
+        }
+        // Free air: exactly 2 pi and 0 for one plate; two far plates tend to it.
+        let r = plates_flat_2d(&[(0.0, 0.0)], None, 7);
+        assert!(close(r[0].0, 2.0 * PI, 1e-12) && r[0].1.abs() < 1e-12);
+        let r = plates_flat_2d(&[(0.0, 0.0), (0.0, -1e4)], None, 8);
+        assert!(close(r[0].0, 2.0 * PI, 1e-6) && close(r[1].0, 2.0 * PI, 1e-6));
+        // An unstaggered biplane in free air: the plates share the load equally
+        // and each lifts less than alone.
+        let r = plates_flat_2d(&[(0.0, 0.0), (0.0, -1.0)], None, 40);
+        assert!(close(r[0].0, r[1].0, 1e-12) && r[0].0 < 2.0 * PI);
+        // A same-sign image is a second plate in the mirror's place (a
+        // horizontal mirror keeps x, so both carry the same load).
+        let a = plates_flat_2d(&[(0.0, 0.0)], Some(0.75), 20);
+        let b = plates_flat_2d(&[(0.0, 0.0), (0.0, 1.5)], None, 20);
+        assert!(close(a[0].0, b[0].0, 1e-12) && close(a[0].0, b[1].0, 1e-12));
+        assert!(close(a[0].1, b[0].1, 1e-10), "{a:?} {b:?}");
     }
 }

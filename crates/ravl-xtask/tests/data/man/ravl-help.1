@@ -48,6 +48,9 @@ Run one run case of a configuration and print AVL\*(Aqs shear force and bending 
 ravl\-help\-run(1)
 Run every run case of a run\-case file (.run) on its configuration and print AVL\*(Aqs total forces (FT) of each, as `ravl solve \-\-case all \-\-run FILE` does (cases whose trim fails are named on stderr)
 .TP
+ravl\-help\-loads(1)
+Write the aerodynamic load of every vortex, strip drag polar and body segment of a run case\*(Aqs solved (or trimmed) state as CSV, for a structural model (see docs/loads.md)
+.TP
 ravl\-help\-response(1)
 Print the time history of a run case\*(Aqs linear dynamics (the state\-space system `ravl modes` uses, about the case trimmed as AVL\*(Aqs session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states
 .TP

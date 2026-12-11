@@ -96,6 +96,9 @@ fn help_lists_every_subcommand() {
                 "  run          Run every run case of a run-case file (.run) on its configuration and print AVL's total forces (FT) of each, as `ravl solve --case all --run FILE` does (cases whose trim fails are named on stderr)",
             ))
             .stdout(predicate::str::contains(
+                "  loads        Write the aerodynamic load of every vortex, strip drag polar and body segment of a run case's solved (or trimmed) state as CSV, for a structural model (see docs/loads.md)",
+            ))
+            .stdout(predicate::str::contains(
                 "  response     Print the time history of a run case's linear dynamics (the state-space system `ravl modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states",
             ))
             .stdout(predicate::str::contains(

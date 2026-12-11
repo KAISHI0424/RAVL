@@ -190,6 +190,10 @@ fn the_command_line_is_the_programs() {
                 ]
             ),
             (
+                "loads".to_string(),
+                vec!["case".into(), "q".into(), "output".into(), "force".into()]
+            ),
+            (
                 "response".to_string(),
                 vec![
                     "case".into(),
@@ -280,6 +284,7 @@ fn man_pages_match_the_snapshots() {
             "ravl-trim.1",
             "ravl-shear.1",
             "ravl-run.1",
+            "ravl-loads.1",
             "ravl-response.1",
             "ravl-locus.1",
             "ravl-completions.1",
@@ -352,6 +357,7 @@ fn xtask_writes_every_asset() {
         "ravl-trim.1",
         "ravl-shear.1",
         "ravl-run.1",
+        "ravl-loads.1",
         "ravl-response.1",
         "ravl-locus.1",
         "ravl-completions.1",

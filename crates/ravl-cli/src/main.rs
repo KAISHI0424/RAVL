@@ -100,6 +100,7 @@ fn run(cli: Cli) -> ExitCode {
                 mrf_file: None,
                 max_iterations: None,
                 as_run: false,
+                loads: None,
             },
         ),
         Command::Derivs {
@@ -222,6 +223,23 @@ fn run(cli: Cli) -> ExitCode {
                 },
             )
         }
+        Command::Loads {
+            file,
+            case,
+            q,
+            output,
+            force,
+        } => solve::run(
+            &file,
+            ravl_cli::cli::CaseArg::One(case),
+            &solve::Overrides::default(),
+            solve::Listings {
+                output,
+                force,
+                loads: Some(q),
+                ..solve::Listings::default()
+            },
+        ),
         Command::Response {
             file,
             case,

@@ -107,3 +107,12 @@ assert!((f.z - want).abs() <= 1e-12 * want.abs());
   the two samples with a polar; none without one.
 - `vortex_forces_fast.rs`, `vortex_forces_batch.rs`: the fast and batch
   forces.
+
+## From the command line
+
+`ravl loads FILE.avl [--case N] [--q PA] [-o OUT.csv [--force]]` solves
+run case `N` (default 1) of the `.run` file beside `FILE.avl`, trimming
+it from a fresh session when it needs trim as `ravl solve` does, and
+writes `Prepared::loads` of that state as `write_csv` does. `--q` (default
+1) multiplies every force; a negative, NaN or infinite value is refused
+with exit code 2.

@@ -79,7 +79,9 @@ pub(crate) fn run_file(run: &Path, controls: &[&[u8]], quiet: bool) -> Result<Ru
 /// can't be read or is refused, when the run case doesn't exist, when
 /// its trim fails, or when the solver stops.
 pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings) -> ExitCode {
-    let command = if listings.as_run {
+    let command = if listings.loads.is_some() {
+        "loads"
+    } else if listings.as_run {
         "run"
     } else if listings.hinge {
         "hinge"
@@ -430,6 +432,10 @@ pub struct Listings {
     /// `ravl run FILE.run` (T114): `ravl solve --case all` under its own
     /// name (messages say `ravl run:`).
     pub as_run: bool,
+    /// `ravl loads` (T994): instead of FT, every load of the state
+    /// (`Prepared::loads`) times this dynamic pressure, as
+    /// `ravl_aero::loads::write_csv` writes them.
+    pub loads: Option<f64>,
 }
 
 /// ST's columns of the controls or design variables.
@@ -505,7 +511,9 @@ fn hinge_rows<'a>(
 impl Model<'_> {
     /// `ravl solve`, `ravl derivs` or `ravl hinge`, for messages.
     fn command(&self) -> &'static str {
-        if self.listings.as_run {
+        if self.listings.loads.is_some() {
+            "ravl loads"
+        } else if self.listings.as_run {
             "ravl run"
         } else if self.listings.hinge {
             "ravl hinge"
@@ -1146,6 +1154,43 @@ impl Model<'_> {
         })
     }
 
+    /// `ravl loads` (T994): every load of run case `case`'s solved state
+    /// `point` (the bodies set up about its reference point, as the solve
+    /// did), each force times `q`, as CSV.
+    fn loads_csv(&self, case: usize, point: &OperatingPoint, q: f64) -> Result<String, Stop> {
+        use ravl_aero::loads::{Load, write_csv};
+        let (file, mesh) = (self.file, self.mesh);
+        let fail = |e: ravl_aero::SolveError| {
+            Stop::Error(format!(
+                "can't compute the loads of run case {case} of {}: {e}",
+                self.name
+            ))
+        };
+        let prep = ravl_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
+            .map_err(fail)?;
+        let times = |v: ravl_geom::Vec3| ravl_geom::Vec3::new(q * v.x, q * v.y, q * v.z);
+        let loads: Vec<Load> = prep
+            .loads(mesh, point, &self.deldes)
+            .map_err(fail)?
+            .into_iter()
+            .map(|l| match l {
+                Load::Surface(mut e) => {
+                    e.force = times(e.force);
+                    Load::Surface(e)
+                }
+                Load::Viscous(mut v) => {
+                    v.force = times(v.force);
+                    Load::Viscous(v)
+                }
+                Load::Body(mut b) => {
+                    b.force = times(b.force);
+                    Load::Body(b)
+                }
+            })
+            .collect();
+        Ok(write_csv(&loads))
+    }
+
     /// The text `ravl solve` prints for run case `case`: FT, then the
     /// listings asked for.
     fn listing(&self, case: usize) -> Result<String, Stop> {
@@ -1158,6 +1203,9 @@ impl Model<'_> {
             steps,
             ..
         } = self.solved(case)?;
+        if let Some(q) = self.listings.loads {
+            return self.loads_csv(case, &point, q);
+        }
         let axes = AxisOptions::default();
         let control_names = file.control_names();
         let refs = references(&file.header);

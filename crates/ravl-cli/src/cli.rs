@@ -556,6 +556,34 @@ pub enum Command {
         #[arg(short, long)]
         quiet: bool,
     },
+    /// Write the aerodynamic load of every vortex, strip drag polar and
+    /// body segment of a run case's solved (or trimmed) state as CSV, for
+    /// a structural model (see docs/loads.md)
+    Loads {
+        /// The .avl file (with the .run file beside it)
+        file: PathBuf,
+        /// The run case, from 1
+        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
+        case: usize,
+        /// The dynamic pressure that multiplies each force [default: 1,
+        /// the forces per unit dynamic pressure]; in pascals with the
+        /// geometry in metres the forces are in newtons
+        #[arg(
+            long,
+            value_name = "PA",
+            default_value_t = 1.0,
+            hide_default_value = true,
+            value_parser = dynamic_pressure,
+            allow_negative_numbers = true
+        )]
+        q: f64,
+        /// Write the CSV into this file instead of standard output
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
+    },
     /// Print the time history of a run case's linear dynamics (the
     /// state-space system `ravl modes` uses, about the case trimmed as
     /// AVL's session does) after a control step or doublet, or a step
@@ -733,6 +761,19 @@ fn positive(s: &str) -> Result<f64, String> {
     match s.parse::<f64>() {
         Ok(v) if v.is_finite() && v > 0.0 => Ok(v),
         _ => Err("must be a finite number above zero".into()),
+    }
+}
+
+/// A finite number of zero or more, for `ravl loads --q`: what
+/// `ravl_aero::loads::scaled` accepts, with its message.
+fn dynamic_pressure(s: &str) -> Result<f64, String> {
+    let q = s
+        .parse::<f64>()
+        .map_err(|_| format!("{s:?} is not a number"))?;
+    if q.is_finite() && q >= 0.0 {
+        Ok(q)
+    } else {
+        Err(ravl_aero::loads::ScaleError::DynamicPressure(q).to_string())
     }
 }
 
@@ -926,6 +967,7 @@ impl Command {
             | Command::Completions { .. }
             | Command::Response { .. }
             | Command::Run { .. }
+            | Command::Loads { .. }
             | Command::Locus { .. }
             | Command::Trim { .. }
             | Command::Modes { .. } => None,
@@ -997,6 +1039,7 @@ mod tests {
                 "trim",
                 "shear",
                 "run",
+                "loads",
                 "response",
                 "locus",
                 "completions"

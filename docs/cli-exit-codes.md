@@ -107,6 +107,9 @@ AVL's start-up stops; and `fs.txt`, AVL's strip-force MRF file for
 | `ravl run vanilla.run` | Prints the total forces of each of vanilla's run cases | 0 |
 | `ravl run nosuch.run --avl vanilla.avl` | The run-case file can't be read | 1 |
 | `ravl run` | The .run file is missing | 2 |
+| `ravl loads test.avl` | Writes the load of every vortex of test's run case 1 as CSV | 0 |
+| `ravl loads test.avl --case 9` | test.run has no run case 9 | 1 |
+| `ravl loads test.avl --q=-1` | A negative dynamic pressure | 2 |
 | `ravl response plane.avl --control elevator --step 1` | Prints run case 1's time history after an elevator step, as CSV | 0 |
 | `ravl response plane.avl --control flap --step 1` | plane.avl has no control named flap | 1 |
 | `ravl response plane.avl --gust w` | --step is missing | 2 |

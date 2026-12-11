@@ -1,0 +1,15 @@
+# Cost budget of the fast paths (T793, improvement plan B3d), read by
+# `cargo run --release -p ravl-aero --example budget`. Each line is
+# `sample.ratio = limit`; the run fails when a measured ratio passes its
+# limit. Ratios of two timings from the same run on the same machine, so
+# they hold across runners. Measured 2026-12-11 (4 cores; b737, plane):
+#   fast_vs_exact   a fast state over an exact state           0.083, 0.26
+#   setup_with_fast setup with unit velocities over without     1.19, 1.5-2.4
+#   batch_vs_exact  a 48-state batch over 48 exact states       0.024, 0.084
+# Limits leave about 3x room (plane's setup is ~1 ms, so it is noisy).
+b737.fast_vs_exact = 0.25
+b737.setup_with_fast = 2.0
+b737.batch_vs_exact = 0.1
+plane.fast_vs_exact = 0.8
+plane.setup_with_fast = 5.0
+plane.batch_vs_exact = 0.3

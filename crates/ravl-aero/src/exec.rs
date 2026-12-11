@@ -1145,6 +1145,29 @@ impl Session {
         self.kept.0.clone()
     }
 
+    /// OPER's `O` menu `S` item: AVL moves the strips' spanwise axis and
+    /// runs `ENCALC` again (RAVL: a mesh from
+    /// [`ravl_geom::mesh::Mesh::from_avl_with_span_axis`]) but resets none
+    /// of `LAIC`, `LVEL`, `LSRD`, so its next `X` goes on with the
+    /// influence matrices and unit solutions built for the old axes. This
+    /// keeps the session's setup for `mesh` likewise; the setup's results
+    /// then follow AVL's, not a fresh setup's (they differ only where a
+    /// strip's bound legs are not parallel).
+    ///
+    /// # Panics
+    /// If `mesh` has other counts than the mesh the setup was built for
+    /// (the `S` item moves no vortex).
+    // Ported from AVL 3.52 aoper.f: OPTGET (S: ENCALC, flags kept)
+    pub fn keep_setup_for(&mut self, mesh: &Mesh) {
+        if let Some(kept) = self.kept.0.as_mut() {
+            assert!(
+                kept.shape == mesh_shape(mesh),
+                "the span axis moves no vortex: the mesh has other counts"
+            );
+            std::sync::Arc::make_mut(kept).fingerprint = mesh_fingerprint(mesh);
+        }
+    }
+
     /// OPER's `I` command: clear the operating state (alpha, beta, the body
     /// rates and the deflections) to zero, so the next case starts as a new
     /// session does. The solver setup is kept. (AVL also zeroes `DELDES`,

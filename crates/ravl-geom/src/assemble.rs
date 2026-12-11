@@ -69,6 +69,25 @@ impl Mesh {
     // Ported from AVL 3.52 amake.f: ENCALC (per strip and vortex, at zero deflection)
     // Ported from AVL 3.52 ainput.f: INPUT (MAKEBODY and BDUPL per body, through body_layout)
     pub fn from_avl(file: &AvlFile, dir: &Path, latin1: bool) -> Result<Mesh, AssembleError> {
+        Mesh::from_avl_with_span_axis(file, dir, latin1, SAXFR)
+    }
+
+    /// [`Mesh::from_avl`] with the strips' spanwise axis at the chordwise
+    /// fraction `saxfr` instead of AVL's starting 0.25 (OPER's `O` menu
+    /// `S` item, which runs `ENCALC` again; pass the value through
+    /// [`crate::normals::clamp_span_axis`] as AVL does). It moves each
+    /// strip's axes ([`crate::normals::StripAxes`]) and, where a strip's
+    /// bound legs are not parallel, the normals made from them.
+    ///
+    /// # Errors
+    /// As [`Mesh::from_avl`].
+    // Ported from AVL 3.52 aoper.f: OPTGET (S: SAXFR, then ENCALC)
+    pub fn from_avl_with_span_axis(
+        file: &AvlFile,
+        dir: &Path,
+        latin1: bool,
+        saxfr: f64,
+    ) -> Result<Mesh, AssembleError> {
         let counts = control_counts(file);
         let n_controls = counts.last().copied().unwrap_or(0);
         let slots = control_slots(file);
@@ -190,7 +209,7 @@ impl Mesh {
                 for d in &mut padded.deflection {
                     d.resize(n_controls, 0.0);
                 }
-                let axes = strip_axes(vs, SAXFR);
+                let axes = strip_axes(vs, saxfr);
                 let normals = vortex_normals(st.ainc, &no_design, &axes, vs, sl);
                 let derivs = normal_derivatives(&normals, &padded);
                 let gderivs = design_derivatives(st.ainc, &no_design, ainc_g, &axes, vs, sl);

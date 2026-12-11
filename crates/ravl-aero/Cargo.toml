@@ -24,5 +24,11 @@ harness = false
 # `cargo test` runs each benchmark once, so the test suite checks that they run.
 test = true
 
+[[example]]
+name = "budget"
+# `cargo test` runs the budget gate's own tests (the timing run is
+# `cargo run --release --example budget`, nightly in bench.yml).
+test = true
+
 [lints]
 workspace = true

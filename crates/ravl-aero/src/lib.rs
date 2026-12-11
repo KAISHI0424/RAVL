@@ -194,6 +194,7 @@ pub mod loads;
 pub mod mach;
 pub mod modeanim;
 pub mod modeinputs;
+pub mod modesolve;
 pub mod mrf;
 pub mod oper;
 pub mod operx;

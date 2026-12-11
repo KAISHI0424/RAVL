@@ -18,12 +18,12 @@ fn quoted(text: &str) -> Vec<&str> {
     text.split('`').skip(1).step_by(2).collect()
 }
 
-/// The top-level public items of a source file (functions, types,
+/// The top-level public items of a source file (functions, types, traits,
 /// constants and modules), as `pub <kind> <name>` at the start of a line.
 fn pub_items(src: &str) -> Vec<String> {
     let mut out = Vec::new();
     for l in src.lines() {
-        for k in ["fn", "struct", "enum", "const", "type", "mod"] {
+        for k in ["fn", "struct", "enum", "trait", "const", "type", "mod"] {
             if let Some(rest) = l.strip_prefix(&format!("pub {k} ")) {
                 let name: String = rest
                     .chars()

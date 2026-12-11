@@ -169,3 +169,284 @@ pub fn cdcl_svg_path() -> PathBuf {
         .join("theory")
         .join("cdcl-polars.svg")
 }
+
+/// One row of the spacing plot: a spanwise law (`SPACER`) or a chordwise
+/// one (`CSPACER`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpacingRow {
+    /// Label drawn left of the row, for example `cosine (1.0)`.
+    pub label: String,
+    /// Strip or panel-edge fractions from 0 to 1.
+    pub nodes: Vec<f64>,
+    /// Chordwise rows only: bound-vortex fractions (`XVR`).
+    pub vortices: Vec<f64>,
+    /// Control-point fractions: `XCP` chordwise; spanwise, the even
+    /// `SPACER` nodes MAKESURF uses for `YCP`.
+    pub controls: Vec<f64>,
+}
+
+/// Spanwise strips per row of the spacing plot. MAKESURF calls `SPACER`
+/// with `2 n + 1` points: the odd ones (1-based) are strip edges, the even
+/// ones control points (`amake.f` lines 139 to 145).
+pub const SPAN_STRIPS: usize = 6;
+/// Chordwise panels per row of the spacing plot.
+pub const SPACING_PANELS: usize = 8;
+/// Spanwise parameters drawn, with their names (AVL's documentation, lines
+/// 1086 to 1105).
+pub const SPAN_LAWS: [(f64, &str); 5] = [
+    (0.0, "equal"),
+    (1.0, "cosine"),
+    (2.0, "sine"),
+    (-2.0, "minus sine"),
+    (1.5, "half cosine, half sine"),
+];
+/// Chordwise parameters drawn.
+pub const CHORD_LAWS: [(f64, &str); 2] = [(0.0, "equal"), (1.0, "cosine")];
+
+/// The rows of the spacing plot, computed with RAVL's ports of `SPACER` and
+/// `CSPACER` (`CLAF` = 1).
+pub fn spacing_rows() -> Vec<SpacingRow> {
+    let mut rows: Vec<SpacingRow> = SPAN_LAWS
+        .iter()
+        .map(|&(p, name)| {
+            let f = ravl_geom::spacing::spacer(2 * SPAN_STRIPS + 1, p);
+            SpacingRow {
+                label: format!("SPACER {p:.1}: {name}"),
+                nodes: f.iter().step_by(2).copied().collect(),
+                vortices: Vec::new(),
+                controls: f.iter().skip(1).step_by(2).copied().collect(),
+            }
+        })
+        .collect();
+    for &(c, name) in &CHORD_LAWS {
+        let cs = ravl_geom::spacing::cspacer(SPACING_PANELS, c, 1.0);
+        rows.push(SpacingRow {
+            label: format!("CSPACER {c:.1}: {name}"),
+            nodes: cs.edges,
+            vortices: cs.vortex,
+            controls: cs.control,
+        });
+    }
+    rows
+}
+
+/// SVG of the spacing rows: a tick per strip or panel edge, a dot per bound
+/// vortex and a ring per control point. Each mark carries its exact value in
+/// `data-x` (Rust's shortest round-trip form), so a test can read it back.
+pub fn spacing_svg(rows: &[SpacingRow]) -> String {
+    let (w, row_h, top) = (720.0, 56.0, 30.0);
+    let h = top + row_h * rows.len() as f64 + 30.0;
+    let (x0, x1) = (250.0, 700.0);
+    let sx = |f: f64| x0 + (x1 - x0) * f;
+    let mut s = String::new();
+    let _ = writeln!(
+        s,
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" font-family=\"sans-serif\" font-size=\"12\">"
+    );
+    let _ = writeln!(s, "<rect width=\"{w}\" height=\"{h}\" fill=\"white\"/>");
+    let _ = writeln!(
+        s,
+        "<text x=\"{:.2}\" y=\"18\" text-anchor=\"middle\">0 = first section or leading edge, 1 = last section or trailing edge</text>",
+        sx(0.5)
+    );
+    for (r, row) in rows.iter().enumerate() {
+        let y = top + row_h * (r as f64 + 0.5);
+        let chord = !row.vortices.is_empty();
+        let color = if chord { COLORS[1] } else { COLORS[0] };
+        // Spanwise rows have no separate vortex mark (the bound vortex spans
+        // the strip), so their control points sit just below the line.
+        let _ = writeln!(
+            s,
+            "<text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"end\">{}</text>",
+            x0 - 14.0,
+            y + 4.0,
+            row.label
+        );
+        let _ = writeln!(
+            s,
+            "<line x1=\"{x0:.2}\" y1=\"{y:.2}\" x2=\"{x1:.2}\" y2=\"{y:.2}\" stroke=\"#999\"/>"
+        );
+        for &f in &row.nodes {
+            let _ = writeln!(
+                s,
+                "<line data-row=\"{r}\" data-kind=\"node\" data-x=\"{f:e}\" x1=\"{x:.3}\" y1=\"{:.2}\" x2=\"{x:.3}\" y2=\"{:.2}\" stroke=\"{color}\" stroke-width=\"2\"/>",
+                y - 10.0,
+                y + 10.0,
+                x = sx(f)
+            );
+        }
+        for &f in &row.vortices {
+            let _ = writeln!(
+                s,
+                "<circle data-row=\"{r}\" data-kind=\"vortex\" data-x=\"{f:e}\" cx=\"{:.3}\" cy=\"{:.2}\" r=\"3.5\" fill=\"{color}\"/>",
+                sx(f),
+                y - 16.0
+            );
+        }
+        for &f in &row.controls {
+            let _ = writeln!(
+                s,
+                "<circle data-row=\"{r}\" data-kind=\"control\" data-x=\"{f:e}\" cx=\"{:.3}\" cy=\"{:.2}\" r=\"3.5\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.5\"/>",
+                sx(f),
+                y + 16.0
+            );
+        }
+    }
+    let ly = h - 12.0;
+    let _ = writeln!(
+        s,
+        "<circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"3.5\" fill=\"{}\"/><text x=\"{:.2}\" y=\"{:.2}\">bound vortex</text><circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"3.5\" fill=\"none\" stroke=\"{}\" stroke-width=\"1.5\"/><text x=\"{:.2}\" y=\"{:.2}\">control point</text>",
+        x0,
+        ly - 4.0,
+        COLORS[1],
+        x0 + 10.0,
+        ly,
+        x0 + 120.0,
+        ly - 4.0,
+        COLORS[1],
+        x0 + 130.0,
+        ly
+    );
+    s.push_str("</svg>\n");
+    s
+}
+
+/// Where the spacing plot is committed.
+pub fn spacing_svg_path() -> PathBuf {
+    ravl_testdata::workspace_root()
+        .join("docs")
+        .join("theory")
+        .join("vortex-spacing.svg")
+}
+
+/// The sample and surface drawn on the strips page.
+pub const STRIPS_SAMPLE: (&str, &str) = ("b737", "Wing");
+
+/// The surface drawn on the strips page, parsed from its sample file.
+pub fn strips_surface() -> ravl_io::avl::Surface {
+    let (case, name) = STRIPS_SAMPLE;
+    let path = ravl_testdata::sample_path(&format!("{case}.avl"));
+    let bytes = fs::read(&path).expect("sample file is readable");
+    let file = parse_avl(&String::from_utf8_lossy(&bytes)).expect("sample parses");
+    file.surfaces
+        .into_iter()
+        .find(|s| s.name.trim() == name)
+        .expect("sample has the surface")
+}
+
+/// Plan view (y across, x down: aft) of a surface's strips, built with
+/// RAVL's port of `MAKESURF` (`ravl_geom::strips::surface_strips`): a line
+/// per strip edge from leading to trailing edge, drawn bold where a section
+/// sits, and a dot at each strip's control-point station, at mid-chord.
+/// Strip edges carry their exact leading-edge y in `data-y`.
+pub fn strips_svg(surface: &ravl_io::avl::Surface) -> String {
+    let strips = ravl_geom::strips::surface_strips(surface).expect("sample surface builds");
+    let sections: Vec<f64> = ravl_geom::placement::surface_intervals(surface)
+        .iter()
+        .flat_map(|iv| [iv.left.le.y, iv.right.le.y])
+        .collect();
+    // Edges: each strip's first edge, then the last strip's second edge.
+    let mut edges: Vec<(ravl_geom::Vec3, f64)> = strips.iter().map(|s| (s.le1, s.chord1)).collect();
+    if let Some(last) = strips.last() {
+        edges.push((last.le2, last.chord2));
+    }
+    let (ymin, ymax) = edges
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), (le, _)| {
+            (a.min(le.y), b.max(le.y))
+        });
+    let (xmin, xmax) = edges
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), (le, c)| {
+            (a.min(le.x), b.max(le.x + c))
+        });
+    let (w, left, top) = (720.0, 40.0, 40.0);
+    let scale = (w - 2.0 * left) / (ymax - ymin);
+    let h = top + scale * (xmax - xmin) + 50.0;
+    let px = |y: f64| left + scale * (y - ymin);
+    let py = |x: f64| top + scale * (x - xmin);
+    let mut s = String::new();
+    let _ = writeln!(
+        s,
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h:.0}\" viewBox=\"0 0 {w} {h:.0}\" font-family=\"sans-serif\" font-size=\"12\">"
+    );
+    let _ = writeln!(s, "<rect width=\"{w}\" height=\"{h:.0}\" fill=\"white\"/>");
+    let (case, name) = STRIPS_SAMPLE;
+    let _ = writeln!(
+        s,
+        "<text x=\"{left}\" y=\"20\">{case}.avl, surface {name}: {} strips, plan view (y across, x aft down)</text>",
+        strips.len()
+    );
+    for (le, c) in &edges {
+        let at_section = sections.contains(&le.y);
+        let (color, width) = if at_section {
+            (COLORS[1], 2.5)
+        } else {
+            (COLORS[0], 1.0)
+        };
+        let _ = writeln!(
+            s,
+            "<line data-kind=\"{}\" data-y=\"{:e}\" x1=\"{x:.3}\" y1=\"{:.3}\" x2=\"{x:.3}\" y2=\"{:.3}\" stroke=\"{color}\" stroke-width=\"{width}\"/>",
+            if at_section { "section" } else { "edge" },
+            le.y,
+            py(le.x),
+            py(le.x + c),
+            x = px(le.y)
+        );
+    }
+    // Leading and trailing edges.
+    for te in [false, true] {
+        let pts: Vec<String> = edges
+            .iter()
+            .map(|(le, c)| {
+                let x = if te { le.x + c } else { le.x };
+                format!("{:.3},{:.3}", px(le.y), py(x))
+            })
+            .collect();
+        let _ = writeln!(
+            s,
+            "<polyline fill=\"none\" stroke=\"#444\" stroke-width=\"1.5\" points=\"{}\"/>",
+            pts.join(" ")
+        );
+    }
+    for st in &strips {
+        let _ = writeln!(
+            s,
+            "<circle data-kind=\"control\" data-y=\"{:e}\" cx=\"{:.3}\" cy=\"{:.3}\" r=\"2\" fill=\"{}\"/>",
+            st.le.y,
+            px(st.le.y),
+            py(st.le.x + 0.5 * st.chord),
+            COLORS[0]
+        );
+    }
+    let ly = h - 16.0;
+    let _ = writeln!(
+        s,
+        "<line x1=\"{left}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{}\" stroke-width=\"2.5\"/><text x=\"{:.1}\" y=\"{ly:.1}\">section (a strip edge falls on it)</text><line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{}\"/><text x=\"{:.1}\" y=\"{ly:.1}\">strip edge</text><circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"2\" fill=\"{}\"/><text x=\"{:.1}\" y=\"{ly:.1}\">strip control point</text>",
+        ly - 10.0,
+        left,
+        ly + 4.0,
+        COLORS[1],
+        left + 8.0,
+        left + 230.0,
+        ly - 10.0,
+        left + 230.0,
+        ly + 4.0,
+        COLORS[0],
+        left + 238.0,
+        left + 330.0,
+        ly - 4.0,
+        COLORS[0],
+        left + 338.0
+    );
+    s.push_str("</svg>\n");
+    s
+}
+
+/// Where the strips plot is committed.
+pub fn strips_svg_path() -> PathBuf {
+    ravl_testdata::workspace_root()
+        .join("docs")
+        .join("theory")
+        .join("strips.svg")
+}

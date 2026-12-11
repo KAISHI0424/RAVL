@@ -407,6 +407,13 @@ pub fn last_digit(x: &str) -> f64 {
 /// digits after the point) in [`compare_replay`] and [`compare_file`].
 pub const FULL_PRECISION_REL: f64 = 1e-12;
 
+/// Relative difference allowed between full-precision numbers in the
+/// files of a whole reference session replayed through OPER
+/// ([`compare_file_rel`] in `oper_reference.rs`): its derivative MRF
+/// blocks of bd, sub and suprad differ by 1.1e-12 to 1.8e-12 (Kaishi
+/// approved 1e-10 for this replay on 2026-12-11, task T973).
+pub const SESSION_REPLAY_REL: f64 = 1e-10;
+
 /// An OPER replay's text against AVL's log from its first `AVL   c>`
 /// prompt: the same lines, apart from numbers that are round-off on both
 /// sides (below 1e-9), or off glibc one unit in the last printed digit,
@@ -420,7 +427,7 @@ pub fn compare_replay(log: &[u8], text: &[u8]) -> usize {
     let ours = String::from_utf8(text.to_vec()).unwrap();
     let avl_lines: Vec<&str> = avl.lines().collect();
     let our_lines: Vec<&str> = ours.lines().collect();
-    let noise = compare_line_pairs(&avl_lines, &our_lines);
+    let noise = compare_line_pairs(&avl_lines, &our_lines, FULL_PRECISION_REL);
     // RAVL's text ends at the blank line that leaves OPER.
     assert_eq!(
         our_lines.len() + 1,
@@ -436,16 +443,22 @@ pub fn compare_replay(log: &[u8], text: &[u8]) -> usize {
 /// A file RAVL wrote against AVL's: the same lines, apart from numbers as
 /// [`compare_replay`] allows. Returns how many numbers differ.
 pub fn compare_file(avl: &[u8], ours: &[u8]) -> usize {
+    compare_file_rel(avl, ours, FULL_PRECISION_REL)
+}
+
+/// [`compare_file`] with `rel` in place of [`FULL_PRECISION_REL`] for
+/// full-precision numbers.
+pub fn compare_file_rel(avl: &[u8], ours: &[u8], rel: f64) -> usize {
     let avl = String::from_utf8_lossy(avl).to_string();
     let ours = String::from_utf8(ours.to_vec()).unwrap();
     let avl_lines: Vec<&str> = avl.lines().collect();
     let our_lines: Vec<&str> = ours.lines().collect();
     assert_eq!(our_lines.len(), avl_lines.len(), "line count");
     assert_eq!(ours.ends_with('\n'), avl.ends_with('\n'), "last newline");
-    compare_line_pairs(&avl_lines, &our_lines)
+    compare_line_pairs(&avl_lines, &our_lines, rel)
 }
 
-fn compare_line_pairs(avl_lines: &[&str], our_lines: &[&str]) -> usize {
+fn compare_line_pairs(avl_lines: &[&str], our_lines: &[&str], rel: f64) -> usize {
     let mut noise = 0;
     for (k, (a, o)) in avl_lines.iter().zip(our_lines).enumerate() {
         if a == o {
@@ -470,9 +483,10 @@ fn compare_line_pairs(avl_lines: &[&str], our_lines: &[&str]) -> usize {
             );
             let off_glibc = !ravl_testdata::GLIBC_MATH && (p - q).abs() <= 1.01 * last_digit(x);
             // Full-precision (MRF, ES23.15) numbers: the trim's round-off,
-            // 1e-12 relative (CLAUDE.md's tolerance for ported numerics).
+            // `rel` relative (1e-12, CLAUDE.md's tolerance for ported
+            // numerics, unless the caller says otherwise).
             let full = last_digit(x) <= 1e-13 * p.abs().max(f64::MIN_POSITIVE)
-                && (p - q).abs() <= FULL_PRECISION_REL * p.abs().max(q.abs());
+                && (p - q).abs() <= rel * p.abs().max(q.abs());
             assert!(
                 (p.abs() < 1e-9 && q.abs() < 1e-9) || off_glibc || full,
                 "line {k}:\nAVL:  {a}\nRAVL: {o}"

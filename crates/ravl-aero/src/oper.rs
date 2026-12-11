@@ -157,8 +157,11 @@ pub enum OperStop {
     /// `M`'s `MN` with an out-of-range Mach number on its own line, which
     /// AVL refuses forever ([`ravl_dyn::parmod::ParmodStop::MachLoop`]).
     MachLoop,
-    /// `X` could not trim the run case (AVL prints the message and shows
-    /// the prompt; RAVL stops the replay): the error's text.
+    /// `X` or `XX` met a trim error other than "Cannot trim" or "Trim
+    /// convergence failed" (a missing constraint, a solver error or a
+    /// singular Newton system, where AVL goes on with NaN; RAVL stops the
+    /// replay): the error's text. Those two print their steps and message
+    /// and the menu goes on, as in AVL.
     Trim(String),
 }
 
@@ -233,7 +236,7 @@ fn run<'i>(
         out.extend_from_slice(text.as_bytes());
         out.push(b'\n');
     };
-    // Label 800 prints the menu; label 810 (after a refused save or a
+    // Label 800 prints the menu; label 810 (after a failed X, a refused save or a
     // failed fetch) only the prompt.
     // The prompt shows CRUN, which label 800 sets (CFRAC): after a failed
     // fetch it keeps the old NRUN.
@@ -364,15 +367,23 @@ fn run<'i>(
             }
             "X   " if cx.solver.is_some() => {
                 let s = cx.solver.as_deref_mut().expect("checked");
-                execute(
+                match execute(
                     s,
                     cx.tables,
                     *cx.irun,
                     cx.options.as_deref(),
                     cx.references.as_deref(),
                     out,
-                )
-                .map_err(|e: TrimError| OperStop::Trim(format!("{e:?}")))?;
+                ) {
+                    // AVL printed the steps and the message; LSOL stays
+                    // false and the session keeps the state the trim left.
+                    Ok(_) => {}
+                    // AVL's `IF(.NOT.LSOL) GO TO 810`: the prompt only.
+                    Err(TrimError::TooLarge { .. } | TrimError::NotConverged { .. }) => {
+                        menu = false;
+                    }
+                    Err(e) => return Err(OperStop::Trim(format!("{e:?}"))),
+                }
             }
             "XX  " if cx.solver.is_some() => {
                 let s = cx.solver.as_deref_mut().expect("checked");

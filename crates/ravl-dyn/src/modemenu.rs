@@ -6,10 +6,11 @@ use ravl_io::run::tables::{IPTOT, Parameter, UnitNames};
 
 use ravl_io::userio::getint_fields;
 
-use crate::eigen::{EigData, read_eig_file};
-use crate::listing::run_list;
+use crate::eigen::{EigData, Mode, read_eig_file};
+use crate::listing::{mode_list, run_list};
 use crate::modetime::{TimeMenu, time_menu};
 use crate::parmod::{ParmodState, ParmodStop, parmod};
+use crate::runchk::{ill_posed_message, run_check};
 use ravl_io::run::read::RunTables;
 use ravl_io::userio::askc_split;
 
@@ -236,6 +237,34 @@ pub struct ModeSession {
     pub overlay: Overlay,
     /// `LSVMOV`: the `G` command's movie toggle.
     pub lsvmov: bool,
+    /// `NEIGEN`, `EVAL`, `EVEC`: the eigenmodes `N` or `C` computed, per
+    /// run case (index from 0; empty when none were computed).
+    pub modes: Vec<Vec<Mode>>,
+}
+
+/// What MODE's `N` and `C` commands need from a flow solver (`ravl-aero`
+/// implements it on its OPER solver).
+pub trait ModeSolver: std::fmt::Debug {
+    /// `NVTOT`: the flight variables and controls, so `RUNCHK` reads
+    /// that many constraints of each run case.
+    fn n_variables(&self) -> usize;
+
+    /// `EXEC` on run case `ir` (from 1) of `tables` with MODE's 10
+    /// iterations from the state the session holds, writing what `EXEC`
+    /// prints to `out` and storing the converged values in the run case
+    /// as `EXEC` does; then `SYSMAT` (or `APPMAT` when `approximate`) at
+    /// the state `EXEC` left, and the eigenmodes (`EIGSOL`).
+    ///
+    /// # Errors
+    /// A text naming what RAVL does not replay (a trim error AVL goes on
+    /// from with NaN, a refused system, a failed eigensolver).
+    fn eigenmodes(
+        &mut self,
+        tables: &mut RunTables,
+        ir: usize,
+        approximate: bool,
+        out: &mut String,
+    ) -> Result<Vec<Mode>, String>;
 }
 
 /// Why [`mode_session`] stopped before the blank line that leaves MODE.
@@ -245,10 +274,12 @@ pub enum ModeStop {
     InputEnded,
     /// The `M` command's `PARMOD` stopped.
     Parmod(ParmodStop),
-    /// A command RAVL does not replay here (eigenmodes, system matrices,
-    /// files, plots: `N`, `C`, `S`, `SC`, `W`, `P`, `B`, `R`, `X`, `A`,
-    /// `H`, `U`), as `askc_split` gave it.
+    /// A command RAVL does not replay here (system matrices, files,
+    /// plots: `S`, `SC`, `W`, `P`, `B`, `R`, `X`, `A`, `H`, `U`; `N` and
+    /// `C` without a [`ModeSolver`]), as `askc_split` gave it.
     Unsupported(String),
+    /// `N` or `C` stopped at what the [`ModeSolver`] does not replay.
+    Solver(String),
 }
 
 /// What [`mode_session`] works on besides its own state.
@@ -263,19 +294,59 @@ pub struct ModeContext<'a> {
     pub units: &'a UnitNames,
     /// `FILDEF`, the configuration name AVL was given (for `D`'s default).
     pub fildef: &'a str,
+    /// The flow solver `N` and `C` trim with, if any.
+    pub solver: Option<&'a mut dyn ModeSolver>,
 }
 
 const UNSUPPORTED: [&str; 12] = [
     "N   ", "C   ", "S   ", "SC  ", "W   ", "P   ", "B   ", "R   ", "X   ", "A   ", "H   ", "U   ",
 ];
 
+/// MODE's `N` (`approximate` false) and `C`: for `IRUNE`'s run case (all
+/// when 0) in order, `RUNCHK` ("** Skipping ill-posed run case"), then the
+/// solver's `EXEC`, system and eigenmodes, stored in the session, and the
+/// listing `EIGLST` prints after a blank line.
+// Ported from AVL 3.52 amode.f: MODE (commands N and C)
+fn eigenmode_command(
+    s: &mut ModeSession,
+    cx: &mut ModeContext<'_>,
+    approximate: bool,
+    out: &mut String,
+) -> Result<(), String> {
+    let solver = cx.solver.as_deref_mut().expect("checked by the caller");
+    let (ir1, ir2) = if s.irune == 0 {
+        (1, cx.tables.nrun)
+    } else {
+        (s.irune, s.irune)
+    };
+    if s.modes.len() < cx.tables.nrun {
+        s.modes.resize(cx.tables.nrun, Vec::new());
+    }
+    let nv = solver.n_variables();
+    for ir in ir1..=ir2 {
+        let icon = &cx.tables.icon[ir - 1];
+        if !run_check(&icon[..nv.min(icon.len())]) {
+            out.push_str(&ill_posed_message(ir));
+            continue;
+        }
+        let modes = solver.eigenmodes(cx.tables, ir, approximate, out)?;
+        let title = cx.tables.titles[ir - 1]
+            .clone()
+            .unwrap_or_else(|| ravl_io::run::tables::UNNAMED.to_string());
+        out.push('\n');
+        out.push_str(&mode_list(ir, title.as_bytes(), &modes));
+        s.modes[ir - 1] = modes;
+    }
+    Ok(())
+}
+
 /// One call of AVL's MODE menu, replayed line by line: the entry line,
 /// then the menu before each command and the prompt, for the commands
-/// that need no eigenmode computation or plot: a run-case number, `?`,
-/// `M` (`PARMOD` on `IRUNE`), `T`, `D` (files opened with `read`), `G`,
-/// `Z` ("No plot to zoom", the prompt without the menu), unknown commands
-/// and the blank line that leaves (`IRUN` restored). Returns the terminal
-/// text.
+/// that need no plot: a run-case number, `?`, `M` (`PARMOD` on `IRUNE`),
+/// `T`, `D` (files opened with `read`), `G`, `Z` ("No plot to zoom", the
+/// prompt without the menu), `N` and `C` with `cx.solver` (the
+/// eigenmodes, kept in `s.modes`), unknown commands and the blank line
+/// that leaves (`IRUN` restored). Returns the terminal text.
 ///
 /// # Errors
 /// [`ModeStop`] when the input ends, `PARMOD` stops, or a command needs
@@ -355,6 +426,11 @@ pub fn mode_session<'i>(
             "Z   " => {
                 out.push_str(" No plot to zoom\n");
                 menu = false;
+            }
+            "N   " | "C   " if cx.solver.is_some() => {
+                if let Err(e) = eigenmode_command(s, cx, com == "C   ", &mut out) {
+                    break Err(ModeStop::Solver(e));
+                }
             }
             c if UNSUPPORTED.contains(&c) => break Err(ModeStop::Unsupported(com)),
             _ => out.push_str(OPTION_NOT_RECOGNIZED),

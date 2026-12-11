@@ -137,6 +137,8 @@
 !   S2DCP <i> <DCP(i)> <DCP_U(i,1..6)>   (sampled rows as for DCP)
 !   S2HINGE <l> <CHINGE(l)> <CHINGE_U(l,1:6)>   (every control; T822)
 !   S2TPFF <CLFF> <CYFF> <CDFF> <SPANEF>   (AERO's TPFORC call; T823)
+!   S2TOTD <n> ... as FTOTD ...   (every control; T825)
+!   S2TOTG <n> ... as FTOTG ...   (every design variable)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
       PROGRAM SOLVERDUMP
@@ -727,4 +729,14 @@ C---- the first state's. DELCON and DELDES stay as above.
      &   (CHINGE_U(L,N), N = 1, 6)
       ENDDO
       WRITE(*,'(A,4ES25.16E3)') 'S2TPFF', CLFF, CYFF, CDFF, SPANEF
+      DO N = 1, NCONTROL
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'S2TOTD', N,
+     &   (CFTOT_D(K,N), K = 1, 3), (CMTOT_D(K,N), K = 1, 3),
+     &   CLTOT_D(N), CDTOT_D(N), CYTOT_D(N)
+      ENDDO
+      DO N = 1, NDESIGN
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'S2TOTG', N,
+     &   (CFTOT_G(K,N), K = 1, 3), (CMTOT_G(K,N), K = 1, 3),
+     &   CLTOT_G(N), CDTOT_G(N), CYTOT_G(N)
+      ENDDO
       END

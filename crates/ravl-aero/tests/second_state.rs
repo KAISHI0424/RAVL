@@ -26,6 +26,9 @@
 //! - T823: the Trefftz-plane `CLFF`, `CYFF`, `CDFF`, `SPANEF`
 //!   (`S2TPFF`) to 1e-12 of the row's largest value.
 //!
+//! - T825: the totals' control and design sensitivities (`S2TOTD`,
+//!   `S2TOTG`) to 1e-12 of each block's largest value of each quantity.
+//!
 //! The first state is checked by `aero_totals_port`, `sfforc_*_port` and
 //! the FT checks; this one moves alpha and beta to the other sign and
 //! turns every rate, so sign slips and swapped axes show.
@@ -368,4 +371,31 @@ fn trefftz_plane_at_the_second_state_is_avls() {
         }
     }
     assert_eq!(n, 4 * 45);
+}
+
+#[test]
+fn control_and_design_sensitivities_at_the_second_state_are_avls() {
+    let vals = |x: &ravl_aero::LoadsDeriv| {
+        [
+            x.cf.x, x.cf.y, x.cf.z, x.cm.x, x.cm.y, x.cm.z, x.cl, x.cd, x.cy,
+        ]
+    };
+    let (mut n, mut blocks) = (0, 0);
+    for (case, d, sol) in solved() {
+        let s = d.second.as_ref().unwrap();
+        let t = &sol.totals.derivs;
+        assert_eq!(t.d.len(), d.ncontrol, "{case}");
+        assert_eq!(t.g.len(), d.ndesign, "{case}");
+        for (block, ours, avl) in [("S2TOTD", &t.d, &s.total_d), ("S2TOTG", &t.g, &s.total_g)] {
+            if avl.is_empty() {
+                continue;
+            }
+            let ours: Vec<[f64; 9]> = ours.iter().map(vals).collect();
+            let avl: Vec<[f64; 9]> = avl.iter().map(row_vals).collect();
+            n += compare(case, block, &ours, &avl);
+            blocks += 1;
+        }
+    }
+    // 77 controls on 30 samples and 10 design variables on 6: 9 values each.
+    assert_eq!((n, blocks), (783, 36));
 }

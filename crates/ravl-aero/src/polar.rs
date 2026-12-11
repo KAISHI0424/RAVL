@@ -725,3 +725,83 @@ pub fn solve_with_span_polars(
         .solve_with_polar_moments(file, mesh, point, deldes, &drag, &moment)
         .map_err(PolarSolveError::Solve)
 }
+
+/// Why [`solve_case_with_polars`] gave no solution.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CasePolarSolveError {
+    /// The side file could not be read.
+    Polars(CasePolarsError),
+    /// The run case's point could not be set directly (no such case, or
+    /// it needs trim).
+    Direct(crate::exec::DirectError),
+    /// The case has polars but no run file to give the speed and density.
+    NoRunFile,
+    /// The run case's density is not an ISA one.
+    Density(DensityOutsideIsa),
+    /// The solve.
+    Solve(PolarSolveError),
+}
+
+impl std::fmt::Display for CasePolarSolveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Polars(e) => write!(f, "{e}"),
+            Self::Direct(e) => write!(f, "{e}"),
+            Self::NoRunFile => write!(
+                f,
+                "section polars need the run case's velocity and density: the case has no run file"
+            ),
+            Self::Density(e) => write!(f, "{e}"),
+            Self::Solve(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for CasePolarSolveError {}
+
+/// A run case solved with the case's section polars (RAVL's own,
+/// improvement plan P5-P7): the side file from [`case_polars`], the
+/// strips' Reynolds numbers from run case `irun`'s velocity and density
+/// ([`strip_reynolds_for_case`], lengths in the mass file's `Lunit`, 1
+/// without a mass file), the run case's point as
+/// [`crate::exec::operating_point`] sets it, and [`solve_with_span_polars`].
+/// A case without a side file is [`crate::exec::Prepared::solve`] of that
+/// point, bit for bit. Only run cases whose variables are set directly can
+/// be solved here (trim with polars is a later task).
+///
+/// # Errors
+/// [`CasePolarSolveError`].
+pub fn solve_case_with_polars(
+    prepared: &crate::exec::Prepared,
+    case: &ravl_io::case::Case,
+    mesh: &ravl_geom::mesh::Mesh,
+    irun: usize,
+    axes: crate::exec::AxisOptions,
+    deldes: &[f64],
+) -> Result<crate::exec::Solution, CasePolarSolveError> {
+    let polars = case_polars(case).map_err(CasePolarSolveError::Polars)?;
+    let point =
+        crate::exec::operating_point(&case.run, &case.avl.header, mesh.n_controls, irun, axes)
+            .map_err(CasePolarSolveError::Direct)?;
+    let Some(polars) = polars else {
+        return prepared
+            .solve(&case.avl, mesh, &point, deldes)
+            .map_err(|e| CasePolarSolveError::Solve(PolarSolveError::Solve(e)));
+    };
+    let ravl_io::case::RunFile::Read { tables, .. } = &case.run else {
+        return Err(CasePolarSolveError::NoRunFile);
+    };
+    let unitl = case.mass.as_ref().map_or(1.0, |m| m.length_unit.value);
+    let reynolds = strip_reynolds_for_case(mesh, &tables.parval[irun], unitl)
+        .map_err(CasePolarSolveError::Density)?;
+    solve_with_span_polars(
+        prepared,
+        &case.avl,
+        mesh,
+        &point,
+        deldes,
+        Some(&polars),
+        &reynolds,
+    )
+    .map_err(CasePolarSolveError::Solve)
+}

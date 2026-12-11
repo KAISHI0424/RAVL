@@ -120,7 +120,7 @@ fn same(a: f64, b: f64, scale: f64) -> bool {
     if a.is_nan() || b.is_nan() {
         return a.is_nan() && b.is_nan();
     }
-    if cfg!(target_os = "linux") {
+    if ravl_testdata::GLIBC_MATH {
         a.to_bits() == b.to_bits()
     } else {
         (a - b).abs() <= 1e-12 * scale.max(1e-300)

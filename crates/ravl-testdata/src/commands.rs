@@ -20,6 +20,18 @@ pub const TEXT_COMMANDS: [&str; 12] = [
 /// (`ft-<n>.txt`, `st-<n>.txt`) does not cover. `FSB` has no MRF form.
 pub const MRF_COMMANDS: [&str; 9] = ["fn", "fs", "fe", "fb", "hm", "vm", "cn", "sm", "sb"];
 
+/// The samples also saved at a second, sideslipped state (T390):
+/// `<cmd>-s.txt`, from run case 1 set to alpha 4, beta 4 deg, `pb/2V`
+/// 0.05, `qc/2V` 0, `rb/2V` 0.03 (stability axes, as AVL's `R` and `Y`
+/// set them), every control 0 but the rudder at 5 deg.
+pub const SIDESLIP_CASES: [&str; 2] = ["vanilla", "bd"];
+
+/// The commands saved in MRF at the sideslipped state: FT and ST too, as
+/// no main session has that state.
+pub const SIDESLIP_MRF_COMMANDS: [&str; 11] = [
+    "ft", "st", "fn", "fs", "fe", "fb", "hm", "vm", "cn", "sm", "sb",
+];
+
 /// The form a command's output was saved in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommandFormat {
@@ -43,6 +55,14 @@ impl CommandFormat {
         match self {
             Self::Text => &TEXT_COMMANDS,
             Self::Mrf => &MRF_COMMANDS,
+        }
+    }
+
+    /// The commands saved in this form at the sideslipped state.
+    pub const fn sideslip_commands(self) -> &'static [&'static str] {
+        match self {
+            Self::Text => &TEXT_COMMANDS,
+            Self::Mrf => &SIDESLIP_MRF_COMMANDS,
         }
     }
 }
@@ -70,6 +90,32 @@ pub fn command_output(
         )));
     }
     let path = command_output_path(case, format, command);
+    fs::read_to_string(&path)
+        .map(|s| s.replace("\r\n", "\n"))
+        .map_err(|e| DataError(format!("{}: {e}", path.display())))
+}
+
+/// The output of `command` for `case` at the sideslipped state
+/// (`<cmd>-s.txt`, see [`SIDESLIP_CASES`]), with line ends as AVL wrote
+/// them on Linux.
+pub fn sideslip_output(
+    case: &str,
+    format: CommandFormat,
+    command: &str,
+) -> Result<String, DataError> {
+    if !SIDESLIP_CASES.contains(&case) {
+        return Err(DataError(format!("'{case}' has no sideslipped state")));
+    }
+    if !format.sideslip_commands().contains(&command) {
+        return Err(DataError(format!(
+            "'{command}' is not saved in {} at the sideslipped state",
+            format.folder()
+        )));
+    }
+    let path = outputs_dir()
+        .join(case)
+        .join(format.folder())
+        .join(format!("{command}-s.txt"));
     fs::read_to_string(&path)
         .map(|s| s.replace("\r\n", "\n"))
         .map_err(|e| DataError(format!("{}: {e}", path.display())))

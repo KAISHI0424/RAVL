@@ -6,10 +6,11 @@
 //! [0.2, 0.9], from any start (alpha, beta, the rates and the five
 //! deflections drawn at random; the directly set ones are then set, as
 //! `EXEC` does), either trims or fails with one of AVL's own messages. A
-//! converged trim meets CL and the three moments to 1e-12 (residuals of 1e-14 occur;
-//! most are below 1e-15, in 3 or 4 steps), ends with the
-//! rates and the directly set controls at their values (the rates to
-//! round-off), with aileron and rudder at round-off (b737 is mirrored),
+//! converged trim meets CL and the three moments, and holds aileron and
+//! rudder at zero (b737 is mirrored), within the last Newton step's
+//! quadratic remainder (max(1e-12, largest last step squared); most
+//! residuals are below 1e-15, in 3 or 4 steps), and ends with the rates
+//! and the directly set controls at their values (the rates to round-off),
 //! and the setup's solve at its state gives its solution bit for bit.
 //!
 //! A b737 setup (influence matrix, factorization, unit solutions) takes
@@ -171,20 +172,42 @@ fn check_trimmed(cl: f64, t: &Trimmed) -> Result<(f64, f64), TestCaseError> {
     let m_res = [res[7], res[8], res[9]]
         .iter()
         .fold(0.0f64, |m, r| m.max(r.abs()));
-    prop_assert!(cl_res <= 1e-12, "CL {cl}: residual {cl_res:e}");
-    prop_assert!(m_res <= 1e-12, "CL {cl}: moment residual {m_res:e}");
     prop_assert_eq!(t.solution.totals.loads.cl - cl, res[0]);
+    // EXEC's EPS test reads alpha and beta in radians (the step holds
+    // them in degrees, as AVL prints them) and the rest as they are.
+    let last = t.steps.last().unwrap();
+    prop_assert!(
+        last.step
+            .iter()
+            .enumerate()
+            .all(|(k, s)| s.abs() * if k < 2 { DTR } else { 1.0 } < ravl_aero::TRIM_EPS),
+        "CL {cl}: the last step {:?} is not below EPS",
+        last.step
+    );
+    // The loop stops once every step is below EPS, so CL, the moments and
+    // the variables trimmed to zero by symmetry keep the last step's
+    // quadratic remainder, not round-off: bound them by the largest last
+    // step squared (Kaishi, 2026-12-11, as on bd; a 3-step trim ended with
+    // the rudder at 1.75e-12).
+    let biggest = last.step.iter().fold(0.0f64, |m, s| m.max(s.abs()));
+    let remainder = 1e-12f64.max(biggest * biggest);
+    prop_assert!(
+        cl_res <= remainder,
+        "CL {cl}: residual {cl_res:e} > {remainder:e}"
+    );
+    prop_assert!(
+        m_res <= remainder,
+        "CL {cl}: moment residual {m_res:e} > {remainder:e}"
+    );
     // b737 is mirrored: no aileron and no rudder at the trim.
     for k in [2, 4] {
         prop_assert!(
-            t.point.delcon[k].abs() <= 1e-12,
+            t.point.delcon[k].abs() <= remainder,
             "CL {cl}: control {k} at {:e}",
             t.point.delcon[k]
         );
     }
     // The last step was below EXEC's limit.
-    let last = t.steps.last().unwrap();
-    prop_assert!(last.step.iter().all(|s| s.abs() < ravl_aero::TRIM_EPS));
     // The setup's solve at the state gives the trim's solution bit for
     // bit.
     let again = b.setup.solve(&b.case.avl, &b.mesh, &t.point, &[]).unwrap();

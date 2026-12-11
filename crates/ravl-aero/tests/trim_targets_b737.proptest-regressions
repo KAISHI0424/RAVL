@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc d3f4dfea9d11474dbf72a1c868652f2a9eb888a86ecccef387a2c5a1e244ed26 # shrinks to cl = 0.3461113818803292, alpha = 2.076572153715361, beta = 0.0, rates = [0.0, 0.0, 0.0], delcon = [0.0, -16.98902434790379, 2.961375707679099, -8.749737207967733, -0.8049791560705343]
+cc f77f1e0abe10f2b90a84e36ae29ab4215325e545d6327f930217320db7e89a7a # shrinks to cl = 0.622828736474513, alpha = 2.9255876160079435, beta = 0.0, rates = [0.0, 0.0, 0.0], delcon = [0.0, -11.42229254469906, -6.168264883691382, 3.667849080801868, 2.761080252789815]

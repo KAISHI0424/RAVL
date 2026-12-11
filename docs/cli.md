@@ -150,7 +150,7 @@ Usage: `ravl solve [OPTIONS] <FILE>`
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
-| `--polars` | `<FILE>` |  | Take each strip's profile drag from section polar tables instead of the .avl file's CDCL (RAVL's own): FILE has one `surface, section, polar.csv` line per section with a polar, the CSV paths relative to FILE; the strips' Reynolds numbers come from the run case's velocity and its density's ISA altitude. Run cases that need trim are refused |
+| `--polars` | `<FILE>` |  | Take each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (RAVL's own): FILE has one `surface, section, polar.csv` line per section with a polar, the CSV paths relative to FILE; the strips' Reynolds numbers come from the run case's velocity and its density's ISA altitude. Strips read past a table's edge are named on stderr. Run cases that need trim are refused |
 | `--surfaces` |  |  | Also print the forces of each surface (AVL's FN listing) |
 | `--strips` |  |  | Also print the forces of each strip (AVL's FS listing) |
 | `--elements` |  |  | Also print the vortex strengths and loads of each element (AVL's FE listing) |

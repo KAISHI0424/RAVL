@@ -499,37 +499,79 @@ pub struct Listings {
     /// `ravl grid` (T950): instead of FT, the sweep table about the
     /// case's state.
     pub grid: Option<Grid>,
-    /// `ravl solve --polars FILE` (T1032): each strip's profile drag from
-    /// the section polars this side file names
-    /// (`Prepared::solve_with_polars`); direct run cases only.
+    /// `ravl solve --polars FILE` (T1032): each strip's profile drag and
+    /// section moment from the section polars this side file names
+    /// (`ravl_aero::polar::solve_with_span_polars_clamps`); direct run
+    /// cases only.
     pub polars: Option<PathBuf>,
 }
 
-/// `--polars` (T1032): the section polars, each strip's sections and
-/// blending weight, and AVL's `UNITL` for the strips' Reynolds numbers.
+/// `--polars` (T1032): the section polars and AVL's `UNITL` for the
+/// strips' Reynolds numbers.
 struct Polars {
     span: ravl_aero::polar::SpanPolars,
-    weights: Vec<ravl_aero::polar::StripWeight>,
     unitl: f64,
 }
 
 /// Reads `--polars FILE` (T1032) for the configuration `file` at
-/// `avl_path`: the side file (its CSVs relative to it), the strips'
-/// weights, and the `.mass` file's `Lunit`. `Err` holds the message.
+/// `avl_path`: the side file (its CSVs relative to it) and the `.mass`
+/// file's `Lunit`. `Err` holds the message.
 fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Result<Polars, String> {
     let shown = side.display();
     let text = std::fs::read_to_string(side).map_err(|e| format!("can't read {shown}: {e}"))?;
     let dir = side.parent().unwrap_or(Path::new(""));
     let span =
         ravl_aero::polar::read_side_file(&text, file, dir).map_err(|e| format!("{shown}: {e}"))?;
-    // The lattice was built from the same strips, so its stop came first.
-    let weights = ravl_aero::polar::strip_weights(file).map_err(|e| format!("{shown}: {e:?}"))?;
     Ok(Polars {
         span,
-        weights,
         unitl: ravl_io::mass::read_mass_file(&companion_path(avl_path, "mass"))
             .map_or(1.0, |m| m.length_unit.value),
     })
+}
+
+/// What a clamp note names, and whether a strip's lookup clamped it.
+type ClampKind = (&'static str, fn(&ravl_aero::polar::Clamped) -> bool);
+
+/// `--polars` (T1100): the strips (numbered from 1, runs as `a-b`) whose
+/// polar lookups went past a table's edge, by what was outside: the lift
+/// coefficient, the Reynolds number, the Mach number.
+fn clamp_note(clamps: &ravl_aero::polar::StripClamps) -> String {
+    let kinds: [ClampKind; 3] = [
+        ("lift coefficient", |c| c.cl),
+        ("Reynolds number", |c| c.reynolds),
+        ("Mach number", |c| c.mach),
+    ];
+    let mut parts = Vec::new();
+    for (name, on) in kinds {
+        let strips: Vec<usize> = clamps
+            .iter()
+            .filter(|(_, c)| on(c))
+            .map(|(j, _)| j + 1)
+            .collect();
+        if strips.is_empty() {
+            continue;
+        }
+        let mut runs: Vec<String> = Vec::new();
+        let mut k = 0;
+        while k < strips.len() {
+            let mut e = k;
+            while e + 1 < strips.len() && strips[e + 1] == strips[e] + 1 {
+                e += 1;
+            }
+            runs.push(if e == k {
+                strips[k].to_string()
+            } else {
+                format!("{}-{}", strips[k], strips[e])
+            });
+            k = e + 1;
+        }
+        let s = if strips.len() == 1 { "" } else { "s" };
+        parts.push(format!("{name} on strip{s} {}", runs.join(", ")));
+    }
+    format!(
+        "section polars read past their tables' edges ({})",
+        parts.join("; ")
+    )
 }
 
 /// What `ravl grid` (T950) sweeps and how.
@@ -1281,20 +1323,38 @@ impl Model<'_> {
                     };
                     let solution = if let Some(polars) = &self.polars {
                         let reynolds = self.strip_reynolds(case, polars.unitl)?;
-                        let drag = ravl_aero::polar::polar_drag(
-                            &polars.span,
-                            &polars.weights,
-                            &reynolds,
-                            p.mach,
-                        );
                         let prep = self.timed(SETUP_STAGE, || {
                             ravl_aero::Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref)
                         });
                         let prep = prep.map_err(cant)?;
-                        self.timed(SOLVE_STAGE, || {
-                            prep.solve_with_polars(file, mesh, &p, deldes, &drag)
-                        })
-                        .map_err(cant)?
+                        let (solution, clamps) = self
+                            .timed(SOLVE_STAGE, || {
+                                ravl_aero::polar::solve_with_span_polars_clamps(
+                                    &prep,
+                                    file,
+                                    mesh,
+                                    &p,
+                                    deldes,
+                                    Some(&polars.span),
+                                    &reynolds,
+                                )
+                            })
+                            .map_err(|e| {
+                                Stop::Error(format!(
+                                    "can't solve run case {case} of {}: {e}",
+                                    self.name
+                                ))
+                            })?;
+                        // T1100: which strips read past a table's edge.
+                        if !clamps.is_empty() && !self.listings.check_solve {
+                            eprintln!(
+                                "{}: warning: run case {case} of {}: {}",
+                                self.command(),
+                                self.name,
+                                clamp_note(&clamps)
+                            );
+                        }
+                        solution
                     } else if self.listings.timing {
                         // `solve`'s two halves, timed apart: the same calls.
                         let prep = self.timed(SETUP_STAGE, || {
@@ -1945,5 +2005,33 @@ impl Model<'_> {
             out += &body_forces_text(&head, &values, &rows);
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clamp_note;
+    use ravl_aero::polar::Clamped;
+
+    #[test]
+    fn clamp_notes_name_runs_of_strips_by_kind() {
+        let c = |cl, reynolds, mach| Clamped { cl, reynolds, mach };
+        let clamps = vec![
+            (0, c(true, false, false)),
+            (1, c(true, true, false)),
+            (2, c(true, false, false)),
+            (4, c(false, true, false)),
+            (6, c(false, true, true)),
+            (7, c(false, true, false)),
+        ];
+        assert_eq!(
+            clamp_note(&clamps),
+            "section polars read past their tables' edges (lift coefficient on strips 1-3; \
+             Reynolds number on strips 2, 5, 7-8; Mach number on strip 7)"
+        );
+        assert_eq!(
+            clamp_note(&vec![(9, c(false, false, true))]),
+            "section polars read past their tables' edges (Mach number on strip 10)"
+        );
     }
 }

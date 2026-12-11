@@ -219,12 +219,13 @@ pub enum Command {
         /// design variable (they are zero otherwise, as in AVL)
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
-        /// Take each strip's profile drag from section polar tables
-        /// instead of the .avl file's CDCL (RAVL's own): FILE has one
-        /// `surface, section, polar.csv` line per section with a polar,
-        /// the CSV paths relative to FILE; the strips' Reynolds numbers
-        /// come from the run case's velocity and its density's ISA
-        /// altitude. Run cases that need trim are refused
+        /// Take each strip's profile drag and section moment from section
+        /// polar tables instead of the .avl file's CDCL (RAVL's own): FILE
+        /// has one `surface, section, polar.csv` line per section with a
+        /// polar, the CSV paths relative to FILE; the strips' Reynolds
+        /// numbers come from the run case's velocity and its density's ISA
+        /// altitude. Strips read past a table's edge are named on stderr.
+        /// Run cases that need trim are refused
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
         /// Also print the forces of each surface (AVL's FN listing)

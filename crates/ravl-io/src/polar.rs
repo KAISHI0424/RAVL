@@ -679,3 +679,132 @@ impl XfoilPolar {
         })
     }
 }
+
+impl PolarSet {
+    /// CL, CD and CM at `alpha`, as [`XfoilPolar::at_alpha`]: linear in
+    /// alpha between the rows around it, a row's values exactly at its
+    /// alpha.
+    ///
+    /// # Errors
+    /// [`OutsidePolar`] outside the set's alpha range (or for NaN).
+    ///
+    /// # Panics
+    /// If the set has no rows ([`read_polar_csv`] never returns one).
+    pub fn at_alpha(&self, alpha: f64) -> Result<PolarPoint, OutsidePolar> {
+        let (first, last) = (self.alpha[0], self.alpha[self.alpha.len() - 1]);
+        if !(first..=last).contains(&alpha) {
+            return Err(OutsidePolar { alpha, first, last });
+        }
+        let i = self.alpha.partition_point(|&a| a < alpha);
+        if self.alpha[i] == alpha {
+            return Ok(PolarPoint {
+                cl: self.cl[i],
+                cd: self.cd[i],
+                cm: self.cm[i],
+            });
+        }
+        let t = (alpha - self.alpha[i - 1]) / (self.alpha[i] - self.alpha[i - 1]);
+        let lerp = |v: &[f64]| v[i - 1] + t * (v[i] - v[i - 1]);
+        Ok(PolarPoint {
+            cl: lerp(&self.cl),
+            cd: lerp(&self.cd),
+            cm: lerp(&self.cm),
+        })
+    }
+}
+
+/// Why [`lookup`] has no answer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LookupError {
+    /// No set has this Mach number.
+    NoMach(f64),
+    /// The Reynolds number is not positive (log(Re) is the variable).
+    BadReynolds(f64),
+    /// The Reynolds number lies outside the sets of this Mach number.
+    OutsideReynolds {
+        /// The Reynolds number asked for.
+        reynolds: f64,
+        /// The lowest set's.
+        first: f64,
+        /// The highest set's.
+        last: f64,
+    },
+    /// The angle lies outside a set that the answer needs.
+    Alpha {
+        /// That set's Reynolds number.
+        reynolds: f64,
+        /// The set's refusal.
+        outside: OutsidePolar,
+    },
+}
+
+impl fmt::Display for LookupError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoMach(m) => write!(f, "no polar for Mach {m}"),
+            Self::BadReynolds(r) => write!(f, "Reynolds number {r} is not positive"),
+            Self::OutsideReynolds {
+                reynolds,
+                first,
+                last,
+            } => write!(
+                f,
+                "Reynolds number {reynolds} is outside the polars' range {first} to {last}"
+            ),
+            Self::Alpha { reynolds, outside } => write!(f, "polar at Re {reynolds}: {outside}"),
+        }
+    }
+}
+
+impl std::error::Error for LookupError {}
+
+/// CL, CD and CM at Reynolds number `reynolds` and angle `alpha` from the
+/// sets of Mach number `mach` (exactly equal): each of the two sets whose
+/// Reynolds numbers bracket `reynolds` looked up in alpha
+/// ([`PolarSet::at_alpha`]), then linear in log(Re) between them; at a
+/// set's Reynolds number, that set's lookup exactly.
+///
+/// # Errors
+/// [`LookupError`].
+pub fn lookup(
+    sets: &[PolarSet],
+    mach: f64,
+    reynolds: f64,
+    alpha: f64,
+) -> Result<PolarPoint, LookupError> {
+    let mut these: Vec<&PolarSet> = sets.iter().filter(|s| s.mach == mach).collect();
+    if these.is_empty() {
+        return Err(LookupError::NoMach(mach));
+    }
+    if reynolds.is_nan() || reynolds <= 0.0 {
+        return Err(LookupError::BadReynolds(reynolds));
+    }
+    these.sort_by(|a, b| a.reynolds.total_cmp(&b.reynolds));
+    let (first, last) = (these[0].reynolds, these[these.len() - 1].reynolds);
+    if !(first..=last).contains(&reynolds) {
+        return Err(LookupError::OutsideReynolds {
+            reynolds,
+            first,
+            last,
+        });
+    }
+    let at = |s: &PolarSet| {
+        s.at_alpha(alpha).map_err(|outside| LookupError::Alpha {
+            reynolds: s.reynolds,
+            outside,
+        })
+    };
+    let i = these.partition_point(|s| s.reynolds < reynolds);
+    if these[i].reynolds == reynolds {
+        return at(these[i]);
+    }
+    let (lo, hi) = (these[i - 1], these[i]);
+    let (a, b) = (at(lo)?, at(hi)?);
+    let t = (reynolds.ln() - lo.reynolds.ln()) / (hi.reynolds.ln() - lo.reynolds.ln());
+    let lerp = |x: f64, y: f64| x + t * (y - x);
+    Ok(PolarPoint {
+        cl: lerp(a.cl, b.cl),
+        cd: lerp(a.cd, b.cd),
+        cm: lerp(a.cm, b.cm),
+    })
+}

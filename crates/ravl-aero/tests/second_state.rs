@@ -46,15 +46,21 @@
 //!   surface's `CDVSURF` (`S2CDVS`): exactly zero without a polar, to
 //!   1e-12 of the sample's largest value with one.
 //!
+//! - T830: the totals and their unit sensitivities at the same state with
+//!   a baseline drag `CDREF = 0.02` (`S3TOT`, `S3TOTU`) to 1e-12 of peak;
+//!   in AVL's own rows the baseline drag changes only `CF`, `CD`, `CY`,
+//!   `CDVTOT` and the u, v, w columns of `CF_U` and `CD_U`, by AERO's
+//!   formulas (to 4 units in the last place), and leaves every other value bit for bit.
+//!
 //! The first state is checked by `aero_totals_port`, `sfforc_*_port` and
 //! the FT checks; this one moves alpha and beta to the other sign and
 //! turns every rate, so sign slips and swapped axes show.
 
 use ravl_aero::{
-    Flow, OperatingPoint, Solution, UNITS, VortexForce, body_velocities, control_unit_solutions,
-    core_size, design_unit_solutions, gamsum, image_planes, normalwash_aic, prandtl_glauert, solve,
-    source_core, stability_force, strip_forces, strips_derivs, strips_local, strips_viscous,
-    unit_solutions, velocity_matrices, velsum, vortex_forces,
+    Flow, OperatingPoint, Prepared, Solution, UNITS, VortexForce, body_velocities,
+    control_unit_solutions, core_size, design_unit_solutions, gamsum, image_planes, normalwash_aic,
+    prandtl_glauert, solve, source_core, stability_force, strip_forces, strips_derivs,
+    strips_local, strips_viscous, unit_solutions, velocity_matrices, velsum, vortex_forces,
 };
 use ravl_geom::Vec3;
 use ravl_geom::input::load_avl_bytes;
@@ -140,41 +146,69 @@ fn compare(case: &str, block: &str, ours: &[[f64; 9]], avl: &[[f64; 9]]) -> usiz
 }
 
 /// RAVL's solve at the dump's second state.
-/// Every sample's dump and RAVL's solve at its second state, computed
-/// once for all tests (the solves are the slow part in a debug build).
-fn solved() -> &'static [(&'static str, SolverDump, Solution)] {
-    static CACHE: std::sync::OnceLock<Vec<(&'static str, SolverDump, Solution)>> =
-        std::sync::OnceLock::new();
+/// One sample: its name, its dump, and RAVL's solves at the second state
+/// without and with the baseline drag [`CDREF`].
+type Solved = (&'static str, SolverDump, Solution, Solution);
+
+/// Every sample's [`Solved`], computed once for all tests and in parallel
+/// over the samples (the solves are the slow part in a debug build). Both
+/// solves share one [`Prepared`] setup, which equals `solve` bit for bit.
+fn solved() -> &'static [Solved] {
+    static CACHE: std::sync::OnceLock<Vec<Solved>> = std::sync::OnceLock::new();
     CACHE.get_or_init(|| {
+        use rayon::prelude::*;
         all_cases()
-            .into_iter()
+            .into_par_iter()
             .map(|case| {
                 let d = reference_solver(case).unwrap();
                 let (file, m) = load(case);
-                let sol = solve_second(case, &file, &m, &d);
-                (case, d, sol)
+                let point = point_second(case, &file, &d);
+                let p = Prepared::new(&file, &m, point.mach, point.xyz_ref, point.xyz_ref)
+                    .unwrap_or_else(|e| panic!("{case}: {e}"));
+                let run = |cdref: f64| {
+                    let point = OperatingPoint {
+                        cdref,
+                        ..point.clone()
+                    };
+                    p.solve(&file, &m, &point, &d.deldes)
+                        .unwrap_or_else(|e| panic!("{case}: {e}"))
+                };
+                let (sol, sol_cdref) = (run(0.0), run(CDREF));
+                (case, d, sol, sol_cdref)
             })
             .collect()
     })
 }
 
-fn solve_second(case: &str, file: &AvlFile, m: &Mesh, d: &SolverDump) -> Solution {
+/// The operating point of the dump's second state (no baseline drag).
+fn point_second(case: &str, file: &AvlFile, d: &SolverDump) -> OperatingPoint {
     let s = d
         .second
         .as_ref()
         .unwrap_or_else(|| panic!("{case}: no S2STATE"));
-    let point = OperatingPoint {
+    assert_eq!(file.header.mach, d.mach, "{case}");
+    OperatingPoint {
         alpha: s.state.alpha,
         beta: s.state.beta,
         wrot: Vec3::new(s.state.wrot[0], s.state.wrot[1], s.state.wrot[2]),
         delcon: d.delcon.clone(),
         mach: d.mach,
         xyz_ref: d.xyzref,
-        // The dump never runs EXEC, which sets CDREF from the run case.
+        // The dump never runs EXEC, which sets CDREF from the run case;
+        // it sets CDREF itself for the S3 rows only.
         cdref: 0.0,
-    };
-    assert_eq!(file.header.mach, d.mach, "{case}");
-    solve(file, m, &point, &d.deldes).unwrap_or_else(|e| panic!("{case}: {e}"))
+    }
+}
+
+#[test]
+fn prepared_equals_a_fresh_solve() {
+    // The shared setup changes nothing: vanilla and bd (a body) against
+    // `solve`, bit for bit.
+    for (case, d, sol, _) in solved().iter().filter(|x| ["vanilla", "bd"].contains(&x.0)) {
+        let (file, m) = load(case);
+        let fresh = solve(&file, &m, &point_second(case, &file, d), &d.deldes).unwrap();
+        assert!(fresh == *sol, "{case}");
+    }
 }
 
 #[test]
@@ -196,7 +230,7 @@ fn the_second_state_is_gdcalcs_second() {
 #[test]
 fn ravls_solve_matches_aero_at_the_second_state() {
     let mut counts = Vec::new();
-    for (case, d, sol) in solved() {
+    for (case, d, sol, _) in solved() {
         let case = *case;
         let s = d.second.as_ref().unwrap();
         for (got, want) in v(sol.flow.vinf).iter().zip(s.state.vinf) {
@@ -261,7 +295,7 @@ fn ravls_solve_matches_aero_at_the_second_state() {
     }
     // Every sample: 9 values per strip, 9 + 1 totals, 54 unit values,
     // one DCP per sampled vortex.
-    for ((case, n), (_, d, _)) in counts.iter().zip(solved()) {
+    for ((case, n), (_, d, _, _)) in counts.iter().zip(solved()) {
         let s = d.second.as_ref().unwrap();
         assert_eq!(*n, 9 * s.strips.len() + 10 + 54 + s.dcp.len(), "{case}");
     }
@@ -302,9 +336,10 @@ fn chain_second(file: &AvlFile, m: Mesh, d: &SolverDump) -> Chain {
 fn chains() -> &'static [Chain] {
     static CACHE: std::sync::OnceLock<Vec<Chain>> = std::sync::OnceLock::new();
     CACHE.get_or_init(|| {
+        use rayon::prelude::*;
         solved()
-            .iter()
-            .map(|(case, d, _)| {
+            .par_iter()
+            .map(|(case, d, _, _)| {
                 let (file, m) = load(case);
                 chain_second(&file, m, d)
             })
@@ -320,7 +355,7 @@ fn v3(a: [f64; 3]) -> Vec3 {
 fn dcp_unit_sensitivities_at_the_second_state_are_avls() {
     let mut n = 0;
     let mut zero_units = Vec::new();
-    for ((case, d, _), (_, f, _, _)) in solved().iter().zip(chains()) {
+    for ((case, d, _, _), (_, f, _, _)) in solved().iter().zip(chains()) {
         let avl = &d.second.as_ref().unwrap().dcp;
         let ours: Vec<[f64; UNITS]> = avl.iter().map(|x| f[x.0 - 1].dcp_u).collect();
         assert_eq!(ours.len(), avl.len(), "{case}");
@@ -388,7 +423,7 @@ fn hinge_moments_at_the_second_state_are_avls() {
 #[test]
 fn trefftz_plane_at_the_second_state_is_avls() {
     let mut n = 0;
-    for (case, d, sol) in solved() {
+    for (case, d, sol, _) in solved() {
         let want = d.second.as_ref().unwrap().far_field.unwrap();
         let ff = sol.far_field.value;
         let ours = [ff.cl, ff.cy, ff.cd, ff.spanef];
@@ -414,7 +449,7 @@ fn control_and_design_sensitivities_at_the_second_state_are_avls() {
         ]
     };
     let (mut n, mut blocks) = (0, 0);
-    for (case, d, sol) in solved() {
+    for (case, d, sol, _) in solved() {
         let s = d.second.as_ref().unwrap();
         let t = &sol.totals.derivs;
         assert_eq!(t.d.len(), d.ncontrol, "{case}");
@@ -436,7 +471,7 @@ fn control_and_design_sensitivities_at_the_second_state_are_avls() {
 #[test]
 fn body_forces_at_the_second_state_are_avls() {
     let (mut n, mut with_bodies) = (0, Vec::new());
-    for (case, d, sol) in solved() {
+    for (case, d, sol, _) in solved() {
         let avl = &d.second.as_ref().unwrap().bodies;
         assert_eq!(avl.len(), d.nbody, "{case}");
         assert_eq!(sol.bodies.len(), d.nbody, "{case}");
@@ -463,7 +498,7 @@ fn body_forces_at_the_second_state_are_avls() {
 #[test]
 fn surface_forces_at_the_second_state_are_avls() {
     let mut n = 0;
-    for (case, d, sol) in solved() {
+    for (case, d, sol, _) in solved() {
         let avl = &d.second.as_ref().unwrap().surfaces;
         assert_eq!(avl.len(), d.surface_forces.len(), "{case}");
         let ours: Vec<[f64; 9]> = sol
@@ -485,7 +520,7 @@ fn surface_forces_at_the_second_state_are_avls() {
 #[test]
 fn spanloading_at_the_second_state_is_avls() {
     let mut n = 0;
-    for ((case, d, _), (m, f, flow, r)) in solved().iter().zip(chains()) {
+    for ((case, d, _, _), (m, f, flow, r)) in solved().iter().zip(chains()) {
         let avl = &d.second.as_ref().unwrap().span;
         // SFFORC adds the polars' viscous drag to the strip forces before
         // the strip-local loads.
@@ -547,7 +582,7 @@ const SPAN_NAMES: [&str; 9] = [
 fn viscous_drag_at_the_second_state_is_avls() {
     let mut with_polars = Vec::new();
     let mut n = 0;
-    for (case, d, sol) in solved() {
+    for (case, d, sol, _) in solved() {
         let s = d.second.as_ref().unwrap();
         for (what, ours, avl) in [
             ("S2CDV", &sol.strip_cdv, &s.strip_cdv),
@@ -570,4 +605,105 @@ fn viscous_drag_at_the_second_state_is_avls() {
     }
     assert_eq!(with_polars, ["testcdcl-section", "testcdcl_surface"]);
     assert_eq!(n, 2906 + 168);
+}
+
+/// AERO's baseline drag value.
+const CDREF: f64 = 0.02;
+
+#[test]
+fn baseline_drag_at_the_second_state_is_avls() {
+    let mut n = 0;
+    for (case, d, _, sol) in solved() {
+        let case = *case;
+        let s = d.second.as_ref().unwrap();
+        let t = &sol.totals;
+        let l = &t.loads;
+        let s3 = s.cdref_total.unwrap();
+        n += compare(
+            case,
+            "S3TOT",
+            &[[
+                l.cf.x, l.cf.y, l.cf.z, l.cm.x, l.cm.y, l.cm.z, l.cl, l.cd, l.cy,
+            ]],
+            &[row_vals(&s3.force)],
+        );
+        assert!(
+            (t.cdv - s3.cdv).abs() <= TOL * s3.cdv.abs(),
+            "{case}: S3 CDVTOT {:e} vs {:e}",
+            t.cdv,
+            s3.cdv
+        );
+        let ours: Vec<[f64; 9]> = t
+            .derivs
+            .u
+            .iter()
+            .map(|x| {
+                [
+                    x.cf.x, x.cf.y, x.cf.z, x.cm.x, x.cm.y, x.cm.z, x.cl, x.cd, x.cy,
+                ]
+            })
+            .collect();
+        let avl: Vec<[f64; 9]> = s.cdref_total_u.iter().map(row_vals).collect();
+        n += compare(case, "S3TOTU", &ours, &avl);
+        n += avl_difference_is_cdrefs(case, s);
+    }
+    assert_eq!(n, 45 * (9 + 54 + 9 + 54 + 1));
+}
+
+/// AVL's S3 minus S2 rows against AERO's baseline-drag terms: returns the
+/// number of values checked.
+fn avl_difference_is_cdrefs(case: &str, s: &ravl_testdata::SecondState) -> usize {
+    let v = s.state.vinf;
+    let vsq = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+    let vmag = vsq.sqrt();
+    let (a, b) = (s.total.unwrap(), s.cdref_total.unwrap());
+    let (ra, rb) = (row_vals(&a.force), row_vals(&b.force));
+    // CFX, CFY, CFZ, CMX, CMY, CMZ, CL, CD, CY.
+    let add = [
+        CDREF * v[0] * vmag,
+        CDREF * v[1] * vmag,
+        CDREF * v[2] * vmag,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        CDREF * vsq,
+        CDREF * v[1] * vmag,
+    ];
+    let check = |what: &str, x: f64, y: f64, add: f64| {
+        if add == 0.0 {
+            assert_eq!(x.to_bits(), y.to_bits(), "{case}: {what} changed");
+        } else {
+            // One rounding of the sum: a few units in the last place.
+            let ulps = 4.0 * f64::EPSILON * x.abs().max(y.abs());
+            assert!(
+                (y - x - add).abs() <= ulps,
+                "{case}: {what}: {:e} vs {add:e}",
+                y - x
+            );
+        }
+    };
+    let mut n = 0;
+    for k in 0..9 {
+        check(&format!("S3TOT {k}"), ra[k], rb[k], add[k]);
+        n += 1;
+    }
+    check("S3TOT CDVTOT", a.cdv, b.cdv, CDREF * vsq);
+    n += 1;
+    for (iu, (ua, ub)) in s.total_u.iter().zip(&s.cdref_total_u).enumerate() {
+        let (ra, rb) = (row_vals(ua), row_vals(ub));
+        for k in 0..9 {
+            let add = match (k, iu) {
+                (0..=2, 0..=2) => {
+                    let diag = if k == iu { CDREF * vmag } else { 0.0 };
+                    diag + CDREF * v[k] * v[iu] / vmag
+                }
+                (7, 0..=2) => CDREF * 2.0 * v[iu],
+                _ => 0.0,
+            };
+            check(&format!("S3TOTU {} {k}", iu + 1), ra[k], rb[k], add);
+            n += 1;
+        }
+    }
+    n
 }

@@ -145,6 +145,9 @@
 !   S2CDV <j> <CDV_LSTRP(j)>   (every strip's viscous drag, 0 without
 !          a polar; T829)
 !   S2CDVS <is> <CDVSURF(is)>   (every surface's viscous drag)
+!   S3TOT ... as FTOT ...   (AERO again at the second state with
+!          CDREF = 0.02; T830)
+!   S3TOTU <n> ... as FTOTU ...   (n = 1..6)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
       PROGRAM SOLVERDUMP
@@ -766,4 +769,16 @@ C---- the first state's. DELCON and DELDES stay as above.
       DO J = 1, NSURF
        WRITE(*,'(A,1X,I0,ES25.16E3)') 'S2CDVS', J, CDVSURF(J)
       ENDDO
+C---- AERO once more at the second state with a baseline drag (T830),
+C---- as EXEC sets CDREF from the run case's CDo.
+      CDREF = 0.02
+      CALL AERO
+      WRITE(*,'(A,10ES25.16E3)') 'S3TOT', (CFTOT(K), K = 1, 3),
+     &  (CMTOT(K), K = 1, 3), CLTOT, CDTOT, CYTOT, CDVTOT
+      DO N = 1, 6
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'S3TOTU', N,
+     &   (CFTOT_U(K,N), K = 1, 3), (CMTOT_U(K,N), K = 1, 3),
+     &   CLTOT_U(N), CDTOT_U(N), CYTOT_U(N)
+      ENDDO
+      CDREF = 0.
       END

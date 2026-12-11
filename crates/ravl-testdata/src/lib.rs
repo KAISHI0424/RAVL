@@ -38,9 +38,9 @@ pub use geom::{
 pub use mrf::{Eigenvalue, LISTING_KINDS, MrfFile, MrfRow, fortran_number, parse_eig, parse_mrf};
 pub use probes::{parse_probe, probe_rows, probe_text, probes_dir};
 pub use solver::{
-    DerivRow, EXTRA_SOLVER_CASES, FarFieldRow, FlightState, ForceRow, SOLVER_CASES, SolverDump,
-    SpanRow, SurfaceLocalRow, TotalRow, TraceRow, TraceVelRow, VISCOUS_CASES, VelRow, parse_solver,
-    reference_solver, solver_rows,
+    DerivRow, EXTRA_SOLVER_CASES, FarFieldRow, FlightState, ForceRow, SOLVER_CASES, SecondState,
+    SolverDump, SpanRow, SurfaceLocalRow, TotalRow, TraceRow, TraceVelRow, VISCOUS_CASES, VelRow,
+    parse_solver, reference_solver, solver_rows,
 };
 pub use trmset::{TrimSetupState, looping_setup_states, parse_trim_setup, trim_setup_states};
 

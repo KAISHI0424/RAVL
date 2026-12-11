@@ -70,6 +70,7 @@ pub mod eigen;
 pub mod hq;
 pub mod listing;
 pub mod locus;
+pub mod modemenu;
 pub mod modetime;
 pub mod names;
 pub mod parmod;
@@ -96,6 +97,7 @@ pub use locus::{
     LocusError, LocusRow, inputs_locus, level_density, level_speed_locus, locus_table, root_locus,
     sweep_inputs, sweep_mode_table,
 };
+pub use modemenu::{MODE_PROMPT, OPTION_NOT_RECOGNIZED, mode_entry_line, mode_menu};
 pub use modetime::{TimeMenu, TimeSettings, time_menu, time_settings_listing};
 pub use names::{
     ModeInfo, ModeName, ModeShape, mode_info, mode_infos, mode_shape, roll_sideslip_ratio,

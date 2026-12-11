@@ -293,6 +293,31 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Trim one run case of a configuration with AVL's Newton loop (EXEC,
+    /// as OPER's X command does, also for a case that needs no trim) and
+    /// print its iteration listing and the total forces (FT)
+    Trim {
+        /// The .avl file
+        file: PathBuf,
+        /// The run case to trim, from 1 (without a .run file, AVL's one
+        /// default case), or all: every run case in order, skipping (and
+        /// naming) those whose trim fails
+        #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
+        case: CaseArg,
+        /// Set alpha directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        alpha: Option<f64>,
+        /// Set beta directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        beta: Option<f64>,
+        /// Use this Mach number instead of the run case's
+        #[arg(long, value_name = "M", value_parser = finite, allow_negative_numbers = true)]
+        mach: Option<f64>,
+        /// Set a control's deflection directly (degrees); may be given
+        /// once per control
+        #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
+        controls: Vec<(String, f64)>,
+    },
     /// Run one run case of a configuration and print AVL's shear force and
     /// bending moment along the span of each surface (the VM listing)
     Shear {
@@ -474,7 +499,8 @@ impl Command {
             | Command::Solve { .. }
             | Command::Derivs { .. }
             | Command::Hinge { .. }
-            | Command::Shear { .. } => None,
+            | Command::Shear { .. }
+            | Command::Trim { .. } => None,
         }
     }
 }
@@ -531,7 +557,7 @@ mod tests {
             names,
             [
                 "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge",
-                "shear"
+                "trim", "shear"
             ]
         );
         let cli = Cli::try_parse_from(["ravl", "diff-mrf", "a", "b"]).unwrap();

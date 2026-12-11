@@ -95,6 +95,9 @@ AVL's start-up stops; and `fs.txt`, AVL's strip-force MRF file for
 | `ravl hinge testdes.avl` | Prints AVL's (empty) hinge-moment table of run case 1 | 0 |
 | `ravl hinge b737.avl --case 2` | No run case 2 | 1 |
 | `ravl hinge testdes.avl --case 0` | Run cases count from 1 | 2 |
+| `ravl trim plane.avl` | Trims run case 1 and prints the iteration listing and total forces | 0 |
+| `ravl trim plane.avl --case 3` | No run case 3 | 1 |
+| `ravl trim plane.avl --case 0` | Run cases count from 1 | 2 |
 | `ravl shear testdes.avl` | Prints AVL's shear and bending-moment listing of run case 1 | 0 |
 | `ravl shear b737.avl --case 2` | No run case 2 | 1 |
 | `ravl shear testdes.avl --case 0` | Run cases count from 1 | 2 |

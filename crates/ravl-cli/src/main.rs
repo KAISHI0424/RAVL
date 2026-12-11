@@ -68,6 +68,7 @@ fn run(cli: Cli) -> ExitCode {
                 derivs: None,
                 hinge: false,
                 shear: false,
+                trim: false,
                 mrf,
                 trace,
                 listing,
@@ -125,6 +126,28 @@ fn run(cli: Cli) -> ExitCode {
             solve::Listings {
                 hinge: true,
                 json,
+                ..Default::default()
+            },
+        ),
+        Command::Trim {
+            file,
+            case,
+            alpha,
+            beta,
+            mach,
+            controls,
+        } => solve::run(
+            &file,
+            case,
+            &solve::Overrides {
+                alpha,
+                beta,
+                mach,
+                controls,
+            },
+            solve::Listings {
+                trim: true,
+                trace: true,
                 ..Default::default()
             },
         ),

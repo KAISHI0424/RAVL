@@ -78,6 +78,8 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         "hinge"
     } else if listings.shear {
         "shear"
+    } else if listings.trim {
+        "trim"
     } else if listings.derivs.is_some() {
         "derivs"
     } else {
@@ -277,6 +279,9 @@ pub struct Listings {
     /// `ravl shear` (T705): names the command in messages; `listing`
     /// holds VM.
     pub shear: bool,
+    /// `ravl trim` (T738): every case goes through EXEC, a direct one
+    /// too (its one step), as OPER's X command does.
+    pub trim: bool,
     /// `--trace` (T758): EXEC's iteration listing before each trimmed
     /// case's totals.
     pub trace: bool,
@@ -368,6 +373,8 @@ impl Model<'_> {
             "ravl hinge"
         } else if self.listings.shear {
             "ravl shear"
+        } else if self.listings.trim {
+            "ravl trim"
         } else if self.listings.derivs.is_some() {
             "ravl derivs"
         } else {
@@ -912,6 +919,11 @@ impl Model<'_> {
         let deldes = vec![0.0; mesh.n_designs];
         let (point, solution, steps) =
             match operating_point(run, &file.header, control_names.len(), case - 1, axes) {
+                Ok(_) if self.listings.trim => {
+                    // T738: AVL's X command runs EXEC on a direct case too.
+                    let t = self.exec_case(case)?;
+                    (t.point, t.solution, t.steps)
+                }
                 Ok(p) => {
                     let p = if edited.is_none() {
                         self.edited_default_point(p)

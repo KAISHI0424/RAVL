@@ -454,6 +454,25 @@ pub fn ground_lifting_line(
     twist: impl Fn(f64) -> f64,
     n: usize,
 ) -> (f64, f64) {
+    let (cl, roll, _) = ground_lifting_line_loads(chord, ar, h_over_b, twist, n);
+    (cl, roll)
+}
+
+/// [`ground_lifting_line`] with the induced drag: `(CL, Cl, CDi)`, the
+/// drag `ρ Γ w` of each horseshoe with the downwash `w` of the trailing
+/// legs and their images at its middle (`CDi = 2 Σ Γ w Δy / S`; in free
+/// air `CL²/(π AR e)`).
+///
+/// Source: as [`ground_lifting_line`]; the induced drag of the discrete
+/// lifting line, Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed.,
+/// chapter 8.
+pub fn ground_lifting_line_loads(
+    chord: impl Fn(f64) -> f64,
+    ar: f64,
+    h_over_b: f64,
+    twist: impl Fn(f64) -> f64,
+    n: usize,
+) -> (f64, f64, f64) {
     // Chord scaled to mean 1/AR (b = 1, S = 1/AR), as in the Fourier
     // solver.
     let m = 4000u32;
@@ -475,27 +494,37 @@ pub fn ground_lifting_line(
         let d = yc - yl;
         1.0 / d - d / (d * d + d2)
     };
+    // Downwash at horseshoe i's middle per unit circulation of j.
+    let kernel: Vec<Vec<f64>> = mids
+        .iter()
+        .map(|&yc| {
+            (0..n)
+                .map(|j| (leg(yc, edges[j]) - leg(yc, edges[j + 1])) / (4.0 * PI))
+                .collect()
+        })
+        .collect();
     let a0 = 2.0 * PI;
     let mut a = vec![vec![0.0; n + 1]; n];
     for (i, row) in a.iter_mut().enumerate() {
         let yc = mids[i];
         let half = a0 * chord(2.0 * yc.abs()) / mean / ar / 2.0;
-        for j in 0..n {
-            let w = (leg(yc, edges[j]) - leg(yc, edges[j + 1])) / (4.0 * PI);
-            row[j] = half * w;
+        for (cell, k) in row.iter_mut().zip(&kernel[i]) {
+            *cell = half * k;
         }
         row[i] += 1.0;
         row[n] = half * twist(2.0 * yc);
     }
     let gamma = solve_dense(a);
     let s = 1.0 / ar;
-    let (mut cl, mut roll) = (0.0, 0.0);
+    let (mut cl, mut roll, mut cdi) = (0.0, 0.0, 0.0);
     for (k, g) in gamma.iter().enumerate() {
         let dy = edges[k + 1] - edges[k];
+        let w: f64 = kernel[k].iter().zip(&gamma).map(|(kk, gj)| kk * gj).sum();
         cl += 2.0 * g * dy / s;
         roll -= 2.0 * g * mids[k] * dy / s;
+        cdi += 2.0 * g * w * dy / s;
     }
-    (cl, roll)
+    (cl, roll, cdi)
 }
 
 /// Downwash angle per radian of angle of attack, `dε/dα`, at the point
@@ -1510,6 +1539,28 @@ mod tests {
             let (near, _) = ground_lifting_line(|_| 1.0, ar, 0.1, |_| 1.0, 400);
             let (far, _) = ground_lifting_line(|_| 1.0, ar, 1e4, |_| 1.0, 400);
             assert!(near > 1.05 * far, "{ar}: {near} {far}");
+        }
+    }
+
+    #[test]
+    fn ground_lifting_line_induced_drag() {
+        let ellipse = |eta: f64| (1.0 - eta * eta).max(0.0).sqrt();
+        for ar in [6.0, 10.0] {
+            // Free air: CDi = CL²/(π AR e), e = 1 for the ellipse and the
+            // Fourier solver's e for the rectangle.
+            let (cl, _, cdi) = ground_lifting_line_loads(ellipse, ar, 1e4, |_| 1.0, 400);
+            let e = cl * cl / (PI * ar * cdi);
+            assert!((e - 1.0).abs() < 2e-3, "{ar}: elliptic e {e}");
+            let (cl, _, cdi) = ground_lifting_line_loads(|_| 1.0, ar, 1e4, |_| 1.0, 400);
+            let want = lifting_line_span_efficiency(|_| 1.0, ar, 60);
+            let e = cl * cl / (PI * ar * cdi);
+            assert!(
+                (e / want - 1.0).abs() < 2e-3,
+                "{ar}: rectangular e {e} {want}"
+            );
+            // The ground cuts the induced drag at a given lift.
+            let (cl, _, cdi) = ground_lifting_line_loads(ellipse, ar, 0.1, |_| 1.0, 400);
+            assert!(cl * cl / (PI * ar * cdi) > 1.3, "{ar}: ground");
         }
     }
 }

@@ -550,3 +550,87 @@ pub fn write_polar_csv(sets: &[PolarSet]) -> String {
     }
     s
 }
+
+/// CL, CD and CM at one angle of attack, from [`XfoilPolar::at_alpha`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PolarPoint {
+    /// Lift coefficient.
+    pub cl: f64,
+    /// Drag coefficient.
+    pub cd: f64,
+    /// Moment coefficient.
+    pub cm: f64,
+}
+
+/// An angle of attack outside a polar's rows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OutsidePolar {
+    /// The angle asked for.
+    pub alpha: f64,
+    /// The polar's first alpha.
+    pub first: f64,
+    /// Its last alpha.
+    pub last: f64,
+}
+
+impl fmt::Display for OutsidePolar {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "alpha {} is outside the polar's range {} to {}",
+            self.alpha, self.first, self.last
+        )
+    }
+}
+
+impl std::error::Error for OutsidePolar {}
+
+impl XfoilPolar {
+    /// The first and last alpha of the rows.
+    ///
+    /// # Panics
+    /// If the polar has no rows ([`read_xfoil_polar`] never returns one)
+    /// or no alpha column.
+    #[must_use]
+    pub fn alpha_range(&self) -> (f64, f64) {
+        let k = self.column("alpha").expect("an alpha column");
+        (self.rows[0][k], self.rows[self.rows.len() - 1][k])
+    }
+
+    /// CL, CD and CM at `alpha`, linear in alpha between the two rows
+    /// around it; at a row's alpha, that row's values exactly.
+    ///
+    /// # Errors
+    /// [`OutsidePolar`] when `alpha` lies outside [`Self::alpha_range`]
+    /// (or is NaN).
+    ///
+    /// # Panics
+    /// If the polar lacks one of [`REQUIRED_COLUMNS`] or has no rows.
+    pub fn at_alpha(&self, alpha: f64) -> Result<PolarPoint, OutsidePolar> {
+        let col = |name| self.column(name).expect("the polar's required columns");
+        let (ka, kl, kd, km) = (col("alpha"), col("CL"), col("CD"), col("CM"));
+        let (first, last) = self.alpha_range();
+        if !(first..=last).contains(&alpha) {
+            return Err(OutsidePolar { alpha, first, last });
+        }
+        let point = |r: &[f64]| PolarPoint {
+            cl: r[kl],
+            cd: r[kd],
+            cm: r[km],
+        };
+        // The first row whose alpha is not below the one asked for.
+        let i = self.rows.partition_point(|r| r[ka] < alpha);
+        let hi = &self.rows[i];
+        if hi[ka] == alpha {
+            return Ok(point(hi));
+        }
+        let lo = &self.rows[i - 1];
+        let t = (alpha - lo[ka]) / (hi[ka] - lo[ka]);
+        let lerp = |k: usize| lo[k] + t * (hi[k] - lo[k]);
+        Ok(PolarPoint {
+            cl: lerp(kl),
+            cd: lerp(kd),
+            cm: lerp(km),
+        })
+    }
+}

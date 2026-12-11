@@ -94,6 +94,10 @@ could not be read) and `CasePolarsError`, which names the side file.
   solves with each strip at its own Reynolds and Mach number, and
   `trim_with_conditions` and `solve_batch_with_conditions` do the same
   for trims and sweeps.
+- `PolarSession` keeps all of it for one case and run case
+  (`PolarSession::for_case` builds it; `PolarSession::setup`,
+  `PolarSession::solve`, `PolarSession::trim` and `PolarSession::sweep`
+  use it), so a front end holds one object.
 
 ## Solving and trimming with polars
 

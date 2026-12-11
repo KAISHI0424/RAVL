@@ -232,3 +232,81 @@ fn trimmed_state_clamps() {
         assert!(clamps.len() < mesh.strips.len(), "CL {cl}: not every strip");
     }
 }
+
+/// T1098: a `PolarSession` built once from the case and run case: its
+/// `solve`, `trim` and `sweep` equal the free functions bit for bit (its
+/// trim equals `trim_case_with_polars_clamps`); no side file gives
+/// `None`; a non-ISA density and a missing run case give today's
+/// messages.
+#[test]
+fn polar_session_equals_the_free_functions() {
+    use ravl_aero::polar::{
+        PolarSession, solve_batch_with_conditions, solve_with_conditions, strip_conditions_for_case,
+    };
+    let case = folder("session", 1.225, true);
+    let (mesh, p) = setup(&case);
+    let s = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
+    let RunFile::Read { tables, .. } = &case.run else {
+        panic!("run file read");
+    };
+    assert_eq!(
+        s.conditions,
+        strip_conditions_for_case(&mesh, &tables.parval[0], 0.5).unwrap()
+    );
+    assert_eq!(s.weights, strip_weights(&case.avl).unwrap());
+    assert_eq!(s.polars, case_polars(&case).unwrap().unwrap());
+    let (axes, opts) = (AxisOptions::default(), TrimOptions::default());
+    let run = case_constraints(&case.run, &case.avl.header, 1, 0).unwrap();
+    let got = s
+        .trim(
+            &p,
+            &case.avl,
+            &mesh,
+            &run.icon,
+            &run.conval,
+            &fresh(&mesh),
+            &[],
+            TRIM_ITERATIONS,
+            axes,
+            opts,
+        )
+        .unwrap();
+    let want = trim_case_with_polars_clamps(&p, &case, &mesh, 0, axes, opts, &[], TRIM_ITERATIONS)
+        .unwrap();
+    assert_eq!(got, want);
+    let pts: Vec<OperatingPoint> = (0..4)
+        .map(|k| OperatingPoint {
+            alpha: 0.03 * f64::from(k),
+            delcon: vec![1.0],
+            ..fresh(&mesh)
+        })
+        .collect();
+    let su = s.setup();
+    for pt in &pts {
+        assert_eq!(
+            s.solve(&p, &case.avl, &mesh, pt, &[]),
+            solve_with_conditions(&p, &case.avl, &mesh, pt, &[], &su, &s.conditions)
+        );
+    }
+    assert_eq!(
+        s.sweep(&p, &case.avl, &mesh, &pts, &[]),
+        solve_batch_with_conditions(&p, &case.avl, &mesh, &pts, &[], &su, &s.conditions)
+    );
+    // Without a side file, a bad density, a missing run case.
+    let plain = folder("session-plain", 1.225, false);
+    let (mesh0, _) = setup(&plain);
+    assert_eq!(PolarSession::for_case(&plain, &mesh0, 0).unwrap(), None);
+    let thin = folder("session-thin", 0.05, true);
+    assert_eq!(
+        PolarSession::for_case(&thin, &mesh0, 0)
+            .unwrap_err()
+            .to_string(),
+        "density 0.05 kg/m^3 is outside the ISA's 0.08803 to 1.47808 (20 km to -2 km)"
+    );
+    assert_eq!(
+        PolarSession::for_case(&case, &mesh, 4)
+            .unwrap_err()
+            .to_string(),
+        "run case 5 does not exist (1 read)"
+    );
+}

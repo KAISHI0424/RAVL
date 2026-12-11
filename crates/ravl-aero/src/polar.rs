@@ -1407,3 +1407,149 @@ pub fn solve_batch_with_conditions(
         .map(|p| solve_with_conditions(prepared, file, mesh, p, deldes, setup, conditions))
         .collect()
 }
+
+/// Section polars of one case and run case, ready for many solves, trims
+/// and sweeps: the polars, every strip's weights and its
+/// [`StripConditions`], built once ([`PolarSession::for_case`]), so the CLI
+/// and OPER keep one object.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PolarSession {
+    /// The polars.
+    pub polars: SpanPolars,
+    /// Every strip's weights ([`strip_weights`]).
+    pub weights: Vec<StripWeight>,
+    /// Every strip's Reynolds and Mach numbers.
+    pub conditions: StripConditions,
+}
+
+impl PolarSession {
+    /// The session of `case`'s side file and run case `irun`
+    /// ([`case_polars`], [`strip_conditions_for_case`] with the mass file's
+    /// `Lunit`, 1 without one); `None` when the case has no side file.
+    ///
+    /// # Errors
+    /// [`CasePolarSolveError`]: the side file, no run file, the run case
+    /// (`Direct`, none such), a non-ISA density or the spacing stop.
+    pub fn for_case(
+        case: &ravl_io::case::Case,
+        mesh: &ravl_geom::mesh::Mesh,
+        irun: usize,
+    ) -> Result<Option<Self>, CasePolarSolveError> {
+        let Some(polars) = case_polars(case).map_err(CasePolarSolveError::Polars)? else {
+            return Ok(None);
+        };
+        let ravl_io::case::RunFile::Read { tables, .. } = &case.run else {
+            return Err(CasePolarSolveError::NoRunFile);
+        };
+        if irun >= tables.nrun {
+            return Err(CasePolarSolveError::Direct(
+                crate::exec::DirectError::NoSuchCase {
+                    case: irun,
+                    nrun: tables.nrun,
+                },
+            ));
+        }
+        let parval = &tables.parval[irun];
+        let unitl = case.mass.as_ref().map_or(1.0, |m| m.length_unit.value);
+        let conditions =
+            strip_conditions_for_case(mesh, parval, unitl).map_err(CasePolarSolveError::Density)?;
+        let weights = strip_weights(&case.avl)
+            .map_err(|e| CasePolarSolveError::Solve(PolarSolveError::Spacing(e)))?;
+        Ok(Some(Self {
+            polars,
+            weights,
+            conditions,
+        }))
+    }
+
+    /// The session's [`PolarSetup`].
+    #[must_use]
+    pub fn setup(&self) -> PolarSetup<'_> {
+        PolarSetup {
+            polars: &self.polars,
+            weights: self.weights.clone(),
+        }
+    }
+
+    /// [`solve_with_conditions`] with the session's setup and conditions.
+    ///
+    /// # Errors
+    /// As [`solve_with_conditions`].
+    pub fn solve(
+        &self,
+        prepared: &crate::exec::Prepared,
+        file: &ravl_io::avl::AvlFile,
+        mesh: &ravl_geom::mesh::Mesh,
+        point: &crate::exec::OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<crate::exec::Solution, PolarSolveError> {
+        solve_with_conditions(
+            prepared,
+            file,
+            mesh,
+            point,
+            deldes,
+            &self.setup(),
+            &self.conditions,
+        )
+    }
+
+    /// [`trim_with_conditions`] with the session's setup and conditions.
+    ///
+    /// # Errors
+    /// As [`crate::exec::exec`].
+    ///
+    /// # Panics
+    /// As [`trim_with_conditions`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn trim(
+        &self,
+        prepared: &crate::exec::Prepared,
+        file: &ravl_io::avl::AvlFile,
+        mesh: &ravl_geom::mesh::Mesh,
+        icon: &[usize],
+        conval: &[f64],
+        start: &crate::exec::OperatingPoint,
+        deldes: &[f64],
+        niter: usize,
+        axes: crate::exec::AxisOptions,
+        opts: crate::exec::TrimOptions,
+    ) -> Result<(crate::exec::Trimmed, StripClamps), crate::exec::TrimError> {
+        trim_with_conditions(
+            prepared,
+            file,
+            mesh,
+            icon,
+            conval,
+            start,
+            deldes,
+            niter,
+            axes,
+            opts,
+            &self.setup(),
+            &self.conditions,
+        )
+    }
+
+    /// [`solve_batch_with_conditions`] with the session's setup and
+    /// conditions.
+    #[must_use]
+    pub fn sweep(
+        &self,
+        prepared: &crate::exec::Prepared,
+        file: &ravl_io::avl::AvlFile,
+        mesh: &ravl_geom::mesh::Mesh,
+        points: &[crate::exec::OperatingPoint],
+        deldes: &[f64],
+    ) -> Vec<Result<crate::exec::Solution, PolarSolveError>> {
+        solve_batch_with_conditions(
+            prepared,
+            file,
+            mesh,
+            points,
+            deldes,
+            &self.setup(),
+            &self.conditions,
+        )
+    }
+}

@@ -696,6 +696,7 @@ From the improvement plan Kaishi approved on 2026-12-10 (https://claude.ai/artif
 | T809 | [needs-you] | S | Create the PyPI project and its trusted-publisher link (plan B7e) | T808 | pip install ravl works; AVL-compatible results unchanged bit for bit | todo |
 | T810 | [auto] | M | Incremental matrix update for one moved surface (rows and columns only); split before starting (plan B8a) | T790 | Equals a full rebuild to 1e-12; AVL-compatible results unchanged bit for bit | todo |
 | T811 | [auto] | M | Schur-complement factor update for that surface; split before starting (plan B8b) | T810 | Solutions equal a full factor to 1e-10; tail sweep at least 3 times faster; AVL-compatible results unchanged bit for bit | todo |
+| T892 | [auto] | S | vscode.yml: the "package holds the server" step reads the .vsix with node instead of `unzip`, which the windows-latest runner image no longer has (the extension (win32-x64) job failed twice with `unzip: command not found`) | – | The step passes on all four packaging jobs and fails for a package without the server (checked locally with a zip lacking the entry) | done 2026-12-11 (plan/tasks-T787) |
 
 ## Things only Kaishi can provide
 

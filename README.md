@@ -25,9 +25,9 @@ Tasks in [`TASKS.md`](TASKS.md) by roadmap phase. Generated: run
 | Phase 7a: VS Code extension | 19 | 1 | 0 | 0 | 20 |
 | Phase 8b: Theory cross-check | 15 | 7 | 0 | 0 | 22 |
 | Phase 9: Bridge to CFD and FEM (STL export) | 39 | 2 | 0 | 2 | 43 |
-| Phase 10: Fast iteration (improvement plan, Wave B) | 0 | 25 | 0 | 0 | 25 |
+| Phase 10: Fast iteration (improvement plan, Wave B) | 1 | 25 | 0 | 0 | 26 |
 | Things only Kaishi can provide | 3 | 3 | 0 | 0 | 6 |
-| **All** | **461** | **115** | **0** | **27** | **603** |
+| **All** | **462** | **115** | **0** | **27** | **604** |
 <!-- status:end -->
 
 ## License

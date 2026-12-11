@@ -1016,6 +1016,50 @@ pub fn ground_flat_plate_2d(h_over_c: f64, n: usize) -> (f64, f64, f64) {
     (cl, cm, claa)
 }
 
+/// Lift and quarter-chord moment slopes `(cl_α, cm_α)` per radian of a
+/// two-dimensional flat plate of chord 1 midway between the floor and
+/// ceiling of a closed tunnel of height `h_over_c`: the walls reflect the
+/// plate into an image row at heights `kH`, `k = ±1 .. ±k_max`, with
+/// circulation `(−1)^k Γ`. Lumped vortices as in
+/// [`ground_flat_plate_2d`] with `n` panels. The classical correction
+/// for small `c/H` gives `cl_α ≈ 2π (1 + 2σ)`, `σ = (π²/48)(c/H)²`: the
+/// walls' streamline curvature both scales the lift (`cl = cl_t (1 − σ)`)
+/// and adds the angle `σ cl_t/(2π)`.
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., section
+/// 5.4 (lumped vortex element) with images; Barlow, Rae and Pope,
+/// *Low-Speed Wind Tunnel Testing*, 3rd ed., section 9.2 (streamline
+/// curvature, two-dimensional tests).
+pub fn channel_flat_plate_2d(h_over_c: f64, n: usize, k_max: u32) -> (f64, f64) {
+    let dx = 1.0 / n as f64;
+    let xv: Vec<f64> = (0..n).map(|j| (j as f64 + 0.25) * dx).collect();
+    let mut a = vec![vec![0.0; n + 1]; n];
+    for (i, row) in a.iter_mut().enumerate() {
+        let xc = (i as f64 + 0.75) * dx;
+        for (cell, &x) in row.iter_mut().zip(&xv) {
+            let d = xc - x;
+            let mut w = -1.0 / d;
+            for k in 1..=k_max {
+                let z = f64::from(k) * h_over_c;
+                let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
+                // The image pair at ±kH.
+                w -= 2.0 * sign * d / (d * d + z * z);
+            }
+            *cell = w / (2.0 * PI);
+        }
+        row[n] = -1.0;
+    }
+    let gamma = solve_dense(a);
+    let cl: f64 = 2.0 * gamma.iter().sum::<f64>();
+    let cm: f64 = -2.0
+        * gamma
+            .iter()
+            .zip(&xv)
+            .map(|(g, x)| g * (x - 0.25))
+            .sum::<f64>();
+    (cl, cm)
+}
+
 /// Gaussian elimination with partial pivoting of an augmented matrix.
 fn solve_dense(mut a: Vec<Vec<f64>>) -> Vec<f64> {
     let n = a.len();
@@ -1649,5 +1693,27 @@ mod tests {
         let (cl, _, claa) = ground_flat_plate_2d(50.0, 100);
         let point = -cl * cl / (8.0 * PI * 50.0);
         assert!((claa / point - 1.0).abs() < 1e-3, "{claa} vs {point}");
+    }
+
+    #[test]
+    fn channel_flat_plate_2d_limits() {
+        // A tall tunnel is free air.
+        let (cl, cm) = channel_flat_plate_2d(1e6, 20, 50);
+        assert!(
+            (cl / (2.0 * PI) - 1.0).abs() < 1e-9 && cm.abs() < 1e-9,
+            "{cl} {cm}"
+        );
+        // Twice Glauert's sigma for a small chord; converged in n and k_max.
+        for c_h in [0.05, 0.1, 0.2] {
+            let (cl, _) = channel_flat_plate_2d(1.0 / c_h, 200, 400);
+            let (cl2, _) = channel_flat_plate_2d(1.0 / c_h, 100, 200);
+            assert!((cl2 / cl - 1.0).abs() < 1e-5, "{c_h}: {cl} {cl2}");
+            let sigma = PI * PI / 48.0 * c_h * c_h;
+            let gain = cl / (2.0 * PI) - 1.0;
+            assert!(
+                (gain / (2.0 * sigma) - 1.0).abs() < 0.02,
+                "{c_h}: {gain} vs {sigma}"
+            );
+        }
     }
 }

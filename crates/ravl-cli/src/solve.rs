@@ -165,8 +165,27 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
             }
         }
     }
+    let design_names = file.design_names();
+    let mut deldes = vec![0.0; mesh.n_designs];
+    for (wanted, value) in &overrides.designs {
+        match design_names.iter().position(|d| d == wanted) {
+            Some(i) => deldes[i] = *value,
+            None => {
+                let list = if design_names.is_empty() {
+                    "it has none".to_string()
+                } else {
+                    format!("its design variables: {}", design_names.join(", "))
+                };
+                return fail(format!(
+                    "--design {wanted}={value}: {name} has no design variable named {wanted:?} \
+                     ({list})"
+                ));
+            }
+        }
+    }
     let model = Model {
         path,
+        deldes,
         run_path,
         name: &name,
         file: &file,
@@ -307,6 +326,8 @@ pub struct Overrides {
     pub mach: Option<f64>,
     /// Control deflections by name, degrees, set directly.
     pub controls: Vec<(String, f64)>,
+    /// Design variables by name (`DELDES`; T917), the rest zero.
+    pub designs: Vec<(String, f64)>,
     /// `ravl trim --cl X` (T914): alpha trimmed to this lift coefficient.
     pub cl: Option<f64>,
 }
@@ -345,6 +366,8 @@ struct Model<'a> {
     overrides: &'a Overrides,
     /// `overrides.controls` by control index.
     controls: Vec<(usize, f64)>,
+    /// `DELDES`: `overrides.designs` by design index, the rest zero.
+    deldes: Vec<f64>,
     listings: Listings,
     /// The MRF files of `listings.listing` for each case solved, in
     /// order, when `listings.mrf_file` is set.
@@ -521,7 +544,9 @@ impl Model<'_> {
     fn push_mrf(&self, state: &SolvedState, which: &[Listing]) -> Result<(), Stop> {
         if self.listings.mrf_file.is_some() {
             for w in which {
-                let text = state.mrf(*w).map_err(|e| Stop::Error(e.to_string()))?;
+                let text = state
+                    .mrf_with_designs(*w, &self.deldes)
+                    .map_err(|e| Stop::Error(e.to_string()))?;
                 self.mrf_text.borrow_mut().push_str(&text);
             }
         }
@@ -755,7 +780,7 @@ impl Model<'_> {
             &c.icon,
             &c.conval,
             &start,
-            &vec![0.0; mesh.n_designs],
+            &self.deldes,
             self.listings.max_iterations.unwrap_or(TRIM_ITERATIONS),
             AxisOptions::default(),
             c.xyz_ref,
@@ -862,7 +887,8 @@ impl Model<'_> {
         let designs: Vec<Value> = file
             .design_names()
             .iter()
-            .map(|n| json!({"name": n, "deflection": number(0.0)}))
+            .zip(&self.deldes)
+            .map(|(n, d)| json!({"name": n, "deflection": number(*d)}))
             .collect();
         let surfaces: Vec<Value> = strip_force_blocks(mesh, &s.solution, p.xyz_ref, axes.dir())
             .iter()
@@ -1058,7 +1084,7 @@ impl Model<'_> {
         let run = edited.as_ref().unwrap_or(self.run);
         let axes = AxisOptions::default();
         let control_names = file.control_names();
-        let deldes = vec![0.0; mesh.n_designs];
+        let deldes = &self.deldes;
         let (point, solution, steps) =
             match operating_point(run, &file.header, control_names.len(), case - 1, axes) {
                 Ok(_) if self.listings.trim => {
@@ -1072,7 +1098,7 @@ impl Model<'_> {
                     } else {
                         p
                     };
-                    let solution = solve(file, mesh, &p, &deldes).map_err(|e| {
+                    let solution = solve(file, mesh, &p, deldes).map_err(|e| {
                         Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name))
                     })?;
                     (p, solution, Vec::new())
@@ -1143,7 +1169,12 @@ impl Model<'_> {
             .copied()
             .zip(point.delcon.iter().copied())
             .collect();
-        let designs: Vec<(&str, f64)> = file.design_names().iter().map(|n| (*n, 0.0)).collect();
+        let designs: Vec<(&str, f64)> = file
+            .design_names()
+            .iter()
+            .copied()
+            .zip(self.deldes.iter().copied())
+            .collect();
         let l = &self.listings;
         if l.hinge {
             // AVL's HM prints the table alone; `--mrf FILE` (T900) also
@@ -1242,7 +1273,11 @@ impl Model<'_> {
                 axes,
             };
             self.push_mrf(&state, &l.listing)?;
-            return Ok(l.listing.iter().map(|w| state.text(*w)).collect());
+            return Ok(l
+                .listing
+                .iter()
+                .map(|w| state.text_with_designs(*w, &self.deldes))
+                .collect());
         }
         if l.surfaces {
             let rows = surface_force_rows(mesh, &solution, dir);

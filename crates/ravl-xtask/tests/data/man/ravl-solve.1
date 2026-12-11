@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-solve \- Run one run case of a configuration (.avl, with the .run file beside it) and print AVL\*(Aqs total forces (the FT listing)
 .SH SYNOPSIS
-\fBravl solve\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-surfaces\fR] [\fB\-\-strips\fR] [\fB\-\-elements\fR] [\fB\-\-bodies\fR] [\fB\-\-json\fR] [\fB\-\-mrf\fR] [\fB\-\-trace\fR] [\fB\-\-listing\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl solve\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-surfaces\fR] [\fB\-\-strips\fR] [\fB\-\-elements\fR] [\fB\-\-bodies\fR] [\fB\-\-json\fR] [\fB\-\-mrf\fR] [\fB\-\-trace\fR] [\fB\-\-listing\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration (.avl, with the .run file beside it) and print AVL\*(Aqs total forces (the FT listing)
 .SH OPTIONS
@@ -26,6 +26,9 @@ Use this Mach number instead of the run case\*(Aqs
 .TP
 \fB\-\-control\fR \fI<NAME=DEG>\fR
 Set a control\*(Aqs deflection directly (degrees); may be given once per control
+.TP
+\fB\-\-design\fR \fI<NAME=VAL>\fR
+Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL)
 .TP
 \fB\-\-surfaces\fR
 Also print the forces of each surface (AVL\*(Aqs FN listing)

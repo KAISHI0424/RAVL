@@ -143,6 +143,7 @@ Usage: `ravl solve [OPTIONS] <FILE>`
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
+| `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--surfaces` |  |  | Also print the forces of each surface (AVL's FN listing) |
 | `--strips` |  |  | Also print the forces of each strip (AVL's FS listing) |
 | `--elements` |  |  | Also print the vortex strengths and loads of each element (AVL's FE listing) |
@@ -173,6 +174,7 @@ Usage: `ravl derivs [OPTIONS] <FILE>`
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
+| `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--body` |  |  | Print the geometry-axis derivatives (AVL's SB listing) instead of the stability-axis ones (ST) |
 | `--mixed` |  |  | Print the stability-axis forces with body-axis moments (AVL's SM listing) instead of the stability-axis derivatives (ST) |
 | `--mrf` | `<FILE>` |  | Also write AVL's machine-readable file of the listing printed (ST, SB or SM) into this file (with --case all, every case's in order) |
@@ -199,6 +201,7 @@ Usage: `ravl hinge [OPTIONS] <FILE>`
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
+| `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--mrf` | `<FILE>` |  | Also write AVL's machine-readable HM file into this file (with --case all, every case's in order) |
 | `--json` |  |  | Print the hinge moments of each case as one JSON object instead (see docs/cli-json.md) |
 | `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |
@@ -240,6 +243,7 @@ Usage: `ravl trim [OPTIONS] <FILE>`
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
+| `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--max-iterations` | `<N>` |  | The most Newton iterations EXEC may take before it gives up (AVL's 20 by default) |
 | `--cl` | `<X>` |  | Trim alpha to this lift coefficient (CL) instead of the run case's alpha constraint |
 | `--mrf` | `<DIR>` |  | Also write AVL's machine-readable files of each trimmed case (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and fs-N.txt for run case N) into this folder, made if missing, as `ravl solve --mrf` does |
@@ -266,6 +270,7 @@ Usage: `ravl shear [OPTIONS] <FILE>`
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
+| `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--mrf` | `<FILE>` |  | Also write AVL's machine-readable VM file into this file (with --case all, every case's in order) |
 | `--json` |  |  | Print each case's shear and bending-moment curves as one JSON object instead (see docs/cli-json.md) |
 | `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |

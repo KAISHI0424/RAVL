@@ -183,8 +183,9 @@ impl SolvedState<'_> {
         }
     }
 
-    /// The deflections by control name, and the design variables at zero.
-    fn variables(&self) -> (Named<'_>, Named<'_>) {
+    /// The deflections by control name, and the design variables by name
+    /// at `deldes` (`DELDES`; zero past its end, so `&[]` is all zero).
+    fn variables(&self, deldes: &[f64]) -> (Named<'_>, Named<'_>) {
         let controls = self
             .case
             .avl
@@ -197,16 +198,17 @@ impl SolvedState<'_> {
             .avl
             .design_names()
             .into_iter()
-            .map(|n| (n, 0.0))
+            .enumerate()
+            .map(|(i, n)| (n, deldes.get(i).copied().unwrap_or(0.0)))
             .collect();
         (controls, designs)
     }
 
     /// The FT head of a listing (text, or MRF with the file id `id`).
-    fn totals(&self, mrf: Option<&str>, run_title: &str) -> String {
+    fn totals(&self, mrf: Option<&str>, run_title: &str, deldes: &[f64]) -> String {
         let head = self.head(run_title);
         let values = total_force_values(self.point, self.solution, self.refs(), self.axes);
-        let (controls, designs) = self.variables();
+        let (controls, designs) = self.variables(deldes);
         match mrf {
             None => total_forces_text(&head, &values, &controls, &designs),
             Some(id) => total_forces_mrf(
@@ -223,7 +225,28 @@ impl SolvedState<'_> {
     /// The listing as AVL's command writes it to a file.
     #[must_use]
     pub fn text(&self, which: Listing) -> String {
-        self.build(which, false)
+        self.build(which, false, &[])
+    }
+
+    /// [`SolvedState::text`] for a solution at the design variables
+    /// `deldes` (`DELDES`, in the `.avl` file's order), which the FT head
+    /// prints (`text` prints them at zero).
+    #[must_use]
+    pub fn text_with_designs(&self, which: Listing, deldes: &[f64]) -> String {
+        self.build(which, false, deldes)
+    }
+
+    /// [`SolvedState::mrf`] at the design variables `deldes`, as
+    /// [`SolvedState::text_with_designs`].
+    ///
+    /// # Errors
+    /// [`NoMrfFile`] for `FSB`, which AVL writes only as text.
+    pub fn mrf_with_designs(&self, which: Listing, deldes: &[f64]) -> Result<String, NoMrfFile> {
+        if which.has_mrf() {
+            Ok(self.build(which, true, deldes))
+        } else {
+            Err(NoMrfFile(which))
+        }
     }
 
     /// The listing's machine-readable (MRF) file, as AVL's command writes it
@@ -233,14 +256,14 @@ impl SolvedState<'_> {
     /// [`NoMrfFile`] for `FSB`, which AVL writes only as text.
     pub fn mrf(&self, which: Listing) -> Result<String, NoMrfFile> {
         if which.has_mrf() {
-            Ok(self.build(which, true))
+            Ok(self.build(which, true, &[]))
         } else {
             Err(NoMrfFile(which))
         }
     }
 
     /// The text (`mrf` false) or MRF file of a listing; `FSB` only as text.
-    fn build(&self, which: Listing, mrf: bool) -> String {
+    fn build(&self, which: Listing, mrf: bool, deldes: &[f64]) -> String {
         let (p, sol, mesh, axes) = (self.point, self.solution, self.mesh, self.axes);
         let refs = self.refs();
         let dir = axes.dir();
@@ -249,7 +272,7 @@ impl SolvedState<'_> {
         let control_names = self.case.avl.control_names();
         let design_names = self.case.avl.design_names();
         match which {
-            Listing::Ft => self.totals(id("TOT"), &run_title),
+            Listing::Ft => self.totals(id("TOT"), &run_title, deldes),
             Listing::St => {
                 let t = &sol.totals;
                 let fs = vinfab(p.alpha, p.beta);
@@ -260,7 +283,7 @@ impl SolvedState<'_> {
                 let force = force_derivatives(t, &fs, &rates, refs);
                 let moment = moment_derivatives(t, &fs, &rates, p.alpha, dir, refs);
                 let summary = stability_summary(t, &fs, &rates, p.alpha, p.xyz_ref[0], refs);
-                self.totals(id("DERMATS"), &run_title)
+                self.totals(id("DERMATS"), &run_title, deldes)
                     + &if mrf {
                         stability_derivatives_mrf(&force, &moment, &controls, &designs, &summary)
                     } else {
@@ -278,7 +301,7 @@ impl SolvedState<'_> {
                 );
                 let controls = variable_columns(&control_names, &m.controls, &sol.far_field.d);
                 let designs = variable_columns(&design_names, &m.designs, &sol.far_field.g);
-                self.totals(id("DERMATM"), &run_title)
+                self.totals(id("DERMATM"), &run_title, deldes)
                     + &if mrf {
                         body_moment_derivatives_mrf(
                             &m.forces, &m.moments, &controls, &designs, &m.summary,
@@ -291,7 +314,7 @@ impl SolvedState<'_> {
             }
             Listing::Sb => {
                 let b = body_axis_derivatives(&sol.totals, dir, refs);
-                self.totals(id("DERMATB"), &run_title)
+                self.totals(id("DERMATB"), &run_title, deldes)
                     + &if mrf {
                         body_axis_derivatives_mrf(&b, &control_names, &design_names)
                     } else {

@@ -203,6 +203,11 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// ADES/DESIGN lines scale) for the solve; may be given once per
+        /// design variable (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
         /// Also print the forces of each surface (AVL's FN listing)
         #[arg(long)]
         surfaces: bool,
@@ -283,6 +288,11 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// ADES/DESIGN lines scale) for the solve; may be given once per
+        /// design variable (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
         /// Print the geometry-axis derivatives (AVL's SB listing) instead
         /// of the stability-axis ones (ST)
         #[arg(long)]
@@ -341,6 +351,11 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// ADES/DESIGN lines scale) for the solve; may be given once per
+        /// design variable (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
         /// Also write AVL's machine-readable HM file into this file (with
         /// --case all, every case's in order)
         #[arg(long, value_name = "FILE")]
@@ -416,6 +431,11 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// ADES/DESIGN lines scale) for the solve; may be given once per
+        /// design variable (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
         /// The most Newton iterations EXEC may take before it gives up
         /// (AVL's 20 by default)
         #[arg(long, value_name = "N", value_parser = at_least::<1>)]
@@ -476,6 +496,11 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// ADES/DESIGN lines scale) for the solve; may be given once per
+        /// design variable (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
         /// Also write AVL's machine-readable VM file into this file (with
         /// --case all, every case's in order)
         #[arg(long, value_name = "FILE")]
@@ -653,6 +678,19 @@ pub fn sweep_arg(s: &str) -> Result<Sweep, String> {
         format!("must be FROM:TO:COUNT: the count {count:?} must be a whole number from 2 up")
     })?;
     Ok(Sweep { from, to, count })
+}
+
+/// `NAME=VAL`, for `--design` (T917).
+fn design_arg(s: &str) -> Result<(String, f64), String> {
+    let Some((name, value)) = s.rsplit_once('=') else {
+        return Err("must be NAME=VAL (a design variable name and its value)".into());
+    };
+    if name.is_empty() {
+        return Err("must be NAME=VAL: the design variable name is missing".into());
+    }
+    finite(value)
+        .map(|v| (name.to_string(), v))
+        .map_err(|_| format!("must be NAME=VAL: {value:?} is not a finite number"))
 }
 
 /// A finite number above zero, for `ravl response`'s times.

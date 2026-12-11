@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-derivs \- Run one run case of a configuration and print AVL\*(Aqs total forces and stability\-axis derivatives (the ST listing), or the geometry\-axis derivatives (SB) with \-\-body
 .SH SYNOPSIS
-\fBravl derivs\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-body\fR] [\fB\-\-mixed\fR] [\fB\-\-mrf\fR] [\fB\-\-json\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl derivs\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-body\fR] [\fB\-\-mixed\fR] [\fB\-\-mrf\fR] [\fB\-\-json\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration and print AVL\*(Aqs total forces and stability\-axis derivatives (the ST listing), or the geometry\-axis derivatives (SB) with \-\-body
 .SH OPTIONS
@@ -26,6 +26,9 @@ Use this Mach number instead of the run case\*(Aqs
 .TP
 \fB\-\-control\fR \fI<NAME=DEG>\fR
 Set a control\*(Aqs deflection directly (degrees); may be given once per control
+.TP
+\fB\-\-design\fR \fI<NAME=VAL>\fR
+Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL)
 .TP
 \fB\-\-body\fR
 Print the geometry\-axis derivatives (AVL\*(Aqs SB listing) instead of the stability\-axis ones (ST)

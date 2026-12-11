@@ -55,6 +55,7 @@ fn run(cli: Cli) -> ExitCode {
             beta,
             mach,
             controls,
+            designs,
             surfaces,
             strips,
             elements,
@@ -71,6 +72,7 @@ fn run(cli: Cli) -> ExitCode {
                 beta,
                 mach,
                 controls,
+                designs,
                 cl: None,
             },
             solve::Listings {
@@ -105,6 +107,7 @@ fn run(cli: Cli) -> ExitCode {
             beta,
             mach,
             controls,
+            designs,
             body,
             mixed,
             mrf,
@@ -117,6 +120,7 @@ fn run(cli: Cli) -> ExitCode {
                 beta,
                 mach,
                 controls,
+                designs,
                 cl: None,
             },
             solve::Listings {
@@ -147,6 +151,7 @@ fn run(cli: Cli) -> ExitCode {
             beta,
             mach,
             controls,
+            designs,
             mrf,
             json,
         } => solve::run(
@@ -157,6 +162,7 @@ fn run(cli: Cli) -> ExitCode {
                 beta,
                 mach,
                 controls,
+                designs,
                 cl: None,
             },
             solve::Listings {
@@ -233,6 +239,7 @@ fn run(cli: Cli) -> ExitCode {
             beta,
             mach,
             controls,
+            designs,
             max_iterations,
             cl,
             mrf,
@@ -245,6 +252,7 @@ fn run(cli: Cli) -> ExitCode {
                 beta,
                 mach,
                 controls,
+                designs,
                 cl,
             },
             solve::Listings {
@@ -271,6 +279,7 @@ fn run(cli: Cli) -> ExitCode {
             beta,
             mach,
             controls,
+            designs,
             mrf,
             json,
         } => solve::run(
@@ -281,6 +290,7 @@ fn run(cli: Cli) -> ExitCode {
                 beta,
                 mach,
                 controls,
+                designs,
                 cl: None,
             },
             solve::Listings {

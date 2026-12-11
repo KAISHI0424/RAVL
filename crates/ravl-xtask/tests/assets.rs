@@ -161,6 +161,7 @@ fn the_command_line_is_the_programs() {
                     "control".into(),
                     "design".into(),
                     "max-iterations".into(),
+                    "polars".into(),
                     "cl".into(),
                     "mrf".into(),
                     "json".into(),

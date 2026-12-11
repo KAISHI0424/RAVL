@@ -225,7 +225,7 @@ pub enum Command {
         /// polar, the CSV paths relative to FILE; the strips' Reynolds
         /// numbers come from the run case's velocity and its density's ISA
         /// altitude. Strips read past a table's edge are named on stderr.
-        /// Run cases that need trim are refused
+        /// Run cases that need trim are trimmed with the polars
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
         /// Also print the forces of each surface (AVL's FN listing)
@@ -504,6 +504,11 @@ pub enum Command {
         /// (AVL's 20 by default)
         #[arg(long, value_name = "N", value_parser = at_least::<1>)]
         max_iterations: Option<usize>,
+        /// Trim with each strip's profile drag and section moment from
+        /// section polar tables instead of the .avl file's CDCL (RAVL's
+        /// own), as ravl solve --polars reads them
+        #[arg(long, value_name = "FILE")]
+        polars: Option<PathBuf>,
         /// Trim alpha to this lift coefficient (CL) instead of the run
         /// case's alpha constraint
         #[arg(long, value_name = "X", value_parser = finite, allow_negative_numbers = true, conflicts_with = "alpha")]

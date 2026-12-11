@@ -499,10 +499,11 @@ pub struct Listings {
     /// `ravl grid` (T950): instead of FT, the sweep table about the
     /// case's state.
     pub grid: Option<Grid>,
-    /// `ravl solve --polars FILE` (T1032): each strip's profile drag and
-    /// section moment from the section polars this side file names
-    /// (`ravl_aero::polar::solve_with_span_polars_clamps`); direct run
-    /// cases only.
+    /// `ravl solve --polars FILE` (T1032) and `ravl trim --polars FILE`
+    /// (T1105): each strip's profile drag and section moment from the
+    /// section polars this side file names
+    /// (`ravl_aero::polar::solve_with_span_polars_clamps`, and
+    /// `ravl_aero::exec::exec_with_polars` for a trim).
     pub polars: Option<PathBuf>,
 }
 
@@ -686,16 +687,47 @@ impl Model<'_> {
         }
     }
 
-    /// `--polars` (T1032): EXEC has no polar drag, so a run case that
-    /// needs trim is refused.
-    fn direct_only(&self, case: usize) -> Result<(), Stop> {
-        if self.polars.is_some() {
-            return Err(Stop::Error(format!(
-                "run case {case} of {} needs trim; --polars solves only run cases \
-                 that set alpha, beta, the rates and the controls directly",
-                self.name
-            )));
+    /// `--polars` (T1100): one warning naming the strips whose lookups
+    /// went past a table's edge (none in `check --solve`).
+    fn warn_clamps(&self, case: usize, clamps: &ravl_aero::polar::StripClamps) {
+        if !clamps.is_empty() && !self.listings.check_solve {
+            eprintln!(
+                "{}: warning: run case {case} of {}: {}",
+                self.command(),
+                self.name,
+                clamp_note(clamps)
+            );
         }
+    }
+
+    /// `--polars` (T1105): after a trim, the clamped lookups at the
+    /// trimmed state (`solve_with_span_polars_clamps` there) as
+    /// [`Model::warn_clamps`] names them; nothing without `--polars`.
+    fn warn_trimmed_clamps(
+        &self,
+        case: usize,
+        point: &ravl_aero::OperatingPoint,
+    ) -> Result<(), Stop> {
+        let Some(polars) = &self.polars else {
+            return Ok(());
+        };
+        let (file, mesh) = (self.file, self.mesh);
+        let reynolds = self.strip_reynolds(case, polars.unitl)?;
+        let fail =
+            |e: String| Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name));
+        let prep = ravl_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
+            .map_err(|e| fail(e.to_string()))?;
+        let (_, clamps) = ravl_aero::polar::solve_with_span_polars_clamps(
+            &prep,
+            file,
+            mesh,
+            point,
+            &self.deldes,
+            Some(&polars.span),
+            &reynolds,
+        )
+        .map_err(|e| fail(e.to_string()))?;
+        self.warn_clamps(case, &clamps);
         Ok(())
     }
 
@@ -1344,9 +1376,9 @@ impl Model<'_> {
         let (point, solution, steps) =
             match operating_point(run, &file.header, control_names.len(), case - 1, axes) {
                 Ok(_) if self.listings.trim => {
-                    self.direct_only(case)?;
                     // T738: AVL's X command runs EXEC on a direct case too.
                     let t = self.timed(TRIM_STAGE, || self.exec_case(case))?;
+                    self.warn_trimmed_clamps(case, &t.point)?;
                     (t.point, t.solution, t.steps)
                 }
                 Ok(p) => {
@@ -1383,14 +1415,7 @@ impl Model<'_> {
                                 ))
                             })?;
                         // T1100: which strips read past a table's edge.
-                        if !clamps.is_empty() && !self.listings.check_solve {
-                            eprintln!(
-                                "{}: warning: run case {case} of {}: {}",
-                                self.command(),
-                                self.name,
-                                clamp_note(&clamps)
-                            );
-                        }
+                        self.warn_clamps(case, &clamps);
                         solution
                     } else if self.listings.timing {
                         // `solve`'s two halves, timed apart: the same calls.
@@ -1406,11 +1431,11 @@ impl Model<'_> {
                     (p, solution, Vec::new())
                 }
                 Err(ravl_aero::DirectError::Trimmed { .. }) => {
-                    self.direct_only(case)?;
                     // T759: EXEC's Newton loop from a fresh session's state
                     // (zero angles, rates and deflections), the bodies set
                     // up about the case's own reference point (T396).
                     let t = self.timed(TRIM_STAGE, || self.exec_case(case))?;
+                    self.warn_trimmed_clamps(case, &t.point)?;
                     (t.point, t.solution, t.steps)
                 }
                 Err(e) => {

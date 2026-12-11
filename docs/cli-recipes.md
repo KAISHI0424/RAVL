@@ -225,8 +225,8 @@ paths relative to FILE; each CSV has the columns `re,mach,alpha,cl,cd,cm`,
 one row per point, the rows of each Reynolds and Mach number together in
 increasing alpha. The strips' Reynolds numbers come from the
 run case's velocity and the ISA altitude of its density, so the run case
-needs both (here 30 m/s at sea level); run cases that need trim are
-refused. The strips' `cd`, `cdv` and `cm` columns and the totals then hold
+needs both (here 30 m/s at sea level); a run case that needs trim is
+trimmed with the polars (`ravl trim --polars` too). The strips' `cd`, `cdv` and `cm` columns and the totals then hold
 the polars' drag and moments; strips whose lookups go past a table's edge
 (lift coefficient, Reynolds or Mach number) are named in a warning on
 stderr:

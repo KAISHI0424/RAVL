@@ -374,6 +374,7 @@ fn run(cli: Cli) -> ExitCode {
             controls,
             designs,
             max_iterations,
+            polars,
             cl,
             mrf,
             json,
@@ -398,6 +399,7 @@ fn run(cli: Cli) -> ExitCode {
                 trace: !json,
                 json,
                 mrf,
+                polars,
                 ..Default::default()
             },
         ),

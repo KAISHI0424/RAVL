@@ -31,7 +31,7 @@ Set a control\*(Aqs deflection directly (degrees); may be given once per control
 Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL)
 .TP
 \fB\-\-polars\fR \fI<FILE>\fR
-Take each strip\*(Aqs profile drag and section moment from section polar tables instead of the .avl file\*(Aqs CDCL (RAVL\*(Aqs own): FILE has one `surface, section, polar.csv` line per section with a polar, the CSV paths relative to FILE; the strips\*(Aq Reynolds numbers come from the run case\*(Aqs velocity and its density\*(Aqs ISA altitude. Strips read past a table\*(Aqs edge are named on stderr. Run cases that need trim are refused
+Take each strip\*(Aqs profile drag and section moment from section polar tables instead of the .avl file\*(Aqs CDCL (RAVL\*(Aqs own): FILE has one `surface, section, polar.csv` line per section with a polar, the CSV paths relative to FILE; the strips\*(Aq Reynolds numbers come from the run case\*(Aqs velocity and its density\*(Aqs ISA altitude. Strips read past a table\*(Aqs edge are named on stderr. Run cases that need trim are trimmed with the polars
 .TP
 \fB\-\-surfaces\fR
 Also print the forces of each surface (AVL\*(Aqs FN listing)

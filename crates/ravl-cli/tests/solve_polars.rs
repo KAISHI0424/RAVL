@@ -17,9 +17,12 @@
 //!   per case, the strips those the library reports; stdout unchanged.
 //! - Without the flag the output is the plain solve's, byte for byte.
 //! - A side file naming no section gives no profile drag (`CDvis = 0`).
+//! - T1105: a run case that needs trim (CL 0.4) is trimmed with the
+//!   polars: `ravl solve --polars` and `ravl trim --polars` print the FT
+//!   listing of `polar::trim_case_with_polars`' solution byte for byte;
+//!   an empty side file trims without profile drag.
 //! - Refusals, exact: a missing side file, a bad side-file line, a run
-//!   case without velocity, a density the ISA lacks, a run case that
-//!   needs trim (EXEC has no polar drag).
+//!   case without velocity, a density the ISA lacks.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -257,16 +260,6 @@ fn exact_refusals() {
         "ravl solve: run case 1 of hb.avl: --polars needs an ISA density: density 9 kg/m^3 \
          is outside the ISA's 0.08803 to 1.47808 (20 km to -2 km)",
     );
-    // vanilla's case 1 needs trim.
-    let runs = runs_dir();
-    let empty = d.join("empty.polars");
-    std::fs::write(&empty, "").unwrap();
-    refused(
-        &runs,
-        &["solve", "vanilla.avl", "--polars", empty.to_str().unwrap()],
-        "ravl solve: run case 1 of vanilla.avl needs trim; --polars solves only run cases \
-         that set alpha, beta, the rates and the controls directly",
-    );
 }
 
 #[test]
@@ -373,4 +366,71 @@ fn json_holds_the_polar_solution_bit_for_bit() {
     let plain = json(&["solve", "hb.avl", "--json"]);
     assert!(plain.get("polars").is_none());
     assert_ne!(plain["cases"][0]["totals"]["CDvis"], totals["CDvis"]);
+}
+
+/// hb.run with alpha trimmed to CL 0.4 instead of set to 5.73 degrees.
+fn trimmed_run() -> String {
+    let t = run_file("30.0000", "1.22500");
+    let from = " alpha        ->  alpha       =   5.72958    ";
+    assert!(t.contains(from));
+    t.replace(from, " alpha        ->  CL          =  0.400000    ")
+}
+
+/// FT of hb.avl's case 1 trimmed in this process with its side file
+/// hb.polars (`trim_case_with_polars`).
+fn trimmed_ft(dir: &Path) -> String {
+    use ravl_aero::{TRIM_ITERATIONS, TrimOptions, case_constraints};
+    let case = ravl_io::case::load(&dir.join("hb.avl")).unwrap();
+    let mesh = Mesh::from_avl(&case.avl, dir, false).unwrap();
+    let run = case_constraints(&case.run, &case.avl.header, 0, 0).unwrap();
+    let prep = Prepared::new(&case.avl, &mesh, run.mach, run.xyz_ref, run.xyz_ref).unwrap();
+    let axes = AxisOptions::default();
+    let t = ravl_aero::polar::trim_case_with_polars(
+        &prep,
+        &case,
+        &mesh,
+        0,
+        axes,
+        TrimOptions::default(),
+        &[],
+        TRIM_ITERATIONS,
+    )
+    .unwrap();
+    assert!(
+        (t.solution.totals.loads.cl - 0.4).abs() < 1e-9,
+        "{}",
+        t.solution.totals.loads.cl
+    );
+    let state = SolvedState {
+        case: &case,
+        mesh: &mesh,
+        point: &t.point,
+        solution: &t.solution,
+        run_case: 0,
+        axes,
+    };
+    state.text(Listing::Ft)
+}
+
+#[test]
+fn trimmed_cases_trim_with_the_polars() {
+    let d = scratch("trim");
+    std::fs::write(d.join("hb.run"), trimmed_run()).unwrap();
+    let want = trimmed_ft(&d);
+    assert_eq!(
+        stdout(&d, &["solve", "hb.avl", "--polars", "hb.polars"]),
+        want
+    );
+    let trim = stdout(&d, &["trim", "hb.avl", "--polars", "hb.polars"]);
+    assert!(trim.ends_with(&want), "{trim}");
+    assert!(trim.len() > want.len(), "the Newton steps first");
+    // Without the flag, the CDCL trim: another state.
+    let plain = stdout(&d, &["solve", "hb.avl"]);
+    assert_ne!(plain, want);
+    // An empty side file (beside the .avl file, as the library reads
+    // it): no profile drag in the trim.
+    std::fs::write(d.join("hb.polars"), "").unwrap();
+    let empty = stdout(&d, &["solve", "hb.avl", "--polars", "hb.polars"]);
+    assert_eq!(empty, trimmed_ft(&d));
+    assert!(empty.contains("  CDvis =   0.00000 "), "{empty}");
 }

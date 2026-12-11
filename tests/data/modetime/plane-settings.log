@@ -1,0 +1,199 @@
+
+ ===================================================
+  Athena Vortex Lattice  Program      Version  3.52
+  Copyright (C) 2002   Mark Drela, Harold Youngren
+
+  This software comes with ABSOLUTELY NO WARRANTY,
+    subject to the GNU General Public License.
+
+  Caveat computor
+ ===================================================
+
+ ** Open error on file: plane
+    Trying alternative: plane.avl
+
+ Reading file: plane.avl  ...
+
+ Configuration: Plane Vanilla                                               
+
+   Building surface: WING                                    
+  
+   Building duplicate image-surface: WING (YDUP)                             
+
+   Building surface: STAB                                    
+  
+   Building duplicate image-surface: STAB (YDUP)                             
+
+   Building surface: FIN                                     
+
+ Mach =    0.0000
+
+    0 Bodies
+    5 Solid surfaces
+   56 Strips
+   56 Vortices
+
+    3 Control variables
+    0 Design parameters
+
+ ---------------------------------------------------------------
+ Trying to read file: plane.mass  ...
+
+ Mass distribution read ...
+
+ Mass        =   0.1773      Munit
+ Mass        =   0.1773      slug
+
+ Ref. x,y,z  =    0.000       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      ft
+
+ Ixx -Ixy -Ixz   |    1.350      -0.000      -0.000      |
+      Iyy -Iyz = |               0.7509      -0.000      |  slug-ft^2
+           Izz   |                            2.095      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.3209E-03  0.5672E-19  |  slug
+           mzz   |                           0.2131E-01  |
+
+ Ixx -Ixy -Ixz   |   0.3208     -0.1141E-17 -0.2256E-02  |
+      Iyy -Iyz = |               0.3530E-01 -0.1171E-19  |  slug-ft^2
+           Izz   |                           0.8543E-02  |
+
+ ---------------------------------------------------------------
+ Trying to read file: plane.run  ...
+
+
+ Run cases read  ...
+    1: -unnamed-                               
+
+
+ ==========================================================
+   Quit    Exit program
+
+  .OPER    Compute operating-point run cases
+  .MODE    Eigenvalue analysis of run cases
+  .TIME    Time-domain calculations
+
+   LOAD f  Read configuration input file
+   MASS f  Read mass distribution file
+   MSHO    Show mass distribution
+   CASE f  Read run case file
+
+   CINI    Clear and initialize run cases
+   MSET i  Apply mass file data to stored run case(s)
+
+  .PLOP    Plotting options
+   NAME s  Specify new configuration name
+
+ AVL   c>             3 Ixx         slug-ft^2                       
+
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       ft/s      slug/ft^3 ft                  Lunit     Lunit     slug      slug-ft^2 slug-ft^2 slug-ft^2
+ >  1  -0.145      0.00     0.391     0.835E-02  0.00      64.5     0.585E-03  0.00      1.00     0.246E-01 0.224     0.177      1.35     0.751      2.10    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ ===========================
+  I ntegration  delta(t): 0.25000E-01
+  O utput-frame delta(t): 0.50000E-01
+  M aximum movie time   :  10.000    
+
+ Select item,value   c>  
+ ===========================
+  I ntegration  delta(t): 0.10000E-01
+  O utput-frame delta(t): 0.50000E-01
+  M aximum movie time   :  10.000    
+
+ Select item,value   c>   Enter new output-frame delta(t): 
+ ===========================
+  I ntegration  delta(t): 0.10000E-01
+  O utput-frame delta(t): 0.10000    
+  M aximum movie time   :  10.000    
+
+ Select item,value   c>   Enter new maximum movie time:  Enter new maximum movie time: 
+ ===========================
+  I ntegration  delta(t): 0.10000E-01
+  O utput-frame delta(t): 0.10000    
+  M aximum movie time   : 0.50000    
+
+ Select item,value   c>   Item not recognized
+
+ ===========================
+  I ntegration  delta(t): 0.10000E-01
+  O utput-frame delta(t): 0.10000    
+  M aximum movie time   : 0.50000    
+
+ Select item,value   c>  
+ ===========================
+  I ntegration  delta(t): 0.10000E-02
+  O utput-frame delta(t): 0.10000    
+  M aximum movie time   : 0.50000    
+
+ Select item,value   c>  
+ ===========================
+  I ntegration  delta(t): 0.10000E-02
+  O utput-frame delta(t):  2.0000    
+  M aximum movie time   : 0.50000    
+
+ Select item,value   c>  
+ ===========================
+  I ntegration  delta(t): 0.10000E-02
+  O utput-frame delta(t):  2.0000    
+  M aximum movie time   :  2.0000    
+
+ Select item,value   c>   Item not recognized
+
+ ===========================
+  I ntegration  delta(t): 0.10000E-02
+  O utput-frame delta(t):  2.0000    
+  M aximum movie time   :  2.0000    
+
+ Select item,value   c>   Enter new maximum movie time: 
+ ===========================
+  I ntegration  delta(t): 0.10000E-02
+  O utput-frame delta(t):  2.0000    
+  M aximum movie time   : -4.0000    
+
+ Select item,value   c>  
+ ===========================
+  I ntegration  delta(t):  1.5000    
+  O utput-frame delta(t):  2.0000    
+  M aximum movie time   : -4.0000    
+
+ Select item,value   c>   Enter new output-frame delta(t): 
+ ===========================
+  I ntegration  delta(t):  1.5000    
+  O utput-frame delta(t): 0.20000    
+  M aximum movie time   : -4.0000    
+
+ Select item,value   c>  
+ .MODE   c>  
+ AVL   c>  

@@ -5,6 +5,7 @@
 //! at `cl / cos^2` times `cos^2`, checked against the lookups by hand
 //! (bit for bit through `solve_with_polar_moments`, and each asked cd to
 //! 1e-12 of the hand formula), and the solve differs from the plain one.
+//! T1130: `PolarSession::swept` switches it on with the swept Mach numbers.
 
 use ravl_aero::exec::{OperatingPoint, Prepared};
 use ravl_aero::polar::{
@@ -128,4 +129,68 @@ fn a_short_cosine_list_panics() {
     setup.sweep_cos = Some(vec![1.0; 3]);
     let re = vec![1e6; mesh.strips.len()];
     let _ = solve_with_polar_setup(&p, &file, &mesh, &at(0.0), &[], Some(&setup), &re);
+}
+
+/// T1130: a polar session with sweep theory switched on solves as
+/// `solve_with_conditions` with a swept setup and swept strip Mach numbers
+/// (`strip_conditions_swept`), bit for bit; switched off it is unchanged;
+/// switching on twice changes nothing more.
+#[test]
+fn swept_polar_session() {
+    use ravl_aero::polar::{
+        PolarSession, StripConditions, solve_with_conditions, strip_conditions_swept,
+    };
+    let tan30 = 30f64.to_radians().tan();
+    let file = parse_avl(&wing(4.0 * tan30)).unwrap();
+    let mesh = Mesh::from_avl(&file, std::path::Path::new("."), false).unwrap();
+    let xyz = [0.25, 0.0, 0.0];
+    let mut parval = [0.0; ravl_dyn::sysmat::ip::TOT];
+    parval[ravl_dyn::sysmat::ip::VEE] = 30.0;
+    parval[ravl_dyn::sysmat::ip::RHO] = 1.225;
+    parval[ravl_io::run::tables::Parameter::Mach as usize] = 0.4;
+    let swept_conditions = strip_conditions_swept(&mesh, &parval, 1.0).unwrap();
+    let plain_conditions = StripConditions {
+        mach: vec![0.4; mesh.strips.len()],
+        ..swept_conditions.clone()
+    };
+    let p = Prepared::new(&file, &mesh, 0.4, xyz, xyz).unwrap();
+    let plain = PolarSession::new(polars(), &file, &mesh, plain_conditions.clone()).unwrap();
+    let swept = plain.clone().swept(&mesh);
+    assert_eq!(swept.conditions, swept_conditions);
+    assert_eq!(swept.clone().swept(&mesh), swept);
+    let polars = polars();
+    let setup = PolarSetup::new(&polars, &file).unwrap();
+    let swept_setup = PolarSetup::new(&polars, &file).unwrap().swept(&mesh);
+    let point = OperatingPoint {
+        mach: 0.4,
+        ..at(0.08)
+    };
+    assert_eq!(
+        swept.solve(&p, &file, &mesh, &point, &[]),
+        solve_with_conditions(
+            &p,
+            &file,
+            &mesh,
+            &point,
+            &[],
+            &swept_setup,
+            &swept_conditions
+        )
+    );
+    assert_eq!(
+        plain.solve(&p, &file, &mesh, &point, &[]),
+        solve_with_conditions(&p, &file, &mesh, &point, &[], &setup, &plain_conditions)
+    );
+    assert_ne!(
+        swept
+            .solve(&p, &file, &mesh, &point, &[])
+            .unwrap()
+            .totals
+            .cdv,
+        plain
+            .solve(&p, &file, &mesh, &point, &[])
+            .unwrap()
+            .totals
+            .cdv
+    );
 }

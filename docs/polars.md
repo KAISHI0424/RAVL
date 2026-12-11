@@ -158,6 +158,9 @@ case's own `.avl`, mass, run or side file.
   polar at `cl / cos^2` and scales the cd and cm it gives by `cos^2`, back
   to the strip's free-stream dynamic pressure (the slopes are unchanged).
   An unswept wing solves bit for bit as without it.
+  `PolarSession::swept` switches it on for a session: the setup's lookups
+  and the strips' Mach numbers (times their cosines, as
+  `strip_conditions_swept` gives them) together.
 
 ## Modes
 

@@ -1745,6 +1745,9 @@ pub struct PolarSession {
     pub weights: Vec<StripWeight>,
     /// Every strip's Reynolds and Mach numbers.
     pub conditions: StripConditions,
+    /// Simple sweep theory's cosines ([`PolarSetup::sweep_cos`]), `None`
+    /// unless switched on with [`PolarSession::swept`].
+    pub sweep_cos: Option<Vec<f64>>,
 }
 
 impl PolarSession {
@@ -1784,6 +1787,7 @@ impl PolarSession {
             polars,
             weights,
             conditions,
+            sweep_cos: None,
         }))
     }
 
@@ -1819,7 +1823,26 @@ impl PolarSession {
             polars,
             weights,
             conditions,
+            sweep_cos: None,
         })
+    }
+
+    /// This session with simple sweep theory switched on: each strip's
+    /// Mach number times its [`quarter_chord_sweep_cos`] (as
+    /// [`strip_conditions_swept`] gives them) and the setup's lookups
+    /// swept ([`PolarSetup::swept`]), together. Switching on twice
+    /// changes nothing more.
+    #[must_use]
+    pub fn swept(mut self, mesh: &ravl_geom::mesh::Mesh) -> Self {
+        if self.sweep_cos.is_some() {
+            return self;
+        }
+        let cos: Vec<f64> = mesh.strips.iter().map(quarter_chord_sweep_cos).collect();
+        for (m, c) in self.conditions.mach.iter_mut().zip(&cos) {
+            *m *= c;
+        }
+        self.sweep_cos = Some(cos);
+        self
     }
 
     /// The session's [`PolarSetup`].
@@ -1828,7 +1851,7 @@ impl PolarSession {
         PolarSetup {
             polars: &self.polars,
             weights: self.weights.clone(),
-            sweep_cos: None,
+            sweep_cos: self.sweep_cos.clone(),
         }
     }
 

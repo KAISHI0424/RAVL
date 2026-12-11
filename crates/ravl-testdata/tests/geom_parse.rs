@@ -1,7 +1,7 @@
 //! T066: `parse_geom` reads every `reference/outputs/<case>/geom.txt`, and
 //! writing what it read back in the dump's format (ES25.16E3) gives every
 //! keyed row of every dump again, character for character: no field is
-//! lost, misplaced or rounded.
+//! lost, misplaced or rounded (T302's DSGN, G and NG rows and T303's SS, FL and A rows included).
 
 use proptest::prelude::*;
 use ravl_testdata::{GeomDump, outputs_dir, reference_geom, sample_cases};
@@ -37,6 +37,9 @@ fn write_rows(d: &GeomDump) -> Vec<String> {
     for (k, c) in d.controls.iter().enumerate() {
         out.push(format!("CTRL {} {c}", k + 1));
     }
+    for (k, g) in d.design_names.iter().enumerate() {
+        out.push(format!("DSGN {} {g}", k + 1));
+    }
     for (k, s) in d.surfaces.iter().enumerate() {
         out.push(format!(
             "SURF {} {} {} {} {} {} {}",
@@ -47,6 +50,15 @@ fn write_rows(d: &GeomDump) -> Vec<String> {
             s.first_vortex,
             s.chordwise,
             s.name
+        ));
+        out.push(format!("SS {}{}", k + 1, es_all(&[s.area, s.mean_chord])));
+        out.push(format!(
+            "FL {} {} {} {} {}",
+            k + 1,
+            s.component,
+            tf(s.flags[0]),
+            tf(s.flags[1]),
+            tf(s.flags[2])
         ));
     }
     for (k, s) in d.strips.iter().enumerate() {
@@ -65,6 +77,19 @@ fn write_rows(d: &GeomDump) -> Vec<String> {
             s.vortices,
             es_all(&v)
         ));
+        let mut a = s.ess.to_vec();
+        a.extend(s.ens);
+        a.extend(s.sref);
+        out.push(format!(
+            "A {} {} {}{}",
+            k + 1,
+            s.first_vortex,
+            s.vortices,
+            es_all(&a)
+        ));
+        if s.ainc_g.iter().any(|g| *g != 0.0) {
+            out.push(format!("G {}{}", k + 1, es_all(&s.ainc_g)));
+        }
     }
     for (k, x) in d.vortices.iter().enumerate() {
         let i = k + 1;
@@ -90,6 +115,14 @@ fn write_rows(d: &GeomDump) -> Vec<String> {
                 es_all(&g.env_d)
             ));
         }
+        for g in d.design_gains.iter().filter(|g| g.vortex == i) {
+            out.push(format!(
+                "NG {i} {}{}{}",
+                g.design,
+                es_all(&g.enc_g),
+                es_all(&g.env_g)
+            ));
+        }
     }
     for (k, b) in d.bodies.iter().enumerate() {
         out.push(format!(
@@ -107,8 +140,9 @@ fn write_rows(d: &GeomDump) -> Vec<String> {
     out
 }
 
-const KEYS: [&str; 9] = [
-    "CTRL ", "SURF ", "STRIP ", "VORT ", "NORM ", "GAIN ", "BODY ", "NODE ", "FILE ",
+const KEYS: [&str; 15] = [
+    "CTRL ", "SURF ", "STRIP ", "VORT ", "NORM ", "GAIN ", "BODY ", "NODE ", "FILE ", "DSGN ",
+    "G ", "NG ", "SS ", "FL ", "A ",
 ];
 
 #[test]

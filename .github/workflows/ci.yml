@@ -67,7 +67,7 @@ jobs:
       - run: cargo doc --workspace --no-deps
 
   deny:
-    name: cargo deny (licences, advisories)
+    name: cargo deny (licences, bans, advisories)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -75,8 +75,13 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny
-      - run: cargo deny check licenses advisories
-      - name: The licence rules reject GPL-incompatible dependencies
+      - name: Licences and bans (block everywhere)
+        run: cargo deny check licenses bans
+      # T814 (Kaishi, T384): advisories and yanked crates warn on pull
+      # requests and block on pushes to main (and in deny-weekly.yml).
+      - name: Advisories and yanked crates (warn on pull requests, block on main)
+        run: .github/scripts/deny-advisories.sh ${{ github.event_name == 'pull_request' && 'warn' || 'block' }}
+      - name: The licence rules reject GPL-incompatible dependencies; advisories warn or block by mode
         run: .github/scripts/deny-selftest.sh
 
   coverage:

@@ -53,9 +53,10 @@ pub use dermats::{
 pub use exec::{
     AxisOptions, CaseOutcome, CoreItem, DirectError, OperatingPoint, Prepared, RunConstraints,
     Session, Solution, SolveError, TRIM_DMAX, TRIM_EPS, TRIM_ITERATIONS, TrimError, TrimLimit,
-    TrimStep, Trimmed, body_setup_reference, case_constraints, clamp_core, constraint_residuals,
-    exec, exec_with_setup, newton_system, operating_point, references, session_body_reference,
-    solve, solve_with_body_setup, store_converged, trim_listing,
+    TrimOptions, TrimStep, Trimmed, body_setup_reference, case_constraints, clamp_core,
+    constraint_residuals, exec, exec_fast_with_setup, exec_with_options, exec_with_setup,
+    newton_system, newton_system_with, operating_point, references, session_body_reference, solve,
+    solve_with_body_setup, store_converged, trim_listing,
 };
 pub use freestream::{Freestream, vinfab};
 pub use gamsum::{Circulation, Flow, body_strengths, gamsum};
@@ -88,11 +89,12 @@ pub use outtot::{
     TotalForceHeader, TotalForceValues, axis_type, total_force_values, total_forces_text,
 };
 pub use sfforc::{
-    Derivs, Loads, LoadsDeriv, References, StabilityForce, StripDeriv, StripForce, StripLocal,
-    StripViscous, SurfaceLocal, VortexForce, VortexState, add_viscous, derivs_totals,
+    Derivs, Loads, LoadsDeriv, NearField, References, StabilityForce, StripDeriv, StripForce,
+    StripLocal, StripViscous, SurfaceLocal, VortexForce, VortexState, add_viscous, derivs_totals,
     stability_force, strip_derivs, strip_force, strip_forces, strip_local, strip_viscous,
     strips_derivs, strips_local, strips_viscous, surface_derivs, surface_loads, surface_local,
     surface_totals, surfaces_derivs, surfaces_loads, surfaces_local, vortex_force, vortex_forces,
+    vortex_forces_with,
 };
 pub use totals::{Totals, aero_totals, surface_viscous_drag};
 pub use tpforc::{
@@ -100,10 +102,13 @@ pub use tpforc::{
     pg_matrix, strip_circulations, trace_velocities, trefftz_trace,
 };
 pub use unit::{
-    UNITS, control_unit_rhs, control_unit_solutions, design_unit_rhs, design_unit_solutions,
-    unit_rhs, unit_solutions,
+    UNITS, UnitSolutions, all_unit_solutions, control_unit_rhs, control_unit_solutions,
+    design_unit_rhs, design_unit_solutions, unit_rhs, unit_solutions,
 };
-pub use velsum::{PointVelocities, Velocities, VelocityMatrices, velocity_matrices, velsum};
+pub use velsum::{
+    PointVelocities, UnitVelocities, Velocities, VelocityMatrices, unit_velocities,
+    velocity_matrices, velsum, velsum_fast,
+};
 pub use vortex::vorvelc;
 
 /// Name of this crate, used to check that the workspace builds.

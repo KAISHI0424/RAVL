@@ -1,0 +1,9 @@
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.4529      0.4597E-16  |  kg
+           mzz   |                            5.661      |
+
+ Ixx -Ixy -Ixz   |    34.75      0.5691E-15  -1.548      |
+      Iyy -Iyz = |                13.22      0.2286E-16  |  kg-mmmmmmmmmmmmmmmmmmmmmmmmmmmm^
+           Izz   |                            4.815      |

@@ -32,7 +32,7 @@ use crate::sfforc::{
 };
 use crate::totals::{Totals, aero_totals, surface_viscous_drag};
 use crate::tpforc::{FarField, far_field, strip_circulations, trace_velocities, trefftz_trace};
-use crate::unit::{control_unit_solutions, design_unit_solutions, unit_solutions};
+use crate::unit::all_unit_solutions;
 use crate::velsum::{velocity_matrices, velsum};
 
 /// The two axis options of AVL's OPER menu that change what a run case's
@@ -375,6 +375,26 @@ pub fn newton_system(
     refs: &References,
     axes: AxisOptions,
 ) -> Result<(Vec<f64>, Vec<Vec<f64>>), DirectError> {
+    newton_system_with(icon, conval, p, totals, refs, axes, None)
+}
+
+/// [`newton_system`] with AVL's two missing Jacobian terms added when
+/// `bodies_cd` is `Some` (RAVL's exact-Jacobian option, T812; not in
+/// AVL): the CY row's beta column gets `CDREF*VINF_B(2)` and the CL row's
+/// alpha column minus the bodies' drag (`bodies_cd`, the sum of the
+/// bodies' [`BodyForce`] `cd`). The residuals are the same.
+///
+/// # Errors
+/// As [`constraint_residuals`].
+pub fn newton_system_with(
+    icon: &[usize],
+    conval: &[f64],
+    p: &OperatingPoint,
+    totals: &Totals,
+    refs: &References,
+    axes: AxisOptions,
+    bodies_cd: Option<f64>,
+) -> Result<(Vec<f64>, Vec<Vec<f64>>), DirectError> {
     let vres = constraint_residuals(icon, conval, p, &totals.loads, refs, axes)?;
     let nv = icon.len();
     let (ca, sa, ca_a, sa_a) = if axes.stability_axis_rates {
@@ -413,6 +433,9 @@ pub fn newton_system(
                 Some(Constraint::Cl) => {
                     let f = |k: usize| u[k].cl;
                     row[ia] = dot(&f, va) + totals.loads.cl_a;
+                    if let Some(cd) = bodies_cd {
+                        row[ia] -= cd;
+                    }
                     row[ib] = dot(&f, vb);
                     row[ix] = u[3].cl;
                     row[iy] = u[4].cl;
@@ -425,6 +448,9 @@ pub fn newton_system(
                     let f = |k: usize| u[k].cy;
                     row[ia] = dot(&f, va);
                     row[ib] = dot(&f, vb);
+                    if bodies_cd.is_some() {
+                        row[ib] += p.cdref * vb.y;
+                    }
                     row[ix] = u[3].cy;
                     row[iy] = u[4].cy;
                     row[iz] = u[5].cy;
@@ -657,7 +683,18 @@ pub fn exec(
     // across the Newton iterations: build them once.
     let prepared =
         Prepared::new(file, mesh, p.mach, p.xyz_ref, body_ref).map_err(TrimError::Solve)?;
-    newton_loop(file, mesh, &prepared, icon, conval, p, deldes, niter, axes)
+    newton_loop(
+        file,
+        mesh,
+        &prepared,
+        icon,
+        conval,
+        p,
+        deldes,
+        niter,
+        axes,
+        TrimOptions::default(),
+    )
 }
 
 /// [`exec`] on a setup built beforehand, as AVL's `EXEC` runs when
@@ -691,7 +728,106 @@ pub fn exec_with_setup(
         prepared.serves(&p),
         "the setup is for another Mach number or reference point"
     );
-    newton_loop(file, mesh, prepared, icon, conval, p, deldes, niter, axes)
+    newton_loop(
+        file,
+        mesh,
+        prepared,
+        icon,
+        conval,
+        p,
+        deldes,
+        niter,
+        axes,
+        TrimOptions::default(),
+    )
+}
+
+/// [`exec_with_setup`] with each Newton iteration's solve from
+/// [`Prepared::solve_fast`] (the velocities from the unit solutions'
+/// velocities; improvement plan B3c). The system, limits and stopping
+/// test are `EXEC`'s; the solves agree with [`Prepared::solve`] to
+/// round-off, so the trimmed state agrees with [`exec_with_setup`]'s to
+/// round-off and may take another number of iterations at the edge of
+/// the stopping test. For sweeps, not for AVL's numbers.
+///
+/// # Errors
+/// As [`exec`].
+///
+/// # Panics
+/// As [`exec_with_setup`].
+#[allow(clippy::too_many_arguments)]
+pub fn exec_fast_with_setup(
+    prepared: &Prepared,
+    file: &AvlFile,
+    mesh: &Mesh,
+    icon: &[usize],
+    conval: &[f64],
+    start: &OperatingPoint,
+    deldes: &[f64],
+    niter: usize,
+    axes: AxisOptions,
+) -> Result<Trimmed, TrimError> {
+    let p = exec_start(file, icon, conval, start, niter)?;
+    assert!(
+        prepared.serves(&p),
+        "the setup is for another Mach number or reference point"
+    );
+    newton_loop(
+        file,
+        mesh,
+        prepared,
+        icon,
+        conval,
+        p,
+        deldes,
+        niter,
+        axes,
+        TrimOptions {
+            fast_solve: true,
+            ..TrimOptions::default()
+        },
+    )
+}
+
+/// RAVL's own trim options (not in AVL); the default is AVL's trim.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TrimOptions {
+    /// Solve each iteration with [`Prepared::solve_fast`].
+    pub fast_solve: bool,
+    /// Add AVL's two missing Jacobian terms ([`newton_system_with`]):
+    /// the Newton system is then the exact derivative of the residuals.
+    pub exact_jacobian: bool,
+}
+
+/// [`exec_with_setup`] with RAVL's [`TrimOptions`]. With the default
+/// options it is [`exec_with_setup`], bit for bit.
+///
+/// # Errors
+/// As [`exec`].
+///
+/// # Panics
+/// As [`exec_with_setup`].
+#[allow(clippy::too_many_arguments)]
+pub fn exec_with_options(
+    prepared: &Prepared,
+    file: &AvlFile,
+    mesh: &Mesh,
+    icon: &[usize],
+    conval: &[f64],
+    start: &OperatingPoint,
+    deldes: &[f64],
+    niter: usize,
+    axes: AxisOptions,
+    opts: TrimOptions,
+) -> Result<Trimmed, TrimError> {
+    let p = exec_start(file, icon, conval, start, niter)?;
+    assert!(
+        prepared.serves(&p),
+        "the setup is for another Mach number or reference point"
+    );
+    newton_loop(
+        file, mesh, prepared, icon, conval, p, deldes, niter, axes, opts,
+    )
 }
 
 /// `EXEC`'s start: the constraint tables checked against the number of
@@ -750,18 +886,23 @@ fn newton_loop(
     deldes: &[f64],
     niter: usize,
     axes: AxisOptions,
+    opts: TrimOptions,
 ) -> Result<Trimmed, TrimError> {
     let refs = references(&file.header);
     let dtr = std::f64::consts::PI / 180.0;
     let mut p = start;
-    let solve_at = |p: &OperatingPoint| prepared.solve(file, mesh, p, deldes);
+    let solve_at = |p: &OperatingPoint| prepared.solve_with(file, mesh, p, deldes, opts.fast_solve);
     let mut solution = solve_at(&p).map_err(TrimError::Solve)?;
     let mut steps: Vec<TrimStep> = Vec::new();
     let dmaxa = TRIM_DMAX;
     let dmaxr = 5.0 * TRIM_DMAX / refs.bref;
     for _ in 0..niter {
-        let (vres, vsys) = newton_system(icon, conval, &p, &solution.totals, &refs, axes)
-            .map_err(TrimError::Constraint)?;
+        let bodies_cd = opts
+            .exact_jacobian
+            .then(|| solution.bodies.iter().map(|b| b.cd).sum::<f64>());
+        let (vres, vsys) =
+            newton_system_with(icon, conval, &p, &solution.totals, &refs, axes, bodies_cd)
+                .map_err(TrimError::Constraint)?;
         let nv = vres.len();
         let residuals = vres.clone();
         let largest_residual = largest_magnitude(&residuals);
@@ -924,6 +1065,16 @@ pub enum SolveError {
         controls: (usize, usize),
         designs: (usize, usize),
     },
+    /// A reference area or length of the `.avl` header (`Sref`, `Cref`,
+    /// `Bref`) is NaN or infinite. AVL replaces only values of zero or
+    /// less (by 1) and goes on: a NaN gives NaN coefficients, an infinite
+    /// span NaN trim steps (`tests/data/refvalues`). RAVL refuses instead.
+    Reference {
+        /// `"Sref"`, `"Cref"` or `"Bref"`.
+        name: &'static str,
+        /// The value as read.
+        value: f64,
+    },
 }
 
 impl std::fmt::Display for SolveError {
@@ -936,6 +1087,10 @@ impl std::fmt::Display for SolveError {
                 f,
                 "{} control deflections for {} controls, {} design values for {} design variables",
                 controls.0, controls.1, designs.0, designs.1
+            ),
+            Self::Reference { name, value } => write!(
+                f,
+                "the reference value {name} in the .avl header is {value}; it must be a finite number (0 or less means 1)"
             ),
         }
     }
@@ -972,6 +1127,21 @@ pub struct Solution {
     /// Each vortex's loading across the surface (SFFORC's `DCP`), in
     /// vortex order.
     pub dcp: Vec<f64>,
+}
+
+/// [`SolveError::Reference`] for the first of `Sref`, `Cref` and `Bref`
+/// that is NaN or infinite.
+fn check_references(refs: References) -> Result<(), SolveError> {
+    for (name, value) in [
+        ("Sref", refs.sref),
+        ("Cref", refs.cref),
+        ("Bref", refs.bref),
+    ] {
+        if !value.is_finite() {
+            return Err(SolveError::Reference { name, value });
+        }
+    }
+    Ok(())
 }
 
 /// The reference area and lengths AVL uses for a file.
@@ -1145,6 +1315,29 @@ impl Session {
         self.kept.0.clone()
     }
 
+    /// OPER's `O` menu `S` item: AVL moves the strips' spanwise axis and
+    /// runs `ENCALC` again (RAVL: a mesh from
+    /// [`ravl_geom::mesh::Mesh::from_avl_with_span_axis`]) but resets none
+    /// of `LAIC`, `LVEL`, `LSRD`, so its next `X` goes on with the
+    /// influence matrices and unit solutions built for the old axes. This
+    /// keeps the session's setup for `mesh` likewise; the setup's results
+    /// then follow AVL's, not a fresh setup's (they differ only where a
+    /// strip's bound legs are not parallel).
+    ///
+    /// # Panics
+    /// If `mesh` has other counts than the mesh the setup was built for
+    /// (the `S` item moves no vortex).
+    // Ported from AVL 3.52 aoper.f: OPTGET (S: ENCALC, flags kept)
+    pub fn keep_setup_for(&mut self, mesh: &Mesh) {
+        if let Some(kept) = self.kept.0.as_mut() {
+            assert!(
+                kept.shape == mesh_shape(mesh),
+                "the span axis moves no vortex: the mesh has other counts"
+            );
+            std::sync::Arc::make_mut(kept).fingerprint = mesh_fingerprint(mesh);
+        }
+    }
+
     /// OPER's `I` command: clear the operating state (alpha, beta, the body
     /// rates and the deflections) to zero, so the next case starts as a new
     /// session does. The solver setup is kept. (AVL also zeroes `DELDES`,
@@ -1233,6 +1426,7 @@ impl Session {
                 deldes,
                 niter,
                 axes,
+                TrimOptions::default(),
             )
         });
         let left = match &r {
@@ -1407,6 +1601,26 @@ fn mesh_shape(mesh: &Mesh) -> [usize; 6] {
     ]
 }
 
+/// A fingerprint of the whole mesh (every vortex, strip, surface, body
+/// and body node, numbers by their exact values, `-0` apart from `0`), so
+/// a kept setup is not used for a moved surface of the same size. It
+/// hashes the mesh's `Debug` text, which prints every `f64` so that it
+/// reads back to the same bits.
+fn mesh_fingerprint(mesh: &Mesh) -> u64 {
+    use std::fmt::Write as _;
+    use std::hash::Hasher as _;
+    struct Feed(std::hash::DefaultHasher);
+    impl std::fmt::Write for Feed {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            self.0.write(s.as_bytes());
+            Ok(())
+        }
+    }
+    let mut feed = Feed(std::hash::DefaultHasher::new());
+    write!(feed, "{mesh:?}").expect("hashing never fails");
+    feed.0.finish()
+}
+
 /// What the solver chain builds before it knows the state: the influence
 /// matrices at one Mach number, their unit solutions about one reference
 /// point, the velocity matrices, the bodies' setup and the Trefftz-plane
@@ -1423,6 +1637,9 @@ pub struct Prepared {
     /// The mesh's vortex, strip, surface, body, control and design
     /// counts: a cheap guard against a setup kept for another mesh.
     shape: [usize; 6],
+    /// [`mesh_fingerprint`] of the mesh it was built for: the same counts
+    /// with a moved surface are another mesh.
+    fingerprint: u64,
     /// The image planes and core sizes it was built with
     /// ([`setup_options`]).
     options: [u64; 7],
@@ -1434,6 +1651,10 @@ pub struct Prepared {
     gd: Vec<[Vec<f64>; crate::unit::UNITS]>,
     gg: Vec<[Vec<f64>; crate::unit::UNITS]>,
     mats: crate::velsum::VelocityMatrices,
+    /// The unit solutions' velocities ([`crate::velsum::unit_velocities`]),
+    /// built on the first [`Prepared::solve_fast`]: the AVL-compatible
+    /// path never pays for them.
+    unit_v: std::sync::OnceLock<crate::velsum::UnitVelocities>,
     lines: Vec<crate::body::BodyLine>,
     trace: Vec<crate::tpforc::TraceStrip>,
 }
@@ -1463,9 +1684,8 @@ impl Prepared {
         let body_v = (!mesh.bodies.is_empty())
             .then(|| body_velocities(mesh, beta, &planes, source_core(header), rv));
         let at_control = body_v.as_ref().map(|b| b.at_control.as_slice());
-        let g0 = unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
-        let gd = control_unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
-        let gg = design_unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
+        let crate::unit::UnitSolutions { g0, gd, gg } =
+            all_unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
         let mats = velocity_matrices(mesh, beta, &planes, &core);
         let lines = body_lines(mesh, beta, rv, planes.iysym);
         let trace = trefftz_trace(mesh, mach);
@@ -1474,6 +1694,7 @@ impl Prepared {
             xyz_ref,
             body_ref,
             shape: mesh_shape(mesh),
+            fingerprint: mesh_fingerprint(mesh),
             options: setup_options(header),
             beta,
             planes,
@@ -1483,6 +1704,7 @@ impl Prepared {
             gd,
             gg,
             mats,
+            unit_v: std::sync::OnceLock::new(),
             lines,
             trace,
         })
@@ -1497,8 +1719,8 @@ impl Prepared {
     }
 
     /// Whether this setup is the one `Prepared::new(_, mesh, mach,
-    /// xyz_ref, body_ref)` would build for a mesh of `mesh`'s size: the
-    /// Mach number and the two points compared bit for bit.
+    /// xyz_ref, body_ref)` would build: the Mach number and the two points
+    /// compared bit for bit, the mesh by its counts and its fingerprint.
     fn is_for(
         &self,
         file: &AvlFile,
@@ -1512,6 +1734,7 @@ impl Prepared {
             && bits(self.xyz_ref) == bits(xyz_ref)
             && bits(self.body_ref) == bits(body_ref)
             && self.shape == mesh_shape(mesh)
+            && self.fingerprint == mesh_fingerprint(mesh)
             && self.options == setup_options(&file.header)
     }
 
@@ -1532,6 +1755,97 @@ impl Prepared {
         point: &OperatingPoint,
         deldes: &[f64],
     ) -> Result<Solution, SolveError> {
+        self.solve_with(file, mesh, point, deldes, false)
+    }
+
+    /// [`Prepared::solve`] with the velocities from the unit solutions'
+    /// velocities ([`crate::velsum::velsum_fast`], O(N) per state; plan
+    /// B3a), built once on the first call. Equal to [`Prepared::solve`]
+    /// to round-off, not bit for bit: for sweeps, not for AVL's numbers.
+    ///
+    /// # Errors
+    /// As [`Prepared::solve`].
+    ///
+    /// # Panics
+    /// As [`Prepared::solve`].
+    pub fn solve_fast(
+        &self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<Solution, SolveError> {
+        self.solve_with(file, mesh, point, deldes, true)
+    }
+
+    /// [`Prepared::solve_fast`] at every state of `points` (each with the
+    /// design-variable values `deldes`), in parallel over the states
+    /// (improvement plan B3b). Each state is solved on its own, so the
+    /// results equal a serial loop of [`Prepared::solve_fast`] bit for
+    /// bit, in `points` order.
+    ///
+    /// # Panics
+    /// As [`Prepared::solve`], for any state.
+    #[must_use]
+    pub fn solve_batch(
+        &self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        points: &[OperatingPoint],
+        deldes: &[f64],
+    ) -> Vec<Result<Solution, SolveError>> {
+        use rayon::prelude::*;
+        // Build the unit velocities once, before the states race for them.
+        let _ = self.unit_velocities();
+        points
+            .par_iter()
+            .map(|p| self.solve_fast(file, mesh, p, deldes))
+            .collect()
+    }
+
+    /// The unit solutions' velocities, built on the first call.
+    #[must_use]
+    pub fn unit_velocities(&self) -> &crate::velsum::UnitVelocities {
+        self.unit_v.get_or_init(|| {
+            let sol = crate::unit::UnitSolutions {
+                g0: self.g0.clone(),
+                gd: self.gd.clone(),
+                gg: self.gg.clone(),
+            };
+            crate::velsum::unit_velocities(&self.mats, &sol)
+        })
+    }
+
+    /// Each vortex's force at `point` (SFFORC's `FGAM`, `DCP` and their
+    /// unit, control and design sensitivities, `LNFLD_WV` off), from this
+    /// setup: what [`Prepared::solve`] sums into its [`Solution`], for
+    /// callers that need the per-vortex values. Bit for bit the forces of
+    /// a fresh chain at the same state.
+    ///
+    /// # Errors
+    /// [`SolveError::Deflections`] when `point.delcon` or `deldes` does not
+    /// fit the mesh.
+    ///
+    /// # Panics
+    /// As [`Prepared::solve`].
+    // Ported from AVL 3.52 aoper.f: EXEC (GAMSUM, VELSUM, then AERO's SFFORC)
+    pub fn vortex_forces(
+        &self,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<Vec<crate::sfforc::VortexForce>, SolveError> {
+        self.check_point(mesh, point, deldes)?;
+        Ok(self.forces_at(mesh, point, deldes, false).1)
+    }
+
+    /// The checks every solve from this setup makes first.
+    fn check_point(
+        &self,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<(), SolveError> {
         assert!(
             self.serves(point),
             "the setup is for another Mach number or reference point"
@@ -1542,19 +1856,58 @@ impl Prepared {
                 designs: (deldes.len(), mesh.n_designs),
             });
         }
-        let header = &file.header;
-        let refs = references(header);
-        let r = point.xyz_ref;
-        let alpha = point.alpha;
+        Ok(())
+    }
+
+    /// GAMSUM, VELSUM (exact or fast) and the vortex forces at `point`:
+    /// the flow, the forces and the circulation.
+    fn forces_at(
+        &self,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+        fast: bool,
+    ) -> (
+        Flow,
+        Vec<crate::sfforc::VortexForce>,
+        crate::gamsum::Circulation,
+    ) {
         let flow = Flow {
-            vinf: vinfab(alpha, point.beta).v,
+            vinf: vinfab(point.alpha, point.beta).v,
             wrot: point.wrot,
         };
-        let (beta, planes, core) = (self.beta, self.planes, self.core);
         let circ = gamsum(&self.g0, &self.gd, &self.gg, &point.delcon, deldes, &flow);
-        let vel = velsum(&self.mats, &circ, self.body_v.as_ref(), &flow);
+        let vel = if fast {
+            crate::velsum::velsum_fast(
+                self.unit_velocities(),
+                self.body_v.as_ref(),
+                &point.delcon,
+                deldes,
+                &flow,
+            )
+        } else {
+            velsum(&self.mats, &circ, self.body_v.as_ref(), &flow)
+        };
+        let forces = vortex_forces(mesh, &circ, &vel, &flow, point.xyz_ref);
+        (flow, forces, circ)
+    }
 
-        let forces = vortex_forces(mesh, &circ, &vel, &flow, r);
+    fn solve_with(
+        &self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+        fast: bool,
+    ) -> Result<Solution, SolveError> {
+        self.check_point(mesh, point, deldes)?;
+        let header = &file.header;
+        let refs = references(header);
+        check_references(refs)?;
+        let r = point.xyz_ref;
+        let alpha = point.alpha;
+        let (beta, planes, core) = (self.beta, self.planes, self.core);
+        let (flow, forces, circ) = self.forces_at(mesh, point, deldes, fast);
         let hinges = hinge_moments(mesh, &forces, refs);
         let dcp: Vec<f64> = forces.iter().map(|f| f.dcp).collect();
         let mut strips = strip_forces(mesh, &forces, r);

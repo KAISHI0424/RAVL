@@ -54,6 +54,8 @@
 //! TPVU <j> <GAMS_U(1:6)> <VY_U(1:6)> <VZ_U(1:6)>   (after each TPV row)
 //! TPFF <CLFF> <CYFF> <CDFF> <SPANEF>      (Trefftz-plane totals, T329)
 //! TPFFU|TPFFD|TPFFG <n> ...               (their sensitivities: unit, control, design)
+//! DCPN <i> <DCP(i)> <DCP_U(i,1..6)>   (SFFORC with the near-field option LNFLD_WV
+//!       on, T356; files with bodies only, sampled rows, last)
 //! ```
 //!
 //! The sampled rows are [`solver_rows`]. Other lines are AVL's own messages,
@@ -74,6 +76,57 @@ pub const SOLVER_CASES: [&str; 6] = ["vanilla", "plane", "bd", "b737", "testdes"
 /// dump (T085). They are not in [`SOLVER_CASES`], whose counts many tests
 /// pin.
 pub const VISCOUS_CASES: [&str; 2] = ["testcdcl-section", "testcdcl_surface"];
+
+/// More samples with a solver dump (T815, T816, T817): the samples whose
+/// first run case AVL solves without trim (T089), up to 1618 vortices,
+/// except `h` and `gap`: `h`'s side-velocity unit solution is rounding
+/// noise (about 1e-20) that only glibc's libm reproduces, and `gap`'s
+/// closely stacked wings amplify libm's last-digit differences to about
+/// 3e-12 of the peak velocity under musl, past the 1e-12 off-glibc
+/// allowance; both wait for a rule (T820 in `TASKS.md`).
+/// The solver checks (AIC, unit solutions, GAMSUM, VELSUM) run on them too;
+/// they are kept apart from [`SOLVER_CASES`], whose counts many tests pin.
+pub const EXTRA_SOLVER_CASES: [&str; 37] = [
+    "btest",
+    "btest2",
+    "circle",
+    "ellip",
+    "ellip2",
+    "h0",
+    "h05",
+    "h10",
+    "h20",
+    "har",
+    "hers",
+    "hers-zimg05",
+    "hers-zsym05",
+    "hershey",
+    "sample",
+    "square",
+    "sub",
+    "sweeptest",
+    "test",
+    "vanilla2",
+    "wing",
+    // T816: 301 to 800 vortices.
+    "asond",
+    "asondnaca",
+    "al",
+    "allegro",
+    "h03",
+    "suprabad",
+    "longwing",
+    "ow",
+    "h6",
+    "ttest",
+    "ttest0cam",
+    // T817: 960 to 1618 vortices (dumps of 2.3 to 6.7 MB).
+    "ellipg",
+    "d81",
+    "supra-big",
+    "hers-gp10",
+    "d81t",
+];
 
 /// The flight state of a solver dump's GAMSUM rows.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -177,6 +230,104 @@ pub struct TotalRow {
     pub force: ForceRow,
     /// `CDVTOT`.
     pub cdv: f64,
+}
+
+/// AERO again at the dump's second flight state (T353): GDCALC's second
+/// state, with the same deflections and design values as the first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SecondState {
+    /// The flight state: alpha, beta (radians), `VINF`, `WROT`.
+    pub state: FlightState,
+    /// The strip forces, strips 1, 2, ... in order (as `FSTRIP`).
+    pub strips: Vec<ForceRow>,
+    /// The totals (as `FTOT`).
+    pub total: Option<TotalRow>,
+    /// The totals' unit sensitivities (as `FTOTU`), n = 1..6.
+    pub total_u: Vec<ForceRow>,
+    /// `DCP(i)` and `DCP_U(i, 1..6)` on the sampled rows (as `DCP`).
+    pub dcp: Vec<(usize, f64, [f64; 6])>,
+    /// `CHINGE(l)` and `CHINGE_U(l, 1..6)`, every control (T822; empty
+    /// without controls).
+    pub hinge: Vec<(f64, [f64; 6])>,
+    /// TPFORC's `CLFF`, `CYFF`, `CDFF`, `SPANEF` (T823).
+    pub far_field: Option<FarFieldRow>,
+    /// The totals' control sensitivities (as `FTOTD`, T825).
+    pub total_d: Vec<ForceRow>,
+    /// The totals' design sensitivities (as `FTOTG`).
+    pub total_g: Vec<ForceRow>,
+    /// Each body's forces (as `FBODY`, T826).
+    pub bodies: Vec<ForceRow>,
+    /// Each surface's forces (as `FSURF`, T827).
+    pub surfaces: Vec<ForceRow>,
+    /// Each strip's spanloading and strip-local loads (as `FSPAN`, T828).
+    pub span: Vec<SpanRow>,
+    /// Each strip's viscous drag `CDV_LSTRP` (T829; 0 without a polar).
+    pub strip_cdv: Vec<f64>,
+    /// Each surface's viscous drag `CDVSURF`.
+    pub surface_cdv: Vec<f64>,
+    /// The totals at the same state with `CDREF = 0.02` (`S3TOT`, T830).
+    pub cdref_total: Option<TotalRow>,
+    /// Their unit sensitivities (`S3TOTU`).
+    pub cdref_total_u: Vec<ForceRow>,
+    /// The totals at a third state (alpha 15 deg, beta -10 deg, `WROT` =
+    /// (0.2, -0.15, 0.1), no `CDREF`; `S4TOT`, T832).
+    pub third_total: Option<TotalRow>,
+    /// Their unit sensitivities (`S4TOTU`).
+    pub third_total_u: Vec<ForceRow>,
+}
+
+/// The rows after `S2STATE`, in order.
+const S2_KEYS: [&str; 17] = [
+    "S2STRIP", "S2TOT", "S2TOTU", "S2DCP", "S2HINGE", "S2TPFF", "S2TOTD", "S2TOTG", "S2FBODY",
+    "S2SURF", "S2SPAN", "S2CDV", "S2CDVS", "S3TOT", "S3TOTU", "S4TOT", "S4TOTU",
+];
+
+impl SecondState {
+    /// The rows read of each [`S2_KEYS`] kind.
+    fn counts(&self) -> [usize; 17] {
+        [
+            self.strips.len(),
+            usize::from(self.total.is_some()),
+            self.total_u.len(),
+            self.dcp.len(),
+            self.hinge.len(),
+            usize::from(self.far_field.is_some()),
+            self.total_d.len(),
+            self.total_g.len(),
+            self.bodies.len(),
+            self.surfaces.len(),
+            self.span.len(),
+            self.strip_cdv.len(),
+            self.surface_cdv.len(),
+            usize::from(self.cdref_total.is_some()),
+            self.cdref_total_u.len(),
+            usize::from(self.third_total.is_some()),
+            self.third_total_u.len(),
+        ]
+    }
+}
+
+/// The rows a complete second state has of each [`S2_KEYS`] kind.
+fn second_full(d: &SolverDump, sampled: usize) -> [usize; 17] {
+    [
+        d.strip_forces.len(),
+        1,
+        6,
+        sampled,
+        d.ncontrol,
+        1,
+        d.ncontrol,
+        d.ndesign,
+        d.nbody,
+        d.surface_forces.len(),
+        d.strip_forces.len(),
+        d.strip_forces.len(),
+        d.surface_forces.len(),
+        1,
+        6,
+        1,
+        6,
+    ]
 }
 
 /// TPFORC's wake trace of one strip (T327): its last vortex's bound-leg
@@ -305,6 +456,9 @@ pub struct SolverDump {
     /// SFFORC's `DCP(i)` and `DCP_U(i, 1..6)` on the sampled rows `i`
     /// (1-based).
     pub dcp: Vec<(usize, f64, [f64; 6])>,
+    /// SFFORC's `DCP(i)` and `DCP_U(i, 1..6)` with the near-field option
+    /// `LNFLD_WV` on (T356; files with bodies only, empty otherwise).
+    pub dcp_near: Vec<(usize, f64, [f64; 6])>,
     /// `DCP_D(i, n)` on the sampled rows: `dcp_d[n]` holds (row, value).
     pub dcp_d: Vec<Vec<(usize, f64)>>,
     /// `DCP_G(i, n)` on the sampled rows.
@@ -361,6 +515,8 @@ pub struct SolverDump {
     pub hinge_d: Vec<Vec<f64>>,
     /// `CHINGE_G(l, n)`: `hinge_g[l][n]`.
     pub hinge_g: Vec<Vec<f64>>,
+    /// AERO at the second flight state (T353; None in older dumps).
+    pub second: Option<SecondState>,
     /// AVL's own messages.
     pub messages: Vec<String>,
 }
@@ -383,19 +539,31 @@ pub fn reference_solver(case: &str) -> Result<SolverDump, DataError> {
     parse_solver(&text).map_err(|e| DataError(format!("{}: {}", path.display(), e.0)))
 }
 
-const KEYS: [&str; 52] = [
+/// Every row key of a solver dump, in the order the rows come (described
+/// in `docs/solver-dump.md`).
+#[must_use]
+pub fn solver_keys() -> &'static [&'static str] {
+    &KEYS
+}
+
+const KEYS: [&str; 71] = [
     "SOLVER", "LVNC", "AICS", "AIC", "GAM", "GAMD", "GAMG", "STATE", "DELCON", "GAMS", "GAMSD",
     "DELDES", "GAMSG", "SRC", "VEL", "VSRD", "VELU", "VELD", "VELG", "GDSTATE", "GDD", "GDG",
     "FSTRIP", "FSPAN", "FSURF", "FSURFL", "DCP", "DCPD", "DCPG", "FSTRU", "FSTRD", "FSTRG",
     "FSURU", "FSURD", "FSURG", "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT",
-    "TPV", "TPVU", "TPFF", "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG",
+    "TPV", "TPVU", "TPFF", "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG", "DCPN",
+    "S2STATE", "S2STRIP", "S2TOT", "S2TOTU", "S2DCP", "S2HINGE", "S2TPFF", "S2TOTD", "S2TOTG",
+    "S2FBODY", "S2SURF", "S2SPAN", "S2CDV", "S2CDVS", "S3TOT", "S3TOTU", "S4TOT", "S4TOTU",
 ];
 
 /// The body and total rows after the sensitivity rows (T324), then the
-/// Trefftz-plane rows (T327), then the hinge moments (T099).
-const TAIL_KEYS: [&str; 17] = [
+/// Trefftz-plane rows (T327), then the hinge moments (T099), the
+/// near-field loading (T356) and the second state (T353).
+const TAIL_KEYS: [&str; 36] = [
     "FBODY", "DCPB", "FTOT", "FTOTU", "FTOTD", "FTOTG", "BTOTU", "TPRT", "TPV", "TPVU", "TPFF",
-    "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG",
+    "TPFFU", "TPFFD", "TPFFG", "HINGE", "HINGED", "HINGEG", "DCPN", "S2STATE", "S2STRIP", "S2TOT",
+    "S2TOTU", "S2DCP", "S2HINGE", "S2TPFF", "S2TOTD", "S2TOTG", "S2FBODY", "S2SURF", "S2SPAN",
+    "S2CDV", "S2CDVS", "S3TOT", "S3TOTU", "S4TOT", "S4TOTU",
 ];
 
 /// The sensitivity rows after the DCP rows (T323).
@@ -556,6 +724,9 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
         let tail_started = !d.body_forces.is_empty() || !d.body_dcp.is_empty() || d.total.is_some();
         if tail_started && !TAIL_KEYS.contains(&key) {
             return Err(f.err("after the FBODY and FTOT rows"));
+        }
+        if d.second.is_some() && !["S2", "S3", "S4"].iter().any(|p| key.starts_with(p)) {
+            return Err(f.err("after the S2STATE row"));
         }
         if !d.strip_u.is_empty() && !DERIV_KEYS.contains(&key) && !TAIL_KEYS.contains(&key) {
             return Err(f.err("after the FSTRU rows"));
@@ -1123,7 +1294,7 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     let name = ["HINGE", "HINGED", "HINGEG"][p];
                     order(done[p] == full[p], &format!("every {name} row"))?;
                 }
-                if done[k + 1..].iter().any(|&c| c > 0) {
+                if done[k + 1..].iter().any(|&c| c > 0) || !d.dcp_near.is_empty() {
                     return Err(f.err("out of place"));
                 }
                 if done[k] >= full[k] {
@@ -1153,6 +1324,154 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
                     }
                     table.last_mut().unwrap().push(value);
                 }
+            }
+            "S2STATE" => {
+                let nc = d.ncontrol;
+                let hinges = d.hinge.len() == nc
+                    && d.hinge_d.iter().map(Vec::len).sum::<usize>() == nc * nc
+                    && d.hinge_g.iter().map(Vec::len).sum::<usize>() == nc * d.ndesign
+                    && d.far_field.is_some();
+                order(hinges, "every HINGEG row")?;
+                let near = if d.nbody > 0 { want_rows.len() } else { 0 };
+                order(d.dcp_near.len() == near, "every DCPN row")?;
+                if d.second.is_some() {
+                    return Err(f.err("a second one"));
+                }
+                d.second = Some(SecondState {
+                    state: FlightState {
+                        alpha: f.real()?,
+                        beta: f.real()?,
+                        vinf: f.vec3()?,
+                        wrot: f.vec3()?,
+                    },
+                    strips: Vec::new(),
+                    total: None,
+                    total_u: Vec::new(),
+                    dcp: Vec::new(),
+                    hinge: Vec::new(),
+                    far_field: None,
+                    total_d: Vec::new(),
+                    total_g: Vec::new(),
+                    bodies: Vec::new(),
+                    surfaces: Vec::new(),
+                    span: Vec::new(),
+                    strip_cdv: Vec::new(),
+                    surface_cdv: Vec::new(),
+                    cdref_total: None,
+                    cdref_total_u: Vec::new(),
+                    third_total: None,
+                    third_total_u: Vec::new(),
+                });
+            }
+            "S2STRIP" | "S2TOT" | "S2TOTU" | "S2DCP" | "S2HINGE" | "S2TPFF" | "S2TOTD"
+            | "S2TOTG" | "S2FBODY" | "S2SURF" | "S2SPAN" | "S2CDV" | "S2CDVS" | "S3TOT"
+            | "S3TOTU" | "S4TOT" | "S4TOTU" => {
+                let full = second_full(&d, want_rows.len());
+                let Some(s) = d.second.as_mut() else {
+                    return Err(f.err("before the S2STATE row"));
+                };
+                let k = S2_KEYS.iter().position(|&x| x == key).unwrap();
+                let done = s.counts();
+                for p in 0..k {
+                    if done[p] != full[p] {
+                        return Err(DataError(format!(
+                            "line {line}: {key} row before every {} row",
+                            S2_KEYS[p]
+                        )));
+                    }
+                }
+                if done[k + 1..].iter().any(|&c| c > 0) {
+                    return Err(f.err("out of place"));
+                }
+                if done[k] >= full[k] {
+                    return Err(f.err(&format!("more than {} rows", full[k])));
+                }
+                match key {
+                    "S2TOT" | "S3TOT" | "S4TOT" => {
+                        let row = Some(TotalRow {
+                            force: force_row(&mut f)?,
+                            cdv: f.real()?,
+                        });
+                        match key {
+                            "S2TOT" => s.total = row,
+                            "S3TOT" => s.cdref_total = row,
+                            _ => s.third_total = row,
+                        }
+                    }
+                    "S2DCP" => {
+                        let want = want_rows[done[3]];
+                        f.index(want)?;
+                        let v = f.real()?;
+                        s.dcp.push((want, v, six(&mut f)?));
+                    }
+                    "S2CDV" | "S2CDVS" => {
+                        f.index(done[k] + 1)?;
+                        let v = f.real()?;
+                        if key == "S2CDV" {
+                            s.strip_cdv.push(v);
+                        } else {
+                            s.surface_cdv.push(v);
+                        }
+                    }
+                    "S2SPAN" => {
+                        f.index(done[k] + 1)?;
+                        s.span.push(SpanRow {
+                            cnc: f.real()?,
+                            cl: f.real()?,
+                            cd: f.real()?,
+                            cm_c4: f.real()?,
+                            ca: f.real()?,
+                            cn: f.real()?,
+                            cl_perp: f.real()?,
+                            cl_local: f.real()?,
+                            cm_le: f.real()?,
+                        });
+                    }
+                    "S2HINGE" => {
+                        f.index(done[4] + 1)?;
+                        let v = f.real()?;
+                        s.hinge.push((v, six(&mut f)?));
+                    }
+                    "S2TPFF" => {
+                        s.far_field = Some(FarFieldRow {
+                            cl: f.real()?,
+                            cy: f.real()?,
+                            cd: f.real()?,
+                            spanef: f.real()?,
+                        });
+                    }
+                    _ => {
+                        f.index(done[k] + 1)?;
+                        let row = force_row(&mut f)?;
+                        match key {
+                            "S2STRIP" => s.strips.push(row),
+                            "S2TOTU" => s.total_u.push(row),
+                            "S2TOTD" => s.total_d.push(row),
+                            "S2TOTG" => s.total_g.push(row),
+                            "S2FBODY" => s.bodies.push(row),
+                            "S3TOTU" => s.cdref_total_u.push(row),
+                            "S4TOTU" => s.third_total_u.push(row),
+                            _ => s.surfaces.push(row),
+                        }
+                    }
+                }
+            }
+            "DCPN" => {
+                let nc = d.ncontrol;
+                let hinges = d.hinge.len() == nc
+                    && d.hinge_d.iter().map(Vec::len).sum::<usize>() == nc * nc
+                    && d.hinge_g.iter().map(Vec::len).sum::<usize>() == nc * d.ndesign
+                    && d.far_field.is_some();
+                order(hinges, "every HINGEG row")?;
+                if d.nbody == 0 {
+                    return Err(f.err("in a file without bodies"));
+                }
+                let Some(&want) = want_rows.get(d.dcp_near.len()) else {
+                    return Err(f.err(&format!("more than {} sampled rows", want_rows.len())));
+                };
+                f.index(want)?;
+                let v = f.real()?;
+                d.dcp_near.push((want, v, six(&mut f)?));
             }
             "FSURFL" => {
                 order(!d.surface_forces.is_empty(), "the FSURF rows")?;
@@ -1329,6 +1648,13 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
             d.surface_forces.len()
         )));
     }
+    if !d.dcp_near.is_empty() && d.dcp_near.len() != d.dcp.len() {
+        return Err(DataError(format!(
+            "{} DCPN rows for {} DCP rows",
+            d.dcp_near.len(),
+            d.dcp.len()
+        )));
+    }
     if !d.hinge.is_empty() {
         let got = [
             d.hinge.len(),
@@ -1387,6 +1713,15 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
         if got != want {
             return Err(DataError(format!(
                 "DCP, DCPD, DCPG rows: {got:?}, expected {want:?}"
+            )));
+        }
+    }
+    if let Some(s) = &d.second {
+        let (got, want) = (s.counts(), second_full(&d, want_rows.len()));
+        if got != want {
+            return Err(DataError(format!(
+                "{} rows: {got:?}, expected {want:?}",
+                S2_KEYS.join(", ")
             )));
         }
     }
@@ -2425,6 +2760,207 @@ mod tests {
         t += &format!("HINGE 1 {TWO} {ONE} {TWO} {ONE} {TWO} {ONE} {TWO}\n");
         t += &format!("HINGED 1 1 {ONE}\nHINGEG 1 1 {TWO}\n");
         t
+    }
+
+    #[test]
+    fn near_field_rows() {
+        // Without bodies a DCPN row is refused.
+        let t = with_hinge();
+        let last = t.lines().count();
+        let row = format!("DCPN 1 {ONE} {ONE} {ONE} {ONE} {ONE} {ONE} {ONE}\n");
+        assert_eq!(
+            err(&(t.clone() + &row)),
+            format!("line {}: DCPN row: in a file without bodies", last + 1)
+        );
+        // bd's dump (a body): every sampled row, last; a missing row, a
+        // row too many and a HINGE row after them are refused.
+        // (Its second-state rows, T353, are left out here.)
+        let path = crate::outputs_dir().join("bd/solver.txt");
+        let bd: String = std::fs::read_to_string(path)
+            .unwrap()
+            .replace("\r\n", "\n")
+            .lines()
+            .filter(|l| !["S2", "S3", "S4"].iter().any(|p| l.starts_with(p)))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        let d = parse_solver(&bd).unwrap();
+        assert!(d.second.is_none());
+        assert_eq!(d.dcp_near.len(), d.dcp.len());
+        assert_eq!(
+            d.dcp_near.iter().map(|r| r.0).collect::<Vec<_>>(),
+            d.dcp.iter().map(|r| r.0).collect::<Vec<_>>()
+        );
+        let lines: Vec<&str> = bd.lines().collect();
+        let first = lines.iter().position(|l| l.starts_with("DCPN ")).unwrap();
+        assert!(lines[first..].iter().all(|l| l.starts_with("DCPN ")));
+        let without_last: String = lines[..lines.len() - 1]
+            .iter()
+            .map(|l| format!("{l}\n"))
+            .collect();
+        assert_eq!(
+            err(&without_last),
+            format!("{} DCPN rows for {} DCP rows", d.dcp.len() - 1, d.dcp.len())
+        );
+        let n = lines.len();
+        let extra = bd.clone() + lines[n - 1] + "\n";
+        assert_eq!(
+            err(&extra),
+            format!(
+                "line {}: DCPN row: more than {} sampled rows",
+                n + 1,
+                d.dcp.len()
+            )
+        );
+        let hinge = bd.clone() + &format!("HINGE 3 {ONE} {ONE} {ONE} {ONE} {ONE} {ONE} {ONE}\n");
+        assert_eq!(
+            err(&hinge),
+            format!("line {}: HINGE row: out of place", n + 1)
+        );
+    }
+
+    /// A reference dump with `\n` line ends.
+    fn reference_text(case: &str) -> String {
+        let path = crate::outputs_dir().join(case).join("solver.txt");
+        std::fs::read_to_string(path).unwrap().replace("\r\n", "\n")
+    }
+
+    /// The text of `lines` with `\n` after each.
+    fn joined(lines: &[&str]) -> String {
+        lines.iter().map(|l| format!("{l}\n")).collect()
+    }
+
+    #[test]
+    fn second_state_rows() {
+        // plane (no body): S2STATE after the HINGEG rows, then every
+        // strip, the totals, six unit rows and the sampled DCP rows.
+        let plane = reference_text("plane");
+        let d = parse_solver(&plane).unwrap();
+        let s = d.second.as_ref().unwrap();
+        assert_eq!(s.hinge.len(), 3);
+        assert!(s.far_field.is_some());
+        assert_eq!(s.total_d.len(), 3);
+        assert!(s.total_g.is_empty());
+        assert_eq!(d.ncontrol, 3);
+        let dtr = std::f64::consts::PI / 180.0;
+        assert_eq!(s.state.alpha, -3.0 * dtr);
+        assert_eq!(s.state.beta, 4.0 * dtr);
+        assert_eq!(s.state.wrot, [-0.07, 0.09, 0.02]);
+        assert_eq!(s.strips.len(), d.strip_forces.len());
+        assert!(s.total.is_some());
+        assert_eq!(s.total_u.len(), 6);
+        assert_eq!(
+            s.dcp.iter().map(|r| r.0).collect::<Vec<_>>(),
+            d.dcp.iter().map(|r| r.0).collect::<Vec<_>>()
+        );
+        let lines: Vec<&str> = plane.lines().collect();
+        let n = lines.len();
+        let at = |key: &str| lines.iter().position(|l| l.starts_with(key)).unwrap();
+        let (state, tot, hinge) = (at("S2STATE "), at("S2TOT "), at("S2HINGE "));
+        let (tpff, surf, span) = (at("S2TPFF "), at("S2SURF "), at("S2SPAN "));
+        let (cdv, s3, s4) = (at("S2CDV "), at("S3TOT "), at("S4TOT "));
+        let nf = d.surface_forces.len();
+        assert_eq!(s.surfaces.len(), nf);
+        assert!(
+            lines[state..]
+                .iter()
+                .all(|l| ["S2", "S3", "S4"].iter().any(|p| l.starts_with(p)))
+        );
+        let (rows, ns) = (d.dcp.len(), s.strips.len());
+        let mut cases: Vec<(String, String)> = vec![
+            (
+                joined(&lines[..n - 1]),
+                format!(
+                    "S2STRIP, S2TOT, S2TOTU, S2DCP, S2HINGE, S2TPFF, S2TOTD, S2TOTG, S2FBODY, \
+                     S2SURF, S2SPAN, S2CDV, S2CDVS, S3TOT, S3TOTU, S4TOT, S4TOTU rows: \
+                     [{ns}, 1, 6, {rows}, 3, 1, 3, 0, 0, {nf}, {ns}, {ns}, {nf}, 1, 6, 1, 5], \
+                     expected [{ns}, 1, 6, {rows}, 3, 1, 3, 0, 0, {nf}, {ns}, {ns}, {nf}, 1, 6, 1, 6]"
+                ),
+            ),
+            (
+                plane.clone() + lines[n - 1] + "\n",
+                format!("line {}: S4TOTU row: more than 6 rows", n + 1),
+            ),
+            (
+                joined(&[&lines[..s4], &[lines[s4 - 1]], &lines[s4..]].concat()),
+                format!("line {}: S3TOTU row: more than 6 rows", s4 + 1),
+            ),
+            (
+                joined(&[&lines[..s3], &[lines[s3 - 1]], &lines[s3..]].concat()),
+                format!("line {}: S2CDVS row: more than {nf} rows", s3 + 1),
+            ),
+            (
+                joined(&[&lines[..cdv], &[lines[cdv - 1]], &lines[cdv..]].concat()),
+                format!("line {}: S2SPAN row: more than {ns} rows", cdv + 1),
+            ),
+            (
+                joined(&[&lines[..span], &[lines[span - 1]], &lines[span..]].concat()),
+                format!("line {}: S2SURF row: more than {nf} rows", span + 1),
+            ),
+            (
+                joined(&[&lines[..surf], &[lines[surf - 1]], &lines[surf..]].concat()),
+                format!("line {}: S2TOTD row: more than 3 rows", surf + 1),
+            ),
+            (
+                joined(&[&lines[..tpff - 1], &lines[tpff..]].concat()),
+                format!("line {tpff}: S2TPFF row before every S2HINGE row"),
+            ),
+            (
+                joined(&[&lines[..tpff], &lines[tpff + 1..]].concat()),
+                format!("line {}: S2TOTD row before every S2TPFF row", tpff + 1),
+            ),
+            (
+                joined(&[&lines[..hinge - 1], &lines[hinge..]].concat()),
+                format!("line {hinge}: S2HINGE row before every S2DCP row"),
+            ),
+            (
+                joined(&[&lines[..=hinge], &[lines[hinge - 1]], &lines[hinge + 1..]].concat()),
+                format!("line {}: S2DCP row: out of place", hinge + 2),
+            ),
+            (
+                plane.clone() + lines[state] + "\n",
+                format!("line {}: S2STATE row: a second one", n + 1),
+            ),
+            (
+                plane.clone() + &format!("HINGE 1 {ONE} {ONE} {ONE} {ONE} {ONE} {ONE} {ONE}\n"),
+                format!("line {}: HINGE row: after the S2STATE row", n + 1),
+            ),
+            (
+                joined(&[&lines[..state], &lines[state + 1..]].concat()),
+                format!("line {}: S2STRIP row: before the S2STATE row", state + 1),
+            ),
+            (
+                joined(&[&lines[..tot - 1], &lines[tot..]].concat()),
+                format!("line {}: S2TOT row before every S2STRIP row", tot),
+            ),
+            (
+                joined(&[&lines[..tot], &lines[tot + 1..]].concat()),
+                format!("line {}: S2TOTU row before every S2TOT row", tot + 1),
+            ),
+            (
+                joined(&[&lines[..=tot], &[lines[tot - 1]], &lines[tot + 1..]].concat()),
+                format!("line {}: S2STRIP row: out of place", tot + 2),
+            ),
+        ];
+        // bd (a body): S2STATE needs every DCPN row first.
+        let bd = reference_text("bd");
+        let bl: Vec<&str> = bd.lines().collect();
+        let bs = bl.iter().position(|l| l.starts_with("S2STATE ")).unwrap();
+        assert!(bl[bs - 1].starts_with("DCPN "));
+        cases.push((
+            joined(&[&bl[..bs - 1], &bl[bs..]].concat()),
+            format!("line {}: S2STATE row before every DCPN row", bs),
+        ));
+        let bd_second = parse_solver(&bd).unwrap().second.unwrap();
+        assert_eq!(bd_second.bodies.len(), 1);
+        // bd has one body: a second S2FBODY row is refused.
+        let fb = bl.iter().position(|l| l.starts_with("S2FBODY ")).unwrap();
+        cases.push((
+            joined(&[&bl[..=fb], &[bl[fb]], &bl[fb + 1..]].concat()),
+            format!("line {}: S2FBODY row: more than 1 rows", fb + 2),
+        ));
+        for (text, want) in cases {
+            assert_eq!(err(&text), want);
+        }
     }
 
     #[test]

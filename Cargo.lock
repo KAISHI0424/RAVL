@@ -1339,6 +1339,7 @@ dependencies = [
  "criterion",
  "faer",
  "proptest",
+ "ravl-dyn",
  "ravl-geom",
  "ravl-io",
  "ravl-testdata",
@@ -1370,7 +1371,9 @@ dependencies = [
 name = "ravl-dyn"
 version = "0.0.1"
 dependencies = [
+ "faer",
  "proptest",
+ "ravl-io",
  "ravl-testdata",
 ]
 

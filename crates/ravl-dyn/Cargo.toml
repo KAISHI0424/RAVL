@@ -8,6 +8,8 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+faer = { workspace = true }
+ravl-io = { path = "../ravl-io" }
 
 [dev-dependencies]
 proptest = { workspace = true }

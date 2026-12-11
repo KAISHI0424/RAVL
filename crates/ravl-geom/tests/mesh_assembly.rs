@@ -149,6 +149,27 @@ fn check(case: &str) -> usize {
         if !w.name.contains('\u{fffd}') {
             assert_eq!(s.name.trim_end(), w.name, "{at}");
         }
+        // T303: ENCALC's SSURF, CAVESURF, LNCOMP and flags.
+        assert_eq!(
+            (
+                usize::try_from(s.component).ok(),
+                [s.sheds_wake, s.sees_freestream, s.in_total_loads]
+            ),
+            (Some(w.component), w.flags),
+            "{at}"
+        );
+        c.eq_tol(
+            &format!("surface {} SSURF", n + 1),
+            s.area,
+            w.area,
+            1e-12 * w.area.abs().max(1.0),
+        );
+        c.eq_tol(
+            &format!("surface {} CAVESURF", n + 1),
+            s.mean_chord,
+            w.mean_chord,
+            1e-12 * w.mean_chord.abs().max(1.0),
+        );
     }
     for (j, (s, w)) in m.strips.iter().zip(&d.strips).enumerate() {
         let at = format!("strip {}", j + 1);
@@ -167,6 +188,16 @@ fn check(case: &str) -> usize {
         c.eq(&format!("{at} AINC1"), s.incidence_edges[0], w.ainc1);
         c.eq(&format!("{at} AINC2"), s.incidence_edges[1], w.ainc2);
         c.eq(&format!("{at} AINC"), s.incidence, w.ainc);
+        // T303: ENCALC's strip axes on every strip.
+        c.v3_tol(&format!("{at} ESS"), s.spanwise, w.ess, 1e-12);
+        c.eq_tol(&format!("{at} ENSY"), s.trefftz_normal_y, w.ens[0], 1e-12);
+        c.eq_tol(&format!("{at} ENSZ"), s.trefftz_normal_z, w.ens[1], 1e-12);
+        c.v3(&format!("{at} SREF"), s.reference_point, w.sref);
+        // T302: AINC_G (the dump's zeros when it has no G row).
+        assert_eq!(s.incidence_g.len(), d.designs, "{case}: {at}");
+        for (n, (g, w)) in s.incidence_g.iter().zip(&w.ainc_g).enumerate() {
+            c.eq(&format!("{at} AINC_G {}", n + 1), *g, *w);
+        }
     }
     // ENCALC's strip axes, on the strips the encalc_input probe prints.
     for r in axis_rows(case) {
@@ -233,6 +264,23 @@ fn check(case: &str) -> usize {
                 }
             }
         }
+        // T302: ENC_G, ENV_G.
+        assert_eq!(v.normal_control_g.len(), d.designs, "{case}: {at}");
+        for n in 0..d.designs {
+            let what = format!("{at} design {}", n + 1);
+            let (enc_g, env_g) = (v.normal_control_g[n], v.normal_vortex_g[n]);
+            match d.design_gain(i + 1, n + 1) {
+                Some(r) => {
+                    c.v3_tol(&format!("{what} ENC_G"), enc_g, r.enc_g, 1e-12);
+                    c.v3_tol(&format!("{what} ENV_G"), env_g, r.env_g, 1e-12);
+                }
+                None => {
+                    let all = [enc_g.x, enc_g.y, enc_g.z, env_g.x, env_g.y, env_g.z];
+                    assert!(all.iter().all(|x| *x == 0.0), "{case}: {what}: {all:?}");
+                    c.values += 6;
+                }
+            }
+        }
     }
     assert_eq!(
         (m.bodies.len(), m.body_nodes.len()),
@@ -261,16 +309,17 @@ fn check(case: &str) -> usize {
 fn vanilla_and_b737_match_avls_arrays() {
     // 41 strips x 16 values + 294 vortices x (19 + 6 normals + 7 x 4
     // controls) values, and the same for b737 (5 controls); plus 8 axis
-    // values per strip the probe prints (it samples files over 40 strips).
+    // values per strip the probe prints (it samples files over 40 strips);
+    // plus (T303) the dump's 8 axis values per strip and 2 per surface.
     let axes = |case| 8 * axis_rows(case).len();
     assert_eq!(axes("vanilla"), 8 * 8);
     assert_eq!(
         check("vanilla"),
-        41 * 16 + axes("vanilla") + 294 * (19 + 6 + 7 * 4)
+        41 * (16 + 8) + 5 * 2 + axes("vanilla") + 294 * (19 + 6 + 7 * 4)
     );
     assert_eq!(
         check("b737"),
-        137 * 16 + axes("b737") + 1505 * (19 + 6 + 7 * 5)
+        137 * (16 + 8) + 11 * 2 + axes("b737") + 1505 * (19 + 6 + 7 * 5)
     );
 }
 

@@ -105,7 +105,7 @@ pub use unit::{
 };
 pub use velsum::{
     PointVelocities, UnitVelocities, Velocities, VelocityMatrices, unit_velocities,
-    velocity_matrices, velsum,
+    velocity_matrices, velsum, velsum_fast,
 };
 pub use vortex::vorvelc;
 

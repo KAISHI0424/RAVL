@@ -216,7 +216,7 @@ The schema is `docs/schema/solve.schema.json`. For `test.avl`, shortened
 (`...`):
 
 ```text
-{"cases":[{"axes":"standard","case":1,"configuration":"Plane Vanilla","controls":[{"deflection":0.0,"name":"flap"},...],"counts":{"strips":41,"surfaces":5,"vortices":294},"designs":[],"reference":{"Bref":10.0,"Cref":1.0,"Sref":8.0,"xyz":[0.5,0.0,0.0]},"state":{"Mach":0.0,"alpha":0.0,...},"surfaces":[{"CD":0.009737505646811436,...,"name":"Wing","strips":[{"Xle":0.0008555138625701231,...,"number":1,"xcp":0.3412965126329519},...]},...],"title":"-unnamed-","totals":{"CD":...,...},"trim":[{"alpha":0.0,"beta":0.0,"deflections":[0.0,0.0,0.0,0.0],"largest_residual":0.0,...}]}],"file":"test.avl","run":"test.run","skipped":[]}
+{"cases":[{"axes":"standard","case":1,"configuration":"Plane Vanilla","controls":[{"deflection":0.0,"name":"flap"},...],"counts":{"strips":41,"surfaces":5,"vortices":294},"designs":[],"reference":{"Bref":10.0,"Cref":1.0,"Sref":8.0,"xyz":[0.5,0.0,0.0]},"state":{"Mach":0.0,"alpha":0.0,...},"surfaces":[{"CD":0.009737505646811436,...,"name":"Wing","strips":[{"Xle":0.0008555138625701231,...,"number":1,"xcp":0.3412965126329519},...]},...],"title":"-unnamed-","totals":{"CD":...,...},"trim":[{"alpha":0.0,"beta":0.0,"deflections":[0.0,0.0,0.0,0.0],"largest_residual":0.0,...}],"warnings":[]}],"file":"test.avl","run":"test.run","skipped":[]}
 ```
 
 | Key | Type | Meaning |
@@ -253,6 +253,9 @@ Each case holds:
   `qc/2V`, `rb/2V`, then each deflection), and the constraint residuals
   there with their largest magnitude. A direct case lists the one step
   EXEC takes on it (its numbers come from the direct solve);
+- `warnings` (T940): RAVL's own solver warnings for the case, as the text
+  `ravl solve` also prints on stderr (T1015), such as a nearly singular
+  influence matrix; AVL gives none, so it is usually empty;
 - each strip: `number` (from 1, across surfaces), `Xle`, `Yle`, `Zle`,
   `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`,
   `cm_LE` (the FS listing's columns) and `xcp` (`0.25 - cm_c4/cl`, or 999
@@ -275,7 +278,7 @@ message (exit code 1).
 For `plane.avl` (trimmed in 3 steps), shortened (`...`):
 
 ```text
-{"cases":[{"axes":"standard","case":1,"configuration":"Plane Vanilla","controls":[{"deflection":-2.6914097853543155e-17,"name":"aileron"},...],"counts":{"strips":56,"surfaces":5,"vortices":56},"designs":[],"reference":{"Bref":15.0,"Cref":1.0,"Sref":12.0,"xyz":[0.02463,0.0,0.2239]},"state":{"Mach":0.0,"alpha":-0.14549597427473168,...},"surfaces":[...],"title":"-unnamed-","totals":{"CD":0.01103301984417777,...},"trim":[{"alpha":0.0,"beta":0.0,...},...]}],"file":"plane.avl","run":"plane.run","skipped":[]}
+{"cases":[{"axes":"standard","case":1,"configuration":"Plane Vanilla","controls":[{"deflection":-2.6914097853543155e-17,"name":"aileron"},...],"counts":{"strips":56,"surfaces":5,"vortices":56},"designs":[],"reference":{"Bref":15.0,"Cref":1.0,"Sref":12.0,"xyz":[0.02463,0.0,0.2239]},"state":{"Mach":0.0,"alpha":-0.14549597427473168,...},"surfaces":[...],"title":"-unnamed-","totals":{"CD":0.01103301984417777,...},"trim":[{"alpha":0.0,"beta":0.0,...},...],"warnings":[]}],"file":"plane.avl","run":"plane.run","skipped":[]}
 ```
 
 ## `ravl derivs --json <file.avl>` (T735)

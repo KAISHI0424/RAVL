@@ -413,6 +413,14 @@
             "$ref": "#/$defs/step"
           },
           "minItems": 1
+        },
+        "warnings": {
+          "description": "RAVL's own solver warnings for this case (a nearly singular influence matrix); AVL gives none, so this is usually empty",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
       "additionalProperties": false,
@@ -428,7 +436,8 @@
         "designs",
         "totals",
         "surfaces",
-        "trim"
+        "trim",
+        "warnings"
       ]
     },
     "skipped": {

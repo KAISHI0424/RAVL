@@ -90,6 +90,12 @@ fn invalid(v: &Value, schema: &Value, root: &Value, path: &str) -> Option<String
             return Some(format!("{path}: {v} is above {m}"));
         }
     }
+    if let Some(text) = v.as_str()
+        && let Some(n) = s.get("minLength").and_then(Value::as_u64)
+        && (text.chars().count() as u64) < n
+    {
+        return Some(format!("{path}: {v} is shorter than {n}"));
+    }
     if let Some(a) = v.as_array() {
         if let Some(n) = s.get("minItems").and_then(Value::as_u64)
             && (a.len() as u64) < n
@@ -180,7 +186,7 @@ fn validator() {
         "properties": {
             "a": {"type": "integer", "minimum": 1, "maximum": 3},
             "b": {"type": "array", "items": {"$ref": "#/$defs/f"}, "minItems": 2, "maxItems": 2},
-            "c": {"type": ["string", "null"]},
+            "c": {"type": ["string", "null"], "minLength": 2},
             "d": {"const": 0.0},
         },
         "required": ["a", "b"],
@@ -190,6 +196,11 @@ fn validator() {
     assert_eq!(ok(json!({"a": 1, "b": [1.5, "NaN"]})), None);
     assert_eq!(ok(json!({"a": 3, "b": [0, 0], "c": null, "d": 0})), None);
     assert_eq!(ok(json!({"b": [0, 0]})).unwrap(), "$: no key a");
+    assert_eq!(ok(json!({"a": 1, "b": [0, 0], "c": "ab"})), None);
+    assert_eq!(
+        ok(json!({"a": 1, "b": [0, 0], "c": "a"})).unwrap(),
+        "$.c: \"a\" is shorter than 2"
+    );
     assert_eq!(
         ok(json!({"a": 1.5, "b": [0, 0]})).unwrap(),
         "$.a: 1.5 is not \"integer\""
@@ -555,6 +566,9 @@ fn solve_outputs() {
         ("/cases/0/trim", json!([])),
         ("/cases/0/trim/0/wrot", json!([0, 0])),
         ("/cases/0/trim/0/step/0", json!(null)),
+        ("/cases/0/warnings", json!(null)),
+        ("/cases/0/warnings", json!([1])),
+        ("/cases/0/warnings", json!([""])),
     ] {
         let mut bad = ravl(&dir, &["solve", "--json", "test.avl"]);
         *bad.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;

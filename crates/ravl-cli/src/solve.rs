@@ -1038,6 +1038,13 @@ impl Model<'_> {
             ]),
             "surfaces": surfaces,
             "trim": trim,
+            // T940: RAVL's own solver warnings (T995), as text.
+            "warnings": s
+                .solution
+                .warnings
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>(),
         }))
     }
 

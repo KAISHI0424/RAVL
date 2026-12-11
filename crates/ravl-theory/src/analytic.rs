@@ -1180,6 +1180,62 @@ pub fn plates_with_image_2d(
         .collect()
 }
 
+/// Weissinger's 3/4-chord ("L-method") span load of a straight-tapered,
+/// swept, flat half wing mirrored at y = 0: `n` equal strips over the half
+/// span `half_span`, root chord `c_root` with its leading edge at x = 0,
+/// tip chord `c_tip` with its leading edge at `x_tip`. Each strip carries
+/// one horseshoe vortex, bound along its quarter-chord line between the
+/// strip edges and trailing to x = +∞, with the flow-tangency point at
+/// the three-quarter chord of the strip's middle; the mirror strips at
+/// −y carry the same circulation. Returns each strip's circulation `Γ`
+/// per unit free-stream speed and unit `sin α` (exact Biot-Savart, no
+/// vortex core, `1/(4π)` exact).
+///
+/// Source: J. Weissinger, *The Lift Distribution of Swept-Back Wings*,
+/// NACA TM 1120, 1947; Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd
+/// ed., section 12.2 (the horseshoe lattice with one chordwise vortex).
+pub fn weissinger_circulation(
+    half_span: f64,
+    c_root: f64,
+    x_tip: f64,
+    c_tip: f64,
+    n: usize,
+) -> Vec<f64> {
+    let le = |y: f64| x_tip * y / half_span;
+    let chord = |y: f64| c_root + (c_tip - c_root) * y / half_span;
+    let edge = |j: usize| half_span * j as f64 / n as f64;
+    let quarter = |y: f64| [le(y) + 0.25 * chord(y), y, 0.0];
+    // Downwash w at p of a unit horseshoe a -> b (bound) with legs to +x.
+    let w_at = |p: [f64; 3], a: [f64; 3], b: [f64; 3]| {
+        let r1 = [a[0] - p[0], a[1] - p[1], a[2] - p[2]];
+        let r2 = [b[0] - p[0], b[1] - p[1], b[2] - p[2]];
+        let n1 = (r1[0] * r1[0] + r1[1] * r1[1] + r1[2] * r1[2]).sqrt();
+        let n2 = (r2[0] * r2[0] + r2[1] * r2[1] + r2[2] * r2[2]).sqrt();
+        // Bound leg: (r1 x r2) (1/|r1| + 1/|r2|) / (|r1||r2| + r1.r2).
+        let cz = r1[0] * r2[1] - r1[1] * r2[0];
+        let dot = r1[0] * r2[0] + r1[1] * r2[1] + r1[2] * r2[2];
+        let mut w = cz * (1.0 / n1 + 1.0 / n2) / (n1 * n2 + dot);
+        // Trailing legs (a to +inf reversed, b to +inf), z = 0 plane.
+        w += (1.0 - r1[0] / n1) / r1[1];
+        w -= (1.0 - r2[0] / n2) / r2[1];
+        w / (4.0 * PI)
+    };
+    let mirror = |q: [f64; 3]| [q[0], -q[1], q[2]];
+    let mut a = vec![vec![0.0; n + 1]; n];
+    for (i, row) in a.iter_mut().enumerate() {
+        let yc = 0.5 * (edge(i) + edge(i + 1));
+        let p = [le(yc) + 0.75 * chord(yc), yc, 0.0];
+        for (j, cell) in row.iter_mut().take(n).enumerate() {
+            let (qa, qb) = (quarter(edge(j)), quarter(edge(j + 1)));
+            // The mirror runs from -y_b to -y_a, keeping the sense of rotation.
+            *cell = w_at(p, qa, qb) + w_at(p, mirror(qb), mirror(qa));
+        }
+        // Tangency: w + sin(alpha) = 0 per unit sin(alpha).
+        row[n] = -1.0;
+    }
+    solve_dense(a)
+}
+
 /// Gaussian elimination with partial pivoting of an augmented matrix.
 fn solve_dense(mut a: Vec<Vec<f64>>) -> Vec<f64> {
     let n = a.len();
@@ -1911,5 +1967,18 @@ mod tests {
         let a = plates_with_image_2d(&[(0.0, 0.5)], Some((0.0, -1.0)), 20);
         let b = plates_flat_2d(&[(0.0, 0.5)], Some(0.0), 20);
         assert!(a[0].0 > 2.0 * PI && b[0].0 < 2.0 * PI);
+    }
+
+    #[test]
+    fn weissinger_tends_to_two_dimensions() {
+        // A long unswept wing: the middle carries the 2D Γ = π c sin(α)
+        // per unit speed (lumped vortex at c/4, tangency at 3c/4).
+        let g = weissinger_circulation(200.0, 1.0, 0.0, 1.0, 400);
+        // About 1/AR short (AR 400): 0.25%.
+        assert!((g[0] / PI - 1.0).abs() < 5e-3, "{}", g[0] / PI);
+        // Taper keeps the root strip below a wider wing's.
+        let t = weissinger_circulation(1.0, 0.5, 0.0, 0.2, 16);
+        let r = weissinger_circulation(1.0, 0.5, 0.0, 0.5, 16);
+        assert!(t[0] < r[0] && t[15] < r[15]);
     }
 }

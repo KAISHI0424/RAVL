@@ -391,6 +391,15 @@ fn run<'i>(
                 r.solution_stale = false;
                 let mut text = String::new();
                 let res = reference_menu(r, cx.tables, *cx.irun, lines, &mut text);
+                // X, Y, Z set LSRD false: the solver's bodies' setup is
+                // built again about the new point at the next X (without a
+                // solver the flag stays for the caller).
+                if r.body_setup_stale
+                    && let Some(s) = cx.solver.as_deref_mut()
+                {
+                    r.body_setup_stale = false;
+                    s.session.reset_body_setup();
+                }
                 out.extend(text_bytes(&text, cx.latin1));
                 // An item that changes the solution sets LSOL false.
                 if r.solution_stale

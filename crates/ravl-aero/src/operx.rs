@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use crate::exec::{
-    AxisOptions, Session, TRIM_ITERATIONS, TrimError, Trimmed, case_constraints, references,
-    store_converged, trim_listing,
+    AxisOptions, Prepared, Session, TRIM_ITERATIONS, TrimError, Trimmed, case_constraints,
+    references, store_converged, trim_listing,
 };
 use crate::listings::{Listing, SolvedState};
 use crate::options::OperOptions;
@@ -35,6 +35,9 @@ pub struct OperSolver {
     /// `SAXFR`: the spanwise axis `mesh` is built with (AVL's 0.25 until
     /// OPER's `O` menu `S` moves it).
     pub span_axis: f64,
+    /// The setup the last `X` used, kept after a reset to tell which of
+    /// AVL's `SETUP` messages the next `X` prints.
+    pub last_setup: Option<Arc<Prepared>>,
 }
 
 impl OperSolver {
@@ -47,6 +50,7 @@ impl OperSolver {
             session: Session::new(),
             last: None,
             span_axis: 0.25,
+            last_setup: None,
         }
     }
 }
@@ -59,6 +63,27 @@ pub const SETUP_MESSAGES: &str = "  Building normalwash AIC matrix...
   Building source+doublet velocity AIC matrix...
   Building bound-vortex velocity matrix...
 ";
+
+/// The part of [`SETUP_MESSAGES`] `SETUP` prints for the flags
+/// (`LAIC`, `LSRD`, `LVEL`) that were reset.
+// Ported from AVL 3.52 asetup.f: SETUP (its messages)
+#[must_use]
+pub fn setup_messages(rebuilt: [bool; 3]) -> String {
+    let lines: Vec<&str> = SETUP_MESSAGES.lines().collect();
+    let mut out = String::new();
+    for (on, part) in rebuilt
+        .iter()
+        .zip([&lines[0..2], &lines[2..4], &lines[4..5]])
+    {
+        if *on {
+            for l in part {
+                out += l;
+                out.push('\n');
+            }
+        }
+    }
+    out
+}
 
 /// Give the solver's case OPER's run cases (and `RE`'s reference
 /// quantities).
@@ -177,19 +202,18 @@ fn execute_case(
     let axes = options.map_or_else(AxisOptions::default, OperOptions::axis_options);
     let run = case_constraints(&s.case.run, &s.case.avl.header, s.mesh.n_controls, irun - 1)
         .map_err(TrimError::Constraint)?;
-    let before = s.session.kept_setup();
     let deldes = vec![0.0; s.mesh.n_designs];
     let t = s
         .session
         .exec(&s.case.avl, &s.mesh, &run, &deldes, TRIM_ITERATIONS, axes)?;
     let after = s.session.kept_setup();
-    let built = match (&before, &after) {
-        (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
-        _ => true,
+    let rebuilt = match (&s.last_setup, &after) {
+        (Some(a), Some(b)) if Arc::ptr_eq(a, b) => [false; 3],
+        (Some(a), Some(b)) => a.avl_rebuilds(b),
+        _ => [true; 3],
     };
-    if built {
-        out.extend_from_slice(SETUP_MESSAGES.as_bytes());
-    }
+    out.extend_from_slice(setup_messages(rebuilt).as_bytes());
+    s.last_setup = after;
     out.push(b'\n');
     out.extend(trim_listing(&s.case.avl.control_name_bytes(), &t.steps));
     let r = references(&s.case.avl.header);

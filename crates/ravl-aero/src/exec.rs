@@ -1718,6 +1718,26 @@ impl Prepared {
             && self.xyz_ref.map(f64::to_bits) == point.xyz_ref.map(f64::to_bits)
     }
 
+    /// Which of AVL's setup flags (`LAIC`, `LSRD`, `LVEL`) a session that
+    /// used this setup and then `newer` had reset, so `SETUP` built those
+    /// parts again: all three after a new Mach number, other setup options
+    /// (`Z`, `CC`, `CW`, `CS`) or a mesh with other counts; only `LSRD`
+    /// when just the bodies' setup point moved (`RE`'s X, Y, Z); none when
+    /// only the moment reference point or the spanwise axis moved (AVL
+    /// computes those again at every `EXEC`, or keeps the flags).
+    #[must_use]
+    pub fn avl_rebuilds(&self, newer: &Prepared) -> [bool; 3] {
+        let bits = |v: [f64; 3]| v.map(f64::to_bits);
+        if self.mach.to_bits() != newer.mach.to_bits()
+            || self.options != newer.options
+            || self.shape != newer.shape
+        {
+            [true; 3]
+        } else {
+            [false, bits(self.body_ref) != bits(newer.body_ref), false]
+        }
+    }
+
     /// Whether this setup is the one `Prepared::new(_, mesh, mach,
     /// xyz_ref, body_ref)` would build: the Mach number and the two points
     /// compared bit for bit, the mesh by its counts and its fingerprint.

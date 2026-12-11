@@ -12,7 +12,7 @@ How to use this list:
 
 The planned order of the next tasks: easiest first, preferring tasks that unblock others. Update it whenever tasks finish or new ones arrive.
 
-0. Accuracy (Phase 11, improvement plan Wave A, added 2026-12-11): T1019 to T1025 alpha-dot first, then polars T1026 to T1033; MODE follow-ups T1052 to T1056. The porting thread's task numbers continue at T1060.
+0. Accuracy (Phase 11, improvement plan Wave A, added 2026-12-11): T1019 to T1025 alpha-dot first, then polars T1026 to T1033; MODE follow-ups T1052 to T1056. The porting thread's task numbers continue at T1061.
 1. Fast iteration (Phase 10, improvement plan Wave B, Kaishi approved 2026-12-10): T785 mesh fingerprint, then T787 factor once, T788 and T789 fast VELSUM, T790 to T792 Prepared batches and trim
 1b. T350 `ravl solve` (2nd porting thread owns crates/ravl-cli since 2026-12-11) (the harness T330 and the force check T331 are done), then T351, T355; T266, T362, T363 are unblocked
 2. T749 `aoutput_bug.f` check
@@ -905,7 +905,7 @@ Kaishi approved the improvement plan on 2026-12-10 (plan doc: https://claude.ai/
 
 | ID | Tag | Size | Task | Deps | Check | Status |
 |---|---|---|---|---|---|---|
-| T1019 | [auto] | S | Split the alpha unit solution's normalwash at each control point by the surface that induced it (per-surface VELSUM columns), so the sums over surfaces equal `Prepared`'s total normalwash (plan A1) | T790 | On plane, b737, supra and bd the per-surface parts sum to the total to 1e-12 of its peak; a one-surface case has one part equal to the total bit for bit | todo |
+| T1019 | [auto] | S | Split the alpha unit solution's normalwash at each control point by the surface that induced it (per-surface VELSUM columns), so the sums over surfaces equal `Prepared`'s total normalwash (plan A1) | T790 | On plane, b737, supra and bd the per-surface parts sum to the total to 1e-12 of its peak; a one-surface case has one part equal to the total bit for bit | done (2026-12-11, task/T1019-surface-normalwash; `ravl_aero::lag::{normalwash, surface_normalwash}`, `Prepared::unit_gamma`; worst 7.9e-14 of the peak on b737; body-free wake rows cancel the unit onset to 1e-12) |
 | T1020 | [auto] | S | Lag distances: for each upstream surface i and downstream surface j, the x distance from i's bound vortex midpoints to j's control points (`ravl_aero::lag::lag_distances`), with the rule for which pairs count as upstream written in the doc comment (plan A2) | T1019 | Hand-built two-surface meshes give the exact distances; plane's wing-tail pair matches its geometry to 1e-12; no pair on a single wing | todo |
 | T1021 | [auto] | S | Alpha-dot right-hand side: minus the lagged upstream normalwash times lag over V, solved with the already-factored LU (one back-substitution), giving the alpha-dot circulation (plan A3) | T1020 | On a generated wing plus tail the alpha-dot circulation is linear in the lag (two lags, 1e-12); a tail-less wing gives zero circulation exactly | todo |
 | T1022 | [auto] | S | Alpha-dot forces: CL, CY, Cl, Cm and Cn per alpha-dot from the alpha-dot circulation (`Derivatives::alpha_dot`), printed after AVL's derivatives in a RAVL-only block (off by default) (plan A4) | T1021 | Cm_alphadot of a generated wing-tail model within 10 % of Etkin and Reid's tail-lag formula -2 a_t V_H (l_t/c) d(epsilon)/d(alpha) with d(epsilon)/d(alpha) from the same lattice; zero on a tail-less wing | todo |
@@ -938,6 +938,7 @@ Kaishi approved the improvement plan on 2026-12-10 (plan doc: https://claude.ai/
 | T1049 | [auto] | S | Swept and tapered wings with measured CLalpha and Cmalpha (NACA reports) in the validation set (plan V3) | T1048 | Each case within the band its source states, or listed as outside with the gap | todo |
 | T1050 | [auto] | S | Wing-tail models with forced-oscillation Cmq + Cmalpha-dot in the validation set (plan V4) | T1048, T1022 | AVL mode and improved mode both listed; improved mode closer to the data on at least one case, recorded | todo |
 | T1051 | [auto] | S | Mesh convergence check on request: solve at 1x and 2x density and report a Richardson error estimate (`ravl_aero::convergence`) (plan R1) | T790 | On the elliptic wing the estimate brackets the 4x solution's CL; two setups only when asked | todo |
+| T1060 | [auto] | S | The bodies' share of the per-surface normalwash: the bodies' source and doublet terms at the control points (`at_control`) as their own entry of `surface_normalwash`'s split, so the parts plus the onset cancel on every V.n row of bd, bd2 and supra too | T1019 | On bd, bd2, supra and b737 every wake-shedding row's parts plus the unit onset sum to zero to 1e-12 of the peak | todo |
 
 ## Things only Kaishi can provide
 

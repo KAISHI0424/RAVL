@@ -187,6 +187,7 @@ pub mod gdcalc;
 pub mod getvm;
 pub mod hinge;
 pub mod influence;
+pub mod lag;
 pub mod lattice;
 pub mod linsolve;
 pub mod listings;

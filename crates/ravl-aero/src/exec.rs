@@ -1733,6 +1733,14 @@ impl Prepared {
         })
     }
 
+    /// The unit solution of flow unit `u` (`GAM_U`: 0, 1, 2 the
+    /// freestream x, y, z; 3, 4, 5 the rotations about x, y, z), one
+    /// circulation per vortex.
+    #[must_use]
+    pub fn unit_gamma(&self, u: usize) -> &[f64] {
+        &self.g0[u]
+    }
+
     /// This setup about another reference point `xyz_ref` (the bodies'
     /// setup point moving with it, as [`Prepared::new`]`(file, mesh, mach,
     /// xyz_ref, xyz_ref)` builds it). Without bodies no new factorization

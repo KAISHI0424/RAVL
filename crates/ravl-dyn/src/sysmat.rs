@@ -43,6 +43,8 @@ pub mod je {
 
 /// Run-case parameter indices (0-based) of AVL's `PARVAL` (`IPALFA` ...).
 pub mod ip {
+    /// `IPCL`: lift coefficient (EXEC stores the trimmed CL here).
+    pub const CL: usize = 5;
     /// `IPPHI`: bank angle, degrees.
     pub const PHI: usize = 7;
     /// `IPTHE`: elevation angle, degrees.
@@ -55,6 +57,8 @@ pub mod ip {
     pub const RHO: usize = 12;
     /// `IPGEE`: gravity.
     pub const GEE: usize = 13;
+    /// `IPXCG`: first of the CG's (and reference point's) `X`, `Y`, `Z`.
+    pub const XCG: usize = 16;
     /// `IPMASS`: mass.
     pub const MASS: usize = 19;
     /// `IPIXX`: first of `Ixx`, `Iyy`, `Izz`, `Ixy`, `Iyz`, `Izx`.
@@ -149,6 +153,25 @@ impl Missing {
             Self::Izz => "** Zero Izz.  Specify with mass file or M menu",
         }
     }
+}
+
+/// What `SYSMAT` and `APPMAT` print when they refuse run case `ir` (from
+/// 1): a blank line and the message of each missing parameter, then a
+/// blank line and "Eigenmodes not computed for run case" with the number
+/// 12 wide (list-directed). AVL's MODE menu then goes on with the matrices
+/// it already held (`S` prints them, `N` takes their eigenvalues).
+// Ported from AVL 3.52 amode.f: SYSMAT (LTERR messages)
+pub fn refusal_text(ir: usize, missing: &[Missing]) -> String {
+    let mut out = String::new();
+    for m in missing {
+        out.push_str("\n ");
+        out.push_str(m.message());
+        out.push('\n');
+    }
+    out.push_str(&format!(
+        "\n Eigenmodes not computed for run case{ir:>12}\n"
+    ));
+    out
 }
 
 /// The state-space system of a run case, as AVL's `SYSMAT` builds it

@@ -1,0 +1,198 @@
+
+ ===================================================
+  Athena Vortex Lattice  Program      Version  3.52
+  Copyright (C) 2002   Mark Drela, Harold Youngren
+
+  This software comes with ABSOLUTELY NO WARRANTY,
+    subject to the GNU General Public License.
+
+  Caveat computor
+ ===================================================
+
+ ** Open error on file: b737
+    Trying alternative: b737.avl
+
+ Reading file: b737.avl  ...
+
+ Configuration: Boeing 737-800                                              
+
+   Building surface: Wing                                    
+     Reading airfoil from file: a1.dat
+     Reading airfoil from file: a1.dat
+     Reading airfoil from file: a1.dat
+     Reading airfoil from file: a1.dat
+     Reading airfoil from file: a1.dat
+     Reading airfoil from file: a1.dat
+     Reading airfoil from file: a1.dat
+  
+   Building duplicate image-surface: Wing (YDUP)                             
+
+   Building surface: Stab                                    
+  
+   Building duplicate image-surface: Stab (YDUP)                             
+
+   Building surface: Fin                                     
+
+   Building surface: Fuselage H                              
+  
+   Building duplicate image-surface: Fuselage H (YDUP)                       
+
+   Building surface: Fuselage V Bottom                       
+
+   Building surface: Fuselage V Top                          
+
+   Building surface: Nacelle                                 
+  
+   Building duplicate image-surface: Nacelle (YDUP)                          
+
+ Mach =    0.7800
+
+    0 Bodies
+   11 Solid surfaces
+  137 Strips
+ 1505 Vortices
+
+    5 Control variables
+    0 Design parameters
+
+ ---------------------------------------------------------------
+ Trying to read file: b737.mass  ...
+
+ Mass distribution read ...
+
+ Mass        =   0.1701E+06  Munit
+ Mass        =   0.7715E+05  kg
+
+ Ref. x,y,z  =    60.00       0.000       0.000      Lunit
+ C.G. x,y,z  =    65.27       0.000       1.166      Lunit
+ C.G. x,y,z  =    19.89       0.000      0.3553      m
+
+ Ixx -Ixy -Ixz   |   0.7067E+06  -0.000      0.2699E+05  |
+      Iyy -Iyz = |               0.2708E+07  -0.000      |  kg-m^2
+           Izz   |                           0.3308E+07  |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |                933.5      0.1688E-15  |  kg
+           mzz   |                            1011.      |
+
+ Ixx -Ixy -Ixz   |   0.1465E+05  0.3024E-11  -3809.      |
+      Iyy -Iyz = |               0.3749E+06  0.1463E-11  |  kg-m^2
+           Izz   |                           0.3508E+06  |
+
+ ---------------------------------------------------------------
+ Trying to read file: b737.run  ...
+
+
+ Run cases read  ...
+    1: -unnamed-                               
+
+
+ ==========================================================
+   Quit    Exit program
+
+  .OPER    Compute operating-point run cases
+  .MODE    Eigenvalue analysis of run cases
+  .TIME    Time-domain calculations
+
+   LOAD f  Read configuration input file
+   MASS f  Read mass distribution file
+   MSHO    Show mass distribution
+   CASE f  Read run case file
+
+   CINI    Clear and initialize run cases
+   MSET i  Apply mass file data to stored run case(s)
+
+  .PLOP    Plotting options
+   NAME s  Specify new configuration name
+
+ AVL   c>             3 Ixx         kg-m^2                          
+
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+ >  1    1.92      0.00     0.544      0.00      0.00      250.     0.380      0.00      1.00      65.3      1.17     0.771E+05 0.707E+06 0.271E+07 0.331E+07
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+     Parameters of run case 1/1:  -unnamed-                               
+      B  bank      =  0.000      deg
+      E  elevation =  0.000      deg
+      MN Mach no.  = 0.7000       
+      V  velocity  =  250.0      m/s
+      D  air dens. = 0.3800      kg/m^3
+      G  grav.acc. =  9.810      m/s^2
+      M  mass      = 0.7715E+05  kg
+      IXX Ixx      = 0.7067E+06  kg-m^2
+      IYY Iyy      = 0.2708E+07  kg-m^2
+      IZZ Izz      = 0.3308E+07  kg-m^2
+      IXY Ixy      = -0.000      kg-m^2
+      IYZ Iyz      = -0.000      kg-m^2
+      IZX Izx      = 0.2699E+05  kg-m^2
+      X  X_cg      =  65.27      Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      =  1.166      Lunit
+      CD CDo       =  0.000       
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+ >  1    1.92      0.00     0.544      0.00      0.00      250.     0.380      0.00      1.00      65.3      1.17     0.771E+05 0.707E+06 0.271E+07 0.331E+07
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ AVL   c>  

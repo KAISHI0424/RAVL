@@ -53,7 +53,10 @@ pub fn fortran_g(value: f64, w: usize, d: usize) -> String {
         } else {
             format!("{e_sign}{:03}", e.abs())
         };
-        let body = format!("{sign}0.{mantissa}{exp}");
+        let mut body = format!("{sign}0.{mantissa}{exp}");
+        if body.len() > w {
+            body = drop_leading_zero(&body);
+        }
         if body.len() > w {
             "*".repeat(w)
         } else {
@@ -214,8 +217,25 @@ pub fn fortran_i(value: i64, w: usize) -> String {
 }
 
 /// Right-justify a fixed-notation `body` in `w - 4` characters, then 4 blanks.
+/// gfortran's optional zero: `0.5` and `-0.5` print as `.5` and `-.5`
+/// when the zero is what does not fit.
+fn drop_leading_zero(body: &str) -> String {
+    if let Some(rest) = body.strip_prefix("0.") {
+        format!(".{rest}")
+    } else if let Some(rest) = body.strip_prefix("-0.") {
+        format!("-.{rest}")
+    } else {
+        body.to_string()
+    }
+}
+
 fn fixed(body: String, w: usize) -> String {
     let field = w - 4;
+    let body = if body.len() > field {
+        drop_leading_zero(&body)
+    } else {
+        body
+    };
     if body.len() > field {
         "*".repeat(w)
     } else {
@@ -325,6 +345,22 @@ mod tests {
     #[test]
     fn overflow_prints_asterisks() {
         assert_eq!(fortran_g(-1234.0, 9, 4), "*********");
+    }
+
+    #[test]
+    fn g_drops_the_optional_zero_like_gfortran() {
+        // Checked against gfortran 13 (G10.4, G10.3, G9.4, G8.4).
+        assert_eq!(fortran_g(-0.002659, 10, 4), "-.2659E-02");
+        assert_eq!(fortran_g(-0.5, 10, 4), "-.5000    ");
+        assert_eq!(fortran_g(-0.12345, 10, 4), "-.1235    ");
+        assert_eq!(fortran_g(-5.0, 10, 4), "-5.000    ");
+        assert_eq!(fortran_g(-12345.0, 10, 4), "-.1234E+05");
+        assert_eq!(fortran_g(-1.0e-12, 10, 4), "-.1000E-11");
+        assert_eq!(fortran_g(-1.0e-120, 10, 4), "-.1000-119");
+        assert_eq!(fortran_g(-0.002659, 10, 3), "-0.266E-02");
+        assert_eq!(fortran_g(-0.002659, 9, 4), "*********");
+        assert_eq!(fortran_g(0.5, 8, 4), "********");
+        assert_eq!(fortran_g(-0.5, 9, 4), "*********");
     }
 
     #[test]

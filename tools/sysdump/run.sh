@@ -21,7 +21,11 @@
 #   APPSTATE, APPREF, ..., APPFTOTD   (T339: the state rows again, as
 #                                      SC's own EXEC left them)
 #   AAPP <i> ..., BAPP <i> ..., RAPP <i> ...   (the same from APPMAT)
-# Values are AVL's own (without SYSSHO's sign changes), ES25.16E3. A run
+# Values are AVL's own (without SYSSHO's sign changes), ES25.16E3. It also
+# writes reference/outputs/<case>/sys-text.txt (T849): for each S and SC
+# command, a line "# S run case N" or "# SC run case N", then the text
+# SYSSHO printed (a blank line, the column names, NSYS rows) as AVL wrote
+# it. A run
 # case SYSMAT refuses (no speed, mass or inertia) is listed in a comment
 # line, "# run case N skipped: AVL computed no system (<AVL's messages>)",
 # and has no rows; a sample whose every run case is refused gets no file.
@@ -117,10 +121,23 @@ for CASE in "${CASES[@]}"; do
                     print
                 }' "$RUN/avl.log"
         } > "$OUT"
+        TEXT="$ROOT/reference/outputs/$CASE/sys-text.txt"
+        awk '
+            /^ Eigenmodes not computed for run case/ { refused = 1; next }
+            /^ SYSCASE/ {
+                skip = refused
+                refused = 0
+                nsys = $4 + 0
+                if (!skip) print "# " $2 " run case " $3 + 0
+                next
+            }
+            grab > 0 { print; grab--; next }
+            !skip && $1 == "SYSR" && $2 + 0 == nsys { grab = nsys + 2 }
+        ' "$RUN/avl.log" > "$TEXT"
         if ! grep -q '^SYS ' "$OUT"; then
             echo "$CASE: no run case has a system, no sys.txt written:" >&2
             grep '^# run case' "$OUT" >&2
-            rm -f "$OUT"
+            rm -f "$OUT" "$TEXT"
             rm -rf "$RUN"
             continue
         fi

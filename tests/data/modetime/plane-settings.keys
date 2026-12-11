@@ -1,0 +1,22 @@
+mode
+t
+i 0.01
+o
+0.1
+m
+abc
+
+0.5 0.7
+x
+integration 1e-3
+O 2,3
+M ,
+/
+m
+-4
+i 1.5d0
+o word
+0.2
+
+
+quit

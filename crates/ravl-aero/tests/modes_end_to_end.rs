@@ -5,18 +5,19 @@
 //! left); SYSMAT is fed RAVL's trimmed solution, the run case's
 //! parameters, the mass file's `Lunit` and `apparent_mass`. The A matrices
 //! equal `sys.txt`'s and the eigenvalues `eig.txt`'s, on all 39 run cases
-//! of the 9 samples.
+//! of the 9 samples. T852: the `tools/sysdump` session (`S` then `SC` for
+//! each case) gives SYSMAT's and APPMAT's A, B and R.
 
 mod common;
 
 use common::load_case;
 use ravl_aero::{AxisOptions, Session, TRIM_ITERATIONS, Trimmed, case_constraints, references};
 use ravl_dyn::eigen::eigenvalues;
-use ravl_dyn::sysmat::{NSYS, SysInputs, ip, sysmat};
+use ravl_dyn::sysmat::{NSYS, StateSpace, SysInputs, appmat, ip, sysmat};
 use ravl_geom::apparent::apparent_mass;
 use ravl_io::case::RunFile;
 use ravl_io::mass::read_mass_file;
-use ravl_testdata::{SYS_CASES, outputs_dir, parse_eig, runs_dir, sys_dump};
+use ravl_testdata::{SYS_CASES, StateSystem, outputs_dir, parse_eig, runs_dir, sys_dump};
 
 /// MODE's `EXEC` iterations (`NITER = 10` in MODE's `N` command).
 const MODE_ITERATIONS: usize = 10;
@@ -137,4 +138,77 @@ fn eigenvalues_from_ravls_own_trim() {
     }
     assert_eq!((runs, values), (39, 312));
     eprintln!("worst A {worst_a:e} of peak, worst eigenvalue {worst_eig:e} relative");
+}
+
+/// `got` (A, B, R) equals AVL's rows to `tol` of their peak; returns the
+/// largest difference over the peak.
+fn assert_system(got: &StateSpace, want: &StateSystem, tol: f64, what: &str) -> f64 {
+    let g: Vec<f64> = got
+        .a
+        .iter()
+        .flatten()
+        .chain(got.b.iter().flatten())
+        .chain(&got.r)
+        .copied()
+        .collect();
+    let w: Vec<f64> = want
+        .a
+        .iter()
+        .flatten()
+        .chain(want.b.iter().flatten())
+        .chain(&want.r)
+        .copied()
+        .collect();
+    assert_eq!(g.len(), w.len(), "{what}: sizes");
+    let peak = w.iter().fold(0.0f64, |m, x| m.max(x.abs()));
+    let mut worst = 0.0f64;
+    for (k, (x, y)) in g.iter().zip(&w).enumerate() {
+        let d = (x - y).abs() / peak;
+        worst = worst.max(d);
+        assert!(d <= tol, "{what}: entry {k} {x:e} vs AVL {y:e}");
+    }
+    worst
+}
+
+/// T852: the session of `tools/sysdump` (MODE only: for each run case `S`
+/// then `SC`, each running `EXEC` with 10 iterations first) from RAVL's
+/// own trim: SYSMAT's and APPMAT's A, B and R equal `sys.txt`'s, APPMAT
+/// keeping RSYS rows 1 to 8 from the `S` command before it.
+#[test]
+fn system_matrices_of_the_sysdump_session_from_ravls_own_trim() {
+    let (mut runs, mut worst) = (0, 0.0f64);
+    for name in SYS_CASES {
+        let (case, mesh) = load_case(name);
+        let deldes = vec![0.0; mesh.n_designs];
+        let mut session = Session::new();
+        for dump in sys_dump(name).unwrap() {
+            let ir = dump.run - 1;
+            let what = format!("{name} run {}", dump.run);
+            let run = case_constraints(&case.run, &case.avl.header, mesh.n_controls, ir).unwrap();
+            let mut exec = || {
+                session
+                    .exec(
+                        &case.avl,
+                        &mesh,
+                        &run,
+                        &deldes,
+                        MODE_ITERATIONS,
+                        AxisOptions::default(),
+                    )
+                    .unwrap_or_else(|e| panic!("{what}: {e}"))
+            };
+            let s = sysmat(&inputs(name, ir, &exec())).unwrap();
+            worst = worst.max(assert_system(&s, &dump.sysmat, 1e-10, &format!("{what} S")));
+            let app = appmat(&inputs(name, ir, &exec()), s.r).unwrap();
+            worst = worst.max(assert_system(
+                &app,
+                &dump.appmat,
+                1e-10,
+                &format!("{what} SC"),
+            ));
+            runs += 1;
+        }
+    }
+    assert_eq!(runs, 39);
+    eprintln!("worst entry {worst:e} of peak");
 }

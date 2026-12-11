@@ -298,3 +298,96 @@ pub fn strip_reynolds_for_case(
     let atmosphere = isa(h).ok_or(DensityOutsideIsa(parval[ip::RHO]))?;
     Ok(strip_reynolds(mesh, parval[ip::VEE], unitl, &atmosphere))
 }
+
+/// Which polar table each section of each surface uses (RAVL's own,
+/// improvement plan P5): `sections[s][k]` is the index into `tables` of
+/// surface `s`'s section `k` (file order, from 0), `None` for no polar.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpanPolars {
+    /// The polar tables.
+    pub tables: Vec<Vec<PolarSet>>,
+    /// Per file surface, per section: its table.
+    pub sections: Vec<Vec<Option<usize>>>,
+}
+
+/// Where a strip sits between its two sections: the left section `section`
+/// of file surface `surface` and the next one, with AVL's blending
+/// fraction `frac` (`FC`, the control point's spanwise fraction in the
+/// interval) that `MAKESURF` uses for the strip's `CDCL` polar.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StripWeight {
+    /// The file surface (an image strip has its surface's).
+    pub surface: usize,
+    /// The section on the strip's left (its interval's first).
+    pub section: usize,
+    /// The weight of the right section; the left one gets `1 - frac`.
+    pub frac: f64,
+}
+
+/// Every strip's [`StripWeight`], in the mesh's strip order (each surface,
+/// then its `YDUPLICATE` image, whose strips keep their surface's
+/// weights as `SDUPL` keeps `CLCD`).
+///
+/// # Errors
+/// AVL's stop on the spanwise spacing, as building the mesh gives it.
+pub fn strip_weights(
+    file: &ravl_io::avl::AvlFile,
+) -> Result<Vec<StripWeight>, ravl_geom::span::SpanSpacingStop> {
+    let mut out = Vec::new();
+    let mut last: Vec<StripWeight> = Vec::new();
+    for avl in ravl_geom::strips::avl_surfaces(file) {
+        if !avl.image {
+            last = ravl_geom::strips::surface_strips(&file.surfaces[avl.surface])?
+                .iter()
+                .map(|s| StripWeight {
+                    surface: avl.surface,
+                    section: s.section,
+                    frac: s.frac,
+                })
+                .collect();
+        }
+        out.extend_from_slice(&last);
+    }
+    Ok(out)
+}
+
+/// The strip's cd and cm at `cl`, Reynolds and Mach number: its two
+/// sections' [`lookup`]s blended with AVL's `CDCL` weights,
+/// `(1 - frac) left + frac right`, a section without a polar counting
+/// as zero drag and moment (as a section without `CDCL` counts in AVL).
+/// When both sections use the same table that table's lookup is returned
+/// as it is. `None` when neither section has a polar.
+///
+/// # Panics
+/// If `weight` names a surface or section that `polars` lacks, or a
+/// table is empty.
+#[must_use]
+pub fn strip_lookup(
+    polars: &SpanPolars,
+    weight: &StripWeight,
+    cl: f64,
+    reynolds: f64,
+    mach: f64,
+) -> Option<SectionPolar> {
+    let secs = &polars.sections[weight.surface];
+    let (l, r) = (secs[weight.section], secs[weight.section + 1]);
+    let at = |k: Option<usize>| k.map(|k| lookup(&polars.tables[k], cl, reynolds, mach));
+    if l.is_some() && l == r {
+        return at(l);
+    }
+    let zero = SectionPolar {
+        cd: 0.0,
+        cm: 0.0,
+        clamped: Clamped::default(),
+    };
+    let (a, b) = match (at(l), at(r)) {
+        (None, None) => return None,
+        (a, b) => (a.unwrap_or(zero), b.unwrap_or(zero)),
+    };
+    let fc = weight.frac;
+    Some(SectionPolar {
+        cd: (1.0 - fc) * a.cd + fc * b.cd,
+        cm: (1.0 - fc) * a.cm + fc * b.cm,
+        clamped: a.clamped.or(b.clamped),
+    })
+}

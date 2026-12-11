@@ -1892,6 +1892,42 @@ impl Prepared {
         Ok(self.forces_at(mesh, point, deldes, true).1)
     }
 
+    /// Each body segment's force at `point` per unit dynamic pressure,
+    /// with its point of application ([`crate::loads::BodyLoad`]), from
+    /// this setup: the per-segment terms BDFORC sums into
+    /// [`Solution::bodies`]. Empty without bodies.
+    ///
+    /// # Panics
+    /// As [`Prepared::solve`].
+    #[must_use]
+    pub fn body_loads(&self, point: &OperatingPoint) -> Vec<crate::loads::BodyLoad> {
+        assert!(self.serves(point), "a point of another setup");
+        let flow = Flow {
+            vinf: vinfab(point.alpha, point.beta).v,
+            wrot: point.wrot,
+        };
+        let mut out = Vec::new();
+        for (body, (line, strength)) in self
+            .lines
+            .iter()
+            .zip(body_strengths(&self.lines, &flow))
+            .enumerate()
+        {
+            let src: Vec<f64> = strength.iter().map(|x| x.source).collect();
+            let forces =
+                crate::bdforc::body_segment_forces(line, &src, self.beta, &flow, point.xyz_ref);
+            for (segment, (at, force)) in forces.into_iter().enumerate() {
+                out.push(crate::loads::BodyLoad {
+                    body,
+                    segment,
+                    point: at,
+                    force,
+                });
+            }
+        }
+        out
+    }
+
     /// [`Prepared::vortex_forces_fast`] at every state of `points` (each
     /// with the design-variable values `deldes`), in parallel over the
     /// states, as [`Prepared::solve_batch`] does for the totals. Each state

@@ -39,8 +39,10 @@ plus:
 - the trailing legs' forces when OPER's option `T` (`LTRFORCE`) is on; it
   is off by default.
 
-The bodies' forces (`CFBODY`) are separate from the surfaces' and are not
-element loads either.
+The bodies' forces (`CFBODY`) are separate from the surfaces'.
+`Prepared::body_loads` gives them per segment of each body's source line
+as `BodyLoad`s (BDFORC's per-segment force per unit dynamic pressure, at
+the segment's midpoint); each body's loads sum to its totals.
 
 ## Writing a file
 
@@ -91,6 +93,8 @@ assert!((f.z - want).abs() <= 1e-12 * want.abs());
   on six samples; the point of application matters; a generated wing.
 - `element_loads_scaled.rs`: sums at a dynamic pressure; refused values.
 - `element_loads_csv.rs`: round trips, the exact line and errors.
+- `body_loads.rs`: each body's loads sum to its totals on bd, bd2 and
+  bdc; none without bodies.
 - `viscous_loads.rs`: element plus viscous loads sum to the totals on
   the two samples with a polar; none without one.
 - `vortex_forces_fast.rs`, `vortex_forces_batch.rs`: the fast and batch

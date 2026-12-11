@@ -129,6 +129,20 @@ pub fn viscous_loads(
     Ok(out)
 }
 
+/// One body segment's force (BDFORC's per-segment term), from
+/// [`crate::Prepared::body_loads`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BodyLoad {
+    /// The body (as `Mesh::bodies` counts them).
+    pub body: usize,
+    /// The segment of its source line, from node `segment` to the next.
+    pub segment: usize,
+    /// Where BDFORC applies it: the segment's midpoint.
+    pub point: Vec3,
+    /// The force per unit dynamic pressure, geometry axes.
+    pub force: Vec3,
+}
+
 /// The sum of `loads`' forces and their moment about `about`
 /// (`sum (point - about) x force`), both per unit dynamic pressure.
 #[must_use]

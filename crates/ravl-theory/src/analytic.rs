@@ -563,6 +563,24 @@ pub fn wing_body_kw(tau: f64) -> f64 {
         / (1.0 - t).powi(2)
 }
 
+/// Lamb's apparent-mass factors `(k1, k2)` of a prolate spheroid of
+/// fineness ratio `f` = length/diameter > 1 (axial and transverse), from
+/// `e = √(1 − 1/f²)`, `L = ln((1 + e)/(1 − e))`,
+/// `α0 = 2(1 − e²)/e³ (L/2 − e)`, `β0 = 1/e² − (1 − e²) L/(2 e³)`,
+/// `k1 = α0/(2 − α0)`, `k2 = β0/(2 − β0)`. Munk's moment on the spheroid at
+/// angle of attack α in potential flow is `q Vol (k2 − k1) sin 2α`;
+/// slender-body theory takes `k2 − k1 = 1`.
+///
+/// Source: Lamb, *Hydrodynamics*, 6th ed., §373; Munk, "The aerodynamic
+/// forces on airship hulls", NACA Report 184, 1924.
+pub fn spheroid_apparent_mass(f: f64) -> (f64, f64) {
+    let e = (1.0 - 1.0 / (f * f)).sqrt();
+    let l = ((1.0 + e) / (1.0 - e)).ln();
+    let a0 = 2.0 * (1.0 - e * e) / e.powi(3) * (0.5 * l - e);
+    let b0 = 1.0 / (e * e) - (1.0 - e * e) * l / (2.0 * e.powi(3));
+    (a0 / (2.0 - a0), b0 / (2.0 - b0))
+}
+
 /// Effective aspect ratio factor `AR_e/AR = 1 + 1.9 h/b` of a wing of
 /// span `b` with end plates of height `h` on both tips (small plates,
 /// `h/b` up to about 0.3).
@@ -868,6 +886,24 @@ mod tests {
         }
         // The closed form at τ = 0.2 (pinned).
         assert!((wing_body_kw(0.2) - 1.16).abs() < 0.01);
+    }
+
+    #[test]
+    fn spheroid_apparent_mass_limits() {
+        // Near a sphere: k1 = k2 = 1/2; slender: k1 -> 0, k2 -> 1.
+        let (k1, k2) = spheroid_apparent_mass(1.0001);
+        assert!(
+            (k1 - 0.5).abs() < 1e-3 && (k2 - 0.5).abs() < 1e-3,
+            "{k1} {k2}"
+        );
+        let (k1, k2) = spheroid_apparent_mass(1000.0);
+        assert!(k1 < 1e-4 && (k2 - 1.0).abs() < 1e-4, "{k1} {k2}");
+        // α0 + 2 β0 = 2 (Lamb), so k1 and k2 are tied.
+        for f in [2.0, 6.0, 10.0] {
+            let (k1, k2) = spheroid_apparent_mass(f);
+            let (a0, b0) = (2.0 * k1 / (1.0 + k1), 2.0 * k2 / (1.0 + k2));
+            assert!((a0 + 2.0 * b0 - 2.0).abs() < 1e-12, "{f}");
+        }
     }
 
     #[test]

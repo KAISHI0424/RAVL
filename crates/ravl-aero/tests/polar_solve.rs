@@ -216,6 +216,9 @@ fn strip_conditions_set_each_strips_mach() {
     short.mach.pop();
     assert!(matches!(
         solve_with_conditions(&p, &case.avl, &mesh, &at(0.0), &[], &setup, &short),
-        Err(PolarSolveError::StripCount { .. })
+        Err(PolarSolveError::MachCount {
+            strips: 16,
+            mach: 15
+        })
     ));
 }

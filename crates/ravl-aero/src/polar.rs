@@ -668,6 +668,13 @@ pub enum PolarSolveError {
         /// The Reynolds numbers given.
         reynolds: usize,
     },
+    /// The strip conditions' Mach list does not hold one number per strip.
+    MachCount {
+        /// The mesh's strips.
+        strips: usize,
+        /// The Mach numbers given.
+        mach: usize,
+    },
 }
 
 impl std::fmt::Display for PolarSolveError {
@@ -680,6 +687,10 @@ impl std::fmt::Display for PolarSolveError {
             Self::StripCount { strips, reynolds } => write!(
                 f,
                 "{reynolds} Reynolds numbers for {strips} strips: give one per strip"
+            ),
+            Self::MachCount { strips, mach } => write!(
+                f,
+                "{mach} Mach numbers for {strips} strips: give one per strip"
             ),
         }
     }
@@ -1361,8 +1372,8 @@ pub fn strip_conditions_for_case(
 /// [`solve_with_polar_setup`] bit for bit.
 ///
 /// # Errors
-/// As [`solve_with_polar_setup`] ([`PolarSolveError::StripCount`] also
-/// when the Mach list does not cover the strips).
+/// As [`solve_with_polar_setup`], and [`PolarSolveError::MachCount`] when
+/// the Mach list does not cover the strips.
 pub fn solve_with_conditions(
     prepared: &crate::exec::Prepared,
     file: &ravl_io::avl::AvlFile,
@@ -1374,10 +1385,16 @@ pub fn solve_with_conditions(
 ) -> Result<crate::exec::Solution, PolarSolveError> {
     let n = mesh.strips.len();
     let StripConditions { reynolds, mach } = conditions;
-    if reynolds.len() != n || mach.len() != n || setup.weights.len() != n {
+    if reynolds.len() != n || setup.weights.len() != n {
         return Err(PolarSolveError::StripCount {
             strips: n,
             reynolds: reynolds.len(),
+        });
+    }
+    if mach.len() != n {
+        return Err(PolarSolveError::MachCount {
+            strips: n,
+            mach: mach.len(),
         });
     }
     let mut shared = SharedLookup::new(setup, reynolds, point.mach);
@@ -1460,6 +1477,41 @@ impl PolarSession {
             weights,
             conditions,
         }))
+    }
+
+    /// A session from polars and strip conditions held in memory (no
+    /// files), for the GUI and Python callers.
+    ///
+    /// # Errors
+    /// [`PolarSolveError::Spacing`] for AVL's spacing stop;
+    /// [`PolarSolveError::StripCount`] or [`PolarSolveError::MachCount`]
+    /// when the conditions' Reynolds or Mach list does not hold one number
+    /// per strip of `mesh`.
+    pub fn new(
+        polars: SpanPolars,
+        file: &ravl_io::avl::AvlFile,
+        mesh: &ravl_geom::mesh::Mesh,
+        conditions: StripConditions,
+    ) -> Result<Self, PolarSolveError> {
+        let n = mesh.strips.len();
+        if conditions.reynolds.len() != n {
+            return Err(PolarSolveError::StripCount {
+                strips: n,
+                reynolds: conditions.reynolds.len(),
+            });
+        }
+        if conditions.mach.len() != n {
+            return Err(PolarSolveError::MachCount {
+                strips: n,
+                mach: conditions.mach.len(),
+            });
+        }
+        let weights = strip_weights(file).map_err(PolarSolveError::Spacing)?;
+        Ok(Self {
+            polars,
+            weights,
+            conditions,
+        })
     }
 
     /// The session's [`PolarSetup`].

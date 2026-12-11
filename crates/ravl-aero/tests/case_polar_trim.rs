@@ -310,3 +310,32 @@ fn polar_session_equals_the_free_functions() {
         "run case 5 does not exist (1 read)"
     );
 }
+
+/// T1099: `PolarSession::new` from in-memory inputs equals `for_case` bit
+/// for bit; a conditions list of the wrong length is refused exactly.
+#[test]
+fn polar_session_from_memory() {
+    use ravl_aero::polar::{PolarSession, StripConditions};
+    let case = folder("session-new", 1.225, true);
+    let (mesh, _) = setup(&case);
+    let from_files = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
+    let got = PolarSession::new(
+        from_files.polars.clone(),
+        &case.avl,
+        &mesh,
+        from_files.conditions.clone(),
+    )
+    .unwrap();
+    assert_eq!(got, from_files);
+    let n = mesh.strips.len();
+    let short = StripConditions {
+        reynolds: vec![1e6; n],
+        mach: vec![0.0; n - 1],
+    };
+    assert_eq!(
+        PolarSession::new(from_files.polars.clone(), &case.avl, &mesh, short)
+            .unwrap_err()
+            .to_string(),
+        format!("{} Mach numbers for {n} strips: give one per strip", n - 1)
+    );
+}

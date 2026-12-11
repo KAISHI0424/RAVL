@@ -456,3 +456,119 @@ pub fn log_frequencies(w0: f64, w1: f64, n: usize) -> Vec<f64> {
         })
         .collect()
 }
+
+/// Peak, overshoot and settling of one state's step response.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct StepMetrics {
+    /// The state at the end of the horizon (the settled value when the
+    /// horizon is long enough).
+    pub final_value: f64,
+    /// The largest value in the direction of `final_value`.
+    pub peak: f64,
+    /// When the peak happens, s.
+    pub time_to_peak: f64,
+    /// `(peak - final) / |final|`, 0 when the response never passes its
+    /// final value.
+    pub overshoot: f64,
+    /// The last time the state is more than 5 % of `|final|` away from
+    /// `final`, s (0 when it never is).
+    pub settling_time: f64,
+}
+
+/// [`StepMetrics`] of state `state` after a step `u` of the controls,
+/// over `[0, t_end]`: the response is sampled at `samples` (at least 3)
+/// even steps, then the peak is refined by bisection on the state's rate
+/// and the settling time by bisection on the band, both to 1e-12 s.
+///
+/// # Panics
+/// As [`step_response`], or with fewer than 3 samples.
+#[must_use]
+pub fn step_metrics(
+    a: &[[f64; NSYS]; NSYS],
+    b: &[Vec<f64>],
+    u: &[f64],
+    state: usize,
+    t_end: f64,
+    samples: usize,
+) -> StepMetrics {
+    assert!(samples >= 3, "at least 3 samples");
+    let x = |t: f64| step_response(a, b, u, &[t])[0][state];
+    let times: Vec<f64> = (0..samples)
+        .map(|k| t_end * k as f64 / (samples - 1) as f64)
+        .collect();
+    let xs: Vec<f64> = step_response(a, b, u, &times)
+        .iter()
+        .map(|s| s[state])
+        .collect();
+    let final_value = xs[samples - 1];
+    let sign = if final_value < 0.0 { -1.0 } else { 1.0 };
+    // Coarse peak, then bisection on the state's rate (A x + B u) between
+    // its neighbours, where the rate changes sign.
+    let bu: Vec<f64> = b
+        .iter()
+        .map(|r| r.iter().zip(u).map(|(p, q)| p * q).sum())
+        .collect();
+    let rate = |t: f64| {
+        let s = step_response(a, b, u, &[t])[0];
+        a[state].iter().zip(&s).map(|(p, q)| p * q).sum::<f64>() + bu[state]
+    };
+    let k = (0..samples)
+        .max_by(|&p, &q| (sign * xs[p]).total_cmp(&(sign * xs[q])))
+        .unwrap_or(0);
+    let (mut time_to_peak, mut peak) = (times[k], xs[k]);
+    if k > 0 && k + 1 < samples {
+        for (lo0, hi0) in [(times[k - 1], times[k]), (times[k], times[k + 1])] {
+            let (mut lo, mut hi) = (lo0, hi0);
+            if sign * rate(lo) <= 0.0 || sign * rate(hi) >= 0.0 {
+                continue; // no rising-to-falling change in this interval
+            }
+            while hi - lo > 1e-12 {
+                let mid = 0.5 * (lo + hi);
+                if sign * rate(mid) > 0.0 {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            let t = 0.5 * (lo + hi);
+            let v = x(t);
+            if sign * v >= sign * peak {
+                (time_to_peak, peak) = (t, v);
+            }
+        }
+    }
+    // A response still rising at the end of the horizon never passed its
+    // final value.
+    let overshoot = if final_value == 0.0 || time_to_peak == t_end {
+        0.0
+    } else {
+        ((peak - final_value) * sign / final_value.abs()).max(0.0)
+    };
+    // Settling: the last sample outside the 5 % band, then bisection.
+    let band = 0.05 * final_value.abs();
+    let outside = |v: f64| (v - final_value).abs() > band;
+    let settling_time = match (0..samples).rev().find(|&k| outside(xs[k])) {
+        None => 0.0,
+        Some(k) if k + 1 == samples => t_end,
+        Some(k) => {
+            let (mut lo, mut hi) = (times[k], times[k + 1]);
+            while hi - lo > 1e-12 {
+                let mid = 0.5 * (lo + hi);
+                if outside(x(mid)) {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            0.5 * (lo + hi)
+        }
+    };
+    StepMetrics {
+        final_value,
+        peak,
+        time_to_peak,
+        overshoot,
+        settling_time,
+    }
+}

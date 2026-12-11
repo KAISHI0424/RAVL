@@ -1607,6 +1607,31 @@ impl Prepared {
         self.solve_with(file, mesh, point, deldes, true)
     }
 
+    /// [`Prepared::solve_fast`] at every state of `points` (each with the
+    /// design-variable values `deldes`), in parallel over the states
+    /// (improvement plan B3b). Each state is solved on its own, so the
+    /// results equal a serial loop of [`Prepared::solve_fast`] bit for
+    /// bit, in `points` order.
+    ///
+    /// # Panics
+    /// As [`Prepared::solve`], for any state.
+    #[must_use]
+    pub fn solve_batch(
+        &self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        points: &[OperatingPoint],
+        deldes: &[f64],
+    ) -> Vec<Result<Solution, SolveError>> {
+        use rayon::prelude::*;
+        // Build the unit velocities once, before the states race for them.
+        let _ = self.unit_velocities();
+        points
+            .par_iter()
+            .map(|p| self.solve_fast(file, mesh, p, deldes))
+            .collect()
+    }
+
     /// The unit solutions' velocities, built on the first call.
     #[must_use]
     pub fn unit_velocities(&self) -> &crate::velsum::UnitVelocities {

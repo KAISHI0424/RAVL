@@ -8,7 +8,6 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use ravl_aero::body_moment_derivatives_text;
 use ravl_aero::tpforc::FarFieldValues;
 use ravl_aero::{
     AxisOptions, BodyForceHeader, HingeRow, OperatingPoint, Solution, TotalForceHeader,
@@ -19,6 +18,7 @@ use ravl_aero::{
     stability_rates, stability_summary, strip_force_blocks, strip_forces_text, surface_force_rows,
     surface_forces_text, total_force_values, total_forces_text, variable_derivatives, vinfab,
 };
+use ravl_aero::{BodyMomentDerivatives, body_moment_derivatives_text};
 use ravl_aero::{
     Session, TRIM_ITERATIONS, TrimStep, Trimmed, case_constraints, exec, trim_listing,
 };
@@ -384,6 +384,125 @@ impl Model<'_> {
         })
     }
 
+    /// The ST (or, for `Derivs::Mixed`, SM) derivatives of a solved case.
+    fn stability_parts(
+        &self,
+        kind: Derivs,
+        point: &OperatingPoint,
+        solution: &Solution,
+    ) -> BodyMomentDerivatives {
+        let refs = references(&self.file.header);
+        let dir = AxisOptions::default().dir();
+        let t = &solution.totals;
+        let fs = vinfab(point.alpha, point.beta);
+        let rates = stability_rates(point.wrot, point.alpha, dir);
+        let xref = point.xyz_ref[0];
+        if kind == Derivs::Mixed {
+            return body_moment_derivatives(t, &fs, &rates, dir, xref, refs);
+        }
+        let (controls, designs) = variable_derivatives(t, point.alpha, dir);
+        BodyMomentDerivatives {
+            forces: force_derivatives(t, &fs, &rates, refs),
+            moments: moment_derivatives(t, &fs, &rates, point.alpha, dir, refs),
+            controls,
+            designs,
+            summary: stability_summary(t, &fs, &rates, point.alpha, xref, refs),
+        }
+    }
+
+    /// `ravl derivs --json` (T735): one case's ST, SM or SB derivatives at
+    /// full precision, keyed by AVL's names.
+    fn derivs_json(&self, kind: Derivs, s: &Solved) -> Value {
+        let file = self.file;
+        let refs = references(&file.header);
+        let dir = AxisOptions::default().dir();
+        let named = |names: &[&str], rows: Vec<Vec<(String, f64)>>| -> Value {
+            names
+                .iter()
+                .zip(rows)
+                .map(|(n, row)| {
+                    let mut o = serde_json::Map::new();
+                    o.insert("name".into(), json!(n));
+                    for (k, v) in row {
+                        o.insert(k, number(v));
+                    }
+                    Value::Object(o)
+                })
+                .collect()
+        };
+        let (controls, designs) = (file.control_names(), file.design_names());
+        if kind == Derivs::Body {
+            let m = body_axis_derivatives(&s.solution.totals, dir, refs);
+            let six = |c: &ravl_aero::BodyAxisDeriv| {
+                ["CX", "CY", "CZ", "Cl", "Cm", "Cn"]
+                    .iter()
+                    .map(|q| (*q).to_string())
+                    .zip(c.rows())
+                    .collect::<Vec<_>>()
+            };
+            let mut d = serde_json::Map::new();
+            for (vars, cols) in [(["u", "v", "w"], &m.velocity), (["p", "q", "r"], &m.rate)] {
+                for (var, c) in vars.iter().zip(cols) {
+                    for (q, v) in six(c) {
+                        d.insert(format!("{q}{var}"), number(v));
+                    }
+                }
+            }
+            return json!({
+                "case": s.case,
+                "listing": "SB",
+                "derivatives": d,
+                "controls": named(&controls, m.controls.iter().map(six).collect()),
+                "designs": named(&designs, m.designs.iter().map(six).collect()),
+            });
+        }
+        let p = self.stability_parts(kind, &s.point, &s.solution);
+        let mut d = serde_json::Map::new();
+        for (q, x) in [
+            ("CL", &p.forces.cl),
+            ("CY", &p.forces.cy),
+            ("CD", &p.forces.cd),
+            ("Cl", &p.moments.cl),
+            ("Cm", &p.moments.cm),
+            ("Cn", &p.moments.cn),
+        ] {
+            for (var, v) in [
+                ("a", x.alpha),
+                ("b", x.beta),
+                ("p", x.p),
+                ("q", x.q),
+                ("r", x.r),
+            ] {
+                d.insert(format!("{q}{var}"), number(v));
+            }
+        }
+        let eight = |c: &VariableDerivative, f: &FarFieldValues| {
+            [
+                ("CL", c.cl),
+                ("CY", c.cy),
+                ("CD", c.cd),
+                ("Cl", c.roll),
+                ("Cm", c.pitch),
+                ("Cn", c.yaw),
+                ("CDff", f.cd),
+                ("e", f.spanef),
+            ]
+            .map(|(k, v)| (k.to_string(), v))
+            .to_vec()
+        };
+        let ff = &s.solution.far_field;
+        let opt = |v: Option<f64>| v.map_or(Value::Null, number);
+        json!({
+            "case": s.case,
+            "listing": if kind == Derivs::Mixed { "SM" } else { "ST" },
+            "derivatives": d,
+            "controls": named(&controls, p.controls.iter().zip(&ff.d).map(|(c, f)| eight(c, f)).collect()),
+            "designs": named(&designs, p.designs.iter().zip(&ff.g).map(|(c, f)| eight(c, f)).collect()),
+            "neutral_point": opt(p.summary.neutral_point),
+            "spiral": opt(p.summary.spiral),
+        })
+    }
+
     /// EXEC on run case `case` (from 1) with the overrides, from a fresh
     /// session's state (zero angles, rates and deflections), the bodies set
     /// up about the case's own reference point (T759, T396).
@@ -464,6 +583,8 @@ impl Model<'_> {
             let solved_json = |s: &Solved| {
                 if self.listings.hinge {
                     Ok(self.hinge_json(s))
+                } else if let Some(kind) = self.listings.derivs {
+                    Ok(self.derivs_json(kind, s))
                 } else {
                     self.json(s)
                 }
@@ -879,20 +1000,6 @@ impl Model<'_> {
             out += &element_forces_text(axes, &element_blocks(mesh, &solution, xyz_ref, dir));
         }
         match l.derivs {
-            Some(Derivs::Stability) => {
-                let t = &solution.totals;
-                let fs = vinfab(point.alpha, point.beta);
-                let rates = stability_rates(point.wrot, point.alpha, dir);
-                let (dc, dg) = variable_derivatives(t, point.alpha, dir);
-                let design_names = file.design_names();
-                out += &stability_derivatives_text(
-                    &force_derivatives(t, &fs, &rates, refs),
-                    &moment_derivatives(t, &fs, &rates, point.alpha, dir, refs),
-                    &columns(&control_names, &dc, &solution.far_field.d),
-                    &columns(&design_names, &dg, &solution.far_field.g),
-                    &stability_summary(t, &fs, &rates, point.alpha, xyz_ref[0], refs),
-                );
-            }
             Some(Derivs::Body) => {
                 out += &body_axis_derivatives_text(
                     &body_axis_derivatives(&solution.totals, dir, refs),
@@ -900,17 +1007,20 @@ impl Model<'_> {
                     &file.design_names(),
                 );
             }
-            Some(Derivs::Mixed) => {
-                let t = &solution.totals;
-                let fs = vinfab(point.alpha, point.beta);
-                let rates = stability_rates(point.wrot, point.alpha, dir);
-                let m = body_moment_derivatives(t, &fs, &rates, dir, xyz_ref[0], refs);
-                out += &body_moment_derivatives_text(
-                    &m.forces,
-                    &m.moments,
-                    &columns(&control_names, &m.controls, &solution.far_field.d),
-                    &columns(&file.design_names(), &m.designs, &solution.far_field.g),
-                    &m.summary,
+            Some(kind) => {
+                let d = self.stability_parts(kind, &point, &solution);
+                let design_names = file.design_names();
+                let text = if kind == Derivs::Mixed {
+                    body_moment_derivatives_text
+                } else {
+                    stability_derivatives_text
+                };
+                out += &text(
+                    &d.forces,
+                    &d.moments,
+                    &columns(&control_names, &d.controls, &solution.far_field.d),
+                    &columns(&design_names, &d.designs, &solution.far_field.g),
+                    &d.summary,
                 );
             }
             None => {}

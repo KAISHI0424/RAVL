@@ -15,6 +15,8 @@
 //! - `ravl solve --json --case all` of every sample `.avl` file with a
 //!   `.run` file, and of testdes (AVL's default case), against
 //!   `solve.schema.json` (T351);
+//! - `ravl derivs --json` (ST, `--body` SB, `--mixed` SM) of vanilla
+//!   (`--case all`) and test against `derivs.schema.json` (T735);
 //! - `ravl hinge --json` of vanilla (`--case all`), b737 and testdes
 //!   against `hinge.schema.json` (T736);
 //! - the geometry JSON (`ravl_geom::json`) of every sample that meshes
@@ -578,4 +580,74 @@ fn hinge_outputs() {
     let mut extra = v;
     extra["cases"][0]["hinges"][0]["extra"] = json!(1);
     assert!(check_against(&extra, &s).is_some());
+}
+
+#[test]
+fn derivs_outputs() {
+    let s = schema("derivs.schema.json");
+    let dir = runs_dir();
+    let mut cases = 0;
+    for flag in ["--json", "--body", "--mixed"] {
+        for file in ["vanilla.avl", "test.avl"] {
+            let mut args = vec!["derivs", "--json", "--case", "all", file];
+            if flag != "--json" {
+                args.push(flag);
+            }
+            let v = ravl(&dir, &args);
+            if let Some(e) = check_against(&v, &s) {
+                panic!("{args:?}: {e}");
+            }
+            assert_mutations_fail(&v, &s, &format!("{args:?}"));
+            cases += v["cases"].as_array().unwrap().len();
+        }
+    }
+    assert_eq!(cases, 18);
+    for flag in [None, Some("--body"), Some("--mixed")] {
+        let mut args = vec!["derivs", "--json", "test.avl"];
+        args.extend(flag);
+        let v = ravl(&dir, &args);
+        let c = v["cases"][0].as_object().unwrap().clone();
+        // Every key of a case is required; an unknown one is refused.
+        for k in c.keys() {
+            let mut bad = v.clone();
+            bad["cases"][0].as_object_mut().unwrap().remove(k);
+            assert!(check_against(&bad, &s).is_some(), "{flag:?} without {k}");
+        }
+        let mut bad = v.clone();
+        bad["cases"][0]["extra"] = json!(1);
+        assert!(check_against(&bad, &s).is_some(), "{flag:?} extra");
+        for key in ["derivatives", "controls/0"] {
+            let o = v
+                .pointer(&format!("/cases/0/{key}"))
+                .unwrap()
+                .as_object()
+                .unwrap();
+            for k in o.keys() {
+                let mut bad = v.clone();
+                let at = bad.pointer_mut(&format!("/cases/0/{key}")).unwrap();
+                at.as_object_mut().unwrap().remove(k);
+                assert!(
+                    check_against(&bad, &s).is_some(),
+                    "{flag:?} {key} without {k}"
+                );
+                let mut bad = v.clone();
+                *bad.pointer_mut(&format!("/cases/0/{key}/{k}")).unwrap() = json!(true);
+                assert!(
+                    check_against(&bad, &s).is_some(),
+                    "{flag:?} {key} {k} wrong"
+                );
+            }
+        }
+        // A listing name that doesn't fit the keys.
+        let mut bad = v.clone();
+        bad["cases"][0]["listing"] = json!(if flag == Some("--body") { "ST" } else { "SB" });
+        assert!(check_against(&bad, &s).is_some(), "{flag:?} listing");
+    }
+    let mut ok = ravl(&dir, &["derivs", "--json", "test.avl"]);
+    ok["cases"][0]["spiral"] = Value::Null;
+    ok["cases"][0]["derivatives"]["CLa"] = json!("Infinity");
+    assert_eq!(check_against(&ok, &s), None);
+    let mut bad = ok;
+    bad["cases"][0]["case"] = json!(0);
+    assert!(check_against(&bad, &s).is_some());
 }

@@ -88,7 +88,8 @@ fn the_command_line_is_the_programs() {
                     "mach".into(),
                     "control".into(),
                     "body".into(),
-                    "mixed".into()
+                    "mixed".into(),
+                    "json".into()
                 ]
             ),
             (

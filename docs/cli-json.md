@@ -246,6 +246,36 @@ Any other error (a file that can't be read or is refused, a run case that
 doesn't exist) prints the text's message on stderr, no JSON, and exit
 code 1.
 
+## `ravl derivs --json <file.avl>` (T735)
+
+The derivatives of the run cases `ravl derivs` solves (`--case N`,
+default 1, or `--case all`), with the same overrides, as one object, the
+numbers at full precision with the geometry JSON's rules. The schema is
+`docs/schema/derivs.schema.json`. For `test.avl`, shortened (`...`):
+
+```text
+{"cases":[{"case":1,"controls":[{"CD":0.0017414141978190436,"CDff":0.0020613091003492587,"CL":0.04868550012404644,...,"name":"flap"},...],"derivatives":{"CDa":0.1978418443212564,...},"designs":[],"listing":"ST","neutral_point":0.5991350812171977,"spiral":1.6542724032275364}],"file":"test.avl","run":"test.run","skipped":[]}
+```
+
+`file`, `run` and `skipped` are as for `ravl solve --json`. Each case
+holds `case` (from 1), `listing` and the listing's numbers under AVL's
+names:
+
+- `"ST"` (the default; AVL's stability-axis derivatives) and `"SM"`
+  (`--mixed`: stability-axis forces, body-axis moments): `derivatives`
+  holds `CLa` ... `Cnr`, each of `CL`, `CY`, `CD`, `Cl`, `Cm`, `Cn` by
+  `a` (alpha), `b` (beta), `p`, `q` and `r` (the rates as the listing
+  prints them); `controls` and `designs` hold per variable, in the `.avl`
+  file's order, its `name` and `CL`, `CY`, `CD`, `Cl`, `Cm`, `Cn`, `CDff`
+  and `e` (the `CLd01` ... `ed01` lines); `neutral_point` (Xnp) and
+  `spiral` (Clb Cnr / Clr Cnb) are `null` where AVL prints neither;
+- `"SB"` (`--body`; AVL's geometry-axis derivatives): `derivatives` holds
+  `CXu` ... `Cnr`, each of `CX`, `CY`, `CZ`, `Cl`, `Cm`, `Cn` by `u`, `v`,
+  `w`, `p`, `q` and `r`; `controls` and `designs` hold per variable its
+  `name` and `CX`, `CY`, `CZ`, `Cl`, `Cm`, `Cn`.
+
+Other errors print the text's message on stderr, no JSON, and exit code 1.
+
 ## `ravl hinge --json <file.avl>` (T736)
 
 The control hinge moments (AVL's HM table) of the run cases `ravl hinge`

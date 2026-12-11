@@ -249,6 +249,10 @@ pub enum Command {
         /// listing) instead of the stability-axis derivatives (ST)
         #[arg(long, conflicts_with = "body")]
         mixed: bool,
+        /// Print the derivatives of each case as one JSON object instead
+        /// (see docs/cli-json.md)
+        #[arg(long)]
+        json: bool,
     },
     /// Run one run case of a configuration and print AVL's control hinge
     /// moment table (the HM listing)

@@ -79,6 +79,7 @@ fn run(cli: Cli) -> ExitCode {
             controls,
             body,
             mixed,
+            json,
         } => solve::run(
             &file,
             case,
@@ -96,6 +97,7 @@ fn run(cli: Cli) -> ExitCode {
                 } else {
                     solve::Derivs::Stability
                 }),
+                json,
                 ..Default::default()
             },
         ),

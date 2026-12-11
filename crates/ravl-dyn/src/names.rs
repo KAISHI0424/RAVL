@@ -120,6 +120,17 @@ pub fn mode_infos(modes: &[Mode], vee: f64) -> Vec<ModeInfo> {
     out
 }
 
+/// The roll-to-sideslip ratio `|phi/beta|` of a mode (MIL-F-8785C's
+/// Dutch-roll measure): the bank angle's amplitude over the sideslip's,
+/// with the sideslip `beta = v / V` (small angles, as SYSMAT's state
+/// is). `vee` is the flight speed in the units of the side velocity
+/// `v`. Infinite when the mode has no side velocity. Not in AVL.
+#[must_use]
+pub fn roll_sideslip_ratio(mode: &Mode, vee: f64) -> f64 {
+    let c = |j: usize| mode.vector[j].re.hypot(mode.vector[j].im);
+    c(je::PH) / (c(je::V) / vee)
+}
+
 /// The state shares of a mode's eigenvector that name it.
 struct Shares {
     u: f64,

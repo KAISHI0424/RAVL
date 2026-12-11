@@ -71,6 +71,7 @@ fn run(cli: Cli) -> ExitCode {
                 mrf,
                 trace,
                 listing,
+                mrf_file: None,
             },
         ),
         Command::Derivs {
@@ -134,6 +135,7 @@ fn run(cli: Cli) -> ExitCode {
             beta,
             mach,
             controls,
+            mrf,
         } => solve::run(
             &file,
             case,
@@ -146,6 +148,7 @@ fn run(cli: Cli) -> ExitCode {
             solve::Listings {
                 shear: true,
                 listing: vec![ravl_aero::Listing::Vm],
+                mrf_file: mrf,
                 ..Default::default()
             },
         ),

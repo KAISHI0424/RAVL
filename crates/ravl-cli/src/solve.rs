@@ -142,13 +142,26 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         overrides,
         controls,
         listings,
+        mrf_text: std::cell::RefCell::new(String::new()),
     };
     if model.listings.json {
         return model.print_json(case);
     }
+    // `ravl shear --mrf FILE` (T734): the MRF text of every case solved,
+    // written once they are all done.
+    let write_mrf = || match &model.listings.mrf_file {
+        Some(out) => std::fs::write(out, model.mrf_text.borrow().as_bytes())
+            .map_err(|e| format!("can't write {}: {e}", out.display())),
+        None => Ok(()),
+    };
     match case {
         CaseArg::One(case) => match model.listing(case) {
-            Ok(text) => print!("{text}"),
+            Ok(text) => {
+                print!("{text}");
+                if let Err(msg) = write_mrf() {
+                    return fail(msg);
+                }
+            }
             Err(Stop::TrimFailed(why)) => return fail(why),
             Err(Stop::Error(msg)) => return fail(msg),
         },
@@ -173,6 +186,9 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
                     }
                     Err(Stop::Error(msg)) => return fail(msg),
                 }
+            }
+            if let Err(msg) = write_mrf() {
+                return fail(msg);
             }
             if skipped > 0 {
                 let cases = |k: usize| format!("{k} run case{}", if k == 1 { "" } else { "s" });
@@ -234,6 +250,9 @@ struct Model<'a> {
     /// `overrides.controls` by control index.
     controls: Vec<(usize, f64)>,
     listings: Listings,
+    /// The MRF files of `listings.listing` for each case solved, in
+    /// order, when `listings.mrf_file` is set.
+    mrf_text: std::cell::RefCell<String>,
 }
 
 /// The listings `ravl solve` prints after the total forces (task T378),
@@ -266,6 +285,9 @@ pub struct Listings {
     /// `--listing CMD` (T748): print these listings (through
     /// `SolvedState`) instead of the default text.
     pub listing: Vec<Listing>,
+    /// `ravl shear --mrf FILE` (T734): also write the MRF file of each
+    /// listing in `listing` of every case solved into this file.
+    pub mrf_file: Option<std::path::PathBuf>,
 }
 
 /// ST's columns of the controls or design variables.
@@ -1016,6 +1038,12 @@ impl Model<'_> {
                 run_case: case - 1,
                 axes,
             };
+            if l.mrf_file.is_some() {
+                for w in &l.listing {
+                    let text = state.mrf(*w).map_err(|e| Stop::Error(e.to_string()))?;
+                    self.mrf_text.borrow_mut().push_str(&text);
+                }
+            }
             return Ok(l.listing.iter().map(|w| state.text(*w)).collect());
         }
         if l.surfaces {

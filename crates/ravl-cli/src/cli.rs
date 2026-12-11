@@ -316,6 +316,10 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        /// Also write AVL's machine-readable VM file into this file (with
+        /// --case all, every case's in order)
+        #[arg(long, value_name = "FILE")]
+        mrf: Option<PathBuf>,
     },
 }
 

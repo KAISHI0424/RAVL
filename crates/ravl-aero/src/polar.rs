@@ -391,3 +391,160 @@ pub fn strip_lookup(
         clamped: a.clamped.or(b.clamped),
     })
 }
+
+/// Why a section-polar side file could not be read. Line numbers count
+/// from 1.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SideFileError {
+    /// A line is not `surface, section, file`.
+    Syntax {
+        /// The line.
+        line: usize,
+    },
+    /// No surface of the `.avl` file has this name.
+    UnknownSurface {
+        /// The line.
+        line: usize,
+        /// The name as written.
+        name: String,
+    },
+    /// The section number is not 1 to the surface's count.
+    BadSection {
+        /// The line.
+        line: usize,
+        /// The number as written.
+        text: String,
+        /// The surface's section count.
+        count: usize,
+    },
+    /// A section named twice.
+    Repeated {
+        /// The second line.
+        line: usize,
+        /// The first.
+        first: usize,
+    },
+    /// A polar CSV that could not be read.
+    Csv {
+        /// The line naming it.
+        line: usize,
+        /// The file's path as tried.
+        path: std::path::PathBuf,
+        /// What went wrong (the reader's or the system's message).
+        message: String,
+    },
+}
+
+impl std::fmt::Display for SideFileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Syntax { line } => {
+                write!(f, "line {line}: expected `surface, section, polar file`")
+            }
+            Self::UnknownSurface { line, name } => {
+                write!(f, "line {line}: no surface is named {name}")
+            }
+            Self::BadSection { line, text, count } => write!(
+                f,
+                "line {line}: section {text} is not a number from 1 to {count}"
+            ),
+            Self::Repeated { line, first } => {
+                write!(
+                    f,
+                    "line {line}: this section already has a polar (line {first})"
+                )
+            }
+            Self::Csv {
+                line,
+                path,
+                message,
+            } => write!(f, "line {line}: {}: {message}", path.display()),
+        }
+    }
+}
+
+impl std::error::Error for SideFileError {}
+
+/// Reads a section-polar side file: one `surface, section, file` line
+/// per section with a polar (the surface by its `.avl` name, the first
+/// surface of that name; the section numbered from 1 in file order; the
+/// polar CSV's path relative to `dir`). Lines starting with `#` and
+/// blank lines are skipped; a file named on several lines is read once
+/// and shared.
+///
+/// # Errors
+/// [`SideFileError`], with the line it stopped on.
+pub fn read_side_file(
+    text: &str,
+    file: &ravl_io::avl::AvlFile,
+    dir: &std::path::Path,
+) -> Result<SpanPolars, SideFileError> {
+    let mut polars = SpanPolars {
+        tables: Vec::new(),
+        sections: file
+            .surfaces
+            .iter()
+            .map(|s| vec![None; s.sections.len()])
+            .collect(),
+    };
+    let mut paths: Vec<std::path::PathBuf> = Vec::new();
+    let mut lines_of: Vec<Vec<usize>> = polars.sections.iter().map(|s| vec![0; s.len()]).collect();
+    for (i, l) in text.lines().enumerate() {
+        let line = i + 1;
+        let t = l.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        let parts: Vec<&str> = t.split(',').map(str::trim).collect();
+        let [name, section, csv] = parts[..] else {
+            return Err(SideFileError::Syntax { line });
+        };
+        if name.is_empty() || csv.is_empty() {
+            return Err(SideFileError::Syntax { line });
+        }
+        let s = file
+            .surfaces
+            .iter()
+            .position(|s| s.name == name)
+            .ok_or_else(|| SideFileError::UnknownSurface {
+                line,
+                name: name.to_string(),
+            })?;
+        let count = file.surfaces[s].sections.len();
+        let k = section
+            .parse::<usize>()
+            .ok()
+            .filter(|k| (1..=count).contains(k))
+            .ok_or_else(|| SideFileError::BadSection {
+                line,
+                text: section.to_string(),
+                count,
+            })?
+            - 1;
+        if lines_of[s][k] != 0 {
+            return Err(SideFileError::Repeated {
+                line,
+                first: lines_of[s][k],
+            });
+        }
+        lines_of[s][k] = line;
+        let path = dir.join(csv);
+        let table = match paths.iter().position(|p| *p == path) {
+            Some(t) => t,
+            None => {
+                let err = |message: String| SideFileError::Csv {
+                    line,
+                    path: path.clone(),
+                    message,
+                };
+                let text = std::fs::read_to_string(&path).map_err(|e| err(e.to_string()))?;
+                let sets = ravl_io::polar::read_polar_csv(&text).map_err(|e| err(e.to_string()))?;
+                polars.tables.push(sets);
+                paths.push(path.clone());
+                polars.tables.len() - 1
+            }
+        };
+        polars.sections[s][k] = Some(table);
+    }
+    Ok(polars)
+}

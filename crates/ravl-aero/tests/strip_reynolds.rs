@@ -48,7 +48,7 @@ fn isa_against_the_standard_table() {
         isa(15_000.0).unwrap().temperature,
         isa(11_000.0).unwrap().temperature
     );
-    // 20 km: 5475 Pa in the table.
+    // 20 km geopotential: 5475 Pa in the table.
     digits4(isa(20_000.0).unwrap().pressure, 5475.0);
     assert_eq!(isa(-2000.1), None);
     assert_eq!(isa(20_000.1), None);
@@ -82,4 +82,44 @@ fn b737_strip_reynolds_by_hand() {
             assert!(re.iter().zip(&sea).all(|(x, y)| x < y));
         }
     }
+}
+
+#[test]
+fn density_gives_the_altitude_back() {
+    use ravl_aero::polar::isa_altitude;
+    for h in [-2000.0, -500.0, 0.0, 5000.0, 11_000.0, 15_000.0, 20_000.0] {
+        let rho = isa(h).unwrap().density;
+        let back = isa_altitude(rho).unwrap();
+        assert!((back - h).abs() <= 1e-9, "{h}: {back}");
+    }
+    assert_eq!(
+        isa_altitude(2.0).unwrap_err().to_string(),
+        "density 2 kg/m^3 is outside the ISA's 0.08803 to 1.47808 (20 km to -2 km)"
+    );
+    assert!(isa_altitude(0.05).is_err());
+    assert!(isa_altitude(f64::NAN).is_err());
+}
+
+#[test]
+fn b737_run_case_density_sets_the_viscosity() {
+    use ravl_aero::polar::{isa_altitude, strip_reynolds_for_case};
+    let (case, mesh) = load_case("b737");
+    let RunFile::Read { tables, .. } = &case.run else {
+        panic!("b737 has a .run file");
+    };
+    let pv = tables.parval[0];
+    let unitl = read_mass_file(&runs_dir().join("b737.mass"))
+        .unwrap()
+        .length_unit
+        .value;
+    let h = isa_altitude(pv[ip::RHO]).unwrap();
+    let want = strip_reynolds(&mesh, pv[ip::VEE], unitl, &isa(h).unwrap());
+    let got = strip_reynolds_for_case(&mesh, &pv, unitl).unwrap();
+    for (g, w) in got.iter().zip(&want) {
+        assert!((g - w).abs() <= 1e-12 * w, "{g} vs {w}");
+    }
+    eprintln!(
+        "b737 run case: rho {} -> ISA altitude {h:.1} m",
+        pv[ip::RHO]
+    );
 }

@@ -234,3 +234,67 @@ pub fn strip_reynolds(
         .map(|s| speed * (s.chord * unitl) / nu)
         .collect()
 }
+
+/// A density the ISA does not reach between -2 and 20 km.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DensityOutsideIsa(pub f64);
+
+impl std::fmt::Display for DensityOutsideIsa {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (lo, hi) = (isa_density(20_000.0), isa_density(-2000.0));
+        write!(
+            f,
+            "density {} kg/m^3 is outside the ISA's {lo:.5} to {hi:.5} (20 km to -2 km)",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for DensityOutsideIsa {}
+
+fn isa_density(h: f64) -> f64 {
+    isa(h).map_or(f64::NAN, |a| a.density)
+}
+
+/// The ISA altitude (m) whose density is `density`: the inverse of
+/// [`isa`]'s density, by bisection to the last bit of the altitude.
+///
+/// # Errors
+/// [`DensityOutsideIsa`] for a density outside -2 to 20 km (or NaN).
+pub fn isa_altitude(density: f64) -> Result<f64, DensityOutsideIsa> {
+    let (mut lo, mut hi) = (-2000.0f64, 20_000.0f64);
+    if !(isa_density(hi)..=isa_density(lo)).contains(&density) {
+        return Err(DensityOutsideIsa(density));
+    }
+    // Density falls with altitude.
+    loop {
+        let mid = 0.5 * (lo + hi);
+        if mid <= lo || mid >= hi {
+            break;
+        }
+        if isa_density(mid) > density {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let pick = |h: f64| (isa_density(h) - density).abs();
+    Ok(if pick(lo) <= pick(hi) { lo } else { hi })
+}
+
+/// [`strip_reynolds`] for a run case: its speed `VEE` (m/s) and its
+/// density `RHO`, which gives the ISA altitude ([`isa_altitude`]) and so
+/// the viscosity.
+///
+/// # Errors
+/// [`DensityOutsideIsa`] when the run case's density is not an ISA one.
+pub fn strip_reynolds_for_case(
+    mesh: &ravl_geom::mesh::Mesh,
+    parval: &[f64; ravl_dyn::sysmat::ip::TOT],
+    unitl: f64,
+) -> Result<Vec<f64>, DensityOutsideIsa> {
+    use ravl_dyn::sysmat::ip;
+    let h = isa_altitude(parval[ip::RHO])?;
+    let atmosphere = isa(h).ok_or(DensityOutsideIsa(parval[ip::RHO]))?;
+    Ok(strip_reynolds(mesh, parval[ip::VEE], unitl, &atmosphere))
+}

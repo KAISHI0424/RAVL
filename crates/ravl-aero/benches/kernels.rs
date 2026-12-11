@@ -7,6 +7,11 @@
 //! sample (AIC, LU, unit and control unit solutions, GAMSUM, velocity
 //! matrices, VELSUM) and the whole chain, serial and parallel; its fixture
 //! check asserts the parallel chain equals the serial one bit for bit.
+//!
+//! T856: `modes` times the eigenmode chain of b737's run case (SYSMAT,
+//! eigenvalues, eigenvectors) from the state AVL's MODE trimmed it to
+//! (`sys.txt`); its fixture check asserts the chain costs under 1 % of the
+//! parallel solve chain above, which a trim runs at least once.
 
 use std::hint::black_box;
 
@@ -360,12 +365,80 @@ fn bench_solve_chain(c: &mut Criterion) {
     group.finish();
 }
 
+/// SYSMAT's inputs for b737's run case from `sys.txt`.
+fn b737_sys_inputs() -> ravl_dyn::SysInputs {
+    let st = &ravl_testdata::sys_dump("b737").unwrap()[0].state;
+    let half = |v: &[f64; 6], m: usize| [v[3 * m], v[3 * m + 1], v[3 * m + 2]];
+    ravl_dyn::SysInputs {
+        parval: st.parval.clone().try_into().unwrap(),
+        unitl: st.refs[0],
+        sref: st.refs[1],
+        cref: st.refs[2],
+        bref: st.refs[3],
+        amass: st.amass,
+        ainer: st.ainer,
+        vinf: st.vinf,
+        wrot: st.wrot,
+        cftot: half(&st.ftot, 0),
+        cmtot: half(&st.ftot, 1),
+        cftot_u: st.ftot_u.map(|r| half(&r, 0)),
+        cmtot_u: st.ftot_u.map(|r| half(&r, 1)),
+        cftot_d: st.ftot_d.iter().map(|r| half(r, 0)).collect(),
+        cmtot_d: st.ftot_d.iter().map(|r| half(r, 1)).collect(),
+    }
+}
+
+/// SYSMAT, the eigenvalues and the eigenvectors of one run case.
+fn modes_chain(inp: &ravl_dyn::SysInputs) -> (usize, usize) {
+    let a = ravl_dyn::sysmat(inp).unwrap().a;
+    let vee = inp.parval[ravl_dyn::sysmat::ip::VEE];
+    let values = ravl_dyn::eigenvalues(&a, vee, inp.bref, inp.unitl).unwrap();
+    let modes = ravl_dyn::eigenmodes(&a, vee, inp.bref, inp.unitl).unwrap();
+    (values.len(), modes.len())
+}
+
+fn bench_modes(c: &mut Criterion) {
+    let inp = b737_sys_inputs();
+    // Fixture check: b737's 8 modes, and the chain is cheap next to the
+    // solve chain (one untrimmed solve; a trim runs it at least once).
+    assert_eq!(modes_chain(&inp), (8, 8));
+    let case = b737();
+    let t = std::time::Instant::now();
+    black_box(solve(&case, true));
+    let solve_time = t.elapsed();
+    let reps = 20;
+    let t = std::time::Instant::now();
+    for _ in 0..reps {
+        black_box(modes_chain(black_box(&inp)));
+    }
+    let modes_time = t.elapsed() / reps;
+    assert!(
+        modes_time * 100 < solve_time,
+        "modes {modes_time:?} per run case, solve chain {solve_time:?}"
+    );
+    let mut group = c.benchmark_group("modes");
+    group.bench_function("sysmat", |bch| {
+        bch.iter(|| ravl_dyn::sysmat(black_box(&inp)))
+    });
+    let a = ravl_dyn::sysmat(&inp).unwrap().a;
+    let vee = inp.parval[ravl_dyn::sysmat::ip::VEE];
+    group.bench_function("eigenvalues", |bch| {
+        bch.iter(|| ravl_dyn::eigenvalues(black_box(&a), vee, inp.bref, inp.unitl))
+    });
+    group.bench_function("eigenmodes", |bch| {
+        bch.iter(|| ravl_dyn::eigenmodes(black_box(&a), vee, inp.bref, inp.unitl))
+    });
+    group.bench_function("chain", |bch| bch.iter(|| modes_chain(black_box(&inp))));
+    group.finish();
+}
+
 criterion_group!(
     kernels,
     bench_point_kernels,
     bench_vvor,
     bench_vsrd,
     bench_lu,
-    bench_solve_chain
+    bench_solve_chain,
+    bench_modes
 );
 criterion_main!(kernels);

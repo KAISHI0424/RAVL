@@ -179,6 +179,16 @@ fn the_command_line_is_the_programs() {
                     "quiet".into()
                 ]
             ),
+            (
+                "locus".to_string(),
+                vec![
+                    "case".into(),
+                    "speed".into(),
+                    "level".into(),
+                    "mass".into(),
+                    "quiet".into()
+                ]
+            ),
             ("completions".to_string(), vec![]),
         ]
     );
@@ -246,6 +256,7 @@ fn man_pages_match_the_snapshots() {
             "ravl-trim.1",
             "ravl-shear.1",
             "ravl-response.1",
+            "ravl-locus.1",
             "ravl-completions.1",
             "ravl-help.1"
         ]
@@ -316,6 +327,7 @@ fn xtask_writes_every_asset() {
         "ravl-trim.1",
         "ravl-shear.1",
         "ravl-response.1",
+        "ravl-locus.1",
         "ravl-completions.1",
         "ravl-help.1",
     ];

@@ -22,6 +22,7 @@ Usage: `ravl <COMMAND>`
 | [`ravl trim`](#ravl-trim) | Trim one run case of a configuration with AVL's Newton loop (EXEC, as OPER's X command does, also for a case that needs no trim) and print its iteration listing and the total forces (FT) |
 | [`ravl shear`](#ravl-shear) | Run one run case of a configuration and print AVL's shear force and bending moment along the span of each surface (the VM listing) |
 | [`ravl response`](#ravl-response) | Print the time history of a run case's linear dynamics (the state-space system `ravl modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states |
+| [`ravl locus`](#ravl-locus) | Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode |
 | [`ravl completions`](#ravl-completions) | Print a completion script for ravl's subcommands and options in the given shell's language (install it as the shell's docs say) |
 
 ## `ravl check`
@@ -291,6 +292,24 @@ Usage: `ravl response [OPTIONS] --step <SIZE> <FILE>`
 | `--time` | `<END>` | `10` | The last time, seconds |
 | `--dt` | `<DT>` | `0.1` | The time step, seconds |
 | `--degrees` |  |  | Write the angles (theta, phi, psi) and rates (p, q, r) in degrees and degrees per second instead of radians |
+| `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
+
+## `ravl locus`
+
+Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode
+
+Usage: `ravl locus [OPTIONS] <FILE>`
+
+| Argument | Meaning |
+|----------|---------|
+| `<FILE>` | The .avl file (with the .run file, and the .mass file for the length unit and the mass, beside it) |
+
+| Option | Value | Default | Meaning |
+|--------|-------|---------|---------|
+| `--case` | `<N>` | `1` | The run case, from 1; every case before it is still trimmed in order, as the session does |
+| `--speed` | `<FROM:TO:COUNT>` |  | Sweep the flight speed (the run case's velocity units) at the case's density, or in level flight with --level |
+| `--level` |  |  | Sweep the speed in level flight: each row's density makes lift equal weight at the run case's trimmed CL |
+| `--mass` | `<FROM:TO:COUNT>` |  | Instead, sweep the mass (the .mass file's units), scaling the inertias with it (the radii of gyration kept) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `ravl completions`

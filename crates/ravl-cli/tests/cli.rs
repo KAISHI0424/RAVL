@@ -96,6 +96,9 @@ fn help_lists_every_subcommand() {
                 "  response     Print the time history of a run case's linear dynamics (the state-space system `ravl modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states",
             ))
             .stdout(predicate::str::contains(
+                "  locus        Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode",
+            ))
+            .stdout(predicate::str::contains(
                 "  completions  Print a completion script for ravl's subcommands and options in the given shell's language (install it as the shell's docs say)",
             ))
             .stdout(predicate::str::contains("  help         "));

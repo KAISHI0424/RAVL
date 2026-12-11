@@ -8,6 +8,7 @@ mod diagnostic;
 mod diff_mrf;
 mod fmt;
 mod input;
+mod locus;
 mod mass;
 mod modes;
 mod response;
@@ -169,6 +170,22 @@ fn run(cli: Cli) -> ExitCode {
                 ..Default::default()
             },
         ),
+        Command::Locus {
+            file,
+            case,
+            speed,
+            level,
+            mass,
+            quiet,
+        } => {
+            let swept = match (speed, mass) {
+                (Some(s), _) if level => locus::Swept::LevelSpeed(s),
+                (Some(s), _) => locus::Swept::Speed(s),
+                (None, Some(m)) => locus::Swept::Mass(m),
+                (None, None) => unreachable!("clap requires --speed or --mass"),
+            };
+            locus::run(&file, case, swept, quiet)
+        }
         Command::Response {
             file,
             case,

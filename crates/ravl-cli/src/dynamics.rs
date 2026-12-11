@@ -8,7 +8,9 @@
 
 use std::path::Path;
 
-use ravl_aero::{AxisOptions, Session, TRIM_ITERATIONS, case_constraints, references};
+use ravl_aero::{
+    AxisOptions, Session, TRIM_ITERATIONS, case_constraints, references, store_converged,
+};
 use ravl_dyn::sysmat::ip;
 use ravl_dyn::{StateSpace, SysInputs, run_check, sysmat};
 use ravl_geom::apparent::apparent_mass;
@@ -54,8 +56,12 @@ pub struct CaseSystem {
     pub alpha: f64,
     /// See `alpha`.
     pub beta: f64,
-    /// The run case's parameters (`PARVAL`).
+    /// The run case's parameters (`PARVAL`), with what `EXEC` stores
+    /// after converging (alpha, beta, the rates and CL; SYSMAT reads none
+    /// of them).
     pub parval: [f64; ip::TOT],
+    /// SYSMAT's inputs (for a root locus about the case).
+    pub inputs: SysInputs,
     /// SYSMAT's `ASYS`, `BSYS` (one column per control) and `RSYS`.
     pub system: StateSpace,
 }
@@ -139,8 +145,11 @@ pub fn session_systems(l: &Loaded, wanted: &[usize]) -> Result<Vec<(usize, Outco
         let t = &trimmed.solution.totals;
         let f = &trimmed.solution.flow;
         let v = |x: ravl_geom::Vec3| [x.x, x.y, x.z];
+        // EXEC stores the converged state in the case's PARVAL.
+        let mut parval = *parval;
+        store_converged(&trimmed, &refs, &mut parval);
         let inputs = SysInputs {
-            parval: *parval,
+            parval,
             unitl: l.unitl,
             sref: refs.sref,
             cref: refs.cref,
@@ -165,7 +174,8 @@ pub fn session_systems(l: &Loaded, wanted: &[usize]) -> Result<Vec<(usize, Outco
                         case: k,
                         alpha: trimmed.point.alpha * deg,
                         beta: trimmed.point.beta * deg,
-                        parval: *parval,
+                        parval,
+                        inputs,
                         system,
                     })),
                 ));

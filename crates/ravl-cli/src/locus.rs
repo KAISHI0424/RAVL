@@ -1,0 +1,77 @@
+//! `ravl locus FILE.avl` (task T882): the root locus of a run case (a
+//! RAVL addition): the eigenvalues of SYSMAT's system about the case
+//! trimmed as AVL's session does (as `ravl modes` builds it) over a sweep
+//! of the flight speed (at the case's density or in level flight) or of
+//! the mass, as `ravl_dyn::locus::locus_table` writes them.
+
+use std::io::Write;
+use std::path::Path;
+use std::process::ExitCode;
+
+use ravl_cli::cli::{CaseArg, Sweep};
+use ravl_cli::dynamics::{Outcome, session_systems};
+use ravl_dyn::locus::{level_speed_locus, locus_table, mass_locus, root_locus};
+use ravl_dyn::sysmat::ip;
+use ravl_io::case::RunFile;
+
+use crate::modes::{load, wanted_cases};
+
+/// What the locus sweeps.
+#[derive(Debug, Clone, Copy)]
+pub enum Swept {
+    /// The flight speed at the case's density.
+    Speed(Sweep),
+    /// The flight speed in level flight.
+    LevelSpeed(Sweep),
+    /// The mass, with the inertias scaled.
+    Mass(Sweep),
+}
+
+/// Runs `ravl locus`: the table on stdout, warnings and errors on stderr.
+/// Exit code 1 when the files can't be read, the run case doesn't exist
+/// or gets no system, or a row of the sweep gets no eigenvalues.
+pub fn run(path: &Path, case: usize, swept: Swept, quiet: bool) -> ExitCode {
+    let fail = |msg: String| {
+        eprintln!("ravl locus: {msg}");
+        ExitCode::FAILURE
+    };
+    let loaded = match load(path, quiet, "locus") {
+        Ok(l) => l,
+        Err(code) => return code,
+    };
+    let n = match &loaded.run {
+        RunFile::Read { tables, .. } => tables.nrun,
+        _ => 0,
+    };
+    if let Err(msg) = wanted_cases(CaseArg::One(case), n, &loaded.run_name) {
+        return fail(msg);
+    }
+    let outcomes = match session_systems(&loaded, &[case]) {
+        Ok(o) => o,
+        Err(msg) => return fail(msg),
+    };
+    let inputs = match outcomes.into_iter().next() {
+        Some((_, Outcome::System(cs))) => cs.inputs,
+        Some((_, Outcome::Skipped(lines))) => {
+            for l in &lines {
+                eprintln!("ravl locus: {l}");
+            }
+            return ExitCode::FAILURE;
+        }
+        None => return fail(format!("run case {case} got no system")),
+    };
+    let (label, rows) = match swept {
+        Swept::Speed(s) => ("velocity", root_locus(&inputs, ip::VEE, &s.values())),
+        Swept::LevelSpeed(s) => ("velocity", level_speed_locus(&inputs, &s.values())),
+        Swept::Mass(s) => ("mass", mass_locus(&inputs, &s.values())),
+    };
+    let rows = match rows {
+        Ok(r) => r,
+        Err(e) => return fail(format!("run case {case} of {}: {e}", loaded.run_name)),
+    };
+    let text = locus_table(label, &rows);
+    if std::io::stdout().lock().write_all(text.as_bytes()).is_err() {
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}

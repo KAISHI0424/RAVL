@@ -107,5 +107,8 @@ AVL's start-up stops; and `fs.txt`, AVL's strip-force MRF file for
 | `ravl response plane.avl --control elevator --step 1` | Prints run case 1's time history after an elevator step, as CSV | 0 |
 | `ravl response plane.avl --control flap --step 1` | plane.avl has no control named flap | 1 |
 | `ravl response plane.avl --gust w` | --step is missing | 2 |
+| `ravl locus plane.avl --speed 10:30:5` | Prints run case 1's eigenvalues at five speeds | 0 |
+| `ravl locus plane.avl --mass 0:1:2` | SYSMAT refuses a zero mass | 1 |
+| `ravl locus plane.avl --speed 10:30` | The sweep needs a count | 2 |
 | `ravl completions bash` | Prints the bash completion script | 0 |
 | `ravl completions tcsh` | Not a shell it knows | 2 |

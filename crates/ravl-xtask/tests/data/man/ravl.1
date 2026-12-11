@@ -55,6 +55,9 @@ Run one run case of a configuration and print AVL\*(Aqs shear force and bending 
 ravl\-response(1)
 Print the time history of a run case\*(Aqs linear dynamics (the state\-space system `ravl modes` uses, about the case trimmed as AVL\*(Aqs session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states
 .TP
+ravl\-locus(1)
+Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode
+.TP
 ravl\-completions(1)
 Print a completion script for ravl\*(Aqs subcommands and options in the given shell\*(Aqs language (install it as the shell\*(Aqs docs say)
 .TP

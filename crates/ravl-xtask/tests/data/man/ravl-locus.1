@@ -1,0 +1,40 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH ravl-locus 1  "ravl-locus 0.0.1" 
+.SH NAME
+ravl\-locus \- Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode
+.SH SYNOPSIS
+\fBravl locus\fR [\fB\-\-case\fR] [\fB\-\-speed\fR] [\fB\-\-level\fR] [\fB\-\-mass\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+.SH DESCRIPTION
+Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode
+.SH OPTIONS
+.TP
+\fB\-\-case\fR \fI<N>\fR [default: 1]
+The run case, from 1; every case before it is still trimmed in order, as the session does
+.TP
+\fB\-\-speed\fR \fI<FROM:TO:COUNT>\fR
+Sweep the flight speed (the run case\*(Aqs velocity units) at the case\*(Aqs density, or in level flight with \-\-level
+.TP
+\fB\-\-level\fR
+Sweep the speed in level flight: each row\*(Aqs density makes lift equal weight at the run case\*(Aqs trimmed CL
+.TP
+\fB\-\-mass\fR \fI<FROM:TO:COUNT>\fR
+Instead, sweep the mass (the .mass file\*(Aqs units), scaling the inertias with it (the radii of gyration kept)
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+<\fIFILE\fR>
+The .avl file (with the .run file, and the .mass file for the length unit and the mass, beside it)
+.SH VERSION
+v0.0.1
+Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL\-3.0\-or\-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.

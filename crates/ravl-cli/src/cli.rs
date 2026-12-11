@@ -543,6 +543,35 @@ pub enum Command {
         #[arg(short, long)]
         quiet: bool,
     },
+    /// Print the root locus of a run case (a RAVL addition): the
+    /// eigenvalues of its dynamics (as `ravl modes` builds them) over a
+    /// sweep of the flight speed or the mass, each mode followed from row
+    /// to row, one column pair (real, imaginary) per mode
+    Locus {
+        /// The .avl file (with the .run file, and the .mass file for the
+        /// length unit and the mass, beside it)
+        file: PathBuf,
+        /// The run case, from 1; every case before it is still trimmed
+        /// in order, as the session does
+        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
+        case: usize,
+        /// Sweep the flight speed (the run case's velocity units) at the
+        /// case's density, or in level flight with --level
+        #[arg(long, value_name = "FROM:TO:COUNT", value_parser = sweep_arg, required_unless_present = "mass", conflicts_with = "mass")]
+        speed: Option<Sweep>,
+        /// Sweep the speed in level flight: each row's density makes lift
+        /// equal weight at the run case's trimmed CL
+        #[arg(long, requires = "speed", conflicts_with = "mass")]
+        level: bool,
+        /// Instead, sweep the mass (the .mass file's units), scaling the
+        /// inertias with it (the radii of gyration kept)
+        #[arg(long, value_name = "FROM:TO:COUNT", value_parser = sweep_arg)]
+        mass: Option<Sweep>,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
+    },
     /// Print a completion script for ravl's subcommands and options in
     /// the given shell's language (install it as the shell's docs say)
     Completions {
@@ -571,6 +600,59 @@ fn finite(s: &str) -> Result<f64, String> {
         Ok(v) if v.is_finite() => Ok(v),
         _ => Err("must be a finite number".into()),
     }
+}
+
+/// `FROM:TO:COUNT`: `COUNT` evenly spaced values from `FROM` to `TO`
+/// (both included), for `ravl locus`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sweep {
+    /// The first value.
+    pub from: f64,
+    /// The last value.
+    pub to: f64,
+    /// How many values, 2 or more.
+    pub count: usize,
+}
+
+impl Sweep {
+    /// The values: `from + (to - from) k / (count - 1)` for `k` from 0,
+    /// the last one exactly `to`.
+    #[must_use]
+    pub fn values(&self) -> Vec<f64> {
+        #[allow(clippy::cast_precision_loss)]
+        let last = (self.count - 1) as f64;
+        (0..self.count)
+            .map(|k| {
+                if k + 1 == self.count {
+                    self.to
+                } else {
+                    #[allow(clippy::cast_precision_loss)]
+                    let f = k as f64 / last;
+                    self.from + (self.to - self.from) * f
+                }
+            })
+            .collect()
+    }
+}
+
+/// Parses `FROM:TO:COUNT` (see [`Sweep`]).
+///
+/// # Errors
+/// The message when it is not three fields, a field is not a finite
+/// number, or the count is not a whole number from 2 up.
+pub fn sweep_arg(s: &str) -> Result<Sweep, String> {
+    let parts: Vec<&str> = s.split(':').collect();
+    let [from, to, count] = parts[..] else {
+        return Err("must be FROM:TO:COUNT, such as 10:30:21".into());
+    };
+    let num = |x: &str| {
+        finite(x).map_err(|_| format!("must be FROM:TO:COUNT: {x:?} is not a finite number"))
+    };
+    let (from, to) = (num(from)?, num(to)?);
+    let count = at_least::<2>(count).map_err(|_| {
+        format!("must be FROM:TO:COUNT: the count {count:?} must be a whole number from 2 up")
+    })?;
+    Ok(Sweep { from, to, count })
 }
 
 /// A finite number above zero, for `ravl response`'s times.
@@ -770,6 +852,7 @@ impl Command {
             | Command::Shear { .. }
             | Command::Completions { .. }
             | Command::Response { .. }
+            | Command::Locus { .. }
             | Command::Trim { .. }
             | Command::Modes { .. } => None,
         }
@@ -840,6 +923,7 @@ mod tests {
                 "trim",
                 "shear",
                 "response",
+                "locus",
                 "completions"
             ]
         );

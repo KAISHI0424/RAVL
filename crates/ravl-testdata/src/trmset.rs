@@ -16,6 +16,10 @@ pub struct TrimSetupState {
     /// `PARVAL` before the setup, every parameter not zero: (index from
     /// 1, value).
     pub before: Vec<(usize, f64)>,
+    /// `ICON` before, for variables 1..NVTOT.
+    pub icon_before: Vec<usize>,
+    /// `CONVAL` before, for constraints 1..NCTOT.
+    pub conval_before: Vec<f64>,
     /// The lines TRMSET printed, blank ones included.
     pub messages: Vec<String>,
     /// `ICON` after, for variables 1..NVTOT.
@@ -45,8 +49,9 @@ fn num<T: std::str::FromStr>(t: Option<&str>, line: usize, what: &str) -> Result
         .map_err(|_| format!("line {line}: '{t}' is not a valid {what}"))
 }
 
-/// Parses the probe's output: `STATE` rows open a state, `IN`, `ICON`,
-/// `CONVAL` and `PARVAL` rows fill it in order, `ITRIM` closes it, and the
+/// Parses the probe's output: `STATE` rows open a state, `IN`, `ICON0`,
+/// `CONVAL0` (before), `ICON`, `CONVAL` and `PARVAL` (after) rows fill it
+/// in order, `ITRIM` closes it, and the
 /// last line `STATES <n>` gives the count. Any other line between `STATE`
 /// and the first `ICON` is one of TRMSET's messages.
 ///
@@ -104,6 +109,8 @@ pub fn parse_trim_setup(text: &str) -> Result<Vec<TrimSetupState>, String> {
                     refs: [v[0], v[1], v[2], v[3]],
                     defaults: [v[4], v[5], v[6]],
                     before: Vec::new(),
+                    icon_before: Vec::new(),
+                    conval_before: Vec::new(),
                     messages: Vec::new(),
                     icon: Vec::new(),
                     conval: Vec::new(),
@@ -114,14 +121,34 @@ pub fn parse_trim_setup(text: &str) -> Result<Vec<TrimSetupState>, String> {
             "IN" => {
                 own(&mut t, &open)?;
                 let s = open.as_mut().unwrap();
-                if !s.icon.is_empty() || !s.messages.is_empty() {
-                    return Err(format!("line {n}: IN after the setup"));
+                if !s.icon_before.is_empty() || !s.messages.is_empty() {
+                    return Err(format!("line {n}: IN out of order"));
                 }
                 let ip: usize = num(t.next(), n, "index")?;
                 if s.before.last().is_some_and(|b| b.0 >= ip) {
                     return Err(format!("line {n}: index {ip} out of order"));
                 }
                 s.before.push((ip, num(t.next(), n, "number")?));
+                done(&mut t)?;
+            }
+            "ICON0" => {
+                own(&mut t, &open)?;
+                let s = open.as_mut().unwrap();
+                if !s.conval_before.is_empty() || !s.messages.is_empty() {
+                    return Err(format!("line {n}: ICON0 out of order"));
+                }
+                index(&mut t, s.icon_before.len() + 1)?;
+                s.icon_before.push(num(t.next(), n, "constraint index")?);
+                done(&mut t)?;
+            }
+            "CONVAL0" => {
+                own(&mut t, &open)?;
+                let s = open.as_mut().unwrap();
+                if s.icon_before.is_empty() || !s.messages.is_empty() {
+                    return Err(format!("line {n}: CONVAL0 out of order"));
+                }
+                index(&mut t, s.conval_before.len() + 1)?;
+                s.conval_before.push(num(t.next(), n, "number")?);
                 done(&mut t)?;
             }
             "ICON" => {
@@ -192,6 +219,8 @@ mod tests {
 
     const ONE: &str = "STATE   1  1.0E+000 2.0E+000 3.0E+000 4.0E+000 5.0E+000 6.0E+000 7.0E+000
 IN   1   8  3.0E+001
+ICON0   1   1   1
+CONVAL0   1   1  6.0E-001
 
      .. setting new velocity for run case  1
 ICON   1   1   6
@@ -214,6 +243,10 @@ STATES   1
         );
         assert_eq!(s.before, [(8, 30.0)]);
         assert_eq!(
+            (s.icon_before.as_slice(), s.conval_before.as_slice()),
+            (&[1][..], &[0.6][..])
+        );
+        assert_eq!(
             s.messages,
             ["", "     .. setting new velocity for run case  1"]
         );
@@ -233,28 +266,40 @@ STATES   1
     fn damage_gives_exact_errors() {
         assert_eq!(damaged("STATES   1\n", ""), "end of file: no STATES line");
         assert_eq!(
+            damaged("ICON0   1   1   1\n", ""),
+            "line 3: CONVAL0 out of order"
+        );
+        assert_eq!(
+            damaged("CONVAL0   1   1", "IN   1   9  1.0\nCONVAL0   1   1"),
+            "line 4: IN out of order"
+        );
+        assert_eq!(
+            damaged("ICON0   1   1   1", "ICON0   1   2   1"),
+            "line 3: index 2, expected 1"
+        );
+        assert_eq!(
             damaged("STATES   1", "STATES   2"),
-            "line 11: 2 states announced, 1 read"
+            "line 13: 2 states announced, 1 read"
         );
         assert_eq!(
             damaged("ITRIM   1  -1\n", ""),
-            "line 10: state 1 has no ITRIM"
+            "line 12: state 1 has no ITRIM"
         );
         assert_eq!(
             damaged("ICON   1   2", "ICON   1   3"),
-            "line 6: index 3, expected 2"
+            "line 8: index 3, expected 2"
         );
         assert_eq!(
             damaged("ICON   1   2", "ICON   2   2"),
-            "line 6: state 2 inside state 1"
+            "line 8: state 2 inside state 1"
         );
         assert_eq!(
             damaged("PARVAL   1   2  2.5E-001", "PARVAL   1   2  2.5Q-001"),
-            "line 9: '2.5Q-001' is not a valid number"
+            "line 11: '2.5Q-001' is not a valid number"
         );
         assert_eq!(
             damaged("CONVAL   1   1  0.0E+000\n", "CONVAL   1   1  0.0E+000 9\n"),
-            "line 7: unexpected '9'"
+            "line 9: unexpected '9'"
         );
         assert_eq!(
             damaged("STATE   1 ", "STATE   2 "),
@@ -262,19 +307,19 @@ STATES   1
         );
         assert_eq!(
             damaged("ITRIM   1  -1", "ITRIM   1  -1\nstray"),
-            "line 11: 'stray' outside a state"
+            "line 13: 'stray' outside a state"
         );
         assert_eq!(
             damaged("PARVAL   1   1", "late\nPARVAL   1   1"),
-            "line 8: message after state 1's rows"
+            "line 10: message after state 1's rows"
         );
         assert_eq!(
             damaged("STATES   1\n", "STATES   1\nmore\n"),
-            "line 12: text after the STATES line"
+            "line 14: text after the STATES line"
         );
         assert_eq!(
             damaged("ITRIM   1  -1", "ITRIM   1  x"),
-            "line 10: 'x' is not a valid number"
+            "line 12: 'x' is not a valid number"
         );
     }
 }

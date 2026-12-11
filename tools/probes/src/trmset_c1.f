@@ -13,6 +13,8 @@
 ! Output per state K (60 states):
 !   STATE <K> <UNITL> <SREF> <CREF> <BREF> <RHO0> <GEE0> <RMASS0>
 !   IN <K> <IP> <value>        PARVAL before, for every IP with a nonzero value
+!   ICON0 <K> <IV> <IC>        ICON before, for IV = 1..NVTOT
+!   CONVAL0 <K> <IC> <value>   CONVAL before, for IC = 1..NCTOT
 !   (TRMSET's own messages, as AVL prints them)
 !   ICON <K> <IV> <IC>         for IV = 1..NVTOT
 !   CONVAL <K> <IC> <value>    for IC = 1..NCTOT
@@ -105,6 +107,12 @@ C
       DO IP = 1, IPTOT
         IF(PARVAL(IP,1) .NE. 0.0)
      &    WRITE(*,'(A,2I4,ES25.16E3)') 'IN', K, IP, PARVAL(IP,1)
+      ENDDO
+      DO IV = 1, NVTOT
+        WRITE(*,'(A,3I4)') 'ICON0', K, IV, ICON(IV,1)
+      ENDDO
+      DO IC = 1, NCTOT
+        WRITE(*,'(A,2I4,ES25.16E3)') 'CONVAL0', K, IC, CONVAL(IC,1)
       ENDDO
       CALL TRM1(1)
       DO IV = 1, NVTOT

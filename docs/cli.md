@@ -165,6 +165,7 @@ Usage: `ravl derivs [OPTIONS] <FILE>`
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
 | `--body` |  |  | Print the geometry-axis derivatives (AVL's SB listing) instead of the stability-axis ones (ST) |
 | `--mixed` |  |  | Print the stability-axis forces with body-axis moments (AVL's SM listing) instead of the stability-axis derivatives (ST) |
+| `--mrf` | `<FILE>` |  | Also write AVL's machine-readable file of the listing printed (ST, SB or SM) into this file (with --case all, every case's in order) |
 | `--json` |  |  | Print the derivatives of each case as one JSON object instead (see docs/cli-json.md) |
 
 ## `ravl hinge`

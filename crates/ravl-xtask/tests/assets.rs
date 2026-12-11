@@ -91,6 +91,7 @@ fn the_command_line_is_the_programs() {
                     "control".into(),
                     "body".into(),
                     "mixed".into(),
+                    "mrf".into(),
                     "json".into()
                 ]
             ),

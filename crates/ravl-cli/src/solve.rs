@@ -1138,6 +1138,24 @@ impl Model<'_> {
         if l.elements {
             out += &element_forces_text(axes, &element_blocks(mesh, &solution, xyz_ref, dir));
         }
+        if let (Some(kind), Some(_)) = (l.derivs, &l.mrf_file) {
+            // `ravl derivs --mrf FILE` (T901): the printed listing's MRF.
+            let state_case = self.state_case(case);
+            let state = SolvedState {
+                case: &state_case,
+                mesh,
+                point: &point,
+                solution: &solution,
+                run_case: case - 1,
+                axes,
+            };
+            let which = match kind {
+                Derivs::Stability => Listing::St,
+                Derivs::Body => Listing::Sb,
+                Derivs::Mixed => Listing::Sm,
+            };
+            self.push_mrf(&state, &[which])?;
+        }
         match l.derivs {
             Some(Derivs::Body) => {
                 out += &body_axis_derivatives_text(

@@ -85,6 +85,7 @@ fn run(cli: Cli) -> ExitCode {
             controls,
             body,
             mixed,
+            mrf,
             json,
         } => solve::run(
             &file,
@@ -104,6 +105,7 @@ fn run(cli: Cli) -> ExitCode {
                     solve::Derivs::Stability
                 }),
                 json,
+                mrf_file: mrf,
                 ..Default::default()
             },
         ),

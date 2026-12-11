@@ -260,9 +260,14 @@ pub enum Command {
         /// listing) instead of the stability-axis derivatives (ST)
         #[arg(long, conflicts_with = "body")]
         mixed: bool,
+        /// Also write AVL's machine-readable file of the listing printed
+        /// (ST, SB or SM) into this file (with --case all, every case's in
+        /// order)
+        #[arg(long, value_name = "FILE")]
+        mrf: Option<PathBuf>,
         /// Print the derivatives of each case as one JSON object instead
         /// (see docs/cli-json.md)
-        #[arg(long)]
+        #[arg(long, conflicts_with = "mrf")]
         json: bool,
     },
     /// Run one run case of a configuration and print AVL's control hinge

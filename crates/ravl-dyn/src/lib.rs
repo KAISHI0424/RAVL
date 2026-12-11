@@ -1,9 +1,11 @@
 //! RAVL flight dynamics: trim, mass properties and eigenmodes.
 
 pub mod autil;
+pub mod eigen;
 pub mod sysmat;
 
 pub use autil::{Mat3, Tensor3, m3inv, rateki3, rotens3};
+pub use eigen::{ETOL, EigenError, Eigenvalue, eigenvalues};
 pub use sysmat::{Missing, NSYS, StateSpace, SysInputs, appmat, sysmat};
 
 /// Name of this crate, used to check that the workspace builds.

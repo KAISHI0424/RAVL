@@ -80,7 +80,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `SYSMAT` | subroutine | 784 | `ravl_dyn::sysmat::sysmat` (`SysInputs`, `StateSpace`, `Missing`) | ported | ASYS, BSYS and RSYS bit-identical on Linux to AVL's on all 7 run cases of plane, b737 and supra, fed the inputs SYSMAT read (`sys.txt`, tools/sysdump, T374/T839); the run case's extra CL_a, CL_u, CM_a, CM_u terms checked against equal changes of the totals' derivatives (T338) |
 | `APPMAT` | subroutine | 1253 | `ravl_dyn::sysmat::appmat` | ported | Etkin's approximate decoupled system (no apparent mass, despite the name); AAPP, BAPP and RAPP bit-identical on Linux to AVL's on all 7 run cases of plane, b737 and supra, fed the state the SC command's own EXEC left (`sys.txt` APP* rows); AVL leaves RSYS's rows 1-8 as the previous S command set them, which `appmat`'s `r_before` keeps (T339) |
 | `SYSSHO` | subroutine | 1531 | | todo |  |
-| `EIGSOL` | subroutine | 1571 | | todo |  |
+| `EIGSOL` | subroutine | 1571 | `ravl_dyn::eigen::eigenvalues` | partial | eigenvalues only (EISPACK RG replaced by faer's general eigensolver; faer's order, not EISPACK's) with AVL's ETOL filter: from `sysmat` fed `sys.txt`'s inputs, all 56 eigenvalues of plane, b737 and supra's eig.txt to their 8 printed digits, none extra (T106); eigenvectors todo |
 | `RUNLST` | subroutine | 1641 | | todo |  |
 | `PARMOD` | subroutine | 1713 | | todo |  |
 

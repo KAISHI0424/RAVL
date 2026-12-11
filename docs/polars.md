@@ -114,6 +114,15 @@ could not be read) and `CasePolarsError`, which names the side file.
   with a `CLAMPED_COLUMN` (`clamped`, the number of clamped strips) before
   `error`, and `read_polar_table_csv` reads it back exactly.
 
+## Cost
+
+Polars add a table lookup per strip and state on top of the exact solve.
+The cost budget (`cargo run --release -p ravl-aero --example budget`,
+limits in `tools/bench/budget.txt`) times a 25-alpha sweep with one table
+on every section against the same sweep without polars. Measured on
+2026-12-11 (4 cores): b737 564 ms with polars, 413 ms without (1.37x);
+plane 1.7 ms and 1.5 ms (1.19x). The budget allows 3x.
+
 ## Example
 
 ```rust

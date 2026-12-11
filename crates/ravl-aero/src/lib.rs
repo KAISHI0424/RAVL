@@ -43,6 +43,42 @@
 //! assert!(cl > 0.0 && cd > 0.0);
 //! ```
 //!
+//! # Trim a run case
+//!
+//! [`Session::exec`] trims a run case of the `.run` file with AVL's
+//! Newton iteration, as OPER's `X` does:
+//!
+//! ```
+//! use ravl_aero::{AxisOptions, Session, TRIM_ITERATIONS, case_constraints};
+//! use ravl_geom::mesh::Mesh;
+//!
+//! let dir = ravl_testdata::runs_dir();
+//! let path = dir.join("plane.avl");
+//! let case = ravl_io::case::load(&path).unwrap();
+//! let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+//! let mesh = Mesh::from_avl(&case.avl, &dir, latin1).unwrap();
+//!
+//! // Run case 1 asks for CL = 0.39051 and Cm = 0 (elevator).
+//! let run = case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
+//! let deldes = vec![0.0; mesh.n_designs];
+//! let mut session = Session::new();
+//! let trim = session
+//!     .exec(&case.avl, &mesh, &run, &deldes, TRIM_ITERATIONS, AxisOptions::default())
+//!     .unwrap();
+//! let alpha = trim.point.alpha.to_degrees();
+//! let elevator = trim.point.delcon[1];
+//! println!("alpha = {alpha:.4} deg  elevator = {elevator:.4} deg");
+//!
+//! // AVL's own output of this run case (its FT listing as MRF).
+//! let ft = std::fs::read_to_string(ravl_testdata::outputs_dir().join("plane/ft-1.txt")).unwrap();
+//! let ft = ravl_testdata::parse_mrf(&ft).unwrap();
+//! let near = |a: f64, b: f64| (a - b).abs() <= 1e-6 * b.abs().max(1.0);
+//! assert!(near(alpha, ft.scalar("Alpha").unwrap()));
+//! assert_eq!(ft.controls[1].0, "elevator");
+//! assert!(near(elevator, ft.controls[1].1));
+//! assert!(near(trim.solution.totals.loads.cl, ft.scalar("CLtot").unwrap()));
+//! ```
+//!
 //! # Sweep alpha
 //!
 //! [`Prepared::solve_batch`] solves many states in parallel with the fast

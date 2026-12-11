@@ -1,0 +1,493 @@
+//! The `M` command of AVL's MODE and OPER menus (`PARMOD`): a run case's
+//! mass, inertia, CG, flight and extra-derivative parameters, shown as a
+//! list and changed by short commands, with the run-case commands `+`
+//! (insert a copy), `-` (delete), a number (select) and `N` (name).
+//!
+//! RAVL replays a session: it takes the input lines and returns AVL's
+//! terminal text byte for byte (prompts included; input is not echoed),
+//! with the run-case tables changed as AVL changes them.
+
+use ravl_io::fortran_fmt::fortran_g;
+use ravl_io::run::lines::NRMAX;
+use ravl_io::run::read::RunTables;
+use ravl_io::run::tables::{IPTOT, Parameter, UnitNames};
+use ravl_io::userio::{Item, getflt_fields, read_items, read_reals};
+
+/// The run-case fraction `ir/nrun` that `CFRAC` builds for prompts.
+// Ported from AVL 3.52 aoper.f: CFRAC
+#[must_use]
+pub fn run_fraction(ir: usize, nrun: usize) -> String {
+    format!("{ir}/{nrun}")
+}
+
+/// One line of the parameter list: (command and label, parameter).
+const LINES: [(&str, Parameter); 21] = [
+    ("B  bank      = ", Parameter::Bank),
+    ("E  elevation = ", Parameter::Elevation),
+    ("MN Mach no.  = ", Parameter::Mach),
+    ("V  velocity  = ", Parameter::Velocity),
+    ("D  air dens. = ", Parameter::Density),
+    ("G  grav.acc. = ", Parameter::Gravity),
+    ("M  mass      = ", Parameter::Mass),
+    ("IXX Ixx      = ", Parameter::Ixx),
+    ("IYY Iyy      = ", Parameter::Iyy),
+    ("IZZ Izz      = ", Parameter::Izz),
+    ("IXY Ixy      = ", Parameter::Ixy),
+    ("IYZ Iyz      = ", Parameter::Iyz),
+    ("IZX Izx      = ", Parameter::Izx),
+    ("X  X_cg      = ", Parameter::XCg),
+    ("Y  Y_cg      = ", Parameter::YCg),
+    ("Z  Z_cg      = ", Parameter::ZCg),
+    ("CD CDo       = ", Parameter::Cd0),
+    ("LA dCL_a     = ", Parameter::ViscClA),
+    ("LU dCL_u     = ", Parameter::ViscClU),
+    ("MA dCM_a     = ", Parameter::ViscCmA),
+    ("MU dCM_u     = ", Parameter::ViscCmU),
+];
+
+/// A unit name as AVL prints it (`UNCHV(1:NUV)` ...): a blank name
+/// prints as one blank.
+fn unit(name: &str) -> &str {
+    if name.trim().is_empty() { " " } else { name }
+}
+
+/// A run-case title in its 40-character field (`RTITLE`); a title that
+/// was never set prints as blanks.
+fn title40(title: Option<&str>) -> String {
+    let t: String = title.unwrap_or("").chars().take(40).collect();
+    format!("{t:<40}")
+}
+
+/// `PARMOD`'s list of run case `ir` (of `nrun`): the header with the
+/// case's title, then one line per parameter (`6X, A, G10.4, 2X, A`).
+/// Starts with the blank line of the header format's `/`.
+// Ported from AVL 3.52 amode.f: PARMOD (formats 2000, 2105)
+#[must_use]
+pub fn parameter_listing(
+    ir: usize,
+    nrun: usize,
+    title: Option<&str>,
+    parval: &[f64; IPTOT],
+    units: &UnitNames,
+) -> String {
+    let mut out = format!(
+        "\n     Parameters of run case {}:  {}\n",
+        run_fraction(ir, nrun),
+        title40(title)
+    );
+    for (label, p) in LINES {
+        let u = match p {
+            Parameter::Bank | Parameter::Elevation => "deg",
+            Parameter::Velocity => unit(&units.velocity),
+            Parameter::Density => unit(&units.density),
+            Parameter::Gravity => unit(&units.acceleration),
+            Parameter::Mass => unit(&units.mass),
+            Parameter::Ixx
+            | Parameter::Iyy
+            | Parameter::Izz
+            | Parameter::Ixy
+            | Parameter::Iyz
+            | Parameter::Izx => unit(&units.inertia),
+            Parameter::XCg | Parameter::YCg | Parameter::ZCg => "Lunit",
+            _ => " ",
+        };
+        out.push_str(&format!(
+            "      {label}{}  {u}\n",
+            fortran_g(parval[p as usize], 10, 4)
+        ));
+    }
+    out
+}
+
+/// Why a replayed `PARMOD` session stopped before its blank line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParmodStop {
+    /// The input ended while AVL waited for a line (AVL stops with a
+    /// Fortran end-of-file error there).
+    InputEnded,
+    /// `MN` with an out-of-range Mach number on its own line: AVL checks
+    /// the same value again and again and prints its message forever (the
+    /// other commands reset the value's source and ask). RAVL prints the
+    /// message once and stops.
+    MachLoop,
+}
+
+/// The run-case state `PARMOD` works on: the tables, and MODE's and OPER's
+/// current run cases (`IRUNE`, `IRUN`), which `-` keeps in range.
+#[derive(Debug)]
+pub struct ParmodState<'a> {
+    /// `PARVAL`, `RTITLE`, `ICON`, `CONVAL` and `NRUN`.
+    pub tables: &'a mut RunTables,
+    /// `IRUN` (1-based).
+    pub irun: &'a mut usize,
+    /// `IRUNE` (1-based).
+    pub irune: &'a mut usize,
+}
+
+/// Copies run case `from` into run case `to` (1-based), as `RCOPY` does
+/// for the tables RAVL keeps (constraints, values, parameters, title).
+// Ported from AVL 3.52 aoper.f: RCOPY
+fn rcopy(t: &mut RunTables, to: usize, from: usize) {
+    t.icon[to - 1] = t.icon[from - 1].clone();
+    t.conval[to - 1] = t.conval[from - 1].clone();
+    t.parval[to - 1] = t.parval[from - 1];
+    t.titles[to - 1] = t.titles[from - 1].clone();
+}
+
+/// `ASKC`'s split of a line into a 4-character upper-case command and
+/// the argument text.
+// Ported from AVL 3.52 userio.f: ASKC
+#[must_use]
+pub fn askc_split(line: &str) -> (String, String) {
+    // READ (*,1020) LINE: 128 characters, blank-padded; leading blanks
+    // stripped.
+    let raw: String = line.chars().take(128).collect();
+    let text = raw.trim_start_matches(' ');
+    let mut padded: Vec<char> = text.chars().collect();
+    padded.resize(128, ' ');
+    // The first blank, sign, point, comma or digit (0-based); none in 128
+    // characters gives K = 5.
+    let is_stop = |c: char| matches!(c, ' ' | '-' | '+' | '.' | ',') || c.is_ascii_digit();
+    let k = padded.iter().position(|&c| is_stop(c)).unwrap_or(4);
+    let com: String = if k == 0 {
+        padded[..4].iter().collect()
+    } else {
+        padded[..k.min(4)].iter().collect()
+    };
+    let com = format!("{:<4}", com.to_ascii_uppercase());
+    let args: String = padded[k..].iter().collect();
+    let args = args.trim_start_matches(' ');
+    let args: String = args.chars().take(80).collect();
+    (com, args.trim_end_matches(' ').to_string())
+}
+
+/// A session's output and input.
+struct Io<'i, I: Iterator<Item = &'i str>> {
+    out: String,
+    input: I,
+}
+
+impl<'i, I: Iterator<Item = &'i str>> Io<'i, I> {
+    fn line(&mut self) -> Result<&'i str, ParmodStop> {
+        self.input.next().ok_or(ParmodStop::InputEnded)
+    }
+
+    /// `WRITE(*,*) text`.
+    fn say(&mut self, text: &str) {
+        self.out.push(' ');
+        self.out.push_str(text);
+        self.out.push('\n');
+    }
+
+    /// `ASKR(prompt, value)`: a blank line keeps `value`; a line that is
+    /// not a number asks again.
+    // Ported from AVL 3.52 userio.f: ASKR
+    fn askr(&mut self, prompt: &str, value: f64) -> Result<f64, ParmodStop> {
+        loop {
+            self.out.push('\n');
+            self.out.push_str(prompt);
+            self.out.push_str("   r>  ");
+            let l: String = self.line()?.chars().take(80).collect();
+            if l.trim_matches(' ').is_empty() {
+                return Ok(value);
+            }
+            if let Ok(f) = read_reals(&l, 1) {
+                return Ok(f[0].value.unwrap_or(value));
+            }
+        }
+    }
+}
+
+/// How one parameter command checks its value.
+#[derive(Clone, Copy)]
+enum Check {
+    None,
+    /// `-90 < x < 90`.
+    Angle(&'static str),
+    /// `x > 0`.
+    Positive(&'static str),
+    /// `0 <= x <= 0.999`, without the reset that ends the loop.
+    Mach,
+}
+
+/// The parameter commands: (command, parameter, prompt, check).
+const COMMANDS: [(&str, Parameter, &str, Check); 21] = [
+    (
+        "B ",
+        Parameter::Bank,
+        "      Enter bank angle",
+        Check::Angle("bank"),
+    ),
+    (
+        "E ",
+        Parameter::Elevation,
+        "      Enter elevation angle",
+        Check::Angle("elevation"),
+    ),
+    (
+        "MN",
+        Parameter::Mach,
+        "      Enter Mach number",
+        Check::Mach,
+    ),
+    (
+        "V ",
+        Parameter::Velocity,
+        "      Enter velocity",
+        Check::Positive("V"),
+    ),
+    (
+        "M ",
+        Parameter::Mass,
+        "      Enter mass",
+        Check::Positive("m"),
+    ),
+    (
+        "IXX",
+        Parameter::Ixx,
+        "      Enter Ixx",
+        Check::Positive("Ixx"),
+    ),
+    (
+        "IYY",
+        Parameter::Iyy,
+        "      Enter Iyy",
+        Check::Positive("Iyy"),
+    ),
+    (
+        "IZZ",
+        Parameter::Izz,
+        "      Enter Izz",
+        Check::Positive("Izz"),
+    ),
+    ("IXY", Parameter::Ixy, "      Enter Ixy", Check::None),
+    ("IYZ", Parameter::Iyz, "      Enter Iyz", Check::None),
+    ("IZX", Parameter::Izx, "      Enter Izx", Check::None),
+    (
+        "D ",
+        Parameter::Density,
+        "      Enter air density",
+        Check::Positive("rho"),
+    ),
+    (
+        "G ",
+        Parameter::Gravity,
+        "      Enter gravity",
+        Check::Positive("g"),
+    ),
+    (
+        "X ",
+        Parameter::XCg,
+        "      Enter X_cg location",
+        Check::None,
+    ),
+    (
+        "Y ",
+        Parameter::YCg,
+        "      Enter Y_cg location",
+        Check::None,
+    ),
+    (
+        "Z ",
+        Parameter::ZCg,
+        "      Enter Z_cg location",
+        Check::None,
+    ),
+    ("CD", Parameter::Cd0, "      Enter profile CDo", Check::None),
+    (
+        "LA",
+        Parameter::ViscClA,
+        "      Enter added CL_a",
+        Check::None,
+    ),
+    (
+        "LU",
+        Parameter::ViscClU,
+        "      Enter added CL_u",
+        Check::None,
+    ),
+    (
+        "MA",
+        Parameter::ViscCmA,
+        "      Enter added CM_a",
+        Check::None,
+    ),
+    (
+        "MU",
+        Parameter::ViscCmU,
+        "      Enter added CM_u",
+        Check::None,
+    ),
+];
+
+/// Replays `PARMOD(ire)` (`ire` 0 means run case 1) on `input`, one line
+/// per item, until a blank command line returns to the menu. Returns
+/// AVL's text and how the session ended.
+///
+/// AVL behaviour kept: a repeated command letter (`VV`, `IXXIXX` read as
+/// `IXXI`... see below) sets the value for all run cases and says so,
+/// even for a command it does not recognize; any command starting with
+/// `N` names the run case; `-` deletes the current case but keeps its
+/// index, so the list then shows e.g. run case `2/1` and later commands
+/// change the stale case past the end; `ASKR` keeps the value on a blank
+/// line and asks again on a line that is not a number.
+///
+/// Where AVL's result is undefined RAVL picks: an argument that is not a
+/// number, or an empty field (`,`), counts as no argument (AVL reads an
+/// uninitialized value for the empty field); a number command made of an
+/// empty field is "not defined".
+// Ported from AVL 3.52 amode.f: PARMOD
+pub fn parmod<'i>(
+    state: &mut ParmodState<'_>,
+    units: &UnitNames,
+    ire: usize,
+    input: impl IntoIterator<Item = &'i str>,
+) -> (String, Result<(), ParmodStop>) {
+    let mut io = Io {
+        out: String::new(),
+        input: input.into_iter(),
+    };
+    let r = session(state, units, ire, &mut io);
+    (io.out, r)
+}
+
+fn session<'i, I: Iterator<Item = &'i str>>(
+    st: &mut ParmodState<'_>,
+    units: &UnitNames,
+    ire: usize,
+    io: &mut Io<'i, I>,
+) -> Result<(), ParmodStop> {
+    let mut ir = if ire == 0 { 1 } else { ire };
+    let nrmax = NRMAX as usize;
+    loop {
+        let t = &*st.tables;
+        let text = parameter_listing(
+            ir,
+            t.nrun,
+            t.titles[ir - 1].as_deref(),
+            &t.parval[ir - 1],
+            units,
+        );
+        io.out.push_str(&text);
+        io.out
+            .push_str("\n     Enter parameter, value  (or  # - + N )   c>  ");
+        let (mut com, carg) = askc_split(io.line()?);
+        if com == "    " {
+            return Ok(());
+        }
+        let t = &mut *st.tables;
+        if com == "+   " {
+            if t.nrun == nrmax {
+                io.out.push('\n');
+                io.say("* Run case array limit NRMAX reached");
+            } else {
+                t.nrun += 1;
+                for jr in (ir + 1..=t.nrun).rev() {
+                    rcopy(t, jr, jr - 1);
+                }
+                io.say("Initializing new run case from current one");
+                ir += 1;
+            }
+            continue;
+        }
+        if com == "-   " {
+            if t.nrun <= 1 {
+                io.out.push('\n');
+                io.say("* Cannot delete one remaining run case");
+            } else {
+                for jr in ir..t.nrun {
+                    rcopy(t, jr, jr + 1);
+                }
+                t.nrun -= 1;
+                *st.irun = (*st.irun).min(t.nrun).max(1);
+                *st.irune = (*st.irune).min(t.nrun).max(1);
+            }
+            continue;
+        }
+        // A number selects a run case (GETINT of the command).
+        if !com.starts_with('T')
+            && !com.starts_with('F')
+            && let Ok(f) = read_items(&com, &[Item::Integer])
+        {
+            let sel = f[0].value;
+            match sel {
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                Some(v) if v >= 1.0 && v <= t.nrun as f64 => ir = v as usize,
+                _ => {
+                    io.out.push('\n');
+                    io.say("* Selected new run case is not defined");
+                }
+            }
+            continue;
+        }
+        // The argument, if any (GETFLT of one number).
+        let arg = match getflt_fields(&carg, 1) {
+            Ok(f) => f.first().and_then(|x| x.value),
+            Err(_) => None,
+        };
+        let b = com.as_bytes();
+        let (repkey, ir1, ir2) = if b[0] == b[1] {
+            com.replace_range(1..2, " ");
+            (true, 1, t.nrun)
+        } else if b[0..2] == b[2..4] {
+            com.replace_range(2..4, "  ");
+            (true, 1, t.nrun)
+        } else {
+            (false, ir, ir)
+        };
+        let found = COMMANDS.iter().find(|(c, ..)| com.starts_with(c));
+        if let Some(&(_, p, prompt, check)) = found {
+            let mut value = t.parval[ir - 1][p as usize];
+            let mut from_arg = arg;
+            loop {
+                value = match from_arg {
+                    Some(v) => v,
+                    None => io.askr(prompt, value)?,
+                };
+                let bad = match check {
+                    Check::None => None,
+                    Check::Angle(name) => (value <= -90.0 || value >= 90.0)
+                        .then(|| format!("    * Must have  -90 < {name} < +90")),
+                    Check::Positive(name) => {
+                        (value <= 0.0).then(|| format!("    * Must have  {name} > 0"))
+                    }
+                    // AVL's two comparisons, so a NaN passes as it does there.
+                    #[allow(clippy::manual_range_contains)]
+                    Check::Mach => (value < 0.0 || value > 0.999)
+                        .then(|| "    * Must have 0 < Mach < 0.999".to_string()),
+                };
+                match bad {
+                    None => break,
+                    Some(msg) => {
+                        io.say(&msg);
+                        if matches!(check, Check::Mach) && from_arg.is_some() {
+                            return Err(ParmodStop::MachLoop);
+                        }
+                        from_arg = None;
+                    }
+                }
+            }
+            for jr in ir1..=ir2 {
+                t.parval[jr - 1][p as usize] = value;
+            }
+        } else if com.starts_with('N') {
+            if carg.trim().is_empty() {
+                io.out.push_str(&format!(
+                    "\n Enter run case name:  {}\n",
+                    title40(t.titles[ir - 1].as_deref())
+                ));
+                let l: String = io.line()?.chars().take(80).collect();
+                if !l.trim().is_empty() {
+                    t.titles[ir - 1] = Some(l.chars().take(40).collect());
+                }
+            } else {
+                t.titles[ir - 1] = Some(carg.chars().take(40).collect());
+            }
+        } else {
+            io.say("     * Unrecognized parameter");
+        }
+        if repkey {
+            io.say("      Value set for all run cases");
+        }
+    }
+}

@@ -71,6 +71,7 @@ pub mod hq;
 pub mod listing;
 pub mod locus;
 pub mod names;
+pub mod parmod;
 pub mod response;
 pub mod runchk;
 pub mod sysmat;
@@ -94,6 +95,7 @@ pub use locus::{
     LocusError, LocusRow, inputs_locus, level_density, level_speed_locus, locus_table, root_locus,
 };
 pub use names::{ModeInfo, ModeName, ModeShape, mode_info, mode_infos, mode_shape, shape_scale};
+pub use parmod::{ParmodState, ParmodStop, askc_split, parameter_listing, parmod, run_fraction};
 pub use response::{
     ANGLE_STATES, AngleUnit, BodePoint, CSV_HEADER, CSV_HEADER_DEG, CsvError, InputError,
     StepMetrics, UnitHistory, bode, discretize, doublet_response, expm, frequency_response,

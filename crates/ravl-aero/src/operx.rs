@@ -120,8 +120,10 @@ fn follow(s: &mut OperSolver, tables: &RunTables, refs: Option<&References>) {
 /// (`Solution::warnings`; AVL prints nothing).
 ///
 /// # Errors
-/// The trim's [`TrimError`] (AVL prints its message, or goes on with
-/// NaN, and shows the prompt; RAVL stops the replay there).
+/// The trim's [`TrimError`]. For "Cannot trim" and "Trim convergence
+/// failed" the steps and AVL's message are already in `out` and the
+/// session keeps the state the trim left (no solution, AVL's `LSOL`
+/// false); `oper_session` shows the prompt again, as AVL does.
 // Ported from AVL 3.52 aoper.f: OPER (command X)
 pub fn execute(
     s: &mut OperSolver,

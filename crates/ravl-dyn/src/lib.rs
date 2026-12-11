@@ -76,9 +76,9 @@ pub mod sysmat;
 
 pub use autil::{Mat3, Tensor3, m3inv, rateki3, rotens3};
 pub use eigen::{
-    Complex, Derivative, ETOL, EigData, EigFileError, EigenError, Eigenvalue, LeftMode, Mode,
-    Pairing, eig_file, eigenmodes, eigenvalue_change, eigenvalues, left_modes, pair_with_data,
-    read_eig_file, sensitivity_table,
+    Complex, DampingChange, Derivative, ETOL, EigData, EigFileError, EigenError, Eigenvalue,
+    LeftMode, Mode, Pairing, RealMode, damping_change, eig_file, eigenmodes, eigenvalue_change,
+    eigenvalues, left_modes, pair_with_data, read_eig_file, sensitivity_table,
 };
 pub use hq::{
     AircraftClass, Category, Level, dutch_roll_level, mode_level, phugoid_level, roll_level,

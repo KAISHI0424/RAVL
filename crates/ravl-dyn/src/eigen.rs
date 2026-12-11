@@ -441,6 +441,57 @@ pub fn eigenvalue_change(mode: &Mode, left: &LeftMode, da: &[[f64; NSYS]; NSYS])
     Eigenvalue { re, im }
 }
 
+/// First-order changes of an oscillatory mode's damping ratio
+/// `zeta = -Re(lambda) / |lambda|` and natural frequency
+/// `omega_n = |lambda|` (rad/s), as [`damping_change`] gives them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct DampingChange {
+    /// Change of the damping ratio.
+    pub damping_ratio: f64,
+    /// Change of the natural frequency, rad/s.
+    pub natural_frequency: f64,
+}
+
+/// [`damping_change`] refuses a real eigenvalue: its damping ratio is
+/// fixed at 1 or -1, so it has no first-order change.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RealMode(pub Eigenvalue);
+
+impl std::fmt::Display for RealMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "eigenvalue {} is real: a real mode has no damping-ratio change",
+            self.0.re
+        )
+    }
+}
+
+impl std::error::Error for RealMode {}
+
+/// The first-order changes of an oscillatory mode's damping ratio and
+/// natural frequency for the eigenvalue change `change` of the eigenvalue
+/// `value` (from [`eigenvalue_change`]): with `omega = |lambda|`,
+/// `d omega = (Re lambda d Re + Im lambda d Im) / omega` and
+/// `d zeta = (-d Re + Re lambda d omega / omega) / omega`. A RAVL
+/// addition.
+///
+/// # Errors
+/// [`RealMode`] when `value` has no imaginary part.
+pub fn damping_change(value: Eigenvalue, change: Eigenvalue) -> Result<DampingChange, RealMode> {
+    if value.im == 0.0 {
+        return Err(RealMode(value));
+    }
+    let omega = value.re.hypot(value.im);
+    let d_omega = (value.re * change.re + value.im * change.im) / omega;
+    let d_zeta = (-change.re + value.re * d_omega / omega) / omega;
+    Ok(DampingChange {
+        damping_ratio: d_zeta,
+        natural_frequency: d_omega,
+    })
+}
+
 /// A stability derivative of SYSMAT's inputs: a force (`CX`, `CY`, `CZ`)
 /// or moment (`Cl`, `Cm`, `Cn`) coefficient's derivative with respect to
 /// one of the six velocity and rate components (`u`, `v`, `w`, `p`, `q`,

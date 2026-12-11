@@ -367,6 +367,16 @@ fn trailing_leg_w(r: [f64; 3]) -> f64 {
     r[1] / (r[1] * r[1] + r[2] * r[2]) * (1.0 + r[0] / n) / (4.0 * PI)
 }
 
+/// Effective aspect ratio factor `AR_e/AR = 1 + 1.9 h/b` of a wing of
+/// span `b` with end plates of height `h` on both tips (small plates,
+/// `h/b` up to about 0.3).
+///
+/// Source: Hoerner and Borst, *Fluid-Dynamic Lift*, 1975, chapter 3 (end
+/// plates); Raymer, *Aircraft Design: A Conceptual Approach*, chapter 12.
+pub fn end_plate_factor(h_over_b: f64) -> f64 {
+    1.0 + 1.9 * h_over_b
+}
+
 /// Lift slope `CL_α` (per radian) of an untwisted wing of aspect ratio `ar`
 /// and chord shape `chord(|η|)` with `a0 = 2π` sections, from Prandtl's
 /// lifting-line theory: `CL = π AR A1` for a unit angle of attack, solved

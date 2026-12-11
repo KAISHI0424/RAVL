@@ -182,7 +182,12 @@ fn execute_case(
     Ok(t)
 }
 
-fn solved_text(s: &OperSolver, t: &Trimmed, irun: usize, axes: AxisOptions, l: Listing) -> String {
+fn solved_state<'a>(
+    s: &'a OperSolver,
+    t: &'a Trimmed,
+    irun: usize,
+    axes: AxisOptions,
+) -> SolvedState<'a> {
     SolvedState {
         case: &s.case,
         mesh: &s.mesh,
@@ -191,7 +196,10 @@ fn solved_text(s: &OperSolver, t: &Trimmed, irun: usize, axes: AxisOptions, l: L
         run_case: irun - 1,
         axes,
     }
-    .text(l)
+}
+
+fn solved_text(s: &OperSolver, t: &Trimmed, irun: usize, axes: AxisOptions, l: Listing) -> String {
+    solved_state(s, t, irun, axes).text(l)
 }
 
 /// The listing a command of OPER prints for the last solution (`LSOL`),
@@ -205,7 +213,27 @@ pub fn last_listing(
     refs: Option<&References>,
     which: Listing,
 ) -> Option<String> {
+    last_listing_as(s, tables, irun, refs, which, false)
+}
+
+/// [`last_listing`], or with `mrf` (OPER's `USEMRF` after its `MRF`
+/// command) the listing's machine-readable file where AVL has one (`FSB`
+/// stays text).
+#[must_use]
+pub fn last_listing_as(
+    s: &mut OperSolver,
+    tables: &RunTables,
+    irun: usize,
+    refs: Option<&References>,
+    which: Listing,
+    mrf: bool,
+) -> Option<String> {
     let (t, axes) = s.last.clone()?;
     follow(s, tables, refs);
-    Some(solved_text(s, &t, irun, axes, which))
+    let state = solved_state(s, &t, irun, axes);
+    Some(if mrf && which.has_mrf() {
+        state.mrf(which).expect("has an MRF file")
+    } else {
+        state.text(which)
+    })
 }

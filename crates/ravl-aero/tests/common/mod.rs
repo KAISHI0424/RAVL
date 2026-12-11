@@ -403,9 +403,14 @@ pub fn last_digit(x: &str) -> f64 {
     10f64.powi(exp - i32::try_from(decimals).unwrap())
 }
 
+/// Relative difference allowed between full-precision numbers (15
+/// digits after the point) in [`compare_replay`] and [`compare_file`].
+pub const FULL_PRECISION_REL: f64 = 1e-12;
+
 /// An OPER replay's text against AVL's log from its first `AVL   c>`
 /// prompt: the same lines, apart from numbers that are round-off on both
 /// sides (below 1e-9), or off glibc one unit in the last printed digit,
+/// or full-precision numbers within [`FULL_PRECISION_REL`],
 /// and the text ends where AVL's next `AVL   c>` prompt begins. Returns
 /// how many numbers differ.
 pub fn compare_replay(log: &[u8], text: &[u8]) -> usize {
@@ -464,8 +469,12 @@ fn compare_line_pairs(avl_lines: &[&str], our_lines: &[&str]) -> usize {
                 y.parse().unwrap_or_else(|_| panic!("line {k}: {a} vs {o}")),
             );
             let off_glibc = !ravl_testdata::GLIBC_MATH && (p - q).abs() <= 1.01 * last_digit(x);
+            // Full-precision (MRF, ES23.15) numbers: the trim's round-off,
+            // 1e-12 relative (CLAUDE.md's tolerance for ported numerics).
+            let full = last_digit(x) <= 1e-13 * p.abs().max(f64::MIN_POSITIVE)
+                && (p - q).abs() <= FULL_PRECISION_REL * p.abs().max(q.abs());
             assert!(
-                (p.abs() < 1e-9 && q.abs() < 1e-9) || off_glibc,
+                (p.abs() < 1e-9 && q.abs() < 1e-9) || off_glibc || full,
                 "line {k}:\nAVL:  {a}\nRAVL: {o}"
             );
             noise += 1;

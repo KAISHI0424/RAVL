@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use crate::exec::TrimError;
 use crate::listings::Listing;
-use crate::operx::{OperSolver, execute, execute_all, last_listing};
+use crate::operx::{OperSolver, execute, execute_all, last_listing_as};
 use crate::options::{OperOptions, options_menu};
 use crate::refmenu::{References, reference_menu};
 use crate::trimmenu::{TrimContext, TrimKind, trim_menu};
@@ -165,7 +165,7 @@ pub enum OperStop {
 /// context ([`RunFiles`], [`OperOptions`], [`References`],
 /// [`OperSolver`]). Any other unknown command prints "* Option not
 /// recognized" as AVL does.
-pub const NOT_PORTED: [&str; 6] = ["DE  ", "G   ", "T   ", "OB  ", "MRF ", "CPOM"];
+pub const NOT_PORTED: [&str; 5] = ["DE  ", "G   ", "T   ", "OB  ", "CPOM"];
 
 /// OPER's commands this replay handles only with their context:
 /// [`RunFiles`] (`S`, `F`), [`OperOptions`] (`O`), [`References`] (`RE`)
@@ -239,6 +239,12 @@ fn run<'i>(
     // W's forces file (`FNOUT`, `LUOUT` open when `LWRIT`), reset at
     // each entry to OPER as AVL does.
     let mut forces: Option<(String, std::fs::File)> = None;
+    // `USEMRF`: listings in machine-readable format after `MRF`.
+    let mut use_mrf = false;
+    // LSOL is false at each entry to OPER: the listings need a new `X`.
+    if let Some(s) = cx.solver.as_deref_mut() {
+        s.last = None;
+    }
     let mut crun = (*cx.irun, cx.tables.nrun);
     loop {
         if menu {
@@ -410,9 +416,14 @@ fn run<'i>(
             c if cx.solver.is_some() && LISTINGS.iter().any(|(k, _)| *k == c) => {
                 let which = LISTINGS.iter().find(|(k, _)| *k == c).expect("matched").1;
                 let s = cx.solver.as_deref_mut().expect("checked");
-                let Some(text) =
-                    last_listing(s, cx.tables, *cx.irun, cx.references.as_deref(), which)
-                else {
+                let Some(text) = last_listing_as(
+                    s,
+                    cx.tables,
+                    *cx.irun,
+                    cx.references.as_deref(),
+                    which,
+                    use_mrf,
+                ) else {
                     say(out, "* Execute flow calculation first!");
                     continue;
                 };
@@ -426,14 +437,16 @@ fn run<'i>(
                     arg.clone()
                 };
                 let bytes = text_bytes(&text, cx.latin1);
+                let note = mrftot_note(which, use_mrf);
                 if name.trim_matches(' ').is_empty() {
+                    out.extend_from_slice(note.as_bytes());
                     out.extend(bytes);
                 } else {
                     let Some(files) = cx.files.as_deref() else {
                         return Err(OperStop::Unsupported(com));
                     };
                     let path = files.dir.join(name.trim_end_matches(' '));
-                    write_listing(&path, &bytes, out, lines)?;
+                    write_listing(&path, &bytes, &note, out, lines)?;
                 }
             }
             "W   " if cx.solver.is_some() && cx.files.is_some() => {
@@ -467,11 +480,25 @@ fn run<'i>(
                     }
                     // Without a solution AVL writes whatever its arrays
                     // hold; RAVL stops.
-                    let text = last_listing(s, cx.tables, *cx.irun, cx.references.as_deref(), l)
-                        .ok_or_else(|| OperStop::Unsupported(com.clone()))?;
+                    let text = last_listing_as(
+                        s,
+                        cx.tables,
+                        *cx.irun,
+                        cx.references.as_deref(),
+                        l,
+                        use_mrf,
+                    )
+                    .ok_or_else(|| OperStop::Unsupported(com.clone()))?;
+                    out.extend_from_slice(mrftot_note(l, use_mrf).as_bytes());
                     std::io::Write::write_all(file, &text_bytes(&text, cx.latin1))
                         .map_err(|e| OperStop::WriteFailed(e.to_string()))?;
                 }
+            }
+            "MRF " => {
+                use_mrf = true;
+                out.extend_from_slice(
+                    b"MRF: all subsequent output in full-precision machine readable format\n",
+                );
             }
             "M   " => {
                 let mut st = ParmodState {
@@ -531,6 +558,24 @@ fn stripped(s: &str) -> &str {
 
 /// A title or message as AVL's bytes (Latin-1 when the session reads its
 /// files as Latin-1).
+/// The line `MRFTOT` prints on the screen whenever it writes (its debug
+/// `write(*,...)`): after `MRF`, for `FT` (`TOT`) and the derivative
+/// listings (`DERMATS`, `DERMATM`, `DERMATB`); empty otherwise.
+fn mrftot_note(which: Listing, use_mrf: bool) -> String {
+    let id = match which {
+        Listing::Ft => "TOT",
+        Listing::St => "DERMATS",
+        Listing::Sm => "DERMATM",
+        Listing::Sb => "DERMATB",
+        _ => return String::new(),
+    };
+    if use_mrf {
+        format!("mrftot: fileid = {id}\n")
+    } else {
+        String::new()
+    }
+}
+
 /// `GETFILE` with a file name and the listing's write: an existing file
 /// asks "Append/Overwrite/Cancel" (`A` or `a` appends, `O` or `o`
 /// overwrites, any other answer prints "* Data not written"); a new file
@@ -539,6 +584,7 @@ fn stripped(s: &str) -> &str {
 fn write_listing<'l>(
     path: &std::path::Path,
     bytes: &[u8],
+    note: &str,
     out: &mut Vec<u8>,
     lines: &mut impl Iterator<Item = &'l str>,
 ) -> Result<(), OperStop> {
@@ -549,17 +595,23 @@ fn write_listing<'l>(
         let ans = lines.next().ok_or(OperStop::InputEnded)?;
         match ans.bytes().next().unwrap_or(b' ') {
             b'A' | b'a' => {
+                out.extend_from_slice(note.as_bytes());
                 let mut f = std::fs::OpenOptions::new()
                     .append(true)
                     .open(path)
                     .map_err(failed)?;
                 f.write_all(bytes).map_err(failed)?;
             }
-            b'O' | b'o' => std::fs::write(path, bytes).map_err(failed)?,
+            b'O' | b'o' => {
+                out.extend_from_slice(note.as_bytes());
+                std::fs::write(path, bytes).map_err(failed)?;
+            }
             _ => out.extend_from_slice(b" * Data not written\n"),
         }
     } else if std::fs::write(path, bytes).is_err() {
         out.extend_from_slice(b" * Filename error *\n");
+    } else {
+        out.extend_from_slice(note.as_bytes());
     }
     Ok(())
 }

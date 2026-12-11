@@ -1816,14 +1816,36 @@ impl Prepared {
         })
     }
 
-    fn solve_with(
+    /// Each vortex's force at `point` (SFFORC's `FGAM`, `DCP` and their
+    /// unit, control and design sensitivities, `LNFLD_WV` off), from this
+    /// setup: what [`Prepared::solve`] sums into its [`Solution`], for
+    /// callers that need the per-vortex values. Bit for bit the forces of
+    /// a fresh chain at the same state.
+    ///
+    /// # Errors
+    /// [`SolveError::Deflections`] when `point.delcon` or `deldes` does not
+    /// fit the mesh.
+    ///
+    /// # Panics
+    /// As [`Prepared::solve`].
+    // Ported from AVL 3.52 aoper.f: EXEC (GAMSUM, VELSUM, then AERO's SFFORC)
+    pub fn vortex_forces(
         &self,
-        file: &AvlFile,
         mesh: &Mesh,
         point: &OperatingPoint,
         deldes: &[f64],
-        fast: bool,
-    ) -> Result<Solution, SolveError> {
+    ) -> Result<Vec<crate::sfforc::VortexForce>, SolveError> {
+        self.check_point(mesh, point, deldes)?;
+        Ok(self.forces_at(mesh, point, deldes, false).1)
+    }
+
+    /// The checks every solve from this setup makes first.
+    fn check_point(
+        &self,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<(), SolveError> {
         assert!(
             self.serves(point),
             "the setup is for another Mach number or reference point"
@@ -1834,16 +1856,26 @@ impl Prepared {
                 designs: (deldes.len(), mesh.n_designs),
             });
         }
-        let header = &file.header;
-        let refs = references(header);
-        check_references(refs)?;
-        let r = point.xyz_ref;
-        let alpha = point.alpha;
+        Ok(())
+    }
+
+    /// GAMSUM, VELSUM (exact or fast) and the vortex forces at `point`:
+    /// the flow, the forces and the circulation.
+    fn forces_at(
+        &self,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+        fast: bool,
+    ) -> (
+        Flow,
+        Vec<crate::sfforc::VortexForce>,
+        crate::gamsum::Circulation,
+    ) {
         let flow = Flow {
-            vinf: vinfab(alpha, point.beta).v,
+            vinf: vinfab(point.alpha, point.beta).v,
             wrot: point.wrot,
         };
-        let (beta, planes, core) = (self.beta, self.planes, self.core);
         let circ = gamsum(&self.g0, &self.gd, &self.gg, &point.delcon, deldes, &flow);
         let vel = if fast {
             crate::velsum::velsum_fast(
@@ -1856,8 +1888,26 @@ impl Prepared {
         } else {
             velsum(&self.mats, &circ, self.body_v.as_ref(), &flow)
         };
+        let forces = vortex_forces(mesh, &circ, &vel, &flow, point.xyz_ref);
+        (flow, forces, circ)
+    }
 
-        let forces = vortex_forces(mesh, &circ, &vel, &flow, r);
+    fn solve_with(
+        &self,
+        file: &AvlFile,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+        fast: bool,
+    ) -> Result<Solution, SolveError> {
+        self.check_point(mesh, point, deldes)?;
+        let header = &file.header;
+        let refs = references(header);
+        check_references(refs)?;
+        let r = point.xyz_ref;
+        let alpha = point.alpha;
+        let (beta, planes, core) = (self.beta, self.planes, self.core);
+        let (flow, forces, circ) = self.forces_at(mesh, point, deldes, fast);
         let hinges = hinge_moments(mesh, &forces, refs);
         let dcp: Vec<f64> = forces.iter().map(|f| f.dcp).collect();
         let mut strips = strip_forces(mesh, &forces, r);

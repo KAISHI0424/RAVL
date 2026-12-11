@@ -15,9 +15,9 @@
 //! 1e-12 holds with glibc's and musl's math library alike.
 //!
 //! - T821: `DCP_U` (the six unit sensitivities of `DCP`) on the sampled
-//!   vortices from RAVL's chain (unit solutions, GAMSUM, VELSUM, vortex
-//!   forces) to 1e-12 of each unit's peak; a unit AVL leaves at exactly
-//!   zero must be exactly zero here too.
+//!   vortices from `Prepared::vortex_forces` (T831; equal bit for bit to
+//!   a fresh chain on every sample) to 1e-12 of each unit's peak; a unit
+//!   AVL leaves at exactly zero must be exactly zero here too.
 //!
 //! - T822: every control's hinge moment `CHINGE` and its unit
 //!   sensitivities `CHINGE_U` (`S2HINGE` rows) to 1e-12 of the sample's
@@ -148,7 +148,17 @@ fn compare(case: &str, block: &str, ours: &[[f64; 9]], avl: &[[f64; 9]]) -> usiz
 /// RAVL's solve at the dump's second state.
 /// One sample: its name, its dump, and RAVL's solves at the second state
 /// without and with the baseline drag [`CDREF`].
-type Solved = (&'static str, SolverDump, Solution, Solution);
+/// Also the mesh and the per-vortex forces at the second state
+/// ([`Prepared::vortex_forces`]: what `Solution` does not keep, `DCP_U`
+/// and the strip-local loads).
+type Solved = (
+    &'static str,
+    SolverDump,
+    Solution,
+    Solution,
+    Mesh,
+    Vec<VortexForce>,
+);
 
 /// Every sample's [`Solved`], computed once for all tests and in parallel
 /// over the samples (the solves are the slow part in a debug build). Both
@@ -174,7 +184,10 @@ fn solved() -> &'static [Solved] {
                         .unwrap_or_else(|e| panic!("{case}: {e}"))
                 };
                 let (sol, sol_cdref) = (run(0.0), run(CDREF));
-                (case, d, sol, sol_cdref)
+                let forces = p
+                    .vortex_forces(&m, &point, &d.deldes)
+                    .unwrap_or_else(|e| panic!("{case}: {e}"));
+                (case, d, sol, sol_cdref, m, forces)
             })
             .collect()
     })
@@ -204,7 +217,7 @@ fn point_second(case: &str, file: &AvlFile, d: &SolverDump) -> OperatingPoint {
 fn prepared_equals_a_fresh_solve() {
     // The shared setup changes nothing: vanilla and bd (a body) against
     // `solve`, bit for bit.
-    for (case, d, sol, _) in solved().iter().filter(|x| ["vanilla", "bd"].contains(&x.0)) {
+    for (case, d, sol, _, _, _) in solved().iter().filter(|x| ["vanilla", "bd"].contains(&x.0)) {
         let (file, m) = load(case);
         let fresh = solve(&file, &m, &point_second(case, &file, d), &d.deldes).unwrap();
         assert!(fresh == *sol, "{case}");
@@ -230,7 +243,7 @@ fn the_second_state_is_gdcalcs_second() {
 #[test]
 fn ravls_solve_matches_aero_at_the_second_state() {
     let mut counts = Vec::new();
-    for (case, d, sol, _) in solved() {
+    for (case, d, sol, _, _, _) in solved() {
         let case = *case;
         let s = d.second.as_ref().unwrap();
         for (got, want) in v(sol.flow.vinf).iter().zip(s.state.vinf) {
@@ -295,7 +308,7 @@ fn ravls_solve_matches_aero_at_the_second_state() {
     }
     // Every sample: 9 values per strip, 9 + 1 totals, 54 unit values,
     // one DCP per sampled vortex.
-    for ((case, n), (_, d, _, _)) in counts.iter().zip(solved()) {
+    for ((case, n), (_, d, _, _, _, _)) in counts.iter().zip(solved()) {
         let s = d.second.as_ref().unwrap();
         assert_eq!(*n, 9 * s.strips.len() + 10 + 54 + s.dcp.len(), "{case}");
     }
@@ -303,48 +316,39 @@ fn ravls_solve_matches_aero_at_the_second_state() {
     assert_eq!(counts.len(), 45);
 }
 
-/// RAVL's chain at the second state up to SFFORC's vortex forces (what
-/// `Solution` does not keep: `DCP_U`, the strip-local loads): the mesh,
-/// the forces, the flow and the reference point.
-type Chain = (Mesh, Vec<VortexForce>, Flow, [f64; 3]);
-
-fn chain_second(file: &AvlFile, m: Mesh, d: &SolverDump) -> Chain {
-    let s = d.second.as_ref().unwrap();
-    let flow = Flow {
-        vinf: v3(s.state.vinf),
-        wrot: v3(s.state.wrot),
-    };
+/// A fresh chain at `flow` up to SFFORC's vortex forces, built from the
+/// pieces (influence matrices, unit solutions, GAMSUM, VELSUM).
+fn fresh_forces(file: &AvlFile, m: &Mesh, d: &SolverDump, flow: &Flow) -> Vec<VortexForce> {
     let beta = prandtl_glauert(file.header.mach).unwrap();
     let planes = image_planes(&file.header);
     let core = core_size(&file.header);
-    let aic = normalwash_aic(&m, beta, &planes, &core);
+    let aic = normalwash_aic(m, beta, &planes, &core);
     let r = file.header.xyz_ref;
-    let bv = body_velocities(&m, beta, &planes, source_core(&file.header), v3(r));
+    let bv = body_velocities(m, beta, &planes, source_core(&file.header), v3(r));
     let bodies = (d.nbody > 0).then_some(&bv);
     let wc = bodies.map(|b| b.at_control.as_slice());
-    let g0 = unit_solutions(&m, &aic, r, wc).unwrap();
-    let gd = control_unit_solutions(&m, &aic, r, wc).unwrap();
-    let gg = design_unit_solutions(&m, &aic, r, wc).unwrap();
-    let circ = gamsum(&g0, &gd, &gg, &d.delcon, &d.deldes, &flow);
-    let mats = velocity_matrices(&m, beta, &planes, &core);
-    let vel = velsum(&mats, &circ, bodies, &flow);
-    let f = vortex_forces(&m, &circ, &vel, &flow, r);
-    (m, f, flow, r)
+    let g0 = unit_solutions(m, &aic, r, wc).unwrap();
+    let gd = control_unit_solutions(m, &aic, r, wc).unwrap();
+    let gg = design_unit_solutions(m, &aic, r, wc).unwrap();
+    let circ = gamsum(&g0, &gd, &gg, &d.delcon, &d.deldes, flow);
+    let mats = velocity_matrices(m, beta, &planes, &core);
+    let vel = velsum(&mats, &circ, bodies, flow);
+    vortex_forces(m, &circ, &vel, flow, r)
 }
 
-/// [`chain_second`] of every sample, in [`solved`]'s order, computed once.
-fn chains() -> &'static [Chain] {
-    static CACHE: std::sync::OnceLock<Vec<Chain>> = std::sync::OnceLock::new();
-    CACHE.get_or_init(|| {
-        use rayon::prelude::*;
-        solved()
-            .par_iter()
-            .map(|(case, d, _, _)| {
-                let (file, m) = load(case);
-                chain_second(&file, m, d)
-            })
-            .collect()
-    })
+#[test]
+fn prepared_vortex_forces_equal_a_fresh_chain() {
+    use rayon::prelude::*;
+    let n: usize = solved()
+        .par_iter()
+        .map(|(case, d, sol, _, m, f)| {
+            let (file, _) = load(case);
+            let fresh = fresh_forces(&file, m, d, &sol.flow);
+            assert!(fresh == *f, "{case}");
+            f.len()
+        })
+        .sum();
+    assert_eq!(n, solved().iter().map(|x| x.1.nvor).sum::<usize>());
 }
 
 fn v3(a: [f64; 3]) -> Vec3 {
@@ -355,7 +359,7 @@ fn v3(a: [f64; 3]) -> Vec3 {
 fn dcp_unit_sensitivities_at_the_second_state_are_avls() {
     let mut n = 0;
     let mut zero_units = Vec::new();
-    for ((case, d, _, _), (_, f, _, _)) in solved().iter().zip(chains()) {
+    for (case, d, _, _, _, f) in solved() {
         let avl = &d.second.as_ref().unwrap().dcp;
         let ours: Vec<[f64; UNITS]> = avl.iter().map(|x| f[x.0 - 1].dcp_u).collect();
         assert_eq!(ours.len(), avl.len(), "{case}");
@@ -423,7 +427,7 @@ fn hinge_moments_at_the_second_state_are_avls() {
 #[test]
 fn trefftz_plane_at_the_second_state_is_avls() {
     let mut n = 0;
-    for (case, d, sol, _) in solved() {
+    for (case, d, sol, _, _, _) in solved() {
         let want = d.second.as_ref().unwrap().far_field.unwrap();
         let ff = sol.far_field.value;
         let ours = [ff.cl, ff.cy, ff.cd, ff.spanef];
@@ -449,7 +453,7 @@ fn control_and_design_sensitivities_at_the_second_state_are_avls() {
         ]
     };
     let (mut n, mut blocks) = (0, 0);
-    for (case, d, sol, _) in solved() {
+    for (case, d, sol, _, _, _) in solved() {
         let s = d.second.as_ref().unwrap();
         let t = &sol.totals.derivs;
         assert_eq!(t.d.len(), d.ncontrol, "{case}");
@@ -471,7 +475,7 @@ fn control_and_design_sensitivities_at_the_second_state_are_avls() {
 #[test]
 fn body_forces_at_the_second_state_are_avls() {
     let (mut n, mut with_bodies) = (0, Vec::new());
-    for (case, d, sol, _) in solved() {
+    for (case, d, sol, _, _, _) in solved() {
         let avl = &d.second.as_ref().unwrap().bodies;
         assert_eq!(avl.len(), d.nbody, "{case}");
         assert_eq!(sol.bodies.len(), d.nbody, "{case}");
@@ -498,7 +502,7 @@ fn body_forces_at_the_second_state_are_avls() {
 #[test]
 fn surface_forces_at_the_second_state_are_avls() {
     let mut n = 0;
-    for (case, d, sol, _) in solved() {
+    for (case, d, sol, _, _, _) in solved() {
         let avl = &d.second.as_ref().unwrap().surfaces;
         assert_eq!(avl.len(), d.surface_forces.len(), "{case}");
         let ours: Vec<[f64; 9]> = sol
@@ -520,7 +524,8 @@ fn surface_forces_at_the_second_state_are_avls() {
 #[test]
 fn spanloading_at_the_second_state_is_avls() {
     let mut n = 0;
-    for ((case, d, _, _), (m, f, flow, r)) in solved().iter().zip(chains()) {
+    for (case, d, sol, _, m, f) in solved() {
+        let (flow, r) = (&sol.flow, &d.xyzref);
         let avl = &d.second.as_ref().unwrap().span;
         // SFFORC adds the polars' viscous drag to the strip forces before
         // the strip-local loads.
@@ -582,7 +587,7 @@ const SPAN_NAMES: [&str; 9] = [
 fn viscous_drag_at_the_second_state_is_avls() {
     let mut with_polars = Vec::new();
     let mut n = 0;
-    for (case, d, sol, _) in solved() {
+    for (case, d, sol, _, _, _) in solved() {
         let s = d.second.as_ref().unwrap();
         for (what, ours, avl) in [
             ("S2CDV", &sol.strip_cdv, &s.strip_cdv),
@@ -613,7 +618,7 @@ const CDREF: f64 = 0.02;
 #[test]
 fn baseline_drag_at_the_second_state_is_avls() {
     let mut n = 0;
-    for (case, d, _, sol) in solved() {
+    for (case, d, _, sol, _, _) in solved() {
         let case = *case;
         let s = d.second.as_ref().unwrap();
         let t = &sol.totals;

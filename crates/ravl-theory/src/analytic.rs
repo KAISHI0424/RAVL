@@ -274,6 +274,32 @@ pub fn lifting_line_rolling_moment(
     PI * ar / 4.0 * a[1]
 }
 
+/// Induced yawing moment coefficient `Cn` (nose right positive, standard
+/// axes) of a wing of aspect ratio `ar` and chord shape `chord(|η|)` whose
+/// sections sit at angle of attack `twist(η)` radians (`a0 = 2π`), from
+/// Prandtl's lifting line: each section's induced drag `ρ V Γ α_i` acts at
+/// its span station, so `Cn = −(π AR/4) Σ (2n + 1) A_n A_(n+1)` (the
+/// product of the symmetric and antisymmetric loads: the adverse yaw of
+/// an aileron on a lifting wing).
+///
+/// Source: Anderson, *Fundamentals of Aerodynamics*, 6th ed., chapter 5
+/// (the Fourier lifting line and its induced drag); Phillips, *Mechanics
+/// of Flight*, 2nd ed., chapter 1 (induced yawing moment of ailerons).
+pub fn lifting_line_yawing_moment(
+    chord: impl Fn(f64) -> f64,
+    ar: f64,
+    twist: impl Fn(f64) -> f64,
+    n_terms: usize,
+) -> f64 {
+    let a = lifting_line_coefficients(chord, ar, twist, n_terms);
+    let sum: f64 = a
+        .windows(2)
+        .enumerate()
+        .map(|(k, w)| (2 * k + 3) as f64 * w[0] * w[1])
+        .sum();
+    -PI * ar / 4.0 * sum
+}
+
 /// Lift slope `CL_α` (per radian) of an untwisted wing of aspect ratio `ar`
 /// and chord shape `chord(|η|)` with `a0 = 2π` sections, from Prandtl's
 /// lifting-line theory: `CL = π AR A1` for a unit angle of attack, solved
@@ -462,6 +488,21 @@ mod tests {
     }
 
     /// The lifting-line solver reproduces the elliptic wing's closed form.
+    #[test]
+    fn lifting_line_yaw_needs_symmetric_and_antisymmetric_load() {
+        let rect = |_: f64| 1.0;
+        let sym = lifting_line_yawing_moment(rect, 8.0, |_| 0.1, 100);
+        let anti = lifting_line_yawing_moment(rect, 8.0, |e| 0.1 * e, 100);
+        assert!(sym.abs() < 1e-15 && anti.abs() < 1e-15, "{sym} {anti}");
+        // Bilinear: doubling either part doubles Cn; the right wing at the
+        // higher angle carries more induced drag, so the nose yaws right.
+        let both = |a: f64, r: f64| lifting_line_yawing_moment(rect, 8.0, move |e| a + r * e, 100);
+        let base = both(0.1, 0.05);
+        assert!(base > 0.0, "{base}");
+        assert!((both(0.2, 0.05) / base - 2.0).abs() < 1e-10);
+        assert!((both(0.1, 0.1) / base - 2.0).abs() < 1e-10);
+    }
+
     #[test]
     fn lifting_line_roll_damping_of_the_ellipse_is_the_closed_form() {
         for ar in [2.0, 4.0, 8.0, 20.0] {

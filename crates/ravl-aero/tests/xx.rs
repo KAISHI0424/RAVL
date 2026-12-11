@@ -11,7 +11,7 @@ use common::{DTR, load_case, printed_point};
 use ravl_aero::{AxisOptions, CaseOutcome, Session, trim_listing};
 use ravl_geom::input::shared_constraint_message;
 use ravl_io::case::RunFile;
-use ravl_testdata::{reference_case, workspace_root};
+use ravl_testdata::{GLIBC_MATH, reference_case, workspace_root};
 
 const NOISE: f64 = 1e-9;
 
@@ -84,8 +84,13 @@ fn xx_runs_every_case_as_avl_does() {
                     numbers += 1;
                     if x.abs() < NOISE && y.abs() < NOISE {
                         noise += 1;
-                    } else {
+                    } else if GLIBC_MATH {
                         assert_eq!(a, b, "{what}: {a_line} vs {b_line}");
+                    } else if a != b {
+                        // Off glibc a printed step may round to the next
+                        // value of its last digit (Kaishi, 2026-12-11, as
+                        // in trim_loop.rs).
+                        assert!(last_digit_apart(a, b), "{what}: {a_line} vs {b_line}");
                     }
                 }
             }
@@ -137,4 +142,24 @@ fn xx_skips_a_shared_constraint() {
         .unwrap()
         .replace("\r\n", "\n");
     assert_eq!(log.matches(&shared_constraint_message(1)).count(), 1);
+}
+
+/// Whether two of AVL's `E11.3` numbers (`0.ddd E±ee`) are at most one
+/// unit of the last printed digit apart, carries included (as in
+/// trim_loop.rs).
+fn last_digit_apart(a: &str, b: &str) -> bool {
+    let unit = |t: &str| {
+        let e: i32 = t.trim().rsplit('E').next().unwrap().parse().unwrap();
+        10f64.powi(e - 3)
+    };
+    let (x, y): (f64, f64) = (a.trim().parse().unwrap(), b.trim().parse().unwrap());
+    (x - y).abs() <= 1.000_001 * unit(a).max(unit(b))
+}
+
+#[test]
+fn last_digit_apart_accepts_one_unit_only() {
+    assert!(last_digit_apart("  0.858E-08", "  0.857E-08"));
+    assert!(last_digit_apart("  0.100E-07", "  0.999E-08"));
+    assert!(!last_digit_apart("  0.859E-08", "  0.857E-08"));
+    assert!(!last_digit_apart("  0.858E-08", " -0.858E-08"));
 }

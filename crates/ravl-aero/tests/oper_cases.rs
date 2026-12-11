@@ -31,6 +31,7 @@ fn supra_case_commands() {
             units: &units,
             latin1: report.latin1,
             files: None,
+            mass: None,
         };
         oper_session(&mut cx, lines.by_ref())
     };
@@ -81,6 +82,7 @@ fn other_commands_stop_the_replay() {
         units: &units,
         latin1: false,
         files: None,
+        mass: None,
     };
     for (input, want) in [
         (&["x"][..], Err(OperStop::Unsupported("X   ".into()))),

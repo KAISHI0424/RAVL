@@ -110,6 +110,7 @@ fn check(name: &str, commands: &[Vec<&str>]) -> Result<(), TestCaseError> {
             units: &units,
             latin1: report.latin1,
             files: Some(&mut files),
+            mass: None,
         };
         oper_session(&mut cx, input.iter().copied())
     };

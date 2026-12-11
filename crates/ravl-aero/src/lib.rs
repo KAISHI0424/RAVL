@@ -32,6 +32,7 @@ pub mod outtot;
 pub mod sfforc;
 pub mod totals;
 pub mod tpforc;
+pub mod trimmenu;
 pub mod unit;
 pub mod velsum;
 pub mod vortex;

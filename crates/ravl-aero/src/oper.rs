@@ -7,6 +7,9 @@ use ravl_io::avl::AvlFile;
 use ravl_io::fortran_fmt::fortran_g;
 use std::path::PathBuf;
 
+use crate::trimmenu::{TrimContext, TrimKind, trim_menu};
+use ravl_io::run::flight::FlightReferences;
+use ravl_io::run::mass::MassValues;
 use ravl_io::run::names::RunNames;
 use ravl_io::run::read::{RunGetError, RunTables, read_error_message, read_run_bytes};
 use ravl_io::run::tables::{Constraint, UnitNames, Variable, control_constraint_key};
@@ -101,6 +104,9 @@ pub struct OperContext<'a> {
     /// Where `S` and `F` save and fetch run-case files; `None` leaves them
     /// unsupported.
     pub files: Option<&'a mut RunFiles>,
+    /// The mass file's values `C1` and `C2` use (`None`: `MASINI`'s, as
+    /// AVL without a mass file).
+    pub mass: Option<&'a MassValues>,
 }
 
 /// Where OPER's `S` and `F` commands find run-case files.
@@ -264,6 +270,30 @@ fn run<'i>(
                 let controls = cx.file.control_name_bytes();
                 out.extend(write_run(t, &controls, cx.units, cx.latin1));
             }
+            "C   " if matches!(trim_number(&arg), Some(1 | 2)) => {
+                let kind = if trim_number(&arg) == Some(1) {
+                    TrimKind::Level
+                } else {
+                    TrimKind::Looping
+                };
+                let h = &cx.file.header;
+                let default = MassValues::default();
+                let mut tx = TrimContext {
+                    tables: cx.tables,
+                    irun: cx.irun,
+                    refs: FlightReferences {
+                        sref: h.sref_used(),
+                        cref: h.cref_used(),
+                        bref: h.bref_used(),
+                    },
+                    mass: cx.mass.unwrap_or(&default),
+                    units: cx.units,
+                };
+                let mut text = String::new();
+                let r = trim_menu(kind, &mut tx, lines, &mut text);
+                out.extend(text_bytes(&text, cx.latin1));
+                r.map_err(|_| OperStop::InputEnded)?;
+            }
             "S   " | "F   " if cx.files.is_some() => {
                 menu = save_or_fetch(cx, com.starts_with('S'), lines, out)?;
             }
@@ -274,6 +304,18 @@ fn run<'i>(
             }
         }
     }
+}
+
+/// `TRMSET`'s `CNUM = COMARG(1:2)`: 1 for `C1`, 2 for `C2` (the
+/// argument `1` or `2` followed by a blank or nothing).
+fn trim_number(arg: &str) -> Option<u8> {
+    let mut c = arg.chars();
+    let n = match c.next()? {
+        '1' => 1,
+        '2' => 2,
+        _ => return None,
+    };
+    matches!(c.next(), None | Some(' ')).then_some(n)
 }
 
 /// `STRIP`ped text of a `CHARACTER` variable.

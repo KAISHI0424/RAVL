@@ -136,7 +136,8 @@ pub struct RunFiles {
 pub enum OperStop {
     /// The input ended while OPER waited for a line.
     InputEnded,
-    /// A command this replay does not handle (as `askc_split` gave it):
+    /// A command this replay does not handle (as `askc_split` gave it,
+    /// one of [`NOT_PORTED`]):
     /// everything but `?`, a run-case number, `+`, `-`, `N`, `L`, `M`,
     /// `C1`, `C2`, the variable keys, `S` and `F` when the context has
     /// [`RunFiles`], `O` when it has [`OperOptions`], `RE` when it has
@@ -156,6 +157,17 @@ pub enum OperStop {
     /// the prompt; RAVL stops the replay): the error's text.
     Trim(String),
 }
+
+/// OPER's commands this replay does not port (it stops with
+/// [`OperStop::Unsupported`] there), and those it handles only with their
+/// context ([`RunFiles`], [`OperOptions`], [`References`],
+/// [`OperSolver`]). Any other unknown command prints "* Option not
+/// recognized" as AVL does.
+pub const NOT_PORTED: [&str; 25] = [
+    "XX  ", "CN  ", "DE  ", "G   ", "T   ", "W   ", "FT  ", "FN  ", "FS  ", "FSB ", "FE  ", "FB  ",
+    "HM  ", "ST  ", "SB  ", "SM  ", "VM  ", "OB  ", "MRF ", "CPOM", "S   ", "F   ", "O   ", "RE  ",
+    "X   ",
+];
 
 /// AVL's run-case limit `NRMAX`.
 const NRMAX: usize = ravl_io::run::lines::NRMAX as usize;
@@ -362,9 +374,18 @@ fn run<'i>(
             "S   " | "F   " if cx.files.is_some() => {
                 menu = save_or_fetch(cx, com.starts_with('S'), lines, out)?;
             }
+            "I   " => {
+                // ALFA, BETA, WROT, DELCON, DELDES zeroed; LSOL false.
+                if let Some(s) = cx.solver.as_deref_mut() {
+                    s.session.clear_state();
+                }
+            }
             _ => {
                 if !conset(cx, &com, &arg, lines, out)? {
-                    return Err(OperStop::Unsupported(com));
+                    if NOT_PORTED.contains(&com.as_str()) {
+                        return Err(OperStop::Unsupported(com));
+                    }
+                    out.extend_from_slice(b"\n * Option not recognized\n");
                 }
             }
         }

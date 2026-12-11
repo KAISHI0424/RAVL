@@ -90,10 +90,14 @@ fn keys_and_refusals() {
         references: None,
         solver: None,
     };
-    // A key must match the whole command: "al" is not "A lpha"'s "A".
-    assert_eq!(
-        oper_session(&mut cx, ["al c 1", ""]).1,
-        Err(OperStop::Unsupported("AL  ".into()))
+    // A key must match the whole command: "al" is not "A lpha"'s "A", and
+    // OPER does not know it (T961).
+    let (text, end) = oper_session(&mut cx, ["al c 1", ""]);
+    assert_eq!(end, Ok(()));
+    assert!(
+        String::from_utf8(text)
+            .unwrap()
+            .contains("c>  \n * Option not recognized\n")
     );
     // The value asked: the input ends.
     assert_eq!(oper_session(&mut cx, ["a c"]).1, Err(OperStop::InputEnded));

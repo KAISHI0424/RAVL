@@ -14,17 +14,7 @@ use ravl_aero::options::OperOptions;
 use ravl_io::case::RunFile;
 use ravl_io::run::mass::MassValues;
 use ravl_io::run::tables::UnitNames;
-use ravl_testdata::{GLIBC_MATH, workspace_root};
-
-/// One unit in the last printed digit of `x` (`0.1234` or `0.123E-04`).
-fn last_digit(x: &str) -> f64 {
-    let (mantissa, exp) = match x.split_once(['E', 'e']) {
-        Some((m, e)) => (m, e.parse::<i32>().unwrap()),
-        None => (x, 0),
-    };
-    let decimals = mantissa.split_once('.').map_or(0, |(_, d)| d.len());
-    10f64.powi(exp - i32::try_from(decimals).unwrap())
-}
+use ravl_testdata::workspace_root;
 
 #[test]
 fn plane_executes_two_cases() {
@@ -63,49 +53,8 @@ fn plane_executes_two_cases() {
     };
     assert_eq!(end, Ok(()));
     assert_eq!(lines.collect::<Vec<_>>(), ["quit"]);
-    let mark = b" AVL   c>  ";
-    let start = log.windows(mark.len()).position(|w| w == mark).unwrap() + mark.len();
-    let avl = String::from_utf8_lossy(&log[start..]).to_string();
-    let ours = String::from_utf8(text).unwrap();
-    let avl_lines: Vec<&str> = avl.lines().collect();
-    let our_lines: Vec<&str> = ours.lines().collect();
-    let mut noise = 0;
-    for (k, (a, o)) in avl_lines.iter().zip(&our_lines).enumerate() {
-        if a == o {
-            continue;
-        }
-        // Equal but for numbers that are round-off on both sides.
-        let (wa, wo): (Vec<&str>, Vec<&str>) = (
-            a.split_whitespace().collect(),
-            o.split_whitespace().collect(),
-        );
-        assert_eq!(wa.len(), wo.len(), "line {k}:\nAVL:  {a}\nRAVL: {o}");
-        assert_eq!(a.len(), o.len(), "line {k}:\nAVL:  {a}\nRAVL: {o}");
-        for (x, y) in wa.iter().zip(&wo) {
-            if x == y {
-                continue;
-            }
-            let (p, q): (f64, f64) = (
-                x.parse().unwrap_or_else(|_| panic!("line {k}: {a} vs {o}")),
-                y.parse().unwrap_or_else(|_| panic!("line {k}: {a} vs {o}")),
-            );
-            let off_glibc = !GLIBC_MATH && (p - q).abs() <= 1.01 * last_digit(x);
-            assert!(
-                (p.abs() < 1e-9 && q.abs() < 1e-9) || off_glibc,
-                "line {k}:\nAVL:  {a}\nRAVL: {o}"
-            );
-            noise += 1;
-        }
-    }
-    // RAVL's text ends at the blank line that leaves OPER.
-    assert_eq!(
-        our_lines.len() + 1,
-        avl_lines
-            .iter()
-            .position(|l| l.starts_with(" AVL   c>"))
-            .map_or(0, |p| p + 1),
-        "line count"
-    );
+    let ours = String::from_utf8(text.clone()).unwrap();
+    let noise = common::compare_replay(&log, &text);
     eprintln!("{noise} round-off numbers differ");
     assert_eq!(ours.matches(SETUP_MESSAGES).count(), 1, "one setup");
     assert_eq!(ours.matches(" iter d(alpha)").count(), 2);

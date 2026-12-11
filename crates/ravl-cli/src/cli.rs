@@ -656,8 +656,18 @@ pub enum Command {
         /// (the rotation rate in geometry axes, per unit speed and length),
         /// mach, xref, or a control's name (degrees); give one --vary per
         /// variable, the first changing slowest
-        #[arg(long, value_name = "VAR=FROM:TO:COUNT", required = true, value_parser = vary_arg)]
+        #[arg(
+            long,
+            value_name = "VAR=FROM:TO:COUNT",
+            required_unless_present = "states",
+            value_parser = vary_arg
+        )]
         vary: Vec<(String, Sweep)>,
+        /// Instead of --vary, solve the states a table written by ravl
+        /// grid lists (their alpha, beta, rotation rate and deflections;
+        /// the Mach number and reference point are the run case's)
+        #[arg(long, value_name = "TABLE.csv", conflicts_with = "vary")]
+        states: Option<PathBuf>,
         /// Solve the states in batches with a shared setup (equal to
         /// round-off) instead of each alone
         #[arg(long)]

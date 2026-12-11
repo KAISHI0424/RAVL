@@ -269,6 +269,7 @@ fn run(cli: Cli) -> ExitCode {
             run,
             designs,
             vary,
+            states,
             fast,
             derivatives,
             json,
@@ -294,6 +295,7 @@ fn run(cli: Cli) -> ExitCode {
                     fast,
                     derivatives,
                     json,
+                    states,
                 }),
                 ..solve::Listings::default()
             },

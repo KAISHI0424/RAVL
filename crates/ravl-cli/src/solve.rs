@@ -504,6 +504,9 @@ pub struct Grid {
     pub derivatives: bool,
     /// `--json` (T952): one JSON object instead of the CSV.
     pub json: bool,
+    /// `--states TABLE.csv` (T957): the states of a sweep table instead of
+    /// `axes`.
+    pub states: Option<PathBuf>,
 }
 
 /// ST's columns of the controls or design variables.
@@ -1327,7 +1330,9 @@ impl Model<'_> {
                 }
             })
             .collect();
-        let points = grid(point, &axes, &control_names).map_err(|e| {
+        let points = match &g.states {
+            Some(table) => self.table_states(point, table)?,
+            None => grid(point, &axes, &control_names).map_err(|e| {
             let list = if control_names.is_empty() {
                 "it has none".to_string()
             } else {
@@ -1337,7 +1342,8 @@ impl Model<'_> {
                 "--vary: {e}; vary alpha, beta, wx, wy, wz, mach, xref or a control of {} ({list})",
                 self.name
             ))
-        })?;
+        })?,
+        };
         let (results, setups) = self.timed(GRID_STAGE, || {
             solve_grid(file, self.mesh, &points, &self.deldes, g.fast)
         });
@@ -1369,6 +1375,42 @@ impl Model<'_> {
         }
         table_csv(&rows)
             .map_err(|e| Stop::Error(format!("can't write the table of run case {case}: {e}")))
+    }
+
+    /// `ravl grid --states TABLE` (T957): the states a sweep table lists
+    /// (alpha, beta, the rotation rate and the deflections), the rest
+    /// (Mach number, reference point, CDo) as the case's state `point`.
+    fn table_states(
+        &self,
+        point: &OperatingPoint,
+        table: &Path,
+    ) -> Result<Vec<OperatingPoint>, Stop> {
+        let name = table.display();
+        let text =
+            std::fs::read(table).map_err(|e| Stop::Error(format!("can't read {name}: {e}")))?;
+        let rows = ravl_aero::sweep::read_table_csv(&String::from_utf8_lossy(&text))
+            .map_err(|e| Stop::Error(format!("{name}: {e}")))?;
+        let n = self.file.control_names().len();
+        rows.iter()
+            .enumerate()
+            .map(|(k, r)| {
+                if r.delcon.len() != n {
+                    return Err(Stop::Error(format!(
+                        "{name}: state {k} has {} control deflection{}, {} has {n} control{}",
+                        r.delcon.len(),
+                        if r.delcon.len() == 1 { "" } else { "s" },
+                        self.name,
+                        if n == 1 { "" } else { "s" }
+                    )));
+                }
+                let mut p = point.clone();
+                p.alpha = r.alpha;
+                p.beta = r.beta;
+                p.wrot = ravl_geom::Vec3::new(r.wrot[0], r.wrot[1], r.wrot[2]);
+                p.delcon.clone_from(&r.delcon);
+                Ok(p)
+            })
+            .collect()
     }
 
     /// `ravl grid --json` (T952): the table's rows as one JSON object

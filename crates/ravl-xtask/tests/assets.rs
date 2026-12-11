@@ -206,6 +206,7 @@ fn the_command_line_is_the_programs() {
                     "run".into(),
                     "design".into(),
                     "vary".into(),
+                    "states".into(),
                     "fast".into(),
                     "derivatives".into(),
                     "json".into(),

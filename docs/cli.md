@@ -328,7 +328,7 @@ Usage: `ravl loads [OPTIONS] <FILE>`
 
 Solve a full-factorial grid of states about a run case's state (a RAVL addition): every combination of the --vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz-plane values
 
-Usage: `ravl grid [OPTIONS] --vary <VAR=FROM:TO:COUNT> <FILE>`
+Usage: `ravl grid [OPTIONS] <FILE>`
 
 | Argument | Meaning |
 |----------|---------|
@@ -340,6 +340,7 @@ Usage: `ravl grid [OPTIONS] --vary <VAR=FROM:TO:COUNT> <FILE>`
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES) for the case's state and every state of the grid; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--vary` | `<VAR=FROM:TO:COUNT>` |  | A variable and its values: alpha or beta (degrees), wx, wy or wz (the rotation rate in geometry axes, per unit speed and length), mach, xref, or a control's name (degrees); give one --vary per variable, the first changing slowest |
+| `--states` | `<TABLE.csv>` |  | Instead of --vary, solve the states a table written by ravl grid lists (their alpha, beta, rotation rate and deflections; the Mach number and reference point are the run case's) |
 | `--fast` |  |  | Solve the states in batches with a shared setup (equal to round-off) instead of each alone |
 | `--derivatives` |  |  | Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma |
 | `--json` |  |  | Print the table as one JSON object instead (see docs/cli-json.md) |

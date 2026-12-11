@@ -92,8 +92,9 @@ it, as `ravl solve` trims) and prints `table_csv`. The variables are
 `alpha` and `beta` (degrees), the rotation rate `wx`, `wy`, `wz` (geometry
 axes, per unit speed and length), `mach`, `xref` and the controls by name
 (degrees); `--fast` takes the fast path, `--derivatives` adds the
-derivative columns, and a state that fails keeps its error in the table
-(exit code 1). Recipes are in [cli-recipes.md](cli-recipes.md#grids-of-states).
+derivative columns, `--states TABLE.csv` solves the states a table lists
+again (`read_table_csv`), and a state that fails keeps its error in the
+table (exit code 1). Recipes are in [cli-recipes.md](cli-recipes.md#grids-of-states).
 
 ## Tests
 

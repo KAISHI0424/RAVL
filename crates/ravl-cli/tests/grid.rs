@@ -15,6 +15,9 @@
 //!   components as given, with alpha too.
 //! - T955: `--design` (testdes, the default case) and `--run` (a copy of
 //!   plane.run; a missing file's exact error).
+//! - T957: `--states TABLE.csv` re-solves a table written by `ravl grid`
+//!   byte for byte; malformed or foreign tables give exact errors;
+//!   `--states` with `--vary` is refused.
 //! - T953: `--timing` names the states and the setups `solve_grid` counts
 //!   (2 on the fast path for plane's 2 Mach x 2 xref values, 4 without),
 //!   then the stages; stdout is unchanged byte for byte.
@@ -465,5 +468,97 @@ fn designs_and_run_files() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T957: `--states TABLE.csv` solves the states a table lists.
+#[test]
+fn states_from_a_table() {
+    let dir = scratch("states");
+    let avl = runs_dir().join("plane.avl");
+    let p = avl.to_str().unwrap();
+    let table = dir.join("t.csv");
+    let t = table.to_str().unwrap();
+    let first = ravl(
+        &dir,
+        &[
+            p,
+            "--vary",
+            "alpha=0:4:3",
+            "--vary",
+            "elevator=-2:2:2",
+            "--vary",
+            "wz=0:0.01:2",
+            "-o",
+            t,
+        ],
+    );
+    assert!(first.status.success());
+    let again = ravl(&dir, &[p, "--states", t]);
+    assert!(again.status.success());
+    assert!(again.stdout == std::fs::read(&table).unwrap());
+    // With derivatives, the same states.
+    let d = ravl(&dir, &[p, "--states", t, "--derivatives"]);
+    let want = ravl(
+        &dir,
+        &[
+            p,
+            "--vary",
+            "alpha=0:4:3",
+            "--vary",
+            "elevator=-2:2:2",
+            "--vary",
+            "wz=0:0.01:2",
+            "--derivatives",
+        ],
+    );
+    assert!(d.stdout == want.stdout);
+    // A malformed table, a table of another configuration, a missing file.
+    let bad = dir.join("bad.csv");
+    std::fs::write(&bad, "alpha,beta\n1,2\n").unwrap();
+    let out = ravl(&dir, &[p, "--states", bad.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        format!(
+            "ravl grid: {}: the first line is not a sweep table header\n",
+            bad.display()
+        )
+    );
+    let other = dir.join("other.csv");
+    let test = runs_dir().join("test.avl");
+    assert!(
+        ravl(
+            &dir,
+            &[
+                test.to_str().unwrap(),
+                "--vary",
+                "alpha=0:1:2",
+                "-q",
+                "-o",
+                other.to_str().unwrap()
+            ]
+        )
+        .status
+        .success()
+    );
+    let out = ravl(&dir, &[p, "--states", other.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        format!(
+            "ravl grid: {}: state 0 has 4 control deflections, {p} has 3 controls\n",
+            other.display()
+        )
+    );
+    let out = ravl(
+        &dir,
+        &[p, "--states", dir.join("none.csv").to_str().unwrap()],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    // --states and --vary don't go together.
+    let out = ravl(&dir, &[p, "--states", t, "--vary", "alpha=0:1:2"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
     std::fs::remove_dir_all(&dir).unwrap();
 }

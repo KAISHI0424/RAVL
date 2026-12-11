@@ -10,6 +10,7 @@ mod fmt;
 mod input;
 mod mass;
 mod runcases;
+mod solve;
 mod stl;
 
 use std::process::ExitCode;
@@ -34,6 +35,7 @@ fn run(cli: Cli) -> ExitCode {
         Command::Fmt { file, check, write } => fmt::run(&file, fmt::Mode::of(check, write)),
         Command::Runcases { file, avl, json } => runcases::run(&file, avl.as_deref(), json),
         Command::DiffMrf { a, b, tol } => diff_mrf::run(&a, &b, tol),
+        Command::Solve { file, case } => solve::run(&file, case),
         Command::Stl {
             file,
             output,

@@ -75,3 +75,8 @@ AVL's start-up stops; and `fs.txt`, AVL's strip-force MRF file for
 | `ravl diff-mrf fs.txt` | Only one file given | 2 |
 | `ravl diff-mrf fs.txt fs.txt --tol=-1` | A negative tolerance | 2 |
 | `ravl diff-mrf fs.txt fs.txt --tol 1e-10 --tol 1e-6` | `--tol` given twice | 2 |
+| `ravl solve testdes.avl` | Prints the total forces of run case 1 | 0 |
+| `ravl solve vanilla.avl` | Run case 1 needs trim | 1 |
+| `ravl solve testdes.avl --case 2` | No run case 2 | 1 |
+| `ravl solve stops.avl` | AVL stops on the blank value in `stops.run` | 1 |
+| `ravl solve testdes.avl --case 0` | Run cases count from 1 | 2 |

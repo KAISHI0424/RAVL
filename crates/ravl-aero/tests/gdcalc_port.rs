@@ -105,7 +105,7 @@ fn gdcalc_at_two_flight_states_is_avls() {
             // The dump's VINF is AVL's VINFAB at its alpha and beta.
             let fs = vinfab(st.alpha, st.beta).v;
             for (ours, avl) in [fs.x, fs.y, fs.z].into_iter().zip(st.vinf) {
-                let ok = if cfg!(target_os = "linux") {
+                let ok = if ravl_testdata::GLIBC_MATH {
                     ours.to_bits() == avl.to_bits()
                 } else {
                     (ours - avl).abs() <= 1e-15

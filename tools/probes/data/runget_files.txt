@@ -611,3 +611,18 @@ velocity=241
  CL = 3
  Run case 99:  big
  CL = 4
+=== t01_nan_values | flap
+ Run case  1:  nan and inf
+ alpha -> CL = NaN
+ beta -> beta = -Inf
+ flap -> flap = nan
+ Mach = Inf
+ X_cg = NAN
+ Y_cg = -NaN
+ Z_cg = +Infinity
+ CDo = -inf
+ Run case  2:  infinite targets
+ alpha -> alpha = Infinity
+ pb/2V -> Cl roll mom = -INFINITY
+ flap -> Cm pitchmom = +inf
+ velocity = nan

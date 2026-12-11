@@ -41,7 +41,7 @@ fn matches_avl_on_every_pair_and_station() {
     let s = sections();
     let rows = probe_rows("camber_slope").unwrap();
     assert_eq!(rows.len(), 6 * 4 * 3 * 9);
-    let linux = cfg!(target_os = "linux");
+    let linux = ravl_testdata::GLIBC_MATH;
     let mut nonzero = 0;
     for (i, r) in rows.iter().enumerate() {
         let pair = r[0] as usize;

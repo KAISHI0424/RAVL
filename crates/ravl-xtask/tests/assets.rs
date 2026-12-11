@@ -142,6 +142,7 @@ fn the_command_line_is_the_programs() {
                     "json".into(),
                     "eig".into(),
                     "table".into(),
+                    "approximate".into(),
                     "animate".into(),
                     "dt-frame".into(),
                     "movie-time".into(),

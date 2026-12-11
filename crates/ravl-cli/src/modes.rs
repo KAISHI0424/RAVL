@@ -17,7 +17,7 @@ use std::process::ExitCode;
 
 use ravl_aero::references;
 use ravl_cli::cli::CaseArg;
-use ravl_cli::dynamics::{Loaded, Outcome, session_systems};
+use ravl_cli::dynamics::{Loaded, Outcome, session_systems_with};
 use ravl_dyn::eigen::{Mode, eigenmodes};
 use ravl_dyn::listing::mode_summary;
 use ravl_dyn::names::mode_infos;
@@ -126,13 +126,17 @@ pub(crate) fn wanted_cases(case: CaseArg, n: usize, run_name: &str) -> Result<Ve
 /// instead (`ravl_dyn::listing::mode_summary`: name, eigenvalue, natural
 /// frequency, damping ratio, period, time to half or double), the cases
 /// separated by a blank line.
+///
+/// With `approximate` (task T1057) every output takes each case's system
+/// by Etkin's approximate expressions instead (the MODE menu's `C`
+/// command after `N`: `APPMAT` at the trimmed state).
 pub fn run(
     path: &Path,
     case: CaseArg,
-    json: bool,
+    (json, table): (bool, bool),
     eig: Option<&Path>,
     quiet: bool,
-    table: bool,
+    approximate: bool,
 ) -> ExitCode {
     let name = path.display().to_string();
     let fail = |msg: String| {
@@ -152,7 +156,7 @@ pub fn run(
         Ok(w) => w,
         Err(msg) => return fail(msg),
     };
-    let outcomes = match session_systems(&loaded, &wanted) {
+    let outcomes = match session_systems_with(&loaded, &wanted, approximate) {
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };

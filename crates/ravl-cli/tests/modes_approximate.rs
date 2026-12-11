@@ -1,0 +1,220 @@
+//! T1057: `ravl modes --approximate` takes each run case's dynamics by
+//! Etkin's approximate expressions (`APPMAT`, the MODE menu's `C` command
+//! after `N`) instead of SYSMAT's full system.
+//!
+//! - plane: the eigenvalues equal AVL's `C` listing in
+//!   `tests/data/modenc/plane-nc.log` to its printed digits (half a unit
+//!   of the last digit), and the plain output's equal its `N` listing.
+//! - plane, supra (every case) and b737: the output equals
+//!   `ravl_dyn::eig_file` of the eigenvalues of `appmat` built here from
+//!   the inputs `session_systems` trims (with SYSMAT's residuals), byte
+//!   for byte; without the flag the output equals the same file of
+//!   SYSMAT's eigenvalues byte for byte, as before the flag existed.
+//! - `--json` and `--table` take the approximate system too; the flag
+//!   can't go with `--animate`.
+
+use std::path::{Path, PathBuf};
+
+use assert_cmd::Command;
+use ravl_cli::dynamics::{Loaded, Outcome, session_systems};
+use ravl_dyn::sysmat::{appmat, ip};
+use ravl_dyn::{Eigenvalue, eig_file, eigenvalues};
+use ravl_geom::mesh::Mesh;
+use ravl_io::case::{RunFile, companion_path};
+use ravl_io::run::names::RunNames;
+use ravl_io::run::read::{RunTables, read_run_bytes};
+use ravl_testdata::{runs_dir, workspace_root};
+
+fn sample(name: &str) -> PathBuf {
+    runs_dir().join(name)
+}
+
+fn loaded(path: &Path) -> Loaded {
+    let bytes = std::fs::read(path).unwrap();
+    let dir = path.parent().unwrap();
+    let latin1 = ravl_io::text::decode(&bytes).latin1;
+    let file = ravl_geom::input::load_avl_bytes(&bytes, dir).unwrap();
+    let run_path = companion_path(path, "run");
+    let controls = file.control_name_bytes();
+    let mut tables = RunTables::zeroed(controls.len());
+    let report = read_run_bytes(
+        &std::fs::read(&run_path).unwrap(),
+        &RunNames::new(&controls),
+        &mut tables,
+    );
+    assert!(report.error.is_none());
+    let mesh = Mesh::from_avl(&file, dir, latin1).unwrap();
+    Loaded {
+        file,
+        mesh,
+        run: RunFile::Read { tables, report },
+        run_name: run_path.display().to_string(),
+        unitl: Loaded::unitl_for(path),
+    }
+}
+
+fn order(a: &Eigenvalue, b: &Eigenvalue) -> std::cmp::Ordering {
+    a.re.total_cmp(&b.re).then(b.im.total_cmp(&a.im))
+}
+
+/// The eigenvalue files `ravl modes` should print for every run case:
+/// SYSMAT's and APPMAT's, built here.
+fn expected(path: &Path) -> (String, String) {
+    let l = loaded(path);
+    let n = match &l.run {
+        RunFile::Read { tables, .. } => tables.nrun,
+        _ => unreachable!(),
+    };
+    let wanted: Vec<usize> = (1..=n).collect();
+    let bref = ravl_aero::references(&l.file.header).bref;
+    let (mut full, mut approx) = (Vec::new(), Vec::new());
+    for (k, outcome) in session_systems(&l, &wanted).unwrap() {
+        let Outcome::System(cs) = outcome else {
+            panic!("{}: case {k} skipped", path.display());
+        };
+        let vee = cs.parval[ip::VEE];
+        let mut values = eigenvalues(&cs.system.a, vee, bref, l.unitl).unwrap();
+        values.sort_by(order);
+        full.push((k, values));
+        let app = appmat(&cs.inputs, cs.system.r).unwrap();
+        assert_ne!(app.a, cs.system.a, "{}: case {k}", path.display());
+        let mut values = eigenvalues(&app.a, vee, bref, l.unitl).unwrap();
+        values.sort_by(order);
+        approx.push((k, values));
+    }
+    let title = &l.file.header.title;
+    (eig_file(title, &full), eig_file(title, &approx))
+}
+
+fn modes(args: &[&str]) -> String {
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .arg("modes")
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn approximate_modes_equal_appmat_of_the_session_trim() {
+    for name in ["plane.avl", "supra.avl", "b737.avl"] {
+        let path = sample(name);
+        let p = path.to_str().unwrap();
+        let (full, approx) = expected(&path);
+        assert_eq!(modes(&[p]), full, "{name}");
+        assert_eq!(modes(&[p, "--approximate"]), approx, "{name}");
+        assert_ne!(full, approx, "{name}");
+    }
+}
+
+/// Half a unit of the last digit of a printed number.
+fn half_unit(x: &str) -> f64 {
+    let (mantissa, exp) = match x.split_once(['E', 'e']) {
+        Some((m, e)) => (m, e.parse::<i32>().unwrap()),
+        None => (x, 0),
+    };
+    let decimals = mantissa.split_once('.').map_or(0, |(_, d)| d.len());
+    0.5 * 10f64.powi(exp - i32::try_from(decimals).unwrap())
+}
+
+/// The eigenvalues of the `n`-th (from 0) mode listing in the log, as
+/// printed.
+fn log_modes(log: &str, n: usize) -> Vec<(String, String)> {
+    let mut listings: Vec<Vec<(String, String)>> = Vec::new();
+    for l in log.lines() {
+        if l.trim_start().starts_with("Run case  1:") {
+            listings.push(Vec::new());
+        } else if l.starts_with("  mode") {
+            let t: Vec<&str> = l[9..].split_whitespace().collect();
+            listings
+                .last_mut()
+                .unwrap()
+                .push((t[0].to_string(), t[1].to_string()));
+        }
+    }
+    assert_eq!(listings.len(), 2);
+    listings.swap_remove(n)
+}
+
+fn printed_eigenvalues(text: &str) -> Vec<(f64, f64)> {
+    text.lines()
+        .filter(|l| !l.starts_with('#'))
+        .map(|l| {
+            let t: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+            (t[1], t[2])
+        })
+        .collect()
+}
+
+fn assert_listing(what: &str, ours: &[(f64, f64)], avl: &[(String, String)]) {
+    assert_eq!(ours.len(), avl.len(), "{what}");
+    for (re, im) in avl {
+        let (r, i) = (re.parse::<f64>().unwrap(), im.parse::<f64>().unwrap());
+        let hit = ours.iter().any(|&(a, b)| {
+            (a - r).abs() <= 1.0001 * half_unit(re) && (b - i).abs() <= 1.0001 * half_unit(im)
+        });
+        assert!(hit, "{what}: AVL's {re} {im} not in {ours:?}");
+    }
+}
+
+#[test]
+fn plane_approximate_modes_equal_avls_c_listing() {
+    let log =
+        std::fs::read_to_string(workspace_root().join("tests/data/modenc/plane-nc.log")).unwrap();
+    let p = sample("plane.avl");
+    let p = p.to_str().unwrap();
+    let full = printed_eigenvalues(&modes(&[p]));
+    let approx = printed_eigenvalues(&modes(&[p, "--approximate"]));
+    assert_listing("N", &full, &log_modes(&log, 0));
+    assert_listing("C", &approx, &log_modes(&log, 1));
+}
+
+#[test]
+fn json_and_table_take_the_approximate_system() {
+    let p = sample("plane.avl");
+    let p = p.to_str().unwrap();
+    let approx = printed_eigenvalues(&modes(&[p, "--approximate"]));
+    let v: serde_json::Value =
+        serde_json::from_str(&modes(&[p, "--approximate", "--json"])).unwrap();
+    let json: Vec<(f64, f64)> = v["cases"][0]["eigenvalues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| (e["re"].as_f64().unwrap(), e["im"].as_f64().unwrap()))
+        .collect();
+    assert_eq!(json.len(), approx.len());
+    for ((a, b), (c, d)) in json.iter().zip(&approx) {
+        // The text prints 8 significant digits.
+        assert!((a - c).abs() <= 5e-8 * a.abs().max(1e-30), "{a} {c}");
+        assert!((b - d).abs() <= 5e-8 * b.abs().max(1e-7), "{b} {d}");
+    }
+    let table = modes(&[p, "--approximate", "--table"]);
+    assert!(table.contains("-1.3651e1"), "{table}");
+    assert!(!modes(&[p, "--table"]).contains("-1.3651e1"));
+}
+
+#[test]
+fn approximate_refuses_animate() {
+    let p = sample("plane.avl");
+    let dir = std::env::temp_dir().join(format!("ravl-approximate-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .args(["modes", p.to_str().unwrap(), "--approximate", "--animate"])
+        .arg(&dir)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("'--approximate' cannot be used with '--animate <DIR>'"),
+        "{err}"
+    );
+    assert!(!dir.exists());
+}

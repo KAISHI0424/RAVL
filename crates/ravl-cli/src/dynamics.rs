@@ -11,6 +11,7 @@ use std::path::Path;
 use ravl_aero::{
     AxisOptions, Session, TRIM_ITERATIONS, case_constraints, references, store_converged,
 };
+use ravl_dyn::sysmat::appmat;
 use ravl_dyn::sysmat::ip;
 use ravl_dyn::{StateSpace, SysInputs, run_check, sysmat};
 use ravl_geom::apparent::apparent_mass;
@@ -83,6 +84,21 @@ pub enum Outcome {
 /// # Errors
 /// A run case's constraints can't be read.
 pub fn session_systems(l: &Loaded, wanted: &[usize]) -> Result<Vec<(usize, Outcome)>, String> {
+    session_systems_with(l, wanted, false)
+}
+
+/// [`session_systems`], or with `approximate` (task T1057) each case's
+/// system by Etkin's approximate expressions instead, as the MODE menu's
+/// `C` command builds it after `N` (`APPMAT` at the trimmed state, the
+/// residuals SYSMAT left in the rows APPMAT doesn't set).
+///
+/// # Errors
+/// A run case's constraints can't be read.
+pub fn session_systems_with(
+    l: &Loaded,
+    wanted: &[usize],
+    approximate: bool,
+) -> Result<Vec<(usize, Outcome)>, String> {
     let (file, mesh, run, run_name) = (&l.file, &l.mesh, &l.run, &l.run_name);
     let RunFile::Read { tables, .. } = run else {
         return Err(format!("{run_name}: can't be read"));
@@ -165,7 +181,14 @@ pub fn session_systems(l: &Loaded, wanted: &[usize]) -> Result<Vec<(usize, Outco
             cftot_d: t.derivs.d.iter().map(|d| v(d.cf)).collect(),
             cmtot_d: t.derivs.d.iter().map(|d| v(d.cm)).collect(),
         };
-        match sysmat(&inputs) {
+        let built = sysmat(&inputs).and_then(|system| {
+            if approximate {
+                appmat(&inputs, system.r)
+            } else {
+                Ok(system)
+            }
+        });
+        match built {
             Ok(system) => {
                 let deg = 180.0 / std::f64::consts::PI;
                 out.push((

@@ -67,6 +67,7 @@ fn run(cli: Cli) -> ExitCode {
                 beta,
                 mach,
                 controls,
+                cl: None,
             },
             solve::Listings {
                 run,
@@ -110,6 +111,7 @@ fn run(cli: Cli) -> ExitCode {
                 beta,
                 mach,
                 controls,
+                cl: None,
             },
             solve::Listings {
                 run,
@@ -147,6 +149,7 @@ fn run(cli: Cli) -> ExitCode {
                 beta,
                 mach,
                 controls,
+                cl: None,
             },
             solve::Listings {
                 run,
@@ -175,6 +178,7 @@ fn run(cli: Cli) -> ExitCode {
             mach,
             controls,
             max_iterations,
+            cl,
             mrf,
             json,
         } => solve::run(
@@ -185,6 +189,7 @@ fn run(cli: Cli) -> ExitCode {
                 beta,
                 mach,
                 controls,
+                cl,
             },
             solve::Listings {
                 run,
@@ -218,6 +223,7 @@ fn run(cli: Cli) -> ExitCode {
                 beta,
                 mach,
                 controls,
+                cl: None,
             },
             solve::Listings {
                 run,

@@ -400,6 +400,10 @@ pub enum Command {
         /// (AVL's 20 by default)
         #[arg(long, value_name = "N", value_parser = at_least::<1>)]
         max_iterations: Option<usize>,
+        /// Trim alpha to this lift coefficient (CL) instead of the run
+        /// case's alpha constraint
+        #[arg(long, value_name = "X", value_parser = finite, allow_negative_numbers = true, conflicts_with = "alpha")]
+        cl: Option<f64>,
         /// Also write AVL's machine-readable files of each trimmed case
         /// (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and
         /// fs-N.txt for run case N) into this folder, made if missing, as

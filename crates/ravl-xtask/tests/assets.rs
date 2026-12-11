@@ -133,6 +133,7 @@ fn the_command_line_is_the_programs() {
                     "mach".into(),
                     "control".into(),
                     "max-iterations".into(),
+                    "cl".into(),
                     "mrf".into(),
                     "json".into(),
                     "output".into(),

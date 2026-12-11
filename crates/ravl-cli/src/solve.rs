@@ -301,6 +301,8 @@ pub struct Overrides {
     pub mach: Option<f64>,
     /// Control deflections by name, degrees, set directly.
     pub controls: Vec<(String, f64)>,
+    /// `ravl trim --cl X` (T914): alpha trimmed to this lift coefficient.
+    pub cl: Option<f64>,
 }
 
 /// Why one run case printed no listing.
@@ -724,6 +726,10 @@ impl Model<'_> {
             if let Some(a) = o.alpha {
                 c.conval[Constraint::Alpha.index() - 1] = a;
             }
+            if let Some(cl) = o.cl {
+                c.icon[Variable::Alpha as usize] = Constraint::Cl.index();
+                c.conval[Constraint::Cl.index() - 1] = cl;
+            }
             if let Some(b) = o.beta {
                 c.conval[Constraint::Beta.index() - 1] = b;
             }
@@ -979,7 +985,12 @@ impl Model<'_> {
     /// [`Self::edited_default_point`]) or without overrides.
     fn edited_run(&self, case: usize) -> Option<RunFile> {
         let o = self.overrides;
-        if o.alpha.is_none() && o.beta.is_none() && o.mach.is_none() && self.controls.is_empty() {
+        if o.alpha.is_none()
+            && o.beta.is_none()
+            && o.mach.is_none()
+            && o.cl.is_none()
+            && self.controls.is_empty()
+        {
             return None;
         }
         let RunFile::Read { tables, report } = self.run else {
@@ -995,6 +1006,7 @@ impl Model<'_> {
                 }
             };
             set(Variable::Alpha, Constraint::Alpha, o.alpha);
+            set(Variable::Alpha, Constraint::Cl, o.cl);
             set(Variable::Beta, Constraint::Beta, o.beta);
             for &(i, deg) in &self.controls {
                 tables.icon[ir][IVTOT + i] = ICTOT + i + 1;

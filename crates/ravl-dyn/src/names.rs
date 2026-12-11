@@ -162,3 +162,82 @@ fn info(mode: &Mode, name: ModeName) -> ModeInfo {
         time_to_double: (re > 0.0).then(|| ln2 / re),
     }
 }
+
+/// A mode's shape for display: each state relative to a reference state
+/// (pitch angle for the short period and phugoid, bank angle for the
+/// lateral modes), after making the states comparable: speeds per flight
+/// speed `V`, rates per `|lambda|`, positions per the distance `V /
+/// |lambda|` flown in one time unit of the mode, angles as they are.
+/// Not in AVL.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ModeShape {
+    /// The reference state (`sysmat::je::TH` or `sysmat::je::PH`).
+    pub reference: usize,
+    /// Each state's scaled component over the reference state's (the
+    /// reference itself is exactly 1).
+    pub ratios: [crate::eigen::Complex; crate::sysmat::NSYS],
+}
+
+impl ModeShape {
+    /// The amplitude of state `j` relative to the reference.
+    #[must_use]
+    pub fn amplitude(&self, j: usize) -> f64 {
+        self.ratios[j].re.hypot(self.ratios[j].im)
+    }
+
+    /// The phase of state `j` relative to the reference, degrees in
+    /// (-180, 180].
+    #[must_use]
+    pub fn phase_degrees(&self, j: usize) -> f64 {
+        self.ratios[j].im.atan2(self.ratios[j].re).to_degrees()
+    }
+}
+
+/// The scale [`ModeShape`] puts on state `j` of a mode of size `size`
+/// (`|lambda|`) at speed `vee`.
+#[must_use]
+pub fn shape_scale(j: usize, size: f64, vee: f64) -> f64 {
+    use crate::sysmat::je;
+    match j {
+        je::U | je::V | je::W => 1.0 / vee,
+        je::P | je::Q | je::R => 1.0 / size,
+        je::X | je::Y | je::Z => size / vee,
+        _ => 1.0,
+    }
+}
+
+/// The shape of `mode`, named `name`, at speed `vee`; `None` when the
+/// reference state does not move in the mode.
+#[must_use]
+pub fn mode_shape(mode: &Mode, name: ModeName, vee: f64) -> Option<ModeShape> {
+    use crate::eigen::Complex;
+    use crate::sysmat::je;
+    let reference = match name {
+        ModeName::ShortPeriod | ModeName::Phugoid => je::TH,
+        ModeName::DutchRoll | ModeName::Roll | ModeName::Spiral => je::PH,
+    };
+    let size = mode.value.re.hypot(mode.value.im);
+    let scaled = |j: usize| {
+        let f = shape_scale(j, size, vee);
+        Complex {
+            re: mode.vector[j].re * f,
+            im: mode.vector[j].im * f,
+        }
+    };
+    let r = scaled(reference);
+    let d = r.re * r.re + r.im * r.im;
+    if d == 0.0 || !d.is_finite() {
+        return None;
+    }
+    let ratios = std::array::from_fn(|j| {
+        if j == reference {
+            return Complex { re: 1.0, im: 0.0 };
+        }
+        let c = scaled(j);
+        Complex {
+            re: (c.re * r.re + c.im * r.im) / d,
+            im: (c.im * r.re - c.re * r.im) / d,
+        }
+    });
+    Some(ModeShape { reference, ratios })
+}

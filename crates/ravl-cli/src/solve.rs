@@ -75,6 +75,8 @@ fn run_file(path: &Path, controls: &[&[u8]]) -> Result<RunFile, String> {
 pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings) -> ExitCode {
     let command = if listings.hinge {
         "hinge"
+    } else if listings.shear {
+        "shear"
     } else if listings.derivs.is_some() {
         "derivs"
     } else {
@@ -252,6 +254,9 @@ pub struct Listings {
     pub derivs: Option<Derivs>,
     /// `ravl hinge` (T380): AVL's HM table alone, instead of FT.
     pub hinge: bool,
+    /// `ravl shear` (T705): names the command in messages; `listing`
+    /// holds VM.
+    pub shear: bool,
     /// `--trace` (T758): EXEC's iteration listing before each trimmed
     /// case's totals.
     pub trace: bool,
@@ -338,6 +343,8 @@ impl Model<'_> {
     fn command(&self) -> &'static str {
         if self.listings.hinge {
             "ravl hinge"
+        } else if self.listings.shear {
+            "ravl shear"
         } else if self.listings.derivs.is_some() {
             "ravl derivs"
         } else {

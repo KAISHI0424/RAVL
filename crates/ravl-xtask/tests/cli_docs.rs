@@ -57,7 +57,8 @@ fn every_option_is_on_the_page() {
     assert_eq!(
         subs,
         [
-            "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge"
+            "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge",
+            "shear"
         ]
     );
     for s in cmd.get_subcommands().filter(|s| s.get_name() != "help") {
@@ -100,7 +101,7 @@ fn every_option_is_on_the_page() {
             }
         }
     }
-    assert_eq!(options, 46);
+    assert_eq!(options, 51);
 }
 
 #[test]

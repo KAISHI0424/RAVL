@@ -83,6 +83,9 @@ fn help_lists_every_subcommand() {
             .stdout(predicate::str::contains(
                 "  hinge     Run one run case of a configuration and print AVL's control hinge moment table (the HM listing)",
             ))
+            .stdout(predicate::str::contains(
+                "  shear     Run one run case of a configuration and print AVL's shear force and bending moment along the span of each surface (the VM listing)",
+            ))
             .stdout(predicate::str::contains("  help      "));
     }
     ravl()

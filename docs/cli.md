@@ -18,6 +18,7 @@ Usage: `ravl <COMMAND>`
 | [`ravl solve`](#ravl-solve) | Run one run case of a configuration (.avl, with the .run file beside it) and print AVL's total forces (the FT listing) |
 | [`ravl derivs`](#ravl-derivs) | Run one run case of a configuration and print AVL's total forces and stability-axis derivatives (the ST listing), or the geometry-axis derivatives (SB) with --body |
 | [`ravl hinge`](#ravl-hinge) | Run one run case of a configuration and print AVL's control hinge moment table (the HM listing) |
+| [`ravl shear`](#ravl-shear) | Run one run case of a configuration and print AVL's shear force and bending moment along the span of each surface (the VM listing) |
 
 ## `ravl check`
 
@@ -182,3 +183,21 @@ Usage: `ravl hinge [OPTIONS] <FILE>`
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
 | `--json` |  |  | Print the hinge moments of each case as one JSON object instead (see docs/cli-json.md) |
+
+## `ravl shear`
+
+Run one run case of a configuration and print AVL's shear force and bending moment along the span of each surface (the VM listing)
+
+Usage: `ravl shear [OPTIONS] <FILE>`
+
+| Argument | Meaning |
+|----------|---------|
+| `<FILE>` | The .avl file |
+
+| Option | Value | Default | Meaning |
+|--------|-------|---------|---------|
+| `--case` | `<N\|all>` | `1` | The run case to run, from 1 (without a .run file, AVL's one default case), or all: every run case in order, skipping (and naming) those whose trim fails |
+| `--alpha` | `<DEG>` |  | Set alpha directly to this angle (degrees) |
+| `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
+| `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
+| `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |

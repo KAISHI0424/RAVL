@@ -67,6 +67,7 @@ fn run(cli: Cli) -> ExitCode {
                 json,
                 derivs: None,
                 hinge: false,
+                shear: false,
                 mrf,
                 trace,
                 listing,
@@ -123,6 +124,28 @@ fn run(cli: Cli) -> ExitCode {
             solve::Listings {
                 hinge: true,
                 json,
+                ..Default::default()
+            },
+        ),
+        Command::Shear {
+            file,
+            case,
+            alpha,
+            beta,
+            mach,
+            controls,
+        } => solve::run(
+            &file,
+            case,
+            &solve::Overrides {
+                alpha,
+                beta,
+                mach,
+                controls,
+            },
+            solve::Listings {
+                shear: true,
+                listing: vec![ravl_aero::Listing::Vm],
                 ..Default::default()
             },
         ),

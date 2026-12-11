@@ -406,6 +406,13 @@
           "items": {
             "$ref": "#/$defs/surface"
           }
+        },
+        "trim": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false,
@@ -420,7 +427,8 @@
         "controls",
         "designs",
         "totals",
-        "surfaces"
+        "surfaces",
+        "trim"
       ]
     },
     "skipped": {
@@ -437,6 +445,56 @@
       "required": [
         "case",
         "message"
+      ],
+      "additionalProperties": false
+    },
+    "step": {
+      "type": "object",
+      "properties": {
+        "alpha": {
+          "$ref": "#/$defs/float"
+        },
+        "beta": {
+          "$ref": "#/$defs/float"
+        },
+        "wrot": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/float"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "deflections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/float"
+          }
+        },
+        "step": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/float"
+          }
+        },
+        "residuals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/float"
+          }
+        },
+        "largest_residual": {
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "alpha",
+        "beta",
+        "wrot",
+        "deflections",
+        "step",
+        "residuals",
+        "largest_residual"
       ],
       "additionalProperties": false
     }

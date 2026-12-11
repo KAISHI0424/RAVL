@@ -9,6 +9,9 @@
 //! - The same numbers against the text listings (`ravl solve --case all
 //!   --strips`): each key sits on the column or label it names, to half a
 //!   unit of the printed digit.
+//! - `trim` (T770): every step of EXEC's Newton loop (state, step,
+//!   residuals) equals `exec`'s bit for bit; a direct case lists EXEC's
+//!   one step.
 //! - Cases whose trim fails are listed under `skipped` with the text's
 //!   message (exit code 1); `--json` refuses the text-listing flags.
 
@@ -138,30 +141,32 @@ fn against_aero(dir: &Path, name: &str, c: &Value) -> usize {
     let axes = AxisOptions::default();
     let n_controls = file.control_names().len();
     let deldes = vec![0.0; mesh.n_designs];
-    let (point, solution) = match operating_point(&run, &file.header, n_controls, k - 1, axes) {
+    // EXEC from a fresh session, the bodies set up about the case's own
+    // reference point (T759); its steps are the JSON's `trim` (T770).
+    let rc = case_constraints(&run, &file.header, n_controls, k - 1).unwrap();
+    let start = Session::new().start(&rc, n_controls);
+    let trimmed = exec(
+        &file,
+        &mesh,
+        &rc.icon,
+        &rc.conval,
+        &start,
+        &deldes,
+        TRIM_ITERATIONS,
+        axes,
+        rc.xyz_ref,
+    )
+    .unwrap();
+    let direct = operating_point(&run, &file.header, n_controls, k - 1, axes);
+    let (point, solution) = match direct {
         Ok(point) => {
+            // A direct case is solved as it is, not through EXEC; EXEC
+            // takes one step on it.
+            assert_eq!(trimmed.steps.len(), 1, "{name} case {k}");
             let solution = solve(&file, &mesh, &point, &deldes).unwrap();
             (point, solution)
         }
-        // T759: EXEC's Newton loop from a fresh session, the bodies set up
-        // about the case's own reference point.
-        Err(ravl_aero::DirectError::Trimmed { .. }) => {
-            let c = case_constraints(&run, &file.header, n_controls, k - 1).unwrap();
-            let start = Session::new().start(&c, n_controls);
-            let t = exec(
-                &file,
-                &mesh,
-                &c.icon,
-                &c.conval,
-                &start,
-                &deldes,
-                TRIM_ITERATIONS,
-                axes,
-                c.xyz_ref,
-            )
-            .unwrap();
-            (t.point, t.solution)
-        }
+        Err(ravl_aero::DirectError::Trimmed { .. }) => (trimmed.point, trimmed.solution),
         Err(e) => panic!("{name} case {k}: {e}"),
     };
     let refs = references(&file.header);
@@ -172,6 +177,33 @@ fn against_aero(dir: &Path, name: &str, c: &Value) -> usize {
         same(&format!("{what} {key}"), got, want);
         n += 1;
     };
+    // T770: every step's state, step and residuals.
+    let trim = c["trim"].as_array().unwrap();
+    assert_eq!(trim.len(), trimmed.steps.len(), "{what}");
+    for (i, (j, t)) in trim.iter().zip(&trimmed.steps).enumerate() {
+        assert_eq!(j.as_object().unwrap().len(), 7, "{what}");
+        check(format!("trim {i} alpha"), &j["alpha"], t.alpha);
+        check(format!("trim {i} beta"), &j["beta"], t.beta);
+        for (x, w) in [t.wrot.x, t.wrot.y, t.wrot.z].iter().enumerate() {
+            check(format!("trim {i} wrot {x}"), &j["wrot"][x], *w);
+        }
+        for (key, want) in [
+            ("deflections", &t.delcon),
+            ("step", &t.step),
+            ("residuals", &t.residuals),
+        ] {
+            let got = j[key].as_array().unwrap();
+            assert_eq!(got.len(), want.len(), "{what} trim {i} {key}");
+            for (x, (g, w)) in got.iter().zip(want).enumerate() {
+                check(format!("trim {i} {key} {x}"), g, *w);
+            }
+        }
+        check(
+            format!("trim {i} largest"),
+            &j["largest_residual"],
+            t.largest_residual,
+        );
+    }
     for (key, want) in [
         ("alpha", v.alpha),
         ("beta", v.beta),
@@ -446,7 +478,7 @@ fn every_case_reads_back_bit_for_bit() {
         solved += cases.len();
         skipped += run.len();
     }
-    assert_eq!((solved, skipped, bits, printed), (51, 0, 62769, 60948));
+    assert_eq!((solved, skipped, bits, printed), (51, 0, 66721, 60948));
 }
 
 /// The overrides that put run case 1 of `name` at AVL's trimmed state.

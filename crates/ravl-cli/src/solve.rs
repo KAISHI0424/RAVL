@@ -18,7 +18,9 @@ use ravl_aero::{
     strip_force_blocks, strip_forces_text, surface_force_rows, surface_forces_text,
     total_force_values, total_forces_text, variable_derivatives, vinfab,
 };
-use ravl_aero::{Session, TRIM_ITERATIONS, TrimStep, case_constraints, exec, trim_listing};
+use ravl_aero::{
+    Session, TRIM_ITERATIONS, TrimStep, Trimmed, case_constraints, exec, trim_listing,
+};
 use ravl_aero::{
     body_axis_derivatives_mrf, body_moment_derivatives, body_moment_derivatives_mrf, image_planes,
     stability_derivatives_mrf, strip_forces_mrf, surface_forces_mrf, total_forces_mrf,
@@ -308,6 +310,54 @@ fn numbers(pairs: &[(&str, f64)]) -> Value {
 }
 
 impl Model<'_> {
+    /// EXEC on run case `case` (from 1) with the overrides, from a fresh
+    /// session's state (zero angles, rates and deflections), the bodies set
+    /// up about the case's own reference point (T759, T396).
+    fn exec_case(&self, case: usize) -> Result<Trimmed, Stop> {
+        let (file, mesh) = (self.file, self.mesh);
+        let edited = self.edited_run(case);
+        let run = edited.as_ref().unwrap_or(self.run);
+        let n = file.control_names().len();
+        let mut c = case_constraints(run, &file.header, n, case - 1)
+            .map_err(|e| Stop::Error(format!("{}: {e}", self.run_name())))?;
+        if edited.is_none() {
+            // AVL's default case (no run file): the overrides set the
+            // values of the variables' own constraints.
+            let o = self.overrides;
+            if let Some(a) = o.alpha {
+                c.conval[Constraint::Alpha.index() - 1] = a;
+            }
+            if let Some(b) = o.beta {
+                c.conval[Constraint::Beta.index() - 1] = b;
+            }
+            if let Some(m) = o.mach {
+                c.mach = m;
+            }
+            for &(i, deg) in &self.controls {
+                c.conval[ICTOT + i] = deg;
+            }
+        }
+        let start = Session::new().start(&c, n);
+        exec(
+            file,
+            mesh,
+            &c.icon,
+            &c.conval,
+            &start,
+            &vec![0.0; mesh.n_designs],
+            TRIM_ITERATIONS,
+            AxisOptions::default(),
+            c.xyz_ref,
+        )
+        .map_err(|e| {
+            Stop::TrimFailed(format!(
+                "run case {case} of {}: {}",
+                self.run_name(),
+                e.to_string().trim_end()
+            ))
+        })
+    }
+
     /// The `.run` file's name as messages print it.
     fn run_name(&self) -> String {
         companion_path(self.path, "run").display().to_string()
@@ -337,7 +387,13 @@ impl Model<'_> {
         let mut skipped = Vec::new();
         for k in cases {
             match self.solved(k) {
-                Ok(s) => solved.push(self.json(&s)),
+                Ok(s) => match self.json(&s) {
+                    Ok(v) => solved.push(v),
+                    Err(Stop::TrimFailed(why) | Stop::Error(why)) => {
+                        eprintln!("ravl solve: {why}");
+                        return ExitCode::FAILURE;
+                    }
+                },
                 Err(Stop::TrimFailed(why)) => {
                     skipped.push(json!({"case": k, "message": why}));
                 }
@@ -369,7 +425,7 @@ impl Model<'_> {
 
     /// One solved case as JSON: the raw numbers the FT and FS listings
     /// print (and the C.P. as the MRF file writes it).
-    fn json(&self, s: &Solved) -> Value {
+    fn json(&self, s: &Solved) -> Result<Value, Stop> {
         let (file, mesh) = (self.file, self.mesh);
         let axes = AxisOptions::default();
         let refs = references(&file.header);
@@ -435,7 +491,29 @@ impl Model<'_> {
                 o
             })
             .collect();
-        json!({
+        // T770: EXEC's steps (a direct case's one step from running EXEC
+        // on it, as AVL does).
+        let steps = if s.steps.is_empty() {
+            self.exec_case(s.case)?.steps
+        } else {
+            s.steps.clone()
+        };
+        let trim: Vec<Value> = steps
+            .iter()
+            .map(|t| {
+                let list = |v: &[f64]| v.iter().map(|x| number(*x)).collect::<Vec<_>>();
+                json!({
+                    "alpha": number(t.alpha),
+                    "beta": number(t.beta),
+                    "wrot": list(&[t.wrot.x, t.wrot.y, t.wrot.z]),
+                    "deflections": list(&t.delcon),
+                    "step": list(&t.step),
+                    "residuals": list(&t.residuals),
+                    "largest_residual": number(t.largest_residual),
+                })
+            })
+            .collect();
+        Ok(json!({
             "case": s.case,
             "title": s.run_title.trim(),
             "configuration": file.header.title,
@@ -482,7 +560,8 @@ impl Model<'_> {
                 ("e", v.e),
             ]),
             "surfaces": surfaces,
-        })
+            "trim": trim,
+        }))
     }
 
     /// The run file with run case `case` (from 1) edited as a `.run`
@@ -569,27 +648,7 @@ impl Model<'_> {
                     // T759: EXEC's Newton loop from a fresh session's state
                     // (zero angles, rates and deflections), the bodies set
                     // up about the case's own reference point (T396).
-                    let c = case_constraints(run, &file.header, control_names.len(), case - 1)
-                        .map_err(|e| Stop::Error(format!("{}: {e}", self.run_name())))?;
-                    let start = Session::new().start(&c, control_names.len());
-                    let t = exec(
-                        file,
-                        mesh,
-                        &c.icon,
-                        &c.conval,
-                        &start,
-                        &deldes,
-                        TRIM_ITERATIONS,
-                        axes,
-                        c.xyz_ref,
-                    )
-                    .map_err(|e| {
-                        Stop::TrimFailed(format!(
-                            "run case {case} of {}: {}",
-                            self.run_name(),
-                            e.to_string().trim_end()
-                        ))
-                    })?;
+                    let t = self.exec_case(case)?;
                     (t.point, t.solution, t.steps)
                 }
                 Err(e) => {

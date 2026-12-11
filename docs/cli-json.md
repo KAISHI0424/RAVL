@@ -228,6 +228,14 @@ Each case holds:
   (the FS listing's `CLsurf` ... `CDvsurf`), `CY_stability` (the side
   force the MRF file prints), `CL_surface` and `CD_surface` (referred to
   Ssurf and Cave), and `strips`;
+- `trim` (T770): EXEC's Newton steps, each `{"alpha", "beta", "wrot",
+  "deflections", "step", "residuals", "largest_residual"}`: the state the
+  step started from (alpha and beta in radians, `wrot` the body rates per
+  unit length, the deflections in degrees), the step as AVL's iteration
+  listing prints it (alpha and beta in degrees, the rates as `pb/2V`,
+  `qc/2V`, `rb/2V`, then each deflection), and the constraint residuals
+  there with their largest magnitude. A direct case lists the one step
+  EXEC takes on it (its numbers come from the direct solve);
 - each strip: `number` (from 1, across surfaces), `Xle`, `Yle`, `Zle`,
   `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`,
   `cm_LE` (the FS listing's columns) and `xcp` (`0.25 - cm_c4/cl`, or 999

@@ -522,6 +522,9 @@ fn solve_outputs() {
         ("/cases/0/axes", json!("body")),
         ("/cases/0/controls/0/deflection", json!(true)),
         ("/run", json!(1)),
+        ("/cases/0/trim", json!([])),
+        ("/cases/0/trim/0/wrot", json!([0, 0])),
+        ("/cases/0/trim/0/step/0", json!(null)),
     ] {
         let mut bad = ravl(&dir, &["solve", "--json", "test.avl"]);
         *bad.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;

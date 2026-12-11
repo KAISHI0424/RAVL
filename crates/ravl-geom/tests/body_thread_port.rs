@@ -45,7 +45,7 @@ fn matches_avl_on_every_body_file() {
         assert!(c.le_found && c.failed_inversions == 0, "{}", FILES[k]);
         let got = c.x.iter().chain(&c.y).chain(&c.t);
         for (i, (g, w)) in got.zip(&r[3..]).enumerate() {
-            let ok = if cfg!(target_os = "linux") {
+            let ok = if ravl_testdata::GLIBC_MATH {
                 g.to_bits() == w.to_bits()
             } else {
                 (g - w).abs() <= 1e-12 * scale

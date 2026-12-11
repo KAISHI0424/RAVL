@@ -97,7 +97,7 @@ fn bits_eq(a: f64, b: f64) -> bool {
 /// Bit for bit on Linux (glibc cos, as AVL's build); 1e-12 relative
 /// elsewhere, where the strip fractions' cosines may differ by an ulp.
 fn file_eq(a: f64, b: f64) -> bool {
-    if cfg!(target_os = "linux") {
+    if ravl_testdata::GLIBC_MATH {
         bits_eq(a, b)
     } else {
         a.is_nan() && b.is_nan() || (a - b).abs() <= 1e-12 * a.abs().max(b.abs())

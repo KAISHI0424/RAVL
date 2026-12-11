@@ -223,3 +223,38 @@ pub fn sampled_response(
     }
     out
 }
+
+/// The frequency response `(i w I - A)^-1 B` at the angular frequency `w`
+/// (rad/s): one row per state, one column per control (the columns of
+/// `b`). At `w = 0` this is `-A^-1 B`, which needs a nonsingular `A`; the
+/// position and heading states make SYSMAT's `A` singular, so use `w > 0`
+/// there or read only the first eight states of a nonzero `w`.
+///
+/// # Panics
+/// When `b` does not have `NSYS` rows of equal length.
+#[must_use]
+pub fn frequency_response(
+    a: &[[f64; NSYS]; NSYS],
+    b: &[Vec<f64>],
+    w: f64,
+) -> Vec<Vec<crate::eigen::Complex>> {
+    use faer::c64;
+    assert_eq!(b.len(), NSYS, "b needs one row per state");
+    let nc = b[0].len();
+    assert!(b.iter().all(|r| r.len() == nc), "b rows differ in length");
+    let m = Mat::<c64>::from_fn(NSYS, NSYS, |i, j| {
+        c64::new(-a[i][j], if i == j { w } else { 0.0 })
+    });
+    let rhs = Mat::<c64>::from_fn(NSYS, nc, |i, j| c64::new(b[i][j], 0.0));
+    let x = m.partial_piv_lu().solve(&rhs);
+    (0..NSYS)
+        .map(|i| {
+            (0..nc)
+                .map(|j| crate::eigen::Complex {
+                    re: x[(i, j)].re,
+                    im: x[(i, j)].im,
+                })
+                .collect()
+        })
+        .collect()
+}

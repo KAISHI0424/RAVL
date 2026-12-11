@@ -1,0 +1,24 @@
+name: cargo deny (weekly)
+
+# T814 (Kaishi's choice on T384): once a week, and on demand, security
+# advisories and yanked crates FAIL the run (pull requests only warn, see
+# the deny job in ci.yml); licences and bans block here too.
+on:
+  schedule:
+    - cron: "23 7 * * 1"
+  workflow_dispatch:
+
+jobs:
+  deny:
+    name: cargo deny (advisories block)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - name: Licences and bans
+        run: cargo deny check licenses bans
+      - name: Advisories and yanked crates (blocking)
+        run: .github/scripts/deny-advisories.sh block

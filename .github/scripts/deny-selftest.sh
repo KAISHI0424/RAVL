@@ -4,6 +4,11 @@
 # crate under a GPL-incompatible licence, and expects
 # `cargo deny check licenses` to fail; the same workspace with an MIT
 # dependency instead must pass.
+#
+# T814: a dependency with a known advisory (smallvec 1.6.0,
+# RUSTSEC-2021-0003) only warns through deny-advisories.sh in its
+# pull-request mode (warn) and fails in its main and weekly mode (block);
+# the licence rules fail a pull request whatever the advisories do.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TMP=$(mktemp -d)
@@ -48,4 +53,28 @@ for kind in dependencies dev-dependencies; do
         fail=1
     fi
 done
+
+# T814: advisories warn on pull requests and block on main and weekly.
+d="$TMP/advisory"
+scratch "$d" MIT dependencies
+printf 'smallvec = "=1.6.0"\n' >> "$d/app/Cargo.toml"
+adv() { # mode
+    "$ROOT/.github/scripts/deny-advisories.sh" "$1" --config "$ROOT/deny.toml" \
+        --manifest-path "$d/Cargo.toml" > "$d-$1.log" 2>&1
+}
+if adv warn && grep -q '^::warning title=cargo deny advisories::' "$d-warn.log" \
+    && grep -q 'RUSTSEC-2021-0003' "$d-warn.log"; then
+    echo "ok: an advisory only warns in pull-request mode"
+else
+    echo "FAIL: the advisory did not give a warning in pull-request mode:"
+    cat "$d-warn.log"
+    fail=1
+fi
+if ! adv block && grep -q 'RUSTSEC-2021-0003' "$d-block.log"; then
+    echo "ok: an advisory fails in main and weekly mode"
+else
+    echo "FAIL: the advisory did not fail in main and weekly mode:"
+    cat "$d-block.log"
+    fail=1
+fi
 exit $fail

@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-solve \- Run one run case of a configuration (.avl, with the .run file beside it) and print AVL\*(Aqs total forces (the FT listing)
 .SH SYNOPSIS
-\fBravl solve\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-surfaces\fR] [\fB\-\-strips\fR] [\fB\-\-elements\fR] [\fB\-\-bodies\fR] [\fB\-\-json\fR] [\fB\-\-mrf\fR] [\fB\-\-trace\fR] [\fB\-\-listing\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl solve\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-surfaces\fR] [\fB\-\-strips\fR] [\fB\-\-elements\fR] [\fB\-\-bodies\fR] [\fB\-\-json\fR] [\fB\-\-mrf\fR] [\fB\-\-trace\fR] [\fB\-\-timing\fR] [\fB\-\-listing\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration (.avl, with the .run file beside it) and print AVL\*(Aqs total forces (the FT listing)
 .SH OPTIONS
@@ -50,6 +50,9 @@ Also write AVL\*(Aqs machine\-readable files of each solved case (ft\-N.txt, st\
 .TP
 \fB\-\-trace\fR
 Before the totals of a run case that needs trim, print AVL\*(Aqs listing of its Newton steps (iteration, the change of each variable)
+.TP
+\fB\-\-timing\fR
+Print on stderr how long each stage of each run case took: the setup (AIC, LU, unit solutions, velocity matrices) and the solve at the state (GAMSUM, VELSUM, forces), or EXEC\*(Aqs whole trim, then the listings and the case\*(Aqs total
 .TP
 \fB\-\-listing\fR \fI<CMD>\fR
 Print this listing of each solved case instead of the default ones, as AVL\*(Aqs command of that name writes it (ST, SM and SB start with the totals); may be given more than once, printed in the order given

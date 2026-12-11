@@ -91,6 +91,7 @@ fn the_command_line_is_the_programs() {
                     "json".into(),
                     "mrf".into(),
                     "trace".into(),
+                    "timing".into(),
                     "listing".into(),
                     "output".into(),
                     "force".into(),

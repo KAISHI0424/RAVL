@@ -68,6 +68,7 @@ fn run(cli: Cli) -> ExitCode {
             json,
             mrf,
             trace,
+            timing,
             listing,
         } => solve::run(
             &file,
@@ -101,6 +102,7 @@ fn run(cli: Cli) -> ExitCode {
                 max_iterations: None,
                 as_run: false,
                 loads: None,
+                timing,
             },
         ),
         Command::Derivs {

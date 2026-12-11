@@ -240,6 +240,12 @@ pub enum Command {
         /// variable)
         #[arg(long, conflicts_with = "json")]
         trace: bool,
+        /// Print on stderr how long each stage of each run case took: the
+        /// setup (AIC, LU, unit solutions, velocity matrices) and the
+        /// solve at the state (GAMSUM, VELSUM, forces), or EXEC's whole
+        /// trim, then the listings and the case's total
+        #[arg(long, conflicts_with = "json")]
+        timing: bool,
         /// Print this listing of each solved case instead of the default
         /// ones, as AVL's command of that name writes it (ST, SM and SB
         /// start with the totals); may be given more than once, printed in

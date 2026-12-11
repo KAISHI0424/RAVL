@@ -203,6 +203,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
             .map(|_| std::cell::RefCell::new(String::new())),
         listings,
         mrf_text: std::cell::RefCell::new(String::new()),
+        stages: std::cell::RefCell::new(Vec::new()),
     };
     let code = model.print_cases(case, &run, &fail);
     // `--output FILE` (T904): what would have gone to stdout, if anything.
@@ -248,7 +249,7 @@ impl Model<'_> {
             None => Ok(()),
         };
         match case {
-            CaseArg::One(case) => match model.listing(case) {
+            CaseArg::One(case) => match model.timed_listing(case) {
                 Ok(text) => {
                     model.emit(&text);
                     if let Err(msg) = write_mrf() {
@@ -278,7 +279,7 @@ impl Model<'_> {
                 let n = cases.len();
                 let mut skipped = 0;
                 for case in cases {
-                    match model.listing(case) {
+                    match model.timed_listing(case) {
                         Ok(text) => {
                             model.emit(&text);
                         }
@@ -345,6 +346,15 @@ enum Stop {
     Error(String),
 }
 
+/// `--timing`'s stage names (T355), in the order they run.
+pub const SETUP_STAGE: &str = "setup (AIC, LU, unit solutions, velocity matrices)";
+/// The solve at the state.
+pub const SOLVE_STAGE: &str = "solve (GAMSUM, VELSUM, forces)";
+/// EXEC's whole trim, instead of the two above.
+pub const TRIM_STAGE: &str = "trim (EXEC: setup and Newton steps)";
+/// The listings' text, after the solve.
+pub const LISTING_STAGE: &str = "listings";
+
 /// One run case solved.
 struct Solved {
     /// The run case, from 1.
@@ -378,6 +388,8 @@ struct Model<'a> {
     mrf_text: std::cell::RefCell<String>,
     /// `--output FILE` (T904): the text that would go to stdout.
     sink: Option<std::cell::RefCell<String>>,
+    /// `--timing` (T355): the stages of the case being solved, in order.
+    stages: std::cell::RefCell<Vec<(&'static str, std::time::Duration)>>,
 }
 
 /// The listings `ravl solve` prints after the total forces (task T378),
@@ -436,6 +448,8 @@ pub struct Listings {
     /// (`Prepared::loads`) times this dynamic pressure, as
     /// `ravl_aero::loads::write_csv` writes them.
     pub loads: Option<f64>,
+    /// `ravl solve --timing` (T355): each case's stage times on stderr.
+    pub timing: bool,
 }
 
 /// ST's columns of the controls or design variables.
@@ -1104,7 +1118,7 @@ impl Model<'_> {
             match operating_point(run, &file.header, control_names.len(), case - 1, axes) {
                 Ok(_) if self.listings.trim => {
                     // T738: AVL's X command runs EXEC on a direct case too.
-                    let t = self.exec_case(case)?;
+                    let t = self.timed(TRIM_STAGE, || self.exec_case(case))?;
                     (t.point, t.solution, t.steps)
                 }
                 Ok(p) => {
@@ -1113,16 +1127,27 @@ impl Model<'_> {
                     } else {
                         p
                     };
-                    let solution = solve(file, mesh, &p, deldes).map_err(|e| {
+                    let cant = |e: ravl_aero::SolveError| {
                         Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name))
-                    })?;
+                    };
+                    let solution = if self.listings.timing {
+                        // `solve`'s two halves, timed apart: the same calls.
+                        let prep = self.timed(SETUP_STAGE, || {
+                            ravl_aero::Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref)
+                        });
+                        let prep = prep.map_err(cant)?;
+                        self.timed(SOLVE_STAGE, || prep.solve(file, mesh, &p, deldes))
+                            .map_err(cant)?
+                    } else {
+                        solve(file, mesh, &p, deldes).map_err(cant)?
+                    };
                     (p, solution, Vec::new())
                 }
                 Err(ravl_aero::DirectError::Trimmed { .. }) => {
                     // T759: EXEC's Newton loop from a fresh session's state
                     // (zero angles, rates and deflections), the bodies set
                     // up about the case's own reference point (T396).
-                    let t = self.exec_case(case)?;
+                    let t = self.timed(TRIM_STAGE, || self.exec_case(case))?;
                     (t.point, t.solution, t.steps)
                 }
                 Err(e) => {
@@ -1189,6 +1214,52 @@ impl Model<'_> {
             })
             .collect();
         Ok(write_csv(&loads))
+    }
+
+    /// `f()`, its time kept as stage `name` when `--timing` is on.
+    fn timed<T>(&self, name: &'static str, f: impl FnOnce() -> T) -> T {
+        let start = std::time::Instant::now();
+        let out = f();
+        if self.listings.timing {
+            self.stages.borrow_mut().push((name, start.elapsed()));
+        }
+        out
+    }
+
+    /// [`Model::listing`], with `--timing`'s lines for the case on stderr
+    /// once it is done (T355): each stage, the listings (the rest of the
+    /// time) and the total, in milliseconds.
+    fn timed_listing(&self, case: usize) -> Result<String, Stop> {
+        if !self.listings.timing {
+            return self.listing(case);
+        }
+        self.stages.borrow_mut().clear();
+        let start = std::time::Instant::now();
+        let out = self.listing(case);
+        let total = start.elapsed();
+        let stages = std::mem::take(&mut *self.stages.borrow_mut());
+        let solved: std::time::Duration = stages.iter().map(|(_, d)| *d).sum();
+        let command = self.command();
+        let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
+        let mut text = String::new();
+        for (name, d) in &stages {
+            text.push_str(&format!(
+                "{command}: case {case}: {name} {:.3} ms\n",
+                ms(*d)
+            ));
+        }
+        if out.is_ok() {
+            text.push_str(&format!(
+                "{command}: case {case}: {LISTING_STAGE} {:.3} ms\n",
+                ms(total.saturating_sub(solved))
+            ));
+        }
+        text.push_str(&format!(
+            "{command}: case {case}: total {:.3} ms\n",
+            ms(total)
+        ));
+        let _ = std::io::stderr().lock().write_all(text.as_bytes());
+        out
     }
 
     /// The text `ravl solve` prints for run case `case`: FT, then the

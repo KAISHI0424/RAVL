@@ -38,6 +38,9 @@ pub struct OperSolver {
     /// The setup the last `X` used, kept after a reset to tell which of
     /// AVL's `SETUP` messages the next `X` prints.
     pub last_setup: Option<Arc<Prepared>>,
+    /// `RSYS` as MODE's last `N` or `C` left it (`APPMAT` keeps most of
+    /// its rows).
+    pub rsys: [f64; ravl_dyn::sysmat::NSYS],
 }
 
 impl OperSolver {
@@ -51,6 +54,7 @@ impl OperSolver {
             last: None,
             span_axis: 0.25,
             last_setup: None,
+            rsys: [0.0; ravl_dyn::sysmat::NSYS],
         }
     }
 }
@@ -87,7 +91,7 @@ pub fn setup_messages(rebuilt: [bool; 3]) -> String {
 
 /// Give the solver's case OPER's run cases (and `RE`'s reference
 /// quantities).
-fn follow(s: &mut OperSolver, tables: &RunTables, refs: Option<&References>) {
+pub(crate) fn follow(s: &mut OperSolver, tables: &RunTables, refs: Option<&References>) {
     let report = match &s.case.run {
         RunFile::Read { report, .. } => report.clone(),
         _ => RunGetReport {
@@ -174,6 +178,52 @@ pub fn execute_all(
     Ok(())
 }
 
+/// `EXEC` on `run` with `iterations` from the state the session holds,
+/// and what AVL prints for it: the setup messages of the parts `SETUP`
+/// builds again, then a blank line and the steps, or after a failure the
+/// steps taken (if any) and AVL's message.
+///
+/// # Errors
+/// The trim's [`TrimError`]; the session keeps the state the trim left.
+// Ported from AVL 3.52 aoper.f: EXEC (INFO = 1 output)
+pub fn exec_with_text(
+    s: &mut OperSolver,
+    run: &crate::exec::RunConstraints,
+    iterations: usize,
+    axes: AxisOptions,
+    out: &mut Vec<u8>,
+) -> Result<Trimmed, TrimError> {
+    let deldes = vec![0.0; s.mesh.n_designs];
+    let r = s
+        .session
+        .exec(&s.case.avl, &s.mesh, run, &deldes, iterations, axes);
+    let after = s.session.kept_setup();
+    let rebuilt = match (&s.last_setup, &after) {
+        (Some(a), Some(b)) if Arc::ptr_eq(a, b) => [false; 3],
+        (Some(a), Some(b)) => a.avl_rebuilds(b),
+        _ => [true; 3],
+    };
+    if after.is_some() {
+        out.extend_from_slice(setup_messages(rebuilt).as_bytes());
+        s.last_setup = after;
+    }
+    let t = match r {
+        Ok(t) => t,
+        Err(e) => {
+            if !e.steps().is_empty() {
+                out.push(b'\n');
+                out.extend(trim_listing(&s.case.avl.control_name_bytes(), e.steps()));
+                out.extend_from_slice(e.message().as_bytes());
+                out.push(b'\n');
+            }
+            return Err(e);
+        }
+    };
+    out.push(b'\n');
+    out.extend(trim_listing(&s.case.avl.control_name_bytes(), &t.steps));
+    Ok(t)
+}
+
 /// `EXEC` on run case `ir` and the outputs, which show run case `shown`.
 fn execute_case(
     s: &mut OperSolver,
@@ -213,35 +263,7 @@ fn execute_case(
     let axes = options.map_or_else(AxisOptions::default, OperOptions::axis_options);
     let run = case_constraints(&s.case.run, &s.case.avl.header, s.mesh.n_controls, irun - 1)
         .map_err(TrimError::Constraint)?;
-    let deldes = vec![0.0; s.mesh.n_designs];
-    let r = s
-        .session
-        .exec(&s.case.avl, &s.mesh, &run, &deldes, TRIM_ITERATIONS, axes);
-    let after = s.session.kept_setup();
-    let rebuilt = match (&s.last_setup, &after) {
-        (Some(a), Some(b)) if Arc::ptr_eq(a, b) => [false; 3],
-        (Some(a), Some(b)) => a.avl_rebuilds(b),
-        _ => [true; 3],
-    };
-    if after.is_some() {
-        out.extend_from_slice(setup_messages(rebuilt).as_bytes());
-        s.last_setup = after;
-    }
-    let t = match r {
-        Ok(t) => t,
-        Err(e) => {
-            // The steps taken, then AVL's message; LSOL stays false.
-            if !e.steps().is_empty() {
-                out.push(b'\n');
-                out.extend(trim_listing(&s.case.avl.control_name_bytes(), e.steps()));
-                out.extend_from_slice(e.message().as_bytes());
-                out.push(b'\n');
-            }
-            return Err(e);
-        }
-    };
-    out.push(b'\n');
-    out.extend(trim_listing(&s.case.avl.control_name_bytes(), &t.steps));
+    let t = exec_with_text(s, &run, TRIM_ITERATIONS, axes, out)?;
     let r = references(&s.case.avl.header);
     store_converged(&t, &r, &mut tables.parval[irun - 1]);
     follow(s, tables, refs);

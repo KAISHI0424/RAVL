@@ -184,7 +184,7 @@ fn execute_case(
         .exec(&s.case.avl, &s.mesh, &run, &deldes, TRIM_ITERATIONS, axes)?;
     let after = s.session.kept_setup();
     let built = match (&before, &after) {
-        (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
+        (Some(a), Some(b)) => !Arc::ptr_eq(a, b) && !a.same_avl_setup(b),
         _ => true,
     };
     if built {

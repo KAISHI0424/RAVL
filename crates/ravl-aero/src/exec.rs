@@ -1718,6 +1718,21 @@ impl Prepared {
             && self.xyz_ref.map(f64::to_bits) == point.xyz_ref.map(f64::to_bits)
     }
 
+    /// Whether `other` differs from this setup only in what AVL computes
+    /// again at every `EXEC` (the reference point of the moments): the
+    /// Mach number, the bodies' setup point, the mesh and the setup
+    /// options are the same, so AVL's flags `LAIC`, `LSRD` and `LVEL`
+    /// stay true and its `SETUP` prints nothing.
+    #[must_use]
+    pub fn same_avl_setup(&self, other: &Prepared) -> bool {
+        let bits = |v: [f64; 3]| v.map(f64::to_bits);
+        self.mach.to_bits() == other.mach.to_bits()
+            && bits(self.body_ref) == bits(other.body_ref)
+            && self.shape == other.shape
+            && self.fingerprint == other.fingerprint
+            && self.options == other.options
+    }
+
     /// Whether this setup is the one `Prepared::new(_, mesh, mach,
     /// xyz_ref, body_ref)` would build: the Mach number and the two points
     /// compared bit for bit, the mesh by its counts and its fingerprint.

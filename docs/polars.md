@@ -71,6 +71,14 @@ same Reynolds and Mach number are refused. Errors are `SideFileError` (the line 
 surface, a section number out of range, a section named twice, a CSV that
 could not be read) and `CasePolarsError`, which names the side file.
 
+`write_side_file` writes `SpanPolars` back as a side file, so the GUI can
+save polar assignments: table `t` is named by the caller's `names[t]` (the
+caller writes the tables, with `write_polar_csv`), one line per section
+with a polar, none for the others. Reading it back gives the polars again
+bit for bit; `SideFileWriteError` refuses what could not read back (a
+file name with `,` or `;`, two tables under one name, a surface whose name
+an earlier surface also has).
+
 ## How a strip's cd and cm are found (`ravl_aero::polar`)
 
 - `lookup` gives a `SectionPolar` (cd, cm and their slopes `dcd/dcl` and

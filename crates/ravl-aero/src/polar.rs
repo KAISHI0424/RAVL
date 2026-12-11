@@ -616,6 +616,130 @@ pub fn read_side_file(
     Ok(polars)
 }
 
+/// Why [`write_side_file`] could not write a side file that reads back
+/// as the given polars.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SideFileWriteError {
+    /// Not one file name per table.
+    Names {
+        /// The tables.
+        tables: usize,
+        /// The names given.
+        names: usize,
+    },
+    /// A table's file name is empty, has a `,` or `;`, starts with `#`
+    /// or has spaces at either end, or names an earlier table's file.
+    FileName {
+        /// The table (from 0).
+        table: usize,
+    },
+    /// A section refers to a table that does not exist.
+    Table {
+        /// The file surface (from 0).
+        surface: usize,
+        /// The section (from 0).
+        section: usize,
+    },
+    /// The section counts differ from the `.avl` file's.
+    Sections,
+    /// A surface with a polar whose name the reader would not find: an
+    /// earlier surface has the same name, or the name is empty, has a
+    /// `,`, starts with `#` or has spaces at either end.
+    Surface {
+        /// The file surface (from 0).
+        surface: usize,
+    },
+}
+
+impl std::fmt::Display for SideFileWriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Names { tables, names } => {
+                write!(f, "{names} file names for {tables} polar tables")
+            }
+            Self::FileName { table } => write!(
+                f,
+                "polar table {}: the file name cannot be written in a side file",
+                table + 1
+            ),
+            Self::Table { surface, section } => write!(
+                f,
+                "surface {} section {}: no such polar table",
+                surface + 1,
+                section + 1
+            ),
+            Self::Sections => write!(f, "the sections do not match the .avl file's"),
+            Self::Surface { surface } => write!(
+                f,
+                "surface {}: its name cannot be found again in a side file",
+                surface + 1
+            ),
+        }
+    }
+}
+
+impl std::error::Error for SideFileWriteError {}
+
+/// Writes span polars as a side file for [`read_side_file`]: one
+/// `surface, section, file` line per section with a polar, in surface
+/// and section order, table `t` named `names[t]` (the caller writes the
+/// tables, with [`ravl_io::polar::write_polar_csv`] say). Sections
+/// without a polar get no line. Reading the text back (with the tables
+/// at those names) gives the polars again when their tables are in the
+/// order the sections first use them, as [`read_side_file`] builds them,
+/// and every table is used.
+///
+/// # Errors
+/// [`SideFileWriteError`] for polars that could not read back: names,
+/// tables or sections that do not fit, or a surface name the reader
+/// would not find.
+pub fn write_side_file(
+    polars: &SpanPolars,
+    file: &ravl_io::avl::AvlFile,
+    names: &[&str],
+) -> Result<String, SideFileWriteError> {
+    if names.len() != polars.tables.len() {
+        return Err(SideFileWriteError::Names {
+            tables: polars.tables.len(),
+            names: names.len(),
+        });
+    }
+    let plain = |n: &str| !n.is_empty() && n.trim() == n && !n.starts_with('#') && !n.contains(',');
+    for (t, n) in names.iter().enumerate() {
+        if !plain(n) || n.contains(';') || names[..t].contains(n) {
+            return Err(SideFileWriteError::FileName { table: t });
+        }
+    }
+    if polars.sections.len() != file.surfaces.len()
+        || polars
+            .sections
+            .iter()
+            .zip(&file.surfaces)
+            .any(|(p, s)| p.len() != s.sections.len())
+    {
+        return Err(SideFileWriteError::Sections);
+    }
+    let mut text = String::new();
+    for (s, sections) in polars.sections.iter().enumerate() {
+        if sections.iter().all(Option::is_none) {
+            continue;
+        }
+        let name = &file.surfaces[s].name;
+        if !plain(name) || file.surfaces[..s].iter().any(|o| o.name == *name) {
+            return Err(SideFileWriteError::Surface { surface: s });
+        }
+        for (k, table) in sections.iter().enumerate() {
+            let Some(t) = *table else { continue };
+            let file_name = names.get(t).ok_or(SideFileWriteError::Table {
+                surface: s,
+                section: k,
+            })?;
+            text.push_str(&format!("{name}, {}, {file_name}\n", k + 1));
+        }
+    }
+    Ok(text)
+}
+
 /// The strips' profile drag for [`crate::exec::Prepared::solve_with_polars`]
 /// from span polars: strip `j`'s [`strip_lookup`] at its Reynolds number
 /// `reynolds[j]` and Mach number `mach`, as `(cd, dcd/dcl)`; `None` for a

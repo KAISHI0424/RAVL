@@ -197,3 +197,122 @@ fn polar_file_lists() {
         "an empty entry is a syntax error"
     );
 }
+
+/// T1123: `write_side_file` writes polars that read back bit for bit
+/// (tables written as CSVs under the given names), for the two-surface
+/// case and a one-surface case; sections without a polar get no line, and
+/// what could not read back is refused with the exact message.
+#[test]
+fn written_side_files_read_back() {
+    use ravl_aero::polar::write_side_file;
+    use ravl_io::polar::write_polar_csv;
+    let d = dir("write");
+    // Two tables of two sets each (one written from two files).
+    let mut root = read_polar_csv(ROOT).unwrap();
+    root.extend(read_polar_csv(TIP).unwrap());
+    let tip = read_polar_csv(TIP).unwrap();
+    let wing_only = parse_avl(
+        "One\n0.0\n0 0 0.0\n6.0 1.0 8.0\n0.25 0.0 0.0\n0.0\n\
+         SURFACE\nPanel\n4 1.0 9 -2.0\n\
+         SECTION\n0 0 0 1 0\nSECTION\n0.1 2 0 0.9 0\nSECTION\n0.3 4 0 0.5 0\nSECTION\n0.4 5 0 0.3 0\n",
+    )
+    .unwrap();
+    let cases = [
+        (
+            avl(),
+            SpanPolars {
+                tables: vec![root.clone(), tip.clone()],
+                sections: vec![vec![Some(0), None, Some(1)], vec![Some(1), Some(0)]],
+            },
+            "Wing, 1, t0.csv\nWing, 3, t1.csv\nFin, 1, t1.csv\nFin, 2, t0.csv\n",
+        ),
+        (
+            wing_only,
+            SpanPolars {
+                tables: vec![tip.clone(), root.clone()],
+                sections: vec![vec![None, Some(0), Some(0), Some(1)]],
+            },
+            "Panel, 2, t0.csv\nPanel, 3, t0.csv\nPanel, 4, t1.csv\n",
+        ),
+    ];
+    for (file, polars, want) in &cases {
+        let names = ["t0.csv", "t1.csv"];
+        for (t, n) in names.iter().enumerate() {
+            std::fs::write(d.join(n), write_polar_csv(&polars.tables[t])).unwrap();
+        }
+        let text = write_side_file(polars, file, &names).unwrap();
+        assert_eq!(text, *want);
+        let back = read_side_file(&text, file, &d).unwrap();
+        assert_eq!(back, *polars);
+        for (b, p) in back.tables.iter().zip(&polars.tables) {
+            for (sb, sp) in b.iter().zip(p) {
+                let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+                for (vb, vp) in [
+                    (&sb.alpha, &sp.alpha),
+                    (&sb.cl, &sp.cl),
+                    (&sb.cd, &sp.cd),
+                    (&sb.cm, &sp.cm),
+                ] {
+                    assert_eq!(bits(vb), bits(vp));
+                }
+                assert_eq!(sb.reynolds.to_bits(), sp.reynolds.to_bits());
+                assert_eq!(sb.mach.to_bits(), sp.mach.to_bits());
+            }
+        }
+    }
+    // No polars: an empty file.
+    let none = SpanPolars {
+        tables: vec![],
+        sections: vec![vec![None; 3], vec![None; 2]],
+    };
+    assert_eq!(write_side_file(&none, &avl(), &[]).unwrap(), "");
+    // Refusals.
+    let (file, polars, _) = &cases[0];
+    let e = |names: &[&str]| {
+        write_side_file(polars, file, names)
+            .unwrap_err()
+            .to_string()
+    };
+    assert_eq!(e(&["a.csv"]), "1 file names for 2 polar tables");
+    assert_eq!(
+        e(&["a.csv", "a.csv"]),
+        "polar table 2: the file name cannot be written in a side file"
+    );
+    for bad in ["", " a.csv", "#a.csv", "a,b.csv", "a;b.csv"] {
+        assert_eq!(
+            e(&[bad, "b.csv"]),
+            "polar table 1: the file name cannot be written in a side file"
+        );
+    }
+    let mut missing = polars.clone();
+    missing.sections[1][1] = Some(2);
+    assert_eq!(
+        write_side_file(&missing, file, &["a", "b"])
+            .unwrap_err()
+            .to_string(),
+        "surface 2 section 2: no such polar table"
+    );
+    let mut short = polars.clone();
+    short.sections[1].pop();
+    assert_eq!(
+        write_side_file(&short, file, &["a", "b"])
+            .unwrap_err()
+            .to_string(),
+        "the sections do not match the .avl file's"
+    );
+    let mut twins = avl();
+    twins.surfaces[1].name = "Wing".into();
+    assert_eq!(
+        write_side_file(polars, &twins, &["a", "b"])
+            .unwrap_err()
+            .to_string(),
+        "surface 2: its name cannot be found again in a side file"
+    );
+    // A twin without a polar is fine.
+    let mut first_only = polars.clone();
+    first_only.sections[1] = vec![None, None];
+    assert_eq!(
+        write_side_file(&first_only, &twins, &["a", "b"]).unwrap(),
+        "Wing, 1, a\nWing, 3, b\n"
+    );
+}

@@ -69,7 +69,7 @@ impl Cmp<'_> {
         let g = got
             .as_f64()
             .unwrap_or_else(|| panic!("{}: {what}: not a number: {got}", self.case));
-        let ok = if cfg!(target_os = "linux") {
+        let ok = if ravl_testdata::GLIBC_MATH {
             g.to_bits() == want.to_bits()
         } else {
             (g - want).abs() <= self.tol
@@ -412,7 +412,7 @@ fn vanilla_geometry_exact() {
     let want = std::fs::read_to_string(&snap)
         .unwrap()
         .replace("\r\n", "\n");
-    if cfg!(target_os = "linux") {
+    if ravl_testdata::GLIBC_MATH {
         assert!(
             got == want,
             "vanilla geometry differs; rerun with RAVL_UPDATE_SNAPSHOTS=1 and review"

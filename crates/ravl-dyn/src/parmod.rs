@@ -155,10 +155,10 @@ pub fn askc_split(line: &str) -> (String, String) {
         padded[..k.min(4)].iter().collect()
     };
     let com = format!("{:<4}", com.to_ascii_uppercase());
-    let args: String = padded[k..].iter().collect();
-    let args = args.trim_start_matches(' ');
-    let args: String = args.chars().take(80).collect();
-    (com, args.trim_end_matches(' ').to_string())
+    // CARGS = LINE(K:128) into the caller's 80 characters, then STRIP:
+    // the 80 characters are counted from K, blanks included.
+    let args: String = padded[k..].iter().take(80).collect();
+    (com, args.trim_matches(' ').to_string())
 }
 
 /// A session's output and input.

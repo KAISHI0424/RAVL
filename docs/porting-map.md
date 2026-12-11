@@ -378,7 +378,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `ASKR` | subroutine | 51 | `ravl_dyn::parmod::askr` | ported | replayed sessions only (PARMOD, T854): prompt, blank keeps the value, a line that is not a number asks again |
 | `ASKL` | subroutine | 77 | | replace | terminal I/O |
 | `ASKS` | subroutine | 104 | | replace | terminal I/O |
-| `ASKC` | subroutine | 126 | `ravl_dyn::parmod::askc_split` | ported | the command and argument split (PARMOD, T854) |
+| `ASKC` | subroutine | 126 | `ravl_dyn::parmod::askc_split` | ported | the command and argument split (PARMOD, T854); equal to AVL's on all 347 lines of the `askc` probe (T926: leading blanks, both cases, `+-.,` and digits after letters, tabs, lines past 80 and 128 characters; the argument's 80 characters count from the stop character, blanks included) |
 | `LC2UC` | subroutine | 195 | | replace | terminal I/O |
 | `READI` | subroutine | 214 | | replace | terminal I/O |
 | `READR` | subroutine | 245 | | replace | terminal I/O |

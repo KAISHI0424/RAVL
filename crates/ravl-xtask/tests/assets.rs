@@ -141,6 +141,7 @@ fn the_command_line_is_the_programs() {
                     "json".into(),
                     "eig".into(),
                     "table".into(),
+                    "animate".into(),
                     "quiet".into()
                 ]
             ),

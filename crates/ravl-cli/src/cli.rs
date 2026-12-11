@@ -412,6 +412,13 @@ pub enum Command {
         /// double amplitude (a RAVL addition)
         #[arg(long, conflicts_with = "json")]
         table: bool,
+        /// Instead, write each mode's animation frames of the one run case
+        /// asked for (time, position and angles, as CSV for a viewer) into
+        /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
+        /// from a fresh session as MODE's N does, and list the files with
+        /// each mode's name (a RAVL addition)
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig"])]
+        animate: Option<PathBuf>,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]

@@ -246,3 +246,64 @@ fn missing_files_exit_1() {
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
 }
+
+/// T945: KEYS `-` reads standard input.
+#[test]
+fn keystrokes_from_standard_input() {
+    let keys_path = workspace_root().join("tests/data/operxfail/plane-xfail.keys");
+    let avl = runs_dir().join("plane.avl");
+    let dir = scratch("stdin");
+    let from_file = replay(&dir, &avl, &keys_path);
+    assert!(from_file.status.success());
+    let piped = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .arg("replay")
+        .arg(&avl)
+        .arg("-")
+        .write_stdin(std::fs::read(&keys_path).unwrap())
+        .output()
+        .unwrap();
+    assert!(piped.status.success());
+    assert!(piped.stdout == from_file.stdout);
+    assert!(piped.stderr.is_empty());
+    // Empty input ends at the top level.
+    let empty = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["replay", avl.to_str().unwrap(), "-"])
+        .write_stdin("")
+        .output()
+        .unwrap();
+    assert_eq!(empty.status.code(), Some(0));
+    assert!(empty.stdout.is_empty() && empty.stderr.is_empty());
+    // A menu left open names standard input.
+    let open = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["replay", avl.to_str().unwrap(), "-"])
+        .write_stdin("oper\n")
+        .output()
+        .unwrap();
+    assert_eq!(open.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&open.stderr),
+        "ravl replay: standard input: OPER stopped: the keystrokes end inside the menu (a blank line leaves it)\n"
+    );
+    // FILE.avl can't be `-` (whatever KEYS is).
+    for keys in ["-", keys_path.to_str().unwrap()] {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["replay", "-", keys])
+            .write_stdin("quit\n")
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8_lossy(&out.stderr),
+            "ravl replay: FILE.avl can't be standard input (-): the replay reads the .run and .mass files beside it; give the keystrokes as - instead\n"
+        );
+    }
+}

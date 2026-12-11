@@ -715,7 +715,8 @@ pub enum Command {
     Replay {
         /// The .avl file (with the .run and .mass files beside it)
         file: PathBuf,
-        /// The keystroke file: oper and mode enter those menus, quit ends
+        /// The keystroke file: oper and mode enter those menus, quit ends;
+        /// - reads standard input
         keys: PathBuf,
     },
     /// Print a completion script for ravl's subcommands and options in

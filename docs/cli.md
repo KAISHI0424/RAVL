@@ -372,7 +372,7 @@ Usage: `ravl replay <FILE> <KEYS>`
 | Argument | Meaning |
 |----------|---------|
 | `<FILE>` | The .avl file (with the .run and .mass files beside it) |
-| `<KEYS>` | The keystroke file: oper and mode enter those menus, quit ends |
+| `<KEYS>` | The keystroke file: oper and mode enter those menus, quit ends; - reads standard input |
 
 
 ## `ravl completions`

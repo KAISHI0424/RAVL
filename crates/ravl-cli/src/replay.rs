@@ -75,6 +75,10 @@ fn stop_message(keys: &str, menu: &str, unsupported: Option<&str>, other: String
 /// 1 when the files can't be read or a menu stops otherwise (the input
 /// ends inside a menu, a failed trim RAVL does not go past, ...).
 ///
+/// KEYS `-` (task T945) reads the keystrokes from standard input (empty
+/// is fine: the replay ends at once); FILE.avl can't be `-` (exit 2),
+/// since the run cases and masses come from the files beside it.
+///
 /// Files the menus write (`S`, `W`) and read (`F`, MODE's `D`) are named
 /// from the current directory, as in AVL.
 pub fn run(path: &Path, keys_path: &Path) -> ExitCode {
@@ -82,8 +86,26 @@ pub fn run(path: &Path, keys_path: &Path) -> ExitCode {
         eprintln!("ravl replay: {msg}");
         ExitCode::FAILURE
     };
-    let keys_name = keys_path.display().to_string();
-    let keys = match std::fs::read(keys_path) {
+    if crate::input::is_stdin(path) {
+        eprintln!(
+            "ravl replay: FILE.avl can't be standard input (-): the replay reads the .run \
+             and .mass files beside it; give the keystrokes as - instead"
+        );
+        return ExitCode::from(2);
+    }
+    let stdin = crate::input::is_stdin(keys_path);
+    let keys_name = if stdin {
+        "standard input".to_string()
+    } else {
+        keys_path.display().to_string()
+    };
+    let read = if stdin {
+        let mut b = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::stdin().lock(), &mut b).map(|_| b)
+    } else {
+        std::fs::read(keys_path)
+    };
+    let keys = match read {
         Ok(b) => String::from_utf8_lossy(&b).replace("\r\n", "\n"),
         Err(e) => return fail(format!("can't read {keys_name}: {e}")),
     };

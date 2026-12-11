@@ -657,7 +657,9 @@ pub fn exec(
     // across the Newton iterations: build them once.
     let prepared =
         Prepared::new(file, mesh, p.mach, p.xyz_ref, body_ref).map_err(TrimError::Solve)?;
-    newton_loop(file, mesh, &prepared, icon, conval, p, deldes, niter, axes)
+    newton_loop(
+        file, mesh, &prepared, icon, conval, p, deldes, niter, axes, false,
+    )
 }
 
 /// [`exec`] on a setup built beforehand, as AVL's `EXEC` runs when
@@ -691,7 +693,44 @@ pub fn exec_with_setup(
         prepared.serves(&p),
         "the setup is for another Mach number or reference point"
     );
-    newton_loop(file, mesh, prepared, icon, conval, p, deldes, niter, axes)
+    newton_loop(
+        file, mesh, prepared, icon, conval, p, deldes, niter, axes, false,
+    )
+}
+
+/// [`exec_with_setup`] with each Newton iteration's solve from
+/// [`Prepared::solve_fast`] (the velocities from the unit solutions'
+/// velocities; improvement plan B3c). The system, limits and stopping
+/// test are `EXEC`'s; the solves agree with [`Prepared::solve`] to
+/// round-off, so the trimmed state agrees with [`exec_with_setup`]'s to
+/// round-off and may take another number of iterations at the edge of
+/// the stopping test. For sweeps, not for AVL's numbers.
+///
+/// # Errors
+/// As [`exec`].
+///
+/// # Panics
+/// As [`exec_with_setup`].
+#[allow(clippy::too_many_arguments)]
+pub fn exec_fast_with_setup(
+    prepared: &Prepared,
+    file: &AvlFile,
+    mesh: &Mesh,
+    icon: &[usize],
+    conval: &[f64],
+    start: &OperatingPoint,
+    deldes: &[f64],
+    niter: usize,
+    axes: AxisOptions,
+) -> Result<Trimmed, TrimError> {
+    let p = exec_start(file, icon, conval, start, niter)?;
+    assert!(
+        prepared.serves(&p),
+        "the setup is for another Mach number or reference point"
+    );
+    newton_loop(
+        file, mesh, prepared, icon, conval, p, deldes, niter, axes, true,
+    )
 }
 
 /// `EXEC`'s start: the constraint tables checked against the number of
@@ -750,11 +789,12 @@ fn newton_loop(
     deldes: &[f64],
     niter: usize,
     axes: AxisOptions,
+    fast: bool,
 ) -> Result<Trimmed, TrimError> {
     let refs = references(&file.header);
     let dtr = std::f64::consts::PI / 180.0;
     let mut p = start;
-    let solve_at = |p: &OperatingPoint| prepared.solve(file, mesh, p, deldes);
+    let solve_at = |p: &OperatingPoint| prepared.solve_with(file, mesh, p, deldes, fast);
     let mut solution = solve_at(&p).map_err(TrimError::Solve)?;
     let mut steps: Vec<TrimStep> = Vec::new();
     let dmaxa = TRIM_DMAX;
@@ -1256,6 +1296,7 @@ impl Session {
                 deldes,
                 niter,
                 axes,
+                false,
             )
         });
         let left = match &r {

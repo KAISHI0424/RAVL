@@ -210,3 +210,29 @@ proptest! {
         prop_assert_eq!(back, want);
     }
 }
+
+#[test]
+fn polars_combine_into_one_csv() {
+    use ravl_io::polar::{read_polar_csv, write_polar_csv};
+    let p = read_xfoil_polar(NACA0012).unwrap();
+    let low = read_xfoil_polar(&NACA0012.replace("1.000 e 6", "5.000 e 5")).unwrap();
+    let sets = vec![p.to_set().unwrap(), low.to_set().unwrap()];
+    assert_eq!((sets[0].reynolds, sets[0].mach), (1e6, 0.0));
+    assert_eq!(sets[1].reynolds, 5e5);
+    assert_eq!(sets[0].alpha, p.values("alpha").unwrap());
+    assert_eq!(sets[0].cl, p.values("CL").unwrap());
+    assert_eq!(sets[0].cd, p.values("CD").unwrap());
+    assert_eq!(sets[0].cm, p.values("CM").unwrap());
+    assert_eq!(read_polar_csv(&write_polar_csv(&sets)).unwrap(), sets);
+
+    let bare = read_xfoil_polar("alpha CL CD CM\n0 0 0.01 0\n").unwrap();
+    assert_eq!(
+        bare.to_set().unwrap_err().to_string(),
+        "the polar has no Mach number (no `Mach =` line)"
+    );
+    let no_re = read_xfoil_polar(" Mach = 0.2\nalpha CL CD CM\n0 0 0.01 0\n").unwrap();
+    assert_eq!(
+        no_re.to_set().unwrap_err().to_string(),
+        "the polar has no Reynolds number (no `Re =` on a Mach line)"
+    );
+}

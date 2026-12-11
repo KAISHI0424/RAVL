@@ -634,3 +634,48 @@ impl XfoilPolar {
         })
     }
 }
+
+/// Why an XFOIL polar has no [`PolarSet`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToSetError {
+    /// The file had no Mach line (or no Reynolds number on it).
+    NoReynolds,
+    /// The Mach line had no Mach number.
+    NoMach,
+}
+
+impl fmt::Display for ToSetError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NoReynolds => "the polar has no Reynolds number (no `Re =` on a Mach line)",
+            Self::NoMach => "the polar has no Mach number (no `Mach =` line)",
+        })
+    }
+}
+
+impl std::error::Error for ToSetError {}
+
+impl XfoilPolar {
+    /// The polar as a [`PolarSet`] (alpha, CL, CD and CM with the header's
+    /// Reynolds and Mach numbers), so several XFOIL files combine into one
+    /// CSV with [`write_polar_csv`].
+    ///
+    /// # Errors
+    /// [`ToSetError`] when the header lacks the Mach or Reynolds number.
+    ///
+    /// # Panics
+    /// If the polar lacks one of [`REQUIRED_COLUMNS`].
+    pub fn to_set(&self) -> Result<PolarSet, ToSetError> {
+        let mach = self.mach.ok_or(ToSetError::NoMach)?;
+        let reynolds = self.reynolds.ok_or(ToSetError::NoReynolds)?;
+        let col = |name| self.values(name).expect("the polar's required columns");
+        Ok(PolarSet {
+            reynolds,
+            mach,
+            alpha: col("alpha"),
+            cl: col("CL"),
+            cd: col("CD"),
+            cm: col("CM"),
+        })
+    }
+}

@@ -112,6 +112,10 @@ pub enum Command {
         /// Print the run cases as one JSON object (see docs/cli-json.md)
         #[arg(long)]
         json: bool,
+        /// Also note on stderr each run case that needs trim, with the
+        /// constraints that drive its variables (JSON always lists them)
+        #[arg(long, conflicts_with = "json")]
+        needs_trim: bool,
     },
     /// Write the surfaces (with airfoil thickness) and bodies of a
     /// configuration (.avl) as one STL, OBJ or VTK file, a named solid each

@@ -83,6 +83,7 @@ Usage: `ravl runcases [OPTIONS] <FILE>`
 |--------|-------|---------|---------|
 | `--avl` | `<AVL>` |  | The .avl file whose controls the run cases name [default: NAME.avl for the run-case file NAME.run] |
 | `--json` |  |  | Print the run cases as one JSON object (see docs/cli-json.md) |
+| `--needs-trim` |  |  | Also note on stderr each run case that needs trim, with the constraints that drive its variables (JSON always lists them) |
 
 ## `ravl stl`
 

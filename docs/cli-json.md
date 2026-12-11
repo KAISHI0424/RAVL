@@ -150,7 +150,7 @@ strings `"NaN"`, `"Infinity"` and `"-Infinity"` where JSON has no number.
 For `b737.run`, shortened (`...`) to its first variable and parameter:
 
 ```text
-{"avl":"b737.avl","cases":[{"number":1,"parameters":[{"name":"alpha","unit":"deg","value":1.91843},...],"title":"-unnamed-","variables":[{"constraint":"CL","value":0.544438,"variable":"alpha"},...]}],"file":"b737.run","latin1":false,"status":"read","warnings":[]}
+{"avl":"b737.avl","cases":[{"number":1,"parameters":[{"name":"alpha","unit":"deg","value":1.91843},...],"title":"-unnamed-","trim":["alpha","elevator"],"variables":[{"constraint":"CL","value":0.544438,"variable":"alpha"},...]}],"file":"b737.run","latin1":false,"status":"read","warnings":[]}
 ```
 
 | Key | Type | Meaning |
@@ -162,7 +162,7 @@ For `b737.run`, shortened (`...`) to its first variable and parameter:
 | `warnings` | array | One `{"line": n, "message": text}` per line AVL skips or reads only in part (the text output's `file:n: warning: text` lines) |
 | `cases` | array | Run cases 1 to `NRUN`, in order, below |
 
-Each case is `{"number", "title", "variables", "parameters"}`:
+Each case is `{"number", "title", "variables", "parameters", "trim"}`:
 
 - `title`: the case's title, or `null` when no header set it (the text
   output, like AVL, writes 40 zero bytes there);
@@ -172,6 +172,11 @@ Each case is `{"number", "title", "variables", "parameters"}`:
   when no line set the variable's constraint;
 - `parameters`: AVL's 30 parameters in its order, each `{"name", "unit",
   "value"}` (the unit as the text output prints it, `""` for none).
+- `trim` (T909): the variables a constraint other than their own value
+  drives, in the order of `variables`; the case then needs trim (EXEC),
+  as `ravl solve` does it. Empty for a case `ravl solve` solves directly.
+  `ravl runcases --needs-trim` notes the same cases on stderr with the
+  text output.
 
 Names are as AVL keeps them: 12 bytes for variables and constraints (a
 control's name cut there), 10 for parameters, without trailing blanks.

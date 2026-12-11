@@ -12,6 +12,11 @@
 //! (see `docs/cli-json.md`), numbers in the geometry JSON's rules: shortest
 //! form that reads back bit for bit, and `"NaN"`, `"Infinity"` or
 //! `"-Infinity"` for the values JSON can't hold.
+//!
+//! Task T909: each JSON case lists under `trim` the variables driven by a
+//! constraint other than their own value (the case then needs EXEC's
+//! trim, as `ravl solve` does it); `--needs-trim` notes them on stderr
+//! with the text output.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -36,7 +41,7 @@ pub fn avl_for(run: &Path, avl: Option<&Path>) -> PathBuf {
 /// warnings (`file:line: warning: ...`) on stderr. Exit code 1 when the
 /// `.avl` or `.run` file can't be read or is refused, or when AVL would
 /// stop on or reject the `.run` file (it then uses its default run cases).
-pub fn run(path: &Path, avl: Option<&Path>, json: bool) -> ExitCode {
+pub fn run(path: &Path, avl: Option<&Path>, json: bool, needs_trim: bool) -> ExitCode {
     let name = path.display().to_string();
     let avl_path = avl_for(path, avl);
     let avl_name = avl_path.display().to_string();
@@ -121,7 +126,85 @@ pub fn run(path: &Path, avl: Option<&Path>, json: bool) -> ExitCode {
     {
         return ExitCode::FAILURE;
     }
+    if needs_trim {
+        let names = Names::new(&controls, report.latin1);
+        for ir in 0..tables.nrun {
+            let trimmed = trimmed_variables(&tables, ir);
+            if trimmed.is_empty() {
+                continue;
+            }
+            let list: Vec<String> = trimmed
+                .iter()
+                .map(|&k| {
+                    let ic = tables.icon[ir][k];
+                    format!("{} -> {}", names.variable(k + 1), names.constraint(ic))
+                })
+                .collect();
+            eprintln!(
+                "{name}: note: run case {} needs trim: {}",
+                ir + 1,
+                list.join(", ")
+            );
+        }
+    }
     ExitCode::SUCCESS
+}
+
+/// The variables (from 0: alpha, beta, pb/2V, qc/2V, rb/2V, then each
+/// control) of run case `ir` that a constraint other than their own value
+/// drives, so that the case needs trim (task T909; as ravl-aero's
+/// `operating_point` refuses a direct solve). Unset constraints are not
+/// listed.
+pub fn trimmed_variables(tables: &RunTables, ir: usize) -> Vec<usize> {
+    tables.icon[ir]
+        .iter()
+        .enumerate()
+        .filter(|&(k, &ic)| {
+            let own = if k < IVTOT {
+                Variable::ALL[k].default_constraint().index()
+            } else {
+                ICTOT + (k - IVTOT + 1)
+            };
+            ic != 0 && ic != own
+        })
+        .map(|(k, _)| k)
+        .collect()
+}
+
+/// Variable and constraint names as AVL keeps them (a control's name cut
+/// to 12 bytes), without trailing blanks.
+struct Names<'a> {
+    controls: &'a [&'a [u8]],
+    latin1: bool,
+}
+
+impl<'a> Names<'a> {
+    fn new(controls: &'a [&'a [u8]], latin1: bool) -> Self {
+        Self { controls, latin1 }
+    }
+
+    fn control(&self, n: usize) -> String {
+        let b = self.controls[n];
+        name_text(&b[..b.len().min(12)], self.latin1)
+    }
+
+    /// Variable `iv`, from 1.
+    fn variable(&self, iv: usize) -> String {
+        if iv <= IVTOT {
+            name_text(&Variable::ALL[iv - 1].name(), false)
+        } else {
+            self.control(iv - IVTOT - 1)
+        }
+    }
+
+    /// Constraint `ic`, from 1.
+    fn constraint(&self, ic: usize) -> String {
+        if ic <= ICTOT {
+            name_text(&Constraint::ALL[ic - 1].name(), false)
+        } else {
+            self.control(ic - ICTOT - 1)
+        }
+    }
 }
 
 /// A number in the geometry JSON's rules: a JSON number when finite, else
@@ -162,24 +245,9 @@ pub fn json_report(
     let latin1 = report.latin1;
     // A control's name as AVL keeps it: 16 bytes, then cut to 12 in the
     // tables' names, as RUNSAV writes it.
-    let control = |n: usize| {
-        let b = controls[n];
-        name_text(&b[..b.len().min(12)], latin1)
-    };
-    let var_name = |iv: usize| {
-        if iv <= IVTOT {
-            name_text(&Variable::ALL[iv - 1].name(), false)
-        } else {
-            control(iv - IVTOT - 1)
-        }
-    };
-    let con_name = |ic: usize| {
-        if ic <= ICTOT {
-            name_text(&Constraint::ALL[ic - 1].name(), false)
-        } else {
-            control(ic - ICTOT - 1)
-        }
-    };
+    let names = Names::new(controls, latin1);
+    let var_name = |iv: usize| names.variable(iv);
+    let con_name = |ic: usize| names.constraint(ic);
     let cases: Vec<serde_json::Value> = (0..tables.nrun)
         .map(|ir| {
             let variables: Vec<serde_json::Value> = tables.icon[ir]
@@ -214,6 +282,10 @@ pub fn json_report(
                 "title": tables.titles[ir],
                 "variables": variables,
                 "parameters": parameters,
+                "trim": trimmed_variables(tables, ir)
+                    .into_iter()
+                    .map(|k| var_name(k + 1))
+                    .collect::<Vec<_>>(),
             })
         })
         .collect();

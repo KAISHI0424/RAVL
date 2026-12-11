@@ -121,13 +121,21 @@
           },
           "minItems": 30,
           "maxItems": 30
+        },
+        "trim": {
+          "description": "The variables driven by a constraint other than their own value: the case needs trim (empty for a direct case)",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
         "number",
         "title",
         "variables",
-        "parameters"
+        "parameters",
+        "trim"
       ],
       "additionalProperties": false
     },

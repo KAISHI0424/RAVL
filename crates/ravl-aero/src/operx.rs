@@ -115,7 +115,9 @@ fn follow(s: &mut OperSolver, tables: &RunTables, refs: Option<&References>) {
 /// `OUTSURF`, `OUTSTRP`, `OUTELE` and `OUTHINGE` as the print flags say
 /// (AVL's defaults without `options`: the totals only). The setup
 /// messages print whenever the session builds a new setup (AVL prints
-/// only the parts it rebuilds; RAVL rebuilds them all).
+/// only the parts it rebuilds; RAVL rebuilds them all). A nearly singular
+/// AIC matrix adds a line `" RAVL note: <warning>"` after the listings
+/// (`Solution::warnings`; AVL prints nothing).
 ///
 /// # Errors
 /// The trim's [`TrimError`] (AVL prints its message, or goes on with
@@ -255,6 +257,10 @@ fn execute_case(
             }
             out.extend(text.into_bytes());
         }
+    }
+    // RAVL's own notes after AVL's text (AVL is silent).
+    for w in &t.solution.warnings {
+        out.extend_from_slice(format!(" RAVL note: {w}\n").as_bytes());
     }
     s.last = Some((t.clone(), axes));
     Ok(t)

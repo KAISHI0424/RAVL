@@ -1139,6 +1139,9 @@ pub struct Solution {
     /// Each vortex's loading across the surface (SFFORC's `DCP`), in
     /// vortex order.
     pub dcp: Vec<f64>,
+    /// RAVL's warnings about the solve (AVL prints none): the AIC matrix's
+    /// condition warning when it is nearly singular.
+    pub warnings: Vec<crate::linsolve::ConditionWarning>,
 }
 
 /// [`SolveError::Reference`] for the first of `Sref`, `Cref` and `Bref`
@@ -1662,6 +1665,9 @@ pub struct Prepared {
     g0: [Vec<f64>; crate::unit::UNITS],
     gd: Vec<[Vec<f64>; crate::unit::UNITS]>,
     gg: Vec<[Vec<f64>; crate::unit::UNITS]>,
+    /// The AIC factorization's condition warning (`None` when well
+    /// conditioned).
+    warning: Option<crate::linsolve::ConditionWarning>,
     mats: crate::velsum::VelocityMatrices,
     /// The unit solutions' velocities ([`crate::velsum::unit_velocities`]),
     /// built on the first [`Prepared::solve_fast`]: the AVL-compatible
@@ -1696,8 +1702,12 @@ impl Prepared {
         let body_v = (!mesh.bodies.is_empty())
             .then(|| body_velocities(mesh, beta, &planes, source_core(header), rv));
         let at_control = body_v.as_ref().map(|b| b.at_control.as_slice());
-        let crate::unit::UnitSolutions { g0, gd, gg } =
-            all_unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
+        let crate::unit::UnitSolutions {
+            g0,
+            gd,
+            gg,
+            warning,
+        } = all_unit_solutions(mesh, &aic, r, at_control).map_err(SolveError::Singular)?;
         let mats = velocity_matrices(mesh, beta, &planes, &core);
         let lines = body_lines(mesh, beta, rv, planes.iysym);
         let trace = trefftz_trace(mesh, mach);
@@ -1715,6 +1725,7 @@ impl Prepared {
             g0,
             gd,
             gg,
+            warning,
             mats,
             unit_v: std::sync::OnceLock::new(),
             lines,
@@ -1788,6 +1799,7 @@ impl Prepared {
             g0: shift(&self.g0),
             gd: self.gd.iter().map(shift).collect(),
             gg: self.gg.iter().map(shift).collect(),
+            warning: self.warning,
             mats: self.mats.clone(),
             unit_v: std::sync::OnceLock::new(),
             lines: self.lines.clone(),
@@ -1908,6 +1920,15 @@ impl Prepared {
             .collect()
     }
 
+    /// RAVL's warning when this setup's AIC matrix is nearly singular
+    /// (estimated condition number above
+    /// [`crate::linsolve::CONDITION_WARNING`]); every [`Solution`] of the
+    /// setup carries it in [`Solution::warnings`].
+    #[must_use]
+    pub fn warning(&self) -> Option<crate::linsolve::ConditionWarning> {
+        self.warning
+    }
+
     /// The unit solutions' velocities, built on the first call.
     #[must_use]
     pub fn unit_velocities(&self) -> &crate::velsum::UnitVelocities {
@@ -1916,6 +1937,7 @@ impl Prepared {
                 g0: self.g0.clone(),
                 gd: self.gd.clone(),
                 gg: self.gg.clone(),
+                warning: self.warning,
             };
             crate::velsum::unit_velocities(&self.mats, &sol)
         })
@@ -2177,6 +2199,7 @@ impl Prepared {
             strip_cdv,
             dwwake: trace_v.iter().map(|v| v.dwwake).collect(),
             dcp,
+            warnings: self.warning.into_iter().collect(),
         })
     }
 }

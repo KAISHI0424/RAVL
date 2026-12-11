@@ -236,6 +236,30 @@ pub enum Command {
         #[arg(long)]
         body: bool,
     },
+    /// Run one run case of a configuration and print AVL's control hinge
+    /// moment table (the HM listing)
+    Hinge {
+        /// The .avl file
+        file: PathBuf,
+        /// The run case to run, from 1 (without a .run file, AVL's one
+        /// default case), or all: every run case in order, skipping (and
+        /// naming) those that need trim
+        #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
+        case: CaseArg,
+        /// Set alpha directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        alpha: Option<f64>,
+        /// Set beta directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        beta: Option<f64>,
+        /// Use this Mach number instead of the run case's
+        #[arg(long, value_name = "M", value_parser = finite, allow_negative_numbers = true)]
+        mach: Option<f64>,
+        /// Set a control's deflection directly (degrees); may be given
+        /// once per control
+        #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
+        controls: Vec<(String, f64)>,
+    },
 }
 
 /// A finite number, for `ravl solve --alpha`, `--beta` and `--mach`.
@@ -369,7 +393,8 @@ impl Command {
             | Command::Runcases { .. }
             | Command::DiffMrf { .. }
             | Command::Solve { .. }
-            | Command::Derivs { .. } => None,
+            | Command::Derivs { .. }
+            | Command::Hinge { .. } => None,
         }
     }
 }
@@ -425,7 +450,7 @@ mod tests {
         assert_eq!(
             names,
             [
-                "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs"
+                "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge"
             ]
         );
         let cli = Cli::try_parse_from(["ravl", "diff-mrf", "a", "b"]).unwrap();

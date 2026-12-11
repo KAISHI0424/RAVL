@@ -27,11 +27,12 @@ fn subcommands() -> Vec<(String, Vec<String>)> {
 #[test]
 fn the_command_line_is_the_programs() {
     // The generator documents what `ravl` parses: check, mass, fmt,
-    // runcases, stl, diff-mrf, solve and derivs, with check's four flags, mass's --avl and
+    // runcases, stl, diff-mrf, solve, derivs and hinge, with check's four flags, mass's --avl and
     // --json, runcases' --avl and --json, stl's options and diff-mrf's
     // --tol, and solve's --case, --alpha, --beta, --mach, --control,
     // --surfaces, --strips, --elements, --bodies and --json, and derivs's
-    // --case, --alpha, --beta, --mach, --control and --body.
+    // --case, --alpha, --beta, --mach, --control and --body, and hinge's
+    // --case and overrides.
     assert_eq!(
         subcommands(),
         [
@@ -85,6 +86,16 @@ fn the_command_line_is_the_programs() {
                     "mach".into(),
                     "control".into(),
                     "body".into()
+                ]
+            ),
+            (
+                "hinge".to_string(),
+                vec![
+                    "case".into(),
+                    "alpha".into(),
+                    "beta".into(),
+                    "mach".into(),
+                    "control".into()
                 ]
             ),
         ]
@@ -148,6 +159,7 @@ fn man_pages_match_the_snapshots() {
             "ravl-diff-mrf.1",
             "ravl-solve.1",
             "ravl-derivs.1",
+            "ravl-hinge.1",
             "ravl-help.1"
         ]
     );
@@ -212,6 +224,7 @@ fn xtask_writes_every_asset() {
         "ravl-diff-mrf.1",
         "ravl-solve.1",
         "ravl-derivs.1",
+        "ravl-hinge.1",
         "ravl-help.1",
     ];
     let expected: Vec<String> = names

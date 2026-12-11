@@ -9,12 +9,13 @@ use std::process::ExitCode;
 
 use ravl_aero::tpforc::FarFieldValues;
 use ravl_aero::{
-    AxisOptions, BodyForceHeader, OperatingPoint, Solution, TotalForceHeader, TotalForceValues,
-    VariableColumn, VariableDerivative, body_axis_derivatives, body_axis_derivatives_text,
-    body_force_row, body_forces_text, element_blocks, element_forces_text, force_derivatives,
-    moment_derivatives, operating_point, references, solve, stability_derivatives_text,
-    stability_rates, stability_summary, strip_force_blocks, strip_forces_text, surface_force_rows,
-    surface_forces_text, total_force_values, total_forces_text, variable_derivatives, vinfab,
+    AxisOptions, BodyForceHeader, HingeRow, OperatingPoint, Solution, TotalForceHeader,
+    TotalForceValues, VariableColumn, VariableDerivative, body_axis_derivatives,
+    body_axis_derivatives_text, body_force_row, body_forces_text, element_blocks,
+    element_forces_text, force_derivatives, hinge_table, moment_derivatives, operating_point,
+    references, solve, stability_derivatives_text, stability_rates, stability_summary,
+    strip_force_blocks, strip_forces_text, surface_force_rows, surface_forces_text,
+    total_force_values, total_forces_text, variable_derivatives, vinfab,
 };
 use ravl_geom::mesh::Mesh;
 use ravl_io::case::{RunFile, companion_path};
@@ -63,7 +64,9 @@ fn run_file(path: &Path, controls: &[&[u8]]) -> Result<RunFile, String> {
 /// can't be read or is refused, when the run case doesn't exist or needs
 /// trim, or when the solver stops.
 pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings) -> ExitCode {
-    let command = if listings.derivs.is_some() {
+    let command = if listings.hinge {
+        "hinge"
+    } else if listings.derivs.is_some() {
         "derivs"
     } else {
         "solve"
@@ -241,6 +244,8 @@ pub struct Listings {
     pub bodies: bool,
     /// `ravl derivs` (T379): the derivative listing printed after FT.
     pub derivs: Option<Derivs>,
+    /// `ravl hinge` (T380): AVL's HM table alone, instead of FT.
+    pub hinge: bool,
 }
 
 /// ST's columns of the controls or design variables.
@@ -616,9 +621,32 @@ impl Model<'_> {
             .zip(point.delcon.iter().copied())
             .collect();
         let designs: Vec<(&str, f64)> = file.design_names().iter().map(|n| (*n, 0.0)).collect();
+        let l = self.listings;
+        if l.hinge {
+            // AVL's HM prints the table alone, scaled by the run case's
+            // density and velocity (RUNINI's 1 and 0 without a run file).
+            let edited = self.edited_run(case);
+            let (density, velocity) = match edited.as_ref().unwrap_or(self.run) {
+                RunFile::Read { tables, .. } => (
+                    tables.parval[case - 1][Parameter::Density as usize],
+                    tables.parval[case - 1][Parameter::Velocity as usize],
+                ),
+                _ => (1.0, 0.0),
+            };
+            let rows: Vec<HingeRow> = control_names
+                .iter()
+                .zip(&solution.hinges)
+                .zip(&point.delcon)
+                .map(|((n, h), d)| HingeRow {
+                    name: n,
+                    chinge: h.value,
+                    deflection: *d,
+                })
+                .collect();
+            return Ok(hinge_table(refs, &rows, density, velocity));
+        }
         let mut out = total_forces_text(&head, &values, &controls, &designs);
         let (dir, xyz_ref) = (axes.dir(), point.xyz_ref);
-        let l = self.listings;
         if l.surfaces {
             let rows = surface_force_rows(mesh, &solution, dir);
             out += &surface_forces_text(refs, xyz_ref, axes, &rows);

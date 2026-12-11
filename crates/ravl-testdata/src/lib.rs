@@ -25,6 +25,7 @@ mod probes;
 mod solver;
 pub mod status;
 pub mod tasks_lint;
+mod trmset;
 
 pub use commands::{
     CommandFormat, MRF_COMMANDS, SIDESLIP_CASES, SIDESLIP_MRF_COMMANDS, TEXT_COMMANDS,
@@ -40,6 +41,7 @@ pub use solver::{
     SurfaceLocalRow, TotalRow, TraceRow, TraceVelRow, VISCOUS_CASES, VelRow, parse_solver,
     reference_solver, solver_rows,
 };
+pub use trmset::{TrimSetupState, parse_trim_setup, trim_setup_states};
 
 /// AVL version the reference data comes from.
 pub const AVL_VERSION: &str = "3.52";

@@ -115,26 +115,44 @@ fn locus_by(
     values: &[f64],
     set: impl Fn(&mut SysInputs, f64),
 ) -> Result<Vec<LocusRow>, LocusError> {
-    let mut rows: Vec<LocusRow> = Vec::with_capacity(values.len());
-    for &value in values {
-        let mut p = inp.clone();
-        set(&mut p, value);
-        let system = sysmat(&p).map_err(|m| LocusError::Refused(value, m))?;
+    let rows: Vec<(f64, SysInputs)> = values
+        .iter()
+        .map(|&value| {
+            let mut p = inp.clone();
+            set(&mut p, value);
+            (value, p)
+        })
+        .collect();
+    inputs_locus(&rows)
+}
+
+/// A root locus from SYSMAT inputs built by the caller, one per row: for a
+/// sweep that changes the aerodynamics (such as the CG position, which
+/// needs a new trim and solve per row; the solver is not part of this
+/// crate). Each pair is the row's value and its inputs; rows and columns
+/// as [`root_locus`]'s.
+///
+/// # Errors
+/// When SYSMAT refuses a row or the eigensolver fails.
+pub fn inputs_locus(rows: &[(f64, SysInputs)]) -> Result<Vec<LocusRow>, LocusError> {
+    let mut out: Vec<LocusRow> = Vec::with_capacity(rows.len());
+    for &(value, ref p) in rows {
+        let system = sysmat(p).map_err(|m| LocusError::Refused(value, m))?;
         let vee = p.parval[ip::VEE];
         let found = eigenvalues(&system.a, vee, p.bref, p.unitl)
             .map_err(|e| LocusError::Eigen(value, e))?;
-        let eigenvalues = match rows.last() {
+        let eigenvalues = match out.last() {
             None => found.into_iter().map(Some).collect(),
             Some(prev) => follow(&prev.eigenvalues, &found),
         };
-        rows.push(LocusRow { value, eigenvalues });
+        out.push(LocusRow { value, eigenvalues });
     }
     // Earlier rows get empty cells for the columns started later.
-    let width = rows.last().map_or(0, |r| r.eigenvalues.len());
-    for r in &mut rows {
+    let width = out.last().map_or(0, |r| r.eigenvalues.len());
+    for r in &mut out {
         r.eigenvalues.resize(width, None);
     }
-    Ok(rows)
+    Ok(out)
 }
 
 /// Puts `found` in the columns of `prev` by nearest value; leftovers go to

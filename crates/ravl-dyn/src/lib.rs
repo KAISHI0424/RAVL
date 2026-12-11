@@ -85,7 +85,9 @@ pub use hq::{
     short_period_level, spiral_level,
 };
 pub use listing::{mode_list, mode_summary, run_list, sys_text};
-pub use locus::{LocusError, LocusRow, level_density, level_speed_locus, locus_table, root_locus};
+pub use locus::{
+    LocusError, LocusRow, inputs_locus, level_density, level_speed_locus, locus_table, root_locus,
+};
 pub use names::{ModeInfo, ModeName, ModeShape, mode_info, mode_infos, mode_shape, shape_scale};
 pub use response::{
     BodePoint, CSV_HEADER, CsvError, StepMetrics, bode, discretize, doublet_response, expm,

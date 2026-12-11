@@ -57,6 +57,8 @@ pub mod ip {
     pub const RHO: usize = 12;
     /// `IPGEE`: gravity.
     pub const GEE: usize = 13;
+    /// `IPXCG`: first of the CG's (and reference point's) `X`, `Y`, `Z`.
+    pub const XCG: usize = 16;
     /// `IPMASS`: mass.
     pub const MASS: usize = 19;
     /// `IPIXX`: first of `Ixx`, `Iyy`, `Izz`, `Ixy`, `Iyz`, `Izx`.

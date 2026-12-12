@@ -7,6 +7,7 @@ use ravl_geom::Vec3;
 use ravl_geom::apparent::apparent_mass;
 use ravl_geom::mesh::Mesh;
 use ravl_io::avl::AvlFile;
+use ravl_io::run::read::RunTables;
 use ravl_io::run::tables::IPTOT;
 
 /// SYSMAT's inputs for a run case solved (usually trimmed) to `solution`: the run case's
@@ -47,56 +48,78 @@ pub fn sys_inputs(
     }
 }
 
+/// AVL's run cases after start-up for a loaded case with `n_controls`
+/// controls: the run tables when the `.run` file was read, or the one
+/// case `RUNINI` sets up when it was missing or AVL gave up on it
+/// (`RunFile::Missing`, `RunFile::ReadError`): every variable on its own
+/// constraint, all values zero, the title ` -unnamed-`, the `.avl` file's
+/// Mach number, reference point (as the CG) and `CDp`, and the mass
+/// file's mass, inertia, gravity and density as `MASGET` left them
+/// (`MASINI`'s units without a mass file; start-up calls no `MASPUT`, so
+/// the CG stays the reference point). OPER's and MODE's sessions start
+/// from these.
+// Ported from AVL 3.52 avl.f: RUNINI (start-up, after MASGET)
+#[must_use]
+pub fn startup_tables(case: &ravl_io::case::Case, n_controls: usize) -> RunTables {
+    use ravl_io::case::RunFile;
+    use ravl_io::run::mass::MassValues;
+    use ravl_io::run::tables::{CaseDefaults, ICTOT, RunCase, Slot};
+    if let RunFile::Read { tables, .. } = &case.run {
+        return tables.clone();
+    }
+    let h = &case.avl.header;
+    let m = MassValues::from_file(case.mass.as_ref());
+    let d = CaseDefaults {
+        mach: h.mach,
+        xyz_ref: h.xyz_ref,
+        cd_ref: h.cdp_used(),
+        gravity: m.gravity,
+        density: m.density,
+        mass: m.mass,
+        inertia: m.inertia,
+        visc: [0.0; 4],
+    };
+    let rc = RunCase::initial(n_controls, &d);
+    let mut t = RunTables::zeroed(n_controls);
+    t.nrun = 1;
+    t.icon[0] = rc
+        .constraints
+        .iter()
+        .map(|c| match c {
+            Slot::Fixed(c) => c.index(),
+            Slot::Control(n) => ICTOT + n,
+        })
+        .collect();
+    t.conval[0] = rc.constraint_values;
+    t.parval[0] = rc.parameters;
+    t.titles[0] = Some(rc.title);
+    t
+}
+
 /// Run case `ir`'s parameters (`PARVAL`, `ir` from 0) as AVL holds them
-/// after start-up: the run tables' when the `.run` file was read, or the
-/// one case `RUNINI` sets up when it was missing or AVL gave up on it
-/// (`RunFile::Missing`, `RunFile::ReadError`): the `.avl` file's Mach
-/// number, reference point (as the CG) and `CDp`, and the mass file's
-/// mass, inertia, gravity and density as `MASGET` left them (`MASINI`'s
-/// units without a mass file; start-up calls no `MASPUT`, so the CG stays
-/// the reference point).
+/// after start-up ([`startup_tables`]): the run tables' when the `.run`
+/// file was read, else `RUNINI`'s one case with the mass file's values.
 ///
 /// # Errors
 /// [`crate::exec::DirectError::NoSuchCase`] past the cases read (one
 /// case without a run file).
-// Ported from AVL 3.52 avl.f: RUNINI (start-up, after MASGET)
 pub fn case_parameters(
     case: &ravl_io::case::Case,
     ir: usize,
 ) -> Result<[f64; IPTOT], crate::exec::DirectError> {
     use ravl_io::case::RunFile;
-    use ravl_io::run::mass::MassValues;
-    use ravl_io::run::tables::{CaseDefaults, RunCase};
-    match &case.run {
-        RunFile::Read { tables, .. } => {
-            if ir >= tables.nrun {
-                return Err(crate::exec::DirectError::NoSuchCase {
-                    case: ir,
-                    nrun: tables.nrun,
-                });
-            }
-            Ok(tables.parval[ir])
-        }
-        RunFile::Missing | RunFile::ReadError { .. } => {
-            if ir >= 1 {
-                return Err(crate::exec::DirectError::NoSuchCase { case: ir, nrun: 1 });
-            }
-            let h = &case.avl.header;
-            let m = MassValues::from_file(case.mass.as_ref());
-            let d = CaseDefaults {
-                mach: h.mach,
-                xyz_ref: h.xyz_ref,
-                cd_ref: h.cdp_used(),
-                gravity: m.gravity,
-                density: m.density,
-                mass: m.mass,
-                inertia: m.inertia,
-                visc: [0.0; 4],
-            };
-            // Controls do not change the parameters.
-            Ok(RunCase::initial(0, &d).parameters)
-        }
+    let nrun = match &case.run {
+        RunFile::Read { tables, .. } => tables.nrun,
+        RunFile::Missing | RunFile::ReadError { .. } => 1,
+    };
+    if ir >= nrun {
+        return Err(crate::exec::DirectError::NoSuchCase { case: ir, nrun });
     }
+    if let RunFile::Read { tables, .. } = &case.run {
+        return Ok(tables.parval[ir]);
+    }
+    // Controls do not change the parameters.
+    Ok(startup_tables(case, 0).parval[0])
 }
 
 /// [`sys_inputs`] for run case `ir` of a loaded case: its parameters

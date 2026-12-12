@@ -1,4 +1,4 @@
-//! T2011, T2014, T2017, T2019, T2021, T2023, T2025, T2027: the body-field theory page. Every value in the table under
+//! T2011, T2014, T2017, T2019, T2021, T2023, T2025, T2027, T2029: the body-field theory page. Every value in the table under
 //! "Checks" in `docs/theory/body-field.md` is recomputed here from fresh
 //! solves and must equal the page to the digits it prints.
 
@@ -109,6 +109,18 @@ fn compute(key: &str, f: &Fresh) -> f64 {
             return h.lifting_line / (h.d_ground / h.k - h.d_free);
         }
         "bd_wing_ground_factor_05d" => return f.image_lift[0].k,
+        "bd_wing_ground_factor_ll_05d" => return f.image_lift[0].k_ll,
+        "bd_wing_ground_gain_ratio_05d" => {
+            let h = &f.image_lift[0];
+            return (h.k - 1.0) / (h.k_ll - 1.0);
+        }
+        "bd_wing_ground_gain_ratio_3d" => {
+            let h = &f.image_lift[3];
+            return (h.k - 1.0) / (h.k_ll - 1.0);
+        }
+        "bd_image_ll_ground_over_avl_05d" => {
+            return f.image_lift[0].image_ll_ground / f.image_lift[0].d_image;
+        }
         "bd_cmq_over_slender" => return f.rates[0].cmq / f.rates[0].cmq_slender,
         "supra_cmq_over_slender" => return f.rates[1].cmq / f.rates[1].cmq_slender,
         "sub_cmq_over_slender" => return f.rates[2].cmq / f.rates[2].cmq_slender,
@@ -147,7 +159,7 @@ fn table() -> Vec<(String, String)> {
 #[test]
 fn table_matches_fresh_solves() {
     let rows = table();
-    assert_eq!(rows.len(), 44, "{rows:?}");
+    assert_eq!(rows.len(), 48, "{rows:?}");
     let fresh = Fresh {
         bd: gaps("bd").0,
         supra: gaps("supra").0,

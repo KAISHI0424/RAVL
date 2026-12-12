@@ -44,12 +44,12 @@ fn parts(v: Vec3) -> [f64; 3] {
 }
 
 /// The bit-for-bit checks' tolerance off glibc, as a fraction of the
-/// array's peak: 1e-12 (CLAUDE.md), except d81, whose velocities from
-/// AVL's circulation differ by 1.03e-12 of the peak on macOS; Kaishi
-/// allowed 1e-11 of the peak there on 2026-12-12 (Linux stays bit for
-/// bit).
+/// array's peak: 1e-12 (CLAUDE.md), except d81 and its twin d81t, whose
+/// velocities from AVL's circulation differ by about 1e-12 of the peak on
+/// macOS; Kaishi allowed 1e-11 of the peak for d81 and then d81t on
+/// 2026-12-12 (Linux stays bit for bit).
 fn off_glibc_peak_tol(what: &str) -> f64 {
-    if what.starts_with("d81:") {
+    if what.starts_with("d81:") || what.starts_with("d81t:") {
         1e-11
     } else {
         1e-12

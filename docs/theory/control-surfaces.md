@@ -54,6 +54,7 @@ In [`crates/ravl-theory/tests/controls.rs`](../../crates/ravl-theory/tests/contr
 - `hinge_thin_airfoil.rs` (T2061): in free air the 2D plate's hinge moment equals the lumped plate within 2e-4 once the side-wall gap is extrapolated; the lumped plate converges on Glauert's thin-airfoil hinge moments, `ch_α` within 0.3% from 64 panels and `ch_δ` as 1/n from above (Richardson from 128 and 256 panels within 0.15%).
 - `hinge_surface.rs` (T2063): under a free surface the 2D plate's hinge moment, extrapolated in `1/N` from 16 and 32 side pairs, equals the lumped plate with a `+1` image within 3e-4.
 - `flap_cm_ground.rs` (T2065): the 2D flap plate's `cm` about c/4 over the ground equals the moment of `plate_flap_2d_loads` within 5e-5.
+- `flap_cdi_ground.rs` (T2069) and `flap_span_load.rs` (T2071): on an AR 8 rectangular wing in free air the flap's span load over α's rises from 0.986 at the root to 1.148 at the tip strip, so its span efficiency is 0.956 against 0.972 and its `CDi/CL²` 1.7% higher (6.2% at `h/c` 0.25 over the ground).
 
 ## Differences found
 
@@ -62,6 +63,7 @@ In [`crates/ravl-theory/tests/controls.rs`](../../crates/ravl-theory/tests/contr
 3. **Only the left section's hinge vector is used.** If two sections give different `XYZhvec` for the same control, the interval uses the first section's (line 430). The documentation does not say which applies. RAVL copies it.
 4. **Near an image plane the flap's lift is not linear, and not like a turned flap's.** The images' streamwise velocity enters the force, so the flap lift has a δ² part and an α-δ part; but because the circulation stays linear in δ, the δ² part is only 0.60 of a really turned flap's at `h/c` 0.1 (T2055). The cross term makes the flap's lift slope fall by 29% from α = 0 to 3° at `h/c` 0.1 in 2D and 25% on an AR 8 wing (T2057). The ground moves the flap's linear load aft (0.421 c at `h/c` 0.1, 0.413 c at 1), and the δ² load acts close to it, at 0.412 to 0.413 c (T2065).
 5. **Near the ground the flap is loaded more by α than by δ** (T2059): at `h/c` 0.1 the hinge moment's α secant from 0 to 3° is ×2.87 of free air while the lift's is ×2.16, and `ch_δ` is ×1.96 while `cl_δ` is ×2.14. The hinge moment at δ = −2° is 7.5% larger than at +2°. A free surface does the opposite (T2063): at `h/c` 0.1 it cuts `ch_δ` to ×0.685 and the α secant to ×0.599 of free air.
+6. **A flap's span load is tip-heavy** (T2071): a lifting line gives the same load for a uniform flap and for α, but AVL's flap effectiveness grows towards the tip, so the flap's lift costs more induced drag (span efficiency 0.956 against 0.972 on an AR 8 wing, T2069).
 
 ## References
 

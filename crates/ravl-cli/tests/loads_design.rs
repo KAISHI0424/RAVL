@@ -50,7 +50,10 @@ fn ok(dir: &Path, args: &[&str]) -> String {
 /// Writes `to` as the sample `from` with a DESIGN line after its line
 /// `tip`.
 fn with_design(dir: &Path, from: &str, tip: &str, to: &str) {
-    let avl = std::fs::read_to_string(runs_dir().join(from)).unwrap();
+    // Windows checks text files out with CRLF line ends.
+    let avl = std::fs::read_to_string(runs_dir().join(from))
+        .unwrap()
+        .replace("\r\n", "\n");
     assert_eq!(avl.matches(tip).count(), 1);
     let twisted = avl.replace(tip, &format!("{tip}DESIGN\ntwist 1.0\n"));
     std::fs::write(dir.join(to), twisted).unwrap();

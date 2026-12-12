@@ -13,7 +13,10 @@ fn scratch() -> PathBuf {
     let d = std::env::temp_dir().join(format!("ravl-design-refusals-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
-    let avl = std::fs::read_to_string(runs_dir().join("test.avl")).unwrap();
+    // Windows checks text files out with CRLF line ends.
+    let avl = std::fs::read_to_string(runs_dir().join("test.avl"))
+        .unwrap()
+        .replace("\r\n", "\n");
     let tip = "0.2     5.0    1.0     0.6     0.0   0          0\n";
     assert_eq!(avl.matches(tip).count(), 1);
     std::fs::write(d.join("polar.avl"), &avl).unwrap();

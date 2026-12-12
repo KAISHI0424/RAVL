@@ -80,6 +80,23 @@ fn every_row_gives_its_code() {
     ] {
         std::fs::copy(polars.join(from), dir.join(to)).unwrap();
     }
+    // T1215: polar.avl with a design variable on its wing tip, for
+    // `ravl polars --design`.
+    let avl = std::fs::read_to_string(dir.join("polar.avl")).unwrap();
+    let tip = "0.2     5.0    1.0     0.6     0.0   0          0\n";
+    assert_eq!(avl.matches(tip).count(), 1);
+    std::fs::write(
+        dir.join("design.avl"),
+        avl.replace(tip, &format!("{tip}DESIGN\ntwist 1.0\n")),
+    )
+    .unwrap();
+    for ext in ["run", "polars"] {
+        std::fs::copy(
+            dir.join(format!("polar.{ext}")),
+            dir.join(format!("design.{ext}")),
+        )
+        .unwrap();
+    }
     let rows = rows(&page);
     let mut seen: BTreeMap<String, BTreeSet<i32>> = BTreeMap::new();
     for (command, code) in &rows {
@@ -113,7 +130,7 @@ fn every_row_gives_its_code() {
             seen.entry(sub.to_string()).or_default().insert(*code);
         }
     }
-    assert_eq!(rows.len(), 117);
+    assert_eq!(rows.len(), 120);
     for sub in [
         "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge", "modes",
         "trim", "shear", "run", "loads", "grid", "response", "locus", "polars", "replay",

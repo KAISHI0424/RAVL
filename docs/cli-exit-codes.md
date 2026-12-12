@@ -133,6 +133,9 @@ blank line, `quit`); and `polar.avl`, a copy of `test.avl`, with
 | `ravl polars polar.avl --alpha 0 --strips 3-1` | The strip range goes down | 2 |
 | `ravl polars polar.avl --alpha 0 --control slat=1` | polar.avl has no control named slat | 1 |
 | `ravl polars polar.avl --alpha 0 --polars missing.polars` | The `--polars` side file can't be read | 1 |
+| `ravl polars polar.avl --alpha 0 --design twist=1` | polar.avl has no design variables | 1 |
+| `ravl polars design.avl --alpha 0 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `ravl polars polar.avl --alpha 0 --design twist` | `--design` needs NAME=VAL | 2 |
 | `ravl replay plane.avl oper.keys` | Prints OPER's text for the keystrokes | 0 |
 | `ravl replay plane.avl missing.keys` | The keystroke file can't be read | 1 |
 | `ravl replay plane.avl` | The keystroke file is missing | 2 |

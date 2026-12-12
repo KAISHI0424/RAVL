@@ -62,7 +62,7 @@ fn run(dir: &Path, line: &str) -> std::process::Output {
 fn every_recipe_runs() {
     let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
     let list = recipes(&page);
-    assert_eq!(list.len(), 59);
+    assert_eq!(list.len(), 60);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -99,6 +99,22 @@ fn every_recipe_runs() {
     .unwrap();
     // T1167: `ravl polars` reads the side file beside the .avl file.
     std::fs::copy(dir.join("wing-stab.polars"), dir.join("test-polars.polars")).unwrap();
+    // T1215: test-polars.avl with a design variable on the wing tip.
+    let avl = std::fs::read_to_string(dir.join("test-polars.avl")).unwrap();
+    let tip = "0.2     5.0    1.0     0.6     0.0   0          0\n";
+    assert_eq!(avl.matches(tip).count(), 1);
+    std::fs::write(
+        dir.join("test-design.avl"),
+        avl.replace(tip, &format!("{tip}DESIGN\ntwist 1.0\n")),
+    )
+    .unwrap();
+    for ext in ["run", "polars"] {
+        std::fs::copy(
+            dir.join(format!("test-polars.{ext}")),
+            dir.join(format!("test-design.{ext}")),
+        )
+        .unwrap();
+    }
     // The side files and keystrokes shown on the page are the ones used.
     // (Not test.polars: a side file beside test.avl would join its
     // `ravl check` report, T1132.)
@@ -121,6 +137,14 @@ fn every_recipe_runs() {
         }
     }
     assert_eq!(shown, 4);
+    // T1215: the twist changes the strips' polars of the same sweep.
+    let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
+    let (plain, twisted) = (
+        read("test-strip-polars.csv"),
+        read("test-design-polars.csv"),
+    );
+    assert_eq!(plain.lines().count(), twisted.lines().count());
+    assert_ne!(plain, twisted);
     for file in [
         "plane-cl.json",
         "alpha-4.json",

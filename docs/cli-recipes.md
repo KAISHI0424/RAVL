@@ -353,6 +353,16 @@ so here `wing-stab.polars` is copied to `test-polars.polars` first:
 $ ravl polars test-polars.avl --alpha 0,4,8 -o test-strip-polars.csv
 ```
 
+Design variables (AVL's DELDES, which the geometry's DESIGN lines scale)
+go on every point with `--design`, and into the trim when the case needs
+one. Here `test-design.avl` is `test-polars.avl` with a `DESIGN` line
+(`twist 1.0`) on the wing tip section, its run and side files copies of
+test-polars':
+
+```console
+$ ravl polars test-design.avl --alpha 0,4,8 --design twist=2 -o test-design-polars.csv
+```
+
 Past a table's edge (a cl, Reynolds or Mach number outside its range) a
 section polar holds its last row, so the drag there is a guess. Each
 command that solves with polars says which strips went past an edge: a

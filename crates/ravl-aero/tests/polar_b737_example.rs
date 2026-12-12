@@ -61,14 +61,15 @@ fn mode_of(modes: &[Mode], vee: f64, name: ModeName) -> (f64, f64) {
 fn values(t: &Trimmed, modes: &[Mode], vee: f64) -> [f64; 9] {
     let l = &t.solution.totals.loads;
     let sp = mode_of(modes, vee, ModeName::ShortPeriod);
-    // The phugoid: the oscillation of lowest frequency (with the polars'
-    // drag `mode_infos` names it a Dutch roll, its sideslip being noise).
-    let ph = modes
-        .iter()
-        .filter(|m| m.value.im > 0.0)
-        .min_by(|a, b| a.value.im.total_cmp(&b.value.im))
-        .map(|m| (m.value.re, m.value.im))
-        .expect("an oscillation");
+    // T1155: the picker by eigenvector content finds the same mode.
+    let k = ravl_dyn::names::short_period(modes, vee).expect("a short period");
+    assert_eq!((modes[k].value.re, modes[k].value.im), sp);
+    // The phugoid: the slowest oscillation of mostly speed (with the
+    // polars' drag it carries bank angle and side drift, and `mode_infos`
+    // names it a Dutch roll; T1155 picks it by eigenvector content).
+    let ph = ravl_dyn::names::phugoid(modes, vee)
+        .map(|k| (modes[k].value.re, modes[k].value.im))
+        .expect("a phugoid");
     [
         t.point.alpha.to_degrees(),
         t.point.delcon[3],

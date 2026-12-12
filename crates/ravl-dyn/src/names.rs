@@ -165,6 +165,39 @@ pub fn roll_mode(modes: &[Mode], vee: f64) -> Option<usize> {
         .min_by(|&a, &b| modes[a].value.re.total_cmp(&modes[b].value.re))
 }
 
+/// The phugoid of one run case's modes, by eigenvector content: the
+/// slowest (smallest |lambda|) oscillation whose longitudinal motion is
+/// mostly speed (u/V above w/V), whatever its lateral part (with profile
+/// drag the phugoid can carry bank angle and side drift, so [`mode_info`]
+/// calls it lateral). `None` without one (an overdamped phugoid is two
+/// real modes: [`mode_infos`] names those). Not in AVL.
+#[must_use]
+pub fn phugoid(modes: &[Mode], vee: f64) -> Option<usize> {
+    let size = |k: usize| modes[k].value.re.hypot(modes[k].value.im);
+    (0..modes.len())
+        .filter(|&k| {
+            let s = Shares::of(&modes[k], vee);
+            modes[k].value.im > 0.0 && s.u > s.w
+        })
+        .min_by(|&a, &b| size(a).total_cmp(&size(b)))
+}
+
+/// The short period of one run case's modes, by eigenvector content: the
+/// fastest (largest |lambda|) oscillation whose motion is mostly
+/// longitudinal ([`lateral_share`] at most one half) and, of that, mostly
+/// angle of attack (w/V at least u/V). `None` when the short period is
+/// overdamped (two real modes). Not in AVL.
+#[must_use]
+pub fn short_period(modes: &[Mode], vee: f64) -> Option<usize> {
+    let size = |k: usize| modes[k].value.re.hypot(modes[k].value.im);
+    (0..modes.len())
+        .filter(|&k| {
+            let s = Shares::of(&modes[k], vee);
+            modes[k].value.im > 0.0 && s.lat <= s.lon && s.w >= s.u
+        })
+        .max_by(|&a, &b| size(a).total_cmp(&size(b)))
+}
+
 /// The roll-to-sideslip ratio `|phi/beta|` of a mode (MIL-F-8785C's
 /// Dutch-roll measure): the bank angle's amplitude over the sideslip's,
 /// with the sideslip `beta = v / V` (small angles, as SYSMAT's state

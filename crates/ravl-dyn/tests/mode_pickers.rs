@@ -3,10 +3,13 @@
 //! the five classical modes unambiguously (two Dutch-roll modes, one
 //! roll mode), the pickers give the same modes; `lateral_share` is in
 //! [0, 1], above one half for the lateral modes and below for the
-//! longitudinal ones there.
+//! longitudinal ones there. T1155: `short_period` and `phugoid` give
+//! `mode_infos`' modes where both longitudinal pairs oscillate.
 
 use ravl_dyn::eigen::eigenmodes;
-use ravl_dyn::names::{ModeName, dutch_roll, lateral_share, mode_infos, roll_mode};
+use ravl_dyn::names::{
+    ModeName, dutch_roll, lateral_share, mode_infos, phugoid, roll_mode, short_period,
+};
 use ravl_dyn::sysmat::{SysInputs, ip, sysmat};
 use ravl_testdata::{SYS_CASES, SysState, sys_dump};
 
@@ -33,7 +36,7 @@ fn inputs_of(st: &SysState) -> SysInputs {
 
 #[test]
 fn pickers_agree_with_the_classical_names() {
-    let (mut checked, mut cases) = (0, 0);
+    let (mut checked, mut cases, mut long_checked) = (0, 0, 0);
     for name in SYS_CASES {
         for s in sys_dump(name).unwrap() {
             cases += 1;
@@ -51,6 +54,15 @@ fn pickers_agree_with_the_classical_names() {
                     .filter(|&k| infos[k].name == n)
                     .collect::<Vec<_>>()
             };
+            // T1155: both longitudinal pairs oscillate and are named.
+            let (sp, ph) = (named(ModeName::ShortPeriod), named(ModeName::Phugoid));
+            let up = |ks: &[usize]| ks.iter().copied().find(|&k| modes[k].value.im > 0.0);
+            if sp.len() == 2 && ph.len() == 2 && up(&sp).is_some() && up(&ph).is_some() {
+                long_checked += 1;
+                let what = format!("{name} run {}", s.run);
+                assert_eq!(short_period(&modes, vee), up(&sp), "{what}");
+                assert_eq!(phugoid(&modes, vee), up(&ph), "{what}");
+            }
             let (dr, roll) = (named(ModeName::DutchRoll), named(ModeName::Roll));
             if dr.len() != 2 || roll.len() != 1 {
                 continue;
@@ -74,7 +86,10 @@ fn pickers_agree_with_the_classical_names() {
             }
         }
     }
-    eprintln!("{checked} of {cases} run cases checked");
+    eprintln!(
+        "{checked} of {cases} run cases checked, {long_checked} for the longitudinal pickers"
+    );
+    assert_eq!(long_checked, 27);
     assert_eq!(cases, 39);
     assert!(checked >= 30, "{checked}");
 }

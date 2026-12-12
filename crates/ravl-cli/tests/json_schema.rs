@@ -2,7 +2,7 @@
 //!
 //! A small validator below (the JSON Schema 2020-12 keywords the schemas
 //! use: `type`, `const`, `enum`, `properties`, `required`,
-//! `additionalProperties: false`, `items`, `minItems`, `maxItems`,
+//! `additionalProperties` (`false` or a schema), `items`, `minItems`, `maxItems`,
 //! `minimum`, `maximum`, `oneOf`, local `$ref`) is tested on its own, then:
 //!
 //! - `ravl check --json` (plain, and with `--controls --limits`) of every
@@ -146,7 +146,14 @@ fn invalid(v: &Value, schema: &Value, root: &Value, path: &str) -> Option<String
                 None if s.get("additionalProperties") == Some(&Value::Bool(false)) => {
                     return Some(format!("{path}: unknown key {k}"));
                 }
-                None => {}
+                // T1218: a schema for every key the properties don't name.
+                None => {
+                    if let Some(ap) = s.get("additionalProperties").filter(|a| a.is_object())
+                        && let Some(e) = invalid(x, ap, root, &format!("{path}.{k}"))
+                    {
+                        return Some(e);
+                    }
+                }
             }
         }
     }
@@ -202,6 +209,17 @@ fn validator() {
     });
     let ok = |v: Value| check_against(&v, &s);
     assert_eq!(ok(json!({"a": 1, "b": [1.5, "NaN"]})), None);
+    // T1218: `additionalProperties` as a schema checks every other key.
+    let map = json!({"type": "object", "properties": {"k": {"type": "string"}},
+        "additionalProperties": {"type": "number"}});
+    assert_eq!(
+        check_against(&json!({"k": "x", "a": 1, "b": 2.5}), &map),
+        None
+    );
+    assert_eq!(
+        check_against(&json!({"k": "x", "a": "1"}), &map).unwrap(),
+        "$.a: \"1\" is not \"number\""
+    );
     assert_eq!(ok(json!({"a": 3, "b": [0, 0], "c": null, "d": 0})), None);
     assert_eq!(ok(json!({"b": [0, 0]})).unwrap(), "$: no key a");
     assert_eq!(ok(json!({"a": 1, "b": [0, 0], "c": "ab"})), None);
@@ -1201,6 +1219,8 @@ fn polars_output() {
     assert_eq!(v["run"], "polar.run");
     assert_eq!(v["polars"], "polar.polars");
     assert_eq!(v["case"], 1);
+    // T1218: polar.avl has no design variables.
+    assert_eq!(v["designs"], json!({}));
     let out = Command::cargo_bin("ravl")
         .unwrap()
         .current_dir(&dir)
@@ -1695,4 +1715,71 @@ fn loads_output() {
     assert!(csv.lines().any(|l| l.starts_with("viscous,")));
     compare(&v, &csv);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1218: `ravl polars --json` lists every design variable with its value
+/// (`--design`, zero otherwise); the schema refuses a mistyped `designs`.
+#[test]
+fn polars_designs_output() {
+    let s = schema("polars.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-polars-designs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let avl = std::fs::read_to_string(runs_dir().join("test.avl")).unwrap();
+    let tip = "0.2     5.0    1.0     0.6     0.0   0          0\n";
+    assert_eq!(avl.matches(tip).count(), 1);
+    std::fs::write(
+        dir.join("design.avl"),
+        avl.replace(tip, &format!("{tip}DESIGN\ntwist 1.0\n")),
+    )
+    .unwrap();
+    let data = workspace_root().join("tests/data/polars");
+    for (from, to) in [
+        ("test.run", "design.run"),
+        ("test.polars", "design.polars"),
+        ("root.csv", "root.csv"),
+        ("tip.csv", "tip.csv"),
+    ] {
+        std::fs::copy(data.join(from), dir.join(to)).unwrap();
+    }
+    let run = |extra: &[&str]| -> Value {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(
+                [
+                    &["polars", "design.avl", "--alpha", "0", "-q", "--json"][..],
+                    extra,
+                ]
+                .concat(),
+            )
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let v = run(&["--design", "twist=-2.5"]);
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["designs"], json!({"twist": -2.5}));
+    let zero = run(&[]);
+    assert_eq!(check_against(&zero, &s), None);
+    assert_eq!(zero["designs"], json!({"twist": 0.0}));
+    for wrong in [
+        json!([]),
+        json!({"twist": "2"}),
+        json!(null),
+        json!({"twist": null}),
+    ] {
+        let mut m = v.clone();
+        m["designs"] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "designs {wrong}");
+    }
+    let mut m = v.clone();
+    m.as_object_mut().unwrap().remove("designs");
+    assert!(check_against(&m, &s).is_some(), "no designs");
 }

@@ -406,9 +406,22 @@ impl Sweep<'_> {
                 out
             }
         };
+        // T1218: every design variable of the case with its value.
+        let designs: Vec<(String, f64)> = file
+            .design_names()
+            .into_iter()
+            .map(str::to_string)
+            .zip(self.deldes.iter().copied())
+            .collect();
         Ok(if self.json {
-            let mut t =
-                polars_json(&csv, self.alphas, (path, self.run_name, self.side), k).to_string();
+            let mut t = polars_json(
+                &csv,
+                self.alphas,
+                (path, self.run_name, self.side),
+                k,
+                &designs,
+            )
+            .to_string();
             t.push('\n');
             t
         } else {
@@ -427,6 +440,7 @@ fn polars_json(
     given: &[f64],
     (path, run, side): (&Path, &str, &Path),
     case: usize,
+    designs: &[(String, f64)],
 ) -> serde_json::Value {
     use crate::solve::number;
     use serde_json::{Map, Value, json};
@@ -463,6 +477,10 @@ fn polars_json(
         "file": path.display().to_string(),
         "run": run,
         "case": case,
+        "designs": designs
+            .iter()
+            .map(|(name, v)| (name.clone(), number(*v)))
+            .collect::<Map<String, Value>>(),
         "polars": side.display().to_string(),
         "alphas": given
             .iter()

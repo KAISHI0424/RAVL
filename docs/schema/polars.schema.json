@@ -17,6 +17,13 @@
       "type": "integer",
       "minimum": 1
     },
+    "designs": {
+      "description": "Every design variable of the case with the value --design set (zero for the rest, as in AVL); empty without design variables",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/number"
+      }
+    },
     "polars": {
       "type": "string",
       "minLength": 1
@@ -50,6 +57,7 @@
     "file",
     "run",
     "case",
+    "designs",
     "polars",
     "alphas"
   ],

@@ -469,7 +469,7 @@ rules). The schema is `docs/schema/polars.schema.json`. For a copy of
 `test.avl` with its side file, `--alpha 0,4`, shortened (`...`):
 
 ```text
-{"alphas":[{"alpha":0.0,"strips":[{"cd":0.022747652315728565,"cl":0.5782872703019577,"cm":-0.022363854292215136,"mach":0.0,"re":2050269.5977858643,"strip":1,"table_cd":0.010203599455420365,"table_cm":-0.02464048582898194},...]},...],"case":1,"file":"polar.avl","polars":"polar.polars","run":"polar.run"}
+{"alphas":[{"alpha":0.0,"strips":[{"cd":0.022747652315728565,"cl":0.5782872703019577,"cm":-0.022363854292215136,"mach":0.0,"re":2050269.5977858643,"strip":1,"table_cd":0.010203599455420365,"table_cm":-0.02464048582898194},...]},...],"case":1,"designs":{},"file":"polar.avl","polars":"polar.polars","run":"polar.run"}
 ```
 
 | Key | Type | Meaning |
@@ -477,6 +477,7 @@ rules). The schema is `docs/schema/polars.schema.json`. For a copy of
 | `file` | string | The `.avl` file's name as given |
 | `run` | string | The `.run` file read beside it |
 | `case` | integer | The run case whose state the sweep varies, from 1 |
+| `designs` | object | Every design variable of the case and its value (`--design`, zero otherwise); empty without design variables |
 | `polars` | string | The side file beside the `.avl` file (NAME.polars) |
 | `alphas` | array | One object per `--alpha` value, in the order given: `alpha` (degrees) and `strips` |
 

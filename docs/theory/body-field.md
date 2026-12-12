@@ -1,0 +1,68 @@
+# The flow a body induces at the wing: slender-body theory
+
+AVL models each fuselage or pod as a line of sources and doublets on its axis. The surfaces feel that flow through the boundary condition at their control points, so it changes the circulation. This page checks the velocity the body induces at the wing and tail against slender-body theory. The result to take away: away from the body, AVL's body field matches slender-body theory to within 0.5%. Close to the body it matches to within 2 to 5%, depending on how many body nodes the file gives. The familiar 2D cylinder formula `R²/y²` holds only near the body.
+
+## In short
+
+A body at an angle of attack pushes the crossflow around itself, much like a cylinder in a side wind. Next to the body this gives the wing an upwash, so a wing root near the fuselage sees a larger angle of attack. The body also displaces the oncoming flow, speeding it up beside the widest part and slowing it near the tail. Slender-body theory describes both effects with simple line distributions along the body axis. AVL uses the same kind of line, cut into straight segments of constant strength, so the two agree once the point is a few body radii away.
+
+## Theory
+
+For a slender body of radius `R(x)` in a free stream `U` at angle of attack `α` (Munk [1]; Ashley and Landahl [2], chapter 6), the flow splits into two parts.
+
+- **Crossflow** (`U sin α` across the axis): each section behaves like a 2D cylinder, which is a 2D doublet. Along the axis this is a line of 3D doublets of density `−2π R² U sin α` along z.
+- **Displacement** (`U cos α` along the axis): a line of sources of density `U cos α dS/dx` with `S = π R²`.
+
+The velocity at a point is the integral of the 3D doublet and source fields along the axis (Katz and Plotkin [3], section 3.5):
+
+```text
+w = ∫ −2π R² U sin α (3 Δz²/r² − 1) / (4π r³) dx
+u = ∫ U cos α (dS/dx) Δx / (4π r³) dx
+```
+
+It has two limits.
+
+- **Close to the body**, the 2D cylinder: `w = U sin α R² (y² − Δz²) / (y² + Δz²)²`. It changes sign on the lines Δz = ±y.
+- **Far from the body**, a point doublet of moment `2 U sin α Vol` and a source-sink pair of moment `U cos α Vol`. Both decay as `r⁻³`. Beside the body they give `w = 2 U sin α Vol / (4π r³)` and `u = U cos α Vol / (4π r³)`.
+
+## How AVL does it
+
+- `aic.f` `SRDSET` sets one source and one doublet strength per body segment (between two body nodes) for each of the six unit flows (three free-stream components and three rotations). It uses the segment's radius and its change in area. A body on a y symmetry plane gets half the area, because its image adds the other half.
+- `aic.f` `SRDVELC` gives the velocity of each segment's source and doublet line, and `asetup.f` adds the bodies' velocity at the control points (`WCSRD`) to the right-hand side of every solve.
+- At the bound legs (`WVSRD`) the body velocity enters the surface forces only when `LNFLD_WV` is set (`avl.f`). That flag is off by default, so with the default the body changes the surface loads only through the circulation (see T2008).
+
+## In RAVL
+
+- [`ravl_aero::body_velocities`](../../crates/ravl-aero/src/body_setup.rs) ports `SRDSET` and `SRDVELC` for every body and every vortex element. [`ravl_aero::velsum`](../../crates/ravl-aero/src/velsum.rs) adds the result into the total velocity.
+- [`ravl_theory::analytic::slender_body_velocity`](../../crates/ravl-theory/src/analytic.rs) integrates the slender-body lines along an axis whose radius and height are taken as linear between AVL's body nodes. It uses 20 000 midpoint steps.
+- [`ravl_theory::body_field::gaps`](../../crates/ravl-theory/src/body_field.rs) splits RAVL's body velocity at each bound leg (total minus the horseshoes' own) into its crossflow and axial parts and compares each with theory.
+
+## Checks
+
+| Key | Value | Finding | Test |
+|---|---|---|---|
+| `bd_wing_near` | 5.04% | bd wing, largest gap beyond 4 body radii (12 body nodes) | `body_upwash.rs` (T2009) |
+| `bd_wing_far` | 0.49% | bd wing, largest gap beyond 15 body radii | `body_upwash.rs` (T2009) |
+| `supra_inner_near` | 1.74% | supra inner wing, beyond 4 radii (28 body nodes) | `supra_body_field.rs` (T2010) |
+| `supra_inner_far` | 0.25% | supra inner wing, beyond 15 radii | `supra_body_field.rs` (T2010) |
+| `supra_outer_far` | 0.24% | supra outer wing, which lies wholly beyond 15 radii | `supra_body_field.rs` (T2010) |
+| `supra_stab_near` | 1.00% | supra stabilizer, which lies wholly inside 15 radii | `supra_body_field.rs` (T2010) |
+| `bd_volume_gap` | 0.53% | π ∫ R² dx over the nodes, above AVL's bd body volume | `body_upwash.rs` (T2009) |
+
+A bound leg's gap is the larger of two measures: how far the crossflow upwash ratio (theory over AVL) is from 1, and the axial difference divided by the largest axial speed on its strip. The axial velocity changes sign near the trailing edge inboard. `crates/ravl-theory/tests/body_field_page.rs` (T2011) recomputes each value in this table and checks it to the digits shown. The other claims:
+
+- `body_upwash.rs` (T2009): the crossflow and axial parts add up to the whole body velocity to 1e-15. On bd the 2D cylinder formula is 29% high at y = 4.6 and 6.6 times too high at the tip. The point doublet is 8 to 15% high beyond y = 30. The local decay exponent of the leading-edge upwash is 2.06 inboard and 3.16 outboard.
+- The lib test `slender_body_velocity_limits`: the integral gives the 2D cylinder field in the middle of a long cylinder to 1e-4, and the point doublet and source-pair fields far from an ellipsoid-like body to 1e-4.
+
+## Differences found
+
+- AVL's body field is slender-body theory with segment-wise constant strengths. The gap near the body shrinks as the file gives more body nodes: 5% with bd's 12 nodes against 1.7% with supra's 28.
+- The 2D cylinder formula is not a good estimate of the body's upwash beyond a few radii, because a pod's length is finite: by mid-span the field decays as `r⁻³`, not `r⁻²`. A wing-body interference estimate built on `R²/y²` overstates the effect on the outer wing.
+- By default, AVL's surface forces leave out the velocity that bodies induce at the bound legs (`LNFLD_WV` off). On bd, including it would raise the induced normal force by 15% (T2008). RAVL keeps AVL's default (logged as AVL behaviour).
+
+## References
+
+1. M. M. Munk, "The aerodynamic forces on airship hulls", NACA Report 184, 1924.
+2. H. Ashley and M. Landahl, *Aerodynamics of Wings and Bodies*, Addison-Wesley, 1965 (Dover 1985), chapter 6.
+3. J. Katz and A. Plotkin, *Low-Speed Aerodynamics*, 2nd ed., Cambridge University Press, 2001.
+4. M. Drela and H. Youngren, *AVL 3.52 User Primer*, `reference/avl-3.52/avl_doc-AVL350-04242025.txt`.

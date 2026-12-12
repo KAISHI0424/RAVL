@@ -8,5 +8,6 @@
 //! with the list of checks, is linked from `docs/theory/README.md`.
 
 pub mod analytic;
+pub mod body_field;
 pub mod plots;
 pub mod wings;

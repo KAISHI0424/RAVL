@@ -296,3 +296,98 @@ fn w_stops_where_the_input_ends() {
     assert_eq!(read(&dir, "plane.eig"), "old");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// T1183: `N` skips a run case OPER made ill-posed and keeps its old
+/// eigenvalues (AVL's `NEIGEN`/`EVAL` of the first `N`), so `W` writes
+/// them: supra `N` on all cases, OPER drives case 2's beta by CL, `N`
+/// again (case 2 skipped), `W`. The file equals AVL's as `check_file`
+/// compares them, and case 2's lines are the first `N`'s eigenvalues.
+#[test]
+fn w_after_a_skipped_case_keeps_its_old_eigenvalues() {
+    use ravl_aero::oper::{OperContext, oper_session};
+    let keys = std::fs::read_to_string(data().join("supra-skip-w.keys")).unwrap();
+    let (case, mesh) = common::load_case("supra");
+    let RunFile::Read { mut tables, .. } = case.run.clone() else {
+        panic!("supra has a .run file");
+    };
+    let units = UnitNames::from_mass(case.mass.as_ref().unwrap());
+    let title = case.avl.header.title.clone();
+    let file = case.avl.clone();
+    let mut solver = OperSolver::new(case, mesh);
+    let dir = folder("skip");
+    let mut files = Recording {
+        folder: EigFolder(dir.clone()),
+        writes: Vec::new(),
+    };
+    let mut irun = 1;
+    let mut s = ModeSession::default();
+    let mut lines = keys.lines();
+    let mut texts = Vec::new();
+    let mut first = Vec::new();
+    while let Some(menu) = lines.next() {
+        match menu {
+            "mode" => {
+                let mut cx = ModeContext {
+                    tables: &mut tables,
+                    irun: &mut irun,
+                    units: &units,
+                    fildef: "supra",
+                    solver: Some(&mut solver),
+                };
+                let save = EigSave {
+                    title: &title,
+                    files: &mut files,
+                };
+                let (text, end) = mode_session_with_files(
+                    &mut s,
+                    &mut cx,
+                    lines.by_ref(),
+                    |_| unreachable!(),
+                    Some(save),
+                );
+                assert_eq!(end, Ok(()));
+                if first.is_empty() {
+                    first = s.modes.clone();
+                }
+                texts.push(text);
+            }
+            "oper" => {
+                let mut irune = 0;
+                let mut cx = OperContext {
+                    file: &file,
+                    tables: &mut tables,
+                    irun: &mut irun,
+                    irune: &mut irune,
+                    units: &units,
+                    latin1: false,
+                    files: None,
+                    mass: None,
+                    options: None,
+                    references: None,
+                    solver: None,
+                };
+                let (_, end) = oper_session(&mut cx, lines.by_ref());
+                assert_eq!(end, Ok(()));
+            }
+            "quit" => break,
+            other => panic!("{other}"),
+        }
+    }
+    assert_eq!(texts.len(), 2);
+    assert!(texts[1].contains("\n ** Skipping ill-posed run case           2\n"));
+    // Case 2 kept the first N's modes; the others were computed again.
+    assert_eq!(s.modes[1], first[1]);
+    assert_eq!(s.modes.iter().filter(|m| m.len() == 8).count(), 5);
+    assert_eq!(files.writes.len(), 1);
+    let ours = read(&dir, "supra.eig");
+    assert_eq!(
+        check_file("supra.eig", &read(&data(), "supra-skip-w.eig"), &ours),
+        40
+    );
+    let case2: Vec<&str> = ours
+        .lines()
+        .filter(|l| l.starts_with("       2 "))
+        .collect();
+    assert_eq!(case2.len(), 8);
+    let _ = std::fs::remove_dir_all(dir);
+}

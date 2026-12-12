@@ -8,6 +8,7 @@ the keystrokes in `<name>.keys`; the `.log` is the terminal text:
 GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-w.keys > <here>/plane-w.log
 GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-before-n.keys > /dev/null
 GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-w.keys > <here>/supra-w.log
+GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-skip-w.keys > <here>/supra-skip-w.log
 ```
 
 The `.eig` files are what AVL left in the folder, renamed:
@@ -24,6 +25,11 @@ The `.eig` files are what AVL left in the folder, renamed:
 - `supra-w.eig`, `supra2-w.eig`: `supra.eig` and `supra2.eig` after
   `supra-w`: `N` on all five run cases, `W` (all cases), run case `2`,
   `W supra2.eig` (case 2 only).
+
+- `supra-skip-w.eig` (T1183): `supra.eig` after `supra-skip-w`: MODE
+  `N` on all cases, OPER drives case 2's beta by CL (`b c 0.5`), MODE
+  `0`, `N` ("** Skipping ill-posed run case 2"), `W`: case 2's lines are
+  the first `N`'s eigenvalues.
 
 `crates/ravl-aero/tests/mode_w.rs` replays them with
 `mode_session_with_files` and OPER's solver.

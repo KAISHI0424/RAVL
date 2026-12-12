@@ -673,3 +673,60 @@ pub fn read_sweep_sensitivity_csv(
     }
     Ok(rows)
 }
+
+/// A table of [`crate::eigen::stability_margin`] for all 36 force and
+/// moment derivatives over one range of `scales`: derivative, its value,
+/// the scale and value where a mode first crosses neutral stability, the
+/// mode's frequency there and `unstable` or `stable` for the side it
+/// crosses to, or `none` when nothing crosses; when the number of modes
+/// changes along the range (a mode drops under AVL's size filter), the row
+/// says at which scale instead. Numbers in `{:.4e}` form, 13 columns wide.
+/// A RAVL addition.
+///
+/// # Errors
+/// The first state SYSMAT or the eigensolver refuses
+/// ([`crate::eigen::MarginError::State`]).
+pub fn margin_table(
+    inp: &crate::sysmat::SysInputs,
+    scales: &[f64],
+) -> Result<String, crate::eigen::MarginError> {
+    let num = |x: f64| {
+        let t = format!("{x:.4e}");
+        format!("{t:>13}")
+    };
+    let mut out = String::from(" Neutral-stability margins (derivative times scale)\n");
+    out.push_str(&format!(
+        "   {:<10}{:>13}{:>13}{:>13}{:>13}  {}\n",
+        "derivative", "value", "scale", "at value", "freq", "turns"
+    ));
+    for d in crate::eigen::Derivative::all() {
+        let value = if d.moment {
+            inp.cmtot_u[d.component][d.axis]
+        } else {
+            inp.cftot_u[d.component][d.axis]
+        };
+        out.push_str(&format!("   {:<10}{}", d.name(), num(value)));
+        match crate::eigen::stability_margin(inp, d, scales) {
+            Err(crate::eigen::MarginError::Tracking(e)) => out.push_str(&format!(
+                "  untracked: scale {} has {} modes, not {}\n",
+                num(scales[e.index]).trim(),
+                e.found,
+                e.expected
+            )),
+            Err(e) => return Err(e),
+            Ok(Some(m)) => out.push_str(&format!(
+                "{}{}{}  {}\n",
+                num(m.scale),
+                num(m.value),
+                num(m.frequency),
+                if m.destabilizing {
+                    "unstable"
+                } else {
+                    "stable"
+                }
+            )),
+            Ok(None) => out.push_str(&format!("{:>13}\n", "none")),
+        }
+    }
+    Ok(out)
+}

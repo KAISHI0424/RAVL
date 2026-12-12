@@ -1898,7 +1898,7 @@ impl Model<'_> {
             RunFile::Read { .. } => json!(self.run_path.display().to_string()),
             _ => Value::Null,
         };
-        let v = json!({
+        let mut v = json!({
             "file": self.name,
             "run": run,
             "case": case,
@@ -1906,6 +1906,10 @@ impl Model<'_> {
             "derivatives": derivatives,
             "rows": rows,
         });
+        // T1113: the side file `--polars` read, as given.
+        if let Some(p) = &self.listings.polars {
+            v["polars"] = Value::String(p.display().to_string());
+        }
         format!("{v}\n")
     }
 

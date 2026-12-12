@@ -1037,6 +1037,56 @@ fn listing_polars_output() {
     }
 }
 
+/// T1113: `ravl grid --json --polars` names the side file; its rows are
+/// the polar CSV's bit for bit, and the plain JSON has no `polars` key.
+#[test]
+fn grid_polars_output() {
+    use ravl_aero::sweep::{OUTPUTS, read_table_csv};
+    let s = schema("grid.schema.json");
+    let data = workspace_root().join("tests/data/polars");
+    let (run, side) = (data.join("section.run"), data.join("section.polars"));
+    let base = [
+        "grid",
+        "testcdcl-section.avl",
+        "--run",
+        run.to_str().unwrap(),
+        "--vary",
+        "alpha=-2:6:3",
+    ];
+    let polar = [&base[..], &["--polars", side.to_str().unwrap()]].concat();
+    let v = ravl(&runs_dir(), &[&polar[..], &["--json"]].concat());
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["polars"], side.to_str().unwrap());
+    for wrong in [json!(1), json!(""), json!(null)] {
+        let mut m = v.clone();
+        m["polars"] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "polars {wrong}");
+    }
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(runs_dir())
+        .args(&polar)
+        .output()
+        .unwrap();
+    let table = read_table_csv(&String::from_utf8(out.stdout).unwrap()).unwrap();
+    let rows = v["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    for (row, r) in rows.iter().zip(&table) {
+        let got = r.result.as_ref().unwrap();
+        for (k, name) in OUTPUTS.iter().enumerate() {
+            assert_eq!(
+                row["outputs"][name].as_f64().unwrap().to_bits(),
+                got[k].to_bits(),
+                "{name}"
+            );
+        }
+    }
+    let plain = ravl(&runs_dir(), &[&base[..], &["--json"]].concat());
+    assert_eq!(check_against(&plain, &s), None);
+    assert!(plain.get("polars").is_none());
+    assert_ne!(plain["rows"], v["rows"]);
+}
+
 /// T1107: `ravl modes --json --rate-terms` says so.
 #[test]
 fn modes_rate_terms_output() {

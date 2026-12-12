@@ -27,6 +27,11 @@
     "derivatives": {
       "type": "boolean"
     },
+    "polars": {
+      "type": "string",
+      "minLength": 1,
+      "description": "ravl grid --polars FILE: the side file as given (T1113)."
+    },
     "rows": {
       "type": "array",
       "items": {

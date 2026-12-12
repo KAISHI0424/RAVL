@@ -417,6 +417,7 @@ schema is `docs/schema/grid.schema.json`. For `test.avl` with
 | `controls` | array | The control names, in the order of each row's `delcon` |
 | `derivatives` | boolean | Whether the solved rows carry `derivatives` (`--derivatives`) |
 | `rows` | array | One object per state, in the CSV's order (the first `--vary` slowest) |
+| `polars` | string | Only with `--polars FILE` (T1113): the side file as given; the outputs then hold the section polars' drag and moments |
 
 Each row holds `alpha` and `beta` (radians), `wrot` (the rotation rate in
 geometry axes, per unit speed and length, as the CSV's `wx`, `wy`, `wz`),

@@ -1263,7 +1263,6 @@ fn margin(
     scales: &[f64],
     cut_at_drop: bool,
 ) -> Result<(Option<StabilityMargin>, Option<usize>), MarginError> {
-    use crate::sysmat::ip;
     let scaled = |s: f64| {
         let mut p = inp.clone();
         let t = if derivative.moment {
@@ -1274,6 +1273,44 @@ fn margin(
         t[derivative.component][derivative.axis] *= s;
         p
     };
+    let base = if derivative.moment {
+        inp.cmtot_u[derivative.component][derivative.axis]
+    } else {
+        inp.cftot_u[derivative.component][derivative.axis]
+    };
+    margin_by(scaled, base, scales, cut_at_drop)
+}
+
+/// Like [`stability_margin_until_drop`] for the mass or a principal
+/// inertia ([`MassParameter`]) times each of `scales`: the first crossing
+/// before the mode count changes, refined to `1e-10` in the scale, and the
+/// scale where the count changed. `value` in the answer is the scaled
+/// mass property. A RAVL addition.
+///
+/// # Errors
+/// A state SYSMAT or the eigensolver refuses ([`MarginError::State`]),
+/// such as a scale of zero.
+pub fn mass_margin(
+    inp: &crate::sysmat::SysInputs,
+    parameter: MassParameter,
+    scales: &[f64],
+) -> Result<(Option<StabilityMargin>, Option<f64>), MarginError> {
+    let k = parameter.index();
+    let scaled = |s: f64| {
+        let mut p = inp.clone();
+        p.parval[k] *= s;
+        p
+    };
+    margin_by(scaled, inp.parval[k], scales, true).map(|(m, stop)| (m, stop.map(|i| scales[i])))
+}
+
+fn margin_by(
+    scaled: impl Fn(f64) -> crate::sysmat::SysInputs,
+    base: f64,
+    scales: &[f64],
+    cut_at_drop: bool,
+) -> Result<(Option<StabilityMargin>, Option<usize>), MarginError> {
+    use crate::sysmat::ip;
     let solve = |index: usize, s: f64| -> Result<Vec<Mode>, SensitivitySweepError> {
         let p = scaled(s);
         let a = crate::sysmat::sysmat(&p)
@@ -1303,11 +1340,6 @@ fn margin(
     let (lo, hi) = (scales[c.state], scales[c.state + 1]);
     let r = refine_crossing(|s| solve(c.state, s).unwrap_or_default(), &c, lo, hi, 1e-10)
         .expect("the crossing's own bracket crosses");
-    let base = if derivative.moment {
-        inp.cmtot_u[derivative.component][derivative.axis]
-    } else {
-        inp.cftot_u[derivative.component][derivative.axis]
-    };
     Ok((
         Some(StabilityMargin {
             scale: r.parameter,

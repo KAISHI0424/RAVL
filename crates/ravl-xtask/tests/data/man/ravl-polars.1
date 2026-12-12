@@ -1,0 +1,40 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH ravl-polars 1  "ravl-polars 0.0.1" 
+.SH NAME
+ravl\-polars \- Write each strip\*(Aqs polar over an alpha sweep (a RAVL addition): the run case\*(Aqs state solved with the section polars beside the .avl file (NAME.polars) at each alpha, every strip\*(Aqs Reynolds and Mach number, alpha, cl, cd and cm with its table\*(Aqs cd and cm at that cl, as CSV
+.SH SYNOPSIS
+\fBravl polars\fR [\fB\-\-case\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-alpha\fR> <\fIFILE\fR> 
+.SH DESCRIPTION
+Write each strip\*(Aqs polar over an alpha sweep (a RAVL addition): the run case\*(Aqs state solved with the section polars beside the .avl file (NAME.polars) at each alpha, every strip\*(Aqs Reynolds and Mach number, alpha, cl, cd and cm with its table\*(Aqs cd and cm at that cl, as CSV
+.SH OPTIONS
+.TP
+\fB\-\-case\fR \fI<N>\fR [default: 1]
+The run case, from 1; its other variables stay at its state (trimmed from a fresh session when it needs trim)
+.TP
+\fB\-\-alpha\fR \fI<DEG,...>\fR
+The angles of attack (degrees), comma\-separated
+.TP
+\fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
+Write the CSV into this file instead of standard output
+.TP
+\fB\-\-force\fR
+Replace an existing \-\-output file
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+<\fIFILE\fR>
+The .avl file (with NAME.polars, the .run file, and the .mass file for the units, beside it)
+.SH VERSION
+v0.0.1
+Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL\-3.0\-or\-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.

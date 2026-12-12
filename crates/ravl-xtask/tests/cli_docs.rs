@@ -74,6 +74,7 @@ fn every_option_is_on_the_page() {
             "grid",
             "response",
             "locus",
+            "polars",
             "replay",
             "completions"
         ]
@@ -118,7 +119,7 @@ fn every_option_is_on_the_page() {
             }
         }
     }
-    assert_eq!(options, 156);
+    assert_eq!(options, 161);
 }
 
 #[test]

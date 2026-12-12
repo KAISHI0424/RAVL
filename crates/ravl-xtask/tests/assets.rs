@@ -261,6 +261,16 @@ fn the_command_line_is_the_programs() {
                     "quiet".into()
                 ]
             ),
+            (
+                "polars".to_string(),
+                vec![
+                    "case".into(),
+                    "alpha".into(),
+                    "output".into(),
+                    "force".into(),
+                    "quiet".into()
+                ]
+            ),
             ("replay".to_string(), vec!["dir".into(), "check".into()]),
             ("completions".to_string(), vec![]),
         ]
@@ -333,6 +343,7 @@ fn man_pages_match_the_snapshots() {
             "ravl-grid.1",
             "ravl-response.1",
             "ravl-locus.1",
+            "ravl-polars.1",
             "ravl-replay.1",
             "ravl-completions.1",
             "ravl-help.1"
@@ -408,6 +419,7 @@ fn xtask_writes_every_asset() {
         "ravl-grid.1",
         "ravl-response.1",
         "ravl-locus.1",
+        "ravl-polars.1",
         "ravl-replay.1",
         "ravl-completions.1",
         "ravl-help.1",

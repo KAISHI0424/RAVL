@@ -108,6 +108,9 @@ fn help_lists_every_subcommand() {
                 "  locus        Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode",
             ))
             .stdout(predicate::str::contains(
+                "  polars       Write each strip's polar over an alpha sweep (a RAVL addition): the run case's state solved with the section polars beside the .avl file (NAME.polars) at each alpha, every strip's Reynolds and Mach number, alpha, cl, cd and cm with its table's cd and cm at that cl, as CSV",
+            ))
+            .stdout(predicate::str::contains(
                 "  replay       Feed an AVL keystroke file (what one types after starting avl FILE) through RAVL's replays of AVL's OPER and MODE menus and print their terminal text (a RAVL addition); a command RAVL does not replay stops it with exit code 2",
             ))
             .stdout(predicate::str::contains(

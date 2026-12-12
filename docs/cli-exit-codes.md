@@ -16,14 +16,17 @@ and exits with 2.
 
 Each row below is run by a test (`crates/ravl-cli/tests/exit_codes.rs`),
 in order, in a copy of AVL's sample folder (`reference/avl-3.52/runs`) with
-seven extra files: `refused.avl`, whose only line is a title, so AVL
+eleven extra files: `refused.avl`, whose only line is a title, so AVL
 refuses it; `kept.avl`, a copy of `vanilla.avl`; `kept.avl.bak`, so
 `ravl fmt --write` can't keep its backup; and `stops.avl`, a copy of
 `vanilla.avl` whose run-case file `stops.run` has a blank value, on which
 AVL's start-up stops; and `fs.txt`, AVL's strip-force MRF file for
 `vanilla` (`reference/outputs/vanilla/mrf/fs-1.txt`); and `oper.keys`,
 AVL keystrokes that solve plane's run case 1 in OPER (`oper`, `x`, a
-blank line, `quit`).
+blank line, `quit`); and `polar.avl`, a copy of `test.avl`, with
+`polar.run` and `polar.polars` (`tests/data/polars/test.run` and
+`test.polars`) and the two section tables they name, `root.csv` and
+`tip.csv`.
 
 | Command line | What happens | Code |
 |--------------|--------------|------|
@@ -121,6 +124,9 @@ blank line, `quit`).
 | `ravl locus plane.avl --speed 10:30:5` | Prints run case 1's eigenvalues at five speeds | 0 |
 | `ravl locus plane.avl --mass 0:1:2` | SYSMAT refuses a zero mass | 1 |
 | `ravl locus plane.avl --speed 10:30` | The sweep needs a count | 2 |
+| `ravl polars polar.avl --alpha 0,2` | Writes every strip's polar at alpha 0 and 2 as CSV | 0 |
+| `ravl polars vanilla.avl --alpha 1` | vanilla.avl has no `vanilla.polars` beside it | 1 |
+| `ravl polars vanilla.avl` | The sweep needs `--alpha` | 2 |
 | `ravl replay plane.avl oper.keys` | Prints OPER's text for the keystrokes | 0 |
 | `ravl replay plane.avl missing.keys` | The keystroke file can't be read | 1 |
 | `ravl replay plane.avl` | The keystroke file is missing | 2 |

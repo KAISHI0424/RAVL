@@ -11,6 +11,7 @@ mod input;
 mod locus;
 mod mass;
 mod modes;
+mod polars;
 mod replay;
 mod response;
 mod runcases;
@@ -234,6 +235,14 @@ fn run(cli: Cli) -> ExitCode {
             };
             locus::run(&file, case, swept, (approximate, rate_terms), quiet)
         }
+        Command::Polars {
+            file,
+            case,
+            alpha,
+            output,
+            force,
+            quiet,
+        } => polars::run(&file, case, &alpha, (output.as_deref(), force), quiet),
         Command::Run {
             file,
             avl,

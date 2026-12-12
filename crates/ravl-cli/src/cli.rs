@@ -857,6 +857,40 @@ pub enum Command {
         #[arg(short, long)]
         quiet: bool,
     },
+    /// Write each strip's polar over an alpha sweep (a RAVL addition): the
+    /// run case's state solved with the section polars beside the .avl
+    /// file (NAME.polars) at each alpha, every strip's Reynolds and Mach
+    /// number, alpha, cl, cd and cm with its table's cd and cm at that cl,
+    /// as CSV
+    Polars {
+        /// The .avl file (with NAME.polars, the .run file, and the .mass
+        /// file for the units, beside it)
+        file: PathBuf,
+        /// The run case, from 1; its other variables stay at its state
+        /// (trimmed from a fresh session when it needs trim)
+        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
+        case: usize,
+        /// The angles of attack (degrees), comma-separated
+        #[arg(
+            long,
+            value_name = "DEG,...",
+            required = true,
+            value_delimiter = ',',
+            value_parser = finite,
+            allow_negative_numbers = true
+        )]
+        alpha: Vec<f64>,
+        /// Write the CSV into this file instead of standard output
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
+    },
     /// Feed an AVL keystroke file (what one types after starting avl
     /// FILE) through RAVL's replays of AVL's OPER and MODE menus and print
     /// their terminal text (a RAVL addition); a command RAVL does not
@@ -1206,6 +1240,7 @@ impl Command {
             | Command::Run { .. }
             | Command::Loads { .. }
             | Command::Locus { .. }
+            | Command::Polars { .. }
             | Command::Grid { .. }
             | Command::Replay { .. }
             | Command::Trim { .. }
@@ -1282,6 +1317,7 @@ mod tests {
                 "grid",
                 "response",
                 "locus",
+                "polars",
                 "replay",
                 "completions"
             ]

@@ -41,9 +41,9 @@ pub use geom::{
 pub use mrf::{Eigenvalue, LISTING_KINDS, MrfFile, MrfRow, fortran_number, parse_eig, parse_mrf};
 pub use probes::{parse_probe, probe_rows, probe_text, probes_dir};
 pub use solver::{
-    DerivRow, EXTRA_SOLVER_CASES, FarFieldRow, FlightState, ForceRow, SOLVER_CASES, SecondState,
-    SolverDump, SpanRow, SurfaceLocalRow, TotalRow, TraceRow, TraceVelRow, VISCOUS_CASES, VelRow,
-    parse_solver, reference_solver, solver_keys, solver_rows,
+    DerivRow, EXTRA_SOLVER_CASES, FarFieldRow, FlightState, ForceRow, MACH_CASES, SOLVER_CASES,
+    SecondState, SolverDump, SpanRow, SurfaceLocalRow, TotalRow, TraceRow, TraceVelRow,
+    VISCOUS_CASES, VelRow, parse_solver, reference_solver, solver_keys, solver_rows,
 };
 pub use sysmat::{SYS_CASES, StateSystem, SysState, SystemMatrices, parse_sys, sys_dump};
 pub use trmset::{TrimSetupState, looping_setup_states, parse_trim_setup, trim_setup_states};
@@ -119,7 +119,7 @@ pub fn runs_dir() -> PathBuf {
 
 /// The folder holding a solver-dump sample's `.avl` file: AVL's sample
 /// folder, or `tests/data/machdumps` for T363's copies of vanilla at other
-/// Mach numbers ([`crate::solver::MACH_CASES`]).
+/// Mach numbers ([`MACH_CASES`]).
 #[must_use]
 pub fn solver_case_dir(case: &str) -> PathBuf {
     if solver::MACH_CASES.contains(&case) {

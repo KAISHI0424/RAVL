@@ -1,0 +1,13 @@
+# tools/probes/stagetime/run.sh b737 (T996), 2026-12-12, Intel Xeon 2.30GHz (4 cores; AVL is serial),
+# AVL 3.52 built -O -fomit-frame-pointer -fdefault-real-8. Columns: stage, wall s, CPU s (per call for gamsum, velsum, aero: 20 calls).
+stage input+encalc     0.003754     0.003754
+# vortices 1505
+stage aic     0.172677     0.171364
+stage lu     0.583499     0.581210
+stage bodies     0.000159     0.000111
+stage velocity-matrix     0.128549     0.128480
+stage unit-solutions     0.046949     0.046819
+stage gamsum     0.000048     0.000048
+stage velsum     0.839374     0.836385
+stage aero     0.001016     0.001014
+# CLTOT  9.852168E-01

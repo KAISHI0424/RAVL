@@ -7,6 +7,7 @@
 //! 1e-12 of the hand formula), and the solve differs from the plain one.
 //! T1130: `PolarSession::swept` switches it on with the swept Mach numbers.
 //! T1133: `PolarSession::strip_polars` labels each strip with its conditions.
+//! T1134: `PolarSession::strip_polar_with_table` pairs it with the lookups.
 
 use ravl_aero::exec::{OperatingPoint, Prepared};
 use ravl_aero::polar::{
@@ -248,4 +249,66 @@ fn session_strip_polars() {
         plain.strip_polars(&mesh, &[], &[]).unwrap_err().to_string(),
         "no states"
     );
+}
+
+/// T1134: a strip's sweep polar beside its section table: each row's cd
+/// and cm equal the strip's lookup at the row's cl bit for bit (swept:
+/// at cl / cos^2, scaled by cos^2); a strip without a polar gives `None`.
+#[test]
+fn strip_polar_beside_its_table() {
+    use ravl_aero::polar::{PolarSession, StripConditions};
+    let tan30 = 30f64.to_radians().tan();
+    let file = parse_avl(&wing(4.0 * tan30)).unwrap();
+    let mesh = Mesh::from_avl(&file, std::path::Path::new("."), false).unwrap();
+    let xyz = [0.25, 0.0, 0.0];
+    let n = mesh.strips.len();
+    let conditions = StripConditions {
+        reynolds: (0..n).map(|j| 8e5 + 1e4 * j as f64).collect(),
+        mach: vec![0.0; n],
+    };
+    let p = Prepared::new(&file, &mesh, 0.0, xyz, xyz).unwrap();
+    let plain = PolarSession::new(polars(), &file, &mesh, conditions).unwrap();
+    let swept = plain.clone().swept(&mesh);
+    let points: Vec<OperatingPoint> = (0..4).map(|i| at(0.03 * f64::from(i))).collect();
+    for session in [&plain, &swept] {
+        let sols: Vec<_> = session
+            .sweep(&p, &file, &mesh, &points, &[])
+            .into_iter()
+            .map(Result::unwrap)
+            .collect();
+        let sets = session.strip_polars(&mesh, &points, &sols).unwrap();
+        for (j, set) in sets.iter().enumerate() {
+            let got = session.strip_polar_with_table(j, set).unwrap();
+            assert_eq!(got.len(), set.cl.len());
+            let c2 = session.sweep_cos.as_ref().map_or(1.0, |c| c[j] * c[j]);
+            for (row, &cl) in got.iter().zip(&set.cl) {
+                let w = strip_lookup(
+                    &session.polars,
+                    &session.weights[j],
+                    cl / c2,
+                    session.conditions.reynolds[j],
+                    0.0,
+                )
+                .unwrap();
+                let want = if session.sweep_cos.is_some() {
+                    (w.cd * c2, w.cm * c2)
+                } else {
+                    (w.cd, w.cm)
+                };
+                assert_eq!(row.0.to_bits(), want.0.to_bits(), "strip {j}");
+                assert_eq!(row.1.to_bits(), want.1.to_bits(), "strip {j}");
+            }
+        }
+    }
+    // No polar on the wing: `None`.
+    let mut bare = plain.clone();
+    bare.polars.sections = vec![vec![None, None]];
+    let set = &bare
+        .strip_polars(
+            &mesh,
+            &points[..1],
+            &[p.solve(&file, &mesh, &points[0], &[]).unwrap()],
+        )
+        .unwrap()[0];
+    assert_eq!(bare.strip_polar_with_table(0, set), None);
 }

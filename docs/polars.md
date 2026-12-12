@@ -165,7 +165,9 @@ per section, `none` for a section without a polar.
   Mach numbers.
   `PolarSession::strip_polars` does the same for a sweep solved through a
   session, each strip's set at the session's Reynolds and Mach number for
-  that strip.
+  that strip; `PolarSession::strip_polar_with_table` pairs such a set
+  with the strip's section lookups at the same cl (cd and cm per row), so
+  the GUI can draw the sweep's strip polar and its section polar together.
 - Simple sweep theory (RAVL's option, off by default):
   `PolarSetup::swept` sets the setup's `sweep_cos` to each strip's
   `quarter_chord_sweep_cos`; every lookup through the setup then asks the

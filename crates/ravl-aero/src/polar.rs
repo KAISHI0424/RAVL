@@ -2085,6 +2085,32 @@ impl PolarSession {
         Ok(sets)
     }
 
+    /// A strip's sweep polar (one of [`PolarSession::strip_polars`]'s
+    /// sets) beside its section polars: per row, the cd and cm that the
+    /// strip's lookup ([`strip_lookup`], at the strip's Reynolds and Mach
+    /// number, swept when [`PolarSession::swept`] is on) gives at the row's
+    /// cl, for the GUI to draw both on one chart; `None` for a strip
+    /// whose sections have no polar.
+    ///
+    /// # Panics
+    /// If `strip` is not one of the session's strips.
+    #[must_use]
+    pub fn strip_polar_with_table(&self, strip: usize, set: &PolarSet) -> Option<Vec<(f64, f64)>> {
+        let w = &self.weights[strip];
+        let (re, mach) = (self.conditions.reynolds[strip], self.conditions.mach[strip]);
+        let at = |cl: f64| strip_lookup(&self.polars, w, cl, re, mach);
+        set.cl
+            .iter()
+            .map(|&cl| {
+                match &self.sweep_cos {
+                    Some(c) => swept_lookup(at, cl, c[strip]),
+                    None => at(cl),
+                }
+                .map(|p| (p.cd, p.cm))
+            })
+            .collect()
+    }
+
     /// The session's [`PolarSetup`].
     #[must_use]
     pub fn setup(&self) -> PolarSetup<'_> {

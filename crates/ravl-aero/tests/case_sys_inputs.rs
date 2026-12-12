@@ -146,3 +146,49 @@ fn parameters_with_a_run_file_are_the_tables() {
         );
     }
 }
+
+/// T1148: AVL's `MSET 0` on plane without its `.run` file: the start-up
+/// tables (`startup_tables`) with the mass file applied (`put_mass` over
+/// `mset_cases(0, 1)`) print as OPER's `M` listing of the recorded session
+/// tests/data/norunparams/plane-mset byte for byte; the CG is the mass
+/// file's in Lunit bit for bit and the other parameters are unchanged.
+#[test]
+fn mset_without_a_run_file_is_avls() {
+    use ravl_io::run::mass::{MassValues, mset_cases, put_mass};
+    use ravl_io::run::tables::Parameter as P;
+    let (case, mesh) = plane_without_run();
+    let before = ravl_aero::startup_tables(&case, mesh.n_controls);
+    let mut tables = before.clone();
+    let m = MassValues::from_file(case.mass.as_ref());
+    let cases = mset_cases(0, tables.nrun).unwrap();
+    put_mass(&mut tables, cases, &m);
+    let units = UnitNames::from_mass(case.mass.as_ref().unwrap());
+    let ours = ravl_dyn::parmod::parameter_listing(
+        1,
+        1,
+        tables.titles[0].as_deref(),
+        &tables.parval[0],
+        &units,
+    );
+    let log =
+        std::fs::read_to_string(workspace_root().join("tests/data/norunparams/plane-mset.log"))
+            .unwrap()
+            .replace("\r\n", "\n");
+    let start = log.find("     Parameters of run case").expect("M listing");
+    let end = start + log[start..].find("MU dCM_u").unwrap();
+    let end = end + log[end..].find('\n').unwrap() + 1;
+    assert_eq!(ours, format!("\n{}", &log[start..end]));
+    let p = &tables.parval[0];
+    for (k, par) in [P::XCg, P::YCg, P::ZCg].into_iter().enumerate() {
+        assert_eq!(
+            p[par as usize].to_bits(),
+            (m.cg[k] / m.length_unit).to_bits()
+        );
+    }
+    assert_ne!(p[P::XCg as usize], before.parval[0][P::XCg as usize]);
+    for (k, (a, b)) in p.iter().zip(&before.parval[0]).enumerate() {
+        if ![P::XCg, P::YCg, P::ZCg].iter().any(|&q| q as usize == k) {
+            assert_eq!(a.to_bits(), b.to_bits(), "parameter {k}");
+        }
+    }
+}

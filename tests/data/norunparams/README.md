@@ -14,3 +14,8 @@ OPER, `M` (PARMOD's list of the one run case), blank lines out of
 PARMOD, OPER and AVL. `crates/ravl-aero/tests/case_sys_inputs.rs` prints
 `case_parameters`' list with `parameter_listing` and compares it with
 the log byte for byte.
+
+`plane-mset.keys` / `plane-mset.log` (T1148): the same folder, `MSET 0`
+at the top level (MASPUT on the one run case: the CG moves to the mass
+file's), then OPER `M`. `case_sys_inputs.rs` applies `put_mass` to
+`startup_tables` and compares the listing byte for byte.

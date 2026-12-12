@@ -156,6 +156,13 @@ per section, `none` for a section without a polar.
   count, `polar_table_csv` writes the sweep table of `ravl_aero::sweep`
   with a `CLAMPED_COLUMN` (`clamped`, the number of clamped strips) before
   `error`, and `read_polar_table_csv` reads it back exactly.
+- Section polars from a sweep: `strip_polars` turns an alpha sweep's
+  solutions into one `PolarSet` per strip (alpha in degrees, the strip's
+  cl, cd and c/4 moment as AVL's FS listing prints them) at given strip
+  Reynolds numbers, for the GUI to plot; write each with
+  `write_polar_csv`, one strip per file. `StripPolarsError` refuses
+  mismatched counts, no states, alphas that do not increase and mixed
+  Mach numbers.
 - Simple sweep theory (RAVL's option, off by default):
   `PolarSetup::swept` sets the setup's `sweep_cos` to each strip's
   `quarter_chord_sweep_cos`; every lookup through the setup then asks the
@@ -241,4 +248,4 @@ The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
 side file: `polar_cl_lookup.rs`, `polar_lookup_props.rs`, `span_polars.rs`, `polar_side_file.rs`, `polar_side_file_props.rs`,
 `case_polars.rs`, `strip_reynolds.rs`. Solving and trimming:
 `polar_drag.rs`, `section_moment.rs`, `polar_solve.rs`,
-`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs` (ravl-aero).
+`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs`, `strip_polars.rs` (ravl-aero).

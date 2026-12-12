@@ -715,6 +715,127 @@ pub fn polar_summary_text(summary: &[SectionPolarSummary]) -> String {
     text
 }
 
+/// Why [`strip_polars`] gave no polars.
+#[derive(Debug, Clone, PartialEq)]
+pub enum StripPolarsError {
+    /// Not one solution per state, or not one Reynolds number per strip.
+    Counts {
+        /// The states.
+        points: usize,
+        /// The solutions.
+        solutions: usize,
+        /// The Reynolds numbers.
+        reynolds: usize,
+        /// The mesh's strips.
+        strips: usize,
+    },
+    /// No states.
+    Empty,
+    /// State `index`'s alpha is not above the one before.
+    AlphaNotIncreasing {
+        /// The state (from 0).
+        index: usize,
+    },
+    /// State `index` has another Mach number than the first.
+    Mach {
+        /// The state (from 0).
+        index: usize,
+    },
+}
+
+impl std::fmt::Display for StripPolarsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Counts {
+                points,
+                solutions,
+                reynolds,
+                strips,
+            } => write!(
+                f,
+                "{points} states, {solutions} solutions, {reynolds} Reynolds numbers for {strips} strips: give one solution per state and one Reynolds number per strip"
+            ),
+            Self::Empty => write!(f, "no states"),
+            Self::AlphaNotIncreasing { index } => write!(
+                f,
+                "state {}: alpha must increase from state to state",
+                index + 1
+            ),
+            Self::Mach { index } => write!(
+                f,
+                "state {}: the Mach number differs from the first state's",
+                index + 1
+            ),
+        }
+    }
+}
+
+impl std::error::Error for StripPolarsError {}
+
+/// Each strip's polar over a RAVL alpha sweep, for plotting section
+/// polars: strip `j`'s [`PolarSet`] at Reynolds number `reynolds[j]` and
+/// the states' Mach number, one row per state with its alpha in degrees
+/// and the strip's cl, cd and c/4 moment in its own axes (the values of
+/// [`crate::outsurf::strip_force_blocks`], AVL's `FS` listing). Write a
+/// strip's set with [`ravl_io::polar::write_polar_csv`] (one strip per
+/// file: two strips of one Reynolds number would merge in one file).
+///
+/// # Errors
+/// [`StripPolarsError`]: the counts, no states, alphas that do not
+/// increase, or Mach numbers that differ.
+pub fn strip_polars(
+    mesh: &ravl_geom::mesh::Mesh,
+    points: &[crate::exec::OperatingPoint],
+    solutions: &[crate::exec::Solution],
+    reynolds: &[f64],
+) -> Result<Vec<PolarSet>, StripPolarsError> {
+    let n = mesh.strips.len();
+    if points.len() != solutions.len() || reynolds.len() != n {
+        return Err(StripPolarsError::Counts {
+            points: points.len(),
+            solutions: solutions.len(),
+            reynolds: reynolds.len(),
+            strips: n,
+        });
+    }
+    let Some(first) = points.first() else {
+        return Err(StripPolarsError::Empty);
+    };
+    for (i, w) in points.windows(2).enumerate() {
+        if w[1].alpha.partial_cmp(&w[0].alpha) != Some(std::cmp::Ordering::Greater) {
+            return Err(StripPolarsError::AlphaNotIncreasing { index: i + 1 });
+        }
+        if w[1].mach.to_bits() != first.mach.to_bits() {
+            return Err(StripPolarsError::Mach { index: i + 1 });
+        }
+    }
+    let mut sets: Vec<PolarSet> = reynolds
+        .iter()
+        .map(|&re| PolarSet {
+            reynolds: re,
+            mach: first.mach,
+            alpha: Vec::with_capacity(points.len()),
+            cl: Vec::with_capacity(points.len()),
+            cd: Vec::with_capacity(points.len()),
+            cm: Vec::with_capacity(points.len()),
+        })
+        .collect();
+    for (point, solution) in points.iter().zip(solutions) {
+        let blocks = crate::outsurf::strip_force_blocks(mesh, solution, point.xyz_ref, 1.0);
+        let starts = blocks.iter().map(|b| b.first_strip - 1);
+        for (start, b) in starts.zip(&blocks) {
+            for (k, r) in b.strips.iter().enumerate() {
+                let set = &mut sets[start + k];
+                set.alpha.push(point.alpha.to_degrees());
+                set.cl.push(r.cl);
+                set.cd.push(r.cd);
+                set.cm.push(r.cm_c4);
+            }
+        }
+    }
+    Ok(sets)
+}
+
 /// Why [`write_side_file`] could not write a side file that reads back
 /// as the given polars.
 #[derive(Debug, Clone, PartialEq)]

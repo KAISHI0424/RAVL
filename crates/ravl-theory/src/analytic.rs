@@ -679,6 +679,50 @@ pub fn rect_tunnel_delta(width: f64, height: f64) -> f64 {
     width * height / (8.0 * PI) * sum
 }
 
+/// Slender-body velocity at `p` induced by a body whose axis and radius
+/// are given at stations `axis = [x, z, R]` (x increasing, y = 0), taken
+/// piecewise linear between them. Returns `[w, u]`: the upwash per unit
+/// crossflow speed (free stream `U sin α` along z) and the axial
+/// velocity per unit axial speed (`U cos α` along x).
+///
+/// The body is a line of 3D dipoles of density `−2π R(x)²` along z (the
+/// crossflow around each circular section) and of sources of density
+/// `dS/dx` with `S = π R²` (the displacement), integrated with `steps`
+/// midpoint steps. Close to the body the dipoles give the 2D cylinder
+/// field `R² (y² − Δz²)/r⁴`; far away a point dipole of moment `2 Vol`.
+///
+/// Source: Munk, "The aerodynamic forces on airship hulls", NACA Report
+/// 184, 1924; Ashley and Landahl, *Aerodynamics of Wings and Bodies*,
+/// chapter 6 (slender-body theory); Katz and Plotkin, *Low-Speed
+/// Aerodynamics*, 2nd ed., section 3.5 (3D doublet).
+pub fn slender_body_velocity(axis: &[[f64; 3]], p: [f64; 3], steps: u32) -> [f64; 2] {
+    let at = |x: f64| {
+        let k = axis
+            .windows(2)
+            .position(|w| w[1][0] >= x)
+            .unwrap_or(axis.len() - 2);
+        let (a, b) = (axis[k], axis[k + 1]);
+        let t = (x - a[0]) / (b[0] - a[0]);
+        (a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2]))
+    };
+    let (x0, x1) = (axis[0][0], axis[axis.len() - 1][0]);
+    let h = (x1 - x0) / f64::from(steps);
+    let (mut w, mut u) = (0.0, 0.0);
+    for k in 0..steps {
+        let xm = x0 + (f64::from(k) + 0.5) * h;
+        let (zm, rm) = at(xm);
+        let (_, ra) = at(xm - 0.5 * h);
+        let (_, rb) = at(xm + 0.5 * h);
+        let d = [p[0] - xm, p[1], p[2] - zm];
+        let r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        let r3 = r2 * r2.sqrt();
+        let m = -2.0 * PI * rm * rm * h;
+        w += m * (3.0 * d[2] * d[2] / r2 - 1.0) / (4.0 * PI * r3);
+        u += PI * (rb * rb - ra * ra) * d[0] / (4.0 * PI * r3);
+    }
+    [w, u]
+}
+
 /// Span efficiency `e = L² / (π q b² D_i)` of the optimally loaded
 /// lifting system whose Trefftz-plane trace is made of the polylines
 /// `traces` (each a list of points `(y, z)` running left to right, the
@@ -1399,6 +1443,29 @@ fn solve_dense(mut a: Vec<Vec<f64>>) -> Vec<f64> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn slender_body_velocity_limits() {
+        // A long cylinder: the 2D crossflow field at the middle, and no
+        // axial velocity (a constant radius has no sources).
+        let cyl = [[-500.0, 0.0, 1.0], [500.0, 0.0, 1.0]];
+        for (y, dz) in [(2.0, 0.0), (3.0, 1.0), (1.5, 2.5)] {
+            let [w, u] = slender_body_velocity(&cyl, [0.0, y, dz], 200_000);
+            let r2: f64 = y * y + dz * dz;
+            let w2 = (y * y - dz * dz) / (r2 * r2);
+            assert!((w - w2).abs() < 1e-4 * w2.abs(), "{y} {dz}: {w} vs {w2}");
+            assert!(u.abs() < 1e-12, "{u}");
+        }
+        // Far away: a point dipole of moment 2 Vol (upwash at the side) and
+        // a source-sink pair for the axial part (u = Vol/(4 pi r^3) at the side).
+        let body = [[-2.0, 0.0, 0.0], [0.0, 0.0, 1.0], [2.0, 0.0, 0.0]];
+        let vol = PI * 4.0 / 3.0;
+        let r = 400.0;
+        let [w, u] = slender_body_velocity(&body, [0.0, r, 0.0], 20_000);
+        let w3 = 2.0 * vol / (4.0 * PI * r * r * r);
+        assert!((w / w3 - 1.0).abs() < 1e-4, "{w} vs {w3}");
+        assert!((u / (0.5 * w3) - 1.0).abs() < 1e-4, "{u}");
+    }
     use super::*;
 
     fn close(a: f64, b: f64, rel: f64) -> bool {

@@ -1199,6 +1199,42 @@ pub fn ground_flat_plate_2d(h_over_c: f64, n: usize) -> (f64, f64, f64) {
     image_flat_plate_2d(h_over_c, n, -1.0)
 }
 
+/// Second-order lift and quarter-chord moment `(cl_αα, cm_αα)` of the
+/// 2D flat plate over the ground of [`ground_flat_plate_2d`]
+/// (`cl ≈ cl_α α + cl_αα α²`, `cm ≈ cm_α α + cm_αα α²`): Kutta-Joukowski
+/// with the local speed `V + u_i` at each bound vortex, where the image
+/// vortices slow the flow, so each vortex's extra force `2 Γ_i u_i` acts
+/// at its own station: `cl_αα = 2 Σ Γ_i u_i`, `cm_αα = −2 Σ Γ_i u_i
+/// (x_i − 1/4)` (per unit α and V, chord 1).
+///
+/// Source: as [`ground_flat_plate_2d`].
+pub fn ground_flat_plate_2d_second_order(h_over_c: f64, n: usize) -> (f64, f64) {
+    let dx = 1.0 / n as f64;
+    let xv: Vec<f64> = (0..n).map(|j| (j as f64 + 0.25) * dx).collect();
+    let mut a = vec![vec![0.0; n + 1]; n];
+    for (i, row) in a.iter_mut().enumerate() {
+        let xc = (i as f64 + 0.75) * dx;
+        for (cell, &x) in row.iter_mut().zip(&xv) {
+            let d = xc - x;
+            *cell = (-1.0 / d + d / (d * d + 4.0 * h_over_c * h_over_c)) / (2.0 * PI);
+        }
+        row[n] = -1.0;
+    }
+    let gamma = solve_dense(a);
+    let h2 = 2.0 * h_over_c;
+    let (mut claa, mut cmaa) = (0.0, 0.0);
+    for (gi, xi) in gamma.iter().zip(&xv) {
+        let u: f64 = gamma
+            .iter()
+            .zip(&xv)
+            .map(|(gj, xj)| -gj * h2 / (2.0 * PI * ((xi - xj).powi(2) + h2 * h2)))
+            .sum();
+        claa += 2.0 * gi * u;
+        cmaa -= 2.0 * gi * u * (xi - 0.25);
+    }
+    (claa, cmaa)
+}
+
 /// [`ground_flat_plate_2d`] below a free surface (a constant-pressure
 /// boundary, AVL's `IZsym = −1`) at height `h_over_c` above the plate:
 /// the image has the plate's own circulation, so the surface cuts the
@@ -2263,6 +2299,26 @@ mod tests {
             let (cl, _, cdi) = ground_lifting_line_loads(ellipse, ar, 0.1, |_| 1.0, 400);
             assert!(cl * cl / (PI * ar * cdi) > 1.3, "{ar}: ground");
         }
+    }
+
+    #[test]
+    fn ground_flat_plate_2d_second_order_matches_lift() {
+        for h in [0.1, 0.25, 1.0, 4.0] {
+            for n in [1, 8, 40] {
+                let (_, _, claa) = ground_flat_plate_2d(h, n);
+                let (c2, m2) = ground_flat_plate_2d_second_order(h, n);
+                assert!((c2 / claa - 1.0).abs() < 1e-12, "{h} {n}: {c2} {claa}");
+                if n == 1 {
+                    // One vortex at c/4: no moment about c/4.
+                    assert!(m2.abs() < 1e-15, "{m2}");
+                }
+            }
+        }
+        // Far away a single image at 2h: cl_aa -> -cl_a^2/(8 pi h).
+        let (cla, _, _) = ground_flat_plate_2d(50.0, 40);
+        let (c2, _) = ground_flat_plate_2d_second_order(50.0, 40);
+        let want = -cla * cla / (8.0 * PI * 50.0);
+        assert!((c2 / want - 1.0).abs() < 1e-3, "{c2} {want}");
     }
 
     #[test]

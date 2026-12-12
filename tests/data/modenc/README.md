@@ -31,3 +31,14 @@ GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> bdc < <here>/bdc-n.keys > <here>/bdc
 
 `crates/ravl-aero/tests/mode_nc.rs` replays them with `mode_session` and
 OPER's solver.
+
+- `plane-plots` (T1055): MODE's plot commands before and after `N`:
+  `P`, `X`, `R` answer "First compute eigenmodes with N command" and show
+  the prompt only; `A`, `H`, `U` print "No active plot" (A checks MODE's
+  `LPLOT`, H and U plotlib's REPLOT, which has nothing logged yet); `B`
+  "No plot to blow up" (prompt only); after `N` (which draws the root
+  locus), `P`, `R` and `U` redraw without text. Recorded as
+  `GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-plots.keys > <here>/plane-plots.log`.
+  (`H` after `N` prints "Writing   PostScript to file  plot.ps ..." and
+  writes that file; `X`, `B`, `Z` and `A` on a plot wait for the cursor or
+  annotation. RAVL stops its replay at those as unsupported.)

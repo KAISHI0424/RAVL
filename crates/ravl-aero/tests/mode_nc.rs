@@ -266,6 +266,25 @@ fn plane_n_then_c() {
 }
 
 #[test]
+fn plot_commands_before_and_after_n() {
+    // T1055: P, X, R before N ("First compute eigenmodes with N command",
+    // prompt only), A, H and U ("No active plot"), B ("No plot to blow
+    // up", prompt only); after N, P, R and U redraw without text.
+    let (listings, modes, s) = check("plane", "plane-plots.keys", "plane-plots.log");
+    assert_eq!((listings, modes), (1, 8));
+    assert!(s.plotted);
+    let (text, _, _) = replay("plane", "plane-plots.keys");
+    for (message, count) in [
+        ("c>   First compute eigenmodes with N command\n\n .MODE", 3),
+        (" No plot to blow up\n\n .MODE   c>", 1),
+        (" No active plot\n\n  Run-case parameters", 3),
+        (" .MODE   c>  \n  Run-case parameters", 3),
+    ] {
+        assert_eq!(text.matches(message).count(), count, "{message}");
+    }
+}
+
+#[test]
 fn plane_s_then_n_and_c() {
     // T1185: S trims from the run case's angles and rates and leaves the
     // session at its trimmed state, so N's EXEC prints one round-off

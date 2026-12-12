@@ -240,6 +240,11 @@ pub struct ModeSession {
     /// `NEIGEN`, `EVAL`, `EVEC`: the eigenmodes `N` or `C` computed, per
     /// run case (index from 0; empty when none were computed).
     pub modes: Vec<Vec<Mode>>,
+    /// Whether a root-locus plot was drawn in this session (plotlib's
+    /// `N_PRIM > 0`, which `REPLOT` checks for `H` and `U`; it outlives
+    /// MODE's exit, unlike `LPLOT` and `CHPLOT`). Set by `N`, `C`, `P`
+    /// and `R` when modes exist (T1055).
+    pub plotted: bool,
 }
 
 /// What MODE's `N` and `C` commands need from a flow solver (`ravl-aero`
@@ -515,9 +520,11 @@ pub fn save_command<'i>(
     Ok(())
 }
 
-const UNSUPPORTED: [&str; 12] = [
-    "N   ", "C   ", "S   ", "SC  ", "W   ", "P   ", "B   ", "R   ", "X   ", "A   ", "H   ", "U   ",
-];
+const UNSUPPORTED: [&str; 5] = ["N   ", "C   ", "S   ", "SC  ", "W   "];
+
+/// AVL's answer to `P`, `R` and `X` when no run case of the selection has
+/// eigenmodes.
+const NO_MODES: &str = " First compute eigenmodes with N command\n";
 
 /// MODE's `N` (`approximate` false) and `C`: for `IRUNE`'s run case (all
 /// when 0) in order, `RUNCHK` ("** Skipping ill-posed run case"), then the
@@ -529,8 +536,9 @@ fn eigenmode_command(
     cx: &mut ModeContext<'_>,
     approximate: bool,
     out: &mut String,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let solver = cx.solver.as_deref_mut().expect("checked by the caller");
+    let mut plotted = false;
     let (ir1, ir2) = if s.irune == 0 {
         (1, cx.tables.nrun)
     } else {
@@ -553,8 +561,21 @@ fn eigenmode_command(
         out.push('\n');
         out.push_str(&mode_list(ir, title.as_bytes(), &modes));
         s.modes[ir - 1] = modes;
+        // PLEMAP draws the root locus of the cases so far.
+        plotted = true;
     }
-    Ok(())
+    Ok(plotted)
+}
+
+/// Whether a run case of `IRUNE`'s selection (all `nrun` when 0) has
+/// eigenmodes (`NEIGEN(IR) > 0`).
+fn has_modes(s: &ModeSession, nrun: usize) -> bool {
+    let (ir1, ir2) = if s.irune == 0 {
+        (1, nrun)
+    } else {
+        (s.irune, s.irune)
+    };
+    (ir1..=ir2).any(|ir| s.modes.get(ir - 1).is_some_and(|m| !m.is_empty()))
 }
 
 /// One call of AVL's MODE menu, replayed line by line: the entry line,
@@ -563,7 +584,13 @@ fn eigenmode_command(
 /// `T`, `D` (files opened with `read`), `G`, `Z` ("No plot to zoom", the
 /// prompt without the menu), `N` and `C` with `cx.solver` (the
 /// eigenmodes, kept in `s.modes`), unknown commands and the blank line
-/// that leaves (`IRUN` restored). Returns the terminal text.
+/// that leaves (`IRUN` restored). The plot commands answer as AVL does
+/// without a plot (T1055): `P`, `R`, `X` "First compute eigenmodes with N
+/// command" (prompt only) when no selected case has modes, `B` "No plot to
+/// blow up" (prompt only), `A` "No active plot" before a plot of this
+/// MODE call, `H` and `U` "No active plot" before any plot of the session;
+/// once modes exist `P`, `R` and `U` redraw (no text). Returns the
+/// terminal text.
 ///
 /// # Errors
 /// [`ModeStop`] when the input ends, `PARMOD` stops, or a command needs
@@ -596,6 +623,8 @@ pub fn mode_session_with_files<'i>(
     let irun0 = *cx.irun;
     let mut out = mode_entry_line(cx.units);
     s.overlay.on = false;
+    // CHPLOT == 'P ' and LPLOT, both reset on MODE's entry.
+    let (mut chplot, mut lplot) = (false, false);
     let mut menu = true;
     let r = loop {
         if menu {
@@ -657,10 +686,36 @@ pub fn mode_session_with_files<'i>(
                 Err(NameMissing) => break Err(ModeStop::InputEnded),
             },
             "G   " => s.lsvmov = !s.lsvmov,
-            "Z   " => {
+            "Z   " if !chplot => {
                 out.push_str(" No plot to zoom\n");
                 menu = false;
             }
+            "P   " | "R   " | "X   " if !has_modes(s, cx.tables.nrun) => {
+                out.push_str(NO_MODES);
+                menu = false;
+            }
+            "P   " | "R   " => {
+                // The root locus redrawn (R at normal size): no text.
+                chplot = true;
+                lplot = true;
+                s.plotted = true;
+            }
+            "B   " if !chplot => {
+                out.push_str(" No plot to blow up\n");
+                menu = false;
+            }
+            "A   " if !lplot => out.push_str(" No active plot\n"),
+            "H   " | "U   " if !s.plotted => {
+                // REPLOT with nothing logged; H also ends LPLOT.
+                out.push_str(" No active plot\n");
+                if com == "H   " {
+                    lplot = false;
+                }
+            }
+            "U   " => {} // the plot redrawn unzoomed: no text
+            // The cursor (X, B, Z on a plot), annotation (A) and the
+            // PostScript hardcopy (H) need a screen or a plot file.
+            "X   " | "B   " | "Z   " | "A   " | "H   " => break Err(ModeStop::Unsupported(com)),
             "W   " if save.is_some() => {
                 let save = save.as_mut().expect("checked by the guard");
                 if save_command(s, cx.tables.nrun, cx.fildef, save, &mut lines, &mut out).is_err() {
@@ -676,8 +731,15 @@ pub fn mode_session_with_files<'i>(
                 }
             }
             "N   " | "C   " if cx.solver.is_some() => {
-                if let Err(e) = eigenmode_command(s, cx, com == "C   ", &mut out) {
-                    break Err(ModeStop::Solver(e));
+                match eigenmode_command(s, cx, com == "C   ", &mut out) {
+                    Ok(drawn) => {
+                        chplot = true;
+                        if drawn {
+                            lplot = true;
+                            s.plotted = true;
+                        }
+                    }
+                    Err(e) => break Err(ModeStop::Solver(e)),
                 }
             }
             c if UNSUPPORTED.contains(&c) => break Err(ModeStop::Unsupported(com)),

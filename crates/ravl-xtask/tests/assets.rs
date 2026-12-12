@@ -8,219 +8,104 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use clap_complete::Shell;
-use ravl_xtask::{SHELLS, command, completion, completion_file_name, man_pages, write_assets};
+use ravl_xtask::{
+    SHELLS, asset_names_of, command, command_line_of, completion, completion_file_name,
+    completion_of, man_page_names_of, man_pages, man_pages_of, subcommands_of, write_assets,
+};
 
-/// (subcommand, its long options) for every subcommand users run.
+/// (subcommand, its long options) for every subcommand users run, read
+/// from clap (T382).
 fn subcommands() -> Vec<(String, Vec<String>)> {
-    command()
-        .get_subcommands()
-        .map(|s| {
-            let longs = s
-                .get_arguments()
-                .filter_map(|a| a.get_long().map(str::to_string))
-                .collect();
-            (s.get_name().to_string(), longs)
-        })
-        .collect()
+    subcommands_of(&command())
+}
+
+fn data_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data")
 }
 
 #[test]
 fn the_command_line_is_the_programs() {
-    // The generator documents what `ravl` parses: check, mass, fmt,
-    // runcases, stl, diff-mrf, solve, derivs, hinge, modes, trim and shear, with check's four flags, mass's --avl and
-    // --json, runcases' --avl and --json, stl's options and diff-mrf's
-    // --tol, and solve's --case, --alpha, --beta, --mach, --control,
-    // --surfaces, --strips, --elements, --bodies, --json, --mrf and --trace, and derivs's
-    // --case, --alpha, --beta, --mach, --control and --body, and hinge's
-    // --case and overrides, modes' --case, trim's --case and overrides, and shear's
-    // --case, overrides, --mrf and --json.
+    // The generator documents what `ravl` parses. The subcommands and
+    // their long options come from clap; the snapshot shows a change in
+    // review (refresh with RAVL_UPDATE_SNAPSHOTS=1).
+    let text = command_line_of(&command());
+    let path = data_dir().join("command-line.txt");
+    if std::env::var_os("RAVL_UPDATE_SNAPSHOTS").is_some() {
+        std::fs::write(&path, &text).unwrap();
+    }
+    let want = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert_eq!(text, want, "refresh tests/data/command-line.txt");
+    // Spot checks that the summary is the parser's: every subcommand has a
+    // line, and a few options users rely on are there.
+    assert_eq!(text.lines().count(), subcommands().len());
+    for line in [
+        "check --json --controls --limits --names",
+        "diff-mrf --tol",
+        "completions",
+    ] {
+        assert!(text.lines().any(|l| l == line), "{line}");
+    }
+    assert!(text.contains("\nsolve --case --run --alpha"));
+    assert!(!text.contains("--help") && !text.contains("--version"));
+}
+
+/// A fixture command: `ravl` with an extra flag on `solve` and an extra
+/// subcommand, as a later change to the program would add them.
+fn fixture() -> clap::Command {
+    command()
+        .mut_subcommand("solve", |s| {
+            s.arg(
+                clap::Arg::new("fixture-flag")
+                    .long("fixture-flag")
+                    .action(clap::ArgAction::SetTrue)
+                    .help("A flag only the test has"),
+            )
+        })
+        .subcommand(
+            clap::Command::new("fixture-sub")
+                .about("A subcommand only the test has")
+                .arg(clap::Arg::new("depth").long("depth")),
+        )
+}
+
+#[test]
+fn a_new_flag_and_subcommand_are_found_without_editing_the_tests() {
+    let cmd = fixture();
+    let subs = subcommands_of(&cmd);
+    let solve = &subs.iter().find(|(n, _)| n == "solve").unwrap().1;
+    assert_eq!(solve.last().map(String::as_str), Some("fixture-flag"));
     assert_eq!(
-        subcommands(),
-        [
-            (
-                "check".to_string(),
-                vec![
-                    "json".into(),
-                    "controls".into(),
-                    "limits".into(),
-                    "names".into()
-                ]
-            ),
-            (
-                "mass".to_string(),
-                vec!["avl".into(), "json".into(), "apparent".into()]
-            ),
-            ("fmt".to_string(), vec!["check".into(), "write".into()]),
-            (
-                "runcases".to_string(),
-                vec![
-                    "avl".into(),
-                    "json".into(),
-                    "needs-trim".into(),
-                    "case".into()
-                ]
-            ),
-            (
-                "stl".to_string(),
-                vec![
-                    "output".into(),
-                    "format".into(),
-                    "ascii".into(),
-                    "chord-points".into(),
-                    "sharp-te".into(),
-                    "body-points".into(),
-                    "scale".into(),
-                    "info".into()
-                ]
-            ),
-            ("diff-mrf".to_string(), vec!["tol".into()]),
-            (
-                "solve".to_string(),
-                vec![
-                    "case".into(),
-                    "run".into(),
-                    "alpha".into(),
-                    "beta".into(),
-                    "mach".into(),
-                    "control".into(),
-                    "design".into(),
-                    "surfaces".into(),
-                    "strips".into(),
-                    "elements".into(),
-                    "bodies".into(),
-                    "json".into(),
-                    "mrf".into(),
-                    "trace".into(),
-                    "timing".into(),
-                    "listing".into(),
-                    "output".into(),
-                    "force".into(),
-                    "quiet".into()
-                ]
-            ),
-            (
-                "derivs".to_string(),
-                vec![
-                    "case".into(),
-                    "run".into(),
-                    "alpha".into(),
-                    "beta".into(),
-                    "mach".into(),
-                    "control".into(),
-                    "design".into(),
-                    "body".into(),
-                    "mixed".into(),
-                    "mrf".into(),
-                    "json".into(),
-                    "output".into(),
-                    "force".into(),
-                    "quiet".into()
-                ]
-            ),
-            (
-                "hinge".to_string(),
-                vec![
-                    "case".into(),
-                    "run".into(),
-                    "alpha".into(),
-                    "beta".into(),
-                    "mach".into(),
-                    "control".into(),
-                    "design".into(),
-                    "mrf".into(),
-                    "json".into(),
-                    "output".into(),
-                    "force".into(),
-                    "quiet".into()
-                ]
-            ),
-            (
-                "modes".to_string(),
-                vec![
-                    "case".into(),
-                    "json".into(),
-                    "eig".into(),
-                    "table".into(),
-                    "animate".into(),
-                    "quiet".into()
-                ]
-            ),
-            (
-                "trim".to_string(),
-                vec![
-                    "case".into(),
-                    "run".into(),
-                    "alpha".into(),
-                    "beta".into(),
-                    "mach".into(),
-                    "control".into(),
-                    "design".into(),
-                    "max-iterations".into(),
-                    "cl".into(),
-                    "mrf".into(),
-                    "json".into(),
-                    "output".into(),
-                    "force".into(),
-                    "quiet".into()
-                ]
-            ),
-            (
-                "shear".to_string(),
-                vec![
-                    "case".into(),
-                    "run".into(),
-                    "alpha".into(),
-                    "beta".into(),
-                    "mach".into(),
-                    "control".into(),
-                    "design".into(),
-                    "mrf".into(),
-                    "json".into(),
-                    "output".into(),
-                    "force".into(),
-                    "quiet".into()
-                ]
-            ),
-            (
-                "run".to_string(),
-                vec![
-                    "avl".into(),
-                    "json".into(),
-                    "output".into(),
-                    "force".into(),
-                    "quiet".into()
-                ]
-            ),
-            (
-                "loads".to_string(),
-                vec!["case".into(), "q".into(), "output".into(), "force".into()]
-            ),
-            (
-                "response".to_string(),
-                vec![
-                    "case".into(),
-                    "control".into(),
-                    "gust".into(),
-                    "step".into(),
-                    "doublet".into(),
-                    "time".into(),
-                    "dt".into(),
-                    "degrees".into(),
-                    "quiet".into()
-                ]
-            ),
-            (
-                "locus".to_string(),
-                vec![
-                    "case".into(),
-                    "speed".into(),
-                    "level".into(),
-                    "mass".into(),
-                    "quiet".into()
-                ]
-            ),
-            ("completions".to_string(), vec![]),
-        ]
+        subs.last(),
+        Some(&("fixture-sub".to_string(), vec!["depth".to_string()]))
+    );
+    let text = command_line_of(&cmd);
+    assert!(text.contains(" --quiet --fixture-flag\n"), "{text}");
+    assert!(text.ends_with("fixture-sub --depth\n"), "{text}");
+    for shell in SHELLS {
+        let script = String::from_utf8(completion_of(cmd.clone(), shell)).unwrap();
+        let option = match shell {
+            Shell::Fish => "-l fixture-flag",
+            _ => "--fixture-flag",
+        };
+        assert!(script.contains(option), "{shell}");
+        assert!(script.contains("fixture-sub"), "{shell}");
+        // The real program's script has neither.
+        let real = String::from_utf8(completion(shell)).unwrap();
+        assert!(!real.contains("fixture"), "{shell}");
+    }
+    let pages = man_pages_of(cmd.clone()).unwrap();
+    let names: Vec<String> = pages.iter().map(|(n, _)| n.clone()).collect();
+    assert_eq!(names, man_page_names_of(&cmd));
+    assert!(names.contains(&"ravl-fixture-sub.1".to_string()));
+    let solve_page = &pages.iter().find(|(n, _)| n == "ravl-solve.1").unwrap().1;
+    assert!(String::from_utf8_lossy(solve_page).contains("\\-\\-fixture\\-flag"));
+    // The snapshot check would fail on the fixture: the change is seen.
+    assert_ne!(text, command_line_of(&command()));
+    assert_eq!(
+        asset_names_of(&cmd).len(),
+        asset_names_of(&command()).len() + 1
     );
 }
 
@@ -269,30 +154,10 @@ fn snapshot_dir() -> PathBuf {
 fn man_pages_match_the_snapshots() {
     let pages = man_pages().unwrap();
     let names: Vec<&str> = pages.iter().map(|(n, _)| n.as_str()).collect();
-    assert_eq!(
-        names,
-        [
-            "ravl.1",
-            "ravl-check.1",
-            "ravl-mass.1",
-            "ravl-fmt.1",
-            "ravl-runcases.1",
-            "ravl-stl.1",
-            "ravl-diff-mrf.1",
-            "ravl-solve.1",
-            "ravl-derivs.1",
-            "ravl-hinge.1",
-            "ravl-modes.1",
-            "ravl-trim.1",
-            "ravl-shear.1",
-            "ravl-run.1",
-            "ravl-loads.1",
-            "ravl-response.1",
-            "ravl-locus.1",
-            "ravl-completions.1",
-            "ravl-help.1"
-        ]
-    );
+    assert_eq!(names, man_page_names_of(&command()));
+    assert_eq!(names.first().copied(), Some("ravl.1"));
+    assert_eq!(names.last().copied(), Some("ravl-help.1"));
+    assert_eq!(names.len(), subcommands().len() + 2);
     let mut on_disk: Vec<String> = std::fs::read_dir(snapshot_dir())
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
@@ -340,31 +205,8 @@ fn xtask_writes_every_asset() {
         .lines()
         .map(str::to_string)
         .collect();
-    let names = [
-        "ravl.bash",
-        "_ravl",
-        "ravl.fish",
-        "_ravl.ps1",
-        "ravl.1",
-        "ravl-check.1",
-        "ravl-mass.1",
-        "ravl-fmt.1",
-        "ravl-runcases.1",
-        "ravl-stl.1",
-        "ravl-diff-mrf.1",
-        "ravl-solve.1",
-        "ravl-derivs.1",
-        "ravl-hinge.1",
-        "ravl-modes.1",
-        "ravl-trim.1",
-        "ravl-shear.1",
-        "ravl-run.1",
-        "ravl-loads.1",
-        "ravl-response.1",
-        "ravl-locus.1",
-        "ravl-completions.1",
-        "ravl-help.1",
-    ];
+    let names = asset_names_of(&command());
+    assert_eq!(names[..4], ["ravl.bash", "_ravl", "ravl.fish", "_ravl.ps1"]);
     let expected: Vec<String> = names
         .iter()
         .map(|n| dir.join(n).display().to_string())

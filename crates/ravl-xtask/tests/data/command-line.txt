@@ -1,0 +1,17 @@
+check --json --controls --limits --names
+mass --avl --json --apparent
+fmt --check --write
+runcases --avl --json --needs-trim --case
+stl --output --format --ascii --chord-points --sharp-te --body-points --scale --info
+diff-mrf --tol
+solve --case --run --alpha --beta --mach --control --design --surfaces --strips --elements --bodies --json --mrf --trace --timing --listing --output --force --quiet
+derivs --case --run --alpha --beta --mach --control --design --body --mixed --mrf --json --output --force --quiet
+hinge --case --run --alpha --beta --mach --control --design --mrf --json --output --force --quiet
+modes --case --json --eig --table --animate --quiet
+trim --case --run --alpha --beta --mach --control --design --max-iterations --cl --mrf --json --output --force --quiet
+shear --case --run --alpha --beta --mach --control --design --mrf --json --output --force --quiet
+run --avl --json --output --force --quiet
+loads --case --q --output --force
+response --case --control --gust --step --doublet --time --dt --degrees --quiet
+locus --case --speed --level --mass --quiet
+completions

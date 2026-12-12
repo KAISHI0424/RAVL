@@ -20,15 +20,15 @@ Tasks in [`TASKS.md`](TASKS.md) by roadmap phase. Generated: run
 | Phase 3: Aerodynamic solver | 263 | 11 | 2 | 8 | 284 |
 | Phase 4: Trim and stability derivatives | 78 | 0 | 0 | 3 | 81 |
 | Phase 5: Flight dynamics | 16 | 0 | 0 | 3 | 19 |
-| Phase 6: CLI release v0.1 | 71 | 1 | 0 | 0 | 72 |
+| Phase 6: CLI release v0.1 | 72 | 0 | 0 | 0 | 72 |
 | Phase 7: GUI to v1.0 | 0 | 9 | 0 | 0 | 9 |
 | Phase 7a: VS Code extension | 19 | 1 | 0 | 0 | 20 |
 | Phase 8b: Theory cross-check | 152 | 4 | 0 | 0 | 156 |
 | Phase 9: Bridge to CFD and FEM (STL export) | 40 | 1 | 0 | 2 | 43 |
 | Phase 10: Fast iteration (improvement plan, Wave B) | 11 | 16 | 0 | 0 | 27 |
-| Phase 11: Accuracy (improvement plan, Wave A) | 123 | 55 | 0 | 0 | 178 |
+| Phase 11: Accuracy (improvement plan, Wave A) | 123 | 56 | 0 | 0 | 179 |
 | Things only Kaishi can provide | 6 | 0 | 0 | 0 | 6 |
-| **All** | **987** | **98** | **2** | **28** | **1115** |
+| **All** | **988** | **98** | **2** | **28** | **1116** |
 <!-- status:end -->
 
 ## License

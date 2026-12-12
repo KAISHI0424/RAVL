@@ -637,6 +637,26 @@ impl Derivative {
     }
 }
 
+/// The `n` derivatives that move mode `mode`'s eigenvalue most per unit in
+/// a sensitivity table ([`sensitivity_table`] or
+/// [`sparse_sensitivity_table`]), largest `|d lambda|` first, ties in the
+/// table's order; at most the table's length. A RAVL addition.
+///
+/// # Panics
+/// When a row has no entry `mode`.
+#[must_use]
+pub fn top_sensitivities(
+    table: &[(Derivative, Vec<Eigenvalue>)],
+    mode: usize,
+    n: usize,
+) -> Vec<(Derivative, Eigenvalue)> {
+    let mut all: Vec<_> = table.iter().map(|(d, r)| (*d, r[mode])).collect();
+    // A stable sort keeps the table's order among equal sizes.
+    all.sort_by(|a, b| b.1.re.hypot(b.1.im).total_cmp(&a.1.re.hypot(a.1.im)));
+    all.truncate(n);
+    all
+}
+
 /// The damping-ratio and natural-frequency changes of a sensitivity
 /// table ([`sensitivity_table`] or [`sparse_sensitivity_table`]): each
 /// entry through [`damping_change`] with its mode's eigenvalue, `None` for

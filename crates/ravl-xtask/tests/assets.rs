@@ -199,6 +199,7 @@ fn the_command_line_is_the_programs() {
                     "avl".into(),
                     "json".into(),
                     "polars".into(),
+                    "design".into(),
                     "output".into(),
                     "force".into(),
                     "quiet".into()

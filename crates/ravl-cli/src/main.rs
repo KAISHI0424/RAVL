@@ -272,6 +272,7 @@ fn run(cli: Cli) -> ExitCode {
             avl,
             json,
             polars,
+            designs,
             output,
             force,
             quiet,
@@ -280,7 +281,10 @@ fn run(cli: Cli) -> ExitCode {
             solve::run(
                 &avl,
                 ravl_cli::cli::CaseArg::All,
-                &solve::Overrides::default(),
+                &solve::Overrides {
+                    designs,
+                    ..solve::Overrides::default()
+                },
                 solve::Listings {
                     run: Some(file),
                     json,

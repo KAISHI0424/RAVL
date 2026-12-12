@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-run \- Run every run case of a run\-case file (.run) on its configuration and print AVL\*(Aqs total forces (FT) of each, as `ravl solve \-\-case all \-\-run FILE` does (cases whose trim fails are named on stderr)
 .SH SYNOPSIS
-\fBravl run\fR [\fB\-\-avl\fR] [\fB\-\-json\fR] [\fB\-\-polars\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl run\fR [\fB\-\-avl\fR] [\fB\-\-json\fR] [\fB\-\-polars\fR] [\fB\-\-design\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run every run case of a run\-case file (.run) on its configuration and print AVL\*(Aqs total forces (FT) of each, as `ravl solve \-\-case all \-\-run FILE` does (cases whose trim fails are named on stderr)
 .SH OPTIONS
@@ -17,6 +17,9 @@ Print the run cases\*(Aq forces as one JSON object instead (as `ravl solve \-\-j
 .TP
 \fB\-\-polars\fR \fI<FILE>\fR
 Solve (and trim) each run case with section polar tables, as ravl solve \-\-polars reads them
+.TP
+\fB\-\-design\fR \fI<NAME=VAL>\fR
+Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs DESIGN lines scale) for every run case; may be given once per design variable (they are zero otherwise, as in AVL)
 .TP
 \fB\-\-output\fR \fI<FILE>\fR
 Write the output into this file instead of standard output

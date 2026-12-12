@@ -313,6 +313,7 @@ Usage: `ravl run [OPTIONS] <FILE>`
 | `--avl` | `<AVL>` |  | The configuration [default: NAME.avl for the run-case file NAME.run] |
 | `--json` |  |  | Print the run cases' forces as one JSON object instead (as `ravl solve --json`; see docs/cli-json.md) |
 | `--polars` | `<FILE>` |  | Solve (and trim) each run case with section polar tables, as ravl solve --polars reads them |
+| `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale) for every run case; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--output` | `<FILE>` |  | Write the output into this file instead of standard output |
 | `--force` |  |  | Replace an existing --output file |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |

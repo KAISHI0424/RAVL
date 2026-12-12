@@ -2,7 +2,8 @@
 //! T2010, T2011), the bodies' effect on the wing lift (T2012) and the
 //! bound-leg body-velocity force (T2013) and the bodies' own derivatives
 //! (T2016), rates (T2018), their Mach trend (T2020) and a body near the
-//! ground (T2022) and the image body at the wing (T2024): shared by the tests and the
+//! ground (T2022) and the image body at the wing (T2024) and its lift
+//! (T2026): shared by the tests and the
 //! theory page's table.
 
 use crate::analytic;
@@ -771,4 +772,79 @@ pub fn body_image_wing(case: &str) -> Vec<ImageHeight> {
         out.push(h);
     }
     out
+}
+
+/// The image body's change of a sample's wing lift at one ground height
+/// (T2026).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ImageLift {
+    /// Height below the body axis, in body diameters.
+    pub hd: f64,
+    /// AVL's wing CL change from the bodies in free air and with the
+    /// ground, and the image's part (their difference).
+    pub d_free: f64,
+    pub d_ground: f64,
+    pub d_image: f64,
+    /// The bare wings' CL with the ground over the same in free air (the
+    /// wings' own ground effect at α = 5°).
+    pub k: f64,
+    /// Lifting line (free air, no wing image) driven by the image body's
+    /// angle change, thin-airfoil chord weights as in [`lift_change`].
+    pub lifting_line: f64,
+}
+
+/// The wings' CL without the bodies of `f` and its change from them.
+fn wing_body_dcl(f: &AvlFile, dir: &std::path::Path) -> (Mesh, f64, f64) {
+    let mut bare = f.clone();
+    bare.bodies.clear();
+    let (mesh, with) = surface_cls(f, dir);
+    let (_, without) = surface_cls(&bare, dir);
+    let wings: Vec<usize> = (0..mesh.surfaces.len())
+        .filter(|&k| mesh.surfaces[k].name.to_lowercase().contains("wing"))
+        .collect();
+    let cl = wings.iter().map(|&k| without[k]).sum();
+    let d = wings.iter().map(|&k| with[k] - without[k]).sum();
+    (mesh, cl, d)
+}
+
+/// The [`ImageLift`] of sample `case`'s only body at each of
+/// [`IMAGE_HEIGHTS`], α = 5°.
+pub fn image_body_lift(case: &str) -> Vec<ImageLift> {
+    let path = ravl_testdata::sample_path(&format!("{case}.avl"));
+    let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
+    let f = parse_avl(&text).unwrap();
+    let dir = path.parent().unwrap();
+    let (mesh, cl_free, d_free) = wing_body_dcl(&f, dir);
+    assert_eq!(mesh.bodies.len(), 1, "{case}");
+    let b = &mesh.bodies[0];
+    let nodes = &mesh.body_nodes[b.first_node..b.first_node + b.n_nodes];
+    let rmax = nodes.iter().map(|n| n.radius).fold(0.0, f64::max);
+    let za = nodes[nodes.len() / 2].point.z;
+    let free_rows = rows(&f, &mesh, true);
+    let sref = f.header.sref_used();
+    IMAGE_HEIGHTS
+        .iter()
+        .map(|&hd| {
+            let mut g = f.clone();
+            g.header.izsym = 1;
+            g.header.zsym = za - 2.0 * hd * rmax;
+            let (gmesh, cl_ground, d_ground) = wing_body_dcl(&g, dir);
+            let image: Vec<Row> = rows(&g, &gmesh, true)
+                .iter()
+                .zip(&free_rows)
+                .map(|(a, b)| {
+                    assert_eq!(a.0, b.0);
+                    (a.0, a.1, a.2, a.3 - b.3, a.4 - b.4)
+                })
+                .collect();
+            ImageLift {
+                hd,
+                d_free,
+                d_ground,
+                d_image: d_ground - d_free,
+                k: cl_ground / cl_free,
+                lifting_line: lifting_line(&image, sref),
+            }
+        })
+        .collect()
 }

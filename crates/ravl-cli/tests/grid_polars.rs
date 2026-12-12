@@ -185,3 +185,85 @@ fn a_bad_side_file_stops_the_grid() {
         text(&solve.stderr)
     );
 }
+
+/// T1163: `--states TABLE` with `--polars`: a table written by `ravl grid
+/// --polars` read back gives the same CSV byte for byte, and each of its
+/// rows is `ravl solve --polars` at that state, bit for bit (a zero may
+/// differ in sign).
+#[test]
+fn a_table_read_back_solves_the_same_states() {
+    let d = scratch("states");
+    let vary = [
+        "grid",
+        "testcdcl-section.avl",
+        "--polars",
+        "section.polars",
+        "--vary",
+        "beta=0:4:2",
+        "--vary",
+        "alpha=-2:6:3",
+        "-o",
+        "table.csv",
+    ];
+    let out = ravl(&d, &vary);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let written = std::fs::read_to_string(d.join("table.csv")).unwrap();
+    let out = ravl(
+        &d,
+        &[
+            "grid",
+            "testcdcl-section.avl",
+            "--polars",
+            "section.polars",
+            "--states",
+            "table.csv",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stdout), written);
+    // Without the polars the same states give other drag.
+    let plain = ravl(
+        &d,
+        &["grid", "testcdcl-section.avl", "--states", "table.csv"],
+    );
+    assert_eq!(plain.status.code(), Some(0));
+    assert_ne!(text(&plain.stdout), written);
+
+    let (head, rows) = table(&written);
+    assert_eq!(rows.len(), 6);
+    let col = |name: &str| head.iter().position(|h| h == name).unwrap();
+    for (k, row) in rows.iter().enumerate() {
+        let (beta, alpha) = ([0.0, 4.0][k / 3], [-2.0, 2.0, 6.0][k % 3]);
+        let (a, b) = (format!("{alpha}"), format!("{beta}"));
+        let solve = ravl(
+            &d,
+            &[
+                "solve",
+                "testcdcl-section.avl",
+                "--polars",
+                "section.polars",
+                "--alpha",
+                &a,
+                "--beta",
+                &b,
+                "--json",
+            ],
+        );
+        assert_eq!(solve.status.code(), Some(0), "{}", text(&solve.stderr));
+        let json: serde_json::Value = serde_json::from_slice(&solve.stdout).unwrap();
+        let totals = &json["cases"][0]["totals"];
+        for name in [
+            "CL", "CD", "CY", "Cl", "Cm", "Cn", "CLff", "CDff", "CYff", "e",
+        ] {
+            let grid: f64 = row[col(name)].parse().unwrap();
+            let want = totals[name].as_f64().unwrap();
+            // As T1104 compares: equal as f64s (bit for bit, except that
+            // the symmetric state's zero rolling moment is +0 in the grid
+            // and -0 in the solve).
+            assert!(grid == want, "state {k} {name}: grid {grid} solve {want}");
+            if grid != 0.0 {
+                assert_eq!(grid.to_bits(), want.to_bits(), "state {k} {name}");
+            }
+        }
+    }
+}

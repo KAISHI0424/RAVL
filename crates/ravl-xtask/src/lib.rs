@@ -23,10 +23,73 @@ pub fn command() -> clap::Command {
 
 /// The completion script of `ravl` for `shell`.
 pub fn completion(shell: Shell) -> Vec<u8> {
-    let mut cmd = command();
+    completion_of(command(), shell)
+}
+
+/// The completion script of `cmd` (installed as `ravl`) for `shell`.
+pub fn completion_of(mut cmd: clap::Command, shell: Shell) -> Vec<u8> {
     let mut out = Vec::new();
     clap_complete::generate(shell, &mut cmd, "ravl", &mut out);
     out
+}
+
+/// Every subcommand of `cmd` with its long options, in clap's order
+/// (task T382): `(name, longs)`, `--help` and `--version` left out. The
+/// tests read the command line from here instead of a hand-written list.
+pub fn subcommands_of(cmd: &clap::Command) -> Vec<(String, Vec<String>)> {
+    cmd.get_subcommands()
+        .map(|s| {
+            let longs = s
+                .get_arguments()
+                .filter_map(|a| a.get_long())
+                .filter(|l| !matches!(*l, "help" | "version"))
+                .map(str::to_string)
+                .collect();
+            (s.get_name().to_string(), longs)
+        })
+        .collect()
+}
+
+/// The command line as text, one line per subcommand: its name and its
+/// long options (`check --json --controls ...`). The snapshot
+/// `tests/data/command-line.txt` holds it for `ravl`.
+pub fn command_line_of(cmd: &clap::Command) -> String {
+    let mut text = String::new();
+    for (name, longs) in subcommands_of(cmd) {
+        text += &name;
+        for long in longs {
+            text += " --";
+            text += &long;
+        }
+        text.push('\n');
+    }
+    text
+}
+
+/// The file names [`write_assets`] writes for `cmd`, in its order: the
+/// completion scripts, `ravl.1`, one `ravl-<subcommand>.1` per subcommand
+/// and `ravl-help.1`.
+pub fn asset_names_of(cmd: &clap::Command) -> Vec<String> {
+    let mut names: Vec<String> = SHELLS
+        .iter()
+        .map(|s| completion_file_name(*s).to_string())
+        .collect();
+    names.extend(man_page_names_of(cmd));
+    names
+}
+
+/// The man page file names of `cmd`: `ravl.1`, one per subcommand, then
+/// `ravl-help.1` (the help subcommand clap adds when building).
+pub fn man_page_names_of(cmd: &clap::Command) -> Vec<String> {
+    let mut names = vec!["ravl.1".to_string()];
+    names.extend(
+        cmd.get_subcommands()
+            .map(|s| format!("ravl-{}.1", s.get_name())),
+    );
+    if !names.iter().any(|n| n == "ravl-help.1") {
+        names.push("ravl-help.1".to_string());
+    }
+    names
 }
 
 /// The completion script's file name for `shell`, as shells look for it.
@@ -43,8 +106,15 @@ pub fn completion_file_name(shell: Shell) -> &'static str {
 /// The man pages: `ravl.1` and one `ravl-<subcommand>.1` per subcommand,
 /// as (file name, roff text).
 pub fn man_pages() -> io::Result<Vec<(String, Vec<u8>)>> {
+    man_pages_of(command())
+}
+
+/// The man pages of `cmd`, as [`man_pages`] writes them for `ravl`.
+///
+/// # Errors
+/// Any error clap_mangen reports while rendering.
+pub fn man_pages_of(mut cmd: clap::Command) -> io::Result<Vec<(String, Vec<u8>)>> {
     // Building propagates the version and help flags to the subcommands.
-    let mut cmd = command();
     cmd.build();
     let mut pages = Vec::new();
     let mut page = |name: String, c: clap::Command| -> io::Result<()> {

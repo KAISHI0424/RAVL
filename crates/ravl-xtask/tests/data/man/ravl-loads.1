@@ -4,22 +4,37 @@
 .SH NAME
 ravl\-loads \- Write the aerodynamic load of every vortex, strip drag polar and body segment of a run case\*(Aqs solved (or trimmed) state as CSV, for a structural model (see docs/loads.md)
 .SH SYNOPSIS
-\fBravl loads\fR [\fB\-\-case\fR] [\fB\-\-q\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl loads\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-q\fR] [\fB\-\-polars\fR] [\fB\-\-design\fR] [\fB\-\-json\fR] [\fB\-\-resultant\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Write the aerodynamic load of every vortex, strip drag polar and body segment of a run case\*(Aqs solved (or trimmed) state as CSV, for a structural model (see docs/loads.md)
 .SH OPTIONS
 .TP
-\fB\-\-case\fR \fI<N>\fR [default: 1]
-The run case, from 1
+\fB\-\-case\fR \fI<N|all>\fR [default: 1]
+The run case, from 1; or all, or a list of cases and ranges such as 1,3 or 2\-4, each written as NAME_caseK.csv (K the case) into the folder \-\-output names (cases whose trim fails are named on stderr)
+.TP
+\fB\-\-run\fR \fI<FILE>\fR
+Read the run cases from this .run file instead of the one beside the .avl file
 .TP
 \fB\-\-q\fR \fI<PA>\fR
 The dynamic pressure that multiplies each force [default: 1, the forces per unit dynamic pressure]; in pascals with the geometry in metres the forces are in newtons
 .TP
-\fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
-Write the CSV into this file instead of standard output
+\fB\-\-polars\fR \fI<FILE>\fR
+Solve (and trim) with section polar tables (as ravl solve \-\-polars reads them): the viscous loads then hold each strip\*(Aqs polar drag
+.TP
+\fB\-\-design\fR \fI<NAME=VAL>\fR
+Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs DESIGN lines scale); may be given once per design variable (they are zero otherwise, as in AVL)
+.TP
+\fB\-\-json\fR
+Print the loads as one JSON object instead of the CSV (see docs/cli\-json.md); with several run cases, NAME_caseK.json files
+.TP
+\fB\-\-resultant\fR
+Also print on stderr the summed force of each kind of load (surface, viscous, body) and in all, with its moment about the run case\*(Aqs reference point
+.TP
+\fB\-o\fR, \fB\-\-output\fR \fI<FILE|DIR>\fR
+Write the CSV into this file instead of standard output; with several run cases, the folder for their files (made if missing)
 .TP
 \fB\-\-force\fR
-Replace an existing \-\-output file
+Replace an existing \-\-output file (or case files in the folder)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

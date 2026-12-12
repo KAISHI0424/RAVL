@@ -1,0 +1,29 @@
+oper
+2
+x
+ft text-ft-2.txt
+fn text-fn-2.txt
+fs text-fs-2.txt
+fsb text-fsb-2.txt
+fe text-fe-2.txt
+fb text-fb-2.txt
+hm text-hm-2.txt
+vm text-vm-2.txt
+cn text-cn-2.txt
+st text-st-2.txt
+sm text-sm-2.txt
+sb text-sb-2.txt
+mrf
+ft mrf-ft-2.txt
+st mrf-st-2.txt
+fn mrf-fn-2.txt
+fs mrf-fs-2.txt
+fe mrf-fe-2.txt
+fb mrf-fb-2.txt
+hm mrf-hm-2.txt
+vm mrf-vm-2.txt
+cn mrf-cn-2.txt
+sm mrf-sm-2.txt
+sb mrf-sb-2.txt
+
+quit

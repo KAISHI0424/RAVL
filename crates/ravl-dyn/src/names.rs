@@ -120,6 +120,84 @@ pub fn mode_infos(modes: &[Mode], vee: f64) -> Vec<ModeInfo> {
     out
 }
 
+/// The lateral part of `mode`'s motion, from 0 to 1: the lateral share
+/// (v/V, phi, p/|lambda|, r/|lambda|) over the lateral and longitudinal
+/// shares together (u/V, w/V, theta, q/|lambda|), as [`mode_info`]
+/// compares them; position and heading are left out. `vee` is the flight
+/// speed in the units of the state's velocities. Not in AVL.
+#[must_use]
+pub fn lateral_share(mode: &Mode, vee: f64) -> f64 {
+    let s = Shares::of(mode, vee);
+    s.lat / (s.lat + s.lon)
+}
+
+/// The Dutch roll of one run case's modes, by eigenvector content: of
+/// the oscillations (positive imaginary part) whose motion is mostly
+/// lateral ([`lateral_share`] above one half), the one whose sideslip
+/// (v/V) has the largest part of the scaled motion. `None` without such
+/// an oscillation. Unlike [`mode_infos`] it does not need the five
+/// classical modes to separate (with profile drag the phugoid can look
+/// lateral to [`mode_info`]). Not in AVL.
+#[must_use]
+pub fn dutch_roll(modes: &[Mode], vee: f64) -> Option<usize> {
+    let sideslip = |m: &Mode| {
+        let s = Shares::of(m, vee);
+        let v = m.vector[je::V].re.hypot(m.vector[je::V].im) / vee;
+        v * v / (s.lat + s.lon)
+    };
+    (0..modes.len())
+        .filter(|&k| modes[k].value.im > 0.0 && lateral_share(&modes[k], vee) > 0.5)
+        .max_by(|&a, &b| sideslip(&modes[a]).total_cmp(&sideslip(&modes[b])))
+}
+
+/// The roll mode of one run case's modes, by eigenvector content: of the
+/// real, decaying modes whose motion is mostly lateral
+/// ([`lateral_share`] above one half), the fastest (most negative
+/// eigenvalue). `None` without one. Not in AVL.
+#[must_use]
+pub fn roll_mode(modes: &[Mode], vee: f64) -> Option<usize> {
+    (0..modes.len())
+        .filter(|&k| {
+            modes[k].value.im == 0.0
+                && modes[k].value.re < 0.0
+                && lateral_share(&modes[k], vee) > 0.5
+        })
+        .min_by(|&a, &b| modes[a].value.re.total_cmp(&modes[b].value.re))
+}
+
+/// The phugoid of one run case's modes, by eigenvector content: the
+/// slowest (smallest |lambda|) oscillation whose longitudinal motion is
+/// mostly speed (u/V above w/V), whatever its lateral part (with profile
+/// drag the phugoid can carry bank angle and side drift, so [`mode_info`]
+/// calls it lateral). `None` without one (an overdamped phugoid is two
+/// real modes: [`mode_infos`] names those). Not in AVL.
+#[must_use]
+pub fn phugoid(modes: &[Mode], vee: f64) -> Option<usize> {
+    let size = |k: usize| modes[k].value.re.hypot(modes[k].value.im);
+    (0..modes.len())
+        .filter(|&k| {
+            let s = Shares::of(&modes[k], vee);
+            modes[k].value.im > 0.0 && s.u > s.w
+        })
+        .min_by(|&a, &b| size(a).total_cmp(&size(b)))
+}
+
+/// The short period of one run case's modes, by eigenvector content: the
+/// fastest (largest |lambda|) oscillation whose motion is mostly
+/// longitudinal ([`lateral_share`] at most one half) and, of that, mostly
+/// angle of attack (w/V at least u/V). `None` when the short period is
+/// overdamped (two real modes). Not in AVL.
+#[must_use]
+pub fn short_period(modes: &[Mode], vee: f64) -> Option<usize> {
+    let size = |k: usize| modes[k].value.re.hypot(modes[k].value.im);
+    (0..modes.len())
+        .filter(|&k| {
+            let s = Shares::of(&modes[k], vee);
+            modes[k].value.im > 0.0 && s.lat <= s.lon && s.w >= s.u
+        })
+        .max_by(|&a, &b| size(a).total_cmp(&size(b)))
+}
+
 /// The roll-to-sideslip ratio `|phi/beta|` of a mode (MIL-F-8785C's
 /// Dutch-roll measure): the bank angle's amplitude over the sideslip's,
 /// with the sideslip `beta = v / V` (small angles, as SYSMAT's state

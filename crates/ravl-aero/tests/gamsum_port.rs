@@ -19,10 +19,10 @@ use ravl_aero::{
 use ravl_geom::Vec3;
 use ravl_geom::input::load_avl_bytes;
 use ravl_geom::mesh::Mesh;
-use ravl_testdata::{EXTRA_SOLVER_CASES, SOLVER_CASES, reference_solver, runs_dir};
+use ravl_testdata::{EXTRA_SOLVER_CASES, SOLVER_CASES, noise_unit_floor, reference_solver};
 
 fn load(case: &str) -> (ravl_io::avl::AvlFile, Mesh) {
-    let dir = runs_dir();
+    let dir = ravl_testdata::solver_case_dir(case);
     let bytes = std::fs::read(dir.join(format!("{case}.avl"))).unwrap();
     let latin1 = ravl_io::text::decode(&bytes).latin1;
     let file = load_avl_bytes(&bytes, &dir).unwrap_or_else(|e| panic!("{case}: {e}"));
@@ -44,15 +44,22 @@ fn exact(what: &str, got: f64, want: f64) {
 }
 
 fn close(what: &str, got: &[f64], want: impl Iterator<Item = f64>) {
+    close_unit(what, got, want, 0.0);
+}
+
+/// [`close`] for one unit of several whose largest peak is `largest`: off
+/// glibc, a unit of rounding noise (h's side velocity) is checked against
+/// Kaishi's absolute floor ([`noise_unit_floor`], T820).
+fn close_unit(what: &str, got: &[f64], want: impl Iterator<Item = f64>, largest: f64) {
     let want: Vec<f64> = want.collect();
     assert_eq!(got.len(), want.len(), "{what}");
     let peak = want.iter().fold(0.0f64, |a, w| a.max(w.abs()));
+    let tol = match noise_unit_floor(peak, largest) {
+        Some(floor) if !ravl_testdata::GLIBC_MATH => floor,
+        _ => 1e-10 * peak,
+    };
     for (i, (g, w)) in got.iter().zip(&want).enumerate() {
-        assert!(
-            (g - w).abs() <= 1e-10 * peak,
-            "{what} {}: {g:e} vs {w:e}",
-            i + 1
-        );
+        assert!((g - w).abs() <= tol, "{what} {}: {g:e} vs {w:e}", i + 1);
     }
 }
 
@@ -92,11 +99,17 @@ fn check_gamsum(case: &str) -> usize {
             &c.gam,
             d.gam_state.iter().map(|g| g.0),
         );
+        let largest = d
+            .gam_state
+            .iter()
+            .flat_map(|g| g.1.iter())
+            .fold(0.0f64, |a, x| a.max(x.abs()));
         for u in 0..UNITS {
-            close(
+            close_unit(
                 &format!("{case}: GAM_U({u})"),
                 &c.gam_u[u],
                 d.gam_state.iter().map(|g| g.1[u]),
+                largest,
             );
         }
         assert_eq!(c.gam_d.len(), d.ncontrol);

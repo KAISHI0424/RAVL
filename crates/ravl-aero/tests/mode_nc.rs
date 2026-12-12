@@ -1,6 +1,7 @@
 //! T922: MODE's `N` and `C` in `mode_session` with OPER's solver, against
 //! recorded AVL sessions (`tests/data/modenc`, see its README): plane `N`
-//! then `C`, supra `N` on all run cases then on case 2. The text equals
+//! then `C`, plane `S` then `N` and `C` (T1185), supra `N` on all run
+//! cases then on case 2. The text equals
 //! AVL's outside the eigenvector lines, apart from round-off numbers
 //! (EXEC's steps); eigenvalue lines to their printed digits; each mode's
 //! printed eigenvector equals AVL's after one complex scale per mode, to
@@ -148,6 +149,16 @@ impl ModeSolver for Recorder {
         self.modes.push(m.clone());
         Ok(m)
     }
+
+    fn system_text(
+        &mut self,
+        tables: &mut RunTables,
+        ir: usize,
+        approximate: bool,
+        out: &mut String,
+    ) -> Result<String, String> {
+        self.inner.system_text(tables, ir, approximate, out)
+    }
 }
 
 fn replay(name: &str, keys: &str) -> (String, ModeSession, Vec<Vec<Mode>>) {
@@ -252,6 +263,46 @@ fn plane_n_then_c() {
     // C's modes are the last computed for run case 1.
     assert_eq!(s.modes.len(), 1);
     assert_eq!(s.modes[0].len(), 8);
+}
+
+#[test]
+fn plot_commands_before_and_after_n() {
+    // T1055: P, X, R before N ("First compute eigenmodes with N command",
+    // prompt only), A, H and U ("No active plot"), B ("No plot to blow
+    // up", prompt only); after N, P, R and U redraw without text.
+    let (listings, modes, s) = check("plane", "plane-plots.keys", "plane-plots.log");
+    assert_eq!((listings, modes), (1, 8));
+    assert!(s.plotted);
+    let (text, _, _) = replay("plane", "plane-plots.keys");
+    for (message, count) in [
+        ("c>   First compute eigenmodes with N command\n\n .MODE", 3),
+        (" No plot to blow up\n\n .MODE   c>", 1),
+        (" No active plot\n\n  Run-case parameters", 3),
+        (" .MODE   c>  \n  Run-case parameters", 3),
+    ] {
+        assert_eq!(text.matches(message).count(), count, "{message}");
+    }
+}
+
+#[test]
+fn plane_s_then_n_and_c() {
+    // T1185: S trims from the run case's angles and rates and leaves the
+    // session at its trimmed state, so N's EXEC prints one round-off
+    // step (the log's line count holds RAVL to it), and C another.
+    let (listings, modes, s) = check("plane", "plane-sn.keys", "plane-sn.log");
+    assert_eq!((listings, modes), (2, 16));
+    assert_eq!(s.modes[0].len(), 8);
+}
+
+#[test]
+fn bodies_follow_the_session_setup() {
+    // T1052: bd2 and bdc (a fuselage body; bd2's cases change Mach) on
+    // all seven run cases in one MODE session: OPER's solver keeps AVL's
+    // stale body setup across the cases, as OPER's X does.
+    for name in ["bd2", "bdc"] {
+        let (listings, modes, _) = check(name, &format!("{name}-n.keys"), &format!("{name}-n.log"));
+        assert_eq!((listings, modes), (7, 56), "{name}");
+    }
 }
 
 #[test]

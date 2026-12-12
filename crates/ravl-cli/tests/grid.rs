@@ -1,0 +1,564 @@
+//! T950: `ravl grid FILE.avl --vary VAR=FROM:TO:COUNT ...` solves every
+//! combination of the values about a run case's state and writes
+//! `ravl_aero::sweep::table_csv`.
+//!
+//! - test (a direct case), plane and vanilla (trimmed cases, from a fresh
+//!   session as `ravl solve` trims them): the table equals, byte for byte,
+//!   `table_csv` of `sweep::row` (or `row_with_derivatives`) of each state
+//!   of `sweep::grid` solved alone by `ravl_aero::solve`; `--fast` equals
+//!   `solve_grid`'s fast results byte for byte; the first `--vary` changes
+//!   slowest.
+//! - A state that fails (Mach 1.2) keeps its error in the table, with an
+//!   exact summary on stderr and exit 1; an unknown variable gives the
+//!   exact message (exit 1); a bad range exit 2; `--output` and `--force`.
+//! - T954: rate axes `wx`, `wy`, `wz` set the rotation rate's geometry-axis
+//!   components as given, with alpha too.
+//! - T955: `--design` (testdes, the default case) and `--run` (a copy of
+//!   plane.run; a missing file's exact error).
+//! - T957: `--states TABLE.csv` re-solves a table written by `ravl grid`
+//!   byte for byte; malformed or foreign tables give exact errors;
+//!   `--states` with `--vary` is refused.
+//! - T953: `--timing` names the states and the setups `solve_grid` counts
+//!   (2 on the fast path for plane's 2 Mach x 2 xref values, 4 without),
+//!   then the stages; stdout is unchanged byte for byte.
+
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use assert_cmd::Command;
+use ravl_aero::sweep::{
+    SweepAxis, SweepVariable, grid, row, row_with_derivatives, solve_grid, table_csv,
+};
+use ravl_aero::{
+    AxisOptions, OperatingPoint, Session, TRIM_ITERATIONS, case_constraints, exec, operating_point,
+    references, solve,
+};
+use ravl_geom::mesh::Mesh;
+use ravl_io::avl::AvlFile;
+use ravl_io::case::RunFile;
+use ravl_testdata::runs_dir;
+
+struct Model {
+    file: AvlFile,
+    mesh: Mesh,
+    run: RunFile,
+}
+
+fn model(name: &str) -> Model {
+    let path = runs_dir().join(format!("{name}.avl"));
+    let case = ravl_io::case::load(&path).unwrap();
+    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+    let mesh = Mesh::from_avl(&case.avl, &runs_dir(), latin1).unwrap();
+    Model {
+        file: case.avl,
+        mesh,
+        run: case.run,
+    }
+}
+
+/// Run case 1's state as `ravl solve` reaches it: the case's own state
+/// when it is direct, else EXEC from a fresh session.
+fn base(m: &Model) -> OperatingPoint {
+    let n = m.file.control_names().len();
+    let axes = AxisOptions::default();
+    if let Ok(p) = operating_point(&m.run, &m.file.header, n, 0, axes) {
+        return p;
+    }
+    let c = case_constraints(&m.run, &m.file.header, n, 0).unwrap();
+    let start = Session::new().start(&c, n);
+    let deldes = vec![0.0; m.mesh.n_designs];
+    exec(
+        &m.file,
+        &m.mesh,
+        &c.icon,
+        &c.conval,
+        &start,
+        &deldes,
+        TRIM_ITERATIONS,
+        axes,
+        c.xyz_ref,
+    )
+    .unwrap()
+    .point
+}
+
+/// The table the library gives for `vary` (CLI units) about `base`.
+fn expected(m: &Model, vary: &[(&str, &[f64])], fast: bool, derivatives: bool) -> String {
+    expected_with(m, vary, fast, derivatives, &vec![0.0; m.mesh.n_designs])
+}
+
+/// [`expected`] with design values `deldes` (T955).
+fn expected_with(
+    m: &Model,
+    vary: &[(&str, &[f64])],
+    fast: bool,
+    derivatives: bool,
+    deldes: &[f64],
+) -> String {
+    let dtr = std::f64::consts::PI / 180.0;
+    let axes: Vec<SweepAxis> = vary
+        .iter()
+        .map(|(name, values)| {
+            let (variable, scale) = match *name {
+                "alpha" => (SweepVariable::Alpha, dtr),
+                "beta" => (SweepVariable::Beta, dtr),
+                "mach" => (SweepVariable::Mach, 1.0),
+                "xref" => (SweepVariable::Xref, 1.0),
+                "wx" => (SweepVariable::P, 1.0),
+                "wy" => (SweepVariable::Q, 1.0),
+                "wz" => (SweepVariable::R, 1.0),
+                c => (SweepVariable::Control(c.to_string()), 1.0),
+            };
+            SweepAxis {
+                variable,
+                values: values.iter().map(|v| v * scale).collect(),
+            }
+        })
+        .collect();
+    let points = grid(&base(m), &axes, &m.file.control_names()).unwrap();
+    let results = if fast {
+        solve_grid(&m.file, &m.mesh, &points, deldes, true).0
+    } else {
+        points
+            .iter()
+            .map(|p| solve(&m.file, &m.mesh, p, deldes))
+            .collect()
+    };
+    let refs = references(&m.file.header);
+    let rows: Vec<_> = points
+        .iter()
+        .zip(&results)
+        .map(|(p, r)| {
+            if derivatives {
+                row_with_derivatives(p, r, refs, AxisOptions::default())
+            } else {
+                row(p, r)
+            }
+        })
+        .collect();
+    table_csv(&rows).unwrap()
+}
+
+fn ravl(dir: &Path, args: &[&str]) -> Output {
+    Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(dir)
+        .arg("grid")
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn table(args: &[&str]) -> String {
+    let out = ravl(&runs_dir(), args);
+    assert!(
+        out.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn tables_equal_the_library() {
+    let test = model("test");
+    assert!(operating_point(&test.run, &test.file.header, 4, 0, AxisOptions::default()).is_ok());
+    let got = table(&[
+        "test.avl",
+        "--vary",
+        "alpha=-2:6:5",
+        "--vary",
+        "beta=0:4:3",
+        "-q",
+    ]);
+    let alphas = [-2.0, 0.0, 2.0, 4.0, 6.0];
+    let betas = [0.0, 2.0, 4.0];
+    assert_eq!(
+        got,
+        expected(&test, &[("alpha", &alphas), ("beta", &betas)], false, false)
+    );
+    assert_eq!(got.lines().count(), 1 + 15);
+    // The first --vary changes slowest.
+    let first: Vec<&str> = got
+        .lines()
+        .skip(1)
+        .map(|l| l.split(',').next().unwrap())
+        .collect();
+    assert_eq!(first[0], first[2]);
+    assert_ne!(first[2], first[3]);
+
+    let plane = model("plane");
+    assert!(operating_point(&plane.run, &plane.file.header, 3, 0, AxisOptions::default()).is_err());
+    let vary: &[(&str, &[f64])] = &[("alpha", &[0.0, 2.0, 4.0]), ("elevator", &[-2.0, 2.0])];
+    let args = [
+        "plane.avl",
+        "--vary",
+        "alpha=0:4:3",
+        "--vary",
+        "elevator=-2:2:2",
+    ];
+    assert_eq!(table(&args), expected(&plane, vary, false, false));
+    let mut fast = args.to_vec();
+    fast.push("--fast");
+    assert_eq!(table(&fast), expected(&plane, vary, true, false));
+    let mut derivs = args.to_vec();
+    derivs.push("--derivatives");
+    let d = table(&derivs);
+    assert_eq!(d, expected(&plane, vary, false, true));
+    assert!(d.starts_with("alpha,beta,wx,wy,wz,d1,d2,d3,CL,CD,CY,Cl,Cm,Cn,CLff,CDff,CYff,e,CLa,"));
+
+    let vanilla = model("vanilla");
+    let vary: &[(&str, &[f64])] = &[("mach", &[0.0, 0.3, 0.6]), ("xref", &[0.0, 1.0])];
+    assert_eq!(
+        table(&[
+            "vanilla.avl",
+            "--vary",
+            "mach=0:0.6:3",
+            "--vary",
+            "xref=0:1:2"
+        ]),
+        expected(&vanilla, vary, false, false)
+    );
+}
+
+#[test]
+fn failed_states_stay_in_the_table() {
+    let plane = model("plane");
+    let out = ravl(&runs_dir(), &["plane.avl", "--vary", "mach=0.5:1.2:2"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        expected(&plane, &[("mach", &[0.5, 1.2])], false, false)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "ravl grid: 1 of 2 states failed to solve (see the table's error column)\n"
+    );
+}
+
+#[test]
+fn refusals() {
+    let out = ravl(&runs_dir(), &["plane.avl", "--vary", "flap=0:1:2"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "ravl grid: --vary: no control is named \"flap\"; vary alpha, beta, wx, wy, wz, mach, \
+         xref or a control of plane.avl (its controls: aileron, elevator, rudder)\n"
+    );
+    for (arg, msg) in [
+        (
+            "alpha=0:1",
+            "must be VAR=FROM:TO:COUNT, such as alpha=0:10:11",
+        ),
+        ("0:1:2", "must be VAR=FROM:TO:COUNT, such as alpha=0:10:11"),
+        (
+            "=0:1:2",
+            "must be VAR=FROM:TO:COUNT: the variable name is missing",
+        ),
+        (
+            "alpha=0:1:1",
+            "must be VAR=FROM:TO:COUNT: the count \"1\" must be a whole number from 2 up",
+        ),
+    ] {
+        let out = ravl(&runs_dir(), &["plane.avl", "--vary", arg]);
+        assert_eq!(out.status.code(), Some(2), "{arg}");
+        assert!(out.stdout.is_empty());
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains(msg), "{arg}: {err}");
+    }
+    let out = ravl(&runs_dir(), &["plane.avl"]);
+    assert_eq!(out.status.code(), Some(2));
+}
+
+fn scratch(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ravl-grid-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+#[test]
+fn output_file() {
+    let dir = scratch("output");
+    let f = dir.join("t.csv");
+    let avl = runs_dir().join("test.avl");
+    let args = [
+        avl.to_str().unwrap(),
+        "--vary",
+        "alpha=0:2:2",
+        "-o",
+        f.to_str().unwrap(),
+    ];
+    let out = ravl(&dir, &args);
+    assert!(out.status.success());
+    assert!(out.stdout.is_empty());
+    assert_eq!(
+        std::fs::read_to_string(&f).unwrap(),
+        expected(&model("test"), &[("alpha", &[0.0, 2.0])], false, false)
+    );
+    let again = ravl(&dir, &args);
+    assert_eq!(again.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&again.stderr),
+        format!(
+            "ravl grid: {} exists; add --force to replace it\n",
+            f.display()
+        )
+    );
+    let mut forced = args.to_vec();
+    forced.push("--force");
+    assert!(ravl(&dir, &forced).status.success());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T953: `--timing` names the states and the factorized setups
+/// `solve_grid` built, then each stage; stdout is unchanged.
+#[test]
+fn timing_counts_the_setups() {
+    let plane = model("plane");
+    let base = base(&plane);
+    let mut points = Vec::new();
+    for mach in [0.0, 0.4] {
+        for xref in [0.0, 1.0] {
+            let mut p = base.clone();
+            p.mach = mach;
+            p.xyz_ref[0] = xref;
+            points.push(p);
+        }
+    }
+    let deldes = vec![0.0; plane.mesh.n_designs];
+    for (fast, flag) in [(true, Some("--fast")), (false, None)] {
+        let setups = solve_grid(&plane.file, &plane.mesh, &points, &deldes, fast).1;
+        let mut args = vec![
+            "plane.avl",
+            "--vary",
+            "mach=0:0.4:2",
+            "--vary",
+            "xref=0:1:2",
+        ];
+        args.extend(flag);
+        let plain = ravl(&runs_dir(), &args);
+        args.push("--timing");
+        let timed = ravl(&runs_dir(), &args);
+        assert!(timed.status.success());
+        assert!(timed.stdout == plain.stdout, "{flag:?}");
+        let err = String::from_utf8(timed.stderr).unwrap();
+        let lines: Vec<&str> = err.lines().collect();
+        assert_eq!(
+            lines[0],
+            format!(
+                "ravl grid: case 1: 4 states, {setups} factorized setup{}",
+                if setups == 1 { "" } else { "s" }
+            )
+        );
+        let stages: Vec<&str> = lines[1..]
+            .iter()
+            .map(|l| {
+                let rest = l.strip_prefix("ravl grid: case 1: ").unwrap();
+                let (name, ms) = rest.rsplit_once(' ').unwrap();
+                assert_eq!(ms, "ms", "{l}");
+                let (name, value) = name.rsplit_once(' ').unwrap();
+                assert!(value.parse::<f64>().unwrap() >= 0.0, "{l}");
+                name
+            })
+            .collect();
+        assert_eq!(
+            stages,
+            [
+                "trim (EXEC: setup and Newton steps)",
+                "grid (setups and solves of every state)",
+                "listings",
+                "total"
+            ]
+        );
+    }
+    // Without bodies the fast path factors once per Mach number.
+    assert!(plane.mesh.bodies.is_empty());
+    assert_eq!(
+        solve_grid(&plane.file, &plane.mesh, &points, &deldes, true).1,
+        2
+    );
+    assert_eq!(
+        solve_grid(&plane.file, &plane.mesh, &points, &deldes, false).1,
+        4
+    );
+}
+
+/// T954: `wx`, `wy` and `wz` axes.
+#[test]
+fn rate_axes() {
+    let plane = model("plane");
+    let vary: &[(&str, &[f64])] = &[("alpha", &[0.0, 4.0]), ("wy", &[-0.02, 0.0, 0.02])];
+    let got = table(&[
+        "plane.avl",
+        "--vary",
+        "alpha=0:4:2",
+        "--vary",
+        "wy=-0.02:0.02:3",
+    ]);
+    assert_eq!(got, expected(&plane, vary, false, false));
+    // The rate is the value given in every state, whatever alpha is.
+    let wy: Vec<&str> = got
+        .lines()
+        .skip(1)
+        .map(|l| l.split(',').nth(3).unwrap())
+        .collect();
+    assert_eq!(wy, ["-0.02", "0.0", "0.02", "-0.02", "0.0", "0.02"]);
+    for axis in ["wx", "wz"] {
+        let arg = format!("{axis}=0:0.01:2");
+        assert_eq!(
+            table(&["plane.avl", "--vary", &arg]),
+            expected(&plane, &[(axis, &[0.0, 0.01])], false, false),
+            "{axis}"
+        );
+    }
+}
+
+/// T955: `--design` and `--run`.
+#[test]
+fn designs_and_run_files() {
+    let testdes = model("testdes");
+    assert!(matches!(testdes.run, RunFile::Missing));
+    let mut deldes = vec![0.0; testdes.mesh.n_designs];
+    deldes[1] = 3.0;
+    deldes[4] = -1.5;
+    let vary: &[(&str, &[f64])] = &[("alpha", &[0.0, 2.0])];
+    let got = table(&[
+        "testdes.avl",
+        "--vary",
+        "alpha=0:2:2",
+        "--design",
+        "Des2=3",
+        "--design=Des5=-1.5",
+    ]);
+    assert_eq!(got, expected_with(&testdes, vary, false, false, &deldes));
+    assert_ne!(got, expected(&testdes, vary, false, false));
+    let out = ravl(
+        &runs_dir(),
+        &["testdes.avl", "--vary", "alpha=0:2:2", "--design", "X=1"],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "ravl grid: --design X=1: testdes.avl has no design variable named \"X\" (its design \
+         variables: Des1, Des2, Des3, Des4, Des5)\n"
+    );
+
+    let dir = scratch("run");
+    let copy = dir.join("other.run");
+    std::fs::copy(runs_dir().join("plane.run"), &copy).unwrap();
+    let avl = runs_dir().join("plane.avl");
+    let args = [avl.to_str().unwrap(), "--vary", "alpha=0:2:2"];
+    let plain = ravl(&dir, &args);
+    let mut with_run = args.to_vec();
+    with_run.extend(["--run", copy.to_str().unwrap()]);
+    let other = ravl(&dir, &with_run);
+    assert!(other.status.success());
+    assert!(other.stdout == plain.stdout);
+    let missing = dir.join("none.run");
+    let mut bad = args.to_vec();
+    bad.extend(["--run", missing.to_str().unwrap()]);
+    let out = ravl(&dir, &bad);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .starts_with(&format!("ravl grid: can't read {}: ", missing.display())),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T957: `--states TABLE.csv` solves the states a table lists.
+#[test]
+fn states_from_a_table() {
+    let dir = scratch("states");
+    let avl = runs_dir().join("plane.avl");
+    let p = avl.to_str().unwrap();
+    let table = dir.join("t.csv");
+    let t = table.to_str().unwrap();
+    let first = ravl(
+        &dir,
+        &[
+            p,
+            "--vary",
+            "alpha=0:4:3",
+            "--vary",
+            "elevator=-2:2:2",
+            "--vary",
+            "wz=0:0.01:2",
+            "-o",
+            t,
+        ],
+    );
+    assert!(first.status.success());
+    let again = ravl(&dir, &[p, "--states", t]);
+    assert!(again.status.success());
+    assert!(again.stdout == std::fs::read(&table).unwrap());
+    // With derivatives, the same states.
+    let d = ravl(&dir, &[p, "--states", t, "--derivatives"]);
+    let want = ravl(
+        &dir,
+        &[
+            p,
+            "--vary",
+            "alpha=0:4:3",
+            "--vary",
+            "elevator=-2:2:2",
+            "--vary",
+            "wz=0:0.01:2",
+            "--derivatives",
+        ],
+    );
+    assert!(d.stdout == want.stdout);
+    // A malformed table, a table of another configuration, a missing file.
+    let bad = dir.join("bad.csv");
+    std::fs::write(&bad, "alpha,beta\n1,2\n").unwrap();
+    let out = ravl(&dir, &[p, "--states", bad.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        format!(
+            "ravl grid: {}: the first line is not a sweep table header\n",
+            bad.display()
+        )
+    );
+    let other = dir.join("other.csv");
+    let test = runs_dir().join("test.avl");
+    assert!(
+        ravl(
+            &dir,
+            &[
+                test.to_str().unwrap(),
+                "--vary",
+                "alpha=0:1:2",
+                "-q",
+                "-o",
+                other.to_str().unwrap()
+            ]
+        )
+        .status
+        .success()
+    );
+    let out = ravl(&dir, &[p, "--states", other.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        format!(
+            "ravl grid: {}: state 0 has 4 control deflections, {p} has 3 controls\n",
+            other.display()
+        )
+    );
+    let out = ravl(
+        &dir,
+        &[p, "--states", dir.join("none.csv").to_str().unwrap()],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    // --states and --vary don't go together.
+    let out = ravl(&dir, &[p, "--states", t, "--vary", "alpha=0:1:2"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

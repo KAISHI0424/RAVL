@@ -20,3 +20,15 @@ and trims to CL 0.5. (Trimming to CL 0.5 straight from the failed
 state fails too in AVL, at alpha near 150 degrees, with steps whose
 round-off parts are too noisy to compare; hence the `a a 0` case.)
 `crates/ravl-aero/tests/oper_x_fail.rs` replays it with `oper_session`.
+
+## Trim convergence failed (T1017)
+
+`plane-nonconv.keys`, recorded the same way: OPER, aileron, elevator and
+rudder fixed at 0 (`d1 d1 0` ...), alpha trimmed to Cm -1.41, `X`, `FT`,
+a blank line out of OPER, `quit`. With the controls fixed the plane's Cm
+is lowest (-1.404) near alpha 45 degrees, so no alpha reaches -1.41:
+Newton's alpha steps wander between about -6 and +30 degrees and stay
+inside AVL's 90 degree limit, and after 20 iterations (NITMAX) AVL prints
+"Trim convergence failed", shows the prompt only and answers `FT` with
+"* Execute flow calculation first!". (Cm -1.42 fails the same way;
+-1.45 and -1.5 end in "Cannot trim.  Alpha too large.")

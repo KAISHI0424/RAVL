@@ -58,11 +58,20 @@ Run every run case of a run\-case file (.run) on its configuration and print AVL
 ravl\-loads(1)
 Write the aerodynamic load of every vortex, strip drag polar and body segment of a run case\*(Aqs solved (or trimmed) state as CSV, for a structural model (see docs/loads.md)
 .TP
+ravl\-grid(1)
+Solve a full\-factorial grid of states about a run case\*(Aqs state (a RAVL addition): every combination of the \-\-vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz\-plane values
+.TP
 ravl\-response(1)
 Print the time history of a run case\*(Aqs linear dynamics (the state\-space system `ravl modes` uses, about the case trimmed as AVL\*(Aqs session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states
 .TP
 ravl\-locus(1)
 Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode
+.TP
+ravl\-polars(1)
+Write each strip\*(Aqs polar over an alpha sweep (a RAVL addition): the run case\*(Aqs state solved with the section polars beside the .avl file (NAME.polars) at each alpha, every strip\*(Aqs Reynolds and Mach number, alpha, cl, cd and cm with its table\*(Aqs cd and cm at that cl, as CSV
+.TP
+ravl\-replay(1)
+Feed an AVL keystroke file (what one types after starting avl FILE) through RAVL\*(Aqs replays of AVL\*(Aqs OPER and MODE menus and print their terminal text (a RAVL addition); a command RAVL does not replay stops it with exit code 2
 .TP
 ravl\-completions(1)
 Print a completion script for ravl\*(Aqs subcommands and options in the given shell\*(Aqs language (install it as the shell\*(Aqs docs say)

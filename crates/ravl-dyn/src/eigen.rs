@@ -358,6 +358,29 @@ pub struct LeftMode {
     pub participation: [Complex; NSYS],
 }
 
+/// The condition number of each eigenvalue of `modes` (as [`eigenmodes`]
+/// returns them for `a`): the norm of its left eigenvector scaled to
+/// `w^H v = 1` with `v` of unit norm ([`left_modes`]). To first order a
+/// change `E` of `A` moves the eigenvalue by at most this number times
+/// the 2-norm of `E`, so a saved system printed to a few digits (MODE's
+/// `S` file) or a perturbed model tells how far each eigenvalue can move.
+/// AVL has no such output; this is a RAVL addition.
+///
+/// # Errors
+/// As [`left_modes`].
+pub fn condition_numbers(a: &[[f64; NSYS]; NSYS], modes: &[Mode]) -> Result<Vec<f64>, EigenError> {
+    Ok(left_modes(a, modes)?
+        .iter()
+        .map(|l| {
+            l.vector
+                .iter()
+                .map(|c| c.re * c.re + c.im * c.im)
+                .sum::<f64>()
+                .sqrt()
+        })
+        .collect())
+}
+
 /// The left eigenvectors and participation factors of `modes` (as
 /// [`eigenmodes`] returns them for `a`), one per mode in the same order.
 /// AVL has no such output; this is a RAVL addition for mode analysis.
@@ -416,6 +439,25 @@ pub fn left_modes(a: &[[f64; NSYS]; NSYS], modes: &[Mode]) -> Result<Vec<LeftMod
             })
         })
         .collect()
+}
+
+/// The derivative of a mode's eigenvalue with respect to each entry of
+/// the system matrix: `d lambda / d A_ij = conj(w_i) v_j`, with `w` the
+/// left eigenvector scaled to `w^H v = 1` ([`left_modes`]) and `v` the
+/// mode's eigenvector. Row `i`, column `j` as A's; [`eigenvalue_change`]
+/// of a `da` is the sum of these times `da`'s entries. A RAVL addition.
+#[must_use]
+pub fn entry_sensitivities(mode: &Mode, left: &LeftMode) -> [[Complex; NSYS]; NSYS] {
+    std::array::from_fn(|i| {
+        std::array::from_fn(|j| {
+            let (w, v) = (left.vector[i], mode.vector[j]);
+            // conj(w) * v
+            Complex {
+                re: w.re * v.re + w.im * v.im,
+                im: w.re * v.im - w.im * v.re,
+            }
+        })
+    })
 }
 
 /// First-order change of a mode's eigenvalue for a change `da` of the
@@ -595,6 +637,205 @@ impl Derivative {
     }
 }
 
+/// Each mode's change of `w^H b_n` (the modal coordinate of control `n`'s
+/// column of B, whose size [`control_participation`] gives) per unit of
+/// that control's force (`moment` false) or moment derivative about
+/// `axis`, from [`crate::sysmat::control_entries`]; the same for every
+/// control. A RAVL addition.
+///
+/// # Errors
+/// When SYSMAT refuses the inputs.
+pub fn control_sensitivity(
+    inp: &crate::sysmat::SysInputs,
+    left: &[LeftMode],
+    moment: bool,
+    axis: usize,
+) -> Result<Vec<Complex>, Vec<crate::sysmat::Missing>> {
+    let entries = crate::sysmat::control_entries(inp, moment, axis)?;
+    Ok(left
+        .iter()
+        .map(|l| {
+            let (mut re, mut im) = (0.0, 0.0);
+            for &(i, x) in &entries {
+                // conj(w_i) * x
+                re += l.vector[i].re * x;
+                im -= l.vector[i].im * x;
+            }
+            Complex { re, im }
+        })
+        .collect())
+}
+
+/// A mass property of SYSMAT's inputs (`PARVAL`), for
+/// [`mass_sensitivities`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum MassParameter {
+    /// The mass.
+    Mass,
+    /// The roll inertia `Ixx`.
+    Ixx,
+    /// The pitch inertia `Iyy`.
+    Iyy,
+    /// The yaw inertia `Izz`.
+    Izz,
+}
+
+impl MassParameter {
+    /// The four, in this order: mass, `Ixx`, `Iyy`, `Izz`.
+    #[must_use]
+    pub fn all() -> [Self; 4] {
+        [Self::Mass, Self::Ixx, Self::Iyy, Self::Izz]
+    }
+
+    /// Its index in `SysInputs::parval`.
+    #[must_use]
+    pub fn index(self) -> usize {
+        use crate::sysmat::ip;
+        match self {
+            Self::Mass => ip::MASS,
+            Self::Ixx => ip::IXX,
+            Self::Iyy => ip::IXX + 1,
+            Self::Izz => ip::IXX + 2,
+        }
+    }
+}
+
+/// Each mode's eigenvalue change per unit of the mass and of each
+/// principal inertia ([`MassParameter::all`] order): `w^H (dA/dp) v`, with
+/// `dA/dp` from central differences of SYSMAT (A is not affine in them),
+/// step `1e-4 |p|`, Richardson-extrapolated. A RAVL addition.
+///
+/// # Errors
+/// When SYSMAT refuses the inputs, or the inputs moved by a step.
+pub fn mass_sensitivities(
+    inp: &crate::sysmat::SysInputs,
+    modes: &[Mode],
+    left: &[LeftMode],
+) -> Result<Vec<(MassParameter, Vec<Eigenvalue>)>, Vec<crate::sysmat::Missing>> {
+    crate::sysmat::sysmat(inp)?;
+    MassParameter::all()
+        .into_iter()
+        .map(|p| {
+            let k = p.index();
+            let h = 1e-4 * inp.parval[k].abs();
+            let a_at = |x: f64| {
+                let mut q = inp.clone();
+                q.parval[k] += x;
+                crate::sysmat::sysmat(&q).map(|s| s.a)
+            };
+            let diff = |h: f64| -> Result<[[f64; NSYS]; NSYS], Vec<crate::sysmat::Missing>> {
+                let (a1, a0) = (a_at(h)?, a_at(-h)?);
+                Ok(std::array::from_fn(|i| {
+                    std::array::from_fn(|j| (a1[i][j] - a0[i][j]) / (2.0 * h))
+                }))
+            };
+            let (d1, d2) = (diff(h)?, diff(0.5 * h)?);
+            let da: [[f64; NSYS]; NSYS] =
+                std::array::from_fn(|i| std::array::from_fn(|j| (4.0 * d2[i][j] - d1[i][j]) / 3.0));
+            Ok((
+                p,
+                modes
+                    .iter()
+                    .zip(left)
+                    .map(|(m, l)| eigenvalue_change(m, l, &da))
+                    .collect(),
+            ))
+        })
+        .collect()
+}
+
+/// The `n` derivatives that move mode `mode`'s eigenvalue most per unit in
+/// a sensitivity table ([`sensitivity_table`] or
+/// [`sparse_sensitivity_table`]), largest `|d lambda|` first, ties in the
+/// table's order; at most the table's length. A RAVL addition.
+///
+/// # Panics
+/// When a row has no entry `mode`.
+#[must_use]
+pub fn top_sensitivities(
+    table: &[(Derivative, Vec<Eigenvalue>)],
+    mode: usize,
+    n: usize,
+) -> Vec<(Derivative, Eigenvalue)> {
+    let mut all: Vec<_> = table.iter().map(|(d, r)| (*d, r[mode])).collect();
+    // A stable sort keeps the table's order among equal sizes.
+    all.sort_by(|a, b| b.1.re.hypot(b.1.im).total_cmp(&a.1.re.hypot(a.1.im)));
+    all.truncate(n);
+    all
+}
+
+/// The damping-ratio and natural-frequency changes of a sensitivity
+/// table ([`sensitivity_table`] or [`sparse_sensitivity_table`]): each
+/// entry through [`damping_change`] with its mode's eigenvalue, `None` for
+/// a real mode (its damping ratio has no first-order change). One row per
+/// derivative, one entry per mode, in the table's order. A RAVL addition.
+#[must_use]
+pub fn damping_table(
+    modes: &[Mode],
+    table: &[(Derivative, Vec<Eigenvalue>)],
+) -> Vec<(Derivative, Vec<Option<DampingChange>>)> {
+    table
+        .iter()
+        .map(|(d, row)| {
+            (
+                *d,
+                modes
+                    .iter()
+                    .zip(row)
+                    .map(|(m, e)| damping_change(m.value, *e).ok())
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+/// [`sensitivity_table`] without dense products: each derivative's
+/// [`crate::sysmat::derivative_pattern`] has at most three nonzero entries
+/// ([`crate::sysmat::derivative_entries`]) (one
+/// column, three rows), so each entry is three products with the mode's
+/// [`entry_sensitivities`]. Equal to [`sensitivity_table`] up to round-off
+/// (the patterns are built directly, not as SYSMAT differences). A RAVL
+/// addition.
+///
+/// # Errors
+/// When SYSMAT refuses the inputs.
+pub fn sparse_sensitivity_table(
+    inp: &crate::sysmat::SysInputs,
+    modes: &[Mode],
+    left: &[LeftMode],
+) -> Result<Vec<(Derivative, Vec<Eigenvalue>)>, Vec<crate::sysmat::Missing>> {
+    let all = Derivative::all();
+    let list: Vec<_> = all
+        .iter()
+        .map(|d| (d.moment, d.axis, d.component))
+        .collect();
+    let nonzeros = crate::sysmat::derivative_entries(inp, &list)?;
+    let sens: Vec<_> = modes
+        .iter()
+        .zip(left)
+        .map(|(m, l)| entry_sensitivities(m, l))
+        .collect();
+    Ok(all
+        .into_iter()
+        .zip(&nonzeros)
+        .map(|(d, nz)| {
+            let row = sens
+                .iter()
+                .map(|s| {
+                    let (mut re, mut im) = (0.0, 0.0);
+                    for &(i, j, x) in nz {
+                        re += x * s[i][j].re;
+                        im += x * s[i][j].im;
+                    }
+                    Eigenvalue { re, im }
+                })
+                .collect();
+            (d, row)
+        })
+        .collect())
+}
+
 /// The sensitivity table: for each of the 36 derivatives ([`Derivative::all`]
 /// order), the change of each mode's eigenvalue per unit of it
 /// ([`eigenvalue_change`]). `modes` and `left` as [`left_modes`] pairs them.
@@ -620,4 +861,492 @@ pub fn sensitivity_table(
             ))
         })
         .collect()
+}
+
+/// One state of [`sensitivity_sweep`]: its modes, their left
+/// eigenvectors and its [`sparse_sensitivity_table`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct SweepSensitivities {
+    /// The modes ([`eigenmodes`]).
+    pub modes: Vec<Mode>,
+    /// Their left eigenvectors ([`left_modes`]).
+    pub left: Vec<LeftMode>,
+    /// The sensitivity table ([`sparse_sensitivity_table`]).
+    pub table: Vec<(Derivative, Vec<Eigenvalue>)>,
+}
+
+/// Why [`sensitivity_sweep`] stopped: the state (from 0) and the reason.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SensitivitySweepError {
+    /// SYSMAT refused the state's inputs.
+    Refused {
+        /// The state, from 0.
+        index: usize,
+        /// What SYSMAT found missing.
+        missing: Vec<crate::sysmat::Missing>,
+    },
+    /// The eigensolver failed.
+    Eigen {
+        /// The state, from 0.
+        index: usize,
+        /// The solver's error.
+        error: EigenError,
+    },
+}
+
+impl std::fmt::Display for SensitivitySweepError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused { index, missing } => {
+                write!(f, "state {}: SYSMAT refused it ({missing:?})", index + 1)
+            }
+            Self::Eigen { index, error } => write!(f, "state {}: {}", index + 1, error.0),
+        }
+    }
+}
+
+impl std::error::Error for SensitivitySweepError {}
+
+/// The modes and sparse sensitivity table of each state of a sweep (one
+/// SYSMAT, [`eigenmodes`] and [`left_modes`] each), stopping at the first
+/// state that fails. A RAVL addition.
+///
+/// # Errors
+/// [`SensitivitySweepError`] with the failing state's index.
+pub fn sensitivity_sweep(
+    inputs: &[crate::sysmat::SysInputs],
+) -> Result<Vec<SweepSensitivities>, SensitivitySweepError> {
+    use crate::sysmat::ip;
+    inputs
+        .iter()
+        .enumerate()
+        .map(|(index, inp)| {
+            let refused = |missing| SensitivitySweepError::Refused { index, missing };
+            let eigen = |error| SensitivitySweepError::Eigen { index, error };
+            let a = crate::sysmat::sysmat(inp).map_err(refused)?.a;
+            let modes = eigenmodes(&a, inp.parval[ip::VEE], inp.bref, inp.unitl).map_err(eigen)?;
+            let left = left_modes(&a, &modes).map_err(eigen)?;
+            let table = sparse_sensitivity_table(inp, &modes, &left).map_err(refused)?;
+            Ok(SweepSensitivities { modes, left, table })
+        })
+        .collect()
+}
+
+/// Why [`track_modes`] could not follow the modes: the state (from 0)
+/// whose mode count differs from the first state's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModeCountChanged {
+    /// The state, from 0.
+    pub index: usize,
+    /// Its number of modes.
+    pub found: usize,
+    /// The first state's.
+    pub expected: usize,
+}
+
+impl std::fmt::Display for ModeCountChanged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "state {} has {} modes, the first state {}",
+            self.index + 1,
+            self.found,
+            self.expected
+        )
+    }
+}
+
+impl std::error::Error for ModeCountChanged {}
+
+/// Follows the modes of a sweep from state to state: `order[s][k]` is the
+/// index of state `s`'s mode on track `k` (track `k` starts at the first
+/// state's mode `k`). Each state's modes are matched to the previous
+/// state's by eigenvector overlap `|v_prev^H v|` (unit vectors), the
+/// largest pair first, each mode used once. A RAVL addition.
+///
+/// # Errors
+/// [`ModeCountChanged`] when a state has another number of modes.
+pub fn track_modes(states: &[Vec<Mode>]) -> Result<Vec<Vec<usize>>, ModeCountChanged> {
+    let Some(first) = states.first() else {
+        return Ok(Vec::new());
+    };
+    let n = first.len();
+    let mut order: Vec<Vec<usize>> = vec![(0..n).collect()];
+    for (index, modes) in states.iter().enumerate().skip(1) {
+        if modes.len() != n {
+            return Err(ModeCountChanged {
+                index,
+                found: modes.len(),
+                expected: n,
+            });
+        }
+        let prev_modes = &states[index - 1];
+        let prev = &order[index - 1];
+        // Overlap of track k (previous state's mode prev[k]) with mode j.
+        let mut pairs: Vec<(f64, usize, usize)> = Vec::with_capacity(n * n);
+        for (k, &pk) in prev.iter().enumerate() {
+            let v = &prev_modes[pk].vector;
+            for (j, m) in modes.iter().enumerate() {
+                let (mut re, mut im) = (0.0, 0.0);
+                for (a, b) in v.iter().zip(&m.vector) {
+                    // conj(a) * b
+                    re += a.re * b.re + a.im * b.im;
+                    im += a.re * b.im - a.im * b.re;
+                }
+                pairs.push((re.hypot(im), k, j));
+            }
+        }
+        // Largest first; ties keep track and mode order (stable sort).
+        pairs.sort_by(|x, y| y.0.total_cmp(&x.0));
+        let mut next = vec![usize::MAX; n];
+        let mut used = vec![false; n];
+        for (_, k, j) in pairs {
+            if next[k] == usize::MAX && !used[j] {
+                next[k] = j;
+                used[j] = true;
+            }
+        }
+        order.push(next);
+    }
+    Ok(order)
+}
+
+/// A sign change of a tracked mode's real part between two neighbouring
+/// states of a sweep ([`crossings`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Crossing {
+    /// The track ([`track_modes`]), from 0.
+    pub track: usize,
+    /// The first of the two states, from 0.
+    pub state: usize,
+    /// The sweep parameter where the real part is zero, interpolated
+    /// linearly between the two states.
+    pub parameter: f64,
+    /// The imaginary part there, interpolated the same way, rad/s.
+    pub frequency: f64,
+    /// True when the mode becomes unstable (real part from negative to
+    /// positive along the sweep).
+    pub destabilizing: bool,
+}
+
+/// The stability boundary along a tracked sweep: every sign change of a
+/// track's real part between neighbouring states (`order` from
+/// [`track_modes`], `parameters` the sweep's value at each state), by
+/// state then track. A real part of exactly zero counts as positive.
+/// A RAVL addition.
+///
+/// # Panics
+/// When `states`, `order` and `parameters` differ in length.
+#[must_use]
+pub fn crossings(states: &[Vec<Mode>], order: &[Vec<usize>], parameters: &[f64]) -> Vec<Crossing> {
+    assert_eq!(states.len(), order.len(), "one order per state");
+    assert_eq!(states.len(), parameters.len(), "one parameter per state");
+    let mut out = Vec::new();
+    for s in 1..states.len() {
+        for (track, (&j0, &j1)) in order[s - 1].iter().zip(&order[s]).enumerate() {
+            let (a, b) = (states[s - 1][j0].value, states[s][j1].value);
+            if (a.re < 0.0) == (b.re < 0.0) {
+                continue;
+            }
+            let t = a.re / (a.re - b.re);
+            out.push(Crossing {
+                track,
+                state: s - 1,
+                parameter: parameters[s - 1] + t * (parameters[s] - parameters[s - 1]),
+                frequency: a.im + t * (b.im - a.im),
+                destabilizing: a.re < 0.0,
+            });
+        }
+    }
+    out
+}
+
+/// [`refine_crossing`]'s answer: where the tracked mode's real part is
+/// zero, and how many times it called the closure.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RefinedCrossing {
+    /// The parameter.
+    pub parameter: f64,
+    /// The mode's imaginary part there, rad/s.
+    pub frequency: f64,
+    /// The closure's calls.
+    pub solves: usize,
+}
+
+/// Why [`refine_crossing`] stopped: the tracked mode's real part has the
+/// same sign at both ends (`lo`, `hi` and the real parts there).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NoCrossing {
+    /// The real part at `lo`.
+    pub at_lo: f64,
+    /// The real part at `hi`.
+    pub at_hi: f64,
+}
+
+impl std::fmt::Display for NoCrossing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the mode does not cross: real part {:e} at one end and {:e} at the other",
+            self.at_lo, self.at_hi
+        )
+    }
+}
+
+impl std::error::Error for NoCrossing {}
+
+/// Refines a [`Crossing`] between the parameters `lo` and `hi` (the two
+/// states it lies between): `modes_at` gives the modes at a parameter,
+/// the tracked mode is the eigenvalue nearest to the last one found
+/// (starting from the crossing's), and the Illinois variant of the false
+/// position method narrows the bracket until it is shorter than `tol` or
+/// the real part is exactly zero. A RAVL addition.
+///
+/// # Errors
+/// [`NoCrossing`] when the tracked mode's real part has the same sign at
+/// `lo` and `hi`.
+pub fn refine_crossing(
+    mut modes_at: impl FnMut(f64) -> Vec<Mode>,
+    crossing: &Crossing,
+    lo: f64,
+    hi: f64,
+    tol: f64,
+) -> Result<RefinedCrossing, NoCrossing> {
+    let mut solves = 0;
+    let mut last = Eigenvalue {
+        re: 0.0,
+        im: crossing.frequency,
+    };
+    let mut at = |p: f64, last: &mut Eigenvalue, solves: &mut usize| {
+        *solves += 1;
+        let e = modes_at(p)
+            .iter()
+            .map(|m| m.value)
+            .min_by(|a, b| {
+                let d = |e: &Eigenvalue| (e.re - last.re).hypot(e.im - last.im);
+                d(a).total_cmp(&d(b))
+            })
+            .unwrap_or(Eigenvalue {
+                re: f64::NAN,
+                im: f64::NAN,
+            });
+        *last = e;
+        e
+    };
+    let (mut a, mut b) = (lo, hi);
+    let mut fa = at(a, &mut last.clone(), &mut solves);
+    let mut fb = at(b, &mut last.clone(), &mut solves);
+    if !((fa.re < 0.0) != (fb.re < 0.0)) {
+        return Err(NoCrossing {
+            at_lo: fa.re,
+            at_hi: fb.re,
+        });
+    }
+    let (mut wa, mut wb) = (1.0, 1.0);
+    let mut side = 0;
+    let mut best = if fa.re.abs() < fb.re.abs() {
+        (a, fa)
+    } else {
+        (b, fb)
+    };
+    while (b - a).abs() > tol && best.1.re != 0.0 {
+        let p = (a * wb * fb.re - b * wa * fa.re) / (wb * fb.re - wa * fa.re);
+        last = Eigenvalue {
+            re: 0.0,
+            im: best.1.im,
+        };
+        let fp = at(p, &mut last, &mut solves);
+        if fp.re.abs() < best.1.re.abs() {
+            best = (p, fp);
+        }
+        if (fp.re < 0.0) == (fa.re < 0.0) {
+            a = p;
+            fa = fp;
+            wa = 1.0;
+            // Illinois: halve the weight of an end kept twice in a row.
+            if side == -1 {
+                wb *= 0.5;
+            }
+            side = -1;
+        } else {
+            b = p;
+            fb = fp;
+            wb = 1.0;
+            if side == 1 {
+                wa *= 0.5;
+            }
+            side = 1;
+        }
+        if solves > 200 {
+            break;
+        }
+    }
+    Ok(RefinedCrossing {
+        parameter: best.0,
+        frequency: best.1.im,
+        solves,
+    })
+}
+
+/// Where a derivative sweep first turns a mode across neutral stability
+/// ([`stability_margin`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StabilityMargin {
+    /// The scale of the derivative (its value over the input's) there.
+    pub scale: f64,
+    /// The derivative's value there.
+    pub value: f64,
+    /// The crossing mode's imaginary part there, rad/s.
+    pub frequency: f64,
+    /// True when the mode turns unstable as the scale grows.
+    pub destabilizing: bool,
+}
+
+/// Why [`stability_margin`] stopped.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MarginError {
+    /// A state of the sweep failed (index into `scales`).
+    State(SensitivitySweepError),
+    /// The number of modes changed along the sweep.
+    Tracking(ModeCountChanged),
+}
+
+impl std::fmt::Display for MarginError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::State(e) => e.fmt(f),
+            Self::Tracking(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for MarginError {}
+
+/// How far one force or moment derivative can be scaled before a mode
+/// crosses neutral stability: the inputs with the derivative times each
+/// of `scales` (in sweep order), their modes tracked ([`track_modes`]),
+/// the first crossing ([`crossings`]: lowest state, then track) refined
+/// to `1e-10` in the scale ([`refine_crossing`]). `None` when no mode
+/// crosses over the range. A RAVL addition.
+///
+/// # Errors
+/// [`MarginError`]: a state SYSMAT or the eigensolver refuses, or a
+/// changed mode count.
+pub fn stability_margin(
+    inp: &crate::sysmat::SysInputs,
+    derivative: Derivative,
+    scales: &[f64],
+) -> Result<Option<StabilityMargin>, MarginError> {
+    margin(inp, derivative, scales, false).map(|(m, _)| m)
+}
+
+/// [`stability_margin`] that follows the sweep only up to the first state
+/// whose number of modes changes (a mode dropped under AVL's size filter
+/// or a new one): the margin found before it, and that state's scale
+/// (`None` when every state has the first state's count, the answer then
+/// being [`stability_margin`]'s).
+///
+/// # Errors
+/// A state SYSMAT or the eigensolver refuses ([`MarginError::State`]).
+pub fn stability_margin_until_drop(
+    inp: &crate::sysmat::SysInputs,
+    derivative: Derivative,
+    scales: &[f64],
+) -> Result<(Option<StabilityMargin>, Option<f64>), MarginError> {
+    margin(inp, derivative, scales, true).map(|(m, stop)| (m, stop.map(|i| scales[i])))
+}
+
+fn margin(
+    inp: &crate::sysmat::SysInputs,
+    derivative: Derivative,
+    scales: &[f64],
+    cut_at_drop: bool,
+) -> Result<(Option<StabilityMargin>, Option<usize>), MarginError> {
+    let scaled = |s: f64| {
+        let mut p = inp.clone();
+        let t = if derivative.moment {
+            &mut p.cmtot_u
+        } else {
+            &mut p.cftot_u
+        };
+        t[derivative.component][derivative.axis] *= s;
+        p
+    };
+    let base = if derivative.moment {
+        inp.cmtot_u[derivative.component][derivative.axis]
+    } else {
+        inp.cftot_u[derivative.component][derivative.axis]
+    };
+    margin_by(scaled, base, scales, cut_at_drop)
+}
+
+/// Like [`stability_margin_until_drop`] for the mass or a principal
+/// inertia ([`MassParameter`]) times each of `scales`: the first crossing
+/// before the mode count changes, refined to `1e-10` in the scale, and the
+/// scale where the count changed. `value` in the answer is the scaled
+/// mass property. A RAVL addition.
+///
+/// # Errors
+/// A state SYSMAT or the eigensolver refuses ([`MarginError::State`]),
+/// such as a scale of zero.
+pub fn mass_margin(
+    inp: &crate::sysmat::SysInputs,
+    parameter: MassParameter,
+    scales: &[f64],
+) -> Result<(Option<StabilityMargin>, Option<f64>), MarginError> {
+    let k = parameter.index();
+    let scaled = |s: f64| {
+        let mut p = inp.clone();
+        p.parval[k] *= s;
+        p
+    };
+    margin_by(scaled, inp.parval[k], scales, true).map(|(m, stop)| (m, stop.map(|i| scales[i])))
+}
+
+fn margin_by(
+    scaled: impl Fn(f64) -> crate::sysmat::SysInputs,
+    base: f64,
+    scales: &[f64],
+    cut_at_drop: bool,
+) -> Result<(Option<StabilityMargin>, Option<usize>), MarginError> {
+    use crate::sysmat::ip;
+    let solve = |index: usize, s: f64| -> Result<Vec<Mode>, SensitivitySweepError> {
+        let p = scaled(s);
+        let a = crate::sysmat::sysmat(&p)
+            .map_err(|missing| SensitivitySweepError::Refused { index, missing })?
+            .a;
+        eigenmodes(&a, p.parval[ip::VEE], p.bref, p.unitl)
+            .map_err(|error| SensitivitySweepError::Eigen { index, error })
+    };
+    let states = scales
+        .iter()
+        .enumerate()
+        .map(|(i, &s)| solve(i, s))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(MarginError::State)?;
+    let (states, stop) = match track_modes(&states) {
+        Err(e) if cut_at_drop => (&states[..e.index], Some(e.index)),
+        Err(e) => return Err(MarginError::Tracking(e)),
+        Ok(_) => (&states[..], None),
+    };
+    let order = track_modes(states).map_err(MarginError::Tracking)?;
+    let Some(c) = crossings(states, &order, &scales[..states.len()])
+        .into_iter()
+        .next()
+    else {
+        return Ok((None, stop));
+    };
+    let (lo, hi) = (scales[c.state], scales[c.state + 1]);
+    let r = refine_crossing(|s| solve(c.state, s).unwrap_or_default(), &c, lo, hi, 1e-10)
+        .expect("the crossing's own bracket crosses");
+    Ok((
+        Some(StabilityMargin {
+            scale: r.parameter,
+            value: base * r.parameter,
+            frequency: r.frequency,
+            destabilizing: c.destabilizing,
+        }),
+        stop,
+    ))
 }

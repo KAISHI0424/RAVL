@@ -1,0 +1,484 @@
+//! T1058: `ravl replay FILE.avl KEYS` feeds an AVL keystroke file through
+//! OPER's and MODE's replays and prints their text.
+//!
+//! - The recorded sessions of `tests/data/operxfail` (plane, a failed `X`)
+//!   and `tests/data/modenc` (plane `N` then `C`, supra `N` on all cases
+//!   then case 2, supra with an ill-posed case) replayed from the CLI equal,
+//!   byte for byte, the text of `oper_session` and `mode_session` driven
+//!   here as the library tests (`oper_x_fail.rs`, `mode_nc.rs`) drive them,
+//!   and hold what AVL's logs show (the failed trim, 16, 48 and 32 modes,
+//!   the skipped case).
+//! - A command RAVL does not replay (in OPER, in MODE, at the top level)
+//!   exits with code 2 and its name, after the text before it; keystrokes
+//!   that end inside a menu exit 1; missing files exit 1.
+//! - T959: `--check LOG`: supra's S/F session matches its log; a changed
+//!   byte is reported at its line with both texts; a log without a prompt
+//!   is refused; `check_log`'s rules on small logs.
+//! - T956: `--dir` names the menus' files from a folder: supra's recorded
+//!   `S`/`F` session prints AVL's text and saves AVL's files there.
+
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use assert_cmd::Command;
+use ravl_aero::oper::{OperContext, RunFiles, oper_session};
+use ravl_aero::operx::OperSolver;
+use ravl_aero::options::OperOptions;
+use ravl_aero::refmenu::References;
+use ravl_dyn::modemenu::{ModeContext, ModeSession, mode_session};
+use ravl_geom::mesh::Mesh;
+use ravl_io::case::RunFile;
+use ravl_io::run::mass::MassValues;
+use ravl_io::run::tables::UnitNames;
+use ravl_testdata::{runs_dir, workspace_root};
+
+fn scratch(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ravl-replay-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn replay(dir: &Path, avl: &Path, keys: &Path) -> Output {
+    Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(dir)
+        .arg("replay")
+        .arg(avl)
+        .arg(keys)
+        .output()
+        .unwrap()
+}
+
+/// The text the library's replays give for `keys` on sample `name`,
+/// driven as the library tests drive them: OPER with its full context,
+/// MODE with OPER's solver, sharing the run cases.
+fn library_text(name: &str, keys: &str) -> Vec<u8> {
+    let path = runs_dir().join(format!("{name}.avl"));
+    let case = ravl_io::case::load(&path).unwrap();
+    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+    let mesh = Mesh::from_avl(&case.avl, &runs_dir(), latin1).unwrap();
+    let RunFile::Read { mut tables, .. } = case.run.clone() else {
+        panic!("{name} has a .run file");
+    };
+    let units = UnitNames::from_mass(case.mass.as_ref().unwrap());
+    let mass = MassValues::from_file(case.mass.as_ref());
+    let mut options = OperOptions::new(&case.avl);
+    let mut references = References::new(&case.avl);
+    let mut files = RunFiles {
+        dir: PathBuf::from("."),
+        default_name: format!("{name}.run"),
+    };
+    let avl = case.avl.clone();
+    let mut solver = OperSolver::new(case, mesh);
+    let mut session = ModeSession::default();
+    let (mut irun, mut irune) = (1, 0);
+    let mut out = Vec::new();
+    let mut lines = keys.lines();
+    loop {
+        match lines.next() {
+            Some("oper") => {
+                let mut cx = OperContext {
+                    file: &avl,
+                    tables: &mut tables,
+                    irun: &mut irun,
+                    irune: &mut irune,
+                    units: &units,
+                    latin1,
+                    files: Some(&mut files),
+                    mass: Some(&mass),
+                    options: Some(&mut options),
+                    references: Some(&mut references),
+                    solver: Some(&mut solver),
+                };
+                let (text, end) = oper_session(&mut cx, lines.by_ref());
+                assert_eq!(end, Ok(()), "{name}");
+                out.extend(text);
+            }
+            Some("mode") => {
+                let mut cx = ModeContext {
+                    tables: &mut tables,
+                    irun: &mut irun,
+                    units: &units,
+                    fildef: name,
+                    solver: Some(&mut solver),
+                };
+                let (text, end) =
+                    mode_session(&mut session, &mut cx, lines.by_ref(), |_| unreachable!());
+                assert_eq!(end, Ok(()), "{name}");
+                out.extend(text.into_bytes());
+            }
+            Some("quit") => break,
+            other => panic!("{name}: {other:?}"),
+        }
+    }
+    assert_eq!(lines.next(), None);
+    out
+}
+
+/// Replays a recorded session from the CLI; checks it against the
+/// library's text and returns it.
+fn recorded(name: &str, keys: &str) -> String {
+    let keys_path = workspace_root().join("tests/data").join(keys);
+    let dir = scratch(&keys.replace('/', "-"));
+    let out = replay(&dir, &runs_dir().join(format!("{name}.avl")), &keys_path);
+    assert!(
+        out.status.success(),
+        "{keys}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stderr.is_empty(), "{keys}");
+    let expected = library_text(name, &std::fs::read_to_string(&keys_path).unwrap());
+    assert!(out.stdout == expected, "{keys}: differs from the library");
+    // Nothing written beside the run.
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "{keys}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn mode_lines(text: &str) -> usize {
+    text.lines().filter(|l| l.starts_with("  mode")).count()
+}
+
+#[test]
+fn plane_failed_trim_equals_the_library() {
+    let text = recorded("plane", "operxfail/plane-xfail.keys");
+    assert_eq!(
+        text.matches(" Cannot trim.  Alpha too large.  a =").count(),
+        1
+    );
+    assert_eq!(text.matches("* Execute flow calculation first!").count(), 1);
+    assert_eq!(
+        text.matches("Vortex Lattice Output -- Total Forces")
+            .count(),
+        2
+    );
+    assert_eq!(text.matches(" Operation of run case").count(), 7);
+}
+
+#[test]
+fn mode_sessions_equal_the_library() {
+    let text = recorded("plane", "modenc/plane-nc.keys");
+    assert_eq!(mode_lines(&text), 16);
+    // N's roll mode, then C's (AVL's log prints the same digits; RAVL
+    // lists the modes in its eigenvalue solver's order).
+    let roll = |v: &str| {
+        text.lines()
+            .filter(|l| l.starts_with("  mode") && l[9..].trim_start().starts_with(v))
+            .count()
+    };
+    assert_eq!((roll("-12.9031 "), roll("-13.6514 ")), (1, 1), "{text}");
+    assert_eq!(mode_lines(&recorded("supra", "modenc/supra-n.keys")), 48);
+    let skip = recorded("supra", "modenc/supra-skip.keys");
+    assert_eq!(mode_lines(&skip), 32);
+    assert_eq!(skip.matches("** Skipping ill-posed run case").count(), 1);
+}
+
+fn stopped(keys: &str, tag: &str) -> Output {
+    let dir = scratch(tag);
+    let k = dir.join("keys.txt");
+    std::fs::write(&k, keys).unwrap();
+    replay(&dir, &runs_dir().join("plane.avl"), &k)
+}
+
+#[test]
+fn unsupported_commands_exit_2_with_their_name() {
+    for (keys, tag, msg, before) in [
+        (
+            "oper\ng\n",
+            "oper-g",
+            "OPER command \"G\" is not replayed by RAVL",
+            " Operation of run case",
+        ),
+        (
+            "oper\nt\n",
+            "oper-t",
+            "OPER command \"T\" is not replayed by RAVL",
+            " Operation of run case",
+        ),
+        (
+            // X on a plot waits for the cursor (T1055).
+            "mode\nn\nx\n",
+            "mode-x",
+            "MODE command \"X\" is not replayed by RAVL",
+            "Run-case parameters for eigenmode analyses",
+        ),
+        (
+            "oper\n\nplop\n",
+            "top",
+            "the top-level command \"PLOP\" is not replayed by RAVL",
+            " Operation of run case",
+        ),
+    ] {
+        let out = stopped(keys, tag);
+        assert_eq!(out.status.code(), Some(2), "{keys:?}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.starts_with("ravl replay: "), "{err}");
+        assert!(err.trim_end().ends_with(msg), "{keys:?}: {err}");
+        assert_eq!(err.lines().count(), 1, "{err}");
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains(before),
+            "{keys:?}"
+        );
+    }
+}
+
+#[test]
+fn keystrokes_ending_in_a_menu_exit_1() {
+    for (keys, menu) in [("oper\n", "OPER"), ("mode\n", "MODE")] {
+        let out = stopped(keys, &format!("ended-{menu}"));
+        assert_eq!(out.status.code(), Some(1), "{keys:?}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            err.trim_end().ends_with(&format!(
+                "{menu} stopped: the keystrokes end inside the menu (a blank line leaves it)"
+            )),
+            "{err}"
+        );
+    }
+    // The end of the file at the top level is a normal end.
+    let out = stopped("oper\n\n", "top-end");
+    assert_eq!(out.status.code(), Some(0));
+}
+
+#[test]
+fn missing_files_exit_1() {
+    let dir = scratch("missing");
+    let out = replay(&dir, &runs_dir().join("plane.avl"), &dir.join("none.keys"));
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).starts_with("ravl replay: can't read "));
+    let k = dir.join("keys.txt");
+    std::fs::write(&k, "quit\n").unwrap();
+    let out = replay(&dir, &dir.join("none.avl"), &k);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+}
+
+/// T945: KEYS `-` reads standard input.
+#[test]
+fn keystrokes_from_standard_input() {
+    let keys_path = workspace_root().join("tests/data/operxfail/plane-xfail.keys");
+    let avl = runs_dir().join("plane.avl");
+    let dir = scratch("stdin");
+    let from_file = replay(&dir, &avl, &keys_path);
+    assert!(from_file.status.success());
+    let piped = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .arg("replay")
+        .arg(&avl)
+        .arg("-")
+        .write_stdin(std::fs::read(&keys_path).unwrap())
+        .output()
+        .unwrap();
+    assert!(piped.status.success());
+    assert!(piped.stdout == from_file.stdout);
+    assert!(piped.stderr.is_empty());
+    // Empty input ends at the top level.
+    let empty = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["replay", avl.to_str().unwrap(), "-"])
+        .write_stdin("")
+        .output()
+        .unwrap();
+    assert_eq!(empty.status.code(), Some(0));
+    assert!(empty.stdout.is_empty() && empty.stderr.is_empty());
+    // A menu left open names standard input.
+    let open = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["replay", avl.to_str().unwrap(), "-"])
+        .write_stdin("oper\n")
+        .output()
+        .unwrap();
+    assert_eq!(open.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&open.stderr),
+        "ravl replay: standard input: OPER stopped: the keystrokes end inside the menu (a blank line leaves it)\n"
+    );
+    // FILE.avl can't be `-` (whatever KEYS is).
+    for keys in ["-", keys_path.to_str().unwrap()] {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["replay", "-", keys])
+            .write_stdin("quit\n")
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8_lossy(&out.stderr),
+            "ravl replay: FILE.avl can't be standard input (-): the replay reads the .run and .mass files beside it; give the keystrokes as - instead\n"
+        );
+    }
+}
+
+/// T956: `--dir` names the menus' files from that folder: supra's
+/// recorded `S` and `F` session (tests/data/operfile) prints AVL's text
+/// byte for byte and saves AVL's files there, and nothing lands in the
+/// current directory.
+#[test]
+fn files_go_into_dir() {
+    let data = workspace_root().join("tests/data/operfile");
+    let cwd = scratch("dir-cwd");
+    let dir = scratch("dir-files").join("made");
+    // F reads supra.run, warn.run and bad.run from the folder, as AVL
+    // read them from its own.
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("supra.run"), dir.join("supra.run")).unwrap();
+    for f in ["bad.run", "warn.run"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&cwd)
+        .arg("replay")
+        .arg(runs_dir().join("supra.avl"))
+        .arg(data.join("supra-file.keys"))
+        .arg("--dir")
+        .arg(&dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let log = std::fs::read(data.join("supra-file.log")).unwrap();
+    let mark = b" AVL   c>  ";
+    let start = log.windows(mark.len()).position(|w| w == mark).unwrap() + mark.len();
+    let text = &out.stdout;
+    assert!(log.len() >= start + text.len());
+    assert!(&log[start..start + text.len()] == text.as_slice());
+    assert!(log[start + text.len()..].starts_with(b"\n AVL   c>  "));
+    for f in ["new1", "new2"] {
+        assert_eq!(
+            std::fs::read(dir.join(format!("{f}.run"))).unwrap(),
+            std::fs::read(data.join(format!("{f}-avl.run"))).unwrap(),
+            "{f}.run"
+        );
+    }
+    assert_eq!(std::fs::read_dir(&cwd).unwrap().count(), 0);
+    // A folder that can't be made.
+    let file = cwd.join("plain");
+    std::fs::write(&file, "").unwrap();
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&cwd)
+        .arg("replay")
+        .arg(runs_dir().join("supra.avl"))
+        .arg(data.join("supra-file.keys"))
+        .arg("--dir")
+        .arg(file.join("sub"))
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).starts_with(&format!(
+        "ravl replay: can't make {}: ",
+        file.join("sub").display()
+    )));
+}
+
+/// T959: `--check LOG` compares the text with AVL's log, command by
+/// command from its first top-level prompt.
+#[test]
+fn check_against_avls_log() {
+    let data = workspace_root().join("tests/data/operfile");
+    let cwd = scratch("check");
+    let dir = cwd.join("files");
+    // Each run starts from the files AVL's session had (its S commands
+    // ask before overwriting).
+    let check = |log: &Path| {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::copy(runs_dir().join("supra.run"), dir.join("supra.run")).unwrap();
+        for f in ["bad.run", "warn.run"] {
+            std::fs::copy(data.join(f), dir.join(f)).unwrap();
+        }
+        Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&cwd)
+            .arg("replay")
+            .arg(runs_dir().join("supra.avl"))
+            .arg(data.join("supra-file.keys"))
+            .args(["--dir", "files", "--check"])
+            .arg(log)
+            .output()
+            .unwrap()
+    };
+    let log_path = data.join("supra-file.log");
+    let out = check(&log_path);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        format!(
+            "ravl replay: --check {}: the text matches AVL's log (2 top-level commands)\n",
+            log_path.display()
+        )
+    );
+    // One byte changed inside OPER's text: its line, both texts.
+    let log = std::fs::read(&log_path).unwrap();
+    let at = log
+        .windows(b"Run cases not saved".len())
+        .position(|w| w == b"Run cases not saved")
+        .unwrap();
+    let mut changed = log.clone();
+    changed[at] = b'r';
+    let line = log[..at].iter().filter(|&&b| b == b'\n').count() + 1;
+    let bad = cwd.join("changed.log");
+    std::fs::write(&bad, &changed).unwrap();
+    let out = check(&bad);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        format!(
+            "ravl replay: --check {}: differs at line {line} of the log (top-level command 1):\n  \
+             AVL:   run cases not saved\n  RAVL:  Run cases not saved\n",
+            bad.display()
+        )
+    );
+    // The text on stdout is the replay's all the same.
+    assert_eq!(&out.stdout[..], &check(&log_path).stdout[..]);
+    // No prompt.
+    let none = cwd.join("none.log");
+    std::fs::write(&none, "no prompt here\n").unwrap();
+    let out = check(&none);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        format!(
+            "ravl replay: --check {}: the log has no top-level prompt (\" AVL   c>  \")\n",
+            none.display()
+        )
+    );
+    // A log that ends inside the first command.
+    let start = log.windows(11).position(|w| w == b" AVL   c>  ").unwrap();
+    let short = cwd.join("short.log");
+    std::fs::write(&short, &log[..start + 200]).unwrap();
+    let out = check(&short);
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("differs at line"), "{err}");
+}
+
+/// The comparison itself on small logs.
+#[test]
+fn check_log_rules() {
+    use ravl_cli::logcheck::check_log;
+    let log = b"banner\n AVL   c>  one\ntwo\n AVL   c>  \n AVL   c>  three\n AVL   c>  ";
+    let segs = |s: &[&str]| s.iter().map(|t| t.as_bytes().to_vec()).collect::<Vec<_>>();
+    assert_eq!(check_log(log, &segs(&["one\ntwo", "", "three"])), Ok(()));
+    assert_eq!(check_log(log, &segs(&["one\ntwo"])), Ok(()));
+    assert_eq!(
+        check_log(log, &segs(&["one\ntwX"])),
+        Err("differs at line 3 of the log (top-level command 1):\n  AVL:  two\n  RAVL: twX".into())
+    );
+    assert_eq!(
+        check_log(log, &segs(&["one\ntwo", "", "three", "four"])),
+        Err("the log ends before top-level command 4".into())
+    );
+    let crlf = b"x\r\n AVL   c>  a\r\nb\r\n AVL   c>  ";
+    assert_eq!(check_log(crlf, &segs(&["a\nb"])), Ok(()));
+}

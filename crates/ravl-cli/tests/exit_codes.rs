@@ -67,6 +67,39 @@ fn every_row_gives_its_code() {
     )
     .unwrap();
 
+    // T1058: keystrokes for `ravl replay`.
+    std::fs::write(dir.join("oper.keys"), "oper\nx\n\nquit\n").unwrap();
+    // T1138: test.avl with section polars beside it, for `ravl polars`.
+    let polars = ravl_testdata::workspace_root().join("tests/data/polars");
+    std::fs::copy(dir.join("test.avl"), dir.join("polar.avl")).unwrap();
+    for (from, to) in [
+        ("test.run", "polar.run"),
+        ("test.polars", "polar.polars"),
+        ("root.csv", "root.csv"),
+        ("tip.csv", "tip.csv"),
+    ] {
+        std::fs::copy(polars.join(from), dir.join(to)).unwrap();
+    }
+    // T1215: polar.avl with a design variable on its wing tip, for
+    // `ravl polars --design`.
+    // Windows checks text files out with CRLF line ends.
+    let avl = std::fs::read_to_string(dir.join("polar.avl"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let tip = "0.2     5.0    1.0     0.6     0.0   0          0\n";
+    assert_eq!(avl.matches(tip).count(), 1);
+    std::fs::write(
+        dir.join("design.avl"),
+        avl.replace(tip, &format!("{tip}DESIGN\ntwist 1.0\n")),
+    )
+    .unwrap();
+    for ext in ["run", "polars"] {
+        std::fs::copy(
+            dir.join(format!("polar.{ext}")),
+            dir.join(format!("design.{ext}")),
+        )
+        .unwrap();
+    }
     let rows = rows(&page);
     let mut seen: BTreeMap<String, BTreeSet<i32>> = BTreeMap::new();
     for (command, code) in &rows {
@@ -92,17 +125,18 @@ fn every_row_gives_its_code() {
         let sub = words.get(1).copied().unwrap_or("");
         if [
             "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge",
-            "modes", "trim", "shear", "run", "loads", "response", "locus",
+            "modes", "trim", "shear", "run", "loads", "grid", "response", "locus", "polars",
+            "replay",
         ]
         .contains(&sub)
         {
             seen.entry(sub.to_string()).or_default().insert(*code);
         }
     }
-    assert_eq!(rows.len(), 93);
+    assert_eq!(rows.len(), 139);
     for sub in [
         "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge", "modes",
-        "trim", "shear", "run", "loads", "response", "locus",
+        "trim", "shear", "run", "loads", "grid", "response", "locus", "polars", "replay",
     ] {
         assert_eq!(
             seen[sub],

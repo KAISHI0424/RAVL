@@ -14,6 +14,8 @@
 ! SSURF and mean chord CAVESURF; T267 the surface flags (and the flags
 ! scenario files); T264 the control derivatives ENC_D, ENV_D; T263 the
 ! design sensitivities AINC_G, ENC_G, ENV_G (and the designs scenario files, and the iconx ones with designs, T255).
+! T608 adds files with a surface of Nchordwise 0 (strips without vortices,
+! whose axes ENCALC reads from the vortices around them) or no strips.
 !
 ! Output per file:
 !   TRY <label>/<name>
@@ -32,7 +34,7 @@
       PROGRAM PENCALC
       INCLUDE 'AVL.INC'
       INTEGER NF
-      PARAMETER (NF=147)
+      PARAMETER (NF=151)
       CHARACTER*40 ENT(2,NF)
       CHARACTER*256 FNAME, LABEL, SELF, CWD, CMD
       LOGICAL ERROR
@@ -184,7 +186,11 @@
      &  'iconx', 'd03_same_design_21.avl',
      &  'iconx', 'd05_alias_weight.avl',
      &  'iconx', 'd06_stale_slots.avl',
-     &  'utf8-lines', 'w03_weight_past_byte_120.avl' /
+     &  'utf8-lines', 'w03_weight_past_byte_120.avl',
+     &  'nvmax', 'b16_zero_chord_ydup.avl',
+     &  'nvmax', 'b17_negative_chord_ydup.avl',
+     &  'nspan-zero', 'z04_all.avl',
+     &  'no-bfile', 'n06_zero_strip_surface.avl' /
 C
       IF(COMMAND_ARGUMENT_COUNT().EQ.0) THEN
 C----- parent: run this program once per file

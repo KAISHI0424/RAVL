@@ -63,6 +63,10 @@ pub enum Command {
         /// a "controls" list)
         #[arg(long)]
         controls: bool,
+        /// After the report, list each DESIGN line: its design variable,
+        /// surface, section and weight (with --json: a "designs_used" list)
+        #[arg(long)]
+        designs: bool,
         /// After the report, print the file's counts against AVL 3.52's array
         /// limits (with --json: a "limits" list)
         #[arg(long)]
@@ -72,6 +76,20 @@ pub enum Command {
         /// ..."); text output only
         #[arg(long)]
         names: bool,
+        /// Then also solve every run case as `ravl solve --case all` does
+        /// (trimmed from a fresh session) and report a failed trim (exit
+        /// code 1) or a solver warning as a diagnostic line, with a
+        /// summary line (text output only)
+        #[arg(long, conflicts_with = "json")]
+        solve: bool,
+        /// Also check a section-polar side file against the .avl file
+        /// (its lines and polar CSVs, as ravl solve --polars reads them):
+        /// an error as a diagnostic line (exit code 1), else how many
+        /// sections have a polar and each section's table; with --solve
+        /// the run cases are solved with the polars; with --json, a polars
+        /// object [default: NAME.polars beside the .avl file, if any]
+        #[arg(long, value_name = "FILE")]
+        polars: Option<PathBuf>,
     },
     /// Print the mass summary of a mass file (.mass), as AVL's MASS command does
     Mass {
@@ -213,6 +231,15 @@ pub enum Command {
         /// design variable (they are zero otherwise, as in AVL)
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
+        /// Take each strip's profile drag and section moment from section
+        /// polar tables instead of the .avl file's CDCL (RAVL's own): FILE
+        /// has one `surface, section, polar.csv` line per section with a
+        /// polar, the CSV paths relative to FILE; the strips' Reynolds
+        /// numbers come from the run case's velocity and its density's ISA
+        /// altitude. Strips read past a table's edge are named on stderr.
+        /// Run cases that need trim are trimmed with the polars
+        #[arg(long, value_name = "FILE")]
+        polars: Option<PathBuf>,
         /// Also print the forces of each surface (AVL's FN listing)
         #[arg(long)]
         surfaces: bool,
@@ -312,11 +339,23 @@ pub enum Command {
         /// listing) instead of the stability-axis derivatives (ST)
         #[arg(long, conflicts_with = "body")]
         mixed: bool,
+        /// Also print RAVL's alpha-dot and beta-dot derivatives (CL, CY,
+        /// CD, Cl', Cm, Cn' per alpha-dot Cref/2V and per beta-dot Bref/2V,
+        /// from the lagged wake; not in AVL) after the ST listing, as
+        /// OPER's ST prints them with the O menu's AD switch on (with
+        /// --json, each case's alpha_dot object)
+        #[arg(long = "alpha-dot", conflicts_with_all = ["body", "mixed"])]
+        alpha_dot: bool,
         /// Also write AVL's machine-readable file of the listing printed
         /// (ST, SB or SM) into this file (with --case all, every case's in
         /// order)
         #[arg(long, value_name = "FILE")]
         mrf: Option<PathBuf>,
+        /// Solve (and trim) with each strip's profile drag and section
+        /// moment from section polar tables instead of the .avl file's
+        /// CDCL (RAVL's own), as ravl solve --polars reads them
+        #[arg(long, value_name = "FILE")]
+        polars: Option<PathBuf>,
         /// Print the derivatives of each case as one JSON object instead
         /// (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]
@@ -371,6 +410,11 @@ pub enum Command {
         /// --case all, every case's in order)
         #[arg(long, value_name = "FILE")]
         mrf: Option<PathBuf>,
+        /// Solve (and trim) with each strip's profile drag and section
+        /// moment from section polar tables instead of the .avl file's
+        /// CDCL (RAVL's own), as ravl solve --polars reads them
+        #[arg(long, value_name = "FILE")]
+        polars: Option<PathBuf>,
         /// Print the hinge moments of each case as one JSON object
         /// instead (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]
@@ -412,13 +456,49 @@ pub enum Command {
         /// double amplitude (a RAVL addition)
         #[arg(long, conflicts_with = "json")]
         table: bool,
+        /// Take each case's dynamics by Etkin's approximate expressions
+        /// (decoupled longitudinal and lateral equations, principal
+        /// inertias, no apparent mass), as the MODE menu's C command
+        /// builds them, instead of the full system of its N command
+        #[arg(long)]
+        approximate: bool,
+        /// Add RAVL's alpha-dot and beta-dot terms (from the lagged wake;
+        /// not in AVL) to each case's system, as the MODE menu's N and C
+        /// build it with the O menu's RT switch on
+        #[arg(long = "rate-terms")]
+        rate_terms: bool,
+        /// Trim each run case with section polar tables (as ravl trim
+        /// --polars reads them and trims, from a fresh session) before its
+        /// system is built, so the polars' drag and moments shape the modes
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
+        polars: Option<PathBuf>,
         /// Instead, write each mode's animation frames of the one run case
         /// asked for (time, position and angles, as CSV for a viewer) into
         /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
         /// from a fresh session as MODE's N does, and list the files with
         /// each mode's name (a RAVL addition)
-        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig"])]
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "approximate", "rate_terms", "polars"])]
         animate: Option<PathBuf>,
+        /// With --animate: the time between two frames, seconds (the MODE
+        /// menu's T value DTMOVIE)
+        #[arg(
+            long,
+            value_name = "SECONDS",
+            default_value_t = 0.05,
+            requires = "animate",
+            allow_negative_numbers = true
+        )]
+        dt_frame: f64,
+        /// With --animate: the length of the animation, seconds (the MODE
+        /// menu's T value TMOVIE)
+        #[arg(
+            long,
+            value_name = "SECONDS",
+            default_value_t = 10.0,
+            requires = "animate",
+            allow_negative_numbers = true
+        )]
+        movie_time: f64,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]
@@ -463,6 +543,11 @@ pub enum Command {
         /// (AVL's 20 by default)
         #[arg(long, value_name = "N", value_parser = at_least::<1>)]
         max_iterations: Option<usize>,
+        /// Trim with each strip's profile drag and section moment from
+        /// section polar tables instead of the .avl file's CDCL (RAVL's
+        /// own), as ravl solve --polars reads them
+        #[arg(long, value_name = "FILE")]
+        polars: Option<PathBuf>,
         /// Trim alpha to this lift coefficient (CL) instead of the run
         /// case's alpha constraint
         #[arg(long, value_name = "X", value_parser = finite, allow_negative_numbers = true, conflicts_with = "alpha")]
@@ -528,6 +613,11 @@ pub enum Command {
         /// --case all, every case's in order)
         #[arg(long, value_name = "FILE")]
         mrf: Option<PathBuf>,
+        /// Solve (and trim) with each strip's profile drag and section
+        /// moment from section polar tables instead of the .avl file's
+        /// CDCL (RAVL's own), as ravl solve --polars reads them
+        #[arg(long, value_name = "FILE")]
+        polars: Option<PathBuf>,
         /// Print each case's shear and bending-moment curves as one JSON
         /// object instead (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]
@@ -558,6 +648,15 @@ pub enum Command {
         /// `ravl solve --json`; see docs/cli-json.md)
         #[arg(long)]
         json: bool,
+        /// Solve (and trim) each run case with section polar tables, as
+        /// ravl solve --polars reads them
+        #[arg(long, value_name = "FILE")]
+        polars: Option<PathBuf>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// DESIGN lines scale) for every run case; may be given once per
+        /// design variable (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
         /// Write the output into this file instead of standard output
         #[arg(long, value_name = "FILE")]
         output: Option<PathBuf>,
@@ -575,9 +674,15 @@ pub enum Command {
     Loads {
         /// The .avl file (with the .run file beside it)
         file: PathBuf,
-        /// The run case, from 1
-        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
-        case: usize,
+        /// The run case, from 1; or all, or a list of cases and ranges such
+        /// as 1,3 or 2-4, each written as NAME_caseK.csv (K the case) into the folder
+        /// --output names (cases whose trim fails are named on stderr)
+        #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
+        case: CaseArg,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
         /// The dynamic pressure that multiplies each force [default: 1,
         /// the forces per unit dynamic pressure]; in pascals with the
         /// geometry in metres the forces are in newtons
@@ -590,12 +695,99 @@ pub enum Command {
             allow_negative_numbers = true
         )]
         q: f64,
-        /// Write the CSV into this file instead of standard output
+        /// Solve (and trim) with section polar tables (as ravl solve
+        /// --polars reads them): the viscous loads then hold each strip's
+        /// polar drag
+        #[arg(long, value_name = "FILE")]
+        polars: Option<PathBuf>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// DESIGN lines scale); may be given once per design variable
+        /// (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
+        /// Print the loads as one JSON object instead of the CSV (see
+        /// docs/cli-json.md); with several run cases, NAME_caseK.json files
+        #[arg(long)]
+        json: bool,
+        /// Also print on stderr the summed force of each kind of load
+        /// (surface, viscous, body) and in all, with its moment about the
+        /// run case's reference point
+        #[arg(long)]
+        resultant: bool,
+        /// Write the CSV into this file instead of standard output; with
+        /// several run cases, the folder for their files (made if missing)
+        #[arg(short, long, value_name = "FILE|DIR")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file (or case files in the folder)
+        #[arg(long, requires = "output")]
+        force: bool,
+    },
+    /// Solve a full-factorial grid of states about a run case's state (a
+    /// RAVL addition): every combination of the --vary values, as a CSV
+    /// table of the inputs (angles in radians), forces, moments and
+    /// Trefftz-plane values
+    Grid {
+        /// The .avl file (with the .run file beside it)
+        file: PathBuf,
+        /// The run case whose state (trimmed when the case needs it) the
+        /// grid varies, from 1
+        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
+        case: usize,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
+        /// Set a design variable (AVL's DELDES) for the case's state and
+        /// every state of the grid; may be given once per design variable
+        /// (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
+        /// A variable and its values: alpha or beta (degrees), wx, wy or wz
+        /// (the rotation rate in geometry axes, per unit speed and length),
+        /// mach, xref, or a control's name (degrees); give one --vary per
+        /// variable, the first changing slowest
+        #[arg(
+            long,
+            value_name = "VAR=FROM:TO:COUNT",
+            required_unless_present = "states",
+            value_parser = vary_arg
+        )]
+        vary: Vec<(String, Sweep)>,
+        /// Instead of --vary, solve the states a table written by ravl
+        /// grid lists (their alpha, beta, rotation rate and deflections;
+        /// the Mach number and reference point are the run case's)
+        #[arg(long, value_name = "TABLE.csv", conflicts_with = "vary")]
+        states: Option<PathBuf>,
+        /// Solve the states in batches with a shared setup (equal to
+        /// round-off) instead of each alone
+        #[arg(long)]
+        fast: bool,
+        /// Solve each state with the section polars this side file names
+        /// (its lines and polar CSVs, as ravl solve --polars reads them):
+        /// their drag and moments at each strip's Reynolds number
+        #[arg(long, value_name = "FILE", conflicts_with = "fast")]
+        polars: Option<PathBuf>,
+        /// Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma
+        #[arg(long)]
+        derivatives: bool,
+        /// Print the table as one JSON object instead (see
+        /// docs/cli-json.md)
+        #[arg(long)]
+        json: bool,
+        /// Print on stderr how many states and factorized setups the grid
+        /// took, and how long each stage took
+        #[arg(long)]
+        timing: bool,
+        /// Write the table into this file instead of standard output
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
         force: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
     },
     /// Print the time history of a run case's linear dynamics (the
     /// state-space system `ravl modes` uses, about the case trimmed as
@@ -639,6 +831,16 @@ pub enum Command {
         /// degrees and degrees per second instead of radians
         #[arg(long)]
         degrees: bool,
+        /// Use the dynamics by Etkin's approximate expressions (decoupled
+        /// longitudinal and lateral equations, principal inertias, no
+        /// apparent mass), as the MODE menu's C command builds them
+        #[arg(long)]
+        approximate: bool,
+        /// Add RAVL's alpha-dot and beta-dot terms (from the lagged wake;
+        /// not in AVL) to the system, as the MODE menu's N and C build it
+        /// with the O menu's RT switch on
+        #[arg(long = "rate-terms")]
+        rate_terms: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]
@@ -668,10 +870,118 @@ pub enum Command {
         /// inertias with it (the radii of gyration kept)
         #[arg(long, value_name = "FROM:TO:COUNT", value_parser = sweep_arg)]
         mass: Option<Sweep>,
+        /// Use the dynamics by Etkin's approximate expressions (decoupled
+        /// longitudinal and lateral equations, principal inertias, no
+        /// apparent mass), as the MODE menu's C command builds them
+        #[arg(long)]
+        approximate: bool,
+        /// Add RAVL's alpha-dot and beta-dot terms (from the lagged wake;
+        /// not in AVL, those of the run case's trimmed state) to each
+        /// row's system
+        #[arg(long = "rate-terms")]
+        rate_terms: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]
         quiet: bool,
+    },
+    /// Write each strip's polar over an alpha sweep (a RAVL addition): the
+    /// run case's state solved with the section polars beside the .avl
+    /// file (NAME.polars) at each alpha, every strip's Reynolds and Mach
+    /// number, alpha, cl, cd and cm with its table's cd and cm at that cl,
+    /// as CSV
+    Polars {
+        /// The .avl file (with NAME.polars, the .run file, and the .mass
+        /// file for the units, beside it)
+        file: PathBuf,
+        /// The run case, from 1; its other variables stay at its state
+        /// (trimmed from a fresh session when it needs trim). Or all, or a
+        /// list of cases and ranges such as 1,3 or 2-4, each written as
+        /// NAME_caseK.csv (K the case; .json with --json) into the folder
+        /// --output names
+        #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
+        case: CaseArg,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
+        /// Read the section polars from this side file instead of
+        /// NAME.polars beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        polars: Option<PathBuf>,
+        /// Only these strips' rows (numbers from 1 and ranges, such as
+        /// 1-3,7), in the order given
+        #[arg(long, value_name = "LIST", value_parser = strips_arg)]
+        strips: Option<StripList>,
+        /// The angles of attack (degrees), comma-separated
+        #[arg(
+            long,
+            value_name = "DEG,...",
+            required = true,
+            value_delimiter = ',',
+            value_parser = finite,
+            allow_negative_numbers = true
+        )]
+        alpha: Vec<f64>,
+        /// Use this Mach number instead of the run case's (the strips'
+        /// Mach numbers for the polar lookups, and the trim)
+        #[arg(long, value_name = "M", value_parser = finite, allow_negative_numbers = true)]
+        mach: Option<f64>,
+        /// Set every point's sideslip to this angle (degrees) instead of
+        /// the run case's (a trimmed case keeps its other trimmed
+        /// variables)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        beta: Option<f64>,
+        /// Set a control's deflection on every point (degrees) instead of
+        /// the run case's; may be given once per control
+        #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
+        controls: Vec<(String, f64)>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// DESIGN lines scale) on every point and in the trim; may be given
+        /// once per design variable (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
+        /// Print on stderr how long each case's trim (when it needs one),
+        /// setup and sweep took
+        #[arg(long)]
+        timing: bool,
+        /// Write the CSV (or the JSON) into this file instead of standard
+        /// output; with several run cases, the folder for their files
+        /// (made if missing)
+        #[arg(short, long, value_name = "FILE|DIR")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file (or case files in the folder)
+        #[arg(long, requires = "output")]
+        force: bool,
+        /// Write the sweep as JSON instead of CSV: one object per alpha
+        /// with its strips (docs/schema/polars.schema.json)
+        #[arg(long)]
+        json: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
+    },
+    /// Feed an AVL keystroke file (what one types after starting avl
+    /// FILE) through RAVL's replays of AVL's OPER and MODE menus and print
+    /// their terminal text (a RAVL addition); a command RAVL does not
+    /// replay stops it with exit code 2
+    Replay {
+        /// The .avl file (with the .run and .mass files beside it)
+        file: PathBuf,
+        /// The keystroke file: oper and mode enter those menus, quit ends;
+        /// - reads standard input
+        keys: PathBuf,
+        /// Name the files the menus save and read (OPER's S, F and W,
+        /// MODE's D) from this folder, made if missing, instead of the
+        /// current one
+        #[arg(long, value_name = "DIR")]
+        dir: Option<PathBuf>,
+        /// Compare the text with AVL's terminal log of the same keystrokes
+        /// (from its first top-level prompt) and report the first
+        /// difference (exit code 1)
+        #[arg(long, value_name = "LOG")]
+        check: Option<PathBuf>,
     },
     /// Print a completion script for ravl's subcommands and options in
     /// the given shell's language (install it as the shell's docs say)
@@ -754,6 +1064,25 @@ pub fn sweep_arg(s: &str) -> Result<Sweep, String> {
         format!("must be FROM:TO:COUNT: the count {count:?} must be a whole number from 2 up")
     })?;
     Ok(Sweep { from, to, count })
+}
+
+/// `VAR=FROM:TO:COUNT`, for `ravl grid --vary` (T950).
+fn vary_arg(s: &str) -> Result<(String, Sweep), String> {
+    let Some((name, range)) = s.split_once('=') else {
+        return Err("must be VAR=FROM:TO:COUNT, such as alpha=0:10:11".into());
+    };
+    if name.is_empty() {
+        return Err("must be VAR=FROM:TO:COUNT: the variable name is missing".into());
+    }
+    sweep_arg(range)
+        .map(|r| (name.to_string(), r))
+        .map_err(|e| {
+            e.replace(
+                "must be FROM:TO:COUNT, such as 10:30:21",
+                "must be VAR=FROM:TO:COUNT, such as alpha=0:10:11",
+            )
+            .replace("must be FROM:TO:COUNT:", "must be VAR=FROM:TO:COUNT:")
+        })
 }
 
 /// `NAME=VAL`, for `--design` (T917).
@@ -883,6 +1212,29 @@ fn case_arg(s: &str) -> Result<CaseArg, String> {
     Ok(CaseArg::List(cases))
 }
 
+/// `ravl polars --strips` (task T1177): strip numbers from 1, in the order
+/// given (one value, so clap keeps the list whole).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StripList(pub Vec<usize>);
+
+/// A whole number from 1 up or a comma-separated list of such numbers and
+/// ranges `A-B` with A <= B, for `ravl polars --strips` (task T1177): the
+/// strips in the order given.
+fn strips_arg(s: &str) -> Result<StripList, String> {
+    if s == "all" {
+        return Err("must be strip numbers from 1 up, such as 3 or 1-3,7".into());
+    }
+    match case_arg(s) {
+        Ok(CaseArg::One(k)) => Ok(StripList(vec![k])),
+        Ok(CaseArg::List(ks)) => Ok(StripList(ks)),
+        Ok(CaseArg::All) => unreachable!("refused above"),
+        Err(e) => Err(e.replace("run case number", "strip number").replace(
+            "from 1 up, all, or a list such as 1,3 or 2-4",
+            "from 1 up, or a list such as 1-3,7",
+        )),
+    }
+}
+
 /// `ravl stl --format` (task T669).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum Format {
@@ -982,6 +1334,9 @@ impl Command {
             | Command::Run { .. }
             | Command::Loads { .. }
             | Command::Locus { .. }
+            | Command::Polars { .. }
+            | Command::Grid { .. }
+            | Command::Replay { .. }
             | Command::Trim { .. }
             | Command::Modes { .. } => None,
         }
@@ -1053,8 +1408,11 @@ mod tests {
                 "shear",
                 "run",
                 "loads",
+                "grid",
                 "response",
                 "locus",
+                "polars",
+                "replay",
                 "completions"
             ]
         );

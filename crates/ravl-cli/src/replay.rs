@@ -1,0 +1,274 @@
+//! `ravl replay FILE.avl KEYS` (task T1058): an AVL keystroke file fed
+//! through RAVL's replays of AVL's OPER and MODE menus
+//! (`ravl_aero::oper::oper_session` and `ravl_dyn::modemenu::mode_session`
+//! with OPER's solver), and the terminal text they print.
+//!
+//! The keystroke file holds what one types into AVL after starting it as
+//! `avl FILE`: at the top level `oper` and `mode` enter those menus, a
+//! blank line is skipped and `quit` ends the replay (the top level's own
+//! text, AVL's banner and menu, is not printed). OPER and MODE share the
+//! run cases, the current case and the flow solution as in AVL.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use ravl_aero::oper::{OperContext, OperStop, RunFiles, oper_session};
+use ravl_aero::operx::OperSolver;
+use ravl_aero::options::OperOptions;
+use ravl_aero::refmenu::References;
+use ravl_dyn::modemenu::{ModeContext, ModeSession, ModeStop, mode_session};
+use ravl_geom::mesh::Mesh;
+use ravl_io::case::RunFile;
+use ravl_io::run::mass::MassValues;
+use ravl_io::run::read::RunTables;
+use ravl_io::run::tables::{CaseDefaults, ICTOT, RunCase, Slot, UnitNames};
+use ravl_io::userio::askc_split;
+
+/// AVL's default run case (`RUNINI`) when the `.run` file gives none.
+fn default_tables(file: &ravl_io::avl::AvlFile, n_controls: usize) -> RunTables {
+    let h = &file.header;
+    let d = CaseDefaults {
+        mach: h.mach,
+        xyz_ref: h.xyz_ref,
+        cd_ref: h.cdp_used(),
+        ..CaseDefaults::default()
+    };
+    let rc = RunCase::initial(n_controls, &d);
+    let mut t = RunTables::zeroed(n_controls);
+    t.nrun = 1;
+    t.icon[0] = rc
+        .constraints
+        .iter()
+        .map(|c| match c {
+            Slot::Fixed(c) => c.index(),
+            Slot::Control(n) => ICTOT + n,
+        })
+        .collect();
+    t.conval[0] = rc.constraint_values;
+    t.parval[0] = rc.parameters;
+    t.titles[0] = Some(rc.title);
+    t
+}
+
+/// The message when the keystrokes end inside a menu.
+const ENDED: &str = "the keystrokes end inside the menu (a blank line leaves it)";
+
+/// Why a replay stopped before `quit`: the message after `ravl replay: `
+/// and the exit code (2 for a command RAVL does not replay, 1 otherwise).
+fn stop_message(keys: &str, menu: &str, unsupported: Option<&str>, other: String) -> (String, u8) {
+    match unsupported {
+        Some(c) => (
+            format!(
+                "{keys}: {menu} command {:?} is not replayed by RAVL",
+                c.trim_end()
+            ),
+            2,
+        ),
+        None => (format!("{keys}: {menu} stopped: {other}"), 1),
+    }
+}
+
+/// Runs `ravl replay`: the OPER and MODE text on stdout, as AVL's bytes;
+/// why it stopped on stderr. Exit code 0 at `quit` (or the end of the
+/// file at the top level), 2 at a command RAVL does not replay (named),
+/// 1 when the files can't be read or a menu stops otherwise (the input
+/// ends inside a menu, a failed trim RAVL does not go past, ...).
+///
+/// KEYS `-` (task T945) reads the keystrokes from standard input (empty
+/// is fine: the replay ends at once); FILE.avl can't be `-` (exit 2),
+/// since the run cases and masses come from the files beside it.
+///
+/// Files the menus write (`S`, `W`) and read (`F`, MODE's `D`) are named
+/// from the current directory, as in AVL.
+///
+/// With `dir` (task T956) those files are named from `dir` instead, made
+/// first if missing.
+///
+/// With `check` (task T959), once the replay reaches `quit` (or the end of
+/// the keystrokes) its text is compared with AVL's terminal log there
+/// (`ravl_cli::logcheck::check_log`); a difference gives exit code 1.
+pub fn run(path: &Path, keys_path: &Path, dir: Option<&Path>, check: Option<&Path>) -> ExitCode {
+    let fail = |msg: String| {
+        eprintln!("ravl replay: {msg}");
+        ExitCode::FAILURE
+    };
+    if crate::input::is_stdin(path) {
+        eprintln!(
+            "ravl replay: FILE.avl can't be standard input (-): the replay reads the .run \
+             and .mass files beside it; give the keystrokes as - instead"
+        );
+        return ExitCode::from(2);
+    }
+    let stdin = crate::input::is_stdin(keys_path);
+    let keys_name = if stdin {
+        "standard input".to_string()
+    } else {
+        keys_path.display().to_string()
+    };
+    let read = if stdin {
+        let mut b = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::stdin().lock(), &mut b).map(|_| b)
+    } else {
+        std::fs::read(keys_path)
+    };
+    let keys = match read {
+        Ok(b) => String::from_utf8_lossy(&b).replace("\r\n", "\n"),
+        Err(e) => return fail(format!("can't read {keys_name}: {e}")),
+    };
+    let name = path.display().to_string();
+    let case = match ravl_io::case::load(path) {
+        Ok(c) => c,
+        Err(e) => return fail(format!("{name}: {e}")),
+    };
+    let avl_dir = path.parent().unwrap_or(Path::new(""));
+    let latin1 = std::fs::read(path)
+        .map(|b| ravl_io::text::decode(&b).latin1)
+        .unwrap_or(false);
+    let mesh = match Mesh::from_avl(&case.avl, avl_dir, latin1) {
+        Ok(m) => m,
+        Err(e) => return fail(format!("can't build the vortex lattice of {name}: {e}")),
+    };
+    let mut tables = match &case.run {
+        RunFile::Read { tables, .. } if tables.nrun > 0 => tables.clone(),
+        _ => default_tables(&case.avl, mesh.n_controls),
+    };
+    let units = case
+        .mass
+        .as_ref()
+        .map_or_else(UnitNames::default, UnitNames::from_mass);
+    let mass = MassValues::from_file(case.mass.as_ref());
+    let mut options = OperOptions::new(&case.avl);
+    let mut references = References::new(&case.avl);
+    let fildef = path
+        .file_stem()
+        .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+    let files_dir = dir.map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+    if let Some(d) = dir
+        && let Err(e) = std::fs::create_dir_all(d)
+    {
+        return fail(format!("can't make {}: {e}", d.display()));
+    }
+    let mut files = RunFiles {
+        dir: files_dir.clone(),
+        default_name: format!("{fildef}.run"),
+    };
+    let avl = case.avl.clone();
+    let mut solver = OperSolver::new(case, mesh);
+    let mut session = ModeSession::default();
+    let (mut irun, mut irune) = (1, 0);
+    let mut lines = keys.lines();
+    let mut stdout = std::io::stdout().lock();
+    let mut stop: Option<(String, u8)> = None;
+    // The text of each top-level command before `quit` (empty for a blank
+    // line), for `--check`.
+    let mut segments: Vec<Vec<u8>> = Vec::new();
+    while let Some(line) = lines.next() {
+        let (com, _) = askc_split(line);
+        match com.as_str() {
+            "    " => segments.push(Vec::new()),
+            "QUIT" | "Q   " => break,
+            "OPER" => {
+                let (text, end) = {
+                    let mut cx = OperContext {
+                        file: &avl,
+                        tables: &mut tables,
+                        irun: &mut irun,
+                        irune: &mut irune,
+                        units: &units,
+                        latin1,
+                        files: Some(&mut files),
+                        mass: Some(&mass),
+                        options: Some(&mut options),
+                        references: Some(&mut references),
+                        solver: Some(&mut solver),
+                    };
+                    oper_session(&mut cx, lines.by_ref())
+                };
+                let _ = stdout.write_all(&text);
+                segments.push(text);
+                if let Err(e) = end {
+                    let unsupported = match &e {
+                        OperStop::Unsupported(c) => Some(c.as_str()),
+                        _ => None,
+                    };
+                    let why = match &e {
+                        OperStop::InputEnded => ENDED.to_string(),
+                        e => format!("{e:?}"),
+                    };
+                    stop = Some(stop_message(&keys_name, "OPER", unsupported, why));
+                    break;
+                }
+            }
+            "MODE" => {
+                let (text, end) = {
+                    let mut cx = ModeContext {
+                        tables: &mut tables,
+                        irun: &mut irun,
+                        units: &units,
+                        fildef: &fildef,
+                        solver: Some(&mut solver),
+                    };
+                    mode_session(&mut session, &mut cx, lines.by_ref(), |p| {
+                        std::fs::read_to_string(files_dir.join(p))
+                    })
+                };
+                let _ = stdout.write_all(text.as_bytes());
+                segments.push(text.into_bytes());
+                if let Err(e) = end {
+                    let unsupported = match &e {
+                        ModeStop::Unsupported(c) => Some(c.as_str()),
+                        _ => None,
+                    };
+                    let why = match &e {
+                        ModeStop::InputEnded => ENDED.to_string(),
+                        e => format!("{e:?}"),
+                    };
+                    stop = Some(stop_message(&keys_name, "MODE", unsupported, why));
+                    break;
+                }
+            }
+            other => {
+                stop = Some(stop_message(
+                    &keys_name,
+                    "the top-level",
+                    Some(other),
+                    String::new(),
+                ));
+                break;
+            }
+        }
+    }
+    let flushed = stdout.flush().is_ok();
+    drop(stdout);
+    if let (None, Some(log_path)) = (&stop, check) {
+        let log_name = log_path.display().to_string();
+        let verdict = std::fs::read(log_path)
+            .map_err(|e| format!("can't read {log_name}: {e}"))
+            .and_then(|log| ravl_cli::logcheck::check_log(&log, &segments));
+        return match verdict {
+            Ok(()) => {
+                eprintln!(
+                    "ravl replay: --check {log_name}: the text matches AVL's log ({} top-level \
+                     command{})",
+                    segments.len(),
+                    if segments.len() == 1 { "" } else { "s" }
+                );
+                if flushed {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::FAILURE
+                }
+            }
+            Err(msg) => fail(format!("--check {log_name}: {msg}")),
+        };
+    }
+    match stop {
+        Some((msg, code)) => {
+            eprintln!("ravl replay: {msg}");
+            ExitCode::from(code)
+        }
+        None if flushed => ExitCode::SUCCESS,
+        None => ExitCode::FAILURE,
+    }
+}

@@ -5,6 +5,9 @@
 #
 # Usage: tools/solverdump/run.sh <case> [avl-version]    (default: 3.52)
 #   writes the dump of reference/avl-<version>/runs/<case>.avl to stdout.
+#   A <case> with a slash is a path to an .avl file elsewhere (without
+#   the .avl): the dump runs in that file's folder (T363's Mach copies in
+#   tests/data/machdumps).
 set -euo pipefail
 
 CASE="$1"
@@ -30,5 +33,10 @@ if [ ! -x "$OUT/solverdump" ] || [ "$SRC" -nt "$OUT/solverdump" ]; then
     (cd "$OUT" && gfortran -O -fomit-frame-pointer -fdefault-real-8 -I"$AVLSRC" \
         -o "$OUT/solverdump" "${files[@]}" "$SRC" "${objs[@]}")
 fi
-cd "$ROOT/reference/avl-$VER/runs"
+if [[ "$CASE" == */* ]]; then
+    cd "$(dirname "$CASE")"
+    CASE="$(basename "$CASE")"
+else
+    cd "$ROOT/reference/avl-$VER/runs"
+fi
 GFORTRAN_UNBUFFERED_ALL=y "$OUT/solverdump" "$CASE.avl"

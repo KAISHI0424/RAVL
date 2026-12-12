@@ -177,6 +177,48 @@ mod run {
             batch * 1e3,
             points.len() as f64 / batch
         );
+        // T1088: a 25-alpha sweep with section polars (one table on every
+        // section, `solve_batch_with_polars`) against the same sweep
+        // without polars (both exact states, in parallel).
+        let table = ravl_io::polar::read_polar_csv(
+            "re,mach,alpha,cl,cd,cm\n\
+             1e5,0,-6,-0.4,0.014,-0.03\n1e5,0,10,1.1,0.024,-0.06\n\
+             1e7,0,-6,-0.45,0.006,-0.035\n1e7,0,10,1.2,0.010,-0.065\n",
+        )
+        .unwrap();
+        let polars = ravl_aero::polar::SpanPolars {
+            tables: vec![table],
+            sections: case
+                .avl
+                .surfaces
+                .iter()
+                .map(|s| vec![Some(0); s.sections.len()])
+                .collect(),
+        };
+        let re = vec![1e6; mesh.strips.len()];
+        let sweep_pts: Vec<OperatingPoint> = (0..25)
+            .map(|k| OperatingPoint {
+                alpha: (-4.0 + 0.5 * f64::from(k)) * dtr,
+                ..points[0].clone()
+            })
+            .collect();
+        let sweep = |polars: Option<&ravl_aero::polar::SpanPolars>| {
+            let r = ravl_aero::polar::solve_batch_with_polars(
+                &prep, &case.avl, &mesh, &sweep_pts, &d, polars, &re,
+            );
+            assert!(r.iter().all(Result::is_ok));
+        };
+        let with_polars = best(3, || {
+            sweep(Some(&polars));
+            std::thread::sleep(slowdown * 25);
+        });
+        let without = best(3, || sweep(None));
+        println!(
+            "{name}: 25-alpha sweep {:.1} ms with section polars, {:.1} ms without",
+            with_polars * 1e3,
+            without * 1e3
+        );
+        ratios.insert(format!("{name}.polar_sweep"), with_polars / without);
         ratios.insert(format!("{name}.fast_vs_exact"), fast / exact);
         ratios.insert(format!("{name}.setup_with_fast"), setup_on / setup_off);
         ratios.insert(format!("{name}.batch_vs_exact"), batch / exact_all);
@@ -232,13 +274,14 @@ mod tests {
             std::fs::read_to_string(ravl_testdata::workspace_root().join("tools/bench/budget.txt"))
                 .unwrap();
         let b = parse_budget(&text).unwrap();
-        assert_eq!(b.len(), 8);
+        assert_eq!(b.len(), 10);
         for s in ["b737", "plane"] {
             for r in [
                 "fast_vs_exact",
                 "setup_with_fast",
                 "batch_vs_exact",
                 "grid_vs_fresh",
+                "polar_sweep",
             ] {
                 assert!(b.contains_key(&format!("{s}.{r}")), "{s}.{r}");
             }

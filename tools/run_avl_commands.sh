@@ -14,6 +14,11 @@
 #                 and it also saves FT and ST in MRF (no main session has
 #                 that state); keys and log go to text/keys-s.txt and
 #                 text/avl-s.log.
+#                 2: run case 2 as the run file sets it up (T727), in a
+#                 session of its own (so the bodies' setup is built for
+#                 case 2, not carried over from case 1). Its files end in
+#                 -2; FT and ST are saved in MRF too; keys and log go to
+#                 text/keys-2.txt and text/avl-2.log.
 #
 # tools/run_avl_ref.sh saves FT and ST of every run case in AVL's
 # machine-readable format (MRF). This script runs a second, separate AVL
@@ -45,6 +50,9 @@ TEXT_CMDS=(ft fn fs fsb fe fb hm vm cn st sm sb)
 MRF_CMDS=(fn fs fe fb hm vm cn sm sb)
 case "$STATE" in
     1) SETUP=(); KEYNAME=keys.txt; LOGNAME=avl.log ;;
+    2)
+        MRF_CMDS=(ft st "${MRF_CMDS[@]}")
+        SETUP=(); KEYNAME=keys-2.txt; LOGNAME=avl-2.log ;;
     s)
         MRF_CMDS=(ft st "${MRF_CMDS[@]}")
         # Controls in the order the file declares them; the rudder at 5 deg.
@@ -56,7 +64,7 @@ case "$STATE" in
             SETUP+=("d$n d$n $v")
         done
         KEYNAME=keys-s.txt; LOGNAME=avl-s.log ;;
-    *) echo "error: state must be 1 or s" >&2; exit 1 ;;
+    *) echo "error: state must be 1, 2 or s" >&2; exit 1 ;;
 esac
 
 WORK="$(mktemp -d)"
@@ -66,7 +74,7 @@ cp -r "$RUNS/." "$WORK/"
 KEYS="$WORK/keys.txt"
 {
     echo "oper"
-    echo "1"
+    if [ "$STATE" = 2 ]; then echo "2"; else echo "1"; fi
     for line in "${SETUP[@]}"; do
         echo "$line"
     done

@@ -159,6 +159,21 @@ pub fn companion_path(avl: &Path, ext: &str) -> PathBuf {
 /// ([`companion_path`]).
 // Ported from AVL 3.52 avl.f: AVL (start-up: INPUT, MASGET, RUNGET)
 pub fn load(path: &Path) -> Result<Case, LoadError> {
+    load_with(
+        path,
+        &companion_path(path, "mass"),
+        &companion_path(path, "run"),
+    )
+}
+
+/// [`load`] with the mass and run files at `mass_path` and `run_path`
+/// instead of the [`companion_path`]s (AVL's `MSET`/`LOAD` of other
+/// files after start-up read the same way). Files that can't be opened
+/// are treated as at start-up: no mass file, [`RunFile::Missing`].
+///
+/// # Errors
+/// As [`load`].
+pub fn load_with(path: &Path, mass_path: &Path, run_path: &Path) -> Result<Case, LoadError> {
     let bytes = std::fs::read(path).map_err(|e| LoadError::Open {
         path: path.to_path_buf(),
         message: e.to_string(),
@@ -170,11 +185,9 @@ pub fn load(path: &Path) -> Result<Case, LoadError> {
             error,
         })?;
 
-    let mass_path = companion_path(path, "mass");
-    let mass = read_mass_file(&mass_path).ok();
+    let mass = read_mass_file(mass_path).ok();
 
-    let run_path = companion_path(path, "run");
-    let run = match std::fs::read(&run_path) {
+    let run = match std::fs::read(run_path) {
         Err(_) => RunFile::Missing,
         Ok(bytes) => {
             // AVL matches the .run file's bytes against the .avl file's
@@ -187,7 +200,7 @@ pub fn load(path: &Path) -> Result<Case, LoadError> {
                 Some(RunGetError::ReadError { .. }) => RunFile::ReadError { tables, report },
                 Some(RunGetError::AvlCrash { line }) => {
                     return Err(LoadError::RunCrash {
-                        path: run_path,
+                        path: run_path.to_path_buf(),
                         line,
                     });
                 }
@@ -197,9 +210,9 @@ pub fn load(path: &Path) -> Result<Case, LoadError> {
     Ok(Case {
         avl_path: path.to_path_buf(),
         avl,
-        mass_path,
+        mass_path: mass_path.to_path_buf(),
         mass,
-        run_path,
+        run_path: run_path.to_path_buf(),
         run,
     })
 }

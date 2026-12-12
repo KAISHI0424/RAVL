@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 const LIMIT: u64 = 8 * 1024 * 1024;
 
 /// The summed sizes (bytes, LF line ends) and counts of the dumps.
-const PINNED_SOLVER: (usize, u64) = (45, 70_083_502);
+const PINNED_SOLVER: (usize, u64) = (50, 78_274_123);
 const PINNED_GEOM: (usize, u64) = (55, 19_784_949);
 
 /// The size of a text file without its carriage returns.

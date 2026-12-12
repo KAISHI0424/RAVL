@@ -2303,7 +2303,8 @@ impl PolarSession {
     /// solved through the session ([`PolarSession::sweep`]), their
     /// [`PolarSession::strip_polars`] beside
     /// [`PolarSession::strip_polar_with_table`], written with
-    /// [`strip_polars_csv`].
+    /// [`strip_polars_csv`]. It passes no design changes, so a model with
+    /// DESIGN variables needs [`PolarSession::strip_polars_csv_for_with`].
     ///
     /// # Errors
     /// [`StripPolarsForError`]: the first state that did not solve, or
@@ -2315,8 +2316,25 @@ impl PolarSession {
         mesh: &ravl_geom::mesh::Mesh,
         points: &[crate::exec::OperatingPoint],
     ) -> Result<String, StripPolarsForError> {
+        self.strip_polars_csv_for_with(prepared, file, mesh, points, &[])
+    }
+
+    /// [`PolarSession::strip_polars_csv_for`] with the design variables'
+    /// changes `deldes` (one per DESIGN name, as [`PolarSession::sweep`]
+    /// takes them) applied to every state.
+    ///
+    /// # Errors
+    /// As [`PolarSession::strip_polars_csv_for`].
+    pub fn strip_polars_csv_for_with(
+        &self,
+        prepared: &crate::exec::Prepared,
+        file: &ravl_io::avl::AvlFile,
+        mesh: &ravl_geom::mesh::Mesh,
+        points: &[crate::exec::OperatingPoint],
+        deldes: &[f64],
+    ) -> Result<String, StripPolarsForError> {
         let solutions = self
-            .sweep(prepared, file, mesh, points, &[])
+            .sweep(prepared, file, mesh, points, deldes)
             .into_iter()
             .enumerate()
             .map(|(index, r)| r.map_err(|error| StripPolarsForError::State { index, error }))

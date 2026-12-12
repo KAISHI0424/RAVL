@@ -40,6 +40,13 @@ $ ravl loads testdes.avl --design Des2=3 -o testdes-loads.csv
 $ ravl grid testdes.avl --vary alpha=0:4:3 --design Des2=3 -o testdes-grid.csv
 ```
 
+`ravl check --designs` lists where each design variable acts (each DESIGN
+line's surface, section and weight):
+
+```console
+$ ravl check testdes.avl --designs
+```
+
 ## JSON
 
 With `--json`, `ravl solve` and `ravl run` give each case a `designs`

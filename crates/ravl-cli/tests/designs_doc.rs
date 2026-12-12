@@ -71,6 +71,6 @@ fn the_page_commands_run() {
             _ => {}
         }
     }
-    assert_eq!(ran, 4);
+    assert_eq!(ran, 5);
     let _ = std::fs::remove_dir_all(&d);
 }

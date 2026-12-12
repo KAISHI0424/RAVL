@@ -25,6 +25,30 @@ test.avl: loaded, 5 surfaces and 0 bodies (images included), 0 warnings
 test.run: 1 run case, 0 warnings
 ```
 
+The design variables and the sections they twist (see
+[designs.md](designs.md)):
+
+```console
+$ ravl check testdes.avl --designs
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   16 Strips
+  128 Vortices
+
+    0 Control variables
+    5 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+testdes.avl: loaded, 1 surface and 0 bodies (images included), 0 warnings
+testdes.avl: design Des1: surface 1 (WING), section 1, weight 1
+testdes.avl: design Des2: surface 1 (WING), section 2, weight 1
+testdes.avl: design Des3: surface 1 (WING), section 3, weight 1
+testdes.avl: design Des4: surface 1 (WING), section 4, weight 1
+testdes.avl: design Des5: surface 1 (WING), section 5, weight 1
+```
+
 Which run cases need trim, and which constraints drive them (the notes go
 to stderr after the run cases):
 

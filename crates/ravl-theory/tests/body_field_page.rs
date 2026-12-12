@@ -1,4 +1,4 @@
-//! T2011: the body-field theory page. Every value in the table under
+//! T2011, T2014: the body-field theory page. Every value in the table under
 //! "Checks" in `docs/theory/body-field.md` is recomputed here from fresh
 //! solves and must equal the page to the digits it prints.
 
@@ -8,7 +8,9 @@ use std::fs;
 use ravl_geom::mesh::Mesh;
 use ravl_io::avl::parse_avl;
 use ravl_testdata::workspace_root;
-use ravl_theory::body_field::{SurfaceGap, gaps};
+use ravl_theory::body_field::{
+    BoundLegSplit, LiftChange, SurfaceGap, bound_leg_split, gaps, lift_change,
+};
 
 fn surface<'a>(g: &'a [SurfaceGap], name: &str) -> &'a SurfaceGap {
     g.iter().find(|s| s.name == name).unwrap()
@@ -29,8 +31,31 @@ fn volume_gap(case: &str) -> f64 {
     PI * s / b.volume - 1.0
 }
 
-/// The page's value for `key` in percent, from the gaps of bd and supra.
-fn compute(key: &str, bd: &[SurfaceGap], supra: &[SurfaceGap]) -> f64 {
+/// Fresh results the table draws on.
+struct Fresh {
+    bd: Vec<SurfaceGap>,
+    supra: Vec<SurfaceGap>,
+    lift_bd: LiftChange,
+    lift_supra: LiftChange,
+    split_bd: BoundLegSplit,
+    split_supra: BoundLegSplit,
+}
+
+/// The page's value for `key` (percent, or drag counts for `*_counts`).
+fn compute(key: &str, f: &Fresh) -> f64 {
+    let (bd, supra) = (&f.bd, &f.supra);
+    let ll = |l: &LiftChange| l.lifting_line / l.d_wing - 1.0;
+    let strip = |l: &LiftChange| l.strip / l.d_wing - 1.0;
+    match key {
+        "bd_lifting_line_gap" => return 100.0 * ll(&f.lift_bd),
+        "supra_lifting_line_gap" => return 100.0 * ll(&f.lift_supra),
+        "bd_strip_gap" => return 100.0 * strip(&f.lift_bd),
+        "supra_strip_gap" => return 100.0 * strip(&f.lift_supra),
+        "bd_body_lift_change" => return 100.0 * f.split_bd.d_all / f.split_bd.cl,
+        "bd_wv_cd_counts" => return 1e4 * f.split_bd.wv_cd,
+        "supra_wv_cd_counts" => return 1e4 * f.split_supra.wv_cd,
+        _ => {}
+    }
     100.0
         * match key {
             "bd_wing_near" => surface(bd, "WING").near,
@@ -61,15 +86,22 @@ fn table() -> Vec<(String, String)> {
 #[test]
 fn table_matches_fresh_solves() {
     let rows = table();
-    assert_eq!(rows.len(), 7, "{rows:?}");
-    let (bd, supra) = (gaps("bd").0, gaps("supra").0);
+    assert_eq!(rows.len(), 14, "{rows:?}");
+    let fresh = Fresh {
+        bd: gaps("bd").0,
+        supra: gaps("supra").0,
+        lift_bd: lift_change("bd"),
+        lift_supra: lift_change("supra"),
+        split_bd: bound_leg_split("bd"),
+        split_supra: bound_leg_split("supra"),
+    };
     for (key, printed) in rows {
         let text = printed.trim_end_matches('%');
         let value: f64 = text.parse().unwrap();
         // Half a unit in the last printed digit.
         let decimals = text.split('.').nth(1).map_or(0, str::len) as i32;
         let half = 0.5 * 10f64.powi(-decimals);
-        let got = compute(&key, &bd, &supra);
+        let got = compute(&key, &fresh);
         println!("{key}: page {printed}, fresh {got:.6}");
         assert!(
             (got - value).abs() <= half * (1.0 + 1e-9),

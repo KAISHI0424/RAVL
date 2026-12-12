@@ -1,6 +1,6 @@
 # The flow a body induces at the wing: slender-body theory
 
-AVL models each fuselage or pod as a line of sources and doublets on its axis. The surfaces feel that flow through the boundary condition at their control points, so it changes the circulation. This page checks the velocity the body induces at the wing and tail against slender-body theory. The result to take away: away from the body, AVL's body field matches slender-body theory to within 0.5%. Close to the body it matches to within 2 to 5%, depending on how many body nodes the file gives. The familiar 2D cylinder formula `R²/y²` holds only near the body.
+AVL models each fuselage or pod as a line of sources and doublets on its axis. The surfaces feel that flow through the boundary condition at their control points, so it changes the circulation. This page checks the velocity the body induces at the wing and tail against slender-body theory. The result to take away: away from the body, AVL's body field matches slender-body theory to within 0.5%. Close to the body it matches to within 2 to 5%, depending on how many body nodes the file gives. The familiar 2D cylinder formula `R²/y²` holds only near the body. On bd and supra the bodies reduce the wing lift slightly, mostly through the downwash of their displacement flow. Lifting-line theory driven by that flow predicts the loss to within 10%, but only when the flow along the chord is weighted as thin-airfoil theory says.
 
 ## In short
 
@@ -25,6 +25,14 @@ It has two limits.
 - **Close to the body**, the 2D cylinder: `w = U sin α R² (y² − Δz²) / (y² + Δz²)²`. It changes sign on the lines Δz = ±y.
 - **Far from the body**, a point doublet of moment `2 U sin α Vol` and a source-sink pair of moment `U cos α Vol`. Both decay as `r⁻³`. Beside the body they give `w = 2 U sin α Vol / (4π r³)` and `u = U cos α Vol / (4π r³)`.
 
+A wing feels the body's flow as a change of angle of attack that varies along the chord and across the span. Thin-airfoil theory (Abbott and von Doenhoff [5], section 4.3) gives a section's effective angle as a weighted chord average. With `x = c (1 − cos θ)/2`:
+
+```text
+Δα_eff = (1/π) ∫₀^π Δα(θ) (1 − cos θ) dθ
+```
+
+The trailing part of the chord counts more. Prandtl's lifting line then turns `Δα_eff(y)` into a lift change, including the wing's own induced relief.
+
 ## How AVL does it
 
 - `aic.f` `SRDSET` sets one source and one doublet strength per body segment (between two body nodes) for each of the six unit flows (three free-stream components and three rotations). It uses the segment's radius and its change in area. A body on a y symmetry plane gets half the area, because its image adds the other half.
@@ -35,7 +43,7 @@ It has two limits.
 
 - [`ravl_aero::body_velocities`](../../crates/ravl-aero/src/body_setup.rs) ports `SRDSET` and `SRDVELC` for every body and every vortex element. [`ravl_aero::velsum`](../../crates/ravl-aero/src/velsum.rs) adds the result into the total velocity.
 - [`ravl_theory::analytic::slender_body_velocity`](../../crates/ravl-theory/src/analytic.rs) integrates the slender-body lines along an axis whose radius and height are taken as linear between AVL's body nodes. It uses 20 000 midpoint steps.
-- [`ravl_theory::body_field::gaps`](../../crates/ravl-theory/src/body_field.rs) splits RAVL's body velocity at each bound leg (total minus the horseshoes' own) into its crossflow and axial parts and compares each with theory.
+- [`ravl_theory::body_field`](../../crates/ravl-theory/src/body_field.rs): `gaps` splits RAVL's body velocity at each bound leg (total minus the horseshoes' own) into its crossflow and axial parts and compares each with theory. `lift_change` solves a sample with and without its bodies and compares the wing lift change with lifting-line and strip theory ([`analytic::lifting_line_lift`](../../crates/ravl-theory/src/analytic.rs)). `bound_leg_split` gives the force that `LNFLD_WV` would add.
 
 ## Checks
 
@@ -48,17 +56,27 @@ It has two limits.
 | `supra_outer_far` | 0.24% | supra outer wing, which lies wholly beyond 15 radii | `supra_body_field.rs` (T2010) |
 | `supra_stab_near` | 1.00% | supra stabilizer, which lies wholly inside 15 radii | `supra_body_field.rs` (T2010) |
 | `bd_volume_gap` | 0.53% | π ∫ R² dx over the nodes, above AVL's bd body volume | `body_upwash.rs` (T2009) |
+| `bd_body_lift_change` | -0.39% | The bd body's change of the wings' free-stream CL | `bound_leg_body_velocity.rs` (T2013) |
+| `bd_lifting_line_gap` | 9.42% | Lifting line with thin-airfoil chord weights, above AVL's wing lift change on bd | `body_lift.rs` (T2012) |
+| `supra_lifting_line_gap` | -1.97% | The same on supra | `body_lift.rs` (T2012) |
+| `bd_strip_gap` | 22.20% | Strip theory (`2π Δα_eff`, no induced relief), above AVL's change on bd | `body_lift.rs` (T2012) |
+| `supra_strip_gap` | 9.64% | The same on supra | `body_lift.rs` (T2012) |
+| `bd_wv_cd_counts` | 1.53 | CD (in 1e-4) that `LNFLD_WV` would add on bd's wings | `bound_leg_body_velocity.rs` (T2013) |
+| `supra_wv_cd_counts` | 3.02 | The same on supra | `bound_leg_body_velocity.rs` (T2013) |
 
-A bound leg's gap is the larger of two measures: how far the crossflow upwash ratio (theory over AVL) is from 1, and the axial difference divided by the largest axial speed on its strip. The axial velocity changes sign near the trailing edge inboard. `crates/ravl-theory/tests/body_field_page.rs` (T2011) recomputes each value in this table and checks it to the digits shown. The other claims:
+A bound leg's gap is the larger of two measures: how far the crossflow upwash ratio (theory over AVL) is from 1, and the axial difference divided by the largest axial speed on its strip. The axial velocity changes sign near the trailing edge inboard. `crates/ravl-theory/tests/body_field_page.rs` (T2011, T2014) recomputes each value in this table and checks it to the digits shown. The other claims:
 
 - `body_upwash.rs` (T2009): the crossflow and axial parts add up to the whole body velocity to 1e-15. On bd the 2D cylinder formula is 29% high at y = 4.6 and 6.6 times too high at the tip. The point doublet is 8 to 15% high beyond y = 30. The local decay exponent of the leading-edge upwash is 2.06 inboard and 3.16 outboard.
+- `body_lift.rs` (T2012): the bodies take lift from both wings and give some to the tails, whose downwash from the wing weakens. The displacement flow causes the loss: the pod narrows under both wings, so its sources draw the flow in and down. The crossflow part offsets −0.44 (bd) and −0.72 (supra) times the total in strip theory. With a plain chord average instead of the thin-airfoil weights, lifting line is 33% low on bd and 28% high on supra.
+- `bound_leg_body_velocity.rs` (T2013): `LNFLD_WV` would also add CL +9.1e-4 (bd) and +4.1e-5 (supra). The naive estimate that a speed-up `u` raises a section's lift by `2u` fails (0.45 and −0.17 times the computed change). The body's u changes sign along the root chord, and its effect through the circulation is small and of the other sign.
 - The lib test `slender_body_velocity_limits`: the integral gives the 2D cylinder field in the middle of a long cylinder to 1e-4, and the point doublet and source-pair fields far from an ellipsoid-like body to 1e-4.
 
 ## Differences found
 
 - AVL's body field is slender-body theory with segment-wise constant strengths. The gap near the body shrinks as the file gives more body nodes: 5% with bd's 12 nodes against 1.7% with supra's 28.
 - The 2D cylinder formula is not a good estimate of the body's upwash beyond a few radii, because a pod's length is finite: by mid-span the field decays as `r⁻³`, not `r⁻²`. A wing-body interference estimate built on `R²/y²` overstates the effect on the outer wing.
-- By default, AVL's surface forces leave out the velocity that bodies induce at the bound legs (`LNFLD_WV` off). On bd, including it would raise the induced normal force by 15% (T2008). RAVL keeps AVL's default (logged as AVL behaviour).
+- A body's effect on a wing is mainly the angle change of its flow, weighted along the chord, and not a change of dynamic pressure.
+- By default, AVL's surface forces leave out the velocity that bodies induce at the bound legs (`LNFLD_WV` off). On bd, including it would raise the induced normal force by 15% (T2008) and CD by 1.5 counts; on supra CD would rise by 3.0 counts (T2013). RAVL keeps AVL's default (logged as AVL behaviour).
 
 ## References
 
@@ -66,3 +84,4 @@ A bound leg's gap is the larger of two measures: how far the crossflow upwash ra
 2. H. Ashley and M. Landahl, *Aerodynamics of Wings and Bodies*, Addison-Wesley, 1965 (Dover 1985), chapter 6.
 3. J. Katz and A. Plotkin, *Low-Speed Aerodynamics*, 2nd ed., Cambridge University Press, 2001.
 4. M. Drela and H. Youngren, *AVL 3.52 User Primer*, `reference/avl-3.52/avl_doc-AVL350-04242025.txt`.
+5. I. H. Abbott and A. E. von Doenhoff, *Theory of Wing Sections*, Dover, 1959, section 4.3.

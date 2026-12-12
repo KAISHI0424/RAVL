@@ -1,14 +1,17 @@
 //! AVL's body field at the surfaces against slender-body theory (T2009,
-//! T2010, T2011): shared by the tests and the theory page's table.
+//! T2010, T2011), the bodies' effect on the wing lift (T2012) and the
+//! bound-leg body-velocity force (T2013): shared by the tests and the
+//! theory page's table.
 
 use crate::analytic;
 use ravl_aero::{
-    Flow, body_velocities, core_size, gamsum, image_planes, normalwash_aic, source_core,
-    unit_solutions, velocity_matrices, velsum, vinfab,
+    BodyVelocities, Flow, OperatingPoint, body_velocities, core_size, gamsum, image_planes,
+    normalwash_aic, solve, source_core, unit_solutions, velocity_matrices, velsum, vinfab,
 };
 use ravl_geom::Vec3;
 use ravl_geom::mesh::Mesh;
-use ravl_io::avl::parse_avl;
+use ravl_io::avl::{AvlFile, parse_avl};
+use std::f64::consts::PI;
 
 /// 5° in radians.
 const ALPHA: f64 = 0.087_266_462_599_716_48;
@@ -134,4 +137,264 @@ pub fn gaps(case: &str) -> (Vec<SurfaceGap>, f64) {
         });
     }
     (out, rmax)
+}
+
+/// Mesh and per-surface CL of `f` at α 5°.
+fn surface_cls(f: &AvlFile, dir: &std::path::Path) -> (Mesh, Vec<f64>) {
+    let mesh = Mesh::from_avl(f, dir, false).unwrap();
+    let op = OperatingPoint {
+        alpha: ALPHA,
+        beta: 0.0,
+        wrot: Vec3::ZERO,
+        delcon: vec![0.0; mesh.n_controls],
+        mach: 0.0,
+        xyz_ref: f.header.xyz_ref,
+        cdref: 0.0,
+    };
+    let s = solve(f, &mesh, &op, &vec![0.0; mesh.n_designs]).unwrap();
+    let cls = s.surfaces.iter().map(|l| l.cl).collect();
+    (mesh, cls)
+}
+
+/// One right-side wing strip: `(y, chord, width, Δα crossflow, Δα
+/// displacement)`; the displacement part is the body's velocity for a
+/// unit free stream along x.
+type Row = (f64, f64, f64, f64, f64);
+
+/// The bodies' change of a sample's wing lift at α = 5° (T2012).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LiftChange {
+    /// AVL's change of the wings' CL and of the other surfaces' CL.
+    pub d_wing: f64,
+    pub d_rest: f64,
+    /// Lifting line (thin-airfoil weights, then a plain chord average)
+    /// and strip theory.
+    pub lifting_line: f64,
+    pub lifting_line_plain: f64,
+    pub strip: f64,
+    /// Crossflow share of the strip-theory estimate (the rest is the
+    /// displacement flow of the body's sources).
+    pub cross_share: f64,
+}
+
+/// Strip rows of the right-side wings, with thin-airfoil (`thin`) or
+/// plain chord weights.
+fn rows(f: &AvlFile, mesh: &Mesh, thin: bool) -> Vec<Row> {
+    let r = f.header.xyz_ref;
+    let bv = body_velocities(
+        mesh,
+        1.0,
+        &image_planes(&f.header),
+        source_core(&f.header),
+        Vec3::new(r[0], r[1], r[2]),
+    );
+    let vin = vinfab(ALPHA, 0.0).v;
+    let wing = |k: usize| {
+        let s = &mesh.surfaces[k];
+        s.name.to_lowercase().contains("wing") && !s.reflected
+    };
+    let mut out: Vec<Row> = Vec::new();
+    for st in mesh.strips.iter().filter(|st| wing(st.surface)) {
+        let (mut wsum, mut ac, mut aa) = (0.0, 0.0, 0.0);
+        for i in st.first_vortex..st.first_vortex + st.n_vortices {
+            let v = &mesh.vortices[i];
+            let n = v.normal_control;
+            let dot = |u: Vec3| u.x * n.x + u.y * n.y + u.z * n.z;
+            let x0 = (v.center.x - 0.25 * v.dx - st.le.x) / st.chord;
+            let x1 = x0 + v.dx / st.chord;
+            let th = |x: f64| (1.0 - 2.0 * x.clamp(0.0, 1.0)).acos();
+            let (t0, t1) = (th(x0), th(x1));
+            let wt = if thin {
+                (t1 - t0) - (t1.sin() - t0.sin())
+            } else {
+                v.dx / st.chord
+            };
+            wsum += wt;
+            ac += wt * dot(bv.at_control[i * 6 + 2] * vin.z);
+            aa += wt * dot(bv.at_control[i * 6] * vin.x);
+        }
+        out.push((
+            mesh.vortices[st.first_vortex].center.y,
+            st.chord,
+            st.width,
+            ac / wsum,
+            aa / wsum,
+        ));
+    }
+    assert!(out.iter().all(|r| r.0 > 0.0));
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out
+}
+
+/// Lifting-line ΔCL on Sref from strip rows.
+fn lifting_line(rows: &[Row], sref: f64) -> f64 {
+    let last = rows[rows.len() - 1];
+    let half = last.0 + 0.5 * last.2;
+    let sw: f64 = 2.0 * rows.iter().map(|r| r.1 * r.2).sum::<f64>();
+    let ar = (2.0 * half).powi(2) / sw;
+    let interp = |eta: f64, f: fn(&Row) -> f64| {
+        let y = eta.abs() * half;
+        if y <= rows[0].0 {
+            return f(&rows[0]);
+        }
+        for w in rows.windows(2) {
+            if y <= w[1].0 {
+                let t = (y - w[0].0) / (w[1].0 - w[0].0);
+                return f(&w[0]) + t * (f(&w[1]) - f(&w[0]));
+            }
+        }
+        f(&last)
+    };
+    analytic::lifting_line_lift(
+        |e| interp(e, |r| r.1),
+        ar,
+        |e| interp(e, |r| r.3 + r.4),
+        320,
+    ) * sw
+        / sref
+}
+
+/// Solves sample `name` with and without its `BODY` blocks and returns
+/// AVL's change of the wings' CL with the lifting-line and strip-theory
+/// estimates (T2012).
+pub fn lift_change(name: &str) -> LiftChange {
+    let path = ravl_testdata::sample_path(&format!("{name}.avl"));
+    let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
+    let f = parse_avl(&text).unwrap();
+    let dir = path.parent().unwrap();
+    let mut bare = f.clone();
+    bare.bodies.clear();
+    let (mesh, with) = surface_cls(&f, dir);
+    let (bare_mesh, without) = surface_cls(&bare, dir);
+    assert_eq!(mesh.vortices.len(), bare_mesh.vortices.len());
+    let (mut d_wing, mut d_rest) = (0.0, 0.0);
+    for (k, s) in mesh.surfaces.iter().enumerate() {
+        if s.name.to_lowercase().contains("wing") {
+            d_wing += with[k] - without[k];
+        } else {
+            d_rest += with[k] - without[k];
+        }
+    }
+    let sref = f.header.sref_used();
+    let thin = rows(&f, &mesh, true);
+    let strip_of = |r: &Row, part: f64| 2.0 * 2.0 * PI * part * r.1 * r.2 / sref;
+    let strip: f64 = thin.iter().map(|r| strip_of(r, r.3 + r.4)).sum();
+    let cross: f64 = thin.iter().map(|r| strip_of(r, r.3)).sum();
+    LiftChange {
+        d_wing,
+        d_rest,
+        lifting_line: lifting_line(&thin, sref),
+        lifting_line_plain: lifting_line(&rows(&f, &mesh, false), sref),
+        strip,
+        cross_share: cross / strip,
+    }
+}
+
+/// The bound-leg body-velocity force (`LNFLD_WV`) on a sample's wings
+/// at α = 5° and the naive `2u` estimate (T2013).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BoundLegSplit {
+    /// Wings' CL (free-stream lift) with the bodies, the bodies' whole
+    /// change of it, and the change from their x velocity alone.
+    pub cl: f64,
+    pub d_all: f64,
+    pub d_u: f64,
+    /// Stability-axis CL and CD of the bound-leg body velocity, and the
+    /// u part of that CL.
+    pub wv_cl: f64,
+    pub wv_cd: f64,
+    pub wv_u: f64,
+    /// Naive `2u` estimate.
+    pub naive: f64,
+}
+
+fn cross3(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3::new(
+        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x,
+    )
+}
+
+/// The [`BoundLegSplit`] of sample `case` (T2013).
+pub fn bound_leg_split(case: &str) -> BoundLegSplit {
+    let path = ravl_testdata::sample_path(&format!("{case}.avl"));
+    let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
+    let f = parse_avl(&text).unwrap();
+    let mesh = Mesh::from_avl(&f, path.parent().unwrap(), false).unwrap();
+    let r = f.header.xyz_ref;
+    let planes = image_planes(&f.header);
+    let core = core_size(&f.header);
+    let aic = normalwash_aic(&mesh, 1.0, &planes, &core);
+    let bv = body_velocities(
+        &mesh,
+        1.0,
+        &planes,
+        source_core(&f.header),
+        Vec3::new(r[0], r[1], r[2]),
+    );
+    let flow = Flow {
+        vinf: vinfab(ALPHA, 0.0).v,
+        wrot: Vec3::ZERO,
+    };
+    let only_u = BodyVelocities {
+        at_control: bv
+            .at_control
+            .iter()
+            .map(|v| Vec3::new(v.x, 0.0, 0.0))
+            .collect(),
+        at_bound: bv.at_bound.clone(),
+    };
+    let circ = |b: Option<&[Vec3]>| {
+        let g = unit_solutions(&mesh, &aic, r, b).unwrap();
+        gamsum(&g, &[], &[], &[], &[], &flow)
+    };
+    let full = circ(Some(&bv.at_control));
+    let g_u = circ(Some(&only_u.at_control)).gam;
+    let g_0 = circ(None).gam;
+    let vel = velsum(
+        &velocity_matrices(&mesh, 1.0, &planes, &core),
+        &full,
+        Some(&bv),
+        &flow,
+    );
+    let k = 2.0 / f.header.sref_used();
+    let (sa, ca) = (ALPHA.sin(), ALPHA.cos());
+    let mut s = BoundLegSplit {
+        cl: 0.0,
+        d_all: 0.0,
+        d_u: 0.0,
+        wv_cl: 0.0,
+        wv_cd: 0.0,
+        wv_u: 0.0,
+        naive: 0.0,
+    };
+    for st in &mesh.strips {
+        if !mesh.surfaces[st.surface]
+            .name
+            .to_lowercase()
+            .contains("wing")
+        {
+            continue;
+        }
+        for i in st.first_vortex..st.first_vortex + st.n_vortices {
+            let v = &mesh.vortices[i];
+            let l = Vec3::new(
+                v.right.x - v.left.x,
+                v.right.y - v.left.y,
+                v.right.z - v.left.z,
+            );
+            let g = full.gam[i];
+            let b = vel.total.bound[i] - vel.horseshoes.bound[i];
+            let fb = cross3(b, l);
+            s.cl += k * g * l.y;
+            s.d_all += k * (g - g_0[i]) * l.y;
+            s.d_u += k * (g_u[i] - g_0[i]) * l.y;
+            s.wv_cl += k * g * (fb.z * ca - fb.x * sa);
+            s.wv_cd += k * g * (fb.x * ca + fb.z * sa);
+            s.wv_u += k * g * b.x * l.y * ca;
+            s.naive += 2.0 * b.x * k * g * l.y;
+        }
+    }
+    s
 }

@@ -396,6 +396,17 @@ fn run(cli: Cli) -> ExitCode {
     }
 }
 
+/// The stack of the thread `ravl` runs on. Windows gives the main thread
+/// 1 MiB, which the subcommands' large stack frames overflowed in debug
+/// builds (`ravl solve`, CI on #515); Linux and macOS give 8 MiB.
+const STACK_BYTES: usize = 64 << 20;
+
 fn main() -> ExitCode {
-    run(Cli::parse())
+    std::thread::Builder::new()
+        .name("ravl".into())
+        .stack_size(STACK_BYTES)
+        .spawn(|| run(Cli::parse()))
+        .expect("spawn the ravl thread")
+        .join()
+        .unwrap_or_else(|e| std::panic::resume_unwind(e))
 }

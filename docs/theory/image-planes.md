@@ -1,0 +1,84 @@
+# Image planes and ground effect
+
+AVL can reflect the whole configuration in two planes: the x-z plane `y = Ysym` (`iYsym`) and the x-y plane `z = Zsym` (`iZsym`). Each reflection adds an image of every horseshoe vortex, with the same circulation (a solid wall) or the opposite one (a constant-pressure plane). This gives a half-model on a symmetry plane, ground effect, a free surface, or a wind-tunnel wall at no extra unknowns. The result to take away: the images are exact. An explicit mirror wing gives the same loads to round-off, provided it is in the same `COMPONENT`. The ground-effect results then follow the method of images closely, apart from the chordwise effects that lifting-line models leave out, which dominate when the clearance is below a chord.
+
+## In short
+
+A wall in a flow can be replaced by a "mirror" copy of the wing on its far side: the pair makes the flow tangent to the wall by symmetry. A solid wall (the ground, or the centre plane of a symmetric aircraft) uses a mirror wing that lifts the other way. A free surface uses one that lifts the same way. AVL adds these mirror vortices for you. Near the ground a wing gets more lift and less induced drag; near a free surface it gets less lift and more drag. The plot below shows the lattice against a classic textbook formula for the ground case.
+
+## Theory
+
+The method of images for potential flow (Katz and Plotkin [1], sections 3.11 and 5.6; Milne-Thomson [2], chapter 8). A vortex of circulation `Γ` at height `h` above a solid plane has an image `−Γ` at depth `h` below it; a constant-pressure plane (a free surface at infinite Froude number, or an open-jet boundary) has an image `+Γ` (Newman [3], section 6.18):
+
+```text
+plane at z = Zsym:   image of a point (x, y, z) is (x, y, 2 Zsym − z)
+solid wall:          image circulation −Γ   (iZsym = +1)
+constant pressure:   image circulation +Γ   (iZsym = −1)
+```
+
+For a wing over the ground the far wake and its image form a biplane of gap `2h`, which gives Wieselsberger's induced-drag factor for small `h/b` (McCormick [4], chapter 9):
+
+```text
+CDi/CL² (ground) / CDi/CL² (free air) = 1 − σ,   σ = (1 − 1.32 h/b) / (1.05 + 7.4 h/b)
+```
+
+Under a free surface the image has the same sign, and Prandtl's biplane factor gives `1 + σ(2h/b)` instead. In two dimensions a plate between walls or above the ground is a lumped-vortex plate with a row of image vortices (Katz and Plotkin [1], section 5.4); RAVL's checks use that as their 2D reference.
+
+Near a plane the force is not linear in α. AVL's Kutta-Joukowski force uses the local velocity at each bound vortex, and the image vortices change its streamwise part in proportion to the circulation. For a 2D plate of lumped vortices `Γ_i` with image streamwise velocities `u_i` (per unit α and V) this gives `cl ≈ cl_α α + cl_αα α²` with `cl_αα = 2 Σ Γ_i u_i`. An image below the plate with the opposite circulation (the ground) slows the flow, and so does an image above it with the same circulation (a hydrofoil under a free surface): `cl_αα < 0` in both cases. Far from the plane `cl_αα → ∓cl_α²/(8π h/c)`.
+
+![Lift and induced drag of an AR 6 wing over the ground, against Wieselsberger](ground-effect.svg)
+
+The plot shows the T417 wing (flat rectangle, aspect ratio 6, 2° incidence, 8 chordwise by 16 spanwise vortices per half) at heights `h/b` 0.1 to 1.5 above an `iZsym = 1` plane, as ratios to the same wing in free air. Every point is a fresh RAVL solve. The dashed line is Wieselsberger's `1 − σ`, which is meant for small heights: it crosses 1 near `h/b` 0.7 and predicts more drag than in free air above that, which the lattice does not.
+
+## How AVL does it
+
+- Documentation: the header's third line is `iYsym iZsym Zsym` (documentation [5], line 283). `iYsym = 1` makes the case symmetric about `Y = 0` with the x-z plane a solid wall, `−1` antisymmetric with the plane at constant `Cp`, `0` no symmetry (lines 292 to 294); `iZsym` does the same about `Z = Zsym` (lines 296 to 298). "Ground effect is simulated with iZsym = 1, and Zsym = location of ground" (line 318). Forces are not calculated on the image surfaces (line 320).
+- `aic.f` `VVOR` (line 22) adds the images for every vortex `J` seen from a point `I`: the y-image (lines 124 to 151), endpoints `YOFF − y` with `YOFF = 2 Ysym` (line 112) and the two ends swapped so the image circulates the other way, weighted by `FYSYM = iYsym` (line 77); the z-image (lines 153 to 162), endpoints `ZOFF − z`, weighted by `FZSYM = iZsym`; and the y-z image (lines 165 to 177), weighted by both. The sign of `iYsym`/`iZsym` is the image's circulation factor, so `−1` gives the same-sign (constant-pressure) image.
+- The vortex core (lines 96 to 106): every vortex gets `RCORE = 0.0001 DSYZ`, but a vortex seen from a control point of another `COMPONENT` gets `MAX(VRCOREC·chord, VRCOREW·width)`. The images reuse the real vortex's core, so they always behave as same-component vortices.
+- The y-image bound leg whose midpoint is the field point itself is left out (lines 128 to 135), as the real vortex's own bound leg is.
+
+## In RAVL
+
+- [`ravl_aero::influence::vvor`](../../crates/ravl-aero/src/influence.rs) and `vvor_par`: the port of `VVOR`, with [`ImagePlanes`](../../crates/ravl-aero/src/influence.rs) holding `iYsym`, `Ysym`, `iZsym`, `Zsym` and [`CoreSize`](../../crates/ravl-aero/src/influence.rs) the core fractions.
+- The same images enter the Trefftz-plane forces ([`ravl_aero::tpforc`](../../crates/ravl-aero/src/tpforc.rs)) and the body sources ([`ravl_aero::body`](../../crates/ravl-aero/src/body.rs)).
+- [`ravl_theory::plots`](../../crates/ravl-theory/src/plots.rs) (`ground_rows`, `ground_svg`) and the `theory-plots` binary write the plot above. The 2D image references are [`ravl_theory::analytic`](../../crates/ravl-theory/src/analytic.rs) `ground_flat_plate_2d`, `free_surface_flat_plate_2d`, `channel_flat_plate_2d` and `floor_and_surface_flat_plate_2d`. The 3D image lifting lines are `ground_lifting_line_loads` (opposite-sign images) and `free_surface_lifting_line_loads` (same-sign images).
+
+## Checks
+
+- `crates/ravl-theory/tests/image_planes_plot.rs` (T420): the committed plot is what `theory-plots` writes; every plotted point equals a fresh solve to the SVG's 0.0005-pixel rounding; the dashed curve is Wieselsberger's formula.
+- `ground_effect.rs` (T417): the z-image equals an explicit mirror wing in the same component to 1e-12 of the peak strip load; Wieselsberger's factor within 4.0%, 2.0%, 0.6%, 1.9% at `h/b` 0.1, 0.2, 0.3, 0.5.
+- `free_surface.rs` (T436): `iZsym = −1` against the biplane factor `1 + σ`, within 0.7% at every height.
+- `ground_pitch.rs`, `ground_roll.rs`, `ground_dihedral.rs`, `ground_downwash.rs`, `ground_drag.rs` (T455 to T459): ground effect on `CL_α`, `Cm_q`, `Cl_p`, `Cl_β`, the tail's downwash and the induced drag, against an image lifting line; within 0.3% to 5% from `h/b` 0.25 up.
+- `chord_ground.rs` (T2030): flat rectangular wings of aspect ratio 1 to 8 at `h/c` 0.1 to 1. The 2D plate in ground effect, used as the section slope of the image lifting line, is within 5% of the lattice's lift ratio at aspect ratio 4 from `h/c` 0.25 up. The lattice's ground effect is converged at 4 chordwise vortices from `h/c` 0.25 up (0.03%).
+- `free_surface_chord.rs` (T2034): the same rectangular wings under an `iZsym = −1` plane at `h/c` 0.25 to 2. The 2D plate under a free surface, used as the section slope of the same-sign image lifting line, is within 2.4% of the lattice's lift ratio from aspect ratio 4 to 16 and 3.8% at aspect ratio 1. The aerodynamic centre moves forward, within 0.01 c of the 2D plate's at aspect ratio 8 and 16.
+- `image_alpha_squared.rs` (T2038): the rectangular wings of aspect ratio 1 to 16 at `h/c` 0.1 to 1, solved at α = ±0.02. Their lift slope ratio is within 0.5% of the combined image model from aspect ratio 8 up and 1.3% at 4. `CL_αα` is negative on both sides of the plane, and at aspect ratio 16 `CL_αα/CL_α²` is within 8% of the 2D plate's `cl_αα/cl_α²`.
+- `ground_second_order.rs` (T2040): the AR 8 wing over the ground follows `CL_α α + CL_αα α²` within 0.2% (`h/c` 0.25) and 0.3% (`h/c` 1) of the lift up to α = 0.1. `CL_αα/CL_α²` is 1.02 and 0.84 times the 2D plate's ([`analytic::ground_flat_plate_2d_second_order`](../../crates/ravl-theory/src/analytic.rs)).
+- `ground_cla_alpha.rs` (T2042): AVL's reported `CL_α` (from its unit sensitivities, as DERMATS builds it) equals the central difference of its CL in α to 1e-10 near the ground, so its derivatives carry the second-order force.
+- `image_span_loads.rs` (T2036): the AR 8 wing at `h/c` 0.25, strip by strip. The combined model is 4.8% to 5.1% high over the ground and 2.3% to 2.6% high under the surface all along the inner wing, and agrees at the tip (0.1% and 1.3%).
+- `ground_ac.rs` (T2032): the aerodynamic centre of the same wings (aspect ratio 1 to 16) moves aft near the ground. At aspect ratio 8 and 16 from `h/c` 0.25 up it stays within 0.008 c of the 2D plate's centre, and its shift is 1.04 to 1.10 times the 2D shift.
+- `wing_ground_lift.rs` (T2028): bd's polyhedral wing, its root 2.5 above the ground under a 10.5 chord, gains 16.6% lift at half a pod diameter of clearance, twice what the image lifting line at the wing's mean height gives.
+- `tunnel_walls.rs` (T437): floor and ceiling as explicit image rows against Glauert's tunnel correction.
+- `tunnel_2d.rs`, `tunnel_camber.rs`, `tunnel_flap.rs` (T460 to T462): a wing between y-walls tends to thin-airfoil theory (`cl_α` within 1% of 2π with 32 image pairs).
+- `tunnel_ground.rs`, `tunnel_closed.rs`, `free_surface_2d.rs`, `free_surface_channel.rs` (T463 to T466): the 2D plate over the ground, in a closed tunnel, under a free surface and between a floor and a free surface, against the lumped-vortex image references (0.04% to 0.3%).
+
+## Differences found
+
+- Cross-component core (T417): an explicit mirror wing in a different `COMPONENT` from the real wing gets the larger cross-component core in `VVOR`, which moves the loads by about 7e-5 at `h/b` 0.2. The image itself always uses the real vortex's small core. Put explicit mirror wings in the same component to reproduce the image exactly.
+- Near the ground the lattice feels the ground along the chord: its lift ratio is 1.225 at `h/b` 0.1 against 1.170 from Helmbold's slope at Wieselsberger's effective aspect ratio, and image lifting lines miss 6% to 34% of the near-ground rise in `Cl_p` and `CL_α` (T456). This is lifting-surface physics that lifting-line models leave out, not an AVL error.
+- The chordwise images dominate close to the ground (T2030): at aspect ratio 4 and `h/c` 0.25 the 2D plate gains 52% and the trailing-vortex images 23%, against the lattice's 64%. At α = 0.05 the combination overstates the lattice's gain by 9% to 14% at aspect ratio 4 to 8 and by up to 47% at aspect ratio 1. At aspect ratio 4 and up most of that is the lattice's second-order lift (see below); on the lift slope the combination is within 1.5%. At aspect ratio 1 and 2 the combination itself is 2% to 9% off. On bd (T2028) the image lifting line gives half of the lattice's gain at half a pod diameter of clearance, and slightly more than the lattice's at three diameters.
+- Near the plane AVL's lift is not linear in α (T2038): the image vortices slow the flow at each bound vortex in proportion to its circulation, so the Kutta-Joukowski force gains a part in α². It is negative both over the ground and under a free surface (−4.8% and −2.0% of the lift at α = 0.05 on the AR 8 wing at `h/c` 0.25), and it is the gap that T2030, T2034 and T2036 saw at α = 0.05: uniform along the inner wing, smaller at the tip. On the lift slope the combined image model is within 0.5% from aspect ratio 8 up.
+- The second-order lift grows with α (T2040): on the AR 8 wing at `h/c` 0.25 it is 10% of the lift at α ≈ 0.105 rad (6°), and 2.5% at α = 0.15 at `h/c` 1. It acts within 0.01 c of the quarter chord, so it takes lift with little pitching moment of its own. A trim or stability analysis close to the ground at moderate α should use AVL's solution at that α rather than its slopes at small α.
+- AVL's stability derivatives near the ground depend on α (T2042): on the AR 8 wing at `h/c` 0.25 the lift slope falls by 10% at α = 0.05 and 23% at α = 0.12, against 0.3% and 1.5% in free air. A slope taken at small α overstates the slope at α = 0.1 by 24%.
+- The ground moves the aerodynamic centre aft (T2032), as the 2D plate over the ground does: on a high-aspect-ratio wing the lattice follows the plate, and shifts 1.2 times as far at `h/c` 0.1 at α = 0.05 (1.08 times at α = 0.001). On an aspect-ratio-1 wing the shift is 0.90 of the 2D value at `h/c` 0.1 and 0.35 at `h/c` 1. A low wing near the ground is therefore more stable in pitch than in free air, which lifting-line models do not show.
+- Under a free surface the 2D plate inside the same-sign image lifting line follows the lattice within 2.4% on wings of aspect ratio 4 to 16 at α = 0.05 (T2034), closer than over the ground (T2030) only because the surface's second-order lift is smaller there. The surface takes lift (0.69 of free air at `h/c` 0.25) and moves the aerodynamic centre forward, so a hydrofoil just under the surface is less stable in pitch than in deep water.
+- AVL's force uses the local velocity, which the ground image slows, so near the ground `CL` has a part even in α (12% of the lift of a 2D plate at `h/c` 0.1 and α = 0.02 rad, T463).
+- Under a free surface the y-wall images of a 2D tunnel no longer cancel the trailing vortices' downwash: the span gap doubles (T465).
+
+## References
+
+1. J. Katz and A. Plotkin, *Low-Speed Aerodynamics*, 2nd ed., Cambridge University Press, 2001.
+2. L. M. Milne-Thomson, *Theoretical Hydrodynamics*, 5th ed., Macmillan, 1968.
+3. J. N. Newman, *Marine Hydrodynamics*, MIT Press, 1977.
+4. B. W. McCormick, *Aerodynamics, Aeronautics and Flight Mechanics*, 2nd ed., Wiley, 1995.
+5. M. Drela and H. Youngren, AVL 3.52 documentation, `reference/avl-3.52/avl_doc-AVL350-04242025.txt`.
+6. AVL 3.52 source, `reference/avl-3.52/src/aic.f` (VVOR).

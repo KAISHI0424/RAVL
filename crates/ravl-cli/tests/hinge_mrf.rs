@@ -3,8 +3,9 @@
 //!
 //! - vanilla's case 1 (trimmed by RAVL from a fresh session) and test's
 //!   case 1 (direct): the file equals `SolvedState::mrf(Hm)` built in this
-//!   process byte for byte (ravl-aero's `hinge_moments_mrf`); stdout is
-//!   the plain `ravl hinge` table.
+//!   process byte for byte with glibc (1e-12 of the file's largest number
+//!   elsewhere; ravl-aero's `hinge_moments_mrf`); stdout is the plain
+//!   `ravl hinge` table.
 //! - vanilla, plane, bd, b737 and supra at AVL's state (the T381
 //!   overrides from AVL's `ft-1.txt`): the file has the text and layout of
 //!   AVL's `mrf/hm-1.txt`, each hinge moment within 1e-10 of itself,
@@ -107,14 +108,50 @@ fn in_process(dir: &Path, name: &str) -> String {
     state.mrf(Listing::Hm).unwrap()
 }
 
+/// The CLI's file against the in-process writer's: byte for byte with
+/// glibc's math library; elsewhere (CLAUDE.md, Kaishi 2026-12-07) the same
+/// words and layout with each number within 1e-12 of the file's largest
+/// (macOS differed in the last digit and in 1e-18 noise on vanilla).
+fn same_file(got: &str, want: &str, name: &str) {
+    let Some(tol) = ravl_testdata::exact_match_tol() else {
+        assert_eq!(got, want, "{name}");
+        return;
+    };
+    let num = |t: &str| t.parse::<f64>().ok();
+    let peak = want
+        .split_whitespace()
+        .filter_map(num)
+        .fold(0.0f64, |a, x| a.max(x.abs()));
+    let (g, w): (Vec<&str>, Vec<&str>) = (got.lines().collect(), want.lines().collect());
+    assert_eq!(g.len(), w.len(), "{name}: line count");
+    for (k, (gl, wl)) in g.iter().zip(&w).enumerate() {
+        assert_eq!(gl.len(), wl.len(), "{name}: line {}", k + 1);
+        let (gt, wt): (Vec<&str>, Vec<&str>) = (
+            gl.split_whitespace().collect(),
+            wl.split_whitespace().collect(),
+        );
+        assert_eq!(gt.len(), wt.len(), "{name}: line {}", k + 1);
+        for (a, b) in gt.iter().zip(&wt) {
+            match (num(a), num(b)) {
+                (Some(x), Some(y)) => assert!(
+                    (x - y).abs() <= tol * peak,
+                    "{name}: line {}: {a} vs {b}",
+                    k + 1
+                ),
+                _ => assert_eq!(a, b, "{name}: line {}", k + 1),
+            }
+        }
+    }
+}
+
 #[test]
 fn files_equal_the_writers() {
     let dir = runs_dir();
     for name in ["vanilla", "test"] {
         let file = format!("{name}.avl");
-        let (stdout, mrf) = hinge_mrf(&dir, name, &[&file]);
+        let (stdout, mrf) = hinge_mrf(&dir, &format!("own-{name}"), &[&file]);
         assert!(mrf.starts_with("HINGE\nVERSION 1.0\n"), "{name}");
-        assert_eq!(mrf, in_process(&dir, name), "{name}");
+        same_file(&mrf, &in_process(&dir, name), name);
         let plain = ravl(&dir, &["hinge", &file]);
         assert_eq!(stdout, text(&plain.stdout), "{name}");
     }
@@ -140,7 +177,7 @@ fn samples_at_avls_state() {
         let file = format!("{name}.avl");
         let mut args = vec![file.as_str()];
         args.extend(state.iter().map(String::as_str));
-        let (_, got) = hinge_mrf(&dir, name, &args);
+        let (_, got) = hinge_mrf(&dir, &format!("avl-{name}"), &args);
         let want = std::fs::read_to_string(outputs_dir().join(format!("{name}/mrf/hm-1.txt")))
             .unwrap()
             .replace("\r\n", "\n");
@@ -176,10 +213,10 @@ fn samples_at_avls_state() {
 #[test]
 fn every_case_and_refusals() {
     let dir = runs_dir();
-    let (all_out, all) = hinge_mrf(&dir, "all", &["vanilla.avl", "--case", "all"]);
+    let (all_out, all) = hinge_mrf(&dir, "case-all", &["vanilla.avl", "--case", "all"]);
     let (mut each_out, mut each) = (String::new(), String::new());
     for k in ["1", "2", "3", "4", "5"] {
-        let (o, f) = hinge_mrf(&dir, k, &["vanilla.avl", "--case", k]);
+        let (o, f) = hinge_mrf(&dir, &format!("case-{k}"), &["vanilla.avl", "--case", k]);
         each_out += &o;
         each += &f;
     }

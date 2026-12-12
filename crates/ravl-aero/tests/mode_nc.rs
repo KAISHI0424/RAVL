@@ -175,10 +175,11 @@ fn replay(name: &str, keys: &str) -> (String, ModeSession, Vec<Vec<Mode>>) {
     };
     let mut irun = 1;
     let mut s = ModeSession::default();
-    let mut lines = keys.lines();
-    if keys.starts_with("oper\n") {
+    // `lines` drops a CR before each LF: the key files may be checked
+    // out with CRLF (Windows).
+    let mut lines = keys.lines().peekable();
+    if lines.next_if_eq(&"oper").is_some() {
         // OPER first (constraints only, no flow solution).
-        lines.next();
         let mut irune = 0;
         let mut cx = OperContext {
             file: &solver.inner.case.avl.clone(),

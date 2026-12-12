@@ -251,5 +251,10 @@ fn a_b737_state_takes_under_a_millisecond() {
         times[10] * 1e3,
         exact * 1e3
     );
-    assert!(times[0] < 1e-3, "best {:.3} ms", times[0] * 1e3);
+    // The 1 ms budget is measured with glibc's math library (Linux);
+    // Kaishi agreed on 2026-12-12 that it is enforced there only, since
+    // musl's slower libm on a shared runner ran 1.05 to 1.15 ms.
+    if ravl_testdata::GLIBC_MATH {
+        assert!(times[0] < 1e-3, "best {:.3} ms", times[0] * 1e3);
+    }
 }

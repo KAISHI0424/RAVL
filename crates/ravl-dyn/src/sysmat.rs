@@ -180,31 +180,30 @@ pub fn refusal_text(ir: usize, missing: &[Missing]) -> String {
     out
 }
 
-/// The state-space system of a run case, as AVL's `SYSMAT` builds it
-/// (apparent mass and inertia added to the real ones, times the density).
-///
-/// # Errors
-/// Every missing parameter (speed, mass or a principal inertia not
-/// positive), in AVL's order; AVL then computes no eigenmodes.
-// Ported from AVL 3.52 amode.f: SYSMAT
-// Index loops kept as in the Fortran, so the port reads line by line.
-#[allow(clippy::needless_range_loop, clippy::too_many_lines)]
-pub fn sysmat(inp: &SysInputs) -> Result<StateSpace, Vec<Missing>> {
+/// SYSMAT's scales and mass terms: the refusals, `QS`, `ROT`, the
+/// dimensional references and the real plus apparent mass and inertia
+/// tensors with their inverses.
+struct Inertia {
+    brefd: f64,
+    crefd: f64,
+    qs: f64,
+    rot: f64,
+    mamat: Mat3,
+    rimat: Mat3,
+    mainv: Mat3,
+    riinv: Mat3,
+}
+
+// Ported from AVL 3.52 amode.f: SYSMAT (refusals, scales, mass tensors)
+#[allow(clippy::needless_range_loop)]
+fn inertia(inp: &SysInputs) -> Result<Inertia, Vec<Missing>> {
     let pv = &inp.parval;
-    let pi = 4.0 * 1.0f64.atan();
-    let dtr = pi / 180.0;
-    let gee = pv[ip::GEE];
     let rho = pv[ip::RHO];
     let vee = pv[ip::VEE];
-    let (phi, the, psi) = (pv[ip::PHI], pv[ip::THE], pv[ip::PSI]);
     let rmass = pv[ip::MASS];
     let (ixx, iyy, izz) = (pv[ip::IXX], pv[ip::IXX + 1], pv[ip::IXX + 2]);
     let (ixy, iyz, izx) = (pv[ip::IXX + 3], pv[ip::IXX + 4], pv[ip::IXX + 5]);
     let riner = [[ixx, ixy, izx], [ixy, iyy, iyz], [izx, iyz, izz]];
-    let dcl_u = pv[ip::CLU];
-    let dcm_u = pv[ip::CMU];
-    let dcl_a = pv[ip::CLA];
-    let dcm_a = pv[ip::CMA];
 
     let mut missing = Vec::new();
     if vee <= 0.0 {
@@ -247,6 +246,88 @@ pub fn sysmat(inp: &SysInputs) -> Result<StateSpace, Vec<Missing>> {
     }
     let mainv = m3inv(&mamat);
     let riinv = m3inv(&rimat);
+    Ok(Inertia {
+        brefd,
+        crefd,
+        qs,
+        rot,
+        mamat,
+        rimat,
+        mainv,
+        riinv,
+    })
+}
+
+/// The change of SYSMAT's A per unit change of one force or moment
+/// derivative (`CFTOT_U(axis, component)` or `CMTOT_U`), built directly:
+/// A is linear in each, through `m^-1 QS` (forces) or `I^-1 QS Lref`
+/// (moments), divided by `V` for the velocity components and by `V/Lunit`
+/// for the rates.
+///
+/// # Errors
+/// As [`sysmat`].
+pub fn derivative_pattern(
+    inp: &SysInputs,
+    moment: bool,
+    axis: usize,
+    component: usize,
+) -> Result<[[f64; NSYS]; NSYS], Vec<Missing>> {
+    let t = inertia(inp)?;
+    let vee = inp.parval[ip::VEE];
+    let cols = [je::U, je::V, je::W, je::P, je::Q, je::R];
+    let rows = if moment {
+        [je::P, je::Q, je::R]
+    } else {
+        [je::U, je::V, je::W]
+    };
+    let scale = if component < 3 {
+        -1.0 / vee
+    } else {
+        1.0 / t.rot
+    };
+    let mut a = [[0.0; NSYS]; NSYS];
+    for k in 0..3 {
+        let per_unit = if moment {
+            let lref = if axis == 1 { t.crefd } else { t.brefd };
+            t.riinv[k][axis] * t.qs * lref
+        } else {
+            t.mainv[k][axis] * t.qs
+        };
+        a[rows[k]][cols[component]] = per_unit * scale;
+    }
+    Ok(a)
+}
+
+/// The state-space system of a run case, as AVL's `SYSMAT` builds it
+/// (apparent mass and inertia added to the real ones, times the density).
+///
+/// # Errors
+/// Every missing parameter (speed, mass or a principal inertia not
+/// positive), in AVL's order; AVL then computes no eigenmodes.
+// Ported from AVL 3.52 amode.f: SYSMAT
+// Index loops kept as in the Fortran, so the port reads line by line.
+#[allow(clippy::needless_range_loop, clippy::too_many_lines)]
+pub fn sysmat(inp: &SysInputs) -> Result<StateSpace, Vec<Missing>> {
+    let pv = &inp.parval;
+    let pi = 4.0 * 1.0f64.atan();
+    let dtr = pi / 180.0;
+    let gee = pv[ip::GEE];
+    let vee = pv[ip::VEE];
+    let (phi, the, psi) = (pv[ip::PHI], pv[ip::THE], pv[ip::PSI]);
+    let dcl_u = pv[ip::CLU];
+    let dcm_u = pv[ip::CMU];
+    let dcl_a = pv[ip::CLA];
+    let dcm_a = pv[ip::CMA];
+    let Inertia {
+        brefd,
+        crefd,
+        qs,
+        rot,
+        mamat,
+        rimat,
+        mainv,
+        riinv,
+    } = inertia(inp)?;
 
     let (vinf, wrot) = (inp.vinf, inp.wrot);
     let mut p = [0.0; 3];

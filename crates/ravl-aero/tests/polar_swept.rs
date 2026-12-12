@@ -6,6 +6,7 @@
 //! (bit for bit through `solve_with_polar_moments`, and each asked cd to
 //! 1e-12 of the hand formula), and the solve differs from the plain one.
 //! T1130: `PolarSession::swept` switches it on with the swept Mach numbers.
+//! T1133: `PolarSession::strip_polars` labels each strip with its conditions.
 
 use ravl_aero::exec::{OperatingPoint, Prepared};
 use ravl_aero::polar::{
@@ -192,5 +193,59 @@ fn swept_polar_session() {
             .unwrap()
             .totals
             .cdv
+    );
+}
+
+/// T1133: a session's strip polars over a 5-state alpha sweep solved
+/// through it equal `strip_polars` at the session's Reynolds numbers bit
+/// for bit, each set carrying its strip's Mach number (the swept one when
+/// sweep theory is on).
+#[test]
+fn session_strip_polars() {
+    use ravl_aero::polar::{PolarSession, strip_conditions_swept, strip_polars};
+    let tan30 = 30f64.to_radians().tan();
+    let file = parse_avl(&wing(4.0 * tan30)).unwrap();
+    let mesh = Mesh::from_avl(&file, std::path::Path::new("."), false).unwrap();
+    let xyz = [0.25, 0.0, 0.0];
+    let mut parval = [0.0; ravl_dyn::sysmat::ip::TOT];
+    parval[ravl_dyn::sysmat::ip::VEE] = 30.0;
+    parval[ravl_dyn::sysmat::ip::RHO] = 1.225;
+    parval[ravl_io::run::tables::Parameter::Mach as usize] = 0.3;
+    let swept_conditions = strip_conditions_swept(&mesh, &parval, 1.0).unwrap();
+    let n = mesh.strips.len();
+    let plain_conditions = ravl_aero::polar::StripConditions {
+        mach: vec![0.3; n],
+        ..swept_conditions.clone()
+    };
+    let p = Prepared::new(&file, &mesh, 0.3, xyz, xyz).unwrap();
+    let plain = PolarSession::new(polars(), &file, &mesh, plain_conditions).unwrap();
+    let swept = plain.clone().swept(&mesh);
+    let points: Vec<OperatingPoint> = (0..5)
+        .map(|i| OperatingPoint {
+            mach: 0.3,
+            ..at(f64::from(i).mul_add(0.03, -0.02))
+        })
+        .collect();
+    for (session, machs) in [
+        (&plain, vec![0.3; n]),
+        (&swept, swept_conditions.mach.clone()),
+    ] {
+        let sols: Vec<_> = session
+            .sweep(&p, &file, &mesh, &points, &[])
+            .into_iter()
+            .map(Result::unwrap)
+            .collect();
+        let got = session.strip_polars(&mesh, &points, &sols).unwrap();
+        let mut want = strip_polars(&mesh, &points, &sols, &session.conditions.reynolds).unwrap();
+        for (j, set) in want.iter_mut().enumerate() {
+            assert_eq!(set.mach, 0.3);
+            set.mach = machs[j];
+        }
+        assert_eq!(got, want);
+    }
+    // Errors pass through.
+    assert_eq!(
+        plain.strip_polars(&mesh, &[], &[]).unwrap_err().to_string(),
+        "no states"
     );
 }

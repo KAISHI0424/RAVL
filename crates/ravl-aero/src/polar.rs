@@ -2065,6 +2065,26 @@ impl PolarSession {
         self
     }
 
+    /// Each strip's polar over an alpha sweep solved through this session
+    /// ([`strip_polars`]), at the session's strip conditions: strip `j`'s
+    /// set carries its Reynolds number and its Mach number (swept when
+    /// [`PolarSession::swept`] is on).
+    ///
+    /// # Errors
+    /// As [`strip_polars`].
+    pub fn strip_polars(
+        &self,
+        mesh: &ravl_geom::mesh::Mesh,
+        points: &[crate::exec::OperatingPoint],
+        solutions: &[crate::exec::Solution],
+    ) -> Result<Vec<PolarSet>, StripPolarsError> {
+        let mut sets = strip_polars(mesh, points, solutions, &self.conditions.reynolds)?;
+        for (set, &m) in sets.iter_mut().zip(&self.conditions.mach) {
+            set.mach = m;
+        }
+        Ok(sets)
+    }
+
     /// The session's [`PolarSetup`].
     #[must_use]
     pub fn setup(&self) -> PolarSetup<'_> {

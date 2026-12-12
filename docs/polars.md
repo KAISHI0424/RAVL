@@ -163,6 +163,9 @@ per section, `none` for a section without a polar.
   `write_polar_csv`, one strip per file. `StripPolarsError` refuses
   mismatched counts, no states, alphas that do not increase and mixed
   Mach numbers.
+  `PolarSession::strip_polars` does the same for a sweep solved through a
+  session, each strip's set at the session's Reynolds and Mach number for
+  that strip.
 - Simple sweep theory (RAVL's option, off by default):
   `PolarSetup::swept` sets the setup's `sweep_cos` to each strip's
   `quarter_chord_sweep_cos`; every lookup through the setup then asks the

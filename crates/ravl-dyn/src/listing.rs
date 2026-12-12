@@ -730,3 +730,111 @@ pub fn margin_table(
     }
     Ok(out)
 }
+
+/// The header of [`margin_csv`].
+pub const MARGIN_CSV_HEADER: &str = "derivative,value,scale,at_value,frequency,turns,stop_scale";
+
+/// One row of [`margin_csv`], as [`read_margin_csv`] reads it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MarginRow {
+    /// The derivative's name.
+    pub derivative: String,
+    /// Its value in the inputs.
+    pub value: f64,
+    /// The margin, if a mode crosses before the sweep ends or stops.
+    pub margin: Option<crate::eigen::StabilityMargin>,
+    /// The scale where the mode count changed, if it did.
+    pub stop: Option<f64>,
+}
+
+/// The 36 derivatives' margins ([`crate::eigen::stability_margin_until_drop`]
+/// over `scales`) as CSV ([`MARGIN_CSV_HEADER`]): `turns` is `unstable` or
+/// `stable`, empty cells where no mode crosses or the count never changes;
+/// numbers in Rust's shortest round-trip form. A RAVL addition.
+///
+/// # Errors
+/// The first state SYSMAT or the eigensolver refuses.
+pub fn margin_csv(
+    inp: &crate::sysmat::SysInputs,
+    scales: &[f64],
+) -> Result<String, crate::eigen::MarginError> {
+    let mut out = format!("{MARGIN_CSV_HEADER}\n");
+    for d in crate::eigen::Derivative::all() {
+        let value = if d.moment {
+            inp.cmtot_u[d.component][d.axis]
+        } else {
+            inp.cftot_u[d.component][d.axis]
+        };
+        let (m, stop) = crate::eigen::stability_margin_until_drop(inp, d, scales)?;
+        let cells = match m {
+            Some(m) => format!(
+                "{},{},{},{}",
+                m.scale,
+                m.value,
+                m.frequency,
+                if m.destabilizing {
+                    "unstable"
+                } else {
+                    "stable"
+                }
+            ),
+            None => ",,,".to_string(),
+        };
+        let stop = stop.map_or(String::new(), |s| s.to_string());
+        out.push_str(&format!("{},{value},{cells},{stop}\n", d.name()));
+    }
+    Ok(out)
+}
+
+/// Reads [`margin_csv`]'s text back.
+///
+/// # Errors
+/// [`SensitivityCsvError`]: the line of a wrong header or of a row that is
+/// not seven fields, a name, a number, four margin cells (all empty, or
+/// three numbers and `unstable` or `stable`) and an empty or numeric stop.
+pub fn read_margin_csv(text: &str) -> Result<Vec<MarginRow>, SensitivityCsvError> {
+    let err = |line: usize, message: String| SensitivityCsvError { line, message };
+    let mut lines = text.lines();
+    if lines.next().map(|l| l.trim_end_matches('\r')) != Some(MARGIN_CSV_HEADER) {
+        return Err(err(1, format!("expected the header {MARGIN_CSV_HEADER}")));
+    }
+    let mut rows = Vec::new();
+    for (i, line) in lines.enumerate() {
+        let n = i + 2;
+        let f: Vec<&str> = line.trim_end_matches('\r').split(',').collect();
+        if f.len() != 7 {
+            return Err(err(n, format!("expected 7 fields, found {}", f.len())));
+        }
+        let num = |t: &str| {
+            t.parse::<f64>()
+                .map_err(|_| err(n, format!("not a number: {t:?}")))
+        };
+        if f[0].is_empty() {
+            return Err(err(n, "empty name".to_string()));
+        }
+        let margin = match (f[2], f[3], f[4], f[5]) {
+            ("", "", "", "") => None,
+            (s, v, w, t) => Some(crate::eigen::StabilityMargin {
+                scale: num(s)?,
+                value: num(v)?,
+                frequency: num(w)?,
+                destabilizing: match t {
+                    "unstable" => true,
+                    "stable" => false,
+                    _ => return Err(err(n, format!("not unstable or stable: {t:?}"))),
+                },
+            }),
+        };
+        rows.push(MarginRow {
+            derivative: f[0].to_string(),
+            value: num(f[1])?,
+            margin,
+            stop: if f[6].is_empty() {
+                None
+            } else {
+                Some(num(f[6])?)
+            },
+        });
+    }
+    Ok(rows)
+}

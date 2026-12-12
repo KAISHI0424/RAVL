@@ -9,12 +9,15 @@
 //!   solution's state to the printed digits: on plane and on a generated
 //!   wing-tail model (direct at alpha 3, where the axis turn matters).
 //! - `alpha_dot_text` turns the moments into ST's stability axes with
-//!   ST's sign, on hand-made values (exact text).
+//!   ST's sign, on hand-made values (exact text), in both columns.
+//! - T1110: the beta-dot column equals `beta_dot_derivatives` turned the
+//!   same way, to the printed digits; its CL, CD and Cm are zero on the
+//!   symmetric models at zero sideslip.
 
 mod common;
 
 use ravl_aero::exec::{OperatingPoint, Prepared};
-use ravl_aero::lag::{LagDerivatives, alpha_dot_derivatives};
+use ravl_aero::lag::{LagDerivatives, alpha_dot_derivatives, beta_dot_derivatives};
 use ravl_aero::oper::{OperContext, oper_session};
 use ravl_aero::operx::{OperSolver, alpha_dot_listing, alpha_dot_text};
 use ravl_aero::options::{OperOptions, options_listing, options_menu};
@@ -66,10 +69,12 @@ fn last_st(text: &str) -> &str {
 
 /// The block's six values as printed.
 fn block_values(st: &str) -> Vec<String> {
-    let start = st.find(" RAVL: alpha-dot derivatives").expect("the block");
+    let start = st
+        .find(" RAVL: alpha-dot and beta-dot derivatives")
+        .expect("the block");
     st[start..]
         .lines()
-        .filter_map(|l| l.split_once(" =").map(|(_, v)| v.to_string()))
+        .flat_map(|l| l.split(" =").skip(1).map(|v| v[..11].to_string()))
         .collect()
 }
 
@@ -79,20 +84,27 @@ fn library_values(s: &OperSolver) -> Vec<String> {
     let (t, axes) = s.last.as_ref().expect("a solution");
     let p: &OperatingPoint = &t.point;
     let prep = Prepared::new(&s.case.avl, &s.mesh, p.mach, p.xyz_ref, p.xyz_ref).unwrap();
-    let d = alpha_dot_derivatives(&prep, &s.case.avl, &s.mesh, p, &s.deldes).unwrap();
+    let a = alpha_dot_derivatives(&prep, &s.case.avl, &s.mesh, p, &s.deldes).unwrap();
+    let b = beta_dot_derivatives(&prep, &s.case.avl, &s.mesh, p, &s.deldes).unwrap();
     let (ca, sa, dir) = (p.alpha.cos(), p.alpha.sin(), axes.dir());
-    let [mx, my, mz] = d.cm;
-    [
-        d.cl,
-        d.cy,
-        d.cd,
-        dir * (mx * ca + mz * sa),
-        my,
-        dir * (mz * ca - mx * sa),
-    ]
-    .iter()
-    .map(|v| format!("{v:11.6}"))
-    .collect()
+    let column = |d: &LagDerivatives| {
+        let [mx, my, mz] = d.cm;
+        [
+            d.cl,
+            d.cy,
+            d.cd,
+            dir * (mx * ca + mz * sa),
+            my,
+            dir * (mz * ca - mx * sa),
+        ]
+    };
+    // Row by row: the alpha-dot value, then the beta-dot one.
+    column(&a)
+        .into_iter()
+        .zip(column(&b))
+        .flat_map(|(x, y)| [x, y])
+        .map(|v| format!("{v:11.6}"))
+        .collect()
 }
 
 fn generated_case() -> (Case, Mesh) {
@@ -166,18 +178,32 @@ fn the_block_equals_the_librarys_derivatives() {
             .and_then(|b| b.strip_suffix('\n'))
             .expect("ST's text first");
         assert!(
-            block.starts_with("\n RAVL: alpha-dot derivatives (lagged wake, not in AVL)...\n"),
+            block.starts_with(
+                "\n RAVL: alpha-dot and beta-dot derivatives (lagged wake, not in AVL)...\n"
+            ),
             "{name}: {block}"
         );
         assert_eq!(block.lines().count(), 11, "{name}: {block}");
         let got = block_values(on_st);
+        assert_eq!(got.len(), 12, "{name}");
         assert_eq!(got, library_values(&solver), "{name}");
         // The listing function gives the block itself.
         assert_eq!(alpha_dot_listing(&solver).unwrap(), block, "{name}");
         // A pitching moment that damps (negative) and a lift that grows.
-        let cm: f64 = got[4].trim().parse().unwrap();
+        let cm: f64 = got[8].trim().parse().unwrap();
         let cl: f64 = got[0].trim().parse().unwrap();
         assert!(cm < -0.5 && cl > 0.1, "{name}: {got:?}");
+        // T1110: the beta-dot column of a symmetric model at zero
+        // sideslip has no longitudinal terms (CL, CD, Cm); on plane the
+        // fin's delayed sidewash gives a side force.
+        for k in [0, 2, 4] {
+            let v: f64 = got[2 * k + 1].trim().parse().unwrap();
+            assert!(v == 0.0, "{name}: beta-dot row {k}: {got:?}");
+        }
+        if name == "plane" {
+            let cy: f64 = got[3].trim().parse().unwrap();
+            assert!(cy < -1e-4, "{got:?}");
+        }
     }
     // The wing-tail state is alpha 3 (the axis turn is not trivial).
     let (_, solver) = session(&wt, &wt_mesh, "a a 3\nx\n\n");
@@ -194,21 +220,38 @@ fn stability_axis_moments_and_layout() {
         cd: 0.0125,
         cy: 0.0,
     };
-    let want = "\n RAVL: alpha-dot derivatives (lagged wake, not in AVL)...\n\n\
-                \x20                       alpha-dot\n\
-                \x20                 ----------------\n\
-                \x20z' force CL |   CLad =   1.250000\n\
-                \x20y  force CY |   CYad =   0.000000\n\
-                \x20x  force CD |   CDad =   0.012500\n\
-                \x20x' mom.  Cl'|   Clad =  -0.866025\n\
-                \x20y  mom.  Cm |   Cmad =  -2.500000\n\
-                \x20z' mom.  Cn'|   Cnad =   0.500000\n";
+    let b = LagDerivatives {
+        cf: [0.0; 3],
+        cm: [0.0, 0.0, -0.5],
+        cl: 0.0,
+        cd: 0.0,
+        cy: 0.375,
+    };
+    let want = "\n RAVL: alpha-dot and beta-dot derivatives (lagged wake, not in AVL)...\n\n\
+                \x20                       alpha-dot             beta-dot\n\
+                \x20                 ----------------     ----------------\n\
+                \x20z' force CL |   CLad =   1.250000    CLbd =   0.000000\n\
+                \x20y  force CY |   CYad =   0.000000    CYbd =   0.375000\n\
+                \x20x  force CD |   CDad =   0.012500    CDbd =   0.000000\n\
+                \x20x' mom.  Cl'|   Clad =  -0.866025    Clbd =   0.250000\n\
+                \x20y  mom.  Cm |   Cmad =  -2.500000    Cmbd =   0.000000\n\
+                \x20z' mom.  Cn'|   Cnad =   0.500000    Cnbd =   0.433013\n";
     // ST's standard axes (dir -1) at 30 degrees: Cl' = -cos 30,
-    // Cn' = +sin 30 from a pure geometry-axis roll moment.
-    assert_eq!(alpha_dot_text(&d, 30f64.to_radians(), -1.0), want);
+    // Cn' = +sin 30 from a pure geometry-axis roll moment; a pure yaw
+    // moment -0.5 gives Cl' = 0.5 sin 30 and Cn' = 0.5 cos 30.
+    assert_eq!(alpha_dot_text(&d, &b, 30f64.to_radians(), -1.0), want);
     // Geometric axes (dir +1) flip roll and yaw only.
-    let geometric = alpha_dot_text(&d, 30f64.to_radians(), 1.0);
-    assert!(geometric.contains("Clad =   0.866025\n"), "{geometric}");
-    assert!(geometric.contains("Cnad =  -0.500000\n"), "{geometric}");
-    assert!(geometric.contains("Cmad =  -2.500000\n"), "{geometric}");
+    let geometric = alpha_dot_text(&d, &b, 30f64.to_radians(), 1.0);
+    assert!(
+        geometric.contains("Clad =   0.866025    Clbd =  -0.250000\n"),
+        "{geometric}"
+    );
+    assert!(
+        geometric.contains("Cnad =  -0.500000    Cnbd =  -0.433013\n"),
+        "{geometric}"
+    );
+    assert!(
+        geometric.contains("Cmad =  -2.500000    Cmbd =   0.000000\n"),
+        "{geometric}"
+    );
 }

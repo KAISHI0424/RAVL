@@ -189,8 +189,8 @@ $ ravl replay plane.avl plane-xfail.keys --dir session
 
 RAVL adds two switches to OPER's `O` menu, both off by default so the
 menus print AVL's text: `AD` makes `ST` end with the alpha-dot
-derivatives from the lagged wake (CL, CY, CD, Cl', Cm, Cn' per
-alpha-dot Cref/2V), and `RT` makes MODE's `N` and `C` build the system
+and beta-dot derivatives from the lagged wake (CL, CY, CD, Cl', Cm, Cn'
+per alpha-dot Cref/2V and per beta-dot Bref/2V), and `RT` makes MODE's `N` and `C` build the system
 with the alpha-dot and beta-dot terms (one RAVL line before the listing
 says so). The `O` menu lists a switch only while it is on. These
 keystrokes (`tests/data/polars/plane-switches.keys`) turn both on, solve,

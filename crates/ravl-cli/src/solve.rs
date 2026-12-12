@@ -810,9 +810,12 @@ impl Model<'_> {
         };
         let prep = ravl_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
             .map_err(fail)?;
-        let d = ravl_aero::lag::alpha_dot_derivatives(&prep, file, mesh, point, &self.deldes)
+        let a = ravl_aero::lag::alpha_dot_derivatives(&prep, file, mesh, point, &self.deldes)
             .map_err(fail)?;
-        Ok(ravl_aero::operx::alpha_dot_text(&d, point.alpha, dir))
+        // T1110: and the beta-dot column.
+        let b = ravl_aero::lag::beta_dot_derivatives(&prep, file, mesh, point, &self.deldes)
+            .map_err(fail)?;
+        Ok(ravl_aero::operx::alpha_dot_text(&a, &b, point.alpha, dir))
     }
 
     /// `--polars` (T1100): one warning naming the strips whose lookups

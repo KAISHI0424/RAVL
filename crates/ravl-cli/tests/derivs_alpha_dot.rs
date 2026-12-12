@@ -1,5 +1,5 @@
-//! T1106: `ravl derivs --alpha-dot` prints RAVL's alpha-dot block after
-//! the ST listing of each solved case.
+//! T1106: `ravl derivs --alpha-dot` prints RAVL's alpha-dot block (with
+//! its beta-dot column, T1110) after the ST listing of each solved case.
 //!
 //! - plane's case 1 (trimmed from a fresh session, as OPER's first `X`):
 //!   the output is the plain `ravl derivs` output followed by the block,
@@ -16,7 +16,7 @@ use std::process::Output;
 use assert_cmd::Command;
 use ravl_testdata::runs_dir;
 
-const HEAD: &str = "\n RAVL: alpha-dot derivatives (lagged wake, not in AVL)...\n";
+const HEAD: &str = "\n RAVL: alpha-dot and beta-dot derivatives (lagged wake, not in AVL)...\n";
 
 fn ravl(dir: &Path, args: &[&str]) -> Output {
     Command::cargo_bin("ravl")

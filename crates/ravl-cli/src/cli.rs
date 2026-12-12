@@ -334,10 +334,10 @@ pub enum Command {
         /// listing) instead of the stability-axis derivatives (ST)
         #[arg(long, conflicts_with = "body")]
         mixed: bool,
-        /// Also print RAVL's alpha-dot derivatives (CL, CY, CD, Cl', Cm,
-        /// Cn' per alpha-dot Cref/2V, from the lagged wake; not in AVL)
-        /// after the ST listing, as OPER's ST prints them with the O menu's
-        /// AD switch on
+        /// Also print RAVL's alpha-dot and beta-dot derivatives (CL, CY,
+        /// CD, Cl', Cm, Cn' per alpha-dot Cref/2V and per beta-dot Bref/2V,
+        /// from the lagged wake; not in AVL) after the ST listing, as
+        /// OPER's ST prints them with the O menu's AD switch on
         #[arg(long = "alpha-dot", conflicts_with_all = ["body", "mixed", "json"])]
         alpha_dot: bool,
         /// Also write AVL's machine-readable file of the listing printed

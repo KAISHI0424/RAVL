@@ -301,15 +301,17 @@ fn execute_case(
 
 /// RAVL's own block after OPER's `ST` listing (T1063; printed when the
 /// options' `AD` switch is on, [`OperOptions::alpha_dot`]): the
-/// alpha-dot derivatives of the last solution
-/// ([`crate::lag::alpha_dot_derivatives`]) with the setup the last `X`
-/// used (a new one when that no longer serves the state), as
+/// alpha-dot and beta-dot derivatives of the last solution
+/// ([`crate::lag::alpha_dot_derivatives`],
+/// [`crate::lag::beta_dot_derivatives`], T1110) with the setup the last
+/// `X` used (a new one when that no longer serves the state), as
 /// [`alpha_dot_text`] prints them. `None` without a solution; a failed
 /// solve gives one RAVL line saying so.
 #[must_use]
 pub fn alpha_dot_listing(s: &OperSolver) -> Option<String> {
     let (t, axes) = s.last.as_ref()?;
     let p = &t.point;
+    let fail = |e: &dyn std::fmt::Display| format!(" RAVL: no alpha-dot derivatives: {e}\n");
     let fresh;
     let prep: &Prepared = match &s.last_setup {
         Some(a) if a.serves(p) => a,
@@ -317,43 +319,62 @@ pub fn alpha_dot_listing(s: &OperSolver) -> Option<String> {
             fresh = Prepared::new(&s.case.avl, &s.mesh, p.mach, p.xyz_ref, p.xyz_ref);
             match &fresh {
                 Ok(f) => f,
-                Err(e) => return Some(format!(" RAVL: no alpha-dot derivatives: {e}\n")),
+                Err(e) => return Some(fail(e)),
             }
         }
     };
-    Some(
-        match crate::lag::alpha_dot_derivatives(prep, &s.case.avl, &s.mesh, p, &s.deldes) {
-            Ok(d) => alpha_dot_text(&d, p.alpha, axes.dir()),
-            Err(e) => format!(" RAVL: no alpha-dot derivatives: {e}\n"),
-        },
-    )
+    let (file, mesh) = (&s.case.avl, &s.mesh);
+    let both = crate::lag::alpha_dot_derivatives(prep, file, mesh, p, &s.deldes).and_then(|a| {
+        crate::lag::beta_dot_derivatives(prep, file, mesh, p, &s.deldes).map(|b| (a, b))
+    });
+    Some(match both {
+        Ok((a, b)) => alpha_dot_text(&a, &b, p.alpha, axes.dir()),
+        Err(e) => fail(&e),
+    })
 }
 
-/// The alpha-dot block (T1063) in `ST`'s layout and axes: CL, CY and CD
-/// as [`crate::lag::LagDerivatives`] holds them, and the moments turned
+/// The alpha-dot block (T1063) in `ST`'s layout and axes, with a
+/// beta-dot column (T1110): CL, CY and CD as
+/// [`crate::lag::LagDerivatives`] holds them, and the moments turned
 /// into stability axes at `alpha` with `ST`'s sign `dir` for roll and
 /// yaw (`Cl' = dir (Cl cos a + Cn sin a)`, `Cn' = dir (Cn cos a - Cl
-/// sin a)`, as DERMATS turns its rate derivatives), per unit
-/// `alpha_hat = alpha_dot Cref / 2V`.
+/// sin a)`, as DERMATS turns its rate derivatives); `a` per unit
+/// `alpha_hat = alpha_dot Cref / 2V`, `b` per unit
+/// `beta_hat = beta_dot Bref / 2V`.
 #[must_use]
-pub fn alpha_dot_text(d: &crate::lag::LagDerivatives, alpha: f64, dir: f64) -> String {
+pub fn alpha_dot_text(
+    a: &crate::lag::LagDerivatives,
+    b: &crate::lag::LagDerivatives,
+    alpha: f64,
+    dir: f64,
+) -> String {
     let (ca, sa) = (alpha.cos(), alpha.sin());
-    let [mx, my, mz] = d.cm;
-    let rows = [
-        (" z' force CL |", "CLad", d.cl),
-        (" y  force CY |", "CYad", d.cy),
-        (" x  force CD |", "CDad", d.cd),
-        (" x' mom.  Cl'|", "Clad", dir * (mx * ca + mz * sa)),
-        (" y  mom.  Cm |", "Cmad", my),
-        (" z' mom.  Cn'|", "Cnad", dir * (mz * ca - mx * sa)),
+    let column = |d: &crate::lag::LagDerivatives| {
+        let [mx, my, mz] = d.cm;
+        [
+            d.cl,
+            d.cy,
+            d.cd,
+            dir * (mx * ca + mz * sa),
+            my,
+            dir * (mz * ca - mx * sa),
+        ]
+    };
+    let heads = [
+        (" z' force CL |", "CL"),
+        (" y  force CY |", "CY"),
+        (" x  force CD |", "CD"),
+        (" x' mom.  Cl'|", "Cl"),
+        (" y  mom.  Cm |", "Cm"),
+        (" z' mom.  Cn'|", "Cn"),
     ];
     let mut out = String::from(
-        "\n RAVL: alpha-dot derivatives (lagged wake, not in AVL)...\n\n\
-         \x20                       alpha-dot\n\
-         \x20                 ----------------\n",
+        "\n RAVL: alpha-dot and beta-dot derivatives (lagged wake, not in AVL)...\n\n\
+         \x20                       alpha-dot             beta-dot\n\
+         \x20                 ----------------     ----------------\n",
     );
-    for (head, name, v) in rows {
-        out += &format!("{head}   {name} ={v:11.6}\n");
+    for ((head, name), (va, vb)) in heads.iter().zip(column(a).into_iter().zip(column(b))) {
+        out += &format!("{head}   {name}ad ={va:11.6}    {name}bd ={vb:11.6}\n");
     }
     out
 }

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420" viewBox="0 0 640 420" font-family="sans-serif" font-size="12">
+<rect width="640" height="420" fill="white"/>
+<line x1="70.00" y1="20.00" x2="70.00" y2="360.00" stroke="#ddd"/><text x="70.00" y="376.00" text-anchor="middle">0.00</text>
+<line x1="207.50" y1="20.00" x2="207.50" y2="360.00" stroke="#ddd"/><text x="207.50" y="376.00" text-anchor="middle">0.25</text>
+<line x1="345.00" y1="20.00" x2="345.00" y2="360.00" stroke="#ddd"/><text x="345.00" y="376.00" text-anchor="middle">0.50</text>
+<line x1="482.50" y1="20.00" x2="482.50" y2="360.00" stroke="#ddd"/><text x="482.50" y="376.00" text-anchor="middle">0.75</text>
+<line x1="620.00" y1="20.00" x2="620.00" y2="360.00" stroke="#ddd"/><text x="620.00" y="376.00" text-anchor="middle">1.00</text>
+<line x1="70.00" y1="360.00" x2="620.00" y2="360.00" stroke="#ddd"/><text x="64.00" y="364.00" text-anchor="end">0.6</text>
+<line x1="70.00" y1="292.00" x2="620.00" y2="292.00" stroke="#ddd"/><text x="64.00" y="296.00" text-anchor="end">0.7</text>
+<line x1="70.00" y1="224.00" x2="620.00" y2="224.00" stroke="#ddd"/><text x="64.00" y="228.00" text-anchor="end">0.8</text>
+<line x1="70.00" y1="156.00" x2="620.00" y2="156.00" stroke="#ddd"/><text x="64.00" y="160.00" text-anchor="end">0.9</text>
+<line x1="70.00" y1="88.00" x2="620.00" y2="88.00" stroke="#ddd"/><text x="64.00" y="92.00" text-anchor="end">1.0</text>
+<line x1="70.00" y1="20.00" x2="620.00" y2="20.00" stroke="#ddd"/><text x="64.00" y="24.00" text-anchor="end">1.1</text>
+<text x="345.00" y="408.00" text-anchor="middle">1/N (N = image pairs of the far side wall)</text>
+<text x="16" y="190.00" text-anchor="middle" transform="rotate(-90 16 190.00)">cl_α / 2π</text>
+<polyline data-series="side-walls-reference" fill="none" stroke="#2a6fb0" stroke-width="1.5" stroke-dasharray="6 4" points="70.000,88.000 620.000,88.000"/>
+<polyline data-series="side-walls" fill="none" stroke="#2a6fb0" stroke-width="2" points="620.000,220.113 345.000,166.472 207.500,129.922 138.750,109.339 104.375,98.691"/>
+<circle cx="620.000" cy="220.113" r="3" fill="#2a6fb0"/>
+<circle cx="345.000" cy="166.472" r="3" fill="#2a6fb0"/>
+<circle cx="207.500" cy="129.922" r="3" fill="#2a6fb0"/>
+<circle cx="138.750" cy="109.339" r="3" fill="#2a6fb0"/>
+<circle cx="104.375" cy="98.691" r="3" fill="#2a6fb0"/>
+<line x1="370.00" y1="290.00" x2="400.00" y2="290.00" stroke="#2a6fb0" stroke-width="2"/><text x="406.00" y="294.00">side walls only</text>
+<polyline data-series="closed-tunnel-reference" fill="none" stroke="#c2571a" stroke-width="1.5" stroke-dasharray="6 4" points="70.000,63.563 620.000,63.563"/>
+<polyline data-series="closed-tunnel" fill="none" stroke="#c2571a" stroke-width="2" points="620.000,155.005 345.000,89.510 207.500,64.311 138.750,62.209 104.375,62.967"/>
+<circle cx="620.000" cy="155.005" r="3" fill="#c2571a"/>
+<circle cx="345.000" cy="89.510" r="3" fill="#c2571a"/>
+<circle cx="207.500" cy="64.311" r="3" fill="#c2571a"/>
+<circle cx="138.750" cy="62.209" r="3" fill="#c2571a"/>
+<circle cx="104.375" cy="62.967" r="3" fill="#c2571a"/>
+<line x1="370.00" y1="308.00" x2="400.00" y2="308.00" stroke="#c2571a" stroke-width="2"/><text x="406.00" y="312.00">closed tunnel, c/H 0.3</text>
+<polyline data-series="free-surface-reference" fill="none" stroke="#3a8a3a" stroke-width="1.5" stroke-dasharray="6 4" points="70.000,123.868 620.000,123.868"/>
+<polyline data-series="free-surface" fill="none" stroke="#3a8a3a" stroke-width="2" points="620.000,284.519 345.000,235.785 207.500,192.210 138.750,161.209 104.375,143.041"/>
+<circle cx="620.000" cy="284.519" r="3" fill="#3a8a3a"/>
+<circle cx="345.000" cy="235.785" r="3" fill="#3a8a3a"/>
+<circle cx="207.500" cy="192.210" r="3" fill="#3a8a3a"/>
+<circle cx="138.750" cy="161.209" r="3" fill="#3a8a3a"/>
+<circle cx="104.375" cy="143.041" r="3" fill="#3a8a3a"/>
+<line x1="370.00" y1="326.00" x2="400.00" y2="326.00" stroke="#3a8a3a" stroke-width="2"/><text x="406.00" y="330.00">free surface 1 c above</text>
+<line x1="370.00" y1="344.00" x2="400.00" y2="344.00" stroke="#888" stroke-width="1.5" stroke-dasharray="6 4"/><text x="406.00" y="348.00">2D image reference</text>
+</svg>

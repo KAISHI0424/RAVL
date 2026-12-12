@@ -433,6 +433,100 @@ pub fn lifting_line_yaw_damping(chord: impl Fn(f64) -> f64, ar: f64, n_terms: us
     (plus - minus) / 2.0 * alpha_per_cl * alpha_per_cl
 }
 
+/// Lift and rolling moment coefficients `(CL, Cl)` (`Cl` right wing
+/// down positive) of an untwisted wing of aspect ratio `ar` and chord
+/// shape `chord(|η|)` (`a0 = 2π`) at height `h_over_b` spans above the
+/// ground, whose sections sit at angle of attack `twist(η)` radians: a
+/// discrete lifting line of `n` horseshoes (edges at `y = −cos(π k/n)/2`,
+/// `b = 1`) whose trailing legs and their ground images (opposite
+/// circulation, `2h` below) set the downwash at each horseshoe's middle,
+/// `Γ_i = (a0 c_i/2)(α_i − w_i)`. Far from the ground it is Prandtl's
+/// lifting line ([`lifting_line_load`], [`lifting_line_rolling_moment`]).
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., chapter 8
+/// (the discrete lifting line) and section 10.4 (ground effect by
+/// images); Wieselsberger's image wing (McCormick, *Aerodynamics,
+/// Aeronautics and Flight Mechanics*, 2nd ed., chapter 9).
+pub fn ground_lifting_line(
+    chord: impl Fn(f64) -> f64,
+    ar: f64,
+    h_over_b: f64,
+    twist: impl Fn(f64) -> f64,
+    n: usize,
+) -> (f64, f64) {
+    let (cl, roll, _) = ground_lifting_line_loads(chord, ar, h_over_b, twist, n);
+    (cl, roll)
+}
+
+/// [`ground_lifting_line`] with the induced drag: `(CL, Cl, CDi)`, the
+/// drag `ρ Γ w` of each horseshoe with the downwash `w` of the trailing
+/// legs and their images at its middle (`CDi = 2 Σ Γ w Δy / S`; in free
+/// air `CL²/(π AR e)`).
+///
+/// Source: as [`ground_lifting_line`]; the induced drag of the discrete
+/// lifting line, Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed.,
+/// chapter 8.
+pub fn ground_lifting_line_loads(
+    chord: impl Fn(f64) -> f64,
+    ar: f64,
+    h_over_b: f64,
+    twist: impl Fn(f64) -> f64,
+    n: usize,
+) -> (f64, f64, f64) {
+    // Chord scaled to mean 1/AR (b = 1, S = 1/AR), as in the Fourier
+    // solver.
+    let m = 4000u32;
+    let hm = PI / 2.0 / f64::from(m);
+    let mean: f64 = (0..m)
+        .map(|k| {
+            let t = (f64::from(k) + 0.5) * hm;
+            chord(t.sin()) * t.cos() * hm
+        })
+        .sum();
+    let edges: Vec<f64> = (0..=n)
+        .map(|k| -(PI * k as f64 / n as f64).cos() / 2.0)
+        .collect();
+    let mids: Vec<f64> = (0..n)
+        .map(|k| -(PI * (k as f64 + 0.5) / n as f64).cos() / 2.0)
+        .collect();
+    let d2 = 4.0 * h_over_b * h_over_b;
+    let leg = |yc: f64, yl: f64| {
+        let d = yc - yl;
+        1.0 / d - d / (d * d + d2)
+    };
+    // Downwash at horseshoe i's middle per unit circulation of j.
+    let kernel: Vec<Vec<f64>> = mids
+        .iter()
+        .map(|&yc| {
+            (0..n)
+                .map(|j| (leg(yc, edges[j]) - leg(yc, edges[j + 1])) / (4.0 * PI))
+                .collect()
+        })
+        .collect();
+    let a0 = 2.0 * PI;
+    let mut a = vec![vec![0.0; n + 1]; n];
+    for (i, row) in a.iter_mut().enumerate() {
+        let yc = mids[i];
+        let half = a0 * chord(2.0 * yc.abs()) / mean / ar / 2.0;
+        for (cell, k) in row.iter_mut().zip(&kernel[i]) {
+            *cell = half * k;
+        }
+        row[i] += 1.0;
+        row[n] = half * twist(2.0 * yc);
+    }
+    let gamma = solve_dense(a);
+    let s = 1.0 / ar;
+    let (mut cl, mut roll, mut cdi) = (0.0, 0.0, 0.0);
+    for (k, g) in gamma.iter().enumerate() {
+        let dy = edges[k + 1] - edges[k];
+        let w: f64 = kernel[k].iter().zip(&gamma).map(|(kk, gj)| kk * gj).sum();
+        cl += 2.0 * g * dy / s;
+        roll -= 2.0 * g * mids[k] * dy / s;
+        cdi += 2.0 * g * w * dy / s;
+    }
+    (cl, roll, cdi)
+}
+
 /// Downwash angle per radian of angle of attack, `dε/dα`, at the point
 /// `(x, y, z)` (in units of the span `b`, origin at the root quarter
 /// chord, x aft, y right, z up) behind an untwisted wing of aspect ratio
@@ -550,6 +644,39 @@ pub fn biplane_sigma_fit(gap_over_span: f64) -> f64 {
 /// Tunnel Testing*, 3rd ed., chapter 10 (the method of images).
 pub fn channel_wall_upwash(s_over_h2: f64) -> f64 {
     PI / 48.0 * s_over_h2
+}
+
+/// Glauert's boundary-correction factor `δ` of a closed rectangular
+/// tunnel of `width` B and `height` H for a small wing at its centre:
+/// `Δα = δ (S/C) CL` with `C = B H`. The walls reflect the wing's
+/// horseshoe into images at `(jB, kH)` with circulation `(−1)^k Γ`; the
+/// semi-infinite trailing legs give, per image, half the upwash of a 2D
+/// vortex pair, and the sum over k has a closed form for each column:
+/// `Σ_k (−1)^k (a² − k²H²)/(a² + k²H²)² = (π/H)² cosh(πa/H)/sinh²(πa/H)`,
+/// so
+///
+/// ```text
+/// δ = (B H / 8π) [π²/(6H²) + 2 Σ_(j≥1) (π/H)² cosh(πjB/H)/sinh²(πjB/H)]
+/// ```
+///
+/// (0.1368 for a square tunnel; `πB/(48H)` as the side walls go away,
+/// [`channel_wall_upwash`]).
+///
+/// Source: Glauert, "Wind tunnel interference on wings, bodies and
+/// airscrews", ARC R&M 1566, 1933; Barlow, Rae and Pope, *Low-Speed Wind
+/// Tunnel Testing*, 3rd ed., section 10.3 (δ = 0.137 for a small wing in
+/// a closed square tunnel).
+pub fn rect_tunnel_delta(width: f64, height: f64) -> f64 {
+    let k = PI / height;
+    let mut sum = PI * PI / (6.0 * height * height);
+    for j in 1..=60 {
+        let a = k * f64::from(j) * width;
+        if a > 700.0 {
+            break;
+        }
+        sum += 2.0 * k * k * a.cosh() / (a.sinh() * a.sinh());
+    }
+    width * height / (8.0 * PI) * sum
 }
 
 /// Span efficiency `e = L² / (π q b² D_i)` of the optimally loaded
@@ -865,6 +992,386 @@ fn lifting_line_coefficients(
     solve_dense(a)
 }
 
+/// Lift and quarter-chord moment slopes `(cl_α, cm_α)` per radian of a
+/// two-dimensional flat plate of chord 1 parallel to the ground at height
+/// `h_over_c`, in linear theory: `n` equal panels, each with a lumped
+/// vortex at its quarter point and a flow-tangency point at its three
+/// quarter point (exact `2π` and `0` in free air for any `n`), and the
+/// ground as image vortices of opposite sign at depth `2h` below. The
+/// load is `cl = 2 ΣΓ/(V c)` and `cm_c/4 = −2 ΣΓ (x − c/4)/(V c²)`.
+/// The third value is the second-order lift `cl_αα` (`cl ≈ cl_α α +
+/// cl_αα α²`): Kutta-Joukowski with the local speed `V + u`, where the
+/// images slow the flow at each bound vortex, `cl_αα = 2 Σ Γ_i u_i`
+/// (per unit α and V); it tends to `−cl_α²/(8π h/c)` far from the ground
+/// (one image vortex at depth 2h).
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., sections
+/// 5.4 (lumped vortex element) and 11.1 (discrete vortex method), with the
+/// ground image of section 5.6 (the plate in ground effect).
+pub fn ground_flat_plate_2d(h_over_c: f64, n: usize) -> (f64, f64, f64) {
+    image_flat_plate_2d(h_over_c, n, -1.0)
+}
+
+/// [`ground_flat_plate_2d`] below a free surface (a constant-pressure
+/// boundary, AVL's `IZsym = −1`) at height `h_over_c` above the plate:
+/// the image has the plate's own circulation, so the surface cuts the
+/// lift. Returns `(cl_α, cm_α, cl_αα)` as [`ground_flat_plate_2d`] does
+/// (`cl_αα` tends to `+cl_α²/(8π h/c)` far away: the image speeds the
+/// flow up).
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., sections
+/// 5.4 and 11.1; the linearized free surface at infinite Froude number is
+/// a symmetry plane for the potential's perturbation with images of the
+/// same sign (Newman, *Marine Hydrodynamics*, section 6.18).
+pub fn free_surface_flat_plate_2d(h_over_c: f64, n: usize) -> (f64, f64, f64) {
+    image_flat_plate_2d(h_over_c, n, 1.0)
+}
+
+/// The lumped-vortex plate with one image row at depth `2h`, circulation
+/// `image` times the plate's (−1 ground, +1 free surface).
+fn image_flat_plate_2d(h_over_c: f64, n: usize, image: f64) -> (f64, f64, f64) {
+    let dx = 1.0 / n as f64;
+    let xv: Vec<f64> = (0..n).map(|j| (j as f64 + 0.25) * dx).collect();
+    let mut a = vec![vec![0.0; n + 1]; n];
+    for (i, row) in a.iter_mut().enumerate() {
+        let xc = (i as f64 + 0.75) * dx;
+        for (cell, &x) in row.iter_mut().zip(&xv) {
+            let d = xc - x;
+            // Bound vortex and its image (2h away, `image` times as strong).
+            *cell = (-1.0 / d - image * d / (d * d + 4.0 * h_over_c * h_over_c)) / (2.0 * PI);
+        }
+        // Tangency w + V α = 0 per unit α and V.
+        row[n] = -1.0;
+    }
+    let gamma = solve_dense(a);
+    let cl: f64 = 2.0 * gamma.iter().sum::<f64>();
+    let cm: f64 = -2.0
+        * gamma
+            .iter()
+            .zip(&xv)
+            .map(|(g, x)| g * (x - 0.25))
+            .sum::<f64>();
+    // The image's streamwise velocity at each bound vortex:
+    // u = image Γ_j 2h / (2π (d² + 4h²)).
+    let h2 = 2.0 * h_over_c;
+    let claa: f64 = 2.0
+        * gamma
+            .iter()
+            .zip(&xv)
+            .map(|(gi, xi)| {
+                let u: f64 = gamma
+                    .iter()
+                    .zip(&xv)
+                    .map(|(gj, xj)| image * gj * h2 / (2.0 * PI * ((xi - xj).powi(2) + h2 * h2)))
+                    .sum();
+                gi * u
+            })
+            .sum::<f64>();
+    (cl, cm, claa)
+}
+
+/// Lift and quarter-chord moment slopes `(cl_α, cm_α)` per radian of a
+/// two-dimensional flat plate of chord 1 midway between the floor and
+/// ceiling of a closed tunnel of height `h_over_c`: the walls reflect the
+/// plate into an image row at heights `kH`, `k = ±1 .. ±k_max`, with
+/// circulation `(−1)^k Γ`. Lumped vortices as in
+/// [`ground_flat_plate_2d`] with `n` panels. The classical correction
+/// for small `c/H` gives `cl_α ≈ 2π (1 + 2σ)`, `σ = (π²/48)(c/H)²`: the
+/// walls' streamline curvature both scales the lift (`cl = cl_t (1 − σ)`)
+/// and adds the angle `σ cl_t/(2π)`.
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., section
+/// 5.4 (lumped vortex element) with images; Barlow, Rae and Pope,
+/// *Low-Speed Wind Tunnel Testing*, 3rd ed., section 9.2 (streamline
+/// curvature, two-dimensional tests).
+pub fn channel_flat_plate_2d(h_over_c: f64, n: usize, k_max: u32) -> (f64, f64) {
+    image_row_flat_plate_2d(h_over_c, n, k_max, |k| if k % 2 == 0 { 1.0 } else { -1.0 })
+}
+
+/// [`channel_flat_plate_2d`] for a plate midway between a rigid floor and
+/// a free surface (a constant-pressure boundary) of depth `h_over_c`: the
+/// images at `kH` have signs `s(k)` = +, −, −, +, +, ... for k = 1, 2, 3,
+/// ... and `s(−k) = (−1)^k s(k)` (each surface reflection keeps the sign,
+/// each floor reflection flips it). The odd pairs have opposite signs, so
+/// their normal velocities cancel at the plate and the slopes equal those
+/// of a closed tunnel of depth `2H` (the lib test checks this to 1e-12).
+///
+/// Source: Newman, *Marine Hydrodynamics*, section 6.18 (images at a
+/// free surface at infinite Froude number); Katz and Plotkin, section 5.4.
+pub fn floor_and_surface_flat_plate_2d(h_over_c: f64, n: usize, k_max: u32) -> (f64, f64) {
+    let positive = |k: i32| if (k % 4) / 2 == 1 { -1.0 } else { 1.0 };
+    image_row_flat_plate_2d(h_over_c, n, k_max, |k| {
+        if k > 0 {
+            positive(k)
+        } else if k % 2 == 0 {
+            positive(-k)
+        } else {
+            -positive(-k)
+        }
+    })
+}
+
+/// The lumped-vortex plate with images at `kH`, `k = ±1 .. ±k_max`, of
+/// circulation `sign(k)` times the plate's.
+fn image_row_flat_plate_2d(
+    h_over_c: f64,
+    n: usize,
+    k_max: u32,
+    sign: impl Fn(i32) -> f64,
+) -> (f64, f64) {
+    let dx = 1.0 / n as f64;
+    let xv: Vec<f64> = (0..n).map(|j| (j as f64 + 0.25) * dx).collect();
+    let mut a = vec![vec![0.0; n + 1]; n];
+    for (i, row) in a.iter_mut().enumerate() {
+        let xc = (i as f64 + 0.75) * dx;
+        for (cell, &x) in row.iter_mut().zip(&xv) {
+            let d = xc - x;
+            let mut w = -1.0 / d;
+            for k in 1..=k_max as i32 {
+                let z = f64::from(k) * h_over_c;
+                w -= (sign(k) + sign(-k)) * d / (d * d + z * z);
+            }
+            *cell = w / (2.0 * PI);
+        }
+        row[n] = -1.0;
+    }
+    let gamma = solve_dense(a);
+    let cl: f64 = 2.0 * gamma.iter().sum::<f64>();
+    let cm: f64 = -2.0
+        * gamma
+            .iter()
+            .zip(&xv)
+            .map(|(g, x)| g * (x - 0.25))
+            .sum::<f64>();
+    (cl, cm)
+}
+
+/// Lift and own quarter-chord moment slopes `(cl_α, cm_α)` per radian of
+/// each of several two-dimensional flat plates of chord 1, parallel to the
+/// stream, with leading edges at `(x, z)` (z up), in each other's field
+/// (a biplane or tandem in 2D), optionally under a free surface at height
+/// `surface` (a constant-pressure boundary: images of the same sign
+/// mirrored at `2 surface − z`). Lumped vortices on `n` panels per plate
+/// as in [`ground_flat_plate_2d`]; a vortex Γ at `(x0, z0)` induces
+/// `w = −Γ (x − x0)/(2π r²)` at `(x, z)`.
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., sections
+/// 5.4 and 11.1 (several lifting elements in one system); Newman, *Marine
+/// Hydrodynamics*, section 6.18 (the free-surface image).
+pub fn plates_flat_2d(plates: &[(f64, f64)], surface: Option<f64>, n: usize) -> Vec<(f64, f64)> {
+    plates_with_image_2d(plates, surface.map(|h| (h, 1.0)), n)
+}
+
+/// [`plates_flat_2d`] with a general image plane `(z, sign)`: the images
+/// mirror at `2z − z_vortex` with `sign` times the circulation (+1 a free
+/// surface, −1 a rigid ground, AVL's `IZsym = 1`).
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., sections
+/// 5.4, 5.6 (ground images) and 11.1.
+pub fn plates_with_image_2d(
+    plates: &[(f64, f64)],
+    image: Option<(f64, f64)>,
+    n: usize,
+) -> Vec<(f64, f64)> {
+    let dx = 1.0 / n as f64;
+    let m = plates.len() * n;
+    // Vortex positions plate by plate.
+    let xv: Vec<(f64, f64)> = plates
+        .iter()
+        .flat_map(|&(x0, z0)| (0..n).map(move |j| (x0 + (j as f64 + 0.25) * dx, z0)))
+        .collect();
+    let w_at = |(x, z): (f64, f64), (x0, z0): (f64, f64)| {
+        let (ddx, ddz) = (x - x0, z - z0);
+        -ddx / (2.0 * PI * (ddx * ddx + ddz * ddz))
+    };
+    let mut a = vec![vec![0.0; m + 1]; m];
+    for (i, row) in a.iter_mut().enumerate() {
+        let (x0, z0) = plates[i / n];
+        let c = (x0 + ((i % n) as f64 + 0.75) * dx, z0);
+        for (cell, &v) in row.iter_mut().zip(&xv) {
+            *cell = w_at(c, v);
+            if let Some((h, sign)) = image {
+                *cell += sign * w_at(c, (v.0, 2.0 * h - v.1));
+            }
+        }
+        row[m] = -1.0;
+    }
+    let gamma = solve_dense(a);
+    plates
+        .iter()
+        .enumerate()
+        .map(|(p, &(x0, _))| {
+            let g = &gamma[p * n..(p + 1) * n];
+            let cl = 2.0 * g.iter().sum::<f64>();
+            let cm = -2.0
+                * g.iter()
+                    .zip(&xv[p * n..(p + 1) * n])
+                    .map(|(g, v)| g * (v.0 - x0 - 0.25))
+                    .sum::<f64>();
+            (cl, cm)
+        })
+        .collect()
+}
+
+/// Weissinger's 3/4-chord ("L-method") span load of a straight-tapered,
+/// swept, flat half wing mirrored at y = 0: `n` equal strips over the half
+/// span `half_span`, root chord `c_root` with its leading edge at x = 0,
+/// tip chord `c_tip` with its leading edge at `x_tip`. Each strip carries
+/// one horseshoe vortex, bound along its quarter-chord line between the
+/// strip edges and trailing to x = +∞, with the flow-tangency point at
+/// the three-quarter chord of the strip's middle; the mirror strips at
+/// −y carry the same circulation. Returns each strip's circulation `Γ`
+/// per unit free-stream speed and unit `sin α` (exact Biot-Savart, no
+/// vortex core, `1/(4π)` exact).
+///
+/// Source: J. Weissinger, *The Lift Distribution of Swept-Back Wings*,
+/// NACA TM 1120, 1947; Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd
+/// ed., section 12.2 (the horseshoe lattice with one chordwise vortex).
+pub fn weissinger_circulation(
+    half_span: f64,
+    c_root: f64,
+    x_tip: f64,
+    c_tip: f64,
+    n: usize,
+) -> Vec<f64> {
+    let le = |y: f64| x_tip * y / half_span;
+    let chord = |y: f64| c_root + (c_tip - c_root) * y / half_span;
+    let edge = |j: usize| half_span * j as f64 / n as f64;
+    let quarter = |y: f64| [le(y) + 0.25 * chord(y), y, 0.0];
+    // Downwash w at p of a unit horseshoe a -> b (bound) with legs to +x.
+    let w_at = |p: [f64; 3], a: [f64; 3], b: [f64; 3]| {
+        let r1 = [a[0] - p[0], a[1] - p[1], a[2] - p[2]];
+        let r2 = [b[0] - p[0], b[1] - p[1], b[2] - p[2]];
+        let n1 = (r1[0] * r1[0] + r1[1] * r1[1] + r1[2] * r1[2]).sqrt();
+        let n2 = (r2[0] * r2[0] + r2[1] * r2[1] + r2[2] * r2[2]).sqrt();
+        // Bound leg: (r1 x r2) (1/|r1| + 1/|r2|) / (|r1||r2| + r1.r2).
+        let cz = r1[0] * r2[1] - r1[1] * r2[0];
+        let dot = r1[0] * r2[0] + r1[1] * r2[1] + r1[2] * r2[2];
+        let mut w = cz * (1.0 / n1 + 1.0 / n2) / (n1 * n2 + dot);
+        // Trailing legs (a to +inf reversed, b to +inf), z = 0 plane.
+        w += (1.0 - r1[0] / n1) / r1[1];
+        w -= (1.0 - r2[0] / n2) / r2[1];
+        w / (4.0 * PI)
+    };
+    let mirror = |q: [f64; 3]| [q[0], -q[1], q[2]];
+    let mut a = vec![vec![0.0; n + 1]; n];
+    for (i, row) in a.iter_mut().enumerate() {
+        let yc = 0.5 * (edge(i) + edge(i + 1));
+        let p = [le(yc) + 0.75 * chord(yc), yc, 0.0];
+        for (j, cell) in row.iter_mut().take(n).enumerate() {
+            let (qa, qb) = (quarter(edge(j)), quarter(edge(j + 1)));
+            // The mirror runs from -y_b to -y_a, keeping the sense of rotation.
+            *cell = w_at(p, qa, qb) + w_at(p, mirror(qb), mirror(qa));
+        }
+        // Tangency: w + sin(alpha) = 0 per unit sin(alpha).
+        row[n] = -1.0;
+    }
+    solve_dense(a)
+}
+
+/// Flap effectiveness `cl_δ/cl_α` of AVL's element-fraction flap model on
+/// a 2D flat plate of `n` equal lumped-vortex panels (vortex at each
+/// panel's quarter point, tangency at its three-quarter point, as AVL's
+/// `Nchord n` with `Cspace 0`): each panel's normal turns by `f δ`, `f`
+/// the part of the panel's chord behind the hinge `x_hinge` (AVL's
+/// `FRACTE − FRACLE` in `amake.f` MAKESURF). Tends to thin-airfoil
+/// theory ([`flap_effectiveness`]) as `n` grows.
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., sections
+/// 5.4 and 11.1 (discrete vortex method); AVL 3.52 `amake.f` lines 541
+/// to 549.
+pub fn element_fraction_flap_2d(x_hinge: f64, n: usize) -> f64 {
+    let dx = 1.0 / n as f64;
+    let edges: Vec<f64> = (0..=n).map(|j| j as f64 * dx).collect();
+    let vortex: Vec<f64> = (0..n).map(|j| (j as f64 + 0.25) * dx).collect();
+    let control: Vec<f64> = (0..n).map(|j| (j as f64 + 0.75) * dx).collect();
+    element_fraction_flap_at(&edges, &vortex, &control, x_hinge)
+}
+
+/// [`element_fraction_flap_2d`] on panels with the given `edges` (n + 1
+/// chord fractions from 0 to 1), lumped vortices at `vortex` and tangency
+/// points at `control` (n each), such as AVL's cosine spacing
+/// (`ravl_geom::spacing::cspacer`).
+pub fn element_fraction_flap_at(
+    edges: &[f64],
+    vortex: &[f64],
+    control: &[f64],
+    x_hinge: f64,
+) -> f64 {
+    let n = vortex.len();
+    let solve_with = |rhs: &dyn Fn(usize) -> f64| {
+        let mut a = vec![vec![0.0; n + 1]; n];
+        for (i, row) in a.iter_mut().enumerate() {
+            for (j, cell) in row.iter_mut().take(n).enumerate() {
+                *cell = -1.0 / (2.0 * PI * (control[i] - vortex[j]));
+            }
+            row[n] = -rhs(i);
+        }
+        2.0 * solve_dense(a).iter().sum::<f64>()
+    };
+    let frac = |i: usize| {
+        let (x0, x1) = (edges[i], edges[i + 1]);
+        ((x1 - x_hinge.clamp(x0, x1)) / (x1 - x0)).clamp(0.0, 1.0)
+    };
+    solve_with(&frac) / solve_with(&|_| 1.0)
+}
+
+/// Lift slope `cl_α` per radian of a 2D flat plate of chord 1 made of
+/// lumped vortices at `vortex` with tangency points at `control` (chord
+/// fractions), such as AVL's spacing with a `CLAF` lift-slope factor
+/// (`ravl_geom::spacing::cspacer`), which moves the control points.
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., sections
+/// 5.4 and 11.1.
+pub fn lumped_plate_lift_slope(vortex: &[f64], control: &[f64]) -> f64 {
+    let n = vortex.len();
+    let mut a = vec![vec![0.0; n + 1]; n];
+    for (i, row) in a.iter_mut().enumerate() {
+        for (j, cell) in row.iter_mut().take(n).enumerate() {
+            *cell = -1.0 / (2.0 * PI * (control[i] - vortex[j]));
+        }
+        row[n] = -1.0;
+    }
+    2.0 * solve_dense(a).iter().sum::<f64>()
+}
+
+/// The limit as `N → ∞` of a sequence `v(N)` from a wall tunnel with `N`
+/// image pairs (T485): the last four points fit
+/// `v = L − a/N − b ln N/N² + c/N²` exactly, and with five or more points
+/// the last five also fit an added `d/N³`. Returns `(L, residual)`, the
+/// residual being `|L₄ − L₅|` (`f64::NAN` with only four points).
+///
+/// Source: Richardson extrapolation with a logarithmic term, as for
+/// lifting-line expansions in the aspect ratio (Van Dyke, *Perturbation
+/// Methods in Fluid Mechanics*, 1975, section 9.5).
+pub fn tunnel_limit(points: &[(u32, f64)]) -> (f64, f64) {
+    assert!(points.len() >= 4, "tunnel_limit needs four points");
+    let row = |n: u32, v: f64, k: usize| {
+        let n = f64::from(n);
+        let all = [
+            1.0,
+            -1.0 / n,
+            -n.ln() / (n * n),
+            1.0 / (n * n),
+            1.0 / (n * n * n),
+        ];
+        let mut r: Vec<f64> = all[..k].to_vec();
+        r.push(v);
+        r
+    };
+    let fit = |pts: &[(u32, f64)]| {
+        let k = pts.len();
+        solve_dense(pts.iter().map(|&(n, v)| row(n, v, k)).collect())[0]
+    };
+    let l4 = fit(&points[points.len() - 4..]);
+    let residual = if points.len() >= 5 {
+        (l4 - fit(&points[points.len() - 5..])).abs()
+    } else {
+        f64::NAN
+    };
+    (l4, residual)
+}
+
 /// Gaussian elimination with partial pivoting of an augmented matrix.
 fn solve_dense(mut a: Vec<Vec<f64>>) -> Vec<f64> {
     let n = a.len();
@@ -923,6 +1430,38 @@ mod tests {
             assert!(s < last, "{g}: falls with the gap");
             last = s;
         }
+    }
+
+    #[test]
+    fn rect_tunnel_delta_is_the_image_lattice_sum() {
+        // Brute-force symmetric lattice sum (converges like 1/M).
+        let brute = |b: f64, h: f64, m: i32| {
+            let mut s = 0.0;
+            for j in -m..=m {
+                for k in -m..=m {
+                    if j == 0 && k == 0 {
+                        continue;
+                    }
+                    let (y, z) = (f64::from(j) * b, f64::from(k) * h);
+                    let r2 = y * y + z * z;
+                    let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
+                    s += sign * (y * y - z * z) / (r2 * r2);
+                }
+            }
+            b * h / (8.0 * PI) * s
+        };
+        for (b, h) in [(1.0, 1.0), (1.0, 0.7), (1.43, 1.0)] {
+            let d = rect_tunnel_delta(b, h);
+            let (d200, d400) = (brute(b, h, 200), brute(b, h, 400));
+            // Richardson in 1/M.
+            let lim = 2.0 * d400 - d200;
+            assert!((d / lim - 1.0).abs() < 1e-4, "{b} {h}: {d} vs {lim}");
+        }
+        assert!((rect_tunnel_delta(1.0, 1.0) - 0.1368).abs() < 1e-4);
+        // Wide tunnel: the side walls go away.
+        let (b, h) = (20.0, 1.0);
+        let channel = channel_wall_upwash(1.0 / (h * h)) * b * h;
+        assert!((rect_tunnel_delta(b, h) / channel - 1.0).abs() < 1e-12);
     }
 
     #[test]
@@ -1418,5 +1957,217 @@ mod tests {
             // The flap's own load is larger per radian than the plate's.
             assert!(hd > ha && ha > 0.0, "{xh}: {ha} {hd}");
         }
+    }
+
+    #[test]
+    fn ground_lifting_line_tends_to_free_air() {
+        let ellipse = |eta: f64| (1.0 - eta * eta).max(0.0).sqrt();
+        for ar in [6.0, 12.0] {
+            for (name, c) in [
+                ("rect", &(|_: f64| 1.0) as &dyn Fn(f64) -> f64),
+                ("ell", &ellipse),
+            ] {
+                let (cl, _) = ground_lifting_line(c, ar, 1e4, |_| 1.0, 400);
+                let (_, clp) = ground_lifting_line(c, ar, 1e4, |eta| eta, 400);
+                let want_cl = lifting_line_lift_slope(c, ar, 60);
+                let want_clp = lifting_line_roll_damping(c, ar, 60);
+                assert!(
+                    (cl / want_cl - 1.0).abs() < 2e-3,
+                    "{name} {ar}: {cl} {want_cl}"
+                );
+                assert!(
+                    (clp / want_clp - 1.0).abs() < 2e-3,
+                    "{name} {ar}: {clp} {want_clp}"
+                );
+            }
+            // The ground raises the lift slope and the roll damping.
+            let (near, _) = ground_lifting_line(|_| 1.0, ar, 0.1, |_| 1.0, 400);
+            let (far, _) = ground_lifting_line(|_| 1.0, ar, 1e4, |_| 1.0, 400);
+            assert!(near > 1.05 * far, "{ar}: {near} {far}");
+        }
+    }
+
+    #[test]
+    fn ground_lifting_line_induced_drag() {
+        let ellipse = |eta: f64| (1.0 - eta * eta).max(0.0).sqrt();
+        for ar in [6.0, 10.0] {
+            // Free air: CDi = CL²/(π AR e), e = 1 for the ellipse and the
+            // Fourier solver's e for the rectangle.
+            let (cl, _, cdi) = ground_lifting_line_loads(ellipse, ar, 1e4, |_| 1.0, 400);
+            let e = cl * cl / (PI * ar * cdi);
+            assert!((e - 1.0).abs() < 2e-3, "{ar}: elliptic e {e}");
+            let (cl, _, cdi) = ground_lifting_line_loads(|_| 1.0, ar, 1e4, |_| 1.0, 400);
+            let want = lifting_line_span_efficiency(|_| 1.0, ar, 60);
+            let e = cl * cl / (PI * ar * cdi);
+            assert!(
+                (e / want - 1.0).abs() < 2e-3,
+                "{ar}: rectangular e {e} {want}"
+            );
+            // The ground cuts the induced drag at a given lift.
+            let (cl, _, cdi) = ground_lifting_line_loads(ellipse, ar, 0.1, |_| 1.0, 400);
+            assert!(cl * cl / (PI * ar * cdi) > 1.3, "{ar}: ground");
+        }
+    }
+
+    #[test]
+    fn ground_flat_plate_2d_limits() {
+        // Free air: the lumped-vortex plate is exact for any n.
+        for n in [1, 7, 50] {
+            let (cl, cm, _) = ground_flat_plate_2d(1e9, n);
+            assert!((cl / (2.0 * PI) - 1.0).abs() < 1e-12, "{n}: {cl}");
+            assert!(cm.abs() < 1e-12, "{n}: {cm}");
+        }
+        // Converged in n, lift rising and the load moving aft near the ground.
+        let mut last = 2.0 * PI;
+        for h in [2.0, 1.0, 0.5, 0.25, 0.1] {
+            let (cl, cm, claa) = ground_flat_plate_2d(h, 400);
+            let (cl2, cm2, claa2) = ground_flat_plate_2d(h, 200);
+            assert!(
+                (cl2 / cl - 1.0).abs() < 1e-4 && (cm2 / cm - 1.0).abs() < 1e-3,
+                "{h}"
+            );
+            assert!(
+                (claa2 / claa - 1.0).abs() < 1e-3 && claa < 0.0,
+                "{h}: {claa}"
+            );
+            assert!(cl > last && cm < 0.0, "{h}: {cl} {cm}");
+            last = cl;
+        }
+        // Far away the second-order lift is one image vortex's.
+        let (cl, _, claa) = ground_flat_plate_2d(50.0, 100);
+        let point = -cl * cl / (8.0 * PI * 50.0);
+        assert!((claa / point - 1.0).abs() < 1e-3, "{claa} vs {point}");
+    }
+
+    #[test]
+    fn channel_flat_plate_2d_limits() {
+        // A tall tunnel is free air.
+        let (cl, cm) = channel_flat_plate_2d(1e6, 20, 50);
+        assert!(
+            (cl / (2.0 * PI) - 1.0).abs() < 1e-9 && cm.abs() < 1e-9,
+            "{cl} {cm}"
+        );
+        // Twice Glauert's sigma for a small chord; converged in n and k_max.
+        for c_h in [0.05, 0.1, 0.2] {
+            let (cl, _) = channel_flat_plate_2d(1.0 / c_h, 200, 400);
+            let (cl2, _) = channel_flat_plate_2d(1.0 / c_h, 100, 200);
+            assert!((cl2 / cl - 1.0).abs() < 1e-5, "{c_h}: {cl} {cl2}");
+            let sigma = PI * PI / 48.0 * c_h * c_h;
+            let gain = cl / (2.0 * PI) - 1.0;
+            assert!(
+                (gain / (2.0 * sigma) - 1.0).abs() < 0.02,
+                "{c_h}: {gain} vs {sigma}"
+            );
+        }
+    }
+
+    #[test]
+    fn free_surface_flat_plate_2d_limits() {
+        let (cl, cm, _) = free_surface_flat_plate_2d(1e9, 9);
+        assert!((cl / (2.0 * PI) - 1.0).abs() < 1e-12 && cm.abs() < 1e-12);
+        // Lift falling towards the surface, load moving forward.
+        let mut last = 2.0 * PI;
+        for h in [2.0, 1.0, 0.5, 0.25] {
+            let (cl, cm, claa) = free_surface_flat_plate_2d(h, 400);
+            let (cl2, cm2, _) = free_surface_flat_plate_2d(h, 200);
+            assert!(
+                (cl2 / cl - 1.0).abs() < 1e-4 && (cm2 / cm - 1.0).abs() < 1e-3,
+                "{h}"
+            );
+            assert!(cl < last && cm > 0.0 && claa > 0.0, "{h}: {cl} {cm} {claa}");
+            last = cl;
+        }
+        let (cl, _, claa) = free_surface_flat_plate_2d(50.0, 100);
+        let point = cl * cl / (8.0 * PI * 50.0);
+        assert!((claa / point - 1.0).abs() < 1e-3, "{claa} vs {point}");
+    }
+
+    #[test]
+    fn floor_and_surface_is_a_tunnel_of_twice_the_depth() {
+        // s(k) = +, -, -, +, +, - for k = 1..6.
+        for h in [2.0, 3.0, 5.0] {
+            let (cl, cm) = floor_and_surface_flat_plate_2d(h, 60, 400);
+            let (cl2, cm2) = channel_flat_plate_2d(2.0 * h, 60, 200);
+            assert!((cl / cl2 - 1.0).abs() < 1e-12, "{h}: {cl} {cl2}");
+            assert!((cm / cm2 - 1.0).abs() < 1e-10, "{h}: {cm} {cm2}");
+            // Far weaker than a closed tunnel of depth H.
+            let (clh, _) = channel_flat_plate_2d(h, 60, 400);
+            assert!(
+                cl / (2.0 * PI) - 1.0 < 0.3 * (clh / (2.0 * PI) - 1.0),
+                "{h}"
+            );
+        }
+    }
+
+    #[test]
+    fn plates_flat_2d_limits() {
+        // One plate under a surface at depth h = the image-pair formula.
+        for h in [0.5, 1.0, 3.0] {
+            let r = plates_flat_2d(&[(0.0, 0.0)], Some(h), 40);
+            let (cl, cm, _) = free_surface_flat_plate_2d(h, 40);
+            assert!(close(r[0].0, cl, 1e-12) && close(r[0].1, cm, 1e-10), "{h}");
+        }
+        // Free air: exactly 2 pi and 0 for one plate; two far plates tend to it.
+        let r = plates_flat_2d(&[(0.0, 0.0)], None, 7);
+        assert!(close(r[0].0, 2.0 * PI, 1e-12) && r[0].1.abs() < 1e-12);
+        let r = plates_flat_2d(&[(0.0, 0.0), (0.0, -1e4)], None, 8);
+        assert!(close(r[0].0, 2.0 * PI, 1e-6) && close(r[1].0, 2.0 * PI, 1e-6));
+        // An unstaggered biplane in free air: the plates share the load equally
+        // and each lifts less than alone.
+        let r = plates_flat_2d(&[(0.0, 0.0), (0.0, -1.0)], None, 40);
+        assert!(close(r[0].0, r[1].0, 1e-12) && r[0].0 < 2.0 * PI);
+        // A same-sign image is a second plate in the mirror's place (a
+        // horizontal mirror keeps x, so both carry the same load).
+        let a = plates_flat_2d(&[(0.0, 0.0)], Some(0.75), 20);
+        let b = plates_flat_2d(&[(0.0, 0.0), (0.0, 1.5)], None, 20);
+        assert!(close(a[0].0, b[0].0, 1e-12) && close(a[0].0, b[1].0, 1e-12));
+        assert!(close(a[0].1, b[0].1, 1e-10), "{a:?} {b:?}");
+    }
+
+    #[test]
+    fn plates_with_ground_image() {
+        for h in [0.25, 1.0, 4.0] {
+            let r = plates_with_image_2d(&[(0.0, h)], Some((0.0, -1.0)), 40);
+            let (cl, cm, _) = ground_flat_plate_2d(h, 40);
+            assert!(close(r[0].0, cl, 1e-12) && close(r[0].1, cm, 1e-10), "{h}");
+        }
+        // The ground raises the lift; a surface at the same distance cuts it.
+        let a = plates_with_image_2d(&[(0.0, 0.5)], Some((0.0, -1.0)), 20);
+        let b = plates_flat_2d(&[(0.0, 0.5)], Some(0.0), 20);
+        assert!(a[0].0 > 2.0 * PI && b[0].0 < 2.0 * PI);
+    }
+
+    #[test]
+    fn weissinger_tends_to_two_dimensions() {
+        // A long unswept wing: the middle carries the 2D Γ = π c sin(α)
+        // per unit speed (lumped vortex at c/4, tangency at 3c/4).
+        let g = weissinger_circulation(200.0, 1.0, 0.0, 1.0, 400);
+        // About 1/AR short (AR 400): 0.25%.
+        assert!((g[0] / PI - 1.0).abs() < 5e-3, "{}", g[0] / PI);
+        // Taper keeps the root strip below a wider wing's.
+        let t = weissinger_circulation(1.0, 0.5, 0.0, 0.2, 16);
+        let r = weissinger_circulation(1.0, 0.5, 0.0, 0.5, 16);
+        assert!(t[0] < r[0] && t[15] < r[15]);
+    }
+
+    #[test]
+    fn tunnel_limit_recovers_a_known_expansion() {
+        let f = |n: f64| 2.5 - 0.3 / n - 0.07 * n.ln() / (n * n) + 0.2 / (n * n);
+        let pts: Vec<(u32, f64)> = [8u32, 16, 32, 64, 128]
+            .iter()
+            .map(|&n| (n, f(f64::from(n))))
+            .collect();
+        let (l, r) = tunnel_limit(&pts);
+        assert!((l - 2.5).abs() < 1e-12 && r < 1e-11, "{l} {r}");
+        let (_, r4) = tunnel_limit(&pts[1..]);
+        assert!(r4.is_nan());
+        // A cubic term shows in the residual.
+        let g = |n: f64| f(n) + 3.0 / (n * n * n);
+        let pts: Vec<(u32, f64)> = [8u32, 16, 32, 64, 128]
+            .iter()
+            .map(|&n| (n, g(f64::from(n))))
+            .collect();
+        let (l, r) = tunnel_limit(&pts);
+        assert!((l - 2.5).abs() > 1e-7 && r > 1e-7, "{l} {r}");
     }
 }

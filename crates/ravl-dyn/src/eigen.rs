@@ -637,6 +637,52 @@ impl Derivative {
     }
 }
 
+/// [`sensitivity_table`] without dense products: each derivative's
+/// [`crate::sysmat::derivative_pattern`] has at most three nonzero entries
+/// ([`crate::sysmat::derivative_entries`]) (one
+/// column, three rows), so each entry is three products with the mode's
+/// [`entry_sensitivities`]. Equal to [`sensitivity_table`] up to round-off
+/// (the patterns are built directly, not as SYSMAT differences). A RAVL
+/// addition.
+///
+/// # Errors
+/// When SYSMAT refuses the inputs.
+pub fn sparse_sensitivity_table(
+    inp: &crate::sysmat::SysInputs,
+    modes: &[Mode],
+    left: &[LeftMode],
+) -> Result<Vec<(Derivative, Vec<Eigenvalue>)>, Vec<crate::sysmat::Missing>> {
+    let all = Derivative::all();
+    let list: Vec<_> = all
+        .iter()
+        .map(|d| (d.moment, d.axis, d.component))
+        .collect();
+    let nonzeros = crate::sysmat::derivative_entries(inp, &list)?;
+    let sens: Vec<_> = modes
+        .iter()
+        .zip(left)
+        .map(|(m, l)| entry_sensitivities(m, l))
+        .collect();
+    Ok(all
+        .into_iter()
+        .zip(&nonzeros)
+        .map(|(d, nz)| {
+            let row = sens
+                .iter()
+                .map(|s| {
+                    let (mut re, mut im) = (0.0, 0.0);
+                    for &(i, j, x) in nz {
+                        re += x * s[i][j].re;
+                        im += x * s[i][j].im;
+                    }
+                    Eigenvalue { re, im }
+                })
+                .collect();
+            (d, row)
+        })
+        .collect())
+}
+
 /// The sensitivity table: for each of the 36 derivatives ([`Derivative::all`]
 /// order), the change of each mode's eigenvalue per unit of it
 /// ([`eigenvalue_change`]). `modes` and `left` as [`left_modes`] pairs them.

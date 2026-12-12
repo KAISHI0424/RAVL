@@ -273,7 +273,43 @@ pub fn derivative_pattern(
     component: usize,
 ) -> Result<[[f64; NSYS]; NSYS], Vec<Missing>> {
     let t = inertia(inp)?;
+    let mut a = [[0.0; NSYS]; NSYS];
+    for (i, j, x) in pattern_entries(&t, inp.parval[ip::VEE], moment, axis, component) {
+        a[i][j] = x;
+    }
+    Ok(a)
+}
+
+/// The three entries `(row, column, value)` of one [`derivative_pattern`]
+/// that can be nonzero (one column, three rows; an off-diagonal one is
+/// zero when the mass or inertia tensor is diagonal).
+pub type PatternEntries = [(usize, usize, f64); 3];
+
+/// The three entries `(row, column, value)` of [`derivative_pattern`] for
+/// each `(moment, axis, component)` of `derivatives`, from one set of mass
+/// and inertia tensors: the rest of each pattern is zero.
+///
+/// # Errors
+/// As [`sysmat`].
+pub fn derivative_entries(
+    inp: &SysInputs,
+    derivatives: &[(bool, usize, usize)],
+) -> Result<Vec<PatternEntries>, Vec<Missing>> {
+    let t = inertia(inp)?;
     let vee = inp.parval[ip::VEE];
+    Ok(derivatives
+        .iter()
+        .map(|&(moment, axis, component)| pattern_entries(&t, vee, moment, axis, component))
+        .collect())
+}
+
+fn pattern_entries(
+    t: &Inertia,
+    vee: f64,
+    moment: bool,
+    axis: usize,
+    component: usize,
+) -> PatternEntries {
     let cols = [je::U, je::V, je::W, je::P, je::Q, je::R];
     let rows = if moment {
         [je::P, je::Q, je::R]
@@ -285,17 +321,15 @@ pub fn derivative_pattern(
     } else {
         1.0 / t.rot
     };
-    let mut a = [[0.0; NSYS]; NSYS];
-    for k in 0..3 {
+    std::array::from_fn(|k| {
         let per_unit = if moment {
             let lref = if axis == 1 { t.crefd } else { t.brefd };
             t.riinv[k][axis] * t.qs * lref
         } else {
             t.mainv[k][axis] * t.qs
         };
-        a[rows[k]][cols[component]] = per_unit * scale;
-    }
-    Ok(a)
+        (rows[k], cols[component], per_unit * scale)
+    })
 }
 
 /// The state-space system of a run case, as AVL's `SYSMAT` builds it

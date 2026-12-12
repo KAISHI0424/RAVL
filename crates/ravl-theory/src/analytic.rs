@@ -1387,6 +1387,29 @@ pub fn plate_normals_2d(delta: &[f64], alpha: f64, image: Option<(f64, f64)>) ->
 /// 5.4 and 11.1; AVL 3.52 `aero.f`/`asetup.f` (control sensitivities
 /// superposed on the solution); images as in section 5.6.
 pub fn plate_flap_2d(gains: &[f64], delta: f64, alpha: f64, image: Option<(f64, f64)>) -> f64 {
+    let (ca, sa) = (alpha.cos(), alpha.sin());
+    plate_flap_2d_loads(gains, delta, alpha, image)
+        .iter()
+        .map(|&(_, fx, fz)| fz * ca - fx * sa)
+        .sum()
+}
+
+/// The per-vortex forces of [`plate_flap_2d`] in body axes (x aft, z
+/// up): `(x_i, f_x, f_z)` for each bound vortex, `f = 2 Γ_i (−w_i, u_i)`
+/// with the local velocity `(cos α + u, sin α + w)`, so that their sum
+/// resolved normal to the stream is the lift coefficient. The moment of
+/// these forces about a hinge at `x_h` on the chord line is
+/// `−Σ g_i (x_i − x_h) f_z,i` (AVL's `CHINGE`, positive nose up about
+/// the +y hinge axis, gain-weighted).
+///
+/// Source: as [`plate_flap_2d`]; AVL 3.52 `aero.f` SFFORC (hinge
+/// moments).
+pub fn plate_flap_2d_loads(
+    gains: &[f64],
+    delta: f64,
+    alpha: f64,
+    image: Option<(f64, f64)>,
+) -> Vec<(f64, f64, f64)> {
     let n = gains.len();
     let dx = 1.0 / n as f64;
     let xv: Vec<f64> = (0..n).map(|j| (j as f64 + 0.25) * dx).collect();
@@ -1416,9 +1439,9 @@ pub fn plate_flap_2d(gains: &[f64], delta: f64, alpha: f64, image: Option<(f64, 
                 u += g * u1;
                 w += g * (w1 + if j == i { 0.0 } else { free(xv[i], x0) });
             }
-            2.0 * gamma[i] * ((ca + u) * ca + (sa + w) * sa)
+            (xv[i], -2.0 * gamma[i] * (sa + w), 2.0 * gamma[i] * (ca + u))
         })
-        .sum()
+        .collect()
 }
 
 /// [`ground_flat_plate_2d`] below a free surface (a constant-pressure

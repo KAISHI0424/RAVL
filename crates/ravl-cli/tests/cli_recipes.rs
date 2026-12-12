@@ -62,7 +62,7 @@ fn run(dir: &Path, line: &str) -> std::process::Output {
 fn every_recipe_runs() {
     let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
     let list = recipes(&page);
-    assert_eq!(list.len(), 54);
+    assert_eq!(list.len(), 58);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -267,4 +267,34 @@ fn the_reader() {
             ("ravl b".to_string(), String::new()),
         ]
     );
+}
+
+/// T1209: every subcommand docs/cli.md lists with a `--polars` option has
+/// a recipe that uses it (`ravl polars` reads the side file beside the
+/// .avl file, so any of its recipes counts).
+#[test]
+fn every_polars_subcommand_has_a_recipe() {
+    let cli = std::fs::read_to_string(workspace_root().join("docs/cli.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut current = String::new();
+    let mut with = Vec::new();
+    for line in cli.lines() {
+        if let Some(h) = line.strip_prefix("## `ravl ") {
+            current = h.trim_end_matches('`').to_string();
+        } else if line.starts_with("| `--polars` |") {
+            with.push(current.clone());
+        }
+    }
+    assert!(with.len() >= 10, "{with:?}");
+    let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
+    let list = recipes(&page);
+    for sub in &with {
+        let head = format!("ravl {sub} ");
+        assert!(
+            list.iter().any(|(line, _)| line.starts_with(&head)
+                && (sub == "polars" || line.contains(" --polars "))),
+            "no --polars recipe for ravl {sub}"
+        );
+    }
 }

@@ -325,6 +325,16 @@ $ ravl hinge test-polars.avl --polars wing-stab.polars
 $ ravl loads test-polars.avl --polars wing-stab.polars -o test-loads.csv
 ```
 
+The trim, the shear and bending moments, a whole run file and the side
+file's check take the same flag:
+
+```console
+$ ravl trim test-polars.avl --polars wing-stab.polars
+$ ravl shear test-polars.avl --polars wing-stab.polars
+$ ravl run test-polars.run --polars wing-stab.polars
+$ ravl check test-polars.avl --polars wing-stab.polars
+```
+
 `ravl polars` writes every strip's polar over an alpha sweep, about the
 run case's state (trimmed with the polars when the case needs trim): each
 strip's Reynolds and Mach number, alpha, cl, cd and cm, and its section

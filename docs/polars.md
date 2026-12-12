@@ -186,6 +186,13 @@ per section, `none` for a section without a polar.
   couples, not forces: `PolarSession::section_couples` gives each strip's
   (per unit dynamic pressure, geometry axes), and the loads' moment plus
   the couples is the solve's.
+- Sweep theory saved with a case: a side-file line holding only
+  `SWEPT_KEYWORD` (`swept`) switches it on for the case.
+  `side_file_swept` finds the line, `case_polars_swept` reads it from a
+  case's side file, `write_side_file_with_sweep` and
+  `save_case_polars_with_sweep` write it first, and
+  `PolarSession::for_case`, `solve_case_with_polars` and
+  `trim_case_with_polars` then use the swept session.
 - Simple sweep theory (RAVL's option, off by default):
   `PolarSetup::swept` sets the setup's `sweep_cos` to each strip's
   `quarter_chord_sweep_cos`; every lookup through the setup then asks the
@@ -333,4 +340,4 @@ The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
 side file: `polar_cl_lookup.rs`, `polar_lookup_props.rs`, `span_polars.rs`, `polar_side_file.rs`, `polar_side_file_props.rs`,
 `case_polars.rs`, `strip_reynolds.rs`. Solving and trimming:
 `polar_drag.rs`, `section_moment.rs`, `polar_solve.rs`,
-`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs`, `strip_polars.rs`, `polar_b737_example.rs`, `polar_loads.rs` (ravl-aero).
+`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs`, `polar_swept_side_file.rs`, `strip_polars.rs`, `polar_b737_example.rs`, `polar_loads.rs` (ravl-aero).

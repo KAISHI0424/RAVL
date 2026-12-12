@@ -510,6 +510,18 @@ fn read_table_text(text: &str) -> Result<Vec<PolarSet>, String> {
     Ok(vec![set])
 }
 
+/// The side-file line that switches on simple sweep theory
+/// ([`PolarSession::swept`]) for a case.
+pub const SWEPT_KEYWORD: &str = "swept";
+
+/// Whether a side file's text holds the [`SWEPT_KEYWORD`] line (a line
+/// that is only that word, spaces around it allowed). It reads nothing
+/// else: [`read_side_file`] checks the rest.
+#[must_use]
+pub fn side_file_swept(text: &str) -> bool {
+    text.lines().any(|l| l.trim() == SWEPT_KEYWORD)
+}
+
 /// Reads a section-polar side file: one `surface, section, file` line
 /// per section with a polar (the surface by its `.avl` name, the first
 /// surface of that name; the section numbered from 1 in file order; the
@@ -519,7 +531,10 @@ fn read_table_text(text: &str) -> Result<Vec<PolarSet>, String> {
 /// several Reynolds numbers, say): their sets make one table, and two
 /// sets of the same Reynolds and Mach number are refused. Lines starting
 /// with `#` and blank lines are skipped; a file (or list) named on
-/// several lines is read once and shared.
+/// several lines is read once and shared. A line holding only the
+/// keyword [`SWEPT_KEYWORD`] switches on simple sweep theory for the case
+/// ([`side_file_swept`] tells; [`PolarSession::for_case`] honours it) and
+/// adds no polar.
 ///
 /// # Errors
 /// [`SideFileError`], with the line it stopped on.
@@ -541,7 +556,7 @@ pub fn read_side_file(
     for (i, l) in text.lines().enumerate() {
         let line = i + 1;
         let t = l.trim();
-        if t.is_empty() || t.starts_with('#') {
+        if t.is_empty() || t.starts_with('#') || t == SWEPT_KEYWORD {
             continue;
         }
         let parts: Vec<&str> = t.split(',').map(str::trim).collect();
@@ -1106,6 +1121,21 @@ pub fn write_side_file(
     file: &ravl_io::avl::AvlFile,
     names: &[&str],
 ) -> Result<String, SideFileWriteError> {
+    write_side_file_with_sweep(polars, file, names, false)
+}
+
+/// [`write_side_file`] that starts the text with the [`SWEPT_KEYWORD`]
+/// line when `swept` holds, so the case reads back with simple sweep
+/// theory on; without it the text is [`write_side_file`]'s.
+///
+/// # Errors
+/// As [`write_side_file`].
+pub fn write_side_file_with_sweep(
+    polars: &SpanPolars,
+    file: &ravl_io::avl::AvlFile,
+    names: &[&str],
+    swept: bool,
+) -> Result<String, SideFileWriteError> {
     if names.len() != polars.tables.len() {
         return Err(SideFileWriteError::Names {
             tables: polars.tables.len(),
@@ -1128,6 +1158,10 @@ pub fn write_side_file(
         return Err(SideFileWriteError::Sections);
     }
     let mut text = String::new();
+    if swept {
+        text.push_str(SWEPT_KEYWORD);
+        text.push('\n');
+    }
     for (s, sections) in polars.sections.iter().enumerate() {
         if sections.iter().all(Option::is_none) {
             continue;
@@ -1226,6 +1260,25 @@ pub fn case_polars(case: &ravl_io::case::Case) -> Result<Option<SpanPolars>, Cas
         .map_err(|e| fail(Some(e), String::new()))
 }
 
+/// Whether `case`'s side file switches on simple sweep theory
+/// ([`side_file_swept`]); `false` without a side file.
+///
+/// # Errors
+/// [`CasePolarsError`] when the side file exists but cannot be read as
+/// text.
+pub fn case_polars_swept(case: &ravl_io::case::Case) -> Result<bool, CasePolarsError> {
+    let path = ravl_io::case::companion_path(&case.avl_path, "polars");
+    if !path.is_file() {
+        return Ok(false);
+    }
+    let text = std::fs::read_to_string(&path).map_err(|e| CasePolarsError {
+        path: path.clone(),
+        error: None,
+        message: e.to_string(),
+    })?;
+    Ok(side_file_swept(&text))
+}
+
 /// Why [`save_case_polars`] saved nothing (or, for [`Self::Io`], stopped
 /// part way).
 #[derive(Debug)]
@@ -1291,7 +1344,23 @@ pub fn save_case_polars(
     polars: &SpanPolars,
     names: &[&str],
 ) -> Result<(), SaveCasePolarsError> {
-    let text = write_side_file(polars, &case.avl, names).map_err(SaveCasePolarsError::Write)?;
+    save_case_polars_with_sweep(case, polars, names, false)
+}
+
+/// [`save_case_polars`] whose side file holds the [`SWEPT_KEYWORD`] line
+/// when `swept` holds ([`write_side_file_with_sweep`]), so
+/// [`PolarSession::for_case`] builds a swept session for the saved case.
+///
+/// # Errors
+/// As [`save_case_polars`].
+pub fn save_case_polars_with_sweep(
+    case: &ravl_io::case::Case,
+    polars: &SpanPolars,
+    names: &[&str],
+    swept: bool,
+) -> Result<(), SaveCasePolarsError> {
+    let text = write_side_file_with_sweep(polars, &case.avl, names, swept)
+        .map_err(SaveCasePolarsError::Write)?;
     let side = ravl_io::case::companion_path(&case.avl_path, "polars");
     let dir = side.parent().unwrap_or_else(|| std::path::Path::new(""));
     let own = [&case.avl_path, &case.mass_path, &case.run_path, &side];
@@ -1746,6 +1815,13 @@ pub fn solve_case_with_polars(
             .solve(&case.avl, mesh, &point, deldes)
             .map_err(|e| CasePolarSolveError::Solve(PolarSolveError::Solve(e)));
     };
+    if case_polars_swept(case).map_err(CasePolarSolveError::Polars)? {
+        let session =
+            PolarSession::for_case(case, mesh, irun)?.ok_or(CasePolarSolveError::NoRunFile)?;
+        return session
+            .solve(prepared, &case.avl, mesh, &point, deldes)
+            .map_err(CasePolarSolveError::Solve);
+    }
     let ravl_io::case::RunFile::Read { tables, .. } = &case.run else {
         return Err(CasePolarSolveError::NoRunFile);
     };
@@ -1833,6 +1909,15 @@ pub fn trim_case_with_polars_clamps(
         .map(|t| (t, Vec::new()))
         .map_err(CasePolarSolveError::Trim);
     };
+    if case_polars_swept(case).map_err(CasePolarSolveError::Polars)? {
+        let session =
+            PolarSession::for_case(case, mesh, irun)?.ok_or(CasePolarSolveError::NoRunFile)?;
+        return session
+            .trim(
+                prepared, &case.avl, mesh, icon, conval, &start, deldes, niter, axes, opts,
+            )
+            .map_err(CasePolarSolveError::Trim);
+    }
     let ravl_io::case::RunFile::Read { tables, .. } = &case.run else {
         return Err(CasePolarSolveError::NoRunFile);
     };
@@ -2161,8 +2246,9 @@ pub struct PolarSession {
 impl PolarSession {
     /// The session of `case`'s side file and run case `irun`
     /// ([`case_polars`], [`strip_conditions_in_units`] with the mass
-    /// file's [`unit_scales`], SI without one); `None` when the case has no
-    /// side file.
+    /// file's [`unit_scales`], SI without one), [`PolarSession::swept`]
+    /// when the side file holds the [`SWEPT_KEYWORD`] line; `None` when the
+    /// case has no side file.
     ///
     /// # Errors
     /// [`CasePolarSolveError`]: the side file, no run file, an unknown
@@ -2191,12 +2277,16 @@ impl PolarSession {
         let conditions = case_conditions(case, mesh, parval)?;
         let weights = strip_weights(&case.avl)
             .map_err(|e| CasePolarSolveError::Solve(PolarSolveError::Spacing(e)))?;
-        Ok(Some(Self {
+        let session = Self {
             polars,
             weights,
             conditions,
             sweep_cos: None,
-        }))
+        };
+        if case_polars_swept(case).map_err(CasePolarSolveError::Polars)? {
+            return Ok(Some(session.swept(mesh)));
+        }
+        Ok(Some(session))
     }
 
     /// A session from polars and strip conditions held in memory (no

@@ -733,6 +733,22 @@ pub fn lifting_line_downwash(
     -w
 }
 
+/// Upward velocity (z, up positive) per unit circulation at `point` of a
+/// horseshoe vortex whose bound leg runs from `a` to `b` (a straight
+/// segment, `a` left of `b` for positive lift with x aft) and whose
+/// trailing legs run from `b` and `a` straight aft to `x = +∞`, as AVL's
+/// wake. Ahead of a lifting horseshoe it is upwash; far behind its middle
+/// it tends to the downwash `−2/(π |b − a|)` of two infinite lines.
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., sections
+/// 2.11 and 10.4 (Biot-Savart law of straight vortex segments, the
+/// horseshoe element).
+pub fn horseshoe_upwash(a: [f64; 3], b: [f64; 3], point: [f64; 3]) -> f64 {
+    let ra = [point[0] - a[0], point[1] - a[1], point[2] - a[2]];
+    let rb = [point[0] - b[0], point[1] - b[1], point[2] - b[2]];
+    bound_segment_w(ra, rb) + trailing_leg_w(rb) - trailing_leg_w(ra)
+}
+
 /// z velocity per unit circulation at `r1 = P − A`, `r2 = P − B` of the
 /// straight vortex segment from `A` to `B`.
 fn bound_segment_w(r1: [f64; 3], r2: [f64; 3]) -> f64 {
@@ -2530,6 +2546,24 @@ mod tests {
             let (cl, _, cdi) = ground_lifting_line_loads(ellipse, ar, 0.1, |_| 1.0, 400);
             assert!(cl * cl / (PI * ar * cdi) > 1.3, "{ar}: ground");
         }
+    }
+
+    #[test]
+    fn horseshoe_upwash_limits() {
+        let (a, b) = ([0.0, -0.5, 0.0], [0.0, 0.5, 0.0]);
+        // Far behind: two infinite lines, 2/(π b) down.
+        let far = horseshoe_upwash(a, b, [1e7, 0.0, 0.0]);
+        assert!((far + 2.0 / PI).abs() < 1e-6, "{far}");
+        // Upwash ahead, symmetric in y and z.
+        let p = horseshoe_upwash(a, b, [-1.0, 0.2, 0.1]);
+        assert!(p > 0.0);
+        let q = horseshoe_upwash(a, b, [-1.0, -0.2, -0.1]);
+        assert!((p - q).abs() < 1e-15, "{p} {q}");
+        // Far ahead the bound leg gives Γ b/(4π x²) and the trailing legs
+        // take half of it back: Γ b/(8π x²) for |x| ≫ b.
+        let x = 1e3;
+        let w = horseshoe_upwash(a, b, [-x, 0.0, 0.0]);
+        assert!((w / (1.0 / (8.0 * PI * x * x)) - 1.0).abs() < 1e-5, "{w}");
     }
 
     #[test]

@@ -78,7 +78,7 @@ fn a_valid_side_file_is_counted() {
     assert_eq!(code, Some(0));
     assert_eq!(
         with,
-        plain + "section.polars: 2 of 2 sections have a polar (2 polar tables)\n"
+        plain + "section.polars: 2 of 2 sections have a polar (2 polar tables)\n" + SUMMARY
     );
     std::fs::write(d.join("one.polars"), "# the root only\nWING, 1, root.csv\n").unwrap();
     let (code, one) = check(
@@ -87,9 +87,49 @@ fn a_valid_side_file_is_counted() {
     );
     assert_eq!(code, Some(0));
     assert!(
-        one.ends_with("\none.polars: 1 of 2 sections have a polar (1 polar table)\n"),
+        one.ends_with(
+            "\none.polars: 1 of 2 sections have a polar (1 polar table)\n\
+             WING  section 1: table 1, Re 5.000e5 to 2.000e6, Mach 0.00 to 0.00, cl -0.300 to 0.900\n\
+             WING  section 2: none\n"
+        ),
         "{one}"
     );
+}
+
+/// T1132: tests/data/polars' side file at a glance
+/// (`polar_summary_text`).
+const SUMMARY: &str = "\
+WING  section 1: table 1, Re 5.000e5 to 2.000e6, Mach 0.00 to 0.00, cl -0.300 to 0.900
+WING  section 2: table 2, Re 5.000e5 to 2.000e6, Mach 0.00 to 0.00, cl -0.280 to 0.850
+";
+
+/// T1132: a side file NAME.polars beside the .avl file is checked without
+/// `--polars`, as the flag would check it; `--polars` names another.
+#[test]
+fn a_side_file_beside_the_avl_file() {
+    let d = scratch("beside");
+    let (_, plain) = check(&d, &["check", "testcdcl-section.avl"]);
+    std::fs::copy(d.join("section.polars"), d.join("testcdcl-section.polars")).unwrap();
+    let (code, beside) = check(&d, &["check", "testcdcl-section.avl"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(
+        beside,
+        plain.clone()
+            + "testcdcl-section.polars: 2 of 2 sections have a polar (2 polar tables)\n"
+            + SUMMARY
+    );
+    std::fs::write(d.join("one.polars"), "WING, 2, tip.csv\n").unwrap();
+    let (_, other) = check(
+        &d,
+        &["check", "testcdcl-section.avl", "--polars", "one.polars"],
+    );
+    assert!(
+        other.ends_with("one.polars: 1 of 2 sections have a polar (1 polar table)\n\
+             WING  section 1: none\n\
+             WING  section 2: table 1, Re 5.000e5 to 2.000e6, Mach 0.00 to 0.00, cl -0.280 to 0.850\n"),
+        "{other}"
+    );
+    assert!(!other.contains("testcdcl-section.polars"), "{other}");
 }
 
 #[test]
@@ -186,7 +226,19 @@ fn json_holds_the_side_file() {
     assert_eq!(v, plain);
     assert_eq!(
         p,
-        serde_json::json!({"file": "section.polars", "sections_with_polar": 2, "sections": 2, "tables": 2})
+        serde_json::json!({
+            "file": "section.polars",
+            "sections_with_polar": 2,
+            "sections": 2,
+            "tables": 2,
+            // T1132: the summary, as serde writes the library's.
+            "summary": [
+                {"surface": "WING", "section": 1, "table": 0, "reynolds": [5e5, 2e6],
+                 "mach": [0.0, 0.0], "cl": [-0.3, 0.9]},
+                {"surface": "WING", "section": 2, "table": 1, "reynolds": [5e5, 2e6],
+                 "mach": [0.0, 0.0], "cl": [-0.28, 0.85]},
+            ],
+        })
     );
     std::fs::write(
         d.join("bad.polars"),
@@ -238,10 +290,10 @@ fn solve_with_the_polars() {
     );
     assert_eq!(code, Some(0));
     assert!(
-        out.ends_with(
-            "section.polars: 2 of 2 sections have a polar (2 polar tables)\n\
-             testcdcl-section.avl: solved 1 run case, 0 failed, 0 warnings\n"
-        ),
+        out.ends_with(&format!(
+            "section.polars: 2 of 2 sections have a polar (2 polar tables)\n{SUMMARY}\
+                 testcdcl-section.avl: solved 1 run case, 0 failed, 0 warnings\n"
+        )),
         "{out}"
     );
     // A side file whose run case can't give Reynolds numbers fails the

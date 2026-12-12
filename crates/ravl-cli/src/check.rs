@@ -279,6 +279,10 @@ pub fn run(
     polars: Option<&Path>,
 ) -> ExitCode {
     // With `json`, `controls` adds the list to the JSON object instead.
+    // T1132: without --polars, NAME.polars beside the .avl file, if any.
+    let beside = ravl_io::case::companion_path(path, "polars");
+    let polars =
+        polars.or_else(|| (!crate::input::is_stdin(path) && beside.is_file()).then_some(&*beside));
     let name = path.display().to_string();
     let bytes = match crate::input::read(path) {
         Ok(b) => b,
@@ -441,11 +445,12 @@ pub fn run(
 /// (T1102, T1161).
 enum SideReport {
     /// It reads: `with` of `total` sections have a polar, from `tables`
-    /// polar tables.
+    /// polar tables; `summary` per section (T1132).
     Counts {
         with: usize,
         total: usize,
         tables: usize,
+        summary: Vec<ravl_aero::polar::SectionPolarSummary>,
     },
     /// It stops at `line` with `message`.
     Stop { line: usize, message: String },
@@ -462,6 +467,7 @@ fn side_report(side: &Path, file: &AvlFile) -> Result<SideReport, String> {
             with: p.sections.iter().flatten().filter(|s| s.is_some()).count(),
             total: p.sections.iter().map(Vec::len).sum(),
             tables: p.tables.len(),
+            summary: ravl_aero::polar::polar_summary(&p, file),
         },
         Err(e) => {
             let line = match &e {
@@ -482,7 +488,9 @@ fn side_report(side: &Path, file: &AvlFile) -> Result<SideReport, String> {
 /// What `ravl check --polars FILE` (T1102) prints for the side file
 /// `side` of `file`: a stopping problem as `FILE:LINE: error: ...`
 /// (`true`: exit code 1), else `FILE: K of N sections have a polar (T
-/// polar tables)`. `Err` when the side file can't be read.
+/// polar tables)` followed by one line per section
+/// (`ravl_aero::polar::polar_summary_text`, T1132). `Err` when the side
+/// file can't be read.
 pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String> {
     let name = side.display().to_string();
     Ok(match side_report(side, file)? {
@@ -490,10 +498,12 @@ pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String
             with,
             total,
             tables,
+            summary,
         } => (
             format!(
-                "{name}: {with} of {total} sections have a polar ({tables} polar table{})\n",
-                if tables == 1 { "" } else { "s" }
+                "{name}: {with} of {total} sections have a polar ({tables} polar table{})\n{}",
+                if tables == 1 { "" } else { "s" },
+                ravl_aero::polar::polar_summary_text(&summary)
             ),
             false,
         ),
@@ -503,9 +513,10 @@ pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String
 
 /// `ravl check --polars FILE --json`'s `polars` object (T1161): the file
 /// as given and the counts of [`polars_text`]'s line (`sections_with_polar`,
-/// `sections`, `tables`), or its stop as `error` (`line`, `message`; a file
-/// that can't be read has line `null`). `true` when it stops (exit code
-/// 1).
+/// `sections`, `tables`) with the per-section `summary` (T1132:
+/// `ravl_aero::polar::SectionPolarSummary` as serde writes it), or its stop
+/// as `error` (`line`, `message`; a file that can't be read has line
+/// `null`). `true` when it stops (exit code 1).
 pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
     use serde_json::json;
     let name = side.display().to_string();
@@ -514,8 +525,15 @@ pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
             with,
             total,
             tables,
+            summary,
         }) => (
-            json!({"file": name, "sections_with_polar": with, "sections": total, "tables": tables}),
+            json!({
+                "file": name,
+                "sections_with_polar": with,
+                "sections": total,
+                "tables": tables,
+                "summary": serde_json::to_value(&summary).expect("the summary serializes"),
+            }),
             false,
         ),
         Ok(SideReport::Stop { line, message }) => (

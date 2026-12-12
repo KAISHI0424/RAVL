@@ -307,7 +307,7 @@ hinge`, `ravl shear`, `ravl loads`): a trimmed case is trimmed with the
 polars first. Here a copy of test.avl, `test-polars.avl`, has a run file
 beside it (`test-polars.run`) that trims the elevator for zero pitching
 moment at 30 m/s; the section moments of the wing and stabilizer polars
-(`test.polars`) move the trimmed elevator from 9.29 to 8.57 degrees,
+(`wing-stab.polars`) move the trimmed elevator from 9.29 to 8.57 degrees,
 which the hinge moments show, and the loads' viscous lines hold the
 polars' drag:
 
@@ -320,7 +320,7 @@ H-stab, 2, root.csv
 ```
 
 ```console
-$ ravl derivs test-polars.avl --polars test.polars --alpha-dot
-$ ravl hinge test-polars.avl --polars test.polars
-$ ravl loads test-polars.avl --polars test.polars -o test-loads.csv
+$ ravl derivs test-polars.avl --polars wing-stab.polars --alpha-dot
+$ ravl hinge test-polars.avl --polars wing-stab.polars
+$ ravl loads test-polars.avl --polars wing-stab.polars -o test-loads.csv
 ```

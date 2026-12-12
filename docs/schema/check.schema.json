@@ -12,6 +12,14 @@
     }
   ],
   "$defs": {
+    "polar_range": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
     "warning": {
       "type": "object",
       "properties": {
@@ -97,13 +105,55 @@
                 "tables": {
                   "type": "integer",
                   "minimum": 0
+                },
+                "summary": {
+                  "description": "T1132: per surface (file order) and section, the table it uses (from 0, null for none) and that table's Reynolds, Mach and cl ranges [smallest, largest] (zeros without a polar).",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "surface": {
+                        "type": "string"
+                      },
+                      "section": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "table": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 0
+                      },
+                      "reynolds": {
+                        "$ref": "#/$defs/polar_range"
+                      },
+                      "mach": {
+                        "$ref": "#/$defs/polar_range"
+                      },
+                      "cl": {
+                        "$ref": "#/$defs/polar_range"
+                      }
+                    },
+                    "required": [
+                      "surface",
+                      "section",
+                      "table",
+                      "reynolds",
+                      "mach",
+                      "cl"
+                    ],
+                    "additionalProperties": false
+                  }
                 }
               },
               "required": [
                 "file",
                 "sections_with_polar",
                 "sections",
-                "tables"
+                "tables",
+                "summary"
               ],
               "additionalProperties": false
             },

@@ -94,11 +94,13 @@ fn every_recipe_runs() {
     .unwrap();
     std::fs::copy(
         workspace_root().join("tests/data/polars/test.polars"),
-        dir.join("test.polars"),
+        dir.join("wing-stab.polars"),
     )
     .unwrap();
     // The side files and keystrokes shown on the page are the ones used.
-    for f in ["section.polars", "plane-switches.keys", "test.polars"] {
+    // (Not test.polars: a side file beside test.avl would join its
+    // `ravl check` report, T1132.)
+    for f in ["section.polars", "plane-switches.keys", "wing-stab.polars"] {
         let shown = std::fs::read_to_string(dir.join(f)).unwrap();
         assert!(page.contains(&format!("```text\n{shown}```\n")), "{f}");
     }
@@ -173,7 +175,7 @@ fn every_recipe_runs() {
         row.split_whitespace().nth(2).unwrap().to_string()
     };
     assert_eq!(
-        elevator("ravl hinge test-polars.avl --polars test.polars"),
+        elevator("ravl hinge test-polars.avl --polars wing-stab.polars"),
         "8.565"
     );
     assert_eq!(elevator("ravl hinge test-polars.avl"), "9.286");

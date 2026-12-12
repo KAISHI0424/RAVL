@@ -189,6 +189,28 @@ fn at(path: &Path, e: DataError) -> DataError {
     DataError(format!("{}: {}", path.display(), e.0))
 }
 
+/// Words split further where a `+` or `-` follows a digit or a point, as
+/// where two of AVL's fixed-width numbers touch (`-0.558E-01-0.335E-14`
+/// is `-0.558E-01` and `-0.335E-14`); an exponent's sign (after `E`) and
+/// words of text (`d(alpha)`, `x-y`) stay whole. Replay comparisons use
+/// it when the two sides split into different numbers of words.
+#[must_use]
+pub fn split_touching<'a>(words: &[&'a str]) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    for w in words {
+        let b = w.as_bytes();
+        let mut start = 0;
+        for i in 1..b.len() {
+            if (b[i] == b'-' || b[i] == b'+') && (b[i - 1].is_ascii_digit() || b[i - 1] == b'.') {
+                out.push(&w[start..i]);
+                start = i;
+            }
+        }
+        out.push(&w[start..]);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

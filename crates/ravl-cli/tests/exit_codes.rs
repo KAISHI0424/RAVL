@@ -93,7 +93,10 @@ fn every_row_gives_its_code() {
     .unwrap();
     // T1215: polar.avl with a design variable on its wing tip, for
     // `ravl polars --design`.
-    let avl = std::fs::read_to_string(dir.join("polar.avl")).unwrap();
+    // Windows checks text files out with CRLF line ends.
+    let avl = std::fs::read_to_string(dir.join("polar.avl"))
+        .unwrap()
+        .replace("\r\n", "\n");
     let tip = "0.2     5.0    1.0     0.6     0.0   0          0\n";
     assert_eq!(avl.matches(tip).count(), 1);
     std::fs::write(

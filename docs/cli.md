@@ -418,10 +418,10 @@ Usage: `ravl polars [OPTIONS] --alpha <DEG,...> <FILE>`
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
-| `--case` | `<N>` | `1` | The run case, from 1; its other variables stay at its state (trimmed from a fresh session when it needs trim) |
+| `--case` | `<N\|all>` | `1` | The run case, from 1; its other variables stay at its state (trimmed from a fresh session when it needs trim). Or all, or a list of cases and ranges such as 1,3 or 2-4, each written as NAME_caseK.csv (K the case; .json with --json) into the folder --output names |
 | `--alpha` | `<DEG,...>` |  | The angles of attack (degrees), comma-separated |
-| `-o`, `--output` | `<FILE>` |  | Write the CSV (or the JSON) into this file instead of standard output |
-| `--force` |  |  | Replace an existing --output file |
+| `-o`, `--output` | `<FILE\|DIR>` |  | Write the CSV (or the JSON) into this file instead of standard output; with several run cases, the folder for their files (made if missing) |
+| `--force` |  |  | Replace an existing --output file (or case files in the folder) |
 | `--json` |  |  | Write the sweep as JSON instead of CSV: one object per alpha with its strips (docs/schema/polars.schema.json) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 

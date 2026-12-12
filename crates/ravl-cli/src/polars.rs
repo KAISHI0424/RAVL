@@ -11,15 +11,21 @@ use ravl_aero::polar::PolarSession;
 use ravl_aero::{AxisOptions, DirectError, Prepared, Session, TRIM_ITERATIONS};
 use ravl_io::case::{Case, RunFile, companion_path};
 
+use ravl_cli::cli::CaseArg;
+use ravl_geom::mesh::Mesh;
+
 use crate::modes::{load, wanted_cases};
 
-/// Runs `ravl polars`: the CSV on stdout (or into `output`), errors on
-/// stderr. Exit code 1 when the files can't be read, the case has no
-/// side file, the run case doesn't exist or can't be trimmed, or a state
-/// doesn't solve.
+/// Runs `ravl polars`: the CSV (or JSON) on stdout (or into `output`),
+/// notes and errors on stderr. With several run cases (`--case all` or a
+/// list, task T1168) `output` is a folder, made if missing, that gets
+/// `NAME_caseK.csv` (`.json` with `json`) for each case K, each path
+/// listed on stdout. Exit code 1 when the files can't be read, the case
+/// has no side file, a run case doesn't exist or can't be trimmed, a
+/// state doesn't solve, or a file can't be written.
 pub fn run(
     path: &Path,
-    case: usize,
+    case: CaseArg,
     alphas: &[f64],
     (output, force): (Option<&Path>, bool),
     (json, quiet): (bool, bool),
@@ -28,7 +34,15 @@ pub fn run(
         eprintln!("ravl polars: {msg}");
         ExitCode::FAILURE
     };
+    let several = !matches!(case, CaseArg::One(_));
+    if several && output.is_none() {
+        return fail(
+            "several run cases need --output DIR: each case's polars go into DIR/NAME_case<k>.csv"
+                .to_string(),
+        );
+    }
     if let Some(out) = output
+        && !several
         && !force
         && std::fs::symlink_metadata(out).is_ok()
     {
@@ -53,9 +67,10 @@ pub fn run(
         RunFile::Read { tables, .. } => tables.nrun,
         _ => 0,
     };
-    if let Err(msg) = wanted_cases(ravl_cli::cli::CaseArg::One(case), n, &loaded.run_name) {
-        return fail(msg);
-    }
+    let cases = match wanted_cases(case, n, &loaded.run_name) {
+        Ok(c) => c,
+        Err(msg) => return fail(msg),
+    };
     let mass_path = companion_path(path, "mass");
     let case_files = Case {
         avl_path: path.to_path_buf(),
@@ -65,113 +80,166 @@ pub fn run(
         run_path: companion_path(path, "run"),
         run: loaded.run,
     };
-    let (file, mesh) = (&case_files.avl, &loaded.mesh);
-    let session = match PolarSession::for_case(&case_files, mesh, case - 1) {
-        Ok(Some(s)) => s,
-        Ok(None) => unreachable!("the side file is there"),
-        Err(e) => return fail(format!("run case {case} of {}: {e}", path.display())),
+    let sweep = Sweep {
+        path,
+        case: &case_files,
+        mesh: &loaded.mesh,
+        run_name: &loaded.run_name,
+        side: &side,
+        alphas,
+        json,
     };
-    // The run case's state: as given, or trimmed from a fresh session.
-    let axes = AxisOptions::default();
-    let deldes = vec![0.0; mesh.n_designs];
-    let base = match ravl_aero::operating_point(
-        &case_files.run,
-        &file.header,
-        mesh.n_controls,
-        case - 1,
-        axes,
-    ) {
-        Ok(p) => p,
-        Err(DirectError::Trimmed { .. }) => {
-            let c = match ravl_aero::case_constraints(
-                &case_files.run,
-                &file.header,
-                mesh.n_controls,
-                case - 1,
-            ) {
-                Ok(c) => c,
-                Err(e) => return fail(format!("{}: {e}", loaded.run_name)),
-            };
-            match Session::new().exec(file, mesh, &c, &deldes, TRIM_ITERATIONS, axes) {
-                Ok(t) => t.point,
-                Err(e) => {
-                    return fail(format!(
-                        "run case {case} of {}: {}",
-                        loaded.run_name,
-                        e.to_string().trim_end()
-                    ));
-                }
-            }
-        }
-        Err(e) => return fail(format!("{}: {e}", loaded.run_name)),
-    };
-    let points: Vec<_> = alphas
-        .iter()
-        .map(|a| {
-            let mut p = base.clone();
-            p.alpha = a.to_radians();
-            p
-        })
-        .collect();
-    let prep = match Prepared::new(file, mesh, base.mach, base.xyz_ref, base.xyz_ref) {
-        Ok(p) => p,
-        Err(e) => return fail(format!("can't solve run case {case}: {e}")),
-    };
-    let csv = match session.strip_polars_csv_for(&prep, file, mesh, &points) {
-        Ok(c) => c,
-        Err(e) => return fail(format!("run case {case} of {}: {e}", path.display())),
-    };
-    // T1169: the strips whose lookups went past a table's edge at each
-    // alpha, as `solve --polars` notes them (the same solves: the session
-    // is not swept, so every strip's Mach number is the run case's, and
-    // no design deflections, as `strip_polars_csv_for` solves).
-    let clamps = ravl_aero::polar::solve_batch_with_polars_clamps(
-        &prep,
-        file,
-        mesh,
-        &points,
-        &[],
-        Some(&session.polars),
-        &session.conditions.reynolds,
-    );
-    for (a, r) in alphas.iter().zip(&clamps) {
-        if let Ok((_, c)) = r
-            && !c.is_empty()
-        {
-            eprintln!(
-                "ravl polars: warning: run case {case} of {} at alpha {a}: {}",
-                path.display(),
-                crate::solve::clamp_note(c)
-            );
-        }
+    if !several {
+        let text = match sweep.text(cases[0]) {
+            Ok(t) => t,
+            Err(msg) => return fail(msg),
+        };
+        return match write(output, force, &text) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(msg) => fail(msg),
+        };
     }
-    let text = if json {
-        let mut t = polars_json(&csv, alphas, (path, &loaded.run_name, &side), case).to_string();
-        t.push('\n');
-        t
-    } else {
-        csv
-    };
-    let csv = text;
-    let written = match output {
+    let dir = output.expect("checked above");
+    if let Err(e) = std::fs::create_dir_all(dir) {
+        return fail(format!("can't make {}: {e}", dir.display()));
+    }
+    let stem = path
+        .file_stem()
+        .map_or_else(|| "polars".into(), |s| s.to_string_lossy().into_owned());
+    let ext = if json { "json" } else { "csv" };
+    for k in cases {
+        let file = dir.join(format!("{stem}_case{k}.{ext}"));
+        let text = match sweep.text(k) {
+            Ok(t) => t,
+            Err(msg) => return fail(msg),
+        };
+        if let Err(msg) = write(Some(&file), force, &text) {
+            return fail(msg);
+        }
+        println!("{}", file.display());
+    }
+    ExitCode::SUCCESS
+}
+
+/// Writes `text` into `out` (an existing file refused unless `force`), or
+/// onto stdout.
+fn write(out: Option<&Path>, force: bool, text: &str) -> Result<(), String> {
+    match out {
         Some(out) => if force {
-            std::fs::write(out, csv.as_bytes())
+            std::fs::write(out, text.as_bytes())
         } else {
             std::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
                 .open(out)
-                .and_then(|mut f| f.write_all(csv.as_bytes()))
+                .and_then(|mut f| f.write_all(text.as_bytes()))
         }
-        .map_err(|e| format!("can't write {}: {e}", out.display())),
+        .map_err(|e| {
+            let why = if e.kind() == std::io::ErrorKind::AlreadyExists {
+                "it exists; add --force to replace it".to_string()
+            } else {
+                e.to_string()
+            };
+            format!("can't write {}: {why}", out.display())
+        }),
         None => std::io::stdout()
             .lock()
-            .write_all(csv.as_bytes())
+            .write_all(text.as_bytes())
             .map_err(|e| format!("can't write the output: {e}")),
-    };
-    match written {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(msg) => fail(msg),
+    }
+}
+
+/// One `ravl polars` run: the case, its lattice and the sweep asked for.
+struct Sweep<'a> {
+    path: &'a Path,
+    case: &'a Case,
+    mesh: &'a Mesh,
+    run_name: &'a str,
+    side: &'a Path,
+    alphas: &'a [f64],
+    json: bool,
+}
+
+impl Sweep<'_> {
+    /// Run case `k`'s (from 1) sweep as CSV or JSON, its clamp notes
+    /// printed on stderr (T1169), or the error message.
+    fn text(&self, k: usize) -> Result<String, String> {
+        let (path, file, mesh) = (self.path, &self.case.avl, self.mesh);
+        let session = match PolarSession::for_case(self.case, mesh, k - 1) {
+            Ok(Some(s)) => s,
+            Ok(None) => unreachable!("the side file is there"),
+            Err(e) => return Err(format!("run case {k} of {}: {e}", path.display())),
+        };
+        // The run case's state: as given, or trimmed from a fresh session.
+        let axes = AxisOptions::default();
+        let deldes = vec![0.0; mesh.n_designs];
+        let run = &self.case.run;
+        let base = match ravl_aero::operating_point(run, &file.header, mesh.n_controls, k - 1, axes)
+        {
+            Ok(p) => p,
+            Err(DirectError::Trimmed { .. }) => {
+                let c = ravl_aero::case_constraints(run, &file.header, mesh.n_controls, k - 1)
+                    .map_err(|e| format!("{}: {e}", self.run_name))?;
+                Session::new()
+                    .exec(file, mesh, &c, &deldes, TRIM_ITERATIONS, axes)
+                    .map_err(|e| {
+                        format!(
+                            "run case {k} of {}: {}",
+                            self.run_name,
+                            e.to_string().trim_end()
+                        )
+                    })?
+                    .point
+            }
+            Err(e) => return Err(format!("{}: {e}", self.run_name)),
+        };
+        let points: Vec<_> = self
+            .alphas
+            .iter()
+            .map(|a| {
+                let mut p = base.clone();
+                p.alpha = a.to_radians();
+                p
+            })
+            .collect();
+        let prep = Prepared::new(file, mesh, base.mach, base.xyz_ref, base.xyz_ref)
+            .map_err(|e| format!("can't solve run case {k}: {e}"))?;
+        let csv = session
+            .strip_polars_csv_for(&prep, file, mesh, &points)
+            .map_err(|e| format!("run case {k} of {}: {e}", path.display()))?;
+        // T1169: the strips whose lookups went past a table's edge at each
+        // alpha, as `solve --polars` notes them (the same solves: the
+        // session is not swept, so every strip's Mach number is the run
+        // case's, and no design deflections, as `strip_polars_csv_for`
+        // solves).
+        let clamps = ravl_aero::polar::solve_batch_with_polars_clamps(
+            &prep,
+            file,
+            mesh,
+            &points,
+            &[],
+            Some(&session.polars),
+            &session.conditions.reynolds,
+        );
+        for (a, r) in self.alphas.iter().zip(&clamps) {
+            if let Ok((_, c)) = r
+                && !c.is_empty()
+            {
+                eprintln!(
+                    "ravl polars: warning: run case {k} of {} at alpha {a}: {}",
+                    path.display(),
+                    crate::solve::clamp_note(c)
+                );
+            }
+        }
+        Ok(if self.json {
+            let mut t =
+                polars_json(&csv, self.alphas, (path, self.run_name, self.side), k).to_string();
+            t.push('\n');
+            t
+        } else {
+            csv
+        })
     }
 }
 

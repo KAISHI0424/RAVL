@@ -310,3 +310,92 @@ fn clamp_notes_name_the_library_clamps() {
     let cl = |c: &StripClamps| c.iter().filter(|(_, k)| k.cl).count();
     assert!(cl(&c[0]) < cl(&c[1]) && cl(&c[1]) > 10, "{c:?}");
 }
+
+/// T1168: `--case all -o DIR` writes `NAME_caseK.csv` per run case, each
+/// equal to `--case K`'s output byte for byte (`.json` with `--json`); an
+/// existing file is refused without `--force`; several cases need
+/// `--output`.
+#[test]
+fn every_case_into_a_folder() {
+    let d = scratch("cases");
+    // test.run with a second run case trimmed at alpha 2 instead of 4.
+    let one = std::fs::read_to_string(d.join("test.run")).unwrap();
+    let two = one.replace("Run case  1:", "Run case  2:").replace(
+        " alpha        ->  alpha       =   4.00000",
+        " alpha        ->  alpha       =   2.00000",
+    );
+    assert_ne!(one, two);
+    std::fs::write(d.join("two.run"), format!("{one}{two}")).unwrap();
+    std::fs::copy(d.join("test.avl"), d.join("two.avl")).unwrap();
+    std::fs::copy(d.join("test.polars"), d.join("two.polars")).unwrap();
+    let sep = std::path::MAIN_SEPARATOR;
+    for (json, ext) in [(false, "csv"), (true, "json")] {
+        let mut args = vec!["polars", "two.avl", "--alpha", "0,2", "-q"];
+        if json {
+            args.push("--json");
+        }
+        let all = [&args[..], &["--case", "all", "-o", "out"]].concat();
+        let out = ravl(&d, &all);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        assert_eq!(
+            text(&out.stdout),
+            format!("out{sep}two_case1.{ext}\nout{sep}two_case2.{ext}\n")
+        );
+        let mut files = Vec::new();
+        for k in ["1", "2"] {
+            let single = ravl(&d, &[&args[..], &["--case", k]].concat());
+            assert_eq!(single.status.code(), Some(0));
+            let file = std::fs::read_to_string(d.join(format!("out/two_case{k}.{ext}"))).unwrap();
+            assert_eq!(file, text(&single.stdout), "case {k} {ext}");
+            files.push(file);
+        }
+        assert_ne!(files[0], files[1]);
+        // Again: refused without --force, written with it.
+        let again = ravl(&d, &all);
+        assert_eq!(again.status.code(), Some(1));
+        assert_eq!(text(&again.stdout), "");
+        assert_eq!(
+            text(&again.stderr).lines().last(),
+            Some(
+                format!(
+                    "ravl polars: can't write out{sep}two_case1.{ext}: it exists; add --force to replace it"
+                )
+                .as_str()
+            )
+        );
+        let forced = ravl(&d, &[&all[..], &["--force"]].concat());
+        assert_eq!(forced.status.code(), Some(0));
+        assert_eq!(
+            std::fs::read_to_string(d.join(format!("out/two_case2.{ext}"))).unwrap(),
+            files[1]
+        );
+    }
+    // A list names its cases in order; several cases need --output.
+    let out = ravl(
+        &d,
+        &[
+            "polars", "two.avl", "--alpha", "0", "-q", "--case", "2,1", "-o", "list",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        text(&out.stdout),
+        format!("list{sep}two_case2.csv\nlist{sep}two_case1.csv\n")
+    );
+    let out = ravl(&d, &["polars", "two.avl", "--alpha", "0", "--case", "all"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(text(&out.stdout), "");
+    assert_eq!(
+        text(&out.stderr),
+        "ravl polars: several run cases need --output DIR: each case's polars go into DIR/NAME_case<k>.csv\n"
+    );
+    let out = ravl(
+        &d,
+        &["polars", "two.avl", "--alpha", "0", "--case", "3", "-q"],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        text(&out.stderr),
+        "ravl polars: two.run has 2 run cases, not 3\n"
+    );
+}

@@ -867,9 +867,12 @@ pub enum Command {
         /// file for the units, beside it)
         file: PathBuf,
         /// The run case, from 1; its other variables stay at its state
-        /// (trimmed from a fresh session when it needs trim)
-        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
-        case: usize,
+        /// (trimmed from a fresh session when it needs trim). Or all, or a
+        /// list of cases and ranges such as 1,3 or 2-4, each written as
+        /// NAME_caseK.csv (K the case; .json with --json) into the folder
+        /// --output names
+        #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
+        case: CaseArg,
         /// The angles of attack (degrees), comma-separated
         #[arg(
             long,
@@ -881,10 +884,11 @@ pub enum Command {
         )]
         alpha: Vec<f64>,
         /// Write the CSV (or the JSON) into this file instead of standard
-        /// output
-        #[arg(short, long, value_name = "FILE")]
+        /// output; with several run cases, the folder for their files
+        /// (made if missing)
+        #[arg(short, long, value_name = "FILE|DIR")]
         output: Option<PathBuf>,
-        /// Replace an existing --output file
+        /// Replace an existing --output file (or case files in the folder)
         #[arg(long, requires = "output")]
         force: bool,
         /// Write the sweep as JSON instead of CSV: one object per alpha

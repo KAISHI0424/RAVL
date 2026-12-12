@@ -9,17 +9,17 @@ ravl\-polars \- Write each strip\*(Aqs polar over an alpha sweep (a RAVL additio
 Write each strip\*(Aqs polar over an alpha sweep (a RAVL addition): the run case\*(Aqs state solved with the section polars beside the .avl file (NAME.polars) at each alpha, every strip\*(Aqs Reynolds and Mach number, alpha, cl, cd and cm with its table\*(Aqs cd and cm at that cl, as CSV
 .SH OPTIONS
 .TP
-\fB\-\-case\fR \fI<N>\fR [default: 1]
-The run case, from 1; its other variables stay at its state (trimmed from a fresh session when it needs trim)
+\fB\-\-case\fR \fI<N|all>\fR [default: 1]
+The run case, from 1; its other variables stay at its state (trimmed from a fresh session when it needs trim). Or all, or a list of cases and ranges such as 1,3 or 2\-4, each written as NAME_caseK.csv (K the case; .json with \-\-json) into the folder \-\-output names
 .TP
 \fB\-\-alpha\fR \fI<DEG,...>\fR
 The angles of attack (degrees), comma\-separated
 .TP
-\fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
-Write the CSV (or the JSON) into this file instead of standard output
+\fB\-o\fR, \fB\-\-output\fR \fI<FILE|DIR>\fR
+Write the CSV (or the JSON) into this file instead of standard output; with several run cases, the folder for their files (made if missing)
 .TP
 \fB\-\-force\fR
-Replace an existing \-\-output file
+Replace an existing \-\-output file (or case files in the folder)
 .TP
 \fB\-\-json\fR
 Write the sweep as JSON instead of CSV: one object per alpha with its strips (docs/schema/polars.schema.json)

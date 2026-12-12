@@ -5,7 +5,8 @@ on this page runs on AVL's sample files (`reference/avl-3.52/runs`); a test
 (`crates/ravl-cli/tests/cli_recipes.rs`) runs each block in order in a copy
 of that folder and checks the output shown. Run `ravl <command> --help` for
 every option, and see [cli.md](cli.md) for the full reference and
-[cli-json.md](cli-json.md) for the JSON output.
+[cli-json.md](cli-json.md) for the JSON output; [designs.md](designs.md)
+says how the commands take design variables.
 
 ## Look at a configuration and its run cases
 

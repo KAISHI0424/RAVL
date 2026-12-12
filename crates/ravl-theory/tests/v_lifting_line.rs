@@ -16,8 +16,8 @@
 //!   largest: k / Γ (k = Fz_u / CL_ff², Γ the dihedral in radians) is
 //!   0.0926, 0.0665, 0.0549, 0.0511 for nc 1, 2, 4, 8 at 10° (0.0942 to
 //!   0.0514 at 30°). Each doubling removes less than half of the previous
-//!   change (0.45, then 0.33), so it converges, to about 0.049. T498's
-//!   0.055 is the nc 4 value. With one chordwise vortex the "lifting
+//!   change (0.45, then 0.33), so it converges (to 0.0501, T2000, not
+//!   the 0.049 these ratios suggest). T498's 0.055 is the nc 4 value. With one chordwise vortex the "lifting
 //!   line" overstates it by about 90%.
 
 use std::f64::consts::PI;

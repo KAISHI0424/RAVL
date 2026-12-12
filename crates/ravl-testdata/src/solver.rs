@@ -86,7 +86,7 @@ pub const VISCOUS_CASES: [&str; 2] = ["testcdcl-section", "testcdcl_surface"];
 /// [`crate::noise_unit_floor`] and `gap`'s 1e-11 of peak off glibc.
 /// The solver checks (AIC, unit solutions, GAMSUM, VELSUM) run on them too;
 /// they are kept apart from [`SOLVER_CASES`], whose counts many tests pin.
-pub const EXTRA_SOLVER_CASES: [&str; 39] = [
+pub const EXTRA_SOLVER_CASES: [&str; 42] = [
     "btest",
     "btest2",
     "circle",
@@ -129,7 +129,16 @@ pub const EXTRA_SOLVER_CASES: [&str; 39] = [
     // T820, T835: under Kaishi's rules of 2026-12-12.
     "h",
     "gap",
+    // T363: vanilla at Mach 0.3, 0.6 and 0.8 ([`MACH_CASES`]).
+    "vanilla-m03",
+    "vanilla-m06",
+    "vanilla-m08",
 ];
+
+/// T363: copies of vanilla with the header's Mach set to 0.3, 0.6 and
+/// 0.8, in `tests/data/machdumps` ([`crate::solver_case_dir`]), so
+/// Prandtl-Glauert is checked through the whole solver chain.
+pub const MACH_CASES: [&str; 3] = ["vanilla-m03", "vanilla-m06", "vanilla-m08"];
 
 /// The flight state of a solver dump's GAMSUM rows.
 #[derive(Debug, Clone, Copy, PartialEq)]

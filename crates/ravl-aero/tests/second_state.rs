@@ -74,7 +74,7 @@ use ravl_geom::input::load_avl_bytes;
 use ravl_geom::mesh::Mesh;
 use ravl_testdata::{
     EXTRA_SOLVER_CASES, ForceRow, SOLVER_CASES, SolverDump, VISCOUS_CASES, noise_unit_floor,
-    reference_solver, runs_dir,
+    reference_solver,
 };
 
 type AvlFile = ravl_io::avl::AvlFile;
@@ -94,14 +94,14 @@ fn rel(case: &str) -> f64 {
     }
 }
 
-/// Values compared over all 47 samples.
-const PINNED_TOTAL: usize = 32_712;
+/// Values compared over all 50 samples.
+const PINNED_TOTAL: usize = 34_125;
 
 /// `DCP_U` values compared over all samples (T821).
-const PINNED_DCP_U: usize = 13_848;
+const PINNED_DCP_U: usize = 14_532;
 
 /// Hinge values compared over all samples with controls (T822).
-const PINNED_HINGE: usize = 546;
+const PINNED_HINGE: usize = 630;
 
 /// Units whose `DCP_U` AVL leaves at exactly zero on every sampled row
 /// (0-based: 1 is the side velocity v, as in their unit solutions).
@@ -114,7 +114,7 @@ const PINNED_ZERO_UNITS: [(&str, usize); 5] = [
 ];
 
 fn load(case: &str) -> (AvlFile, Mesh) {
-    let dir = runs_dir();
+    let dir = ravl_testdata::solver_case_dir(case);
     let bytes = std::fs::read(dir.join(format!("{case}.avl"))).unwrap();
     let latin1 = ravl_io::text::decode(&bytes).latin1;
     let file = load_avl_bytes(&bytes, &dir).unwrap_or_else(|e| panic!("{case}: {e}"));
@@ -356,7 +356,7 @@ fn ravls_solve_matches_aero_at_the_second_state() {
         assert_eq!(*n, 9 * s.strips.len() + 10 + 54 + s.dcp.len(), "{case}");
     }
     assert_eq!(counts.iter().map(|c| c.1).sum::<usize>(), PINNED_TOTAL);
-    assert_eq!(counts.len(), 47);
+    assert_eq!(counts.len(), 50);
 }
 
 /// A fresh chain at `flow` up to SFFORC's vortex forces, built from the
@@ -475,8 +475,8 @@ fn hinge_moments_at_the_second_state_are_avls() {
         with_controls.push(case);
     }
     assert_eq!(n, PINNED_HINGE);
-    // 78 controls on 31 samples.
-    assert_eq!(with_controls.len(), 31);
+    // 90 controls on 34 samples.
+    assert_eq!(with_controls.len(), 34);
 }
 
 #[test]
@@ -497,7 +497,7 @@ fn trefftz_plane_at_the_second_state_is_avls() {
             n += 1;
         }
     }
-    assert_eq!(n, 4 * 47);
+    assert_eq!(n, 4 * 50);
 }
 
 #[test]
@@ -524,7 +524,7 @@ fn control_and_design_sensitivities_at_the_second_state_are_avls() {
         }
     }
     // 77 controls on 30 samples and 10 design variables on 6: 9 values each.
-    assert_eq!((n, blocks), (792, 37));
+    assert_eq!((n, blocks), (900, 40));
 }
 
 #[test]
@@ -572,8 +572,8 @@ fn surface_forces_at_the_second_state_are_avls() {
         let avl: Vec<[f64; 9]> = avl.iter().map(row_vals).collect();
         n += compare(case, "S2SURF", &ours, &avl);
     }
-    // 171 surfaces (images included), 9 values each.
-    assert_eq!(n, 171 * 9);
+    // 186 surfaces (images included), 9 values each.
+    assert_eq!(n, 186 * 9);
 }
 
 #[test]
@@ -622,8 +622,8 @@ fn spanloading_at_the_second_state_is_avls() {
             }
         }
     }
-    // 3044 strips, 9 values each.
-    assert_eq!(n, 3044 * 9);
+    // 3167 strips, 9 values each.
+    assert_eq!(n, 3167 * 9);
 }
 
 const SPAN_NAMES: [&str; 9] = [
@@ -664,7 +664,7 @@ fn viscous_drag_at_the_second_state_is_avls() {
         }
     }
     assert_eq!(with_polars, ["testcdcl-section", "testcdcl_surface"]);
-    assert_eq!(n, 3044 + 171);
+    assert_eq!(n, 3167 + 186);
 }
 
 /// AERO's baseline drag value.
@@ -707,7 +707,7 @@ fn baseline_drag_at_the_second_state_is_avls() {
         n += compare(case, "S3TOTU", &ours, &avl);
         n += avl_difference_is_cdrefs(case, s);
     }
-    assert_eq!(n, 47 * (9 + 54 + 9 + 54 + 1));
+    assert_eq!(n, 50 * (9 + 54 + 9 + 54 + 1));
 }
 
 /// AVL's S3 minus S2 rows against AERO's baseline-drag terms: returns the
@@ -803,5 +803,5 @@ fn totals_at_the_third_state_are_avls() {
         let avl: Vec<[f64; 9]> = s.third_total_u.iter().map(row_vals).collect();
         n += compare(case, "S4TOTU", &ours, &avl) + 1;
     }
-    assert_eq!(n, 47 * (9 + 1 + 54));
+    assert_eq!(n, 50 * (9 + 1 + 54));
 }

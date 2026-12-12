@@ -117,6 +117,18 @@ pub fn runs_dir() -> PathBuf {
         .join("runs")
 }
 
+/// The folder holding a solver-dump sample's `.avl` file: AVL's sample
+/// folder, or `tests/data/machdumps` for T363's copies of vanilla at other
+/// Mach numbers ([`crate::solver::MACH_CASES`]).
+#[must_use]
+pub fn solver_case_dir(case: &str) -> PathBuf {
+    if solver::MACH_CASES.contains(&case) {
+        workspace_root().join("tests/data/machdumps")
+    } else {
+        runs_dir()
+    }
+}
+
 /// Folder with the reference outputs, one subfolder per sample.
 pub fn outputs_dir() -> PathBuf {
     workspace_root().join("reference").join("outputs")

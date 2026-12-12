@@ -19,11 +19,11 @@ use ravl_geom::input::load_avl_bytes;
 use ravl_geom::mesh::Mesh;
 use ravl_testdata::{
     EXTRA_SOLVER_CASES, SOLVER_CASES, SolverDump, VelRow, noise_unit_floor, reference_solver,
-    runs_dir, solver_rows,
+    solver_rows,
 };
 
 fn load(case: &str) -> (ravl_io::avl::AvlFile, Mesh) {
-    let dir = runs_dir();
+    let dir = ravl_testdata::solver_case_dir(case);
     let bytes = std::fs::read(dir.join(format!("{case}.avl"))).unwrap();
     let latin1 = ravl_io::text::decode(&bytes).latin1;
     let file = load_avl_bytes(&bytes, &dir).unwrap_or_else(|e| panic!("{case}: {e}"));
@@ -277,7 +277,7 @@ fn velocities_of_the_extra_samples_are_avls() {
         [
             44, 44, 72, 96, 96, 50, 50, 50, 50, 50, 50, 100, 50, 50, 285, 128, 100, 288, 294, 198,
             192, 352, 352, 410, 410, 500, 604, 640, 660, 768, 774, 774, 960, 1038, 1398, 1550,
-            1618, 768, 1080
+            1618, 768, 1080, 294, 294, 294
         ]
     );
 }

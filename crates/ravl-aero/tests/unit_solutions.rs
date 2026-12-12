@@ -13,12 +13,10 @@ use ravl_aero::{
 };
 use ravl_geom::input::load_avl_bytes;
 use ravl_geom::mesh::Mesh;
-use ravl_testdata::{
-    EXTRA_SOLVER_CASES, SOLVER_CASES, noise_unit_floor, reference_solver, runs_dir,
-};
+use ravl_testdata::{EXTRA_SOLVER_CASES, SOLVER_CASES, noise_unit_floor, reference_solver};
 
 fn load(case: &str) -> (ravl_io::avl::AvlFile, Mesh) {
-    let dir = runs_dir();
+    let dir = ravl_testdata::solver_case_dir(case);
     let bytes = std::fs::read(dir.join(format!("{case}.avl"))).unwrap();
     let latin1 = ravl_io::text::decode(&bytes).latin1;
     let file = load_avl_bytes(&bytes, &dir).unwrap_or_else(|e| panic!("{case}: {e}"));
@@ -179,7 +177,10 @@ fn every_extra_samples_unit_solutions_are_avls() {
             ("hers-gp10", none.clone()),
             ("d81t", none.clone()),
             ("h", none.clone()),
-            ("gap", none)
+            ("gap", none.clone()),
+            ("vanilla-m03", none.clone()),
+            ("vanilla-m06", none.clone()),
+            ("vanilla-m08", none)
         ]
     );
 }

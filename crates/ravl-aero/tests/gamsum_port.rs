@@ -19,12 +19,10 @@ use ravl_aero::{
 use ravl_geom::Vec3;
 use ravl_geom::input::load_avl_bytes;
 use ravl_geom::mesh::Mesh;
-use ravl_testdata::{
-    EXTRA_SOLVER_CASES, SOLVER_CASES, noise_unit_floor, reference_solver, runs_dir,
-};
+use ravl_testdata::{EXTRA_SOLVER_CASES, SOLVER_CASES, noise_unit_floor, reference_solver};
 
 fn load(case: &str) -> (ravl_io::avl::AvlFile, Mesh) {
-    let dir = runs_dir();
+    let dir = ravl_testdata::solver_case_dir(case);
     let bytes = std::fs::read(dir.join(format!("{case}.avl"))).unwrap();
     let latin1 = ravl_io::text::decode(&bytes).latin1;
     let file = load_avl_bytes(&bytes, &dir).unwrap_or_else(|e| panic!("{case}: {e}"));

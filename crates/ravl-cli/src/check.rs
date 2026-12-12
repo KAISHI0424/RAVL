@@ -451,6 +451,9 @@ enum SideReport {
         total: usize,
         tables: usize,
         summary: Vec<ravl_aero::polar::SectionPolarSummary>,
+        /// The strips (from 1, in the lattice's order) neither of whose
+        /// sections has a polar (T1173).
+        uncovered: Vec<usize>,
     },
     /// It stops at `line` with `message`.
     Stop { line: usize, message: String },
@@ -468,6 +471,7 @@ fn side_report(side: &Path, file: &AvlFile) -> Result<SideReport, String> {
             total: p.sections.iter().map(Vec::len).sum(),
             tables: p.tables.len(),
             summary: ravl_aero::polar::polar_summary(&p, file),
+            uncovered: uncovered_strips(&p, file),
         },
         Err(e) => {
             let line = match &e {
@@ -485,11 +489,50 @@ fn side_report(side: &Path, file: &AvlFile) -> Result<SideReport, String> {
     })
 }
 
+/// The strips (from 1, in the lattice's order: each surface, then its
+/// `YDUPLICATE` image) neither of whose sections has a polar in `polars`,
+/// so they keep the `CDCL` or zero profile drag (T1173); none when the
+/// spanwise spacing stops (the lattice reports that).
+fn uncovered_strips(polars: &ravl_aero::polar::SpanPolars, file: &AvlFile) -> Vec<usize> {
+    let Ok(weights) = ravl_aero::polar::strip_weights(file) else {
+        return Vec::new();
+    };
+    weights
+        .iter()
+        .enumerate()
+        .filter(|(_, w)| {
+            let secs = &polars.sections[w.surface];
+            secs[w.section].is_none() && secs[w.section + 1].is_none()
+        })
+        .map(|(j, _)| j + 1)
+        .collect()
+}
+
+/// `strips` (increasing) as runs: `1-3, 7`.
+fn strip_runs(strips: &[usize]) -> String {
+    let mut runs: Vec<String> = Vec::new();
+    let mut k = 0;
+    while k < strips.len() {
+        let mut e = k;
+        while e + 1 < strips.len() && strips[e + 1] == strips[e] + 1 {
+            e += 1;
+        }
+        runs.push(if e == k {
+            strips[k].to_string()
+        } else {
+            format!("{}-{}", strips[k], strips[e])
+        });
+        k = e + 1;
+    }
+    runs.join(", ")
+}
+
 /// What `ravl check --polars FILE` (T1102) prints for the side file
 /// `side` of `file`: a stopping problem as `FILE:LINE: error: ...`
 /// (`true`: exit code 1), else `FILE: K of N sections have a polar (T
 /// polar tables)` followed by one line per section
-/// (`ravl_aero::polar::polar_summary_text`, T1132). `Err` when the side
+/// (`ravl_aero::polar::polar_summary_text`, T1132) and, when some strips
+/// have no section polar, a note naming them (T1173). `Err` when the side
 /// file can't be read.
 pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String> {
     let name = side.display().to_string();
@@ -499,14 +542,23 @@ pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String
             total,
             tables,
             summary,
-        } => (
-            format!(
+            uncovered,
+        } => {
+            let mut text = format!(
                 "{name}: {with} of {total} sections have a polar ({tables} polar table{})\n{}",
                 if tables == 1 { "" } else { "s" },
                 ravl_aero::polar::polar_summary_text(&summary)
-            ),
-            false,
-        ),
+            );
+            // T1173: the strips no section polar covers.
+            if !uncovered.is_empty() {
+                text.push_str(&format!(
+                    "{name}: note: no section polar covers strip{} {} (they keep the CDCL or zero profile drag)\n",
+                    if uncovered.len() == 1 { "" } else { "s" },
+                    strip_runs(&uncovered)
+                ));
+            }
+            (text, false)
+        }
         SideReport::Stop { line, message } => (format!("{name}:{line}: error: {message}\n"), true),
     })
 }
@@ -526,6 +578,7 @@ pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
             total,
             tables,
             summary,
+            ..
         }) => (
             json!({
                 "file": name,

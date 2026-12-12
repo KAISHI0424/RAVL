@@ -456,3 +456,49 @@ fn run_file_from_elsewhere() {
         Some(format!("ravl polars: can't read missing.run: {os}").as_str())
     );
 }
+
+/// T1173: `ravl check` with a side file names the strips no section polar
+/// covers: exactly the strips whose `table_cd` is blank in `ravl
+/// polars`; testcdcl-section's polars cover every strip and print no note.
+#[test]
+fn check_names_the_uncovered_strips() {
+    let d = scratch("uncovered");
+    // (Its clamp notes go to stderr, T1169.)
+    let out = ravl(&d, &["polars", "test.avl", "--alpha", "0", "-q"]);
+    assert_eq!(out.status.code(), Some(0));
+    let csv = text(&out.stdout);
+    let mut blank: Vec<usize> = csv
+        .lines()
+        .skip(1)
+        .filter(|l| l.split(',').nth(7) == Some(""))
+        .map(|l| l.split(',').next().unwrap().parse().unwrap())
+        .collect();
+    blank.dedup();
+    assert!(!blank.is_empty());
+    let out = ravl(&d, &["check", "test.avl"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let report = text(&out.stdout);
+    let notes: Vec<&str> = report
+        .lines()
+        .filter(|l| l.starts_with("test.polars: note: "))
+        .collect();
+    assert_eq!(notes.len(), 1, "{report}");
+    let line = notes[0];
+    let list = line
+        .strip_prefix("test.polars: note: no section polar covers strips ")
+        .and_then(|r| r.strip_suffix(" (they keep the CDCL or zero profile drag)"))
+        .unwrap_or_else(|| panic!("{line}"));
+    let mut named = Vec::new();
+    for part in list.split(", ") {
+        match part.split_once('-') {
+            Some((a, b)) => named.extend(a.parse::<usize>().unwrap()..=b.parse().unwrap()),
+            None => named.push(part.parse().unwrap()),
+        }
+    }
+    assert_eq!(named, blank);
+    let out = ravl(&d, &["check", "testcdcl-section.avl"]);
+    assert_eq!(out.status.code(), Some(0));
+    let report = text(&out.stdout);
+    assert!(report.contains("testcdcl-section.polars: 2 of 2 sections have a polar"));
+    assert!(!report.contains("note: no section polar"), "{report}");
+}

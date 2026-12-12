@@ -1372,6 +1372,55 @@ pub fn plate_normals_2d(delta: &[f64], alpha: f64, image: Option<(f64, f64)>) ->
         .sum()
 }
 
+/// Lift coefficient of a 2D lumped-vortex flat plate of chord 1 with a
+/// control deflected the way AVL deflects it: AVL solves the
+/// circulation of each control as a unit sensitivity on the undeflected
+/// normals (`GAM_U_D`), so the tangency condition is linear in the
+/// deflection, `w_i = −(sin α + g_i δ cos α)` (the normal's turn `g_i δ`
+/// at panel i dotted with the stream, `g_i` its control gain, `δ` in
+/// radians), with no `u δ` term; the force is still Kutta-Joukowski with
+/// the local velocity at each bound vortex (its own left out), resolved
+/// normal to the stream, as in [`plate_normals_2d`]. `n = gains.len()`
+/// equal panels on the x axis; `image` as in [`plates_incidence_2d`].
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., sections
+/// 5.4 and 11.1; AVL 3.52 `aero.f`/`asetup.f` (control sensitivities
+/// superposed on the solution); images as in section 5.6.
+pub fn plate_flap_2d(gains: &[f64], delta: f64, alpha: f64, image: Option<(f64, f64)>) -> f64 {
+    let n = gains.len();
+    let dx = 1.0 / n as f64;
+    let xv: Vec<f64> = (0..n).map(|j| (j as f64 + 0.25) * dx).collect();
+    let free = |x: f64, x0: f64| -1.0 / (2.0 * PI * (x - x0));
+    let mirror = |x: f64, x0: f64| {
+        image.map_or((0.0, 0.0), |(h, sign)| {
+            let (a, b) = (x - x0, -2.0 * h);
+            let r2 = 2.0 * PI * (a * a + b * b);
+            (sign * b / r2, -sign * a / r2)
+        })
+    };
+    let (ca, sa) = (alpha.cos(), alpha.sin());
+    let mut a = vec![vec![0.0; n + 1]; n];
+    for (i, row) in a.iter_mut().enumerate() {
+        let xc = (i as f64 + 0.75) * dx;
+        for (cell, &x0) in row.iter_mut().zip(&xv) {
+            *cell = free(xc, x0) + mirror(xc, x0).1;
+        }
+        row[n] = -(sa + gains[i] * delta * ca);
+    }
+    let gamma = solve_dense(a);
+    (0..n)
+        .map(|i| {
+            let (mut u, mut w) = (0.0, 0.0);
+            for (j, (&x0, g)) in xv.iter().zip(&gamma).enumerate() {
+                let (u1, w1) = mirror(xv[i], x0);
+                u += g * u1;
+                w += g * (w1 + if j == i { 0.0 } else { free(xv[i], x0) });
+            }
+            2.0 * gamma[i] * ((ca + u) * ca + (sa + w) * sa)
+        })
+        .sum()
+}
+
 /// [`ground_flat_plate_2d`] below a free surface (a constant-pressure
 /// boundary, AVL's `IZsym = −1`) at height `h_over_c` above the plate:
 /// the image has the plate's own circulation, so the surface cuts the
@@ -2456,6 +2505,35 @@ mod tests {
         let (c2, _) = ground_flat_plate_2d_second_order(50.0, 40);
         let want = -cla * cla / (8.0 * PI * 50.0);
         assert!((c2 / want - 1.0).abs() < 1e-3, "{c2} {want}");
+    }
+
+    #[test]
+    fn plate_flap_2d_limits() {
+        let gains = [0.0, 0.0, 0.0, 0.0, 0.0, 0.4, 1.0, 1.0];
+        for image in [None, Some((-0.1, -1.0)), Some((0.5, 1.0))] {
+            // Undeflected: the flat plate of plate_normals_2d.
+            for al in [-0.1, 0.05] {
+                let a = plate_flap_2d(&gains, 0.0, al, image);
+                let b = plate_normals_2d(&[0.0; 8], al, image);
+                assert!((a / b - 1.0).abs() < 1e-12, "{image:?} {al}");
+            }
+            // Small deflections: the geometric deflection's slope.
+            let t = 1e-6;
+            let geo = |d: f64| {
+                let delta: Vec<f64> = gains.iter().map(|g| g * d).collect();
+                plate_normals_2d(&delta, 0.0, image)
+            };
+            let s1 = (plate_flap_2d(&gains, t, 0.0, image) - plate_flap_2d(&gains, -t, 0.0, image))
+                / (2.0 * t);
+            let s2 = (geo(t) - geo(-t)) / (2.0 * t);
+            assert!((s1 / s2 - 1.0).abs() < 1e-8, "{image:?} {s1} {s2}");
+        }
+        // Free air at α = 0: exactly linear in δ.
+        let (a, b) = (
+            plate_flap_2d(&gains, 0.02, 0.0, None),
+            plate_flap_2d(&gains, 0.2, 0.0, None),
+        );
+        assert!((b / a - 10.0).abs() < 1e-12, "{a} {b}");
     }
 
     #[test]

@@ -75,6 +75,8 @@ In [`crates/ravl-theory/tests/controls.rs`](../../crates/ravl-theory/tests/contr
 | Mach 0.5 | 1.08091 | 1.08170 | 1.08115 |
 | Mach 0.7 | 1.18772 | 1.19000 | 1.18839 |
 
+- `swept_tail_rate_arm.rs` (T2121) and `rate_offset.rs` (T2122): swept 30°, the three-quarter-chord estimate overshoots `Cm_q` by 3.7%, 2.7% and 1.6% at arms of 2, 4 and 8 tail chords. `CL_q c/(2 CL_α) − l_t` is one length `d` per planform whatever the arm (0.5177 tail chords unswept, 0.4215 swept 30°). Over sweeps 0 to 45° at AR 2, 4 and 8, `d ≈ 1/2 + (ȳ − b/4) tan Λ / c_t` is within 0.040 tail chords when `ȳ` is the centroid of the reversed-flow (forward-swept) load, as the reverse-flow theorem says, and up to 0.22 off with the tail's own load.
+
 ## Differences found
 
 1. **Deflections are linearized, not rotations.** A deflection of δ behaves as a rotation by atan(δ): 1% less effective at 10 degrees, 3.8% at 20 and 7.9% at 30, with no geometry change. This is consistent with thin-airfoil theory and is how AVL 3.52 is meant to work (the rotation code is commented out). RAVL keeps it. A full rotation would be an option for the improved models.

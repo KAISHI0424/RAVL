@@ -1,0 +1,236 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/modes.schema.json",
+  "title": "ravl modes --json",
+  "description": "The eigenvalues of each run case ravl modes asked for, at full precision, and their unit-norm eigenvectors, with the case's state, and the cases that got none (exit code 1). Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md.",
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string"
+    },
+    "run": {
+      "type": "string"
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/case"
+      }
+    },
+    "skipped": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/skipped"
+      }
+    }
+  },
+  "required": [
+    "file",
+    "run",
+    "cases",
+    "skipped"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "float": {
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "enum": [
+            "NaN",
+            "Infinity",
+            "-Infinity"
+          ]
+        }
+      ]
+    },
+    "optional_float": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/float"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "case": {
+      "type": "object",
+      "properties": {
+        "case": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "eigenvalues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/eigenvalue"
+          }
+        },
+        "modes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/mode"
+          }
+        }
+      },
+      "required": [
+        "case",
+        "state",
+        "eigenvalues",
+        "modes"
+      ],
+      "additionalProperties": false
+    },
+    "state": {
+      "type": "object",
+      "properties": {
+        "alpha": {
+          "$ref": "#/$defs/float"
+        },
+        "beta": {
+          "$ref": "#/$defs/float"
+        },
+        "velocity": {
+          "$ref": "#/$defs/float"
+        },
+        "mass": {
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "alpha",
+        "beta",
+        "velocity",
+        "mass"
+      ],
+      "additionalProperties": false
+    },
+    "eigenvalue": {
+      "type": "object",
+      "properties": {
+        "re": {
+          "$ref": "#/$defs/float"
+        },
+        "im": {
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "re",
+        "im"
+      ],
+      "additionalProperties": false
+    },
+    "mode": {
+      "type": "object",
+      "properties": {
+        "re": {
+          "$ref": "#/$defs/float"
+        },
+        "im": {
+          "$ref": "#/$defs/float"
+        },
+        "vector": {
+          "type": "array",
+          "minItems": 12,
+          "maxItems": 12,
+          "items": {
+            "$ref": "#/$defs/component"
+          }
+        },
+        "name": {
+          "enum": [
+            "short_period",
+            "phugoid",
+            "dutch_roll",
+            "roll",
+            "spiral"
+          ]
+        },
+        "natural_frequency": {
+          "$ref": "#/$defs/float"
+        },
+        "damping_ratio": {
+          "$ref": "#/$defs/float"
+        },
+        "period": {
+          "$ref": "#/$defs/optional_float"
+        },
+        "time_to_half": {
+          "$ref": "#/$defs/optional_float"
+        },
+        "time_to_double": {
+          "$ref": "#/$defs/optional_float"
+        }
+      },
+      "required": [
+        "re",
+        "im",
+        "vector",
+        "name",
+        "natural_frequency",
+        "damping_ratio",
+        "period",
+        "time_to_half",
+        "time_to_double"
+      ],
+      "additionalProperties": false
+    },
+    "component": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "u",
+            "w",
+            "q",
+            "the",
+            "v",
+            "p",
+            "r",
+            "phi",
+            "x",
+            "y",
+            "z",
+            "psi"
+          ]
+        },
+        "re": {
+          "$ref": "#/$defs/float"
+        },
+        "im": {
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "state",
+        "re",
+        "im"
+      ],
+      "additionalProperties": false
+    },
+    "skipped": {
+      "type": "object",
+      "properties": {
+        "case": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "case",
+        "message"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

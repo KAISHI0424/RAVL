@@ -84,7 +84,10 @@ jobs:
           RAVL_EXPECT_BUNDLED: "1"
       - run: npx vsce package --target ${{ matrix.vsce }} --out ravl-${{ matrix.vsce }}.vsix
       - name: The package holds the server
-        run: unzip -l ravl-${{ matrix.vsce }}.vsix | grep -q "extension/server/${{ matrix.exe }}"
+        # Zip entry names are stored as plain bytes; node is on every runner
+        # (unzip is not on windows-latest since Dec 2026).
+        run: |
+          node -e "process.exit(require('fs').readFileSync(process.argv[1]).includes('extension/server/' + process.argv[2]) ? 0 : 1)" ravl-${{ matrix.vsce }}.vsix "${{ matrix.exe }}"
       - uses: actions/upload-artifact@v4
         with:
           name: ravl-${{ matrix.vsce }}

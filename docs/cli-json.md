@@ -7,6 +7,11 @@ standard error, and the exit code is the same as without `--json`.
 
 ## `ravl check --json <file.avl>` (T193)
 
+The JSON output covers the `.avl` file only. The text output also reads
+the run-case file beside it (`<name>.run`, as AVL's start-up does; T628)
+and ends with its warnings and a line such as `vanilla.run: 5 run cases,
+0 warnings`; `ravl runcases --json` gives that file as JSON.
+
 The file loads (exit code 0):
 
 ```json
@@ -76,6 +81,18 @@ Where AVL cuts a name inside a UTF-8 character (at byte 8, 12 or 16), the
 text drops that character, as RAVL's names do, and `bytes` keeps AVL's
 part of it.
 
+## The mass file beside it (T298)
+
+When `<name>.mass` is beside `<name>.avl` (as AVL's `LOAD` reads it), a
+file that loads also gets a `mass` object: what `ravl mass --json
+<name>.mass --avl <name>.avl` prints (see `ravl mass --json` below). The
+text output lists the mass file's warnings and one summary line after the
+`.avl` report and before the `.run` file's lines:
+
+```text
+plane.mass: mass 0.1773 slug, C.G. 0.02463 0 0.2239 ft, 1 item, 0 warnings
+```
+
 ## `ravl check --json --limits <file.avl>` (T257)
 
 A file that loads gets a `limits` list: its counts against AVL 3.52's array
@@ -136,3 +153,238 @@ file (exit code 1):
 
 `error.message` is the text output's message without its `ravl mass: `
 prefix.
+
+## `ravl runcases --json <file.run>` (T627)
+
+The run cases (`ravl runcases`) as one object. Numbers follow the geometry
+JSON's rules: the shortest form that reads back to the same bits, and the
+strings `"NaN"`, `"Infinity"` and `"-Infinity"` where JSON has no number.
+For `b737.run`, shortened (`...`) to its first variable and parameter:
+
+```text
+{"avl":"b737.avl","cases":[{"number":1,"parameters":[{"name":"alpha","unit":"deg","value":1.91843},...],"title":"-unnamed-","trim":["alpha","elevator"],"variables":[{"constraint":"CL","value":0.544438,"variable":"alpha"},...]}],"file":"b737.run","latin1":false,"status":"read","warnings":[]}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `file` | string | The `.run` file's name as given |
+| `avl` | string | The `.avl` file whose controls the cases name: `--avl`, or `<name>.avl` |
+| `status` | `"read"` | AVL reads the file to its end |
+| `latin1` | bool | The `.run` file is not UTF-8 and was read as Latin-1 |
+| `warnings` | array | One `{"line": n, "message": text}` per line AVL skips or reads only in part (the text output's `file:n: warning: text` lines) |
+| `cases` | array | Run cases 1 to `NRUN`, in order, below |
+
+Each case is `{"number", "title", "variables", "parameters", "trim"}`:
+
+- `title`: the case's title, or `null` when no header set it (the text
+  output, like AVL, writes 40 zero bytes there);
+- `variables`: one `{"variable", "constraint", "value"}` per variable
+  (alpha, beta, pb/2V, qc/2V, rb/2V, then each control), with the name of
+  the constraint that drives it and the constraint's value; both `null`
+  when no line set the variable's constraint;
+- `parameters`: AVL's 30 parameters in its order, each `{"name", "unit",
+  "value"}` (the unit as the text output prints it, `""` for none).
+- `trim` (T909): the variables a constraint other than their own value
+  drives, in the order of `variables`; the case then needs trim (EXEC),
+  as `ravl solve` does it. Empty for a case `ravl solve` solves directly.
+  `ravl runcases --needs-trim` notes the same cases on stderr with the
+  text output.
+
+Names are as AVL keeps them: 12 bytes for variables and constraints (a
+control's name cut there), 10 for parameters, without trailing blanks.
+
+A file that can't be read, an `.avl` file AVL refuses, or a `.run` file AVL
+stops on or rejects (exit code 1):
+
+```json
+{"error":{"line":null,"message":"can't read missing.avl: No such file or directory (os error 2)"},"file":"missing.run","status":"error"}
+```
+
+`error.line` is the `.run` file's line for a value that is not a number
+(AVL then uses its default run cases) or a blank value (AVL stops), else
+`null`. `error.message` is the text output's message without its prefix.
+
+## `ravl solve --json <file.avl>` (T351)
+
+The run cases `ravl solve` solves (`--case N`, default 1, or `--case all`),
+with the same overrides (`--alpha`, `--beta`, `--mach`, `--control`), as
+one object. It replaces the text listings, so `--surfaces`, `--strips`,
+`--elements` and `--bodies` can't go with it. Numbers follow the geometry
+JSON's rules: the shortest form that reads back to the same bits, and the
+strings `"NaN"`, `"Infinity"` and `"-Infinity"` where JSON has no number.
+The schema is `docs/schema/solve.schema.json`. For `test.avl`, shortened
+(`...`):
+
+```text
+{"cases":[{"axes":"standard","case":1,"configuration":"Plane Vanilla","controls":[{"deflection":0.0,"name":"flap"},...],"counts":{"strips":41,"surfaces":5,"vortices":294},"designs":[],"reference":{"Bref":10.0,"Cref":1.0,"Sref":8.0,"xyz":[0.5,0.0,0.0]},"state":{"Mach":0.0,"alpha":0.0,...},"surfaces":[{"CD":0.009737505646811436,...,"name":"Wing","strips":[{"Xle":0.0008555138625701231,...,"number":1,"xcp":0.3412965126329519},...]},...],"title":"-unnamed-","totals":{"CD":...,...},"trim":[{"alpha":0.0,"beta":0.0,"deflections":[0.0,0.0,0.0,0.0],"largest_residual":0.0,...}]}],"file":"test.avl","run":"test.run","skipped":[]}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `file` | string | The `.avl` file's name as given |
+| `run` | string or `null` | The `.run` file read, or `null` without one (AVL's one default case) |
+| `cases` | array | The cases solved, in order, below |
+| `skipped` | array | One `{"case", "message"}` per case whose trim fails (the text's message, AVL's "Cannot trim" or "Trim convergence failed"); exit code 1 when not empty |
+
+Each case holds:
+
+- `case` (from 1), `title` (the run case's title without leading and
+  trailing blanks), `configuration` (the `.avl` title), `axes`
+  (`"standard"`: AVL's X forward, Z down);
+- `reference`: `Sref`, `Cref`, `Bref` and `xyz` (the case's Xref, Yref,
+  Zref); `counts`: `surfaces`, `strips`, `vortices`;
+- `state`: `alpha` and `beta` (degrees), `Mach`, `pb/2V`, `qc/2V`, `rb/2V`,
+  `p'b/2V`, `r'b/2V`, as the FT listing prints them;
+- `controls` and `designs`: `{"name", "deflection"}` in the `.avl` file's
+  order (degrees; designs are 0);
+- `totals`: `CX`, `CY`, `CZ`, `Cl`, `Cm`, `Cn`, `Cl'`, `Cn'`, `CL`, `CD`,
+  `CDvis`, `CDind`, `CLff`, `CDff`, `CYff` and `e` (the FT listing's
+  `CXtot` ... `e`);
+- `surfaces`: per surface its `name`, `chordwise` vortex count, `area`
+  (Ssurf), `mean_chord` (Cave), `CL`, `CD`, `Cm`, `CY`, `Cn`, `Cl`, `CDv`
+  (the FS listing's `CLsurf` ... `CDvsurf`), `CY_stability` (the side
+  force the MRF file prints), `CL_surface` and `CD_surface` (referred to
+  Ssurf and Cave), and `strips`;
+- `trim` (T770): EXEC's Newton steps, each `{"alpha", "beta", "wrot",
+  "deflections", "step", "residuals", "largest_residual"}`: the state the
+  step started from (alpha and beta in radians, `wrot` the body rates per
+  unit length, the deflections in degrees), the step as AVL's iteration
+  listing prints it (alpha and beta in degrees, the rates as `pb/2V`,
+  `qc/2V`, `rb/2V`, then each deflection), and the constraint residuals
+  there with their largest magnitude. A direct case lists the one step
+  EXEC takes on it (its numbers come from the direct solve);
+- each strip: `number` (from 1, across surfaces), `Xle`, `Yle`, `Zle`,
+  `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`,
+  `cm_LE` (the FS listing's columns) and `xcp` (`0.25 - cm_c4/cl`, or 999
+  when `cl` is 0, as the MRF file writes it; the text prints 999 outside
+  (-1, 2)).
+
+Any other error (a file that can't be read or is refused, a run case that
+doesn't exist) prints the text's message on stderr, no JSON, and exit
+code 1.
+
+## `ravl trim --json <file.avl>` (T739)
+
+The run cases `ravl trim` trims (`--case N`, default 1, or `--case all`),
+with the same overrides, as one object in the form of `ravl solve
+--json` above, against the same schema (`docs/schema/solve.schema.json`):
+the converged `state`, `controls` and `totals`, the surfaces and strips,
+and `trim`, EXEC's Newton steps (one step for a case that needs no
+trim). A case whose trim fails is listed under `skipped` with AVL's
+message (exit code 1).
+For `plane.avl` (trimmed in 3 steps), shortened (`...`):
+
+```text
+{"cases":[{"axes":"standard","case":1,"configuration":"Plane Vanilla","controls":[{"deflection":-2.6914097853543155e-17,"name":"aileron"},...],"counts":{"strips":56,"surfaces":5,"vortices":56},"designs":[],"reference":{"Bref":15.0,"Cref":1.0,"Sref":12.0,"xyz":[0.02463,0.0,0.2239]},"state":{"Mach":0.0,"alpha":-0.14549597427473168,...},"surfaces":[...],"title":"-unnamed-","totals":{"CD":0.01103301984417777,...},"trim":[{"alpha":0.0,"beta":0.0,...},...]}],"file":"plane.avl","run":"plane.run","skipped":[]}
+```
+
+## `ravl derivs --json <file.avl>` (T735)
+
+The derivatives of the run cases `ravl derivs` solves (`--case N`,
+default 1, or `--case all`), with the same overrides, as one object, the
+numbers at full precision with the geometry JSON's rules. The schema is
+`docs/schema/derivs.schema.json`. For `test.avl`, shortened (`...`):
+
+```text
+{"cases":[{"case":1,"controls":[{"CD":0.0017414141978190436,"CDff":0.0020613091003492587,"CL":0.04868550012404644,...,"name":"flap"},...],"derivatives":{"CDa":0.1978418443212564,...},"designs":[],"listing":"ST","neutral_point":0.5991350812171977,"spiral":1.6542724032275364}],"file":"test.avl","run":"test.run","skipped":[]}
+```
+
+`file`, `run` and `skipped` are as for `ravl solve --json`. Each case
+holds `case` (from 1), `listing` and the listing's numbers under AVL's
+names:
+
+- `"ST"` (the default; AVL's stability-axis derivatives) and `"SM"`
+  (`--mixed`: stability-axis forces, body-axis moments): `derivatives`
+  holds `CLa` ... `Cnr`, each of `CL`, `CY`, `CD`, `Cl`, `Cm`, `Cn` by
+  `a` (alpha), `b` (beta), `p`, `q` and `r` (the rates as the listing
+  prints them); `controls` and `designs` hold per variable, in the `.avl`
+  file's order, its `name` and `CL`, `CY`, `CD`, `Cl`, `Cm`, `Cn`, `CDff`
+  and `e` (the `CLd01` ... `ed01` lines); `neutral_point` (Xnp) and
+  `spiral` (Clb Cnr / Clr Cnb) are `null` where AVL prints neither;
+- `"SB"` (`--body`; AVL's geometry-axis derivatives): `derivatives` holds
+  `CXu` ... `Cnr`, each of `CX`, `CY`, `CZ`, `Cl`, `Cm`, `Cn` by `u`, `v`,
+  `w`, `p`, `q` and `r`; `controls` and `designs` hold per variable its
+  `name` and `CX`, `CY`, `CZ`, `Cl`, `Cm`, `Cn`.
+
+Other errors print the text's message on stderr, no JSON, and exit code 1.
+
+## `ravl hinge --json <file.avl>` (T736)
+
+The control hinge moments (AVL's HM table) of the run cases `ravl hinge`
+solves (`--case N`, default 1, or `--case all`), with the same overrides,
+as one object, the numbers at full precision with the geometry JSON's
+rules. The schema is `docs/schema/hinge.schema.json`. For `b737.avl`,
+shortened (`...`):
+
+```text
+{"cases":[{"Cref":11.0,"Sref":1260.0,"case":1,"density":0.38,"hinges":[{"chinge":-0.005992503801956348,"deflection":0.0,"moment":-986291.2195044905,"name":"slat"},...],"velocity":250.0}],"file":"b737.avl","run":"b737.run","skipped":[]}
+```
+
+`file`, `run` and `skipped` are as for `ravl solve --json`. Each case
+holds `case` (from 1), `Sref` and `Cref` (the `.avl` file's), `density`
+and `velocity` (the run case's; 1 and 0 without a run file, as AVL starts
+up), and `hinges`: per control, in the `.avl` file's order, its `name`,
+`chinge` (the hinge-moment coefficient), `deflection` (degrees) and
+`moment` (`chinge` times `density velocity^2 / 2` times `Sref` and
+`Cref`), which is `null` where AVL prints no moment column (density and
+velocity both 1). Other errors print the text's message on stderr, no
+JSON, and exit code 1.
+
+## `ravl shear --json <file.avl>` (T737)
+
+The shear force and bending moment along each surface (AVL's VM listing)
+of the run cases `ravl shear` solves (`--case N`, default 1, or `--case
+all`), with the same overrides, as one object, the numbers at full
+precision with the geometry JSON's rules. It can't go with `--mrf`. The
+schema is `docs/schema/shear.schema.json`. For `test.avl`, shortened
+(`...`):
+
+```text
+{"cases":[{"Bref":10.0,"CL":0.8111742074152352,"Mach":0.0,"Sref":8.0,"alpha":0.0,"beta":0.0,"case":1,"surfaces":[{"name":"Wing","stations":[{"moment":0.09863675641283225,"shear":0.4421124743718276,"y":0.0},...],"y_max":1.0,"y_min":0.0},...],"title":"Plane Vanilla"}],"file":"test.avl","run":"test.run","skipped":[]}
+```
+
+`file`, `run` and `skipped` are as for `ravl solve --json`. Each case
+holds `case` (from 1), the listing's header: `title` (the `.avl` title),
+`Mach`, `alpha` and `beta` (degrees), `CL` (CLtot), `Sref` and `Bref`;
+and `surfaces`, in the `.avl` file's order (images included), each with
+its `name`, `y_min` and `y_max` (2Ymin/Bref, 2Ymax/Bref) and `stations`:
+the root, one station per strip and the tip, each `{"y", "shear",
+"moment"}` (2Y/Bref, Vz/(q*Sref), Mx/(q*Bref*Sref)). Other errors print
+the text's message on stderr, no JSON, and exit code 1.
+
+## `ravl modes --json <file.avl>` (T912, T857, T742)
+
+The eigenvalues of the run cases `ravl modes` asks for (`--case`, default
+all; the session still trims every case in order), as one object, the
+numbers at full precision with the geometry JSON's rules. The schema is
+`docs/schema/modes.schema.json`. For `supra.avl` with `--case 1`,
+shortened (`...`):
+
+```text
+{"cases":[{"case":1,"eigenvalues":[{"im":0.0,"re":-17.42136119924572},{"im":4.013370295857137,"re":-9.722536698060365},...],"modes":[{"damping_ratio":1.0,"im":0.0,"name":"roll","natural_frequency":17.42136119924572,"period":null,"re":-17.42136119924572,...,"vector":[{"im":0.0,"re":9.642678976182976e-10,"state":"u"},{"im":0.0,"re":-6.7969248928609355e-09,"state":"w"},...]},...],"state":{"alpha":5.0,"beta":0.0,"mass":1.2502,"velocity":6.54829}}],"file":"supra.avl","run":"supra.run","skipped":[]}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `file` | string | The `.avl` file's name as given |
+| `run` | string | The `.run` file read (`ravl modes` needs one) |
+| `cases` | array | The cases with eigenvalues, in order, below |
+| `skipped` | array | One `{"case", "message"}` per case asked for that got none: its trim failed, it is ill-posed, or its mass or inertia is zero (the text output's first stderr line for it, without `ravl modes: `); exit code 1 when not empty |
+
+Each case holds `case` (from 1), `eigenvalues` (each `{"re", "im"}`: 1/s
+and rad/s, in the text output's order: by real part, then by imaginary
+part from the largest), `modes` (T857: the same modes in the same order,
+each `{"re", "im", "vector"}` with its eigenvalue as the eigenvector
+solver gives it and its eigenvector scaled to unit 2-norm: twelve
+`{"state", "re", "im"}` in AVL's state order, named as MODE's listing
+names them: `u`, `w`, `q`, `the`, `v`, `p`, `r`, `phi`, `x`, `y`, `z`,
+`psi`; a conjugate pair has conjugate vectors; AVL prints EISPACK's
+unscaled vectors, so its listing differs by a complex factor per mode;
+T742: also each mode's `name` (`short_period`, `phugoid`, `dutch_roll`,
+`roll` or `spiral`), `natural_frequency` (rad/s), `damping_ratio`,
+`period`, `time_to_half` and `time_to_double` (s; `null` where the mode
+has none), as `ravl modes --table` prints them)
+and `state`: the trimmed `alpha` and `beta` (degrees) and the run case's
+`velocity` and `mass` parameters. In JSON
+mode nothing goes to stderr for a skipped case. Other errors print the
+text's message on stderr, no JSON, and exit code 1.

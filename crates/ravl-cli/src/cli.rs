@@ -52,7 +52,8 @@ pub struct Cli {
 pub enum Command {
     /// Load a configuration (.avl) as AVL does and report its problems
     Check {
-        /// The .avl file
+        /// The .avl file, or - to read it from standard input (AFILE and
+        /// BFILE files are then found from the current folder)
         file: PathBuf,
         /// Print the result as one JSON object (see docs/cli-json.md)
         #[arg(long)]
@@ -74,7 +75,7 @@ pub enum Command {
     },
     /// Print the mass summary of a mass file (.mass), as AVL's MASS command does
     Mass {
-        /// The .mass file
+        /// The .mass file, or - to read it from standard input
         file: PathBuf,
         /// The .avl file whose reference point (Xref Yref Zref) the summary
         /// prints [default: NAME.avl beside the mass file NAME.mass, if any]
@@ -83,6 +84,11 @@ pub enum Command {
         /// Print the summary as one JSON object (see docs/cli-json.md)
         #[arg(long)]
         json: bool,
+        /// Also print the apparent mass and inertia of the air around the
+        /// .avl file's configuration after the summary, as AVL's start-up
+        /// does (text output only)
+        #[arg(long, conflicts_with = "json")]
+        apparent: bool,
     },
     /// Print a configuration (.avl) rewritten in RAVL's layout (every value
     /// AVL reads is kept; comments and spacing are not)
@@ -99,15 +105,861 @@ pub enum Command {
         #[arg(long)]
         write: bool,
     },
+    /// List the run cases of a run-case file (.run) as AVL reads them, in
+    /// the layout AVL saves them in (OPER, S)
+    Runcases {
+        /// The .run file
+        file: PathBuf,
+        /// The .avl file whose controls the run cases name [default:
+        /// NAME.avl for the run-case file NAME.run]
+        #[arg(long)]
+        avl: Option<PathBuf>,
+        /// Print the run cases as one JSON object (see docs/cli-json.md)
+        #[arg(long)]
+        json: bool,
+        /// Also note on stderr each run case that needs trim, with the
+        /// constraints that drive its variables (JSON always lists them)
+        #[arg(long, conflicts_with = "json")]
+        needs_trim: bool,
+        /// The run cases to print, from 1, or all (the default), or a
+        /// list of cases and ranges such as 1,3 or 2-4
+        #[arg(long, value_name = "N|all", default_value = "all", value_parser = case_arg)]
+        case: CaseArg,
+    },
     /// Write the surfaces (with airfoil thickness) and bodies of a
-    /// configuration (.avl) as one binary STL, a named solid each
+    /// configuration (.avl) as one STL, OBJ or VTK file, a named solid each
     Stl {
         /// The .avl file
         file: PathBuf,
-        /// The STL file to write [default: FILE with the extension .stl]
-        #[arg(short, long, value_name = "OUT.stl")]
+        /// The file to write [default: FILE with the format's extension]
+        #[arg(short, long, value_name = "OUT")]
         output: Option<PathBuf>,
+        /// The file format: stl, obj (Wavefront OBJ, a group per solid) or
+        /// vtk (VTK legacy PolyData for ParaView, a solid_id per cell)
+        #[arg(long, value_enum, default_value_t = Format::Stl)]
+        format: Format,
+        /// Write ASCII STL (a `solid NAME` block per solid, numbers that
+        /// read back exactly) instead of binary
+        #[arg(long)]
+        ascii: bool,
+        /// Resample every wing section to N points along the chord, on
+        /// each of the upper and lower surfaces (cosine spacing, dense at
+        /// the edges) [default: each airfoil's own points]
+        #[arg(long, value_name = "N", value_parser = at_least::<2>)]
+        chord_points: Option<usize>,
+        /// Close every blunt trailing edge whose gap is at most FRACTION of
+        /// the chord (both edge points move to their midpoint), so the thin
+        /// edge strip of sliver triangles goes away [default: keep every
+        /// edge as the airfoil gives it]
+        #[arg(long, value_name = "FRACTION", value_parser = fraction)]
+        sharp_te: Option<f64>,
+        /// Points around each body ring
+        #[arg(long, value_name = "N", default_value_t = 24, value_parser = at_least::<3>)]
+        body_points: usize,
+        /// Multiply every coordinate by K, or give m to convert to metres
+        /// with the Lunit of FILE's .mass file (FILE with the extension
+        /// .mass; units m, cm, mm, ft, in)
+        #[arg(long, value_name = "K|m", value_parser = scale)]
+        scale: Option<Scale>,
+        /// Also print each solid's triangle count, area, enclosed volume
+        /// and bounding box (after any scaling) on stderr
+        #[arg(long)]
+        info: bool,
     },
+    /// Compare two MRF files (AVL's machine-readable output) as RAVL's tests
+    /// do: equal text and layout, numbers within a tolerance
+    DiffMrf {
+        /// The MRF file to check
+        a: PathBuf,
+        /// The reference MRF file (AVL's, for instance)
+        b: PathBuf,
+        /// The largest difference allowed between two numbers, relative to
+        /// the largest number on B's line (at least 1)
+        #[arg(long, value_name = "X", default_value_t = 1e-6, value_parser = tolerance)]
+        tol: f64,
+    },
+    /// Run one run case of a configuration (.avl, with the .run file beside
+    /// it) and print AVL's total forces (the FT listing)
+    #[command(after_help = SOLVE_EXAMPLES)]
+    Solve {
+        /// The .avl file
+        file: PathBuf,
+        /// The run case to run, from 1 (without a .run file, AVL's one
+        /// default case), or all: every run case in order, skipping (and
+        /// naming) those whose trim fails; or a list of cases and ranges
+        /// such as 1,3 or 2-4, run in that order
+        #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
+        case: CaseArg,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
+        /// Set alpha directly to this angle (degrees), as a .run file's
+        /// `alpha -> alpha = DEG` line does
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        alpha: Option<f64>,
+        /// Set beta directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        beta: Option<f64>,
+        /// Use this Mach number instead of the run case's
+        #[arg(long, value_name = "M", value_parser = finite, allow_negative_numbers = true)]
+        mach: Option<f64>,
+        /// Set a control's deflection directly (degrees); may be given
+        /// once per control
+        #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
+        controls: Vec<(String, f64)>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// ADES/DESIGN lines scale) for the solve; may be given once per
+        /// design variable (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
+        /// Also print the forces of each surface (AVL's FN listing)
+        #[arg(long)]
+        surfaces: bool,
+        /// Also print the forces of each strip (AVL's FS listing)
+        #[arg(long)]
+        strips: bool,
+        /// Also print the vortex strengths and loads of each element (AVL's
+        /// FE listing)
+        #[arg(long)]
+        elements: bool,
+        /// Also print the forces of each body (AVL's FB listing)
+        #[arg(long)]
+        bodies: bool,
+        /// Print the state, total forces, and each surface's and strip's
+        /// forces as one JSON object instead (see docs/cli-json.md)
+        #[arg(long, conflicts_with_all = ["surfaces", "strips", "elements", "bodies"])]
+        json: bool,
+        /// Also write AVL's machine-readable files of each solved case
+        /// (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and
+        /// fs-N.txt for run case N) into this folder, made if missing
+        #[arg(long, value_name = "DIR", conflicts_with = "json")]
+        mrf: Option<PathBuf>,
+        /// Before the totals of a run case that needs trim, print AVL's
+        /// listing of its Newton steps (iteration, the change of each
+        /// variable)
+        #[arg(long, conflicts_with = "json")]
+        trace: bool,
+        /// Print on stderr how long each stage of each run case took: the
+        /// setup (AIC, LU, unit solutions, velocity matrices) and the
+        /// solve at the state (GAMSUM, VELSUM, forces), or EXEC's whole
+        /// trim, then the listings and the case's total
+        #[arg(long, conflicts_with = "json")]
+        timing: bool,
+        /// Print this listing of each solved case instead of the default
+        /// ones, as AVL's command of that name writes it (ST, SM and SB
+        /// start with the totals); may be given more than once, printed in
+        /// the order given
+        #[arg(
+            long,
+            value_name = "CMD",
+            value_parser = listing_arg(),
+            conflicts_with_all = ["surfaces", "strips", "elements", "bodies", "json", "trace"]
+        )]
+        listing: Vec<ravl_aero::Listing>,
+        /// Write the listing (or JSON) to this file instead of stdout;
+        /// an existing file is refused unless --force
+        #[arg(long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
+    },
+    /// Run one run case of a configuration and print AVL's total forces and
+    /// stability-axis derivatives (the ST listing), or the geometry-axis
+    /// derivatives (SB) with --body
+    #[command(after_help = DERIVS_EXAMPLES)]
+    Derivs {
+        /// The .avl file
+        file: PathBuf,
+        /// The run case to run, from 1 (without a .run file, AVL's one
+        /// default case), or all: every run case in order, skipping (and
+        /// naming) those whose trim fails; or a list of cases and ranges
+        /// such as 1,3 or 2-4, run in that order
+        #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
+        case: CaseArg,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
+        /// Set alpha directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        alpha: Option<f64>,
+        /// Set beta directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        beta: Option<f64>,
+        /// Use this Mach number instead of the run case's
+        #[arg(long, value_name = "M", value_parser = finite, allow_negative_numbers = true)]
+        mach: Option<f64>,
+        /// Set a control's deflection directly (degrees); may be given
+        /// once per control
+        #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
+        controls: Vec<(String, f64)>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// ADES/DESIGN lines scale) for the solve; may be given once per
+        /// design variable (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
+        /// Print the geometry-axis derivatives (AVL's SB listing) instead
+        /// of the stability-axis ones (ST)
+        #[arg(long)]
+        body: bool,
+        /// Print the stability-axis forces with body-axis moments (AVL's SM
+        /// listing) instead of the stability-axis derivatives (ST)
+        #[arg(long, conflicts_with = "body")]
+        mixed: bool,
+        /// Also write AVL's machine-readable file of the listing printed
+        /// (ST, SB or SM) into this file (with --case all, every case's in
+        /// order)
+        #[arg(long, value_name = "FILE")]
+        mrf: Option<PathBuf>,
+        /// Print the derivatives of each case as one JSON object instead
+        /// (see docs/cli-json.md)
+        #[arg(long, conflicts_with = "mrf")]
+        json: bool,
+        /// Write the listing (or JSON) to this file instead of stdout;
+        /// an existing file is refused unless --force
+        #[arg(long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
+    },
+    /// Run one run case of a configuration and print AVL's control hinge
+    /// moment table (the HM listing)
+    #[command(after_help = HINGE_EXAMPLES)]
+    Hinge {
+        /// The .avl file
+        file: PathBuf,
+        /// The run case to run, from 1 (without a .run file, AVL's one
+        /// default case), or all: every run case in order, skipping (and
+        /// naming) those whose trim fails; or a list of cases and ranges
+        /// such as 1,3 or 2-4, run in that order
+        #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
+        case: CaseArg,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
+        /// Set alpha directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        alpha: Option<f64>,
+        /// Set beta directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        beta: Option<f64>,
+        /// Use this Mach number instead of the run case's
+        #[arg(long, value_name = "M", value_parser = finite, allow_negative_numbers = true)]
+        mach: Option<f64>,
+        /// Set a control's deflection directly (degrees); may be given
+        /// once per control
+        #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
+        controls: Vec<(String, f64)>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// ADES/DESIGN lines scale) for the solve; may be given once per
+        /// design variable (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
+        /// Also write AVL's machine-readable HM file into this file (with
+        /// --case all, every case's in order)
+        #[arg(long, value_name = "FILE")]
+        mrf: Option<PathBuf>,
+        /// Print the hinge moments of each case as one JSON object
+        /// instead (see docs/cli-json.md)
+        #[arg(long, conflicts_with = "mrf")]
+        json: bool,
+        /// Write the listing (or JSON) to this file instead of stdout;
+        /// an existing file is refused unless --force
+        #[arg(long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
+    },
+    /// Trim every run case of a configuration as AVL's session does before
+    /// its MODE menu, and print the eigenvalues of each case's dynamics as
+    /// AVL's eigenvalue file (eig.txt) holds them
+    Modes {
+        /// The .avl file (with the .run file, and the .mass file for the
+        /// length unit, beside it)
+        file: PathBuf,
+        /// The run case to print, from 1, or all (the default), or a list
+        /// of cases and ranges such as 1,3 or 2-4; every case is still
+        /// trimmed in order, as the session does
+        #[arg(long, value_name = "N|all", default_value = "all", value_parser = case_arg)]
+        case: CaseArg,
+        /// Print each case's eigenvalues and state as one JSON object
+        /// instead (see docs/cli-json.md)
+        #[arg(long)]
+        json: bool,
+        /// Also write AVL's eigenvalue file (what the MODE menu's W
+        /// command writes; the text output) into this file
+        #[arg(long, value_name = "FILE")]
+        eig: Option<PathBuf>,
+        /// Print each case's modes as a table instead: name, eigenvalue,
+        /// natural frequency, damping ratio, period and time to half or
+        /// double amplitude (a RAVL addition)
+        #[arg(long, conflicts_with = "json")]
+        table: bool,
+        /// Instead, write each mode's animation frames of the one run case
+        /// asked for (time, position and angles, as CSV for a viewer) into
+        /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
+        /// from a fresh session as MODE's N does, and list the files with
+        /// each mode's name (a RAVL addition)
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig"])]
+        animate: Option<PathBuf>,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
+    },
+    /// Trim one run case of a configuration with AVL's Newton loop (EXEC,
+    /// as OPER's X command does, also for a case that needs no trim) and
+    /// print its iteration listing and the total forces (FT)
+    #[command(after_help = TRIM_EXAMPLES)]
+    Trim {
+        /// The .avl file
+        file: PathBuf,
+        /// The run case to trim, from 1 (without a .run file, AVL's one
+        /// default case), or all: every run case in order, skipping (and
+        /// naming) those whose trim fails; or a list of cases and ranges
+        /// such as 1,3 or 2-4, run in that order
+        #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
+        case: CaseArg,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
+        /// Set alpha directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        alpha: Option<f64>,
+        /// Set beta directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        beta: Option<f64>,
+        /// Use this Mach number instead of the run case's
+        #[arg(long, value_name = "M", value_parser = finite, allow_negative_numbers = true)]
+        mach: Option<f64>,
+        /// Set a control's deflection directly (degrees); may be given
+        /// once per control
+        #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
+        controls: Vec<(String, f64)>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// ADES/DESIGN lines scale) for the solve; may be given once per
+        /// design variable (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
+        /// The most Newton iterations EXEC may take before it gives up
+        /// (AVL's 20 by default)
+        #[arg(long, value_name = "N", value_parser = at_least::<1>)]
+        max_iterations: Option<usize>,
+        /// Trim alpha to this lift coefficient (CL) instead of the run
+        /// case's alpha constraint
+        #[arg(long, value_name = "X", value_parser = finite, allow_negative_numbers = true, conflicts_with = "alpha")]
+        cl: Option<f64>,
+        /// Also write AVL's machine-readable files of each trimmed case
+        /// (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and
+        /// fs-N.txt for run case N) into this folder, made if missing, as
+        /// `ravl solve --mrf` does
+        #[arg(long, value_name = "DIR")]
+        mrf: Option<PathBuf>,
+        /// Print each trimmed case (its state, Newton steps, totals and
+        /// forces) as one JSON object instead, as `ravl solve --json`
+        /// does (see docs/cli-json.md)
+        #[arg(long, conflicts_with = "mrf")]
+        json: bool,
+        /// Write the listing (or JSON) to this file instead of stdout;
+        /// an existing file is refused unless --force
+        #[arg(long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
+    },
+    /// Run one run case of a configuration and print AVL's shear force and
+    /// bending moment along the span of each surface (the VM listing)
+    #[command(after_help = SHEAR_EXAMPLES)]
+    Shear {
+        /// The .avl file
+        file: PathBuf,
+        /// The run case to run, from 1 (without a .run file, AVL's one
+        /// default case), or all: every run case in order, skipping (and
+        /// naming) those whose trim fails; or a list of cases and ranges
+        /// such as 1,3 or 2-4, run in that order
+        #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
+        case: CaseArg,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
+        /// Set alpha directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        alpha: Option<f64>,
+        /// Set beta directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        beta: Option<f64>,
+        /// Use this Mach number instead of the run case's
+        #[arg(long, value_name = "M", value_parser = finite, allow_negative_numbers = true)]
+        mach: Option<f64>,
+        /// Set a control's deflection directly (degrees); may be given
+        /// once per control
+        #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
+        controls: Vec<(String, f64)>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// ADES/DESIGN lines scale) for the solve; may be given once per
+        /// design variable (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
+        /// Also write AVL's machine-readable VM file into this file (with
+        /// --case all, every case's in order)
+        #[arg(long, value_name = "FILE")]
+        mrf: Option<PathBuf>,
+        /// Print each case's shear and bending-moment curves as one JSON
+        /// object instead (see docs/cli-json.md)
+        #[arg(long, conflicts_with = "mrf")]
+        json: bool,
+        /// Write the listing (or JSON) to this file instead of stdout;
+        /// an existing file is refused unless --force
+        #[arg(long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
+    },
+    /// Run every run case of a run-case file (.run) on its configuration
+    /// and print AVL's total forces (FT) of each, as `ravl solve --case
+    /// all --run FILE` does (cases whose trim fails are named on stderr)
+    Run {
+        /// The .run file
+        file: PathBuf,
+        /// The configuration [default: NAME.avl for the run-case file
+        /// NAME.run]
+        #[arg(long)]
+        avl: Option<PathBuf>,
+        /// Print the run cases' forces as one JSON object instead (as
+        /// `ravl solve --json`; see docs/cli-json.md)
+        #[arg(long)]
+        json: bool,
+        /// Write the output into this file instead of standard output
+        #[arg(long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
+    },
+    /// Write the aerodynamic load of every vortex, strip drag polar and
+    /// body segment of a run case's solved (or trimmed) state as CSV, for
+    /// a structural model (see docs/loads.md)
+    Loads {
+        /// The .avl file (with the .run file beside it)
+        file: PathBuf,
+        /// The run case, from 1
+        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
+        case: usize,
+        /// The dynamic pressure that multiplies each force [default: 1,
+        /// the forces per unit dynamic pressure]; in pascals with the
+        /// geometry in metres the forces are in newtons
+        #[arg(
+            long,
+            value_name = "PA",
+            default_value_t = 1.0,
+            hide_default_value = true,
+            value_parser = dynamic_pressure,
+            allow_negative_numbers = true
+        )]
+        q: f64,
+        /// Write the CSV into this file instead of standard output
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
+    },
+    /// Print the time history of a run case's linear dynamics (the
+    /// state-space system `ravl modes` uses, about the case trimmed as
+    /// AVL's session does) after a control step or doublet, or a step
+    /// gust, from rest, as CSV: the time, then the twelve states
+    Response {
+        /// The .avl file (with the .run file, and the .mass file for the
+        /// length unit and the mass, beside it)
+        file: PathBuf,
+        /// The run case, from 1; every case before it is still trimmed
+        /// in order, as the session does
+        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
+        case: usize,
+        /// Deflect this control (its name in the .avl file)
+        #[arg(
+            long,
+            value_name = "NAME",
+            required_unless_present = "gust",
+            conflicts_with = "gust"
+        )]
+        control: Option<String>,
+        /// Instead, a step gust along this body axis
+        #[arg(long, value_name = "AXIS", value_parser = ["u", "v", "w"])]
+        gust: Option<String>,
+        /// The control's deflection (its units, degrees for AVL's
+        /// controls) or the gust's air velocity (the run case's speed
+        /// units)
+        #[arg(long, value_name = "SIZE", value_parser = finite, allow_negative_numbers = true)]
+        step: f64,
+        /// Make the control input a doublet: the step for HALF seconds,
+        /// its negative for HALF seconds, then zero
+        #[arg(long, value_name = "HALF", value_parser = positive, conflicts_with = "gust")]
+        doublet: Option<f64>,
+        /// The last time, seconds
+        #[arg(long, value_name = "END", default_value_t = 10.0, value_parser = positive)]
+        time: f64,
+        /// The time step, seconds
+        #[arg(long, value_name = "DT", default_value_t = 0.1, value_parser = positive)]
+        dt: f64,
+        /// Write the angles (theta, phi, psi) and rates (p, q, r) in
+        /// degrees and degrees per second instead of radians
+        #[arg(long)]
+        degrees: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
+    },
+    /// Print the root locus of a run case (a RAVL addition): the
+    /// eigenvalues of its dynamics (as `ravl modes` builds them) over a
+    /// sweep of the flight speed or the mass, each mode followed from row
+    /// to row, one column pair (real, imaginary) per mode
+    Locus {
+        /// The .avl file (with the .run file, and the .mass file for the
+        /// length unit and the mass, beside it)
+        file: PathBuf,
+        /// The run case, from 1; every case before it is still trimmed
+        /// in order, as the session does
+        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
+        case: usize,
+        /// Sweep the flight speed (the run case's velocity units) at the
+        /// case's density, or in level flight with --level
+        #[arg(long, value_name = "FROM:TO:COUNT", value_parser = sweep_arg, required_unless_present = "mass", conflicts_with = "mass")]
+        speed: Option<Sweep>,
+        /// Sweep the speed in level flight: each row's density makes lift
+        /// equal weight at the run case's trimmed CL
+        #[arg(long, requires = "speed", conflicts_with = "mass")]
+        level: bool,
+        /// Instead, sweep the mass (the .mass file's units), scaling the
+        /// inertias with it (the radii of gyration kept)
+        #[arg(long, value_name = "FROM:TO:COUNT", value_parser = sweep_arg)]
+        mass: Option<Sweep>,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
+    },
+    /// Print a completion script for ravl's subcommands and options in
+    /// the given shell's language (install it as the shell's docs say)
+    Completions {
+        /// The shell: bash, elvish, fish, powershell or zsh
+        shell: clap_complete::Shell,
+    },
+}
+
+/// One of AVL's listing commands by its lower-case name, for
+/// `ravl solve --listing` (T748).
+fn listing_arg() -> impl clap::builder::TypedValueParser<Value = ravl_aero::Listing> {
+    use clap::builder::TypedValueParser;
+    clap::builder::PossibleValuesParser::new(ravl_aero::Listing::ALL.map(|l| l.command())).map(
+        |name| {
+            ravl_aero::Listing::ALL
+                .into_iter()
+                .find(|l| l.command() == name)
+                .expect("a possible value")
+        },
+    )
+}
+
+/// A finite number, for `ravl solve --alpha`, `--beta` and `--mach`.
+fn finite(s: &str) -> Result<f64, String> {
+    match s.parse::<f64>() {
+        Ok(v) if v.is_finite() => Ok(v),
+        _ => Err("must be a finite number".into()),
+    }
+}
+
+/// `FROM:TO:COUNT`: `COUNT` evenly spaced values from `FROM` to `TO`
+/// (both included), for `ravl locus`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sweep {
+    /// The first value.
+    pub from: f64,
+    /// The last value.
+    pub to: f64,
+    /// How many values, 2 or more.
+    pub count: usize,
+}
+
+impl Sweep {
+    /// The values: `from + (to - from) k / (count - 1)` for `k` from 0,
+    /// the last one exactly `to`.
+    #[must_use]
+    pub fn values(&self) -> Vec<f64> {
+        #[allow(clippy::cast_precision_loss)]
+        let last = (self.count - 1) as f64;
+        (0..self.count)
+            .map(|k| {
+                if k + 1 == self.count {
+                    self.to
+                } else {
+                    #[allow(clippy::cast_precision_loss)]
+                    let f = k as f64 / last;
+                    self.from + (self.to - self.from) * f
+                }
+            })
+            .collect()
+    }
+}
+
+/// Parses `FROM:TO:COUNT` (see [`Sweep`]).
+///
+/// # Errors
+/// The message when it is not three fields, a field is not a finite
+/// number, or the count is not a whole number from 2 up.
+pub fn sweep_arg(s: &str) -> Result<Sweep, String> {
+    let parts: Vec<&str> = s.split(':').collect();
+    let [from, to, count] = parts[..] else {
+        return Err("must be FROM:TO:COUNT, such as 10:30:21".into());
+    };
+    let num = |x: &str| {
+        finite(x).map_err(|_| format!("must be FROM:TO:COUNT: {x:?} is not a finite number"))
+    };
+    let (from, to) = (num(from)?, num(to)?);
+    let count = at_least::<2>(count).map_err(|_| {
+        format!("must be FROM:TO:COUNT: the count {count:?} must be a whole number from 2 up")
+    })?;
+    Ok(Sweep { from, to, count })
+}
+
+/// `NAME=VAL`, for `--design` (T917).
+fn design_arg(s: &str) -> Result<(String, f64), String> {
+    let Some((name, value)) = s.rsplit_once('=') else {
+        return Err("must be NAME=VAL (a design variable name and its value)".into());
+    };
+    if name.is_empty() {
+        return Err("must be NAME=VAL: the design variable name is missing".into());
+    }
+    finite(value)
+        .map(|v| (name.to_string(), v))
+        .map_err(|_| format!("must be NAME=VAL: {value:?} is not a finite number"))
+}
+
+/// A finite number above zero, for `ravl response`'s times.
+fn positive(s: &str) -> Result<f64, String> {
+    match s.parse::<f64>() {
+        Ok(v) if v.is_finite() && v > 0.0 => Ok(v),
+        _ => Err("must be a finite number above zero".into()),
+    }
+}
+
+/// A finite number of zero or more, for `ravl loads --q`: what
+/// `ravl_aero::loads::scaled` accepts, with its message.
+fn dynamic_pressure(s: &str) -> Result<f64, String> {
+    let q = s
+        .parse::<f64>()
+        .map_err(|_| format!("{s:?} is not a number"))?;
+    if q.is_finite() && q >= 0.0 {
+        Ok(q)
+    } else {
+        Err(ravl_aero::loads::ScaleError::DynamicPressure(q).to_string())
+    }
+}
+
+/// `NAME=DEG`, for `ravl solve --control`.
+fn control_arg(s: &str) -> Result<(String, f64), String> {
+    let Some((name, deg)) = s.rsplit_once('=') else {
+        return Err("must be NAME=DEG (a control name and a deflection in degrees)".into());
+    };
+    if name.is_empty() {
+        return Err("must be NAME=DEG: the control name is missing".into());
+    }
+    finite(deg)
+        .map(|d| (name.to_string(), d))
+        .map_err(|_| format!("must be NAME=DEG: {deg:?} is not a finite number"))
+}
+
+/// `ravl solve --help`'s examples (task T911), each run by a test.
+const SOLVE_EXAMPLES: &str = "Examples:\n  ravl solve vanilla.avl\n      Trim run case 1 of vanilla.avl (vanilla.run beside it) and print AVL's total forces\n  ravl solve vanilla.avl --case all --surfaces\n      Every run case, each with the forces of each surface\n  ravl solve b737.avl --alpha 4 --control elevator=-2\n      Run case 1 at alpha 4 degrees and elevator -2 degrees, without trim\n  ravl solve vanilla.avl --case 2-4 --json --output vanilla.json\n      Run cases 2 to 4 as JSON, written to vanilla.json\n  ravl solve plane.avl --mrf plane-mrf\n      Also write AVL's machine-readable files into the folder plane-mrf\n";
+
+/// `ravl derivs --help`'s examples (task T911), each run by a test.
+const DERIVS_EXAMPLES: &str = "Examples:\n  ravl derivs vanilla.avl\n      The stability-axis derivatives (ST) of run case 1\n  ravl derivs vanilla.avl --body --case 2,3\n      The body-axis derivatives (SB) of run cases 2 and 3\n  ravl derivs test.avl --json\n      The derivatives as JSON\n";
+
+/// `ravl hinge --help`'s examples (task T911), each run by a test.
+const HINGE_EXAMPLES: &str = "Examples:\n  ravl hinge b737.avl\n      The control hinge moments (HM) of run case 1\n  ravl hinge vanilla.avl --case all --mrf hinges.txt\n      Every run case's, also into AVL's machine-readable file hinges.txt\n";
+
+/// `ravl shear --help`'s examples (task T911), each run by a test.
+const SHEAR_EXAMPLES: &str = "Examples:\n  ravl shear test.avl\n      The shear force and bending moment along each surface (VM)\n  ravl shear vanilla.avl --case 3 --json\n      Run case 3's as JSON\n";
+
+/// `ravl trim --help`'s examples (task T911), each run by a test.
+const TRIM_EXAMPLES: &str = "Examples:\n  ravl trim plane.avl\n      Trim run case 1 of plane.avl with its Newton steps\n  ravl trim bd.avl --case 2 --max-iterations 10\n      Run case 2, giving up after 10 Newton steps\n  ravl trim vanilla.avl --case all --mrf trimmed\n      Every run case, also writing AVL's machine-readable files into trimmed\n";
+
+/// The examples of a subcommand's `--help` (task T911): each
+/// `(command line, what it does)` of its "Examples:" text, where a
+/// command line is indented by 2 and its description by 6.
+pub fn examples(cmd: &clap::Command) -> Vec<(String, String)> {
+    let Some(text) = cmd.get_after_help() else {
+        return Vec::new();
+    };
+    let text = text.to_string();
+    let mut out: Vec<(String, String)> = Vec::new();
+    for line in text.lines().skip_while(|l| *l != "Examples:").skip(1) {
+        if let Some(d) = line.strip_prefix("      ") {
+            let last = out.last_mut().expect("a description after a command");
+            if !last.1.is_empty() {
+                last.1.push(' ');
+            }
+            last.1.push_str(d.trim());
+        } else if let Some(c) = line.strip_prefix("  ") {
+            out.push((c.to_string(), String::new()));
+        }
+    }
+    out
+}
+
+/// `ravl solve --case` (tasks T350, T704, T907).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CaseArg {
+    /// One run case, from 1.
+    One(usize),
+    /// Every run case, in order.
+    All,
+    /// A list of cases and ranges (`1,3`, `2-4`), in the order given.
+    List(Vec<usize>),
+}
+
+/// `all`, a whole number from 1 up, or a comma-separated list of such
+/// numbers and ranges `A-B` with A <= B, for `ravl solve --case`.
+fn case_arg(s: &str) -> Result<CaseArg, String> {
+    if s == "all" {
+        return Ok(CaseArg::All);
+    }
+    if !s.contains([',', '-']) {
+        return at_least::<1>(s).map(CaseArg::One).map_err(|_| {
+            "must be a whole number from 1 up, all, or a list such as 1,3 or 2-4".into()
+        });
+    }
+    let number = |t: &str| {
+        at_least::<1>(t).map_err(|_| {
+            format!("{t:?} is not a run case number: must be a whole number from 1 up")
+        })
+    };
+    let mut cases = Vec::new();
+    for item in s.split(',') {
+        if item.is_empty() {
+            return Err(format!("the list {s:?} has an empty item"));
+        }
+        let (a, b) = item.split_once('-').unwrap_or((item, item));
+        let (a, b) = (number(a)?, number(b)?);
+        if a > b {
+            return Err(format!("the range {item} goes down (write {b}-{a})"));
+        }
+        cases.extend(a..=b);
+    }
+    Ok(CaseArg::List(cases))
+}
+
+/// `ravl stl --format` (task T669).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Format {
+    // Plain comments, not doc comments: clap would show a help line per
+    // value and switch `--help` to its long layout.
+    // STL: binary, or ASCII with `--ascii`.
+    Stl,
+    // Wavefront OBJ: shared corners, a group per solid.
+    Obj,
+    // VTK legacy PolyData: shared points, a `solid_id` per cell.
+    Vtk,
+}
+
+impl Format {
+    /// The file extension, which is also the format's name on the command
+    /// line.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Format::Stl => "stl",
+            Format::Obj => "obj",
+            Format::Vtk => "vtk",
+        }
+    }
+
+    /// The format's name in messages: STL, OBJ or VTK.
+    pub fn label(self) -> &'static str {
+        match self {
+            Format::Stl => "STL",
+            Format::Obj => "OBJ",
+            Format::Vtk => "VTK",
+        }
+    }
+}
+
+/// `ravl stl --scale`: a factor, or metres from the `.mass` file's `Lunit`
+/// (task T636).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Scale {
+    /// Multiply every coordinate by this positive number.
+    Factor(f64),
+    /// Convert to metres with the `.mass` file's `Lunit`.
+    Metres,
+}
+
+/// A finite number from 0 up, for `--sharp-te`.
+fn fraction(s: &str) -> Result<f64, String> {
+    match s.parse::<f64>() {
+        Ok(f) if f.is_finite() && f >= 0.0 => Ok(f),
+        _ => Err("must be a finite number from 0 up (a fraction of the chord)".into()),
+    }
+}
+
+/// A finite number from 0 up, for `ravl diff-mrf --tol`.
+fn tolerance(s: &str) -> Result<f64, String> {
+    match s.parse::<f64>() {
+        Ok(t) if t.is_finite() && t >= 0.0 => Ok(t),
+        _ => Err("must be a finite number from 0 up".into()),
+    }
+}
+
+/// `m`, or a positive finite number, for `--scale`.
+fn scale(s: &str) -> Result<Scale, String> {
+    if s == "m" {
+        return Ok(Scale::Metres);
+    }
+    match s.parse::<f64>() {
+        Ok(k) if k.is_finite() && k > 0.0 => Ok(Scale::Factor(k)),
+        _ => Err("must be a positive number, or m for metres from the .mass file's Lunit".into()),
+    }
+}
+
+/// A whole number from `MIN` up, for a count option.
+fn at_least<const MIN: usize>(s: &str) -> Result<usize, String> {
+    match s.parse::<usize>() {
+        Ok(n) if n >= MIN => Ok(n),
+        _ => Err(format!("must be a whole number from {MIN} up")),
+    }
 }
 
 impl Command {
@@ -118,7 +970,20 @@ impl Command {
             Command::Check { .. }
             | Command::Mass { .. }
             | Command::Fmt { .. }
-            | Command::Stl { .. } => None,
+            | Command::Stl { .. }
+            | Command::Runcases { .. }
+            | Command::DiffMrf { .. }
+            | Command::Solve { .. }
+            | Command::Derivs { .. }
+            | Command::Hinge { .. }
+            | Command::Shear { .. }
+            | Command::Completions { .. }
+            | Command::Response { .. }
+            | Command::Run { .. }
+            | Command::Loads { .. }
+            | Command::Locus { .. }
+            | Command::Trim { .. }
+            | Command::Modes { .. } => None,
         }
     }
 }
@@ -171,7 +1036,84 @@ mod tests {
             .get_subcommands()
             .map(|c| c.get_name().to_string())
             .collect();
-        assert_eq!(names, ["check", "mass", "fmt", "stl"]);
+        assert_eq!(
+            names,
+            [
+                "check",
+                "mass",
+                "fmt",
+                "runcases",
+                "stl",
+                "diff-mrf",
+                "solve",
+                "derivs",
+                "hinge",
+                "modes",
+                "trim",
+                "shear",
+                "run",
+                "loads",
+                "response",
+                "locus",
+                "completions"
+            ]
+        );
+        let cli = Cli::try_parse_from(["ravl", "diff-mrf", "a", "b"]).unwrap();
+        assert_eq!(cli.command.pending_task(), None);
+        assert!(matches!(cli.command, Command::DiffMrf { tol, .. } if tol == 1e-6));
+        let cli = Cli::try_parse_from(["ravl", "solve", "a.avl"]).unwrap();
+        assert_eq!(cli.command.pending_task(), None);
+        assert!(matches!(
+            cli.command,
+            Command::Solve {
+                case: CaseArg::One(1),
+                ..
+            }
+        ));
+        let cli = Cli::try_parse_from(["ravl", "solve", "a.avl", "--case", "all"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Solve {
+                case: CaseArg::All,
+                ..
+            }
+        ));
+        // T907: lists and ranges, in the order given.
+        let cli = Cli::try_parse_from(["ravl", "trim", "a.avl", "--case", "5,2-3,1"]).unwrap();
+        let Command::Trim { case, .. } = cli.command else {
+            panic!("not trim")
+        };
+        assert_eq!(case, CaseArg::List(vec![5, 2, 3, 1]));
+        assert_eq!(case_arg("3-3"), Ok(CaseArg::List(vec![3])));
+        assert_eq!(case_arg("7"), Ok(CaseArg::One(7)));
+        for bad in [
+            "", "0", "-1", "1-", "-", ",", "1,", "3-2", "1-2-3", "1.5", "all,1",
+        ] {
+            assert!(case_arg(bad).is_err(), "{bad:?}");
+        }
+        let cli = Cli::try_parse_from([
+            "ravl",
+            "solve",
+            "a.avl",
+            "--alpha",
+            "-2.5",
+            "--control",
+            "flap=3",
+            "--control",
+            "a=b=-1",
+        ])
+        .unwrap();
+        let Command::Solve {
+            alpha, controls, ..
+        } = cli.command
+        else {
+            panic!()
+        };
+        assert_eq!(alpha, Some(-2.5));
+        assert_eq!(
+            controls,
+            [("flap".to_string(), 3.0), ("a=b".to_string(), -1.0)]
+        );
         let cli = Cli::try_parse_from(["ravl", "fmt", "a.avl", "--check"]).unwrap();
         assert_eq!(cli.command.pending_task(), None);
         let cli = Cli::try_parse_from(["ravl", "stl", "a.avl", "-o", "a.stl"]).unwrap();

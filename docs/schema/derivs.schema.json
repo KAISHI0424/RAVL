@@ -1,0 +1,532 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/derivs.schema.json",
+  "title": "ravl derivs --json",
+  "description": "The derivatives of each run case ravl derivs solved (AVL's ST listing; SB with --body; SM with --mixed), at full precision and keyed by AVL's names, and the cases it skipped because their trim failed (exit code 1). Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md.",
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string"
+    },
+    "run": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/stability_case"
+          },
+          {
+            "$ref": "#/$defs/body_case"
+          }
+        ]
+      }
+    },
+    "skipped": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/skipped"
+      }
+    }
+  },
+  "required": [
+    "file",
+    "run",
+    "cases",
+    "skipped"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "float": {
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "enum": [
+            "NaN",
+            "Infinity",
+            "-Infinity"
+          ]
+        }
+      ]
+    },
+    "stability_case": {
+      "type": "object",
+      "properties": {
+        "case": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "listing": {
+          "enum": [
+            "ST",
+            "SM"
+          ]
+        },
+        "derivatives": {
+          "$ref": "#/$defs/st_derivatives"
+        },
+        "controls": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/st_variable"
+          }
+        },
+        "designs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/st_variable"
+          }
+        },
+        "neutral_point": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/float"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "spiral": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/float"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "case",
+        "listing",
+        "derivatives",
+        "controls",
+        "designs",
+        "neutral_point",
+        "spiral"
+      ],
+      "additionalProperties": false
+    },
+    "body_case": {
+      "type": "object",
+      "properties": {
+        "case": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "listing": {
+          "const": "SB"
+        },
+        "derivatives": {
+          "$ref": "#/$defs/sb_derivatives"
+        },
+        "controls": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sb_variable"
+          }
+        },
+        "designs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sb_variable"
+          }
+        }
+      },
+      "required": [
+        "case",
+        "listing",
+        "derivatives",
+        "controls",
+        "designs"
+      ],
+      "additionalProperties": false
+    },
+    "st_derivatives": {
+      "type": "object",
+      "properties": {
+        "CLa": {
+          "$ref": "#/$defs/float"
+        },
+        "CLb": {
+          "$ref": "#/$defs/float"
+        },
+        "CLp": {
+          "$ref": "#/$defs/float"
+        },
+        "CLq": {
+          "$ref": "#/$defs/float"
+        },
+        "CLr": {
+          "$ref": "#/$defs/float"
+        },
+        "CYa": {
+          "$ref": "#/$defs/float"
+        },
+        "CYb": {
+          "$ref": "#/$defs/float"
+        },
+        "CYp": {
+          "$ref": "#/$defs/float"
+        },
+        "CYq": {
+          "$ref": "#/$defs/float"
+        },
+        "CYr": {
+          "$ref": "#/$defs/float"
+        },
+        "CDa": {
+          "$ref": "#/$defs/float"
+        },
+        "CDb": {
+          "$ref": "#/$defs/float"
+        },
+        "CDp": {
+          "$ref": "#/$defs/float"
+        },
+        "CDq": {
+          "$ref": "#/$defs/float"
+        },
+        "CDr": {
+          "$ref": "#/$defs/float"
+        },
+        "Cla": {
+          "$ref": "#/$defs/float"
+        },
+        "Clb": {
+          "$ref": "#/$defs/float"
+        },
+        "Clp": {
+          "$ref": "#/$defs/float"
+        },
+        "Clq": {
+          "$ref": "#/$defs/float"
+        },
+        "Clr": {
+          "$ref": "#/$defs/float"
+        },
+        "Cma": {
+          "$ref": "#/$defs/float"
+        },
+        "Cmb": {
+          "$ref": "#/$defs/float"
+        },
+        "Cmp": {
+          "$ref": "#/$defs/float"
+        },
+        "Cmq": {
+          "$ref": "#/$defs/float"
+        },
+        "Cmr": {
+          "$ref": "#/$defs/float"
+        },
+        "Cna": {
+          "$ref": "#/$defs/float"
+        },
+        "Cnb": {
+          "$ref": "#/$defs/float"
+        },
+        "Cnp": {
+          "$ref": "#/$defs/float"
+        },
+        "Cnq": {
+          "$ref": "#/$defs/float"
+        },
+        "Cnr": {
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "CLa",
+        "CLb",
+        "CLp",
+        "CLq",
+        "CLr",
+        "CYa",
+        "CYb",
+        "CYp",
+        "CYq",
+        "CYr",
+        "CDa",
+        "CDb",
+        "CDp",
+        "CDq",
+        "CDr",
+        "Cla",
+        "Clb",
+        "Clp",
+        "Clq",
+        "Clr",
+        "Cma",
+        "Cmb",
+        "Cmp",
+        "Cmq",
+        "Cmr",
+        "Cna",
+        "Cnb",
+        "Cnp",
+        "Cnq",
+        "Cnr"
+      ],
+      "additionalProperties": false
+    },
+    "sb_derivatives": {
+      "type": "object",
+      "properties": {
+        "CXu": {
+          "$ref": "#/$defs/float"
+        },
+        "CXv": {
+          "$ref": "#/$defs/float"
+        },
+        "CXw": {
+          "$ref": "#/$defs/float"
+        },
+        "CXp": {
+          "$ref": "#/$defs/float"
+        },
+        "CXq": {
+          "$ref": "#/$defs/float"
+        },
+        "CXr": {
+          "$ref": "#/$defs/float"
+        },
+        "CYu": {
+          "$ref": "#/$defs/float"
+        },
+        "CYv": {
+          "$ref": "#/$defs/float"
+        },
+        "CYw": {
+          "$ref": "#/$defs/float"
+        },
+        "CYp": {
+          "$ref": "#/$defs/float"
+        },
+        "CYq": {
+          "$ref": "#/$defs/float"
+        },
+        "CYr": {
+          "$ref": "#/$defs/float"
+        },
+        "CZu": {
+          "$ref": "#/$defs/float"
+        },
+        "CZv": {
+          "$ref": "#/$defs/float"
+        },
+        "CZw": {
+          "$ref": "#/$defs/float"
+        },
+        "CZp": {
+          "$ref": "#/$defs/float"
+        },
+        "CZq": {
+          "$ref": "#/$defs/float"
+        },
+        "CZr": {
+          "$ref": "#/$defs/float"
+        },
+        "Clu": {
+          "$ref": "#/$defs/float"
+        },
+        "Clv": {
+          "$ref": "#/$defs/float"
+        },
+        "Clw": {
+          "$ref": "#/$defs/float"
+        },
+        "Clp": {
+          "$ref": "#/$defs/float"
+        },
+        "Clq": {
+          "$ref": "#/$defs/float"
+        },
+        "Clr": {
+          "$ref": "#/$defs/float"
+        },
+        "Cmu": {
+          "$ref": "#/$defs/float"
+        },
+        "Cmv": {
+          "$ref": "#/$defs/float"
+        },
+        "Cmw": {
+          "$ref": "#/$defs/float"
+        },
+        "Cmp": {
+          "$ref": "#/$defs/float"
+        },
+        "Cmq": {
+          "$ref": "#/$defs/float"
+        },
+        "Cmr": {
+          "$ref": "#/$defs/float"
+        },
+        "Cnu": {
+          "$ref": "#/$defs/float"
+        },
+        "Cnv": {
+          "$ref": "#/$defs/float"
+        },
+        "Cnw": {
+          "$ref": "#/$defs/float"
+        },
+        "Cnp": {
+          "$ref": "#/$defs/float"
+        },
+        "Cnq": {
+          "$ref": "#/$defs/float"
+        },
+        "Cnr": {
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "CXu",
+        "CXv",
+        "CXw",
+        "CXp",
+        "CXq",
+        "CXr",
+        "CYu",
+        "CYv",
+        "CYw",
+        "CYp",
+        "CYq",
+        "CYr",
+        "CZu",
+        "CZv",
+        "CZw",
+        "CZp",
+        "CZq",
+        "CZr",
+        "Clu",
+        "Clv",
+        "Clw",
+        "Clp",
+        "Clq",
+        "Clr",
+        "Cmu",
+        "Cmv",
+        "Cmw",
+        "Cmp",
+        "Cmq",
+        "Cmr",
+        "Cnu",
+        "Cnv",
+        "Cnw",
+        "Cnp",
+        "Cnq",
+        "Cnr"
+      ],
+      "additionalProperties": false
+    },
+    "st_variable": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "CL": {
+          "$ref": "#/$defs/float"
+        },
+        "CY": {
+          "$ref": "#/$defs/float"
+        },
+        "CD": {
+          "$ref": "#/$defs/float"
+        },
+        "Cl": {
+          "$ref": "#/$defs/float"
+        },
+        "Cm": {
+          "$ref": "#/$defs/float"
+        },
+        "Cn": {
+          "$ref": "#/$defs/float"
+        },
+        "CDff": {
+          "$ref": "#/$defs/float"
+        },
+        "e": {
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "name",
+        "CL",
+        "CY",
+        "CD",
+        "Cl",
+        "Cm",
+        "Cn",
+        "CDff",
+        "e"
+      ],
+      "additionalProperties": false
+    },
+    "sb_variable": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "CX": {
+          "$ref": "#/$defs/float"
+        },
+        "CY": {
+          "$ref": "#/$defs/float"
+        },
+        "CZ": {
+          "$ref": "#/$defs/float"
+        },
+        "Cl": {
+          "$ref": "#/$defs/float"
+        },
+        "Cm": {
+          "$ref": "#/$defs/float"
+        },
+        "Cn": {
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "name",
+        "CX",
+        "CY",
+        "CZ",
+        "Cl",
+        "Cm",
+        "Cn"
+      ],
+      "additionalProperties": false
+    },
+    "skipped": {
+      "type": "object",
+      "properties": {
+        "case": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "case",
+        "message"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

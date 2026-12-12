@@ -17,7 +17,9 @@ use ravl_aero::{
 use ravl_geom::Vec3;
 use ravl_geom::input::load_avl_bytes;
 use ravl_geom::mesh::Mesh;
-use ravl_testdata::{SOLVER_CASES, SolverDump, VelRow, reference_solver, runs_dir, solver_rows};
+use ravl_testdata::{
+    EXTRA_SOLVER_CASES, SOLVER_CASES, SolverDump, VelRow, reference_solver, runs_dir, solver_rows,
+};
 
 fn load(case: &str) -> (ravl_io::avl::AvlFile, Mesh) {
     let dir = runs_dir();
@@ -41,6 +43,19 @@ fn parts(v: Vec3) -> [f64; 3] {
     [v.x, v.y, v.z]
 }
 
+/// The bit-for-bit checks' tolerance off glibc, as a fraction of the
+/// array's peak: 1e-12 (CLAUDE.md), except d81 and its twin d81t, whose
+/// velocities from AVL's circulation differ by about 1e-12 of the peak on
+/// macOS; Kaishi allowed 1e-11 of the peak for d81 and then d81t on
+/// 2026-12-12 (Linux stays bit for bit).
+fn off_glibc_peak_tol(what: &str) -> f64 {
+    if what.starts_with("d81:") || what.starts_with("d81t:") {
+        1e-11
+    } else {
+        1e-12
+    }
+}
+
 /// Compares (control, bound) velocity pairs: within `tol` of the largest
 /// component of `want`, or bit for bit (Linux) when `tol` is `None`.
 fn compare(what: &str, got: &[Pair], want: &[AvlPair], tol: Option<f64>) {
@@ -54,8 +69,8 @@ fn compare(what: &str, got: &[Pair], want: &[AvlPair], tol: Option<f64>) {
         for (k, (x, w)) in g.zip(wc.iter().chain(wv)).enumerate() {
             let ok = match tol {
                 Some(t) => (x - w).abs() <= t * peak,
-                None if cfg!(target_os = "linux") => x.to_bits() == w.to_bits(),
-                None => (x - w).abs() <= 1e-12 * peak,
+                None if ravl_testdata::GLIBC_MATH => x.to_bits() == w.to_bits(),
+                None => (x - w).abs() <= off_glibc_peak_tol(what) * peak,
             };
             assert!(ok, "{what}, entry {}, component {k}: {x:e} vs {w:e}", i + 1);
         }
@@ -117,10 +132,11 @@ fn check(case: &str, d: &SolverDump, v: &Velocities, tol: Option<f64>) -> usize 
     n
 }
 
-#[test]
-fn velocities_at_a_flight_state_are_avls() {
+/// The VELSUM checks of one sample: (rows compared to a tolerance, rows
+/// compared bit for bit).
+fn check_velsum(case: &str) -> (usize, usize) {
     let (mut rows, mut exact_rows) = (0, 0);
-    for case in SOLVER_CASES {
+    {
         let d = reference_solver(case).unwrap();
         let st = d.state.unwrap();
         let flow = Flow {
@@ -172,7 +188,7 @@ fn velocities_at_a_flight_state_are_avls() {
             // in AVL's own order; off Linux supra's VSRD differs by up to
             // ~2.4e-12 of its peak (Kaishi approved 1e-11 off Linux,
             // 2026-12-06).
-            let tol = if cfg!(target_os = "linux") {
+            let tol = if ravl_testdata::GLIBC_MATH {
                 1e-12
             } else {
                 1e-11
@@ -180,14 +196,26 @@ fn velocities_at_a_flight_state_are_avls() {
             rows += check(case, &d, &a, Some(tol));
         }
     }
+    (rows, exact_rows)
+}
+
+/// The rows [`check_velsum`] compares for a sample with `nvor` vortices,
+/// bodies or not, `nc` controls and `ng` design variables, in each pass.
+fn per(nvor: usize, body: bool, nc: usize, ng: usize) -> usize {
+    nvor + if body { nvor } else { 0 } + solver_rows(nvor).len() * (6 + nc + ng)
+}
+
+#[test]
+fn velocities_at_a_flight_state_are_avls() {
+    let (rows, exact_rows) = SOLVER_CASES
+        .iter()
+        .map(|c| check_velsum(c))
+        .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
     // Per sample: VEL on every vortex, VSRD on every vortex with bodies,
     // and the sampled rows of 6 units, every control and every design
     // variable. The first pass checks every sample; the second checks the
     // samples without bodies bit for bit and bd, supra to 1e-12 (1e-11 off
     // Linux).
-    let per = |nvor: usize, body: bool, nc: usize, ng: usize| {
-        nvor + if body { nvor } else { 0 } + solver_rows(nvor).len() * (6 + nc + ng)
-    };
     let all = [
         per(294, false, 4, 0),
         per(56, false, 3, 0),
@@ -199,4 +227,35 @@ fn velocities_at_a_flight_state_are_avls() {
     let with_bodies = all[2] + all[5];
     assert_eq!(rows, all.iter().sum::<usize>() + with_bodies);
     assert_eq!(exact_rows, all.iter().sum::<usize>() - with_bodies);
+}
+
+/// T815, T816, T817: the same checks on the samples AVL solves without
+/// trim (up to 1618 vortices): every row compared in the first pass, and
+/// again bit for bit (to 1e-12 with a body: sub, supra-big) from AVL's own
+/// circulation.
+#[test]
+fn velocities_of_the_extra_samples_are_avls() {
+    let mut got = Vec::new();
+    let mut want = Vec::new();
+    for case in EXTRA_SOLVER_CASES {
+        let d = reference_solver(case).unwrap();
+        got.push(check_velsum(case));
+        let n = per(d.nvor, d.nbody > 0, d.ncontrol, d.ndesign);
+        want.push(if d.nbody > 0 { (2 * n, 0) } else { (n, n) });
+    }
+    assert_eq!(got, want);
+    // The counts come from the dumps; pin the sizes so a dump that loses
+    // rows fails here too.
+    let nvor: Vec<usize> = EXTRA_SOLVER_CASES
+        .iter()
+        .map(|c| reference_solver(c).unwrap().nvor)
+        .collect();
+    assert_eq!(
+        nvor,
+        [
+            44, 44, 72, 96, 96, 50, 50, 50, 50, 50, 50, 100, 50, 50, 285, 128, 100, 288, 294, 198,
+            192, 352, 352, 410, 410, 500, 604, 640, 660, 768, 774, 774, 960, 1038, 1398, 1550,
+            1618
+        ]
+    );
 }

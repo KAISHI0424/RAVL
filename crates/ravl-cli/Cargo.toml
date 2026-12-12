@@ -13,8 +13,11 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { workspace = true }
+clap_complete = { workspace = true }
 miette = { workspace = true }
 ravl-io = { path = "../ravl-io" }
+ravl-aero = { path = "../ravl-aero" }
+ravl-dyn = { path = "../ravl-dyn" }
 ravl-geom = { path = "../ravl-geom" }
 serde_json = { workspace = true }
 

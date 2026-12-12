@@ -57,18 +57,57 @@ fn help_lists_every_subcommand() {
             .success()
             .stdout(predicate::str::contains("Usage: ravl <COMMAND>"))
             .stdout(predicate::str::contains(
-                "  check  Load a configuration (.avl) as AVL does and report its problems",
+                "  check        Load a configuration (.avl) as AVL does and report its problems",
             ))
             .stdout(predicate::str::contains(
-                "  mass   Print the mass summary of a mass file (.mass), as AVL's MASS command does",
+                "  mass         Print the mass summary of a mass file (.mass), as AVL's MASS command does",
             ))
             .stdout(predicate::str::contains(
-                "  fmt    Print a configuration (.avl) rewritten in RAVL's layout (every value AVL reads is kept; comments and spacing are not)",
+                "  fmt          Print a configuration (.avl) rewritten in RAVL's layout (every value AVL reads is kept; comments and spacing are not)",
             ))
             .stdout(predicate::str::contains(
-                "  stl    Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one binary STL, a named solid each",
+                "  runcases     List the run cases of a run-case file (.run) as AVL reads them, in the layout AVL saves them in (OPER, S)",
             ))
-            .stdout(predicate::str::contains("  help   "));
+            .stdout(predicate::str::contains(
+                "  stl          Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each",
+            ))
+            .stdout(predicate::str::contains(
+                "  diff-mrf     Compare two MRF files (AVL's machine-readable output) as RAVL's tests do: equal text and layout, numbers within a tolerance",
+            ))
+            .stdout(predicate::str::contains(
+                "  solve        Run one run case of a configuration (.avl, with the .run file beside it) and print AVL's total forces (the FT listing)",
+            ))
+            .stdout(predicate::str::contains(
+                "  derivs       Run one run case of a configuration and print AVL's total forces and stability-axis derivatives (the ST listing), or the geometry-axis derivatives (SB) with --body",
+            ))
+            .stdout(predicate::str::contains(
+                "  hinge        Run one run case of a configuration and print AVL's control hinge moment table (the HM listing)",
+            ))
+            .stdout(predicate::str::contains(
+                "  modes        Trim every run case of a configuration as AVL's session does before its MODE menu, and print the eigenvalues of each case's dynamics as AVL's eigenvalue file (eig.txt) holds them",
+            ))
+            .stdout(predicate::str::contains(
+                "  trim         Trim one run case of a configuration with AVL's Newton loop (EXEC, as OPER's X command does, also for a case that needs no trim) and print its iteration listing and the total forces (FT)",
+            ))
+            .stdout(predicate::str::contains(
+                "  shear        Run one run case of a configuration and print AVL's shear force and bending moment along the span of each surface (the VM listing)",
+            ))
+            .stdout(predicate::str::contains(
+                "  run          Run every run case of a run-case file (.run) on its configuration and print AVL's total forces (FT) of each, as `ravl solve --case all --run FILE` does (cases whose trim fails are named on stderr)",
+            ))
+            .stdout(predicate::str::contains(
+                "  loads        Write the aerodynamic load of every vortex, strip drag polar and body segment of a run case's solved (or trimmed) state as CSV, for a structural model (see docs/loads.md)",
+            ))
+            .stdout(predicate::str::contains(
+                "  response     Print the time history of a run case's linear dynamics (the state-space system `ravl modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states",
+            ))
+            .stdout(predicate::str::contains(
+                "  locus        Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode",
+            ))
+            .stdout(predicate::str::contains(
+                "  completions  Print a completion script for ravl's subcommands and options in the given shell's language (install it as the shell's docs say)",
+            ))
+            .stdout(predicate::str::contains("  help         "));
     }
     ravl()
         .args(["help", "check"])

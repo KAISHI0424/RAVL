@@ -198,6 +198,64 @@ pub fn design_unit_solutions(
         .collect()
 }
 
+/// All unit solutions of a setup: [`unit_solutions`],
+/// [`control_unit_solutions`] and [`design_unit_solutions`] from one
+/// factorization of the AIC matrix (AVL factors it once in `SETUP` and
+/// back-substitutes every right-hand side in `GUCALC`). Each result equals
+/// the separate function's bit for bit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnitSolutions {
+    /// `GAM_U_0` ([`unit_solutions`]).
+    pub g0: [Vec<f64>; UNITS],
+    /// `GAM_U_D` ([`control_unit_solutions`]).
+    pub gd: Vec<[Vec<f64>; UNITS]>,
+    /// `GAM_U_G` ([`design_unit_solutions`]).
+    pub gg: Vec<[Vec<f64>; UNITS]>,
+    /// RAVL's warning when the AIC matrix is nearly singular
+    /// ([`Lu::warning`]; AVL is silent).
+    pub warning: Option<crate::linsolve::ConditionWarning>,
+}
+
+/// [`UnitSolutions`] of `mesh`: one LU factorization of `aic`, then every
+/// unit, control and design right-hand side.
+///
+/// # Errors
+/// [`LuError`] for a singular matrix, as the separate functions.
+// Ported from AVL 3.52 asetup.f: GUCALC (one LUDCMP as in SETUP, then BAKSUB of GAM_U_0, GAM_U_D, GAM_U_G)
+pub fn all_unit_solutions(
+    mesh: &Mesh,
+    aic: &Aic,
+    xyzref: [f64; 3],
+    bodies: Option<&[Vec3]>,
+) -> Result<UnitSolutions, LuError> {
+    let lu = Lu::from_rows(aic.n, &aic.matrix)?;
+    let g0 = solve_all(&lu, aic, unit_rhs(mesh, &aic.lvnc, xyzref, bodies))?;
+    let gd = (0..mesh.n_controls)
+        .map(|n| {
+            solve_all(
+                &lu,
+                aic,
+                control_unit_rhs(mesh, &aic.lvnc, xyzref, bodies, n),
+            )
+        })
+        .collect::<Result<_, _>>()?;
+    let gg = (0..mesh.n_designs)
+        .map(|n| {
+            solve_all(
+                &lu,
+                aic,
+                design_unit_rhs(mesh, &aic.lvnc, xyzref, bodies, n),
+            )
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(UnitSolutions {
+        g0,
+        gd,
+        gg,
+        warning: lu.warning(),
+    })
+}
+
 /// Solve each right-hand side with `lu`, then one step of iterative
 /// refinement (not in AVL): the residual b - A x, solved for a correction.
 /// It brings every row's residual down to round-off of that row's own

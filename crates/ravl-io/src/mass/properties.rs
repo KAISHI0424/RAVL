@@ -221,6 +221,61 @@ impl MassFile {
 }
 
 impl MassFile {
+    /// The "Apparent mass, inertia" block AVL prints after the mass summary
+    /// (`APPSHO`), character for character, from the apparent mass and
+    /// inertia for unit air density (`AMASS`, `AINER`: `ravl_geom`'s
+    /// `apparent_mass` with this file's `Lunit` value), times the file's
+    /// air density (`rho`). The mass unit is printed as the summary prints
+    /// it, and the inertia unit is AVL's `UNCHI` (cut at 32 bytes).
+    // Ported from AVL 3.52 amass.f: APPSHO
+    pub fn apparent_report(&self, mass: &[[f64; 3]; 3], inertia: &[[f64; 3]; 3]) -> String {
+        let rho = self.density.value;
+        let g = |v: f64| fortran_g(v * rho, 12, 4);
+        let mname = if self.mass_unit.unit.is_empty() {
+            " ".to_string()
+        } else {
+            self.mass_unit.unit.clone()
+        };
+        let iname = self.avl_inertia_unit();
+        let (m, i) = (mass, inertia);
+        let out = [
+            " Apparent mass, inertia".to_string(),
+            String::new(),
+            format!(
+                " mxx  mxy  mxz   | {}{}{}  |",
+                g(m[0][0]),
+                g(m[0][1]),
+                g(m[0][2])
+            ),
+            format!(
+                "      myy  myz = | {:12}{}{}  |  {mname}",
+                "",
+                g(m[1][1]),
+                g(m[1][2])
+            ),
+            format!("           mzz   | {:24}{}  |", "", g(m[2][2])),
+            String::new(),
+            format!(
+                " Ixx -Ixy -Ixz   | {}{}{}  |",
+                g(i[0][0]),
+                g(i[0][1]),
+                g(i[0][2])
+            ),
+            format!(
+                "      Iyy -Iyz = | {:12}{}{}  |  {iname}",
+                "",
+                g(i[1][1]),
+                g(i[1][2])
+            ),
+            format!("           Izz   | {:24}{}  |", "", g(i[2][2])),
+        ];
+        let mut text = out.join("\n");
+        text.push('\n');
+        text
+    }
+}
+
+impl MassFile {
     /// The inertia unit name as AVL's `UNITSET` stores it (`UNCHI`, which
     /// `MASSHO` prints), without the partial bytes of a character a cut
     /// fell inside: `UNCHM//'-'//UNCHL//'^2'`, where AVL's mass and length

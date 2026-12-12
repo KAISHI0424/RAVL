@@ -286,3 +286,244 @@ pub fn assert_glibc_count(what: &str, got: usize, want: usize) {
         eprintln!("{what}: {got} (glibc: {want})");
     }
 }
+
+/// Where a listing test reads AVL's outputs: run case 1 of a sample
+/// (`<cmd>-1.txt`), or the sideslipped state of T390 (`<cmd>-s.txt`).
+#[derive(Clone, Copy, Debug)]
+pub struct Source<'a> {
+    pub name: &'a str,
+    pub sideslip: bool,
+}
+
+impl<'a> Source<'a> {
+    pub fn first(name: &'a str) -> Self {
+        Source {
+            name,
+            sideslip: false,
+        }
+    }
+
+    pub fn sideslipped(name: &'a str) -> Self {
+        Source {
+            name,
+            sideslip: true,
+        }
+    }
+
+    /// AVL's output of `command`, line ends as written on Linux.
+    pub fn output(&self, format: ravl_testdata::CommandFormat, command: &str) -> String {
+        let out = if self.sideslip {
+            ravl_testdata::sideslip_output(self.name, format, command)
+        } else {
+            ravl_testdata::command_output(self.name, format, command)
+        };
+        out.unwrap_or_else(|e| panic!("{self:?} {command}: {e:?}"))
+            .replace("\r\n", "\n")
+    }
+
+    /// The ST output whose header gives the state.
+    pub fn st(&self) -> MrfFile {
+        if self.sideslip {
+            ravl_testdata::parse_mrf(&self.output(ravl_testdata::CommandFormat::Mrf, "st")).unwrap()
+        } else {
+            ravl_testdata::reference_case(self.name).unwrap().stability[0].clone()
+        }
+    }
+
+    /// The file-name tag: `1` or `s`.
+    pub fn tag(&self) -> &'static str {
+        if self.sideslip { "s" } else { "1" }
+    }
+
+    /// `name` for run case 1, `name -s` for the sideslipped state.
+    pub fn label(&self) -> String {
+        if self.sideslip {
+            format!("{} -s", self.name)
+        } else {
+            self.name.to_string()
+        }
+    }
+}
+
+/// Whether `message` is one `EXEC` can print (or RAVL's singular system).
+pub fn known_trim_message(message: &str, n_variables: usize) -> bool {
+    const LIMITS: [&str; 5] = [
+        " Cannot trim.  Alpha too large.  a =",
+        " Cannot trim.  Beta too large.  b =",
+        " Cannot trim.  Roll rate too large.  pb/2V =",
+        " Cannot trim.  Pitch rate too large.  qc/2V =",
+        " Cannot trim.  Yaw rate too large.  rb/2V =",
+    ];
+    if let Some(head) = LIMITS.iter().find(|h| message.starts_with(*h)) {
+        // AVL's list-directed value follows.
+        return message[head.len()..].trim().parse::<f64>().is_ok();
+    }
+    if message == " Trim convergence failed" {
+        return true;
+    }
+    message
+        .strip_prefix(" matrix is singular: zero pivot in column ")
+        .and_then(|c| c.parse::<usize>().ok())
+        .is_some_and(|c| (1..=n_variables).contains(&c))
+}
+
+/// The lines of a listing from its "Vortex Lattice Output" line on, up to
+/// the next OPER menu (or the end), trailing blank lines dropped.
+pub fn st_block<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut out: Vec<String> = lines
+        .skip_while(|l| *l != " Vortex Lattice Output -- Total Forces")
+        .take_while(|l| !l.starts_with(" Operation of run case"))
+        .map(str::to_string)
+        .collect();
+    while out.last().is_some_and(|l| l.trim().is_empty()) {
+        out.pop();
+    }
+    out
+}
+
+/// Each listing an AVL session log printed to the screen (after its
+/// file-name prompt), as [`st_block`] cuts it.
+pub fn logged_st(log: &str) -> Vec<Vec<String>> {
+    let lines: Vec<&str> = log.lines().collect();
+    lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.starts_with("Enter filename, or <return> for screen output"))
+        .map(|(i, _)| st_block(lines[i + 1..].iter().copied()))
+        .collect()
+}
+
+/// One unit in the last printed digit of `x` (`0.1234` or `0.123E-04`).
+pub fn last_digit(x: &str) -> f64 {
+    let (mantissa, exp) = match x.split_once(['E', 'e']) {
+        Some((m, e)) => (m, e.parse::<i32>().unwrap()),
+        None => (x, 0),
+    };
+    let decimals = mantissa.split_once('.').map_or(0, |(_, d)| d.len());
+    10f64.powi(exp - i32::try_from(decimals).unwrap())
+}
+
+/// Relative difference allowed between full-precision numbers (15
+/// digits after the point) in [`compare_replay`] and [`compare_file`].
+pub const FULL_PRECISION_REL: f64 = 1e-12;
+
+/// Relative difference allowed between full-precision numbers in the
+/// files of a whole reference session replayed through OPER
+/// ([`compare_file_rel`] in `oper_reference.rs`): its derivative MRF
+/// blocks of bd, sub and suprad differ by 1.1e-12 to 1.8e-12 (Kaishi
+/// approved 1e-10 for this replay on 2026-12-11, task T973).
+pub const SESSION_REPLAY_REL: f64 = 1e-10;
+
+/// An OPER replay's text against AVL's log from its first `AVL   c>`
+/// prompt: the same lines, apart from numbers that are round-off on both
+/// sides (below 1e-9), or off glibc one unit in the last printed digit,
+/// or full-precision numbers within [`FULL_PRECISION_REL`],
+/// and the text ends where AVL's next `AVL   c>` prompt begins. Returns
+/// how many numbers differ.
+pub fn compare_replay(log: &[u8], text: &[u8]) -> usize {
+    let mark = b" AVL   c>  ";
+    let start = log.windows(mark.len()).position(|w| w == mark).unwrap() + mark.len();
+    let avl = String::from_utf8_lossy(&log[start..]).to_string();
+    let ours = String::from_utf8(text.to_vec()).unwrap();
+    let avl_lines: Vec<&str> = avl.lines().collect();
+    let our_lines: Vec<&str> = ours.lines().collect();
+    let noise = compare_line_pairs(&avl_lines, &our_lines, FULL_PRECISION_REL);
+    // RAVL's text ends at the blank line that leaves OPER.
+    assert_eq!(
+        our_lines.len() + 1,
+        avl_lines
+            .iter()
+            .position(|l| l.starts_with(" AVL   c>"))
+            .map_or(0, |p| p + 1),
+        "line count"
+    );
+    noise
+}
+
+/// A file RAVL wrote against AVL's: the same lines, apart from numbers as
+/// [`compare_replay`] allows. Returns how many numbers differ.
+pub fn compare_file(avl: &[u8], ours: &[u8]) -> usize {
+    compare_file_rel(avl, ours, FULL_PRECISION_REL)
+}
+
+/// [`compare_file`] with `rel` in place of [`FULL_PRECISION_REL`] for
+/// full-precision numbers.
+pub fn compare_file_rel(avl: &[u8], ours: &[u8], rel: f64) -> usize {
+    let avl = String::from_utf8_lossy(avl).to_string();
+    let ours = String::from_utf8(ours.to_vec()).unwrap();
+    let avl_lines: Vec<&str> = avl.lines().collect();
+    let our_lines: Vec<&str> = ours.lines().collect();
+    assert_eq!(our_lines.len(), avl_lines.len(), "line count");
+    assert_eq!(ours.ends_with('\n'), avl.ends_with('\n'), "last newline");
+    compare_line_pairs(&avl_lines, &our_lines, rel)
+}
+
+fn compare_line_pairs(avl_lines: &[&str], our_lines: &[&str], rel: f64) -> usize {
+    let mut noise = 0;
+    for (k, (a, o)) in avl_lines.iter().zip(our_lines).enumerate() {
+        if a == o {
+            continue;
+        }
+        // Equal but for numbers that are round-off on both sides.
+        // Numbers may follow `=` with no blank (`=-0.11337E-35`).
+        let (sa, so) = (a.replace('=', "= "), o.replace('=', "= "));
+        let (wa, wo): (Vec<&str>, Vec<&str>) = (
+            sa.split_whitespace().collect(),
+            so.split_whitespace().collect(),
+        );
+        assert_eq!(wa.len(), wo.len(), "line {k}:\nAVL:  {a}\nRAVL: {o}");
+        assert_eq!(a.len(), o.len(), "line {k}:\nAVL:  {a}\nRAVL: {o}");
+        for (x, y) in wa.iter().zip(&wo) {
+            if x == y {
+                continue;
+            }
+            let (p, q): (f64, f64) = (
+                x.parse().unwrap_or_else(|_| panic!("line {k}: {a} vs {o}")),
+                y.parse().unwrap_or_else(|_| panic!("line {k}: {a} vs {o}")),
+            );
+            let off_glibc = !ravl_testdata::GLIBC_MATH && (p - q).abs() <= 1.01 * last_digit(x);
+            // Full-precision (MRF, ES23.15) numbers: the trim's round-off,
+            // `rel` relative (1e-12, CLAUDE.md's tolerance for ported
+            // numerics, unless the caller says otherwise).
+            let full = last_digit(x) <= 1e-13 * p.abs().max(f64::MIN_POSITIVE)
+                && (p - q).abs() <= rel * p.abs().max(q.abs());
+            assert!(
+                (p.abs() < 1e-9 && q.abs() < 1e-9) || off_glibc || full,
+                "line {k}:\nAVL:  {a}\nRAVL: {o}"
+            );
+            noise += 1;
+        }
+    }
+    noise
+}
+
+/// AVL's run cases for a case without a `.run` file: one `RUNINI` case
+/// from the `.avl` file's header (no mass file).
+pub fn runini_tables(
+    file: &ravl_io::avl::AvlFile,
+    n_controls: usize,
+) -> ravl_io::run::read::RunTables {
+    use ravl_io::run::tables::{CaseDefaults, ICTOT, RunCase, Slot};
+    let h = &file.header;
+    let d = CaseDefaults {
+        mach: h.mach,
+        xyz_ref: h.xyz_ref,
+        cd_ref: h.cdp_used(),
+        ..CaseDefaults::default()
+    };
+    let rc = RunCase::initial(n_controls, &d);
+    let mut t = ravl_io::run::read::RunTables::zeroed(n_controls);
+    t.nrun = 1;
+    t.icon[0] = rc
+        .constraints
+        .iter()
+        .map(|c| match c {
+            Slot::Fixed(c) => c.index(),
+            Slot::Control(n) => ICTOT + n,
+        })
+        .collect();
+    t.conval[0] = rc.constraint_values;
+    t.parval[0] = rc.parameters;
+    t.titles[0] = Some(rc.title);
+    t
+}

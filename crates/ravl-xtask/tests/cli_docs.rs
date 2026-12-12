@@ -1,0 +1,172 @@
+//! T631: `docs/cli.md` is the command-line reference generated from the
+//! program's own argument definitions (`cargo run -p ravl-xtask --
+//! cli-docs docs/cli.md`).
+//!
+//! - The committed page equals the generated one, so changing an option
+//!   without regenerating the page fails here.
+//! - Every subcommand and every option (its long name, value and default)
+//!   is on the page, in its subcommand's section.
+//! - A changed help text, a new option or a changed default each change
+//!   the generated page.
+//! - `xtask cli-docs FILE` writes the page; an unwritable path fails.
+
+use std::path::PathBuf;
+
+use clap::Arg;
+use std::process::Command;
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn page() -> String {
+    std::fs::read_to_string(root().join("docs/cli.md"))
+        .unwrap()
+        .replace("\r\n", "\n")
+}
+
+#[test]
+fn committed_page_is_current() {
+    assert!(
+        page() == ravl_xtask::cli_markdown(),
+        "docs/cli.md is out of date; run `cargo run -p ravl-xtask -- cli-docs docs/cli.md`"
+    );
+}
+
+/// The page's section for `ravl <name>`.
+fn section(page: &str, name: &str) -> String {
+    let head = format!("\n## `ravl {name}`\n");
+    let start = page
+        .find(&head)
+        .unwrap_or_else(|| panic!("no section {name}"));
+    let rest = &page[start + head.len()..];
+    rest[..rest.find("\n## ").unwrap_or(rest.len())].to_string()
+}
+
+#[test]
+fn every_option_is_on_the_page() {
+    let page = page();
+    let mut cmd = ravl_xtask::command();
+    cmd.build();
+    let mut options = 0;
+    let subs: Vec<String> = cmd
+        .get_subcommands()
+        .map(|s| s.get_name().to_string())
+        .filter(|n| n != "help")
+        .collect();
+    assert_eq!(
+        subs,
+        [
+            "check",
+            "mass",
+            "fmt",
+            "runcases",
+            "stl",
+            "diff-mrf",
+            "solve",
+            "derivs",
+            "hinge",
+            "modes",
+            "trim",
+            "shear",
+            "run",
+            "loads",
+            "response",
+            "locus",
+            "completions"
+        ]
+    );
+    for s in cmd.get_subcommands().filter(|s| s.get_name() != "help") {
+        let text = section(&page, s.get_name());
+        assert!(
+            page.contains(&format!("| [`ravl {0}`](#ravl-{0}) |", s.get_name())),
+            "{}",
+            s.get_name()
+        );
+        for a in s.get_arguments() {
+            if a.get_id() == "help" || a.get_id() == "version" {
+                assert!(!text.contains(&format!("`--{}`", a.get_id())));
+                continue;
+            }
+            match a.get_long() {
+                Some(l) => {
+                    let rows: Vec<&str> = text
+                        .lines()
+                        .filter(|r| r.contains(&format!("`--{l}`")))
+                        .collect();
+                    assert_eq!(rows.len(), 1, "{} --{l}", s.get_name());
+                    let help = a.get_help().unwrap().to_string();
+                    assert!(
+                        rows[0].ends_with(&format!(" {} |", help.replace('|', "\\|"))),
+                        "{} --{l}: {}",
+                        s.get_name(),
+                        rows[0]
+                    );
+                    // Flags (true/false) show no default.
+                    let flag = matches!(a.get_action(), clap::ArgAction::SetTrue);
+                    for d in a.get_default_values().iter().filter(|_| !flag) {
+                        let d = d.to_string_lossy();
+                        assert!(rows[0].contains(&format!("| `{d}` |")), "{l}");
+                    }
+                    options += 1;
+                }
+                None => {
+                    assert!(text.contains(&format!("| `<{}>` |", a.get_value_names().unwrap()[0])))
+                }
+            }
+        }
+    }
+    assert_eq!(options, 122);
+}
+
+#[test]
+fn changes_change_the_page() {
+    let base = ravl_xtask::cli_markdown_of(ravl_xtask::command());
+    assert_eq!(base, ravl_xtask::cli_markdown());
+    let changed = [
+        ravl_xtask::command().mut_subcommand("stl", |s| s.mut_arg("ascii", |a| a.help("other"))),
+        ravl_xtask::command().mut_subcommand("mass", |s| {
+            s.arg(Arg::new("extra").long("extra").help("new"))
+        }),
+        ravl_xtask::command().mut_subcommand("stl", |s| {
+            s.mut_arg("body_points", |a| a.default_value("32"))
+        }),
+        ravl_xtask::command().mut_subcommand("fmt", |s| s.about("changed")),
+    ];
+    for (i, c) in changed.into_iter().enumerate() {
+        assert_ne!(ravl_xtask::cli_markdown_of(c), base, "change {i}");
+    }
+}
+
+#[test]
+fn xtask_writes_the_page() {
+    let dir = std::env::temp_dir().join(format!("ravl-clidocs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("cli.md");
+    let out = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["cli-docs", file.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        format!("{}\n", file.display())
+    );
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        ravl_xtask::cli_markdown()
+    );
+    let bad = dir.join("no-folder/cli.md");
+    let os = std::fs::write(&bad, b"").unwrap_err().to_string();
+    let out = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["cli-docs", bad.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        format!("xtask cli-docs: {}: {os}\n", bad.display())
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

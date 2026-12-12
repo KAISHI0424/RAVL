@@ -159,9 +159,23 @@ pub fn vortex_force(
     }
 }
 
+/// Which induced velocity SFFORC's bound-leg forces use (AVL's `OPER`
+/// option menu, `N`: the flag `LNFLD_WV`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NearField {
+    /// The horseshoe vortices' velocity `VV` alone (AVL's default,
+    /// `LNFLD_WV` false).
+    #[default]
+    Horseshoes,
+    /// The total velocity `WV`, the bodies' sources and doublets included
+    /// (`LNFLD_WV` true). Without bodies it gives the same numbers.
+    Total,
+}
+
 /// [`vortex_force`] on every vortex of `mesh` at the circulation `circ`
 /// and the velocities `vel` ([`crate::velsum::velsum`]) of the flight state
-/// `flow`, strip by strip.
+/// `flow`, strip by strip, with AVL's default near-field velocity
+/// ([`NearField::Horseshoes`]).
 ///
 /// # Panics
 /// If `circ` or `vel` does not match the mesh.
@@ -173,6 +187,26 @@ pub fn vortex_forces(
     flow: &Flow,
     xyzref: [f64; 3],
 ) -> Vec<VortexForce> {
+    vortex_forces_with(mesh, circ, vel, flow, xyzref, NearField::Horseshoes)
+}
+
+/// [`vortex_forces`] with the near-field velocity `near` (T356).
+///
+/// # Panics
+/// If `circ` or `vel` does not match the mesh.
+// Ported from AVL 3.52 aero.f: SFFORC (vortex loop, both LNFLD_WV branches)
+pub fn vortex_forces_with(
+    mesh: &Mesh,
+    circ: &Circulation,
+    vel: &Velocities,
+    flow: &Flow,
+    xyzref: [f64; 3],
+    near: NearField,
+) -> Vec<VortexForce> {
+    let (at, at_u) = match near {
+        NearField::Horseshoes => (&vel.horseshoes, &vel.horseshoes_unit),
+        NearField::Total => (&vel.total, &vel.unit),
+    };
     let n = mesh.vortices.len();
     assert_eq!(circ.gam.len(), n, "one circulation per vortex");
     assert_eq!(vel.horseshoes.bound.len(), n, "one velocity per vortex");
@@ -188,8 +222,8 @@ pub fn vortex_forces(
                 gam_u: std::array::from_fn(|u| circ.gam_u[u][i]),
                 gam_d: &gam_d,
                 gam_g: &gam_g,
-                induced: vel.horseshoes.bound[i],
-                induced_u: std::array::from_fn(|u| vel.horseshoes_unit[u].bound[i]),
+                induced: at.bound[i],
+                induced_u: std::array::from_fn(|u| at_u[u].bound[i]),
                 induced_d: &induced_d,
                 induced_g: &induced_g,
             };

@@ -100,6 +100,168 @@ fn check_case(case: &str, expect: Option<(usize, usize, usize, usize)>) {
     check_surfaces_and_strips(case, &dump, &c);
     check_vortices(case, &dump, &c, expect.is_some());
     check_bodies(case, &dump, f[4], f[5]);
+    check_designs(case, &dump, f[7]);
+    check_encalc(case, &dump, &c);
+}
+
+/// T303: SS and FL rows (every surface) and A rows (every strip) equal the
+/// `encalc_input` probe's, text for text, on every surface and on every
+/// strip the probe printed. Returns the numbers of (SS, FL, A) rows
+/// compared.
+fn check_encalc(case: &str, dump: &str, c: &Counts) -> (usize, usize, usize) {
+    let (ss, fl, a) = (rows(dump, "SS"), rows(dump, "FL"), rows(dump, "A"));
+    assert_eq!(
+        (ss.len(), fl.len(), a.len()),
+        (c.nsurf, c.nsurf, c.nstrip),
+        "{case}"
+    );
+    for (k, (s, f)) in ss.iter().zip(&fl).enumerate() {
+        assert_eq!((num(s[0]), num(f[0])), (k + 1, k + 1), "{case}");
+        assert_eq!((s.len(), f.len()), (3, 5), "{case}");
+        assert_es(s[1], case);
+        assert_es(s[2], case);
+    }
+    let strips = rows(dump, "STRIP");
+    for (k, r) in a.iter().enumerate() {
+        assert_eq!(num(r[0]), k + 1, "{case}");
+        assert_eq!(r.len(), 11, "{case}");
+        // IJFRST and NVSTRP as the STRIP row has them.
+        assert_eq!(r[1..3], strips[k][2..4], "{case}: strip {}", k + 1);
+        for v in &r[3..] {
+            assert_es(v, case);
+        }
+    }
+    let eblock = probe_block("encalc_input", case);
+    let (pss, pfl, pa) = (rows(&eblock, "SS"), rows(&eblock, "FL"), rows(&eblock, "A"));
+    assert_eq!(pss, ss, "{case}: SS rows");
+    assert_eq!(pfl, fl, "{case}: FL rows");
+    assert_eq!(pa.is_empty(), c.nstrip == 0, "{case}");
+    for p in &pa {
+        let j = num(p[0]);
+        assert_eq!(a[j - 1], *p, "{case}: strip {j} A row");
+    }
+    (ss.len(), fl.len(), pa.len())
+}
+
+/// T303: how many rows of each sample were compared with the probe, in
+/// all (a sample or row that goes missing fails).
+#[test]
+fn encalc_rows_match_the_probe() {
+    let (mut cases, mut total) = (0, (0, 0, 0));
+    for e in std::fs::read_dir(outputs_dir()).unwrap() {
+        let dir = e.unwrap().path();
+        if !dir.join("geom.txt").is_file() {
+            continue;
+        }
+        let case = dir.file_name().unwrap().to_string_lossy().into_owned();
+        let dump = read(&dir.join("geom.txt"));
+        let f: Vec<usize> = rows(&dump, "FILE")[0].iter().map(|s| num(s)).collect();
+        let c = Counts {
+            nsurf: f[1],
+            nstrip: f[2],
+            nvor: f[3],
+            ncontrol: f[6],
+        };
+        let (s, l, a) = check_encalc(&case, &dump, &c);
+        total = (total.0 + s, total.1 + l, total.2 + a);
+        cases += 1;
+    }
+    assert_eq!((cases, total), (55, (203, 203, 662)));
+}
+
+/// T302: DSGN, G and NG rows (the design sensitivities `AINC_G`, `ENC_G`,
+/// `ENV_G`, written only when not all zero) against the `encalc_input`
+/// probe's G and NG rows, text for text, on every strip and vortex the
+/// probe printed. Returns the numbers of (G, NG) rows compared.
+fn check_designs(case: &str, dump: &str, ndesign: usize) -> (usize, usize) {
+    let names = rows(dump, "DSGN");
+    assert_eq!(names.len(), ndesign, "{case}: DSGN rows");
+    for (k, r) in names.iter().enumerate() {
+        assert_eq!(num(r[0]), k + 1, "{case}");
+    }
+    let mut g = BTreeMap::new();
+    for r in rows(dump, "G") {
+        assert_eq!(r.len(), 1 + ndesign, "{case}");
+        assert!(!r[1..].iter().all(|v| is_zero(v)), "{case}: zero G row");
+        for v in &r[1..] {
+            assert_es(v, case);
+        }
+        assert!(g.insert(num(r[0]), r).is_none(), "{case}: two G rows");
+    }
+    let mut ng = BTreeMap::new();
+    for r in rows(dump, "NG") {
+        assert_eq!(r.len(), 8, "{case}");
+        assert!(!r[2..].iter().all(|v| is_zero(v)), "{case}: zero NG row");
+        let n = num(r[1]);
+        assert!(n >= 1 && n <= ndesign, "{case}: design {n}");
+        assert!(
+            ng.insert((num(r[0]), n), r).is_none(),
+            "{case}: two NG rows"
+        );
+    }
+    if ndesign == 0 {
+        assert!(g.is_empty() && ng.is_empty(), "{case}");
+        return (0, 0);
+    }
+    let eblock = probe_block("encalc_input", case);
+    let (mut gs, mut ngs) = (0, 0);
+    let probe_g = rows(&eblock, "G");
+    assert!(!probe_g.is_empty(), "{case}: no G rows in the probe");
+    for p in &probe_g {
+        let j = num(p[0]);
+        let ours = g.get(&j).map(|r| r[1..].to_vec());
+        let want = Some(p[1..].to_vec()).filter(|x| !x.iter().all(|v| is_zero(v)));
+        assert_eq!(ours, want, "{case}: strip {j} AINC_G");
+        gs += 1;
+    }
+    let mut probe_ng = BTreeMap::new();
+    for r in rows(&eblock, "NG") {
+        probe_ng.insert((num(r[0]), num(r[1])), r[2..].to_vec());
+    }
+    for pn in rows(&eblock, "N") {
+        let i = num(pn[0]);
+        for n in 1..=ndesign {
+            assert_eq!(
+                ng.get(&(i, n)).map(|r| r[2..].to_vec()),
+                probe_ng.get(&(i, n)).cloned(),
+                "{case}: vortex {i} design {n} ENC_G, ENV_G"
+            );
+            ngs += usize::from(probe_ng.contains_key(&(i, n)));
+        }
+    }
+    (gs, ngs)
+}
+
+/// T302: the samples with design variables, and how many of their probe
+/// rows were compared (a sample or row that goes missing fails).
+#[test]
+fn design_sensitivities_match_the_probe() {
+    let mut got = Vec::new();
+    for case in [
+        "d81",
+        "d81t",
+        "supra",
+        "supra-big",
+        "supra0",
+        "suprabad",
+        "suprad",
+        "testdes",
+    ] {
+        let dump = read(&outputs_dir().join(format!("{case}/geom.txt")));
+        let n = num(rows(&dump, "FILE")[0][7]);
+        got.push((case, n, check_designs(case, &dump, n)));
+    }
+    let want: Vec<(&str, usize, (usize, usize))> = vec![
+        ("d81", 1, (14, 10)),
+        ("d81t", 1, (18, 10)),
+        ("supra", 1, (12, 15)),
+        ("supra-big", 1, (18, 35)),
+        ("supra0", 1, (12, 15)),
+        ("suprabad", 1, (12, 15)),
+        ("suprad", 1, (12, 15)),
+        ("testdes", 5, (16, 160)),
+    ];
+    assert_eq!(got, want);
 }
 
 /// BODY and NODE rows: numbered in order, node ranges in order, and every

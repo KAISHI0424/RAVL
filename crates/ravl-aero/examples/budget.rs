@@ -1,0 +1,273 @@
+//! T793 (improvement plan B3d): the cost budget of the fast paths.
+//!
+//! For b737 and plane it times, in one run on one machine:
+//! - the setup without and with the unit velocities (`Prepared::new`, then
+//!   `Prepared::unit_velocities`): the fast path switched off and on;
+//! - one exact state (`Prepared::solve`) and one fast state
+//!   (`Prepared::solve_fast`), the best of several runs;
+//! - a 48-state batch (`Prepared::solve_batch`) against 48 exact states.
+//!
+//! It prints the timings and the ratios, and exits with status 1 when a
+//! ratio passes its limit in `tools/bench/budget.txt`. Ratios of timings
+//! from one run are what is budgeted, not absolute times, so the limits
+//! hold on any runner. `RAVL_BUDGET_SLOWDOWN_MS=x` adds x ms to every fast
+//! state (a sleep inside the timed part): the nightly job runs once with
+//! it to show that a slowdown fails the gate.
+//!
+//! Run: `cargo run --release -p ravl-aero --example budget`.
+
+use std::collections::BTreeMap;
+
+/// `sample.ratio = limit` lines; `#` starts a comment.
+///
+/// # Errors
+/// A line that is not `name = positive number`.
+fn parse_budget(text: &str) -> Result<BTreeMap<String, f64>, String> {
+    let mut out = BTreeMap::new();
+    for (i, line) in text.lines().enumerate() {
+        let line = line.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (k, v) = line
+            .split_once('=')
+            .ok_or_else(|| format!("line {}: no '='", i + 1))?;
+        let v: f64 = v
+            .trim()
+            .parse()
+            .map_err(|e| format!("line {}: {e}", i + 1))?;
+        if v.is_nan() || v <= 0.0 || v.is_infinite() {
+            return Err(format!("line {}: a limit must be positive", i + 1));
+        }
+        out.insert(k.trim().to_string(), v);
+    }
+    Ok(out)
+}
+
+/// The ratios that pass their limits (a missing limit or ratio is a
+/// failure too, so the file and the measurements stay in step).
+fn over_budget(ratios: &BTreeMap<String, f64>, budget: &BTreeMap<String, f64>) -> Vec<String> {
+    let mut out = Vec::new();
+    for (k, r) in ratios {
+        match budget.get(k) {
+            None => out.push(format!("{k}: no limit in the budget file")),
+            Some(l) if r.is_nan() || r > l => {
+                out.push(format!("{k} = {r:.4} passes its limit {l}"))
+            }
+            Some(_) => {}
+        }
+    }
+    for k in budget.keys() {
+        if !ratios.contains_key(k) {
+            out.push(format!("{k}: limited but not measured"));
+        }
+    }
+    out
+}
+
+#[cfg(not(test))]
+mod run {
+    use std::collections::BTreeMap;
+    use std::time::{Duration, Instant};
+
+    use ravl_aero::{OperatingPoint, Prepared, horseshoes};
+
+    /// The best of `n` timings of `f`.
+    fn best(n: usize, mut f: impl FnMut()) -> f64 {
+        (0..n)
+            .map(|_| {
+                let t = Instant::now();
+                f();
+                t.elapsed().as_secs_f64()
+            })
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    pub fn measure(name: &str, slowdown: Duration, ratios: &mut BTreeMap<String, f64>) {
+        let dir = ravl_testdata::runs_dir();
+        let path = dir.join(format!("{name}.avl"));
+        let bytes = std::fs::read(&path).unwrap();
+        let latin1 = ravl_io::text::decode(&bytes).latin1;
+        let case = ravl_io::case::load(&path).unwrap();
+        let mesh = ravl_geom::mesh::Mesh::from_avl(&case.avl, &dir, latin1).unwrap();
+        let h = &case.avl.header;
+        let new = || Prepared::new(&case.avl, &mesh, h.mach, h.xyz_ref, h.xyz_ref).unwrap();
+        let setup_off = best(3, || drop(new()));
+        let setup_on = best(3, || {
+            let p = new();
+            let _ = p.unit_velocities();
+        });
+        let prep = new();
+        let _ = prep.unit_velocities();
+        let dtr = std::f64::consts::PI / 180.0;
+        let points: Vec<OperatingPoint> = (0..48)
+            .map(|k| OperatingPoint {
+                alpha: (-4.0 + 0.25 * k as f64) * dtr,
+                beta: ((k % 7) as f64 - 3.0) * dtr,
+                wrot: ravl_geom::Vec3::new(0.001 * (k % 5) as f64, -0.002, 0.001),
+                delcon: (0..mesh.n_controls)
+                    .map(|n| (k + n) as f64 % 9.0 - 4.0)
+                    .collect(),
+                mach: h.mach,
+                xyz_ref: h.xyz_ref,
+                cdref: h.cdp_used(),
+            })
+            .collect();
+        let d = vec![0.0; mesh.n_designs];
+        let p0 = &points[7];
+        let exact = best(5, || drop(prep.solve(&case.avl, &mesh, p0, &d).unwrap()));
+        let fast = best(21, || {
+            drop(prep.solve_fast(&case.avl, &mesh, p0, &d).unwrap());
+            std::thread::sleep(slowdown);
+        });
+        let batch = best(5, || {
+            let r = prep.solve_batch(&case.avl, &mesh, &points, &d);
+            assert!(r.iter().all(Result::is_ok));
+            std::thread::sleep(slowdown * 48);
+        });
+        let exact_all = exact * points.len() as f64;
+        // T1003: a grid over 3 Mach numbers x 2 Xref x 41 alphas through
+        // `solve_grid` (fast path: 3 factorized setups, moved to the 2 Xref)
+        // against as many fresh solves
+        // (one fresh solve timed, times the count).
+        let grid_pts = ravl_aero::sweep::grid(
+            &points[0],
+            &[
+                ravl_aero::sweep::SweepAxis {
+                    variable: ravl_aero::sweep::SweepVariable::Mach,
+                    values: vec![0.0, 0.3, 0.6],
+                },
+                ravl_aero::sweep::SweepAxis {
+                    variable: ravl_aero::sweep::SweepVariable::Xref,
+                    values: vec![h.xyz_ref[0], h.xyz_ref[0] + 0.1],
+                },
+                ravl_aero::sweep::SweepAxis {
+                    variable: ravl_aero::sweep::SweepVariable::Alpha,
+                    values: (0..41)
+                        .map(|k| (-10.0 + 0.5 * f64::from(k)) * dtr)
+                        .collect(),
+                },
+            ],
+            &case.avl.control_names(),
+        )
+        .unwrap();
+        let fresh = best(2, || {
+            drop(ravl_aero::solve(&case.avl, &mesh, p0, &d).unwrap());
+        });
+        let grid = best(2, || {
+            let (r, setups) = ravl_aero::sweep::solve_grid(&case.avl, &mesh, &grid_pts, &d, true);
+            assert_eq!((r.len(), setups), (246, 3));
+            assert!(r.iter().all(Result::is_ok));
+            std::thread::sleep(slowdown * 246);
+        });
+        println!(
+            "{name}: grid of 246 states (3 setups) {:.1} ms; a fresh solve {:.2} ms",
+            grid * 1e3,
+            fresh * 1e3
+        );
+        ratios.insert(format!("{name}.grid_vs_fresh"), grid / (fresh * 246.0));
+        println!(
+            "{name}: {} vortices; setup {:.1} ms without, {:.1} ms with unit velocities; \
+             exact state {:.3} ms, fast state {:.3} ms; 48 states {:.2} ms ({:.0} states/s)",
+            horseshoes(&mesh).len(),
+            setup_off * 1e3,
+            setup_on * 1e3,
+            exact * 1e3,
+            fast * 1e3,
+            batch * 1e3,
+            points.len() as f64 / batch
+        );
+        ratios.insert(format!("{name}.fast_vs_exact"), fast / exact);
+        ratios.insert(format!("{name}.setup_with_fast"), setup_on / setup_off);
+        ratios.insert(format!("{name}.batch_vs_exact"), batch / exact_all);
+    }
+}
+
+#[cfg(not(test))]
+fn main() {
+    let root = ravl_testdata::workspace_root();
+    let text = std::fs::read_to_string(root.join("tools/bench/budget.txt")).unwrap();
+    let budget = parse_budget(&text).unwrap_or_else(|e| panic!("tools/bench/budget.txt: {e}"));
+    let slowdown_ms = std::env::var("RAVL_BUDGET_SLOWDOWN_MS")
+        .ok()
+        .map_or(0.0, |v| {
+            v.parse::<f64>().expect("RAVL_BUDGET_SLOWDOWN_MS: a number")
+        });
+    let slowdown = std::time::Duration::from_secs_f64(slowdown_ms / 1e3);
+    if cfg!(debug_assertions) {
+        eprintln!("note: a debug build; run with --release for meaningful numbers");
+    }
+    let mut ratios = BTreeMap::new();
+    for name in ["b737", "plane"] {
+        run::measure(name, slowdown, &mut ratios);
+    }
+    for (k, r) in &ratios {
+        let limit = budget
+            .get(k)
+            .map_or_else(|| "none".to_string(), f64::to_string);
+        println!("{k} = {r:.4} (limit {limit})");
+    }
+    let over = over_budget(&ratios, &budget);
+    if over.is_empty() {
+        println!("within budget");
+    } else {
+        for o in &over {
+            eprintln!("over budget: {o}");
+        }
+        std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn map(pairs: &[(&str, f64)]) -> BTreeMap<String, f64> {
+        pairs.iter().map(|(k, v)| (k.to_string(), *v)).collect()
+    }
+
+    #[test]
+    fn the_budget_file_parses() {
+        let text =
+            std::fs::read_to_string(ravl_testdata::workspace_root().join("tools/bench/budget.txt"))
+                .unwrap();
+        let b = parse_budget(&text).unwrap();
+        assert_eq!(b.len(), 8);
+        for s in ["b737", "plane"] {
+            for r in [
+                "fast_vs_exact",
+                "setup_with_fast",
+                "batch_vs_exact",
+                "grid_vs_fresh",
+            ] {
+                assert!(b.contains_key(&format!("{s}.{r}")), "{s}.{r}");
+            }
+        }
+    }
+
+    #[test]
+    fn bad_lines_are_refused() {
+        assert!(parse_budget("a.b 1").unwrap_err().contains("line 1"));
+        assert!(parse_budget("# c\na.b = x").unwrap_err().contains("line 2"));
+        assert!(parse_budget("a.b = 0").is_err());
+        assert!(parse_budget("a.b = -1").is_err());
+        assert!(parse_budget("a.b = nan").is_err());
+        assert!(parse_budget("a.b = inf").is_err());
+        assert_eq!(parse_budget("a.b = 2 # two").unwrap(), map(&[("a.b", 2.0)]));
+    }
+
+    #[test]
+    fn a_ratio_over_its_limit_fails() {
+        let b = map(&[("x.r", 0.1), ("x.s", 2.0)]);
+        assert!(over_budget(&map(&[("x.r", 0.1), ("x.s", 1.9)]), &b).is_empty());
+        let o = over_budget(&map(&[("x.r", 0.1001), ("x.s", 1.9)]), &b);
+        assert_eq!(o.len(), 1, "{o:?}");
+        assert!(o[0].starts_with("x.r"));
+        // A NaN ratio, an unlimited ratio and an unmeasured limit fail.
+        let nan = over_budget(&map(&[("x.r", f64::NAN), ("x.s", 1.0)]), &b);
+        assert_eq!(nan.len(), 1);
+        let extra = over_budget(&map(&[("x.r", 0.0), ("x.s", 1.0), ("y", 1.0)]), &b);
+        assert_eq!(extra.len(), 1);
+        assert_eq!(over_budget(&map(&[("x.r", 0.0)]), &b).len(), 1);
+    }
+}

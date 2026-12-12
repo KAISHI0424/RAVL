@@ -111,7 +111,7 @@ fn runs() -> (usize, Vec<FileRun>) {
 }
 
 fn same(a: f64, b: f64, tol: f64) -> bool {
-    if cfg!(target_os = "linux") {
+    if ravl_testdata::GLIBC_MATH {
         a.to_bits() == b.to_bits()
     } else {
         (a - b).abs() <= tol

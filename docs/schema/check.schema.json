@@ -71,6 +71,10 @@
           },
           "minItems": 7,
           "maxItems": 7
+        },
+        "mass": {
+          "description": "The mass file NAME.mass beside the .avl file, if there is one (T298): what ravl mass --json prints for it, with this .avl file's reference point.",
+          "$ref": "#/$defs/mass_loaded"
         }
       },
       "required": [
@@ -267,6 +271,224 @@
         "file",
         "status",
         "error"
+      ],
+      "additionalProperties": false
+    },
+    "mass_warning": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "line",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "mass_quantity": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "name_bytes": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          }
+        },
+        "value": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "name_bytes",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "mass_vec3": {
+      "type": "array",
+      "items": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "mass_loaded": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "status": {
+          "const": "loaded"
+        },
+        "avl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "latin1": {
+          "type": "boolean"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/mass_warning"
+          }
+        },
+        "mass": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cg": {
+          "$ref": "#/$defs/mass_vec3"
+        },
+        "inertia": {
+          "type": "object",
+          "properties": {
+            "ixx": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "iyy": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "izz": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "ixy": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "ixz": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "iyz": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "ixx",
+            "iyy",
+            "izz",
+            "ixy",
+            "ixz",
+            "iyz"
+          ],
+          "additionalProperties": false
+        },
+        "reference_point": {
+          "$ref": "#/$defs/mass_vec3"
+        },
+        "units": {
+          "type": "object",
+          "properties": {
+            "density": {
+              "$ref": "#/$defs/mass_quantity"
+            },
+            "gravity": {
+              "$ref": "#/$defs/mass_quantity"
+            },
+            "length": {
+              "$ref": "#/$defs/mass_quantity"
+            },
+            "mass": {
+              "$ref": "#/$defs/mass_quantity"
+            },
+            "time": {
+              "$ref": "#/$defs/mass_quantity"
+            }
+          },
+          "required": [
+            "density",
+            "gravity",
+            "length",
+            "mass",
+            "time"
+          ],
+          "additionalProperties": false
+        },
+        "derived_units": {
+          "type": "object",
+          "properties": {
+            "acceleration": {
+              "$ref": "#/$defs/mass_quantity"
+            },
+            "area": {
+              "$ref": "#/$defs/mass_quantity"
+            },
+            "density": {
+              "$ref": "#/$defs/mass_quantity"
+            },
+            "force": {
+              "$ref": "#/$defs/mass_quantity"
+            },
+            "inertia": {
+              "$ref": "#/$defs/mass_quantity"
+            },
+            "velocity": {
+              "$ref": "#/$defs/mass_quantity"
+            }
+          },
+          "required": [
+            "acceleration",
+            "area",
+            "density",
+            "force",
+            "inertia",
+            "velocity"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "file",
+        "status",
+        "avl",
+        "latin1",
+        "warnings",
+        "mass",
+        "cg",
+        "inertia",
+        "reference_point",
+        "units",
+        "derived_units"
       ],
       "additionalProperties": false
     }

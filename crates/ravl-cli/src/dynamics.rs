@@ -1,0 +1,194 @@
+//! The linear dynamics of run cases as `ravl modes` and `ravl response`
+//! build them (tasks T847, T881): the run cases trimmed as AVL's session
+//! does before its MODE menu (OPER's `X` for every case in order, then
+//! MODE's `N`: EXEC with 10 iterations per case, each case starting from
+//! the state the previous one left), then SYSMAT's state-space system of
+//! each case from the trimmed solution, the run case's parameters, the
+//! mass file's `Lunit` and the apparent mass.
+
+use std::path::Path;
+
+use ravl_aero::{
+    AxisOptions, Session, TRIM_ITERATIONS, case_constraints, references, store_converged,
+};
+use ravl_dyn::sysmat::ip;
+use ravl_dyn::{StateSpace, SysInputs, run_check, sysmat};
+use ravl_geom::apparent::apparent_mass;
+use ravl_geom::mesh::Mesh;
+use ravl_io::avl::AvlFile;
+use ravl_io::case::{RunFile, companion_path};
+
+/// MODE's `EXEC` iterations (`NITER = 10` in MODE's `N` command).
+pub const MODE_ITERATIONS: usize = 10;
+
+/// A configuration with its run cases, ready for [`session_systems`].
+#[derive(Debug)]
+pub struct Loaded {
+    /// The `.avl` file.
+    pub file: AvlFile,
+    /// Its vortex lattice.
+    pub mesh: Mesh,
+    /// The run cases (read from the `.run` file).
+    pub run: RunFile,
+    /// The `.run` file's name as messages print it.
+    pub run_name: String,
+    /// AVL's `UNITL`: the mass file's `Lunit`, 1 without a mass file.
+    pub unitl: f64,
+}
+
+impl Loaded {
+    /// `UNITL` for the configuration at `avl_path`: the `Lunit` of the
+    /// `.mass` file beside it, else 1.
+    #[must_use]
+    pub fn unitl_for(avl_path: &Path) -> f64 {
+        ravl_io::mass::read_mass_file(&companion_path(avl_path, "mass"))
+            .map(|m| m.length_unit.value)
+            .unwrap_or(1.0)
+    }
+}
+
+/// One run case's system: the trimmed state and SYSMAT's matrices.
+#[derive(Debug, Clone)]
+pub struct CaseSystem {
+    /// The run case, from 1.
+    pub case: usize,
+    /// Trimmed alpha and beta, degrees.
+    pub alpha: f64,
+    /// See `alpha`.
+    pub beta: f64,
+    /// The run case's parameters (`PARVAL`), with what `EXEC` stores
+    /// after converging (alpha, beta, the rates and CL; SYSMAT reads none
+    /// of them).
+    pub parval: [f64; ip::TOT],
+    /// SYSMAT's inputs (for a root locus about the case).
+    pub inputs: SysInputs,
+    /// SYSMAT's `ASYS`, `BSYS` (one column per control) and `RSYS`.
+    pub system: StateSpace,
+}
+
+/// What a run case asked for got.
+#[derive(Debug, Clone)]
+pub enum Outcome {
+    /// Its system.
+    System(Box<CaseSystem>),
+    /// None: why, as the lines `ravl modes` prints after `ravl modes: `
+    /// (an ill-posed case, a failed trim, a zero mass, speed or inertia).
+    Skipped(Vec<String>),
+}
+
+/// The systems of the run cases in `wanted` (from 1), in run-case order,
+/// every case trimmed in AVL's session order. `Err` with the message when
+/// the run cases can't be read.
+///
+/// # Errors
+/// A run case's constraints can't be read.
+pub fn session_systems(l: &Loaded, wanted: &[usize]) -> Result<Vec<(usize, Outcome)>, String> {
+    let (file, mesh, run, run_name) = (&l.file, &l.mesh, &l.run, &l.run_name);
+    let RunFile::Read { tables, .. } = run else {
+        return Err(format!("{run_name}: can't be read"));
+    };
+    let n = tables.nrun;
+    let app = apparent_mass(mesh, l.unitl);
+    let refs = references(&file.header);
+    let deldes = vec![0.0; mesh.n_designs];
+    let axes = AxisOptions::default();
+    let mut session = Session::new();
+    let mut exec = |ir: usize, niter: usize| {
+        let c = case_constraints(run, &file.header, mesh.n_controls, ir)
+            .map_err(|e| format!("{run_name}: {e}"))?;
+        session
+            .exec(file, mesh, &c, &deldes, niter, axes)
+            .map_err(|e| {
+                format!(
+                    "run case {} of {run_name}: {}",
+                    ir + 1,
+                    e.to_string().trim_end()
+                )
+            })
+    };
+    // OPER's X for every case, then MODE's N. A case whose X fails
+    // leaves the session where EXEC stopped, as in AVL; only MODE's own
+    // EXEC decides whether the case gets a system.
+    for ir in 0..n {
+        let _ = exec(ir, TRIM_ITERATIONS);
+    }
+    let mut out = Vec::new();
+    for (ir, parval) in tables.parval.iter().enumerate().take(n) {
+        let c = case_constraints(run, &file.header, mesh.n_controls, ir)
+            .map_err(|e| format!("{run_name}: {e}"))?;
+        let k = ir + 1;
+        let asked = wanted.contains(&k);
+        if !run_check(&c.icon) {
+            // MODE's N skips an ill-posed case without trimming it.
+            if asked {
+                out.push((
+                    k,
+                    Outcome::Skipped(vec![format!(
+                        "skipped ill-posed run case {k} of {run_name}"
+                    )]),
+                ));
+            }
+            continue;
+        }
+        let trimmed = match exec(ir, MODE_ITERATIONS) {
+            Ok(t) => t,
+            Err(e) => {
+                if asked {
+                    out.push((k, Outcome::Skipped(vec![e])));
+                }
+                continue;
+            }
+        };
+        if !asked {
+            continue;
+        }
+        let t = &trimmed.solution.totals;
+        let f = &trimmed.solution.flow;
+        let v = |x: ravl_geom::Vec3| [x.x, x.y, x.z];
+        // EXEC stores the converged state in the case's PARVAL.
+        let mut parval = *parval;
+        store_converged(&trimmed, &refs, &mut parval);
+        let inputs = SysInputs {
+            parval,
+            unitl: l.unitl,
+            sref: refs.sref,
+            cref: refs.cref,
+            bref: refs.bref,
+            amass: app.mass,
+            ainer: app.inertia,
+            vinf: v(f.vinf),
+            wrot: v(f.wrot),
+            cftot: v(t.loads.cf),
+            cmtot: v(t.loads.cm),
+            cftot_u: std::array::from_fn(|u| v(t.derivs.u[u].cf)),
+            cmtot_u: std::array::from_fn(|u| v(t.derivs.u[u].cm)),
+            cftot_d: t.derivs.d.iter().map(|d| v(d.cf)).collect(),
+            cmtot_d: t.derivs.d.iter().map(|d| v(d.cm)).collect(),
+        };
+        match sysmat(&inputs) {
+            Ok(system) => {
+                let deg = 180.0 / std::f64::consts::PI;
+                out.push((
+                    k,
+                    Outcome::System(Box::new(CaseSystem {
+                        case: k,
+                        alpha: trimmed.point.alpha * deg,
+                        beta: trimmed.point.beta * deg,
+                        parval,
+                        inputs,
+                        system,
+                    })),
+                ));
+            }
+            Err(missing) => {
+                let mut lines: Vec<String> = missing
+                    .iter()
+                    .map(|m| format!("run case {k} of {run_name}: {}", m.message()))
+                    .collect();
+                lines.push(format!("eigenmodes not computed for run case {k}"));
+                out.push((k, Outcome::Skipped(lines)));
+            }
+        }
+    }
+    Ok(out)
+}

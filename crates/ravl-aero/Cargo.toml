@@ -8,6 +8,7 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+ravl-dyn = { path = "../ravl-dyn" }
 ravl-geom = { path = "../ravl-geom" }
 ravl-io = { path = "../ravl-io" }
 faer = { workspace = true }
@@ -22,6 +23,12 @@ ravl-testdata = { path = "../ravl-testdata" }
 name = "kernels"
 harness = false
 # `cargo test` runs each benchmark once, so the test suite checks that they run.
+test = true
+
+[[example]]
+name = "budget"
+# `cargo test` runs the budget gate's own tests (the timing run is
+# `cargo run --release --example budget`, nightly in bench.yml).
 test = true
 
 [lints]

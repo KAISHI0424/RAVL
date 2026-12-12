@@ -10,6 +10,23 @@
 //!   against `check.schema.json`;
 //! - `ravl mass --json` of every sample and scenario `.mass` file, and of a
 //!   missing one, against `mass.schema.json`;
+//! - `ravl runcases --json` of every sample and run-bytes scenario `.run`
+//!   file, and of a missing one, against `runcases.schema.json` (T627);
+//! - `ravl solve --json --case all` of every sample `.avl` file with a
+//!   `.run` file, and of testdes (AVL's default case), against
+//!   `solve.schema.json` (T351);
+//! - `ravl run --json` of plane, bd and test against `solve.schema.json`
+//!   too (T115);
+//! - `ravl derivs --json` (ST, `--body` SB, `--mixed` SM) of vanilla
+//!   (`--case all`) and test against `derivs.schema.json` (T735);
+//! - `ravl trim --json` of plane, bd (`--case all`) and test against
+//!   `solve.schema.json` too (T739);
+//! - `ravl shear --json` of vanilla (`--case all`), bd and testdes
+//!   against `shear.schema.json` (T737);
+//! - `ravl hinge --json` of vanilla (`--case all`), b737 and testdes
+//!   against `hinge.schema.json` (T736);
+//! - `ravl modes --json` of the nine SYS_CASES samples against
+//!   `modes.schema.json` (T912);
 //! - the geometry JSON (`ravl_geom::json`) of every sample that meshes
 //!   against `geometry.schema.json`;
 //! - outputs with a required key removed, an unknown key added, or a value
@@ -369,6 +386,59 @@ fn mass_outputs() {
 }
 
 #[test]
+fn runcases_outputs() {
+    let s = schema("runcases.schema.json");
+    let mut n = 0;
+    for dir in [runs_dir(), workspace_root().join("tests/data/run-bytes")] {
+        let mut names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|f| f.ends_with(".run"))
+            .filter(|f| dir.join(f.replace(".run", ".avl")).is_file())
+            .collect();
+        names.sort();
+        for name in names {
+            let v = ravl(&dir, &["runcases", "--json", &name]);
+            if let Some(e) = check_against(&v, &s) {
+                panic!("{name}: {e}");
+            }
+            if n == 0 {
+                assert_mutations_fail(&v, &s, &name);
+            }
+            n += 1;
+        }
+    }
+    assert_eq!(n, 28);
+    let v = ravl(&runs_dir(), &["runcases", "--json", "missing.run"]);
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["status"], "error");
+    assert_mutations_fail(&v, &s, "missing.run");
+    let v = ravl(&runs_dir(), &["runcases", "--json", "b737.run"]);
+    for (ptr, wrong) in [
+        ("/cases/0/number", json!(0)),
+        ("/cases/0/number", json!(26)),
+        ("/cases/0/parameters/0/value", json!("nan")),
+        ("/cases/0/parameters/0/value", json!(null)),
+        ("/cases/0/variables/0/value", json!("x")),
+        ("/cases/0/variables/0/constraint", json!(3)),
+        ("/cases/0/title", json!(1)),
+        ("/status", json!("loaded")),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(ptr).unwrap() = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{ptr}");
+    }
+    let mut bad = v.clone();
+    bad["cases"][0]["parameters"].as_array_mut().unwrap().pop();
+    assert!(check_against(&bad, &s).unwrap().contains("fewer than 30"));
+    let mut ok = v.clone();
+    ok["cases"][0]["variables"][0]["value"] = json!(null);
+    ok["cases"][0]["variables"][0]["constraint"] = json!(null);
+    ok["cases"][0]["parameters"][0]["value"] = json!("-Infinity");
+    assert_eq!(check_against(&ok, &s), None);
+}
+
+#[test]
 fn geometry_outputs() {
     let s = schema("geometry.schema.json");
     let dir = runs_dir();
@@ -423,4 +493,321 @@ fn geometry_outputs() {
         .unwrap()
         .remove("dx");
     assert!(check_against(&bad, &s).unwrap().ends_with("no key dx"));
+}
+
+/// T115: `ravl run FILE.run --json` against `solve.schema.json`.
+#[test]
+fn run_outputs() {
+    let s = schema("solve.schema.json");
+    let dir = runs_dir();
+    let mut cases = 0;
+    for name in ["plane", "bd", "test"] {
+        let v = ravl(&dir, &["run", "--json", &format!("{name}.run")]);
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{name}: {e}");
+        }
+        cases += v["cases"].as_array().unwrap().len();
+    }
+    assert_eq!(cases, 1 + 7 + 1);
+    let v = ravl(&dir, &["run", "--json", "test.run"]);
+    assert_mutations_fail(&v, &s, "test.run");
+}
+
+#[test]
+fn solve_outputs() {
+    let s = schema("solve.schema.json");
+    let dir = runs_dir();
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter_map(|f| f.strip_suffix(".run").map(str::to_string))
+        .filter(|n| dir.join(format!("{n}.avl")).is_file())
+        .collect();
+    names.sort();
+    names.push("testdes".into());
+    let (mut solved, mut skipped) = (0, 0);
+    for name in &names {
+        let v = ravl(
+            &dir,
+            &["solve", "--json", "--case", "all", &format!("{name}.avl")],
+        );
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{name}: {e}");
+        }
+        solved += v["cases"].as_array().unwrap().len();
+        skipped += v["skipped"].as_array().unwrap().len();
+    }
+    assert_eq!((names.len(), solved, skipped), (17, 51, 0));
+    let v = ravl(&dir, &["solve", "--json", "test.avl"]);
+    assert_mutations_fail(&v, &s, "test.avl");
+    let v = ravl(&dir, &["solve", "--json", "vanilla.avl"]);
+    assert_mutations_fail(&v, &s, "vanilla.avl");
+    for (ptr, wrong) in [
+        ("/cases/0/case", json!(0)),
+        ("/cases/0/state/alpha", json!("nan")),
+        ("/cases/0/totals/CL", json!(null)),
+        ("/cases/0/surfaces/0/strips/0/number", json!(0)),
+        ("/cases/0/surfaces/0/strips/0/cl", json!("x")),
+        ("/cases/0/reference/xyz", json!([0, 0])),
+        ("/cases/0/axes", json!("body")),
+        ("/cases/0/controls/0/deflection", json!(true)),
+        ("/run", json!(1)),
+        ("/cases/0/trim", json!([])),
+        ("/cases/0/trim/0/wrot", json!([0, 0])),
+        ("/cases/0/trim/0/step/0", json!(null)),
+    ] {
+        let mut bad = ravl(&dir, &["solve", "--json", "test.avl"]);
+        *bad.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{ptr}");
+    }
+    let mut ok = ravl(&dir, &["solve", "--json", "test.avl"]);
+    ok["cases"][0]["totals"]["e"] = json!("NaN");
+    assert_eq!(check_against(&ok, &s), None);
+}
+
+#[test]
+fn hinge_outputs() {
+    let s = schema("hinge.schema.json");
+    let dir = runs_dir();
+    let mut hinges = 0;
+    for args in [
+        &["hinge", "--json", "--case", "all", "vanilla.avl"][..],
+        &["hinge", "--json", "b737.avl"],
+        &["hinge", "--json", "testdes.avl"],
+    ] {
+        let v = ravl(&dir, args);
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{args:?}: {e}");
+        }
+        assert_mutations_fail(&v, &s, args[args.len() - 1]);
+        for c in v["cases"].as_array().unwrap() {
+            hinges += c["hinges"].as_array().unwrap().len();
+        }
+    }
+    assert_eq!(hinges, 25);
+    let v = ravl(&dir, &["hinge", "--json", "b737.avl"]);
+    for (ptr, wrong) in [
+        ("/cases/0/case", json!(0)),
+        ("/cases/0/Sref", json!(null)),
+        ("/cases/0/hinges/0/name", json!(1)),
+        ("/cases/0/hinges/0/chinge", json!("x")),
+        ("/cases/0/hinges/0/moment", json!(true)),
+        ("/cases/0/hinges/0", json!([])),
+        ("/run", json!(1)),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{ptr}");
+    }
+    let mut ok = v.clone();
+    ok["cases"][0]["hinges"][0]["moment"] = Value::Null;
+    ok["cases"][0]["hinges"][1]["chinge"] = json!("NaN");
+    assert_eq!(check_against(&ok, &s), None);
+    let mut extra = v;
+    extra["cases"][0]["hinges"][0]["extra"] = json!(1);
+    assert!(check_against(&extra, &s).is_some());
+}
+
+#[test]
+fn derivs_outputs() {
+    let s = schema("derivs.schema.json");
+    let dir = runs_dir();
+    let mut cases = 0;
+    for flag in ["--json", "--body", "--mixed"] {
+        for file in ["vanilla.avl", "test.avl"] {
+            let mut args = vec!["derivs", "--json", "--case", "all", file];
+            if flag != "--json" {
+                args.push(flag);
+            }
+            let v = ravl(&dir, &args);
+            if let Some(e) = check_against(&v, &s) {
+                panic!("{args:?}: {e}");
+            }
+            assert_mutations_fail(&v, &s, &format!("{args:?}"));
+            cases += v["cases"].as_array().unwrap().len();
+        }
+    }
+    assert_eq!(cases, 18);
+    for flag in [None, Some("--body"), Some("--mixed")] {
+        let mut args = vec!["derivs", "--json", "test.avl"];
+        args.extend(flag);
+        let v = ravl(&dir, &args);
+        let c = v["cases"][0].as_object().unwrap().clone();
+        // Every key of a case is required; an unknown one is refused.
+        for k in c.keys() {
+            let mut bad = v.clone();
+            bad["cases"][0].as_object_mut().unwrap().remove(k);
+            assert!(check_against(&bad, &s).is_some(), "{flag:?} without {k}");
+        }
+        let mut bad = v.clone();
+        bad["cases"][0]["extra"] = json!(1);
+        assert!(check_against(&bad, &s).is_some(), "{flag:?} extra");
+        for key in ["derivatives", "controls/0"] {
+            let o = v
+                .pointer(&format!("/cases/0/{key}"))
+                .unwrap()
+                .as_object()
+                .unwrap();
+            for k in o.keys() {
+                let mut bad = v.clone();
+                let at = bad.pointer_mut(&format!("/cases/0/{key}")).unwrap();
+                at.as_object_mut().unwrap().remove(k);
+                assert!(
+                    check_against(&bad, &s).is_some(),
+                    "{flag:?} {key} without {k}"
+                );
+                let mut bad = v.clone();
+                *bad.pointer_mut(&format!("/cases/0/{key}/{k}")).unwrap() = json!(true);
+                assert!(
+                    check_against(&bad, &s).is_some(),
+                    "{flag:?} {key} {k} wrong"
+                );
+            }
+        }
+        // A listing name that doesn't fit the keys.
+        let mut bad = v.clone();
+        bad["cases"][0]["listing"] = json!(if flag == Some("--body") { "ST" } else { "SB" });
+        assert!(check_against(&bad, &s).is_some(), "{flag:?} listing");
+    }
+    let mut ok = ravl(&dir, &["derivs", "--json", "test.avl"]);
+    ok["cases"][0]["spiral"] = Value::Null;
+    ok["cases"][0]["derivatives"]["CLa"] = json!("Infinity");
+    assert_eq!(check_against(&ok, &s), None);
+    let mut bad = ok;
+    bad["cases"][0]["case"] = json!(0);
+    assert!(check_against(&bad, &s).is_some());
+}
+
+#[test]
+fn shear_outputs() {
+    let s = schema("shear.schema.json");
+    let dir = runs_dir();
+    let mut cases = 0;
+    for args in [
+        &["shear", "--json", "--case", "all", "vanilla.avl"][..],
+        &["shear", "--json", "bd.avl"],
+        &["shear", "--json", "testdes.avl"],
+    ] {
+        let v = ravl(&dir, args);
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{args:?}: {e}");
+        }
+        assert_mutations_fail(&v, &s, args[args.len() - 1]);
+        cases += v["cases"].as_array().unwrap().len();
+    }
+    assert_eq!(cases, 7);
+    let v = ravl(&dir, &["shear", "--json", "test.avl"]);
+    for (ptr, wrong) in [
+        ("/cases/0/case", json!(0)),
+        ("/cases/0/title", json!(1)),
+        ("/cases/0/CL", json!(null)),
+        ("/cases/0/surfaces/0/name", json!(1)),
+        ("/cases/0/surfaces/0/y_min", json!("x")),
+        ("/cases/0/surfaces/0/stations", json!([])),
+        ("/cases/0/surfaces/0/stations/0/shear", json!(true)),
+        ("/cases/0/surfaces/0/stations/0", json!([0, 0, 0])),
+        ("/run", json!(1)),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{ptr}");
+    }
+    for ptr in [
+        "/cases/0",
+        "/cases/0/surfaces/0",
+        "/cases/0/surfaces/0/stations/0",
+    ] {
+        let keys: Vec<String> = v
+            .pointer(ptr)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        for k in keys {
+            let mut bad = v.clone();
+            bad.pointer_mut(ptr)
+                .unwrap()
+                .as_object_mut()
+                .unwrap()
+                .remove(&k);
+            assert!(check_against(&bad, &s).is_some(), "{ptr} without {k}");
+        }
+        let mut bad = v.clone();
+        bad.pointer_mut(ptr).unwrap()["extra"] = json!(1);
+        assert!(check_against(&bad, &s).is_some(), "{ptr} extra");
+    }
+    let mut ok = v;
+    ok["cases"][0]["surfaces"][0]["stations"][0]["moment"] = json!("-Infinity");
+    assert_eq!(check_against(&ok, &s), None);
+}
+
+#[test]
+fn trim_outputs() {
+    let s = schema("solve.schema.json");
+    let dir = runs_dir();
+    let mut cases = 0;
+    for args in [
+        &["trim", "--json", "plane.avl"][..],
+        &["trim", "--json", "--case", "all", "bd.avl"],
+        &["trim", "--json", "test.avl"],
+    ] {
+        let v = ravl(&dir, args);
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{args:?}: {e}");
+        }
+        assert_mutations_fail(&v, &s, args[args.len() - 1]);
+        cases += v["cases"].as_array().unwrap().len();
+    }
+    assert_eq!(cases, 1 + 7 + 1);
+}
+
+#[test]
+fn modes_outputs() {
+    let s = schema("modes.schema.json");
+    let dir = runs_dir();
+    let mut values = 0;
+    for name in ravl_testdata::SYS_CASES {
+        let file = format!("{name}.avl");
+        let v = ravl(&dir, &["modes", "--json", &file]);
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{name}: {e}");
+        }
+        assert_mutations_fail(&v, &s, &file);
+        for c in v["cases"].as_array().unwrap() {
+            values += c["eigenvalues"].as_array().unwrap().len();
+        }
+    }
+    assert_eq!(values, 312);
+    let v = ravl(&dir, &["modes", "--json", "--case", "1", "supra.avl"]);
+    for (ptr, wrong) in [
+        ("/cases/0/case", json!(0)),
+        ("/cases/0/state/alpha", json!(null)),
+        ("/cases/0/eigenvalues/0/re", json!("x")),
+        ("/cases/0/eigenvalues/0", json!([])),
+        ("/cases/0/modes/0/vector/0/state", json!("theta")),
+        (
+            "/cases/0/modes/0/vector/11",
+            json!({"state": "psi", "re": 0.0}),
+        ),
+        ("/cases/0/modes/0/vector", json!([])),
+        ("/cases/0/modes/0/re", json!(null)),
+        ("/cases/0/modes", json!({})),
+        ("/cases/0/modes/0/name", json!("roll mode")),
+        ("/cases/0/modes/0/damping_ratio", json!(null)),
+        ("/cases/0/modes/0/period", json!("1")),
+        ("/run", json!(null)),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{ptr}");
+    }
+    let mut ok = v.clone();
+    ok["skipped"] = json!([{"case": 2, "message": "m"}]);
+    ok["cases"][0]["eigenvalues"][0]["im"] = json!("NaN");
+    ok["cases"][0]["modes"][0]["vector"][3]["re"] = json!("-Infinity");
+    ok["cases"][0]["modes"][0]["period"] = json!(2.5);
+    ok["cases"][0]["modes"][0]["time_to_half"] = json!(null);
+    assert_eq!(check_against(&ok, &s), None);
 }

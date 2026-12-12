@@ -9,7 +9,7 @@
 use ravl_aero::{core_size, image_planes, normalwash_aic, normalwash_aic_serial, prandtl_glauert};
 use ravl_geom::input::load_avl_bytes;
 use ravl_geom::mesh::Mesh;
-use ravl_testdata::{SOLVER_CASES, reference_solver, runs_dir};
+use ravl_testdata::{EXTRA_SOLVER_CASES, SOLVER_CASES, reference_solver, runs_dir};
 
 fn load(case: &str) -> (ravl_io::avl::AvlFile, Mesh) {
     let dir = runs_dir();
@@ -21,7 +21,7 @@ fn load(case: &str) -> (ravl_io::avl::AvlFile, Mesh) {
 }
 
 fn same(case: &str, what: &str, got: f64, want: f64, scale: f64) {
-    let ok = if cfg!(target_os = "linux") {
+    let ok = if ravl_testdata::GLIBC_MATH {
         got.to_bits() == want.to_bits()
     } else {
         (got - want).abs() <= 1e-12 * scale
@@ -29,10 +29,10 @@ fn same(case: &str, what: &str, got: f64, want: f64, scale: f64) {
     assert!(ok, "{case}: {what}: {got:e} vs {want:e}");
 }
 
-#[test]
-fn every_solver_samples_aic_is_avls() {
+/// The AIC checks of one sample; returns the number of values compared.
+fn check_aic(case: &str) -> usize {
     let mut values = 0;
-    for case in SOLVER_CASES {
+    {
         let d = reference_solver(case).unwrap();
         let (file, m) = load(case);
         let beta = prandtl_glauert(file.header.mach).unwrap();
@@ -81,6 +81,12 @@ fn every_solver_samples_aic_is_avls() {
             "{case}: parallel and serial differ"
         );
     }
+    values
+}
+
+#[test]
+fn every_solver_samples_aic_is_avls() {
+    let values: usize = SOLVER_CASES.iter().map(|c| check_aic(c)).sum();
     // Row sums and diagonals of 294 + 56 + 484 + 1505 + 128 + 604 rows, and
     // the printed rows: 38 x 294, 56 x 56, 39 x 484, 41 x 1505, 33 x 128 and
     // 39 x 604 entries.
@@ -129,4 +135,20 @@ fn each_input_matters() {
     let b = normalwash_aic(&all_wake, beta, &planes, &core);
     assert!(differs(&b) && b.lvnc.iter().all(|&x| x));
     assert_eq!(base.lvnc.iter().filter(|&&x| !x).count(), 5);
+}
+
+/// T815, T816, T817: the same checks on the samples AVL solves without
+/// trim (up to 1618 vortices).
+#[test]
+fn every_extra_samples_aic_is_avls() {
+    let values: Vec<usize> = EXTRA_SOLVER_CASES.iter().map(|c| check_aic(c)).collect();
+    // Per sample: 2 per row (sum, diagonal) plus the printed rows' entries.
+    assert_eq!(
+        values,
+        [
+            2024, 2024, 5328, 9408, 9408, 2600, 2600, 2600, 2600, 2600, 2600, 10200, 2600, 2600,
+            11115, 4480, 10200, 11232, 11760, 8514, 8064, 14784, 14784, 16810, 16810, 21000, 24764,
+            27520, 27720, 32256, 32508, 32508, 41280, 44634, 60114, 66650, 69574
+        ]
+    );
 }

@@ -14,26 +14,55 @@ mod common;
 
 use common::assert_lines_covered;
 
-use common::{load_case, mrf_titles, mrf_values, printed_point, solved, unsigned_zeros};
-use ravl_aero::{
-    AxisOptions, BodyForceHeader, BodyForceRow, body_force_row, body_forces_text, references,
-    total_force_values,
+use common::{
+    Source, compare_mrf, load_case, mrf_titles, mrf_values, printed_point, solved, unsigned_zeros,
 };
-use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, parse_mrf, reference_case};
+use ravl_aero::{
+    AxisOptions, BodyForceHeader, BodyForceRow, Listing, SolvedState, body_force_row,
+    body_forces_mrf, body_forces_text, references, total_force_values,
+};
+use ravl_testdata::{CommandFormat, SIDESLIP_CASES, SOLVER_CASES, parse_mrf};
 
 /// Lines of the six listings, and how many of them RAVL's own text
 /// equals byte for byte.
 const COVERED: (usize, usize) = (92, 92);
+/// The same at the sideslipped state (vanilla and bd).
+const COVERED_S: (usize, usize) = (31, 31);
+
+/// RAVL's own MRF file against AVL's: every number to this part of its
+/// line's largest (labels and layout byte for byte).
+const MRF_TOL: f64 = 1e-10;
+
+/// AVL's `mrf/fb-1.txt` with the name lines put right: MRFBODY writes
+/// `BTITLE(N)` with an `N` it never sets, which gave 40 NUL bytes in every
+/// reference file; RAVL writes the body's name (stripped) there. Checks
+/// that each such line is exactly the 40 NULs.
+fn mrf_with_names(name: &str, raw: &str, names: &[&str]) -> String {
+    let lines: Vec<&str> = raw.lines().collect();
+    let mut out = String::new();
+    let mut k = 0;
+    for (i, l) in lines.iter().enumerate() {
+        if i > 5 && lines[i - 1] == "BODY" {
+            assert_eq!(*l, "\0".repeat(40), "{name}: AVL's body name line");
+            out += names[k].trim_matches(' ');
+            k += 1;
+        } else {
+            out += l;
+        }
+        out.push('\n');
+    }
+    assert_eq!(k, names.len(), "{name}: body name lines");
+    out
+}
 
 /// The samples with bodies, and how many.
 const WITH_BODIES: [(&str, usize); 2] = [("bd", 1), ("supra", 1)];
 
 /// AVL's numbers of each body line of `mrf/fb-1.txt`: Ibdy, Length,
 /// Asurf, Vol, CL, CD, Cm, CY, Cn, Cl.
-fn mrf_rows(name: &str) -> Vec<[f64; 10]> {
-    let raw = command_output(name, CommandFormat::Mrf, "fb")
-        .unwrap()
-        .replace("\r\n", "\n");
+fn mrf_rows(src: Source) -> Vec<[f64; 10]> {
+    let name = &src.label();
+    let raw = src.output(CommandFormat::Mrf, "fb");
     assert!(raw.starts_with("BODY\n"), "{name}");
     raw.lines()
         .filter(|l| l.contains("| Body Forces"))
@@ -51,16 +80,15 @@ fn mrf_rows(name: &str) -> Vec<[f64; 10]> {
 }
 
 /// (lines, lines equal byte for byte) for one sample.
-fn check(name: &str) -> (usize, usize) {
-    let (case, mesh) = load_case(name);
-    let text = command_output(name, CommandFormat::Text, "fb")
-        .unwrap()
-        .replace("\r\n", "\n");
-    let sb = parse_mrf(&command_output(name, CommandFormat::Mrf, "sb").unwrap())
+fn check(src: Source) -> (usize, usize) {
+    let name = &src.label();
+    let (case, mesh) = load_case(src.name);
+    let text = src.output(CommandFormat::Text, "fb");
+    let sb = parse_mrf(&src.output(CommandFormat::Mrf, "sb"))
         .unwrap_or_else(|e| panic!("{name}: {e:?}"));
     let refs = references(&case.avl.header);
     let s = |k: &str| sb.scalar(k).unwrap_or_else(|| panic!("{name}: no {k}"));
-    let (_, run_title) = mrf_titles(name, "mrf/sb-1.txt");
+    let (_, run_title) = mrf_titles(src.name, &format!("mrf/sb-{}.txt", src.tag()));
     let axes = AxisOptions::default();
     let head = BodyForceHeader {
         refs,
@@ -70,10 +98,10 @@ fn check(name: &str) -> (usize, usize) {
     };
 
     // AVL's numbers through the writer: AVL's text, byte for byte.
-    let avl = mrf_rows(name);
+    let avl = mrf_rows(src);
     let n_bodies = WITH_BODIES
         .iter()
-        .find(|(n, _)| *n == name)
+        .find(|(n, _)| *n == src.name)
         .map_or(0, |(_, k)| *k);
     assert_eq!(
         (avl.len(), mesh.bodies.len()),
@@ -102,9 +130,19 @@ fn check(name: &str) -> (usize, usize) {
         .collect();
     let written = body_forces_text(&head, &mrf_values(&sb, name), &rows);
     assert_eq!(written, text, "{name}: AVL's numbers through the writer");
+    // T389: and through the MRF writer, AVL's MRF file byte for byte but
+    // for the body names AVL fails to write.
+    let raw = src.output(CommandFormat::Mrf, "fb");
+    let body_names: Vec<&str> = mesh.bodies.iter().map(|b| b.name.as_str()).collect();
+    let want_mrf = mrf_with_names(name, &raw, &body_names);
+    assert_eq!(
+        body_forces_mrf(refs, head.xyz_ref, axes, &rows),
+        want_mrf,
+        "{name}: AVL's numbers through the MRF writer"
+    );
 
     // RAVL's own listing at the state AVL printed.
-    let st = &reference_case(name).unwrap().stability[0];
+    let st = &src.st();
     let p = printed_point(&case, st, 0, name);
     let sol = solved(&case, &mesh, &p, 0, true).unwrap();
     let own_head = BodyForceHeader {
@@ -117,12 +155,30 @@ fn check(name: &str) -> (usize, usize) {
         .zip(&sol.bodies)
         .map(|(b, f)| body_force_row(b, f, axes.dir()))
         .collect();
+    // T389: RAVL's own MRF file against AVL's.
+    let worst = compare_mrf(
+        &format!("{name} mrf/fb"),
+        &body_forces_mrf(refs, p.xyz_ref, axes, &own_rows),
+        &want_mrf,
+        MRF_TOL,
+    );
+    eprintln!("{name}: own MRF file to {worst:e} of each line's largest");
     let mine = body_forces_text(
         &own_head,
         &total_force_values(&p, &sol, refs, axes),
         &own_rows,
     );
 
+    // T723: the listing builder gives the same text.
+    let state = SolvedState {
+        case: &case,
+        mesh: &mesh,
+        point: &p,
+        solution: &sol,
+        run_case: 0,
+        axes: AxisOptions::default(),
+    };
+    assert_eq!(state.text(Listing::Fb), mine, "{name}: the listing builder");
     let want: Vec<&str> = text.lines().collect();
     let got: Vec<&str> = mine.lines().collect();
     assert_eq!(got.len(), want.len(), "{name}");
@@ -146,9 +202,22 @@ fn check(name: &str) -> (usize, usize) {
 fn the_body_force_listing_is_avls() {
     let mut total = (0, 0);
     for name in SOLVER_CASES {
-        let (lines, exact) = check(name);
+        let (lines, exact) = check(Source::first(name));
         eprintln!("{name}: {exact} of {lines} lines byte for byte");
         total = (total.0 + lines, total.1 + exact);
     }
     assert_lines_covered("byte-for-byte lines", total, COVERED);
+}
+
+/// T725/T726: the same checks at the sideslipped state of T390 (vanilla
+/// and bd at beta 4 deg with roll and yaw rates and the rudder at 5 deg).
+#[test]
+fn the_sideslipped_body_force_listing_is_avls() {
+    let mut total = (0, 0);
+    for name in SIDESLIP_CASES {
+        let (lines, exact) = check(Source::sideslipped(name));
+        eprintln!("{name} -s: {exact} of {lines} lines byte for byte");
+        total = (total.0 + lines, total.1 + exact);
+    }
+    assert_lines_covered("byte-for-byte lines", total, COVERED_S);
 }

@@ -1,0 +1,120 @@
+# `ravl` exit codes
+
+Every `ravl` subcommand ends with one of three exit codes:
+
+| Code | Meaning |
+|------|---------|
+| 0 | Done: the input was read and the job was done (warnings don't change this) |
+| 1 | An input problem: a file that can't be read or written, a file AVL refuses, nothing to do with it, (`ravl fmt --check`) a file that isn't in RAVL's layout, or (`ravl diff-mrf`) files that differ |
+| 2 | A usage error: a missing or unknown argument, an option value that isn't allowed, or options that don't go together. Nothing is read or written |
+
+`ravl`, `ravl help` and `--help`/`--version` print help or the version
+and exit with 0; `ravl` with no command prints the help on standard error
+and exits with 2.
+
+## Every case
+
+Each row below is run by a test (`crates/ravl-cli/tests/exit_codes.rs`),
+in order, in a copy of AVL's sample folder (`reference/avl-3.52/runs`) with
+six extra files: `refused.avl`, whose only line is a title, so AVL
+refuses it; `kept.avl`, a copy of `vanilla.avl`; `kept.avl.bak`, so
+`ravl fmt --write` can't keep its backup; and `stops.avl`, a copy of
+`vanilla.avl` whose run-case file `stops.run` has a blank value, on which
+AVL's start-up stops; and `fs.txt`, AVL's strip-force MRF file for
+`vanilla` (`reference/outputs/vanilla/mrf/fs-1.txt`).
+
+| Command line | What happens | Code |
+|--------------|--------------|------|
+| `ravl --help` | Prints the help | 0 |
+| `ravl --version` | Prints the version | 0 |
+| `ravl help stl` | Prints the help of `ravl stl` | 0 |
+| `ravl` | No command: the help, on standard error | 2 |
+| `ravl frobnicate` | Unknown command | 2 |
+| `ravl check vanilla.avl` | Loads, with warnings or without | 0 |
+| `ravl check --json --controls --limits vanilla.avl` | Loads, as JSON | 0 |
+| `ravl check missing.avl` | The file can't be read | 1 |
+| `ravl check refused.avl` | AVL refuses the file | 1 |
+| `ravl check --json refused.avl` | AVL refuses the file (the JSON says so) | 1 |
+| `ravl check stops.avl` | Loads, but AVL stops on the blank value in `stops.run` | 1 |
+| `ravl check --json stops.avl` | Loads; the JSON output doesn't read the `.run` file | 0 |
+| `ravl check` | No file given | 2 |
+| `ravl check --frobnicate vanilla.avl` | Unknown option | 2 |
+| `ravl mass bd.mass` | Prints the mass summary | 0 |
+| `ravl mass --json bd.mass` | The summary as JSON | 0 |
+| `ravl mass missing.mass` | The file can't be read | 1 |
+| `ravl mass bd.mass b737.mass` | Two files | 2 |
+| `ravl fmt vanilla.avl` | Prints the file in RAVL's layout | 0 |
+| `ravl fmt --check vanilla.avl` | The file isn't in RAVL's layout | 1 |
+| `ravl fmt --write vanilla.avl` | Rewrites the file, keeping `vanilla.avl.bak` | 0 |
+| `ravl fmt --check vanilla.avl` | The file is now in RAVL's layout | 0 |
+| `ravl fmt --write vanilla.avl` | Nothing to change | 0 |
+| `ravl fmt --write kept.avl` | Refused: `kept.avl.bak` already exists | 1 |
+| `ravl fmt refused.avl` | AVL refuses the file | 1 |
+| `ravl fmt --check --write vanilla.avl` | Options that don't go together | 2 |
+| `ravl runcases b737.run` | Lists b737's run cases | 0 |
+| `ravl runcases vanilla.run --avl b737.avl` | `vanilla.run` names controls `b737.avl` doesn't have: warnings, still listed | 0 |
+| `ravl runcases missing.run` | The `.run` file can't be read | 1 |
+| `ravl runcases refused.run` | AVL refuses `refused.avl`, the configuration it is read with | 1 |
+| `ravl runcases` | No file given | 2 |
+| `ravl stl vanilla.avl -o vanilla.stl` | Writes the STL | 0 |
+| `ravl stl vanilla.avl --format vtk --scale 0.0254 --info` | Writes `vanilla.vtk` | 0 |
+| `ravl stl plane.avl` | Nothing in the file can be meshed | 1 |
+| `ravl stl vanilla.avl --scale m` | No `vanilla.mass` for the scale | 1 |
+| `ravl stl refused.avl` | AVL refuses the file | 1 |
+| `ravl stl missing.avl` | The file can't be read | 1 |
+| `ravl stl vanilla.avl -o no-folder/vanilla.stl` | The output can't be written | 1 |
+| `ravl stl vanilla.avl --chord-points 1` | Too few chord points | 2 |
+| `ravl stl vanilla.avl --body-points 2` | Too few body points | 2 |
+| `ravl stl vanilla.avl --sharp-te=-1` | A negative fraction | 2 |
+| `ravl stl vanilla.avl --scale 0` | A scale that isn't positive | 2 |
+| `ravl stl vanilla.avl --format ply` | Unknown format | 2 |
+| `ravl stl vanilla.avl --ascii --format obj` | `--ascii` is for STL only | 2 |
+| `ravl diff-mrf fs.txt fs.txt` | The files agree | 0 |
+| `ravl diff-mrf fs.txt vanilla.avl` | The files differ (here in their line counts) | 1 |
+| `ravl diff-mrf fs.txt missing.txt` | A file can't be read | 1 |
+| `ravl diff-mrf fs.txt` | Only one file given | 2 |
+| `ravl diff-mrf fs.txt fs.txt --tol=-1` | A negative tolerance | 2 |
+| `ravl diff-mrf fs.txt fs.txt --tol 1e-10 --tol 1e-6` | `--tol` given twice | 2 |
+| `ravl solve testdes.avl` | Prints the total forces of run case 1 | 0 |
+| `ravl solve vanilla.avl` | Trims run case 1 and prints its total forces | 0 |
+| `ravl solve testdes.avl --case 2` | No run case 2 | 1 |
+| `ravl solve stops.avl` | AVL stops on the blank value in `stops.run` | 1 |
+| `ravl solve testdes.avl --case 0` | Run cases count from 1 | 2 |
+| `ravl solve circle.avl --case all` | Every run case is solved | 0 |
+| `ravl solve bd.avl --case all` | Trims and prints every run case | 0 |
+| `ravl solve circle.avl --alpha 3 --mach 0.2` | Solves run case 1 at alpha 3 and Mach 0.2 | 0 |
+| `ravl solve circle.avl --control flap=2` | `circle.avl` has no control named `flap` | 1 |
+| `ravl solve circle.avl --alpha nan` | Not a finite number | 2 |
+| `ravl solve test.avl --json` | Prints run case 1 as JSON | 0 |
+| `ravl solve vanilla.avl --json` | Prints trimmed run case 1 as JSON | 0 |
+| `ravl solve test.avl --json --strips` | `--json` replaces the text listings | 2 |
+| `ravl solve testdes.avl --mrf testdes.avl` | The folder for the MRF files can't be made (a file has that name) | 1 |
+| `ravl derivs testdes.avl --body` | Prints the total forces and geometry-axis derivatives of run case 1 | 0 |
+| `ravl derivs vanilla.avl --case 6` | No run case 6 | 1 |
+| `ravl derivs testdes.avl --case 0` | Run cases count from 1 | 2 |
+| `ravl hinge testdes.avl` | Prints AVL's (empty) hinge-moment table of run case 1 | 0 |
+| `ravl hinge b737.avl --case 2` | No run case 2 | 1 |
+| `ravl hinge testdes.avl --case 0` | Run cases count from 1 | 2 |
+| `ravl modes plane.avl` | Prints the eigenvalues of every run case | 0 |
+| `ravl modes plane.avl --case 2` | No run case 2 | 1 |
+| `ravl modes plane.avl --case 0` | Run cases count from 1 | 2 |
+| `ravl trim plane.avl` | Trims run case 1 and prints the iteration listing and total forces | 0 |
+| `ravl trim plane.avl --case 3` | No run case 3 | 1 |
+| `ravl trim plane.avl --case 0` | Run cases count from 1 | 2 |
+| `ravl shear testdes.avl` | Prints AVL's shear and bending-moment listing of run case 1 | 0 |
+| `ravl shear b737.avl --case 2` | No run case 2 | 1 |
+| `ravl shear testdes.avl --case 0` | Run cases count from 1 | 2 |
+| `ravl run vanilla.run` | Prints the total forces of each of vanilla's run cases | 0 |
+| `ravl run nosuch.run --avl vanilla.avl` | The run-case file can't be read | 1 |
+| `ravl run` | The .run file is missing | 2 |
+| `ravl loads test.avl` | Writes the load of every vortex of test's run case 1 as CSV | 0 |
+| `ravl loads test.avl --case 9` | test.run has no run case 9 | 1 |
+| `ravl loads test.avl --q=-1` | A negative dynamic pressure | 2 |
+| `ravl response plane.avl --control elevator --step 1` | Prints run case 1's time history after an elevator step, as CSV | 0 |
+| `ravl response plane.avl --control flap --step 1` | plane.avl has no control named flap | 1 |
+| `ravl response plane.avl --gust w` | --step is missing | 2 |
+| `ravl locus plane.avl --speed 10:30:5` | Prints run case 1's eigenvalues at five speeds | 0 |
+| `ravl locus plane.avl --mass 0:1:2` | SYSMAT refuses a zero mass | 1 |
+| `ravl locus plane.avl --speed 10:30` | The sweep needs a count | 2 |
+| `ravl completions bash` | Prints the bash completion script | 0 |
+| `ravl completions tcsh` | Not a shell it knows | 2 |

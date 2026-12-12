@@ -1,0 +1,92 @@
+# STL export (`ravl stl`)
+
+`ravl stl` writes the surfaces and bodies of a configuration (`.avl`) as
+closed solids in one STL file (or OBJ or VTK with `--format`), for CFD
+meshers such as OpenFOAM's `snappyHexMesh` and viewers such as ParaView. Unlike AVL's own geometry, the solids keep the airfoils'
+real thickness.
+
+```sh
+ravl stl vanilla.avl                 # writes vanilla.stl beside the file
+ravl stl b737.avl -o b737.stl --scale m --info
+ravl stl bd.avl -o bd.stl --ascii --chord-points 41 --body-points 32 --sharp-te 0.01
+ravl stl supra.avl --format vtk      # writes supra.vtk for ParaView
+```
+
+The file is loaded exactly as `ravl check` loads it, and its warnings are
+printed the same way. Everything `ravl stl` reports goes to standard error;
+standard output stays empty.
+
+## Surfaces
+
+Each surface is lofted through its sections in file order:
+
+- Every section's airfoil (`NACA`, `AIRFOIL`, `AFILE`, or the flat default)
+  is placed as AVL places it: scaled to the chord, turned by the
+  incidence, moved to the leading edge.
+- Neighbouring sections are joined by straight (ruled) panels, station by
+  station, which is the linear blend of their shapes. Both ends are closed
+  by flat tip caps split at the stations.
+- Where a section's upper and lower points meet at the leading or trailing
+  edge within 1e-12 of its chord, they become one point (a sharp edge). A
+  wider gap is a blunt edge and gets a strip of its own. Gaps of rounding
+  noise would otherwise leave slivers that single-precision STL flattens to
+  nothing.
+- A surface with no thickness (only flat default sections) can't be a solid
+  and is skipped with a note, as is a surface whose outline folds over.
+
+With `YDUPLICATE`, the surface's mirror image is a solid of its own. When
+the surface's root section lies on the mirror plane, the surface and its
+image touch there; they are written as one solid, without the two root
+caps, so no wall is left inside the wing.
+
+## Bodies
+
+Each body is a solid of revolution around AVL's thread line, through AVL's
+own body nodes (`Nbody`, `Bspace`) with their radii. Rings of points go
+around each node. An end node whose radius is at most 1e-12 of the body's
+length is a single point (a pointed nose or tail); any other end is closed
+by a flat cap. A body with a `YDUPLICATE` image gets its image too.
+
+## Names
+
+Each solid is named as AVL names the surface or body, images as AVL names
+them (`Wing (YDUP)`). In the file the names are made safe for STL and
+OpenFOAM patch names: letters, digits, `_`, `-` and `.` are kept, every
+other character becomes `_`, runs of `_` are joined and trimmed
+(`Wing (YDUP)` becomes `Wing_YDUP`), and repeated names get `_2`, `_3`, ...
+
+A binary STL holds one list of triangles, so the names go in its 80-byte
+header after `RAVL binary STL: `, joined by commas. Names that don't fit end
+the list as `+K` (the number left out). ASCII STL has a `solid NAME` block
+per solid.
+
+## Options
+
+| Option | Default | What it does |
+|--------|---------|--------------|
+| `-o`, `--output OUT` | the `.avl` file with the format's extension (`.stl`, `.obj`, `.vtk`) | The file to write |
+| `--format stl`, `obj` or `vtk` | `stl` | STL; Wavefront OBJ (corners shared across the file, a group `g NAME` per solid); or VTK legacy PolyData for ParaView (shared points, the solid's number as the cell value `solid_id`, the names in the title line). OBJ and VTK keep every coordinate in full double precision |
+| `--ascii` | binary | ASCII STL: a `solid NAME` block per solid, numbers that read back exactly (STL only) |
+| `--chord-points N` | each airfoil's own points | Resample every wing section to N points on each of the upper and lower surfaces (cosine spacing, dense at both edges); N is at least 2 |
+| `--sharp-te FRACTION` | keep every edge | Close each blunt trailing edge whose gap is at most FRACTION of the chord: both edge points move to their midpoint, so the edge strip of sliver triangles goes away. FRACTION is a number from 0 up |
+| `--body-points N` | 24 | Points around each body ring; N is at least 3 |
+| `--scale K` or `--scale m` | no scaling | Multiply every coordinate by K, or convert to metres with the `Lunit` of the `.mass` file beside the `.avl` file (same name, extension `.mass`; units `m`, `cm`, `mm`, `ft`, `in`, as written) |
+| `--info` | off | After writing, print one line per solid: its triangle count, area, enclosed volume and the x, y and z ranges of its corners, after any scaling |
+
+A bad count, fraction or factor is a usage error (exit code 2). A file
+that can't be read or that AVL refuses, a `.mass` file that can't give the
+scale, a case with nothing that can be meshed, or an output that can't be
+written gives exit code 1, and no file is written.
+
+## Notes and checks
+
+- `ravl stl: skipped surface NAME: REASON` (or `body`) names each item that
+  is not written.
+- `ravl stl: warning: N triangles of NAME collapse in the STL's f32
+  coordinates` means some triangles have two corners that round to the same
+  single-precision point; binary STL stores single precision, so use
+  `--ascii`, `--format obj` or `--format vtk`, or fewer points there. OBJ
+  and VTK output gives no such note.
+- Every solid RAVL writes is closed and outward facing: RAVL's tests read
+  each sample's STL back and check that every edge is shared by exactly two
+  triangles and that the enclosed volume is positive.

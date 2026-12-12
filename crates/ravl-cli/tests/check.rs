@@ -255,7 +255,28 @@ fn every_sample_loads_with_avls_counts() {
         let out = check(&runs, &name);
         assert_eq!(out.status.code(), Some(0), "{name}: {}", text(&out.stderr));
         let stdout = text(&out.stdout);
-        let last = stdout.lines().last().unwrap();
+        // The run-case file's lines come last (T628).
+        let run = format!("{case}.run");
+        let has_run = runs.join(&run).is_file();
+        let last_line = stdout.lines().last().unwrap();
+        assert_eq!(
+            last_line.starts_with(&format!("{run}: ")),
+            has_run,
+            "{name}: {last_line}"
+        );
+        // Before them, the mass file's lines (T298), when there is one.
+        let mass = format!("{case}.mass");
+        assert_eq!(
+            stdout
+                .lines()
+                .any(|l| l.starts_with(&format!("{mass}: mass "))),
+            runs.join(&mass).is_file(),
+            "{name}"
+        );
+        let last = stdout
+            .lines()
+            .rfind(|l| !l.starts_with(&format!("{run}:")) && !l.starts_with(&format!("{mass}:")))
+            .unwrap();
         assert!(last.starts_with(&format!("{name}: loaded, ")), "{last}");
         let Ok(log) = std::fs::read_to_string(outputs_dir().join(&case).join("avl.log")) else {
             continue;

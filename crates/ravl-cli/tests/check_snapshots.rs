@@ -5,7 +5,9 @@
 //! (surfaces and their `YDUPLICATE` images), `supra` (a body and design
 //! parameters) and `sample` (a warning). The summary in each snapshot is
 //! also AVL's own: it equals the lines the reference AVL printed after
-//! `LOAD` (`reference/outputs/<name>/avl.log`).
+//! `LOAD` (`reference/outputs/<name>/avl.log`). Since T628 `plane` and
+//! `supra` end with their `.run` file's run-case count, since T298 after
+//! their `.mass` file's summary line.
 
 use assert_cmd::Command;
 use ravl_testdata::{outputs_dir, sample_path, workspace_root};
@@ -65,8 +67,11 @@ fn snapshots_show_surfaces_bodies_and_warnings() {
     let plane = s("plane");
     assert!(plane.starts_with("exit 0\n"));
     assert!(plane.contains("    5 Solid surfaces\n"));
+    // T298: the .mass file's summary line before the .run file's.
     assert!(plane.ends_with(
-        "plane.avl: loaded, 5 surfaces and 0 bodies (images included), 0 warnings\n--- stderr\n"
+        "plane.avl: loaded, 5 surfaces and 0 bodies (images included), 0 warnings\n\
+         plane.mass: mass 0.1773 slug, C.G. 0.02463 0 0.2239 ft, 1 item, 0 warnings\n\
+         plane.run: 1 run case, 0 warnings\n--- stderr\n"
     ));
     let supra = s("supra");
     assert!(supra.contains("    1 Bodies\n"));
@@ -74,6 +79,11 @@ fn snapshots_show_surfaces_bodies_and_warnings() {
     assert!(
         supra.contains("supra.avl: loaded, 7 surfaces and 1 body (images included), 0 warnings\n")
     );
+    // T628: the .run file beside the .avl.
+    assert!(supra.contains(
+        "supra.mass: mass 1.35785 kg, C.G. 0.0952429 0 0.0407305 m, 51 items, 0 warnings\n\
+         supra.run: 5 run cases, 0 warnings\n--- stderr\n"
+    ));
     let sample = s("sample");
     assert!(sample.starts_with("exit 0\n--- stdout\nsample.avl:52: warning: line ignored: END\n"));
     assert!(sample.contains(", 1 warning\n"));

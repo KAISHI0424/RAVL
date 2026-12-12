@@ -26,8 +26,14 @@ fn subcommands() -> Vec<(String, Vec<String>)> {
 
 #[test]
 fn the_command_line_is_the_programs() {
-    // The generator documents what `ravl` parses: check, mass, fmt and stl,
-    // with check's four flags and mass's --avl and --json.
+    // The generator documents what `ravl` parses: check, mass, fmt,
+    // runcases, stl, diff-mrf, solve, derivs, hinge, modes, trim and shear, with check's four flags, mass's --avl and
+    // --json, runcases' --avl and --json, stl's options and diff-mrf's
+    // --tol, and solve's --case, --alpha, --beta, --mach, --control,
+    // --surfaces, --strips, --elements, --bodies, --json, --mrf and --trace, and derivs's
+    // --case, --alpha, --beta, --mach, --control and --body, and hinge's
+    // --case and overrides, modes' --case, trim's --case and overrides, and shear's
+    // --case, overrides, --mrf and --json.
     assert_eq!(
         subcommands(),
         [
@@ -40,9 +46,180 @@ fn the_command_line_is_the_programs() {
                     "names".into()
                 ]
             ),
-            ("mass".to_string(), vec!["avl".into(), "json".into()]),
+            (
+                "mass".to_string(),
+                vec!["avl".into(), "json".into(), "apparent".into()]
+            ),
             ("fmt".to_string(), vec!["check".into(), "write".into()]),
-            ("stl".to_string(), vec!["output".into()]),
+            (
+                "runcases".to_string(),
+                vec![
+                    "avl".into(),
+                    "json".into(),
+                    "needs-trim".into(),
+                    "case".into()
+                ]
+            ),
+            (
+                "stl".to_string(),
+                vec![
+                    "output".into(),
+                    "format".into(),
+                    "ascii".into(),
+                    "chord-points".into(),
+                    "sharp-te".into(),
+                    "body-points".into(),
+                    "scale".into(),
+                    "info".into()
+                ]
+            ),
+            ("diff-mrf".to_string(), vec!["tol".into()]),
+            (
+                "solve".to_string(),
+                vec![
+                    "case".into(),
+                    "run".into(),
+                    "alpha".into(),
+                    "beta".into(),
+                    "mach".into(),
+                    "control".into(),
+                    "design".into(),
+                    "surfaces".into(),
+                    "strips".into(),
+                    "elements".into(),
+                    "bodies".into(),
+                    "json".into(),
+                    "mrf".into(),
+                    "trace".into(),
+                    "timing".into(),
+                    "listing".into(),
+                    "output".into(),
+                    "force".into(),
+                    "quiet".into()
+                ]
+            ),
+            (
+                "derivs".to_string(),
+                vec![
+                    "case".into(),
+                    "run".into(),
+                    "alpha".into(),
+                    "beta".into(),
+                    "mach".into(),
+                    "control".into(),
+                    "design".into(),
+                    "body".into(),
+                    "mixed".into(),
+                    "mrf".into(),
+                    "json".into(),
+                    "output".into(),
+                    "force".into(),
+                    "quiet".into()
+                ]
+            ),
+            (
+                "hinge".to_string(),
+                vec![
+                    "case".into(),
+                    "run".into(),
+                    "alpha".into(),
+                    "beta".into(),
+                    "mach".into(),
+                    "control".into(),
+                    "design".into(),
+                    "mrf".into(),
+                    "json".into(),
+                    "output".into(),
+                    "force".into(),
+                    "quiet".into()
+                ]
+            ),
+            (
+                "modes".to_string(),
+                vec![
+                    "case".into(),
+                    "json".into(),
+                    "eig".into(),
+                    "table".into(),
+                    "animate".into(),
+                    "quiet".into()
+                ]
+            ),
+            (
+                "trim".to_string(),
+                vec![
+                    "case".into(),
+                    "run".into(),
+                    "alpha".into(),
+                    "beta".into(),
+                    "mach".into(),
+                    "control".into(),
+                    "design".into(),
+                    "max-iterations".into(),
+                    "cl".into(),
+                    "mrf".into(),
+                    "json".into(),
+                    "output".into(),
+                    "force".into(),
+                    "quiet".into()
+                ]
+            ),
+            (
+                "shear".to_string(),
+                vec![
+                    "case".into(),
+                    "run".into(),
+                    "alpha".into(),
+                    "beta".into(),
+                    "mach".into(),
+                    "control".into(),
+                    "design".into(),
+                    "mrf".into(),
+                    "json".into(),
+                    "output".into(),
+                    "force".into(),
+                    "quiet".into()
+                ]
+            ),
+            (
+                "run".to_string(),
+                vec![
+                    "avl".into(),
+                    "json".into(),
+                    "output".into(),
+                    "force".into(),
+                    "quiet".into()
+                ]
+            ),
+            (
+                "loads".to_string(),
+                vec!["case".into(), "q".into(), "output".into(), "force".into()]
+            ),
+            (
+                "response".to_string(),
+                vec![
+                    "case".into(),
+                    "control".into(),
+                    "gust".into(),
+                    "step".into(),
+                    "doublet".into(),
+                    "time".into(),
+                    "dt".into(),
+                    "degrees".into(),
+                    "quiet".into()
+                ]
+            ),
+            (
+                "locus".to_string(),
+                vec![
+                    "case".into(),
+                    "speed".into(),
+                    "level".into(),
+                    "mass".into(),
+                    "quiet".into()
+                ]
+            ),
+            ("completions".to_string(), vec![]),
         ]
     );
 }
@@ -99,7 +276,20 @@ fn man_pages_match_the_snapshots() {
             "ravl-check.1",
             "ravl-mass.1",
             "ravl-fmt.1",
+            "ravl-runcases.1",
             "ravl-stl.1",
+            "ravl-diff-mrf.1",
+            "ravl-solve.1",
+            "ravl-derivs.1",
+            "ravl-hinge.1",
+            "ravl-modes.1",
+            "ravl-trim.1",
+            "ravl-shear.1",
+            "ravl-run.1",
+            "ravl-loads.1",
+            "ravl-response.1",
+            "ravl-locus.1",
+            "ravl-completions.1",
             "ravl-help.1"
         ]
     );
@@ -128,7 +318,9 @@ fn main_page_names_version_avl_and_license() {
     assert!(main.contains("Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)"));
     assert!(main.contains("License GPL\\-3.0\\-or\\-later"));
     for (name, _) in subcommands() {
-        assert!(main.contains(&format!("ravl\\-{name}(1)")), "{name}");
+        // Man pages escape every `-` (diff-mrf too).
+        let escaped = name.replace('-', "\\-");
+        assert!(main.contains(&format!("ravl\\-{escaped}(1)")), "{name}");
     }
 }
 
@@ -157,7 +349,20 @@ fn xtask_writes_every_asset() {
         "ravl-check.1",
         "ravl-mass.1",
         "ravl-fmt.1",
+        "ravl-runcases.1",
         "ravl-stl.1",
+        "ravl-diff-mrf.1",
+        "ravl-solve.1",
+        "ravl-derivs.1",
+        "ravl-hinge.1",
+        "ravl-modes.1",
+        "ravl-trim.1",
+        "ravl-shear.1",
+        "ravl-run.1",
+        "ravl-loads.1",
+        "ravl-response.1",
+        "ravl-locus.1",
+        "ravl-completions.1",
         "ravl-help.1",
     ];
     let expected: Vec<String> = names
@@ -185,13 +390,16 @@ fn xtask_usage_errors() {
         &["assets"][..],
         &["build", "x"][..],
         &["man", "a", "b"][..],
+        &["cli-docs"][..],
+        &["cli-docs", "a", "b"][..],
     ] {
         let out = xtask().args(args).output().unwrap();
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert_eq!(out.stdout, b"");
         assert_eq!(
             String::from_utf8(out.stderr).unwrap(),
-            "usage: cargo run -p ravl-xtask -- (assets | man) <dir>\n"
+            "usage: cargo run -p ravl-xtask -- (assets | man) <dir>\n       \
+             cargo run -p ravl-xtask -- cli-docs <file>\n"
         );
     }
 }

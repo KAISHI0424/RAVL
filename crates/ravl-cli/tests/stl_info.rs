@@ -1,0 +1,300 @@
+//! T637: `ravl stl --info`.
+//!
+//! - vanilla's text is exact (pinned below; off glibc, each number to
+//!   `ravl_testdata::exact_match_tol` of its quantity's size), and on every sample each line
+//!   carries the library's `SolidInfo` of the solid written (count, area,
+//!   volume, bounding box), in the STL's names and order.
+//! - `--scale 2` multiplies every area by exactly 4, volume by 8 and bound
+//!   by 2 (the sums scale exactly with a power of two).
+//! - `--info` doesn't change the file, and prints nothing when no file is
+//!   written.
+//! - A generated prolate ellipsoid body (semi-axes 5 and 1) converges to the
+//!   analytic area and volume at second order as the body's nodes and ring
+//!   points double together.
+
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use assert_cmd::Command;
+use ravl_geom::solids::{CaseSolids, case_solids};
+use ravl_testdata::runs_dir;
+
+fn ravl(dir: &Path, args: &[&str]) -> Output {
+    Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn text(b: &[u8]) -> String {
+    String::from_utf8(b.to_vec()).unwrap()
+}
+
+fn scratch(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ravl-stlinfo-{}-{tag}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn samples() -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(runs_dir())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.ends_with(".avl"))
+        .collect();
+    names.sort();
+    names
+}
+
+fn expected(name: &str) -> CaseSolids {
+    let dir = runs_dir();
+    let bytes = std::fs::read(dir.join(name)).unwrap();
+    let latin1 = ravl_io::text::decode(&bytes).latin1;
+    let file = ravl_geom::input::load_avl_bytes(&bytes, &dir).unwrap();
+    case_solids(&file, &dir, latin1, 24)
+        .unwrap()
+        .with_touching_pairs_merged(&file)
+}
+
+fn run_stl(dir: &Path, name: &str, args: &[&str], out: &Path) -> (Option<Vec<u8>>, String, i32) {
+    let _ = std::fs::remove_file(out);
+    let o = out.display().to_string();
+    let mut all = vec!["stl", name];
+    all.extend_from_slice(args);
+    all.extend_from_slice(&["-o", &o]);
+    let r = ravl(dir, &all);
+    assert!(r.stdout.is_empty());
+    (
+        std::fs::read(out).ok(),
+        text(&r.stderr),
+        r.status.code().unwrap(),
+    )
+}
+
+/// One parsed info line: name, triangles, area, volume, [lo, hi].
+#[derive(Debug, PartialEq)]
+struct Line {
+    name: String,
+    triangles: usize,
+    area: f64,
+    volume: f64,
+    bounds: [[f64; 3]; 2],
+}
+
+/// The info lines of `ravl stl --info`'s stderr (those after the summary).
+fn info(err: &str) -> Vec<Line> {
+    let mut lines = err.lines();
+    for l in lines.by_ref() {
+        if l.starts_with("ravl stl: wrote ") {
+            break;
+        }
+    }
+    lines
+        .map(|l| {
+            let rest = l.strip_prefix("ravl stl: ").unwrap();
+            let (name, rest) = rest.split_once(": ").unwrap();
+            let parts: Vec<&str> = rest.split(", ").collect();
+            assert_eq!(parts.len(), 6, "{l}");
+            let (n, word) = parts[0].split_once(' ').unwrap();
+            let triangles: usize = n.parse().unwrap();
+            assert_eq!(
+                word,
+                if triangles == 1 {
+                    "triangle"
+                } else {
+                    "triangles"
+                }
+            );
+            let num = |p: &str, key: &str| -> f64 { p.strip_prefix(key).unwrap().parse().unwrap() };
+            let range = |p: &str, axis: &str| -> (f64, f64) {
+                let r = p.strip_prefix(axis).unwrap();
+                let (a, b) = r.split_once(" to ").unwrap();
+                (a.parse().unwrap(), b.parse().unwrap())
+            };
+            let (x0, x1) = range(parts[3], "x ");
+            let (y0, y1) = range(parts[4], "y ");
+            let (z0, z1) = range(parts[5], "z ");
+            Line {
+                name: name.to_string(),
+                triangles,
+                area: num(parts[1], "area "),
+                volume: num(parts[2], "volume "),
+                bounds: [[x0, y0, z0], [x1, y1, z1]],
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn vanilla_exact() {
+    let dir = scratch("vanilla");
+    let out = dir.join("v.stl");
+    let (bytes, err, code) = run_stl(&runs_dir(), "vanilla.avl", &["--info"], &out);
+    assert_eq!(code, 0);
+    let want = format!(
+        "ravl stl: skipped surface H-stab: section at line 72: section has no thickness\n\
+         ravl stl: skipped surface V-stab: section at line 96: section has no thickness\n\
+         ravl stl: wrote {}: 1 solid, 590 triangles\n\
+         ravl stl: Wing: 590 triangles, area 16.58116515224191, volume 0.398339163006274, \
+         x -0.000004601479952246578 to 0.9994084099850742, y -5 to 5, \
+         z -0.035400265309508704 to 1.0387460003713498\n",
+        out.display()
+    );
+    match ravl_testdata::exact_match_tol() {
+        // glibc's libm (as on the Linux these numbers came from): exact.
+        None => assert_eq!(err, want),
+        // Elsewhere the geometry's sines and cosines may round apart:
+        // the same text up to the numbers, each within the tolerance of
+        // its quantity's size.
+        Some(tol) => {
+            let (got, want_lines) = (info(&err), info(&want));
+            assert_eq!(err.lines().count(), want.lines().count());
+            assert_eq!(
+                err.lines().take(3).collect::<Vec<_>>(),
+                want.lines().take(3).collect::<Vec<_>>()
+            );
+            for (g, w) in got.iter().zip(&want_lines) {
+                assert_eq!((&g.name, g.triangles), (&w.name, w.triangles));
+                assert!((g.area - w.area).abs() <= tol * w.area, "{g:?}");
+                assert!((g.volume - w.volume).abs() <= tol * w.volume, "{g:?}");
+                let peak = w
+                    .bounds
+                    .iter()
+                    .flatten()
+                    .fold(0.0f64, |m, x| m.max(x.abs()));
+                for (a, b) in g.bounds.iter().flatten().zip(w.bounds.iter().flatten()) {
+                    assert!((a - b).abs() <= tol * peak, "{g:?}");
+                }
+            }
+        }
+    }
+    // The file is the one written without --info.
+    let (plain, _, _) = run_stl(&runs_dir(), "vanilla.avl", &[], &out);
+    assert_eq!(bytes, plain);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn every_sample_is_the_librarys() {
+    let dir = scratch("all");
+    let out = dir.join("a.stl");
+    let mut solids = 0;
+    for name in samples() {
+        let c = expected(&name);
+        let (bytes, err, code) = run_stl(&runs_dir(), &name, &["--info"], &out);
+        let (plain, plain_err, plain_code) = run_stl(&runs_dir(), &name, &[], &out);
+        assert_eq!((&bytes, code), (&plain, plain_code), "{name}");
+        if c.solids.is_empty() {
+            // Nothing written: no info.
+            assert_eq!(err, plain_err, "{name}");
+            continue;
+        }
+        assert!(err.starts_with(&plain_err), "{name}");
+        let got = info(&err);
+        let names = c.stl_solids();
+        assert_eq!(got.len(), c.solids.len(), "{name}");
+        for ((g, s), n) in got.iter().zip(&c.solids).zip(&names) {
+            let i = s.info();
+            let want = Line {
+                name: n.name.clone(),
+                triangles: i.triangles,
+                area: i.area,
+                volume: i.volume,
+                bounds: i.bounds.unwrap(),
+            };
+            assert_eq!(g, &want, "{name}");
+            assert!(g.volume > 0.0 && g.area > 0.0, "{name} {}", g.name);
+            solids += 1;
+        }
+
+        // Twice the size: areas 4x, volumes 8x, bounds 2x, exactly.
+        let (_, err2, code2) = run_stl(&runs_dir(), &name, &["--info", "--scale", "2"], &out);
+        assert_eq!(code2, 0, "{name}");
+        for (g2, g) in info(&err2).iter().zip(&got) {
+            assert_eq!(g2.triangles, g.triangles, "{name}");
+            assert_eq!(g2.area, 4.0 * g.area, "{name} {}", g.name);
+            assert_eq!(g2.volume, 8.0 * g.volume, "{name} {}", g.name);
+            assert_eq!(g2.bounds, g.bounds.map(|p| p.map(|x| 2.0 * x)), "{name}");
+        }
+    }
+    assert_eq!(solids, 46);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Writes a prolate ellipsoid body (x from 0 to 10, radius 1) with `nodes`
+/// cosine-spaced nodes, meshes it at `points` around, and returns the
+/// relative errors of its area and volume.
+fn ellipsoid_errors(dir: &Path, nodes: usize, points: usize) -> (f64, f64) {
+    let (a, b) = (5.0f64, 1.0f64);
+    let m = 161;
+    let mut shape = String::from("Ellipse\n");
+    let pt = |i: usize, sign: f64| {
+        let t = std::f64::consts::PI * i as f64 / (m - 1) as f64;
+        format!("{:.15} {:.15}\n", a * (1.0 + t.cos()), sign * b * t.sin())
+    };
+    for i in 0..m {
+        shape += &pt(i, 1.0);
+    }
+    for i in (0..m - 1).rev() {
+        shape += &pt(i, -1.0);
+    }
+    std::fs::write(dir.join("ell.dat"), shape).unwrap();
+    std::fs::write(
+        dir.join("e.avl"),
+        format!(
+            "Ellipsoid\n0.0\n0 0 0.0\n1.0 1.0 1.0\n0.0 0.0 0.0\nBODY\nEll\n{nodes} 1.0\nBFIL\nell.dat\n"
+        ),
+    )
+    .unwrap();
+    let p = points.to_string();
+    let out = dir.join("e.stl");
+    let (_, err, code) = run_stl(dir, "e.avl", &["--info", "--body-points", &p], &out);
+    assert_eq!(code, 0, "{err}");
+    let got = info(&err);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].name, "Ell");
+    let e = (1.0 - b * b / (a * a)).sqrt();
+    let volume = 4.0 / 3.0 * std::f64::consts::PI * a * b * b;
+    let area = 2.0 * std::f64::consts::PI * b * b * (1.0 + a / (b * e) * e.asin());
+    // The bounding box: the nose and tail on the axis, the widest ring
+    // within the radius.
+    let [lo, hi] = got[0].bounds;
+    assert!(
+        (lo[0] - 0.0).abs() < 1e-9 && (hi[0] - 10.0).abs() < 1e-9,
+        "{lo:?} {hi:?}"
+    );
+    assert!(hi[1] <= 1.0 + 1e-9 && lo[1] >= -1.0 - 1e-9, "{lo:?} {hi:?}");
+    (
+        (got[0].area - area) / area,
+        (got[0].volume - volume) / volume,
+    )
+}
+
+#[test]
+fn ellipsoid_converges_at_second_order() {
+    let dir = scratch("ellipsoid");
+    let errors: Vec<(f64, f64)> = [(10, 12), (20, 24), (40, 48), (80, 96)]
+        .iter()
+        .map(|&(n, p)| ellipsoid_errors(&dir, n, p))
+        .collect();
+    for (k, w) in errors.windows(2).enumerate() {
+        let (ra, rv) = (w[0].0 / w[1].0, w[0].1 / w[1].1);
+        // Inscribed polyhedra: always below the analytic values.
+        assert!(w[1].0 < 0.0 && w[1].1 < 0.0, "{errors:?}");
+        assert!(
+            (3.5..4.5).contains(&ra),
+            "area ratio {ra} at step {k}: {errors:?}"
+        );
+        assert!(
+            (3.5..4.5).contains(&rv),
+            "volume ratio {rv} at step {k}: {errors:?}"
+        );
+    }
+    // At 80 nodes and 96 points both are within 0.12 %.
+    let last = errors[3];
+    assert!(last.0.abs() < 1.2e-3 && last.1.abs() < 1.2e-3, "{last:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

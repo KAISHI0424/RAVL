@@ -11,6 +11,10 @@ pub fn avl_for(mass: &Path, avl: Option<&Path>) -> Option<PathBuf> {
     if let Some(a) = avl {
         return Some(a.to_path_buf());
     }
+    // Standard input (`-`) has no name to pair.
+    if crate::input::is_stdin(mass) {
+        return None;
+    }
     let beside = mass.with_extension("avl");
     beside.is_file().then_some(beside)
 }
@@ -103,17 +107,42 @@ fn reference_point(path: &Path) -> Result<[f64; 3], String> {
         .map_err(|e| format!("{name}:{}:{}: error: {}", e.line, e.column, e.message))
 }
 
+/// The line AVL's start-up prints between the mass summary and the
+/// apparent mass (avl.f, `LOAD`).
+pub const APPARENT_RULE: &str =
+    " - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -\n";
+
+/// The rule and the "Apparent mass, inertia" block of the configuration
+/// at `avl` with the mass file `mass` (its `Lunit` and air density), as
+/// AVL prints them after loading both (T842).
+fn apparent_block(avl: &Path, mass: &ravl_io::mass::MassFile) -> Result<String, String> {
+    let name = avl.display();
+    let bytes = std::fs::read(avl).map_err(|e| format!("can't read {name}: {e}"))?;
+    let dir = avl.parent().unwrap_or(Path::new(""));
+    let latin1 = ravl_io::text::decode(&bytes).latin1;
+    let file = ravl_geom::input::load_avl_bytes(&bytes, dir)
+        .map_err(|e| format!("{name}:{}:{}: error: {}", e.line, e.column, e.message))?;
+    let mesh = ravl_geom::mesh::Mesh::from_avl(&file, dir, latin1)
+        .map_err(|e| format!("can't build the vortex lattice of {name}: {e}"))?;
+    let a = ravl_geom::apparent::apparent_mass(&mesh, mass.length_unit.value);
+    Ok(format!(
+        "{APPARENT_RULE}{}",
+        mass.apparent_report(&a.mass, &a.inertia)
+    ))
+}
+
 /// Run `ravl mass`: the summary on stdout, the reader's warnings on stderr
 /// (`<file>:<line>: warning: <message>`, as `ravl check` prints them).
 /// AVL prints unit names byte for byte, so the summary of a file read as
 /// Latin-1 is written as Latin-1 bytes, with the Latin-1 note on stderr.
 /// Without an `.avl` file the reference point is the origin, with a note on
-/// stderr. A mass or `.avl` file that can't be read, or an `.avl` file AVL
+/// stderr. With `apparent` (T842) the apparent mass and inertia of that
+/// configuration follow the summary, as AVL's start-up prints them. A mass or `.avl` file that can't be read, or an `.avl` file AVL
 /// would refuse, is an error (exit code 1).
 ///
 /// With `json`, everything goes to standard output as one JSON object
 /// ([`json_report`], [`json_error`]), and nothing to standard error.
-pub fn run(path: &Path, avl: Option<&Path>, json: bool) -> ExitCode {
+pub fn run(path: &Path, avl: Option<&Path>, json: bool, apparent: bool) -> ExitCode {
     let name = path.display().to_string();
     let fail = |msg: String| {
         if json {
@@ -123,11 +152,23 @@ pub fn run(path: &Path, avl: Option<&Path>, json: bool) -> ExitCode {
         }
         ExitCode::FAILURE
     };
-    let file = match ravl_io::mass::read_mass_file(path) {
-        Ok(f) => f,
+    let file = match crate::input::read(path) {
+        Ok(b) => ravl_io::mass::parse_mass_bytes(&b),
         Err(e) => return fail(format!("can't read {name}: {e}")),
     };
     let avl_path = avl_for(path, avl);
+    if apparent && avl_path.is_none() {
+        return fail(if name == "-" {
+            "--apparent needs the configuration: give --avl FILE (the mass file comes from \
+             standard input)"
+                .to_string()
+        } else {
+            format!(
+                "--apparent needs the configuration: no {} beside {name}; give --avl FILE",
+                path.with_extension("avl").display()
+            )
+        });
+    }
     let xyz_ref = match &avl_path {
         Some(a) => match reference_point(a) {
             Ok(r) => r,
@@ -154,7 +195,18 @@ pub fn run(path: &Path, avl: Option<&Path>, json: bool) -> ExitCode {
     if file.latin1 {
         eprintln!("{name}: note: {}", crate::check::LATIN1_NOTE);
     }
-    let report = file.report(xyz_ref);
+    let mut report = file.report(xyz_ref);
+    // T842: with --apparent, AVL's start-up block after the summary
+    // (avl.f LOAD: the dashed line, then APPSHO with APPGET's sums).
+    if apparent {
+        let Some(a) = &avl_path else {
+            unreachable!("checked above");
+        };
+        match apparent_block(a, &file) {
+            Ok(block) => report.push_str(&block),
+            Err(msg) => return fail(msg),
+        }
+    }
     // A Latin-1 file's text has no character past U+00FF.
     let bytes = match ravl_io::text::latin1_bytes(&report).filter(|_| file.latin1) {
         Some(b) => b,

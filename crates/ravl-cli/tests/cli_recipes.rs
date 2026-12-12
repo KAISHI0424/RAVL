@@ -1,0 +1,101 @@
+//! T919: every command in `docs/cli-recipes.md` runs. The ```console
+//! blocks are read in order: a line starting `$ ` is a command, the lines
+//! after it (up to the next command or the block's end) its shown stdout.
+//! Each command runs, in a copy of the sample folder (the recipes write
+//! files there), with exit code 0; where output is shown it equals the
+//! real stdout.
+
+use std::path::{Path, PathBuf};
+
+use assert_cmd::Command;
+use ravl_testdata::{runs_dir, workspace_root};
+
+/// The page's commands, each with its shown output (possibly empty).
+fn recipes(page: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut in_block = false;
+    for line in page.lines() {
+        if line == "```console" {
+            in_block = true;
+        } else if line == "```" {
+            in_block = false;
+        } else if in_block {
+            if let Some(cmd) = line.strip_prefix("$ ") {
+                out.push((cmd.to_string(), String::new()));
+            } else {
+                let last = out.last_mut().expect("output after a command");
+                last.1 += line;
+                last.1.push('\n');
+            }
+        }
+    }
+    out
+}
+
+fn sample_copy() -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ravl-cli-recipes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    for e in std::fs::read_dir(runs_dir()).unwrap() {
+        let e = e.unwrap();
+        if e.file_type().unwrap().is_file() {
+            std::fs::copy(e.path(), d.join(e.file_name())).unwrap();
+        }
+    }
+    d
+}
+
+fn run(dir: &Path, line: &str) -> std::process::Output {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    assert_eq!(words[0], "ravl", "{line}");
+    Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(dir)
+        .args(&words[1..])
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn every_recipe_runs() {
+    let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
+    let list = recipes(&page);
+    assert_eq!(list.len(), 19);
+    let dir = sample_copy();
+    let mut shown = 0;
+    for (line, want) in &list {
+        let out = run(&dir, line);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{line}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        if !want.is_empty() {
+            assert_eq!(String::from_utf8_lossy(&out.stdout), *want, "{line}");
+            shown += 1;
+        }
+    }
+    assert_eq!(shown, 2);
+    for file in [
+        "plane-cl.json",
+        "alpha-4.json",
+        "cases.json",
+        "supra-eig.txt",
+    ] {
+        assert!(dir.join(file).is_file(), "{file}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_reader() {
+    let page = "text\n```console\n$ ravl a\nout 1\nout 2\n$ ravl b\n```\n```sh\n$ no\n```\n";
+    assert_eq!(
+        recipes(page),
+        [
+            ("ravl a".to_string(), "out 1\nout 2\n".to_string()),
+            ("ravl b".to_string(), String::new()),
+        ]
+    );
+}

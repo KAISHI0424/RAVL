@@ -25,10 +25,10 @@ use common::{
 use ravl_aero::aic::image_planes;
 use ravl_aero::tpforc::FarFieldValues;
 use ravl_aero::{
-    AxisOptions, ForceDerivatives, MomentDerivatives, StabilityDeriv, StabilitySummary,
-    TotalForceHeader, VariableColumn, VariableDerivative, body_moment_derivatives,
-    body_moment_derivatives_mrf, body_moment_derivatives_text, references, stability_rates,
-    total_force_values, total_forces_mrf, total_forces_text, vinfab,
+    AxisOptions, ForceDerivatives, Listing, MomentDerivatives, SolvedState, StabilityDeriv,
+    StabilitySummary, TotalForceHeader, VariableColumn, VariableDerivative,
+    body_moment_derivatives, body_moment_derivatives_mrf, body_moment_derivatives_text, references,
+    stability_rates, total_force_values, total_forces_mrf, total_forces_text, vinfab,
 };
 use ravl_testdata::{
     CommandFormat, MrfFile, SOLVER_CASES, command_output, parse_mrf, reference_case,
@@ -273,6 +273,16 @@ fn check(name: &str) -> (usize, usize) {
     );
     eprintln!("{name}: own MRF file to {worst:e} of each line's largest");
 
+    // T723: the listing builder gives the same text.
+    let state = SolvedState {
+        case: &case,
+        mesh: &mesh,
+        point: &p,
+        solution: &sol,
+        run_case: 0,
+        axes: AxisOptions::default(),
+    };
+    assert_eq!(state.text(Listing::Sm), mine, "{name}: the listing builder");
     let want: Vec<&str> = text.lines().collect();
     let got: Vec<&str> = mine.lines().collect();
     assert_eq!(got.len(), want.len(), "{name}");

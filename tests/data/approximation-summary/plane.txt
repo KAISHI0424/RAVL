@@ -1,0 +1,10 @@
+ Run case 1: plane
+   mode                 real        imag approx real approx imag    distance
+   short period    -7.0556e0    6.7358e0   -7.0472e0    6.7199e0   1.8381e-3
+   short period    -7.0556e0   -6.7358e0   -7.0472e0   -6.7199e0   1.8381e-3
+   phugoid        -6.4809e-3   5.2064e-1  -2.7033e-2   5.2089e-1   3.9475e-2
+   phugoid        -6.4809e-3  -5.2064e-1  -2.7033e-2  -5.2089e-1   3.9475e-2
+   roll            -1.2903e1    0.0000e0   -1.2872e1    0.0000e0   2.4054e-3
+   Dutch roll     -2.4925e-1    2.0099e0  -2.5626e-1    1.7740e0   1.1657e-1
+   Dutch roll     -2.4925e-1   -2.0099e0  -2.5626e-1   -1.7740e0   1.1657e-1
+   spiral          1.7024e-2    0.0000e0   1.7082e-2    0.0000e0   3.3998e-3

@@ -1,0 +1,623 @@
+//! Eigenvalues of the state-space system (replaces AVL's `EIGSOL` and its
+//! EISPACK `RG` call with `faer`'s general eigensolver).
+
+use crate::sysmat::NSYS;
+
+/// AVL's tolerance on eigenvalue size (`ETOL` in the MODE menu): an
+/// eigenvalue smaller than `ETOL * V / Bref` (in dimensional units) is a
+/// neutral mode of the position and heading states and is not kept.
+pub const ETOL: f64 = 1.0e-5;
+
+/// A complex eigenvalue: real part (1/s) and imaginary part (rad/s).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Eigenvalue {
+    /// Real part, 1/s.
+    pub re: f64,
+    /// Imaginary part, rad/s.
+    pub im: f64,
+}
+
+/// Why the eigenvalues could not be computed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EigenError(pub String);
+
+/// The eigenvalues of `a` that AVL keeps: those with
+/// `re^2 + im^2 >= (ETOL * vee / (bref * unitl))^2`, as `EIGSOL` filters
+/// them. Their order is `faer`'s, not EISPACK's; complex pairs come with
+/// both signs of the imaginary part.
+///
+/// # Errors
+/// When `faer`'s eigensolver does not converge.
+// Ported from AVL 3.52 amode.f: EIGSOL (eigenvalues; EISPACK RG replaced by faer)
+pub fn eigenvalues(
+    a: &[[f64; NSYS]; NSYS],
+    vee: f64,
+    bref: f64,
+    unitl: f64,
+) -> Result<Vec<Eigenvalue>, EigenError> {
+    let m = faer::Mat::<f64>::from_fn(NSYS, NSYS, |i, j| a[i][j]);
+    let values = m
+        .eigenvalues()
+        .map_err(|e| EigenError(format!("eigenvalues did not converge: {e:?}")))?;
+    let brefd = bref * unitl;
+    let etolsq = (ETOL * vee / brefd) * (ETOL * vee / brefd);
+    Ok(values
+        .into_iter()
+        .map(|c| Eigenvalue { re: c.re, im: c.im })
+        .filter(|e| e.re * e.re + e.im * e.im >= etolsq)
+        .collect())
+}
+
+/// A complex number (an eigenvector component).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Complex {
+    /// Real part.
+    pub re: f64,
+    /// Imaginary part.
+    pub im: f64,
+}
+
+/// A kept eigenvalue and its eigenvector (state order of `sysmat::je`).
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Mode {
+    /// The eigenvalue.
+    pub value: Eigenvalue,
+    /// Its eigenvector, of unit 2-norm. The two modes of a conjugate pair
+    /// have conjugate vectors, as `EIGSOL` stores them (it builds both
+    /// from RG's one real/imaginary column pair).
+    pub vector: [Complex; NSYS],
+}
+
+/// The eigenvalues AVL keeps (as [`eigenvalues`] filters them) with their
+/// eigenvectors, as `EIGSOL` stores `EVAL` and `EVEC`. The vectors are
+/// scaled to unit 2-norm (EISPACK's RG leaves them unscaled, so AVL's
+/// scale differs by a complex factor per mode). Order as `faer` returns
+/// the eigenvalues.
+///
+/// # Errors
+/// When `faer`'s eigensolver does not converge or returns a zero vector.
+// Ported from AVL 3.52 amode.f: EIGSOL (eigenvectors; EISPACK RG replaced by faer)
+pub fn eigenmodes(
+    a: &[[f64; NSYS]; NSYS],
+    vee: f64,
+    bref: f64,
+    unitl: f64,
+) -> Result<Vec<Mode>, EigenError> {
+    let m = faer::Mat::<f64>::from_fn(NSYS, NSYS, |i, j| a[i][j]);
+    let evd = m
+        .eigen()
+        .map_err(|e| EigenError(format!("eigenvectors did not converge: {e:?}")))?;
+    let (u, s) = (evd.U(), evd.S().column_vector());
+    let brefd = bref * unitl;
+    let etolsq = (ETOL * vee / brefd) * (ETOL * vee / brefd);
+    let column = |j: usize| -> Result<[Complex; NSYS], EigenError> {
+        let norm = (0..NSYS)
+            .map(|i| u[(i, j)].re * u[(i, j)].re + u[(i, j)].im * u[(i, j)].im)
+            .sum::<f64>()
+            .sqrt();
+        if !(norm > 0.0 && norm.is_finite()) {
+            return Err(EigenError(format!("eigenvector {j} has norm {norm}")));
+        }
+        Ok(std::array::from_fn(|i| Complex {
+            re: u[(i, j)].re / norm,
+            im: u[(i, j)].im / norm,
+        }))
+    };
+    let mut modes = Vec::new();
+    for j in 0..NSYS {
+        let value = Eigenvalue {
+            re: s[j].re,
+            im: s[j].im,
+        };
+        if value.re * value.re + value.im * value.im < etolsq {
+            continue;
+        }
+        let mut vector = column(j)?;
+        if value.im == 0.0 {
+            // A real eigenvalue: EIGSOL stores RG's real vector. Turn
+            // faer's vector so its largest component is real, then drop
+            // the round-off left in the imaginary parts.
+            let big = vector
+                .iter()
+                .copied()
+                .max_by(|x, y| x.re.hypot(x.im).total_cmp(&y.re.hypot(y.im)))
+                .unwrap_or(Complex { re: 1.0, im: 0.0 });
+            let r = big.re.hypot(big.im);
+            let (pr, pi) = (big.re / r, -big.im / r);
+            for c in &mut vector {
+                *c = Complex {
+                    re: c.re * pr - c.im * pi,
+                    im: 0.0,
+                };
+            }
+        } else if value.im < 0.0 {
+            // EIGSOL builds the negative-frequency vector as the conjugate
+            // of its partner's.
+            if let Some(k) = (0..NSYS).find(|&k| s[k].re == value.re && s[k].im == -value.im) {
+                vector = column(k)?.map(|c| Complex {
+                    re: c.re,
+                    im: -c.im,
+                });
+            }
+        }
+        modes.push(Mode { value, vector });
+    }
+    Ok(modes)
+}
+
+/// The text of AVL's eigenvalue file (`EIGOUT`, the MODE menu's `W`
+/// command): `# <title>` (the title padded to AVL's 80 characters), `# `,
+/// `#   Run case     Eigenvalue`, then one line `I7, 2G18.8` per
+/// eigenvalue, run case by run case in the order given.
+// Ported from AVL 3.52 amode.f: EIGOUT
+pub fn eig_file(title: &str, runs: &[(usize, Vec<Eigenvalue>)]) -> String {
+    use ravl_io::fortran_fmt::{fortran_g, fortran_i};
+    let title: String = title.chars().take(80).collect();
+    let mut out = format!("# {title:<80}\n# \n#   Run case     Eigenvalue\n");
+    for (run, values) in runs {
+        for e in values {
+            out.push(' ');
+            out.push_str(&fortran_i(*run as i64, 7));
+            out.push_str(&fortran_g(e.re, 18, 8));
+            out.push_str(&fortran_g(e.im, 18, 8));
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// Run cases an eigenvalue data file can fill (AVL's `NRMAX`).
+pub const NRMAX: usize = 25;
+
+/// What [`read_eig_file`] read: AVL's `NEIGENDAT` and `EVALDAT`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EigData {
+    /// The eigenvalues of run cases 1 to [`NRMAX`] (`runs[0]` is run case
+    /// 1), at most [`NSYS`] each, in file order.
+    pub runs: Vec<Vec<Eigenvalue>>,
+    /// `true` when a line could not be read: AVL prints "File READ error"
+    /// and keeps the eigenvalues read before it.
+    pub read_error: bool,
+}
+
+/// Why [`read_eig_file`] read nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EigFileError {
+    /// Fewer than the 3 header lines: AVL's `READ` has no `END=` there, so
+    /// AVL stops with a Fortran runtime error.
+    ShortHeader {
+        /// The lines the file has.
+        lines: usize,
+    },
+}
+
+/// Reads an eigenvalue data file as AVL's `EIGINP` does (MODE's `D`
+/// overlay data, a file `W` wrote): 3 header lines of any content, then
+/// list-directed reads of `IR, SIGMA, OMEGA` until the end of the file. A
+/// read may span lines (blank lines are skipped), the rest of a line after
+/// its last value is ignored, and a null value (`,,` or `/`) keeps the
+/// previous read's value. Run cases outside 1 to [`NRMAX`] are skipped,
+/// and values past the [`NSYS`]th of a run case dropped. A value that is
+/// not a number (or a run case that is not a whole number) stops the
+/// reading with [`EigData::read_error`]; a read cut short by the end of
+/// the file stores nothing.
+///
+/// # Errors
+/// [`EigFileError::ShortHeader`] for a file of fewer than 3 lines.
+// Ported from AVL 3.52 amode.f: EIGINP
+pub fn read_eig_file(text: &str) -> Result<EigData, EigFileError> {
+    use ravl_io::userio::{Item, RecordsError, read_items_from_records};
+    let mut records: Vec<&str> = text.split('\n').collect();
+    if records.last() == Some(&"") {
+        records.pop();
+    }
+    if records.len() < 3 {
+        return Err(EigFileError::ShortHeader {
+            lines: records.len(),
+        });
+    }
+    let mut data = EigData {
+        runs: vec![Vec::new(); NRMAX],
+        read_error: false,
+    };
+    // IR, SIGMA and OMEGA keep their values from read to read (a null
+    // value leaves them); before the first read they are taken as zero.
+    let mut values = [0.0f64; 3];
+    let mut at = 3;
+    let items = [Item::Integer, Item::Real, Item::Real];
+    loop {
+        match read_items_from_records(&records[at..], &items) {
+            Ok((fields, used)) => {
+                for (v, f) in values.iter_mut().zip(&fields) {
+                    if let Some(x) = f.value {
+                        *v = x;
+                    }
+                }
+                at += used.max(1);
+                let ir = values[0];
+                if ir >= 1.0 && ir <= NRMAX as f64 {
+                    let run = &mut data.runs[ir as usize - 1];
+                    if run.len() < NSYS {
+                        run.push(Eigenvalue {
+                            re: values[1],
+                            im: values[2],
+                        });
+                    }
+                }
+            }
+            Err(RecordsError::End) => break,
+            Err(RecordsError::NotANumber { .. }) => {
+                data.read_error = true;
+                break;
+            }
+        }
+    }
+    Ok(data)
+}
+
+/// Computed eigenvalues matched with reference data (MODE's `D` overlay
+/// shows both on the root-locus plot; this pairs them for a table).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pairing {
+    /// (index in `computed`, index in `data`, distance |computed - data|),
+    /// in the order they were paired: closest first.
+    pub pairs: Vec<(usize, usize, f64)>,
+    /// Computed eigenvalues left without a data value.
+    pub unpaired_computed: Vec<usize>,
+    /// Data values left without a computed eigenvalue.
+    pub unpaired_data: Vec<usize>,
+}
+
+/// Pairs each computed eigenvalue with a data value (one run case's, as
+/// [`read_eig_file`] reads them), closest pair first: the two values at
+/// the smallest distance are paired and set aside, and so on until one of
+/// the lists runs out (ties go to the lower indices). Not in AVL.
+pub fn pair_with_data(computed: &[Eigenvalue], data: &[Eigenvalue]) -> Pairing {
+    let mut free_c = vec![true; computed.len()];
+    let mut free_d = vec![true; data.len()];
+    let mut pairs = Vec::new();
+    for _ in 0..computed.len().min(data.len()) {
+        let mut best: Option<(usize, usize, f64)> = None;
+        for (i, c) in computed.iter().enumerate().filter(|(i, _)| free_c[*i]) {
+            for (j, d) in data.iter().enumerate().filter(|(j, _)| free_d[*j]) {
+                let dist = (c.re - d.re).hypot(c.im - d.im);
+                if best.is_none_or(|b| dist < b.2) {
+                    best = Some((i, j, dist));
+                }
+            }
+        }
+        let (i, j, dist) = best.expect("both lists have free values");
+        free_c[i] = false;
+        free_d[j] = false;
+        pairs.push((i, j, dist));
+    }
+    Pairing {
+        pairs,
+        unpaired_computed: (0..computed.len()).filter(|&i| free_c[i]).collect(),
+        unpaired_data: (0..data.len()).filter(|&j| free_d[j]).collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ETOL, eigenvalues};
+    use crate::sysmat::NSYS;
+
+    /// A block-diagonal system: a damped oscillator (-1 +- 2i), real
+    /// values 3 and -0.5, and zeros. The zeros and a value just below
+    /// AVL's tolerance are dropped; one just above it is kept.
+    #[test]
+    fn known_values_and_the_tolerance() {
+        let (vee, bref, unitl) = (40.0, 8.0, 0.5);
+        let tol = ETOL * vee / (bref * unitl);
+        let mut a = [[0.0; NSYS]; NSYS];
+        a[0][0] = -1.0;
+        a[0][1] = 2.0;
+        a[1][0] = -2.0;
+        a[1][1] = -1.0;
+        a[2][2] = 3.0;
+        a[3][3] = -0.5;
+        a[4][4] = 0.99 * tol;
+        a[5][5] = -1.01 * tol;
+        let mut got: Vec<(f64, f64)> = eigenvalues(&a, vee, bref, unitl)
+            .unwrap()
+            .iter()
+            .map(|e| (e.re, e.im))
+            .collect();
+        got.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.total_cmp(&y.1)));
+        let want = [
+            (-1.0, -2.0),
+            (-1.0, 2.0),
+            (-0.5, 0.0),
+            (-1.01 * tol, 0.0),
+            (3.0, 0.0),
+        ];
+        assert_eq!(got.len(), want.len(), "{got:?}");
+        for (g, w) in got.iter().zip(want) {
+            assert!(
+                (g.0 - w.0).abs() <= 1e-14 && (g.1 - w.1).abs() <= 1e-14,
+                "{got:?}"
+            );
+        }
+    }
+}
+
+/// The left eigenvector of a mode and its participation factors.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct LeftMode {
+    /// The left eigenvector `w` (`w^H A = lambda w^H`), scaled so that
+    /// `w^H v = 1` for the mode's (right) eigenvector `v`.
+    pub vector: [Complex; NSYS],
+    /// Participation factors `conj(w_k) v_k` of the states (state order of
+    /// `sysmat::je`): how much each state takes part in the mode. They add
+    /// up to 1.
+    pub participation: [Complex; NSYS],
+}
+
+/// The left eigenvectors and participation factors of `modes` (as
+/// [`eigenmodes`] returns them for `a`), one per mode in the same order.
+/// AVL has no such output; this is a RAVL addition for mode analysis.
+/// Each left eigenvector is the conjugate of the eigenvector of `A^T` whose
+/// eigenvalue lies nearest to the mode's.
+///
+/// # Errors
+/// When `faer`'s eigensolver does not converge on `A^T`, or a mode's left
+/// and right eigenvectors are orthogonal (a defective eigenvalue).
+pub fn left_modes(a: &[[f64; NSYS]; NSYS], modes: &[Mode]) -> Result<Vec<LeftMode>, EigenError> {
+    let m = faer::Mat::<f64>::from_fn(NSYS, NSYS, |i, j| a[j][i]);
+    let evd = m
+        .eigen()
+        .map_err(|e| EigenError(format!("left eigenvectors did not converge: {e:?}")))?;
+    let (u, s) = (evd.U(), evd.S().column_vector());
+    modes
+        .iter()
+        .map(|mode| {
+            let l = mode.value;
+            let j = (0..NSYS)
+                .min_by(|&p, &q| {
+                    let d = |k: usize| (s[k].re - l.re).hypot(s[k].im - l.im);
+                    d(p).total_cmp(&d(q))
+                })
+                .unwrap_or(0);
+            // w = conj(u), so w^H v = sum u_k v_k.
+            let (mut dr, mut di) = (0.0, 0.0);
+            for (k, v) in mode.vector.iter().enumerate() {
+                let c = u[(k, j)];
+                dr += c.re * v.re - c.im * v.im;
+                di += c.re * v.im + c.im * v.re;
+            }
+            let d2 = dr * dr + di * di;
+            if !(d2 > 0.0 && d2.is_finite()) {
+                return Err(EigenError(format!(
+                    "left and right eigenvectors of ({}, {}) are orthogonal",
+                    l.re, l.im
+                )));
+            }
+            // u / d, then w = conj(u / d).
+            let vector: [Complex; NSYS] = std::array::from_fn(|k| {
+                let c = u[(k, j)];
+                let (qr, qi) = ((c.re * dr + c.im * di) / d2, (c.im * dr - c.re * di) / d2);
+                Complex { re: qr, im: -qi }
+            });
+            let participation = std::array::from_fn(|k| {
+                let (w, v) = (vector[k], mode.vector[k]);
+                Complex {
+                    re: w.re * v.re + w.im * v.im,
+                    im: w.re * v.im - w.im * v.re,
+                }
+            });
+            Ok(LeftMode {
+                vector,
+                participation,
+            })
+        })
+        .collect()
+}
+
+/// First-order change of a mode's eigenvalue for a change `da` of the
+/// system matrix: `w^H dA v` (with `w^H v = 1`, as [`left_modes`] scales
+/// `w`). Divide `da` by the change of a stability derivative to get the
+/// eigenvalue's derivative with respect to it. A RAVL addition (AVL has no
+/// such output).
+#[must_use]
+pub fn eigenvalue_change(mode: &Mode, left: &LeftMode, da: &[[f64; NSYS]; NSYS]) -> Eigenvalue {
+    let (mut re, mut im) = (0.0, 0.0);
+    for (i, row) in da.iter().enumerate() {
+        // (dA v)_i
+        let (mut xr, mut xi) = (0.0, 0.0);
+        for (d, v) in row.iter().zip(&mode.vector) {
+            xr += d * v.re;
+            xi += d * v.im;
+        }
+        // conj(w_i) * (dA v)_i
+        let w = left.vector[i];
+        re += w.re * xr + w.im * xi;
+        im += w.re * xi - w.im * xr;
+    }
+    Eigenvalue { re, im }
+}
+
+/// How strongly each control excites each mode: `|w^H b_j|` for each left
+/// eigenvector `w` ([`left_modes`], scaled so `w^H v = 1`) and each
+/// column `b_j` of the control matrix `b` (one row per state). With unit
+/// right eigenvectors these are the magnitudes of the modal coordinates
+/// of `B`'s columns. One row per mode, one column per control. A RAVL
+/// addition.
+///
+/// # Panics
+/// When `b` does not have `NSYS` rows of equal length.
+#[must_use]
+pub fn control_participation(left: &[LeftMode], b: &[Vec<f64>]) -> Vec<Vec<f64>> {
+    assert_eq!(b.len(), NSYS, "b needs one row per state");
+    let nc = b[0].len();
+    assert!(b.iter().all(|r| r.len() == nc), "b rows differ in length");
+    left.iter()
+        .map(|l| {
+            (0..nc)
+                .map(|j| {
+                    let (mut re, mut im) = (0.0, 0.0);
+                    for (w, row) in l.vector.iter().zip(b) {
+                        // conj(w_i) b_ij
+                        re += w.re * row[j];
+                        im -= w.im * row[j];
+                    }
+                    re.hypot(im)
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// First-order changes of an oscillatory mode's damping ratio
+/// `zeta = -Re(lambda) / |lambda|` and natural frequency
+/// `omega_n = |lambda|` (rad/s), as [`damping_change`] gives them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct DampingChange {
+    /// Change of the damping ratio.
+    pub damping_ratio: f64,
+    /// Change of the natural frequency, rad/s.
+    pub natural_frequency: f64,
+}
+
+/// [`damping_change`] refuses a real eigenvalue: its damping ratio is
+/// fixed at 1 or -1, so it has no first-order change.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RealMode(pub Eigenvalue);
+
+impl std::fmt::Display for RealMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "eigenvalue {} is real: a real mode has no damping-ratio change",
+            self.0.re
+        )
+    }
+}
+
+impl std::error::Error for RealMode {}
+
+/// The first-order changes of an oscillatory mode's damping ratio and
+/// natural frequency for the eigenvalue change `change` of the eigenvalue
+/// `value` (from [`eigenvalue_change`]): with `omega = |lambda|`,
+/// `d omega = (Re lambda d Re + Im lambda d Im) / omega` and
+/// `d zeta = (-d Re + Re lambda d omega / omega) / omega`. A RAVL
+/// addition.
+///
+/// # Errors
+/// [`RealMode`] when `value` has no imaginary part.
+pub fn damping_change(value: Eigenvalue, change: Eigenvalue) -> Result<DampingChange, RealMode> {
+    if value.im == 0.0 {
+        return Err(RealMode(value));
+    }
+    let omega = value.re.hypot(value.im);
+    let d_omega = (value.re * change.re + value.im * change.im) / omega;
+    let d_zeta = (-change.re + value.re * d_omega / omega) / omega;
+    Ok(DampingChange {
+        damping_ratio: d_zeta,
+        natural_frequency: d_omega,
+    })
+}
+
+/// A stability derivative of SYSMAT's inputs: a force (`CX`, `CY`, `CZ`)
+/// or moment (`Cl`, `Cm`, `Cn`) coefficient's derivative with respect to
+/// one of the six velocity and rate components (`u`, `v`, `w`, `p`, `q`,
+/// `r`), as `SysInputs::cftot_u` and `SysInputs::cmtot_u` hold them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Derivative {
+    /// `false` for a force, `true` for a moment.
+    pub moment: bool,
+    /// The coefficient's axis: 0, 1, 2 for x, y, z (`CX`/`Cl` ...).
+    pub axis: usize,
+    /// The component: 0 to 5 for `u`, `v`, `w`, `p`, `q`, `r`.
+    pub component: usize,
+}
+
+impl Derivative {
+    /// All 36, forces first, each by axis then component.
+    #[must_use]
+    pub fn all() -> Vec<Self> {
+        let mut out = Vec::with_capacity(36);
+        for moment in [false, true] {
+            for axis in 0..3 {
+                for component in 0..6 {
+                    out.push(Self {
+                        moment,
+                        axis,
+                        component,
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    /// Its name, e.g. `CZ_w` or `Cm_q`.
+    #[must_use]
+    pub fn name(self) -> String {
+        let coef = if self.moment {
+            ["Cl", "Cm", "Cn"][self.axis]
+        } else {
+            ["CX", "CY", "CZ"][self.axis]
+        };
+        format!("{coef}_{}", ["u", "v", "w", "p", "q", "r"][self.component])
+    }
+
+    /// The change of SYSMAT's `A` per unit of this derivative: SYSMAT is
+    /// affine in it, so the difference of the systems at the value plus
+    /// and minus one half.
+    ///
+    /// # Errors
+    /// When SYSMAT refuses the inputs.
+    pub fn matrix_change(
+        self,
+        inp: &crate::sysmat::SysInputs,
+    ) -> Result<[[f64; NSYS]; NSYS], Vec<crate::sysmat::Missing>> {
+        let moved = |d: f64| {
+            let mut p = inp.clone();
+            let table = if self.moment {
+                &mut p.cmtot_u
+            } else {
+                &mut p.cftot_u
+            };
+            table[self.component][self.axis] += d;
+            crate::sysmat::sysmat(&p).map(|s| s.a)
+        };
+        let (a1, a0) = (moved(0.5)?, moved(-0.5)?);
+        Ok(std::array::from_fn(|i| {
+            std::array::from_fn(|j| a1[i][j] - a0[i][j])
+        }))
+    }
+}
+
+/// The sensitivity table: for each of the 36 derivatives ([`Derivative::all`]
+/// order), the change of each mode's eigenvalue per unit of it
+/// ([`eigenvalue_change`]). `modes` and `left` as [`left_modes`] pairs them.
+///
+/// # Errors
+/// When SYSMAT refuses the inputs.
+pub fn sensitivity_table(
+    inp: &crate::sysmat::SysInputs,
+    modes: &[Mode],
+    left: &[LeftMode],
+) -> Result<Vec<(Derivative, Vec<Eigenvalue>)>, Vec<crate::sysmat::Missing>> {
+    Derivative::all()
+        .into_iter()
+        .map(|d| {
+            let da = d.matrix_change(inp)?;
+            Ok((
+                d,
+                modes
+                    .iter()
+                    .zip(left)
+                    .map(|(m, l)| eigenvalue_change(m, l, &da))
+                    .collect(),
+            ))
+        })
+        .collect()
+}

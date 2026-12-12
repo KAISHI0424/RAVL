@@ -1,0 +1,402 @@
+//! `ravl modes FILE.avl [--case N|all]` (task T847): the eigenvalues of
+//! each run case's dynamics, as AVL's eigenvalue file (`eig.txt`, the MODE
+//! menu's `W` command) holds them.
+//!
+//! The run cases are trimmed as AVL's session does before it writes that
+//! file: OPER's `X` for every case in order, then MODE's `N` (EXEC with 10
+//! iterations per case), each case starting from the state the previous
+//! one left. SYSMAT takes the trimmed solution, the run case's parameters,
+//! the mass file's `Lunit` and the apparent mass; its eigenvalues are
+//! printed per run case, sorted by real part (and the positive imaginary
+//! part of a pair first), since the order of an eigenvalue solver is its
+//! own.
+
+use std::io::Write;
+use std::path::Path;
+use std::process::ExitCode;
+
+use ravl_aero::references;
+use ravl_cli::cli::CaseArg;
+use ravl_cli::dynamics::{Loaded, Outcome, session_systems};
+use ravl_dyn::eigen::{Mode, eigenmodes};
+use ravl_dyn::listing::mode_summary;
+use ravl_dyn::names::mode_infos;
+use ravl_dyn::sysmat::ip;
+use ravl_dyn::sysmat::je;
+use ravl_dyn::{Eigenvalue, eig_file, eigenvalues};
+use ravl_geom::mesh::Mesh;
+use ravl_io::case::{RunFile, companion_path};
+
+use crate::check::{error_text, warning_lines};
+use crate::solve::{number, run_file};
+
+/// Loads the configuration at `path` for `ravl <command>` (modes,
+/// response): its warnings (unless `quiet`) and errors on stderr, the
+/// run cases from the `.run` file beside it (which must hold some), the
+/// lattice and `UNITL`. `Err` with the exit code after printing why.
+pub(crate) fn load(path: &Path, quiet: bool, command: &str) -> Result<Loaded, ExitCode> {
+    let name = path.display().to_string();
+    let fail = |msg: String| {
+        eprintln!("ravl {command}: {msg}");
+        ExitCode::FAILURE
+    };
+    let bytes = std::fs::read(path).map_err(|e| fail(format!("can't read {name}: {e}")))?;
+    let dir = path.parent().unwrap_or(Path::new(""));
+    let latin1 = ravl_io::text::decode(&bytes).latin1;
+    let file = match ravl_geom::input::load_avl_bytes(&bytes, dir) {
+        Ok(f) => f,
+        Err(e) => {
+            let _ = std::io::stderr()
+                .lock()
+                .write_all(&error_text(&name, &bytes, latin1, &e));
+            return Err(ExitCode::FAILURE);
+        }
+    };
+    if !quiet {
+        let _ = std::io::stderr()
+            .lock()
+            .write_all(&warning_lines(&name, &file, latin1));
+    }
+    let run = match run_file(
+        &companion_path(path, "run"),
+        &file.control_name_bytes(),
+        quiet,
+    ) {
+        Ok(r) => r,
+        Err(msg) => {
+            eprintln!("{msg}");
+            return Err(ExitCode::FAILURE);
+        }
+    };
+    let run_name = companion_path(path, "run").display().to_string();
+    let RunFile::Read { tables, .. } = &run else {
+        return Err(fail(format!(
+            "{run_name}: can't be read; the eigenvalues need its run cases (mass, \
+             inertia, velocity)"
+        )));
+    };
+    if tables.nrun == 0 {
+        return Err(fail(format!("{run_name} holds no run cases")));
+    }
+    let mesh = Mesh::from_avl(&file, dir, latin1)
+        .map_err(|e| fail(format!("can't build the vortex lattice of {name}: {e}")))?;
+    Ok(Loaded {
+        file,
+        mesh,
+        run,
+        run_name,
+        unitl: Loaded::unitl_for(path),
+    })
+}
+
+/// The run cases `case` names (from 1), or the message when one is past
+/// the file's `n`.
+pub(crate) fn wanted_cases(case: CaseArg, n: usize, run_name: &str) -> Result<Vec<usize>, String> {
+    let wanted: Vec<usize> = match case {
+        CaseArg::All => (1..=n).collect(),
+        CaseArg::One(k) => vec![k],
+        CaseArg::List(ks) => ks,
+    };
+    match wanted.iter().find(|&&k| k > n) {
+        Some(k) => Err(format!(
+            "{run_name} has {n} run case{}, not {k}",
+            if n == 1 { "" } else { "s" }
+        )),
+        None => Ok(wanted),
+    }
+}
+
+/// Runs `ravl modes`: the eigenvalue file on stdout, warnings and errors
+/// on stderr. Exit code 1 when the files can't be read or are refused,
+/// when the run case doesn't exist, or when any run case asked for gets
+/// no eigenvalues (its trim fails, it is ill-posed, or its mass or
+/// inertia is zero).
+///
+/// With `json` (task T912) the eigenvalues are one JSON object on stdout
+/// instead (see `docs/cli-json.md`), and a run case that gets none is
+/// listed under `skipped` with the reason instead of on stderr.
+///
+/// With `eig` (task T913) the eigenvalue file is also written there, as
+/// the MODE menu's `W` command writes it.
+///
+/// With `quiet` (task T916) the `.avl` and `.run` files' warnings are left
+/// out.
+///
+/// With `table` (task T116) each case's modes print as a table for people
+/// instead (`ravl_dyn::listing::mode_summary`: name, eigenvalue, natural
+/// frequency, damping ratio, period, time to half or double), the cases
+/// separated by a blank line.
+pub fn run(
+    path: &Path,
+    case: CaseArg,
+    json: bool,
+    eig: Option<&Path>,
+    quiet: bool,
+    table: bool,
+) -> ExitCode {
+    let name = path.display().to_string();
+    let fail = |msg: String| {
+        eprintln!("ravl modes: {msg}");
+        ExitCode::FAILURE
+    };
+    let loaded = match load(path, quiet, "modes") {
+        Ok(l) => l,
+        Err(code) => return code,
+    };
+    let run_name = loaded.run_name.clone();
+    let n = match &loaded.run {
+        RunFile::Read { tables, .. } => tables.nrun,
+        _ => 0,
+    };
+    let wanted = match wanted_cases(case, n, &run_name) {
+        Ok(w) => w,
+        Err(msg) => return fail(msg),
+    };
+    let outcomes = match session_systems(&loaded, &wanted) {
+        Ok(o) => o,
+        Err(msg) => return fail(msg),
+    };
+    let refs = references(&loaded.file.header);
+    let mut runs: Vec<(usize, Vec<Eigenvalue>)> = Vec::new();
+    // The state of each case in `runs` (alpha and beta in degrees, the
+    // velocity and mass parameters), for `--json`.
+    let mut states: Vec<serde_json::Value> = Vec::new();
+    // Each case's modes with their unit-norm eigenvectors (T857), for
+    // `--json`.
+    let mut vectors: Vec<serde_json::Value> = Vec::new();
+    // Each case's mode table (T116), for `--table`.
+    let mut tables: Vec<String> = Vec::new();
+    // Why a case asked for got no eigenvalues: its stderr lines (after
+    // `ravl modes: `), in order.
+    let mut skipped: Vec<(usize, Vec<String>)> = Vec::new();
+    for (k, outcome) in outcomes {
+        let cs = match outcome {
+            Outcome::System(cs) => cs,
+            Outcome::Skipped(lines) => {
+                skipped.push((k, lines));
+                continue;
+            }
+        };
+        match eigenvalues(&cs.system.a, cs.parval[ip::VEE], refs.bref, loaded.unitl) {
+            Ok(mut values) => {
+                values.sort_by(order);
+                if json || table {
+                    match eigenmodes(&cs.system.a, cs.parval[ip::VEE], refs.bref, loaded.unitl) {
+                        Ok(mut modes) => {
+                            if table {
+                                modes.sort_by(|a, b| order(&a.value, &b.value));
+                                let infos = mode_infos(&modes, cs.parval[ip::VEE]);
+                                let title = run_title(&loaded.run, k);
+                                tables.push(mode_summary(k, &title, &modes, &infos));
+                            } else {
+                                vectors.push(modes_json(modes, cs.parval[ip::VEE]));
+                            }
+                        }
+                        Err(e) => {
+                            skipped.push((k, vec![format!("run case {k} of {run_name}: {}", e.0)]));
+                            continue;
+                        }
+                    }
+                }
+                runs.push((k, values));
+                states.push(serde_json::json!({
+                    "alpha": number(cs.alpha),
+                    "beta": number(cs.beta),
+                    "velocity": number(cs.parval[ip::VEE]),
+                    "mass": number(cs.parval[ip::MASS]),
+                }));
+            }
+            Err(e) => {
+                skipped.push((k, vec![format!("run case {k} of {run_name}: {}", e.0)]));
+            }
+        }
+    }
+    let failed = !skipped.is_empty();
+    let eig_text = eig_file(&loaded.file.header.title, &runs);
+    if let Some(eig) = eig
+        && let Err(e) = std::fs::write(eig, &eig_text)
+    {
+        return fail(format!("can't write {}: {e}", eig.display()));
+    }
+    let out = if json {
+        let cases: Vec<serde_json::Value> = runs
+            .iter()
+            .zip(states)
+            .zip(vectors)
+            .map(|(((k, values), state), modes)| {
+                let eig: Vec<serde_json::Value> = values
+                    .iter()
+                    .map(|e| serde_json::json!({"re": number(e.re), "im": number(e.im)}))
+                    .collect();
+                serde_json::json!({"case": k, "state": state, "eigenvalues": eig, "modes": modes})
+            })
+            .collect();
+        let skipped: Vec<serde_json::Value> = skipped
+            .iter()
+            .map(|(k, lines)| serde_json::json!({"case": k, "message": lines[0]}))
+            .collect();
+        let v = serde_json::json!({
+            "file": name,
+            "run": run_name,
+            "cases": cases,
+            "skipped": skipped,
+        });
+        format!("{v}\n")
+    } else if table {
+        for (_, lines) in &skipped {
+            for l in lines {
+                eprintln!("ravl modes: {l}");
+            }
+        }
+        tables.join("\n")
+    } else {
+        for (_, lines) in &skipped {
+            for l in lines {
+                eprintln!("ravl modes: {l}");
+            }
+        }
+        eig_text
+    };
+    if write!(std::io::stdout().lock(), "{out}").is_err() || failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// The order `ravl modes` prints eigenvalues in: by real part, then the
+/// positive imaginary part first.
+fn order(a: &Eigenvalue, b: &Eigenvalue) -> std::cmp::Ordering {
+    a.re.total_cmp(&b.re).then(b.im.total_cmp(&a.im))
+}
+
+/// The state names of an eigenvector, in AVL's state order, as MODE's
+/// listing (`EIGLST`) labels them.
+pub(crate) const STATE_NAMES: [(&str, usize); 12] = [
+    ("u", je::U),
+    ("w", je::W),
+    ("q", je::Q),
+    ("the", je::TH),
+    ("v", je::V),
+    ("p", je::P),
+    ("r", je::R),
+    ("phi", je::PH),
+    ("x", je::X),
+    ("y", je::Y),
+    ("z", je::Z),
+    ("psi", je::PS),
+];
+
+/// `--json`'s `modes` of a case (T857): each mode's eigenvalue and
+/// unit-norm eigenvector (`ravl_dyn::eigen::eigenmodes`), in the order of
+/// the eigenvalues, with its name and time scales (T742:
+/// `ravl_dyn::names::mode_infos` at the speed `vee`; `null` where a mode
+/// has none).
+fn modes_json(mut modes: Vec<Mode>, vee: f64) -> serde_json::Value {
+    modes.sort_by(|a, b| order(&a.value, &b.value));
+    let infos = mode_infos(&modes, vee);
+    let opt = |v: Option<f64>| v.map_or(serde_json::Value::Null, number);
+    modes
+        .iter()
+        .zip(&infos)
+        .map(|(m, info)| {
+            let vector: Vec<serde_json::Value> = STATE_NAMES
+                .iter()
+                .map(|(name, j)| {
+                    let c = m.vector[*j];
+                    serde_json::json!({"state": name, "re": number(c.re), "im": number(c.im)})
+                })
+                .collect();
+            serde_json::json!({
+                "re": number(m.value.re),
+                "im": number(m.value.im),
+                "vector": vector,
+                "name": serde_json::to_value(info.name).expect("a mode name serializes"),
+                "natural_frequency": number(info.natural_frequency),
+                "damping_ratio": number(info.damping_ratio),
+                "period": opt(info.period),
+                "time_to_half": opt(info.time_to_half),
+                "time_to_double": opt(info.time_to_double),
+            })
+        })
+        .collect()
+}
+
+/// Run case `k`'s (from 1) title, trimmed, or `-unnamed-`.
+fn run_title(run: &RunFile, k: usize) -> String {
+    match run {
+        RunFile::Read { tables, .. } => tables
+            .titles
+            .get(k - 1)
+            .cloned()
+            .flatten()
+            .map_or_else(|| "-unnamed-".to_string(), |t| t.trim().to_string()),
+        _ => "-unnamed-".to_string(),
+    }
+}
+
+/// `ravl modes --animate DIR` (task T1014): the frames of every mode of
+/// the one run case in `case` (`ravl_aero::mode_animation`: trimmed from a
+/// fresh session with MODE's 10 iterations, frames at the MODE menu's
+/// default `T` settings), each written as
+/// `ravl_dyn::animation::frames_csv` into `DIR/NAME_mode<k>.csv` (k from
+/// 1, in the eigenmodes' order), `DIR` made if missing; stdout lists each
+/// file and its mode's name (`mode_infos`).
+pub fn animate(path: &Path, case: CaseArg, dir: &Path, quiet: bool) -> ExitCode {
+    let fail = |msg: String| {
+        eprintln!("ravl modes: {msg}");
+        ExitCode::FAILURE
+    };
+    let loaded = match load(path, quiet, "modes") {
+        Ok(l) => l,
+        Err(code) => return code,
+    };
+    let run_name = loaded.run_name.clone();
+    let n = match &loaded.run {
+        RunFile::Read { tables, .. } => tables.nrun,
+        _ => 0,
+    };
+    let wanted = match wanted_cases(case, n, &run_name) {
+        Ok(w) => w,
+        Err(msg) => return fail(msg),
+    };
+    let [k] = wanted[..] else {
+        return fail(format!(
+            "--animate writes the modes of one run case: give --case N ({run_name} has {n} run case{})",
+            if n == 1 { "" } else { "s" }
+        ));
+    };
+    let anim = match ravl_aero::mode_animation(
+        &mut ravl_aero::Session::new(),
+        &loaded.file,
+        &loaded.mesh,
+        &loaded.run,
+        k - 1,
+        loaded.unitl,
+        &ravl_dyn::modemenu::ModeSession::default(),
+    ) {
+        Ok(a) => a,
+        Err(e) => {
+            return fail(format!(
+                "run case {k} of {run_name}: {}",
+                e.to_string().trim_end()
+            ));
+        }
+    };
+    if let Err(e) = std::fs::create_dir_all(dir) {
+        return fail(format!("can't make {}: {e}", dir.display()));
+    }
+    let stem = path
+        .file_stem()
+        .map_or_else(|| "modes".into(), |s| s.to_string_lossy().into_owned());
+    let mut listing = String::new();
+    for (m, (frames, info)) in anim.frames.iter().zip(&anim.infos).enumerate() {
+        let file = dir.join(format!("{stem}_mode{}.csv", m + 1));
+        if let Err(e) = std::fs::write(&file, ravl_dyn::animation::frames_csv(frames)) {
+            return fail(format!("can't write {}: {e}", file.display()));
+        }
+        listing.push_str(&format!("{}  {}\n", file.display(), info.name.label()));
+    }
+    let _ = std::io::stdout().lock().write_all(listing.as_bytes());
+    ExitCode::SUCCESS
+}

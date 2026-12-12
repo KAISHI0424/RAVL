@@ -1,0 +1,77 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH ravl-trim 1  "ravl-trim 0.0.1" 
+.SH NAME
+ravl\-trim \- Trim one run case of a configuration with AVL\*(Aqs Newton loop (EXEC, as OPER\*(Aqs X command does, also for a case that needs no trim) and print its iteration listing and the total forces (FT)
+.SH SYNOPSIS
+\fBravl trim\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-max\-iterations\fR] [\fB\-\-cl\fR] [\fB\-\-mrf\fR] [\fB\-\-json\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+.SH DESCRIPTION
+Trim one run case of a configuration with AVL\*(Aqs Newton loop (EXEC, as OPER\*(Aqs X command does, also for a case that needs no trim) and print its iteration listing and the total forces (FT)
+.SH OPTIONS
+.TP
+\fB\-\-case\fR \fI<N|all>\fR [default: 1]
+The run case to trim, from 1 (without a .run file, AVL\*(Aqs one default case), or all: every run case in order, skipping (and naming) those whose trim fails; or a list of cases and ranges such as 1,3 or 2\-4, run in that order
+.TP
+\fB\-\-run\fR \fI<FILE>\fR
+Read the run cases from this .run file instead of the one beside the .avl file
+.TP
+\fB\-\-alpha\fR \fI<DEG>\fR
+Set alpha directly to this angle (degrees)
+.TP
+\fB\-\-beta\fR \fI<DEG>\fR
+Set beta directly to this angle (degrees)
+.TP
+\fB\-\-mach\fR \fI<M>\fR
+Use this Mach number instead of the run case\*(Aqs
+.TP
+\fB\-\-control\fR \fI<NAME=DEG>\fR
+Set a control\*(Aqs deflection directly (degrees); may be given once per control
+.TP
+\fB\-\-design\fR \fI<NAME=VAL>\fR
+Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL)
+.TP
+\fB\-\-max\-iterations\fR \fI<N>\fR
+The most Newton iterations EXEC may take before it gives up (AVL\*(Aqs 20 by default)
+.TP
+\fB\-\-cl\fR \fI<X>\fR
+Trim alpha to this lift coefficient (CL) instead of the run case\*(Aqs alpha constraint
+.TP
+\fB\-\-mrf\fR \fI<DIR>\fR
+Also write AVL\*(Aqs machine\-readable files of each trimmed case (ft\-N.txt, st\-N.txt, sb\-N.txt, sm\-N.txt, fn\-N.txt and fs\-N.txt for run case N) into this folder, made if missing, as `ravl solve \-\-mrf` does
+.TP
+\fB\-\-json\fR
+Print each trimmed case (its state, Newton steps, totals and forces) as one JSON object instead, as `ravl solve \-\-json` does (see docs/cli\-json.md)
+.TP
+\fB\-\-output\fR \fI<FILE>\fR
+Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless \-\-force
+.TP
+\fB\-\-force\fR
+Replace an existing \-\-output file
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+<\fIFILE\fR>
+The .avl file
+.SH EXAMPLES
+.TP
+\fBravl trim plane.avl\fR
+Trim run case 1 of plane.avl with its Newton steps
+.TP
+\fBravl trim bd.avl \-\-case 2 \-\-max\-iterations 10\fR
+Run case 2, giving up after 10 Newton steps
+.TP
+\fBravl trim vanilla.avl \-\-case all \-\-mrf trimmed\fR
+Every run case, also writing AVL's machine\-readable files into trimmed
+.SH VERSION
+v0.0.1
+Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL\-3.0\-or\-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.

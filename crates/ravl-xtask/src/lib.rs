@@ -48,8 +48,26 @@ pub fn man_pages() -> io::Result<Vec<(String, Vec<u8>)>> {
     cmd.build();
     let mut pages = Vec::new();
     let mut page = |name: String, c: clap::Command| -> io::Result<()> {
+        // The "Examples:" of `--help` become an EXAMPLES section (T911),
+        // one command per entry, instead of clap_mangen's EXTRA section,
+        // which would run the lines together.
+        let examples = ravl_cli::cli::examples(&c);
+        let c = if examples.is_empty() {
+            c
+        } else {
+            c.after_help(None::<&str>)
+        };
         let mut out = Vec::new();
         clap_mangen::Man::new(c).render(&mut out)?;
+        if !examples.is_empty() {
+            let mut section = String::from(".SH EXAMPLES\n");
+            for (command, what) in &examples {
+                section += &format!(".TP\n\\fB{}\\fR\n{}\n", roff_text(command), roff_text(what));
+            }
+            let text = String::from_utf8(out).expect("clap_mangen writes UTF-8");
+            let at = text.find(".SH VERSION").unwrap_or(text.len());
+            out = format!("{}{section}{}", &text[..at], &text[at..]).into_bytes();
+        }
         pages.push((format!("{name}.1"), out));
         Ok(())
     };
@@ -59,6 +77,17 @@ pub fn man_pages() -> io::Result<Vec<(String, Vec<u8>)>> {
         page(name.clone(), sub.clone().name(name))?;
     }
     Ok(pages)
+}
+
+/// `s` as roff text on one line: backslashes and hyphens escaped (as
+/// clap_mangen writes them), a leading `.` or `'` guarded.
+fn roff_text(s: &str) -> String {
+    let t = s.replace('\\', "\\e").replace('-', "\\-");
+    if t.starts_with('.') || t.starts_with('\'') {
+        format!("\\&{t}")
+    } else {
+        t
+    }
 }
 
 /// Writes the man pages into `dir` (created if missing) and returns the
@@ -92,4 +121,147 @@ pub fn write_assets(dir: &Path) -> io::Result<Vec<PathBuf>> {
     }
     written.extend(write_man_pages(dir)?);
     Ok(written)
+}
+
+/// Text for a Markdown table cell: `|` escaped, line breaks as blanks.
+fn cell(s: &str) -> String {
+    s.replace('|', "\\|").replace('\n', " ")
+}
+
+/// The command-line reference page `docs/cli.md` (task T631), generated
+/// from `cmd` (normally [`command`]): a table of the subcommands, then per
+/// subcommand its description, usage, arguments and options with their
+/// values, defaults and possible values. `--help` and `--version` are left
+/// out (every subcommand has them).
+pub fn cli_markdown_of(mut cmd: clap::Command) -> String {
+    cmd.build();
+    let mut md = String::new();
+    md.push_str("# `ravl` command-line reference\n\n");
+    md.push_str(
+        "<!-- Generated from the program's own argument definitions by\n     \
+         `cargo run -p ravl-xtask -- cli-docs docs/cli.md`; do not edit by hand. -->\n\n",
+    );
+    if let Some(about) = cmd.get_about() {
+        md.push_str(&format!("{about}\n\n"));
+    }
+    md.push_str(&format!(
+        "Usage: `{}`\n\n",
+        cmd.render_usage().to_string().trim_start_matches("Usage: ")
+    ));
+    md.push_str("| Command | What it does |\n|---------|--------------|\n");
+    let subs: Vec<&clap::Command> = cmd
+        .get_subcommands()
+        .filter(|s| s.get_name() != "help" && !s.is_hide_set())
+        .collect();
+    for s in &subs {
+        let about = s.get_about().map(|a| a.to_string()).unwrap_or_default();
+        md.push_str(&format!(
+            "| [`ravl {0}`](#ravl-{0}) | {1} |\n",
+            s.get_name(),
+            cell(&about)
+        ));
+    }
+    for s in subs {
+        // Rendering the usage needs `&mut`.
+        let mut s = s.clone();
+        md.push_str(&format!("\n## `ravl {}`\n\n", s.get_name()));
+        if let Some(about) = s.get_long_about().or(s.get_about()) {
+            md.push_str(&format!("{about}\n\n"));
+        }
+        let usage = s.render_usage().to_string();
+        let usage = usage.trim_start_matches("Usage: ");
+        md.push_str(&format!("Usage: `{usage}`\n\n"));
+        let args: Vec<&clap::Arg> = s
+            .get_arguments()
+            .filter(|a| !a.is_hide_set() && a.get_id() != "help" && a.get_id() != "version")
+            .collect();
+        let help = |a: &clap::Arg| {
+            a.get_long_help()
+                .or(a.get_help())
+                .map(|h| h.to_string())
+                .unwrap_or_default()
+        };
+        let positional: Vec<&&clap::Arg> = args.iter().filter(|a| a.is_positional()).collect();
+        if !positional.is_empty() {
+            md.push_str("| Argument | Meaning |\n|----------|---------|\n");
+            for a in positional {
+                let name = a
+                    .get_value_names()
+                    .map(|v| {
+                        v.iter()
+                            .map(|n| format!("<{n}>"))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
+                    .unwrap_or_else(|| format!("<{}>", a.get_id().as_str().to_uppercase()));
+                md.push_str(&format!("| `{}` | {} |\n", cell(&name), cell(&help(a))));
+            }
+            md.push('\n');
+        }
+        let options: Vec<&&clap::Arg> = args.iter().filter(|a| !a.is_positional()).collect();
+        if !options.is_empty() {
+            md.push_str(
+                "| Option | Value | Default | Meaning |\n|--------|-------|---------|---------|\n",
+            );
+            for a in options {
+                let mut flags = Vec::new();
+                if let Some(c) = a.get_short() {
+                    flags.push(format!("`-{c}`"));
+                }
+                if let Some(l) = a.get_long() {
+                    flags.push(format!("`--{l}`"));
+                }
+                let takes_value = a.get_num_args().is_some_and(|n| n.takes_values())
+                    && !matches!(a.get_action(), clap::ArgAction::SetTrue);
+                let value = if takes_value {
+                    let mut v = a
+                        .get_value_names()
+                        .map(|v| {
+                            v.iter()
+                                .map(|n| format!("<{n}>"))
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        })
+                        .unwrap_or_else(|| format!("<{}>", a.get_id().as_str().to_uppercase()));
+                    let possible: Vec<String> = a
+                        .get_possible_values()
+                        .iter()
+                        .filter(|p| !p.is_hide_set())
+                        .map(|p| p.get_name().to_string())
+                        .collect();
+                    if !possible.is_empty() {
+                        v = possible.join(", ");
+                    }
+                    format!("`{}`", cell(&v))
+                } else {
+                    String::new()
+                };
+                let default = if takes_value {
+                    let d: Vec<String> = a
+                        .get_default_values()
+                        .iter()
+                        .map(|d| d.to_string_lossy().into_owned())
+                        .collect();
+                    if d.is_empty() {
+                        String::new()
+                    } else {
+                        format!("`{}`", cell(&d.join(" ")))
+                    }
+                } else {
+                    String::new()
+                };
+                md.push_str(&format!(
+                    "| {} | {value} | {default} | {} |\n",
+                    flags.join(", "),
+                    cell(&help(a))
+                ));
+            }
+        }
+    }
+    md
+}
+
+/// [`cli_markdown_of`] the `ravl` command: the text of `docs/cli.md`.
+pub fn cli_markdown() -> String {
+    cli_markdown_of(command())
 }

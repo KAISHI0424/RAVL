@@ -1,0 +1,128 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH ravl-solve 1  "ravl-solve 0.0.1" 
+.SH NAME
+ravl\-solve \- Run one run case of a configuration (.avl, with the .run file beside it) and print AVL\*(Aqs total forces (the FT listing)
+.SH SYNOPSIS
+\fBravl solve\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-surfaces\fR] [\fB\-\-strips\fR] [\fB\-\-elements\fR] [\fB\-\-bodies\fR] [\fB\-\-json\fR] [\fB\-\-mrf\fR] [\fB\-\-trace\fR] [\fB\-\-timing\fR] [\fB\-\-listing\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+.SH DESCRIPTION
+Run one run case of a configuration (.avl, with the .run file beside it) and print AVL\*(Aqs total forces (the FT listing)
+.SH OPTIONS
+.TP
+\fB\-\-case\fR \fI<N|all>\fR [default: 1]
+The run case to run, from 1 (without a .run file, AVL\*(Aqs one default case), or all: every run case in order, skipping (and naming) those whose trim fails; or a list of cases and ranges such as 1,3 or 2\-4, run in that order
+.TP
+\fB\-\-run\fR \fI<FILE>\fR
+Read the run cases from this .run file instead of the one beside the .avl file
+.TP
+\fB\-\-alpha\fR \fI<DEG>\fR
+Set alpha directly to this angle (degrees), as a .run file\*(Aqs `alpha \-> alpha = DEG` line does
+.TP
+\fB\-\-beta\fR \fI<DEG>\fR
+Set beta directly to this angle (degrees)
+.TP
+\fB\-\-mach\fR \fI<M>\fR
+Use this Mach number instead of the run case\*(Aqs
+.TP
+\fB\-\-control\fR \fI<NAME=DEG>\fR
+Set a control\*(Aqs deflection directly (degrees); may be given once per control
+.TP
+\fB\-\-design\fR \fI<NAME=VAL>\fR
+Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL)
+.TP
+\fB\-\-surfaces\fR
+Also print the forces of each surface (AVL\*(Aqs FN listing)
+.TP
+\fB\-\-strips\fR
+Also print the forces of each strip (AVL\*(Aqs FS listing)
+.TP
+\fB\-\-elements\fR
+Also print the vortex strengths and loads of each element (AVL\*(Aqs FE listing)
+.TP
+\fB\-\-bodies\fR
+Also print the forces of each body (AVL\*(Aqs FB listing)
+.TP
+\fB\-\-json\fR
+Print the state, total forces, and each surface\*(Aqs and strip\*(Aqs forces as one JSON object instead (see docs/cli\-json.md)
+.TP
+\fB\-\-mrf\fR \fI<DIR>\fR
+Also write AVL\*(Aqs machine\-readable files of each solved case (ft\-N.txt, st\-N.txt, sb\-N.txt, sm\-N.txt, fn\-N.txt and fs\-N.txt for run case N) into this folder, made if missing
+.TP
+\fB\-\-trace\fR
+Before the totals of a run case that needs trim, print AVL\*(Aqs listing of its Newton steps (iteration, the change of each variable)
+.TP
+\fB\-\-timing\fR
+Print on stderr how long each stage of each run case took: the setup (AIC, LU, unit solutions, velocity matrices) and the solve at the state (GAMSUM, VELSUM, forces), or EXEC\*(Aqs whole trim, then the listings and the case\*(Aqs total
+.TP
+\fB\-\-listing\fR \fI<CMD>\fR
+Print this listing of each solved case instead of the default ones, as AVL\*(Aqs command of that name writes it (ST, SM and SB start with the totals); may be given more than once, printed in the order given
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+ft
+.IP \(bu 2
+st
+.IP \(bu 2
+sm
+.IP \(bu 2
+sb
+.IP \(bu 2
+fn
+.IP \(bu 2
+fs
+.IP \(bu 2
+fsb
+.IP \(bu 2
+fe
+.IP \(bu 2
+fb
+.IP \(bu 2
+hm
+.IP \(bu 2
+cn
+.IP \(bu 2
+vm
+.RE
+.TP
+\fB\-\-output\fR \fI<FILE>\fR
+Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless \-\-force
+.TP
+\fB\-\-force\fR
+Replace an existing \-\-output file
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+<\fIFILE\fR>
+The .avl file
+.SH EXAMPLES
+.TP
+\fBravl solve vanilla.avl\fR
+Trim run case 1 of vanilla.avl (vanilla.run beside it) and print AVL's total forces
+.TP
+\fBravl solve vanilla.avl \-\-case all \-\-surfaces\fR
+Every run case, each with the forces of each surface
+.TP
+\fBravl solve b737.avl \-\-alpha 4 \-\-control elevator=\-2\fR
+Run case 1 at alpha 4 degrees and elevator \-2 degrees, without trim
+.TP
+\fBravl solve vanilla.avl \-\-case 2\-4 \-\-json \-\-output vanilla.json\fR
+Run cases 2 to 4 as JSON, written to vanilla.json
+.TP
+\fBravl solve plane.avl \-\-mrf plane\-mrf\fR
+Also write AVL's machine\-readable files into the folder plane\-mrf
+.SH VERSION
+v0.0.1
+Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL\-3.0\-or\-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.

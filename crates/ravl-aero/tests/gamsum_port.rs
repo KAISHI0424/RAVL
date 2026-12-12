@@ -19,7 +19,7 @@ use ravl_aero::{
 use ravl_geom::Vec3;
 use ravl_geom::input::load_avl_bytes;
 use ravl_geom::mesh::Mesh;
-use ravl_testdata::{SOLVER_CASES, reference_solver, runs_dir};
+use ravl_testdata::{EXTRA_SOLVER_CASES, SOLVER_CASES, reference_solver, runs_dir};
 
 fn load(case: &str) -> (ravl_io::avl::AvlFile, Mesh) {
     let dir = runs_dir();
@@ -35,7 +35,7 @@ fn v3(a: [f64; 3]) -> Vec3 {
 }
 
 fn exact(what: &str, got: f64, want: f64) {
-    let ok = if cfg!(target_os = "linux") {
+    let ok = if ravl_testdata::GLIBC_MATH {
         got.to_bits() == want.to_bits()
     } else {
         (got - want).abs() <= 1e-12 * want.abs().max(1e-300)
@@ -56,10 +56,10 @@ fn close(what: &str, got: &[f64], want: impl Iterator<Item = f64>) {
     }
 }
 
-#[test]
-fn circulation_at_a_flight_state_is_avls() {
+/// The GAMSUM checks of one sample; returns its number of body node slots.
+fn check_gamsum(case: &str) -> usize {
     let mut src_slots = 0;
-    for case in SOLVER_CASES {
+    {
         let d = reference_solver(case).unwrap();
         let st = d.state.unwrap();
         // The dump's VINF is AVL's VINFAB at its alpha and beta.
@@ -172,7 +172,7 @@ fn circulation_at_a_flight_state_is_avls() {
         }
         assert_eq!(slots.len(), d.src.len(), "{case}: NLNODE");
         let strength = |what: &str, got: f64, want: f64, peak: f64| {
-            let ok = if cfg!(target_os = "linux") {
+            let ok = if ravl_testdata::GLIBC_MATH {
                 got.to_bits() == want.to_bits()
             } else {
                 (got - want).abs() <= 1e-12 * peak
@@ -189,6 +189,27 @@ fn circulation_at_a_flight_state_is_avls() {
             src_slots += 1;
         }
     }
+    src_slots
+}
+
+#[test]
+fn circulation_at_a_flight_state_is_avls() {
+    let src_slots: usize = SOLVER_CASES.iter().map(|c| check_gamsum(c)).sum();
     // bd's 12 node slots and supra's 28.
     assert_eq!(src_slots, 12 + 28);
+}
+
+/// T815, T816, T817: the same checks on the samples AVL solves without
+/// trim (up to 1618 vortices).
+#[test]
+fn circulation_of_the_extra_samples_is_avls() {
+    let slots: Vec<usize> = EXTRA_SOLVER_CASES.iter().map(|c| check_gamsum(c)).collect();
+    // Only sub (24 node slots) and supra-big (42) have a body.
+    let mut want = vec![0; EXTRA_SOLVER_CASES.len()];
+    want[EXTRA_SOLVER_CASES.iter().position(|c| *c == "sub").unwrap()] = 24;
+    want[EXTRA_SOLVER_CASES
+        .iter()
+        .position(|c| *c == "supra-big")
+        .unwrap()] = 42;
+    assert_eq!(slots, want);
 }

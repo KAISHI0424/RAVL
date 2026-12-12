@@ -74,7 +74,7 @@ fn avl_files() -> Vec<AvlFile> {
 }
 
 fn same(a: f64, b: f64, scale: f64) -> bool {
-    if cfg!(target_os = "linux") {
+    if ravl_testdata::GLIBC_MATH {
         a.to_bits() == b.to_bits()
     } else {
         (a - b).abs() <= 1e-12 * scale.max(1.0)

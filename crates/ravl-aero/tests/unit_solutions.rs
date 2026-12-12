@@ -13,7 +13,7 @@ use ravl_aero::{
 };
 use ravl_geom::input::load_avl_bytes;
 use ravl_geom::mesh::Mesh;
-use ravl_testdata::{SOLVER_CASES, reference_solver, runs_dir};
+use ravl_testdata::{EXTRA_SOLVER_CASES, SOLVER_CASES, reference_solver, runs_dir};
 
 fn load(case: &str) -> (ravl_io::avl::AvlFile, Mesh) {
     let dir = runs_dir();
@@ -24,10 +24,12 @@ fn load(case: &str) -> (ravl_io::avl::AvlFile, Mesh) {
     (file, mesh)
 }
 
-#[test]
-fn every_solver_samples_unit_solutions_are_avls() {
-    let mut checked = Vec::new();
-    for case in SOLVER_CASES {
+/// The unit-solution checks of one sample. A unit whose circulation AVL
+/// gives as exactly zero everywhere must be exactly zero in RAVL too; the
+/// others agree to 1e-10 of their peak. Returns the units that are zero.
+fn check_units(case: &str) -> Vec<usize> {
+    let mut zero_units = Vec::new();
+    {
         let d = reference_solver(case).unwrap();
         let (file, m) = load(case);
         let beta = prandtl_glauert(file.header.mach).unwrap();
@@ -64,8 +66,9 @@ fn every_solver_samples_unit_solutions_are_avls() {
             // The flat, untwisted testdes wing (on its symmetry plane) has
             // no circulation for unit u, v and r; AVL's are exactly zero
             // there, and so must RAVL's be (tolerance 0).
-            let may_be_zero = u == 1 || (case == "testdes" && (u == 0 || u == 5));
-            assert!(peak > 0.0 || may_be_zero, "{case}: unit {u} is all zero");
+            if peak == 0.0 {
+                zero_units.push(u);
+            }
             for (j, (g, w)) in gam[u].iter().zip(&d.gam).enumerate() {
                 assert!(
                     (g - w[u]).abs() <= 1e-10 * peak,
@@ -89,11 +92,80 @@ fn every_solver_samples_unit_solutions_are_avls() {
                 );
             }
         }
-        checked.push(case);
     }
+    zero_units
+}
+
+#[test]
+fn every_solver_samples_unit_solutions_are_avls() {
+    let zero: Vec<(&str, Vec<usize>)> = SOLVER_CASES.iter().map(|c| (*c, check_units(c))).collect();
+    // Only the flat, untwisted testdes wing on its symmetry plane has units
+    // (u, v and r) with no circulation at all.
     assert_eq!(
-        checked,
-        ["vanilla", "plane", "bd", "b737", "testdes", "supra"]
+        zero,
+        [
+            ("vanilla", vec![]),
+            ("plane", vec![]),
+            ("bd", vec![]),
+            ("b737", vec![]),
+            ("testdes", vec![0, 1, 5]),
+            ("supra", vec![])
+        ]
+    );
+}
+
+/// T815, T816, T817: the same checks on the samples AVL solves without
+/// trim (up to 1618 vortices).
+#[test]
+fn every_extra_samples_unit_solutions_are_avls() {
+    let zero: Vec<(&str, Vec<usize>)> = EXTRA_SOLVER_CASES
+        .iter()
+        .map(|c| (*c, check_units(c)))
+        .collect();
+    // Flat, untwisted wings on their symmetry plane (circle, ellip, h0...)
+    // carry nothing for u, v and r; btest and sample nothing for u.
+    let (none, u, uvr) = (vec![], vec![0], vec![0, 1, 5]);
+    assert_eq!(
+        zero,
+        [
+            ("btest", u.clone()),
+            ("btest2", none.clone()),
+            ("circle", uvr.clone()),
+            ("ellip", uvr.clone()),
+            ("ellip2", uvr.clone()),
+            ("h0", uvr.clone()),
+            ("h05", uvr.clone()),
+            ("h10", uvr.clone()),
+            ("h20", uvr.clone()),
+            ("har", vec![1]),
+            ("hers", none.clone()),
+            ("hers-zimg05", none.clone()),
+            ("hers-zsym05", none.clone()),
+            ("hershey", uvr.clone()),
+            ("sample", u),
+            ("square", uvr.clone()),
+            ("sub", none.clone()),
+            ("sweeptest", uvr.clone()),
+            ("test", none.clone()),
+            ("vanilla2", none.clone()),
+            ("wing", none.clone()),
+            ("asond", none.clone()),
+            ("asondnaca", none.clone()),
+            ("al", none.clone()),
+            ("allegro", none.clone()),
+            ("h03", uvr.clone()),
+            ("suprabad", none.clone()),
+            ("longwing", vec![1]),
+            ("ow", none.clone()),
+            ("h6", vec![1]),
+            ("ttest", none.clone()),
+            ("ttest0cam", none.clone()),
+            ("ellipg", uvr),
+            ("d81", none.clone()),
+            ("supra-big", none.clone()),
+            ("hers-gp10", none.clone()),
+            ("d81t", none)
+        ]
     );
 }
 

@@ -686,6 +686,10 @@ pub enum Command {
         /// polar drag
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// Print the loads as one JSON object instead of the CSV (see
+        /// docs/cli-json.md); with several run cases, NAME_caseK.json files
+        #[arg(long)]
+        json: bool,
         /// Write the CSV into this file instead of standard output; with
         /// several run cases, the folder for their files (made if missing)
         #[arg(short, long, value_name = "FILE|DIR")]

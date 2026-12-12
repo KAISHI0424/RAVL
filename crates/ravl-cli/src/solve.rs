@@ -494,6 +494,9 @@ pub struct Listings {
     /// (`Prepared::loads`) times this dynamic pressure, as
     /// `ravl_aero::loads::write_csv` writes them.
     pub loads: Option<f64>,
+    /// `ravl loads --json` (T1210): the loads as one JSON object instead
+    /// of the CSV (docs/schema/loads.schema.json).
+    pub loads_json: bool,
     /// `ravl solve --timing` (T355): each case's stage times on stderr.
     pub timing: bool,
     /// `ravl check --solve` (T941): solve every run case and print what
@@ -1814,7 +1817,59 @@ impl Model<'_> {
                 }
             })
             .collect();
-        Ok(write_csv(&loads))
+        let csv = write_csv(&loads);
+        Ok(if self.listings.loads_json {
+            self.loads_json(case, q, &csv)
+        } else {
+            csv
+        })
+    }
+
+    /// `ravl loads --json` (T1210): the loads CSV `csv` of run case `case`
+    /// as one JSON object: the file, run file, case and `q`, then one
+    /// object per load in the CSV's order (`kind`, `surface_or_body`,
+    /// `strip_or_segment`, `vortex` (null for the viscous and body loads),
+    /// `point`, `force`), the numbers as the CSV has them (they read back
+    /// to the same bits); `polars` names the side file with `--polars`.
+    fn loads_json(&self, case: usize, q: f64, csv: &str) -> String {
+        let loads: Vec<Value> = csv
+            .lines()
+            .skip(1)
+            .map(|line| {
+                let f: Vec<&str> = line.split(',').collect();
+                let int = |i: usize| -> Value {
+                    if f[i].is_empty() {
+                        Value::Null
+                    } else {
+                        json!(f[i].parse::<usize>().expect("the CSV's own index"))
+                    }
+                };
+                let num = |i: usize| number(f[i].parse::<f64>().expect("the CSV's own number"));
+                json!({
+                    "kind": f[0],
+                    "surface_or_body": int(1),
+                    "strip_or_segment": int(2),
+                    "vortex": int(3),
+                    "point": [num(4), num(5), num(6)],
+                    "force": [num(7), num(8), num(9)],
+                })
+            })
+            .collect();
+        let run = match self.run {
+            RunFile::Read { .. } => json!(self.run_path.display().to_string()),
+            _ => Value::Null,
+        };
+        let mut v = json!({
+            "file": self.name,
+            "run": run,
+            "case": case,
+            "q": number(q),
+            "loads": loads,
+        });
+        if let Some(p) = &self.listings.polars {
+            v["polars"] = Value::String(p.display().to_string());
+        }
+        format!("{v}\n")
     }
 
     /// `ravl grid` (T950): every combination of `g`'s values set on run
@@ -2058,7 +2113,12 @@ impl Model<'_> {
                 Ok(c) => c,
                 Err(Stop::TrimFailed(msg) | Stop::Error(msg)) => return fail(msg),
             };
-            let file = dir.join(format!("{stem}_case{k}.csv"));
+            let ext = if self.listings.loads_json {
+                "json"
+            } else {
+                "csv"
+            };
+            let file = dir.join(format!("{stem}_case{k}.{ext}"));
             let written = if self.listings.force {
                 std::fs::write(&file, csv.as_bytes())
             } else {

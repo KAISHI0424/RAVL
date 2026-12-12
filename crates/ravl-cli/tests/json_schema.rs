@@ -1592,3 +1592,107 @@ fn check_uncovered_strips_output() {
     assert_eq!(v["polars"]["uncovered_strips"], json!([]));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T1210: `ravl loads --json` against `loads.schema.json`: vanilla run
+/// case 5's numbers equal the CSV's bit for bit, in its order; mutations
+/// fail the schema; with `--polars` the viscous loads are the polar CSV's.
+#[test]
+fn loads_output() {
+    let s = schema("loads.schema.json");
+    let csv_of = |dir: &Path, args: &[&str]| -> String {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let compare = |v: &Value, csv: &str| {
+        let loads = v["loads"].as_array().unwrap();
+        let rows: Vec<&str> = csv.lines().skip(1).collect();
+        assert_eq!(loads.len(), rows.len());
+        for (l, row) in loads.iter().zip(rows) {
+            let f: Vec<&str> = row.split(',').collect();
+            assert_eq!(l["kind"], f[0]);
+            for (key, i) in [
+                ("surface_or_body", 1),
+                ("strip_or_segment", 2),
+                ("vortex", 3),
+            ] {
+                if f[i].is_empty() {
+                    assert!(l[key].is_null(), "{row}");
+                } else {
+                    assert_eq!(l[key].as_u64().unwrap().to_string(), f[i], "{row}");
+                }
+            }
+            for k in 0..3 {
+                let p: f64 = f[4 + k].parse().unwrap();
+                let w: f64 = f[7 + k].parse().unwrap();
+                assert_eq!(
+                    l["point"][k].as_f64().unwrap().to_bits(),
+                    p.to_bits(),
+                    "{row}"
+                );
+                assert_eq!(
+                    l["force"][k].as_f64().unwrap().to_bits(),
+                    w.to_bits(),
+                    "{row}"
+                );
+            }
+        }
+    };
+    let v = ravl(
+        &runs_dir(),
+        &["loads", "vanilla.avl", "--case", "5", "--json"],
+    );
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["case"], 5);
+    assert_eq!(v["q"], 1.0);
+    assert!(v.get("polars").is_none());
+    compare(
+        &v,
+        &csv_of(&runs_dir(), &["loads", "vanilla.avl", "--case", "5"]),
+    );
+    for (path, wrong) in [
+        ("kind", json!("wing")),
+        ("vortex", json!(-1)),
+        ("point", json!([0.0, 1.0])),
+        ("extra", json!(1)),
+    ] {
+        let mut m = v.clone();
+        m["loads"][0][path] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "{path} {wrong}");
+    }
+    // --q scales the forces and is reported.
+    let v2 = ravl(
+        &runs_dir(),
+        &["loads", "vanilla.avl", "--case", "5", "--json", "--q", "2"],
+    );
+    assert_eq!(v2["q"], 2.0);
+
+    let dir = std::env::temp_dir().join(format!("ravl-json-loads-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["test.run", "test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let args = ["loads", "test.avl", "--polars", "test.polars"];
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args([&args[..], &["--json"]].concat())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["polars"], "test.polars");
+    let csv = csv_of(&dir, &args);
+    assert!(csv.lines().any(|l| l.starts_with("viscous,")));
+    compare(&v, &csv);
+    let _ = std::fs::remove_dir_all(&dir);
+}

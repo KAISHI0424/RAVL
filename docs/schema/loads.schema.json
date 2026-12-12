@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/loads.schema.json",
+  "title": "ravl loads --json",
+  "description": "Every load of a run case's solved state for a structural model, times the dynamic pressure q: the surface elements' forces at their bound vortex midpoints, the strips' viscous forces and the body segments' forces, in geometry axes. Indices are from 0. Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md.",
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string",
+      "minLength": 1
+    },
+    "run": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "case": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "q": {
+      "$ref": "#/$defs/float"
+    },
+    "polars": {
+      "type": "string",
+      "minLength": 1
+    },
+    "loads": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/load"
+      }
+    }
+  },
+  "required": [
+    "file",
+    "run",
+    "case",
+    "q",
+    "loads"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "float": {
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "enum": [
+            "NaN",
+            "Infinity",
+            "-Infinity"
+          ]
+        }
+      ]
+    },
+    "vector": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/float"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "load": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "surface",
+            "viscous",
+            "body"
+          ]
+        },
+        "surface_or_body": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "strip_or_segment": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "vortex": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "point": {
+          "$ref": "#/$defs/vector"
+        },
+        "force": {
+          "$ref": "#/$defs/vector"
+        }
+      },
+      "required": [
+        "kind",
+        "surface_or_body",
+        "strip_or_segment",
+        "vortex",
+        "point",
+        "force"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

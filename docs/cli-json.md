@@ -484,3 +484,30 @@ Each strip holds `strip` (its number, from 1), `re` (the Reynolds number),
 `mach`, `cl`, `cd` and `cm` (the strip's coefficients with the polars),
 and `table_cd` and `table_cm` (its section table's cd and cm at that cl,
 or null for a strip without a table).
+
+## `ravl loads --json <file.avl>` (T1210)
+
+The loads of `ravl loads` as one object instead of the CSV, the numbers
+as the CSV has them (full precision, with the geometry JSON's rules). The
+schema is `docs/schema/loads.schema.json`. For `vanilla.avl` run case 5,
+shortened (`...`):
+
+```text
+{"case":5,"file":"vanilla.avl","loads":[{"force":[-0.012303624370063472,-0.0033887165886221206,0.019362409299988143],"kind":"surface","point":[0.00935439727136221,0.021387846564253077,0.004277569312850615],"strip_or_segment":0,"surface_or_body":0,"vortex":0},...],"q":1.0,"run":"vanilla.run"}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `file` | string | The `.avl` file's name as given |
+| `run` | string or null | The `.run` file read (`--run`, or the one beside the `.avl` file), or null without one |
+| `case` | integer | The run case, from 1 |
+| `q` | number | The dynamic pressure the forces are multiplied by (`--q`) |
+| `loads` | array | One object per load, in the CSV's order |
+| `polars` | string | Only with `--polars FILE`: the side file as given; the viscous loads then hold the polars' drag |
+
+Each load holds `kind` (`surface`, `viscous` or `body`), `surface_or_body`
+and `strip_or_segment` (from 0), `vortex` (from 0 for a surface element,
+null for the other two kinds), `point` and `force` (x, y, z in geometry
+axes). With several run cases and `--output DIR`, each case's object goes
+into `DIR/NAME_caseK.json`.
+

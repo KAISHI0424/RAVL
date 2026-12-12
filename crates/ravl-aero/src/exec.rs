@@ -245,6 +245,22 @@ pub fn operating_point(
     case: usize,
     axes: AxisOptions,
 ) -> Result<OperatingPoint, DirectError> {
+    Ok(case_values(run, header, n_controls, case)?.point(header, axes))
+}
+
+/// The values of run case `case` (from 0) when each of its variables is
+/// set directly, in the run file's units ([`CaseValues`]);
+/// [`operating_point`] is their [`CaseValues::point`].
+///
+/// # Errors
+/// As [`operating_point`]: [`DirectError::Trimmed`] for a case that needs
+/// trim, and the errors of [`case_constraints`].
+pub fn case_values(
+    run: &RunFile,
+    header: &Header,
+    n_controls: usize,
+    case: usize,
+) -> Result<CaseValues, DirectError> {
     let RunConstraints {
         icon,
         conval,
@@ -279,8 +295,7 @@ pub fn operating_point(
         mach,
         xyz_ref,
         cdo: cdref,
-    }
-    .point(header, axes))
+    })
 }
 
 /// A directly set run case's values in the run file's units: angles in

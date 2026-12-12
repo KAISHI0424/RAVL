@@ -1,0 +1,218 @@
+//! T1247: `sweep::run_sweep_file` runs a sweep file from its path: the
+//! model, mass and run files resolved from the sweep file's folder
+//! (tests/data/sweepfile: copies of sub.avl and sub.dat with a two-case
+//! sub.run), equal to `sweep_file_csv` on the loaded base case; files it
+//! names that are missing reported with their resolved paths; a trimmed
+//! base case refused with AVL's `variable -> constraint` names.
+
+use ravl_aero::exec::{AxisOptions, CaseValues, case_values, operating_point};
+use ravl_aero::sweep::{RunSweepError, run_sweep_file, sweep_file_csv};
+use ravl_geom::mesh::Mesh;
+use ravl_io::case::load;
+use ravl_io::sweep::parse_sweep;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn data() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/sweepfile")
+}
+
+/// A fresh folder holding copies of the sweepfile data and `sweep` as
+/// `sweep.toml`.
+fn folder(tag: &str, sweep: &str, files: &[&str]) -> PathBuf {
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let d = std::env::temp_dir().join(format!(
+        "ravl-sweep-file-run-{tag}-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    for f in files {
+        std::fs::copy(data().join(f), d.join(f)).unwrap();
+    }
+    std::fs::write(d.join("sweep.toml"), sweep).unwrap();
+    d
+}
+
+#[test]
+fn equals_sweep_file_csv_on_the_loaded_case() {
+    let path = data().join("sweep.toml");
+    let axes = AxisOptions::default();
+    let got = run_sweep_file(&path, axes, false).unwrap();
+
+    let case = load(&data().join("sub.avl")).unwrap();
+    let n = case.avl.control_names().len();
+    let base = case_values(&case.run, &case.avl.header, n, 0).unwrap();
+    // The run file's case 1, not the .avl file's defaults.
+    assert_eq!(
+        base,
+        CaseValues {
+            alpha: 3.0,
+            beta: 0.0,
+            pb2v: 0.0,
+            qc2v: 0.0,
+            rb2v: 0.0,
+            controls: vec![2.0, -1.0],
+            mach: 0.3,
+            xyz_ref: [2.4, 0.0, 0.0],
+            cdo: 0.12,
+        }
+    );
+    assert_eq!(
+        base.point(&case.avl.header, axes),
+        operating_point(&case.run, &case.avl.header, n, 0, axes).unwrap()
+    );
+    let mesh = Mesh::from_avl(&case.avl, &data(), false).unwrap();
+    let sweep = parse_sweep(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let want = sweep_file_csv(&sweep, &case.avl, &mesh, &base, &[], axes, false).unwrap();
+    assert_eq!(got, want);
+    let lines: Vec<&str> = got.lines().collect();
+    assert_eq!(lines[0], "alpha,rudder,CL,Cn,CYb,error");
+    assert_eq!(lines.len(), 1 + 6);
+    for l in &lines[1..] {
+        assert!(l.ends_with(','), "solved: {l}");
+    }
+    // The fast path is the same text through the same function.
+    let fast = run_sweep_file(&path, axes, true).unwrap();
+    let want_fast = sweep_file_csv(&sweep, &case.avl, &mesh, &base, &[], axes, true).unwrap();
+    assert_eq!(fast, want_fast);
+}
+
+#[test]
+fn companion_run_file_when_none_is_named() {
+    let named = std::fs::read_to_string(data().join("sweep.toml")).unwrap();
+    let d = folder(
+        "companion",
+        &named.replace("run = \"sub.run\"\n", ""),
+        &["sub.avl", "sub.dat", "sub.run"],
+    );
+    let axes = AxisOptions::default();
+    assert_eq!(
+        run_sweep_file(&d.join("sweep.toml"), axes, false).unwrap(),
+        run_sweep_file(&data().join("sweep.toml"), axes, false).unwrap()
+    );
+    // Without any run file: AVL's default case (zero angles, the .avl
+    // file's Mach number and reference point), so other numbers.
+    std::fs::remove_file(d.join("sub.run")).unwrap();
+    let default = run_sweep_file(&d.join("sweep.toml"), axes, false).unwrap();
+    assert_ne!(
+        default,
+        run_sweep_file(&data().join("sweep.toml"), axes, false).unwrap()
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn missing_files_are_named_with_their_resolved_paths() {
+    let axes = AxisOptions::default();
+    let base = std::fs::read_to_string(data().join("sweep.toml")).unwrap();
+    let all = ["sub.avl", "sub.dat", "sub.run"];
+
+    // The sweep file itself.
+    let gone = data().join("no-such-sweep.toml");
+    match run_sweep_file(&gone, axes, false) {
+        Err(RunSweepError::Read { what, path, .. }) => {
+            assert_eq!((what, path), ("sweep", gone));
+        }
+        other => panic!("{other:?}"),
+    }
+
+    // The model.
+    let d = folder("model", &base.replace("sub.avl", "nope.avl"), &all);
+    let e = run_sweep_file(&d.join("sweep.toml"), axes, false).unwrap_err();
+    match &e {
+        RunSweepError::Load(ravl_io::case::LoadError::Open { path, .. }) => {
+            assert_eq!(path, &d.join("nope.avl"));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(
+        e.to_string()
+            .starts_with(&format!("{}: ", d.join("nope.avl").display())),
+        "{e}"
+    );
+    let _ = std::fs::remove_dir_all(&d);
+
+    // A named run file, and a named mass file.
+    for (what, from, to) in [
+        ("run", "run = \"sub.run\"", "run = \"other/sub.run\""),
+        ("mass", "case = 1", "mass = \"sub.mass\"\ncase = 1"),
+    ] {
+        let d = folder(what, &base.replace(from, to), &all);
+        let e = run_sweep_file(&d.join("sweep.toml"), axes, false).unwrap_err();
+        let want = d.join(to.split('"').nth(1).unwrap());
+        match &e {
+            RunSweepError::Read { what: w, path, .. } => {
+                assert_eq!((*w, path), (what, &want));
+            }
+            other => panic!("{what}: {other:?}"),
+        }
+        assert!(
+            e.to_string()
+                .starts_with(&format!("{what} file {}: ", want.display())),
+            "{e}"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // The sweep file's own errors keep their lines.
+    let d = folder("parse", &base.replace("case = 1", "case = 0"), &all);
+    match run_sweep_file(&d.join("sweep.toml"), axes, false) {
+        Err(RunSweepError::Parse(e)) => assert_eq!(e.line, 5, "{e}"),
+        other => panic!("{other:?}"),
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn trimmed_or_missing_base_case_is_refused() {
+    let axes = AxisOptions::default();
+    let base = std::fs::read_to_string(data().join("sweep.toml")).unwrap();
+    let all = ["sub.avl", "sub.dat", "sub.run"];
+    let d = folder("trimmed", &base.replace("case = 1", "case = 2"), &all);
+    let e = run_sweep_file(&d.join("sweep.toml"), axes, false).unwrap_err();
+    assert_eq!(
+        e,
+        RunSweepError::Base {
+            case: 2,
+            message: "alpha -> CL needs trim; a sweep starts from a directly set run case"
+                .to_string()
+        }
+    );
+    assert_eq!(
+        e.to_string(),
+        "run case 2: alpha -> CL needs trim; a sweep starts from a directly set run case"
+    );
+    let _ = std::fs::remove_dir_all(&d);
+
+    // A control driven by a moment: its own name and CONNAM's.
+    let run = std::fs::read_to_string(data().join("sub.run"))
+        .unwrap()
+        .replace(
+            " alpha        ->  CL          =   0.200000",
+            " alpha        ->  alpha       =    0.00000",
+        );
+    let d = folder(
+        "control",
+        &base.replace("case = 1", "case = 2"),
+        &["sub.avl", "sub.dat"],
+    );
+    std::fs::write(d.join("sub.run"), run).unwrap();
+    assert_eq!(
+        run_sweep_file(&d.join("sweep.toml"), axes, false)
+            .unwrap_err()
+            .to_string(),
+        "run case 2: elevator -> Cm pitchmom needs trim; a sweep starts from a directly set run case"
+    );
+    let _ = std::fs::remove_dir_all(&d);
+
+    let d = folder("nocase", &base.replace("case = 1", "case = 3"), &all);
+    assert_eq!(
+        run_sweep_file(&d.join("sweep.toml"), axes, false)
+            .unwrap_err()
+            .to_string(),
+        "run case 3: does not exist (2 read)"
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}

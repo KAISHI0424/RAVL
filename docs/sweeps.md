@@ -96,6 +96,14 @@ point: the parameters' values, the `[output]` columns (any of `OUTPUTS`
 and `DERIVATIVES`, `OUTPUTS` when none are given) and `error`; an unknown
 column gives a `SweepFileError`.
 
+`run_sweep_file` does it all from the sweep file's path: it loads the
+`model` with its `mass` and `run` files (relative to the sweep file's
+folder; the `.avl` file's companions when not named), takes run case
+`case` (or 1) as the base (`ravl_aero::exec::case_values`) and returns
+`sweep_file_csv`'s text. A `RunSweepError` names an unreadable file by its
+resolved path and refuses a base case that needs trim with AVL's names
+(`alpha -> CL needs trim`). The `ravl sweep` command only wires it up.
+
 ## Tests
 
 - `prepared_batch.rs`, `prepared_fast.rs`: the batch and the fast path.
@@ -108,3 +116,4 @@ column gives a `SweepFileError`.
 - `batch_listings.rs`: one MRF file per state.
 - `sweep_bind.rs`: sweep-file names set their fields; unknown names.
 - `sweep_file_solve.rs`: sweep-file rows against `solve_grid`.
+- `sweep_file_run.rs`: a sweep file run from its path (tests/data/sweepfile).

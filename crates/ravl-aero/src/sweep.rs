@@ -672,3 +672,155 @@ pub fn sweep_file_csv(
     }
     Ok(text)
 }
+
+/// Why [`run_sweep_file`] stopped.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RunSweepError {
+    /// A file could not be read: what it is (`sweep`, `model`, `mass`,
+    /// `run`), its
+    /// path as resolved from the sweep file's folder, and the system's
+    /// message.
+    Read {
+        /// `sweep`, `model`, `mass` or `run`.
+        what: &'static str,
+        /// The resolved path.
+        path: std::path::PathBuf,
+        /// The system's message.
+        message: String,
+    },
+    /// The sweep file itself ([`ravl_io::sweep::parse_sweep`]).
+    Parse(ravl_io::sweep::SweepError),
+    /// The model or its run file ([`ravl_io::case::load_with`]).
+    Load(ravl_io::case::LoadError),
+    /// The model's geometry ([`ravl_geom::mesh::Mesh::from_avl`]): the
+    /// `.avl` path and the message.
+    Mesh {
+        /// The resolved `.avl` path.
+        path: std::path::PathBuf,
+        /// The geometry error.
+        message: String,
+    },
+    /// The base run case (from 1) is not set directly
+    /// ([`crate::exec::case_values`]): its text.
+    Base {
+        /// The run case, from 1.
+        case: usize,
+        /// What is wrong, with AVL's variable and constraint names.
+        message: String,
+    },
+    /// The sweep's parameters or columns ([`sweep_file_csv`]).
+    Sweep(SweepFileError),
+}
+
+impl std::fmt::Display for RunSweepError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Read {
+                what,
+                path,
+                message,
+            } => write!(f, "{what} file {}: {message}", path.display()),
+            Self::Parse(e) => e.fmt(f),
+            Self::Load(e) => e.fmt(f),
+            Self::Mesh { path, message } => write!(f, "{}: {message}", path.display()),
+            Self::Base { case, message } => write!(f, "run case {case}: {message}"),
+            Self::Sweep(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for RunSweepError {}
+
+/// The text of a base-case refusal: a variable driven by another
+/// constraint named as AVL's run file shows it (`alpha -> CL`), with the
+/// controls' own names.
+fn base_message(e: &crate::exec::DirectError, controls: &[&str]) -> String {
+    use ravl_io::run::tables::{Constraint, ICTOT, IVTOT, Variable};
+    let text = |b: [u8; 12]| String::from_utf8_lossy(&b).trim_end().to_string();
+    match *e {
+        crate::exec::DirectError::Trimmed {
+            variable,
+            constraint,
+        } => {
+            let v = if variable < IVTOT {
+                text(Variable::ALL[variable].name())
+            } else {
+                controls[variable - IVTOT].to_string()
+            };
+            let c = if constraint <= ICTOT {
+                text(Constraint::ALL[constraint - 1].name())
+            } else {
+                controls[constraint - ICTOT - 1].to_string()
+            };
+            format!("{v} -> {c} needs trim; a sweep starts from a directly set run case")
+        }
+        crate::exec::DirectError::NoSuchCase { nrun, .. } => {
+            format!("does not exist ({nrun} read)")
+        }
+        ref other => other.to_string(),
+    }
+}
+
+/// Run a sweep file from its path: read it ([`ravl_io::sweep::parse_sweep`]),
+/// load its `model` with its `mass` and `run` files (each relative to the
+/// sweep file's folder; the `.avl` file's companions when not given,
+/// [`ravl_io::case::companion_path`]), take run case `case` (or 1) as the
+/// base ([`crate::exec::case_values`], design changes zero) and return
+/// [`sweep_file_csv`]'s text. A `mass` or `run` file the sweep names must
+/// exist; companions may be missing, as at AVL's start-up. The `csv` key
+/// is left to the caller.
+///
+/// # Errors
+/// [`RunSweepError`]: a file that can't be read (named with its resolved
+/// path), the sweep file's own errors, a model or geometry error, a base
+/// case that needs trim (AVL's `variable -> constraint` names), and
+/// [`sweep_file_csv`]'s errors.
+pub fn run_sweep_file(
+    path: &std::path::Path,
+    axes: AxisOptions,
+    fast: bool,
+) -> Result<String, RunSweepError> {
+    let read_err = |what, p: &std::path::Path, e: std::io::Error| RunSweepError::Read {
+        what,
+        path: p.to_path_buf(),
+        message: e.to_string(),
+    };
+    let bytes = std::fs::read(path).map_err(|e| read_err("sweep", path, e))?;
+    let text = String::from_utf8_lossy(&bytes);
+    let sweep = ravl_io::sweep::parse_sweep(&text).map_err(RunSweepError::Parse)?;
+    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+    let model = dir.join(&sweep.model);
+    let named = |what, given: &Option<String>, ext| -> Result<_, RunSweepError> {
+        match given {
+            Some(name) => {
+                let p = dir.join(name);
+                std::fs::metadata(&p).map_err(|e| read_err(what, &p, e))?;
+                Ok(p)
+            }
+            None => Ok(ravl_io::case::companion_path(&model, ext)),
+        }
+    };
+    let mass = named("mass", &sweep.mass, "mass")?;
+    let run = named("run", &sweep.run, "run")?;
+    let case = ravl_io::case::load_with(&model, &mass, &run).map_err(RunSweepError::Load)?;
+    let model_dir = model.parent().unwrap_or(std::path::Path::new(""));
+    let latin1 =
+        ravl_io::text::decode(&std::fs::read(&model).map_err(|e| read_err("model", &model, e))?)
+            .latin1;
+    let mesh = ravl_geom::mesh::Mesh::from_avl(&case.avl, model_dir, latin1).map_err(|e| {
+        RunSweepError::Mesh {
+            path: model.clone(),
+            message: e.to_string(),
+        }
+    })?;
+    let controls = case.avl.control_names();
+    let ir = sweep.case.unwrap_or(1);
+    let base = crate::exec::case_values(&case.run, &case.avl.header, controls.len(), ir - 1)
+        .map_err(|e| RunSweepError::Base {
+            case: ir,
+            message: base_message(&e, &controls),
+        })?;
+    let deldes = vec![0.0; case.avl.design_names().len()];
+    sweep_file_csv(&sweep, &case.avl, &mesh, &base, &deldes, axes, fast)
+        .map_err(RunSweepError::Sweep)
+}

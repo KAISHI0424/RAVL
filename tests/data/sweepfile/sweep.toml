@@ -1,0 +1,16 @@
+# T1247: a sweep over the copied sub sample, base run case 1 of sub.run.
+[sweep]
+model = "sub.avl"
+run = "sub.run"
+case = 1
+
+[[parameter]]
+path = "alpha"
+values = [-2, 0, 4]
+
+[[parameter]]
+path = "rudder"
+values = [0, 3]
+
+[output]
+columns = ["CL", "Cn", "CYb"]

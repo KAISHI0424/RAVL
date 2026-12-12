@@ -106,6 +106,9 @@ resolved path and refuses a base case that needs trim with AVL's names
 the `[output]` `csv` file (resolved from the sweep file's folder) and
 returns a `SweepOutput`: `SweepOutput::Written` with its path, or `SweepOutput::Text` when
 no `csv` is named; nothing is written when the sweep fails.
+`sweep_file_csv_with` and `run_sweep_file_with` take a
+`progress(done, total)` callback, called after each set of design changes
+is solved (the last call is `(total, total)`; none for a refused sweep).
 The `ravl sweep` command only wires it up.
 
 ## Tests

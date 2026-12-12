@@ -584,6 +584,36 @@ pub fn sweep_file_csv(
     axes: AxisOptions,
     fast: bool,
 ) -> Result<String, SweepFileError> {
+    sweep_file_csv_with(
+        sweep,
+        file,
+        mesh,
+        base,
+        base_deldes,
+        axes,
+        fast,
+        &mut |_, _| {},
+    )
+}
+
+/// [`sweep_file_csv`] calling `progress(done, total)` after each set of
+/// design changes is solved: `done` points solved so far of `total`, so
+/// the last call is `(total, total)`. Nothing is called when the sweep is
+/// refused.
+///
+/// # Errors
+/// As [`sweep_file_csv`].
+#[allow(clippy::too_many_arguments)]
+pub fn sweep_file_csv_with(
+    sweep: &ravl_io::sweep::SweepFile,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    base: &crate::exec::CaseValues,
+    base_deldes: &[f64],
+    axes: AxisOptions,
+    fast: bool,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<String, SweepFileError> {
     let columns: Vec<String> = if sweep.columns.is_empty() {
         OUTPUTS.iter().map(|s| (*s).to_string()).collect()
     } else {
@@ -617,6 +647,7 @@ pub fn sweep_file_csv(
     // One solve_grid per distinct design-change set, results in order.
     let mut results: Vec<Option<Result<Solution, SolveError>>> = vec![None; points.len()];
     let mut done = vec![false; points.len()];
+    let mut n_done = 0;
     for i in 0..points.len() {
         if done[i] {
             continue;
@@ -637,7 +668,9 @@ pub fn sweep_file_csv(
         for (j, r) in members.into_iter().zip(solved) {
             results[j] = Some(r);
             done[j] = true;
+            n_done += 1;
         }
+        progress(n_done, points.len());
     }
     let refs = crate::exec::references(&file.header);
     let mut out: Vec<String> = sweep.parameters.iter().map(|p| p.path.clone()).collect();
@@ -791,7 +824,21 @@ pub fn run_sweep_file(
     axes: AxisOptions,
     fast: bool,
 ) -> Result<String, RunSweepError> {
-    run_parsed(path, axes, fast).map(|(_, text)| text)
+    run_sweep_file_with(path, axes, fast, &mut |_, _| {})
+}
+
+/// [`run_sweep_file`] calling `progress(done, total)` as
+/// [`sweep_file_csv_with`] does, so a command line can show progress.
+///
+/// # Errors
+/// As [`run_sweep_file`].
+pub fn run_sweep_file_with(
+    path: &std::path::Path,
+    axes: AxisOptions,
+    fast: bool,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<String, RunSweepError> {
+    run_parsed(path, axes, fast, progress).map(|(_, text)| text)
 }
 
 /// What [`run_sweep_file_to`] produced.
@@ -817,7 +864,7 @@ pub fn run_sweep_file_to(
     axes: AxisOptions,
     fast: bool,
 ) -> Result<SweepOutput, RunSweepError> {
-    let (sweep, text) = run_parsed(path, axes, fast)?;
+    let (sweep, text) = run_parsed(path, axes, fast, &mut |_, _| {})?;
     match &sweep.csv {
         None => Ok(SweepOutput::Text(text)),
         Some(name) => {
@@ -837,6 +884,7 @@ fn run_parsed(
     path: &std::path::Path,
     axes: AxisOptions,
     fast: bool,
+    progress: &mut dyn FnMut(usize, usize),
 ) -> Result<(ravl_io::sweep::SweepFile, String), RunSweepError> {
     let read_err = |what, p: &std::path::Path, e: std::io::Error| RunSweepError::Read {
         what,
@@ -879,7 +927,9 @@ fn run_parsed(
             message: base_message(&e, &controls),
         })?;
     let deldes = vec![0.0; case.avl.design_names().len()];
-    let text = sweep_file_csv(&sweep, &case.avl, &mesh, &base, &deldes, axes, fast)
-        .map_err(RunSweepError::Sweep)?;
+    let text = sweep_file_csv_with(
+        &sweep, &case.avl, &mesh, &base, &deldes, axes, fast, progress,
+    )
+    .map_err(RunSweepError::Sweep)?;
     Ok((sweep, text))
 }

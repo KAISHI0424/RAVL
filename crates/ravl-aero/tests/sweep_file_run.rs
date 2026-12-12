@@ -5,6 +5,7 @@
 //! names that are missing reported with their resolved paths; a trimmed
 //! base case refused with AVL's `variable -> constraint` names.
 //! T1248: `run_sweep_file_to` writes the text to the `csv` key's file.
+//! T1250: `run_sweep_file_with` reports progress after each design set.
 
 use ravl_aero::exec::{AxisOptions, CaseValues, case_values, operating_point};
 use ravl_aero::sweep::{RunSweepError, run_sweep_file, sweep_file_csv};
@@ -288,5 +289,71 @@ fn csv_key_writes_the_text() {
         Err(RunSweepError::Base { case: 2, .. })
     ));
     assert!(!d.join("sweep.csv").exists());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn progress_after_each_design_set() {
+    use ravl_aero::sweep::run_sweep_file_with;
+    let axes = AxisOptions::default();
+
+    // No design changes: one group, one call.
+    let path = data().join("sweep.toml");
+    let mut calls = Vec::new();
+    let text = run_sweep_file_with(&path, axes, false, &mut |d, t| calls.push((d, t))).unwrap();
+    assert_eq!(calls, [(6, 6)]);
+    assert_eq!(text, run_sweep_file(&path, axes, false).unwrap());
+
+    // testdes (no run file: AVL's default case) over a design variable:
+    // one call per design set, in the order the sets first appear.
+    let model = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../reference/avl-3.52/runs/testdes.avl")
+        .canonicalize()
+        .unwrap();
+    let design = {
+        let case = load(&model).unwrap();
+        case.avl.design_names()[0].to_string()
+    };
+    for (sampling, designs, alphas, want) in [
+        ("zip", "[0, 2, 0, 2]", "[1, 1, 3, 3]", vec![(2, 4), (4, 4)]),
+        (
+            "factorial",
+            "[0, 1, 2]",
+            "[1, 3]",
+            vec![(2, 6), (4, 6), (6, 6)],
+        ),
+    ] {
+        let mut f = parse_sweep(&format!(
+            "[sweep]\nmodel = 'x'\nsampling = '{sampling}'\n\
+             [[parameter]]\npath = 'p'\nvalues = {designs}\n\
+             [[parameter]]\npath = 'alpha'\nvalues = {alphas}\n"
+        ))
+        .unwrap();
+        f.model = model.display().to_string();
+        f.parameters[0].path = design.clone();
+        let d = folder(sampling, &ravl_io::sweep::write_sweep(&f), &[]);
+        let p = d.join("sweep.toml");
+        let mut calls = Vec::new();
+        let text = run_sweep_file_with(&p, axes, true, &mut |d, t| calls.push((d, t))).unwrap();
+        assert_eq!(calls, want, "{sampling}");
+        assert_eq!(text, run_sweep_file(&p, axes, true).unwrap());
+        assert_eq!(text.lines().count(), 1 + want.last().unwrap().1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // A refused sweep calls nothing.
+    let base = std::fs::read_to_string(data().join("sweep.toml")).unwrap();
+    let d = folder(
+        "progress-refused",
+        &base.replace("\"CYb\"", "\"nope\""),
+        &["sub.avl", "sub.dat", "sub.run"],
+    );
+    let mut calls = Vec::new();
+    assert!(
+        run_sweep_file_with(&d.join("sweep.toml"), axes, false, &mut |d, t| calls
+            .push((d, t)))
+        .is_err()
+    );
+    assert!(calls.is_empty());
     let _ = std::fs::remove_dir_all(&d);
 }

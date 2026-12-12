@@ -507,3 +507,80 @@ impl Values {
 fn step_count(start: f64, stop: f64, step: f64) -> usize {
     ((stop - start) / step + 1e-9).floor() as usize + 1
 }
+
+impl SweepFile {
+    /// The sweep's points: one row per point, one value per parameter (in
+    /// file order). `factorial` takes every combination, the last
+    /// parameter varying fastest; `zip` the k-th values together; `lhs` a
+    /// Latin hypercube of `samples` points, each parameter's range cut into
+    /// `samples` equal strata with one point in each, at a random place,
+    /// strata shuffled per parameter, all from [`SplitMix64`] seeded with
+    /// `seed`, so a seed gives the same points on every system.
+    #[must_use]
+    pub fn points(&self) -> Vec<Vec<f64>> {
+        let lists: Vec<Vec<f64>> = self.parameters.iter().map(|p| p.values.values()).collect();
+        match self.sampling {
+            Sampling::Factorial => {
+                let total: usize = lists.iter().map(Vec::len).product();
+                (0..total)
+                    .map(|mut i| {
+                        let mut row = vec![0.0; lists.len()];
+                        for (k, l) in lists.iter().enumerate().rev() {
+                            row[k] = l[i % l.len()];
+                            i /= l.len();
+                        }
+                        row
+                    })
+                    .collect()
+            }
+            Sampling::Zip => {
+                let n = lists.first().map_or(0, Vec::len);
+                (0..n)
+                    .map(|i| lists.iter().map(|l| l[i]).collect())
+                    .collect()
+            }
+            Sampling::Lhs { samples, seed } => {
+                let mut rng = SplitMix64(seed);
+                let mut rows = vec![vec![0.0; self.parameters.len()]; samples];
+                for (k, p) in self.parameters.iter().enumerate() {
+                    let Values::Bounds { start, stop } = p.values else {
+                        continue;
+                    };
+                    let mut strata: Vec<usize> = (0..samples).collect();
+                    // Fisher-Yates.
+                    for i in (1..samples).rev() {
+                        let j = (rng.next_u64() % (i as u64 + 1)) as usize;
+                        strata.swap(i, j);
+                    }
+                    for (row, s) in rows.iter_mut().zip(strata) {
+                        let u = (s as f64 + rng.next_f64()) / samples as f64;
+                        row[k] = start + (stop - start) * u;
+                    }
+                }
+                rows
+            }
+        }
+    }
+}
+
+/// The SplitMix64 generator (Steele, Lea and Flood, 2014): a 64-bit state
+/// advanced by a fixed odd constant and mixed, the same numbers on every
+/// system. Used by [`SweepFile::points`] for Latin hypercubes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SplitMix64(pub u64);
+
+impl SplitMix64 {
+    /// The next 64 random bits.
+    pub fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// A number in [0, 1) from the top 53 bits.
+    pub fn next_f64(&mut self) -> f64 {
+        (self.next_u64() >> 11) as f64 / (1u64 << 53) as f64
+    }
+}

@@ -13,7 +13,7 @@ run = "b737.run"        # optional run file
 case = 1                # optional run case, from 1
 sampling = "factorial"  # "factorial" (default), "zip" or "lhs"
 samples = 20            # "lhs" only, at least 1
-seed = 7                # "lhs" only, an integer of at least 0
+seed = 7                # "lhs" only, an integer from 0 to 2^63 - 1
 
 [[parameter]]
 path = "alpha"
@@ -53,4 +53,18 @@ csv = "out.csv"
 - Every refusal names its line: `line N: <message>`. TOML syntax errors
   keep the TOML parser's message.
 
-The tests are `crates/ravl-io/tests/sweep_file.rs`.
+## Points
+
+`SweepFile::points` lists the sweep's points, one value per parameter in
+file order:
+
+- `factorial`: every combination, the last parameter varying fastest;
+- `zip`: the k-th values of all parameters together;
+- `lhs`: a Latin hypercube of `samples` points: each parameter's range is
+  cut into `samples` equal strata with one point in each (at a random
+  place in it), the strata shuffled per parameter (Fisher-Yates). The
+  random numbers come from SplitMix64 (`ravl_io::sweep::SplitMix64`)
+  seeded with `seed`, so a seed gives the same points on every system.
+
+The tests are `crates/ravl-io/tests/sweep_file.rs` and
+`crates/ravl-io/tests/sweep_points.rs`.

@@ -567,3 +567,109 @@ impl std::fmt::Display for SensitivityCsvError {
 }
 
 impl std::error::Error for SensitivityCsvError {}
+
+/// The header of [`sweep_sensitivity_csv`].
+pub const SWEEP_SENSITIVITY_CSV_HEADER: &str = "state,track,name,derivative,d_real,d_imag";
+
+/// One row of [`sweep_sensitivity_csv`], as [`read_sweep_sensitivity_csv`]
+/// reads it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SweepSensitivityRow {
+    /// The state, from 1.
+    pub state: usize,
+    /// The track ([`crate::eigen::track_modes`]), from 1.
+    pub track: usize,
+    /// The tracked mode's name at this state.
+    pub name: String,
+    /// The derivative's name.
+    pub derivative: String,
+    /// The eigenvalue's change per unit derivative.
+    pub change: crate::eigen::Eigenvalue,
+}
+
+/// The sensitivity tables of a sweep ([`crate::eigen::sensitivity_sweep`])
+/// as CSV ([`SWEEP_SENSITIVITY_CSV_HEADER`]), following the modes along
+/// `order` ([`crate::eigen::track_modes`]): one row per state, track and
+/// derivative, numbers in Rust's shortest round-trip form. `infos` holds
+/// each state's [`crate::names::mode_infos`]. A RAVL addition.
+///
+/// # Panics
+/// When `states`, `order` and `infos` differ in length or a track index
+/// is out of range.
+#[must_use]
+pub fn sweep_sensitivity_csv(
+    states: &[crate::eigen::SweepSensitivities],
+    order: &[Vec<usize>],
+    infos: &[Vec<crate::names::ModeInfo>],
+) -> String {
+    assert_eq!(states.len(), order.len(), "one order per state");
+    assert_eq!(states.len(), infos.len(), "one info list per state");
+    let mut out = format!("{SWEEP_SENSITIVITY_CSV_HEADER}\n");
+    for (s, ((st, o), inf)) in states.iter().zip(order).zip(infos).enumerate() {
+        for (k, &j) in o.iter().enumerate() {
+            for (d, row) in &st.table {
+                out.push_str(&format!(
+                    "{},{},{},{},{},{}\n",
+                    s + 1,
+                    k + 1,
+                    inf[j].name.label(),
+                    d.name(),
+                    row[j].re,
+                    row[j].im
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// Reads [`sweep_sensitivity_csv`]'s text back.
+///
+/// # Errors
+/// [`SensitivityCsvError`]: the line of a wrong header or of a row that is
+/// not six fields, two numbers from 1, two names and two numbers.
+pub fn read_sweep_sensitivity_csv(
+    text: &str,
+) -> Result<Vec<SweepSensitivityRow>, SensitivityCsvError> {
+    let err = |line: usize, message: String| SensitivityCsvError { line, message };
+    let mut lines = text.lines();
+    if lines.next().map(|l| l.trim_end_matches('\r')) != Some(SWEEP_SENSITIVITY_CSV_HEADER) {
+        return Err(err(
+            1,
+            format!("expected the header {SWEEP_SENSITIVITY_CSV_HEADER}"),
+        ));
+    }
+    let mut rows = Vec::new();
+    for (i, line) in lines.enumerate() {
+        let n = i + 2;
+        let f: Vec<&str> = line.trim_end_matches('\r').split(',').collect();
+        if f.len() != 6 {
+            return Err(err(n, format!("expected 6 fields, found {}", f.len())));
+        }
+        let index = |t: &str, what: &str| {
+            t.parse::<usize>()
+                .ok()
+                .filter(|&v| v > 0)
+                .ok_or_else(|| err(n, format!("not a {what} number: {t:?}")))
+        };
+        let num = |t: &str| {
+            t.parse::<f64>()
+                .map_err(|_| err(n, format!("not a number: {t:?}")))
+        };
+        let (state, track) = (index(f[0], "state")?, index(f[1], "track")?);
+        if f[2].is_empty() || f[3].is_empty() {
+            return Err(err(n, "empty name".to_string()));
+        }
+        rows.push(SweepSensitivityRow {
+            state,
+            track,
+            name: f[2].to_string(),
+            derivative: f[3].to_string(),
+            change: crate::eigen::Eigenvalue {
+                re: num(f[4])?,
+                im: num(f[5])?,
+            },
+        });
+    }
+    Ok(rows)
+}

@@ -1316,6 +1316,62 @@ pub fn plates_incidence_2d(
         .collect()
 }
 
+/// Lift coefficient of one 2D lumped-vortex plate of chord 1 on the x
+/// axis whose `n` equal panels have their own normal tilts `delta`
+/// (radians, nose up: panel i's normal is `(sin δ_i, cos δ_i)`, as AVL
+/// turns its normals by camber slope and incidence), in a unit stream
+/// at angle of attack `alpha`, with an optional image plane `image =
+/// Some((z, sign))` as in [`plates_incidence_2d`]. Exact at the given
+/// angles: tangency `(cos α + u) sin δ_i + (sin α + w) cos δ_i = 0` at
+/// each 3/4-panel point, then Kutta-Joukowski with the local velocity
+/// at each bound vortex (its own left out), resolved normal to the
+/// stream: `cl = 2 Σ Γ_i ((cos α + u_i) cos α + (sin α + w_i) sin α)`.
+/// With all `δ_i = θ` and α = 0 it is [`plates_incidence_2d`].
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., sections
+/// 5.4, 11.1 (lumped vortices on a cambered line) and 12.3; images as in
+/// section 5.6.
+pub fn plate_normals_2d(delta: &[f64], alpha: f64, image: Option<(f64, f64)>) -> f64 {
+    let n = delta.len();
+    let dx = 1.0 / n as f64;
+    let xv: Vec<f64> = (0..n).map(|j| (j as f64 + 0.25) * dx).collect();
+    // (u, w) at (x, 0) of a unit vortex at (x0, 0), without and with
+    // its image.
+    let free = |x: f64, x0: f64| (0.0, -(x - x0) / (2.0 * PI * (x - x0).powi(2)));
+    let mirror = |x: f64, x0: f64| {
+        image.map_or((0.0, 0.0), |(h, sign)| {
+            let (a, b) = (x - x0, -2.0 * h);
+            let r2 = 2.0 * PI * (a * a + b * b);
+            (sign * b / r2, -sign * a / r2)
+        })
+    };
+    let (ca, sa) = (alpha.cos(), alpha.sin());
+    let mut a = vec![vec![0.0; n + 1]; n];
+    for (i, row) in a.iter_mut().enumerate() {
+        let (s, c) = delta[i].sin_cos();
+        let xc = (i as f64 + 0.75) * dx;
+        for (cell, &x0) in row.iter_mut().zip(&xv) {
+            let (u0, w0) = free(xc, x0);
+            let (u1, w1) = mirror(xc, x0);
+            *cell = (u0 + u1) * s + (w0 + w1) * c;
+        }
+        row[n] = -(ca * s + sa * c);
+    }
+    let gamma = solve_dense(a);
+    (0..n)
+        .map(|i| {
+            let (mut u, mut w) = (0.0, 0.0);
+            for (j, (&x0, g)) in xv.iter().zip(&gamma).enumerate() {
+                let (u1, w1) = mirror(xv[i], x0);
+                let (u0, w0) = if j == i { (0.0, 0.0) } else { free(xv[i], x0) };
+                u += g * (u0 + u1);
+                w += g * (w0 + w1);
+            }
+            2.0 * gamma[i] * ((ca + u) * ca + (sa + w) * sa)
+        })
+        .sum()
+}
+
 /// [`ground_flat_plate_2d`] below a free surface (a constant-pressure
 /// boundary, AVL's `IZsym = −1`) at height `h_over_c` above the plate:
 /// the image has the plate's own circulation, so the surface cuts the
@@ -2400,6 +2456,29 @@ mod tests {
         let (c2, _) = ground_flat_plate_2d_second_order(50.0, 40);
         let want = -cla * cla / (8.0 * PI * 50.0);
         assert!((c2 / want - 1.0).abs() < 1e-3, "{c2} {want}");
+    }
+
+    #[test]
+    fn plate_normals_2d_limits() {
+        for n in [1, 4, 8] {
+            for h in [0.1, 0.5] {
+                for th in [-0.2, 0.03] {
+                    let one = plate_normals_2d(&vec![th; n], 0.0, Some((-h, -1.0)));
+                    let many = plates_incidence_2d(&[(0.0, 0.0, th)], Some((-h, -1.0)), n)[0];
+                    assert!((one / many - 1.0).abs() < 1e-12, "{n} {h} {th}");
+                }
+            }
+            // Free air: a flat plate at α has cl = 2π sin α (the lumped
+            // plate's exact 2π, the stream turned exactly); the same
+            // incidence instead of α gives 2π tan θ.
+            for al in [-0.3, 0.1] {
+                let cl = plate_normals_2d(&vec![0.0; n], al, None);
+                assert!(
+                    (cl / (2.0 * PI * al.sin()) - 1.0).abs() < 1e-12,
+                    "{n} {al} {cl}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -358,6 +358,29 @@ pub struct LeftMode {
     pub participation: [Complex; NSYS],
 }
 
+/// The condition number of each eigenvalue of `modes` (as [`eigenmodes`]
+/// returns them for `a`): the norm of its left eigenvector scaled to
+/// `w^H v = 1` with `v` of unit norm ([`left_modes`]). To first order a
+/// change `E` of `A` moves the eigenvalue by at most this number times
+/// the 2-norm of `E`, so a saved system printed to a few digits (MODE's
+/// `S` file) or a perturbed model tells how far each eigenvalue can move.
+/// AVL has no such output; this is a RAVL addition.
+///
+/// # Errors
+/// As [`left_modes`].
+pub fn condition_numbers(a: &[[f64; NSYS]; NSYS], modes: &[Mode]) -> Result<Vec<f64>, EigenError> {
+    Ok(left_modes(a, modes)?
+        .iter()
+        .map(|l| {
+            l.vector
+                .iter()
+                .map(|c| c.re * c.re + c.im * c.im)
+                .sum::<f64>()
+                .sqrt()
+        })
+        .collect())
+}
+
 /// The left eigenvectors and participation factors of `modes` (as
 /// [`eigenmodes`] returns them for `a`), one per mode in the same order.
 /// AVL has no such output; this is a RAVL addition for mode analysis.

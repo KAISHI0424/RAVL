@@ -100,7 +100,10 @@ fn every_recipe_runs() {
     // T1167: `ravl polars` reads the side file beside the .avl file.
     std::fs::copy(dir.join("wing-stab.polars"), dir.join("test-polars.polars")).unwrap();
     // T1215: test-polars.avl with a design variable on the wing tip.
-    let avl = std::fs::read_to_string(dir.join("test-polars.avl")).unwrap();
+    // Windows checks the samples out with CRLF line ends.
+    let avl = std::fs::read_to_string(dir.join("test-polars.avl"))
+        .unwrap()
+        .replace("\r\n", "\n");
     let tip = "0.2     5.0    1.0     0.6     0.0   0          0\n";
     assert_eq!(avl.matches(tip).count(), 1);
     std::fs::write(

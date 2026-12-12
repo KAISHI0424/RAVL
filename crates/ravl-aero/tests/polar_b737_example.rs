@@ -436,8 +436,8 @@ fn b737_swept_trim() {
 /// rolling and yawing moments, so the trim is not symmetric (Cl and Cn
 /// about -0.02 and -0.04 with b737's run case trimming only CL and Cm)
 /// and SYSMAT's A couples the longitudinal and lateral states. With a
-/// symmetric polar (cm 0, cl odd in alpha, cd even, no breakpoint at cl
-/// 0) on those three surfaces the trim is symmetric to round-off, the
+/// symmetric polar (cm 0, cl odd in alpha, cd even; with or without a
+/// point at cl 0, T1158) on those three surfaces the trim is symmetric to round-off, the
 /// coupling entries of A vanish (below 1e-12) and the phugoid is
 /// longitudinal again (lateral share below 1e-6, and `mode_infos` names
 /// it).
@@ -467,26 +467,27 @@ fn b737_polar_coupling_source() {
     let conditions =
         strip_conditions_in_units(&mesh, &parval, unit_scales(Some(mass)).unwrap()).unwrap();
     let in_plane = ["Fin", "Fuselage V Bottom", "Fuselage V Top"];
-    // No breakpoint at cl 0: the lookup's dcd/dcl there is the (zero)
-    // slope of the middle segment. With a breakpoint at cl 0 the slope is
-    // one-sided and the drag's response to sideslip and the lateral rates
-    // couples A again (T1158).
-    let symmetric = "re,mach,alpha,cl,cd,cm\n\
+    // A symmetric polar with a point at cl 0 (T1158: the lookup's slope
+    // there is the mean of the two segments', zero here) and one without.
+    let with_zero = "re,mach,alpha,cl,cd,cm\n\
+                     1e6,0,-8,-0.8,0.0105,0\n1e6,0,0,0,0.0062,0\n1e6,0,8,0.8,0.0105,0\n\
+                     1e8,0,-8,-0.8,0.007,0\n1e8,0,0,0,0.004,0\n1e8,0,8,0.8,0.007,0\n";
+    let without_zero = "re,mach,alpha,cl,cd,cm\n\
                      1e6,0,-8,-0.8,0.0105,0\n1e6,0,-4,-0.4,0.0068,0\n\
                      1e6,0,4,0.4,0.0068,0\n1e6,0,8,0.8,0.0105,0\n\
                      1e8,0,-8,-0.8,0.007,0\n1e8,0,-4,-0.4,0.0045,0\n\
                      1e8,0,4,0.4,0.0045,0\n1e8,0,8,0.8,0.007,0\n";
-    let polars = |fix: bool| SpanPolars {
+    let polars = |fix: Option<&str>| SpanPolars {
         tables: vec![
             read_polar_csv(&table()).unwrap(),
-            read_polar_csv(symmetric).unwrap(),
+            read_polar_csv(fix.unwrap_or(with_zero)).unwrap(),
         ],
         sections: case
             .avl
             .surfaces
             .iter()
             .map(|s| {
-                let k = usize::from(fix && in_plane.contains(&s.name.trim()));
+                let k = usize::from(fix.is_some() && in_plane.contains(&s.name.trim()));
                 vec![Some(k); s.sections.len()]
             })
             .collect(),
@@ -494,7 +495,7 @@ fn b737_polar_coupling_source() {
     let vee = parval[ip::VEE];
     let lon = [je::U, je::W, je::Q, je::TH];
     let lat = [je::V, je::P, je::R, je::PH];
-    let study = |fix: bool| {
+    let study = |fix: Option<&str>| {
         let s = PolarSession::new(polars(fix), &case.avl, &mesh, conditions.clone()).unwrap();
         let (t, _) = s
             .trim(
@@ -523,7 +524,7 @@ fn b737_polar_coupling_source() {
         let cm = t.solution.totals.loads.cm;
         (cm, coupling, lateral_share(&modes[k], vee), names[k].name)
     };
-    let (cm, coupling, share, _) = study(false);
+    let (cm, coupling, share, _) = study(None);
     eprintln!(
         "all cambered: Cl {} Cn {} coupling {coupling:e} share {share}",
         cm.x, cm.z
@@ -531,13 +532,15 @@ fn b737_polar_coupling_source() {
     assert!(cm.x.abs() > 0.01 && cm.z.abs() > 0.01, "{cm:?}");
     assert!(coupling > 1e-3, "{coupling}");
     assert!(share > 0.9, "{share}");
-    let (cm, coupling, share, name) = study(true);
-    eprintln!(
-        "symmetric in-plane polars: Cl {} Cn {} coupling {coupling:e} share {share:e}",
-        cm.x, cm.z
-    );
-    assert!(cm.x.abs() < 1e-12 && cm.z.abs() < 1e-12, "{cm:?}");
-    assert!(coupling < 1e-12, "{coupling}");
-    assert!(share < 1e-6, "{share}");
-    assert_eq!(name, ModeName::Phugoid);
+    for fix in [with_zero, without_zero] {
+        let (cm, coupling, share, name) = study(Some(fix));
+        eprintln!(
+            "symmetric in-plane polars: Cl {} Cn {} coupling {coupling:e} share {share:e}",
+            cm.x, cm.z
+        );
+        assert!(cm.x.abs() < 1e-12 && cm.z.abs() < 1e-12, "{cm:?}");
+        assert!(coupling < 1e-12, "{coupling}");
+        assert!(share < 1e-6, "{share}");
+        assert_eq!(name, ModeName::Phugoid);
+    }
 }

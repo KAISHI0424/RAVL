@@ -127,15 +127,33 @@ fn slopes_are_the_segments() {
     let t = table();
     let s = &t[0];
     let seg = |k: usize| (s.cd[k + 1] - s.cd[k]) / (s.cl[k + 1] - s.cl[k]);
-    // Inside a segment, at a row (the segment after it), at the last row
-    // (the segment before), clamped (0).
+    // Inside a segment, at an inner row (the mean of its two segments'
+    // slopes, T1158), at the first and last rows (their one segment),
+    // clamped (0).
     assert_eq!(set_at_cl(s, 0.2).dcd_dcl, seg(1));
-    assert_eq!(set_at_cl(s, 0.1).dcd_dcl, seg(1));
+    assert_eq!(set_at_cl(s, 0.1).dcd_dcl, 0.5 * (seg(0) + seg(1)));
+    assert_ne!(seg(0), seg(1));
     assert_eq!(set_at_cl(s, -0.3).dcd_dcl, seg(0));
     assert_eq!(set_at_cl(s, 0.8).dcd_dcl, seg(2));
     assert_eq!(set_at_cl(s, 2.0).dcd_dcl, 0.0);
     let mseg = |k: usize| (s.cm[k + 1] - s.cm[k]) / (s.cl[k + 1] - s.cl[k]);
     assert_eq!(set_at_cl(s, 0.2).dcm_dcl, mseg(1));
+    assert_eq!(set_at_cl(s, 0.1).dcm_dcl, 0.5 * (mseg(0) + mseg(1)));
+    // Within round-off of the inner row (ROW_SLOPE_BAND) its mean slope,
+    // the values still the segment's; farther off the segment's slope.
+    for d in [1e-16, -1e-16, 5e-13, -5e-13] {
+        let got = set_at_cl(s, 0.1 + d);
+        assert_eq!(got.dcd_dcl, 0.5 * (seg(0) + seg(1)), "{d}");
+        assert_eq!(got.dcm_dcl, 0.5 * (mseg(0) + mseg(1)), "{d}");
+        let k = if d > 0.0 { 1 } else { 0 };
+        let t = (0.1 + d - s.cl[k]) / (s.cl[k + 1] - s.cl[k]);
+        assert_eq!(got.cd, s.cd[k] + t * (s.cd[k + 1] - s.cd[k]), "{d}");
+    }
+    const { assert!(ravl_aero::polar::ROW_SLOPE_BAND == 1e-12) };
+    for d in [1e-9, -1e-9] {
+        let k = if d > 0.0 { 1 } else { 0 };
+        assert_eq!(set_at_cl(s, 0.1 + d).dcd_dcl, seg(k), "{d}");
+    }
     assert_eq!(set_at_cl(s, 0.8).dcm_dcl, mseg(2));
     assert_eq!(set_at_cl(s, -2.0).dcm_dcl, 0.0);
     // Blended in log(Re) like cd.

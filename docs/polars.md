@@ -291,9 +291,11 @@ vertical fuselage surfaces too: their section moments act about axes in
 the plane of symmetry, so they roll and yaw the airplane (Cl -0.023, Cn
 -0.039 at the trim, which holds only CL and Cm) and the phugoid picks up
 bank angle and side drift. Give surfaces in the plane of symmetry a
-symmetric polar (cm 0, cd even in cl, no breakpoint at cl 0, where the
-lookup's dcd/dcl would be one-sided) and the trim and the modes are
-symmetric again (`b737_polar_coupling_source`).
+symmetric polar (cm 0, cd even in cl) and the trim and the modes are
+symmetric again (`b737_polar_coupling_source`). At an inner table point,
+and within `ROW_SLOPE_BAND` (round-off) of one, `set_at_cl` gives the
+mean of the two segments' slopes, so such a section at zero lift has no
+one-sided drag slope.
 
 | Value | AVL (no polars) | with polars | change |
 | --- | --- | --- | --- |

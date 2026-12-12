@@ -46,9 +46,9 @@ pub struct SectionPolar {
     pub cd: f64,
     /// Section moment coefficient.
     pub cm: f64,
-    /// `dcd/dcl` of the segment used: at a row, the segment after it (the
-    /// one before at the last row); 0 when clamped or for a one-row set;
-    /// blended like `cd` between sets.
+    /// `dcd/dcl` of the segment used: at an inner row the mean of its two
+    /// segments' slopes (the first or last segment's at an end row); 0
+    /// when clamped or for a one-row set; blended like `cd` between sets.
     pub dcd_dcl: f64,
     /// `dcm/dcl`, from the same segment as `dcd_dcl`.
     pub dcm_dcl: f64,
@@ -56,11 +56,18 @@ pub struct SectionPolar {
     pub clamped: Clamped,
 }
 
+/// How near (relative to the set's largest |cl|, at least 1) a cl must be
+/// to an inner row of a polar set for [`set_at_cl`] to give that row's
+/// mean slope: round-off, so that a symmetric section at zero lift has
+/// no one-sided drag slope (T1158).
+pub const ROW_SLOPE_BAND: f64 = 1e-12;
+
 /// cd and cm of one set at `cl`: at a row whose cl equals `cl` that row
 /// exactly (the first such row in alpha order); otherwise linear in cl
 /// on the first segment (in alpha order) whose ends bracket `cl`;
 /// outside the set's cl range the row of its largest (or smallest) cl,
-/// clamped.
+/// clamped. The slopes are the segment's, but at an inner row (or within
+/// [`ROW_SLOPE_BAND`] of one) the mean of its two segments' slopes.
 ///
 /// # Panics
 /// If the set has no rows.
@@ -69,19 +76,30 @@ pub fn set_at_cl(set: &PolarSet, cl: f64) -> SectionPolar {
     let n = set.cl.len();
     let slope = |k: usize| (set.cd[k + 1] - set.cd[k]) / (set.cl[k + 1] - set.cl[k]);
     let mslope = |k: usize| (set.cm[k + 1] - set.cm[k]) / (set.cl[k + 1] - set.cl[k]);
-    let seg = |k: usize| if k + 1 < n { k } else { k - 1 };
+    // At an inner row the mean of its two segments' slopes (a symmetric
+    // section at cl 0 then has no drag slope, T1158); at an end row the
+    // one segment's.
+    let at_row = |f: &dyn Fn(usize) -> f64, k: usize| {
+        if k == 0 {
+            f(0)
+        } else if k + 1 == n {
+            f(k - 1)
+        } else {
+            0.5 * (f(k - 1) + f(k))
+        }
+    };
     let row = |k: usize, clamped: bool| SectionPolar {
         cd: set.cd[k],
         cm: set.cm[k],
         dcd_dcl: if clamped || n == 1 {
             0.0
         } else {
-            slope(seg(k))
+            at_row(&slope, k)
         },
         dcm_dcl: if clamped || n == 1 {
             0.0
         } else {
-            mslope(seg(k))
+            at_row(&mslope, k)
         },
         clamped: Clamped {
             cl: clamped,
@@ -91,15 +109,26 @@ pub fn set_at_cl(set: &PolarSet, cl: f64) -> SectionPolar {
     if let Some(k) = set.cl.iter().position(|&c| c == cl) {
         return row(k, false);
     }
+    // A cl within round-off of an inner row (a symmetric section's cl at
+    // zero sideslip is 1e-17, not 0) takes that row's mean slope; the
+    // values stay the segment's.
+    let big = set.cl.iter().fold(0.0f64, |m, c| m.max(c.abs()));
+    let near = |k: usize| (cl - set.cl[k]).abs() <= ROW_SLOPE_BAND * big.max(1.0);
     for k in 0..n.saturating_sub(1) {
         let (a, b) = (set.cl[k], set.cl[k + 1]);
         if a.min(b) < cl && cl < a.max(b) {
             let t = (cl - a) / (b - a);
+            let inner = |j: usize| j > 0 && j + 1 < n && near(j);
+            let (dcd_dcl, dcm_dcl) = match (inner(k), inner(k + 1)) {
+                (true, _) => (at_row(&slope, k), at_row(&mslope, k)),
+                (_, true) => (at_row(&slope, k + 1), at_row(&mslope, k + 1)),
+                _ => (slope(k), mslope(k)),
+            };
             return SectionPolar {
                 cd: set.cd[k] + t * (set.cd[k + 1] - set.cd[k]),
                 cm: set.cm[k] + t * (set.cm[k + 1] - set.cm[k]),
-                dcd_dcl: slope(k),
-                dcm_dcl: mslope(k),
+                dcd_dcl,
+                dcm_dcl,
                 clamped: Clamped::default(),
             };
         }

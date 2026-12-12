@@ -1,0 +1,298 @@
+//! T924: MODE's `W` command in `mode_session_with_files` with OPER's
+//! solver, against recorded AVL sessions (`tests/data/modew`, see its
+//! README): the file-name prompt, `LOWRIT`'s overwrite question (`n`,
+//! `y`, a blank answer, `No`), a folder that does not exist, `W` before
+//! `N`, and `IRUNE` choosing the run cases. The terminal text equals
+//! AVL's outside the mode listings (round-off numbers aside, as T922
+//! checks them); each file written equals AVL's in its header lines and
+//! has the same eigenvalue lines, each to AVL's printed 8 digits (RAVL
+//! lists the modes in another order, T1018).
+
+mod common;
+
+use std::path::{Path, PathBuf};
+
+use ravl_aero::operx::OperSolver;
+use ravl_dyn::modemenu::{
+    EigFiles, EigFolder, EigSave, ModeContext, ModeSession, ModeStop, mode_session_with_files,
+};
+use ravl_io::case::RunFile;
+use ravl_io::run::tables::UnitNames;
+use ravl_testdata::workspace_root;
+
+fn data() -> PathBuf {
+    workspace_root().join("tests/data/modew")
+}
+
+/// The writes a [`Recording`] saw: name, then the text or the error.
+type Writes = Vec<(String, std::io::Result<String>)>;
+
+/// A folder of files that keeps every write's name and text, in order.
+#[derive(Debug)]
+struct Recording {
+    folder: EigFolder,
+    writes: Writes,
+}
+
+impl EigFiles for Recording {
+    fn exists(&self, name: &str) -> bool {
+        self.folder.exists(name)
+    }
+
+    fn write(&mut self, name: &str, text: &str) -> std::io::Result<()> {
+        let r = self.folder.write(name, text);
+        let kept = match &r {
+            Ok(()) => Ok(text.to_string()),
+            Err(e) => Err(std::io::Error::new(e.kind(), e.to_string())),
+        };
+        self.writes.push((name.to_string(), kept));
+        r
+    }
+}
+
+/// A fresh empty folder for one test.
+fn folder(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ravl-mode-w-{}-{tag}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// Replays `<keys>` (MODE first, `quit` last) on sample `name` in an
+/// empty folder; returns the terminal text, the session's end, the
+/// writes and the folder.
+fn replay(name: &str, keys: &str, tag: &str) -> (String, Result<(), ModeStop>, Writes, PathBuf) {
+    let keys = std::fs::read_to_string(data().join(keys)).unwrap();
+    let (case, mesh) = common::load_case(name);
+    let RunFile::Read { mut tables, .. } = case.run.clone() else {
+        panic!("{name} has a .run file");
+    };
+    let units = UnitNames::from_mass(case.mass.as_ref().unwrap());
+    let title = case.avl.header.title.clone();
+    let mut solver = OperSolver::new(case, mesh);
+    let dir = folder(tag);
+    let mut files = Recording {
+        folder: EigFolder(dir.clone()),
+        writes: Vec::new(),
+    };
+    let mut irun = 1;
+    let mut s = ModeSession::default();
+    let mut lines = keys.lines();
+    assert_eq!(lines.next(), Some("mode"));
+    let (text, end) = {
+        let mut cx = ModeContext {
+            tables: &mut tables,
+            irun: &mut irun,
+            units: &units,
+            fildef: name,
+            solver: Some(&mut solver),
+        };
+        let save = EigSave {
+            title: &title,
+            files: &mut files,
+        };
+        mode_session_with_files(
+            &mut s,
+            &mut cx,
+            lines.by_ref(),
+            |_| unreachable!(),
+            Some(save),
+        )
+    };
+    if end.is_ok() {
+        assert_eq!(lines.collect::<Vec<_>>(), ["quit"], "{name}");
+    }
+    (text, end, files.writes, dir)
+}
+
+/// The text with each `EIGLST` mode block (the eigenvalue line and four
+/// vector lines) replaced by a marker.
+fn mask_modes(text: &str) -> String {
+    let mut masked = String::new();
+    let mut left = 0;
+    for l in text.split_inclusive('\n') {
+        if l.starts_with("  mode") {
+            masked.push_str("[mode]\n");
+            left = 4;
+        } else if left > 0 {
+            left -= 1;
+        } else {
+            masked.push_str(l);
+        }
+    }
+    masked
+}
+
+/// Half a unit of the last digit of a printed number.
+fn half_unit(x: &str) -> f64 {
+    0.5 * common::last_digit(x)
+}
+
+/// RAVL's eigenvalue file against AVL's: the three header lines byte for
+/// byte, then the same number of lines, each AVL line matched to one
+/// RAVL line of the same run case whose values are within AVL's printed
+/// digits; every RAVL line is matched once, and each RAVL line keeps
+/// AVL's layout (` I7, 2G18.8` with G's blanks). Returns the number of
+/// eigenvalue lines.
+fn check_file(what: &str, avl: &str, ours: &str) -> usize {
+    let a: Vec<&str> = avl.lines().collect();
+    let o: Vec<&str> = ours.lines().collect();
+    assert_eq!(a[..3], o[..3], "{what}: header");
+    assert_eq!(a.len(), o.len(), "{what}: lines");
+    let parse = |l: &str| -> (usize, [(f64, String); 2]) {
+        assert_eq!(l.len(), 44, "{what}: {l:?}");
+        let run = l[..8].trim().parse().unwrap();
+        let v = |s: &str| (s.trim().parse::<f64>().unwrap(), s.trim().to_string());
+        (run, [v(&l[8..26]), v(&l[26..44])])
+    };
+    let ours: Vec<_> = o[3..].iter().map(|l| parse(l)).collect();
+    let mut used = vec![false; ours.len()];
+    for l in &a[3..] {
+        let (run, [(re, tre), (im, tim)]) = parse(l);
+        let hit = (0..ours.len()).find(|&k| {
+            let (r, [(ore, _), (oim, _)]) = &ours[k];
+            !used[k]
+                && *r == run
+                && (ore - re).abs() <= 1.0001 * half_unit(&tre)
+                && (oim - im).abs() <= 1.0001 * half_unit(&tim)
+        });
+        let k =
+            hit.unwrap_or_else(|| panic!("{what}: no RAVL line for {l:?} in\n{}", o.join("\n")));
+        used[k] = true;
+    }
+    a.len() - 3
+}
+
+fn read(dir: &Path, name: &str) -> String {
+    std::fs::read_to_string(dir.join(name)).unwrap()
+}
+
+#[test]
+fn w_writes_and_asks_as_avl_does() {
+    let (text, end, writes, dir) = replay("plane", "plane-w.keys", "plane");
+    assert_eq!(end, Ok(()));
+    let log = read(&data(), "plane-w.log").replace("\r\n", "\n");
+    let noise = common::compare_replay(mask_modes(&log).as_bytes(), mask_modes(&text).as_bytes());
+    eprintln!("plane-w: {noise} round-off numbers differ");
+    // Six writes: header only, the overwrite, other.eig, its overwrite,
+    // and twice the folder that does not exist (nothing printed).
+    let names: Vec<&str> = writes.iter().map(|w| w.0.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "plane.eig",
+            "plane.eig",
+            "other.eig",
+            "other.eig",
+            "nodir/x.eig",
+            "nodir/x.eig"
+        ]
+    );
+    let before = read(&data(), "plane-before-n.eig");
+    assert_eq!(writes[0].1.as_ref().unwrap(), &before);
+    assert!(writes[4].1.is_err() && writes[5].1.is_err());
+    // What the folder holds at the end, against AVL's.
+    assert_eq!(
+        check_file(
+            "plane.eig",
+            &read(&data(), "plane-w.eig"),
+            &read(&dir, "plane.eig")
+        ),
+        8
+    );
+    assert_eq!(
+        check_file(
+            "other.eig",
+            &read(&data(), "other-w.eig"),
+            &read(&dir, "other.eig")
+        ),
+        8
+    );
+    // The two other.eig writes saw the same modes.
+    assert_eq!(writes[2].1.as_ref().unwrap(), writes[3].1.as_ref().unwrap());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn w_before_n_writes_the_header() {
+    let (text, end, writes, dir) = replay("plane", "plane-before-n.keys", "before");
+    assert_eq!(end, Ok(()));
+    assert!(text.contains(" .MODE   c>   Enter eigenvalue save filename: plane.eig\n"));
+    assert_eq!(writes.len(), 1);
+    assert_eq!(read(&dir, "plane.eig"), read(&data(), "plane-before-n.eig"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn w_writes_the_chosen_run_cases() {
+    let (text, end, writes, dir) = replay("supra", "supra-w.keys", "supra");
+    assert_eq!(end, Ok(()));
+    let log = read(&data(), "supra-w.log").replace("\r\n", "\n");
+    let noise = common::compare_replay(mask_modes(&log).as_bytes(), mask_modes(&text).as_bytes());
+    eprintln!("supra-w: {noise} round-off numbers differ");
+    assert_eq!(writes.len(), 2);
+    assert_eq!(
+        check_file(
+            "supra.eig",
+            &read(&data(), "supra-w.eig"),
+            &read(&dir, "supra.eig")
+        ),
+        40
+    );
+    assert_eq!(
+        check_file(
+            "supra2.eig",
+            &read(&data(), "supra2-w.eig"),
+            &read(&dir, "supra2.eig")
+        ),
+        8
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn w_stops_where_the_input_ends() {
+    // The input ends at the name, then at the overwrite question.
+    let dir = folder("ends");
+    std::fs::write(dir.join("plane.eig"), "old").unwrap();
+    for (keys, writes) in [("mode\nw\n", 0), ("mode\nw\n\n", 0)] {
+        let (case, mesh) = common::load_case("plane");
+        let RunFile::Read { mut tables, .. } = case.run.clone() else {
+            panic!()
+        };
+        let units = UnitNames::from_mass(case.mass.as_ref().unwrap());
+        let mut solver = OperSolver::new(case, mesh);
+        let mut files = Recording {
+            folder: EigFolder(dir.clone()),
+            writes: Vec::new(),
+        };
+        let mut irun = 1;
+        let mut cx = ModeContext {
+            tables: &mut tables,
+            irun: &mut irun,
+            units: &units,
+            fildef: "plane",
+            solver: Some(&mut solver),
+        };
+        let save = EigSave {
+            title: "t",
+            files: &mut files,
+        };
+        let (text, end) = mode_session_with_files(
+            &mut ModeSession::default(),
+            &mut cx,
+            keys.lines().skip(1),
+            |_| unreachable!(),
+            Some(save),
+        );
+        assert_eq!(end, Err(ModeStop::InputEnded), "{keys:?}");
+        assert_eq!(files.writes.len(), writes);
+        assert_eq!(
+            text.ends_with(" File  plane.eig  exists.  Overwrite?  Y\n"),
+            keys.ends_with("\n\n"),
+            "{text}"
+        );
+    }
+    assert_eq!(read(&dir, "plane.eig"), "old");
+    let _ = std::fs::remove_dir_all(dir);
+}

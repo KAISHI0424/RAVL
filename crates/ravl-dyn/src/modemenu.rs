@@ -6,7 +6,7 @@ use ravl_io::run::tables::{IPTOT, Parameter, UnitNames};
 
 use ravl_io::userio::getint_fields;
 
-use crate::eigen::{EigData, Mode, read_eig_file};
+use crate::eigen::{EigData, Mode, eig_file, read_eig_file};
 use crate::listing::{mode_list, run_list};
 use crate::modetime::{TimeMenu, time_menu};
 use crate::parmod::{ParmodState, ParmodStop, parmod};
@@ -298,6 +298,120 @@ pub struct ModeContext<'a> {
     pub solver: Option<&'a mut dyn ModeSolver>,
 }
 
+/// Where MODE's `W` command writes eigenvalue files, by the name typed
+/// (relative to where AVL runs).
+pub trait EigFiles {
+    /// Whether a file of that name exists (`EIGOUT`'s `OPEN` with
+    /// `STATUS='OLD'` works), so `LOWRIT` asks before overwriting it.
+    fn exists(&self, name: &str) -> bool;
+
+    /// Writes the whole file, replacing any old one. An `Err` is
+    /// `EIGOUT`'s silent `OPEN` error (label 80).
+    ///
+    /// # Errors
+    /// The file could not be written.
+    fn write(&mut self, name: &str, text: &str) -> std::io::Result<()>;
+}
+
+/// [`EigFiles`] in a folder of the file system.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EigFolder(pub std::path::PathBuf);
+
+impl EigFiles for EigFolder {
+    fn exists(&self, name: &str) -> bool {
+        self.0.join(name).is_file()
+    }
+
+    fn write(&mut self, name: &str, text: &str) -> std::io::Result<()> {
+        std::fs::write(self.0.join(name), text)
+    }
+}
+
+/// What MODE's `W` command needs: the configuration title (`TITLE`, the
+/// file's first line) and where files go.
+pub struct EigSave<'a> {
+    /// `TITLE`, the `.avl` file's title.
+    pub title: &'a str,
+    /// Where the file is written.
+    pub files: &'a mut dyn EigFiles,
+}
+
+impl std::fmt::Debug for EigSave<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EigSave")
+            .field("title", &self.title)
+            .finish_non_exhaustive()
+    }
+}
+
+/// MODE's `W` command: the file-name prompt (the last name `D` or `W`
+/// used, or [`default_eig_name`] of `fildef`, kept on a blank answer),
+/// `LOWRIT`'s question when the file exists (an answer starting with `N`
+/// or `n` keeps the file: "Eigenvalues not saved."; anything else,
+/// a blank line too, overwrites it), then [`eig_file`] of the
+/// eigenvalues `N` or `C` left for `IRUNE`'s run case, or for every run
+/// case of `nrun` when `IRUNE` is 0 (none for a case never computed, so
+/// `W` before `N` writes the three header lines). A failed write prints
+/// nothing, as `EIGOUT`'s `OPEN` error. The terminal text goes to `out`,
+/// also when the input ends.
+///
+/// `LOWRIT` shows the name up to and with its first blank (AVL's
+/// `FNAME(1:K)`, the whole name and one blank for a name without one).
+///
+/// # Errors
+/// [`NameMissing`] when `input` has no line for the name or the answer.
+// Ported from AVL 3.52 amode.f: MODE (W command)
+// Ported from AVL 3.52 amode.f: EIGOUT
+// Ported from AVL 3.52 avl.f: LOWRIT
+pub fn save_command<'i>(
+    s: &mut ModeSession,
+    nrun: usize,
+    fildef: &str,
+    save: &mut EigSave<'_>,
+    input: &mut impl Iterator<Item = &'i str>,
+    out: &mut String,
+) -> Result<(), NameMissing> {
+    let ov = &mut s.overlay;
+    if ov.file.starts_with(' ') || ov.file.is_empty() {
+        ov.file = default_eig_name(fildef);
+    }
+    let shown = ov.file.trim_end_matches(' ');
+    let shown = if shown.is_empty() { " " } else { shown };
+    out.push_str(&format!(" Enter eigenvalue save filename: {shown}\n"));
+    let answer: String = input.next().ok_or(NameMissing)?.chars().take(256).collect();
+    if !answer.trim_matches(' ').is_empty() {
+        ov.file = answer;
+    }
+    let name = ov.file.trim_end_matches(' ').to_string();
+    if save.files.exists(&name) {
+        let padded: String = format!("{:<256}", ov.file).chars().take(256).collect();
+        let k = padded.find(' ').map_or(0, |k| k + 1);
+        out.push_str(&format!(" File  {} exists.  Overwrite?  Y\n", &padded[..k]));
+        let ans = input.next().ok_or(NameMissing)?;
+        if matches!(ans.chars().next(), Some('N' | 'n')) {
+            out.push_str(" Eigenvalues not saved.\n");
+            return Ok(());
+        }
+    }
+    let (ir1, ir2) = if s.irune == 0 {
+        (1, nrun)
+    } else {
+        (s.irune, s.irune)
+    };
+    let runs: Vec<_> = (ir1..=ir2)
+        .map(|ir| {
+            let values = s
+                .modes
+                .get(ir - 1)
+                .map_or_else(Vec::new, |m| m.iter().map(|mode| mode.value).collect());
+            (ir, values)
+        })
+        .collect();
+    // EIGOUT's OPEN error (label 80) prints nothing.
+    let _ = save.files.write(&name, &eig_file(save.title, &runs));
+    Ok(())
+}
+
 const UNSUPPORTED: [&str; 12] = [
     "N   ", "C   ", "S   ", "SC  ", "W   ", "P   ", "B   ", "R   ", "X   ", "A   ", "H   ", "U   ",
 ];
@@ -356,7 +470,24 @@ pub fn mode_session<'i>(
     s: &mut ModeSession,
     cx: &mut ModeContext<'_>,
     input: impl IntoIterator<Item = &'i str>,
+    read: impl FnMut(&str) -> std::io::Result<String>,
+) -> (String, Result<(), ModeStop>) {
+    mode_session_with_files(s, cx, input, read, None)
+}
+
+/// [`mode_session`] with MODE's `W` command when `save` is given
+/// ([`save_command`]; without it `W` stops the replay as unsupported).
+///
+/// # Errors
+/// As [`mode_session`]; `W` stops it with [`ModeStop::InputEnded`] when
+/// the input ends at its file name or overwrite question.
+// Ported from AVL 3.52 amode.f: MODE (menu loop)
+pub fn mode_session_with_files<'i>(
+    s: &mut ModeSession,
+    cx: &mut ModeContext<'_>,
+    input: impl IntoIterator<Item = &'i str>,
     mut read: impl FnMut(&str) -> std::io::Result<String>,
+    mut save: Option<EigSave<'_>>,
 ) -> (String, Result<(), ModeStop>) {
     let mut lines = input.into_iter();
     let irun0 = *cx.irun;
@@ -426,6 +557,12 @@ pub fn mode_session<'i>(
             "Z   " => {
                 out.push_str(" No plot to zoom\n");
                 menu = false;
+            }
+            "W   " if save.is_some() => {
+                let save = save.as_mut().expect("checked by the guard");
+                if save_command(s, cx.tables.nrun, cx.fildef, save, &mut lines, &mut out).is_err() {
+                    break Err(ModeStop::InputEnded);
+                }
             }
             "N   " | "C   " if cx.solver.is_some() => {
                 if let Err(e) = eigenmode_command(s, cx, com == "C   ", &mut out) {

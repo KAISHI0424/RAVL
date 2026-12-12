@@ -138,7 +138,12 @@ fn every_recipe_runs() {
             String::from_utf8_lossy(&out.stderr)
         );
         if !want.is_empty() {
-            assert_eq!(String::from_utf8_lossy(&out.stdout), *want, "{line}");
+            // Windows prints the folder's separator as a backslash.
+            assert_eq!(
+                String::from_utf8_lossy(&out.stdout).replace('\\', "/"),
+                *want,
+                "{line}"
+            );
             shown += 1;
         }
     }

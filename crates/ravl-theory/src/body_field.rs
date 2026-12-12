@@ -1,7 +1,8 @@
 //! AVL's body field at the surfaces against slender-body theory (T2009,
 //! T2010, T2011), the bodies' effect on the wing lift (T2012) and the
 //! bound-leg body-velocity force (T2013) and the bodies' own derivatives
-//! (T2016), rates (T2018) and their Mach trend (T2020): shared by the tests and the
+//! (T2016), rates (T2018), their Mach trend (T2020) and a body near the
+//! ground (T2022): shared by the tests and the
 //! theory page's table.
 
 use crate::analytic;
@@ -585,4 +586,82 @@ pub fn body_mach_derivatives(case: &str) -> Vec<[f64; 3]> {
             ]
         })
         .collect()
+}
+
+/// The heights of [`body_ground`], in body diameters below the axis (T2022).
+pub const GROUND_HEIGHTS: [f64; 5] = [1.0, 1.5, 2.0, 3.0, 5.0];
+
+/// A sample's single body near a ground plane (T2022).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BodyGround {
+    /// Body `[Fx, Fy, Fz, Mx, My, Mz]` coefficients in free air at α = 0.05.
+    pub free: [f64; 6],
+    /// The same with the ground at each of [`GROUND_HEIGHTS`].
+    pub ground: Vec<[f64; 6]>,
+    /// Lagally image theory's CFz at each height.
+    pub theory: Vec<f64>,
+}
+
+/// The [`BodyGround`] of sample `case`'s only body, its surfaces removed.
+/// The theory is Lagally's force `−ρ m w` of the wall's image source
+/// line on the body's sources: `CFz = −2 Σ ΔS w̃ / Sref` with `w̃` from
+/// [`analytic::source_line_velocity`] on the image axis.
+pub fn body_ground(case: &str) -> BodyGround {
+    let (f0, mesh0) = bodies_only(case);
+    let path = ravl_testdata::sample_path(&format!("{case}.avl"));
+    let dir = path.parent().unwrap();
+    assert_eq!(mesh0.bodies.len(), 1, "{case}");
+    let b = &mesh0.bodies[0];
+    let nodes = mesh0.body_nodes[b.first_node..b.first_node + b.n_nodes].to_vec();
+    let d = 2.0 * nodes.iter().map(|n| n.radius).fold(0.0, f64::max);
+    let za = nodes[nodes.len() / 2].point.z;
+    let run = |izsym: i32, zsym: f64| {
+        let mut f = f0.clone();
+        f.header.izsym = izsym;
+        f.header.zsym = zsym;
+        let mesh = Mesh::from_avl(&f, dir, false).unwrap();
+        let op = OperatingPoint {
+            alpha: 0.05,
+            beta: 0.0,
+            wrot: Vec3::ZERO,
+            delcon: vec![0.0; mesh.n_controls],
+            mach: 0.0,
+            xyz_ref: f.header.xyz_ref,
+            cdref: 0.0,
+        };
+        let s = solve(&f, &mesh, &op, &vec![0.0; mesh.n_designs]).unwrap();
+        let body = &s.bodies[0];
+        [
+            body.cf.x, body.cf.y, body.cf.z, body.cm.x, body.cm.y, body.cm.z,
+        ]
+    };
+    let sref = f0.header.sref_used();
+    let mut out = BodyGround {
+        free: run(0, 0.0),
+        ground: Vec::new(),
+        theory: Vec::new(),
+    };
+    for hd in GROUND_HEIGHTS {
+        let zg = za - hd * d;
+        out.ground.push(run(1, zg));
+        let image: Vec<[f64; 3]> = nodes
+            .iter()
+            .map(|n| [n.point.x, 2.0 * zg - n.point.z, n.radius])
+            .collect();
+        out.theory.push(
+            nodes
+                .windows(2)
+                .map(|w| {
+                    let ds = PI * (w[1].radius.powi(2) - w[0].radius.powi(2));
+                    let p = [
+                        0.5 * (w[0].point.x + w[1].point.x),
+                        0.0,
+                        0.5 * (w[0].point.z + w[1].point.z),
+                    ];
+                    -2.0 * ds * analytic::source_line_velocity(&image, p, 20_000)[2] / sref
+                })
+                .sum(),
+        );
+    }
+    out
 }

@@ -56,6 +56,7 @@ In [`crates/ravl-theory/tests/controls.rs`](../../crates/ravl-theory/tests/contr
 - `flap_cm_ground.rs` (T2065): the 2D flap plate's `cm` about c/4 over the ground equals the moment of `plate_flap_2d_loads` within 5e-5.
 - `flap_cdi_ground.rs` (T2069) and `flap_span_load.rs` (T2071): on an AR 8 rectangular wing in free air the flap's span load over α's rises from 0.986 at the root to 1.148 at the tip strip, so its span efficiency is 0.956 against 0.972 and its `CDi/CL²` 1.7% higher (6.2% at `h/c` 0.25 over the ground).
 - `flap_tip_mesh.rs` (T2073): the flap's tip-strip shape ratio is 1.161, 1.148, 1.140 and 1.137 with 4, 8, 16 and 32 chordwise vortices, and doubling the strips changes it by less than 1e-4.
+- `part_span_flap_cdi.rs` (T2075): flaps on the inner 50% and 70% of an AR 8 wing give span efficiencies 0.555 and 0.799 against Prandtl's lifting line with a step, 0.540 and 0.792.
 
 ## Differences found
 

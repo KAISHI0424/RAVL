@@ -94,36 +94,13 @@ const LABELS: [&str; 9] = [
     "phugoid, imaginary (rad/s)",
 ];
 
-/// T1153: the Dutch roll (the oscillation whose unit eigenvector has the
-/// largest sideslip component |v|, not `mode_infos`' name alone) and the
-/// roll mode (the most negative real eigenvalue whose vector is mostly
-/// lateral: v, p, r, phi): Dutch roll real and imaginary parts, roll
-/// mode's eigenvalue.
-fn lateral(modes: &[Mode]) -> [f64; 3] {
-    use ravl_dyn::sysmat::je;
-    let norm = |m: &Mode, k: usize| m.vector[k].re.hypot(m.vector[k].im);
-    let dr = modes
-        .iter()
-        .filter(|m| m.value.im > 0.0)
-        .max_by(|a, b| norm(a, je::V).total_cmp(&norm(b, je::V)))
-        .expect("an oscillation");
-    let lat = |m: &Mode| {
-        [je::V, je::P, je::R, je::PH]
-            .iter()
-            .map(|&k| norm(m, k).powi(2))
-            .sum::<f64>()
-    };
-    let lon = |m: &Mode| {
-        [je::U, je::W, je::Q, je::TH]
-            .iter()
-            .map(|&k| norm(m, k).powi(2))
-            .sum::<f64>()
-    };
-    let roll = modes
-        .iter()
-        .filter(|m| m.value.im == 0.0 && m.value.re < -1e-6 && lat(m) > lon(m))
-        .min_by(|a, b| a.value.re.total_cmp(&b.value.re))
-        .expect("a roll mode");
+/// T1153/T1154: the Dutch roll and the roll mode picked by eigenvector
+/// content (`ravl_dyn::names::dutch_roll`, `roll_mode`; with the polars'
+/// drag `mode_infos` alone mislabels the phugoid): Dutch roll real and
+/// imaginary parts, roll mode's eigenvalue.
+fn lateral(modes: &[Mode], vee: f64) -> [f64; 3] {
+    let dr = &modes[ravl_dyn::names::dutch_roll(modes, vee).expect("a Dutch roll")];
+    let roll = &modes[ravl_dyn::names::roll_mode(modes, vee).expect("a roll mode")];
     [dr.value.re, dr.value.im, roll.value.re]
 }
 
@@ -418,7 +395,7 @@ fn b737_swept_trim() {
     let (ma, mb) = (modes_of(&t1.solution), modes_of(&t2.solution));
     let a = values(&t1, &ma, vee);
     let b = values(&t2, &mb, vee);
-    let (la, lb) = (lateral(&ma), lateral(&mb));
+    let (la, lb) = (lateral(&ma, vee), lateral(&mb, vee));
     let labels: Vec<&str> = LABELS.iter().chain(&LATERAL_LABELS).copied().collect();
     let a: Vec<f64> = a.iter().chain(&la).copied().collect();
     let b: Vec<f64> = b.iter().chain(&lb).copied().collect();

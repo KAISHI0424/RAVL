@@ -64,6 +64,16 @@ In [`crates/ravl-theory/tests/controls.rs`](../../crates/ravl-theory/tests/contr
 - `adverse_yaw_surface.rs` (T2083): the surface raises the adverse-yaw ratio to ×1.573 and ×1.220; the combined model gives ×1.519 and ×1.193, the plain image line ×1.438 and ×1.181.
 - `elevator_ground.rs` (T2085): the ground raises a tail's elevator power `CL_δe` ×1.406 at wing h/c 0.25 and ×1.066 at 1 for the tail alone (combined image-line model ×1.425 and ×1.074), but only ×1.354 and ×1.045 with the wing ahead; `Cm_δe` gains as the tail alone (×1.403 and ×1.067).
 - `tail_upwash_ground.rs` (T2086): the wing's pickup of the tail's upwash, 0.0461 of the tail's lift change in free air, falls to ×0.480 at h/c 1 and ×0.061 at 0.25; one horseshoe with its ground image (`analytic::horseshoe_upwash`) gives ×0.495 and ×0.064.
+- `tail_rate_arm.rs` (T2113), `tail_damping_ground.rs` (T2115), `tail_damping_surface.rs` (T2117) and `tail_rates_mach.rs` (T2119): a horizontal tail alone (chord 0.2, AR 4). With the rate arm at its three-quarter chord Etkin's `Cm_q` is within 1.8%, 0.5% and 0.13% of AVL's at arms of 2, 4 and 8 tail chords; at arm 4 the pitch damping follows the tail's own `CL_α` near the ground, under a free surface and at Mach:
+
+| Case | `CL_α` gain | `CL_q` gain | `Cm_q` gain |
+|---|---|---|---|
+| Ground, `h/c` 1 | 1.1093 | 1.1078 | 1.1089 |
+| Ground, `h/c` 0.25 | 1.7044 | 1.6901 | 1.7029 |
+| Surface, `h/c` 1 | 0.9101 | 0.9114 | 0.9105 |
+| Surface, `h/c` 0.25 | 0.7036 | 0.7081 | 0.7041 |
+| Mach 0.5 | 1.08091 | 1.08170 | 1.08115 |
+| Mach 0.7 | 1.18772 | 1.19000 | 1.18839 |
 
 ## Differences found
 

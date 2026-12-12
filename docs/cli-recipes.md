@@ -119,6 +119,14 @@ loads/vanilla_case4.csv
 loads/vanilla_case5.csv
 ```
 
+`--json` writes the same loads as one JSON object (see
+[cli-json.md](cli-json.md)), for a script that reads them without a CSV
+parser:
+
+```console
+$ ravl loads vanilla.avl --case 5 --json -o vanilla-loads.json
+```
+
 ## Where the time goes
 
 `--timing` prints how long each stage of each run case took on stderr

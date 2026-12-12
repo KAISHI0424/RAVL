@@ -62,7 +62,7 @@ fn run(dir: &Path, line: &str) -> std::process::Output {
 fn every_recipe_runs() {
     let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
     let list = recipes(&page);
-    assert_eq!(list.len(), 58);
+    assert_eq!(list.len(), 59);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -145,6 +145,7 @@ fn every_recipe_runs() {
         "test-root-tip.csv",
         "test-flap.csv",
         "test-polars.json",
+        "vanilla-loads.json",
     ] {
         assert!(dir.join(file).is_file(), "{file}");
     }
@@ -254,6 +255,16 @@ fn every_recipe_runs() {
             .unwrap();
     assert_eq!(json["polars"], "wing-stab.polars");
     assert_eq!(json["alphas"].as_array().unwrap().len(), 3);
+    // T1212: the loads JSON holds the CSV's loads of run case 5.
+    let loads: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("vanilla-loads.json")).unwrap())
+            .unwrap();
+    assert_eq!(loads["case"], 5);
+    let csv = std::fs::read_to_string(dir.join("loads/vanilla_case5.csv")).unwrap();
+    assert_eq!(
+        loads["loads"].as_array().unwrap().len(),
+        csv.lines().count() - 1
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

@@ -4,6 +4,7 @@
 //! sub.run), equal to `sweep_file_csv` on the loaded base case; files it
 //! names that are missing reported with their resolved paths; a trimmed
 //! base case refused with AVL's `variable -> constraint` names.
+//! T1248: `run_sweep_file_to` writes the text to the `csv` key's file.
 
 use ravl_aero::exec::{AxisOptions, CaseValues, case_values, operating_point};
 use ravl_aero::sweep::{RunSweepError, run_sweep_file, sweep_file_csv};
@@ -214,5 +215,78 @@ fn trimmed_or_missing_base_case_is_refused() {
             .to_string(),
         "run case 3: does not exist (2 read)"
     );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn csv_key_writes_the_text() {
+    use ravl_aero::sweep::{SweepOutput, run_sweep_file_to};
+    let axes = AxisOptions::default();
+    let all = ["sub.avl", "sub.dat", "sub.run"];
+    let base = std::fs::read_to_string(data().join("sweep.toml")).unwrap();
+    let want = run_sweep_file(&data().join("sweep.toml"), axes, false).unwrap();
+
+    // No csv key: the text.
+    assert_eq!(
+        run_sweep_file_to(&data().join("sweep.toml"), axes, false).unwrap(),
+        SweepOutput::Text(want.clone())
+    );
+
+    // A csv key: written byte for byte, an old file replaced.
+    let d = folder(
+        "csv",
+        &base.replace("[output]", "[output]\ncsv = \"out/sweep.csv\""),
+        &all,
+    );
+    std::fs::create_dir(d.join("out")).unwrap();
+    std::fs::write(
+        d.join("out/sweep.csv"),
+        "old text that is longer than nothing\n".repeat(50),
+    )
+    .unwrap();
+    assert_eq!(
+        run_sweep_file_to(&d.join("sweep.toml"), axes, false).unwrap(),
+        SweepOutput::Written(d.join("out/sweep.csv"))
+    );
+    assert_eq!(
+        std::fs::read(d.join("out/sweep.csv")).unwrap(),
+        want.as_bytes()
+    );
+    let _ = std::fs::remove_dir_all(&d);
+
+    // A missing folder is named by its resolved path and not created.
+    let d = folder(
+        "csv-nodir",
+        &base.replace("[output]", "[output]\ncsv = \"gone/sweep.csv\""),
+        &all,
+    );
+    let e = run_sweep_file_to(&d.join("sweep.toml"), axes, false).unwrap_err();
+    match &e {
+        RunSweepError::Write { path, .. } => assert_eq!(path, &d.join("gone/sweep.csv")),
+        other => panic!("{other:?}"),
+    }
+    assert!(
+        e.to_string().starts_with(&format!(
+            "csv file {}: ",
+            d.join("gone/sweep.csv").display()
+        )),
+        "{e}"
+    );
+    assert!(!d.join("gone").exists());
+    let _ = std::fs::remove_dir_all(&d);
+
+    // A failing sweep writes nothing.
+    let d = folder(
+        "csv-fail",
+        &base
+            .replace("case = 1", "case = 2")
+            .replace("[output]", "[output]\ncsv = \"sweep.csv\""),
+        &all,
+    );
+    assert!(matches!(
+        run_sweep_file_to(&d.join("sweep.toml"), axes, false),
+        Err(RunSweepError::Base { case: 2, .. })
+    ));
+    assert!(!d.join("sweep.csv").exists());
     let _ = std::fs::remove_dir_all(&d);
 }

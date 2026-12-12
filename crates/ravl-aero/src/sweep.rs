@@ -710,6 +710,14 @@ pub enum RunSweepError {
     },
     /// The sweep's parameters or columns ([`sweep_file_csv`]).
     Sweep(SweepFileError),
+    /// The `csv` file could not be written ([`run_sweep_file_to`]): its
+    /// resolved path and the system's message.
+    Write {
+        /// The resolved path.
+        path: std::path::PathBuf,
+        /// The system's message.
+        message: String,
+    },
 }
 
 impl std::fmt::Display for RunSweepError {
@@ -725,6 +733,9 @@ impl std::fmt::Display for RunSweepError {
             Self::Mesh { path, message } => write!(f, "{}: {message}", path.display()),
             Self::Base { case, message } => write!(f, "run case {case}: {message}"),
             Self::Sweep(e) => e.fmt(f),
+            Self::Write { path, message } => {
+                write!(f, "csv file {}: {message}", path.display())
+            }
         }
     }
 }
@@ -768,7 +779,7 @@ fn base_message(e: &crate::exec::DirectError, controls: &[&str]) -> String {
 /// base ([`crate::exec::case_values`], design changes zero) and return
 /// [`sweep_file_csv`]'s text. A `mass` or `run` file the sweep names must
 /// exist; companions may be missing, as at AVL's start-up. The `csv` key
-/// is left to the caller.
+/// is ignored here: [`run_sweep_file_to`] writes that file.
 ///
 /// # Errors
 /// [`RunSweepError`]: a file that can't be read (named with its resolved
@@ -780,6 +791,53 @@ pub fn run_sweep_file(
     axes: AxisOptions,
     fast: bool,
 ) -> Result<String, RunSweepError> {
+    run_parsed(path, axes, fast).map(|(_, text)| text)
+}
+
+/// What [`run_sweep_file_to`] produced.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SweepOutput {
+    /// The CSV text was written to this file (the sweep file's `csv`,
+    /// resolved from its folder).
+    Written(std::path::PathBuf),
+    /// The sweep file names no `csv`: the text.
+    Text(String),
+}
+
+/// [`run_sweep_file`], then the text written to the sweep file's `csv`
+/// path (relative to the sweep file's folder; an existing file is
+/// replaced) or, when it names none, returned. Nothing is written when
+/// the sweep fails.
+///
+/// # Errors
+/// [`run_sweep_file`]'s, and [`RunSweepError::Write`] when the file can't
+/// be written (a missing folder is not created).
+pub fn run_sweep_file_to(
+    path: &std::path::Path,
+    axes: AxisOptions,
+    fast: bool,
+) -> Result<SweepOutput, RunSweepError> {
+    let (sweep, text) = run_parsed(path, axes, fast)?;
+    match &sweep.csv {
+        None => Ok(SweepOutput::Text(text)),
+        Some(name) => {
+            let dir = path.parent().unwrap_or(std::path::Path::new(""));
+            let out = dir.join(name);
+            std::fs::write(&out, text).map_err(|e| RunSweepError::Write {
+                path: out.clone(),
+                message: e.to_string(),
+            })?;
+            Ok(SweepOutput::Written(out))
+        }
+    }
+}
+
+/// [`run_sweep_file`] keeping the parsed sweep file.
+fn run_parsed(
+    path: &std::path::Path,
+    axes: AxisOptions,
+    fast: bool,
+) -> Result<(ravl_io::sweep::SweepFile, String), RunSweepError> {
     let read_err = |what, p: &std::path::Path, e: std::io::Error| RunSweepError::Read {
         what,
         path: p.to_path_buf(),
@@ -821,6 +879,7 @@ pub fn run_sweep_file(
             message: base_message(&e, &controls),
         })?;
     let deldes = vec![0.0; case.avl.design_names().len()];
-    sweep_file_csv(&sweep, &case.avl, &mesh, &base, &deldes, axes, fast)
-        .map_err(RunSweepError::Sweep)
+    let text = sweep_file_csv(&sweep, &case.avl, &mesh, &base, &deldes, axes, fast)
+        .map_err(RunSweepError::Sweep)?;
+    Ok((sweep, text))
 }

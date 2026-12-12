@@ -12,7 +12,7 @@
 //! (the crossflow) and of sources of density `U cos α dS/dx` with
 //! `S = π R²` (the displacement). The test integrates both along the pod
 //! axis with `R(x)` and the axis height taken piecewise linear between
-//! AVL's body nodes (20 000 midpoint steps).
+//! AVL's body nodes (20 000 midpoint steps, `analytic::slender_body_velocity`).
 //!
 //! Findings:
 //! - AVL's body field is slender-body theory: beyond 15 body radii the
@@ -39,6 +39,7 @@ use ravl_aero::{
 use ravl_geom::Vec3;
 use ravl_geom::mesh::{BodyNode, Mesh};
 use ravl_io::avl::parse_avl;
+use ravl_theory::analytic;
 use std::f64::consts::PI;
 
 /// 5° in radians.
@@ -58,25 +59,14 @@ fn radius(nodes: &[BodyNode], x: f64) -> (f64, f64) {
     )
 }
 
-/// Slender-body `(w per unit sin α, u per unit cos α)` at `p`.
+/// Slender-body `(w per unit sin α, u per unit cos α)` at `p`
+/// ([`analytic::slender_body_velocity`], 20 000 steps).
 fn slender(nodes: &[BodyNode], p: Vec3) -> (f64, f64) {
-    let n: u32 = 20_000;
-    let (x0, x1) = (nodes[0].point.x, nodes[nodes.len() - 1].point.x);
-    let h = (x1 - x0) / f64::from(n);
-    let (mut w, mut u) = (0.0, 0.0);
-    for k in 0..n {
-        let xm = x0 + (f64::from(k) + 0.5) * h;
-        let (rm, zm) = radius(nodes, xm);
-        let (ra, _) = radius(nodes, xm - 0.5 * h);
-        let (rb, _) = radius(nodes, xm + 0.5 * h);
-        let d = Vec3::new(p.x - xm, p.y, p.z - zm);
-        let r2 = d.x * d.x + d.y * d.y + d.z * d.z;
-        let r3 = r2 * r2.sqrt();
-        let m = -2.0 * PI * rm * rm * h;
-        w += m * (3.0 * d.z * d.z / r2 - 1.0) / (4.0 * PI * r3);
-        let q = PI * (rb * rb - ra * ra);
-        u += q * d.x / (4.0 * PI * r3);
-    }
+    let axis: Vec<[f64; 3]> = nodes
+        .iter()
+        .map(|n| [n.point.x, n.point.z, n.radius])
+        .collect();
+    let [w, u] = analytic::slender_body_velocity(&axis, [p.x, p.y, p.z], 20_000);
     (w, u)
 }
 

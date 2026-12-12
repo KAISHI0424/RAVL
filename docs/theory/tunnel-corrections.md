@@ -36,7 +36,7 @@ The plot shows the T460 plate (4 chordwise vortices, incidence ±0.5° at α = 0
 ## In RAVL
 
 - [`ravl_aero::influence::vvor`](../../crates/ravl-aero/src/influence.rs): the image planes, as on the image-planes page.
-- [`ravl_theory::analytic`](../../crates/ravl-theory/src/analytic.rs): the 2D references `ground_flat_plate_2d`, `free_surface_flat_plate_2d`, `channel_flat_plate_2d`, `floor_and_surface_flat_plate_2d`, `plates_flat_2d` and `plates_with_image_2d`, the thin-airfoil `thin_airfoil` and `flap_effectiveness`, and the 3D `channel_wall_upwash`.
+- [`ravl_theory::analytic`](../../crates/ravl-theory/src/analytic.rs): the 2D references `ground_flat_plate_2d`, `free_surface_flat_plate_2d`, `channel_flat_plate_2d`, `floor_and_surface_flat_plate_2d`, `plates_flat_2d`, `plates_with_image_2d` and `plates_incidence_2d` (plates at a finite angle), the thin-airfoil `thin_airfoil` and `flap_effectiveness`, and the 3D `channel_wall_upwash`.
 - [`ravl_theory::plots`](../../crates/ravl-theory/src/plots.rs) (`wall_plate`, `wall_rows`, `wall_svg`) and the `theory-plots` binary write the plot above.
 
 ## Checks
@@ -51,12 +51,14 @@ The plot shows the T460 plate (4 chordwise vortices, incidence ±0.5° at α = 0
 - `free_surface_2d.rs` (T465): the 2D plate under a free surface; the gap doubles, Richardson in `1/N` from 8 and 16 within 0.03% to 0.3%.
 - `free_surface_channel.rs` (T466): between a floor and a free surface; equals a closed tunnel of twice the depth, lattice within 0.12%.
 - `surface_biplane.rs`, `staggered_biplane.rs`, `tandem_plates.rs`, `tandem_ground.rs` (T467, T474 to T476): two plates between side walls under a surface, staggered, in tandem and over the ground, against `plates_flat_2d` and `plates_with_image_2d` (Richardson within 0.03% to 0.17%).
+- `tunnel_second_order.rs` (T2044): the second-order lift `cl_θθ` of the closed tunnel's plate (incidence ±1°) with 1, 3 and 5 explicit ceiling rows; `cl_θ` within 0.06% of `plates_incidence_2d` for the same truncated array, `cl_θθ` within 0.2% (1 row) to 1.5% (5 rows) with 64 side strips, 1% to 22% low with 16.
 
 ## Differences found
 
 - None between AVL's images and the theory: every 2D limit is reached once enough image pairs are used.
 - The span gap is larger than the plain side-wall `0.25/N` under a free surface (about `0.5/N`, T465) and with two plates under it (about `0.6/N`, T467), and nearly vanishes over the ground or in a closed tunnel (T463, T464, T476). Row acceptance texts that asked for 1% at `N` 16 without Richardson were too strict in those cases; the tests record what holds.
 - The explicit ceiling rows of a closed tunnel truncate an alternating series: 3 rows overshoot the tunnel's gain by 2.4%, 5 rows by 1.8% at `c/H` 0.3 (T464).
+- The same truncation leaves a lift in `θ²`, which the full image row (symmetric about the plate) does not have: `cl_θθ` falls about as 1/K with K ceiling rows (T2044). AVL turns only the normal for an incidence, so the tangency condition gains `u sin θ` from the images' streamwise velocity; this term is about half of `cl_θθ`, the local-speed force the other half.
 
 ## References
 

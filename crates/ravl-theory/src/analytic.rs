@@ -299,6 +299,97 @@ pub fn lifting_line_span_load(
     4.0 * sum / (PI * a[0])
 }
 
+/// Velocity `[u, v, w]` at `p` of the source line of a body whose axis
+/// height and radius are given at stations `axis = [x, z, R]` (x
+/// increasing, y = 0, piecewise linear), per unit axial speed: sources of
+/// density `dS/dx`, `S = π R²` ([`slender_body_velocity`]'s displacement
+/// part, all three components), by `steps` midpoint steps.
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., section
+/// 3.3 (3D point source); Ashley and Landahl, *Aerodynamics of Wings and
+/// Bodies*, chapter 6.
+pub fn source_line_velocity(axis: &[[f64; 3]], p: [f64; 3], steps: u32) -> [f64; 3] {
+    let at = |x: f64| {
+        let k = axis
+            .windows(2)
+            .position(|w| w[1][0] >= x)
+            .unwrap_or(axis.len() - 2);
+        let (a, b) = (axis[k], axis[k + 1]);
+        let t = (x - a[0]) / (b[0] - a[0]);
+        (a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2]))
+    };
+    let (x0, x1) = (axis[0][0], axis[axis.len() - 1][0]);
+    let h = (x1 - x0) / f64::from(steps);
+    let mut v = [0.0; 3];
+    for k in 0..steps {
+        let xm = x0 + (f64::from(k) + 0.5) * h;
+        let (zm, _) = at(xm);
+        let (_, ra) = at(xm - 0.5 * h);
+        let (_, rb) = at(xm + 0.5 * h);
+        let d = [p[0] - xm, p[1], p[2] - zm];
+        let r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        let q = PI * (rb * rb - ra * ra) / (4.0 * PI * r2 * r2.sqrt());
+        for (vi, di) in v.iter_mut().zip(d) {
+            *vi += q * di;
+        }
+    }
+    v
+}
+
+/// Velocity `[u, v, w]` at `p` of the crossflow doublet line of a body
+/// with stations `axis = [x, z, R]` (as [`source_line_velocity`]), per
+/// unit crossflow speed along z: 3D doublets of density `−2π R²` along z
+/// ([`slender_body_velocity`]'s crossflow part, all three components).
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., section
+/// 3.5 (3D doublet); Ashley and Landahl, *Aerodynamics of Wings and
+/// Bodies*, chapter 6.
+pub fn doublet_line_velocity(axis: &[[f64; 3]], p: [f64; 3], steps: u32) -> [f64; 3] {
+    let at = |x: f64| {
+        let k = axis
+            .windows(2)
+            .position(|w| w[1][0] >= x)
+            .unwrap_or(axis.len() - 2);
+        let (a, b) = (axis[k], axis[k + 1]);
+        let t = (x - a[0]) / (b[0] - a[0]);
+        (a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2]))
+    };
+    let (x0, x1) = (axis[0][0], axis[axis.len() - 1][0]);
+    let h = (x1 - x0) / f64::from(steps);
+    let mut v = [0.0; 3];
+    for k in 0..steps {
+        let xm = x0 + (f64::from(k) + 0.5) * h;
+        let (zm, rm) = at(xm);
+        let d = [p[0] - xm, p[1], p[2] - zm];
+        let r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        let r3 = r2 * r2.sqrt();
+        // Doublet m e_z: v = m (3 (e_z . d) d / r^2 - e_z) / (4 pi r^3).
+        let m = -2.0 * PI * rm * rm * h / (4.0 * PI * r3);
+        for (j, vj) in v.iter_mut().enumerate() {
+            let ez = if j == 2 { 1.0 } else { 0.0 };
+            *vj += m * (3.0 * d[2] * d[j] / r2 - ez);
+        }
+    }
+    v
+}
+
+/// Lift coefficient (on the wing's own area) of a wing of aspect ratio
+/// `ar` and chord shape `chord(|η|)` whose sections sit at angle of
+/// attack `twist(η)` radians (`a0 = 2π`), from Prandtl's lifting line:
+/// `CL = π AR A_1`, with the coefficients collocated as in
+/// [`lifting_line_span_load`]. For a constant `twist = α` on an
+/// elliptic wing this is `2π α / (1 + 2/AR)`.
+///
+/// Source: Anderson, *Fundamentals of Aerodynamics*, 6th ed., chapter 5.
+pub fn lifting_line_lift(
+    chord: impl Fn(f64) -> f64,
+    ar: f64,
+    twist: impl Fn(f64) -> f64,
+    n_terms: usize,
+) -> f64 {
+    PI * ar * lifting_line_coefficients(chord, ar, twist, n_terms)[0]
+}
+
 /// Schrenk's approximate span load `c cl / (CL c̄)` of an untwisted wing
 /// with chord `chord(|η|)` (any scale): the mean of the planform and the
 /// ellipse of the same area, `(c/c̄ + (4/π) √(1 − η²)) / 2`.
@@ -473,6 +564,57 @@ pub fn ground_lifting_line_loads(
     twist: impl Fn(f64) -> f64,
     n: usize,
 ) -> (f64, f64, f64) {
+    let (cl, roll, cdi, _) = image_lifting_line(chord, ar, h_over_b, -1.0, twist, n);
+    (cl, roll, cdi)
+}
+
+/// [`ground_lifting_line`] at depth `h_over_b` spans below a
+/// constant-pressure plane (a free surface at infinite Froude number):
+/// the trailing legs' images carry the same circulation (AVL's
+/// `IZsym = −1`), so they add downwash: `(CL, Cl, CDi)`. Far from the
+/// surface it is Prandtl's lifting line.
+///
+/// Source: as [`ground_lifting_line`]; the same-sign image of a
+/// constant-pressure boundary, Newman, *Marine Hydrodynamics*, section
+/// 6.18.
+pub fn free_surface_lifting_line_loads(
+    chord: impl Fn(f64) -> f64,
+    ar: f64,
+    h_over_b: f64,
+    twist: impl Fn(f64) -> f64,
+    n: usize,
+) -> (f64, f64, f64) {
+    let (cl, roll, cdi, _) = image_lifting_line(chord, ar, h_over_b, 1.0, twist, n);
+    (cl, roll, cdi)
+}
+
+/// The span load of the image lifting lines ([`ground_lifting_line_loads`]
+/// for `sign = −1`, [`free_surface_lifting_line_loads`] for `+1`): each
+/// horseshoe's middle `η = 2y/b` and its circulation `Γ` per unit `V b`.
+///
+/// Source: as [`ground_lifting_line`].
+pub fn image_lifting_line_span_load(
+    chord: impl Fn(f64) -> f64,
+    ar: f64,
+    h_over_b: f64,
+    sign: f64,
+    twist: impl Fn(f64) -> f64,
+    n: usize,
+) -> Vec<(f64, f64)> {
+    image_lifting_line(chord, ar, h_over_b, sign, twist, n).3
+}
+
+/// The discrete image lifting line of [`ground_lifting_line_loads`] with
+/// image circulation factor `sign` (−1 solid wall, +1 constant pressure):
+/// `(CL, Cl, CDi, [(η, Γ)])`.
+fn image_lifting_line(
+    chord: impl Fn(f64) -> f64,
+    ar: f64,
+    h_over_b: f64,
+    sign: f64,
+    twist: impl Fn(f64) -> f64,
+    n: usize,
+) -> (f64, f64, f64, Vec<(f64, f64)>) {
     // Chord scaled to mean 1/AR (b = 1, S = 1/AR), as in the Fourier
     // solver.
     let m = 4000u32;
@@ -492,7 +634,7 @@ pub fn ground_lifting_line_loads(
     let d2 = 4.0 * h_over_b * h_over_b;
     let leg = |yc: f64, yl: f64| {
         let d = yc - yl;
-        1.0 / d - d / (d * d + d2)
+        1.0 / d + sign * (d / (d * d + d2))
     };
     // Downwash at horseshoe i's middle per unit circulation of j.
     let kernel: Vec<Vec<f64>> = mids
@@ -524,7 +666,8 @@ pub fn ground_lifting_line_loads(
         roll -= 2.0 * g * mids[k] * dy / s;
         cdi += 2.0 * g * w * dy / s;
     }
-    (cl, roll, cdi)
+    let load = mids.iter().map(|&m| 2.0 * m).zip(gamma).collect();
+    (cl, roll, cdi, load)
 }
 
 /// Downwash angle per radian of angle of attack, `dε/dα`, at the point
@@ -677,6 +820,50 @@ pub fn rect_tunnel_delta(width: f64, height: f64) -> f64 {
         sum += 2.0 * k * k * a.cosh() / (a.sinh() * a.sinh());
     }
     width * height / (8.0 * PI) * sum
+}
+
+/// Slender-body velocity at `p` induced by a body whose axis and radius
+/// are given at stations `axis = [x, z, R]` (x increasing, y = 0), taken
+/// piecewise linear between them. Returns `[w, u]`: the upwash per unit
+/// crossflow speed (free stream `U sin α` along z) and the axial
+/// velocity per unit axial speed (`U cos α` along x).
+///
+/// The body is a line of 3D dipoles of density `−2π R(x)²` along z (the
+/// crossflow around each circular section) and of sources of density
+/// `dS/dx` with `S = π R²` (the displacement), integrated with `steps`
+/// midpoint steps. Close to the body the dipoles give the 2D cylinder
+/// field `R² (y² − Δz²)/r⁴`; far away a point dipole of moment `2 Vol`.
+///
+/// Source: Munk, "The aerodynamic forces on airship hulls", NACA Report
+/// 184, 1924; Ashley and Landahl, *Aerodynamics of Wings and Bodies*,
+/// chapter 6 (slender-body theory); Katz and Plotkin, *Low-Speed
+/// Aerodynamics*, 2nd ed., section 3.5 (3D doublet).
+pub fn slender_body_velocity(axis: &[[f64; 3]], p: [f64; 3], steps: u32) -> [f64; 2] {
+    let at = |x: f64| {
+        let k = axis
+            .windows(2)
+            .position(|w| w[1][0] >= x)
+            .unwrap_or(axis.len() - 2);
+        let (a, b) = (axis[k], axis[k + 1]);
+        let t = (x - a[0]) / (b[0] - a[0]);
+        (a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2]))
+    };
+    let (x0, x1) = (axis[0][0], axis[axis.len() - 1][0]);
+    let h = (x1 - x0) / f64::from(steps);
+    let (mut w, mut u) = (0.0, 0.0);
+    for k in 0..steps {
+        let xm = x0 + (f64::from(k) + 0.5) * h;
+        let (zm, rm) = at(xm);
+        let (_, ra) = at(xm - 0.5 * h);
+        let (_, rb) = at(xm + 0.5 * h);
+        let d = [p[0] - xm, p[1], p[2] - zm];
+        let r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        let r3 = r2 * r2.sqrt();
+        let m = -2.0 * PI * rm * rm * h;
+        w += m * (3.0 * d[2] * d[2] / r2 - 1.0) / (4.0 * PI * r3);
+        u += PI * (rb * rb - ra * ra) * d[0] / (4.0 * PI * r3);
+    }
+    [w, u]
 }
 
 /// Span efficiency `e = L² / (π q b² D_i)` of the optimally loaded
@@ -1012,12 +1199,132 @@ pub fn ground_flat_plate_2d(h_over_c: f64, n: usize) -> (f64, f64, f64) {
     image_flat_plate_2d(h_over_c, n, -1.0)
 }
 
+/// Second-order lift and quarter-chord moment `(cl_αα, cm_αα)` of the
+/// 2D flat plate over the ground of [`ground_flat_plate_2d`]
+/// (`cl ≈ cl_α α + cl_αα α²`, `cm ≈ cm_α α + cm_αα α²`): Kutta-Joukowski
+/// with the local speed `V + u_i` at each bound vortex, where the image
+/// vortices slow the flow, so each vortex's extra force `2 Γ_i u_i` acts
+/// at its own station: `cl_αα = 2 Σ Γ_i u_i`, `cm_αα = −2 Σ Γ_i u_i
+/// (x_i − 1/4)` (per unit α and V, chord 1).
+///
+/// Source: as [`ground_flat_plate_2d`].
+pub fn ground_flat_plate_2d_second_order(h_over_c: f64, n: usize) -> (f64, f64) {
+    let dx = 1.0 / n as f64;
+    let xv: Vec<f64> = (0..n).map(|j| (j as f64 + 0.25) * dx).collect();
+    let mut a = vec![vec![0.0; n + 1]; n];
+    for (i, row) in a.iter_mut().enumerate() {
+        let xc = (i as f64 + 0.75) * dx;
+        for (cell, &x) in row.iter_mut().zip(&xv) {
+            let d = xc - x;
+            *cell = (-1.0 / d + d / (d * d + 4.0 * h_over_c * h_over_c)) / (2.0 * PI);
+        }
+        row[n] = -1.0;
+    }
+    let gamma = solve_dense(a);
+    let h2 = 2.0 * h_over_c;
+    let (mut claa, mut cmaa) = (0.0, 0.0);
+    for (gi, xi) in gamma.iter().zip(&xv) {
+        let u: f64 = gamma
+            .iter()
+            .zip(&xv)
+            .map(|(gj, xj)| -gj * h2 / (2.0 * PI * ((xi - xj).powi(2) + h2 * h2)))
+            .sum();
+        claa += 2.0 * gi * u;
+        cmaa -= 2.0 * gi * u * (xi - 0.25);
+    }
+    (claa, cmaa)
+}
+
+/// Lift coefficient of each of several 2D lumped-vortex flat plates of
+/// chord 1 at a finite incidence, solved together: `plates = [(x, z, θ)]`
+/// gives each leading edge and incidence (radians, nose up), the stream
+/// has unit speed along +x, and `image = Some((z, sign))` adds the mirror
+/// of every vortex at `2z − z_vortex` with `sign` times its circulation
+/// (−1 a rigid ground, +1 a free surface). Exact at the given angles:
+/// the panels stay on the chord line (as AVL keeps its geometry) and
+/// only the normal turns, `n = (sin θ, cos θ)`, so the tangency
+/// condition picks up the induced streamwise velocity, `u sin θ + w cos
+/// θ = −sin θ`; each bound vortex then gets Kutta-Joukowski's lift with
+/// its local streamwise speed, `cl = 2 Σ Γ_i (1 + u_i)` (its own
+/// velocity left out). Both terms make lift quadratic in θ wherever
+/// other plates or images induce `u`.
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., sections
+/// 5.4, 11.1 (lumped vortices, several lifting elements) and 12.3 (the
+/// local-velocity force); images as in section 5.6.
+pub fn plates_incidence_2d(
+    plates: &[(f64, f64, f64)],
+    image: Option<(f64, f64)>,
+    n: usize,
+) -> Vec<f64> {
+    let dx = 1.0 / n as f64;
+    let m = plates.len() * n;
+    let xv: Vec<(f64, f64)> = plates
+        .iter()
+        .flat_map(|&(x0, z0, _)| (0..n).map(move |j| (x0 + (j as f64 + 0.25) * dx, z0)))
+        .collect();
+    // (u, w) at p of a unit vortex at v, plus its image.
+    let vel = |p: (f64, f64), v: (f64, f64)| {
+        let one = |(x0, z0): (f64, f64), s: f64| {
+            let (a, b) = (p.0 - x0, p.1 - z0);
+            let r2 = 2.0 * PI * (a * a + b * b);
+            (s * b / r2, -s * a / r2)
+        };
+        let (mut u, mut w) = one(v, 1.0);
+        if let Some((h, sign)) = image {
+            let (ui, wi) = one((v.0, 2.0 * h - v.1), sign);
+            u += ui;
+            w += wi;
+        }
+        (u, w)
+    };
+    let mut a = vec![vec![0.0; m + 1]; m];
+    for (i, row) in a.iter_mut().enumerate() {
+        let (x0, z0, th) = plates[i / n];
+        let (s, c) = th.sin_cos();
+        let cp = (x0 + ((i % n) as f64 + 0.75) * dx, z0);
+        for (cell, &v) in row.iter_mut().zip(&xv) {
+            let (u, w) = vel(cp, v);
+            *cell = u * s + w * c;
+        }
+        row[m] = -s;
+    }
+    let gamma = solve_dense(a);
+    (0..plates.len())
+        .map(|p| {
+            (p * n..(p + 1) * n)
+                .map(|i| {
+                    let u: f64 = xv
+                        .iter()
+                        .zip(&gamma)
+                        .enumerate()
+                        .map(|(j, (&v, g))| {
+                            if j != i {
+                                return g * vel(xv[i], v).0;
+                            }
+                            // A vortex induces nothing on itself; only its
+                            // image counts.
+                            image.map_or(0.0, |(h, sign)| {
+                                g * sign / (2.0 * PI * (xv[i].1 - (2.0 * h - v.1)))
+                            })
+                        })
+                        .sum();
+                    2.0 * gamma[i] * (1.0 + u)
+                })
+                .sum()
+        })
+        .collect()
+}
+
 /// [`ground_flat_plate_2d`] below a free surface (a constant-pressure
 /// boundary, AVL's `IZsym = −1`) at height `h_over_c` above the plate:
 /// the image has the plate's own circulation, so the surface cuts the
 /// lift. Returns `(cl_α, cm_α, cl_αα)` as [`ground_flat_plate_2d`] does
-/// (`cl_αα` tends to `+cl_α²/(8π h/c)` far away: the image speeds the
-/// flow up).
+/// (`cl_αα` tends to `+cl_α²/(8π h/c)` far away). The lift slopes do not
+/// depend on the side of the plane, but `cl_αα` does: it is computed with
+/// the image below the plate (a plate above the plane, where the image
+/// speeds the flow up, as in T465); for a plate below the plane (a
+/// hydrofoil under the surface) it has the other sign (T2038).
 ///
 /// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., sections
 /// 5.4 and 11.1; the linearized free surface at infinite Froude number is
@@ -1399,6 +1706,72 @@ fn solve_dense(mut a: Vec<Vec<f64>>) -> Vec<f64> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn doublet_line_velocity_matches_slender_crossflow_part() {
+        let body = [[-2.0, 0.3, 0.0], [0.0, 0.3, 1.0], [2.0, 0.3, 0.0]];
+        for p in [[0.5, 3.0, 1.0], [-4.0, 0.0, 2.0], [1.0, -2.0, -1.5]] {
+            let [_, v, w] = doublet_line_velocity(&body, p, 4000);
+            let [ws, _] = slender_body_velocity(&body, p, 4000);
+            assert!((w - ws).abs() < 1e-15, "{w} {ws}");
+            // Mirror in y: v is odd.
+            let [_, vm, _] = doublet_line_velocity(&body, [p[0], -p[1], p[2]], 4000);
+            assert!((v + vm).abs() < 1e-15, "{v} {vm}");
+        }
+    }
+
+    #[test]
+    fn source_line_velocity_matches_slender_axial_part() {
+        let body = [[-2.0, 0.3, 0.0], [0.0, 0.3, 1.0], [2.0, 0.3, 0.0]];
+        for p in [[0.5, 3.0, 1.0], [-4.0, 0.0, 2.0], [1.0, -2.0, -1.5]] {
+            let [u, _, _] = source_line_velocity(&body, p, 4000);
+            let [_, us] = slender_body_velocity(&body, p, 4000);
+            assert!((u - us).abs() < 1e-15, "{u} {us}");
+        }
+        // Far away, beside the closed body: the source-sink pair's field,
+        // u = Vol/(4 pi r^3) along x, nothing across.
+        let [u, v, w] = source_line_velocity(&body, [0.0, 400.0, 0.3], 20_000);
+        let want = PI * 4.0 / 3.0 / (4.0 * PI * 400f64.powi(3));
+        assert!((u / want - 1.0).abs() < 1e-4 && v.abs() < 1e-12 && w.abs() < 1e-15);
+    }
+
+    #[test]
+    fn lifting_line_lift_elliptic() {
+        let ell = |e: f64| (1.0 - e * e).sqrt();
+        for ar in [4.0, 8.0, 16.0] {
+            let cl = lifting_line_lift(ell, ar, |_| 0.1, 40);
+            let want = 2.0 * PI * 0.1 / (1.0 + 2.0 / ar);
+            assert!((cl / want - 1.0).abs() < 1e-10, "{ar}: {cl} vs {want}");
+        }
+        // Linear in the twist, and only its symmetric part lifts.
+        let rect = |_: f64| 1.0;
+        let a = lifting_line_lift(rect, 8.0, |e| 0.1 * (1.0 - e * e), 60);
+        let b = lifting_line_lift(rect, 8.0, |e| 0.1 * (1.0 - e * e) + 0.3 * e, 60);
+        assert!((a - b).abs() < 1e-12 && a > 0.0, "{a} {b}");
+    }
+
+    #[test]
+    fn slender_body_velocity_limits() {
+        // A long cylinder: the 2D crossflow field at the middle, and no
+        // axial velocity (a constant radius has no sources).
+        let cyl = [[-500.0, 0.0, 1.0], [500.0, 0.0, 1.0]];
+        for (y, dz) in [(2.0, 0.0), (3.0, 1.0), (1.5, 2.5)] {
+            let [w, u] = slender_body_velocity(&cyl, [0.0, y, dz], 200_000);
+            let r2: f64 = y * y + dz * dz;
+            let w2 = (y * y - dz * dz) / (r2 * r2);
+            assert!((w - w2).abs() < 1e-4 * w2.abs(), "{y} {dz}: {w} vs {w2}");
+            assert!(u.abs() < 1e-12, "{u}");
+        }
+        // Far away: a point dipole of moment 2 Vol (upwash at the side) and
+        // a source-sink pair for the axial part (u = Vol/(4 pi r^3) at the side).
+        let body = [[-2.0, 0.0, 0.0], [0.0, 0.0, 1.0], [2.0, 0.0, 0.0]];
+        let vol = PI * 4.0 / 3.0;
+        let r = 400.0;
+        let [w, u] = slender_body_velocity(&body, [0.0, r, 0.0], 20_000);
+        let w3 = 2.0 * vol / (4.0 * PI * r * r * r);
+        assert!((w / w3 - 1.0).abs() < 1e-4, "{w} vs {w3}");
+        assert!((u / (0.5 * w3) - 1.0).abs() < 1e-4, "{u}");
+    }
     use super::*;
 
     fn close(a: f64, b: f64, rel: f64) -> bool {
@@ -2006,6 +2379,92 @@ mod tests {
             // The ground cuts the induced drag at a given lift.
             let (cl, _, cdi) = ground_lifting_line_loads(ellipse, ar, 0.1, |_| 1.0, 400);
             assert!(cl * cl / (PI * ar * cdi) > 1.3, "{ar}: ground");
+        }
+    }
+
+    #[test]
+    fn ground_flat_plate_2d_second_order_matches_lift() {
+        for h in [0.1, 0.25, 1.0, 4.0] {
+            for n in [1, 8, 40] {
+                let (_, _, claa) = ground_flat_plate_2d(h, n);
+                let (c2, m2) = ground_flat_plate_2d_second_order(h, n);
+                assert!((c2 / claa - 1.0).abs() < 1e-12, "{h} {n}: {c2} {claa}");
+                if n == 1 {
+                    // One vortex at c/4: no moment about c/4.
+                    assert!(m2.abs() < 1e-15, "{m2}");
+                }
+            }
+        }
+        // Far away a single image at 2h: cl_aa -> -cl_a^2/(8 pi h).
+        let (cla, _, _) = ground_flat_plate_2d(50.0, 40);
+        let (c2, _) = ground_flat_plate_2d_second_order(50.0, 40);
+        let want = -cla * cla / (8.0 * PI * 50.0);
+        assert!((c2 / want - 1.0).abs() < 1e-3, "{c2} {want}");
+    }
+
+    #[test]
+    fn plates_incidence_2d_limits() {
+        // One plate in free air: the turned normal gives w = −tan θ, and
+        // the lumped vortices give 2π for any n.
+        for n in [1, 4, 16] {
+            for th in [-0.3, 0.02, 0.5] {
+                let cl = plates_incidence_2d(&[(0.0, 0.0, th)], None, n)[0];
+                let want = 2.0 * PI * f64::tan(th);
+                assert!((cl / want - 1.0).abs() < 1e-12, "{n} {th} {cl}");
+            }
+        }
+        // Small angles: the slopes of ground_flat_plate_2d and of
+        // plates_with_image_2d (central differences, θ = 1e-5).
+        let t = 1e-5;
+        for h in [0.1, 0.5, 2.0] {
+            for n in [1, 8] {
+                let at = |th: f64| plates_incidence_2d(&[(0.0, 0.0, th)], Some((-h, -1.0)), n)[0];
+                let slope = (at(t) - at(-t)) / (2.0 * t);
+                let (want, _, _) = ground_flat_plate_2d(h, n);
+                assert!((slope / want - 1.0).abs() < 1e-8, "{h} {n} {slope} {want}");
+                let pl = [(0.0, 0.0), (0.4, 1.1)];
+                let both = |th: f64| {
+                    plates_incidence_2d(&[(0.0, 0.0, th), (0.4, 1.1, th)], Some((-h, 1.0)), n)
+                };
+                let (p, m) = (both(t), both(-t));
+                for (k, (cl, _)) in plates_with_image_2d(&pl, Some((-h, 1.0)), n)
+                    .iter()
+                    .enumerate()
+                {
+                    let slope = (p[k] - m[k]) / (2.0 * t);
+                    assert!((slope / cl - 1.0).abs() < 1e-8, "{h} {n} {k} {slope} {cl}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn free_surface_lifting_line_limits() {
+        let ellipse = |eta: f64| (1.0 - eta * eta).max(0.0).sqrt();
+        for ar in [4.0, 8.0] {
+            // Far from the surface: the free-air lifting line, as over the
+            // ground.
+            let far = free_surface_lifting_line_loads(ellipse, ar, 1e4, |_| 1.0, 400);
+            let gfar = ground_lifting_line_loads(ellipse, ar, 1e4, |_| 1.0, 400);
+            assert!(
+                (far.0 / gfar.0 - 1.0).abs() < 1e-6,
+                "{ar}: {far:?} {gfar:?}"
+            );
+            assert!(
+                (far.2 / gfar.2 - 1.0).abs() < 1e-5,
+                "{ar}: {far:?} {gfar:?}"
+            );
+            // Near it: less lift and more induced drag at a given lift,
+            // the opposite of the ground.
+            let mut last = far.0;
+            for hb in [1.0, 0.3, 0.1, 0.03] {
+                let (cl, _, cdi) = free_surface_lifting_line_loads(ellipse, ar, hb, |_| 1.0, 400);
+                let (gcl, _, gcdi) = ground_lifting_line_loads(ellipse, ar, hb, |_| 1.0, 400);
+                assert!(cl < last && gcl > far.0, "{ar} {hb}: {cl} {last} {gcl}");
+                last = cl;
+                let k = |cl: f64, cdi: f64| cdi / (cl * cl) * (PI * ar);
+                assert!(k(cl, cdi) > 1.0 && k(gcl, gcdi) < 1.0, "{ar} {hb}");
+            }
         }
     }
 

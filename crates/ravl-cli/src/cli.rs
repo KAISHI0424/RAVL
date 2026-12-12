@@ -638,6 +638,10 @@ pub enum Command {
         /// `ravl solve --json`; see docs/cli-json.md)
         #[arg(long)]
         json: bool,
+        /// Solve (and trim) each run case with section polar tables, as
+        /// ravl solve --polars reads them
+        #[arg(long, value_name = "FILE")]
+        polars: Option<PathBuf>,
         /// Write the output into this file instead of standard output
         #[arg(long, value_name = "FILE")]
         output: Option<PathBuf>,

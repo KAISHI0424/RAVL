@@ -198,6 +198,7 @@ fn the_command_line_is_the_programs() {
                 vec![
                     "avl".into(),
                     "json".into(),
+                    "polars".into(),
                     "output".into(),
                     "force".into(),
                     "quiet".into()

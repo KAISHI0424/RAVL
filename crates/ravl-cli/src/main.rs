@@ -238,6 +238,7 @@ fn run(cli: Cli) -> ExitCode {
             file,
             avl,
             json,
+            polars,
             output,
             force,
             quiet,
@@ -254,6 +255,7 @@ fn run(cli: Cli) -> ExitCode {
                     force,
                     quiet,
                     as_run: true,
+                    polars,
                     ..solve::Listings::default()
                 },
             )

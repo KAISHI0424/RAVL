@@ -149,7 +149,7 @@ fn files_equal_the_writers() {
     let dir = runs_dir();
     for name in ["vanilla", "test"] {
         let file = format!("{name}.avl");
-        let (stdout, mrf) = hinge_mrf(&dir, name, &[&file]);
+        let (stdout, mrf) = hinge_mrf(&dir, &format!("own-{name}"), &[&file]);
         assert!(mrf.starts_with("HINGE\nVERSION 1.0\n"), "{name}");
         same_file(&mrf, &in_process(&dir, name), name);
         let plain = ravl(&dir, &["hinge", &file]);
@@ -177,7 +177,7 @@ fn samples_at_avls_state() {
         let file = format!("{name}.avl");
         let mut args = vec![file.as_str()];
         args.extend(state.iter().map(String::as_str));
-        let (_, got) = hinge_mrf(&dir, name, &args);
+        let (_, got) = hinge_mrf(&dir, &format!("avl-{name}"), &args);
         let want = std::fs::read_to_string(outputs_dir().join(format!("{name}/mrf/hm-1.txt")))
             .unwrap()
             .replace("\r\n", "\n");
@@ -213,10 +213,10 @@ fn samples_at_avls_state() {
 #[test]
 fn every_case_and_refusals() {
     let dir = runs_dir();
-    let (all_out, all) = hinge_mrf(&dir, "all", &["vanilla.avl", "--case", "all"]);
+    let (all_out, all) = hinge_mrf(&dir, "case-all", &["vanilla.avl", "--case", "all"]);
     let (mut each_out, mut each) = (String::new(), String::new());
     for k in ["1", "2", "3", "4", "5"] {
-        let (o, f) = hinge_mrf(&dir, k, &["vanilla.avl", "--case", k]);
+        let (o, f) = hinge_mrf(&dir, &format!("case-{k}"), &["vanilla.avl", "--case", k]);
         each_out += &o;
         each += &f;
     }

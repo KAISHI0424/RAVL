@@ -60,13 +60,26 @@ fn num(s: &str) -> f64 {
     s.parse().unwrap_or_else(|_| panic!("bad number {s}"))
 }
 
+/// The labels of the probe's T608 files, left to mesh_assembly.rs.
+const T608_LABELS: [&str; 3] = ["nvmax/", "nspan-zero/", "no-bfile/"];
+
 fn runs() -> (usize, Vec<FileRun>) {
     let text = probe_text("encalc_input").unwrap();
     let mut tried = 0;
     let mut out: Vec<FileRun> = Vec::new();
+    let mut skip = false;
     for line in text.lines() {
         let f: Vec<&str> = line.split_whitespace().collect();
         let n = |k: usize| f[k].parse::<usize>().unwrap();
+        if f.first() == Some(&"TRY") {
+            // T608's files (strips without vortices, surfaces without
+            // strips) are checked through the mesh in mesh_assembly.rs.
+            skip = T608_LABELS.iter().any(|l| f[1].starts_with(l));
+        }
+        if skip {
+            tried += usize::from(f.first() == Some(&"TRY"));
+            continue;
+        }
         match f.first() {
             Some(&"TRY") => tried += 1,
             Some(&"FILE") => {
@@ -206,7 +219,7 @@ const NAMES: [&str; 8] = [
 #[test]
 fn every_strip_axis_matches_avl() {
     let (tried, runs) = runs();
-    assert_eq!((tried, runs.len()), (147, 134));
+    assert_eq!((tried, runs.len()), (151, 134));
     let (mut compared, mut images, mut nan) = (0, 0, 0);
     for r in &runs {
         let vort = all_vortices(r);

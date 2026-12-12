@@ -1727,7 +1727,10 @@ fn polars_designs_output() {
     let dir = std::env::temp_dir().join(format!("ravl-json-polars-designs-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let avl = std::fs::read_to_string(runs_dir().join("test.avl")).unwrap();
+    // Windows checks text files out with CRLF line ends.
+    let avl = std::fs::read_to_string(runs_dir().join("test.avl"))
+        .unwrap()
+        .replace("\r\n", "\n");
     let tip = "0.2     5.0    1.0     0.6     0.0   0          0\n";
     assert_eq!(avl.matches(tip).count(), 1);
     std::fs::write(
@@ -1794,7 +1797,10 @@ fn loads_designs_output() {
     let dir = std::env::temp_dir().join(format!("ravl-json-loads-designs-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let avl = std::fs::read_to_string(runs_dir().join("testcdcl-section.avl")).unwrap();
+    // Windows checks text files out with CRLF line ends.
+    let avl = std::fs::read_to_string(runs_dir().join("testcdcl-section.avl"))
+        .unwrap()
+        .replace("\r\n", "\n");
     let tip = "1.000   2.75   0.000   0.708    0.     0         0.0\n";
     assert_eq!(avl.matches(tip).count(), 1);
     std::fs::write(

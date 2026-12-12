@@ -60,7 +60,10 @@ fn run(dir: &Path, line: &str) -> std::process::Output {
 
 #[test]
 fn every_recipe_runs() {
-    let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
+    // Windows checks text files out with CRLF line ends.
+    let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
     let list = recipes(&page);
     assert_eq!(list.len(), 65);
     let dir = sample_copy();

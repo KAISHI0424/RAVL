@@ -155,7 +155,8 @@ fn every_recipe_runs() {
     let loads = read("test-design-loads.csv");
     assert_eq!(loads.lines().next(), Some(ravl_aero::loads::CSV_HEADER));
     assert!(loads.lines().count() > 1);
-    // T1268: the summed loads name each kind present, then the total.
+    // T1268: the summed loads name each kind present, then the total
+    // (T1271: with the polars, the section couples' line too).
     let out = run(
         &dir,
         "ravl loads test-polars.avl --polars wing-stab.polars --resultant -o test-loads-again.csv",
@@ -166,7 +167,7 @@ fn every_recipe_runs() {
         .filter_map(|l| l.strip_prefix("ravl loads: case 1: "))
         .map(|l| l.split(' ').next().unwrap().to_string())
         .collect();
-    assert_eq!(kinds, ["surface", "viscous", "total"]);
+    assert_eq!(kinds, ["surface", "viscous", "couple", "total"]);
     // T1263: the run file's cases with the twist set.
     let cases: serde_json::Value = serde_json::from_str(&read("test-design-run.json")).unwrap();
     assert!(!cases["cases"].as_array().unwrap().is_empty());

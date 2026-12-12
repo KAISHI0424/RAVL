@@ -294,7 +294,8 @@ A cambered polar on the fin and the vertical fuselage surfaces would act
 about axes in the plane of symmetry: those section moments roll and yaw
 the airplane (Cl -0.023, Cn -0.039 at the trim, which holds only CL and
 Cm) and the phugoid picks up bank angle and side drift
-(`b737_polar_coupling_source`). At an inner table point, and within
+(`b737_polar_coupling_source`); `symmetry_plane_warnings` names such
+surfaces (`SymmetryPlaneWarning`). At an inner table point, and within
 `ROW_SLOPE_BAND` (round-off) of one, `set_at_cl` gives the mean of the two
 segments' slopes, so a symmetric section at zero lift has no one-sided
 drag slope.
@@ -358,4 +359,4 @@ The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
 side file: `polar_cl_lookup.rs`, `polar_lookup_props.rs`, `span_polars.rs`, `polar_side_file.rs`, `polar_side_file_props.rs`,
 `case_polars.rs`, `strip_reynolds.rs`. Solving and trimming:
 `polar_drag.rs`, `section_moment.rs`, `polar_solve.rs`,
-`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs`, `polar_swept_side_file.rs`, `strip_polars.rs`, `polar_b737_example.rs`, `polar_loads.rs` (ravl-aero).
+`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs`, `polar_swept_side_file.rs`, `polar_symmetry_warnings.rs`, `strip_polars.rs`, `polar_b737_example.rs`, `polar_loads.rs` (ravl-aero).

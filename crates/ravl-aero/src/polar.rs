@@ -660,6 +660,83 @@ pub fn read_side_file(
     Ok(polars)
 }
 
+/// A section polar on a surface in the plane of symmetry whose cm is not
+/// zero at cl 0 ([`symmetry_plane_warnings`]): such a surface's section
+/// moments act about axes in that plane, so they roll and yaw the
+/// airplane (T1157).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SymmetryPlaneWarning {
+    /// The surface (from 0).
+    pub surface: usize,
+    /// Its name.
+    pub name: String,
+    /// The table (from 0).
+    pub table: usize,
+    /// The table's cm at cl 0 (its first set, in table order, with a
+    /// nonzero one).
+    pub cm: f64,
+}
+
+impl std::fmt::Display for SymmetryPlaneWarning {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "surface {} lies in the plane of symmetry, but polar table {} has cm {} at cl 0: \
+             its section moments roll and yaw the airplane (give it a symmetric polar)",
+            self.name.trim(),
+            self.table + 1,
+            self.cm
+        )
+    }
+}
+
+/// The section polars that would roll and yaw a symmetric airplane: per
+/// surface in the plane of symmetry (no `YDUPLICATE`, every section at
+/// y 0 after the surface's SCALE and TRANSLATE) and per table its
+/// sections use, a warning when one of the table's sets has a nonzero cm
+/// at cl 0 ([`set_at_cl`]). In surface order, each table once per
+/// surface. Not in AVL (it has no section moments).
+#[must_use]
+pub fn symmetry_plane_warnings(
+    polars: &SpanPolars,
+    file: &ravl_io::avl::AvlFile,
+) -> Vec<SymmetryPlaneWarning> {
+    let mut out = Vec::new();
+    for (k, surf) in file.surfaces.iter().enumerate() {
+        let in_plane = surf.y_duplicate.is_none()
+            && surf
+                .sections
+                .iter()
+                .all(|s| s.xle[1] * surf.scale[1] + surf.translate[1] == 0.0);
+        if !in_plane {
+            continue;
+        }
+        let Some(sections) = polars.sections.get(k) else {
+            continue;
+        };
+        let mut seen = Vec::new();
+        for &t in sections.iter().flatten() {
+            if seen.contains(&t) {
+                continue;
+            }
+            seen.push(t);
+            let cm = polars.tables[t]
+                .iter()
+                .map(|set| set_at_cl(set, 0.0).cm)
+                .find(|&cm| cm != 0.0);
+            if let Some(cm) = cm {
+                out.push(SymmetryPlaneWarning {
+                    surface: k,
+                    name: surf.name.clone(),
+                    table: t,
+                    cm,
+                });
+            }
+        }
+    }
+    out
+}
+
 /// One section's line of [`polar_summary`].
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

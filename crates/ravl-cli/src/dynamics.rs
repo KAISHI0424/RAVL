@@ -69,6 +69,9 @@ pub struct CaseSystem {
     /// trimmed state that `system` holds (T1109: a root locus adds them
     /// to each row's system).
     pub rate_terms: Option<ravl_dyn::lagterms::RateTerms>,
+    /// With section polars (T1274), the strips whose lookups went past a
+    /// table's edge at the trimmed state.
+    pub clamped: Option<ravl_aero::polar::StripClamps>,
 }
 
 /// What a run case asked for got.
@@ -199,6 +202,34 @@ pub fn polar_systems(
                 continue;
             }
         };
+        // T1274: the clamped lookups at the trimmed state, as `ravl trim
+        // --polars` finds them.
+        let clamps = match ravl_aero::Prepared::new(
+            file,
+            mesh,
+            trimmed.point.mach,
+            trimmed.point.xyz_ref,
+            trimmed.point.xyz_ref,
+        )
+        .map_err(|e| e.to_string())
+        .and_then(|prep| {
+            ravl_aero::polar::solve_with_span_polars_clamps(
+                &prep,
+                file,
+                mesh,
+                &trimmed.point,
+                &deldes,
+                Some(span),
+                &reynolds,
+            )
+            .map_err(|e| e.to_string())
+        }) {
+            Ok((_, c)) => c,
+            Err(e) => {
+                out.push(skip(format!("run case {k} of {run_name}: {e}")));
+                continue;
+            }
+        };
         let (parval, inputs) = case_inputs(l, &trimmed, parval, &app);
         match sysmat(&inputs) {
             Ok(system) => {
@@ -213,6 +244,7 @@ pub fn polar_systems(
                         inputs,
                         system,
                         rate_terms: None,
+                        clamped: Some(clamps),
                     })),
                 ));
             }
@@ -386,6 +418,7 @@ pub fn session_systems_opts(
                         inputs,
                         system,
                         rate_terms: terms,
+                        clamped: None,
                     })),
                 ));
             }

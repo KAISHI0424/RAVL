@@ -765,7 +765,7 @@ fn polar_grid(
 
 /// `--polars --json` (T1171, T1172): one object per clamped strip (from
 /// 1) with what was outside its table.
-fn clamped_json(clamps: &ravl_aero::polar::StripClamps) -> Value {
+pub(crate) fn clamped_json(clamps: &ravl_aero::polar::StripClamps) -> Value {
     clamps
         .iter()
         .map(|&(j, c)| {

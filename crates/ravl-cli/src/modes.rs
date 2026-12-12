@@ -196,6 +196,9 @@ pub fn run(
     // Each case's modes with their unit-norm eigenvectors (T857), for
     // `--json`.
     let mut vectors: Vec<serde_json::Value> = Vec::new();
+    // With --polars (T1274), each case's clamped strips at its trimmed
+    // state, for `--json`.
+    let mut clamps: Vec<Option<serde_json::Value>> = Vec::new();
     // Each case's mode table (T116), for `--table`.
     let mut tables: Vec<String> = Vec::new();
     // Why a case asked for got no eigenvalues: its stderr lines (after
@@ -231,6 +234,7 @@ pub fn run(
                     }
                 }
                 runs.push((k, values));
+                clamps.push(cs.clamped.as_ref().map(crate::solve::clamped_json));
                 states.push(serde_json::json!({
                     "alpha": number(cs.alpha),
                     "beta": number(cs.beta),
@@ -255,12 +259,19 @@ pub fn run(
             .iter()
             .zip(states)
             .zip(vectors)
-            .map(|(((k, values), state), modes)| {
+            .zip(clamps)
+            .map(|((((k, values), state), modes), clamped)| {
                 let eig: Vec<serde_json::Value> = values
                     .iter()
                     .map(|e| serde_json::json!({"re": number(e.re), "im": number(e.im)}))
                     .collect();
-                serde_json::json!({"case": k, "state": state, "eigenvalues": eig, "modes": modes})
+                let mut c = serde_json::json!(
+                    {"case": k, "state": state, "eigenvalues": eig, "modes": modes}
+                );
+                if let Some(clamped) = clamped {
+                    c["clamped"] = clamped;
+                }
+                c
             })
             .collect();
         let skipped: Vec<serde_json::Value> = skipped
@@ -276,6 +287,9 @@ pub fn run(
         });
         if rate_terms {
             v["rate_terms"] = serde_json::Value::Bool(true);
+        }
+        if let Some(p) = polars {
+            v["polars"] = serde_json::Value::String(p.display().to_string());
         }
         format!("{v}\n")
     } else if table {

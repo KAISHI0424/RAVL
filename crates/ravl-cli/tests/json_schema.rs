@@ -1910,3 +1910,68 @@ fn check_designs_output() {
         assert!(check_against(&m, &s).is_some(), "{key} {wrong}");
     }
 }
+
+/// T1274: `ravl modes --polars --json` names the side file and each
+/// case's clamped strips at its trimmed state, the same as `ravl trim
+/// --polars --json`'s for the case; without `--polars` neither key; the
+/// schema refuses a strip number 0.
+#[test]
+fn modes_polars_clamped() {
+    let s = schema("modes.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-modes-clamped-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["test.run", "test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let modes = ravl(
+        &dir,
+        &[
+            "modes",
+            "test.avl",
+            "--polars",
+            "test.polars",
+            "--json",
+            "-q",
+        ],
+    );
+    assert_eq!(check_against(&modes, &s), None);
+    assert_eq!(modes["polars"], json!("test.polars"));
+    // The trim warns about the clamps on stderr; its JSON names them.
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args([
+            "trim",
+            "test.avl",
+            "--polars",
+            "test.polars",
+            "--json",
+            "-q",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let trim: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let clamped = &modes["cases"][0]["clamped"];
+    assert!(
+        clamped.as_array().is_some_and(|a| !a.is_empty()),
+        "{clamped}"
+    );
+    assert_eq!(clamped, &trim["cases"][0]["clamped"]);
+    let plain = ravl(&dir, &["modes", "test.avl", "--json", "-q"]);
+    assert_eq!(check_against(&plain, &s), None);
+    assert!(plain.get("polars").is_none());
+    assert!(plain["cases"][0].get("clamped").is_none());
+    let mut m = modes.clone();
+    m["cases"][0]["clamped"][0]["strip"] = json!(0);
+    assert!(check_against(&m, &s).is_some());
+    let mut m = modes.clone();
+    m["polars"] = json!("");
+    assert!(check_against(&m, &s).is_some());
+    let _ = std::fs::remove_dir_all(&dir);
+}

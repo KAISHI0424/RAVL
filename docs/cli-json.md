@@ -424,6 +424,7 @@ shortened (`...`):
 | `run` | string | The `.run` file read (`ravl modes` needs one) |
 | `system` | string | T946: `full` (SYSMAT's system, the MODE menu's `N`) or `approximate` (APPMAT's, `C`, with `--approximate`) |
 | `rate_terms` | `true` | Only with `--rate-terms` (T1107): each system holds RAVL's alpha-dot and beta-dot terms |
+| `polars` | string | Only with `--polars FILE` (T1274): the side file's path as given |
 | `cases` | array | The cases with eigenvalues, in order, below |
 | `skipped` | array | One `{"case", "message"}` per case asked for that got none: its trim failed, it is ill-posed, or its mass or inertia is zero (the text output's first stderr line for it, without `ravl modes: `); exit code 1 when not empty |
 
@@ -441,7 +442,9 @@ T742: also each mode's `name` (`short_period`, `phugoid`, `dutch_roll`,
 `period`, `time_to_half` and `time_to_double` (s; `null` where the mode
 has none), as `ravl modes --table` prints them)
 and `state`: the trimmed `alpha` and `beta` (degrees) and the run case's
-`velocity` and `mass` parameters. In JSON
+`velocity` and `mass` parameters. With `--polars` each case also holds `clamped`
+(T1274): the strips whose polar lookups went past a table's edge at the
+trimmed point, the same list as `ravl trim --polars --json` gives for that case. In JSON
 mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.
 

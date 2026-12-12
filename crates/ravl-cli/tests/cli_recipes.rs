@@ -62,7 +62,7 @@ fn run(dir: &Path, line: &str) -> std::process::Output {
 fn every_recipe_runs() {
     let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
     let list = recipes(&page);
-    assert_eq!(list.len(), 45);
+    assert_eq!(list.len(), 48);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -84,8 +84,21 @@ fn every_recipe_runs() {
         )
         .unwrap();
     }
-    // The side file and keystrokes shown on the page are the ones used.
-    for f in ["section.polars", "plane-switches.keys"] {
+    // T1119: the listings recipe's copy of test.avl with its run case
+    // beside it, and the side file.
+    std::fs::copy(dir.join("test.avl"), dir.join("test-polars.avl")).unwrap();
+    std::fs::copy(
+        workspace_root().join("tests/data/polars/test.run"),
+        dir.join("test-polars.run"),
+    )
+    .unwrap();
+    std::fs::copy(
+        workspace_root().join("tests/data/polars/test.polars"),
+        dir.join("test.polars"),
+    )
+    .unwrap();
+    // The side files and keystrokes shown on the page are the ones used.
+    for f in ["section.polars", "plane-switches.keys", "test.polars"] {
         let shown = std::fs::read_to_string(dir.join(f)).unwrap();
         assert!(page.contains(&format!("```text\n{shown}```\n")), "{f}");
     }
@@ -121,6 +134,7 @@ fn every_recipe_runs() {
         "pitch-derivatives.csv",
         "section-polars.txt",
         "section-polar.csv",
+        "test-loads.csv",
     ] {
         assert!(dir.join(file).is_file(), "{file}");
     }
@@ -147,6 +161,22 @@ fn every_recipe_runs() {
     let (a, b) = (cd(&polar), cd(&plain));
     assert_eq!(a.len(), 7);
     assert!(a.iter().zip(&b).all(|(x, y)| x != y), "{a:?} {b:?}");
+    // T1119: the trimmed elevator the page names, with and without the
+    // polars.
+    let elevator = |line: &str| {
+        let out = String::from_utf8(run(&dir, line).stdout).unwrap();
+        let row = out
+            .lines()
+            .find(|l| l.trim_start().starts_with("elevator"))
+            .unwrap()
+            .to_string();
+        row.split_whitespace().nth(2).unwrap().to_string()
+    };
+    assert_eq!(
+        elevator("ravl hinge test-polars.avl --polars test.polars"),
+        "8.565"
+    );
+    assert_eq!(elevator("ravl hinge test-polars.avl"), "9.286");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

@@ -301,3 +301,26 @@ read past a table at any state named once on stderr:
 ```console
 $ ravl grid testcdcl-section.avl --run section.run --polars section.polars --vary alpha=-2:10:7 -o section-polar.csv
 ```
+
+The listings and the loads take `--polars` too (`ravl derivs`, `ravl
+hinge`, `ravl shear`, `ravl loads`): a trimmed case is trimmed with the
+polars first. Here a copy of test.avl, `test-polars.avl`, has a run file
+beside it (`test-polars.run`) that trims the elevator for zero pitching
+moment at 30 m/s; the section moments of the wing and stabilizer polars
+(`test.polars`) move the trimmed elevator from 9.29 to 8.57 degrees,
+which the hinge moments show, and the loads' viscous lines hold the
+polars' drag:
+
+```text
+# test.avl: polars for the wing and the stabilizer
+Wing, 1, root.csv
+Wing, 2, tip.csv
+H-stab, 1, root.csv
+H-stab, 2, root.csv
+```
+
+```console
+$ ravl derivs test-polars.avl --polars test.polars --alpha-dot
+$ ravl hinge test-polars.avl --polars test.polars
+$ ravl loads test-polars.avl --polars test.polars -o test-loads.csv
+```

@@ -121,6 +121,18 @@ blank line, `quit`); and `polar.avl`, a copy of `test.avl`, with
 | `ravl loads design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `ravl run polar.run --design twist=1` | polar.avl has no design variables | 1 |
 | `ravl run design.run --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `ravl solve polar.avl --design twist=1` | polar.avl has no design variables | 1 |
+| `ravl solve design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `ravl derivs polar.avl --design twist=1` | polar.avl has no design variables | 1 |
+| `ravl derivs design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `ravl hinge polar.avl --design twist=1` | polar.avl has no design variables | 1 |
+| `ravl hinge design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `ravl trim polar.avl --design twist=1` | polar.avl has no design variables | 1 |
+| `ravl trim design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `ravl shear polar.avl --design twist=1` | polar.avl has no design variables | 1 |
+| `ravl shear design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `ravl grid polar.avl --vary alpha=0:2:2 --design twist=1` | polar.avl has no design variables | 1 |
+| `ravl grid design.avl --vary alpha=0:2:2 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `ravl grid test.avl --vary alpha=0:4:3` | Prints the forces of test's run case 1 at three angles of attack | 0 |
 | `ravl grid test.avl --vary nosuch=0:1:2` | test.avl has no control named nosuch | 1 |
 | `ravl grid test.avl --vary alpha=0:4` | The range needs a count | 2 |

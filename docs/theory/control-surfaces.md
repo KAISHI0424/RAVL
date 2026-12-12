@@ -60,6 +60,8 @@ In [`crates/ravl-theory/tests/controls.rs`](../../crates/ravl-theory/tests/contr
 - `aileron_ground.rs` (T2077): the ground raises an AR 8 wing's aileron roll power `Cl_δa` ×1.461 at h/c 0.25 and ×1.074 at h/c 1. The image lifting line with the 2D plate's slope and flap effectiveness over the same ground gives ×1.491 and ×1.084; with the free-air section it gives only ×1.250 and ×1.067.
 - `adverse_yaw_ground.rs` (T2079): the ground cuts the aileron's adverse-yaw ratio `Cn_δa/(CL Cl_δa)` to ×0.784 of free air at h/c 1 and ×0.437 at h/c 0.25; the ratio stays constant in α within 0.5% at h/c 1 but drifts 2.9% at h/c 0.25.
 - `adverse_yaw_image_line.rs` (T2080): the image lifting line's induced yawing moment (`analytic::image_lifting_line_yawing_moment`) with the combined section gives cuts of ×0.470 and ×0.804, the plain image line ×0.556 and ×0.818.
+- `aileron_surface.rs` (T2082): under a free surface `Cl_δa` falls to ×0.781 of free air at depth/c 0.25 and ×0.939 at 1; the same-sign image lifting line with the 2D plate under the surface gives ×0.774 and ×0.932, with the free-air section ×0.836 and ×0.943.
+- `adverse_yaw_surface.rs` (T2083): the surface raises the adverse-yaw ratio to ×1.573 and ×1.220; the combined model gives ×1.519 and ×1.193, the plain image line ×1.438 and ×1.181.
 
 ## Differences found
 

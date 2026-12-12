@@ -62,7 +62,7 @@ fn run(dir: &Path, line: &str) -> std::process::Output {
 fn every_recipe_runs() {
     let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
     let list = recipes(&page);
-    assert_eq!(list.len(), 65);
+    assert_eq!(list.len(), 67);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(

@@ -226,6 +226,9 @@ NAME.polars beside the .avl file unless `--polars` names another:
 - `ravl loads`: the viscous loads hold each strip's polar drag.
 - `ravl modes`: each case trimmed with the polars from a fresh session
   (as `ravl trim --polars`), then its eigenvalues.
+- `ravl response`, `ravl locus`: the system of `ravl modes --polars` (the
+  case trimmed with the polars, then SYSMAT), its time response to a
+  control step or gust, and its root locus over speed or mass.
 - `ravl grid`: each state of the sweep with the polars, one setup per
   Mach number and reference point.
 - `ravl polars`: every strip's polar over an alpha sweep about a run
@@ -249,6 +252,8 @@ $ ravl shear test.avl --polars test.polars
 $ ravl loads test.avl --polars test.polars -o test-loads.csv
 $ ravl run test.run --polars test.polars
 $ ravl modes test.avl --polars test.polars
+$ ravl response test.avl --polars test.polars --control elevator --step 1 --time 2
+$ ravl locus test.avl --polars test.polars --speed 20:40:3
 $ ravl grid test.avl --polars test.polars --vary alpha=0:8:3
 $ ravl polars test.avl --alpha 0,4,8 --json
 ```

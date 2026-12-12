@@ -13,8 +13,8 @@ shear --case --run --alpha --beta --mach --control --design --mrf --polars --jso
 run --avl --json --polars --design --output --force --quiet
 loads --case --run --q --polars --design --json --resultant --output --force
 grid --case --run --design --vary --states --fast --polars --derivatives --json --timing --output --force --quiet
-response --case --control --gust --step --doublet --time --dt --degrees --approximate --rate-terms --quiet
-locus --case --speed --level --mass --approximate --rate-terms --quiet
+response --case --control --gust --step --doublet --time --dt --degrees --approximate --rate-terms --polars --quiet
+locus --case --speed --level --mass --approximate --rate-terms --polars --quiet
 polars --case --run --polars --strips --alpha --mach --beta --control --design --timing --output --force --json --quiet
 replay --dir --check
 completions

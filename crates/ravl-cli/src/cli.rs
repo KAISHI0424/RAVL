@@ -841,6 +841,11 @@ pub enum Command {
         /// with the O menu's RT switch on
         #[arg(long = "rate-terms")]
         rate_terms: bool,
+        /// Trim the run case with section polar tables (as ravl trim
+        /// --polars reads them and trims, from a fresh session) before its
+        /// system is built, as ravl modes --polars does
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
+        polars: Option<PathBuf>,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]
@@ -880,6 +885,11 @@ pub enum Command {
         /// row's system
         #[arg(long = "rate-terms")]
         rate_terms: bool,
+        /// Trim the run case with section polar tables (as ravl trim
+        /// --polars reads them and trims, from a fresh session) before its
+        /// system is built, as ravl modes --polars does
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
+        polars: Option<PathBuf>,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]

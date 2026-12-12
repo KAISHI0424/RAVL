@@ -537,6 +537,63 @@ fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Result<Polars, S
 /// What a clamp note names, and whether a strip's lookup clamped it.
 type ClampKind = (&'static str, fn(&ravl_aero::polar::Clamped) -> bool);
 
+/// `ravl loads --polars` (T1112): `Prepared::loads` with each strip's
+/// viscous load from the section polars' drag instead of its `CDCL`
+/// (`ravl_aero::sfforc::strip_viscous_with` with `polar_drag`, every
+/// strip asked, as `solve_with_span_polars` adds the drag), in the same
+/// order: the element loads, the strips' viscous loads (as
+/// `ravl_aero::loads::viscous_loads` places them), the body loads. The
+/// section moments are couples, not forces, so no load carries them.
+fn polar_loads(
+    prep: &ravl_aero::Prepared,
+    file: &AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    point: &OperatingPoint,
+    deldes: &[f64],
+    span: &ravl_aero::polar::SpanPolars,
+    reynolds: &[f64],
+) -> Result<Vec<ravl_aero::loads::Load>, ravl_aero::polar::PolarSolveError> {
+    use ravl_aero::loads::{Load, ViscousLoad, element_loads};
+    use ravl_aero::polar::{PolarSolveError, polar_drag, strip_weights};
+    use ravl_aero::sfforc::strip_viscous_with;
+    use ravl_geom::Vec3;
+    let forces = prep
+        .vortex_forces(mesh, point, deldes)
+        .map_err(PolarSolveError::Solve)?;
+    let weights = strip_weights(file).map_err(PolarSolveError::Spacing)?;
+    let drag = polar_drag(span, &weights, reynolds, point.mach);
+    let mut out: Vec<Load> = element_loads(mesh, &forces)
+        .into_iter()
+        .map(Load::Surface)
+        .collect();
+    let flow = ravl_aero::Flow {
+        vinf: ravl_aero::vinfab(point.alpha, point.beta).v,
+        wrot: point.wrot,
+    };
+    let r = point.xyz_ref;
+    let strips = ravl_aero::strip_forces(mesh, &forces, r);
+    let derivs = ravl_aero::strips_derivs(mesh, &forces, r, point.alpha);
+    for surface in 0..mesh.surfaces.len() {
+        for j in mesh.surface_strips(surface) {
+            let s = &mesh.strips[j];
+            let Ok(v) = strip_viscous_with(s, &strips[j], &derivs[j], &flow, r, |cl| {
+                drag(j, cl).ok_or(())
+            }) else {
+                continue;
+            };
+            let sr = s.chord * s.width;
+            out.push(Load::Viscous(ViscousLoad {
+                surface,
+                strip: j,
+                point: Vec3::new(s.le.x + 0.25 * s.chord, s.le.y, s.le.z),
+                force: Vec3::new(v.dcvf.x * sr, v.dcvf.y * sr, v.dcvf.z * sr),
+            }));
+        }
+    }
+    out.extend(prep.body_loads(point).into_iter().map(Load::Body));
+    Ok(out)
+}
+
 /// `ravl grid --polars` (T1104): each state solved with the section
 /// polars' drag and moments (`solve_with_span_polars_clamps`, as `ravl
 /// solve --polars` solves one), one `Prepared` per Mach number and
@@ -1627,9 +1684,29 @@ impl Model<'_> {
         let prep = ravl_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
             .map_err(fail)?;
         let times = |v: ravl_geom::Vec3| ravl_geom::Vec3::new(q * v.x, q * v.y, q * v.z);
-        let loads: Vec<Load> = prep
-            .loads(mesh, point, &self.deldes)
-            .map_err(fail)?
+        let loads = match &self.polars {
+            // T1112: the viscous loads from the section polars' drag.
+            Some(polars) => {
+                let reynolds = self.strip_reynolds(case, polars.unitl)?;
+                polar_loads(
+                    &prep,
+                    file,
+                    mesh,
+                    point,
+                    &self.deldes,
+                    &polars.span,
+                    &reynolds,
+                )
+                .map_err(|e| {
+                    Stop::Error(format!(
+                        "can't compute the loads of run case {case} of {}: {e}",
+                        self.name
+                    ))
+                })?
+            }
+            None => prep.loads(mesh, point, &self.deldes).map_err(fail)?,
+        };
+        let loads: Vec<Load> = loads
             .into_iter()
             .map(|l| match l {
                 Load::Surface(mut e) => {

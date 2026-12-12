@@ -205,7 +205,13 @@ fn the_command_line_is_the_programs() {
             ),
             (
                 "loads".to_string(),
-                vec!["case".into(), "q".into(), "output".into(), "force".into()]
+                vec![
+                    "case".into(),
+                    "q".into(),
+                    "polars".into(),
+                    "output".into(),
+                    "force".into()
+                ]
             ),
             (
                 "grid".to_string(),

@@ -671,6 +671,11 @@ pub enum Command {
             allow_negative_numbers = true
         )]
         q: f64,
+        /// Solve (and trim) with section polar tables (as ravl solve
+        /// --polars reads them): the viscous loads then hold each strip's
+        /// polar drag
+        #[arg(long, value_name = "FILE")]
+        polars: Option<PathBuf>,
         /// Write the CSV into this file instead of standard output; with
         /// several run cases, the folder for their files (made if missing)
         #[arg(short, long, value_name = "FILE|DIR")]

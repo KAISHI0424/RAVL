@@ -423,6 +423,7 @@ Usage: `ravl polars [OPTIONS] --alpha <DEG,...> <FILE>`
 | `--polars` | `<FILE>` |  | Read the section polars from this side file instead of NAME.polars beside the .avl file |
 | `--strips` | `<LIST>` |  | Only these strips' rows (numbers from 1 and ranges, such as 1-3,7), in the order given |
 | `--alpha` | `<DEG,...>` |  | The angles of attack (degrees), comma-separated |
+| `--mach` | `<M>` |  | Use this Mach number instead of the run case's (the strips' Mach numbers for the polar lookups, and the trim) |
 | `-o`, `--output` | `<FILE\|DIR>` |  | Write the CSV (or the JSON) into this file instead of standard output; with several run cases, the folder for their files (made if missing) |
 | `--force` |  |  | Replace an existing --output file (or case files in the folder) |
 | `--json` |  |  | Write the sweep as JSON instead of CSV: one object per alpha with its strips (docs/schema/polars.schema.json) |

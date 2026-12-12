@@ -10,6 +10,7 @@ use std::process::ExitCode;
 use ravl_aero::polar::PolarSession;
 use ravl_aero::{AxisOptions, DirectError, Prepared, Session, TRIM_ITERATIONS};
 use ravl_io::case::{Case, RunFile, companion_path};
+use ravl_io::run::tables::Parameter;
 
 use ravl_cli::cli::CaseArg;
 use ravl_geom::mesh::Mesh;
@@ -26,7 +27,7 @@ use crate::modes::{load_with_run, wanted_cases};
 pub fn run(
     path: &Path,
     (case, run, given): (CaseArg, Option<&Path>, Option<&Path>),
-    (alphas, strips): (&[f64], Option<&[usize]>),
+    (alphas, strips, mach): (&[f64], Option<&[usize]>, Option<f64>),
     (output, force): (Option<&Path>, bool),
     (json, quiet): (bool, bool),
 ) -> ExitCode {
@@ -80,6 +81,14 @@ pub fn run(
             path.display(),
             if count == 1 { "" } else { "s" }
         ));
+    }
+    // T1179: `--mach M` for every run case, as its run-file line would set
+    // it (the strips' Mach numbers, the lookups and any trim then use it).
+    let mut loaded = loaded;
+    if let (Some(m), RunFile::Read { tables, .. }) = (mach, &mut loaded.run) {
+        for ir in 0..tables.nrun {
+            tables.parval[ir][Parameter::Mach as usize] = m;
+        }
     }
     let mass_path = companion_path(path, "mass");
     let case_files = Case {

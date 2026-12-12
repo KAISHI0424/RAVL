@@ -645,3 +645,50 @@ fn side_file_from_elsewhere() {
         Some(format!("ravl polars: can't read missing.polars: {os}").as_str())
     );
 }
+
+/// T1179: `--mach M` sweeps at Mach M: testcdcl-section at 0.3 equals the
+/// library's CSV for its run file with Mach 0.3 byte for byte, every row's
+/// mach is 0.3, and each alpha's note names every strip's Mach number
+/// (the tables stop at Mach 0).
+#[test]
+fn mach_replaces_the_run_cases() {
+    let d = scratch("mach");
+    let run = std::fs::read_to_string(d.join("testcdcl-section.run")).unwrap();
+    let edited = run.replacen(" Mach      =   0.00000", " Mach      =   0.30000", 1);
+    assert_ne!(run, edited);
+    std::fs::write(d.join("fast.run"), &edited).unwrap();
+    std::fs::copy(d.join("testcdcl-section.avl"), d.join("fast.avl")).unwrap();
+    std::fs::copy(d.join("testcdcl-section.polars"), d.join("fast.polars")).unwrap();
+    let want = library(&d, "fast", &[0.0, 4.0]);
+    let out = ravl(
+        &d,
+        &[
+            "polars",
+            "testcdcl-section.avl",
+            "--alpha",
+            "0,4",
+            "--mach",
+            "0.3",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let csv = text(&out.stdout);
+    assert_eq!(csv, want);
+    assert!(
+        csv.lines()
+            .skip(1)
+            .all(|l| l.split(',').nth(2) == Some("0.3"))
+    );
+    assert_eq!(
+        text(&out.stderr),
+        [0, 4]
+            .map(|a| format!(
+                "ravl polars: warning: run case 1 of testcdcl-section.avl at alpha {a}: \
+                 section polars read past their tables' edges (Mach number on strips 1-10)\n"
+            ))
+            .concat()
+    );
+    // Without --mach the sweep is the run case's (Mach 0).
+    let plain = ravl(&d, &["polars", "testcdcl-section.avl", "--alpha", "0,4"]);
+    assert_ne!(text(&plain.stdout), csv);
+}

@@ -269,6 +269,7 @@ fn the_command_line_is_the_programs() {
                     "polars".into(),
                     "strips".into(),
                     "alpha".into(),
+                    "mach".into(),
                     "output".into(),
                     "force".into(),
                     "json".into(),

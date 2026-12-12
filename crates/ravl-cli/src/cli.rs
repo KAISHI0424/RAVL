@@ -895,6 +895,10 @@ pub enum Command {
             allow_negative_numbers = true
         )]
         alpha: Vec<f64>,
+        /// Use this Mach number instead of the run case's (the strips'
+        /// Mach numbers for the polar lookups, and the trim)
+        #[arg(long, value_name = "M", value_parser = finite, allow_negative_numbers = true)]
+        mach: Option<f64>,
         /// Write the CSV (or the JSON) into this file instead of standard
         /// output; with several run cases, the folder for their files
         /// (made if missing)

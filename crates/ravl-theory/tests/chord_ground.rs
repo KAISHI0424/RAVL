@@ -3,8 +3,9 @@
 //! Flat rectangular half wings (y symmetry, span 2, AR 1, 2, 4 and 8,
 //! 4 and 8 chordwise vortices, 24 cosine strips per side) at h/c = 0.1,
 //! 0.25, 0.5 and 1 above AVL's `IZsym = 1` ground plane, at α = 0.05: the
-//! CL over its free-air value (AVL is linear in α, so this is the lift
-//! slope ratio).
+//! CL over its free-air value. Near the plane AVL's lift is not linear
+//! in α (T2038): at α = 0.05 the ratio holds a second-order part that is
+//! −4.8% of the lift at AR 8 and h/c = 0.25.
 //!
 //! Theory: the 2D flat plate in ground effect with the same chordwise
 //! lattice (`analytic::ground_flat_plate_2d`, gain `k₂(h/c)` on the
@@ -21,9 +22,11 @@
 //!   23%, and AVL's 64%.
 //! - The combined estimate is within 5% of AVL's CL ratio at AR 4 for
 //!   h/c ≥ 0.25 (1.723 against 1.641 at 0.25), but it overstates the
-//!   gain itself by 11-14% there, and by 25-47% at AR 1, where the span
-//!   relieves the pressure under the wing. The gap shrinks with AR
-//!   (9% at AR 8 for h/c ≥ 0.5), as the 2D plate becomes the right model.
+//!   gain itself by 11-14% there, and by 25-47% at AR 1. At AR 4 to 8
+//!   most of that is AVL's second-order lift, which this linear estimate
+//!   leaves out: AVL's lift slope ratio is within 1.5% of the estimate
+//!   (T2038). At AR 1 and 2 the estimate's own error remains (2-9% of the
+//!   lift slope ratio).
 //! - AVL's ground effect is converged in the chordwise count already at
 //!   4 vortices for h/c ≥ 0.25 (within 0.03% of 8); at h/c = 0.1 it
 //!   moves up to 1.7%.

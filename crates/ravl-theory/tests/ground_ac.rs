@@ -4,8 +4,11 @@
 //! Flat rectangular half wings (y symmetry, span 2, AR 1 to 16, 4 and 8
 //! chordwise vortices, 24 cosine strips per side) at h/c = 0.1, 0.25,
 //! 0.5 and 1 above AVL's `IZsym = 1` ground plane and in free air, with
-//! the moment reference at the leading edge: `x_ac/c = −Cm/CL` (AVL is
-//! linear in α and the wing is flat, so this is `−Cm_α/CL_α`).
+//! the moment reference at the leading edge: `x_ac/c = −Cm/CL` at
+//! α = 0.05. Near the plane AVL's loads have a part in α² (T2038), so
+//! this is the centre of the whole load at that α, not exactly
+//! `−Cm_α/CL_α`: at h/c = 0.1 on AR 8 it is 0.3073 c at α = 0.05 and
+//! 0.3007 c at α = 0.001; from h/c = 0.25 up the two differ by 1e-3 c.
 //!
 //! Theory: the 2D plate in ground effect with the same chordwise lattice
 //! (`analytic::ground_flat_plate_2d`): `x_ac/c = 1/4 − cm_α/cl_α`. The
@@ -21,7 +24,8 @@
 //!   from h/c = 0.25 up the shift is 1.04 to 1.10 times the 2D shift
 //!   (0.039 against 0.035 c at h/c = 0.25), and the centre is within
 //!   0.01 c of the 2D value. At h/c = 0.1 the lattice shifts 1.2 times
-//!   as far. At AR 1 the span relieves the effect: 0.90 of the 2D shift
+//!   as far at α = 0.05 (1.08 times at α = 0.001). At AR 1 the shift is
+//!   0.90 of the 2D shift
 //!   at h/c = 0.1, falling to 0.35 at h/c = 1.
 //! - The shift is converged at 4 chordwise vortices (within 1e-3 c).
 
@@ -87,7 +91,7 @@ fn ground_moves_the_aerodynamic_centre_aft_as_in_2d() {
                 assert!(ratio > 1.0 && ratio < 1.11, "{ratio}");
             }
             if a == 0 {
-                // The span relieves the shift, more with height.
+                // The shift falls below the 2D one, more with height.
                 assert!(ratio < last_ratio && ratio > 0.3, "{ratio} {last_ratio}");
             }
             last_ratio = ratio;

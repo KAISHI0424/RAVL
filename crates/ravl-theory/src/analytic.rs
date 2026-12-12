@@ -1203,8 +1203,11 @@ pub fn ground_flat_plate_2d(h_over_c: f64, n: usize) -> (f64, f64, f64) {
 /// boundary, AVL's `IZsym = −1`) at height `h_over_c` above the plate:
 /// the image has the plate's own circulation, so the surface cuts the
 /// lift. Returns `(cl_α, cm_α, cl_αα)` as [`ground_flat_plate_2d`] does
-/// (`cl_αα` tends to `+cl_α²/(8π h/c)` far away: the image speeds the
-/// flow up).
+/// (`cl_αα` tends to `+cl_α²/(8π h/c)` far away). The lift slopes do not
+/// depend on the side of the plane, but `cl_αα` does: it is computed with
+/// the image below the plate (a plate above the plane, where the image
+/// speeds the flow up, as in T465); for a plate below the plane (a
+/// hydrofoil under the surface) it has the other sign (T2038).
 ///
 /// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., sections
 /// 5.4 and 11.1; the linearized free surface at infinite Froude number is

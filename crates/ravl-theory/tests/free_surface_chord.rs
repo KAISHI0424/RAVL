@@ -17,12 +17,15 @@
 //! Findings:
 //! - The surface takes lift: CL is 0.69 of free air at h/c = 0.25 on AR
 //!   4 to 16 and 0.81 on AR 1.
-//! - Unlike over the ground (T2030), the combined estimate holds well:
-//!   within 2.4% from AR 4 to 16 at every depth, and 3.8% at AR 1. The
-//!   2D plate alone, without the trailing images, is 6-7% high at AR 8.
+//! - The combined estimate is within 2.4% from AR 4 to 16 at every depth,
+//!   and 3.8% at AR 1. The 2D plate alone, without the trailing images,
+//!   is 6-7% high at AR 8. At α = 0.05 AVL's ratio holds a second-order
+//!   part (−2.0% of the lift at AR 8, h/c = 0.25, T2038): the plane above
+//!   the wing slows the flow there as the ground does from below. On the
+//!   lift slope ratio the estimate is within 0.5% from AR 8 up.
 //! - The aerodynamic centre moves forward: at AR 8 and 16 within 0.01 c
 //!   of the 2D plate's centre, the shift 0.96 to 1.1 times the 2D shift.
-//!   On AR 1 the span relieves it (0.77 of the 2D shift at h/c = 0.25).
+//!   On AR 1 it is 0.77 of the 2D shift at h/c = 0.25.
 //! - Converged at 4 chordwise vortices (CL ratio within 1e-3, centre
 //!   within 1e-3 c).
 

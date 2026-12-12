@@ -19,10 +19,10 @@
 //!   less than 0.5% there. These are the whole-wing CL gaps of T2030 and
 //!   T2034 (4.8% and 2.0%).
 //! - At the tip both agree: the ground ratio within 0.3% and the
-//!   surface ratio within 1.5%. The span shape of the image lifting line
-//!   is right; the error is in the section model, which treats the
-//!   trailing images' upwash as one angle change at the bound vortex
-//!   while the lattice feels it varying along the chord.
+//!   surface ratio within 1.5%. The gap is AVL's second-order lift
+//!   (T2038), which the linear model leaves out: the image vortices slow
+//!   the flow at each bound vortex in proportion to the local load, so
+//!   it is uniform where the load ratio is and smaller toward the tip.
 //! - Over the ground the load rises less toward the tip (1.28 there
 //!   against 1.65 inboard); under the surface it falls less (0.83 against
 //!   0.67): the tips feel the plane least.

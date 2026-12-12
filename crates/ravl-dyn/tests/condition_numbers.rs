@@ -5,10 +5,10 @@
 //! its eigenvalue moves: for 6 random perturbations of 1e-8 of A's largest
 //! entry, every eigenvalue moves by at most its number times the
 //! perturbation's 2-norm times 1.01 (the first-order bound with room for
-//! the second-order term).
+//! the second-order term). T1198: the same for APPMAT's systems.
 
 use ravl_dyn::eigen::{condition_numbers, eigenmodes, eigenvalues, left_modes};
-use ravl_dyn::sysmat::{NSYS, SysInputs, ip, sysmat};
+use ravl_dyn::sysmat::{NSYS, SysInputs, appmat, ip, sysmat};
 use ravl_testdata::{SYS_CASES, SysState, sys_dump};
 
 fn inputs_of(st: &SysState) -> SysInputs {
@@ -52,14 +52,30 @@ fn norm2(e: &[[f64; NSYS]; NSYS]) -> f64 {
 
 #[test]
 fn numbers_bound_the_eigenvalue_moves() {
-    let mut rng = Lcg(1189);
+    check(false, 1189);
+}
+
+/// T1198: the same check on APPMAT's systems (MODE's `C`), built after
+/// SYSMAT's as MODE does (`RSYS` from it).
+#[test]
+fn numbers_bound_the_moves_of_approximate_systems() {
+    check(true, 1198);
+}
+
+fn check(approximate: bool, seed: u64) {
+    let mut rng = Lcg(seed);
     let (mut cases, mut checked) = (0, 0);
     let mut worst = 0.0f64;
     for name in SYS_CASES {
         for s in sys_dump(name).unwrap() {
             let inp = inputs_of(&s.state);
             let (vee, bref, unitl) = (inp.parval[ip::VEE], inp.bref, inp.unitl);
-            let a = sysmat(&inp).unwrap().a;
+            let exact = sysmat(&inp).unwrap();
+            let a = if approximate {
+                appmat(&inp, exact.r).unwrap().a
+            } else {
+                exact.a
+            };
             let modes = eigenmodes(&a, vee, bref, unitl).unwrap();
             let kappa = condition_numbers(&a, &modes).unwrap();
             let left = left_modes(&a, &modes).unwrap();
@@ -102,5 +118,6 @@ fn numbers_bound_the_eigenvalue_moves() {
         }
     }
     eprintln!("worst move {worst:.3} of its bound");
+    // 312 kept eigenvalues of SYSMAT's systems, and as many of APPMAT's.
     assert_eq!((cases, checked), (39, 6 * 312));
 }

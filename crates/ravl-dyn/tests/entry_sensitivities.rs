@@ -139,3 +139,55 @@ fn entries_sum_to_eigenvalue_change() {
         assert!((re - c.re).abs() <= 1e-12 * size && (im - c.im).abs() <= 1e-12 * size);
     }
 }
+
+/// T1220: `sensitivity_table` equals the entry derivatives summed against
+/// each stability derivative's `dA`, on the 39 reference run cases, to
+/// 1e-12 of each mode's largest table entry.
+#[test]
+fn entries_give_the_sensitivity_table() {
+    use ravl_dyn::eigen::{Derivative, sensitivity_table};
+    let mut rows = 0;
+    for name in SYS_CASES {
+        for s in sys_dump(name).unwrap() {
+            let inp = inputs_of(&s.state);
+            let a = sysmat(&inp).unwrap().a;
+            let modes = eigenmodes(&a, inp.parval[ip::VEE], inp.bref, inp.unitl).unwrap();
+            let left = left_modes(&a, &modes).unwrap();
+            let table = sensitivity_table(&inp, &modes, &left).unwrap();
+            let entries: Vec<_> = modes
+                .iter()
+                .zip(&left)
+                .map(|(m, l)| entry_sensitivities(m, l))
+                .collect();
+            let big: Vec<f64> = (0..modes.len())
+                .map(|k| {
+                    table
+                        .iter()
+                        .map(|(_, v)| v[k].re.hypot(v[k].im))
+                        .fold(0.0, f64::max)
+                })
+                .collect();
+            assert_eq!(table.len(), Derivative::all().len());
+            for (d, values) in &table {
+                let da = d.matrix_change(&inp).unwrap();
+                for (k, v) in values.iter().enumerate() {
+                    let (mut re, mut im) = (0.0, 0.0);
+                    for i in 0..NSYS {
+                        for j in 0..NSYS {
+                            re += entries[k][i][j].re * da[i][j];
+                            im += entries[k][i][j].im * da[i][j];
+                        }
+                    }
+                    let tol = 1e-12 * big[k].max(f64::MIN_POSITIVE);
+                    assert!(
+                        (re - v.re).abs() <= tol && (im - v.im).abs() <= tol,
+                        "{name} {}: {re} {im} vs {v:?}",
+                        d.name()
+                    );
+                }
+                rows += 1;
+            }
+        }
+    }
+    assert_eq!(rows, 39 * 36);
+}

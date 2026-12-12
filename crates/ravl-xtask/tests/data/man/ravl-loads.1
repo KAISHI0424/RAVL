@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-loads \- Write the aerodynamic load of every vortex, strip drag polar and body segment of a run case\*(Aqs solved (or trimmed) state as CSV, for a structural model (see docs/loads.md)
 .SH SYNOPSIS
-\fBravl loads\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-q\fR] [\fB\-\-polars\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl loads\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-q\fR] [\fB\-\-polars\fR] [\fB\-\-design\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Write the aerodynamic load of every vortex, strip drag polar and body segment of a run case\*(Aqs solved (or trimmed) state as CSV, for a structural model (see docs/loads.md)
 .SH OPTIONS
@@ -20,6 +20,9 @@ The dynamic pressure that multiplies each force [default: 1, the forces per unit
 .TP
 \fB\-\-polars\fR \fI<FILE>\fR
 Solve (and trim) with section polar tables (as ravl solve \-\-polars reads them): the viscous loads then hold each strip\*(Aqs polar drag
+.TP
+\fB\-\-design\fR \fI<NAME=VAL>\fR
+Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs DESIGN lines scale); may be given once per design variable (they are zero otherwise, as in AVL)
 .TP
 \fB\-\-json\fR
 Print the loads as one JSON object instead of the CSV (see docs/cli\-json.md); with several run cases, NAME_caseK.json files

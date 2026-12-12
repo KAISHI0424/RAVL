@@ -686,6 +686,11 @@ pub enum Command {
         /// polar drag
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// DESIGN lines scale); may be given once per design variable
+        /// (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
         /// Print the loads as one JSON object instead of the CSV (see
         /// docs/cli-json.md); with several run cases, NAME_caseK.json files
         #[arg(long)]

@@ -211,6 +211,7 @@ fn the_command_line_is_the_programs() {
                     "run".into(),
                     "q".into(),
                     "polars".into(),
+                    "design".into(),
                     "json".into(),
                     "output".into(),
                     "force".into()

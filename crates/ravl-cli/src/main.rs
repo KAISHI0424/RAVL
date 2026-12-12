@@ -299,13 +299,17 @@ fn run(cli: Cli) -> ExitCode {
             run,
             q,
             polars,
+            designs,
             json,
             output,
             force,
         } => solve::run(
             &file,
             case,
-            &solve::Overrides::default(),
+            &solve::Overrides {
+                designs,
+                ..solve::Overrides::default()
+            },
             solve::Listings {
                 output,
                 force,

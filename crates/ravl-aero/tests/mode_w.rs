@@ -451,3 +451,28 @@ fn w_after_c_writes_the_approximate_eigenvalues() {
     assert!(ours.lines().skip(3).all(|l| !n_lines.contains(&l)));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// T1194: a name with an inner blank (recorded `plane-wblank`: `N`, `W my
+/// file.eig`, `W` again with `y`): AVL opens the whole name, `LOWRIT`
+/// shows it up to its first blank ("File  my  exists."). The text equals
+/// AVL's and the file `my file.eig` equals AVL's as `check_file` compares.
+#[test]
+fn w_to_a_name_with_a_blank() {
+    let (text, end, writes, dir, _) = replay("plane", "plane-wblank.keys", "wblank");
+    assert_eq!(end, Ok(()));
+    let log = read(&data(), "plane-wblank.log").replace("\r\n", "\n");
+    let noise = common::compare_replay(mask_modes(&log).as_bytes(), mask_modes(&text).as_bytes());
+    eprintln!("plane-wblank: {noise} round-off numbers differ");
+    assert!(text.contains("\n File  my  exists.  Overwrite?  Y\n"));
+    let names: Vec<&str> = writes.iter().map(|w| w.0.as_str()).collect();
+    assert_eq!(names, ["my file.eig", "my file.eig"]);
+    assert_eq!(
+        check_file(
+            "my file.eig",
+            &read(&data(), "plane-wblank.eig"),
+            &read(&dir, "my file.eig")
+        ),
+        8
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

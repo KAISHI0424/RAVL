@@ -11,6 +11,7 @@ GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-w.keys > <here>
 GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-skip-w.keys > <here>/supra-skip-w.log
 GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-wd.keys > <here>/plane-wd.log
 GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-cw.keys > <here>/plane-cw.log
+GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-wblank.keys > <here>/plane-wblank.log
 ```
 
 The `.eig` files are what AVL left in the folder, renamed:
@@ -39,6 +40,9 @@ The `.eig` files are what AVL left in the folder, renamed:
 
 - `plane-cw.eig` (T1193): `plane.eig` after `plane-cw`: MODE `N`, `C`,
   `W`: APPMAT's eigenvalues, which replaced `N`'s.
+
+- `plane-wblank.eig` (T1194): `my file.eig` after `plane-wblank`: MODE
+  `N`, `W my file.eig`, `W` again answered `y` ("File  my  exists.").
 
 `crates/ravl-aero/tests/mode_w.rs` replays them with
 `mode_session_with_files` and OPER's solver.

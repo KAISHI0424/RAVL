@@ -130,3 +130,44 @@ fn real_and_complex_modes_line_up() {
 ";
     assert_eq!(text, want);
 }
+
+/// T1190: the summary with condition numbers is the plain summary with
+/// one more column, `condition`, holding `condition_numbers` to the
+/// printed digits, on every run case of plane, b737 and supra.
+#[test]
+fn condition_column_adds_to_the_summary() {
+    use ravl_dyn::eigen::condition_numbers;
+    use ravl_dyn::listing::mode_summary_with_conditions;
+    let mut lines = 0;
+    for name in ["plane", "b737", "supra"] {
+        for s in sys_dump(name).unwrap() {
+            let inp = inputs_of(&s.state);
+            let vee = inp.parval[ip::VEE];
+            let a = sysmat(&inp).unwrap().a;
+            let modes = eigenmodes(&a, vee, inp.bref, inp.unitl).unwrap();
+            let infos = mode_infos(&modes, vee);
+            let kappa = condition_numbers(&a, &modes).unwrap();
+            let plain = mode_summary(s.run, name, &modes, &infos);
+            let with = mode_summary_with_conditions(s.run, name, &modes, &infos, &kappa);
+            let (p, w): (Vec<&str>, Vec<&str>) = (plain.lines().collect(), with.lines().collect());
+            assert_eq!(p.len(), w.len());
+            assert_eq!(p[0], w[0]);
+            assert_eq!(w[1], format!("{}   condition", p[1]));
+            for (k, (pl, wl)) in p[2..].iter().zip(&w[2..]).enumerate() {
+                let extra = wl
+                    .strip_prefix(pl)
+                    .unwrap_or_else(|| panic!("{name}: {wl}"));
+                assert_eq!(extra.len(), 12, "{name}: {wl}");
+                assert!(
+                    close(extra.trim(), kappa[k]),
+                    "{name}: {extra} vs {}",
+                    kappa[k]
+                );
+                assert!(kappa[k] >= 1.0 - 1e-12);
+                lines += 1;
+            }
+        }
+    }
+    // The modes of the 7 run cases of the three samples, 8 each.
+    assert_eq!(lines, 56);
+}

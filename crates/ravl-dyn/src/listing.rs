@@ -295,16 +295,53 @@ pub fn mode_summary(
     modes: &[Mode],
     infos: &[crate::names::ModeInfo],
 ) -> String {
+    summary_table(ir, title, modes, infos, None)
+}
+
+/// [`mode_summary`] with one more column, `condition`: each eigenvalue's
+/// condition number (as [`crate::eigen::condition_numbers`] gives them,
+/// in the order of `modes`), how far it may move per unit change of A.
+/// The other columns are [`mode_summary`]'s, unchanged.
+///
+/// # Panics
+/// When `modes`, `infos` and `conditions` differ in length.
+#[must_use]
+pub fn mode_summary_with_conditions(
+    ir: usize,
+    title: &str,
+    modes: &[Mode],
+    infos: &[crate::names::ModeInfo],
+    conditions: &[f64],
+) -> String {
+    assert_eq!(
+        modes.len(),
+        conditions.len(),
+        "one condition number per mode"
+    );
+    summary_table(ir, title, modes, infos, Some(conditions))
+}
+
+fn summary_table(
+    ir: usize,
+    title: &str,
+    modes: &[Mode],
+    infos: &[crate::names::ModeInfo],
+    conditions: Option<&[f64]>,
+) -> String {
     assert_eq!(modes.len(), infos.len(), "one info per mode");
     let mut out = format!(" Run case {ir}: {title}\n");
     out.push_str(&format!(
-        "   {:<13}{:>12}{:>12}{:>12}{:>10}{:>12}{:>12}{:>12}\n",
+        "   {:<13}{:>12}{:>12}{:>12}{:>10}{:>12}{:>12}{:>12}",
         "mode", "real", "imag", "freq rad/s", "damping", "period s", "t half s", "t double s"
     ));
+    if conditions.is_some() {
+        out.push_str(&format!("{:>12}", "condition"));
+    }
+    out.push('\n');
     let opt = |v: Option<f64>| v.map_or_else(|| format!("{:>12}", "-"), |x| format!("{x:>12.4e}"));
-    for (m, i) in modes.iter().zip(infos) {
+    for (k, (m, i)) in modes.iter().zip(infos).enumerate() {
         out.push_str(&format!(
-            "   {:<13}{:>12.4e}{:>12.4e}{:>12.4e}{:>10.4}{}{}{}\n",
+            "   {:<13}{:>12.4e}{:>12.4e}{:>12.4e}{:>10.4}{}{}{}",
             i.name.label(),
             m.value.re,
             m.value.im,
@@ -314,6 +351,10 @@ pub fn mode_summary(
             opt(i.time_to_half),
             opt(i.time_to_double)
         ));
+        if let Some(c) = conditions {
+            out.push_str(&format!("{:>12.4e}", c[k]));
+        }
+        out.push('\n');
     }
     out
 }

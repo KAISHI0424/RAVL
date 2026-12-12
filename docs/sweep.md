@@ -53,6 +53,15 @@ csv = "out.csv"
 - Every refusal names its line: `line N: <message>`. TOML syntax errors
   keep the TOML parser's message.
 
+## Writing
+
+`ravl_io::sweep::write_sweep` writes a `SweepFile` back in the layout
+above (`sampling` always written, one blank line before each table, all
+columns on one line), with numbers in Rust's shortest round-trip form, so
+`parse_sweep` reads every value back bit for bit. The line numbers a read
+gives are the written file's; writing the read-back file again gives the
+same bytes. Tests: `crates/ravl-io/tests/sweep_write.rs`.
+
 ## Points
 
 `SweepFile::points` lists the sweep's points, one value per parameter in

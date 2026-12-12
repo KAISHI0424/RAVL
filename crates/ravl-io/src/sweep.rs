@@ -465,6 +465,122 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
     Ok(file)
 }
 
+/// Writes a sweep file in `docs/sweep.md`'s layout: `[sweep]` (`model`,
+/// then `mass`, `run`, `case` when given, `sampling` always, `samples`
+/// and `seed` for `lhs`), one `[[parameter]]` table per parameter (`path`
+/// then `values`, or `start`/`stop` with `count` or `step`, or the bounds
+/// alone), each table after a blank line, and `[output]` when there are
+/// columns or a `csv` (all columns on one line). Numbers in Rust's
+/// shortest round-trip form, so [`parse_sweep`] reads every value back
+/// bit for bit; strings as TOML basic strings with escapes.
+///
+/// [`parse_sweep`] gives back the same file apart from the line fields
+/// (`Parameter::line`, `SweepFile::column_lines`), which are the written
+/// file's. A file `parse_sweep` would refuse (an empty name, a seed above
+/// `i64::MAX`, bounds without `lhs`) is written as it is and refused when
+/// read.
+#[must_use]
+pub fn write_sweep(file: &SweepFile) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::from("[sweep]\n");
+    let _ = writeln!(out, "model = {}", toml_string(&file.model));
+    if let Some(m) = &file.mass {
+        let _ = writeln!(out, "mass = {}", toml_string(m));
+    }
+    if let Some(r) = &file.run {
+        let _ = writeln!(out, "run = {}", toml_string(r));
+    }
+    if let Some(c) = file.case {
+        let _ = writeln!(out, "case = {c}");
+    }
+    match file.sampling {
+        Sampling::Factorial => out.push_str("sampling = \"factorial\"\n"),
+        Sampling::Zip => out.push_str("sampling = \"zip\"\n"),
+        Sampling::Lhs { samples, seed } => {
+            let _ = writeln!(
+                out,
+                "sampling = \"lhs\"\nsamples = {samples}\nseed = {seed}"
+            );
+        }
+    }
+    for p in &file.parameters {
+        let _ = writeln!(out, "\n[[parameter]]\npath = {}", toml_string(&p.path));
+        let _ = match &p.values {
+            Values::List(xs) => {
+                let list: Vec<String> = xs.iter().map(|x| toml_float(*x)).collect();
+                writeln!(out, "values = [{}]", list.join(", "))
+            }
+            Values::Count { start, stop, count } => writeln!(
+                out,
+                "start = {}\nstop = {}\ncount = {count}",
+                toml_float(*start),
+                toml_float(*stop)
+            ),
+            Values::Step { start, stop, step } => writeln!(
+                out,
+                "start = {}\nstop = {}\nstep = {}",
+                toml_float(*start),
+                toml_float(*stop),
+                toml_float(*step)
+            ),
+            Values::Bounds { start, stop } => writeln!(
+                out,
+                "start = {}\nstop = {}",
+                toml_float(*start),
+                toml_float(*stop)
+            ),
+        };
+    }
+    if !file.columns.is_empty() || file.csv.is_some() {
+        out.push_str("\n[output]\n");
+        if !file.columns.is_empty() {
+            let list: Vec<String> = file.columns.iter().map(|c| toml_string(c)).collect();
+            let _ = writeln!(out, "columns = [{}]", list.join(", "));
+        }
+        if let Some(c) = &file.csv {
+            let _ = writeln!(out, "csv = {}", toml_string(c));
+        }
+    }
+    out
+}
+
+/// A TOML float in Rust's shortest round-trip form (`1.0`, `1e-7`,
+/// `-0.0`); non-finite values as TOML's `inf`/`nan`, which
+/// [`parse_sweep`] refuses.
+fn toml_float(x: f64) -> String {
+    if x.is_nan() {
+        "nan".to_string()
+    } else if x.is_infinite() {
+        if x > 0.0 { "inf" } else { "-inf" }.to_string()
+    } else {
+        format!("{x:?}")
+    }
+}
+
+/// A TOML basic string: `"` and `\\` escaped, control characters as
+/// `\\b`, `\\t`, `\\n`, `\\f`, `\\r` or `\\uXXXX`.
+fn toml_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{8}' => out.push_str("\\b"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\u{c}' => out.push_str("\\f"),
+            '\r' => out.push_str("\\r"),
+            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
+                out.push_str(&format!("\\u{:04X}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 impl Values {
     /// The number of values (a Latin-hypercube parameter's is its sweep's
     /// sample count, so it gives 0 here).

@@ -45,10 +45,11 @@ impl EigFiles for Recording {
     }
 }
 
-/// Replays `<name>-s.keys` in an empty folder; returns the terminal text,
-/// the writes and the folder.
-fn replay(name: &str) -> (String, Vec<(String, bool)>, PathBuf) {
-    let keys = std::fs::read_to_string(data().join(format!("{name}-s.keys"))).unwrap();
+/// Replays `<keys>.keys` on sample `name` in an empty folder of its own;
+/// returns the terminal text, the writes and the folder.
+fn replay_keys(name: &str, keys: &str) -> (String, Vec<(String, bool)>, PathBuf) {
+    let tag = keys;
+    let keys = std::fs::read_to_string(data().join(format!("{keys}.keys"))).unwrap();
     let (case, mesh) = common::load_case(name);
     let RunFile::Read { mut tables, .. } = case.run.clone() else {
         panic!("{name} has a .run file");
@@ -56,7 +57,7 @@ fn replay(name: &str) -> (String, Vec<(String, bool)>, PathBuf) {
     let units = UnitNames::from_mass(case.mass.as_ref().unwrap());
     let title = case.avl.header.title.clone();
     let mut solver = OperSolver::new(case, mesh);
-    let dir = std::env::temp_dir().join(format!("ravl-mode-s-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("ravl-mode-s-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut files = Recording {
@@ -93,8 +94,12 @@ fn replay(name: &str) -> (String, Vec<(String, bool)>, PathBuf) {
 }
 
 fn check(name: &str) -> (Vec<(String, bool)>, PathBuf) {
-    let (text, writes, dir) = replay(name);
-    let log = std::fs::read_to_string(data().join(format!("{name}-s.log")))
+    check_keys(name, &format!("{name}-s"))
+}
+
+fn check_keys(name: &str, keys: &str) -> (Vec<(String, bool)>, PathBuf) {
+    let (text, writes, dir) = replay_keys(name, keys);
+    let log = std::fs::read_to_string(data().join(format!("{keys}.log")))
         .unwrap()
         .replace("\r\n", "\n");
     let noise = common::compare_replay(log.as_bytes(), text.as_bytes());
@@ -167,4 +172,24 @@ fn a_file_name_without_files_stops_the_replay() {
         |_| unreachable!(),
     );
     assert_eq!(end, Err(ModeStop::InputEnded));
+}
+
+/// T1195: `STRIP` drops a file name's leading and trailing blanks before
+/// `OPEN` and `LOWRIT` (recorded `plane-sblank`: `S` with `  plane.sys`,
+/// then `S` with `   plane.sys  ` answered `y`): one file, `plane.sys`.
+#[test]
+fn s_strips_the_file_name() {
+    let (writes, dir) = check_keys("plane", "plane-sblank");
+    assert_eq!(
+        writes,
+        [
+            ("plane.sys".to_string(), true),
+            ("plane.sys".to_string(), true)
+        ]
+    );
+    let ours = std::fs::read(dir.join("plane.sys")).unwrap();
+    let avl = std::fs::read(data().join("plane-sblank.sys")).unwrap();
+    let noise = common::compare_file(&avl, &ours);
+    eprintln!("plane.sys: {noise} round-off numbers differ");
+    let _ = std::fs::remove_dir_all(dir);
 }

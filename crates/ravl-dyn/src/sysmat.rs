@@ -303,6 +303,35 @@ pub fn derivative_entries(
         .collect())
 }
 
+/// The change of a column of SYSMAT's B per unit of that control's
+/// force or moment derivative (`CFTOT_D(axis, n)` or `CMTOT_D`): three
+/// `(row, value)` entries, the same for every control `n` (B is linear in
+/// them, through `m^-1 QS` or `I^-1 QS Lref`).
+///
+/// # Errors
+/// As [`sysmat`].
+pub fn control_entries(
+    inp: &SysInputs,
+    moment: bool,
+    axis: usize,
+) -> Result<[(usize, f64); 3], Vec<Missing>> {
+    let t = inertia(inp)?;
+    let rows = if moment {
+        [je::P, je::Q, je::R]
+    } else {
+        [je::U, je::V, je::W]
+    };
+    Ok(std::array::from_fn(|k| {
+        let per_unit = if moment {
+            let lref = if axis == 1 { t.crefd } else { t.brefd };
+            t.riinv[k][axis] * t.qs * lref
+        } else {
+            t.mainv[k][axis] * t.qs
+        };
+        (rows[k], per_unit)
+    }))
+}
+
 fn pattern_entries(
     t: &Inertia,
     vee: f64,

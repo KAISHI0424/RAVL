@@ -637,6 +637,35 @@ impl Derivative {
     }
 }
 
+/// Each mode's change of `w^H b_n` (the modal coordinate of control `n`'s
+/// column of B, whose size [`control_participation`] gives) per unit of
+/// that control's force (`moment` false) or moment derivative about
+/// `axis`, from [`crate::sysmat::control_entries`]; the same for every
+/// control. A RAVL addition.
+///
+/// # Errors
+/// When SYSMAT refuses the inputs.
+pub fn control_sensitivity(
+    inp: &crate::sysmat::SysInputs,
+    left: &[LeftMode],
+    moment: bool,
+    axis: usize,
+) -> Result<Vec<Complex>, Vec<crate::sysmat::Missing>> {
+    let entries = crate::sysmat::control_entries(inp, moment, axis)?;
+    Ok(left
+        .iter()
+        .map(|l| {
+            let (mut re, mut im) = (0.0, 0.0);
+            for &(i, x) in &entries {
+                // conj(w_i) * x
+                re += l.vector[i].re * x;
+                im -= l.vector[i].im * x;
+            }
+            Complex { re, im }
+        })
+        .collect())
+}
+
 /// A mass property of SYSMAT's inputs (`PARVAL`), for
 /// [`mass_sensitivities`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

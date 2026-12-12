@@ -51,6 +51,7 @@ In [`crates/ravl-theory/tests/controls.rs`](../../crates/ravl-theory/tests/contr
 - `flap_ground.rs` (T2055): a 2D plate with a flap hinged at 0.7 chord over AVL's ground plane equals [`analytic::plate_flap_2d`](../../crates/ravl-theory/src/analytic.rs) (circulation linear in δ, local-velocity force) within 1e-4 with 16 side pairs; in free air its lift is exactly linear in δ at α = 0.
 - `wing_flap_ground.rs` (T2057): on an AR 8 wing the effectiveness `CL_δ/CL_α` is the 2D plate's ×1.017 to ×1.022 at every height over the ground and in free air.
 - `hinge_ground.rs` (T2059): the 2D flap plate's hinge moment (`CHINGE`) over the ground equals the moment about the hinge of [`analytic::plate_flap_2d_loads`](../../crates/ravl-theory/src/analytic.rs) within 5e-5.
+- `hinge_thin_airfoil.rs` (T2061): in free air the 2D plate's hinge moment equals the lumped plate within 2e-4 once the side-wall gap is extrapolated; the lumped plate converges on Glauert's thin-airfoil hinge moments, `ch_α` within 0.3% from 64 panels and `ch_δ` as 1/n from above (Richardson from 128 and 256 panels within 0.15%).
 
 ## Differences found
 

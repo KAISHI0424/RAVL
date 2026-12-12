@@ -208,6 +208,7 @@ fn the_command_line_is_the_programs() {
                 "loads".to_string(),
                 vec![
                     "case".into(),
+                    "run".into(),
                     "q".into(),
                     "polars".into(),
                     "output".into(),

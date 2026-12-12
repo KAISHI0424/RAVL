@@ -263,6 +263,7 @@ fn run(cli: Cli) -> ExitCode {
         Command::Loads {
             file,
             case,
+            run,
             q,
             polars,
             output,
@@ -276,6 +277,7 @@ fn run(cli: Cli) -> ExitCode {
                 force,
                 loads: Some(q),
                 polars,
+                run,
                 ..solve::Listings::default()
             },
         ),

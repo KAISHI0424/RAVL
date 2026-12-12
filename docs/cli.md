@@ -329,6 +329,7 @@ Usage: `ravl loads [OPTIONS] <FILE>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--case` | `<N\|all>` | `1` | The run case, from 1; or all, or a list of cases and ranges such as 1,3 or 2-4, each written as NAME_caseK.csv (K the case) into the folder --output names (cases whose trim fails are named on stderr) |
+| `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--q` | `<PA>` | `1` | The dynamic pressure that multiplies each force [default: 1, the forces per unit dynamic pressure]; in pascals with the geometry in metres the forces are in newtons |
 | `--polars` | `<FILE>` |  | Solve (and trim) with section polar tables (as ravl solve --polars reads them): the viscous loads then hold each strip's polar drag |
 | `-o`, `--output` | `<FILE\|DIR>` |  | Write the CSV into this file instead of standard output; with several run cases, the folder for their files (made if missing) |

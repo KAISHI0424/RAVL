@@ -664,6 +664,10 @@ pub enum Command {
         /// --output names (cases whose trim fails are named on stderr)
         #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
         case: CaseArg,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
         /// The dynamic pressure that multiplies each force [default: 1,
         /// the forces per unit dynamic pressure]; in pascals with the
         /// geometry in metres the forces are in newtons

@@ -931,3 +931,82 @@ pub fn sensitivity_sweep(
         })
         .collect()
 }
+
+/// Why [`track_modes`] could not follow the modes: the state (from 0)
+/// whose mode count differs from the first state's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModeCountChanged {
+    /// The state, from 0.
+    pub index: usize,
+    /// Its number of modes.
+    pub found: usize,
+    /// The first state's.
+    pub expected: usize,
+}
+
+impl std::fmt::Display for ModeCountChanged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "state {} has {} modes, the first state {}",
+            self.index + 1,
+            self.found,
+            self.expected
+        )
+    }
+}
+
+impl std::error::Error for ModeCountChanged {}
+
+/// Follows the modes of a sweep from state to state: `order[s][k]` is the
+/// index of state `s`'s mode on track `k` (track `k` starts at the first
+/// state's mode `k`). Each state's modes are matched to the previous
+/// state's by eigenvector overlap `|v_prev^H v|` (unit vectors), the
+/// largest pair first, each mode used once. A RAVL addition.
+///
+/// # Errors
+/// [`ModeCountChanged`] when a state has another number of modes.
+pub fn track_modes(states: &[Vec<Mode>]) -> Result<Vec<Vec<usize>>, ModeCountChanged> {
+    let Some(first) = states.first() else {
+        return Ok(Vec::new());
+    };
+    let n = first.len();
+    let mut order: Vec<Vec<usize>> = vec![(0..n).collect()];
+    for (index, modes) in states.iter().enumerate().skip(1) {
+        if modes.len() != n {
+            return Err(ModeCountChanged {
+                index,
+                found: modes.len(),
+                expected: n,
+            });
+        }
+        let prev_modes = &states[index - 1];
+        let prev = &order[index - 1];
+        // Overlap of track k (previous state's mode prev[k]) with mode j.
+        let mut pairs: Vec<(f64, usize, usize)> = Vec::with_capacity(n * n);
+        for (k, &pk) in prev.iter().enumerate() {
+            let v = &prev_modes[pk].vector;
+            for (j, m) in modes.iter().enumerate() {
+                let (mut re, mut im) = (0.0, 0.0);
+                for (a, b) in v.iter().zip(&m.vector) {
+                    // conj(a) * b
+                    re += a.re * b.re + a.im * b.im;
+                    im += a.re * b.im - a.im * b.re;
+                }
+                pairs.push((re.hypot(im), k, j));
+            }
+        }
+        // Largest first; ties keep track and mode order (stable sort).
+        pairs.sort_by(|x, y| y.0.total_cmp(&x.0));
+        let mut next = vec![usize::MAX; n];
+        let mut used = vec![false; n];
+        for (_, k, j) in pairs {
+            if next[k] == usize::MAX && !used[j] {
+                next[k] = j;
+                used[j] = true;
+            }
+        }
+        order.push(next);
+    }
+    Ok(order)
+}

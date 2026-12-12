@@ -13,6 +13,10 @@
 //! - bd (body loads): a body line, and the kinds add up to the total.
 //! - Without the flag the stderr has no such lines and the stdout is the
 //!   same byte for byte.
+//! - T1267: with `--json` the object's `resultant` holds each line's
+//!   numbers bit for bit (and `--q 2` doubles them exactly); without
+//!   `--resultant` the key is absent; the schema test in json_schema.rs
+//!   refuses a short vector.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -185,4 +189,50 @@ fn body_loads_have_their_line() {
     assert!(kinds.contains(&"body"), "{kinds:?}");
     assert_eq!(kinds.last(), Some(&"total"));
     kinds_add_up(&found);
+}
+
+#[test]
+fn json_holds_the_lines() {
+    let d = scratch();
+    let args = [
+        "loads",
+        "test.avl",
+        "--polars",
+        "test.polars",
+        "--resultant",
+    ];
+    for q in ["1", "2"] {
+        let out = ravl(&d, &[&args[..], &["--json", "--q", q]].concat());
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        let found = lines(&text(&out.stderr));
+        let r = v["resultant"].as_object().unwrap();
+        assert_eq!(r.len(), found.len());
+        let vector = |x: &serde_json::Value| -> [f64; 3] {
+            let a: Vec<f64> = x
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|n| n.as_f64().unwrap())
+                .collect();
+            [a[0], a[1], a[2]]
+        };
+        for (kind, f, m) in &found {
+            assert_eq!(vector(&r[kind]["force"]), *f, "{kind} q {q}");
+            assert_eq!(vector(&r[kind]["moment"]), *m, "{kind} q {q}");
+        }
+        if q == "2" {
+            let once = ravl(&d, &[&args[..], &["--json"]].concat());
+            let one = lines(&text(&once.stderr));
+            for ((_, f2, m2), (_, f1, m1)) in found.iter().zip(&one) {
+                for i in 0..3 {
+                    assert_eq!(f2[i], 2.0 * f1[i]);
+                    assert_eq!(m2[i], 2.0 * m1[i]);
+                }
+            }
+        }
+    }
+    let plain = ravl(&d, &["loads", "test.avl", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&plain.stdout).unwrap();
+    assert!(v.get("resultant").is_none());
 }

@@ -67,6 +67,28 @@
       "items": {
         "$ref": "#/$defs/load"
       }
+    },
+    "resultant": {
+      "description": "Only with --resultant (T1267): each kind of load present (surface, viscous, body) and all of them (total) summed: the force and its moment about the run case's reference point, times q, as the stderr lines give them",
+      "type": "object",
+      "properties": {
+        "surface": {
+          "$ref": "#/$defs/resultant"
+        },
+        "viscous": {
+          "$ref": "#/$defs/resultant"
+        },
+        "body": {
+          "$ref": "#/$defs/resultant"
+        },
+        "total": {
+          "$ref": "#/$defs/resultant"
+        }
+      },
+      "required": [
+        "total"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [
@@ -140,6 +162,22 @@
         "vortex",
         "point",
         "force"
+      ],
+      "additionalProperties": false
+    },
+    "resultant": {
+      "type": "object",
+      "properties": {
+        "force": {
+          "$ref": "#/$defs/vector"
+        },
+        "moment": {
+          "$ref": "#/$defs/vector"
+        }
+      },
+      "required": [
+        "force",
+        "moment"
       ],
       "additionalProperties": false
     }

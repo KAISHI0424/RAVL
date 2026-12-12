@@ -550,12 +550,15 @@ pub(crate) fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Resul
 /// What a clamp note names, and whether a strip's lookup clamped it.
 type ClampKind = (&'static str, fn(&ravl_aero::polar::Clamped) -> bool);
 
+/// One resultant of `ravl loads --resultant` (T1164): the kind
+/// (`surface`, `viscous`, `body` or `total`), the summed force and its
+/// moment.
+type Resultant = (&'static str, [f64; 3], [f64; 3]);
+
 /// `ravl loads --resultant` (T1164): for each kind of load present
-/// (surface, viscous, body), then for all of them, the summed force and
-/// its moment about `about` (`sum (point - about) x force`), one line
-/// each, the numbers in full precision (`{:e}`: they read back to the same
-/// bits).
-fn resultant_text(case: usize, loads: &[ravl_aero::loads::Load], about: [f64; 3]) -> String {
+/// (surface, viscous, body), then for all of them (`total`), the summed
+/// force and its moment about `about` (`sum (point - about) x force`).
+fn resultants(loads: &[ravl_aero::loads::Load], about: [f64; 3]) -> Vec<Resultant> {
     use ravl_aero::loads::Load;
     let parts = |l: &Load| match l {
         Load::Surface(e) => ("surface", e.point, e.force),
@@ -576,20 +579,40 @@ fn resultant_text(case: usize, loads: &[ravl_aero::loads::Load], about: [f64; 3]
         }
         (f, m)
     };
-    let line = |name: &str, (f, m): ([f64; 3], [f64; 3])| {
-        format!(
-            "ravl loads: case {case}: {name} force {:e} {:e} {:e} moment {:e} {:e} {:e}\n",
-            f[0], f[1], f[2], m[0], m[1], m[2]
-        )
-    };
-    let mut out = String::new();
+    let mut out = Vec::new();
     for kind in ["surface", "viscous", "body"] {
         if loads.iter().any(|l| parts(l).0 == kind) {
-            out.push_str(&line(kind, sum(&|k| k == kind)));
+            let (f, m) = sum(&|k| k == kind);
+            out.push((kind, f, m));
         }
     }
-    out.push_str(&line("total", sum(&|_| true)));
+    let (f, m) = sum(&|_| true);
+    out.push(("total", f, m));
     out
+}
+
+/// The stderr lines of [`resultants`] for run case `case`, one each, the
+/// numbers in full precision (`{:e}`: they read back to the same bits).
+fn resultant_text(case: usize, res: &[Resultant]) -> String {
+    res.iter()
+        .map(|(name, f, m)| {
+            format!(
+                "ravl loads: case {case}: {name} force {:e} {:e} {:e} moment {:e} {:e} {:e}\n",
+                f[0], f[1], f[2], m[0], m[1], m[2]
+            )
+        })
+        .collect()
+}
+
+/// `ravl loads --resultant --json` (T1267): [`resultants`] as an object
+/// keyed by kind, each with `force` and `moment`.
+fn resultant_json(res: &[Resultant]) -> Value {
+    let v = |a: &[f64; 3]| Value::Array(a.iter().map(|x| number(*x)).collect());
+    Value::Object(
+        res.iter()
+            .map(|(name, f, m)| ((*name).to_string(), json!({"force": v(f), "moment": v(m)})))
+            .collect(),
+    )
 }
 
 /// `ravl loads --polars` (T1112): `Prepared::loads` with each strip's
@@ -1869,12 +1892,16 @@ impl Model<'_> {
                 }
             })
             .collect();
-        if self.listings.loads_resultant {
-            eprint!("{}", resultant_text(case, &loads, point.xyz_ref));
+        let res = self
+            .listings
+            .loads_resultant
+            .then(|| resultants(&loads, point.xyz_ref));
+        if let Some(r) = &res {
+            eprint!("{}", resultant_text(case, r));
         }
         let csv = write_csv(&loads);
         Ok(if self.listings.loads_json {
-            self.loads_json(case, q, &csv, clamps)
+            self.loads_json(case, q, &csv, clamps, res.as_deref())
         } else {
             csv
         })
@@ -1892,6 +1919,7 @@ impl Model<'_> {
         q: f64,
         csv: &str,
         clamps: &ravl_aero::polar::StripClamps,
+        res: Option<&[Resultant]>,
     ) -> String {
         let loads: Vec<Value> = csv
             .lines()
@@ -1940,6 +1968,9 @@ impl Model<'_> {
             // T1214: the strips whose polar lookups went past a table's
             // edges, as the listings' JSON names them (T1174).
             v["clamped"] = clamped_json(clamps);
+        }
+        if let Some(r) = res {
+            v["resultant"] = resultant_json(r);
         }
         format!("{v}\n")
     }

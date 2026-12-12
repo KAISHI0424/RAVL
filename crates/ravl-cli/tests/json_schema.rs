@@ -1873,5 +1873,25 @@ fn loads_polars_clamped() {
     let plain = run(&["loads", "test.avl", "--json"]);
     assert_eq!(check_against(&plain, &s), None);
     assert!(plain.get("clamped").is_none());
+    // T1267: `--resultant` adds the summed loads; a short vector, an
+    // unknown kind or a missing total fails the schema.
+    let r = run(&[
+        "loads",
+        "test.avl",
+        "--polars",
+        "test.polars",
+        "--json",
+        "--resultant",
+    ]);
+    assert_eq!(check_against(&r, &s), None);
+    let mut m = r.clone();
+    m["resultant"]["total"]["force"] = json!([1.0, 2.0]);
+    assert!(check_against(&m, &s).is_some(), "short vector");
+    let mut m = r.clone();
+    m["resultant"]["wing"] = m["resultant"]["total"].clone();
+    assert!(check_against(&m, &s).is_some(), "unknown kind");
+    let mut m = r.clone();
+    m["resultant"].as_object_mut().unwrap().remove("total");
+    assert!(check_against(&m, &s).is_some(), "no total");
     let _ = std::fs::remove_dir_all(&dir);
 }

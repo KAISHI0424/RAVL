@@ -87,6 +87,35 @@
           "items": {
             "$ref": "#/$defs/surface"
           }
+        },
+        "clamped": {
+          "description": "Only with --polars (T1174): each strip whose section polar lookups went past a table's edge at the case's solved state, by what was outside (the lift coefficient, the Reynolds number, the Mach number)",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "strip": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "cl": {
+                "type": "boolean"
+              },
+              "reynolds": {
+                "type": "boolean"
+              },
+              "mach": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "strip",
+              "cl",
+              "reynolds",
+              "mach"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "required": [

@@ -1360,17 +1360,24 @@ impl Model<'_> {
         let mut skipped = Vec::new();
         for k in cases {
             let solved_json = |s: &Solved| {
+                // T1174: the listings' cases name the clamped strips too.
+                let with_clamps = |mut v: Value| {
+                    if self.polars.is_some() {
+                        v["clamped"] = clamped_json(&s.clamps);
+                    }
+                    v
+                };
                 if self.listings.hinge {
-                    Ok(self.hinge_json(s))
+                    Ok(with_clamps(self.hinge_json(s)))
                 } else if self.listings.shear {
-                    Ok(self.shear_json(s))
+                    Ok(with_clamps(self.shear_json(s)))
                 } else if let Some(kind) = self.listings.derivs {
                     let mut v = self.derivs_json(kind, s);
                     // T1115: the alpha-dot block's numbers.
                     if self.listings.alpha_dot {
                         v["alpha_dot"] = self.alpha_dot_json(s)?;
                     }
-                    Ok(v)
+                    Ok(with_clamps(v))
                 } else {
                     self.json(s)
                 }

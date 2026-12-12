@@ -315,7 +315,8 @@ numbers at full precision with the geometry JSON's rules. The schema is
 ```
 
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
-`ravl solve --json`. Each case
+`ravl solve --json`, and so is each case's `clamped` (with `--polars`,
+T1174). Each case
 holds `case` (from 1), `listing` and the listing's numbers under AVL's
 names:
 
@@ -351,7 +352,8 @@ shortened (`...`):
 ```
 
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
-`ravl solve --json`. Each case
+`ravl solve --json`, and so is each case's `clamped` (with `--polars`,
+T1174). Each case
 holds `case` (from 1), `Sref` and `Cref` (the `.avl` file's), `density`
 and `velocity` (the run case's; 1 and 0 without a run file, as AVL starts
 up), and `hinges`: per control, in the `.avl` file's order, its `name`,
@@ -375,7 +377,8 @@ schema is `docs/schema/shear.schema.json`. For `test.avl`, shortened
 ```
 
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
-`ravl solve --json`. Each case
+`ravl solve --json`, and so is each case's `clamped` (with `--polars`,
+T1174). Each case
 holds `case` (from 1), the listing's header: `title` (the `.avl` title),
 `Mach`, `alpha` and `beta` (degrees), `CL` (CLtot), `Sref` and `Bref`;
 and `surfaces`, in the `.avl` file's order (images included), each with

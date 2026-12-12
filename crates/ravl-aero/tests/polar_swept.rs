@@ -10,6 +10,7 @@
 //! T1134: `PolarSession::strip_polar_with_table` pairs it with the lookups.
 //! T1135: `strip_polars_csv` writes both in one CSV, read back exactly.
 //! T1137: `PolarSession::strip_polars_csv_for` does it from a sweep in one call.
+//! T1224: `PolarSession::strip_polars_csv_for_with` passes design variables.
 
 use ravl_aero::exec::{OperatingPoint, Prepared};
 use ravl_aero::polar::{
@@ -472,5 +473,79 @@ fn strip_polars_csv_in_one_call() {
             .unwrap_err()
             .to_string(),
         "state 2: alpha must increase from state to state"
+    );
+}
+
+/// T1224: `PolarSession::strip_polars_csv_for_with` equals the hand chain
+/// with the same design changes byte for byte; zero changes give the
+/// CSV of the wing without its DESIGN line and a twist changes it; a
+/// refused state keeps its number and the solver's message.
+#[test]
+fn strip_polars_csv_with_design_changes() {
+    use ravl_aero::polar::{PolarSession, StripConditions, strip_polars_csv};
+    let text = format!("{}DESIGN\ntwist 1.0\n", wing(1.0));
+    let file = parse_avl(&text).unwrap();
+    let mesh = Mesh::from_avl(&file, std::path::Path::new("."), false).unwrap();
+    let xyz = [0.25, 0.0, 0.0];
+    let n = mesh.strips.len();
+    let conditions = StripConditions {
+        reynolds: vec![9e5; n],
+        mach: vec![0.0; n],
+    };
+    let p = Prepared::new(&file, &mesh, 0.0, xyz, xyz).unwrap();
+    let session = PolarSession::new(polars(), &file, &mesh, conditions).unwrap();
+    let points: Vec<OperatingPoint> = (0..4).map(|i| at(0.04 * f64::from(i))).collect();
+    let csv = |deldes: &[f64]| {
+        session
+            .strip_polars_csv_for_with(&p, &file, &mesh, &points, deldes)
+            .unwrap()
+    };
+    for deldes in [[2.0], [-1.5]] {
+        let sols: Vec<_> = session
+            .sweep(&p, &file, &mesh, &points, &deldes)
+            .into_iter()
+            .map(Result::unwrap)
+            .collect();
+        let sets = session.strip_polars(&mesh, &points, &sols).unwrap();
+        let tables: Vec<_> = (0..n)
+            .map(|j| session.strip_polar_with_table(j, &sets[j]))
+            .collect();
+        let got = csv(&deldes);
+        assert_eq!(got, strip_polars_csv(&sets, &tables).unwrap());
+        assert_ne!(got, csv(&[0.0]), "{deldes:?}");
+    }
+    // Zero changes: the same wing without its DESIGN line, through
+    // `strip_polars_csv_for`, byte for byte.
+    let file0 = parse_avl(&wing(1.0)).unwrap();
+    let mesh0 = Mesh::from_avl(&file0, std::path::Path::new("."), false).unwrap();
+    let p0 = Prepared::new(&file0, &mesh0, 0.0, xyz, xyz).unwrap();
+    let conditions0 = StripConditions {
+        reynolds: vec![9e5; n],
+        mach: vec![0.0; n],
+    };
+    let session0 = PolarSession::new(polars(), &file0, &mesh0, conditions0).unwrap();
+    let plain = session0
+        .strip_polars_csv_for(&p0, &file0, &mesh0, &points)
+        .unwrap();
+    assert_eq!(csv(&[0.0]), plain);
+    // Too many or no design changes: the solver's refusal for the first
+    // state (`strip_polars_csv_for` passes none, so it refuses this wing).
+    for deldes in [&[1.0, 2.0][..], &[]] {
+        let why = session
+            .solve(&p, &file, &mesh, &points[0], deldes)
+            .unwrap_err();
+        let want = format!("state 1: {why}");
+        let got = session.strip_polars_csv_for_with(&p, &file, &mesh, &points, deldes);
+        assert_eq!(got.unwrap_err().to_string(), want);
+    }
+    let none = session.strip_polars_csv_for(&p, &file, &mesh, &points);
+    assert_eq!(
+        none.unwrap_err().to_string(),
+        format!(
+            "state 1: {}",
+            session
+                .solve(&p, &file, &mesh, &points[0], &[])
+                .unwrap_err()
+        )
     );
 }

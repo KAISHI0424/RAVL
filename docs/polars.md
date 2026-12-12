@@ -177,8 +177,9 @@ per section, `none` for a section without a polar.
   reads it back exactly (a `StripPolarsTable`); `StripPolarsCsvError`
   names the line that does not read.
   `PolarSession::strip_polars_csv_for` does the whole chain from a list
-  of states (solve, strip polars, table lookups, CSV);
-  `StripPolarsForError` names a state that did not solve.
+  of states (solve, strip polars, table lookups, CSV), with no design
+  changes; `PolarSession::strip_polars_csv_for_with` takes the design
+  variables' changes too; `StripPolarsForError` names a state that did not solve.
 - Loads: `PolarSession::loads` gives a state's element loads with each
   strip's profile drag from the session's polars
   (`Prepared::loads_with_polars`, see docs/loads.md); the loads add to

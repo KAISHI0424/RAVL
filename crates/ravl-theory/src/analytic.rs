@@ -564,7 +564,7 @@ pub fn ground_lifting_line_loads(
     twist: impl Fn(f64) -> f64,
     n: usize,
 ) -> (f64, f64, f64) {
-    let (cl, roll, cdi, _) = image_lifting_line(chord, ar, h_over_b, -1.0, twist, n);
+    let (cl, roll, cdi, _, _) = image_lifting_line(chord, ar, h_over_b, -1.0, twist, n);
     (cl, roll, cdi)
 }
 
@@ -584,7 +584,7 @@ pub fn free_surface_lifting_line_loads(
     twist: impl Fn(f64) -> f64,
     n: usize,
 ) -> (f64, f64, f64) {
-    let (cl, roll, cdi, _) = image_lifting_line(chord, ar, h_over_b, 1.0, twist, n);
+    let (cl, roll, cdi, _, _) = image_lifting_line(chord, ar, h_over_b, 1.0, twist, n);
     (cl, roll, cdi)
 }
 
@@ -604,9 +604,30 @@ pub fn image_lifting_line_span_load(
     image_lifting_line(chord, ar, h_over_b, sign, twist, n).3
 }
 
+/// The induced yawing moment `Cn` (standard axes, nose right positive)
+/// of the image lifting lines ([`ground_lifting_line_loads`] for
+/// `sign = −1`, [`free_surface_lifting_line_loads`] for `+1`): each
+/// horseshoe's induced drag `ρ Γ w` (the downwash of the trailing legs
+/// and their images at its middle) times its arm `y`,
+/// `Cn = 2 Σ Γ w y Δy / (S b)`. Only a load with an antisymmetric part
+/// yaws the wing; far from the plane it is [`lifting_line_yawing_moment`].
+///
+/// Source: as [`ground_lifting_line`]; the yawing moment of the induced
+/// drag, Etkin and Reid, *Dynamics of Flight*, 3rd ed., chapter 5.
+pub fn image_lifting_line_yawing_moment(
+    chord: impl Fn(f64) -> f64,
+    ar: f64,
+    h_over_b: f64,
+    sign: f64,
+    twist: impl Fn(f64) -> f64,
+    n: usize,
+) -> f64 {
+    image_lifting_line(chord, ar, h_over_b, sign, twist, n).4
+}
+
 /// The discrete image lifting line of [`ground_lifting_line_loads`] with
 /// image circulation factor `sign` (−1 solid wall, +1 constant pressure):
-/// `(CL, Cl, CDi, [(η, Γ)])`.
+/// `(CL, Cl, CDi, [(η, Γ)], Cn)`.
 fn image_lifting_line(
     chord: impl Fn(f64) -> f64,
     ar: f64,
@@ -614,7 +635,7 @@ fn image_lifting_line(
     sign: f64,
     twist: impl Fn(f64) -> f64,
     n: usize,
-) -> (f64, f64, f64, Vec<(f64, f64)>) {
+) -> (f64, f64, f64, Vec<(f64, f64)>, f64) {
     // Chord scaled to mean 1/AR (b = 1, S = 1/AR), as in the Fourier
     // solver.
     let m = 4000u32;
@@ -658,16 +679,17 @@ fn image_lifting_line(
     }
     let gamma = solve_dense(a);
     let s = 1.0 / ar;
-    let (mut cl, mut roll, mut cdi) = (0.0, 0.0, 0.0);
+    let (mut cl, mut roll, mut cdi, mut yaw) = (0.0, 0.0, 0.0, 0.0);
     for (k, g) in gamma.iter().enumerate() {
         let dy = edges[k + 1] - edges[k];
         let w: f64 = kernel[k].iter().zip(&gamma).map(|(kk, gj)| kk * gj).sum();
         cl += 2.0 * g * dy / s;
         roll -= 2.0 * g * mids[k] * dy / s;
         cdi += 2.0 * g * w * dy / s;
+        yaw += 2.0 * g * w * mids[k] * dy / s;
     }
     let load = mids.iter().map(|&m| 2.0 * m).zip(gamma).collect();
-    (cl, roll, cdi, load)
+    (cl, roll, cdi, load, yaw)
 }
 
 /// Downwash angle per radian of angle of attack, `dε/dα`, at the point
@@ -2507,6 +2529,25 @@ mod tests {
             // The ground cuts the induced drag at a given lift.
             let (cl, _, cdi) = ground_lifting_line_loads(ellipse, ar, 0.1, |_| 1.0, 400);
             assert!(cl * cl / (PI * ar * cdi) > 1.3, "{ar}: ground");
+        }
+    }
+
+    #[test]
+    fn image_lifting_line_yaw_tends_to_free_air() {
+        for ar in [6.0, 10.0] {
+            // α 1 plus an antisymmetric twist: yaw from the cross terms.
+            let twist = |eta: f64| 1.0 + 0.3 * eta;
+            let got = image_lifting_line_yawing_moment(|_| 1.0, ar, 1e4, -1.0, twist, 400);
+            let want = lifting_line_yawing_moment(|_| 1.0, ar, twist, 60);
+            assert!((got / want - 1.0).abs() < 3e-3, "{ar}: {got} {want}");
+            // A symmetric load does not yaw; the ground cuts the yaw.
+            let sym = image_lifting_line_yawing_moment(|_| 1.0, ar, 0.1, -1.0, |_| 1.0, 400);
+            assert!(sym.abs() < 1e-14, "{sym}");
+            let near = image_lifting_line_yawing_moment(|_| 1.0, ar, 0.1, -1.0, twist, 400);
+            assert!(
+                near.abs() < 0.95 * got.abs() && near * got > 0.0,
+                "{near} {got}"
+            );
         }
     }
 

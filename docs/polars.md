@@ -42,7 +42,10 @@ re,mach,alpha,cl,cd,cm
 `write_polar_csv` writes sets back so that they read back exactly.
 `PolarSet::at_alpha` looks a set up in alpha, and `lookup` looks a list of
 sets up at a Reynolds number and alpha (linear in log Re between the two
-sets around it), with `LookupError` when it has no answer.
+sets around it), with `LookupError` when it has no answer. `lookup_mach`
+works at any Mach number between the sets' own (linear in Mach between
+the two nearest), with `MachLookupError` naming the Mach number whose
+lookup failed.
 
 ## Which section uses which polar: the side file
 
@@ -59,7 +62,12 @@ Wing, 3, tip.csv
 `ravl_aero::polar::read_side_file` reads it into `SpanPolars` (the tables,
 and per surface and section the table it uses); `case_polars` finds and
 reads the side file of a loaded case, or gives `None` when there is none.
-Errors are `SideFileError` (the line and what is wrong: an unknown
+A line may also name an XFOIL polar file instead of a CSV (a file whose
+first line that is not a comment has no comma); it becomes a one-set
+table through `XfoilPolar::to_set`. Several files may be listed for one
+section, separated by `;` (`Wing, 1, re3e5.pol; re1e6.pol`), to combine
+XFOIL runs at several Reynolds numbers into one table; two polars of the
+same Reynolds and Mach number are refused. Errors are `SideFileError` (the line and what is wrong: an unknown
 surface, a section number out of range, a section named twice, a CSV that
 could not be read) and `CasePolarsError`, which names the side file.
 
@@ -84,7 +92,25 @@ could not be read) and `CasePolarsError`, which names the side file.
   `Atmosphere::kinematic_viscosity` gives `nu`). For a run case,
   `strip_reynolds_for_case` takes the run case's velocity and finds the
   ISA altitude of its density (`isa_altitude`); a density outside -2 to
-  20 km gives `DensityOutsideIsa`.
+  20 km gives `DensityOutsideIsa`. `strip_conditions_for_case` gives
+  both inputs of the lookup per strip as `StripConditions` (Reynolds and
+  Mach numbers; every strip at the run case's Mach, as AVL leaves it),
+  or `strip_conditions_swept` with simple sweep theory (each strip at
+  the run case's Mach times `quarter_chord_sweep_cos`, an option), which
+  serializes with the default `serde` feature. A run case's velocity and
+  density are in the case's units (`Lunit/Tunit`, `Munit/Lunit^3`):
+  `unit_scales` reads the SI size of the mass file's units (`UnitScales`;
+  m, cm, mm, km, ft, in, kg, g, slug, lbm, s, ms, min; `UnknownUnit`
+  otherwise; SI without a mass file) and `strip_conditions_in_units` turns
+  the run case into SI first, which every case-level call does; `solve_with_conditions`
+  solves with each strip at its own Reynolds and Mach number, and
+  `trim_with_conditions` and `solve_batch_with_conditions` do the same
+  for trims and sweeps.
+- `PolarSession` keeps all of it for one case and run case
+  (`PolarSession::for_case` builds it from files, `PolarSession::new` from
+  polars and conditions in memory; `PolarSession::setup`,
+  `PolarSession::solve`, `PolarSession::trim` and `PolarSession::sweep`
+  use it), so a front end holds one object.
 
 ## Solving and trimming with polars
 
@@ -104,7 +130,40 @@ could not be read) and `CasePolarsError`, which names the side file.
 - `solve_with_span_polars_clamps` solves as `solve_with_span_polars` and
   also lists the strips whose lookups clamped (`StripClamps`: each strip
   with its `Clamped`), so a caller can warn about polars used past their
-  edges.
+  edges; `trim_case_with_polars_clamps` does the same for a trim, at the
+  trimmed state.
+- `solve_batch_with_polars` solves many states (a sweep) in parallel,
+  each exactly as `solve_with_span_polars` solves it alone;
+  `solve_batch_with_polars_clamps` adds each state's clamped strips.
+- Sweep tables: `polar_row` turns a state into a sweep row and its clamp
+  count, `polar_table_csv` writes the sweep table of `ravl_aero::sweep`
+  with a `CLAMPED_COLUMN` (`clamped`, the number of clamped strips) before
+  `error`, and `read_polar_table_csv` reads it back exactly.
+
+## Modes
+
+A state trimmed with polars carries the polars' slopes in its solution's
+derivatives, so `sys_inputs` of that solution builds MODE's system with
+them: on plane, a section cm of -0.03 - 0.05 cl raises the short period
+from 6.74 to 7.05 rad/s (`polar_modes.rs`). Sections without a polar give
+SYSMAT's system bit for bit.
+
+## Cost
+
+Polars add a table lookup per strip and state on top of the exact solve.
+The cost budget (`cargo run --release -p ravl-aero --example budget`,
+limits in `tools/bench/budget.txt`) times a 25-alpha sweep with one table
+on every section against the same sweep without polars. Measured on
+2026-12-11 (4 cores): b737 388 ms with polars, 397 ms without (0.98x,
+within the noise; 1.37x before the strips' weights were built once per
+sweep); plane 1.7 ms and 1.5 ms (1.14x). The budget allows 3x.
+
+For many states of one configuration, build a `PolarSetup` once
+(`PolarSetup::new`: the polars and every strip's weights) and solve each
+state with `solve_with_polar_setup`; `solve_batch_with_polars` does this
+for you. Each strip's lookup is shared by its drag and its moment.
+`trim_with_polar_setup` trims through a setup the same way (and returns
+the trimmed state's clamped strips).
 
 ## Example
 
@@ -152,8 +211,8 @@ assert!(with.totals.loads.cm.y < without.totals.loads.cm.y);
 ## Tests
 
 The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
-`polar_lookup.rs`, `polar_reynolds.rs` (ravl-io). The lookups and the
-side file: `polar_cl_lookup.rs`, `span_polars.rs`, `polar_side_file.rs`,
+`polar_lookup.rs`, `polar_reynolds.rs`, `polar_mach.rs` (ravl-io). The lookups and the
+side file: `polar_cl_lookup.rs`, `polar_lookup_props.rs`, `span_polars.rs`, `polar_side_file.rs`,
 `case_polars.rs`, `strip_reynolds.rs`. Solving and trimming:
 `polar_drag.rs`, `section_moment.rs`, `polar_solve.rs`,
-`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs` (ravl-aero).
+`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs` (ravl-aero).

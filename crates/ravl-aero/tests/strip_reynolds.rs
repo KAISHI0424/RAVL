@@ -123,3 +123,136 @@ fn b737_run_case_density_sets_the_viscosity() {
         pv[ip::RHO]
     );
 }
+
+/// T1074: a run case's strip conditions: Reynolds numbers as
+/// `strip_reynolds_for_case`, every strip at the run case's Mach number
+/// bit for bit; the struct round trips through JSON exactly.
+#[test]
+fn b737_strip_conditions() {
+    use ravl_aero::polar::{StripConditions, strip_conditions_for_case, strip_reynolds_for_case};
+    let (case, mesh) = load_case("b737");
+    let RunFile::Read { tables, .. } = &case.run else {
+        panic!("b737 has a .run file");
+    };
+    let unitl = read_mass_file(&runs_dir().join("b737.mass"))
+        .unwrap()
+        .length_unit
+        .value;
+    let mut checked = 0;
+    for (ir, &run_pv) in tables.parval.iter().enumerate() {
+        let mut pv = run_pv;
+        pv[ravl_io::run::tables::Parameter::Mach as usize] = 0.1 * ir as f64 + 0.05;
+        let Ok(re) = strip_reynolds_for_case(&mesh, &pv, unitl) else {
+            // A run case without an ISA density refuses both ways.
+            assert!(strip_conditions_for_case(&mesh, &pv, unitl).is_err());
+            continue;
+        };
+        checked += 1;
+        let c = strip_conditions_for_case(&mesh, &pv, unitl).unwrap();
+        assert_eq!(c.reynolds, re);
+        assert_eq!(c.mach.len(), mesh.strips.len());
+        assert!(c.mach.iter().all(|&m| m == 0.1 * ir as f64 + 0.05));
+        let json = serde_json::to_string(&c).unwrap();
+        let back: StripConditions = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, c);
+    }
+    assert!(checked >= 1, "{checked} run cases with an ISA density");
+    let mut bad = tables.parval[0];
+    bad[ip::RHO] = 3.0;
+    assert_eq!(
+        strip_conditions_for_case(&mesh, &bad, unitl)
+            .unwrap_err()
+            .to_string(),
+        "density 3 kg/m^3 is outside the ISA's 0.08803 to 1.47808 (20 km to -2 km)"
+    );
+}
+
+/// T1096: sweep-corrected strip Mach numbers. An unswept wing keeps the
+/// run case's Mach on every strip bit for bit; a wing swept 30 degrees at
+/// its quarter chord (constant chord) has every strip, the YDUPLICATE
+/// image included, at M cos 30 to 1e-12; the plain conditions are
+/// unchanged.
+#[test]
+fn swept_strip_mach() {
+    use ravl_aero::polar::{
+        quarter_chord_sweep_cos, strip_conditions_for_case, strip_conditions_swept,
+    };
+    let (case, _) = load_case("b737");
+    let RunFile::Read { tables, .. } = &case.run else {
+        panic!("b737 has a .run file");
+    };
+    let mut pv = tables.parval[0];
+    pv[ip::RHO] = 1.0;
+    pv[ip::VEE] = 50.0;
+    pv[ravl_io::run::tables::Parameter::Mach as usize] = 0.6;
+    let tan30 = 30f64.to_radians().tan();
+    for (sweep, want_cos) in [(0.0, 1.0), (tan30 * 4.0, 30f64.to_radians().cos())] {
+        let avl = ravl_io::avl::parse_avl(&format!(
+            "Wing\n0.0\n0 0 0.0\n8.0 1.0 8.0\n0.25 0.0 0.0\n0.0\n\
+             SURFACE\nWing\n4 1.0 10 1.0\nYDUPLICATE\n0.0\n\
+             SECTION\n0 0 0 1 0\nSECTION\n{sweep} 4 0 1 0\n"
+        ))
+        .unwrap();
+        let mesh = ravl_geom::mesh::Mesh::from_avl(&avl, &runs_dir(), false).unwrap();
+        assert_eq!(mesh.strips.len(), 20);
+        let plain = strip_conditions_for_case(&mesh, &pv, 1.0).unwrap();
+        let swept = strip_conditions_swept(&mesh, &pv, 1.0).unwrap();
+        assert_eq!(swept.reynolds, plain.reynolds);
+        assert!(plain.mach.iter().all(|&m| m == 0.6));
+        for (j, (&m, s)) in swept.mach.iter().zip(&mesh.strips).enumerate() {
+            if sweep == 0.0 {
+                assert_eq!(m, 0.6, "strip {j}");
+                assert_eq!(quarter_chord_sweep_cos(s), 1.0);
+            } else {
+                assert!((m - 0.6 * want_cos).abs() <= 1e-12, "strip {j}: {m}");
+            }
+        }
+    }
+}
+
+/// T1124: run cases in the case's own units. plane's mass file gives
+/// Lunit 1 ft, Munit 1 slug, Tunit 1 s; its run case (64.54 ft/s,
+/// 0.0005846 slug/ft^3) turned into SI gives the same strip conditions as
+/// `strip_conditions_for_case` of the SI values bit for bit, at an ISA
+/// altitude near 12.2 km (0.301 kg/m^3); unknown unit names are refused exactly; no mass
+/// file means SI.
+#[test]
+fn plane_run_case_in_imperial_units() {
+    use ravl_aero::polar::{
+        UnitScales, isa_altitude, strip_conditions_for_case, strip_conditions_in_units, unit_scales,
+    };
+    let (case, mesh) = load_case("plane");
+    let RunFile::Read { tables, .. } = &case.run else {
+        panic!("plane has a .run file");
+    };
+    let mass = read_mass_file(&runs_dir().join("plane.mass")).unwrap();
+    let s = unit_scales(Some(&mass)).unwrap();
+    assert_eq!(
+        (s.length, s.mass, s.time),
+        (0.3048, 14.593_902_937_206_364, 1.0)
+    );
+    let pv = tables.parval[0];
+    let mut si = pv;
+    si[ip::VEE] = pv[ip::VEE] * 0.3048;
+    si[ip::RHO] = pv[ip::RHO] * 14.593_902_937_206_364 / 0.3048f64.powi(3);
+    assert!((si[ip::VEE] - 19.672).abs() < 1e-3, "{}", si[ip::VEE]);
+    let h = isa_altitude(si[ip::RHO]).unwrap();
+    assert!((11_500.0..13_000.0).contains(&h), "{h} m");
+    assert_eq!(
+        strip_conditions_in_units(&mesh, &pv, s).unwrap(),
+        strip_conditions_for_case(&mesh, &si, 0.3048).unwrap()
+    );
+    // Units RAVL does not know, and the placeholder names.
+    let mut odd = mass.clone();
+    odd.length_unit.unit = "furlong".to_string();
+    assert_eq!(
+        unit_scales(Some(&odd)).unwrap_err().to_string(),
+        "Lunit unit \"furlong\" is not one RAVL knows (use m, cm, mm, km, ft, in for lengths, \
+         kg, g, slug, lbm for masses, s, ms, min for times)"
+    );
+    assert_eq!(unit_scales(None).unwrap(), UnitScales::SI);
+    assert_eq!(
+        unit_scales(Some(&ravl_io::mass::MassFile::default())).unwrap(),
+        UnitScales::SI
+    );
+}

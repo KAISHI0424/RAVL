@@ -492,12 +492,34 @@ impl std::fmt::Display for SideFileError {
 
 impl std::error::Error for SideFileError {}
 
+/// One polar table from a file's text: a polar CSV
+/// ([`ravl_io::polar::read_polar_csv`]) when its first line that is not
+/// blank or a `#` comment holds a comma, otherwise an XFOIL polar file
+/// ([`ravl_io::polar::read_xfoil_polar`]) turned into one set
+/// ([`ravl_io::polar::XfoilPolar::to_set`]).
+fn read_table_text(text: &str) -> Result<Vec<PolarSet>, String> {
+    let first = text
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !l.starts_with('#'));
+    if first.is_some_and(|l| l.contains(',')) {
+        return ravl_io::polar::read_polar_csv(text).map_err(|e| e.to_string());
+    }
+    let polar = ravl_io::polar::read_xfoil_polar(text).map_err(|e| e.to_string())?;
+    let set = polar.to_set().map_err(|e| e.to_string())?;
+    Ok(vec![set])
+}
+
 /// Reads a section-polar side file: one `surface, section, file` line
 /// per section with a polar (the surface by its `.avl` name, the first
 /// surface of that name; the section numbered from 1 in file order; the
-/// polar CSV's path relative to `dir`). Lines starting with `#` and
-/// blank lines are skipped; a file named on several lines is read once
-/// and shared.
+/// polar file's path relative to `dir`: a polar CSV, or an XFOIL polar
+/// file, told apart by a comma in the first line that is not a comment).
+/// Several polar files may be listed, separated by `;` (XFOIL runs at
+/// several Reynolds numbers, say): their sets make one table, and two
+/// sets of the same Reynolds and Mach number are refused. Lines starting
+/// with `#` and blank lines are skipped; a file (or list) named on
+/// several lines is read once and shared.
 ///
 /// # Errors
 /// [`SideFileError`], with the line it stopped on.
@@ -514,7 +536,7 @@ pub fn read_side_file(
             .map(|s| vec![None; s.sections.len()])
             .collect(),
     };
-    let mut paths: Vec<std::path::PathBuf> = Vec::new();
+    let mut keys: Vec<Vec<std::path::PathBuf>> = Vec::new();
     let mut lines_of: Vec<Vec<usize>> = polars.sections.iter().map(|s| vec![0; s.len()]).collect();
     for (i, l) in text.lines().enumerate() {
         let line = i + 1;
@@ -555,19 +577,37 @@ pub fn read_side_file(
             });
         }
         lines_of[s][k] = line;
-        let path = dir.join(csv);
-        let table = match paths.iter().position(|p| *p == path) {
+        let files: Vec<std::path::PathBuf> =
+            csv.split(';').map(str::trim).map(|f| dir.join(f)).collect();
+        if csv.split(';').any(|f| f.trim().is_empty()) {
+            return Err(SideFileError::Syntax { line });
+        }
+        let table = match keys.iter().position(|p| *p == files) {
             Some(t) => t,
             None => {
-                let err = |message: String| SideFileError::Csv {
-                    line,
-                    path: path.clone(),
-                    message,
-                };
-                let text = std::fs::read_to_string(&path).map_err(|e| err(e.to_string()))?;
-                let sets = ravl_io::polar::read_polar_csv(&text).map_err(|e| err(e.to_string()))?;
+                let mut sets: Vec<PolarSet> = Vec::new();
+                for path in &files {
+                    let err = |message: String| SideFileError::Csv {
+                        line,
+                        path: path.clone(),
+                        message,
+                    };
+                    let text = std::fs::read_to_string(path).map_err(|e| err(e.to_string()))?;
+                    for set in read_table_text(&text).map_err(err)? {
+                        if sets
+                            .iter()
+                            .any(|o| o.reynolds == set.reynolds && o.mach == set.mach)
+                        {
+                            return Err(err(format!(
+                                "a second polar at Re {} and Mach {} for this section",
+                                set.reynolds, set.mach
+                            )));
+                        }
+                        sets.push(set);
+                    }
+                }
                 polars.tables.push(sets);
-                paths.push(path.clone());
+                keys.push(files);
                 polars.tables.len() - 1
             }
         };
@@ -668,6 +708,13 @@ pub enum PolarSolveError {
         /// The Reynolds numbers given.
         reynolds: usize,
     },
+    /// The strip conditions' Mach list does not hold one number per strip.
+    MachCount {
+        /// The mesh's strips.
+        strips: usize,
+        /// The Mach numbers given.
+        mach: usize,
+    },
 }
 
 impl std::fmt::Display for PolarSolveError {
@@ -680,6 +727,10 @@ impl std::fmt::Display for PolarSolveError {
             Self::StripCount { strips, reynolds } => write!(
                 f,
                 "{reynolds} Reynolds numbers for {strips} strips: give one per strip"
+            ),
+            Self::MachCount { strips, mach } => write!(
+                f,
+                "{mach} Mach numbers for {strips} strips: give one per strip"
             ),
         }
     }
@@ -718,12 +769,236 @@ pub fn solve_with_span_polars(
             reynolds: reynolds.len(),
         });
     }
-    let weights = strip_weights(file).map_err(PolarSolveError::Spacing)?;
-    let drag = polar_drag(polars, &weights, reynolds, point.mach);
-    let moment = polar_moment(polars, &weights, reynolds, point.mach);
+    let setup = PolarSetup::new(polars, file).map_err(PolarSolveError::Spacing)?;
+    solve_with_polar_setup(prepared, file, mesh, point, deldes, Some(&setup), reynolds)
+}
+
+/// Section polars ready for many solves of one configuration: the polars
+/// and every strip's [`StripWeight`], built once ([`strip_weights`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PolarSetup<'a> {
+    /// The polars.
+    pub polars: &'a SpanPolars,
+    /// Every strip's weights, in the mesh's strip order.
+    pub weights: Vec<StripWeight>,
+}
+
+impl<'a> PolarSetup<'a> {
+    /// The setup of `polars` on the configuration `file`.
+    ///
+    /// # Errors
+    /// AVL's stop on the spanwise spacing ([`strip_weights`]).
+    pub fn new(
+        polars: &'a SpanPolars,
+        file: &ravl_io::avl::AvlFile,
+    ) -> Result<Self, ravl_geom::span::SpanSpacingStop> {
+        Ok(Self {
+            polars,
+            weights: strip_weights(file)?,
+        })
+    }
+}
+
+/// One solve's (or trim's) lookups through a [`PolarSetup`]: each strip's
+/// lookup is shared by its moment and its drag (asked at the same cl one
+/// after the other), and the last lookup of each strip's drag is recorded
+/// for the clamp report.
+struct SharedLookup<'s, 'p> {
+    setup: &'s PolarSetup<'p>,
+    reynolds: &'s [f64],
+    mach: f64,
+    /// Each strip's own Mach number, in place of `mach`.
+    machs: Option<&'s [f64]>,
+    last: std::cell::Cell<Option<(usize, u64, Option<SectionPolar>)>>,
+    seen: std::cell::RefCell<Vec<Clamped>>,
+}
+
+impl<'s, 'p> SharedLookup<'s, 'p> {
+    fn new(setup: &'s PolarSetup<'p>, reynolds: &'s [f64], mach: f64) -> Self {
+        Self {
+            setup,
+            reynolds,
+            mach,
+            machs: None,
+            last: std::cell::Cell::new(None),
+            seen: std::cell::RefCell::new(vec![Clamped::default(); setup.weights.len()]),
+        }
+    }
+
+    fn at(&self, j: usize, cl: f64) -> Option<SectionPolar> {
+        if let Some((k, bits, p)) = self.last.get()
+            && k == j
+            && bits == cl.to_bits()
+        {
+            return p;
+        }
+        let w = &self.setup.weights[j];
+        let mach = self.machs.map_or(self.mach, |m| m[j]);
+        let p = strip_lookup(self.setup.polars, w, cl, self.reynolds[j], mach);
+        self.last.set(Some((j, cl.to_bits(), p)));
+        p
+    }
+
+    fn drag(&self, j: usize, cl: f64) -> Option<(f64, f64)> {
+        let p = self.at(j, cl);
+        self.seen.borrow_mut()[j] = p.map_or(Clamped::default(), |p| p.clamped);
+        p.map(|p| (p.cd, p.dcd_dcl))
+    }
+
+    fn moment(&self, j: usize, cl: f64) -> Option<(f64, f64)> {
+        self.at(j, cl).map(|p| (p.cm, p.dcm_dcl))
+    }
+
+    fn clamps(self) -> StripClamps {
+        clamped_strips(self.seen.into_inner())
+    }
+}
+
+/// [`solve_with_span_polars`] with the strips' weights built beforehand
+/// ([`PolarSetup`]), for many states of one configuration; each strip's
+/// lookup is done once per solve and shared by its drag and its moment.
+/// Equal to [`solve_with_span_polars`] bit for bit.
+///
+/// # Errors
+/// As [`solve_with_span_polars`] (a [`PolarSolveError::StripCount`] also
+/// when the setup's weights do not cover the mesh's strips).
+pub fn solve_with_polar_setup(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    point: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+    setup: Option<&PolarSetup<'_>>,
+    reynolds: &[f64],
+) -> Result<crate::exec::Solution, PolarSolveError> {
+    let Some(setup) = setup else {
+        return prepared
+            .solve(file, mesh, point, deldes)
+            .map_err(PolarSolveError::Solve);
+    };
+    let n = mesh.strips.len();
+    if reynolds.len() != n || setup.weights.len() != n {
+        return Err(PolarSolveError::StripCount {
+            strips: n,
+            reynolds: reynolds.len(),
+        });
+    }
+    let shared = SharedLookup::new(setup, reynolds, point.mach);
+    let drag = |j: usize, cl: f64| shared.drag(j, cl);
+    let moment = |j: usize, cl: f64| shared.moment(j, cl);
     prepared
         .solve_with_polar_moments(file, mesh, point, deldes, &drag, &moment)
         .map_err(PolarSolveError::Solve)
+}
+
+/// [`crate::exec::exec_with_polars`] with a [`PolarSetup`] built
+/// beforehand (for many trims of one configuration) and the strips'
+/// Reynolds numbers: each strip's lookup is shared by its moment and drag,
+/// and the strips whose lookups clamped at the trimmed state (the trim's
+/// last solve) come back with the trim.
+///
+/// # Errors
+/// As [`crate::exec::exec`].
+///
+/// # Panics
+/// As [`crate::exec::exec_with_setup`], or if `reynolds` or the setup's
+/// weights do not cover the mesh's strips.
+#[allow(clippy::too_many_arguments)]
+pub fn trim_with_polar_setup(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    icon: &[usize],
+    conval: &[f64],
+    start: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+    niter: usize,
+    axes: crate::exec::AxisOptions,
+    opts: crate::exec::TrimOptions,
+    setup: &PolarSetup<'_>,
+    reynolds: &[f64],
+) -> Result<(crate::exec::Trimmed, StripClamps), crate::exec::TrimError> {
+    trim_inner(
+        prepared, file, mesh, icon, conval, start, deldes, niter, axes, opts, setup, reynolds, None,
+    )
+}
+
+/// [`trim_with_polar_setup`] with each strip's own Reynolds and Mach
+/// numbers ([`StripConditions`]); with every strip at the run case's Mach
+/// number it equals [`trim_with_polar_setup`] bit for bit.
+///
+/// # Errors
+/// As [`crate::exec::exec`].
+///
+/// # Panics
+/// As [`trim_with_polar_setup`], or if the Mach list does not cover the
+/// strips.
+#[allow(clippy::too_many_arguments)]
+pub fn trim_with_conditions(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    icon: &[usize],
+    conval: &[f64],
+    start: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+    niter: usize,
+    axes: crate::exec::AxisOptions,
+    opts: crate::exec::TrimOptions,
+    setup: &PolarSetup<'_>,
+    conditions: &StripConditions,
+) -> Result<(crate::exec::Trimmed, StripClamps), crate::exec::TrimError> {
+    assert_eq!(
+        conditions.mach.len(),
+        mesh.strips.len(),
+        "one Mach number per strip"
+    );
+    trim_inner(
+        prepared,
+        file,
+        mesh,
+        icon,
+        conval,
+        start,
+        deldes,
+        niter,
+        axes,
+        opts,
+        setup,
+        &conditions.reynolds,
+        Some(&conditions.mach),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn trim_inner(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    icon: &[usize],
+    conval: &[f64],
+    start: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+    niter: usize,
+    axes: crate::exec::AxisOptions,
+    opts: crate::exec::TrimOptions,
+    setup: &PolarSetup<'_>,
+    reynolds: &[f64],
+    machs: Option<&[f64]>,
+) -> Result<(crate::exec::Trimmed, StripClamps), crate::exec::TrimError> {
+    let n = mesh.strips.len();
+    assert!(
+        reynolds.len() == n && setup.weights.len() == n,
+        "one Reynolds number and one weight per strip"
+    );
+    let mut shared = SharedLookup::new(setup, reynolds, start.mach);
+    shared.machs = machs;
+    let drag = |j: usize, cl: f64| shared.drag(j, cl);
+    let moment = |j: usize, cl: f64| shared.moment(j, cl);
+    let trimmed = crate::exec::exec_with_polars(
+        prepared, file, mesh, icon, conval, start, deldes, niter, axes, opts, &drag, &moment,
+    )?;
+    Ok((trimmed, shared.clamps()))
 }
 
 /// Why [`solve_case_with_polars`] gave no solution.
@@ -742,6 +1017,8 @@ pub enum CasePolarSolveError {
     Solve(PolarSolveError),
     /// The trim ([`trim_case_with_polars`]).
     Trim(crate::exec::TrimError),
+    /// A mass-file unit RAVL cannot turn into SI.
+    Units(UnknownUnit),
 }
 
 impl std::fmt::Display for CasePolarSolveError {
@@ -756,6 +1033,7 @@ impl std::fmt::Display for CasePolarSolveError {
             Self::Density(e) => write!(f, "{e}"),
             Self::Solve(e) => write!(f, "{e}"),
             Self::Trim(e) => write!(f, "{e}"),
+            Self::Units(e) => write!(f, "{e}"),
         }
     }
 }
@@ -765,8 +1043,9 @@ impl std::error::Error for CasePolarSolveError {}
 /// A run case solved with the case's section polars (RAVL's own,
 /// improvement plan P5-P7): the side file from [`case_polars`], the
 /// strips' Reynolds numbers from run case `irun`'s velocity and density
-/// ([`strip_reynolds_for_case`], lengths in the mass file's `Lunit`, 1
-/// without a mass file), the run case's point as
+/// (with the geometry, turned into SI with the mass file's units,
+/// [`strip_conditions_in_units`]; SI without a mass file), the run case's
+/// point as
 /// [`crate::exec::operating_point`] sets it, and [`solve_with_span_polars`].
 /// A case without a side file is [`crate::exec::Prepared::solve`] of that
 /// point, bit for bit. Only run cases whose variables are set directly can
@@ -794,9 +1073,7 @@ pub fn solve_case_with_polars(
     let ravl_io::case::RunFile::Read { tables, .. } = &case.run else {
         return Err(CasePolarSolveError::NoRunFile);
     };
-    let unitl = case.mass.as_ref().map_or(1.0, |m| m.length_unit.value);
-    let reynolds = strip_reynolds_for_case(mesh, &tables.parval[irun], unitl)
-        .map_err(CasePolarSolveError::Density)?;
+    let reynolds = case_conditions(case, mesh, &tables.parval[irun])?.reynolds;
     solve_with_span_polars(
         prepared,
         &case.avl,
@@ -834,6 +1111,32 @@ pub fn trim_case_with_polars(
     deldes: &[f64],
     niter: usize,
 ) -> Result<crate::exec::Trimmed, CasePolarSolveError> {
+    trim_case_with_polars_clamps(prepared, case, mesh, irun, axes, opts, deldes, niter)
+        .map(|(t, _)| t)
+}
+
+/// [`trim_case_with_polars`] that also reports which strips' lookups
+/// clamped at the trimmed state (the solve the trim returns), as
+/// [`solve_with_span_polars_clamps`] reports them for a solve. The trim
+/// is [`trim_case_with_polars`]' bit for bit; without a side file the
+/// list is empty.
+///
+/// # Errors
+/// [`CasePolarSolveError`].
+///
+/// # Panics
+/// As [`trim_case_with_polars`].
+#[allow(clippy::too_many_arguments)]
+pub fn trim_case_with_polars_clamps(
+    prepared: &crate::exec::Prepared,
+    case: &ravl_io::case::Case,
+    mesh: &ravl_geom::mesh::Mesh,
+    irun: usize,
+    axes: crate::exec::AxisOptions,
+    opts: crate::exec::TrimOptions,
+    deldes: &[f64],
+    niter: usize,
+) -> Result<(crate::exec::Trimmed, StripClamps), CasePolarSolveError> {
     let polars = case_polars(case).map_err(CasePolarSolveError::Polars)?;
     let run = crate::exec::case_constraints(&case.run, &case.avl.header, mesh.n_controls, irun)
         .map_err(CasePolarSolveError::Direct)?;
@@ -851,22 +1154,27 @@ pub fn trim_case_with_polars(
         return crate::exec::exec_with_options(
             prepared, &case.avl, mesh, icon, conval, &start, deldes, niter, axes, opts,
         )
+        .map(|t| (t, Vec::new()))
         .map_err(CasePolarSolveError::Trim);
     };
     let ravl_io::case::RunFile::Read { tables, .. } = &case.run else {
         return Err(CasePolarSolveError::NoRunFile);
     };
-    let unitl = case.mass.as_ref().map_or(1.0, |m| m.length_unit.value);
-    let reynolds = strip_reynolds_for_case(mesh, &tables.parval[irun], unitl)
-        .map_err(CasePolarSolveError::Density)?;
-    let weights = strip_weights(&case.avl)
+    let reynolds = case_conditions(case, mesh, &tables.parval[irun])?.reynolds;
+    let setup = PolarSetup::new(&polars, &case.avl)
         .map_err(|e| CasePolarSolveError::Solve(PolarSolveError::Spacing(e)))?;
-    let drag = polar_drag(&polars, &weights, &reynolds, run.mach);
-    let moment = polar_moment(&polars, &weights, &reynolds, run.mach);
-    crate::exec::exec_with_polars(
-        prepared, &case.avl, mesh, icon, conval, &start, deldes, niter, axes, opts, &drag, &moment,
+    trim_with_polar_setup(
+        prepared, &case.avl, mesh, icon, conval, &start, deldes, niter, axes, opts, &setup,
+        &reynolds,
     )
     .map_err(CasePolarSolveError::Trim)
+}
+
+fn clamped_strips(seen: Vec<Clamped>) -> StripClamps {
+    seen.into_iter()
+        .enumerate()
+        .filter(|(_, c)| c.any())
+        .collect()
 }
 
 /// The strips whose polar lookups clamped in a solve, with what clamped:
@@ -901,23 +1209,588 @@ pub fn solve_with_span_polars_clamps(
             reynolds: reynolds.len(),
         });
     }
-    let weights = strip_weights(file).map_err(PolarSolveError::Spacing)?;
-    let seen = std::cell::RefCell::new(vec![Clamped::default(); mesh.strips.len()]);
-    let mach = point.mach;
-    let drag = |j: usize, cl: f64| {
-        let p = strip_lookup(polars, &weights[j], cl, reynolds[j], mach)?;
-        seen.borrow_mut()[j] = p.clamped;
-        Some((p.cd, p.dcd_dcl))
-    };
-    let moment = polar_moment(polars, &weights, reynolds, mach);
+    let setup = PolarSetup::new(polars, file).map_err(PolarSolveError::Spacing)?;
+    let shared = SharedLookup::new(&setup, reynolds, point.mach);
+    let drag = |j: usize, cl: f64| shared.drag(j, cl);
+    let moment = |j: usize, cl: f64| shared.moment(j, cl);
     let solution = prepared
         .solve_with_polar_moments(file, mesh, point, deldes, &drag, &moment)
         .map_err(PolarSolveError::Solve)?;
-    let clamps = seen
-        .into_inner()
-        .into_iter()
-        .enumerate()
-        .filter(|(_, c)| c.any())
-        .collect();
-    Ok((solution, clamps))
+    Ok((solution, shared.clamps()))
+}
+
+/// [`solve_with_span_polars`] for many states at once, in parallel (as
+/// [`crate::exec::Prepared::solve_batch`] runs them, but each state solved
+/// exactly as [`solve_with_span_polars`] solves it alone, bit for bit), for
+/// sweeps with section polars. The results keep the order of `points`.
+#[must_use]
+pub fn solve_batch_with_polars(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    points: &[crate::exec::OperatingPoint],
+    deldes: &[f64],
+    polars: Option<&SpanPolars>,
+    reynolds: &[f64],
+) -> Vec<Result<crate::exec::Solution, PolarSolveError>> {
+    use rayon::prelude::*;
+    let setup = match polars.map(|p| PolarSetup::new(p, file)).transpose() {
+        Ok(s) => s,
+        Err(e) => return vec![Err(PolarSolveError::Spacing(e)); points.len()],
+    };
+    if polars.is_some() && reynolds.len() != mesh.strips.len() {
+        let e = PolarSolveError::StripCount {
+            strips: mesh.strips.len(),
+            reynolds: reynolds.len(),
+        };
+        return vec![Err(e); points.len()];
+    }
+    points
+        .par_iter()
+        .map(|p| solve_with_polar_setup(prepared, file, mesh, p, deldes, setup.as_ref(), reynolds))
+        .collect()
+}
+
+/// [`solve_batch_with_polars`] that also reports each state's clamped
+/// strips, as [`solve_with_span_polars_clamps`] reports them for that
+/// state alone.
+#[must_use]
+pub fn solve_batch_with_polars_clamps(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    points: &[crate::exec::OperatingPoint],
+    deldes: &[f64],
+    polars: Option<&SpanPolars>,
+    reynolds: &[f64],
+) -> Vec<Result<(crate::exec::Solution, StripClamps), PolarSolveError>> {
+    use rayon::prelude::*;
+    points
+        .par_iter()
+        .map(|p| solve_with_span_polars_clamps(prepared, file, mesh, p, deldes, polars, reynolds))
+        .collect()
+}
+
+/// A sweep row ([`crate::sweep::row`]) of a state solved with polars, and
+/// how many of its strips' lookups clamped (`None` for a failed state).
+#[must_use]
+pub fn polar_row(
+    point: &crate::exec::OperatingPoint,
+    result: &Result<(crate::exec::Solution, StripClamps), PolarSolveError>,
+) -> (crate::sweep::SweepRow, Option<usize>) {
+    match result {
+        Ok((solution, clamps)) => (
+            crate::sweep::row(point, &Ok(solution.clone())),
+            Some(clamps.len()),
+        ),
+        Err(e) => {
+            let row = crate::sweep::SweepRow {
+                alpha: point.alpha,
+                beta: point.beta,
+                wrot: [point.wrot.x, point.wrot.y, point.wrot.z],
+                delcon: point.delcon.clone(),
+                result: Err(e.to_string().replace(',', ";").replace(['\n', '\r'], " ")),
+                derivatives: None,
+            };
+            (row, None)
+        }
+    }
+}
+
+/// The column [`polar_table_csv`] adds before `error`: how many strips'
+/// lookups clamped in the state.
+pub const CLAMPED_COLUMN: &str = "clamped";
+
+/// A sweep table with polars: [`crate::sweep::table_csv`] of the rows
+/// with the [`CLAMPED_COLUMN`] before `error` (empty for a failed state).
+///
+/// # Errors
+/// As [`crate::sweep::table_csv`].
+pub fn polar_table_csv(
+    rows: &[(crate::sweep::SweepRow, Option<usize>)],
+) -> Result<String, crate::sweep::TableError> {
+    let plain: Vec<crate::sweep::SweepRow> = rows.iter().map(|(r, _)| r.clone()).collect();
+    let text = crate::sweep::table_csv(&plain)?;
+    let mut out = String::with_capacity(text.len() + 8 * rows.len());
+    for (k, line) in text.lines().enumerate() {
+        // The error text holds no comma (table_csv writes them as
+        // semicolons): the last comma starts the error field.
+        let cut = line.rfind(',').unwrap_or(line.len());
+        let extra = if k == 0 {
+            CLAMPED_COLUMN.to_string()
+        } else {
+            rows[k - 1].1.map_or(String::new(), |n| n.to_string())
+        };
+        out.push_str(&line[..cut]);
+        out.push(',');
+        out.push_str(&extra);
+        out.push_str(&line[cut..]);
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+/// Reads [`polar_table_csv`]'s text back.
+///
+/// # Errors
+/// [`crate::sweep::TableError::Header`] when the header has no
+/// [`CLAMPED_COLUMN`] before `error`, [`crate::sweep::TableError::Line`]
+/// for a line whose count does not read (or is given for a failed state,
+/// or missing for a solved one), else as [`crate::sweep::read_table_csv`].
+pub fn read_polar_table_csv(
+    text: &str,
+) -> Result<Vec<(crate::sweep::SweepRow, Option<usize>)>, crate::sweep::TableError> {
+    use crate::sweep::TableError;
+    let mut plain = String::with_capacity(text.len());
+    let mut counts = Vec::new();
+    for (k, line) in text.lines().enumerate() {
+        let cut = line.rfind(',').ok_or(if k == 0 {
+            TableError::Header
+        } else {
+            TableError::Line { line: k + 1 }
+        })?;
+        let (head, error) = line.split_at(cut);
+        let col = head.rfind(',').map_or(0, |c| c + 1);
+        let field = &head[col..];
+        if k == 0 {
+            if field != CLAMPED_COLUMN {
+                return Err(TableError::Header);
+            }
+        } else if field.is_empty() {
+            counts.push(None);
+        } else {
+            let n = field
+                .parse::<usize>()
+                .map_err(|_| TableError::Line { line: k + 1 })?;
+            counts.push(Some(n));
+        }
+        plain.push_str(&head[..col.saturating_sub(1)]);
+        plain.push_str(error);
+        plain.push('\n');
+    }
+    let rows = crate::sweep::read_table_csv(&plain)?;
+    for (k, (r, n)) in rows.iter().zip(&counts).enumerate() {
+        if r.result.is_ok() != n.is_some() {
+            return Err(TableError::Line { line: k + 2 });
+        }
+    }
+    Ok(rows.into_iter().zip(counts).collect())
+}
+
+/// Each strip's flow conditions for the polar lookup (RAVL's own,
+/// improvement plan P4): its Reynolds number and its Mach number, in the
+/// mesh's strip order.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct StripConditions {
+    /// Each strip's Reynolds number.
+    pub reynolds: Vec<f64>,
+    /// Each strip's Mach number.
+    pub mach: Vec<f64>,
+}
+
+/// [`StripConditions`] of a run case: the Reynolds numbers of
+/// [`strip_reynolds_for_case`] and, for every strip, the run case's Mach
+/// number (the free-stream Mach, as AVL's `CDCL` use leaves it: no sweep
+/// correction).
+///
+/// # Errors
+/// [`DensityOutsideIsa`] when the run case's density is not an ISA one.
+pub fn strip_conditions_for_case(
+    mesh: &ravl_geom::mesh::Mesh,
+    parval: &[f64; ravl_dyn::sysmat::ip::TOT],
+    unitl: f64,
+) -> Result<StripConditions, DensityOutsideIsa> {
+    let reynolds = strip_reynolds_for_case(mesh, parval, unitl)?;
+    let mach = vec![parval[ravl_io::run::tables::Parameter::Mach as usize]; reynolds.len()];
+    Ok(StripConditions { reynolds, mach })
+}
+
+/// [`solve_with_polar_setup`] with each strip's own Reynolds and Mach
+/// numbers ([`StripConditions`]) instead of the point's Mach number for
+/// every strip. With every strip at the point's Mach number it equals
+/// [`solve_with_polar_setup`] bit for bit.
+///
+/// # Errors
+/// As [`solve_with_polar_setup`], and [`PolarSolveError::MachCount`] when
+/// the Mach list does not cover the strips.
+pub fn solve_with_conditions(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    point: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+    setup: &PolarSetup<'_>,
+    conditions: &StripConditions,
+) -> Result<crate::exec::Solution, PolarSolveError> {
+    let n = mesh.strips.len();
+    let StripConditions { reynolds, mach } = conditions;
+    if reynolds.len() != n || setup.weights.len() != n {
+        return Err(PolarSolveError::StripCount {
+            strips: n,
+            reynolds: reynolds.len(),
+        });
+    }
+    if mach.len() != n {
+        return Err(PolarSolveError::MachCount {
+            strips: n,
+            mach: mach.len(),
+        });
+    }
+    let mut shared = SharedLookup::new(setup, reynolds, point.mach);
+    shared.machs = Some(mach);
+    let drag = |j: usize, cl: f64| shared.drag(j, cl);
+    let moment = |j: usize, cl: f64| shared.moment(j, cl);
+    prepared
+        .solve_with_polar_moments(file, mesh, point, deldes, &drag, &moment)
+        .map_err(PolarSolveError::Solve)
+}
+
+/// [`solve_with_conditions`] for many states at once, in parallel, each
+/// as [`solve_with_conditions`] solves it alone.
+#[must_use]
+pub fn solve_batch_with_conditions(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    points: &[crate::exec::OperatingPoint],
+    deldes: &[f64],
+    setup: &PolarSetup<'_>,
+    conditions: &StripConditions,
+) -> Vec<Result<crate::exec::Solution, PolarSolveError>> {
+    use rayon::prelude::*;
+    points
+        .par_iter()
+        .map(|p| solve_with_conditions(prepared, file, mesh, p, deldes, setup, conditions))
+        .collect()
+}
+
+/// Section polars of one case and run case, ready for many solves, trims
+/// and sweeps: the polars, every strip's weights and its
+/// [`StripConditions`], built once ([`PolarSession::for_case`]), so the CLI
+/// and OPER keep one object.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PolarSession {
+    /// The polars.
+    pub polars: SpanPolars,
+    /// Every strip's weights ([`strip_weights`]).
+    pub weights: Vec<StripWeight>,
+    /// Every strip's Reynolds and Mach numbers.
+    pub conditions: StripConditions,
+}
+
+impl PolarSession {
+    /// The session of `case`'s side file and run case `irun`
+    /// ([`case_polars`], [`strip_conditions_in_units`] with the mass
+    /// file's [`unit_scales`], SI without one); `None` when the case has no
+    /// side file.
+    ///
+    /// # Errors
+    /// [`CasePolarSolveError`]: the side file, no run file, an unknown
+    /// unit, the run case
+    /// (`Direct`, none such), a non-ISA density or the spacing stop.
+    pub fn for_case(
+        case: &ravl_io::case::Case,
+        mesh: &ravl_geom::mesh::Mesh,
+        irun: usize,
+    ) -> Result<Option<Self>, CasePolarSolveError> {
+        let Some(polars) = case_polars(case).map_err(CasePolarSolveError::Polars)? else {
+            return Ok(None);
+        };
+        let ravl_io::case::RunFile::Read { tables, .. } = &case.run else {
+            return Err(CasePolarSolveError::NoRunFile);
+        };
+        if irun >= tables.nrun {
+            return Err(CasePolarSolveError::Direct(
+                crate::exec::DirectError::NoSuchCase {
+                    case: irun,
+                    nrun: tables.nrun,
+                },
+            ));
+        }
+        let parval = &tables.parval[irun];
+        let conditions = case_conditions(case, mesh, parval)?;
+        let weights = strip_weights(&case.avl)
+            .map_err(|e| CasePolarSolveError::Solve(PolarSolveError::Spacing(e)))?;
+        Ok(Some(Self {
+            polars,
+            weights,
+            conditions,
+        }))
+    }
+
+    /// A session from polars and strip conditions held in memory (no
+    /// files), for the GUI and Python callers.
+    ///
+    /// # Errors
+    /// [`PolarSolveError::Spacing`] for AVL's spacing stop;
+    /// [`PolarSolveError::StripCount`] or [`PolarSolveError::MachCount`]
+    /// when the conditions' Reynolds or Mach list does not hold one number
+    /// per strip of `mesh`.
+    pub fn new(
+        polars: SpanPolars,
+        file: &ravl_io::avl::AvlFile,
+        mesh: &ravl_geom::mesh::Mesh,
+        conditions: StripConditions,
+    ) -> Result<Self, PolarSolveError> {
+        let n = mesh.strips.len();
+        if conditions.reynolds.len() != n {
+            return Err(PolarSolveError::StripCount {
+                strips: n,
+                reynolds: conditions.reynolds.len(),
+            });
+        }
+        if conditions.mach.len() != n {
+            return Err(PolarSolveError::MachCount {
+                strips: n,
+                mach: conditions.mach.len(),
+            });
+        }
+        let weights = strip_weights(file).map_err(PolarSolveError::Spacing)?;
+        Ok(Self {
+            polars,
+            weights,
+            conditions,
+        })
+    }
+
+    /// The session's [`PolarSetup`].
+    #[must_use]
+    pub fn setup(&self) -> PolarSetup<'_> {
+        PolarSetup {
+            polars: &self.polars,
+            weights: self.weights.clone(),
+        }
+    }
+
+    /// [`solve_with_conditions`] with the session's setup and conditions.
+    ///
+    /// # Errors
+    /// As [`solve_with_conditions`].
+    pub fn solve(
+        &self,
+        prepared: &crate::exec::Prepared,
+        file: &ravl_io::avl::AvlFile,
+        mesh: &ravl_geom::mesh::Mesh,
+        point: &crate::exec::OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<crate::exec::Solution, PolarSolveError> {
+        solve_with_conditions(
+            prepared,
+            file,
+            mesh,
+            point,
+            deldes,
+            &self.setup(),
+            &self.conditions,
+        )
+    }
+
+    /// [`trim_with_conditions`] with the session's setup and conditions.
+    ///
+    /// # Errors
+    /// As [`crate::exec::exec`].
+    ///
+    /// # Panics
+    /// As [`trim_with_conditions`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn trim(
+        &self,
+        prepared: &crate::exec::Prepared,
+        file: &ravl_io::avl::AvlFile,
+        mesh: &ravl_geom::mesh::Mesh,
+        icon: &[usize],
+        conval: &[f64],
+        start: &crate::exec::OperatingPoint,
+        deldes: &[f64],
+        niter: usize,
+        axes: crate::exec::AxisOptions,
+        opts: crate::exec::TrimOptions,
+    ) -> Result<(crate::exec::Trimmed, StripClamps), crate::exec::TrimError> {
+        trim_with_conditions(
+            prepared,
+            file,
+            mesh,
+            icon,
+            conval,
+            start,
+            deldes,
+            niter,
+            axes,
+            opts,
+            &self.setup(),
+            &self.conditions,
+        )
+    }
+
+    /// [`solve_batch_with_conditions`] with the session's setup and
+    /// conditions.
+    #[must_use]
+    pub fn sweep(
+        &self,
+        prepared: &crate::exec::Prepared,
+        file: &ravl_io::avl::AvlFile,
+        mesh: &ravl_geom::mesh::Mesh,
+        points: &[crate::exec::OperatingPoint],
+        deldes: &[f64],
+    ) -> Vec<Result<crate::exec::Solution, PolarSolveError>> {
+        solve_batch_with_conditions(
+            prepared,
+            file,
+            mesh,
+            points,
+            deldes,
+            &self.setup(),
+            &self.conditions,
+        )
+    }
+}
+
+/// The cosine of a strip's quarter-chord sweep: the line from its left
+/// edge's quarter-chord point to its right edge's, against the y-z plane.
+#[must_use]
+pub fn quarter_chord_sweep_cos(strip: &ravl_geom::mesh::Strip) -> f64 {
+    let (l, r) = (strip.le_left, strip.le_right);
+    let dx = (r.x + 0.25 * strip.chord_right) - (l.x + 0.25 * strip.chord_left);
+    let dyz = (r.y - l.y).hypot(r.z - l.z);
+    let tan = dx / dyz;
+    1.0 / tan.mul_add(tan, 1.0).sqrt()
+}
+
+/// [`strip_conditions_for_case`] with simple sweep theory (RAVL's option,
+/// off unless called): each strip's Mach number is the run case's times
+/// its [`quarter_chord_sweep_cos`], the Mach number of the flow normal to
+/// its quarter-chord line.
+///
+/// # Errors
+/// [`DensityOutsideIsa`] when the run case's density is not an ISA one.
+pub fn strip_conditions_swept(
+    mesh: &ravl_geom::mesh::Mesh,
+    parval: &[f64; ravl_dyn::sysmat::ip::TOT],
+    unitl: f64,
+) -> Result<StripConditions, DensityOutsideIsa> {
+    let mut c = strip_conditions_for_case(mesh, parval, unitl)?;
+    for (m, s) in c.mach.iter_mut().zip(&mesh.strips) {
+        *m *= quarter_chord_sweep_cos(s);
+    }
+    Ok(c)
+}
+
+/// SI size of a case's units (RAVL's own): metres per `Lunit`, kilograms
+/// per `Munit` and seconds per `Tunit`, from the mass file's unit lines
+/// (`Lunit = 1.0 ft` is 0.3048 m).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UnitScales {
+    /// Metres per length unit.
+    pub length: f64,
+    /// Kilograms per mass unit.
+    pub mass: f64,
+    /// Seconds per time unit.
+    pub time: f64,
+}
+
+impl UnitScales {
+    /// SI units throughout.
+    pub const SI: Self = Self {
+        length: 1.0,
+        mass: 1.0,
+        time: 1.0,
+    };
+}
+
+/// A mass-file unit name RAVL does not know the SI size of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownUnit {
+    /// `"Lunit"`, `"Munit"` or `"Tunit"`.
+    pub which: &'static str,
+    /// The unit name as written.
+    pub unit: String,
+}
+
+impl std::fmt::Display for UnknownUnit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} unit \"{}\" is not one RAVL knows (use m, cm, mm, km, ft, in for lengths, \
+             kg, g, slug, lbm for masses, s, ms, min for times)",
+            self.which, self.unit
+        )
+    }
+}
+
+impl std::error::Error for UnknownUnit {}
+
+/// The SI size of one unit name (any case); AVL's placeholder names
+/// `Lunit`, `Munit` and `Tunit` count as SI.
+fn unit_size(which: &'static str, unit: &str) -> Result<f64, UnknownUnit> {
+    let u = unit.trim().to_ascii_lowercase();
+    let size = match (which, u.as_str()) {
+        ("Lunit", "lunit" | "m" | "meter" | "meters" | "metre" | "metres") => 1.0,
+        ("Lunit", "cm") => 0.01,
+        ("Lunit", "mm") => 0.001,
+        ("Lunit", "km") => 1000.0,
+        ("Lunit", "ft" | "foot" | "feet") => 0.3048,
+        ("Lunit", "in" | "inch" | "inches") => 0.0254,
+        ("Munit", "munit" | "kg") => 1.0,
+        ("Munit", "g") => 0.001,
+        ("Munit", "slug" | "slugs") => 14.593_902_937_206_364,
+        ("Munit", "lbm" | "lb" | "lbs") => 0.453_592_37,
+        ("Tunit", "tunit" | "s" | "sec" | "second" | "seconds") => 1.0,
+        ("Tunit", "ms") => 0.001,
+        ("Tunit", "min") => 60.0,
+        _ => {
+            return Err(UnknownUnit {
+                which,
+                unit: unit.to_string(),
+            });
+        }
+    };
+    Ok(size)
+}
+
+/// The [`UnitScales`] of a mass file (each unit line's number times its
+/// unit name's SI size); SI without a mass file.
+///
+/// # Errors
+/// [`UnknownUnit`] for a unit name RAVL does not know.
+pub fn unit_scales(mass: Option<&ravl_io::mass::MassFile>) -> Result<UnitScales, UnknownUnit> {
+    let Some(m) = mass else {
+        return Ok(UnitScales::SI);
+    };
+    Ok(UnitScales {
+        length: m.length_unit.value * unit_size("Lunit", &m.length_unit.unit)?,
+        mass: m.mass_unit.value * unit_size("Munit", &m.mass_unit.unit)?,
+        time: m.time_unit.value * unit_size("Tunit", &m.time_unit.unit)?,
+    })
+}
+
+/// [`strip_conditions_for_case`] for a run case in the case's own units:
+/// its velocity (`Lunit/Tunit`) and density (`Munit/Lunit^3`) and the
+/// geometry (`Lunit`) turned into SI with `scales` before the ISA
+/// altitude and the Reynolds numbers are found.
+///
+/// # Errors
+/// [`DensityOutsideIsa`] (with the density in kg/m^3) when the run case's
+/// density is not an ISA one.
+pub fn strip_conditions_in_units(
+    mesh: &ravl_geom::mesh::Mesh,
+    parval: &[f64; ravl_dyn::sysmat::ip::TOT],
+    scales: UnitScales,
+) -> Result<StripConditions, DensityOutsideIsa> {
+    use ravl_dyn::sysmat::ip;
+    let mut si = *parval;
+    si[ip::VEE] = parval[ip::VEE] * scales.length / scales.time;
+    si[ip::RHO] = parval[ip::RHO] * scales.mass / scales.length.powi(3);
+    strip_conditions_for_case(mesh, &si, scales.length)
+}
+
+/// A run case's [`StripConditions`] in the case's own units
+/// ([`unit_scales`] of its mass file, [`strip_conditions_in_units`]).
+fn case_conditions(
+    case: &ravl_io::case::Case,
+    mesh: &ravl_geom::mesh::Mesh,
+    parval: &[f64; ravl_dyn::sysmat::ip::TOT],
+) -> Result<StripConditions, CasePolarSolveError> {
+    let scales = unit_scales(case.mass.as_ref()).map_err(CasePolarSolveError::Units)?;
+    strip_conditions_in_units(mesh, parval, scales).map_err(CasePolarSolveError::Density)
 }

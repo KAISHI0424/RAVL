@@ -3,19 +3,28 @@
 //! elevator: `trim_case_with_polars` equals the pieces by hand bit for
 //! bit and meets both constraints to 1e-10; without the side file it is
 //! `exec` of the run case bit for bit; a non-ISA density gives its message
-//! exactly.
+//! exactly. T1085: the strips whose lookups clamped at the trimmed state
+//! are exactly those a clamp-reporting solve at that state lists (at CL
+//! 0.5 only tail strips, whose download runs past the table; at CL 1.2
+//! wing strips too), and the trim is unchanged bit for bit.
 
 use ravl_aero::exec::{
     AxisOptions, OperatingPoint, Prepared, TRIM_ITERATIONS, TrimOptions, case_constraints,
     constraint_residuals, exec, exec_with_polars, references,
 };
 use ravl_aero::polar::{
-    case_polars, polar_drag, polar_moment, strip_reynolds_for_case, strip_weights,
-    trim_case_with_polars,
+    case_polars, polar_drag, polar_moment, solve_with_span_polars_clamps,
+    strip_conditions_in_units, strip_weights, trim_case_with_polars, trim_case_with_polars_clamps,
+    unit_scales,
 };
 use ravl_geom::Vec3;
 use ravl_geom::mesh::Mesh;
 use ravl_io::case::{Case, RunFile, load};
+
+/// 1.225 kg/m^3 in the case's units (Munit = 1 kg, Lunit = 0.5 m), and
+/// 0.04 kg/m^3 (above 20 km) for the refusals.
+const RHO: f64 = 0.153125;
+const THIN: f64 = 0.005;
 
 const AVL: &str = "Plane\n0.0\n0 0 0.0\n8.0 1.0 8.0\n0.3 0.0 0.0\n0.0\n\
                    SURFACE\nWing\n6 1.0 12 1.0\nYDUPLICATE\n0.0\nANGLE\n2.0\n\
@@ -30,10 +39,10 @@ const MASS: &str = "Lunit = 0.5 m\nMunit = 1.0 kg\nTunit = 1.0 s\n\
                     g = 9.81\nrho = 1.225\n\
                     1.0 0.3 0.0 0.0 0.0 0.0 0.0\n";
 
-fn run_file(rho: f64) -> String {
+fn run_file(rho: f64, cl: f64) -> String {
     format!(
         "\n ---------------------------------------------\n Run case  1:  trimmed\n\n\
-         alpha        ->  CL          =   0.50000\n beta         ->  beta        =   0.00000\n\
+         alpha        ->  CL          =   {cl}\n beta         ->  beta        =   0.00000\n\
          pb/2V        ->  pb/2V       =   0.00000\n qc/2V        ->  qc/2V       =   0.00000\n\
          rb/2V        ->  rb/2V       =   0.00000\n elevator     ->  Cm pitchmom =   0.00000\n\n\
          velocity  =   40.0000     Lunit/Tunit\n density   =   {rho}     Munit/Lunit^3\n\
@@ -42,6 +51,10 @@ fn run_file(rho: f64) -> String {
 }
 
 fn folder(test: &str, rho: f64, side: bool) -> Case {
+    folder_cl(test, rho, side, 0.5)
+}
+
+fn folder_cl(test: &str, rho: f64, side: bool, cl: f64) -> Case {
     let d = std::env::temp_dir().join(format!(
         "ravl-case-polar-trim-{}-{test}",
         std::process::id()
@@ -50,7 +63,7 @@ fn folder(test: &str, rho: f64, side: bool) -> Case {
     std::fs::create_dir_all(&d).unwrap();
     std::fs::write(d.join("plane.avl"), AVL).unwrap();
     std::fs::write(d.join("plane.mass"), MASS).unwrap();
-    std::fs::write(d.join("plane.run"), run_file(rho)).unwrap();
+    std::fs::write(d.join("plane.run"), run_file(rho, cl)).unwrap();
     std::fs::write(d.join("polar.csv"), CSV).unwrap();
     if side {
         std::fs::write(
@@ -84,7 +97,7 @@ fn fresh(mesh: &Mesh) -> OperatingPoint {
 
 #[test]
 fn one_call_equals_the_pieces() {
-    let case = folder("pieces", 1.225, true);
+    let case = folder("pieces", RHO, true);
     let (mesh, p) = setup(&case);
     let (axes, opts) = (AxisOptions::default(), TrimOptions::default());
     let got = trim_case_with_polars(&p, &case, &mesh, 0, axes, opts, &[], TRIM_ITERATIONS).unwrap();
@@ -96,7 +109,13 @@ fn one_call_equals_the_pieces() {
     let RunFile::Read { tables, .. } = &case.run else {
         panic!("run file read");
     };
-    let re = strip_reynolds_for_case(&mesh, &tables.parval[0], 0.5).unwrap();
+    let re = strip_conditions_in_units(
+        &mesh,
+        &tables.parval[0],
+        unit_scales(case.mass.as_ref()).unwrap(),
+    )
+    .unwrap()
+    .reynolds;
     assert!(re.iter().all(|&r| r > 2e5 && r < 2e6), "{re:?}");
     let w = strip_weights(&case.avl).unwrap();
     let drag = polar_drag(&polars, &w, &re, 0.0);
@@ -132,7 +151,7 @@ fn one_call_equals_the_pieces() {
 
 #[test]
 fn no_side_file_is_exec() {
-    let case = folder("plain", 1.225, false);
+    let case = folder("plain", RHO, false);
     let (mesh, p) = setup(&case);
     let axes = AxisOptions::default();
     let got = trim_case_with_polars(
@@ -164,7 +183,7 @@ fn no_side_file_is_exec() {
 
 #[test]
 fn non_isa_density_is_refused() {
-    let case = folder("density", 0.05, true);
+    let case = folder("density", THIN, true);
     let (mesh, p) = setup(&case);
     let err = trim_case_with_polars(
         &p,
@@ -179,6 +198,165 @@ fn non_isa_density_is_refused() {
     .unwrap_err();
     assert_eq!(
         err.to_string(),
-        "density 0.05 kg/m^3 is outside the ISA's 0.08803 to 1.47808 (20 km to -2 km)"
+        "density 0.04 kg/m^3 is outside the ISA's 0.08803 to 1.47808 (20 km to -2 km)"
+    );
+}
+
+#[test]
+fn trimmed_state_clamps() {
+    let (axes, opts) = (AxisOptions::default(), TrimOptions::default());
+    for (cl, wing_clamps) in [(0.5, false), (1.2, true)] {
+        let case = folder_cl(&format!("clamps-{cl}"), RHO, true, cl);
+        let (mesh, p) = setup(&case);
+        let (trimmed, clamps) =
+            trim_case_with_polars_clamps(&p, &case, &mesh, 0, axes, opts, &[], TRIM_ITERATIONS)
+                .unwrap();
+        let plain =
+            trim_case_with_polars(&p, &case, &mesh, 0, axes, opts, &[], TRIM_ITERATIONS).unwrap();
+        assert_eq!(trimmed, plain, "CL {cl}");
+        assert!((trimmed.solution.totals.loads.cl - cl).abs() < 1e-10);
+        let polars = case_polars(&case).unwrap().unwrap();
+        let RunFile::Read { tables, .. } = &case.run else {
+            panic!("run file read");
+        };
+        let re = strip_conditions_in_units(
+            &mesh,
+            &tables.parval[0],
+            unit_scales(case.mass.as_ref()).unwrap(),
+        )
+        .unwrap()
+        .reynolds;
+        let (sol, want) = solve_with_span_polars_clamps(
+            &p,
+            &case.avl,
+            &mesh,
+            &trimmed.point,
+            &[],
+            Some(&polars),
+            &re,
+        )
+        .unwrap();
+        assert_eq!(sol, trimmed.solution, "CL {cl}: the same state");
+        assert_eq!(clamps, want, "CL {cl}");
+        // The wing's 24 strips come first, then the tail's.
+        let wing = |j: usize| mesh.strips[j].chord > 0.79;
+        assert_eq!(mesh.strips.iter().filter(|s| s.chord > 0.79).count(), 24);
+        assert!(!clamps.is_empty(), "CL {cl}");
+        assert_eq!(
+            clamps.iter().any(|&(j, _)| wing(j)),
+            wing_clamps,
+            "CL {cl}: {clamps:?}"
+        );
+        assert!(clamps.len() < mesh.strips.len(), "CL {cl}: not every strip");
+    }
+}
+
+/// T1098: a `PolarSession` built once from the case and run case: its
+/// `solve`, `trim` and `sweep` equal the free functions bit for bit (its
+/// trim equals `trim_case_with_polars_clamps`); no side file gives
+/// `None`; a non-ISA density and a missing run case give today's
+/// messages.
+#[test]
+fn polar_session_equals_the_free_functions() {
+    use ravl_aero::polar::{PolarSession, solve_batch_with_conditions, solve_with_conditions};
+    let case = folder("session", RHO, true);
+    let (mesh, p) = setup(&case);
+    let s = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
+    let RunFile::Read { tables, .. } = &case.run else {
+        panic!("run file read");
+    };
+    assert_eq!(
+        s.conditions,
+        strip_conditions_in_units(
+            &mesh,
+            &tables.parval[0],
+            unit_scales(case.mass.as_ref()).unwrap()
+        )
+        .unwrap()
+    );
+    assert_eq!(s.weights, strip_weights(&case.avl).unwrap());
+    assert_eq!(s.polars, case_polars(&case).unwrap().unwrap());
+    let (axes, opts) = (AxisOptions::default(), TrimOptions::default());
+    let run = case_constraints(&case.run, &case.avl.header, 1, 0).unwrap();
+    let got = s
+        .trim(
+            &p,
+            &case.avl,
+            &mesh,
+            &run.icon,
+            &run.conval,
+            &fresh(&mesh),
+            &[],
+            TRIM_ITERATIONS,
+            axes,
+            opts,
+        )
+        .unwrap();
+    let want = trim_case_with_polars_clamps(&p, &case, &mesh, 0, axes, opts, &[], TRIM_ITERATIONS)
+        .unwrap();
+    assert_eq!(got, want);
+    let pts: Vec<OperatingPoint> = (0..4)
+        .map(|k| OperatingPoint {
+            alpha: 0.03 * f64::from(k),
+            delcon: vec![1.0],
+            ..fresh(&mesh)
+        })
+        .collect();
+    let su = s.setup();
+    for pt in &pts {
+        assert_eq!(
+            s.solve(&p, &case.avl, &mesh, pt, &[]),
+            solve_with_conditions(&p, &case.avl, &mesh, pt, &[], &su, &s.conditions)
+        );
+    }
+    assert_eq!(
+        s.sweep(&p, &case.avl, &mesh, &pts, &[]),
+        solve_batch_with_conditions(&p, &case.avl, &mesh, &pts, &[], &su, &s.conditions)
+    );
+    // Without a side file, a bad density, a missing run case.
+    let plain = folder("session-plain", RHO, false);
+    let (mesh0, _) = setup(&plain);
+    assert_eq!(PolarSession::for_case(&plain, &mesh0, 0).unwrap(), None);
+    let thin = folder("session-thin", THIN, true);
+    assert_eq!(
+        PolarSession::for_case(&thin, &mesh0, 0)
+            .unwrap_err()
+            .to_string(),
+        "density 0.04 kg/m^3 is outside the ISA's 0.08803 to 1.47808 (20 km to -2 km)"
+    );
+    assert_eq!(
+        PolarSession::for_case(&case, &mesh, 4)
+            .unwrap_err()
+            .to_string(),
+        "run case 5 does not exist (1 read)"
+    );
+}
+
+/// T1099: `PolarSession::new` from in-memory inputs equals `for_case` bit
+/// for bit; a conditions list of the wrong length is refused exactly.
+#[test]
+fn polar_session_from_memory() {
+    use ravl_aero::polar::{PolarSession, StripConditions};
+    let case = folder("session-new", RHO, true);
+    let (mesh, _) = setup(&case);
+    let from_files = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
+    let got = PolarSession::new(
+        from_files.polars.clone(),
+        &case.avl,
+        &mesh,
+        from_files.conditions.clone(),
+    )
+    .unwrap();
+    assert_eq!(got, from_files);
+    let n = mesh.strips.len();
+    let short = StripConditions {
+        reynolds: vec![1e6; n],
+        mach: vec![0.0; n - 1],
+    };
+    assert_eq!(
+        PolarSession::new(from_files.polars.clone(), &case.avl, &mesh, short)
+            .unwrap_err()
+            .to_string(),
+        format!("{} Mach numbers for {n} strips: give one per strip", n - 1)
     );
 }

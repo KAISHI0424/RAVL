@@ -75,3 +75,44 @@ fn unknown_shells() {
     let out = ravl(&["completions"]);
     assert_eq!(out.status.code(), Some(2));
 }
+
+/// T1208: `ravl polars`' options are exactly the ones its rows name, and
+/// bash's completion of `ravl polars` offers each of them (its own `opts`
+/// line); the other shells' scripts name each one.
+#[test]
+fn polars_options_complete() {
+    let want = [
+        "case", "run", "polars", "strips", "alpha", "mach", "beta", "control", "output", "force",
+        "json", "quiet",
+    ];
+    let cmd = Cli::command();
+    let polars = cmd
+        .get_subcommands()
+        .find(|s| s.get_name() == "polars")
+        .unwrap();
+    let longs: Vec<&str> = polars
+        .get_arguments()
+        .filter_map(|a| a.get_long())
+        .collect();
+    assert_eq!(longs, want);
+    let bash = String::from_utf8(ravl(&["completions", "bash"]).stdout).unwrap();
+    let at = bash.find("        ravl__subcmd__polars)\n").unwrap();
+    let opts = bash[at..].lines().nth(1).unwrap();
+    for long in want {
+        assert!(
+            opts.split(['"', ' ']).any(|w| w == format!("--{long}")),
+            "bash: {opts}"
+        );
+    }
+    for (name, prefix) in [
+        ("zsh", "--"),
+        ("fish", "-l "),
+        ("elvish", "--"),
+        ("powershell", "--"),
+    ] {
+        let text = String::from_utf8(ravl(&["completions", name]).stdout).unwrap();
+        for long in want {
+            assert!(text.contains(&format!("{prefix}{long}")), "{name}: {long}");
+        }
+    }
+}

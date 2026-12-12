@@ -1826,3 +1826,52 @@ fn loads_designs_output() {
     assert!(check_against(&m, &s).is_some(), "no designs");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T1214: `ravl loads --json --polars` names the `clamped` strips `ravl
+/// solve --polars --json` gives the case (byte for byte); without
+/// `--polars` the key is absent; the schema refuses a strip number 0 and
+/// a mistyped entry.
+#[test]
+fn loads_polars_clamped() {
+    let s = schema("loads.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-loads-clamped-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["test.run", "test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let run = |args: &[&str]| -> Value {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let solve = run(&[
+        "solve",
+        "test.avl",
+        "--polars",
+        "test.polars",
+        "--json",
+        "-q",
+    ]);
+    let want = solve["cases"][0]["clamped"].to_string();
+    assert!(want.len() > 2, "{want}");
+    let v = run(&["loads", "test.avl", "--polars", "test.polars", "--json"]);
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["clamped"].to_string(), want);
+    for (key, wrong) in [("strip", json!(0)), ("cl", json!("yes"))] {
+        let mut m = v.clone();
+        m["clamped"][0][key] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "{key} {wrong}");
+    }
+    let plain = run(&["loads", "test.avl", "--json"]);
+    assert_eq!(check_against(&plain, &s), None);
+    assert!(plain.get("clamped").is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}

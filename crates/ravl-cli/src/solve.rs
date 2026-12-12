@@ -1767,7 +1767,13 @@ impl Model<'_> {
     /// `ravl loads` (T994): every load of run case `case`'s solved state
     /// `point` (the bodies set up about its reference point, as the solve
     /// did), each force times `q`, as CSV.
-    fn loads_csv(&self, case: usize, point: &OperatingPoint, q: f64) -> Result<String, Stop> {
+    fn loads_csv(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+        q: f64,
+        clamps: &ravl_aero::polar::StripClamps,
+    ) -> Result<String, Stop> {
         use ravl_aero::loads::{Load, write_csv};
         let (file, mesh) = (self.file, self.mesh);
         let fail = |e: ravl_aero::SolveError| {
@@ -1820,7 +1826,7 @@ impl Model<'_> {
             .collect();
         let csv = write_csv(&loads);
         Ok(if self.listings.loads_json {
-            self.loads_json(case, q, &csv)
+            self.loads_json(case, q, &csv, clamps)
         } else {
             csv
         })
@@ -1832,7 +1838,13 @@ impl Model<'_> {
     /// `strip_or_segment`, `vortex` (null for the viscous and body loads),
     /// `point`, `force`), the numbers as the CSV has them (they read back
     /// to the same bits); `polars` names the side file with `--polars`.
-    fn loads_json(&self, case: usize, q: f64, csv: &str) -> String {
+    fn loads_json(
+        &self,
+        case: usize,
+        q: f64,
+        csv: &str,
+        clamps: &ravl_aero::polar::StripClamps,
+    ) -> String {
         let loads: Vec<Value> = csv
             .lines()
             .skip(1)
@@ -1877,6 +1889,9 @@ impl Model<'_> {
         });
         if let Some(p) = &self.listings.polars {
             v["polars"] = Value::String(p.display().to_string());
+            // T1214: the strips whose polar lookups went past a table's
+            // edges, as the listings' JSON names them (T1174).
+            v["clamped"] = clamped_json(clamps);
         }
         format!("{v}\n")
     }
@@ -2118,7 +2133,7 @@ impl Model<'_> {
                 }
                 Err(Stop::Error(msg)) => return fail(msg),
             };
-            let csv = match self.loads_csv(k, &s.point, q) {
+            let csv = match self.loads_csv(k, &s.point, q, &s.clamps) {
                 Ok(c) => c,
                 Err(Stop::TrimFailed(msg) | Stop::Error(msg)) => return fail(msg),
             };
@@ -2264,10 +2279,11 @@ impl Model<'_> {
             values,
             run_title,
             steps,
+            clamps,
             ..
         } = self.solved(case)?;
         if let Some(q) = self.listings.loads {
-            return self.loads_csv(case, &point, q);
+            return self.loads_csv(case, &point, q, &clamps);
         }
         if let Some(g) = &self.listings.grid {
             return self.grid_csv(case, &point, g);

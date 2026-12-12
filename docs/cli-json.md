@@ -506,6 +506,7 @@ shortened (`...`):
 | `q` | number | The dynamic pressure the forces are multiplied by (`--q`) |
 | `loads` | array | One object per load, in the CSV's order |
 | `polars` | string | Only with `--polars FILE`: the side file as given; the viscous loads then hold the polars' drag |
+| `clamped` | array | Only with `--polars FILE`: the strips whose polar lookups went past a table's edge at the case's state, one object each (`strip`, and `cl`, `reynolds`, `mach` true for what was outside), as in the listings' JSON |
 
 Each load holds `kind` (`surface`, `viscous` or `body`), `surface_or_body`
 and `strip_or_segment` (from 0), `vortex` (from 0 for a surface element,

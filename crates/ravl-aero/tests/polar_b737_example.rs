@@ -428,3 +428,116 @@ fn b737_swept_trim() {
         }
     }
 }
+
+/// T1157: why the phugoid carries bank angle and side drift with the
+/// doc's polars. The one cambered polar (cm about -0.05) is also on the
+/// surfaces in the plane of symmetry (Fin, Fuselage V Bottom, Fuselage V
+/// Top), whose spanwise axes have no y part: their section moments are
+/// rolling and yawing moments, so the trim is not symmetric (Cl and Cn
+/// about -0.02 and -0.04 with b737's run case trimming only CL and Cm)
+/// and SYSMAT's A couples the longitudinal and lateral states. With a
+/// symmetric polar (cm 0, cl odd in alpha, cd even, no breakpoint at cl
+/// 0) on those three surfaces the trim is symmetric to round-off, the
+/// coupling entries of A vanish (below 1e-12) and the phugoid is
+/// longitudinal again (lateral share below 1e-6, and `mode_infos` names
+/// it).
+#[test]
+fn b737_polar_coupling_source() {
+    use ravl_dyn::names::{lateral_share, phugoid};
+    use ravl_dyn::sysmat::je;
+    let (case, mesh) = load_case("b737");
+    let RunFile::Read { tables, .. } = &case.run else {
+        panic!("b737 has a .run file");
+    };
+    let parval = tables.parval[0];
+    let mass = case.mass.as_ref().expect("b737.mass");
+    let unitl = mass.length_unit.value;
+    let run = case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
+    let deldes = vec![0.0; mesh.n_designs];
+    let p = Prepared::new(&case.avl, &mesh, run.mach, run.xyz_ref, run.xyz_ref).unwrap();
+    let start = OperatingPoint {
+        alpha: 0.0,
+        beta: 0.0,
+        wrot: Vec3::ZERO,
+        delcon: vec![0.0; mesh.n_controls],
+        mach: run.mach,
+        xyz_ref: run.xyz_ref,
+        cdref: run.cdref,
+    };
+    let conditions =
+        strip_conditions_in_units(&mesh, &parval, unit_scales(Some(mass)).unwrap()).unwrap();
+    let in_plane = ["Fin", "Fuselage V Bottom", "Fuselage V Top"];
+    // No breakpoint at cl 0: the lookup's dcd/dcl there is the (zero)
+    // slope of the middle segment. With a breakpoint at cl 0 the slope is
+    // one-sided and the drag's response to sideslip and the lateral rates
+    // couples A again (T1158).
+    let symmetric = "re,mach,alpha,cl,cd,cm\n\
+                     1e6,0,-8,-0.8,0.0105,0\n1e6,0,-4,-0.4,0.0068,0\n\
+                     1e6,0,4,0.4,0.0068,0\n1e6,0,8,0.8,0.0105,0\n\
+                     1e8,0,-8,-0.8,0.007,0\n1e8,0,-4,-0.4,0.0045,0\n\
+                     1e8,0,4,0.4,0.0045,0\n1e8,0,8,0.8,0.007,0\n";
+    let polars = |fix: bool| SpanPolars {
+        tables: vec![
+            read_polar_csv(&table()).unwrap(),
+            read_polar_csv(symmetric).unwrap(),
+        ],
+        sections: case
+            .avl
+            .surfaces
+            .iter()
+            .map(|s| {
+                let k = usize::from(fix && in_plane.contains(&s.name.trim()));
+                vec![Some(k); s.sections.len()]
+            })
+            .collect(),
+    };
+    let vee = parval[ip::VEE];
+    let lon = [je::U, je::W, je::Q, je::TH];
+    let lat = [je::V, je::P, je::R, je::PH];
+    let study = |fix: bool| {
+        let s = PolarSession::new(polars(fix), &case.avl, &mesh, conditions.clone()).unwrap();
+        let (t, _) = s
+            .trim(
+                &p,
+                &case.avl,
+                &mesh,
+                &run.icon,
+                &run.conval,
+                &start,
+                &deldes,
+                TRIM_ITERATIONS,
+                AxisOptions::default(),
+                TrimOptions::default(),
+            )
+            .unwrap();
+        let inputs = sys_inputs(&case.avl, &mesh, parval, unitl, &t.solution);
+        let a = sysmat(&inputs).unwrap().a;
+        let coupling = lon
+            .iter()
+            .flat_map(|&i| lat.iter().map(move |&j| (i, j)))
+            .flat_map(|(i, j)| [a[i][j].abs(), a[j][i].abs()])
+            .fold(0.0f64, f64::max);
+        let modes = eigenmodes(&a, vee, inputs.bref, inputs.unitl).unwrap();
+        let k = phugoid(&modes, vee).expect("a phugoid");
+        let names = mode_infos(&modes, vee);
+        let cm = t.solution.totals.loads.cm;
+        (cm, coupling, lateral_share(&modes[k], vee), names[k].name)
+    };
+    let (cm, coupling, share, _) = study(false);
+    eprintln!(
+        "all cambered: Cl {} Cn {} coupling {coupling:e} share {share}",
+        cm.x, cm.z
+    );
+    assert!(cm.x.abs() > 0.01 && cm.z.abs() > 0.01, "{cm:?}");
+    assert!(coupling > 1e-3, "{coupling}");
+    assert!(share > 0.9, "{share}");
+    let (cm, coupling, share, name) = study(true);
+    eprintln!(
+        "symmetric in-plane polars: Cl {} Cn {} coupling {coupling:e} share {share:e}",
+        cm.x, cm.z
+    );
+    assert!(cm.x.abs() < 1e-12 && cm.z.abs() < 1e-12, "{cm:?}");
+    assert!(coupling < 1e-12, "{coupling}");
+    assert!(share < 1e-6, "{share}");
+    assert_eq!(name, ModeName::Phugoid);
+}

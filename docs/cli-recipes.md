@@ -348,3 +348,16 @@ one object per strip with what was outside. Here the grid's states up to
 $ ravl grid testcdcl-section.avl --run section.run --polars section.polars --vary alpha=-2:30:5 --json -o section-clamps.json
 $ ravl polars test-polars.avl --alpha 0,20 -o test-strip-polars-20.csv
 ```
+
+`ravl polars` takes the state's other variables from the run case; these
+change them for every point of the sweep: `--mach` (the strips' Mach
+numbers for the lookups, and the trim), `--beta`, and `--control
+NAME=DEG`. `--strips` keeps some strips' rows (here the wing root and tip
+on the right side), and `--polars FILE` reads another side file than the
+one beside the .avl file:
+
+```console
+$ ravl polars test-polars.avl --alpha 0,4,8 --strips 1,12 -o test-root-tip.csv
+$ ravl polars test-polars.avl --alpha 0,4,8 --mach 0.2 --beta 5 --control flap=5 -o test-flap.csv
+$ ravl polars test-polars.avl --alpha 0,4,8 --polars wing-stab.polars --json -o test-polars.json
+```

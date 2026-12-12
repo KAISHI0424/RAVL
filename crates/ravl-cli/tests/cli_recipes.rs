@@ -62,7 +62,7 @@ fn run(dir: &Path, line: &str) -> std::process::Output {
 fn every_recipe_runs() {
     let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
     let list = recipes(&page);
-    assert_eq!(list.len(), 51);
+    assert_eq!(list.len(), 54);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -142,6 +142,9 @@ fn every_recipe_runs() {
         "test-strip-polars.csv",
         "section-clamps.json",
         "test-strip-polars-20.csv",
+        "test-root-tip.csv",
+        "test-flap.csv",
+        "test-polars.json",
     ] {
         assert!(dir.join(file).is_file(), "{file}");
     }
@@ -225,6 +228,32 @@ fn every_recipe_runs() {
         )),
         "{err}"
     );
+    // T1204: the root and tip rows are the full sweep's rows of strips 1
+    // and 12, three alphas each; the JSON's numbers are the CSV's.
+    let full = std::fs::read_to_string(dir.join("test-strip-polars.csv")).unwrap();
+    let picked = std::fs::read_to_string(dir.join("test-root-tip.csv")).unwrap();
+    let rows_of = |j: &str| -> Vec<&str> {
+        full.lines()
+            .skip(1)
+            .filter(|l| l.split(',').next() == Some(j))
+            .collect()
+    };
+    let mut want = vec![full.lines().next().unwrap()];
+    want.extend(rows_of("1"));
+    want.extend(rows_of("12"));
+    assert_eq!(picked.lines().collect::<Vec<_>>(), want);
+    assert_eq!(want.len(), 7);
+    let flap = std::fs::read_to_string(dir.join("test-flap.csv")).unwrap();
+    assert!(
+        flap.lines()
+            .skip(1)
+            .all(|l| l.split(',').nth(2) == Some("0.2"))
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("test-polars.json")).unwrap())
+            .unwrap();
+    assert_eq!(json["polars"], "wing-stab.polars");
+    assert_eq!(json["alphas"].as_array().unwrap().len(), 3);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

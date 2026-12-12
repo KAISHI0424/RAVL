@@ -23,47 +23,10 @@
 //!   (Göthert, T149); for a slender body it is not. Logged as AVL
 //!   behaviour.
 
-use ravl_aero::{OperatingPoint, solve};
-use ravl_geom::Vec3;
-use ravl_geom::mesh::Mesh;
-use ravl_io::avl::parse_avl;
-
-const MACHS: [f64; 4] = [0.0, 0.3, 0.5, 0.7];
-
-/// Body `(Cm_α, CL_α, Cn_β)` per radian at each of [`MACHS`].
-fn derivs(case: &str) -> Vec<[f64; 3]> {
-    let path = ravl_testdata::sample_path(&format!("{case}.avl"));
-    let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
-    let f = parse_avl(&text).unwrap();
-    let mesh = Mesh::from_avl(&f, path.parent().unwrap(), false).unwrap();
-    MACHS
-        .iter()
-        .map(|&mach| {
-            let op = OperatingPoint {
-                alpha: 0.0,
-                beta: 0.0,
-                wrot: Vec3::ZERO,
-                delcon: vec![0.0; mesh.n_controls],
-                mach,
-                xyz_ref: f.header.xyz_ref,
-                cdref: 0.0,
-            };
-            let s = solve(&f, &mesh, &op, &vec![0.0; mesh.n_designs]).unwrap();
-            // Unit w is α per radian at α = 0; unit v is −β (AVL's
-            // VINF = (cos α cos β, −sin β, sin α cos β)).
-            let sum =
-                |g: &dyn Fn(&ravl_aero::BodyForce) -> f64| s.bodies.iter().map(g).sum::<f64>();
-            [
-                sum(&|b| b.u[2].cm.y),
-                sum(&|b| b.u[2].cl),
-                sum(&|b| b.u[1].cm.z),
-            ]
-        })
-        .collect()
-}
+use ravl_theory::body_field::{MACHS, body_mach_derivatives};
 
 fn check(case: &str, with_lift: bool, pitch_tol: f64) {
-    let d = derivs(case);
+    let d = body_mach_derivatives(case);
     for (k, &mach) in MACHS.iter().enumerate().skip(1) {
         let inv_beta = 1.0 / (1.0 - mach * mach).sqrt();
         let r: Vec<f64> = (0..3).map(|j| d[k][j] / d[0][j]).collect();

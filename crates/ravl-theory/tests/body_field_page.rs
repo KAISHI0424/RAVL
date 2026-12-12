@@ -1,4 +1,4 @@
-//! T2011, T2014, T2017, T2019: the body-field theory page. Every value in the table under
+//! T2011, T2014, T2017, T2019, T2021: the body-field theory page. Every value in the table under
 //! "Checks" in `docs/theory/body-field.md` is recomputed here from fresh
 //! solves and must equal the page to the digits it prints.
 
@@ -9,8 +9,8 @@ use ravl_geom::mesh::Mesh;
 use ravl_io::avl::parse_avl;
 use ravl_testdata::workspace_root;
 use ravl_theory::body_field::{
-    BodyDerivs, BodyRates, BoundLegSplit, LiftChange, SurfaceGap, body_derivatives, body_rates,
-    bound_leg_split, gaps, lift_change,
+    BodyDerivs, BodyRates, BoundLegSplit, LiftChange, SurfaceGap, body_derivatives,
+    body_mach_derivatives, body_rates, bound_leg_split, gaps, lift_change,
 };
 
 fn surface<'a>(g: &'a [SurfaceGap], name: &str) -> &'a SurfaceGap {
@@ -42,6 +42,9 @@ struct Fresh {
     split_supra: BoundLegSplit,
     derivs: [BodyDerivs; 3],
     rates: [BodyRates; 3],
+    /// `(Cm_α, CL_α, Cn_β)` at Mach 0, 0.3, 0.5, 0.7 for bd and supra.
+    mach_bd: Vec<[f64; 3]>,
+    mach_supra: Vec<[f64; 3]>,
 }
 
 /// The page's value for `key` (percent, drag counts for `*_counts`, plain
@@ -62,6 +65,11 @@ fn compute(key: &str, f: &Fresh) -> f64 {
         "sub_cm_alpha_gap" => return 100.0 * (f.derivs[2].cm / f.derivs[2].cm_sbt - 1.0),
         "bd_munk_alone_gap" => return 100.0 * (f.derivs[0].munk / f.derivs[0].cm - 1.0),
         "supra_munk_alone_gap" => return 100.0 * (f.derivs[1].munk / f.derivs[1].cm - 1.0),
+        "bd_cm_alpha_growth_m05" => return 100.0 * (f.mach_bd[2][0] / f.mach_bd[0][0] - 1.0),
+        "bd_cm_alpha_growth_m07" => return 100.0 * (f.mach_bd[3][0] / f.mach_bd[0][0] - 1.0),
+        "supra_cn_beta_growth_m07" => {
+            return 100.0 * (f.mach_supra[3][2] / f.mach_supra[0][2] - 1.0);
+        }
         "bd_cmq_over_slender" => return f.rates[0].cmq / f.rates[0].cmq_slender,
         "supra_cmq_over_slender" => return f.rates[1].cmq / f.rates[1].cmq_slender,
         "sub_cmq_over_slender" => return f.rates[2].cmq / f.rates[2].cmq_slender,
@@ -100,7 +108,7 @@ fn table() -> Vec<(String, String)> {
 #[test]
 fn table_matches_fresh_solves() {
     let rows = table();
-    assert_eq!(rows.len(), 24, "{rows:?}");
+    assert_eq!(rows.len(), 27, "{rows:?}");
     let fresh = Fresh {
         bd: gaps("bd").0,
         supra: gaps("supra").0,
@@ -110,6 +118,8 @@ fn table_matches_fresh_solves() {
         split_supra: bound_leg_split("supra"),
         derivs: ["bd", "supra", "sub"].map(body_derivatives),
         rates: ["bd", "supra", "sub"].map(body_rates),
+        mach_bd: body_mach_derivatives("bd"),
+        mach_supra: body_mach_derivatives("supra"),
     };
     for (key, printed) in rows {
         let text = printed.trim_end_matches('%');

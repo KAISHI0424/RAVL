@@ -30,8 +30,7 @@ use std::f64::consts::PI;
 
 use ravl_aero::{OperatingPoint, solve};
 use ravl_geom::Vec3;
-use ravl_geom::mesh::Mesh;
-use ravl_io::avl::parse_avl;
+use ravl_theory::body_field::bodies_only;
 
 struct Derivs {
     /// AVL's body Cn_β and CY_β, per radian.
@@ -44,10 +43,8 @@ struct Derivs {
 }
 
 fn body_derivs(case: &str) -> Derivs {
-    let path = ravl_testdata::sample_path(&format!("{case}.avl"));
-    let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
-    let f = parse_avl(&text).unwrap();
-    let mesh = Mesh::from_avl(&f, path.parent().unwrap(), false).unwrap();
+    // Surfaces removed: the bodies' forces do not depend on them.
+    let (f, mesh) = bodies_only(case);
     assert!(!mesh.bodies.is_empty(), "{case}");
     let at = |beta: f64| {
         let op = OperatingPoint {

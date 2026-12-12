@@ -25,7 +25,11 @@
 //!   straight (its nodes' z spans 0.06, so pitch and yaw see slightly
 //!   different bodies); `CL_α = −CY_β` within 0.06%.
 
-use ravl_theory::body_field::body_derivatives;
+use ravl_aero::{OperatingPoint, solve};
+use ravl_geom::Vec3;
+use ravl_geom::mesh::Mesh;
+use ravl_io::avl::parse_avl;
+use ravl_theory::body_field::{bodies_only, body_derivatives};
 
 fn check(case: &str, cm_tol: f64, munk: [f64; 2]) {
     let d = body_derivatives(case);
@@ -66,4 +70,36 @@ fn supra() {
 #[test]
 fn sub_closed_body() {
     check("sub", 0.0015, [1.0005, 1.0015]);
+}
+
+/// The bodies' forces are the same with and without the surfaces (the
+/// shortcut `bodies_only` relies on it), at a state with α, β and rates.
+#[test]
+fn body_forces_ignore_the_surfaces() {
+    let path = ravl_testdata::sample_path("bd.avl");
+    let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
+    let full = parse_avl(&text).unwrap();
+    let full_mesh = Mesh::from_avl(&full, path.parent().unwrap(), false).unwrap();
+    let (bare, bare_mesh) = bodies_only("bd");
+    let run = |f: &ravl_io::avl::AvlFile, mesh: &Mesh| {
+        let op = OperatingPoint {
+            alpha: 0.07,
+            beta: -0.03,
+            wrot: Vec3::new(0.002, -0.004, 0.003),
+            delcon: vec![0.0; mesh.n_controls],
+            mach: 0.3,
+            xyz_ref: f.header.xyz_ref,
+            cdref: 0.0,
+        };
+        let s = solve(f, mesh, &op, &vec![0.0; mesh.n_designs]).unwrap();
+        s.bodies
+            .iter()
+            .flat_map(|b| [b.cf.x, b.cf.y, b.cf.z, b.cm.x, b.cm.y, b.cm.z, b.u[4].cm.y])
+            .collect::<Vec<f64>>()
+    };
+    let (a, b) = (run(&full, &full_mesh), run(&bare, &bare_mesh));
+    let peak = a.iter().fold(0.0f64, |m, x| m.max(x.abs()));
+    for (x, y) in a.iter().zip(&b) {
+        assert!((x - y).abs() <= 1e-14 * peak, "{x} vs {y}");
+    }
 }

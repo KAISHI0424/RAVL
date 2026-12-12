@@ -1,7 +1,7 @@
 //! AVL's body field at the surfaces against slender-body theory (T2009,
 //! T2010, T2011), the bodies' effect on the wing lift (T2012) and the
 //! bound-leg body-velocity force (T2013) and the bodies' own derivatives
-//! (T2016) and rates (T2018): shared by the tests and the
+//! (T2016), rates (T2018) and their Mach trend (T2020): shared by the tests and the
 //! theory page's table.
 
 use crate::analytic;
@@ -401,6 +401,19 @@ pub fn bound_leg_split(case: &str) -> BoundLegSplit {
     s
 }
 
+/// Sample `case` with its surfaces removed, and its mesh. AVL's body
+/// forces see only the free stream (BDFORC), so the bodies' own forces
+/// are the same without the surfaces, and the solve is much cheaper;
+/// `tests/body_pitch.rs` checks that on bd.
+pub fn bodies_only(case: &str) -> (AvlFile, Mesh) {
+    let path = ravl_testdata::sample_path(&format!("{case}.avl"));
+    let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
+    let mut f = parse_avl(&text).unwrap();
+    f.surfaces.clear();
+    let mesh = Mesh::from_avl(&f, path.parent().unwrap(), false).unwrap();
+    (f, mesh)
+}
+
 /// A sample's body-only derivatives at α = β = 0 (BDFORC, ±2° central
 /// differences) and slender-body theory with the open-base term (T2015,
 /// T2016).
@@ -421,10 +434,7 @@ pub struct BodyDerivs {
 
 /// The [`BodyDerivs`] of sample `case`.
 pub fn body_derivatives(case: &str) -> BodyDerivs {
-    let path = ravl_testdata::sample_path(&format!("{case}.avl"));
-    let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
-    let f = parse_avl(&text).unwrap();
-    let mesh = Mesh::from_avl(&f, path.parent().unwrap(), false).unwrap();
+    let (f, mesh) = bodies_only(case);
     assert!(!mesh.bodies.is_empty(), "{case}");
     // (Cm, CL, Cn, CY) of the bodies.
     let at = |alpha: f64, beta: f64| {
@@ -491,10 +501,7 @@ pub struct BodyRates {
 
 /// The [`BodyRates`] of sample `case`.
 pub fn body_rates(case: &str) -> BodyRates {
-    let path = ravl_testdata::sample_path(&format!("{case}.avl"));
-    let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
-    let f = parse_avl(&text).unwrap();
-    let mesh = Mesh::from_avl(&f, path.parent().unwrap(), false).unwrap();
+    let (f, mesh) = bodies_only(case);
     let op = OperatingPoint {
         alpha: 0.0,
         beta: 0.0,
@@ -546,4 +553,36 @@ pub fn body_rates(case: &str) -> BodyRates {
         cmq_slender: -4.0 * (sb_arm2 - vol * (xc - xr)) / (sref * c * c),
         b_over_c: b / c,
     }
+}
+
+/// The Mach numbers of [`body_mach_derivatives`] (T2020).
+pub const MACHS: [f64; 4] = [0.0, 0.3, 0.5, 0.7];
+
+/// The bodies' `(Cm_α, CL_α, Cn_β)` of sample `case` per radian at each
+/// of [`MACHS`], from BDFORC's unit sensitivities at α = β = 0 (T2020).
+pub fn body_mach_derivatives(case: &str) -> Vec<[f64; 3]> {
+    let (f, mesh) = bodies_only(case);
+    MACHS
+        .iter()
+        .map(|&mach| {
+            let op = OperatingPoint {
+                alpha: 0.0,
+                beta: 0.0,
+                wrot: Vec3::ZERO,
+                delcon: vec![0.0; mesh.n_controls],
+                mach,
+                xyz_ref: f.header.xyz_ref,
+                cdref: 0.0,
+            };
+            let s = solve(&f, &mesh, &op, &vec![0.0; mesh.n_designs]).unwrap();
+            // Unit w is α per radian at α = 0; unit v is −β (AVL's
+            // VINF = (cos α cos β, −sin β, sin α cos β)).
+            let sum = |g: &dyn Fn(&BodyForce) -> f64| s.bodies.iter().map(g).sum::<f64>();
+            [
+                sum(&|b| b.u[2].cm.y),
+                sum(&|b| b.u[2].cl),
+                sum(&|b| b.u[1].cm.z),
+            ]
+        })
+        .collect()
 }

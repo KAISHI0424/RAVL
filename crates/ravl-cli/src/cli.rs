@@ -908,6 +908,10 @@ pub enum Command {
         /// the run case's; may be given once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        /// Print on stderr how long each case's trim (when it needs one),
+        /// setup and sweep took
+        #[arg(long)]
+        timing: bool,
         /// Write the CSV (or the JSON) into this file instead of standard
         /// output; with several run cases, the folder for their files
         /// (made if missing)

@@ -798,3 +798,40 @@ fn control_deflection_on_every_point() {
          (its controls: flap, aileron, elevator, rudder)\n"
     );
 }
+
+/// T1207: `--timing` prints each case's stages on stderr, in the order
+/// they run (the trim when the case needs one, the setup, the sweep), then
+/// the total; stdout is unchanged byte for byte.
+#[test]
+fn timing_names_the_stages() {
+    let d = scratch("timing");
+    for (name, trim) in [("test", true), ("testcdcl-section", false)] {
+        let file = format!("{name}.avl");
+        let plain = ravl(&d, &["polars", &file, "--alpha", "0,4", "-q"]);
+        let timed = ravl(&d, &["polars", &file, "--alpha", "0,4", "-q", "--timing"]);
+        assert_eq!(timed.status.code(), Some(0));
+        assert_eq!(text(&timed.stdout), text(&plain.stdout), "{name}");
+        let err = text(&timed.stderr);
+        let stages: Vec<&str> = err
+            .lines()
+            .filter_map(|l| l.strip_prefix("ravl polars: case 1: "))
+            .map(|l| {
+                let (stage, ms) = l.rsplit_once(' ').unwrap();
+                assert_eq!(ms, "ms", "{l}");
+                let (stage, value) = stage.rsplit_once(' ').unwrap();
+                assert!(value.parse::<f64>().unwrap() >= 0.0, "{l}");
+                stage
+            })
+            .collect();
+        let mut want = Vec::new();
+        if trim {
+            want.push("trim (EXEC: setup and Newton steps)");
+        }
+        want.extend([
+            "setup (AIC, LU, unit solutions, velocity matrices)",
+            "sweep (the polar solves of every alpha, the strips' polars)",
+            "total",
+        ]);
+        assert_eq!(stages, want, "{name}");
+    }
+}

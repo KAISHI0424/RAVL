@@ -272,6 +272,7 @@ fn the_command_line_is_the_programs() {
                     "mach".into(),
                     "beta".into(),
                     "control".into(),
+                    "timing".into(),
                     "output".into(),
                     "force".into(),
                     "json".into(),

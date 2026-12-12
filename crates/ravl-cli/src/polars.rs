@@ -16,6 +16,7 @@ use ravl_cli::cli::CaseArg;
 use ravl_geom::mesh::Mesh;
 
 use crate::modes::{load_with_run, wanted_cases};
+use crate::solve::{SETUP_STAGE, TRIM_STAGE};
 
 /// What `ravl polars` sweeps: the alphas (degrees), and the options that
 /// change the points or the rows.
@@ -30,7 +31,13 @@ pub struct State<'a> {
     pub beta: Option<f64>,
     /// `--control NAME=DEG` (T1203): deflections set on every point.
     pub controls: &'a [(String, f64)],
+    /// `--timing` (T1207): each case's stages on stderr.
+    pub timing: bool,
 }
+
+/// `ravl polars --timing` (T1207): the stage of the sweep's solves (and
+/// the strips' polars and table lookups).
+pub const SWEEP_STAGE: &str = "sweep (the polar solves of every alpha, the strips' polars)";
 
 /// Runs `ravl polars`: the CSV (or JSON) on stdout (or into `output`),
 /// notes and errors on stderr. With several run cases (`--case all` or a
@@ -52,6 +59,7 @@ pub fn run(
         mach,
         beta,
         controls,
+        timing,
     } = state;
     let fail = |msg: String| {
         eprintln!("ravl polars: {msg}");
@@ -157,6 +165,7 @@ pub fn run(
         strips,
         beta,
         deflections: &deflections,
+        timing,
         json,
         explicit: explicit.as_ref(),
     };
@@ -233,6 +242,8 @@ struct Sweep<'a> {
     beta: Option<f64>,
     /// `--control` (T1203): (control index, degrees) set on every point.
     deflections: &'a [(usize, f64)],
+    /// `--timing` (T1207).
+    timing: bool,
     json: bool,
     /// `--polars FILE` (T1178), read; `None` for NAME.polars beside the
     /// .avl file.
@@ -270,14 +281,18 @@ impl Sweep<'_> {
         let axes = AxisOptions::default();
         let deldes = vec![0.0; mesh.n_designs];
         let run = &self.case.run;
+        let mut stages: Vec<(&str, std::time::Duration)> = Vec::new();
+        let begun = std::time::Instant::now();
         let base = match ravl_aero::operating_point(run, &file.header, mesh.n_controls, k - 1, axes)
         {
             Ok(p) => p,
             Err(DirectError::Trimmed { .. }) => {
                 let c = ravl_aero::case_constraints(run, &file.header, mesh.n_controls, k - 1)
                     .map_err(|e| format!("{}: {e}", self.run_name))?;
-                Session::new()
-                    .exec(file, mesh, &c, &deldes, TRIM_ITERATIONS, axes)
+                let start = std::time::Instant::now();
+                let trimmed = Session::new().exec(file, mesh, &c, &deldes, TRIM_ITERATIONS, axes);
+                stages.push((TRIM_STAGE, start.elapsed()));
+                trimmed
                     .map_err(|e| {
                         format!(
                             "run case {k} of {}: {}",
@@ -304,11 +319,22 @@ impl Sweep<'_> {
                 p
             })
             .collect();
+        let start = std::time::Instant::now();
         let prep = Prepared::new(file, mesh, base.mach, base.xyz_ref, base.xyz_ref)
             .map_err(|e| format!("can't solve run case {k}: {e}"))?;
+        stages.push((SETUP_STAGE, start.elapsed()));
+        let start = std::time::Instant::now();
         let csv = session
             .strip_polars_csv_for(&prep, file, mesh, &points)
             .map_err(|e| format!("run case {k} of {}: {e}", path.display()))?;
+        stages.push((SWEEP_STAGE, start.elapsed()));
+        if self.timing {
+            let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
+            for (name, d) in &stages {
+                eprintln!("ravl polars: case {k}: {name} {:.3} ms", ms(*d));
+            }
+            eprintln!("ravl polars: case {k}: total {:.3} ms", ms(begun.elapsed()));
+        }
         // T1169: the strips whose lookups went past a table's edge at each
         // alpha, as `solve --polars` notes them (the same solves: the
         // session is not swept, so every strip's Mach number is the run

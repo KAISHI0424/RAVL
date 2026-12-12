@@ -116,6 +116,7 @@ blank line, `quit`); and `polar.avl`, a copy of `test.avl`, with
 | `ravl loads test.avl --case 9` | test.run has no run case 9 | 1 |
 | `ravl loads test.avl --q=-1` | A negative dynamic pressure | 2 |
 | `ravl loads vanilla.avl --json --case all` | Several run cases need `--output DIR` for their JSON files | 1 |
+| `ravl loads vanilla.avl --resultant --case all` | Several run cases need `--output DIR` | 1 |
 | `ravl loads polar.avl --json --polars missing.polars` | The side file can't be read | 1 |
 | `ravl loads polar.avl --design twist=1` | polar.avl has no design variables | 1 |
 | `ravl loads design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |

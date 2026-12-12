@@ -62,7 +62,7 @@ fn run(dir: &Path, line: &str) -> std::process::Output {
 fn every_recipe_runs() {
     let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
     let list = recipes(&page);
-    assert_eq!(list.len(), 62);
+    assert_eq!(list.len(), 63);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -149,6 +149,18 @@ fn every_recipe_runs() {
     let loads = read("test-design-loads.csv");
     assert_eq!(loads.lines().next(), Some(ravl_aero::loads::CSV_HEADER));
     assert!(loads.lines().count() > 1);
+    // T1268: the summed loads name each kind present, then the total.
+    let out = run(
+        &dir,
+        "ravl loads test-polars.avl --polars wing-stab.polars --resultant -o test-loads-again.csv",
+    );
+    let kinds: Vec<String> = String::from_utf8(out.stderr)
+        .unwrap()
+        .lines()
+        .filter_map(|l| l.strip_prefix("ravl loads: case 1: "))
+        .map(|l| l.split(' ').next().unwrap().to_string())
+        .collect();
+    assert_eq!(kinds, ["surface", "viscous", "total"]);
     // T1263: the run file's cases with the twist set.
     let cases: serde_json::Value = serde_json::from_str(&read("test-design-run.json")).unwrap();
     assert!(!cases["cases"].as_array().unwrap().is_empty());

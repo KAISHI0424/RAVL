@@ -333,6 +333,14 @@ $ ravl hinge test-polars.avl --polars wing-stab.polars
 $ ravl loads test-polars.avl --polars wing-stab.polars -o test-loads.csv
 ```
 
+`--resultant` sums the loads per kind (surface, viscous, body) and in all,
+with the moment about the reference point, on stderr: a check that the
+file adds up to the solve's forces.
+
+```console
+$ ravl loads test-polars.avl --polars wing-stab.polars --resultant -o test-loads-summed.csv
+```
+
 The trim, the shear and bending moments, a whole run file and the side
 file's check take the same flag:
 

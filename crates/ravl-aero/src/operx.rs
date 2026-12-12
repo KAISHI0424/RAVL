@@ -62,6 +62,16 @@ impl OperSolver {
             deldes,
         }
     }
+
+    /// A fresh session on `case` and its mesh with the run cases OPER's
+    /// and MODE's sessions start from ([`crate::startup_tables`]: the run
+    /// tables, or `RUNINI`'s one case with the mass file's values when
+    /// the case has no `.run` file AVL could read).
+    #[must_use]
+    pub fn for_case(case: Case, mesh: Mesh) -> (Self, ravl_io::run::read::RunTables) {
+        let tables = crate::modeinputs::startup_tables(&case, mesh.n_controls);
+        (Self::new(case, mesh), tables)
+    }
 }
 
 /// The lines `SETUP` prints when it builds the influence matrices

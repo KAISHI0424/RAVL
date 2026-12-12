@@ -4,7 +4,9 @@
 //! solves the all-zero default case through OPER's solver, `FT` lists it.
 //! The text equals the recorded AVL session (tests/data/opernorun) apart
 //! from round-off numbers, and the FT listing's CLtot and CDtot are AVL's
-//! printed digits.
+//! printed digits. T1152: `OperSolver::for_case` gives the solver with
+//! `startup_tables`' run cases (plane, b737, plane without its `.run`
+//! file).
 
 mod common;
 
@@ -16,8 +18,8 @@ use ravl_io::case::{RunFile, load};
 use ravl_io::run::tables::UnitNames;
 use ravl_testdata::{sample_path, workspace_root};
 
-fn plane_without_run() -> (ravl_io::case::Case, Mesh) {
-    let d = std::env::temp_dir().join(format!("ravl-oper-norun-{}", std::process::id()));
+fn plane_without_run(tag: &str) -> (ravl_io::case::Case, Mesh) {
+    let d = std::env::temp_dir().join(format!("ravl-oper-norun-{}-{tag}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
     for ext in ["avl", "mass"] {
         std::fs::copy(
@@ -50,11 +52,11 @@ fn oper_x_without_a_run_file_is_avls() {
     let dir = workspace_root().join("tests/data/opernorun");
     let keys = std::fs::read_to_string(dir.join("plane-norun-x.keys")).unwrap();
     let log = std::fs::read(dir.join("plane-norun-x.log")).unwrap();
-    let (case, mesh) = plane_without_run();
-    let mut tables = startup_tables(&case, mesh.n_controls);
+    let (case, mesh) = plane_without_run("t1");
     let units = UnitNames::from_mass(case.mass.as_ref().unwrap());
     let (mut irun, mut irune) = (1, 0);
-    let mut solver = OperSolver::new(case.clone(), mesh);
+    // T1152: the solver and its start-up tables in one call.
+    let (mut solver, mut tables) = OperSolver::for_case(case.clone(), mesh);
     let mut lines = keys.lines();
     assert_eq!(lines.next(), Some("oper"));
     let (text, end) = {
@@ -96,4 +98,22 @@ fn oper_x_without_a_run_file_is_avls() {
     let (last, _) = solver.last.as_ref().expect("a solution");
     assert_eq!(last.point.alpha, 0.0);
     assert!(last.solution.totals.loads.cl > 0.39);
+}
+
+#[test]
+fn for_case_gives_the_startup_tables() {
+    let (norun, norun_mesh) = plane_without_run("t2");
+    let mut cases = vec![(norun, norun_mesh)];
+    for name in ["plane", "b737"] {
+        cases.push(common::load_case(name));
+    }
+    for (case, mesh) in cases {
+        let want = startup_tables(&case, mesh.n_controls);
+        let (solver, tables) = OperSolver::for_case(case.clone(), mesh.clone());
+        assert_eq!(tables, want);
+        assert_eq!(solver.case, case);
+        assert_eq!(solver.mesh, mesh);
+        assert!(solver.last.is_none());
+        assert_eq!(solver.deldes, vec![0.0; mesh.n_designs]);
+    }
 }

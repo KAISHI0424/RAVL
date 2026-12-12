@@ -1,0 +1,56 @@
+# Sweep files
+
+A sweep file describes a parametric sweep in TOML (improvement plan B4,
+the format Kaishi chose in T794). `ravl_io::sweep::parse_sweep` reads it;
+binding the paths to the model (T796), sampling (T797) and running the
+sweep (T798) come later. AVL has no such file: this is a RAVL addition.
+
+```toml
+[sweep]
+model = "b737.avl"      # required: the .avl file
+mass = "b737.mass"      # optional mass file
+run = "b737.run"        # optional run file
+case = 1                # optional run case, from 1
+sampling = "factorial"  # "factorial" (default), "zip" or "lhs"
+samples = 20            # "lhs" only, at least 1
+seed = 7                # "lhs" only, an integer of at least 0
+
+[[parameter]]
+path = "alpha"
+values = [0, 2, 4]
+
+[[parameter]]
+path = "beta"
+start = -4
+stop = 4
+count = 5               # evenly spaced, both ends included (at least 2)
+
+[[parameter]]
+path = "Wing.section2.chord"
+start = 1.0
+stop = 0.0
+step = -0.25            # from start while not past stop
+
+[output]
+columns = ["CL", "CD", "Cm"]
+csv = "out.csv"
+```
+
+## Rules
+
+- The file holds only the tables `[sweep]`, `[[parameter]]` and
+  `[output]`, and each table only the keys above.
+- A parameter gives either `values` (a non-empty list of finite numbers)
+  or `start` and `stop` with exactly one of `count` and `step`. A `step`
+  is nonzero and points from `start` to `stop`; the last value is the
+  last one not past `stop` (a slack of 1e-9 of a step lets a bound reached
+  by rounding count).
+- `sampling = "factorial"` takes every combination; `"zip"` takes the
+  k-th values together and needs equal counts; `"lhs"` (a Latin
+  hypercube) needs `samples` and `seed`, and each parameter gives only
+  `start` and `stop` (`stop` greater).
+- A parameter's `path` is swept once; an output column is listed once.
+- Every refusal names its line: `line N: <message>`. TOML syntax errors
+  keep the TOML parser's message.
+
+The tests are `crates/ravl-io/tests/sweep_file.rs`.

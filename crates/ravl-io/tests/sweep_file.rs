@@ -1,0 +1,386 @@
+//! T795: sweep files (`ravl_io::sweep`): a full file and the defaults, the
+//! value expansions, every refusal with its exact line and message, CRLF
+//! line ends, and property tests of the ranges.
+
+use proptest::prelude::*;
+use ravl_io::sweep::{Parameter, Sampling, SweepError, SweepFile, Values, parse_sweep};
+
+const FULL: &str = r#"# A b737 sweep
+[sweep]
+model = "b737.avl"
+mass = "b737.mass"
+run = "b737.run"
+case = 2
+sampling = "factorial"
+
+[[parameter]]
+path = "alpha"
+values = [0, 2.5, 5]
+
+[[parameter]]
+path = "beta"
+start = -4
+stop = 4
+count = 5
+
+[[parameter]]
+path = "Wing.section2.chord"
+start = 1.0
+stop = 0.0
+step = -0.25
+
+[output]
+columns = ["CL", "CD", "Cm"]
+csv = "out.csv"
+"#;
+
+#[test]
+fn full_file() {
+    let f = parse_sweep(FULL).unwrap();
+    assert_eq!(
+        f,
+        SweepFile {
+            model: "b737.avl".into(),
+            mass: Some("b737.mass".into()),
+            run: Some("b737.run".into()),
+            case: Some(2),
+            sampling: Sampling::Factorial,
+            parameters: vec![
+                Parameter {
+                    path: "alpha".into(),
+                    values: Values::List(vec![0.0, 2.5, 5.0]),
+                    line: 9
+                },
+                Parameter {
+                    path: "beta".into(),
+                    values: Values::Count {
+                        start: -4.0,
+                        stop: 4.0,
+                        count: 5
+                    },
+                    line: 13
+                },
+                Parameter {
+                    path: "Wing.section2.chord".into(),
+                    values: Values::Step {
+                        start: 1.0,
+                        stop: 0.0,
+                        step: -0.25
+                    },
+                    line: 19
+                },
+            ],
+            columns: vec!["CL".into(), "CD".into(), "Cm".into()],
+            csv: Some("out.csv".into()),
+        }
+    );
+    let v: Vec<Vec<f64>> = f.parameters.iter().map(|p| p.values.values()).collect();
+    assert_eq!(v[0], [0.0, 2.5, 5.0]);
+    assert_eq!(v[1], [-4.0, -2.0, 0.0, 2.0, 4.0]);
+    assert_eq!(v[2], [1.0, 0.75, 0.5, 0.25, 0.0]);
+    assert_eq!(f.parameters[2].values.len(), 5);
+    // CRLF line ends read the same.
+    assert_eq!(parse_sweep(&FULL.replace('\n', "\r\n")).unwrap(), f);
+}
+
+#[test]
+fn defaults_zip_and_lhs() {
+    let f =
+        parse_sweep("[sweep]\nmodel='a.avl'\n[[parameter]]\npath='alpha'\nvalues=[1]\n").unwrap();
+    assert_eq!(f.sampling, Sampling::Factorial);
+    assert_eq!((f.mass, f.run, f.case, f.csv), (None, None, None, None));
+    assert!(f.columns.is_empty());
+    let zip = "[sweep]\nmodel='a.avl'\nsampling='zip'\n\
+               [[parameter]]\npath='alpha'\nvalues=[1,2,3]\n\
+               [[parameter]]\npath='beta'\nstart=0\nstop=1\ncount=3\n";
+    assert_eq!(parse_sweep(zip).unwrap().sampling, Sampling::Zip);
+    let lhs = "[sweep]\nmodel='a.avl'\nsampling='lhs'\nsamples=50\nseed=0x10\n\
+               [[parameter]]\npath='alpha'\nstart=-2\nstop=8\n";
+    let f = parse_sweep(lhs).unwrap();
+    assert_eq!(
+        f.sampling,
+        Sampling::Lhs {
+            samples: 50,
+            seed: 16
+        }
+    );
+    assert_eq!(
+        f.parameters[0].values,
+        Values::Bounds {
+            start: -2.0,
+            stop: 8.0
+        }
+    );
+    assert!(f.parameters[0].values.is_empty());
+    assert!(f.parameters[0].values.values().is_empty());
+    // Integers with underscores and exponents.
+    let f = parse_sweep("[sweep]\nmodel='a'\n[[parameter]]\npath='v'\nvalues=[1_000, 2e2, -0.5]\n")
+        .unwrap();
+    assert_eq!(f.parameters[0].values.values(), [1000.0, 200.0, -0.5]);
+}
+
+fn err(text: &str) -> SweepError {
+    parse_sweep(text).unwrap_err()
+}
+
+#[test]
+fn refusals() {
+    let head = "[sweep]\nmodel = 'a.avl'\n";
+    let p = "[[parameter]]\npath = 'alpha'\nvalues = [1]\n";
+    for (text, line, msg) in [
+        ("", 1, "missing [sweep] table".to_string()),
+        ("[sweep\n", 1, String::new()),
+        (p, 1, "missing [sweep] table".into()),
+        ("sweep = 3\n", 1, "`sweep` must be a table".into()),
+        ("[sweep]\nmass='m'\n", 1, "[sweep] needs `model`".into()),
+        (
+            "[sweep]\nmodel=''\n",
+            2,
+            "`model` must be a non-empty string".into(),
+        ),
+        (
+            "[sweep]\nmodel=4\n",
+            2,
+            "`model` must be a non-empty string".into(),
+        ),
+        (
+            &format!("{head}colour='red'\n"),
+            3,
+            "unknown key `colour` in [sweep]".into(),
+        ),
+        (
+            &format!("{head}{p}[extra]\n"),
+            6,
+            "unknown key `extra` in the file".into(),
+        ),
+        (
+            &format!("{head}case=0\n{p}"),
+            3,
+            "`case` must be a positive integer".into(),
+        ),
+        (
+            &format!("{head}case=1.5\n{p}"),
+            3,
+            "`case` must be a positive integer".into(),
+        ),
+        (
+            &format!("{head}sampling='random'\n{p}"),
+            3,
+            "`sampling` must be \"factorial\", \"zip\" or \"lhs\", not \"random\"".into(),
+        ),
+        (
+            &format!("{head}samples=4\n{p}"),
+            3,
+            "`samples` and `seed` go with sampling = \"lhs\" only".into(),
+        ),
+        (
+            &format!("{head}seed=4\n{p}"),
+            3,
+            "`samples` and `seed` go with sampling = \"lhs\" only".into(),
+        ),
+        (
+            &format!("{head}sampling='lhs'\nseed=1\n{p}"),
+            3,
+            "sampling = \"lhs\" needs `samples`".into(),
+        ),
+        (
+            &format!("{head}sampling='lhs'\nsamples=3\n{p}"),
+            3,
+            "sampling = \"lhs\" needs `seed`".into(),
+        ),
+        (
+            &format!("{head}sampling='lhs'\nsamples=3\nseed=-1\n{p}"),
+            5,
+            "`seed` must be an integer of at least 0".into(),
+        ),
+        (
+            &format!("{head}sampling='lhs'\nsamples=3\nseed=1\n{p}"),
+            8,
+            "sampling = \"lhs\" takes `start` and `stop` only".into(),
+        ),
+        (
+            &format!(
+                "{head}sampling='lhs'\nsamples=3\nseed=1\n[[parameter]]\npath='a'\nstart=2\nstop=1\n"
+            ),
+            9,
+            "`stop` must be greater than `start`".into(),
+        ),
+        (
+            &format!("{head}sampling='lhs'\nsamples=3\nseed=1\n[[parameter]]\npath='a'\nstart=2\n"),
+            6,
+            "sampling = \"lhs\" needs `start` and `stop`".into(),
+        ),
+        (
+            head.to_string().as_str(),
+            1,
+            "no [[parameter]] tables".into(),
+        ),
+        (
+            &format!("parameter = 3\n{head}"),
+            1,
+            "`parameter` must be an array of tables ([[parameter]])".into(),
+        ),
+        (
+            &format!("parameter = [3]\n{head}"),
+            1,
+            "`parameter` must be an array of tables ([[parameter]])".into(),
+        ),
+        (
+            &format!("{head}[[parameter]]\nvalues=[1]\n"),
+            3,
+            "[[parameter]] needs `path`".into(),
+        ),
+        (
+            &format!("{head}[[parameter]]\npath='a'\nvalue=[1]\n"),
+            5,
+            "unknown key `value` in [[parameter]]".into(),
+        ),
+        (
+            &format!("{head}{p}{p}"),
+            6,
+            "parameter `alpha` is swept twice".into(),
+        ),
+        (
+            &format!("{head}[[parameter]]\npath='a'\nvalues=[]\n"),
+            5,
+            "`values` is empty".into(),
+        ),
+        (
+            &format!("{head}[[parameter]]\npath='a'\nvalues=3\n"),
+            5,
+            "`values` must be an array of numbers".into(),
+        ),
+        (
+            &format!("{head}[[parameter]]\npath='a'\nvalues=[1,'x']\n"),
+            5,
+            "`values` must be a finite number".into(),
+        ),
+        (
+            &format!("{head}[[parameter]]\npath='a'\nvalues=[nan]\n"),
+            5,
+            "`values` must be a finite number".into(),
+        ),
+        (
+            &format!("{head}[[parameter]]\npath='a'\nvalues=[inf]\n"),
+            5,
+            "`values` must be a finite number".into(),
+        ),
+        (
+            &format!("{head}[[parameter]]\npath='a'\nvalues=[1]\nstart=0\n"),
+            6,
+            "give `values` or `start`/`stop`, not both".into(),
+        ),
+        (
+            &format!("{head}[[parameter]]\npath='a'\nstop=1\nvalues=[1]\n"),
+            6,
+            "give `values` or `start`/`stop`, not both".into(),
+        ),
+        (
+            &format!("{head}[[parameter]]\npath='a'\nstart=0\nstop=1\ncount=1\n"),
+            7,
+            "`count` must be a positive integer".into(),
+        ),
+        (
+            &format!("{head}[[parameter]]\npath='a'\nstart=0\nstop=1\ncount=3\nstep=0.5\n"),
+            8,
+            "give `count` or `step`, not both".into(),
+        ),
+        (
+            &format!("{head}[[parameter]]\npath='a'\nstart=0\nstop=1\nstep=0\n"),
+            7,
+            "`step` must be nonzero and point from `start` to `stop`".into(),
+        ),
+        (
+            &format!("{head}[[parameter]]\npath='a'\nstart=0\nstop=1\nstep=-0.5\n"),
+            7,
+            "`step` must be nonzero and point from `start` to `stop`".into(),
+        ),
+        (
+            &format!("{head}[[parameter]]\npath='a'\nstart=0\nstop=1\n"),
+            3,
+            "[[parameter]] needs `values`, or `start` and `stop` with `count` or `step`".into(),
+        ),
+        (
+            &format!("{head}[[parameter]]\npath='a'\nstart='x'\n"),
+            5,
+            "`start` must be a finite number".into(),
+        ),
+        (
+            &format!("{head}sampling='zip'\n{p}[[parameter]]\npath='b'\nvalues=[1,2]\n"),
+            7,
+            "sampling = \"zip\" needs equal counts: `b` has 2, `alpha` has 1".into(),
+        ),
+        (&format!("{head}{p}output=1\n"), 6, String::new()),
+        (
+            &format!("{head}{p}[output]\nfile='x'\n"),
+            7,
+            "unknown key `file` in [output]".into(),
+        ),
+        (
+            &format!("{head}{p}[output]\ncolumns='CL'\n"),
+            7,
+            "`columns` must be an array of strings".into(),
+        ),
+        (
+            &format!("{head}{p}[output]\ncolumns=['CL',3]\n"),
+            7,
+            "`columns` must be a non-empty string".into(),
+        ),
+        (
+            &format!("{head}{p}[output]\ncolumns=['CL',\n 'CL']\n"),
+            8,
+            "column `CL` is listed twice".into(),
+        ),
+        (
+            &format!("{head}{p}[output]\ncsv=''\n"),
+            7,
+            "`csv` must be a non-empty string".into(),
+        ),
+    ] {
+        let e = err(text);
+        assert_eq!(e.line, line, "{text:?}: {e}");
+        if !msg.is_empty() {
+            assert_eq!(e.message, msg, "{text:?}");
+            assert_eq!(e.to_string(), format!("line {line}: {msg}"));
+        }
+    }
+    // `output = 1` after [[parameter]] belongs to the parameter table.
+    assert_eq!(
+        err(&format!("{head}{p}output=1\n")).message,
+        "unknown key `output` in [[parameter]]"
+    );
+    // A TOML syntax error keeps the parser's message.
+    let e = err("[sweep]\nmodel = 'a\n");
+    assert_eq!(e.line, 2);
+    assert!(!e.message.is_empty());
+}
+
+proptest! {
+    #[test]
+    fn counts_include_both_ends(start in -1e3f64..1e3, stop in -1e3f64..1e3, count in 2usize..60) {
+        let v = Values::Count { start, stop, count }.values();
+        prop_assert_eq!(v.len(), count);
+        prop_assert_eq!(v[0], start);
+        prop_assert_eq!(v[count - 1], stop);
+        for w in v.windows(2) {
+            prop_assert!((w[1] - w[0]) * (stop - start) >= 0.0);
+        }
+    }
+
+    #[test]
+    fn steps_stay_inside(start in -1e3f64..1e3, len in 0.0f64..1e3, n in 1usize..50, down in any::<bool>()) {
+        let step = len / n as f64 + 1e-3;
+        let (stop, step) = if down { (start - len, -step) } else { (start + len, step) };
+        let vals = Values::Step { start, stop, step };
+        let v = vals.values();
+        prop_assert_eq!(v.len(), vals.len());
+        prop_assert_eq!(v[0], start);
+        for x in &v {
+            prop_assert!((x - start) * step >= 0.0);
+            prop_assert!((stop - x) * step >= -1e-9 * step.abs());
+        }
+        // The next value would pass the stop.
+        let next = start + step * v.len() as f64;
+        prop_assert!((next - stop) * step > 0.0);
+    }
+}

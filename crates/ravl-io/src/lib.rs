@@ -10,6 +10,7 @@ pub mod obj;
 pub mod polar;
 pub mod run;
 pub mod stl;
+pub mod sweep;
 pub mod text;
 pub mod userio;
 pub mod vtk;

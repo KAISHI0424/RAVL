@@ -1,0 +1,509 @@
+//! Sweep files: a TOML description of a parametric sweep (improvement plan
+//! B4b; the format Kaishi chose in T794). A RAVL addition: AVL has no such
+//! file. The layout is described in `docs/sweep.md`:
+//!
+//! ```toml
+//! [sweep]
+//! model = "b737.avl"      # required
+//! mass = "b737.mass"      # optional
+//! run = "b737.run"        # optional
+//! case = 1                # optional run case, from 1
+//! sampling = "factorial"  # "factorial" (default), "zip" or "lhs"
+//! samples = 20            # "lhs" only: number of samples
+//! seed = 7                # "lhs" only: random seed
+//!
+//! [[parameter]]
+//! path = "alpha"
+//! values = [0, 2, 4]      # or start/stop with count or step
+//!
+//! [output]
+//! columns = ["CL", "CD", "Cm"]
+//! csv = "out.csv"
+//! ```
+
+use toml::Spanned;
+use toml::de::{DeTable, DeValue};
+
+/// A parsed sweep file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SweepFile {
+    /// The `.avl` file.
+    pub model: String,
+    /// The mass file, if given.
+    pub mass: Option<String>,
+    /// The run file, if given.
+    pub run: Option<String>,
+    /// The run case, from 1, if given.
+    pub case: Option<usize>,
+    /// How the parameters' values combine.
+    pub sampling: Sampling,
+    /// The swept parameters, in file order.
+    pub parameters: Vec<Parameter>,
+    /// The output columns (empty when not given).
+    pub columns: Vec<String>,
+    /// The CSV file to write, if given.
+    pub csv: Option<String>,
+}
+
+/// How a sweep combines its parameters' values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sampling {
+    /// Every combination (the default).
+    Factorial,
+    /// The k-th values of all parameters together (equal counts).
+    Zip,
+    /// A Latin hypercube over each parameter's `start`..`stop`.
+    Lhs {
+        /// Number of samples.
+        samples: usize,
+        /// Random seed.
+        seed: u64,
+    },
+}
+
+/// One swept parameter.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Parameter {
+    /// What it sets (a run-case variable or a model path, bound in T796).
+    pub path: String,
+    /// Its values.
+    pub values: Values,
+    /// The line of its `[[parameter]]` header, from 1.
+    pub line: usize,
+}
+
+/// A parameter's values.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Values {
+    /// An explicit list.
+    List(Vec<f64>),
+    /// `count` evenly spaced values from `start` to `stop`, both included.
+    Count {
+        /// First value.
+        start: f64,
+        /// Last value.
+        stop: f64,
+        /// Number of values, at least 2.
+        count: usize,
+    },
+    /// From `start` by `step` while not past `stop`.
+    Step {
+        /// First value.
+        start: f64,
+        /// Bound (included when reached).
+        stop: f64,
+        /// Increment, nonzero, of the sign of `stop - start`.
+        step: f64,
+    },
+    /// The bounds of a Latin-hypercube parameter.
+    Bounds {
+        /// Lower end.
+        start: f64,
+        /// Upper end.
+        stop: f64,
+    },
+}
+
+/// Why [`parse_sweep`] refused a file: the line (from 1) and what was
+/// wrong there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SweepError {
+    /// The line, from 1.
+    pub line: usize,
+    /// What was wrong.
+    pub message: String,
+}
+
+impl std::fmt::Display for SweepError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "line {}: {}", self.line, self.message)
+    }
+}
+
+impl std::error::Error for SweepError {}
+
+type Item<'i> = (
+    &'i Spanned<std::borrow::Cow<'i, str>>,
+    &'i Spanned<DeValue<'i>>,
+);
+
+struct Ctx<'t> {
+    text: &'t str,
+}
+
+impl Ctx<'_> {
+    fn line(&self, offset: usize) -> usize {
+        1 + self.text.as_bytes()[..offset.min(self.text.len())]
+            .iter()
+            .filter(|&&b| b == b'\n')
+            .count()
+    }
+
+    fn err<T>(&self, offset: usize, message: impl Into<String>) -> Result<T, SweepError> {
+        Err(SweepError {
+            line: self.line(offset),
+            message: message.into(),
+        })
+    }
+
+    /// The keys of a table in file order, unknown keys refused.
+    fn items<'i>(
+        &self,
+        table: &'i DeTable<'i>,
+        name: &str,
+        known: &[&str],
+    ) -> Result<Vec<Item<'i>>, SweepError> {
+        let mut items: Vec<Item<'i>> = table.iter().collect();
+        items.sort_by_key(|(k, _)| k.span().start);
+        for (k, _) in &items {
+            if !known.contains(&k.get_ref().as_ref()) {
+                return self.err(
+                    k.span().start,
+                    format!("unknown key `{}` in {name}", k.get_ref()),
+                );
+            }
+        }
+        Ok(items)
+    }
+
+    fn string(&self, key: &str, v: &Spanned<DeValue<'_>>) -> Result<String, SweepError> {
+        match v.get_ref() {
+            DeValue::String(s) if !s.is_empty() => Ok(s.to_string()),
+            _ => self.err(
+                v.span().start,
+                format!("`{key}` must be a non-empty string"),
+            ),
+        }
+    }
+
+    fn integer(&self, key: &str, v: &Spanned<DeValue<'_>>, min: i64) -> Result<i64, SweepError> {
+        let what = if min > 0 {
+            "a positive integer"
+        } else {
+            "an integer of at least 0"
+        };
+        match v.get_ref() {
+            DeValue::Integer(i) => {
+                let digits = i.as_str().replace('_', "");
+                match i64::from_str_radix(&digits, i.radix()) {
+                    Ok(n) if n >= min => Ok(n),
+                    _ => self.err(v.span().start, format!("`{key}` must be {what}")),
+                }
+            }
+            _ => self.err(v.span().start, format!("`{key}` must be {what}")),
+        }
+    }
+
+    fn number(&self, key: &str, v: &Spanned<DeValue<'_>>) -> Result<f64, SweepError> {
+        let x = match v.get_ref() {
+            DeValue::Integer(i) => i64::from_str_radix(&i.as_str().replace('_', ""), i.radix())
+                .ok()
+                .map(|n| n as f64),
+            DeValue::Float(f) => f.as_str().replace('_', "").parse::<f64>().ok(),
+            _ => None,
+        };
+        match x {
+            Some(x) if x.is_finite() => Ok(x),
+            _ => self.err(v.span().start, format!("`{key}` must be a finite number")),
+        }
+    }
+}
+
+/// Reads a sweep file.
+///
+/// # Errors
+/// [`SweepError`]: TOML syntax errors (the parser's message), unknown
+/// tables or keys, missing or ill-typed values, and inconsistent
+/// parameters, each with its line.
+pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
+    let cx = Ctx { text };
+    let doc = DeTable::parse(text).map_err(|e| SweepError {
+        line: cx.line(e.span().map_or(0, |s| s.start)),
+        message: e.message().to_string(),
+    })?;
+    let top = cx.items(doc.get_ref(), "the file", &["sweep", "parameter", "output"])?;
+    let mut sweep = None;
+    let mut params = None;
+    let mut output = None;
+    for (k, v) in top {
+        match k.get_ref().as_ref() {
+            "sweep" => sweep = Some((k, v)),
+            "parameter" => params = Some((k, v)),
+            _ => output = Some((k, v)),
+        }
+    }
+    let Some((sk, sv)) = sweep else {
+        return cx.err(0, "missing [sweep] table");
+    };
+    let DeValue::Table(st) = sv.get_ref() else {
+        return cx.err(sk.span().start, "`sweep` must be a table");
+    };
+    let mut file = SweepFile {
+        model: String::new(),
+        mass: None,
+        run: None,
+        case: None,
+        sampling: Sampling::Factorial,
+        parameters: Vec::new(),
+        columns: Vec::new(),
+        csv: None,
+    };
+    let (mut sampling, mut samples, mut seed) = (None, None, None);
+    let mut model = None;
+    for (k, v) in cx.items(
+        st,
+        "[sweep]",
+        &[
+            "model", "mass", "run", "case", "sampling", "samples", "seed",
+        ],
+    )? {
+        let key = k.get_ref().as_ref();
+        match key {
+            "model" => model = Some(cx.string(key, v)?),
+            "mass" => file.mass = Some(cx.string(key, v)?),
+            "run" => file.run = Some(cx.string(key, v)?),
+            "case" => file.case = Some(cx.integer(key, v, 1)? as usize),
+            "sampling" => {
+                let s = cx.string(key, v)?;
+                if !["factorial", "zip", "lhs"].contains(&s.as_str()) {
+                    return cx.err(
+                        v.span().start,
+                        format!(
+                            "`sampling` must be \"factorial\", \"zip\" or \"lhs\", not \"{s}\""
+                        ),
+                    );
+                }
+                sampling = Some((s, v.span().start));
+            }
+            "samples" => samples = Some((cx.integer(key, v, 1)? as usize, k.span().start)),
+            _ => seed = Some((cx.integer(key, v, 0)? as u64, k.span().start)),
+        }
+    }
+    let Some(model) = model else {
+        return cx.err(sk.span().start, "[sweep] needs `model`");
+    };
+    file.model = model;
+    let lhs = matches!(&sampling, Some((s, _)) if s == "lhs");
+    if let (false, Some((_, at))) = (lhs, samples.or(seed.map(|(s, at)| (s as usize, at)))) {
+        return cx.err(at, "`samples` and `seed` go with sampling = \"lhs\" only");
+    }
+    file.sampling = match sampling.as_ref().map(|(s, _)| s.as_str()) {
+        None | Some("factorial") => Sampling::Factorial,
+        Some("zip") => Sampling::Zip,
+        _ => {
+            let at = sampling.as_ref().map_or(0, |(_, at)| *at);
+            let Some((samples, _)) = samples else {
+                return cx.err(at, "sampling = \"lhs\" needs `samples`");
+            };
+            let Some((seed, _)) = seed else {
+                return cx.err(at, "sampling = \"lhs\" needs `seed`");
+            };
+            Sampling::Lhs { samples, seed }
+        }
+    };
+
+    // Parameters.
+    let Some((pk, pv)) = params else {
+        return cx.err(sk.span().start, "no [[parameter]] tables");
+    };
+    let DeValue::Array(list) = pv.get_ref() else {
+        return cx.err(
+            pk.span().start,
+            "`parameter` must be an array of tables ([[parameter]])",
+        );
+    };
+    for item in list {
+        let DeValue::Table(t) = item.get_ref() else {
+            return cx.err(
+                item.span().start,
+                "`parameter` must be an array of tables ([[parameter]])",
+            );
+        };
+        let at = item.span().start;
+        let (mut path, mut values, mut start, mut stop, mut count, mut step) =
+            (None, None, None, None, None, None);
+        for (k, v) in cx.items(
+            t,
+            "[[parameter]]",
+            &["path", "values", "start", "stop", "count", "step"],
+        )? {
+            let key = k.get_ref().as_ref();
+            match key {
+                "path" => path = Some(cx.string(key, v)?),
+                "values" => {
+                    let DeValue::Array(a) = v.get_ref() else {
+                        return cx.err(v.span().start, "`values` must be an array of numbers");
+                    };
+                    if a.is_empty() {
+                        return cx.err(v.span().start, "`values` is empty");
+                    }
+                    let xs = a
+                        .iter()
+                        .map(|x| cx.number("values", x))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    values = Some((xs, k.span().start));
+                }
+                "start" => start = Some((cx.number(key, v)?, k.span().start)),
+                "stop" => stop = Some((cx.number(key, v)?, k.span().start)),
+                "count" => count = Some((cx.integer(key, v, 2)? as usize, k.span().start)),
+                _ => step = Some((cx.number(key, v)?, k.span().start)),
+            }
+        }
+        let Some(path) = path else {
+            return cx.err(at, "[[parameter]] needs `path`");
+        };
+        if file.parameters.iter().any(|p| p.path == path) {
+            return cx.err(at, format!("parameter `{path}` is swept twice"));
+        }
+        let values = if lhs {
+            let extra = [
+                values.as_ref().map(|(_, k)| *k),
+                count.map(|(_, k)| k),
+                step.map(|(_, k)| k),
+            ];
+            if let Some(k) = extra.into_iter().flatten().min() {
+                return cx.err(k, "sampling = \"lhs\" takes `start` and `stop` only");
+            }
+            match (start, stop) {
+                (Some((a, _)), Some((b, _))) if a < b => Values::Bounds { start: a, stop: b },
+                (Some(_), Some((_, kb))) => {
+                    return cx.err(kb, "`stop` must be greater than `start`");
+                }
+                _ => return cx.err(at, "sampling = \"lhs\" needs `start` and `stop`"),
+            }
+        } else {
+            match (values, start, stop, count, step) {
+                (Some((xs, _)), None, None, None, None) => Values::List(xs),
+                (Some((_, k)), ..) => {
+                    let other = [start, stop, count.map(|(c, k)| (c as f64, k)), step]
+                        .into_iter()
+                        .flatten()
+                        .map(|(_, k)| k)
+                        .min()
+                        .unwrap_or(k);
+                    return cx.err(other.max(k), "give `values` or `start`/`stop`, not both");
+                }
+                (None, Some((a, _)), Some((b, _)), Some((n, _)), None) => Values::Count {
+                    start: a,
+                    stop: b,
+                    count: n,
+                },
+                (None, Some((a, _)), Some((b, _)), None, Some((h, kh))) => {
+                    if h == 0.0 || (b - a) * h < 0.0 {
+                        return cx.err(
+                            kh,
+                            "`step` must be nonzero and point from `start` to `stop`",
+                        );
+                    }
+                    Values::Step {
+                        start: a,
+                        stop: b,
+                        step: h,
+                    }
+                }
+                (None, _, _, Some(_), Some((_, kh))) => {
+                    return cx.err(kh, "give `count` or `step`, not both");
+                }
+                _ => {
+                    return cx.err(at, "[[parameter]] needs `values`, or `start` and `stop` with `count` or `step`");
+                }
+            }
+        };
+        file.parameters.push(Parameter {
+            path,
+            values,
+            line: cx.line(at),
+        });
+    }
+    if file.sampling == Sampling::Zip {
+        let n = |p: &Parameter| p.values.len();
+        if let Some(p) = file
+            .parameters
+            .iter()
+            .find(|p| n(p) != n(&file.parameters[0]))
+        {
+            return Err(SweepError {
+                line: p.line,
+                message: format!(
+                    "sampling = \"zip\" needs equal counts: `{}` has {}, `{}` has {}",
+                    p.path,
+                    n(p),
+                    file.parameters[0].path,
+                    n(&file.parameters[0])
+                ),
+            });
+        }
+    }
+
+    // Output.
+    if let Some((ok, ov)) = output {
+        let DeValue::Table(t) = ov.get_ref() else {
+            return cx.err(ok.span().start, "`output` must be a table");
+        };
+        for (k, v) in cx.items(t, "[output]", &["columns", "csv"])? {
+            let key = k.get_ref().as_ref();
+            if key == "csv" {
+                file.csv = Some(cx.string(key, v)?);
+                continue;
+            }
+            let DeValue::Array(a) = v.get_ref() else {
+                return cx.err(v.span().start, "`columns` must be an array of strings");
+            };
+            for c in a {
+                let name = cx.string("columns", c)?;
+                if file.columns.contains(&name) {
+                    return cx.err(c.span().start, format!("column `{name}` is listed twice"));
+                }
+                file.columns.push(name);
+            }
+        }
+    }
+    Ok(file)
+}
+
+impl Values {
+    /// The number of values (a Latin-hypercube parameter's is its sweep's
+    /// sample count, so it gives 0 here).
+    #[must_use]
+    pub fn len(&self) -> usize {
+        match self {
+            Self::List(v) => v.len(),
+            Self::Count { count, .. } => *count,
+            Self::Step { start, stop, step } => step_count(*start, *stop, *step),
+            Self::Bounds { .. } => 0,
+        }
+    }
+
+    /// True when [`Values::len`] is 0.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The values (empty for [`Values::Bounds`]).
+    #[must_use]
+    pub fn values(&self) -> Vec<f64> {
+        match self {
+            Self::List(v) => v.clone(),
+            Self::Count { start, stop, count } => (0..*count)
+                .map(|i| {
+                    if i + 1 == *count {
+                        *stop
+                    } else {
+                        start + (stop - start) * i as f64 / (*count - 1) as f64
+                    }
+                })
+                .collect(),
+            Self::Step { start, stop, step } => (0..step_count(*start, *stop, *step))
+                .map(|i| start + step * i as f64)
+                .collect(),
+            Self::Bounds { .. } => Vec::new(),
+        }
+    }
+}
+
+/// Values from `start` by `step` up to `stop`, with a relative slack of
+/// 1e-9 of a step so a bound reached by rounding counts.
+fn step_count(start: f64, stop: f64, step: f64) -> usize {
+    ((stop - start) / step + 1e-9).floor() as usize + 1
+}

@@ -19,3 +19,9 @@ the log byte for byte.
 at the top level (MASPUT on the one run case: the CG moves to the mass
 file's), then OPER `M`. `case_sys_inputs.rs` applies `put_mass` to
 `startup_tables` and compares the listing byte for byte.
+
+`plane-bad.run`, `plane-badrun.keys` / `plane-badrun.log` (T1149):
+plane.avl and plane.mass with `plane-bad.run` as `plane.run` (beta's
+constraint value is `zero`: "read error on line 6", "Internal run case
+defaults used"), then OPER `M`. `case_sys_inputs.rs` compares
+`startup_tables`' listing byte for byte.

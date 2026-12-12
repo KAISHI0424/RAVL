@@ -19,8 +19,8 @@ use ravl_io::case::{RunFile, load};
 use ravl_io::run::tables::{RunCase, UNNAMED, UnitNames};
 use ravl_testdata::{sample_path, workspace_root};
 
-fn plane_without_run() -> (ravl_io::case::Case, Mesh) {
-    let d = std::env::temp_dir().join(format!("ravl-norun-{}", std::process::id()));
+fn plane_without_run(tag: &str) -> (ravl_io::case::Case, Mesh) {
+    let d = std::env::temp_dir().join(format!("ravl-norun-{}-{tag}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
     for ext in ["avl", "mass"] {
         std::fs::copy(
@@ -39,7 +39,7 @@ fn plane_without_run() -> (ravl_io::case::Case, Mesh) {
 
 #[test]
 fn parameters_without_a_run_file_are_avls() {
-    let (case, mesh) = plane_without_run();
+    let (case, mesh) = plane_without_run("t1");
     let parval = case_parameters(&case, 0).unwrap();
     let units = UnitNames::from_mass(case.mass.as_ref().unwrap());
     let ours = ravl_dyn::parmod::parameter_listing(1, 1, Some(UNNAMED), &parval, &units);
@@ -156,7 +156,7 @@ fn parameters_with_a_run_file_are_the_tables() {
 fn mset_without_a_run_file_is_avls() {
     use ravl_io::run::mass::{MassValues, mset_cases, put_mass};
     use ravl_io::run::tables::Parameter as P;
-    let (case, mesh) = plane_without_run();
+    let (case, mesh) = plane_without_run("t2");
     let before = ravl_aero::startup_tables(&case, mesh.n_controls);
     let mut tables = before.clone();
     let m = MassValues::from_file(case.mass.as_ref());
@@ -191,4 +191,57 @@ fn mset_without_a_run_file_is_avls() {
             assert_eq!(a.to_bits(), b.to_bits(), "parameter {k}");
         }
     }
+}
+
+/// T1149: plane with a `.run` file AVL gives up on (tests/data/norunparams/
+/// plane-bad.run: `zero` as beta's constraint value): `RunFile::ReadError`,
+/// and `startup_tables` holds RUNINI's one case with the mass file's
+/// values, whose `M` listing equals the recorded session
+/// (plane-badrun.log, "Internal run case defaults used") byte for byte.
+#[test]
+fn startup_after_a_run_file_read_error_is_avls() {
+    let data = workspace_root().join("tests/data/norunparams");
+    let d = std::env::temp_dir().join(format!("ravl-badrun-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    for ext in ["avl", "mass"] {
+        std::fs::copy(
+            sample_path(&format!("plane.{ext}")),
+            d.join(format!("plane.{ext}")),
+        )
+        .unwrap();
+    }
+    std::fs::copy(data.join("plane-bad.run"), d.join("plane.run")).unwrap();
+    let path = d.join("plane.avl");
+    let case = load(&path).unwrap();
+    let RunFile::ReadError { report, .. } = &case.run else {
+        panic!("plane-bad.run is a read error: {:?}", case.run);
+    };
+    assert!(report.error.is_some());
+    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+    let mesh = Mesh::from_avl(&case.avl, &d, latin1).unwrap();
+    let tables = ravl_aero::startup_tables(&case, mesh.n_controls);
+    assert_eq!(tables.nrun, 1);
+    let (clean, _) = plane_without_run("t3");
+    assert_eq!(tables, ravl_aero::startup_tables(&clean, mesh.n_controls));
+    let units = UnitNames::from_mass(case.mass.as_ref().unwrap());
+    let ours = ravl_dyn::parmod::parameter_listing(
+        1,
+        1,
+        tables.titles[0].as_deref(),
+        &tables.parval[0],
+        &units,
+    );
+    let log = std::fs::read_to_string(data.join("plane-badrun.log"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert!(log.contains(" Internal run case defaults used\n"));
+    let start = log.find("     Parameters of run case").expect("M listing");
+    let end = start + log[start..].find("MU dCM_u").unwrap();
+    let end = end + log[end..].find('\n').unwrap() + 1;
+    assert_eq!(ours, format!("\n{}", &log[start..end]));
+    assert_eq!(
+        case_parameters(&case, 1),
+        Err(DirectError::NoSuchCase { case: 1, nrun: 1 })
+    );
+    assert_eq!(case_parameters(&case, 0).unwrap(), tables.parval[0]);
 }

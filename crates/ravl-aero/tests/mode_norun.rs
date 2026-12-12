@@ -65,8 +65,8 @@ fn split_modes(text: &str) -> (String, Vec<String>) {
     (masked, modes)
 }
 
-fn plane_without_run() -> (ravl_io::case::Case, Mesh) {
-    let d = std::env::temp_dir().join(format!("ravl-mode-norun-{}", std::process::id()));
+fn plane_without_run(tag: &str) -> (ravl_io::case::Case, Mesh) {
+    let d = std::env::temp_dir().join(format!("ravl-mode-norun-{}-{tag}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
     for ext in ["avl", "mass"] {
         std::fs::copy(
@@ -85,7 +85,7 @@ fn plane_without_run() -> (ravl_io::case::Case, Mesh) {
 
 #[test]
 fn startup_tables_hold_runini_with_the_mass_file() {
-    let (case, mesh) = plane_without_run();
+    let (case, mesh) = plane_without_run("t1");
     let t = startup_tables(&case, mesh.n_controls);
     assert_eq!(t.nrun, 1);
     assert_eq!(t.titles[0].as_deref(), Some(UNNAMED));
@@ -107,7 +107,7 @@ fn startup_tables_hold_runini_with_the_mass_file() {
 fn mode_n_without_a_run_file_is_avls() {
     let dir = workspace_root().join("tests/data/modenorun");
     let keys = std::fs::read_to_string(dir.join("plane-norun-n.keys")).unwrap();
-    let (case, mesh) = plane_without_run();
+    let (case, mesh) = plane_without_run("t2");
     let mut tables = startup_tables(&case, mesh.n_controls);
     let units = UnitNames::from_mass(case.mass.as_ref().unwrap());
     let file = case.avl.clone();

@@ -399,3 +399,60 @@ fn every_case_into_a_folder() {
         "ravl polars: two.run has 2 run cases, not 3\n"
     );
 }
+
+/// T1170: `--run FILE` reads the run cases from another file: the output
+/// equals the one with that file beside the .avl file byte for byte; a
+/// missing file is one error line naming it.
+#[test]
+fn run_file_from_elsewhere() {
+    let d = scratch("run");
+    std::fs::copy(d.join("test.run"), d.join("elsewhere.run")).unwrap();
+    std::fs::copy(d.join("test.avl"), d.join("bare.avl")).unwrap();
+    std::fs::copy(d.join("test.polars"), d.join("bare.polars")).unwrap();
+    let beside = ravl(&d, &["polars", "test.avl", "--alpha", "0,3", "-q"]);
+    assert_eq!(beside.status.code(), Some(0));
+    for json in [false, true] {
+        let mut args = vec![
+            "polars",
+            "bare.avl",
+            "--run",
+            "elsewhere.run",
+            "--alpha",
+            "0,3",
+            "-q",
+        ];
+        let mut want = ravl(
+            &d,
+            &["polars", "test.avl", "--alpha", "0,3", "-q", "--json"],
+        )
+        .stdout;
+        if json {
+            args.push("--json");
+            // The JSON names the run file read.
+            want = text(&want)
+                .replace("\"file\":\"test.avl\"", "\"file\":\"bare.avl\"")
+                .replace("\"polars\":\"test.polars\"", "\"polars\":\"bare.polars\"")
+                .replace("\"run\":\"test.run\"", "\"run\":\"elsewhere.run\"")
+                .into_bytes();
+        } else {
+            want.clone_from(&beside.stdout);
+        }
+        let out = ravl(&d, &args);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        assert_eq!(text(&out.stdout), text(&want), "json {json}");
+    }
+    // Without --run, bare.avl has no run cases beside it.
+    let out = ravl(&d, &["polars", "bare.avl", "--alpha", "0", "-q"]);
+    assert_eq!(out.status.code(), Some(1));
+    let out = ravl(
+        &d,
+        &["polars", "bare.avl", "--run", "missing.run", "--alpha", "0"],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(text(&out.stdout), "");
+    let os = std::fs::read(d.join("missing.run")).unwrap_err();
+    assert_eq!(
+        text(&out.stderr).lines().last(),
+        Some(format!("ravl polars: can't read missing.run: {os}").as_str())
+    );
+}

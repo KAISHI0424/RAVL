@@ -35,7 +35,19 @@ use crate::solve::{number, run_file};
 /// run cases from the `.run` file beside it (which must hold some), the
 /// lattice and `UNITL`. `Err` with the exit code after printing why.
 pub(crate) fn load(path: &Path, quiet: bool, command: &str) -> Result<Loaded, ExitCode> {
+    load_with_run(path, None, quiet, command)
+}
+
+/// [`load`] with the run cases read from `run` instead of the `.run` file
+/// beside the configuration, when given (`ravl polars --run`, T1170).
+pub(crate) fn load_with_run(
+    path: &Path,
+    run: Option<&Path>,
+    quiet: bool,
+    command: &str,
+) -> Result<Loaded, ExitCode> {
     let name = path.display().to_string();
+    let run_path = run.map_or_else(|| companion_path(path, "run"), Path::to_path_buf);
     let fail = |msg: String| {
         eprintln!("ravl {command}: {msg}");
         ExitCode::FAILURE
@@ -57,18 +69,20 @@ pub(crate) fn load(path: &Path, quiet: bool, command: &str) -> Result<Loaded, Ex
             .lock()
             .write_all(&warning_lines(&name, &file, latin1));
     }
-    let run = match run_file(
-        &companion_path(path, "run"),
-        &file.control_name_bytes(),
-        quiet,
-    ) {
+    // `--run FILE`: that file must exist (as `ravl solve --run`, T903).
+    if let Some(p) = run
+        && let Err(e) = std::fs::read(p)
+    {
+        return Err(fail(format!("can't read {}: {e}", p.display())));
+    }
+    let run = match run_file(&run_path, &file.control_name_bytes(), quiet) {
         Ok(r) => r,
         Err(msg) => {
             eprintln!("{msg}");
             return Err(ExitCode::FAILURE);
         }
     };
-    let run_name = companion_path(path, "run").display().to_string();
+    let run_name = run_path.display().to_string();
     let RunFile::Read { tables, .. } = &run else {
         return Err(fail(format!(
             "{run_name}: can't be read; the eigenvalues need its run cases (mass, \

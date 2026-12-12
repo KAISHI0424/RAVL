@@ -265,6 +265,7 @@ fn the_command_line_is_the_programs() {
                 "polars".to_string(),
                 vec![
                     "case".into(),
+                    "run".into(),
                     "alpha".into(),
                     "output".into(),
                     "force".into(),

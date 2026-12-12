@@ -4,13 +4,16 @@
 .SH NAME
 ravl\-polars \- Write each strip\*(Aqs polar over an alpha sweep (a RAVL addition): the run case\*(Aqs state solved with the section polars beside the .avl file (NAME.polars) at each alpha, every strip\*(Aqs Reynolds and Mach number, alpha, cl, cd and cm with its table\*(Aqs cd and cm at that cl, as CSV
 .SH SYNOPSIS
-\fBravl polars\fR [\fB\-\-case\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-alpha\fR> <\fIFILE\fR> 
+\fBravl polars\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-alpha\fR> <\fIFILE\fR> 
 .SH DESCRIPTION
 Write each strip\*(Aqs polar over an alpha sweep (a RAVL addition): the run case\*(Aqs state solved with the section polars beside the .avl file (NAME.polars) at each alpha, every strip\*(Aqs Reynolds and Mach number, alpha, cl, cd and cm with its table\*(Aqs cd and cm at that cl, as CSV
 .SH OPTIONS
 .TP
 \fB\-\-case\fR \fI<N|all>\fR [default: 1]
 The run case, from 1; its other variables stay at its state (trimmed from a fresh session when it needs trim). Or all, or a list of cases and ranges such as 1,3 or 2\-4, each written as NAME_caseK.csv (K the case; .json with \-\-json) into the folder \-\-output names
+.TP
+\fB\-\-run\fR \fI<FILE>\fR
+Read the run cases from this .run file instead of the one beside the .avl file
 .TP
 \fB\-\-alpha\fR \fI<DEG,...>\fR
 The angles of attack (degrees), comma\-separated

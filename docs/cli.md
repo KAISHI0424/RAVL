@@ -419,6 +419,7 @@ Usage: `ravl polars [OPTIONS] --alpha <DEG,...> <FILE>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--case` | `<N\|all>` | `1` | The run case, from 1; its other variables stay at its state (trimmed from a fresh session when it needs trim). Or all, or a list of cases and ranges such as 1,3 or 2-4, each written as NAME_caseK.csv (K the case; .json with --json) into the folder --output names |
+| `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--alpha` | `<DEG,...>` |  | The angles of attack (degrees), comma-separated |
 | `-o`, `--output` | `<FILE\|DIR>` |  | Write the CSV (or the JSON) into this file instead of standard output; with several run cases, the folder for their files (made if missing) |
 | `--force` |  |  | Replace an existing --output file (or case files in the folder) |

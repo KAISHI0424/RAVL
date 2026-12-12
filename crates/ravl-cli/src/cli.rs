@@ -873,6 +873,10 @@ pub enum Command {
         /// --output names
         #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
         case: CaseArg,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
         /// The angles of attack (degrees), comma-separated
         #[arg(
             long,

@@ -14,7 +14,7 @@ use ravl_io::case::{Case, RunFile, companion_path};
 use ravl_cli::cli::CaseArg;
 use ravl_geom::mesh::Mesh;
 
-use crate::modes::{load, wanted_cases};
+use crate::modes::{load_with_run, wanted_cases};
 
 /// Runs `ravl polars`: the CSV (or JSON) on stdout (or into `output`),
 /// notes and errors on stderr. With several run cases (`--case all` or a
@@ -25,7 +25,7 @@ use crate::modes::{load, wanted_cases};
 /// state doesn't solve, or a file can't be written.
 pub fn run(
     path: &Path,
-    case: CaseArg,
+    (case, run): (CaseArg, Option<&Path>),
     alphas: &[f64],
     (output, force): (Option<&Path>, bool),
     (json, quiet): (bool, bool),
@@ -59,7 +59,7 @@ pub fn run(
             side.display()
         ));
     }
-    let loaded = match load(path, quiet, "polars") {
+    let loaded = match load_with_run(path, run, quiet, "polars") {
         Ok(l) => l,
         Err(code) => return code,
     };
@@ -77,7 +77,7 @@ pub fn run(
         avl: loaded.file,
         mass: ravl_io::mass::read_mass_file(&mass_path).ok(),
         mass_path,
-        run_path: companion_path(path, "run"),
+        run_path: run.map_or_else(|| companion_path(path, "run"), Path::to_path_buf),
         run: loaded.run,
     };
     let sweep = Sweep {

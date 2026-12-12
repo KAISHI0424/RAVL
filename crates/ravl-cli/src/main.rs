@@ -238,6 +238,7 @@ fn run(cli: Cli) -> ExitCode {
         Command::Polars {
             file,
             case,
+            run,
             alpha,
             output,
             force,
@@ -245,7 +246,7 @@ fn run(cli: Cli) -> ExitCode {
             quiet,
         } => polars::run(
             &file,
-            case,
+            (case, run.as_deref()),
             &alpha,
             (output.as_deref(), force),
             (json, quiet),

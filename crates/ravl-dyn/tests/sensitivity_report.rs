@@ -1,7 +1,8 @@
 //! T1229: `listing::sensitivity_report` for plane and b737, pinned in
 //! `tests/data/sensitivity/{plane,b737}-report.txt` (`RAVL_UPDATE_SNAPSHOTS=1`
 //! writes them again), and every printed number read back equal to the
-//! table's entry at its printed digits.
+//! table's entry at its printed digits. T1230: `sensitivity_report_pairs`
+//! prints each conjugate pair once.
 
 mod common;
 
@@ -9,7 +10,7 @@ use common::inputs_of;
 use ravl_dyn::eigen::{
     damping_change, eigenmodes, left_modes, sparse_sensitivity_table, top_sensitivities,
 };
-use ravl_dyn::listing::sensitivity_report;
+use ravl_dyn::listing::{sensitivity_report, sensitivity_report_pairs};
 use ravl_dyn::names::mode_infos;
 use ravl_dyn::sysmat::{ip, sysmat};
 use ravl_testdata::{GLIBC_MATH, sys_dump, workspace_root};
@@ -98,4 +99,53 @@ fn no_rows_and_no_modes() {
         sensitivity_report(&[], &[], &[], 3),
         " Eigenvalue changes per unit derivative (top 3)\n"
     );
+}
+
+/// The blocks of a report: (heading line, whole block text).
+fn blocks(text: &str) -> Vec<(String, String)> {
+    text.split("\n\n")
+        .skip(1)
+        .map(|b| (b.lines().next().unwrap().to_string(), b.to_string()))
+        .collect()
+}
+
+#[test]
+fn pairs_once() {
+    for name in ["plane", "b737"] {
+        let inp = inputs_of(&sys_dump(name).unwrap()[0].state);
+        let vee = inp.parval[ip::VEE];
+        let a = sysmat(&inp).unwrap().a;
+        let modes = eigenmodes(&a, vee, inp.bref, inp.unitl).unwrap();
+        let left = left_modes(&a, &modes).unwrap();
+        let infos = mode_infos(&modes, vee);
+        let table = sparse_sensitivity_table(&inp, &modes, &left).unwrap();
+        let all = sensitivity_report(&modes, &infos, &table, 3);
+        let once = sensitivity_report_pairs(&modes, &infos, &table, 3);
+        assert_eq!(all.lines().next(), once.lines().next());
+        let (ball, bonce) = (blocks(&all), blocks(&once));
+        let distinct = modes.iter().filter(|m| m.value.im >= 0.0).count();
+        let pairs = modes.iter().filter(|m| m.value.im > 0.0).count();
+        assert_eq!(bonce.len(), distinct, "{name}");
+        assert_eq!(ball.len(), distinct + pairs, "{name}");
+        assert!(pairs > 0, "{name}");
+        // Each block of the short report is the full report's block of
+        // that mode, in the same order.
+        let mut it = ball.iter();
+        for b in &bonce {
+            assert!(it.any(|x| x == b), "{name}: {}", b.0);
+            assert!(!b.0.contains(", -"), "{name}: {}", b.0);
+        }
+        let path = workspace_root().join(format!("tests/data/sensitivity/{name}-pairs.txt"));
+        if std::env::var_os("RAVL_UPDATE_SNAPSHOTS").is_some() {
+            std::fs::write(&path, &once).unwrap();
+        }
+        let want = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("\r\n", "\n");
+        if GLIBC_MATH {
+            assert_eq!(once, want, "{name}");
+        } else {
+            assert_eq!(once.lines().count(), want.lines().count(), "{name}");
+        }
+    }
 }

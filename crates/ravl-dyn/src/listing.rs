@@ -374,6 +374,32 @@ pub fn sensitivity_report(
     table: &[(crate::eigen::Derivative, Vec<crate::eigen::Eigenvalue>)],
     n: usize,
 ) -> String {
+    report(modes, infos, table, n, false)
+}
+
+/// [`sensitivity_report`] with one block per conjugate pair (its mode of
+/// positive imaginary part) and one per real mode; each block as
+/// [`sensitivity_report`] prints it, mode numbers unchanged.
+///
+/// # Panics
+/// As [`sensitivity_report`].
+#[must_use]
+pub fn sensitivity_report_pairs(
+    modes: &[Mode],
+    infos: &[crate::names::ModeInfo],
+    table: &[(crate::eigen::Derivative, Vec<crate::eigen::Eigenvalue>)],
+    n: usize,
+) -> String {
+    report(modes, infos, table, n, true)
+}
+
+fn report(
+    modes: &[Mode],
+    infos: &[crate::names::ModeInfo],
+    table: &[(crate::eigen::Derivative, Vec<crate::eigen::Eigenvalue>)],
+    n: usize,
+    pairs_once: bool,
+) -> String {
     assert_eq!(modes.len(), infos.len(), "one info per mode");
     let num = |x: f64| {
         let t = format!("{x:.4e}");
@@ -381,6 +407,9 @@ pub fn sensitivity_report(
     };
     let mut out = format!(" Eigenvalue changes per unit derivative (top {n})\n");
     for (k, (m, info)) in modes.iter().zip(infos).enumerate() {
+        if pairs_once && m.value.im < 0.0 {
+            continue;
+        }
         out.push_str(&format!(
             "\n mode {}: {} ({:.4e}, {:.4e})\n",
             k + 1,

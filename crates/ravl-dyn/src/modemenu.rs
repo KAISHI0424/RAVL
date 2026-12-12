@@ -265,6 +265,108 @@ pub trait ModeSolver: std::fmt::Debug {
         approximate: bool,
         out: &mut String,
     ) -> Result<Vec<Mode>, String>;
+
+    /// MODE's `S` (`approximate` false) and `SC` on run case `ir`: the
+    /// run case's alpha, beta and rates set as the state `EXEC` starts
+    /// from, `EXEC` with MODE's 10 iterations (its text to `out`, the
+    /// converged values stored), then `SYSMAT`'s (or `APPMAT`'s) system
+    /// printed by `SYSSHO` ([`crate::listing::sys_text`]), returned.
+    ///
+    /// # Errors
+    /// As [`ModeSolver::eigenmodes`]; a solver that does not replay these
+    /// commands says so (the default).
+    fn system_text(
+        &mut self,
+        tables: &mut RunTables,
+        ir: usize,
+        approximate: bool,
+        out: &mut String,
+    ) -> Result<String, String> {
+        let _ = (tables, ir, approximate, out);
+        Err("MODE's S and SC are not replayed by this solver".to_string())
+    }
+}
+
+/// What MODE's `S` and `SC` left undone: the replay stops there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum SystemStop {
+    /// The input ended at the file name or the overwrite question.
+    InputEnded,
+    /// A file name was given but no [`EigSave`] to write it with.
+    NoFiles,
+    /// The solver stopped.
+    Solver(String),
+}
+
+/// MODE's `S` (`approximate` false) and `SC`: for `IRUNE`'s run case (all
+/// when 0) in order, " Run case  N...", `RUNCHK`, the solver's
+/// [`ModeSolver::system_text`] printed, then "Enter output filename (or
+/// <Return>): ". A blank answer goes on to the next case; a name writes
+/// the same text to that file (after `LOWRIT`'s question when it exists;
+/// an answer starting with `N` or `n` goes on to the next case) and
+/// returns to the menu without the remaining cases, as AVL's `GO TO 800`
+/// does; a file that cannot be made prints "* File OPEN error" and goes
+/// on. Leading and trailing blanks of the name are dropped (`STRIP`).
+// Ported from AVL 3.52 amode.f: MODE (commands S and SC)
+fn system_command<'i>(
+    s: &ModeSession,
+    cx: &mut ModeContext<'_>,
+    approximate: bool,
+    save: Option<&mut EigSave<'_>>,
+    input: &mut impl Iterator<Item = &'i str>,
+    out: &mut String,
+) -> Result<(), SystemStop> {
+    let solver = cx.solver.as_deref_mut().expect("checked by the caller");
+    let mut save = save;
+    let (ir1, ir2) = if s.irune == 0 {
+        (1, cx.tables.nrun)
+    } else {
+        (s.irune, s.irune)
+    };
+    let nv = solver.n_variables();
+    for ir in ir1..=ir2 {
+        out.push_str(&format!(
+            "\n Run case{}...\n",
+            ravl_io::fortran_fmt::fortran_i(ir as i64, 3)
+        ));
+        let icon = &cx.tables.icon[ir - 1];
+        if !run_check(&icon[..nv.min(icon.len())]) {
+            out.push_str(&ill_posed_message(ir));
+            continue;
+        }
+        let text = solver
+            .system_text(cx.tables, ir, approximate, out)
+            .map_err(SystemStop::Solver)?;
+        out.push_str(&text);
+        out.push_str("\n Enter output filename (or <Return>): ");
+        let line: String = input
+            .next()
+            .ok_or(SystemStop::InputEnded)?
+            .chars()
+            .take(256)
+            .collect();
+        let name = line.trim_matches(' ');
+        if name.is_empty() {
+            continue;
+        }
+        let Some(save) = save.as_deref_mut() else {
+            return Err(SystemStop::NoFiles);
+        };
+        if save.files.exists(name) {
+            let padded: String = format!("{:<256}", name).chars().take(256).collect();
+            let k = padded.find(' ').map_or(0, |k| k + 1);
+            out.push_str(&format!(" File  {} exists.  Overwrite?  Y\n", &padded[..k]));
+            let ans = input.next().ok_or(SystemStop::InputEnded)?;
+            if matches!(ans.chars().next(), Some('N' | 'n')) {
+                continue;
+            }
+        }
+        if save.files.write(name, &text).is_ok() {
+            return Ok(());
+        }
+        out.push_str(" * File OPEN error\n");
+    }
+    Ok(())
 }
 
 /// Why [`mode_session`] stopped before the blank line that leaves MODE.
@@ -274,9 +376,10 @@ pub enum ModeStop {
     InputEnded,
     /// The `M` command's `PARMOD` stopped.
     Parmod(ParmodStop),
-    /// A command RAVL does not replay here (system matrices, files,
-    /// plots: `S`, `SC`, `W`, `P`, `B`, `R`, `X`, `A`, `H`, `U`; `N` and
-    /// `C` without a [`ModeSolver`]), as `askc_split` gave it.
+    /// A command RAVL does not replay here (plots: `P`, `B`, `R`, `X`,
+    /// `A`, `H`, `U`; `N`, `C`, `S` and `SC` without a [`ModeSolver`];
+    /// `W` without an [`EigSave`]; a file name for `S` or `SC` without
+    /// one), as `askc_split` gave it.
     Unsupported(String),
     /// `N` or `C` stopped at what the [`ModeSolver`] does not replay.
     Solver(String),
@@ -562,6 +665,14 @@ pub fn mode_session_with_files<'i>(
                 let save = save.as_mut().expect("checked by the guard");
                 if save_command(s, cx.tables.nrun, cx.fildef, save, &mut lines, &mut out).is_err() {
                     break Err(ModeStop::InputEnded);
+                }
+            }
+            "S   " | "SC  " if cx.solver.is_some() => {
+                match system_command(s, cx, com == "SC  ", save.as_mut(), &mut lines, &mut out) {
+                    Ok(()) => {}
+                    Err(SystemStop::InputEnded) => break Err(ModeStop::InputEnded),
+                    Err(SystemStop::NoFiles) => break Err(ModeStop::Unsupported(com)),
+                    Err(SystemStop::Solver(e)) => break Err(ModeStop::Solver(e)),
                 }
             }
             "N   " | "C   " if cx.solver.is_some() => {

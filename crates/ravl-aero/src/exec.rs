@@ -1406,6 +1406,15 @@ impl Session {
         }
     }
 
+    /// Sets the angles (radians) and body rates (per unit length, AVL's
+    /// `WROT`) the next [`Session::exec`] starts from, leaving the
+    /// deflections, as MODE's `S` and `SC` do before `EXEC`.
+    pub fn set_flight_state(&mut self, alpha: f64, beta: f64, wrot: [f64; 3]) {
+        self.alpha = alpha;
+        self.beta = beta;
+        self.wrot = wrot;
+    }
+
     /// OPER's `I` command: clear the operating state (alpha, beta, the body
     /// rates and the deflections) to zero, so the next case starts as a new
     /// session does. The solver setup is kept. (AVL also zeroes `DELDES`,

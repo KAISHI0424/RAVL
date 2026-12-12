@@ -564,6 +564,38 @@ pub fn ground_lifting_line_loads(
     twist: impl Fn(f64) -> f64,
     n: usize,
 ) -> (f64, f64, f64) {
+    image_lifting_line_loads(chord, ar, h_over_b, -1.0, twist, n)
+}
+
+/// [`ground_lifting_line`] at depth `h_over_b` spans below a
+/// constant-pressure plane (a free surface at infinite Froude number):
+/// the trailing legs' images carry the same circulation (AVL's
+/// `IZsym = −1`), so they add downwash: `(CL, Cl, CDi)`. Far from the
+/// surface it is Prandtl's lifting line.
+///
+/// Source: as [`ground_lifting_line`]; the same-sign image of a
+/// constant-pressure boundary, Newman, *Marine Hydrodynamics*, section
+/// 6.18.
+pub fn free_surface_lifting_line_loads(
+    chord: impl Fn(f64) -> f64,
+    ar: f64,
+    h_over_b: f64,
+    twist: impl Fn(f64) -> f64,
+    n: usize,
+) -> (f64, f64, f64) {
+    image_lifting_line_loads(chord, ar, h_over_b, 1.0, twist, n)
+}
+
+/// The discrete image lifting line of [`ground_lifting_line_loads`] with
+/// image circulation factor `sign` (−1 solid wall, +1 constant pressure).
+fn image_lifting_line_loads(
+    chord: impl Fn(f64) -> f64,
+    ar: f64,
+    h_over_b: f64,
+    sign: f64,
+    twist: impl Fn(f64) -> f64,
+    n: usize,
+) -> (f64, f64, f64) {
     // Chord scaled to mean 1/AR (b = 1, S = 1/AR), as in the Fourier
     // solver.
     let m = 4000u32;
@@ -583,7 +615,7 @@ pub fn ground_lifting_line_loads(
     let d2 = 4.0 * h_over_b * h_over_b;
     let leg = |yc: f64, yl: f64| {
         let d = yc - yl;
-        1.0 / d - d / (d * d + d2)
+        1.0 / d + sign * (d / (d * d + d2))
     };
     // Downwash at horseshoe i's middle per unit circulation of j.
     let kernel: Vec<Vec<f64>> = mids
@@ -2207,6 +2239,36 @@ mod tests {
             // The ground cuts the induced drag at a given lift.
             let (cl, _, cdi) = ground_lifting_line_loads(ellipse, ar, 0.1, |_| 1.0, 400);
             assert!(cl * cl / (PI * ar * cdi) > 1.3, "{ar}: ground");
+        }
+    }
+
+    #[test]
+    fn free_surface_lifting_line_limits() {
+        let ellipse = |eta: f64| (1.0 - eta * eta).max(0.0).sqrt();
+        for ar in [4.0, 8.0] {
+            // Far from the surface: the free-air lifting line, as over the
+            // ground.
+            let far = free_surface_lifting_line_loads(ellipse, ar, 1e4, |_| 1.0, 400);
+            let gfar = ground_lifting_line_loads(ellipse, ar, 1e4, |_| 1.0, 400);
+            assert!(
+                (far.0 / gfar.0 - 1.0).abs() < 1e-6,
+                "{ar}: {far:?} {gfar:?}"
+            );
+            assert!(
+                (far.2 / gfar.2 - 1.0).abs() < 1e-5,
+                "{ar}: {far:?} {gfar:?}"
+            );
+            // Near it: less lift and more induced drag at a given lift,
+            // the opposite of the ground.
+            let mut last = far.0;
+            for hb in [1.0, 0.3, 0.1, 0.03] {
+                let (cl, _, cdi) = free_surface_lifting_line_loads(ellipse, ar, hb, |_| 1.0, 400);
+                let (gcl, _, gcdi) = ground_lifting_line_loads(ellipse, ar, hb, |_| 1.0, 400);
+                assert!(cl < last && gcl > far.0, "{ar} {hb}: {cl} {last} {gcl}");
+                last = cl;
+                let k = |cl: f64, cdi: f64| cdi / (cl * cl) * (PI * ar);
+                assert!(k(cl, cdi) > 1.0 && k(gcl, gcdi) < 1.0, "{ar} {hb}");
+            }
         }
     }
 

@@ -511,27 +511,30 @@ pub struct Listings {
     pub alpha_dot: bool,
 }
 
-/// `--polars` (T1032): the section polars and AVL's `UNITL` for the
-/// strips' Reynolds numbers.
+/// `--polars` (T1032): the section polars and the units of the run
+/// case's velocity and density and of the geometry (T1125:
+/// `ravl_aero::polar::unit_scales` of the `.mass` file, SI without one)
+/// for the strips' Reynolds numbers.
 struct Polars {
     span: ravl_aero::polar::SpanPolars,
-    unitl: f64,
+    scales: ravl_aero::polar::UnitScales,
 }
 
 /// Reads `--polars FILE` (T1032) for the configuration `file` at
 /// `avl_path`: the side file (its CSVs relative to it) and the `.mass`
-/// file's `Lunit`. `Err` holds the message.
+/// file's units (a unit name RAVL doesn't know is refused). `Err` holds
+/// the message.
 fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Result<Polars, String> {
     let shown = side.display();
     let text = std::fs::read_to_string(side).map_err(|e| format!("can't read {shown}: {e}"))?;
     let dir = side.parent().unwrap_or(Path::new(""));
     let span =
         ravl_aero::polar::read_side_file(&text, file, dir).map_err(|e| format!("{shown}: {e}"))?;
-    Ok(Polars {
-        span,
-        unitl: ravl_io::mass::read_mass_file(&companion_path(avl_path, "mass"))
-            .map_or(1.0, |m| m.length_unit.value),
-    })
+    let mass_path = companion_path(avl_path, "mass");
+    let mass = ravl_io::mass::read_mass_file(&mass_path).ok();
+    let scales = ravl_aero::polar::unit_scales(mass.as_ref())
+        .map_err(|e| format!("{}: {e}", mass_path.display()))?;
+    Ok(Polars { span, scales })
 }
 
 /// What a clamp note names, and whether a strip's lookup clamped it.
@@ -900,7 +903,7 @@ impl Model<'_> {
             return Ok(());
         };
         let (file, mesh) = (self.file, self.mesh);
-        let reynolds = self.strip_reynolds(case, polars.unitl)?;
+        let reynolds = self.strip_reynolds(case, polars.scales)?;
         let fail =
             |e: String| Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name));
         let prep = ravl_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
@@ -920,29 +923,38 @@ impl Model<'_> {
     }
 
     /// `--polars` (T1032): each strip's Reynolds number at run case
-    /// `case`'s velocity, the viscosity at its density's ISA altitude
-    /// (`ravl_aero::polar::strip_reynolds`), the chords times `unitl`.
-    fn strip_reynolds(&self, case: usize, unitl: f64) -> Result<Vec<f64>, Stop> {
-        use ravl_aero::polar::{isa, isa_altitude, strip_reynolds};
-        let (density, velocity) = self.density_velocity(case);
+    /// `case`'s velocity, the viscosity at its density's ISA altitude,
+    /// the velocity, density and chords turned into SI with `scales`
+    /// first (T1125: `ravl_aero::polar::strip_conditions_in_units`).
+    fn strip_reynolds(
+        &self,
+        case: usize,
+        scales: ravl_aero::polar::UnitScales,
+    ) -> Result<Vec<f64>, Stop> {
         let stop = |why: String| {
             Stop::Error(format!(
                 "run case {case} of {}: --polars needs {why}",
                 self.name
             ))
         };
-        if !(velocity.is_finite() && velocity > 0.0) {
-            return Err(stop(format!(
-                "a positive velocity for the strips' Reynolds numbers (it is {velocity})"
-            )));
-        }
-        let atmosphere = isa_altitude(density).ok().and_then(isa).ok_or_else(|| {
-            stop(format!(
-                "an ISA density: {}",
-                ravl_aero::polar::DensityOutsideIsa(density)
-            ))
-        })?;
-        Ok(strip_reynolds(self.mesh, velocity, unitl, &atmosphere))
+        // Without a run file, RUNINI's velocity 0.
+        let edited = self.edited_run(case);
+        let parval = match edited.as_ref().unwrap_or(self.run) {
+            RunFile::Read { tables, .. } => Some(tables.parval[case - 1]),
+            _ => None,
+        };
+        let velocity = parval.map_or(0.0, |p| p[Parameter::Velocity as usize]);
+        let parval = match parval {
+            Some(p) if velocity.is_finite() && velocity > 0.0 => p,
+            _ => {
+                return Err(stop(format!(
+                    "a positive velocity for the strips' Reynolds numbers (it is {velocity})"
+                )));
+            }
+        };
+        ravl_aero::polar::strip_conditions_in_units(self.mesh, &parval, scales)
+            .map(|c| c.reynolds)
+            .map_err(|e| stop(format!("an ISA density: {e}")))
     }
 
     /// The run case's density and velocity, which scale the HM table's
@@ -1212,7 +1224,7 @@ impl Model<'_> {
             // (a direct case's one step for the JSON's `trim`).
             Some(polars) => {
                 use ravl_aero::polar::{polar_drag, polar_moment, strip_weights};
-                let reynolds = self.strip_reynolds(case, polars.unitl)?;
+                let reynolds = self.strip_reynolds(case, polars.scales)?;
                 // The lattice was built from the same strips, so its stop
                 // came first.
                 let weights = strip_weights(file)
@@ -1579,7 +1591,7 @@ impl Model<'_> {
                         Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name))
                     };
                     let solution = if let Some(polars) = &self.polars {
-                        let reynolds = self.strip_reynolds(case, polars.unitl)?;
+                        let reynolds = self.strip_reynolds(case, polars.scales)?;
                         let prep = self.timed(SETUP_STAGE, || {
                             ravl_aero::Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref)
                         });
@@ -1687,7 +1699,7 @@ impl Model<'_> {
         let loads = match &self.polars {
             // T1112: the viscous loads from the section polars' drag.
             Some(polars) => {
-                let reynolds = self.strip_reynolds(case, polars.unitl)?;
+                let reynolds = self.strip_reynolds(case, polars.scales)?;
                 polar_loads(
                     &prep,
                     file,
@@ -1775,7 +1787,7 @@ impl Model<'_> {
         let (results, setups) = match &self.polars {
             // T1104: each state with the section polars, as `solve --polars`.
             Some(polars) => {
-                let reynolds = self.strip_reynolds(case, polars.unitl)?;
+                let reynolds = self.strip_reynolds(case, polars.scales)?;
                 let (results, setups, clamps) = self
                     .timed(GRID_STAGE, || {
                         polar_grid(

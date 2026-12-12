@@ -22,10 +22,11 @@ use ravl_geom::Vec3;
 use ravl_geom::mesh::Mesh;
 use ravl_io::case::{Case, RunFile, load};
 
-/// 1.225 kg/m^3 in the case's units (Munit = 1 kg, Lunit = 0.5 m), and
-/// 0.04 kg/m^3 (above 20 km) for the refusals.
-const RHO: f64 = 0.153125;
-const THIN: f64 = 0.005;
+/// 1.225 kg/m^3 (the run case's density is in the mass file's named
+/// units, kg and m; Lunit = 0.5 m scales only the geometry), and 0.04
+/// kg/m^3 (above 20 km) for the refusals.
+const RHO: f64 = 1.225;
+const THIN: f64 = 0.04;
 
 const AVL: &str = "Plane\n0.0\n0 0 0.0\n8.0 1.0 8.0\n0.3 0.0 0.0\n0.0\n\
                    SURFACE\nWing\n6 1.0 12 1.0\nYDUPLICATE\n0.0\nANGLE\n2.0\n\
@@ -46,7 +47,7 @@ fn run_file(rho: f64, cl: f64) -> String {
          alpha        ->  CL          =   {cl}\n beta         ->  beta        =   0.00000\n\
          pb/2V        ->  pb/2V       =   0.00000\n qc/2V        ->  qc/2V       =   0.00000\n\
          rb/2V        ->  rb/2V       =   0.00000\n elevator     ->  Cm pitchmom =   0.00000\n\n\
-         velocity  =   40.0000     Lunit/Tunit\n density   =   {rho}     Munit/Lunit^3\n\
+         velocity  =   40.0000     m/s\n density   =   {rho}     kg/m^3\n\
          X_cg      =  0.300000     Lunit\n"
     )
 }

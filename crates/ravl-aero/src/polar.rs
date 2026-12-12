@@ -2460,20 +2460,25 @@ pub fn strip_conditions_swept(
 /// (`Lunit = 1.0 ft` is 0.3048 m).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct UnitScales {
-    /// Metres per length unit.
+    /// Metres per `Lunit`, the `.avl` file's length unit (the mass
+    /// file's `Lunit` number times its unit name's size): for the
+    /// geometry.
     pub length: f64,
-    /// Kilograms per mass unit.
-    pub mass: f64,
-    /// Seconds per time unit.
-    pub time: f64,
+    /// Metres per second per velocity unit of the run case: AVL keeps the
+    /// velocity in the named units (`UNCHV`, the `Lunit` and `Tunit`
+    /// names, `m/s` for `Lunit = 0.3048 m`), not in `Lunit/Tunit`.
+    pub velocity: f64,
+    /// Kilograms per cubic metre per density unit of the run case (the
+    /// `Munit` name over the `Lunit` name cubed, `UNCHD`).
+    pub density: f64,
 }
 
 impl UnitScales {
     /// SI units throughout.
     pub const SI: Self = Self {
         length: 1.0,
-        mass: 1.0,
-        time: 1.0,
+        velocity: 1.0,
+        density: 1.0,
     };
 }
 
@@ -2527,8 +2532,11 @@ fn unit_size(which: &'static str, unit: &str) -> Result<f64, UnknownUnit> {
     Ok(size)
 }
 
-/// The [`UnitScales`] of a mass file (each unit line's number times its
-/// unit name's SI size); SI without a mass file.
+/// The [`UnitScales`] of a mass file; SI without one. As in AVL
+/// (`UNITSET`, `atrim.f`'s `SREFD = SREF*UNITL**2`), the geometry is in
+/// `Lunit` (the unit line's number times its name's size), while the run
+/// case's velocity and density are in the named units (`b737.mass`'s
+/// `Lunit = 0.3048 m` makes them m/s and kg/m^3).
 ///
 /// # Errors
 /// [`UnknownUnit`] for a unit name RAVL does not know.
@@ -2536,15 +2544,18 @@ pub fn unit_scales(mass: Option<&ravl_io::mass::MassFile>) -> Result<UnitScales,
     let Some(m) = mass else {
         return Ok(UnitScales::SI);
     };
+    let l = unit_size("Lunit", &m.length_unit.unit)?;
+    let mm = unit_size("Munit", &m.mass_unit.unit)?;
+    let t = unit_size("Tunit", &m.time_unit.unit)?;
     Ok(UnitScales {
-        length: m.length_unit.value * unit_size("Lunit", &m.length_unit.unit)?,
-        mass: m.mass_unit.value * unit_size("Munit", &m.mass_unit.unit)?,
-        time: m.time_unit.value * unit_size("Tunit", &m.time_unit.unit)?,
+        length: m.length_unit.value * l,
+        velocity: l / t,
+        density: mm / (l * l * l),
     })
 }
 
 /// [`strip_conditions_for_case`] for a run case in the case's own units:
-/// its velocity (`Lunit/Tunit`) and density (`Munit/Lunit^3`) and the
+/// its velocity and density (in the mass file's named units) and the
 /// geometry (`Lunit`) turned into SI with `scales` before the ISA
 /// altitude and the Reynolds numbers are found.
 ///
@@ -2558,8 +2569,8 @@ pub fn strip_conditions_in_units(
 ) -> Result<StripConditions, DensityOutsideIsa> {
     use ravl_dyn::sysmat::ip;
     let mut si = *parval;
-    si[ip::VEE] = parval[ip::VEE] * scales.length / scales.time;
-    si[ip::RHO] = parval[ip::RHO] * scales.mass / scales.length.powi(3);
+    si[ip::VEE] = parval[ip::VEE] * scales.velocity;
+    si[ip::RHO] = parval[ip::RHO] * scales.density;
     strip_conditions_for_case(mesh, &si, scales.length)
 }
 

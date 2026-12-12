@@ -18,7 +18,8 @@ use ravl_geom::Vec3;
 use ravl_geom::input::load_avl_bytes;
 use ravl_geom::mesh::Mesh;
 use ravl_testdata::{
-    EXTRA_SOLVER_CASES, SOLVER_CASES, SolverDump, VelRow, reference_solver, runs_dir, solver_rows,
+    EXTRA_SOLVER_CASES, SOLVER_CASES, SolverDump, VelRow, noise_unit_floor, reference_solver,
+    runs_dir, solver_rows,
 };
 
 fn load(case: &str) -> (ravl_io::avl::AvlFile, Mesh) {
@@ -47,30 +48,42 @@ fn parts(v: Vec3) -> [f64; 3] {
 /// array's peak: 1e-12 (CLAUDE.md), except d81 and its twin d81t, whose
 /// velocities from AVL's circulation differ by about 1e-12 of the peak on
 /// macOS; Kaishi allowed 1e-11 of the peak for d81 and then d81t on
-/// 2026-12-12 (Linux stays bit for bit).
+/// 2026-12-12 (Linux stays bit for bit). `gap`'s closely stacked wings
+/// differ by about 3e-12 of the peak; Kaishi allowed it 1e-11 too (T820,
+/// 2026-12-12).
 fn off_glibc_peak_tol(what: &str) -> f64 {
-    if what.starts_with("d81:") || what.starts_with("d81t:") {
+    if what.starts_with("d81:") || what.starts_with("d81t:") || what.starts_with("gap:") {
         1e-11
     } else {
         1e-12
     }
 }
 
+/// The largest component of AVL's velocity pairs.
+fn peak_of(want: &[AvlPair]) -> f64 {
+    want.iter()
+        .flat_map(|(c, v)| c.iter().chain(v))
+        .fold(0.0f64, |a, x| a.max(x.abs()))
+}
+
 /// Compares (control, bound) velocity pairs: within `tol` of the largest
 /// component of `want`, or bit for bit (Linux) when `tol` is `None`.
-fn compare(what: &str, got: &[Pair], want: &[AvlPair], tol: Option<f64>) {
+/// `largest` is the largest peak of the arrays `want` is one of (0 when it
+/// stands alone): off glibc, an array of rounding noise (h's side-velocity
+/// unit) is checked against Kaishi's absolute floor instead
+/// ([`noise_unit_floor`], T820).
+fn compare(what: &str, got: &[Pair], want: &[AvlPair], tol: Option<f64>, largest: f64) {
     assert_eq!(got.len(), want.len(), "{what}: count");
-    let peak = want
-        .iter()
-        .flat_map(|(c, v)| c.iter().chain(v))
-        .fold(0.0f64, |a, x| a.max(x.abs()));
+    let peak = peak_of(want);
+    let floor = noise_unit_floor(peak, largest).filter(|_| !ravl_testdata::GLIBC_MATH);
     for (i, ((gc, gv), (wc, wv))) in got.iter().zip(want).enumerate() {
         let g = parts(*gc).into_iter().chain(parts(*gv));
         for (k, (x, w)) in g.zip(wc.iter().chain(wv)).enumerate() {
-            let ok = match tol {
-                Some(t) => (x - w).abs() <= t * peak,
-                None if ravl_testdata::GLIBC_MATH => x.to_bits() == w.to_bits(),
-                None => (x - w).abs() <= off_glibc_peak_tol(what) * peak,
+            let ok = match (tol, floor) {
+                (_, Some(f)) => (x - w).abs() <= f,
+                (Some(t), None) => (x - w).abs() <= t * peak,
+                (None, None) if ravl_testdata::GLIBC_MATH => x.to_bits() == w.to_bits(),
+                (None, None) => (x - w).abs() <= off_glibc_peak_tol(what) * peak,
             };
             assert!(ok, "{what}, entry {}, component {k}: {x:e} vs {w:e}", i + 1);
         }
@@ -94,7 +107,7 @@ fn sampled(p: &PointVelocities, rows: &[VelRow]) -> (Vec<Pair>, Vec<AvlPair>) {
 
 fn check(case: &str, d: &SolverDump, v: &Velocities, tol: Option<f64>) -> usize {
     let mut n = 0;
-    compare(&format!("{case}: VEL"), &pairs(&v.total), &d.vel, tol);
+    compare(&format!("{case}: VEL"), &pairs(&v.total), &d.vel, tol, 0.0);
     n += d.vel.len();
     if d.nbody > 0 {
         compare(
@@ -102,6 +115,7 @@ fn check(case: &str, d: &SolverDump, v: &Velocities, tol: Option<f64>) -> usize 
             &pairs(&v.bodies),
             &d.vel_bodies,
             tol,
+            0.0,
         );
         n += d.vel_bodies.len();
     } else {
@@ -122,10 +136,18 @@ fn check(case: &str, d: &SolverDump, v: &Velocities, tol: Option<f64>) -> usize 
     ];
     for (key, ours, avl) in groups {
         assert_eq!(ours.len(), avl.len(), "{case}: {key}");
+        // The unit velocities are judged against the largest unit (T820).
+        let largest = if key == "VELU" {
+            avl.iter()
+                .map(|rs| peak_of(&rs.iter().map(|r| (r.1, r.2)).collect::<Vec<_>>()))
+                .fold(0.0f64, f64::max)
+        } else {
+            0.0
+        };
         for (k, (p, rs)) in ours.iter().zip(avl).enumerate() {
             assert_eq!(rs.iter().map(|r| r.0).collect::<Vec<_>>(), rows);
             let (g, w) = sampled(p, rs);
-            compare(&format!("{case}: {key} {}", k + 1), &g, &w, tol);
+            compare(&format!("{case}: {key} {}", k + 1), &g, &w, tol, largest);
             n += rs.len();
         }
     }

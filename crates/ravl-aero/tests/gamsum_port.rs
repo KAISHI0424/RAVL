@@ -61,11 +61,7 @@ fn close_unit(what: &str, got: &[f64], want: impl Iterator<Item = f64>, largest:
         _ => 1e-10 * peak,
     };
     for (i, (g, w)) in got.iter().zip(&want).enumerate() {
-        assert!(
-            (g - w).abs() <= tol,
-            "{what} {}: {g:e} vs {w:e}",
-            i + 1
-        );
+        assert!((g - w).abs() <= tol, "{what} {}: {g:e} vs {w:e}", i + 1);
     }
 }
 

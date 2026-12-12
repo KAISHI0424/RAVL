@@ -637,6 +637,31 @@ impl Derivative {
     }
 }
 
+/// The damping-ratio and natural-frequency changes of a sensitivity
+/// table ([`sensitivity_table`] or [`sparse_sensitivity_table`]): each
+/// entry through [`damping_change`] with its mode's eigenvalue, `None` for
+/// a real mode (its damping ratio has no first-order change). One row per
+/// derivative, one entry per mode, in the table's order. A RAVL addition.
+#[must_use]
+pub fn damping_table(
+    modes: &[Mode],
+    table: &[(Derivative, Vec<Eigenvalue>)],
+) -> Vec<(Derivative, Vec<Option<DampingChange>>)> {
+    table
+        .iter()
+        .map(|(d, row)| {
+            (
+                *d,
+                modes
+                    .iter()
+                    .zip(row)
+                    .map(|(m, e)| damping_change(m.value, *e).ok())
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
 /// [`sensitivity_table`] without dense products: each derivative's
 /// [`crate::sysmat::derivative_pattern`] has at most three nonzero entries
 /// ([`crate::sysmat::derivative_entries`]) (one

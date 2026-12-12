@@ -5,7 +5,8 @@
 //! numbers (`strip_conditions_in_units`); the trimmed state and the
 //! short-period and phugoid eigenvalues of both, printed in the doc's
 //! table, which this test reads back (drift above 1e-6 fails). Zero-cd,
-//! zero-cm polars give AVL's trim bit for bit.
+//! zero-cm polars give AVL's trim bit for bit. T1131: the doc's second table
+//! (sweep theory on b737) and the wing strips' sweep cosines.
 
 mod common;
 
@@ -192,6 +193,111 @@ fn b737_trim_and_modes_with_polars() {
         assert_eq!(cells.len(), 3, "{line}");
         for (got, want) in cells.iter().zip([a[k], b[k], b[k] - a[k]]) {
             assert!((got - want).abs() <= 1e-6, "{}: {got} vs {want}", LABELS[k]);
+        }
+    }
+}
+
+/// T1131: simple sweep theory on b737. Each wing strip's
+/// `quarter_chord_sweep_cos` equals the cosine of its section interval's
+/// quarter-chord sweep computed from the `.avl` sections (with the
+/// surface's SCALE) to 1e-12; at AVL's trimmed state of run case 1 the
+/// polar session solved with and without `PolarSession::swept` gives the
+/// profile drag and the moment of the doc's second table (drift above
+/// 1e-6 fails).
+#[test]
+fn b737_sweep_theory() {
+    use ravl_aero::polar::{quarter_chord_sweep_cos, strip_weights};
+    let (case, mesh) = load_case("b737");
+    let RunFile::Read { tables, .. } = &case.run else {
+        panic!("b737 has a .run file");
+    };
+    let parval = tables.parval[0];
+    let mass = case.mass.as_ref().expect("b737.mass");
+    // The wing strips' cosines from the sections.
+    let weights = strip_weights(&case.avl).unwrap();
+    let wing = &case.avl.surfaces[0];
+    assert_eq!(wing.name.trim(), "Wing");
+    let mut wing_strips = 0;
+    for (j, w) in weights.iter().enumerate() {
+        if w.surface != 0 {
+            continue;
+        }
+        wing_strips += 1;
+        let (a, b) = (&wing.sections[w.section], &wing.sections[w.section + 1]);
+        let sc = wing.scale;
+        let c4 = |s: &ravl_io::avl::Section| s.xle[0] * sc[0] + 0.25 * s.chord * sc[0];
+        let dx = c4(b) - c4(a);
+        let dyz = ((b.xle[1] - a.xle[1]) * sc[1]).hypot((b.xle[2] - a.xle[2]) * sc[2]);
+        let want = 1.0 / (dx / dyz).mul_add(dx / dyz, 1.0).sqrt();
+        let got = quarter_chord_sweep_cos(&mesh.strips[j]);
+        assert!((got - want).abs() <= 1e-12, "strip {j}: {got} vs {want}");
+    }
+    assert!(wing_strips > 0);
+    // Plain and swept polar sessions at AVL's trimmed state.
+    let run = case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
+    let deldes = vec![0.0; mesh.n_designs];
+    let trimmed = Session::new()
+        .exec(
+            &case.avl,
+            &mesh,
+            &run,
+            &deldes,
+            TRIM_ITERATIONS,
+            AxisOptions::default(),
+        )
+        .unwrap();
+    let p = Prepared::new(&case.avl, &mesh, run.mach, run.xyz_ref, run.xyz_ref).unwrap();
+    let conditions =
+        strip_conditions_in_units(&mesh, &parval, unit_scales(Some(mass)).unwrap()).unwrap();
+    let polars = SpanPolars {
+        tables: vec![read_polar_csv(&table()).unwrap()],
+        sections: case
+            .avl
+            .surfaces
+            .iter()
+            .map(|s| vec![Some(0); s.sections.len()])
+            .collect(),
+    };
+    let plain = PolarSession::new(polars, &case.avl, &mesh, conditions).unwrap();
+    let swept = plain.clone().swept(&mesh);
+    let at = |s: &PolarSession| {
+        let sol = s
+            .solve(&p, &case.avl, &mesh, &trimmed.point, &deldes)
+            .unwrap();
+        let l = &sol.totals.loads;
+        [sol.totals.cdv, l.cd, l.cl, l.cm.y]
+    };
+    let (a, b) = (at(&plain), at(&swept));
+    const SWEEP_LABELS: [&str; 4] = ["profile CD", "total CD", "total CL", "total Cm"];
+    for k in 0..4 {
+        eprintln!(
+            "| {} | {:.6} | {:.6} | {:.6} |",
+            SWEEP_LABELS[k],
+            a[k],
+            b[k],
+            b[k] - a[k]
+        );
+    }
+    let doc = std::fs::read_to_string(workspace_root().join("docs/polars.md")).unwrap();
+    let doc = doc.replace("\r\n", "\n");
+    for k in 0..4 {
+        let line = doc
+            .lines()
+            .find(|l| l.starts_with(&format!("| {} |", SWEEP_LABELS[k])))
+            .unwrap_or_else(|| panic!("docs/polars.md: no row {}", SWEEP_LABELS[k]));
+        let cells: Vec<f64> = line
+            .split('|')
+            .skip(2)
+            .filter(|c| !c.trim().is_empty())
+            .map(|c| c.trim().parse().unwrap())
+            .collect();
+        assert_eq!(cells.len(), 3, "{line}");
+        for (got, want) in cells.iter().zip([a[k], b[k], b[k] - a[k]]) {
+            assert!(
+                (got - want).abs() <= 1e-6,
+                "{}: {got} vs {want}",
+                SWEEP_LABELS[k]
+            );
         }
     }
 }

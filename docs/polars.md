@@ -292,6 +292,21 @@ from the table by more than 1e-6.
 | phugoid, real (1/s) | -0.000989 | -0.002916 | -0.001927 |
 | phugoid, imaginary (rad/s) | 0.051791 | 0.051071 | -0.000720 |
 
+With simple sweep theory on (`PolarSession::swept`) the same polars,
+solved at AVL's trimmed state of run case 1 (alpha 1.918 degrees,
+elevator 0.897 degrees), give each strip's section values at its
+quarter-chord sweep: the profile drag and the section moments shrink by
+cos^2 of the sweep, and the strips' Mach numbers by cos. Each wing strip's
+cosine equals the one computed from its section interval in `b737.avl`
+(with the surface's SCALE) to 1e-12. The same test checks this table.
+
+| Value | polars | polars, swept | change |
+| --- | --- | --- | --- |
+| profile CD | 0.019834 | 0.013756 | -0.006078 |
+| total CD | 0.030363 | 0.024285 | -0.006078 |
+| total CL | 0.544438 | 0.544438 | 0.000000 |
+| total Cm | -0.400078 | -0.280643 | 0.119435 |
+
 ## Tests
 
 The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,

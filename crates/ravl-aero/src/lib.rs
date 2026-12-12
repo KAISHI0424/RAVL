@@ -255,7 +255,7 @@ pub use linsolve::{CONDITION_WARNING, ConditionWarning, Lu, LuError};
 pub use listings::{Listing, NoMrfFile, SolvedState};
 pub use mach::{MachError, prandtl_glauert};
 pub use modeanim::{AnimationError, MODE_ITERATIONS, ModeAnimation, mode_animation};
-pub use modeinputs::sys_inputs;
+pub use modeinputs::{case_parameters, case_sys_inputs, sys_inputs};
 pub use mrf::{
     body_axis_derivatives_mrf, body_forces_mrf, body_moment_derivatives_mrf, element_forces_mrf,
     hinge_moments_mrf, shear_bending_mrf, spanload_mrf, stability_derivatives_mrf,

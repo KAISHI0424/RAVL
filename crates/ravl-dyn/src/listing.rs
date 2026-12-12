@@ -437,3 +437,133 @@ fn report(
     }
     out
 }
+
+/// The header of [`sensitivity_csv`].
+pub const SENSITIVITY_CSV_HEADER: &str = "mode,name,derivative,d_real,d_imag,d_damping,d_freq";
+
+/// One row of [`sensitivity_csv`], as [`read_sensitivity_csv`] reads it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SensitivityRow {
+    /// The mode's number, from 1.
+    pub mode: usize,
+    /// The mode's name ([`crate::names::ModeName::label`]).
+    pub name: String,
+    /// The derivative's name ([`crate::eigen::Derivative::name`]).
+    pub derivative: String,
+    /// The eigenvalue's change per unit derivative.
+    pub change: crate::eigen::Eigenvalue,
+    /// The damping-ratio and natural-frequency changes; `None` for a real
+    /// mode.
+    pub damping: Option<crate::eigen::DampingChange>,
+}
+
+/// A sensitivity table as CSV ([`SENSITIVITY_CSV_HEADER`]): one row per
+/// mode and derivative, modes in order and derivatives in the table's
+/// order, numbers in Rust's shortest round-trip form, the damping columns
+/// empty for a real mode. A RAVL addition.
+///
+/// # Panics
+/// When `modes`, `infos` and the table's rows differ in length.
+#[must_use]
+pub fn sensitivity_csv(
+    modes: &[Mode],
+    infos: &[crate::names::ModeInfo],
+    table: &[(crate::eigen::Derivative, Vec<crate::eigen::Eigenvalue>)],
+) -> String {
+    assert_eq!(modes.len(), infos.len(), "one info per mode");
+    let mut out = format!("{SENSITIVITY_CSV_HEADER}\n");
+    for (k, (m, info)) in modes.iter().zip(infos).enumerate() {
+        for (d, row) in table {
+            let e = row[k];
+            out.push_str(&format!(
+                "{},{},{},{},{}",
+                k + 1,
+                info.name.label(),
+                d.name(),
+                e.re,
+                e.im
+            ));
+            match crate::eigen::damping_change(m.value, e) {
+                Ok(c) => out.push_str(&format!(",{},{}\n", c.damping_ratio, c.natural_frequency)),
+                Err(_) => out.push_str(",,\n"),
+            }
+        }
+    }
+    out
+}
+
+/// Reads [`sensitivity_csv`]'s text back.
+///
+/// # Errors
+/// [`SensitivityCsvError`]: the line of a wrong header or of a row that is
+/// not seven fields, a mode number, two names and two (or four) numbers.
+pub fn read_sensitivity_csv(text: &str) -> Result<Vec<SensitivityRow>, SensitivityCsvError> {
+    let err = |line: usize, message: &str| SensitivityCsvError {
+        line,
+        message: message.to_string(),
+    };
+    let mut lines = text.lines();
+    if lines.next().map(|l| l.trim_end_matches('\r')) != Some(SENSITIVITY_CSV_HEADER) {
+        return Err(err(
+            1,
+            &format!("expected the header {SENSITIVITY_CSV_HEADER}"),
+        ));
+    }
+    let mut rows = Vec::new();
+    for (i, line) in lines.enumerate() {
+        let n = i + 2;
+        let f: Vec<&str> = line.trim_end_matches('\r').split(',').collect();
+        if f.len() != 7 {
+            return Err(err(n, &format!("expected 7 fields, found {}", f.len())));
+        }
+        let num = |t: &str| {
+            t.parse::<f64>()
+                .map_err(|_| err(n, &format!("not a number: {t:?}")))
+        };
+        let mode = f[0]
+            .parse::<usize>()
+            .ok()
+            .filter(|&m| m > 0)
+            .ok_or_else(|| err(n, &format!("not a mode number: {:?}", f[0])))?;
+        if f[1].is_empty() || f[2].is_empty() {
+            return Err(err(n, "empty name"));
+        }
+        let change = crate::eigen::Eigenvalue {
+            re: num(f[3])?,
+            im: num(f[4])?,
+        };
+        let damping = match (f[5], f[6]) {
+            ("", "") => None,
+            (z, w) => Some(crate::eigen::DampingChange {
+                damping_ratio: num(z)?,
+                natural_frequency: num(w)?,
+            }),
+        };
+        rows.push(SensitivityRow {
+            mode,
+            name: f[1].to_string(),
+            derivative: f[2].to_string(),
+            change,
+            damping,
+        });
+    }
+    Ok(rows)
+}
+
+/// Why [`read_sensitivity_csv`] refused a text: the 1-based line and what
+/// was wrong there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SensitivityCsvError {
+    /// The line, from 1.
+    pub line: usize,
+    /// What was wrong.
+    pub message: String,
+}
+
+impl std::fmt::Display for SensitivityCsvError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "line {}: {}", self.line, self.message)
+    }
+}
+
+impl std::error::Error for SensitivityCsvError {}

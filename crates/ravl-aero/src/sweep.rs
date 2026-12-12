@@ -532,3 +532,133 @@ pub fn bind_points(
         })
         .collect())
 }
+
+/// Why [`sweep_file_csv`] stopped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SweepFileError {
+    /// A parameter name ([`bind_points`]).
+    Bind(BindError),
+    /// An `[output]` column that is none of [`OUTPUTS`] and
+    /// [`DERIVATIVES`].
+    Column(String),
+}
+
+impl std::fmt::Display for SweepFileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bind(e) => e.fmt(f),
+            Self::Column(c) => write!(
+                f,
+                "[output] column `{c}` is none of {} and {}",
+                OUTPUTS.join(", "),
+                DERIVATIVES.join(", ")
+            ),
+        }
+    }
+}
+
+impl std::error::Error for SweepFileError {}
+
+/// A sweep file's run-case points solved, as CSV: one column per
+/// parameter (its path, the point's value in the file's units), then the
+/// `[output]` columns in their order ([`OUTPUTS`] when none are given),
+/// then `error`. The points come from [`bind_points`] on `base` and
+/// `base_deldes`, are solved with [`solve_grid`] (one call per distinct
+/// set of design changes, `fast` as it takes it) and written in the
+/// sweep's order; numbers in Rust's shortest round-trip form, a failed
+/// state with empty outputs and its error text.
+///
+/// # Errors
+/// [`SweepFileError`]: an unknown parameter name or output column.
+pub fn sweep_file_csv(
+    sweep: &ravl_io::sweep::SweepFile,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    base: &crate::exec::CaseValues,
+    base_deldes: &[f64],
+    axes: AxisOptions,
+    fast: bool,
+) -> Result<String, SweepFileError> {
+    let columns: Vec<String> = if sweep.columns.is_empty() {
+        OUTPUTS.iter().map(|s| (*s).to_string()).collect()
+    } else {
+        sweep.columns.clone()
+    };
+    let mut pick = Vec::with_capacity(columns.len());
+    for c in &columns {
+        match (
+            OUTPUTS.iter().position(|o| o == c),
+            DERIVATIVES.iter().position(|o| o == c),
+        ) {
+            (Some(k), _) => pick.push((false, k)),
+            (None, Some(k)) => pick.push((true, k)),
+            _ => return Err(SweepFileError::Column(c.clone())),
+        }
+    }
+    let with_derivatives = pick.iter().any(|(d, _)| *d);
+    let controls = file.control_names();
+    let designs = file.design_names();
+    let bound =
+        bind_points(sweep, base, base_deldes, &controls, &designs).map_err(SweepFileError::Bind)?;
+    let points: Vec<OperatingPoint> = bound
+        .iter()
+        .map(|(v, _)| v.point(&file.header, axes))
+        .collect();
+    // One solve_grid per distinct design-change set, results in order.
+    let mut results: Vec<Option<Result<Solution, SolveError>>> = vec![None; points.len()];
+    let mut done = vec![false; points.len()];
+    for i in 0..points.len() {
+        if done[i] {
+            continue;
+        }
+        let key: Vec<u64> = bound[i].1.iter().map(|x| x.to_bits()).collect();
+        let members: Vec<usize> = (i..points.len())
+            .filter(|&j| {
+                !done[j]
+                    && bound[j]
+                        .1
+                        .iter()
+                        .map(|x| x.to_bits())
+                        .eq(key.iter().copied())
+            })
+            .collect();
+        let pts: Vec<OperatingPoint> = members.iter().map(|&j| points[j].clone()).collect();
+        let (solved, _) = solve_grid(file, mesh, &pts, &bound[i].1, fast);
+        for (j, r) in members.into_iter().zip(solved) {
+            results[j] = Some(r);
+            done[j] = true;
+        }
+    }
+    let refs = crate::exec::references(&file.header);
+    let mut out: Vec<String> = sweep.parameters.iter().map(|p| p.path.clone()).collect();
+    out.extend(columns.iter().cloned());
+    out.push("error".to_string());
+    let mut text = out.join(",");
+    text.push('\n');
+    for ((row_values, p), r) in sweep.points().iter().zip(&points).zip(&results) {
+        let r = r.as_ref().expect("every point solved");
+        let row = if with_derivatives {
+            row_with_derivatives(p, r, refs, axes)
+        } else {
+            row(p, r)
+        };
+        let mut cells: Vec<String> = row_values.iter().map(f64::to_string).collect();
+        match &row.result {
+            Ok(v) => {
+                let d = row.derivatives.unwrap_or([f64::NAN; 6]);
+                cells.extend(
+                    pick.iter()
+                        .map(|&(is_d, k)| if is_d { d[k] } else { v[k] }.to_string()),
+                );
+                cells.push(String::new());
+            }
+            Err(e) => {
+                cells.extend(pick.iter().map(|_| String::new()));
+                cells.push(e.clone());
+            }
+        }
+        text.push_str(&cells.join(","));
+        text.push('\n');
+    }
+    Ok(text)
+}

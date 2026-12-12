@@ -90,7 +90,11 @@ A sweep file (TOML, described in docs/sweep.md) lists parameters by name.
 (`ravl_aero::exec::CaseValues`) by the names of `RUN_CASE_NAMES`
 (`alpha`, `beta` in degrees, `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo`), then
 the file's control and design names; any other name gives a `BindError`
-with the parameter's line.
+with the parameter's line. `sweep_file_csv` solves the bound points
+(`solve_grid`, one call per set of design changes) and writes one row per
+point: the parameters' values, the `[output]` columns (any of `OUTPUTS`
+and `DERIVATIVES`, `OUTPUTS` when none are given) and `error`; an unknown
+column gives a `SweepFileError`.
 
 ## Tests
 
@@ -103,3 +107,4 @@ with the parameter's line.
 - `prepared_moved.rs`: a moved setup against a fresh one.
 - `batch_listings.rs`: one MRF file per state.
 - `sweep_bind.rs`: sweep-file names set their fields; unknown names.
+- `sweep_file_solve.rs`: sweep-file rows against `solve_grid`.

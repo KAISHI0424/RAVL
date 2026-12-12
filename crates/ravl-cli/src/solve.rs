@@ -700,7 +700,7 @@ type PolarState =
 /// `--polars` (T1100): the strips (numbered from 1, runs as `a-b`) whose
 /// polar lookups went past a table's edge, by what was outside: the lift
 /// coefficient, the Reynolds number, the Mach number.
-fn clamp_note(clamps: &ravl_aero::polar::StripClamps) -> String {
+pub(crate) fn clamp_note(clamps: &ravl_aero::polar::StripClamps) -> String {
     let kinds: [ClampKind; 3] = [
         ("lift coefficient", |c| c.cl),
         ("Reynolds number", |c| c.reynolds),

@@ -1184,7 +1184,18 @@ fn polars_output() {
         std::fs::copy(data.join(from), dir.join(to)).unwrap();
     }
     let args = ["polars", "polar.avl", "--alpha=-2,0,6", "-q"];
-    let v = ravl(&dir, &[&args[..], &["--json"]].concat());
+    // T1169: the clamp notes are its only stderr lines.
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args([&args[..], &["--json"]].concat())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    for line in String::from_utf8(out.stderr).unwrap().lines() {
+        assert!(line.starts_with("ravl polars: warning: "), "{line}");
+    }
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(check_against(&v, &s), None);
     assert_eq!(v["file"], "polar.avl");
     assert_eq!(v["run"], "polar.run");

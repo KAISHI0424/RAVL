@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use assert_cmd::Command;
-use ravl_aero::polar::PolarSession;
+use ravl_aero::polar::{Clamped, PolarSession, StripClamps, solve_with_span_polars_clamps};
 use ravl_aero::{AxisOptions, OperatingPoint, Prepared, Session, TRIM_ITERATIONS};
 use ravl_geom::mesh::Mesh;
 use ravl_testdata::{runs_dir, workspace_root};
@@ -59,9 +59,16 @@ fn scratch(tag: &str) -> PathBuf {
     d
 }
 
-/// The library's CSV for `name` in `dir` about `base` (the run case's
-/// state when `None`: as given, else trimmed from a fresh session).
+/// The library's CSV for `name` in `dir` about the run case's state (as
+/// given, else trimmed from a fresh session).
 fn library(dir: &Path, name: &str, alphas: &[f64]) -> String {
+    library_with_clamps(dir, name, alphas).0
+}
+
+/// [`library`] and each state's clamped strips
+/// (`solve_with_span_polars_clamps` with the session's polars and
+/// Reynolds numbers at that state).
+fn library_with_clamps(dir: &Path, name: &str, alphas: &[f64]) -> (String, Vec<StripClamps>) {
     let case = ravl_io::case::load(&dir.join(format!("{name}.avl"))).unwrap();
     let mesh = Mesh::from_avl(&case.avl, dir, false).unwrap();
     let session = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
@@ -88,9 +95,26 @@ fn library(dir: &Path, name: &str, alphas: &[f64]) -> String {
         })
         .collect();
     let prep = Prepared::new(&case.avl, &mesh, base.mach, base.xyz_ref, base.xyz_ref).unwrap();
-    session
+    let clamps = points
+        .iter()
+        .map(|p| {
+            solve_with_span_polars_clamps(
+                &prep,
+                &case.avl,
+                &mesh,
+                p,
+                &[],
+                Some(&session.polars),
+                &session.conditions.reynolds,
+            )
+            .unwrap()
+            .1
+        })
+        .collect();
+    let csv = session
         .strip_polars_csv_for(&prep, &case.avl, &mesh, &points)
-        .unwrap()
+        .unwrap();
+    (csv, clamps)
 }
 
 fn ok(dir: &Path, args: &[&str]) -> String {
@@ -199,4 +223,90 @@ fn refusals() {
         text(&out.stderr),
         "ravl polars: testcdcl-section.run has 1 run case, not 2\n"
     );
+}
+
+/// What a clamp note names, and whether a strip clamped it.
+type ClampKind = fn(&Clamped) -> bool;
+
+/// The strips (from 1) a clamp note names for one kind (`lift
+/// coefficient`, `Reynolds number`, `Mach number`), runs `a-b` expanded.
+fn noted(note: &str, kind: &str) -> Vec<usize> {
+    let Some(at) = note.find(&format!("{kind} on strip")) else {
+        return Vec::new();
+    };
+    let rest = &note[at..];
+    let rest = &rest[rest.find(' ').unwrap()..];
+    let list = rest
+        .trim_start_matches(|c: char| !c.is_ascii_digit())
+        .split([';', ')'])
+        .next()
+        .unwrap();
+    let mut out = Vec::new();
+    for part in list.split(", ") {
+        match part.split_once('-') {
+            Some((a, b)) => out.extend(a.parse::<usize>().unwrap()..=b.parse().unwrap()),
+            None => out.push(part.parse().unwrap()),
+        }
+    }
+    out
+}
+
+/// T1169: one note per alpha whose solve clamped a lookup, naming exactly
+/// the library's clamped strips at that state, by kind; nothing for an
+/// alpha without clamps.
+#[test]
+fn clamp_notes_name_the_library_clamps() {
+    let d = scratch("clamps");
+    for (name, alphas, arg) in [
+        (
+            "testcdcl-section",
+            &[-2.0, 0.0, 4.0, 30.0][..],
+            "--alpha=-2,0,4,30",
+        ),
+        ("test", &[0.0, 10.0, 20.0][..], "--alpha=0,10,20"),
+    ] {
+        let (csv, clamps) = library_with_clamps(&d, name, alphas);
+        let out = ravl(&d, &["polars", &format!("{name}.avl"), arg, "-q"]);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        assert_eq!(text(&out.stdout), csv, "{name}");
+        let err = text(&out.stderr);
+        let mut lines = err.lines();
+        for (a, c) in alphas.iter().zip(&clamps) {
+            if c.is_empty() {
+                continue;
+            }
+            let line = lines.next().unwrap_or_else(|| panic!("{name} {a}: {err}"));
+            let head = format!(
+                "ravl polars: warning: run case 1 of {name}.avl at alpha {a}: \
+                 section polars read past their tables' edges ("
+            );
+            assert!(line.starts_with(&head), "{line}");
+            let kinds: [(&str, ClampKind); 3] = [
+                ("lift coefficient", |k| k.cl),
+                ("Reynolds number", |k| k.reynolds),
+                ("Mach number", |k| k.mach),
+            ];
+            for (kind, on) in kinds {
+                let want: Vec<usize> = c
+                    .iter()
+                    .filter(|(_, k)| on(k))
+                    .map(|(j, _)| j + 1)
+                    .collect();
+                assert_eq!(noted(line, kind), want, "{name} {a} {kind}");
+            }
+        }
+        assert_eq!(lines.next(), None, "{name}: {err}");
+    }
+    // The cases the page's acceptance names: section clamps only at 30
+    // degrees (its first nine strips' cl); more of test.avl's wing and
+    // tail strips clamp cl at 20 degrees than at 0.
+    let (_, c) = library_with_clamps(&d, "testcdcl-section", &[-2.0, 0.0, 4.0, 30.0]);
+    assert!(c[..3].iter().all(Vec::is_empty));
+    assert_eq!(
+        c[3].iter().map(|&(j, k)| (j, k.cl)).collect::<Vec<_>>(),
+        (0..9).map(|j| (j, true)).collect::<Vec<_>>()
+    );
+    let (_, c) = library_with_clamps(&d, "test", &[0.0, 20.0]);
+    let cl = |c: &StripClamps| c.iter().filter(|(_, k)| k.cl).count();
+    assert!(cl(&c[0]) < cl(&c[1]) && cl(&c[1]) > 10, "{c:?}");
 }

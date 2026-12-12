@@ -121,6 +121,30 @@ pub fn run(
         Ok(c) => c,
         Err(e) => return fail(format!("run case {case} of {}: {e}", path.display())),
     };
+    // T1169: the strips whose lookups went past a table's edge at each
+    // alpha, as `solve --polars` notes them (the same solves: the session
+    // is not swept, so every strip's Mach number is the run case's, and
+    // no design deflections, as `strip_polars_csv_for` solves).
+    let clamps = ravl_aero::polar::solve_batch_with_polars_clamps(
+        &prep,
+        file,
+        mesh,
+        &points,
+        &[],
+        Some(&session.polars),
+        &session.conditions.reynolds,
+    );
+    for (a, r) in alphas.iter().zip(&clamps) {
+        if let Ok((_, c)) = r
+            && !c.is_empty()
+        {
+            eprintln!(
+                "ravl polars: warning: run case {case} of {} at alpha {a}: {}",
+                path.display(),
+                crate::solve::clamp_note(c)
+            );
+        }
+    }
     let text = if json {
         let mut t = polars_json(&csv, alphas, (path, &loaded.run_name, &side), case).to_string();
         t.push('\n');

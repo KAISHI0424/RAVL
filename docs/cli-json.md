@@ -293,7 +293,8 @@ numbers at full precision with the geometry JSON's rules. The schema is
 {"cases":[{"case":1,"controls":[{"CD":0.0017414141978190436,"CDff":0.0020613091003492587,"CL":0.04868550012404644,...,"name":"flap"},...],"derivatives":{"CDa":0.1978418443212564,...},"designs":[],"listing":"ST","neutral_point":0.5991350812171977,"spiral":1.6542724032275364}],"file":"test.avl","run":"test.run","skipped":[]}
 ```
 
-`file`, `run` and `skipped` are as for `ravl solve --json`. Each case
+`file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
+`ravl solve --json`. Each case
 holds `case` (from 1), `listing` and the listing's numbers under AVL's
 names:
 
@@ -324,7 +325,8 @@ shortened (`...`):
 {"cases":[{"Cref":11.0,"Sref":1260.0,"case":1,"density":0.38,"hinges":[{"chinge":-0.005992503801956348,"deflection":0.0,"moment":-986291.2195044905,"name":"slat"},...],"velocity":250.0}],"file":"b737.avl","run":"b737.run","skipped":[]}
 ```
 
-`file`, `run` and `skipped` are as for `ravl solve --json`. Each case
+`file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
+`ravl solve --json`. Each case
 holds `case` (from 1), `Sref` and `Cref` (the `.avl` file's), `density`
 and `velocity` (the run case's; 1 and 0 without a run file, as AVL starts
 up), and `hinges`: per control, in the `.avl` file's order, its `name`,
@@ -347,7 +349,8 @@ schema is `docs/schema/shear.schema.json`. For `test.avl`, shortened
 {"cases":[{"Bref":10.0,"CL":0.8111742074152352,"Mach":0.0,"Sref":8.0,"alpha":0.0,"beta":0.0,"case":1,"surfaces":[{"name":"Wing","stations":[{"moment":0.09863675641283225,"shear":0.4421124743718276,"y":0.0},...],"y_max":1.0,"y_min":0.0},...],"title":"Plane Vanilla"}],"file":"test.avl","run":"test.run","skipped":[]}
 ```
 
-`file`, `run` and `skipped` are as for `ravl solve --json`. Each case
+`file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
+`ravl solve --json`. Each case
 holds `case` (from 1), the listing's header: `title` (the `.avl` title),
 `Mach`, `alpha` and `beta` (degrees), `CL` (CLtot), `Sref` and `Bref`;
 and `surfaces`, in the `.avl` file's order (images included), each with

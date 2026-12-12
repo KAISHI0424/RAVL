@@ -14,6 +14,11 @@
         "null"
       ]
     },
+    "polars": {
+      "type": "string",
+      "minLength": 1,
+      "description": "ravl derivs --polars FILE: the side file as given (T1111)."
+    },
     "cases": {
       "type": "array",
       "items": {

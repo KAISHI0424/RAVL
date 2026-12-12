@@ -345,6 +345,11 @@ pub enum Command {
         /// order)
         #[arg(long, value_name = "FILE")]
         mrf: Option<PathBuf>,
+        /// Solve (and trim) with each strip's profile drag and section
+        /// moment from section polar tables instead of the .avl file's
+        /// CDCL (RAVL's own), as ravl solve --polars reads them
+        #[arg(long, value_name = "FILE")]
+        polars: Option<PathBuf>,
         /// Print the derivatives of each case as one JSON object instead
         /// (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]
@@ -399,6 +404,11 @@ pub enum Command {
         /// --case all, every case's in order)
         #[arg(long, value_name = "FILE")]
         mrf: Option<PathBuf>,
+        /// Solve (and trim) with each strip's profile drag and section
+        /// moment from section polar tables instead of the .avl file's
+        /// CDCL (RAVL's own), as ravl solve --polars reads them
+        #[arg(long, value_name = "FILE")]
+        polars: Option<PathBuf>,
         /// Print the hinge moments of each case as one JSON object
         /// instead (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]
@@ -592,6 +602,11 @@ pub enum Command {
         /// --case all, every case's in order)
         #[arg(long, value_name = "FILE")]
         mrf: Option<PathBuf>,
+        /// Solve (and trim) with each strip's profile drag and section
+        /// moment from section polar tables instead of the .avl file's
+        /// CDCL (RAVL's own), as ravl solve --polars reads them
+        #[arg(long, value_name = "FILE")]
+        polars: Option<PathBuf>,
         /// Print each case's shear and bending-moment curves as one JSON
         /// object instead (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]

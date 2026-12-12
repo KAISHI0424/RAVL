@@ -1007,6 +1007,36 @@ fn solve_polars_output() {
     }
 }
 
+/// T1111: `ravl derivs`, `hinge` and `shear` with `--json --polars`
+/// name the side file, as their schemas allow.
+#[test]
+fn listing_polars_output() {
+    let data = workspace_root().join("tests/data/polars");
+    let (run, side) = (data.join("section.run"), data.join("section.polars"));
+    for cmd in ["derivs", "hinge", "shear"] {
+        let s = schema(&format!("{cmd}.schema.json"));
+        let v = ravl(
+            &runs_dir(),
+            &[
+                cmd,
+                "--json",
+                "testcdcl-section.avl",
+                "--run",
+                run.to_str().unwrap(),
+                "--polars",
+                side.to_str().unwrap(),
+            ],
+        );
+        assert_eq!(check_against(&v, &s), None, "{cmd}");
+        assert_eq!(v["polars"], side.to_str().unwrap(), "{cmd}");
+        for wrong in [json!(1), json!(""), json!(null)] {
+            let mut m = v.clone();
+            m["polars"] = wrong.clone();
+            assert!(check_against(&m, &s).is_some(), "{cmd} polars {wrong}");
+        }
+    }
+}
+
 /// T1107: `ravl modes --json --rate-terms` says so.
 #[test]
 fn modes_rate_terms_output() {

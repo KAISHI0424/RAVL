@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-hinge \- Run one run case of a configuration and print AVL\*(Aqs control hinge moment table (the HM listing)
 .SH SYNOPSIS
-\fBravl hinge\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-mrf\fR] [\fB\-\-json\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl hinge\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-mrf\fR] [\fB\-\-polars\fR] [\fB\-\-json\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration and print AVL\*(Aqs control hinge moment table (the HM listing)
 .SH OPTIONS
@@ -32,6 +32,9 @@ Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs ADES/DESIGN li
 .TP
 \fB\-\-mrf\fR \fI<FILE>\fR
 Also write AVL\*(Aqs machine\-readable HM file into this file (with \-\-case all, every case\*(Aqs in order)
+.TP
+\fB\-\-polars\fR \fI<FILE>\fR
+Solve (and trim) with each strip\*(Aqs profile drag and section moment from section polar tables instead of the .avl file\*(Aqs CDCL (RAVL\*(Aqs own), as ravl solve \-\-polars reads them
 .TP
 \fB\-\-json\fR
 Print the hinge moments of each case as one JSON object instead (see docs/cli\-json.md)

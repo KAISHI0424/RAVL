@@ -146,6 +146,7 @@ fn run(cli: Cli) -> ExitCode {
             mixed,
             alpha_dot,
             mrf,
+            polars,
             json,
         } => solve::run(
             &file,
@@ -173,6 +174,7 @@ fn run(cli: Cli) -> ExitCode {
                 json,
                 mrf_file: mrf,
                 alpha_dot,
+                polars,
                 ..Default::default()
             },
         ),
@@ -189,6 +191,7 @@ fn run(cli: Cli) -> ExitCode {
             controls,
             designs,
             mrf,
+            polars,
             json,
         } => solve::run(
             &file,
@@ -209,6 +212,7 @@ fn run(cli: Cli) -> ExitCode {
                 hinge: true,
                 json,
                 mrf_file: mrf,
+                polars,
                 ..Default::default()
             },
         ),
@@ -426,6 +430,7 @@ fn run(cli: Cli) -> ExitCode {
             controls,
             designs,
             mrf,
+            polars,
             json,
         } => solve::run(
             &file,
@@ -447,6 +452,7 @@ fn run(cli: Cli) -> ExitCode {
                 listing: vec![ravl_aero::Listing::Vm],
                 mrf_file: mrf,
                 json,
+                polars,
                 ..Default::default()
             },
         ),

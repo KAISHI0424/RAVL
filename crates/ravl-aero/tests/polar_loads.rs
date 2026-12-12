@@ -2,7 +2,8 @@
 //! `PolarSession::loads`). On a temp wing: with no polar answer the loads
 //! equal `Prepared::loads` bit for bit; with a session's polars the loads
 //! add to the session solve's total force (CFTOT times Sref) to 1e-12 of
-//! its largest component, one profile-drag load per strip.
+//! its largest component, one profile-drag load per strip. T1141: written
+//! with `loads::write_csv`, the polar loads read back exactly.
 
 use ravl_aero::exec::{OperatingPoint, Prepared};
 use ravl_aero::loads::Load;
@@ -105,4 +106,44 @@ fn loads_with_section_polars() {
             sol.totals.cdv
         );
     }
+}
+
+/// T1141: the polar loads written with `loads::write_csv` read back equal
+/// to `PolarSession::loads` bit for bit; beside the plain file (the wing
+/// has no `CDCL`) the surface rows are the same lines and the viscous
+/// rows, one per strip, are only in the polar file.
+#[test]
+fn polar_loads_csv() {
+    use ravl_aero::loads::{read_csv, write_csv};
+    let file = parse_avl(AVL).unwrap();
+    let mesh = Mesh::from_avl(&file, std::path::Path::new("."), false).unwrap();
+    let xyz = [0.25, 0.0, 0.0];
+    let p = Prepared::new(&file, &mesh, 0.0, xyz, xyz).unwrap();
+    let n = mesh.strips.len();
+    let polars = SpanPolars {
+        tables: vec![read_polar_csv(CSV).unwrap()],
+        sections: vec![vec![Some(0), Some(0)]],
+    };
+    let conditions = StripConditions {
+        reynolds: vec![2e6; n],
+        mach: vec![0.0; n],
+    };
+    let session = PolarSession::new(polars, &file, &mesh, conditions).unwrap();
+    let pt = point(0.06, 0.02);
+    let with = session.loads(&p, &mesh, &pt, &[]).unwrap();
+    let plain = p.loads(&mesh, &pt, &[]).unwrap();
+    let (tw, tp) = (write_csv(&with), write_csv(&plain));
+    assert_eq!(read_csv(&tw).unwrap(), with);
+    assert_eq!(read_csv(&tp).unwrap(), plain);
+    let rows = |t: &str, kind: &str| {
+        t.lines()
+            .filter(|l| l.starts_with(&format!("{kind},")))
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(rows(&tw, "surface"), rows(&tp, "surface"));
+    assert_eq!(rows(&tw, "surface").len(), mesh.vortices.len());
+    assert_eq!(rows(&tw, "viscous").len(), n);
+    assert!(rows(&tp, "viscous").is_empty());
+    assert_eq!(tw.lines().count(), 1 + mesh.vortices.len() + n);
 }

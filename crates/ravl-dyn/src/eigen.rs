@@ -1238,6 +1238,31 @@ pub fn stability_margin(
     derivative: Derivative,
     scales: &[f64],
 ) -> Result<Option<StabilityMargin>, MarginError> {
+    margin(inp, derivative, scales, false).map(|(m, _)| m)
+}
+
+/// [`stability_margin`] that follows the sweep only up to the first state
+/// whose number of modes changes (a mode dropped under AVL's size filter
+/// or a new one): the margin found before it, and that state's scale
+/// (`None` when every state has the first state's count, the answer then
+/// being [`stability_margin`]'s).
+///
+/// # Errors
+/// A state SYSMAT or the eigensolver refuses ([`MarginError::State`]).
+pub fn stability_margin_until_drop(
+    inp: &crate::sysmat::SysInputs,
+    derivative: Derivative,
+    scales: &[f64],
+) -> Result<(Option<StabilityMargin>, Option<f64>), MarginError> {
+    margin(inp, derivative, scales, true).map(|(m, stop)| (m, stop.map(|i| scales[i])))
+}
+
+fn margin(
+    inp: &crate::sysmat::SysInputs,
+    derivative: Derivative,
+    scales: &[f64],
+    cut_at_drop: bool,
+) -> Result<(Option<StabilityMargin>, Option<usize>), MarginError> {
     use crate::sysmat::ip;
     let scaled = |s: f64| {
         let mut p = inp.clone();
@@ -1263,9 +1288,17 @@ pub fn stability_margin(
         .map(|(i, &s)| solve(i, s))
         .collect::<Result<Vec<_>, _>>()
         .map_err(MarginError::State)?;
-    let order = track_modes(&states).map_err(MarginError::Tracking)?;
-    let Some(c) = crossings(&states, &order, scales).into_iter().next() else {
-        return Ok(None);
+    let (states, stop) = match track_modes(&states) {
+        Err(e) if cut_at_drop => (&states[..e.index], Some(e.index)),
+        Err(e) => return Err(MarginError::Tracking(e)),
+        Ok(_) => (&states[..], None),
+    };
+    let order = track_modes(states).map_err(MarginError::Tracking)?;
+    let Some(c) = crossings(states, &order, &scales[..states.len()])
+        .into_iter()
+        .next()
+    else {
+        return Ok((None, stop));
     };
     let (lo, hi) = (scales[c.state], scales[c.state + 1]);
     let r = refine_crossing(|s| solve(c.state, s).unwrap_or_default(), &c, lo, hi, 1e-10)
@@ -1275,10 +1308,13 @@ pub fn stability_margin(
     } else {
         inp.cftot_u[derivative.component][derivative.axis]
     };
-    Ok(Some(StabilityMargin {
-        scale: r.parameter,
-        value: base * r.parameter,
-        frequency: r.frequency,
-        destabilizing: c.destabilizing,
-    }))
+    Ok((
+        Some(StabilityMargin {
+            scale: r.parameter,
+            value: base * r.parameter,
+            frequency: r.frequency,
+            destabilizing: c.destabilizing,
+        }),
+        stop,
+    ))
 }

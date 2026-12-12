@@ -62,7 +62,7 @@ fn run(dir: &Path, line: &str) -> std::process::Output {
 fn every_recipe_runs() {
     let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
     let list = recipes(&page);
-    assert_eq!(list.len(), 48);
+    assert_eq!(list.len(), 49);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -97,6 +97,8 @@ fn every_recipe_runs() {
         dir.join("wing-stab.polars"),
     )
     .unwrap();
+    // T1167: `ravl polars` reads the side file beside the .avl file.
+    std::fs::copy(dir.join("wing-stab.polars"), dir.join("test-polars.polars")).unwrap();
     // The side files and keystrokes shown on the page are the ones used.
     // (Not test.polars: a side file beside test.avl would join its
     // `ravl check` report, T1132.)
@@ -137,6 +139,7 @@ fn every_recipe_runs() {
         "section-polars.txt",
         "section-polar.csv",
         "test-loads.csv",
+        "test-strip-polars.csv",
     ] {
         assert!(dir.join(file).is_file(), "{file}");
     }
@@ -179,6 +182,21 @@ fn every_recipe_runs() {
         "8.565"
     );
     assert_eq!(elevator("ravl hinge test-polars.avl"), "9.286");
+    // T1167: the strip polar sweep holds every strip at each of the three
+    // alphas, in order.
+    let csv = std::fs::read_to_string(dir.join("test-strip-polars.csv")).unwrap();
+    let mut lines = csv.lines();
+    assert_eq!(
+        lines.next(),
+        Some("strip,re,mach,alpha,cl,cd,cm,table_cd,table_cm")
+    );
+    let alphas: Vec<&str> = lines.map(|l| l.split(',').nth(3).unwrap()).collect();
+    assert_eq!(alphas.len() % 3, 0);
+    let strips = alphas.len() / 3;
+    assert!(strips > 0);
+    for (k, a) in alphas.iter().enumerate() {
+        assert_eq!(*a, ["0", "4", "8"][k % 3], "row {k}");
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

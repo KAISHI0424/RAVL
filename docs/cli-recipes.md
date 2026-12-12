@@ -324,3 +324,13 @@ $ ravl derivs test-polars.avl --polars wing-stab.polars --alpha-dot
 $ ravl hinge test-polars.avl --polars wing-stab.polars
 $ ravl loads test-polars.avl --polars wing-stab.polars -o test-loads.csv
 ```
+
+`ravl polars` writes every strip's polar over an alpha sweep, about the
+run case's state (trimmed with the polars when the case needs trim): each
+strip's Reynolds and Mach number, alpha, cl, cd and cm, and its section
+table's cd and cm at that cl. It reads the side file beside the .avl file,
+so here `wing-stab.polars` is copied to `test-polars.polars` first:
+
+```console
+$ ravl polars test-polars.avl --alpha 0,4,8 -o test-strip-polars.csv
+```

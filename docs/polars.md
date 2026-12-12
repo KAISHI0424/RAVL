@@ -276,38 +276,40 @@ assert!(with.totals.loads.cm.y < without.totals.loads.cm.y);
 b737's run case 1 trims CL 0.544 with alpha and Cm 0 with the elevator at
 Mach 0.7, 250 m/s and 0.38 kg/m^3 (an ISA altitude near 10.7 km). AVL
 trims it with no profile drag (the file has no `CDCL` lines). With one
-NACA-like section polar on every section (Reynolds numbers 1e6, 1e7 and
-1e8 at Mach 0 and 0.8, cd 0.006 to 0.017, cm about -0.05) at the strips'
-own Reynolds numbers (7.1e6 to 2.5e8; 20 strips run past the table's
-largest Reynolds number and are clamped there), the trim and MODE's
-longitudinal eigenvalues change as below. The section cm needs 5.9
-degrees more nose-down elevator, alpha rises 0.7 degrees to hold CL, the
-profile drag triples CD, and the phugoid's damping, which grows with
-CD/CL, nearly triples too. Zero-cd, zero-cm polars give AVL's trim bit for bit.
-`polar_b737_example.rs` computes these numbers and fails if they drift
-from the table by more than 1e-6.
-The example puts the cambered polar on every section, the fin and the
-vertical fuselage surfaces too: their section moments act about axes in
-the plane of symmetry, so they roll and yaw the airplane (Cl -0.023, Cn
--0.039 at the trim, which holds only CL and Cm) and the phugoid picks up
-bank angle and side drift. Give surfaces in the plane of symmetry a
-symmetric polar (cm 0, cd even in cl) and the trim and the modes are
-symmetric again (`b737_polar_coupling_source`). At an inner table point,
-and within `ROW_SLOPE_BAND` (round-off) of one, `set_at_cl` gives the
-mean of the two segments' slopes, so such a section at zero lift has no
-one-sided drag slope.
+NACA-like section polar on the wing, stab, horizontal fuselage and
+nacelles (Reynolds numbers 1e6, 1e7 and 1e8 at Mach 0 and 0.8, cd 0.006
+to 0.017, cm about -0.05) and a symmetric one (cm 0, cd even in cl) on
+the fin and the vertical fuselage surfaces, at the strips' own Reynolds
+numbers (7.1e6 to 2.5e8; 31 strips run past the tables' largest Reynolds
+number and are clamped there), the trim and MODE's longitudinal
+eigenvalues change as below. The section cm needs 5.9 degrees more
+nose-down elevator, alpha rises 0.7 degrees to hold CL, the profile drag
+triples CD, and the phugoid's damping, which grows with CD/CL, nearly
+triples too. The trim stays symmetric (Cl and Cn below 1e-12) and
+`mode_infos` names every mode. Zero-cd, zero-cm polars give AVL's trim
+bit for bit. `polar_b737_example.rs` computes these numbers and fails if
+they drift from the table by more than 1e-6.
+
+A cambered polar on the fin and the vertical fuselage surfaces would act
+about axes in the plane of symmetry: those section moments roll and yaw
+the airplane (Cl -0.023, Cn -0.039 at the trim, which holds only CL and
+Cm) and the phugoid picks up bank angle and side drift
+(`b737_polar_coupling_source`). At an inner table point, and within
+`ROW_SLOPE_BAND` (round-off) of one, `set_at_cl` gives the mean of the two
+segments' slopes, so a symmetric section at zero lift has no one-sided
+drag slope.
 
 | Value | AVL (no polars) | with polars | change |
 | --- | --- | --- | --- |
-| alpha (deg) | 1.918400 | 2.615196 | 0.696795 |
-| elevator (deg) | 0.896804 | -5.024022 | -5.920826 |
+| alpha (deg) | 1.918400 | 2.615524 | 0.697124 |
+| elevator (deg) | 0.896804 | -5.026816 | -5.923620 |
 | CL | 0.544438 | 0.544438 | 0.000000 |
-| CD | 0.010529 | 0.031877 | 0.021348 |
+| CD | 0.010529 | 0.031053 | 0.020524 |
 | Cm | 0.000000 | 0.000000 | 0.000000 |
-| short period, real (1/s) | -0.690101 | -0.696334 | -0.006233 |
-| short period, imaginary (rad/s) | 1.658740 | 1.693969 | 0.035230 |
-| phugoid, real (1/s) | -0.000989 | -0.002916 | -0.001927 |
-| phugoid, imaginary (rad/s) | 0.051791 | 0.051071 | -0.000720 |
+| short period, real (1/s) | -0.690101 | -0.696212 | -0.006111 |
+| short period, imaginary (rad/s) | 1.658740 | 1.694611 | 0.035871 |
+| phugoid, real (1/s) | -0.000989 | -0.002833 | -0.001844 |
+| phugoid, imaginary (rad/s) | 0.051791 | 0.051059 | -0.000732 |
 
 With simple sweep theory on (`PolarSession::swept`) the same polars,
 solved at AVL's trimmed state of run case 1 (alpha 1.918 degrees,
@@ -319,10 +321,10 @@ cosine equals the one computed from its section interval in `b737.avl`
 
 | Value | polars | polars, swept | change |
 | --- | --- | --- | --- |
-| profile CD | 0.019834 | 0.013756 | -0.006078 |
-| total CD | 0.030363 | 0.024285 | -0.006078 |
+| profile CD | 0.019008 | 0.013336 | -0.005673 |
+| total CD | 0.029537 | 0.023865 | -0.005673 |
 | total CL | 0.544438 | 0.544438 | 0.000000 |
-| total Cm | -0.400078 | -0.280643 | 0.119435 |
+| total Cm | -0.400249 | -0.280707 | 0.119542 |
 
 Trimmed with simple sweep theory (run case 1 through
 `PolarSession::swept`, then `PolarSession::trim`), the smaller section
@@ -336,18 +338,18 @@ with the unswept one of the first table; `b737_swept_trim` checks it.
 
 | Value | with polars | with polars, swept | change |
 | --- | --- | --- | --- |
-| swept alpha (deg) | 2.615196 | 2.407298 | -0.207898 |
-| swept elevator (deg) | -5.024022 | -3.255084 | 1.768938 |
+| swept alpha (deg) | 2.615524 | 2.407420 | -0.208104 |
+| swept elevator (deg) | -5.026816 | -3.256125 | 1.770691 |
 | swept CL | 0.544438 | 0.544438 | 0.000000 |
-| swept CD | 0.031877 | 0.025168 | -0.006710 |
+| swept CD | 0.031053 | 0.024748 | -0.006305 |
 | swept Cm | 0.000000 | 0.000000 | 0.000000 |
-| swept short period, real (1/s) | -0.696334 | -0.694610 | 0.001725 |
-| swept short period, imaginary (rad/s) | 1.693969 | 1.690716 | -0.003254 |
-| swept phugoid, real (1/s) | -0.002916 | -0.002360 | 0.000556 |
-| swept phugoid, imaginary (rad/s) | 0.051071 | 0.051089 | 0.000018 |
-| swept Dutch roll, real (1/s) | -0.310139 | -0.305789 | 0.004351 |
-| swept Dutch roll, imaginary (rad/s) | 1.869433 | 1.871069 | 0.001636 |
-| swept roll mode (1/s) | -2.529020 | -2.540631 | -0.011612 |
+| swept short period, real (1/s) | -0.696212 | -0.694545 | 0.001668 |
+| swept short period, imaginary (rad/s) | 1.694611 | 1.691075 | -0.003537 |
+| swept phugoid, real (1/s) | -0.002833 | -0.002315 | 0.000518 |
+| swept phugoid, imaginary (rad/s) | 0.051059 | 0.051079 | 0.000020 |
+| swept Dutch roll, real (1/s) | -0.309956 | -0.305620 | 0.004336 |
+| swept Dutch roll, imaginary (rad/s) | 1.867021 | 1.868391 | 0.001370 |
+| swept roll mode (1/s) | -2.527518 | -2.539197 | -0.011679 |
 
 ## Tests
 

@@ -47,6 +47,35 @@ fn table() -> String {
     text
 }
 
+/// The surfaces in b737's plane of symmetry: they get [`SYMMETRIC`].
+const IN_PLANE: [&str; 3] = ["Fin", "Fuselage V Bottom", "Fuselage V Top"];
+
+/// A symmetric section polar (cm 0, cl odd in alpha, cd even in cl) at
+/// Reynolds numbers 1e6 and 1e8, for the surfaces in the plane of
+/// symmetry (T1159).
+const SYMMETRIC: &str = "re,mach,alpha,cl,cd,cm\n\
+                         1e6,0,-8,-0.8,0.0105,0\n1e6,0,0,0,0.0062,0\n1e6,0,8,0.8,0.0105,0\n\
+                         1e8,0,-8,-0.8,0.007,0\n1e8,0,0,0,0.004,0\n1e8,0,8,0.8,0.007,0\n";
+
+/// The doc's polars: [`table`] on every section of the wing, stab,
+/// horizontal fuselage and nacelles, [`SYMMETRIC`] on [`IN_PLANE`].
+fn example_polars(file: &ravl_io::avl::AvlFile) -> SpanPolars {
+    SpanPolars {
+        tables: vec![
+            read_polar_csv(&table()).unwrap(),
+            read_polar_csv(SYMMETRIC).unwrap(),
+        ],
+        sections: file
+            .surfaces
+            .iter()
+            .map(|s| {
+                let k = usize::from(IN_PLANE.contains(&s.name.trim()));
+                vec![Some(k); s.sections.len()]
+            })
+            .collect(),
+    }
+}
+
 fn mode_of(modes: &[Mode], vee: f64, name: ModeName) -> (f64, f64) {
     let infos = mode_infos(modes, vee);
     let k = (0..modes.len())
@@ -171,7 +200,7 @@ fn b737_trim_and_modes_with_polars() {
     let (t0, _) = trim(all(zero));
     assert_eq!(t0, plain);
 
-    let (t1, clamps) = trim(all(read_polar_csv(&table()).unwrap()));
+    let (t1, clamps) = trim(example_polars(&case.avl));
     let vee = parval[ip::VEE];
     let modes_of = |sol: &ravl_aero::Solution| {
         let inputs = sys_inputs(&case.avl, &mesh, parval, unitl, sol);
@@ -179,6 +208,13 @@ fn b737_trim_and_modes_with_polars() {
     };
     let a = values(&plain, &modes_of(&plain.solution), vee);
     let b = values(&t1, &modes_of(&t1.solution), vee);
+    // T1159: the trim is symmetric and `mode_infos` names the phugoid the
+    // picker finds.
+    let cm = t1.solution.totals.loads.cm;
+    assert!(cm.x.abs() < 1e-12 && cm.z.abs() < 1e-12, "{cm:?}");
+    let modes = modes_of(&t1.solution);
+    let k = ravl_dyn::names::phugoid(&modes, vee).unwrap();
+    assert_eq!(mode_infos(&modes, vee)[k].name, ModeName::Phugoid);
     let re = &conditions.reynolds;
     let (lo, hi) = re
         .iter()
@@ -266,15 +302,7 @@ fn b737_sweep_theory() {
     let p = Prepared::new(&case.avl, &mesh, run.mach, run.xyz_ref, run.xyz_ref).unwrap();
     let conditions =
         strip_conditions_in_units(&mesh, &parval, unit_scales(Some(mass)).unwrap()).unwrap();
-    let polars = SpanPolars {
-        tables: vec![read_polar_csv(&table()).unwrap()],
-        sections: case
-            .avl
-            .surfaces
-            .iter()
-            .map(|s| vec![Some(0); s.sections.len()])
-            .collect(),
-    };
+    let polars = example_polars(&case.avl);
     let plain = PolarSession::new(polars, &case.avl, &mesh, conditions).unwrap();
     let swept = plain.clone().swept(&mesh);
     let at = |s: &PolarSession| {
@@ -348,15 +376,7 @@ fn b737_swept_trim() {
     };
     let conditions =
         strip_conditions_in_units(&mesh, &parval, unit_scales(Some(mass)).unwrap()).unwrap();
-    let polars = SpanPolars {
-        tables: vec![read_polar_csv(&table()).unwrap()],
-        sections: case
-            .avl
-            .surfaces
-            .iter()
-            .map(|s| vec![Some(0); s.sections.len()])
-            .collect(),
-    };
+    let polars = example_polars(&case.avl);
     let plain = PolarSession::new(polars, &case.avl, &mesh, conditions).unwrap();
     let swept = plain.clone().swept(&mesh);
     let trim = |s: &PolarSession| {

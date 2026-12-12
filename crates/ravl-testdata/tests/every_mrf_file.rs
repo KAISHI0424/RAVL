@@ -263,20 +263,20 @@ fn every_reference_mrf_file_parses() {
 
 /// Files by kind.
 const KINDS: [(&str, usize); 11] = [
-    ("BODY", 10),
-    ("CNC", 10),
-    ("DERMATB", 10),
-    ("DERMATM", 10),
+    ("BODY", 11),
+    ("CNC", 11),
+    ("DERMATB", 11),
+    ("DERMATM", 11),
     ("DERMATS", 93),
-    ("ELE", 10),
-    ("HINGE", 10),
-    ("STRP", 10),
-    ("SURF", 10),
+    ("ELE", 11),
+    ("HINGE", 11),
+    ("STRP", 11),
+    ("SURF", 11),
     ("TOT", 93),
-    ("VM", 10),
+    ("VM", 11),
 ];
 /// Listing rows, and per-variable rows of the stability files.
-const ROWS: (usize, usize) = (10222, 933);
+const ROWS: (usize, usize) = (10618, 947);
 
 #[test]
 fn a_listing_cut_short_fails() {

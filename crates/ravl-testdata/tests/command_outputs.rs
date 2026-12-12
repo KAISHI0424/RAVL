@@ -6,9 +6,9 @@
 use std::collections::BTreeSet;
 
 use ravl_testdata::{
-    CASE2_CASES, CommandFormat, MRF_COMMANDS, SIDESLIP_CASES, SIDESLIP_MRF_COMMANDS, SOLVER_CASES,
-    TEXT_COMMANDS, case2_output, command_output, outputs_dir, parse_mrf, reference_case,
-    sideslip_output,
+    CASE2_CASES, CommandFormat, IMAGE_CASES, MRF_COMMANDS, SIDESLIP_CASES, SIDESLIP_MRF_COMMANDS,
+    SOLVER_CASES, TEXT_COMMANDS, case2_output, command_output, outputs_dir, parse_mrf,
+    reference_case, sideslip_output,
 };
 
 fn files_in(case: &str, folder: &str) -> BTreeSet<String> {
@@ -84,7 +84,17 @@ fn every_solver_sample_has_every_command_output_and_nothing_else() {
             }
         }
     }
-    // Samples outside the six have no such folders.
+    // T724: the Z-image sample has run case 1's files only.
+    for case in IMAGE_CASES {
+        let mut text: BTreeSet<String> =
+            TEXT_COMMANDS.iter().map(|c| format!("{c}-1.txt")).collect();
+        text.insert("keys.txt".into());
+        text.insert("avl.log".into());
+        let mrf: BTreeSet<String> = MRF_COMMANDS.iter().map(|c| format!("{c}-1.txt")).collect();
+        assert_eq!(files_in(case, "text"), text, "{case}/text");
+        assert_eq!(files_in(case, "mrf"), mrf, "{case}/mrf");
+    }
+    // Other samples outside the six have no such folders.
     assert!(!outputs_dir().join("ellip").join("text").exists());
     assert!(command_output("vanilla", CommandFormat::Mrf, "ft").is_err());
     assert!(command_output("vanilla", CommandFormat::Mrf, "fsb").is_err());

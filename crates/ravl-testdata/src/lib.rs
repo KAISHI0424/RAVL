@@ -31,8 +31,8 @@ pub mod tasks_lint;
 mod trmset;
 
 pub use commands::{
-    CASE2_CASES, CommandFormat, MRF_COMMANDS, SIDESLIP_CASES, SIDESLIP_MRF_COMMANDS, TEXT_COMMANDS,
-    case2_output, command_output, command_output_path, sideslip_output,
+    CASE2_CASES, CommandFormat, IMAGE_CASES, MRF_COMMANDS, SIDESLIP_CASES, SIDESLIP_MRF_COMMANDS,
+    TEXT_COMMANDS, case2_output, command_output, command_output_path, sideslip_output,
 };
 pub use geom::{
     GeomBody, GeomDesignGain, GeomDump, GeomGain, GeomStrip, GeomSurface, GeomVortex, parse_geom,

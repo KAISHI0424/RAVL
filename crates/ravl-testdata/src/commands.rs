@@ -26,6 +26,12 @@ pub const MRF_COMMANDS: [&str; 9] = ["fn", "fs", "fe", "fb", "hm", "vm", "cn", "
 /// set them), every control 0 but the rudder at 5 deg.
 pub const SIDESLIP_CASES: [&str; 2] = ["vanilla", "bd"];
 
+/// Samples outside the six solver samples whose run case 1 command
+/// outputs are saved too (T724): `hers-zsym05`, a wing above a `Z`-image
+/// ground plane (`IZSYM = 1`, `Zsym = -0.25`), for the image terms of VM.
+/// (An `IYSYM = 1` sample, testdes, is among the six.)
+pub const IMAGE_CASES: [&str; 1] = ["hers-zsym05"];
+
 /// The samples also saved at their run case 2 (T727): `<cmd>-2.txt`, from
 /// a session of its own that selects case 2 and executes it as the run
 /// file sets it up (so the bodies' setup is built for case 2). The same

@@ -214,6 +214,7 @@ fn the_command_line_is_the_programs() {
                     "polars".into(),
                     "design".into(),
                     "json".into(),
+                    "resultant".into(),
                     "output".into(),
                     "force".into()
                 ]

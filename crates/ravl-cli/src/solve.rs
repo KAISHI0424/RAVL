@@ -498,6 +498,9 @@ pub struct Listings {
     /// `ravl loads --json` (T1210): the loads as one JSON object instead
     /// of the CSV (docs/schema/loads.schema.json).
     pub loads_json: bool,
+    /// `ravl loads --resultant` (T1164): each kind's summed force and its
+    /// moment about the reference point on stderr.
+    pub loads_resultant: bool,
     /// `ravl solve --timing` (T355): each case's stage times on stderr.
     pub timing: bool,
     /// `ravl check --solve` (T941): solve every run case and print what
@@ -546,6 +549,48 @@ pub(crate) fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Resul
 
 /// What a clamp note names, and whether a strip's lookup clamped it.
 type ClampKind = (&'static str, fn(&ravl_aero::polar::Clamped) -> bool);
+
+/// `ravl loads --resultant` (T1164): for each kind of load present
+/// (surface, viscous, body), then for all of them, the summed force and
+/// its moment about `about` (`sum (point - about) x force`), one line
+/// each, the numbers in full precision (`{:e}`: they read back to the same
+/// bits).
+fn resultant_text(case: usize, loads: &[ravl_aero::loads::Load], about: [f64; 3]) -> String {
+    use ravl_aero::loads::Load;
+    let parts = |l: &Load| match l {
+        Load::Surface(e) => ("surface", e.point, e.force),
+        Load::Viscous(v) => ("viscous", v.point, v.force),
+        Load::Body(b) => ("body", b.point, b.force),
+    };
+    let sum = |keep: &dyn Fn(&str) -> bool| {
+        let (mut f, mut m) = ([0.0; 3], [0.0; 3]);
+        for (_, p, g) in loads.iter().map(parts).filter(|(k, _, _)| keep(k)) {
+            let r = [p.x - about[0], p.y - about[1], p.z - about[2]];
+            let g = [g.x, g.y, g.z];
+            for k in 0..3 {
+                f[k] += g[k];
+            }
+            m[0] += r[1] * g[2] - r[2] * g[1];
+            m[1] += r[2] * g[0] - r[0] * g[2];
+            m[2] += r[0] * g[1] - r[1] * g[0];
+        }
+        (f, m)
+    };
+    let line = |name: &str, (f, m): ([f64; 3], [f64; 3])| {
+        format!(
+            "ravl loads: case {case}: {name} force {:e} {:e} {:e} moment {:e} {:e} {:e}\n",
+            f[0], f[1], f[2], m[0], m[1], m[2]
+        )
+    };
+    let mut out = String::new();
+    for kind in ["surface", "viscous", "body"] {
+        if loads.iter().any(|l| parts(l).0 == kind) {
+            out.push_str(&line(kind, sum(&|k| k == kind)));
+        }
+    }
+    out.push_str(&line("total", sum(&|_| true)));
+    out
+}
 
 /// `ravl loads --polars` (T1112): `Prepared::loads` with each strip's
 /// viscous load from the section polars' drag instead of its `CDCL`
@@ -1824,6 +1869,9 @@ impl Model<'_> {
                 }
             })
             .collect();
+        if self.listings.loads_resultant {
+            eprint!("{}", resultant_text(case, &loads, point.xyz_ref));
+        }
         let csv = write_csv(&loads);
         Ok(if self.listings.loads_json {
             self.loads_json(case, q, &csv, clamps)

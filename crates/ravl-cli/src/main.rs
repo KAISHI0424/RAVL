@@ -127,6 +127,7 @@ fn run(cli: Cli) -> ExitCode {
                 as_run: false,
                 loads: None,
                 loads_json: false,
+                loads_resultant: false,
                 timing,
                 check_solve: false,
                 grid: None,
@@ -305,6 +306,7 @@ fn run(cli: Cli) -> ExitCode {
             polars,
             designs,
             json,
+            resultant,
             output,
             force,
         } => solve::run(
@@ -319,6 +321,7 @@ fn run(cli: Cli) -> ExitCode {
                 force,
                 loads: Some(q),
                 loads_json: json,
+                loads_resultant: resultant,
                 polars,
                 run,
                 ..solve::Listings::default()

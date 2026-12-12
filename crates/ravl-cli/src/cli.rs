@@ -700,6 +700,11 @@ pub enum Command {
         /// docs/cli-json.md); with several run cases, NAME_caseK.json files
         #[arg(long)]
         json: bool,
+        /// Also print on stderr the summed force of each kind of load
+        /// (surface, viscous, body) and in all, with its moment about the
+        /// run case's reference point
+        #[arg(long)]
+        resultant: bool,
         /// Write the CSV into this file instead of standard output; with
         /// several run cases, the folder for their files (made if missing)
         #[arg(short, long, value_name = "FILE|DIR")]

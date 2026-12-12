@@ -566,7 +566,8 @@ pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String
 /// `ravl check --polars FILE --json`'s `polars` object (T1161): the file
 /// as given and the counts of [`polars_text`]'s line (`sections_with_polar`,
 /// `sections`, `tables`) with the per-section `summary` (T1132:
-/// `ravl_aero::polar::SectionPolarSummary` as serde writes it), or its stop
+/// `ravl_aero::polar::SectionPolarSummary` as serde writes it) and the
+/// `uncovered_strips` of the text's note (T1176), or its stop
 /// as `error` (`line`, `message`; a file that can't be read has line
 /// `null`). `true` when it stops (exit code 1).
 pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
@@ -578,7 +579,7 @@ pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
             total,
             tables,
             summary,
-            ..
+            uncovered,
         }) => (
             json!({
                 "file": name,
@@ -586,6 +587,8 @@ pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
                 "sections": total,
                 "tables": tables,
                 "summary": serde_json::to_value(&summary).expect("the summary serializes"),
+                // T1176: the strips no section polar covers (T1173).
+                "uncovered_strips": uncovered,
             }),
             false,
         ),

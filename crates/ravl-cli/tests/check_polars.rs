@@ -238,6 +238,8 @@ fn json_holds_the_side_file() {
                 {"surface": "WING", "section": 2, "table": 1, "reynolds": [5e5, 2e6],
                  "mach": [0.0, 0.0], "cl": [-0.28, 0.85]},
             ],
+            // T1176: every strip has a section polar.
+            "uncovered_strips": [],
         })
     );
     std::fs::write(

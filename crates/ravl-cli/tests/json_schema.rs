@@ -1521,3 +1521,74 @@ fn listing_polars_clamped() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T1176: `ravl check --json` with a side file lists the strips no section
+/// polar covers (`uncovered_strips`), the strips the text's note names;
+/// testcdcl-section's list is empty; the schema refuses strip 0.
+#[test]
+fn check_uncovered_strips_output() {
+    let s = schema("check.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-uncovered-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
+    std::fs::copy(runs_dir().join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let v = ravl(&dir, &["check", "--json", "test.avl"]);
+    assert_eq!(check_against(&v, &s), None);
+    let list: Vec<u64> = v["polars"]["uncovered_strips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_u64().unwrap())
+        .collect();
+    assert!(!list.is_empty());
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["check", "test.avl"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    let note = text
+        .lines()
+        .find_map(|l| l.strip_prefix("test.polars: note: no section polar covers strips "))
+        .unwrap_or_else(|| panic!("{text}"));
+    let note = note
+        .strip_suffix(" (they keep the CDCL or zero profile drag)")
+        .unwrap();
+    let mut named = Vec::new();
+    for part in note.split(", ") {
+        match part.split_once('-') {
+            Some((a, b)) => named.extend(a.parse::<u64>().unwrap()..=b.parse().unwrap()),
+            None => named.push(part.parse().unwrap()),
+        }
+    }
+    assert_eq!(list, named);
+    let mut m = v.clone();
+    m["polars"]["uncovered_strips"][0] = json!(0);
+    assert!(check_against(&m, &s).is_some());
+    let mut m = v.clone();
+    m["polars"]
+        .as_object_mut()
+        .unwrap()
+        .remove("uncovered_strips");
+    assert!(check_against(&m, &s).is_some());
+
+    let side = data.join("section.polars");
+    let v = ravl(
+        &runs_dir(),
+        &[
+            "check",
+            "--json",
+            "testcdcl-section.avl",
+            "--polars",
+            side.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(v["polars"]["uncovered_strips"], json!([]));
+    let _ = std::fs::remove_dir_all(&dir);
+}

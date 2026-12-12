@@ -101,13 +101,15 @@ side file as given (`file`) and, as the text's line says it,
 per surface (file order) and section, `surface`, `section` (from 1),
 `table` (from 0, `null` for none) and that table's `reynolds`, `mach` and
 `cl` ranges as `[smallest, largest]` (zeros without a polar), the lines
-the text prints after its count; or, when the side file stops, `error`
+the text prints after its count, and (T1176) `uncovered_strips`: the
+strips (from 1) no section polar covers, as the text's note names them;
+or, when the side file stops, `error`
 with its `line` and `message` (`line` is `null` when the file can't be
 read), and exit code 1. Without `--polars`, a side file `<name>.polars`
 beside the `.avl` file is reported the same way:
 
 ```text
-{"file":"section.polars","sections":2,"sections_with_polar":2,"summary":[{"cl":[-0.3,0.9],"mach":[0.0,0.0],"reynolds":[500000.0,2000000.0],"section":1,"surface":"WING","table":0},...],"tables":2}
+{"file":"section.polars","sections":2,"sections_with_polar":2,"summary":[{"cl":[-0.3,0.9],"mach":[0.0,0.0],"reynolds":[500000.0,2000000.0],"section":1,"surface":"WING","table":0},...],"tables":2,"uncovered_strips":[]}
 ```
 
 ## `ravl check --json --limits <file.avl>` (T257)

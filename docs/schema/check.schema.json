@@ -146,6 +146,14 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "uncovered_strips": {
+                  "description": "T1176: the strips (from 1, in the lattice's order) that no section polar covers, as the text's note names them; they keep the CDCL or zero profile drag.",
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
                 }
               },
               "required": [
@@ -153,7 +161,8 @@
                 "sections_with_polar",
                 "sections",
                 "tables",
-                "summary"
+                "summary",
+                "uncovered_strips"
               ],
               "additionalProperties": false
             },

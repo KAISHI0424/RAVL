@@ -299,6 +299,43 @@ pub fn lifting_line_span_load(
     4.0 * sum / (PI * a[0])
 }
 
+/// Velocity `[u, v, w]` at `p` of the source line of a body whose axis
+/// height and radius are given at stations `axis = [x, z, R]` (x
+/// increasing, y = 0, piecewise linear), per unit axial speed: sources of
+/// density `dS/dx`, `S = π R²` ([`slender_body_velocity`]'s displacement
+/// part, all three components), by `steps` midpoint steps.
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., section
+/// 3.3 (3D point source); Ashley and Landahl, *Aerodynamics of Wings and
+/// Bodies*, chapter 6.
+pub fn source_line_velocity(axis: &[[f64; 3]], p: [f64; 3], steps: u32) -> [f64; 3] {
+    let at = |x: f64| {
+        let k = axis
+            .windows(2)
+            .position(|w| w[1][0] >= x)
+            .unwrap_or(axis.len() - 2);
+        let (a, b) = (axis[k], axis[k + 1]);
+        let t = (x - a[0]) / (b[0] - a[0]);
+        (a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2]))
+    };
+    let (x0, x1) = (axis[0][0], axis[axis.len() - 1][0]);
+    let h = (x1 - x0) / f64::from(steps);
+    let mut v = [0.0; 3];
+    for k in 0..steps {
+        let xm = x0 + (f64::from(k) + 0.5) * h;
+        let (zm, _) = at(xm);
+        let (_, ra) = at(xm - 0.5 * h);
+        let (_, rb) = at(xm + 0.5 * h);
+        let d = [p[0] - xm, p[1], p[2] - zm];
+        let r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        let q = PI * (rb * rb - ra * ra) / (4.0 * PI * r2 * r2.sqrt());
+        for (vi, di) in v.iter_mut().zip(d) {
+            *vi += q * di;
+        }
+    }
+    v
+}
+
 /// Lift coefficient (on the wing's own area) of a wing of aspect ratio
 /// `ar` and chord shape `chord(|η|)` whose sections sit at angle of
 /// attack `twist(η)` radians (`a0 = 2π`), from Prandtl's lifting line:
@@ -1460,6 +1497,21 @@ fn solve_dense(mut a: Vec<Vec<f64>>) -> Vec<f64> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn source_line_velocity_matches_slender_axial_part() {
+        let body = [[-2.0, 0.3, 0.0], [0.0, 0.3, 1.0], [2.0, 0.3, 0.0]];
+        for p in [[0.5, 3.0, 1.0], [-4.0, 0.0, 2.0], [1.0, -2.0, -1.5]] {
+            let [u, _, _] = source_line_velocity(&body, p, 4000);
+            let [_, us] = slender_body_velocity(&body, p, 4000);
+            assert!((u - us).abs() < 1e-15, "{u} {us}");
+        }
+        // Far away, beside the closed body: the source-sink pair's field,
+        // u = Vol/(4 pi r^3) along x, nothing across.
+        let [u, v, w] = source_line_velocity(&body, [0.0, 400.0, 0.3], 20_000);
+        let want = PI * 4.0 / 3.0 / (4.0 * PI * 400f64.powi(3));
+        assert!((u / want - 1.0).abs() < 1e-4 && v.abs() < 1e-12 && w.abs() < 1e-15);
+    }
 
     #[test]
     fn lifting_line_lift_elliptic() {

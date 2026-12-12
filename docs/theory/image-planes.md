@@ -1,6 +1,6 @@
 # Image planes and ground effect
 
-AVL can reflect the whole configuration in two planes: the x-z plane `y = Ysym` (`iYsym`) and the x-y plane `z = Zsym` (`iZsym`). Each reflection adds an image of every horseshoe vortex, with the same circulation (a solid wall) or the opposite one (a constant-pressure plane). This gives a half-model on a symmetry plane, ground effect, a free surface, or a wind-tunnel wall at no extra unknowns. The result to take away: the images are exact. An explicit mirror wing gives the same loads to round-off, provided it is in the same `COMPONENT`. The ground-effect results then follow the method of images closely, apart from the chordwise effects that lifting-line models leave out.
+AVL can reflect the whole configuration in two planes: the x-z plane `y = Ysym` (`iYsym`) and the x-y plane `z = Zsym` (`iZsym`). Each reflection adds an image of every horseshoe vortex, with the same circulation (a solid wall) or the opposite one (a constant-pressure plane). This gives a half-model on a symmetry plane, ground effect, a free surface, or a wind-tunnel wall at no extra unknowns. The result to take away: the images are exact. An explicit mirror wing gives the same loads to round-off, provided it is in the same `COMPONENT`. The ground-effect results then follow the method of images closely, apart from the chordwise effects that lifting-line models leave out, which dominate when the clearance is below a chord.
 
 ## In short
 
@@ -47,6 +47,8 @@ The plot shows the T417 wing (flat rectangle, aspect ratio 6, 2° incidence, 8 c
 - `ground_effect.rs` (T417): the z-image equals an explicit mirror wing in the same component to 1e-12 of the peak strip load; Wieselsberger's factor within 4.0%, 2.0%, 0.6%, 1.9% at `h/b` 0.1, 0.2, 0.3, 0.5.
 - `free_surface.rs` (T436): `iZsym = −1` against the biplane factor `1 + σ`, within 0.7% at every height.
 - `ground_pitch.rs`, `ground_roll.rs`, `ground_dihedral.rs`, `ground_downwash.rs`, `ground_drag.rs` (T455 to T459): ground effect on `CL_α`, `Cm_q`, `Cl_p`, `Cl_β`, the tail's downwash and the induced drag, against an image lifting line; within 0.3% to 5% from `h/b` 0.25 up.
+- `chord_ground.rs` (T2030): flat rectangular wings of aspect ratio 1 to 8 at `h/c` 0.1 to 1. The 2D plate in ground effect, used as the section slope of the image lifting line, is within 5% of the lattice's lift ratio at aspect ratio 4 from `h/c` 0.25 up. The lattice's ground effect is converged at 4 chordwise vortices from `h/c` 0.25 up (0.03%).
+- `wing_ground_lift.rs` (T2028): bd's polyhedral wing, its root 2.5 above the ground under a 10.5 chord, gains 16.6% lift at half a pod diameter of clearance, twice what the image lifting line at the wing's mean height gives.
 - `tunnel_walls.rs` (T437): floor and ceiling as explicit image rows against Glauert's tunnel correction.
 - `tunnel_2d.rs`, `tunnel_camber.rs`, `tunnel_flap.rs` (T460 to T462): a wing between y-walls tends to thin-airfoil theory (`cl_α` within 1% of 2π with 32 image pairs).
 - `tunnel_ground.rs`, `tunnel_closed.rs`, `free_surface_2d.rs`, `free_surface_channel.rs` (T463 to T466): the 2D plate over the ground, in a closed tunnel, under a free surface and between a floor and a free surface, against the lumped-vortex image references (0.04% to 0.3%).
@@ -55,6 +57,7 @@ The plot shows the T417 wing (flat rectangle, aspect ratio 6, 2° incidence, 8 c
 
 - Cross-component core (T417): an explicit mirror wing in a different `COMPONENT` from the real wing gets the larger cross-component core in `VVOR`, which moves the loads by about 7e-5 at `h/b` 0.2. The image itself always uses the real vortex's small core. Put explicit mirror wings in the same component to reproduce the image exactly.
 - Near the ground the lattice feels the ground along the chord: its lift ratio is 1.225 at `h/b` 0.1 against 1.170 from Helmbold's slope at Wieselsberger's effective aspect ratio, and image lifting lines miss 6% to 34% of the near-ground rise in `Cl_p` and `CL_α` (T456). This is lifting-surface physics that lifting-line models leave out, not an AVL error.
+- The chordwise images dominate close to the ground (T2030): at aspect ratio 4 and `h/c` 0.25 the 2D plate gains 52% and the trailing-vortex images 23%, against the lattice's 64%. Combining the two overstates the gain by 9% to 14% at aspect ratio 4 to 8 and by up to 47% at aspect ratio 1, where the span relieves the pressure under the wing. On bd (T2028) the image lifting line gives half of the lattice's gain at half a pod diameter of clearance, and slightly more than the lattice's at three diameters.
 - AVL's force uses the local velocity, which the ground image slows, so near the ground `CL` has a part even in α (12% of the lift of a 2D plate at `h/c` 0.1 and α = 0.02 rad, T463).
 - Under a free surface the y-wall images of a 2D tunnel no longer cancel the trailing vortices' downwash: the span gap doubles (T465).
 

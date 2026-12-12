@@ -12,6 +12,9 @@
 //!   sweep with `--design twist=3` equals the library call about
 //!   `Session::exec`'s trim with that DELDES byte for byte, and differs
 //!   from the sweep about the trim without it.
+//! - T1262: with `--case all -o DIR` (a second run case trimmed at alpha
+//!   2) every case file equals `--design ... --case K` byte for byte and
+//!   differs from the plain sweep's file.
 //! - An unknown name is one error line listing the design variables, exit
 //!   code 1, nothing on stdout; a case without design variables says it
 //!   has none.
@@ -204,4 +207,34 @@ fn trimmed_case_trims_with_the_design_changes() {
     let plain = ok(&ravl(&d, &args));
     assert_eq!(plain, trimmed_library(&d, &alphas, &[0.0], &[0.0]));
     assert_ne!(got, plain);
+}
+
+#[test]
+fn every_case_file_has_the_design_changes() {
+    let d = trimmed_scratch("cases");
+    let one = std::fs::read_to_string(d.join("twist-test.run")).unwrap();
+    let two = one.replace("Run case  1:", "Run case  2:").replace(
+        " alpha        ->  alpha       =   4.00000",
+        " alpha        ->  alpha       =   2.00000",
+    );
+    assert_ne!(one, two);
+    std::fs::write(d.join("twist-test.run"), format!("{one}{two}")).unwrap();
+    let base = ["polars", "twist-test.avl", "--alpha", "0,2", "-q"];
+    let design = [&base[..], &["--design", "twist=3"]].concat();
+    ok(&ravl(
+        &d,
+        &[&design[..], &["--case", "all", "-o", "twisted"]].concat(),
+    ));
+    ok(&ravl(
+        &d,
+        &[&base[..], &["--case", "all", "-o", "plain"]].concat(),
+    ));
+    for k in ["1", "2"] {
+        let file = |dir: &str| {
+            std::fs::read_to_string(d.join(dir).join(format!("twist-test_case{k}.csv"))).unwrap()
+        };
+        let single = ok(&ravl(&d, &[&design[..], &["--case", k]].concat()));
+        assert_eq!(file("twisted"), single, "case {k}");
+        assert_ne!(file("twisted"), file("plain"), "case {k}");
+    }
 }

@@ -7,7 +7,7 @@ use crate::exec::{AxisOptions, TrimError, case_constraints, references, solve, s
 use crate::modeanim::MODE_ITERATIONS;
 use crate::modeinputs::sys_inputs;
 use crate::operx::{OperSolver, exec_with_text, follow};
-use ravl_dyn::eigen::{Mode, eigenmodes};
+use ravl_dyn::eigen::{Mode, eigenmodes_rg_order};
 use ravl_dyn::listing::sys_text;
 use ravl_dyn::modemenu::ModeSolver;
 use ravl_dyn::sysmat::{StateSpace, SysInputs, appmat, ip, refusal_text, sysmat};
@@ -71,7 +71,8 @@ impl ModeSolver for OperSolver {
         } else {
             system
         };
-        eigenmodes(&system.a, inp.parval[ip::VEE], inp.bref, inp.unitl).map_err(|e| e.0)
+        // T1018: in EISPACK RG's order, as AVL's N lists them.
+        eigenmodes_rg_order(&system.a, inp.parval[ip::VEE], inp.bref, inp.unitl).map_err(|e| e.0)
     }
 
     // Ported from AVL 3.52 amode.f: MODE (commands S and SC: state from PARVAL, EXEC, SYSMAT or APPMAT, SYSSHO)

@@ -68,6 +68,7 @@ pub mod animation;
 pub mod approx;
 pub mod autil;
 pub mod eigen;
+pub mod eispack;
 pub mod hq;
 pub mod lagterms;
 pub mod listing;

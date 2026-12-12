@@ -9,7 +9,8 @@
 mod common;
 
 use common::{ROWS, inputs_of, logged, printed_half_unit};
-use ravl_dyn::eigen::{Mode, eigenmodes};
+use ravl_dyn::eigen::{Mode, eigenmodes, eigenmodes_rg_order};
+use ravl_dyn::eispack::rg_order;
 use ravl_dyn::listing::mode_list;
 use ravl_dyn::sysmat::{ip, sysmat};
 use ravl_testdata::{SYS_CASES, sys_dump};
@@ -91,4 +92,62 @@ fn ravls_vectors_equal_avls_up_to_scale() {
     }
     assert_eq!(checked, 312);
     eprintln!("worst {worst:e} of the largest component beyond the printed digits");
+}
+
+/// T1018: `eigenmodes_rg_order` lists the modes in AVL's order (EISPACK
+/// RG's): on 33 of the 39 reference listings AVL's mode `k` is RAVL's mode
+/// `k` (the nearest eigenvalue). The other 6 (bd2 and bdc run cases 4 to
+/// 7, whose listings come from one AVL session that keeps the first case's
+/// body setup, T098) swap real eigenvalues; RG on AVL's own `ASYS` of
+/// `sys.txt` (dumped from another session) gives exactly RAVL's order
+/// there too, as on every listing, so the order follows the system's
+/// digits and RAVL's matches RG's on the system it is given.
+#[test]
+fn rg_order_is_avls_order() {
+    let (mut listings, mut reordered) = (0, Vec::new());
+    for name in SYS_CASES {
+        let dumps = sys_dump(name).unwrap();
+        for l in logged(name) {
+            let s = dumps.iter().find(|d| d.run == l.ir).unwrap();
+            let inp = inputs_of(&s.state);
+            let a = sysmat(&inp).unwrap().a;
+            let ours = eigenmodes_rg_order(&a, inp.parval[ip::VEE], inp.bref, inp.unitl).unwrap();
+            assert_eq!(ours.len(), l.modes.len(), "{name} run {}", l.ir);
+            let nearest: Vec<usize> = l
+                .modes
+                .iter()
+                .map(|w| {
+                    let d = |m: &Mode| (m.value.re - w.value.re).hypot(m.value.im - w.value.im);
+                    (0..ours.len())
+                        .min_by(|&x, &y| d(&ours[x]).total_cmp(&d(&ours[y])))
+                        .unwrap()
+                })
+                .collect();
+            // RG on AVL's own system matrix puts the logged modes in the
+            // same order as RAVL's.
+            let logged_values: Vec<(f64, f64)> =
+                l.modes.iter().map(|m| (m.value.re, m.value.im)).collect();
+            let avl_asys = rg_order(&s.sysmat.a, &logged_values).unwrap();
+            let mut ours_rank = vec![0; nearest.len()];
+            for (k, &i) in nearest.iter().enumerate() {
+                ours_rank[i] = k;
+            }
+            assert_eq!(avl_asys, ours_rank, "{name} run {}", l.ir);
+            if nearest != (0..ours.len()).collect::<Vec<_>>() {
+                // Only real eigenvalues change places.
+                for (k, &i) in nearest.iter().enumerate() {
+                    if i != k {
+                        assert_eq!(l.modes[k].value.im, 0.0, "{name} run {}", l.ir);
+                    }
+                }
+                reordered.push(format!("{name} {}", l.ir));
+            }
+            listings += 1;
+        }
+    }
+    assert_eq!(listings, 39);
+    assert_eq!(
+        reordered,
+        ["bd2 4", "bd2 5", "bd2 6", "bd2 7", "bdc 4", "bdc 6"]
+    );
 }

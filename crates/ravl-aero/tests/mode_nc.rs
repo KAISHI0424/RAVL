@@ -6,7 +6,9 @@
 //! (EXEC's steps); eigenvalue lines to their printed digits; each mode's
 //! printed eigenvector equals AVL's after one complex scale per mode, to
 //! the printed digits plus 2e-4 of its largest component (EISPACK leaves
-//! AVL's vectors unscaled, as in T848).
+//! AVL's vectors unscaled, as in T848). T1018: the modes come in AVL's
+//! order (EISPACK RG's), mode `k` against AVL's mode `k`, except in three
+//! listings each of bd2 and bdc where two real eigenvalues swap places.
 
 mod common;
 
@@ -215,7 +217,7 @@ fn replay(name: &str, keys: &str) -> (String, ModeSession, Vec<Vec<Mode>>) {
 
 /// Replays `keys` on sample `name` against `log`; returns the number of
 /// listings, of modes, and the session.
-fn check(name: &str, keys: &str, log: &str) -> (usize, usize, ModeSession) {
+fn check(name: &str, keys: &str, log: &str) -> (usize, usize, ModeSession, Vec<usize>) {
     let (text, s, computed) = replay(name, keys);
     let log = std::fs::read_to_string(workspace_root().join("tests/data/modenc").join(log))
         .unwrap()
@@ -232,16 +234,29 @@ fn check(name: &str, keys: &str, log: &str) -> (usize, usize, ModeSession) {
     let total: usize = computed.iter().map(Vec::len).sum();
     assert_eq!(avl_modes.len(), total, "{name}");
     assert_eq!(our_modes.len(), total, "{name}");
-    // Mode lines in AVL's order (EISPACK's); RAVL lists faer's order, so
-    // each AVL mode is matched to the nearest eigenvalue of its listing.
+    // Mode lines in AVL's order (EISPACK RG's): T1018 lists RAVL's modes
+    // in that order too, so each AVL mode's nearest eigenvalue is RAVL's
+    // mode at the same place, except in the listings `check` returns
+    // (each test names them, with the reason).
     let mut worst = 0.0f64;
     let mut k = 0;
+    let mut reordered = Vec::new();
     for (listing, modes) in computed.iter().enumerate() {
         let mut matched = Vec::new();
         for a in &avl_modes[k..k + modes.len()] {
             let (w, i) = check_mode(&format!("{name} listing {listing}"), a, modes);
             worst = worst.max(w);
             matched.push(i);
+        }
+        if matched.iter().enumerate().any(|(j, &i)| i != j) {
+            eprintln!("{name} listing {listing}: AVL's order is RAVL's {matched:?}");
+            // Only real eigenvalues change places.
+            for (j, &i) in matched.iter().enumerate() {
+                if i != j {
+                    assert_eq!(modes[i].value.im, 0.0, "{name} listing {listing}");
+                }
+            }
+            reordered.push(listing);
         }
         // Every RAVL mode is the match of exactly one AVL mode.
         matched.sort_unstable();
@@ -253,12 +268,13 @@ fn check(name: &str, keys: &str, log: &str) -> (usize, usize, ModeSession) {
         k += modes.len();
     }
     eprintln!("{name}: worst vector gap past the printed digits {worst:.2e} of the largest");
-    (computed.len(), total, s)
+    (computed.len(), total, s, reordered)
 }
 
 #[test]
 fn plane_n_then_c() {
-    let (listings, modes, s) = check("plane", "plane-nc.keys", "plane-nc.log");
+    let (listings, modes, s, reordered) = check("plane", "plane-nc.keys", "plane-nc.log");
+    assert!(reordered.is_empty(), "{reordered:?}");
     assert_eq!((listings, modes), (2, 16));
     // C's modes are the last computed for run case 1.
     assert_eq!(s.modes.len(), 1);
@@ -270,7 +286,8 @@ fn plot_commands_before_and_after_n() {
     // T1055: P, X, R before N ("First compute eigenmodes with N command",
     // prompt only), A, H and U ("No active plot"), B ("No plot to blow
     // up", prompt only); after N, P, R and U redraw without text.
-    let (listings, modes, s) = check("plane", "plane-plots.keys", "plane-plots.log");
+    let (listings, modes, s, reordered) = check("plane", "plane-plots.keys", "plane-plots.log");
+    assert!(reordered.is_empty(), "{reordered:?}");
     assert_eq!((listings, modes), (1, 8));
     assert!(s.plotted);
     let (text, _, _) = replay("plane", "plane-plots.keys");
@@ -289,7 +306,8 @@ fn plane_s_then_n_and_c() {
     // T1185: S trims from the run case's angles and rates and leaves the
     // session at its trimmed state, so N's EXEC prints one round-off
     // step (the log's line count holds RAVL to it), and C another.
-    let (listings, modes, s) = check("plane", "plane-sn.keys", "plane-sn.log");
+    let (listings, modes, s, reordered) = check("plane", "plane-sn.keys", "plane-sn.log");
+    assert!(reordered.is_empty(), "{reordered:?}");
     assert_eq!((listings, modes), (2, 16));
     assert_eq!(s.modes[0].len(), 8);
 }
@@ -300,21 +318,36 @@ fn bodies_follow_the_session_setup() {
     // all seven run cases in one MODE session: OPER's solver keeps AVL's
     // stale body setup across the cases, as OPER's X does.
     for name in ["bd2", "bdc"] {
-        let (listings, modes, _) = check(name, &format!("{name}-n.keys"), &format!("{name}-n.log"));
+        let (listings, modes, _, reordered) =
+            check(name, &format!("{name}-n.keys"), &format!("{name}-n.log"));
+        // T1018: RAVL lists the modes in EISPACK RG's order of its own
+        // system; in the later run cases of these sessions (AVL's stale
+        // body setup) two real eigenvalues change places against AVL's
+        // listing, as RG on AVL's own sys.txt matrices does in
+        // ravl-dyn's mode_list.rs: their places follow the system's last
+        // digits.
+        let want: &[usize] = if name == "bd2" {
+            &[4, 5, 6]
+        } else {
+            &[3, 4, 5]
+        };
+        assert_eq!(reordered, want, "{name}");
         assert_eq!((listings, modes), (7, 56), "{name}");
     }
 }
 
 #[test]
 fn supra_all_cases_then_one() {
-    let (listings, modes, s) = check("supra", "supra-n.keys", "supra-n.log");
+    let (listings, modes, s, reordered) = check("supra", "supra-n.keys", "supra-n.log");
+    assert!(reordered.is_empty(), "{reordered:?}");
     assert_eq!(s.irune, 2);
     assert_eq!((listings, modes), (6, 48));
 }
 
 #[test]
 fn supra_skips_an_ill_posed_case() {
-    let (listings, modes, s) = check("supra", "supra-skip.keys", "supra-skip.log");
+    let (listings, modes, s, reordered) = check("supra", "supra-skip.keys", "supra-skip.log");
+    assert!(reordered.is_empty(), "{reordered:?}");
     // Case 2 drives alpha and beta by CL: skipped, no modes kept.
     assert_eq!((listings, modes), (4, 32));
     assert!(s.modes[1].is_empty());

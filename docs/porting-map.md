@@ -80,7 +80,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `SYSMAT` | subroutine | 784 | `ravl_dyn::sysmat::sysmat` (`SysInputs`, `StateSpace`, `Missing`), `ravl_dyn::sysmat::inertia` (private: refusals, scales, mass tensors), `ravl_dyn::sysmat::refusal_text`, `ravl_aero::modeinputs::sys_inputs` (its inputs from a trimmed run case; `case_sys_inputs` for a loaded case, T983) | ported | ASYS, BSYS and RSYS bit-identical on Linux to AVL's on all 39 run cases of the 9 samples with mass and run files, fed the inputs SYSMAT read (`sys.txt`, tools/sysdump, T374/T839); the run case's extra CL_a, CL_u, CM_a, CM_u terms checked against equal changes of the totals' derivatives (T338); the refusal text byte for byte against a recorded MODE session (tests/data/modezero, T858) |
 | `APPMAT` | subroutine | 1253 | `ravl_dyn::sysmat::appmat` | ported | Etkin's approximate decoupled system (no apparent mass, despite the name); AAPP, BAPP and RAPP bit-identical on Linux to AVL's on all 39 run cases of the 9 samples with mass and run files, fed the state the SC command's own EXEC left (`sys.txt` APP* rows); AVL leaves RSYS's rows 1-8 as the previous S command set them, which `appmat`'s `r_before` keeps (T339); from RAVL's own trim in the sysdump session's order, A, B and R to 1e-10 of peak on all 39 run cases (T852) |
 | `SYSSHO` | subroutine | 1531 | `ravl_dyn::listing::sys_text`, `ravl_dyn::listing::read_sys_text` (read back, T1187) | ported | read back: all 78 blocks give sys.txt's A and B within half a printed unit and reprint byte for byte (T1187); the S and SC text of all 39 run cases of the 9 samples (reference/outputs/<case>/sys-text.txt, kept by tools/sysdump/run.sh) byte for byte from sys.txt's matrices, on every system (G12.4 needs no libm) (T849) |
-| `EIGSOL` | subroutine | 1571 | `ravl_dyn::eigen::eigenvalues`, `ravl_dyn::eigen::eigenmodes` | ported | EISPACK RG replaced by faer's general eigensolver (faer's order, not EISPACK's) with AVL's ETOL filter: from `sysmat` fed `sys.txt`'s inputs, all 312 eigenvalues of the 9 samples' eig.txt (39 run cases) to their 8 printed digits, none extra (T106); eigenvectors of unit 2-norm (RG leaves them unscaled), real for real modes, conjugate for a conjugate pair as EIGSOL stores them, A v = lambda v to 1e-10 of the norms (T843) |
+| `EIGSOL` | subroutine | 1571 | `ravl_dyn::eigen::eigenvalues`, `ravl_dyn::eigen::eigenmodes`, `ravl_dyn::eigen::eigenmodes_rg_order` | ported | EISPACK RG replaced by faer's general eigensolver (faer's order; T1018: `eigenmodes_rg_order`, which MODE's `N` uses, puts the modes in RG's order with the ported `BALANC`, `ELMHES`, `HQR`) with AVL's ETOL filter: from `sysmat` fed `sys.txt`'s inputs, all 312 eigenvalues of the 9 samples' eig.txt (39 run cases) to their 8 printed digits, none extra (T106); eigenvectors of unit 2-norm (RG leaves them unscaled), real for real modes, conjugate for a conjugate pair as EIGSOL stores them, A v = lambda v to 1e-10 of the norms (T843) |
 | `RUNLST` | subroutine | 1641 | `ravl_dyn::listing::run_list` | ported | all 36 tables of the 9 reference session logs with a mass file byte for byte from RAVL's own trims (EXEC's PARVAL update), round-off zeros (below 1e-9, 58 fields, beta of the body samples) excepted (T851) |
 | `PARMOD` | subroutine | 1713 | `ravl_dyn::parmod::parmod`, `ravl_dyn::parmod::parameter_listing`, `ravl_dyn::parmod::check_parameter`, `ravl_dyn::parmod::set_parameter` | ported | recorded MODE `M` sessions (tests/data/parmod: lists of plane, supra and b737; every command on plane; run-case commands on supra) byte for byte, and MODE's table after them (T854), and OPER's `M` on its run case (T893, tests/data/operparmod); the Mach command's endless loop stops instead (`ParmodStop::MachLoop`); the value checks and setting a value for one or all cases are also separate functions (T894) |
 
@@ -452,14 +452,16 @@ Editor leftovers in `src/` (`#aero.f#`, `#pltops.f#`, `.#aero.f`) are ignored.
 
 Only `RG` is called from AVL; these are `RG` and every routine it reaches.
 
+### `eispack.f`
+
 | Routine | Line | Rust item | Status | Notes |
 |---|---|---|---|---|
 | `CDIV` | 1 | | todo | |
-| `BALANC` | 169 | | todo | |
+| `BALANC` | 169 | `ravl_dyn::eispack::balanc` (private, behind `rg_eigenvalues`) | ported | T1018: for the order of RG's eigenvalues only (MODE's `N` listing and `W` file, `ravl_dyn::eigen::eigenmodes_rg_order`); the scale factors are not kept |
 | `BALBAK` | 335 | | todo | |
-| `ELMHES` | 3875 | | todo | |
+| `ELMHES` | 3875 | `ravl_dyn::eispack::elmhes` (private, behind `rg_eigenvalues`) | ported | T1018 |
 | `ELTRAN` | 3973 | | todo | |
-| `HQR` | 4204 | | todo | |
+| `HQR` | 4204 | `ravl_dyn::eispack::hqr` (private, behind `rg_eigenvalues`) | ported | T1018: stands in for `HQR2`'s eigenvalues (the same active block and arithmetic); equal to AVL's EISPACK `RG` bit for bit on 54 matrices (`tools/probes/rg`, `tests/data/probes/rg`) |
 | `HQR2` | 4438 | | todo | |
 | `RG` | 8454 | | todo | |
 

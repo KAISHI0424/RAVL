@@ -30,7 +30,8 @@ use crate::input::{
 };
 use crate::mesh::{AftNode, Mesh, Strip, StripHinge, Surface, VortexElement};
 use crate::normals::{
-    SAXFR, StripAxes, design_derivatives, normal_derivatives, strip_axes, vortex_normals,
+    SAXFR, StripAxes, design_derivatives, design_terms, normal_derivatives, strip_axes,
+    vortex_normals,
 };
 use crate::section::section_shape;
 use crate::strips::{
@@ -324,6 +325,88 @@ impl Mesh {
         mesh.bodies = layout.bodies;
         mesh.body_nodes = layout.nodes;
         Ok(mesh)
+    }
+}
+
+impl Mesh {
+    /// Redoes the normals for the design deflections `deldes` (`DELDES`,
+    /// one per design variable, in the file's order), as ENCALC does with
+    /// `LDES` true: each strip's angle gains `AINC_G * DELDES`
+    /// ([`Strip::incidence_g`], added one by one), and the vortices'
+    /// normals ([`VortexElement::normal_control`], `normal_vortex`), their
+    /// control derivatives (`normal_control_d`, `normal_vortex_d`) and
+    /// design sensitivities (`normal_control_g`, `normal_vortex_g`) are
+    /// computed again from the mesh's own strips and elements. Zero
+    /// deflections give [`Mesh::from_avl`]'s normals bit for bit. Strip
+    /// axes, geometry and `AINC_G` stay as they are.
+    ///
+    /// # Panics
+    /// If `deldes` has fewer entries than the mesh has design variables.
+    // Ported from AVL 3.52 amake.f: ENCALC (part E: lines 1033-1178 with LDES)
+    pub fn set_design_deflections(&mut self, deldes: &[f64]) {
+        assert!(
+            deldes.len() >= self.n_designs,
+            "one DELDES per design variable"
+        );
+        for strip in &self.strips {
+            if strip.n_vortices == 0 {
+                continue;
+            }
+            let range = strip.first_vortex..strip.first_vortex + strip.n_vortices;
+            let elements = &mut self.vortices[range];
+            let vs: Vec<Vortex> = elements
+                .iter()
+                .map(|v| Vortex {
+                    rv1: v.left,
+                    rv2: v.right,
+                    rv: v.center,
+                    rc: v.control_point,
+                    rs: v.source_point,
+                    dxv: v.dx,
+                    chordv: v.strip_chord,
+                })
+                .collect();
+            let slopes: Vec<[f64; 2]> = elements
+                .iter()
+                .map(|v| [v.slope_control, v.slope_vortex])
+                .collect();
+            let axes = StripAxes {
+                ess: strip.spanwise,
+                ensy: strip.trefftz_normal_y,
+                ensz: strip.trefftz_normal_z,
+                sref: strip.reference_point,
+            };
+            let terms = design_terms(&strip.incidence_g, deldes);
+            let normals = vortex_normals(strip.incidence, &terms, &axes, &vs, &slopes);
+            let controls = StripControls {
+                controls: strip
+                    .hinges
+                    .iter()
+                    .map(|h| StripControl {
+                        hinge: h.axis,
+                        ..StripControl::NONE
+                    })
+                    .collect(),
+                deflection: elements.iter().map(|v| v.control_gain.clone()).collect(),
+            };
+            let derivs = normal_derivatives(&normals, &controls);
+            let gderivs = design_derivatives(
+                strip.incidence,
+                &terms,
+                &strip.incidence_g,
+                &axes,
+                &vs,
+                &slopes,
+            );
+            for (((v, n), d), g) in elements.iter_mut().zip(&normals).zip(&derivs).zip(&gderivs) {
+                v.normal_control = n.enc;
+                v.normal_vortex = n.env;
+                v.normal_control_d = d.iter().map(|x| x[0]).collect();
+                v.normal_vortex_d = d.iter().map(|x| x[1]).collect();
+                v.normal_control_g = g.iter().map(|x| x[0]).collect();
+                v.normal_vortex_g = g.iter().map(|x| x[1]).collect();
+            }
+        }
     }
 }
 

@@ -912,6 +912,11 @@ pub enum Command {
         /// the run case's; may be given once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// DESIGN lines scale) on every point and in the trim; may be given
+        /// once per design variable (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
         /// Print on stderr how long each case's trim (when it needs one),
         /// setup and sweep took
         #[arg(long)]

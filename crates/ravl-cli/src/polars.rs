@@ -1,7 +1,7 @@
 //! `ravl polars FILE.avl --alpha A,B,...` (task T1138, a RAVL addition):
 //! each strip's polar over an alpha sweep about a run case's state, solved
 //! with the section polars beside the `.avl` file
-//! (`ravl_aero::polar::PolarSession::strip_polars_csv_for`).
+//! (`ravl_aero::polar::PolarSession::strip_polars_csv_for_with`).
 
 use std::io::Write;
 use std::path::Path;
@@ -31,6 +31,9 @@ pub struct State<'a> {
     pub beta: Option<f64>,
     /// `--control NAME=DEG` (T1203): deflections set on every point.
     pub controls: &'a [(String, f64)],
+    /// `--design NAME=VAL` (T1206): design variables (DELDES) set on every
+    /// point and in the trim.
+    pub designs: &'a [(String, f64)],
     /// `--timing` (T1207): each case's stages on stderr.
     pub timing: bool,
 }
@@ -59,6 +62,7 @@ pub fn run(
         mach,
         beta,
         controls,
+        designs,
         timing,
     } = state;
     let fail = |msg: String| {
@@ -122,6 +126,27 @@ pub fn run(
             }
         }
     }
+    // T1206: each design variable named must be the configuration's, as
+    // `ravl solve --design` checks them.
+    let design_names = loaded.file.design_names();
+    let mut deldes = vec![0.0; loaded.mesh.n_designs];
+    for (wanted, value) in designs {
+        match design_names.iter().position(|d| d == wanted) {
+            Some(i) => deldes[i] = *value,
+            None => {
+                let list = if design_names.is_empty() {
+                    "it has none".to_string()
+                } else {
+                    format!("its design variables: {}", design_names.join(", "))
+                };
+                return fail(format!(
+                    "--design {wanted}={value}: {} has no design variable named {wanted:?} \
+                     ({list})",
+                    path.display()
+                ));
+            }
+        }
+    }
     // T1177: the strips asked for must be the lattice's.
     let count = loaded.mesh.strips.len();
     if let Some(k) = strips.and_then(|s| s.iter().find(|&&k| k > count)) {
@@ -165,6 +190,7 @@ pub fn run(
         strips,
         beta,
         deflections: &deflections,
+        deldes: &deldes,
         timing,
         json,
         explicit: explicit.as_ref(),
@@ -242,6 +268,8 @@ struct Sweep<'a> {
     beta: Option<f64>,
     /// `--control` (T1203): (control index, degrees) set on every point.
     deflections: &'a [(usize, f64)],
+    /// `--design` (T1206): DELDES, one per design variable.
+    deldes: &'a [f64],
     /// `--timing` (T1207).
     timing: bool,
     json: bool,
@@ -279,7 +307,7 @@ impl Sweep<'_> {
         };
         // The run case's state: as given, or trimmed from a fresh session.
         let axes = AxisOptions::default();
-        let deldes = vec![0.0; mesh.n_designs];
+        let deldes = self.deldes;
         let run = &self.case.run;
         let mut stages: Vec<(&str, std::time::Duration)> = Vec::new();
         let begun = std::time::Instant::now();
@@ -290,7 +318,7 @@ impl Sweep<'_> {
                 let c = ravl_aero::case_constraints(run, &file.header, mesh.n_controls, k - 1)
                     .map_err(|e| format!("{}: {e}", self.run_name))?;
                 let start = std::time::Instant::now();
-                let trimmed = Session::new().exec(file, mesh, &c, &deldes, TRIM_ITERATIONS, axes);
+                let trimmed = Session::new().exec(file, mesh, &c, deldes, TRIM_ITERATIONS, axes);
                 stages.push((TRIM_STAGE, start.elapsed()));
                 trimmed
                     .map_err(|e| {
@@ -325,7 +353,7 @@ impl Sweep<'_> {
         stages.push((SETUP_STAGE, start.elapsed()));
         let start = std::time::Instant::now();
         let csv = session
-            .strip_polars_csv_for(&prep, file, mesh, &points)
+            .strip_polars_csv_for_with(&prep, file, mesh, &points, deldes)
             .map_err(|e| format!("run case {k} of {}: {e}", path.display()))?;
         stages.push((SWEEP_STAGE, start.elapsed()));
         if self.timing {
@@ -338,14 +366,14 @@ impl Sweep<'_> {
         // T1169: the strips whose lookups went past a table's edge at each
         // alpha, as `solve --polars` notes them (the same solves: the
         // session is not swept, so every strip's Mach number is the run
-        // case's, and no design deflections, as `strip_polars_csv_for`
-        // solves).
+        // case's, and the design variables of `--design`, as
+        // `strip_polars_csv_for_with` solves).
         let clamps = ravl_aero::polar::solve_batch_with_polars_clamps(
             &prep,
             file,
             mesh,
             &points,
-            &[],
+            deldes,
             Some(&session.polars),
             &session.conditions.reynolds,
         );

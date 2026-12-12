@@ -427,6 +427,7 @@ Usage: `ravl polars [OPTIONS] --alpha <DEG,...> <FILE>`
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's (the strips' Mach numbers for the polar lookups, and the trim) |
 | `--beta` | `<DEG>` |  | Set every point's sideslip to this angle (degrees) instead of the run case's (a trimmed case keeps its other trimmed variables) |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection on every point (degrees) instead of the run case's; may be given once per control |
+| `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale) on every point and in the trim; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--timing` |  |  | Print on stderr how long each case's trim (when it needs one), setup and sweep took |
 | `-o`, `--output` | `<FILE\|DIR>` |  | Write the CSV (or the JSON) into this file instead of standard output; with several run cases, the folder for their files (made if missing) |
 | `--force` |  |  | Replace an existing --output file (or case files in the folder) |

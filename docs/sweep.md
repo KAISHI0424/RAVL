@@ -75,6 +75,11 @@ file order:
   random numbers come from SplitMix64 (`ravl_io::sweep::SplitMix64`)
   seeded with `seed`, so a seed gives the same points on every system.
 
+`SweepFile::point_count` gives the number of points without building
+them (`None` when it does not fit in a `usize`), so a caller can show
+progress or refuse a sweep too large before solving. Tests:
+`crates/ravl-io/tests/sweep_point_count.rs`.
+
 ## Run-case parameters
 
 `ravl_aero::sweep::bind_points` sets each point's values on a base run

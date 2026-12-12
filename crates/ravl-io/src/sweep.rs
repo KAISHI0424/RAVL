@@ -622,6 +622,22 @@ impl Values {
     }
 }
 
+/// [`Values::len`] with `None` where it does not fit in a `usize`.
+fn checked_len(v: &Values) -> Option<usize> {
+    match *v {
+        Values::Step { start, stop, step } => {
+            let n = ((stop - start) / step + 1e-9).floor();
+            // usize::MAX as f64 rounds up to 2^64, which no usize reaches.
+            if n.is_finite() && n >= 0.0 && n < usize::MAX as f64 {
+                (n as usize).checked_add(1)
+            } else {
+                None
+            }
+        }
+        _ => Some(v.len()),
+    }
+}
+
 /// Values from `start` by `step` up to `stop`, with a relative slack of
 /// 1e-9 of a step so a bound reached by rounding counts.
 fn step_count(start: f64, stop: f64, step: f64) -> usize {
@@ -629,6 +645,28 @@ fn step_count(start: f64, stop: f64, step: f64) -> usize {
 }
 
 impl SweepFile {
+    /// The number of points [`SweepFile::points`] gives, without building
+    /// them: the product of the parameters' counts for `factorial`, the
+    /// first parameter's count for `zip` (the counts are equal in a file
+    /// [`parse_sweep`] accepts), `samples` for `lhs`. `None` when the
+    /// count does not fit in a `usize` (a factorial product, or a `step`
+    /// too small for its range), so a caller can refuse a sweep too large
+    /// before solving.
+    #[must_use]
+    pub fn point_count(&self) -> Option<usize> {
+        match self.sampling {
+            Sampling::Factorial => self
+                .parameters
+                .iter()
+                .try_fold(1usize, |n, p| n.checked_mul(checked_len(&p.values)?)),
+            Sampling::Zip => self
+                .parameters
+                .first()
+                .map_or(Some(0), |p| checked_len(&p.values)),
+            Sampling::Lhs { samples, .. } => Some(samples),
+        }
+    }
+
     /// The sweep's points: one row per point, one value per parameter (in
     /// file order). `factorial` takes every combination, the last
     /// parameter varying fastest; `zip` the k-th values together; `lhs` a

@@ -336,6 +336,43 @@ pub fn source_line_velocity(axis: &[[f64; 3]], p: [f64; 3], steps: u32) -> [f64;
     v
 }
 
+/// Velocity `[u, v, w]` at `p` of the crossflow doublet line of a body
+/// with stations `axis = [x, z, R]` (as [`source_line_velocity`]), per
+/// unit crossflow speed along z: 3D doublets of density `−2π R²` along z
+/// ([`slender_body_velocity`]'s crossflow part, all three components).
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., section
+/// 3.5 (3D doublet); Ashley and Landahl, *Aerodynamics of Wings and
+/// Bodies*, chapter 6.
+pub fn doublet_line_velocity(axis: &[[f64; 3]], p: [f64; 3], steps: u32) -> [f64; 3] {
+    let at = |x: f64| {
+        let k = axis
+            .windows(2)
+            .position(|w| w[1][0] >= x)
+            .unwrap_or(axis.len() - 2);
+        let (a, b) = (axis[k], axis[k + 1]);
+        let t = (x - a[0]) / (b[0] - a[0]);
+        (a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2]))
+    };
+    let (x0, x1) = (axis[0][0], axis[axis.len() - 1][0]);
+    let h = (x1 - x0) / f64::from(steps);
+    let mut v = [0.0; 3];
+    for k in 0..steps {
+        let xm = x0 + (f64::from(k) + 0.5) * h;
+        let (zm, rm) = at(xm);
+        let d = [p[0] - xm, p[1], p[2] - zm];
+        let r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        let r3 = r2 * r2.sqrt();
+        // Doublet m e_z: v = m (3 (e_z . d) d / r^2 - e_z) / (4 pi r^3).
+        let m = -2.0 * PI * rm * rm * h / (4.0 * PI * r3);
+        for (j, vj) in v.iter_mut().enumerate() {
+            let ez = if j == 2 { 1.0 } else { 0.0 };
+            *vj += m * (3.0 * d[2] * d[j] / r2 - ez);
+        }
+    }
+    v
+}
+
 /// Lift coefficient (on the wing's own area) of a wing of aspect ratio
 /// `ar` and chord shape `chord(|η|)` whose sections sit at angle of
 /// attack `twist(η)` radians (`a0 = 2π`), from Prandtl's lifting line:
@@ -1497,6 +1534,19 @@ fn solve_dense(mut a: Vec<Vec<f64>>) -> Vec<f64> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn doublet_line_velocity_matches_slender_crossflow_part() {
+        let body = [[-2.0, 0.3, 0.0], [0.0, 0.3, 1.0], [2.0, 0.3, 0.0]];
+        for p in [[0.5, 3.0, 1.0], [-4.0, 0.0, 2.0], [1.0, -2.0, -1.5]] {
+            let [_, v, w] = doublet_line_velocity(&body, p, 4000);
+            let [ws, _] = slender_body_velocity(&body, p, 4000);
+            assert!((w - ws).abs() < 1e-15, "{w} {ws}");
+            // Mirror in y: v is odd.
+            let [_, vm, _] = doublet_line_velocity(&body, [p[0], -p[1], p[2]], 4000);
+            assert!((v + vm).abs() < 1e-15, "{v} {vm}");
+        }
+    }
 
     #[test]
     fn source_line_velocity_matches_slender_axial_part() {

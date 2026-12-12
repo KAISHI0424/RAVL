@@ -1235,6 +1235,87 @@ pub fn ground_flat_plate_2d_second_order(h_over_c: f64, n: usize) -> (f64, f64) 
     (claa, cmaa)
 }
 
+/// Lift coefficient of each of several 2D lumped-vortex flat plates of
+/// chord 1 at a finite incidence, solved together: `plates = [(x, z, θ)]`
+/// gives each leading edge and incidence (radians, nose up), the stream
+/// has unit speed along +x, and `image = Some((z, sign))` adds the mirror
+/// of every vortex at `2z − z_vortex` with `sign` times its circulation
+/// (−1 a rigid ground, +1 a free surface). Exact at the given angles:
+/// the panels stay on the chord line (as AVL keeps its geometry) and
+/// only the normal turns, `n = (sin θ, cos θ)`, so the tangency
+/// condition picks up the induced streamwise velocity, `u sin θ + w cos
+/// θ = −sin θ`; each bound vortex then gets Kutta-Joukowski's lift with
+/// its local streamwise speed, `cl = 2 Σ Γ_i (1 + u_i)` (its own
+/// velocity left out). Both terms make lift quadratic in θ wherever
+/// other plates or images induce `u`.
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., sections
+/// 5.4, 11.1 (lumped vortices, several lifting elements) and 12.3 (the
+/// local-velocity force); images as in section 5.6.
+pub fn plates_incidence_2d(
+    plates: &[(f64, f64, f64)],
+    image: Option<(f64, f64)>,
+    n: usize,
+) -> Vec<f64> {
+    let dx = 1.0 / n as f64;
+    let m = plates.len() * n;
+    let xv: Vec<(f64, f64)> = plates
+        .iter()
+        .flat_map(|&(x0, z0, _)| (0..n).map(move |j| (x0 + (j as f64 + 0.25) * dx, z0)))
+        .collect();
+    // (u, w) at p of a unit vortex at v, plus its image.
+    let vel = |p: (f64, f64), v: (f64, f64)| {
+        let one = |(x0, z0): (f64, f64), s: f64| {
+            let (a, b) = (p.0 - x0, p.1 - z0);
+            let r2 = 2.0 * PI * (a * a + b * b);
+            (s * b / r2, -s * a / r2)
+        };
+        let (mut u, mut w) = one(v, 1.0);
+        if let Some((h, sign)) = image {
+            let (ui, wi) = one((v.0, 2.0 * h - v.1), sign);
+            u += ui;
+            w += wi;
+        }
+        (u, w)
+    };
+    let mut a = vec![vec![0.0; m + 1]; m];
+    for (i, row) in a.iter_mut().enumerate() {
+        let (x0, z0, th) = plates[i / n];
+        let (s, c) = th.sin_cos();
+        let cp = (x0 + ((i % n) as f64 + 0.75) * dx, z0);
+        for (cell, &v) in row.iter_mut().zip(&xv) {
+            let (u, w) = vel(cp, v);
+            *cell = u * s + w * c;
+        }
+        row[m] = -s;
+    }
+    let gamma = solve_dense(a);
+    (0..plates.len())
+        .map(|p| {
+            (p * n..(p + 1) * n)
+                .map(|i| {
+                    let u: f64 = xv
+                        .iter()
+                        .zip(&gamma)
+                        .enumerate()
+                        .map(|(j, (&v, g))| {
+                            if j != i {
+                                return g * vel(xv[i], v).0;
+                            }
+                            // A vortex induces nothing on itself; only its
+                            // image counts.
+                            image.map_or(0.0, |(h, sign)| {
+                                g * sign / (2.0 * PI * (xv[i].1 - (2.0 * h - v.1)))
+                            })
+                        })
+                        .sum();
+                    2.0 * gamma[i] * (1.0 + u)
+                })
+                .sum()
+        })
+        .collect()
+}
+
 /// [`ground_flat_plate_2d`] below a free surface (a constant-pressure
 /// boundary, AVL's `IZsym = −1`) at height `h_over_c` above the plate:
 /// the image has the plate's own circulation, so the surface cuts the
@@ -2319,6 +2400,42 @@ mod tests {
         let (c2, _) = ground_flat_plate_2d_second_order(50.0, 40);
         let want = -cla * cla / (8.0 * PI * 50.0);
         assert!((c2 / want - 1.0).abs() < 1e-3, "{c2} {want}");
+    }
+
+    #[test]
+    fn plates_incidence_2d_limits() {
+        // One plate in free air: the turned normal gives w = −tan θ, and
+        // the lumped vortices give 2π for any n.
+        for n in [1, 4, 16] {
+            for th in [-0.3, 0.02, 0.5] {
+                let cl = plates_incidence_2d(&[(0.0, 0.0, th)], None, n)[0];
+                let want = 2.0 * PI * f64::tan(th);
+                assert!((cl / want - 1.0).abs() < 1e-12, "{n} {th} {cl}");
+            }
+        }
+        // Small angles: the slopes of ground_flat_plate_2d and of
+        // plates_with_image_2d (central differences, θ = 1e-5).
+        let t = 1e-5;
+        for h in [0.1, 0.5, 2.0] {
+            for n in [1, 8] {
+                let at = |th: f64| plates_incidence_2d(&[(0.0, 0.0, th)], Some((-h, -1.0)), n)[0];
+                let slope = (at(t) - at(-t)) / (2.0 * t);
+                let (want, _, _) = ground_flat_plate_2d(h, n);
+                assert!((slope / want - 1.0).abs() < 1e-8, "{h} {n} {slope} {want}");
+                let pl = [(0.0, 0.0), (0.4, 1.1)];
+                let both = |th: f64| {
+                    plates_incidence_2d(&[(0.0, 0.0, th), (0.4, 1.1, th)], Some((-h, 1.0)), n)
+                };
+                let (p, m) = (both(t), both(-t));
+                for (k, (cl, _)) in plates_with_image_2d(&pl, Some((-h, 1.0)), n)
+                    .iter()
+                    .enumerate()
+                {
+                    let slope = (p[k] - m[k]) / (2.0 * t);
+                    assert!((slope / cl - 1.0).abs() < 1e-8, "{h} {n} {k} {slope} {cl}");
+                }
+            }
+        }
     }
 
     #[test]

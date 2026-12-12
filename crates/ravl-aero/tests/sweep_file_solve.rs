@@ -136,10 +136,16 @@ fn unknown_column_and_name() {
     )
     .unwrap();
     let e = sweep_file_csv(&f, &case.avl, &mesh, &base, &[], axes, false).unwrap_err();
-    assert_eq!(e, SweepFileError::Column("Lift".into()));
+    assert_eq!(
+        e,
+        SweepFileError::Column {
+            name: "Lift".into(),
+            line: 7
+        }
+    );
     assert!(
         e.to_string()
-            .starts_with("[output] column `Lift` is none of CL, CD")
+            .starts_with("line 7: [output] column `Lift` is none of CL, CD")
     );
     let g = parse_sweep("[sweep]\nmodel='m'\n[[parameter]]\npath='flapz'\nvalues=[1]\n").unwrap();
     let e = sweep_file_csv(&g, &case.avl, &mesh, &base, &[], axes, false).unwrap_err();

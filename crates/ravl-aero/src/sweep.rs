@@ -539,17 +539,22 @@ pub enum SweepFileError {
     /// A parameter name ([`bind_points`]).
     Bind(BindError),
     /// An `[output]` column that is none of [`OUTPUTS`] and
-    /// [`DERIVATIVES`].
-    Column(String),
+    /// [`DERIVATIVES`], and its line.
+    Column {
+        /// The column's name.
+        name: String,
+        /// Its line, from 1.
+        line: usize,
+    },
 }
 
 impl std::fmt::Display for SweepFileError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Bind(e) => e.fmt(f),
-            Self::Column(c) => write!(
+            Self::Column { name, line } => write!(
                 f,
-                "[output] column `{c}` is none of {} and {}",
+                "line {line}: [output] column `{name}` is none of {} and {}",
                 OUTPUTS.join(", "),
                 DERIVATIVES.join(", ")
             ),
@@ -585,14 +590,19 @@ pub fn sweep_file_csv(
         sweep.columns.clone()
     };
     let mut pick = Vec::with_capacity(columns.len());
-    for c in &columns {
+    for (i, c) in columns.iter().enumerate() {
         match (
             OUTPUTS.iter().position(|o| o == c),
             DERIVATIVES.iter().position(|o| o == c),
         ) {
             (Some(k), _) => pick.push((false, k)),
             (None, Some(k)) => pick.push((true, k)),
-            _ => return Err(SweepFileError::Column(c.clone())),
+            _ => {
+                return Err(SweepFileError::Column {
+                    name: c.clone(),
+                    line: sweep.column_lines.get(i).copied().unwrap_or(0),
+                });
+            }
         }
     }
     let with_derivatives = pick.iter().any(|(d, _)| *d);

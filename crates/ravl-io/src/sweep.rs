@@ -41,6 +41,8 @@ pub struct SweepFile {
     pub parameters: Vec<Parameter>,
     /// The output columns (empty when not given).
     pub columns: Vec<String>,
+    /// The line of each output column, from 1.
+    pub column_lines: Vec<usize>,
     /// The CSV file to write, if given.
     pub csv: Option<String>,
 }
@@ -246,6 +248,7 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
         sampling: Sampling::Factorial,
         parameters: Vec::new(),
         columns: Vec::new(),
+        column_lines: Vec::new(),
         csv: None,
     };
     let (mut sampling, mut samples, mut seed) = (None, None, None);
@@ -455,6 +458,7 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
                     return cx.err(c.span().start, format!("column `{name}` is listed twice"));
                 }
                 file.columns.push(name);
+                file.column_lines.push(cx.line(c.span().start));
             }
         }
     }

@@ -71,6 +71,7 @@ fn full_file() {
                 },
             ],
             columns: vec!["CL".into(), "CD".into(), "Cm".into()],
+            column_lines: vec![26, 26, 26],
             csv: Some("out.csv".into()),
         }
     );
@@ -90,6 +91,13 @@ fn defaults_zip_and_lhs() {
     assert_eq!(f.sampling, Sampling::Factorial);
     assert_eq!((f.mass, f.run, f.case, f.csv), (None, None, None, None));
     assert!(f.columns.is_empty());
+    assert!(f.column_lines.is_empty());
+    // Each column keeps its own line in a multi-line array.
+    let f = parse_sweep(
+        "[sweep]\nmodel='a'\n[[parameter]]\npath='v'\nvalues=[1]\n[output]\ncolumns = [\n  'CL',\n  'CD',\n]\n",
+    )
+    .unwrap();
+    assert_eq!(f.column_lines, [8, 9]);
     let zip = "[sweep]\nmodel='a.avl'\nsampling='zip'\n\
                [[parameter]]\npath='alpha'\nvalues=[1,2,3]\n\
                [[parameter]]\npath='beta'\nstart=0\nstop=1\ncount=3\n";

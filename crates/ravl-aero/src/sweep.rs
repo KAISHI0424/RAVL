@@ -835,8 +835,9 @@ fn base_message(e: &crate::exec::DirectError, controls: &[&str]) -> String {
 /// [`sweep_file_csv`]'s text. A `mass` or `run` file the sweep names must
 /// exist; companions may be missing, as at AVL's start-up. A sweep with
 /// more points than its `max_points` is refused before anything is
-/// loaded. The `csv` key is ignored here: [`run_sweep_file_to`] writes
-/// that file.
+/// loaded. `fast` picks the solve path as [`sweep_file_csv`] takes it;
+/// `None` leaves it to the file's `fast` key (default `false`). The `csv`
+/// key is ignored here: [`run_sweep_file_to`] writes that file.
 ///
 /// # Errors
 /// [`RunSweepError`]: a file that can't be read (named with its resolved
@@ -846,7 +847,7 @@ fn base_message(e: &crate::exec::DirectError, controls: &[&str]) -> String {
 pub fn run_sweep_file(
     path: &std::path::Path,
     axes: AxisOptions,
-    fast: bool,
+    fast: Option<bool>,
 ) -> Result<String, RunSweepError> {
     run_sweep_file_with(path, axes, fast, &mut |_, _| {})
 }
@@ -859,7 +860,7 @@ pub fn run_sweep_file(
 pub fn run_sweep_file_with(
     path: &std::path::Path,
     axes: AxisOptions,
-    fast: bool,
+    fast: Option<bool>,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<String, RunSweepError> {
     run_parsed(path, axes, fast, progress).map(|(_, text)| text)
@@ -886,7 +887,7 @@ pub enum SweepOutput {
 pub fn run_sweep_file_to(
     path: &std::path::Path,
     axes: AxisOptions,
-    fast: bool,
+    fast: Option<bool>,
 ) -> Result<SweepOutput, RunSweepError> {
     let (sweep, text) = run_parsed(path, axes, fast, &mut |_, _| {})?;
     match &sweep.csv {
@@ -907,7 +908,7 @@ pub fn run_sweep_file_to(
 fn run_parsed(
     path: &std::path::Path,
     axes: AxisOptions,
-    fast: bool,
+    fast: Option<bool>,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<(ravl_io::sweep::SweepFile, String), RunSweepError> {
     let read_err = |what, p: &std::path::Path, e: std::io::Error| RunSweepError::Read {
@@ -961,6 +962,7 @@ fn run_parsed(
             message: base_message(&e, &controls),
         })?;
     let deldes = vec![0.0; case.avl.design_names().len()];
+    let fast = fast.or(sweep.fast).unwrap_or(false);
     let text = sweep_file_csv_with(
         &sweep, &case.avl, &mesh, &base, &deldes, axes, fast, progress,
     )

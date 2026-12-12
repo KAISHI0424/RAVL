@@ -53,6 +53,8 @@ csv = "out.csv"
 - `max_points`, when given, is a positive integer: `ravl_aero::sweep::run_sweep_file`
   refuses a sweep with more points (`SweepFile::point_count`) before
   loading the model, naming the count and the key's line.
+- `fast`, when given, is `true` or `false`: the solve path
+  `run_sweep_file` takes when its caller leaves it open (default `false`).
 - A parameter's `path` is swept once; an output column is listed once.
 - Every refusal names its line: `line N: <message>`. TOML syntax errors
   keep the TOML parser's message.

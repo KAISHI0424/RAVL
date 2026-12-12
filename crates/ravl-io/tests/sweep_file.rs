@@ -75,6 +75,7 @@ fn full_file() {
             csv: Some("out.csv".into()),
             max_points: None,
             max_points_line: 0,
+            fast: None,
         }
     );
     let v: Vec<Vec<f64>> = f.parameters.iter().map(|p| p.values.values()).collect();
@@ -410,6 +411,30 @@ fn max_points_key() {
         assert_eq!(
             e.to_string(),
             format!("line {line}: `max_points` must be a positive integer"),
+            "{v}"
+        );
+    }
+}
+
+#[test]
+fn fast_key() {
+    let text = |v: &str| {
+        format!(
+            "[sweep]\nmodel = 'a.avl'\nfast = {v}\n[[parameter]]\npath = 'alpha'\nvalues = [1]\n"
+        )
+    };
+    assert_eq!(parse_sweep(&text("true")).unwrap().fast, Some(true));
+    assert_eq!(parse_sweep(&text("false")).unwrap().fast, Some(false));
+    assert_eq!(
+        parse_sweep(&text("1").replace("fast = 1\n", ""))
+            .unwrap()
+            .fast,
+        None
+    );
+    for v in ["1", "'yes'", "[true]"] {
+        assert_eq!(
+            parse_sweep(&text(v)).unwrap_err().to_string(),
+            "line 3: `fast` must be true or false",
             "{v}"
         );
     }

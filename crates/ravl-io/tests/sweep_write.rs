@@ -138,6 +138,7 @@ fn small_files_exact() {
         csv: None,
         max_points: None,
         max_points_line: 0,
+        fast: Some(true),
     };
     assert_eq!(
         write_sweep(&f),
@@ -146,6 +147,7 @@ fn small_files_exact() {
          sampling = \"lhs\"\n\
          samples = 4\n\
          seed = 9223372036854775807\n\
+         fast = true\n\
          \n\
          [[parameter]]\n\
          path = \"x\"\n\
@@ -269,10 +271,24 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
         prop::collection::btree_set(name(), 0..5),
         prop::option::of(name()),
         1usize..6,
-        prop::option::of(1usize..=i64::MAX as usize),
+        (
+            prop::option::of(1usize..=i64::MAX as usize),
+            prop::option::of(any::<bool>()),
+        ),
     )
         .prop_flat_map(
-            |(model, mass, run, case, sampling, paths, columns, csv, zip_len, max_points)| {
+            |(
+                model,
+                mass,
+                run,
+                case,
+                sampling,
+                paths,
+                columns,
+                csv,
+                zip_len,
+                (max_points, fast),
+            )| {
                 let lhs = matches!(sampling, Sampling::Lhs { .. });
                 let zip = if sampling == Sampling::Zip {
                     zip_len
@@ -282,14 +298,14 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
                 let n = paths.len();
                 (
                     Just((
-                        model, mass, run, case, sampling, paths, columns, csv, max_points,
+                        model, mass, run, case, sampling, paths, columns, csv, max_points, fast,
                     )),
                     prop::collection::vec(values(lhs, zip), n),
                 )
             },
         )
         .prop_map(
-            |((model, mass, run, case, sampling, paths, columns, csv, max_points), vals)| {
+            |((model, mass, run, case, sampling, paths, columns, csv, max_points, fast), vals)| {
                 SweepFile {
                     model,
                     mass,
@@ -310,6 +326,7 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
                     csv,
                     max_points,
                     max_points_line: 0,
+                    fast,
                 }
             },
         )

@@ -103,7 +103,8 @@ folder; the `.avl` file's companions when not named), takes run case
 `sweep_file_csv`'s text. A `RunSweepError` names an unreadable file by its
 resolved path and refuses a base case that needs trim with AVL's names
 (`alpha -> CL needs trim`). A sweep with more points than its `max_points`
-is refused before anything is loaded. `run_sweep_file_to` also writes the text to
+is refused before anything is loaded. Its `fast` argument (`Option<bool>`) picks the
+solve path; `None` takes the file's `fast` key (default `false`). `run_sweep_file_to` also writes the text to
 the `[output]` `csv` file (resolved from the sweep file's folder) and
 returns a `SweepOutput`: `SweepOutput::Written` with its path, or `SweepOutput::Text` when
 no `csv` is named; nothing is written when the sweep fails.

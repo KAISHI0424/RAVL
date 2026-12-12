@@ -12,6 +12,7 @@
 //! samples = 20            # "lhs" only: number of samples
 //! seed = 7                # "lhs" only: random seed
 //! max_points = 10000      # optional: refuse larger sweeps
+//! fast = false            # optional: solve on the fast path
 //!
 //! [[parameter]]
 //! path = "alpha"
@@ -50,6 +51,8 @@ pub struct SweepFile {
     pub max_points: Option<usize>,
     /// The line of `max_points`, from 1 (0 when not given).
     pub max_points_line: usize,
+    /// Whether to solve on the fast path (`fast`), if given.
+    pub fast: Option<bool>,
 }
 
 /// How a sweep combines its parameters' values.
@@ -257,6 +260,7 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
         csv: None,
         max_points: None,
         max_points_line: 0,
+        fast: None,
     };
     let (mut sampling, mut samples, mut seed) = (None, None, None);
     let mut model = None;
@@ -272,6 +276,7 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
             "samples",
             "seed",
             "max_points",
+            "fast",
         ],
     )? {
         let key = k.get_ref().as_ref();
@@ -293,6 +298,10 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
                 sampling = Some((s, v.span().start));
             }
             "samples" => samples = Some((cx.integer(key, v, 1)? as usize, k.span().start)),
+            "fast" => match v.get_ref() {
+                DeValue::Boolean(b) => file.fast = Some(*b),
+                _ => return cx.err(v.span().start, "`fast` must be true or false"),
+            },
             "max_points" => {
                 file.max_points = Some(cx.integer(key, v, 1)? as usize);
                 file.max_points_line = cx.line(k.span().start);
@@ -485,10 +494,10 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
 
 /// Writes a sweep file in `docs/sweep.md`'s layout: `[sweep]` (`model`,
 /// then `mass`, `run`, `case` when given, `sampling` always, `samples`
-/// and `seed` for `lhs`, `max_points` when given), one `[[parameter]]`
-/// table per parameter (`path` then `values`, or `start`/`stop` with
-/// `count` or `step`, or the bounds alone), each table after a blank
-/// line, and `[output]` when there are columns or a `csv` (all columns on
+/// and `seed` for `lhs`, `max_points` and `fast` when given), one
+/// `[[parameter]]` table per parameter (`path` then `values`, or
+/// `start`/`stop` with `count` or `step`, or the bounds alone), each
+/// table after a blank line, and `[output]` when there are columns or a `csv` (all columns on
 /// one line). Numbers in Rust's shortest round-trip form, so
 /// [`parse_sweep`] reads every value back bit for bit; strings as TOML
 /// basic strings with escapes.
@@ -524,6 +533,9 @@ pub fn write_sweep(file: &SweepFile) -> String {
     }
     if let Some(m) = file.max_points {
         let _ = writeln!(out, "max_points = {m}");
+    }
+    if let Some(b) = file.fast {
+        let _ = writeln!(out, "fast = {b}");
     }
     for p in &file.parameters {
         let _ = writeln!(out, "\n[[parameter]]\npath = {}", toml_string(&p.path));

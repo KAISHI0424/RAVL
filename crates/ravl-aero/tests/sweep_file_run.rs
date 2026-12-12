@@ -7,6 +7,7 @@
 //! T1248: `run_sweep_file_to` writes the text to the `csv` key's file.
 //! T1250: `run_sweep_file_with` reports progress after each design set.
 //! T1251: `max_points` refuses a larger sweep before loading anything.
+//! T1252: the file's `fast` key picks the path unless the caller does.
 
 use ravl_aero::exec::{AxisOptions, CaseValues, case_values, operating_point};
 use ravl_aero::sweep::{RunSweepError, run_sweep_file, sweep_file_csv};
@@ -42,7 +43,7 @@ fn folder(tag: &str, sweep: &str, files: &[&str]) -> PathBuf {
 fn equals_sweep_file_csv_on_the_loaded_case() {
     let path = data().join("sweep.toml");
     let axes = AxisOptions::default();
-    let got = run_sweep_file(&path, axes, false).unwrap();
+    let got = run_sweep_file(&path, axes, Some(false)).unwrap();
 
     let case = load(&data().join("sub.avl")).unwrap();
     let n = case.avl.control_names().len();
@@ -77,7 +78,7 @@ fn equals_sweep_file_csv_on_the_loaded_case() {
         assert!(l.ends_with(','), "solved: {l}");
     }
     // The fast path is the same text through the same function.
-    let fast = run_sweep_file(&path, axes, true).unwrap();
+    let fast = run_sweep_file(&path, axes, Some(true)).unwrap();
     let want_fast = sweep_file_csv(&sweep, &case.avl, &mesh, &base, &[], axes, true).unwrap();
     assert_eq!(fast, want_fast);
 }
@@ -92,16 +93,16 @@ fn companion_run_file_when_none_is_named() {
     );
     let axes = AxisOptions::default();
     assert_eq!(
-        run_sweep_file(&d.join("sweep.toml"), axes, false).unwrap(),
-        run_sweep_file(&data().join("sweep.toml"), axes, false).unwrap()
+        run_sweep_file(&d.join("sweep.toml"), axes, Some(false)).unwrap(),
+        run_sweep_file(&data().join("sweep.toml"), axes, Some(false)).unwrap()
     );
     // Without any run file: AVL's default case (zero angles, the .avl
     // file's Mach number and reference point), so other numbers.
     std::fs::remove_file(d.join("sub.run")).unwrap();
-    let default = run_sweep_file(&d.join("sweep.toml"), axes, false).unwrap();
+    let default = run_sweep_file(&d.join("sweep.toml"), axes, Some(false)).unwrap();
     assert_ne!(
         default,
-        run_sweep_file(&data().join("sweep.toml"), axes, false).unwrap()
+        run_sweep_file(&data().join("sweep.toml"), axes, Some(false)).unwrap()
     );
     let _ = std::fs::remove_dir_all(&d);
 }
@@ -114,7 +115,7 @@ fn missing_files_are_named_with_their_resolved_paths() {
 
     // The sweep file itself.
     let gone = data().join("no-such-sweep.toml");
-    match run_sweep_file(&gone, axes, false) {
+    match run_sweep_file(&gone, axes, Some(false)) {
         Err(RunSweepError::Read { what, path, .. }) => {
             assert_eq!((what, path), ("sweep", gone));
         }
@@ -123,7 +124,7 @@ fn missing_files_are_named_with_their_resolved_paths() {
 
     // The model.
     let d = folder("model", &base.replace("sub.avl", "nope.avl"), &all);
-    let e = run_sweep_file(&d.join("sweep.toml"), axes, false).unwrap_err();
+    let e = run_sweep_file(&d.join("sweep.toml"), axes, Some(false)).unwrap_err();
     match &e {
         RunSweepError::Load(ravl_io::case::LoadError::Open { path, .. }) => {
             assert_eq!(path, &d.join("nope.avl"));
@@ -143,7 +144,7 @@ fn missing_files_are_named_with_their_resolved_paths() {
         ("mass", "case = 1", "mass = \"sub.mass\"\ncase = 1"),
     ] {
         let d = folder(what, &base.replace(from, to), &all);
-        let e = run_sweep_file(&d.join("sweep.toml"), axes, false).unwrap_err();
+        let e = run_sweep_file(&d.join("sweep.toml"), axes, Some(false)).unwrap_err();
         let want = d.join(to.split('"').nth(1).unwrap());
         match &e {
             RunSweepError::Read { what: w, path, .. } => {
@@ -161,7 +162,7 @@ fn missing_files_are_named_with_their_resolved_paths() {
 
     // The sweep file's own errors keep their lines.
     let d = folder("parse", &base.replace("case = 1", "case = 0"), &all);
-    match run_sweep_file(&d.join("sweep.toml"), axes, false) {
+    match run_sweep_file(&d.join("sweep.toml"), axes, Some(false)) {
         Err(RunSweepError::Parse(e)) => assert_eq!(e.line, 5, "{e}"),
         other => panic!("{other:?}"),
     }
@@ -174,7 +175,7 @@ fn trimmed_or_missing_base_case_is_refused() {
     let base = std::fs::read_to_string(data().join("sweep.toml")).unwrap();
     let all = ["sub.avl", "sub.dat", "sub.run"];
     let d = folder("trimmed", &base.replace("case = 1", "case = 2"), &all);
-    let e = run_sweep_file(&d.join("sweep.toml"), axes, false).unwrap_err();
+    let e = run_sweep_file(&d.join("sweep.toml"), axes, Some(false)).unwrap_err();
     assert_eq!(
         e,
         RunSweepError::Base {
@@ -203,7 +204,7 @@ fn trimmed_or_missing_base_case_is_refused() {
     );
     std::fs::write(d.join("sub.run"), run).unwrap();
     assert_eq!(
-        run_sweep_file(&d.join("sweep.toml"), axes, false)
+        run_sweep_file(&d.join("sweep.toml"), axes, Some(false))
             .unwrap_err()
             .to_string(),
         "run case 2: elevator -> Cm pitchmom needs trim; a sweep starts from a directly set run case"
@@ -212,7 +213,7 @@ fn trimmed_or_missing_base_case_is_refused() {
 
     let d = folder("nocase", &base.replace("case = 1", "case = 3"), &all);
     assert_eq!(
-        run_sweep_file(&d.join("sweep.toml"), axes, false)
+        run_sweep_file(&d.join("sweep.toml"), axes, Some(false))
             .unwrap_err()
             .to_string(),
         "run case 3: does not exist (2 read)"
@@ -226,11 +227,11 @@ fn csv_key_writes_the_text() {
     let axes = AxisOptions::default();
     let all = ["sub.avl", "sub.dat", "sub.run"];
     let base = std::fs::read_to_string(data().join("sweep.toml")).unwrap();
-    let want = run_sweep_file(&data().join("sweep.toml"), axes, false).unwrap();
+    let want = run_sweep_file(&data().join("sweep.toml"), axes, Some(false)).unwrap();
 
     // No csv key: the text.
     assert_eq!(
-        run_sweep_file_to(&data().join("sweep.toml"), axes, false).unwrap(),
+        run_sweep_file_to(&data().join("sweep.toml"), axes, Some(false)).unwrap(),
         SweepOutput::Text(want.clone())
     );
 
@@ -247,7 +248,7 @@ fn csv_key_writes_the_text() {
     )
     .unwrap();
     assert_eq!(
-        run_sweep_file_to(&d.join("sweep.toml"), axes, false).unwrap(),
+        run_sweep_file_to(&d.join("sweep.toml"), axes, Some(false)).unwrap(),
         SweepOutput::Written(d.join("out/sweep.csv"))
     );
     assert_eq!(
@@ -262,7 +263,7 @@ fn csv_key_writes_the_text() {
         &base.replace("[output]", "[output]\ncsv = \"gone/sweep.csv\""),
         &all,
     );
-    let e = run_sweep_file_to(&d.join("sweep.toml"), axes, false).unwrap_err();
+    let e = run_sweep_file_to(&d.join("sweep.toml"), axes, Some(false)).unwrap_err();
     match &e {
         RunSweepError::Write { path, .. } => assert_eq!(path, &d.join("gone/sweep.csv")),
         other => panic!("{other:?}"),
@@ -286,7 +287,7 @@ fn csv_key_writes_the_text() {
         &all,
     );
     assert!(matches!(
-        run_sweep_file_to(&d.join("sweep.toml"), axes, false),
+        run_sweep_file_to(&d.join("sweep.toml"), axes, Some(false)),
         Err(RunSweepError::Base { case: 2, .. })
     ));
     assert!(!d.join("sweep.csv").exists());
@@ -301,9 +302,10 @@ fn progress_after_each_design_set() {
     // No design changes: one group, one call.
     let path = data().join("sweep.toml");
     let mut calls = Vec::new();
-    let text = run_sweep_file_with(&path, axes, false, &mut |d, t| calls.push((d, t))).unwrap();
+    let text =
+        run_sweep_file_with(&path, axes, Some(false), &mut |d, t| calls.push((d, t))).unwrap();
     assert_eq!(calls, [(6, 6)]);
-    assert_eq!(text, run_sweep_file(&path, axes, false).unwrap());
+    assert_eq!(text, run_sweep_file(&path, axes, Some(false)).unwrap());
 
     // testdes (no run file: AVL's default case) over a design variable:
     // one call per design set, in the order the sets first appear.
@@ -335,9 +337,10 @@ fn progress_after_each_design_set() {
         let d = folder(sampling, &ravl_io::sweep::write_sweep(&f), &[]);
         let p = d.join("sweep.toml");
         let mut calls = Vec::new();
-        let text = run_sweep_file_with(&p, axes, true, &mut |d, t| calls.push((d, t))).unwrap();
+        let text =
+            run_sweep_file_with(&p, axes, Some(true), &mut |d, t| calls.push((d, t))).unwrap();
         assert_eq!(calls, want, "{sampling}");
-        assert_eq!(text, run_sweep_file(&p, axes, true).unwrap());
+        assert_eq!(text, run_sweep_file(&p, axes, Some(true)).unwrap());
         assert_eq!(text.lines().count(), 1 + want.last().unwrap().1);
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -351,7 +354,7 @@ fn progress_after_each_design_set() {
     );
     let mut calls = Vec::new();
     assert!(
-        run_sweep_file_with(&d.join("sweep.toml"), axes, false, &mut |d, t| calls
+        run_sweep_file_with(&d.join("sweep.toml"), axes, Some(false), &mut |d, t| calls
             .push((d, t)))
         .is_err()
     );
@@ -365,7 +368,7 @@ fn max_points_guard() {
     let axes = AxisOptions::default();
     let all = ["sub.avl", "sub.dat", "sub.run"];
     let base = std::fs::read_to_string(data().join("sweep.toml")).unwrap();
-    let want = run_sweep_file(&data().join("sweep.toml"), axes, false).unwrap();
+    let want = run_sweep_file(&data().join("sweep.toml"), axes, Some(false)).unwrap();
 
     // At the limit (6 points): runs as without the key.
     let d = folder(
@@ -374,7 +377,7 @@ fn max_points_guard() {
         &all,
     );
     assert_eq!(
-        run_sweep_file(&d.join("sweep.toml"), axes, false).unwrap(),
+        run_sweep_file(&d.join("sweep.toml"), axes, Some(false)).unwrap(),
         want
     );
     let _ = std::fs::remove_dir_all(&d);
@@ -387,8 +390,10 @@ fn max_points_guard() {
         &[],
     );
     let mut calls = 0;
-    let e = run_sweep_file_with(&d.join("sweep.toml"), axes, false, &mut |_, _| calls += 1)
-        .unwrap_err();
+    let e = run_sweep_file_with(&d.join("sweep.toml"), axes, Some(false), &mut |_, _| {
+        calls += 1
+    })
+    .unwrap_err();
     assert_eq!(
         e,
         RunSweepError::TooLarge {
@@ -409,7 +414,7 @@ fn max_points_guard() {
                 [[parameter]]\npath = 'alpha'\nstart = 0\nstop = 1\ncount = 4294967296\n\
                 [[parameter]]\npath = 'beta'\nstart = 0\nstop = 1\ncount = 4294967296\n";
     let d = folder("max-huge", huge, &[]);
-    let e = run_sweep_file(&d.join("sweep.toml"), axes, false).unwrap_err();
+    let e = run_sweep_file(&d.join("sweep.toml"), axes, Some(false)).unwrap_err();
     assert_eq!(
         e.to_string(),
         format!(
@@ -417,5 +422,30 @@ fn max_points_guard() {
             usize::MAX
         )
     );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn fast_key_in_the_file() {
+    let axes = AxisOptions::default();
+    let all = ["sub.avl", "sub.dat", "sub.run"];
+    let base = std::fs::read_to_string(data().join("sweep.toml")).unwrap();
+    let slow = run_sweep_file(&data().join("sweep.toml"), axes, Some(false)).unwrap();
+    let fast = run_sweep_file(&data().join("sweep.toml"), axes, Some(true)).unwrap();
+    // The file's default is the plain path.
+    assert_eq!(
+        run_sweep_file(&data().join("sweep.toml"), axes, None).unwrap(),
+        slow
+    );
+    let d = folder(
+        "fast-key",
+        &base.replace("case = 1\n", "case = 1\nfast = true\n"),
+        &all,
+    );
+    let p = d.join("sweep.toml");
+    assert_eq!(run_sweep_file(&p, axes, None).unwrap(), fast);
+    assert_eq!(run_sweep_file(&p, axes, Some(true)).unwrap(), fast);
+    // The caller's choice wins over the file.
+    assert_eq!(run_sweep_file(&p, axes, Some(false)).unwrap(), slow);
     let _ = std::fs::remove_dir_all(&d);
 }

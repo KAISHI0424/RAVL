@@ -59,6 +59,23 @@ AVL refuses the file, or RAVL can't read it (exit code 1):
 `--names` (T609: AVL's "Building surface: ..." lines before the text
 report) has no JSON form: with `--json` it changes nothing.
 
+## `ravl check --json --designs <file.avl>` (T1269)
+
+A file that loads gets one more key, `designs_used`: each `DESIGN` line of
+the file in order (the text form prints one line each).
+
+```json
+"designs_used":[{"name":"Des1","section":1,"surface":1,"surface_name":"WING","weight":1.0}]
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `name` | string | The design variable the line names |
+| `surface` | number | The surface's number in the file, from 1 (YDUPLICATE images not counted) |
+| `surface_name` | string | Its name |
+| `section` | number | The section's number in its surface, from 1 |
+| `weight` | number | The incidence change per unit design variable (1 when the line gives none) |
+
 ## `ravl check --json --controls <file.avl>` (T279)
 
 A file that loads gets one more key, `controls`: AVL's control variables

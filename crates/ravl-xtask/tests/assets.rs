@@ -42,6 +42,7 @@ fn the_command_line_is_the_programs() {
                 vec![
                     "json".into(),
                     "controls".into(),
+                    "designs".into(),
                     "limits".into(),
                     "names".into(),
                     "solve".into(),

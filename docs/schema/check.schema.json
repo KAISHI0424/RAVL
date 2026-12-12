@@ -72,6 +72,40 @@
             "$ref": "#/$defs/control"
           }
         },
+        "designs_used": {
+          "description": "ravl check --designs --json (T1269): each DESIGN line of the file in order: the design variable's name, the surface's number (from 1, in the file, images not counted) and name, the section's number in its surface (from 1) and the line's weight",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "surface": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "surface_name": {
+                "type": "string"
+              },
+              "section": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "weight": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "name",
+              "surface",
+              "surface_name",
+              "section",
+              "weight"
+            ],
+            "additionalProperties": false
+          }
+        },
         "limits": {
           "type": "array",
           "items": {

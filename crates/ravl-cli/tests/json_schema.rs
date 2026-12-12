@@ -1895,3 +1895,18 @@ fn loads_polars_clamped() {
     assert!(check_against(&m, &s).is_some(), "no total");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T1269: `ravl check --designs --json` validates; a section 0 or a text
+/// weight fails the schema.
+#[test]
+fn check_designs_output() {
+    let s = schema("check.schema.json");
+    let v = ravl(&runs_dir(), &["check", "--json", "--designs", "supra.avl"]);
+    assert_eq!(check_against(&v, &s), None);
+    assert!(!v["designs_used"].as_array().unwrap().is_empty());
+    for (key, wrong) in [("section", json!(0)), ("weight", json!("1"))] {
+        let mut m = v.clone();
+        m["designs_used"][0][key] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "{key} {wrong}");
+    }
+}

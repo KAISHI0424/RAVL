@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-check \- Load a configuration (.avl) as AVL does and report its problems
 .SH SYNOPSIS
-\fBravl check\fR [\fB\-\-json\fR] [\fB\-\-controls\fR] [\fB\-\-limits\fR] [\fB\-\-names\fR] [\fB\-\-solve\fR] [\fB\-\-polars\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl check\fR [\fB\-\-json\fR] [\fB\-\-controls\fR] [\fB\-\-designs\fR] [\fB\-\-limits\fR] [\fB\-\-names\fR] [\fB\-\-solve\fR] [\fB\-\-polars\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Load a configuration (.avl) as AVL does and report its problems
 .SH OPTIONS
@@ -14,6 +14,9 @@ Print the result as one JSON object (see docs/cli\-json.md)
 .TP
 \fB\-\-controls\fR
 After the report, print AVL\*(Aqs variable/constraint table with the D1 ... Dn control variables, as OPER first shows it (with \-\-json: a "controls" list)
+.TP
+\fB\-\-designs\fR
+After the report, list each DESIGN line: its design variable, surface, section and weight (with \-\-json: a "designs_used" list)
 .TP
 \fB\-\-limits\fR
 After the report, print the file\*(Aqs counts against AVL 3.52\*(Aqs array limits (with \-\-json: a "limits" list)

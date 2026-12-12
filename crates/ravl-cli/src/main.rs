@@ -33,12 +33,20 @@ fn run(cli: Cli) -> ExitCode {
             file,
             json,
             controls,
+            designs,
             limits,
             names,
             solve,
             polars,
         } => {
-            let code = check::run(&file, json, controls, limits, names, polars.as_deref());
+            let code = check::run(
+                &file,
+                json,
+                (controls, designs),
+                limits,
+                names,
+                polars.as_deref(),
+            );
             if !solve || code != std::process::ExitCode::SUCCESS {
                 code
             } else {

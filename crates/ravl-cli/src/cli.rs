@@ -63,6 +63,10 @@ pub enum Command {
         /// a "controls" list)
         #[arg(long)]
         controls: bool,
+        /// After the report, list each DESIGN line: its design variable,
+        /// surface, section and weight (with --json: a "designs_used" list)
+        #[arg(long)]
+        designs: bool,
         /// After the report, print the file's counts against AVL 3.52's array
         /// limits (with --json: a "limits" list)
         #[arg(long)]

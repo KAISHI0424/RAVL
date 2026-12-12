@@ -125,6 +125,8 @@ pub enum Outcome<'a> {
         file: &'a AvlFile,
         latin1: bool,
         controls: bool,
+        /// With `--designs` (T1269): add [`json_designs`]' list.
+        designs: bool,
         /// With `--limits`: the file's counts against AVL's array limits.
         limits: Option<Vec<ravl_geom::input::LimitUse>>,
         /// `<name>.mass` beside the file, if any (T298): `ravl mass --json`'s
@@ -195,6 +197,58 @@ pub fn json_controls(file: &AvlFile, latin1: bool) -> serde_json::Value {
         .collect()
 }
 
+/// Each DESIGN line of `file` in file order (T1269): the design
+/// variable's name, the surface's number (from 1, in the file, images not
+/// counted) and name, the section's number in its surface (from 1) and the
+/// line's weight.
+pub fn design_uses(file: &AvlFile) -> Vec<(&str, usize, &str, usize, f64)> {
+    let mut out = Vec::new();
+    for (i, surface) in file.surfaces.iter().enumerate() {
+        for (j, section) in surface.sections.iter().enumerate() {
+            for d in &section.designs {
+                out.push((
+                    d.name.as_str(),
+                    i + 1,
+                    surface.name.as_str(),
+                    j + 1,
+                    d.weight,
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// `ravl check --designs --json`'s `designs_used` list (T1269): one
+/// object per DESIGN line ([`design_uses`]).
+pub fn json_designs(file: &AvlFile) -> serde_json::Value {
+    design_uses(file)
+        .into_iter()
+        .map(|(name, surface, surface_name, section, weight)| {
+            serde_json::json!({
+                "name": name,
+                "surface": surface,
+                "surface_name": surface_name,
+                "section": section,
+                "weight": weight,
+            })
+        })
+        .collect()
+}
+
+/// `ravl check --designs`' text (T1269): one line per DESIGN line
+/// ([`design_uses`]), nothing for a file without design variables.
+pub fn designs_text(name: &str, file: &AvlFile) -> String {
+    design_uses(file)
+        .into_iter()
+        .map(|(d, surface, surface_name, section, weight)| {
+            format!(
+                "{name}: design {d}: surface {surface} ({surface_name}), section {section}, weight {weight}\n"
+            )
+        })
+        .collect()
+}
+
 /// What `ravl check --json` prints: one JSON object on one line, keys in
 /// alphabetical order (schema in `docs/cli-json.md`).
 pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
@@ -204,6 +258,7 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             file,
             latin1,
             controls,
+            designs,
             limits,
             mass,
             polars,
@@ -230,6 +285,9 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             });
             if *controls {
                 v["controls"] = json_controls(file, *latin1);
+            }
+            if *designs {
+                v["designs_used"] = json_designs(file);
             }
             if let Some(m) = mass {
                 v["mass"] = m.clone();
@@ -268,12 +326,14 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
 /// `json` gets a `controls` list ([`json_controls`]). With `limits`, the
 /// file's counts against AVL's array limits follow the report
 /// ([`ravl_geom::input::limits_text`]), or with `json` a `limits` list.
+/// With `designs` (T1269), each DESIGN line follows ([`designs_text`]), or
+/// with `json` a `designs_used` list ([`json_designs`]).
 /// With `names` (text only), AVL's "Building ..." lines
 /// ([`building_lines`]) come before the report.
 pub fn run(
     path: &Path,
     json: bool,
-    controls: bool,
+    (controls, designs): (bool, bool),
     limits: bool,
     names: bool,
     polars: Option<&Path>,
@@ -315,6 +375,7 @@ pub fn run(
                 file,
                 latin1,
                 controls,
+                designs,
                 mass: if crate::input::is_stdin(path) {
                     None
                 } else {
@@ -412,6 +473,9 @@ pub fn run(
             };
             if limits && let Some(uses) = ravl_geom::input::limit_uses(&file, dir) {
                 print!("{}", ravl_geom::input::limits_text(&name, &uses));
+            }
+            if designs {
+                print!("{}", designs_text(&name, &file));
             }
             if controls {
                 use std::io::Write;
@@ -879,6 +943,7 @@ mod tests {
                     file: &f,
                     latin1: false,
                     controls: false,
+                    designs: false,
                     limits: None,
                     mass: None,
                     polars: None,
@@ -992,7 +1057,7 @@ mod tests {
                 dropped_bodies: Vec::new(),
                 warnings: ws.iter().map(|(l, m)| ravl_io::Warning::new(*l, m.clone())).collect(),
             };
-            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, limits: None, mass: None, polars: None });
+            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, designs: false, limits: None, mass: None, polars: None });
             proptest::prop_assert!(out.ends_with('\n'));
             proptest::prop_assert_eq!(out.matches('\n').count(), 1);
             let v: serde_json::Value = serde_json::from_str(&out).unwrap();

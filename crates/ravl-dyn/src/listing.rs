@@ -358,3 +358,53 @@ fn summary_table(
     }
     out
 }
+
+/// A report of each mode's `n` leading stability derivatives
+/// ([`crate::eigen::top_sensitivities`] of `table`): for each, the
+/// eigenvalue change per unit derivative and, for a complex mode, the
+/// damping-ratio and natural-frequency changes ([`crate::eigen::damping_change`]).
+/// Numbers in `{:.4e}` form, 13 columns wide. A RAVL addition.
+///
+/// # Panics
+/// When `modes`, `infos` and the table's rows differ in length.
+#[must_use]
+pub fn sensitivity_report(
+    modes: &[Mode],
+    infos: &[crate::names::ModeInfo],
+    table: &[(crate::eigen::Derivative, Vec<crate::eigen::Eigenvalue>)],
+    n: usize,
+) -> String {
+    assert_eq!(modes.len(), infos.len(), "one info per mode");
+    let num = |x: f64| {
+        let t = format!("{x:.4e}");
+        format!("{t:>13}")
+    };
+    let mut out = format!(" Eigenvalue changes per unit derivative (top {n})\n");
+    for (k, (m, info)) in modes.iter().zip(infos).enumerate() {
+        out.push_str(&format!(
+            "\n mode {}: {} ({:.4e}, {:.4e})\n",
+            k + 1,
+            info.name.label(),
+            m.value.re,
+            m.value.im
+        ));
+        out.push_str(&format!(
+            "   {:<10}{:>13}{:>13}",
+            "derivative", "d real", "d imag"
+        ));
+        let complex = m.value.im != 0.0;
+        if complex {
+            out.push_str(&format!("{:>13}{:>13}", "d damping", "d freq"));
+        }
+        out.push('\n');
+        for (d, e) in crate::eigen::top_sensitivities(table, k, n) {
+            out.push_str(&format!("   {:<10}{}{}", d.name(), num(e.re), num(e.im)));
+            if let Ok(c) = crate::eigen::damping_change(m.value, e) {
+                out.push_str(&num(c.damping_ratio));
+                out.push_str(&num(c.natural_frequency));
+            }
+            out.push('\n');
+        }
+    }
+    out
+}

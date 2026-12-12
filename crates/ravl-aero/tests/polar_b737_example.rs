@@ -301,3 +301,108 @@ fn b737_sweep_theory() {
         }
     }
 }
+
+/// T1145: the swept trim on b737. Run case 1 trimmed through the polar
+/// session with and without `PolarSession::swept` (the same polars); the
+/// swept trim meets CL and Cm to 1e-10, and the doc's third table (rows
+/// "swept ...") holds both trims' values and the change (drift above 1e-6
+/// fails).
+#[test]
+fn b737_swept_trim() {
+    let (case, mesh) = load_case("b737");
+    let RunFile::Read { tables, .. } = &case.run else {
+        panic!("b737 has a .run file");
+    };
+    let parval = tables.parval[0];
+    let mass = case.mass.as_ref().expect("b737.mass");
+    let unitl = mass.length_unit.value;
+    let run = case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
+    let axes = AxisOptions::default();
+    let deldes = vec![0.0; mesh.n_designs];
+    let p = Prepared::new(&case.avl, &mesh, run.mach, run.xyz_ref, run.xyz_ref).unwrap();
+    let start = OperatingPoint {
+        alpha: 0.0,
+        beta: 0.0,
+        wrot: Vec3::ZERO,
+        delcon: vec![0.0; mesh.n_controls],
+        mach: run.mach,
+        xyz_ref: run.xyz_ref,
+        cdref: run.cdref,
+    };
+    let conditions =
+        strip_conditions_in_units(&mesh, &parval, unit_scales(Some(mass)).unwrap()).unwrap();
+    let polars = SpanPolars {
+        tables: vec![read_polar_csv(&table()).unwrap()],
+        sections: case
+            .avl
+            .surfaces
+            .iter()
+            .map(|s| vec![Some(0); s.sections.len()])
+            .collect(),
+    };
+    let plain = PolarSession::new(polars, &case.avl, &mesh, conditions).unwrap();
+    let swept = plain.clone().swept(&mesh);
+    let trim = |s: &PolarSession| {
+        s.trim(
+            &p,
+            &case.avl,
+            &mesh,
+            &run.icon,
+            &run.conval,
+            &start,
+            &deldes,
+            TRIM_ITERATIONS,
+            axes,
+            TrimOptions::default(),
+        )
+        .unwrap()
+        .0
+    };
+    let (t1, t2) = (trim(&plain), trim(&swept));
+    // The swept trim meets its constraints: CL (run case 1's value) and Cm.
+    // AVL's ICCL is 6: alpha (variable 1) holds constraint 6, whose value
+    // is CONVAL(6).
+    assert_eq!(run.icon[0], 6, "run case 1 trims CL with alpha");
+    let cl_target = run.conval[5];
+    let l = &t2.solution.totals.loads;
+    assert!(
+        (l.cl - cl_target).abs() <= 1e-10,
+        "CL {} vs {cl_target}",
+        l.cl
+    );
+    assert!(l.cm.y.abs() <= 1e-10, "Cm {}", l.cm.y);
+    let vee = parval[ip::VEE];
+    let modes_of = |sol: &ravl_aero::Solution| {
+        let inputs = sys_inputs(&case.avl, &mesh, parval, unitl, sol);
+        eigenmodes(&sysmat(&inputs).unwrap().a, vee, inputs.bref, inputs.unitl).unwrap()
+    };
+    let a = values(&t1, &modes_of(&t1.solution), vee);
+    let b = values(&t2, &modes_of(&t2.solution), vee);
+    for k in 0..9 {
+        eprintln!(
+            "| swept {} | {:.6} | {:.6} | {:.6} |",
+            LABELS[k],
+            a[k],
+            b[k],
+            b[k] - a[k]
+        );
+    }
+    let doc = std::fs::read_to_string(workspace_root().join("docs/polars.md")).unwrap();
+    let doc = doc.replace("\r\n", "\n");
+    for k in 0..9 {
+        let line = doc
+            .lines()
+            .find(|l| l.starts_with(&format!("| swept {} |", LABELS[k])))
+            .unwrap_or_else(|| panic!("docs/polars.md: no row swept {}", LABELS[k]));
+        let cells: Vec<f64> = line
+            .split('|')
+            .skip(2)
+            .filter(|c| !c.trim().is_empty())
+            .map(|c| c.trim().parse().unwrap())
+            .collect();
+        assert_eq!(cells.len(), 3, "{line}");
+        for (got, want) in cells.iter().zip([a[k], b[k], b[k] - a[k]]) {
+            assert!((got - want).abs() <= 1e-6, "{}: {got} vs {want}", LABELS[k]);
+        }
+    }
+}

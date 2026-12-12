@@ -307,6 +307,25 @@ cosine equals the one computed from its section interval in `b737.avl`
 | total CL | 0.544438 | 0.544438 | 0.000000 |
 | total Cm | -0.400078 | -0.280643 | 0.119435 |
 
+Trimmed with simple sweep theory (run case 1 through
+`PolarSession::swept`, then `PolarSession::trim`), the smaller section
+moments need 1.8 degrees less nose-down elevator and the smaller profile
+drag lowers CD by a fifth; the short period and the phugoid move little.
+The swept trim meets CL and Cm to 1e-10. The table compares the swept trim
+with the unswept one of the first table; `b737_swept_trim` checks it.
+
+| Value | with polars | with polars, swept | change |
+| --- | --- | --- | --- |
+| swept alpha (deg) | 2.615196 | 2.407298 | -0.207898 |
+| swept elevator (deg) | -5.024022 | -3.255084 | 1.768938 |
+| swept CL | 0.544438 | 0.544438 | 0.000000 |
+| swept CD | 0.031877 | 0.025168 | -0.006710 |
+| swept Cm | 0.000000 | 0.000000 | 0.000000 |
+| swept short period, real (1/s) | -0.696334 | -0.694610 | 0.001725 |
+| swept short period, imaginary (rad/s) | 1.693969 | 1.690716 | -0.003254 |
+| swept phugoid, real (1/s) | -0.002916 | -0.002360 | 0.000556 |
+| swept phugoid, imaginary (rad/s) | 0.051071 | 0.051089 | 0.000018 |
+
 ## Tests
 
 The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,

@@ -69,6 +69,17 @@ fn library(dir: &Path, name: &str, alphas: &[f64]) -> String {
 /// (`solve_with_span_polars_clamps` with the session's polars and
 /// Reynolds numbers at that state).
 fn library_with_clamps(dir: &Path, name: &str, alphas: &[f64]) -> (String, Vec<StripClamps>) {
+    library_at(dir, name, alphas, &|_| {})
+}
+
+/// [`library_with_clamps`] with each point changed by `edit` after its
+/// alpha is set.
+fn library_at(
+    dir: &Path,
+    name: &str,
+    alphas: &[f64],
+    edit: &dyn Fn(&mut OperatingPoint),
+) -> (String, Vec<StripClamps>) {
     let case = ravl_io::case::load(&dir.join(format!("{name}.avl"))).unwrap();
     let mesh = Mesh::from_avl(&case.avl, dir, false).unwrap();
     let session = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
@@ -89,9 +100,13 @@ fn library_with_clamps(dir: &Path, name: &str, alphas: &[f64]) -> (String, Vec<S
         };
     let points: Vec<OperatingPoint> = alphas
         .iter()
-        .map(|a| OperatingPoint {
-            alpha: a.to_radians(),
-            ..base.clone()
+        .map(|a| {
+            let mut p = OperatingPoint {
+                alpha: a.to_radians(),
+                ..base.clone()
+            };
+            edit(&mut p);
+            p
         })
         .collect();
     let prep = Prepared::new(&case.avl, &mesh, base.mach, base.xyz_ref, base.xyz_ref).unwrap();
@@ -691,4 +706,50 @@ fn mach_replaces_the_run_cases() {
     // Without --mach the sweep is the run case's (Mach 0).
     let plain = ravl(&d, &["polars", "testcdcl-section.avl", "--alpha", "0,4"]);
     assert_ne!(text(&plain.stdout), csv);
+}
+
+/// T1202: `--beta DEG` sweeps at that sideslip: testcdcl-section at beta
+/// 5 equals the library's CSV at points with that beta byte for byte, and
+/// every strip's cl differs from the level sweep's.
+#[test]
+fn beta_replaces_the_run_cases() {
+    let d = scratch("beta");
+    let (want, _) = library_at(&d, "testcdcl-section", &[0.0, 4.0], &|p| {
+        p.beta = 5f64.to_radians();
+    });
+    let out = ravl(
+        &d,
+        &[
+            "polars",
+            "testcdcl-section.avl",
+            "--alpha",
+            "0,4",
+            "--beta",
+            "5",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stdout), want);
+    // The cl column of strip j at alpha 4.
+    let cl = |csv: &str, j: usize| -> f64 {
+        csv.lines()
+            .skip(1)
+            .find(|l| {
+                let f: Vec<&str> = l.split(',').collect();
+                f[0] == j.to_string() && f[3] == "4"
+            })
+            .unwrap()
+            .split(',')
+            .nth(4)
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    let level = ok(&d, &["polars", "testcdcl-section.avl", "--alpha", "0,4"]);
+    let yawed = text(&out.stdout);
+    // testcdcl-section is a half wing on a symmetry plane: the sideslip
+    // changes every strip's cl at alpha 4 (cos beta in the flow).
+    for j in 1..=10 {
+        assert!((cl(&level, j) - cl(&yawed, j)).abs() > 1e-6, "{j}");
+    }
 }

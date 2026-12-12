@@ -243,6 +243,7 @@ fn run(cli: Cli) -> ExitCode {
             strips,
             alpha,
             mach,
+            beta,
             output,
             force,
             json,
@@ -250,7 +251,12 @@ fn run(cli: Cli) -> ExitCode {
         } => polars::run(
             &file,
             (case, run.as_deref(), polars.as_deref()),
-            (&alpha, strips.as_ref().map(|s| s.0.as_slice()), mach),
+            polars::State {
+                alphas: &alpha,
+                strips: strips.as_ref().map(|s| s.0.as_slice()),
+                mach,
+                beta,
+            },
             (output.as_deref(), force),
             (json, quiet),
         ),

@@ -899,6 +899,11 @@ pub enum Command {
         /// Mach numbers for the polar lookups, and the trim)
         #[arg(long, value_name = "M", value_parser = finite, allow_negative_numbers = true)]
         mach: Option<f64>,
+        /// Set every point's sideslip to this angle (degrees) instead of
+        /// the run case's (a trimmed case keeps its other trimmed
+        /// variables)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        beta: Option<f64>,
         /// Write the CSV (or the JSON) into this file instead of standard
         /// output; with several run cases, the folder for their files
         /// (made if missing)

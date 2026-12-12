@@ -270,6 +270,7 @@ fn the_command_line_is_the_programs() {
                     "strips".into(),
                     "alpha".into(),
                     "mach".into(),
+                    "beta".into(),
                     "output".into(),
                     "force".into(),
                     "json".into(),

@@ -17,6 +17,19 @@ use ravl_geom::mesh::Mesh;
 
 use crate::modes::{load_with_run, wanted_cases};
 
+/// What `ravl polars` sweeps: the alphas (degrees), and the options that
+/// change the points or the rows.
+pub struct State<'a> {
+    /// `--alpha`.
+    pub alphas: &'a [f64],
+    /// `--strips` (T1177): only these strips' rows.
+    pub strips: Option<&'a [usize]>,
+    /// `--mach` (T1179): every run case's Mach number.
+    pub mach: Option<f64>,
+    /// `--beta` (T1202): every point's sideslip (degrees).
+    pub beta: Option<f64>,
+}
+
 /// Runs `ravl polars`: the CSV (or JSON) on stdout (or into `output`),
 /// notes and errors on stderr. With several run cases (`--case all` or a
 /// list, task T1168) `output` is a folder, made if missing, that gets
@@ -27,10 +40,16 @@ use crate::modes::{load_with_run, wanted_cases};
 pub fn run(
     path: &Path,
     (case, run, given): (CaseArg, Option<&Path>, Option<&Path>),
-    (alphas, strips, mach): (&[f64], Option<&[usize]>, Option<f64>),
+    state: State<'_>,
     (output, force): (Option<&Path>, bool),
     (json, quiet): (bool, bool),
 ) -> ExitCode {
+    let State {
+        alphas,
+        strips,
+        mach,
+        beta,
+    } = state;
     let fail = |msg: String| {
         eprintln!("ravl polars: {msg}");
         ExitCode::FAILURE
@@ -114,6 +133,7 @@ pub fn run(
         side: &side,
         alphas,
         strips,
+        beta,
         json,
         explicit: explicit.as_ref(),
     };
@@ -186,6 +206,8 @@ struct Sweep<'a> {
     side: &'a Path,
     alphas: &'a [f64],
     strips: Option<&'a [usize]>,
+    /// `--beta DEG` (T1202): every point's sideslip instead of the case's.
+    beta: Option<f64>,
     json: bool,
     /// `--polars FILE` (T1178), read; `None` for NAME.polars beside the
     /// .avl file.
@@ -248,6 +270,9 @@ impl Sweep<'_> {
             .map(|a| {
                 let mut p = base.clone();
                 p.alpha = a.to_radians();
+                if let Some(b) = self.beta {
+                    p.beta = b.to_radians();
+                }
                 p
             })
             .collect();

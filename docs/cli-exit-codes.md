@@ -131,6 +131,8 @@ blank line, `quit`); and `polar.avl`, a copy of `test.avl`, with
 | `ravl polars polar.avl --alpha 0 --run missing.run` | The `--run` file can't be read | 1 |
 | `ravl polars polar.avl --alpha 0 --strips 99` | polar.avl has 41 strips, not 99 | 1 |
 | `ravl polars polar.avl --alpha 0 --strips 3-1` | The strip range goes down | 2 |
+| `ravl polars polar.avl --alpha 0 --control slat=1` | polar.avl has no control named slat | 1 |
+| `ravl polars polar.avl --alpha 0 --polars missing.polars` | The `--polars` side file can't be read | 1 |
 | `ravl replay plane.avl oper.keys` | Prints OPER's text for the keystrokes | 0 |
 | `ravl replay plane.avl missing.keys` | The keystroke file can't be read | 1 |
 | `ravl replay plane.avl` | The keystroke file is missing | 2 |

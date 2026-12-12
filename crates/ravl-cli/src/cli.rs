@@ -904,6 +904,10 @@ pub enum Command {
         /// variables)
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
         beta: Option<f64>,
+        /// Set a control's deflection on every point (degrees) instead of
+        /// the run case's; may be given once per control
+        #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
+        controls: Vec<(String, f64)>,
         /// Write the CSV (or the JSON) into this file instead of standard
         /// output; with several run cases, the folder for their files
         /// (made if missing)

@@ -28,6 +28,8 @@ pub struct State<'a> {
     pub mach: Option<f64>,
     /// `--beta` (T1202): every point's sideslip (degrees).
     pub beta: Option<f64>,
+    /// `--control NAME=DEG` (T1203): deflections set on every point.
+    pub controls: &'a [(String, f64)],
 }
 
 /// Runs `ravl polars`: the CSV (or JSON) on stdout (or into `output`),
@@ -49,6 +51,7 @@ pub fn run(
         strips,
         mach,
         beta,
+        controls,
     } = state;
     let fail = |msg: String| {
         eprintln!("ravl polars: {msg}");
@@ -92,6 +95,25 @@ pub fn run(
         Ok(c) => c,
         Err(msg) => return fail(msg),
     };
+    // T1203: each control named must be the configuration's.
+    let control_names = loaded.file.control_names();
+    let mut deflections = Vec::new();
+    for (wanted, deg) in controls {
+        match control_names.iter().position(|c| c == wanted) {
+            Some(i) => deflections.push((i, *deg)),
+            None => {
+                let list = if control_names.is_empty() {
+                    "it has none".to_string()
+                } else {
+                    format!("its controls: {}", control_names.join(", "))
+                };
+                return fail(format!(
+                    "--control {wanted}={deg}: {} has no control named {wanted:?} ({list})",
+                    path.display()
+                ));
+            }
+        }
+    }
     // T1177: the strips asked for must be the lattice's.
     let count = loaded.mesh.strips.len();
     if let Some(k) = strips.and_then(|s| s.iter().find(|&&k| k > count)) {
@@ -134,6 +156,7 @@ pub fn run(
         alphas,
         strips,
         beta,
+        deflections: &deflections,
         json,
         explicit: explicit.as_ref(),
     };
@@ -208,6 +231,8 @@ struct Sweep<'a> {
     strips: Option<&'a [usize]>,
     /// `--beta DEG` (T1202): every point's sideslip instead of the case's.
     beta: Option<f64>,
+    /// `--control` (T1203): (control index, degrees) set on every point.
+    deflections: &'a [(usize, f64)],
     json: bool,
     /// `--polars FILE` (T1178), read; `None` for NAME.polars beside the
     /// .avl file.
@@ -272,6 +297,9 @@ impl Sweep<'_> {
                 p.alpha = a.to_radians();
                 if let Some(b) = self.beta {
                     p.beta = b.to_radians();
+                }
+                for &(i, deg) in self.deflections {
+                    p.delcon[i] = deg;
                 }
                 p
             })

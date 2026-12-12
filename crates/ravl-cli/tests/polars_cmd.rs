@@ -753,3 +753,48 @@ fn beta_replaces_the_run_cases() {
         assert!((cl(&level, j) - cl(&yawed, j)).abs() > 1e-6, "{j}");
     }
 }
+
+/// T1203: `--control NAME=DEG` sets the deflection on every point:
+/// test.avl with flap 10 equals the library's CSV at points with that
+/// deflection (after the trim) byte for byte; an unknown name is one error
+/// line listing the case's controls, exit code 1.
+#[test]
+fn control_deflection_on_every_point() {
+    let d = scratch("control");
+    let (want, _) = library_at(&d, "test", &[0.0, 4.0], &|p| p.delcon[0] = 10.0);
+    let out = ravl(
+        &d,
+        &[
+            "polars",
+            "test.avl",
+            "--alpha",
+            "0,4",
+            "--control",
+            "flap=10",
+            "-q",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stdout), want);
+    let plain = ravl(&d, &["polars", "test.avl", "--alpha", "0,4", "-q"]);
+    assert_ne!(text(&plain.stdout), want);
+    let out = ravl(
+        &d,
+        &[
+            "polars",
+            "test.avl",
+            "--alpha",
+            "0",
+            "--control",
+            "slat=10",
+            "-q",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(text(&out.stdout), "");
+    assert_eq!(
+        text(&out.stderr),
+        "ravl polars: --control slat=10: test.avl has no control named \"slat\" \
+         (its controls: flap, aileron, elevator, rudder)\n"
+    );
+}

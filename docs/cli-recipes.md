@@ -334,3 +334,17 @@ so here `wing-stab.polars` is copied to `test-polars.polars` first:
 ```console
 $ ravl polars test-polars.avl --alpha 0,4,8 -o test-strip-polars.csv
 ```
+
+Past a table's edge (a cl, Reynolds or Mach number outside its range) a
+section polar holds its last row, so the drag there is a guess. Each
+command that solves with polars says which strips went past an edge: a
+warning on stderr, and with `--json` a `clamped` list per case (`ravl
+solve`, `trim`, `derivs`, `hinge`, `shear`) or per state (`ravl grid`),
+one object per strip with what was outside. Here the grid's states up to
+6 degrees stay inside the section tables, and the higher ones do not;
+`ravl polars` names the strips at each alpha on stderr:
+
+```console
+$ ravl grid testcdcl-section.avl --run section.run --polars section.polars --vary alpha=-2:30:5 --json -o section-clamps.json
+$ ravl polars test-polars.avl --alpha 0,20 -o test-strip-polars-20.csv
+```

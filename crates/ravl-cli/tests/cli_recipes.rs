@@ -62,7 +62,7 @@ fn run(dir: &Path, line: &str) -> std::process::Output {
 fn every_recipe_runs() {
     let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
     let list = recipes(&page);
-    assert_eq!(list.len(), 49);
+    assert_eq!(list.len(), 51);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -140,6 +140,8 @@ fn every_recipe_runs() {
         "section-polar.csv",
         "test-loads.csv",
         "test-strip-polars.csv",
+        "section-clamps.json",
+        "test-strip-polars-20.csv",
     ] {
         assert!(dir.join(file).is_file(), "{file}");
     }
@@ -197,6 +199,32 @@ fn every_recipe_runs() {
     for (k, a) in alphas.iter().enumerate() {
         assert_eq!(*a, ["0", "4", "8"][k % 3], "row {k}");
     }
+    // T1175: the grid's states up to 6 degrees have no clamped strips,
+    // the higher ones (14, 22, 30 degrees) do, as the page says; `ravl
+    // polars` notes the strips on stderr.
+    let grid: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("section-clamps.json")).unwrap())
+            .unwrap();
+    let counts: Vec<usize> = grid["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["clamped"].as_array().unwrap().len())
+        .collect();
+    assert_eq!(counts.len(), 5);
+    assert!(counts[..2].iter().all(|&n| n == 0), "{counts:?}");
+    assert!(counts[2..].iter().all(|&n| n > 0), "{counts:?}");
+    let out = run(
+        &dir,
+        "ravl polars test-polars.avl --alpha 0,20 -o test-strip-polars-21.csv",
+    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.lines().any(|l| l.starts_with(
+            "ravl polars: warning: run case 1 of test-polars.avl at alpha 20: section polars read past their tables' edges (lift coefficient on strips"
+        )),
+        "{err}"
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

@@ -358,12 +358,20 @@ $ ravl hinge test-polars.avl --polars wing-stab.polars
 $ ravl loads test-polars.avl --polars wing-stab.polars -o test-loads.csv
 ```
 
-`--resultant` sums the loads per kind (surface, viscous, body) and in all,
+`--resultant` sums the loads per kind (surface, viscous, body, couple) and in all,
 with the moment about the reference point, on stderr: a check that the
 file adds up to the solve's forces.
 
 ```console
 $ ravl loads test-polars.avl --polars wing-stab.polars --resultant -o test-loads-summed.csv
+```
+
+`--couples` adds each strip's section pitching moment as a `couple` line
+(the moment in the force columns), so the summed moment holds the
+section moments too:
+
+```console
+$ ravl loads test-polars.avl --polars wing-stab.polars --couples --resultant -o test-loads-couples.csv
 ```
 
 The trim, the shear and bending moments, a whole run file, the side

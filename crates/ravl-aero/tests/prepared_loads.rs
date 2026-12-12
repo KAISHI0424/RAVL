@@ -38,6 +38,7 @@ fn loads_sum_to_the_totals() {
                 Load::Surface(_) => 0,
                 Load::Viscous(_) => 1,
                 Load::Body(_) => 2,
+                Load::Couple(_) => 3,
             };
             assert!(
                 loads.windows(2).all(|w| kind(&w[0]) <= kind(&w[1])),

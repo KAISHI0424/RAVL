@@ -223,7 +223,8 @@ NAME.polars beside the .avl file unless `--polars` names another:
   them.
 - `ravl derivs`, `ravl hinge`, `ravl shear`: AVL's listings at the state
   solved (and trimmed) with the polars.
-- `ravl loads`: the viscous loads hold each strip's polar drag.
+- `ravl loads`: the viscous loads hold each strip's polar drag; with
+  `--couples` a `couple` line per strip holds its section moment (T1118).
 - `ravl modes`: each case trimmed with the polars from a fresh session
   (as `ravl trim --polars`), then its eigenvalues.
 - `ravl response`, `ravl locus`: the system of `ravl modes --polars` (the

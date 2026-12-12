@@ -67,6 +67,7 @@ fn loads_with_section_polars() {
                 Load::Surface(e) => e.force,
                 Load::Viscous(e) => e.force,
                 Load::Body(e) => e.force,
+                Load::Couple(_) => panic!("the session's loads hold no couples"),
             };
             Vec3::new(f.x + g.x, f.y + g.y, f.z + g.z)
         });
@@ -261,6 +262,7 @@ fn plane_polar_trim(csv: &str, couples: bool) -> ([f64; 6], [f64; 6], f64) {
             Load::Surface(e) => (e.point, e.force),
             Load::Viscous(e) => (e.point, e.force),
             Load::Body(e) => (e.point, e.force),
+            Load::Couple(_) => panic!("the session's loads hold no couples"),
         };
         let r = [pt.x - r0[0], pt.y - r0[1], pt.z - r0[2]];
         let g = [g.x, g.y, g.z];

@@ -714,6 +714,11 @@ pub enum Command {
         /// run case's reference point
         #[arg(long)]
         resultant: bool,
+        /// With --polars, also write one couple line per strip: its section
+        /// pitching moment (at the quarter-chord point, the moment vector
+        /// in the force columns; see docs/loads.md)
+        #[arg(long, requires = "polars")]
+        couples: bool,
         /// Write the CSV into this file instead of standard output; with
         /// several run cases, the folder for their files (made if missing)
         #[arg(short, long, value_name = "FILE|DIR")]

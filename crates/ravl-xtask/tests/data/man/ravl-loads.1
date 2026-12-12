@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-loads \- Write the aerodynamic load of every vortex, strip drag polar and body segment of a run case\*(Aqs solved (or trimmed) state as CSV, for a structural model (see docs/loads.md)
 .SH SYNOPSIS
-\fBravl loads\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-q\fR] [\fB\-\-polars\fR] [\fB\-\-design\fR] [\fB\-\-json\fR] [\fB\-\-resultant\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl loads\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-q\fR] [\fB\-\-polars\fR] [\fB\-\-design\fR] [\fB\-\-json\fR] [\fB\-\-resultant\fR] [\fB\-\-couples\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Write the aerodynamic load of every vortex, strip drag polar and body segment of a run case\*(Aqs solved (or trimmed) state as CSV, for a structural model (see docs/loads.md)
 .SH OPTIONS
@@ -29,6 +29,9 @@ Print the loads as one JSON object instead of the CSV (see docs/cli\-json.md); w
 .TP
 \fB\-\-resultant\fR
 Also print on stderr the summed force of each kind of load (surface, viscous, body) and in all, with its moment about the run case\*(Aqs reference point
+.TP
+\fB\-\-couples\fR
+With \-\-polars, also write one couple line per strip: its section pitching moment (at the quarter\-chord point, the moment vector in the force columns; see docs/loads.md)
 .TP
 \fB\-o\fR, \fB\-\-output\fR \fI<FILE|DIR>\fR
 Write the CSV into this file instead of standard output; with several run cases, the folder for their files (made if missing)

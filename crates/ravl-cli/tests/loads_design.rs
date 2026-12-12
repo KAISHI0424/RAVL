@@ -118,6 +118,7 @@ fn direct_case_equals_the_library() {
                 Load::Surface(e) => e.force,
                 Load::Viscous(v) => v.force,
                 Load::Body(_) => panic!("testcdcl-section has no bodies"),
+                Load::Couple(_) => panic!("no couples without --couples"),
             };
             let f: Vec<f64> = j["force"]
                 .as_array()

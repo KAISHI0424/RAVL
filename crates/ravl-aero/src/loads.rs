@@ -249,7 +249,27 @@ pub fn scaled(loads: &[ElementLoad], q: f64) -> Result<Vec<ElementLoad>, ScaleEr
         .collect())
 }
 
-/// Any of the three kinds of load, for one file with every load of a
+/// A strip's section pitching couple from RAVL's section polars (T1118;
+/// RAVL's own, not in AVL): a pure moment, so no force and no point of
+/// application in the usual sense; `point` is the strip's quarter-chord
+/// point (where [`crate::sfforc::section_moment`] puts it, for a model
+/// that wants a node), and the couple's moment about any point is
+/// `moment`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CoupleLoad {
+    /// The surface (as `Mesh::surfaces` counts them, images included).
+    pub surface: usize,
+    /// The strip, over the whole mesh.
+    pub strip: usize,
+    /// The strip's quarter-chord point at its leading edge's y and z.
+    pub point: Vec3,
+    /// The moment per unit dynamic pressure, geometry axes: the section
+    /// moment `cm |V_eff|^2` about the strip's spanwise axis times its
+    /// area and chord.
+    pub moment: Vec3,
+}
+
+/// Any of the kinds of load, for one file with every load of a
 /// state.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Load {
@@ -259,15 +279,18 @@ pub enum Load {
     Viscous(ViscousLoad),
     /// A body segment's force ([`crate::Prepared::body_loads`]).
     Body(BodyLoad),
+    /// A strip's section couple (T1118, RAVL's section polars only).
+    Couple(CoupleLoad),
 }
 
 /// The header line of [`write_csv`].
 pub const CSV_HEADER: &str = "kind,surface_or_body,strip_or_segment,vortex,x,y,z,fx,fy,fz";
 
 /// `loads` as CSV for a structural model: [`CSV_HEADER`], then one line
-/// per load: its kind (`surface`, `viscous` or `body`), the surface and
-/// strip (or the body and segment), the vortex (empty for the other two
-/// kinds), all from 0, then the point and the force in Rust's shortest
+/// per load: its kind (`surface`, `viscous`, `body` or `couple`), the
+/// surface and strip (or the body and segment), the vortex (empty for the
+/// other kinds), all from 0, then the point and the force (for a
+/// `couple`, its moment, in the same three columns) in Rust's shortest
 /// form that reads back to the same bits (`{:?}`: `1.5`, `-2.0`, `-0.0`,
 /// `1e-300`). Lines end with `\n`.
 #[must_use]
@@ -288,6 +311,7 @@ pub fn write_csv(loads: &[Load]) -> String {
             ),
             Load::Viscous(l) => ("viscous", l.surface, l.strip, None, l.point, l.force),
             Load::Body(l) => ("body", l.body, l.segment, None, l.point, l.force),
+            Load::Couple(l) => ("couple", l.surface, l.strip, None, l.point, l.moment),
         };
         let v = v.map(|v| v.to_string()).unwrap_or_default();
         let _ = writeln!(
@@ -305,7 +329,8 @@ pub enum CsvError {
     /// The first line is not [`CSV_HEADER`] (files written before the
     /// `kind` column included).
     Header,
-    /// Line `line` (from 1) is not a load: ten fields, a known kind, two
+    /// Line `line` (from 1) is not a load: ten fields, a known kind
+    /// (`surface`, `viscous`, `body` or `couple`), two
     /// indices, a vortex index for a surface load and none for the
     /// others, and six numbers.
     Line { line: usize },
@@ -317,7 +342,7 @@ impl std::fmt::Display for CsvError {
             Self::Header => write!(f, "the first line is not \"{CSV_HEADER}\""),
             Self::Line { line } => write!(
                 f,
-                "line {line}: expected a kind (surface, viscous or body), two indices, \
+                "line {line}: expected a kind (surface, viscous, body or couple), two indices, \
                  a vortex index for a surface load only, and six numbers, separated by commas"
             ),
         }
@@ -379,6 +404,15 @@ pub fn read_csv(text: &str) -> Result<Vec<Load>, CsvError> {
                     segment: b,
                     point,
                     force,
+                })
+            }
+            "couple" => {
+                none()?;
+                Load::Couple(CoupleLoad {
+                    surface: a,
+                    strip: b,
+                    point,
+                    moment: force,
                 })
             }
             _ => return Err(bad()),

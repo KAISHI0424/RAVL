@@ -51,12 +51,32 @@ baseline drag `CDo` and, with `IYSYM = 1`, the mirror half.
 drag from RAVL's section polars (`viscous_loads_with`, every strip asked,
 none for a strip the polars do not cover) instead of `CDCL`;
 `PolarSession::loads` calls it with a session's polars (docs/polars.md).
-Section pitching moments are couples, so they give no load.
+Section pitching moments are couples, so they give no load there.
+
+`ravl loads --polars FILE --couples` (T1118) adds one `couple` load per
+strip with a section moment, after every other load: RAVL's own CSV
+kind (`Load::Couple`, `CoupleLoad`), not one AVL has. Its point is the
+strip's quarter-chord point (at the leading edge's y and z) and the
+three force columns hold the couple's moment per unit dynamic pressure
+(times `--q`): the section's `cm |V_eff|^2` about the strip's spanwise
+axis times the strip's area and chord, the term the solve adds to the
+strip's moments (`ravl_aero::sfforc::section_moment`). A couple's moment
+is the same about every point, so a structural model applies it at the
+node it likes. With the couples the loads' moment about the reference
+point (`--resultant` sums each couple's moment, with no force) equals
+the solve's `Cl`, `Cm` and `Cn` times `Sref` and `Bref` or `Cref`
+(geometry axes: x and z reversed); without them the section moments are
+missing from it.
+
+```console
+$ ravl loads test.avl --polars test.polars --couples --resultant
+```
 
 ## Writing a file
 
 `ravl_aero::loads::write_csv` writes loads of every kind as CSV
-(`CSV_HEADER`, then one line per `Load`: `surface`, `viscous` or `body`,
+(`CSV_HEADER`, then one line per `Load`: `surface`, `viscous`, `body` or
+`couple`,
 its indices, point and force, numbers that read back to the same bits)
 and `ravl_aero::loads::read_csv` reads them back (`CsvError`).
 

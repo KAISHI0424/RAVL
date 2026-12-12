@@ -83,12 +83,20 @@ fn sums(csv: &str, kind: Option<&str>, about: [f64; 3]) -> ([f64; 3], [f64; 3]) 
             Load::Surface(e) => ("surface", e.point, e.force),
             Load::Viscous(v) => ("viscous", v.point, v.force),
             Load::Body(b) => ("body", b.point, b.force),
+            Load::Couple(c) => ("couple", c.point, c.moment),
         };
         if kind.is_some_and(|want| want != k) {
             continue;
         }
         let r = [p.x - about[0], p.y - about[1], p.z - about[2]];
         let g = [g.x, g.y, g.z];
+        if k == "couple" {
+            // T1118: a couple adds its moment, no force.
+            for i in 0..3 {
+                m[i] += g[i];
+            }
+            continue;
+        }
         for i in 0..3 {
             f[i] += g[i];
         }

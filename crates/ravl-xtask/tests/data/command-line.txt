@@ -11,7 +11,7 @@ modes --case --json --eig --table --approximate --rate-terms --polars --animate 
 trim --case --run --alpha --beta --mach --control --design --max-iterations --polars --cl --mrf --json --output --force --quiet
 shear --case --run --alpha --beta --mach --control --design --mrf --polars --json --output --force --quiet
 run --avl --json --polars --design --output --force --quiet
-loads --case --run --q --polars --design --json --resultant --output --force
+loads --case --run --q --polars --design --json --resultant --couples --output --force
 grid --case --run --design --vary --states --fast --polars --derivatives --json --timing --output --force --quiet
 response --case --control --gust --step --doublet --time --dt --degrees --approximate --rate-terms --polars --quiet
 locus --case --speed --level --mass --approximate --rate-terms --polars --quiet

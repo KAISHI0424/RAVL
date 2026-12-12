@@ -2,7 +2,7 @@
 //! viscous on testcdcl, body) round-trip bit for bit; the header and a
 //! line of each kind are exact; bad input (including files from before
 //! the `kind` column) gives the exact error; a property test round-trips
-//! random loads of all kinds including signed zeros, subnormals and
+//! random loads of all kinds (T1118: couples too) including signed zeros, subnormals and
 //! extreme values.
 
 mod common;
@@ -10,8 +10,8 @@ mod common;
 use common::load_case;
 use proptest::prelude::*;
 use ravl_aero::loads::{
-    BodyLoad, CSV_HEADER, CsvError, ElementLoad, Load, ViscousLoad, element_loads, read_csv,
-    viscous_loads, write_csv,
+    BodyLoad, CSV_HEADER, CoupleLoad, CsvError, ElementLoad, Load, ViscousLoad, element_loads,
+    read_csv, viscous_loads, write_csv,
 };
 use ravl_aero::{OperatingPoint, Prepared};
 use ravl_geom::Vec3;
@@ -23,6 +23,7 @@ fn bits(l: &[Load]) -> Vec<(u8, usize, usize, usize, [u64; 6])> {
                 Load::Surface(l) => (0, l.surface, l.strip, l.vortex, l.point, l.force),
                 Load::Viscous(l) => (1, l.surface, l.strip, 0, l.point, l.force),
                 Load::Body(l) => (2, l.body, l.segment, 0, l.point, l.force),
+                Load::Couple(l) => (3, l.surface, l.strip, 0, l.point, l.moment),
             };
             (
                 kind,
@@ -100,6 +101,12 @@ fn exact_lines_and_errors() {
             point: p,
             force: f,
         }),
+        Load::Couple(CoupleLoad {
+            surface: 3,
+            strip: 5,
+            point: p,
+            moment: f,
+        }),
     ];
     assert_eq!(
         CSV_HEADER,
@@ -111,9 +118,11 @@ fn exact_lines_and_errors() {
             "{CSV_HEADER}\n\
              surface,2,17,301,1.5,-0.0,1e-300,0.1,-2.0,5e-324\n\
              viscous,1,4,,1.5,-0.0,1e-300,0.1,-2.0,5e-324\n\
-             body,0,9,,1.5,-0.0,1e-300,0.1,-2.0,5e-324\n"
+             body,0,9,,1.5,-0.0,1e-300,0.1,-2.0,5e-324\n\
+             couple,3,5,,1.5,-0.0,1e-300,0.1,-2.0,5e-324\n"
         )
     );
+    assert_eq!(bits(&read_csv(&write_csv(&loads)).unwrap()), bits(&loads));
     assert_eq!(write_csv(&[]), format!("{CSV_HEADER}\n"));
     assert_eq!(read_csv(""), Err(CsvError::Header));
     // A file from before the kind column.
@@ -129,6 +138,8 @@ fn exact_lines_and_errors() {
         ("surface,0,0,,1,2,3,4,5,6\n", 2),
         ("viscous,0,0,7,1,2,3,4,5,6\n", 2),
         ("body,0,0,7,1,2,3,4,5,6\n", 2),
+        ("couple,0,0,7,1,2,3,4,5,6\n", 2),
+        ("couple,0,0,,1,2,3,4,5\n", 2),
         ("wing,0,0,0,1,2,3,4,5,6\n", 2),
         ("body,0,0,,1,2,x,4,5,6\n", 2),
     ] {
@@ -140,7 +151,7 @@ fn exact_lines_and_errors() {
     }
     assert_eq!(
         CsvError::Line { line: 4 }.to_string(),
-        "line 4: expected a kind (surface, viscous or body), two indices, a vortex index for a \
+        "line 4: expected a kind (surface, viscous, body or couple), two indices, a vortex index for a \
          surface load only, and six numbers, separated by commas"
     );
     assert_eq!(
@@ -162,7 +173,7 @@ fn number() -> impl Strategy<Value = f64> {
 
 fn load() -> impl Strategy<Value = Load> {
     (
-        0u8..3,
+        0u8..4,
         any::<u32>(),
         any::<u32>(),
         any::<u32>(),
@@ -185,11 +196,17 @@ fn load() -> impl Strategy<Value = Load> {
                     point,
                     force,
                 }),
-                _ => Load::Body(BodyLoad {
+                2 => Load::Body(BodyLoad {
                     body: a,
                     segment: b,
                     point,
                     force,
+                }),
+                _ => Load::Couple(CoupleLoad {
+                    surface: a,
+                    strip: b,
+                    point,
+                    moment: force,
                 }),
             }
         })

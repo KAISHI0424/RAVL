@@ -25,6 +25,7 @@ mod geom;
 mod mrf;
 mod probes;
 mod solver;
+mod solver_write;
 pub mod status;
 mod sysmat;
 pub mod tasks_lint;
@@ -45,6 +46,7 @@ pub use solver::{
     SecondState, SolverDump, SpanRow, SurfaceLocalRow, TotalRow, TraceRow, TraceVelRow,
     VISCOUS_CASES, VelRow, parse_solver, reference_solver, solver_keys, solver_rows,
 };
+pub use solver_write::{es25_16e3, write_solver};
 pub use sysmat::{SYS_CASES, StateSystem, SysState, SystemMatrices, parse_sys, sys_dump};
 pub use trmset::{TrimSetupState, looping_setup_states, parse_trim_setup, trim_setup_states};
 

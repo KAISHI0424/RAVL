@@ -266,8 +266,9 @@ FILE names one table per section, `surface, section, CSV file`, the CSV
 paths relative to FILE; each CSV has the columns `re,mach,alpha,cl,cd,cm`,
 one row per point, the rows of each Reynolds and Mach number together in
 increasing alpha. The strips' Reynolds numbers come from the
-run case's velocity and the ISA altitude of its density, so the run case
-needs both (here 30 m/s at sea level); a run case that needs trim is
+run case's velocity and the ISA altitude of its density (in the `.mass`
+file's units, SI without one), so the run case needs both (here 30 m/s
+at sea level); a run case that needs trim is
 trimmed with the polars (`ravl trim --polars` too). The strips' `cd`, `cdv` and `cm` columns and the totals then hold
 the polars' drag and moments; strips whose lookups go past a table's edge
 (lift coefficient, Reynolds or Mach number) are named in a warning on
@@ -290,4 +291,13 @@ polars read past their tables' edges (lift coefficient on strips 1-7)`):
 
 ```console
 $ ravl solve testcdcl-section.avl --run section.run --polars section.polars --alpha 13
+```
+
+`ravl grid --polars` solves every state of a grid with the polars (one
+setup per Mach number and reference point; it can't go with `--fast`),
+so a drag polar with the section data is one command, the strips that
+read past a table at any state named once on stderr:
+
+```console
+$ ravl grid testcdcl-section.avl --run section.run --polars section.polars --vary alpha=-2:10:7 -o section-polar.csv
 ```

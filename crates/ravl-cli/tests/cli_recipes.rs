@@ -62,7 +62,7 @@ fn run(dir: &Path, line: &str) -> std::process::Output {
 fn every_recipe_runs() {
     let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
     let list = recipes(&page);
-    assert_eq!(list.len(), 44);
+    assert_eq!(list.len(), 45);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -120,9 +120,33 @@ fn every_recipe_runs() {
         "carpet.json",
         "pitch-derivatives.csv",
         "section-polars.txt",
+        "section-polar.csv",
     ] {
         assert!(dir.join(file).is_file(), "{file}");
     }
+    // T1114: the polar grid's rows are the polar solves': its CD column
+    // differs from the CDCL grid's at every state.
+    let polar = std::fs::read_to_string(dir.join("section-polar.csv")).unwrap();
+    let plain = run(
+        &dir,
+        "ravl grid testcdcl-section.avl --run section.run --vary alpha=-2:10:7",
+    );
+    let plain = String::from_utf8(plain.stdout).unwrap();
+    let cd = |t: &str| -> Vec<String> {
+        let mut lines = t.lines();
+        let k = lines
+            .next()
+            .unwrap()
+            .split(',')
+            .position(|h| h == "CD")
+            .unwrap();
+        lines
+            .map(|l| l.split(',').nth(k).unwrap().to_string())
+            .collect()
+    };
+    let (a, b) = (cd(&polar), cd(&plain));
+    assert_eq!(a.len(), 7);
+    assert!(a.iter().zip(&b).all(|(x, y)| x != y), "{a:?} {b:?}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

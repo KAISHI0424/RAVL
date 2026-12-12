@@ -3,7 +3,8 @@
 //! equal `Prepared::loads` bit for bit; with a session's polars the loads
 //! add to the session solve's total force (CFTOT times Sref) to 1e-12 of
 //! its largest component, one profile-drag load per strip. T1141: written
-//! with `loads::write_csv`, the polar loads read back exactly.
+//! with `loads::write_csv`, the polar loads read back exactly. T1142: the
+//! loads of a polar-trimmed plane add to the trim's totals.
 
 use ravl_aero::exec::{OperatingPoint, Prepared};
 use ravl_aero::loads::Load;
@@ -146,4 +147,120 @@ fn polar_loads_csv() {
     assert_eq!(rows(&tw, "viscous").len(), n);
     assert!(rows(&tp, "viscous").is_empty());
     assert_eq!(tw.lines().count(), 1 + mesh.vortices.len() + n);
+}
+
+/// T1142: the loads of a state trimmed with drag-only section polars
+/// (cm 0, so no section couples): plane's run case 1 (CL with alpha, Cm 0
+/// with the elevator) trimmed through `PolarSession::trim`, then
+/// `PolarSession::loads` at the trimmed point: the loads' force and
+/// moment about the reference point equal the trim's CFTOT (less the
+/// run case's CDo, which no load carries) and CMTOT (times Sref and Sref
+/// Bref/Cref/Bref) to 1e-12 of the largest term,
+/// and the pitching moment is the trim's zero to 1e-10.
+#[test]
+fn loads_of_a_polar_trim() {
+    use ravl_aero::polar::{strip_conditions_in_units, unit_scales};
+    use ravl_aero::{AxisOptions, TRIM_ITERATIONS, TrimOptions, case_constraints, references};
+    use ravl_io::case::RunFile;
+    let path = ravl_testdata::runs_dir().join("plane.avl");
+    let case = ravl_io::case::load(&path).unwrap();
+    let mesh = Mesh::from_avl(&case.avl, &ravl_testdata::runs_dir(), false).unwrap();
+    let RunFile::Read { tables, .. } = &case.run else {
+        panic!("plane has a .run file");
+    };
+    let conditions = strip_conditions_in_units(
+        &mesh,
+        &tables.parval[0],
+        unit_scales(case.mass.as_ref()).unwrap(),
+    )
+    .unwrap();
+    let drag_only = "re,mach,alpha,cl,cd,cm\n\
+                     1e5,0,-10,-1.0,0.012,0\n1e5,0,0,0.2,0.008,0\n1e5,0,15,1.6,0.030,0\n\
+                     1e7,0,-10,-1.0,0.009,0\n1e7,0,0,0.2,0.006,0\n1e7,0,15,1.6,0.022,0\n";
+    let polars = SpanPolars {
+        tables: vec![read_polar_csv(drag_only).unwrap()],
+        sections: case
+            .avl
+            .surfaces
+            .iter()
+            .map(|s| vec![Some(0); s.sections.len()])
+            .collect(),
+    };
+    let session = PolarSession::new(polars, &case.avl, &mesh, conditions).unwrap();
+    let run = case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
+    let p = Prepared::new(&case.avl, &mesh, run.mach, run.xyz_ref, run.xyz_ref).unwrap();
+    let start = OperatingPoint {
+        alpha: 0.0,
+        beta: 0.0,
+        wrot: Vec3::ZERO,
+        delcon: vec![0.0; mesh.n_controls],
+        mach: run.mach,
+        xyz_ref: run.xyz_ref,
+        cdref: run.cdref,
+    };
+    let deldes = vec![0.0; mesh.n_designs];
+    let (t, _) = session
+        .trim(
+            &p,
+            &case.avl,
+            &mesh,
+            &run.icon,
+            &run.conval,
+            &start,
+            &deldes,
+            TRIM_ITERATIONS,
+            AxisOptions::default(),
+            TrimOptions::default(),
+        )
+        .unwrap();
+    assert!(t.solution.totals.cdv > 0.0);
+    let loads = session.loads(&p, &mesh, &t.point, &deldes).unwrap();
+    let r0 = t.point.xyz_ref;
+    let (mut f, mut m) = ([0.0f64; 3], [0.0f64; 3]);
+    for l in &loads {
+        let (pt, g) = match l {
+            Load::Surface(e) => (e.point, e.force),
+            Load::Viscous(e) => (e.point, e.force),
+            Load::Body(e) => (e.point, e.force),
+        };
+        let r = [pt.x - r0[0], pt.y - r0[1], pt.z - r0[2]];
+        let g = [g.x, g.y, g.z];
+        for k in 0..3 {
+            f[k] += g[k];
+        }
+        m[0] += r[1] * g[2] - r[2] * g[1];
+        m[1] += r[2] * g[0] - r[0] * g[2];
+        m[2] += r[0] * g[1] - r[1] * g[0];
+    }
+    let refs = references(&case.avl.header);
+    let tl = &t.solution.totals.loads;
+    let s = refs.sref;
+    // The run case's baseline drag CDo (0.00835) is in CFTOT along the
+    // freestream and in no load (nor in any moment): take it out.
+    assert_eq!(run.cdref, 0.00835);
+    let v = ravl_aero::vinfab(t.point.alpha, t.point.beta).v;
+    let cd0 = run.cdref * s;
+    let want = [
+        tl.cf.x * s - cd0 * v.x,
+        tl.cf.y * s - cd0 * v.y,
+        tl.cf.z * s - cd0 * v.z,
+        tl.cm.x * s * refs.bref,
+        tl.cm.y * s * refs.cref,
+        tl.cm.z * s * refs.bref,
+    ];
+    let got = if case.avl.header.iysym == 1 {
+        [2.0 * f[0], 0.0, 2.0 * f[2], 0.0, 2.0 * m[1], 0.0]
+    } else {
+        [f[0], f[1], f[2], m[0], m[1], m[2]]
+    };
+    let peak = want.iter().fold(0.0f64, |a, x| a.max(x.abs()));
+    for k in 0..6 {
+        assert!(
+            (got[k] - want[k]).abs() <= 1e-12 * peak,
+            "item {k}: {:e} vs {:e}",
+            got[k],
+            want[k]
+        );
+    }
+    assert!(tl.cm.y.abs() <= 1e-10, "trimmed Cm {}", tl.cm.y);
 }

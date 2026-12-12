@@ -451,7 +451,10 @@ geometry axes, per unit speed and length, as the CSV's `wx`, `wy`, `wz`),
 `e`; null for a state that failed), `derivatives` (`CLa`, `CYb`, `Clp`,
 `Cmq`, `Cnr`, `Cma` as the `ST` listing gives them, with `--derivatives`;
 else null) and `error` (the state's error text, else null). A failed state
-gives exit code 1 after the output, as the CSV does.
+gives exit code 1 after the output, as the CSV does. With `--polars`
+(T1172) each row also holds `clamped`: the strips whose section polar
+lookups went past a table's edge at that state, as `ravl solve --json`
+gives them for a case (T1171); empty for a failed state.
 
 ## `ravl polars --json <file.avl> --alpha ...` (T1166)
 

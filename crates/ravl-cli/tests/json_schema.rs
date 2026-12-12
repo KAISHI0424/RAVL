@@ -1378,3 +1378,102 @@ fn solve_polars_clamped() {
     assert!(check_against(&m, &s).is_some());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T1172: `ravl grid --json --polars` gives each row its clamped strips
+/// (`clamped`), exactly `solve_with_span_polars_clamps`' strips and kinds
+/// at that state; the low-alpha rows have none; the plain grid's rows
+/// have no `clamped` key.
+#[test]
+fn grid_polars_clamped() {
+    use ravl_aero::polar::{PolarSession, solve_with_span_polars_clamps};
+    let s = schema("grid.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-grid-clamped-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        runs_dir().join("testcdcl-section.avl"),
+        dir.join("testcdcl-section.avl"),
+    )
+    .unwrap();
+    let data = workspace_root().join("tests/data/polars");
+    std::fs::copy(data.join("section.run"), dir.join("testcdcl-section.run")).unwrap();
+    std::fs::copy(
+        data.join("section.polars"),
+        dir.join("testcdcl-section.polars"),
+    )
+    .unwrap();
+    for f in ["root.csv", "tip.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let base = [
+        "grid",
+        "testcdcl-section.avl",
+        "--vary",
+        "alpha=-2:30:5",
+        "--json",
+    ];
+    let run = |args: &[&str]| -> Value {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let v = run(&[&base[..], &["--polars", "testcdcl-section.polars"]].concat());
+    assert_eq!(check_against(&v, &s), None);
+    let plain = run(&base);
+    assert_eq!(check_against(&plain, &s), None);
+    for r in plain["rows"].as_array().unwrap() {
+        assert!(r.get("clamped").is_none());
+    }
+
+    let case = ravl_io::case::load(&dir.join("testcdcl-section.avl")).unwrap();
+    let mesh = ravl_geom::mesh::Mesh::from_avl(&case.avl, &dir, false).unwrap();
+    let session = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
+    let point = ravl_aero::operating_point(
+        &case.run,
+        &case.avl.header,
+        mesh.n_controls,
+        0,
+        ravl_aero::AxisOptions::default(),
+    )
+    .unwrap();
+    let prep = ravl_aero::Prepared::new(&case.avl, &mesh, point.mach, point.xyz_ref, point.xyz_ref)
+        .unwrap();
+    let rows = v["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 5);
+    let mut empty = 0;
+    for (k, r) in rows.iter().enumerate() {
+        let mut p = point.clone();
+        p.alpha = r["alpha"].as_f64().unwrap();
+        let (_, clamps) = solve_with_span_polars_clamps(
+            &prep,
+            &case.avl,
+            &mesh,
+            &p,
+            &[],
+            Some(&session.polars),
+            &session.conditions.reynolds,
+        )
+        .unwrap();
+        let want: Vec<Value> = clamps
+            .iter()
+            .map(|&(j, c)| json!({"strip": j + 1, "cl": c.cl, "reynolds": c.reynolds, "mach": c.mach}))
+            .collect();
+        assert_eq!(r["clamped"], Value::Array(want), "row {k}");
+        if clamps.is_empty() {
+            empty += 1;
+        }
+    }
+    // -2 and 6 degrees stay inside the tables; 30 degrees does not.
+    assert!(rows[0]["clamped"] == json!([]) && rows[1]["clamped"] == json!([]));
+    assert!(!rows[4]["clamped"].as_array().unwrap().is_empty());
+    assert!(empty < 5);
+    let mut m = v.clone();
+    m["rows"][4]["clamped"][0]["strip"] = json!(0);
+    assert!(check_against(&m, &s).is_some());
+    let _ = std::fs::remove_dir_all(&dir);
+}

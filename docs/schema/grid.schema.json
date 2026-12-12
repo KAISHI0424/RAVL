@@ -112,6 +112,35 @@
             "null"
           ],
           "minLength": 1
+        },
+        "clamped": {
+          "description": "Only with --polars (T1172): each strip whose section polar lookups went past a table's edge at this state, by what was outside (the lift coefficient, the Reynolds number, the Mach number); empty for a failed state",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "strip": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "cl": {
+                "type": "boolean"
+              },
+              "reynolds": {
+                "type": "boolean"
+              },
+              "mach": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "strip",
+              "cl",
+              "reynolds",
+              "mach"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "required": [

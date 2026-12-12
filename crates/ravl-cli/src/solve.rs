@@ -604,9 +604,10 @@ fn polar_loads(
 /// polars' drag and moments (`solve_with_span_polars_clamps`, as `ravl
 /// solve --polars` solves one), one `Prepared` per Mach number and
 /// reference point. Returns the solutions in `points`' order, the setups
-/// built, and every strip whose lookups clamped at any state (what
-/// clamped, joined over the states). The side file's own stops (the
-/// strips' spacing) end the whole grid.
+/// built, every strip whose lookups clamped at any state (what clamped,
+/// joined over the states), and each state's own clamped strips (T1172;
+/// none for a failed state). The side file's own stops (the strips'
+/// spacing) end the whole grid.
 fn polar_grid(
     file: &AvlFile,
     mesh: &ravl_geom::mesh::Mesh,
@@ -658,6 +659,7 @@ fn polar_grid(
         })
         .collect();
     let mut clamped: Vec<(usize, ravl_aero::polar::Clamped)> = Vec::new();
+    let mut each: Vec<ravl_aero::polar::StripClamps> = vec![Vec::new(); points.len()];
     for (k, r) in solved {
         let r = match r {
             Err(PolarSolveError::Solve(e)) => Err(e),
@@ -676,22 +678,42 @@ fn polar_grid(
                 }
             }
         }
-        results[k] = Some(r.map(|(s, _)| s));
+        results[k] = Some(r.map(|(s, c)| {
+            each[k] = c;
+            s
+        }));
     }
     clamped.sort_by_key(|&(s, _)| s);
     let results = results
         .into_iter()
         .map(|r| r.expect("every state solved"))
         .collect();
-    Ok((results, groups.len(), clamped))
+    Ok((results, groups.len(), clamped, each))
+}
+
+/// `--polars --json` (T1171, T1172): one object per clamped strip (from
+/// 1) with what was outside its table.
+fn clamped_json(clamps: &ravl_aero::polar::StripClamps) -> Value {
+    clamps
+        .iter()
+        .map(|&(j, c)| {
+            json!({
+                "strip": j + 1,
+                "cl": c.cl,
+                "reynolds": c.reynolds,
+                "mach": c.mach,
+            })
+        })
+        .collect()
 }
 
 /// What [`polar_grid`] returns: the states' solutions, the setups built
-/// and the clamped strips.
+/// and the clamped strips, joined and per state.
 type PolarGrid = (
     Vec<Result<ravl_aero::Solution, ravl_aero::SolveError>>,
     usize,
     ravl_aero::polar::StripClamps,
+    Vec<ravl_aero::polar::StripClamps>,
 );
 /// A setup's key in [`polar_grid`] (Mach number and reference point
 /// bits) and the states it serves.
@@ -1542,18 +1564,7 @@ impl Model<'_> {
         // T1171: with `--polars`, the strips whose lookups went past a
         // table's edge, by what was outside (the warning's strips).
         if self.polars.is_some() {
-            case["clamped"] = s
-                .clamps
-                .iter()
-                .map(|&(j, c)| {
-                    json!({
-                        "strip": j + 1,
-                        "cl": c.cl,
-                        "reynolds": c.reynolds,
-                        "mach": c.mach,
-                    })
-                })
-                .collect();
+            case["clamped"] = clamped_json(&s.clamps);
         }
         Ok(case)
     }
@@ -1845,11 +1856,11 @@ impl Model<'_> {
             ))
         })?,
         };
-        let (results, setups) = match &self.polars {
+        let (results, setups, each) = match &self.polars {
             // T1104: each state with the section polars, as `solve --polars`.
             Some(polars) => {
                 let reynolds = self.strip_reynolds(case, polars.scales)?;
-                let (results, setups, clamps) = self
+                let (results, setups, clamps, each) = self
                     .timed(GRID_STAGE, || {
                         polar_grid(
                             file,
@@ -1864,11 +1875,14 @@ impl Model<'_> {
                         Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name))
                     })?;
                 self.warn_clamps(case, &clamps);
-                (results, setups)
+                (results, setups, Some(each))
             }
-            None => self.timed(GRID_STAGE, || {
-                solve_grid(file, self.mesh, &points, &self.deldes, g.fast)
-            }),
+            None => {
+                let (results, setups) = self.timed(GRID_STAGE, || {
+                    solve_grid(file, self.mesh, &points, &self.deldes, g.fast)
+                });
+                (results, setups, None)
+            }
         };
         if self.listings.timing {
             let plural = |n: usize| if n == 1 { "" } else { "s" };
@@ -1894,7 +1908,7 @@ impl Model<'_> {
             })
             .collect();
         if g.json {
-            return Ok(self.grid_json(case, &rows, g.derivatives));
+            return Ok(self.grid_json(case, &rows, g.derivatives, each.as_deref()));
         }
         table_csv(&rows)
             .map_err(|e| Stop::Error(format!("can't write the table of run case {case}: {e}")))
@@ -1943,6 +1957,7 @@ impl Model<'_> {
         case: usize,
         rows: &[ravl_aero::sweep::SweepRow],
         derivatives: bool,
+        clamps: Option<&[ravl_aero::polar::StripClamps]>,
     ) -> String {
         use ravl_aero::sweep::{DERIVATIVES, OUTPUTS};
         let named = |names: &[&str], values: &[f64]| -> Value {
@@ -1955,8 +1970,9 @@ impl Model<'_> {
         };
         let rows: Vec<Value> = rows
             .iter()
-            .map(|r| {
-                json!({
+            .enumerate()
+            .map(|(k, r)| {
+                let mut row = json!({
                     "alpha": number(r.alpha),
                     "beta": number(r.beta),
                     "wrot": r.wrot.iter().map(|v| number(*v)).collect::<Vec<_>>(),
@@ -1964,7 +1980,12 @@ impl Model<'_> {
                     "outputs": r.result.as_ref().map_or(Value::Null, |v| named(&OUTPUTS, v)),
                     "derivatives": r.derivatives.as_ref().map_or(Value::Null, |v| named(&DERIVATIVES, v)),
                     "error": r.result.as_ref().err().map_or(Value::Null, |e| json!(e)),
-                })
+                });
+                // T1172: with `--polars`, the state's clamped strips.
+                if let Some(c) = clamps {
+                    row["clamped"] = clamped_json(&c[k]);
+                }
+                row
             })
             .collect();
         let run = match self.run {

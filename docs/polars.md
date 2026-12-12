@@ -257,6 +257,34 @@ assert!(with.totals.cdv > 0.008 && without.totals.cdv == 0.0);
 assert!(with.totals.loads.cm.y < without.totals.loads.cm.y);
 ```
 
+## Worked example: b737 with section polars
+
+b737's run case 1 trims CL 0.544 with alpha and Cm 0 with the elevator at
+Mach 0.7, 250 m/s and 0.38 kg/m^3 (an ISA altitude near 10.7 km). AVL
+trims it with no profile drag (the file has no `CDCL` lines). With one
+NACA-like section polar on every section (Reynolds numbers 1e6, 1e7 and
+1e8 at Mach 0 and 0.8, cd 0.006 to 0.017, cm about -0.05) at the strips'
+own Reynolds numbers (7.1e6 to 2.5e8; 20 strips run past the table's
+largest Reynolds number and are clamped there), the trim and MODE's
+longitudinal eigenvalues change as below. The section cm needs 5.9
+degrees more nose-down elevator, alpha rises 0.7 degrees to hold CL, the
+profile drag triples CD, and the phugoid's damping, which grows with
+CD/CL, nearly triples too. Zero-cd, zero-cm polars give AVL's trim bit for bit.
+`polar_b737_example.rs` computes these numbers and fails if they drift
+from the table by more than 1e-6.
+
+| Value | AVL (no polars) | with polars | change |
+| --- | --- | --- | --- |
+| alpha (deg) | 1.918400 | 2.615196 | 0.696795 |
+| elevator (deg) | 0.896804 | -5.024022 | -5.920826 |
+| CL | 0.544438 | 0.544438 | 0.000000 |
+| CD | 0.010529 | 0.031877 | 0.021348 |
+| Cm | 0.000000 | 0.000000 | 0.000000 |
+| short period, real (1/s) | -0.690101 | -0.696334 | -0.006233 |
+| short period, imaginary (rad/s) | 1.658740 | 1.693969 | 0.035230 |
+| phugoid, real (1/s) | -0.000989 | -0.002916 | -0.001927 |
+| phugoid, imaginary (rad/s) | 0.051791 | 0.051071 | -0.000720 |
+
 ## Tests
 
 The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
@@ -264,4 +292,4 @@ The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
 side file: `polar_cl_lookup.rs`, `polar_lookup_props.rs`, `span_polars.rs`, `polar_side_file.rs`, `polar_side_file_props.rs`,
 `case_polars.rs`, `strip_reynolds.rs`. Solving and trimming:
 `polar_drag.rs`, `section_moment.rs`, `polar_solve.rs`,
-`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs`, `strip_polars.rs` (ravl-aero).
+`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs`, `strip_polars.rs`, `polar_b737_example.rs` (ravl-aero).

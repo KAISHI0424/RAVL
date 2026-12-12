@@ -1188,3 +1188,97 @@ pub fn refine_crossing(
         solves,
     })
 }
+
+/// Where a derivative sweep first turns a mode across neutral stability
+/// ([`stability_margin`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StabilityMargin {
+    /// The scale of the derivative (its value over the input's) there.
+    pub scale: f64,
+    /// The derivative's value there.
+    pub value: f64,
+    /// The crossing mode's imaginary part there, rad/s.
+    pub frequency: f64,
+    /// True when the mode turns unstable as the scale grows.
+    pub destabilizing: bool,
+}
+
+/// Why [`stability_margin`] stopped.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MarginError {
+    /// A state of the sweep failed (index into `scales`).
+    State(SensitivitySweepError),
+    /// The number of modes changed along the sweep.
+    Tracking(ModeCountChanged),
+}
+
+impl std::fmt::Display for MarginError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::State(e) => e.fmt(f),
+            Self::Tracking(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for MarginError {}
+
+/// How far one force or moment derivative can be scaled before a mode
+/// crosses neutral stability: the inputs with the derivative times each
+/// of `scales` (in sweep order), their modes tracked ([`track_modes`]),
+/// the first crossing ([`crossings`]: lowest state, then track) refined
+/// to `1e-10` in the scale ([`refine_crossing`]). `None` when no mode
+/// crosses over the range. A RAVL addition.
+///
+/// # Errors
+/// [`MarginError`]: a state SYSMAT or the eigensolver refuses, or a
+/// changed mode count.
+pub fn stability_margin(
+    inp: &crate::sysmat::SysInputs,
+    derivative: Derivative,
+    scales: &[f64],
+) -> Result<Option<StabilityMargin>, MarginError> {
+    use crate::sysmat::ip;
+    let scaled = |s: f64| {
+        let mut p = inp.clone();
+        let t = if derivative.moment {
+            &mut p.cmtot_u
+        } else {
+            &mut p.cftot_u
+        };
+        t[derivative.component][derivative.axis] *= s;
+        p
+    };
+    let solve = |index: usize, s: f64| -> Result<Vec<Mode>, SensitivitySweepError> {
+        let p = scaled(s);
+        let a = crate::sysmat::sysmat(&p)
+            .map_err(|missing| SensitivitySweepError::Refused { index, missing })?
+            .a;
+        eigenmodes(&a, p.parval[ip::VEE], p.bref, p.unitl)
+            .map_err(|error| SensitivitySweepError::Eigen { index, error })
+    };
+    let states = scales
+        .iter()
+        .enumerate()
+        .map(|(i, &s)| solve(i, s))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(MarginError::State)?;
+    let order = track_modes(&states).map_err(MarginError::Tracking)?;
+    let Some(c) = crossings(&states, &order, scales).into_iter().next() else {
+        return Ok(None);
+    };
+    let (lo, hi) = (scales[c.state], scales[c.state + 1]);
+    let r = refine_crossing(|s| solve(c.state, s).unwrap_or_default(), &c, lo, hi, 1e-10)
+        .expect("the crossing's own bracket crosses");
+    let base = if derivative.moment {
+        inp.cmtot_u[derivative.component][derivative.axis]
+    } else {
+        inp.cftot_u[derivative.component][derivative.axis]
+    };
+    Ok(Some(StabilityMargin {
+        scale: r.parameter,
+        value: base * r.parameter,
+        frequency: r.frequency,
+        destabilizing: c.destabilizing,
+    }))
+}

@@ -564,7 +564,8 @@ pub fn ground_lifting_line_loads(
     twist: impl Fn(f64) -> f64,
     n: usize,
 ) -> (f64, f64, f64) {
-    image_lifting_line_loads(chord, ar, h_over_b, -1.0, twist, n)
+    let (cl, roll, cdi, _) = image_lifting_line(chord, ar, h_over_b, -1.0, twist, n);
+    (cl, roll, cdi)
 }
 
 /// [`ground_lifting_line`] at depth `h_over_b` spans below a
@@ -583,19 +584,37 @@ pub fn free_surface_lifting_line_loads(
     twist: impl Fn(f64) -> f64,
     n: usize,
 ) -> (f64, f64, f64) {
-    image_lifting_line_loads(chord, ar, h_over_b, 1.0, twist, n)
+    let (cl, roll, cdi, _) = image_lifting_line(chord, ar, h_over_b, 1.0, twist, n);
+    (cl, roll, cdi)
 }
 
-/// The discrete image lifting line of [`ground_lifting_line_loads`] with
-/// image circulation factor `sign` (−1 solid wall, +1 constant pressure).
-fn image_lifting_line_loads(
+/// The span load of the image lifting lines ([`ground_lifting_line_loads`]
+/// for `sign = −1`, [`free_surface_lifting_line_loads`] for `+1`): each
+/// horseshoe's middle `η = 2y/b` and its circulation `Γ` per unit `V b`.
+///
+/// Source: as [`ground_lifting_line`].
+pub fn image_lifting_line_span_load(
     chord: impl Fn(f64) -> f64,
     ar: f64,
     h_over_b: f64,
     sign: f64,
     twist: impl Fn(f64) -> f64,
     n: usize,
-) -> (f64, f64, f64) {
+) -> Vec<(f64, f64)> {
+    image_lifting_line(chord, ar, h_over_b, sign, twist, n).3
+}
+
+/// The discrete image lifting line of [`ground_lifting_line_loads`] with
+/// image circulation factor `sign` (−1 solid wall, +1 constant pressure):
+/// `(CL, Cl, CDi, [(η, Γ)])`.
+fn image_lifting_line(
+    chord: impl Fn(f64) -> f64,
+    ar: f64,
+    h_over_b: f64,
+    sign: f64,
+    twist: impl Fn(f64) -> f64,
+    n: usize,
+) -> (f64, f64, f64, Vec<(f64, f64)>) {
     // Chord scaled to mean 1/AR (b = 1, S = 1/AR), as in the Fourier
     // solver.
     let m = 4000u32;
@@ -647,7 +666,8 @@ fn image_lifting_line_loads(
         roll -= 2.0 * g * mids[k] * dy / s;
         cdi += 2.0 * g * w * dy / s;
     }
-    (cl, roll, cdi)
+    let load = mids.iter().map(|&m| 2.0 * m).zip(gamma).collect();
+    (cl, roll, cdi, load)
 }
 
 /// Downwash angle per radian of angle of attack, `dε/dα`, at the point

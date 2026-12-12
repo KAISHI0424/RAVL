@@ -132,3 +132,12 @@ blank line, `quit`); and `polar.avl`, a copy of `test.avl`, with
 | `ravl replay plane.avl` | The keystroke file is missing | 2 |
 | `ravl completions bash` | Prints the bash completion script | 0 |
 | `ravl completions tcsh` | Not a shell it knows | 2 |
+| `ravl grid polar.avl --polars polar.polars --fast --vary alpha=0:2:2` | `--polars` needs the full solve, not `--fast` | 2 |
+| `ravl solve polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `ravl trim polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `ravl derivs polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `ravl hinge polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `ravl shear polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `ravl loads polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `ravl run polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `ravl grid polar.avl --polars missing.polars --vary alpha=0:2:2` | The side file can't be read | 1 |

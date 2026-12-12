@@ -258,7 +258,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `LUDCMP` | subroutine | 2 | `ravl_aero::linsolve::Lu::new` | replace | LU with partial pivoting on `faer`; solutions match this LAPACK solver and `matrix.f` to 1e-13 on 31 probe systems (probes `lu_lapack`, `lu`); exact zero pivot is an error |
+| `LUDCMP` | subroutine | 2 | `ravl_aero::linsolve::Lu::new` | replace | LU with partial pivoting on `faer`; solutions match this LAPACK solver and `matrix.f` to 1e-13 on 31 probe systems (probes `lu_lapack`, `lu`); exact zero pivot is an error; T1016: the session replay (`oper_reference.rs`) matches AVL's ST files to 1e-12 relative except three derivatives that are small sums of large terms (bd CDq, sub Cld*, suprad ed*, 1.1e-12 to 1.8e-12): the solutions' round-off from this LU (and the summation) is amplified by the cancellation in SFFORC's `CDST_U` and AERO's sums; `derivative_noise.rs` shows bd's CDq gap is 1.85 round-off units of its terms' summed magnitude |
 | `BAKSUB` | subroutine | 18 | `ravl_aero::linsolve::Lu::solve_in_place` | replace | Also `Lu::solve` and `Lu::solve_many_in_place` (column by column, bit-identical to single solves) |
 
 ### `matrix-lapacksubs.f`: Bundled LAPACK/BLAS routines

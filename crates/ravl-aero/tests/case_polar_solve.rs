@@ -32,8 +32,8 @@ fn run_file(cases: &[(f64, &str, f64)]) -> String {
              {cl_line}\n beta         ->  beta        =   0.00000\n\
              pb/2V        ->  pb/2V       =   0.00000\n qc/2V        ->  qc/2V       =   0.00000\n\
              rb/2V        ->  rb/2V       =   0.00000\n\n\
-             alpha     =   {alpha}     deg\n velocity  =   20.0000     Lunit/Tunit\n\
-             density   =   {rho}     Munit/Lunit^3\n X_cg      =  0.250000     Lunit\n",
+             alpha     =   {alpha}     deg\n velocity  =   20.0000     m/s\n\
+             density   =   {rho}     kg/m^3\n X_cg      =  0.250000     Lunit\n",
             k + 1
         ));
     }
@@ -63,9 +63,10 @@ fn folder(test: &str, run: Option<String>, side: bool) -> Case {
     load(&d.join("wing.avl")).unwrap()
 }
 
-/// 1.225 kg/m^3 in the case's units (Munit = 1 kg, Lunit = 0.5 m); the
-/// run file's velocity 20 Lunit/s is 10 m/s.
-const RHO: f64 = 0.153125;
+/// 1.225 kg/m^3: AVL keeps the run case's density and velocity in the
+/// mass file's named units (kg and m here), while the geometry is in
+/// Lunit (0.5 m).
+const RHO: f64 = 1.225;
 
 const DIRECT: &str = " alpha        ->  alpha       =   4.00000";
 const TRIMMED: &str = " alpha        ->  CL          =   0.50000";
@@ -90,7 +91,10 @@ fn one_call_equals_the_pieces() {
         panic!("run file read");
     };
     let scales = unit_scales(case.mass.as_ref()).unwrap();
-    assert_eq!((scales.length, scales.mass, scales.time), (0.5, 1.0, 1.0));
+    assert_eq!(
+        (scales.length, scales.velocity, scales.density),
+        (0.5, 1.0, 1.0)
+    );
     let re = strip_conditions_in_units(&mesh, &tables.parval[0], scales)
         .unwrap()
         .reynolds;
@@ -123,7 +127,7 @@ fn errors_are_exact() {
         solve_case_with_polars(&p, &case, &mesh, 0, axes, &[])
             .unwrap_err()
             .to_string(),
-        "density 16 kg/m^3 is outside the ISA's 0.08803 to 1.47808 (20 km to -2 km)"
+        "density 2 kg/m^3 is outside the ISA's 0.08803 to 1.47808 (20 km to -2 km)"
     );
     let case = folder("norun", None, true);
     let (mesh, p) = setup(&case);

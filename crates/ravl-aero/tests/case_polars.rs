@@ -77,3 +77,83 @@ fn samples_have_no_polars() {
     }
     assert!(loaded > 10, "{loaded} samples loaded");
 }
+
+/// T1126: `save_case_polars` writes the side file and the tables beside
+/// the `.avl` file; `case_polars` reads them back bit for bit, an existing
+/// side file is replaced, and a bad table name is refused with the exact
+/// message before anything is written.
+#[test]
+fn saved_polars_read_back() {
+    use ravl_aero::polar::save_case_polars;
+    let d = folder("save");
+    std::fs::write(d.join("wing.polars"), "Wing, 1, polars/root.csv\n").unwrap();
+    let case = load(&d.join("wing.avl")).unwrap();
+    let tip = "re,mach,alpha,cl,cd,cm\n5e5,0,-4,-0.28,0.011,-0.01\n5e5,0,8,0.85,0.015,-0.03\n";
+    let polars = SpanPolars {
+        tables: vec![read_polar_csv(tip).unwrap(), read_polar_csv(CSV).unwrap()],
+        sections: vec![vec![Some(0), Some(1)]],
+    };
+    save_case_polars(&case, &polars, &["tip.csv", "root.csv"]).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(d.join("wing.polars")).unwrap(),
+        "Wing, 1, tip.csv\nWing, 2, root.csv\n"
+    );
+    let back = case_polars(&case).unwrap().unwrap();
+    assert_eq!(back, polars);
+    let bits = |p: &SpanPolars| {
+        p.tables
+            .iter()
+            .flatten()
+            .flat_map(|s| {
+                [s.reynolds, s.mach]
+                    .into_iter()
+                    .chain(
+                        s.alpha
+                            .iter()
+                            .chain(&s.cl)
+                            .chain(&s.cd)
+                            .chain(&s.cm)
+                            .copied(),
+                    )
+                    .map(f64::to_bits)
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(bits(&back), bits(&polars));
+
+    // Refusals write nothing.
+    let before = std::fs::read_to_string(d.join("wing.polars")).unwrap();
+    let e = |names: &[&str]| {
+        save_case_polars(&case, &polars, names)
+            .unwrap_err()
+            .to_string()
+    };
+    assert_eq!(
+        e(&["new.csv", "polars/x.csv"]),
+        "polar table 2: polars/x.csv has a folder part: give a plain file name"
+    );
+    assert_eq!(
+        e(&["new.csv", "..\\x.csv"]),
+        "polar table 2: ..\\x.csv has a folder part: give a plain file name"
+    );
+    assert_eq!(
+        e(&["..", "new.csv"]),
+        "polar table 1: .. has a folder part: give a plain file name"
+    );
+    assert_eq!(
+        e(&["new.csv", "wing.avl"]),
+        "polar table 2: wing.avl would replace one of the case's own files"
+    );
+    assert_eq!(
+        e(&["wing.polars", "new.csv"]),
+        "polar table 1: wing.polars would replace one of the case's own files"
+    );
+    assert_eq!(e(&["new.csv"]), "1 file names for 2 polar tables");
+    assert!(!d.join("new.csv").exists());
+    assert_eq!(
+        std::fs::read_to_string(d.join("wing.polars")).unwrap(),
+        before
+    );
+    assert_eq!(std::fs::read_to_string(d.join("wing.avl")).unwrap(), AVL);
+}

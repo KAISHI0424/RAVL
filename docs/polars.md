@@ -71,6 +71,23 @@ same Reynolds and Mach number are refused. Errors are `SideFileError` (the line 
 surface, a section number out of range, a section named twice, a CSV that
 could not be read) and `CasePolarsError`, which names the side file.
 
+`write_side_file` writes `SpanPolars` back as a side file, so the GUI can
+save polar assignments: table `t` is named by the caller's `names[t]` (the
+caller writes the tables, with `write_polar_csv`), one line per section
+with a polar, none for the others. Reading it back gives the polars again
+bit for bit; `SideFileWriteError` refuses what could not read back (a
+file name with `,` or `;`, two tables under one name, a surface whose name
+an earlier surface also has).
+`save_case_polars` saves a case's polars in one call: the side file
+beside the `.avl` file (replacing any) and each table as a CSV under its
+name in that folder. `SaveCasePolarsError` refuses, before writing
+anything, a table name with a folder part or one that would replace the
+case's own `.avl`, mass, run or side file.
+`polar_summary` lists, per surface and section, the table a section uses
+and that table's Reynolds, Mach and cl ranges (`SectionPolarSummary`), for
+`ravl check` and the GUI's tree; `polar_summary_text` prints it, one line
+per section, `none` for a section without a polar.
+
 ## How a strip's cd and cm are found (`ravl_aero::polar`)
 
 - `lookup` gives a `SectionPolar` (cd, cm and their slopes `dcd/dcl` and
@@ -97,12 +114,15 @@ could not be read) and `CasePolarsError`, which names the side file.
   Mach numbers; every strip at the run case's Mach, as AVL leaves it),
   or `strip_conditions_swept` with simple sweep theory (each strip at
   the run case's Mach times `quarter_chord_sweep_cos`, an option), which
-  serializes with the default `serde` feature. A run case's velocity and
-  density are in the case's units (`Lunit/Tunit`, `Munit/Lunit^3`):
-  `unit_scales` reads the SI size of the mass file's units (`UnitScales`;
-  m, cm, mm, km, ft, in, kg, g, slug, lbm, s, ms, min; `UnknownUnit`
-  otherwise; SI without a mass file) and `strip_conditions_in_units` turns
-  the run case into SI first, which every case-level call does; `solve_with_conditions`
+  serializes with the default `serde` feature. As in AVL, a run case's
+  velocity and density are in the mass file's named units (`Lunit =
+  0.3048 m` makes them m/s and kg/m^3, the units its `.run` file prints),
+  while the geometry is in `Lunit` (0.3048 m): `unit_scales` reads both
+  from the mass file (`UnitScales`: metres per `Lunit`, and the SI size
+  of the velocity and density units, from the names m, cm, mm, km, ft,
+  in, kg, g, slug, lbm, s, ms, min; `UnknownUnit` otherwise; SI without a
+  mass file) and `strip_conditions_in_units` turns the run case into SI
+  first, which every case-level call does; `solve_with_conditions`
   solves with each strip at its own Reynolds and Mach number, and
   `trim_with_conditions` and `solve_batch_with_conditions` do the same
   for trims and sweeps.
@@ -139,6 +159,35 @@ could not be read) and `CasePolarsError`, which names the side file.
   count, `polar_table_csv` writes the sweep table of `ravl_aero::sweep`
   with a `CLAMPED_COLUMN` (`clamped`, the number of clamped strips) before
   `error`, and `read_polar_table_csv` reads it back exactly.
+- Section polars from a sweep: `strip_polars` turns an alpha sweep's
+  solutions into one `PolarSet` per strip (alpha in degrees, the strip's
+  cl, cd and c/4 moment as AVL's FS listing prints them) at given strip
+  Reynolds numbers, for the GUI to plot; write each with
+  `write_polar_csv`, one strip per file. `StripPolarsError` refuses
+  mismatched counts, no states, alphas that do not increase and mixed
+  Mach numbers.
+  `PolarSession::strip_polars` does the same for a sweep solved through a
+  session, each strip's set at the session's Reynolds and Mach number for
+  that strip; `PolarSession::strip_polar_with_table` pairs such a set
+  with the strip's section lookups at the same cl (cd and cm per row), so
+  the GUI can draw the sweep's strip polar and its section polar together.
+  `strip_polars_csv` writes both in one CSV (`STRIP_POLARS_HEADER`:
+  strip, Reynolds and Mach number, alpha, cl, cd, cm, and the table's cd
+  and cm, empty for a strip without a polar) and `read_strip_polars_csv`
+  reads it back exactly (a `StripPolarsTable`); `StripPolarsCsvError`
+  names the line that does not read.
+  `PolarSession::strip_polars_csv_for` does the whole chain from a list
+  of states (solve, strip polars, table lookups, CSV);
+  `StripPolarsForError` names a state that did not solve.
+- Simple sweep theory (RAVL's option, off by default):
+  `PolarSetup::swept` sets the setup's `sweep_cos` to each strip's
+  `quarter_chord_sweep_cos`; every lookup through the setup then asks the
+  polar at `cl / cos^2` and scales the cd and cm it gives by `cos^2`, back
+  to the strip's free-stream dynamic pressure (the slopes are unchanged).
+  An unswept wing solves bit for bit as without it.
+  `PolarSession::swept` switches it on for a session: the setup's lookups
+  and the strips' Mach numbers (times their cosines, as
+  `strip_conditions_swept` gives them) together.
 
 ## Modes
 
@@ -212,7 +261,7 @@ assert!(with.totals.loads.cm.y < without.totals.loads.cm.y);
 
 The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
 `polar_lookup.rs`, `polar_reynolds.rs`, `polar_mach.rs` (ravl-io). The lookups and the
-side file: `polar_cl_lookup.rs`, `polar_lookup_props.rs`, `span_polars.rs`, `polar_side_file.rs`,
+side file: `polar_cl_lookup.rs`, `polar_lookup_props.rs`, `span_polars.rs`, `polar_side_file.rs`, `polar_side_file_props.rs`,
 `case_polars.rs`, `strip_reynolds.rs`. Solving and trimming:
 `polar_drag.rs`, `section_moment.rs`, `polar_solve.rs`,
-`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs` (ravl-aero).
+`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs`, `strip_polars.rs` (ravl-aero).

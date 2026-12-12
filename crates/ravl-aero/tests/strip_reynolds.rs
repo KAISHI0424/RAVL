@@ -227,14 +227,15 @@ fn plane_run_case_in_imperial_units() {
     };
     let mass = read_mass_file(&runs_dir().join("plane.mass")).unwrap();
     let s = unit_scales(Some(&mass)).unwrap();
+    let slug_ft3 = 14.593_902_937_206_364 / (0.3048 * 0.3048 * 0.3048);
     assert_eq!(
-        (s.length, s.mass, s.time),
-        (0.3048, 14.593_902_937_206_364, 1.0)
+        (s.length, s.velocity, s.density),
+        (0.3048, 0.3048, slug_ft3)
     );
     let pv = tables.parval[0];
     let mut si = pv;
     si[ip::VEE] = pv[ip::VEE] * 0.3048;
-    si[ip::RHO] = pv[ip::RHO] * 14.593_902_937_206_364 / 0.3048f64.powi(3);
+    si[ip::RHO] = pv[ip::RHO] * slug_ft3;
     assert!((si[ip::VEE] - 19.672).abs() < 1e-3, "{}", si[ip::VEE]);
     let h = isa_altitude(si[ip::RHO]).unwrap();
     assert!((11_500.0..13_000.0).contains(&h), "{h} m");
@@ -255,4 +256,42 @@ fn plane_run_case_in_imperial_units() {
         unit_scales(Some(&ravl_io::mass::MassFile::default())).unwrap(),
         UnitScales::SI
     );
+}
+
+/// T1139: AVL keeps a run case's velocity and density in the mass file's
+/// named units, the geometry in `Lunit`. b737's `Lunit = 0.3048 m`,
+/// `Munit = 0.4535 kg` leave its run case 1 (250 m/s, 0.38 kg/m^3, as
+/// its `.run` file prints them) in SI, the chords scaled by 0.3048; the
+/// conditions equal `strip_conditions_for_case` of the run case's own
+/// numbers with that length unit bit for bit (ISA altitude near 10.7 km).
+#[test]
+fn b737_run_case_units_are_the_named_ones() {
+    use ravl_aero::polar::{
+        isa_altitude, strip_conditions_for_case, strip_conditions_in_units, unit_scales,
+    };
+    let (case, mesh) = load_case("b737");
+    let RunFile::Read { tables, .. } = &case.run else {
+        panic!("b737 has a .run file");
+    };
+    let mass = read_mass_file(&runs_dir().join("b737.mass")).unwrap();
+    let s = unit_scales(Some(&mass)).unwrap();
+    assert_eq!((s.length, s.velocity, s.density), (0.3048, 1.0, 1.0));
+    let pv = tables.parval[0];
+    assert_eq!((pv[ip::VEE], pv[ip::RHO]), (250.0, 0.38));
+    let h = isa_altitude(pv[ip::RHO]).unwrap();
+    assert!((10_500.0..10_800.0).contains(&h), "{h} m");
+    let got = strip_conditions_in_units(&mesh, &pv, s).unwrap();
+    assert_eq!(got, strip_conditions_for_case(&mesh, &pv, 0.3048).unwrap());
+    // Chords of about 1 to 38 m at 250 m/s near 10.7 km: Reynolds numbers
+    // of 7.1e6 to 2.5e8 (in Lunit, feet, they would be 3.3 times less).
+    let (lo, hi) = got
+        .reynolds
+        .iter()
+        .fold((f64::INFINITY, 0.0f64), |(l, h), &r| (l.min(r), h.max(r)));
+    assert!(lo > 7e6 && hi < 2.6e8, "{lo:e} to {hi:e}");
+    // supra: `Lunit = 0.0254 m`, `Munit = 0.001 kg`: geometry in inches,
+    // velocity and density still in m/s and kg/m^3.
+    let supra = read_mass_file(&runs_dir().join("supra.mass")).unwrap();
+    let s = unit_scales(Some(&supra)).unwrap();
+    assert_eq!((s.length, s.velocity, s.density), (0.0254, 1.0, 1.0));
 }

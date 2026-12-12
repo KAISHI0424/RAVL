@@ -1061,3 +1061,130 @@ pub fn crossings(states: &[Vec<Mode>], order: &[Vec<usize>], parameters: &[f64])
     }
     out
 }
+
+/// [`refine_crossing`]'s answer: where the tracked mode's real part is
+/// zero, and how many times it called the closure.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RefinedCrossing {
+    /// The parameter.
+    pub parameter: f64,
+    /// The mode's imaginary part there, rad/s.
+    pub frequency: f64,
+    /// The closure's calls.
+    pub solves: usize,
+}
+
+/// Why [`refine_crossing`] stopped: the tracked mode's real part has the
+/// same sign at both ends (`lo`, `hi` and the real parts there).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NoCrossing {
+    /// The real part at `lo`.
+    pub at_lo: f64,
+    /// The real part at `hi`.
+    pub at_hi: f64,
+}
+
+impl std::fmt::Display for NoCrossing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the mode does not cross: real part {:e} at one end and {:e} at the other",
+            self.at_lo, self.at_hi
+        )
+    }
+}
+
+impl std::error::Error for NoCrossing {}
+
+/// Refines a [`Crossing`] between the parameters `lo` and `hi` (the two
+/// states it lies between): `modes_at` gives the modes at a parameter,
+/// the tracked mode is the eigenvalue nearest to the last one found
+/// (starting from the crossing's), and the Illinois variant of the false
+/// position method narrows the bracket until it is shorter than `tol` or
+/// the real part is exactly zero. A RAVL addition.
+///
+/// # Errors
+/// [`NoCrossing`] when the tracked mode's real part has the same sign at
+/// `lo` and `hi`.
+pub fn refine_crossing(
+    mut modes_at: impl FnMut(f64) -> Vec<Mode>,
+    crossing: &Crossing,
+    lo: f64,
+    hi: f64,
+    tol: f64,
+) -> Result<RefinedCrossing, NoCrossing> {
+    let mut solves = 0;
+    let mut last = Eigenvalue {
+        re: 0.0,
+        im: crossing.frequency,
+    };
+    let mut at = |p: f64, last: &mut Eigenvalue, solves: &mut usize| {
+        *solves += 1;
+        let e = modes_at(p)
+            .iter()
+            .map(|m| m.value)
+            .min_by(|a, b| {
+                let d = |e: &Eigenvalue| (e.re - last.re).hypot(e.im - last.im);
+                d(a).total_cmp(&d(b))
+            })
+            .unwrap_or(Eigenvalue {
+                re: f64::NAN,
+                im: f64::NAN,
+            });
+        *last = e;
+        e
+    };
+    let (mut a, mut b) = (lo, hi);
+    let mut fa = at(a, &mut last.clone(), &mut solves);
+    let mut fb = at(b, &mut last.clone(), &mut solves);
+    if !((fa.re < 0.0) != (fb.re < 0.0)) {
+        return Err(NoCrossing {
+            at_lo: fa.re,
+            at_hi: fb.re,
+        });
+    }
+    let (mut wa, mut wb) = (1.0, 1.0);
+    let mut side = 0;
+    let mut best = if fa.re.abs() < fb.re.abs() {
+        (a, fa)
+    } else {
+        (b, fb)
+    };
+    while (b - a).abs() > tol && best.1.re != 0.0 {
+        let p = (a * wb * fb.re - b * wa * fa.re) / (wb * fb.re - wa * fa.re);
+        last = Eigenvalue {
+            re: 0.0,
+            im: best.1.im,
+        };
+        let fp = at(p, &mut last, &mut solves);
+        if fp.re.abs() < best.1.re.abs() {
+            best = (p, fp);
+        }
+        if (fp.re < 0.0) == (fa.re < 0.0) {
+            a = p;
+            fa = fp;
+            wa = 1.0;
+            // Illinois: halve the weight of an end kept twice in a row.
+            if side == -1 {
+                wb *= 0.5;
+            }
+            side = -1;
+        } else {
+            b = p;
+            fb = fp;
+            wb = 1.0;
+            if side == 1 {
+                wa *= 0.5;
+            }
+            side = 1;
+        }
+        if solves > 200 {
+            break;
+        }
+    }
+    Ok(RefinedCrossing {
+        parameter: best.0,
+        frequency: best.1.im,
+        solves,
+    })
+}

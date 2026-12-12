@@ -159,3 +159,40 @@ pub fn mode_level(info: &ModeInfo, cat: Category, class: AircraftClass) -> Level
         ModeName::Spiral => spiral_level(info.time_to_double, cat),
     }
 }
+
+/// Lift coefficient and lift slope per radian (`CL`, `CL_alpha`) of a
+/// system's flight state, from AVL's body-axis totals `CFTOT` and their
+/// unit-velocity sensitivities `CFTOT_U` (geometry axes: x aft, z up).
+/// The lift direction is normal to the freestream in the x-z plane,
+/// `(-sin a, 0, cos a)`; turning alpha moves the freestream by
+/// `(-sin a cos b, 0, cos a cos b)` and the lift direction by
+/// `(-cos a, 0, -sin a)`, so `CL_alpha = dCF/da . e_L + CF . de_L/da`.
+#[must_use]
+pub fn lift_and_slope(inp: &crate::sysmat::SysInputs) -> (f64, f64) {
+    let v = inp.vinf;
+    let alpha = v[2].atan2(v[0]);
+    let cos_b = (v[0] * v[0] + v[2] * v[2]).sqrt();
+    let (sa, ca) = alpha.sin_cos();
+    let dv = [-sa * cos_b, 0.0, ca * cos_b];
+    let cf_a: [f64; 3] =
+        std::array::from_fn(|i| (0..3).map(|k| inp.cftot_u[k][i] * dv[k]).sum::<f64>());
+    let cf = inp.cftot;
+    let cl = -cf[0] * sa + cf[2] * ca;
+    let cl_a = -cf_a[0] * sa + cf_a[2] * ca - cf[0] * ca - cf[2] * sa;
+    (cl, cl_a)
+}
+
+/// Load factor per angle of attack `n/alpha` (g per radian) in level
+/// flight, where lift equals weight: `CL_alpha / CL`.
+#[must_use]
+pub fn load_factor_per_alpha(cl: f64, cl_alpha: f64) -> f64 {
+    cl_alpha / cl
+}
+
+/// Control anticipation parameter (MIL-F-8785C 3.2.2.2.1): the short
+/// period's undamped natural frequency squared over the load factor per
+/// angle of attack, `omega_sp^2 / (n/alpha)` (rad/s^2 per g).
+#[must_use]
+pub fn control_anticipation(omega_sp: f64, n_alpha: f64) -> f64 {
+    omega_sp * omega_sp / n_alpha
+}

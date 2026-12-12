@@ -10,6 +10,8 @@
 #                   one factorized setup per Mach moved to each Xref since
 #                   T1005, built in parallel since T1004) over 246 fresh
 #                   solves                                         0.0135, 0.027
+#                   bd (bodies; grid ratio only): 0.0189 with 6 fresh
+#                   setups, 0.0133 since T1006 moves bodies' setups too
 #   polar_sweep     a 25-alpha sweep with section polars on every section
 #                   over the same sweep without (T1088; 1.37 on b737 before
 #                   T1089 built the strips' weights once)          0.98, 1.14
@@ -24,3 +26,4 @@ b737.grid_vs_fresh = 0.04
 plane.grid_vs_fresh = 0.08
 b737.polar_sweep = 3.0
 plane.polar_sweep = 3.0
+bd.grid_vs_fresh = 0.04

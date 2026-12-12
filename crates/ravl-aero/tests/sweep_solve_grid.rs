@@ -1,8 +1,8 @@
 //! T1002: sweeps over the Mach number and the reference point. On bd
 //! (bodies) and supra (controls, design variables) a grid over Mach,
 //! Xref and alpha is solved with one setup per (Mach, Xref) pair: the
-//! exact path equals one `solve` per state bit for bit, the fast path to
-//! 1e-12 of the largest total; a Mach number of 1 gives every state of
+//! exact path equals one `solve` per state bit for bit, the fast path (one
+//! setup per Mach number, moved to each Xref) to 1e-12 of the largest total; a Mach number of 1 gives every state of
 //! its group the setup's error and leaves the others.
 
 mod common;
@@ -53,7 +53,9 @@ fn grid_over_mach_and_xref() {
         let (exact, setups) = solve_grid(&case.avl, &mesh, &points, &deldes, false);
         assert_eq!(setups, 6, "{name}");
         let (fast, setups_fast) = solve_grid(&case.avl, &mesh, &points, &deldes, true);
-        assert_eq!(setups_fast, 6, "{name}");
+        // The fast path moves one setup per Mach number to the other
+        // reference point (with bodies too since T1006).
+        assert_eq!(setups_fast, 3, "{name}");
         for (k, p) in points.iter().enumerate() {
             let what = format!("{name} state {k}");
             let single = solve(&case.avl, &mesh, p, &deldes).unwrap();

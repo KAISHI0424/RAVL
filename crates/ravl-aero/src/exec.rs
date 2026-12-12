@@ -1893,8 +1893,14 @@ impl Prepared {
     /// uniform onset (`-dr x omega`), so each rotation unit solution (and
     /// its control and design sensitivities) moves by a combination of the
     /// freestream ones. Equal to a fresh setup to round-off, not bit for
-    /// bit. With bodies (whose setup depends on the point in other ways)
-    /// it builds the fresh setup.
+    /// bit. With bodies (T1006) the bodies' setup point moves too, and the
+    /// same holds for everything the bodies add: their source and doublet
+    /// strengths per unit (SRDSET's onset at each node moves by the same
+    /// uniform `-dr x omega`), the velocities they induce at the control
+    /// points and bound legs (VSRD, linear in the strengths) and through
+    /// them the unit solutions, so one AIC and one LU still serve. A setup
+    /// whose bodies' point is not its reference point (a session's stale
+    /// body setup) builds the fresh setup instead.
     ///
     /// # Errors
     /// As [`Prepared::new`], when it builds a fresh setup.
@@ -1904,7 +1910,11 @@ impl Prepared {
         mesh: &Mesh,
         xyz_ref: [f64; 3],
     ) -> Result<Self, SolveError> {
-        if self.body_v.is_some() || !mesh.bodies.is_empty() {
+        let bodies = self.body_v.is_some() || !mesh.bodies.is_empty();
+        if bodies
+            && (self.body_v.is_none()
+                || self.body_ref.map(f64::to_bits) != self.xyz_ref.map(f64::to_bits))
+        {
             return Prepared::new(file, mesh, self.mach, xyz_ref, xyz_ref);
         }
         let dr = [
@@ -1938,6 +1948,51 @@ impl Prepared {
                 }
             })
         };
+        // The bodies' per-unit quantities, `nu` units per point or segment,
+        // move the same way (T1006).
+        let shift_vecs = |v: &[Vec3]| -> Vec<Vec3> {
+            let nu = crate::unit::UNITS;
+            let mut out = v.to_vec();
+            for (i, w) in out.chunks_mut(nu).enumerate() {
+                let f = &v[i * nu..i * nu + 3];
+                for k in 0..3 {
+                    let c = c[k];
+                    let x = &mut w[3 + k];
+                    x.x += c[0] * f[0].x + c[1] * f[1].x + c[2] * f[2].x;
+                    x.y += c[0] * f[0].y + c[1] * f[1].y + c[2] * f[2].y;
+                    x.z += c[0] * f[0].z + c[1] * f[1].z + c[2] * f[2].z;
+                }
+            }
+            out
+        };
+        let body_v = self
+            .body_v
+            .as_ref()
+            .map(|b| crate::body_setup::BodyVelocities {
+                at_control: shift_vecs(&b.at_control),
+                at_bound: shift_vecs(&b.at_bound),
+            });
+        let lines = self
+            .lines
+            .iter()
+            .map(|l| {
+                let mut l = l.clone();
+                for seg in &mut l.strengths {
+                    let f: [crate::body::SegmentStrength; 3] = [seg[0], seg[1], seg[2]];
+                    for k in 0..3 {
+                        let c = c[k];
+                        let x = &mut seg[3 + k];
+                        x.source += c[0] * f[0].source + c[1] * f[1].source + c[2] * f[2].source;
+                        for m in 0..3 {
+                            x.doublet[m] += c[0] * f[0].doublet[m]
+                                + c[1] * f[1].doublet[m]
+                                + c[2] * f[2].doublet[m];
+                        }
+                    }
+                }
+                l
+            })
+            .collect();
         Ok(Self {
             mach: self.mach,
             xyz_ref,
@@ -1948,7 +2003,7 @@ impl Prepared {
             beta: self.beta,
             planes: self.planes,
             core: self.core,
-            body_v: None,
+            body_v,
             g0: shift(&self.g0),
             gd: self.gd.iter().map(shift).collect(),
             gg: self.gg.iter().map(shift).collect(),
@@ -1958,7 +2013,7 @@ impl Prepared {
             // The AIC does not depend on the reference point.
             aic: self.aic.clone(),
             lu: self.lu.clone(),
-            lines: self.lines.clone(),
+            lines,
             trace: self.trace.clone(),
         })
     }

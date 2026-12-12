@@ -29,7 +29,7 @@ B). This page shows the library path and `ravl grid`, its command line
   `GridError` for an unknown control).
 - `ravl_aero::sweep::solve_grid` solves any set of states, building one
   `Prepared` per (Mach number, reference point) pair, so `Mach` and
-  `Xref` axes work too; on the fast path without bodies it factors once
+  `Xref` axes work too; on the fast path (with or without bodies) it factors once
   per Mach number and moves that setup to each reference point
   (`Prepared::moved_to`).
 - `ravl_aero::listings::batch_mrf` writes one of AVL's MRF files per

@@ -288,11 +288,13 @@ pub fn assert_glibc_count(what: &str, got: usize, want: usize) {
 }
 
 /// Where a listing test reads AVL's outputs: run case 1 of a sample
-/// (`<cmd>-1.txt`), or the sideslipped state of T390 (`<cmd>-s.txt`).
+/// (`<cmd>-1.txt`), the sideslipped state of T390 (`<cmd>-s.txt`), or run
+/// case 2 (T727, `<cmd>-2.txt`).
 #[derive(Clone, Copy, Debug)]
 pub struct Source<'a> {
     pub name: &'a str,
     pub sideslip: bool,
+    pub second: bool,
 }
 
 impl<'a> Source<'a> {
@@ -300,6 +302,7 @@ impl<'a> Source<'a> {
         Source {
             name,
             sideslip: false,
+            second: false,
         }
     }
 
@@ -307,13 +310,30 @@ impl<'a> Source<'a> {
         Source {
             name,
             sideslip: true,
+            second: false,
         }
+    }
+
+    /// Run case 2 of `name` (T727).
+    pub fn second_case(name: &'a str) -> Self {
+        Source {
+            name,
+            sideslip: false,
+            second: true,
+        }
+    }
+
+    /// The run case's index (from 0) in the sample's run file.
+    pub fn run_index(&self) -> usize {
+        usize::from(self.second)
     }
 
     /// AVL's output of `command`, line ends as written on Linux.
     pub fn output(&self, format: ravl_testdata::CommandFormat, command: &str) -> String {
         let out = if self.sideslip {
             ravl_testdata::sideslip_output(self.name, format, command)
+        } else if self.second {
+            ravl_testdata::case2_output(self.name, format, command)
         } else {
             ravl_testdata::command_output(self.name, format, command)
         };
@@ -323,22 +343,29 @@ impl<'a> Source<'a> {
 
     /// The ST output whose header gives the state.
     pub fn st(&self) -> MrfFile {
-        if self.sideslip {
+        if self.sideslip || self.second {
             ravl_testdata::parse_mrf(&self.output(ravl_testdata::CommandFormat::Mrf, "st")).unwrap()
         } else {
             ravl_testdata::reference_case(self.name).unwrap().stability[0].clone()
         }
     }
 
-    /// The file-name tag: `1` or `s`.
+    /// The file-name tag: `1`, `s` or `2`.
     pub fn tag(&self) -> &'static str {
-        if self.sideslip { "s" } else { "1" }
+        if self.sideslip {
+            "s"
+        } else if self.second {
+            "2"
+        } else {
+            "1"
+        }
     }
 
-    /// `name` for run case 1, `name -s` for the sideslipped state.
+    /// `name` for run case 1, `name -s` for the sideslipped state, `name
+    /// -2` for run case 2.
     pub fn label(&self) -> String {
-        if self.sideslip {
-            format!("{} -s", self.name)
+        if self.sideslip || self.second {
+            format!("{} -{}", self.name, self.tag())
         } else {
             self.name.to_string()
         }

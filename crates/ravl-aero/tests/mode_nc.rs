@@ -1,6 +1,7 @@
 //! T922: MODE's `N` and `C` in `mode_session` with OPER's solver, against
 //! recorded AVL sessions (`tests/data/modenc`, see its README): plane `N`
-//! then `C`, supra `N` on all run cases then on case 2. The text equals
+//! then `C`, plane `S` then `N` and `C` (T1185), supra `N` on all run
+//! cases then on case 2. The text equals
 //! AVL's outside the eigenvector lines, apart from round-off numbers
 //! (EXEC's steps); eigenvalue lines to their printed digits; each mode's
 //! printed eigenvector equals AVL's after one complex scale per mode, to
@@ -148,6 +149,16 @@ impl ModeSolver for Recorder {
         self.modes.push(m.clone());
         Ok(m)
     }
+
+    fn system_text(
+        &mut self,
+        tables: &mut RunTables,
+        ir: usize,
+        approximate: bool,
+        out: &mut String,
+    ) -> Result<String, String> {
+        self.inner.system_text(tables, ir, approximate, out)
+    }
 }
 
 fn replay(name: &str, keys: &str) -> (String, ModeSession, Vec<Vec<Mode>>) {
@@ -250,6 +261,16 @@ fn plane_n_then_c() {
     assert_eq!((listings, modes), (2, 16));
     // C's modes are the last computed for run case 1.
     assert_eq!(s.modes.len(), 1);
+    assert_eq!(s.modes[0].len(), 8);
+}
+
+#[test]
+fn plane_s_then_n_and_c() {
+    // T1185: S trims from the run case's angles and rates and leaves the
+    // session at its trimmed state, so N's EXEC prints one round-off
+    // step (the log's line count holds RAVL to it), and C another.
+    let (listings, modes, s) = check("plane", "plane-sn.keys", "plane-sn.log");
+    assert_eq!((listings, modes), (2, 16));
     assert_eq!(s.modes[0].len(), 8);
 }
 

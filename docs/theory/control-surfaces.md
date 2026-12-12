@@ -50,6 +50,7 @@ In [`crates/ravl-theory/tests/controls.rs`](../../crates/ravl-theory/tests/contr
 - On plane and bd, CL, CY and the roll and pitch moments are exactly quadratic in each deflection: their third difference over 0, 10, 20 and 30 degrees is below 1e-12 of their size. (The aileron's CL step is purely quadratic, since its first-order lift cancels.)
 - `flap_ground.rs` (T2055): a 2D plate with a flap hinged at 0.7 chord over AVL's ground plane equals [`analytic::plate_flap_2d`](../../crates/ravl-theory/src/analytic.rs) (circulation linear in δ, local-velocity force) within 1e-4 with 16 side pairs; in free air its lift is exactly linear in δ at α = 0.
 - `wing_flap_ground.rs` (T2057): on an AR 8 wing the effectiveness `CL_δ/CL_α` is the 2D plate's ×1.017 to ×1.022 at every height over the ground and in free air.
+- `hinge_ground.rs` (T2059): the 2D flap plate's hinge moment (`CHINGE`) over the ground equals the moment about the hinge of [`analytic::plate_flap_2d_loads`](../../crates/ravl-theory/src/analytic.rs) within 5e-5.
 
 ## Differences found
 
@@ -57,6 +58,7 @@ In [`crates/ravl-theory/tests/controls.rs`](../../crates/ravl-theory/tests/contr
 2. **The default hinge vector scales the chords twice in x.** It adds the hinge distances `CHORDR·Xhinge` (chords already times `Xscale`) to the leading edges as written, then multiplies the x difference by `Xscale` again (`amake.f` lines 436 to 443). With an x `SCALE` of 1 this changes nothing. Otherwise the default hinge axis is not quite along the drawn hinge line. RAVL copies it (T246).
 3. **Only the left section's hinge vector is used.** If two sections give different `XYZhvec` for the same control, the interval uses the first section's (line 430). The documentation does not say which applies. RAVL copies it.
 4. **Near an image plane the flap's lift is not linear, and not like a turned flap's.** The images' streamwise velocity enters the force, so the flap lift has a δ² part and an α-δ part; but because the circulation stays linear in δ, the δ² part is only 0.60 of a really turned flap's at `h/c` 0.1 (T2055). The cross term makes the flap's lift slope fall by 29% from α = 0 to 3° at `h/c` 0.1 in 2D and 25% on an AR 8 wing (T2057).
+5. **Near the ground the flap is loaded more by α than by δ** (T2059): at `h/c` 0.1 the hinge moment's α secant from 0 to 3° is ×2.87 of free air while the lift's is ×2.16, and `ch_δ` is ×1.96 while `cl_δ` is ×2.14. The hinge moment at δ = −2° is 7.5% larger than at +2°.
 
 ## References
 

@@ -1671,6 +1671,8 @@ fn loads_output() {
     assert_eq!(v["case"], 5);
     assert_eq!(v["q"], 1.0);
     assert!(v.get("polars").is_none());
+    // T1219: vanilla has no design variables.
+    assert_eq!(v["designs"], json!({}));
     compare(
         &v,
         &csv_of(&runs_dir(), &["loads", "vanilla.avl", "--case", "5"]),
@@ -1782,4 +1784,45 @@ fn polars_designs_output() {
     let mut m = v.clone();
     m.as_object_mut().unwrap().remove("designs");
     assert!(check_against(&m, &s).is_some(), "no designs");
+}
+
+/// T1219: `ravl loads --json` lists every design variable with its value
+/// (`--design`, zero otherwise); the schema refuses a mistyped `designs`.
+#[test]
+fn loads_designs_output() {
+    let s = schema("loads.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-loads-designs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let avl = std::fs::read_to_string(runs_dir().join("testcdcl-section.avl")).unwrap();
+    let tip = "1.000   2.75   0.000   0.708    0.     0         0.0\n";
+    assert_eq!(avl.matches(tip).count(), 1);
+    std::fs::write(
+        dir.join("twist.avl"),
+        avl.replace(tip, &format!("{tip}DESIGN\ntwist 1.0\n")),
+    )
+    .unwrap();
+    std::fs::copy(
+        workspace_root().join("tests/data/polars/section.run"),
+        dir.join("twist.run"),
+    )
+    .unwrap();
+    let v = ravl(
+        &dir,
+        &["loads", "twist.avl", "--json", "--design", "twist=2"],
+    );
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["designs"], json!({"twist": 2.0}));
+    let zero = ravl(&dir, &["loads", "twist.avl", "--json"]);
+    assert_eq!(check_against(&zero, &s), None);
+    assert_eq!(zero["designs"], json!({"twist": 0.0}));
+    for wrong in [json!([]), json!({"twist": "2"}), json!(null)] {
+        let mut m = v.clone();
+        m["designs"] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "designs {wrong}");
+    }
+    let mut m = v.clone();
+    m.as_object_mut().unwrap().remove("designs");
+    assert!(check_against(&m, &s).is_some(), "no designs");
+    let _ = std::fs::remove_dir_all(&dir);
 }

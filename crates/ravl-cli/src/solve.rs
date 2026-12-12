@@ -1864,6 +1864,14 @@ impl Model<'_> {
             "file": self.name,
             "run": run,
             "case": case,
+            // T1219: every design variable with its value (`--design`).
+            "designs": self
+                .file
+                .design_names()
+                .into_iter()
+                .zip(&self.deldes)
+                .map(|(name, v)| (name.to_string(), number(*v)))
+                .collect::<serde_json::Map<String, Value>>(),
             "q": number(q),
             "loads": loads,
         });

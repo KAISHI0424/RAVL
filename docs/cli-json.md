@@ -494,7 +494,7 @@ schema is `docs/schema/loads.schema.json`. For `vanilla.avl` run case 5,
 shortened (`...`):
 
 ```text
-{"case":5,"file":"vanilla.avl","loads":[{"force":[-0.012303624370063472,-0.0033887165886221206,0.019362409299988143],"kind":"surface","point":[0.00935439727136221,0.021387846564253077,0.004277569312850615],"strip_or_segment":0,"surface_or_body":0,"vortex":0},...],"q":1.0,"run":"vanilla.run"}
+{"case":5,"designs":{},"file":"vanilla.avl","loads":[{"force":[-0.012303624370063472,-0.0033887165886221206,0.019362409299988143],"kind":"surface","point":[0.00935439727136221,0.021387846564253077,0.004277569312850615],"strip_or_segment":0,"surface_or_body":0,"vortex":0},...],"q":1.0,"run":"vanilla.run"}
 ```
 
 | Key | Type | Meaning |
@@ -502,6 +502,7 @@ shortened (`...`):
 | `file` | string | The `.avl` file's name as given |
 | `run` | string or null | The `.run` file read (`--run`, or the one beside the `.avl` file), or null without one |
 | `case` | integer | The run case, from 1 |
+| `designs` | object | Every design variable of the case and its value (`--design`, zero otherwise); empty without design variables |
 | `q` | number | The dynamic pressure the forces are multiplied by (`--q`) |
 | `loads` | array | One object per load, in the CSV's order |
 | `polars` | string | Only with `--polars FILE`: the side file as given; the viscous loads then hold the polars' drag |

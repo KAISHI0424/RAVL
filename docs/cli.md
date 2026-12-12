@@ -420,8 +420,9 @@ Usage: `ravl polars [OPTIONS] --alpha <DEG,...> <FILE>`
 |--------|-------|---------|---------|
 | `--case` | `<N>` | `1` | The run case, from 1; its other variables stay at its state (trimmed from a fresh session when it needs trim) |
 | `--alpha` | `<DEG,...>` |  | The angles of attack (degrees), comma-separated |
-| `-o`, `--output` | `<FILE>` |  | Write the CSV into this file instead of standard output |
+| `-o`, `--output` | `<FILE>` |  | Write the CSV (or the JSON) into this file instead of standard output |
 | `--force` |  |  | Replace an existing --output file |
+| `--json` |  |  | Write the sweep as JSON instead of CSV: one object per alpha with its strips (docs/schema/polars.schema.json) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `ravl replay`

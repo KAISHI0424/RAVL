@@ -22,7 +22,7 @@ pub fn run(
     case: usize,
     alphas: &[f64],
     (output, force): (Option<&Path>, bool),
-    quiet: bool,
+    (json, quiet): (bool, bool),
 ) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("ravl polars: {msg}");
@@ -121,6 +121,14 @@ pub fn run(
         Ok(c) => c,
         Err(e) => return fail(format!("run case {case} of {}: {e}", path.display())),
     };
+    let text = if json {
+        let mut t = polars_json(&csv, alphas, (path, &loaded.run_name, &side), case).to_string();
+        t.push('\n');
+        t
+    } else {
+        csv
+    };
+    let csv = text;
     let written = match output {
         Some(out) => if force {
             std::fs::write(out, csv.as_bytes())
@@ -135,10 +143,65 @@ pub fn run(
         None => std::io::stdout()
             .lock()
             .write_all(csv.as_bytes())
-            .map_err(|e| format!("can't write the CSV: {e}")),
+            .map_err(|e| format!("can't write the output: {e}")),
     };
     match written {
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) => fail(msg),
     }
+}
+
+/// The sweep's CSV as `ravl polars --json` gives it (T1166,
+/// docs/schema/polars.schema.json): one object per alpha, in the order
+/// given, its `alpha` the value given, with every strip's numbers as the
+/// CSV has them (they read back to the same bits); a strip without a
+/// section table has null `table_cd` and `table_cm`.
+fn polars_json(
+    csv: &str,
+    given: &[f64],
+    (path, run, side): (&Path, &str, &Path),
+    case: usize,
+) -> serde_json::Value {
+    use crate::solve::number;
+    use serde_json::{Map, Value, json};
+    let n_alpha = given.len();
+    let mut alphas: Vec<Vec<Value>> = vec![Vec::new(); n_alpha];
+    for (k, line) in csv.lines().skip(1).enumerate() {
+        let f: Vec<&str> = line.split(',').collect();
+        let num = |i: usize| -> Value {
+            if f[i].is_empty() {
+                Value::Null
+            } else {
+                number(f[i].parse::<f64>().expect("the CSV's own number"))
+            }
+        };
+        let mut strip = Map::new();
+        strip.insert(
+            "strip".into(),
+            json!(f[0].parse::<usize>().expect("the CSV's strip")),
+        );
+        for (i, key) in [
+            (1, "re"),
+            (2, "mach"),
+            (4, "cl"),
+            (5, "cd"),
+            (6, "cm"),
+            (7, "table_cd"),
+            (8, "table_cm"),
+        ] {
+            strip.insert(key.into(), num(i));
+        }
+        alphas[k % n_alpha].push(Value::Object(strip));
+    }
+    json!({
+        "file": path.display().to_string(),
+        "run": run,
+        "case": case,
+        "polars": side.display().to_string(),
+        "alphas": given
+            .iter()
+            .zip(alphas)
+            .map(|(&a, strips)| json!({"alpha": number(a), "strips": strips}))
+            .collect::<Vec<_>>(),
+    })
 }

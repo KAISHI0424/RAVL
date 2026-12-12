@@ -880,12 +880,17 @@ pub enum Command {
             allow_negative_numbers = true
         )]
         alpha: Vec<f64>,
-        /// Write the CSV into this file instead of standard output
+        /// Write the CSV (or the JSON) into this file instead of standard
+        /// output
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
         force: bool,
+        /// Write the sweep as JSON instead of CSV: one object per alpha
+        /// with its strips (docs/schema/polars.schema.json)
+        #[arg(long)]
+        json: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]

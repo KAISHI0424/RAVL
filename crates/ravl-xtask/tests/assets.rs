@@ -268,6 +268,7 @@ fn the_command_line_is_the_programs() {
                     "alpha".into(),
                     "output".into(),
                     "force".into(),
+                    "json".into(),
                     "quiet".into()
                 ]
             ),

@@ -448,3 +448,27 @@ geometry axes, per unit speed and length, as the CSV's `wx`, `wy`, `wz`),
 `Cmq`, `Cnr`, `Cma` as the `ST` listing gives them, with `--derivatives`;
 else null) and `error` (the state's error text, else null). A failed state
 gives exit code 1 after the output, as the CSV does.
+
+## `ravl polars --json <file.avl> --alpha ...` (T1166)
+
+The strip polar sweep of `ravl polars` as one object instead of the CSV,
+the numbers as the CSV has them (full precision, with the geometry JSON's
+rules). The schema is `docs/schema/polars.schema.json`. For a copy of
+`test.avl` with its side file, `--alpha 0,4`, shortened (`...`):
+
+```text
+{"alphas":[{"alpha":0.0,"strips":[{"cd":0.022747652315728565,"cl":0.5782872703019577,"cm":-0.022363854292215136,"mach":0.0,"re":2050269.5977858643,"strip":1,"table_cd":0.010203599455420365,"table_cm":-0.02464048582898194},...]},...],"case":1,"file":"polar.avl","polars":"polar.polars","run":"polar.run"}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `file` | string | The `.avl` file's name as given |
+| `run` | string | The `.run` file read beside it |
+| `case` | integer | The run case whose state the sweep varies, from 1 |
+| `polars` | string | The side file beside the `.avl` file (NAME.polars) |
+| `alphas` | array | One object per `--alpha` value, in the order given: `alpha` (degrees) and `strips` |
+
+Each strip holds `strip` (its number, from 1), `re` (the Reynolds number),
+`mach`, `cl`, `cd` and `cm` (the strip's coefficients with the polars),
+and `table_cd` and `table_cm` (its section table's cd and cm at that cl,
+or null for a strip without a table).

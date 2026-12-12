@@ -1162,3 +1162,104 @@ fn modes_rate_terms_output() {
         assert!(check_against(&m, &s).is_some(), "rate_terms {wrong}");
     }
 }
+
+/// T1166: `ravl polars --json` against `polars.schema.json`: every number
+/// is the CSV's bit for bit, grouped by alpha in the order given; the
+/// schema refuses a strip without `cl`, an extra key and an empty sweep,
+/// and accepts a strip without a section table (null `table_cd`).
+#[test]
+fn polars_output() {
+    let s = schema("polars.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-polars-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("test.avl"), dir.join("polar.avl")).unwrap();
+    let data = workspace_root().join("tests/data/polars");
+    for (from, to) in [
+        ("test.run", "polar.run"),
+        ("test.polars", "polar.polars"),
+        ("root.csv", "root.csv"),
+        ("tip.csv", "tip.csv"),
+    ] {
+        std::fs::copy(data.join(from), dir.join(to)).unwrap();
+    }
+    let args = ["polars", "polar.avl", "--alpha=-2,0,6", "-q"];
+    let v = ravl(&dir, &[&args[..], &["--json"]].concat());
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["file"], "polar.avl");
+    assert_eq!(v["run"], "polar.run");
+    assert_eq!(v["polars"], "polar.polars");
+    assert_eq!(v["case"], 1);
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args(args)
+        .output()
+        .unwrap();
+    let csv = String::from_utf8(out.stdout).unwrap();
+    let rows: Vec<Vec<&str>> = csv
+        .lines()
+        .skip(1)
+        .map(|l| l.split(',').collect())
+        .collect();
+    let alphas = v["alphas"].as_array().unwrap();
+    assert_eq!(alphas.len(), 3);
+    let strips = rows.len() / 3;
+    assert_eq!(rows.len(), 3 * strips);
+    let mut nulls = 0;
+    for (k, a) in alphas.iter().enumerate() {
+        assert_eq!(a["alpha"].as_f64().unwrap(), [-2.0, 0.0, 6.0][k]);
+        let list = a["strips"].as_array().unwrap();
+        assert_eq!(list.len(), strips);
+        for (j, strip) in list.iter().enumerate() {
+            let row = &rows[3 * j + k];
+            assert_eq!(strip["strip"].as_u64().unwrap().to_string(), row[0]);
+            // The CSV's alpha is the given one back from radians.
+            let back: f64 = row[3].parse().unwrap();
+            assert!((back - [-2.0, 0.0, 6.0][k]).abs() < 1e-14, "{back}");
+            for (i, key) in [
+                (1, "re"),
+                (2, "mach"),
+                (4, "cl"),
+                (5, "cd"),
+                (6, "cm"),
+                (7, "table_cd"),
+                (8, "table_cm"),
+            ] {
+                if row[i].is_empty() {
+                    // A strip without a section table (the fin's).
+                    assert!(key.starts_with("table_"), "{key}");
+                    assert!(strip[key].is_null(), "alpha {k} strip {j} {key}");
+                    nulls += 1;
+                    continue;
+                }
+                assert_eq!(
+                    strip[key].as_f64().unwrap().to_bits(),
+                    row[i].parse::<f64>().unwrap().to_bits(),
+                    "alpha {k} strip {j} {key}"
+                );
+            }
+        }
+    }
+    // test.polars names no fin sections: those strips have no table.
+    assert!(nulls > 0);
+    let mut m = v.clone();
+    m["alphas"][0]["strips"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("cl");
+    assert!(check_against(&m, &s).is_some());
+    let mut m = v.clone();
+    m["alphas"][1]["strips"][2]["lift"] = json!(1.0);
+    assert!(check_against(&m, &s).is_some());
+    let mut m = v.clone();
+    m["alphas"] = json!([]);
+    assert!(check_against(&m, &s).is_some());
+    let mut m = v.clone();
+    m["alphas"][0]["strips"][0]["table_cd"] = Value::Null;
+    m["alphas"][0]["strips"][0]["table_cm"] = Value::Null;
+    assert_eq!(check_against(&m, &s), None);
+    m["alphas"][0]["strips"][0]["cd"] = Value::Null;
+    assert!(check_against(&m, &s).is_some());
+    let _ = std::fs::remove_dir_all(&dir);
+}

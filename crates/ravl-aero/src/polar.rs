@@ -933,6 +933,31 @@ pub fn strip_polars_csv(
     Ok(text)
 }
 
+/// Why [`PolarSession::strip_polars_csv_for`] wrote nothing.
+#[derive(Debug, Clone, PartialEq)]
+pub enum StripPolarsForError {
+    /// A state that did not solve.
+    State {
+        /// The state (from 0).
+        index: usize,
+        /// The solver's error.
+        error: PolarSolveError,
+    },
+    /// [`strip_polars`]'s refusal.
+    Polars(StripPolarsError),
+}
+
+impl std::fmt::Display for StripPolarsForError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::State { index, error } => write!(f, "state {}: {error}", index + 1),
+            Self::Polars(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for StripPolarsForError {}
+
 /// Strip polars and table lookups as [`read_strip_polars_csv`] gives them.
 pub type StripPolarsTable = (Vec<PolarSet>, Vec<Option<Vec<(f64, f64)>>>);
 
@@ -2272,6 +2297,39 @@ impl PolarSession {
                 .map(|p| (p.cd, p.cm))
             })
             .collect()
+    }
+
+    /// The strip polars CSV of an alpha sweep in one call: the states
+    /// solved through the session ([`PolarSession::sweep`]), their
+    /// [`PolarSession::strip_polars`] beside
+    /// [`PolarSession::strip_polar_with_table`], written with
+    /// [`strip_polars_csv`].
+    ///
+    /// # Errors
+    /// [`StripPolarsForError`]: the first state that did not solve, or
+    /// [`strip_polars`]'s refusal.
+    pub fn strip_polars_csv_for(
+        &self,
+        prepared: &crate::exec::Prepared,
+        file: &ravl_io::avl::AvlFile,
+        mesh: &ravl_geom::mesh::Mesh,
+        points: &[crate::exec::OperatingPoint],
+    ) -> Result<String, StripPolarsForError> {
+        let solutions = self
+            .sweep(prepared, file, mesh, points, &[])
+            .into_iter()
+            .enumerate()
+            .map(|(index, r)| r.map_err(|error| StripPolarsForError::State { index, error }))
+            .collect::<Result<Vec<_>, _>>()?;
+        let sets = self
+            .strip_polars(mesh, points, &solutions)
+            .map_err(StripPolarsForError::Polars)?;
+        let tables: Vec<_> = sets
+            .iter()
+            .enumerate()
+            .map(|(j, set)| self.strip_polar_with_table(j, set))
+            .collect();
+        Ok(strip_polars_csv(&sets, &tables).expect("one table per strip, rows of its set"))
     }
 
     /// The session's [`PolarSetup`].

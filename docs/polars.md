@@ -173,6 +173,9 @@ per section, `none` for a section without a polar.
   and cm, empty for a strip without a polar) and `read_strip_polars_csv`
   reads it back exactly (a `StripPolarsTable`); `StripPolarsCsvError`
   names the line that does not read.
+  `PolarSession::strip_polars_csv_for` does the whole chain from a list
+  of states (solve, strip polars, table lookups, CSV);
+  `StripPolarsForError` names a state that did not solve.
 - Simple sweep theory (RAVL's option, off by default):
   `PolarSetup::swept` sets the setup's `sweep_cos` to each strip's
   `quarter_chord_sweep_cos`; every lookup through the setup then asks the

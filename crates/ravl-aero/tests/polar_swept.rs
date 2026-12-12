@@ -9,6 +9,7 @@
 //! T1133: `PolarSession::strip_polars` labels each strip with its conditions.
 //! T1134: `PolarSession::strip_polar_with_table` pairs it with the lookups.
 //! T1135: `strip_polars_csv` writes both in one CSV, read back exactly.
+//! T1137: `PolarSession::strip_polars_csv_for` does it from a sweep in one call.
 
 use ravl_aero::exec::{OperatingPoint, Prepared};
 use ravl_aero::polar::{
@@ -419,4 +420,57 @@ fn strip_polars_csv_round_trip() {
             "{body}"
         );
     }
+}
+
+/// T1137: `PolarSession::strip_polars_csv_for` equals the hand chain
+/// (sweep, strip polars, table lookups, CSV) byte for byte; a state that
+/// does not solve is refused with its number and the solver's message.
+#[test]
+fn strip_polars_csv_in_one_call() {
+    use ravl_aero::polar::{PolarSession, StripConditions, strip_polars_csv};
+    let tan30 = 30f64.to_radians().tan();
+    let file = parse_avl(&wing(4.0 * tan30)).unwrap();
+    let mesh = Mesh::from_avl(&file, std::path::Path::new("."), false).unwrap();
+    let xyz = [0.25, 0.0, 0.0];
+    let n = mesh.strips.len();
+    let conditions = StripConditions {
+        reynolds: vec![9e5; n],
+        mach: vec![0.0; n],
+    };
+    let p = Prepared::new(&file, &mesh, 0.0, xyz, xyz).unwrap();
+    let session = PolarSession::new(polars(), &file, &mesh, conditions).unwrap();
+    let points: Vec<OperatingPoint> = (0..4).map(|i| at(0.04 * f64::from(i))).collect();
+    let got = session
+        .strip_polars_csv_for(&p, &file, &mesh, &points)
+        .unwrap();
+    let sols: Vec<_> = session
+        .sweep(&p, &file, &mesh, &points, &[])
+        .into_iter()
+        .map(Result::unwrap)
+        .collect();
+    let sets = session.strip_polars(&mesh, &points, &sols).unwrap();
+    let tables: Vec<_> = (0..n)
+        .map(|j| session.strip_polar_with_table(j, &sets[j]))
+        .collect();
+    assert_eq!(got, strip_polars_csv(&sets, &tables).unwrap());
+    // A state with a control the wing does not have.
+    let mut bad = points.clone();
+    bad[2].delcon = vec![1.0];
+    let why = session.solve(&p, &file, &mesh, &bad[2], &[]).unwrap_err();
+    assert_eq!(
+        session
+            .strip_polars_csv_for(&p, &file, &mesh, &bad)
+            .unwrap_err()
+            .to_string(),
+        format!("state 3: {why}")
+    );
+    let mut back = points;
+    back.swap(0, 1);
+    assert_eq!(
+        session
+            .strip_polars_csv_for(&p, &file, &mesh, &back)
+            .unwrap_err()
+            .to_string(),
+        "state 2: alpha must increase from state to state"
+    );
 }

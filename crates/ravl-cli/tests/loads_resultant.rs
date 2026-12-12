@@ -13,6 +13,8 @@
 //! - bd (body loads): a body line, and the kinds add up to the total.
 //! - Without the flag the stderr has no such lines and the stdout is the
 //!   same byte for byte.
+//! - T1270: `--case all -o DIR` prints each case's lines, equal to the
+//!   single-case runs' byte for byte (vanilla).
 //! - T1267: with `--json` the object's `resultant` holds each line's
 //!   numbers bit for bit (and `--q 2` doubles them exactly); without
 //!   `--resultant` the key is absent; the schema test in json_schema.rs
@@ -235,4 +237,64 @@ fn json_holds_the_lines() {
     let plain = ravl(&d, &["loads", "test.avl", "--json"]);
     let v: serde_json::Value = serde_json::from_slice(&plain.stdout).unwrap();
     assert!(v.get("resultant").is_none());
+}
+
+#[test]
+fn every_case_prints_its_own_lines() {
+    let d = std::env::temp_dir().join(format!("ravl-loads-resultant-cases-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    for f in ["vanilla.avl", "vanilla.run"] {
+        std::fs::copy(runs_dir().join(f), d.join(f)).unwrap();
+    }
+    let ours = |stderr: &[u8]| -> Vec<String> {
+        text(stderr)
+            .lines()
+            .filter(|l| l.contains(" force ") && l.starts_with("ravl loads: case "))
+            .map(String::from)
+            .collect()
+    };
+    let all = ravl(
+        &d,
+        &[
+            "loads",
+            "vanilla.avl",
+            "--case",
+            "all",
+            "-o",
+            "out",
+            "--resultant",
+        ],
+    );
+    assert_eq!(all.status.code(), Some(0), "{}", text(&all.stderr));
+    let got = ours(&all.stderr);
+    let n = std::fs::read_dir(d.join("out")).unwrap().count();
+    assert!(n > 1, "{n} cases");
+    let mut want = Vec::new();
+    for k in 1..=n {
+        let one = ravl(
+            &d,
+            &[
+                "loads",
+                "vanilla.avl",
+                "--case",
+                &k.to_string(),
+                "--resultant",
+            ],
+        );
+        assert_eq!(one.status.code(), Some(0));
+        let lines = ours(&one.stderr);
+        assert!(
+            lines
+                .iter()
+                .all(|l| l.starts_with(&format!("ravl loads: case {k}: ")))
+        );
+        assert_eq!(
+            lines.last().map(|l| l.contains(" total force ")),
+            Some(true)
+        );
+        want.extend(lines);
+    }
+    assert_eq!(got, want);
+    let _ = std::fs::remove_dir_all(&d);
 }

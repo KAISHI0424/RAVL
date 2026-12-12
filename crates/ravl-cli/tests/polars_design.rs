@@ -47,7 +47,10 @@ fn scratch(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("ravl-polars-design-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
-    let avl = std::fs::read_to_string(runs_dir().join("testcdcl-section.avl")).unwrap();
+    // Windows checks text files out with CRLF line ends.
+    let avl = std::fs::read_to_string(runs_dir().join("testcdcl-section.avl"))
+        .unwrap()
+        .replace("\r\n", "\n");
     std::fs::write(d.join("testcdcl-section.avl"), &avl).unwrap();
     let tip = "1.000   2.75   0.000   0.708    0.     0         0.0\n";
     assert_eq!(avl.matches(tip).count(), 1);
@@ -147,7 +150,10 @@ fn unknown_design_names_are_refused() {
 /// the wing tip, with test.run and test.polars.
 fn trimmed_scratch(tag: &str) -> PathBuf {
     let d = scratch(tag);
-    let avl = std::fs::read_to_string(runs_dir().join("test.avl")).unwrap();
+    // Windows checks text files out with CRLF line ends.
+    let avl = std::fs::read_to_string(runs_dir().join("test.avl"))
+        .unwrap()
+        .replace("\r\n", "\n");
     let tip = "0.2     5.0    1.0     0.6     0.0   0          0\n";
     assert_eq!(avl.matches(tip).count(), 1);
     let twist = avl.replace(tip, &format!("{tip}DESIGN\ntwist 1.0\n"));

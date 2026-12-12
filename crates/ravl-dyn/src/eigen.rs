@@ -1010,3 +1010,54 @@ pub fn track_modes(states: &[Vec<Mode>]) -> Result<Vec<Vec<usize>>, ModeCountCha
     }
     Ok(order)
 }
+
+/// A sign change of a tracked mode's real part between two neighbouring
+/// states of a sweep ([`crossings`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Crossing {
+    /// The track ([`track_modes`]), from 0.
+    pub track: usize,
+    /// The first of the two states, from 0.
+    pub state: usize,
+    /// The sweep parameter where the real part is zero, interpolated
+    /// linearly between the two states.
+    pub parameter: f64,
+    /// The imaginary part there, interpolated the same way, rad/s.
+    pub frequency: f64,
+    /// True when the mode becomes unstable (real part from negative to
+    /// positive along the sweep).
+    pub destabilizing: bool,
+}
+
+/// The stability boundary along a tracked sweep: every sign change of a
+/// track's real part between neighbouring states (`order` from
+/// [`track_modes`], `parameters` the sweep's value at each state), by
+/// state then track. A real part of exactly zero counts as positive.
+/// A RAVL addition.
+///
+/// # Panics
+/// When `states`, `order` and `parameters` differ in length.
+#[must_use]
+pub fn crossings(states: &[Vec<Mode>], order: &[Vec<usize>], parameters: &[f64]) -> Vec<Crossing> {
+    assert_eq!(states.len(), order.len(), "one order per state");
+    assert_eq!(states.len(), parameters.len(), "one parameter per state");
+    let mut out = Vec::new();
+    for s in 1..states.len() {
+        for (track, (&j0, &j1)) in order[s - 1].iter().zip(&order[s]).enumerate() {
+            let (a, b) = (states[s - 1][j0].value, states[s][j1].value);
+            if (a.re < 0.0) == (b.re < 0.0) {
+                continue;
+            }
+            let t = a.re / (a.re - b.re);
+            out.push(Crossing {
+                track,
+                state: s - 1,
+                parameter: parameters[s - 1] + t * (parameters[s] - parameters[s - 1]),
+                frequency: a.im + t * (b.im - a.im),
+                destabilizing: a.re < 0.0,
+            });
+        }
+    }
+    out
+}

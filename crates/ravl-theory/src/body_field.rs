@@ -1,12 +1,14 @@
 //! AVL's body field at the surfaces against slender-body theory (T2009,
 //! T2010, T2011), the bodies' effect on the wing lift (T2012) and the
-//! bound-leg body-velocity force (T2013): shared by the tests and the
+//! bound-leg body-velocity force (T2013) and the bodies' own derivatives
+//! (T2016): shared by the tests and the
 //! theory page's table.
 
 use crate::analytic;
 use ravl_aero::{
-    BodyVelocities, Flow, OperatingPoint, body_velocities, core_size, gamsum, image_planes,
-    normalwash_aic, solve, source_core, unit_solutions, velocity_matrices, velsum, vinfab,
+    BodyForce, BodyVelocities, Flow, OperatingPoint, body_velocities, core_size, gamsum,
+    image_planes, normalwash_aic, solve, source_core, unit_solutions, velocity_matrices, velsum,
+    vinfab,
 };
 use ravl_geom::Vec3;
 use ravl_geom::mesh::Mesh;
@@ -397,4 +399,74 @@ pub fn bound_leg_split(case: &str) -> BoundLegSplit {
         }
     }
     s
+}
+
+/// A sample's body-only derivatives at α = β = 0 (BDFORC, ±2° central
+/// differences) and slender-body theory with the open-base term (T2015,
+/// T2016).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BodyDerivs {
+    /// AVL's body Cm_α, CL_α, Cn_β and CY_β, per radian.
+    pub cm: f64,
+    pub cl: f64,
+    pub cn: f64,
+    pub cy: f64,
+    /// Slender-body theory with the base, and Munk's couple alone.
+    pub cm_sbt: f64,
+    pub cl_sbt: f64,
+    pub munk: f64,
+    /// Cref over Bref.
+    pub c_over_b: f64,
+}
+
+/// The [`BodyDerivs`] of sample `case`.
+pub fn body_derivatives(case: &str) -> BodyDerivs {
+    let path = ravl_testdata::sample_path(&format!("{case}.avl"));
+    let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
+    let f = parse_avl(&text).unwrap();
+    let mesh = Mesh::from_avl(&f, path.parent().unwrap(), false).unwrap();
+    assert!(!mesh.bodies.is_empty(), "{case}");
+    // (Cm, CL, Cn, CY) of the bodies.
+    let at = |alpha: f64, beta: f64| {
+        let op = OperatingPoint {
+            alpha,
+            beta,
+            wrot: Vec3::ZERO,
+            delcon: vec![0.0; mesh.n_controls],
+            mach: 0.0,
+            xyz_ref: f.header.xyz_ref,
+            cdref: 0.0,
+        };
+        let s = solve(&f, &mesh, &op, &vec![0.0; mesh.n_designs]).unwrap();
+        let sum = |g: fn(&BodyForce) -> f64| s.bodies.iter().map(g).sum::<f64>();
+        [
+            sum(|b| b.cm.y),
+            sum(|b| b.cl),
+            sum(|b| -b.cm.z),
+            sum(|b| b.cy),
+        ]
+    };
+    let h = 2f64.to_radians();
+    let (ap, am) = (at(h, 0.0), at(-h, 0.0));
+    let (bp, bm) = (at(0.0, h), at(0.0, -h));
+    let (sref, cref) = (f.header.sref_used(), f.header.cref);
+    let vol: f64 = mesh.bodies.iter().map(|b| b.volume).sum();
+    let (mut moment, mut base) = (vol, 0.0);
+    for b in &mesh.bodies {
+        let nose = mesh.body_nodes[b.first_node];
+        let tail = mesh.body_nodes[b.first_node + b.n_nodes - 1];
+        let sb = PI * (tail.radius.powi(2) - nose.radius.powi(2));
+        base += sb;
+        moment -= sb * (tail.point.x - f.header.xyz_ref[0]);
+    }
+    BodyDerivs {
+        cm: (ap[0] - am[0]) / (2.0 * h),
+        cl: (ap[1] - am[1]) / (2.0 * h),
+        cn: (bp[2] - bm[2]) / (2.0 * h),
+        cy: (bp[3] - bm[3]) / (2.0 * h),
+        cm_sbt: 2.0 * moment / (sref * cref),
+        cl_sbt: 2.0 * base / sref,
+        munk: 2.0 * vol / (sref * cref),
+        c_over_b: cref / f.header.bref,
+    }
 }

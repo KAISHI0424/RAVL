@@ -1,4 +1,4 @@
-//! T2011, T2014: the body-field theory page. Every value in the table under
+//! T2011, T2014, T2017: the body-field theory page. Every value in the table under
 //! "Checks" in `docs/theory/body-field.md` is recomputed here from fresh
 //! solves and must equal the page to the digits it prints.
 
@@ -9,7 +9,8 @@ use ravl_geom::mesh::Mesh;
 use ravl_io::avl::parse_avl;
 use ravl_testdata::workspace_root;
 use ravl_theory::body_field::{
-    BoundLegSplit, LiftChange, SurfaceGap, bound_leg_split, gaps, lift_change,
+    BodyDerivs, BoundLegSplit, LiftChange, SurfaceGap, body_derivatives, bound_leg_split, gaps,
+    lift_change,
 };
 
 fn surface<'a>(g: &'a [SurfaceGap], name: &str) -> &'a SurfaceGap {
@@ -39,6 +40,7 @@ struct Fresh {
     lift_supra: LiftChange,
     split_bd: BoundLegSplit,
     split_supra: BoundLegSplit,
+    derivs: [BodyDerivs; 3],
 }
 
 /// The page's value for `key` (percent, or drag counts for `*_counts`).
@@ -53,6 +55,12 @@ fn compute(key: &str, f: &Fresh) -> f64 {
         "supra_strip_gap" => return 100.0 * strip(&f.lift_supra),
         "bd_body_lift_change" => return 100.0 * f.split_bd.d_all / f.split_bd.cl,
         "bd_wv_cd_counts" => return 1e4 * f.split_bd.wv_cd,
+        "bd_cm_alpha_gap" => return 100.0 * (f.derivs[0].cm / f.derivs[0].cm_sbt - 1.0),
+        "supra_cm_alpha_gap" => return 100.0 * (f.derivs[1].cm / f.derivs[1].cm_sbt - 1.0),
+        "sub_cm_alpha_gap" => return 100.0 * (f.derivs[2].cm / f.derivs[2].cm_sbt - 1.0),
+        "bd_munk_alone_gap" => return 100.0 * (f.derivs[0].munk / f.derivs[0].cm - 1.0),
+        "supra_munk_alone_gap" => return 100.0 * (f.derivs[1].munk / f.derivs[1].cm - 1.0),
+        "bd_cl_alpha_gap" => return 100.0 * (f.derivs[0].cl / f.derivs[0].cl_sbt - 1.0),
         "supra_wv_cd_counts" => return 1e4 * f.split_supra.wv_cd,
         _ => {}
     }
@@ -86,7 +94,7 @@ fn table() -> Vec<(String, String)> {
 #[test]
 fn table_matches_fresh_solves() {
     let rows = table();
-    assert_eq!(rows.len(), 14, "{rows:?}");
+    assert_eq!(rows.len(), 20, "{rows:?}");
     let fresh = Fresh {
         bd: gaps("bd").0,
         supra: gaps("supra").0,
@@ -94,6 +102,7 @@ fn table_matches_fresh_solves() {
         lift_supra: lift_change("supra"),
         split_bd: bound_leg_split("bd"),
         split_supra: bound_leg_split("supra"),
+        derivs: ["bd", "supra", "sub"].map(body_derivatives),
     };
     for (key, printed) in rows {
         let text = printed.trim_end_matches('%');

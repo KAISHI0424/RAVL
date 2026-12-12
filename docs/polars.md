@@ -317,7 +317,10 @@ cosine equals the one computed from its section interval in `b737.avl`
 Trimmed with simple sweep theory (run case 1 through
 `PolarSession::swept`, then `PolarSession::trim`), the smaller section
 moments need 1.8 degrees less nose-down elevator and the smaller profile
-drag lowers CD by a fifth; the short period and the phugoid move little.
+drag lowers CD by a fifth; the short period, the phugoid, the Dutch roll
+and the roll mode move little (the Dutch roll is the oscillation with the
+largest sideslip in its eigenvector, the roll mode the most negative real
+eigenvalue of a mostly lateral vector).
 The swept trim meets CL and Cm to 1e-10. The table compares the swept trim
 with the unswept one of the first table; `b737_swept_trim` checks it.
 
@@ -332,6 +335,9 @@ with the unswept one of the first table; `b737_swept_trim` checks it.
 | swept short period, imaginary (rad/s) | 1.693969 | 1.690716 | -0.003254 |
 | swept phugoid, real (1/s) | -0.002916 | -0.002360 | 0.000556 |
 | swept phugoid, imaginary (rad/s) | 0.051071 | 0.051089 | 0.000018 |
+| swept Dutch roll, real (1/s) | -0.310139 | -0.305789 | 0.004351 |
+| swept Dutch roll, imaginary (rad/s) | 1.869433 | 1.871069 | 0.001636 |
+| swept roll mode (1/s) | -2.529020 | -2.540631 | -0.011612 |
 
 ## Tests
 

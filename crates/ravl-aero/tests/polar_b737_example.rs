@@ -94,6 +94,45 @@ const LABELS: [&str; 9] = [
     "phugoid, imaginary (rad/s)",
 ];
 
+/// T1153: the Dutch roll (the oscillation whose unit eigenvector has the
+/// largest sideslip component |v|, not `mode_infos`' name alone) and the
+/// roll mode (the most negative real eigenvalue whose vector is mostly
+/// lateral: v, p, r, phi): Dutch roll real and imaginary parts, roll
+/// mode's eigenvalue.
+fn lateral(modes: &[Mode]) -> [f64; 3] {
+    use ravl_dyn::sysmat::je;
+    let norm = |m: &Mode, k: usize| m.vector[k].re.hypot(m.vector[k].im);
+    let dr = modes
+        .iter()
+        .filter(|m| m.value.im > 0.0)
+        .max_by(|a, b| norm(a, je::V).total_cmp(&norm(b, je::V)))
+        .expect("an oscillation");
+    let lat = |m: &Mode| {
+        [je::V, je::P, je::R, je::PH]
+            .iter()
+            .map(|&k| norm(m, k).powi(2))
+            .sum::<f64>()
+    };
+    let lon = |m: &Mode| {
+        [je::U, je::W, je::Q, je::TH]
+            .iter()
+            .map(|&k| norm(m, k).powi(2))
+            .sum::<f64>()
+    };
+    let roll = modes
+        .iter()
+        .filter(|m| m.value.im == 0.0 && m.value.re < -1e-6 && lat(m) > lon(m))
+        .min_by(|a, b| a.value.re.total_cmp(&b.value.re))
+        .expect("a roll mode");
+    [dr.value.re, dr.value.im, roll.value.re]
+}
+
+const LATERAL_LABELS: [&str; 3] = [
+    "Dutch roll, real (1/s)",
+    "Dutch roll, imaginary (rad/s)",
+    "roll mode (1/s)",
+];
+
 #[test]
 fn b737_trim_and_modes_with_polars() {
     let (case, mesh) = load_case("b737");
@@ -376,12 +415,17 @@ fn b737_swept_trim() {
         let inputs = sys_inputs(&case.avl, &mesh, parval, unitl, sol);
         eigenmodes(&sysmat(&inputs).unwrap().a, vee, inputs.bref, inputs.unitl).unwrap()
     };
-    let a = values(&t1, &modes_of(&t1.solution), vee);
-    let b = values(&t2, &modes_of(&t2.solution), vee);
-    for k in 0..9 {
+    let (ma, mb) = (modes_of(&t1.solution), modes_of(&t2.solution));
+    let a = values(&t1, &ma, vee);
+    let b = values(&t2, &mb, vee);
+    let (la, lb) = (lateral(&ma), lateral(&mb));
+    let labels: Vec<&str> = LABELS.iter().chain(&LATERAL_LABELS).copied().collect();
+    let a: Vec<f64> = a.iter().chain(&la).copied().collect();
+    let b: Vec<f64> = b.iter().chain(&lb).copied().collect();
+    for k in 0..labels.len() {
         eprintln!(
             "| swept {} | {:.6} | {:.6} | {:.6} |",
-            LABELS[k],
+            labels[k],
             a[k],
             b[k],
             b[k] - a[k]
@@ -389,11 +433,11 @@ fn b737_swept_trim() {
     }
     let doc = std::fs::read_to_string(workspace_root().join("docs/polars.md")).unwrap();
     let doc = doc.replace("\r\n", "\n");
-    for k in 0..9 {
+    for k in 0..labels.len() {
         let line = doc
             .lines()
-            .find(|l| l.starts_with(&format!("| swept {} |", LABELS[k])))
-            .unwrap_or_else(|| panic!("docs/polars.md: no row swept {}", LABELS[k]));
+            .find(|l| l.starts_with(&format!("| swept {} |", labels[k])))
+            .unwrap_or_else(|| panic!("docs/polars.md: no row swept {}", labels[k]));
         let cells: Vec<f64> = line
             .split('|')
             .skip(2)
@@ -402,7 +446,7 @@ fn b737_swept_trim() {
             .collect();
         assert_eq!(cells.len(), 3, "{line}");
         for (got, want) in cells.iter().zip([a[k], b[k], b[k] - a[k]]) {
-            assert!((got - want).abs() <= 1e-6, "{}: {got} vs {want}", LABELS[k]);
+            assert!((got - want).abs() <= 1e-6, "{}: {got} vs {want}", labels[k]);
         }
     }
 }

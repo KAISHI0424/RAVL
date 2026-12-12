@@ -369,6 +369,12 @@ The loads take `--design` too (here the trim is done with the twist):
 $ ravl loads test-design.avl --design twist=2 -o test-design-loads.csv
 ```
 
+A whole run file solves every case with the same design variables:
+
+```console
+$ ravl run test-design.run --design twist=2 --json --output test-design-run.json
+```
+
 Past a table's edge (a cl, Reynolds or Mach number outside its range) a
 section polar holds its last row, so the drag there is a guess. Each
 command that solves with polars says which strips went past an edge: a

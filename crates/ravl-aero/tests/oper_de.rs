@@ -153,3 +153,38 @@ fn edge_cases() {
     let (_, _, _, deldes) = replay("testdes", "oper\nde\n2.9 4\n\n\nquit\n");
     assert_eq!(deldes, [0.0, 4.0, 0.0, 0.0, 0.0]);
 }
+
+/// T1059: design changes through `DE`, then `XX` (the run case solved
+/// with them), `ST`, `SB`, `MRF` and `ST` again (`testdes-dexx`): the
+/// design-derivative blocks (`CLd01` ..) at the changed state, in the
+/// printed listings and to full precision in the MRF one.
+#[test]
+fn design_changes_through_xx_and_derivatives() {
+    let keys = String::from_utf8(data("testdes-dexx.keys")).unwrap();
+    let (text, end, rest, deldes) = replay("testdes", &keys);
+    assert_eq!(end, Ok(()));
+    assert_eq!(rest, ["quit"]);
+    let noise = common::compare_replay(&data("testdes-dexx.log"), &text);
+    eprintln!("{noise} round-off numbers differ");
+    assert_eq!(deldes, [0.5, 0.0, -0.2, 0.0, 0.0]);
+    let text = String::from_utf8(text).unwrap();
+    // Two ST listings (printed, then MRF) and one SB.
+    assert_eq!(text.matches("Stability-axis derivatives...").count(), 2);
+    assert_eq!(
+        text.matches(" Geometry-axis derivatives...").count()
+            + text.matches("Body-axis derivatives...").count(),
+        1
+    );
+    // The printed listings name the five designs' derivative columns,
+    // and every listing shows the changes.
+    assert_eq!(
+        text.matches("Des1         g01     Des2         g02     Des3         g03")
+            .count(),
+        2
+    );
+    assert!(text.contains("   Des3            =  -0.20000\n"));
+    assert!(text.contains(" 5.000000000000000E-01  Des1"));
+    assert!(
+        text.contains("MRF: all subsequent output in full-precision machine readable format\n")
+    );
+}

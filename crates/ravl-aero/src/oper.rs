@@ -467,7 +467,11 @@ fn run<'i>(
                 let sym = symmetry_lines(cx.file, cx.options.as_deref());
                 // OUTTOT's symmetry lines always go to the screen: inside
                 // the listing when it is shown there, alone for a file.
-                let ft_text = which == Listing::Ft && !use_mrf;
+                // FT's text calls OUTTOT, and so do the text derivative
+                // listings ST, SB and SM (DERMATS, DERMATB, DERMATM).
+                let ft_text =
+                    matches!(which, Listing::Ft | Listing::St | Listing::Sb | Listing::Sm)
+                        && !use_mrf;
                 if name.trim_matches(' ').is_empty() {
                     let text = if ft_text {
                         with_symmetry(&text, &sym)

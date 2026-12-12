@@ -18,6 +18,12 @@ GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> <sample> < <here>/<name>.keys > <her
   the solution), `I` (changes zeroed), `DE`.
 - `supra-de` (one design parameter, `twist`): pairs, `?`, an index out of
   range, "* Bad input", a lone `1`, then `X` and `DE`.
+- `testdes-dexx` (T1059): `DE` with the pairs `1 0.5` and `3 -0.2` and a
+  blank line to finish, `XX`, `ST` and `SB`
+  to the screen, `MRF`, `ST` again: the design-derivative columns
+  (`Des1 g01` ..) at the changed state. ST and SB's text, like FT's,
+  shows the "Y Symmetry: Wall plane" line (DERMATS and DERMATB call
+  OUTTOT, which writes it to the screen).
 - `plane-de`: plane has no design parameters ("* No design parameters
   are declared").
 

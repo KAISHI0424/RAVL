@@ -637,6 +637,85 @@ impl Derivative {
     }
 }
 
+/// A mass property of SYSMAT's inputs (`PARVAL`), for
+/// [`mass_sensitivities`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum MassParameter {
+    /// The mass.
+    Mass,
+    /// The roll inertia `Ixx`.
+    Ixx,
+    /// The pitch inertia `Iyy`.
+    Iyy,
+    /// The yaw inertia `Izz`.
+    Izz,
+}
+
+impl MassParameter {
+    /// The four, in this order: mass, `Ixx`, `Iyy`, `Izz`.
+    #[must_use]
+    pub fn all() -> [Self; 4] {
+        [Self::Mass, Self::Ixx, Self::Iyy, Self::Izz]
+    }
+
+    /// Its index in `SysInputs::parval`.
+    #[must_use]
+    pub fn index(self) -> usize {
+        use crate::sysmat::ip;
+        match self {
+            Self::Mass => ip::MASS,
+            Self::Ixx => ip::IXX,
+            Self::Iyy => ip::IXX + 1,
+            Self::Izz => ip::IXX + 2,
+        }
+    }
+}
+
+/// Each mode's eigenvalue change per unit of the mass and of each
+/// principal inertia ([`MassParameter::all`] order): `w^H (dA/dp) v`, with
+/// `dA/dp` from central differences of SYSMAT (A is not affine in them),
+/// step `1e-4 |p|`, Richardson-extrapolated. A RAVL addition.
+///
+/// # Errors
+/// When SYSMAT refuses the inputs, or the inputs moved by a step.
+pub fn mass_sensitivities(
+    inp: &crate::sysmat::SysInputs,
+    modes: &[Mode],
+    left: &[LeftMode],
+) -> Result<Vec<(MassParameter, Vec<Eigenvalue>)>, Vec<crate::sysmat::Missing>> {
+    crate::sysmat::sysmat(inp)?;
+    MassParameter::all()
+        .into_iter()
+        .map(|p| {
+            let k = p.index();
+            let h = 1e-4 * inp.parval[k].abs();
+            let a_at = |x: f64| {
+                let mut q = inp.clone();
+                q.parval[k] += x;
+                crate::sysmat::sysmat(&q).map(|s| s.a)
+            };
+            let diff = |h: f64| -> Result<[[f64; NSYS]; NSYS], Vec<crate::sysmat::Missing>> {
+                let (a1, a0) = (a_at(h)?, a_at(-h)?);
+                Ok(std::array::from_fn(|i| {
+                    std::array::from_fn(|j| (a1[i][j] - a0[i][j]) / (2.0 * h))
+                }))
+            };
+            let (d1, d2) = (diff(h)?, diff(0.5 * h)?);
+            let da: [[f64; NSYS]; NSYS] =
+                std::array::from_fn(|i| std::array::from_fn(|j| (4.0 * d2[i][j] - d1[i][j]) / 3.0));
+            Ok((
+                p,
+                modes
+                    .iter()
+                    .zip(left)
+                    .map(|(m, l)| eigenvalue_change(m, l, &da))
+                    .collect(),
+            ))
+        })
+        .collect()
+}
+
 /// The `n` derivatives that move mode `mode`'s eigenvalue most per unit in
 /// a sensitivity table ([`sensitivity_table`] or
 /// [`sparse_sensitivity_table`]), largest `|d lambda|` first, ties in the

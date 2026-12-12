@@ -113,6 +113,124 @@ pub fn sys_text(a: &[[f64; NSYS]; NSYS], b: &[Vec<f64>], controls: &[&[u8]]) -> 
     out
 }
 
+/// What [`read_sys_text`] read: the control names and the matrices in
+/// AVL's axes (as [`sys_text`] takes them).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SysText {
+    /// The control names (`DNAME`, trailing blanks dropped).
+    pub controls: Vec<String>,
+    /// A, row by row.
+    pub a: [[f64; NSYS]; NSYS],
+    /// B, one row per state, one value per control.
+    pub b: Vec<Vec<f64>>,
+}
+
+/// Why [`read_sys_text`] refused a text: the 1-based line and what was
+/// wrong there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SysTextError {
+    /// The line (from 1; one past the last for a text that ends early).
+    pub line: usize,
+    /// What was wrong.
+    pub message: String,
+}
+
+impl std::fmt::Display for SysTextError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "line {}: {}", self.line, self.message)
+    }
+}
+
+impl std::error::Error for SysTextError {}
+
+/// A `G12.4` field as Fortran prints it: a plain number, or one whose
+/// exponent of three digits lost its `E` (`0.1000-100`).
+fn g_field(field: &str) -> Option<f64> {
+    let t = field.trim();
+    if let Ok(v) = t.parse::<f64>() {
+        return Some(v);
+    }
+    let k = t.rfind(['+', '-']).filter(|&k| k > 0)?;
+    format!("{}E{}", &t[..k], &t[k..]).parse().ok()
+}
+
+/// Reads the text of MODE's `S` and `SC` commands (and of the files they
+/// write) back: the header line of state names and control names (`A12`
+/// each after ` |  `), then one row per state of A (12 `G12.4` fields
+/// after one blank) and B (one `G12.4` field per control after three
+/// blanks), the `USGN` sign changes undone, so [`sys_text`] of the result
+/// prints the same text. Leading blank lines are skipped; text after the
+/// 12 rows is left alone. Values are as printed (4 significant digits).
+///
+/// # Errors
+/// [`SysTextError`] when the header is missing or not `SYSSHO`'s, a row
+/// is missing or too short or too long, or a field is not a number.
+// Ported from AVL 3.52 amode.f: SYSSHO (read back)
+pub fn read_sys_text(text: &str) -> Result<SysText, SysTextError> {
+    let err = |line: usize, message: String| SysTextError { line, message };
+    let lines: Vec<&str> = text.lines().collect();
+    let Some(h) = lines.iter().position(|l| !l.trim().is_empty()) else {
+        return Err(err(lines.len() + 1, "no header line of state names".into()));
+    };
+    let head = sys_text(&[[0.0; NSYS]; NSYS], &[], &[]);
+    let names = head.lines().nth(1).expect("sys_text's header");
+    let header = lines[h];
+    let Some(rest) = header.strip_prefix(names) else {
+        return Err(err(
+            h + 1,
+            "not the header line of MODE's system text (u w q the v p r phi x y z psi |)".into(),
+        ));
+    };
+    let controls: Vec<String> = if rest.is_empty() {
+        Vec::new()
+    } else {
+        let Some(tail) = rest.strip_prefix("  ") else {
+            return Err(err(h + 1, "control names must follow \" |  \"".into()));
+        };
+        let bytes: Vec<char> = tail.chars().collect();
+        bytes
+            .chunks(12)
+            .map(|c| c.iter().collect::<String>().trim_end().to_string())
+            .collect()
+    };
+    let nc = controls.len();
+    let mut usgn = [1.0f64; NSYS];
+    for k in [je::U, je::W, je::P, je::R, je::X, je::Z] {
+        usgn[k] = -1.0;
+    }
+    let mut a = [[0.0; NSYS]; NSYS];
+    let mut b = vec![vec![0.0; nc]; NSYS];
+    let width = 1 + 12 * NSYS + if nc > 0 { 3 + 12 * nc } else { 0 };
+    for i in 0..NSYS {
+        let k = h + 1 + i;
+        let Some(row) = lines.get(k) else {
+            return Err(err(k + 1, format!("row {} of {NSYS} is missing", i + 1)));
+        };
+        let chars: Vec<char> = row.chars().collect();
+        if chars.len() != width {
+            return Err(err(
+                k + 1,
+                format!(
+                    "row {} has {} characters, not {width} ({NSYS} states and {nc} controls)",
+                    i + 1,
+                    chars.len()
+                ),
+            ));
+        }
+        let field = |start: usize| -> Result<f64, SysTextError> {
+            let f: String = chars[start..start + 12].iter().collect();
+            g_field(&f).ok_or_else(|| err(k + 1, format!("{:?} is not a number", f.trim())))
+        };
+        for j in 0..NSYS {
+            a[i][j] = field(1 + 12 * j)? * usgn[i] * usgn[j];
+        }
+        for (c, v) in b[i].iter_mut().enumerate() {
+            *v = field(1 + 12 * NSYS + 3 + 12 * c)? * usgn[i];
+        }
+    }
+    Ok(SysText { controls, a, b })
+}
+
 /// The eigenmodes of run case `ir` (from 1) as MODE prints them after `N`
 /// (`EIGLST`): a blank line, `Run case`, the 40-byte run-case title, then
 /// per mode a blank line, its eigenvalue (`G14.6`) and four lines of its

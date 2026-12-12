@@ -62,6 +62,8 @@ In [`crates/ravl-theory/tests/controls.rs`](../../crates/ravl-theory/tests/contr
 - `adverse_yaw_image_line.rs` (T2080): the image lifting line's induced yawing moment (`analytic::image_lifting_line_yawing_moment`) with the combined section gives cuts of ×0.470 and ×0.804, the plain image line ×0.556 and ×0.818.
 - `aileron_surface.rs` (T2082): under a free surface `Cl_δa` falls to ×0.781 of free air at depth/c 0.25 and ×0.939 at 1; the same-sign image lifting line with the 2D plate under the surface gives ×0.774 and ×0.932, with the free-air section ×0.836 and ×0.943.
 - `adverse_yaw_surface.rs` (T2083): the surface raises the adverse-yaw ratio to ×1.573 and ×1.220; the combined model gives ×1.519 and ×1.193, the plain image line ×1.438 and ×1.181.
+- `elevator_ground.rs` (T2085): the ground raises a tail's elevator power `CL_δe` ×1.406 at wing h/c 0.25 and ×1.066 at 1 for the tail alone (combined image-line model ×1.425 and ×1.074), but only ×1.354 and ×1.045 with the wing ahead; `Cm_δe` gains as the tail alone (×1.403 and ×1.067).
+- `tail_upwash_ground.rs` (T2086): the wing's pickup of the tail's upwash, 0.0461 of the tail's lift change in free air, falls to ×0.480 at h/c 1 and ×0.061 at 0.25; one horseshoe with its ground image (`analytic::horseshoe_upwash`) gives ×0.495 and ×0.064.
 
 ## Differences found
 

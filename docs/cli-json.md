@@ -274,6 +274,10 @@ Each case holds:
 - `warnings` (T940): RAVL's own solver warnings for the case, as the text
   `ravl solve` also prints on stderr (T1015), such as a nearly singular
   influence matrix; AVL gives none, so it is usually empty;
+- `clamped` (T1171), only with `--polars`: one object per strip whose
+  section polar lookups went past a table's edge at the solved state
+  (`strip`, from 1, and booleans `cl`, `reynolds`, `mach` for what was
+  outside), the strips the stderr warning names; empty when none did;
 - each strip: `number` (from 1, across surfaces), `Xle`, `Yle`, `Zle`,
   `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`,
   `cm_LE` (the FS listing's columns) and `xcp` (`0.25 - cm_c4/cl`, or 999

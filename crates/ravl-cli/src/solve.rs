@@ -404,6 +404,9 @@ struct Solved {
     run_title: String,
     /// EXEC's Newton steps when the case was trimmed (T758), else none.
     steps: Vec<TrimStep>,
+    /// `--polars` (T1171): the strips whose lookups went past a table's
+    /// edge at the solved state; empty without `--polars`.
+    clamps: ravl_aero::polar::StripClamps,
 }
 
 /// A loaded configuration and its run cases.
@@ -925,14 +928,15 @@ impl Model<'_> {
 
     /// `--polars` (T1105): after a trim, the clamped lookups at the
     /// trimmed state (`solve_with_span_polars_clamps` there) as
-    /// [`Model::warn_clamps`] names them; nothing without `--polars`.
+    /// [`Model::warn_clamps`] names them, and returned (T1171); nothing
+    /// without `--polars`.
     fn warn_trimmed_clamps(
         &self,
         case: usize,
         point: &ravl_aero::OperatingPoint,
-    ) -> Result<(), Stop> {
+    ) -> Result<ravl_aero::polar::StripClamps, Stop> {
         let Some(polars) = &self.polars else {
-            return Ok(());
+            return Ok(Vec::new());
         };
         let (file, mesh) = (self.file, self.mesh);
         let reynolds = self.strip_reynolds(case, polars.scales)?;
@@ -951,7 +955,7 @@ impl Model<'_> {
         )
         .map_err(|e| fail(e.to_string()))?;
         self.warn_clamps(case, &clamps);
-        Ok(())
+        Ok(clamps)
     }
 
     /// `--polars` (T1032): each strip's Reynolds number at run case
@@ -1479,7 +1483,7 @@ impl Model<'_> {
                 })
             })
             .collect();
-        Ok(json!({
+        let mut case = json!({
             "case": s.case,
             "title": s.run_title.trim(),
             "configuration": file.header.title,
@@ -1534,7 +1538,24 @@ impl Model<'_> {
                 .iter()
                 .map(ToString::to_string)
                 .collect::<Vec<_>>(),
-        }))
+        });
+        // T1171: with `--polars`, the strips whose lookups went past a
+        // table's edge, by what was outside (the warning's strips).
+        if self.polars.is_some() {
+            case["clamped"] = s
+                .clamps
+                .iter()
+                .map(|&(j, c)| {
+                    json!({
+                        "strip": j + 1,
+                        "cl": c.cl,
+                        "reynolds": c.reynolds,
+                        "mach": c.mach,
+                    })
+                })
+                .collect();
+        }
+        Ok(case)
     }
 
     /// The run file with run case `case` (from 1) edited as a `.run`
@@ -1610,12 +1631,13 @@ impl Model<'_> {
         let axes = AxisOptions::default();
         let control_names = file.control_names();
         let deldes = &self.deldes;
+        let mut clamped = Vec::new();
         let (point, solution, steps) =
             match operating_point(run, &file.header, control_names.len(), case - 1, axes) {
                 Ok(_) if self.listings.trim => {
                     // T738: AVL's X command runs EXEC on a direct case too.
                     let t = self.timed(TRIM_STAGE, || self.exec_case(case))?;
-                    self.warn_trimmed_clamps(case, &t.point)?;
+                    clamped = self.warn_trimmed_clamps(case, &t.point)?;
                     (t.point, t.solution, t.steps)
                 }
                 Ok(p) => {
@@ -1653,6 +1675,7 @@ impl Model<'_> {
                             })?;
                         // T1100: which strips read past a table's edge.
                         self.warn_clamps(case, &clamps);
+                        clamped = clamps;
                         solution
                     } else if self.listings.timing {
                         // `solve`'s two halves, timed apart: the same calls.
@@ -1672,7 +1695,7 @@ impl Model<'_> {
                     // (zero angles, rates and deflections), the bodies set
                     // up about the case's own reference point (T396).
                     let t = self.timed(TRIM_STAGE, || self.exec_case(case))?;
-                    self.warn_trimmed_clamps(case, &t.point)?;
+                    clamped = self.warn_trimmed_clamps(case, &t.point)?;
                     (t.point, t.solution, t.steps)
                 }
                 Err(e) => {
@@ -1715,6 +1738,7 @@ impl Model<'_> {
             values,
             run_title,
             steps,
+            clamps: clamped,
         })
     }
 

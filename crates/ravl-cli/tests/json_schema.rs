@@ -1274,3 +1274,107 @@ fn polars_output() {
     assert!(check_against(&m, &s).is_some());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T1171: `ravl solve --json --polars` lists each case's clamped strips
+/// (`clamped`): at alpha 30 exactly `solve_with_span_polars_clamps`' strips
+/// and kinds at that state, at the run file's alpha none; the plain JSON
+/// has no `clamped` key; the schema refuses a strip number 0 and a
+/// missing kind.
+#[test]
+fn solve_polars_clamped() {
+    use ravl_aero::polar::{PolarSession, solve_with_span_polars_clamps};
+    let s = schema("solve.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-clamped-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        runs_dir().join("testcdcl-section.avl"),
+        dir.join("testcdcl-section.avl"),
+    )
+    .unwrap();
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["section.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let run = std::fs::read_to_string(data.join("section.run")).unwrap();
+    let steep = run.replacen(
+        " alpha        ->  alpha       =   5.72958",
+        " alpha        ->  alpha       =   30.0000",
+        1,
+    );
+    assert_ne!(run, steep);
+    std::fs::write(dir.join("testcdcl-section.run"), &run).unwrap();
+    std::fs::write(dir.join("steep.run"), &steep).unwrap();
+    let solve = |run: &str, polars: bool| -> Value {
+        let mut args = vec![
+            "solve",
+            "testcdcl-section.avl",
+            "--run",
+            run,
+            "--json",
+            "-q",
+        ];
+        if polars {
+            args.extend(["--polars", "section.polars"]);
+        }
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(&args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    // The library's clamps at the steep run file's state.
+    std::fs::copy(dir.join("steep.run"), dir.join("lib.run")).unwrap();
+    std::fs::copy(dir.join("testcdcl-section.avl"), dir.join("lib.avl")).unwrap();
+    std::fs::copy(dir.join("section.polars"), dir.join("lib.polars")).unwrap();
+    let case = ravl_io::case::load(&dir.join("lib.avl")).unwrap();
+    let mesh = ravl_geom::mesh::Mesh::from_avl(&case.avl, &dir, false).unwrap();
+    let session = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
+    let point = ravl_aero::operating_point(
+        &case.run,
+        &case.avl.header,
+        mesh.n_controls,
+        0,
+        ravl_aero::AxisOptions::default(),
+    )
+    .unwrap();
+    let prep = ravl_aero::Prepared::new(&case.avl, &mesh, point.mach, point.xyz_ref, point.xyz_ref)
+        .unwrap();
+    let (_, clamps) = solve_with_span_polars_clamps(
+        &prep,
+        &case.avl,
+        &mesh,
+        &point,
+        &[],
+        Some(&session.polars),
+        &session.conditions.reynolds,
+    )
+    .unwrap();
+    assert!(!clamps.is_empty());
+    let want: Vec<Value> = clamps
+        .iter()
+        .map(|&(j, c)| json!({"strip": j + 1, "cl": c.cl, "reynolds": c.reynolds, "mach": c.mach}))
+        .collect();
+    let v = solve("steep.run", true);
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["cases"][0]["clamped"], Value::Array(want));
+    let v0 = solve("testcdcl-section.run", true);
+    assert_eq!(check_against(&v0, &s), None);
+    assert_eq!(v0["cases"][0]["clamped"], json!([]));
+    let plain = solve("steep.run", false);
+    assert_eq!(check_against(&plain, &s), None);
+    assert!(plain["cases"][0].get("clamped").is_none());
+    let mut m = v.clone();
+    m["cases"][0]["clamped"][0]["strip"] = json!(0);
+    assert!(check_against(&m, &s).is_some());
+    let mut m = v.clone();
+    m["cases"][0]["clamped"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("mach");
+    assert!(check_against(&m, &s).is_some());
+    let _ = std::fs::remove_dir_all(&dir);
+}

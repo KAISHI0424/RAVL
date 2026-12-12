@@ -43,6 +43,19 @@ fn parts(v: Vec3) -> [f64; 3] {
     [v.x, v.y, v.z]
 }
 
+/// The bit-for-bit checks' tolerance off glibc, as a fraction of the
+/// array's peak: 1e-12 (CLAUDE.md), except d81, whose velocities from
+/// AVL's circulation differ by 1.03e-12 of the peak on macOS; Kaishi
+/// allowed 1e-11 of the peak there on 2026-12-12 (Linux stays bit for
+/// bit).
+fn off_glibc_peak_tol(what: &str) -> f64 {
+    if what.starts_with("d81:") {
+        1e-11
+    } else {
+        1e-12
+    }
+}
+
 /// Compares (control, bound) velocity pairs: within `tol` of the largest
 /// component of `want`, or bit for bit (Linux) when `tol` is `None`.
 fn compare(what: &str, got: &[Pair], want: &[AvlPair], tol: Option<f64>) {
@@ -57,7 +70,7 @@ fn compare(what: &str, got: &[Pair], want: &[AvlPair], tol: Option<f64>) {
             let ok = match tol {
                 Some(t) => (x - w).abs() <= t * peak,
                 None if ravl_testdata::GLIBC_MATH => x.to_bits() == w.to_bits(),
-                None => (x - w).abs() <= 1e-12 * peak,
+                None => (x - w).abs() <= off_glibc_peak_tol(what) * peak,
             };
             assert!(ok, "{what}, entry {}, component {k}: {x:e} vs {w:e}", i + 1);
         }

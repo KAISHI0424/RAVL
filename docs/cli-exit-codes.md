@@ -6,7 +6,7 @@ Every `ravl` subcommand ends with one of three exit codes:
 |------|---------|
 | 0 | Done: the input was read and the job was done (warnings don't change this) |
 | 1 | An input problem: a file that can't be read or written, a file AVL refuses, nothing to do with it, (`ravl fmt --check`) a file that isn't in RAVL's layout, or (`ravl diff-mrf`) files that differ |
-| 2 | A usage error: a missing or unknown argument, an option value that isn't allowed, or options that don't go together. Nothing is read or written |
+| 2 | A usage error: a missing or unknown argument, an option value that isn't allowed, or options that don't go together. Nothing is read or written. Also (`ravl replay`) a keystroke that RAVL's menu replays don't handle, named on standard error after the text before it |
 
 `ravl`, `ravl help` and `--help`/`--version` print help or the version
 and exit with 0; `ravl` with no command prints the help on standard error
@@ -16,12 +16,17 @@ and exits with 2.
 
 Each row below is run by a test (`crates/ravl-cli/tests/exit_codes.rs`),
 in order, in a copy of AVL's sample folder (`reference/avl-3.52/runs`) with
-six extra files: `refused.avl`, whose only line is a title, so AVL
+eleven extra files: `refused.avl`, whose only line is a title, so AVL
 refuses it; `kept.avl`, a copy of `vanilla.avl`; `kept.avl.bak`, so
 `ravl fmt --write` can't keep its backup; and `stops.avl`, a copy of
 `vanilla.avl` whose run-case file `stops.run` has a blank value, on which
 AVL's start-up stops; and `fs.txt`, AVL's strip-force MRF file for
-`vanilla` (`reference/outputs/vanilla/mrf/fs-1.txt`).
+`vanilla` (`reference/outputs/vanilla/mrf/fs-1.txt`); and `oper.keys`,
+AVL keystrokes that solve plane's run case 1 in OPER (`oper`, `x`, a
+blank line, `quit`); and `polar.avl`, a copy of `test.avl`, with
+`polar.run` and `polar.polars` (`tests/data/polars/test.run` and
+`test.polars`) and the two section tables they name, `root.csv` and
+`tip.csv`.
 
 | Command line | What happens | Code |
 |--------------|--------------|------|
@@ -110,11 +115,57 @@ AVL's start-up stops; and `fs.txt`, AVL's strip-force MRF file for
 | `ravl loads test.avl` | Writes the load of every vortex of test's run case 1 as CSV | 0 |
 | `ravl loads test.avl --case 9` | test.run has no run case 9 | 1 |
 | `ravl loads test.avl --q=-1` | A negative dynamic pressure | 2 |
+| `ravl loads vanilla.avl --json --case all` | Several run cases need `--output DIR` for their JSON files | 1 |
+| `ravl loads vanilla.avl --resultant --case all` | Several run cases need `--output DIR` | 1 |
+| `ravl loads polar.avl --json --polars missing.polars` | The side file can't be read | 1 |
+| `ravl loads polar.avl --design twist=1` | polar.avl has no design variables | 1 |
+| `ravl loads design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `ravl run polar.run --design twist=1` | polar.avl has no design variables | 1 |
+| `ravl run design.run --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `ravl solve polar.avl --design twist=1` | polar.avl has no design variables | 1 |
+| `ravl solve design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `ravl derivs polar.avl --design twist=1` | polar.avl has no design variables | 1 |
+| `ravl derivs design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `ravl hinge polar.avl --design twist=1` | polar.avl has no design variables | 1 |
+| `ravl hinge design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `ravl trim polar.avl --design twist=1` | polar.avl has no design variables | 1 |
+| `ravl trim design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `ravl shear polar.avl --design twist=1` | polar.avl has no design variables | 1 |
+| `ravl shear design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `ravl grid polar.avl --vary alpha=0:2:2 --design twist=1` | polar.avl has no design variables | 1 |
+| `ravl grid design.avl --vary alpha=0:2:2 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `ravl grid test.avl --vary alpha=0:4:3` | Prints the forces of test's run case 1 at three angles of attack | 0 |
+| `ravl grid test.avl --vary nosuch=0:1:2` | test.avl has no control named nosuch | 1 |
+| `ravl grid test.avl --vary alpha=0:4` | The range needs a count | 2 |
 | `ravl response plane.avl --control elevator --step 1` | Prints run case 1's time history after an elevator step, as CSV | 0 |
 | `ravl response plane.avl --control flap --step 1` | plane.avl has no control named flap | 1 |
 | `ravl response plane.avl --gust w` | --step is missing | 2 |
 | `ravl locus plane.avl --speed 10:30:5` | Prints run case 1's eigenvalues at five speeds | 0 |
 | `ravl locus plane.avl --mass 0:1:2` | SYSMAT refuses a zero mass | 1 |
 | `ravl locus plane.avl --speed 10:30` | The sweep needs a count | 2 |
+| `ravl polars polar.avl --alpha 0,2` | Writes every strip's polar at alpha 0 and 2 as CSV | 0 |
+| `ravl polars vanilla.avl --alpha 1` | vanilla.avl has no `vanilla.polars` beside it | 1 |
+| `ravl polars vanilla.avl` | The sweep needs `--alpha` | 2 |
+| `ravl polars polar.avl --alpha 0 --case all` | Several run cases need `--output DIR` | 1 |
+| `ravl polars polar.avl --alpha 0 --run missing.run` | The `--run` file can't be read | 1 |
+| `ravl polars polar.avl --alpha 0 --strips 99` | polar.avl has 41 strips, not 99 | 1 |
+| `ravl polars polar.avl --alpha 0 --strips 3-1` | The strip range goes down | 2 |
+| `ravl polars polar.avl --alpha 0 --control slat=1` | polar.avl has no control named slat | 1 |
+| `ravl polars polar.avl --alpha 0 --polars missing.polars` | The `--polars` side file can't be read | 1 |
+| `ravl polars polar.avl --alpha 0 --design twist=1` | polar.avl has no design variables | 1 |
+| `ravl polars design.avl --alpha 0 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `ravl polars polar.avl --alpha 0 --design twist` | `--design` needs NAME=VAL | 2 |
+| `ravl replay plane.avl oper.keys` | Prints OPER's text for the keystrokes | 0 |
+| `ravl replay plane.avl missing.keys` | The keystroke file can't be read | 1 |
+| `ravl replay plane.avl` | The keystroke file is missing | 2 |
 | `ravl completions bash` | Prints the bash completion script | 0 |
 | `ravl completions tcsh` | Not a shell it knows | 2 |
+| `ravl grid polar.avl --polars polar.polars --fast --vary alpha=0:2:2` | `--polars` needs the full solve, not `--fast` | 2 |
+| `ravl solve polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `ravl trim polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `ravl derivs polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `ravl hinge polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `ravl shear polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `ravl loads polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `ravl run polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `ravl grid polar.avl --polars missing.polars --vary alpha=0:2:2` | The side file can't be read | 1 |

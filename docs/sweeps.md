@@ -1,7 +1,8 @@
 # Parametric sweeps
 
 RAVL solves many states of one geometry quickly (improvement plan Wave
-B). This page shows the library path; a CLI and a sweep file come later.
+B). This page shows the library path and `ravl grid`, its command line
+(below); a sweep file comes later.
 
 ## The pieces
 
@@ -112,6 +113,18 @@ no `csv` is named; nothing is written when the sweep fails.
 `progress(done, total)` callback, called after each set of design changes
 is solved (the last call is `(total, total)`; none for a refused sweep).
 The `ravl sweep` command only wires it up.
+
+## From the command line
+
+`ravl grid FILE.avl --vary VAR=FROM:TO:COUNT ...` runs `grid` and
+`solve_grid` about a run case's state (trimmed first when the case needs
+it, as `ravl solve` trims) and prints `table_csv`. The variables are
+`alpha` and `beta` (degrees), the rotation rate `wx`, `wy`, `wz` (geometry
+axes, per unit speed and length), `mach`, `xref` and the controls by name
+(degrees); `--fast` takes the fast path, `--derivatives` adds the
+derivative columns, `--states TABLE.csv` solves the states a table lists
+again (`read_table_csv`), and a state that fails keeps its error in the
+table (exit code 1). Recipes are in [cli-recipes.md](cli-recipes.md#grids-of-states).
 
 ## Tests
 

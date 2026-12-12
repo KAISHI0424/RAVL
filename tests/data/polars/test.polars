@@ -1,0 +1,5 @@
+# test.avl: polars for the wing and the stabilizer
+Wing, 1, root.csv
+Wing, 2, tip.csv
+H-stab, 1, root.csv
+H-stab, 2, root.csv

@@ -10,7 +10,8 @@ use std::path::PathBuf;
 use crate::exec::TrimError;
 use crate::listings::Listing;
 use crate::operx::{
-    OperSolver, execute, execute_all, last_listing_as, symmetry_lines, with_symmetry,
+    OperSolver, alpha_dot_listing, execute, execute_all, last_listing_as, symmetry_lines,
+    with_symmetry,
 };
 use crate::options::{OperOptions, options_menu};
 use crate::refmenu::{References, reference_menu};
@@ -432,6 +433,11 @@ fn run<'i>(
                 let mut text = String::new();
                 let r = options_menu(o, lines, &mut text);
                 out.extend(text_bytes(&text, cx.latin1));
+                // RAVL's own (T1065): MODE reads the rate-terms switch
+                // from the solver.
+                if let Some(s) = cx.solver.as_deref_mut() {
+                    s.rate_terms = o.rate_terms;
+                }
                 // Z, CC, CW and CS set LSOL false (RAVL: when they change a
                 // value).
                 if before != (o.izsym, o.zsym, o.cores)
@@ -444,7 +450,7 @@ fn run<'i>(
             c if cx.solver.is_some() && LISTINGS.iter().any(|(k, _)| *k == c) => {
                 let which = LISTINGS.iter().find(|(k, _)| *k == c).expect("matched").1;
                 let s = cx.solver.as_deref_mut().expect("checked");
-                let Some(text) = last_listing_as(
+                let Some(mut text) = last_listing_as(
                     s,
                     cx.tables,
                     *cx.irun,
@@ -455,6 +461,14 @@ fn run<'i>(
                     say(out, "* Execute flow calculation first!");
                     continue;
                 };
+                // RAVL's own (T1063): the alpha-dot block after ST's text
+                // when the options' AD switch is on.
+                if which == Listing::St
+                    && !use_mrf
+                    && cx.options.as_deref().is_some_and(|o| o.alpha_dot)
+                {
+                    text += &alpha_dot_listing(s).unwrap_or_default();
+                }
                 // GETFILE: the file name from the line, or asked (ASKS).
                 let name = if arg.is_empty() {
                     out.extend_from_slice(

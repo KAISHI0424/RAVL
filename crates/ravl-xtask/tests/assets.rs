@@ -40,13 +40,10 @@ fn the_command_line_is_the_programs() {
     // Spot checks that the summary is the parser's: every subcommand has a
     // line, and a few options users rely on are there.
     assert_eq!(text.lines().count(), subcommands().len());
-    for line in [
-        "check --json --controls --limits --names",
-        "diff-mrf --tol",
-        "completions",
-    ] {
+    for line in ["diff-mrf --tol", "completions"] {
         assert!(text.lines().any(|l| l == line), "{line}");
     }
+    assert!(text.starts_with("check --json --controls "));
     assert!(text.contains("\nsolve --case --run --alpha"));
     assert!(!text.contains("--help") && !text.contains("--version"));
 }

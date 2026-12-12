@@ -1,0 +1,64 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH ravl-grid 1  "ravl-grid 0.0.1" 
+.SH NAME
+ravl\-grid \- Solve a full\-factorial grid of states about a run case\*(Aqs state (a RAVL addition): every combination of the \-\-vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz\-plane values
+.SH SYNOPSIS
+\fBravl grid\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-design\fR] [\fB\-\-vary\fR] [\fB\-\-states\fR] [\fB\-\-fast\fR] [\fB\-\-polars\fR] [\fB\-\-derivatives\fR] [\fB\-\-json\fR] [\fB\-\-timing\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+.SH DESCRIPTION
+Solve a full\-factorial grid of states about a run case\*(Aqs state (a RAVL addition): every combination of the \-\-vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz\-plane values
+.SH OPTIONS
+.TP
+\fB\-\-case\fR \fI<N>\fR [default: 1]
+The run case whose state (trimmed when the case needs it) the grid varies, from 1
+.TP
+\fB\-\-run\fR \fI<FILE>\fR
+Read the run cases from this .run file instead of the one beside the .avl file
+.TP
+\fB\-\-design\fR \fI<NAME=VAL>\fR
+Set a design variable (AVL\*(Aqs DELDES) for the case\*(Aqs state and every state of the grid; may be given once per design variable (they are zero otherwise, as in AVL)
+.TP
+\fB\-\-vary\fR \fI<VAR=FROM:TO:COUNT>\fR
+A variable and its values: alpha or beta (degrees), wx, wy or wz (the rotation rate in geometry axes, per unit speed and length), mach, xref, or a control\*(Aqs name (degrees); give one \-\-vary per variable, the first changing slowest
+.TP
+\fB\-\-states\fR \fI<TABLE.csv>\fR
+Instead of \-\-vary, solve the states a table written by ravl grid lists (their alpha, beta, rotation rate and deflections; the Mach number and reference point are the run case\*(Aqs)
+.TP
+\fB\-\-fast\fR
+Solve the states in batches with a shared setup (equal to round\-off) instead of each alone
+.TP
+\fB\-\-polars\fR \fI<FILE>\fR
+Solve each state with the section polars this side file names (its lines and polar CSVs, as ravl solve \-\-polars reads them): their drag and moments at each strip\*(Aqs Reynolds number
+.TP
+\fB\-\-derivatives\fR
+Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma
+.TP
+\fB\-\-json\fR
+Print the table as one JSON object instead (see docs/cli\-json.md)
+.TP
+\fB\-\-timing\fR
+Print on stderr how many states and factorized setups the grid took, and how long each stage took
+.TP
+\fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
+Write the table into this file instead of standard output
+.TP
+\fB\-\-force\fR
+Replace an existing \-\-output file
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+<\fIFILE\fR>
+The .avl file (with the .run file beside it)
+.SH VERSION
+v0.0.1
+Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL\-3.0\-or\-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.

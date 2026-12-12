@@ -9,9 +9,13 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use ravl_cli::cli::{CaseArg, Sweep};
-use ravl_cli::dynamics::{Outcome, session_systems};
-use ravl_dyn::locus::{level_speed_locus, locus_table, mass_locus, root_locus};
+use ravl_cli::dynamics::{Outcome, session_systems_opts};
+use ravl_dyn::lagterms::with_rate_terms;
+use ravl_dyn::locus::{
+    inputs_locus_with, level_speed_inputs, locus_table, mass_inputs, sweep_inputs,
+};
 use ravl_dyn::sysmat::ip;
+use ravl_dyn::sysmat::{appmat, sysmat};
 use ravl_io::case::RunFile;
 
 use crate::modes::{load, wanted_cases};
@@ -30,7 +34,20 @@ pub enum Swept {
 /// Runs `ravl locus`: the table on stdout, warnings and errors on stderr.
 /// Exit code 1 when the files can't be read, the run case doesn't exist
 /// or gets no system, or a row of the sweep gets no eigenvalues.
-pub fn run(path: &Path, case: usize, swept: Swept, quiet: bool) -> ExitCode {
+///
+/// With `approximate` (task T949) each row's system is APPMAT's (Etkin's
+/// approximate expressions, the MODE menu's `C`; the residuals SYSMAT
+/// gives at the case kept) instead of SYSMAT's. With `rate_terms` (task
+/// T1109) each row's system also has the alpha-dot and beta-dot terms of
+/// the case's trimmed state (`ravl_dyn::lagterms::with_rate_terms` with
+/// that row's inputs).
+pub fn run(
+    path: &Path,
+    case: usize,
+    swept: Swept,
+    (approximate, rate_terms): (bool, bool),
+    quiet: bool,
+) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("ravl locus: {msg}");
         ExitCode::FAILURE
@@ -46,12 +63,12 @@ pub fn run(path: &Path, case: usize, swept: Swept, quiet: bool) -> ExitCode {
     if let Err(msg) = wanted_cases(CaseArg::One(case), n, &loaded.run_name) {
         return fail(msg);
     }
-    let outcomes = match session_systems(&loaded, &[case]) {
+    let outcomes = match session_systems_opts(&loaded, &[case], false, rate_terms) {
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };
-    let inputs = match outcomes.into_iter().next() {
-        Some((_, Outcome::System(cs))) => cs.inputs,
+    let (inputs, r, terms) = match outcomes.into_iter().next() {
+        Some((_, Outcome::System(cs))) => (cs.inputs, cs.system.r, cs.rate_terms),
         Some((_, Outcome::Skipped(lines))) => {
             for l in &lines {
                 eprintln!("ravl locus: {l}");
@@ -61,12 +78,34 @@ pub fn run(path: &Path, case: usize, swept: Swept, quiet: bool) -> ExitCode {
         None => return fail(format!("run case {case} got no system")),
     };
     let (label, rows) = match swept {
-        Swept::Speed(s) => ("velocity", root_locus(&inputs, ip::VEE, &s.values())),
-        Swept::LevelSpeed(s) => ("velocity", level_speed_locus(&inputs, &s.values())),
-        Swept::Mass(s) => ("mass", mass_locus(&inputs, &s.values())),
+        Swept::Speed(s) => ("velocity", Ok(sweep_inputs(&inputs, ip::VEE, &s.values()))),
+        Swept::LevelSpeed(s) => ("velocity", level_speed_inputs(&inputs, &s.values())),
+        Swept::Mass(s) => ("mass", Ok(mass_inputs(&inputs, &s.values()))),
     };
+    let singular = std::cell::Cell::new(None);
+    let rows = rows.and_then(|rows| {
+        let build = |p: &ravl_dyn::sysmat::SysInputs| {
+            let system = if approximate { appmat(p, r) } else { sysmat(p) }?;
+            match &terms {
+                // T1109: the trimmed state's rate terms with this row's
+                // speed, density and mass.
+                Some(t) => with_rate_terms(&system, p, t).map_err(|e| {
+                    singular.set(Some(e));
+                    Vec::new()
+                }),
+                None => Ok(system),
+            }
+        };
+        inputs_locus_with(&rows, build)
+    });
     let rows = match rows {
         Ok(r) => r,
+        Err(ravl_dyn::locus::LocusError::Refused(value, _)) if let Some(e) = singular.get() => {
+            return fail(format!(
+                "run case {case} of {}: {label} {value}: no rate terms: {e}",
+                loaded.run_name
+            ));
+        }
         Err(e) => return fail(format!("run case {case} of {}: {e}", loaded.run_name)),
     };
     let text = locus_table(label, &rows);

@@ -1,0 +1,491 @@
+//! `ravl polars FILE.avl --alpha A,B,...` (task T1138, a RAVL addition):
+//! each strip's polar over an alpha sweep about a run case's state, solved
+//! with the section polars beside the `.avl` file
+//! (`ravl_aero::polar::PolarSession::strip_polars_csv_for_with`).
+
+use std::io::Write;
+use std::path::Path;
+use std::process::ExitCode;
+
+use ravl_aero::polar::PolarSession;
+use ravl_aero::{AxisOptions, DirectError, Prepared, Session, TRIM_ITERATIONS};
+use ravl_io::case::{Case, RunFile, companion_path};
+use ravl_io::run::tables::Parameter;
+
+use ravl_cli::cli::CaseArg;
+use ravl_geom::mesh::Mesh;
+
+use crate::modes::{load_with_run, wanted_cases};
+use crate::solve::{SETUP_STAGE, TRIM_STAGE};
+
+/// What `ravl polars` sweeps: the alphas (degrees), and the options that
+/// change the points or the rows.
+pub struct State<'a> {
+    /// `--alpha`.
+    pub alphas: &'a [f64],
+    /// `--strips` (T1177): only these strips' rows.
+    pub strips: Option<&'a [usize]>,
+    /// `--mach` (T1179): every run case's Mach number.
+    pub mach: Option<f64>,
+    /// `--beta` (T1202): every point's sideslip (degrees).
+    pub beta: Option<f64>,
+    /// `--control NAME=DEG` (T1203): deflections set on every point.
+    pub controls: &'a [(String, f64)],
+    /// `--design NAME=VAL` (T1206): design variables (DELDES) set on every
+    /// point and in the trim.
+    pub designs: &'a [(String, f64)],
+    /// `--timing` (T1207): each case's stages on stderr.
+    pub timing: bool,
+}
+
+/// `ravl polars --timing` (T1207): the stage of the sweep's solves (and
+/// the strips' polars and table lookups).
+pub const SWEEP_STAGE: &str = "sweep (the polar solves of every alpha, the strips' polars)";
+
+/// Runs `ravl polars`: the CSV (or JSON) on stdout (or into `output`),
+/// notes and errors on stderr. With several run cases (`--case all` or a
+/// list, task T1168) `output` is a folder, made if missing, that gets
+/// `NAME_caseK.csv` (`.json` with `json`) for each case K, each path
+/// listed on stdout. Exit code 1 when the files can't be read, the case
+/// has no side file, a run case doesn't exist or can't be trimmed, a
+/// state doesn't solve, or a file can't be written.
+pub fn run(
+    path: &Path,
+    (case, run, given): (CaseArg, Option<&Path>, Option<&Path>),
+    state: State<'_>,
+    (output, force): (Option<&Path>, bool),
+    (json, quiet): (bool, bool),
+) -> ExitCode {
+    let State {
+        alphas,
+        strips,
+        mach,
+        beta,
+        controls,
+        designs,
+        timing,
+    } = state;
+    let fail = |msg: String| {
+        eprintln!("ravl polars: {msg}");
+        ExitCode::FAILURE
+    };
+    let several = !matches!(case, CaseArg::One(_));
+    if several && output.is_none() {
+        return fail(
+            "several run cases need --output DIR: each case's polars go into DIR/NAME_case<k>.csv"
+                .to_string(),
+        );
+    }
+    if let Some(out) = output
+        && !several
+        && !force
+        && std::fs::symlink_metadata(out).is_ok()
+    {
+        return fail(format!(
+            "{} exists; add --force to replace it",
+            out.display()
+        ));
+    }
+    // T1178: `--polars FILE`, or NAME.polars beside the .avl file.
+    let side = given.map_or_else(|| companion_path(path, "polars"), Path::to_path_buf);
+    if given.is_none() && !side.is_file() {
+        return fail(format!(
+            "{} has no side file {} beside it",
+            path.display(),
+            side.display()
+        ));
+    }
+    let loaded = match load_with_run(path, run, quiet, "polars") {
+        Ok(l) => l,
+        Err(code) => return code,
+    };
+    let n = match &loaded.run {
+        RunFile::Read { tables, .. } => tables.nrun,
+        _ => 0,
+    };
+    let cases = match wanted_cases(case, n, &loaded.run_name) {
+        Ok(c) => c,
+        Err(msg) => return fail(msg),
+    };
+    // T1203: each control named must be the configuration's.
+    let control_names = loaded.file.control_names();
+    let mut deflections = Vec::new();
+    for (wanted, deg) in controls {
+        match control_names.iter().position(|c| c == wanted) {
+            Some(i) => deflections.push((i, *deg)),
+            None => {
+                let list = if control_names.is_empty() {
+                    "it has none".to_string()
+                } else {
+                    format!("its controls: {}", control_names.join(", "))
+                };
+                return fail(format!(
+                    "--control {wanted}={deg}: {} has no control named {wanted:?} ({list})",
+                    path.display()
+                ));
+            }
+        }
+    }
+    // T1206: each design variable named must be the configuration's, as
+    // `ravl solve --design` checks them.
+    let design_names = loaded.file.design_names();
+    let mut deldes = vec![0.0; loaded.mesh.n_designs];
+    for (wanted, value) in designs {
+        match design_names.iter().position(|d| d == wanted) {
+            Some(i) => deldes[i] = *value,
+            None => {
+                let list = if design_names.is_empty() {
+                    "it has none".to_string()
+                } else {
+                    format!("its design variables: {}", design_names.join(", "))
+                };
+                return fail(format!(
+                    "--design {wanted}={value}: {} has no design variable named {wanted:?} \
+                     ({list})",
+                    path.display()
+                ));
+            }
+        }
+    }
+    // T1177: the strips asked for must be the lattice's.
+    let count = loaded.mesh.strips.len();
+    if let Some(k) = strips.and_then(|s| s.iter().find(|&&k| k > count)) {
+        return fail(format!(
+            "{} has {count} strip{}, not {k}",
+            path.display(),
+            if count == 1 { "" } else { "s" }
+        ));
+    }
+    // T1179: `--mach M` for every run case, as its run-file line would set
+    // it (the strips' Mach numbers, the lookups and any trim then use it).
+    let mut loaded = loaded;
+    if let (Some(m), RunFile::Read { tables, .. }) = (mach, &mut loaded.run) {
+        for ir in 0..tables.nrun {
+            tables.parval[ir][Parameter::Mach as usize] = m;
+        }
+    }
+    let mass_path = companion_path(path, "mass");
+    let case_files = Case {
+        avl_path: path.to_path_buf(),
+        avl: loaded.file,
+        mass: ravl_io::mass::read_mass_file(&mass_path).ok(),
+        mass_path,
+        run_path: run.map_or_else(|| companion_path(path, "run"), Path::to_path_buf),
+        run: loaded.run,
+    };
+    let explicit = match given {
+        None => None,
+        Some(g) => match crate::solve::read_polars(g, &case_files.avl, path) {
+            Ok(p) => Some(p),
+            Err(msg) => return fail(msg),
+        },
+    };
+    let sweep = Sweep {
+        path,
+        case: &case_files,
+        mesh: &loaded.mesh,
+        run_name: &loaded.run_name,
+        side: &side,
+        alphas,
+        strips,
+        beta,
+        deflections: &deflections,
+        deldes: &deldes,
+        timing,
+        json,
+        explicit: explicit.as_ref(),
+    };
+    if !several {
+        let text = match sweep.text(cases[0]) {
+            Ok(t) => t,
+            Err(msg) => return fail(msg),
+        };
+        return match write(output, force, &text) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(msg) => fail(msg),
+        };
+    }
+    let dir = output.expect("checked above");
+    if let Err(e) = std::fs::create_dir_all(dir) {
+        return fail(format!("can't make {}: {e}", dir.display()));
+    }
+    let stem = path
+        .file_stem()
+        .map_or_else(|| "polars".into(), |s| s.to_string_lossy().into_owned());
+    let ext = if json { "json" } else { "csv" };
+    for k in cases {
+        let file = dir.join(format!("{stem}_case{k}.{ext}"));
+        let text = match sweep.text(k) {
+            Ok(t) => t,
+            Err(msg) => return fail(msg),
+        };
+        if let Err(msg) = write(Some(&file), force, &text) {
+            return fail(msg);
+        }
+        println!("{}", file.display());
+    }
+    ExitCode::SUCCESS
+}
+
+/// Writes `text` into `out` (an existing file refused unless `force`), or
+/// onto stdout.
+fn write(out: Option<&Path>, force: bool, text: &str) -> Result<(), String> {
+    match out {
+        Some(out) => if force {
+            std::fs::write(out, text.as_bytes())
+        } else {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(out)
+                .and_then(|mut f| f.write_all(text.as_bytes()))
+        }
+        .map_err(|e| {
+            let why = if e.kind() == std::io::ErrorKind::AlreadyExists {
+                "it exists; add --force to replace it".to_string()
+            } else {
+                e.to_string()
+            };
+            format!("can't write {}: {why}", out.display())
+        }),
+        None => std::io::stdout()
+            .lock()
+            .write_all(text.as_bytes())
+            .map_err(|e| format!("can't write the output: {e}")),
+    }
+}
+
+/// One `ravl polars` run: the case, its lattice and the sweep asked for.
+struct Sweep<'a> {
+    path: &'a Path,
+    case: &'a Case,
+    mesh: &'a Mesh,
+    run_name: &'a str,
+    side: &'a Path,
+    alphas: &'a [f64],
+    strips: Option<&'a [usize]>,
+    /// `--beta DEG` (T1202): every point's sideslip instead of the case's.
+    beta: Option<f64>,
+    /// `--control` (T1203): (control index, degrees) set on every point.
+    deflections: &'a [(usize, f64)],
+    /// `--design` (T1206): DELDES, one per design variable.
+    deldes: &'a [f64],
+    /// `--timing` (T1207).
+    timing: bool,
+    json: bool,
+    /// `--polars FILE` (T1178), read; `None` for NAME.polars beside the
+    /// .avl file.
+    explicit: Option<&'a crate::solve::Polars>,
+}
+
+impl Sweep<'_> {
+    /// Run case `k`'s (from 1) sweep as CSV or JSON, its clamp notes
+    /// printed on stderr (T1169), or the error message.
+    fn text(&self, k: usize) -> Result<String, String> {
+        let (path, file, mesh) = (self.path, &self.case.avl, self.mesh);
+        let session = match self.explicit {
+            None => match PolarSession::for_case(self.case, mesh, k - 1) {
+                Ok(Some(s)) => s,
+                Ok(None) => unreachable!("the side file is there"),
+                Err(e) => return Err(format!("run case {k} of {}: {e}", path.display())),
+            },
+            // The given side file with the run case's strip conditions,
+            // as `PolarSession::for_case` builds them for NAME.polars.
+            Some(p) => {
+                let RunFile::Read { tables, .. } = &self.case.run else {
+                    unreachable!("load refuses a case without run cases")
+                };
+                let conditions = ravl_aero::polar::strip_conditions_in_units(
+                    mesh,
+                    &tables.parval[k - 1],
+                    p.scales,
+                )
+                .map_err(|e| format!("run case {k} of {}: {e}", self.run_name))?;
+                PolarSession::new(p.span.clone(), file, mesh, conditions)
+                    .map_err(|e| format!("run case {k} of {}: {e}", path.display()))?
+            }
+        };
+        // The run case's state: as given, or trimmed from a fresh session.
+        let axes = AxisOptions::default();
+        let deldes = self.deldes;
+        let run = &self.case.run;
+        let mut stages: Vec<(&str, std::time::Duration)> = Vec::new();
+        let begun = std::time::Instant::now();
+        let base = match ravl_aero::operating_point(run, &file.header, mesh.n_controls, k - 1, axes)
+        {
+            Ok(p) => p,
+            Err(DirectError::Trimmed { .. }) => {
+                let c = ravl_aero::case_constraints(run, &file.header, mesh.n_controls, k - 1)
+                    .map_err(|e| format!("{}: {e}", self.run_name))?;
+                let start = std::time::Instant::now();
+                let trimmed = Session::new().exec(file, mesh, &c, deldes, TRIM_ITERATIONS, axes);
+                stages.push((TRIM_STAGE, start.elapsed()));
+                trimmed
+                    .map_err(|e| {
+                        format!(
+                            "run case {k} of {}: {}",
+                            self.run_name,
+                            e.to_string().trim_end()
+                        )
+                    })?
+                    .point
+            }
+            Err(e) => return Err(format!("{}: {e}", self.run_name)),
+        };
+        let points: Vec<_> = self
+            .alphas
+            .iter()
+            .map(|a| {
+                let mut p = base.clone();
+                p.alpha = a.to_radians();
+                if let Some(b) = self.beta {
+                    p.beta = b.to_radians();
+                }
+                for &(i, deg) in self.deflections {
+                    p.delcon[i] = deg;
+                }
+                p
+            })
+            .collect();
+        let start = std::time::Instant::now();
+        let prep = Prepared::new(file, mesh, base.mach, base.xyz_ref, base.xyz_ref)
+            .map_err(|e| format!("can't solve run case {k}: {e}"))?;
+        stages.push((SETUP_STAGE, start.elapsed()));
+        let start = std::time::Instant::now();
+        let csv = session
+            .strip_polars_csv_for_with(&prep, file, mesh, &points, deldes)
+            .map_err(|e| format!("run case {k} of {}: {e}", path.display()))?;
+        stages.push((SWEEP_STAGE, start.elapsed()));
+        if self.timing {
+            let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
+            for (name, d) in &stages {
+                eprintln!("ravl polars: case {k}: {name} {:.3} ms", ms(*d));
+            }
+            eprintln!("ravl polars: case {k}: total {:.3} ms", ms(begun.elapsed()));
+        }
+        // T1169: the strips whose lookups went past a table's edge at each
+        // alpha, as `solve --polars` notes them (the same solves: the
+        // session is not swept, so every strip's Mach number is the run
+        // case's, and the design variables of `--design`, as
+        // `strip_polars_csv_for_with` solves).
+        let clamps = ravl_aero::polar::solve_batch_with_polars_clamps(
+            &prep,
+            file,
+            mesh,
+            &points,
+            deldes,
+            Some(&session.polars),
+            &session.conditions.reynolds,
+        );
+        for (a, r) in self.alphas.iter().zip(&clamps) {
+            if let Ok((_, c)) = r
+                && !c.is_empty()
+            {
+                eprintln!(
+                    "ravl polars: warning: run case {k} of {} at alpha {a}: {}",
+                    path.display(),
+                    crate::solve::clamp_note(c)
+                );
+            }
+        }
+        // T1177: only the strips asked for, in their order.
+        let csv = match self.strips {
+            None => csv,
+            Some(list) => {
+                let mut lines = csv.lines();
+                let mut out = String::from(lines.next().unwrap_or_default());
+                out.push('\n');
+                let rows: Vec<&str> = lines.collect();
+                for &j in list {
+                    let head = format!("{j},");
+                    for row in rows.iter().filter(|r| r.starts_with(&head)) {
+                        out.push_str(row);
+                        out.push('\n');
+                    }
+                }
+                out
+            }
+        };
+        // T1218: every design variable of the case with its value.
+        let designs: Vec<(String, f64)> = file
+            .design_names()
+            .into_iter()
+            .map(str::to_string)
+            .zip(self.deldes.iter().copied())
+            .collect();
+        Ok(if self.json {
+            let mut t = polars_json(
+                &csv,
+                self.alphas,
+                (path, self.run_name, self.side),
+                k,
+                &designs,
+            )
+            .to_string();
+            t.push('\n');
+            t
+        } else {
+            csv
+        })
+    }
+}
+
+/// The sweep's CSV as `ravl polars --json` gives it (T1166,
+/// docs/schema/polars.schema.json): one object per alpha, in the order
+/// given, its `alpha` the value given, with every strip's numbers as the
+/// CSV has them (they read back to the same bits); a strip without a
+/// section table has null `table_cd` and `table_cm`.
+fn polars_json(
+    csv: &str,
+    given: &[f64],
+    (path, run, side): (&Path, &str, &Path),
+    case: usize,
+    designs: &[(String, f64)],
+) -> serde_json::Value {
+    use crate::solve::number;
+    use serde_json::{Map, Value, json};
+    let n_alpha = given.len();
+    let mut alphas: Vec<Vec<Value>> = vec![Vec::new(); n_alpha];
+    for (k, line) in csv.lines().skip(1).enumerate() {
+        let f: Vec<&str> = line.split(',').collect();
+        let num = |i: usize| -> Value {
+            if f[i].is_empty() {
+                Value::Null
+            } else {
+                number(f[i].parse::<f64>().expect("the CSV's own number"))
+            }
+        };
+        let mut strip = Map::new();
+        strip.insert(
+            "strip".into(),
+            json!(f[0].parse::<usize>().expect("the CSV's strip")),
+        );
+        for (i, key) in [
+            (1, "re"),
+            (2, "mach"),
+            (4, "cl"),
+            (5, "cd"),
+            (6, "cm"),
+            (7, "table_cd"),
+            (8, "table_cm"),
+        ] {
+            strip.insert(key.into(), num(i));
+        }
+        alphas[k % n_alpha].push(Value::Object(strip));
+    }
+    json!({
+        "file": path.display().to_string(),
+        "run": run,
+        "case": case,
+        "designs": designs
+            .iter()
+            .map(|(name, v)| (name.clone(), number(*v)))
+            .collect::<Map<String, Value>>(),
+        "polars": side.display().to_string(),
+        "alphas": given
+            .iter()
+            .zip(alphas)
+            .map(|(&a, strips)| json!({"alpha": number(a), "strips": strips}))
+            .collect::<Vec<_>>(),
+    })
+}

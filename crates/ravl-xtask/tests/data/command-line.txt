@@ -1,17 +1,20 @@
-check --json --controls --limits --names
+check --json --controls --designs --limits --names --solve --polars
 mass --avl --json --apparent
 fmt --check --write
 runcases --avl --json --needs-trim --case
 stl --output --format --ascii --chord-points --sharp-te --body-points --scale --info
 diff-mrf --tol
-solve --case --run --alpha --beta --mach --control --design --surfaces --strips --elements --bodies --json --mrf --trace --timing --listing --output --force --quiet
-derivs --case --run --alpha --beta --mach --control --design --body --mixed --mrf --json --output --force --quiet
-hinge --case --run --alpha --beta --mach --control --design --mrf --json --output --force --quiet
-modes --case --json --eig --table --animate --quiet
-trim --case --run --alpha --beta --mach --control --design --max-iterations --cl --mrf --json --output --force --quiet
-shear --case --run --alpha --beta --mach --control --design --mrf --json --output --force --quiet
-run --avl --json --output --force --quiet
-loads --case --q --output --force
-response --case --control --gust --step --doublet --time --dt --degrees --quiet
-locus --case --speed --level --mass --quiet
+solve --case --run --alpha --beta --mach --control --design --polars --surfaces --strips --elements --bodies --json --mrf --trace --timing --listing --output --force --quiet
+derivs --case --run --alpha --beta --mach --control --design --body --mixed --alpha-dot --mrf --polars --json --output --force --quiet
+hinge --case --run --alpha --beta --mach --control --design --mrf --polars --json --output --force --quiet
+modes --case --json --eig --table --approximate --rate-terms --polars --animate --dt-frame --movie-time --quiet
+trim --case --run --alpha --beta --mach --control --design --max-iterations --polars --cl --mrf --json --output --force --quiet
+shear --case --run --alpha --beta --mach --control --design --mrf --polars --json --output --force --quiet
+run --avl --json --polars --design --output --force --quiet
+loads --case --run --q --polars --design --json --resultant --output --force
+grid --case --run --design --vary --states --fast --polars --derivatives --json --timing --output --force --quiet
+response --case --control --gust --step --doublet --time --dt --degrees --approximate --rate-terms --quiet
+locus --case --speed --level --mass --approximate --rate-terms --quiet
+polars --case --run --polars --strips --alpha --mach --beta --control --design --timing --output --force --json --quiet
+replay --dir --check
 completions

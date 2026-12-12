@@ -59,6 +59,23 @@ AVL refuses the file, or RAVL can't read it (exit code 1):
 `--names` (T609: AVL's "Building surface: ..." lines before the text
 report) has no JSON form: with `--json` it changes nothing.
 
+## `ravl check --json --designs <file.avl>` (T1269)
+
+A file that loads gets one more key, `designs_used`: each `DESIGN` line of
+the file in order (the text form prints one line each).
+
+```json
+"designs_used":[{"name":"Des1","section":1,"surface":1,"surface_name":"WING","weight":1.0}]
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `name` | string | The design variable the line names |
+| `surface` | number | The surface's number in the file, from 1 (YDUPLICATE images not counted) |
+| `surface_name` | string | Its name |
+| `section` | number | The section's number in its surface, from 1 |
+| `weight` | number | The incidence change per unit design variable (1 when the line gives none) |
+
 ## `ravl check --json --controls <file.avl>` (T279)
 
 A file that loads gets one more key, `controls`: AVL's control variables
@@ -91,6 +108,25 @@ text output lists the mass file's warnings and one summary line after the
 
 ```text
 plane.mass: mass 0.1773 slug, C.G. 0.02463 0 0.2239 ft, 1 item, 0 warnings
+```
+
+## `ravl check --json --polars <side file> <file.avl>` (T1161)
+
+With `--polars FILE`, a file that loads also gets a `polars` object: the
+side file as given (`file`) and, as the text's line says it,
+`sections_with_polar`, `sections` and `tables`, and (T1132) `summary`:
+per surface (file order) and section, `surface`, `section` (from 1),
+`table` (from 0, `null` for none) and that table's `reynolds`, `mach` and
+`cl` ranges as `[smallest, largest]` (zeros without a polar), the lines
+the text prints after its count, and (T1176) `uncovered_strips`: the
+strips (from 1) no section polar covers, as the text's note names them;
+or, when the side file stops, `error`
+with its `line` and `message` (`line` is `null` when the file can't be
+read), and exit code 1. Without `--polars`, a side file `<name>.polars`
+beside the `.avl` file is reported the same way:
+
+```text
+{"file":"section.polars","sections":2,"sections_with_polar":2,"summary":[{"cl":[-0.3,0.9],"mach":[0.0,0.0],"reynolds":[500000.0,2000000.0],"section":1,"surface":"WING","table":0},...],"tables":2,"uncovered_strips":[]}
 ```
 
 ## `ravl check --json --limits <file.avl>` (T257)
@@ -216,7 +252,7 @@ The schema is `docs/schema/solve.schema.json`. For `test.avl`, shortened
 (`...`):
 
 ```text
-{"cases":[{"axes":"standard","case":1,"configuration":"Plane Vanilla","controls":[{"deflection":0.0,"name":"flap"},...],"counts":{"strips":41,"surfaces":5,"vortices":294},"designs":[],"reference":{"Bref":10.0,"Cref":1.0,"Sref":8.0,"xyz":[0.5,0.0,0.0]},"state":{"Mach":0.0,"alpha":0.0,...},"surfaces":[{"CD":0.009737505646811436,...,"name":"Wing","strips":[{"Xle":0.0008555138625701231,...,"number":1,"xcp":0.3412965126329519},...]},...],"title":"-unnamed-","totals":{"CD":...,...},"trim":[{"alpha":0.0,"beta":0.0,"deflections":[0.0,0.0,0.0,0.0],"largest_residual":0.0,...}]}],"file":"test.avl","run":"test.run","skipped":[]}
+{"cases":[{"axes":"standard","case":1,"configuration":"Plane Vanilla","controls":[{"deflection":0.0,"name":"flap"},...],"counts":{"strips":41,"surfaces":5,"vortices":294},"designs":[],"reference":{"Bref":10.0,"Cref":1.0,"Sref":8.0,"xyz":[0.5,0.0,0.0]},"state":{"Mach":0.0,"alpha":0.0,...},"surfaces":[{"CD":0.009737505646811436,...,"name":"Wing","strips":[{"Xle":0.0008555138625701231,...,"number":1,"xcp":0.3412965126329519},...]},...],"title":"-unnamed-","totals":{"CD":...,...},"trim":[{"alpha":0.0,"beta":0.0,"deflections":[0.0,0.0,0.0,0.0],"largest_residual":0.0,...}],"warnings":[]}],"file":"test.avl","run":"test.run","skipped":[]}
 ```
 
 | Key | Type | Meaning |
@@ -225,6 +261,7 @@ The schema is `docs/schema/solve.schema.json`. For `test.avl`, shortened
 | `run` | string or `null` | The `.run` file read, or `null` without one (AVL's one default case) |
 | `cases` | array | The cases solved, in order, below |
 | `skipped` | array | One `{"case", "message"}` per case whose trim fails (the text's message, AVL's "Cannot trim" or "Trim convergence failed"); exit code 1 when not empty |
+| `polars` | string | Only with `--polars FILE` (T1101): the side file as given; the totals and strips then hold the section polars' drag and moments |
 
 Each case holds:
 
@@ -253,6 +290,13 @@ Each case holds:
   `qc/2V`, `rb/2V`, then each deflection), and the constraint residuals
   there with their largest magnitude. A direct case lists the one step
   EXEC takes on it (its numbers come from the direct solve);
+- `warnings` (T940): RAVL's own solver warnings for the case, as the text
+  `ravl solve` also prints on stderr (T1015), such as a nearly singular
+  influence matrix; AVL gives none, so it is usually empty;
+- `clamped` (T1171), only with `--polars`: one object per strip whose
+  section polar lookups went past a table's edge at the solved state
+  (`strip`, from 1, and booleans `cl`, `reynolds`, `mach` for what was
+  outside), the strips the stderr warning names; empty when none did;
 - each strip: `number` (from 1, across surfaces), `Xle`, `Yle`, `Zle`,
   `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`,
   `cm_LE` (the FS listing's columns) and `xcp` (`0.25 - cm_c4/cl`, or 999
@@ -275,7 +319,7 @@ message (exit code 1).
 For `plane.avl` (trimmed in 3 steps), shortened (`...`):
 
 ```text
-{"cases":[{"axes":"standard","case":1,"configuration":"Plane Vanilla","controls":[{"deflection":-2.6914097853543155e-17,"name":"aileron"},...],"counts":{"strips":56,"surfaces":5,"vortices":56},"designs":[],"reference":{"Bref":15.0,"Cref":1.0,"Sref":12.0,"xyz":[0.02463,0.0,0.2239]},"state":{"Mach":0.0,"alpha":-0.14549597427473168,...},"surfaces":[...],"title":"-unnamed-","totals":{"CD":0.01103301984417777,...},"trim":[{"alpha":0.0,"beta":0.0,...},...]}],"file":"plane.avl","run":"plane.run","skipped":[]}
+{"cases":[{"axes":"standard","case":1,"configuration":"Plane Vanilla","controls":[{"deflection":-2.6914097853543155e-17,"name":"aileron"},...],"counts":{"strips":56,"surfaces":5,"vortices":56},"designs":[],"reference":{"Bref":15.0,"Cref":1.0,"Sref":12.0,"xyz":[0.02463,0.0,0.2239]},"state":{"Mach":0.0,"alpha":-0.14549597427473168,...},"surfaces":[...],"title":"-unnamed-","totals":{"CD":0.01103301984417777,...},"trim":[{"alpha":0.0,"beta":0.0,...},...],"warnings":[]}],"file":"plane.avl","run":"plane.run","skipped":[]}
 ```
 
 ## `ravl derivs --json <file.avl>` (T735)
@@ -289,7 +333,9 @@ numbers at full precision with the geometry JSON's rules. The schema is
 {"cases":[{"case":1,"controls":[{"CD":0.0017414141978190436,"CDff":0.0020613091003492587,"CL":0.04868550012404644,...,"name":"flap"},...],"derivatives":{"CDa":0.1978418443212564,...},"designs":[],"listing":"ST","neutral_point":0.5991350812171977,"spiral":1.6542724032275364}],"file":"test.avl","run":"test.run","skipped":[]}
 ```
 
-`file`, `run` and `skipped` are as for `ravl solve --json`. Each case
+`file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
+`ravl solve --json`, and so is each case's `clamped` (with `--polars`,
+T1174). Each case
 holds `case` (from 1), `listing` and the listing's numbers under AVL's
 names:
 
@@ -301,6 +347,10 @@ names:
   file's order, its `name` and `CL`, `CY`, `CD`, `Cl`, `Cm`, `Cn`, `CDff`
   and `e` (the `CLd01` ... `ed01` lines); `neutral_point` (Xnp) and
   `spiral` (Clb Cnr / Clr Cnb) are `null` where AVL prints neither;
+- with `--alpha-dot` (T1115), `"ST"` cases also hold `alpha_dot`: the
+  numbers of RAVL's alpha-dot block, `CLad`, `CYad`, `CDad`, `Clad`,
+  `Cmad`, `Cnad` (per alpha-dot Cref/2V) and `CLbd` ... `Cnbd` (per
+  beta-dot Bref/2V), in ST's axes;
 - `"SB"` (`--body`; AVL's geometry-axis derivatives): `derivatives` holds
   `CXu` ... `Cnr`, each of `CX`, `CY`, `CZ`, `Cl`, `Cm`, `Cn` by `u`, `v`,
   `w`, `p`, `q` and `r`; `controls` and `designs` hold per variable its
@@ -320,7 +370,9 @@ shortened (`...`):
 {"cases":[{"Cref":11.0,"Sref":1260.0,"case":1,"density":0.38,"hinges":[{"chinge":-0.005992503801956348,"deflection":0.0,"moment":-986291.2195044905,"name":"slat"},...],"velocity":250.0}],"file":"b737.avl","run":"b737.run","skipped":[]}
 ```
 
-`file`, `run` and `skipped` are as for `ravl solve --json`. Each case
+`file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
+`ravl solve --json`, and so is each case's `clamped` (with `--polars`,
+T1174). Each case
 holds `case` (from 1), `Sref` and `Cref` (the `.avl` file's), `density`
 and `velocity` (the run case's; 1 and 0 without a run file, as AVL starts
 up), and `hinges`: per control, in the `.avl` file's order, its `name`,
@@ -343,7 +395,9 @@ schema is `docs/schema/shear.schema.json`. For `test.avl`, shortened
 {"cases":[{"Bref":10.0,"CL":0.8111742074152352,"Mach":0.0,"Sref":8.0,"alpha":0.0,"beta":0.0,"case":1,"surfaces":[{"name":"Wing","stations":[{"moment":0.09863675641283225,"shear":0.4421124743718276,"y":0.0},...],"y_max":1.0,"y_min":0.0},...],"title":"Plane Vanilla"}],"file":"test.avl","run":"test.run","skipped":[]}
 ```
 
-`file`, `run` and `skipped` are as for `ravl solve --json`. Each case
+`file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
+`ravl solve --json`, and so is each case's `clamped` (with `--polars`,
+T1174). Each case
 holds `case` (from 1), the listing's header: `title` (the `.avl` title),
 `Mach`, `alpha` and `beta` (degrees), `CL` (CLtot), `Sref` and `Bref`;
 and `surfaces`, in the `.avl` file's order (images included), each with
@@ -361,13 +415,15 @@ numbers at full precision with the geometry JSON's rules. The schema is
 shortened (`...`):
 
 ```text
-{"cases":[{"case":1,"eigenvalues":[{"im":0.0,"re":-17.42136119924572},{"im":4.013370295857137,"re":-9.722536698060365},...],"modes":[{"damping_ratio":1.0,"im":0.0,"name":"roll","natural_frequency":17.42136119924572,"period":null,"re":-17.42136119924572,...,"vector":[{"im":0.0,"re":9.642678976182976e-10,"state":"u"},{"im":0.0,"re":-6.7969248928609355e-09,"state":"w"},...]},...],"state":{"alpha":5.0,"beta":0.0,"mass":1.2502,"velocity":6.54829}}],"file":"supra.avl","run":"supra.run","skipped":[]}
+{"cases":[{"case":1,"eigenvalues":[{"im":0.0,"re":-17.42136119924572},{"im":4.013370295857137,"re":-9.722536698060365},...],"modes":[{"damping_ratio":1.0,"im":0.0,"name":"roll","natural_frequency":17.42136119924572,"period":null,"re":-17.42136119924572,...,"vector":[{"im":0.0,"re":9.642678976182976e-10,"state":"u"},{"im":0.0,"re":-6.7969248928609355e-09,"state":"w"},...]},...],"state":{"alpha":5.0,"beta":0.0,"mass":1.2502,"velocity":6.54829}}],"file":"supra.avl","run":"supra.run","skipped":[],"system":"full"}
 ```
 
 | Key | Type | Meaning |
 |-----|------|---------|
 | `file` | string | The `.avl` file's name as given |
 | `run` | string | The `.run` file read (`ravl modes` needs one) |
+| `system` | string | T946: `full` (SYSMAT's system, the MODE menu's `N`) or `approximate` (APPMAT's, `C`, with `--approximate`) |
+| `rate_terms` | `true` | Only with `--rate-terms` (T1107): each system holds RAVL's alpha-dot and beta-dot terms |
 | `cases` | array | The cases with eigenvalues, in order, below |
 | `skipped` | array | One `{"case", "message"}` per case asked for that got none: its trim failed, it is ill-posed, or its mass or inertia is zero (the text output's first stderr line for it, without `ravl modes: `); exit code 1 when not empty |
 
@@ -388,3 +444,91 @@ and `state`: the trimmed `alpha` and `beta` (degrees) and the run case's
 `velocity` and `mass` parameters. In JSON
 mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.
+
+## `ravl grid --json <file.avl> --vary ...` (T952)
+
+The states of `ravl grid` as one object instead of the CSV, the numbers
+as the CSV has them (full precision, with the geometry JSON's rules). The
+schema is `docs/schema/grid.schema.json`. For `test.avl` with
+`--vary alpha=0:2:2`, shortened (`...`):
+
+```text
+{"case":1,"controls":["flap","aileron","elevator","rudder"],"derivatives":false,"file":"test.avl","rows":[{"alpha":0.0,"beta":0.0,"delcon":[0.0,0.0,0.0,0.0],"derivatives":null,"error":null,"outputs":{"CD":0.014573219788971033,"CDff":0.01721388455613786,"CL":0.8111742074152352,...,"e":0.9613154167410527},"wrot":[0.0,0.0,0.0]},...],"run":"test.run"}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `file` | string | The `.avl` file's name as given |
+| `run` | string or null | The `.run` file read, or null without one (AVL's default case) |
+| `case` | integer | The run case whose state the grid varies, from 1 |
+| `controls` | array | The control names, in the order of each row's `delcon` |
+| `derivatives` | boolean | Whether the solved rows carry `derivatives` (`--derivatives`) |
+| `rows` | array | One object per state, in the CSV's order (the first `--vary` slowest) |
+| `polars` | string | Only with `--polars FILE` (T1113): the side file as given; the outputs then hold the section polars' drag and moments |
+
+Each row holds `alpha` and `beta` (radians), `wrot` (the rotation rate in
+geometry axes, per unit speed and length, as the CSV's `wx`, `wy`, `wz`),
+`delcon` (degrees), `outputs` (`CL`, `CD`, `CY` in stability axes, `Cl`,
+`Cm`, `Cn` in body axes, `CLff`, `CDff`, `CYff` and the span efficiency
+`e`; null for a state that failed), `derivatives` (`CLa`, `CYb`, `Clp`,
+`Cmq`, `Cnr`, `Cma` as the `ST` listing gives them, with `--derivatives`;
+else null) and `error` (the state's error text, else null). A failed state
+gives exit code 1 after the output, as the CSV does. With `--polars`
+(T1172) each row also holds `clamped`: the strips whose section polar
+lookups went past a table's edge at that state, as `ravl solve --json`
+gives them for a case (T1171); empty for a failed state.
+
+## `ravl polars --json <file.avl> --alpha ...` (T1166)
+
+The strip polar sweep of `ravl polars` as one object instead of the CSV,
+the numbers as the CSV has them (full precision, with the geometry JSON's
+rules). The schema is `docs/schema/polars.schema.json`. For a copy of
+`test.avl` with its side file, `--alpha 0,4`, shortened (`...`):
+
+```text
+{"alphas":[{"alpha":0.0,"strips":[{"cd":0.022747652315728565,"cl":0.5782872703019577,"cm":-0.022363854292215136,"mach":0.0,"re":2050269.5977858643,"strip":1,"table_cd":0.010203599455420365,"table_cm":-0.02464048582898194},...]},...],"case":1,"designs":{},"file":"polar.avl","polars":"polar.polars","run":"polar.run"}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `file` | string | The `.avl` file's name as given |
+| `run` | string | The `.run` file read beside it |
+| `case` | integer | The run case whose state the sweep varies, from 1 |
+| `designs` | object | Every design variable of the case and its value (`--design`, zero otherwise); empty without design variables |
+| `polars` | string | The side file beside the `.avl` file (NAME.polars) |
+| `alphas` | array | One object per `--alpha` value, in the order given: `alpha` (degrees) and `strips` |
+
+Each strip holds `strip` (its number, from 1), `re` (the Reynolds number),
+`mach`, `cl`, `cd` and `cm` (the strip's coefficients with the polars),
+and `table_cd` and `table_cm` (its section table's cd and cm at that cl,
+or null for a strip without a table).
+
+## `ravl loads --json <file.avl>` (T1210)
+
+The loads of `ravl loads` as one object instead of the CSV, the numbers
+as the CSV has them (full precision, with the geometry JSON's rules). The
+schema is `docs/schema/loads.schema.json`. For `vanilla.avl` run case 5,
+shortened (`...`):
+
+```text
+{"case":5,"designs":{},"file":"vanilla.avl","loads":[{"force":[-0.012303624370063472,-0.0033887165886221206,0.019362409299988143],"kind":"surface","point":[0.00935439727136221,0.021387846564253077,0.004277569312850615],"strip_or_segment":0,"surface_or_body":0,"vortex":0},...],"q":1.0,"run":"vanilla.run"}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `file` | string | The `.avl` file's name as given |
+| `run` | string or null | The `.run` file read (`--run`, or the one beside the `.avl` file), or null without one |
+| `case` | integer | The run case, from 1 |
+| `designs` | object | Every design variable of the case and its value (`--design`, zero otherwise); empty without design variables |
+| `q` | number | The dynamic pressure the forces are multiplied by (`--q`) |
+| `loads` | array | One object per load, in the CSV's order |
+| `polars` | string | Only with `--polars FILE`: the side file as given; the viscous loads then hold the polars' drag |
+| `clamped` | array | Only with `--polars FILE`: the strips whose polar lookups went past a table's edge at the case's state, one object each (`strip`, and `cl`, `reynolds`, `mach` true for what was outside), as in the listings' JSON |
+| `resultant` | object | Only with `--resultant`: for each kind of load present (`surface`, `viscous`, `body`) and for all of them (`total`), `force` and `moment` (about the reference point) summed, as the stderr lines give them |
+
+Each load holds `kind` (`surface`, `viscous` or `body`), `surface_or_body`
+and `strip_or_segment` (from 0), `vortex` (from 0 for a surface element,
+null for the other two kinds), `point` and `force` (x, y, z in geometry
+axes). With several run cases and `--output DIR`, each case's object goes
+into `DIR/NAME_caseK.json`.
+

@@ -99,10 +99,19 @@ fn help_lists_every_subcommand() {
                 "  loads        Write the aerodynamic load of every vortex, strip drag polar and body segment of a run case's solved (or trimmed) state as CSV, for a structural model (see docs/loads.md)",
             ))
             .stdout(predicate::str::contains(
+                "  grid         Solve a full-factorial grid of states about a run case's state (a RAVL addition): every combination of the --vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz-plane values",
+            ))
+            .stdout(predicate::str::contains(
                 "  response     Print the time history of a run case's linear dynamics (the state-space system `ravl modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states",
             ))
             .stdout(predicate::str::contains(
                 "  locus        Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode",
+            ))
+            .stdout(predicate::str::contains(
+                "  polars       Write each strip's polar over an alpha sweep (a RAVL addition): the run case's state solved with the section polars beside the .avl file (NAME.polars) at each alpha, every strip's Reynolds and Mach number, alpha, cl, cd and cm with its table's cd and cm at that cl, as CSV",
+            ))
+            .stdout(predicate::str::contains(
+                "  replay       Feed an AVL keystroke file (what one types after starting avl FILE) through RAVL's replays of AVL's OPER and MODE menus and print their terminal text (a RAVL addition); a command RAVL does not replay stops it with exit code 2",
             ))
             .stdout(predicate::str::contains(
                 "  completions  Print a completion script for ravl's subcommands and options in the given shell's language (install it as the shell's docs say)",
@@ -118,10 +127,13 @@ fn help_lists_every_subcommand() {
         ))
         .stdout(predicate::str::contains("<FILE>  The .avl file"))
         .stdout(predicate::str::contains(
-            "--json      Print the result as one JSON object (see docs/cli-json.md)",
+            "--json           Print the result as one JSON object (see docs/cli-json.md)",
         ))
         .stdout(predicate::str::contains(
-            "--controls  After the report, print AVL's variable/constraint table with the D1 ... Dn control variables, as OPER first shows it",
+            "--polars <FILE>  Also check a section-polar side file against the .avl file",
+        ))
+        .stdout(predicate::str::contains(
+            "--controls       After the report, print AVL's variable/constraint table with the D1 ... Dn control variables, as OPER first shows it",
         ));
 }
 

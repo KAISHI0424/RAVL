@@ -125,11 +125,15 @@ pub enum Outcome<'a> {
         file: &'a AvlFile,
         latin1: bool,
         controls: bool,
+        /// With `--designs` (T1269): add [`json_designs`]' list.
+        designs: bool,
         /// With `--limits`: the file's counts against AVL's array limits.
         limits: Option<Vec<ravl_geom::input::LimitUse>>,
         /// `<name>.mass` beside the file, if any (T298): `ravl mass --json`'s
         /// object for it.
         mass: Option<serde_json::Value>,
+        /// With `--polars FILE` (T1161): [`polars_json`]'s object.
+        polars: Option<serde_json::Value>,
     },
     /// AVL would refuse the file, or stop while building it.
     Refused(&'a ravl_io::lexer::LexError),
@@ -193,6 +197,58 @@ pub fn json_controls(file: &AvlFile, latin1: bool) -> serde_json::Value {
         .collect()
 }
 
+/// Each DESIGN line of `file` in file order (T1269): the design
+/// variable's name, the surface's number (from 1, in the file, images not
+/// counted) and name, the section's number in its surface (from 1) and the
+/// line's weight.
+pub fn design_uses(file: &AvlFile) -> Vec<(&str, usize, &str, usize, f64)> {
+    let mut out = Vec::new();
+    for (i, surface) in file.surfaces.iter().enumerate() {
+        for (j, section) in surface.sections.iter().enumerate() {
+            for d in &section.designs {
+                out.push((
+                    d.name.as_str(),
+                    i + 1,
+                    surface.name.as_str(),
+                    j + 1,
+                    d.weight,
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// `ravl check --designs --json`'s `designs_used` list (T1269): one
+/// object per DESIGN line ([`design_uses`]).
+pub fn json_designs(file: &AvlFile) -> serde_json::Value {
+    design_uses(file)
+        .into_iter()
+        .map(|(name, surface, surface_name, section, weight)| {
+            serde_json::json!({
+                "name": name,
+                "surface": surface,
+                "surface_name": surface_name,
+                "section": section,
+                "weight": weight,
+            })
+        })
+        .collect()
+}
+
+/// `ravl check --designs`' text (T1269): one line per DESIGN line
+/// ([`design_uses`]), nothing for a file without design variables.
+pub fn designs_text(name: &str, file: &AvlFile) -> String {
+    design_uses(file)
+        .into_iter()
+        .map(|(d, surface, surface_name, section, weight)| {
+            format!(
+                "{name}: design {d}: surface {surface} ({surface_name}), section {section}, weight {weight}\n"
+            )
+        })
+        .collect()
+}
+
 /// What `ravl check --json` prints: one JSON object on one line, keys in
 /// alphabetical order (schema in `docs/cli-json.md`).
 pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
@@ -202,8 +258,10 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             file,
             latin1,
             controls,
+            designs,
             limits,
             mass,
+            polars,
         } => {
             let (surfaces, bodies) = counts(file);
             let warnings: Vec<_> = file
@@ -228,8 +286,14 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             if *controls {
                 v["controls"] = json_controls(file, *latin1);
             }
+            if *designs {
+                v["designs_used"] = json_designs(file);
+            }
             if let Some(m) = mass {
                 v["mass"] = m.clone();
+            }
+            if let Some(p) = polars {
+                v["polars"] = p.clone();
             }
             if let Some(uses) = limits {
                 v["limits"] = uses
@@ -262,10 +326,23 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
 /// `json` gets a `controls` list ([`json_controls`]). With `limits`, the
 /// file's counts against AVL's array limits follow the report
 /// ([`ravl_geom::input::limits_text`]), or with `json` a `limits` list.
+/// With `designs` (T1269), each DESIGN line follows ([`designs_text`]), or
+/// with `json` a `designs_used` list ([`json_designs`]).
 /// With `names` (text only), AVL's "Building ..." lines
 /// ([`building_lines`]) come before the report.
-pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -> ExitCode {
+pub fn run(
+    path: &Path,
+    json: bool,
+    (controls, designs): (bool, bool),
+    limits: bool,
+    names: bool,
+    polars: Option<&Path>,
+) -> ExitCode {
     // With `json`, `controls` adds the list to the JSON object instead.
+    // T1132: without --polars, NAME.polars beside the .avl file, if any.
+    let beside = ravl_io::case::companion_path(path, "polars");
+    let polars =
+        polars.or_else(|| (!crate::input::is_stdin(path) && beside.is_file()).then_some(&*beside));
     let name = path.display().to_string();
     let bytes = match crate::input::read(path) {
         Ok(b) => b,
@@ -286,11 +363,19 @@ pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -
     let result = ravl_geom::input::load_avl_bytes(&bytes, dir);
     let latin1 = ravl_io::text::decode(&bytes).latin1;
     if json {
+        // T1161: the side file's counts, or its stop (exit code 1).
+        let side = match (&result, polars) {
+            (Ok(file), Some(side)) => Some(polars_json(side, file)),
+            _ => None,
+        };
+        let polars_failed = side.as_ref().is_some_and(|(_, failed)| *failed);
         let outcome = match &result {
             Ok(file) => Outcome::Loaded {
+                polars: side.map(|(v, _)| v),
                 file,
                 latin1,
                 controls,
+                designs,
                 mass: if crate::input::is_stdin(path) {
                     None
                 } else {
@@ -313,7 +398,7 @@ pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -
             Err(e) => Outcome::Refused(e),
         };
         print!("{}", json_report(&name, &outcome));
-        return if result.is_ok() {
+        return if result.is_ok() && !polars_failed {
             ExitCode::SUCCESS
         } else {
             ExitCode::FAILURE
@@ -372,8 +457,25 @@ pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -
                 print!("{text}");
                 crashed
             };
+            // T1102: the section-polar side file.
+            let polars_failed = match polars {
+                Some(side) => match polars_text(side, &file) {
+                    Ok((text, failed)) => {
+                        print!("{text}");
+                        failed
+                    }
+                    Err(msg) => {
+                        eprintln!("ravl check: {msg}");
+                        true
+                    }
+                },
+                None => false,
+            };
             if limits && let Some(uses) = ravl_geom::input::limit_uses(&file, dir) {
                 print!("{}", ravl_geom::input::limits_text(&name, &uses));
+            }
+            if designs {
+                print!("{}", designs_text(&name, &file));
             }
             if controls {
                 use std::io::Write;
@@ -387,7 +489,7 @@ pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -
                     return ExitCode::FAILURE;
                 }
             }
-            if run_crashed || refs_error {
+            if run_crashed || refs_error || polars_failed {
                 ExitCode::FAILURE
             } else {
                 ExitCode::SUCCESS
@@ -400,6 +502,168 @@ pub fn run(path: &Path, json: bool, controls: bool, limits: bool, names: bool) -
                 .write_all(&error_text(&name, &bytes, latin1, &e));
             ExitCode::FAILURE
         }
+    }
+}
+
+/// The side file `side` of `file` as `ravl check --polars` reads it
+/// (T1102, T1161).
+enum SideReport {
+    /// It reads: `with` of `total` sections have a polar, from `tables`
+    /// polar tables; `summary` per section (T1132).
+    Counts {
+        with: usize,
+        total: usize,
+        tables: usize,
+        summary: Vec<ravl_aero::polar::SectionPolarSummary>,
+        /// The strips (from 1, in the lattice's order) neither of whose
+        /// sections has a polar (T1173).
+        uncovered: Vec<usize>,
+    },
+    /// It stops at `line` with `message`.
+    Stop { line: usize, message: String },
+}
+
+/// Reads `side` for `file`; `Err` when it can't be read.
+fn side_report(side: &Path, file: &AvlFile) -> Result<SideReport, String> {
+    use ravl_aero::polar::SideFileError;
+    let name = side.display().to_string();
+    let text = std::fs::read_to_string(side).map_err(|e| format!("can't read {name}: {e}"))?;
+    let dir = side.parent().unwrap_or(Path::new(""));
+    Ok(match ravl_aero::polar::read_side_file(&text, file, dir) {
+        Ok(p) => SideReport::Counts {
+            with: p.sections.iter().flatten().filter(|s| s.is_some()).count(),
+            total: p.sections.iter().map(Vec::len).sum(),
+            tables: p.tables.len(),
+            summary: ravl_aero::polar::polar_summary(&p, file),
+            uncovered: uncovered_strips(&p, file),
+        },
+        Err(e) => {
+            let line = match &e {
+                SideFileError::Syntax { line }
+                | SideFileError::UnknownSurface { line, .. }
+                | SideFileError::BadSection { line, .. }
+                | SideFileError::Repeated { line, .. }
+                | SideFileError::Csv { line, .. } => *line,
+            };
+            let full = e.to_string();
+            let prefix = format!("line {line}: ");
+            let message = full.strip_prefix(&prefix).unwrap_or(&full).to_string();
+            SideReport::Stop { line, message }
+        }
+    })
+}
+
+/// The strips (from 1, in the lattice's order: each surface, then its
+/// `YDUPLICATE` image) neither of whose sections has a polar in `polars`,
+/// so they keep the `CDCL` or zero profile drag (T1173); none when the
+/// spanwise spacing stops (the lattice reports that).
+fn uncovered_strips(polars: &ravl_aero::polar::SpanPolars, file: &AvlFile) -> Vec<usize> {
+    let Ok(weights) = ravl_aero::polar::strip_weights(file) else {
+        return Vec::new();
+    };
+    weights
+        .iter()
+        .enumerate()
+        .filter(|(_, w)| {
+            let secs = &polars.sections[w.surface];
+            secs[w.section].is_none() && secs[w.section + 1].is_none()
+        })
+        .map(|(j, _)| j + 1)
+        .collect()
+}
+
+/// `strips` (increasing) as runs: `1-3, 7`.
+fn strip_runs(strips: &[usize]) -> String {
+    let mut runs: Vec<String> = Vec::new();
+    let mut k = 0;
+    while k < strips.len() {
+        let mut e = k;
+        while e + 1 < strips.len() && strips[e + 1] == strips[e] + 1 {
+            e += 1;
+        }
+        runs.push(if e == k {
+            strips[k].to_string()
+        } else {
+            format!("{}-{}", strips[k], strips[e])
+        });
+        k = e + 1;
+    }
+    runs.join(", ")
+}
+
+/// What `ravl check --polars FILE` (T1102) prints for the side file
+/// `side` of `file`: a stopping problem as `FILE:LINE: error: ...`
+/// (`true`: exit code 1), else `FILE: K of N sections have a polar (T
+/// polar tables)` followed by one line per section
+/// (`ravl_aero::polar::polar_summary_text`, T1132) and, when some strips
+/// have no section polar, a note naming them (T1173). `Err` when the side
+/// file can't be read.
+pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String> {
+    let name = side.display().to_string();
+    Ok(match side_report(side, file)? {
+        SideReport::Counts {
+            with,
+            total,
+            tables,
+            summary,
+            uncovered,
+        } => {
+            let mut text = format!(
+                "{name}: {with} of {total} sections have a polar ({tables} polar table{})\n{}",
+                if tables == 1 { "" } else { "s" },
+                ravl_aero::polar::polar_summary_text(&summary)
+            );
+            // T1173: the strips no section polar covers.
+            if !uncovered.is_empty() {
+                text.push_str(&format!(
+                    "{name}: note: no section polar covers strip{} {} (they keep the CDCL or zero profile drag)\n",
+                    if uncovered.len() == 1 { "" } else { "s" },
+                    strip_runs(&uncovered)
+                ));
+            }
+            (text, false)
+        }
+        SideReport::Stop { line, message } => (format!("{name}:{line}: error: {message}\n"), true),
+    })
+}
+
+/// `ravl check --polars FILE --json`'s `polars` object (T1161): the file
+/// as given and the counts of [`polars_text`]'s line (`sections_with_polar`,
+/// `sections`, `tables`) with the per-section `summary` (T1132:
+/// `ravl_aero::polar::SectionPolarSummary` as serde writes it) and the
+/// `uncovered_strips` of the text's note (T1176), or its stop
+/// as `error` (`line`, `message`; a file that can't be read has line
+/// `null`). `true` when it stops (exit code 1).
+pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
+    use serde_json::json;
+    let name = side.display().to_string();
+    match side_report(side, file) {
+        Ok(SideReport::Counts {
+            with,
+            total,
+            tables,
+            summary,
+            uncovered,
+        }) => (
+            json!({
+                "file": name,
+                "sections_with_polar": with,
+                "sections": total,
+                "tables": tables,
+                "summary": serde_json::to_value(&summary).expect("the summary serializes"),
+                // T1176: the strips no section polar covers (T1173).
+                "uncovered_strips": uncovered,
+            }),
+            false,
+        ),
+        Ok(SideReport::Stop { line, message }) => (
+            json!({"file": name, "error": {"line": line, "message": message}}),
+            true,
+        ),
+        Err(message) => (
+            json!({"file": name, "error": {"line": null, "message": message}}),
+            true,
+        ),
     }
 }
 
@@ -679,8 +943,10 @@ mod tests {
                     file: &f,
                     latin1: false,
                     controls: false,
+                    designs: false,
                     limits: None,
                     mass: None,
+                    polars: None,
                 }
             ),
             "{\"bodies\":0,\"file\":\"w.avl\",\"latin1\":false,\"status\":\"loaded\",\
@@ -791,7 +1057,7 @@ mod tests {
                 dropped_bodies: Vec::new(),
                 warnings: ws.iter().map(|(l, m)| ravl_io::Warning::new(*l, m.clone())).collect(),
             };
-            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, limits: None, mass: None });
+            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, designs: false, limits: None, mass: None, polars: None });
             proptest::prop_assert!(out.ends_with('\n'));
             proptest::prop_assert_eq!(out.matches('\n').count(), 1);
             let v: serde_json::Value = serde_json::from_str(&out).unwrap();

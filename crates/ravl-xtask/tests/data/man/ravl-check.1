@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-check \- Load a configuration (.avl) as AVL does and report its problems
 .SH SYNOPSIS
-\fBravl check\fR [\fB\-\-json\fR] [\fB\-\-controls\fR] [\fB\-\-limits\fR] [\fB\-\-names\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl check\fR [\fB\-\-json\fR] [\fB\-\-controls\fR] [\fB\-\-designs\fR] [\fB\-\-limits\fR] [\fB\-\-names\fR] [\fB\-\-solve\fR] [\fB\-\-polars\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Load a configuration (.avl) as AVL does and report its problems
 .SH OPTIONS
@@ -15,11 +15,20 @@ Print the result as one JSON object (see docs/cli\-json.md)
 \fB\-\-controls\fR
 After the report, print AVL\*(Aqs variable/constraint table with the D1 ... Dn control variables, as OPER first shows it (with \-\-json: a "controls" list)
 .TP
+\fB\-\-designs\fR
+After the report, list each DESIGN line: its design variable, surface, section and weight (with \-\-json: a "designs_used" list)
+.TP
 \fB\-\-limits\fR
 After the report, print the file\*(Aqs counts against AVL 3.52\*(Aqs array limits (with \-\-json: a "limits" list)
 .TP
 \fB\-\-names\fR
 Before the report, list the surfaces and bodies (and their YDUPLICATE images) as AVL\*(Aqs LOAD prints them ("Building surface: ..."); text output only
+.TP
+\fB\-\-solve\fR
+Then also solve every run case as `ravl solve \-\-case all` does (trimmed from a fresh session) and report a failed trim (exit code 1) or a solver warning as a diagnostic line, with a summary line (text output only)
+.TP
+\fB\-\-polars\fR \fI<FILE>\fR
+Also check a section\-polar side file against the .avl file (its lines and polar CSVs, as ravl solve \-\-polars reads them): an error as a diagnostic line (exit code 1), else how many sections have a polar and each section\*(Aqs table; with \-\-solve the run cases are solved with the polars; with \-\-json, a polars object [default: NAME.polars beside the .avl file, if any]
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

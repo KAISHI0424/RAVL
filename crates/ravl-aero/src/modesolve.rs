@@ -14,6 +14,43 @@ use ravl_dyn::sysmat::{StateSpace, SysInputs, appmat, ip, refusal_text, sysmat};
 use ravl_io::run::read::RunTables;
 use ravl_io::run::tables::IVTOT;
 
+/// The RAVL line before a MODE listing whose system has the rate terms
+/// (T1065).
+pub const RATE_TERMS_NOTE: &str =
+    " RAVL: the system includes the alpha-dot and beta-dot terms (lagged wake)\n";
+
+impl OperSolver {
+    /// RAVL's own (T1065): `system` with the alpha-dot and beta-dot terms
+    /// at `point` ([`crate::lag::rate_terms`] with the setup the last
+    /// `EXEC` used, or a new one when it no longer serves the state).
+    fn with_rate_terms(
+        &self,
+        system: &ravl_dyn::sysmat::StateSpace,
+        inp: &ravl_dyn::sysmat::SysInputs,
+        point: &crate::exec::OperatingPoint,
+    ) -> Result<ravl_dyn::sysmat::StateSpace, String> {
+        let fresh;
+        let prep = match &self.last_setup {
+            Some(a) if a.serves(point) => a.as_ref(),
+            _ => {
+                fresh = crate::exec::Prepared::new(
+                    &self.case.avl,
+                    &self.mesh,
+                    point.mach,
+                    point.xyz_ref,
+                    point.xyz_ref,
+                )
+                .map_err(|e| format!("RAVL: no rate terms: {e}"))?;
+                &fresh
+            }
+        };
+        let terms = crate::lag::rate_terms(prep, &self.case.avl, &self.mesh, point, &self.deldes)
+            .map_err(|e| format!("RAVL: no rate terms: {e}"))?;
+        ravl_dyn::lagterms::with_rate_terms(system, inp, &terms)
+            .map_err(|e| format!("RAVL: no rate terms: {e}"))
+    }
+}
+
 impl ModeSolver for OperSolver {
     fn n_variables(&self) -> usize {
         IVTOT + self.mesh.n_controls
@@ -27,7 +64,13 @@ impl ModeSolver for OperSolver {
         approximate: bool,
         out: &mut String,
     ) -> Result<Vec<Mode>, String> {
-        let (system, inp) = trimmed_system(self, tables, ir, approximate, out)?;
+        let (system, inp, point) = trimmed_system(self, tables, ir, approximate, out)?;
+        let system = if self.rate_terms {
+            out.push_str(RATE_TERMS_NOTE);
+            self.with_rate_terms(&system, &inp, &point)?
+        } else {
+            system
+        };
         eigenmodes(&system.a, inp.parval[ip::VEE], inp.bref, inp.unitl).map_err(|e| e.0)
     }
 
@@ -51,7 +94,7 @@ impl ModeSolver for OperSolver {
                 p[ip::ROTX + 2] * 2.0 / h.bref,
             ],
         );
-        let (system, _) = trimmed_system(self, tables, ir, approximate, out)?;
+        let (system, _, _) = trimmed_system(self, tables, ir, approximate, out)?;
         let controls = self.case.avl.control_name_bytes();
         Ok(sys_text(&system.a, &system.b, &controls))
     }
@@ -68,7 +111,7 @@ fn trimmed_system(
     ir: usize,
     approximate: bool,
     out: &mut String,
-) -> Result<(StateSpace, SysInputs), String> {
+) -> Result<(StateSpace, SysInputs, crate::exec::OperatingPoint), String> {
     follow(s, tables, None);
     s.last = None;
     let run = case_constraints(&s.case.run, &s.case.avl.header, s.mesh.n_controls, ir - 1)
@@ -77,7 +120,7 @@ fn trimmed_system(
     let r = exec_with_text(s, &run, MODE_ITERATIONS, AxisOptions::default(), &mut text);
     out.push_str(&String::from_utf8_lossy(&text));
     // MODE builds the system whether EXEC converged or not.
-    let solution = match r {
+    let (point, solution) = match r {
         Ok(t) => {
             store_converged(
                 &t,
@@ -85,11 +128,13 @@ fn trimmed_system(
                 &mut tables.parval[ir - 1],
             );
             follow(s, tables, None);
-            t.solution
+            (t.point, t.solution)
         }
         Err(e @ (TrimError::TooLarge { .. } | TrimError::NotConverged { .. })) => {
             let p = e.point().expect("a failed trim carries its state");
-            solve(&s.case.avl, &s.mesh, p, &s.deldes).map_err(|e| format!("{e:?}"))?
+            let solution =
+                solve(&s.case.avl, &s.mesh, p, &s.deldes).map_err(|e| format!("{e:?}"))?;
+            (p.clone(), solution)
         }
         Err(e) => return Err(format!("{e}")),
     };
@@ -108,5 +153,5 @@ fn trimmed_system(
     }
     .map_err(|m| refusal_text(ir - 1, &m))?;
     s.rsys = system.r;
-    Ok((system, inp))
+    Ok((system, inp, point))
 }

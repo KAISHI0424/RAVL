@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-trim \- Trim one run case of a configuration with AVL\*(Aqs Newton loop (EXEC, as OPER\*(Aqs X command does, also for a case that needs no trim) and print its iteration listing and the total forces (FT)
 .SH SYNOPSIS
-\fBravl trim\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-max\-iterations\fR] [\fB\-\-cl\fR] [\fB\-\-mrf\fR] [\fB\-\-json\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl trim\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-max\-iterations\fR] [\fB\-\-polars\fR] [\fB\-\-cl\fR] [\fB\-\-mrf\fR] [\fB\-\-json\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Trim one run case of a configuration with AVL\*(Aqs Newton loop (EXEC, as OPER\*(Aqs X command does, also for a case that needs no trim) and print its iteration listing and the total forces (FT)
 .SH OPTIONS
@@ -32,6 +32,9 @@ Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs ADES/DESIGN li
 .TP
 \fB\-\-max\-iterations\fR \fI<N>\fR
 The most Newton iterations EXEC may take before it gives up (AVL\*(Aqs 20 by default)
+.TP
+\fB\-\-polars\fR \fI<FILE>\fR
+Trim with each strip\*(Aqs profile drag and section moment from section polar tables instead of the .avl file\*(Aqs CDCL (RAVL\*(Aqs own), as ravl solve \-\-polars reads them
 .TP
 \fB\-\-cl\fR \fI<X>\fR
 Trim alpha to this lift coefficient (CL) instead of the run case\*(Aqs alpha constraint

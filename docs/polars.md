@@ -212,6 +212,47 @@ them: on plane, a section cm of -0.03 - 0.05 cl raises the short period
 from 6.74 to 7.05 rad/s (`polar_modes.rs`). Sections without a polar give
 SYSMAT's system bit for bit.
 
+## Command line
+
+Every `ravl` command that solves takes the side file with `--polars FILE`
+(see [docs/cli.md](cli.md)), and `ravl check` and `ravl polars` read
+NAME.polars beside the .avl file unless `--polars` names another:
+
+- `ravl solve`, `ravl trim`, `ravl run`: the totals, strips and trim with
+  the polars' drag and moments; a case that needs trim is trimmed with
+  them.
+- `ravl derivs`, `ravl hinge`, `ravl shear`: AVL's listings at the state
+  solved (and trimmed) with the polars.
+- `ravl loads`: the viscous loads hold each strip's polar drag.
+- `ravl modes`: each case trimmed with the polars from a fresh session
+  (as `ravl trim --polars`), then its eigenvalues.
+- `ravl grid`: each state of the sweep with the polars, one setup per
+  Mach number and reference point.
+- `ravl polars`: every strip's polar over an alpha sweep about a run
+  case's state (its Reynolds and Mach number, cl, cd and cm, and its
+  table's cd and cm at that cl), as CSV or JSON.
+- `ravl check`: the side file's sections and tables, the strips no section
+  covers, and its errors with their line.
+
+A strip whose lookup reads past a table's edge (cl, Reynolds or Mach
+number) is named on stderr, and with `--json` in a `clamped` list per case
+or per grid state (see [docs/cli-json.md](cli-json.md)). On test.avl with
+its run file and side file beside it:
+
+```console
+$ ravl check test.avl
+$ ravl solve test.avl --polars test.polars
+$ ravl trim test.avl --polars test.polars --json
+$ ravl derivs test.avl --polars test.polars
+$ ravl hinge test.avl --polars test.polars
+$ ravl shear test.avl --polars test.polars
+$ ravl loads test.avl --polars test.polars -o test-loads.csv
+$ ravl run test.run --polars test.polars
+$ ravl modes test.avl --polars test.polars
+$ ravl grid test.avl --polars test.polars --vary alpha=0:8:3
+$ ravl polars test.avl --alpha 0,4,8 --json
+```
+
 ## Cost
 
 Polars add a table lookup per strip and state on top of the exact solve.

@@ -1368,6 +1368,7 @@ dependencies = [
  "ravl-geom",
  "ravl-io",
  "ravl-testdata",
+ "rayon",
  "serde_json",
 ]
 

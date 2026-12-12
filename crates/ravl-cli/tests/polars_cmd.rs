@@ -574,3 +574,74 @@ fn strips_pick_rows() {
         assert_eq!(text(&out.stdout), "", "{bad}");
     }
 }
+
+/// T1178: `--polars FILE` reads that side file instead of NAME.polars:
+/// the output equals the one with NAME.polars beside the .avl file byte
+/// for byte, the JSON names the file as given; a missing file is one
+/// error line naming it.
+#[test]
+fn side_file_from_elsewhere() {
+    let d = scratch("side");
+    std::fs::copy(d.join("test.avl"), d.join("bare.avl")).unwrap();
+    std::fs::copy(d.join("test.run"), d.join("bare.run")).unwrap();
+    std::fs::copy(d.join("test.polars"), d.join("other.polars")).unwrap();
+    let args = ["--alpha", "0,3", "-q"];
+    let beside = ravl(&d, &[&["polars", "test.avl"][..], &args].concat());
+    assert_eq!(beside.status.code(), Some(0));
+    let given = ravl(
+        &d,
+        &[
+            &["polars", "bare.avl", "--polars", "other.polars"][..],
+            &args,
+        ]
+        .concat(),
+    );
+    assert_eq!(given.status.code(), Some(0), "{}", text(&given.stderr));
+    assert_eq!(text(&given.stdout), text(&beside.stdout));
+    assert_eq!(
+        text(&given.stderr),
+        text(&beside.stderr).replace("test.avl", "bare.avl")
+    );
+    let json = ravl(
+        &d,
+        &[
+            &["polars", "bare.avl", "--polars", "other.polars", "--json"][..],
+            &args,
+        ]
+        .concat(),
+    );
+    let v: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(v["polars"], "other.polars");
+    let beside_json = ravl(&d, &[&["polars", "test.avl", "--json"][..], &args].concat());
+    let w: serde_json::Value = serde_json::from_slice(&beside_json.stdout).unwrap();
+    assert_eq!(v["alphas"], w["alphas"]);
+    // A given file wins over NAME.polars beside the .avl file.
+    std::fs::write(d.join("bare.polars"), "# nothing\n").unwrap();
+    let again = ravl(
+        &d,
+        &[
+            &["polars", "bare.avl", "--polars", "other.polars"][..],
+            &args,
+        ]
+        .concat(),
+    );
+    assert_eq!(text(&again.stdout), text(&beside.stdout));
+    let out = ravl(
+        &d,
+        &[
+            "polars",
+            "bare.avl",
+            "--polars",
+            "missing.polars",
+            "--alpha",
+            "0",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(text(&out.stdout), "");
+    let os = std::fs::read(d.join("missing.polars")).unwrap_err();
+    assert_eq!(
+        text(&out.stderr).lines().last(),
+        Some(format!("ravl polars: can't read missing.polars: {os}").as_str())
+    );
+}

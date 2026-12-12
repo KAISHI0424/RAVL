@@ -25,7 +25,7 @@ use crate::modes::{load_with_run, wanted_cases};
 /// state doesn't solve, or a file can't be written.
 pub fn run(
     path: &Path,
-    (case, run): (CaseArg, Option<&Path>),
+    (case, run, given): (CaseArg, Option<&Path>, Option<&Path>),
     (alphas, strips): (&[f64], Option<&[usize]>),
     (output, force): (Option<&Path>, bool),
     (json, quiet): (bool, bool),
@@ -51,8 +51,9 @@ pub fn run(
             out.display()
         ));
     }
-    let side = companion_path(path, "polars");
-    if !side.is_file() {
+    // T1178: `--polars FILE`, or NAME.polars beside the .avl file.
+    let side = given.map_or_else(|| companion_path(path, "polars"), Path::to_path_buf);
+    if given.is_none() && !side.is_file() {
         return fail(format!(
             "{} has no side file {} beside it",
             path.display(),
@@ -89,6 +90,13 @@ pub fn run(
         run_path: run.map_or_else(|| companion_path(path, "run"), Path::to_path_buf),
         run: loaded.run,
     };
+    let explicit = match given {
+        None => None,
+        Some(g) => match crate::solve::read_polars(g, &case_files.avl, path) {
+            Ok(p) => Some(p),
+            Err(msg) => return fail(msg),
+        },
+    };
     let sweep = Sweep {
         path,
         case: &case_files,
@@ -98,6 +106,7 @@ pub fn run(
         alphas,
         strips,
         json,
+        explicit: explicit.as_ref(),
     };
     if !several {
         let text = match sweep.text(cases[0]) {
@@ -169,6 +178,9 @@ struct Sweep<'a> {
     alphas: &'a [f64],
     strips: Option<&'a [usize]>,
     json: bool,
+    /// `--polars FILE` (T1178), read; `None` for NAME.polars beside the
+    /// .avl file.
+    explicit: Option<&'a crate::solve::Polars>,
 }
 
 impl Sweep<'_> {
@@ -176,10 +188,27 @@ impl Sweep<'_> {
     /// printed on stderr (T1169), or the error message.
     fn text(&self, k: usize) -> Result<String, String> {
         let (path, file, mesh) = (self.path, &self.case.avl, self.mesh);
-        let session = match PolarSession::for_case(self.case, mesh, k - 1) {
-            Ok(Some(s)) => s,
-            Ok(None) => unreachable!("the side file is there"),
-            Err(e) => return Err(format!("run case {k} of {}: {e}", path.display())),
+        let session = match self.explicit {
+            None => match PolarSession::for_case(self.case, mesh, k - 1) {
+                Ok(Some(s)) => s,
+                Ok(None) => unreachable!("the side file is there"),
+                Err(e) => return Err(format!("run case {k} of {}: {e}", path.display())),
+            },
+            // The given side file with the run case's strip conditions,
+            // as `PolarSession::for_case` builds them for NAME.polars.
+            Some(p) => {
+                let RunFile::Read { tables, .. } = &self.case.run else {
+                    unreachable!("load refuses a case without run cases")
+                };
+                let conditions = ravl_aero::polar::strip_conditions_in_units(
+                    mesh,
+                    &tables.parval[k - 1],
+                    p.scales,
+                )
+                .map_err(|e| format!("run case {k} of {}: {e}", self.run_name))?;
+                PolarSession::new(p.span.clone(), file, mesh, conditions)
+                    .map_err(|e| format!("run case {k} of {}: {e}", path.display()))?
+            }
         };
         // The run case's state: as given, or trimmed from a fresh session.
         let axes = AxisOptions::default();

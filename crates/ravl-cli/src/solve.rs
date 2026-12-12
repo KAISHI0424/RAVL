@@ -518,16 +518,16 @@ pub struct Listings {
 /// case's velocity and density and of the geometry (T1125:
 /// `ravl_aero::polar::unit_scales` of the `.mass` file, SI without one)
 /// for the strips' Reynolds numbers.
-struct Polars {
-    span: ravl_aero::polar::SpanPolars,
-    scales: ravl_aero::polar::UnitScales,
+pub(crate) struct Polars {
+    pub(crate) span: ravl_aero::polar::SpanPolars,
+    pub(crate) scales: ravl_aero::polar::UnitScales,
 }
 
 /// Reads `--polars FILE` (T1032) for the configuration `file` at
 /// `avl_path`: the side file (its CSVs relative to it) and the `.mass`
 /// file's units (a unit name RAVL doesn't know is refused). `Err` holds
 /// the message.
-fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Result<Polars, String> {
+pub(crate) fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Result<Polars, String> {
     let shown = side.display();
     let text = std::fs::read_to_string(side).map_err(|e| format!("can't read {shown}: {e}"))?;
     let dir = side.parent().unwrap_or(Path::new(""));

@@ -877,6 +877,10 @@ pub enum Command {
         /// beside the .avl file
         #[arg(long, value_name = "FILE")]
         run: Option<PathBuf>,
+        /// Read the section polars from this side file instead of
+        /// NAME.polars beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        polars: Option<PathBuf>,
         /// Only these strips' rows (numbers from 1 and ranges, such as
         /// 1-3,7), in the order given
         #[arg(long, value_name = "LIST", value_parser = strips_arg)]

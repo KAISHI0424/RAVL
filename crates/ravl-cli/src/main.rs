@@ -239,6 +239,7 @@ fn run(cli: Cli) -> ExitCode {
             file,
             case,
             run,
+            polars,
             strips,
             alpha,
             output,
@@ -247,7 +248,7 @@ fn run(cli: Cli) -> ExitCode {
             quiet,
         } => polars::run(
             &file,
-            (case, run.as_deref()),
+            (case, run.as_deref(), polars.as_deref()),
             (&alpha, strips.as_ref().map(|s| s.0.as_slice())),
             (output.as_deref(), force),
             (json, quiet),

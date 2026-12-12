@@ -862,3 +862,72 @@ pub fn sensitivity_table(
         })
         .collect()
 }
+
+/// One state of [`sensitivity_sweep`]: its modes, their left
+/// eigenvectors and its [`sparse_sensitivity_table`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct SweepSensitivities {
+    /// The modes ([`eigenmodes`]).
+    pub modes: Vec<Mode>,
+    /// Their left eigenvectors ([`left_modes`]).
+    pub left: Vec<LeftMode>,
+    /// The sensitivity table ([`sparse_sensitivity_table`]).
+    pub table: Vec<(Derivative, Vec<Eigenvalue>)>,
+}
+
+/// Why [`sensitivity_sweep`] stopped: the state (from 0) and the reason.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SensitivitySweepError {
+    /// SYSMAT refused the state's inputs.
+    Refused {
+        /// The state, from 0.
+        index: usize,
+        /// What SYSMAT found missing.
+        missing: Vec<crate::sysmat::Missing>,
+    },
+    /// The eigensolver failed.
+    Eigen {
+        /// The state, from 0.
+        index: usize,
+        /// The solver's error.
+        error: EigenError,
+    },
+}
+
+impl std::fmt::Display for SensitivitySweepError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused { index, missing } => {
+                write!(f, "state {}: SYSMAT refused it ({missing:?})", index + 1)
+            }
+            Self::Eigen { index, error } => write!(f, "state {}: {}", index + 1, error.0),
+        }
+    }
+}
+
+impl std::error::Error for SensitivitySweepError {}
+
+/// The modes and sparse sensitivity table of each state of a sweep (one
+/// SYSMAT, [`eigenmodes`] and [`left_modes`] each), stopping at the first
+/// state that fails. A RAVL addition.
+///
+/// # Errors
+/// [`SensitivitySweepError`] with the failing state's index.
+pub fn sensitivity_sweep(
+    inputs: &[crate::sysmat::SysInputs],
+) -> Result<Vec<SweepSensitivities>, SensitivitySweepError> {
+    use crate::sysmat::ip;
+    inputs
+        .iter()
+        .enumerate()
+        .map(|(index, inp)| {
+            let refused = |missing| SensitivitySweepError::Refused { index, missing };
+            let eigen = |error| SensitivitySweepError::Eigen { index, error };
+            let a = crate::sysmat::sysmat(inp).map_err(refused)?.a;
+            let modes = eigenmodes(&a, inp.parval[ip::VEE], inp.bref, inp.unitl).map_err(eigen)?;
+            let left = left_modes(&a, &modes).map_err(eigen)?;
+            let table = sparse_sensitivity_table(inp, &modes, &left).map_err(refused)?;
+            Ok(SweepSensitivities { modes, left, table })
+        })
+        .collect()
+}

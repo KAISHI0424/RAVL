@@ -58,6 +58,8 @@ In [`crates/ravl-theory/tests/controls.rs`](../../crates/ravl-theory/tests/contr
 - `flap_tip_mesh.rs` (T2073): the flap's tip-strip shape ratio is 1.161, 1.148, 1.140 and 1.137 with 4, 8, 16 and 32 chordwise vortices, and doubling the strips changes it by less than 1e-4.
 - `part_span_flap_cdi.rs` (T2075): flaps on the inner 50% and 70% of an AR 8 wing give span efficiencies 0.555 and 0.799 against Prandtl's lifting line with a step, 0.540 and 0.792.
 - `aileron_ground.rs` (T2077): the ground raises an AR 8 wing's aileron roll power `Cl_δa` ×1.461 at h/c 0.25 and ×1.074 at h/c 1. The image lifting line with the 2D plate's slope and flap effectiveness over the same ground gives ×1.491 and ×1.084; with the free-air section it gives only ×1.250 and ×1.067.
+- `adverse_yaw_ground.rs` (T2079): the ground cuts the aileron's adverse-yaw ratio `Cn_δa/(CL Cl_δa)` to ×0.784 of free air at h/c 1 and ×0.437 at h/c 0.25; the ratio stays constant in α within 0.5% at h/c 1 but drifts 2.9% at h/c 0.25.
+- `adverse_yaw_image_line.rs` (T2080): the image lifting line's induced yawing moment (`analytic::image_lifting_line_yawing_moment`) with the combined section gives cuts of ×0.470 and ×0.804, the plain image line ×0.556 and ×0.818.
 
 ## Differences found
 

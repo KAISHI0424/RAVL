@@ -1,3 +1,7 @@
 tools/probes/data/records.txt -text
 # insta snapshots: compared byte for byte, so keep LF on every system (T611).
 *.snap text eol=lf
+# Test data and reference outputs are compared byte for byte by the
+# tests: check them out exactly as stored (LF) on every system (T1136).
+tests/data/** -text
+reference/outputs/** -text

@@ -441,6 +441,25 @@ pub fn left_modes(a: &[[f64; NSYS]; NSYS], modes: &[Mode]) -> Result<Vec<LeftMod
         .collect()
 }
 
+/// The derivative of a mode's eigenvalue with respect to each entry of
+/// the system matrix: `d lambda / d A_ij = conj(w_i) v_j`, with `w` the
+/// left eigenvector scaled to `w^H v = 1` ([`left_modes`]) and `v` the
+/// mode's eigenvector. Row `i`, column `j` as A's; [`eigenvalue_change`]
+/// of a `da` is the sum of these times `da`'s entries. A RAVL addition.
+#[must_use]
+pub fn entry_sensitivities(mode: &Mode, left: &LeftMode) -> [[Complex; NSYS]; NSYS] {
+    std::array::from_fn(|i| {
+        std::array::from_fn(|j| {
+            let (w, v) = (left.vector[i], mode.vector[j]);
+            // conj(w) * v
+            Complex {
+                re: w.re * v.re + w.im * v.im,
+                im: w.re * v.im - w.im * v.re,
+            }
+        })
+    })
+}
+
 /// First-order change of a mode's eigenvalue for a change `da` of the
 /// system matrix: `w^H dA v` (with `w^H v = 1`, as [`left_modes`] scales
 /// `w`). Divide `da` by the change of a stability derivative to get the

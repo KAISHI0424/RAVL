@@ -9,6 +9,7 @@ GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-w.keys > <here>
 GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-before-n.keys > /dev/null
 GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-w.keys > <here>/supra-w.log
 GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-skip-w.keys > <here>/supra-skip-w.log
+GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-wd.keys > <here>/plane-wd.log
 ```
 
 The `.eig` files are what AVL left in the folder, renamed:
@@ -30,6 +31,10 @@ The `.eig` files are what AVL left in the folder, renamed:
   `N` on all cases, OPER drives case 2's beta by CL (`b c 0.5`), MODE
   `0`, `N` ("** Skipping ill-posed run case 2"), `W`: case 2's lines are
   the first `N`'s eigenvalues.
+
+- `plane-wd` (T1192, terminal text only): MODE `N`, `W` (default
+  `plane.eig`), then `D` with a blank answer: the overlay reads the file
+  just written ("Overlay plotting enabled").
 
 `crates/ravl-aero/tests/mode_w.rs` replays them with
 `mode_session_with_files` and OPER's solver.

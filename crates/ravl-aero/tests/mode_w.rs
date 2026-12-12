@@ -61,7 +61,11 @@ fn folder(tag: &str) -> PathBuf {
 /// Replays `<keys>` (MODE first, `quit` last) on sample `name` in an
 /// empty folder; returns the terminal text, the session's end, the
 /// writes and the folder.
-fn replay(name: &str, keys: &str, tag: &str) -> (String, Result<(), ModeStop>, Writes, PathBuf) {
+fn replay(
+    name: &str,
+    keys: &str,
+    tag: &str,
+) -> (String, Result<(), ModeStop>, Writes, PathBuf, ModeSession) {
     let keys = std::fs::read_to_string(data().join(keys)).unwrap();
     let (case, mesh) = common::load_case(name);
     let RunFile::Read { mut tables, .. } = case.run.clone() else {
@@ -91,18 +95,20 @@ fn replay(name: &str, keys: &str, tag: &str) -> (String, Result<(), ModeStop>, W
             title: &title,
             files: &mut files,
         };
+        // D reads from the same folder W writes to.
+        let here = dir.clone();
         mode_session_with_files(
             &mut s,
             &mut cx,
             lines.by_ref(),
-            |_| unreachable!(),
+            move |n| std::fs::read_to_string(here.join(n)),
             Some(save),
         )
     };
     if end.is_ok() {
         assert_eq!(lines.collect::<Vec<_>>(), ["quit"], "{name}");
     }
-    (text, end, files.writes, dir)
+    (text, end, files.writes, dir, s)
 }
 
 /// The text with each `EIGLST` mode block (the eigenvalue line and four
@@ -169,7 +175,7 @@ fn read(dir: &Path, name: &str) -> String {
 
 #[test]
 fn w_writes_and_asks_as_avl_does() {
-    let (text, end, writes, dir) = replay("plane", "plane-w.keys", "plane");
+    let (text, end, writes, dir, _) = replay("plane", "plane-w.keys", "plane");
     assert_eq!(end, Ok(()));
     let log = read(&data(), "plane-w.log").replace("\r\n", "\n");
     let noise = common::compare_replay(mask_modes(&log).as_bytes(), mask_modes(&text).as_bytes());
@@ -215,7 +221,7 @@ fn w_writes_and_asks_as_avl_does() {
 
 #[test]
 fn w_before_n_writes_the_header() {
-    let (text, end, writes, dir) = replay("plane", "plane-before-n.keys", "before");
+    let (text, end, writes, dir, _) = replay("plane", "plane-before-n.keys", "before");
     assert_eq!(end, Ok(()));
     assert!(text.contains(" .MODE   c>   Enter eigenvalue save filename: plane.eig\n"));
     assert_eq!(writes.len(), 1);
@@ -225,7 +231,7 @@ fn w_before_n_writes_the_header() {
 
 #[test]
 fn w_writes_the_chosen_run_cases() {
-    let (text, end, writes, dir) = replay("supra", "supra-w.keys", "supra");
+    let (text, end, writes, dir, _) = replay("supra", "supra-w.keys", "supra");
     assert_eq!(end, Ok(()));
     let log = read(&data(), "supra-w.log").replace("\r\n", "\n");
     let noise = common::compare_replay(mask_modes(&log).as_bytes(), mask_modes(&text).as_bytes());
@@ -389,5 +395,35 @@ fn w_after_a_skipped_case_keeps_its_old_eigenvalues() {
         .filter(|l| l.starts_with("       2 "))
         .collect();
     assert_eq!(case2.len(), 8);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// T1192: `W` then `D` with the same name: the overlay reads RAVL's own
+/// file back to the eigenvalues `N` left, to the 8 printed digits, and
+/// the terminal text equals AVL's (recorded `plane-wd`).
+#[test]
+fn d_reads_back_the_file_w_wrote() {
+    let (text, end, writes, dir, s) = replay("plane", "plane-wd.keys", "wd");
+    assert_eq!(end, Ok(()));
+    let log = read(&data(), "plane-wd.log").replace("\r\n", "\n");
+    let noise = common::compare_replay(mask_modes(&log).as_bytes(), mask_modes(&text).as_bytes());
+    eprintln!("plane-wd: {noise} round-off numbers differ");
+    assert!(text.contains("\n Overlay plotting enabled\n"));
+    assert_eq!(writes.len(), 1);
+    assert!(s.overlay.on);
+    let data = s.overlay.data.as_ref().expect("D read the file");
+    assert!(!data.read_error);
+    assert_eq!(data.runs[0].len(), 8);
+    assert!(data.runs[1..].iter().all(Vec::is_empty));
+    // Each value read back is N's eigenvalue to G18.8's 8 digits.
+    for (e, m) in data.runs[0].iter().zip(&s.modes[0]) {
+        for (r, v) in [(e.re, m.value.re), (e.im, m.value.im)] {
+            let half = 5e-9 * 10f64.powi(v.abs().log10().ceil() as i32);
+            assert!(
+                (r - v).abs() <= half.max(5e-8 * f64::MIN_POSITIVE),
+                "{r} vs {v}"
+            );
+        }
+    }
     let _ = std::fs::remove_dir_all(dir);
 }

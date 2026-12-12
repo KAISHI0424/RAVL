@@ -1,0 +1,281 @@
+
+ ===================================================
+  Athena Vortex Lattice  Program      Version  3.52
+  Copyright (C) 2002   Mark Drela, Harold Youngren
+
+  This software comes with ABSOLUTELY NO WARRANTY,
+    subject to the GNU General Public License.
+
+  Caveat computor
+ ===================================================
+
+ ** Open error on file: plane
+    Trying alternative: plane.avl
+
+ Reading file: plane.avl  ...
+
+ Configuration: Plane Vanilla                                               
+
+   Building surface: WING                                    
+  
+   Building duplicate image-surface: WING (YDUP)                             
+
+   Building surface: STAB                                    
+  
+   Building duplicate image-surface: STAB (YDUP)                             
+
+   Building surface: FIN                                     
+
+ Mach =    0.0000
+
+    0 Bodies
+    5 Solid surfaces
+   56 Strips
+   56 Vortices
+
+    3 Control variables
+    0 Design parameters
+
+ ---------------------------------------------------------------
+ Trying to read file: plane.mass  ...
+
+ Mass distribution read ...
+
+ Mass        =   0.1773      Munit
+ Mass        =   0.1773      slug
+
+ Ref. x,y,z  =    0.000       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      ft
+
+ Ixx -Ixy -Ixz   |    1.350      -0.000      -0.000      |
+      Iyy -Iyz = |               0.7509      -0.000      |  slug-ft^2
+           Izz   |                            2.095      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.3209E-03  0.5672E-19  |  slug
+           mzz   |                           0.2131E-01  |
+
+ Ixx -Ixy -Ixz   |   0.3208     -0.1141E-17 -0.2256E-02  |
+      Iyy -Iyz = |               0.3530E-01 -0.1171E-19  |  slug-ft^2
+           Izz   |                           0.8543E-02  |
+
+ ---------------------------------------------------------------
+ Trying to read file: plane.run  ...
+
+
+ Run cases read  ...
+    1: -unnamed-                               
+
+
+ ==========================================================
+   Quit    Exit program
+
+  .OPER    Compute operating-point run cases
+  .MODE    Eigenvalue analysis of run cases
+  .TIME    Time-domain calculations
+
+   LOAD f  Read configuration input file
+   MASS f  Read mass distribution file
+   MSHO    Show mass distribution
+   CASE f  Read run case file
+
+   CINI    Clear and initialize run cases
+   MSET i  Apply mass file data to stored run case(s)
+
+  .PLOP    Plotting options
+   NAME s  Specify new configuration name
+
+ AVL   c>             3 Ixx         slug-ft^2                       
+
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       ft/s      slug/ft^3 ft                  Lunit     Lunit     slug      slug-ft^2 slug-ft^2 slug-ft^2
+ >  1  -0.145      0.00     0.391     0.835E-02  0.00      64.5     0.585E-03  0.00      1.00     0.246E-01 0.224     0.177      1.35     0.751      2.10    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>    Building normalwash AIC matrix...
+  Factoring normalwash AIC matrix...
+  Building source+doublet strength AIC matrix...
+  Building source+doublet velocity AIC matrix...
+  Building bound-vortex velocity matrix...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   aileron    elevator   rudder     
+   1 -0.145E+00 -0.000E+00 -0.782E-34  0.187E-18 -0.000E+00 -0.425E-16  0.946E+00  0.131E-15
+   2 -0.463E-05 -0.000E+00  0.995E-33 -0.187E-18 -0.282E-35 -0.342E-15  0.174E-03  0.575E-15
+   3 -0.437E-12 -0.000E+00  0.284E-37  0.757E-22 -0.000E+00  0.103E-14  0.438E-11 -0.689E-15
+
+
+ Run case  1:  -unnamed-                               
+
+  mode 1:  -12.9031       0.00000    
+ u  :     0.0000     0.0000      v  :     0.4632     0.0000      x  : -0.6973E-18   0.000    
+ w  :     0.0000     0.0000      p  :    -0.9599     0.0000      y  : -0.2334E-01   0.000    
+ q  :     0.0000     0.0000      r  :    -0.0300     0.0000      z  : -0.5484E-17   0.000    
+ the:    -0.0000     0.0000      phi:    -0.0744     0.0000      psi: -0.2321E-02   0.000    
+
+  mode 2: -0.249252       2.00995    
+ u  :    -0.0000     0.0000      v  :    36.4414    -6.7056      x  :  0.1535E-15  0.2423E-15
+ w  :    -0.0000     0.0000      p  :     0.5659    -0.0322      y  :  0.1927      -2.271    
+ q  :     0.0000    -0.0000      r  :     0.1138     1.0239      z  : -0.1042E-14  0.5896E-15
+ the:    -0.0000    -0.0000      phi:     0.0502     0.2754      psi: -0.4948      0.1180    
+
+  mode 3: -0.249252      -2.00995    
+ u  :    -0.0000    -0.0000      v  :    36.4414     6.7056      x  :  0.1535E-15 -0.2423E-15
+ w  :    -0.0000    -0.0000      p  :     0.5659     0.0322      y  :  0.1927       2.271    
+ q  :     0.0000     0.0000      r  :     0.1138    -1.0239      z  : -0.1042E-14 -0.5896E-15
+ the:    -0.0000     0.0000      phi:     0.0502    -0.2754      psi: -0.4948     -0.1180    
+
+  mode 4:  0.170242E-01   0.00000    
+ u  :     0.0000     0.0000      v  :    -3.4726     0.0000      x  :  0.4010E-14   0.000    
+ w  :    -0.0000     0.0000      p  :     0.0150     0.0000      y  : -0.9732E+05   0.000    
+ q  :    -0.0000     0.0000      r  :     0.4361     0.0000      z  : -0.1584E-14   0.000    
+ the:    -0.0000     0.0000      phi:    -0.8805     0.0000      psi:  -25.62       0.000    
+
+  mode 5:  -7.05557       6.73578    
+ u  :     0.1750    -0.1832      v  :    -0.0000    -0.0000      x  : -0.2450E-01  0.1505E-02
+ w  :     6.5548     2.5176      p  :     0.0000    -0.0000      y  :  0.2667E-17  0.1380E-16
+ q  :     0.2179    -0.8295      r  :     0.0000     0.0000      z  :  0.2611     -0.5292    
+ the:    -0.0749     0.0461      phi:     0.0000     0.0000      psi:  0.1819E-18  0.3688E-17
+
+  mode 6:  -7.05557      -6.73578    
+ u  :     0.1750     0.1832      v  :    -0.0000     0.0000      x  : -0.2450E-01 -0.1505E-02
+ w  :     6.5548    -2.5176      p  :     0.0000     0.0000      y  :  0.2667E-17 -0.1380E-16
+ q  :     0.2179     0.8295      r  :     0.0000    -0.0000      z  :  0.2611      0.5292    
+ the:    -0.0749    -0.0461      phi:     0.0000    -0.0000      psi:  0.1819E-18 -0.3688E-17
+
+  mode 7: -0.648094E-02  0.520639    
+ u  :    -1.0060    17.9443      v  :     0.0000     0.0000      x  :   34.49       1.595    
+ w  :     0.0717    -1.2062      p  :     0.0000    -0.0000      y  : -0.3051E-13  0.2850E-14
+ q  :    -0.0035    -0.1520      r  :    -0.0000     0.0000      z  : -0.5913       36.05    
+ the:    -0.2919     0.0103      phi:     0.0000    -0.0000      psi: -0.4029E-16 -0.2970E-15
+
+  mode 8: -0.648094E-02 -0.520639    
+ u  :    -1.0060   -17.9443      v  :     0.0000    -0.0000      x  :   34.49      -1.595    
+ w  :     0.0717     1.2062      p  :     0.0000     0.0000      y  : -0.3051E-13 -0.2850E-14
+ q  :    -0.0035     0.1520      r  :    -0.0000    -0.0000      z  : -0.5913      -36.05    
+ the:    -0.2919    -0.0103      phi:     0.0000     0.0000      psi: -0.4029E-16  0.2970E-15
+
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       ft/s      slug/ft^3 ft                  Lunit     Lunit     slug      slug-ft^2 slug-ft^2 slug-ft^2
+ >  1  -0.145      0.00     0.391     0.835E-02  0.00      64.5     0.585E-03  0.00      1.00     0.246E-01 0.224     0.177      1.35     0.751      2.10    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>   Enter eigenvalue save filename: plane.eig
+
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       ft/s      slug/ft^3 ft                  Lunit     Lunit     slug      slug-ft^2 slug-ft^2 slug-ft^2
+ >  1  -0.145      0.00     0.391     0.835E-02  0.00      64.5     0.585E-03  0.00      1.00     0.246E-01 0.224     0.177      1.35     0.751      2.10    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>   Enter eigenvalue data filename: plane.eig
+ Overlay plotting enabled
+
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       ft/s      slug/ft^3 ft                  Lunit     Lunit     slug      slug-ft^2 slug-ft^2 slug-ft^2
+ >  1  -0.145      0.00     0.391     0.835E-02  0.00      64.5     0.585E-03  0.00      1.00     0.246E-01 0.224     0.177      1.35     0.751      2.10    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ AVL   c>  

@@ -168,6 +168,11 @@ per section, `none` for a section without a polar.
   that strip; `PolarSession::strip_polar_with_table` pairs such a set
   with the strip's section lookups at the same cl (cd and cm per row), so
   the GUI can draw the sweep's strip polar and its section polar together.
+  `strip_polars_csv` writes both in one CSV (`STRIP_POLARS_HEADER`:
+  strip, Reynolds and Mach number, alpha, cl, cd, cm, and the table's cd
+  and cm, empty for a strip without a polar) and `read_strip_polars_csv`
+  reads it back exactly (a `StripPolarsTable`); `StripPolarsCsvError`
+  names the line that does not read.
 - Simple sweep theory (RAVL's option, off by default):
   `PolarSetup::swept` sets the setup's `sweep_cos` to each strip's
   `quarter_chord_sweep_cos`; every lookup through the setup then asks the

@@ -836,6 +836,169 @@ pub fn strip_polars(
     Ok(sets)
 }
 
+/// The header of [`strip_polars_csv`].
+pub const STRIP_POLARS_HEADER: &str = "strip,re,mach,alpha,cl,cd,cm,table_cd,table_cm";
+
+/// Why [`strip_polars_csv`] or [`read_strip_polars_csv`] failed. Line
+/// numbers count from 1.
+#[derive(Debug, Clone, PartialEq)]
+pub enum StripPolarsCsvError {
+    /// Not one table entry per strip set.
+    Counts {
+        /// The sets.
+        sets: usize,
+        /// The table entries.
+        tables: usize,
+    },
+    /// A strip whose set and table rows (or set columns) differ in length.
+    Rows {
+        /// The strip (from 1).
+        strip: usize,
+    },
+    /// The first line is not [`STRIP_POLARS_HEADER`].
+    Header,
+    /// A line that does not read: field count, a number, a strip number
+    /// that is not the line before's or the next, another Reynolds or
+    /// Mach number within a strip, or table columns that are not both
+    /// empty or both numbers as on the strip's first line.
+    Line {
+        /// The line.
+        line: usize,
+    },
+}
+
+impl std::fmt::Display for StripPolarsCsvError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Counts { sets, tables } => {
+                write!(f, "{tables} table entries for {sets} strip polars")
+            }
+            Self::Rows { strip } => write!(f, "strip {strip}: the rows differ in length"),
+            Self::Header => write!(f, "line 1: expected the header {STRIP_POLARS_HEADER}"),
+            Self::Line { line } => write!(f, "line {line}: not a strip polar row"),
+        }
+    }
+}
+
+impl std::error::Error for StripPolarsCsvError {}
+
+/// Strip polars and their section lookups in one CSV for the GUI and
+/// spreadsheets: [`STRIP_POLARS_HEADER`], then per strip (numbered from
+/// one) and row its Reynolds and Mach number, alpha, cl, cd, cm and the
+/// table's cd and cm at that cl (empty for a strip without a polar), as
+/// [`PolarSession::strip_polars`] and
+/// [`PolarSession::strip_polar_with_table`] give them. Numbers are
+/// written in Rust's shortest form that reads back exactly.
+///
+/// # Errors
+/// [`StripPolarsCsvError::Counts`] or [`StripPolarsCsvError::Rows`] when
+/// the lengths do not fit.
+pub fn strip_polars_csv(
+    sets: &[PolarSet],
+    tables: &[Option<Vec<(f64, f64)>>],
+) -> Result<String, StripPolarsCsvError> {
+    if sets.len() != tables.len() {
+        return Err(StripPolarsCsvError::Counts {
+            sets: sets.len(),
+            tables: tables.len(),
+        });
+    }
+    let mut text = String::from(STRIP_POLARS_HEADER);
+    text.push('\n');
+    for (j, (set, table)) in sets.iter().zip(tables).enumerate() {
+        let n = set.alpha.len();
+        if set.cl.len() != n
+            || set.cd.len() != n
+            || set.cm.len() != n
+            || table.as_ref().is_some_and(|t| t.len() != n)
+        {
+            return Err(StripPolarsCsvError::Rows { strip: j + 1 });
+        }
+        for k in 0..n {
+            let (tcd, tcm) = table.as_ref().map_or((String::new(), String::new()), |t| {
+                (t[k].0.to_string(), t[k].1.to_string())
+            });
+            text.push_str(&format!(
+                "{},{},{},{},{},{},{},{tcd},{tcm}\n",
+                j + 1,
+                set.reynolds,
+                set.mach,
+                set.alpha[k],
+                set.cl[k],
+                set.cd[k],
+                set.cm[k]
+            ));
+        }
+    }
+    Ok(text)
+}
+
+/// Strip polars and table lookups as [`read_strip_polars_csv`] gives them.
+pub type StripPolarsTable = (Vec<PolarSet>, Vec<Option<Vec<(f64, f64)>>>);
+
+/// Reads [`strip_polars_csv`]'s text back (bit for bit).
+///
+/// # Errors
+/// [`StripPolarsCsvError::Header`] or [`StripPolarsCsvError::Line`].
+pub fn read_strip_polars_csv(text: &str) -> Result<StripPolarsTable, StripPolarsCsvError> {
+    let mut lines = text.lines();
+    if lines.next() != Some(STRIP_POLARS_HEADER) {
+        return Err(StripPolarsCsvError::Header);
+    }
+    let mut sets: Vec<PolarSet> = Vec::new();
+    let mut tables: Vec<Option<Vec<(f64, f64)>>> = Vec::new();
+    for (i, l) in lines.enumerate() {
+        let line = i + 2;
+        let bad = StripPolarsCsvError::Line { line };
+        let f: Vec<&str> = l.split(',').collect();
+        if f.len() != 9 {
+            return Err(bad);
+        }
+        let num = |s: &str| s.parse::<f64>().map_err(|_| bad.clone());
+        let strip = f[0].parse::<usize>().map_err(|_| bad.clone())?;
+        let v = [
+            num(f[1])?,
+            num(f[2])?,
+            num(f[3])?,
+            num(f[4])?,
+            num(f[5])?,
+            num(f[6])?,
+        ];
+        let table = match (f[7].is_empty(), f[8].is_empty()) {
+            (true, true) => None,
+            (false, false) => Some((num(f[7])?, num(f[8])?)),
+            _ => return Err(bad),
+        };
+        if strip == sets.len() + 1 {
+            sets.push(PolarSet {
+                reynolds: v[0],
+                mach: v[1],
+                alpha: Vec::new(),
+                cl: Vec::new(),
+                cd: Vec::new(),
+                cm: Vec::new(),
+            });
+            tables.push(table.map(|_| Vec::new()));
+        } else if strip != sets.len() || strip == 0 {
+            return Err(bad);
+        }
+        let set = sets.last_mut().ok_or(bad.clone())?;
+        if set.reynolds.to_bits() != v[0].to_bits() || set.mach.to_bits() != v[1].to_bits() {
+            return Err(bad);
+        }
+        match (tables.last_mut().ok_or(bad.clone())?, table) {
+            (Some(t), Some(row)) => t.push(row),
+            (None, None) => {}
+            _ => return Err(bad),
+        }
+        set.alpha.push(v[2]);
+        set.cl.push(v[3]);
+        set.cd.push(v[4]);
+        set.cm.push(v[5]);
+    }
+    Ok((sets, tables))
+}
+
 /// Why [`write_side_file`] could not write a side file that reads back
 /// as the given polars.
 #[derive(Debug, Clone, PartialEq)]

@@ -8,6 +8,7 @@
 //! T1130: `PolarSession::swept` switches it on with the swept Mach numbers.
 //! T1133: `PolarSession::strip_polars` labels each strip with its conditions.
 //! T1134: `PolarSession::strip_polar_with_table` pairs it with the lookups.
+//! T1135: `strip_polars_csv` writes both in one CSV, read back exactly.
 
 use ravl_aero::exec::{OperatingPoint, Prepared};
 use ravl_aero::polar::{
@@ -311,4 +312,111 @@ fn strip_polar_beside_its_table() {
         )
         .unwrap()[0];
     assert_eq!(bare.strip_polar_with_table(0, set), None);
+}
+
+/// T1135: the strip polars CSV (strip polars beside their table lookups)
+/// round-trips bit for bit on the 30-degree wing's swept sweep, with one
+/// strip given no table; the header is exact; malformed text is refused
+/// with its line.
+#[test]
+fn strip_polars_csv_round_trip() {
+    use ravl_aero::polar::{
+        PolarSession, STRIP_POLARS_HEADER, StripConditions, read_strip_polars_csv, strip_polars_csv,
+    };
+    let tan30 = 30f64.to_radians().tan();
+    let file = parse_avl(&wing(4.0 * tan30)).unwrap();
+    let mesh = Mesh::from_avl(&file, std::path::Path::new("."), false).unwrap();
+    let xyz = [0.25, 0.0, 0.0];
+    let n = mesh.strips.len();
+    let conditions = StripConditions {
+        reynolds: (0..n).map(|j| 7.5e5 + 1234.5 * j as f64).collect(),
+        mach: vec![0.2; n],
+    };
+    let p = Prepared::new(&file, &mesh, 0.2, xyz, xyz).unwrap();
+    let session = PolarSession::new(polars(), &file, &mesh, conditions)
+        .unwrap()
+        .swept(&mesh);
+    let points: Vec<OperatingPoint> = (0..5)
+        .map(|i| OperatingPoint {
+            mach: 0.2,
+            ..at(f64::from(i).mul_add(0.025, -0.03))
+        })
+        .collect();
+    let sols: Vec<_> = session
+        .sweep(&p, &file, &mesh, &points, &[])
+        .into_iter()
+        .map(Result::unwrap)
+        .collect();
+    let sets = session.strip_polars(&mesh, &points, &sols).unwrap();
+    let mut tables: Vec<_> = (0..n)
+        .map(|j| session.strip_polar_with_table(j, &sets[j]))
+        .collect();
+    tables[3] = None;
+    let text = strip_polars_csv(&sets, &tables).unwrap();
+    assert_eq!(text.lines().next(), Some(STRIP_POLARS_HEADER));
+    assert_eq!(text.lines().count(), 1 + 5 * n);
+    assert!(text.lines().nth(16).unwrap().starts_with("4,"));
+    assert!(text.lines().nth(16).unwrap().ends_with(",,"));
+    let (back_sets, back_tables) = read_strip_polars_csv(&text).unwrap();
+    let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(back_sets.len(), n);
+    for (b, s) in back_sets.iter().zip(&sets) {
+        assert_eq!(bits(&[b.reynolds, b.mach]), bits(&[s.reynolds, s.mach]));
+        for (vb, vs) in [
+            (&b.alpha, &s.alpha),
+            (&b.cl, &s.cl),
+            (&b.cd, &s.cd),
+            (&b.cm, &s.cm),
+        ] {
+            assert_eq!(bits(vb), bits(vs));
+        }
+    }
+    let tbits = |t: &[Option<Vec<(f64, f64)>>]| {
+        t.iter()
+            .map(|o| {
+                o.as_ref().map(|v| {
+                    v.iter()
+                        .map(|r| (r.0.to_bits(), r.1.to_bits()))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(tbits(&back_tables), tbits(&tables));
+    // Write refusals.
+    let e = |s: &[ravl_io::polar::PolarSet], t: &[Option<Vec<(f64, f64)>>]| {
+        strip_polars_csv(s, t).unwrap_err().to_string()
+    };
+    assert_eq!(
+        e(&sets, &tables[1..]),
+        format!("{} table entries for {n} strip polars", n - 1)
+    );
+    let mut short = tables.clone();
+    short[2].as_mut().unwrap().pop();
+    assert_eq!(e(&sets, &short), "strip 3: the rows differ in length");
+    // Read refusals.
+    let r = |t: &str| read_strip_polars_csv(t).unwrap_err().to_string();
+    let h = STRIP_POLARS_HEADER;
+    assert_eq!(r("strip,re\n"), format!("line 1: expected the header {h}"));
+    assert_eq!(
+        read_strip_polars_csv(&format!("{h}\n")).unwrap(),
+        (vec![], vec![])
+    );
+    let row = "1,1e6,0,2,0.3,0.01,-0.02,0.009,-0.02";
+    for (body, line) in [
+        ("2,1e6,0,2,0.3,0.01,-0.02,,".to_string(), 2),
+        ("0,1e6,0,2,0.3,0.01,-0.02,,".to_string(), 2),
+        ("1,1e6,0,2,0.3,0.01,-0.02,0.009,".to_string(), 2),
+        ("1,1e6,0,2,0.3,0.01,-0.02,0.009".to_string(), 2),
+        ("1,1e6,0,x,0.3,0.01,-0.02,,".to_string(), 2),
+        (format!("{row}\n1,2e6,0,3,0.3,0.01,-0.02,0.009,-0.02"), 3),
+        (format!("{row}\n1,1e6,0,3,0.3,0.01,-0.02,,"), 3),
+        (format!("{row}\n3,1e6,0,3,0.3,0.01,-0.02,,"), 3),
+    ] {
+        assert_eq!(
+            r(&format!("{h}\n{body}\n")),
+            format!("line {line}: not a strip polar row"),
+            "{body}"
+        );
+    }
 }

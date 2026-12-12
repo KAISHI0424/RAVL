@@ -4,7 +4,8 @@
 //! add to the session solve's total force (CFTOT times Sref) to 1e-12 of
 //! its largest component, one profile-drag load per strip. T1141: written
 //! with `loads::write_csv`, the polar loads read back exactly. T1142: the
-//! loads of a polar-trimmed plane add to the trim's totals.
+//! loads of a polar-trimmed plane add to the trim's totals. T1143: with
+//! section moments, `PolarSession::section_couples` closes the moment.
 
 use ravl_aero::exec::{OperatingPoint, Prepared};
 use ravl_aero::loads::Load;
@@ -159,6 +160,47 @@ fn polar_loads_csv() {
 /// and the pitching moment is the trim's zero to 1e-10.
 #[test]
 fn loads_of_a_polar_trim() {
+    let drag_only = "re,mach,alpha,cl,cd,cm\n\
+                     1e5,0,-10,-1.0,0.012,0\n1e5,0,0,0.2,0.008,0\n1e5,0,15,1.6,0.030,0\n\
+                     1e7,0,-10,-1.0,0.009,0\n1e7,0,0,0.2,0.006,0\n1e7,0,15,1.6,0.022,0\n";
+    let (got, want, cm) = plane_polar_trim(drag_only, false);
+    close(&got, &want);
+    assert!(cm.abs() <= 1e-10, "trimmed Cm {cm}");
+}
+
+/// T1143: with section moments (cm = -0.03 - 0.05 cl) the loads' moment
+/// misses the strips' section couples; adding
+/// `PolarSession::section_couples` gives the trim's CMTOT again to 1e-12
+/// of the largest term, while without them the pitching moment is off.
+#[test]
+fn section_couples_close_the_moment() {
+    let cm_polar = "re,mach,alpha,cl,cd,cm\n\
+                    1e5,0,-10,-1.0,0.012,0.02\n1e5,0,15,1.6,0.030,-0.11\n\
+                    1e7,0,-10,-1.0,0.009,0.02\n1e7,0,15,1.6,0.022,-0.11\n";
+    let (got, want, _) = plane_polar_trim(cm_polar, true);
+    close(&got, &want);
+    let (bare, want, _) = plane_polar_trim(cm_polar, false);
+    let peak = want.iter().fold(0.0f64, |a, x| a.max(x.abs()));
+    assert!((bare[4] - want[4]).abs() > 1e-6 * peak, "{bare:?} {want:?}");
+}
+
+fn close(got: &[f64; 6], want: &[f64; 6]) {
+    let peak = want.iter().fold(0.0f64, |a, x| a.max(x.abs()));
+    for k in 0..6 {
+        assert!(
+            (got[k] - want[k]).abs() <= 1e-12 * peak,
+            "item {k}: {:e} vs {:e}",
+            got[k],
+            want[k]
+        );
+    }
+}
+
+/// plane's run case 1 trimmed with one section polar `csv` on every
+/// section; returns the loads' and the trim's force and moment terms
+/// (CDo taken out of the trim's), adding the section couples to the
+/// loads' moment when `couples`, and the trimmed Cm.
+fn plane_polar_trim(csv: &str, couples: bool) -> ([f64; 6], [f64; 6], f64) {
     use ravl_aero::polar::{strip_conditions_in_units, unit_scales};
     use ravl_aero::{AxisOptions, TRIM_ITERATIONS, TrimOptions, case_constraints, references};
     use ravl_io::case::RunFile;
@@ -174,11 +216,8 @@ fn loads_of_a_polar_trim() {
         unit_scales(case.mass.as_ref()).unwrap(),
     )
     .unwrap();
-    let drag_only = "re,mach,alpha,cl,cd,cm\n\
-                     1e5,0,-10,-1.0,0.012,0\n1e5,0,0,0.2,0.008,0\n1e5,0,15,1.6,0.030,0\n\
-                     1e7,0,-10,-1.0,0.009,0\n1e7,0,0,0.2,0.006,0\n1e7,0,15,1.6,0.022,0\n";
     let polars = SpanPolars {
-        tables: vec![read_polar_csv(drag_only).unwrap()],
+        tables: vec![read_polar_csv(csv).unwrap()],
         sections: case
             .avl
             .surfaces
@@ -232,6 +271,17 @@ fn loads_of_a_polar_trim() {
         m[1] += r[2] * g[0] - r[0] * g[2];
         m[2] += r[0] * g[1] - r[1] * g[0];
     }
+    if couples {
+        let c = session
+            .section_couples(&p, &mesh, &t.point, &deldes)
+            .unwrap();
+        assert!(c.iter().all(Option::is_some));
+        for v in c.into_iter().flatten() {
+            m[0] += v.x;
+            m[1] += v.y;
+            m[2] += v.z;
+        }
+    }
     let refs = references(&case.avl.header);
     let tl = &t.solution.totals.loads;
     let s = refs.sref;
@@ -253,14 +303,5 @@ fn loads_of_a_polar_trim() {
     } else {
         [f[0], f[1], f[2], m[0], m[1], m[2]]
     };
-    let peak = want.iter().fold(0.0f64, |a, x| a.max(x.abs()));
-    for k in 0..6 {
-        assert!(
-            (got[k] - want[k]).abs() <= 1e-12 * peak,
-            "item {k}: {:e} vs {:e}",
-            got[k],
-            want[k]
-        );
-    }
-    assert!(tl.cm.y.abs() <= 1e-10, "trimmed Cm {}", tl.cm.y);
+    (got, want, tl.cm.y)
 }

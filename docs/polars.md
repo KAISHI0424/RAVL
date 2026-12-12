@@ -182,7 +182,10 @@ per section, `none` for a section without a polar.
 - Loads: `PolarSession::loads` gives a state's element loads with each
   strip's profile drag from the session's polars
   (`Prepared::loads_with_polars`, see docs/loads.md); the loads add to
-  the polar solve's total force.
+  the polar solve's total force. The section pitching moments are
+  couples, not forces: `PolarSession::section_couples` gives each strip's
+  (per unit dynamic pressure, geometry axes), and the loads' moment plus
+  the couples is the solve's.
 - Simple sweep theory (RAVL's option, off by default):
   `PolarSetup::swept` sets the setup's `sweep_cos` to each strip's
   `quarter_chord_sweep_cos`; every lookup through the setup then asks the

@@ -2353,6 +2353,49 @@ impl PolarSession {
         prepared.loads_with_polars(mesh, point, deldes, &drag)
     }
 
+    /// Each strip's section pitching couple at `point` (the moment
+    /// [`crate::sfforc::section_moment`] adds from the session's polars),
+    /// per unit dynamic pressure in geometry axes, `None` for a strip the
+    /// polars do not cover: the part of the moment that
+    /// [`PolarSession::loads`]' forces do not carry, so that the loads'
+    /// moment plus these couples gives the solve's.
+    ///
+    /// # Errors
+    /// As [`crate::exec::Prepared::vortex_forces`].
+    pub fn section_couples(
+        &self,
+        prepared: &crate::exec::Prepared,
+        mesh: &ravl_geom::mesh::Mesh,
+        point: &crate::exec::OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<Vec<Option<ravl_geom::Vec3>>, crate::exec::SolveError> {
+        let forces = prepared.vortex_forces(mesh, point, deldes)?;
+        let r = point.xyz_ref;
+        let strips = crate::sfforc::strip_forces(mesh, &forces, r);
+        let derivs = crate::sfforc::strips_derivs(mesh, &forces, r, point.alpha);
+        let flow = crate::Flow {
+            vinf: crate::vinfab(point.alpha, point.beta).v,
+            wrot: point.wrot,
+        };
+        let setup = self.setup();
+        let mut shared = SharedLookup::new(&setup, &self.conditions.reynolds, point.mach);
+        shared.machs = Some(&self.conditions.mach);
+        Ok(mesh
+            .strips
+            .iter()
+            .enumerate()
+            .map(|(j, s)| {
+                crate::sfforc::section_moment(s, &strips[j], &derivs[j], &flow, r, |cl| {
+                    shared.moment(j, cl)
+                })
+                .map(|(m, _)| {
+                    let k = s.chord * s.chord * s.width;
+                    ravl_geom::Vec3::new(m.x * k, m.y * k, m.z * k)
+                })
+            })
+            .collect())
+    }
+
     /// The session's [`PolarSetup`].
     #[must_use]
     pub fn setup(&self) -> PolarSetup<'_> {

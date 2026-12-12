@@ -83,6 +83,15 @@ for (p, r) in points.iter().zip(&back) {
 }
 ```
 
+## Sweep files
+
+A sweep file (TOML, described in docs/sweep.md) lists parameters by name.
+`bind_points` sets each point's values on a base run case
+(`ravl_aero::exec::CaseValues`) by the names of `RUN_CASE_NAMES`
+(`alpha`, `beta` in degrees, `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo`), then
+the file's control and design names; any other name gives a `BindError`
+with the parameter's line.
+
 ## Tests
 
 - `prepared_batch.rs`, `prepared_fast.rs`: the batch and the fast path.
@@ -93,3 +102,4 @@ for (p, r) in points.iter().zip(&back) {
 - `sweep_solve_grid.rs`: Mach and Xref sweeps against single solves.
 - `prepared_moved.rs`: a moved setup against a fresh one.
 - `batch_listings.rs`: one MRF file per state.
+- `sweep_bind.rs`: sweep-file names set their fields; unknown names.

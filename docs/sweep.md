@@ -66,5 +66,17 @@ file order:
   random numbers come from SplitMix64 (`ravl_io::sweep::SplitMix64`)
   seeded with `seed`, so a seed gives the same points on every system.
 
-The tests are `crates/ravl-io/tests/sweep_file.rs` and
-`crates/ravl-io/tests/sweep_points.rs`.
+## Run-case parameters
+
+`ravl_aero::sweep::bind_points` sets each point's values on a base run
+case (`ravl_aero::exec::CaseValues`, in the run file's units) and the
+design changes: the names `alpha`, `beta` (degrees), `pb2V`, `qc2V`,
+`rb2V`, `Mach` and `CDo` (`RUN_CASE_NAMES`), then the `.avl` file's
+control names, then its design names. Any other name is refused with its
+parameter's line. `CaseValues::point` gives the operating point, as
+`operating_point` does for a run case. Model paths (surfaces, sections)
+come in T796.
+
+The tests are `crates/ravl-io/tests/sweep_file.rs`,
+`crates/ravl-io/tests/sweep_points.rs` and
+`crates/ravl-aero/tests/sweep_bind.rs`.

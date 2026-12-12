@@ -439,3 +439,96 @@ pub fn solve_grid(
         by_mach.len(),
     )
 }
+
+/// Why [`bind_points`] refused a sweep file: the parameter's line and what
+/// was wrong.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BindError {
+    /// The `[[parameter]]` line, from 1.
+    pub line: usize,
+    /// What was wrong.
+    pub message: String,
+}
+
+impl std::fmt::Display for BindError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "line {}: {}", self.line, self.message)
+    }
+}
+
+impl std::error::Error for BindError {}
+
+/// The run-case names a sweep file's parameters may set, in the run file's
+/// units: `alpha`, `beta` (degrees), `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo`.
+/// Control and design names (`AvlFile`'s) come after them.
+pub const RUN_CASE_NAMES: [&str; 7] = ["alpha", "beta", "pb2V", "qc2V", "rb2V", "Mach", "CDo"];
+
+/// The run-case values and design changes of each point of a sweep file
+/// ([`ravl_io::sweep::SweepFile::points`]): each parameter's value set on
+/// `base` and `base_deldes` (everything else kept), by name: first
+/// [`RUN_CASE_NAMES`], then `control_names`, then `design_names`.
+/// [`crate::exec::CaseValues::point`] gives each point's operating point.
+///
+/// # Errors
+/// [`BindError`] for a name that is none of these, with its parameter's
+/// line.
+///
+/// # Panics
+/// When `base` has fewer controls than `control_names` or `base_deldes`
+/// fewer entries than `design_names`.
+pub fn bind_points(
+    sweep: &ravl_io::sweep::SweepFile,
+    base: &crate::exec::CaseValues,
+    base_deldes: &[f64],
+    control_names: &[&str],
+    design_names: &[&str],
+) -> Result<Vec<(crate::exec::CaseValues, Vec<f64>)>, BindError> {
+    enum Slot {
+        Run(usize),
+        Control(usize),
+        Design(usize),
+    }
+    let slots = sweep
+        .parameters
+        .iter()
+        .map(|p| {
+            let name = p.path.as_str();
+            if let Some(k) = RUN_CASE_NAMES.iter().position(|n| *n == name) {
+                Ok(Slot::Run(k))
+            } else if let Some(k) = control_names.iter().position(|n| *n == name) {
+                Ok(Slot::Control(k))
+            } else if let Some(k) = design_names.iter().position(|n| *n == name) {
+                Ok(Slot::Design(k))
+            } else {
+                Err(BindError {
+                    line: p.line,
+                    message: format!(
+                        "`{name}` is not a run-case variable, control or design variable"
+                    ),
+                })
+            }
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(sweep
+        .points()
+        .into_iter()
+        .map(|row| {
+            let mut v = base.clone();
+            let mut d = base_deldes.to_vec();
+            for (slot, x) in slots.iter().zip(row) {
+                match *slot {
+                    Slot::Run(0) => v.alpha = x,
+                    Slot::Run(1) => v.beta = x,
+                    Slot::Run(2) => v.pb2v = x,
+                    Slot::Run(3) => v.qc2v = x,
+                    Slot::Run(4) => v.rb2v = x,
+                    Slot::Run(5) => v.mach = x,
+                    Slot::Run(_) => v.cdo = x,
+                    Slot::Control(k) => v.controls[k] = x,
+                    Slot::Design(k) => d[k] = x,
+                }
+            }
+            (v, d)
+        })
+        .collect())
+}

@@ -269,23 +269,69 @@ pub fn operating_point(
         }
     }
     let value = |c: Constraint| conval[c.index() - 1];
-    let dtr = std::f64::consts::PI / 180.0;
-    let alpha = value(Constraint::Alpha) * dtr;
-    let (bref, cref) = (header.bref_used(), header.cref_used());
-    let (px, rz) = (
-        value(Constraint::RollRate) * 2.0 / bref,
-        value(Constraint::YawRate) * 2.0 / bref,
-    );
-    let (wx, wz) = body_rates(px, rz, alpha, axes);
-    Ok(OperatingPoint {
-        alpha,
-        beta: value(Constraint::Beta) * dtr,
-        wrot: Vec3::new(wx, value(Constraint::PitchRate) * 2.0 / cref, wz),
-        delcon: conval[ICTOT..].to_vec(),
+    Ok(CaseValues {
+        alpha: value(Constraint::Alpha),
+        beta: value(Constraint::Beta),
+        pb2v: value(Constraint::RollRate),
+        qc2v: value(Constraint::PitchRate),
+        rb2v: value(Constraint::YawRate),
+        controls: conval[ICTOT..].to_vec(),
         mach,
         xyz_ref,
-        cdref,
-    })
+        cdo: cdref,
+    }
+    .point(header, axes))
+}
+
+/// A directly set run case's values in the run file's units: angles in
+/// degrees, rates as `pb/2V`, `qc/2V`, `rb/2V` (stability or body axes as
+/// the session's [`AxisOptions`] say), control deflections, Mach number,
+/// reference point and `CDo`. [`CaseValues::point`] turns them into the
+/// [`OperatingPoint`] [`operating_point`] gives.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CaseValues {
+    /// Angle of attack, degrees.
+    pub alpha: f64,
+    /// Sideslip, degrees.
+    pub beta: f64,
+    /// Roll rate `pb/2V`.
+    pub pb2v: f64,
+    /// Pitch rate `qc/2V`.
+    pub qc2v: f64,
+    /// Yaw rate `rb/2V`.
+    pub rb2v: f64,
+    /// Control deflections, as the run case gives them.
+    pub controls: Vec<f64>,
+    /// Mach number.
+    pub mach: f64,
+    /// Reference point (CG).
+    pub xyz_ref: [f64; 3],
+    /// Baseline drag `CDo`.
+    pub cdo: f64,
+}
+
+impl CaseValues {
+    /// The operating point, as `EXEC` sets the directly constrained
+    /// variables (the rates through the reference lengths and, with
+    /// stability-axis rates, turned by alpha).
+    // Ported from AVL 3.52 aoper.f: EXEC (the direct constraints)
+    #[must_use]
+    pub fn point(&self, header: &Header, axes: AxisOptions) -> OperatingPoint {
+        let dtr = std::f64::consts::PI / 180.0;
+        let alpha = self.alpha * dtr;
+        let (bref, cref) = (header.bref_used(), header.cref_used());
+        let (px, rz) = (self.pb2v * 2.0 / bref, self.rb2v * 2.0 / bref);
+        let (wx, wz) = body_rates(px, rz, alpha, axes);
+        OperatingPoint {
+            alpha,
+            beta: self.beta * dtr,
+            wrot: Vec3::new(wx, self.qc2v * 2.0 / cref, wz),
+            delcon: self.controls.clone(),
+            mach: self.mach,
+            xyz_ref: self.xyz_ref,
+            cdref: self.cdo,
+        }
+    }
 }
 
 /// `EXEC`'s residual `VRES` of each variable of a run case at a solved

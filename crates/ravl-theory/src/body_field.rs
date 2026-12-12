@@ -1,7 +1,7 @@
 //! AVL's body field at the surfaces against slender-body theory (T2009,
 //! T2010, T2011), the bodies' effect on the wing lift (T2012) and the
 //! bound-leg body-velocity force (T2013) and the bodies' own derivatives
-//! (T2016): shared by the tests and the
+//! (T2016) and rates (T2018): shared by the tests and the
 //! theory page's table.
 
 use crate::analytic;
@@ -468,5 +468,82 @@ pub fn body_derivatives(case: &str) -> BodyDerivs {
         cl_sbt: 2.0 * base / sref,
         munk: 2.0 * vol / (sref * cref),
         c_over_b: cref / f.header.bref,
+    }
+}
+
+/// A sample's body-only rate derivatives at α = β = 0 with the closed
+/// form of AVL's Lagally body force and slender-body theory (T2018).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BodyRates {
+    /// RAVL's (AVL's) body CL_q, Cm_q, Cn_r and CY_r.
+    pub clq: f64,
+    pub cmq: f64,
+    pub cnr: f64,
+    pub cyr: f64,
+    /// The Lagally closed form and slender-body theory.
+    pub clq_lagally: f64,
+    pub cmq_lagally: f64,
+    pub clq_slender: f64,
+    pub cmq_slender: f64,
+    /// Bref over Cref.
+    pub b_over_c: f64,
+}
+
+/// The [`BodyRates`] of sample `case`.
+pub fn body_rates(case: &str) -> BodyRates {
+    let path = ravl_testdata::sample_path(&format!("{case}.avl"));
+    let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
+    let f = parse_avl(&text).unwrap();
+    let mesh = Mesh::from_avl(&f, path.parent().unwrap(), false).unwrap();
+    let op = OperatingPoint {
+        alpha: 0.0,
+        beta: 0.0,
+        wrot: Vec3::ZERO,
+        delcon: vec![0.0; mesh.n_controls],
+        mach: 0.0,
+        xyz_ref: f.header.xyz_ref,
+        cdref: 0.0,
+    };
+    let s = solve(&f, &mesh, &op, &vec![0.0; mesh.n_designs]).unwrap();
+    let (sref, c, b) = (f.header.sref_used(), f.header.cref, f.header.bref);
+    let xr = f.header.xyz_ref[0];
+    // Unit rotations are per unit length at unit speed: q = 2 q̂ / c in
+    // geometry axes (pitch agrees with standard axes), r_std = −w_z.
+    let sum = |g: &dyn Fn(&BodyForce) -> f64| s.bodies.iter().map(g).sum::<f64>();
+    let clq = sum(&|x| x.u[4].cl) * 2.0 / c;
+    let cmq = sum(&|x| x.u[4].cm.y) * 2.0 / c;
+    let cnr = sum(&|x| x.u[5].cm.z) * 2.0 / b;
+    let cyr = sum(&|x| -x.u[5].cy) * 2.0 / b;
+    let (mut l1, mut l2, mut sb_arm, mut sb_arm2, mut vol, mut vx) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    for body in &mesh.bodies {
+        let nodes = &mesh.body_nodes[body.first_node..body.first_node + body.n_nodes];
+        for w in nodes.windows(2) {
+            let ds = PI * (w[1].radius.powi(2) - w[0].radius.powi(2));
+            let xm = 0.5 * (w[0].point.x + w[1].point.x);
+            l1 += ds * (xm - xr);
+            l2 += ds * (xm - xr).powi(2);
+            let a = PI
+                * 0.5
+                * (w[1].radius.powi(2) + w[0].radius.powi(2))
+                * (w[1].point.x - w[0].point.x);
+            vol += a;
+            vx += a * xm;
+        }
+        let (nose, tail) = (nodes[0], nodes[nodes.len() - 1]);
+        let sb = PI * (tail.radius.powi(2) - nose.radius.powi(2));
+        sb_arm += sb * (tail.point.x - xr);
+        sb_arm2 += sb * (tail.point.x - xr).powi(2);
+    }
+    let xc = vx / vol;
+    BodyRates {
+        clq,
+        cmq,
+        cnr,
+        cyr,
+        clq_lagally: 4.0 * l1 / (sref * c),
+        cmq_lagally: -4.0 * l2 / (sref * c * c),
+        clq_slender: 4.0 * sb_arm / (sref * c),
+        cmq_slender: -4.0 * (sb_arm2 - vol * (xc - xr)) / (sref * c * c),
+        b_over_c: b / c,
     }
 }

@@ -32,88 +32,10 @@
 //!   (−4 Vol dominates). Logged as AVL behaviour (T443's finding, now on
 //!   the samples).
 
-use std::f64::consts::PI;
-
-use ravl_aero::{OperatingPoint, solve};
-use ravl_geom::Vec3;
-use ravl_geom::mesh::Mesh;
-use ravl_io::avl::parse_avl;
-
-struct Rates {
-    /// RAVL's (AVL's) body CL_q, Cm_q, Cn_r and CY_r.
-    clq: f64,
-    cmq: f64,
-    cnr: f64,
-    cyr: f64,
-    /// The Lagally closed form and slender-body theory.
-    clq_lagally: f64,
-    cmq_lagally: f64,
-    clq_slender: f64,
-    cmq_slender: f64,
-    /// Bref over Cref.
-    b_over_c: f64,
-}
-
-fn rates(case: &str) -> Rates {
-    let path = ravl_testdata::sample_path(&format!("{case}.avl"));
-    let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
-    let f = parse_avl(&text).unwrap();
-    let mesh = Mesh::from_avl(&f, path.parent().unwrap(), false).unwrap();
-    let op = OperatingPoint {
-        alpha: 0.0,
-        beta: 0.0,
-        wrot: Vec3::ZERO,
-        delcon: vec![0.0; mesh.n_controls],
-        mach: 0.0,
-        xyz_ref: f.header.xyz_ref,
-        cdref: 0.0,
-    };
-    let s = solve(&f, &mesh, &op, &vec![0.0; mesh.n_designs]).unwrap();
-    let (sref, c, b) = (f.header.sref_used(), f.header.cref, f.header.bref);
-    let xr = f.header.xyz_ref[0];
-    // Unit rotations are per unit length at unit speed: q = 2 q̂ / c in
-    // geometry axes (pitch agrees with standard axes), r_std = −w_z.
-    let sum = |g: &dyn Fn(&ravl_aero::BodyForce) -> f64| s.bodies.iter().map(g).sum::<f64>();
-    let clq = sum(&|x| x.u[4].cl) * 2.0 / c;
-    let cmq = sum(&|x| x.u[4].cm.y) * 2.0 / c;
-    let cnr = sum(&|x| x.u[5].cm.z) * 2.0 / b;
-    let cyr = sum(&|x| -x.u[5].cy) * 2.0 / b;
-    let (mut l1, mut l2, mut sb_arm, mut sb_arm2, mut vol, mut vx) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-    for body in &mesh.bodies {
-        let nodes = &mesh.body_nodes[body.first_node..body.first_node + body.n_nodes];
-        for w in nodes.windows(2) {
-            let ds = PI * (w[1].radius.powi(2) - w[0].radius.powi(2));
-            let xm = 0.5 * (w[0].point.x + w[1].point.x);
-            l1 += ds * (xm - xr);
-            l2 += ds * (xm - xr).powi(2);
-            let a = PI
-                * 0.5
-                * (w[1].radius.powi(2) + w[0].radius.powi(2))
-                * (w[1].point.x - w[0].point.x);
-            vol += a;
-            vx += a * xm;
-        }
-        let (nose, tail) = (nodes[0], nodes[nodes.len() - 1]);
-        let sb = PI * (tail.radius.powi(2) - nose.radius.powi(2));
-        sb_arm += sb * (tail.point.x - xr);
-        sb_arm2 += sb * (tail.point.x - xr).powi(2);
-    }
-    let xc = vx / vol;
-    Rates {
-        clq,
-        cmq,
-        cnr,
-        cyr,
-        clq_lagally: 4.0 * l1 / (sref * c),
-        cmq_lagally: -4.0 * l2 / (sref * c * c),
-        clq_slender: 4.0 * sb_arm / (sref * c),
-        cmq_slender: -4.0 * (sb_arm2 - vol * (xc - xr)) / (sref * c * c),
-        b_over_c: b / c,
-    }
-}
+use ravl_theory::body_field::body_rates;
 
 fn check(case: &str, lagally_tol: f64, slender: [f64; 2]) {
-    let r = rates(case);
+    let r = body_rates(case);
     let rel = |a: f64, b: f64| (a / b - 1.0).abs();
     let ratio = r.cmq / r.cmq_slender;
     println!(

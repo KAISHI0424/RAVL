@@ -78,15 +78,15 @@ pub const SOLVER_CASES: [&str; 6] = ["vanilla", "plane", "bd", "b737", "testdes"
 pub const VISCOUS_CASES: [&str; 2] = ["testcdcl-section", "testcdcl_surface"];
 
 /// More samples with a solver dump (T815, T816, T817): the samples whose
-/// first run case AVL solves without trim (T089), up to 1618 vortices,
-/// except `h` and `gap`: `h`'s side-velocity unit solution is rounding
-/// noise (about 1e-20) that only glibc's libm reproduces, and `gap`'s
-/// closely stacked wings amplify libm's last-digit differences to about
-/// 3e-12 of the peak velocity under musl, past the 1e-12 off-glibc
-/// allowance; both wait for a rule (T820 in `TASKS.md`).
+/// first run case AVL solves without trim (T089), up to 1618 vortices.
+/// `h`'s side-velocity unit solution is rounding noise (about 1e-20) that
+/// only glibc's libm reproduces, and `gap`'s closely stacked wings amplify
+/// libm's last-digit differences to about 3e-12 of the peak velocity off
+/// glibc; Kaishi's rules for both (T820, 2026-12-12) are
+/// [`crate::noise_unit_floor`] and `gap`'s 1e-11 of peak off glibc.
 /// The solver checks (AIC, unit solutions, GAMSUM, VELSUM) run on them too;
 /// they are kept apart from [`SOLVER_CASES`], whose counts many tests pin.
-pub const EXTRA_SOLVER_CASES: [&str; 37] = [
+pub const EXTRA_SOLVER_CASES: [&str; 39] = [
     "btest",
     "btest2",
     "circle",
@@ -126,6 +126,9 @@ pub const EXTRA_SOLVER_CASES: [&str; 37] = [
     "supra-big",
     "hers-gp10",
     "d81t",
+    // T820, T835: under Kaishi's rules of 2026-12-12.
+    "h",
+    "gap",
 ];
 
 /// The flight state of a solver dump's GAMSUM rows.

@@ -21,7 +21,7 @@ for case in vanilla plane bd b737 testdes supra testcdcl-section testcdcl_surfac
     btest btest2 circle ellip ellip2 h0 h05 h10 h20 har hers hers-zimg05 hers-zsym05 \
     hershey sample square sub sweeptest test vanilla2 wing \
     asond asondnaca al allegro h03 suprabad longwing ow h6 ttest ttest0cam \
-    ellipg d81 supra-big hers-gp10 d81t; do
+    ellipg d81 supra-big hers-gp10 d81t h gap; do
     if ! timeout 300 "$ROOT/tools/solverdump/run.sh" "$case" "$VER" > "$OUT/$case/solver.txt.new"; then
         echo "solverdump failed: $case" >&2
         status=1

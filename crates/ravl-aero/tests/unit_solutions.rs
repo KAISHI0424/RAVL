@@ -13,7 +13,9 @@ use ravl_aero::{
 };
 use ravl_geom::input::load_avl_bytes;
 use ravl_geom::mesh::Mesh;
-use ravl_testdata::{EXTRA_SOLVER_CASES, SOLVER_CASES, reference_solver, runs_dir};
+use ravl_testdata::{
+    EXTRA_SOLVER_CASES, SOLVER_CASES, noise_unit_floor, reference_solver, runs_dir,
+};
 
 fn load(case: &str) -> (ravl_io::avl::AvlFile, Mesh) {
     let dir = runs_dir();
@@ -61,8 +63,19 @@ fn check_units(case: &str) -> Vec<usize> {
             // Without the body terms the right-hand sides differ.
             assert_ne!(unit_rhs(&m, &aic.lvnc, r, None), rhs, "{case}");
         }
+        let largest = d
+            .gam
+            .iter()
+            .flat_map(|g| g.iter())
+            .fold(0.0f64, |a, x| a.max(x.abs()));
         for u in 0..UNITS {
             let peak = d.gam.iter().fold(0.0f64, |a, g| a.max(g[u].abs()));
+            // Off glibc, a unit of rounding noise (h's side velocity) is
+            // checked against Kaishi's absolute floor (T820).
+            let tol = match noise_unit_floor(peak, largest) {
+                Some(floor) if !ravl_testdata::GLIBC_MATH => floor,
+                _ => 1e-10 * peak,
+            };
             // The flat, untwisted testdes wing (on its symmetry plane) has
             // no circulation for unit u, v and r; AVL's are exactly zero
             // there, and so must RAVL's be (tolerance 0).
@@ -71,7 +84,7 @@ fn check_units(case: &str) -> Vec<usize> {
             }
             for (j, (g, w)) in gam[u].iter().zip(&d.gam).enumerate() {
                 assert!(
-                    (g - w[u]).abs() <= 1e-10 * peak,
+                    (g - w[u]).abs() <= tol,
                     "{case}: unit {u}, vortex {}: {g:e} vs {:e}",
                     j + 1,
                     w[u]
@@ -164,7 +177,9 @@ fn every_extra_samples_unit_solutions_are_avls() {
             ("d81", none.clone()),
             ("supra-big", none.clone()),
             ("hers-gp10", none.clone()),
-            ("d81t", none)
+            ("d81t", none.clone()),
+            ("h", none.clone()),
+            ("gap", none)
         ]
     );
 }

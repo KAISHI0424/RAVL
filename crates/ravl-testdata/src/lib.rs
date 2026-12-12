@@ -73,6 +73,20 @@ pub const fn exact_match_tol() -> Option<f64> {
     }
 }
 
+/// Kaishi's noise rule (T820, approved 2026-12-12): a unit or column whose
+/// peak is below [`OFF_GLIBC_PEAK_TOL`] of the largest one's peak holds
+/// only rounding noise (`h`'s side-velocity unit solution, about 1e-20), so
+/// relative to its own peak it can never match off glibc. Such a part is
+/// compared against an absolute floor of [`OFF_GLIBC_PEAK_TOL`] times the
+/// largest peak: `Some(floor)` for it, `None` for a part with real values
+/// (compared as before). Exact-match tests still compare it bit for bit
+/// with glibc.
+#[must_use]
+pub fn noise_unit_floor(peak: f64, largest: f64) -> Option<f64> {
+    let floor = OFF_GLIBC_PEAK_TOL * largest;
+    (peak < floor).then_some(floor)
+}
+
 /// Error while finding or reading test data.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DataError(pub String);

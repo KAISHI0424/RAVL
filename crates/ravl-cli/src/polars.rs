@@ -26,7 +26,7 @@ use crate::modes::{load_with_run, wanted_cases};
 pub fn run(
     path: &Path,
     (case, run): (CaseArg, Option<&Path>),
-    alphas: &[f64],
+    (alphas, strips): (&[f64], Option<&[usize]>),
     (output, force): (Option<&Path>, bool),
     (json, quiet): (bool, bool),
 ) -> ExitCode {
@@ -71,6 +71,15 @@ pub fn run(
         Ok(c) => c,
         Err(msg) => return fail(msg),
     };
+    // T1177: the strips asked for must be the lattice's.
+    let count = loaded.mesh.strips.len();
+    if let Some(k) = strips.and_then(|s| s.iter().find(|&&k| k > count)) {
+        return fail(format!(
+            "{} has {count} strip{}, not {k}",
+            path.display(),
+            if count == 1 { "" } else { "s" }
+        ));
+    }
     let mass_path = companion_path(path, "mass");
     let case_files = Case {
         avl_path: path.to_path_buf(),
@@ -87,6 +96,7 @@ pub fn run(
         run_name: &loaded.run_name,
         side: &side,
         alphas,
+        strips,
         json,
     };
     if !several {
@@ -157,6 +167,7 @@ struct Sweep<'a> {
     run_name: &'a str,
     side: &'a Path,
     alphas: &'a [f64],
+    strips: Option<&'a [usize]>,
     json: bool,
 }
 
@@ -232,6 +243,24 @@ impl Sweep<'_> {
                 );
             }
         }
+        // T1177: only the strips asked for, in their order.
+        let csv = match self.strips {
+            None => csv,
+            Some(list) => {
+                let mut lines = csv.lines();
+                let mut out = String::from(lines.next().unwrap_or_default());
+                out.push('\n');
+                let rows: Vec<&str> = lines.collect();
+                for &j in list {
+                    let head = format!("{j},");
+                    for row in rows.iter().filter(|r| r.starts_with(&head)) {
+                        out.push_str(row);
+                        out.push('\n');
+                    }
+                }
+                out
+            }
+        };
         Ok(if self.json {
             let mut t =
                 polars_json(&csv, self.alphas, (path, self.run_name, self.side), k).to_string();

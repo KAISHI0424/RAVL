@@ -266,6 +266,7 @@ fn the_command_line_is_the_programs() {
                 vec![
                     "case".into(),
                     "run".into(),
+                    "strips".into(),
                     "alpha".into(),
                     "output".into(),
                     "force".into(),

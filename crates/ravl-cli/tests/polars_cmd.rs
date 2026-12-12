@@ -502,3 +502,75 @@ fn check_names_the_uncovered_strips() {
     assert!(report.contains("testcdcl-section.polars: 2 of 2 sections have a polar"));
     assert!(!report.contains("note: no section polar"), "{report}");
 }
+
+/// T1177: `--strips LIST` keeps those strips' rows, in the order given,
+/// byte for byte as the full output has them (CSV and JSON); a strip past
+/// the lattice's count is one error line (exit code 1); a malformed list
+/// is a usage error (exit code 2).
+#[test]
+fn strips_pick_rows() {
+    let d = scratch("strips");
+    let all = ravl(&d, &["polars", "test.avl", "--alpha", "0,4", "-q"]);
+    assert_eq!(all.status.code(), Some(0));
+    let all = text(&all.stdout);
+    let rows_of = |j: usize| -> Vec<&str> {
+        all.lines()
+            .skip(1)
+            .filter(|l| l.split(',').next() == Some(&j.to_string()))
+            .collect()
+    };
+    let some = ravl(
+        &d,
+        &[
+            "polars", "test.avl", "--alpha", "0,4", "-q", "--strips", "13-14,2",
+        ],
+    );
+    assert_eq!(some.status.code(), Some(0), "{}", text(&some.stderr));
+    let mut want = String::from("strip,re,mach,alpha,cl,cd,cm,table_cd,table_cm\n");
+    for j in [13, 14, 2] {
+        let rows = rows_of(j);
+        assert_eq!(rows.len(), 2);
+        for r in rows {
+            want.push_str(r);
+            want.push('\n');
+        }
+    }
+    assert_eq!(text(&some.stdout), want);
+    // The JSON holds the same strips, per alpha.
+    let json = ravl(
+        &d,
+        &[
+            "polars", "test.avl", "--alpha", "0,4", "-q", "--strips", "13-14,2", "--json",
+        ],
+    );
+    let v: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    for a in v["alphas"].as_array().unwrap() {
+        let strips: Vec<u64> = a["strips"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["strip"].as_u64().unwrap())
+            .collect();
+        assert_eq!(strips, [13, 14, 2]);
+    }
+    // Two alphas: two rows per strip.
+    let count = all.lines().skip(1).count() / 2;
+    let past = (count + 1).to_string();
+    let out = ravl(
+        &d,
+        &[
+            "polars", "test.avl", "--alpha", "0", "-q", "--strips", &past,
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(text(&out.stdout), "");
+    assert_eq!(
+        text(&out.stderr),
+        format!("ravl polars: test.avl has {count} strips, not {past}\n")
+    );
+    for bad in ["0", "3-1", "all", "1,,2", "x"] {
+        let out = ravl(&d, &["polars", "test.avl", "--alpha", "0", "--strips", bad]);
+        assert_eq!(out.status.code(), Some(2), "{bad}");
+        assert_eq!(text(&out.stdout), "", "{bad}");
+    }
+}

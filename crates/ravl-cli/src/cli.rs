@@ -877,6 +877,10 @@ pub enum Command {
         /// beside the .avl file
         #[arg(long, value_name = "FILE")]
         run: Option<PathBuf>,
+        /// Only these strips' rows (numbers from 1 and ranges, such as
+        /// 1-3,7), in the order given
+        #[arg(long, value_name = "LIST", value_parser = strips_arg)]
+        strips: Option<StripList>,
         /// The angles of attack (degrees), comma-separated
         #[arg(
             long,
@@ -1152,6 +1156,29 @@ fn case_arg(s: &str) -> Result<CaseArg, String> {
         cases.extend(a..=b);
     }
     Ok(CaseArg::List(cases))
+}
+
+/// `ravl polars --strips` (task T1177): strip numbers from 1, in the order
+/// given (one value, so clap keeps the list whole).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StripList(pub Vec<usize>);
+
+/// A whole number from 1 up or a comma-separated list of such numbers and
+/// ranges `A-B` with A <= B, for `ravl polars --strips` (task T1177): the
+/// strips in the order given.
+fn strips_arg(s: &str) -> Result<StripList, String> {
+    if s == "all" {
+        return Err("must be strip numbers from 1 up, such as 3 or 1-3,7".into());
+    }
+    match case_arg(s) {
+        Ok(CaseArg::One(k)) => Ok(StripList(vec![k])),
+        Ok(CaseArg::List(ks)) => Ok(StripList(ks)),
+        Ok(CaseArg::All) => unreachable!("refused above"),
+        Err(e) => Err(e.replace("run case number", "strip number").replace(
+            "from 1 up, all, or a list such as 1,3 or 2-4",
+            "from 1 up, or a list such as 1-3,7",
+        )),
+    }
 }
 
 /// `ravl stl --format` (task T669).

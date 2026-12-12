@@ -23,6 +23,7 @@ The textbook formulas live in the test-only crate [`ravl-theory`](../../crates/r
 | [Wall and tunnel corrections](tunnel-corrections.md) | Side walls, floor and ceiling, ground and free surface as image rows, 2D limits against lumped-vortex references, Richardson in 1/N, with a convergence plot from fresh solves | `aic.f` (VVOR) |
 | [Interference between two-dimensional plates](plate-interference.md) | Biplane, stagger, tandem, ground and free surface for two plates against a lumped-vortex reference, with a plot of the lift split against stagger from fresh solves | `aic.f` (VVOR), `aero.f` (SFFORC) |
 | [AVL's near-field force: free stream, induced drag and the bend force](induced-force.md) | Near-field force split by velocity part, body-x induced drag, the 1/cos β Trefftz CL at sideslip, the normal force at bends and junctions | `aero.f` (SFFORC), `atpforc.f` (TPFORC) |
+| [The flow a body induces at the wing: slender-body theory](body-field.md) | AVL's source and doublet line against integrated slender-body theory at the bd and supra surfaces, the 2D cylinder and point-doublet limits, body velocity left out of the surface forces | `aic.f` (SRDSET, SRDVELC), `asetup.f` |
 
 Plots (`*.svg`) are written by `cargo run -p ravl-theory --bin theory-plots`; a test fails if a committed plot is out of date.
 

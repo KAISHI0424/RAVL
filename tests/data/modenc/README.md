@@ -9,6 +9,8 @@ GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-nc.keys > <here
 GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-sn.keys > <here>/plane-sn.log
 GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-n.keys > <here>/supra-n.log
 GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-skip.keys > <here>/supra-skip.log
+GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> bd2 < <here>/bd2-n.keys > <here>/bd2-n.log
+GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> bdc < <here>/bdc-n.keys > <here>/bdc-n.log
 ```
 
 - `plane-nc`: MODE, `N` (EXEC with 10 iterations, setup messages, three
@@ -22,6 +24,10 @@ GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-skip.keys > <he
 - `supra-skip`: OPER drives run case 2's beta by CL (alpha already is),
   then MODE on all cases (`0`) and `N`: "** Skipping ill-posed run case"
   for case 2, modes for 1, 3, 4, 5.
+
+- `bd2-n`, `bdc-n` (T1052): MODE, `N` on all seven run cases of the
+  samples with a fuselage body (bd2's cases change Mach): AVL's body
+  setup follows the session (SETUP messages only where it rebuilds).
 
 `crates/ravl-aero/tests/mode_nc.rs` replays them with `mode_session` and
 OPER's solver.

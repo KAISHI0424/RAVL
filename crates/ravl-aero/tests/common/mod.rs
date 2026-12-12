@@ -458,6 +458,25 @@ pub fn compare_file_rel(avl: &[u8], ours: &[u8], rel: f64) -> usize {
     compare_line_pairs(&avl_lines, &our_lines, rel)
 }
 
+/// Words split further where a `+` or `-` follows a digit or a point, as
+/// where two fixed-width numbers touch (`-0.558E-01-0.335E-14`); an
+/// exponent's sign (after `E`) stays.
+fn split_touching<'a>(words: &[&'a str]) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    for w in words {
+        let b = w.as_bytes();
+        let mut start = 0;
+        for i in 1..b.len() {
+            if (b[i] == b'-' || b[i] == b'+') && (b[i - 1].is_ascii_digit() || b[i - 1] == b'.') {
+                out.push(&w[start..i]);
+                start = i;
+            }
+        }
+        out.push(&w[start..]);
+    }
+    out
+}
+
 fn compare_line_pairs(avl_lines: &[&str], our_lines: &[&str], rel: f64) -> usize {
     let mut noise = 0;
     for (k, (a, o)) in avl_lines.iter().zip(our_lines).enumerate() {
@@ -467,10 +486,15 @@ fn compare_line_pairs(avl_lines: &[&str], our_lines: &[&str], rel: f64) -> usize
         // Equal but for numbers that are round-off on both sides.
         // Numbers may follow `=` with no blank (`=-0.11337E-35`).
         let (sa, so) = (a.replace('=', "= "), o.replace('=', "= "));
-        let (wa, wo): (Vec<&str>, Vec<&str>) = (
+        let (mut wa, mut wo): (Vec<&str>, Vec<&str>) = (
             sa.split_whitespace().collect(),
             so.split_whitespace().collect(),
         );
+        if wa.len() != wo.len() {
+            // Fixed-width fields can touch (`-0.558E-01-0.335E-14`):
+            // split where a sign follows a digit or a point.
+            (wa, wo) = (split_touching(&wa), split_touching(&wo));
+        }
         assert_eq!(wa.len(), wo.len(), "line {k}:\nAVL:  {a}\nRAVL: {o}");
         assert_eq!(a.len(), o.len(), "line {k}:\nAVL:  {a}\nRAVL: {o}");
         for (x, y) in wa.iter().zip(&wo) {

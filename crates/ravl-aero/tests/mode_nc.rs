@@ -275,6 +275,17 @@ fn plane_s_then_n_and_c() {
 }
 
 #[test]
+fn bodies_follow_the_session_setup() {
+    // T1052: bd2 and bdc (a fuselage body; bd2's cases change Mach) on
+    // all seven run cases in one MODE session: OPER's solver keeps AVL's
+    // stale body setup across the cases, as OPER's X does.
+    for name in ["bd2", "bdc"] {
+        let (listings, modes, _) = check(name, &format!("{name}-n.keys"), &format!("{name}-n.log"));
+        assert_eq!((listings, modes), (7, 56), "{name}");
+    }
+}
+
+#[test]
 fn supra_all_cases_then_one() {
     let (listings, modes, s) = check("supra", "supra-n.keys", "supra-n.log");
     assert_eq!(s.irune, 2);

@@ -348,18 +348,7 @@ pub fn alpha_dot_text(
     alpha: f64,
     dir: f64,
 ) -> String {
-    let (ca, sa) = (alpha.cos(), alpha.sin());
-    let column = |d: &crate::lag::LagDerivatives| {
-        let [mx, my, mz] = d.cm;
-        [
-            d.cl,
-            d.cy,
-            d.cd,
-            dir * (mx * ca + mz * sa),
-            my,
-            dir * (mz * ca - mx * sa),
-        ]
-    };
+    let [col_a, col_b] = alpha_dot_columns(a, b, alpha, dir);
     let heads = [
         (" z' force CL |", "CL"),
         (" y  force CY |", "CY"),
@@ -373,10 +362,35 @@ pub fn alpha_dot_text(
          \x20                       alpha-dot             beta-dot\n\
          \x20                 ----------------     ----------------\n",
     );
-    for ((head, name), (va, vb)) in heads.iter().zip(column(a).into_iter().zip(column(b))) {
+    for ((head, name), (va, vb)) in heads.iter().zip(col_a.into_iter().zip(col_b)) {
         out += &format!("{head}   {name}ad ={va:11.6}    {name}bd ={vb:11.6}\n");
     }
     out
+}
+
+/// The numbers of [`alpha_dot_text`]'s two columns (T1115): for `a` and
+/// then `b`, CL, CY, CD, Cl', Cm and Cn' in `ST`'s axes at `alpha` with
+/// `ST`'s sign `dir`.
+#[must_use]
+pub fn alpha_dot_columns(
+    a: &crate::lag::LagDerivatives,
+    b: &crate::lag::LagDerivatives,
+    alpha: f64,
+    dir: f64,
+) -> [[f64; 6]; 2] {
+    let (ca, sa) = (alpha.cos(), alpha.sin());
+    let column = |d: &crate::lag::LagDerivatives| {
+        let [mx, my, mz] = d.cm;
+        [
+            d.cl,
+            d.cy,
+            d.cd,
+            dir * (mx * ca + mz * sa),
+            my,
+            dir * (mz * ca - mx * sa),
+        ]
+    };
+    [column(a), column(b)]
 }
 
 /// The symmetry lines `OUTTOT` writes to the screen (unit `*`, whatever

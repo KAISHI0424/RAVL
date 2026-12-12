@@ -851,16 +851,33 @@ impl Model<'_> {
         }
     }
 
-    /// `ravl derivs --alpha-dot` (T1106): the alpha-dot derivatives at
-    /// `point` (`ravl_aero::lag::alpha_dot_derivatives` on a setup at the
-    /// point, the bodies about its reference point) as OPER's `ST` prints
-    /// them with its `AD` switch on.
+    /// `ravl derivs --alpha-dot` (T1106): the alpha-dot and beta-dot
+    /// derivatives at `point` (`ravl_aero::lag::alpha_dot_derivatives`,
+    /// `beta_dot_derivatives` on a setup at the point, the bodies about
+    /// its reference point) as OPER's `ST` prints them with its `AD`
+    /// switch on.
     fn alpha_dot_block(
         &self,
         case: usize,
         point: &ravl_aero::OperatingPoint,
         dir: f64,
     ) -> Result<String, Stop> {
+        let (a, b) = self.lag_derivatives(case, point)?;
+        Ok(ravl_aero::operx::alpha_dot_text(&a, &b, point.alpha, dir))
+    }
+
+    /// The alpha-dot and beta-dot derivatives at `point` (T1106, T1110).
+    fn lag_derivatives(
+        &self,
+        case: usize,
+        point: &ravl_aero::OperatingPoint,
+    ) -> Result<
+        (
+            ravl_aero::lag::LagDerivatives,
+            ravl_aero::lag::LagDerivatives,
+        ),
+        Stop,
+    > {
         let (file, mesh) = (self.file, self.mesh);
         let fail = |e: ravl_aero::SolveError| {
             Stop::Error(format!(
@@ -872,10 +889,25 @@ impl Model<'_> {
             .map_err(fail)?;
         let a = ravl_aero::lag::alpha_dot_derivatives(&prep, file, mesh, point, &self.deldes)
             .map_err(fail)?;
-        // T1110: and the beta-dot column.
         let b = ravl_aero::lag::beta_dot_derivatives(&prep, file, mesh, point, &self.deldes)
             .map_err(fail)?;
-        Ok(ravl_aero::operx::alpha_dot_text(&a, &b, point.alpha, dir))
+        Ok((a, b))
+    }
+
+    /// `ravl derivs --alpha-dot --json` (T1115): the block's twelve
+    /// numbers (`ravl_aero::operx::alpha_dot_columns`) under their names
+    /// (`CLad` ... `Cnad`, `CLbd` ... `Cnbd`).
+    fn alpha_dot_json(&self, s: &Solved) -> Result<Value, Stop> {
+        let (a, b) = self.lag_derivatives(s.case, &s.point)?;
+        let dir = AxisOptions::default().dir();
+        let cols = ravl_aero::operx::alpha_dot_columns(&a, &b, s.point.alpha, dir);
+        let mut o = serde_json::Map::new();
+        for (col, tail) in cols.iter().zip(["ad", "bd"]) {
+            for (q, v) in ["CL", "CY", "CD", "Cl", "Cm", "Cn"].iter().zip(col) {
+                o.insert(format!("{q}{tail}"), number(*v));
+            }
+        }
+        Ok(Value::Object(o))
     }
 
     /// `--polars` (T1100): one warning naming the strips whose lookups
@@ -1307,7 +1339,12 @@ impl Model<'_> {
                 } else if self.listings.shear {
                     Ok(self.shear_json(s))
                 } else if let Some(kind) = self.listings.derivs {
-                    Ok(self.derivs_json(kind, s))
+                    let mut v = self.derivs_json(kind, s);
+                    // T1115: the alpha-dot block's numbers.
+                    if self.listings.alpha_dot {
+                        v["alpha_dot"] = self.alpha_dot_json(s)?;
+                    }
+                    Ok(v)
                 } else {
                     self.json(s)
                 }

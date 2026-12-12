@@ -1087,6 +1087,30 @@ fn grid_polars_output() {
     assert_ne!(plain["rows"], v["rows"]);
 }
 
+/// T1115: `ravl derivs --json --alpha-dot` holds the block's numbers.
+#[test]
+fn derivs_alpha_dot_output() {
+    let s = schema("derivs.schema.json");
+    let v = ravl(
+        &runs_dir(),
+        &["derivs", "--json", "--alpha-dot", "plane.avl"],
+    );
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["cases"][0]["alpha_dot"].as_object().unwrap().len(), 12);
+    let mut m = v.clone();
+    m["cases"][0]["alpha_dot"]["CLad"] = json!("1");
+    assert!(check_against(&m, &s).is_some());
+    let mut m = v.clone();
+    m["cases"][0]["alpha_dot"]["CLxd"] = json!(1.0);
+    assert!(check_against(&m, &s).is_some());
+    let mut m = v.clone();
+    m["cases"][0]["alpha_dot"]
+        .as_object_mut()
+        .unwrap()
+        .remove("Cnbd");
+    assert!(check_against(&m, &s).is_some());
+}
+
 /// T1107: `ravl modes --json --rate-terms` says so.
 #[test]
 fn modes_rate_terms_output() {

@@ -337,8 +337,9 @@ pub enum Command {
         /// Also print RAVL's alpha-dot and beta-dot derivatives (CL, CY,
         /// CD, Cl', Cm, Cn' per alpha-dot Cref/2V and per beta-dot Bref/2V,
         /// from the lagged wake; not in AVL) after the ST listing, as
-        /// OPER's ST prints them with the O menu's AD switch on
-        #[arg(long = "alpha-dot", conflicts_with_all = ["body", "mixed", "json"])]
+        /// OPER's ST prints them with the O menu's AD switch on (with
+        /// --json, each case's alpha_dot object)
+        #[arg(long = "alpha-dot", conflicts_with_all = ["body", "mixed"])]
         alpha_dot: bool,
         /// Also write AVL's machine-readable file of the listing printed
         /// (ST, SB or SM) into this file (with --case all, every case's in

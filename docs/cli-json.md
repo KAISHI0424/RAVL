@@ -306,6 +306,10 @@ names:
   file's order, its `name` and `CL`, `CY`, `CD`, `Cl`, `Cm`, `Cn`, `CDff`
   and `e` (the `CLd01` ... `ed01` lines); `neutral_point` (Xnp) and
   `spiral` (Clb Cnr / Clr Cnb) are `null` where AVL prints neither;
+- with `--alpha-dot` (T1115), `"ST"` cases also hold `alpha_dot`: the
+  numbers of RAVL's alpha-dot block, `CLad`, `CYad`, `CDad`, `Clad`,
+  `Cmad`, `Cnad` (per alpha-dot Cref/2V) and `CLbd` ... `Cnbd` (per
+  beta-dot Bref/2V), in ST's axes;
 - `"SB"` (`--body`; AVL's geometry-axis derivatives): `derivatives` holds
   `CXu` ... `Cnr`, each of `CX`, `CY`, `CZ`, `Cl`, `Cm`, `Cn` by `u`, `v`,
   `w`, `p`, `q` and `r`; `controls` and `designs` hold per variable its

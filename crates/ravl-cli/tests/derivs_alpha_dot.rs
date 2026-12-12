@@ -7,8 +7,12 @@
 //!   `AD` switch on (`ravl replay`, T1063) byte for byte.
 //! - vanilla `--case all`: one block per solved case, each right after its
 //!   case's ST listing.
-//! - `--alpha-dot` with `--json`, `--body` or `--mixed` is refused (exit
-//!   code 2, nothing on stdout).
+//! - `--alpha-dot` with `--body` or `--mixed` is refused (exit code 2,
+//!   nothing on stdout).
+//! - T1115: with `--json`, each case's `alpha_dot` holds the block's
+//!   twelve numbers, each equal to the text's to its printed digits and to
+//!   `operx::alpha_dot_columns` of the library's derivatives bit for bit;
+//!   the rest of the JSON is the plain one.
 
 use std::path::Path;
 use std::process::Output;
@@ -84,7 +88,7 @@ fn every_case_gets_its_block() {
 #[test]
 fn refused_with_other_listings() {
     let dir = runs_dir();
-    for other in ["--json", "--body", "--mixed"] {
+    for other in ["--body", "--mixed"] {
         let out = ravl(&dir, &["derivs", "plane.avl", "--alpha-dot", other]);
         assert_eq!(out.status.code(), Some(2), "{other}");
         assert_eq!(text(&out.stdout), "", "{other}");
@@ -92,6 +96,69 @@ fn refused_with_other_listings() {
             text(&out.stderr).starts_with("error: the argument '--alpha-dot' cannot be used with"),
             "{other}: {}",
             text(&out.stderr)
+        );
+    }
+}
+
+#[test]
+fn json_holds_the_block() {
+    use ravl_aero::lag::{alpha_dot_derivatives, beta_dot_derivatives};
+    use ravl_aero::{AxisOptions, Prepared, TRIM_ITERATIONS};
+    let dir = runs_dir();
+    let out = stdout(&dir, &["derivs", "plane.avl", "--alpha-dot", "--json"]);
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let plain: serde_json::Value =
+        serde_json::from_str(&stdout(&dir, &["derivs", "plane.avl", "--json"])).unwrap();
+    let mut without = v.clone();
+    let ad = without["cases"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("alpha_dot")
+        .expect("alpha_dot");
+    assert_eq!(without, plain);
+    let names: Vec<String> = ["ad", "bd"]
+        .iter()
+        .flat_map(|t| {
+            ["CL", "CY", "CD", "Cl", "Cm", "Cn"]
+                .iter()
+                .map(move |q| format!("{q}{t}"))
+        })
+        .collect();
+    assert_eq!(ad.as_object().unwrap().len(), 12);
+    // The text's numbers, as printed.
+    let text = stdout(&dir, &["derivs", "plane.avl", "--alpha-dot"]);
+    let block = &text[text.find(HEAD).unwrap()..];
+    for name in &names {
+        let at = block.find(&format!("{name} =")).unwrap() + name.len() + 2;
+        let printed: f64 = block[at..at + 11].trim().parse().unwrap();
+        let got = ad[name].as_f64().unwrap();
+        assert_eq!(format!("{got:11.6}"), format!("{printed:11.6}"), "{name}");
+    }
+    // The library's at the trimmed state, bit for bit.
+    let case = ravl_io::case::load(&dir.join("plane.avl")).unwrap();
+    let mesh = ravl_geom::mesh::Mesh::from_avl(&case.avl, &dir, false).unwrap();
+    let c = ravl_aero::case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
+    let deldes = vec![0.0; mesh.n_designs];
+    let t = ravl_aero::Session::new()
+        .exec(
+            &case.avl,
+            &mesh,
+            &c,
+            &deldes,
+            TRIM_ITERATIONS,
+            AxisOptions::default(),
+        )
+        .unwrap();
+    let p = &t.point;
+    let at = Prepared::new(&case.avl, &mesh, p.mach, p.xyz_ref, p.xyz_ref).unwrap();
+    let a = alpha_dot_derivatives(&at, &case.avl, &mesh, p, &deldes).unwrap();
+    let b = beta_dot_derivatives(&at, &case.avl, &mesh, p, &deldes).unwrap();
+    let cols = ravl_aero::operx::alpha_dot_columns(&a, &b, p.alpha, AxisOptions::default().dir());
+    for (name, want) in names.iter().zip(cols.iter().flatten()) {
+        assert_eq!(
+            ad[name].as_f64().unwrap().to_bits(),
+            want.to_bits(),
+            "{name}"
         );
     }
 }

@@ -106,10 +106,11 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     // `ravl loads` for several cases (T942): `--output` is a folder.
     let loads_dir = listings.loads.is_some() && !matches!(case, CaseArg::One(_));
     if loads_dir && listings.output.is_none() {
-        return fail(
-            "several run cases need --output DIR: each case's loads go into DIR/NAME_case<k>.csv"
-                .to_string(),
-        );
+        // T1213: the files are JSON with `--json` (T1211).
+        let ext = if listings.loads_json { "json" } else { "csv" };
+        return fail(format!(
+            "several run cases need --output DIR: each case's loads go into DIR/NAME_case<k>.{ext}"
+        ));
     }
     // `--output FILE` (T904): refuse an existing file before any work
     // unless `--force`.

@@ -2,6 +2,7 @@
 //! `NAME_caseK.json` per run case, each equal to `ravl loads --json
 //! --case K` byte for byte; an existing file is refused without
 //! `--force`.
+//! - T1213: without `-o` the refusal names the JSON files.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -22,8 +23,11 @@ fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-fn scratch() -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ravl-loads-json-cases-{}", std::process::id()));
+fn scratch(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!(
+        "ravl-loads-json-cases-{tag}-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for f in ["vanilla.avl", "vanilla.run", "vanilla.mass"] {
@@ -36,7 +40,7 @@ fn scratch() -> PathBuf {
 
 #[test]
 fn each_case_file_is_the_single_case_json() {
-    let d = scratch();
+    let d = scratch("files");
     let all = [
         "loads",
         "vanilla.avl",
@@ -82,4 +86,25 @@ fn each_case_file_is_the_single_case_json() {
     let csv = ravl(&d, &["loads", "vanilla.avl", "--case", "all", "-o", "csv"]);
     assert!(text(&csv.stdout).lines().all(|l| l.ends_with(".csv")));
     let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn several_cases_without_a_folder_name_the_json_files() {
+    let d = scratch("refused");
+    for (json, ext) in [(true, "json"), (false, "csv")] {
+        let mut args = vec!["loads", "vanilla.avl", "--case", "all"];
+        if json {
+            args.push("--json");
+        }
+        let out = ravl(&d, &args);
+        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(text(&out.stdout), "");
+        assert_eq!(
+            text(&out.stderr),
+            format!(
+                "ravl loads: several run cases need --output DIR: each case's loads go into \
+                 DIR/NAME_case<k>.{ext}\n"
+            )
+        );
+    }
 }

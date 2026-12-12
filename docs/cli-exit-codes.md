@@ -115,6 +115,8 @@ blank line, `quit`); and `polar.avl`, a copy of `test.avl`, with
 | `ravl loads test.avl` | Writes the load of every vortex of test's run case 1 as CSV | 0 |
 | `ravl loads test.avl --case 9` | test.run has no run case 9 | 1 |
 | `ravl loads test.avl --q=-1` | A negative dynamic pressure | 2 |
+| `ravl loads vanilla.avl --json --case all` | Several run cases need `--output DIR` for their JSON files | 1 |
+| `ravl loads polar.avl --json --polars missing.polars` | The side file can't be read | 1 |
 | `ravl grid test.avl --vary alpha=0:4:3` | Prints the forces of test's run case 1 at three angles of attack | 0 |
 | `ravl grid test.avl --vary nosuch=0:1:2` | test.avl has no control named nosuch | 1 |
 | `ravl grid test.avl --vary alpha=0:4` | The range needs a count | 2 |

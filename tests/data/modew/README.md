@@ -10,6 +10,7 @@ GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-before-n.keys >
 GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-w.keys > <here>/supra-w.log
 GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> supra < <here>/supra-skip-w.keys > <here>/supra-skip-w.log
 GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-wd.keys > <here>/plane-wd.log
+GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> plane < <here>/plane-cw.keys > <here>/plane-cw.log
 ```
 
 The `.eig` files are what AVL left in the folder, renamed:
@@ -35,6 +36,9 @@ The `.eig` files are what AVL left in the folder, renamed:
 - `plane-wd` (T1192, terminal text only): MODE `N`, `W` (default
   `plane.eig`), then `D` with a blank answer: the overlay reads the file
   just written ("Overlay plotting enabled").
+
+- `plane-cw.eig` (T1193): `plane.eig` after `plane-cw`: MODE `N`, `C`,
+  `W`: APPMAT's eigenvalues, which replaced `N`'s.
 
 `crates/ravl-aero/tests/mode_w.rs` replays them with
 `mode_session_with_files` and OPER's solver.

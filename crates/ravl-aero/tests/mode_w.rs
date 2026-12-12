@@ -427,3 +427,27 @@ fn d_reads_back_the_file_w_wrote() {
     }
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// T1193: `C` replaces `N`'s modes of the run case, so `W` writes
+/// APPMAT's eigenvalues (recorded `plane-cw`: `N`, `C`, `W`): the file
+/// equals AVL's as `check_file` compares them, and differs from what `W`
+/// wrote after `N` alone (`plane-w.eig`).
+#[test]
+fn w_after_c_writes_the_approximate_eigenvalues() {
+    let (text, end, writes, dir, _) = replay("plane", "plane-cw.keys", "cw");
+    assert_eq!(end, Ok(()));
+    let log = read(&data(), "plane-cw.log").replace("\r\n", "\n");
+    let noise = common::compare_replay(mask_modes(&log).as_bytes(), mask_modes(&text).as_bytes());
+    eprintln!("plane-cw: {noise} round-off numbers differ");
+    assert_eq!(writes.len(), 1);
+    let ours = read(&dir, "plane.eig");
+    assert_eq!(
+        check_file("plane.eig", &read(&data(), "plane-cw.eig"), &ours),
+        8
+    );
+    // N's file and C's file share no eigenvalue line.
+    let n = read(&data(), "plane-w.eig");
+    let n_lines: Vec<&str> = n.lines().skip(3).collect();
+    assert!(ours.lines().skip(3).all(|l| !n_lines.contains(&l)));
+    let _ = std::fs::remove_dir_all(dir);
+}

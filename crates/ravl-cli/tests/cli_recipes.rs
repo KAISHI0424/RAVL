@@ -62,7 +62,7 @@ fn run(dir: &Path, line: &str) -> std::process::Output {
 fn every_recipe_runs() {
     let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
     let list = recipes(&page);
-    assert_eq!(list.len(), 60);
+    assert_eq!(list.len(), 61);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -145,6 +145,10 @@ fn every_recipe_runs() {
     );
     assert_eq!(plain.lines().count(), twisted.lines().count());
     assert_ne!(plain, twisted);
+    // T1260: the loads with the twist, one line per load after the header.
+    let loads = read("test-design-loads.csv");
+    assert_eq!(loads.lines().next(), Some(ravl_aero::loads::CSV_HEADER));
+    assert!(loads.lines().count() > 1);
     for file in [
         "plane-cl.json",
         "alpha-4.json",

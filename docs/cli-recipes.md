@@ -363,6 +363,12 @@ test-polars':
 $ ravl polars test-design.avl --alpha 0,4,8 --design twist=2 -o test-design-polars.csv
 ```
 
+The loads take `--design` too (here the trim is done with the twist):
+
+```console
+$ ravl loads test-design.avl --design twist=2 -o test-design-loads.csv
+```
+
 Past a table's edge (a cl, Reynolds or Mach number outside its range) a
 section polar holds its last row, so the drag there is a guess. Each
 command that solves with polars says which strips went past an edge: a

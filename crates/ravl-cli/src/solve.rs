@@ -561,8 +561,10 @@ type Resultant = (&'static str, [f64; 3], [f64; 3]);
 /// `ravl loads --resultant` (T1164): for each kind of load present
 /// (surface, viscous, body, couple), then for all of them (`total`), the
 /// summed force and its moment about `about` (`sum (point - about) x
-/// force`; a couple (T1118) adds its moment and no force).
-fn resultants(loads: &[ravl_aero::loads::Load], about: [f64; 3]) -> Vec<Resultant> {
+/// force`; a couple (T1118) adds its moment and no force). With
+/// `polars` (T1271) the couple line is always there (zero when no strip
+/// has a section moment), so the total moment holds the section moments.
+fn resultants(loads: &[ravl_aero::loads::Load], about: [f64; 3], polars: bool) -> Vec<Resultant> {
     use ravl_aero::loads::Load;
     let parts = |l: &Load| match l {
         Load::Surface(e) => ("surface", e.point, e.force),
@@ -592,7 +594,7 @@ fn resultants(loads: &[ravl_aero::loads::Load], about: [f64; 3]) -> Vec<Resultan
     };
     let mut out = Vec::new();
     for kind in ["surface", "viscous", "body", "couple"] {
-        if loads.iter().any(|l| parts(l).0 == kind) {
+        if loads.iter().any(|l| parts(l).0 == kind) || (polars && kind == "couple") {
             let (f, m) = sum(&|k| k == kind);
             out.push((kind, f, m));
         }
@@ -1901,7 +1903,9 @@ impl Model<'_> {
                     &self.deldes,
                     &polars.span,
                     &reynolds,
-                    self.listings.loads_couples,
+                    // T1271: `--resultant` sums the couples even when the
+                    // CSV leaves them out.
+                    self.listings.loads_couples || self.listings.loads_resultant,
                 )
                 .map_err(|e| {
                     Stop::Error(format!(
@@ -1936,10 +1940,18 @@ impl Model<'_> {
         let res = self
             .listings
             .loads_resultant
-            .then(|| resultants(&loads, point.xyz_ref));
+            .then(|| resultants(&loads, point.xyz_ref, self.polars.is_some()));
         if let Some(r) = &res {
             eprint!("{}", resultant_text(case, r));
         }
+        let loads: Vec<Load> = if self.listings.loads_couples {
+            loads
+        } else {
+            loads
+                .into_iter()
+                .filter(|l| !matches!(l, Load::Couple(_)))
+                .collect()
+        };
         let csv = write_csv(&loads);
         Ok(if self.listings.loads_json {
             self.loads_json(case, q, &csv, clamps, res.as_deref())

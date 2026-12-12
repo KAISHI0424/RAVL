@@ -63,7 +63,9 @@ axis times the strip's area and chord, the term the solve adds to the
 strip's moments (`ravl_aero::sfforc::section_moment`). A couple's moment
 is the same about every point, so a structural model applies it at the
 node it likes. With the couples the loads' moment about the reference
-point (`--resultant` sums each couple's moment, with no force) equals
+point (`--resultant` sums each couple's moment, with no force; T1271:
+with `--polars` it prints the `couple` line even without `--couples`,
+zero when the polars hold no section moments) equals
 the solve's `Cl`, `Cm` and `Cn` times `Sref` and `Bref` or `Cref`
 (geometry axes: x and z reversed); without them the section moments are
 missing from it.

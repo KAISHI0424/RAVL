@@ -15,6 +15,11 @@
 //!   same byte for byte.
 //! - T1270: `--case all -o DIR` prints each case's lines, equal to the
 //!   single-case runs' byte for byte (vanilla).
+//! - T1271: with `--polars` a `couple` line sums the strips' section
+//!   couples (in the CSV only with `--couples`), and the total moment then
+//!   equals the solve's Cl, Cm, Cn times Sref and Bref or Cref to 1e-12 of
+//!   the largest term; polars whose `cm` are all zero give a zero couple
+//!   line, and without `--polars` there is none.
 //! - T1267: with `--json` the object's `resultant` holds each line's
 //!   numbers bit for bit (and `--q 2` doubles them exactly); without
 //!   `--resultant` the key is absent; the schema test in json_schema.rs
@@ -148,7 +153,18 @@ fn polar_loads_add_up_to_the_totals() {
     let d = scratch("polar");
     let (found, csv) = run(&d, &["loads", "test.avl", "--polars", "test.polars"]);
     let kinds: Vec<&str> = found.iter().map(|l| l.0.as_str()).collect();
-    assert_eq!(kinds, ["surface", "viscous", "total"]);
+    // T1271: with the polars a couple line sums the section couples,
+    // which the CSV holds only with --couples.
+    assert_eq!(kinds, ["surface", "viscous", "couple", "total"]);
+    assert!(!csv.contains("\ncouple,"));
+    let with_couples = text(
+        &ravl(
+            &d,
+            &["loads", "test.avl", "--polars", "test.polars", "--couples"],
+        )
+        .stdout,
+    );
+    assert!(with_couples.starts_with(&csv));
     let solved: serde_json::Value = serde_json::from_slice(
         &ravl(
             &d,
@@ -173,11 +189,43 @@ fn polar_loads_add_up_to_the_totals() {
         .collect();
     let about = [about[0], about[1], about[2]];
     for (kind, f, m) in &found {
-        let want = sums(&csv, (kind != "total").then_some(kind.as_str()), about);
+        let want = sums(
+            &with_couples,
+            (kind != "total").then_some(kind.as_str()),
+            about,
+        );
         assert_eq!((*f, *m), want, "{kind}");
     }
     kinds_add_up(&found);
     let sref = case["reference"]["Sref"].as_f64().unwrap();
+    // T1271: the total moment is the solve's Cl, Cm, Cn times Sref and
+    // Bref or Cref (geometry axes: x and z reversed), to 1e-12 of the
+    // largest kind's term; the couple line is what closes Cm.
+    let (cref, bref) = (
+        case["reference"]["Cref"].as_f64().unwrap(),
+        case["reference"]["Bref"].as_f64().unwrap(),
+    );
+    let c = |k: &str| case["totals"][k].as_f64().unwrap();
+    let want_m = [
+        -c("Cl") * sref * bref,
+        c("Cm") * sref * cref,
+        -c("Cn") * sref * bref,
+    ];
+    let peak_m = found
+        .iter()
+        .flat_map(|l| l.2)
+        .fold(0.0_f64, |a, x| a.max(x.abs()));
+    let moment = found.last().unwrap().2;
+    for i in 0..3 {
+        assert!(
+            (moment[i] - want_m[i]).abs() <= 1e-12 * peak_m,
+            "moment {i}: {:e} against {:e}",
+            moment[i],
+            want_m[i]
+        );
+    }
+    let couple = found[2].2;
+    assert!(couple[1].abs() > 1e-3 * peak_m, "{couple:?}");
     let total = found.last().unwrap().1;
     let c = |k: &str| case["totals"][k].as_f64().unwrap();
     let want = [-c("CX"), c("CY"), -c("CZ")];
@@ -307,4 +355,37 @@ fn every_case_prints_its_own_lines() {
     }
     assert_eq!(got, want);
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// T1271: polars without section moments (every `cm` zero) still give the
+/// couple line, with no force and a zero moment; without `--polars` there
+/// is none.
+#[test]
+fn zero_section_moments_give_a_zero_couple_line() {
+    let d = scratch("zero-cm");
+    for f in ["root.csv", "tip.csv"] {
+        let t = std::fs::read_to_string(d.join(f))
+            .unwrap()
+            .replace("\r\n", "\n");
+        let mut lines = t.lines();
+        let mut out = format!("{}\n", lines.next().unwrap());
+        assert!(out.ends_with(",cm\n"), "{out}");
+        for l in lines {
+            let (head, _) = l.rsplit_once(',').unwrap();
+            out.push_str(&format!("{head},0\n"));
+        }
+        std::fs::write(d.join(format!("zero-{f}")), out).unwrap();
+    }
+    let side = std::fs::read_to_string(d.join("test.polars"))
+        .unwrap()
+        .replace("root.csv", "zero-root.csv")
+        .replace("tip.csv", "zero-tip.csv");
+    std::fs::write(d.join("zero.polars"), side).unwrap();
+    let (found, _) = run(&d, &["loads", "test.avl", "--polars", "zero.polars"]);
+    let kinds: Vec<&str> = found.iter().map(|l| l.0.as_str()).collect();
+    assert_eq!(kinds, ["surface", "viscous", "couple", "total"]);
+    assert_eq!(found[2].1, [0.0; 3]);
+    assert_eq!(found[2].2, [0.0; 3]);
+    let (plain, _) = run(&d, &["loads", "test.avl"]);
+    assert!(plain.iter().all(|l| l.0 != "couple"));
 }

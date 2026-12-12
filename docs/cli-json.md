@@ -527,7 +527,7 @@ shortened (`...`):
 | `loads` | array | One object per load, in the CSV's order |
 | `polars` | string | Only with `--polars FILE`: the side file as given; the viscous loads then hold the polars' drag |
 | `clamped` | array | Only with `--polars FILE`: the strips whose polar lookups went past a table's edge at the case's state, one object each (`strip`, and `cl`, `reynolds`, `mach` true for what was outside), as in the listings' JSON |
-| `resultant` | object | Only with `--resultant`: for each kind of load present (`surface`, `viscous`, `body`, `couple`) and for all of them (`total`), `force` and `moment` (about the reference point) summed, as the stderr lines give them (a couple adds its moment and no force) |
+| `resultant` | object | Only with `--resultant`: for each kind of load present (`surface`, `viscous`, `body`, `couple`) and for all of them (`total`), `force` and `moment` (about the reference point) summed, as the stderr lines give them (a couple adds its moment and no force; with `--polars` the `couple` entry is always there) |
 
 Each load holds `kind` (`surface`, `viscous`, `body`, or `couple` with
 `--couples`), `surface_or_body`

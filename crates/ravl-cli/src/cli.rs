@@ -710,8 +710,8 @@ pub enum Command {
         #[arg(long)]
         json: bool,
         /// Also print on stderr the summed force of each kind of load
-        /// (surface, viscous, body) and in all, with its moment about the
-        /// run case's reference point
+        /// (surface, viscous, body; with --polars the section couples too)
+        /// and in all, with its moment about the run case's reference point
         #[arg(long)]
         resultant: bool,
         /// With --polars, also write one couple line per strip: its section

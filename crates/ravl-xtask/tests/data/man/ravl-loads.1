@@ -28,7 +28,7 @@ Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs DESIGN lines s
 Print the loads as one JSON object instead of the CSV (see docs/cli\-json.md); with several run cases, NAME_caseK.json files
 .TP
 \fB\-\-resultant\fR
-Also print on stderr the summed force of each kind of load (surface, viscous, body) and in all, with its moment about the run case\*(Aqs reference point
+Also print on stderr the summed force of each kind of load (surface, viscous, body; with \-\-polars the section couples too) and in all, with its moment about the run case\*(Aqs reference point
 .TP
 \fB\-\-couples\fR
 With \-\-polars, also write one couple line per strip: its section pitching moment (at the quarter\-chord point, the moment vector in the force columns; see docs/loads.md)

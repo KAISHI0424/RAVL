@@ -129,6 +129,51 @@ pub fn viscous_loads(
     Ok(out)
 }
 
+/// [`viscous_loads`] with each strip's profile drag from `polar(j, cl)`
+/// (RAVL's section polars, as [`crate::Prepared::solve_with_polars`]
+/// takes them) instead of its `CDCL`: every strip is asked, and a strip
+/// whose answer is `None` gives no load. Section pitching moments are
+/// couples, not forces, so they give no load here (the solve's strip
+/// moments hold them).
+///
+/// # Panics
+/// If `forces` does not hold one entry per vortex.
+pub fn viscous_loads_with(
+    mesh: &Mesh,
+    forces: &[VortexForce],
+    point: &OperatingPoint,
+    polar: &crate::sfforc::StripPolarFn<'_>,
+) -> Vec<ViscousLoad> {
+    use crate::sfforc::{strip_forces, strip_viscous_with, strips_derivs};
+    assert_eq!(forces.len(), mesh.vortices.len(), "one force per vortex");
+    let flow = crate::Flow {
+        vinf: crate::vinfab(point.alpha, point.beta).v,
+        wrot: point.wrot,
+    };
+    let r = point.xyz_ref;
+    let strips = strip_forces(mesh, forces, r);
+    let derivs = strips_derivs(mesh, forces, r, point.alpha);
+    let mut out = Vec::new();
+    for surface in 0..mesh.surfaces.len() {
+        for j in mesh.surface_strips(surface) {
+            let s = &mesh.strips[j];
+            let Ok(v) = strip_viscous_with(s, &strips[j], &derivs[j], &flow, r, |cl| {
+                polar(j, cl).ok_or(())
+            }) else {
+                continue;
+            };
+            let sr = s.chord * s.width;
+            out.push(ViscousLoad {
+                surface,
+                strip: j,
+                point: Vec3::new(s.le.x + 0.25 * s.chord, s.le.y, s.le.z),
+                force: Vec3::new(v.dcvf.x * sr, v.dcvf.y * sr, v.dcvf.z * sr),
+            });
+        }
+    }
+    out
+}
+
 /// One body segment's force (BDFORC's per-segment term), from
 /// [`crate::Prepared::body_loads`].
 #[derive(Debug, Clone, Copy, PartialEq)]

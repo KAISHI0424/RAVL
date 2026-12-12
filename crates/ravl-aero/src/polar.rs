@@ -2332,6 +2332,27 @@ impl PolarSession {
         Ok(strip_polars_csv(&sets, &tables).expect("one table per strip, rows of its set"))
     }
 
+    /// The element loads at `point` with the strips' profile drag from
+    /// the session's polars ([`crate::exec::Prepared::loads_with_polars`],
+    /// each strip at its own Reynolds and Mach number, swept when
+    /// [`PolarSession::swept`] is on).
+    ///
+    /// # Errors
+    /// As [`crate::exec::Prepared::loads_with_polars`].
+    pub fn loads(
+        &self,
+        prepared: &crate::exec::Prepared,
+        mesh: &ravl_geom::mesh::Mesh,
+        point: &crate::exec::OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<Vec<crate::loads::Load>, crate::exec::SolveError> {
+        let setup = self.setup();
+        let mut shared = SharedLookup::new(&setup, &self.conditions.reynolds, point.mach);
+        shared.machs = Some(&self.conditions.mach);
+        let drag = |j: usize, cl: f64| shared.drag(j, cl);
+        prepared.loads_with_polars(mesh, point, deldes, &drag)
+    }
+
     /// The session's [`PolarSetup`].
     #[must_use]
     pub fn setup(&self) -> PolarSetup<'_> {

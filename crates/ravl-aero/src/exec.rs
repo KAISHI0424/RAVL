@@ -2193,6 +2193,34 @@ impl Prepared {
         Ok(out)
     }
 
+    /// [`Prepared::loads`] with the strips' profile drag from section
+    /// polars (`polar(j, cl)`, as [`Prepared::solve_with_polars`] takes
+    /// it; [`crate::loads::viscous_loads_with`]) instead of their `CDCL`.
+    ///
+    /// # Errors
+    /// As [`Prepared::vortex_forces`].
+    ///
+    /// # Panics
+    /// As [`Prepared::solve`].
+    pub fn loads_with_polars(
+        &self,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+        polar: &crate::sfforc::StripPolarFn<'_>,
+    ) -> Result<Vec<crate::loads::Load>, SolveError> {
+        use crate::loads::{Load, element_loads, viscous_loads_with};
+        let forces = self.vortex_forces(mesh, point, deldes)?;
+        let mut out: Vec<Load> = element_loads(mesh, &forces)
+            .into_iter()
+            .map(Load::Surface)
+            .collect();
+        let visc = viscous_loads_with(mesh, &forces, point, polar);
+        out.extend(visc.into_iter().map(Load::Viscous));
+        out.extend(self.body_loads(point).into_iter().map(Load::Body));
+        Ok(out)
+    }
+
     /// [`Prepared::vortex_forces_fast`] at every state of `points` (each
     /// with the design-variable values `deldes`), in parallel over the
     /// states, as [`Prepared::solve_batch`] does for the totals. Each state

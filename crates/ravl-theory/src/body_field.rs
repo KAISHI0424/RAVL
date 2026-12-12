@@ -232,11 +232,19 @@ fn rows(f: &AvlFile, mesh: &Mesh, thin: bool) -> Vec<Row> {
 
 /// Lifting-line ΔCL on Sref from strip rows.
 fn lifting_line(rows: &[Row], sref: f64) -> f64 {
+    lifting_line_in(rows, sref, None, |r| r.3 + r.4)
+}
+
+/// Lifting-line ΔCL on Sref from strip rows, driven by `twist(row)`:
+/// Prandtl's ([`analytic::lifting_line_lift`]) in free air, or with the
+/// wing's ground image at `h` above the ground
+/// ([`analytic::ground_lifting_line`], 320 horseshoes).
+fn lifting_line_in(rows: &[Row], sref: f64, h: Option<f64>, twist: fn(&Row) -> f64) -> f64 {
     let last = rows[rows.len() - 1];
     let half = last.0 + 0.5 * last.2;
     let sw: f64 = 2.0 * rows.iter().map(|r| r.1 * r.2).sum::<f64>();
     let ar = (2.0 * half).powi(2) / sw;
-    let interp = |eta: f64, f: fn(&Row) -> f64| {
+    let interp = |eta: f64, f: &dyn Fn(&Row) -> f64| {
         let y = eta.abs() * half;
         if y <= rows[0].0 {
             return f(&rows[0]);
@@ -249,13 +257,13 @@ fn lifting_line(rows: &[Row], sref: f64) -> f64 {
         }
         f(&last)
     };
-    analytic::lifting_line_lift(
-        |e| interp(e, |r| r.1),
-        ar,
-        |e| interp(e, |r| r.3 + r.4),
-        320,
-    ) * sw
-        / sref
+    let chord = |e: f64| interp(e, &|r: &Row| r.1);
+    let tw = |e: f64| interp(e, &twist);
+    let cl = match h {
+        None => analytic::lifting_line_lift(chord, ar, tw, 320),
+        Some(h) => analytic::ground_lifting_line(chord, ar, h / (2.0 * half), tw, 320).0,
+    };
+    cl * sw / sref
 }
 
 /// Solves sample `name` with and without its `BODY` blocks and returns
@@ -791,6 +799,15 @@ pub struct ImageLift {
     /// Lifting line (free air, no wing image) driven by the image body's
     /// angle change, thin-airfoil chord weights as in [`lift_change`].
     pub lifting_line: f64,
+    /// The wing's own ground-effect factor from the lifting line with the
+    /// wing's image at the wing's height ([`analytic::ground_lifting_line`]).
+    pub k_ll: f64,
+    /// The image's part from lifting lines: the one with the wing's
+    /// image driven by the whole body flow with the ground, minus the
+    /// free-air one driven by the free-air body flow.
+    pub image_ll_ground: f64,
+    /// The wing's height above the ground over its span.
+    pub h_over_b: f64,
 }
 
 /// The wings' CL without the bodies of `f` and its change from them.
@@ -822,6 +839,19 @@ pub fn image_body_lift(case: &str) -> Vec<ImageLift> {
     let za = nodes[nodes.len() / 2].point.z;
     let free_rows = rows(&f, &mesh, true);
     let sref = f.header.sref_used();
+    let last = free_rows[free_rows.len() - 1];
+    let span_half = last.0 + 0.5 * last.2;
+    // Mean height of the right wings' strip leading edges.
+    let wing_strips: Vec<f64> = mesh
+        .strips
+        .iter()
+        .filter(|st| {
+            let s = &mesh.surfaces[st.surface];
+            s.name.to_lowercase().contains("wing") && !s.reflected
+        })
+        .map(|st| st.le.z)
+        .collect();
+    let h_wing = wing_strips.iter().sum::<f64>() / wing_strips.len() as f64;
     IMAGE_HEIGHTS
         .iter()
         .map(|&hd| {
@@ -829,7 +859,10 @@ pub fn image_body_lift(case: &str) -> Vec<ImageLift> {
             g.header.izsym = 1;
             g.header.zsym = za - 2.0 * hd * rmax;
             let (gmesh, cl_ground, d_ground) = wing_body_dcl(&g, dir);
-            let image: Vec<Row> = rows(&g, &gmesh, true)
+            let ground_rows = rows(&g, &gmesh, true);
+            let hw = h_wing - g.header.zsym;
+            let unit = |_: &Row| 1.0;
+            let image: Vec<Row> = ground_rows
                 .iter()
                 .zip(&free_rows)
                 .map(|(a, b)| {
@@ -844,6 +877,11 @@ pub fn image_body_lift(case: &str) -> Vec<ImageLift> {
                 d_image: d_ground - d_free,
                 k: cl_ground / cl_free,
                 lifting_line: lifting_line(&image, sref),
+                k_ll: lifting_line_in(&ground_rows, sref, Some(hw), unit)
+                    / lifting_line_in(&ground_rows, sref, None, unit),
+                image_ll_ground: lifting_line_in(&ground_rows, sref, Some(hw), |r| r.3 + r.4)
+                    - lifting_line(&free_rows, sref),
+                h_over_b: hw / (2.0 * span_half),
             }
         })
         .collect()

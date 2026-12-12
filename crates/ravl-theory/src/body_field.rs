@@ -2,7 +2,7 @@
 //! T2010, T2011), the bodies' effect on the wing lift (T2012) and the
 //! bound-leg body-velocity force (T2013) and the bodies' own derivatives
 //! (T2016), rates (T2018), their Mach trend (T2020) and a body near the
-//! ground (T2022): shared by the tests and the
+//! ground (T2022) and the image body at the wing (T2024): shared by the tests and the
 //! theory page's table.
 
 use crate::analytic;
@@ -662,6 +662,113 @@ pub fn body_ground(case: &str) -> BodyGround {
                 })
                 .sum(),
         );
+    }
+    out
+}
+
+/// The heights of [`body_image_wing`], in pod diameters below the pod
+/// axis (T2024).
+pub const IMAGE_HEIGHTS: [f64; 4] = [0.5, 1.0, 2.0, 3.0];
+
+/// The image body's normalwash at a wing, at one ground height (T2024).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImageHeight {
+    /// Height below the body axis, in body diameters.
+    pub hd: f64,
+    /// Largest gaps to the image slender-body field beyond 4 body radii
+    /// from the image axis: `(crossflow, displacement)`.
+    pub near: (f64, f64),
+    /// The same beyond 15 body radii.
+    pub far: (f64, f64),
+    /// Control points beyond 4 and 15 body radii.
+    pub n_near: usize,
+    pub n_far: usize,
+    /// Largest image crossflow normalwash over the body's own on the
+    /// first strip.
+    pub root_ratio: f64,
+}
+
+/// Sample `case` with the image plane `(izsym, zsym)`: its mesh and body
+/// velocities.
+fn with_ground(case: &str, izsym: i32, zsym: f64) -> (Mesh, BodyVelocities) {
+    let path = ravl_testdata::sample_path(&format!("{case}.avl"));
+    let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
+    let mut f = parse_avl(&text).unwrap();
+    f.header.izsym = izsym;
+    f.header.zsym = zsym;
+    let mesh = Mesh::from_avl(&f, path.parent().unwrap(), false).unwrap();
+    let r = f.header.xyz_ref;
+    let bv = body_velocities(
+        &mesh,
+        1.0,
+        &image_planes(&f.header),
+        source_core(&f.header),
+        Vec3::new(r[0], r[1], r[2]),
+    );
+    (mesh, bv)
+}
+
+/// The image part of sample `case`'s body velocity at its first
+/// surface's control points (ground minus free air, `WCSRD_U`) with a
+/// ground plane at each of [`IMAGE_HEIGHTS`] below its only body, against
+/// the wall's image slender body: minus [`analytic::doublet_line_velocity`]
+/// (the wall flips a normal dipole) and [`analytic::source_line_velocity`]
+/// on the mirrored axis. A point's gap is `|w − w_theory|` over the size
+/// of the theoretical image velocity there.
+pub fn body_image_wing(case: &str) -> Vec<ImageHeight> {
+    let (mesh, free) = with_ground(case, 0, 0.0);
+    assert_eq!(mesh.bodies.len(), 1, "{case}");
+    let b = &mesh.bodies[0];
+    let nodes = &mesh.body_nodes[b.first_node..b.first_node + b.n_nodes];
+    let rmax = nodes.iter().map(|n| n.radius).fold(0.0, f64::max);
+    let za = nodes[nodes.len() / 2].point.z;
+    let mag = |v: [f64; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    let mut out = Vec::new();
+    for hd in IMAGE_HEIGHTS {
+        let zg = za - 2.0 * hd * rmax;
+        let (gmesh, ground) = with_ground(case, 1, zg);
+        assert_eq!(gmesh.vortices.len(), mesh.vortices.len());
+        let image: Vec<[f64; 3]> = nodes
+            .iter()
+            .map(|n| [n.point.x, 2.0 * zg - n.point.z, n.radius])
+            .collect();
+        let zi = 2.0 * zg - za;
+        let mut h = ImageHeight {
+            hd,
+            near: (0.0, 0.0),
+            far: (0.0, 0.0),
+            n_near: 0,
+            n_far: 0,
+            root_ratio: 0.0,
+        };
+        for (k, st) in mesh.strips.iter().filter(|s| s.surface == 0).enumerate() {
+            let (mut wi, mut wo) = (0.0f64, 0.0f64);
+            for i in st.first_vortex..st.first_vortex + st.n_vortices {
+                let p = mesh.vortices[i].control_point;
+                assert_eq!(p, gmesh.vortices[i].control_point);
+                let wc = ground.at_control[i * 6 + 2].z - free.at_control[i * 6 + 2].z;
+                let wa = ground.at_control[i * 6].z - free.at_control[i * 6].z;
+                wi = wi.max(wc.abs());
+                wo = wo.max(free.at_control[i * 6 + 2].z.abs());
+                let c = analytic::doublet_line_velocity(&image, [p.x, p.y, p.z], 20_000);
+                let a = analytic::source_line_velocity(&image, [p.x, p.y, p.z], 20_000);
+                let ec = (wc + c[2]).abs() / mag(c);
+                let ea = (wa - a[2]).abs() / mag(a);
+                let dist = (p.y * p.y + (p.z - zi).powi(2)).sqrt() / rmax;
+                if dist > 4.0 {
+                    h.near = (h.near.0.max(ec), h.near.1.max(ea));
+                    h.n_near += 1;
+                }
+                if dist > 15.0 {
+                    h.far = (h.far.0.max(ec), h.far.1.max(ea));
+                    h.n_far += 1;
+                }
+            }
+            if k == 0 {
+                h.root_ratio = wi / wo;
+            }
+        }
+        out.push(h);
     }
     out
 }

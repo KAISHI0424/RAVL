@@ -646,6 +646,39 @@ pub fn channel_wall_upwash(s_over_h2: f64) -> f64 {
     PI / 48.0 * s_over_h2
 }
 
+/// Glauert's boundary-correction factor `δ` of a closed rectangular
+/// tunnel of `width` B and `height` H for a small wing at its centre:
+/// `Δα = δ (S/C) CL` with `C = B H`. The walls reflect the wing's
+/// horseshoe into images at `(jB, kH)` with circulation `(−1)^k Γ`; the
+/// semi-infinite trailing legs give, per image, half the upwash of a 2D
+/// vortex pair, and the sum over k has a closed form for each column:
+/// `Σ_k (−1)^k (a² − k²H²)/(a² + k²H²)² = (π/H)² cosh(πa/H)/sinh²(πa/H)`,
+/// so
+///
+/// ```text
+/// δ = (B H / 8π) [π²/(6H²) + 2 Σ_(j≥1) (π/H)² cosh(πjB/H)/sinh²(πjB/H)]
+/// ```
+///
+/// (0.1368 for a square tunnel; `πB/(48H)` as the side walls go away,
+/// [`channel_wall_upwash`]).
+///
+/// Source: Glauert, "Wind tunnel interference on wings, bodies and
+/// airscrews", ARC R&M 1566, 1933; Barlow, Rae and Pope, *Low-Speed Wind
+/// Tunnel Testing*, 3rd ed., section 10.3 (δ = 0.137 for a small wing in
+/// a closed square tunnel).
+pub fn rect_tunnel_delta(width: f64, height: f64) -> f64 {
+    let k = PI / height;
+    let mut sum = PI * PI / (6.0 * height * height);
+    for j in 1..=60 {
+        let a = k * f64::from(j) * width;
+        if a > 700.0 {
+            break;
+        }
+        sum += 2.0 * k * k * a.cosh() / (a.sinh() * a.sinh());
+    }
+    width * height / (8.0 * PI) * sum
+}
+
 /// Span efficiency `e = L² / (π q b² D_i)` of the optimally loaded
 /// lifting system whose Trefftz-plane trace is made of the polylines
 /// `traces` (each a list of points `(y, z)` running left to right, the
@@ -1397,6 +1430,38 @@ mod tests {
             assert!(s < last, "{g}: falls with the gap");
             last = s;
         }
+    }
+
+    #[test]
+    fn rect_tunnel_delta_is_the_image_lattice_sum() {
+        // Brute-force symmetric lattice sum (converges like 1/M).
+        let brute = |b: f64, h: f64, m: i32| {
+            let mut s = 0.0;
+            for j in -m..=m {
+                for k in -m..=m {
+                    if j == 0 && k == 0 {
+                        continue;
+                    }
+                    let (y, z) = (f64::from(j) * b, f64::from(k) * h);
+                    let r2 = y * y + z * z;
+                    let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
+                    s += sign * (y * y - z * z) / (r2 * r2);
+                }
+            }
+            b * h / (8.0 * PI) * s
+        };
+        for (b, h) in [(1.0, 1.0), (1.0, 0.7), (1.43, 1.0)] {
+            let d = rect_tunnel_delta(b, h);
+            let (d200, d400) = (brute(b, h, 200), brute(b, h, 400));
+            // Richardson in 1/M.
+            let lim = 2.0 * d400 - d200;
+            assert!((d / lim - 1.0).abs() < 1e-4, "{b} {h}: {d} vs {lim}");
+        }
+        assert!((rect_tunnel_delta(1.0, 1.0) - 0.1368).abs() < 1e-4);
+        // Wide tunnel: the side walls go away.
+        let (b, h) = (20.0, 1.0);
+        let channel = channel_wall_upwash(1.0 / (h * h)) * b * h;
+        assert!((rect_tunnel_delta(b, h) / channel - 1.0).abs() < 1e-12);
     }
 
     #[test]

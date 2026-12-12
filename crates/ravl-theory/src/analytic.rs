@@ -299,6 +299,23 @@ pub fn lifting_line_span_load(
     4.0 * sum / (PI * a[0])
 }
 
+/// Lift coefficient (on the wing's own area) of a wing of aspect ratio
+/// `ar` and chord shape `chord(|η|)` whose sections sit at angle of
+/// attack `twist(η)` radians (`a0 = 2π`), from Prandtl's lifting line:
+/// `CL = π AR A_1`, with the coefficients collocated as in
+/// [`lifting_line_span_load`]. For a constant `twist = α` on an
+/// elliptic wing this is `2π α / (1 + 2/AR)`.
+///
+/// Source: Anderson, *Fundamentals of Aerodynamics*, 6th ed., chapter 5.
+pub fn lifting_line_lift(
+    chord: impl Fn(f64) -> f64,
+    ar: f64,
+    twist: impl Fn(f64) -> f64,
+    n_terms: usize,
+) -> f64 {
+    PI * ar * lifting_line_coefficients(chord, ar, twist, n_terms)[0]
+}
+
 /// Schrenk's approximate span load `c cl / (CL c̄)` of an untwisted wing
 /// with chord `chord(|η|)` (any scale): the mean of the planform and the
 /// ellipse of the same area, `(c/c̄ + (4/π) √(1 − η²)) / 2`.
@@ -1443,6 +1460,21 @@ fn solve_dense(mut a: Vec<Vec<f64>>) -> Vec<f64> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn lifting_line_lift_elliptic() {
+        let ell = |e: f64| (1.0 - e * e).sqrt();
+        for ar in [4.0, 8.0, 16.0] {
+            let cl = lifting_line_lift(ell, ar, |_| 0.1, 40);
+            let want = 2.0 * PI * 0.1 / (1.0 + 2.0 / ar);
+            assert!((cl / want - 1.0).abs() < 1e-10, "{ar}: {cl} vs {want}");
+        }
+        // Linear in the twist, and only its symmetric part lifts.
+        let rect = |_: f64| 1.0;
+        let a = lifting_line_lift(rect, 8.0, |e| 0.1 * (1.0 - e * e), 60);
+        let b = lifting_line_lift(rect, 8.0, |e| 0.1 * (1.0 - e * e) + 0.3 * e, 60);
+        assert!((a - b).abs() < 1e-12 && a > 0.0, "{a} {b}");
+    }
 
     #[test]
     fn slender_body_velocity_limits() {

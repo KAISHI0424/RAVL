@@ -80,6 +80,17 @@ fn every_row_gives_its_code() {
     ] {
         std::fs::copy(polars.join(from), dir.join(to)).unwrap();
     }
+    // T1272: a run case no polar trim reaches (alpha -> CL 50).
+    std::fs::copy(dir.join("polar.avl"), dir.join("untrim.avl")).unwrap();
+    std::fs::copy(dir.join("polar.polars"), dir.join("untrim.polars")).unwrap();
+    let run = std::fs::read_to_string(dir.join("polar.run")).unwrap();
+    let alpha = " alpha        ->  alpha       =   4.00000";
+    assert_eq!(run.matches(alpha).count(), 1);
+    std::fs::write(
+        dir.join("untrim.run"),
+        run.replace(alpha, " alpha        ->  CL          =   50.0000"),
+    )
+    .unwrap();
     // T1215: polar.avl with a design variable on its wing tip, for
     // `ravl polars --design`.
     let avl = std::fs::read_to_string(dir.join("polar.avl")).unwrap();
@@ -130,7 +141,7 @@ fn every_row_gives_its_code() {
             seen.entry(sub.to_string()).or_default().insert(*code);
         }
     }
-    assert_eq!(rows.len(), 139);
+    assert_eq!(rows.len(), 143);
     for sub in [
         "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge", "modes",
         "trim", "shear", "run", "loads", "grid", "response", "locus", "polars", "replay",

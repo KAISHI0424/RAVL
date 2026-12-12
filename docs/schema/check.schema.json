@@ -75,6 +75,74 @@
         "mass": {
           "description": "The mass file NAME.mass beside the .avl file, if there is one (T298): what ravl mass --json prints for it, with this .avl file's reference point.",
           "$ref": "#/$defs/mass_loaded"
+        },
+        "polars": {
+          "description": "ravl check --polars FILE --json (T1161): the side file as given and its sections with a polar, sections and polar tables, or where it stops (line null when it can't be read).",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "sections_with_polar": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "sections": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "tables": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "file",
+                "sections_with_polar",
+                "sections",
+                "tables"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "error": {
+                  "type": "object",
+                  "properties": {
+                    "line": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 1
+                    },
+                    "message": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "line",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "file",
+                "error"
+              ],
+              "additionalProperties": false
+            }
+          ]
         }
       },
       "required": [

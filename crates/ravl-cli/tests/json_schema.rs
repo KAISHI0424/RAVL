@@ -1111,6 +1111,41 @@ fn derivs_alpha_dot_output() {
     assert!(check_against(&m, &s).is_some());
 }
 
+/// T1161: `ravl check --json --polars` against check.schema.json.
+#[test]
+fn check_polars_output() {
+    let s = schema("check.schema.json");
+    let data = workspace_root().join("tests/data/polars");
+    let side = data.join("section.polars");
+    let v = ravl(
+        &runs_dir(),
+        &[
+            "check",
+            "--json",
+            "testcdcl-section.avl",
+            "--polars",
+            side.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["polars"]["sections"], json!(2));
+    for (key, wrong) in [
+        ("sections", json!(-1)),
+        ("tables", json!("2")),
+        ("file", json!("")),
+        ("extra", json!(1)),
+    ] {
+        let mut m = v.clone();
+        m["polars"][key] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "{key} {wrong}");
+    }
+    let mut m = v.clone();
+    m["polars"] = json!({"file": "x.polars", "error": {"line": null, "message": "can't read"}});
+    assert_eq!(check_against(&m, &s), None);
+    m["polars"]["error"]["line"] = json!(0);
+    assert!(check_against(&m, &s).is_some());
+}
+
 /// T1107: `ravl modes --json --rate-terms` says so.
 #[test]
 fn modes_rate_terms_output() {

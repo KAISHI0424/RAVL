@@ -9,7 +9,7 @@
 //! - An unreadable side file: `ravl check: can't read ...` on stderr
 //!   (exit code 1).
 //! - `--solve --polars` solves the run case with the polars; `--polars`
-//!   with `--json` is refused (exit code 2).
+//!   with `--json` gives a `polars` object (T1161).
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -156,18 +156,71 @@ fn unreadable_side_file_and_refusals() {
         format!("ravl check: can't read none.polars: {missing}\n")
     );
     assert_eq!(text(&out.stdout), plain);
-    let out = ravl(
-        &d,
-        &[
-            "check",
-            "testcdcl-section.avl",
-            "--polars",
-            "section.polars",
-            "--json",
-        ],
+}
+
+/// T1161: with `--json`, the `polars` object holds the text line's counts
+/// or its stop; the rest of the JSON is the plain one.
+#[test]
+fn json_holds_the_side_file() {
+    let d = scratch("json");
+    let json = |args: &[&str]| -> (Option<i32>, serde_json::Value) {
+        let out = ravl(&d, args);
+        assert_eq!(text(&out.stderr), "", "{args:?}");
+        (
+            out.status.code(),
+            serde_json::from_slice(&out.stdout).unwrap(),
+        )
+    };
+    let (code, plain) = json(&["check", "testcdcl-section.avl", "--json"]);
+    assert_eq!(code, Some(0));
+    assert!(plain.get("polars").is_none());
+    let (code, mut v) = json(&[
+        "check",
+        "testcdcl-section.avl",
+        "--json",
+        "--polars",
+        "section.polars",
+    ]);
+    assert_eq!(code, Some(0));
+    let p = v.as_object_mut().unwrap().remove("polars").unwrap();
+    assert_eq!(v, plain);
+    assert_eq!(
+        p,
+        serde_json::json!({"file": "section.polars", "sections_with_polar": 2, "sections": 2, "tables": 2})
     );
-    assert_eq!(out.status.code(), Some(2));
-    assert_eq!(text(&out.stdout), "");
+    std::fs::write(
+        d.join("bad.polars"),
+        "WING, 1, root.csv\nTAIL, 1, tip.csv\n",
+    )
+    .unwrap();
+    let (code, v) = json(&[
+        "check",
+        "testcdcl-section.avl",
+        "--json",
+        "--polars",
+        "bad.polars",
+    ]);
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        v["polars"],
+        serde_json::json!({"file": "bad.polars", "error": {"line": 2, "message": "no surface is named TAIL"}})
+    );
+    let (code, v) = json(&[
+        "check",
+        "testcdcl-section.avl",
+        "--json",
+        "--polars",
+        "none.polars",
+    ]);
+    assert_eq!(code, Some(1));
+    assert_eq!(v["polars"]["error"]["line"], serde_json::Value::Null);
+    let missing = std::fs::read_to_string(d.join("none.polars"))
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        v["polars"]["error"]["message"],
+        format!("can't read none.polars: {missing}")
+    );
 }
 
 #[test]

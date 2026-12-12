@@ -93,6 +93,18 @@ text output lists the mass file's warnings and one summary line after the
 plane.mass: mass 0.1773 slug, C.G. 0.02463 0 0.2239 ft, 1 item, 0 warnings
 ```
 
+## `ravl check --json --polars <side file> <file.avl>` (T1161)
+
+With `--polars FILE`, a file that loads also gets a `polars` object: the
+side file as given (`file`) and, as the text's line says it,
+`sections_with_polar`, `sections` and `tables`; or, when the side file
+stops, `error` with its `line` and `message` (`line` is `null` when the
+file can't be read), and exit code 1:
+
+```text
+{"file":"section.polars","sections":2,"sections_with_polar":2,"tables":2}
+```
+
 ## `ravl check --json --limits <file.avl>` (T257)
 
 A file that loads gets a `limits` list: its counts against AVL 3.52's array

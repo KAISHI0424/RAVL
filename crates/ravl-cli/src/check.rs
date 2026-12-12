@@ -130,6 +130,8 @@ pub enum Outcome<'a> {
         /// `<name>.mass` beside the file, if any (T298): `ravl mass --json`'s
         /// object for it.
         mass: Option<serde_json::Value>,
+        /// With `--polars FILE` (T1161): [`polars_json`]'s object.
+        polars: Option<serde_json::Value>,
     },
     /// AVL would refuse the file, or stop while building it.
     Refused(&'a ravl_io::lexer::LexError),
@@ -204,6 +206,7 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             controls,
             limits,
             mass,
+            polars,
         } => {
             let (surfaces, bodies) = counts(file);
             let warnings: Vec<_> = file
@@ -230,6 +233,9 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             }
             if let Some(m) = mass {
                 v["mass"] = m.clone();
+            }
+            if let Some(p) = polars {
+                v["polars"] = p.clone();
             }
             if let Some(uses) = limits {
                 v["limits"] = uses
@@ -293,8 +299,15 @@ pub fn run(
     let result = ravl_geom::input::load_avl_bytes(&bytes, dir);
     let latin1 = ravl_io::text::decode(&bytes).latin1;
     if json {
+        // T1161: the side file's counts, or its stop (exit code 1).
+        let side = match (&result, polars) {
+            (Ok(file), Some(side)) => Some(polars_json(side, file)),
+            _ => None,
+        };
+        let polars_failed = side.as_ref().is_some_and(|(_, failed)| *failed);
         let outcome = match &result {
             Ok(file) => Outcome::Loaded {
+                polars: side.map(|(v, _)| v),
                 file,
                 latin1,
                 controls,
@@ -320,7 +333,7 @@ pub fn run(
             Err(e) => Outcome::Refused(e),
         };
         print!("{}", json_report(&name, &outcome));
-        return if result.is_ok() {
+        return if result.is_ok() && !polars_failed {
             ExitCode::SUCCESS
         } else {
             ExitCode::FAILURE
@@ -424,28 +437,32 @@ pub fn run(
     }
 }
 
-/// What `ravl check --polars FILE` (T1102) prints for the side file
-/// `side` of `file`: a stopping problem as `FILE:LINE: error: ...`
-/// (`true`: exit code 1), else `FILE: K of N sections have a polar (T
-/// polar tables)`. `Err` when the side file can't be read.
-pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String> {
+/// The side file `side` of `file` as `ravl check --polars` reads it
+/// (T1102, T1161).
+enum SideReport {
+    /// It reads: `with` of `total` sections have a polar, from `tables`
+    /// polar tables.
+    Counts {
+        with: usize,
+        total: usize,
+        tables: usize,
+    },
+    /// It stops at `line` with `message`.
+    Stop { line: usize, message: String },
+}
+
+/// Reads `side` for `file`; `Err` when it can't be read.
+fn side_report(side: &Path, file: &AvlFile) -> Result<SideReport, String> {
     use ravl_aero::polar::SideFileError;
     let name = side.display().to_string();
     let text = std::fs::read_to_string(side).map_err(|e| format!("can't read {name}: {e}"))?;
     let dir = side.parent().unwrap_or(Path::new(""));
-    match ravl_aero::polar::read_side_file(&text, file, dir) {
-        Ok(p) => {
-            let total: usize = p.sections.iter().map(Vec::len).sum();
-            let with = p.sections.iter().flatten().filter(|s| s.is_some()).count();
-            let tables = p.tables.len();
-            Ok((
-                format!(
-                    "{name}: {with} of {total} sections have a polar ({tables} polar table{})\n",
-                    if tables == 1 { "" } else { "s" }
-                ),
-                false,
-            ))
-        }
+    Ok(match ravl_aero::polar::read_side_file(&text, file, dir) {
+        Ok(p) => SideReport::Counts {
+            with: p.sections.iter().flatten().filter(|s| s.is_some()).count(),
+            total: p.sections.iter().map(Vec::len).sum(),
+            tables: p.tables.len(),
+        },
         Err(e) => {
             let line = match &e {
                 SideFileError::Syntax { line }
@@ -456,9 +473,59 @@ pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String
             };
             let full = e.to_string();
             let prefix = format!("line {line}: ");
-            let message = full.strip_prefix(&prefix).unwrap_or(&full);
-            Ok((format!("{name}:{line}: error: {message}\n"), true))
+            let message = full.strip_prefix(&prefix).unwrap_or(&full).to_string();
+            SideReport::Stop { line, message }
         }
+    })
+}
+
+/// What `ravl check --polars FILE` (T1102) prints for the side file
+/// `side` of `file`: a stopping problem as `FILE:LINE: error: ...`
+/// (`true`: exit code 1), else `FILE: K of N sections have a polar (T
+/// polar tables)`. `Err` when the side file can't be read.
+pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String> {
+    let name = side.display().to_string();
+    Ok(match side_report(side, file)? {
+        SideReport::Counts {
+            with,
+            total,
+            tables,
+        } => (
+            format!(
+                "{name}: {with} of {total} sections have a polar ({tables} polar table{})\n",
+                if tables == 1 { "" } else { "s" }
+            ),
+            false,
+        ),
+        SideReport::Stop { line, message } => (format!("{name}:{line}: error: {message}\n"), true),
+    })
+}
+
+/// `ravl check --polars FILE --json`'s `polars` object (T1161): the file
+/// as given and the counts of [`polars_text`]'s line (`sections_with_polar`,
+/// `sections`, `tables`), or its stop as `error` (`line`, `message`; a file
+/// that can't be read has line `null`). `true` when it stops (exit code
+/// 1).
+pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
+    use serde_json::json;
+    let name = side.display().to_string();
+    match side_report(side, file) {
+        Ok(SideReport::Counts {
+            with,
+            total,
+            tables,
+        }) => (
+            json!({"file": name, "sections_with_polar": with, "sections": total, "tables": tables}),
+            false,
+        ),
+        Ok(SideReport::Stop { line, message }) => (
+            json!({"file": name, "error": {"line": line, "message": message}}),
+            true,
+        ),
+        Err(message) => (
+            json!({"file": name, "error": {"line": null, "message": message}}),
+            true,
+        ),
     }
 }
 
@@ -740,6 +807,7 @@ mod tests {
                     controls: false,
                     limits: None,
                     mass: None,
+                    polars: None,
                 }
             ),
             "{\"bodies\":0,\"file\":\"w.avl\",\"latin1\":false,\"status\":\"loaded\",\
@@ -850,7 +918,7 @@ mod tests {
                 dropped_bodies: Vec::new(),
                 warnings: ws.iter().map(|(l, m)| ravl_io::Warning::new(*l, m.clone())).collect(),
             };
-            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, limits: None, mass: None });
+            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, limits: None, mass: None, polars: None });
             proptest::prop_assert!(out.ends_with('\n'));
             proptest::prop_assert_eq!(out.matches('\n').count(), 1);
             let v: serde_json::Value = serde_json::from_str(&out).unwrap();

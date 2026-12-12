@@ -150,6 +150,7 @@ fn the_command_line_is_the_programs() {
                     "table".into(),
                     "approximate".into(),
                     "rate-terms".into(),
+                    "polars".into(),
                     "animate".into(),
                     "dt-frame".into(),
                     "movie-time".into(),

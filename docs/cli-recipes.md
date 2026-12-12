@@ -366,14 +366,15 @@ file adds up to the solve's forces.
 $ ravl loads test-polars.avl --polars wing-stab.polars --resultant -o test-loads-summed.csv
 ```
 
-The trim, the shear and bending moments, a whole run file and the side
-file's check take the same flag:
+The trim, the shear and bending moments, a whole run file, the side
+file's check and the eigenvalues take the same flag:
 
 ```console
 $ ravl trim test-polars.avl --polars wing-stab.polars
 $ ravl shear test-polars.avl --polars wing-stab.polars
 $ ravl run test-polars.run --polars wing-stab.polars
 $ ravl check test-polars.avl --polars wing-stab.polars
+$ ravl modes test-polars.avl --polars wing-stab.polars
 ```
 
 `ravl polars` writes every strip's polar over an alpha sweep, about the

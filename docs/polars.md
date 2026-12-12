@@ -210,6 +210,8 @@ NAME.polars beside the .avl file unless `--polars` names another:
 - `ravl derivs`, `ravl hinge`, `ravl shear`: AVL's listings at the state
   solved (and trimmed) with the polars.
 - `ravl loads`: the viscous loads hold each strip's polar drag.
+- `ravl modes`: each case trimmed with the polars from a fresh session
+  (as `ravl trim --polars`), then its eigenvalues.
 - `ravl grid`: each state of the sweep with the polars, one setup per
   Mach number and reference point.
 - `ravl polars`: every strip's polar over an alpha sweep about a run
@@ -232,6 +234,7 @@ $ ravl hinge test.avl --polars test.polars
 $ ravl shear test.avl --polars test.polars
 $ ravl loads test.avl --polars test.polars -o test-loads.csv
 $ ravl run test.run --polars test.polars
+$ ravl modes test.avl --polars test.polars
 $ ravl grid test.avl --polars test.polars --vary alpha=0:8:3
 $ ravl polars test.avl --alpha 0,4,8 --json
 ```

@@ -421,6 +421,7 @@ fn run(cli: Cli) -> ExitCode {
             table,
             approximate,
             rate_terms,
+            polars,
             animate,
             dt_frame,
             movie_time,
@@ -433,6 +434,7 @@ fn run(cli: Cli) -> ExitCode {
                 eig.as_deref(),
                 quiet,
                 (approximate, rate_terms),
+                polars.as_deref(),
             ),
         },
         Command::Trim {

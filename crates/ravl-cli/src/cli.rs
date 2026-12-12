@@ -467,12 +467,17 @@ pub enum Command {
         /// build it with the O menu's RT switch on
         #[arg(long = "rate-terms")]
         rate_terms: bool,
+        /// Trim each run case with section polar tables (as ravl trim
+        /// --polars reads them and trims, from a fresh session) before its
+        /// system is built, so the polars' drag and moments shape the modes
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
+        polars: Option<PathBuf>,
         /// Instead, write each mode's animation frames of the one run case
         /// asked for (time, position and angles, as CSV for a viewer) into
         /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
         /// from a fresh session as MODE's N does, and list the files with
         /// each mode's name (a RAVL addition)
-        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "approximate", "rate_terms"])]
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "approximate", "rate_terms", "polars"])]
         animate: Option<PathBuf>,
         /// With --animate: the time between two frames, seconds (the MODE
         /// menu's T value DTMOVIE)

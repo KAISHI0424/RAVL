@@ -63,7 +63,7 @@ fn every_command_line_runs() {
         .lines()
         .filter_map(|l| l.strip_prefix("$ ravl "))
         .collect();
-    assert_eq!(lines.len(), 10);
+    assert_eq!(lines.len(), 11);
     let dir = scratch();
     for line in lines {
         let out = Command::cargo_bin("ravl")

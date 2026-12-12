@@ -743,6 +743,17 @@ pub enum RunSweepError {
     },
     /// The sweep's parameters or columns ([`sweep_file_csv`]).
     Sweep(SweepFileError),
+    /// The sweep has more points than its `max_points`
+    /// ([`ravl_io::sweep::SweepFile::point_count`]; `None` past
+    /// `usize::MAX`), refused before the model is loaded.
+    TooLarge {
+        /// The sweep's point count.
+        count: Option<usize>,
+        /// Its `max_points`.
+        max: usize,
+        /// The line of `max_points`, from 1.
+        line: usize,
+    },
     /// The `csv` file could not be written ([`run_sweep_file_to`]): its
     /// resolved path and the system's message.
     Write {
@@ -766,6 +777,17 @@ impl std::fmt::Display for RunSweepError {
             Self::Mesh { path, message } => write!(f, "{}: {message}", path.display()),
             Self::Base { case, message } => write!(f, "run case {case}: {message}"),
             Self::Sweep(e) => e.fmt(f),
+            Self::TooLarge { count, max, line } => match count {
+                Some(n) => write!(
+                    f,
+                    "line {line}: the sweep has {n} points, more than max_points = {max}"
+                ),
+                None => write!(
+                    f,
+                    "line {line}: the sweep has more than {} points, more than max_points = {max}",
+                    usize::MAX
+                ),
+            },
             Self::Write { path, message } => {
                 write!(f, "csv file {}: {message}", path.display())
             }
@@ -811,8 +833,10 @@ fn base_message(e: &crate::exec::DirectError, controls: &[&str]) -> String {
 /// [`ravl_io::case::companion_path`]), take run case `case` (or 1) as the
 /// base ([`crate::exec::case_values`], design changes zero) and return
 /// [`sweep_file_csv`]'s text. A `mass` or `run` file the sweep names must
-/// exist; companions may be missing, as at AVL's start-up. The `csv` key
-/// is ignored here: [`run_sweep_file_to`] writes that file.
+/// exist; companions may be missing, as at AVL's start-up. A sweep with
+/// more points than its `max_points` is refused before anything is
+/// loaded. The `csv` key is ignored here: [`run_sweep_file_to`] writes
+/// that file.
 ///
 /// # Errors
 /// [`RunSweepError`]: a file that can't be read (named with its resolved
@@ -894,6 +918,16 @@ fn run_parsed(
     let bytes = std::fs::read(path).map_err(|e| read_err("sweep", path, e))?;
     let text = String::from_utf8_lossy(&bytes);
     let sweep = ravl_io::sweep::parse_sweep(&text).map_err(RunSweepError::Parse)?;
+    if let Some(max) = sweep.max_points {
+        let count = sweep.point_count();
+        if count.is_none_or(|n| n > max) {
+            return Err(RunSweepError::TooLarge {
+                count,
+                max,
+                line: sweep.max_points_line,
+            });
+        }
+    }
     let dir = path.parent().unwrap_or(std::path::Path::new(""));
     let model = dir.join(&sweep.model);
     let named = |what, given: &Option<String>, ext| -> Result<_, RunSweepError> {

@@ -44,6 +44,10 @@ fn with_written_lines(f: &SweepFile, text: &str) -> SweepFile {
         .position(|l| l.starts_with("columns = "))
         .map_or(0, |i| i + 1);
     g.column_lines = vec![columns; g.columns.len()];
+    g.max_points_line = text
+        .lines()
+        .position(|l| l.starts_with("max_points = "))
+        .map_or(0, |i| i + 1);
     g
 }
 
@@ -86,6 +90,7 @@ fn documented_example_round_trips() {
          run = \"b737.run\"\n\
          case = 1\n\
          sampling = \"factorial\"\n\
+         max_points = 10000\n\
          \n\
          [[parameter]]\n\
          path = \"alpha\"\n\
@@ -131,6 +136,8 @@ fn small_files_exact() {
         columns: Vec::new(),
         column_lines: Vec::new(),
         csv: None,
+        max_points: None,
+        max_points_line: 0,
     };
     assert_eq!(
         write_sweep(&f),
@@ -189,7 +196,7 @@ fn unreadable_files_are_written_as_they_are() {
     assert!(write_sweep(&f).contains("values = [nan]"));
     assert_eq!(
         parse_sweep(&write_sweep(&f)).unwrap_err().to_string(),
-        "line 10: `values` must be a finite number"
+        "line 11: `values` must be a finite number"
     );
     let mut f = parse_sweep(&doc_example()).unwrap();
     f.parameters[1].values = Values::Count {
@@ -262,9 +269,10 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
         prop::collection::btree_set(name(), 0..5),
         prop::option::of(name()),
         1usize..6,
+        prop::option::of(1usize..=i64::MAX as usize),
     )
         .prop_flat_map(
-            |(model, mass, run, case, sampling, paths, columns, csv, zip_len)| {
+            |(model, mass, run, case, sampling, paths, columns, csv, zip_len, max_points)| {
                 let lhs = matches!(sampling, Sampling::Lhs { .. });
                 let zip = if sampling == Sampling::Zip {
                     zip_len
@@ -273,30 +281,36 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
                 };
                 let n = paths.len();
                 (
-                    Just((model, mass, run, case, sampling, paths, columns, csv)),
+                    Just((
+                        model, mass, run, case, sampling, paths, columns, csv, max_points,
+                    )),
                     prop::collection::vec(values(lhs, zip), n),
                 )
             },
         )
         .prop_map(
-            |((model, mass, run, case, sampling, paths, columns, csv), vals)| SweepFile {
-                model,
-                mass,
-                run,
-                case,
-                sampling,
-                parameters: paths
-                    .into_iter()
-                    .zip(vals)
-                    .map(|(path, values)| Parameter {
-                        path,
-                        values,
-                        line: 0,
-                    })
-                    .collect(),
-                column_lines: vec![0; columns.len()],
-                columns: columns.into_iter().collect(),
-                csv,
+            |((model, mass, run, case, sampling, paths, columns, csv, max_points), vals)| {
+                SweepFile {
+                    model,
+                    mass,
+                    run,
+                    case,
+                    sampling,
+                    parameters: paths
+                        .into_iter()
+                        .zip(vals)
+                        .map(|(path, values)| Parameter {
+                            path,
+                            values,
+                            line: 0,
+                        })
+                        .collect(),
+                    column_lines: vec![0; columns.len()],
+                    columns: columns.into_iter().collect(),
+                    csv,
+                    max_points,
+                    max_points_line: 0,
+                }
             },
         )
 }

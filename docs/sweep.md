@@ -14,6 +14,7 @@ case = 1                # optional run case, from 1
 sampling = "factorial"  # "factorial" (default), "zip" or "lhs"
 samples = 20            # "lhs" only, at least 1
 seed = 7                # "lhs" only, an integer from 0 to 2^63 - 1
+max_points = 10000      # optional: refuse a sweep with more points
 
 [[parameter]]
 path = "alpha"
@@ -49,6 +50,9 @@ csv = "out.csv"
   k-th values together and needs equal counts; `"lhs"` (a Latin
   hypercube) needs `samples` and `seed`, and each parameter gives only
   `start` and `stop` (`stop` greater).
+- `max_points`, when given, is a positive integer: `ravl_aero::sweep::run_sweep_file`
+  refuses a sweep with more points (`SweepFile::point_count`) before
+  loading the model, naming the count and the key's line.
 - A parameter's `path` is swept once; an output column is listed once.
 - Every refusal names its line: `line N: <message>`. TOML syntax errors
   keep the TOML parser's message.

@@ -6,6 +6,7 @@
 //! base case refused with AVL's `variable -> constraint` names.
 //! T1248: `run_sweep_file_to` writes the text to the `csv` key's file.
 //! T1250: `run_sweep_file_with` reports progress after each design set.
+//! T1251: `max_points` refuses a larger sweep before loading anything.
 
 use ravl_aero::exec::{AxisOptions, CaseValues, case_values, operating_point};
 use ravl_aero::sweep::{RunSweepError, run_sweep_file, sweep_file_csv};
@@ -355,5 +356,66 @@ fn progress_after_each_design_set() {
         .is_err()
     );
     assert!(calls.is_empty());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn max_points_guard() {
+    use ravl_aero::sweep::run_sweep_file_with;
+    let axes = AxisOptions::default();
+    let all = ["sub.avl", "sub.dat", "sub.run"];
+    let base = std::fs::read_to_string(data().join("sweep.toml")).unwrap();
+    let want = run_sweep_file(&data().join("sweep.toml"), axes, false).unwrap();
+
+    // At the limit (6 points): runs as without the key.
+    let d = folder(
+        "max-at",
+        &base.replace("case = 1\n", "case = 1\nmax_points = 6\n"),
+        &all,
+    );
+    assert_eq!(
+        run_sweep_file(&d.join("sweep.toml"), axes, false).unwrap(),
+        want
+    );
+    let _ = std::fs::remove_dir_all(&d);
+
+    // Above it: refused before loading anything (the model is missing
+    // here), and nothing solved.
+    let d = folder(
+        "max-over",
+        &base.replace("case = 1\n", "case = 1\nmax_points = 5\n"),
+        &[],
+    );
+    let mut calls = 0;
+    let e = run_sweep_file_with(&d.join("sweep.toml"), axes, false, &mut |_, _| calls += 1)
+        .unwrap_err();
+    assert_eq!(
+        e,
+        RunSweepError::TooLarge {
+            count: Some(6),
+            max: 5,
+            line: 6
+        }
+    );
+    assert_eq!(
+        e.to_string(),
+        "line 6: the sweep has 6 points, more than max_points = 5"
+    );
+    assert_eq!(calls, 0);
+    let _ = std::fs::remove_dir_all(&d);
+
+    // A count past usize::MAX.
+    let huge = "[sweep]\nmodel = 'gone.avl'\nmax_points = 1000\n\
+                [[parameter]]\npath = 'alpha'\nstart = 0\nstop = 1\ncount = 4294967296\n\
+                [[parameter]]\npath = 'beta'\nstart = 0\nstop = 1\ncount = 4294967296\n";
+    let d = folder("max-huge", huge, &[]);
+    let e = run_sweep_file(&d.join("sweep.toml"), axes, false).unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        format!(
+            "line 3: the sweep has more than {} points, more than max_points = 1000",
+            usize::MAX
+        )
+    );
     let _ = std::fs::remove_dir_all(&d);
 }

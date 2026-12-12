@@ -73,6 +73,8 @@ fn full_file() {
             columns: vec!["CL".into(), "CD".into(), "Cm".into()],
             column_lines: vec![26, 26, 26],
             csv: Some("out.csv".into()),
+            max_points: None,
+            max_points_line: 0,
         }
     );
     let v: Vec<Vec<f64>> = f.parameters.iter().map(|p| p.values.values()).collect();
@@ -390,5 +392,25 @@ proptest! {
         // The next value would pass the stop.
         let next = start + step * v.len() as f64;
         prop_assert!((next - stop) * step > 0.0);
+    }
+}
+
+#[test]
+fn max_points_key() {
+    let f = parse_sweep(
+        "[sweep]\nmodel = 'a.avl'\n\nmax_points = 12\n[[parameter]]\npath = 'alpha'\nvalues = [1]\n",
+    )
+    .unwrap();
+    assert_eq!((f.max_points, f.max_points_line), (Some(12), 4));
+    for (v, line) in [("0", 3), ("-1", 3), ("2.5", 3), ("'many'", 3)] {
+        let e = parse_sweep(&format!(
+            "[sweep]\nmodel = 'a.avl'\nmax_points = {v}\n[[parameter]]\npath = 'alpha'\nvalues = [1]\n"
+        ))
+        .unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            format!("line {line}: `max_points` must be a positive integer"),
+            "{v}"
+        );
     }
 }

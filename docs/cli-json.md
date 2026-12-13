@@ -424,6 +424,7 @@ shortened (`...`):
 | `run` | string | The `.run` file read (`ravl modes` needs one) |
 | `system` | string | T946: `full` (SYSMAT's system, the MODE menu's `N`) or `approximate` (APPMAT's, `C`, with `--approximate`) |
 | `rate_terms` | `true` | Only with `--rate-terms` (T1107): each system holds RAVL's alpha-dot and beta-dot terms |
+| `polars` | string | Only with `--polars FILE` (T1274): the side file's path as given |
 | `cases` | array | The cases with eigenvalues, in order, below |
 | `skipped` | array | One `{"case", "message"}` per case asked for that got none: its trim failed, it is ill-posed, or its mass or inertia is zero (the text output's first stderr line for it, without `ravl modes: `); exit code 1 when not empty |
 
@@ -441,7 +442,9 @@ T742: also each mode's `name` (`short_period`, `phugoid`, `dutch_roll`,
 `period`, `time_to_half` and `time_to_double` (s; `null` where the mode
 has none), as `ravl modes --table` prints them)
 and `state`: the trimmed `alpha` and `beta` (degrees) and the run case's
-`velocity` and `mass` parameters. In JSON
+`velocity` and `mass` parameters. With `--polars` each case also holds `clamped`
+(T1274): the strips whose polar lookups went past a table's edge at the
+trimmed point, the same list as `ravl trim --polars --json` gives for that case. In JSON
 mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.
 
@@ -524,11 +527,12 @@ shortened (`...`):
 | `loads` | array | One object per load, in the CSV's order |
 | `polars` | string | Only with `--polars FILE`: the side file as given; the viscous loads then hold the polars' drag |
 | `clamped` | array | Only with `--polars FILE`: the strips whose polar lookups went past a table's edge at the case's state, one object each (`strip`, and `cl`, `reynolds`, `mach` true for what was outside), as in the listings' JSON |
-| `resultant` | object | Only with `--resultant`: for each kind of load present (`surface`, `viscous`, `body`) and for all of them (`total`), `force` and `moment` (about the reference point) summed, as the stderr lines give them |
+| `resultant` | object | Only with `--resultant`: for each kind of load present (`surface`, `viscous`, `body`, `couple`) and for all of them (`total`), `force` and `moment` (about the reference point) summed, as the stderr lines give them (a couple adds its moment and no force; with `--polars` the `couple` entry is always there) |
 
-Each load holds `kind` (`surface`, `viscous` or `body`), `surface_or_body`
+Each load holds `kind` (`surface`, `viscous`, `body`, or `couple` with
+`--couples`), `surface_or_body`
 and `strip_or_segment` (from 0), `vortex` (from 0 for a surface element,
-null for the other two kinds), `point` and `force` (x, y, z in geometry
-axes). With several run cases and `--output DIR`, each case's object goes
+null for the other kinds), `point` and `force` (x, y, z in geometry
+axes; for a `couple`, its moment, as in the CSV). With several run cases and `--output DIR`, each case's object goes
 into `DIR/NAME_caseK.json`.
 

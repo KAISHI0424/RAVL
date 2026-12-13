@@ -7,7 +7,11 @@ VELSUM, AERO, SFFORC, BDFORC and TPFORC at a few flight states.
 `tools/gen_solver_dumps.sh` writes `reference/outputs/<case>/solver.txt` for
 the samples of `ravl_testdata::SOLVER_CASES`, `VISCOUS_CASES` and
 `EXTRA_SOLVER_CASES`, and `ravl_testdata::parse_solver` reads it, refusing
-rows out of order with an exact message. Their sizes are pinned in
+rows out of order with an exact message. `ravl_testdata::write_solver`
+prints a parsed dump back in the driver's format (`ES25.16E3` numbers,
+`ravl_testdata::es25_16e3`), comments and AVL's messages in place
+(`SolverDump::other_lines`); every dump reads and writes back byte for byte
+(T838, `crates/ravl-testdata/tests/solver_write.rs`). Their sizes are pinned in
 `crates/ravl-testdata/tests/reference_sizes.rs`.
 
 The flight states (every state keeps `DELCON(n)` = 0.5 n - 1, `DELDES(n)` =

@@ -3,7 +3,9 @@
 //! (controls, design variables) and vanilla, the moved setup's solutions
 //! at several states equal a fresh setup's at the new point to 1e-12 of
 //! the largest total (forces, moments, their unit, control and design
-//! sensitivities); with bodies (bd) it is the fresh setup, bit for bit.
+//! sensitivities). With bodies (bd, bd2, supra; T1006) the body source and
+//! doublet strengths are shifted too, to the same 1e-12; a stale body
+//! setup (body reference point not the setup's) is rebuilt fresh.
 //! Moving back and forth returns to the start to round-off.
 
 mod common;
@@ -100,10 +102,63 @@ fn moved_setup_equals_a_fresh_one() {
 }
 
 #[test]
-fn with_bodies_it_is_the_fresh_setup() {
+fn with_bodies_the_moved_setup_equals_a_fresh_one() {
+    let mut checked = Vec::new();
+    for name in ["bd", "bd2", "supra", "b737"] {
+        let (case, mesh) = load_case(name);
+        if mesh.bodies.is_empty() {
+            continue;
+        }
+        checked.push(name);
+        let h = &case.avl.header;
+        let deldes = vec![0.4; mesh.n_designs];
+        let prep = Prepared::new(&case.avl, &mesh, h.mach, h.xyz_ref, h.xyz_ref).unwrap();
+        for dr in [[0.5, 0.0, -0.1], [-0.3, 0.2, 0.15]] {
+            let r = [
+                h.xyz_ref[0] + dr[0],
+                h.xyz_ref[1] + dr[1],
+                h.xyz_ref[2] + dr[2],
+            ];
+            let moved = prep.moved_to(&case.avl, &mesh, r).unwrap();
+            let fresh = Prepared::new(&case.avl, &mesh, h.mach, r, r).unwrap();
+            for (k, p) in states(r, h.mach, mesh.n_controls, h.cdp_used())
+                .iter()
+                .enumerate()
+            {
+                let what = format!("{name} dr {dr:?} state {k}");
+                let a = moved.solve(&case.avl, &mesh, p, &deldes).unwrap();
+                let b = fresh.solve(&case.avl, &mesh, p, &deldes).unwrap();
+                compare(&numbers(&a), &numbers(&b), &what);
+            }
+            let back = moved.moved_to(&case.avl, &mesh, h.xyz_ref).unwrap();
+            for (k, p) in states(h.xyz_ref, h.mach, mesh.n_controls, 0.0)
+                .iter()
+                .enumerate()
+            {
+                let a = back.solve(&case.avl, &mesh, p, &deldes).unwrap();
+                let b = prep.solve(&case.avl, &mesh, p, &deldes).unwrap();
+                compare(
+                    &numbers(&a),
+                    &numbers(&b),
+                    &format!("{name} back state {k}"),
+                );
+            }
+        }
+    }
+    assert!(
+        checked.contains(&"bd") && checked.contains(&"bd2"),
+        "{checked:?}"
+    );
+}
+
+#[test]
+fn a_stale_body_setup_is_rebuilt_fresh() {
+    // AVL's session keeps the first case's body reference point; such a
+    // setup cannot be shifted, so moving it builds a fresh one.
     let (case, mesh) = load_case("bd");
     let h = &case.avl.header;
-    let prep = Prepared::new(&case.avl, &mesh, h.mach, h.xyz_ref, h.xyz_ref).unwrap();
+    let stale_ref = [h.xyz_ref[0] + 0.25, h.xyz_ref[1], h.xyz_ref[2]];
+    let prep = Prepared::new(&case.avl, &mesh, h.mach, h.xyz_ref, stale_ref).unwrap();
     let r = [h.xyz_ref[0] + 0.5, h.xyz_ref[1], h.xyz_ref[2] - 0.1];
     let moved = prep.moved_to(&case.avl, &mesh, r).unwrap();
     let fresh = Prepared::new(&case.avl, &mesh, h.mach, r, r).unwrap();

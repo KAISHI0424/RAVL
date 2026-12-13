@@ -83,6 +83,80 @@ mod run {
             .fold(f64::INFINITY, f64::min)
     }
 
+    /// T1003: a grid over 3 Mach numbers x 2 Xref x 41 alphas through
+    /// `solve_grid` (fast path: 3 factorized setups, moved to the 2 Xref;
+    /// with bodies too since T1006) against as many fresh solves (one fresh
+    /// solve timed, times the count).
+    fn grid_ratio(
+        name: &str,
+        case: &ravl_io::case::Case,
+        mesh: &ravl_geom::mesh::Mesh,
+        p0: &OperatingPoint,
+        d: &[f64],
+        slowdown: Duration,
+        ratios: &mut BTreeMap<String, f64>,
+    ) {
+        let dtr = std::f64::consts::PI / 180.0;
+        let grid_pts = ravl_aero::sweep::grid(
+            p0,
+            &[
+                ravl_aero::sweep::SweepAxis {
+                    variable: ravl_aero::sweep::SweepVariable::Mach,
+                    values: vec![0.0, 0.3, 0.6],
+                },
+                ravl_aero::sweep::SweepAxis {
+                    variable: ravl_aero::sweep::SweepVariable::Xref,
+                    values: vec![case.avl.header.xyz_ref[0], case.avl.header.xyz_ref[0] + 0.1],
+                },
+                ravl_aero::sweep::SweepAxis {
+                    variable: ravl_aero::sweep::SweepVariable::Alpha,
+                    values: (0..41)
+                        .map(|k| (-10.0 + 0.5 * f64::from(k)) * dtr)
+                        .collect(),
+                },
+            ],
+            &case.avl.control_names(),
+        )
+        .unwrap();
+        let fresh = best(2, || {
+            drop(ravl_aero::solve(&case.avl, mesh, p0, d).unwrap());
+        });
+        let grid = best(2, || {
+            let (r, setups) = ravl_aero::sweep::solve_grid(&case.avl, mesh, &grid_pts, d, true);
+            assert_eq!((r.len(), setups), (246, 3));
+            assert!(r.iter().all(Result::is_ok));
+            std::thread::sleep(slowdown * 246);
+        });
+        println!(
+            "{name}: grid of 246 states (3 setups) {:.1} ms; a fresh solve {:.2} ms",
+            grid * 1e3,
+            fresh * 1e3
+        );
+        ratios.insert(format!("{name}.grid_vs_fresh"), grid / (fresh * 246.0));
+    }
+
+    /// Only the grid ratio, for a sample with bodies (T1006).
+    pub fn measure_grid(name: &str, slowdown: Duration, ratios: &mut BTreeMap<String, f64>) {
+        let dir = ravl_testdata::runs_dir();
+        let path = dir.join(format!("{name}.avl"));
+        let bytes = std::fs::read(&path).unwrap();
+        let latin1 = ravl_io::text::decode(&bytes).latin1;
+        let case = ravl_io::case::load(&path).unwrap();
+        let mesh = ravl_geom::mesh::Mesh::from_avl(&case.avl, &dir, latin1).unwrap();
+        let h = &case.avl.header;
+        let p0 = OperatingPoint {
+            alpha: 0.05,
+            beta: 0.0,
+            wrot: ravl_geom::Vec3::new(0.0, 0.0, 0.0),
+            delcon: vec![0.0; mesh.n_controls],
+            mach: h.mach,
+            xyz_ref: h.xyz_ref,
+            cdref: h.cdp_used(),
+        };
+        let d = vec![0.0; mesh.n_designs];
+        grid_ratio(name, &case, &mesh, &p0, &d, slowdown, ratios);
+    }
+
     pub fn measure(name: &str, slowdown: Duration, ratios: &mut BTreeMap<String, f64>) {
         let dir = ravl_testdata::runs_dir();
         let path = dir.join(format!("{name}.avl"));
@@ -126,46 +200,7 @@ mod run {
             std::thread::sleep(slowdown * 48);
         });
         let exact_all = exact * points.len() as f64;
-        // T1003: a grid over 3 Mach numbers x 2 Xref x 41 alphas through
-        // `solve_grid` (fast path: 3 factorized setups, moved to the 2 Xref)
-        // against as many fresh solves
-        // (one fresh solve timed, times the count).
-        let grid_pts = ravl_aero::sweep::grid(
-            &points[0],
-            &[
-                ravl_aero::sweep::SweepAxis {
-                    variable: ravl_aero::sweep::SweepVariable::Mach,
-                    values: vec![0.0, 0.3, 0.6],
-                },
-                ravl_aero::sweep::SweepAxis {
-                    variable: ravl_aero::sweep::SweepVariable::Xref,
-                    values: vec![h.xyz_ref[0], h.xyz_ref[0] + 0.1],
-                },
-                ravl_aero::sweep::SweepAxis {
-                    variable: ravl_aero::sweep::SweepVariable::Alpha,
-                    values: (0..41)
-                        .map(|k| (-10.0 + 0.5 * f64::from(k)) * dtr)
-                        .collect(),
-                },
-            ],
-            &case.avl.control_names(),
-        )
-        .unwrap();
-        let fresh = best(2, || {
-            drop(ravl_aero::solve(&case.avl, &mesh, p0, &d).unwrap());
-        });
-        let grid = best(2, || {
-            let (r, setups) = ravl_aero::sweep::solve_grid(&case.avl, &mesh, &grid_pts, &d, true);
-            assert_eq!((r.len(), setups), (246, 3));
-            assert!(r.iter().all(Result::is_ok));
-            std::thread::sleep(slowdown * 246);
-        });
-        println!(
-            "{name}: grid of 246 states (3 setups) {:.1} ms; a fresh solve {:.2} ms",
-            grid * 1e3,
-            fresh * 1e3
-        );
-        ratios.insert(format!("{name}.grid_vs_fresh"), grid / (fresh * 246.0));
+        grid_ratio(name, &case, &mesh, p0, &d, slowdown, ratios);
         println!(
             "{name}: {} vortices; setup {:.1} ms without, {:.1} ms with unit velocities; \
              exact state {:.3} ms, fast state {:.3} ms; 48 states {:.2} ms ({:.0} states/s)",
@@ -243,6 +278,7 @@ fn main() {
     for name in ["b737", "plane"] {
         run::measure(name, slowdown, &mut ratios);
     }
+    run::measure_grid("bd", slowdown, &mut ratios);
     for (k, r) in &ratios {
         let limit = budget
             .get(k)
@@ -274,7 +310,8 @@ mod tests {
             std::fs::read_to_string(ravl_testdata::workspace_root().join("tools/bench/budget.txt"))
                 .unwrap();
         let b = parse_budget(&text).unwrap();
-        assert_eq!(b.len(), 10);
+        assert_eq!(b.len(), 11);
+        assert!(b.contains_key("bd.grid_vs_fresh"));
         for s in ["b737", "plane"] {
             for r in [
                 "fast_vs_exact",

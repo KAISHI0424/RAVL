@@ -110,6 +110,10 @@ fn times(loads: &[Load], q: f64) -> Vec<Load> {
                 b.force = k(b.force);
                 Load::Body(b)
             }
+            Load::Couple(mut c) => {
+                c.moment = k(c.moment);
+                Load::Couple(c)
+            }
         })
         .collect()
 }
@@ -121,6 +125,7 @@ fn kinds(loads: &[Load]) -> [usize; 3] {
             Load::Surface(_) => 0,
             Load::Viscous(_) => 1,
             Load::Body(_) => 2,
+            Load::Couple(_) => panic!("no couples without --couples"),
         }] += 1;
     }
     n

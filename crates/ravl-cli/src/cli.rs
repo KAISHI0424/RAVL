@@ -710,10 +710,15 @@ pub enum Command {
         #[arg(long)]
         json: bool,
         /// Also print on stderr the summed force of each kind of load
-        /// (surface, viscous, body) and in all, with its moment about the
-        /// run case's reference point
+        /// (surface, viscous, body; with --polars the section couples too)
+        /// and in all, with its moment about the run case's reference point
         #[arg(long)]
         resultant: bool,
+        /// With --polars, also write one couple line per strip: its section
+        /// pitching moment (at the quarter-chord point, the moment vector
+        /// in the force columns; see docs/loads.md)
+        #[arg(long, requires = "polars")]
+        couples: bool,
         /// Write the CSV into this file instead of standard output; with
         /// several run cases, the folder for their files (made if missing)
         #[arg(short, long, value_name = "FILE|DIR")]
@@ -841,6 +846,11 @@ pub enum Command {
         /// with the O menu's RT switch on
         #[arg(long = "rate-terms")]
         rate_terms: bool,
+        /// Trim the run case with section polar tables (as ravl trim
+        /// --polars reads them and trims, from a fresh session) before its
+        /// system is built, as ravl modes --polars does
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
+        polars: Option<PathBuf>,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]
@@ -880,6 +890,11 @@ pub enum Command {
         /// row's system
         #[arg(long = "rate-terms")]
         rate_terms: bool,
+        /// Trim the run case with section polar tables (as ravl trim
+        /// --polars reads them and trims, from a fresh session) before its
+        /// system is built, as ravl modes --polars does
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
+        polars: Option<PathBuf>,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]

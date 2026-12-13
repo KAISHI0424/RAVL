@@ -68,3 +68,13 @@ solver stage of `<case>`: the AIC, its factoring, the bodies' setup, the
 velocity matrices, the unit solutions, and GAMSUM, VELSUM, AERO per call.
 `b737.txt` beside it holds one run; docs/performance.md sets it next to
 RAVL's `solve_chain_b737` benchmark.
+
+## rg (T1018)
+
+`tools/probes/rg/run.sh` builds `rg.f` against the reference build's
+`libeispack.a` (as the reference build compiles EISPACK: `-O2
+-fomit-frame-pointer`, double precision) and runs AVL's EISPACK `RG` on
+the matrices of `tests/data/probes/rg/matrices.txt`, writing their
+eigenvalues in RG's order to `tests/data/probes/rg/rg.txt` (see its
+README). `crates/ravl-dyn/tests/eispack_rg.rs` checks RAVL's port of
+`BALANC`, `ELMHES` and `HQR` against it bit for bit.

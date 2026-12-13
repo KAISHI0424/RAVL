@@ -32,6 +32,11 @@
     "rate_terms": {
       "const": true,
       "description": "ravl modes --rate-terms: the systems hold the alpha-dot and beta-dot terms (T1107)."
+    },
+    "polars": {
+      "type": "string",
+      "minLength": 1,
+      "description": "ravl modes --polars FILE: the side file as given (T1274)."
     }
   },
   "required": [
@@ -87,6 +92,35 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/mode"
+          }
+        },
+        "clamped": {
+          "description": "Only with --polars (T1274): each strip whose section polar lookups went past a table's edge at the case's trimmed state, by what was outside (the lift coefficient, the Reynolds number, the Mach number)",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "strip": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "cl": {
+                "type": "boolean"
+              },
+              "reynolds": {
+                "type": "boolean"
+              },
+              "mach": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "strip",
+              "cl",
+              "reynolds",
+              "mach"
+            ],
+            "additionalProperties": false
           }
         }
       },

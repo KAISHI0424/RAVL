@@ -338,7 +338,8 @@ Usage: `ravl loads [OPTIONS] <FILE>`
 | `--polars` | `<FILE>` |  | Solve (and trim) with section polar tables (as ravl solve --polars reads them): the viscous loads then hold each strip's polar drag |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale); may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--json` |  |  | Print the loads as one JSON object instead of the CSV (see docs/cli-json.md); with several run cases, NAME_caseK.json files |
-| `--resultant` |  |  | Also print on stderr the summed force of each kind of load (surface, viscous, body) and in all, with its moment about the run case's reference point |
+| `--resultant` |  |  | Also print on stderr the summed force of each kind of load (surface, viscous, body; with --polars the section couples too) and in all, with its moment about the run case's reference point |
+| `--couples` |  |  | With --polars, also write one couple line per strip: its section pitching moment (at the quarter-chord point, the moment vector in the force columns; see docs/loads.md) |
 | `-o`, `--output` | `<FILE\|DIR>` |  | Write the CSV into this file instead of standard output; with several run cases, the folder for their files (made if missing) |
 | `--force` |  |  | Replace an existing --output file (or case files in the folder) |
 
@@ -390,6 +391,7 @@ Usage: `ravl response [OPTIONS] --step <SIZE> <FILE>`
 | `--degrees` |  |  | Write the angles (theta, phi, psi) and rates (p, q, r) in degrees and degrees per second instead of radians |
 | `--approximate` |  |  | Use the dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them |
 | `--rate-terms` |  |  | Add RAVL's alpha-dot and beta-dot terms (from the lagged wake; not in AVL) to the system, as the MODE menu's N and C build it with the O menu's RT switch on |
+| `--polars` | `<FILE>` |  | Trim the run case with section polar tables (as ravl trim --polars reads them and trims, from a fresh session) before its system is built, as ravl modes --polars does |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `ravl locus`
@@ -410,6 +412,7 @@ Usage: `ravl locus [OPTIONS] <FILE>`
 | `--mass` | `<FROM:TO:COUNT>` |  | Instead, sweep the mass (the .mass file's units), scaling the inertias with it (the radii of gyration kept) |
 | `--approximate` |  |  | Use the dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them |
 | `--rate-terms` |  |  | Add RAVL's alpha-dot and beta-dot terms (from the lagged wake; not in AVL, those of the run case's trimmed state) to each row's system |
+| `--polars` | `<FILE>` |  | Trim the run case with section polar tables (as ravl trim --polars reads them and trims, from a fresh session) before its system is built, as ravl modes --polars does |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `ravl polars`

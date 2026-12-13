@@ -26,7 +26,8 @@ AVL keystrokes that solve plane's run case 1 in OPER (`oper`, `x`, a
 blank line, `quit`); and `polar.avl`, a copy of `test.avl`, with
 `polar.run` and `polar.polars` (`tests/data/polars/test.run` and
 `test.polars`) and the two section tables they name, `root.csv` and
-`tip.csv`.
+`tip.csv`; and `untrim.avl` with `untrim.run` and `untrim.polars`, copies
+of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 
 | Command line | What happens | Code |
 |--------------|--------------|------|
@@ -163,6 +164,10 @@ blank line, `quit`); and `polar.avl`, a copy of `test.avl`, with
 | `ravl grid polar.avl --polars polar.polars --fast --vary alpha=0:2:2` | `--polars` needs the full solve, not `--fast` | 2 |
 | `ravl solve polar.avl --polars missing.polars` | The side file can't be read | 1 |
 | `ravl trim polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `ravl modes polar.avl --polars polar.polars` | Trims each run case with the polars, then prints its eigenvalues | 0 |
+| `ravl modes polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `ravl modes untrim.avl --polars untrim.polars` | Run case 1's trim with the polars fails (its CL of 50 needs alpha past 90 degrees) | 1 |
+| `ravl modes polar.avl --polars polar.polars --approximate` | `--polars` builds the full system only | 2 |
 | `ravl derivs polar.avl --polars missing.polars` | The side file can't be read | 1 |
 | `ravl hinge polar.avl --polars missing.polars` | The side file can't be read | 1 |
 | `ravl shear polar.avl --polars missing.polars` | The side file can't be read | 1 |

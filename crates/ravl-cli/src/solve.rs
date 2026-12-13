@@ -501,6 +501,9 @@ pub struct Listings {
     /// `ravl loads --resultant` (T1164): each kind's summed force and its
     /// moment about the reference point on stderr.
     pub loads_resultant: bool,
+    /// `ravl loads --couples` (T1118, with `--polars`): a `couple` line
+    /// per strip with its section moment after the other loads.
+    pub loads_couples: bool,
     /// `ravl solve --timing` (T355): each case's stage times on stderr.
     pub timing: bool,
     /// `ravl check --solve` (T941): solve every run case and print what
@@ -551,25 +554,35 @@ pub(crate) fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Resul
 type ClampKind = (&'static str, fn(&ravl_aero::polar::Clamped) -> bool);
 
 /// One resultant of `ravl loads --resultant` (T1164): the kind
-/// (`surface`, `viscous`, `body` or `total`), the summed force and its
-/// moment.
+/// (`surface`, `viscous`, `body`, `couple` or `total`), the summed force
+/// and its moment.
 type Resultant = (&'static str, [f64; 3], [f64; 3]);
 
 /// `ravl loads --resultant` (T1164): for each kind of load present
-/// (surface, viscous, body), then for all of them (`total`), the summed
-/// force and its moment about `about` (`sum (point - about) x force`).
-fn resultants(loads: &[ravl_aero::loads::Load], about: [f64; 3]) -> Vec<Resultant> {
+/// (surface, viscous, body, couple), then for all of them (`total`), the
+/// summed force and its moment about `about` (`sum (point - about) x
+/// force`; a couple (T1118) adds its moment and no force). With
+/// `polars` (T1271) the couple line is always there (zero when no strip
+/// has a section moment), so the total moment holds the section moments.
+fn resultants(loads: &[ravl_aero::loads::Load], about: [f64; 3], polars: bool) -> Vec<Resultant> {
     use ravl_aero::loads::Load;
     let parts = |l: &Load| match l {
         Load::Surface(e) => ("surface", e.point, e.force),
         Load::Viscous(v) => ("viscous", v.point, v.force),
         Load::Body(b) => ("body", b.point, b.force),
+        Load::Couple(c) => ("couple", c.point, c.moment),
     };
     let sum = |keep: &dyn Fn(&str) -> bool| {
         let (mut f, mut m) = ([0.0; 3], [0.0; 3]);
-        for (_, p, g) in loads.iter().map(parts).filter(|(k, _, _)| keep(k)) {
-            let r = [p.x - about[0], p.y - about[1], p.z - about[2]];
+        for (kind, p, g) in loads.iter().map(parts).filter(|(k, _, _)| keep(k)) {
             let g = [g.x, g.y, g.z];
+            if kind == "couple" {
+                for k in 0..3 {
+                    m[k] += g[k];
+                }
+                continue;
+            }
+            let r = [p.x - about[0], p.y - about[1], p.z - about[2]];
             for k in 0..3 {
                 f[k] += g[k];
             }
@@ -580,8 +593,8 @@ fn resultants(loads: &[ravl_aero::loads::Load], about: [f64; 3]) -> Vec<Resultan
         (f, m)
     };
     let mut out = Vec::new();
-    for kind in ["surface", "viscous", "body"] {
-        if loads.iter().any(|l| parts(l).0 == kind) {
+    for kind in ["surface", "viscous", "body", "couple"] {
+        if loads.iter().any(|l| parts(l).0 == kind) || (polars && kind == "couple") {
             let (f, m) = sum(&|k| k == kind);
             out.push((kind, f, m));
         }
@@ -621,7 +634,8 @@ fn resultant_json(res: &[Resultant]) -> Value {
 /// strip asked, as `solve_with_span_polars` adds the drag), in the same
 /// order: the element loads, the strips' viscous loads (as
 /// `ravl_aero::loads::viscous_loads` places them), the body loads. The
-/// section moments are couples, not forces, so no load carries them.
+/// section moments are couples, not forces: with `couples` (T1118) each
+/// strip with a section moment adds a `couple` load at the end.
 fn polar_loads(
     prep: &ravl_aero::Prepared,
     file: &AvlFile,
@@ -630,10 +644,11 @@ fn polar_loads(
     deldes: &[f64],
     span: &ravl_aero::polar::SpanPolars,
     reynolds: &[f64],
+    couples: bool,
 ) -> Result<Vec<ravl_aero::loads::Load>, ravl_aero::polar::PolarSolveError> {
-    use ravl_aero::loads::{Load, ViscousLoad, element_loads};
-    use ravl_aero::polar::{PolarSolveError, polar_drag, strip_weights};
-    use ravl_aero::sfforc::strip_viscous_with;
+    use ravl_aero::loads::{CoupleLoad, Load, ViscousLoad, element_loads};
+    use ravl_aero::polar::{PolarSolveError, polar_drag, polar_moment, strip_weights};
+    use ravl_aero::sfforc::{section_moment, strip_viscous_with};
     use ravl_geom::Vec3;
     let forces = prep
         .vortex_forces(mesh, point, deldes)
@@ -669,6 +684,29 @@ fn polar_loads(
         }
     }
     out.extend(prep.body_loads(point).into_iter().map(Load::Body));
+    if couples {
+        // T1118: each strip's section couple, as the solve adds it to the
+        // strip's moments (`strips_viscous_with`: from the strip's force
+        // before the profile drag), times its area and chord.
+        let moment = polar_moment(span, &weights, reynolds, point.mach);
+        for surface in 0..mesh.surfaces.len() {
+            for j in mesh.surface_strips(surface) {
+                let s = &mesh.strips[j];
+                let Some((m, _)) =
+                    section_moment(s, &strips[j], &derivs[j], &flow, r, |cl| moment(j, cl))
+                else {
+                    continue;
+                };
+                let k = s.chord * s.width * s.chord;
+                out.push(Load::Couple(CoupleLoad {
+                    surface,
+                    strip: j,
+                    point: Vec3::new(s.le.x + 0.25 * s.chord, s.le.y, s.le.z),
+                    moment: Vec3::new(m.x * k, m.y * k, m.z * k),
+                }));
+            }
+        }
+    }
     Ok(out)
 }
 
@@ -765,7 +803,7 @@ fn polar_grid(
 
 /// `--polars --json` (T1171, T1172): one object per clamped strip (from
 /// 1) with what was outside its table.
-fn clamped_json(clamps: &ravl_aero::polar::StripClamps) -> Value {
+pub(crate) fn clamped_json(clamps: &ravl_aero::polar::StripClamps) -> Value {
     clamps
         .iter()
         .map(|&(j, c)| {
@@ -1865,6 +1903,9 @@ impl Model<'_> {
                     &self.deldes,
                     &polars.span,
                     &reynolds,
+                    // T1271: `--resultant` sums the couples even when the
+                    // CSV leaves them out.
+                    self.listings.loads_couples || self.listings.loads_resultant,
                 )
                 .map_err(|e| {
                     Stop::Error(format!(
@@ -1890,15 +1931,27 @@ impl Model<'_> {
                     b.force = times(b.force);
                     Load::Body(b)
                 }
+                Load::Couple(mut c) => {
+                    c.moment = times(c.moment);
+                    Load::Couple(c)
+                }
             })
             .collect();
         let res = self
             .listings
             .loads_resultant
-            .then(|| resultants(&loads, point.xyz_ref));
+            .then(|| resultants(&loads, point.xyz_ref, self.polars.is_some()));
         if let Some(r) = &res {
             eprint!("{}", resultant_text(case, r));
         }
+        let loads: Vec<Load> = if self.listings.loads_couples {
+            loads
+        } else {
+            loads
+                .into_iter()
+                .filter(|l| !matches!(l, Load::Couple(_)))
+                .collect()
+        };
         let csv = write_csv(&loads);
         Ok(if self.listings.loads_json {
             self.loads_json(case, q, &csv, clamps, res.as_deref())

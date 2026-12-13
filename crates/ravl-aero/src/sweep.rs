@@ -352,8 +352,8 @@ pub fn grid(
 /// them by Mach number and reference point (compared bit for bit) and
 /// building one [`crate::Prepared`] per group (the bodies' setup about the
 /// state's own reference point, as [`crate::solve`] does). `fast` uses
-/// [`crate::Prepared::solve_batch`] (equal to round-off) and, on a mesh
-/// without bodies, one factorized setup per Mach number moved to each
+/// [`crate::Prepared::solve_batch`] (equal to round-off) and one
+/// factorized setup per Mach number moved to each
 /// reference point ([`crate::Prepared::moved_to`]); otherwise
 /// [`crate::Prepared::solve`] per state (bit for bit [`crate::solve`]'s).
 /// Returns the results in `points` order and the number of factorized
@@ -392,11 +392,12 @@ pub fn solve_grid(
                 .collect()
         }
     };
-    // The fast path on a mesh without bodies moves one setup per Mach
-    // number to the other reference points (`Prepared::moved_to`, no new
-    // factorization); otherwise each group gets its own setup. The setups
+    // The fast path moves one setup per Mach number to the other
+    // reference points (`Prepared::moved_to`, no new factorization; with
+    // bodies too since T1006); the exact path gives each group its own
+    // setup. The setups
     // are built in parallel (a setup is most of a large case's cost).
-    let reuse = fast && mesh.bodies.is_empty();
+    let reuse = fast;
     let mut by_mach: Vec<(u64, Vec<usize>)> = Vec::new();
     for (g, (k, _)) in groups.iter().enumerate() {
         if reuse && let Some((_, gs)) = by_mach.iter_mut().find(|(m, _)| *m == k.0) {

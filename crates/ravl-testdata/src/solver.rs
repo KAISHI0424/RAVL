@@ -531,6 +531,10 @@ pub struct SolverDump {
     pub second: Option<SecondState>,
     /// AVL's own messages.
     pub messages: Vec<String>,
+    /// Every line that is not a row (the `#` comments and AVL's messages),
+    /// with the number of row lines before it, so
+    /// [`crate::write_solver`] puts them back in place (T838).
+    pub other_lines: Vec<(usize, String)>,
 }
 
 /// The rows a dump prints in full (1-based): all rows when `nvor <= 100`,
@@ -686,16 +690,21 @@ pub fn parse_solver(text: &str) -> Result<SolverDump, DataError> {
     let mut want_rows: Vec<usize> = Vec::new();
     // Index into want_rows and the next column of the row being read.
     let (mut row, mut col) = (0, 0);
+    // Row lines read so far (for `other_lines`).
+    let mut row_lines = 0;
     for (k, raw) in text.lines().enumerate() {
         let line = k + 1;
         if raw.starts_with('#') {
+            d.other_lines.push((row_lines, raw.to_string()));
             continue;
         }
         let (key, rest) = raw.split_once(' ').unwrap_or((raw, ""));
         if !KEYS.contains(&key) {
             d.messages.push(raw.to_string());
+            d.other_lines.push((row_lines, raw.to_string()));
             continue;
         }
+        row_lines += 1;
         let mut f = Fields {
             line,
             key,

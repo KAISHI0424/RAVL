@@ -46,6 +46,7 @@ pub fn run(
     case: usize,
     swept: Swept,
     (approximate, rate_terms): (bool, bool),
+    polars: Option<&Path>,
     quiet: bool,
 ) -> ExitCode {
     let fail = |msg: String| {
@@ -63,7 +64,17 @@ pub fn run(
     if let Err(msg) = wanted_cases(CaseArg::One(case), n, &loaded.run_name) {
         return fail(msg);
     }
-    let outcomes = match session_systems_opts(&loaded, &[case], false, rate_terms) {
+    // T1117: with --polars the case is trimmed with the section polars
+    // from a fresh session, as `ravl modes --polars` does; the rows are
+    // SYSMAT's at that state with each row's speed or mass.
+    let outcomes = match polars {
+        Some(side) => match crate::solve::read_polars(side, &loaded.file, path) {
+            Ok(p) => ravl_cli::dynamics::polar_systems(&loaded, &[case], (&p.span, p.scales)),
+            Err(msg) => return fail(msg),
+        },
+        None => session_systems_opts(&loaded, &[case], false, rate_terms),
+    };
+    let outcomes = match outcomes {
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };

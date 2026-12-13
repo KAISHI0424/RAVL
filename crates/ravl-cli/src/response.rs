@@ -65,6 +65,7 @@ pub fn run(
     input: &Input,
     (end, dt): (f64, f64),
     (degrees, approximate, rate_terms): (bool, bool, bool),
+    polars: Option<&Path>,
     quiet: bool,
 ) -> ExitCode {
     let name = path.display().to_string();
@@ -98,7 +99,16 @@ pub fn run(
         },
         Input::Gust { .. } => None,
     };
-    let outcomes = match session_systems_opts(&loaded, &[case], approximate, rate_terms) {
+    // T1117: with --polars the case is trimmed with the section polars
+    // from a fresh session, as `ravl modes --polars` does.
+    let outcomes = match polars {
+        Some(side) => match crate::solve::read_polars(side, &loaded.file, path) {
+            Ok(p) => ravl_cli::dynamics::polar_systems(&loaded, &[case], (&p.span, p.scales)),
+            Err(msg) => return fail(msg),
+        },
+        None => session_systems_opts(&loaded, &[case], approximate, rate_terms),
+    };
+    let outcomes = match outcomes {
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };

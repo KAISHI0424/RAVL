@@ -148,6 +148,34 @@ pub fn eigenmodes(
     Ok(modes)
 }
 
+/// [`eigenmodes`] in the order of AVL's EISPACK `RG` (T1018): the
+/// diagonal positions of RG's real Schur form
+/// ([`crate::eispack::rg_order`]), the order the MODE menu's `N` listing
+/// and `W` file have. `faer`'s order stays when RG's iteration does not
+/// converge.
+///
+/// # Errors
+/// As [`eigenmodes`].
+// Ported from AVL 3.52 amode.f: EIGSOL (the order of RG's WR, WI)
+pub fn eigenmodes_rg_order(
+    a: &[[f64; NSYS]; NSYS],
+    vee: f64,
+    bref: f64,
+    unitl: f64,
+) -> Result<Vec<Mode>, EigenError> {
+    let modes = eigenmodes(a, vee, bref, unitl)?;
+    let rows: Vec<Vec<f64>> = a.iter().map(|r| r.to_vec()).collect();
+    let values: Vec<(f64, f64)> = modes.iter().map(|m| (m.value.re, m.value.im)).collect();
+    let Some(order) = crate::eispack::rg_order(&rows, &values) else {
+        return Ok(modes);
+    };
+    let mut slots: Vec<Option<Mode>> = modes.into_iter().map(Some).collect();
+    Ok(order
+        .into_iter()
+        .map(|j| slots[j].take().expect("each mode once"))
+        .collect())
+}
+
 /// The text of AVL's eigenvalue file (`EIGOUT`, the MODE menu's `W`
 /// command): `# <title>` (the title padded to AVL's 80 characters), `# `,
 /// `#   Run case     Eigenvalue`, then one line `I7, 2G18.8` per

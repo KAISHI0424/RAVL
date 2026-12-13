@@ -69,7 +69,7 @@
       }
     },
     "resultant": {
-      "description": "Only with --resultant (T1267): each kind of load present (surface, viscous, body) and all of them (total) summed: the force and its moment about the run case's reference point, times q, as the stderr lines give them",
+      "description": "Only with --resultant (T1267): each kind of load present (surface, viscous, body, couple) and all of them (total) summed: the force and its moment about the run case's reference point, times q, as the stderr lines give them",
       "type": "object",
       "properties": {
         "surface": {
@@ -79,6 +79,9 @@
           "$ref": "#/$defs/resultant"
         },
         "body": {
+          "$ref": "#/$defs/resultant"
+        },
+        "couple": {
           "$ref": "#/$defs/resultant"
         },
         "total": {
@@ -130,7 +133,8 @@
           "enum": [
             "surface",
             "viscous",
-            "body"
+            "body",
+            "couple"
           ]
         },
         "surface_or_body": {

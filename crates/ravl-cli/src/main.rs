@@ -136,6 +136,7 @@ fn run(cli: Cli) -> ExitCode {
                 loads: None,
                 loads_json: false,
                 loads_resultant: false,
+                loads_couples: false,
                 timing,
                 check_solve: false,
                 grid: None,
@@ -235,6 +236,7 @@ fn run(cli: Cli) -> ExitCode {
             mass,
             approximate,
             rate_terms,
+            polars,
             quiet,
         } => {
             let swept = match (speed, mass) {
@@ -243,7 +245,14 @@ fn run(cli: Cli) -> ExitCode {
                 (None, Some(m)) => locus::Swept::Mass(m),
                 (None, None) => unreachable!("clap requires --speed or --mass"),
             };
-            locus::run(&file, case, swept, (approximate, rate_terms), quiet)
+            locus::run(
+                &file,
+                case,
+                swept,
+                (approximate, rate_terms),
+                polars.as_deref(),
+                quiet,
+            )
         }
         Command::Polars {
             file,
@@ -315,6 +324,7 @@ fn run(cli: Cli) -> ExitCode {
             designs,
             json,
             resultant,
+            couples,
             output,
             force,
         } => solve::run(
@@ -330,6 +340,7 @@ fn run(cli: Cli) -> ExitCode {
                 loads: Some(q),
                 loads_json: json,
                 loads_resultant: resultant,
+                loads_couples: couples,
                 polars,
                 run,
                 ..solve::Listings::default()
@@ -386,6 +397,7 @@ fn run(cli: Cli) -> ExitCode {
             degrees,
             approximate,
             rate_terms,
+            polars,
             quiet,
         } => {
             let input = match (control, gust) {
@@ -409,6 +421,7 @@ fn run(cli: Cli) -> ExitCode {
                 &input,
                 (time, dt),
                 (degrees, approximate, rate_terms),
+                polars.as_deref(),
                 quiet,
             )
         }

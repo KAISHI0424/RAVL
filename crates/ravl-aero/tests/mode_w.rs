@@ -5,8 +5,8 @@
 //! `N`, and `IRUNE` choosing the run cases. The terminal text equals
 //! AVL's outside the mode listings (round-off numbers aside, as T922
 //! checks them); each file written equals AVL's in its header lines and
-//! has the same eigenvalue lines, each to AVL's printed 8 digits (RAVL
-//! lists the modes in another order, T1018).
+//! has the same eigenvalue lines, each to AVL's printed 8 digits, in
+//! AVL's order (T1018: EISPACK RG's).
 
 mod common;
 
@@ -153,7 +153,7 @@ fn check_file(what: &str, avl: &str, ours: &str) -> usize {
     };
     let ours: Vec<_> = o[3..].iter().map(|l| parse(l)).collect();
     let mut used = vec![false; ours.len()];
-    for l in &a[3..] {
+    for (i, l) in a[3..].iter().enumerate() {
         let (run, [(re, tre), (im, tim)]) = parse(l);
         let hit = (0..ours.len()).find(|&k| {
             let (r, [(ore, _), (oim, _)]) = &ours[k];
@@ -165,6 +165,8 @@ fn check_file(what: &str, avl: &str, ours: &str) -> usize {
         let k =
             hit.unwrap_or_else(|| panic!("{what}: no RAVL line for {l:?} in\n{}", o.join("\n")));
         used[k] = true;
+        // T1018: in AVL's order (EISPACK RG's), line for line.
+        assert_eq!(k, i, "{what}: {l:?} is RAVL's line {k}");
     }
     a.len() - 3
 }

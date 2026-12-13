@@ -358,7 +358,7 @@ $ ravl hinge test-polars.avl --polars wing-stab.polars
 $ ravl loads test-polars.avl --polars wing-stab.polars -o test-loads.csv
 ```
 
-`--resultant` sums the loads per kind (surface, viscous, body) and in all,
+`--resultant` sums the loads per kind (surface, viscous, body, couple) and in all,
 with the moment about the reference point, on stderr: a check that the
 file adds up to the solve's forces.
 
@@ -366,8 +366,18 @@ file adds up to the solve's forces.
 $ ravl loads test-polars.avl --polars wing-stab.polars --resultant -o test-loads-summed.csv
 ```
 
+`--couples` adds each strip's section pitching moment as a `couple` line
+(the moment in the force columns), so the summed moment holds the
+section moments too:
+
+```console
+$ ravl loads test-polars.avl --polars wing-stab.polars --couples --resultant -o test-loads-couples.csv
+```
+
 The trim, the shear and bending moments, a whole run file, the side
-file's check and the eigenvalues take the same flag:
+file's check, the eigenvalues, the time response and the root locus take
+the same flag (the last three build the system at the state trimmed with
+the polars):
 
 ```console
 $ ravl trim test-polars.avl --polars wing-stab.polars
@@ -375,6 +385,8 @@ $ ravl shear test-polars.avl --polars wing-stab.polars
 $ ravl run test-polars.run --polars wing-stab.polars
 $ ravl check test-polars.avl --polars wing-stab.polars
 $ ravl modes test-polars.avl --polars wing-stab.polars
+$ ravl response test-polars.avl --polars wing-stab.polars --control elevator --step 1 --time 2
+$ ravl locus test-polars.avl --polars wing-stab.polars --speed 20:40:3
 ```
 
 `ravl polars` writes every strip's polar over an alpha sweep, about the

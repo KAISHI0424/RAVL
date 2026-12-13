@@ -243,8 +243,13 @@ proptest! {
         prop_assert_eq!(iv.right.le, Vec3::new(b.le[0], b.le[1], b.le[2]));
         prop_assert_eq!((iv.left.chord, iv.right.chord), (a.chord, b.chord));
         prop_assert_eq!((iv.left.ainc, iv.right.ainc), (a.ainc, b.ainc));
-        prop_assert_eq!(iv.left.chsin, a.chord * a.ainc.sin());
-        prop_assert_eq!(iv.right.chcos, b.chord * b.ainc.cos());
+        // `place` takes the sine and the cosine of one angle, which the
+        // compiler may fuse into one `sincos` call (Apple's differs from
+        // `sin` alone in the last bit), so compare with `sin_cos` too.
+        let (sa, ca) = a.ainc.sin_cos();
+        let (sb, cb) = b.ainc.sin_cos();
+        prop_assert_eq!((iv.left.chsin, iv.left.chcos), (a.chord * sa, a.chord * ca));
+        prop_assert_eq!((iv.right.chsin, iv.right.chcos), (b.chord * sb, b.chord * cb));
     }
 
     /// x scale and offset, and the angle, never change the y-z width; a

@@ -1,6 +1,6 @@
 //! T1236: `refine_crossing` on the b737 Cm_w sweep in steps of 0.1: the
 //! refined real part at round-off level (below 1e-10) and the parameter
-//! within 1e-8 of a 60-step bisection, in at most 12 solves; a bracket where the mode does not cross is refused.
+//! within 1e-8 of a 60-step bisection, in at most 12 solves with glibc (16 off it); a bracket where the mode does not cross is refused.
 
 mod common;
 
@@ -27,7 +27,11 @@ fn refined_parameter_equals_bisection() {
     for c in &found {
         let (lo, hi) = (params[c.state], params[c.state + 1]);
         let r = refine_crossing(|p| modes_at(&base, p), c, lo, hi, 1e-10).unwrap();
-        assert!(r.solves <= 12, "{} solves", r.solves);
+        // Near the crossing the real part is round-off noise (about
+        // 1e-11), so the last steps follow libm: 10 solves with glibc,
+        // 13 on macOS. Kaishi's rule (2026-12-13): 12 with glibc, 16 off it.
+        let cap = if ravl_testdata::GLIBC_MATH { 12 } else { 16 };
+        assert!(r.solves <= cap, "{} solves", r.solves);
         // Bisection, 60 halvings of the same bracket.
         let re_at = |p: f64| {
             modes_at(&base, p)

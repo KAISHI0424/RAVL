@@ -331,7 +331,15 @@ fn bodies_follow_the_session_setup() {
         } else {
             &[3, 4, 5]
         };
-        assert_eq!(reordered, want, "{name}");
+        // Which listings swap follows libm's last digits (bd2: musl 4,
+        // Windows 3 4 5, macOS 3 4), so the list is pinned with glibc only
+        // (Kaishi, 2026-12-13); elsewhere only cases after the first may
+        // swap, and `check` still requires that only real eigenvalues do.
+        if ravl_testdata::GLIBC_MATH {
+            assert_eq!(reordered, want, "{name}");
+        } else {
+            assert!(!reordered.contains(&0), "{name}: {reordered:?}");
+        }
         assert_eq!((listings, modes), (7, 56), "{name}");
     }
 }

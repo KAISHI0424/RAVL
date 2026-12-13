@@ -8,6 +8,9 @@
 //!
 //! T725: the same for the sideslipped state of T390 (vanilla and bd), where
 //! FS is checked too (no strip there has a noisy centre of pressure).
+//!
+//! T728: the same for run case 2 of bd and supra (T727), at the state
+//! AVL's own ST of case 2 prints, with case 2's run-file values (CDo).
 
 mod common;
 
@@ -15,7 +18,9 @@ use common::{
     Source, assert_lines_covered, compare_mrf, load_case, printed_point, solved, unsigned_zeros,
 };
 use ravl_aero::{AxisOptions, Listing, SolvedState};
-use ravl_testdata::{CommandFormat, SIDESLIP_CASES, SOLVER_CASES, command_output, workspace_root};
+use ravl_testdata::{
+    CASE2_CASES, CommandFormat, SIDESLIP_CASES, SOLVER_CASES, command_output, workspace_root,
+};
 
 const MRF_TOL: f64 = 1e-10;
 /// Hinge-moment numbers against AVL's, relative to the sample's largest.
@@ -24,12 +29,14 @@ const HM_TOL: f64 = 1e-12;
 const HM_LINES: (usize, usize) = (60, 51);
 /// The same at the sideslipped state.
 const HM_LINES_S: (usize, usize) = (20, 20);
+/// The same at run case 2 of bd and supra.
+const HM_LINES_2: (usize, usize) = (20, 18);
 
 /// AVL's MRF file of a listing (run case 1: FT and ST from the main
 /// session).
 fn avl_mrf(src: Source, which: Listing) -> String {
     match which {
-        Listing::Ft | Listing::St if !src.sideslip => {
+        Listing::Ft | Listing::St if !src.sideslip && !src.second => {
             let path = workspace_root()
                 .join("reference/outputs")
                 .join(src.name)
@@ -47,14 +54,15 @@ fn avl_mrf(src: Source, which: Listing) -> String {
 fn check(src: Source) -> (usize, usize, usize) {
     let name = &src.label();
     let (case, mesh) = load_case(src.name);
-    let p = printed_point(&case, &src.st(), 0, name);
-    let sol = solved(&case, &mesh, &p, 0, true).unwrap();
+    let run = src.run_index();
+    let p = printed_point(&case, &src.st(), run, name);
+    let sol = solved(&case, &mesh, &p, run, true).unwrap();
     let state = SolvedState {
         case: &case,
         mesh: &mesh,
         point: &p,
         solution: &sol,
-        run_case: 0,
+        run_case: run,
         axes: AxisOptions::default(),
     };
     let mut files = 0;
@@ -144,6 +152,15 @@ fn every_sideslipped_mrf_listing_is_avls() {
     let (files, lines, exact) = check_all(SIDESLIP_CASES.into_iter().map(Source::sideslipped));
     assert_lines_covered("hinge tables", (lines, exact), HM_LINES_S);
     assert_eq!(files, 22);
+}
+
+/// T728: all MRF files of run case 2 of bd and supra (T727, FS left to
+/// outstrp_text.rs as for case 1), and the hinge tables.
+#[test]
+fn every_case_2_mrf_listing_is_avls() {
+    let (files, lines, exact) = check_all(CASE2_CASES.into_iter().map(Source::second_case));
+    assert_lines_covered("hinge tables", (lines, exact), HM_LINES_2);
+    assert_eq!(files, 20);
 }
 
 #[test]

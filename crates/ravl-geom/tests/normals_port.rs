@@ -60,13 +60,26 @@ fn num(s: &str) -> f64 {
     s.parse().unwrap_or_else(|_| panic!("bad number {s}"))
 }
 
+/// The labels of the probe's T608 files, left to mesh_assembly.rs.
+const T608_LABELS: [&str; 3] = ["nvmax/", "nspan-zero/", "no-bfile/"];
+
 fn runs() -> (usize, Vec<FileRun>) {
     let text = probe_text("encalc_input").unwrap();
     let mut tried = 0;
     let mut out: Vec<FileRun> = Vec::new();
+    let mut skip = false;
     for line in text.lines() {
         let f: Vec<&str> = line.split_whitespace().collect();
         let n = |k: usize| f[k].parse::<usize>().unwrap();
+        if f.first() == Some(&"TRY") {
+            // T608's files (strips without vortices, surfaces without
+            // strips) are checked through the mesh in mesh_assembly.rs.
+            skip = T608_LABELS.iter().any(|l| f[1].starts_with(l));
+        }
+        if skip {
+            tried += usize::from(f.first() == Some(&"TRY"));
+            continue;
+        }
         match f.first() {
             Some(&"TRY") => tried += 1,
             Some(&"FILE") => {
@@ -206,7 +219,7 @@ const NAMES: [&str; 8] = [
 #[test]
 fn every_strip_axis_matches_avl() {
     let (tried, runs) = runs();
-    assert_eq!((tried, runs.len()), (147, 134));
+    assert_eq!((tried, runs.len()), (151, 134));
     let (mut compared, mut images, mut nan) = (0, 0, 0);
     for r in &runs {
         let vort = all_vortices(r);
@@ -966,4 +979,91 @@ fn the_mesh_carries_avls_design_sensitivities() {
     assert_eq!(files, 21);
     assert_eq!(strips, runs.iter().map(|r| r.ainc_g.len()).sum::<usize>());
     assert_eq!(nonzero, runs.iter().map(|r| r.gderivs.len()).sum::<usize>());
+}
+
+/// T309: `Mesh::set_design_deflections` on a built mesh. With
+/// DELDES(n) = n + 2 it gives the `encalc_deldes` probe's ENC, ENV, ENC_G
+/// and ENV_G on every printed vortex of its 16 files (bit for bit on
+/// Linux, 1e-12 elsewhere; ENC_G and ENV_G zero exactly where AVL's are);
+/// with zero deflections it gives `Mesh::from_avl`'s normals, control
+/// derivatives and design sensitivities bit for bit, and setting the
+/// deflections back to zero restores them.
+#[test]
+fn mesh_design_deflections_match_avl() {
+    let (tried, runs) = deldes_runs();
+    assert_eq!((tried, runs.len()), (16, 16));
+    let bits = |m: &ravl_geom::mesh::Mesh| -> Vec<u64> {
+        let mut out = Vec::new();
+        for v in &m.vortices {
+            let vecs = [v.normal_control, v.normal_vortex]
+                .into_iter()
+                .chain(v.normal_control_d.iter().copied())
+                .chain(v.normal_vortex_d.iter().copied())
+                .chain(v.normal_control_g.iter().copied())
+                .chain(v.normal_vortex_g.iter().copied());
+            for x in vecs {
+                out.extend([x.x.to_bits(), x.y.to_bits(), x.z.to_bits()]);
+            }
+        }
+        out
+    };
+    let (mut normals, mut nonzero, mut zero) = (0, 0, 0);
+    for r in &runs {
+        let dir = dir_of(&r.label);
+        let bytes = std::fs::read(dir.join(&r.name)).unwrap();
+        let file = ravl_geom::input::load_avl_bytes(&bytes, &dir).unwrap();
+        let built = ravl_geom::mesh::Mesh::from_avl(&file, &dir, false).unwrap();
+        let mut m = built.clone();
+        m.set_design_deflections(&vec![0.0; m.n_designs]);
+        assert_eq!(bits(&m), bits(&built), "{}: zero deflections", r.name);
+        let deldes: Vec<f64> = (1..=m.n_designs).map(|n| (n + 2) as f64).collect();
+        assert!(!deldes.is_empty(), "{}", r.name);
+        m.set_design_deflections(&deldes);
+        assert_ne!(bits(&m), bits(&built), "{}", r.name);
+        for (&i, w) in &r.normals {
+            let v = &m.vortices[i - 1];
+            let got = [
+                v.normal_control.x,
+                v.normal_control.y,
+                v.normal_control.z,
+                v.normal_vortex.x,
+                v.normal_vortex.y,
+                v.normal_vortex.z,
+            ];
+            for (k, (x, y)) in got.iter().zip(w).enumerate() {
+                assert!(
+                    same(*x, *y, 1e-12),
+                    "{} vortex {i} normal {k}: {x:e} vs AVL {y:e}",
+                    r.name
+                );
+            }
+            normals += 1;
+            for n in 0..m.n_designs {
+                let (c, e) = (v.normal_control_g[n], v.normal_vortex_g[n]);
+                let got = [c.x, c.y, c.z, e.x, e.y, e.z];
+                match r.gderivs.get(&(i, n + 1)) {
+                    Some(w) => {
+                        for (k, (x, y)) in got.iter().zip(w).enumerate() {
+                            assert!(
+                                same(*x, *y, 1e-12),
+                                "{} vortex {i} design {} component {k}: {x:e} vs AVL {y:e}",
+                                r.name,
+                                n + 1
+                            );
+                        }
+                        nonzero += 1;
+                    }
+                    None => {
+                        assert!(got.iter().all(|x| *x == 0.0), "{} vortex {i}", r.name);
+                        zero += 1;
+                    }
+                }
+            }
+        }
+        m.set_design_deflections(&vec![0.0; m.n_designs]);
+        assert_eq!(bits(&m), bits(&built), "{}: back to zero", r.name);
+    }
+    assert_eq!(normals, runs.iter().map(|r| r.normals.len()).sum::<usize>());
+    assert_eq!(nonzero, runs.iter().map(|r| r.gderivs.len()).sum::<usize>());
+    assert!(zero > 20, "{zero}");
 }

@@ -59,3 +59,12 @@ under `reference/outputs/<case>/probe/`.
   `--deldes "v1 v2 ..."` (T765) first gives the design variables those changes
   (OPER's `DE`), `--set "a c 0.6;..."` adds OPER lines before `X`, and the
   lines go to `<case>-1-g.txt`.
+
+## stagetime (T996)
+
+`tools/probes/stagetime/run.sh <case> [nrep]` builds `stagetime.f` (its
+own build, like tools/solverdump) and prints AVL's wall and CPU seconds per
+solver stage of `<case>`: the AIC, its factoring, the bodies' setup, the
+velocity matrices, the unit solutions, and GAMSUM, VELSUM, AERO per call.
+`b737.txt` beside it holds one run; docs/performance.md sets it next to
+RAVL's `solve_chain_b737` benchmark.

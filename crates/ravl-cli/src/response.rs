@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use ravl_cli::dynamics::{Outcome, session_systems};
+use ravl_cli::dynamics::{Outcome, session_systems_opts};
 use ravl_dyn::response::{
     doublet_response, gust_response, response_csv, response_csv_degrees, step_response,
 };
@@ -54,12 +54,17 @@ pub fn times(end: f64, dt: f64) -> Vec<f64> {
 /// stderr. Exit code 1 when the files can't be read, the run case doesn't
 /// exist or gets no system (its trim fails, it is ill-posed, or its mass,
 /// speed or inertia is zero), or the control doesn't exist.
+///
+/// With `approximate` (task T947) the system is APPMAT's (Etkin's
+/// approximate expressions, the MODE menu's `C`) instead of SYSMAT's;
+/// with `rate_terms` (task T1109) it has the alpha-dot and beta-dot terms
+/// (`dynamics::session_systems_opts`).
 pub fn run(
     path: &Path,
     case: usize,
     input: &Input,
     (end, dt): (f64, f64),
-    degrees: bool,
+    (degrees, approximate, rate_terms): (bool, bool, bool),
     quiet: bool,
 ) -> ExitCode {
     let name = path.display().to_string();
@@ -93,7 +98,7 @@ pub fn run(
         },
         Input::Gust { .. } => None,
     };
-    let outcomes = match session_systems(&loaded, &[case]) {
+    let outcomes = match session_systems_opts(&loaded, &[case], approximate, rate_terms) {
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };

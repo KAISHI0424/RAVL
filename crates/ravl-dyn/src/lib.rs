@@ -69,6 +69,7 @@ pub mod approx;
 pub mod autil;
 pub mod eigen;
 pub mod hq;
+pub mod lagterms;
 pub mod listing;
 pub mod locus;
 pub mod modemenu;

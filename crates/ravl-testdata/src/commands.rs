@@ -26,6 +26,19 @@ pub const MRF_COMMANDS: [&str; 9] = ["fn", "fs", "fe", "fb", "hm", "vm", "cn", "
 /// set them), every control 0 but the rudder at 5 deg.
 pub const SIDESLIP_CASES: [&str; 2] = ["vanilla", "bd"];
 
+/// Samples outside the six solver samples whose run case 1 command
+/// outputs are saved too (T724): `hers-zsym05`, a wing above a `Z`-image
+/// ground plane (`IZSYM = 1`, `Zsym = -0.25`), for the image terms of VM.
+/// (An `IYSYM = 1` sample, testdes, is among the six.)
+pub const IMAGE_CASES: [&str; 1] = ["hers-zsym05"];
+
+/// The samples also saved at their run case 2 (T727): `<cmd>-2.txt`, from
+/// a session of its own that selects case 2 and executes it as the run
+/// file sets it up (so the bodies' setup is built for case 2). The same
+/// commands as at the sideslipped state ([`SIDESLIP_MRF_COMMANDS`] in MRF).
+/// plane and b737 have one run case only.
+pub const CASE2_CASES: [&str; 2] = ["bd", "supra"];
+
 /// The commands saved in MRF at the sideslipped state: FT and ST too, as
 /// no main session has that state.
 pub const SIDESLIP_MRF_COMMANDS: [&str; 11] = [
@@ -116,6 +129,27 @@ pub fn sideslip_output(
         .join(case)
         .join(format.folder())
         .join(format!("{command}-s.txt"));
+    fs::read_to_string(&path)
+        .map(|s| s.replace("\r\n", "\n"))
+        .map_err(|e| DataError(format!("{}: {e}", path.display())))
+}
+
+/// The output of `command` for `case` at its run case 2 (`<cmd>-2.txt`,
+/// see [`CASE2_CASES`]), with line ends as AVL wrote them on Linux.
+pub fn case2_output(case: &str, format: CommandFormat, command: &str) -> Result<String, DataError> {
+    if !CASE2_CASES.contains(&case) {
+        return Err(DataError(format!("'{case}' has no run case 2 outputs")));
+    }
+    if !format.sideslip_commands().contains(&command) {
+        return Err(DataError(format!(
+            "'{command}' is not saved in {} at run case 2",
+            format.folder()
+        )));
+    }
+    let path = outputs_dir()
+        .join(case)
+        .join(format.folder())
+        .join(format!("{command}-2.txt"));
     fs::read_to_string(&path)
         .map(|s| s.replace("\r\n", "\n"))
         .map_err(|e| DataError(format!("{}: {e}", path.display())))

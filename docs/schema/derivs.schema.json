@@ -14,6 +14,11 @@
         "null"
       ]
     },
+    "polars": {
+      "type": "string",
+      "minLength": 1,
+      "description": "ravl derivs --polars FILE: the side file as given (T1111)."
+    },
     "cases": {
       "type": "array",
       "items": {
@@ -103,6 +108,92 @@
               "type": "null"
             }
           ]
+        },
+        "alpha_dot": {
+          "description": "ravl derivs --alpha-dot --json (T1115): RAVL's alpha-dot (per alpha-dot Cref/2V) and beta-dot (per beta-dot Bref/2V) derivatives in ST's axes, as the text's block prints them.",
+          "type": "object",
+          "properties": {
+            "CLad": {
+              "$ref": "#/$defs/float"
+            },
+            "CYad": {
+              "$ref": "#/$defs/float"
+            },
+            "CDad": {
+              "$ref": "#/$defs/float"
+            },
+            "Clad": {
+              "$ref": "#/$defs/float"
+            },
+            "Cmad": {
+              "$ref": "#/$defs/float"
+            },
+            "Cnad": {
+              "$ref": "#/$defs/float"
+            },
+            "CLbd": {
+              "$ref": "#/$defs/float"
+            },
+            "CYbd": {
+              "$ref": "#/$defs/float"
+            },
+            "CDbd": {
+              "$ref": "#/$defs/float"
+            },
+            "Clbd": {
+              "$ref": "#/$defs/float"
+            },
+            "Cmbd": {
+              "$ref": "#/$defs/float"
+            },
+            "Cnbd": {
+              "$ref": "#/$defs/float"
+            }
+          },
+          "required": [
+            "CLad",
+            "CYad",
+            "CDad",
+            "Clad",
+            "Cmad",
+            "Cnad",
+            "CLbd",
+            "CYbd",
+            "CDbd",
+            "Clbd",
+            "Cmbd",
+            "Cnbd"
+          ],
+          "additionalProperties": false
+        },
+        "clamped": {
+          "description": "Only with --polars (T1174): each strip whose section polar lookups went past a table's edge at the case's solved state, by what was outside (the lift coefficient, the Reynolds number, the Mach number)",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "strip": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "cl": {
+                "type": "boolean"
+              },
+              "reynolds": {
+                "type": "boolean"
+              },
+              "mach": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "strip",
+              "cl",
+              "reynolds",
+              "mach"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "required": [
@@ -139,6 +230,35 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/sb_variable"
+          }
+        },
+        "clamped": {
+          "description": "Only with --polars (T1174): each strip whose section polar lookups went past a table's edge at the case's solved state, by what was outside (the lift coefficient, the Reynolds number, the Mach number)",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "strip": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "cl": {
+                "type": "boolean"
+              },
+              "reynolds": {
+                "type": "boolean"
+              },
+              "mach": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "strip",
+              "cl",
+              "reynolds",
+              "mach"
+            ],
+            "additionalProperties": false
           }
         }
       },

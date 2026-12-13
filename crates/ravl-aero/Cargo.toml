@@ -7,7 +7,14 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 
+[features]
+default = ["serde"]
+# Serialize RAVL's own per-strip inputs (`polar::StripConditions`) for the
+# CLI and the GUI (T1074).
+serde = ["dep:serde"]
+
 [dependencies]
+serde = { version = "1.0", features = ["derive"], optional = true }
 ravl-dyn = { path = "../ravl-dyn" }
 ravl-geom = { path = "../ravl-geom" }
 ravl-io = { path = "../ravl-io" }
@@ -17,6 +24,7 @@ rayon = { workspace = true }
 [dev-dependencies]
 criterion = { workspace = true }
 proptest = { workspace = true }
+serde_json = { workspace = true }
 ravl-testdata = { path = "../ravl-testdata" }
 
 [[bench]]

@@ -54,28 +54,14 @@ fn every_option_is_on_the_page() {
         .map(|s| s.get_name().to_string())
         .filter(|n| n != "help")
         .collect();
-    assert_eq!(
-        subs,
-        [
-            "check",
-            "mass",
-            "fmt",
-            "runcases",
-            "stl",
-            "diff-mrf",
-            "solve",
-            "derivs",
-            "hinge",
-            "modes",
-            "trim",
-            "shear",
-            "run",
-            "loads",
-            "response",
-            "locus",
-            "completions"
-        ]
-    );
+    // The subcommands come from clap (T382), the same list the command-line
+    // snapshot (tests/data/command-line.txt) shows.
+    let names: Vec<String> = ravl_xtask::subcommands_of(&ravl_xtask::command())
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
+    assert_eq!(subs, names);
+    assert!(subs.len() >= 17, "{subs:?}");
     for s in cmd.get_subcommands().filter(|s| s.get_name() != "help") {
         let text = section(&page, s.get_name());
         assert!(
@@ -116,7 +102,7 @@ fn every_option_is_on_the_page() {
             }
         }
     }
-    assert_eq!(options, 122);
+    assert_eq!(options, 176);
 }
 
 #[test]

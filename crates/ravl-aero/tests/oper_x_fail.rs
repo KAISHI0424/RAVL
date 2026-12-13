@@ -3,6 +3,10 @@
 //! the state the failure left, then trimmed to CL 0.5. AVL prints the
 //! steps and the message, shows the prompt only, has no solution for
 //! `FT`, and solves the next two. AVL's text apart from round-off numbers.
+//!
+//! T1017: the same past "Trim convergence failed" (`plane-nonconv`):
+//! controls fixed, alpha trimmed to a Cm beyond the plane's lowest Cm, so
+//! Newton wanders below 90 degrees for all 20 iterations.
 
 mod common;
 
@@ -17,10 +21,11 @@ fn read(path: &str) -> Vec<u8> {
     std::fs::read(workspace_root().join(path)).unwrap()
 }
 
-#[test]
-fn plane_execute_past_a_failure() {
-    let keys = String::from_utf8(read("tests/data/operxfail/plane-xfail.keys")).unwrap();
-    let log = read("tests/data/operxfail/plane-xfail.log");
+/// Replays `tests/data/operxfail/<name>.keys` on plane and returns the
+/// text (checked against AVL's log) and the solver.
+fn replay(name: &str) -> (String, OperSolver) {
+    let keys = String::from_utf8(read(&format!("tests/data/operxfail/{name}.keys"))).unwrap();
+    let log = read(&format!("tests/data/operxfail/{name}.log"));
     let (case, mesh) = common::load_case("plane");
     let RunFile::Read { mut tables, .. } = case.run.clone() else {
         panic!("plane has a .run file");
@@ -54,7 +59,12 @@ fn plane_execute_past_a_failure() {
     assert_eq!(lines.collect::<Vec<_>>(), ["quit"]);
     let noise = common::compare_replay(&log, &text);
     eprintln!("{noise} round-off numbers differ");
-    let text = String::from_utf8(text).unwrap();
+    (String::from_utf8(text).unwrap(), solver)
+}
+
+#[test]
+fn plane_execute_past_a_failure() {
+    let (text, solver) = replay("plane-xfail");
     assert_eq!(text.matches(" iter d(alpha)").count(), 3);
     assert_eq!(
         text.matches(" Cannot trim.  Alpha too large.  a =").count(),
@@ -70,4 +80,36 @@ fn plane_execute_past_a_failure() {
         2
     );
     assert!(solver.last.is_some());
+}
+
+#[test]
+fn plane_execute_past_trim_convergence_failed() {
+    let (text, solver) = replay("plane-nonconv");
+    assert_eq!(text.matches(" iter d(alpha)").count(), 1);
+    // 20 step rows: the header row is followed by rows numbered 1..=20.
+    let steps: Vec<&str> = text
+        .lines()
+        .skip_while(|l| !l.starts_with(" iter d(alpha)"))
+        .skip(1)
+        .take_while(|l| !l.contains("Trim convergence failed"))
+        .collect();
+    assert_eq!(steps.len(), 20, "{steps:?}");
+    for (i, row) in steps.iter().enumerate() {
+        assert_eq!(row.get(..4), Some(format!(" {:3}", i + 1).as_str()));
+    }
+    assert_eq!(text.matches(" Trim convergence failed").count(), 1);
+    assert!(!text.contains("Cannot trim"));
+    // The prompt only after the failure (no menu), then FT has nothing.
+    assert!(text.contains(
+        " Trim convergence failed\n\n .OPER (case 1/1)   c>   * Execute flow calculation first!"
+    ));
+    assert_eq!(text.matches("* Execute flow calculation first!").count(), 1);
+    assert_eq!(
+        text.matches("Vortex Lattice Output -- Total Forces")
+            .count(),
+        0
+    );
+    // OPER's entry, four constraint commands and FT: 6 menus.
+    assert_eq!(text.matches(" Operation of run case").count(), 6);
+    assert!(solver.last.is_none());
 }

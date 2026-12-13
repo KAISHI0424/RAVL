@@ -41,12 +41,20 @@ pub struct OperSolver {
     /// `RSYS` as MODE's last `N` or `C` left it (`APPMAT` keeps most of
     /// its rows).
     pub rsys: [f64; ravl_dyn::sysmat::NSYS],
+    /// `DELDES`: the design-variable changes OPER's `DE` sets and `X`
+    /// solves with (zeroed by `I`).
+    pub deldes: Vec<f64>,
+    /// RAVL's own (T1065): MODE's `N` and `C` add the alpha-dot and
+    /// beta-dot terms to the system; OPER copies
+    /// [`OperOptions::rate_terms`] here.
+    pub rate_terms: bool,
 }
 
 impl OperSolver {
     /// A fresh session on `case` and its mesh.
     #[must_use]
     pub fn new(case: Case, mesh: Mesh) -> Self {
+        let deldes = vec![0.0; mesh.n_designs];
         Self {
             case,
             mesh,
@@ -55,7 +63,19 @@ impl OperSolver {
             span_axis: 0.25,
             last_setup: None,
             rsys: [0.0; ravl_dyn::sysmat::NSYS],
+            deldes,
+            rate_terms: false,
         }
+    }
+
+    /// A fresh session on `case` and its mesh with the run cases OPER's
+    /// and MODE's sessions start from ([`crate::startup_tables`]: the run
+    /// tables, or `RUNINI`'s one case with the mass file's values when
+    /// the case has no `.run` file AVL could read).
+    #[must_use]
+    pub fn for_case(case: Case, mesh: Mesh) -> (Self, ravl_io::run::read::RunTables) {
+        let tables = crate::modeinputs::startup_tables(&case, mesh.n_controls);
+        (Self::new(case, mesh), tables)
     }
 }
 
@@ -193,10 +213,9 @@ pub fn exec_with_text(
     axes: AxisOptions,
     out: &mut Vec<u8>,
 ) -> Result<Trimmed, TrimError> {
-    let deldes = vec![0.0; s.mesh.n_designs];
     let r = s
         .session
-        .exec(&s.case.avl, &s.mesh, run, &deldes, iterations, axes);
+        .exec(&s.case.avl, &s.mesh, run, &s.deldes, iterations, axes);
     let after = s.session.kept_setup();
     let rebuilt = match (&s.last_setup, &after) {
         (Some(a), Some(b)) if Arc::ptr_eq(a, b) => [false; 3],
@@ -290,6 +309,100 @@ fn execute_case(
     Ok(t)
 }
 
+/// RAVL's own block after OPER's `ST` listing (T1063; printed when the
+/// options' `AD` switch is on, [`OperOptions::alpha_dot`]): the
+/// alpha-dot and beta-dot derivatives of the last solution
+/// ([`crate::lag::alpha_dot_derivatives`],
+/// [`crate::lag::beta_dot_derivatives`], T1110) with the setup the last
+/// `X` used (a new one when that no longer serves the state), as
+/// [`alpha_dot_text`] prints them. `None` without a solution; a failed
+/// solve gives one RAVL line saying so.
+#[must_use]
+pub fn alpha_dot_listing(s: &OperSolver) -> Option<String> {
+    let (t, axes) = s.last.as_ref()?;
+    let p = &t.point;
+    let fail = |e: &dyn std::fmt::Display| format!(" RAVL: no alpha-dot derivatives: {e}\n");
+    let fresh;
+    let prep: &Prepared = match &s.last_setup {
+        Some(a) if a.serves(p) => a,
+        _ => {
+            fresh = Prepared::new(&s.case.avl, &s.mesh, p.mach, p.xyz_ref, p.xyz_ref);
+            match &fresh {
+                Ok(f) => f,
+                Err(e) => return Some(fail(e)),
+            }
+        }
+    };
+    let (file, mesh) = (&s.case.avl, &s.mesh);
+    let both = crate::lag::alpha_dot_derivatives(prep, file, mesh, p, &s.deldes).and_then(|a| {
+        crate::lag::beta_dot_derivatives(prep, file, mesh, p, &s.deldes).map(|b| (a, b))
+    });
+    Some(match both {
+        Ok((a, b)) => alpha_dot_text(&a, &b, p.alpha, axes.dir()),
+        Err(e) => fail(&e),
+    })
+}
+
+/// The alpha-dot block (T1063) in `ST`'s layout and axes, with a
+/// beta-dot column (T1110): CL, CY and CD as
+/// [`crate::lag::LagDerivatives`] holds them, and the moments turned
+/// into stability axes at `alpha` with `ST`'s sign `dir` for roll and
+/// yaw (`Cl' = dir (Cl cos a + Cn sin a)`, `Cn' = dir (Cn cos a - Cl
+/// sin a)`, as DERMATS turns its rate derivatives); `a` per unit
+/// `alpha_hat = alpha_dot Cref / 2V`, `b` per unit
+/// `beta_hat = beta_dot Bref / 2V`.
+#[must_use]
+pub fn alpha_dot_text(
+    a: &crate::lag::LagDerivatives,
+    b: &crate::lag::LagDerivatives,
+    alpha: f64,
+    dir: f64,
+) -> String {
+    let [col_a, col_b] = alpha_dot_columns(a, b, alpha, dir);
+    let heads = [
+        (" z' force CL |", "CL"),
+        (" y  force CY |", "CY"),
+        (" x  force CD |", "CD"),
+        (" x' mom.  Cl'|", "Cl"),
+        (" y  mom.  Cm |", "Cm"),
+        (" z' mom.  Cn'|", "Cn"),
+    ];
+    let mut out = String::from(
+        "\n RAVL: alpha-dot and beta-dot derivatives (lagged wake, not in AVL)...\n\n\
+         \x20                       alpha-dot             beta-dot\n\
+         \x20                 ----------------     ----------------\n",
+    );
+    for ((head, name), (va, vb)) in heads.iter().zip(col_a.into_iter().zip(col_b)) {
+        out += &format!("{head}   {name}ad ={va:11.6}    {name}bd ={vb:11.6}\n");
+    }
+    out
+}
+
+/// The numbers of [`alpha_dot_text`]'s two columns (T1115): for `a` and
+/// then `b`, CL, CY, CD, Cl', Cm and Cn' in `ST`'s axes at `alpha` with
+/// `ST`'s sign `dir`.
+#[must_use]
+pub fn alpha_dot_columns(
+    a: &crate::lag::LagDerivatives,
+    b: &crate::lag::LagDerivatives,
+    alpha: f64,
+    dir: f64,
+) -> [[f64; 6]; 2] {
+    let (ca, sa) = (alpha.cos(), alpha.sin());
+    let column = |d: &crate::lag::LagDerivatives| {
+        let [mx, my, mz] = d.cm;
+        [
+            d.cl,
+            d.cy,
+            d.cd,
+            dir * (mx * ca + mz * sa),
+            my,
+            dir * (mz * ca - mx * sa),
+        ]
+    };
+    [column(a), column(b)]
+}
+
 /// The symmetry lines `OUTTOT` writes to the screen (unit `*`, whatever
 /// its own unit) after the head: the `.avl` file's Y symmetry (`YSYM` is
 /// always 0) and the Z symmetry the options hold (the file's without
@@ -346,7 +459,7 @@ fn solved_state<'a>(
 }
 
 fn solved_text(s: &OperSolver, t: &Trimmed, irun: usize, axes: AxisOptions, l: Listing) -> String {
-    solved_state(s, t, irun, axes).text(l)
+    solved_state(s, t, irun, axes).text_with_designs(l, &s.deldes)
 }
 
 /// The listing a command of OPER prints for the last solution (`LSOL`),
@@ -379,8 +492,10 @@ pub fn last_listing_as(
     follow(s, tables, refs);
     let state = solved_state(s, &t, irun, axes);
     Some(if mrf && which.has_mrf() {
-        state.mrf(which).expect("has an MRF file")
+        state
+            .mrf_with_designs(which, &s.deldes)
+            .expect("has an MRF file")
     } else {
-        state.text(which)
+        state.text_with_designs(which, &s.deldes)
     })
 }

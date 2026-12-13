@@ -73,8 +73,8 @@ use ravl_geom::Vec3;
 use ravl_geom::input::load_avl_bytes;
 use ravl_geom::mesh::Mesh;
 use ravl_testdata::{
-    EXTRA_SOLVER_CASES, ForceRow, SOLVER_CASES, SolverDump, VISCOUS_CASES, reference_solver,
-    runs_dir,
+    EXTRA_SOLVER_CASES, ForceRow, SOLVER_CASES, SolverDump, VISCOUS_CASES, noise_unit_floor,
+    reference_solver,
 };
 
 type AvlFile = ravl_io::avl::AvlFile;
@@ -82,14 +82,26 @@ type AvlFile = ravl_io::avl::AvlFile;
 /// Fraction of the largest value each comparison allows.
 const TOL: f64 = 1e-12;
 
-/// Values compared over all 45 samples.
-const PINNED_TOTAL: usize = 31_261;
+/// The fraction of the peak a sample's comparisons allow: [`TOL`], or
+/// 1e-11 for `gap` off glibc, whose closely stacked wings amplify libm's
+/// last-digit differences to about 3e-12 of the peak (Kaishi, T820,
+/// 2026-12-12).
+fn rel(case: &str) -> f64 {
+    if case == "gap" && !ravl_testdata::GLIBC_MATH {
+        1e-11
+    } else {
+        TOL
+    }
+}
+
+/// Values compared over all 50 samples.
+const PINNED_TOTAL: usize = 34_125;
 
 /// `DCP_U` values compared over all samples (T821).
-const PINNED_DCP_U: usize = 13_362;
+const PINNED_DCP_U: usize = 14_532;
 
 /// Hinge values compared over all samples with controls (T822).
-const PINNED_HINGE: usize = 539;
+const PINNED_HINGE: usize = 630;
 
 /// Units whose `DCP_U` AVL leaves at exactly zero on every sampled row
 /// (0-based: 1 is the side velocity v, as in their unit solutions).
@@ -102,7 +114,7 @@ const PINNED_ZERO_UNITS: [(&str, usize); 5] = [
 ];
 
 fn load(case: &str) -> (AvlFile, Mesh) {
-    let dir = runs_dir();
+    let dir = ravl_testdata::solver_case_dir(case);
     let bytes = std::fs::read(dir.join(format!("{case}.avl"))).unwrap();
     let latin1 = ravl_io::text::decode(&bytes).latin1;
     let file = load_avl_bytes(&bytes, &dir).unwrap_or_else(|e| panic!("{case}: {e}"));
@@ -135,11 +147,18 @@ const NAMES: [&str; 9] = ["CFX", "CFY", "CFZ", "CMX", "CMY", "CMZ", "CL", "CD", 
 fn compare(case: &str, block: &str, ours: &[[f64; 9]], avl: &[[f64; 9]]) -> usize {
     assert_eq!(ours.len(), avl.len(), "{case}: {block} rows");
     let mut n = 0;
+    let peaks: Vec<f64> = (0..9)
+        .map(|k| avl.iter().fold(0.0f64, |m, r| m.max(r[k].abs())))
+        .collect();
+    let largest = peaks.iter().fold(0.0f64, |m, p| m.max(*p));
     for k in 0..9 {
-        let peak = avl.iter().fold(0.0f64, |m, r| m.max(r[k].abs()));
+        let peak = peaks[k];
+        // A column of rounding noise (h's side force) against the block's
+        // largest column (Kaishi's T820 rule).
+        let tol = noise_unit_floor(peak, largest).unwrap_or(rel(case) * peak);
         for (i, (x, y)) in ours.iter().zip(avl).enumerate() {
             assert!(
-                (x[k] - y[k]).abs() <= TOL * peak,
+                (x[k] - y[k]).abs() <= tol,
                 "{case}: {block} row {} {}: {:e} vs {:e} (peak {peak:e})",
                 i + 1,
                 NAMES[k],
@@ -323,7 +342,7 @@ fn ravls_solve_matches_aero_at_the_second_state() {
         for &(i, want, _) in &s.dcp {
             let got = sol.dcp[i - 1];
             assert!(
-                (got - want).abs() <= TOL * peak,
+                (got - want).abs() <= rel(case) * peak,
                 "{case}: S2DCP {i}: {got:e} vs {want:e}"
             );
             n += 1;
@@ -337,7 +356,7 @@ fn ravls_solve_matches_aero_at_the_second_state() {
         assert_eq!(*n, 9 * s.strips.len() + 10 + 54 + s.dcp.len(), "{case}");
     }
     assert_eq!(counts.iter().map(|c| c.1).sum::<usize>(), PINNED_TOTAL);
-    assert_eq!(counts.len(), 45);
+    assert_eq!(counts.len(), 50);
 }
 
 /// A fresh chain at `flow` up to SFFORC's vortex forces, built from the
@@ -387,14 +406,20 @@ fn dcp_unit_sensitivities_at_the_second_state_are_avls() {
         let avl = &d.second.as_ref().unwrap().dcp;
         let ours: Vec<[f64; UNITS]> = avl.iter().map(|x| f[x.0 - 1].dcp_u).collect();
         assert_eq!(ours.len(), avl.len(), "{case}");
+        let largest = avl
+            .iter()
+            .flat_map(|x| x.2.iter())
+            .fold(0.0f64, |a, x| a.max(x.abs()));
         for u in 0..UNITS {
             let peak = avl.iter().fold(0.0f64, |a, x| a.max(x.2[u].abs()));
             if peak == 0.0 {
                 zero_units.push((*case, u));
             }
+            // A unit of rounding noise (h's side velocity): Kaishi's floor.
+            let tol = noise_unit_floor(peak, largest).unwrap_or(rel(case) * peak);
             for (got, want) in ours.iter().zip(avl) {
                 assert!(
-                    (got[u] - want.2[u]).abs() <= TOL * peak,
+                    (got[u] - want.2[u]).abs() <= tol,
                     "{case}: S2DCP {} DCP_U({}): {:e} vs {:e} (peak {peak:e})",
                     want.0,
                     u + 1,
@@ -428,11 +453,17 @@ fn hinge_moments_at_the_second_state_are_avls() {
         };
         let ours: Vec<[f64; 7]> = sol.hinges.iter().map(|h| row(h.value, &h.u)).collect();
         let want: Vec<[f64; 7]> = avl.iter().map(|h| row(h.0, &h.1)).collect();
+        let largest = want
+            .iter()
+            .flat_map(|r| r.iter())
+            .fold(0.0f64, |a, x| a.max(x.abs()));
         for k in 0..7 {
             let peak = want.iter().fold(0.0f64, |a, r| a.max(r[k].abs()));
+            // A column of rounding noise (h's side velocity): Kaishi's floor.
+            let tol = noise_unit_floor(peak, largest).unwrap_or(rel(case) * peak);
             for (l, (x, y)) in ours.iter().zip(&want).enumerate() {
                 assert!(
-                    (x[k] - y[k]).abs() <= TOL * peak,
+                    (x[k] - y[k]).abs() <= tol,
                     "{case}: S2HINGE {} column {k}: {:e} vs {:e} (peak {peak:e})",
                     l + 1,
                     x[k],
@@ -444,8 +475,8 @@ fn hinge_moments_at_the_second_state_are_avls() {
         with_controls.push(case);
     }
     assert_eq!(n, PINNED_HINGE);
-    // 77 controls on 30 samples.
-    assert_eq!(with_controls.len(), 30);
+    // 90 controls on 34 samples.
+    assert_eq!(with_controls.len(), 34);
 }
 
 #[test]
@@ -459,14 +490,14 @@ fn trefftz_plane_at_the_second_state_is_avls() {
         let peak = avl.iter().fold(0.0f64, |a, x| a.max(x.abs()));
         for (k, (x, y)) in ours.iter().zip(avl).enumerate() {
             assert!(
-                (x - y).abs() <= TOL * peak,
+                (x - y).abs() <= rel(case) * peak,
                 "{case}: S2TPFF {}: {x:e} vs {y:e} (peak {peak:e})",
                 ["CLFF", "CYFF", "CDFF", "SPANEF"][k]
             );
             n += 1;
         }
     }
-    assert_eq!(n, 4 * 45);
+    assert_eq!(n, 4 * 50);
 }
 
 #[test]
@@ -493,7 +524,7 @@ fn control_and_design_sensitivities_at_the_second_state_are_avls() {
         }
     }
     // 77 controls on 30 samples and 10 design variables on 6: 9 values each.
-    assert_eq!((n, blocks), (783, 36));
+    assert_eq!((n, blocks), (900, 40));
 }
 
 #[test]
@@ -541,8 +572,8 @@ fn surface_forces_at_the_second_state_are_avls() {
         let avl: Vec<[f64; 9]> = avl.iter().map(row_vals).collect();
         n += compare(case, "S2SURF", &ours, &avl);
     }
-    // 168 surfaces (images included), 9 values each.
-    assert_eq!(n, 168 * 9);
+    // 186 surfaces (images included), 9 values each.
+    assert_eq!(n, 186 * 9);
 }
 
 #[test]
@@ -580,7 +611,7 @@ fn spanloading_at_the_second_state_is_avls() {
             let peak = want.iter().fold(0.0f64, |a, r| a.max(r[k].abs()));
             for (j, (x, y)) in ours.iter().zip(&want).enumerate() {
                 assert!(
-                    (x[k] - y[k]).abs() <= TOL * peak,
+                    (x[k] - y[k]).abs() <= rel(case) * peak,
                     "{case}: S2SPAN {} {}: {:e} vs {:e} (peak {peak:e})",
                     j + 1,
                     SPAN_NAMES[k],
@@ -591,8 +622,8 @@ fn spanloading_at_the_second_state_is_avls() {
             }
         }
     }
-    // 2906 strips, 9 values each.
-    assert_eq!(n, 2906 * 9);
+    // 3167 strips, 9 values each.
+    assert_eq!(n, 3167 * 9);
 }
 
 const SPAN_NAMES: [&str; 9] = [
@@ -621,7 +652,7 @@ fn viscous_drag_at_the_second_state_is_avls() {
             let peak = avl.iter().fold(0.0f64, |a, x| a.max(x.abs()));
             for (j, (x, y)) in ours.iter().zip(avl).enumerate() {
                 assert!(
-                    (x - y).abs() <= TOL * peak,
+                    (x - y).abs() <= rel(case) * peak,
                     "{case}: {what} {}: {x:e} vs {y:e} (peak {peak:e})",
                     j + 1
                 );
@@ -633,7 +664,7 @@ fn viscous_drag_at_the_second_state_is_avls() {
         }
     }
     assert_eq!(with_polars, ["testcdcl-section", "testcdcl_surface"]);
-    assert_eq!(n, 2906 + 168);
+    assert_eq!(n, 3167 + 186);
 }
 
 /// AERO's baseline drag value.
@@ -676,7 +707,7 @@ fn baseline_drag_at_the_second_state_is_avls() {
         n += compare(case, "S3TOTU", &ours, &avl);
         n += avl_difference_is_cdrefs(case, s);
     }
-    assert_eq!(n, 45 * (9 + 54 + 9 + 54 + 1));
+    assert_eq!(n, 50 * (9 + 54 + 9 + 54 + 1));
 }
 
 /// AVL's S3 minus S2 rows against AERO's baseline-drag terms: returns the
@@ -772,5 +803,5 @@ fn totals_at_the_third_state_are_avls() {
         let avl: Vec<[f64; 9]> = s.third_total_u.iter().map(row_vals).collect();
         n += compare(case, "S4TOTU", &ours, &avl) + 1;
     }
-    assert_eq!(n, 45 * (9 + 1 + 54));
+    assert_eq!(n, 50 * (9 + 1 + 54));
 }

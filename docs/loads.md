@@ -47,6 +47,11 @@ the segment's midpoint); each body's loads sum to its totals.
 `Prepared::loads` returns every load of a state at once (surface,
 viscous and body `Load`s, in that order); the totals add only the
 baseline drag `CDo` and, with `IYSYM = 1`, the mirror half.
+`Prepared::loads_with_polars` does the same with each strip's profile
+drag from RAVL's section polars (`viscous_loads_with`, every strip asked,
+none for a strip the polars do not cover) instead of `CDCL`;
+`PolarSession::loads` calls it with a session's polars (docs/polars.md).
+Section pitching moments are couples, so they give no load.
 
 ## Writing a file
 

@@ -1,0 +1,33 @@
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Bubble Dancer RES                                           
+     # Surfaces =   5
+     # Strips   =  83
+     # Vortices = 484
+
+  Sref =  1000.0       Cref =  10.000       Bref =  116.60    
+  Xref =  3.4000       Yref =  0.0000       Zref = 0.50000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 10 deg. bank                            
+
+  Alpha =   2.76777     pb/2V =  -0.00376     p'b/2V =  -0.00000
+  Beta  =   3.47071     qc/2V =   0.00118
+  Mach  =     0.000     rb/2V =   0.07778     r'b/2V =   0.07787
+
+  CXtot =   0.00573     Cltot =   0.00000     Cl'tot =   0.00000
+  CYtot =  -0.00601     Cmtot =  -0.00000
+  CZtot =  -0.70054     Cntot =  -0.00000     Cn'tot =  -0.00000
+
+  CLtot =   0.70000
+  CDtot =   0.02813
+  CDvis =   0.01700     CDind = 0.0111336
+  CLff  =   0.69945     CDff  = 0.0113691    | Trefftz
+  CYff  =  -0.00988         e =    1.0077    | Plane  
+
+   elevator        =  -1.06600
+   rudder          =   1.44032
+
+ ---------------------------------------------------------------

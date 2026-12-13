@@ -11,6 +11,8 @@ mod input;
 mod locus;
 mod mass;
 mod modes;
+mod polars;
+mod replay;
 mod response;
 mod runcases;
 mod solve;
@@ -31,9 +33,36 @@ fn run(cli: Cli) -> ExitCode {
             file,
             json,
             controls,
+            designs,
             limits,
             names,
-        } => check::run(&file, json, controls, limits, names),
+            solve,
+            polars,
+        } => {
+            let code = check::run(
+                &file,
+                json,
+                (controls, designs),
+                limits,
+                names,
+                polars.as_deref(),
+            );
+            if !solve || code != std::process::ExitCode::SUCCESS {
+                code
+            } else {
+                solve::run(
+                    &file,
+                    ravl_cli::cli::CaseArg::All,
+                    &solve::Overrides::default(),
+                    solve::Listings {
+                        quiet: true,
+                        check_solve: true,
+                        polars,
+                        ..solve::Listings::default()
+                    },
+                )
+            }
+        }
         Command::Mass {
             file,
             avl,
@@ -70,6 +99,7 @@ fn run(cli: Cli) -> ExitCode {
             trace,
             timing,
             listing,
+            polars,
         } => solve::run(
             &file,
             case,
@@ -98,11 +128,17 @@ fn run(cli: Cli) -> ExitCode {
                 mrf,
                 trace,
                 listing,
+                polars,
+                alpha_dot: false,
                 mrf_file: None,
                 max_iterations: None,
                 as_run: false,
                 loads: None,
+                loads_json: false,
+                loads_resultant: false,
                 timing,
+                check_solve: false,
+                grid: None,
             },
         ),
         Command::Derivs {
@@ -119,7 +155,9 @@ fn run(cli: Cli) -> ExitCode {
             designs,
             body,
             mixed,
+            alpha_dot,
             mrf,
+            polars,
             json,
         } => solve::run(
             &file,
@@ -146,6 +184,8 @@ fn run(cli: Cli) -> ExitCode {
                 }),
                 json,
                 mrf_file: mrf,
+                alpha_dot,
+                polars,
                 ..Default::default()
             },
         ),
@@ -162,6 +202,7 @@ fn run(cli: Cli) -> ExitCode {
             controls,
             designs,
             mrf,
+            polars,
             json,
         } => solve::run(
             &file,
@@ -182,6 +223,7 @@ fn run(cli: Cli) -> ExitCode {
                 hinge: true,
                 json,
                 mrf_file: mrf,
+                polars,
                 ..Default::default()
             },
         ),
@@ -191,6 +233,8 @@ fn run(cli: Cli) -> ExitCode {
             speed,
             level,
             mass,
+            approximate,
+            rate_terms,
             quiet,
         } => {
             let swept = match (speed, mass) {
@@ -199,12 +243,45 @@ fn run(cli: Cli) -> ExitCode {
                 (None, Some(m)) => locus::Swept::Mass(m),
                 (None, None) => unreachable!("clap requires --speed or --mass"),
             };
-            locus::run(&file, case, swept, quiet)
+            locus::run(&file, case, swept, (approximate, rate_terms), quiet)
         }
+        Command::Polars {
+            file,
+            case,
+            run,
+            polars,
+            strips,
+            alpha,
+            mach,
+            beta,
+            controls,
+            designs,
+            timing,
+            output,
+            force,
+            json,
+            quiet,
+        } => polars::run(
+            &file,
+            (case, run.as_deref(), polars.as_deref()),
+            polars::State {
+                alphas: &alpha,
+                strips: strips.as_ref().map(|s| s.0.as_slice()),
+                mach,
+                beta,
+                controls: &controls,
+                designs: &designs,
+                timing,
+            },
+            (output.as_deref(), force),
+            (json, quiet),
+        ),
         Command::Run {
             file,
             avl,
             json,
+            polars,
+            designs,
             output,
             force,
             quiet,
@@ -213,7 +290,10 @@ fn run(cli: Cli) -> ExitCode {
             solve::run(
                 &avl,
                 ravl_cli::cli::CaseArg::All,
-                &solve::Overrides::default(),
+                &solve::Overrides {
+                    designs,
+                    ..solve::Overrides::default()
+                },
                 solve::Listings {
                     run: Some(file),
                     json,
@@ -221,6 +301,7 @@ fn run(cli: Cli) -> ExitCode {
                     force,
                     quiet,
                     as_run: true,
+                    polars,
                     ..solve::Listings::default()
                 },
             )
@@ -228,17 +309,68 @@ fn run(cli: Cli) -> ExitCode {
         Command::Loads {
             file,
             case,
+            run,
             q,
+            polars,
+            designs,
+            json,
+            resultant,
             output,
             force,
         } => solve::run(
             &file,
-            ravl_cli::cli::CaseArg::One(case),
-            &solve::Overrides::default(),
+            case,
+            &solve::Overrides {
+                designs,
+                ..solve::Overrides::default()
+            },
             solve::Listings {
                 output,
                 force,
                 loads: Some(q),
+                loads_json: json,
+                loads_resultant: resultant,
+                polars,
+                run,
+                ..solve::Listings::default()
+            },
+        ),
+        Command::Grid {
+            file,
+            case,
+            run,
+            designs,
+            vary,
+            states,
+            fast,
+            polars,
+            derivatives,
+            json,
+            timing,
+            output,
+            force,
+            quiet,
+        } => solve::run(
+            &file,
+            ravl_cli::cli::CaseArg::One(case),
+            &solve::Overrides {
+                designs,
+                ..solve::Overrides::default()
+            },
+            solve::Listings {
+                run,
+                output,
+                force,
+                quiet,
+                timing,
+                polars,
+                grid: Some(solve::Grid {
+                    axes: vary.into_iter().map(|(n, s)| (n, s.values())).collect(),
+                    fast,
+                    derivatives,
+                    json,
+                    states,
+                }),
                 ..solve::Listings::default()
             },
         ),
@@ -252,6 +384,8 @@ fn run(cli: Cli) -> ExitCode {
             time,
             dt,
             degrees,
+            approximate,
+            rate_terms,
             quiet,
         } => {
             let input = match (control, gust) {
@@ -269,7 +403,14 @@ fn run(cli: Cli) -> ExitCode {
                 },
                 (None, None) => unreachable!("clap requires --control or --gust"),
             };
-            response::run(&file, case, &input, (time, dt), degrees, quiet)
+            response::run(
+                &file,
+                case,
+                &input,
+                (time, dt),
+                (degrees, approximate, rate_terms),
+                quiet,
+            )
         }
         Command::Modes {
             file,
@@ -278,10 +419,23 @@ fn run(cli: Cli) -> ExitCode {
             eig,
             quiet,
             table,
+            approximate,
+            rate_terms,
+            polars,
             animate,
+            dt_frame,
+            movie_time,
         } => match animate {
-            Some(dir) => modes::animate(&file, case, &dir, quiet),
-            None => modes::run(&file, case, json, eig.as_deref(), quiet, table),
+            Some(dir) => modes::animate(&file, case, &dir, quiet, (dt_frame, movie_time)),
+            None => modes::run(
+                &file,
+                case,
+                (json, table),
+                eig.as_deref(),
+                quiet,
+                (approximate, rate_terms),
+                polars.as_deref(),
+            ),
         },
         Command::Trim {
             file,
@@ -296,6 +450,7 @@ fn run(cli: Cli) -> ExitCode {
             controls,
             designs,
             max_iterations,
+            polars,
             cl,
             mrf,
             json,
@@ -320,6 +475,7 @@ fn run(cli: Cli) -> ExitCode {
                 trace: !json,
                 json,
                 mrf,
+                polars,
                 ..Default::default()
             },
         ),
@@ -336,6 +492,7 @@ fn run(cli: Cli) -> ExitCode {
             controls,
             designs,
             mrf,
+            polars,
             json,
         } => solve::run(
             &file,
@@ -357,9 +514,16 @@ fn run(cli: Cli) -> ExitCode {
                 listing: vec![ravl_aero::Listing::Vm],
                 mrf_file: mrf,
                 json,
+                polars,
                 ..Default::default()
             },
         ),
+        Command::Replay {
+            file,
+            keys,
+            dir,
+            check,
+        } => replay::run(&file, &keys, dir.as_deref(), check.as_deref()),
         Command::Completions { shell } => {
             // T915: the script on stdout, as `ravl-xtask assets` writes it.
             let mut cmd = <Cli as clap::CommandFactory>::command();

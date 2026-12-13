@@ -1,0 +1,57 @@
+ Eigenvalue changes per unit derivative (top 4)
+
+ mode 1: short period (-6.9010e-1, 1.6587e0)
+   derivative       d real       d imag    d damping       d freq
+   Cm_w         -7.7944e-5   -4.4469e-1    8.7821e-2   -4.1054e-1
+   CZ_w         -3.5589e-2    3.6156e-3    1.6173e-2    1.7009e-2
+   Cm_u          2.9012e-3    1.1370e-2   -3.6210e-3    9.3829e-3
+   CX_w          4.6324e-4   -1.4982e-3    7.5952e-5   -1.5612e-3
+
+ mode 2: short period (-6.9010e-1, -1.6587e0)
+   derivative       d real       d imag    d damping       d freq
+   Cm_w         -7.7944e-5    4.4469e-1    8.7821e-2   -4.1054e-1
+   CZ_w         -3.5589e-2   -3.6156e-3    1.6173e-2    1.7009e-2
+   Cm_u          2.9012e-3   -1.1370e-2   -3.6210e-3    9.3829e-3
+   CX_w          4.6324e-4    1.4982e-3    7.5952e-5   -1.5612e-3
+
+ mode 3: phugoid (-9.8896e-4, 5.1791e-2)
+   derivative       d real       d imag    d damping       d freq
+   Cm_u         -2.9012e-3    9.2184e-2    2.2016e-2    9.2223e-2
+   CX_u         -3.6035e-2   -6.8922e-4    6.9566e-1   -1.1232e-6
+   CZ_u         -8.8640e-4    2.3776e-2    8.3440e-3    2.3789e-2
+   Cm_w          7.7944e-5    1.1865e-3   -1.9414e-3    1.1848e-3
+
+ mode 4: phugoid (-9.8896e-4, -5.1791e-2)
+   derivative       d real       d imag    d damping       d freq
+   Cm_u         -2.9012e-3   -9.2184e-2    2.2016e-2    9.2223e-2
+   CX_u         -3.6035e-2    6.8922e-4    6.9566e-1   -1.1232e-6
+   CZ_u         -8.8640e-4   -2.3776e-2    8.3440e-3    2.3789e-2
+   Cm_w          7.7944e-5   -1.1865e-3   -1.9414e-3    1.1848e-3
+
+ mode 5: roll (-2.5699e0, 0.0000e0)
+   derivative       d real       d imag
+   Cl_v         -2.1831e-1     0.0000e0
+   Cl_p          7.7909e-2     0.0000e0
+   Cn_v         -7.0709e-2     0.0000e0
+   Cn_p          2.5234e-2     0.0000e0
+
+ mode 6: Dutch roll (-2.9194e-1, 1.8705e0)
+   derivative       d real       d imag    d damping       d freq
+   Cn_v         -2.4817e-2     3.4931e0   -2.6834e-1     3.4552e0
+   Cl_v          5.2236e-2   -5.6218e-1    1.8309e-2   -5.6351e-1
+   CY_v         -3.6229e-2    3.1167e-3    1.8431e-2    8.6663e-3
+   Cn_p         -1.2618e-2   -1.9971e-2    8.1140e-3   -1.7786e-2
+
+ mode 7: Dutch roll (-2.9194e-1, -1.8705e0)
+   derivative       d real       d imag    d damping       d freq
+   Cn_v         -2.4817e-2    -3.4931e0   -2.6834e-1     3.4552e0
+   Cl_v          5.2236e-2    5.6218e-1    1.8309e-2   -5.6351e-1
+   CY_v         -3.6229e-2   -3.1167e-3    1.8431e-2    8.6663e-3
+   Cn_p         -1.2618e-2    1.9971e-2    8.1140e-3   -1.7786e-2
+
+ mode 8: spiral (-1.7842e-2, 0.0000e0)
+   derivative       d real       d imag
+   Cn_v          1.2034e-1     0.0000e0
+   Cl_v          1.1384e-1     0.0000e0
+   Cn_r          1.1140e-3     0.0000e0
+   Cl_r          1.0538e-3     0.0000e0

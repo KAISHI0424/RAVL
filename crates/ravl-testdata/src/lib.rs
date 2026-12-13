@@ -31,8 +31,8 @@ pub mod tasks_lint;
 mod trmset;
 
 pub use commands::{
-    CommandFormat, MRF_COMMANDS, SIDESLIP_CASES, SIDESLIP_MRF_COMMANDS, TEXT_COMMANDS,
-    command_output, command_output_path, sideslip_output,
+    CASE2_CASES, CommandFormat, IMAGE_CASES, MRF_COMMANDS, SIDESLIP_CASES, SIDESLIP_MRF_COMMANDS,
+    TEXT_COMMANDS, case2_output, command_output, command_output_path, sideslip_output,
 };
 pub use geom::{
     GeomBody, GeomDesignGain, GeomDump, GeomGain, GeomStrip, GeomSurface, GeomVortex, parse_geom,
@@ -41,9 +41,9 @@ pub use geom::{
 pub use mrf::{Eigenvalue, LISTING_KINDS, MrfFile, MrfRow, fortran_number, parse_eig, parse_mrf};
 pub use probes::{parse_probe, probe_rows, probe_text, probes_dir};
 pub use solver::{
-    DerivRow, EXTRA_SOLVER_CASES, FarFieldRow, FlightState, ForceRow, SOLVER_CASES, SecondState,
-    SolverDump, SpanRow, SurfaceLocalRow, TotalRow, TraceRow, TraceVelRow, VISCOUS_CASES, VelRow,
-    parse_solver, reference_solver, solver_keys, solver_rows,
+    DerivRow, EXTRA_SOLVER_CASES, FarFieldRow, FlightState, ForceRow, MACH_CASES, SOLVER_CASES,
+    SecondState, SolverDump, SpanRow, SurfaceLocalRow, TotalRow, TraceRow, TraceVelRow,
+    VISCOUS_CASES, VelRow, parse_solver, reference_solver, solver_keys, solver_rows,
 };
 pub use sysmat::{SYS_CASES, StateSystem, SysState, SystemMatrices, parse_sys, sys_dump};
 pub use trmset::{TrimSetupState, looping_setup_states, parse_trim_setup, trim_setup_states};
@@ -71,6 +71,20 @@ pub const fn exact_match_tol() -> Option<f64> {
     } else {
         Some(OFF_GLIBC_PEAK_TOL)
     }
+}
+
+/// Kaishi's noise rule (T820, approved 2026-12-12): a unit or column whose
+/// peak is below [`OFF_GLIBC_PEAK_TOL`] of the largest one's peak holds
+/// only rounding noise (`h`'s side-velocity unit solution, about 1e-20), so
+/// relative to its own peak it can never match off glibc. Such a part is
+/// compared against an absolute floor of [`OFF_GLIBC_PEAK_TOL`] times the
+/// largest peak: `Some(floor)` for it, `None` for a part with real values
+/// (compared as before). Exact-match tests still compare it bit for bit
+/// with glibc.
+#[must_use]
+pub fn noise_unit_floor(peak: f64, largest: f64) -> Option<f64> {
+    let floor = OFF_GLIBC_PEAK_TOL * largest;
+    (peak < floor).then_some(floor)
 }
 
 /// Error while finding or reading test data.
@@ -101,6 +115,18 @@ pub fn runs_dir() -> PathBuf {
         .join("reference")
         .join(format!("avl-{AVL_VERSION}"))
         .join("runs")
+}
+
+/// The folder holding a solver-dump sample's `.avl` file: AVL's sample
+/// folder, or `tests/data/machdumps` for T363's copies of vanilla at other
+/// Mach numbers ([`MACH_CASES`]).
+#[must_use]
+pub fn solver_case_dir(case: &str) -> PathBuf {
+    if solver::MACH_CASES.contains(&case) {
+        workspace_root().join("tests/data/machdumps")
+    } else {
+        runs_dir()
+    }
 }
 
 /// Folder with the reference outputs, one subfolder per sample.
@@ -187,6 +213,28 @@ fn read(path: &Path) -> Result<String, DataError> {
 
 fn at(path: &Path, e: DataError) -> DataError {
     DataError(format!("{}: {}", path.display(), e.0))
+}
+
+/// Words split further where a `+` or `-` follows a digit or a point, as
+/// where two of AVL's fixed-width numbers touch (`-0.558E-01-0.335E-14`
+/// is `-0.558E-01` and `-0.335E-14`); an exponent's sign (after `E`) and
+/// words of text (`d(alpha)`, `x-y`) stay whole. Replay comparisons use
+/// it when the two sides split into different numbers of words.
+#[must_use]
+pub fn split_touching<'a>(words: &[&'a str]) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    for w in words {
+        let b = w.as_bytes();
+        let mut start = 0;
+        for i in 1..b.len() {
+            if (b[i] == b'-' || b[i] == b'+') && (b[i - 1].is_ascii_digit() || b[i - 1] == b'.') {
+                out.push(&w[start..i]);
+                start = i;
+            }
+        }
+        out.push(&w[start..]);
+    }
+    out
 }
 
 #[cfg(test)]

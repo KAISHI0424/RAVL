@@ -25,6 +25,11 @@
       "items": {
         "$ref": "#/$defs/skipped"
       }
+    },
+    "polars": {
+      "type": "string",
+      "minLength": 1,
+      "description": "ravl solve --polars FILE: the side file as given (T1101)."
     }
   },
   "required": [
@@ -413,6 +418,43 @@
             "$ref": "#/$defs/step"
           },
           "minItems": 1
+        },
+        "warnings": {
+          "description": "RAVL's own solver warnings for this case (a nearly singular influence matrix); AVL gives none, so this is usually empty",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "clamped": {
+          "description": "Only with --polars (T1171): each strip whose section polar lookups went past a table's edge at the solved state, by what was outside (the lift coefficient, the Reynolds number, the Mach number)",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "strip": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "cl": {
+                "type": "boolean"
+              },
+              "reynolds": {
+                "type": "boolean"
+              },
+              "mach": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "strip",
+              "cl",
+              "reynolds",
+              "mach"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false,
@@ -428,7 +470,8 @@
         "designs",
         "totals",
         "surfaces",
-        "trim"
+        "trim",
+        "warnings"
       ]
     },
     "skipped": {

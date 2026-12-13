@@ -24,15 +24,21 @@ use std::path::Path;
 
 use ravl_io::avl::AvlFile;
 
-use crate::input::{body_layout, control_counts, control_slots, design_counts, design_slots};
+use crate::Vec3;
+use crate::input::{
+    NVMAX, body_layout, control_counts, control_slots, design_counts, design_slots,
+};
 use crate::mesh::{AftNode, Mesh, Strip, StripHinge, Surface, VortexElement};
-use crate::normals::{SAXFR, design_derivatives, normal_derivatives, strip_axes, vortex_normals};
+use crate::normals::{
+    SAXFR, StripAxes, design_derivatives, design_terms, normal_derivatives, strip_axes,
+    vortex_normals,
+};
 use crate::section::section_shape;
 use crate::strips::{
-    self, PanelNodes, StripControl, StripControls, StripPolar, avl_surfaces, image_controls,
-    image_strips, image_thickness_nodes, image_vortices, outline_slots, surface_area,
-    surface_camber_slopes, surface_controls, surface_design_gradients, surface_strip_polars,
-    surface_strips, surface_thickness_nodes, surface_vortices,
+    self, PanelNodes, StripControl, StripControls, StripPolar, Vortex, avl_surfaces,
+    image_controls, image_strips, image_thickness_nodes, image_vortices, outline_slots,
+    surface_area, surface_camber_slopes, surface_controls, surface_design_gradients,
+    surface_strip_polars, surface_strips, surface_thickness_nodes, surface_vortices,
 };
 
 /// Why a mesh could not be built: AVL stops on these files too.
@@ -95,6 +101,7 @@ impl Mesh {
         let dcounts = design_counts(file);
         let dslots = design_slots(file);
         let no_design = vec![0.0; n_designs];
+        let mut empty_strips = Vec::new();
         let mut mesh = Mesh {
             n_controls,
             n_designs,
@@ -161,7 +168,8 @@ impl Mesh {
             // negative values included) and only compares them.
             let component = avl.component;
             let index = mesh.surfaces.len();
-            let n_chord = p.vortices.first().map_or(0, Vec::len);
+            // AVL's NK: Nchordwise cut to 0..=KCMAX, also with no strips.
+            let n_chord = s.n_chord.clamp(0, ravl_io::avl::CHORD_VORTEX_LIMIT) as usize;
             mesh.surfaces.push(Surface {
                 name: if avl.image {
                     strips::image_surface_name(&s.name, latin1)
@@ -194,11 +202,12 @@ impl Mesh {
                 // Variables declared after this surface keep AVL's starting
                 // zeros on it (and on its image).
                 if vs.is_empty() {
-                    // AVL's ENCALC would read the next strip's vortices.
-                    return Err(AssembleError(format!(
-                        "surface {}: no chordwise vortices (Nchordwise is 0)",
-                        s.name
-                    )));
+                    // AVL loads a surface with Nchordwise 0 (T608). Its
+                    // strips hold no vortex element; ENCALC still reads
+                    // their axes from the elements around them, which
+                    // only exist once every surface is built.
+                    let n_chord = s.n_chord.min(ravl_io::avl::CHORD_VORTEX_LIMIT);
+                    empty_strips.push((mesh.strips.len(), n_chord));
                 }
                 assert_eq!(sc.deflection.len(), vs.len(), "one DCONTROL row per vortex");
                 assert_eq!(th.len(), vs.len(), "one thickness node pair per vortex");
@@ -209,7 +218,17 @@ impl Mesh {
                 for d in &mut padded.deflection {
                     d.resize(n_controls, 0.0);
                 }
-                let axes = strip_axes(vs, saxfr);
+                let axes = if vs.is_empty() {
+                    // Filled in once every surface is built.
+                    StripAxes {
+                        ess: Vec3::ZERO,
+                        ensy: 0.0,
+                        ensz: 0.0,
+                        sref: Vec3::ZERO,
+                    }
+                } else {
+                    strip_axes(vs, saxfr)
+                };
                 let normals = vortex_normals(st.ainc, &no_design, &axes, vs, sl);
                 let derivs = normal_derivatives(&normals, &padded);
                 let gderivs = design_derivatives(st.ainc, &no_design, ainc_g, &axes, vs, sl);
@@ -292,10 +311,147 @@ impl Mesh {
             }
             parts = Some(p);
         }
+        for (j, n_chord) in empty_strips {
+            let first = mesh.strips[j].first_vortex;
+            let axes = empty_strip_axes(&mesh.vortices, first, n_chord, saxfr);
+            let strip = &mut mesh.strips[j];
+            strip.spanwise = axes.ess;
+            strip.trefftz_normal_y = axes.ensy;
+            strip.trefftz_normal_z = axes.ensz;
+            strip.reference_point = axes.sref;
+        }
         let shapes = ravl_io::avl::read_body_shapes(file, dir);
         let layout = body_layout(file, &shapes).map_err(|e| AssembleError(e.to_string()))?;
         mesh.bodies = layout.bodies;
         mesh.body_nodes = layout.nodes;
         Ok(mesh)
     }
+}
+
+impl Mesh {
+    /// Redoes the normals for the design deflections `deldes` (`DELDES`,
+    /// one per design variable, in the file's order), as ENCALC does with
+    /// `LDES` true: each strip's angle gains `AINC_G * DELDES`
+    /// ([`Strip::incidence_g`], added one by one), and the vortices'
+    /// normals ([`VortexElement::normal_control`], `normal_vortex`), their
+    /// control derivatives (`normal_control_d`, `normal_vortex_d`) and
+    /// design sensitivities (`normal_control_g`, `normal_vortex_g`) are
+    /// computed again from the mesh's own strips and elements. Zero
+    /// deflections give [`Mesh::from_avl`]'s normals bit for bit. Strip
+    /// axes, geometry and `AINC_G` stay as they are.
+    ///
+    /// # Panics
+    /// If `deldes` has fewer entries than the mesh has design variables.
+    // Ported from AVL 3.52 amake.f: ENCALC (part E: lines 1033-1178 with LDES)
+    pub fn set_design_deflections(&mut self, deldes: &[f64]) {
+        assert!(
+            deldes.len() >= self.n_designs,
+            "one DELDES per design variable"
+        );
+        for strip in &self.strips {
+            if strip.n_vortices == 0 {
+                continue;
+            }
+            let range = strip.first_vortex..strip.first_vortex + strip.n_vortices;
+            let elements = &mut self.vortices[range];
+            let vs: Vec<Vortex> = elements
+                .iter()
+                .map(|v| Vortex {
+                    rv1: v.left,
+                    rv2: v.right,
+                    rv: v.center,
+                    rc: v.control_point,
+                    rs: v.source_point,
+                    dxv: v.dx,
+                    chordv: v.strip_chord,
+                })
+                .collect();
+            let slopes: Vec<[f64; 2]> = elements
+                .iter()
+                .map(|v| [v.slope_control, v.slope_vortex])
+                .collect();
+            let axes = StripAxes {
+                ess: strip.spanwise,
+                ensy: strip.trefftz_normal_y,
+                ensz: strip.trefftz_normal_z,
+                sref: strip.reference_point,
+            };
+            let terms = design_terms(&strip.incidence_g, deldes);
+            let normals = vortex_normals(strip.incidence, &terms, &axes, &vs, &slopes);
+            let controls = StripControls {
+                controls: strip
+                    .hinges
+                    .iter()
+                    .map(|h| StripControl {
+                        hinge: h.axis,
+                        ..StripControl::NONE
+                    })
+                    .collect(),
+                deflection: elements.iter().map(|v| v.control_gain.clone()).collect(),
+            };
+            let derivs = normal_derivatives(&normals, &controls);
+            let gderivs = design_derivatives(
+                strip.incidence,
+                &terms,
+                &strip.incidence_g,
+                &axes,
+                &vs,
+                &slopes,
+            );
+            for (((v, n), d), g) in elements.iter_mut().zip(&normals).zip(&derivs).zip(&gderivs) {
+                v.normal_control = n.enc;
+                v.normal_vortex = n.env;
+                v.normal_control_d = d.iter().map(|x| x[0]).collect();
+                v.normal_vortex_d = d.iter().map(|x| x[1]).collect();
+                v.normal_control_g = g.iter().map(|x| x[0]).collect();
+                v.normal_vortex_g = g.iter().map(|x| x[1]).collect();
+            }
+        }
+    }
+}
+
+/// The axes `ENCALC` gives a strip without vortex elements (a surface with
+/// `Nchordwise` 0 or below, T608) whose first element would be `first`
+/// (from 0) and whose chordwise count is `n_chord` (AVL's `NVSTRP`:
+/// `Nchordwise` cut to `KCMAX`, kept when negative). AVL reads the strip's
+/// "first" element at `IJFRST(J)`, the element after it, and its "last" one
+/// at `IJFRST(J) + NVSTRP(J) - 1`, at or before it. Indices past `NVOR` but
+/// within [`NVMAX`] read zeros (a fresh AVL process); past `NVMAX` they run
+/// on through the common block `/VRTX_R/` (`RV1`, `RV2`, `RV`, `RC`), so
+/// `RV1(:, NVMAX+1)` is `RV2(:, 1)`, as on `nvmax/b16_zero_chord_ydup.avl`.
+/// What lies outside that block is not known; it reads as zeros here.
+// Ported from AVL 3.52 amake.f: ENCALC (lines 991-1003, a strip with NVSTRP 0 or less)
+fn empty_strip_axes(
+    vortices: &[VortexElement],
+    first: usize,
+    n_chord: i32,
+    saxfr: f64,
+) -> StripAxes {
+    // The flat /VRTX_R/ block: array k (RV1, RV2, RV, RC) at Fortran index i.
+    let point = |k: i64, i: i64| -> Vec3 {
+        let nvmax = NVMAX as i64;
+        let flat = k * nvmax + (i - 1);
+        if !(0..4 * nvmax).contains(&flat) {
+            return Vec3::ZERO;
+        }
+        let (array, index) = (flat / nvmax, (flat % nvmax) as usize);
+        vortices.get(index).map_or(Vec3::ZERO, |v| match array {
+            0 => v.left,
+            1 => v.right,
+            2 => v.center,
+            _ => v.control_point,
+        })
+    };
+    let element = |i: i64| Vortex {
+        rv1: point(0, i),
+        rv2: point(1, i),
+        rv: point(2, i),
+        rc: Vec3::ZERO,
+        rs: Vec3::ZERO,
+        dxv: 0.0,
+        chordv: 0.0,
+    };
+    let i_first = first as i64 + 1;
+    let i_last = i_first + i64::from(n_chord) - 1;
+    strip_axes(&[element(i_first), element(i_last)], saxfr)
 }

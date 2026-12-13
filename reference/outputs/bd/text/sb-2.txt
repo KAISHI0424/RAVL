@@ -1,0 +1,64 @@
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Bubble Dancer RES                                           
+     # Surfaces =   5
+     # Strips   =  83
+     # Vortices = 484
+
+  Sref =  1000.0       Cref =  10.000       Bref =  116.60    
+  Xref =  3.4000       Yref =  0.0000       Zref = 0.50000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 10 deg. bank                            
+
+  Alpha =   2.76777     pb/2V =  -0.00376     p'b/2V =  -0.00000
+  Beta  =   3.47071     qc/2V =   0.00118
+  Mach  =     0.000     rb/2V =   0.07778     r'b/2V =   0.07787
+
+  CXtot =   0.00573     Cltot =   0.00000     Cl'tot =   0.00000
+  CYtot =  -0.00601     Cmtot =  -0.00000
+  CZtot =  -0.70054     Cntot =  -0.00000     Cn'tot =  -0.00000
+
+  CLtot =   0.70000
+  CDtot =   0.02813
+  CDvis =   0.01700     CDind = 0.0111336
+  CLff  =   0.69945     CDff  = 0.0113691    | Trefftz
+  CYff  =  -0.00988         e =    1.0077    | Plane  
+
+   elevator        =  -1.06600
+   rudder          =   1.44032
+
+ ---------------------------------------------------------------
+
+ Geometry-axis derivatives...
+
+                    axial   vel. u     sideslip vel. v      normal  vel. w
+                  ----------------    ----------------    ----------------
+ x force CX  |    CXu =  -0.027415    CXv =   0.012540    CXw =   0.792749
+ y force CY  |    CYu =  -0.012857    CYv =  -0.398878    CYw =   0.040778
+ z force CZ  |    CZu =  -1.122078    CZv =   0.031787    CZw =  -5.720089
+ x mom.  Cl  |    Clu =  -0.002745    Clv =  -0.234266    Clw =   0.053392
+ y mom.  Cm  |    Cmu =   0.058440    Cmv =  -0.008739    Cmw =  -0.901458
+ z mom.  Cn  |    Cnu =   0.002595    Cnv =   0.043972    Cnw =  -0.016736
+
+                      roll rate  p       pitch rate  q         yaw rate  r
+                  ----------------    ----------------    ----------------
+ x force CX  |    CXp =   0.030620    CXq =   0.146731    CXr =  -0.002955
+ y force CY  |    CYp =  -0.436173    CYq =   0.036193    CYr =   0.273770
+ z force CZ  |    CZp =   0.092380    CZq =  -7.271873    CZr =   0.004161
+ x mom.  Cl  |    Clp =  -0.637212    Clq =   0.045050    Clr =   0.152933
+ y mom.  Cm  |    Cmp =  -0.017887    Cmq = -12.172694    Cmr =  -0.000236
+ z mom.  Cn  |    Cnp =  -0.094482    Cnq =  -0.007132    Cnr =  -0.061577
+
+                  elevator     d01     rudder       d02 
+                  ----------------    ----------------
+ x force CX  |   CXd01 =   0.000204   CXd02 =  -0.000042
+ y force CY  |   CYd01 =  -0.000002   CYd02 =  -0.003335
+ z force CZ  |   CZd01 =  -0.008035   CZd02 =  -0.000003
+ x mom.  Cl  |   Cld01 =   0.000009   Cld02 =  -0.000076
+ y mom.  Cm  |   Cmd01 =  -0.027324   Cmd02 =  -0.000005
+ z mom.  Cn  |   Cnd01 =   0.000001   Cnd02 =   0.001231
+
+

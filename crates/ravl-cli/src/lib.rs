@@ -2,8 +2,10 @@
 //! ([`cli`]), for the `ravl` binary and for tools that document it, and
 //! the MRF comparison behind `ravl diff-mrf` ([`mrf_diff`]), and the run
 //! cases' linear dynamics behind `ravl modes` and `ravl response`
-//! ([`dynamics`]).
+//! ([`dynamics`]), and the log comparison of `ravl replay --check`
+//! ([`logcheck`]).
 
 pub mod cli;
 pub mod dynamics;
+pub mod logcheck;
 pub mod mrf_diff;

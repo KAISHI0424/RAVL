@@ -1,0 +1,3 @@
+# testcdcl-section: a polar for each of its two sections
+WING, 1, root.csv
+WING, 2, tip.csv

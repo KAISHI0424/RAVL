@@ -1,0 +1,837 @@
+//! T1138: `ravl polars FILE.avl --alpha A,B,...` writes
+//! `PolarSession::strip_polars_csv_for` of the side file beside the .avl
+//! file over the alpha sweep about a run case's state.
+//!
+//! - testcdcl-section (direct run case, tests/data/polars): the CSV
+//!   equals the library call at the run case's operating point with each
+//!   alpha, byte for byte; `--output` writes the same bytes and refuses an
+//!   existing file without `--force`.
+//! - test.avl (tests/data/polars/test.run, elevator trimmed for Cm 0):
+//!   the sweep is about the fresh-session trim's state.
+//! - A case without NAME.polars: one error line naming it, exit 1,
+//!   nothing on stdout; no `--alpha`: exit 2.
+
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use assert_cmd::Command;
+use ravl_aero::polar::{Clamped, PolarSession, StripClamps, solve_with_span_polars_clamps};
+use ravl_aero::{AxisOptions, OperatingPoint, Prepared, Session, TRIM_ITERATIONS};
+use ravl_geom::mesh::Mesh;
+use ravl_testdata::{runs_dir, workspace_root};
+
+fn ravl(dir: &Path, args: &[&str]) -> Output {
+    Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn text(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
+}
+
+fn scratch(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ravl-polars-cmd-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    for f in [
+        "testcdcl-section.avl",
+        "test.avl",
+        "sd7037.dat",
+        "vanilla.avl",
+    ] {
+        std::fs::copy(runs_dir().join(f), d.join(f)).unwrap();
+    }
+    let data = workspace_root().join("tests/data/polars");
+    for (from, to) in [
+        ("section.run", "testcdcl-section.run"),
+        ("section.polars", "testcdcl-section.polars"),
+        ("test.run", "test.run"),
+        ("test.polars", "test.polars"),
+        ("root.csv", "root.csv"),
+        ("tip.csv", "tip.csv"),
+    ] {
+        std::fs::copy(data.join(from), d.join(to)).unwrap();
+    }
+    d
+}
+
+/// The library's CSV for `name` in `dir` about the run case's state (as
+/// given, else trimmed from a fresh session).
+fn library(dir: &Path, name: &str, alphas: &[f64]) -> String {
+    library_with_clamps(dir, name, alphas).0
+}
+
+/// [`library`] and each state's clamped strips
+/// (`solve_with_span_polars_clamps` with the session's polars and
+/// Reynolds numbers at that state).
+fn library_with_clamps(dir: &Path, name: &str, alphas: &[f64]) -> (String, Vec<StripClamps>) {
+    library_at(dir, name, alphas, &|_| {})
+}
+
+/// [`library_with_clamps`] with each point changed by `edit` after its
+/// alpha is set.
+fn library_at(
+    dir: &Path,
+    name: &str,
+    alphas: &[f64],
+    edit: &dyn Fn(&mut OperatingPoint),
+) -> (String, Vec<StripClamps>) {
+    let case = ravl_io::case::load(&dir.join(format!("{name}.avl"))).unwrap();
+    let mesh = Mesh::from_avl(&case.avl, dir, false).unwrap();
+    let session = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
+    let axes = AxisOptions::default();
+    let base: OperatingPoint =
+        match ravl_aero::operating_point(&case.run, &case.avl.header, mesh.n_controls, 0, axes) {
+            Ok(p) => p,
+            Err(_) => {
+                let c =
+                    ravl_aero::case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0)
+                        .unwrap();
+                let deldes = vec![0.0; mesh.n_designs];
+                Session::new()
+                    .exec(&case.avl, &mesh, &c, &deldes, TRIM_ITERATIONS, axes)
+                    .unwrap()
+                    .point
+            }
+        };
+    let points: Vec<OperatingPoint> = alphas
+        .iter()
+        .map(|a| {
+            let mut p = OperatingPoint {
+                alpha: a.to_radians(),
+                ..base.clone()
+            };
+            edit(&mut p);
+            p
+        })
+        .collect();
+    let prep = Prepared::new(&case.avl, &mesh, base.mach, base.xyz_ref, base.xyz_ref).unwrap();
+    let clamps = points
+        .iter()
+        .map(|p| {
+            solve_with_span_polars_clamps(
+                &prep,
+                &case.avl,
+                &mesh,
+                p,
+                &[],
+                Some(&session.polars),
+                &session.conditions.reynolds,
+            )
+            .unwrap()
+            .1
+        })
+        .collect();
+    let csv = session
+        .strip_polars_csv_for(&prep, &case.avl, &mesh, &points)
+        .unwrap();
+    (csv, clamps)
+}
+
+fn ok(dir: &Path, args: &[&str]) -> String {
+    let out = ravl(dir, args);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{args:?}: {}",
+        text(&out.stderr)
+    );
+    assert_eq!(text(&out.stderr), "", "{args:?}");
+    text(&out.stdout)
+}
+
+#[test]
+fn direct_case_equals_the_library() {
+    let d = scratch("direct");
+    let want = library(&d, "testcdcl-section", &[-2.0, 0.0, 4.0]);
+    let got = ok(&d, &["polars", "testcdcl-section.avl", "--alpha=-2,0,4"]);
+    assert_eq!(got, want);
+    // 10 strips, 3 states each, after the header.
+    assert_eq!(got.lines().count(), 1 + 10 * 3);
+    assert!(got.starts_with("strip,re,mach,alpha,cl,cd,cm,table_cd,table_cm\n"));
+    assert_eq!(
+        ok(
+            &d,
+            &[
+                "polars",
+                "testcdcl-section.avl",
+                "--alpha=-2,0,4",
+                "-o",
+                "p.csv"
+            ]
+        ),
+        ""
+    );
+    assert_eq!(std::fs::read_to_string(d.join("p.csv")).unwrap(), want);
+    let again = ravl(
+        &d,
+        &[
+            "polars",
+            "testcdcl-section.avl",
+            "--alpha",
+            "1",
+            "-o",
+            "p.csv",
+        ],
+    );
+    assert_eq!(again.status.code(), Some(1));
+    assert_eq!(
+        text(&again.stderr),
+        "ravl polars: p.csv exists; add --force to replace it\n"
+    );
+    ok(
+        &d,
+        &[
+            "polars",
+            "testcdcl-section.avl",
+            "--alpha",
+            "1",
+            "-o",
+            "p.csv",
+            "--force",
+        ],
+    );
+    assert_eq!(
+        std::fs::read_to_string(d.join("p.csv")).unwrap(),
+        library(&d, "testcdcl-section", &[1.0])
+    );
+}
+
+#[test]
+fn trimmed_case_sweeps_about_the_trim() {
+    let d = scratch("trim");
+    let out = ravl(&d, &["polars", "test.avl", "--alpha", "0,2,4"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stdout), library(&d, "test", &[0.0, 2.0, 4.0]));
+}
+
+#[test]
+fn refusals() {
+    let d = scratch("refusals");
+    let out = ravl(&d, &["polars", "vanilla.avl", "--alpha", "1"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(text(&out.stdout), "");
+    assert_eq!(
+        text(&out.stderr),
+        "ravl polars: vanilla.avl has no side file vanilla.polars beside it\n"
+    );
+    let out = ravl(&d, &["polars", "testcdcl-section.avl"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(text(&out.stdout), "");
+    let out = ravl(
+        &d,
+        &[
+            "polars",
+            "testcdcl-section.avl",
+            "--alpha",
+            "1",
+            "--case",
+            "2",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        text(&out.stderr),
+        "ravl polars: testcdcl-section.run has 1 run case, not 2\n"
+    );
+}
+
+/// What a clamp note names, and whether a strip clamped it.
+type ClampKind = fn(&Clamped) -> bool;
+
+/// The strips (from 1) a clamp note names for one kind (`lift
+/// coefficient`, `Reynolds number`, `Mach number`), runs `a-b` expanded.
+fn noted(note: &str, kind: &str) -> Vec<usize> {
+    let Some(at) = note.find(&format!("{kind} on strip")) else {
+        return Vec::new();
+    };
+    let rest = &note[at..];
+    let rest = &rest[rest.find(' ').unwrap()..];
+    let list = rest
+        .trim_start_matches(|c: char| !c.is_ascii_digit())
+        .split([';', ')'])
+        .next()
+        .unwrap();
+    let mut out = Vec::new();
+    for part in list.split(", ") {
+        match part.split_once('-') {
+            Some((a, b)) => out.extend(a.parse::<usize>().unwrap()..=b.parse().unwrap()),
+            None => out.push(part.parse().unwrap()),
+        }
+    }
+    out
+}
+
+/// T1169: one note per alpha whose solve clamped a lookup, naming exactly
+/// the library's clamped strips at that state, by kind; nothing for an
+/// alpha without clamps.
+#[test]
+fn clamp_notes_name_the_library_clamps() {
+    let d = scratch("clamps");
+    for (name, alphas, arg) in [
+        (
+            "testcdcl-section",
+            &[-2.0, 0.0, 4.0, 30.0][..],
+            "--alpha=-2,0,4,30",
+        ),
+        ("test", &[0.0, 10.0, 20.0][..], "--alpha=0,10,20"),
+    ] {
+        let (csv, clamps) = library_with_clamps(&d, name, alphas);
+        let out = ravl(&d, &["polars", &format!("{name}.avl"), arg, "-q"]);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        assert_eq!(text(&out.stdout), csv, "{name}");
+        let err = text(&out.stderr);
+        let mut lines = err.lines();
+        for (a, c) in alphas.iter().zip(&clamps) {
+            if c.is_empty() {
+                continue;
+            }
+            let line = lines.next().unwrap_or_else(|| panic!("{name} {a}: {err}"));
+            let head = format!(
+                "ravl polars: warning: run case 1 of {name}.avl at alpha {a}: \
+                 section polars read past their tables' edges ("
+            );
+            assert!(line.starts_with(&head), "{line}");
+            let kinds: [(&str, ClampKind); 3] = [
+                ("lift coefficient", |k| k.cl),
+                ("Reynolds number", |k| k.reynolds),
+                ("Mach number", |k| k.mach),
+            ];
+            for (kind, on) in kinds {
+                let want: Vec<usize> = c
+                    .iter()
+                    .filter(|(_, k)| on(k))
+                    .map(|(j, _)| j + 1)
+                    .collect();
+                assert_eq!(noted(line, kind), want, "{name} {a} {kind}");
+            }
+        }
+        assert_eq!(lines.next(), None, "{name}: {err}");
+    }
+    // The cases the page's acceptance names: section clamps only at 30
+    // degrees (its first nine strips' cl); more of test.avl's wing and
+    // tail strips clamp cl at 20 degrees than at 0.
+    let (_, c) = library_with_clamps(&d, "testcdcl-section", &[-2.0, 0.0, 4.0, 30.0]);
+    assert!(c[..3].iter().all(Vec::is_empty));
+    assert_eq!(
+        c[3].iter().map(|&(j, k)| (j, k.cl)).collect::<Vec<_>>(),
+        (0..9).map(|j| (j, true)).collect::<Vec<_>>()
+    );
+    let (_, c) = library_with_clamps(&d, "test", &[0.0, 20.0]);
+    let cl = |c: &StripClamps| c.iter().filter(|(_, k)| k.cl).count();
+    assert!(cl(&c[0]) < cl(&c[1]) && cl(&c[1]) > 10, "{c:?}");
+}
+
+/// T1168: `--case all -o DIR` writes `NAME_caseK.csv` per run case, each
+/// equal to `--case K`'s output byte for byte (`.json` with `--json`); an
+/// existing file is refused without `--force`; several cases need
+/// `--output`.
+#[test]
+fn every_case_into_a_folder() {
+    let d = scratch("cases");
+    // test.run with a second run case trimmed at alpha 2 instead of 4.
+    let one = std::fs::read_to_string(d.join("test.run")).unwrap();
+    let two = one.replace("Run case  1:", "Run case  2:").replace(
+        " alpha        ->  alpha       =   4.00000",
+        " alpha        ->  alpha       =   2.00000",
+    );
+    assert_ne!(one, two);
+    std::fs::write(d.join("two.run"), format!("{one}{two}")).unwrap();
+    std::fs::copy(d.join("test.avl"), d.join("two.avl")).unwrap();
+    std::fs::copy(d.join("test.polars"), d.join("two.polars")).unwrap();
+    let sep = std::path::MAIN_SEPARATOR;
+    for (json, ext) in [(false, "csv"), (true, "json")] {
+        let mut args = vec!["polars", "two.avl", "--alpha", "0,2", "-q"];
+        if json {
+            args.push("--json");
+        }
+        let all = [&args[..], &["--case", "all", "-o", "out"]].concat();
+        let out = ravl(&d, &all);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        assert_eq!(
+            text(&out.stdout),
+            format!("out{sep}two_case1.{ext}\nout{sep}two_case2.{ext}\n")
+        );
+        let mut files = Vec::new();
+        for k in ["1", "2"] {
+            let single = ravl(&d, &[&args[..], &["--case", k]].concat());
+            assert_eq!(single.status.code(), Some(0));
+            let file = std::fs::read_to_string(d.join(format!("out/two_case{k}.{ext}"))).unwrap();
+            assert_eq!(file, text(&single.stdout), "case {k} {ext}");
+            files.push(file);
+        }
+        assert_ne!(files[0], files[1]);
+        // Again: refused without --force, written with it.
+        let again = ravl(&d, &all);
+        assert_eq!(again.status.code(), Some(1));
+        assert_eq!(text(&again.stdout), "");
+        assert_eq!(
+            text(&again.stderr).lines().last(),
+            Some(
+                format!(
+                    "ravl polars: can't write out{sep}two_case1.{ext}: it exists; add --force to replace it"
+                )
+                .as_str()
+            )
+        );
+        let forced = ravl(&d, &[&all[..], &["--force"]].concat());
+        assert_eq!(forced.status.code(), Some(0));
+        assert_eq!(
+            std::fs::read_to_string(d.join(format!("out/two_case2.{ext}"))).unwrap(),
+            files[1]
+        );
+    }
+    // A list names its cases in order; several cases need --output.
+    let out = ravl(
+        &d,
+        &[
+            "polars", "two.avl", "--alpha", "0", "-q", "--case", "2,1", "-o", "list",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        text(&out.stdout),
+        format!("list{sep}two_case2.csv\nlist{sep}two_case1.csv\n")
+    );
+    let out = ravl(&d, &["polars", "two.avl", "--alpha", "0", "--case", "all"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(text(&out.stdout), "");
+    assert_eq!(
+        text(&out.stderr),
+        "ravl polars: several run cases need --output DIR: each case's polars go into DIR/NAME_case<k>.csv\n"
+    );
+    let out = ravl(
+        &d,
+        &["polars", "two.avl", "--alpha", "0", "--case", "3", "-q"],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        text(&out.stderr),
+        "ravl polars: two.run has 2 run cases, not 3\n"
+    );
+}
+
+/// T1170: `--run FILE` reads the run cases from another file: the output
+/// equals the one with that file beside the .avl file byte for byte; a
+/// missing file is one error line naming it.
+#[test]
+fn run_file_from_elsewhere() {
+    let d = scratch("run");
+    std::fs::copy(d.join("test.run"), d.join("elsewhere.run")).unwrap();
+    std::fs::copy(d.join("test.avl"), d.join("bare.avl")).unwrap();
+    std::fs::copy(d.join("test.polars"), d.join("bare.polars")).unwrap();
+    let beside = ravl(&d, &["polars", "test.avl", "--alpha", "0,3", "-q"]);
+    assert_eq!(beside.status.code(), Some(0));
+    for json in [false, true] {
+        let mut args = vec![
+            "polars",
+            "bare.avl",
+            "--run",
+            "elsewhere.run",
+            "--alpha",
+            "0,3",
+            "-q",
+        ];
+        let mut want = ravl(
+            &d,
+            &["polars", "test.avl", "--alpha", "0,3", "-q", "--json"],
+        )
+        .stdout;
+        if json {
+            args.push("--json");
+            // The JSON names the run file read.
+            want = text(&want)
+                .replace("\"file\":\"test.avl\"", "\"file\":\"bare.avl\"")
+                .replace("\"polars\":\"test.polars\"", "\"polars\":\"bare.polars\"")
+                .replace("\"run\":\"test.run\"", "\"run\":\"elsewhere.run\"")
+                .into_bytes();
+        } else {
+            want.clone_from(&beside.stdout);
+        }
+        let out = ravl(&d, &args);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        assert_eq!(text(&out.stdout), text(&want), "json {json}");
+    }
+    // Without --run, bare.avl has no run cases beside it.
+    let out = ravl(&d, &["polars", "bare.avl", "--alpha", "0", "-q"]);
+    assert_eq!(out.status.code(), Some(1));
+    let out = ravl(
+        &d,
+        &["polars", "bare.avl", "--run", "missing.run", "--alpha", "0"],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(text(&out.stdout), "");
+    let os = std::fs::read(d.join("missing.run")).unwrap_err();
+    assert_eq!(
+        text(&out.stderr).lines().last(),
+        Some(format!("ravl polars: can't read missing.run: {os}").as_str())
+    );
+}
+
+/// T1173: `ravl check` with a side file names the strips no section polar
+/// covers: exactly the strips whose `table_cd` is blank in `ravl
+/// polars`; testcdcl-section's polars cover every strip and print no note.
+#[test]
+fn check_names_the_uncovered_strips() {
+    let d = scratch("uncovered");
+    // (Its clamp notes go to stderr, T1169.)
+    let out = ravl(&d, &["polars", "test.avl", "--alpha", "0", "-q"]);
+    assert_eq!(out.status.code(), Some(0));
+    let csv = text(&out.stdout);
+    let mut blank: Vec<usize> = csv
+        .lines()
+        .skip(1)
+        .filter(|l| l.split(',').nth(7) == Some(""))
+        .map(|l| l.split(',').next().unwrap().parse().unwrap())
+        .collect();
+    blank.dedup();
+    assert!(!blank.is_empty());
+    let out = ravl(&d, &["check", "test.avl"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let report = text(&out.stdout);
+    let notes: Vec<&str> = report
+        .lines()
+        .filter(|l| l.starts_with("test.polars: note: "))
+        .collect();
+    assert_eq!(notes.len(), 1, "{report}");
+    let line = notes[0];
+    let list = line
+        .strip_prefix("test.polars: note: no section polar covers strips ")
+        .and_then(|r| r.strip_suffix(" (they keep the CDCL or zero profile drag)"))
+        .unwrap_or_else(|| panic!("{line}"));
+    let mut named = Vec::new();
+    for part in list.split(", ") {
+        match part.split_once('-') {
+            Some((a, b)) => named.extend(a.parse::<usize>().unwrap()..=b.parse().unwrap()),
+            None => named.push(part.parse().unwrap()),
+        }
+    }
+    assert_eq!(named, blank);
+    let out = ravl(&d, &["check", "testcdcl-section.avl"]);
+    assert_eq!(out.status.code(), Some(0));
+    let report = text(&out.stdout);
+    assert!(report.contains("testcdcl-section.polars: 2 of 2 sections have a polar"));
+    assert!(!report.contains("note: no section polar"), "{report}");
+}
+
+/// T1177: `--strips LIST` keeps those strips' rows, in the order given,
+/// byte for byte as the full output has them (CSV and JSON); a strip past
+/// the lattice's count is one error line (exit code 1); a malformed list
+/// is a usage error (exit code 2).
+#[test]
+fn strips_pick_rows() {
+    let d = scratch("strips");
+    let all = ravl(&d, &["polars", "test.avl", "--alpha", "0,4", "-q"]);
+    assert_eq!(all.status.code(), Some(0));
+    let all = text(&all.stdout);
+    let rows_of = |j: usize| -> Vec<&str> {
+        all.lines()
+            .skip(1)
+            .filter(|l| l.split(',').next() == Some(&j.to_string()))
+            .collect()
+    };
+    let some = ravl(
+        &d,
+        &[
+            "polars", "test.avl", "--alpha", "0,4", "-q", "--strips", "13-14,2",
+        ],
+    );
+    assert_eq!(some.status.code(), Some(0), "{}", text(&some.stderr));
+    let mut want = String::from("strip,re,mach,alpha,cl,cd,cm,table_cd,table_cm\n");
+    for j in [13, 14, 2] {
+        let rows = rows_of(j);
+        assert_eq!(rows.len(), 2);
+        for r in rows {
+            want.push_str(r);
+            want.push('\n');
+        }
+    }
+    assert_eq!(text(&some.stdout), want);
+    // The JSON holds the same strips, per alpha.
+    let json = ravl(
+        &d,
+        &[
+            "polars", "test.avl", "--alpha", "0,4", "-q", "--strips", "13-14,2", "--json",
+        ],
+    );
+    let v: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    for a in v["alphas"].as_array().unwrap() {
+        let strips: Vec<u64> = a["strips"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["strip"].as_u64().unwrap())
+            .collect();
+        assert_eq!(strips, [13, 14, 2]);
+    }
+    // Two alphas: two rows per strip.
+    let count = all.lines().skip(1).count() / 2;
+    let past = (count + 1).to_string();
+    let out = ravl(
+        &d,
+        &[
+            "polars", "test.avl", "--alpha", "0", "-q", "--strips", &past,
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(text(&out.stdout), "");
+    assert_eq!(
+        text(&out.stderr),
+        format!("ravl polars: test.avl has {count} strips, not {past}\n")
+    );
+    for bad in ["0", "3-1", "all", "1,,2", "x"] {
+        let out = ravl(&d, &["polars", "test.avl", "--alpha", "0", "--strips", bad]);
+        assert_eq!(out.status.code(), Some(2), "{bad}");
+        assert_eq!(text(&out.stdout), "", "{bad}");
+    }
+}
+
+/// T1178: `--polars FILE` reads that side file instead of NAME.polars:
+/// the output equals the one with NAME.polars beside the .avl file byte
+/// for byte, the JSON names the file as given; a missing file is one
+/// error line naming it.
+#[test]
+fn side_file_from_elsewhere() {
+    let d = scratch("side");
+    std::fs::copy(d.join("test.avl"), d.join("bare.avl")).unwrap();
+    std::fs::copy(d.join("test.run"), d.join("bare.run")).unwrap();
+    std::fs::copy(d.join("test.polars"), d.join("other.polars")).unwrap();
+    let args = ["--alpha", "0,3", "-q"];
+    let beside = ravl(&d, &[&["polars", "test.avl"][..], &args].concat());
+    assert_eq!(beside.status.code(), Some(0));
+    let given = ravl(
+        &d,
+        &[
+            &["polars", "bare.avl", "--polars", "other.polars"][..],
+            &args,
+        ]
+        .concat(),
+    );
+    assert_eq!(given.status.code(), Some(0), "{}", text(&given.stderr));
+    assert_eq!(text(&given.stdout), text(&beside.stdout));
+    assert_eq!(
+        text(&given.stderr),
+        text(&beside.stderr).replace("test.avl", "bare.avl")
+    );
+    let json = ravl(
+        &d,
+        &[
+            &["polars", "bare.avl", "--polars", "other.polars", "--json"][..],
+            &args,
+        ]
+        .concat(),
+    );
+    let v: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(v["polars"], "other.polars");
+    let beside_json = ravl(&d, &[&["polars", "test.avl", "--json"][..], &args].concat());
+    let w: serde_json::Value = serde_json::from_slice(&beside_json.stdout).unwrap();
+    assert_eq!(v["alphas"], w["alphas"]);
+    // A given file wins over NAME.polars beside the .avl file.
+    std::fs::write(d.join("bare.polars"), "# nothing\n").unwrap();
+    let again = ravl(
+        &d,
+        &[
+            &["polars", "bare.avl", "--polars", "other.polars"][..],
+            &args,
+        ]
+        .concat(),
+    );
+    assert_eq!(text(&again.stdout), text(&beside.stdout));
+    let out = ravl(
+        &d,
+        &[
+            "polars",
+            "bare.avl",
+            "--polars",
+            "missing.polars",
+            "--alpha",
+            "0",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(text(&out.stdout), "");
+    let os = std::fs::read(d.join("missing.polars")).unwrap_err();
+    assert_eq!(
+        text(&out.stderr).lines().last(),
+        Some(format!("ravl polars: can't read missing.polars: {os}").as_str())
+    );
+}
+
+/// T1179: `--mach M` sweeps at Mach M: testcdcl-section at 0.3 equals the
+/// library's CSV for its run file with Mach 0.3 byte for byte, every row's
+/// mach is 0.3, and each alpha's note names every strip's Mach number
+/// (the tables stop at Mach 0).
+#[test]
+fn mach_replaces_the_run_cases() {
+    let d = scratch("mach");
+    let run = std::fs::read_to_string(d.join("testcdcl-section.run")).unwrap();
+    let edited = run.replacen(" Mach      =   0.00000", " Mach      =   0.30000", 1);
+    assert_ne!(run, edited);
+    std::fs::write(d.join("fast.run"), &edited).unwrap();
+    std::fs::copy(d.join("testcdcl-section.avl"), d.join("fast.avl")).unwrap();
+    std::fs::copy(d.join("testcdcl-section.polars"), d.join("fast.polars")).unwrap();
+    let want = library(&d, "fast", &[0.0, 4.0]);
+    let out = ravl(
+        &d,
+        &[
+            "polars",
+            "testcdcl-section.avl",
+            "--alpha",
+            "0,4",
+            "--mach",
+            "0.3",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let csv = text(&out.stdout);
+    assert_eq!(csv, want);
+    assert!(
+        csv.lines()
+            .skip(1)
+            .all(|l| l.split(',').nth(2) == Some("0.3"))
+    );
+    assert_eq!(
+        text(&out.stderr),
+        [0, 4]
+            .map(|a| format!(
+                "ravl polars: warning: run case 1 of testcdcl-section.avl at alpha {a}: \
+                 section polars read past their tables' edges (Mach number on strips 1-10)\n"
+            ))
+            .concat()
+    );
+    // Without --mach the sweep is the run case's (Mach 0).
+    let plain = ravl(&d, &["polars", "testcdcl-section.avl", "--alpha", "0,4"]);
+    assert_ne!(text(&plain.stdout), csv);
+}
+
+/// T1202: `--beta DEG` sweeps at that sideslip: testcdcl-section at beta
+/// 5 equals the library's CSV at points with that beta byte for byte, and
+/// every strip's cl differs from the level sweep's.
+#[test]
+fn beta_replaces_the_run_cases() {
+    let d = scratch("beta");
+    let (want, _) = library_at(&d, "testcdcl-section", &[0.0, 4.0], &|p| {
+        p.beta = 5f64.to_radians();
+    });
+    let out = ravl(
+        &d,
+        &[
+            "polars",
+            "testcdcl-section.avl",
+            "--alpha",
+            "0,4",
+            "--beta",
+            "5",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stdout), want);
+    // The cl column of strip j at alpha 4.
+    let cl = |csv: &str, j: usize| -> f64 {
+        csv.lines()
+            .skip(1)
+            .find(|l| {
+                let f: Vec<&str> = l.split(',').collect();
+                f[0] == j.to_string() && f[3] == "4"
+            })
+            .unwrap()
+            .split(',')
+            .nth(4)
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    let level = ok(&d, &["polars", "testcdcl-section.avl", "--alpha", "0,4"]);
+    let yawed = text(&out.stdout);
+    // testcdcl-section is a half wing on a symmetry plane: the sideslip
+    // changes every strip's cl at alpha 4 (cos beta in the flow).
+    for j in 1..=10 {
+        assert!((cl(&level, j) - cl(&yawed, j)).abs() > 1e-6, "{j}");
+    }
+}
+
+/// T1203: `--control NAME=DEG` sets the deflection on every point:
+/// test.avl with flap 10 equals the library's CSV at points with that
+/// deflection (after the trim) byte for byte; an unknown name is one error
+/// line listing the case's controls, exit code 1.
+#[test]
+fn control_deflection_on_every_point() {
+    let d = scratch("control");
+    let (want, _) = library_at(&d, "test", &[0.0, 4.0], &|p| p.delcon[0] = 10.0);
+    let out = ravl(
+        &d,
+        &[
+            "polars",
+            "test.avl",
+            "--alpha",
+            "0,4",
+            "--control",
+            "flap=10",
+            "-q",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stdout), want);
+    let plain = ravl(&d, &["polars", "test.avl", "--alpha", "0,4", "-q"]);
+    assert_ne!(text(&plain.stdout), want);
+    let out = ravl(
+        &d,
+        &[
+            "polars",
+            "test.avl",
+            "--alpha",
+            "0",
+            "--control",
+            "slat=10",
+            "-q",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(text(&out.stdout), "");
+    assert_eq!(
+        text(&out.stderr),
+        "ravl polars: --control slat=10: test.avl has no control named \"slat\" \
+         (its controls: flap, aileron, elevator, rudder)\n"
+    );
+}
+
+/// T1207: `--timing` prints each case's stages on stderr, in the order
+/// they run (the trim when the case needs one, the setup, the sweep), then
+/// the total; stdout is unchanged byte for byte.
+#[test]
+fn timing_names_the_stages() {
+    let d = scratch("timing");
+    for (name, trim) in [("test", true), ("testcdcl-section", false)] {
+        let file = format!("{name}.avl");
+        let plain = ravl(&d, &["polars", &file, "--alpha", "0,4", "-q"]);
+        let timed = ravl(&d, &["polars", &file, "--alpha", "0,4", "-q", "--timing"]);
+        assert_eq!(timed.status.code(), Some(0));
+        assert_eq!(text(&timed.stdout), text(&plain.stdout), "{name}");
+        let err = text(&timed.stderr);
+        let stages: Vec<&str> = err
+            .lines()
+            .filter_map(|l| l.strip_prefix("ravl polars: case 1: "))
+            .map(|l| {
+                let (stage, ms) = l.rsplit_once(' ').unwrap();
+                assert_eq!(ms, "ms", "{l}");
+                let (stage, value) = stage.rsplit_once(' ').unwrap();
+                assert!(value.parse::<f64>().unwrap() >= 0.0, "{l}");
+                stage
+            })
+            .collect();
+        let mut want = Vec::new();
+        if trim {
+            want.push("trim (EXEC: setup and Newton steps)");
+        }
+        want.extend([
+            "setup (AIC, LU, unit solutions, velocity matrices)",
+            "sweep (the polar solves of every alpha, the strips' polars)",
+            "total",
+        ]);
+        assert_eq!(stages, want, "{name}");
+    }
+}

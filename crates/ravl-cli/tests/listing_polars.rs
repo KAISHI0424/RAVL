@@ -1,0 +1,114 @@
+//! T1111: `--polars FILE` on `ravl derivs`, `ravl hinge` and `ravl shear`
+//! solves (and trims) as `ravl solve --polars` does.
+//!
+//! - test.avl with `tests/data/polars/test.run` (alpha 4, elevator
+//!   trimmed for Cm 0, 30 m/s at 1.225 kg/m^3) and `test.polars`: each
+//!   command's output equals `ravl solve --polars --listing` of its
+//!   listing (ST, HM, VM) byte for byte, with the same clamp warning on
+//!   stderr, and differs from the output without the polars (the polars'
+//!   section moments move the trimmed elevator: 9.286 to 8.565 degrees).
+//! - `--json` names the side file (`polars`) and its numbers differ from
+//!   the plain JSON's; without the flag there is no `polars` key.
+
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use assert_cmd::Command;
+use ravl_testdata::{runs_dir, workspace_root};
+
+fn ravl(dir: &Path, args: &[&str]) -> Output {
+    Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn text(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
+}
+
+/// A folder with test.avl and its airfoil, tests/data/polars' test.run,
+/// test.polars and CSVs.
+fn scratch(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ravl-listing-polars-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), d.join(f)).unwrap();
+    }
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["test.run", "test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(data.join(f), d.join(f)).unwrap();
+    }
+    d
+}
+
+/// Exit code 0: stdout and stderr.
+fn ok(dir: &Path, args: &[&str]) -> (String, String) {
+    let out = ravl(dir, args);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{args:?}: {}",
+        text(&out.stderr)
+    );
+    (text(&out.stdout), text(&out.stderr))
+}
+
+const CLAMPS: &str = "warning: run case 1 of test.avl: section polars read past their \
+tables' edges (lift coefficient on strips 1-10, 13-22, 25, 31; Reynolds number on strips 1-2, \
+13-14)\n";
+
+#[test]
+fn listings_equal_the_polar_solve() {
+    let d = scratch("text");
+    for (cmd, listing) in [("derivs", "st"), ("hinge", "hm"), ("shear", "vm")] {
+        let (with, err) = ok(&d, &[cmd, "test.avl", "--polars", "test.polars"]);
+        assert_eq!(err, format!("ravl {cmd}: {CLAMPS}"), "{cmd}");
+        let (want, solve_err) = ok(
+            &d,
+            &[
+                "solve",
+                "test.avl",
+                "--polars",
+                "test.polars",
+                "--listing",
+                listing,
+            ],
+        );
+        assert_eq!(solve_err, format!("ravl solve: {CLAMPS}"));
+        assert_eq!(with, want, "{cmd}");
+        let (plain, plain_err) = ok(&d, &[cmd, "test.avl"]);
+        assert_eq!(plain_err, "", "{cmd}");
+        assert_ne!(with, plain, "{cmd}");
+        if cmd == "hinge" {
+            let deflection = |t: &str| {
+                t.lines()
+                    .find(|l| l.trim_start().starts_with("elevator"))
+                    .unwrap()
+                    .split_whitespace()
+                    .nth(2)
+                    .unwrap()
+                    .to_string()
+            };
+            assert_eq!(deflection(&plain), "9.286");
+            assert_eq!(deflection(&with), "8.565");
+        }
+    }
+}
+
+#[test]
+fn json_names_the_side_file() {
+    let d = scratch("json");
+    for cmd in ["derivs", "hinge", "shear"] {
+        let (with, _) = ok(&d, &[cmd, "test.avl", "--polars", "test.polars", "--json"]);
+        let (plain, _) = ok(&d, &[cmd, "test.avl", "--json"]);
+        let with: serde_json::Value = serde_json::from_str(&with).unwrap();
+        let plain: serde_json::Value = serde_json::from_str(&plain).unwrap();
+        assert_eq!(with["polars"], "test.polars", "{cmd}");
+        assert!(plain.get("polars").is_none(), "{cmd}");
+        assert_ne!(with["cases"], plain["cases"], "{cmd}");
+    }
+}

@@ -22,13 +22,24 @@
       "items": {
         "$ref": "#/$defs/skipped"
       }
+    },
+    "system": {
+      "enum": [
+        "full",
+        "approximate"
+      ]
+    },
+    "rate_terms": {
+      "const": true,
+      "description": "ravl modes --rate-terms: the systems hold the alpha-dot and beta-dot terms (T1107)."
     }
   },
   "required": [
     "file",
     "run",
     "cases",
-    "skipped"
+    "skipped",
+    "system"
   ],
   "additionalProperties": false,
   "$defs": {

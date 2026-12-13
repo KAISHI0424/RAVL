@@ -157,7 +157,8 @@ fn samples_at_avls_state() {
         let file = format!("{name}.avl");
         let mut args = vec![file.as_str()];
         args.extend(state.iter().map(String::as_str));
-        let (_, got) = shear_mrf(&dir, &format!("avl-{name}"), &args);
+        // Its own scratch name: the tests run in parallel in one process.
+        let (_, got) = shear_mrf(&dir, &format!("ref-{name}"), &args);
         let want = std::fs::read_to_string(outputs_dir().join(format!("{name}/mrf/vm-1.txt")))
             .unwrap()
             .replace("\r\n", "\n");

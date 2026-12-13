@@ -160,39 +160,11 @@ fn strip_and_vortex_counts_match_avl_on_every_sample() {
     // Every file AVL loaded and RAVL loads (as in T254): all 55 samples.
     assert_eq!(runs, 55);
     assert_eq!(checked, 442);
-    assert_eq!((meshed, images, big), (440, 249, 2));
-    // AVL loads these, and the counts above match it, but RAVL's mesh
-    // refuses a surface without chordwise vortices ...
-    assert_eq!(
-        no_mesh,
-        [
-            "nvmax/b16_zero_chord_ydup.avl: surface Tail: no chordwise vortices (Nchordwise is 0)",
-            "nvmax/b17_negative_chord_ydup.avl: surface Tail: no chordwise vortices (Nchordwise is 0)",
-        ]
-    );
-    // ... and its layout check calls a body with fewer than two nodes short
-    // and a surface with no strips empty. Both are T608.
-    assert_eq!(
-        invalid,
-        [
-            "empty-bodies/e01_nbody0.avl: ShortBody { body: 0, found: 0 }",
-            "empty-bodies/e02_nbody0_ydup.avl: ShortBody { body: 0, found: 0 }",
-            "empty-bodies/e03_nbody0_ydup_after_ydup_body.avl: ShortBody { body: 2, found: 0 }",
-            "empty-bodies/e04_nbody_minus1.avl: ShortBody { body: 0, found: 0 }",
-            "empty-bodies/e05_nbody_minus1_ydup.avl: ShortBody { body: 0, found: 0 }",
-            "empty-bodies/e06_nbody_minus5_ydup.avl: ShortBody { body: 0, found: 0 }",
-            "empty-bodies/e07_nbody0_ydup_then_body.avl: ShortBody { body: 0, found: 0 }",
-            "empty-bodies/e08_nbody1_ydup.avl: ShortBody { body: 0, found: 1 }",
-            "empty-bodies/e09_nbody0_ydup_offset_plane.avl: ShortBody { body: 0, found: 0 }",
-            "empty-bodies/e10_nbody0_no_bfile_ydup.avl: ShortBody { body: 0, found: 0 }",
-            "no-bfile/n06_zero_strip_surface.avl: EmptySurface { surface: 0 }",
-            "nspan-negative/g01_first_m1.avl: EmptySurface { surface: 0 }",
-            "nspan-negative/g09_rounds_to_zero.avl: EmptySurface { surface: 0 }",
-            "nspan-negative/g10_minus_half.avl: EmptySurface { surface: 0 }",
-            "nspan-surface/u_nsm3_sec2.avl: EmptySurface { surface: 0 }",
-            "nspan-zero/z04_all.avl: EmptySurface { surface: 0 }",
-        ]
-    );
+    assert_eq!((meshed, images, big), (442, 249, 2));
+    // RAVL's mesh takes every file it loads, as AVL does (T608): surfaces
+    // without chordwise vortices or strips, and bodies under two nodes.
+    assert!(no_mesh.is_empty(), "{no_mesh:#?}");
+    assert!(invalid.is_empty(), "{invalid:#?}");
     // AVL loads these and RAVL refuses them (T219): negative section Nspan.
     assert_eq!(
         not_loaded,

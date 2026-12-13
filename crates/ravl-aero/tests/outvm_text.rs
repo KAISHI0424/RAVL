@@ -21,7 +21,7 @@ use ravl_aero::{
     references, shear_bending, shear_bending_mrf, shear_bending_text, total_force_values,
 };
 use ravl_io::fortran_fmt::fortran_es;
-use ravl_testdata::{CommandFormat, SIDESLIP_CASES, SOLVER_CASES};
+use ravl_testdata::{CommandFormat, IMAGE_CASES, SIDESLIP_CASES, SOLVER_CASES};
 
 /// Lines of the six text files, and how many of them RAVL's own text equals
 /// byte for byte (with glibc).
@@ -34,6 +34,9 @@ const COVERED_S: (usize, usize) = (222, 222);
 const NOISE: usize = 64;
 /// The same at the sideslipped state.
 const NOISE_S: usize = 0;
+/// Lines and noise rows of the Z-image sample (T724).
+const COVERED_Z: (usize, usize) = (75, 75);
+const NOISE_Z: usize = 0;
 
 /// RAVL's own MRF numbers against AVL's, relative to each line's largest
 /// (at least 1).
@@ -300,4 +303,22 @@ fn the_sideslipped_vm_listings_are_avls() {
     }
     assert_lines_covered("byte-for-byte lines", total, COVERED_S);
     assert_glibc_count("rows of rounding noise", noise, NOISE_S);
+}
+
+/// T724: the same checks on a sample with an image plane: hers-zsym05, a
+/// wing above a `Z` ground image (`IZSYM = 1`). (testdes, among the six
+/// above, has a `Y` image, `IYSYM = 1`.)
+#[test]
+fn the_vm_listings_with_a_z_image_are_avls() {
+    let (mut total, mut noise) = ((0, 0), 0);
+    for name in IMAGE_CASES {
+        let (lines, exact, n, worst) = check(Source::first(name));
+        eprintln!(
+            "{name}: {exact} of {lines} lines byte for byte, {n} of noise, worst MRF error {worst:e}"
+        );
+        total = (total.0 + lines, total.1 + exact);
+        noise += n;
+    }
+    assert_lines_covered("byte-for-byte lines", total, COVERED_Z);
+    assert_glibc_count("rows of rounding noise", noise, NOISE_Z);
 }

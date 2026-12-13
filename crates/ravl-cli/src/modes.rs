@@ -17,7 +17,7 @@ use std::process::ExitCode;
 
 use ravl_aero::references;
 use ravl_cli::cli::CaseArg;
-use ravl_cli::dynamics::{Loaded, Outcome, session_systems};
+use ravl_cli::dynamics::{Loaded, Outcome, session_systems_opts};
 use ravl_dyn::eigen::{Mode, eigenmodes};
 use ravl_dyn::listing::mode_summary;
 use ravl_dyn::names::mode_infos;
@@ -35,7 +35,19 @@ use crate::solve::{number, run_file};
 /// run cases from the `.run` file beside it (which must hold some), the
 /// lattice and `UNITL`. `Err` with the exit code after printing why.
 pub(crate) fn load(path: &Path, quiet: bool, command: &str) -> Result<Loaded, ExitCode> {
+    load_with_run(path, None, quiet, command)
+}
+
+/// [`load`] with the run cases read from `run` instead of the `.run` file
+/// beside the configuration, when given (`ravl polars --run`, T1170).
+pub(crate) fn load_with_run(
+    path: &Path,
+    run: Option<&Path>,
+    quiet: bool,
+    command: &str,
+) -> Result<Loaded, ExitCode> {
     let name = path.display().to_string();
+    let run_path = run.map_or_else(|| companion_path(path, "run"), Path::to_path_buf);
     let fail = |msg: String| {
         eprintln!("ravl {command}: {msg}");
         ExitCode::FAILURE
@@ -57,18 +69,20 @@ pub(crate) fn load(path: &Path, quiet: bool, command: &str) -> Result<Loaded, Ex
             .lock()
             .write_all(&warning_lines(&name, &file, latin1));
     }
-    let run = match run_file(
-        &companion_path(path, "run"),
-        &file.control_name_bytes(),
-        quiet,
-    ) {
+    // `--run FILE`: that file must exist (as `ravl solve --run`, T903).
+    if let Some(p) = run
+        && let Err(e) = std::fs::read(p)
+    {
+        return Err(fail(format!("can't read {}: {e}", p.display())));
+    }
+    let run = match run_file(&run_path, &file.control_name_bytes(), quiet) {
         Ok(r) => r,
         Err(msg) => {
             eprintln!("{msg}");
             return Err(ExitCode::FAILURE);
         }
     };
-    let run_name = companion_path(path, "run").display().to_string();
+    let run_name = run_path.display().to_string();
     let RunFile::Read { tables, .. } = &run else {
         return Err(fail(format!(
             "{run_name}: can't be read; the eigenvalues need its run cases (mass, \
@@ -126,13 +140,22 @@ pub(crate) fn wanted_cases(case: CaseArg, n: usize, run_name: &str) -> Result<Ve
 /// instead (`ravl_dyn::listing::mode_summary`: name, eigenvalue, natural
 /// frequency, damping ratio, period, time to half or double), the cases
 /// separated by a blank line.
+///
+/// With `approximate` (task T1057) every output takes each case's system
+/// by Etkin's approximate expressions instead (the MODE menu's `C`
+/// command after `N`: `APPMAT` at the trimmed state).
+///
+/// With `rate_terms` (task T1107) each system has the alpha-dot and
+/// beta-dot terms (the `O` menu's `RT` switch); the JSON says so with
+/// `"rate_terms": true`.
 pub fn run(
     path: &Path,
     case: CaseArg,
-    json: bool,
+    (json, table): (bool, bool),
     eig: Option<&Path>,
     quiet: bool,
-    table: bool,
+    (approximate, rate_terms): (bool, bool),
+    polars: Option<&Path>,
 ) -> ExitCode {
     let name = path.display().to_string();
     let fail = |msg: String| {
@@ -152,7 +175,16 @@ pub fn run(
         Ok(w) => w,
         Err(msg) => return fail(msg),
     };
-    let outcomes = match session_systems(&loaded, &wanted) {
+    // T1116: each case trimmed with the section polars from a fresh
+    // session, as `ravl trim --polars` trims it.
+    let outcomes = match polars {
+        Some(side) => match crate::solve::read_polars(side, &loaded.file, path) {
+            Ok(p) => ravl_cli::dynamics::polar_systems(&loaded, &wanted, (&p.span, p.scales)),
+            Err(msg) => return fail(msg),
+        },
+        None => session_systems_opts(&loaded, &wanted, approximate, rate_terms),
+    };
+    let outcomes = match outcomes {
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };
@@ -235,12 +267,16 @@ pub fn run(
             .iter()
             .map(|(k, lines)| serde_json::json!({"case": k, "message": lines[0]}))
             .collect();
-        let v = serde_json::json!({
+        let mut v = serde_json::json!({
             "file": name,
             "run": run_name,
             "cases": cases,
             "skipped": skipped,
+            "system": if approximate { "approximate" } else { "full" },
         });
+        if rate_terms {
+            v["rate_terms"] = serde_json::Value::Bool(true);
+        }
         format!("{v}\n")
     } else if table {
         for (_, lines) in &skipped {
@@ -342,11 +378,29 @@ fn run_title(run: &RunFile, k: usize) -> String {
 /// `ravl_dyn::animation::frames_csv` into `DIR/NAME_mode<k>.csv` (k from
 /// 1, in the eigenmodes' order), `DIR` made if missing; stdout lists each
 /// file and its mode's name (`mode_infos`).
-pub fn animate(path: &Path, case: CaseArg, dir: &Path, quiet: bool) -> ExitCode {
+///
+/// `times` (task T943) are the movie's frame step and length, the MODE
+/// menu's `T` values `DTMOVIE` and `TMOVIE`; settings that give no frames
+/// are refused before any work with `FrameError`'s text.
+pub fn animate(
+    path: &Path,
+    case: CaseArg,
+    dir: &Path,
+    quiet: bool,
+    (dt_frame, movie_time): (f64, f64),
+) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("ravl modes: {msg}");
         ExitCode::FAILURE
     };
+    let mut session = ravl_dyn::modemenu::ModeSession::default();
+    session.time.settings.dt_frame = dt_frame;
+    session.time.settings.movie_time = movie_time;
+    if let Err(e) = ravl_dyn::modetime::movie_frames(&session.time.settings) {
+        return fail(format!(
+            "--dt-frame {dt_frame}, --movie-time {movie_time}: {e}"
+        ));
+    }
     let loaded = match load(path, quiet, "modes") {
         Ok(l) => l,
         Err(code) => return code,
@@ -373,7 +427,7 @@ pub fn animate(path: &Path, case: CaseArg, dir: &Path, quiet: bool) -> ExitCode 
         &loaded.run,
         k - 1,
         loaded.unitl,
-        &ravl_dyn::modemenu::ModeSession::default(),
+        &session,
     ) {
         Ok(a) => a,
         Err(e) => {

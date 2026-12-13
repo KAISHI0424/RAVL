@@ -86,8 +86,9 @@ fn scratch(tag: &str) -> PathBuf {
 #[test]
 fn every_reference_file_agrees_with_itself() {
     let files = mrf_files();
-    // 54 files at the first run case, 22 at the sideslipped state (T390).
-    assert_eq!(files.len(), 76);
+    // 54 files at the first run case, 22 at the sideslipped state (T390),
+    // 20 at run case 2 of bd and supra (T727), 11 of hers-zsym05 (T724).
+    assert_eq!(files.len(), 107);
     let dir = scratch("self");
     for f in &files {
         let t = std::fs::read_to_string(f).unwrap().replace("\r\n", "\n");

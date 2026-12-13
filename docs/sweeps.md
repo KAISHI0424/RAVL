@@ -1,7 +1,8 @@
 # Parametric sweeps
 
 RAVL solves many states of one geometry quickly (improvement plan Wave
-B). This page shows the library path; a CLI and a sweep file come later.
+B). This page shows the library path and `ravl grid`, its command line
+(below); a sweep file comes later.
 
 ## The pieces
 
@@ -83,6 +84,48 @@ for (p, r) in points.iter().zip(&back) {
 }
 ```
 
+## Sweep files
+
+A sweep file (TOML, described in docs/sweep.md) lists parameters by name.
+`bind_points` sets each point's values on a base run case
+(`ravl_aero::exec::CaseValues`) by the names of `RUN_CASE_NAMES`
+(`alpha`, `beta` in degrees, `pb2V`, `qc2V`, `rb2V`, `Mach`, `CDo`), then
+the file's control and design names; any other name gives a `BindError`
+with the parameter's line. `sweep_file_csv` solves the bound points
+(`solve_grid`, one call per set of design changes) and writes one row per
+point: the parameters' values, the `[output]` columns (any of `OUTPUTS`
+and `DERIVATIVES`, `OUTPUTS` when none are given) and `error`; an unknown
+column gives a `SweepFileError`.
+
+`run_sweep_file` does it all from the sweep file's path: it loads the
+`model` with its `mass` and `run` files (relative to the sweep file's
+folder; the `.avl` file's companions when not named), takes run case
+`case` (or 1) as the base (`ravl_aero::exec::case_values`) and returns
+`sweep_file_csv`'s text. A `RunSweepError` names an unreadable file by its
+resolved path and refuses a base case that needs trim with AVL's names
+(`alpha -> CL needs trim`). A sweep with more points than its `max_points`
+is refused before anything is loaded. Its `fast` argument (`Option<bool>`) picks the
+solve path; `None` takes the file's `fast` key (default `false`). `run_sweep_file_to` also writes the text to
+the `[output]` `csv` file (resolved from the sweep file's folder) and
+returns a `SweepOutput`: `SweepOutput::Written` with its path, or `SweepOutput::Text` when
+no `csv` is named; nothing is written when the sweep fails.
+`sweep_file_csv_with` and `run_sweep_file_with` take a
+`progress(done, total)` callback, called after each set of design changes
+is solved (the last call is `(total, total)`; none for a refused sweep).
+The `ravl sweep` command only wires it up.
+
+## From the command line
+
+`ravl grid FILE.avl --vary VAR=FROM:TO:COUNT ...` runs `grid` and
+`solve_grid` about a run case's state (trimmed first when the case needs
+it, as `ravl solve` trims) and prints `table_csv`. The variables are
+`alpha` and `beta` (degrees), the rotation rate `wx`, `wy`, `wz` (geometry
+axes, per unit speed and length), `mach`, `xref` and the controls by name
+(degrees); `--fast` takes the fast path, `--derivatives` adds the
+derivative columns, `--states TABLE.csv` solves the states a table lists
+again (`read_table_csv`), and a state that fails keeps its error in the
+table (exit code 1). Recipes are in [cli-recipes.md](cli-recipes.md#grids-of-states).
+
 ## Tests
 
 - `prepared_batch.rs`, `prepared_fast.rs`: the batch and the fast path.
@@ -93,3 +136,6 @@ for (p, r) in points.iter().zip(&back) {
 - `sweep_solve_grid.rs`: Mach and Xref sweeps against single solves.
 - `prepared_moved.rs`: a moved setup against a fresh one.
 - `batch_listings.rs`: one MRF file per state.
+- `sweep_bind.rs`: sweep-file names set their fields; unknown names.
+- `sweep_file_solve.rs`: sweep-file rows against `solve_grid`.
+- `sweep_file_run.rs`: a sweep file run from its path (tests/data/sweepfile).

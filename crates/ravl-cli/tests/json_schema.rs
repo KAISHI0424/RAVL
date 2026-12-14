@@ -2635,3 +2635,22 @@ fn locus_nulls_are_the_dashes() {
     assert!(nulls > 0);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1397: `ravl response --help` says what `--json` holds.
+#[test]
+fn response_help_names_the_json() {
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .args(["response", "--help"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let help = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        help.contains(
+            "With --json the series are the CSV's numbers bit for bit, and with --degrees the \
+             angle and rate columns carry _deg in columns too"
+        ),
+        "{help}"
+    );
+}

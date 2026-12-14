@@ -978,6 +978,9 @@ pub enum Command {
     /// state-space system `ravl modes` uses, about the case trimmed as
     /// AVL's session does) after a control step or doublet, or a step
     /// gust, from rest, as CSV: the time, then the twelve states
+    ///
+    /// With --json the series are the CSV's numbers bit for bit, and with
+    /// --degrees the angle and rate columns carry _deg in columns too
     Response {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit and the mass, beside it)

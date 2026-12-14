@@ -7,6 +7,8 @@ ravl\-response \- Print the time history of a run case\*(Aqs linear dynamics (th
 \fBravl response\fR [\fB\-\-case\fR] [\fB\-\-control\fR] [\fB\-\-gust\fR] [\fB\-\-doublet\fR] [\fB\-\-time\fR] [\fB\-\-dt\fR] [\fB\-\-degrees\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-step\fR> <\fIFILE\fR> 
 .SH DESCRIPTION
 Print the time history of a run case\*(Aqs linear dynamics (the state\-space system `ravl modes` uses, about the case trimmed as AVL\*(Aqs session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states
+.PP
+With \-\-json the series are the CSV\*(Aqs numbers bit for bit, and with \-\-degrees the angle and rate columns carry _deg in columns too
 .SH OPTIONS
 .TP
 \fB\-\-case\fR \fI<N>\fR [default: 1]
@@ -86,7 +88,7 @@ Print one JSON object instead of the CSV: the file, run file and case, the CSV\*
 Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
-Print help
+Print help (see a summary with \*(Aq\-h\*(Aq)
 .TP
 \fB\-V\fR, \fB\-\-version\fR
 Print version

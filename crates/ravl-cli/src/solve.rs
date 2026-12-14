@@ -1133,25 +1133,46 @@ impl Model<'_> {
     }
 
     /// `--karman-tsien` (T1344): one warning naming the strips whose
-    /// Korn critical Mach number (`ravl_aero::compress::critical_mach`,
-    /// conventional kappa, the strip's cl and thickness ratio, its
-    /// quarter-chord sweep) the solve's Mach number passes, where the
-    /// rule no longer holds; nothing without the rule or in
-    /// `check --solve`.
+    /// Korn critical Mach number the solve's Mach number passes
+    /// ([`Model::critical_strips`]), where the rule no longer holds.
     fn warn_critical_mach(
         &self,
         case: usize,
         point: &ravl_aero::OperatingPoint,
         solution: &ravl_aero::Solution,
     ) -> Result<(), Stop> {
+        let past = self.critical_strips(case, point, solution)?;
+        if !past.is_empty() {
+            eprintln!(
+                "{}: warning: run case {case} of {}: Mach {} passes Korn's critical Mach on {} (the Karman-Tsien rule no longer holds there)",
+                self.command(),
+                self.name,
+                point.mach,
+                strip_runs(&past)
+            );
+        }
+        Ok(())
+    }
+
+    /// `--karman-tsien` (T1344): the strips (from 1) whose Korn critical
+    /// Mach number (`ravl_aero::compress::critical_mach`, conventional
+    /// kappa, the strip's cl from the spanloading and its thickness ratio,
+    /// its quarter-chord sweep) the state's Mach number passes; none
+    /// without the rule or in `check --solve`.
+    fn critical_strips(
+        &self,
+        case: usize,
+        point: &ravl_aero::OperatingPoint,
+        solution: &ravl_aero::Solution,
+    ) -> Result<Vec<usize>, Stop> {
         use ravl_aero::compress::{
             KAPPA_CONVENTIONAL, strip_critical_machs, strip_thickness_ratios,
         };
         let Some(polars) = &self.polars else {
-            return Ok(());
+            return Ok(Vec::new());
         };
         if !polars.span.karman_tsien || self.listings.check_solve {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let dir = self.path.parent().unwrap_or(Path::new(""));
         let t = strip_thickness_ratios(self.file, dir)
@@ -1161,18 +1182,36 @@ impl Model<'_> {
             .map(|r| r.cl)
             .collect();
         let critical = strip_critical_machs(self.mesh, &cl, &t, KAPPA_CONVENTIONAL);
-        let past: Vec<usize> = critical
+        Ok(critical
             .iter()
             .enumerate()
             .filter(|(_, m)| point.mach > **m)
             .map(|(j, _)| j + 1)
-            .collect();
+            .collect())
+    }
+
+    /// `ravl grid --karman-tsien` (T1346): one warning naming the strips
+    /// past Korn's critical Mach at any of the grid's solved states, each
+    /// state at its own Mach number.
+    fn warn_grid_critical_mach(
+        &self,
+        case: usize,
+        points: &[ravl_aero::OperatingPoint],
+        results: &[Result<ravl_aero::Solution, ravl_aero::SolveError>],
+    ) -> Result<(), Stop> {
+        let mut past: Vec<usize> = Vec::new();
+        for (p, r) in points.iter().zip(results) {
+            if let Ok(solution) = r {
+                past.extend(self.critical_strips(case, p, solution)?);
+            }
+        }
+        past.sort_unstable();
+        past.dedup();
         if !past.is_empty() {
             eprintln!(
-                "{}: warning: run case {case} of {}: Mach {} passes Korn's critical Mach on {} (the Karman-Tsien rule no longer holds there)",
+                "{}: warning: run case {case} of {}: states of the grid pass Korn's critical Mach on {} (the Karman-Tsien rule no longer holds there)",
                 self.command(),
                 self.name,
-                point.mach,
                 strip_runs(&past)
             );
         }
@@ -2225,6 +2264,7 @@ impl Model<'_> {
                         Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name))
                     })?;
                 self.warn_clamps(case, &clamps);
+                self.warn_grid_critical_mach(case, &points, &results)?;
                 (results, setups, Some(each))
             }
             None => {

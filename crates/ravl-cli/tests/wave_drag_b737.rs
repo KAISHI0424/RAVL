@@ -605,3 +605,77 @@ fn listings_use_the_wave_kappa() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1390: `ravl grid --kappa 0.95` rows name the strips `ravl solve
+/// --kappa 0.95` names at each row's state (both lists), and the kappa
+/// changes the lists of some row.
+#[test]
+fn grid_kappa_matches_solve() {
+    let dir = folder("grid-kappa");
+    let ravl = |args: &[&str]| -> serde_json::Value { json(&dir, args) };
+    let grid = |extra: &[&str]| {
+        ravl(
+            &[
+                &[
+                    "grid",
+                    "b737.avl",
+                    "--polars",
+                    "b737.polars",
+                    "--karman-tsien",
+                    "--vary",
+                    "mach=0.70:0.82:7",
+                    "--json",
+                ][..],
+                extra,
+            ]
+            .concat(),
+        )
+    };
+    let keys = ["critical_mach_strips", "near_critical_strips"];
+    let v = grid(&["--kappa", "0.95"]);
+    let plain = grid(&[]);
+    let controls: Vec<String> = v["controls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c.as_str().unwrap().to_string())
+        .collect();
+    let rows = v["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 7);
+    let mut changed = 0;
+    for (row, p) in rows.iter().zip(plain["rows"].as_array().unwrap()) {
+        let alpha = row["alpha"].as_f64().unwrap().to_degrees().to_string();
+        let mach = row["mach"].as_f64().unwrap().to_string();
+        let mut args: Vec<String> = [
+            "solve",
+            "b737.avl",
+            "--polars",
+            "b737.polars",
+            "--karman-tsien",
+            "--kappa",
+            "0.95",
+            "--json",
+            "--mach",
+            &mach,
+            "--alpha",
+            &alpha,
+        ]
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect();
+        for (name, d) in controls.iter().zip(row["delcon"].as_array().unwrap()) {
+            args.push("--control".into());
+            args.push(format!("{name}={}", d.as_f64().unwrap()));
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let s = ravl(&args);
+        for key in keys {
+            assert_eq!(row[key], s["cases"][0][key], "Mach {mach} {key}");
+        }
+        if keys.iter().any(|k| row[*k] != p[*k]) {
+            changed += 1;
+        }
+    }
+    assert!(changed > 0);
+    std::fs::remove_dir_all(dir).unwrap();
+}

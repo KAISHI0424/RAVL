@@ -2535,6 +2535,8 @@ fn locus_outputs() {
     for (sweep, parameter) in [
         (&["--speed", "20:30:3"][..], "velocity"),
         (&["--mass", "1:2:2"][..], "mass"),
+        // T1400: the level-flight speed sweep.
+        (&["--speed", "20:30:3", "--level"][..], "velocity"),
     ] {
         for extra in [&[][..], &["--polars", "test.polars"][..]] {
             let args = [&["locus", "test.avl", "-q"][..], sweep, extra].concat();

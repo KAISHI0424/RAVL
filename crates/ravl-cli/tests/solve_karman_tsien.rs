@@ -118,3 +118,49 @@ fn recipe_numbers() {
     assert!(page.contains("CDvis from 0.01472 to 0.01469"));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1344: with `--karman-tsien`, the strips whose Korn critical Mach the
+/// solve's Mach number passes are named on stderr (test.avl's trimmed
+/// case with test.polars): none at Mach 0 and 0.5, the inner wing at 0.7,
+/// most strips at 0.8 (each list holding the one before), and no such
+/// line without the switch.
+#[test]
+fn critical_mach_warning() {
+    let dir = folder("critical");
+    std::fs::copy(runs_dir().join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    let line = |mach: &str, kt: bool| -> Option<String> {
+        let mut args = vec![
+            "solve",
+            "test.avl",
+            "--polars",
+            "test.polars",
+            "--mach",
+            mach,
+        ];
+        if kt {
+            args.push("--karman-tsien");
+        }
+        let out = ravl(&dir, &args);
+        assert_eq!(out.status.code(), Some(0));
+        String::from_utf8_lossy(&out.stderr)
+            .lines()
+            .find(|l| l.contains("critical Mach"))
+            .map(str::to_string)
+    };
+    let head = "ravl solve: warning: run case 1 of test.avl: Mach";
+    let tail = "(the Karman-Tsien rule no longer holds there)";
+    assert_eq!(line("0", true), None);
+    assert_eq!(line("0.5", true), None);
+    assert_eq!(
+        line("0.7", true).unwrap(),
+        format!("{head} 0.7 passes Korn's critical Mach on strips 1-24 {tail}")
+    );
+    assert_eq!(
+        line("0.8", true).unwrap(),
+        format!("{head} 0.8 passes Korn's critical Mach on strips 1-24, 26-30, 32-41 {tail}")
+    );
+    for mach in ["0.7", "0.8"] {
+        assert_eq!(line(mach, false), None, "{mach}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

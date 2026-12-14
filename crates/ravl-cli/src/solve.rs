@@ -879,27 +879,33 @@ pub(crate) fn clamp_note(clamps: &ravl_aero::polar::StripClamps) -> String {
         if strips.is_empty() {
             continue;
         }
-        let mut runs: Vec<String> = Vec::new();
-        let mut k = 0;
-        while k < strips.len() {
-            let mut e = k;
-            while e + 1 < strips.len() && strips[e + 1] == strips[e] + 1 {
-                e += 1;
-            }
-            runs.push(if e == k {
-                strips[k].to_string()
-            } else {
-                format!("{}-{}", strips[k], strips[e])
-            });
-            k = e + 1;
-        }
-        let s = if strips.len() == 1 { "" } else { "s" };
-        parts.push(format!("{name} on strip{s} {}", runs.join(", ")));
+        parts.push(format!("{name} on {}", strip_runs(&strips)));
     }
     format!(
         "section polars read past their tables' edges ({})",
         parts.join("; ")
     )
+}
+
+/// `strip 3` or `strips 1-4, 9`: strip numbers (from 1, increasing) with
+/// their runs joined as `a-b`.
+pub(crate) fn strip_runs(strips: &[usize]) -> String {
+    let mut runs: Vec<String> = Vec::new();
+    let mut k = 0;
+    while k < strips.len() {
+        let mut e = k;
+        while e + 1 < strips.len() && strips[e + 1] == strips[e] + 1 {
+            e += 1;
+        }
+        runs.push(if e == k {
+            strips[k].to_string()
+        } else {
+            format!("{}-{}", strips[k], strips[e])
+        });
+        k = e + 1;
+    }
+    let s = if strips.len() == 1 { "" } else { "s" };
+    format!("strip{s} {}", runs.join(", "))
 }
 
 /// What `ravl grid` (T950) sweeps and how.
@@ -1126,6 +1132,53 @@ impl Model<'_> {
         }
     }
 
+    /// `--karman-tsien` (T1344): one warning naming the strips whose
+    /// Korn critical Mach number (`ravl_aero::compress::critical_mach`,
+    /// conventional kappa, the strip's cl and thickness ratio, its
+    /// quarter-chord sweep) the solve's Mach number passes, where the
+    /// rule no longer holds; nothing without the rule or in
+    /// `check --solve`.
+    fn warn_critical_mach(
+        &self,
+        case: usize,
+        point: &ravl_aero::OperatingPoint,
+        solution: &ravl_aero::Solution,
+    ) -> Result<(), Stop> {
+        use ravl_aero::compress::{
+            KAPPA_CONVENTIONAL, strip_critical_machs, strip_thickness_ratios,
+        };
+        let Some(polars) = &self.polars else {
+            return Ok(());
+        };
+        if !polars.span.karman_tsien || self.listings.check_solve {
+            return Ok(());
+        }
+        let dir = self.path.parent().unwrap_or(Path::new(""));
+        let t = strip_thickness_ratios(self.file, dir)
+            .map_err(|e| Stop::Error(format!("run case {case} of {}: {e}", self.name)))?;
+        let cl: Vec<f64> = ravl_aero::outsurf::spanload_rows(self.mesh, solution, point.xyz_ref)
+            .iter()
+            .map(|r| r.cl)
+            .collect();
+        let critical = strip_critical_machs(self.mesh, &cl, &t, KAPPA_CONVENTIONAL);
+        let past: Vec<usize> = critical
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| point.mach > **m)
+            .map(|(j, _)| j + 1)
+            .collect();
+        if !past.is_empty() {
+            eprintln!(
+                "{}: warning: run case {case} of {}: Mach {} passes Korn's critical Mach on {} (the Karman-Tsien rule no longer holds there)",
+                self.command(),
+                self.name,
+                point.mach,
+                strip_runs(&past)
+            );
+        }
+        Ok(())
+    }
+
     /// `--polars` (T1105): after a trim, the clamped lookups at the
     /// trimmed state (`solve_with_span_polars_clamps` there) as
     /// [`Model::warn_clamps`] names them, and returned (T1171); nothing
@@ -1144,7 +1197,7 @@ impl Model<'_> {
             |e: String| Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name));
         let prep = ravl_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
             .map_err(|e| fail(e.to_string()))?;
-        let (_, clamps) = ravl_aero::polar::solve_with_span_polars_clamps(
+        let (solution, clamps) = ravl_aero::polar::solve_with_span_polars_clamps(
             &prep,
             file,
             mesh,
@@ -1155,6 +1208,7 @@ impl Model<'_> {
         )
         .map_err(|e| fail(e.to_string()))?;
         self.warn_clamps(case, &clamps);
+        self.warn_critical_mach(case, point, &solution)?;
         Ok(clamps)
     }
 
@@ -1880,6 +1934,7 @@ impl Model<'_> {
                             })?;
                         // T1100: which strips read past a table's edge.
                         self.warn_clamps(case, &clamps);
+                        self.warn_critical_mach(case, &p, &solution)?;
                         clamped = clamps;
                         solution
                     } else if self.listings.timing {

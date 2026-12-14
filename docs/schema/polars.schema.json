@@ -28,6 +28,10 @@
       "type": "string",
       "minLength": 1
     },
+    "karman_tsien": {
+      "description": "Only with --karman-tsien (T1342): true; the tables were read with the Karman-Tsien rule",
+      "const": true
+    },
     "alphas": {
       "type": "array",
       "minItems": 1,

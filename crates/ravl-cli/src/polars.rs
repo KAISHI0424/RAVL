@@ -36,6 +36,9 @@ pub struct State<'a> {
     pub designs: &'a [(String, f64)],
     /// `--timing` (T1207): each case's stages on stderr.
     pub timing: bool,
+    /// `--karman-tsien` (T1342): the tables read with the Karman-Tsien
+    /// rule at each strip's Mach number.
+    pub karman_tsien: bool,
 }
 
 /// `ravl polars --timing` (T1207): the stage of the sweep's solves (and
@@ -64,6 +67,7 @@ pub fn run(
         controls,
         designs,
         timing,
+        karman_tsien,
     } = state;
     let fail = |msg: String| {
         eprintln!("ravl polars: {msg}");
@@ -192,6 +196,7 @@ pub fn run(
         deflections: &deflections,
         deldes: &deldes,
         timing,
+        karman_tsien,
         json,
         explicit: explicit.as_ref(),
     };
@@ -272,6 +277,8 @@ struct Sweep<'a> {
     deldes: &'a [f64],
     /// `--timing` (T1207).
     timing: bool,
+    /// `--karman-tsien` (T1342).
+    karman_tsien: bool,
     json: bool,
     /// `--polars FILE` (T1178), read; `None` for NAME.polars beside the
     /// .avl file.
@@ -283,7 +290,7 @@ impl Sweep<'_> {
     /// printed on stderr (T1169), or the error message.
     fn text(&self, k: usize) -> Result<String, String> {
         let (path, file, mesh) = (self.path, &self.case.avl, self.mesh);
-        let session = match self.explicit {
+        let mut session = match self.explicit {
             None => match PolarSession::for_case(self.case, mesh, k - 1) {
                 Ok(Some(s)) => s,
                 Ok(None) => unreachable!("the side file is there"),
@@ -305,6 +312,7 @@ impl Sweep<'_> {
                     .map_err(|e| format!("run case {k} of {}: {e}", path.display()))?
             }
         };
+        session.polars.karman_tsien = self.karman_tsien;
         // The run case's state: as given, or trimmed from a fresh session.
         let axes = AxisOptions::default();
         let deldes = self.deldes;
@@ -414,14 +422,17 @@ impl Sweep<'_> {
             .zip(self.deldes.iter().copied())
             .collect();
         Ok(if self.json {
-            let mut t = polars_json(
+            let mut v = polars_json(
                 &csv,
                 self.alphas,
                 (path, self.run_name, self.side),
                 k,
                 &designs,
-            )
-            .to_string();
+            );
+            if self.karman_tsien {
+                v["karman_tsien"] = serde_json::Value::Bool(true);
+            }
+            let mut t = v.to_string();
             t.push('\n');
             t
         } else {

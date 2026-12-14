@@ -1044,6 +1044,11 @@ pub enum Command {
         /// NAME.polars beside the .avl file
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// Read the section polars (the side file beside the .avl file or
+        /// --polars FILE) with the Karman-Tsien rule at each strip's Mach
+        /// number: the tables were measured at Mach 0 (RAVL's own)
+        #[arg(long = "karman-tsien")]
+        karman_tsien: bool,
         /// Only these strips' rows (numbers from 1 and ranges, such as
         /// 1-3,7), in the order given
         #[arg(long, value_name = "LIST", value_parser = strips_arg)]

@@ -449,6 +449,7 @@ Usage: `ravl polars [OPTIONS] --alpha <DEG,...> <FILE>`
 | `--case` | `<N\|all>` | `1` | The run case, from 1; its other variables stay at its state (trimmed from a fresh session when it needs trim). Or all, or a list of cases and ranges such as 1,3 or 2-4, each written as NAME_caseK.csv (K the case; .json with --json) into the folder --output names |
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--polars` | `<FILE>` |  | Read the section polars from this side file instead of NAME.polars beside the .avl file |
+| `--karman-tsien` |  |  | Read the section polars (the side file beside the .avl file or --polars FILE) with the Karman-Tsien rule at each strip's Mach number: the tables were measured at Mach 0 (RAVL's own) |
 | `--strips` | `<LIST>` |  | Only these strips' rows (numbers from 1 and ranges, such as 1-3,7), in the order given |
 | `--alpha` | `<DEG,...>` |  | The angles of attack (degrees), comma-separated |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's (the strips' Mach numbers for the polar lookups, and the trim) |

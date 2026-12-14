@@ -82,8 +82,21 @@ fn unknown_shells() {
 #[test]
 fn polars_options_complete() {
     let want = [
-        "case", "run", "polars", "strips", "alpha", "mach", "beta", "control", "design", "timing",
-        "output", "force", "json", "quiet",
+        "case",
+        "run",
+        "polars",
+        "karman-tsien",
+        "strips",
+        "alpha",
+        "mach",
+        "beta",
+        "control",
+        "design",
+        "timing",
+        "output",
+        "force",
+        "json",
+        "quiet",
     ];
     let cmd = Cli::command();
     let polars = cmd

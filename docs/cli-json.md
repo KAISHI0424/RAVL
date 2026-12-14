@@ -503,6 +503,7 @@ rules). The schema is `docs/schema/polars.schema.json`. For a copy of
 | `case` | integer | The run case whose state the sweep varies, from 1 |
 | `designs` | object | Every design variable of the case and its value (`--design`, zero otherwise); empty without design variables |
 | `polars` | string | The side file beside the `.avl` file (NAME.polars) |
+| `karman_tsien` | boolean | Only with `--karman-tsien` (T1342): `true`; the tables were read with the Karman-Tsien rule at each strip's Mach number |
 | `alphas` | array | One object per `--alpha` value, in the order given: `alpha` (degrees) and `strips` |
 
 Each strip holds `strip` (its number, from 1), `re` (the Reynolds number),

@@ -195,7 +195,13 @@ fn recipe_numbers() {
         assert!(b[10] < 1e-9 && b[10] > 5e-10, "{b:?}");
     }
     let top = r.iter().map(|b| b[10]).fold(0.0, f64::max);
-    assert_eq!(top.to_bits(), r[0][10].to_bits());
+    // Strip 1 and its mirror strip tie: bit for bit with glibc, to the
+    // approved 1e-12 of the peak off it (macOS put the mirror 11 ulps
+    // higher).
+    match ravl_testdata::exact_match_tol() {
+        None => assert_eq!(top.to_bits(), r[0][10].to_bits()),
+        Some(tol) => assert!((top - r[0][10]).abs() <= tol * top, "{top} {}", r[0][10]),
+    }
     assert_eq!(r[0][0], 1.0);
     assert_eq!(format!("{top:.4}"), "0.0422");
     std::fs::remove_dir_all(dir).unwrap();

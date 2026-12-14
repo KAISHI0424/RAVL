@@ -11,7 +11,10 @@
 //! 89 ft ahead rather than 53 ft (the swept wing's inboard vortices).
 //! The numbers are pinned (1e-8 relative). Without
 //! the option nothing changes: on plane the pairs `lag_distances` finds,
-//! given back by index, equal it bit for bit.
+//! given back by index, equal it bit for bit. T1335: naming the pairs the
+//! COMPONENT rule finds on plane (WING -> STAB, FIN; STAB -> FIN; FIN ->
+//! STAB) and supra (both wing parts -> Stab, Fin; Stab -> Fin) gives its
+//! pairs bit for bit, in any order of the names.
 
 mod common;
 
@@ -250,4 +253,42 @@ fn self_pairs_pairs_ahead_and_unknown_names() {
         lag_distances_named(&mesh, &[("wing", "Stab")]),
         Err("no surface named \"wing\"".to_string())
     );
+}
+
+/// The name pairs of `lag_distances`' pairs (an image named as its
+/// surface), each once.
+fn names_of(mesh: &Mesh) -> Vec<(String, String)> {
+    let base = |i: usize| {
+        let n = mesh.surfaces[i].name.trim_end_matches(' ');
+        n.strip_suffix(" (YDUP)").unwrap_or(n).to_string()
+    };
+    let mut out: Vec<(String, String)> = Vec::new();
+    for q in lag_distances(mesh) {
+        let p = (base(q.upstream), base(q.downstream));
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+#[test]
+fn naming_the_component_pairs_gives_them_bit_for_bit() {
+    for (name, want) in [("plane", 4usize), ("supra", 5)] {
+        let (_, mesh) = common::load_case(name);
+        let names = names_of(&mesh);
+        assert_eq!(names.len(), want, "{name}: {names:?}");
+        let refs: Vec<(&str, &str)> = names
+            .iter()
+            .map(|(u, d)| (u.as_str(), d.as_str()))
+            .collect();
+        let named = lag_distances_named(&mesh, &refs).unwrap();
+        let auto = lag_distances(&mesh);
+        assert_eq!(named, auto, "{name}");
+        // Any order of the names, and a name pair given twice.
+        let mut rev = refs.clone();
+        rev.reverse();
+        rev.push(refs[0]);
+        assert_eq!(lag_distances_named(&mesh, &rev).unwrap(), auto, "{name}");
+    }
 }

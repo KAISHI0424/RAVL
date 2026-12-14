@@ -203,3 +203,46 @@ fn lag_pairs_refusals() {
         assert!(out.stdout.is_empty(), "{bad:?}");
     }
 }
+
+// T1335: the pairs the COMPONENT rule finds, named, change nothing.
+const EQUIVALENT: [(&str, &str); 2] = [
+    ("plane.avl", "WING:STAB,WING:FIN,STAB:FIN,FIN:STAB"),
+    (
+        "supra.avl",
+        "Inner Wing:Stab,Inner Wing:Fin,Outer Wing:Stab,Outer Wing:Fin,Stab:Fin",
+    ),
+];
+
+#[test]
+fn naming_the_component_pairs_changes_nothing() {
+    for (file, pairs) in EQUIVALENT {
+        let plain = stdout(&["derivs", file, "--alpha-dot"]);
+        let named = stdout(&["derivs", file, "--alpha-dot", "--lag-pairs", pairs]);
+        let heading = |s: &str| {
+            s.replace(
+                "(lagged wake of the named pairs, not in AVL)",
+                "(lagged wake, not in AVL)",
+            )
+        };
+        assert_ne!(named, plain, "{file}: the heading names the pairs");
+        assert_eq!(heading(&named), plain, "{file}");
+
+        let mut v: serde_json::Value =
+            serde_json::from_str(&stdout(&["modes", file, "--rate-terms", "--json"])).unwrap();
+        let mut w: serde_json::Value = serde_json::from_str(&stdout(&[
+            "modes",
+            file,
+            "--rate-terms",
+            "--lag-pairs",
+            pairs,
+            "--json",
+        ]))
+        .unwrap();
+        assert_eq!(w["lag"], "pairs");
+        let o = w.as_object_mut().unwrap();
+        o.remove("lag");
+        o.remove("lag_pairs");
+        assert_ne!(v["cases"][0]["eigenvalues"], serde_json::Value::Null);
+        assert_eq!(&mut v, &mut w, "{file}");
+    }
+}

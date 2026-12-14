@@ -157,7 +157,10 @@ pub fn lag_distances_between(mesh: &Mesh, pairs: &[(usize, usize)]) -> Vec<LagPa
 
 /// [`lag_distances_between`] for surfaces given by name: every surface
 /// named like the first of a pair (its image included) lags every surface
-/// named like the second, e.g. `[("Wing", "Stab"), ("Wing", "Fin")]`.
+/// named like the second, e.g. `[("Wing", "Stab"), ("Wing", "Fin")]`. The
+/// index pairs are taken in surface order (upstream, then downstream),
+/// each once, as [`lag_distances`] lists its pairs, so naming the pairs
+/// the COMPONENT rule finds gives its result bit for bit.
 ///
 /// # Errors
 /// The first name that no surface has.
@@ -175,6 +178,8 @@ pub fn lag_distances_named(mesh: &Mesh, names: &[(&str, &str)]) -> Result<Vec<La
             pairs.extend(downs.iter().map(|&j| (i, j)));
         }
     }
+    pairs.sort_unstable();
+    pairs.dedup();
     Ok(lag_distances_between(mesh, &pairs))
 }
 

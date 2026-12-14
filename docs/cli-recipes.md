@@ -301,6 +301,18 @@ $ ravl derivs plane.avl --alpha-dot --lag along
 $ ravl modes plane.avl --rate-terms --lag along
 ```
 
+A surface lags only behind surfaces of other components, so b737, whose
+surfaces all sit in COMPONENT 1, gets no alpha-dot terms. `--lag-pairs`
+names the pairs instead (UPSTREAM:DOWNSTREAM surface names, each with its
+YDUPLICATE image; the block's heading then says so, and the modes' JSON
+says `"lag": "pairs"`); naming the pairs the component rule finds changes
+nothing:
+
+```console
+$ ravl derivs b737.avl --alpha-dot --lag-pairs Wing:Stab,Wing:Fin
+$ ravl modes b737.avl --rate-terms --lag-pairs Wing:Stab,Wing:Fin --table
+```
+
 ## Grids of states
 
 `ravl grid` solves every combination of the `--vary` values about a run

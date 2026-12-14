@@ -2261,6 +2261,7 @@ pub fn polar_row(
                 beta: point.beta,
                 wrot: [point.wrot.x, point.wrot.y, point.wrot.z],
                 delcon: point.delcon.clone(),
+                mach: None,
                 result: Err(e.to_string().replace(',', ";").replace(['\n', '\r'], " ")),
                 derivatives: None,
             };

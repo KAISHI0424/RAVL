@@ -13,6 +13,10 @@
 //!   twelve numbers, each equal to the text's to its printed digits and to
 //!   `operx::alpha_dot_columns` of the library's derivatives bit for bit;
 //!   the rest of the JSON is the plain one.
+//! - T1315: `--lag x` is the default output byte for byte; `--lag along`
+//!   prints the library's along-the-flow derivatives (heading naming it),
+//!   bit for bit in the JSON; `--lag` without `--alpha-dot` or with an
+//!   unknown axis exits 2.
 
 use std::path::Path;
 use std::process::Output;
@@ -161,4 +165,106 @@ fn json_holds_the_block() {
             "{name}"
         );
     }
+}
+
+// T1315: `--lag x|along`.
+
+const HEAD_ALONG: &str = "\n RAVL: alpha-dot and beta-dot derivatives (lagged wake along the freestream, not in AVL)...\n";
+
+#[test]
+fn lag_x_is_the_default() {
+    let dir = runs_dir();
+    let plain = stdout(&dir, &["derivs", "plane.avl", "--alpha-dot"]);
+    let x = stdout(&dir, &["derivs", "plane.avl", "--alpha-dot", "--lag", "x"]);
+    assert_eq!(x, plain);
+}
+
+#[test]
+fn lag_along_uses_the_librarys_along_derivatives() {
+    use ravl_aero::lag::{alpha_dot_derivatives_along, beta_dot_derivatives_along};
+    use ravl_aero::{AxisOptions, Prepared, TRIM_ITERATIONS};
+    let dir = runs_dir();
+    let plain = stdout(&dir, &["derivs", "plane.avl", "--alpha-dot"]);
+    let along = stdout(
+        &dir,
+        &["derivs", "plane.avl", "--alpha-dot", "--lag", "along"],
+    );
+    // Everything before the block is unchanged; the block names the axis.
+    let k = plain.find(HEAD).unwrap();
+    assert_eq!(&along[..k], &plain[..k]);
+    let block = &along[k..];
+    assert!(block.starts_with(HEAD_ALONG), "{block}");
+    assert_eq!(block.lines().count(), 11);
+    let v: serde_json::Value = serde_json::from_str(&stdout(
+        &dir,
+        &[
+            "derivs",
+            "plane.avl",
+            "--alpha-dot",
+            "--lag",
+            "along",
+            "--json",
+        ],
+    ))
+    .unwrap();
+    let ad = &v["cases"][0]["alpha_dot"];
+    // The library's at the trimmed state, bit for bit in the JSON and to
+    // the printed digits in the text.
+    let case = ravl_io::case::load(&dir.join("plane.avl")).unwrap();
+    let mesh = ravl_geom::mesh::Mesh::from_avl(&case.avl, &dir, false).unwrap();
+    let c = ravl_aero::case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
+    let deldes = vec![0.0; mesh.n_designs];
+    let t = ravl_aero::Session::new()
+        .exec(
+            &case.avl,
+            &mesh,
+            &c,
+            &deldes,
+            TRIM_ITERATIONS,
+            AxisOptions::default(),
+        )
+        .unwrap();
+    let p = &t.point;
+    assert!(p.alpha != 0.0, "a case where the axes differ");
+    let at = Prepared::new(&case.avl, &mesh, p.mach, p.xyz_ref, p.xyz_ref).unwrap();
+    let a = alpha_dot_derivatives_along(&at, &case.avl, &mesh, p, &deldes).unwrap();
+    let b = beta_dot_derivatives_along(&at, &case.avl, &mesh, p, &deldes).unwrap();
+    let cols = ravl_aero::operx::alpha_dot_columns(&a, &b, p.alpha, AxisOptions::default().dir());
+    let mut differs = false;
+    for (col, tail) in cols.iter().zip(["ad", "bd"]) {
+        for (q, want) in ["CL", "CY", "CD", "Cl", "Cm", "Cn"].iter().zip(col) {
+            let name = format!("{q}{tail}");
+            assert_eq!(
+                ad[&name].as_f64().unwrap().to_bits(),
+                want.to_bits(),
+                "{name}"
+            );
+            let at = block.find(&format!("{name} =")).unwrap() + name.len() + 2;
+            assert_eq!(&block[at..at + 11], format!("{want:11.6}"), "{name}");
+            let x = plain.find(&format!("{name} =")).unwrap() + name.len() + 2;
+            differs |= plain[x..x + 11] != block[at..at + 11];
+        }
+    }
+    assert!(differs, "plane's numbers move with the lag axis");
+}
+
+#[test]
+fn lag_needs_alpha_dot_and_a_known_axis() {
+    let dir = runs_dir();
+    let out = ravl(&dir, &["derivs", "plane.avl", "--lag", "along"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(text(&out.stdout), "");
+    assert!(
+        text(&out.stderr).contains("--alpha-dot"),
+        "{}",
+        text(&out.stderr)
+    );
+    let out = ravl(&dir, &["derivs", "plane.avl", "--alpha-dot", "--lag", "y"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(text(&out.stdout), "");
+    assert!(
+        text(&out.stderr).starts_with("error: invalid value 'y' for '--lag <AXIS>'"),
+        "{}",
+        text(&out.stderr)
+    );
 }

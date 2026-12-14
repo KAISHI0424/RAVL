@@ -346,6 +346,10 @@ pub enum Command {
         /// --json, each case's alpha_dot object)
         #[arg(long = "alpha-dot", conflicts_with_all = ["body", "mixed"])]
         alpha_dot: bool,
+        /// How --alpha-dot measures the wake lag: x (Etkin's tail lag, the
+        /// default) or along the freestream at the case's alpha and beta
+        #[arg(long, value_name = "AXIS", value_enum, default_value_t = LagAxis::X, requires = "alpha_dot")]
+        lag: LagAxis,
         /// Also write AVL's machine-readable file of the listing printed
         /// (ST, SB or SM) into this file (with --case all, every case's in
         /// order)
@@ -1248,6 +1252,17 @@ fn strips_arg(s: &str) -> Result<StripList, String> {
             "from 1 up, or a list such as 1-3,7",
         )),
     }
+}
+
+/// `ravl derivs --lag` (task T1315).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
+pub enum LagAxis {
+    // Plain comments: see `Format`.
+    // The lag in x, as in Etkin's tail-lag model.
+    #[default]
+    X,
+    // The lag along the freestream (lag_distances_along/_toward).
+    Along,
 }
 
 /// `ravl stl --format` (task T669).

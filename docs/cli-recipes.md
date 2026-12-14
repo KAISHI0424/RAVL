@@ -260,6 +260,14 @@ $ ravl modes plane.avl --rate-terms
 $ ravl modes plane.avl --rate-terms --approximate --table
 ```
 
+The lag is measured in x, as in Etkin's tail-lag model; `--lag along`
+measures it along the freestream at the case's alpha and beta instead
+(the block's heading then says so):
+
+```console
+$ ravl derivs plane.avl --alpha-dot --lag along
+```
+
 ## Grids of states
 
 `ravl grid` solves every combination of the `--vary` values about a run

@@ -5,7 +5,7 @@ runcases --avl --json --needs-trim --case
 stl --output --format --ascii --chord-points --sharp-te --body-points --scale --info
 diff-mrf --tol
 solve --case --run --alpha --beta --mach --control --design --polars --surfaces --strips --elements --bodies --json --mrf --trace --timing --listing --output --force --quiet
-derivs --case --run --alpha --beta --mach --control --design --body --mixed --alpha-dot --mrf --polars --json --output --force --quiet
+derivs --case --run --alpha --beta --mach --control --design --body --mixed --alpha-dot --lag --mrf --polars --json --output --force --quiet
 hinge --case --run --alpha --beta --mach --control --design --mrf --polars --json --output --force --quiet
 modes --case --json --eig --table --approximate --rate-terms --polars --animate --dt-frame --movie-time --quiet
 trim --case --run --alpha --beta --mach --control --design --max-iterations --polars --cl --mrf --json --output --force --quiet

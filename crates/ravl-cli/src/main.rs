@@ -239,6 +239,7 @@ fn run(cli: Cli) -> ExitCode {
             mass,
             approximate,
             rate_terms,
+            lag,
             polars,
             quiet,
         } => {
@@ -252,7 +253,11 @@ fn run(cli: Cli) -> ExitCode {
                 &file,
                 case,
                 swept,
-                (approximate, rate_terms),
+                (
+                    approximate,
+                    rate_terms,
+                    lag == ravl_cli::cli::LagAxis::Along,
+                ),
                 polars.as_deref(),
                 quiet,
             )
@@ -400,6 +405,7 @@ fn run(cli: Cli) -> ExitCode {
             degrees,
             approximate,
             rate_terms,
+            lag,
             polars,
             quiet,
         } => {
@@ -423,7 +429,12 @@ fn run(cli: Cli) -> ExitCode {
                 case,
                 &input,
                 (time, dt),
-                (degrees, approximate, rate_terms),
+                (
+                    degrees,
+                    approximate,
+                    rate_terms,
+                    lag == ravl_cli::cli::LagAxis::Along,
+                ),
                 polars.as_deref(),
                 quiet,
             )

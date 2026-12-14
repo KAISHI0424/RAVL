@@ -12,12 +12,16 @@
 //! - A sweep starting at the case's own speed starts with the
 //!   eigenvalues `ravl modes --rate-terms` prints, to its printed digits.
 //! - The plain systems carry no rate terms.
+//! - T1317: `--lag x` is the default output byte for byte; with `--lag
+//!   along` the response and the speed locus equal the in-process system
+//!   with the along-the-flow terms (`session_systems_lag`) byte for byte,
+//!   and differ from the x lags'; `--lag` without `--rate-terms` exits 2.
 
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
 use ravl_cli::cli::sweep_arg;
-use ravl_cli::dynamics::{CaseSystem, Loaded, Outcome, session_systems_opts};
+use ravl_cli::dynamics::{CaseSystem, Loaded, Outcome, session_systems_lag, session_systems_opts};
 use ravl_dyn::lagterms::with_rate_terms;
 use ravl_dyn::locus::{
     inputs_locus_with, level_speed_inputs, locus_table, mass_inputs, sweep_inputs,
@@ -260,4 +264,68 @@ fn a_locus_from_the_case_speed_starts_at_the_modes() {
         want.remove(at);
     }
     assert!(want.is_empty());
+}
+
+fn case_system_along(path: &Path) -> CaseSystem {
+    let mut out = session_systems_lag(&loaded(path), &[1], false, true, true).unwrap();
+    match out.remove(0) {
+        (1, Outcome::System(cs)) => *cs,
+        (_, o) => panic!("{o:?}"),
+    }
+}
+
+#[test]
+fn lag_along_in_responses_and_loci() {
+    let path = sample("plane.avl");
+    let p = path.to_str().unwrap();
+    let cs = case_system_along(&path);
+    let x = case_system(&path, false, true);
+    assert_ne!(cs.rate_terms, x.rate_terms);
+    let elevator = loaded(&path)
+        .file
+        .control_names()
+        .iter()
+        .position(|c| *c == "elevator")
+        .unwrap();
+    let mut u = vec![0.0; cs.system.b[0].len()];
+    u[elevator] = 1.0;
+    let t = times(10.0, 0.1);
+    let args = [
+        "response",
+        p,
+        "--control",
+        "elevator",
+        "--step",
+        "1",
+        "--rate-terms",
+    ];
+    let with_x = stdout_of(&args);
+    assert_eq!(stdout_of(&[&args[..], &["--lag", "x"]].concat()), with_x);
+    let got = stdout_of(&[&args[..], &["--lag", "along"]].concat());
+    let want = response_csv(&t, &step_response(&cs.system.a, &cs.system.b, &u, &t));
+    assert_eq!(got, want);
+    assert_ne!(got, with_x);
+
+    let speeds = sweep_arg("10:30:5").unwrap().values();
+    let rows = sweep_inputs(&cs.inputs, ip::VEE, &speeds);
+    let args = ["locus", p, "--speed", "10:30:5", "--rate-terms"];
+    let with_x = stdout_of(&args);
+    assert_eq!(stdout_of(&[&args[..], &["--lag", "x"]].concat()), with_x);
+    let got = stdout_of(&[&args[..], &["--lag", "along"]].concat());
+    assert_eq!(got, rate_locus("velocity", &cs, &rows, false));
+    assert_ne!(got, with_x);
+
+    for cmd in [
+        vec!["response", p, "--control", "elevator", "--step", "1"],
+        vec!["locus", p, "--speed", "10:30:5"],
+    ] {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .args([&cmd[..], &["--lag", "along"]].concat())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "{cmd:?}");
+        assert!(out.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("--rate-terms"));
+    }
 }

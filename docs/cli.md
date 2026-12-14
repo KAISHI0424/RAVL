@@ -393,6 +393,7 @@ Usage: `ravl response [OPTIONS] --step <SIZE> <FILE>`
 | `--degrees` |  |  | Write the angles (theta, phi, psi) and rates (p, q, r) in degrees and degrees per second instead of radians |
 | `--approximate` |  |  | Use the dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them |
 | `--rate-terms` |  |  | Add RAVL's alpha-dot and beta-dot terms (from the lagged wake; not in AVL) to the system, as the MODE menu's N and C build it with the O menu's RT switch on |
+| `--lag` | `x, along` | `x` | How --rate-terms measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at the case's alpha and beta |
 | `--polars` | `<FILE>` |  | Trim the run case with section polar tables (as ravl trim --polars reads them and trims, from a fresh session) before its system is built, as ravl modes --polars does |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
@@ -414,6 +415,7 @@ Usage: `ravl locus [OPTIONS] <FILE>`
 | `--mass` | `<FROM:TO:COUNT>` |  | Instead, sweep the mass (the .mass file's units), scaling the inertias with it (the radii of gyration kept) |
 | `--approximate` |  |  | Use the dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them |
 | `--rate-terms` |  |  | Add RAVL's alpha-dot and beta-dot terms (from the lagged wake; not in AVL, those of the run case's trimmed state) to each row's system |
+| `--lag` | `x, along` | `x` | How --rate-terms measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at the case's alpha and beta |
 | `--polars` | `<FILE>` |  | Trim the run case with section polar tables (as ravl trim --polars reads them and trims, from a fresh session) before its system is built, as ravl modes --polars does |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 

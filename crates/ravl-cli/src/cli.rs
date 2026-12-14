@@ -854,6 +854,10 @@ pub enum Command {
         /// with the O menu's RT switch on
         #[arg(long = "rate-terms")]
         rate_terms: bool,
+        /// How --rate-terms measures the wake lag: x (Etkin's tail lag, the
+        /// default) or along the freestream at the case's alpha and beta
+        #[arg(long, value_name = "AXIS", value_enum, default_value_t = LagAxis::X, requires = "rate_terms")]
+        lag: LagAxis,
         /// Trim the run case with section polar tables (as ravl trim
         /// --polars reads them and trims, from a fresh session) before its
         /// system is built, as ravl modes --polars does
@@ -898,6 +902,10 @@ pub enum Command {
         /// row's system
         #[arg(long = "rate-terms")]
         rate_terms: bool,
+        /// How --rate-terms measures the wake lag: x (Etkin's tail lag, the
+        /// default) or along the freestream at the case's alpha and beta
+        #[arg(long, value_name = "AXIS", value_enum, default_value_t = LagAxis::X, requires = "rate_terms")]
+        lag: LagAxis,
         /// Trim the run case with section polar tables (as ravl trim
         /// --polars reads them and trims, from a fresh session) before its
         /// system is built, as ravl modes --polars does

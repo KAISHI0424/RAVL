@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-locus \- Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode
 .SH SYNOPSIS
-\fBravl locus\fR [\fB\-\-case\fR] [\fB\-\-speed\fR] [\fB\-\-level\fR] [\fB\-\-mass\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-polars\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl locus\fR [\fB\-\-case\fR] [\fB\-\-speed\fR] [\fB\-\-level\fR] [\fB\-\-mass\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-polars\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode
 .SH OPTIONS
@@ -26,6 +26,19 @@ Use the dynamics by Etkin\*(Aqs approximate expressions (decoupled longitudinal 
 .TP
 \fB\-\-rate\-terms\fR
 Add RAVL\*(Aqs alpha\-dot and beta\-dot terms (from the lagged wake; not in AVL, those of the run case\*(Aqs trimmed state) to each row\*(Aqs system
+.TP
+\fB\-\-lag\fR \fI<AXIS>\fR [default: x]
+How \-\-rate\-terms measures the wake lag: x (Etkin\*(Aqs tail lag, the default) or along the freestream at the case\*(Aqs alpha and beta
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+x
+.IP \(bu 2
+along
+.RE
 .TP
 \fB\-\-polars\fR \fI<FILE>\fR
 Trim the run case with section polar tables (as ravl trim \-\-polars reads them and trims, from a fresh session) before its system is built, as ravl modes \-\-polars does

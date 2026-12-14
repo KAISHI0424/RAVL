@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-response \- Print the time history of a run case\*(Aqs linear dynamics (the state\-space system `ravl modes` uses, about the case trimmed as AVL\*(Aqs session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states
 .SH SYNOPSIS
-\fBravl response\fR [\fB\-\-case\fR] [\fB\-\-control\fR] [\fB\-\-gust\fR] [\fB\-\-doublet\fR] [\fB\-\-time\fR] [\fB\-\-dt\fR] [\fB\-\-degrees\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-polars\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-step\fR> <\fIFILE\fR> 
+\fBravl response\fR [\fB\-\-case\fR] [\fB\-\-control\fR] [\fB\-\-gust\fR] [\fB\-\-doublet\fR] [\fB\-\-time\fR] [\fB\-\-dt\fR] [\fB\-\-degrees\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-polars\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fB\-\-step\fR> <\fIFILE\fR> 
 .SH DESCRIPTION
 Print the time history of a run case\*(Aqs linear dynamics (the state\-space system `ravl modes` uses, about the case trimmed as AVL\*(Aqs session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states
 .SH OPTIONS
@@ -50,6 +50,19 @@ Use the dynamics by Etkin\*(Aqs approximate expressions (decoupled longitudinal 
 .TP
 \fB\-\-rate\-terms\fR
 Add RAVL\*(Aqs alpha\-dot and beta\-dot terms (from the lagged wake; not in AVL) to the system, as the MODE menu\*(Aqs N and C build it with the O menu\*(Aqs RT switch on
+.TP
+\fB\-\-lag\fR \fI<AXIS>\fR [default: x]
+How \-\-rate\-terms measures the wake lag: x (Etkin\*(Aqs tail lag, the default) or along the freestream at the case\*(Aqs alpha and beta
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+x
+.IP \(bu 2
+along
+.RE
 .TP
 \fB\-\-polars\fR \fI<FILE>\fR
 Trim the run case with section polar tables (as ravl trim \-\-polars reads them and trims, from a fresh session) before its system is built, as ravl modes \-\-polars does

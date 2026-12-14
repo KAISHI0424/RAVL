@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use ravl_cli::cli::{CaseArg, Sweep};
-use ravl_cli::dynamics::{Outcome, session_systems_opts};
+use ravl_cli::dynamics::{Outcome, session_systems_lag};
 use ravl_dyn::lagterms::with_rate_terms;
 use ravl_dyn::locus::{
     inputs_locus_with, level_speed_inputs, locus_table, mass_inputs, sweep_inputs,
@@ -45,7 +45,7 @@ pub fn run(
     path: &Path,
     case: usize,
     swept: Swept,
-    (approximate, rate_terms): (bool, bool),
+    (approximate, rate_terms, lag_along): (bool, bool, bool),
     polars: Option<&Path>,
     quiet: bool,
 ) -> ExitCode {
@@ -72,7 +72,7 @@ pub fn run(
             Ok(p) => ravl_cli::dynamics::polar_systems(&loaded, &[case], (&p.span, p.scales)),
             Err(msg) => return fail(msg),
         },
-        None => session_systems_opts(&loaded, &[case], false, rate_terms),
+        None => session_systems_lag(&loaded, &[case], false, rate_terms, lag_along),
     };
     let outcomes = match outcomes {
         Ok(o) => o,

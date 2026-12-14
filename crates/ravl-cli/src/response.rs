@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use ravl_cli::dynamics::{Outcome, session_systems_opts};
+use ravl_cli::dynamics::{Outcome, session_systems_lag};
 use ravl_dyn::response::{
     doublet_response, gust_response, response_csv, response_csv_degrees, step_response,
 };
@@ -58,13 +58,14 @@ pub fn times(end: f64, dt: f64) -> Vec<f64> {
 /// With `approximate` (task T947) the system is APPMAT's (Etkin's
 /// approximate expressions, the MODE menu's `C`) instead of SYSMAT's;
 /// with `rate_terms` (task T1109) it has the alpha-dot and beta-dot terms
-/// (`dynamics::session_systems_opts`).
+/// (`dynamics::session_systems_lag`; with `lag_along`, task T1317, the
+/// rate terms' lags along the freestream).
 pub fn run(
     path: &Path,
     case: usize,
     input: &Input,
     (end, dt): (f64, f64),
-    (degrees, approximate, rate_terms): (bool, bool, bool),
+    (degrees, approximate, rate_terms, lag_along): (bool, bool, bool, bool),
     polars: Option<&Path>,
     quiet: bool,
 ) -> ExitCode {
@@ -106,7 +107,7 @@ pub fn run(
             Ok(p) => ravl_cli::dynamics::polar_systems(&loaded, &[case], (&p.span, p.scales)),
             Err(msg) => return fail(msg),
         },
-        None => session_systems_opts(&loaded, &[case], approximate, rate_terms),
+        None => session_systems_lag(&loaded, &[case], approximate, rate_terms, lag_along),
     };
     let outcomes = match outcomes {
         Ok(o) => o,

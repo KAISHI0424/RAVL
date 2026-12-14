@@ -396,6 +396,7 @@ Usage: `ravl response [OPTIONS] --step <SIZE> <FILE>`
 | `--approximate` |  |  | Use the dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them |
 | `--rate-terms` |  |  | Add RAVL's alpha-dot and beta-dot terms (from the lagged wake; not in AVL) to the system, as the MODE menu's N and C build it with the O menu's RT switch on |
 | `--lag` | `x, along` | `x` | How --rate-terms measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at the case's alpha and beta |
+| `--lag-pairs` | `<UP:DOWN,...>` |  | With --rate-terms: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, as for ravl derivs), whatever their COMPONENTs (lags in x; RAVL's own) |
 | `--polars` | `<FILE>` |  | Trim the run case with section polar tables (as ravl trim --polars reads them and trims, from a fresh session) before its system is built, as ravl modes --polars does |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
@@ -418,6 +419,7 @@ Usage: `ravl locus [OPTIONS] <FILE>`
 | `--approximate` |  |  | Use the dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them |
 | `--rate-terms` |  |  | Add RAVL's alpha-dot and beta-dot terms (from the lagged wake; not in AVL, those of the run case's trimmed state) to each row's system |
 | `--lag` | `x, along` | `x` | How --rate-terms measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at the case's alpha and beta |
+| `--lag-pairs` | `<UP:DOWN,...>` |  | With --rate-terms: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, as for ravl derivs), whatever their COMPONENTs (lags in x; RAVL's own) |
 | `--polars` | `<FILE>` |  | Trim the run case with section polar tables (as ravl trim --polars reads them and trims, from a fresh session) before its system is built, as ravl modes --polars does |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 

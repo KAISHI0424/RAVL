@@ -243,6 +243,7 @@ fn run(cli: Cli) -> ExitCode {
             approximate,
             rate_terms,
             lag,
+            lag_pairs,
             polars,
             quiet,
         } => {
@@ -256,11 +257,7 @@ fn run(cli: Cli) -> ExitCode {
                 &file,
                 case,
                 swept,
-                (
-                    approximate,
-                    rate_terms,
-                    lag == ravl_cli::cli::LagAxis::Along,
-                ),
+                (approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 polars.as_deref(),
                 quiet,
             )
@@ -409,6 +406,7 @@ fn run(cli: Cli) -> ExitCode {
             approximate,
             rate_terms,
             lag,
+            lag_pairs,
             polars,
             quiet,
         } => {
@@ -432,12 +430,7 @@ fn run(cli: Cli) -> ExitCode {
                 case,
                 &input,
                 (time, dt),
-                (
-                    degrees,
-                    approximate,
-                    rate_terms,
-                    lag == ravl_cli::cli::LagAxis::Along,
-                ),
+                (degrees, approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 polars.as_deref(),
                 quiet,
             )
@@ -465,17 +458,7 @@ fn run(cli: Cli) -> ExitCode {
                 (json, table),
                 eig.as_deref(),
                 quiet,
-                (
-                    approximate,
-                    rate_terms,
-                    &if !lag_pairs.is_empty() {
-                        ravl_cli::dynamics::LagModel::Named(lag_pairs)
-                    } else if lag == ravl_cli::cli::LagAxis::Along {
-                        ravl_cli::dynamics::LagModel::Along
-                    } else {
-                        ravl_cli::dynamics::LagModel::X
-                    },
-                ),
+                (approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 polars.as_deref(),
             ),
         },
@@ -615,4 +598,18 @@ fn main() -> ExitCode {
         .expect("spawn the ravl thread")
         .join()
         .unwrap_or_else(|e| std::panic::resume_unwind(e))
+}
+
+/// The rate terms' lag model of `--lag` and `--lag-pairs` (T1332, T1333).
+fn lag_model(
+    lag: ravl_cli::cli::LagAxis,
+    pairs: Vec<(String, String)>,
+) -> ravl_cli::dynamics::LagModel {
+    if !pairs.is_empty() {
+        ravl_cli::dynamics::LagModel::Named(pairs)
+    } else if lag == ravl_cli::cli::LagAxis::Along {
+        ravl_cli::dynamics::LagModel::Along
+    } else {
+        ravl_cli::dynamics::LagModel::X
+    }
 }

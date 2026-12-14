@@ -102,6 +102,45 @@ pub fn lag_distances(mesh: &Mesh) -> Vec<LagPair> {
     out
 }
 
+/// [`lag_distances`] measured along the freestream instead of x (T1061,
+/// an option): at angle of attack `alpha` (radians) the wake convects
+/// along `(cos alpha, 0, sin alpha)` in geometry axes, so each lag is the
+/// projection of the control point's offset from the bound-leg midpoint on
+/// that direction, 0 where it is not positive. A pair is kept when one of
+/// its lags is positive. At alpha 0 it equals [`lag_distances`] bit for bit
+/// (the z term is `dz * 0`); x, as in Etkin's tail-lag model, stays the
+/// default.
+#[must_use]
+pub fn lag_distances_along(mesh: &Mesh, alpha: f64) -> Vec<LagPair> {
+    let (sa, ca) = (alpha.sin(), alpha.cos());
+    let mut out = Vec::new();
+    for (i, si) in mesh.surfaces.iter().enumerate() {
+        for (j, sj) in mesh.surfaces.iter().enumerate() {
+            if i == j || si.component == sj.component {
+                continue;
+            }
+            let distance: Vec<f64> = vortices(sj)
+                .flat_map(|k| {
+                    let c = mesh.vortices[k].control_point;
+                    vortices(si).map(move |m| (c, m))
+                })
+                .map(|(c, m)| {
+                    let v = mesh.vortices[m].center;
+                    ((c.x - v.x) * ca + (c.z - v.z) * sa).max(0.0)
+                })
+                .collect();
+            if distance.iter().any(|d| *d > 0.0) {
+                out.push(LagPair {
+                    upstream: i,
+                    downstream: j,
+                    distance,
+                });
+            }
+        }
+    }
+    out
+}
+
 /// The normalwash the wake lag adds per unit rate of change of a flow
 /// variable: at control point `k` of each pair's downstream surface,
 /// `-(1/vinf) sum_m AIC(k,m) gam(m) lag(k,m)` over the pair's upstream

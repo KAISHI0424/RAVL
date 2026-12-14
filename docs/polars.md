@@ -186,7 +186,9 @@ per section, `none` for a section without a polar.
   the polar solve's total force. The section pitching moments are
   couples, not forces: `PolarSession::section_couples` gives each strip's
   (per unit dynamic pressure, geometry axes), and the loads' moment plus
-  the couples is the solve's.
+  the couples is the solve's. `PolarSession::loads_with_couples` returns
+  both in one list (the couples as `couple` loads at each strip's quarter
+  chord), so one loads CSV holds everything that adds to CFTOT and CMTOT.
 - Sweep theory saved with a case: a side-file line holding only
   `SWEPT_KEYWORD` (`swept`) switches it on for the case.
   `side_file_swept` finds the line, `case_polars_swept` reads it from a

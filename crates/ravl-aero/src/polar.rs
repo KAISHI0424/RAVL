@@ -2610,6 +2610,40 @@ impl PolarSession {
             .collect())
     }
 
+    /// [`PolarSession::loads`] followed by every strip's section couple
+    /// ([`PolarSession::section_couples`]) as a [`crate::loads::Load::Couple`]
+    /// at the strip's quarter-chord point, surface by surface (T1144): one
+    /// list whose forces and moments add to CFTOT (less the run case's
+    /// CDo) and CMTOT, as a loads CSV can hold it. Strips the polars do not
+    /// cover get no couple.
+    ///
+    /// # Errors
+    /// As [`PolarSession::loads`].
+    pub fn loads_with_couples(
+        &self,
+        prepared: &crate::exec::Prepared,
+        mesh: &ravl_geom::mesh::Mesh,
+        point: &crate::exec::OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<Vec<crate::loads::Load>, crate::exec::SolveError> {
+        let mut out = self.loads(prepared, mesh, point, deldes)?;
+        let couples = self.section_couples(prepared, mesh, point, deldes)?;
+        for surface in 0..mesh.surfaces.len() {
+            for j in mesh.surface_strips(surface) {
+                if let Some(moment) = couples[j] {
+                    let s = &mesh.strips[j];
+                    out.push(crate::loads::Load::Couple(crate::loads::CoupleLoad {
+                        surface,
+                        strip: j,
+                        point: ravl_geom::Vec3::new(s.le.x + 0.25 * s.chord, s.le.y, s.le.z),
+                        moment,
+                    }));
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// The session's [`PolarSetup`].
     #[must_use]
     pub fn setup(&self) -> PolarSetup<'_> {

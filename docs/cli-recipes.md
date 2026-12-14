@@ -557,3 +557,11 @@ $ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsien
 
 Every command that takes `--polars` takes `--wave-drag` too, and `ravl
 polars` takes it for the side file beside the .avl file.
+
+A Mach grid with both gives a drag-rise curve about the case's state:
+CD is the plain grid's at Mach 0.5 and rises faster with each step past
+the critical Mach:
+
+```console
+$ ravl grid test-polars.avl --polars wing-stab.polars --karman-tsien --wave-drag 0.87 --vary mach=0.5:0.8:7 -o test-drag-rise.csv
+```

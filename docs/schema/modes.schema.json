@@ -58,6 +58,10 @@
       "type": "string",
       "minLength": 1,
       "description": "ravl modes --polars FILE: the side file as given (T1274)."
+    },
+    "karman_tsien": {
+      "description": "Only with --karman-tsien (T1350): true; the polar tables were read with the Karman-Tsien rule at the case's Mach number",
+      "const": true
     }
   },
   "required": [

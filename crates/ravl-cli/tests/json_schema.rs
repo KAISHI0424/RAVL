@@ -2139,3 +2139,90 @@ fn polars_critical_mach_output() {
     assert!(check_against(&bad, &s).is_some());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1350: with `--karman-tsien`, the JSON of solve, trim, run, derivs,
+/// hinge, shear, loads, grid and modes holds `"karman_tsien": true` at the
+/// top; at Mach 0 (test.avl's run file with test.polars) it is otherwise
+/// the plain JSON (but for the listings' empty `critical_mach_strips`,
+/// T1347), and both pass the command's schema; `false` fails it.
+#[test]
+fn karman_tsien_key() {
+    let dir = std::env::temp_dir().join(format!("ravl-json-kt-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    for f in ["test.run", "test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(
+            workspace_root().join("tests/data/polars").join(f),
+            dir.join(f),
+        )
+        .unwrap();
+    }
+    let p = ["--polars", "test.polars"];
+    let runs: Vec<(&str, Vec<&str>)> = vec![
+        ("solve", [&["solve", "--json", "test.avl"][..], &p].concat()),
+        ("solve", [&["trim", "--json", "test.avl"][..], &p].concat()),
+        ("solve", [&["run", "--json", "test.run"][..], &p].concat()),
+        (
+            "derivs",
+            [&["derivs", "--json", "test.avl"][..], &p].concat(),
+        ),
+        ("hinge", [&["hinge", "--json", "test.avl"][..], &p].concat()),
+        ("shear", [&["shear", "--json", "test.avl"][..], &p].concat()),
+        ("loads", [&["loads", "--json", "test.avl"][..], &p].concat()),
+        (
+            "grid",
+            [
+                &["grid", "--json", "test.avl", "--vary", "alpha=0:4:2"][..],
+                &p,
+            ]
+            .concat(),
+        ),
+        ("modes", [&["modes", "--json", "test.avl"][..], &p].concat()),
+    ];
+    let get = |args: &[&str]| -> Value {
+        // The clamp warnings go to stderr.
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{args:?}: {e}"))
+    };
+    for (name, args) in &runs {
+        let s = schema(&format!("{name}.schema.json"));
+        let plain = get(args);
+        assert!(plain.get("karman_tsien").is_none(), "{args:?}");
+        assert_eq!(check_against(&plain, &s), None, "{args:?}");
+        let kt = get(&[&args[..], &["--karman-tsien"]].concat());
+        assert_eq!(kt["karman_tsien"], json!(true), "{args:?}");
+        assert_eq!(check_against(&kt, &s), None, "{args:?}");
+        let mut rest = kt.clone();
+        rest.as_object_mut().unwrap().remove("karman_tsien");
+        // T1347: the listings' cases also name the strips past the
+        // critical Mach (none at Mach 0).
+        if let Some(cases) = rest.get_mut("cases").and_then(Value::as_array_mut) {
+            for case in cases {
+                if let Some(o) = case.as_object_mut()
+                    && let Some(list) = o.remove("critical_mach_strips")
+                {
+                    assert_eq!(list, json!([]), "{args:?}");
+                }
+            }
+        }
+        assert!(rest == plain, "{args:?}: only the key differs");
+        let mut bad = kt.clone();
+        bad["karman_tsien"] = json!(false);
+        assert!(check_against(&bad, &s).is_some(), "{args:?}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

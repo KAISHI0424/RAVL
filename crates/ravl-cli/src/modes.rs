@@ -308,6 +308,10 @@ pub fn run(
         if let Some(p) = polars {
             v["polars"] = serde_json::Value::String(p.display().to_string());
         }
+        // T1350: the tables read with the Karman-Tsien rule.
+        if karman_tsien {
+            v["karman_tsien"] = serde_json::Value::Bool(true);
+        }
         format!("{v}\n")
     } else if table {
         for (_, lines) in &skipped {

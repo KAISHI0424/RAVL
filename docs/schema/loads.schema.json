@@ -33,6 +33,10 @@
       "type": "string",
       "minLength": 1
     },
+    "karman_tsien": {
+      "description": "Only with --karman-tsien (T1350): true; the polar tables were read with the Karman-Tsien rule at the case's Mach number",
+      "const": true
+    },
     "clamped": {
       "description": "Only with --polars (T1214): each strip whose section polar lookups went past a table's edge at the case's solved state, by what was outside (the lift coefficient, the Reynolds number, the Mach number)",
       "type": "array",

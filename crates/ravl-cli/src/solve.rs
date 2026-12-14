@@ -1132,6 +1132,12 @@ impl Model<'_> {
         }
     }
 
+    /// `--karman-tsien` (T1339): the polar tables are read with the
+    /// Karman-Tsien rule.
+    fn karman_tsien(&self) -> bool {
+        self.polars.as_ref().is_some_and(|p| p.span.karman_tsien)
+    }
+
     /// `--karman-tsien` (T1344): one warning naming the strips whose
     /// Korn critical Mach number the solve's Mach number passes
     /// ([`Model::critical_strips`]), where the rule no longer holds.
@@ -1685,6 +1691,10 @@ impl Model<'_> {
         if let Some(p) = &self.listings.polars {
             out["polars"] = Value::String(p.display().to_string());
         }
+        // T1350: the tables read with the Karman-Tsien rule.
+        if self.karman_tsien() {
+            out["karman_tsien"] = Value::Bool(true);
+        }
         // T1336: the alpha-dot block's lag model, as `ravl modes` names it.
         if self.listings.alpha_dot {
             if !self.listings.lag_pairs.is_empty() {
@@ -1855,7 +1865,7 @@ impl Model<'_> {
         }
         // T1347: with `--karman-tsien`, the strips past Korn's critical
         // Mach (the warning's strips).
-        if self.polars.as_ref().is_some_and(|p| p.span.karman_tsien) {
+        if self.karman_tsien() {
             case["critical_mach_strips"] =
                 json!(self.critical_strips(s.case, &s.point, &s.solution)?);
         }
@@ -2193,6 +2203,9 @@ impl Model<'_> {
             "q": number(q),
             "loads": loads,
         });
+        if self.karman_tsien() {
+            v["karman_tsien"] = Value::Bool(true);
+        }
         if let Some(p) = &self.listings.polars {
             v["polars"] = Value::String(p.display().to_string());
             // T1214: the strips whose polar lookups went past a table's
@@ -2399,6 +2412,10 @@ impl Model<'_> {
         // T1113: the side file `--polars` read, as given.
         if let Some(p) = &self.listings.polars {
             v["polars"] = Value::String(p.display().to_string());
+        }
+        // T1350: the tables read with the Karman-Tsien rule.
+        if self.karman_tsien() {
+            v["karman_tsien"] = Value::Bool(true);
         }
         format!("{v}\n")
     }

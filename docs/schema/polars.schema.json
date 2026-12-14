@@ -126,6 +126,10 @@
         "mcr": {
           "description": "Only with --critical-mach (T1348): the strip's critical Mach number from Korn's equation at this cl",
           "$ref": "#/$defs/number"
+        },
+        "cdw": {
+          "description": "Only with --critical-mach and --wave-drag (T1360): the strip's Lock wave drag at this cl and Mach number, the part of cd the rule added",
+          "$ref": "#/$defs/number"
         }
       },
       "required": [

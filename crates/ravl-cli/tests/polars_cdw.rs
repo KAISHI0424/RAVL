@@ -1,0 +1,159 @@
+//! T1360: `ravl polars --critical-mach --wave-drag KAPPA` adds a column
+//! `cdw` after `mcr`, each row's Lock wave drag.
+//!
+//! - test.avl with test.polars beside it at Mach 0.7, `--alpha 0,4`: the
+//!   header ends `,mcr,cdw`; each cdw is `WaveDrag::at` of the row's cl
+//!   and Mach number bit for bit, the row's cd less the cd without the
+//!   rule to 1e-12, and some rows are past their critical Mach number;
+//!   kappa 0.95 gives a smaller cdw on every row past it.
+//! - At Mach 0.3 every cdw is exactly 0.
+//! - `--json` holds each strip's `cdw` (the CSV's value, bit for bit);
+//!   `--critical-mach` alone gives no `cdw` column or key (json_schema.rs
+//!   checks the key against polars.schema.json).
+
+use std::path::{Path, PathBuf};
+
+use assert_cmd::Command;
+use ravl_aero::polar::WaveDrag;
+use ravl_geom::mesh::Mesh;
+use ravl_testdata::{runs_dir, workspace_root};
+
+fn folder(name: &str, mach: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ravl-polars-cdw-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    for f in ["test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(
+            workspace_root().join("tests/data/polars").join(f),
+            dir.join(f),
+        )
+        .unwrap();
+    }
+    let run = std::fs::read_to_string(workspace_root().join("tests/data/polars/test.run")).unwrap();
+    let old = " Mach      =   0.00000";
+    assert!(run.contains(old));
+    let run = run.replace(old, &format!(" Mach      =   {mach}"));
+    std::fs::write(dir.join("test.run"), run).unwrap();
+    dir
+}
+
+fn stdout(dir: &Path, args: &[&str]) -> String {
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+const BASE: [&str; 6] = [
+    "polars",
+    "test.avl",
+    "--alpha",
+    "0,4",
+    "-q",
+    "--critical-mach",
+];
+
+fn rows(csv: &str) -> Vec<Vec<f64>> {
+    csv.lines()
+        .skip(1)
+        .map(|l| {
+            // A strip without a section table has empty table_cd and
+            // table_cm (read here as NaN; this test does not use them).
+            l.split(',')
+                .map(|x| {
+                    if x.is_empty() {
+                        f64::NAN
+                    } else {
+                        x.parse().unwrap()
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn cdw_is_the_rule_at_each_row() {
+    let dir = folder("csv", "0.70000");
+    let bytes = std::fs::read(dir.join("test.avl")).unwrap();
+    let file = ravl_geom::input::load_avl_bytes(&bytes, &dir).unwrap();
+    let mesh = Mesh::from_avl(&file, &dir, false).unwrap();
+    let plain = stdout(&dir, &BASE);
+    let mut by_kappa = Vec::new();
+    for kappa in ["0.87", "0.95"] {
+        let with = stdout(&dir, &[&BASE[..], &["--wave-drag", kappa]].concat());
+        assert_eq!(
+            with.lines().next().unwrap(),
+            format!("{},cdw", plain.lines().next().unwrap())
+        );
+        let w = WaveDrag::new(&file, &mesh, &dir, kappa.parse().unwrap()).unwrap();
+        let (p, r) = (rows(&plain), rows(&with));
+        assert_eq!(p.len(), r.len());
+        assert!(p.len() > 2);
+        let mut past = 0;
+        for (a, b) in p.iter().zip(&r) {
+            assert_eq!(b.len(), 11);
+            let j = b[0] as usize - 1;
+            let (want, _) = w.at(j, b[4], b[2]);
+            assert_eq!(b[10].to_bits(), want.to_bits(), "{b:?}");
+            assert!((b[5] - a[5] - b[10]).abs() <= 1e-12, "{a:?} {b:?}");
+            if b[10] > 0.0 {
+                past += 1;
+            }
+        }
+        assert!(past > 0, "kappa {kappa}");
+        by_kappa.push(r);
+    }
+    for (a, b) in by_kappa[0].iter().zip(&by_kappa[1]) {
+        if a[10] > 0.0 {
+            assert!(b[10] < a[10], "{a:?} {b:?}");
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn low_mach_has_no_wave_drag() {
+    let dir = folder("low", "0.30000");
+    let with = stdout(&dir, &[&BASE[..], &["--wave-drag", "0.87"]].concat());
+    let r = rows(&with);
+    assert!(!r.is_empty());
+    for b in &r {
+        assert_eq!(b[10].to_bits(), 0.0f64.to_bits(), "{b:?}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn json_strips_hold_cdw() {
+    let dir = folder("json", "0.70000");
+    let args = [&BASE[..], &["--wave-drag", "0.87"]].concat();
+    let csv = stdout(&dir, &args);
+    let v: serde_json::Value =
+        serde_json::from_str(&stdout(&dir, &[&args[..], &["--json"]].concat())).unwrap();
+    let r = rows(&csv);
+    let n = v["alphas"][0]["strips"].as_array().unwrap().len();
+    assert_eq!(r.len(), 2 * n);
+    for (k, row) in r.iter().enumerate() {
+        let s = &v["alphas"][k % 2]["strips"][k / 2];
+        assert_eq!(s["strip"].as_u64().unwrap() as usize, k / 2 + 1);
+        assert_eq!(s["cdw"].as_f64().unwrap().to_bits(), row[10].to_bits());
+    }
+    let alone: serde_json::Value =
+        serde_json::from_str(&stdout(&dir, &[&BASE[..], &["--json"]].concat())).unwrap();
+    assert!(alone["alphas"][0]["strips"][0].get("cdw").is_none());
+    assert!(!stdout(&dir, &BASE).lines().next().unwrap().ends_with("cdw"));
+    std::fs::remove_dir_all(dir).unwrap();
+}

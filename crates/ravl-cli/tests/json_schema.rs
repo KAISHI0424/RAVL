@@ -2100,7 +2100,8 @@ fn solve_critical_mach_strips_output() {
 
 /// T1348: `ravl polars --json --critical-mach` (test.avl with test.polars
 /// beside it) passes polars.schema.json with each strip's `mcr`; a string
-/// `mcr` fails it.
+/// `mcr` fails it. With `--wave-drag` too (T1360) each strip's `cdw`; a
+/// string `cdw` fails it.
 #[test]
 fn polars_critical_mach_output() {
     let s = schema("polars.schema.json");
@@ -2136,6 +2137,29 @@ fn polars_critical_mach_output() {
     assert_eq!(check_against(&v, &s), None);
     let mut bad = v.clone();
     bad["alphas"][1]["strips"][0]["mcr"] = json!("0.6");
+    assert!(check_against(&bad, &s).is_some());
+    // T1360: with --wave-drag as well, each strip's `cdw`.
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args([
+            "polars",
+            "test.avl",
+            "--alpha",
+            "0,4",
+            "--json",
+            "--critical-mach",
+            "--wave-drag",
+            "0.87",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(v["alphas"][1]["strips"][0]["cdw"].is_number());
+    assert_eq!(check_against(&v, &s), None);
+    let mut bad = v.clone();
+    bad["alphas"][1]["strips"][0]["cdw"] = json!("0");
     assert!(check_against(&bad, &s).is_some());
     std::fs::remove_dir_all(dir).unwrap();
 }

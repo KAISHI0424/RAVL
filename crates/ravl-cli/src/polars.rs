@@ -424,7 +424,7 @@ impl Sweep<'_> {
         }
         // T1348: each row's Korn critical Mach number.
         let csv = if self.critical_mach {
-            with_critical_mach(&csv, file, mesh, path)?
+            with_critical_mach(&csv, file, mesh, path, self.wave.as_ref())?
         } else {
             csv
         };
@@ -480,12 +480,15 @@ impl Sweep<'_> {
 /// `--critical-mach` (T1348): `csv` with a last column `mcr`, each row's
 /// Korn critical Mach number (`ravl_aero::compress::critical_mach` of the
 /// row's cl, the strip's thickness ratio and quarter-chord sweep,
-/// conventional kappa).
+/// conventional kappa). With `--wave-drag` (T1360) also a column `cdw`,
+/// each row's Lock wave drag (`WaveDrag::at` of the row's cl and Mach
+/// number, with the given kappa), the part of `cd` the rule added.
 fn with_critical_mach(
     csv: &str,
     file: &ravl_io::avl::AvlFile,
     mesh: &Mesh,
     path: &Path,
+    wave: Option<&ravl_aero::polar::WaveDrag>,
 ) -> Result<String, String> {
     use ravl_aero::compress::{
         KAPPA_CONVENTIONAL, critical_mach, quarter_chord_sweep, strip_thickness_ratios,
@@ -493,7 +496,8 @@ fn with_critical_mach(
     let dir = path.parent().unwrap_or(Path::new(""));
     let t = strip_thickness_ratios(file, dir).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut lines = csv.lines();
-    let mut out = format!("{},mcr\n", lines.next().unwrap_or_default());
+    let cdw = if wave.is_some() { ",cdw" } else { "" };
+    let mut out = format!("{},mcr{cdw}\n", lines.next().unwrap_or_default());
     for row in lines {
         let f: Vec<&str> = row.split(',').collect();
         let j = f[0].parse::<usize>().expect("the CSV's strip") - 1;
@@ -504,7 +508,14 @@ fn with_critical_mach(
             quarter_chord_sweep(&mesh.strips[j]),
             KAPPA_CONVENTIONAL,
         );
-        out.push_str(&format!("{row},{mcr}\n"));
+        match wave {
+            None => out.push_str(&format!("{row},{mcr}\n")),
+            Some(w) => {
+                let mach = f[2].parse::<f64>().expect("the CSV's Mach number");
+                let (cdw, _) = w.at(j, cl, mach);
+                out.push_str(&format!("{row},{mcr},{cdw}\n"));
+            }
+        }
     }
     Ok(out)
 }
@@ -553,6 +564,10 @@ fn polars_json(
         // T1348: with --critical-mach.
         if f.len() > 9 {
             strip.insert("mcr".into(), num(9));
+        }
+        // T1360: with --critical-mach and --wave-drag.
+        if f.len() > 10 {
+            strip.insert("cdw".into(), num(10));
         }
         alphas[k % n_alpha].push(Value::Object(strip));
     }

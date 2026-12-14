@@ -516,7 +516,8 @@ Each strip holds `strip` (its number, from 1), `re` (the Reynolds number),
 `mach`, `cl`, `cd` and `cm` (the strip's coefficients with the polars),
 and `table_cd` and `table_cm` (its section table's cd and cm at that cl,
 or null for a strip without a table). With `--critical-mach` each strip also holds `mcr`, its critical Mach
-number from Korn's equation at that cl (T1348).
+number from Korn's equation at that cl (T1348), and with `--wave-drag` as well `cdw`, its Lock wave
+drag at that cl and Mach number, the part of `cd` the rule added (T1360).
 
 ## `ravl loads --json <file.avl>` (T1210)
 

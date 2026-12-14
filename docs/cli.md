@@ -463,6 +463,7 @@ Usage: `ravl polars [OPTIONS] --alpha <DEG,...> <FILE>`
 | `--karman-tsien` |  |  | Read the section polars (the side file beside the .avl file or --polars FILE) with the Karman-Tsien rule at each strip's Mach number: the tables were measured at Mach 0 (RAVL's own) |
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag; KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own) |
 | `--critical-mach` |  |  | Add a last column mcr: each row's critical Mach number from Korn's equation (its cl, the strip's thickness ratio and quarter-chord sweep, a conventional section or --wave-drag's kappa; RAVL's own); with --wave-drag also a column cdw, each row's Lock wave drag |
+| `--kappa` | `<KAPPA>` |  | The technology factor of --critical-mach's mcr column without --wave-drag (default 0.87, a conventional section; 0.95 for a supercritical one; RAVL's own) |
 | `--strips` | `<LIST>` |  | Only these strips' rows (numbers from 1 and ranges, such as 1-3,7), in the order given |
 | `--alpha` | `<DEG,...>` |  | The angles of attack (degrees), comma-separated |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's (the strips' Mach numbers for the polar lookups, and the trim) |

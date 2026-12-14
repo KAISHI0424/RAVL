@@ -15,6 +15,6 @@ loads --case --run --q --polars --karman-tsien --wave-drag --design --json --res
 grid --case --run --design --vary --states --fast --polars --karman-tsien --wave-drag --derivatives --json --timing --output --force --quiet
 response --case --control --gust --step --doublet --time --dt --degrees --approximate --rate-terms --lag --lag-pairs --polars --karman-tsien --wave-drag --quiet
 locus --case --speed --level --mass --approximate --rate-terms --lag --lag-pairs --polars --karman-tsien --wave-drag --quiet
-polars --case --run --polars --karman-tsien --wave-drag --critical-mach --strips --alpha --mach --beta --control --design --timing --output --force --json --quiet
+polars --case --run --polars --karman-tsien --wave-drag --critical-mach --kappa --strips --alpha --mach --beta --control --design --timing --output --force --json --quiet
 replay --dir --check
 completions

@@ -1131,6 +1131,11 @@ pub enum Command {
         /// row's Lock wave drag
         #[arg(long = "critical-mach")]
         critical_mach: bool,
+        /// The technology factor of --critical-mach's mcr column without
+        /// --wave-drag (default 0.87, a conventional section; 0.95 for a
+        /// supercritical one; RAVL's own)
+        #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "critical_mach", conflicts_with = "wave_drag")]
+        kappa: Option<f64>,
         /// Only these strips' rows (numbers from 1 and ranges, such as
         /// 1-3,7), in the order given
         #[arg(long, value_name = "LIST", value_parser = strips_arg)]

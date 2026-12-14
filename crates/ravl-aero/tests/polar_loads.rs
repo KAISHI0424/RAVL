@@ -185,6 +185,20 @@ fn section_couples_close_the_moment() {
     assert!((bare[4] - want[4]).abs() > 1e-6 * peak, "{bare:?} {want:?}");
 }
 
+/// T1144: `PolarSession::loads_with_couples` gives the loads and the
+/// section couples in one list: summed (couples as moments) they equal
+/// the trim's CFTOT (less CDo) and CMTOT to 1e-12; the list writes to a
+/// loads CSV and reads back bit for bit; its couples are
+/// `section_couples`' bit for bit, one per strip at its quarter chord.
+#[test]
+fn loads_with_couples_close_the_moment_in_one_file() {
+    let cm_polar = "re,mach,alpha,cl,cd,cm\n\
+                    1e5,0,-10,-1.0,0.012,0.02\n1e5,0,15,1.6,0.030,-0.11\n\
+                    1e7,0,-10,-1.0,0.009,0.02\n1e7,0,15,1.6,0.022,-0.11\n";
+    let (got, want, _) = plane_polar_trim_with(cm_polar, Couples::InLoads);
+    close(&got, &want);
+}
+
 fn close(got: &[f64; 6], want: &[f64; 6]) {
     let peak = want.iter().fold(0.0f64, |a, x| a.max(x.abs()));
     for k in 0..6 {
@@ -202,6 +216,25 @@ fn close(got: &[f64; 6], want: &[f64; 6]) {
 /// (CDo taken out of the trim's), adding the section couples to the
 /// loads' moment when `couples`, and the trimmed Cm.
 fn plane_polar_trim(csv: &str, couples: bool) -> ([f64; 6], [f64; 6], f64) {
+    plane_polar_trim_with(
+        csv,
+        if couples {
+            Couples::Separate
+        } else {
+            Couples::None
+        },
+    )
+}
+
+/// Where [`plane_polar_trim_with`] takes the section couples from.
+#[derive(Clone, Copy, PartialEq)]
+enum Couples {
+    None,
+    Separate,
+    InLoads,
+}
+
+fn plane_polar_trim_with(csv: &str, couples: Couples) -> ([f64; 6], [f64; 6], f64) {
     use ravl_aero::polar::{strip_conditions_in_units, unit_scales};
     use ravl_aero::{AxisOptions, TRIM_ITERATIONS, TrimOptions, case_constraints, references};
     use ravl_io::case::RunFile;
@@ -254,7 +287,38 @@ fn plane_polar_trim(csv: &str, couples: bool) -> ([f64; 6], [f64; 6], f64) {
         )
         .unwrap();
     assert!(t.solution.totals.cdv > 0.0);
-    let loads = session.loads(&p, &mesh, &t.point, &deldes).unwrap();
+    let loads = if couples == Couples::InLoads {
+        let l = session
+            .loads_with_couples(&p, &mesh, &t.point, &deldes)
+            .unwrap();
+        // The file round trip, and the couples are section_couples'.
+        let text = ravl_aero::loads::write_csv(&l);
+        assert_eq!(ravl_aero::loads::read_csv(&text).unwrap(), l);
+        let c = session
+            .section_couples(&p, &mesh, &t.point, &deldes)
+            .unwrap();
+        let mine: Vec<_> = l
+            .iter()
+            .filter_map(|x| match x {
+                Load::Couple(k) => Some(k),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(mine.len(), mesh.strips.len());
+        for k in &mine {
+            let s = &mesh.strips[k.strip];
+            assert_eq!(Some(k.moment), c[k.strip]);
+            assert_eq!(k.point, Vec3::new(s.le.x + 0.25 * s.chord, s.le.y, s.le.z));
+            assert!(mesh.surface_strips(k.surface).contains(&k.strip));
+        }
+        assert_eq!(
+            l.len() - mine.len(),
+            session.loads(&p, &mesh, &t.point, &deldes).unwrap().len()
+        );
+        l
+    } else {
+        session.loads(&p, &mesh, &t.point, &deldes).unwrap()
+    };
     let r0 = t.point.xyz_ref;
     let (mut f, mut m) = ([0.0f64; 3], [0.0f64; 3]);
     for l in &loads {
@@ -262,7 +326,16 @@ fn plane_polar_trim(csv: &str, couples: bool) -> ([f64; 6], [f64; 6], f64) {
             Load::Surface(e) => (e.point, e.force),
             Load::Viscous(e) => (e.point, e.force),
             Load::Body(e) => (e.point, e.force),
-            Load::Couple(_) => panic!("the session's loads hold no couples"),
+            Load::Couple(c) => {
+                assert!(
+                    couples == Couples::InLoads,
+                    "the session's loads hold no couples"
+                );
+                m[0] += c.moment.x;
+                m[1] += c.moment.y;
+                m[2] += c.moment.z;
+                continue;
+            }
         };
         let r = [pt.x - r0[0], pt.y - r0[1], pt.z - r0[2]];
         let g = [g.x, g.y, g.z];
@@ -273,7 +346,7 @@ fn plane_polar_trim(csv: &str, couples: bool) -> ([f64; 6], [f64; 6], f64) {
         m[1] += r[2] * g[0] - r[0] * g[2];
         m[2] += r[0] * g[1] - r[1] * g[0];
     }
-    if couples {
+    if couples == Couples::Separate {
         let c = session
             .section_couples(&p, &mesh, &t.point, &deldes)
             .unwrap();

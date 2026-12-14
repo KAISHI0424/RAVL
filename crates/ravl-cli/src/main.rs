@@ -130,6 +130,7 @@ fn run(cli: Cli) -> ExitCode {
                 listing,
                 polars,
                 alpha_dot: false,
+                lag_along: false,
                 mrf_file: None,
                 max_iterations: None,
                 as_run: false,
@@ -157,6 +158,7 @@ fn run(cli: Cli) -> ExitCode {
             body,
             mixed,
             alpha_dot,
+            lag,
             mrf,
             polars,
             json,
@@ -186,6 +188,7 @@ fn run(cli: Cli) -> ExitCode {
                 json,
                 mrf_file: mrf,
                 alpha_dot,
+                lag_along: lag == ravl_cli::cli::LagAxis::Along,
                 polars,
                 ..Default::default()
             },
@@ -236,6 +239,7 @@ fn run(cli: Cli) -> ExitCode {
             mass,
             approximate,
             rate_terms,
+            lag,
             polars,
             quiet,
         } => {
@@ -249,7 +253,11 @@ fn run(cli: Cli) -> ExitCode {
                 &file,
                 case,
                 swept,
-                (approximate, rate_terms),
+                (
+                    approximate,
+                    rate_terms,
+                    lag == ravl_cli::cli::LagAxis::Along,
+                ),
                 polars.as_deref(),
                 quiet,
             )
@@ -397,6 +405,7 @@ fn run(cli: Cli) -> ExitCode {
             degrees,
             approximate,
             rate_terms,
+            lag,
             polars,
             quiet,
         } => {
@@ -420,7 +429,12 @@ fn run(cli: Cli) -> ExitCode {
                 case,
                 &input,
                 (time, dt),
-                (degrees, approximate, rate_terms),
+                (
+                    degrees,
+                    approximate,
+                    rate_terms,
+                    lag == ravl_cli::cli::LagAxis::Along,
+                ),
                 polars.as_deref(),
                 quiet,
             )
@@ -434,6 +448,7 @@ fn run(cli: Cli) -> ExitCode {
             table,
             approximate,
             rate_terms,
+            lag,
             polars,
             animate,
             dt_frame,
@@ -446,7 +461,11 @@ fn run(cli: Cli) -> ExitCode {
                 (json, table),
                 eig.as_deref(),
                 quiet,
-                (approximate, rate_terms),
+                (
+                    approximate,
+                    rate_terms,
+                    lag == ravl_cli::cli::LagAxis::Along,
+                ),
                 polars.as_deref(),
             ),
         },

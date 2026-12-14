@@ -280,12 +280,17 @@ fn with_rate_terms(
     deldes: &[f64],
     inputs: &SysInputs,
     system: &StateSpace,
+    along: bool,
 ) -> Result<(StateSpace, ravl_dyn::lagterms::RateTerms), String> {
     let why = |e: String| format!("no rate terms: {e}");
     let prep = ravl_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
         .map_err(|e| why(e.to_string()))?;
-    let terms = ravl_aero::lag::rate_terms(&prep, file, mesh, point, deldes)
-        .map_err(|e| why(e.to_string()))?;
+    let terms = if along {
+        ravl_aero::lag::rate_terms_along(&prep, file, mesh, point, deldes)
+    } else {
+        ravl_aero::lag::rate_terms(&prep, file, mesh, point, deldes)
+    }
+    .map_err(|e| why(e.to_string()))?;
     let system = ravl_dyn::lagterms::with_rate_terms(system, inputs, &terms)
         .map_err(|e| why(e.to_string()))?;
     Ok((system, terms))
@@ -319,6 +324,22 @@ pub fn session_systems_opts(
     wanted: &[usize],
     approximate: bool,
     rate_terms: bool,
+) -> Result<Vec<(usize, Outcome)>, String> {
+    session_systems_lag(l, wanted, approximate, rate_terms, false)
+}
+
+/// [`session_systems_opts`], with the rate terms' lags along the
+/// freestream when `along` (`ravl_aero::lag::rate_terms_along`, task
+/// T1316) instead of x.
+///
+/// # Errors
+/// A run case's constraints can't be read.
+pub fn session_systems_lag(
+    l: &Loaded,
+    wanted: &[usize],
+    approximate: bool,
+    rate_terms: bool,
+    along: bool,
 ) -> Result<Vec<(usize, Outcome)>, String> {
     let (file, mesh, run, run_name) = (&l.file, &l.mesh, &l.run, &l.run_name);
     let RunFile::Read { tables, .. } = run else {
@@ -389,7 +410,8 @@ pub fn session_systems_opts(
         let mut terms = None;
         let built = match built {
             Ok(system) if rate_terms => {
-                match with_rate_terms(file, mesh, &trimmed.point, &deldes, &inputs, &system) {
+                match with_rate_terms(file, mesh, &trimmed.point, &deldes, &inputs, &system, along)
+                {
                     Ok((s, t)) => {
                         terms = Some(t);
                         Ok(s)

@@ -112,7 +112,15 @@ no `csv` is named; nothing is written when the sweep fails.
 `sweep_file_csv_with` and `run_sweep_file_with` take a
 `progress(done, total)` callback, called after each set of design changes
 is solved (the last call is `(total, total)`; none for a refused sweep).
-The `ravl sweep` command only wires it up.
+The `ravl sweep` command only wires it up. `read_sweep_file_csv` reads the
+text back into a `SweepFileTable` (parameter paths, output columns, a
+`SweepFileRow` per row with its values and outputs bit for bit or its error text), for scripts and
+the sweep editor; a ragged row or a bad header is a `SweepCsvError` with
+its line. `sweep_summary` reads the same text and gives a `SweepSummary`: the
+solved and failed row counts and, per output column, a `ColumnRange` with
+the least and greatest value and its row (from 1; NaN takes no part, the first row wins a tie). With the `serde`
+feature (on by default) both serialize, a range as `[value, row]` and a
+column without one as `null`, for the sweep editor.
 
 ## From the command line
 

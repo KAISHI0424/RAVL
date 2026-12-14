@@ -102,6 +102,81 @@ pub fn lag_distances(mesh: &Mesh) -> Vec<LagPair> {
     out
 }
 
+/// [`lag_distances`] measured along the freestream instead of x (T1061,
+/// an option): at angle of attack `alpha` (radians) the wake convects
+/// along `(cos alpha, 0, sin alpha)` in geometry axes, so each lag is the
+/// projection of the control point's offset from the bound-leg midpoint on
+/// that direction, 0 where it is not positive. A pair is kept when one of
+/// its lags is positive. At alpha 0 it equals [`lag_distances`] bit for bit
+/// (the z term is `dz * 0`); x, as in Etkin's tail-lag model, stays the
+/// default.
+#[must_use]
+pub fn lag_distances_along(mesh: &Mesh, alpha: f64) -> Vec<LagPair> {
+    let (sa, ca) = (alpha.sin(), alpha.cos());
+    let mut out = Vec::new();
+    for (i, si) in mesh.surfaces.iter().enumerate() {
+        for (j, sj) in mesh.surfaces.iter().enumerate() {
+            if i == j || si.component == sj.component {
+                continue;
+            }
+            let distance: Vec<f64> = vortices(sj)
+                .flat_map(|k| {
+                    let c = mesh.vortices[k].control_point;
+                    vortices(si).map(move |m| (c, m))
+                })
+                .map(|(c, m)| {
+                    let v = mesh.vortices[m].center;
+                    ((c.x - v.x) * ca + (c.z - v.z) * sa).max(0.0)
+                })
+                .collect();
+            if distance.iter().any(|d| *d > 0.0) {
+                out.push(LagPair {
+                    upstream: i,
+                    downstream: j,
+                    distance,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// [`lag_distances`] measured along a direction `dir` (a unit vector in
+/// geometry axes; T1314): each lag is the projection of the control
+/// point's offset from the bound-leg midpoint on `dir`, 0 where it is not
+/// positive. With the freestream `vinfab(alpha, beta).v` the wake lag
+/// follows sideslip too; at alpha = beta = 0 it equals [`lag_distances`]
+/// bit for bit.
+#[must_use]
+pub fn lag_distances_toward(mesh: &Mesh, dir: ravl_geom::Vec3) -> Vec<LagPair> {
+    let mut out = Vec::new();
+    for (i, si) in mesh.surfaces.iter().enumerate() {
+        for (j, sj) in mesh.surfaces.iter().enumerate() {
+            if i == j || si.component == sj.component {
+                continue;
+            }
+            let distance: Vec<f64> = vortices(sj)
+                .flat_map(|k| {
+                    let c = mesh.vortices[k].control_point;
+                    vortices(si).map(move |m| (c, m))
+                })
+                .map(|(c, m)| {
+                    let v = mesh.vortices[m].center;
+                    ((c.x - v.x) * dir.x + (c.y - v.y) * dir.y + (c.z - v.z) * dir.z).max(0.0)
+                })
+                .collect();
+            if distance.iter().any(|d| *d > 0.0) {
+                out.push(LagPair {
+                    upstream: i,
+                    downstream: j,
+                    distance,
+                });
+            }
+        }
+    }
+    out
+}
+
 /// The normalwash the wake lag adds per unit rate of change of a flow
 /// variable: at control point `k` of each pair's downstream surface,
 /// `-(1/vinf) sum_m AIC(k,m) gam(m) lag(k,m)` over the pair's upstream
@@ -199,7 +274,46 @@ pub fn alpha_dot_derivatives(
 ) -> Result<LagDerivatives, crate::exec::SolveError> {
     let va = crate::freestream::vinfab(point.alpha, point.beta).v_alpha;
     let cref = crate::exec::references(&file.header).cref;
-    lag_derivatives(prepared, file, mesh, point, deldes, va, cref)
+    let pairs = lag_distances(mesh);
+    lag_derivatives(prepared, file, mesh, point, deldes, va, cref, &pairs)
+}
+
+/// [`alpha_dot_derivatives`] with the lags measured along the freestream
+/// at the point's angle of attack ([`lag_distances_along`], T1313): an
+/// option; at alpha 0 it equals [`alpha_dot_derivatives`] bit for bit.
+///
+/// # Errors
+/// As [`Prepared::solve`](crate::exec::Prepared::solve).
+pub fn alpha_dot_derivatives_along(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &Mesh,
+    point: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+) -> Result<LagDerivatives, crate::exec::SolveError> {
+    let va = crate::freestream::vinfab(point.alpha, point.beta).v_alpha;
+    let cref = crate::exec::references(&file.header).cref;
+    let pairs = lag_distances_along(mesh, point.alpha);
+    lag_derivatives(prepared, file, mesh, point, deldes, va, cref, &pairs)
+}
+
+/// The alpha-dot derivatives at `point` for the lag pairs `pairs`: the
+/// chain of [`alpha_dot_derivatives`] with other lag distances, for
+/// lag models of the caller's own.
+///
+/// # Errors
+/// As [`Prepared::solve`](crate::exec::Prepared::solve).
+pub fn alpha_dot_derivatives_with(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &Mesh,
+    point: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+    pairs: &[LagPair],
+) -> Result<LagDerivatives, crate::exec::SolveError> {
+    let va = crate::freestream::vinfab(point.alpha, point.beta).v_alpha;
+    let cref = crate::exec::references(&file.header).cref;
+    lag_derivatives(prepared, file, mesh, point, deldes, va, cref, pairs)
 }
 
 /// The beta-dot derivatives at `point` (RAVL's own, not in AVL): as
@@ -218,11 +332,50 @@ pub fn beta_dot_derivatives(
 ) -> Result<LagDerivatives, crate::exec::SolveError> {
     let vb = crate::freestream::vinfab(point.alpha, point.beta).v_beta;
     let bref = crate::exec::references(&file.header).bref;
-    lag_derivatives(prepared, file, mesh, point, deldes, vb, bref)
+    let pairs = lag_distances(mesh);
+    lag_derivatives(prepared, file, mesh, point, deldes, vb, bref, &pairs)
+}
+
+/// [`beta_dot_derivatives`] with the lags measured along the freestream
+/// `vinfab(alpha, beta).v` at the point ([`lag_distances_toward`], T1314):
+/// an option; at alpha = beta = 0 it equals [`beta_dot_derivatives`] bit
+/// for bit.
+///
+/// # Errors
+/// As [`Prepared::solve`](crate::exec::Prepared::solve).
+pub fn beta_dot_derivatives_along(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &Mesh,
+    point: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+) -> Result<LagDerivatives, crate::exec::SolveError> {
+    let fs = crate::freestream::vinfab(point.alpha, point.beta);
+    let pairs = lag_distances_toward(mesh, fs.v);
+    beta_dot_derivatives_with(prepared, file, mesh, point, deldes, &pairs)
+}
+
+/// The beta-dot derivatives at `point` for the lag pairs `pairs` (the
+/// chain of [`beta_dot_derivatives`] with other lag distances).
+///
+/// # Errors
+/// As [`Prepared::solve`](crate::exec::Prepared::solve).
+pub fn beta_dot_derivatives_with(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &Mesh,
+    point: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+    pairs: &[LagPair],
+) -> Result<LagDerivatives, crate::exec::SolveError> {
+    let vb = crate::freestream::vinfab(point.alpha, point.beta).v_beta;
+    let bref = crate::exec::references(&file.header).bref;
+    lag_derivatives(prepared, file, mesh, point, deldes, vb, bref, pairs)
 }
 
 /// The lag derivatives for the freestream direction derivative `dv`
-/// (per radian), per unit `rate * length / 2V`.
+/// (per radian), per unit `rate * length / 2V`, with the lag pairs `pairs`.
+#[allow(clippy::too_many_arguments)]
 fn lag_derivatives(
     prepared: &crate::exec::Prepared,
     file: &ravl_io::avl::AvlFile,
@@ -231,14 +384,14 @@ fn lag_derivatives(
     deldes: &[f64],
     dv: ravl_geom::Vec3,
     length: f64,
+    pairs: &[LagPair],
 ) -> Result<LagDerivatives, crate::exec::SolveError> {
     let gu = prepared.unit_gammas_at(point, deldes);
     let n = mesh.vortices.len();
     let gam_d: Vec<f64> = (0..n)
         .map(|i| gu[0][i] * dv.x + gu[1][i] * dv.y + gu[2][i] * dv.z)
         .collect();
-    let pairs = lag_distances(mesh);
-    let g = lag_gamma(mesh, prepared.aic(), prepared.lu(), &gam_d, &pairs, 1.0)
+    let g = lag_gamma(mesh, prepared.aic(), prepared.lu(), &gam_d, pairs, 1.0)
         .map_err(crate::exec::SolveError::Singular)?;
     let per_hat: Vec<f64> = g.iter().map(|x| x * 2.0 / length).collect();
     let (cf, cm) = prepared.circulation_coefficients(file, mesh, point, deldes, &per_hat)?;
@@ -266,14 +419,41 @@ pub fn rate_terms(
 ) -> Result<ravl_dyn::lagterms::RateTerms, crate::exec::SolveError> {
     let a = alpha_dot_derivatives(prepared, file, mesh, point, deldes)?;
     let b = beta_dot_derivatives(prepared, file, mesh, point, deldes)?;
+    Ok(terms_of(&a, &b, point))
+}
+
+/// [`rate_terms`] from the derivatives with lags along the freestream
+/// ([`alpha_dot_derivatives_along`], [`beta_dot_derivatives_along`],
+/// T1316): an option; at alpha = beta = 0 equal to [`rate_terms`] bit
+/// for bit.
+///
+/// # Errors
+/// As [`Prepared::solve`](crate::exec::Prepared::solve).
+pub fn rate_terms_along(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &Mesh,
+    point: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+) -> Result<ravl_dyn::lagterms::RateTerms, crate::exec::SolveError> {
+    let a = alpha_dot_derivatives_along(prepared, file, mesh, point, deldes)?;
+    let b = beta_dot_derivatives_along(prepared, file, mesh, point, deldes)?;
+    Ok(terms_of(&a, &b, point))
+}
+
+fn terms_of(
+    a: &LagDerivatives,
+    b: &LagDerivatives,
+    point: &crate::exec::OperatingPoint,
+) -> ravl_dyn::lagterms::RateTerms {
     let fs = crate::freestream::vinfab(point.alpha, point.beta);
     let v = |x: ravl_geom::Vec3| [x.x, x.y, x.z];
-    Ok(ravl_dyn::lagterms::RateTerms {
+    ravl_dyn::lagterms::RateTerms {
         cf_alpha: a.cf,
         cm_alpha: a.cm,
         cf_beta: b.cf,
         cm_beta: b.cm,
         v_alpha: v(fs.v_alpha),
         v_beta: v(fs.v_beta),
-    })
+    }
 }

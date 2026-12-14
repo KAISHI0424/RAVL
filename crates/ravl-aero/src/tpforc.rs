@@ -115,8 +115,12 @@ impl TraceStrip {
 /// 0 in PGMAT, so only x is scaled, by `1/sqrt(1 - Mach^2)`). A strip
 /// whose trace has no y-z extent gets a NaN normal, as in AVL.
 ///
-/// # Panics
-/// If a strip has no vortex.
+/// A strip without vortices (a surface with `Nchordwise` 0, T608) takes
+/// its trace from vortex `IJFRST + NVSTRP - 1`, as AVL's TPFORC does: the
+/// last vortex built before it. Its circulation is zero, so it adds
+/// nothing to the Trefftz-plane forces (T1258). When no vortex comes
+/// before it AVL reads outside its arrays; RAVL takes the first vortex
+/// after it instead (and a NaN trace when the mesh has no vortex at all).
 // Ported from AVL 3.52 atpforc.f: TPFORC (wind-axis trace, normals)
 #[must_use]
 pub fn trefftz_trace(mesh: &Mesh, mach: f64) -> Vec<TraceStrip> {
@@ -124,9 +128,20 @@ pub fn trefftz_trace(mesh: &Mesh, mach: f64) -> Vec<TraceStrip> {
     mesh.strips
         .iter()
         .map(|s| {
-            assert!(s.n_vortices > 0, "a strip without vortices");
-            let v = &mesh.vortices[s.first_vortex + s.n_vortices - 1];
-            TraceStrip::from_points(p.apply(v.left), p.apply(v.right), p.apply(v.control_point))
+            let ic = (s.first_vortex + s.n_vortices)
+                .checked_sub(1)
+                .unwrap_or(s.first_vortex);
+            match mesh.vortices.get(ic) {
+                Some(v) => TraceStrip::from_points(
+                    p.apply(v.left),
+                    p.apply(v.right),
+                    p.apply(v.control_point),
+                ),
+                None => {
+                    let nan = Vec3::new(f64::NAN, f64::NAN, f64::NAN);
+                    TraceStrip::from_points(nan, nan, nan)
+                }
+            }
         })
         .collect()
 }

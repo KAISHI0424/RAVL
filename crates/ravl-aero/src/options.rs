@@ -47,6 +47,11 @@ pub struct OperOptions {
     /// build the system with the alpha-dot and beta-dot terms
     /// ([`ravl_dyn::lagterms::with_rate_terms`]).
     pub rate_terms: bool,
+    /// RAVL's own (T1318, item `LA`, off by default): the `AD` block and
+    /// the `RT` systems measure the wake lag along the freestream
+    /// ([`crate::lag::lag_distances_along`], [`crate::lag::lag_distances_toward`])
+    /// instead of x.
+    pub lag_along: bool,
 }
 
 impl OperOptions {
@@ -80,6 +85,7 @@ impl OperOptions {
             cores: [core.chord_factor, core.width_factor, source_core(h)],
             alpha_dot: false,
             rate_terms: false,
+            lag_along: false,
         }
     }
 
@@ -120,6 +126,9 @@ pub fn options_listing(o: &OperOptions) -> String {
     }
     if o.rate_terms {
         ravl += "    RT rate terms in MODE's system (RAVL):  T\n";
+    }
+    if o.lag_along {
+        ravl += "    LA lags along the freestream (RAVL):  T\n";
     }
     let avl = format!(
         "\n   ======================================\n    P rint default output for...\n        total     :  {}\n        surfaces  :  {}\n        strips    :  {}\n        elements  :  {}\n\n    H inge mom. output:  {}\n    D erivative output:  {}\n\n    T rail.leg forces :  {}\n    V iscous forces   :  {}\n    B ody forces      :  {}\n    N ear-field forces:  {}\n\n    A xis orient. :  {}\n    R ate,mom axes:  {}\n    Z  symmetry   :  {} @ Z ={}\n    S pan axis x/c:  {}\n    CC core vortex radius/chord ratio:  {}\n    CW core radius/stripwidth ratio:  {}\n    CS source-doublet core/radius ratio:  {}\n",
@@ -272,9 +281,10 @@ pub(crate) fn read_one<'i>(
 /// `S`, `CC`, `CW`, `CS` asks, and a `P` line with fewer logicals than its
 /// own count (after a `/`... ) is refused and asked again.
 ///
-/// RAVL's own items `AD` (T1063) and `RT` (T1065) toggle
-/// [`OperOptions::alpha_dot`] and [`OperOptions::rate_terms`] and say so
-/// in a RAVL line; the listing names each only while it is on.
+/// RAVL's own items `AD` (T1063), `RT` (T1065) and `LA` (T1318) toggle
+/// [`OperOptions::alpha_dot`], [`OperOptions::rate_terms`] and
+/// [`OperOptions::lag_along`] and say so in a RAVL line; the listing
+/// names each only while it is on.
 ///
 /// # Errors
 /// [`InputEnded`] when the input ends while AVL waits for a line.
@@ -318,6 +328,18 @@ pub fn options_menu<'i>(
                         "RAVL: MODE's system will include the alpha-dot and beta-dot terms"
                     } else {
                         "RAVL: MODE's system will not include the alpha-dot and beta-dot terms"
+                    },
+                );
+            }
+            // RAVL's own (T1318).
+            "LA  " => {
+                toggle(&mut o.lag_along);
+                say(
+                    out,
+                    if o.lag_along {
+                        "RAVL: the wake lags will be measured along the freestream"
+                    } else {
+                        "RAVL: the wake lags will be measured in x"
                     },
                 );
             }

@@ -977,6 +977,43 @@ impl Variables {
     }
 }
 
+/// AVL's control and design variable limits checked over a parsed file's
+/// surfaces in file order, as MAKESURF checks them before it builds each
+/// surface (T2045): the first surface past [`NDMAX`] controls or [`NGMAX`]
+/// designs gives [`load_avl_bytes`]' error for it.
+///
+/// # Errors
+/// The loader's error, at the surface where AVL stops.
+pub fn check_variable_limits(file: &AvlFile) -> Result<(), LexError> {
+    let mut variables = Variables::default();
+    for s in &file.surfaces {
+        variables.add(s)?;
+    }
+    Ok(())
+}
+
+/// All of AVL's array limits that stop [`load_avl_bytes`], checked over a
+/// parsed file's surfaces in file order as the loader checks them (T1306):
+/// MAKESURF's coinciding sections ([`check_surface_spanwise`], T1310), the
+/// control and design variables ([`check_variable_limits`]), then the
+/// strips ([`NSMAX`]), vortices ([`NVMAX`]) and surfaces ([`NFMAX`]) a
+/// `YDUPLICATE` image would go past, and a surface `NFMAX + 1` that is not
+/// the file's last. The first surface where AVL stops gives the loader's
+/// error for it; the limits AVL only warns about give nothing here.
+///
+/// # Errors
+/// The loader's error, at the surface where AVL stops.
+pub fn check_array_limits(file: &AvlFile) -> Result<(), LexError> {
+    let mut variables = Variables::default();
+    let mut strips = StripCount::default();
+    for s in &file.surfaces {
+        check_surface_spanwise(s)?;
+        variables.add(s)?;
+        strips.add(s)?;
+    }
+    Ok(())
+}
+
 /// Most strips AVL's arrays hold (`NSMAX` in `ADIMEN.INC`).
 pub const NSMAX: usize = 500;
 

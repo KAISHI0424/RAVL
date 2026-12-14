@@ -522,6 +522,10 @@ pub struct Listings {
     /// `ravl derivs --alpha-dot` (T1106): RAVL's alpha-dot block
     /// (`ravl_aero::operx::alpha_dot_text`) after the ST listing.
     pub alpha_dot: bool,
+    /// With `alpha_dot`: the lags along the freestream
+    /// (`ravl_aero::lag::alpha_dot_derivatives_along`,
+    /// `beta_dot_derivatives_along`, T1315) instead of x.
+    pub lag_along: bool,
 }
 
 /// `--polars` (T1032): the section polars and the units of the run
@@ -998,7 +1002,14 @@ impl Model<'_> {
         dir: f64,
     ) -> Result<String, Stop> {
         let (a, b) = self.lag_derivatives(case, point)?;
-        Ok(ravl_aero::operx::alpha_dot_text(&a, &b, point.alpha, dir))
+        // With --lag along the heading names the lag axis (T1315).
+        Ok(ravl_aero::operx::alpha_dot_text_with(
+            &a,
+            &b,
+            point.alpha,
+            dir,
+            self.listings.lag_along,
+        ))
     }
 
     /// The alpha-dot and beta-dot derivatives at `point` (T1106, T1110).
@@ -1022,10 +1033,21 @@ impl Model<'_> {
         };
         let prep = ravl_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
             .map_err(fail)?;
-        let a = ravl_aero::lag::alpha_dot_derivatives(&prep, file, mesh, point, &self.deldes)
-            .map_err(fail)?;
-        let b = ravl_aero::lag::beta_dot_derivatives(&prep, file, mesh, point, &self.deldes)
-            .map_err(fail)?;
+        let (a, b) = if self.listings.lag_along {
+            (
+                ravl_aero::lag::alpha_dot_derivatives_along(&prep, file, mesh, point, &self.deldes)
+                    .map_err(fail)?,
+                ravl_aero::lag::beta_dot_derivatives_along(&prep, file, mesh, point, &self.deldes)
+                    .map_err(fail)?,
+            )
+        } else {
+            (
+                ravl_aero::lag::alpha_dot_derivatives(&prep, file, mesh, point, &self.deldes)
+                    .map_err(fail)?,
+                ravl_aero::lag::beta_dot_derivatives(&prep, file, mesh, point, &self.deldes)
+                    .map_err(fail)?,
+            )
+        };
         Ok((a, b))
     }
 

@@ -17,7 +17,7 @@ use std::process::ExitCode;
 
 use ravl_aero::references;
 use ravl_cli::cli::CaseArg;
-use ravl_cli::dynamics::{Loaded, Outcome, session_systems_opts};
+use ravl_cli::dynamics::{Loaded, Outcome, session_systems_lag};
 use ravl_dyn::eigen::{Mode, eigenmodes};
 use ravl_dyn::listing::mode_summary;
 use ravl_dyn::names::mode_infos;
@@ -147,14 +147,16 @@ pub(crate) fn wanted_cases(case: CaseArg, n: usize, run_name: &str) -> Result<Ve
 ///
 /// With `rate_terms` (task T1107) each system has the alpha-dot and
 /// beta-dot terms (the `O` menu's `RT` switch); the JSON says so with
-/// `"rate_terms": true`.
+/// `"rate_terms": true`. With `lag_along` (task T1316) the rate terms'
+/// lags are along the freestream; the JSON then also says
+/// `"lag": "along"`.
 pub fn run(
     path: &Path,
     case: CaseArg,
     (json, table): (bool, bool),
     eig: Option<&Path>,
     quiet: bool,
-    (approximate, rate_terms): (bool, bool),
+    (approximate, rate_terms, lag_along): (bool, bool, bool),
     polars: Option<&Path>,
 ) -> ExitCode {
     let name = path.display().to_string();
@@ -182,7 +184,7 @@ pub fn run(
             Ok(p) => ravl_cli::dynamics::polar_systems(&loaded, &wanted, (&p.span, p.scales)),
             Err(msg) => return fail(msg),
         },
-        None => session_systems_opts(&loaded, &wanted, approximate, rate_terms),
+        None => session_systems_lag(&loaded, &wanted, approximate, rate_terms, lag_along),
     };
     let outcomes = match outcomes {
         Ok(o) => o,
@@ -287,6 +289,9 @@ pub fn run(
         });
         if rate_terms {
             v["rate_terms"] = serde_json::Value::Bool(true);
+        }
+        if lag_along {
+            v["lag"] = serde_json::Value::String("along".into());
         }
         if let Some(p) = polars {
             v["polars"] = serde_json::Value::String(p.display().to_string());

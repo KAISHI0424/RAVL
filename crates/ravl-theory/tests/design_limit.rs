@@ -16,15 +16,12 @@
 //! - `ravl_geom::input::load_avl_bytes` (what `ravl check` and the CLI
 //!   use) refuses where AVL stops, at surface B, with AVL's count and
 //!   text (21 to 25), and loads 20.
-//! - The library path (`parse_avl` then `Mesh::from_avl`) does not stop:
-//!   it copies INPUT's slots, so every variable past the 20th lands in
-//!   the 20th slot. That slot then drives its own section and every
-//!   later one (2 to 6 strips here), while variables 21 to 25 are
-//!   declared (`Mesh::n_designs` counts them) but have no gain on any
-//!   strip. The gains of every strip still sum to one degree. This is a
-//!   silent merge that AVL itself never shows, because it stops first;
-//!   T2006 kept to 20 variables for that reason. Row T2045 asks the
-//!   library to refuse such files as the loader does.
+//! - The library path (`parse_avl` then `Mesh::from_avl`) used to copy
+//!   INPUT's slots, merging every variable past the 20th into the 20th
+//!   slot (a mesh AVL never builds). Since T2045 it refuses such files
+//!   with the loader's error, and builds 20 as before: each variable
+//!   drives its own section's two strips and every strip's gains sum to
+//!   one degree.
 
 use ravl_geom::input::{NGMAX, load_avl_bytes, too_many_designs_message};
 use ravl_geom::mesh::Mesh;
@@ -65,7 +62,15 @@ fn design_variable_limit() {
             assert_eq!(e.message, want);
         }
         let f = parse_avl(&text).unwrap();
-        let mesh = Mesh::from_avl(&f, Path::new("."), false).unwrap();
+        let built = Mesh::from_avl(&f, Path::new("."), false);
+        if n > NGMAX {
+            // T2045: the library refuses what the loader refuses, word for word.
+            let e = built.unwrap_err();
+            let l = load_avl_bytes(text.as_bytes(), Path::new(".")).unwrap_err();
+            assert_eq!(e.0, l.message, "{n1}+{n2}");
+            continue;
+        }
+        let mesh = built.unwrap();
         assert_eq!(mesh.n_designs, n, "{n1}+{n2}");
         // Each strip's gains sum to one degree; each variable touches at
         // most the two strips next to its section, in its own pattern.
@@ -80,33 +85,16 @@ fn design_variable_limit() {
                 }
             }
         }
-        for (k, p) in patterns.iter().enumerate().skip(NGMAX - 2) {
-            println!("  {n1}+{n2} variable {}: strips {p:?}", k + 1);
-        }
         for (k, p) in patterns.iter().enumerate() {
-            if k < NGMAX - 1 {
-                assert!(!p.is_empty() && p.len() <= 2, "{k}: {p:?}");
-            } else if k >= NGMAX {
-                // Past the limit: declared, but with no gain anywhere.
-                assert!(p.is_empty(), "{k}: {p:?}");
-            }
+            assert!(!p.is_empty() && p.len() <= 2, "{k}: {p:?}");
         }
-        // The 20th slot drives its own section and every later one.
-        let want = if (n1, n2) == (20, 2) {
-            2
-        } else {
-            n - NGMAX + 1
-        };
-        assert_eq!(patterns[NGMAX - 1].len(), want.max(1), "{n1}+{n2}");
-        for a in 0..n.min(NGMAX) {
-            for b in a + 1..n.min(NGMAX) {
+        for a in 0..n {
+            for b in a + 1..n {
                 assert_ne!(patterns[a], patterns[b], "{a} {b}");
             }
         }
-
         println!(
-            "{n1}+{n2} = {n}: loader {}, library keeps {} variables",
-            if n <= NGMAX { "loads" } else { "refuses at B" },
+            "{n1}+{n2} = {n}: loader and library load {} variables",
             mesh.n_designs
         );
     }

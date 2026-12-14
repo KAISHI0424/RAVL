@@ -33,6 +33,10 @@
       "const": true,
       "description": "ravl modes --rate-terms: the systems hold the alpha-dot and beta-dot terms (T1107)."
     },
+    "lag": {
+      "const": "along",
+      "description": "ravl modes --rate-terms --lag along: the rate terms' wake lags are measured along the freestream (T1316)."
+    },
     "polars": {
       "type": "string",
       "minLength": 1,

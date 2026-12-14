@@ -437,6 +437,7 @@ fn run<'i>(
                 // from the solver.
                 if let Some(s) = cx.solver.as_deref_mut() {
                     s.rate_terms = o.rate_terms;
+                    s.lag_along = o.lag_along;
                 }
                 // Z, CC, CW and CS set LSOL false (RAVL: when they change a
                 // value).

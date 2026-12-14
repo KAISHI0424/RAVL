@@ -225,7 +225,10 @@ menus print AVL's text: `AD` makes `ST` end with the alpha-dot
 and beta-dot derivatives from the lagged wake (CL, CY, CD, Cl', Cm, Cn'
 per alpha-dot Cref/2V and per beta-dot Bref/2V), and `RT` makes MODE's `N` and `C` build the system
 with the alpha-dot and beta-dot terms (one RAVL line before the listing
-says so). The `O` menu lists a switch only while it is on. These
+says so). A third switch, `LA`, makes both measure the wake lag along
+the freestream instead of x (as `--lag along` below does; the block's
+heading and MODE's RAVL line then say so). The `O` menu lists a switch
+only while it is on. These
 keystrokes (`tests/data/polars/plane-switches.keys`) turn both on, solve,
 print `ST` and the eigenmodes:
 
@@ -258,6 +261,16 @@ lists the eigenvalues of the system with the rate terms (with
 $ ravl derivs plane.avl --alpha-dot
 $ ravl modes plane.avl --rate-terms
 $ ravl modes plane.avl --rate-terms --approximate --table
+```
+
+The lag is measured in x, as in Etkin's tail-lag model; `--lag along`
+measures it along the freestream at the case's alpha and beta instead
+(the block's heading then says so); `ravl modes --rate-terms --lag along`
+builds the systems from those terms (the JSON says `"lag": "along"`):
+
+```console
+$ ravl derivs plane.avl --alpha-dot --lag along
+$ ravl modes plane.avl --rate-terms --lag along
 ```
 
 ## Grids of states

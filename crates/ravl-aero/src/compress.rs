@@ -91,6 +91,49 @@ pub fn strip_critical_machs(mesh: &Mesh, cl: &[f64], t_over_c: &[f64], kappa: f6
         .collect()
 }
 
+/// A section's thickness ratio for [`critical_mach`]: the largest of its
+/// shape's full thicknesses (`TASEC`, as a fraction of chord); 0 for a
+/// flat section.
+#[must_use]
+pub fn section_thickness_ratio(shape: &ravl_geom::section::SectionShape) -> f64 {
+    shape.thickness.iter().copied().fold(0.0, f64::max)
+}
+
+/// Every strip's thickness ratio, in the mesh's strip order (an image
+/// strip has its surface's): its two sections'
+/// [`section_thickness_ratio`]s blended with AVL's `CDCL` weights,
+/// `(1 - frac) left + frac right` ([`crate::polar::strip_weights`]), the
+/// shapes read from the file's folder `dir` as AVL reads them
+/// ([`ravl_geom::section::section_shape`]).
+///
+/// # Errors
+/// The first section whose shape can't be built, or AVL's stop on the
+/// spanwise spacing, as a message.
+pub fn strip_thickness_ratios(
+    file: &ravl_io::avl::AvlFile,
+    dir: &std::path::Path,
+) -> Result<Vec<f64>, String> {
+    let mut ratios: Vec<Vec<f64>> = Vec::with_capacity(file.surfaces.len());
+    for surface in &file.surfaces {
+        let mut r = Vec::with_capacity(surface.sections.len());
+        for (k, section) in surface.sections.iter().enumerate() {
+            let shape = ravl_geom::section::section_shape(section, dir)
+                .map_err(|e| format!("surface {} section {}: {e}", surface.name.trim(), k + 1))?;
+            r.push(section_thickness_ratio(&shape));
+        }
+        ratios.push(r);
+    }
+    let weights = crate::polar::strip_weights(file)
+        .map_err(|e| format!("spanwise spacing stops at section {}", e.section))?;
+    Ok(weights
+        .iter()
+        .map(|w| {
+            let r = &ratios[w.surface];
+            (1.0 - w.frac) * r[w.section] + w.frac * r[w.section + 1]
+        })
+        .collect())
+}
+
 /// `beta` and `M^2 / (1 + beta)` of the Karman-Tsien rule.
 fn kt_factors(mach: f64) -> (f64, f64) {
     let beta = (1.0 - mach * mach).sqrt();

@@ -2844,3 +2844,62 @@ fn locus_options_reach_the_json() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1402: `ravl response --json` with `--rate-terms` and with
+/// `--approximate`: the series equal each CSV bit for bit and differ from
+/// the plain run's (the options reach the JSON path).
+#[test]
+fn response_options_reach_the_json() {
+    let dir = std::env::temp_dir().join(format!("ravl-json-resp-opt-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
+    std::fs::copy(
+        workspace_root().join("tests/data/polars/test.run"),
+        dir.join("test.run"),
+    )
+    .unwrap();
+    let run = |args: &[&str]| -> String {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let base = [
+        "response",
+        "test.avl",
+        "--control",
+        "elevator",
+        "--step",
+        "1",
+        "--time",
+        "0.5",
+        "-q",
+    ];
+    let plain: Value = serde_json::from_str(&run(&[&base[..], &["--json"]].concat())).unwrap();
+    for option in ["--rate-terms", "--approximate"] {
+        let args = [&base[..], &[option]].concat();
+        let csv = run(&args);
+        let v: Value = serde_json::from_str(&run(&[&args[..], &["--json"]].concat())).unwrap();
+        assert_eq!(
+            check_against(&v, &schema("response.schema.json")),
+            None,
+            "{option}"
+        );
+        let mut lines = csv.lines();
+        let names: Vec<&str> = lines.next().unwrap().split(',').collect();
+        for (i, line) in lines.enumerate() {
+            for (j, cell) in line.split(',').enumerate() {
+                let x: f64 = cell.parse().unwrap();
+                let y = v["series"][names[j]][i].as_f64().unwrap();
+                assert_eq!(x.to_bits(), y.to_bits(), "{option} row {i} {}", names[j]);
+            }
+        }
+        assert_ne!(v["series"], plain["series"], "{option}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

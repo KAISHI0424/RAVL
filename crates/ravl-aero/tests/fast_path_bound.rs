@@ -8,7 +8,9 @@
 //! ten). T1323: states with every control at 3 degrees and every design variable
 //! at 0.5 stay within the page's deflected bound column. T1324: the
 //! totals' derivatives (unit, control and design columns) stay within the
-//! page's derivative bound column at the undeflected states.
+//! page's derivative bound column at the undeflected states, T1325 at
+//! the deflected ones. T1326: every surface's loads stay within the
+//! page's surface bound column at the undeflected states.
 
 use ravl_aero::exec::{OperatingPoint, Prepared, solve};
 use ravl_geom::Vec3;
@@ -22,9 +24,17 @@ fn gap_of(name: &str, deflected: bool) -> f64 {
     gaps_of(name, deflected).0
 }
 
+/// The largest gap in every surface's loads (`Solution::surfaces`: CF,
+/// CM, CL, CD, CY, images included) over the fresh solve's peak across
+/// all surfaces.
+fn surface_gap_of(name: &str) -> f64 {
+    gaps_of(name, false).2
+}
+
 /// The totals' and their derivatives' (`Totals::derivs`: the six unit,
-/// control and design columns) largest gaps over the fresh solve's peaks.
-fn gaps_of(name: &str, deflected: bool) -> (f64, f64) {
+/// control and design columns) largest gaps over the fresh solve's peaks,
+/// and the surfaces' (see [`surface_gap_of`]).
+fn gaps_of(name: &str, deflected: bool) -> (f64, f64, f64) {
     let dir = ravl_testdata::solver_case_dir(name);
     let path = dir.join(format!("{name}.avl"));
     let case = ravl_io::case::load(&path).unwrap_or_else(|e| panic!("{name}: {e:?}"));
@@ -53,9 +63,29 @@ fn gaps_of(name: &str, deflected: bool) -> (f64, f64) {
     let batch = prep.solve_batch(&case.avl, &mesh, &points, &deldes);
     let mut worst = 0.0f64;
     let mut worst_d = 0.0f64;
+    let mut worst_s = 0.0f64;
     for (b, p) in batch.iter().zip(&points) {
-        let b = &b.as_ref().unwrap().totals;
-        let f = &solve(&case.avl, &mesh, p, &deldes).unwrap().totals;
+        let bs = b.as_ref().unwrap();
+        let fs = solve(&case.avl, &mesh, p, &deldes).unwrap();
+        let sv = |s: &ravl_aero::exec::Solution| {
+            s.surfaces
+                .iter()
+                .flat_map(|l| {
+                    [
+                        l.cf.x, l.cf.y, l.cf.z, l.cm.x, l.cm.y, l.cm.z, l.cl, l.cd, l.cy,
+                    ]
+                })
+                .collect::<Vec<f64>>()
+        };
+        let (bsv, fsv) = (sv(bs), sv(&fs));
+        assert_eq!(bsv.len(), fsv.len());
+        assert!(!fsv.is_empty(), "{name}: no surfaces");
+        let peak = fsv.iter().fold(0.0f64, |m, x| m.max(x.abs()));
+        for (x, y) in bsv.iter().zip(&fsv) {
+            worst_s = worst_s.max((x - y).abs() / peak);
+        }
+        let b = &bs.totals;
+        let f = &fs.totals;
         let v = |t: &ravl_aero::totals::Totals| {
             let l = &t.loads;
             [
@@ -86,7 +116,7 @@ fn gaps_of(name: &str, deflected: bool) -> (f64, f64) {
             worst_d = worst_d.max((x - y).abs() / peak);
         }
     }
-    (worst, worst_d)
+    (worst, worst_d, worst_s)
 }
 
 #[test]
@@ -182,6 +212,30 @@ fn deflected_derivatives_stay_within_their_bounds() {
             .find(|l| l.starts_with(&format!("| {name} | ")))
             .unwrap_or_else(|| panic!("{name} not on the page"));
         let bound: f64 = row.split('|').nth(8).unwrap().trim().parse().unwrap();
+        assert!(g <= bound, "{name}: {g:e} over {bound:e}");
+        n += 1;
+    }
+    assert_eq!(n, 50);
+}
+
+#[test]
+fn surface_loads_stay_within_their_bounds() {
+    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/sweeps.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut n = 0;
+    for name in SOLVER_CASES
+        .iter()
+        .chain(&VISCOUS_CASES)
+        .chain(&EXTRA_SOLVER_CASES)
+    {
+        let g = surface_gap_of(name);
+        assert!(g <= 1e-10, "{name}: {g:e}");
+        let row = page
+            .lines()
+            .find(|l| l.starts_with(&format!("| {name} | ")))
+            .unwrap_or_else(|| panic!("{name} not on the page"));
+        let bound: f64 = row.split('|').nth(10).unwrap().trim().parse().unwrap();
         assert!(g <= bound, "{name}: {g:e} over {bound:e}");
         n += 1;
     }

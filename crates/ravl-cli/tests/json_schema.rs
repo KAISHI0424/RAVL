@@ -3118,3 +3118,79 @@ fn schemas_use_only_checked_keywords() {
     }
     assert!(n >= 14, "{n} schemas");
 }
+
+/// Schema `s`'s required keys missing from their `properties` and its
+/// `$ref`s that name no `$defs` entry of `root`, with their paths (T1407).
+fn dangling(s: &Value, root: &Value, path: &str, out: &mut Vec<String>) {
+    match s {
+        Value::Object(o) => {
+            if let Some(req) = o.get("required").and_then(Value::as_array) {
+                for r in req {
+                    let r = r.as_str().unwrap();
+                    if o.get("properties").and_then(|p| p.get(r)).is_none() {
+                        out.push(format!("{path}: required {r}"));
+                    }
+                }
+            }
+            if let Some(r) = o.get("$ref").and_then(Value::as_str) {
+                let found = r
+                    .strip_prefix("#/$defs/")
+                    .is_some_and(|name| root["$defs"].get(name).is_some());
+                if !found {
+                    out.push(format!("{path}: $ref {r}"));
+                }
+            }
+            for (k, v) in o {
+                match k.as_str() {
+                    "const" | "enum" => {}
+                    "properties" | "$defs" => {
+                        for (name, sub) in v.as_object().unwrap() {
+                            dangling(sub, root, &format!("{path}/{k}/{name}"), out);
+                        }
+                    }
+                    _ => dangling(v, root, &format!("{path}/{k}"), out),
+                }
+            }
+        }
+        Value::Array(a) => {
+            for (i, v) in a.iter().enumerate() {
+                dangling(v, root, &format!("{path}/{i}"), out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// T1407: in every schema of docs/schema/, each `required` key has a
+/// property and each `$ref` names a `$defs` entry; a typo of either is
+/// caught.
+#[test]
+fn schemas_have_no_dangling_names() {
+    let bad_schema = json!({
+        "$defs": {"a": {"type": "number"}},
+        "type": "object",
+        "properties": {"x": {"$ref": "#/$defs/b"}, "y": {"$ref": "#/$defs/a"}},
+        "required": ["x", "z"]
+    });
+    let mut bad = Vec::new();
+    dangling(&bad_schema, &bad_schema, "$", &mut bad);
+    assert_eq!(
+        bad,
+        vec![
+            "$: required z".to_string(),
+            "$/properties/x: $ref #/$defs/b".to_string()
+        ]
+    );
+    let mut n = 0;
+    for e in std::fs::read_dir(workspace_root().join("docs/schema")).unwrap() {
+        let name = e.unwrap().file_name().to_string_lossy().into_owned();
+        if name.ends_with(".schema.json") {
+            n += 1;
+            let s = schema(&name);
+            let mut bad = Vec::new();
+            dangling(&s, &s, "$", &mut bad);
+            assert!(bad.is_empty(), "{name}: {bad:?}");
+        }
+    }
+    assert!(n >= 14, "{n} schemas");
+}

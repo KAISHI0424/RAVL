@@ -499,7 +499,9 @@ precision:
 the swept quantity (`velocity` for `--speed`, also with `--level`, or
 `mass`), `columns` the table header's names in order (the parameter, then
 `re1`, `im1`, `re2`, ...), and `series` each column's values by name; a
-mode not followed into a row is null there (the table's `-`). With
+mode with no eigenvalue in a row (a complex pair split, or the value was
+dropped) is null there, where the table prints `-` (test.avl's run case
+swept with `--speed 1:200:5` shows some, T1394). With
 `--polars FILE`, `polars` names the side file and `clamped` the strips
 clamped at the trimmed state; `karman_tsien` and `wave_drag` are there
 only with those options; with `--karman-tsien`, `critical_mach_strips` and

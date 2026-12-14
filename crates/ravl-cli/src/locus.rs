@@ -195,7 +195,8 @@ pub fn run(
 /// precision: `parameter` (velocity or mass), `columns` (the parameter,
 /// then `re1`, `im1`, ... as the table's header names them) and
 /// `series`, each column's values by name (null where the table prints
-/// `-`, a mode not followed into that row).
+/// `-`, a mode with no eigenvalue in that row: a complex pair split or
+/// the value was dropped).
 #[must_use]
 pub fn locus_json(parameter: &str, rows: &[ravl_dyn::locus::LocusRow]) -> serde_json::Value {
     use serde_json::Value;

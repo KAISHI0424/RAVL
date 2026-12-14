@@ -2589,3 +2589,49 @@ fn locus_outputs() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1394: a speed sweep of test.avl from 1 to 200 loses modes in some
+/// rows (the table's `-`); `ravl locus --json` has null exactly there,
+/// and some.
+#[test]
+fn locus_nulls_are_the_dashes() {
+    let dir = std::env::temp_dir().join(format!("ravl-json-locus-null-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
+    std::fs::copy(
+        workspace_root().join("tests/data/polars/test.run"),
+        dir.join("test.run"),
+    )
+    .unwrap();
+    let run = |args: &[&str]| -> String {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let args = ["locus", "test.avl", "--speed", "1:200:5", "-q"];
+    let table = run(&args);
+    let v: Value = serde_json::from_str(&run(&[&args[..], &["--json"]].concat())).unwrap();
+    assert_eq!(check_against(&v, &schema("locus.schema.json")), None);
+    let columns: Vec<&str> = v["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c.as_str().unwrap())
+        .collect();
+    let mut nulls = 0;
+    for (i, line) in table.lines().skip(2).enumerate() {
+        for (j, cell) in line.split_whitespace().enumerate() {
+            let x = &v["series"][columns[j]][i];
+            assert_eq!(x.is_null(), cell == "-", "row {i} {}: {x}", columns[j]);
+            nulls += usize::from(x.is_null());
+        }
+    }
+    assert!(nulls > 0);
+    std::fs::remove_dir_all(dir).unwrap();
+}

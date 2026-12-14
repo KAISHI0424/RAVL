@@ -36,6 +36,15 @@ pub struct State<'a> {
     pub designs: &'a [(String, f64)],
     /// `--timing` (T1207): each case's stages on stderr.
     pub timing: bool,
+    /// `--karman-tsien` (T1342): the tables read with the Karman-Tsien
+    /// rule at each strip's Mach number.
+    pub karman_tsien: bool,
+    /// `--critical-mach` (T1348): a last column `mcr`, each row's Korn
+    /// critical Mach number.
+    pub critical_mach: bool,
+    /// `--wave-drag KAPPA` (T1355): Lock's wave drag added to the strips'
+    /// profile drag.
+    pub wave_drag: Option<f64>,
 }
 
 /// `ravl polars --timing` (T1207): the stage of the sweep's solves (and
@@ -64,6 +73,9 @@ pub fn run(
         controls,
         designs,
         timing,
+        karman_tsien,
+        critical_mach,
+        wave_drag,
     } = state;
     let fail = |msg: String| {
         eprintln!("ravl polars: {msg}");
@@ -180,6 +192,17 @@ pub fn run(
             Err(msg) => return fail(msg),
         },
     };
+    // T1355: Lock's wave drag for the mesh's strips.
+    let wave = match wave_drag {
+        None => None,
+        Some(kappa) => {
+            let dir = path.parent().unwrap_or(Path::new(""));
+            match ravl_aero::polar::WaveDrag::new(&case_files.avl, &loaded.mesh, dir, kappa) {
+                Ok(w) => Some(w),
+                Err(e) => return fail(format!("--wave-drag: {e}")),
+            }
+        }
+    };
     let sweep = Sweep {
         path,
         case: &case_files,
@@ -192,6 +215,9 @@ pub fn run(
         deflections: &deflections,
         deldes: &deldes,
         timing,
+        karman_tsien,
+        critical_mach,
+        wave,
         json,
         explicit: explicit.as_ref(),
     };
@@ -272,6 +298,12 @@ struct Sweep<'a> {
     deldes: &'a [f64],
     /// `--timing` (T1207).
     timing: bool,
+    /// `--karman-tsien` (T1342).
+    karman_tsien: bool,
+    /// `--critical-mach` (T1348).
+    critical_mach: bool,
+    /// `--wave-drag KAPPA` (T1355), built for the mesh.
+    wave: Option<ravl_aero::polar::WaveDrag>,
     json: bool,
     /// `--polars FILE` (T1178), read; `None` for NAME.polars beside the
     /// .avl file.
@@ -283,7 +315,7 @@ impl Sweep<'_> {
     /// printed on stderr (T1169), or the error message.
     fn text(&self, k: usize) -> Result<String, String> {
         let (path, file, mesh) = (self.path, &self.case.avl, self.mesh);
-        let session = match self.explicit {
+        let mut session = match self.explicit {
             None => match PolarSession::for_case(self.case, mesh, k - 1) {
                 Ok(Some(s)) => s,
                 Ok(None) => unreachable!("the side file is there"),
@@ -305,6 +337,8 @@ impl Sweep<'_> {
                     .map_err(|e| format!("run case {k} of {}: {e}", path.display()))?
             }
         };
+        session.polars.karman_tsien = self.karman_tsien;
+        session.polars.wave_drag.clone_from(&self.wave);
         // The run case's state: as given, or trimmed from a fresh session.
         let axes = AxisOptions::default();
         let deldes = self.deldes;
@@ -388,6 +422,12 @@ impl Sweep<'_> {
                 );
             }
         }
+        // T1348: each row's Korn critical Mach number.
+        let csv = if self.critical_mach {
+            with_critical_mach(&csv, file, mesh, path, self.wave.as_ref())?
+        } else {
+            csv
+        };
         // T1177: only the strips asked for, in their order.
         let csv = match self.strips {
             None => csv,
@@ -414,20 +454,71 @@ impl Sweep<'_> {
             .zip(self.deldes.iter().copied())
             .collect();
         Ok(if self.json {
-            let mut t = polars_json(
+            let mut v = polars_json(
                 &csv,
                 self.alphas,
                 (path, self.run_name, self.side),
                 k,
                 &designs,
-            )
-            .to_string();
+            );
+            if self.karman_tsien {
+                v["karman_tsien"] = serde_json::Value::Bool(true);
+            }
+            // T1355: Lock's wave drag's kappa.
+            if let Some(w) = &self.wave {
+                v["wave_drag"] = crate::solve::number(w.kappa);
+            }
+            let mut t = v.to_string();
             t.push('\n');
             t
         } else {
             csv
         })
     }
+}
+
+/// `--critical-mach` (T1348): `csv` with a last column `mcr`, each row's
+/// Korn critical Mach number (`ravl_aero::compress::critical_mach` of the
+/// row's cl, the strip's thickness ratio and quarter-chord sweep,
+/// conventional kappa, or `--wave-drag`'s, T1362). With `--wave-drag` (T1360) also a column `cdw`,
+/// each row's Lock wave drag (`WaveDrag::at` of the row's cl and Mach
+/// number, with the given kappa), the part of `cd` the rule added.
+fn with_critical_mach(
+    csv: &str,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &Mesh,
+    path: &Path,
+    wave: Option<&ravl_aero::polar::WaveDrag>,
+) -> Result<String, String> {
+    use ravl_aero::compress::{
+        KAPPA_CONVENTIONAL, critical_mach, quarter_chord_sweep, strip_thickness_ratios,
+    };
+    let dir = path.parent().unwrap_or(Path::new(""));
+    let t = strip_thickness_ratios(file, dir).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut lines = csv.lines();
+    let cdw = if wave.is_some() { ",cdw" } else { "" };
+    let mut out = format!("{},mcr{cdw}\n", lines.next().unwrap_or_default());
+    for row in lines {
+        let f: Vec<&str> = row.split(',').collect();
+        let j = f[0].parse::<usize>().expect("the CSV's strip") - 1;
+        let cl = f[4].parse::<f64>().expect("the CSV's cl");
+        let mcr = critical_mach(
+            cl,
+            t[j],
+            quarter_chord_sweep(&mesh.strips[j]),
+            // T1362: the wave drag's kappa where there is one.
+            wave.map_or(KAPPA_CONVENTIONAL, |w| w.kappa),
+        );
+        match wave {
+            None => out.push_str(&format!("{row},{mcr}\n")),
+            Some(w) => {
+                let mach = f[2].parse::<f64>().expect("the CSV's Mach number");
+                let (cdw, _) = w.at(j, cl, mach);
+                out.push_str(&format!("{row},{mcr},{cdw}\n"));
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The sweep's CSV as `ravl polars --json` gives it (T1166,
@@ -470,6 +561,14 @@ fn polars_json(
             (8, "table_cm"),
         ] {
             strip.insert(key.into(), num(i));
+        }
+        // T1348: with --critical-mach.
+        if f.len() > 9 {
+            strip.insert("mcr".into(), num(9));
+        }
+        // T1360: with --critical-mach and --wave-drag.
+        if f.len() > 10 {
+            strip.insert("cdw".into(), num(10));
         }
         alphas[k % n_alpha].push(Value::Object(strip));
     }

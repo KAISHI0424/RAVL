@@ -46,6 +46,9 @@ pub struct SweepRow {
     pub wrot: [f64; 3],
     /// The control deflections, degrees.
     pub delcon: Vec<f64>,
+    /// The state's Mach number, when the table carries a `mach` column
+    /// (T1367; `None` in tables without it).
+    pub mach: Option<f64>,
     /// [`OUTPUTS`]' values, or the solve's error text (commas written as
     /// semicolons, line breaks as blanks).
     pub result: Result<[f64; 10], String>,
@@ -59,10 +62,19 @@ pub struct SweepRow {
 /// `error`.
 #[must_use]
 pub fn header_with(n_controls: usize, derivatives: bool) -> String {
+    header_full(n_controls, derivatives, false)
+}
+
+/// [`header_with`], with a `mach` column after `wz` when `mach` (T1367).
+#[must_use]
+pub fn header_full(n_controls: usize, derivatives: bool, mach: bool) -> String {
     let mut cols: Vec<String> = ["alpha", "beta", "wx", "wy", "wz"]
         .iter()
         .map(|s| (*s).to_string())
         .collect();
+    if mach {
+        cols.push("mach".to_string());
+    }
     cols.extend((1..=n_controls).map(|k| format!("d{k}")));
     cols.extend(OUTPUTS.iter().map(|s| (*s).to_string()));
     if derivatives {
@@ -86,6 +98,7 @@ pub fn row(point: &OperatingPoint, solution: &Result<Solution, SolveError>) -> S
         beta: point.beta,
         wrot: [point.wrot.x, point.wrot.y, point.wrot.z],
         delcon: point.delcon.clone(),
+        mach: None,
         result: match solution {
             Ok(s) => {
                 let (t, ff) = (&s.totals.loads, &s.far_field.value);
@@ -123,6 +136,9 @@ pub enum TableError {
     Controls { row: usize },
     /// Some solved states have derivatives and others not (a row, from 0).
     Derivatives { row: usize },
+    /// Some rows carry a Mach number and others not (a row, from 0;
+    /// T1367).
+    Mach { row: usize },
     /// The first line is not a sweep header.
     Header,
     /// Line `line` (from 1) does not fit the header.
@@ -139,6 +155,10 @@ impl std::fmt::Display for TableError {
                 f,
                 "state {row} has derivatives where the others have none, or none where they have"
             ),
+            Self::Mach { row } => write!(
+                f,
+                "state {row} has a Mach number where state 0 has none, or none where it has"
+            ),
             Self::Header => write!(f, "the first line is not a sweep table header"),
             Self::Line { line } => write!(f, "line {line} does not fit the header"),
         }
@@ -154,7 +174,9 @@ impl std::error::Error for TableError {}
 /// # Errors
 /// [`TableError::Controls`] when the rows hold different numbers of
 /// controls, [`TableError::Derivatives`] when some solved rows carry
-/// derivatives and others not (or a failed row carries them).
+/// derivatives and others not (or a failed row carries them),
+/// [`TableError::Mach`] when some rows carry a Mach number and others not
+/// (the table has a `mach` column after `wz` when they all do, T1367).
 pub fn table_csv(rows: &[SweepRow]) -> Result<String, TableError> {
     use std::fmt::Write;
     let nc = rows.first().map_or(0, |r| r.delcon.len());
@@ -171,11 +193,16 @@ pub fn table_csv(rows: &[SweepRow]) -> Result<String, TableError> {
     {
         return Err(TableError::Derivatives { row });
     }
-    let mut out = header_with(nc, with);
+    let mach = rows.first().is_some_and(|r| r.mach.is_some());
+    if let Some(row) = rows.iter().position(|r| r.mach.is_some() != mach) {
+        return Err(TableError::Mach { row });
+    }
+    let mut out = header_full(nc, with, mach);
     out.push('\n');
     for r in rows {
         let mut fields: Vec<String> = [r.alpha, r.beta, r.wrot[0], r.wrot[1], r.wrot[2]]
             .iter()
+            .chain(&r.mach)
             .chain(&r.delcon)
             .map(|x| format!("{x:?}"))
             .collect();
@@ -207,10 +234,12 @@ pub fn read_table_csv(text: &str) -> Result<Vec<SweepRow>, TableError> {
     let ncols = first.split(',').count();
     let with = first.ends_with(&format!("{},error", DERIVATIVES.join(",")));
     let nd = if with { DERIVATIVES.len() } else { 0 };
+    // T1367: an optional `mach` column after `wz`.
+    let nm = usize::from(first.starts_with("alpha,beta,wx,wy,wz,mach,"));
     let nc = ncols
-        .checked_sub(5 + OUTPUTS.len() + nd + 1)
+        .checked_sub(5 + nm + OUTPUTS.len() + nd + 1)
         .ok_or(TableError::Header)?;
-    if first != header_with(nc, with) {
+    if first != header_full(nc, with, nm == 1) {
         return Err(TableError::Header);
     }
     let mut out = Vec::new();
@@ -221,11 +250,11 @@ pub fn read_table_csv(text: &str) -> Result<Vec<SweepRow>, TableError> {
             return Err(bad());
         }
         let num = |s: &str| s.parse::<f64>().map_err(|_| bad());
-        let inputs: Vec<f64> = f[..5 + nc]
+        let inputs: Vec<f64> = f[..5 + nm + nc]
             .iter()
             .map(|s| num(s))
             .collect::<Result<_, _>>()?;
-        let outs = &f[5 + nc..5 + nc + OUTPUTS.len() + nd];
+        let outs = &f[5 + nm + nc..5 + nm + nc + OUTPUTS.len() + nd];
         let error = f[ncols - 1];
         let (result, derivatives) = if error.is_empty() {
             let v: Vec<f64> = outs.iter().map(|s| num(s)).collect::<Result<_, _>>()?;
@@ -243,7 +272,8 @@ pub fn read_table_csv(text: &str) -> Result<Vec<SweepRow>, TableError> {
             alpha: inputs[0],
             beta: inputs[1],
             wrot: [inputs[2], inputs[3], inputs[4]],
-            delcon: inputs[5..].to_vec(),
+            mach: (nm == 1).then(|| inputs[5]),
+            delcon: inputs[5 + nm..].to_vec(),
             result,
             derivatives,
         });

@@ -4,17 +4,17 @@ fmt --check --write
 runcases --avl --json --needs-trim --case
 stl --output --format --ascii --chord-points --sharp-te --body-points --scale --info
 diff-mrf --tol
-solve --case --run --alpha --beta --mach --control --design --polars --karman-tsien --surfaces --strips --elements --bodies --json --mrf --trace --timing --listing --output --force --quiet
-derivs --case --run --alpha --beta --mach --control --design --body --mixed --alpha-dot --lag --lag-pairs --mrf --polars --karman-tsien --json --output --force --quiet
-hinge --case --run --alpha --beta --mach --control --design --mrf --polars --karman-tsien --json --output --force --quiet
-modes --case --json --eig --table --approximate --rate-terms --lag --lag-pairs --polars --animate --dt-frame --movie-time --quiet
-trim --case --run --alpha --beta --mach --control --design --max-iterations --polars --karman-tsien --cl --mrf --json --output --force --quiet
-shear --case --run --alpha --beta --mach --control --design --mrf --polars --karman-tsien --json --output --force --quiet
-run --avl --json --polars --karman-tsien --design --output --force --quiet
-loads --case --run --q --polars --karman-tsien --design --json --resultant --couples --output --force
-grid --case --run --design --vary --states --fast --polars --karman-tsien --derivatives --json --timing --output --force --quiet
-response --case --control --gust --step --doublet --time --dt --degrees --approximate --rate-terms --lag --lag-pairs --polars --quiet
-locus --case --speed --level --mass --approximate --rate-terms --lag --lag-pairs --polars --quiet
-polars --case --run --polars --strips --alpha --mach --beta --control --design --timing --output --force --json --quiet
+solve --case --run --alpha --beta --mach --control --design --polars --karman-tsien --wave-drag --surfaces --strips --elements --bodies --json --mrf --trace --timing --listing --output --force --quiet
+derivs --case --run --alpha --beta --mach --control --design --body --mixed --alpha-dot --lag --lag-pairs --mrf --polars --karman-tsien --wave-drag --json --output --force --quiet
+hinge --case --run --alpha --beta --mach --control --design --mrf --polars --karman-tsien --wave-drag --json --output --force --quiet
+modes --case --json --eig --table --approximate --rate-terms --lag --lag-pairs --polars --karman-tsien --wave-drag --animate --dt-frame --movie-time --quiet
+trim --case --run --alpha --beta --mach --control --design --max-iterations --polars --karman-tsien --wave-drag --cl --mrf --json --output --force --quiet
+shear --case --run --alpha --beta --mach --control --design --mrf --polars --karman-tsien --wave-drag --json --output --force --quiet
+run --avl --json --polars --karman-tsien --wave-drag --design --output --force --quiet
+loads --case --run --q --polars --karman-tsien --wave-drag --design --json --resultant --couples --output --force
+grid --case --run --design --vary --states --fast --polars --karman-tsien --wave-drag --derivatives --json --timing --output --force --quiet
+response --case --control --gust --step --doublet --time --dt --degrees --approximate --rate-terms --lag --lag-pairs --polars --karman-tsien --wave-drag --quiet
+locus --case --speed --level --mass --approximate --rate-terms --lag --lag-pairs --polars --karman-tsien --wave-drag --quiet
+polars --case --run --polars --karman-tsien --wave-drag --critical-mach --strips --alpha --mach --beta --control --design --timing --output --force --json --quiet
 replay --dir --check
 completions

@@ -62,6 +62,7 @@ const SYMMETRIC: &str = "re,mach,alpha,cl,cd,cm\n\
 fn example_polars(file: &ravl_io::avl::AvlFile) -> SpanPolars {
     SpanPolars {
         karman_tsien: false,
+        wave_drag: None,
         tables: vec![
             read_polar_csv(&table()).unwrap(),
             read_polar_csv(SYMMETRIC).unwrap(),
@@ -170,6 +171,7 @@ fn b737_trim_and_modes_with_polars() {
         strip_conditions_in_units(&mesh, &parval, unit_scales(Some(mass)).unwrap()).unwrap();
     let all = |t: Vec<ravl_io::polar::PolarSet>| SpanPolars {
         karman_tsien: false,
+        wave_drag: None,
         tables: vec![t],
         sections: case
             .avl
@@ -501,6 +503,7 @@ fn b737_polar_coupling_source() {
                      1e8,0,4,0.4,0.0045,0\n1e8,0,8,0.8,0.007,0\n";
     let polars = |fix: Option<&str>| SpanPolars {
         karman_tsien: false,
+        wave_drag: None,
         tables: vec![
             read_polar_csv(&table()).unwrap(),
             read_polar_csv(fix.unwrap_or(with_zero)).unwrap(),

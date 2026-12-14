@@ -7,7 +7,8 @@
 //!   `table_csv` of `sweep::row` (or `row_with_derivatives`) of each state
 //!   of `sweep::grid` solved alone by `ravl_aero::solve`; `--fast` equals
 //!   `solve_grid`'s fast results byte for byte; the first `--vary` changes
-//!   slowest.
+//!   slowest. A grid that varies the Mach number has its `mach` column
+//!   (T1368).
 //! - A state that fails (Mach 1.2) keeps its error in the table, with an
 //!   exact summary on stderr and exit 1; an unknown variable gives the
 //!   exact message (exit 1); a bad range exit 2; `--output` and `--force`.
@@ -125,15 +126,21 @@ fn expected_with(
             .collect()
     };
     let refs = references(&m.file.header);
+    // T1368: a grid that varies the Mach number carries it in each row.
+    let with_mach = vary.iter().any(|(name, _)| *name == "mach");
     let rows: Vec<_> = points
         .iter()
         .zip(&results)
         .map(|(p, r)| {
-            if derivatives {
+            let mut row = if derivatives {
                 row_with_derivatives(p, r, refs, AxisOptions::default())
             } else {
                 row(p, r)
+            };
+            if with_mach {
+                row.mach = Some(p.mach);
             }
+            row
         })
         .collect();
     table_csv(&rows).unwrap()

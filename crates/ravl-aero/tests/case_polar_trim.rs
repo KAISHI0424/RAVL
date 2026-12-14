@@ -377,6 +377,7 @@ fn polar_session_from_saved_polars() {
     let tail = "re,mach,alpha,cl,cd,cm\n5e5,0,-6,-0.4,0.02,0.0\n5e5,0,6,0.4,0.02,0.0\n";
     let polars = SpanPolars {
         karman_tsien: false,
+        wave_drag: None,
         tables: vec![read_polar_csv(CSV).unwrap(), read_polar_csv(tail).unwrap()],
         sections: vec![vec![Some(0), Some(0)], vec![Some(1), None]],
     };
@@ -414,6 +415,7 @@ fn polar_session_from_saved_polars() {
     // nothing.
     let other = SpanPolars {
         karman_tsien: false,
+        wave_drag: None,
         tables: vec![read_polar_csv(tail).unwrap()],
         sections: vec![vec![Some(0), None], vec![None, None]],
     };

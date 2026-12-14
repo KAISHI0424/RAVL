@@ -46,7 +46,7 @@ pub fn run(
     case: usize,
     swept: Swept,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
-    polars: Option<&Path>,
+    (polars, karman_tsien, wave_drag): (Option<&Path>, bool, Option<f64>),
     quiet: bool,
 ) -> ExitCode {
     let fail = |msg: String| {
@@ -73,7 +73,10 @@ pub fn run(
     // from a fresh session, as `ravl modes --polars` does; the rows are
     // SYSMAT's at that state with each row's speed or mass.
     let outcomes = match polars {
-        Some(side) => match crate::solve::read_polars(side, &loaded.file, path) {
+        Some(side) => match crate::solve::read_polars_kt(side, &loaded.file, path, karman_tsien)
+            .and_then(|p| {
+                crate::solve::with_wave_drag(p, &loaded.file, &loaded.mesh, path, wave_drag)
+            }) {
             Ok(p) => ravl_cli::dynamics::polar_systems(&loaded, &[case], (&p.span, p.scales)),
             Err(msg) => return fail(msg),
         },

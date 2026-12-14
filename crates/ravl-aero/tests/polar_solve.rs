@@ -177,6 +177,7 @@ fn strip_conditions_set_each_strips_mach() {
     .unwrap();
     let polars = SpanPolars {
         karman_tsien: false,
+        wave_drag: None,
         tables: vec![table],
         sections: vec![vec![Some(0); 3]],
     };

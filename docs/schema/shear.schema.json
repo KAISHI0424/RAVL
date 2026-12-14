@@ -19,6 +19,14 @@
       "minLength": 1,
       "description": "ravl shear --polars FILE: the side file as given (T1111)."
     },
+    "karman_tsien": {
+      "description": "Only with --karman-tsien (T1350): true; the polar tables were read with the Karman-Tsien rule at the case's Mach number",
+      "const": true
+    },
+    "wave_drag": {
+      "description": "Only with --wave-drag KAPPA (T1355): Korn's technology factor of the Lock wave drag added to the strips' profile drag",
+      "type": "number"
+    },
     "cases": {
       "type": "array",
       "items": {

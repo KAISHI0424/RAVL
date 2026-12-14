@@ -67,7 +67,7 @@ pub fn run(
     input: &Input,
     (end, dt): (f64, f64),
     (degrees, approximate, rate_terms, lag): (bool, bool, bool, &LagModel),
-    polars: Option<&Path>,
+    (polars, karman_tsien, wave_drag): (Option<&Path>, bool, Option<f64>),
     quiet: bool,
 ) -> ExitCode {
     let name = path.display().to_string();
@@ -109,7 +109,10 @@ pub fn run(
     // T1117: with --polars the case is trimmed with the section polars
     // from a fresh session, as `ravl modes --polars` does.
     let outcomes = match polars {
-        Some(side) => match crate::solve::read_polars(side, &loaded.file, path) {
+        Some(side) => match crate::solve::read_polars_kt(side, &loaded.file, path, karman_tsien)
+            .and_then(|p| {
+                crate::solve::with_wave_drag(p, &loaded.file, &loaded.mesh, path, wave_drag)
+            }) {
             Ok(p) => ravl_cli::dynamics::polar_systems(&loaded, &[case], (&p.span, p.scales)),
             Err(msg) => return fail(msg),
         },

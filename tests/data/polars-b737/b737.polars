@@ -1,0 +1,8 @@
+# b737: one table for every wing section
+Wing, 1, root.csv
+Wing, 2, root.csv
+Wing, 3, root.csv
+Wing, 4, root.csv
+Wing, 5, root.csv
+Wing, 6, root.csv
+Wing, 7, root.csv

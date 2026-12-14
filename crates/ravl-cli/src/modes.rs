@@ -159,7 +159,7 @@ pub fn run(
     eig: Option<&Path>,
     quiet: bool,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
-    polars: Option<&Path>,
+    (polars, karman_tsien, wave_drag): (Option<&Path>, bool, Option<f64>),
 ) -> ExitCode {
     let name = path.display().to_string();
     let fail = |msg: String| {
@@ -187,7 +187,10 @@ pub fn run(
     // T1116: each case trimmed with the section polars from a fresh
     // session, as `ravl trim --polars` trims it.
     let outcomes = match polars {
-        Some(side) => match crate::solve::read_polars(side, &loaded.file, path) {
+        Some(side) => match crate::solve::read_polars_kt(side, &loaded.file, path, karman_tsien)
+            .and_then(|p| {
+                crate::solve::with_wave_drag(p, &loaded.file, &loaded.mesh, path, wave_drag)
+            }) {
             Ok(p) => ravl_cli::dynamics::polar_systems(&loaded, &wanted, (&p.span, p.scales)),
             Err(msg) => return fail(msg),
         },
@@ -307,6 +310,14 @@ pub fn run(
         }
         if let Some(p) = polars {
             v["polars"] = serde_json::Value::String(p.display().to_string());
+        }
+        // T1350: the tables read with the Karman-Tsien rule.
+        if karman_tsien {
+            v["karman_tsien"] = serde_json::Value::Bool(true);
+        }
+        // T1355: Lock's wave drag's kappa.
+        if let Some(k) = wave_drag {
+            v["wave_drag"] = crate::solve::number(k);
         }
         format!("{v}\n")
     } else if table {

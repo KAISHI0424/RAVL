@@ -262,6 +262,8 @@ The schema is `docs/schema/solve.schema.json`. For `test.avl`, shortened
 | `cases` | array | The cases solved, in order, below |
 | `skipped` | array | One `{"case", "message"}` per case whose trim fails (the text's message, AVL's "Cannot trim" or "Trim convergence failed"); exit code 1 when not empty |
 | `polars` | string | Only with `--polars FILE` (T1101): the side file as given; the totals and strips then hold the section polars' drag and moments |
+| `karman_tsien` | boolean | Only with `--karman-tsien` (T1350): `true`; the polar tables were read with the Karman-Tsien rule at the case's Mach number. The JSON of trim, run, derivs, hinge, shear, loads, grid and modes holds it the same way |
+| `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' profile drag; the other polar commands' JSON (and `ravl polars --json`) holds it the same way |
 
 Each case holds:
 
@@ -297,6 +299,9 @@ Each case holds:
   section polar lookups went past a table's edge at the solved state
   (`strip`, from 1, and booleans `cl`, `reynolds`, `mach` for what was
   outside), the strips the stderr warning names; empty when none did;
+- `critical_mach_strips` (T1347), only with `--karman-tsien`: the strips
+  (from 1) whose Korn critical Mach number the case's Mach number passes,
+  the strips the stderr warning names; empty when none does;
 - each strip: `number` (from 1, across surfaces), `Xle`, `Yle`, `Zle`,
   `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`,
   `cm_LE` (the FS listing's columns) and `xcp` (`0.25 - cm_c4/cl`, or 999
@@ -479,11 +484,20 @@ geometry axes, per unit speed and length, as the CSV's `wx`, `wy`, `wz`),
 `Cm`, `Cn` in body axes, `CLff`, `CDff`, `CYff` and the span efficiency
 `e`; null for a state that failed), `derivatives` (`CLa`, `CYb`, `Clp`,
 `Cmq`, `Cnr`, `Cma` as the `ST` listing gives them, with `--derivatives`;
-else null) and `error` (the state's error text, else null). A failed state
+else null) and `error` (the state's error text, else null). With `--vary
+mach` (or `--states` with a table that has the column) each row also holds
+`mach`, the state's Mach number, as the CSV's `mach` column after `wz`
+(T1368). A failed state
 gives exit code 1 after the output, as the CSV does. With `--polars`
 (T1172) each row also holds `clamped`: the strips whose section polar
 lookups went past a table's edge at that state, as `ravl solve --json`
-gives them for a case (T1171); empty for a failed state.
+gives them for a case (T1171); empty for a failed state. With `--polars`
+each row also holds `critical_mach_strips` (T1370): with `--karman-tsien`
+the strips past Korn's critical Mach at that state, as `ravl solve --json`
+gives them for a case (T1347); empty without the rule or for a failed
+state. Next to it, `near_critical_strips` (T1375) names the strips within
+0.05 below their critical Mach number there (drag rise is near), as the
+solve's second warning line does.
 
 ## `ravl polars --json <file.avl> --alpha ...` (T1166)
 
@@ -503,12 +517,16 @@ rules). The schema is `docs/schema/polars.schema.json`. For a copy of
 | `case` | integer | The run case whose state the sweep varies, from 1 |
 | `designs` | object | Every design variable of the case and its value (`--design`, zero otherwise); empty without design variables |
 | `polars` | string | The side file beside the `.avl` file (NAME.polars) |
+| `karman_tsien` | boolean | Only with `--karman-tsien` (T1342): `true`; the tables were read with the Karman-Tsien rule at each strip's Mach number |
+| `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' cd |
 | `alphas` | array | One object per `--alpha` value, in the order given: `alpha` (degrees) and `strips` |
 
 Each strip holds `strip` (its number, from 1), `re` (the Reynolds number),
 `mach`, `cl`, `cd` and `cm` (the strip's coefficients with the polars),
 and `table_cd` and `table_cm` (its section table's cd and cm at that cl,
-or null for a strip without a table).
+or null for a strip without a table). With `--critical-mach` each strip also holds `mcr`, its critical Mach
+number from Korn's equation at that cl (T1348), and with `--wave-drag` as well `cdw`, its Lock wave
+drag at that cl and Mach number, the part of `cd` the rule added (T1360).
 
 ## `ravl loads --json <file.avl>` (T1210)
 

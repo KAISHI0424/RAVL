@@ -32,6 +32,14 @@
       "minLength": 1,
       "description": "ravl grid --polars FILE: the side file as given (T1113)."
     },
+    "karman_tsien": {
+      "description": "Only with --karman-tsien (T1350): true; the polar tables were read with the Karman-Tsien rule at the case's Mach number",
+      "const": true
+    },
+    "wave_drag": {
+      "description": "Only with --wave-drag KAPPA (T1355): Korn's technology factor of the Lock wave drag added to the strips' profile drag",
+      "type": "number"
+    },
     "rows": {
       "type": "array",
       "items": {
@@ -86,6 +94,10 @@
             "$ref": "#/$defs/float"
           }
         },
+        "mach": {
+          "description": "Only with --vary mach, or --states with a table that has the column (T1368): the state's Mach number",
+          "$ref": "#/$defs/float"
+        },
         "outputs": {
           "oneOf": [
             {
@@ -112,6 +124,22 @@
             "null"
           ],
           "minLength": 1
+        },
+        "near_critical_strips": {
+          "description": "Only with --polars (T1375): the strips (from 1) within 0.05 below Korn's critical Mach number at this state with --karman-tsien (drag rise is near); empty without it",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "critical_mach_strips": {
+          "description": "Only with --polars (T1370): the strips (from 1) past Korn's critical Mach number at this state with --karman-tsien; empty without it",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
         },
         "clamped": {
           "description": "Only with --polars (T1172): each strip whose section polar lookups went past a table's edge at this state, by what was outside (the lift coefficient, the Reynolds number, the Mach number); empty for a failed state",

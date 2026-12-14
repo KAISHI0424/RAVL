@@ -122,6 +122,63 @@ the least and greatest value and its row (from 1; NaN takes no part, the first r
 feature (on by default) both serialize, a range as `[value, row]` and a
 column without one as `null`, for the sweep editor.
 
+## How close the fast path is
+
+`solve_fast` and `solve_batch` reuse the setup's unit velocities, so their totals equal a fresh solve's to round-off rather than bit for bit. On every sample with a solver dump, at three states each (alpha, beta, rates at the file's Mach number and reference point), the largest gap in the totals over the fresh solve's peak is below 1e-15 on Linux; each sample's bound below is ten times its measured gap, as a power of ten (`fast_path_bound.rs` in crates/ravl-aero/tests). `gap` and `h`, whose off-glibc results move most against AVL, are no worse than the others here.
+
+| Sample | Bound | Largest gap on Linux |
+|---|---|---|
+| vanilla | 1e-15 | 3.0e-17 |
+| plane | 1e-15 | 2.6e-17 |
+| bd | 1e-14 | 2.1e-16 |
+| b737 | 1e-14 | 7.2e-16 |
+| testdes | 1e-15 | 1.0e-17 |
+| supra | 1e-14 | 3.7e-16 |
+| testcdcl-section | 1e-16 | 6.2e-18 |
+| testcdcl_surface | 1e-15 | 1.0e-17 |
+| btest | 1e-16 | 2.5e-18 |
+| btest2 | 1e-15 | 4.0e-17 |
+| circle | 1e-15 | 1.5e-17 |
+| ellip | 1e-16 | 5.8e-18 |
+| ellip2 | 1e-17 | 3.1e-19 |
+| h0 | 1e-16 | 5.8e-18 |
+| h05 | 1e-16 | 8.5e-18 |
+| h10 | 1e-15 | 1.4e-17 |
+| h20 | 1e-16 | 3.1e-18 |
+| har | 1e-17 | 6.5e-19 |
+| hers | 1e-15 | 1.7e-17 |
+| hers-zimg05 | 1e-15 | 5.5e-17 |
+| hers-zsym05 | 1e-15 | 1.8e-17 |
+| hershey | 1e-16 | 9.5e-18 |
+| sample | 1e-15 | 2.2e-17 |
+| square | 1e-15 | 3.0e-17 |
+| sub | 1e-17 | 1.8e-19 |
+| sweeptest | 1e-16 | 7.2e-18 |
+| test | 1e-14 | 2.0e-16 |
+| vanilla2 | 1e-14 | 1.2e-16 |
+| wing | 1e-15 | 2.1e-17 |
+| asond | 1e-15 | 2.4e-17 |
+| asondnaca | 1e-15 | 6.1e-17 |
+| al | 1e-14 | 1.5e-16 |
+| allegro | 1e-14 | 1.5e-16 |
+| h03 | 1e-16 | 5.3e-18 |
+| suprabad | 1e-14 | 5.6e-16 |
+| longwing | 1e-14 | 1.6e-16 |
+| ow | 1e-14 | 2.3e-16 |
+| h6 | 1e-15 | 1.7e-17 |
+| ttest | 1e-15 | 4.8e-17 |
+| ttest0cam | 1e-15 | 6.0e-17 |
+| ellipg | 1e-15 | 3.4e-17 |
+| d81 | 1e-14 | 3.2e-16 |
+| supra-big | 1e-14 | 3.7e-16 |
+| hers-gp10 | 1e-16 | 7.0e-18 |
+| d81t | 1e-14 | 1.2e-16 |
+| h | 1e-15 | 1.8e-17 |
+| gap | 1e-15 | 4.4e-17 |
+| vanilla-m03 | 1e-15 | 2.3e-17 |
+| vanilla-m06 | 1e-15 | 3.5e-17 |
+| vanilla-m08 | 1e-14 | 2.3e-16 |
+
 ## From the command line
 
 `ravl grid FILE.avl --vary VAR=FROM:TO:COUNT ...` runs `grid` and

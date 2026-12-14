@@ -1,0 +1,90 @@
+//! T1322: the fast path's distance from the fresh solve on every sample
+//! with a solver dump (`SOLVER_CASES`, `VISCOUS_CASES`,
+//! `EXTRA_SOLVER_CASES`). At 3 states each (alpha, beta, rates; the
+//! file's Mach number and reference point, controls and designs at zero)
+//! `Prepared::solve_batch`'s totals are within 1e-10 of the fresh
+//! `exec::solve`'s peak, and within the per-sample bound docs/sweeps.md
+//! lists (ten times the largest gap measured on Linux, as a power of
+//! ten).
+
+use ravl_aero::exec::{OperatingPoint, Prepared, solve};
+use ravl_geom::Vec3;
+use ravl_geom::mesh::Mesh;
+use ravl_testdata::{EXTRA_SOLVER_CASES, SOLVER_CASES};
+
+/// ravl-testdata's `VISCOUS_CASES` (not exported).
+const VISCOUS_CASES: [&str; 2] = ["testcdcl-section", "testcdcl_surface"];
+
+fn gap_of(name: &str) -> f64 {
+    let dir = ravl_testdata::solver_case_dir(name);
+    let path = dir.join(format!("{name}.avl"));
+    let case = ravl_io::case::load(&path).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+    let mesh = Mesh::from_avl(&case.avl, &dir, latin1).unwrap();
+    let h = &case.avl.header;
+    let dtr = std::f64::consts::PI / 180.0;
+    let points: Vec<OperatingPoint> = [
+        (3.0, 0.0, [0.0, 0.0, 0.0]),
+        (6.0, -2.0, [0.02, 0.0, -0.01]),
+        (-1.0, 4.0, [0.0, 0.03, 0.01]),
+    ]
+    .iter()
+    .map(|&(a, b, w)| OperatingPoint {
+        alpha: a * dtr,
+        beta: b * dtr,
+        wrot: Vec3::new(w[0], w[1], w[2]),
+        delcon: vec![0.0; mesh.n_controls],
+        mach: h.mach,
+        xyz_ref: h.xyz_ref,
+        cdref: h.cdp_used(),
+    })
+    .collect();
+    let deldes = vec![0.0; mesh.n_designs];
+    let prep = Prepared::new(&case.avl, &mesh, h.mach, h.xyz_ref, h.xyz_ref).unwrap();
+    let batch = prep.solve_batch(&case.avl, &mesh, &points, &deldes);
+    let mut worst = 0.0f64;
+    for (b, p) in batch.iter().zip(&points) {
+        let b = &b.as_ref().unwrap().totals;
+        let f = &solve(&case.avl, &mesh, p, &deldes).unwrap().totals;
+        let v = |t: &ravl_aero::totals::Totals| {
+            let l = &t.loads;
+            [
+                l.cf.x, l.cf.y, l.cf.z, l.cm.x, l.cm.y, l.cm.z, l.cl, l.cd, l.cy,
+            ]
+        };
+        let (bv, fv) = (v(b), v(f));
+        let peak = fv.iter().fold(0.0f64, |m, x| m.max(x.abs()));
+        for (x, y) in bv.iter().zip(&fv) {
+            worst = worst.max((x - y).abs() / peak);
+        }
+    }
+    worst
+}
+
+#[test]
+fn every_solver_sample_is_within_its_bound() {
+    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/sweeps.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let names: Vec<&str> = SOLVER_CASES
+        .iter()
+        .chain(&VISCOUS_CASES)
+        .chain(&EXTRA_SOLVER_CASES)
+        .copied()
+        .collect();
+    assert_eq!(names.len(), 50);
+    let mut listed = 0;
+    for name in names {
+        let g = gap_of(name);
+        assert!(g <= 1e-10, "{name}: {g:e}");
+        let row = page
+            .lines()
+            .find(|l| l.starts_with(&format!("| {name} | ")))
+            .unwrap_or_else(|| panic!("{name} not on the page"));
+        let bound: f64 = row.split('|').nth(2).unwrap().trim().parse().unwrap();
+        assert!(g <= bound, "{name}: {g:e} over {bound:e}");
+        listed += 1;
+    }
+    assert_eq!(listed, 50);
+    assert!(page.contains("`fast_path_bound.rs`"));
+}

@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-modes \- Trim every run case of a configuration as AVL\*(Aqs session does before its MODE menu, and print the eigenvalues of each case\*(Aqs dynamics as AVL\*(Aqs eigenvalue file (eig.txt) holds them
 .SH SYNOPSIS
-\fBravl modes\fR [\fB\-\-case\fR] [\fB\-\-json\fR] [\fB\-\-eig\fR] [\fB\-\-table\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-polars\fR] [\fB\-\-animate\fR] [\fB\-\-dt\-frame\fR] [\fB\-\-movie\-time\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl modes\fR [\fB\-\-case\fR] [\fB\-\-json\fR] [\fB\-\-eig\fR] [\fB\-\-table\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-polars\fR] [\fB\-\-animate\fR] [\fB\-\-dt\-frame\fR] [\fB\-\-movie\-time\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Trim every run case of a configuration as AVL\*(Aqs session does before its MODE menu, and print the eigenvalues of each case\*(Aqs dynamics as AVL\*(Aqs eigenvalue file (eig.txt) holds them
 .SH OPTIONS
@@ -26,6 +26,19 @@ Take each case\*(Aqs dynamics by Etkin\*(Aqs approximate expressions (decoupled 
 .TP
 \fB\-\-rate\-terms\fR
 Add RAVL\*(Aqs alpha\-dot and beta\-dot terms (from the lagged wake; not in AVL) to each case\*(Aqs system, as the MODE menu\*(Aqs N and C build it with the O menu\*(Aqs RT switch on
+.TP
+\fB\-\-lag\fR \fI<AXIS>\fR [default: x]
+How \-\-rate\-terms measures the wake lag: x (Etkin\*(Aqs tail lag, the default) or along the freestream at each case\*(Aqs alpha and beta
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+x
+.IP \(bu 2
+along
+.RE
 .TP
 \fB\-\-polars\fR \fI<FILE>\fR
 Trim each run case with section polar tables (as ravl trim \-\-polars reads them and trims, from a fresh session) before its system is built, so the polars\*(Aq drag and moments shape the modes

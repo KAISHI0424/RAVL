@@ -419,14 +419,41 @@ pub fn rate_terms(
 ) -> Result<ravl_dyn::lagterms::RateTerms, crate::exec::SolveError> {
     let a = alpha_dot_derivatives(prepared, file, mesh, point, deldes)?;
     let b = beta_dot_derivatives(prepared, file, mesh, point, deldes)?;
+    Ok(terms_of(&a, &b, point))
+}
+
+/// [`rate_terms`] from the derivatives with lags along the freestream
+/// ([`alpha_dot_derivatives_along`], [`beta_dot_derivatives_along`],
+/// T1316): an option; at alpha = beta = 0 equal to [`rate_terms`] bit
+/// for bit.
+///
+/// # Errors
+/// As [`Prepared::solve`](crate::exec::Prepared::solve).
+pub fn rate_terms_along(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &Mesh,
+    point: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+) -> Result<ravl_dyn::lagterms::RateTerms, crate::exec::SolveError> {
+    let a = alpha_dot_derivatives_along(prepared, file, mesh, point, deldes)?;
+    let b = beta_dot_derivatives_along(prepared, file, mesh, point, deldes)?;
+    Ok(terms_of(&a, &b, point))
+}
+
+fn terms_of(
+    a: &LagDerivatives,
+    b: &LagDerivatives,
+    point: &crate::exec::OperatingPoint,
+) -> ravl_dyn::lagterms::RateTerms {
     let fs = crate::freestream::vinfab(point.alpha, point.beta);
     let v = |x: ravl_geom::Vec3| [x.x, x.y, x.z];
-    Ok(ravl_dyn::lagterms::RateTerms {
+    ravl_dyn::lagterms::RateTerms {
         cf_alpha: a.cf,
         cm_alpha: a.cm,
         cf_beta: b.cf,
         cm_beta: b.cm,
         v_alpha: v(fs.v_alpha),
         v_beta: v(fs.v_beta),
-    })
+    }
 }

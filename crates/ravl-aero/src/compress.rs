@@ -55,6 +55,41 @@ pub fn critical_mach(cl: f64, t_over_c: f64, sweep: f64, kappa: f64) -> f64 {
     drag_divergence_mach(cl, t_over_c, sweep, kappa) - drag_rise_offset()
 }
 
+/// Lock's drag-rise factor: `cd = LOCK_FACTOR (M - M_cr)^4` above the
+/// critical Mach number.
+pub const LOCK_FACTOR: f64 = 20.0;
+
+/// Lock's wave drag (plan C4, an estimate): `20 (M - M_cr)^4` per unit
+/// chord when `mach` is above `mcr`, exactly 0 at and below it.
+#[must_use]
+pub fn lock_wave_drag(mach: f64, mcr: f64) -> f64 {
+    if mach > mcr {
+        LOCK_FACTOR * (mach - mcr).powi(4)
+    } else {
+        0.0
+    }
+}
+
+/// [`lock_wave_drag`] of every strip of `mesh` at the freestream Mach
+/// number `mach`, its critical Mach number from [`strip_critical_machs`]
+/// (`cl[j]`, `t_over_c[j]`, one `kappa`).
+///
+/// # Panics
+/// If `cl` or `t_over_c` does not hold one value per strip.
+#[must_use]
+pub fn strip_wave_drags(
+    mesh: &Mesh,
+    cl: &[f64],
+    t_over_c: &[f64],
+    kappa: f64,
+    mach: f64,
+) -> Vec<f64> {
+    strip_critical_machs(mesh, cl, t_over_c, kappa)
+        .into_iter()
+        .map(|mcr| lock_wave_drag(mach, mcr))
+        .collect()
+}
+
 /// The size of the sweep (radians, 0 to pi/2; Korn's equation takes
 /// only its cosine, so aft and forward sweep are alike) of `strip`'s
 /// quarter-chord line, from its two edges: the angle between the line

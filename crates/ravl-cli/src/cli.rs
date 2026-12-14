@@ -488,6 +488,18 @@ pub enum Command {
         /// default) or along the freestream at each case's alpha and beta
         #[arg(long, value_name = "AXIS", value_enum, default_value_t = LagAxis::X, requires = "rate_terms")]
         lag: LagAxis,
+        /// With --rate-terms: lag these surfaces behind those, by name
+        /// (UPSTREAM:DOWNSTREAM, comma-separated, as for ravl derivs),
+        /// whatever their COMPONENTs (lags in x; RAVL's own)
+        #[arg(
+            long = "lag-pairs",
+            value_name = "UP:DOWN,...",
+            value_delimiter = ',',
+            value_parser = lag_pair,
+            requires = "rate_terms",
+            conflicts_with = "lag"
+        )]
+        lag_pairs: Vec<(String, String)>,
         /// Trim each run case with section polar tables (as ravl trim
         /// --polars reads them and trims, from a fresh session) before its
         /// system is built, so the polars' drag and moments shape the modes

@@ -452,6 +452,7 @@ fn run(cli: Cli) -> ExitCode {
             approximate,
             rate_terms,
             lag,
+            lag_pairs,
             polars,
             animate,
             dt_frame,
@@ -467,7 +468,13 @@ fn run(cli: Cli) -> ExitCode {
                 (
                     approximate,
                     rate_terms,
-                    lag == ravl_cli::cli::LagAxis::Along,
+                    &if !lag_pairs.is_empty() {
+                        ravl_cli::dynamics::LagModel::Named(lag_pairs)
+                    } else if lag == ravl_cli::cli::LagAxis::Along {
+                        ravl_cli::dynamics::LagModel::Along
+                    } else {
+                        ravl_cli::dynamics::LagModel::X
+                    },
                 ),
                 polars.as_deref(),
             ),

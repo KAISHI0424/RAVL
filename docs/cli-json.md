@@ -424,7 +424,8 @@ shortened (`...`):
 | `run` | string | The `.run` file read (`ravl modes` needs one) |
 | `system` | string | T946: `full` (SYSMAT's system, the MODE menu's `N`) or `approximate` (APPMAT's, `C`, with `--approximate`) |
 | `rate_terms` | `true` | Only with `--rate-terms` (T1107): each system holds RAVL's alpha-dot and beta-dot terms |
-| `lag` | `"along"` | Only with `--rate-terms --lag along` (T1316): the rate terms' wake lags are measured along the freestream instead of x |
+| `lag` | `"along"` or `"pairs"` | Only with `--rate-terms --lag along` (T1316): the rate terms' wake lags are measured along the freestream instead of x; or with `--rate-terms --lag-pairs` (T1332): they come from the named surface pairs |
+| `lag_pairs` | array of `[upstream, downstream]` names | Only with `--rate-terms --lag-pairs` (T1332): the pairs as given |
 | `polars` | string | Only with `--polars FILE` (T1274): the side file's path as given |
 | `cases` | array | The cases with eigenvalues, in order, below |
 | `skipped` | array | One `{"case", "message"}` per case asked for that got none: its trim failed, it is ill-posed, or its mass or inertia is zero (the text output's first stderr line for it, without `ravl modes: `); exit code 1 when not empty |

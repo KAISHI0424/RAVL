@@ -517,6 +517,25 @@ pub fn rate_terms_along(
     Ok(terms_of(&a, &b, point))
 }
 
+/// [`rate_terms`] from the derivatives with the caller's lag pairs
+/// ([`alpha_dot_derivatives_with`], [`beta_dot_derivatives_with`], T1332),
+/// e.g. from [`lag_distances_named`].
+///
+/// # Errors
+/// As [`Prepared::solve`](crate::exec::Prepared::solve).
+pub fn rate_terms_with(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &Mesh,
+    point: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+    pairs: &[LagPair],
+) -> Result<ravl_dyn::lagterms::RateTerms, crate::exec::SolveError> {
+    let a = alpha_dot_derivatives_with(prepared, file, mesh, point, deldes, pairs)?;
+    let b = beta_dot_derivatives_with(prepared, file, mesh, point, deldes, pairs)?;
+    Ok(terms_of(&a, &b, point))
+}
+
 fn terms_of(
     a: &LagDerivatives,
     b: &LagDerivatives,

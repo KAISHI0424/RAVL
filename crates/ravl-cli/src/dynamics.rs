@@ -271,6 +271,20 @@ pub fn session_systems(l: &Loaded, wanted: &[usize]) -> Result<Vec<(usize, Outco
     session_systems_with(l, wanted, false)
 }
 
+/// How the rate terms' wake lags are taken (`ravl modes --lag`,
+/// `--lag-pairs`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum LagModel {
+    /// In x, between surfaces of different components (T1107).
+    #[default]
+    X,
+    /// Along the freestream (`ravl_aero::lag::rate_terms_along`, T1316).
+    Along,
+    /// In x, between the named surfaces (upstream, downstream), whatever
+    /// their components (`ravl_aero::lag::lag_distances_named`, T1332).
+    Named(Vec<(String, String)>),
+}
+
 /// `system` with the rate terms at `point` (T1107), and the terms;
 /// `Err` with the reason.
 fn with_rate_terms(
@@ -280,15 +294,18 @@ fn with_rate_terms(
     deldes: &[f64],
     inputs: &SysInputs,
     system: &StateSpace,
-    along: bool,
+    lag: &LagModel,
 ) -> Result<(StateSpace, ravl_dyn::lagterms::RateTerms), String> {
     let why = |e: String| format!("no rate terms: {e}");
     let prep = ravl_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
         .map_err(|e| why(e.to_string()))?;
-    let terms = if along {
-        ravl_aero::lag::rate_terms_along(&prep, file, mesh, point, deldes)
-    } else {
-        ravl_aero::lag::rate_terms(&prep, file, mesh, point, deldes)
+    let terms = match lag {
+        LagModel::X => ravl_aero::lag::rate_terms(&prep, file, mesh, point, deldes),
+        LagModel::Along => ravl_aero::lag::rate_terms_along(&prep, file, mesh, point, deldes),
+        LagModel::Named(names) => {
+            let pairs = named_pairs(mesh, names).map_err(why)?;
+            ravl_aero::lag::rate_terms_with(&prep, file, mesh, point, deldes, &pairs)
+        }
     }
     .map_err(|e| why(e.to_string()))?;
     let system = ravl_dyn::lagterms::with_rate_terms(system, inputs, &terms)
@@ -341,6 +358,42 @@ pub fn session_systems_lag(
     rate_terms: bool,
     along: bool,
 ) -> Result<Vec<(usize, Outcome)>, String> {
+    let lag = if along { LagModel::Along } else { LagModel::X };
+    session_systems_model(l, wanted, approximate, rate_terms, &lag)
+}
+
+/// The lag pairs of `names` (`ravl_aero::lag::lag_distances_named`).
+///
+/// # Errors
+/// The first name no surface of `mesh` has.
+pub fn named_pairs(
+    mesh: &Mesh,
+    names: &[(String, String)],
+) -> Result<Vec<ravl_aero::lag::LagPair>, String> {
+    let refs: Vec<(&str, &str)> = names
+        .iter()
+        .map(|(u, d)| (u.as_str(), d.as_str()))
+        .collect();
+    ravl_aero::lag::lag_distances_named(mesh, &refs)
+}
+
+/// [`session_systems_lag`] with any [`LagModel`] for the rate terms
+/// (T1332: named surface pairs). A name no surface has is an `Err`
+/// before any case is trimmed, when `rate_terms` is set.
+///
+/// # Errors
+/// A run case's constraints can't be read; with `rate_terms`, a
+/// [`LagModel::Named`] name no surface has.
+pub fn session_systems_model(
+    l: &Loaded,
+    wanted: &[usize],
+    approximate: bool,
+    rate_terms: bool,
+    lag: &LagModel,
+) -> Result<Vec<(usize, Outcome)>, String> {
+    if let (true, LagModel::Named(names)) = (rate_terms, lag) {
+        named_pairs(&l.mesh, names).map_err(|e| format!("--lag-pairs: {e}"))?;
+    }
     let (file, mesh, run, run_name) = (&l.file, &l.mesh, &l.run, &l.run_name);
     let RunFile::Read { tables, .. } = run else {
         return Err(format!("{run_name}: can't be read"));
@@ -410,8 +463,7 @@ pub fn session_systems_lag(
         let mut terms = None;
         let built = match built {
             Ok(system) if rate_terms => {
-                match with_rate_terms(file, mesh, &trimmed.point, &deldes, &inputs, &system, along)
-                {
+                match with_rate_terms(file, mesh, &trimmed.point, &deldes, &inputs, &system, lag) {
                     Ok((s, t)) => {
                         terms = Some(t);
                         Ok(s)

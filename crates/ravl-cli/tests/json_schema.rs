@@ -2654,3 +2654,57 @@ fn response_help_names_the_json() {
         "{help}"
     );
 }
+
+/// T1398: `ravl response --json` for a step gust: the series equal the
+/// CSV's numbers bit for bit, in radians and degrees, and the schema
+/// check passes.
+#[test]
+fn response_gust_outputs() {
+    let dir = std::env::temp_dir().join(format!("ravl-json-gust-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
+    std::fs::copy(
+        workspace_root().join("tests/data/polars/test.run"),
+        dir.join("test.run"),
+    )
+    .unwrap();
+    let run = |args: &[&str]| -> String {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let s = schema("response.schema.json");
+    let base = [
+        "response", "test.avl", "--gust", "w", "--step", "1", "--time", "0.5", "-q",
+    ];
+    for extra in [&[][..], &["--degrees"][..]] {
+        let args = [&base[..], extra].concat();
+        let csv = run(&args);
+        let v: Value = serde_json::from_str(&run(&[&args[..], &["--json"]].concat())).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{extra:?}");
+        let mut lines = csv.lines();
+        let names: Vec<&str> = lines.next().unwrap().split(',').collect();
+        assert_eq!(v["columns"], json!(names));
+        let rows: Vec<Vec<f64>> = lines
+            .map(|l| l.split(',').map(|x| x.parse().unwrap()).collect())
+            .collect();
+        assert_eq!(rows.len(), 6);
+        let mut moved = false;
+        for (j, name) in names.iter().enumerate() {
+            let col = v["series"][*name].as_array().unwrap();
+            assert_eq!(col.len(), rows.len(), "{name}");
+            for (x, row) in col.iter().zip(&rows) {
+                assert_eq!(x.as_f64().unwrap().to_bits(), row[j].to_bits(), "{name}");
+                moved |= j > 0 && row[j] != 0.0;
+            }
+        }
+        assert!(moved, "the gust moves the aircraft");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

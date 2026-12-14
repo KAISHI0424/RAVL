@@ -125,6 +125,14 @@
           ],
           "minLength": 1
         },
+        "critical_mach_strips": {
+          "description": "Only with --polars (T1370): the strips (from 1) past Korn's critical Mach number at this state with --karman-tsien; empty without it",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
         "clamped": {
           "description": "Only with --polars (T1172): each strip whose section polar lookups went past a table's edge at this state, by what was outside (the lift coefficient, the Reynolds number, the Mach number); empty for a failed state",
           "type": "array",

@@ -2377,7 +2377,16 @@ impl Model<'_> {
                     })?;
                 self.warn_clamps(case, &clamps);
                 self.warn_grid_critical_mach(case, &points, &results)?;
-                (results, setups, Some(each))
+                // T1370: each state's strips past Korn's critical Mach.
+                let critical = points
+                    .iter()
+                    .zip(&results)
+                    .map(|(p, r)| match r {
+                        Ok(solution) => self.critical_strips(case, p, solution),
+                        Err(_) => Ok(Vec::new()),
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                (results, setups, Some((each, critical)))
             }
             None => {
                 let (results, setups) = self.timed(GRID_STAGE, || {
@@ -2417,7 +2426,7 @@ impl Model<'_> {
             })
             .collect();
         if g.json {
-            return Ok(self.grid_json(case, &rows, g.derivatives, each.as_deref()));
+            return Ok(self.grid_json(case, &rows, g.derivatives, each.as_ref()));
         }
         table_csv(&rows)
             .map_err(|e| Stop::Error(format!("can't write the table of run case {case}: {e}")))
@@ -2474,7 +2483,7 @@ impl Model<'_> {
         case: usize,
         rows: &[ravl_aero::sweep::SweepRow],
         derivatives: bool,
-        clamps: Option<&[ravl_aero::polar::StripClamps]>,
+        clamps: Option<&(Vec<ravl_aero::polar::StripClamps>, Vec<Vec<usize>>)>,
     ) -> String {
         use ravl_aero::sweep::{DERIVATIVES, OUTPUTS};
         let named = |names: &[&str], values: &[f64]| -> Value {
@@ -2503,8 +2512,11 @@ impl Model<'_> {
                     row["mach"] = number(m);
                 }
                 // T1172: with `--polars`, the state's clamped strips.
-                if let Some(c) = clamps {
+                if let Some((c, critical)) = clamps {
                     row["clamped"] = clamped_json(&c[k]);
+                    // T1370: the strips past Korn's critical Mach there
+                    // (empty without --karman-tsien).
+                    row["critical_mach_strips"] = json!(critical[k]);
                 }
                 row
             })

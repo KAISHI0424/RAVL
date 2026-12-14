@@ -491,7 +491,11 @@ mach` (or `--states` with a table that has the column) each row also holds
 gives exit code 1 after the output, as the CSV does. With `--polars`
 (T1172) each row also holds `clamped`: the strips whose section polar
 lookups went past a table's edge at that state, as `ravl solve --json`
-gives them for a case (T1171); empty for a failed state.
+gives them for a case (T1171); empty for a failed state. With `--polars`
+each row also holds `critical_mach_strips` (T1370): with `--karman-tsien`
+the strips past Korn's critical Mach at that state, as `ravl solve --json`
+gives them for a case (T1347); empty without the rule or for a failed
+state.
 
 ## `ravl polars --json <file.avl> --alpha ...` (T1166)
 

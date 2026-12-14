@@ -219,3 +219,124 @@ fn polar_mach_grid_reads_back() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1370: `ravl grid --json --polars --karman-tsien` rows hold
+/// `critical_mach_strips`: on the b737 Mach grid each row's list equals
+/// `ravl solve --json`'s at that state (its alpha, elevator and Mach
+/// number), their union is the grid warning's list, and without
+/// `--karman-tsien` every row's list is empty.
+#[test]
+fn grid_rows_name_their_critical_strips() {
+    let dir = folder("critical");
+    let ravl = |args: &[&str]| -> (String, String) {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        (
+            String::from_utf8(out.stdout).unwrap(),
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    };
+    let grid = [
+        "grid",
+        "b737.avl",
+        "--polars",
+        "b737.polars",
+        "--karman-tsien",
+        "--vary",
+        "mach=0.70:0.82:7",
+        "--json",
+    ];
+    let (text, err) = ravl(&grid);
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let controls: Vec<String> = v["controls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c.as_str().unwrap().to_string())
+        .collect();
+    let list = |x: &serde_json::Value| -> Vec<u64> {
+        x.as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n.as_u64().unwrap())
+            .collect()
+    };
+    let mut union = Vec::new();
+    let rows = v["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 7);
+    for row in rows {
+        let named = list(&row["critical_mach_strips"]);
+        let alpha = row["alpha"].as_f64().unwrap().to_degrees().to_string();
+        let mach = row["mach"].as_f64().unwrap().to_string();
+        let mut args: Vec<String> = [
+            "solve",
+            "b737.avl",
+            "--polars",
+            "b737.polars",
+            "--karman-tsien",
+            "--json",
+            "--mach",
+            &mach,
+            "--alpha",
+            &alpha,
+        ]
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect();
+        for (name, d) in controls.iter().zip(row["delcon"].as_array().unwrap()) {
+            args.push("--control".into());
+            args.push(format!("{name}={}", d.as_f64().unwrap()));
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let (solved, _) = ravl(&args);
+        let s: serde_json::Value = serde_json::from_str(&solved).unwrap();
+        assert_eq!(
+            named,
+            list(&s["cases"][0]["critical_mach_strips"]),
+            "Mach {mach}"
+        );
+        union.extend(named);
+    }
+    union.sort_unstable();
+    union.dedup();
+    assert!(!union.is_empty());
+    let line = err
+        .lines()
+        .find(|l| l.contains("states of the grid pass Korn's critical Mach"))
+        .unwrap();
+    let runs = line
+        .split(" on ")
+        .last()
+        .unwrap()
+        .split(" (")
+        .next()
+        .unwrap();
+    let mut listed = Vec::new();
+    for part in runs
+        .trim_start_matches("strips ")
+        .trim_start_matches("strip ")
+        .split(", ")
+    {
+        match part.split_once('-') {
+            Some((a, b)) => listed.extend(a.parse::<u64>().unwrap()..=b.parse::<u64>().unwrap()),
+            None => listed.push(part.parse::<u64>().unwrap()),
+        }
+    }
+    assert_eq!(listed, union, "{line}");
+    let plain: Vec<&str> = grid
+        .iter()
+        .copied()
+        .filter(|a| *a != "--karman-tsien")
+        .collect();
+    let (text, _) = ravl(&plain);
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    for row in v["rows"].as_array().unwrap() {
+        assert_eq!(row["critical_mach_strips"], serde_json::json!([]));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

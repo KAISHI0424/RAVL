@@ -2241,7 +2241,7 @@ impl Model<'_> {
     fn loads_csv(
         &self,
         case: usize,
-        point: &OperatingPoint,
+        (point, solution): (&OperatingPoint, &ravl_aero::Solution),
         q: f64,
         clamps: &ravl_aero::polar::StripClamps,
     ) -> Result<String, Stop> {
@@ -2319,7 +2319,14 @@ impl Model<'_> {
         };
         let csv = write_csv(&loads);
         Ok(if self.listings.loads_json {
-            self.loads_json(case, q, &csv, clamps, res.as_deref())
+            // T1387: with --karman-tsien, the critical-Mach strips.
+            let critical = if self.karman_tsien() {
+                let machs = self.critical_machs(case, point, solution)?;
+                Some(critical_bands(&machs, point.mach))
+            } else {
+                None
+            };
+            self.loads_json(case, q, &csv, clamps, res.as_deref(), critical)
         } else {
             csv
         })
@@ -2338,6 +2345,7 @@ impl Model<'_> {
         csv: &str,
         clamps: &ravl_aero::polar::StripClamps,
         res: Option<&[Resultant]>,
+        critical: Option<CriticalLists>,
     ) -> String {
         let loads: Vec<Value> = csv
             .lines()
@@ -2396,6 +2404,12 @@ impl Model<'_> {
         }
         if let Some(r) = res {
             v["resultant"] = resultant_json(r);
+        }
+        // T1387: the strips past Korn's critical Mach and near it, as
+        // `ravl solve --json` names them.
+        if let Some((past, near)) = critical {
+            v["critical_mach_strips"] = json!(past);
+            v["near_critical_strips"] = json!(near);
         }
         format!("{v}\n")
     }
@@ -2686,7 +2700,7 @@ impl Model<'_> {
                 }
                 Err(Stop::Error(msg)) => return fail(msg),
             };
-            let csv = match self.loads_csv(k, &s.point, q, &s.clamps) {
+            let csv = match self.loads_csv(k, (&s.point, &s.solution), q, &s.clamps) {
                 Ok(c) => c,
                 Err(Stop::TrimFailed(msg) | Stop::Error(msg)) => return fail(msg),
             };
@@ -2836,7 +2850,7 @@ impl Model<'_> {
             ..
         } = self.solved(case)?;
         if let Some(q) = self.listings.loads {
-            return self.loads_csv(case, &point, q, &clamps);
+            return self.loads_csv(case, (&point, &solution), q, &clamps);
         }
         if let Some(g) = &self.listings.grid {
             return self.grid_csv(case, &point, g);

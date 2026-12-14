@@ -118,7 +118,9 @@ text back into a `SweepFileTable` (parameter paths, output columns, a
 the sweep editor; a ragged row or a bad header is a `SweepCsvError` with
 its line. `sweep_summary` reads the same text and gives a `SweepSummary`: the
 solved and failed row counts and, per output column, a `ColumnRange` with
-the least and greatest value and its row (from 1; NaN takes no part, the first row wins a tie).
+the least and greatest value and its row (from 1; NaN takes no part, the first row wins a tie). With the `serde`
+feature (on by default) both serialize, a range as `[value, row]` and a
+column without one as `null`, for the sweep editor.
 
 ## From the command line
 

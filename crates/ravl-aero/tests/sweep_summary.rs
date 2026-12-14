@@ -3,7 +3,9 @@
 //! (value and row) equal a scan of the text done here cell by cell; a sub
 //! sweep with failed states (Mach 1) counts them and leaves them out of
 //! the ranges; a header-only text gives zero rows and no ranges; NaN
-//! takes no part; malformed text is refused with its line.
+//! takes no part; malformed text is refused with its line. T1308: the
+//! summary serializes to JSON (ranges as `[value, row]`, `null` without
+//! one) and reads back equal.
 
 mod common;
 
@@ -176,5 +178,45 @@ fn malformed_text_is_refused_with_its_line() {
     assert_eq!(
         sweep_summary("alpha,CL,error\n1,x,\n").unwrap_err(),
         e(2, "not a number: 'x'")
+    );
+}
+
+// T1308: the summary as JSON for the sweep editor.
+
+#[test]
+fn the_summary_reads_as_json() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/sweepfile/sweep.toml");
+    let text = run_sweep_file(&path, AxisOptions::default(), Some(false)).unwrap();
+    let s = sweep_summary(&text).unwrap();
+    let json = serde_json::to_value(&s).unwrap();
+    assert_eq!(json["solved"], 6);
+    assert_eq!(json["failed"], 0);
+    let cols = json["columns"].as_array().unwrap();
+    assert_eq!(cols.len(), 3);
+    for (c, j) in s.columns.iter().zip(cols) {
+        assert_eq!(j["name"], c.name.as_str());
+        let (lo, i) = c.least.unwrap();
+        let (hi, k) = c.greatest.unwrap();
+        // A range is [value, row], rows from 1.
+        assert_eq!(j["least"][0].as_f64().unwrap().to_bits(), lo.to_bits());
+        assert_eq!(j["least"][1], i);
+        assert_eq!(j["greatest"][0].as_f64().unwrap().to_bits(), hi.to_bits());
+        assert_eq!(j["greatest"][1], k);
+    }
+    let back: SweepSummary = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+    assert_eq!(back, s);
+}
+
+#[test]
+fn columns_without_a_range_are_null_in_json() {
+    let s = sweep_summary("alpha,CL,Cm,error\n1,NaN,0.5,\n").unwrap();
+    assert_eq!(
+        serde_json::to_string(&s).unwrap(),
+        r#"{"solved":1,"failed":0,"columns":[{"name":"CL","least":null,"greatest":null},{"name":"Cm","least":[0.5,1],"greatest":[0.5,1]}]}"#
+    );
+    let s = sweep_summary("alpha,CL,error\n").unwrap();
+    assert_eq!(
+        serde_json::to_string(&s).unwrap(),
+        r#"{"solved":0,"failed":0,"columns":[{"name":"CL","least":null,"greatest":null}]}"#
     );
 }

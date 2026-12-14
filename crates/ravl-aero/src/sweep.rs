@@ -828,6 +828,7 @@ pub fn read_sweep_file_csv(text: &str) -> Result<SweepFileTable, SweepCsvError> 
 /// greatest value with their rows (from 1, in the file's order; the first
 /// such row on a tie), `None` when no solved row has a number there.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ColumnRange {
     /// The output column's name.
     pub name: String,
@@ -839,6 +840,7 @@ pub struct ColumnRange {
 
 /// What [`sweep_summary`] gives.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SweepSummary {
     /// Rows whose state was solved.
     pub solved: usize,

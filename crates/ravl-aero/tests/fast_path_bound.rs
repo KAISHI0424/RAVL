@@ -13,12 +13,15 @@
 //! page's surface bound column at the undeflected states, T1327 every
 //! strip's loads within the strip bound column. T1328: the hinge
 //! moments at the deflected states within the hinge bound column, and the
-//! Trefftz-plane forces bit for bit equal.
+//! Trefftz-plane forces bit for bit equal. T1329: the bodies' loads bit
+//! for bit equal on the 4 samples with bodies.
 
 use ravl_aero::exec::{OperatingPoint, Prepared, Solution, solve};
 use ravl_geom::Vec3;
 use ravl_geom::mesh::Mesh;
 use ravl_testdata::{EXTRA_SOLVER_CASES, SOLVER_CASES};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// ravl-testdata's `VISCOUS_CASES` (not exported).
 const VISCOUS_CASES: [&str; 2] = ["testcdcl-section", "testcdcl_surface"];
@@ -44,7 +47,20 @@ fn strip_gap_of(name: &str) -> f64 {
 /// `solve_batch`'s and the fresh `exec::solve`'s solutions, in that
 /// order, at the 3 states (deflected: every control at 3 degrees, every
 /// design variable at 0.5).
-fn solutions(name: &str, deflected: bool) -> Vec<(Solution, Solution)> {
+fn solutions(name: &str, deflected: bool) -> Arc<Vec<(Solution, Solution)>> {
+    type Cache = Mutex<HashMap<(String, bool), Arc<Vec<(Solution, Solution)>>>>;
+    // Solved once per sample and state set, shared by the tests.
+    static CACHE: OnceLock<Cache> = OnceLock::new();
+    let cache = CACHE.get_or_init(Mutex::default);
+    let key = (name.to_string(), deflected);
+    if let Some(v) = cache.lock().unwrap().get(&key) {
+        return Arc::clone(v);
+    }
+    let v = Arc::new(solve_both(name, deflected));
+    Arc::clone(cache.lock().unwrap().entry(key).or_insert(v))
+}
+
+fn solve_both(name: &str, deflected: bool) -> Vec<(Solution, Solution)> {
     let dir = ravl_testdata::solver_case_dir(name);
     let path = dir.join(format!("{name}.avl"));
     let case = ravl_io::case::load(&path).unwrap_or_else(|e| panic!("{name}: {e:?}"));
@@ -96,7 +112,7 @@ fn rel_gap(name: &str, a: &[f64], b: &[f64]) -> f64 {
 fn hinge_far_gaps_of(name: &str) -> (Option<f64>, f64) {
     let mut hinge: Option<f64> = None;
     let mut far = 0.0f64;
-    for (b, f) in &solutions(name, true) {
+    for (b, f) in solutions(name, true).iter() {
         let hv = |s: &Solution| {
             s.hinges
                 .iter()
@@ -126,6 +142,38 @@ fn hinge_far_gaps_of(name: &str) -> (Option<f64>, f64) {
     (hinge, far)
 }
 
+/// T1329: the largest gap in the bodies' loads (`Solution::bodies`: CF,
+/// CM, CL, CD, CY, the panel loads and the unit derivatives) over their
+/// peak at the undeflected states, `None` without bodies.
+fn body_gap_of(name: &str) -> Option<f64> {
+    let mut worst: Option<f64> = None;
+    for (b, f) in solutions(name, false).iter() {
+        if f.bodies.is_empty() {
+            return None;
+        }
+        let bv = |s: &Solution| {
+            s.bodies
+                .iter()
+                .flat_map(|d| {
+                    let mut v = vec![
+                        d.cf.x, d.cf.y, d.cf.z, d.cm.x, d.cm.y, d.cm.z, d.cl, d.cd, d.cy,
+                    ];
+                    v.extend(d.dcp.iter().flat_map(|p| [p.x, p.y, p.z]));
+                    v.extend(d.u.iter().flat_map(|l| {
+                        [
+                            l.cf.x, l.cf.y, l.cf.z, l.cm.x, l.cm.y, l.cm.z, l.cl, l.cd, l.cy,
+                        ]
+                    }));
+                    v
+                })
+                .collect::<Vec<f64>>()
+        };
+        let g = rel_gap(name, &bv(b), &bv(f));
+        worst = Some(worst.map_or(g, |w| w.max(g)));
+    }
+    worst
+}
+
 /// The totals' and their derivatives' (`Totals::derivs`: the six unit,
 /// control and design columns) largest gaps over the fresh solve's peaks,
 /// the surfaces' (see [`surface_gap_of`]) and the strips' (see
@@ -136,7 +184,7 @@ fn gaps_of(name: &str, deflected: bool) -> (f64, f64, f64, f64) {
     let mut worst_d = 0.0f64;
     let mut worst_s = 0.0f64;
     let mut worst_t = 0.0f64;
-    for (bs, fs) in &solved {
+    for (bs, fs) in solved.iter() {
         let sv = |s: &ravl_aero::exec::Solution| {
             s.surfaces
                 .iter()
@@ -389,4 +437,26 @@ fn hinges_and_far_field_stay_within_their_bounds() {
     }
     assert_eq!(n, 50);
     assert_eq!(with_hinges, 34);
+}
+
+#[test]
+fn body_loads_are_bit_for_bit() {
+    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/sweeps.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert!(page.contains("bodies' loads"));
+    let mut with_bodies = Vec::new();
+    for name in SOLVER_CASES
+        .iter()
+        .chain(&VISCOUS_CASES)
+        .chain(&EXTRA_SOLVER_CASES)
+    {
+        if let Some(g) = body_gap_of(name) {
+            // The bodies' loads come from the source strengths and the
+            // freestream, which the fast path shares.
+            assert!(g == 0.0, "{name}: {g:e}");
+            with_bodies.push(*name);
+        }
+    }
+    assert_eq!(with_bodies, ["bd", "supra", "sub", "supra-big"]);
 }

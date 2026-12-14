@@ -300,7 +300,7 @@ let table = read_polar_csv(
 )
 .unwrap();
 // Both sections of the one surface use the table.
-let polars = SpanPolars { tables: vec![table], sections: vec![vec![Some(0), Some(0)]] };
+let polars = SpanPolars { tables: vec![table], sections: vec![vec![Some(0), Some(0)]], karman_tsien: false };
 // 30 m/s at 1000 m, the geometry in metres.
 let re = strip_reynolds(&mesh, 30.0, 1.0, &isa(1000.0).unwrap());
 let xref = [0.25, 0.0, 0.0];
@@ -408,7 +408,7 @@ with the unswept one of the first table; `b737_swept_trim` checks it.
 
 ## Karman-Tsien correction (`ravl_aero::compress`, an option)
 
-Section polars measured at Mach 0 can be used at higher Mach numbers through the Karman-Tsien rule, `c = c0 / (beta + M^2 / (1 + beta) * c0 / 2)` with `beta = sqrt(1 - M^2)` (`karman_tsien`, `karman_tsien_inverse`, `karman_tsien_slope`). `lookup_karman_tsien` takes the solve's cl back to the table's Mach-0 lift, looks cd and cm up there at Mach 0, gives cd as it is and cm through the rule, and carries the slopes by the chain rule. At Mach 0 it is `lookup` bit for bit (`karman_tsien.rs`). The solve does not use it yet.
+Section polars measured at Mach 0 can be used at higher Mach numbers through the Karman-Tsien rule, `c = c0 / (beta + M^2 / (1 + beta) * c0 / 2)` with `beta = sqrt(1 - M^2)` (`karman_tsien`, `karman_tsien_inverse`, `karman_tsien_slope`). `lookup_karman_tsien` takes the solve's cl back to the table's Mach-0 lift, looks cd and cm up there at Mach 0, gives cd as it is and cm through the rule, and carries the slopes by the chain rule. At Mach 0 it is `lookup` bit for bit (`karman_tsien.rs`). `SpanPolars::karman_tsien` makes every strip lookup of a polar solve or trim use it (`polar_karman_tsien.rs`), and `ravl solve --polars FILE --karman-tsien` and `ravl trim --polars FILE --karman-tsien` turn it on.
 
 ## Tests
 
@@ -417,4 +417,4 @@ The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
 side file: `polar_cl_lookup.rs`, `polar_lookup_props.rs`, `span_polars.rs`, `polar_side_file.rs`, `polar_side_file_props.rs`,
 `case_polars.rs`, `strip_reynolds.rs`. Solving and trimming:
 `polar_drag.rs`, `section_moment.rs`, `polar_solve.rs`,
-`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs`, `polar_swept_side_file.rs`, `polar_symmetry_warnings.rs`, `strip_polars.rs`, `polar_b737_example.rs`, `polar_loads.rs`, `korn_critical_mach.rs`, `karman_tsien.rs` (ravl-aero).
+`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs`, `polar_swept_side_file.rs`, `polar_symmetry_warnings.rs`, `strip_polars.rs`, `polar_b737_example.rs`, `polar_loads.rs`, `korn_critical_mach.rs`, `karman_tsien.rs`, `polar_karman_tsien.rs` (ravl-aero).

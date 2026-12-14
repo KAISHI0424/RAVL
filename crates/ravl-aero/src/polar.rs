@@ -360,6 +360,11 @@ pub struct SpanPolars {
     pub tables: Vec<Vec<PolarSet>>,
     /// Per file surface, per section: its table.
     pub sections: Vec<Vec<Option<usize>>>,
+    /// RAVL's own option (T1339): the tables were measured at Mach 0 and
+    /// [`strip_lookup`] reads them with the Karman-Tsien rule
+    /// ([`crate::compress::lookup_karman_tsien`]) instead of [`lookup`].
+    /// `false` when read from a side file.
+    pub karman_tsien: bool,
 }
 
 /// Where a strip sits between its two sections: the left section `section`
@@ -408,7 +413,9 @@ pub fn strip_weights(
 /// `(1 - frac) left + frac right`, a section without a polar counting
 /// as zero drag and moment (as a section without `CDCL` counts in AVL).
 /// When both sections use the same table that table's lookup is returned
-/// as it is. `None` when neither section has a polar.
+/// as it is. `None` when neither section has a polar. With
+/// [`SpanPolars::karman_tsien`] each section's lookup is
+/// [`crate::compress::lookup_karman_tsien`] (T1339).
 ///
 /// # Panics
 /// If `weight` names a surface or section that `polars` lacks, or a
@@ -423,7 +430,15 @@ pub fn strip_lookup(
 ) -> Option<SectionPolar> {
     let secs = &polars.sections[weight.surface];
     let (l, r) = (secs[weight.section], secs[weight.section + 1]);
-    let at = |k: Option<usize>| k.map(|k| lookup(&polars.tables[k], cl, reynolds, mach));
+    let at = |k: Option<usize>| {
+        k.map(|k| {
+            if polars.karman_tsien {
+                crate::compress::lookup_karman_tsien(&polars.tables[k], cl, reynolds, mach)
+            } else {
+                lookup(&polars.tables[k], cl, reynolds, mach)
+            }
+        })
+    };
     if l.is_some() && l == r {
         return at(l);
     }
@@ -573,6 +588,7 @@ pub fn read_side_file(
     dir: &std::path::Path,
 ) -> Result<SpanPolars, SideFileError> {
     let mut polars = SpanPolars {
+        karman_tsien: false,
         tables: Vec::new(),
         sections: file
             .surfaces

@@ -240,6 +240,11 @@ pub enum Command {
         /// Run cases that need trim are trimmed with the polars
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// With --polars: the polar tables were measured at Mach 0; read
+        /// them with the Karman-Tsien rule at the case's Mach number (each
+        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
+        #[arg(long = "karman-tsien", requires = "polars")]
+        karman_tsien: bool,
         /// Also print the forces of each surface (AVL's FN listing)
         #[arg(long)]
         surfaces: bool,
@@ -581,6 +586,11 @@ pub enum Command {
         /// own), as ravl solve --polars reads them
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// With --polars: the polar tables were measured at Mach 0; read
+        /// them with the Karman-Tsien rule at the case's Mach number (each
+        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
+        #[arg(long = "karman-tsien", requires = "polars")]
+        karman_tsien: bool,
         /// Trim alpha to this lift coefficient (CL) instead of the run
         /// case's alpha constraint
         #[arg(long, value_name = "X", value_parser = finite, allow_negative_numbers = true, conflicts_with = "alpha")]

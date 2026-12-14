@@ -100,6 +100,7 @@ fn run(cli: Cli) -> ExitCode {
             timing,
             listing,
             polars,
+            karman_tsien,
         } => solve::run(
             &file,
             case,
@@ -129,6 +130,7 @@ fn run(cli: Cli) -> ExitCode {
                 trace,
                 listing,
                 polars,
+                karman_tsien,
                 alpha_dot: false,
                 lag_along: false,
                 lag_pairs: Vec::new(),
@@ -476,6 +478,7 @@ fn run(cli: Cli) -> ExitCode {
             designs,
             max_iterations,
             polars,
+            karman_tsien,
             cl,
             mrf,
             json,
@@ -501,6 +504,7 @@ fn run(cli: Cli) -> ExitCode {
                 json,
                 mrf,
                 polars,
+                karman_tsien,
                 ..Default::default()
             },
         ),

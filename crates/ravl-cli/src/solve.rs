@@ -203,7 +203,10 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     }
     let polars = match &listings.polars {
         Some(p) => match read_polars(p, &file, path) {
-            Ok(polars) => Some(polars),
+            Ok(mut polars) => {
+                polars.span.karman_tsien = listings.karman_tsien;
+                Some(polars)
+            }
             Err(msg) => return fail(msg),
         },
         None => None,
@@ -519,6 +522,10 @@ pub struct Listings {
     /// (`ravl_aero::polar::solve_with_span_polars_clamps`, and
     /// `ravl_aero::exec::exec_with_polars` for a trim).
     pub polars: Option<PathBuf>,
+    /// `ravl solve/trim --polars FILE --karman-tsien` (T1339): read the
+    /// polars with the Karman-Tsien rule
+    /// (`ravl_aero::polar::SpanPolars::karman_tsien`).
+    pub karman_tsien: bool,
     /// `ravl derivs --alpha-dot` (T1106): RAVL's alpha-dot block
     /// (`ravl_aero::operx::alpha_dot_text`) after the ST listing.
     pub alpha_dot: bool,

@@ -376,6 +376,7 @@ fn polar_session_from_saved_polars() {
     assert_eq!(PolarSession::for_case(&case, &mesh, 0).unwrap(), None);
     let tail = "re,mach,alpha,cl,cd,cm\n5e5,0,-6,-0.4,0.02,0.0\n5e5,0,6,0.4,0.02,0.0\n";
     let polars = SpanPolars {
+        karman_tsien: false,
         tables: vec![read_polar_csv(CSV).unwrap(), read_polar_csv(tail).unwrap()],
         sections: vec![vec![Some(0), Some(0)], vec![Some(1), None]],
     };
@@ -412,6 +413,7 @@ fn polar_session_from_saved_polars() {
     // A refused save (a name that would replace the run file) changes
     // nothing.
     let other = SpanPolars {
+        karman_tsien: false,
         tables: vec![read_polar_csv(tail).unwrap()],
         sections: vec![vec![Some(0), None], vec![None, None]],
     };

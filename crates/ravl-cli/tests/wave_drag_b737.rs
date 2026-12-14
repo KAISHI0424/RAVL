@@ -20,8 +20,8 @@ use ravl_aero::polar::WaveDrag;
 use ravl_geom::mesh::Mesh;
 use ravl_testdata::{runs_dir, workspace_root};
 
-fn folder() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ravl-wave-b737-{}", std::process::id()));
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ravl-wave-b737-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["b737.avl", "b737.mass", "b737.run", "a1.dat"] {
@@ -70,7 +70,7 @@ fn strips(v: &serde_json::Value) -> Vec<(String, serde_json::Value)> {
 
 #[test]
 fn b737_wing_rises_by_the_law() {
-    let dir = folder();
+    let dir = folder("law");
     let base = [
         "solve",
         "b737.avl",
@@ -126,5 +126,52 @@ fn b737_wing_rises_by_the_law() {
     let change = cdvis(&waved) - cdvis(&plain);
     assert!(change > 0.0);
     assert!((change - sum).abs() <= 1e-12, "{change} {sum}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T1365: the numbers docs/cli-recipes.md quotes for the b737 drag-rise
+/// recipe (`ravl grid --karman-tsien --vary mach=0.70:0.82:7`, with and
+/// without `--wave-drag 0.95`): CD is the same bit for bit at Mach 0.70
+/// and 0.72, rises by 9e-8 (to one digit) at 0.74, and by 0.00084 at 0.82,
+/// 4 % of the CD without it; the rise grows with every step.
+#[test]
+fn recipe_numbers() {
+    let dir = folder("recipe");
+    let grid = |extra: &[&str]| -> Vec<f64> {
+        let base = [
+            "grid",
+            "b737.avl",
+            "--polars",
+            "b737.polars",
+            "--karman-tsien",
+            "--vary",
+            "mach=0.70:0.82:7",
+            "-q",
+        ];
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args([&base[..], extra].concat())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0));
+        let text = String::from_utf8(out.stdout).unwrap();
+        let mut lines = text.lines();
+        let head: Vec<&str> = lines.next().unwrap().split(',').collect();
+        let k = head.iter().position(|h| *h == "CD").unwrap();
+        lines
+            .map(|l| l.split(',').nth(k).unwrap().parse().unwrap())
+            .collect()
+    };
+    let (plain, waved) = (grid(&[]), grid(&["--wave-drag", "0.95"]));
+    assert_eq!(plain.len(), 7);
+    let rise: Vec<f64> = waved.iter().zip(&plain).map(|(w, p)| w - p).collect();
+    assert_eq!(waved[0].to_bits(), plain[0].to_bits());
+    assert_eq!(waved[1].to_bits(), plain[1].to_bits());
+    assert_eq!(format!("{:.0e}", rise[2]), "9e-8");
+    assert!(rise[2] > 5e-8 && rise[2] < 1.5e-7, "{}", rise[2]);
+    assert!(rise.windows(2).skip(1).all(|r| r[1] > r[0]), "{rise:?}");
+    assert_eq!(format!("{:.5}", rise[6]), "0.00084");
+    assert_eq!(format!("{:.0}", 100.0 * rise[6] / plain[6]), "4");
     std::fs::remove_dir_all(dir).unwrap();
 }

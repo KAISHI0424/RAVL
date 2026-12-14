@@ -575,3 +575,24 @@ the critical Mach:
 ```console
 $ ravl grid test-polars.avl --polars wing-stab.polars --karman-tsien --wave-drag 0.87 --vary mach=0.5:0.8:7 -o test-drag-rise.csv
 ```
+
+On the swept b737 wing (every wing section with `root.csv`) the drag
+rise is later and gentler: about the case's state, with a supercritical
+section's kappa 0.95, the wave drag first shows at Mach 0.74 (9e-8) and
+adds 0.00084 to CD at Mach 0.82, 4 % of it:
+
+```text
+# b737: one table for every wing section
+Wing, 1, root.csv
+Wing, 2, root.csv
+Wing, 3, root.csv
+Wing, 4, root.csv
+Wing, 5, root.csv
+Wing, 6, root.csv
+Wing, 7, root.csv
+```
+
+```console
+$ ravl grid b737.avl --polars b737-wing.polars --karman-tsien --vary mach=0.70:0.82:7 -o b737-mach.csv
+$ ravl grid b737.avl --polars b737-wing.polars --karman-tsien --wave-drag 0.95 --vary mach=0.70:0.82:7 -o b737-drag-rise.csv
+```

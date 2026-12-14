@@ -163,3 +163,27 @@ fn derivatives_stay_within_their_bounds() {
     }
     assert_eq!(n, 50);
 }
+
+#[test]
+fn deflected_derivatives_stay_within_their_bounds() {
+    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/sweeps.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut n = 0;
+    for name in SOLVER_CASES
+        .iter()
+        .chain(&VISCOUS_CASES)
+        .chain(&EXTRA_SOLVER_CASES)
+    {
+        let g = gaps_of(name, true).1;
+        assert!(g <= 1e-10, "{name}: {g:e}");
+        let row = page
+            .lines()
+            .find(|l| l.starts_with(&format!("| {name} | ")))
+            .unwrap_or_else(|| panic!("{name} not on the page"));
+        let bound: f64 = row.split('|').nth(8).unwrap().trim().parse().unwrap();
+        assert!(g <= bound, "{name}: {g:e} over {bound:e}");
+        n += 1;
+    }
+    assert_eq!(n, 50);
+}

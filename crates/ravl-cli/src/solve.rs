@@ -908,6 +908,26 @@ pub(crate) fn strip_runs(strips: &[usize]) -> String {
     format!("strip{s} {}", runs.join(", "))
 }
 
+/// T1045 (plan C3): how far below a strip's critical Mach number the
+/// solve's Mach number starts the "drag rise is near" warning.
+pub(crate) const CRITICAL_BAND: f64 = 0.05;
+
+/// The strips (from 1) whose critical Mach number `mach` passes
+/// (`mach > mcr`), and those in the band below it
+/// (`mcr - CRITICAL_BAND < mach <= mcr`), from every strip's `critical`.
+pub(crate) fn critical_bands(critical: &[f64], mach: f64) -> (Vec<usize>, Vec<usize>) {
+    let mut past = Vec::new();
+    let mut near = Vec::new();
+    for (j, &m) in critical.iter().enumerate() {
+        if mach > m {
+            past.push(j + 1);
+        } else if mach > m - CRITICAL_BAND {
+            near.push(j + 1);
+        }
+    }
+    (past, near)
+}
+
 /// What `ravl grid` (T950) sweeps and how.
 #[derive(Debug, Clone, Default)]
 pub struct Grid {
@@ -1147,7 +1167,8 @@ impl Model<'_> {
         point: &ravl_aero::OperatingPoint,
         solution: &ravl_aero::Solution,
     ) -> Result<(), Stop> {
-        let past = self.critical_strips(case, point, solution)?;
+        let critical = self.critical_machs(case, point, solution)?;
+        let (past, near) = critical_bands(&critical, point.mach);
         if !past.is_empty() {
             eprintln!(
                 "{}: warning: run case {case} of {}: Mach {} passes Korn's critical Mach on {} (the Karman-Tsien rule no longer holds there)",
@@ -1155,6 +1176,16 @@ impl Model<'_> {
                 self.name,
                 point.mach,
                 strip_runs(&past)
+            );
+        }
+        // T1045 (plan C3): the strips within CRITICAL_BAND below theirs.
+        if !near.is_empty() {
+            eprintln!(
+                "{}: warning: run case {case} of {}: Mach {} is within {CRITICAL_BAND} of Korn's critical Mach on {} (drag rise is near)",
+                self.command(),
+                self.name,
+                point.mach,
+                strip_runs(&near)
             );
         }
         Ok(())
@@ -1171,6 +1202,25 @@ impl Model<'_> {
         point: &ravl_aero::OperatingPoint,
         solution: &ravl_aero::Solution,
     ) -> Result<Vec<usize>, Stop> {
+        Ok(self
+            .critical_machs(case, point, solution)?
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| point.mach > **m)
+            .map(|(j, _)| j + 1)
+            .collect())
+    }
+
+    /// `--karman-tsien` (T1344): every strip's Korn critical Mach number
+    /// (conventional kappa, the strip's cl from the spanloading, its
+    /// thickness ratio and quarter-chord sweep); empty without the rule or
+    /// in `check --solve`.
+    fn critical_machs(
+        &self,
+        case: usize,
+        point: &ravl_aero::OperatingPoint,
+        solution: &ravl_aero::Solution,
+    ) -> Result<Vec<f64>, Stop> {
         use ravl_aero::compress::{
             KAPPA_CONVENTIONAL, strip_critical_machs, strip_thickness_ratios,
         };
@@ -1187,13 +1237,7 @@ impl Model<'_> {
             .iter()
             .map(|r| r.cl)
             .collect();
-        let critical = strip_critical_machs(self.mesh, &cl, &t, KAPPA_CONVENTIONAL);
-        Ok(critical
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| point.mach > **m)
-            .map(|(j, _)| j + 1)
-            .collect())
+        Ok(strip_critical_machs(self.mesh, &cl, &t, KAPPA_CONVENTIONAL))
     }
 
     /// `ravl grid --karman-tsien` (T1346): one warning naming the strips
@@ -2822,7 +2866,34 @@ impl Model<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::clamp_note;
+    use super::{CRITICAL_BAND, clamp_note, critical_bands};
+
+    /// T1045: a strip is past when the Mach number is above its critical
+    /// Mach, in the band when it is above `mcr - 0.05` and at most `mcr`,
+    /// and in neither below; the edges exactly.
+    #[test]
+    fn critical_bands_split_at_their_edges() {
+        let m = 0.6;
+        let critical = [
+            0.5,
+            m,
+            m + CRITICAL_BAND * 0.5,
+            m + CRITICAL_BAND,
+            0.9,
+            f64::from_bits(m.to_bits() - 1),
+        ];
+        let (past, near) = critical_bands(&critical, m);
+        assert_eq!(past, [1, 6]);
+        // mcr - 0.05 < m holds for 0.6 and 0.625; for 0.65, 0.65 - 0.05
+        // rounds to the value it is compared with.
+        let edge = (m + CRITICAL_BAND) - CRITICAL_BAND;
+        let mut want = vec![2, 3];
+        if m > edge {
+            want.push(4);
+        }
+        assert_eq!(near, want);
+        assert_eq!(critical_bands(&[], m), (vec![], vec![]));
+    }
     use ravl_aero::polar::Clamped;
 
     #[test]

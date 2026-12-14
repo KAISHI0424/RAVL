@@ -144,7 +144,7 @@ fn critical_mach_warning() {
         assert_eq!(out.status.code(), Some(0));
         String::from_utf8_lossy(&out.stderr)
             .lines()
-            .find(|l| l.contains("critical Mach"))
+            .find(|l| l.contains("passes Korn's critical Mach"))
             .map(str::to_string)
     };
     let head = "ravl solve: warning: run case 1 of test.avl: Mach";
@@ -161,6 +161,77 @@ fn critical_mach_warning() {
     );
     for mach in ["0.7", "0.8"] {
         assert_eq!(line(mach, false), None, "{mach}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T1045 (plan C3): with `--karman-tsien`, the strips whose critical Mach
+/// number is less than 0.05 above the solve's Mach number get a "drag rise
+/// is near" line of their own (test.avl's trimmed case with test.polars):
+/// none at Mach 0.45, the inner wings at 0.5, the next strips at 0.55 and
+/// 0.6 (beside the past ones), the stabilizer's at 0.7; never a strip in
+/// both lines; no such line without the switch.
+#[test]
+fn critical_mach_band_warning() {
+    let dir = folder("band");
+    std::fs::copy(runs_dir().join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    let lines = |mach: &str, kt: bool| -> Vec<String> {
+        let mut args = vec![
+            "solve",
+            "test.avl",
+            "--polars",
+            "test.polars",
+            "--mach",
+            mach,
+        ];
+        if kt {
+            args.push("--karman-tsien");
+        }
+        let out = ravl(&dir, &args);
+        assert_eq!(out.status.code(), Some(0));
+        String::from_utf8_lossy(&out.stderr)
+            .lines()
+            .filter(|l| l.contains("critical Mach"))
+            .map(str::to_string)
+            .collect()
+    };
+    let head = "ravl solve: warning: run case 1 of test.avl: Mach";
+    let past = "(the Karman-Tsien rule no longer holds there)";
+    let near = "(drag rise is near)";
+    assert!(lines("0.45", true).is_empty());
+    assert_eq!(
+        lines("0.5", true),
+        [format!(
+            "{head} 0.5 is within 0.05 of Korn's critical Mach on strips 1-9, 13-21 {near}"
+        )]
+    );
+    assert_eq!(
+        lines("0.55", true),
+        [
+            format!("{head} 0.55 passes Korn's critical Mach on strips 1-9, 13-21 {past}"),
+            format!(
+                "{head} 0.55 is within 0.05 of Korn's critical Mach on strips 10-11, 22-23 {near}"
+            ),
+        ]
+    );
+    assert_eq!(
+        lines("0.6", true),
+        [
+            format!("{head} 0.6 passes Korn's critical Mach on strips 1-11, 13-23 {past}"),
+            format!("{head} 0.6 is within 0.05 of Korn's critical Mach on strips 12, 24 {near}"),
+        ]
+    );
+    assert_eq!(
+        lines("0.7", true),
+        [
+            format!("{head} 0.7 passes Korn's critical Mach on strips 1-24 {past}"),
+            format!(
+                "{head} 0.7 is within 0.05 of Korn's critical Mach on strips 27-30, 33-36 {near}"
+            ),
+        ]
+    );
+    for mach in ["0.5", "0.7"] {
+        assert!(lines(mach, false).is_empty(), "{mach}");
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

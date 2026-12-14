@@ -54,7 +54,9 @@ fn strips(out: &Output) -> BTreeSet<usize> {
     let err = String::from_utf8_lossy(&out.stderr);
     let lines: Vec<&str> = err
         .lines()
-        .filter(|l| l.contains("critical Mach"))
+        // The past-the-critical line (T1045's "drag rise is near" line
+        // aside).
+        .filter(|l| l.contains("critical Mach") && !l.ends_with("(drag rise is near)"))
         .collect();
     assert!(lines.len() <= 1, "{err}");
     let Some(line) = lines.first() else {

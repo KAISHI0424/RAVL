@@ -67,7 +67,7 @@ pub fn run(
     input: &Input,
     (end, dt): (f64, f64),
     (degrees, approximate, rate_terms, lag): (bool, bool, bool, &LagModel),
-    (polars, karman_tsien, wave_drag): (Option<&Path>, bool, Option<f64>),
+    (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
     quiet: bool,
 ) -> ExitCode {
     let name = path.display().to_string();
@@ -113,7 +113,22 @@ pub fn run(
             .and_then(|p| {
                 crate::solve::with_wave_drag(p, &loaded.file, &loaded.mesh, path, wave_drag)
             }) {
-            Ok(p) => ravl_cli::dynamics::polar_systems(&loaded, &[case], (&p.span, p.scales)),
+            Ok(p) => {
+                let o = ravl_cli::dynamics::polar_systems(&loaded, &[case], (&p.span, p.scales));
+                // T1384: the trimmed cases' critical Mach lines.
+                if let Ok(o) = &o
+                    && let Err(msg) = crate::solve::warn_dynamics_critical(
+                        "ravl response",
+                        (&loaded.file, &loaded.mesh, path),
+                        o,
+                        &p,
+                        kappa,
+                    )
+                {
+                    return fail(msg);
+                }
+                o
+            }
             Err(msg) => return fail(msg),
         },
         None => session_systems_model(&loaded, &[case], approximate, rate_terms, lag),

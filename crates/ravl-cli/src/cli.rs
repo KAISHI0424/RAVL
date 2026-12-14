@@ -565,6 +565,11 @@ pub enum Command {
         /// (RAVL's own)
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
         wave_drag: Option<f64>,
+        /// With --karman-tsien: the technology factor of the critical Mach
+        /// checks (the warnings and the JSON's strip lists) without
+        /// --wave-drag (default 0.87, a conventional section; RAVL's own)
+        #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag")]
+        kappa: Option<f64>,
         /// Instead, write each mode's animation frames of the one run case
         /// asked for (time, position and angles, as CSV for a viewer) into
         /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
@@ -1053,6 +1058,11 @@ pub enum Command {
         /// (RAVL's own)
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
         wave_drag: Option<f64>,
+        /// With --karman-tsien: the technology factor of the critical Mach
+        /// checks (the warnings and the JSON's strip lists) without
+        /// --wave-drag (default 0.87, a conventional section; RAVL's own)
+        #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag")]
+        kappa: Option<f64>,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]
@@ -1124,6 +1134,11 @@ pub enum Command {
         /// (RAVL's own)
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
         wave_drag: Option<f64>,
+        /// With --karman-tsien: the technology factor of the critical Mach
+        /// checks (the warnings and the JSON's strip lists) without
+        /// --wave-drag (default 0.87, a conventional section; RAVL's own)
+        #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag")]
+        kappa: Option<f64>,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]

@@ -484,3 +484,61 @@ fn kappa_on_the_listing_commands() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1384: modes, response and locus with `--polars --karman-tsien` print
+/// the trimmed case's critical Mach lines as `ravl solve` does (test.avl
+/// with its run file at Mach 0.7 beside it), with and without
+/// `--kappa 0.95`; none without the rule.
+#[test]
+fn dynamics_print_the_critical_lines() {
+    let dir = folder("kappa-dynamics");
+    std::fs::copy(runs_dir().join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    let run = std::fs::read_to_string(dir.join("test.run")).unwrap();
+    let old = " Mach      =   0.00000";
+    assert!(run.contains(old));
+    std::fs::write(
+        dir.join("test.run"),
+        run.replace(old, " Mach      =   0.70000"),
+    )
+    .unwrap();
+    let korn = |args: &[&str]| -> Vec<String> {
+        let out = ravl(&dir, args);
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        String::from_utf8_lossy(&out.stderr)
+            .lines()
+            .filter(|l| l.contains("Korn's critical Mach"))
+            .map(|l| l.split_once(": ").unwrap().1.to_string())
+            .collect()
+    };
+    let p = ["--polars", "test.polars", "--karman-tsien"];
+    for extra in [&[][..], &["--kappa", "0.95"][..]] {
+        let solve = korn(&[&["solve", "test.avl"][..], &p, extra].concat());
+        assert_eq!(solve.len(), 2, "{extra:?}");
+        for cmd in [
+            vec!["modes", "test.avl", "-q"],
+            vec![
+                "response",
+                "test.avl",
+                "--control",
+                "elevator",
+                "--step",
+                "1",
+                "--time",
+                "1",
+                "-q",
+            ],
+            vec!["locus", "test.avl", "--speed", "20:30:2", "-q"],
+        ] {
+            assert_eq!(
+                korn(&[&cmd[..], &p, extra].concat()),
+                solve,
+                "{cmd:?} {extra:?}"
+            );
+            assert!(
+                korn(&[&cmd[..], &["--polars", "test.polars"]].concat()).is_empty(),
+                "{cmd:?}"
+            );
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

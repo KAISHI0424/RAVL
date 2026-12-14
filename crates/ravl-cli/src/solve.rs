@@ -950,6 +950,71 @@ pub(crate) fn strip_runs(strips: &[usize]) -> String {
     format!("strip{s} {}", runs.join(", "))
 }
 
+/// `--karman-tsien` (T1344, T1045): the warning naming the strips whose
+/// critical Mach number (`critical`, one per strip) `mach` passes, and the
+/// one naming those within [`CRITICAL_BAND`] below theirs, each when it
+/// names any; `command` is the command's name (`ravl solve`), `name` the
+/// .avl file's.
+pub(crate) fn print_critical_lines(
+    command: &str,
+    case: usize,
+    name: &str,
+    mach: f64,
+    critical: &[f64],
+) {
+    let (past, near) = critical_bands(critical, mach);
+    if !past.is_empty() {
+        eprintln!(
+            "{command}: warning: run case {case} of {name}: Mach {mach} passes Korn's critical Mach on {} (the Karman-Tsien rule no longer holds there)",
+            strip_runs(&past)
+        );
+    }
+    // T1045 (plan C3): the strips within CRITICAL_BAND below theirs.
+    if !near.is_empty() {
+        eprintln!(
+            "{command}: warning: run case {case} of {name}: Mach {mach} is within {CRITICAL_BAND} of Korn's critical Mach on {} (drag rise is near)",
+            strip_runs(&near)
+        );
+    }
+}
+
+/// `ravl modes/response/locus --polars --karman-tsien` (T1384): the
+/// critical Mach lines of each trimmed case of `outcomes` (from its
+/// `CaseSystem::strip_cl`), as `ravl solve` prints them; the kappa is
+/// `--wave-drag`'s, else `--kappa`'s, else the conventional 0.87. Nothing
+/// without the rule. `Err` with the message when the airfoils can't be
+/// read.
+pub(crate) fn warn_dynamics_critical(
+    command: &str,
+    (file, mesh, avl_path): (&AvlFile, &Mesh, &Path),
+    outcomes: &[(usize, ravl_cli::dynamics::Outcome)],
+    polars: &Polars,
+    kappa: Option<f64>,
+) -> Result<(), String> {
+    use ravl_aero::compress::{KAPPA_CONVENTIONAL, strip_critical_machs, strip_thickness_ratios};
+    if !polars.span.karman_tsien {
+        return Ok(());
+    }
+    let name = avl_path.display().to_string();
+    let dir = avl_path.parent().unwrap_or(Path::new(""));
+    let kappa = polars
+        .span
+        .wave_drag
+        .as_ref()
+        .map_or(kappa.unwrap_or(KAPPA_CONVENTIONAL), |w| w.kappa);
+    for (k, outcome) in outcomes {
+        if let ravl_cli::dynamics::Outcome::System(cs) = outcome
+            && let Some((cl, mach)) = &cs.strip_cl
+        {
+            let t = strip_thickness_ratios(file, dir)
+                .map_err(|e| format!("run case {k} of {name}: {e}"))?;
+            let critical = strip_critical_machs(mesh, cl, &t, kappa);
+            print_critical_lines(command, *k, &name, *mach, &critical);
+        }
+    }
+    Ok(())
+}
+
 /// T1045 (plan C3): how far below a strip's critical Mach number the
 /// solve's Mach number starts the "drag rise is near" warning.
 pub(crate) const CRITICAL_BAND: f64 = 0.05;
@@ -1210,26 +1275,7 @@ impl Model<'_> {
         solution: &ravl_aero::Solution,
     ) -> Result<(), Stop> {
         let critical = self.critical_machs(case, point, solution)?;
-        let (past, near) = critical_bands(&critical, point.mach);
-        if !past.is_empty() {
-            eprintln!(
-                "{}: warning: run case {case} of {}: Mach {} passes Korn's critical Mach on {} (the Karman-Tsien rule no longer holds there)",
-                self.command(),
-                self.name,
-                point.mach,
-                strip_runs(&past)
-            );
-        }
-        // T1045 (plan C3): the strips within CRITICAL_BAND below theirs.
-        if !near.is_empty() {
-            eprintln!(
-                "{}: warning: run case {case} of {}: Mach {} is within {CRITICAL_BAND} of Korn's critical Mach on {} (drag rise is near)",
-                self.command(),
-                self.name,
-                point.mach,
-                strip_runs(&near)
-            );
-        }
+        print_critical_lines(self.command(), case, self.name, point.mach, &critical);
         Ok(())
     }
 

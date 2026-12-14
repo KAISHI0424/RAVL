@@ -3033,3 +3033,88 @@ fn every_schema_is_checked() {
     }
     assert!(n >= 14, "{n} schemas");
 }
+
+/// The schema keywords [`invalid`] checks, and the annotations it may
+/// skip (T1406).
+const KNOWN_KEYWORDS: [&str; 19] = [
+    "$ref",
+    "additionalProperties",
+    "const",
+    "enum",
+    "items",
+    "maxItems",
+    "maximum",
+    "minItems",
+    "minLength",
+    "minimum",
+    "oneOf",
+    "properties",
+    "required",
+    "type",
+    "description",
+    "title",
+    "$schema",
+    "$id",
+    "$defs",
+];
+
+/// The keywords of schema `s` that [`KNOWN_KEYWORDS`] lacks, with their
+/// paths (names under `properties` and `$defs` are not keywords, nor is
+/// anything inside `const` or `enum`).
+fn unknown_keywords(s: &Value, path: &str, out: &mut Vec<String>) {
+    match s {
+        Value::Object(o) => {
+            for (k, v) in o {
+                if !KNOWN_KEYWORDS.contains(&k.as_str()) {
+                    out.push(format!("{path}/{k}"));
+                }
+                match k.as_str() {
+                    "properties" | "$defs" => {
+                        for (name, sub) in v.as_object().unwrap() {
+                            unknown_keywords(sub, &format!("{path}/{k}/{name}"), out);
+                        }
+                    }
+                    "const" | "enum" => {}
+                    _ => unknown_keywords(v, &format!("{path}/{k}"), out),
+                }
+            }
+        }
+        Value::Array(a) => {
+            for (i, v) in a.iter().enumerate() {
+                unknown_keywords(v, &format!("{path}/{i}"), out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// T1406: every schema in docs/schema/ uses only keywords this file's
+/// validator checks (or annotations), so no schema claims a check nobody
+/// runs; a schema with `pattern` or `format` is caught.
+#[test]
+fn schemas_use_only_checked_keywords() {
+    let mut bad = Vec::new();
+    unknown_keywords(
+        &json!({"type": "object", "properties": {"pattern": {"type": "string", "pattern": "^a", "format": "date"}}}),
+        "$",
+        &mut bad,
+    );
+    assert_eq!(
+        bad,
+        vec![
+            "$/properties/pattern/format".to_string(),
+            "$/properties/pattern/pattern".to_string()
+        ]
+    );
+    let mut n = 0;
+    for e in std::fs::read_dir(workspace_root().join("docs/schema")).unwrap() {
+        let name = e.unwrap().file_name().to_string_lossy().into_owned();
+        if name.ends_with(".schema.json") {
+            n += 1;
+            let mut bad = Vec::new();
+            unknown_keywords(&schema(&name), "$", &mut bad);
+            assert!(bad.is_empty(), "{name}: {bad:?}");
+        }
+    }
+    assert!(n >= 14, "{n} schemas");
+}

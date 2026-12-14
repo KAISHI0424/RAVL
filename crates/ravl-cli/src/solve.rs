@@ -1006,23 +1006,12 @@ impl Model<'_> {
         dir: f64,
     ) -> Result<String, Stop> {
         let (a, b) = self.lag_derivatives(case, point)?;
-        // With --lag along the heading names the lag axis (T1315).
-        let text = ravl_aero::operx::alpha_dot_text_with(
-            &a,
-            &b,
-            point.alpha,
-            dir,
-            self.listings.lag_along,
-        );
-        // With --lag-pairs it names the pairs' origin (T1331).
+        // With --lag-pairs the heading names the pairs' origin (T1331),
+        // with --lag along the lag axis (T1315).
         Ok(if self.listings.lag_pairs.is_empty() {
-            text
+            ravl_aero::operx::alpha_dot_text_with(&a, &b, point.alpha, dir, self.listings.lag_along)
         } else {
-            text.replacen(
-                "(lagged wake, not in AVL)...",
-                "(lagged wake of the named pairs, not in AVL)...",
-                1,
-            )
+            ravl_aero::operx::alpha_dot_text_named(&a, &b, point.alpha, dir)
         })
     }
 
@@ -1048,13 +1037,7 @@ impl Model<'_> {
         let prep = ravl_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
             .map_err(fail)?;
         let (a, b) = if !self.listings.lag_pairs.is_empty() {
-            let names: Vec<(&str, &str)> = self
-                .listings
-                .lag_pairs
-                .iter()
-                .map(|(u, d)| (u.as_str(), d.as_str()))
-                .collect();
-            let pairs = ravl_aero::lag::lag_distances_named(mesh, &names)
+            let pairs = ravl_aero::operx::named_pairs(mesh, &self.listings.lag_pairs)
                 .map_err(|e| Stop::Error(format!("--lag-pairs: {e} in {}", self.name)))?;
             (
                 ravl_aero::lag::alpha_dot_derivatives_with(

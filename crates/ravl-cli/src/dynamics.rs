@@ -370,11 +370,7 @@ pub fn named_pairs(
     mesh: &Mesh,
     names: &[(String, String)],
 ) -> Result<Vec<ravl_aero::lag::LagPair>, String> {
-    let refs: Vec<(&str, &str)> = names
-        .iter()
-        .map(|(u, d)| (u.as_str(), d.as_str()))
-        .collect();
-    ravl_aero::lag::lag_distances_named(mesh, &refs)
+    ravl_aero::operx::named_pairs(mesh, names)
 }
 
 /// [`session_systems_lag`] with any [`LagModel`] for the rate terms

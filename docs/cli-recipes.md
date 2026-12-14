@@ -227,7 +227,10 @@ per alpha-dot Cref/2V and per beta-dot Bref/2V), and `RT` makes MODE's `N` and `
 with the alpha-dot and beta-dot terms (one RAVL line before the listing
 says so). A third switch, `LA`, makes both measure the wake lag along
 the freestream instead of x (as `--lag along` below does; the block's
-heading and MODE's RAVL line then say so). The `O` menu lists a switch
+heading and MODE's RAVL line then say so). A fourth item, `LP`, takes
+named lag pairs, as `--lag-pairs` does (`lp Wing:Stab,Wing:Fin` on b737,
+whose surfaces share one component; `lp` alone clears them; an unknown
+name says so and keeps the old pairs). The `O` menu lists a switch
 only while it is on. These
 keystrokes (`tests/data/polars/plane-switches.keys`) turn both on, solve,
 print `ST` and the eigenmodes:

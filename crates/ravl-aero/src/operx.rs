@@ -52,6 +52,10 @@ pub struct OperSolver {
     /// lags along the freestream; OPER copies
     /// [`OperOptions::lag_along`] here.
     pub lag_along: bool,
+    /// RAVL's own (T1334): the alpha-dot block and the rate terms use the
+    /// lags of these named surface pairs when not empty; OPER copies
+    /// [`OperOptions::lag_pairs`] here.
+    pub lag_pairs: Vec<(String, String)>,
 }
 
 impl OperSolver {
@@ -70,6 +74,7 @@ impl OperSolver {
             deldes,
             rate_terms: false,
             lag_along: false,
+            lag_pairs: Vec::new(),
         }
     }
 
@@ -340,6 +345,21 @@ pub fn alpha_dot_listing(s: &OperSolver) -> Option<String> {
         }
     };
     let (file, mesh) = (&s.case.avl, &s.mesh);
+    if !s.lag_pairs.is_empty() {
+        let pairs = match named_pairs(mesh, &s.lag_pairs) {
+            Ok(p) => p,
+            Err(e) => return Some(fail(&e)),
+        };
+        let both = crate::lag::alpha_dot_derivatives_with(prep, file, mesh, p, &s.deldes, &pairs)
+            .and_then(|a| {
+                crate::lag::beta_dot_derivatives_with(prep, file, mesh, p, &s.deldes, &pairs)
+                    .map(|b| (a, b))
+            });
+        return Some(match both {
+            Ok((a, b)) => alpha_dot_text_named(&a, &b, p.alpha, axes.dir()),
+            Err(e) => fail(&e),
+        });
+    }
     let both = if s.lag_along {
         crate::lag::alpha_dot_derivatives_along(prep, file, mesh, p, &s.deldes).and_then(|a| {
             crate::lag::beta_dot_derivatives_along(prep, file, mesh, p, &s.deldes).map(|b| (a, b))
@@ -411,6 +431,38 @@ pub fn alpha_dot_text_with(
     } else {
         text
     }
+}
+
+/// [`alpha_dot_text`] with its heading naming lags from named surface
+/// pairs (T1331, T1334).
+#[must_use]
+pub fn alpha_dot_text_named(
+    a: &crate::lag::LagDerivatives,
+    b: &crate::lag::LagDerivatives,
+    alpha: f64,
+    dir: f64,
+) -> String {
+    alpha_dot_text(a, b, alpha, dir).replacen(
+        "(lagged wake, not in AVL)...",
+        "(lagged wake of the named pairs, not in AVL)...",
+        1,
+    )
+}
+
+/// The lag pairs of `names` on `mesh` ([`crate::lag::lag_distances_named`]
+/// with owned names).
+///
+/// # Errors
+/// The first name no surface has.
+pub fn named_pairs(
+    mesh: &ravl_geom::mesh::Mesh,
+    names: &[(String, String)],
+) -> Result<Vec<crate::lag::LagPair>, String> {
+    let refs: Vec<(&str, &str)> = names
+        .iter()
+        .map(|(u, d)| (u.as_str(), d.as_str()))
+        .collect();
+    crate::lag::lag_distances_named(mesh, &refs)
 }
 
 /// The numbers of [`alpha_dot_text`]'s two columns (T1115): for `a` and

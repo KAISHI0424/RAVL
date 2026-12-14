@@ -52,6 +52,14 @@ pub struct OperOptions {
     /// ([`crate::lag::lag_distances_along`], [`crate::lag::lag_distances_toward`])
     /// instead of x.
     pub lag_along: bool,
+    /// RAVL's own (T1334, item `LP`, empty by default): the `AD` block and
+    /// the `RT` systems take their lags from these (upstream, downstream)
+    /// surface-name pairs ([`crate::lag::lag_distances_named`]) instead
+    /// of the components; with pairs set, `LA` has no effect.
+    pub lag_pairs: Vec<(String, String)>,
+    /// The `.avl` file's surface names (trailing blanks dropped), against
+    /// which `LP` checks its names.
+    pub surface_names: Vec<String>,
 }
 
 impl OperOptions {
@@ -86,6 +94,12 @@ impl OperOptions {
             alpha_dot: false,
             rate_terms: false,
             lag_along: false,
+            lag_pairs: Vec::new(),
+            surface_names: file
+                .surfaces
+                .iter()
+                .map(|s| s.name.trim_end_matches(' ').to_string())
+                .collect(),
         }
     }
 
@@ -94,6 +108,43 @@ impl OperOptions {
     pub fn axis_options(&self) -> AxisOptions {
         self.axes
     }
+}
+
+/// `UP:DOWN,UP:DOWN,...`: the pairs as `LP` and `--lag-pairs` write them.
+#[must_use]
+pub fn pairs_text(pairs: &[(String, String)]) -> String {
+    pairs
+        .iter()
+        .map(|(u, d)| format!("{u}:{d}"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// `LP`'s argument (T1334): comma-separated `UPSTREAM:DOWNSTREAM` pairs
+/// of surface names, each name one of `names`. `Err` with RAVL's message:
+/// the format, or the first name no surface has (the text of
+/// [`crate::lag::lag_distances_named`]'s error).
+///
+/// # Errors
+/// As above.
+pub fn parse_lag_pairs(text: &str, names: &[String]) -> Result<Vec<(String, String)>, String> {
+    let mut out = Vec::new();
+    for item in text.split(',') {
+        match item.trim_matches(' ').split_once(':') {
+            Some((a, b)) if !a.is_empty() && !b.is_empty() && !b.contains(':') => {
+                out.push((a.to_string(), b.to_string()));
+            }
+            _ => return Err("LP takes UPSTREAM:DOWNSTREAM surface names, comma-separated".into()),
+        }
+    }
+    for (u, d) in &out {
+        for n in [u, d] {
+            if !names.contains(n) {
+                return Err(format!("no surface named \"{n}\""));
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// `L2`.
@@ -129,6 +180,9 @@ pub fn options_listing(o: &OperOptions) -> String {
     }
     if o.lag_along {
         ravl += "    LA lags along the freestream (RAVL):  T\n";
+    }
+    if !o.lag_pairs.is_empty() {
+        ravl += &format!("    LP lag pairs (RAVL):  {}\n", pairs_text(&o.lag_pairs));
     }
     let avl = format!(
         "\n   ======================================\n    P rint default output for...\n        total     :  {}\n        surfaces  :  {}\n        strips    :  {}\n        elements  :  {}\n\n    H inge mom. output:  {}\n    D erivative output:  {}\n\n    T rail.leg forces :  {}\n    V iscous forces   :  {}\n    B ody forces      :  {}\n    N ear-field forces:  {}\n\n    A xis orient. :  {}\n    R ate,mom axes:  {}\n    Z  symmetry   :  {} @ Z ={}\n    S pan axis x/c:  {}\n    CC core vortex radius/chord ratio:  {}\n    CW core radius/stripwidth ratio:  {}\n    CS source-doublet core/radius ratio:  {}\n",
@@ -284,7 +338,10 @@ pub(crate) fn read_one<'i>(
 /// RAVL's own items `AD` (T1063), `RT` (T1065) and `LA` (T1318) toggle
 /// [`OperOptions::alpha_dot`], [`OperOptions::rate_terms`] and
 /// [`OperOptions::lag_along`] and say so in a RAVL line; the listing
-/// names each only while it is on.
+/// names each only while it is on. `LP` (T1334) sets
+/// [`OperOptions::lag_pairs`] from its argument ([`parse_lag_pairs`]),
+/// clears them without one, and keeps them after a bad argument, saying
+/// why.
 ///
 /// # Errors
 /// [`InputEnded`] when the input ends while AVL waits for a line.
@@ -342,6 +399,27 @@ pub fn options_menu<'i>(
                         "RAVL: the wake lags will be measured in x"
                     },
                 );
+            }
+            // RAVL's own (T1334).
+            "LP  " => {
+                if arg.is_empty() {
+                    o.lag_pairs.clear();
+                    say(out, "RAVL: the wake lags will come from the components");
+                } else {
+                    match parse_lag_pairs(&arg, &o.surface_names) {
+                        Ok(p) => {
+                            o.lag_pairs = p;
+                            say(
+                                out,
+                                &format!(
+                                    "RAVL: the wake lags will come from the pairs {}",
+                                    pairs_text(&o.lag_pairs)
+                                ),
+                            );
+                        }
+                        Err(e) => say(out, &format!("RAVL: {e}; lag pairs unchanged")),
+                    }
+                }
             }
             "A   " => toggle(&mut o.axes.standard_axes),
             "R   " => toggle(&mut o.axes.stability_axis_rates),

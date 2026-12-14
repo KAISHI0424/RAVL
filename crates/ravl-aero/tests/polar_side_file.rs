@@ -40,6 +40,7 @@ fn a_valid_side_file_equals_the_hand_built_polars() {
     )
     .unwrap();
     let want = SpanPolars {
+        karman_tsien: false,
         tables: vec![read_polar_csv(ROOT).unwrap(), read_polar_csv(TIP).unwrap()],
         sections: vec![vec![Some(0), Some(0), Some(1)], vec![None, Some(1)]],
     };
@@ -221,6 +222,7 @@ fn written_side_files_read_back() {
         (
             avl(),
             SpanPolars {
+                karman_tsien: false,
                 tables: vec![root.clone(), tip.clone()],
                 sections: vec![vec![Some(0), None, Some(1)], vec![Some(1), Some(0)]],
             },
@@ -229,6 +231,7 @@ fn written_side_files_read_back() {
         (
             wing_only,
             SpanPolars {
+                karman_tsien: false,
                 tables: vec![tip.clone(), root.clone()],
                 sections: vec![vec![None, Some(0), Some(0), Some(1)]],
             },
@@ -262,6 +265,7 @@ fn written_side_files_read_back() {
     }
     // No polars: an empty file.
     let none = SpanPolars {
+        karman_tsien: false,
         tables: vec![],
         sections: vec![vec![None; 3], vec![None; 2]],
     };
@@ -325,6 +329,7 @@ fn polar_summary_lists_every_section() {
     let mut root = read_polar_csv(ROOT).unwrap();
     root.extend(read_polar_csv(TIP).unwrap());
     let polars = SpanPolars {
+        karman_tsien: false,
         tables: vec![root, read_polar_csv(TIP).unwrap()],
         sections: vec![vec![Some(0), None, Some(1)], vec![None, Some(0)]],
     };
@@ -364,6 +369,7 @@ fn polar_summary_lists_every_section() {
 fn polar_summary_json_round_trip() {
     use ravl_aero::polar::{SectionPolarSummary, polar_summary};
     let polars = SpanPolars {
+        karman_tsien: false,
         tables: vec![read_polar_csv(ROOT).unwrap()],
         sections: vec![vec![Some(0), None, Some(0)], vec![None, None]],
     };

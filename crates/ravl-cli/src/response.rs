@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use ravl_cli::dynamics::{Outcome, session_systems_lag};
+use ravl_cli::dynamics::{LagModel, Outcome, session_systems_model};
 use ravl_dyn::response::{
     doublet_response, gust_response, response_csv, response_csv_degrees, step_response,
 };
@@ -58,14 +58,15 @@ pub fn times(end: f64, dt: f64) -> Vec<f64> {
 /// With `approximate` (task T947) the system is APPMAT's (Etkin's
 /// approximate expressions, the MODE menu's `C`) instead of SYSMAT's;
 /// with `rate_terms` (task T1109) it has the alpha-dot and beta-dot terms
-/// (`dynamics::session_systems_lag`; with `lag_along`, task T1317, the
-/// rate terms' lags along the freestream).
+/// (`dynamics::session_systems_model`; with `LagModel::Along`, task
+/// T1317, the rate terms' lags along the freestream, with
+/// `LagModel::Named`, task T1333, from the named surface pairs).
 pub fn run(
     path: &Path,
     case: usize,
     input: &Input,
     (end, dt): (f64, f64),
-    (degrees, approximate, rate_terms, lag_along): (bool, bool, bool, bool),
+    (degrees, approximate, rate_terms, lag): (bool, bool, bool, &LagModel),
     polars: Option<&Path>,
     quiet: bool,
 ) -> ExitCode {
@@ -100,6 +101,11 @@ pub fn run(
         },
         Input::Gust { .. } => None,
     };
+    if let LagModel::Named(names) = lag
+        && let Err(e) = ravl_cli::dynamics::named_pairs(&loaded.mesh, names)
+    {
+        return fail(format!("--lag-pairs: {e} in {}", path.display()));
+    }
     // T1117: with --polars the case is trimmed with the section polars
     // from a fresh session, as `ravl modes --polars` does.
     let outcomes = match polars {
@@ -107,7 +113,7 @@ pub fn run(
             Ok(p) => ravl_cli::dynamics::polar_systems(&loaded, &[case], (&p.span, p.scales)),
             Err(msg) => return fail(msg),
         },
-        None => session_systems_lag(&loaded, &[case], approximate, rate_terms, lag_along),
+        None => session_systems_model(&loaded, &[case], approximate, rate_terms, lag),
     };
     let outcomes = match outcomes {
         Ok(o) => o,

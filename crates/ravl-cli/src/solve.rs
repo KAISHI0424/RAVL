@@ -203,7 +203,10 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     }
     let polars = match &listings.polars {
         Some(p) => match read_polars(p, &file, path) {
-            Ok(polars) => Some(polars),
+            Ok(mut polars) => {
+                polars.span.karman_tsien = listings.karman_tsien;
+                Some(polars)
+            }
             Err(msg) => return fail(msg),
         },
         None => None,
@@ -519,6 +522,10 @@ pub struct Listings {
     /// (`ravl_aero::polar::solve_with_span_polars_clamps`, and
     /// `ravl_aero::exec::exec_with_polars` for a trim).
     pub polars: Option<PathBuf>,
+    /// `ravl solve/trim --polars FILE --karman-tsien` (T1339): read the
+    /// polars with the Karman-Tsien rule
+    /// (`ravl_aero::polar::SpanPolars::karman_tsien`).
+    pub karman_tsien: bool,
     /// `ravl derivs --alpha-dot` (T1106): RAVL's alpha-dot block
     /// (`ravl_aero::operx::alpha_dot_text`) after the ST listing.
     pub alpha_dot: bool,
@@ -526,6 +533,10 @@ pub struct Listings {
     /// (`ravl_aero::lag::alpha_dot_derivatives_along`,
     /// `beta_dot_derivatives_along`, T1315) instead of x.
     pub lag_along: bool,
+    /// `ravl derivs --lag-pairs` (T1331): with `alpha_dot`, the lag pairs
+    /// by surface name (`ravl_aero::lag::lag_distances_named`) instead of
+    /// the COMPONENT rule.
+    pub lag_pairs: Vec<(String, String)>,
 }
 
 /// `--polars` (T1032): the section polars and the units of the run
@@ -1002,14 +1013,13 @@ impl Model<'_> {
         dir: f64,
     ) -> Result<String, Stop> {
         let (a, b) = self.lag_derivatives(case, point)?;
-        // With --lag along the heading names the lag axis (T1315).
-        Ok(ravl_aero::operx::alpha_dot_text_with(
-            &a,
-            &b,
-            point.alpha,
-            dir,
-            self.listings.lag_along,
-        ))
+        // With --lag-pairs the heading names the pairs' origin (T1331),
+        // with --lag along the lag axis (T1315).
+        Ok(if self.listings.lag_pairs.is_empty() {
+            ravl_aero::operx::alpha_dot_text_with(&a, &b, point.alpha, dir, self.listings.lag_along)
+        } else {
+            ravl_aero::operx::alpha_dot_text_named(&a, &b, point.alpha, dir)
+        })
     }
 
     /// The alpha-dot and beta-dot derivatives at `point` (T1106, T1110).
@@ -1033,7 +1043,30 @@ impl Model<'_> {
         };
         let prep = ravl_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
             .map_err(fail)?;
-        let (a, b) = if self.listings.lag_along {
+        let (a, b) = if !self.listings.lag_pairs.is_empty() {
+            let pairs = ravl_aero::operx::named_pairs(mesh, &self.listings.lag_pairs)
+                .map_err(|e| Stop::Error(format!("--lag-pairs: {e} in {}", self.name)))?;
+            (
+                ravl_aero::lag::alpha_dot_derivatives_with(
+                    &prep,
+                    file,
+                    mesh,
+                    point,
+                    &self.deldes,
+                    &pairs,
+                )
+                .map_err(fail)?,
+                ravl_aero::lag::beta_dot_derivatives_with(
+                    &prep,
+                    file,
+                    mesh,
+                    point,
+                    &self.deldes,
+                    &pairs,
+                )
+                .map_err(fail)?,
+            )
+        } else if self.listings.lag_along {
             (
                 ravl_aero::lag::alpha_dot_derivatives_along(&prep, file, mesh, point, &self.deldes)
                     .map_err(fail)?,
@@ -1545,6 +1578,15 @@ impl Model<'_> {
         // T1101: the side file `--polars` read, as given.
         if let Some(p) = &self.listings.polars {
             out["polars"] = Value::String(p.display().to_string());
+        }
+        // T1336: the alpha-dot block's lag model, as `ravl modes` names it.
+        if self.listings.alpha_dot {
+            if !self.listings.lag_pairs.is_empty() {
+                out["lag"] = Value::String("pairs".into());
+                out["lag_pairs"] = json!(self.listings.lag_pairs);
+            } else if self.listings.lag_along {
+                out["lag"] = Value::String("along".into());
+            }
         }
         if !self.emit(&format!("{out}\n")) || failed {
             ExitCode::FAILURE

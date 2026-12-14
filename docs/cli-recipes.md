@@ -227,7 +227,10 @@ per alpha-dot Cref/2V and per beta-dot Bref/2V), and `RT` makes MODE's `N` and `
 with the alpha-dot and beta-dot terms (one RAVL line before the listing
 says so). A third switch, `LA`, makes both measure the wake lag along
 the freestream instead of x (as `--lag along` below does; the block's
-heading and MODE's RAVL line then say so). The `O` menu lists a switch
+heading and MODE's RAVL line then say so). A fourth item, `LP`, takes
+named lag pairs, as `--lag-pairs` does (`lp Wing:Stab,Wing:Fin` on b737,
+whose surfaces share one component; `lp` alone clears them; an unknown
+name says so and keeps the old pairs). The `O` menu lists a switch
 only while it is on. These
 keystrokes (`tests/data/polars/plane-switches.keys`) turn both on, solve,
 print `ST` and the eigenmodes:
@@ -252,6 +255,31 @@ quit
 $ ravl replay plane.avl plane-switches.keys
 ```
 
+With `LA` on as well (`tests/data/polars/plane-switches-la.keys`), the
+block's heading and MODE's RAVL line say the lags are along the
+freestream:
+
+```text
+oper
+o
+ad
+rt
+la
+
+x
+st
+
+
+mode
+n
+
+quit
+```
+
+```console
+$ ravl replay plane.avl plane-switches-la.keys
+```
+
 The same numbers from the command line: `ravl derivs --alpha-dot`
 appends the block to each ST listing, and `ravl modes --rate-terms`
 lists the eigenvalues of the system with the rate terms (with
@@ -271,6 +299,18 @@ builds the systems from those terms (the JSON says `"lag": "along"`):
 ```console
 $ ravl derivs plane.avl --alpha-dot --lag along
 $ ravl modes plane.avl --rate-terms --lag along
+```
+
+A surface lags only behind surfaces of other components, so b737, whose
+surfaces all sit in COMPONENT 1, gets no alpha-dot terms. `--lag-pairs`
+names the pairs instead (UPSTREAM:DOWNSTREAM surface names, each with its
+YDUPLICATE image; the block's heading then says so, and the modes' JSON
+says `"lag": "pairs"`); naming the pairs the component rule finds changes
+nothing:
+
+```console
+$ ravl derivs b737.avl --alpha-dot --lag-pairs Wing:Stab,Wing:Fin
+$ ravl modes b737.avl --rate-terms --lag-pairs Wing:Stab,Wing:Fin --table
 ```
 
 ## Grids of states

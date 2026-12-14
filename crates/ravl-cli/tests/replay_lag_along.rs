@@ -9,6 +9,8 @@
 //!   the listing's printed digits.
 //! - The `O` listing names `LA` only while it is on; toggling it twice
 //!   gives the plain session's `ST` and `N` text.
+//! - T1319: the recipe's keystrokes (`plane-switches-la.keys`) print the
+//!   along-the-flow heading and MODE's along note once each.
 
 use std::path::Path;
 use std::process::Output;
@@ -141,4 +143,17 @@ fn modes_n_with_la_equals_the_clis() {
     // LA toggled twice: the x lags' text.
     let twice = replay("n2", "oper\no\nrt\nla\nla\n\n\nmode\nn\n\nquit\n");
     assert_eq!(listing_values(&twice), listing_values(&x));
+}
+
+#[test]
+fn the_recipe_keys_print_both_lines_once() {
+    let keys = std::fs::read_to_string(
+        ravl_testdata::workspace_root().join("tests/data/polars/plane-switches-la.keys"),
+    )
+    .unwrap()
+    .replace("\r\n", "\n");
+    let text = replay("recipe", &keys);
+    assert_eq!(text.matches(HEAD_ALONG).count(), 1);
+    assert_eq!(text.matches(RATE_TERMS_ALONG_NOTE).count(), 1);
+    assert_eq!(text.matches(RATE_TERMS_NOTE).count(), 0);
 }

@@ -154,6 +154,7 @@ Usage: `ravl solve [OPTIONS] <FILE>`
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--polars` | `<FILE>` |  | Take each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (RAVL's own): FILE has one `surface, section, polar.csv` line per section with a polar, the CSV paths relative to FILE; the strips' Reynolds numbers come from the run case's velocity and its density's ISA altitude. Strips read past a table's edge are named on stderr. Run cases that need trim are trimmed with the polars |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--surfaces` |  |  | Also print the forces of each surface (AVL's FN listing) |
 | `--strips` |  |  | Also print the forces of each strip (AVL's FS listing) |
 | `--elements` |  |  | Also print the vortex strengths and loads of each element (AVL's FE listing) |
@@ -190,8 +191,10 @@ Usage: `ravl derivs [OPTIONS] <FILE>`
 | `--mixed` |  |  | Print the stability-axis forces with body-axis moments (AVL's SM listing) instead of the stability-axis derivatives (ST) |
 | `--alpha-dot` |  |  | Also print RAVL's alpha-dot and beta-dot derivatives (CL, CY, CD, Cl', Cm, Cn' per alpha-dot Cref/2V and per beta-dot Bref/2V, from the lagged wake; not in AVL) after the ST listing, as OPER's ST prints them with the O menu's AD switch on (with --json, each case's alpha_dot object) |
 | `--lag` | `x, along` | `x` | How --alpha-dot measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at the case's alpha and beta |
+| `--lag-pairs` | `<UP:DOWN,...>` |  | With --alpha-dot: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, each name's YDUPLICATE image included), whatever their COMPONENTs, instead of every surface behind those of other components (lags in x; RAVL's own) |
 | `--mrf` | `<FILE>` |  | Also write AVL's machine-readable file of the listing printed (ST, SB or SM) into this file (with --case all, every case's in order) |
 | `--polars` | `<FILE>` |  | Solve (and trim) with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (RAVL's own), as ravl solve --polars reads them |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--json` |  |  | Print the derivatives of each case as one JSON object instead (see docs/cli-json.md) |
 | `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |
 | `--force` |  |  | Replace an existing --output file |
@@ -218,6 +221,7 @@ Usage: `ravl hinge [OPTIONS] <FILE>`
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--mrf` | `<FILE>` |  | Also write AVL's machine-readable HM file into this file (with --case all, every case's in order) |
 | `--polars` | `<FILE>` |  | Solve (and trim) with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (RAVL's own), as ravl solve --polars reads them |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--json` |  |  | Print the hinge moments of each case as one JSON object instead (see docs/cli-json.md) |
 | `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |
 | `--force` |  |  | Replace an existing --output file |
@@ -242,6 +246,7 @@ Usage: `ravl modes [OPTIONS] <FILE>`
 | `--approximate` |  |  | Take each case's dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them, instead of the full system of its N command |
 | `--rate-terms` |  |  | Add RAVL's alpha-dot and beta-dot terms (from the lagged wake; not in AVL) to each case's system, as the MODE menu's N and C build it with the O menu's RT switch on |
 | `--lag` | `x, along` | `x` | How --rate-terms measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at each case's alpha and beta |
+| `--lag-pairs` | `<UP:DOWN,...>` |  | With --rate-terms: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, as for ravl derivs), whatever their COMPONENTs (lags in x; RAVL's own) |
 | `--polars` | `<FILE>` |  | Trim each run case with section polar tables (as ravl trim --polars reads them and trims, from a fresh session) before its system is built, so the polars' drag and moments shape the modes |
 | `--animate` | `<DIR>` |  | Instead, write each mode's animation frames of the one run case asked for (time, position and angles, as CSV for a viewer) into DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed from a fresh session as MODE's N does, and list the files with each mode's name (a RAVL addition) |
 | `--dt-frame` | `<SECONDS>` | `0.05` | With --animate: the time between two frames, seconds (the MODE menu's T value DTMOVIE) |
@@ -269,6 +274,7 @@ Usage: `ravl trim [OPTIONS] <FILE>`
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--max-iterations` | `<N>` |  | The most Newton iterations EXEC may take before it gives up (AVL's 20 by default) |
 | `--polars` | `<FILE>` |  | Trim with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (RAVL's own), as ravl solve --polars reads them |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--cl` | `<X>` |  | Trim alpha to this lift coefficient (CL) instead of the run case's alpha constraint |
 | `--mrf` | `<DIR>` |  | Also write AVL's machine-readable files of each trimmed case (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and fs-N.txt for run case N) into this folder, made if missing, as `ravl solve --mrf` does |
 | `--json` |  |  | Print each trimmed case (its state, Newton steps, totals and forces) as one JSON object instead, as `ravl solve --json` does (see docs/cli-json.md) |
@@ -297,6 +303,7 @@ Usage: `ravl shear [OPTIONS] <FILE>`
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--mrf` | `<FILE>` |  | Also write AVL's machine-readable VM file into this file (with --case all, every case's in order) |
 | `--polars` | `<FILE>` |  | Solve (and trim) with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (RAVL's own), as ravl solve --polars reads them |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--json` |  |  | Print each case's shear and bending-moment curves as one JSON object instead (see docs/cli-json.md) |
 | `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |
 | `--force` |  |  | Replace an existing --output file |
@@ -317,6 +324,7 @@ Usage: `ravl run [OPTIONS] <FILE>`
 | `--avl` | `<AVL>` |  | The configuration [default: NAME.avl for the run-case file NAME.run] |
 | `--json` |  |  | Print the run cases' forces as one JSON object instead (as `ravl solve --json`; see docs/cli-json.md) |
 | `--polars` | `<FILE>` |  | Solve (and trim) each run case with section polar tables, as ravl solve --polars reads them |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale) for every run case; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--output` | `<FILE>` |  | Write the output into this file instead of standard output |
 | `--force` |  |  | Replace an existing --output file |
@@ -338,6 +346,7 @@ Usage: `ravl loads [OPTIONS] <FILE>`
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--q` | `<PA>` | `1` | The dynamic pressure that multiplies each force [default: 1, the forces per unit dynamic pressure]; in pascals with the geometry in metres the forces are in newtons |
 | `--polars` | `<FILE>` |  | Solve (and trim) with section polar tables (as ravl solve --polars reads them): the viscous loads then hold each strip's polar drag |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale); may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--json` |  |  | Print the loads as one JSON object instead of the CSV (see docs/cli-json.md); with several run cases, NAME_caseK.json files |
 | `--resultant` |  |  | Also print on stderr the summed force of each kind of load (surface, viscous, body; with --polars the section couples too) and in all, with its moment about the run case's reference point |
@@ -364,6 +373,7 @@ Usage: `ravl grid [OPTIONS] <FILE>`
 | `--states` | `<TABLE.csv>` |  | Instead of --vary, solve the states a table written by ravl grid lists (their alpha, beta, rotation rate and deflections; the Mach number and reference point are the run case's) |
 | `--fast` |  |  | Solve the states in batches with a shared setup (equal to round-off) instead of each alone |
 | `--polars` | `<FILE>` |  | Solve each state with the section polars this side file names (its lines and polar CSVs, as ravl solve --polars reads them): their drag and moments at each strip's Reynolds number |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--derivatives` |  |  | Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma |
 | `--json` |  |  | Print the table as one JSON object instead (see docs/cli-json.md) |
 | `--timing` |  |  | Print on stderr how many states and factorized setups the grid took, and how long each stage took |
@@ -394,6 +404,7 @@ Usage: `ravl response [OPTIONS] --step <SIZE> <FILE>`
 | `--approximate` |  |  | Use the dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them |
 | `--rate-terms` |  |  | Add RAVL's alpha-dot and beta-dot terms (from the lagged wake; not in AVL) to the system, as the MODE menu's N and C build it with the O menu's RT switch on |
 | `--lag` | `x, along` | `x` | How --rate-terms measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at the case's alpha and beta |
+| `--lag-pairs` | `<UP:DOWN,...>` |  | With --rate-terms: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, as for ravl derivs), whatever their COMPONENTs (lags in x; RAVL's own) |
 | `--polars` | `<FILE>` |  | Trim the run case with section polar tables (as ravl trim --polars reads them and trims, from a fresh session) before its system is built, as ravl modes --polars does |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
@@ -416,6 +427,7 @@ Usage: `ravl locus [OPTIONS] <FILE>`
 | `--approximate` |  |  | Use the dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them |
 | `--rate-terms` |  |  | Add RAVL's alpha-dot and beta-dot terms (from the lagged wake; not in AVL, those of the run case's trimmed state) to each row's system |
 | `--lag` | `x, along` | `x` | How --rate-terms measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at the case's alpha and beta |
+| `--lag-pairs` | `<UP:DOWN,...>` |  | With --rate-terms: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, as for ravl derivs), whatever their COMPONENTs (lags in x; RAVL's own) |
 | `--polars` | `<FILE>` |  | Trim the run case with section polar tables (as ravl trim --polars reads them and trims, from a fresh session) before its system is built, as ravl modes --polars does |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 

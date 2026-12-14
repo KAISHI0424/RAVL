@@ -100,6 +100,7 @@ fn run(cli: Cli) -> ExitCode {
             timing,
             listing,
             polars,
+            karman_tsien,
         } => solve::run(
             &file,
             case,
@@ -129,8 +130,10 @@ fn run(cli: Cli) -> ExitCode {
                 trace,
                 listing,
                 polars,
+                karman_tsien,
                 alpha_dot: false,
                 lag_along: false,
+                lag_pairs: Vec::new(),
                 mrf_file: None,
                 max_iterations: None,
                 as_run: false,
@@ -159,8 +162,10 @@ fn run(cli: Cli) -> ExitCode {
             mixed,
             alpha_dot,
             lag,
+            lag_pairs,
             mrf,
             polars,
+            karman_tsien,
             json,
         } => solve::run(
             &file,
@@ -189,7 +194,9 @@ fn run(cli: Cli) -> ExitCode {
                 mrf_file: mrf,
                 alpha_dot,
                 lag_along: lag == ravl_cli::cli::LagAxis::Along,
+                lag_pairs,
                 polars,
+                karman_tsien,
                 ..Default::default()
             },
         ),
@@ -207,6 +214,7 @@ fn run(cli: Cli) -> ExitCode {
             designs,
             mrf,
             polars,
+            karman_tsien,
             json,
         } => solve::run(
             &file,
@@ -228,6 +236,7 @@ fn run(cli: Cli) -> ExitCode {
                 json,
                 mrf_file: mrf,
                 polars,
+                karman_tsien,
                 ..Default::default()
             },
         ),
@@ -240,6 +249,7 @@ fn run(cli: Cli) -> ExitCode {
             approximate,
             rate_terms,
             lag,
+            lag_pairs,
             polars,
             quiet,
         } => {
@@ -253,11 +263,7 @@ fn run(cli: Cli) -> ExitCode {
                 &file,
                 case,
                 swept,
-                (
-                    approximate,
-                    rate_terms,
-                    lag == ravl_cli::cli::LagAxis::Along,
-                ),
+                (approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 polars.as_deref(),
                 quiet,
             )
@@ -298,6 +304,7 @@ fn run(cli: Cli) -> ExitCode {
             avl,
             json,
             polars,
+            karman_tsien,
             designs,
             output,
             force,
@@ -319,6 +326,7 @@ fn run(cli: Cli) -> ExitCode {
                     quiet,
                     as_run: true,
                     polars,
+                    karman_tsien,
                     ..solve::Listings::default()
                 },
             )
@@ -329,6 +337,7 @@ fn run(cli: Cli) -> ExitCode {
             run,
             q,
             polars,
+            karman_tsien,
             designs,
             json,
             resultant,
@@ -350,6 +359,7 @@ fn run(cli: Cli) -> ExitCode {
                 loads_resultant: resultant,
                 loads_couples: couples,
                 polars,
+                karman_tsien,
                 run,
                 ..solve::Listings::default()
             },
@@ -363,6 +373,7 @@ fn run(cli: Cli) -> ExitCode {
             states,
             fast,
             polars,
+            karman_tsien,
             derivatives,
             json,
             timing,
@@ -383,6 +394,7 @@ fn run(cli: Cli) -> ExitCode {
                 quiet,
                 timing,
                 polars,
+                karman_tsien,
                 grid: Some(solve::Grid {
                     axes: vary.into_iter().map(|(n, s)| (n, s.values())).collect(),
                     fast,
@@ -406,6 +418,7 @@ fn run(cli: Cli) -> ExitCode {
             approximate,
             rate_terms,
             lag,
+            lag_pairs,
             polars,
             quiet,
         } => {
@@ -429,12 +442,7 @@ fn run(cli: Cli) -> ExitCode {
                 case,
                 &input,
                 (time, dt),
-                (
-                    degrees,
-                    approximate,
-                    rate_terms,
-                    lag == ravl_cli::cli::LagAxis::Along,
-                ),
+                (degrees, approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 polars.as_deref(),
                 quiet,
             )
@@ -449,6 +457,7 @@ fn run(cli: Cli) -> ExitCode {
             approximate,
             rate_terms,
             lag,
+            lag_pairs,
             polars,
             animate,
             dt_frame,
@@ -461,11 +470,7 @@ fn run(cli: Cli) -> ExitCode {
                 (json, table),
                 eig.as_deref(),
                 quiet,
-                (
-                    approximate,
-                    rate_terms,
-                    lag == ravl_cli::cli::LagAxis::Along,
-                ),
+                (approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 polars.as_deref(),
             ),
         },
@@ -483,6 +488,7 @@ fn run(cli: Cli) -> ExitCode {
             designs,
             max_iterations,
             polars,
+            karman_tsien,
             cl,
             mrf,
             json,
@@ -508,6 +514,7 @@ fn run(cli: Cli) -> ExitCode {
                 json,
                 mrf,
                 polars,
+                karman_tsien,
                 ..Default::default()
             },
         ),
@@ -525,6 +532,7 @@ fn run(cli: Cli) -> ExitCode {
             designs,
             mrf,
             polars,
+            karman_tsien,
             json,
         } => solve::run(
             &file,
@@ -547,6 +555,7 @@ fn run(cli: Cli) -> ExitCode {
                 mrf_file: mrf,
                 json,
                 polars,
+                karman_tsien,
                 ..Default::default()
             },
         ),
@@ -605,4 +614,18 @@ fn main() -> ExitCode {
         .expect("spawn the ravl thread")
         .join()
         .unwrap_or_else(|e| std::panic::resume_unwind(e))
+}
+
+/// The rate terms' lag model of `--lag` and `--lag-pairs` (T1332, T1333).
+fn lag_model(
+    lag: ravl_cli::cli::LagAxis,
+    pairs: Vec<(String, String)>,
+) -> ravl_cli::dynamics::LagModel {
+    if !pairs.is_empty() {
+        ravl_cli::dynamics::LagModel::Named(pairs)
+    } else if lag == ravl_cli::cli::LagAxis::Along {
+        ravl_cli::dynamics::LagModel::Along
+    } else {
+        ravl_cli::dynamics::LagModel::X
+    }
 }

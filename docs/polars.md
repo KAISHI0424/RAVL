@@ -300,7 +300,7 @@ let table = read_polar_csv(
 )
 .unwrap();
 // Both sections of the one surface use the table.
-let polars = SpanPolars { tables: vec![table], sections: vec![vec![Some(0), Some(0)]] };
+let polars = SpanPolars { tables: vec![table], sections: vec![vec![Some(0), Some(0)]], karman_tsien: false };
 // 30 m/s at 1000 m, the geometry in metres.
 let re = strip_reynolds(&mesh, 30.0, 1.0, &isa(1000.0).unwrap());
 let xref = [0.25, 0.0, 0.0];
@@ -402,6 +402,14 @@ with the unswept one of the first table; `b737_swept_trim` checks it.
 | swept Dutch roll, imaginary (rad/s) | 1.867021 | 1.868391 | 0.001370 |
 | swept roll mode (1/s) | -2.527518 | -2.539197 | -0.011679 |
 
+## Critical Mach number per strip (`ravl_aero::compress`)
+
+`ravl_aero::compress::critical_mach` gives a section's critical Mach number from Korn's equation with simple sweep theory, as W. H. Mason gives it (AIAA 90-3262): `M_dd = kappa / cos L - (t/c) / cos^2 L - cl / (10 cos^3 L)` and `M_cr = M_dd - (0.1/80)^(1/3)`, the offset from Lock's drag rise `cd = 20 (M - M_cr)^4`. `kappa` is the section's technology factor (`KAPPA_CONVENTIONAL` 0.87, `KAPPA_SUPERCRITICAL` 0.95) and `L` the quarter-chord sweep, which `quarter_chord_sweep` takes from a strip's two edges. `strip_critical_machs` does every strip at its own cl and t/c. With t/c 0.12, cl 0.5 and kappa 0.95, M_dd is 0.7800 and M_cr 0.6723 unswept, and M_dd is 0.8600 at 30 degrees (`korn_critical_mach.rs`). It is an estimate for flagging strips near drag rise. The solve does not use it.
+
+## Karman-Tsien correction (`ravl_aero::compress`, an option)
+
+Section polars measured at Mach 0 can be used at higher Mach numbers through the Karman-Tsien rule, `c = c0 / (beta + M^2 / (1 + beta) * c0 / 2)` with `beta = sqrt(1 - M^2)` (`karman_tsien`, `karman_tsien_inverse`, `karman_tsien_slope`). `lookup_karman_tsien` takes the solve's cl back to the table's Mach-0 lift, looks cd and cm up there at Mach 0, gives cd as it is and cm through the rule, and carries the slopes by the chain rule. At Mach 0 it is `lookup` bit for bit (`karman_tsien.rs`). `SpanPolars::karman_tsien` makes every strip lookup of a polar solve or trim use it (`polar_karman_tsien.rs`), and `ravl solve --polars FILE --karman-tsien` and `ravl trim --polars FILE --karman-tsien` turn it on.
+
 ## Tests
 
 The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
@@ -409,4 +417,4 @@ The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
 side file: `polar_cl_lookup.rs`, `polar_lookup_props.rs`, `span_polars.rs`, `polar_side_file.rs`, `polar_side_file_props.rs`,
 `case_polars.rs`, `strip_reynolds.rs`. Solving and trimming:
 `polar_drag.rs`, `section_moment.rs`, `polar_solve.rs`,
-`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs`, `polar_swept_side_file.rs`, `polar_symmetry_warnings.rs`, `strip_polars.rs`, `polar_b737_example.rs`, `polar_loads.rs` (ravl-aero).
+`case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs`, `polar_swept_side_file.rs`, `polar_symmetry_warnings.rs`, `strip_polars.rs`, `polar_b737_example.rs`, `polar_loads.rs`, `korn_critical_mach.rs`, `karman_tsien.rs`, `polar_karman_tsien.rs` (ravl-aero).

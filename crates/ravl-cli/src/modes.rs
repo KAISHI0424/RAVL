@@ -17,7 +17,7 @@ use std::process::ExitCode;
 
 use ravl_aero::references;
 use ravl_cli::cli::CaseArg;
-use ravl_cli::dynamics::{Loaded, Outcome, session_systems_lag};
+use ravl_cli::dynamics::{LagModel, Loaded, Outcome, session_systems_model};
 use ravl_dyn::eigen::{Mode, eigenmodes};
 use ravl_dyn::listing::mode_summary;
 use ravl_dyn::names::mode_infos;
@@ -147,16 +147,18 @@ pub(crate) fn wanted_cases(case: CaseArg, n: usize, run_name: &str) -> Result<Ve
 ///
 /// With `rate_terms` (task T1107) each system has the alpha-dot and
 /// beta-dot terms (the `O` menu's `RT` switch); the JSON says so with
-/// `"rate_terms": true`. With `lag_along` (task T1316) the rate terms'
-/// lags are along the freestream; the JSON then also says
-/// `"lag": "along"`.
+/// `"rate_terms": true`. With `LagModel::Along` (task T1316) the rate
+/// terms' lags are along the freestream; the JSON then also says
+/// `"lag": "along"`. With `LagModel::Named` (task T1332) they come from
+/// the named surface pairs; the JSON says `"lag": "pairs"` and lists
+/// them under `lag_pairs`.
 pub fn run(
     path: &Path,
     case: CaseArg,
     (json, table): (bool, bool),
     eig: Option<&Path>,
     quiet: bool,
-    (approximate, rate_terms, lag_along): (bool, bool, bool),
+    (approximate, rate_terms, lag): (bool, bool, &LagModel),
     polars: Option<&Path>,
 ) -> ExitCode {
     let name = path.display().to_string();
@@ -177,6 +179,11 @@ pub fn run(
         Ok(w) => w,
         Err(msg) => return fail(msg),
     };
+    if let LagModel::Named(names) = lag
+        && let Err(e) = ravl_cli::dynamics::named_pairs(&loaded.mesh, names)
+    {
+        return fail(format!("--lag-pairs: {e} in {name}"));
+    }
     // T1116: each case trimmed with the section polars from a fresh
     // session, as `ravl trim --polars` trims it.
     let outcomes = match polars {
@@ -184,7 +191,7 @@ pub fn run(
             Ok(p) => ravl_cli::dynamics::polar_systems(&loaded, &wanted, (&p.span, p.scales)),
             Err(msg) => return fail(msg),
         },
-        None => session_systems_lag(&loaded, &wanted, approximate, rate_terms, lag_along),
+        None => session_systems_model(&loaded, &wanted, approximate, rate_terms, lag),
     };
     let outcomes = match outcomes {
         Ok(o) => o,
@@ -290,8 +297,13 @@ pub fn run(
         if rate_terms {
             v["rate_terms"] = serde_json::Value::Bool(true);
         }
-        if lag_along {
-            v["lag"] = serde_json::Value::String("along".into());
+        match lag {
+            LagModel::X => {}
+            LagModel::Along => v["lag"] = serde_json::Value::String("along".into()),
+            LagModel::Named(names) => {
+                v["lag"] = serde_json::Value::String("pairs".into());
+                v["lag_pairs"] = serde_json::json!(names);
+            }
         }
         if let Some(p) = polars {
             v["polars"] = serde_json::Value::String(p.display().to_string());

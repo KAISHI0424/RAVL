@@ -51,6 +51,22 @@ The state has twelve entries in AVL's order (`ravl_dyn::sysmat::je`): forward sp
 
 The wake lag is measured in x by default, as in Etkin's tail-lag model. `ravl_aero::lag::alpha_dot_derivatives_along` measures it along the freestream at the state's angle of attack instead (`ravl_aero::lag::lag_distances_along`; `ravl_aero::lag::alpha_dot_derivatives_with` takes any lag pairs). At alpha 0 the two agree bit for bit; on plane, Cm per alpha-hat moves from -7.1877 to -7.2269 at 5 degrees and from -7.0147 to -7.0376 at 10 degrees (0.5 % and 0.3 %): the projection adds the wing-to-tail z offset's share to each lag (`crates/ravl-aero/tests/alpha_dot_along.rs`). `ravl_aero::lag::beta_dot_derivatives_along` does the same for beta-dot along the full freestream direction, sideslip included (`ravl_aero::lag::lag_distances_toward`, `ravl_aero::lag::beta_dot_derivatives_with`); plane's Cn per beta-hat at 5 degrees moves from -0.000430 to -0.000434 (`crates/ravl-aero/tests/beta_dot_along.rs`).
 
+The lag pairs come from `COMPONENT`: a surface lags behind every surface of another component ahead of it. A model that puts every surface in one component, like b737, gets no pair and no alpha-dot terms. `ravl_aero::lag::lag_distances_named` (RAVL's own option) pairs surfaces by name instead, a surface's `YDUPLICATE` image included, and `ravl_aero::lag::lag_distances_between` by index; pass the pairs to `alpha_dot_derivatives_with`. On the command line, `ravl derivs --alpha-dot --lag-pairs Wing:Stab,Wing:Fin` does the same, and `ravl modes --rate-terms --lag-pairs Wing:Stab,Wing:Fin` builds the modes from those pairs' rate terms (`ravl response` and `ravl locus` take the same option) (b737's short-period damping ratio goes from 0.384 to 0.430; `crates/ravl-cli/tests/modes_lag_pairs.rs`). With Wing -> Stab and Wing -> Fin, b737's Cm per alpha-hat is -20.09. Etkin's tail-lag estimate from b737's own lattice is -12.81: the in-situ stabilizer slope, the downwash gradient 0.153, and the 53.2 ft lag from the wing's quarter chord to the stabilizer's. RAVL gives that same value when every lag is set to 53.2 ft. With each vortex's own lag the weighted lag of the stabilizer's wash is 89.1 ft, because the swept wing's inboard vortices sit far ahead (`crates/ravl-aero/tests/lag_named_pairs.rs`).
+
+On three samples at beta 0 (the .avl file's Mach number and reference point, controls at zero; `crates/ravl-aero/tests/lag_axis_table.rs`). b737 puts every surface in one `COMPONENT`, so the lattice already couples them and no lag pair exists:
+
+| Sample | Alpha (deg) | Cm per alpha-hat, x lags | Cm per alpha-hat, along | Cn per beta-hat, x lags | Cn per beta-hat, along |
+|---|---|---|---|---|---|
+| plane | 0 | -7.2520e0 | -7.2520e0 | -4.4346e-4 | -4.4346e-4 |
+| plane | 5 | -7.1877e0 | -7.2269e0 | -4.3000e-4 | -4.3384e-4 |
+| plane | 10 | -7.0147e0 | -7.0376e0 | -4.1326e-4 | -4.1818e-4 |
+| b737 | 0 | 0.0000e0 | 0.0000e0 | 0.0000e0 | 0.0000e0 |
+| b737 | 5 | 0.0000e0 | 0.0000e0 | 0.0000e0 | 0.0000e0 |
+| b737 | 10 | 0.0000e0 | 0.0000e0 | 0.0000e0 | 0.0000e0 |
+| supra | 0 | -4.0201e0 | -4.0201e0 | -7.1811e-4 | -7.1811e-4 |
+| supra | 5 | -3.9746e0 | -3.9933e0 | -7.0989e-4 | -7.1497e-4 |
+| supra | 10 | -3.8695e0 | -3.8763e0 | -6.9628e-4 | -7.0095e-4 |
+
 The trimmed state that `SysInputs` needs comes from `crates/ravl-aero` (see `docs/trim.md`); `crates/ravl-aero/tests/modes_end_to_end.rs` runs the whole chain from the `.avl`, `.mass` and `.run` files to AVL's matrices and eigenvalues, and `ravl_aero::mode_animation` returns a run case's modes, names and animation frames in one call (`crates/ravl-aero/tests/mode_animation.rs`).
 
 ## JSON

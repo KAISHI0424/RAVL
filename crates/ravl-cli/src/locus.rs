@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use ravl_cli::cli::{CaseArg, Sweep};
-use ravl_cli::dynamics::{Outcome, session_systems_lag};
+use ravl_cli::dynamics::{LagModel, Outcome, session_systems_model};
 use ravl_dyn::lagterms::with_rate_terms;
 use ravl_dyn::locus::{
     inputs_locus_with, level_speed_inputs, locus_table, mass_inputs, sweep_inputs,
@@ -45,7 +45,7 @@ pub fn run(
     path: &Path,
     case: usize,
     swept: Swept,
-    (approximate, rate_terms, lag_along): (bool, bool, bool),
+    (approximate, rate_terms, lag): (bool, bool, &LagModel),
     polars: Option<&Path>,
     quiet: bool,
 ) -> ExitCode {
@@ -64,6 +64,11 @@ pub fn run(
     if let Err(msg) = wanted_cases(CaseArg::One(case), n, &loaded.run_name) {
         return fail(msg);
     }
+    if let LagModel::Named(names) = lag
+        && let Err(e) = ravl_cli::dynamics::named_pairs(&loaded.mesh, names)
+    {
+        return fail(format!("--lag-pairs: {e} in {}", path.display()));
+    }
     // T1117: with --polars the case is trimmed with the section polars
     // from a fresh session, as `ravl modes --polars` does; the rows are
     // SYSMAT's at that state with each row's speed or mass.
@@ -72,7 +77,7 @@ pub fn run(
             Ok(p) => ravl_cli::dynamics::polar_systems(&loaded, &[case], (&p.span, p.scales)),
             Err(msg) => return fail(msg),
         },
-        None => session_systems_lag(&loaded, &[case], false, rate_terms, lag_along),
+        None => session_systems_model(&loaded, &[case], false, rate_terms, lag),
     };
     let outcomes = match outcomes {
         Ok(o) => o,

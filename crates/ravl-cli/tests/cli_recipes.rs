@@ -65,7 +65,7 @@ fn every_recipe_runs() {
         .unwrap()
         .replace("\r\n", "\n");
     let list = recipes(&page);
-    assert_eq!(list.len(), 70);
+    assert_eq!(list.len(), 73);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -80,6 +80,7 @@ fn every_recipe_runs() {
         "root.csv",
         "tip.csv",
         "plane-switches.keys",
+        "plane-switches-la.keys",
     ] {
         std::fs::copy(
             workspace_root().join("tests/data/polars").join(f),
@@ -124,7 +125,12 @@ fn every_recipe_runs() {
     // The side files and keystrokes shown on the page are the ones used.
     // (Not test.polars: a side file beside test.avl would join its
     // `ravl check` report, T1132.)
-    for f in ["section.polars", "plane-switches.keys", "wing-stab.polars"] {
+    for f in [
+        "section.polars",
+        "plane-switches.keys",
+        "plane-switches-la.keys",
+        "wing-stab.polars",
+    ] {
         let shown = std::fs::read_to_string(dir.join(f)).unwrap();
         assert!(page.contains(&format!("```text\n{shown}```\n")), "{f}");
     }

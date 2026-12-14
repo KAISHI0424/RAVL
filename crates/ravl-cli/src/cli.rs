@@ -240,6 +240,11 @@ pub enum Command {
         /// Run cases that need trim are trimmed with the polars
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// With --polars: the polar tables were measured at Mach 0; read
+        /// them with the Karman-Tsien rule at the case's Mach number (each
+        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
+        #[arg(long = "karman-tsien", requires = "polars")]
+        karman_tsien: bool,
         /// Also print the forces of each surface (AVL's FN listing)
         #[arg(long)]
         surfaces: bool,
@@ -350,6 +355,19 @@ pub enum Command {
         /// default) or along the freestream at the case's alpha and beta
         #[arg(long, value_name = "AXIS", value_enum, default_value_t = LagAxis::X, requires = "alpha_dot")]
         lag: LagAxis,
+        /// With --alpha-dot: lag these surfaces behind those, by name
+        /// (UPSTREAM:DOWNSTREAM, comma-separated, each name's YDUPLICATE
+        /// image included), whatever their COMPONENTs, instead of every
+        /// surface behind those of other components (lags in x; RAVL's own)
+        #[arg(
+            long = "lag-pairs",
+            value_name = "UP:DOWN,...",
+            value_delimiter = ',',
+            value_parser = lag_pair,
+            requires = "alpha_dot",
+            conflicts_with = "lag"
+        )]
+        lag_pairs: Vec<(String, String)>,
         /// Also write AVL's machine-readable file of the listing printed
         /// (ST, SB or SM) into this file (with --case all, every case's in
         /// order)
@@ -360,6 +378,11 @@ pub enum Command {
         /// CDCL (RAVL's own), as ravl solve --polars reads them
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// With --polars: the polar tables were measured at Mach 0; read
+        /// them with the Karman-Tsien rule at the case's Mach number (each
+        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
+        #[arg(long = "karman-tsien", requires = "polars")]
+        karman_tsien: bool,
         /// Print the derivatives of each case as one JSON object instead
         /// (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]
@@ -419,6 +442,11 @@ pub enum Command {
         /// CDCL (RAVL's own), as ravl solve --polars reads them
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// With --polars: the polar tables were measured at Mach 0; read
+        /// them with the Karman-Tsien rule at the case's Mach number (each
+        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
+        #[arg(long = "karman-tsien", requires = "polars")]
+        karman_tsien: bool,
         /// Print the hinge moments of each case as one JSON object
         /// instead (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]
@@ -475,6 +503,18 @@ pub enum Command {
         /// default) or along the freestream at each case's alpha and beta
         #[arg(long, value_name = "AXIS", value_enum, default_value_t = LagAxis::X, requires = "rate_terms")]
         lag: LagAxis,
+        /// With --rate-terms: lag these surfaces behind those, by name
+        /// (UPSTREAM:DOWNSTREAM, comma-separated, as for ravl derivs),
+        /// whatever their COMPONENTs (lags in x; RAVL's own)
+        #[arg(
+            long = "lag-pairs",
+            value_name = "UP:DOWN,...",
+            value_delimiter = ',',
+            value_parser = lag_pair,
+            requires = "rate_terms",
+            conflicts_with = "lag"
+        )]
+        lag_pairs: Vec<(String, String)>,
         /// Trim each run case with section polar tables (as ravl trim
         /// --polars reads them and trims, from a fresh session) before its
         /// system is built, so the polars' drag and moments shape the modes
@@ -556,6 +596,11 @@ pub enum Command {
         /// own), as ravl solve --polars reads them
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// With --polars: the polar tables were measured at Mach 0; read
+        /// them with the Karman-Tsien rule at the case's Mach number (each
+        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
+        #[arg(long = "karman-tsien", requires = "polars")]
+        karman_tsien: bool,
         /// Trim alpha to this lift coefficient (CL) instead of the run
         /// case's alpha constraint
         #[arg(long, value_name = "X", value_parser = finite, allow_negative_numbers = true, conflicts_with = "alpha")]
@@ -626,6 +671,11 @@ pub enum Command {
         /// CDCL (RAVL's own), as ravl solve --polars reads them
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// With --polars: the polar tables were measured at Mach 0; read
+        /// them with the Karman-Tsien rule at the case's Mach number (each
+        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
+        #[arg(long = "karman-tsien", requires = "polars")]
+        karman_tsien: bool,
         /// Print each case's shear and bending-moment curves as one JSON
         /// object instead (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]
@@ -660,6 +710,11 @@ pub enum Command {
         /// ravl solve --polars reads them
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// With --polars: the polar tables were measured at Mach 0; read
+        /// them with the Karman-Tsien rule at the case's Mach number (each
+        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
+        #[arg(long = "karman-tsien", requires = "polars")]
+        karman_tsien: bool,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// DESIGN lines scale) for every run case; may be given once per
         /// design variable (they are zero otherwise, as in AVL)
@@ -708,6 +763,11 @@ pub enum Command {
         /// polar drag
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// With --polars: the polar tables were measured at Mach 0; read
+        /// them with the Karman-Tsien rule at the case's Mach number (each
+        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
+        #[arg(long = "karman-tsien", requires = "polars")]
+        karman_tsien: bool,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// DESIGN lines scale); may be given once per design variable
         /// (they are zero otherwise, as in AVL)
@@ -780,6 +840,11 @@ pub enum Command {
         /// their drag and moments at each strip's Reynolds number
         #[arg(long, value_name = "FILE", conflicts_with = "fast")]
         polars: Option<PathBuf>,
+        /// With --polars: the polar tables were measured at Mach 0; read
+        /// them with the Karman-Tsien rule at the case's Mach number (each
+        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
+        #[arg(long = "karman-tsien", requires = "polars")]
+        karman_tsien: bool,
         /// Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma
         #[arg(long)]
         derivatives: bool,
@@ -858,6 +923,18 @@ pub enum Command {
         /// default) or along the freestream at the case's alpha and beta
         #[arg(long, value_name = "AXIS", value_enum, default_value_t = LagAxis::X, requires = "rate_terms")]
         lag: LagAxis,
+        /// With --rate-terms: lag these surfaces behind those, by name
+        /// (UPSTREAM:DOWNSTREAM, comma-separated, as for ravl derivs),
+        /// whatever their COMPONENTs (lags in x; RAVL's own)
+        #[arg(
+            long = "lag-pairs",
+            value_name = "UP:DOWN,...",
+            value_delimiter = ',',
+            value_parser = lag_pair,
+            requires = "rate_terms",
+            conflicts_with = "lag"
+        )]
+        lag_pairs: Vec<(String, String)>,
         /// Trim the run case with section polar tables (as ravl trim
         /// --polars reads them and trims, from a fresh session) before its
         /// system is built, as ravl modes --polars does
@@ -906,6 +983,18 @@ pub enum Command {
         /// default) or along the freestream at the case's alpha and beta
         #[arg(long, value_name = "AXIS", value_enum, default_value_t = LagAxis::X, requires = "rate_terms")]
         lag: LagAxis,
+        /// With --rate-terms: lag these surfaces behind those, by name
+        /// (UPSTREAM:DOWNSTREAM, comma-separated, as for ravl derivs),
+        /// whatever their COMPONENTs (lags in x; RAVL's own)
+        #[arg(
+            long = "lag-pairs",
+            value_name = "UP:DOWN,...",
+            value_delimiter = ',',
+            value_parser = lag_pair,
+            requires = "rate_terms",
+            conflicts_with = "lag"
+        )]
+        lag_pairs: Vec<(String, String)>,
         /// Trim the run case with section polar tables (as ravl trim
         /// --polars reads them and trims, from a fresh session) before its
         /// system is built, as ravl modes --polars does
@@ -1037,6 +1126,16 @@ fn listing_arg() -> impl clap::builder::TypedValueParser<Value = ravl_aero::List
 }
 
 /// A finite number, for `ravl solve --alpha`, `--beta` and `--mach`.
+/// `UPSTREAM:DOWNSTREAM` surface names for `ravl derivs --lag-pairs`.
+fn lag_pair(s: &str) -> Result<(String, String), String> {
+    match s.split_once(':') {
+        Some((a, b)) if !a.is_empty() && !b.is_empty() && !b.contains(':') => {
+            Ok((a.to_string(), b.to_string()))
+        }
+        _ => Err("must be UPSTREAM:DOWNSTREAM surface names".into()),
+    }
+}
+
 fn finite(s: &str) -> Result<f64, String> {
     match s.parse::<f64>() {
         Ok(v) if v.is_finite() => Ok(v),
@@ -1392,7 +1491,15 @@ mod tests {
 
     #[test]
     fn cli_definition_is_valid() {
-        Cli::command().debug_assert();
+        // Building the whole command tree overflowed the test thread's
+        // 2 MiB stack in debug builds (CI on #708); `ravl` itself runs on
+        // a 64 MiB thread (main.rs), so check it on one too.
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| Cli::command().debug_assert())
+            .expect("spawn the check thread")
+            .join()
+            .unwrap_or_else(|e| std::panic::resume_unwind(e));
     }
 
     #[test]

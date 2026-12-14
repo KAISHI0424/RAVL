@@ -23,6 +23,10 @@ pub const RATE_TERMS_NOTE: &str =
 /// (T1318).
 pub const RATE_TERMS_ALONG_NOTE: &str = " RAVL: the system includes the alpha-dot and beta-dot terms (lagged wake along the freestream)\n";
 
+/// [`RATE_TERMS_NOTE`] when the terms' lags come from named surface
+/// pairs (T1334).
+pub const RATE_TERMS_PAIRS_NOTE: &str = " RAVL: the system includes the alpha-dot and beta-dot terms (lagged wake of the named pairs)\n";
+
 impl OperSolver {
     /// RAVL's own (T1065): `system` with the alpha-dot and beta-dot terms
     /// at `point` ([`crate::lag::rate_terms`] with the setup the last
@@ -49,7 +53,11 @@ impl OperSolver {
             }
         };
         let (file, mesh) = (&self.case.avl, &self.mesh);
-        let terms = if self.lag_along {
+        let terms = if !self.lag_pairs.is_empty() {
+            let pairs = crate::operx::named_pairs(mesh, &self.lag_pairs)
+                .map_err(|e| format!("RAVL: no rate terms: {e}"))?;
+            crate::lag::rate_terms_with(prep, file, mesh, point, &self.deldes, &pairs)
+        } else if self.lag_along {
             crate::lag::rate_terms_along(prep, file, mesh, point, &self.deldes)
         } else {
             crate::lag::rate_terms(prep, file, mesh, point, &self.deldes)
@@ -75,7 +83,9 @@ impl ModeSolver for OperSolver {
     ) -> Result<Vec<Mode>, String> {
         let (system, inp, point) = trimmed_system(self, tables, ir, approximate, out)?;
         let system = if self.rate_terms {
-            out.push_str(if self.lag_along {
+            out.push_str(if !self.lag_pairs.is_empty() {
+                RATE_TERMS_PAIRS_NOTE
+            } else if self.lag_along {
                 RATE_TERMS_ALONG_NOTE
             } else {
                 RATE_TERMS_NOTE

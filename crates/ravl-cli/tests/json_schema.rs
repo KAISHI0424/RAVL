@@ -35,6 +35,10 @@
 //!   non-empty string (T1101);
 //! - `ravl modes --json --rate-terms` of plane against
 //!   `modes.schema.json`, its `rate_terms` only `true` (T1107);
+//! - T1336: `ravl derivs --json --alpha-dot` and `ravl modes --json
+//!   --rate-terms` with `--lag along` and `--lag-pairs` against their
+//!   schemas: `lag` only `"along"` or `"pairs"`, `lag_pairs` only pairs of
+//!   non-empty names;
 //! - the geometry JSON (`ravl_geom::json`) of every sample that meshes
 //!   against `geometry.schema.json`;
 //! - outputs with a required key removed, an unknown key added, or a value
@@ -1980,4 +1984,56 @@ fn modes_polars_clamped() {
     m["polars"] = json!("");
     assert!(check_against(&m, &s).is_some());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1336: the lag keys of `ravl derivs --alpha-dot` and `ravl modes
+/// --rate-terms`.
+#[test]
+fn lag_keys() {
+    let dir = runs_dir();
+    for (schema_name, base) in [
+        (
+            "derivs.schema.json",
+            ["derivs", "--json", "--alpha-dot", "b737.avl"],
+        ),
+        (
+            "modes.schema.json",
+            ["modes", "--json", "--rate-terms", "b737.avl"],
+        ),
+    ] {
+        let s = schema(schema_name);
+        let plain = ravl(&dir, &base);
+        assert_eq!(check_against(&plain, &s), None);
+        assert!(plain.get("lag").is_none() && plain.get("lag_pairs").is_none());
+        let along = ravl(&dir, &[&base[..], &["--lag", "along"]].concat());
+        assert_eq!(check_against(&along, &s), None);
+        assert_eq!(along["lag"], json!("along"));
+        assert!(along.get("lag_pairs").is_none());
+        let pairs = ravl(
+            &dir,
+            &[&base[..], &["--lag-pairs", "Wing:Stab,Wing:Fin"]].concat(),
+        );
+        assert_eq!(check_against(&pairs, &s), None, "{schema_name}");
+        assert_eq!(pairs["lag"], json!("pairs"));
+        assert_eq!(
+            pairs["lag_pairs"],
+            json!([["Wing", "Stab"], ["Wing", "Fin"]])
+        );
+        for (key, wrong) in [
+            ("lag", json!("x")),
+            ("lag", json!(true)),
+            ("lag_pairs", json!([])),
+            ("lag_pairs", json!([["Wing"]])),
+            ("lag_pairs", json!([["Wing", "Stab", "Fin"]])),
+            ("lag_pairs", json!([["Wing", ""]])),
+            ("lag_pairs", json!("Wing:Stab")),
+        ] {
+            let mut m = pairs.clone();
+            m[key] = wrong.clone();
+            assert!(
+                check_against(&m, &s).is_some(),
+                "{schema_name} {key} {wrong}"
+            );
+        }
+    }
 }

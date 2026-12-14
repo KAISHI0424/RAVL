@@ -107,7 +107,10 @@ fn gaps_of(name: &str, deflected: bool) -> (f64, f64, f64, f64) {
         };
         let (btv, ftv) = (tv(bs), tv(&fs));
         assert_eq!(btv.len(), ftv.len());
-        assert!(ftv.iter().all(|x| x.is_finite()), "{name}: strip not finite");
+        assert!(
+            ftv.iter().all(|x| x.is_finite()),
+            "{name}: strip not finite"
+        );
         let peak = ftv.iter().fold(0.0f64, |m, x| m.max(x.abs()));
         for (x, y) in btv.iter().zip(&ftv) {
             worst_t = worst_t.max((x - y).abs() / peak);

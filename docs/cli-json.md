@@ -350,7 +350,9 @@ names:
 - with `--alpha-dot` (T1115), `"ST"` cases also hold `alpha_dot`: the
   numbers of RAVL's alpha-dot block, `CLad`, `CYad`, `CDad`, `Clad`,
   `Cmad`, `Cnad` (per alpha-dot Cref/2V) and `CLbd` ... `Cnbd` (per
-  beta-dot Bref/2V), in ST's axes;
+  beta-dot Bref/2V), in ST's axes; with `--lag along` the top-level object
+  holds `"lag": "along"`, and with `--lag-pairs` `"lag": "pairs"` and
+  `lag_pairs`, each `[upstream, downstream]` pair as given (T1336);
 - `"SB"` (`--body`; AVL's geometry-axis derivatives): `derivatives` holds
   `CXu` ... `Cnr`, each of `CX`, `CY`, `CZ`, `Cl`, `Cm`, `Cn` by `u`, `v`,
   `w`, `p`, `q` and `r`; `controls` and `designs` hold per variable its

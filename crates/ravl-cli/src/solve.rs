@@ -1572,6 +1572,15 @@ impl Model<'_> {
         if let Some(p) = &self.listings.polars {
             out["polars"] = Value::String(p.display().to_string());
         }
+        // T1336: the alpha-dot block's lag model, as `ravl modes` names it.
+        if self.listings.alpha_dot {
+            if !self.listings.lag_pairs.is_empty() {
+                out["lag"] = Value::String("pairs".into());
+                out["lag_pairs"] = json!(self.listings.lag_pairs);
+            } else if self.listings.lag_along {
+                out["lag"] = Value::String("along".into());
+            }
+        }
         if !self.emit(&format!("{out}\n")) || failed {
             ExitCode::FAILURE
         } else {

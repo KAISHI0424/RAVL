@@ -23,6 +23,10 @@
 //!   named pairs (heading naming them), bit for bit in the JSON; an
 //!   unknown name is the library's error (exit 1), a malformed pair, a
 //!   missing `--alpha-dot` or `--lag along` with it exit 2.
+//! - T1336: the JSON names the lag model at the top (`"lag": "along"`,
+//!   or `"lag": "pairs"` with `lag_pairs`), nothing without the options;
+//!   with plane's equivalent pairs the rest is the plain JSON byte for
+//!   byte.
 
 use std::path::Path;
 use std::process::Output;
@@ -375,4 +379,38 @@ fn lag_pairs_refusals() {
         assert_eq!(text(&out.stdout), "", "{bad:?}");
         assert!(text(&out.stderr).starts_with("error: "), "{bad:?}");
     }
+}
+
+#[test]
+fn json_names_the_lag_model() {
+    let dir = runs_dir();
+    let get = |extra: &[&str]| -> serde_json::Value {
+        let args = [&["derivs", "plane.avl", "--alpha-dot", "--json"][..], extra].concat();
+        serde_json::from_str(&stdout(&dir, &args)).unwrap()
+    };
+    let plain = get(&[]);
+    assert!(plain.get("lag").is_none() && plain.get("lag_pairs").is_none());
+    assert!(get(&["--lag", "x"]).get("lag").is_none());
+    let along = get(&["--lag", "along"]);
+    assert_eq!(along["lag"], "along");
+    assert!(along.get("lag_pairs").is_none());
+    let mut named = get(&["--lag-pairs", "WING:STAB,WING:FIN,STAB:FIN,FIN:STAB"]);
+    assert_eq!(named["lag"], "pairs");
+    assert_eq!(
+        named["lag_pairs"],
+        serde_json::json!([
+            ["WING", "STAB"],
+            ["WING", "FIN"],
+            ["STAB", "FIN"],
+            ["FIN", "STAB"]
+        ])
+    );
+    let o = named.as_object_mut().unwrap();
+    o.remove("lag");
+    o.remove("lag_pairs");
+    assert_eq!(format!("{named}"), format!("{plain}"));
+    // Without --alpha-dot there is no lag key (and the options are refused).
+    let bare: serde_json::Value =
+        serde_json::from_str(&stdout(&dir, &["derivs", "plane.avl", "--json"])).unwrap();
+    assert!(bare.get("lag").is_none());
 }

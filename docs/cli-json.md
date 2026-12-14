@@ -4,9 +4,13 @@ Some `ravl` commands can print their result as JSON for scripts (and later
 the GUI). The output is one JSON object on one line, followed by a newline,
 on standard output. Keys are in alphabetical order. Nothing is printed on
 standard error, and the exit code is the same as without `--json`.
+Each command's schema is in `docs/schema/`; the numbers follow the
+rules of RAVL's geometry JSON (`ravl_geom::json`, schema
+[`schema/geometry.schema.json`](schema/geometry.schema.json)).
 
 ## `ravl check --json <file.avl>` (T193)
 
+Schema: [`schema/check.schema.json`](schema/check.schema.json).
 The JSON output covers the `.avl` file only. The text output also reads
 the run-case file beside it (`<name>.run`, as AVL's start-up does; T628)
 and ends with its warnings and a line such as `vanilla.run: 5 run cases,
@@ -149,6 +153,7 @@ limits, in this order: surfaces (`NFMAX`), strips (`NSMAX`), vortices
 
 ## `ravl mass --json <file.mass>` (T296)
 
+Schema: [`schema/mass.schema.json`](schema/mass.schema.json).
 The mass summary (`ravl mass`, AVL's `MASSHO`) as one object. For `plane.mass`
 beside `plane.avl`:
 
@@ -192,6 +197,7 @@ prefix.
 
 ## `ravl runcases --json <file.run>` (T627)
 
+Schema: [`schema/runcases.schema.json`](schema/runcases.schema.json).
 The run cases (`ravl runcases`) as one object. Numbers follow the geometry
 JSON's rules: the shortest form that reads back to the same bits, and the
 strings `"NaN"`, `"Infinity"` and `"-Infinity"` where JSON has no number.
@@ -329,6 +335,13 @@ For `plane.avl` (trimmed in 3 steps), shortened (`...`):
 ```text
 {"cases":[{"axes":"standard","case":1,"configuration":"Plane Vanilla","controls":[{"deflection":-2.6914097853543155e-17,"name":"aileron"},...],"counts":{"strips":56,"surfaces":5,"vortices":56},"designs":[],"reference":{"Bref":15.0,"Cref":1.0,"Sref":12.0,"xyz":[0.02463,0.0,0.2239]},"state":{"Mach":0.0,"alpha":-0.14549597427473168,...},"surfaces":[...],"title":"-unnamed-","totals":{"CD":0.01103301984417777,...},"trim":[{"alpha":0.0,"beta":0.0,...},...],"warnings":[]}],"file":"plane.avl","run":"plane.run","skipped":[]}
 ```
+
+## `ravl run --json <file.run>` (T1404)
+
+Every run case of the run file, as `ravl solve --case all --run FILE
+--json` gives them, against the same schema
+([`schema/solve.schema.json`](schema/solve.schema.json)); a case whose
+trim fails is listed under `skipped` (exit code 1).
 
 ## `ravl derivs --json <file.avl>` (T735)
 

@@ -2971,3 +2971,45 @@ fn response_and_locus_json_errors() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1404: docs/cli-json.md has a `## \`ravl <sub> --json` section for
+/// every subcommand docs/cli.md lists with a `--json` option, and names
+/// every schema file in docs/schema/ by its path.
+#[test]
+fn cli_json_page_covers_every_json_output() {
+    let read = |rel: &str| {
+        std::fs::read_to_string(workspace_root().join(rel))
+            .unwrap()
+            .replace("\r\n", "\n")
+    };
+    let cli = read("docs/cli.md");
+    let page = read("docs/cli-json.md");
+    let mut current = String::new();
+    let mut with = Vec::new();
+    for line in cli.lines() {
+        if let Some(h) = line.strip_prefix("## `ravl ") {
+            current = h.trim_end_matches('`').to_string();
+        } else if line.starts_with("| `--json` |") {
+            with.push(current.clone());
+        }
+    }
+    assert!(with.len() >= 15, "{with:?}");
+    for sub in &with {
+        assert!(
+            page.contains(&format!("\n## `ravl {sub} --json")),
+            "no section for ravl {sub} --json"
+        );
+    }
+    let mut n = 0;
+    for e in std::fs::read_dir(workspace_root().join("docs/schema")).unwrap() {
+        let name = e.unwrap().file_name().to_string_lossy().into_owned();
+        if name.ends_with(".schema.json") {
+            n += 1;
+            assert!(
+                page.contains(&format!("schema/{name}")),
+                "{name} is not named"
+            );
+        }
+    }
+    assert!(n >= 14, "{n} schemas");
+}

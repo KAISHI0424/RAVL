@@ -500,3 +500,22 @@ $ ravl polars test-polars.avl --alpha 0,4,8 --strips 1,12 -o test-root-tip.csv
 $ ravl polars test-polars.avl --alpha 0,4,8 --mach 0.2 --beta 5 --control flap=5 -o test-flap.csv
 $ ravl polars test-polars.avl --alpha 0,4,8 --polars wing-stab.polars --json -o test-polars.json
 ```
+
+Polar tables measured at low speed (one Mach number, 0) can be read at a
+higher Mach number with the Karman-Tsien rule (RAVL's own, see
+[polars.md](polars.md)): `--karman-tsien` takes each strip's lift
+coefficient back to the table's Mach 0, looks cd and cm up there and
+corrects cm. Without it, a case at Mach 0.5 reads past the tables' Mach
+range on every strip (the warning names them) and uses the Mach-0 rows
+as they are. Here the trimmed elevator moves from 9.867 to 9.737 degrees
+and CDvis from 0.01472 to 0.01469:
+
+```console
+$ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.5 --output test-mach-plain.txt
+$ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.5 --karman-tsien --output test-mach-kt.txt
+```
+
+The rule holds for attached flow below the critical Mach number; past it
+the tables need data measured at that Mach number. Every command that
+takes `--polars` takes `--karman-tsien` too, and `ravl polars` takes it
+for the side file beside the .avl file.

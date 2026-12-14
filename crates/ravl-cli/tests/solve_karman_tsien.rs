@@ -75,3 +75,46 @@ fn karman_tsien_needs_polars() {
         assert!(String::from_utf8_lossy(&out.stderr).contains("--polars"));
     }
 }
+
+/// T1343: the numbers docs/cli-recipes.md quotes for the Karman-Tsien
+/// recipe (test.avl's trimmed case with test.polars at Mach 0.5): the
+/// elevator 9.86748 / 9.73703 degrees, CDvis 0.01472 / 0.01469, and the
+/// Mach warning only without the rule.
+#[test]
+fn recipe_numbers() {
+    let dir = folder("recipe");
+    // The recipe's copy of the samples has test.avl's airfoil file.
+    std::fs::copy(runs_dir().join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    let base = [
+        "solve",
+        "test.avl",
+        "--polars",
+        "test.polars",
+        "--mach",
+        "0.5",
+    ];
+    let plain = ravl(&dir, &base);
+    let kt = ravl(&dir, &[&base[..], &["--karman-tsien"]].concat());
+    for (out, elevator, cdvis, mach_warning) in [
+        (&plain, "9.86748", "0.01472", true),
+        (&kt, "9.73703", "0.01469", false),
+    ] {
+        assert_eq!(out.status.code(), Some(0));
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            text.contains(&format!("   elevator        =   {elevator}\n")),
+            "{text}"
+        );
+        assert!(text.contains(&format!("  CDvis =   {cdvis}  ")), "{text}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(
+            err.contains("Mach number on strips 1-36"),
+            mach_warning,
+            "{err}"
+        );
+    }
+    let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
+    assert!(page.contains("from 9.867 to 9.737 degrees"));
+    assert!(page.contains("CDvis from 0.01472 to 0.01469"));
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -1078,6 +1078,9 @@ pub enum Command {
     /// eigenvalues of its dynamics (as `ravl modes` builds them) over a
     /// sweep of the flight speed or the mass, each mode followed from row
     /// to row, one column pair (real, imaginary) per mode
+    ///
+    /// A row prints - for a mode with no eigenvalue in it (a complex pair
+    /// split, or the value was dropped); --json writes null there
     Locus {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit and the mass, beside it)

@@ -435,6 +435,8 @@ Usage: `ravl response [OPTIONS] --step <SIZE> <FILE>`
 
 Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode
 
+A row prints - for a mode with no eigenvalue in it (a complex pair split, or the value was dropped); --json writes null there
+
 Usage: `ravl locus [OPTIONS] <FILE>`
 
 | Argument | Meaning |

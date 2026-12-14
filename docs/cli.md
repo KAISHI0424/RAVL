@@ -248,6 +248,7 @@ Usage: `ravl modes [OPTIONS] <FILE>`
 | `--lag` | `x, along` | `x` | How --rate-terms measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at each case's alpha and beta |
 | `--lag-pairs` | `<UP:DOWN,...>` |  | With --rate-terms: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, as for ravl derivs), whatever their COMPONENTs (lags in x; RAVL's own) |
 | `--polars` | `<FILE>` |  | Trim each run case with section polar tables (as ravl trim --polars reads them and trims, from a fresh session) before its system is built, so the polars' drag and moments shape the modes |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--animate` | `<DIR>` |  | Instead, write each mode's animation frames of the one run case asked for (time, position and angles, as CSV for a viewer) into DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed from a fresh session as MODE's N does, and list the files with each mode's name (a RAVL addition) |
 | `--dt-frame` | `<SECONDS>` | `0.05` | With --animate: the time between two frames, seconds (the MODE menu's T value DTMOVIE) |
 | `--movie-time` | `<SECONDS>` | `10` | With --animate: the length of the animation, seconds (the MODE menu's T value TMOVIE) |
@@ -406,6 +407,7 @@ Usage: `ravl response [OPTIONS] --step <SIZE> <FILE>`
 | `--lag` | `x, along` | `x` | How --rate-terms measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at the case's alpha and beta |
 | `--lag-pairs` | `<UP:DOWN,...>` |  | With --rate-terms: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, as for ravl derivs), whatever their COMPONENTs (lags in x; RAVL's own) |
 | `--polars` | `<FILE>` |  | Trim the run case with section polar tables (as ravl trim --polars reads them and trims, from a fresh session) before its system is built, as ravl modes --polars does |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `ravl locus`
@@ -429,6 +431,7 @@ Usage: `ravl locus [OPTIONS] <FILE>`
 | `--lag` | `x, along` | `x` | How --rate-terms measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at the case's alpha and beta |
 | `--lag-pairs` | `<UP:DOWN,...>` |  | With --rate-terms: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, as for ravl derivs), whatever their COMPONENTs (lags in x; RAVL's own) |
 | `--polars` | `<FILE>` |  | Trim the run case with section polar tables (as ravl trim --polars reads them and trims, from a fresh session) before its system is built, as ravl modes --polars does |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `ravl polars`

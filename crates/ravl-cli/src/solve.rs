@@ -565,6 +565,19 @@ pub(crate) fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Resul
     Ok(Polars { span, scales })
 }
 
+/// `read_polars`, then the tables read with the Karman-Tsien rule when
+/// `karman_tsien` is set (`--karman-tsien`, T1341).
+pub(crate) fn read_polars_kt(
+    side: &Path,
+    file: &AvlFile,
+    avl_path: &Path,
+    karman_tsien: bool,
+) -> Result<Polars, String> {
+    let mut polars = read_polars(side, file, avl_path)?;
+    polars.span.karman_tsien = karman_tsien;
+    Ok(polars)
+}
+
 /// What a clamp note names, and whether a strip's lookup clamped it.
 type ClampKind = (&'static str, fn(&ravl_aero::polar::Clamped) -> bool);
 

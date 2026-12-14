@@ -520,6 +520,11 @@ pub enum Command {
         /// system is built, so the polars' drag and moments shape the modes
         #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
         polars: Option<PathBuf>,
+        /// With --polars: the polar tables were measured at Mach 0; read
+        /// them with the Karman-Tsien rule at the case's Mach number (each
+        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
+        #[arg(long = "karman-tsien", requires = "polars")]
+        karman_tsien: bool,
         /// Instead, write each mode's animation frames of the one run case
         /// asked for (time, position and angles, as CSV for a viewer) into
         /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
@@ -940,6 +945,11 @@ pub enum Command {
         /// system is built, as ravl modes --polars does
         #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
         polars: Option<PathBuf>,
+        /// With --polars: the polar tables were measured at Mach 0; read
+        /// them with the Karman-Tsien rule at the case's Mach number (each
+        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
+        #[arg(long = "karman-tsien", requires = "polars")]
+        karman_tsien: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]
@@ -1000,6 +1010,11 @@ pub enum Command {
         /// system is built, as ravl modes --polars does
         #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
         polars: Option<PathBuf>,
+        /// With --polars: the polar tables were measured at Mach 0; read
+        /// them with the Karman-Tsien rule at the case's Mach number (each
+        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
+        #[arg(long = "karman-tsien", requires = "polars")]
+        karman_tsien: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]

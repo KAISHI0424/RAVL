@@ -159,7 +159,7 @@ pub fn run(
     eig: Option<&Path>,
     quiet: bool,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
-    polars: Option<&Path>,
+    (polars, karman_tsien): (Option<&Path>, bool),
 ) -> ExitCode {
     let name = path.display().to_string();
     let fail = |msg: String| {
@@ -187,7 +187,7 @@ pub fn run(
     // T1116: each case trimmed with the section polars from a fresh
     // session, as `ravl trim --polars` trims it.
     let outcomes = match polars {
-        Some(side) => match crate::solve::read_polars(side, &loaded.file, path) {
+        Some(side) => match crate::solve::read_polars_kt(side, &loaded.file, path, karman_tsien) {
             Ok(p) => ravl_cli::dynamics::polar_systems(&loaded, &wanted, (&p.span, p.scales)),
             Err(msg) => return fail(msg),
         },

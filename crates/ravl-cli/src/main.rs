@@ -251,6 +251,7 @@ fn run(cli: Cli) -> ExitCode {
             lag,
             lag_pairs,
             polars,
+            karman_tsien,
             quiet,
         } => {
             let swept = match (speed, mass) {
@@ -264,7 +265,7 @@ fn run(cli: Cli) -> ExitCode {
                 case,
                 swept,
                 (approximate, rate_terms, &lag_model(lag, lag_pairs)),
-                polars.as_deref(),
+                (polars.as_deref(), karman_tsien),
                 quiet,
             )
         }
@@ -420,6 +421,7 @@ fn run(cli: Cli) -> ExitCode {
             lag,
             lag_pairs,
             polars,
+            karman_tsien,
             quiet,
         } => {
             let input = match (control, gust) {
@@ -443,7 +445,7 @@ fn run(cli: Cli) -> ExitCode {
                 &input,
                 (time, dt),
                 (degrees, approximate, rate_terms, &lag_model(lag, lag_pairs)),
-                polars.as_deref(),
+                (polars.as_deref(), karman_tsien),
                 quiet,
             )
         }
@@ -459,6 +461,7 @@ fn run(cli: Cli) -> ExitCode {
             lag,
             lag_pairs,
             polars,
+            karman_tsien,
             animate,
             dt_frame,
             movie_time,
@@ -471,7 +474,7 @@ fn run(cli: Cli) -> ExitCode {
                 eig.as_deref(),
                 quiet,
                 (approximate, rate_terms, &lag_model(lag, lag_pairs)),
-                polars.as_deref(),
+                (polars.as_deref(), karman_tsien),
             ),
         },
         Command::Trim {

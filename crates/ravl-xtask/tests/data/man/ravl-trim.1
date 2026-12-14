@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-trim \- Trim one run case of a configuration with AVL\*(Aqs Newton loop (EXEC, as OPER\*(Aqs X command does, also for a case that needs no trim) and print its iteration listing and the total forces (FT)
 .SH SYNOPSIS
-\fBravl trim\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-max\-iterations\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-cl\fR] [\fB\-\-mrf\fR] [\fB\-\-json\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl trim\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-max\-iterations\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-cl\fR] [\fB\-\-mrf\fR] [\fB\-\-json\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Trim one run case of a configuration with AVL\*(Aqs Newton loop (EXEC, as OPER\*(Aqs X command does, also for a case that needs no trim) and print its iteration listing and the total forces (FT)
 .SH OPTIONS
@@ -41,6 +41,9 @@ With \-\-polars: the polar tables were measured at Mach 0; read them with the Ka
 .TP
 \fB\-\-wave\-drag\fR \fI<KAPPA>\fR
 With \-\-polars: add Lock\*(Aqs wave drag, 20 (M \- M_cr)^4 above each strip\*(Aqs Korn critical Mach number (its cl, thickness ratio and quarter\-chord sweep), to its profile drag; KAPPA is Korn\*(Aqs technology factor, 0.87 for a conventional section and 0.95 for a supercritical one (RAVL\*(Aqs own)
+.TP
+\fB\-\-kappa\fR \fI<KAPPA>\fR
+With \-\-karman\-tsien: the technology factor of the critical Mach checks (the warnings and the JSON\*(Aqs strip lists) without \-\-wave\-drag (default 0.87, a conventional section; RAVL\*(Aqs own)
 .TP
 \fB\-\-cl\fR \fI<X>\fR
 Trim alpha to this lift coefficient (CL) instead of the run case\*(Aqs alpha constraint

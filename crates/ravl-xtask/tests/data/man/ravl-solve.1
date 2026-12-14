@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-solve \- Run one run case of a configuration (.avl, with the .run file beside it) and print AVL\*(Aqs total forces (the FT listing)
 .SH SYNOPSIS
-\fBravl solve\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-surfaces\fR] [\fB\-\-strips\fR] [\fB\-\-elements\fR] [\fB\-\-bodies\fR] [\fB\-\-json\fR] [\fB\-\-mrf\fR] [\fB\-\-trace\fR] [\fB\-\-timing\fR] [\fB\-\-listing\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl solve\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-surfaces\fR] [\fB\-\-strips\fR] [\fB\-\-elements\fR] [\fB\-\-bodies\fR] [\fB\-\-json\fR] [\fB\-\-mrf\fR] [\fB\-\-trace\fR] [\fB\-\-timing\fR] [\fB\-\-listing\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration (.avl, with the .run file beside it) and print AVL\*(Aqs total forces (the FT listing)
 .SH OPTIONS
@@ -38,6 +38,9 @@ With \-\-polars: the polar tables were measured at Mach 0; read them with the Ka
 .TP
 \fB\-\-wave\-drag\fR \fI<KAPPA>\fR
 With \-\-polars: add Lock\*(Aqs wave drag, 20 (M \- M_cr)^4 above each strip\*(Aqs Korn critical Mach number (its cl, thickness ratio and quarter\-chord sweep), to its profile drag; KAPPA is Korn\*(Aqs technology factor, 0.87 for a conventional section and 0.95 for a supercritical one (RAVL\*(Aqs own)
+.TP
+\fB\-\-kappa\fR \fI<KAPPA>\fR
+With \-\-karman\-tsien: the technology factor of the critical Mach checks (the warnings and the JSON\*(Aqs strip lists) without \-\-wave\-drag (default 0.87, a conventional section; RAVL\*(Aqs own)
 .TP
 \fB\-\-surfaces\fR
 Also print the forces of each surface (AVL\*(Aqs FN listing)

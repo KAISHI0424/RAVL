@@ -537,6 +537,9 @@ pub struct Listings {
     /// wave drag with Korn's technology factor KAPPA
     /// (`ravl_aero::polar::SpanPolars::wave_drag`).
     pub wave_drag: Option<f64>,
+    /// `ravl solve/trim/grid --karman-tsien --kappa KAPPA` (T1379): the
+    /// critical Mach checks' technology factor without `--wave-drag`.
+    pub kappa: Option<f64>,
     /// `ravl derivs --alpha-dot` (T1106): RAVL's alpha-dot block
     /// (`ravl_aero::operx::alpha_dot_text`) after the ST listing.
     pub alpha_dot: bool,
@@ -1262,7 +1265,9 @@ impl Model<'_> {
             .span
             .wave_drag
             .as_ref()
-            .map_or(KAPPA_CONVENTIONAL, |w| w.kappa);
+            .map_or(self.listings.kappa.unwrap_or(KAPPA_CONVENTIONAL), |w| {
+                w.kappa
+            });
         Ok(strip_critical_machs(self.mesh, &cl, &t, kappa))
     }
 

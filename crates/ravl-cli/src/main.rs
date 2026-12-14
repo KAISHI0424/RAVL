@@ -102,6 +102,7 @@ fn run(cli: Cli) -> ExitCode {
             polars,
             karman_tsien,
             wave_drag,
+            kappa,
         } => solve::run(
             &file,
             case,
@@ -133,6 +134,7 @@ fn run(cli: Cli) -> ExitCode {
                 polars,
                 karman_tsien,
                 wave_drag,
+                kappa,
                 alpha_dot: false,
                 lag_along: false,
                 lag_pairs: Vec::new(),
@@ -201,6 +203,7 @@ fn run(cli: Cli) -> ExitCode {
                 polars,
                 karman_tsien,
                 wave_drag,
+                kappa: None,
                 ..Default::default()
             },
         ),
@@ -243,6 +246,7 @@ fn run(cli: Cli) -> ExitCode {
                 polars,
                 karman_tsien,
                 wave_drag,
+                kappa: None,
                 ..Default::default()
             },
         ),
@@ -345,6 +349,7 @@ fn run(cli: Cli) -> ExitCode {
                     polars,
                     karman_tsien,
                     wave_drag,
+                    kappa: None,
                     ..solve::Listings::default()
                 },
             )
@@ -380,6 +385,7 @@ fn run(cli: Cli) -> ExitCode {
                 polars,
                 karman_tsien,
                 wave_drag,
+                kappa: None,
                 run,
                 ..solve::Listings::default()
             },
@@ -395,6 +401,7 @@ fn run(cli: Cli) -> ExitCode {
             polars,
             karman_tsien,
             wave_drag,
+            kappa,
             derivatives,
             json,
             timing,
@@ -417,6 +424,7 @@ fn run(cli: Cli) -> ExitCode {
                 polars,
                 karman_tsien,
                 wave_drag,
+                kappa,
                 grid: Some(solve::Grid {
                     axes: vary.into_iter().map(|(n, s)| (n, s.values())).collect(),
                     fast,
@@ -516,6 +524,7 @@ fn run(cli: Cli) -> ExitCode {
             polars,
             karman_tsien,
             wave_drag,
+            kappa,
             cl,
             mrf,
             json,
@@ -543,6 +552,7 @@ fn run(cli: Cli) -> ExitCode {
                 polars,
                 karman_tsien,
                 wave_drag,
+                kappa,
                 ..Default::default()
             },
         ),
@@ -586,6 +596,7 @@ fn run(cli: Cli) -> ExitCode {
                 polars,
                 karman_tsien,
                 wave_drag,
+                kappa: None,
                 ..Default::default()
             },
         ),

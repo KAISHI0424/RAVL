@@ -252,6 +252,11 @@ pub enum Command {
         /// a supercritical one (RAVL's own)
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
         wave_drag: Option<f64>,
+        /// With --karman-tsien: the technology factor of the critical Mach
+        /// checks (the warnings and the JSON's strip lists) without
+        /// --wave-drag (default 0.87, a conventional section; RAVL's own)
+        #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag")]
+        kappa: Option<f64>,
         /// Also print the forces of each surface (AVL's FN listing)
         #[arg(long)]
         surfaces: bool,
@@ -638,6 +643,11 @@ pub enum Command {
         /// a supercritical one (RAVL's own)
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
         wave_drag: Option<f64>,
+        /// With --karman-tsien: the technology factor of the critical Mach
+        /// checks (the warnings and the JSON's strip lists) without
+        /// --wave-drag (default 0.87, a conventional section; RAVL's own)
+        #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag")]
+        kappa: Option<f64>,
         /// Trim alpha to this lift coefficient (CL) instead of the run
         /// case's alpha constraint
         #[arg(long, value_name = "X", value_parser = finite, allow_negative_numbers = true, conflicts_with = "alpha")]
@@ -907,6 +917,11 @@ pub enum Command {
         /// (RAVL's own)
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
         wave_drag: Option<f64>,
+        /// With --karman-tsien: the technology factor of the critical Mach
+        /// checks (the warnings and the JSON's strip lists) without
+        /// --wave-drag (default 0.87, a conventional section; RAVL's own)
+        #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag")]
+        kappa: Option<f64>,
         /// Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma
         #[arg(long)]
         derivatives: bool,

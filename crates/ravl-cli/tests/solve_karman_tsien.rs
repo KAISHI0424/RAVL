@@ -284,3 +284,109 @@ fn near_critical_strips_in_json() {
     assert!(plain.get("critical_mach_strips").is_none());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1379: `--kappa 0.95` with `--karman-tsien` sets the critical Mach
+/// checks' factor: at Mach 0.6 `ravl solve --json` names exactly the
+/// strips whose `critical_mach(cl, t/c, sweep, 0.95)` (each strip's
+/// listed cl, `strip_thickness_ratios`, `quarter_chord_sweep`) is below
+/// 0.6, fewer than with 0.87; `ravl trim` names the same strips on stderr;
+/// `ravl grid` takes it; with `--wave-drag` or without `--karman-tsien`
+/// it is refused (exit 2).
+#[test]
+fn kappa_sets_the_critical_checks() {
+    use ravl_aero::compress::{critical_mach, quarter_chord_sweep, strip_thickness_ratios};
+    let dir = folder("kappa");
+    std::fs::copy(runs_dir().join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    let base = ["--polars", "test.polars", "--mach", "0.6", "--karman-tsien"];
+    let solve = |extra: &[&str]| -> serde_json::Value {
+        let args = [&["solve", "test.avl", "--json"][..], &base, extra].concat();
+        let v: serde_json::Value = serde_json::from_str(&stdout(&dir, &args)).unwrap();
+        v["cases"][0].clone()
+    };
+    let named = |c: &serde_json::Value| -> Vec<u64> {
+        c["critical_mach_strips"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n.as_u64().unwrap())
+            .collect()
+    };
+    let c = solve(&["--kappa", "0.95"]);
+    let bytes = std::fs::read(dir.join("test.avl")).unwrap();
+    let file = ravl_geom::input::load_avl_bytes(&bytes, &dir).unwrap();
+    let mesh = ravl_geom::mesh::Mesh::from_avl(&file, &dir, false).unwrap();
+    let t = strip_thickness_ratios(&file, &dir).unwrap();
+    let mut want = Vec::new();
+    let mut j = 0;
+    for surface in c["surfaces"].as_array().unwrap() {
+        for strip in surface["strips"].as_array().unwrap() {
+            let cl = strip["cl"].as_f64().unwrap();
+            if critical_mach(cl, t[j], quarter_chord_sweep(&mesh.strips[j]), 0.95) < 0.6 {
+                want.push(j as u64 + 1);
+            }
+            j += 1;
+        }
+    }
+    assert_eq!(j, mesh.strips.len());
+    assert!(!want.is_empty());
+    assert_eq!(named(&c), want);
+    let conventional = named(&solve(&[]));
+    assert!(conventional.len() > want.len(), "{conventional:?}");
+    // `ravl trim` names the same strips.
+    let out = ravl(
+        &dir,
+        &[&["trim", "test.avl"][..], &base, &["--kappa", "0.95"]].concat(),
+    );
+    assert_eq!(out.status.code(), Some(0));
+    let err = String::from_utf8_lossy(&out.stderr);
+    let solve_err = String::from_utf8_lossy(
+        &ravl(
+            &dir,
+            &[&["solve", "test.avl"][..], &base, &["--kappa", "0.95"]].concat(),
+        )
+        .stderr,
+    )
+    .to_string();
+    let pass = |e: &str| -> String {
+        e.lines()
+            .find(|l| l.contains("passes Korn's critical Mach"))
+            .unwrap()
+            .split(" passes ")
+            .last()
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(pass(&err), pass(&solve_err));
+    // `ravl grid` has no --mach: its states are the run case's (Mach 0).
+    let grid = ravl(
+        &dir,
+        &[
+            "grid",
+            "test.avl",
+            "--vary",
+            "alpha=0:4:2",
+            "--polars",
+            "test.polars",
+            "--karman-tsien",
+            "--kappa",
+            "0.95",
+        ],
+    );
+    assert_eq!(grid.status.code(), Some(0));
+    let extra = ["--kappa", "0.9", "--wave-drag", "0.95"];
+    let out = ravl(&dir, &[&["solve", "test.avl"][..], &base, &extra].concat());
+    assert_eq!(out.status.code(), Some(2));
+    let out = ravl(
+        &dir,
+        &[
+            "solve",
+            "test.avl",
+            "--polars",
+            "test.polars",
+            "--kappa",
+            "0.95",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(2));
+    std::fs::remove_dir_all(dir).unwrap();
+}

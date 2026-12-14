@@ -42,6 +42,9 @@ pub struct State<'a> {
     /// `--critical-mach` (T1348): a last column `mcr`, each row's Korn
     /// critical Mach number.
     pub critical_mach: bool,
+    /// `--wave-drag KAPPA` (T1355): Lock's wave drag added to the strips'
+    /// profile drag.
+    pub wave_drag: Option<f64>,
 }
 
 /// `ravl polars --timing` (T1207): the stage of the sweep's solves (and
@@ -72,6 +75,7 @@ pub fn run(
         timing,
         karman_tsien,
         critical_mach,
+        wave_drag,
     } = state;
     let fail = |msg: String| {
         eprintln!("ravl polars: {msg}");
@@ -188,6 +192,17 @@ pub fn run(
             Err(msg) => return fail(msg),
         },
     };
+    // T1355: Lock's wave drag for the mesh's strips.
+    let wave = match wave_drag {
+        None => None,
+        Some(kappa) => {
+            let dir = path.parent().unwrap_or(Path::new(""));
+            match ravl_aero::polar::WaveDrag::new(&case_files.avl, &loaded.mesh, dir, kappa) {
+                Ok(w) => Some(w),
+                Err(e) => return fail(format!("--wave-drag: {e}")),
+            }
+        }
+    };
     let sweep = Sweep {
         path,
         case: &case_files,
@@ -202,6 +217,7 @@ pub fn run(
         timing,
         karman_tsien,
         critical_mach,
+        wave,
         json,
         explicit: explicit.as_ref(),
     };
@@ -286,6 +302,8 @@ struct Sweep<'a> {
     karman_tsien: bool,
     /// `--critical-mach` (T1348).
     critical_mach: bool,
+    /// `--wave-drag KAPPA` (T1355), built for the mesh.
+    wave: Option<ravl_aero::polar::WaveDrag>,
     json: bool,
     /// `--polars FILE` (T1178), read; `None` for NAME.polars beside the
     /// .avl file.
@@ -320,6 +338,7 @@ impl Sweep<'_> {
             }
         };
         session.polars.karman_tsien = self.karman_tsien;
+        session.polars.wave_drag.clone_from(&self.wave);
         // The run case's state: as given, or trimmed from a fresh session.
         let axes = AxisOptions::default();
         let deldes = self.deldes;
@@ -444,6 +463,10 @@ impl Sweep<'_> {
             );
             if self.karman_tsien {
                 v["karman_tsien"] = serde_json::Value::Bool(true);
+            }
+            // T1355: Lock's wave drag's kappa.
+            if let Some(w) = &self.wave {
+                v["wave_drag"] = crate::solve::number(w.kappa);
             }
             let mut t = v.to_string();
             t.push('\n');

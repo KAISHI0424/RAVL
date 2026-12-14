@@ -589,6 +589,26 @@ pub(crate) fn read_polars_kt(
     Ok(polars)
 }
 
+/// `--wave-drag KAPPA` (T1354, T1355): `polars` with Lock's wave drag
+/// for `mesh`'s strips (the airfoils read beside `avl_path`); unchanged
+/// without a KAPPA.
+pub(crate) fn with_wave_drag(
+    mut polars: Polars,
+    file: &AvlFile,
+    mesh: &Mesh,
+    avl_path: &Path,
+    kappa: Option<f64>,
+) -> Result<Polars, String> {
+    if let Some(kappa) = kappa {
+        let dir = avl_path.parent().unwrap_or(Path::new(""));
+        polars.span.wave_drag = Some(
+            ravl_aero::polar::WaveDrag::new(file, mesh, dir, kappa)
+                .map_err(|e| format!("--wave-drag: {e}"))?,
+        );
+    }
+    Ok(polars)
+}
+
 /// What a clamp note names, and whether a strip's lookup clamped it.
 type ClampKind = (&'static str, fn(&ravl_aero::polar::Clamped) -> bool);
 
@@ -1750,6 +1770,10 @@ impl Model<'_> {
         if self.karman_tsien() {
             out["karman_tsien"] = Value::Bool(true);
         }
+        // T1355: Lock's wave drag's kappa.
+        if let Some(k) = self.listings.wave_drag {
+            out["wave_drag"] = number(k);
+        }
         // T1336: the alpha-dot block's lag model, as `ravl modes` names it.
         if self.listings.alpha_dot {
             if !self.listings.lag_pairs.is_empty() {
@@ -2261,6 +2285,10 @@ impl Model<'_> {
         if self.karman_tsien() {
             v["karman_tsien"] = Value::Bool(true);
         }
+        // T1355: Lock's wave drag's kappa.
+        if let Some(k) = self.listings.wave_drag {
+            v["wave_drag"] = number(k);
+        }
         if let Some(p) = &self.listings.polars {
             v["polars"] = Value::String(p.display().to_string());
             // T1214: the strips whose polar lookups went past a table's
@@ -2471,6 +2499,10 @@ impl Model<'_> {
         // T1350: the tables read with the Karman-Tsien rule.
         if self.karman_tsien() {
             v["karman_tsien"] = Value::Bool(true);
+        }
+        // T1355: Lock's wave drag's kappa.
+        if let Some(k) = self.listings.wave_drag {
+            v["wave_drag"] = number(k);
         }
         format!("{v}\n")
     }

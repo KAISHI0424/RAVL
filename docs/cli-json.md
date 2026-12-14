@@ -263,6 +263,7 @@ The schema is `docs/schema/solve.schema.json`. For `test.avl`, shortened
 | `skipped` | array | One `{"case", "message"}` per case whose trim fails (the text's message, AVL's "Cannot trim" or "Trim convergence failed"); exit code 1 when not empty |
 | `polars` | string | Only with `--polars FILE` (T1101): the side file as given; the totals and strips then hold the section polars' drag and moments |
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T1350): `true`; the polar tables were read with the Karman-Tsien rule at the case's Mach number. The JSON of trim, run, derivs, hinge, shear, loads, grid and modes holds it the same way |
+| `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' profile drag; the other polar commands' JSON (and `ravl polars --json`) holds it the same way |
 
 Each case holds:
 
@@ -508,6 +509,7 @@ rules). The schema is `docs/schema/polars.schema.json`. For a copy of
 | `designs` | object | Every design variable of the case and its value (`--design`, zero otherwise); empty without design variables |
 | `polars` | string | The side file beside the `.avl` file (NAME.polars) |
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T1342): `true`; the tables were read with the Karman-Tsien rule at each strip's Mach number |
+| `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' cd |
 | `alphas` | array | One object per `--alpha` value, in the order given: `alpha` (degrees) and `strips` |
 
 Each strip holds `strip` (its number, from 1), `re` (the Reynolds number),

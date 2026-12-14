@@ -168,6 +168,7 @@ fn run(cli: Cli) -> ExitCode {
             mrf,
             polars,
             karman_tsien,
+            wave_drag,
             json,
         } => solve::run(
             &file,
@@ -199,6 +200,7 @@ fn run(cli: Cli) -> ExitCode {
                 lag_pairs,
                 polars,
                 karman_tsien,
+                wave_drag,
                 ..Default::default()
             },
         ),
@@ -217,6 +219,7 @@ fn run(cli: Cli) -> ExitCode {
             mrf,
             polars,
             karman_tsien,
+            wave_drag,
             json,
         } => solve::run(
             &file,
@@ -239,6 +242,7 @@ fn run(cli: Cli) -> ExitCode {
                 mrf_file: mrf,
                 polars,
                 karman_tsien,
+                wave_drag,
                 ..Default::default()
             },
         ),
@@ -254,6 +258,7 @@ fn run(cli: Cli) -> ExitCode {
             lag_pairs,
             polars,
             karman_tsien,
+            wave_drag,
             quiet,
         } => {
             let swept = match (speed, mass) {
@@ -267,7 +272,7 @@ fn run(cli: Cli) -> ExitCode {
                 case,
                 swept,
                 (approximate, rate_terms, &lag_model(lag, lag_pairs)),
-                (polars.as_deref(), karman_tsien),
+                (polars.as_deref(), karman_tsien, wave_drag),
                 quiet,
             )
         }
@@ -284,6 +289,7 @@ fn run(cli: Cli) -> ExitCode {
             designs,
             timing,
             karman_tsien,
+            wave_drag,
             critical_mach,
             output,
             force,
@@ -301,6 +307,7 @@ fn run(cli: Cli) -> ExitCode {
                 designs: &designs,
                 timing,
                 karman_tsien,
+                wave_drag,
                 critical_mach,
             },
             (output.as_deref(), force),
@@ -312,6 +319,7 @@ fn run(cli: Cli) -> ExitCode {
             json,
             polars,
             karman_tsien,
+            wave_drag,
             designs,
             output,
             force,
@@ -334,6 +342,7 @@ fn run(cli: Cli) -> ExitCode {
                     as_run: true,
                     polars,
                     karman_tsien,
+                    wave_drag,
                     ..solve::Listings::default()
                 },
             )
@@ -345,6 +354,7 @@ fn run(cli: Cli) -> ExitCode {
             q,
             polars,
             karman_tsien,
+            wave_drag,
             designs,
             json,
             resultant,
@@ -367,6 +377,7 @@ fn run(cli: Cli) -> ExitCode {
                 loads_couples: couples,
                 polars,
                 karman_tsien,
+                wave_drag,
                 run,
                 ..solve::Listings::default()
             },
@@ -381,6 +392,7 @@ fn run(cli: Cli) -> ExitCode {
             fast,
             polars,
             karman_tsien,
+            wave_drag,
             derivatives,
             json,
             timing,
@@ -402,6 +414,7 @@ fn run(cli: Cli) -> ExitCode {
                 timing,
                 polars,
                 karman_tsien,
+                wave_drag,
                 grid: Some(solve::Grid {
                     axes: vary.into_iter().map(|(n, s)| (n, s.values())).collect(),
                     fast,
@@ -428,6 +441,7 @@ fn run(cli: Cli) -> ExitCode {
             lag_pairs,
             polars,
             karman_tsien,
+            wave_drag,
             quiet,
         } => {
             let input = match (control, gust) {
@@ -451,7 +465,7 @@ fn run(cli: Cli) -> ExitCode {
                 &input,
                 (time, dt),
                 (degrees, approximate, rate_terms, &lag_model(lag, lag_pairs)),
-                (polars.as_deref(), karman_tsien),
+                (polars.as_deref(), karman_tsien, wave_drag),
                 quiet,
             )
         }
@@ -468,6 +482,7 @@ fn run(cli: Cli) -> ExitCode {
             lag_pairs,
             polars,
             karman_tsien,
+            wave_drag,
             animate,
             dt_frame,
             movie_time,
@@ -480,7 +495,7 @@ fn run(cli: Cli) -> ExitCode {
                 eig.as_deref(),
                 quiet,
                 (approximate, rate_terms, &lag_model(lag, lag_pairs)),
-                (polars.as_deref(), karman_tsien),
+                (polars.as_deref(), karman_tsien, wave_drag),
             ),
         },
         Command::Trim {
@@ -544,6 +559,7 @@ fn run(cli: Cli) -> ExitCode {
             mrf,
             polars,
             karman_tsien,
+            wave_drag,
             json,
         } => solve::run(
             &file,
@@ -567,6 +583,7 @@ fn run(cli: Cli) -> ExitCode {
                 json,
                 polars,
                 karman_tsien,
+                wave_drag,
                 ..Default::default()
             },
         ),

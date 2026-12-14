@@ -481,7 +481,9 @@ values by name, the CSV's numbers bit for bit. With `--polars FILE`,
 `polars` names the side file and `clamped` the strips whose polar lookups
 went past a table's edge at the trimmed state, as `ravl modes --json`
 names them (T1274). `karman_tsien` (true) and `wave_drag` (the kappa) are
-there only with those options.
+there only with those options; with `--karman-tsien`, `critical_mach_strips`
+and `near_critical_strips` name the trimmed state's strips as `ravl solve
+--json` does (T1391).
 
 ## `ravl grid --json <file.avl> --vary ...` (T952)
 

@@ -655,3 +655,62 @@ fn loads_json_names_the_critical_strips() {
     assert!(plain.get("near_critical_strips").is_none());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1391: `ravl response --json` names the critical-Mach strips of its
+/// trimmed case at the top, as `ravl solve --json` does, with and without
+/// `--kappa`, and only with `--karman-tsien`.
+#[test]
+fn response_json_names_the_critical_strips() {
+    let dir = folder("response-json");
+    std::fs::copy(runs_dir().join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    let run = std::fs::read_to_string(dir.join("test.run")).unwrap();
+    let old = " Mach      =   0.00000";
+    assert!(run.contains(old));
+    std::fs::write(
+        dir.join("test.run"),
+        run.replace(old, " Mach      =   0.70000"),
+    )
+    .unwrap();
+    let json =
+        |args: &[&str]| -> serde_json::Value { serde_json::from_str(&stdout(&dir, args)).unwrap() };
+    let response = [
+        "response",
+        "test.avl",
+        "--control",
+        "elevator",
+        "--step",
+        "1",
+        "--time",
+        "0.5",
+        "-q",
+        "--json",
+        "--polars",
+        "test.polars",
+    ];
+    for extra in [&[][..], &["--kappa", "0.95"][..]] {
+        let s = json(
+            &[
+                &[
+                    "solve",
+                    "test.avl",
+                    "--polars",
+                    "test.polars",
+                    "--karman-tsien",
+                    "--json",
+                ][..],
+                extra,
+            ]
+            .concat(),
+        );
+        let r = json(&[&response[..], &["--karman-tsien"], extra].concat());
+        for key in ["critical_mach_strips", "near_critical_strips"] {
+            let want = &s["cases"][0][key];
+            assert!(!want.as_array().unwrap().is_empty(), "{key} {extra:?}");
+            assert_eq!(&r[key], want, "{key} {extra:?}");
+        }
+    }
+    let plain = json(&response);
+    assert!(plain.get("critical_mach_strips").is_none());
+    assert!(plain.get("near_critical_strips").is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}

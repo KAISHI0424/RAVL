@@ -2267,9 +2267,9 @@ fn karman_tsien_key() {
         assert_eq!(check_against(&kt, &s), None, "{args:?}");
         let mut rest = kt.clone();
         rest.as_object_mut().unwrap().remove("karman_tsien");
-        // T1387: loads names them at the top.
+        // T1387, T1391: loads and response name them at the top.
         for key in ["critical_mach_strips", "near_critical_strips"] {
-            if *name == "loads" {
+            if ["loads", "response"].contains(name) {
                 let list = rest.as_object_mut().unwrap().remove(key);
                 assert_eq!(list, Some(json!([])), "{args:?} {key}");
             }

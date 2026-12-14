@@ -401,6 +401,11 @@ pub enum Command {
         /// (RAVL's own)
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
         wave_drag: Option<f64>,
+        /// With --karman-tsien: the technology factor of the critical Mach
+        /// checks (the warnings and the JSON's strip lists) without
+        /// --wave-drag (default 0.87, a conventional section; RAVL's own)
+        #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag")]
+        kappa: Option<f64>,
         /// Print the derivatives of each case as one JSON object instead
         /// (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]
@@ -471,6 +476,11 @@ pub enum Command {
         /// (RAVL's own)
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
         wave_drag: Option<f64>,
+        /// With --karman-tsien: the technology factor of the critical Mach
+        /// checks (the warnings and the JSON's strip lists) without
+        /// --wave-drag (default 0.87, a conventional section; RAVL's own)
+        #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag")]
+        kappa: Option<f64>,
         /// Print the hinge moments of each case as one JSON object
         /// instead (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]
@@ -729,6 +739,11 @@ pub enum Command {
         /// (RAVL's own)
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
         wave_drag: Option<f64>,
+        /// With --karman-tsien: the technology factor of the critical Mach
+        /// checks (the warnings and the JSON's strip lists) without
+        /// --wave-drag (default 0.87, a conventional section; RAVL's own)
+        #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag")]
+        kappa: Option<f64>,
         /// Print each case's shear and bending-moment curves as one JSON
         /// object instead (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]
@@ -774,6 +789,11 @@ pub enum Command {
         /// (RAVL's own)
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
         wave_drag: Option<f64>,
+        /// With --karman-tsien: the technology factor of the critical Mach
+        /// checks (the warnings and the JSON's strip lists) without
+        /// --wave-drag (default 0.87, a conventional section; RAVL's own)
+        #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag")]
+        kappa: Option<f64>,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// DESIGN lines scale) for every run case; may be given once per
         /// design variable (they are zero otherwise, as in AVL)
@@ -833,6 +853,11 @@ pub enum Command {
         /// (RAVL's own)
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
         wave_drag: Option<f64>,
+        /// With --karman-tsien: the technology factor of the critical Mach
+        /// checks (the warnings and the JSON's strip lists) without
+        /// --wave-drag (default 0.87, a conventional section; RAVL's own)
+        #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag")]
+        kappa: Option<f64>,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// DESIGN lines scale); may be given once per design variable
         /// (they are zero otherwise, as in AVL)

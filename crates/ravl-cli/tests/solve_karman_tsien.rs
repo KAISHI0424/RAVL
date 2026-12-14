@@ -439,3 +439,48 @@ fn kappa_recipe_lines() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1381: derivs, hinge, shear, run and loads print the solve's critical
+/// Mach lines and take `--kappa` (test.avl's case at Mach 0.7 with test.polars
+/// and the rule): with `--kappa 0.95` each prints the lines `ravl solve`
+/// prints with it (the command's name aside), which differ from the
+/// default's.
+#[test]
+fn kappa_on_the_listing_commands() {
+    let dir = folder("kappa-commands");
+    std::fs::copy(runs_dir().join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    let run = std::fs::read_to_string(dir.join("test.run")).unwrap();
+    let old = " Mach      =   0.00000";
+    assert!(run.contains(old));
+    std::fs::write(
+        dir.join("t7.run"),
+        run.replace(old, " Mach      =   0.70000"),
+    )
+    .unwrap();
+    let korn = |args: &[&str]| -> Vec<String> {
+        let out = ravl(&dir, args);
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        String::from_utf8_lossy(&out.stderr)
+            .lines()
+            .filter(|l| l.contains("Korn's critical Mach"))
+            .map(|l| l.split_once(": ").unwrap().1.to_string())
+            .collect()
+    };
+    let p = ["--polars", "test.polars", "--karman-tsien"];
+    let k = ["--kappa", "0.95"];
+    let solve = korn(&[&["solve", "test.avl", "--run", "t7.run"][..], &p, &k].concat());
+    let plain = korn(&[&["solve", "test.avl", "--run", "t7.run"][..], &p].concat());
+    assert_eq!(solve.len(), 2);
+    assert_ne!(solve, plain);
+    for cmd in [
+        vec!["derivs", "test.avl", "--run", "t7.run"],
+        vec!["hinge", "test.avl", "--run", "t7.run"],
+        vec!["shear", "test.avl", "--run", "t7.run"],
+        vec!["run", "t7.run", "--avl", "test.avl"],
+        vec!["loads", "test.avl", "--run", "t7.run"],
+    ] {
+        assert_eq!(korn(&[&cmd[..], &p, &k].concat()), solve, "{cmd:?}");
+        assert_eq!(korn(&[&cmd[..], &p].concat()), plain, "{cmd:?}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -171,6 +171,7 @@ fn run(cli: Cli) -> ExitCode {
             polars,
             karman_tsien,
             wave_drag,
+            kappa,
             json,
         } => solve::run(
             &file,
@@ -203,7 +204,7 @@ fn run(cli: Cli) -> ExitCode {
                 polars,
                 karman_tsien,
                 wave_drag,
-                kappa: None,
+                kappa,
                 ..Default::default()
             },
         ),
@@ -223,6 +224,7 @@ fn run(cli: Cli) -> ExitCode {
             polars,
             karman_tsien,
             wave_drag,
+            kappa,
             json,
         } => solve::run(
             &file,
@@ -246,7 +248,7 @@ fn run(cli: Cli) -> ExitCode {
                 polars,
                 karman_tsien,
                 wave_drag,
-                kappa: None,
+                kappa,
                 ..Default::default()
             },
         ),
@@ -326,6 +328,7 @@ fn run(cli: Cli) -> ExitCode {
             polars,
             karman_tsien,
             wave_drag,
+            kappa,
             designs,
             output,
             force,
@@ -349,7 +352,7 @@ fn run(cli: Cli) -> ExitCode {
                     polars,
                     karman_tsien,
                     wave_drag,
-                    kappa: None,
+                    kappa,
                     ..solve::Listings::default()
                 },
             )
@@ -362,6 +365,7 @@ fn run(cli: Cli) -> ExitCode {
             polars,
             karman_tsien,
             wave_drag,
+            kappa,
             designs,
             json,
             resultant,
@@ -385,7 +389,7 @@ fn run(cli: Cli) -> ExitCode {
                 polars,
                 karman_tsien,
                 wave_drag,
-                kappa: None,
+                kappa,
                 run,
                 ..solve::Listings::default()
             },
@@ -572,6 +576,7 @@ fn run(cli: Cli) -> ExitCode {
             polars,
             karman_tsien,
             wave_drag,
+            kappa,
             json,
         } => solve::run(
             &file,
@@ -596,7 +601,7 @@ fn run(cli: Cli) -> ExitCode {
                 polars,
                 karman_tsien,
                 wave_drag,
-                kappa: None,
+                kappa,
                 ..Default::default()
             },
         ),

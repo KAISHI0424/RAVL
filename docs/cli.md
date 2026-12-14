@@ -194,6 +194,7 @@ Usage: `ravl derivs [OPTIONS] <FILE>`
 | `--lag-pairs` | `<UP:DOWN,...>` |  | With --alpha-dot: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, each name's YDUPLICATE image included), whatever their COMPONENTs, instead of every surface behind those of other components (lags in x; RAVL's own) |
 | `--mrf` | `<FILE>` |  | Also write AVL's machine-readable file of the listing printed (ST, SB or SM) into this file (with --case all, every case's in order) |
 | `--polars` | `<FILE>` |  | Solve (and trim) with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (RAVL's own), as ravl solve --polars reads them |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--json` |  |  | Print the derivatives of each case as one JSON object instead (see docs/cli-json.md) |
 | `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |
 | `--force` |  |  | Replace an existing --output file |
@@ -220,6 +221,7 @@ Usage: `ravl hinge [OPTIONS] <FILE>`
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--mrf` | `<FILE>` |  | Also write AVL's machine-readable HM file into this file (with --case all, every case's in order) |
 | `--polars` | `<FILE>` |  | Solve (and trim) with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (RAVL's own), as ravl solve --polars reads them |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--json` |  |  | Print the hinge moments of each case as one JSON object instead (see docs/cli-json.md) |
 | `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |
 | `--force` |  |  | Replace an existing --output file |
@@ -301,6 +303,7 @@ Usage: `ravl shear [OPTIONS] <FILE>`
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--mrf` | `<FILE>` |  | Also write AVL's machine-readable VM file into this file (with --case all, every case's in order) |
 | `--polars` | `<FILE>` |  | Solve (and trim) with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (RAVL's own), as ravl solve --polars reads them |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--json` |  |  | Print each case's shear and bending-moment curves as one JSON object instead (see docs/cli-json.md) |
 | `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |
 | `--force` |  |  | Replace an existing --output file |
@@ -321,6 +324,7 @@ Usage: `ravl run [OPTIONS] <FILE>`
 | `--avl` | `<AVL>` |  | The configuration [default: NAME.avl for the run-case file NAME.run] |
 | `--json` |  |  | Print the run cases' forces as one JSON object instead (as `ravl solve --json`; see docs/cli-json.md) |
 | `--polars` | `<FILE>` |  | Solve (and trim) each run case with section polar tables, as ravl solve --polars reads them |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale) for every run case; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--output` | `<FILE>` |  | Write the output into this file instead of standard output |
 | `--force` |  |  | Replace an existing --output file |
@@ -342,6 +346,7 @@ Usage: `ravl loads [OPTIONS] <FILE>`
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--q` | `<PA>` | `1` | The dynamic pressure that multiplies each force [default: 1, the forces per unit dynamic pressure]; in pascals with the geometry in metres the forces are in newtons |
 | `--polars` | `<FILE>` |  | Solve (and trim) with section polar tables (as ravl solve --polars reads them): the viscous loads then hold each strip's polar drag |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale); may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--json` |  |  | Print the loads as one JSON object instead of the CSV (see docs/cli-json.md); with several run cases, NAME_caseK.json files |
 | `--resultant` |  |  | Also print on stderr the summed force of each kind of load (surface, viscous, body; with --polars the section couples too) and in all, with its moment about the run case's reference point |
@@ -368,6 +373,7 @@ Usage: `ravl grid [OPTIONS] <FILE>`
 | `--states` | `<TABLE.csv>` |  | Instead of --vary, solve the states a table written by ravl grid lists (their alpha, beta, rotation rate and deflections; the Mach number and reference point are the run case's) |
 | `--fast` |  |  | Solve the states in batches with a shared setup (equal to round-off) instead of each alone |
 | `--polars` | `<FILE>` |  | Solve each state with the section polars this side file names (its lines and polar CSVs, as ravl solve --polars reads them): their drag and moments at each strip's Reynolds number |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--derivatives` |  |  | Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma |
 | `--json` |  |  | Print the table as one JSON object instead (see docs/cli-json.md) |
 | `--timing` |  |  | Print on stderr how many states and factorized setups the grid took, and how long each stage took |

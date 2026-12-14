@@ -165,6 +165,7 @@ fn run(cli: Cli) -> ExitCode {
             lag_pairs,
             mrf,
             polars,
+            karman_tsien,
             json,
         } => solve::run(
             &file,
@@ -195,6 +196,7 @@ fn run(cli: Cli) -> ExitCode {
                 lag_along: lag == ravl_cli::cli::LagAxis::Along,
                 lag_pairs,
                 polars,
+                karman_tsien,
                 ..Default::default()
             },
         ),
@@ -212,6 +214,7 @@ fn run(cli: Cli) -> ExitCode {
             designs,
             mrf,
             polars,
+            karman_tsien,
             json,
         } => solve::run(
             &file,
@@ -233,6 +236,7 @@ fn run(cli: Cli) -> ExitCode {
                 json,
                 mrf_file: mrf,
                 polars,
+                karman_tsien,
                 ..Default::default()
             },
         ),
@@ -300,6 +304,7 @@ fn run(cli: Cli) -> ExitCode {
             avl,
             json,
             polars,
+            karman_tsien,
             designs,
             output,
             force,
@@ -321,6 +326,7 @@ fn run(cli: Cli) -> ExitCode {
                     quiet,
                     as_run: true,
                     polars,
+                    karman_tsien,
                     ..solve::Listings::default()
                 },
             )
@@ -331,6 +337,7 @@ fn run(cli: Cli) -> ExitCode {
             run,
             q,
             polars,
+            karman_tsien,
             designs,
             json,
             resultant,
@@ -352,6 +359,7 @@ fn run(cli: Cli) -> ExitCode {
                 loads_resultant: resultant,
                 loads_couples: couples,
                 polars,
+                karman_tsien,
                 run,
                 ..solve::Listings::default()
             },
@@ -365,6 +373,7 @@ fn run(cli: Cli) -> ExitCode {
             states,
             fast,
             polars,
+            karman_tsien,
             derivatives,
             json,
             timing,
@@ -385,6 +394,7 @@ fn run(cli: Cli) -> ExitCode {
                 quiet,
                 timing,
                 polars,
+                karman_tsien,
                 grid: Some(solve::Grid {
                     axes: vary.into_iter().map(|(n, s)| (n, s.values())).collect(),
                     fast,
@@ -522,6 +532,7 @@ fn run(cli: Cli) -> ExitCode {
             designs,
             mrf,
             polars,
+            karman_tsien,
             json,
         } => solve::run(
             &file,
@@ -544,6 +555,7 @@ fn run(cli: Cli) -> ExitCode {
                 mrf_file: mrf,
                 json,
                 polars,
+                karman_tsien,
                 ..Default::default()
             },
         ),

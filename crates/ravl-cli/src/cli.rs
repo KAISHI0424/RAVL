@@ -378,6 +378,11 @@ pub enum Command {
         /// CDCL (RAVL's own), as ravl solve --polars reads them
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// With --polars: the polar tables were measured at Mach 0; read
+        /// them with the Karman-Tsien rule at the case's Mach number (each
+        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
+        #[arg(long = "karman-tsien", requires = "polars")]
+        karman_tsien: bool,
         /// Print the derivatives of each case as one JSON object instead
         /// (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]
@@ -437,6 +442,11 @@ pub enum Command {
         /// CDCL (RAVL's own), as ravl solve --polars reads them
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// With --polars: the polar tables were measured at Mach 0; read
+        /// them with the Karman-Tsien rule at the case's Mach number (each
+        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
+        #[arg(long = "karman-tsien", requires = "polars")]
+        karman_tsien: bool,
         /// Print the hinge moments of each case as one JSON object
         /// instead (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]
@@ -661,6 +671,11 @@ pub enum Command {
         /// CDCL (RAVL's own), as ravl solve --polars reads them
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// With --polars: the polar tables were measured at Mach 0; read
+        /// them with the Karman-Tsien rule at the case's Mach number (each
+        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
+        #[arg(long = "karman-tsien", requires = "polars")]
+        karman_tsien: bool,
         /// Print each case's shear and bending-moment curves as one JSON
         /// object instead (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]
@@ -695,6 +710,11 @@ pub enum Command {
         /// ravl solve --polars reads them
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// With --polars: the polar tables were measured at Mach 0; read
+        /// them with the Karman-Tsien rule at the case's Mach number (each
+        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
+        #[arg(long = "karman-tsien", requires = "polars")]
+        karman_tsien: bool,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// DESIGN lines scale) for every run case; may be given once per
         /// design variable (they are zero otherwise, as in AVL)
@@ -743,6 +763,11 @@ pub enum Command {
         /// polar drag
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// With --polars: the polar tables were measured at Mach 0; read
+        /// them with the Karman-Tsien rule at the case's Mach number (each
+        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
+        #[arg(long = "karman-tsien", requires = "polars")]
+        karman_tsien: bool,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// DESIGN lines scale); may be given once per design variable
         /// (they are zero otherwise, as in AVL)
@@ -815,6 +840,11 @@ pub enum Command {
         /// their drag and moments at each strip's Reynolds number
         #[arg(long, value_name = "FILE", conflicts_with = "fast")]
         polars: Option<PathBuf>,
+        /// With --polars: the polar tables were measured at Mach 0; read
+        /// them with the Karman-Tsien rule at the case's Mach number (each
+        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
+        #[arg(long = "karman-tsien", requires = "polars")]
+        karman_tsien: bool,
         /// Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma
         #[arg(long)]
         derivatives: bool,

@@ -175,3 +175,47 @@ fn recipe_numbers() {
     assert_eq!(format!("{:.0}", 100.0 * rise[6] / plain[6]), "4");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1369: the polar Mach grid (`--karman-tsien --wave-drag 0.95 --vary
+/// mach=0.70:0.82:7`) written as a table and solved again through
+/// `--states` with the same switches gives the same CSV byte for byte, and
+/// each row solved alone (a one-row `--states` table) gives that row byte
+/// for byte.
+#[test]
+fn polar_mach_grid_reads_back() {
+    let dir = folder("states");
+    let run = |extra: &[&str]| -> String {
+        let base = [
+            "grid",
+            "b737.avl",
+            "--polars",
+            "b737.polars",
+            "--karman-tsien",
+            "--wave-drag",
+            "0.95",
+            "-q",
+        ];
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args([&base[..], extra].concat())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{extra:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let csv = run(&["--vary", "mach=0.70:0.82:7"]);
+    assert!(csv.starts_with("alpha,beta,wx,wy,wz,mach,"));
+    std::fs::write(dir.join("states.csv"), &csv).unwrap();
+    assert_eq!(run(&["--states", "states.csv"]), csv);
+    let mut lines = csv.lines();
+    let head = lines.next().unwrap();
+    let rows: Vec<&str> = lines.collect();
+    assert_eq!(rows.len(), 7);
+    for row in rows {
+        let one = format!("{head}\n{row}\n");
+        std::fs::write(dir.join("one.csv"), &one).unwrap();
+        assert_eq!(run(&["--states", "one.csv"]), one);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

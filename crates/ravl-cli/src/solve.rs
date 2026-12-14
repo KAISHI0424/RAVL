@@ -1243,7 +1243,7 @@ impl Model<'_> {
     }
 
     /// `--karman-tsien` (T1344): every strip's Korn critical Mach number
-    /// (conventional kappa, the strip's cl from the spanloading, its
+    /// (conventional kappa, or `--wave-drag`'s (T1363), the strip's cl from the spanloading, its
     /// thickness ratio and quarter-chord sweep); empty without the rule or
     /// in `check --solve`.
     fn critical_machs(
@@ -1268,7 +1268,14 @@ impl Model<'_> {
             .iter()
             .map(|r| r.cl)
             .collect();
-        Ok(strip_critical_machs(self.mesh, &cl, &t, KAPPA_CONVENTIONAL))
+        // T1363: `--wave-drag`'s kappa where it is given, so the strips
+        // named are the ones the rule adds drag to.
+        let kappa = polars
+            .span
+            .wave_drag
+            .as_ref()
+            .map_or(KAPPA_CONVENTIONAL, |w| w.kappa);
+        Ok(strip_critical_machs(self.mesh, &cl, &t, kappa))
     }
 
     /// `ravl grid --karman-tsien` (T1346): one warning naming the strips

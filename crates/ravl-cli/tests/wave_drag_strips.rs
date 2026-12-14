@@ -17,8 +17,8 @@ use ravl_aero::polar::WaveDrag;
 use ravl_geom::mesh::Mesh;
 use ravl_testdata::{runs_dir, workspace_root};
 
-fn folder() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ravl-wave-strips-{}", std::process::id()));
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ravl-wave-strips-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["test.avl", "sd7037.dat"] {
@@ -56,7 +56,7 @@ fn strips(v: &serde_json::Value) -> Vec<serde_json::Value> {
 
 #[test]
 fn strip_cdv_rises_by_the_law() {
-    let dir = folder();
+    let dir = folder("law");
     let base = [
         "solve",
         "test.avl",
@@ -107,5 +107,82 @@ fn strip_cdv_rises_by_the_law() {
     let cdvis = |v: &serde_json::Value| v["cases"][0]["totals"]["CDvis"].as_f64().unwrap();
     let change = cdvis(&waved) - cdvis(&plain);
     assert!((change - sum).abs() <= 1e-12, "{change} {sum}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T1363: with `--wave-drag 0.95` the strips a solve names past Korn's
+/// critical Mach (its JSON `critical_mach_strips` and the stderr line) are
+/// exactly the strips whose cdv the rule raised; without `--wave-drag`
+/// they are the conventional kappa's, a larger set.
+#[test]
+fn named_strips_are_the_raised_ones() {
+    let dir = folder("named");
+    let base = [
+        "solve",
+        "test.avl",
+        "--polars",
+        "test.polars",
+        "--karman-tsien",
+        "--mach",
+        "0.7",
+        "--alpha",
+        "4",
+        "--control",
+        "elevator=11",
+        "--json",
+    ];
+    let wave = [&base[..], &["--wave-drag", "0.95"]].concat();
+    let plain = json(&dir, &base);
+    let waved = json(&dir, &wave);
+    let raised: Vec<u64> = strips(&plain)
+        .iter()
+        .zip(strips(&waved))
+        .filter(|(x, y)| y["cdv"].as_f64().unwrap() > x["cdv"].as_f64().unwrap())
+        .map(|(x, _)| x["number"].as_u64().unwrap())
+        .collect();
+    let named = |v: &serde_json::Value| -> Vec<u64> {
+        v["cases"][0]["critical_mach_strips"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n.as_u64().unwrap())
+            .collect()
+    };
+    assert!(!raised.is_empty());
+    assert_eq!(named(&waved), raised);
+    let conventional = named(&plain);
+    assert!(conventional.len() > raised.len(), "{conventional:?}");
+    assert!(raised.iter().all(|j| conventional.contains(j)));
+    // The stderr line names the same strips.
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args(&wave[..wave.len()])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    let line = err
+        .lines()
+        .find(|l| l.contains("passes Korn's critical Mach"))
+        .unwrap();
+    let list = line
+        .split(" on ")
+        .last()
+        .unwrap()
+        .split(" (")
+        .next()
+        .unwrap();
+    let mut listed = Vec::new();
+    for part in list
+        .trim_start_matches("strips ")
+        .trim_start_matches("strip ")
+        .split(", ")
+    {
+        match part.split_once('-') {
+            Some((a, b)) => listed.extend(a.parse::<u64>().unwrap()..=b.parse::<u64>().unwrap()),
+            None => listed.push(part.parse::<u64>().unwrap()),
+        }
+    }
+    assert_eq!(listed, raised, "{line}");
     std::fs::remove_dir_all(dir).unwrap();
 }

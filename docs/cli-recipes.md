@@ -252,6 +252,31 @@ quit
 $ ravl replay plane.avl plane-switches.keys
 ```
 
+With `LA` on as well (`tests/data/polars/plane-switches-la.keys`), the
+block's heading and MODE's RAVL line say the lags are along the
+freestream:
+
+```text
+oper
+o
+ad
+rt
+la
+
+x
+st
+
+
+mode
+n
+
+quit
+```
+
+```console
+$ ravl replay plane.avl plane-switches-la.keys
+```
+
 The same numbers from the command line: `ravl derivs --alpha-dot`
 appends the block to each ST listing, and `ravl modes --rate-terms`
 lists the eigenvalues of the system with the rate terms (with

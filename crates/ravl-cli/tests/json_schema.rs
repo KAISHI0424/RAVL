@@ -2788,3 +2788,59 @@ fn response_doublet_outputs() {
     assert!(differs, "the doublet turns after its half period");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1401: `ravl locus --json` with `--rate-terms` and with
+/// `--approximate` prints as each table does, and differs from the plain
+/// sweep's JSON (the options reach the JSON path).
+#[test]
+fn locus_options_reach_the_json() {
+    let dir = std::env::temp_dir().join(format!("ravl-json-locus-opt-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
+    std::fs::copy(
+        workspace_root().join("tests/data/polars/test.run"),
+        dir.join("test.run"),
+    )
+    .unwrap();
+    let run = |args: &[&str]| -> String {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let base = ["locus", "test.avl", "--speed", "20:30:3", "-q"];
+    let plain: Value = serde_json::from_str(&run(&[&base[..], &["--json"]].concat())).unwrap();
+    for option in ["--rate-terms", "--approximate"] {
+        let args = [&base[..], &[option]].concat();
+        let table = run(&args);
+        let v: Value = serde_json::from_str(&run(&[&args[..], &["--json"]].concat())).unwrap();
+        assert_eq!(
+            check_against(&v, &schema("locus.schema.json")),
+            None,
+            "{option}"
+        );
+        let columns: Vec<&str> = v["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c.as_str().unwrap())
+            .collect();
+        for (i, line) in table.lines().skip(2).enumerate() {
+            for (j, cell) in line.split_whitespace().enumerate() {
+                let printed = match v["series"][columns[j]][i].as_f64() {
+                    None => "-".to_string(),
+                    Some(x) if j == 0 => format!("{x:.6e}"),
+                    Some(x) => format!("{x:.7e}"),
+                };
+                assert_eq!(printed, cell, "{option} row {i} {}", columns[j]);
+            }
+        }
+        assert_ne!(v["series"], plain["series"], "{option}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

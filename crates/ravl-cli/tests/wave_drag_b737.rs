@@ -558,3 +558,50 @@ fn grid_band_is_the_states_union() {
     assert_eq!(strips_of(band), union, "{band}");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1388: with `--wave-drag 0.95`, the critical-Mach lists of
+/// `ravl derivs`, `hinge`, `shear` (each case) and `loads --json` (at the
+/// top) use the wave drag's kappa, as `ravl solve --json` does (T1363):
+/// b737's run case at Mach 0.78, each command's lists equal solve's, and
+/// solve's differ from the default kappa's.
+#[test]
+fn listings_use_the_wave_kappa() {
+    let dir = folder("listings");
+    let run = std::fs::read_to_string(dir.join("b737.run")).unwrap();
+    let old = " Mach      =  0.700000";
+    assert!(run.contains(old));
+    std::fs::write(
+        dir.join("b737.run"),
+        run.replace(old, " Mach      =  0.780000"),
+    )
+    .unwrap();
+    let base = [
+        "b737.avl",
+        "--polars",
+        "b737.polars",
+        "--karman-tsien",
+        "--json",
+    ];
+    let lists = |command: &str, extra: &[&str]| -> (serde_json::Value, serde_json::Value) {
+        let v = json(&dir, &[&[command][..], &base, extra].concat());
+        let x = if command == "loads" {
+            v
+        } else {
+            v["cases"][0].clone()
+        };
+        (
+            x["critical_mach_strips"].clone(),
+            x["near_critical_strips"].clone(),
+        )
+    };
+    let plain = lists("solve", &[]);
+    let waved = lists("solve", &["--wave-drag", "0.95"]);
+    assert!(!waved.0.as_array().unwrap().is_empty());
+    assert!(!waved.1.as_array().unwrap().is_empty());
+    assert_ne!(plain, waved);
+    for command in ["derivs", "hinge", "shear", "loads"] {
+        assert_eq!(lists(command, &["--wave-drag", "0.95"]), waved, "{command}");
+        assert_eq!(lists(command, &[]), plain, "{command}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

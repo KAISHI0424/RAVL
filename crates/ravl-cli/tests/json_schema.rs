@@ -2173,6 +2173,11 @@ fn polars_critical_mach_output() {
     let mut bad = v.clone();
     bad["alphas"][1]["strips"][0]["cdw"] = json!("0");
     assert!(check_against(&bad, &s).is_some());
+    // T1377: the kappa of the mcr values.
+    assert_eq!(v["kappa"], json!(0.87));
+    let mut bad = v.clone();
+    bad["kappa"] = json!("0.87");
+    assert!(check_against(&bad, &s).is_some());
     std::fs::remove_dir_all(dir).unwrap();
 }
 

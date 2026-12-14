@@ -468,6 +468,14 @@ impl Sweep<'_> {
             if let Some(w) = &self.wave {
                 v["wave_drag"] = crate::solve::number(w.kappa);
             }
+            // T1377: the kappa the `mcr` values use (T1362).
+            if self.critical_mach {
+                v["kappa"] = crate::solve::number(
+                    self.wave
+                        .as_ref()
+                        .map_or(ravl_aero::compress::KAPPA_CONVENTIONAL, |w| w.kappa),
+                );
+            }
             let mut t = v.to_string();
             t.push('\n');
             t

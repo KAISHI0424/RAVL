@@ -236,3 +236,23 @@ fn mcr_uses_the_wave_kappa() {
     assert_eq!(lower, r.len());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1377: `ravl polars --json --critical-mach` holds `kappa`, the factor
+/// the mcr values use: 0.87 alone, 0.95 with `--wave-drag 0.95`; no key
+/// without `--critical-mach`.
+#[test]
+fn json_names_the_kappa() {
+    let dir = folder("kappa-json", "0.70000");
+    let get = |extra: &[&str]| -> serde_json::Value {
+        let base = ["polars", "test.avl", "--alpha", "0,4", "-q", "--json"];
+        serde_json::from_str(&stdout(&dir, &[&base[..], extra].concat())).unwrap()
+    };
+    assert_eq!(get(&["--critical-mach"])["kappa"], serde_json::json!(0.87));
+    assert_eq!(
+        get(&["--critical-mach", "--wave-drag", "0.95"])["kappa"],
+        serde_json::json!(0.95)
+    );
+    assert!(get(&[]).get("kappa").is_none());
+    assert!(get(&["--wave-drag", "0.95"]).get("kappa").is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}

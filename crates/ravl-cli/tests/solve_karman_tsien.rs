@@ -390,3 +390,52 @@ fn kappa_sets_the_critical_checks() {
     assert_eq!(out.status.code(), Some(2));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1380: the lines docs/cli-recipes.md quotes for the kappa recipe
+/// (test.avl's trimmed case with test.polars at Mach 0.6 with the rule),
+/// exactly: the default's and `--kappa 0.95`'s.
+#[test]
+fn kappa_recipe_lines() {
+    let dir = folder("kappa-recipe");
+    std::fs::copy(runs_dir().join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    let lines = |extra: &[&str]| -> Vec<String> {
+        let args = [
+            &[
+                "solve",
+                "test.avl",
+                "--polars",
+                "test.polars",
+                "--mach",
+                "0.6",
+                "--karman-tsien",
+            ][..],
+            extra,
+        ]
+        .concat();
+        let out = ravl(&dir, &args);
+        assert_eq!(out.status.code(), Some(0));
+        String::from_utf8_lossy(&out.stderr)
+            .lines()
+            .filter(|l| l.contains("Korn's critical Mach"))
+            .map(str::to_string)
+            .collect()
+    };
+    let head = "ravl solve: warning: run case 1 of test.avl: Mach 0.6";
+    let past = "(the Karman-Tsien rule no longer holds there)";
+    let near = "(drag rise is near)";
+    assert_eq!(
+        lines(&[]),
+        [
+            format!("{head} passes Korn's critical Mach on strips 1-11, 13-23 {past}"),
+            format!("{head} is within 0.05 of Korn's critical Mach on strips 12, 24 {near}"),
+        ]
+    );
+    assert_eq!(
+        lines(&["--kappa", "0.95"]),
+        [
+            format!("{head} passes Korn's critical Mach on strips 1-8, 13-20 {past}"),
+            format!("{head} is within 0.05 of Korn's critical Mach on strips 9-10, 21-22 {near}"),
+        ]
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}

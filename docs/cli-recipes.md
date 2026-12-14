@@ -542,6 +542,17 @@ holds there)`):
 $ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsien --output test-mach-07.txt
 ```
 
+The check takes a conventional section's kappa 0.87; `--kappa 0.95`
+takes a supercritical one's, whose critical Mach numbers are higher. At
+Mach 0.6 the default names strips 1-11 and 13-23 past their critical
+Mach number and 12 and 24 near it; with `--kappa 0.95` strips 1-8 and
+13-20 are past and 9-10 and 21-22 near:
+
+```console
+$ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.6 --karman-tsien --output test-mach-06.txt
+$ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.6 --karman-tsien --kappa 0.95 --output test-mach-06-sc.txt
+```
+
 `--wave-drag KAPPA` adds Lock's wave drag, `20 (M - M_cr)^4`, to the
 profile drag of each strip past its critical Mach number (KAPPA is
 Korn's technology factor: 0.87 for a conventional section, 0.95 for a

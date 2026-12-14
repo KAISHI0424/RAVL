@@ -1199,7 +1199,7 @@ impl Model<'_> {
 
     /// `--karman-tsien` (T1344): one warning naming the strips whose
     /// Korn critical Mach number the solve's Mach number passes
-    /// ([`Model::critical_strips`]), where the rule no longer holds.
+    /// ([`Model::critical_machs`] passed), where the rule no longer holds.
     fn warn_critical_mach(
         &self,
         case: usize,
@@ -1228,26 +1228,6 @@ impl Model<'_> {
             );
         }
         Ok(())
-    }
-
-    /// `--karman-tsien` (T1344): the strips (from 1) whose Korn critical
-    /// Mach number (`ravl_aero::compress::critical_mach`, conventional
-    /// kappa, the strip's cl from the spanloading and its thickness ratio,
-    /// its quarter-chord sweep) the state's Mach number passes; none
-    /// without the rule or in `check --solve`.
-    fn critical_strips(
-        &self,
-        case: usize,
-        point: &ravl_aero::OperatingPoint,
-        solution: &ravl_aero::Solution,
-    ) -> Result<Vec<usize>, Stop> {
-        Ok(self
-            .critical_machs(case, point, solution)?
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| point.mach > **m)
-            .map(|(j, _)| j + 1)
-            .collect())
     }
 
     /// `--karman-tsien` (T1344): every strip's Korn critical Mach number
@@ -1975,8 +1955,12 @@ impl Model<'_> {
         // T1347: with `--karman-tsien`, the strips past Korn's critical
         // Mach (the warning's strips).
         if self.karman_tsien() {
-            case["critical_mach_strips"] =
-                json!(self.critical_strips(s.case, &s.point, &s.solution)?);
+            let machs = self.critical_machs(s.case, &s.point, &s.solution)?;
+            let (past, near) = critical_bands(&machs, s.point.mach);
+            case["critical_mach_strips"] = json!(past);
+            // T1376: the strips within CRITICAL_BAND below theirs (the
+            // second warning's strips).
+            case["near_critical_strips"] = json!(near);
         }
         Ok(case)
     }

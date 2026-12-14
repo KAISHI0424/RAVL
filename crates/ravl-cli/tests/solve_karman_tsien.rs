@@ -235,3 +235,52 @@ fn critical_mach_band_warning() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1376: `ravl solve --json --karman-tsien` cases hold
+/// `near_critical_strips`, the strips the band line names (none at Mach
+/// 0.45, 1-9 and 13-21 at 0.5, 12 and 24 at 0.6, 27-30 and 33-36 at 0.7;
+/// T1045's lines), next to `critical_mach_strips`; without the switch
+/// neither key.
+#[test]
+fn near_critical_strips_in_json() {
+    let dir = folder("near-json");
+    std::fs::copy(runs_dir().join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    let case = |mach: &str, kt: bool| -> serde_json::Value {
+        let mut args = vec![
+            "solve",
+            "test.avl",
+            "--polars",
+            "test.polars",
+            "--mach",
+            mach,
+            "--json",
+        ];
+        if kt {
+            args.push("--karman-tsien");
+        }
+        let v: serde_json::Value = serde_json::from_str(&stdout(&dir, &args)).unwrap();
+        v["cases"][0].clone()
+    };
+    let list = |c: &serde_json::Value| -> Vec<u64> {
+        c["near_critical_strips"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n.as_u64().unwrap())
+            .collect()
+    };
+    let span = |a: u64, b: u64| (a..=b).collect::<Vec<u64>>();
+    assert!(list(&case("0.45", true)).is_empty());
+    assert_eq!(
+        list(&case("0.5", true)),
+        [span(1, 9), span(13, 21)].concat()
+    );
+    assert_eq!(list(&case("0.6", true)), vec![12, 24]);
+    let c = case("0.7", true);
+    assert_eq!(list(&c), [span(27, 30), span(33, 36)].concat());
+    assert_eq!(c["critical_mach_strips"], serde_json::json!(span(1, 24)));
+    let plain = case("0.7", false);
+    assert!(plain.get("near_critical_strips").is_none());
+    assert!(plain.get("critical_mach_strips").is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}

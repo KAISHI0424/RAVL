@@ -2244,14 +2244,16 @@ fn karman_tsien_key() {
         assert_eq!(check_against(&kt, &s), None, "{args:?}");
         let mut rest = kt.clone();
         rest.as_object_mut().unwrap().remove("karman_tsien");
-        // T1347: the listings' cases also name the strips past the
-        // critical Mach (none at Mach 0).
+        // T1347, T1376: the listings' cases also name the strips past the
+        // critical Mach and near it (none at Mach 0).
         if let Some(cases) = rest.get_mut("cases").and_then(Value::as_array_mut) {
             for case in cases {
-                if let Some(o) = case.as_object_mut()
-                    && let Some(list) = o.remove("critical_mach_strips")
-                {
-                    assert_eq!(list, json!([]), "{args:?}");
+                for key in ["critical_mach_strips", "near_critical_strips"] {
+                    if let Some(o) = case.as_object_mut()
+                        && let Some(list) = o.remove(key)
+                    {
+                        assert_eq!(list, json!([]), "{args:?} {key}");
+                    }
                 }
             }
         }

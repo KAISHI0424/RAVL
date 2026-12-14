@@ -2903,3 +2903,71 @@ fn response_options_reach_the_json() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1403: with `--json`, `ravl response` and `ravl locus` fail as they do
+/// without it: a missing run case, an unknown control and an unreadable
+/// side file give exit code 1, empty stdout and the same stderr.
+#[test]
+fn response_and_locus_json_errors() {
+    let dir = std::env::temp_dir().join(format!("ravl-json-errors-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
+    std::fs::copy(
+        workspace_root().join("tests/data/polars/test.run"),
+        dir.join("test.run"),
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let step = ["--control", "elevator", "--step", "1", "-q"];
+    let cases: Vec<Vec<&str>> = vec![
+        [&["response", "test.avl", "--case", "9"][..], &step].concat(),
+        vec![
+            "response",
+            "test.avl",
+            "--control",
+            "nope",
+            "--step",
+            "1",
+            "-q",
+        ],
+        [
+            &["response", "test.avl", "--polars", "missing.polars"][..],
+            &step,
+        ]
+        .concat(),
+        vec![
+            "locus", "test.avl", "--speed", "20:30:2", "--case", "9", "-q",
+        ],
+        vec![
+            "locus",
+            "test.avl",
+            "--speed",
+            "20:30:2",
+            "--polars",
+            "missing.polars",
+            "-q",
+        ],
+    ];
+    for args in &cases {
+        let plain = run(args);
+        let json = run(&[&args[..], &["--json"]].concat());
+        assert_eq!(plain.status.code(), Some(1), "{args:?}");
+        assert_eq!(json.status.code(), Some(1), "{args:?}");
+        assert!(json.stdout.is_empty(), "{args:?}");
+        assert!(!plain.stderr.is_empty(), "{args:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&json.stderr),
+            String::from_utf8_lossy(&plain.stderr),
+            "{args:?}"
+        );
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

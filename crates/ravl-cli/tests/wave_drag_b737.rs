@@ -387,3 +387,69 @@ fn grid_json_recipe_numbers() {
     assert_eq!(list(6).len(), 50);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1373: the b737 Mach grid's stderr, exactly: the base state's clamp
+/// and band lines (its trim at the run case's Mach 0.7, kappa 0.95), the
+/// grid's clamp line, and one line naming the union of the rows'
+/// `critical_mach_strips`.
+#[test]
+fn grid_warning_lines() {
+    let dir = folder("lines");
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args([
+            "grid",
+            "b737.avl",
+            "--polars",
+            "b737.polars",
+            "--karman-tsien",
+            "--wave-drag",
+            "0.95",
+            "--vary",
+            "mach=0.70:0.82:7",
+            "--json",
+            "-q",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let w = "ravl grid: warning: run case 1 of b737.avl";
+    let clamp = format!(
+        "{w}: section polars read past their tables' edges (Reynolds number on strips 1-52)"
+    );
+    let want = [
+        clamp.clone(),
+        format!(
+            "{w}: Mach 0.7 is within 0.05 of Korn's critical Mach on strips 9-21, 35-47 (drag rise is near)"
+        ),
+        clamp,
+        format!(
+            "{w}: states of the grid pass Korn's critical Mach on strips 1-23, 27-49, 114-115, 126-127 (the Karman-Tsien rule no longer holds there)"
+        ),
+    ];
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(err.lines().collect::<Vec<_>>(), want);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let mut union: Vec<u64> = v["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|r| {
+            r["critical_mach_strips"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|n| n.as_u64().unwrap())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    union.sort_unstable();
+    union.dedup();
+    let listed: Vec<u64> = (1..=23)
+        .chain(27..=49)
+        .chain([114, 115, 126, 127])
+        .collect();
+    assert_eq!(union, listed);
+    std::fs::remove_dir_all(dir).unwrap();
+}

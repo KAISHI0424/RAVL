@@ -824,6 +824,73 @@ pub fn read_sweep_file_csv(text: &str) -> Result<SweepFileTable, SweepCsvError> 
     Ok(table)
 }
 
+/// One output column's range in a [`SweepSummary`]: the least and the
+/// greatest value with their rows (from 1, in the file's order; the first
+/// such row on a tie), `None` when no solved row has a number there.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ColumnRange {
+    /// The output column's name.
+    pub name: String,
+    /// The least value and its row.
+    pub least: Option<(f64, usize)>,
+    /// The greatest value and its row.
+    pub greatest: Option<(f64, usize)>,
+}
+
+/// What [`sweep_summary`] gives.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SweepSummary {
+    /// Rows whose state was solved.
+    pub solved: usize,
+    /// Rows whose state failed.
+    pub failed: usize,
+    /// Each output column's range over the solved rows, in column order.
+    pub columns: Vec<ColumnRange>,
+}
+
+/// A summary of [`sweep_file_csv`]'s text (T1254): how many states were
+/// solved and how many failed, and each output column's least and
+/// greatest value with its row. NaN values (a derivative AVL leaves
+/// undefined) take no part in the ranges.
+///
+/// # Errors
+/// As [`read_sweep_file_csv`].
+pub fn sweep_summary(text: &str) -> Result<SweepSummary, SweepCsvError> {
+    let t = read_sweep_file_csv(text)?;
+    let mut columns: Vec<ColumnRange> = t
+        .outputs
+        .iter()
+        .map(|name| ColumnRange {
+            name: name.clone(),
+            least: None,
+            greatest: None,
+        })
+        .collect();
+    let mut solved = 0;
+    for (k, r) in t.rows.iter().enumerate() {
+        let Ok(values) = &r.result else {
+            continue;
+        };
+        solved += 1;
+        for (c, &v) in columns.iter_mut().zip(values) {
+            if v.is_nan() {
+                continue;
+            }
+            if c.least.is_none_or(|(m, _)| v < m) {
+                c.least = Some((v, k + 1));
+            }
+            if c.greatest.is_none_or(|(m, _)| v > m) {
+                c.greatest = Some((v, k + 1));
+            }
+        }
+    }
+    Ok(SweepSummary {
+        solved,
+        failed: t.rows.len() - solved,
+        columns,
+    })
+}
+
 /// Why [`run_sweep_file`] stopped.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RunSweepError {

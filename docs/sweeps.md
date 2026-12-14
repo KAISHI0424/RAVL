@@ -116,7 +116,9 @@ The `ravl sweep` command only wires it up. `read_sweep_file_csv` reads the
 text back into a `SweepFileTable` (parameter paths, output columns, each
 row's values and outputs bit for bit or its error text), for scripts and
 the sweep editor; a ragged row or a bad header is a `SweepCsvError` with
-its line.
+its line. `sweep_summary` reads the same text and gives a `SweepSummary`: the
+solved and failed row counts and, per output column, a `ColumnRange` with
+the least and greatest value and its row (from 1; NaN takes no part, the first row wins a tie).
 
 ## From the command line
 

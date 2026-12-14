@@ -39,6 +39,9 @@ pub struct State<'a> {
     /// `--karman-tsien` (T1342): the tables read with the Karman-Tsien
     /// rule at each strip's Mach number.
     pub karman_tsien: bool,
+    /// `--critical-mach` (T1348): a last column `mcr`, each row's Korn
+    /// critical Mach number.
+    pub critical_mach: bool,
 }
 
 /// `ravl polars --timing` (T1207): the stage of the sweep's solves (and
@@ -68,6 +71,7 @@ pub fn run(
         designs,
         timing,
         karman_tsien,
+        critical_mach,
     } = state;
     let fail = |msg: String| {
         eprintln!("ravl polars: {msg}");
@@ -197,6 +201,7 @@ pub fn run(
         deldes: &deldes,
         timing,
         karman_tsien,
+        critical_mach,
         json,
         explicit: explicit.as_ref(),
     };
@@ -279,6 +284,8 @@ struct Sweep<'a> {
     timing: bool,
     /// `--karman-tsien` (T1342).
     karman_tsien: bool,
+    /// `--critical-mach` (T1348).
+    critical_mach: bool,
     json: bool,
     /// `--polars FILE` (T1178), read; `None` for NAME.polars beside the
     /// .avl file.
@@ -396,6 +403,12 @@ impl Sweep<'_> {
                 );
             }
         }
+        // T1348: each row's Korn critical Mach number.
+        let csv = if self.critical_mach {
+            with_critical_mach(&csv, file, mesh, path)?
+        } else {
+            csv
+        };
         // T1177: only the strips asked for, in their order.
         let csv = match self.strips {
             None => csv,
@@ -441,6 +454,38 @@ impl Sweep<'_> {
     }
 }
 
+/// `--critical-mach` (T1348): `csv` with a last column `mcr`, each row's
+/// Korn critical Mach number (`ravl_aero::compress::critical_mach` of the
+/// row's cl, the strip's thickness ratio and quarter-chord sweep,
+/// conventional kappa).
+fn with_critical_mach(
+    csv: &str,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &Mesh,
+    path: &Path,
+) -> Result<String, String> {
+    use ravl_aero::compress::{
+        KAPPA_CONVENTIONAL, critical_mach, quarter_chord_sweep, strip_thickness_ratios,
+    };
+    let dir = path.parent().unwrap_or(Path::new(""));
+    let t = strip_thickness_ratios(file, dir).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut lines = csv.lines();
+    let mut out = format!("{},mcr\n", lines.next().unwrap_or_default());
+    for row in lines {
+        let f: Vec<&str> = row.split(',').collect();
+        let j = f[0].parse::<usize>().expect("the CSV's strip") - 1;
+        let cl = f[4].parse::<f64>().expect("the CSV's cl");
+        let mcr = critical_mach(
+            cl,
+            t[j],
+            quarter_chord_sweep(&mesh.strips[j]),
+            KAPPA_CONVENTIONAL,
+        );
+        out.push_str(&format!("{row},{mcr}\n"));
+    }
+    Ok(out)
+}
+
 /// The sweep's CSV as `ravl polars --json` gives it (T1166,
 /// docs/schema/polars.schema.json): one object per alpha, in the order
 /// given, its `alpha` the value given, with every strip's numbers as the
@@ -481,6 +526,10 @@ fn polars_json(
             (8, "table_cm"),
         ] {
             strip.insert(key.into(), num(i));
+        }
+        // T1348: with --critical-mach.
+        if f.len() > 9 {
+            strip.insert("mcr".into(), num(9));
         }
         alphas[k % n_alpha].push(Value::Object(strip));
     }

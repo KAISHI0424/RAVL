@@ -1049,6 +1049,11 @@ pub enum Command {
         /// number: the tables were measured at Mach 0 (RAVL's own)
         #[arg(long = "karman-tsien")]
         karman_tsien: bool,
+        /// Add a last column mcr: each row's critical Mach number from
+        /// Korn's equation (its cl, the strip's thickness ratio and
+        /// quarter-chord sweep, a conventional section; RAVL's own)
+        #[arg(long = "critical-mach")]
+        critical_mach: bool,
         /// Only these strips' rows (numbers from 1 and ranges, such as
         /// 1-3,7), in the order given
         #[arg(long, value_name = "LIST", value_parser = strips_arg)]

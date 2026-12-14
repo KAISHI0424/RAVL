@@ -118,6 +118,10 @@
         },
         "table_cm": {
           "$ref": "#/$defs/table"
+        },
+        "mcr": {
+          "description": "Only with --critical-mach (T1348): the strip's critical Mach number from Korn's equation at this cl",
+          "$ref": "#/$defs/number"
         }
       },
       "required": [

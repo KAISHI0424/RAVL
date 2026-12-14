@@ -512,7 +512,8 @@ rules). The schema is `docs/schema/polars.schema.json`. For a copy of
 Each strip holds `strip` (its number, from 1), `re` (the Reynolds number),
 `mach`, `cl`, `cd` and `cm` (the strip's coefficients with the polars),
 and `table_cd` and `table_cm` (its section table's cd and cm at that cl,
-or null for a strip without a table).
+or null for a strip without a table). With `--critical-mach` each strip also holds `mcr`, its critical Mach
+number from Korn's equation at that cl (T1348).
 
 ## `ravl loads --json <file.avl>` (T1210)
 

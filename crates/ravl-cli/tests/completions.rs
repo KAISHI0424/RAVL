@@ -86,6 +86,7 @@ fn polars_options_complete() {
         "run",
         "polars",
         "karman-tsien",
+        "critical-mach",
         "strips",
         "alpha",
         "mach",

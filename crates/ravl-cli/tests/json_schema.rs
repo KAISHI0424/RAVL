@@ -2097,3 +2097,45 @@ fn solve_critical_mach_strips_output() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1348: `ravl polars --json --critical-mach` (test.avl with test.polars
+/// beside it) passes polars.schema.json with each strip's `mcr`; a string
+/// `mcr` fails it.
+#[test]
+fn polars_critical_mach_output() {
+    let s = schema("polars.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-polars-mcr-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    for f in ["test.run", "test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(
+            workspace_root().join("tests/data/polars").join(f),
+            dir.join(f),
+        )
+        .unwrap();
+    }
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args([
+            "polars",
+            "test.avl",
+            "--alpha",
+            "0,4",
+            "--json",
+            "--critical-mach",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(v["alphas"][1]["strips"][0]["mcr"].is_number());
+    assert_eq!(check_against(&v, &s), None);
+    let mut bad = v.clone();
+    bad["alphas"][1]["strips"][0]["mcr"] = json!("0.6");
+    assert!(check_against(&bad, &s).is_some());
+    std::fs::remove_dir_all(dir).unwrap();
+}

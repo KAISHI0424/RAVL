@@ -125,6 +125,14 @@
           ],
           "minLength": 1
         },
+        "near_critical_strips": {
+          "description": "Only with --polars (T1375): the strips (from 1) within 0.05 below Korn's critical Mach number at this state with --karman-tsien (drag rise is near); empty without it",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
         "critical_mach_strips": {
           "description": "Only with --polars (T1370): the strips (from 1) past Korn's critical Mach number at this state with --karman-tsien; empty without it",
           "type": "array",

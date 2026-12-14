@@ -495,7 +495,9 @@ gives them for a case (T1171); empty for a failed state. With `--polars`
 each row also holds `critical_mach_strips` (T1370): with `--karman-tsien`
 the strips past Korn's critical Mach at that state, as `ravl solve --json`
 gives them for a case (T1347); empty without the rule or for a failed
-state.
+state. Next to it, `near_critical_strips` (T1375) names the strips within
+0.05 below their critical Mach number there (drag rise is near), as the
+solve's second warning line does.
 
 ## `ravl polars --json <file.avl> --alpha ...` (T1166)
 

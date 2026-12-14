@@ -1451,6 +1451,15 @@ fn grid_polars_clamped() {
     };
     let v = run(&[&base[..], &["--polars", "testcdcl-section.polars"]].concat());
     assert_eq!(check_against(&v, &s), None);
+    // T1370, T1375: the critical strips' lists (empty without the rule);
+    // a strip 0 fails the schema.
+    assert_eq!(v["rows"][0]["near_critical_strips"], json!([]));
+    assert_eq!(v["rows"][0]["critical_mach_strips"], json!([]));
+    for key in ["near_critical_strips", "critical_mach_strips"] {
+        let mut bad = v.clone();
+        bad["rows"][0][key] = json!([0]);
+        assert!(check_against(&bad, &s).is_some(), "{key}");
+    }
     let plain = run(&base);
     assert_eq!(check_against(&plain, &s), None);
     for r in plain["rows"].as_array().unwrap() {

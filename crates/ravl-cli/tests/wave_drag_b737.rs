@@ -460,7 +460,8 @@ fn grid_warning_lines() {
 
 /// T1374: the grid's band line names the union of the strips each state's
 /// own `ravl solve` (at that state's alpha, controls and Mach number, the
-/// same switches) names in its band line.
+/// same switches) names in its band line; T1375: each JSON row's
+/// `near_critical_strips` is its state's list.
 #[test]
 fn grid_band_is_the_states_union() {
     let dir = folder("band");
@@ -537,9 +538,19 @@ fn grid_band_is_the_states_union() {
         }
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let (_, e) = ravl(&args);
-        if let Some(line) = e.lines().find(|l| l.contains("(drag rise is near)")) {
-            union.extend(strips_of(line));
-        }
+        let near = e
+            .lines()
+            .find(|l| l.contains("(drag rise is near)"))
+            .map_or_else(Vec::new, strips_of);
+        // T1375: the row's own list is its state's band line.
+        let row_near: Vec<u64> = row["near_critical_strips"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n.as_u64().unwrap())
+            .collect();
+        assert_eq!(row_near, near, "Mach {mach}");
+        union.extend(near);
     }
     union.sort_unstable();
     union.dedup();

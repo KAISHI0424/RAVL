@@ -876,6 +876,14 @@ pub(crate) fn clamped_json(clamps: &ravl_aero::polar::StripClamps) -> Value {
         .collect()
 }
 
+/// `ravl grid --polars`'s extras for the JSON rows: each state's clamped
+/// strips (T1172) and its strips past Korn's critical Mach (T1370) and in
+/// the band below it (T1375).
+type GridPolarExtras = (
+    Vec<ravl_aero::polar::StripClamps>,
+    Vec<(Vec<usize>, Vec<usize>)>,
+);
+
 /// What [`polar_grid`] returns: the states' solutions, the setups built
 /// and the clamped strips, joined and per state.
 type PolarGrid = (
@@ -2392,15 +2400,19 @@ impl Model<'_> {
                     })?;
                 self.warn_clamps(case, &clamps);
                 self.warn_grid_critical_mach(case, &points, &results)?;
-                // T1370: each state's strips past Korn's critical Mach.
+                // T1370: each state's strips past Korn's critical Mach, and
+                // (T1375) those in the band below theirs.
                 let critical = points
                     .iter()
                     .zip(&results)
                     .map(|(p, r)| match r {
-                        Ok(solution) => self.critical_strips(case, p, solution),
-                        Err(_) => Ok(Vec::new()),
+                        Ok(solution) => {
+                            let machs = self.critical_machs(case, p, solution)?;
+                            Ok(critical_bands(&machs, p.mach))
+                        }
+                        Err(_) => Ok((Vec::new(), Vec::new())),
                     })
-                    .collect::<Result<Vec<_>, _>>()?;
+                    .collect::<Result<Vec<_>, Stop>>()?;
                 (results, setups, Some((each, critical)))
             }
             None => {
@@ -2498,7 +2510,7 @@ impl Model<'_> {
         case: usize,
         rows: &[ravl_aero::sweep::SweepRow],
         derivatives: bool,
-        clamps: Option<&(Vec<ravl_aero::polar::StripClamps>, Vec<Vec<usize>>)>,
+        clamps: Option<&GridPolarExtras>,
     ) -> String {
         use ravl_aero::sweep::{DERIVATIVES, OUTPUTS};
         let named = |names: &[&str], values: &[f64]| -> Value {
@@ -2531,7 +2543,9 @@ impl Model<'_> {
                     row["clamped"] = clamped_json(&c[k]);
                     // T1370: the strips past Korn's critical Mach there
                     // (empty without --karman-tsien).
-                    row["critical_mach_strips"] = json!(critical[k]);
+                    row["critical_mach_strips"] = json!(critical[k].0);
+                    // T1375: the strips within CRITICAL_BAND below theirs.
+                    row["near_critical_strips"] = json!(critical[k].1);
                 }
                 row
             })

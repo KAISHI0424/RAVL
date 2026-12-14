@@ -977,6 +977,21 @@ impl Variables {
     }
 }
 
+/// AVL's control and design variable limits checked over a parsed file's
+/// surfaces in file order, as MAKESURF checks them before it builds each
+/// surface (T2045): the first surface past [`NDMAX`] controls or [`NGMAX`]
+/// designs gives [`load_avl_bytes`]' error for it.
+///
+/// # Errors
+/// The loader's error, at the surface where AVL stops.
+pub fn check_variable_limits(file: &AvlFile) -> Result<(), LexError> {
+    let mut variables = Variables::default();
+    for s in &file.surfaces {
+        variables.add(s)?;
+    }
+    Ok(())
+}
+
 /// Most strips AVL's arrays hold (`NSMAX` in `ADIMEN.INC`).
 pub const NSMAX: usize = 500;
 

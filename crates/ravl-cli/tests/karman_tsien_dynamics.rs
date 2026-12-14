@@ -2,7 +2,8 @@
 //! that trim with `--polars` through their own `read_polars`).
 //!
 //! - test.avl with test.polars at the run file's Mach 0: the switch
-//!   changes nothing, byte for byte.
+//!   changes nothing, byte for byte (the modes JSON only gains
+//!   `"karman_tsien": true`, T1350).
 //! - The run file at Mach 0.5: every output differs from the plain polar
 //!   one's.
 //! - `--karman-tsien` without `--polars` exits 2 naming --polars.
@@ -87,7 +88,17 @@ fn mach_zero_is_unchanged_and_mach_half_is_not() {
     let half = folder("half", "0.50000");
     for base in commands() {
         let with = [&base[..], &["--karman-tsien"]].concat();
-        assert_eq!(stdout(&zero, &with), stdout(&zero, &base), "{base:?}");
+        let (kt, plain) = (stdout(&zero, &with), stdout(&zero, &base));
+        if base.contains(&"--json") {
+            // T1350: the JSON names the rule; the rest is unchanged.
+            let mut kt: serde_json::Value = serde_json::from_str(&kt).unwrap();
+            assert_eq!(kt["karman_tsien"], serde_json::Value::Bool(true));
+            kt.as_object_mut().unwrap().remove("karman_tsien");
+            let plain: serde_json::Value = serde_json::from_str(&plain).unwrap();
+            assert!(kt == plain, "{base:?}");
+        } else {
+            assert_eq!(kt, plain, "{base:?}");
+        }
         assert_ne!(stdout(&half, &with), stdout(&half, &base), "{base:?}");
     }
     std::fs::remove_dir_all(zero).unwrap();

@@ -48,6 +48,10 @@ pub struct OperSolver {
     /// beta-dot terms to the system; OPER copies
     /// [`OperOptions::rate_terms`] here.
     pub rate_terms: bool,
+    /// RAVL's own (T1318): the alpha-dot block and the rate terms use the
+    /// lags along the freestream; OPER copies
+    /// [`OperOptions::lag_along`] here.
+    pub lag_along: bool,
 }
 
 impl OperSolver {
@@ -65,6 +69,7 @@ impl OperSolver {
             rsys: [0.0; ravl_dyn::sysmat::NSYS],
             deldes,
             rate_terms: false,
+            lag_along: false,
         }
     }
 
@@ -311,7 +316,8 @@ fn execute_case(
 
 /// RAVL's own block after OPER's `ST` listing (T1063; printed when the
 /// options' `AD` switch is on, [`OperOptions::alpha_dot`]): the
-/// alpha-dot and beta-dot derivatives of the last solution
+/// alpha-dot and beta-dot derivatives of the last solution (with the
+/// lags along the freestream when [`OperSolver::lag_along`], T1318)
 /// ([`crate::lag::alpha_dot_derivatives`],
 /// [`crate::lag::beta_dot_derivatives`], T1110) with the setup the last
 /// `X` used (a new one when that no longer serves the state), as
@@ -334,11 +340,17 @@ pub fn alpha_dot_listing(s: &OperSolver) -> Option<String> {
         }
     };
     let (file, mesh) = (&s.case.avl, &s.mesh);
-    let both = crate::lag::alpha_dot_derivatives(prep, file, mesh, p, &s.deldes).and_then(|a| {
-        crate::lag::beta_dot_derivatives(prep, file, mesh, p, &s.deldes).map(|b| (a, b))
-    });
+    let both = if s.lag_along {
+        crate::lag::alpha_dot_derivatives_along(prep, file, mesh, p, &s.deldes).and_then(|a| {
+            crate::lag::beta_dot_derivatives_along(prep, file, mesh, p, &s.deldes).map(|b| (a, b))
+        })
+    } else {
+        crate::lag::alpha_dot_derivatives(prep, file, mesh, p, &s.deldes).and_then(|a| {
+            crate::lag::beta_dot_derivatives(prep, file, mesh, p, &s.deldes).map(|b| (a, b))
+        })
+    };
     Some(match both {
-        Ok((a, b)) => alpha_dot_text(&a, &b, p.alpha, axes.dir()),
+        Ok((a, b)) => alpha_dot_text_with(&a, &b, p.alpha, axes.dir(), s.lag_along),
         Err(e) => fail(&e),
     })
 }
@@ -376,6 +388,29 @@ pub fn alpha_dot_text(
         out += &format!("{head}   {name}ad ={va:11.6}    {name}bd ={vb:11.6}\n");
     }
     out
+}
+
+/// [`alpha_dot_text`], or with `along` (T1318) the same block whose
+/// heading says the lags are along the freestream
+/// ([`crate::lag::alpha_dot_derivatives_along`]).
+#[must_use]
+pub fn alpha_dot_text_with(
+    a: &crate::lag::LagDerivatives,
+    b: &crate::lag::LagDerivatives,
+    alpha: f64,
+    dir: f64,
+    along: bool,
+) -> String {
+    let text = alpha_dot_text(a, b, alpha, dir);
+    if along {
+        text.replacen(
+            "(lagged wake, not in AVL)...",
+            "(lagged wake along the freestream, not in AVL)...",
+            1,
+        )
+    } else {
+        text
+    }
 }
 
 /// The numbers of [`alpha_dot_text`]'s two columns (T1115): for `a` and

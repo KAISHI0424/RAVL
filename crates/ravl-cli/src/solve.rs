@@ -1002,17 +1002,14 @@ impl Model<'_> {
         dir: f64,
     ) -> Result<String, Stop> {
         let (a, b) = self.lag_derivatives(case, point)?;
-        let text = ravl_aero::operx::alpha_dot_text(&a, &b, point.alpha, dir);
-        Ok(if self.listings.lag_along {
-            // The heading names the lag axis (T1315).
-            text.replacen(
-                "(lagged wake, not in AVL)...",
-                "(lagged wake along the freestream, not in AVL)...",
-                1,
-            )
-        } else {
-            text
-        })
+        // With --lag along the heading names the lag axis (T1315).
+        Ok(ravl_aero::operx::alpha_dot_text_with(
+            &a,
+            &b,
+            point.alpha,
+            dir,
+            self.listings.lag_along,
+        ))
     }
 
     /// The alpha-dot and beta-dot derivatives at `point` (T1106, T1110).

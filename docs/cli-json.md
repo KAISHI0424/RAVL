@@ -485,6 +485,25 @@ there only with those options; with `--karman-tsien`, `critical_mach_strips`
 and `near_critical_strips` name the trimmed state's strips as `ravl solve
 --json` does (T1391).
 
+## `ravl locus --json <file.avl>` (T1392)
+
+Schema: [`schema/locus.schema.json`](schema/locus.schema.json).
+The root-locus table `ravl locus` prints, as one object at full
+precision:
+
+```text
+{"case":1,"columns":["velocity","re1","im1",...,"im8"],"file":"test.avl","parameter":"velocity","run":"test.run","series":{"im1":[46.02880711018166,86.41704377492684],...,"velocity":[20.0,30.0]}}
+```
+
+`file`, `run` and `case` are as for `ravl response --json`. `parameter` is
+the swept quantity (`velocity` for `--speed`, also with `--level`, or
+`mass`), `columns` the table header's names in order (the parameter, then
+`re1`, `im1`, `re2`, ...), and `series` each column's values by name; a
+mode not followed into a row is null there (the table's `-`). With
+`--polars FILE`, `polars` names the side file and `clamped` the strips
+clamped at the trimmed state; `karman_tsien` and `wave_drag` are there
+only with those options.
+
 ## `ravl grid --json <file.avl> --vary ...` (T952)
 
 The states of `ravl grid` as one object instead of the CSV, the numbers

@@ -426,7 +426,7 @@ Every command that names strips near or past their Korn critical Mach number tak
 | `ravl grid` | one line for all states and one band line (T1374) | each row's two lists (T1370, T1375) |
 | `ravl modes` | two lines per trimmed case (T1384) | each case's two lists (T1385) |
 | `ravl response` | two lines for its trimmed case (T1384) | `--json` (T1296): the two lists at the top (T1391) |
-| `ravl locus` | two lines per trimmed case (T1384) | no JSON output |
+| `ravl locus` | two lines per trimmed case (T1384) | `--json` (T1392) holds `clamped` but no strip lists yet (T1393) |
 | `ravl polars` | none | with `--critical-mach`, each row's `mcr` (and `cdw` with `--wave-drag`) and the top-level `kappa` (T1360, T1377); `--kappa` needs `--critical-mach` |
 
 ## Tests

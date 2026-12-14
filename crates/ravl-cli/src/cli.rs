@@ -1145,6 +1145,13 @@ pub enum Command {
         /// --wave-drag (default 0.87, a conventional section; RAVL's own)
         #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag")]
         kappa: Option<f64>,
+        /// Print one JSON object instead of the table: the file, run file,
+        /// case and swept parameter, the column names in order (columns)
+        /// and each column's values at full precision (series; null where
+        /// the table prints -), and with --polars the side file and the
+        /// strips clamped at the trimmed state (clamped)
+        #[arg(long)]
+        json: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]

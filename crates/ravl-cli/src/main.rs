@@ -266,6 +266,7 @@ fn run(cli: Cli) -> ExitCode {
             karman_tsien,
             wave_drag,
             kappa,
+            json,
             quiet,
         } => {
             let swept = match (speed, mass) {
@@ -280,7 +281,7 @@ fn run(cli: Cli) -> ExitCode {
                 swept,
                 (approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
-                quiet,
+                (quiet, json),
             )
         }
         Command::Polars {

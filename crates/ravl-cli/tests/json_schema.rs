@@ -2223,6 +2223,14 @@ fn karman_tsien_key() {
         ),
         ("modes", [&["modes", "--json", "test.avl"][..], &p].concat()),
         (
+            "locus",
+            [
+                &["locus", "--json", "test.avl", "--speed", "20:30:2"][..],
+                &p,
+            ]
+            .concat(),
+        ),
+        (
             "response",
             [
                 &[
@@ -2336,6 +2344,14 @@ fn wave_drag_key() {
             .concat(),
         ),
         ("modes", [&["modes", "--json", "test.avl"][..], &p].concat()),
+        (
+            "locus",
+            [
+                &["locus", "--json", "test.avl", "--speed", "20:30:2"][..],
+                &p,
+            ]
+            .concat(),
+        ),
         (
             "response",
             [
@@ -2479,6 +2495,95 @@ fn response_outputs() {
             let clamped = &trim["cases"][0]["clamped"];
             assert!(!clamped.as_array().unwrap().is_empty());
             assert_eq!(&v["clamped"], clamped);
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T1392: `ravl locus --json` matches locus.schema.json for a speed and a
+/// mass sweep, with and without `--polars`; its series print as the
+/// table's numbers (`{:.6e}` for the parameter, `{:.7e}` for the
+/// eigenvalues, null for `-`), and with `--polars` its `clamped` equals
+/// `ravl trim --polars --json`'s for the same case.
+#[test]
+fn locus_outputs() {
+    let dir = std::env::temp_dir().join(format!("ravl-json-locus-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    for f in ["test.run", "test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(
+            workspace_root().join("tests/data/polars").join(f),
+            dir.join(f),
+        )
+        .unwrap();
+    }
+    let run = |args: &[&str]| -> String {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let s = schema("locus.schema.json");
+    for (sweep, parameter) in [
+        (&["--speed", "20:30:3"][..], "velocity"),
+        (&["--mass", "1:2:2"][..], "mass"),
+    ] {
+        for extra in [&[][..], &["--polars", "test.polars"][..]] {
+            let args = [&["locus", "test.avl", "-q"][..], sweep, extra].concat();
+            let table = run(&args);
+            let v: Value = serde_json::from_str(&run(&[&args[..], &["--json"]].concat())).unwrap();
+            assert_eq!(check_against(&v, &s), None, "{args:?}");
+            assert_eq!(v["parameter"], json!(parameter));
+            let mut lines = table.lines().skip(1);
+            let names: Vec<&str> = lines
+                .next()
+                .unwrap()
+                .trim_start_matches('#')
+                .split_whitespace()
+                .collect();
+            assert_eq!(v["columns"], json!(names), "{args:?}");
+            let rows: Vec<Vec<&str>> = lines.map(|l| l.split_whitespace().collect()).collect();
+            assert!(rows.len() >= 2);
+            for (j, name) in names.iter().enumerate() {
+                let col = v["series"][*name].as_array().unwrap();
+                assert_eq!(col.len(), rows.len(), "{name}");
+                for (x, row) in col.iter().zip(&rows) {
+                    let printed = match x.as_f64() {
+                        None => {
+                            assert!(x.is_null(), "{name}: {x}");
+                            "-".to_string()
+                        }
+                        Some(x) if j == 0 => format!("{x:.6e}"),
+                        Some(x) => format!("{x:.7e}"),
+                    };
+                    assert_eq!(printed, row[j], "{args:?} {name}");
+                }
+            }
+            if extra.is_empty() {
+                assert_mutations_fail(&v, &s, "locus");
+                assert!(v.get("polars").is_none() && v.get("clamped").is_none());
+            } else {
+                assert_eq!(v["polars"], json!("test.polars"));
+                let trim: Value = serde_json::from_str(&run(&[
+                    "trim",
+                    "test.avl",
+                    "--polars",
+                    "test.polars",
+                    "--json",
+                    "-q",
+                ]))
+                .unwrap();
+                let clamped = &trim["cases"][0]["clamped"];
+                assert!(!clamped.as_array().unwrap().is_empty());
+                assert_eq!(&v["clamped"], clamped);
+            }
         }
     }
     std::fs::remove_dir_all(dir).unwrap();

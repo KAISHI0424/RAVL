@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/locus.schema.json",
+  "title": "ravl locus --json",
+  "description": "The root-locus table ravl locus prints, at full precision: the swept parameter, the column names in order (the parameter, then re1, im1, re2, im2, ...) and each column's values (null where the table prints -), with the file, run file and case, and with --polars the side file and the strips clamped at the trimmed state. Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md.",
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string"
+    },
+    "run": {
+      "type": "string"
+    },
+    "case": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "parameter": {
+      "enum": [
+        "velocity",
+        "mass"
+      ]
+    },
+    "columns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    },
+    "series": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "oneOf": [
+            {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            {
+              "enum": [
+                "NaN",
+                "Infinity",
+                "-Infinity"
+              ]
+            }
+          ]
+        },
+        "minItems": 1
+      }
+    },
+    "polars": {
+      "description": "Only with --polars: the side file as given",
+      "type": "string"
+    },
+    "clamped": {
+      "description": "Only with --polars: each strip whose section polar lookups went past a table's edge at the case's trimmed state, by what was outside (the lift coefficient, the Reynolds number, the Mach number), as ravl modes --json names them",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "strip": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "cl": {
+            "type": "boolean"
+          },
+          "reynolds": {
+            "type": "boolean"
+          },
+          "mach": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "strip",
+          "cl",
+          "reynolds",
+          "mach"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "karman_tsien": {
+      "description": "Only with --karman-tsien",
+      "const": true
+    },
+    "wave_drag": {
+      "description": "Only with --wave-drag: the kappa",
+      "type": "number"
+    }
+  },
+  "required": [
+    "file",
+    "run",
+    "case",
+    "parameter",
+    "columns",
+    "series"
+  ],
+  "additionalProperties": false
+}

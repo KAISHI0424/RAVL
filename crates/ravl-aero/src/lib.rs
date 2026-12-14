@@ -177,6 +177,7 @@ pub mod bdforc;
 pub mod body;
 pub mod body_setup;
 pub mod cdcl;
+pub mod compress;
 pub mod dermatb;
 pub mod dermatm;
 pub mod dermats;

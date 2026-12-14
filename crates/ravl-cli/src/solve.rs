@@ -205,6 +205,13 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         Some(p) => match read_polars(p, &file, path) {
             Ok(mut polars) => {
                 polars.span.karman_tsien = listings.karman_tsien;
+                // T1354: Lock's wave drag over each strip's profile drag.
+                if let Some(kappa) = listings.wave_drag {
+                    match ravl_aero::polar::WaveDrag::new(&file, &mesh, dir, kappa) {
+                        Ok(w) => polars.span.wave_drag = Some(w),
+                        Err(msg) => return fail(format!("--wave-drag: {msg}")),
+                    }
+                }
                 Some(polars)
             }
             Err(msg) => return fail(msg),
@@ -526,6 +533,10 @@ pub struct Listings {
     /// polars with the Karman-Tsien rule
     /// (`ravl_aero::polar::SpanPolars::karman_tsien`).
     pub karman_tsien: bool,
+    /// `ravl solve/trim --polars FILE --wave-drag KAPPA` (T1354): Lock's
+    /// wave drag with Korn's technology factor KAPPA
+    /// (`ravl_aero::polar::SpanPolars::wave_drag`).
+    pub wave_drag: Option<f64>,
     /// `ravl derivs --alpha-dot` (T1106): RAVL's alpha-dot block
     /// (`ravl_aero::operx::alpha_dot_text`) after the ST listing.
     pub alpha_dot: bool,

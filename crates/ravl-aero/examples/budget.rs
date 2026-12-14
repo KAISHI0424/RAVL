@@ -223,6 +223,7 @@ mod run {
         .unwrap();
         let polars = ravl_aero::polar::SpanPolars {
             karman_tsien: false,
+            wave_drag: None,
             tables: vec![table],
             sections: case
                 .avl

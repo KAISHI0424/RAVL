@@ -245,6 +245,13 @@ pub enum Command {
         /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
         #[arg(long = "karman-tsien", requires = "polars")]
         karman_tsien: bool,
+        /// With --polars: add Lock's wave drag, 20 (M - M_cr)^4 above each
+        /// strip's Korn critical Mach number (its cl, thickness ratio and
+        /// quarter-chord sweep), to its profile drag; KAPPA is Korn's
+        /// technology factor, 0.87 for a conventional section and 0.95 for
+        /// a supercritical one (RAVL's own)
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        wave_drag: Option<f64>,
         /// Also print the forces of each surface (AVL's FN listing)
         #[arg(long)]
         surfaces: bool,
@@ -606,6 +613,13 @@ pub enum Command {
         /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
         #[arg(long = "karman-tsien", requires = "polars")]
         karman_tsien: bool,
+        /// With --polars: add Lock's wave drag, 20 (M - M_cr)^4 above each
+        /// strip's Korn critical Mach number (its cl, thickness ratio and
+        /// quarter-chord sweep), to its profile drag; KAPPA is Korn's
+        /// technology factor, 0.87 for a conventional section and 0.95 for
+        /// a supercritical one (RAVL's own)
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        wave_drag: Option<f64>,
         /// Trim alpha to this lift coefficient (CL) instead of the run
         /// case's alpha constraint
         #[arg(long, value_name = "X", value_parser = finite, allow_negative_numbers = true, conflicts_with = "alpha")]

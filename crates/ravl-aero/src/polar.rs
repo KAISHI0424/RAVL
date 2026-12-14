@@ -365,6 +365,82 @@ pub struct SpanPolars {
     /// ([`crate::compress::lookup_karman_tsien`]) instead of [`lookup`].
     /// `false` when read from a side file.
     pub karman_tsien: bool,
+    /// RAVL's own option (T1354, plan C4): Lock's wave drag added to each
+    /// strip's profile drag ([`WaveDrag::add`]); `None` when read from a
+    /// side file.
+    pub wave_drag: Option<WaveDrag>,
+}
+
+/// Lock's wave drag for a polar solve (T1354, plan C4): each strip's
+/// [`crate::compress::lock_wave_drag`] above its Korn critical Mach number
+/// at the strip's cl, added to the profile drag the polars give.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WaveDrag {
+    /// Korn's technology factor.
+    pub kappa: f64,
+    /// Every strip's thickness ratio
+    /// ([`crate::compress::strip_thickness_ratios`]).
+    pub t_over_c: Vec<f64>,
+    /// Every strip's quarter-chord sweep, radians
+    /// ([`crate::compress::quarter_chord_sweep`]).
+    pub sweep: Vec<f64>,
+}
+
+impl WaveDrag {
+    /// The wave drag of `mesh`'s strips for `file` (its airfoils read from
+    /// the folder `dir`) with technology factor `kappa`.
+    ///
+    /// # Errors
+    /// [`crate::compress::strip_thickness_ratios`]'.
+    pub fn new(
+        file: &ravl_io::avl::AvlFile,
+        mesh: &ravl_geom::mesh::Mesh,
+        dir: &std::path::Path,
+        kappa: f64,
+    ) -> Result<Self, String> {
+        Ok(Self {
+            kappa,
+            t_over_c: crate::compress::strip_thickness_ratios(file, dir)?,
+            sweep: mesh
+                .strips
+                .iter()
+                .map(crate::compress::quarter_chord_sweep)
+                .collect(),
+        })
+    }
+
+    /// Strip `j`'s wave drag at lift coefficient `cl` and Mach number
+    /// `mach`, and its slope with `cl`: `20 d^4` and `8 d^3 / cos^3 L`
+    /// with `d = M - M_cr` (Korn's `M_cr` falls by `cl / (10 cos^3 L)`);
+    /// both 0 at and below `M_cr`.
+    ///
+    /// # Panics
+    /// If the strip `j` is not one of the mesh's.
+    #[must_use]
+    pub fn at(&self, j: usize, cl: f64, mach: f64) -> (f64, f64) {
+        let l = self.sweep[j];
+        let mcr = crate::compress::critical_mach(cl, self.t_over_c[j], l, self.kappa);
+        if mach > mcr {
+            let d = mach - mcr;
+            let c = l.cos();
+            (
+                crate::compress::lock_wave_drag(mach, mcr),
+                8.0 * d.powi(3) / (c * c * c),
+            )
+        } else {
+            (0.0, 0.0)
+        }
+    }
+
+    /// `p` with strip `j`'s wave drag at `cl` and `mach` added to its cd
+    /// and drag slope.
+    #[must_use]
+    pub fn add(&self, j: usize, cl: f64, mach: f64, mut p: SectionPolar) -> SectionPolar {
+        let (cd, slope) = self.at(j, cl, mach);
+        p.cd += cd;
+        p.dcd_dcl += slope;
+        p
+    }
 }
 
 /// Where a strip sits between its two sections: the left section `section`
@@ -589,6 +665,7 @@ pub fn read_side_file(
 ) -> Result<SpanPolars, SideFileError> {
     let mut polars = SpanPolars {
         karman_tsien: false,
+        wave_drag: None,
         tables: Vec::new(),
         sections: file
             .surfaces
@@ -1317,7 +1394,14 @@ pub fn polar_drag<'a>(
     reynolds: &'a [f64],
     mach: f64,
 ) -> impl Fn(usize, f64) -> Option<(f64, f64)> + 'a {
-    move |j, cl| strip_lookup(polars, &weights[j], cl, reynolds[j], mach).map(|p| (p.cd, p.dcd_dcl))
+    move |j, cl| {
+        strip_lookup(polars, &weights[j], cl, reynolds[j], mach)
+            .map(|p| match &polars.wave_drag {
+                Some(w) => w.add(j, cl, mach, p),
+                None => p,
+            })
+            .map(|p| (p.cd, p.dcd_dcl))
+    }
 }
 
 /// The strips' section moments for
@@ -1701,6 +1785,11 @@ impl<'s, 'p> SharedLookup<'s, 'p> {
         let p = match &self.setup.sweep_cos {
             Some(c) => swept_lookup(at, cl, c[j]),
             None => at(cl),
+        };
+        // T1354: Lock's wave drag on top.
+        let p = match &self.setup.polars.wave_drag {
+            Some(w) => p.map(|p| w.add(j, cl, mach, p)),
+            None => p,
         };
         self.last.set(Some((j, cl.to_bits(), p)));
         p

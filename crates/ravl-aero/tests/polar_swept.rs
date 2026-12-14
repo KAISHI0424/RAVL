@@ -48,6 +48,7 @@ fn at(alpha: f64) -> OperatingPoint {
 fn polars() -> SpanPolars {
     SpanPolars {
         karman_tsien: false,
+        wave_drag: None,
         tables: vec![read_polar_csv(CSV).unwrap()],
         sections: vec![vec![Some(0); 2]],
     }

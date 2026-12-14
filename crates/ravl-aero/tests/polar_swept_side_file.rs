@@ -38,6 +38,7 @@ fn swept_line_round_trip() {
     let avl = ravl_io::avl::parse_avl(AVL).unwrap();
     let polars = SpanPolars {
         karman_tsien: false,
+        wave_drag: None,
         tables: vec![read_polar_csv(CSV).unwrap(), read_polar_csv(TIP).unwrap()],
         sections: vec![vec![Some(0), Some(1)]],
     };
@@ -132,6 +133,7 @@ fn saved_swept_case_trims_like_the_swept_session() {
                  1e8,0,-8,-0.6,0.007,-0.045\n1e8,0,0,0.25,0.004,-0.05\n1e8,0,12,1.45,0.011,-0.05\n";
     let polars = SpanPolars {
         karman_tsien: false,
+        wave_drag: None,
         tables: vec![read_polar_csv(table).unwrap()],
         sections: case
             .avl

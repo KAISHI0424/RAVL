@@ -300,7 +300,7 @@ let table = read_polar_csv(
 )
 .unwrap();
 // Both sections of the one surface use the table.
-let polars = SpanPolars { tables: vec![table], sections: vec![vec![Some(0), Some(0)]], karman_tsien: false };
+let polars = SpanPolars { tables: vec![table], sections: vec![vec![Some(0), Some(0)]], karman_tsien: false, wave_drag: None };
 // 30 m/s at 1000 m, the geometry in metres.
 let re = strip_reynolds(&mesh, 30.0, 1.0, &isa(1000.0).unwrap());
 let xref = [0.25, 0.0, 0.0];
@@ -404,7 +404,7 @@ with the unswept one of the first table; `b737_swept_trim` checks it.
 
 ## Critical Mach number per strip (`ravl_aero::compress`)
 
-`ravl_aero::compress::critical_mach` gives a section's critical Mach number from Korn's equation with simple sweep theory, as W. H. Mason gives it (AIAA 90-3262): `M_dd = kappa / cos L - (t/c) / cos^2 L - cl / (10 cos^3 L)` and `M_cr = M_dd - (0.1/80)^(1/3)`, the offset from Lock's drag rise `cd = 20 (M - M_cr)^4`. `kappa` is the section's technology factor (`KAPPA_CONVENTIONAL` 0.87, `KAPPA_SUPERCRITICAL` 0.95) and `L` the quarter-chord sweep, which `quarter_chord_sweep` takes from a strip's two edges. `strip_critical_machs` does every strip at its own cl and t/c. `strip_thickness_ratios` gives each strip's t/c: the largest full thickness of each section's shape (`section_thickness_ratio`, 0 for a flat section) blended across the strip with the `CDCL` weights (`strip_thickness.rs`). With t/c 0.12, cl 0.5 and kappa 0.95, M_dd is 0.7800 and M_cr 0.6723 unswept, and M_dd is 0.8600 at 30 degrees (`korn_critical_mach.rs`). It is an estimate for flagging strips near drag rise. The solve does not use it. `lock_wave_drag` gives Lock's wave drag `20 (M - M_cr)^4` above the critical Mach number (exactly 0 at and below it; 1.25e-4 at `M_cr + 0.05`; slope 0.1 at Korn's drag divergence), and `strip_wave_drags` every strip's (`lock_wave_drag.rs`).
+`ravl_aero::compress::critical_mach` gives a section's critical Mach number from Korn's equation with simple sweep theory, as W. H. Mason gives it (AIAA 90-3262): `M_dd = kappa / cos L - (t/c) / cos^2 L - cl / (10 cos^3 L)` and `M_cr = M_dd - (0.1/80)^(1/3)`, the offset from Lock's drag rise `cd = 20 (M - M_cr)^4`. `kappa` is the section's technology factor (`KAPPA_CONVENTIONAL` 0.87, `KAPPA_SUPERCRITICAL` 0.95) and `L` the quarter-chord sweep, which `quarter_chord_sweep` takes from a strip's two edges. `strip_critical_machs` does every strip at its own cl and t/c. `strip_thickness_ratios` gives each strip's t/c: the largest full thickness of each section's shape (`section_thickness_ratio`, 0 for a flat section) blended across the strip with the `CDCL` weights (`strip_thickness.rs`). With t/c 0.12, cl 0.5 and kappa 0.95, M_dd is 0.7800 and M_cr 0.6723 unswept, and M_dd is 0.8600 at 30 degrees (`korn_critical_mach.rs`). It is an estimate for flagging strips near drag rise. The solve does not use it. `lock_wave_drag` gives Lock's wave drag `20 (M - M_cr)^4` above the critical Mach number (exactly 0 at and below it; 1.25e-4 at `M_cr + 0.05`; slope 0.1 at Korn's drag divergence), and `strip_wave_drags` every strip's (`lock_wave_drag.rs`). `SpanPolars::wave_drag` (a `WaveDrag` from `WaveDrag::new`: kappa, every strip's thickness ratio and sweep) adds it to each strip's profile drag in polar solves and trims (`WaveDrag::add`), with its slope in cl (`WaveDrag::at`: `8 (M - M_cr)^3 / cos^3 L`), and `ravl solve` and `ravl trim --polars FILE --wave-drag KAPPA` turn it on (`polar_wave_drag.rs`).
 
 ## Karman-Tsien correction (`ravl_aero::compress`, an option)
 

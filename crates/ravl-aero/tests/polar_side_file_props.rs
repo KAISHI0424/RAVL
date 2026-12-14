@@ -136,6 +136,7 @@ fn case() -> impl Strategy<Value = (Vec<usize>, SpanPolars)> {
             counts,
             SpanPolars {
                 karman_tsien: false,
+                wave_drag: None,
                 tables,
                 sections,
             },
@@ -157,6 +158,7 @@ proptest! {
 fn one_table_on_the_last_section() {
     let polars = SpanPolars {
         karman_tsien: false,
+        wave_drag: None,
         tables: vec![vec![set(0, &[(1.0, 0.1, 0.01, -0.02)], 0.0, 1e6)]],
         sections: vec![vec![None, None, Some(0)]],
     };

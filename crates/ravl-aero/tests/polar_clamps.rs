@@ -33,6 +33,7 @@ fn wing() -> (AvlFile, Mesh, SpanPolars) {
     let mesh = Mesh::from_avl(&avl, &runs_dir(), false).unwrap();
     let polars = SpanPolars {
         karman_tsien: false,
+        wave_drag: None,
         tables: vec![read_polar_csv(CSV).unwrap()],
         sections: vec![vec![Some(0), Some(0)]],
     };

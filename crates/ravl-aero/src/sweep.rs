@@ -707,6 +707,123 @@ pub fn sweep_file_csv_with(
     Ok(text)
 }
 
+/// A sweep file's results read back from [`sweep_file_csv`]'s text (T1256).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SweepFileTable {
+    /// The parameter columns' paths, in order.
+    pub parameters: Vec<String>,
+    /// The output columns' names ([`OUTPUTS`] and [`DERIVATIVES`]), in order.
+    pub outputs: Vec<String>,
+    /// One row per point, in the file's order.
+    pub rows: Vec<SweepFileRow>,
+}
+
+/// One point of a [`SweepFileTable`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct SweepFileRow {
+    /// The parameters' values, as the file wrote them.
+    pub values: Vec<f64>,
+    /// The outputs in column order, or the failed state's error text.
+    pub result: Result<Vec<f64>, String>,
+}
+
+/// Why [`read_sweep_file_csv`] refused a text: the line (from 1) and what
+/// is wrong with it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SweepCsvError {
+    /// The line, from 1.
+    pub line: usize,
+    /// What is wrong.
+    pub message: String,
+}
+
+impl std::fmt::Display for SweepCsvError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "line {}: {}", self.line, self.message)
+    }
+}
+
+impl std::error::Error for SweepCsvError {}
+
+/// [`sweep_file_csv`]'s text read back (T1256): the parameter columns,
+/// the output columns and each row's numbers (bit for bit, as Rust's
+/// shortest round-trip form writes them) or its error text. The output
+/// columns are the longest run of [`OUTPUTS`] and [`DERIVATIVES`] names
+/// before `error` that leaves at least one parameter column. An error
+/// text keeps any commas it holds (it is the row's last field).
+///
+/// # Errors
+/// [`SweepCsvError`]: a header that does not end in `error` or has no
+/// parameter or output column (line 1); a row with too few fields, a
+/// solved row with too many, a number that does not read, or a failed row
+/// with output values.
+pub fn read_sweep_file_csv(text: &str) -> Result<SweepFileTable, SweepCsvError> {
+    let mut lines = text.lines();
+    let header = lines.next().ok_or_else(|| SweepCsvError {
+        line: 1,
+        message: "no header line".to_string(),
+    })?;
+    let head: Vec<&str> = header.split(',').collect();
+    let refuse = |message: &str| SweepCsvError {
+        line: 1,
+        message: message.to_string(),
+    };
+    if head.last() != Some(&"error") {
+        return Err(refuse("the header's last column is not 'error'"));
+    }
+    let names = &head[..head.len() - 1];
+    let known = |c: &&&str| OUTPUTS.contains(*c) || DERIVATIVES.contains(*c);
+    let n_out = names
+        .iter()
+        .rev()
+        .take_while(known)
+        .count()
+        .min(names.len().saturating_sub(1));
+    if n_out == 0 {
+        return Err(refuse("no output column before 'error'"));
+    }
+    let n_par = names.len() - n_out;
+    if n_par == 0 {
+        return Err(refuse("no parameter column"));
+    }
+    let mut table = SweepFileTable {
+        parameters: names[..n_par].iter().map(|s| (*s).to_string()).collect(),
+        outputs: names[n_par..].iter().map(|s| (*s).to_string()).collect(),
+        rows: Vec::new(),
+    };
+    let fixed = n_par + n_out;
+    for (k, line) in lines.enumerate() {
+        let at = k + 2;
+        let bad = |message: String| SweepCsvError { line: at, message };
+        let f: Vec<&str> = line.splitn(fixed + 1, ',').collect();
+        if f.len() != fixed + 1 {
+            return Err(bad(format!("{} fields, expected {}", f.len(), fixed + 1)));
+        }
+        let num = |s: &str| {
+            s.parse::<f64>()
+                .map_err(|_| bad(format!("not a number: '{s}'")))
+        };
+        let values = f[..n_par]
+            .iter()
+            .map(|s| num(s))
+            .collect::<Result<Vec<_>, _>>()?;
+        let error = f[fixed];
+        let result = if error.is_empty() {
+            Ok(f[n_par..fixed]
+                .iter()
+                .map(|s| num(s))
+                .collect::<Result<Vec<_>, _>>()?)
+        } else {
+            if f[n_par..fixed].iter().any(|s| !s.is_empty()) {
+                return Err(bad("a failed row with output values".to_string()));
+            }
+            Err(error.to_string())
+        };
+        table.rows.push(SweepFileRow { values, result });
+    }
+    Ok(table)
+}
+
 /// Why [`run_sweep_file`] stopped.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RunSweepError {

@@ -1280,27 +1280,42 @@ impl Model<'_> {
 
     /// `ravl grid --karman-tsien` (T1346): one warning naming the strips
     /// past Korn's critical Mach at any of the grid's solved states, each
-    /// state at its own Mach number.
+    /// state at its own Mach number; then (T1374) one naming the strips
+    /// within `CRITICAL_BAND` below theirs at any state.
     fn warn_grid_critical_mach(
         &self,
         case: usize,
         points: &[ravl_aero::OperatingPoint],
         results: &[Result<ravl_aero::Solution, ravl_aero::SolveError>],
     ) -> Result<(), Stop> {
-        let mut past: Vec<usize> = Vec::new();
+        let (mut past, mut near): (Vec<usize>, Vec<usize>) = (Vec::new(), Vec::new());
         for (p, r) in points.iter().zip(results) {
             if let Ok(solution) = r {
-                past.extend(self.critical_strips(case, p, solution)?);
+                let critical = self.critical_machs(case, p, solution)?;
+                let (a, b) = critical_bands(&critical, p.mach);
+                past.extend(a);
+                // T1374: the strips within CRITICAL_BAND below theirs.
+                near.extend(b);
             }
         }
         past.sort_unstable();
         past.dedup();
+        near.sort_unstable();
+        near.dedup();
         if !past.is_empty() {
             eprintln!(
                 "{}: warning: run case {case} of {}: states of the grid pass Korn's critical Mach on {} (the Karman-Tsien rule no longer holds there)",
                 self.command(),
                 self.name,
                 strip_runs(&past)
+            );
+        }
+        if !near.is_empty() {
+            eprintln!(
+                "{}: warning: run case {case} of {}: states of the grid are within {CRITICAL_BAND} of Korn's critical Mach on {} (drag rise is near)",
+                self.command(),
+                self.name,
+                strip_runs(&near)
             );
         }
         Ok(())

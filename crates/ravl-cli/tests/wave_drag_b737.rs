@@ -390,8 +390,8 @@ fn grid_json_recipe_numbers() {
 
 /// T1373: the b737 Mach grid's stderr, exactly: the base state's clamp
 /// and band lines (its trim at the run case's Mach 0.7, kappa 0.95), the
-/// grid's clamp line, and one line naming the union of the rows'
-/// `critical_mach_strips`.
+/// grid's clamp line, one line naming the union of the rows'
+/// `critical_mach_strips`, and (T1374) the grid's band line.
 #[test]
 fn grid_warning_lines() {
     let dir = folder("lines");
@@ -427,6 +427,10 @@ fn grid_warning_lines() {
         format!(
             "{w}: states of the grid pass Korn's critical Mach on strips 1-23, 27-49, 114-115, 126-127 (the Karman-Tsien rule no longer holds there)"
         ),
+        // T1374: the strips in the band below theirs at any state.
+        format!(
+            "{w}: states of the grid are within 0.05 of Korn's critical Mach on strips 1-25, 27-51, 106, 114-137 (drag rise is near)"
+        ),
     ];
     let err = String::from_utf8(out.stderr).unwrap();
     assert_eq!(err.lines().collect::<Vec<_>>(), want);
@@ -451,5 +455,95 @@ fn grid_warning_lines() {
         .chain([114, 115, 126, 127])
         .collect();
     assert_eq!(union, listed);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T1374: the grid's band line names the union of the strips each state's
+/// own `ravl solve` (at that state's alpha, controls and Mach number, the
+/// same switches) names in its band line.
+#[test]
+fn grid_band_is_the_states_union() {
+    let dir = folder("band");
+    let ravl = |args: &[&str]| -> (String, String) {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        (
+            String::from_utf8(out.stdout).unwrap(),
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    };
+    let strips_of = |line: &str| -> Vec<u64> {
+        let runs = line
+            .split(" on ")
+            .last()
+            .unwrap()
+            .split(" (")
+            .next()
+            .unwrap();
+        let mut out = Vec::new();
+        for part in runs
+            .trim_start_matches("strips ")
+            .trim_start_matches("strip ")
+            .split(", ")
+        {
+            match part.split_once('-') {
+                Some((a, b)) => out.extend(a.parse::<u64>().unwrap()..=b.parse::<u64>().unwrap()),
+                None => out.push(part.parse::<u64>().unwrap()),
+            }
+        }
+        out
+    };
+    let switches = [
+        "--polars",
+        "b737.polars",
+        "--karman-tsien",
+        "--wave-drag",
+        "0.95",
+    ];
+    let grid = [
+        &["grid", "b737.avl", "--vary", "mach=0.70:0.82:7", "--json"][..],
+        &switches,
+    ]
+    .concat();
+    let (text, err) = ravl(&grid);
+    let band = err
+        .lines()
+        .find(|l| l.contains("states of the grid are within 0.05"))
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let controls: Vec<String> = v["controls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c.as_str().unwrap().to_string())
+        .collect();
+    let mut union = Vec::new();
+    for row in v["rows"].as_array().unwrap() {
+        let alpha = row["alpha"].as_f64().unwrap().to_degrees().to_string();
+        let mach = row["mach"].as_f64().unwrap().to_string();
+        let mut args: Vec<String> = ["solve", "b737.avl", "--mach", &mach, "--alpha", &alpha]
+            .iter()
+            .chain(&switches)
+            .map(|s| (*s).to_string())
+            .collect();
+        for (name, d) in controls.iter().zip(row["delcon"].as_array().unwrap()) {
+            args.push("--control".into());
+            args.push(format!("{name}={}", d.as_f64().unwrap()));
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let (_, e) = ravl(&args);
+        if let Some(line) = e.lines().find(|l| l.contains("(drag rise is near)")) {
+            union.extend(strips_of(line));
+        }
+    }
+    union.sort_unstable();
+    union.dedup();
+    assert!(!union.is_empty());
+    assert_eq!(strips_of(band), union, "{band}");
     std::fs::remove_dir_all(dir).unwrap();
 }

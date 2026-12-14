@@ -102,6 +102,82 @@ pub fn lag_distances(mesh: &Mesh) -> Vec<LagPair> {
     out
 }
 
+/// The surfaces named `name` and their `YDUPLICATE` images (AVL names an
+/// image `name (YDUP)`), in surface order; trailing blanks of the file's
+/// names are ignored, case is not. Empty when no surface has that name.
+#[must_use]
+pub fn surfaces_named(mesh: &Mesh, name: &str) -> Vec<usize> {
+    let image = format!("{name} (YDUP)");
+    mesh.surfaces
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| {
+            let n = s.name.trim_end_matches(' ');
+            n == name || n == image
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// [`lag_distances`] for the caller's surface pairs (T1321, RAVL's own
+/// option): each `(upstream, downstream)` pair of surface indices gets x
+/// lags whatever the two surfaces' `COMPONENT`s, so a model that puts
+/// every surface in one component (b737) can still lag the tail behind
+/// the wing. A pair of one surface with itself, or one without a control
+/// point behind an upstream vortex, gives no [`LagPair`]; the pairs keep
+/// the given order.
+///
+/// # Panics
+/// If a surface index is out of range.
+#[must_use]
+pub fn lag_distances_between(mesh: &Mesh, pairs: &[(usize, usize)]) -> Vec<LagPair> {
+    let mut out = Vec::new();
+    for &(i, j) in pairs {
+        let (si, sj) = (&mesh.surfaces[i], &mesh.surfaces[j]);
+        if i == j {
+            continue;
+        }
+        let distance: Vec<f64> = vortices(sj)
+            .flat_map(|k| {
+                let xc = mesh.vortices[k].control_point.x;
+                vortices(si).map(move |m| (xc, m))
+            })
+            .map(|(xc, m)| (xc - mesh.vortices[m].center.x).max(0.0))
+            .collect();
+        if distance.iter().any(|d| *d > 0.0) {
+            out.push(LagPair {
+                upstream: i,
+                downstream: j,
+                distance,
+            });
+        }
+    }
+    out
+}
+
+/// [`lag_distances_between`] for surfaces given by name: every surface
+/// named like the first of a pair (its image included) lags every surface
+/// named like the second, e.g. `[("Wing", "Stab"), ("Wing", "Fin")]`.
+///
+/// # Errors
+/// The first name that no surface has.
+pub fn lag_distances_named(mesh: &Mesh, names: &[(&str, &str)]) -> Result<Vec<LagPair>, String> {
+    let mut pairs = Vec::new();
+    for (up, down) in names {
+        let ups = surfaces_named(mesh, up);
+        let downs = surfaces_named(mesh, down);
+        for (n, v) in [(up, &ups), (down, &downs)] {
+            if v.is_empty() {
+                return Err(format!("no surface named \"{n}\""));
+            }
+        }
+        for &i in &ups {
+            pairs.extend(downs.iter().map(|&j| (i, j)));
+        }
+    }
+    Ok(lag_distances_between(mesh, &pairs))
+}
+
 /// [`lag_distances`] measured along the freestream instead of x (T1061,
 /// an option): at angle of attack `alpha` (radians) the wake convects
 /// along `(cos alpha, 0, sin alpha)` in geometry axes, so each lag is the

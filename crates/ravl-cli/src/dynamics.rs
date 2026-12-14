@@ -72,6 +72,10 @@ pub struct CaseSystem {
     /// With section polars (T1274), the strips whose lookups went past a
     /// table's edge at the trimmed state.
     pub clamped: Option<ravl_aero::polar::StripClamps>,
+    /// With section polars (T1383), each strip's cl at the trimmed state
+    /// (`spanload_rows`' `cl`, AVL's `CL_LSTRP`), and the state's Mach
+    /// number, for the critical Mach checks.
+    pub strip_cl: Option<(Vec<f64>, f64)>,
 }
 
 /// What a run case asked for got.
@@ -224,12 +228,18 @@ pub fn polar_systems(
             )
             .map_err(|e| e.to_string())
         }) {
-            Ok((_, c)) => c,
+            Ok((solution, c)) => (solution, c),
             Err(e) => {
                 out.push(skip(format!("run case {k} of {run_name}: {e}")));
                 continue;
             }
         };
+        let (solution, clamps) = clamps;
+        let strip_cl: Vec<f64> =
+            ravl_aero::outsurf::spanload_rows(mesh, &solution, trimmed.point.xyz_ref)
+                .iter()
+                .map(|r| r.cl)
+                .collect();
         let (parval, inputs) = case_inputs(l, &trimmed, parval, &app);
         match sysmat(&inputs) {
             Ok(system) => {
@@ -245,6 +255,7 @@ pub fn polar_systems(
                         system,
                         rate_terms: None,
                         clamped: Some(clamps),
+                        strip_cl: Some((strip_cl, trimmed.point.mach)),
                     })),
                 ));
             }
@@ -489,6 +500,7 @@ pub fn session_systems_model(
                         system,
                         rate_terms: terms,
                         clamped: None,
+                        strip_cl: None,
                     })),
                 ));
             }

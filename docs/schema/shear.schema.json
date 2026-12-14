@@ -124,6 +124,22 @@
             ],
             "additionalProperties": false
           }
+        },
+        "critical_mach_strips": {
+          "description": "Only with --karman-tsien (T1386): the strips (from 1, increasing) past their Korn critical Mach number at the case's solved state, as `ravl solve --json` gives them",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "near_critical_strips": {
+          "description": "Only with --karman-tsien (T1386): the strips (from 1, increasing) within 0.05 below their Korn critical Mach number (drag rise is near), as `ravl solve --json` gives them",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
         }
       },
       "required": [

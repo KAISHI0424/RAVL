@@ -1800,23 +1800,25 @@ impl Model<'_> {
         for k in cases {
             let solved_json = |s: &Solved| {
                 // T1174: the listings' cases name the clamped strips too.
+                // T1386: and the critical-Mach strips.
                 let with_clamps = |mut v: Value| {
                     if self.polars.is_some() {
                         v["clamped"] = clamped_json(&s.clamps);
                     }
-                    v
+                    self.add_critical_json(s, &mut v)?;
+                    Ok(v)
                 };
                 if self.listings.hinge {
-                    Ok(with_clamps(self.hinge_json(s)))
+                    with_clamps(self.hinge_json(s))
                 } else if self.listings.shear {
-                    Ok(with_clamps(self.shear_json(s)))
+                    with_clamps(self.shear_json(s))
                 } else if let Some(kind) = self.listings.derivs {
                     let mut v = self.derivs_json(kind, s);
                     // T1115: the alpha-dot block's numbers.
                     if self.listings.alpha_dot {
                         v["alpha_dot"] = self.alpha_dot_json(s)?;
                     }
-                    Ok(with_clamps(v))
+                    with_clamps(v)
                 } else {
                     self.json(s)
                 }
@@ -2029,17 +2031,23 @@ impl Model<'_> {
         if self.polars.is_some() {
             case["clamped"] = clamped_json(&s.clamps);
         }
-        // T1347: with `--karman-tsien`, the strips past Korn's critical
-        // Mach (the warning's strips).
+        self.add_critical_json(s, &mut case)?;
+        Ok(case)
+    }
+
+    /// With `--karman-tsien`, a case's JSON gets the strips past Korn's
+    /// critical Mach (T1347, the warning's strips) and those within
+    /// [`CRITICAL_BAND`] below theirs (T1376, the second warning's
+    /// strips). `ravl solve` and, from T1386, the derivs, hinge and shear
+    /// listings.
+    fn add_critical_json(&self, s: &Solved, case: &mut Value) -> Result<(), Stop> {
         if self.karman_tsien() {
             let machs = self.critical_machs(s.case, &s.point, &s.solution)?;
             let (past, near) = critical_bands(&machs, s.point.mach);
             case["critical_mach_strips"] = json!(past);
-            // T1376: the strips within CRITICAL_BAND below theirs (the
-            // second warning's strips).
             case["near_critical_strips"] = json!(near);
         }
-        Ok(case)
+        Ok(())
     }
 
     /// The run file with run case `case` (from 1) edited as a `.run`

@@ -584,3 +584,41 @@ fn modes_json_names_the_critical_strips() {
     assert!(plain.get("near_critical_strips").is_none());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1386: `ravl derivs`, `hinge` and `shear --json` cases name the
+/// critical-Mach strips as `ravl solve --json` does, with and without
+/// `--kappa`, and only with `--karman-tsien`.
+#[test]
+fn listing_json_names_the_critical_strips() {
+    let dir = folder("listing-json");
+    std::fs::copy(runs_dir().join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    let run = std::fs::read_to_string(dir.join("test.run")).unwrap();
+    let old = " Mach      =   0.00000";
+    assert!(run.contains(old));
+    std::fs::write(
+        dir.join("test.run"),
+        run.replace(old, " Mach      =   0.70000"),
+    )
+    .unwrap();
+    let case = |args: &[&str]| -> serde_json::Value {
+        let v: serde_json::Value = serde_json::from_str(&stdout(&dir, args)).unwrap();
+        v["cases"][0].clone()
+    };
+    let p = ["--polars", "test.polars", "--karman-tsien", "--json"];
+    for extra in [&[][..], &["--kappa", "0.95"][..]] {
+        let s = case(&[&["solve", "test.avl"][..], &p, extra].concat());
+        for command in ["derivs", "hinge", "shear"] {
+            let l = case(&[&[command, "test.avl"][..], &p, extra].concat());
+            for key in ["critical_mach_strips", "near_critical_strips"] {
+                assert!(!s[key].as_array().unwrap().is_empty(), "{key} {extra:?}");
+                assert_eq!(l[key], s[key], "{command} {key} {extra:?}");
+            }
+        }
+    }
+    for command in ["derivs", "hinge", "shear"] {
+        let plain = case(&[command, "test.avl", "--polars", "test.polars", "--json"]);
+        assert!(plain.get("critical_mach_strips").is_none(), "{command}");
+        assert!(plain.get("near_critical_strips").is_none(), "{command}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

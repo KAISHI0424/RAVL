@@ -3013,3 +3013,23 @@ fn cli_json_page_covers_every_json_output() {
     }
     assert!(n >= 14, "{n} schemas");
 }
+
+/// T1405: every schema file in docs/schema/ is checked by some test of
+/// this file (`schema("<name>")`), so a schema nobody validates is caught.
+#[test]
+fn every_schema_is_checked() {
+    let me = std::fs::read_to_string(workspace_root().join("crates/ravl-cli/tests/json_schema.rs"))
+        .unwrap();
+    let mut n = 0;
+    for e in std::fs::read_dir(workspace_root().join("docs/schema")).unwrap() {
+        let name = e.unwrap().file_name().to_string_lossy().into_owned();
+        if name.ends_with(".schema.json") {
+            n += 1;
+            assert!(
+                me.contains(&format!("schema(\"{name}\")")),
+                "{name} is not checked"
+            );
+        }
+    }
+    assert!(n >= 14, "{n} schemas");
+}

@@ -14,8 +14,18 @@
 //! technology factor (0.87 for a conventional section, 0.95 for a
 //! supercritical one). The second line is Lock's empirical drag rise
 //! `cd = 20 (M - M_cr)^4` solved for the point where `d cd / dM = 0.1`.
+//!
+//! And the Karman-Tsien rule (plan C1, an option for the polar lookup):
+//! an incompressible coefficient `c0` becomes
+//! `c = c0 / (beta + M^2 / (1 + beta) * c0 / 2)` at Mach `M`, with
+//! `beta = sqrt(1 - M^2)`. [`lookup_karman_tsien`] reads section polars
+//! measured at Mach 0: it takes the solve's (compressible) cl back to the
+//! table's cl0, looks cd and cm up there, and gives cm at Mach `M`.
 
 use ravl_geom::mesh::{Mesh, Strip};
+use ravl_io::polar::PolarSet;
+
+use crate::polar::SectionPolar;
 
 /// Korn's technology factor of a conventional (NACA 6-series) section.
 pub const KAPPA_CONVENTIONAL: f64 = 0.87;
@@ -79,4 +89,62 @@ pub fn strip_critical_machs(mesh: &Mesh, cl: &[f64], t_over_c: &[f64], kappa: f6
         .zip(cl.iter().zip(t_over_c))
         .map(|(s, (&c, &t))| critical_mach(c, t, quarter_chord_sweep(s), kappa))
         .collect()
+}
+
+/// `beta` and `M^2 / (1 + beta)` of the Karman-Tsien rule.
+fn kt_factors(mach: f64) -> (f64, f64) {
+    let beta = (1.0 - mach * mach).sqrt();
+    (beta, mach * mach / (1.0 + beta))
+}
+
+/// The Karman-Tsien rule: the coefficient `c0` at Mach 0 becomes this at
+/// Mach `mach` (below 1). At Mach 0 it is `c0` bit for bit.
+#[must_use]
+pub fn karman_tsien(c0: f64, mach: f64) -> f64 {
+    let (beta, k) = kt_factors(mach);
+    c0 / (beta + k * c0 / 2.0)
+}
+
+/// `d karman_tsien / d c0` at `c0`.
+#[must_use]
+pub fn karman_tsien_slope(c0: f64, mach: f64) -> f64 {
+    let (beta, k) = kt_factors(mach);
+    let d = beta + k * c0 / 2.0;
+    beta / (d * d)
+}
+
+/// The inverse of [`karman_tsien`]: the Mach-0 coefficient whose value at
+/// Mach `mach` is `c`, `c beta / (1 - c M^2 / (2 (1 + beta)))`. At Mach 0
+/// it is `c` bit for bit.
+#[must_use]
+pub fn karman_tsien_inverse(c: f64, mach: f64) -> f64 {
+    let (beta, k) = kt_factors(mach);
+    c * beta / (1.0 - c * k / 2.0)
+}
+
+/// [`crate::polar::lookup`] of section polars measured at Mach 0, with
+/// the Karman-Tsien rule (plan C1, RAVL's own option): the lookup is at
+/// the Mach-0 lift `cl0 = karman_tsien_inverse(cl, mach)` and Mach 0 of
+/// `table`; cd is the table's at `cl0` (the rule leaves drag alone), cm
+/// is `karman_tsien(cm0, mach)`, and the slopes follow by the chain rule
+/// (`dcl0/dcl` is `1 / karman_tsien_slope(cl0)`). At Mach 0 it equals
+/// `lookup(table, cl, reynolds, 0.0)` bit for bit.
+///
+/// # Panics
+/// As [`crate::polar::lookup`].
+#[must_use]
+pub fn lookup_karman_tsien(table: &[PolarSet], cl: f64, reynolds: f64, mach: f64) -> SectionPolar {
+    let cl0 = karman_tsien_inverse(cl, mach);
+    let p = crate::polar::lookup(table, cl0, reynolds, 0.0);
+    if mach == 0.0 {
+        return p;
+    }
+    let dcl0 = 1.0 / karman_tsien_slope(cl0, mach);
+    SectionPolar {
+        cd: p.cd,
+        cm: karman_tsien(p.cm, mach),
+        dcd_dcl: p.dcd_dcl * dcl0,
+        dcm_dcl: karman_tsien_slope(p.cm, mach) * p.dcm_dcl * dcl0,
+        clamped: p.clamped,
+    }
 }

@@ -484,7 +484,10 @@ geometry axes, per unit speed and length, as the CSV's `wx`, `wy`, `wz`),
 `Cm`, `Cn` in body axes, `CLff`, `CDff`, `CYff` and the span efficiency
 `e`; null for a state that failed), `derivatives` (`CLa`, `CYb`, `Clp`,
 `Cmq`, `Cnr`, `Cma` as the `ST` listing gives them, with `--derivatives`;
-else null) and `error` (the state's error text, else null). A failed state
+else null) and `error` (the state's error text, else null). With `--vary
+mach` (or `--states` with a table that has the column) each row also holds
+`mach`, the state's Mach number, as the CSV's `mach` column after `wz`
+(T1368). A failed state
 gives exit code 1 after the output, as the CSV does. With `--polars`
 (T1172) each row also holds `clamped`: the strips whose section polar
 lookups went past a table's edge at that state, as `ravl solve --json`

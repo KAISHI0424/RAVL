@@ -933,6 +933,9 @@ fn grid_outputs() {
         for (r, o) in rows.iter().zip(jr) {
             assert_eq!(bits(&o["alpha"]), r.alpha.to_bits());
             assert_eq!(bits(&o["beta"]), r.beta.to_bits());
+            // T1368: the Mach number with --vary mach, else no key.
+            assert_eq!(o.get("mach").map(bits), r.mach.map(f64::to_bits));
+            assert_eq!(r.mach.is_some(), args.contains(&"mach=0.5:1.2:2"));
             for k in 0..3 {
                 assert_eq!(bits(&o["wrot"][k]), r.wrot[k].to_bits());
             }

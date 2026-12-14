@@ -2340,9 +2340,10 @@ impl Model<'_> {
                 }
             })
             .collect();
-        let points = match &g.states {
+        let (points, table_mach) = match &g.states {
             Some(table) => self.table_states(point, table)?,
-            None => grid(point, &axes, &control_names).map_err(|e| {
+            None => (
+                grid(point, &axes, &control_names).map_err(|e| {
             let list = if control_names.is_empty() {
                 "it has none".to_string()
             } else {
@@ -2353,6 +2354,8 @@ impl Model<'_> {
                 self.name
             ))
         })?,
+                false,
+            ),
         };
         let (results, setups, each) = match &self.polars {
             // T1104: each state with the section polars, as `solve --polars`.
@@ -2395,15 +2398,22 @@ impl Model<'_> {
         let failed = results.iter().filter(|r| r.is_err()).count();
         self.grid_failed.set((failed, results.len()));
         let refs = references(&file.header);
+        // T1368: each row's Mach number when the grid varies it, or the
+        // --states table carries it.
+        let with_mach = g.axes.iter().any(|(name, _)| name == "mach") || table_mach;
         let rows: Vec<_> = points
             .iter()
             .zip(&results)
             .map(|(p, r)| {
-                if g.derivatives {
+                let mut row = if g.derivatives {
                     row_with_derivatives(p, r, refs, AxisOptions::default())
                 } else {
                     row(p, r)
+                };
+                if with_mach {
+                    row.mach = Some(p.mach);
                 }
+                row
             })
             .collect();
         if g.json {
@@ -2414,18 +2424,21 @@ impl Model<'_> {
     }
 
     /// `ravl grid --states TABLE` (T957): the states a sweep table lists
-    /// (alpha, beta, the rotation rate and the deflections), the rest
-    /// (Mach number, reference point, CDo) as the case's state `point`.
+    /// (alpha, beta, the rotation rate and the deflections, and the Mach
+    /// number where the table has a `mach` column, T1368), the rest
+    /// (Mach number, reference point, CDo) as the case's state `point`;
+    /// and whether the table has the column.
     fn table_states(
         &self,
         point: &OperatingPoint,
         table: &Path,
-    ) -> Result<Vec<OperatingPoint>, Stop> {
+    ) -> Result<(Vec<OperatingPoint>, bool), Stop> {
         let name = table.display();
         let text =
             std::fs::read(table).map_err(|e| Stop::Error(format!("can't read {name}: {e}")))?;
         let rows = ravl_aero::sweep::read_table_csv(&String::from_utf8_lossy(&text))
             .map_err(|e| Stop::Error(format!("{name}: {e}")))?;
+        let with_mach = rows.first().is_some_and(|r| r.mach.is_some());
         let n = self.file.control_names().len();
         rows.iter()
             .enumerate()
@@ -2444,9 +2457,14 @@ impl Model<'_> {
                 p.beta = r.beta;
                 p.wrot = ravl_geom::Vec3::new(r.wrot[0], r.wrot[1], r.wrot[2]);
                 p.delcon.clone_from(&r.delcon);
+                // T1368: the table's Mach number where it has the column.
+                if let Some(m) = r.mach {
+                    p.mach = m;
+                }
                 Ok(p)
             })
-            .collect()
+            .collect::<Result<Vec<_>, _>>()
+            .map(|points| (points, with_mach))
     }
 
     /// `ravl grid --json` (T952): the table's rows as one JSON object
@@ -2480,6 +2498,10 @@ impl Model<'_> {
                     "derivatives": r.derivatives.as_ref().map_or(Value::Null, |v| named(&DERIVATIVES, v)),
                     "error": r.result.as_ref().err().map_or(Value::Null, |e| json!(e)),
                 });
+                // T1368: the state's Mach number, with the CSV's column.
+                if let Some(m) = r.mach {
+                    row["mach"] = number(m);
+                }
                 // T1172: with `--polars`, the state's clamped strips.
                 if let Some(c) = clamps {
                     row["clamped"] = clamped_json(&c[k]);

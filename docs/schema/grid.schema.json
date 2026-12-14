@@ -94,6 +94,10 @@
             "$ref": "#/$defs/float"
           }
         },
+        "mach": {
+          "description": "Only with --vary mach, or --states with a table that has the column (T1368): the state's Mach number",
+          "$ref": "#/$defs/float"
+        },
         "outputs": {
           "oneOf": [
             {

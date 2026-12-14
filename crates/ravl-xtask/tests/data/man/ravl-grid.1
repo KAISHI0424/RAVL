@@ -22,7 +22,7 @@ Set a design variable (AVL\*(Aqs DELDES) for the case\*(Aqs state and every stat
 A variable and its values: alpha or beta (degrees), wx, wy or wz (the rotation rate in geometry axes, per unit speed and length), mach, xref, or a control\*(Aqs name (degrees); give one \-\-vary per variable, the first changing slowest
 .TP
 \fB\-\-states\fR \fI<TABLE.csv>\fR
-Instead of \-\-vary, solve the states a table written by ravl grid lists (their alpha, beta, rotation rate and deflections; the Mach number and reference point are the run case\*(Aqs)
+Instead of \-\-vary, solve the states a table written by ravl grid lists (their alpha, beta, rotation rate and deflections, and their Mach numbers if the table has a mach column; else the Mach number is the run case\*(Aqs, as is the reference point)
 .TP
 \fB\-\-fast\fR
 Solve the states in batches with a shared setup (equal to round\-off) instead of each alone

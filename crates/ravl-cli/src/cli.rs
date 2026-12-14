@@ -882,8 +882,9 @@ pub enum Command {
         )]
         vary: Vec<(String, Sweep)>,
         /// Instead of --vary, solve the states a table written by ravl
-        /// grid lists (their alpha, beta, rotation rate and deflections;
-        /// the Mach number and reference point are the run case's)
+        /// grid lists (their alpha, beta, rotation rate and deflections,
+        /// and their Mach numbers if the table has a mach column; else the
+        /// Mach number is the run case's, as is the reference point)
         #[arg(long, value_name = "TABLE.csv", conflicts_with = "vary")]
         states: Option<PathBuf>,
         /// Solve the states in batches with a shared setup (equal to

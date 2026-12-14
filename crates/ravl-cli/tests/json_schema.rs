@@ -3233,3 +3233,40 @@ fn schemas_have_no_unused_defs() {
     }
     assert!(n >= 14, "{n} schemas");
 }
+
+/// T1410: tools/plot/plot_json.py reads only keys that response.schema.json
+/// or locus.schema.json define (each `v["..."]` or `v['...']`).
+#[test]
+fn plot_script_uses_schema_keys() {
+    let script = std::fs::read_to_string(workspace_root().join("tools/plot/plot_json.py"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let (r, l) = (schema("response.schema.json"), schema("locus.schema.json"));
+    let mut keys = Vec::new();
+    for quote in ['"', '\''] {
+        let open = format!("v[{quote}");
+        let mut rest = script.as_str();
+        while let Some(i) = rest.find(&open) {
+            rest = &rest[i + open.len()..];
+            let key = &rest[..rest.find(quote).unwrap()];
+            keys.push(key.to_string());
+        }
+    }
+    keys.sort();
+    keys.dedup();
+    assert_eq!(keys, ["case", "columns", "file", "parameter", "series"]);
+    for k in &keys {
+        assert!(
+            r["properties"].get(k).is_some() || l["properties"].get(k).is_some(),
+            "{k}"
+        );
+    }
+    // `parameter` is what tells a locus file from a response file.
+    assert!(r["properties"].get("parameter").is_none());
+    assert!(
+        l["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("parameter"))
+    );
+}

@@ -1,0 +1,7 @@
+# Test threads get a 2 MiB stack by default. Building and parsing the
+# whole `ravl` command tree (clap, about 200 options) overflowed it in
+# debug builds on CI (#708); `ravl` itself runs on a 64 MiB thread
+# (crates/ravl-cli/src/main.rs). RUST_MIN_STACK sets the stack of every
+# thread spawned without an explicit size, test threads included.
+[env]
+RUST_MIN_STACK = "33554432"

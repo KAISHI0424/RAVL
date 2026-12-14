@@ -101,8 +101,26 @@ pub fn run(
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };
-    let (inputs, r, terms, clamped) = match outcomes.into_iter().next() {
-        Some((_, Outcome::System(cs))) => (cs.inputs, cs.system.r, cs.rate_terms, cs.clamped),
+    let (inputs, r, terms, clamped, critical) = match outcomes.into_iter().next() {
+        Some((_, Outcome::System(cs))) => {
+            // T1393: with --karman-tsien, the strips past Korn's critical
+            // Mach and near it at the trimmed state, for `--json`.
+            let critical = if json && karman_tsien {
+                let kappa =
+                    wave_drag.unwrap_or(kappa.unwrap_or(ravl_aero::compress::KAPPA_CONVENTIONAL));
+                match crate::solve::case_critical_lists(
+                    (&loaded.file, &loaded.mesh, path),
+                    &cs,
+                    kappa,
+                ) {
+                    Ok(c) => c,
+                    Err(msg) => return fail(msg),
+                }
+            } else {
+                None
+            };
+            (cs.inputs, cs.system.r, cs.rate_terms, cs.clamped, critical)
+        }
         Some((_, Outcome::Skipped(lines))) => {
             for l in &lines {
                 eprintln!("ravl locus: {l}");
@@ -155,6 +173,10 @@ pub fn run(
         }
         if karman_tsien {
             v["karman_tsien"] = serde_json::Value::Bool(true);
+        }
+        if let Some((past, near)) = critical {
+            v["critical_mach_strips"] = serde_json::json!(past);
+            v["near_critical_strips"] = serde_json::json!(near);
         }
         if let Some(k) = wave_drag {
             v["wave_drag"] = crate::solve::number(k);

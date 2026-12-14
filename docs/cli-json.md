@@ -502,7 +502,9 @@ the swept quantity (`velocity` for `--speed`, also with `--level`, or
 mode not followed into a row is null there (the table's `-`). With
 `--polars FILE`, `polars` names the side file and `clamped` the strips
 clamped at the trimmed state; `karman_tsien` and `wave_drag` are there
-only with those options.
+only with those options; with `--karman-tsien`, `critical_mach_strips` and
+`near_critical_strips` name the trimmed state's strips as `ravl solve
+--json` does (T1393).
 
 ## `ravl grid --json <file.avl> --vary ...` (T952)
 

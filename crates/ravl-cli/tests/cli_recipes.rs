@@ -65,7 +65,7 @@ fn every_recipe_runs() {
         .unwrap()
         .replace("\r\n", "\n");
     let list = recipes(&page);
-    assert_eq!(list.len(), 86);
+    assert_eq!(list.len(), 88);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -377,4 +377,42 @@ fn every_polars_subcommand_has_a_recipe() {
             "no --polars recipe for ravl {sub}"
         );
     }
+}
+
+/// T1395: the numbers the JSON plot recipe quotes: theta after 1 s of the
+/// elevator step and the first eigenvalue pair at speed 30, to the
+/// printed digits.
+#[test]
+fn json_plot_recipe_numbers() {
+    let dir = std::env::temp_dir().join(format!("ravl-cli-recipes-json-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("test.avl"), dir.join("test-polars.avl")).unwrap();
+    std::fs::copy(runs_dir().join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    std::fs::copy(
+        workspace_root().join("tests/data/polars/test.run"),
+        dir.join("test-polars.run"),
+    )
+    .unwrap();
+    let json = |line: &str| -> serde_json::Value {
+        let out = run(&dir, line);
+        assert_eq!(out.status.code(), Some(0), "{line}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let r = json("ravl response test-polars.avl --control elevator --step 1 --time 1 --json -q");
+    let t = r["series"]["t"].as_array().unwrap();
+    assert_eq!(t.last().unwrap().as_f64(), Some(1.0));
+    let theta = r["series"]["theta"].as_array().unwrap().last().unwrap();
+    assert_eq!(format!("{:.4}", theta.as_f64().unwrap()), "-0.0849");
+    let l = json("ravl locus test-polars.avl --speed 20:40:3 --json -q");
+    assert_eq!(l["series"]["velocity"][1].as_f64(), Some(30.0));
+    assert_eq!(
+        format!("{:.2}", l["series"]["re1"][1].as_f64().unwrap()),
+        "-86.88"
+    );
+    assert_eq!(
+        format!("{:.2}", l["series"]["im1"][1].as_f64().unwrap()),
+        "86.42"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
 }

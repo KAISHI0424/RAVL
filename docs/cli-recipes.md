@@ -442,6 +442,21 @@ $ ravl response test-polars.avl --polars wing-stab.polars --control elevator --s
 $ ravl locus test-polars.avl --polars wing-stab.polars --speed 20:40:3
 ```
 
+For a plot script, `--json` gives the time history and the root locus as
+one object each: `columns` in the CSV's or the table's order and `series`,
+each column's values by name at full precision (see
+[cli-json.md](cli-json.md)):
+
+```console
+$ ravl response test-polars.avl --control elevator --step 1 --time 1 --json -q
+$ ravl locus test-polars.avl --speed 20:40:3 --json -q
+```
+
+In Python, `v = json.load(...)` then `plot(v["series"]["t"],
+v["series"]["theta"])` draws the pitch angle, which is -0.0849 rad after
+1 s; the locus's first pair `v["series"]["re1"]`, `v["series"]["im1"]` is
+-86.88 +- 86.42i at 30 (the run case's speed units).
+
 `ravl polars` writes every strip's polar over an alpha sweep, about the
 run case's state (trimmed with the polars when the case needs trim): each
 strip's Reynolds and Mach number, alpha, cl, cd and cm, and its section

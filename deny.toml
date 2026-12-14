@@ -1,6 +1,8 @@
 # cargo-deny configuration (task T128): every dependency's licence must be
 # compatible with RAVL's GPL-3.0-or-later, and no dependency may have a
-# known security advisory. CI runs `cargo deny check licenses advisories`.
+# known security advisory. CI runs `cargo deny check licenses bans` (blocking
+# everywhere) and `.github/scripts/deny-advisories.sh` (T814: advisories and
+# yanked crates warn on pull requests, block on main and in the weekly run).
 
 [graph]
 all-features = true

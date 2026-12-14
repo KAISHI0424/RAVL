@@ -1,0 +1,2654 @@
+//! `ravl solve FILE.avl [--case N]` (task T350): one run case (trimmed by
+//! EXEC's Newton loop when it needs trim, T759),
+//! solved as a fresh AVL session would (the bodies set up about the case's
+//! own reference point, see T098), printed as AVL's `FT` listing (and
+//! FN, FS, FE, FB on request, T378), or as JSON (`--json`, T351).
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use ravl_aero::tpforc::FarFieldValues;
+use ravl_aero::{
+    AxisOptions, BodyForceHeader, HingeRow, OperatingPoint, Solution, TotalForceHeader,
+    TotalForceValues, VariableColumn, VariableDerivative, body_axis_derivatives,
+    body_axis_derivatives_text, body_force_row, body_forces_text, element_blocks,
+    element_forces_text, force_derivatives, hinge_moment_dimensional, hinge_table,
+    moment_derivatives, operating_point, references, solve, stability_derivatives_text,
+    stability_rates, stability_summary, strip_force_blocks, strip_forces_text, surface_force_rows,
+    surface_forces_text, total_force_values, total_forces_text, variable_derivatives, vinfab,
+};
+use ravl_aero::{BodyMomentDerivatives, Listing, SolvedState, body_moment_derivatives_text};
+use ravl_aero::{
+    Session, TRIM_ITERATIONS, TrimStep, Trimmed, case_constraints, exec, trim_listing,
+};
+use ravl_aero::{ShearStation, shear_bending};
+use ravl_aero::{
+    body_axis_derivatives_mrf, body_moment_derivatives, body_moment_derivatives_mrf, image_planes,
+    stability_derivatives_mrf, strip_forces_mrf, surface_forces_mrf, total_forces_mrf,
+};
+use ravl_geom::mesh::Mesh;
+use ravl_io::case::{Case, RunFile, companion_path};
+use ravl_io::run::names::RunNames;
+use ravl_io::run::read::{RunGetError, RunTables, read_run_bytes};
+use ravl_io::run::tables::{Constraint, ICTOT, IVTOT, Parameter, UNNAMED, Variable};
+
+use ravl_cli::cli::CaseArg;
+use ravl_io::avl::AvlFile;
+use serde_json::{Value, json};
+
+use crate::check::{error_text, warning_lines};
+
+/// The run-case file `run` (the `.run` beside the `.avl` file, or the one
+/// `--run` names) as AVL's start-up reads it, with its warnings
+/// (`<run>:<line>: warning: ...`) printed on stderr; a missing file is
+/// AVL's one default case. `Err` with the message when AVL would stop on
+/// it. `quiet` (`--quiet`, T916) leaves the warnings out.
+pub(crate) fn run_file(run: &Path, controls: &[&[u8]], quiet: bool) -> Result<RunFile, String> {
+    let Ok(bytes) = std::fs::read(run) else {
+        return Ok(RunFile::Missing);
+    };
+    let name = run.display().to_string();
+    let mut tables = RunTables::zeroed(controls.len());
+    let report = read_run_bytes(&bytes, &RunNames::new(controls), &mut tables);
+    if !quiet {
+        for w in &report.warnings {
+            eprintln!("{name}:{}: warning: {}", w.line, w.message());
+        }
+    }
+    match report.error {
+        None => Ok(RunFile::Read { tables, report }),
+        Some(RunGetError::ReadError { line, ref text }) => {
+            if !quiet {
+                eprintln!(
+                    "{name}:{line}: warning: not a number: {text}; AVL 3.52 reads no run \
+                     cases from the file and uses its default one"
+                );
+            }
+            Ok(RunFile::ReadError { tables, report })
+        }
+        Some(RunGetError::AvlCrash { line }) => Err(format!(
+            "{name}:{line}: error: a blank value or run-case index; AVL 3.52 stops with \
+             \"Fortran runtime error: End of file\""
+        )),
+    }
+}
+
+/// Runs `ravl solve` (or `ravl derivs`, T379): the listing on stdout; the
+/// file's warnings and any error on stderr. Exit code 1 when the file
+/// can't be read or is refused, when the run case doesn't exist, when
+/// its trim fails, or when the solver stops.
+pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings) -> ExitCode {
+    let command = if listings.check_solve {
+        "check"
+    } else if listings.loads.is_some() {
+        "loads"
+    } else if listings.grid.is_some() {
+        "grid"
+    } else if listings.as_run {
+        "run"
+    } else if listings.hinge {
+        "hinge"
+    } else if listings.shear {
+        "shear"
+    } else if listings.trim {
+        "trim"
+    } else if listings.derivs.is_some() {
+        "derivs"
+    } else {
+        "solve"
+    };
+    let name = path.display().to_string();
+    let fail = |msg: String| {
+        eprintln!("ravl {command}: {msg}");
+        ExitCode::FAILURE
+    };
+    // `ravl loads` for several cases (T942): `--output` is a folder.
+    let loads_dir = listings.loads.is_some() && !matches!(case, CaseArg::One(_));
+    if loads_dir && listings.output.is_none() {
+        // T1213: the files are JSON with `--json` (T1211).
+        let ext = if listings.loads_json { "json" } else { "csv" };
+        return fail(format!(
+            "several run cases need --output DIR: each case's loads go into DIR/NAME_case<k>.{ext}"
+        ));
+    }
+    // `--output FILE` (T904): refuse an existing file before any work
+    // unless `--force`.
+    if let Some(out) = &listings.output
+        && !loads_dir
+        && !listings.force
+        && std::fs::symlink_metadata(out).is_ok()
+    {
+        return fail(format!(
+            "{} exists; add --force to replace it",
+            out.display()
+        ));
+    }
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) => return fail(format!("can't read {name}: {e}")),
+    };
+    let dir = path.parent().unwrap_or(Path::new(""));
+    let latin1 = ravl_io::text::decode(&bytes).latin1;
+    let file = match ravl_geom::input::load_avl_bytes(&bytes, dir) {
+        Ok(f) => f,
+        Err(e) => {
+            let _ = std::io::stderr()
+                .lock()
+                .write_all(&error_text(&name, &bytes, latin1, &e));
+            return ExitCode::FAILURE;
+        }
+    };
+    if !listings.quiet {
+        let _ = std::io::stderr()
+            .lock()
+            .write_all(&warning_lines(&name, &file, latin1));
+    }
+    // `--run FILE` (T903): that file instead of the `.run` beside the
+    // `.avl` file, and it must exist.
+    let run_path = match &listings.run {
+        Some(p) => {
+            if let Err(e) = std::fs::read(p) {
+                return fail(format!("can't read {}: {e}", p.display()));
+            }
+            p.clone()
+        }
+        None => companion_path(path, "run"),
+    };
+    let run = match run_file(&run_path, &file.control_name_bytes(), listings.quiet) {
+        Ok(r) => r,
+        Err(msg) => {
+            eprintln!("{msg}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mesh = match Mesh::from_avl(&file, dir, latin1) {
+        Ok(m) => m,
+        Err(e) => return fail(format!("can't build the vortex lattice of {name}: {e}")),
+    };
+    let control_names = file.control_names();
+    let mut controls = Vec::new();
+    for (wanted, deg) in &overrides.controls {
+        match control_names.iter().position(|c| c == wanted) {
+            Some(i) => controls.push((i, *deg)),
+            None => {
+                let list = if control_names.is_empty() {
+                    "it has none".to_string()
+                } else {
+                    format!("its controls: {}", control_names.join(", "))
+                };
+                return fail(format!(
+                    "--control {wanted}={deg}: {name} has no control named {wanted:?} ({list})"
+                ));
+            }
+        }
+    }
+    let design_names = file.design_names();
+    let mut deldes = vec![0.0; mesh.n_designs];
+    for (wanted, value) in &overrides.designs {
+        match design_names.iter().position(|d| d == wanted) {
+            Some(i) => deldes[i] = *value,
+            None => {
+                let list = if design_names.is_empty() {
+                    "it has none".to_string()
+                } else {
+                    format!("its design variables: {}", design_names.join(", "))
+                };
+                return fail(format!(
+                    "--design {wanted}={value}: {name} has no design variable named {wanted:?} \
+                     ({list})"
+                ));
+            }
+        }
+    }
+    let polars = match &listings.polars {
+        Some(p) => match read_polars(p, &file, path) {
+            Ok(polars) => Some(polars),
+            Err(msg) => return fail(msg),
+        },
+        None => None,
+    };
+    let model = Model {
+        path,
+        polars,
+        deldes,
+        run_path,
+        name: &name,
+        file: &file,
+        mesh: &mesh,
+        run: &run,
+        overrides,
+        controls,
+        sink: listings
+            .output
+            .as_ref()
+            .map(|_| std::cell::RefCell::new(String::new())),
+        listings,
+        mrf_text: std::cell::RefCell::new(String::new()),
+        stages: std::cell::RefCell::new(Vec::new()),
+        grid_failed: std::cell::Cell::new((0, 0)),
+    };
+    if model.listings.check_solve {
+        return model.check_cases(&run);
+    }
+    if loads_dir {
+        return model.loads_files(case, &run, &fail);
+    }
+    let mut code = model.print_cases(case, &run, &fail);
+    // `ravl grid` (T950): the table is written whole, failed states with
+    // their error; then exit code 1.
+    if let (failed @ 1.., total) = model.grid_failed.get() {
+        code = fail(format!(
+            "{failed} of {total} state{} failed to solve (see the table's error column)",
+            if total == 1 { "" } else { "s" }
+        ));
+    }
+    // `--output FILE` (T904): what would have gone to stdout, if anything.
+    if let (Some(out), Some(sink)) = (&model.listings.output, &model.sink) {
+        let text = sink.borrow();
+        if !text.is_empty() {
+            let written = if model.listings.force {
+                std::fs::write(out, text.as_bytes())
+            } else {
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(out)
+                    .and_then(|mut f| f.write_all(text.as_bytes()))
+            };
+            if let Err(e) = written {
+                return fail(format!("can't write {}: {e}", out.display()));
+            }
+        }
+    }
+    code
+}
+
+impl Model<'_> {
+    /// The listings of the run cases asked for, on stdout or into
+    /// `--output`'s text; failures through `fail`.
+    fn print_cases(
+        &self,
+        case: CaseArg,
+        run: &RunFile,
+        fail: &dyn Fn(String) -> ExitCode,
+    ) -> ExitCode {
+        let model = self;
+        let command = &self.command()["ravl ".len()..];
+        if model.listings.json {
+            return model.print_json(case);
+        }
+        // `ravl shear --mrf FILE` (T734): the MRF text of every case solved,
+        // written once they are all done.
+        let write_mrf = || match &model.listings.mrf_file {
+            Some(out) => std::fs::write(out, model.mrf_text.borrow().as_bytes())
+                .map_err(|e| format!("can't write {}: {e}", out.display())),
+            None => Ok(()),
+        };
+        match case {
+            CaseArg::One(case) => match model.timed_listing(case) {
+                Ok(text) => {
+                    model.emit(&text);
+                    if let Err(msg) = write_mrf() {
+                        return fail(msg);
+                    }
+                }
+                Err(Stop::TrimFailed(why)) => return fail(why),
+                Err(Stop::Error(msg)) => return fail(msg),
+            },
+            CaseArg::All | CaseArg::List(_) => {
+                let cases: Vec<usize> = match case {
+                    CaseArg::List(ks) => ks,
+                    _ => {
+                        let n = match run {
+                            RunFile::Read { tables, .. } => tables.nrun,
+                            _ => 1,
+                        };
+                        if n == 0 {
+                            return fail(format!(
+                                "{} holds no run cases",
+                                model.run_path.display()
+                            ));
+                        }
+                        (1..=n).collect()
+                    }
+                };
+                let n = cases.len();
+                let mut skipped = 0;
+                for case in cases {
+                    match model.timed_listing(case) {
+                        Ok(text) => {
+                            model.emit(&text);
+                        }
+                        Err(Stop::TrimFailed(why)) => {
+                            eprintln!("ravl {command}: skipped {why}");
+                            skipped += 1;
+                        }
+                        Err(Stop::Error(msg)) => return fail(msg),
+                    }
+                }
+                if let Err(msg) = write_mrf() {
+                    return fail(msg);
+                }
+                if skipped > 0 {
+                    let cases = |k: usize| format!("{k} run case{}", if k == 1 { "" } else { "s" });
+                    return fail(format!(
+                        "{} of {} failed to trim and {} skipped",
+                        skipped,
+                        cases(n),
+                        if skipped == 1 { "was" } else { "were" }
+                    ));
+                }
+            }
+        }
+        ExitCode::SUCCESS
+    }
+
+    /// `text` on stdout, or into `--output`'s text; false when stdout
+    /// can't take it.
+    fn emit(&self, text: &str) -> bool {
+        match &self.sink {
+            Some(sink) => {
+                sink.borrow_mut().push_str(text);
+                true
+            }
+            None => std::io::stdout().lock().write_all(text.as_bytes()).is_ok(),
+        }
+    }
+}
+
+/// What `--alpha`, `--beta`, `--mach` and `--control` set (task T381).
+#[derive(Debug, Clone, Default)]
+pub struct Overrides {
+    /// Alpha, degrees, set directly.
+    pub alpha: Option<f64>,
+    /// Beta, degrees, set directly.
+    pub beta: Option<f64>,
+    /// The Mach number.
+    pub mach: Option<f64>,
+    /// Control deflections by name, degrees, set directly.
+    pub controls: Vec<(String, f64)>,
+    /// Design variables by name (`DELDES`; T917), the rest zero.
+    pub designs: Vec<(String, f64)>,
+    /// `ravl trim --cl X` (T914): alpha trimmed to this lift coefficient.
+    pub cl: Option<f64>,
+}
+
+/// Why one run case printed no listing.
+enum Stop {
+    /// EXEC's Newton loop stopped without trimming the case (T759):
+    /// `run case N of X.run: <AVL's message>`; `--case all` skips it.
+    TrimFailed(String),
+    /// Any other error, as printed after `ravl solve: `.
+    Error(String),
+}
+
+/// `--timing`'s stage names (T355), in the order they run.
+pub const SETUP_STAGE: &str = "setup (AIC, LU, unit solutions, velocity matrices)";
+/// The solve at the state.
+pub const SOLVE_STAGE: &str = "solve (GAMSUM, VELSUM, forces)";
+/// EXEC's whole trim, instead of the two above.
+pub const TRIM_STAGE: &str = "trim (EXEC: setup and Newton steps)";
+/// The listings' text, after the solve.
+pub const LISTING_STAGE: &str = "listings";
+/// `ravl grid --timing`'s stage of every state's setup and solve (T953).
+pub const GRID_STAGE: &str = "grid (setups and solves of every state)";
+
+/// One run case solved.
+struct Solved {
+    /// The run case, from 1.
+    case: usize,
+    point: OperatingPoint,
+    solution: Solution,
+    values: TotalForceValues,
+    /// The run case's title as the FT listing prints it.
+    run_title: String,
+    /// EXEC's Newton steps when the case was trimmed (T758), else none.
+    steps: Vec<TrimStep>,
+    /// `--polars` (T1171): the strips whose lookups went past a table's
+    /// edge at the solved state; empty without `--polars`.
+    clamps: ravl_aero::polar::StripClamps,
+}
+
+/// A loaded configuration and its run cases.
+struct Model<'a> {
+    path: &'a Path,
+    /// The run-case file read (`--run`, or the `.run` beside the file).
+    run_path: PathBuf,
+    name: &'a str,
+    file: &'a AvlFile,
+    mesh: &'a Mesh,
+    run: &'a RunFile,
+    overrides: &'a Overrides,
+    /// `overrides.controls` by control index.
+    controls: Vec<(usize, f64)>,
+    /// `DELDES`: `overrides.designs` by design index, the rest zero.
+    deldes: Vec<f64>,
+    listings: Listings,
+    /// The MRF files of `listings.listing` for each case solved, in
+    /// order, when `listings.mrf_file` is set.
+    mrf_text: std::cell::RefCell<String>,
+    /// `--output FILE` (T904): the text that would go to stdout.
+    sink: Option<std::cell::RefCell<String>>,
+    /// `--timing` (T355): the stages of the case being solved, in order.
+    stages: std::cell::RefCell<Vec<(&'static str, std::time::Duration)>>,
+    /// `ravl grid` (T950): the states that failed to solve, and how many
+    /// the table holds.
+    grid_failed: std::cell::Cell<(usize, usize)>,
+    /// `--polars FILE` (T1032), read.
+    polars: Option<Polars>,
+}
+
+/// The listings `ravl solve` prints after the total forces (task T378),
+/// in this order: AVL's FN, FS, FE and FB; or JSON instead (T351).
+#[derive(Debug, Clone, Default)]
+pub struct Listings {
+    /// Print the solved cases as one JSON object instead of text.
+    pub json: bool,
+    /// FN: the forces of each surface.
+    pub surfaces: bool,
+    /// FS: the forces of each strip.
+    pub strips: bool,
+    /// FE: the vortex strengths and loads of each element.
+    pub elements: bool,
+    /// FB: the forces of each body.
+    pub bodies: bool,
+    /// `ravl derivs` (T379): the derivative listing printed after FT.
+    pub derivs: Option<Derivs>,
+    /// `ravl hinge` (T380): AVL's HM table alone, instead of FT.
+    pub hinge: bool,
+    /// `ravl shear` (T705): names the command in messages; `listing`
+    /// holds VM.
+    pub shear: bool,
+    /// `ravl trim` (T738): every case goes through EXEC, a direct one
+    /// too (its one step), as OPER's X command does.
+    pub trim: bool,
+    /// `--trace` (T758): EXEC's iteration listing before each trimmed
+    /// case's totals.
+    pub trace: bool,
+    /// `--mrf DIR` (T717): also write AVL's machine-readable files of
+    /// each solved case into this folder.
+    pub mrf: Option<std::path::PathBuf>,
+    /// `--listing CMD` (T748): print these listings (through
+    /// `SolvedState`) instead of the default text.
+    pub listing: Vec<Listing>,
+    /// `ravl shear --mrf FILE` (T734): also write the MRF file of each
+    /// listing in `listing` of every case solved into this file.
+    pub mrf_file: Option<std::path::PathBuf>,
+    /// `--run FILE` (T903): read the run cases from this file instead of
+    /// the `.run` file beside the `.avl` file.
+    pub run: Option<std::path::PathBuf>,
+    /// `--output FILE` (T904): write the listing (or JSON) to this file
+    /// instead of stdout.
+    pub output: Option<std::path::PathBuf>,
+    /// `--force` (T904): replace an existing `--output` file.
+    pub force: bool,
+    /// `ravl trim --max-iterations N` (T910): EXEC's iteration limit
+    /// instead of AVL's `NITMAX` (20).
+    pub max_iterations: Option<usize>,
+    /// `--quiet` (T916): no `.avl` or `.run` warnings on stderr.
+    pub quiet: bool,
+    /// `ravl run FILE.run` (T114): `ravl solve --case all` under its own
+    /// name (messages say `ravl run:`).
+    pub as_run: bool,
+    /// `ravl loads` (T994): instead of FT, every load of the state
+    /// (`Prepared::loads`) times this dynamic pressure, as
+    /// `ravl_aero::loads::write_csv` writes them.
+    pub loads: Option<f64>,
+    /// `ravl loads --json` (T1210): the loads as one JSON object instead
+    /// of the CSV (docs/schema/loads.schema.json).
+    pub loads_json: bool,
+    /// `ravl loads --resultant` (T1164): each kind's summed force and its
+    /// moment about the reference point on stderr.
+    pub loads_resultant: bool,
+    /// `ravl loads --couples` (T1118, with `--polars`): a `couple` line
+    /// per strip with its section moment after the other loads.
+    pub loads_couples: bool,
+    /// `ravl solve --timing` (T355): each case's stage times on stderr.
+    pub timing: bool,
+    /// `ravl check --solve` (T941): solve every run case and print what
+    /// went wrong as check diagnostics instead of any listing.
+    pub check_solve: bool,
+    /// `ravl grid` (T950): instead of FT, the sweep table about the
+    /// case's state.
+    pub grid: Option<Grid>,
+    /// `ravl solve --polars FILE` (T1032), `ravl trim --polars FILE`
+    /// (T1105) and `ravl grid --polars FILE` (T1104): each strip's
+    /// profile drag and section moment from the section polars this side
+    /// file names
+    /// (`ravl_aero::polar::solve_with_span_polars_clamps`, and
+    /// `ravl_aero::exec::exec_with_polars` for a trim).
+    pub polars: Option<PathBuf>,
+    /// `ravl derivs --alpha-dot` (T1106): RAVL's alpha-dot block
+    /// (`ravl_aero::operx::alpha_dot_text`) after the ST listing.
+    pub alpha_dot: bool,
+}
+
+/// `--polars` (T1032): the section polars and the units of the run
+/// case's velocity and density and of the geometry (T1125:
+/// `ravl_aero::polar::unit_scales` of the `.mass` file, SI without one)
+/// for the strips' Reynolds numbers.
+pub(crate) struct Polars {
+    pub(crate) span: ravl_aero::polar::SpanPolars,
+    pub(crate) scales: ravl_aero::polar::UnitScales,
+}
+
+/// Reads `--polars FILE` (T1032) for the configuration `file` at
+/// `avl_path`: the side file (its CSVs relative to it) and the `.mass`
+/// file's units (a unit name RAVL doesn't know is refused). `Err` holds
+/// the message.
+pub(crate) fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Result<Polars, String> {
+    let shown = side.display();
+    let text = std::fs::read_to_string(side).map_err(|e| format!("can't read {shown}: {e}"))?;
+    let dir = side.parent().unwrap_or(Path::new(""));
+    let span =
+        ravl_aero::polar::read_side_file(&text, file, dir).map_err(|e| format!("{shown}: {e}"))?;
+    let mass_path = companion_path(avl_path, "mass");
+    let mass = ravl_io::mass::read_mass_file(&mass_path).ok();
+    let scales = ravl_aero::polar::unit_scales(mass.as_ref())
+        .map_err(|e| format!("{}: {e}", mass_path.display()))?;
+    Ok(Polars { span, scales })
+}
+
+/// What a clamp note names, and whether a strip's lookup clamped it.
+type ClampKind = (&'static str, fn(&ravl_aero::polar::Clamped) -> bool);
+
+/// One resultant of `ravl loads --resultant` (T1164): the kind
+/// (`surface`, `viscous`, `body`, `couple` or `total`), the summed force
+/// and its moment.
+type Resultant = (&'static str, [f64; 3], [f64; 3]);
+
+/// `ravl loads --resultant` (T1164): for each kind of load present
+/// (surface, viscous, body, couple), then for all of them (`total`), the
+/// summed force and its moment about `about` (`sum (point - about) x
+/// force`; a couple (T1118) adds its moment and no force). With
+/// `polars` (T1271) the couple line is always there (zero when no strip
+/// has a section moment), so the total moment holds the section moments.
+fn resultants(loads: &[ravl_aero::loads::Load], about: [f64; 3], polars: bool) -> Vec<Resultant> {
+    use ravl_aero::loads::Load;
+    let parts = |l: &Load| match l {
+        Load::Surface(e) => ("surface", e.point, e.force),
+        Load::Viscous(v) => ("viscous", v.point, v.force),
+        Load::Body(b) => ("body", b.point, b.force),
+        Load::Couple(c) => ("couple", c.point, c.moment),
+    };
+    let sum = |keep: &dyn Fn(&str) -> bool| {
+        let (mut f, mut m) = ([0.0; 3], [0.0; 3]);
+        for (kind, p, g) in loads.iter().map(parts).filter(|(k, _, _)| keep(k)) {
+            let g = [g.x, g.y, g.z];
+            if kind == "couple" {
+                for k in 0..3 {
+                    m[k] += g[k];
+                }
+                continue;
+            }
+            let r = [p.x - about[0], p.y - about[1], p.z - about[2]];
+            for k in 0..3 {
+                f[k] += g[k];
+            }
+            m[0] += r[1] * g[2] - r[2] * g[1];
+            m[1] += r[2] * g[0] - r[0] * g[2];
+            m[2] += r[0] * g[1] - r[1] * g[0];
+        }
+        (f, m)
+    };
+    let mut out = Vec::new();
+    for kind in ["surface", "viscous", "body", "couple"] {
+        if loads.iter().any(|l| parts(l).0 == kind) || (polars && kind == "couple") {
+            let (f, m) = sum(&|k| k == kind);
+            out.push((kind, f, m));
+        }
+    }
+    let (f, m) = sum(&|_| true);
+    out.push(("total", f, m));
+    out
+}
+
+/// The stderr lines of [`resultants`] for run case `case`, one each, the
+/// numbers in full precision (`{:e}`: they read back to the same bits).
+fn resultant_text(case: usize, res: &[Resultant]) -> String {
+    res.iter()
+        .map(|(name, f, m)| {
+            format!(
+                "ravl loads: case {case}: {name} force {:e} {:e} {:e} moment {:e} {:e} {:e}\n",
+                f[0], f[1], f[2], m[0], m[1], m[2]
+            )
+        })
+        .collect()
+}
+
+/// `ravl loads --resultant --json` (T1267): [`resultants`] as an object
+/// keyed by kind, each with `force` and `moment`.
+fn resultant_json(res: &[Resultant]) -> Value {
+    let v = |a: &[f64; 3]| Value::Array(a.iter().map(|x| number(*x)).collect());
+    Value::Object(
+        res.iter()
+            .map(|(name, f, m)| ((*name).to_string(), json!({"force": v(f), "moment": v(m)})))
+            .collect(),
+    )
+}
+
+/// `ravl loads --polars` (T1112): `Prepared::loads` with each strip's
+/// viscous load from the section polars' drag instead of its `CDCL`
+/// (`ravl_aero::sfforc::strip_viscous_with` with `polar_drag`, every
+/// strip asked, as `solve_with_span_polars` adds the drag), in the same
+/// order: the element loads, the strips' viscous loads (as
+/// `ravl_aero::loads::viscous_loads` places them), the body loads. The
+/// section moments are couples, not forces: with `couples` (T1118) each
+/// strip with a section moment adds a `couple` load at the end.
+fn polar_loads(
+    prep: &ravl_aero::Prepared,
+    file: &AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    point: &OperatingPoint,
+    deldes: &[f64],
+    span: &ravl_aero::polar::SpanPolars,
+    reynolds: &[f64],
+    couples: bool,
+) -> Result<Vec<ravl_aero::loads::Load>, ravl_aero::polar::PolarSolveError> {
+    use ravl_aero::loads::{CoupleLoad, Load, ViscousLoad, element_loads};
+    use ravl_aero::polar::{PolarSolveError, polar_drag, polar_moment, strip_weights};
+    use ravl_aero::sfforc::{section_moment, strip_viscous_with};
+    use ravl_geom::Vec3;
+    let forces = prep
+        .vortex_forces(mesh, point, deldes)
+        .map_err(PolarSolveError::Solve)?;
+    let weights = strip_weights(file).map_err(PolarSolveError::Spacing)?;
+    let drag = polar_drag(span, &weights, reynolds, point.mach);
+    let mut out: Vec<Load> = element_loads(mesh, &forces)
+        .into_iter()
+        .map(Load::Surface)
+        .collect();
+    let flow = ravl_aero::Flow {
+        vinf: ravl_aero::vinfab(point.alpha, point.beta).v,
+        wrot: point.wrot,
+    };
+    let r = point.xyz_ref;
+    let strips = ravl_aero::strip_forces(mesh, &forces, r);
+    let derivs = ravl_aero::strips_derivs(mesh, &forces, r, point.alpha);
+    for surface in 0..mesh.surfaces.len() {
+        for j in mesh.surface_strips(surface) {
+            let s = &mesh.strips[j];
+            let Ok(v) = strip_viscous_with(s, &strips[j], &derivs[j], &flow, r, |cl| {
+                drag(j, cl).ok_or(())
+            }) else {
+                continue;
+            };
+            let sr = s.chord * s.width;
+            out.push(Load::Viscous(ViscousLoad {
+                surface,
+                strip: j,
+                point: Vec3::new(s.le.x + 0.25 * s.chord, s.le.y, s.le.z),
+                force: Vec3::new(v.dcvf.x * sr, v.dcvf.y * sr, v.dcvf.z * sr),
+            }));
+        }
+    }
+    out.extend(prep.body_loads(point).into_iter().map(Load::Body));
+    if couples {
+        // T1118: each strip's section couple, as the solve adds it to the
+        // strip's moments (`strips_viscous_with`: from the strip's force
+        // before the profile drag), times its area and chord.
+        let moment = polar_moment(span, &weights, reynolds, point.mach);
+        for surface in 0..mesh.surfaces.len() {
+            for j in mesh.surface_strips(surface) {
+                let s = &mesh.strips[j];
+                let Some((m, _)) =
+                    section_moment(s, &strips[j], &derivs[j], &flow, r, |cl| moment(j, cl))
+                else {
+                    continue;
+                };
+                let k = s.chord * s.width * s.chord;
+                out.push(Load::Couple(CoupleLoad {
+                    surface,
+                    strip: j,
+                    point: Vec3::new(s.le.x + 0.25 * s.chord, s.le.y, s.le.z),
+                    moment: Vec3::new(m.x * k, m.y * k, m.z * k),
+                }));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// `ravl grid --polars` (T1104): each state solved with the section
+/// polars' drag and moments (`solve_with_span_polars_clamps`, as `ravl
+/// solve --polars` solves one), one `Prepared` per Mach number and
+/// reference point. Returns the solutions in `points`' order, the setups
+/// built, every strip whose lookups clamped at any state (what clamped,
+/// joined over the states), and each state's own clamped strips (T1172;
+/// none for a failed state). The side file's own stops (the strips'
+/// spacing) end the whole grid.
+fn polar_grid(
+    file: &AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    points: &[OperatingPoint],
+    deldes: &[f64],
+    span: &ravl_aero::polar::SpanPolars,
+    reynolds: &[f64],
+) -> Result<PolarGrid, ravl_aero::polar::PolarSolveError> {
+    use ravl_aero::polar::{PolarSolveError, solve_with_span_polars_clamps};
+    use rayon::prelude::*;
+    let key = |p: &OperatingPoint| (p.mach.to_bits(), p.xyz_ref.map(f64::to_bits));
+    let mut groups: Vec<GridGroup> = Vec::new();
+    for (k, p) in points.iter().enumerate() {
+        match groups.iter_mut().find(|(g, _)| *g == key(p)) {
+            Some((_, members)) => members.push(k),
+            None => groups.push((key(p), vec![k])),
+        }
+    }
+    type Solved = Result<ravl_aero::Solution, ravl_aero::SolveError>;
+    let mut results: Vec<Option<Solved>> = (0..points.len()).map(|_| None).collect();
+    let solved: Vec<(usize, PolarState)> = groups
+        .par_iter()
+        .flat_map_iter(|(_, members)| {
+            let first = &points[members[0]];
+            let prep =
+                ravl_aero::Prepared::new(file, mesh, first.mach, first.xyz_ref, first.xyz_ref);
+            let states: Vec<(usize, PolarState)> = match prep {
+                Err(e) => members
+                    .iter()
+                    .map(|&k| (k, Err(PolarSolveError::Solve(e.clone()))))
+                    .collect(),
+                Ok(prep) => members
+                    .par_iter()
+                    .map(|&k| {
+                        let r = solve_with_span_polars_clamps(
+                            &prep,
+                            file,
+                            mesh,
+                            &points[k],
+                            deldes,
+                            Some(span),
+                            reynolds,
+                        );
+                        (k, r)
+                    })
+                    .collect(),
+            };
+            states
+        })
+        .collect();
+    let mut clamped: Vec<(usize, ravl_aero::polar::Clamped)> = Vec::new();
+    let mut each: Vec<ravl_aero::polar::StripClamps> = vec![Vec::new(); points.len()];
+    for (k, r) in solved {
+        let r = match r {
+            Err(PolarSolveError::Solve(e)) => Err(e),
+            Err(e) => return Err(e),
+            Ok(r) => Ok(r),
+        };
+        if let Ok((_, clamps)) = &r {
+            for &(strip, c) in clamps {
+                match clamped.iter_mut().find(|(s, _)| *s == strip) {
+                    Some((_, all)) => {
+                        all.cl |= c.cl;
+                        all.reynolds |= c.reynolds;
+                        all.mach |= c.mach;
+                    }
+                    None => clamped.push((strip, c)),
+                }
+            }
+        }
+        results[k] = Some(r.map(|(s, c)| {
+            each[k] = c;
+            s
+        }));
+    }
+    clamped.sort_by_key(|&(s, _)| s);
+    let results = results
+        .into_iter()
+        .map(|r| r.expect("every state solved"))
+        .collect();
+    Ok((results, groups.len(), clamped, each))
+}
+
+/// `--polars --json` (T1171, T1172): one object per clamped strip (from
+/// 1) with what was outside its table.
+pub(crate) fn clamped_json(clamps: &ravl_aero::polar::StripClamps) -> Value {
+    clamps
+        .iter()
+        .map(|&(j, c)| {
+            json!({
+                "strip": j + 1,
+                "cl": c.cl,
+                "reynolds": c.reynolds,
+                "mach": c.mach,
+            })
+        })
+        .collect()
+}
+
+/// What [`polar_grid`] returns: the states' solutions, the setups built
+/// and the clamped strips, joined and per state.
+type PolarGrid = (
+    Vec<Result<ravl_aero::Solution, ravl_aero::SolveError>>,
+    usize,
+    ravl_aero::polar::StripClamps,
+    Vec<ravl_aero::polar::StripClamps>,
+);
+/// A setup's key in [`polar_grid`] (Mach number and reference point
+/// bits) and the states it serves.
+type GridGroup = ((u64, [u64; 3]), Vec<usize>);
+/// One state of [`polar_grid`]: its solution and clamped strips.
+type PolarState =
+    Result<(ravl_aero::Solution, ravl_aero::polar::StripClamps), ravl_aero::polar::PolarSolveError>;
+
+/// `--polars` (T1100): the strips (numbered from 1, runs as `a-b`) whose
+/// polar lookups went past a table's edge, by what was outside: the lift
+/// coefficient, the Reynolds number, the Mach number.
+pub(crate) fn clamp_note(clamps: &ravl_aero::polar::StripClamps) -> String {
+    let kinds: [ClampKind; 3] = [
+        ("lift coefficient", |c| c.cl),
+        ("Reynolds number", |c| c.reynolds),
+        ("Mach number", |c| c.mach),
+    ];
+    let mut parts = Vec::new();
+    for (name, on) in kinds {
+        let strips: Vec<usize> = clamps
+            .iter()
+            .filter(|(_, c)| on(c))
+            .map(|(j, _)| j + 1)
+            .collect();
+        if strips.is_empty() {
+            continue;
+        }
+        let mut runs: Vec<String> = Vec::new();
+        let mut k = 0;
+        while k < strips.len() {
+            let mut e = k;
+            while e + 1 < strips.len() && strips[e + 1] == strips[e] + 1 {
+                e += 1;
+            }
+            runs.push(if e == k {
+                strips[k].to_string()
+            } else {
+                format!("{}-{}", strips[k], strips[e])
+            });
+            k = e + 1;
+        }
+        let s = if strips.len() == 1 { "" } else { "s" };
+        parts.push(format!("{name} on strip{s} {}", runs.join(", ")));
+    }
+    format!(
+        "section polars read past their tables' edges ({})",
+        parts.join("; ")
+    )
+}
+
+/// What `ravl grid` (T950) sweeps and how.
+#[derive(Debug, Clone, Default)]
+pub struct Grid {
+    /// Each `--vary`: the variable's name (`alpha`, `beta`, `wx`, `wy`,
+    /// `wz`, `mach`, `xref` or a control's name) and its values (degrees for angles and
+    /// deflections), the first changing slowest.
+    pub axes: Vec<(String, Vec<f64>)>,
+    /// `--fast`: `Prepared::solve_batch` and moved setups.
+    pub fast: bool,
+    /// `--derivatives`: the table's derivative columns.
+    pub derivatives: bool,
+    /// `--json` (T952): one JSON object instead of the CSV.
+    pub json: bool,
+    /// `--states TABLE.csv` (T957): the states of a sweep table instead of
+    /// `axes`.
+    pub states: Option<PathBuf>,
+}
+
+/// ST's columns of the controls or design variables.
+fn columns<'a>(
+    names: &[&'a str],
+    derivs: &[VariableDerivative],
+    far_field: &[FarFieldValues],
+) -> Vec<VariableColumn<'a>> {
+    names
+        .iter()
+        .zip(derivs)
+        .zip(far_field)
+        .map(|((n, d), f)| VariableColumn {
+            name: n,
+            derivs: *d,
+            far_field: *f,
+        })
+        .collect()
+}
+
+/// The derivative listing `ravl derivs` prints after the total forces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Derivs {
+    /// AVL's ST: the stability-axis derivatives, neutral point and
+    /// spiral parameter.
+    Stability,
+    /// AVL's SB: the geometry-axis (body-axis) derivatives.
+    Body,
+    /// AVL's SM (T703): stability-axis forces with body-axis moments.
+    Mixed,
+}
+
+/// A number in the geometry JSON's rules: a JSON number when finite (the
+/// shortest form that reads back to the same bits), else `"NaN"`,
+/// `"Infinity"` or `"-Infinity"`.
+pub(crate) fn number(v: f64) -> Value {
+    match serde_json::Number::from_f64(v) {
+        Some(n) => Value::Number(n),
+        None if v.is_nan() => "NaN".into(),
+        None if v > 0.0 => "Infinity".into(),
+        None => "-Infinity".into(),
+    }
+}
+
+/// `(name, value)` pairs as a JSON object of numbers, in order.
+fn numbers(pairs: &[(&str, f64)]) -> Value {
+    Value::Object(
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), number(*v)))
+            .collect(),
+    )
+}
+
+/// One HM line per control: its name, hinge moment and deflection.
+fn hinge_rows<'a>(
+    names: &[&'a str],
+    solution: &Solution,
+    point: &OperatingPoint,
+) -> Vec<HingeRow<'a>> {
+    names
+        .iter()
+        .zip(&solution.hinges)
+        .zip(&point.delcon)
+        .map(|((n, h), d)| HingeRow {
+            name: n,
+            chinge: h.value,
+            deflection: *d,
+        })
+        .collect()
+}
+
+impl Model<'_> {
+    /// `ravl solve`, `ravl derivs` or `ravl hinge`, for messages.
+    fn command(&self) -> &'static str {
+        if self.listings.check_solve {
+            "ravl check"
+        } else if self.listings.loads.is_some() {
+            "ravl loads"
+        } else if self.listings.grid.is_some() {
+            "ravl grid"
+        } else if self.listings.as_run {
+            "ravl run"
+        } else if self.listings.hinge {
+            "ravl hinge"
+        } else if self.listings.shear {
+            "ravl shear"
+        } else if self.listings.trim {
+            "ravl trim"
+        } else if self.listings.derivs.is_some() {
+            "ravl derivs"
+        } else {
+            "ravl solve"
+        }
+    }
+
+    /// `ravl derivs --alpha-dot` (T1106): the alpha-dot and beta-dot
+    /// derivatives at `point` (`ravl_aero::lag::alpha_dot_derivatives`,
+    /// `beta_dot_derivatives` on a setup at the point, the bodies about
+    /// its reference point) as OPER's `ST` prints them with its `AD`
+    /// switch on.
+    fn alpha_dot_block(
+        &self,
+        case: usize,
+        point: &ravl_aero::OperatingPoint,
+        dir: f64,
+    ) -> Result<String, Stop> {
+        let (a, b) = self.lag_derivatives(case, point)?;
+        Ok(ravl_aero::operx::alpha_dot_text(&a, &b, point.alpha, dir))
+    }
+
+    /// The alpha-dot and beta-dot derivatives at `point` (T1106, T1110).
+    fn lag_derivatives(
+        &self,
+        case: usize,
+        point: &ravl_aero::OperatingPoint,
+    ) -> Result<
+        (
+            ravl_aero::lag::LagDerivatives,
+            ravl_aero::lag::LagDerivatives,
+        ),
+        Stop,
+    > {
+        let (file, mesh) = (self.file, self.mesh);
+        let fail = |e: ravl_aero::SolveError| {
+            Stop::Error(format!(
+                "can't get the alpha-dot derivatives of run case {case} of {}: {e}",
+                self.name
+            ))
+        };
+        let prep = ravl_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
+            .map_err(fail)?;
+        let a = ravl_aero::lag::alpha_dot_derivatives(&prep, file, mesh, point, &self.deldes)
+            .map_err(fail)?;
+        let b = ravl_aero::lag::beta_dot_derivatives(&prep, file, mesh, point, &self.deldes)
+            .map_err(fail)?;
+        Ok((a, b))
+    }
+
+    /// `ravl derivs --alpha-dot --json` (T1115): the block's twelve
+    /// numbers (`ravl_aero::operx::alpha_dot_columns`) under their names
+    /// (`CLad` ... `Cnad`, `CLbd` ... `Cnbd`).
+    fn alpha_dot_json(&self, s: &Solved) -> Result<Value, Stop> {
+        let (a, b) = self.lag_derivatives(s.case, &s.point)?;
+        let dir = AxisOptions::default().dir();
+        let cols = ravl_aero::operx::alpha_dot_columns(&a, &b, s.point.alpha, dir);
+        let mut o = serde_json::Map::new();
+        for (col, tail) in cols.iter().zip(["ad", "bd"]) {
+            for (q, v) in ["CL", "CY", "CD", "Cl", "Cm", "Cn"].iter().zip(col) {
+                o.insert(format!("{q}{tail}"), number(*v));
+            }
+        }
+        Ok(Value::Object(o))
+    }
+
+    /// `--polars` (T1100): one warning naming the strips whose lookups
+    /// went past a table's edge (none in `check --solve`).
+    fn warn_clamps(&self, case: usize, clamps: &ravl_aero::polar::StripClamps) {
+        if !clamps.is_empty() && !self.listings.check_solve {
+            eprintln!(
+                "{}: warning: run case {case} of {}: {}",
+                self.command(),
+                self.name,
+                clamp_note(clamps)
+            );
+        }
+    }
+
+    /// `--polars` (T1105): after a trim, the clamped lookups at the
+    /// trimmed state (`solve_with_span_polars_clamps` there) as
+    /// [`Model::warn_clamps`] names them, and returned (T1171); nothing
+    /// without `--polars`.
+    fn warn_trimmed_clamps(
+        &self,
+        case: usize,
+        point: &ravl_aero::OperatingPoint,
+    ) -> Result<ravl_aero::polar::StripClamps, Stop> {
+        let Some(polars) = &self.polars else {
+            return Ok(Vec::new());
+        };
+        let (file, mesh) = (self.file, self.mesh);
+        let reynolds = self.strip_reynolds(case, polars.scales)?;
+        let fail =
+            |e: String| Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name));
+        let prep = ravl_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
+            .map_err(|e| fail(e.to_string()))?;
+        let (_, clamps) = ravl_aero::polar::solve_with_span_polars_clamps(
+            &prep,
+            file,
+            mesh,
+            point,
+            &self.deldes,
+            Some(&polars.span),
+            &reynolds,
+        )
+        .map_err(|e| fail(e.to_string()))?;
+        self.warn_clamps(case, &clamps);
+        Ok(clamps)
+    }
+
+    /// `--polars` (T1032): each strip's Reynolds number at run case
+    /// `case`'s velocity, the viscosity at its density's ISA altitude,
+    /// the velocity, density and chords turned into SI with `scales`
+    /// first (T1125: `ravl_aero::polar::strip_conditions_in_units`).
+    fn strip_reynolds(
+        &self,
+        case: usize,
+        scales: ravl_aero::polar::UnitScales,
+    ) -> Result<Vec<f64>, Stop> {
+        let stop = |why: String| {
+            Stop::Error(format!(
+                "run case {case} of {}: --polars needs {why}",
+                self.name
+            ))
+        };
+        // Without a run file, RUNINI's velocity 0.
+        let edited = self.edited_run(case);
+        let parval = match edited.as_ref().unwrap_or(self.run) {
+            RunFile::Read { tables, .. } => Some(tables.parval[case - 1]),
+            _ => None,
+        };
+        let velocity = parval.map_or(0.0, |p| p[Parameter::Velocity as usize]);
+        let parval = match parval {
+            Some(p) if velocity.is_finite() && velocity > 0.0 => p,
+            _ => {
+                return Err(stop(format!(
+                    "a positive velocity for the strips' Reynolds numbers (it is {velocity})"
+                )));
+            }
+        };
+        ravl_aero::polar::strip_conditions_in_units(self.mesh, &parval, scales)
+            .map(|c| c.reynolds)
+            .map_err(|e| stop(format!("an ISA density: {e}")))
+    }
+
+    /// The run case's density and velocity, which scale the HM table's
+    /// moments (RUNINI's 1 and 0 without a run file).
+    fn density_velocity(&self, case: usize) -> (f64, f64) {
+        let edited = self.edited_run(case);
+        match edited.as_ref().unwrap_or(self.run) {
+            RunFile::Read { tables, .. } => (
+                tables.parval[case - 1][Parameter::Density as usize],
+                tables.parval[case - 1][Parameter::Velocity as usize],
+            ),
+            _ => (1.0, 0.0),
+        }
+    }
+
+    /// The case a `SolvedState` of run case `case` needs: the files as
+    /// given, with the run cases as the overrides edit them.
+    fn state_case(&self, case: usize) -> Case {
+        Case {
+            avl_path: self.path.to_path_buf(),
+            avl: self.file.clone(),
+            mass_path: companion_path(self.path, "mass"),
+            mass: None,
+            run_path: self.run_path.clone(),
+            run: self.edited_run(case).unwrap_or_else(|| self.run.clone()),
+        }
+    }
+
+    /// With `--mrf FILE` (T734, T900), add the MRF files of `which` of
+    /// `state` to what the file will hold.
+    fn push_mrf(&self, state: &SolvedState, which: &[Listing]) -> Result<(), Stop> {
+        if self.listings.mrf_file.is_some() {
+            for w in which {
+                let text = state
+                    .mrf_with_designs(*w, &self.deldes)
+                    .map_err(|e| Stop::Error(e.to_string()))?;
+                self.mrf_text.borrow_mut().push_str(&text);
+            }
+        }
+        Ok(())
+    }
+
+    /// `ravl shear --json` (T737): one case's shear and bending-moment
+    /// curves at full precision, each surface's stations from its root to
+    /// its tip, with the VM listing's header numbers.
+    fn shear_json(&self, s: &Solved) -> Value {
+        let (file, mesh) = (self.file, self.mesh);
+        let axes = AxisOptions::default();
+        let refs = references(&file.header);
+        let p = &s.point;
+        let cnc: Vec<f64> = s.solution.strips.iter().map(|x| x.cnc).collect();
+        let station = |x: &ShearStation| json!({"y": number(x.y), "shear": number(x.shear), "moment": number(x.moment)});
+        let surfaces: Vec<Value> = mesh
+            .surfaces
+            .iter()
+            .zip(shear_bending(mesh, &cnc, refs))
+            .map(|(surface, c)| {
+                let stations: Vec<Value> = std::iter::once(&c.root)
+                    .chain(&c.strips)
+                    .chain(std::iter::once(&c.tip))
+                    .map(station)
+                    .collect();
+                json!({
+                    "name": surface.name,
+                    "y_min": number(c.y_min),
+                    "y_max": number(c.y_max),
+                    "stations": stations,
+                })
+            })
+            .collect();
+        json!({
+            "case": s.case,
+            "title": file.header.title,
+            "Mach": number(p.mach),
+            "alpha": number(p.alpha.to_degrees()),
+            "beta": number(p.beta.to_degrees()),
+            "CL": number(total_force_values(p, &s.solution, refs, axes).cl),
+            "Sref": number(refs.sref),
+            "Bref": number(refs.bref),
+            "surfaces": surfaces,
+        })
+    }
+
+    /// `ravl hinge --json` (T736): one case's HM table at full
+    /// precision; `moment` is null where AVL prints no moment column
+    /// (density and velocity both 1).
+    fn hinge_json(&self, s: &Solved) -> Value {
+        let refs = references(&self.file.header);
+        let (density, velocity) = self.density_velocity(s.case);
+        let names = self.file.control_names();
+        let hinges: Vec<Value> = hinge_rows(&names, &s.solution, &s.point)
+            .iter()
+            .map(|r| {
+                json!({
+                    "name": r.name,
+                    "chinge": number(r.chinge),
+                    "deflection": number(r.deflection),
+                    "moment": hinge_moment_dimensional(r.chinge, refs, density, velocity)
+                        .map_or(Value::Null, number),
+                })
+            })
+            .collect();
+        json!({
+            "case": s.case,
+            "Sref": number(refs.sref),
+            "Cref": number(refs.cref),
+            "density": number(density),
+            "velocity": number(velocity),
+            "hinges": hinges,
+        })
+    }
+
+    /// The ST (or, for `Derivs::Mixed`, SM) derivatives of a solved case.
+    fn stability_parts(
+        &self,
+        kind: Derivs,
+        point: &OperatingPoint,
+        solution: &Solution,
+    ) -> BodyMomentDerivatives {
+        let refs = references(&self.file.header);
+        let dir = AxisOptions::default().dir();
+        let t = &solution.totals;
+        let fs = vinfab(point.alpha, point.beta);
+        let rates = stability_rates(point.wrot, point.alpha, dir);
+        let xref = point.xyz_ref[0];
+        if kind == Derivs::Mixed {
+            return body_moment_derivatives(t, &fs, &rates, dir, xref, refs);
+        }
+        let (controls, designs) = variable_derivatives(t, point.alpha, dir);
+        BodyMomentDerivatives {
+            forces: force_derivatives(t, &fs, &rates, refs),
+            moments: moment_derivatives(t, &fs, &rates, point.alpha, dir, refs),
+            controls,
+            designs,
+            summary: stability_summary(t, &fs, &rates, point.alpha, xref, refs),
+        }
+    }
+
+    /// `ravl derivs --json` (T735): one case's ST, SM or SB derivatives at
+    /// full precision, keyed by AVL's names.
+    fn derivs_json(&self, kind: Derivs, s: &Solved) -> Value {
+        let file = self.file;
+        let refs = references(&file.header);
+        let dir = AxisOptions::default().dir();
+        let named = |names: &[&str], rows: Vec<Vec<(String, f64)>>| -> Value {
+            names
+                .iter()
+                .zip(rows)
+                .map(|(n, row)| {
+                    let mut o = serde_json::Map::new();
+                    o.insert("name".into(), json!(n));
+                    for (k, v) in row {
+                        o.insert(k, number(v));
+                    }
+                    Value::Object(o)
+                })
+                .collect()
+        };
+        let (controls, designs) = (file.control_names(), file.design_names());
+        if kind == Derivs::Body {
+            let m = body_axis_derivatives(&s.solution.totals, dir, refs);
+            let six = |c: &ravl_aero::BodyAxisDeriv| {
+                ["CX", "CY", "CZ", "Cl", "Cm", "Cn"]
+                    .iter()
+                    .map(|q| (*q).to_string())
+                    .zip(c.rows())
+                    .collect::<Vec<_>>()
+            };
+            let mut d = serde_json::Map::new();
+            for (vars, cols) in [(["u", "v", "w"], &m.velocity), (["p", "q", "r"], &m.rate)] {
+                for (var, c) in vars.iter().zip(cols) {
+                    for (q, v) in six(c) {
+                        d.insert(format!("{q}{var}"), number(v));
+                    }
+                }
+            }
+            return json!({
+                "case": s.case,
+                "listing": "SB",
+                "derivatives": d,
+                "controls": named(&controls, m.controls.iter().map(six).collect()),
+                "designs": named(&designs, m.designs.iter().map(six).collect()),
+            });
+        }
+        let p = self.stability_parts(kind, &s.point, &s.solution);
+        let mut d = serde_json::Map::new();
+        for (q, x) in [
+            ("CL", &p.forces.cl),
+            ("CY", &p.forces.cy),
+            ("CD", &p.forces.cd),
+            ("Cl", &p.moments.cl),
+            ("Cm", &p.moments.cm),
+            ("Cn", &p.moments.cn),
+        ] {
+            for (var, v) in [
+                ("a", x.alpha),
+                ("b", x.beta),
+                ("p", x.p),
+                ("q", x.q),
+                ("r", x.r),
+            ] {
+                d.insert(format!("{q}{var}"), number(v));
+            }
+        }
+        let eight = |c: &VariableDerivative, f: &FarFieldValues| {
+            [
+                ("CL", c.cl),
+                ("CY", c.cy),
+                ("CD", c.cd),
+                ("Cl", c.roll),
+                ("Cm", c.pitch),
+                ("Cn", c.yaw),
+                ("CDff", f.cd),
+                ("e", f.spanef),
+            ]
+            .map(|(k, v)| (k.to_string(), v))
+            .to_vec()
+        };
+        let ff = &s.solution.far_field;
+        let opt = |v: Option<f64>| v.map_or(Value::Null, number);
+        json!({
+            "case": s.case,
+            "listing": if kind == Derivs::Mixed { "SM" } else { "ST" },
+            "derivatives": d,
+            "controls": named(&controls, p.controls.iter().zip(&ff.d).map(|(c, f)| eight(c, f)).collect()),
+            "designs": named(&designs, p.designs.iter().zip(&ff.g).map(|(c, f)| eight(c, f)).collect()),
+            "neutral_point": opt(p.summary.neutral_point),
+            "spiral": opt(p.summary.spiral),
+        })
+    }
+
+    /// EXEC on run case `case` (from 1) with the overrides, from a fresh
+    /// session's state (zero angles, rates and deflections), the bodies set
+    /// up about the case's own reference point (T759, T396).
+    fn exec_case(&self, case: usize) -> Result<Trimmed, Stop> {
+        let (file, mesh) = (self.file, self.mesh);
+        let edited = self.edited_run(case);
+        let run = edited.as_ref().unwrap_or(self.run);
+        let n = file.control_names().len();
+        let mut c = case_constraints(run, &file.header, n, case - 1)
+            .map_err(|e| Stop::Error(format!("{}: {e}", self.run_name())))?;
+        if edited.is_none() {
+            // AVL's default case (no run file): the overrides set the
+            // values of the variables' own constraints.
+            let o = self.overrides;
+            if let Some(a) = o.alpha {
+                c.conval[Constraint::Alpha.index() - 1] = a;
+            }
+            if let Some(cl) = o.cl {
+                c.icon[Variable::Alpha as usize] = Constraint::Cl.index();
+                c.conval[Constraint::Cl.index() - 1] = cl;
+            }
+            if let Some(b) = o.beta {
+                c.conval[Constraint::Beta.index() - 1] = b;
+            }
+            if let Some(m) = o.mach {
+                c.mach = m;
+            }
+            for &(i, deg) in &self.controls {
+                c.conval[ICTOT + i] = deg;
+            }
+        }
+        let start = Session::new().start(&c, n);
+        let niter = self.listings.max_iterations.unwrap_or(TRIM_ITERATIONS);
+        let r = match &self.polars {
+            // T1101: EXEC with the section polars' drag and moments
+            // (a direct case's one step for the JSON's `trim`).
+            Some(polars) => {
+                use ravl_aero::polar::{polar_drag, polar_moment, strip_weights};
+                let reynolds = self.strip_reynolds(case, polars.scales)?;
+                // The lattice was built from the same strips, so its stop
+                // came first.
+                let weights = strip_weights(file)
+                    .map_err(|e| Stop::Error(format!("{}: spanwise spacing: {e:?}", self.name)))?;
+                let drag = polar_drag(&polars.span, &weights, &reynolds, start.mach);
+                let moment = polar_moment(&polars.span, &weights, &reynolds, start.mach);
+                let prep = ravl_aero::Prepared::new(file, mesh, start.mach, c.xyz_ref, c.xyz_ref)
+                    .map_err(|e| {
+                    Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name))
+                })?;
+                ravl_aero::exec::exec_with_polars(
+                    &prep,
+                    file,
+                    mesh,
+                    &c.icon,
+                    &c.conval,
+                    &start,
+                    &self.deldes,
+                    niter,
+                    AxisOptions::default(),
+                    ravl_aero::TrimOptions::default(),
+                    &drag,
+                    &moment,
+                )
+            }
+            None => exec(
+                file,
+                mesh,
+                &c.icon,
+                &c.conval,
+                &start,
+                &self.deldes,
+                niter,
+                AxisOptions::default(),
+                c.xyz_ref,
+            ),
+        };
+        r.map_err(|e| {
+            Stop::TrimFailed(format!(
+                "run case {case} of {}: {}",
+                self.run_name(),
+                e.to_string().trim_end()
+            ))
+        })
+    }
+
+    /// The `.run` file's name as messages print it.
+    fn run_name(&self) -> String {
+        self.run_path.display().to_string()
+    }
+
+    /// `ravl solve --json` (T351): every case asked for as one object;
+    /// cases whose trim fails are listed under `skipped` (exit code 1).
+    fn print_json(&self, case: CaseArg) -> ExitCode {
+        let cases: Vec<usize> = match case {
+            CaseArg::One(k) => vec![k],
+            CaseArg::List(ks) => ks,
+            CaseArg::All => {
+                let n = match self.run {
+                    RunFile::Read { tables, .. } => tables.nrun,
+                    _ => 1,
+                };
+                if n == 0 {
+                    eprintln!(
+                        "{}: {} holds no run cases",
+                        self.command(),
+                        self.run_path.display()
+                    );
+                    return ExitCode::FAILURE;
+                }
+                (1..=n).collect()
+            }
+        };
+        let mut solved = Vec::new();
+        let mut skipped = Vec::new();
+        for k in cases {
+            let solved_json = |s: &Solved| {
+                // T1174: the listings' cases name the clamped strips too.
+                let with_clamps = |mut v: Value| {
+                    if self.polars.is_some() {
+                        v["clamped"] = clamped_json(&s.clamps);
+                    }
+                    v
+                };
+                if self.listings.hinge {
+                    Ok(with_clamps(self.hinge_json(s)))
+                } else if self.listings.shear {
+                    Ok(with_clamps(self.shear_json(s)))
+                } else if let Some(kind) = self.listings.derivs {
+                    let mut v = self.derivs_json(kind, s);
+                    // T1115: the alpha-dot block's numbers.
+                    if self.listings.alpha_dot {
+                        v["alpha_dot"] = self.alpha_dot_json(s)?;
+                    }
+                    Ok(with_clamps(v))
+                } else {
+                    self.json(s)
+                }
+            };
+            match self.solved(k) {
+                Ok(s) => match solved_json(&s) {
+                    Ok(v) => solved.push(v),
+                    Err(Stop::TrimFailed(why) | Stop::Error(why)) => {
+                        eprintln!("{}: {why}", self.command());
+                        return ExitCode::FAILURE;
+                    }
+                },
+                Err(Stop::TrimFailed(why)) => {
+                    skipped.push(json!({"case": k, "message": why}));
+                }
+                Err(Stop::Error(msg)) => {
+                    eprintln!("{}: {msg}", self.command());
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        let run = match self.run {
+            RunFile::Read { .. } => Value::String(self.run_path.display().to_string()),
+            _ => Value::Null,
+        };
+        let failed = !skipped.is_empty();
+        let mut out = json!({
+            "file": self.name,
+            "run": run,
+            "cases": solved,
+            "skipped": skipped,
+        });
+        // T1101: the side file `--polars` read, as given.
+        if let Some(p) = &self.listings.polars {
+            out["polars"] = Value::String(p.display().to_string());
+        }
+        if !self.emit(&format!("{out}\n")) || failed {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        }
+    }
+
+    /// One solved case as JSON: the raw numbers the FT and FS listings
+    /// print (and the C.P. as the MRF file writes it).
+    fn json(&self, s: &Solved) -> Result<Value, Stop> {
+        let (file, mesh) = (self.file, self.mesh);
+        let axes = AxisOptions::default();
+        let refs = references(&file.header);
+        let p = &s.point;
+        let v = &s.values;
+        let controls: Vec<Value> = file
+            .control_names()
+            .iter()
+            .zip(&p.delcon)
+            .map(|(n, d)| json!({"name": n, "deflection": number(*d)}))
+            .collect();
+        let designs: Vec<Value> = file
+            .design_names()
+            .iter()
+            .zip(&self.deldes)
+            .map(|(n, d)| json!({"name": n, "deflection": number(*d)}))
+            .collect();
+        let surfaces: Vec<Value> = strip_force_blocks(mesh, &s.solution, p.xyz_ref, axes.dir())
+            .iter()
+            .map(|b| {
+                let r = &b.surface;
+                let strips: Vec<Value> = b
+                    .strips
+                    .iter()
+                    .enumerate()
+                    .map(|(jj, t)| {
+                        let mut o = numbers(&[
+                            ("Xle", t.le[0]),
+                            ("Yle", t.le[1]),
+                            ("Zle", t.le[2]),
+                            ("chord", t.chord),
+                            ("area", t.area),
+                            ("c_cl", t.cnc),
+                            ("ai", t.dwwake),
+                            ("cl_norm", t.cl_perp),
+                            ("cl", t.cl),
+                            ("cd", t.cd),
+                            ("cdv", t.cdv),
+                            ("cm_c4", t.cm_c4),
+                            ("cm_LE", t.cm_le),
+                            ("xcp", t.xcp_raw()),
+                        ]);
+                        o["number"] = json!(b.first_strip + jj);
+                        o
+                    })
+                    .collect();
+                let mut o = numbers(&[
+                    ("area", r.area),
+                    ("mean_chord", r.mean_chord),
+                    ("CL", r.cl),
+                    ("CD", r.cd),
+                    ("Cm", r.cm),
+                    ("CY", r.cy),
+                    ("CY_stability", r.cy_stability),
+                    ("Cn", r.cn),
+                    ("Cl", r.cl_roll),
+                    ("CDv", r.cdv),
+                    ("CL_surface", r.cl_local),
+                    ("CD_surface", r.cd_local),
+                ]);
+                o["name"] = json!(r.name);
+                o["chordwise"] = json!(b.n_chord);
+                o["strips"] = Value::Array(strips);
+                o
+            })
+            .collect();
+        // T770: EXEC's steps (a direct case's one step from running EXEC
+        // on it, as AVL does).
+        let steps = if s.steps.is_empty() {
+            self.exec_case(s.case)?.steps
+        } else {
+            s.steps.clone()
+        };
+        let trim: Vec<Value> = steps
+            .iter()
+            .map(|t| {
+                let list = |v: &[f64]| v.iter().map(|x| number(*x)).collect::<Vec<_>>();
+                json!({
+                    "alpha": number(t.alpha),
+                    "beta": number(t.beta),
+                    "wrot": list(&[t.wrot.x, t.wrot.y, t.wrot.z]),
+                    "deflections": list(&t.delcon),
+                    "step": list(&t.step),
+                    "residuals": list(&t.residuals),
+                    "largest_residual": number(t.largest_residual),
+                })
+            })
+            .collect();
+        let mut case = json!({
+            "case": s.case,
+            "title": s.run_title.trim(),
+            "configuration": file.header.title,
+            "axes": if axes.standard_axes { "standard" } else { "geometry" },
+            "reference": {
+                "Sref": number(refs.sref),
+                "Cref": number(refs.cref),
+                "Bref": number(refs.bref),
+                "xyz": p.xyz_ref.iter().map(|x| number(*x)).collect::<Vec<_>>(),
+            },
+            "counts": {
+                "surfaces": mesh.surfaces.len(),
+                "strips": mesh.strips.len(),
+                "vortices": mesh.vortices.len(),
+            },
+            "state": numbers(&[
+                ("alpha", v.alpha),
+                ("beta", v.beta),
+                ("Mach", v.mach),
+                ("pb/2V", v.pb2v),
+                ("qc/2V", v.qc2v),
+                ("rb/2V", v.rb2v),
+                ("p'b/2V", v.pb2v_s),
+                ("r'b/2V", v.rb2v_s),
+            ]),
+            "controls": controls,
+            "designs": designs,
+            "totals": numbers(&[
+                ("CX", v.cx),
+                ("CY", v.cy),
+                ("CZ", v.cz),
+                ("Cl", v.cl_roll),
+                ("Cm", v.cm),
+                ("Cn", v.cn),
+                ("Cl'", v.cl_roll_s),
+                ("Cn'", v.cn_s),
+                ("CL", v.cl),
+                ("CD", v.cd),
+                ("CDvis", v.cdv),
+                ("CDind", v.cdi),
+                ("CLff", v.clff),
+                ("CDff", v.cdff),
+                ("CYff", v.cyff),
+                ("e", v.e),
+            ]),
+            "surfaces": surfaces,
+            "trim": trim,
+            // T940: RAVL's own solver warnings (T995), as text.
+            "warnings": s
+                .solution
+                .warnings
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>(),
+        });
+        // T1171: with `--polars`, the strips whose lookups went past a
+        // table's edge, by what was outside (the warning's strips).
+        if self.polars.is_some() {
+            case["clamped"] = clamped_json(&s.clamps);
+        }
+        Ok(case)
+    }
+
+    /// The run file with run case `case` (from 1) edited as a `.run`
+    /// file's lines would set the overrides: each overridden variable
+    /// constrained by its own value. `None` without a run file read (the
+    /// default case then takes the overrides in
+    /// [`Self::edited_default_point`]) or without overrides.
+    fn edited_run(&self, case: usize) -> Option<RunFile> {
+        let o = self.overrides;
+        if o.alpha.is_none()
+            && o.beta.is_none()
+            && o.mach.is_none()
+            && o.cl.is_none()
+            && self.controls.is_empty()
+        {
+            return None;
+        }
+        let RunFile::Read { tables, report } = self.run else {
+            return None;
+        };
+        let mut tables = tables.clone();
+        let ir = case - 1;
+        if ir < tables.nrun {
+            let mut set = |v: Variable, c: Constraint, value: Option<f64>| {
+                if let Some(x) = value {
+                    tables.icon[ir][v as usize] = c.index();
+                    tables.conval[ir][c.index() - 1] = x;
+                }
+            };
+            set(Variable::Alpha, Constraint::Alpha, o.alpha);
+            set(Variable::Alpha, Constraint::Cl, o.cl);
+            set(Variable::Beta, Constraint::Beta, o.beta);
+            for &(i, deg) in &self.controls {
+                tables.icon[ir][IVTOT + i] = ICTOT + i + 1;
+                tables.conval[ir][ICTOT + i] = deg;
+            }
+            if let Some(m) = o.mach {
+                tables.parval[ir][Parameter::Mach as usize] = m;
+            }
+        }
+        Some(RunFile::Read {
+            tables,
+            report: report.clone(),
+        })
+    }
+
+    /// AVL's default case (no run file read) with the overrides: its
+    /// rates are zero, so the angles set directly are all that changes.
+    fn edited_default_point(&self, mut p: OperatingPoint) -> OperatingPoint {
+        let o = self.overrides;
+        let dtr = std::f64::consts::PI / 180.0;
+        if let Some(a) = o.alpha {
+            p.alpha = a * dtr;
+        }
+        if let Some(b) = o.beta {
+            p.beta = b * dtr;
+        }
+        if let Some(m) = o.mach {
+            p.mach = m;
+        }
+        for &(i, deg) in &self.controls {
+            p.delcon[i] = deg;
+        }
+        p
+    }
+
+    /// Run case `case` (from 1), solved afresh: the bodies set up about
+    /// the case's own reference point (T098).
+    fn solved(&self, case: usize) -> Result<Solved, Stop> {
+        let (file, mesh) = (self.file, self.mesh);
+        let edited = self.edited_run(case);
+        let run = edited.as_ref().unwrap_or(self.run);
+        let axes = AxisOptions::default();
+        let control_names = file.control_names();
+        let deldes = &self.deldes;
+        let mut clamped = Vec::new();
+        let (point, solution, steps) =
+            match operating_point(run, &file.header, control_names.len(), case - 1, axes) {
+                Ok(_) if self.listings.trim => {
+                    // T738: AVL's X command runs EXEC on a direct case too.
+                    let t = self.timed(TRIM_STAGE, || self.exec_case(case))?;
+                    clamped = self.warn_trimmed_clamps(case, &t.point)?;
+                    (t.point, t.solution, t.steps)
+                }
+                Ok(p) => {
+                    let p = if edited.is_none() {
+                        self.edited_default_point(p)
+                    } else {
+                        p
+                    };
+                    let cant = |e: ravl_aero::SolveError| {
+                        Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name))
+                    };
+                    let solution = if let Some(polars) = &self.polars {
+                        let reynolds = self.strip_reynolds(case, polars.scales)?;
+                        let prep = self.timed(SETUP_STAGE, || {
+                            ravl_aero::Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref)
+                        });
+                        let prep = prep.map_err(cant)?;
+                        let (solution, clamps) = self
+                            .timed(SOLVE_STAGE, || {
+                                ravl_aero::polar::solve_with_span_polars_clamps(
+                                    &prep,
+                                    file,
+                                    mesh,
+                                    &p,
+                                    deldes,
+                                    Some(&polars.span),
+                                    &reynolds,
+                                )
+                            })
+                            .map_err(|e| {
+                                Stop::Error(format!(
+                                    "can't solve run case {case} of {}: {e}",
+                                    self.name
+                                ))
+                            })?;
+                        // T1100: which strips read past a table's edge.
+                        self.warn_clamps(case, &clamps);
+                        clamped = clamps;
+                        solution
+                    } else if self.listings.timing {
+                        // `solve`'s two halves, timed apart: the same calls.
+                        let prep = self.timed(SETUP_STAGE, || {
+                            ravl_aero::Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref)
+                        });
+                        let prep = prep.map_err(cant)?;
+                        self.timed(SOLVE_STAGE, || prep.solve(file, mesh, &p, deldes))
+                            .map_err(cant)?
+                    } else {
+                        solve(file, mesh, &p, deldes).map_err(cant)?
+                    };
+                    (p, solution, Vec::new())
+                }
+                Err(ravl_aero::DirectError::Trimmed { .. }) => {
+                    // T759: EXEC's Newton loop from a fresh session's state
+                    // (zero angles, rates and deflections), the bodies set
+                    // up about the case's own reference point (T396).
+                    let t = self.timed(TRIM_STAGE, || self.exec_case(case))?;
+                    clamped = self.warn_trimmed_clamps(case, &t.point)?;
+                    (t.point, t.solution, t.steps)
+                }
+                Err(e) => {
+                    let source = match run {
+                        RunFile::Read { .. } => self.run_name(),
+                        _ => format!(
+                            "{} (no run-case file read: AVL's one default case)",
+                            self.name
+                        ),
+                    };
+                    return Err(Stop::Error(format!("{source}: {e}")));
+                }
+            };
+        // T1015: RAVL's own solver warnings (a nearly singular influence
+        // matrix, T995), which AVL does not give, on stderr so scripts
+        // see them; stdout stays AVL's listing.
+        for w in solution
+            .warnings
+            .iter()
+            .filter(|_| !self.listings.check_solve)
+        {
+            eprintln!(
+                "{}: warning: run case {case} of {}: {w}",
+                self.command(),
+                self.name
+            );
+        }
+        let refs = references(&file.header);
+        let values = total_force_values(&point, &solution, refs, axes);
+        let run_title = match run {
+            RunFile::Read { tables, .. } => tables.titles[case - 1]
+                .clone()
+                .unwrap_or_else(|| UNNAMED.trim_start().to_string()),
+            _ => UNNAMED.to_string(),
+        };
+        Ok(Solved {
+            case,
+            point,
+            solution,
+            values,
+            run_title,
+            steps,
+            clamps: clamped,
+        })
+    }
+
+    /// `ravl loads` (T994): every load of run case `case`'s solved state
+    /// `point` (the bodies set up about its reference point, as the solve
+    /// did), each force times `q`, as CSV.
+    fn loads_csv(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+        q: f64,
+        clamps: &ravl_aero::polar::StripClamps,
+    ) -> Result<String, Stop> {
+        use ravl_aero::loads::{Load, write_csv};
+        let (file, mesh) = (self.file, self.mesh);
+        let fail = |e: ravl_aero::SolveError| {
+            Stop::Error(format!(
+                "can't compute the loads of run case {case} of {}: {e}",
+                self.name
+            ))
+        };
+        let prep = ravl_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
+            .map_err(fail)?;
+        let times = |v: ravl_geom::Vec3| ravl_geom::Vec3::new(q * v.x, q * v.y, q * v.z);
+        let loads = match &self.polars {
+            // T1112: the viscous loads from the section polars' drag.
+            Some(polars) => {
+                let reynolds = self.strip_reynolds(case, polars.scales)?;
+                polar_loads(
+                    &prep,
+                    file,
+                    mesh,
+                    point,
+                    &self.deldes,
+                    &polars.span,
+                    &reynolds,
+                    // T1271: `--resultant` sums the couples even when the
+                    // CSV leaves them out.
+                    self.listings.loads_couples || self.listings.loads_resultant,
+                )
+                .map_err(|e| {
+                    Stop::Error(format!(
+                        "can't compute the loads of run case {case} of {}: {e}",
+                        self.name
+                    ))
+                })?
+            }
+            None => prep.loads(mesh, point, &self.deldes).map_err(fail)?,
+        };
+        let loads: Vec<Load> = loads
+            .into_iter()
+            .map(|l| match l {
+                Load::Surface(mut e) => {
+                    e.force = times(e.force);
+                    Load::Surface(e)
+                }
+                Load::Viscous(mut v) => {
+                    v.force = times(v.force);
+                    Load::Viscous(v)
+                }
+                Load::Body(mut b) => {
+                    b.force = times(b.force);
+                    Load::Body(b)
+                }
+                Load::Couple(mut c) => {
+                    c.moment = times(c.moment);
+                    Load::Couple(c)
+                }
+            })
+            .collect();
+        let res = self
+            .listings
+            .loads_resultant
+            .then(|| resultants(&loads, point.xyz_ref, self.polars.is_some()));
+        if let Some(r) = &res {
+            eprint!("{}", resultant_text(case, r));
+        }
+        let loads: Vec<Load> = if self.listings.loads_couples {
+            loads
+        } else {
+            loads
+                .into_iter()
+                .filter(|l| !matches!(l, Load::Couple(_)))
+                .collect()
+        };
+        let csv = write_csv(&loads);
+        Ok(if self.listings.loads_json {
+            self.loads_json(case, q, &csv, clamps, res.as_deref())
+        } else {
+            csv
+        })
+    }
+
+    /// `ravl loads --json` (T1210): the loads CSV `csv` of run case `case`
+    /// as one JSON object: the file, run file, case and `q`, then one
+    /// object per load in the CSV's order (`kind`, `surface_or_body`,
+    /// `strip_or_segment`, `vortex` (null for the viscous and body loads),
+    /// `point`, `force`), the numbers as the CSV has them (they read back
+    /// to the same bits); `polars` names the side file with `--polars`.
+    fn loads_json(
+        &self,
+        case: usize,
+        q: f64,
+        csv: &str,
+        clamps: &ravl_aero::polar::StripClamps,
+        res: Option<&[Resultant]>,
+    ) -> String {
+        let loads: Vec<Value> = csv
+            .lines()
+            .skip(1)
+            .map(|line| {
+                let f: Vec<&str> = line.split(',').collect();
+                let int = |i: usize| -> Value {
+                    if f[i].is_empty() {
+                        Value::Null
+                    } else {
+                        json!(f[i].parse::<usize>().expect("the CSV's own index"))
+                    }
+                };
+                let num = |i: usize| number(f[i].parse::<f64>().expect("the CSV's own number"));
+                json!({
+                    "kind": f[0],
+                    "surface_or_body": int(1),
+                    "strip_or_segment": int(2),
+                    "vortex": int(3),
+                    "point": [num(4), num(5), num(6)],
+                    "force": [num(7), num(8), num(9)],
+                })
+            })
+            .collect();
+        let run = match self.run {
+            RunFile::Read { .. } => json!(self.run_path.display().to_string()),
+            _ => Value::Null,
+        };
+        let mut v = json!({
+            "file": self.name,
+            "run": run,
+            "case": case,
+            // T1219: every design variable with its value (`--design`).
+            "designs": self
+                .file
+                .design_names()
+                .into_iter()
+                .zip(&self.deldes)
+                .map(|(name, v)| (name.to_string(), number(*v)))
+                .collect::<serde_json::Map<String, Value>>(),
+            "q": number(q),
+            "loads": loads,
+        });
+        if let Some(p) = &self.listings.polars {
+            v["polars"] = Value::String(p.display().to_string());
+            // T1214: the strips whose polar lookups went past a table's
+            // edges, as the listings' JSON names them (T1174).
+            v["clamped"] = clamped_json(clamps);
+        }
+        if let Some(r) = res {
+            v["resultant"] = resultant_json(r);
+        }
+        format!("{v}\n")
+    }
+
+    /// `ravl grid` (T950): every combination of `g`'s values set on run
+    /// case `case`'s solved state `point` (`ravl_aero::sweep::grid`),
+    /// solved by `solve_grid` and written by `table_csv` (angles in the
+    /// table in radians, as the library writes them). A state that fails
+    /// to solve has its error in the table.
+    fn grid_csv(&self, case: usize, point: &OperatingPoint, g: &Grid) -> Result<String, Stop> {
+        use ravl_aero::sweep::{
+            SweepAxis, SweepVariable, grid, row, row_with_derivatives, solve_grid, table_csv,
+        };
+        let file = self.file;
+        let control_names = file.control_names();
+        let dtr = std::f64::consts::PI / 180.0;
+        let axes: Vec<SweepAxis> = g
+            .axes
+            .iter()
+            .map(|(name, values)| {
+                let (variable, scale) = match name.as_str() {
+                    "alpha" => (SweepVariable::Alpha, dtr),
+                    "beta" => (SweepVariable::Beta, dtr),
+                    "mach" => (SweepVariable::Mach, 1.0),
+                    "xref" => (SweepVariable::Xref, 1.0),
+                    "wx" => (SweepVariable::P, 1.0),
+                    "wy" => (SweepVariable::Q, 1.0),
+                    "wz" => (SweepVariable::R, 1.0),
+                    c => (SweepVariable::Control(c.to_string()), 1.0),
+                };
+                SweepAxis {
+                    variable,
+                    values: values.iter().map(|v| v * scale).collect(),
+                }
+            })
+            .collect();
+        let points = match &g.states {
+            Some(table) => self.table_states(point, table)?,
+            None => grid(point, &axes, &control_names).map_err(|e| {
+            let list = if control_names.is_empty() {
+                "it has none".to_string()
+            } else {
+                format!("its controls: {}", control_names.join(", "))
+            };
+            Stop::Error(format!(
+                "--vary: {e}; vary alpha, beta, wx, wy, wz, mach, xref or a control of {} ({list})",
+                self.name
+            ))
+        })?,
+        };
+        let (results, setups, each) = match &self.polars {
+            // T1104: each state with the section polars, as `solve --polars`.
+            Some(polars) => {
+                let reynolds = self.strip_reynolds(case, polars.scales)?;
+                let (results, setups, clamps, each) = self
+                    .timed(GRID_STAGE, || {
+                        polar_grid(
+                            file,
+                            self.mesh,
+                            &points,
+                            &self.deldes,
+                            &polars.span,
+                            &reynolds,
+                        )
+                    })
+                    .map_err(|e| {
+                        Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name))
+                    })?;
+                self.warn_clamps(case, &clamps);
+                (results, setups, Some(each))
+            }
+            None => {
+                let (results, setups) = self.timed(GRID_STAGE, || {
+                    solve_grid(file, self.mesh, &points, &self.deldes, g.fast)
+                });
+                (results, setups, None)
+            }
+        };
+        if self.listings.timing {
+            let plural = |n: usize| if n == 1 { "" } else { "s" };
+            eprintln!(
+                "ravl grid: case {case}: {} state{}, {setups} factorized setup{}",
+                points.len(),
+                plural(points.len()),
+                plural(setups)
+            );
+        }
+        let failed = results.iter().filter(|r| r.is_err()).count();
+        self.grid_failed.set((failed, results.len()));
+        let refs = references(&file.header);
+        let rows: Vec<_> = points
+            .iter()
+            .zip(&results)
+            .map(|(p, r)| {
+                if g.derivatives {
+                    row_with_derivatives(p, r, refs, AxisOptions::default())
+                } else {
+                    row(p, r)
+                }
+            })
+            .collect();
+        if g.json {
+            return Ok(self.grid_json(case, &rows, g.derivatives, each.as_deref()));
+        }
+        table_csv(&rows)
+            .map_err(|e| Stop::Error(format!("can't write the table of run case {case}: {e}")))
+    }
+
+    /// `ravl grid --states TABLE` (T957): the states a sweep table lists
+    /// (alpha, beta, the rotation rate and the deflections), the rest
+    /// (Mach number, reference point, CDo) as the case's state `point`.
+    fn table_states(
+        &self,
+        point: &OperatingPoint,
+        table: &Path,
+    ) -> Result<Vec<OperatingPoint>, Stop> {
+        let name = table.display();
+        let text =
+            std::fs::read(table).map_err(|e| Stop::Error(format!("can't read {name}: {e}")))?;
+        let rows = ravl_aero::sweep::read_table_csv(&String::from_utf8_lossy(&text))
+            .map_err(|e| Stop::Error(format!("{name}: {e}")))?;
+        let n = self.file.control_names().len();
+        rows.iter()
+            .enumerate()
+            .map(|(k, r)| {
+                if r.delcon.len() != n {
+                    return Err(Stop::Error(format!(
+                        "{name}: state {k} has {} control deflection{}, {} has {n} control{}",
+                        r.delcon.len(),
+                        if r.delcon.len() == 1 { "" } else { "s" },
+                        self.name,
+                        if n == 1 { "" } else { "s" }
+                    )));
+                }
+                let mut p = point.clone();
+                p.alpha = r.alpha;
+                p.beta = r.beta;
+                p.wrot = ravl_geom::Vec3::new(r.wrot[0], r.wrot[1], r.wrot[2]);
+                p.delcon.clone_from(&r.delcon);
+                Ok(p)
+            })
+            .collect()
+    }
+
+    /// `ravl grid --json` (T952): the table's rows as one JSON object
+    /// (docs/schema/grid.schema.json), the numbers as the CSV has them.
+    fn grid_json(
+        &self,
+        case: usize,
+        rows: &[ravl_aero::sweep::SweepRow],
+        derivatives: bool,
+        clamps: Option<&[ravl_aero::polar::StripClamps]>,
+    ) -> String {
+        use ravl_aero::sweep::{DERIVATIVES, OUTPUTS};
+        let named = |names: &[&str], values: &[f64]| -> Value {
+            names
+                .iter()
+                .zip(values)
+                .map(|(n, v)| ((*n).to_string(), number(*v)))
+                .collect::<serde_json::Map<_, _>>()
+                .into()
+        };
+        let rows: Vec<Value> = rows
+            .iter()
+            .enumerate()
+            .map(|(k, r)| {
+                let mut row = json!({
+                    "alpha": number(r.alpha),
+                    "beta": number(r.beta),
+                    "wrot": r.wrot.iter().map(|v| number(*v)).collect::<Vec<_>>(),
+                    "delcon": r.delcon.iter().map(|v| number(*v)).collect::<Vec<_>>(),
+                    "outputs": r.result.as_ref().map_or(Value::Null, |v| named(&OUTPUTS, v)),
+                    "derivatives": r.derivatives.as_ref().map_or(Value::Null, |v| named(&DERIVATIVES, v)),
+                    "error": r.result.as_ref().err().map_or(Value::Null, |e| json!(e)),
+                });
+                // T1172: with `--polars`, the state's clamped strips.
+                if let Some(c) = clamps {
+                    row["clamped"] = clamped_json(&c[k]);
+                }
+                row
+            })
+            .collect();
+        let run = match self.run {
+            RunFile::Read { .. } => json!(self.run_path.display().to_string()),
+            _ => Value::Null,
+        };
+        let mut v = json!({
+            "file": self.name,
+            "run": run,
+            "case": case,
+            "controls": self.file.control_names(),
+            "derivatives": derivatives,
+            "rows": rows,
+        });
+        // T1113: the side file `--polars` read, as given.
+        if let Some(p) = &self.listings.polars {
+            v["polars"] = Value::String(p.display().to_string());
+        }
+        format!("{v}\n")
+    }
+
+    /// `ravl loads --case all|LIST --output DIR` (T942): each run case's
+    /// loads CSV as `DIR/NAME_case<k>.csv` (an existing file refused
+    /// unless `--force`), each path listed on stdout; a case whose trim
+    /// fails is named on stderr and skipped, exit code 1 at the end.
+    fn loads_files(
+        &self,
+        case: CaseArg,
+        run: &RunFile,
+        fail: &dyn Fn(String) -> ExitCode,
+    ) -> ExitCode {
+        let dir = self.listings.output.as_deref().expect("checked by run");
+        let q = self.listings.loads.expect("ravl loads");
+        let cases: Vec<usize> = match case {
+            CaseArg::List(ks) => ks,
+            _ => {
+                let n = match run {
+                    RunFile::Read { tables, .. } => tables.nrun,
+                    _ => 1,
+                };
+                (1..=n).collect()
+            }
+        };
+        if let Err(e) = std::fs::create_dir_all(dir) {
+            return fail(format!("can't make {}: {e}", dir.display()));
+        }
+        let stem = self
+            .path
+            .file_stem()
+            .map_or_else(|| "loads".into(), |s| s.to_string_lossy().into_owned());
+        let mut skipped = 0;
+        for &k in &cases {
+            let s = match self.solved(k) {
+                Ok(s) => s,
+                Err(Stop::TrimFailed(why)) => {
+                    eprintln!("ravl loads: skipped {why}");
+                    skipped += 1;
+                    continue;
+                }
+                Err(Stop::Error(msg)) => return fail(msg),
+            };
+            let csv = match self.loads_csv(k, &s.point, q, &s.clamps) {
+                Ok(c) => c,
+                Err(Stop::TrimFailed(msg) | Stop::Error(msg)) => return fail(msg),
+            };
+            let ext = if self.listings.loads_json {
+                "json"
+            } else {
+                "csv"
+            };
+            let file = dir.join(format!("{stem}_case{k}.{ext}"));
+            let written = if self.listings.force {
+                std::fs::write(&file, csv.as_bytes())
+            } else {
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&file)
+                    .and_then(|mut f| f.write_all(csv.as_bytes()))
+            };
+            if let Err(e) = written {
+                let why = if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    "it exists; add --force to replace it".to_string()
+                } else {
+                    e.to_string()
+                };
+                return fail(format!("can't write {}: {why}", file.display()));
+            }
+            println!("{}", file.display());
+        }
+        if skipped > 0 {
+            let n = cases.len();
+            return fail(format!(
+                "{skipped} of {n} run case{} failed to trim and {} skipped",
+                if n == 1 { "" } else { "s" },
+                if skipped == 1 { "was" } else { "were" }
+            ));
+        }
+        ExitCode::SUCCESS
+    }
+
+    /// `ravl check --solve` (T941): every run case solved as `ravl solve
+    /// --case all` solves it; on stdout a line per failed trim or other
+    /// error (`RUN: run case K: error: ...`) and per solver warning
+    /// (`FILE: run case K: warning: ...`), then a summary line. Exit code 1
+    /// when a case failed.
+    fn check_cases(&self, run: &RunFile) -> ExitCode {
+        let n = match run {
+            RunFile::Read { tables, .. } => tables.nrun,
+            _ => 1,
+        };
+        let run_name = self.run_name();
+        let mut text = String::new();
+        let (mut failed, mut warned) = (0, 0);
+        for k in 1..=n {
+            match self.solved(k) {
+                Ok(s) => {
+                    for w in &s.solution.warnings {
+                        warned += 1;
+                        text.push_str(&format!("{}: run case {k}: warning: {w}\n", self.name));
+                    }
+                }
+                Err(Stop::TrimFailed(why)) => {
+                    failed += 1;
+                    let prefix = format!("run case {k} of {run_name}: ");
+                    let msg = why.strip_prefix(&prefix).unwrap_or(&why);
+                    text.push_str(&format!("{run_name}: run case {k}: error: {msg}\n"));
+                }
+                Err(Stop::Error(msg)) => {
+                    failed += 1;
+                    text.push_str(&format!("{}: run case {k}: error: {msg}\n", self.name));
+                }
+            }
+        }
+        let plural =
+            |k: usize, one: &str, many: &str| format!("{k} {}", if k == 1 { one } else { many });
+        text.push_str(&format!(
+            "{}: solved {}, {} failed, {}\n",
+            self.name,
+            plural(n - failed, "run case", "run cases"),
+            failed,
+            plural(warned, "warning", "warnings")
+        ));
+        let _ = std::io::stdout().lock().write_all(text.as_bytes());
+        if failed > 0 {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        }
+    }
+
+    /// `f()`, its time kept as stage `name` when `--timing` is on.
+    fn timed<T>(&self, name: &'static str, f: impl FnOnce() -> T) -> T {
+        let start = std::time::Instant::now();
+        let out = f();
+        if self.listings.timing {
+            self.stages.borrow_mut().push((name, start.elapsed()));
+        }
+        out
+    }
+
+    /// [`Model::listing`], with `--timing`'s lines for the case on stderr
+    /// once it is done (T355): each stage, the listings (the rest of the
+    /// time) and the total, in milliseconds.
+    fn timed_listing(&self, case: usize) -> Result<String, Stop> {
+        if !self.listings.timing {
+            return self.listing(case);
+        }
+        self.stages.borrow_mut().clear();
+        let start = std::time::Instant::now();
+        let out = self.listing(case);
+        let total = start.elapsed();
+        let stages = std::mem::take(&mut *self.stages.borrow_mut());
+        let solved: std::time::Duration = stages.iter().map(|(_, d)| *d).sum();
+        let command = self.command();
+        let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
+        let mut text = String::new();
+        for (name, d) in &stages {
+            text.push_str(&format!(
+                "{command}: case {case}: {name} {:.3} ms\n",
+                ms(*d)
+            ));
+        }
+        if out.is_ok() {
+            text.push_str(&format!(
+                "{command}: case {case}: {LISTING_STAGE} {:.3} ms\n",
+                ms(total.saturating_sub(solved))
+            ));
+        }
+        text.push_str(&format!(
+            "{command}: case {case}: total {:.3} ms\n",
+            ms(total)
+        ));
+        let _ = std::io::stderr().lock().write_all(text.as_bytes());
+        out
+    }
+
+    /// The text `ravl solve` prints for run case `case`: FT, then the
+    /// listings asked for.
+    fn listing(&self, case: usize) -> Result<String, Stop> {
+        let (file, mesh) = (self.file, self.mesh);
+        let Solved {
+            point,
+            solution,
+            values,
+            run_title,
+            steps,
+            clamps,
+            ..
+        } = self.solved(case)?;
+        if let Some(q) = self.listings.loads {
+            return self.loads_csv(case, &point, q, &clamps);
+        }
+        if let Some(g) = &self.listings.grid {
+            return self.grid_csv(case, &point, g);
+        }
+        let axes = AxisOptions::default();
+        let control_names = file.control_names();
+        let refs = references(&file.header);
+        let head = TotalForceHeader {
+            title: &file.header.title,
+            n_surfaces: mesh.surfaces.len(),
+            n_strips: mesh.strips.len(),
+            n_vortices: mesh.vortices.len(),
+            refs,
+            xyz_ref: point.xyz_ref,
+            axes,
+            run_title: &run_title,
+        };
+        let controls: Vec<(&str, f64)> = control_names
+            .iter()
+            .copied()
+            .zip(point.delcon.iter().copied())
+            .collect();
+        let designs: Vec<(&str, f64)> = file
+            .design_names()
+            .iter()
+            .copied()
+            .zip(self.deldes.iter().copied())
+            .collect();
+        let l = &self.listings;
+        if l.hinge {
+            // AVL's HM prints the table alone; `--mrf FILE` (T900) also
+            // keeps its MRF file.
+            if l.mrf_file.is_some() {
+                let state_case = self.state_case(case);
+                let state = SolvedState {
+                    case: &state_case,
+                    mesh,
+                    point: &point,
+                    solution: &solution,
+                    run_case: case - 1,
+                    axes,
+                };
+                self.push_mrf(&state, &[Listing::Hm])?;
+            }
+            let (density, velocity) = self.density_velocity(case);
+            let rows = hinge_rows(&control_names, &solution, &point);
+            return Ok(hinge_table(refs, &rows, density, velocity));
+        }
+        // T758: EXEC's iteration listing first, as AVL prints it before
+        // the totals (FORMAT 1902 and 1905); none for a direct case.
+        let mut out = String::new();
+        if l.trace && !steps.is_empty() {
+            out += &String::from_utf8_lossy(&trim_listing(&file.control_name_bytes(), &steps));
+        }
+        out += &total_forces_text(&head, &values, &controls, &designs);
+        let (dir, xyz_ref) = (axes.dir(), point.xyz_ref);
+        if let Some(folder) = &l.mrf {
+            let t = &solution.totals;
+            let fs = vinfab(point.alpha, point.beta);
+            let rates = stability_rates(point.wrot, point.alpha, dir);
+            let design_names = file.design_names();
+            let planes = image_planes(&file.header);
+            let tot = |id: &str| total_forces_mrf(id, &head, planes, &values, &controls, &designs);
+            let (dc, dg) = variable_derivatives(t, point.alpha, dir);
+            let st = tot("DERMATS")
+                + &stability_derivatives_mrf(
+                    &force_derivatives(t, &fs, &rates, refs),
+                    &moment_derivatives(t, &fs, &rates, point.alpha, dir, refs),
+                    &columns(&control_names, &dc, &solution.far_field.d),
+                    &columns(&design_names, &dg, &solution.far_field.g),
+                    &stability_summary(t, &fs, &rates, point.alpha, xyz_ref[0], refs),
+                );
+            let m = body_moment_derivatives(t, &fs, &rates, dir, xyz_ref[0], refs);
+            let sm = tot("DERMATM")
+                + &body_moment_derivatives_mrf(
+                    &m.forces,
+                    &m.moments,
+                    &columns(&control_names, &m.controls, &solution.far_field.d),
+                    &columns(&design_names, &m.designs, &solution.far_field.g),
+                    &m.summary,
+                );
+            let sb = tot("DERMATB")
+                + &body_axis_derivatives_mrf(
+                    &body_axis_derivatives(t, dir, refs),
+                    &control_names,
+                    &design_names,
+                );
+            let fn_ = surface_forces_mrf(
+                refs,
+                xyz_ref,
+                axes,
+                &surface_force_rows(mesh, &solution, dir),
+            );
+            let fs_ = strip_forces_mrf(
+                refs,
+                xyz_ref,
+                axes,
+                &strip_force_blocks(mesh, &solution, xyz_ref, dir),
+            );
+            std::fs::create_dir_all(folder).map_err(|e| {
+                Stop::Error(format!("can't make the folder {}: {e}", folder.display()))
+            })?;
+            for (kind, text) in [
+                ("ft", tot("TOT")),
+                ("st", st),
+                ("sb", sb),
+                ("sm", sm),
+                ("fn", fn_),
+                ("fs", fs_),
+            ] {
+                let path = folder.join(format!("{kind}-{case}.txt"));
+                std::fs::write(&path, text)
+                    .map_err(|e| Stop::Error(format!("can't write {}: {e}", path.display())))?;
+            }
+        }
+        if !l.listing.is_empty() {
+            let state_case = self.state_case(case);
+            let state = SolvedState {
+                case: &state_case,
+                mesh,
+                point: &point,
+                solution: &solution,
+                run_case: case - 1,
+                axes,
+            };
+            self.push_mrf(&state, &l.listing)?;
+            return Ok(l
+                .listing
+                .iter()
+                .map(|w| state.text_with_designs(*w, &self.deldes))
+                .collect());
+        }
+        if l.surfaces {
+            let rows = surface_force_rows(mesh, &solution, dir);
+            out += &surface_forces_text(refs, xyz_ref, axes, &rows);
+        }
+        if l.strips {
+            let blocks = strip_force_blocks(mesh, &solution, xyz_ref, dir);
+            out += &strip_forces_text(refs, xyz_ref, axes, &blocks);
+        }
+        if l.elements {
+            out += &element_forces_text(axes, &element_blocks(mesh, &solution, xyz_ref, dir));
+        }
+        if let (Some(kind), Some(_)) = (l.derivs, &l.mrf_file) {
+            // `ravl derivs --mrf FILE` (T901): the printed listing's MRF.
+            let state_case = self.state_case(case);
+            let state = SolvedState {
+                case: &state_case,
+                mesh,
+                point: &point,
+                solution: &solution,
+                run_case: case - 1,
+                axes,
+            };
+            let which = match kind {
+                Derivs::Stability => Listing::St,
+                Derivs::Body => Listing::Sb,
+                Derivs::Mixed => Listing::Sm,
+            };
+            self.push_mrf(&state, &[which])?;
+        }
+        match l.derivs {
+            Some(Derivs::Body) => {
+                out += &body_axis_derivatives_text(
+                    &body_axis_derivatives(&solution.totals, dir, refs),
+                    &control_names,
+                    &file.design_names(),
+                );
+            }
+            Some(kind) => {
+                let d = self.stability_parts(kind, &point, &solution);
+                let design_names = file.design_names();
+                let text = if kind == Derivs::Mixed {
+                    body_moment_derivatives_text
+                } else {
+                    stability_derivatives_text
+                };
+                out += &text(
+                    &d.forces,
+                    &d.moments,
+                    &columns(&control_names, &d.controls, &solution.far_field.d),
+                    &columns(&design_names, &d.designs, &solution.far_field.g),
+                    &d.summary,
+                );
+                if l.alpha_dot {
+                    out += &self.alpha_dot_block(case, &point, dir)?;
+                }
+            }
+            None => {}
+        }
+        if l.bodies {
+            let rows: Vec<_> = mesh
+                .bodies
+                .iter()
+                .zip(&solution.bodies)
+                .map(|(b, f)| body_force_row(b, f, dir))
+                .collect();
+            let head = BodyForceHeader {
+                refs,
+                xyz_ref,
+                axes,
+                run_title: &run_title,
+            };
+            out += &body_forces_text(&head, &values, &rows);
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clamp_note;
+    use ravl_aero::polar::Clamped;
+
+    #[test]
+    fn clamp_notes_name_runs_of_strips_by_kind() {
+        let c = |cl, reynolds, mach| Clamped { cl, reynolds, mach };
+        let clamps = vec![
+            (0, c(true, false, false)),
+            (1, c(true, true, false)),
+            (2, c(true, false, false)),
+            (4, c(false, true, false)),
+            (6, c(false, true, true)),
+            (7, c(false, true, false)),
+        ];
+        assert_eq!(
+            clamp_note(&clamps),
+            "section polars read past their tables' edges (lift coefficient on strips 1-3; \
+             Reynolds number on strips 2, 5, 7-8; Mach number on strip 7)"
+        );
+        assert_eq!(
+            clamp_note(&vec![(9, c(false, false, true))]),
+            "section polars read past their tables' edges (Mach number on strip 10)"
+        );
+    }
+}

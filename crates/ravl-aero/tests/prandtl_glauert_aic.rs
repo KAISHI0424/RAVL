@@ -146,7 +146,7 @@ fn mach_aic_equals_stretched_mach_zero_aic() {
             }
             let w = worst(&at_mach, &stretched);
             let what = format!("beta {beta} (Mach {m}), planes ({iysym}, {izsym})");
-            if cfg!(target_os = "linux") {
+            if ravl_testdata::GLIBC_MATH {
                 assert_eq!(w, 0.0, "{what}: not bit for bit");
             } else {
                 assert!(w <= 1e-12, "{what}: {w:e}");

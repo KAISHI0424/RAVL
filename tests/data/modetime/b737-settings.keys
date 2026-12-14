@@ -1,0 +1,21 @@
+mode
+t
+M ,
+i
+/
+o
+,
+max 3 ! comment
+Ixyz 0.5
+  o 0.3
+i !5
+0.04
+m 1e40
+O -0
+m
+
+
+7
+
+
+quit

@@ -2,7 +2,7 @@
 //!
 //! A small validator below (the JSON Schema 2020-12 keywords the schemas
 //! use: `type`, `const`, `enum`, `properties`, `required`,
-//! `additionalProperties: false`, `items`, `minItems`, `maxItems`,
+//! `additionalProperties` (`false` or a schema), `items`, `minItems`, `maxItems`,
 //! `minimum`, `maximum`, `oneOf`, local `$ref`) is tested on its own, then:
 //!
 //! - `ravl check --json` (plain, and with `--controls --limits`) of every
@@ -10,6 +10,31 @@
 //!   against `check.schema.json`;
 //! - `ravl mass --json` of every sample and scenario `.mass` file, and of a
 //!   missing one, against `mass.schema.json`;
+//! - `ravl runcases --json` of every sample and run-bytes scenario `.run`
+//!   file, and of a missing one, against `runcases.schema.json` (T627);
+//! - `ravl solve --json --case all` of every sample `.avl` file with a
+//!   `.run` file, and of testdes (AVL's default case), against
+//!   `solve.schema.json` (T351);
+//! - `ravl run --json` of plane, bd and test against `solve.schema.json`
+//!   too (T115);
+//! - `ravl derivs --json` (ST, `--body` SB, `--mixed` SM) of vanilla
+//!   (`--case all`) and test against `derivs.schema.json` (T735);
+//! - `ravl trim --json` of plane, bd (`--case all`) and test against
+//!   `solve.schema.json` too (T739);
+//! - `ravl shear --json` of vanilla (`--case all`), bd and testdes
+//!   against `shear.schema.json` (T737);
+//! - `ravl hinge --json` of vanilla (`--case all`), b737 and testdes
+//!   against `hinge.schema.json` (T736);
+//! - `ravl modes --json` of the nine SYS_CASES samples against
+//!   `modes.schema.json` (T912);
+//! - `ravl grid --json` on plane (with derivatives), test and a failed
+//!   Mach row against `grid.schema.json`, its numbers the CSV's bit for
+//!   bit (T952);
+//! - `ravl solve --json --polars` of testcdcl-section with
+//!   `tests/data/polars` against `solve.schema.json`, its `polars` key a
+//!   non-empty string (T1101);
+//! - `ravl modes --json --rate-terms` of plane against
+//!   `modes.schema.json`, its `rate_terms` only `true` (T1107);
 //! - the geometry JSON (`ravl_geom::json`) of every sample that meshes
 //!   against `geometry.schema.json`;
 //! - outputs with a required key removed, an unknown key added, or a value
@@ -73,6 +98,12 @@ fn invalid(v: &Value, schema: &Value, root: &Value, path: &str) -> Option<String
             return Some(format!("{path}: {v} is above {m}"));
         }
     }
+    if let Some(text) = v.as_str()
+        && let Some(n) = s.get("minLength").and_then(Value::as_u64)
+        && (text.chars().count() as u64) < n
+    {
+        return Some(format!("{path}: {v} is shorter than {n}"));
+    }
     if let Some(a) = v.as_array() {
         if let Some(n) = s.get("minItems").and_then(Value::as_u64)
             && (a.len() as u64) < n
@@ -115,7 +146,14 @@ fn invalid(v: &Value, schema: &Value, root: &Value, path: &str) -> Option<String
                 None if s.get("additionalProperties") == Some(&Value::Bool(false)) => {
                     return Some(format!("{path}: unknown key {k}"));
                 }
-                None => {}
+                // T1218: a schema for every key the properties don't name.
+                None => {
+                    if let Some(ap) = s.get("additionalProperties").filter(|a| a.is_object())
+                        && let Some(e) = invalid(x, ap, root, &format!("{path}.{k}"))
+                    {
+                        return Some(e);
+                    }
+                }
             }
         }
     }
@@ -163,7 +201,7 @@ fn validator() {
         "properties": {
             "a": {"type": "integer", "minimum": 1, "maximum": 3},
             "b": {"type": "array", "items": {"$ref": "#/$defs/f"}, "minItems": 2, "maxItems": 2},
-            "c": {"type": ["string", "null"]},
+            "c": {"type": ["string", "null"], "minLength": 2},
             "d": {"const": 0.0},
         },
         "required": ["a", "b"],
@@ -171,8 +209,24 @@ fn validator() {
     });
     let ok = |v: Value| check_against(&v, &s);
     assert_eq!(ok(json!({"a": 1, "b": [1.5, "NaN"]})), None);
+    // T1218: `additionalProperties` as a schema checks every other key.
+    let map = json!({"type": "object", "properties": {"k": {"type": "string"}},
+        "additionalProperties": {"type": "number"}});
+    assert_eq!(
+        check_against(&json!({"k": "x", "a": 1, "b": 2.5}), &map),
+        None
+    );
+    assert_eq!(
+        check_against(&json!({"k": "x", "a": "1"}), &map).unwrap(),
+        "$.a: \"1\" is not \"number\""
+    );
     assert_eq!(ok(json!({"a": 3, "b": [0, 0], "c": null, "d": 0})), None);
     assert_eq!(ok(json!({"b": [0, 0]})).unwrap(), "$: no key a");
+    assert_eq!(ok(json!({"a": 1, "b": [0, 0], "c": "ab"})), None);
+    assert_eq!(
+        ok(json!({"a": 1, "b": [0, 0], "c": "a"})).unwrap(),
+        "$.c: \"a\" is shorter than 2"
+    );
     assert_eq!(
         ok(json!({"a": 1.5, "b": [0, 0]})).unwrap(),
         "$.a: 1.5 is not \"integer\""
@@ -369,6 +423,59 @@ fn mass_outputs() {
 }
 
 #[test]
+fn runcases_outputs() {
+    let s = schema("runcases.schema.json");
+    let mut n = 0;
+    for dir in [runs_dir(), workspace_root().join("tests/data/run-bytes")] {
+        let mut names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|f| f.ends_with(".run"))
+            .filter(|f| dir.join(f.replace(".run", ".avl")).is_file())
+            .collect();
+        names.sort();
+        for name in names {
+            let v = ravl(&dir, &["runcases", "--json", &name]);
+            if let Some(e) = check_against(&v, &s) {
+                panic!("{name}: {e}");
+            }
+            if n == 0 {
+                assert_mutations_fail(&v, &s, &name);
+            }
+            n += 1;
+        }
+    }
+    assert_eq!(n, 28);
+    let v = ravl(&runs_dir(), &["runcases", "--json", "missing.run"]);
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["status"], "error");
+    assert_mutations_fail(&v, &s, "missing.run");
+    let v = ravl(&runs_dir(), &["runcases", "--json", "b737.run"]);
+    for (ptr, wrong) in [
+        ("/cases/0/number", json!(0)),
+        ("/cases/0/number", json!(26)),
+        ("/cases/0/parameters/0/value", json!("nan")),
+        ("/cases/0/parameters/0/value", json!(null)),
+        ("/cases/0/variables/0/value", json!("x")),
+        ("/cases/0/variables/0/constraint", json!(3)),
+        ("/cases/0/title", json!(1)),
+        ("/status", json!("loaded")),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(ptr).unwrap() = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{ptr}");
+    }
+    let mut bad = v.clone();
+    bad["cases"][0]["parameters"].as_array_mut().unwrap().pop();
+    assert!(check_against(&bad, &s).unwrap().contains("fewer than 30"));
+    let mut ok = v.clone();
+    ok["cases"][0]["variables"][0]["value"] = json!(null);
+    ok["cases"][0]["variables"][0]["constraint"] = json!(null);
+    ok["cases"][0]["parameters"][0]["value"] = json!("-Infinity");
+    assert_eq!(check_against(&ok, &s), None);
+}
+
+#[test]
 fn geometry_outputs() {
     let s = schema("geometry.schema.json");
     let dir = runs_dir();
@@ -423,4 +530,1454 @@ fn geometry_outputs() {
         .unwrap()
         .remove("dx");
     assert!(check_against(&bad, &s).unwrap().ends_with("no key dx"));
+}
+
+/// T115: `ravl run FILE.run --json` against `solve.schema.json`.
+#[test]
+fn run_outputs() {
+    let s = schema("solve.schema.json");
+    let dir = runs_dir();
+    let mut cases = 0;
+    for name in ["plane", "bd", "test"] {
+        let v = ravl(&dir, &["run", "--json", &format!("{name}.run")]);
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{name}: {e}");
+        }
+        cases += v["cases"].as_array().unwrap().len();
+    }
+    assert_eq!(cases, 1 + 7 + 1);
+    let v = ravl(&dir, &["run", "--json", "test.run"]);
+    assert_mutations_fail(&v, &s, "test.run");
+}
+
+#[test]
+fn solve_outputs() {
+    let s = schema("solve.schema.json");
+    let dir = runs_dir();
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter_map(|f| f.strip_suffix(".run").map(str::to_string))
+        .filter(|n| dir.join(format!("{n}.avl")).is_file())
+        .collect();
+    names.sort();
+    names.push("testdes".into());
+    let (mut solved, mut skipped) = (0, 0);
+    for name in &names {
+        let v = ravl(
+            &dir,
+            &["solve", "--json", "--case", "all", &format!("{name}.avl")],
+        );
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{name}: {e}");
+        }
+        solved += v["cases"].as_array().unwrap().len();
+        skipped += v["skipped"].as_array().unwrap().len();
+    }
+    assert_eq!((names.len(), solved, skipped), (17, 51, 0));
+    let v = ravl(&dir, &["solve", "--json", "test.avl"]);
+    assert_mutations_fail(&v, &s, "test.avl");
+    let v = ravl(&dir, &["solve", "--json", "vanilla.avl"]);
+    assert_mutations_fail(&v, &s, "vanilla.avl");
+    for (ptr, wrong) in [
+        ("/cases/0/case", json!(0)),
+        ("/cases/0/state/alpha", json!("nan")),
+        ("/cases/0/totals/CL", json!(null)),
+        ("/cases/0/surfaces/0/strips/0/number", json!(0)),
+        ("/cases/0/surfaces/0/strips/0/cl", json!("x")),
+        ("/cases/0/reference/xyz", json!([0, 0])),
+        ("/cases/0/axes", json!("body")),
+        ("/cases/0/controls/0/deflection", json!(true)),
+        ("/run", json!(1)),
+        ("/cases/0/trim", json!([])),
+        ("/cases/0/trim/0/wrot", json!([0, 0])),
+        ("/cases/0/trim/0/step/0", json!(null)),
+        ("/cases/0/warnings", json!(null)),
+        ("/cases/0/warnings", json!([1])),
+        ("/cases/0/warnings", json!([""])),
+    ] {
+        let mut bad = ravl(&dir, &["solve", "--json", "test.avl"]);
+        *bad.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{ptr}");
+    }
+    let mut ok = ravl(&dir, &["solve", "--json", "test.avl"]);
+    ok["cases"][0]["totals"]["e"] = json!("NaN");
+    assert_eq!(check_against(&ok, &s), None);
+}
+
+#[test]
+fn hinge_outputs() {
+    let s = schema("hinge.schema.json");
+    let dir = runs_dir();
+    let mut hinges = 0;
+    for args in [
+        &["hinge", "--json", "--case", "all", "vanilla.avl"][..],
+        &["hinge", "--json", "b737.avl"],
+        &["hinge", "--json", "testdes.avl"],
+    ] {
+        let v = ravl(&dir, args);
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{args:?}: {e}");
+        }
+        assert_mutations_fail(&v, &s, args[args.len() - 1]);
+        for c in v["cases"].as_array().unwrap() {
+            hinges += c["hinges"].as_array().unwrap().len();
+        }
+    }
+    assert_eq!(hinges, 25);
+    let v = ravl(&dir, &["hinge", "--json", "b737.avl"]);
+    for (ptr, wrong) in [
+        ("/cases/0/case", json!(0)),
+        ("/cases/0/Sref", json!(null)),
+        ("/cases/0/hinges/0/name", json!(1)),
+        ("/cases/0/hinges/0/chinge", json!("x")),
+        ("/cases/0/hinges/0/moment", json!(true)),
+        ("/cases/0/hinges/0", json!([])),
+        ("/run", json!(1)),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{ptr}");
+    }
+    let mut ok = v.clone();
+    ok["cases"][0]["hinges"][0]["moment"] = Value::Null;
+    ok["cases"][0]["hinges"][1]["chinge"] = json!("NaN");
+    assert_eq!(check_against(&ok, &s), None);
+    let mut extra = v;
+    extra["cases"][0]["hinges"][0]["extra"] = json!(1);
+    assert!(check_against(&extra, &s).is_some());
+}
+
+#[test]
+fn derivs_outputs() {
+    let s = schema("derivs.schema.json");
+    let dir = runs_dir();
+    let mut cases = 0;
+    for flag in ["--json", "--body", "--mixed"] {
+        for file in ["vanilla.avl", "test.avl"] {
+            let mut args = vec!["derivs", "--json", "--case", "all", file];
+            if flag != "--json" {
+                args.push(flag);
+            }
+            let v = ravl(&dir, &args);
+            if let Some(e) = check_against(&v, &s) {
+                panic!("{args:?}: {e}");
+            }
+            assert_mutations_fail(&v, &s, &format!("{args:?}"));
+            cases += v["cases"].as_array().unwrap().len();
+        }
+    }
+    assert_eq!(cases, 18);
+    for flag in [None, Some("--body"), Some("--mixed")] {
+        let mut args = vec!["derivs", "--json", "test.avl"];
+        args.extend(flag);
+        let v = ravl(&dir, &args);
+        let c = v["cases"][0].as_object().unwrap().clone();
+        // Every key of a case is required; an unknown one is refused.
+        for k in c.keys() {
+            let mut bad = v.clone();
+            bad["cases"][0].as_object_mut().unwrap().remove(k);
+            assert!(check_against(&bad, &s).is_some(), "{flag:?} without {k}");
+        }
+        let mut bad = v.clone();
+        bad["cases"][0]["extra"] = json!(1);
+        assert!(check_against(&bad, &s).is_some(), "{flag:?} extra");
+        for key in ["derivatives", "controls/0"] {
+            let o = v
+                .pointer(&format!("/cases/0/{key}"))
+                .unwrap()
+                .as_object()
+                .unwrap();
+            for k in o.keys() {
+                let mut bad = v.clone();
+                let at = bad.pointer_mut(&format!("/cases/0/{key}")).unwrap();
+                at.as_object_mut().unwrap().remove(k);
+                assert!(
+                    check_against(&bad, &s).is_some(),
+                    "{flag:?} {key} without {k}"
+                );
+                let mut bad = v.clone();
+                *bad.pointer_mut(&format!("/cases/0/{key}/{k}")).unwrap() = json!(true);
+                assert!(
+                    check_against(&bad, &s).is_some(),
+                    "{flag:?} {key} {k} wrong"
+                );
+            }
+        }
+        // A listing name that doesn't fit the keys.
+        let mut bad = v.clone();
+        bad["cases"][0]["listing"] = json!(if flag == Some("--body") { "ST" } else { "SB" });
+        assert!(check_against(&bad, &s).is_some(), "{flag:?} listing");
+    }
+    let mut ok = ravl(&dir, &["derivs", "--json", "test.avl"]);
+    ok["cases"][0]["spiral"] = Value::Null;
+    ok["cases"][0]["derivatives"]["CLa"] = json!("Infinity");
+    assert_eq!(check_against(&ok, &s), None);
+    let mut bad = ok;
+    bad["cases"][0]["case"] = json!(0);
+    assert!(check_against(&bad, &s).is_some());
+}
+
+#[test]
+fn shear_outputs() {
+    let s = schema("shear.schema.json");
+    let dir = runs_dir();
+    let mut cases = 0;
+    for args in [
+        &["shear", "--json", "--case", "all", "vanilla.avl"][..],
+        &["shear", "--json", "bd.avl"],
+        &["shear", "--json", "testdes.avl"],
+    ] {
+        let v = ravl(&dir, args);
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{args:?}: {e}");
+        }
+        assert_mutations_fail(&v, &s, args[args.len() - 1]);
+        cases += v["cases"].as_array().unwrap().len();
+    }
+    assert_eq!(cases, 7);
+    let v = ravl(&dir, &["shear", "--json", "test.avl"]);
+    for (ptr, wrong) in [
+        ("/cases/0/case", json!(0)),
+        ("/cases/0/title", json!(1)),
+        ("/cases/0/CL", json!(null)),
+        ("/cases/0/surfaces/0/name", json!(1)),
+        ("/cases/0/surfaces/0/y_min", json!("x")),
+        ("/cases/0/surfaces/0/stations", json!([])),
+        ("/cases/0/surfaces/0/stations/0/shear", json!(true)),
+        ("/cases/0/surfaces/0/stations/0", json!([0, 0, 0])),
+        ("/run", json!(1)),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{ptr}");
+    }
+    for ptr in [
+        "/cases/0",
+        "/cases/0/surfaces/0",
+        "/cases/0/surfaces/0/stations/0",
+    ] {
+        let keys: Vec<String> = v
+            .pointer(ptr)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        for k in keys {
+            let mut bad = v.clone();
+            bad.pointer_mut(ptr)
+                .unwrap()
+                .as_object_mut()
+                .unwrap()
+                .remove(&k);
+            assert!(check_against(&bad, &s).is_some(), "{ptr} without {k}");
+        }
+        let mut bad = v.clone();
+        bad.pointer_mut(ptr).unwrap()["extra"] = json!(1);
+        assert!(check_against(&bad, &s).is_some(), "{ptr} extra");
+    }
+    let mut ok = v;
+    ok["cases"][0]["surfaces"][0]["stations"][0]["moment"] = json!("-Infinity");
+    assert_eq!(check_against(&ok, &s), None);
+}
+
+#[test]
+fn trim_outputs() {
+    let s = schema("solve.schema.json");
+    let dir = runs_dir();
+    let mut cases = 0;
+    for args in [
+        &["trim", "--json", "plane.avl"][..],
+        &["trim", "--json", "--case", "all", "bd.avl"],
+        &["trim", "--json", "test.avl"],
+    ] {
+        let v = ravl(&dir, args);
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{args:?}: {e}");
+        }
+        assert_mutations_fail(&v, &s, args[args.len() - 1]);
+        cases += v["cases"].as_array().unwrap().len();
+    }
+    assert_eq!(cases, 1 + 7 + 1);
+}
+
+#[test]
+fn modes_outputs() {
+    let s = schema("modes.schema.json");
+    let dir = runs_dir();
+    let mut values = 0;
+    for name in ravl_testdata::SYS_CASES {
+        let file = format!("{name}.avl");
+        let v = ravl(&dir, &["modes", "--json", &file]);
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{name}: {e}");
+        }
+        assert_mutations_fail(&v, &s, &file);
+        for c in v["cases"].as_array().unwrap() {
+            values += c["eigenvalues"].as_array().unwrap().len();
+        }
+    }
+    assert_eq!(values, 312);
+    let v = ravl(&dir, &["modes", "--json", "--case", "1", "supra.avl"]);
+    for (ptr, wrong) in [
+        ("/cases/0/case", json!(0)),
+        ("/cases/0/state/alpha", json!(null)),
+        ("/cases/0/eigenvalues/0/re", json!("x")),
+        ("/cases/0/eigenvalues/0", json!([])),
+        ("/cases/0/modes/0/vector/0/state", json!("theta")),
+        (
+            "/cases/0/modes/0/vector/11",
+            json!({"state": "psi", "re": 0.0}),
+        ),
+        ("/cases/0/modes/0/vector", json!([])),
+        ("/cases/0/modes/0/re", json!(null)),
+        ("/cases/0/modes", json!({})),
+        ("/cases/0/modes/0/name", json!("roll mode")),
+        ("/cases/0/modes/0/damping_ratio", json!(null)),
+        ("/cases/0/modes/0/period", json!("1")),
+        ("/run", json!(null)),
+        ("/system", json!("etkin")),
+        ("/system", json!(null)),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{ptr}");
+    }
+    let mut ok = v.clone();
+    ok["skipped"] = json!([{"case": 2, "message": "m"}]);
+    ok["cases"][0]["eigenvalues"][0]["im"] = json!("NaN");
+    ok["cases"][0]["modes"][0]["vector"][3]["re"] = json!("-Infinity");
+    ok["cases"][0]["modes"][0]["period"] = json!(2.5);
+    ok["cases"][0]["modes"][0]["time_to_half"] = json!(null);
+    assert_eq!(check_against(&ok, &s), None);
+    // T946: the system the eigenvalues come from.
+    assert_eq!(v["system"], json!("full"));
+    let a = ravl(
+        &dir,
+        &[
+            "modes",
+            "--json",
+            "--approximate",
+            "--case",
+            "1",
+            "supra.avl",
+        ],
+    );
+    assert_eq!(check_against(&a, &s), None);
+    assert_eq!(a["system"], json!("approximate"));
+    let mut no_system = v.clone();
+    no_system.as_object_mut().unwrap().remove("system");
+    assert!(check_against(&no_system, &s).is_some());
+}
+
+/// T952: `ravl grid --json` against `grid.schema.json`, its numbers equal
+/// to the CSV's bit for bit, and mutations that must fail.
+#[test]
+fn grid_outputs() {
+    use ravl_aero::sweep::{DERIVATIVES, OUTPUTS, read_table_csv};
+    let s = schema("grid.schema.json");
+    let dir = runs_dir();
+    let csv = |args: &[&str]| {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .arg("grid")
+            .args(args)
+            .output()
+            .unwrap();
+        read_table_csv(&String::from_utf8(out.stdout).unwrap()).unwrap()
+    };
+    let bits = |v: &Value| -> u64 {
+        match v {
+            Value::String(t) if t == "NaN" => f64::NAN.to_bits(),
+            _ => v.as_f64().unwrap().to_bits(),
+        }
+    };
+    let cases: [&[&str]; 3] = [
+        &[
+            "plane.avl",
+            "--vary",
+            "alpha=0:4:3",
+            "--vary",
+            "elevator=-2:2:2",
+            "--derivatives",
+        ],
+        &["test.avl", "--vary", "beta=0:4:3", "-q"],
+        &["plane.avl", "--vary", "mach=0.5:1.2:2"],
+    ];
+    let mut failed = 0;
+    for args in cases {
+        let mut j = vec!["grid"];
+        j.extend_from_slice(args);
+        j.push("--json");
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(&j)
+            .output()
+            .unwrap();
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        if let Some(e) = check_against(&v, &s) {
+            panic!("{args:?}: {e}");
+        }
+        assert_mutations_fail(&v, &s, &format!("{args:?}"));
+        let rows = csv(args);
+        let jr = v["rows"].as_array().unwrap();
+        assert_eq!(jr.len(), rows.len());
+        for (r, o) in rows.iter().zip(jr) {
+            assert_eq!(bits(&o["alpha"]), r.alpha.to_bits());
+            assert_eq!(bits(&o["beta"]), r.beta.to_bits());
+            for k in 0..3 {
+                assert_eq!(bits(&o["wrot"][k]), r.wrot[k].to_bits());
+            }
+            for (k, d) in r.delcon.iter().enumerate() {
+                assert_eq!(bits(&o["delcon"][k]), d.to_bits());
+            }
+            match &r.result {
+                Ok(vals) => {
+                    for (n, x) in OUTPUTS.iter().zip(vals) {
+                        assert_eq!(bits(&o["outputs"][n]), x.to_bits(), "{n}");
+                    }
+                    assert_eq!(o["error"], Value::Null);
+                }
+                Err(e) => {
+                    assert_eq!(o["outputs"], Value::Null);
+                    assert_eq!(o["error"], json!(e));
+                    failed += 1;
+                }
+            }
+            match &r.derivatives {
+                Some(d) => {
+                    for (n, x) in DERIVATIVES.iter().zip(d) {
+                        assert_eq!(bits(&o["derivatives"][n]), x.to_bits(), "{n}");
+                    }
+                }
+                None => assert_eq!(o["derivatives"], Value::Null),
+            }
+        }
+    }
+    assert_eq!(failed, 1);
+    let v = {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args([
+                "grid",
+                "plane.avl",
+                "--vary",
+                "alpha=0:4:2",
+                "--derivatives",
+                "--json",
+            ])
+            .output()
+            .unwrap();
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    for (ptr, wrong) in [
+        ("/case", json!(0)),
+        ("/rows/0/wrot", json!([0.0, 0.0])),
+        ("/rows/0/outputs/CL", json!("x")),
+        ("/rows/0/outputs", json!({"CL": 1.0})),
+        ("/rows/0/derivatives/CLa", json!(null)),
+        ("/rows/0/error", json!("")),
+        ("/rows/0/delcon/0", json!(null)),
+        ("/derivatives", json!(1)),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{ptr}");
+    }
+    let mut ok = v.clone();
+    ok["rows"][0]["outputs"] = Value::Null;
+    ok["rows"][0]["derivatives"] = Value::Null;
+    ok["rows"][0]["error"] = json!("Mach 1.2 is outside");
+    ok["rows"][1]["outputs"]["e"] = json!("NaN");
+    ok["run"] = Value::Null;
+    assert_eq!(check_against(&ok, &s), None);
+}
+
+/// T1101: `ravl solve --json --polars` names the side file.
+#[test]
+fn solve_polars_output() {
+    let s = schema("solve.schema.json");
+    let data = workspace_root().join("tests/data/polars");
+    let (run, side) = (data.join("section.run"), data.join("section.polars"));
+    let v = ravl(
+        &runs_dir(),
+        &[
+            "solve",
+            "--json",
+            "testcdcl-section.avl",
+            "--run",
+            run.to_str().unwrap(),
+            "--polars",
+            side.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["polars"], side.to_str().unwrap());
+    for wrong in [json!(1), json!(""), json!(null)] {
+        let mut m = v.clone();
+        m["polars"] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "polars {wrong}");
+    }
+}
+
+/// T1111: `ravl derivs`, `hinge` and `shear` with `--json --polars`
+/// name the side file, as their schemas allow.
+#[test]
+fn listing_polars_output() {
+    let data = workspace_root().join("tests/data/polars");
+    let (run, side) = (data.join("section.run"), data.join("section.polars"));
+    for cmd in ["derivs", "hinge", "shear"] {
+        let s = schema(&format!("{cmd}.schema.json"));
+        let v = ravl(
+            &runs_dir(),
+            &[
+                cmd,
+                "--json",
+                "testcdcl-section.avl",
+                "--run",
+                run.to_str().unwrap(),
+                "--polars",
+                side.to_str().unwrap(),
+            ],
+        );
+        assert_eq!(check_against(&v, &s), None, "{cmd}");
+        assert_eq!(v["polars"], side.to_str().unwrap(), "{cmd}");
+        for wrong in [json!(1), json!(""), json!(null)] {
+            let mut m = v.clone();
+            m["polars"] = wrong.clone();
+            assert!(check_against(&m, &s).is_some(), "{cmd} polars {wrong}");
+        }
+    }
+}
+
+/// T1113: `ravl grid --json --polars` names the side file; its rows are
+/// the polar CSV's bit for bit, and the plain JSON has no `polars` key.
+#[test]
+fn grid_polars_output() {
+    use ravl_aero::sweep::{OUTPUTS, read_table_csv};
+    let s = schema("grid.schema.json");
+    let data = workspace_root().join("tests/data/polars");
+    let (run, side) = (data.join("section.run"), data.join("section.polars"));
+    let base = [
+        "grid",
+        "testcdcl-section.avl",
+        "--run",
+        run.to_str().unwrap(),
+        "--vary",
+        "alpha=-2:6:3",
+    ];
+    let polar = [&base[..], &["--polars", side.to_str().unwrap()]].concat();
+    let v = ravl(&runs_dir(), &[&polar[..], &["--json"]].concat());
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["polars"], side.to_str().unwrap());
+    for wrong in [json!(1), json!(""), json!(null)] {
+        let mut m = v.clone();
+        m["polars"] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "polars {wrong}");
+    }
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(runs_dir())
+        .args(&polar)
+        .output()
+        .unwrap();
+    let table = read_table_csv(&String::from_utf8(out.stdout).unwrap()).unwrap();
+    let rows = v["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    for (row, r) in rows.iter().zip(&table) {
+        let got = r.result.as_ref().unwrap();
+        for (k, name) in OUTPUTS.iter().enumerate() {
+            assert_eq!(
+                row["outputs"][name].as_f64().unwrap().to_bits(),
+                got[k].to_bits(),
+                "{name}"
+            );
+        }
+    }
+    let plain = ravl(&runs_dir(), &[&base[..], &["--json"]].concat());
+    assert_eq!(check_against(&plain, &s), None);
+    assert!(plain.get("polars").is_none());
+    assert_ne!(plain["rows"], v["rows"]);
+}
+
+/// T1115: `ravl derivs --json --alpha-dot` holds the block's numbers.
+#[test]
+fn derivs_alpha_dot_output() {
+    let s = schema("derivs.schema.json");
+    let v = ravl(
+        &runs_dir(),
+        &["derivs", "--json", "--alpha-dot", "plane.avl"],
+    );
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["cases"][0]["alpha_dot"].as_object().unwrap().len(), 12);
+    let mut m = v.clone();
+    m["cases"][0]["alpha_dot"]["CLad"] = json!("1");
+    assert!(check_against(&m, &s).is_some());
+    let mut m = v.clone();
+    m["cases"][0]["alpha_dot"]["CLxd"] = json!(1.0);
+    assert!(check_against(&m, &s).is_some());
+    let mut m = v.clone();
+    m["cases"][0]["alpha_dot"]
+        .as_object_mut()
+        .unwrap()
+        .remove("Cnbd");
+    assert!(check_against(&m, &s).is_some());
+}
+
+/// T1161: `ravl check --json --polars` against check.schema.json.
+#[test]
+fn check_polars_output() {
+    let s = schema("check.schema.json");
+    let data = workspace_root().join("tests/data/polars");
+    let side = data.join("section.polars");
+    let v = ravl(
+        &runs_dir(),
+        &[
+            "check",
+            "--json",
+            "testcdcl-section.avl",
+            "--polars",
+            side.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["polars"]["sections"], json!(2));
+    for (key, wrong) in [
+        ("sections", json!(-1)),
+        ("tables", json!("2")),
+        ("file", json!("")),
+        ("extra", json!(1)),
+    ] {
+        let mut m = v.clone();
+        m["polars"][key] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "{key} {wrong}");
+    }
+    let mut m = v.clone();
+    m["polars"] = json!({"file": "x.polars", "error": {"line": null, "message": "can't read"}});
+    assert_eq!(check_against(&m, &s), None);
+    m["polars"]["error"]["line"] = json!(0);
+    assert!(check_against(&m, &s).is_some());
+}
+
+/// T1107: `ravl modes --json --rate-terms` says so.
+#[test]
+fn modes_rate_terms_output() {
+    let s = schema("modes.schema.json");
+    let v = ravl(
+        &runs_dir(),
+        &["modes", "--json", "--rate-terms", "plane.avl"],
+    );
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["rate_terms"], json!(true));
+    for wrong in [json!(false), json!("true"), json!(1)] {
+        let mut m = v.clone();
+        m["rate_terms"] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "rate_terms {wrong}");
+    }
+}
+
+/// T1166: `ravl polars --json` against `polars.schema.json`: every number
+/// is the CSV's bit for bit, grouped by alpha in the order given; the
+/// schema refuses a strip without `cl`, an extra key and an empty sweep,
+/// and accepts a strip without a section table (null `table_cd`).
+#[test]
+fn polars_output() {
+    let s = schema("polars.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-polars-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("test.avl"), dir.join("polar.avl")).unwrap();
+    let data = workspace_root().join("tests/data/polars");
+    for (from, to) in [
+        ("test.run", "polar.run"),
+        ("test.polars", "polar.polars"),
+        ("root.csv", "root.csv"),
+        ("tip.csv", "tip.csv"),
+    ] {
+        std::fs::copy(data.join(from), dir.join(to)).unwrap();
+    }
+    let args = ["polars", "polar.avl", "--alpha=-2,0,6", "-q"];
+    // T1169: the clamp notes are its only stderr lines.
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args([&args[..], &["--json"]].concat())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    for line in String::from_utf8(out.stderr).unwrap().lines() {
+        assert!(line.starts_with("ravl polars: warning: "), "{line}");
+    }
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["file"], "polar.avl");
+    assert_eq!(v["run"], "polar.run");
+    assert_eq!(v["polars"], "polar.polars");
+    assert_eq!(v["case"], 1);
+    // T1218: polar.avl has no design variables.
+    assert_eq!(v["designs"], json!({}));
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args(args)
+        .output()
+        .unwrap();
+    let csv = String::from_utf8(out.stdout).unwrap();
+    let rows: Vec<Vec<&str>> = csv
+        .lines()
+        .skip(1)
+        .map(|l| l.split(',').collect())
+        .collect();
+    let alphas = v["alphas"].as_array().unwrap();
+    assert_eq!(alphas.len(), 3);
+    let strips = rows.len() / 3;
+    assert_eq!(rows.len(), 3 * strips);
+    let mut nulls = 0;
+    for (k, a) in alphas.iter().enumerate() {
+        assert_eq!(a["alpha"].as_f64().unwrap(), [-2.0, 0.0, 6.0][k]);
+        let list = a["strips"].as_array().unwrap();
+        assert_eq!(list.len(), strips);
+        for (j, strip) in list.iter().enumerate() {
+            let row = &rows[3 * j + k];
+            assert_eq!(strip["strip"].as_u64().unwrap().to_string(), row[0]);
+            // The CSV's alpha is the given one back from radians.
+            let back: f64 = row[3].parse().unwrap();
+            assert!((back - [-2.0, 0.0, 6.0][k]).abs() < 1e-14, "{back}");
+            for (i, key) in [
+                (1, "re"),
+                (2, "mach"),
+                (4, "cl"),
+                (5, "cd"),
+                (6, "cm"),
+                (7, "table_cd"),
+                (8, "table_cm"),
+            ] {
+                if row[i].is_empty() {
+                    // A strip without a section table (the fin's).
+                    assert!(key.starts_with("table_"), "{key}");
+                    assert!(strip[key].is_null(), "alpha {k} strip {j} {key}");
+                    nulls += 1;
+                    continue;
+                }
+                assert_eq!(
+                    strip[key].as_f64().unwrap().to_bits(),
+                    row[i].parse::<f64>().unwrap().to_bits(),
+                    "alpha {k} strip {j} {key}"
+                );
+            }
+        }
+    }
+    // test.polars names no fin sections: those strips have no table.
+    assert!(nulls > 0);
+    let mut m = v.clone();
+    m["alphas"][0]["strips"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("cl");
+    assert!(check_against(&m, &s).is_some());
+    let mut m = v.clone();
+    m["alphas"][1]["strips"][2]["lift"] = json!(1.0);
+    assert!(check_against(&m, &s).is_some());
+    let mut m = v.clone();
+    m["alphas"] = json!([]);
+    assert!(check_against(&m, &s).is_some());
+    let mut m = v.clone();
+    m["alphas"][0]["strips"][0]["table_cd"] = Value::Null;
+    m["alphas"][0]["strips"][0]["table_cm"] = Value::Null;
+    assert_eq!(check_against(&m, &s), None);
+    m["alphas"][0]["strips"][0]["cd"] = Value::Null;
+    assert!(check_against(&m, &s).is_some());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1171: `ravl solve --json --polars` lists each case's clamped strips
+/// (`clamped`): at alpha 30 exactly `solve_with_span_polars_clamps`' strips
+/// and kinds at that state, at the run file's alpha none; the plain JSON
+/// has no `clamped` key; the schema refuses a strip number 0 and a
+/// missing kind.
+#[test]
+fn solve_polars_clamped() {
+    use ravl_aero::polar::{PolarSession, solve_with_span_polars_clamps};
+    let s = schema("solve.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-clamped-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        runs_dir().join("testcdcl-section.avl"),
+        dir.join("testcdcl-section.avl"),
+    )
+    .unwrap();
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["section.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let run = std::fs::read_to_string(data.join("section.run")).unwrap();
+    let steep = run.replacen(
+        " alpha        ->  alpha       =   5.72958",
+        " alpha        ->  alpha       =   30.0000",
+        1,
+    );
+    assert_ne!(run, steep);
+    std::fs::write(dir.join("testcdcl-section.run"), &run).unwrap();
+    std::fs::write(dir.join("steep.run"), &steep).unwrap();
+    let solve = |run: &str, polars: bool| -> Value {
+        let mut args = vec![
+            "solve",
+            "testcdcl-section.avl",
+            "--run",
+            run,
+            "--json",
+            "-q",
+        ];
+        if polars {
+            args.extend(["--polars", "section.polars"]);
+        }
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(&args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    // The library's clamps at the steep run file's state.
+    std::fs::copy(dir.join("steep.run"), dir.join("lib.run")).unwrap();
+    std::fs::copy(dir.join("testcdcl-section.avl"), dir.join("lib.avl")).unwrap();
+    std::fs::copy(dir.join("section.polars"), dir.join("lib.polars")).unwrap();
+    let case = ravl_io::case::load(&dir.join("lib.avl")).unwrap();
+    let mesh = ravl_geom::mesh::Mesh::from_avl(&case.avl, &dir, false).unwrap();
+    let session = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
+    let point = ravl_aero::operating_point(
+        &case.run,
+        &case.avl.header,
+        mesh.n_controls,
+        0,
+        ravl_aero::AxisOptions::default(),
+    )
+    .unwrap();
+    let prep = ravl_aero::Prepared::new(&case.avl, &mesh, point.mach, point.xyz_ref, point.xyz_ref)
+        .unwrap();
+    let (_, clamps) = solve_with_span_polars_clamps(
+        &prep,
+        &case.avl,
+        &mesh,
+        &point,
+        &[],
+        Some(&session.polars),
+        &session.conditions.reynolds,
+    )
+    .unwrap();
+    assert!(!clamps.is_empty());
+    let want: Vec<Value> = clamps
+        .iter()
+        .map(|&(j, c)| json!({"strip": j + 1, "cl": c.cl, "reynolds": c.reynolds, "mach": c.mach}))
+        .collect();
+    let v = solve("steep.run", true);
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["cases"][0]["clamped"], Value::Array(want));
+    let v0 = solve("testcdcl-section.run", true);
+    assert_eq!(check_against(&v0, &s), None);
+    assert_eq!(v0["cases"][0]["clamped"], json!([]));
+    let plain = solve("steep.run", false);
+    assert_eq!(check_against(&plain, &s), None);
+    assert!(plain["cases"][0].get("clamped").is_none());
+    let mut m = v.clone();
+    m["cases"][0]["clamped"][0]["strip"] = json!(0);
+    assert!(check_against(&m, &s).is_some());
+    let mut m = v.clone();
+    m["cases"][0]["clamped"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("mach");
+    assert!(check_against(&m, &s).is_some());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1172: `ravl grid --json --polars` gives each row its clamped strips
+/// (`clamped`), exactly `solve_with_span_polars_clamps`' strips and kinds
+/// at that state; the low-alpha rows have none; the plain grid's rows
+/// have no `clamped` key.
+#[test]
+fn grid_polars_clamped() {
+    use ravl_aero::polar::{PolarSession, solve_with_span_polars_clamps};
+    let s = schema("grid.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-grid-clamped-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        runs_dir().join("testcdcl-section.avl"),
+        dir.join("testcdcl-section.avl"),
+    )
+    .unwrap();
+    let data = workspace_root().join("tests/data/polars");
+    std::fs::copy(data.join("section.run"), dir.join("testcdcl-section.run")).unwrap();
+    std::fs::copy(
+        data.join("section.polars"),
+        dir.join("testcdcl-section.polars"),
+    )
+    .unwrap();
+    for f in ["root.csv", "tip.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let base = [
+        "grid",
+        "testcdcl-section.avl",
+        "--vary",
+        "alpha=-2:30:5",
+        "--json",
+    ];
+    let run = |args: &[&str]| -> Value {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let v = run(&[&base[..], &["--polars", "testcdcl-section.polars"]].concat());
+    assert_eq!(check_against(&v, &s), None);
+    let plain = run(&base);
+    assert_eq!(check_against(&plain, &s), None);
+    for r in plain["rows"].as_array().unwrap() {
+        assert!(r.get("clamped").is_none());
+    }
+
+    let case = ravl_io::case::load(&dir.join("testcdcl-section.avl")).unwrap();
+    let mesh = ravl_geom::mesh::Mesh::from_avl(&case.avl, &dir, false).unwrap();
+    let session = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
+    let point = ravl_aero::operating_point(
+        &case.run,
+        &case.avl.header,
+        mesh.n_controls,
+        0,
+        ravl_aero::AxisOptions::default(),
+    )
+    .unwrap();
+    let prep = ravl_aero::Prepared::new(&case.avl, &mesh, point.mach, point.xyz_ref, point.xyz_ref)
+        .unwrap();
+    let rows = v["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 5);
+    let mut empty = 0;
+    for (k, r) in rows.iter().enumerate() {
+        let mut p = point.clone();
+        p.alpha = r["alpha"].as_f64().unwrap();
+        let (_, clamps) = solve_with_span_polars_clamps(
+            &prep,
+            &case.avl,
+            &mesh,
+            &p,
+            &[],
+            Some(&session.polars),
+            &session.conditions.reynolds,
+        )
+        .unwrap();
+        let want: Vec<Value> = clamps
+            .iter()
+            .map(|&(j, c)| json!({"strip": j + 1, "cl": c.cl, "reynolds": c.reynolds, "mach": c.mach}))
+            .collect();
+        assert_eq!(r["clamped"], Value::Array(want), "row {k}");
+        if clamps.is_empty() {
+            empty += 1;
+        }
+    }
+    // -2 and 6 degrees stay inside the tables; 30 degrees does not.
+    assert!(rows[0]["clamped"] == json!([]) && rows[1]["clamped"] == json!([]));
+    assert!(!rows[4]["clamped"].as_array().unwrap().is_empty());
+    assert!(empty < 5);
+    let mut m = v.clone();
+    m["rows"][4]["clamped"][0]["strip"] = json!(0);
+    assert!(check_against(&m, &s).is_some());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1174: `ravl derivs`, `hinge` and `shear` with `--json --polars` give
+/// each case the `clamped` strips `ravl solve --polars --json` gives it
+/// (byte for byte); without `--polars` the key is absent; the schemas
+/// refuse a strip number 0.
+#[test]
+fn listing_polars_clamped() {
+    let dir =
+        std::env::temp_dir().join(format!("ravl-json-listing-clamped-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["test.run", "test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let run = |args: &[&str]| -> Value {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let polars = ["--polars", "test.polars", "--json", "-q"];
+    let solve = run(&[&["solve", "test.avl"][..], &polars].concat());
+    let want = solve["cases"][0]["clamped"].to_string();
+    assert!(want.len() > 2, "{want}");
+    for cmd in ["derivs", "hinge", "shear"] {
+        let s = schema(&format!("{cmd}.schema.json"));
+        let v = run(&[&[cmd, "test.avl"][..], &polars].concat());
+        assert_eq!(check_against(&v, &s), None, "{cmd}");
+        assert_eq!(v["cases"][0]["clamped"].to_string(), want, "{cmd}");
+        let mut m = v.clone();
+        m["cases"][0]["clamped"][0]["strip"] = json!(0);
+        assert!(check_against(&m, &s).is_some(), "{cmd}");
+        let plain = run(&[cmd, "test.avl", "--json", "-q"]);
+        assert_eq!(check_against(&plain, &s), None, "{cmd}");
+        assert!(plain["cases"][0].get("clamped").is_none(), "{cmd}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1176: `ravl check --json` with a side file lists the strips no section
+/// polar covers (`uncovered_strips`), the strips the text's note names;
+/// testcdcl-section's list is empty; the schema refuses strip 0.
+#[test]
+fn check_uncovered_strips_output() {
+    let s = schema("check.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-uncovered-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
+    std::fs::copy(runs_dir().join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let v = ravl(&dir, &["check", "--json", "test.avl"]);
+    assert_eq!(check_against(&v, &s), None);
+    let list: Vec<u64> = v["polars"]["uncovered_strips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_u64().unwrap())
+        .collect();
+    assert!(!list.is_empty());
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["check", "test.avl"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    let note = text
+        .lines()
+        .find_map(|l| l.strip_prefix("test.polars: note: no section polar covers strips "))
+        .unwrap_or_else(|| panic!("{text}"));
+    let note = note
+        .strip_suffix(" (they keep the CDCL or zero profile drag)")
+        .unwrap();
+    let mut named = Vec::new();
+    for part in note.split(", ") {
+        match part.split_once('-') {
+            Some((a, b)) => named.extend(a.parse::<u64>().unwrap()..=b.parse().unwrap()),
+            None => named.push(part.parse().unwrap()),
+        }
+    }
+    assert_eq!(list, named);
+    let mut m = v.clone();
+    m["polars"]["uncovered_strips"][0] = json!(0);
+    assert!(check_against(&m, &s).is_some());
+    let mut m = v.clone();
+    m["polars"]
+        .as_object_mut()
+        .unwrap()
+        .remove("uncovered_strips");
+    assert!(check_against(&m, &s).is_some());
+
+    let side = data.join("section.polars");
+    let v = ravl(
+        &runs_dir(),
+        &[
+            "check",
+            "--json",
+            "testcdcl-section.avl",
+            "--polars",
+            side.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(v["polars"]["uncovered_strips"], json!([]));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1210: `ravl loads --json` against `loads.schema.json`: vanilla run
+/// case 5's numbers equal the CSV's bit for bit, in its order; mutations
+/// fail the schema; with `--polars` the viscous loads are the polar CSV's.
+#[test]
+fn loads_output() {
+    let s = schema("loads.schema.json");
+    let csv_of = |dir: &Path, args: &[&str]| -> String {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let compare = |v: &Value, csv: &str| {
+        let loads = v["loads"].as_array().unwrap();
+        let rows: Vec<&str> = csv.lines().skip(1).collect();
+        assert_eq!(loads.len(), rows.len());
+        for (l, row) in loads.iter().zip(rows) {
+            let f: Vec<&str> = row.split(',').collect();
+            assert_eq!(l["kind"], f[0]);
+            for (key, i) in [
+                ("surface_or_body", 1),
+                ("strip_or_segment", 2),
+                ("vortex", 3),
+            ] {
+                if f[i].is_empty() {
+                    assert!(l[key].is_null(), "{row}");
+                } else {
+                    assert_eq!(l[key].as_u64().unwrap().to_string(), f[i], "{row}");
+                }
+            }
+            for k in 0..3 {
+                let p: f64 = f[4 + k].parse().unwrap();
+                let w: f64 = f[7 + k].parse().unwrap();
+                assert_eq!(
+                    l["point"][k].as_f64().unwrap().to_bits(),
+                    p.to_bits(),
+                    "{row}"
+                );
+                assert_eq!(
+                    l["force"][k].as_f64().unwrap().to_bits(),
+                    w.to_bits(),
+                    "{row}"
+                );
+            }
+        }
+    };
+    let v = ravl(
+        &runs_dir(),
+        &["loads", "vanilla.avl", "--case", "5", "--json"],
+    );
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["case"], 5);
+    assert_eq!(v["q"], 1.0);
+    assert!(v.get("polars").is_none());
+    // T1219: vanilla has no design variables.
+    assert_eq!(v["designs"], json!({}));
+    compare(
+        &v,
+        &csv_of(&runs_dir(), &["loads", "vanilla.avl", "--case", "5"]),
+    );
+    for (path, wrong) in [
+        ("kind", json!("wing")),
+        ("vortex", json!(-1)),
+        ("point", json!([0.0, 1.0])),
+        ("extra", json!(1)),
+    ] {
+        let mut m = v.clone();
+        m["loads"][0][path] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "{path} {wrong}");
+    }
+    // --q scales the forces and is reported.
+    let v2 = ravl(
+        &runs_dir(),
+        &["loads", "vanilla.avl", "--case", "5", "--json", "--q", "2"],
+    );
+    assert_eq!(v2["q"], 2.0);
+
+    let dir = std::env::temp_dir().join(format!("ravl-json-loads-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["test.run", "test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let args = ["loads", "test.avl", "--polars", "test.polars"];
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args([&args[..], &["--json"]].concat())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["polars"], "test.polars");
+    let csv = csv_of(&dir, &args);
+    assert!(csv.lines().any(|l| l.starts_with("viscous,")));
+    compare(&v, &csv);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1218: `ravl polars --json` lists every design variable with its value
+/// (`--design`, zero otherwise); the schema refuses a mistyped `designs`.
+#[test]
+fn polars_designs_output() {
+    let s = schema("polars.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-polars-designs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // Windows checks text files out with CRLF line ends.
+    let avl = std::fs::read_to_string(runs_dir().join("test.avl"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let tip = "0.2     5.0    1.0     0.6     0.0   0          0\n";
+    assert_eq!(avl.matches(tip).count(), 1);
+    std::fs::write(
+        dir.join("design.avl"),
+        avl.replace(tip, &format!("{tip}DESIGN\ntwist 1.0\n")),
+    )
+    .unwrap();
+    let data = workspace_root().join("tests/data/polars");
+    for (from, to) in [
+        ("test.run", "design.run"),
+        ("test.polars", "design.polars"),
+        ("root.csv", "root.csv"),
+        ("tip.csv", "tip.csv"),
+    ] {
+        std::fs::copy(data.join(from), dir.join(to)).unwrap();
+    }
+    let run = |extra: &[&str]| -> Value {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(
+                [
+                    &["polars", "design.avl", "--alpha", "0", "-q", "--json"][..],
+                    extra,
+                ]
+                .concat(),
+            )
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let v = run(&["--design", "twist=-2.5"]);
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["designs"], json!({"twist": -2.5}));
+    let zero = run(&[]);
+    assert_eq!(check_against(&zero, &s), None);
+    assert_eq!(zero["designs"], json!({"twist": 0.0}));
+    for wrong in [
+        json!([]),
+        json!({"twist": "2"}),
+        json!(null),
+        json!({"twist": null}),
+    ] {
+        let mut m = v.clone();
+        m["designs"] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "designs {wrong}");
+    }
+    let mut m = v.clone();
+    m.as_object_mut().unwrap().remove("designs");
+    assert!(check_against(&m, &s).is_some(), "no designs");
+}
+
+/// T1219: `ravl loads --json` lists every design variable with its value
+/// (`--design`, zero otherwise); the schema refuses a mistyped `designs`.
+#[test]
+fn loads_designs_output() {
+    let s = schema("loads.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-loads-designs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // Windows checks text files out with CRLF line ends.
+    let avl = std::fs::read_to_string(runs_dir().join("testcdcl-section.avl"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let tip = "1.000   2.75   0.000   0.708    0.     0         0.0\n";
+    assert_eq!(avl.matches(tip).count(), 1);
+    std::fs::write(
+        dir.join("twist.avl"),
+        avl.replace(tip, &format!("{tip}DESIGN\ntwist 1.0\n")),
+    )
+    .unwrap();
+    std::fs::copy(
+        workspace_root().join("tests/data/polars/section.run"),
+        dir.join("twist.run"),
+    )
+    .unwrap();
+    let v = ravl(
+        &dir,
+        &["loads", "twist.avl", "--json", "--design", "twist=2"],
+    );
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["designs"], json!({"twist": 2.0}));
+    let zero = ravl(&dir, &["loads", "twist.avl", "--json"]);
+    assert_eq!(check_against(&zero, &s), None);
+    assert_eq!(zero["designs"], json!({"twist": 0.0}));
+    for wrong in [json!([]), json!({"twist": "2"}), json!(null)] {
+        let mut m = v.clone();
+        m["designs"] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "designs {wrong}");
+    }
+    let mut m = v.clone();
+    m.as_object_mut().unwrap().remove("designs");
+    assert!(check_against(&m, &s).is_some(), "no designs");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1214: `ravl loads --json --polars` names the `clamped` strips `ravl
+/// solve --polars --json` gives the case (byte for byte); without
+/// `--polars` the key is absent; the schema refuses a strip number 0 and
+/// a mistyped entry.
+#[test]
+fn loads_polars_clamped() {
+    let s = schema("loads.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-loads-clamped-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["test.run", "test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let run = |args: &[&str]| -> Value {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let solve = run(&[
+        "solve",
+        "test.avl",
+        "--polars",
+        "test.polars",
+        "--json",
+        "-q",
+    ]);
+    let want = solve["cases"][0]["clamped"].to_string();
+    assert!(want.len() > 2, "{want}");
+    let v = run(&["loads", "test.avl", "--polars", "test.polars", "--json"]);
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["clamped"].to_string(), want);
+    for (key, wrong) in [("strip", json!(0)), ("cl", json!("yes"))] {
+        let mut m = v.clone();
+        m["clamped"][0][key] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "{key} {wrong}");
+    }
+    let plain = run(&["loads", "test.avl", "--json"]);
+    assert_eq!(check_against(&plain, &s), None);
+    assert!(plain.get("clamped").is_none());
+    // T1267: `--resultant` adds the summed loads; a short vector, an
+    // unknown kind or a missing total fails the schema.
+    let r = run(&[
+        "loads",
+        "test.avl",
+        "--polars",
+        "test.polars",
+        "--json",
+        "--resultant",
+    ]);
+    assert_eq!(check_against(&r, &s), None);
+    let mut m = r.clone();
+    m["resultant"]["total"]["force"] = json!([1.0, 2.0]);
+    assert!(check_against(&m, &s).is_some(), "short vector");
+    let mut m = r.clone();
+    m["resultant"]["wing"] = m["resultant"]["total"].clone();
+    assert!(check_against(&m, &s).is_some(), "unknown kind");
+    let mut m = r.clone();
+    m["resultant"].as_object_mut().unwrap().remove("total");
+    assert!(check_against(&m, &s).is_some(), "no total");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1269: `ravl check --designs --json` validates; a section 0 or a text
+/// weight fails the schema.
+#[test]
+fn check_designs_output() {
+    let s = schema("check.schema.json");
+    let v = ravl(&runs_dir(), &["check", "--json", "--designs", "supra.avl"]);
+    assert_eq!(check_against(&v, &s), None);
+    assert!(!v["designs_used"].as_array().unwrap().is_empty());
+    for (key, wrong) in [("section", json!(0)), ("weight", json!("1"))] {
+        let mut m = v.clone();
+        m["designs_used"][0][key] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "{key} {wrong}");
+    }
+}
+
+/// T1274: `ravl modes --polars --json` names the side file and each
+/// case's clamped strips at its trimmed state, the same as `ravl trim
+/// --polars --json`'s for the case; without `--polars` neither key; the
+/// schema refuses a strip number 0.
+#[test]
+fn modes_polars_clamped() {
+    let s = schema("modes.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-modes-clamped-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["test.run", "test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let modes = ravl(
+        &dir,
+        &[
+            "modes",
+            "test.avl",
+            "--polars",
+            "test.polars",
+            "--json",
+            "-q",
+        ],
+    );
+    assert_eq!(check_against(&modes, &s), None);
+    assert_eq!(modes["polars"], json!("test.polars"));
+    // The trim warns about the clamps on stderr; its JSON names them.
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args([
+            "trim",
+            "test.avl",
+            "--polars",
+            "test.polars",
+            "--json",
+            "-q",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let trim: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let clamped = &modes["cases"][0]["clamped"];
+    assert!(
+        clamped.as_array().is_some_and(|a| !a.is_empty()),
+        "{clamped}"
+    );
+    assert_eq!(clamped, &trim["cases"][0]["clamped"]);
+    let plain = ravl(&dir, &["modes", "test.avl", "--json", "-q"]);
+    assert_eq!(check_against(&plain, &s), None);
+    assert!(plain.get("polars").is_none());
+    assert!(plain["cases"][0].get("clamped").is_none());
+    let mut m = modes.clone();
+    m["cases"][0]["clamped"][0]["strip"] = json!(0);
+    assert!(check_against(&m, &s).is_some());
+    let mut m = modes.clone();
+    m["polars"] = json!("");
+    assert!(check_against(&m, &s).is_some());
+    let _ = std::fs::remove_dir_all(&dir);
 }

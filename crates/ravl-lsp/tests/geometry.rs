@@ -69,7 +69,7 @@ impl Cmp<'_> {
         let g = got
             .as_f64()
             .unwrap_or_else(|| panic!("{}: {what}: not a number: {got}", self.case));
-        let ok = if cfg!(target_os = "linux") {
+        let ok = if ravl_testdata::GLIBC_MATH {
             g.to_bits() == want.to_bits()
         } else {
             (g - want).abs() <= self.tol
@@ -412,7 +412,7 @@ fn vanilla_geometry_exact() {
     let want = std::fs::read_to_string(&snap)
         .unwrap()
         .replace("\r\n", "\n");
-    if cfg!(target_os = "linux") {
+    if ravl_testdata::GLIBC_MATH {
         assert!(
             got == want,
             "vanilla geometry differs; rerun with RAVL_UPDATE_SNAPSHOTS=1 and review"
@@ -453,16 +453,15 @@ fn a_file_that_does_not_load_gives_its_error() {
         (&g["surfaces"], &g["bodies"], &g["bounds"]),
         (&json!([]), &json!([]), &Value::Null)
     );
-    // The mesh refuses a surface without chordwise vortices.
+    // A surface without chordwise vortices loads, as AVL loads it (T608):
+    // its strips are empty, so there is nothing of it to draw.
     let text = "Test\n0.0\n0 0 0.0\n1.0 1.0 2.0\n0.0 0.0 0.0\n\
                 SURFACE\nWing\n0 1.0 4 1.0\n\
                 SECTION\n0.0 0.0 0.0 1.0 0.0\n\
                 SECTION\n0.0 2.0 0.0 1.0 0.0\n";
     let g = avl_geometry(text, None);
-    assert_eq!(
-        g["error"],
-        json!("surface Wing: no chordwise vortices (Nchordwise is 0)")
-    );
+    assert_eq!(g["status"], json!("loaded"), "{g}");
+    assert_eq!(g["error"], Value::Null, "{g}");
     // A header-only file loads with nothing to draw.
     let g = avl_geometry("T\n0\n0 0 0\n1 1 1\n0 0 0\n", None);
     assert_eq!(g["status"], json!("loaded"));

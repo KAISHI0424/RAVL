@@ -12,16 +12,22 @@ mod common;
 
 use common::assert_lines_covered;
 
-use common::{load_case, printed_point, solved, unsigned_zeros};
+use common::{Source, compare_mrf, load_case, printed_point, solved, unsigned_zeros};
 use ravl_aero::{
-    AxisOptions, ElementRow, ElementStrip, ElementSurface, SurfaceForceRow, element_blocks,
-    element_forces_text,
+    AxisOptions, ElementRow, ElementStrip, ElementSurface, Listing, SolvedState, SurfaceForceRow,
+    element_blocks, element_forces_mrf, element_forces_text, references,
 };
-use ravl_testdata::{CommandFormat, SOLVER_CASES, command_output, reference_case};
+use ravl_testdata::{CommandFormat, SIDESLIP_CASES, SOLVER_CASES};
 
 /// Lines of the six listings, and how many of them RAVL's own text
 /// equals byte for byte.
 const COVERED: (usize, usize) = (8180, 7897);
+/// The same at the sideslipped state (vanilla and bd).
+const COVERED_S: (usize, usize) = (2284, 2284);
+
+/// RAVL's own MRF file against AVL's: every number to this part of its
+/// line's largest (labels and layout byte for byte).
+const MRF_TOL: f64 = 1e-10;
 
 fn nums(l: &str) -> Vec<f64> {
     l.split('|')
@@ -127,17 +133,14 @@ fn mrf_blocks<'a>(name: &str, lines: &[&str], names: &'a [String]) -> Vec<Elemen
 }
 
 /// (lines, lines equal byte for byte) for one sample.
-fn check(name: &str) -> (usize, usize) {
-    let (case, mesh) = load_case(name);
-    let text = command_output(name, CommandFormat::Text, "fe")
-        .unwrap()
-        .replace("\r\n", "\n");
+fn check(src: Source) -> (usize, usize) {
+    let name = &src.label();
+    let (case, mesh) = load_case(src.name);
+    let text = src.output(CommandFormat::Text, "fe");
     let axes = AxisOptions::default();
 
     // AVL's numbers through the writer: AVL's text, byte for byte.
-    let raw = command_output(name, CommandFormat::Mrf, "fe")
-        .unwrap()
-        .replace("\r\n", "\n");
+    let raw = src.output(CommandFormat::Mrf, "fe");
     let lines: Vec<&str> = raw.lines().collect();
     let names: Vec<String> = lines
         .iter()
@@ -145,15 +148,47 @@ fn check(name: &str) -> (usize, usize) {
         .filter(|(a, _)| **a == "SURFACE")
         .map(|(_, b)| b.trim_end().to_string())
         .collect();
-    let written = element_forces_text(axes, &mrf_blocks(name, &lines, &names));
+    let blocks = mrf_blocks(name, &lines, &names);
+    let written = element_forces_text(axes, &blocks);
     assert_eq!(written, text, "{name}: AVL's numbers through the writer");
+    // T389: and through the MRF writer, AVL's MRF file byte for byte.
+    let refs = references(&case.avl.header);
+    let r = nums(lines[3]);
+    assert_eq!(r, [refs.sref, refs.cref, refs.bref], "{name}: references");
+    let x = nums(lines[4]);
+    let xyz_ref = [x[0], x[1], x[2]];
+    assert_eq!(
+        element_forces_mrf(refs, xyz_ref, axes, &blocks),
+        raw,
+        "{name}: AVL's numbers through the MRF writer"
+    );
 
     // RAVL's own listing at the state AVL printed.
-    let st = &reference_case(name).unwrap().stability[0];
+    let st = &src.st();
     let p = printed_point(&case, st, 0, name);
     let sol = solved(&case, &mesh, &p, 0, true).unwrap();
-    let mine = element_forces_text(axes, &element_blocks(&mesh, &sol, p.xyz_ref, axes.dir()));
+    assert_eq!(p.xyz_ref, xyz_ref, "{name}");
+    let own_blocks = element_blocks(&mesh, &sol, p.xyz_ref, axes.dir());
+    let mine = element_forces_text(axes, &own_blocks);
+    // T389: RAVL's own MRF file against AVL's.
+    let worst = compare_mrf(
+        &format!("{name} mrf/fe-1"),
+        &element_forces_mrf(refs, p.xyz_ref, axes, &own_blocks),
+        &raw,
+        MRF_TOL,
+    );
+    eprintln!("{name}: own MRF file to {worst:e} of each line's largest");
 
+    // T723: the listing builder gives the same text.
+    let state = SolvedState {
+        case: &case,
+        mesh: &mesh,
+        point: &p,
+        solution: &sol,
+        run_case: 0,
+        axes: AxisOptions::default(),
+    };
+    assert_eq!(state.text(Listing::Fe), mine, "{name}: the listing builder");
     let want: Vec<&str> = text.lines().collect();
     let got: Vec<&str> = mine.lines().collect();
     assert_eq!(got.len(), want.len(), "{name}");
@@ -177,9 +212,22 @@ fn check(name: &str) -> (usize, usize) {
 fn the_element_force_listing_is_avls() {
     let mut total = (0, 0);
     for name in SOLVER_CASES {
-        let (lines, exact) = check(name);
+        let (lines, exact) = check(Source::first(name));
         eprintln!("{name}: {exact} of {lines} lines byte for byte");
         total = (total.0 + lines, total.1 + exact);
     }
     assert_lines_covered("byte-for-byte lines", total, COVERED);
+}
+
+/// T725/T726: the same checks at the sideslipped state of T390 (vanilla
+/// and bd at beta 4 deg with roll and yaw rates and the rudder at 5 deg).
+#[test]
+fn the_sideslipped_element_force_listing_is_avls() {
+    let mut total = (0, 0);
+    for name in SIDESLIP_CASES {
+        let (lines, exact) = check(Source::sideslipped(name));
+        eprintln!("{name} -s: {exact} of {lines} lines byte for byte");
+        total = (total.0 + lines, total.1 + exact);
+    }
+    assert_lines_covered("byte-for-byte lines", total, COVERED_S);
 }

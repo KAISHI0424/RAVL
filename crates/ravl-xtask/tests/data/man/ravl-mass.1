@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-mass \- Print the mass summary of a mass file (.mass), as AVL\*(Aqs MASS command does
 .SH SYNOPSIS
-\fBravl mass\fR [\fB\-\-avl\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl mass\fR [\fB\-\-avl\fR] [\fB\-\-json\fR] [\fB\-\-apparent\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Print the mass summary of a mass file (.mass), as AVL\*(Aqs MASS command does
 .SH OPTIONS
@@ -15,6 +15,9 @@ The .avl file whose reference point (Xref Yref Zref) the summary prints [default
 \fB\-\-json\fR
 Print the summary as one JSON object (see docs/cli\-json.md)
 .TP
+\fB\-\-apparent\fR
+Also print the apparent mass and inertia of the air around the .avl file\*(Aqs configuration after the summary, as AVL\*(Aqs start\-up does (text output only)
+.TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help
 .TP
@@ -22,7 +25,7 @@ Print help
 Print version
 .TP
 <\fIFILE\fR>
-The .mass file
+The .mass file, or \- to read it from standard input
 .SH VERSION
 v0.0.1
 Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)

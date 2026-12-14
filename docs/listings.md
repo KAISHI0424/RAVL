@@ -1,0 +1,42 @@
+# AVL's listings in RAVL
+
+AVL's OPER menu prints the loads and derivatives of a solved state as text listings, and writes the same numbers to machine-readable (MRF) files. This page lists which of those commands RAVL reproduces, the Rust function that writes each one, the command-line call that prints it, and the tests that check it against AVL's own output.
+
+Every listing of a solved state can be built in one place: `ravl_aero::listings::SolvedState` takes a `Listing` (`Ft`, `St`, `Sm`, `Sb`, `Fn`, `Fs`, `Fsb`, `Fe`, `Fb`, `Hm`, `Cn`, `Vm`): `text(which)` returns the text listing and `mrf(which)` the MRF file, or `NoMrfFile` for FSB (T723, T744). The writers below are the functions it calls.
+
+AVL's reference outputs are in `reference/outputs/<case>/text/<cmd>-1.txt` and `reference/outputs/<case>/mrf/<cmd>-1.txt` (run case 1 of the six solver samples, T360), and `<cmd>-s.txt` for the sideslipped state of vanilla and bd (T390). FSB has no MRF form: its numbers in full precision come from the FSB probe, `reference/outputs/<case>/probe/fsb-1.txt` (T714). The layout of each MRF file is in [mrf-format.md](mrf-format.md).
+
+## The commands
+
+| Command | What AVL prints | Text writer | MRF writer | Command line | Tests against AVL |
+|---|---|---|---|---|---|
+| `FT` | Total forces and moments, the state and the deflections (OUTTOT, MRFTOT) | `ravl_aero::outtot::total_forces_text` | `ravl_aero::mrf::total_forces_mrf` | `ravl solve` (T350) | `crates/ravl-aero/tests/outtot_text.rs`, `crates/ravl-aero/tests/mrf_ft_st.rs`, `crates/ravl-aero/tests/listings.rs` |
+| `ST` | Stability-axis derivatives, neutral point and spiral parameter (DERMATS) | `ravl_aero::outst::stability_derivatives_text` | `ravl_aero::mrf::stability_derivatives_mrf` | `ravl derivs` (T379) | `crates/ravl-aero/tests/outst_text.rs`, `crates/ravl-aero/tests/mrf_ft_st.rs`, `crates/ravl-aero/tests/listings.rs` |
+| `SM` | Stability-axis forces with body-axis moments (DERMATM) | `ravl_aero::outst::body_moment_derivatives_text` | `ravl_aero::mrf::body_moment_derivatives_mrf` | `ravl derivs --mixed` (T703) | `crates/ravl-aero/tests/outsm_text.rs`, `crates/ravl-aero/tests/listings.rs` |
+| `SB` | Body-axis derivatives (DERMATB) | `ravl_aero::outsb::body_axis_derivatives_text` | `ravl_aero::mrf::body_axis_derivatives_mrf` | `ravl derivs --body` (T379) | `crates/ravl-aero/tests/outsb_text.rs`, `crates/ravl-aero/tests/body_axis.rs`, `crates/ravl-aero/tests/listings.rs` |
+| `FN` | Loads of each surface (OUTSURF, MRFSURF) | `ravl_aero::outsurf::surface_forces_text` | `ravl_aero::mrf::surface_forces_mrf` | `ravl solve --mrf` (T717) | `crates/ravl-aero/tests/outsurf_text.rs`, `crates/ravl-aero/tests/listings.rs` |
+| `FS` | Loads of each strip (OUTSTRP, MRFSTRP) | `ravl_aero::outsurf::strip_forces_text` | `ravl_aero::mrf::strip_forces_mrf` | `ravl solve --mrf` (T717) | `crates/ravl-aero/tests/outstrp_text.rs`, `crates/ravl-aero/tests/strip_from_elements.rs`, `crates/ravl-aero/tests/listings.rs` |
+| `FSB` | Strip loads in body axes (OUTSTRPB) | `ravl_aero::outstrpb::strip_forces_body_text` | none (AVL writes no MRF file) | not yet | `crates/ravl-aero/tests/outstrpb_text.rs`, `crates/ravl-aero/tests/fsb_probe.rs` |
+| `FE` | Loads of each vortex element (OUTELE, MRFELE) | `ravl_aero::outele::element_forces_text` | `ravl_aero::mrf::element_forces_mrf` | not yet | `crates/ravl-aero/tests/outele_text.rs`, `crates/ravl-aero/tests/listings.rs` |
+| `FB` | Loads of each body (OUTBODY, MRFBODY) | `ravl_aero::outbody::body_forces_text` | `ravl_aero::mrf::body_forces_mrf` | not yet | `crates/ravl-aero/tests/outbody_text.rs`, `crates/ravl-aero/tests/listings.rs` |
+| `HM` | Hinge moments (OUTHINGE, MRFHINGE) | `ravl_aero::outhinge::hinge_table` | `ravl_aero::mrf::hinge_moments_mrf` | `ravl hinge` (T380) | `crates/ravl-aero/tests/hinge_table.rs`, `crates/ravl-aero/tests/listings.rs` |
+| `CN` | Span loading of each strip (OUTCNC, MRFCNC) | `ravl_aero::outsurf::spanload_text` | `ravl_aero::mrf::spanload_mrf` | not yet | `crates/ravl-aero/tests/outcnc_text.rs`, `crates/ravl-aero/tests/listings.rs` |
+| `VM` | Shear force and bending moment along each surface (OUTVM, MRFVM) | `ravl_aero::getvm::shear_bending_text` | `ravl_aero::mrf::shear_bending_mrf` | `ravl shear` (T705), `ravl shear --mrf` (T734) | `crates/ravl-aero/tests/outvm_text.rs`, `crates/ravl-aero/tests/shear_bending.rs`, `crates/ravl-aero/tests/listings.rs` |
+
+A command-line call with a task ID in brackets is planned: the task in `TASKS.md` adds it.
+
+## What the tests check
+
+- **AVL's numbers through each writer.** The numbers of AVL's MRF file, read back at full precision, go through RAVL's text and MRF writers, and the result must be AVL's files byte for byte.
+- **RAVL's own listings.** RAVL solves the same state (the one AVL printed in the listing's header) and writes its own listings:
+  - the text must equal AVL's in every line, apart from the sign of a printed zero and lines whose numbers are rounding noise in AVL;
+  - the number of lines equal byte for byte is pinned (with glibc's math library only, since other libraries round differently);
+  - its MRF files must match AVL's labels and layout exactly, and every number to 1e-10 of the largest on its line.
+- **Both states.** The checks run for run case 1 of the six solver samples and for the sideslipped state of vanilla and bd (T725, T726).
+- **Reading MRF files back.** `crates/ravl-aero/tests/mrf_round_trip.rs` writes random values and reads them back. `crates/ravl-testdata/tests/every_mrf_file.rs` parses every MRF file in the reference outputs.
+
+The `docs/listings.md` test (`crates/ravl-aero/tests/listings_doc.rs`) checks this page:
+- every writer named here is a public function in its module;
+- every test file named here exists;
+- every command of `ravl_aero::Listing` has a row;
+- a command-line call whose task is done exists in `ravl`.

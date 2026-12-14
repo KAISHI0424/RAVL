@@ -26,7 +26,8 @@
 !   CONVAL <IR> <IC> <value>          for IC = 1..NCTOT
 !   PARVAL <IR> <IP> <value>          for IP = 1..NPTOT
 ! for every case IR = 1..NRMAX that RUNGET touched (a non-NUL title byte,
-! a non-zero ICON, CONVAL or PARVAL). Values are ES25.16E3.
+! a non-zero ICON, CONVAL or PARVAL). Values are ES25.16E3 (-NaN for a
+! negative NaN).
       PROGRAM PRUNGET
       INCLUDE 'AVL.INC'
       CHARACTER*256 SELF, CWD, CMD, FNAME, ARG, TMP
@@ -109,15 +110,25 @@ C---- child: arguments are the file to read and the control names
          WRITE(*,'(A,3(1X,I0))') 'ICON', IR, IV, ICON(IV,IR)
         ENDDO
         DO IC = 1, NCTOT
-         WRITE(*,'(A,2(1X,I0),1X,ES25.16E3)') 'CONVAL', IR, IC,
-     &     CONVAL(IC,IR)
+         CALL PVAL('CONVAL', IR, IC, CONVAL(IC,IR))
         ENDDO
         DO IP = 1, NPTOT
-         WRITE(*,'(A,2(1X,I0),1X,ES25.16E3)') 'PARVAL', IR, IP,
-     &     PARVAL(IP,IR)
+         CALL PVAL('PARVAL', IR, IP, PARVAL(IP,IR))
         ENDDO
        ENDIF
       ENDDO
+      END
+
+      SUBROUTINE PVAL(TAG, IR, I, X)
+C     One CONVAL or PARVAL row. ES25.16E3 prints a NaN without its sign,
+C     so a negative NaN (gfortran reads -NaN as one, T766) is written
+C     -NaN in the same field.
+      CHARACTER*(*) TAG
+      IF(X.NE.X .AND. SIGN(1.0,X).LT.0.0) THEN
+       WRITE(*,'(A,2(1X,I0),1X,A25)') TAG, IR, I, '-NaN'
+      ELSE
+       WRITE(*,'(A,2(1X,I0),1X,ES25.16E3)') TAG, IR, I, X
+      ENDIF
       END
 
       SUBROUTINE RUNONE(SELF, TMP, ARG)

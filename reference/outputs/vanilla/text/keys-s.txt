@@ -1,0 +1,38 @@
+oper
+1
+a a 4
+b b 4
+r r 0.05
+p p 0
+y y 0.03
+d1 d1 0
+d2 d2 0
+d3 d3 0
+d4 d4 5
+x
+ft text-ft-s.txt
+fn text-fn-s.txt
+fs text-fs-s.txt
+fsb text-fsb-s.txt
+fe text-fe-s.txt
+fb text-fb-s.txt
+hm text-hm-s.txt
+vm text-vm-s.txt
+cn text-cn-s.txt
+st text-st-s.txt
+sm text-sm-s.txt
+sb text-sb-s.txt
+mrf
+ft mrf-ft-s.txt
+st mrf-st-s.txt
+fn mrf-fn-s.txt
+fs mrf-fs-s.txt
+fe mrf-fe-s.txt
+fb mrf-fb-s.txt
+hm mrf-hm-s.txt
+vm mrf-vm-s.txt
+cn mrf-cn-s.txt
+sm mrf-sm-s.txt
+sb mrf-sb-s.txt
+
+quit

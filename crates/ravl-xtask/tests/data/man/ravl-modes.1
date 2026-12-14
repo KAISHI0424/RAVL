@@ -1,0 +1,58 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH ravl-modes 1  "ravl-modes 0.0.1" 
+.SH NAME
+ravl\-modes \- Trim every run case of a configuration as AVL\*(Aqs session does before its MODE menu, and print the eigenvalues of each case\*(Aqs dynamics as AVL\*(Aqs eigenvalue file (eig.txt) holds them
+.SH SYNOPSIS
+\fBravl modes\fR [\fB\-\-case\fR] [\fB\-\-json\fR] [\fB\-\-eig\fR] [\fB\-\-table\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-polars\fR] [\fB\-\-animate\fR] [\fB\-\-dt\-frame\fR] [\fB\-\-movie\-time\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+.SH DESCRIPTION
+Trim every run case of a configuration as AVL\*(Aqs session does before its MODE menu, and print the eigenvalues of each case\*(Aqs dynamics as AVL\*(Aqs eigenvalue file (eig.txt) holds them
+.SH OPTIONS
+.TP
+\fB\-\-case\fR \fI<N|all>\fR [default: all]
+The run case to print, from 1, or all (the default), or a list of cases and ranges such as 1,3 or 2\-4; every case is still trimmed in order, as the session does
+.TP
+\fB\-\-json\fR
+Print each case\*(Aqs eigenvalues and state as one JSON object instead (see docs/cli\-json.md)
+.TP
+\fB\-\-eig\fR \fI<FILE>\fR
+Also write AVL\*(Aqs eigenvalue file (what the MODE menu\*(Aqs W command writes; the text output) into this file
+.TP
+\fB\-\-table\fR
+Print each case\*(Aqs modes as a table instead: name, eigenvalue, natural frequency, damping ratio, period and time to half or double amplitude (a RAVL addition)
+.TP
+\fB\-\-approximate\fR
+Take each case\*(Aqs dynamics by Etkin\*(Aqs approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu\*(Aqs C command builds them, instead of the full system of its N command
+.TP
+\fB\-\-rate\-terms\fR
+Add RAVL\*(Aqs alpha\-dot and beta\-dot terms (from the lagged wake; not in AVL) to each case\*(Aqs system, as the MODE menu\*(Aqs N and C build it with the O menu\*(Aqs RT switch on
+.TP
+\fB\-\-polars\fR \fI<FILE>\fR
+Trim each run case with section polar tables (as ravl trim \-\-polars reads them and trims, from a fresh session) before its system is built, so the polars\*(Aq drag and moments shape the modes
+.TP
+\fB\-\-animate\fR \fI<DIR>\fR
+Instead, write each mode\*(Aqs animation frames of the one run case asked for (time, position and angles, as CSV for a viewer) into DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed from a fresh session as MODE\*(Aqs N does, and list the files with each mode\*(Aqs name (a RAVL addition)
+.TP
+\fB\-\-dt\-frame\fR \fI<SECONDS>\fR [default: 0.05]
+With \-\-animate: the time between two frames, seconds (the MODE menu\*(Aqs T value DTMOVIE)
+.TP
+\fB\-\-movie\-time\fR \fI<SECONDS>\fR [default: 10]
+With \-\-animate: the length of the animation, seconds (the MODE menu\*(Aqs T value TMOVIE)
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+<\fIFILE\fR>
+The .avl file (with the .run file, and the .mass file for the length unit, beside it)
+.SH VERSION
+v0.0.1
+Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL\-3.0\-or\-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.

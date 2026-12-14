@@ -39,6 +39,8 @@ jobs:
         run: tools/gen_geom_dumps.sh
       - name: Regenerate solver dumps (solver.txt)
         run: tools/gen_solver_dumps.sh
+      - name: Regenerate system-matrix dumps (sys.txt)
+        run: tools/sysdump/run.sh
       - name: Regenerate probe inputs from their scripts
         run: tools/probes/gen_inputs.sh
       - name: Regenerate Fortran probe outputs

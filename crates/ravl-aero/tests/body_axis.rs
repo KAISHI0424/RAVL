@@ -15,16 +15,29 @@ use ravl_aero::{
     AxisOptions, BodyAxisDeriv, BodyAxisDerivatives, body_axis_derivatives, references, solve,
 };
 use ravl_testdata::{
-    CommandFormat, MrfFile, SOLVER_CASES, command_output, parse_mrf, reference_case,
+    CommandFormat, MrfFile, SIDESLIP_CASES, SOLVER_CASES, command_output, parse_mrf,
+    reference_case, sideslip_output,
 };
 
 /// The limit, as a part of the largest of a variable's six values.
 const TOL: f64 = 1e-12;
 
-fn matrix(name: &str) -> (BodyAxisDerivatives, MrfFile) {
+/// RAVL's matrix and AVL's listing: at the first run case's state, or
+/// (`sideslip`) at the sideslipped state of T390, whose listing's head
+/// gives the state.
+fn matrix(name: &str, sideslip: bool) -> (BodyAxisDerivatives, MrfFile) {
     let (case, mesh) = load_case(name);
-    let st = &reference_case(name).unwrap().stability[0];
-    let p = printed_point(&case, st, 0, name);
+    let sb = if sideslip {
+        sideslip_output(name, CommandFormat::Mrf, "sb")
+    } else {
+        command_output(name, CommandFormat::Mrf, "sb")
+    };
+    let sb = parse_mrf(&sb.unwrap()).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    let p = if sideslip {
+        printed_point(&case, &sb, 0, name)
+    } else {
+        printed_point(&case, &reference_case(name).unwrap().stability[0], 0, name)
+    };
     let sol = solve(&case.avl, &mesh, &p, &vec![0.0; mesh.n_designs])
         .unwrap_or_else(|e| panic!("{name}: {e}"));
     let got = body_axis_derivatives(
@@ -32,8 +45,6 @@ fn matrix(name: &str) -> (BodyAxisDerivatives, MrfFile) {
         AxisOptions::default().dir(),
         references(&case.avl.header),
     );
-    let sb = parse_mrf(&command_output(name, CommandFormat::Mrf, "sb").unwrap())
-        .unwrap_or_else(|e| panic!("{name}: {e:?}"));
     assert_eq!(sb.kind, "DERMATB", "{name}");
     assert!(
         sb.text.iter().any(|l| l == "Geometry-axis derivatives..."),
@@ -98,8 +109,8 @@ fn listing_peak(columns: &[(String, BodyAxisDeriv, [f64; 6])]) -> f64 {
 }
 
 /// Every column of one sample: (name, RAVL's values, AVL's values).
-fn columns(name: &str) -> Vec<(String, BodyAxisDeriv, [f64; 6])> {
-    let (got, sb) = matrix(name);
+fn columns(name: &str, sideslip: bool) -> Vec<(String, BodyAxisDeriv, [f64; 6])> {
+    let (got, sb) = matrix(name, sideslip);
     assert_eq!(got.controls.len(), sb.control_names.len(), "{name}");
     assert_eq!(got.designs.len(), sb.design_names.len(), "{name}");
     let mut out = Vec::new();
@@ -131,12 +142,47 @@ fn columns(name: &str) -> Vec<(String, BodyAxisDeriv, [f64; 6])> {
 #[test]
 fn the_six_solver_samples_give_avls_sb_listing() {
     use rayon::prelude::*;
-    let all: Vec<Vec<(String, BodyAxisDeriv, [f64; 6])>> =
-        SOLVER_CASES.par_iter().map(|name| columns(name)).collect();
+    let all: Vec<Vec<(String, BodyAxisDeriv, [f64; 6])>> = SOLVER_CASES
+        .par_iter()
+        .map(|name| columns(name, false))
+        .collect();
+    assert_eq!(check_listings(&all), COVERED);
+}
+
+/// T390: the sideslipped, rolling and yawing state of vanilla and bd, with
+/// the rudder deflected. Here no column is zero: the entries that vanish
+/// in symmetric flight are checked too.
+#[test]
+fn the_sideslipped_state_gives_avls_sb_listing() {
+    let all: Vec<Vec<(String, BodyAxisDeriv, [f64; 6])>> = SIDESLIP_CASES
+        .iter()
+        .map(|name| columns(name, true))
+        .collect();
+    assert_eq!(check_listings(&all), SIDESLIP_COVERED);
+    // In symmetric flight these entries are zero to rounding; here they
+    // are not.
+    for name in SIDESLIP_CASES {
+        let (_, sb) = matrix(name, true);
+        let (_, sym) = matrix(name, false);
+        for key in [
+            "CXv", "CZv", "Cmv", "CYu", "CYw", "Clu", "Clw", "Cnu", "Cnw",
+        ] {
+            let (s, y) = (sb.scalar(key).unwrap(), sym.scalar(key).unwrap());
+            assert!(
+                s.abs() > 1e6 * y.abs().max(1e-300),
+                "{name} {key}: {s:e} vs {y:e}"
+            );
+        }
+    }
+}
+
+/// Compares every column of the listings and returns (values, control
+/// columns, design columns, columns all zero in AVL).
+fn check_listings(all: &[Vec<(String, BodyAxisDeriv, [f64; 6])>]) -> (usize, usize, usize, usize) {
     let mut bad = Vec::new();
     let mut worst = (0.0f64, String::new());
     let (mut values, mut controls, mut designs, mut zero_columns) = (0, 0, 0, 0);
-    for sample in &all {
+    for sample in all {
         let top = listing_peak(sample);
         assert!(top > 1.0, "a listing has its pitch damping");
         for (what, got, want) in sample {
@@ -182,12 +228,15 @@ fn the_six_solver_samples_give_avls_sb_listing() {
         "{values} values, {controls} control and {designs} design columns, {zero_columns} all zero; worst {:e} ({})",
         worst.0, worst.1
     );
-    assert_eq!((values, controls, designs, zero_columns), COVERED);
+    (values, controls, designs, zero_columns)
 }
 
 /// Values compared, control columns, design columns and columns that are
 /// all zero in AVL, over the six.
 const COVERED: (usize, usize, usize, usize) = (360, 18, 6, 3);
+
+/// The same over the sideslipped state of vanilla and bd.
+const SIDESLIP_COVERED: (usize, usize, usize, usize) = (108, 6, 0, 0);
 
 /// The listing's signs matter in these samples: with the geometry axes'
 /// signs (`DIR` = +1) every sample differs from AVL's standard-axis

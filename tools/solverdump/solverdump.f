@@ -124,6 +124,33 @@
 !          every control l, from AERO's call; T099)
 !   HINGED <l> <n> <CHINGE_D(l,n)>   (every control l and control n)
 !   HINGEG <l> <n> <CHINGE_G(l,n)>   (every control l and design n)
+!   DCPN <i> <DCP(i)> <DCP_U(i,1..6)>   (T356, files with bodies only:
+!          SFFORC again at the same state with the near-field option
+!          LNFLD_WV on (OPER's O menu, N), so the bound-leg forces use the
+!          total velocity WV, bodies included; sampled rows as for DCP)
+!   S2STATE <ALFA> <BETA> <VINF(1:3)> <WROT(1:3)>   (T353: GAMSUM,
+!          VELSUM and AERO again at GDCALC's second state, alpha -3 deg,
+!          beta 4 deg, WROT = (-0.07, 0.09, 0.02), same DELCON, DELDES)
+!   S2STRIP <j> ... as FSTRIP ...   (every strip)
+!   S2TOT ... as FTOT ...
+!   S2TOTU <n> ... as FTOTU ...   (n = 1..6)
+!   S2DCP <i> <DCP(i)> <DCP_U(i,1..6)>   (sampled rows as for DCP)
+!   S2HINGE <l> <CHINGE(l)> <CHINGE_U(l,1:6)>   (every control; T822)
+!   S2TPFF <CLFF> <CYFF> <CDFF> <SPANEF>   (AERO's TPFORC call; T823)
+!   S2TOTD <n> ... as FTOTD ...   (every control; T825)
+!   S2TOTG <n> ... as FTOTG ...   (every design variable)
+!   S2FBODY <ib> ... as FBODY ...   (every body; T826)
+!   S2SURF <is> ... as FSURF ...   (every surface; T827)
+!   S2SPAN <j> ... as FSPAN ...   (every strip; T828)
+!   S2CDV <j> <CDV_LSTRP(j)>   (every strip's viscous drag, 0 without
+!          a polar; T829)
+!   S2CDVS <is> <CDVSURF(is)>   (every surface's viscous drag)
+!   S3TOT ... as FTOT ...   (AERO again at the second state with
+!          CDREF = 0.02; T830)
+!   S3TOTU <n> ... as FTOTU ...   (n = 1..6)
+!   S4TOT ... as FTOT ...   (GAMSUM, VELSUM, AERO at alpha 15 deg,
+!          beta -10 deg, WROT = (0.2, -0.15, 0.1), CDREF 0; T832)
+!   S4TOTU <n> ... as FTOTU ...   (n = 1..6)
 ! A file AVL stops on prints INPUT's message and SOLVER 1. Lines that do
 ! not start with one of the keys above are AVL's own messages.
       PROGRAM SOLVERDUMP
@@ -664,5 +691,117 @@ C---- SFFORC's hinge moments from AERO's call (T099)
         WRITE(*,'(A,2(1X,I0),ES25.16E3)') 'HINGEG', L, N,
      &    CHINGE_G(L,N)
        ENDDO
+      ENDDO
+C---- SFFORC with the near-field option on (T356), last, so every row
+C---- above is the default's
+      IF(NBODY.GT.0) THEN
+       LNFLD_WV = .TRUE.
+       CALL SFFORC
+       DO I = 1, NVOR
+        ROW = NVOR.LE.100 .OR. MOD(I-1,K40).EQ.0 .OR. I.EQ.NVOR
+        IF(ROW) WRITE(*,'(A,1X,I0,7ES25.16E3)') 'DCPN', I, DCP(I),
+     &    (DCP_U(I,N), N = 1, 6)
+       ENDDO
+       LNFLD_WV = .FALSE.
+      ENDIF
+C---- AERO at a second flight state (T353), last, so every row above is
+C---- the first state's. DELCON and DELDES stay as above.
+      ALFA = -3.0*DTR
+      BETA = 4.0*DTR
+      VINF(1) =  COS(ALFA)*COS(BETA)
+      VINF(2) =          -SIN(BETA)
+      VINF(3) =  SIN(ALFA)*COS(BETA)
+      WROT(1) = -0.07
+      WROT(2) = 0.09
+      WROT(3) = 0.02
+      CALL GAMSUM
+      CALL VELSUM
+      CALL AERO
+      WRITE(*,'(A,8ES25.16E3)') 'S2STATE', ALFA, BETA,
+     &  VINF(1), VINF(2), VINF(3), WROT(1), WROT(2), WROT(3)
+      DO J = 1, NSTRIP
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'S2STRIP', J,
+     &   (CFSTRP(K,J), K = 1, 3), (CMSTRP(K,J), K = 1, 3),
+     &   CLSTRP(J), CDSTRP(J), CYSTRP(J)
+      ENDDO
+      WRITE(*,'(A,10ES25.16E3)') 'S2TOT', (CFTOT(K), K = 1, 3),
+     &  (CMTOT(K), K = 1, 3), CLTOT, CDTOT, CYTOT, CDVTOT
+      DO N = 1, 6
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'S2TOTU', N,
+     &   (CFTOT_U(K,N), K = 1, 3), (CMTOT_U(K,N), K = 1, 3),
+     &   CLTOT_U(N), CDTOT_U(N), CYTOT_U(N)
+      ENDDO
+      DO I = 1, NVOR
+       ROW = NVOR.LE.100 .OR. MOD(I-1,K40).EQ.0 .OR. I.EQ.NVOR
+       IF(ROW) WRITE(*,'(A,1X,I0,7ES25.16E3)') 'S2DCP', I, DCP(I),
+     &   (DCP_U(I,N), N = 1, 6)
+      ENDDO
+      DO L = 1, NCONTROL
+       WRITE(*,'(A,1X,I0,7ES25.16E3)') 'S2HINGE', L, CHINGE(L),
+     &   (CHINGE_U(L,N), N = 1, 6)
+      ENDDO
+      WRITE(*,'(A,4ES25.16E3)') 'S2TPFF', CLFF, CYFF, CDFF, SPANEF
+      DO N = 1, NCONTROL
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'S2TOTD', N,
+     &   (CFTOT_D(K,N), K = 1, 3), (CMTOT_D(K,N), K = 1, 3),
+     &   CLTOT_D(N), CDTOT_D(N), CYTOT_D(N)
+      ENDDO
+      DO N = 1, NDESIGN
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'S2TOTG', N,
+     &   (CFTOT_G(K,N), K = 1, 3), (CMTOT_G(K,N), K = 1, 3),
+     &   CLTOT_G(N), CDTOT_G(N), CYTOT_G(N)
+      ENDDO
+      DO J = 1, NBODY
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'S2FBODY', J,
+     &   (CFBDY(K,J), K = 1, 3), (CMBDY(K,J), K = 1, 3),
+     &   CLBDY(J), CDBDY(J), CYBDY(J)
+      ENDDO
+      DO J = 1, NSURF
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'S2SURF', J,
+     &   (CFSURF(K,J), K = 1, 3), (CMSURF(K,J), K = 1, 3),
+     &   CLSURF(J), CDSURF(J), CYSURF(J)
+      ENDDO
+      DO J = 1, NSTRIP
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'S2SPAN', J, CNC(J),
+     &   CL_LSTRP(J), CD_LSTRP(J), CMC4_LSTRP(J), CA_LSTRP(J),
+     &   CN_LSTRP(J), CLT_LSTRP(J), CLA_LSTRP(J), CMLE_LSTRP(J)
+      ENDDO
+      DO J = 1, NSTRIP
+       WRITE(*,'(A,1X,I0,ES25.16E3)') 'S2CDV', J, CDV_LSTRP(J)
+      ENDDO
+      DO J = 1, NSURF
+       WRITE(*,'(A,1X,I0,ES25.16E3)') 'S2CDVS', J, CDVSURF(J)
+      ENDDO
+C---- AERO once more at the second state with a baseline drag (T830),
+C---- as EXEC sets CDREF from the run case's CDo.
+      CDREF = 0.02
+      CALL AERO
+      WRITE(*,'(A,10ES25.16E3)') 'S3TOT', (CFTOT(K), K = 1, 3),
+     &  (CMTOT(K), K = 1, 3), CLTOT, CDTOT, CYTOT, CDVTOT
+      DO N = 1, 6
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'S3TOTU', N,
+     &   (CFTOT_U(K,N), K = 1, 3), (CMTOT_U(K,N), K = 1, 3),
+     &   CLTOT_U(N), CDTOT_U(N), CYTOT_U(N)
+      ENDDO
+      CDREF = 0.
+C---- A third flight state far from zero (T832): alpha 15 deg, beta
+C---- -10 deg, larger rates; DELCON and DELDES as above, CDREF 0.
+      ALFA = 15.0*DTR
+      BETA = -10.0*DTR
+      VINF(1) =  COS(ALFA)*COS(BETA)
+      VINF(2) =          -SIN(BETA)
+      VINF(3) =  SIN(ALFA)*COS(BETA)
+      WROT(1) = 0.2
+      WROT(2) = -0.15
+      WROT(3) = 0.1
+      CALL GAMSUM
+      CALL VELSUM
+      CALL AERO
+      WRITE(*,'(A,10ES25.16E3)') 'S4TOT', (CFTOT(K), K = 1, 3),
+     &  (CMTOT(K), K = 1, 3), CLTOT, CDTOT, CYTOT, CDVTOT
+      DO N = 1, 6
+       WRITE(*,'(A,1X,I0,9ES25.16E3)') 'S4TOTU', N,
+     &   (CFTOT_U(K,N), K = 1, 3), (CMTOT_U(K,N), K = 1, 3),
+     &   CLTOT_U(N), CDTOT_U(N), CYTOT_U(N)
       ENDDO
       END

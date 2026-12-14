@@ -1,0 +1,41 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH ravl-completions 1  "ravl-completions 0.0.1" 
+.SH NAME
+ravl\-completions \- Print a completion script for ravl\*(Aqs subcommands and options in the given shell\*(Aqs language (install it as the shell\*(Aqs docs say)
+.SH SYNOPSIS
+\fBravl completions\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fISHELL\fR> 
+.SH DESCRIPTION
+Print a completion script for ravl\*(Aqs subcommands and options in the given shell\*(Aqs language (install it as the shell\*(Aqs docs say)
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+<\fISHELL\fR>
+The shell: bash, elvish, fish, powershell or zsh
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+bash
+.IP \(bu 2
+elvish
+.IP \(bu 2
+fish
+.IP \(bu 2
+powershell
+.IP \(bu 2
+zsh
+.RE
+.SH VERSION
+v0.0.1
+Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL\-3.0\-or\-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.

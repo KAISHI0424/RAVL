@@ -668,36 +668,152 @@ pub fn control_rows(file: &ravl_io::avl::AvlFile) -> Vec<ControlRow> {
 /// or 16 is cut here too, as AVL prints it.
 // Ported from AVL 3.52 aoper.f: CONLST (FORMAT 1010, 1020, 1030)
 pub fn variable_table(file: &ravl_io::avl::AvlFile) -> Vec<u8> {
-    // WRITE(*,1020) VARKEY, CONNAM, CONVAL = 0 (G12.4), CHSS = '  ' (CHARACTER*4).
-    fn line(out: &mut Vec<u8>, key: &[u8], name: &[u8]) {
-        let pad = |b: &[u8]| {
-            let mut v = b.to_vec();
-            v.resize(12, b' ');
-            v
-        };
-        out.extend_from_slice(b"  ");
-        out.extend(pad(key));
-        out.extend_from_slice(b"  ->  ");
-        out.extend(pad(name));
-        out.extend_from_slice(b"=   0.000         \n");
-    }
+    // RUNINI: variable k (from 1) on constraint k for the five flight
+    // variables, control n on constraint ICTOT + n.
+    let n = control_rows(file).len();
+    let icon: Vec<usize> = (1..=IVTOT).chain(ICTOT + 1..=ICTOT + n).collect();
+    constraint_table(file, &icon, &vec![0.0; ICTOT + n])
+        .expect("each variable on its own constraint")
+}
+
+/// The five flight variables' `VARKEY` and the ten fixed constraints'
+/// `CONNAM` (avl.f PARSET).
+const FIXED_KEYS: [&str; IVTOT] = [
+    "A lpha",
+    "B eta",
+    "R oll  rate",
+    "P itch rate",
+    "Y aw   rate",
+];
+const FIXED_NAMES: [&str; ICTOT] = [
+    "alpha ",
+    "beta  ",
+    "pb/2V ",
+    "qc/2V ",
+    "rb/2V ",
+    "CL    ",
+    "CY    ",
+    "Cl roll mom",
+    "Cm pitchmom",
+    "Cn yaw  mom",
+];
+/// `IVTOT` and `ICTOT` (AINDEX.INC).
+const IVTOT: usize = 5;
+const ICTOT: usize = 10;
+
+/// A constraint index that names no constraint of the file (`ICON` 0, a
+/// run case that never set the variable, or past the controls).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoConstraint {
+    /// The variable (from 1) and its `ICON`.
+    pub variable: usize,
+    pub icon: usize,
+}
+
+/// CONLST's table for one run case: each variable (`VARKEY`, the five
+/// flight variables then the controls), the constraint it is driven by
+/// (`CONNAM(ICON)`), that constraint's value `CONVAL` in G12.4, and `**`
+/// where two variables share a constraint. `icon` holds `ICON(IV)` (from
+/// 1) for every variable, `conval` every constraint's `CONVAL`.
+///
+/// # Errors
+/// [`NoConstraint`] for an `ICON` outside 1 to `ICTOT + NCONTROL` (AVL
+/// would read past its names).
+///
+/// # Panics
+/// If `icon` does not hold one entry per variable or `conval` one per
+/// constraint.
+// Ported from AVL 3.52 aoper.f: CONLST (FORMAT 1010, 1020, 1030)
+pub fn constraint_table(
+    file: &ravl_io::avl::AvlFile,
+    icon: &[usize],
+    conval: &[f64],
+) -> Result<Vec<u8>, NoConstraint> {
+    let rows = control_rows(file);
+    assert_eq!(icon.len(), IVTOT + rows.len(), "one ICON per variable");
+    assert_eq!(
+        conval.len(),
+        ICTOT + rows.len(),
+        "one CONVAL per constraint"
+    );
+    let pad = |b: &[u8]| {
+        let mut v = b.to_vec();
+        v.resize(12, b' ');
+        v
+    };
+    let keys: Vec<Vec<u8>> = FIXED_KEYS
+        .iter()
+        .map(|k| pad(k.as_bytes()))
+        .chain(rows.iter().map(|r| pad(&r.key)))
+        .collect();
+    let names: Vec<Vec<u8>> = FIXED_NAMES
+        .iter()
+        .map(|k| pad(k.as_bytes()))
+        .chain(rows.iter().map(|r| pad(&r.constraint)))
+        .collect();
     let mut out = Vec::new();
     out.extend_from_slice(b"  variable          constraint              \n");
     out.extend_from_slice(b"  ------------      ------------------------\n");
-    for (key, name) in [
-        ("A lpha", "alpha "),
-        ("B eta", "beta  "),
-        ("R oll  rate", "pb/2V "),
-        ("P itch rate", "qc/2V "),
-        ("Y aw   rate", "rb/2V "),
-    ] {
-        line(&mut out, key.as_bytes(), name.as_bytes());
-    }
-    for row in control_rows(file) {
-        line(&mut out, &row.key, &row.constraint);
+    for (iv, (&ic, key)) in icon.iter().zip(&keys).enumerate() {
+        if ic == 0 || ic > names.len() {
+            return Err(NoConstraint {
+                variable: iv + 1,
+                icon: ic,
+            });
+        }
+        let shared = icon
+            .iter()
+            .enumerate()
+            .any(|(jv, &jc)| jv != iv && jc == ic);
+        // WRITE(*,1020) VARKEY(IV), CONNAM(IC), CONVAL(IC,IR), CHSS
+        // ('  ',A,'  ->  ',A,'=',G12.4,1X,A; CHSS is CHARACTER*4).
+        out.extend_from_slice(b"  ");
+        out.extend_from_slice(key);
+        out.extend_from_slice(b"  ->  ");
+        out.extend_from_slice(&names[ic - 1]);
+        out.push(b'=');
+        out.extend_from_slice(ravl_io::fortran_fmt::fortran_g(conval[ic - 1], 12, 4).as_bytes());
+        out.push(b' ');
+        out.extend_from_slice(if shared { b"**  " } else { b"    " });
+        out.push(b'\n');
     }
     out.extend_from_slice(b"  ------------      ------------------------\n");
-    out
+    Ok(out)
+}
+
+/// The variables (from 1) whose constraint another variable also uses:
+/// AVL's well-posedness check before `XX` executes a run case (`LCERRI`).
+/// A run case with any such variable cannot be solved; `XX` prints
+/// [`shared_constraint_message`] and skips it. `icon` holds `ICON(IV)` for
+/// every variable, as for [`constraint_table`].
+///
+/// AVL quirk: only `XX` checks. `X` tests a flag (`LCERR`) that nothing
+/// ever sets, so it runs `EXEC` on a shared constraint anyway (whose Newton
+/// system is then singular).
+// Ported from AVL 3.52 aoper.f: OPER (XX: LCERRI check)
+pub fn shared_constraints(icon: &[usize]) -> Vec<usize> {
+    icon.iter()
+        .enumerate()
+        .filter(|&(iv, &ic)| {
+            icon.iter()
+                .enumerate()
+                .any(|(jv, &jc)| jv != iv && jc == ic)
+        })
+        .map(|(iv, _)| iv + 1)
+        .collect()
+}
+
+/// What `XX` prints for run case `ir` (from 1) when
+/// [`shared_constraints`] is not empty: three list-directed lines (each
+/// starting with a blank; the run-case number is 12 wide, then a blank
+/// separator before `' ...'`).
+// Ported from AVL 3.52 aoper.f: OPER (XX: LCERRI messages)
+pub fn shared_constraint_message(ir: usize) -> String {
+    format!(
+        " ** Run case{ir:>12}  ...\n \
+         ** Flow solution is not possible.\n \
+         ** Cannot impose a constraint more than once.\n"
+    )
 }
 
 /// Each `DESIGN` line's design-variable number (from 0), per surface,

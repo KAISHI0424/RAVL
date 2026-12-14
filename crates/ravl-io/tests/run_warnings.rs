@@ -229,7 +229,7 @@ fn check(name: &str, lines: &[String], controls: &[String]) -> usize {
 #[test]
 fn every_probe_section_warns_truthfully() {
     let s = sections();
-    assert_eq!(s.len(), 42);
+    assert_eq!(s.len(), 43);
     let mut total = 0;
     let mut samples_with_warnings = Vec::new();
     for (name, controls, lines) in &s {

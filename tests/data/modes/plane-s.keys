@@ -1,0 +1,15 @@
+mode
+s
+
+sc
+plane.sys
+s
+plane.sys
+n
+sc
+plane.sys
+y
+s
+nodir/x.sys
+
+quit

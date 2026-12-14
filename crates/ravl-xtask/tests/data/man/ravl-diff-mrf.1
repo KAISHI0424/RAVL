@@ -1,0 +1,31 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH ravl-diff-mrf 1  "ravl-diff-mrf 0.0.1" 
+.SH NAME
+ravl\-diff\-mrf \- Compare two MRF files (AVL\*(Aqs machine\-readable output) as RAVL\*(Aqs tests do: equal text and layout, numbers within a tolerance
+.SH SYNOPSIS
+\fBravl diff\-mrf\fR [\fB\-\-tol\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIA\fR> <\fIB\fR> 
+.SH DESCRIPTION
+Compare two MRF files (AVL\*(Aqs machine\-readable output) as RAVL\*(Aqs tests do: equal text and layout, numbers within a tolerance
+.SH OPTIONS
+.TP
+\fB\-\-tol\fR \fI<X>\fR [default: 0.000001]
+The largest difference allowed between two numbers, relative to the largest number on B\*(Aqs line (at least 1)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+<\fIA\fR>
+The MRF file to check
+.TP
+<\fIB\fR>
+The reference MRF file (AVL\*(Aqs, for instance)
+.SH VERSION
+v0.0.1
+Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL\-3.0\-or\-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.

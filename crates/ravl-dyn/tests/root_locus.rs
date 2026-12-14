@@ -1,0 +1,170 @@
+//! T377: root-locus tables over one run-case parameter: a one-point sweep
+//! at the run case's own value is `eigenvalues` bit for bit, every row
+//! holds that row's eigenvalues, modes are followed without swaps, a
+//! refused row stops the sweep, and plane's velocity sweep is pinned in
+//! `tests/data/locus/plane-velocity.txt` (`RAVL_UPDATE_SNAPSHOTS=1` writes
+//! it again).
+
+use ravl_dyn::eigen::{Eigenvalue, eigenvalues};
+use ravl_dyn::locus::{LocusError, locus_table, root_locus};
+use ravl_dyn::sysmat::{Missing, SysInputs, ip, sysmat};
+use ravl_testdata::{GLIBC_MATH, SYS_CASES, SysState, sys_dump, workspace_root};
+
+fn inputs_of(st: &SysState) -> SysInputs {
+    let half = |v: &[f64; 6], m: usize| [v[3 * m], v[3 * m + 1], v[3 * m + 2]];
+    SysInputs {
+        parval: st.parval.clone().try_into().unwrap(),
+        unitl: st.refs[0],
+        sref: st.refs[1],
+        cref: st.refs[2],
+        bref: st.refs[3],
+        amass: st.amass,
+        ainer: st.ainer,
+        vinf: st.vinf,
+        wrot: st.wrot,
+        cftot: half(&st.ftot, 0),
+        cmtot: half(&st.ftot, 1),
+        cftot_u: st.ftot_u.map(|r| half(&r, 0)),
+        cmtot_u: st.ftot_u.map(|r| half(&r, 1)),
+        cftot_d: st.ftot_d.iter().map(|r| half(r, 0)).collect(),
+        cmtot_d: st.ftot_d.iter().map(|r| half(r, 1)).collect(),
+    }
+}
+
+fn own(inp: &SysInputs, index: usize, value: f64) -> Vec<Eigenvalue> {
+    let mut p = inp.clone();
+    p.parval[index] = value;
+    eigenvalues(&sysmat(&p).unwrap().a, p.parval[ip::VEE], p.bref, p.unitl).unwrap()
+}
+
+fn sorted(mut v: Vec<Eigenvalue>) -> Vec<(u64, u64)> {
+    let mut k: Vec<(u64, u64)> = v
+        .drain(..)
+        .map(|e| (e.re.to_bits(), e.im.to_bits()))
+        .collect();
+    k.sort_unstable();
+    k
+}
+
+#[test]
+fn one_point_sweeps_equal_eigenvalues_bit_for_bit() {
+    let mut systems = 0;
+    for name in SYS_CASES {
+        for s in sys_dump(name).unwrap() {
+            let inp = inputs_of(&s.state);
+            for index in [ip::VEE, ip::RHO, ip::MASS, ip::IXX] {
+                let v = inp.parval[index];
+                let rows = root_locus(&inp, index, &[v]).unwrap();
+                assert_eq!(rows.len(), 1);
+                assert_eq!(rows[0].value.to_bits(), v.to_bits());
+                let want = own(&inp, index, v);
+                let got: Vec<Eigenvalue> = rows[0].eigenvalues.iter().map(|e| e.unwrap()).collect();
+                assert_eq!(got, want, "{name} run {} index {index}", s.run);
+            }
+            systems += 1;
+        }
+    }
+    assert_eq!(systems, 39);
+}
+
+#[test]
+fn rows_follow_the_sweep_and_hold_their_eigenvalues() {
+    for name in SYS_CASES {
+        for s in sys_dump(name).unwrap() {
+            let inp = inputs_of(&s.state);
+            let v0 = inp.parval[ip::VEE];
+            // Up and back down, as a sweep may be given in any order.
+            let values: Vec<f64> = [1.0, 1.1, 1.25, 1.5, 1.2, 0.9, 0.8]
+                .iter()
+                .map(|f| f * v0)
+                .collect();
+            let rows = root_locus(&inp, ip::VEE, &values).unwrap();
+            assert_eq!(rows.len(), values.len());
+            let width = rows[0].eigenvalues.len();
+            for (r, &v) in rows.iter().zip(&values) {
+                assert_eq!(r.value, v);
+                assert_eq!(
+                    r.eigenvalues.len(),
+                    width,
+                    "{name}: every row as wide as the table"
+                );
+                let got: Vec<Eigenvalue> = r.eigenvalues.iter().flatten().copied().collect();
+                assert_eq!(
+                    sorted(got),
+                    sorted(own(&inp, ip::VEE, v)),
+                    "{name} run {} at {v}",
+                    s.run
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn plane_modes_are_followed_without_swaps() {
+    let inp = inputs_of(&sys_dump("plane").unwrap()[0].state);
+    let v0 = inp.parval[ip::VEE];
+    let values: Vec<f64> = (0..=40)
+        .map(|k| v0 * (0.8 + 0.0125 * f64::from(k)))
+        .collect();
+    let rows = root_locus(&inp, ip::VEE, &values).unwrap();
+    assert!(
+        rows.iter()
+            .all(|r| r.eigenvalues.iter().all(Option::is_some)),
+        "plane keeps its 8 modes"
+    );
+    for w in rows.windows(2) {
+        let (a, b) = (&w[0].eigenvalues, &w[1].eigenvalues);
+        for (c, (x, y)) in a.iter().zip(b).enumerate() {
+            let (x, y) = (x.unwrap(), y.unwrap());
+            let step = (x.re - y.re).hypot(x.im - y.im);
+            // The column's own step is smaller than the distance from its
+            // old value to any other mode's new value.
+            for (d, z) in b.iter().enumerate().filter(|&(d, _)| d != c) {
+                let z = z.unwrap();
+                assert!(
+                    step < (x.re - z.re).hypot(x.im - z.im),
+                    "column {c} swapped with {d} at {}",
+                    w[1].value
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_refused_row_stops_the_sweep() {
+    let inp = inputs_of(&sys_dump("plane").unwrap()[0].state);
+    let m = inp.parval[ip::MASS];
+    let e = root_locus(&inp, ip::MASS, &[m, 0.5 * m, 0.0, m]).unwrap_err();
+    assert_eq!(e, LocusError::Refused(0.0, vec![Missing::Mass]));
+    assert_eq!(e.to_string(), "SYSMAT refused the row at 0: missing [Mass]");
+    assert!(root_locus(&inp, ip::MASS, &[]).unwrap().is_empty());
+}
+
+#[test]
+fn plane_velocity_table_snapshot() {
+    let inp = inputs_of(&sys_dump("plane").unwrap()[0].state);
+    let v0 = inp.parval[ip::VEE];
+    let values: Vec<f64> = (0..=8).map(|k| v0 * (0.8 + 0.05 * f64::from(k))).collect();
+    let text = locus_table("velocity", &root_locus(&inp, ip::VEE, &values).unwrap());
+    assert_eq!(text.lines().count(), 2 + values.len());
+    let path = workspace_root().join("tests/data/locus/plane-velocity.txt");
+    if std::env::var_os("RAVL_UPDATE_SNAPSHOTS").is_some() {
+        std::fs::write(&path, &text).unwrap();
+    }
+    let want = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace("\r\n", "\n");
+    if GLIBC_MATH {
+        assert_eq!(text, want);
+    } else {
+        // Off glibc SYSMAT's cosines round differently: compare the numbers.
+        for (g, w) in text.lines().zip(want.lines()).skip(2) {
+            for (a, b) in g.split_whitespace().zip(w.split_whitespace()) {
+                let (a, b): (f64, f64) = (a.parse().unwrap(), b.parse().unwrap());
+                assert!((a - b).abs() <= 1e-6 * b.abs().max(1e-6), "{a} vs {b}");
+            }
+        }
+    }
+}

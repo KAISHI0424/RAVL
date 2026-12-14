@@ -1,0 +1,295 @@
+//! T882: `ravl locus FILE.avl` writes, byte for byte,
+//! `ravl_dyn::locus::locus_table` of `root_locus` (speed), `level_speed_locus`
+//! (`--level`) and `mass_locus` (`--mass`) about the system
+//! `ravl_cli::dynamics::session_systems` builds (the one `ravl modes` uses),
+//! and refuses bad sweeps with exact messages.
+
+use std::path::{Path, PathBuf};
+
+use assert_cmd::Command;
+use ravl_cli::cli::{Sweep, sweep_arg};
+use ravl_cli::dynamics::{CaseSystem, Loaded, Outcome, session_systems};
+use ravl_dyn::eigen::eigenvalues;
+use ravl_dyn::locus::{level_speed_locus, locus_table, mass_locus, root_locus};
+use ravl_dyn::sysmat::{ip, sysmat};
+use ravl_geom::mesh::Mesh;
+use ravl_io::case::{RunFile, companion_path};
+use ravl_io::run::names::RunNames;
+use ravl_io::run::read::{RunTables, read_run_bytes};
+use ravl_io::run::tables::Parameter;
+use ravl_testdata::runs_dir;
+
+fn sample(name: &str) -> PathBuf {
+    runs_dir().join(name)
+}
+
+/// The configuration as `ravl response` reads it, built here from the
+/// library's own readers.
+fn loaded(path: &Path) -> Loaded {
+    let bytes = std::fs::read(path).unwrap();
+    let dir = path.parent().unwrap();
+    let latin1 = ravl_io::text::decode(&bytes).latin1;
+    let file = ravl_geom::input::load_avl_bytes(&bytes, dir).unwrap();
+    let run_path = companion_path(path, "run");
+    let controls = file.control_name_bytes();
+    let mut tables = RunTables::zeroed(controls.len());
+    let report = read_run_bytes(
+        &std::fs::read(&run_path).unwrap(),
+        &RunNames::new(&controls),
+        &mut tables,
+    );
+    assert!(report.error.is_none());
+    let mesh = Mesh::from_avl(&file, dir, latin1).unwrap();
+    Loaded {
+        file,
+        mesh,
+        run: RunFile::Read { tables, report },
+        run_name: run_path.display().to_string(),
+        unitl: Loaded::unitl_for(path),
+    }
+}
+
+fn case_system(path: &Path, case: usize) -> CaseSystem {
+    let l = loaded(path);
+    let mut out = session_systems(&l, &[case]).unwrap();
+    assert_eq!(out.len(), 1);
+    match out.remove(0) {
+        (c, Outcome::System(cs)) => {
+            assert_eq!(c, case);
+            *cs
+        }
+        (_, Outcome::Skipped(lines)) => panic!("{lines:?}"),
+    }
+}
+
+fn ravl(args: &[&str]) -> std::process::Output {
+    Command::cargo_bin("ravl")
+        .unwrap()
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn stdout_of(args: &[&str]) -> String {
+    let out = ravl(args);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn sweeps_parse_and_space_evenly() {
+    let s = sweep_arg("10:30:5").unwrap();
+    assert_eq!(
+        s,
+        Sweep {
+            from: 10.0,
+            to: 30.0,
+            count: 5
+        }
+    );
+    assert_eq!(s.values(), [10.0, 15.0, 20.0, 25.0, 30.0]);
+    // The last value is exactly TO, also where the steps round.
+    let v = sweep_arg("0.1:0.7:7").unwrap().values();
+    assert_eq!(v.len(), 7);
+    assert_eq!(v[0], 0.1);
+    assert_eq!(v[6], 0.7);
+    for w in v.windows(2) {
+        assert!((w[1] - w[0] - 0.1).abs() < 1e-15, "{w:?}");
+    }
+    // Downward sweeps and equal ends are allowed.
+    assert_eq!(sweep_arg("3:1:3").unwrap().values(), [3.0, 2.0, 1.0]);
+    assert_eq!(sweep_arg("-2:-2:2").unwrap().values(), [-2.0, -2.0]);
+    assert_eq!(sweep_arg("1e1:2.5e1:2").unwrap().values(), [10.0, 25.0]);
+    for (bad, msg) in [
+        ("10:30", "must be FROM:TO:COUNT, such as 10:30:21"),
+        ("10:30:5:1", "must be FROM:TO:COUNT, such as 10:30:21"),
+        ("", "must be FROM:TO:COUNT, such as 10:30:21"),
+        (
+            "a:30:5",
+            "must be FROM:TO:COUNT: \"a\" is not a finite number",
+        ),
+        (
+            "10:inf:5",
+            "must be FROM:TO:COUNT: \"inf\" is not a finite number",
+        ),
+        (
+            "10::5",
+            "must be FROM:TO:COUNT: \"\" is not a finite number",
+        ),
+        (
+            "10:30:1",
+            "must be FROM:TO:COUNT: the count \"1\" must be a whole number from 2 up",
+        ),
+        (
+            "10:30:2.5",
+            "must be FROM:TO:COUNT: the count \"2.5\" must be a whole number from 2 up",
+        ),
+        (
+            "10:30:-3",
+            "must be FROM:TO:COUNT: the count \"-3\" must be a whole number from 2 up",
+        ),
+    ] {
+        assert_eq!(sweep_arg(bad), Err(msg.to_string()), "{bad}");
+    }
+}
+
+#[test]
+fn the_inputs_are_the_systems() {
+    for file in ["plane.avl", "b737.avl"] {
+        let cs = case_system(&sample(file), 1);
+        // EXEC's stored state: alpha and CL as trimmed.
+        assert_eq!(cs.inputs.parval, cs.parval);
+        // (alpha / (pi/180) there, alpha * (180/pi) here.)
+        let alpha = cs.parval[Parameter::Alpha as usize];
+        assert!(
+            (alpha - cs.alpha).abs() <= 1e-15 * cs.alpha.abs(),
+            "{file}: {alpha} {}",
+            cs.alpha
+        );
+        assert!(cs.parval[ip::CL] > 0.0, "{file}");
+        assert_eq!(sysmat(&cs.inputs).unwrap(), cs.system, "{file}");
+    }
+}
+
+#[test]
+fn tables_match_the_library() {
+    let path = sample("plane.avl");
+    let p = path.to_str().unwrap();
+    let cs = case_system(&path, 1);
+    let inp = &cs.inputs;
+    let v0 = inp.parval[ip::VEE];
+    let m0 = inp.parval[ip::MASS];
+    let speeds = Sweep {
+        from: 10.0,
+        to: 30.0,
+        count: 5,
+    }
+    .values();
+    let masses = Sweep {
+        from: 0.5,
+        to: 2.0,
+        count: 4,
+    }
+    .values();
+    for (args, want) in [
+        (
+            vec!["locus", p, "--speed", "10:30:5"],
+            locus_table("velocity", &root_locus(inp, ip::VEE, &speeds).unwrap()),
+        ),
+        (
+            vec!["locus", p, "--speed", "10:30:5", "--level"],
+            locus_table("velocity", &level_speed_locus(inp, &speeds).unwrap()),
+        ),
+        (
+            vec!["locus", p, "--mass", "0.5:2:4", "--case", "1", "-q"],
+            locus_table("mass", &mass_locus(inp, &masses).unwrap()),
+        ),
+    ] {
+        let got = stdout_of(&args);
+        assert_eq!(got, want, "{args:?}");
+        // A header pair, then a row per value.
+        let rows = if args.contains(&"--mass") { 4 } else { 5 };
+        assert_eq!(got.lines().count(), 2 + rows, "{args:?}");
+    }
+    // A sweep starting at the case's own speed (mass) starts with the
+    // eigenvalues `ravl modes` prints, in their order, bit for bit.
+    let own = eigenvalues(&cs.system.a, v0, inp.bref, inp.unitl).unwrap();
+    for (flag, x0) in [("--speed", v0), ("--mass", m0)] {
+        let arg = format!("{x0:e}:{}:2", 2.0 * x0);
+        let got = stdout_of(&["locus", p, flag, &arg]);
+        let row: Vec<&str> = got.lines().nth(2).unwrap().split_whitespace().collect();
+        assert_eq!(row.len(), 1 + 2 * own.len(), "{flag}");
+        for (k, e) in own.iter().enumerate() {
+            assert_eq!(row[1 + 2 * k], format!("{:.7e}", e.re), "{flag} {k}");
+            assert_eq!(row[2 + 2 * k], format!("{:.7e}", e.im), "{flag} {k}");
+        }
+    }
+}
+
+#[test]
+fn b737_mass_sweep_matches_the_library() {
+    let path = sample("b737.avl");
+    let cs = case_system(&path, 1);
+    let masses = sweep_arg("50000:110000:4").unwrap().values();
+    let want = locus_table("mass", &mass_locus(&cs.inputs, &masses).unwrap());
+    let got = stdout_of(&["locus", path.to_str().unwrap(), "--mass", "50000:110000:4"]);
+    assert_eq!(got, want);
+    assert_eq!(got.lines().count(), 6);
+}
+
+#[test]
+fn bad_input_gets_exact_messages() {
+    let path = sample("plane.avl");
+    let p = path.to_str().unwrap();
+    let run = companion_path(&path, "run");
+
+    let out = ravl(&["locus", p, "--mass", "0:1:2"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        format!(
+            "ravl locus: run case 1 of {}: SYSMAT refused the row at 0: missing [Mass, Ixx, \
+             Iyy, Izz]\n",
+            run.display()
+        )
+    );
+
+    let out = ravl(&["locus", p, "--case", "3", "--speed", "10:20:2"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        format!("ravl locus: {} has 1 run case, not 3\n", run.display())
+    );
+
+    for (args, needle) in [
+        (
+            vec!["locus", p],
+            "the following required arguments were not provided",
+        ),
+        (
+            vec!["locus", p, "--level"],
+            "the following required arguments were not provided",
+        ),
+        (
+            vec!["locus", p, "--speed", "1:2:2", "--mass", "1:2:2"],
+            "the argument '--speed <FROM:TO:COUNT>' cannot be used with '--mass <FROM:TO:COUNT>'",
+        ),
+        (
+            vec!["locus", p, "--mass", "1:2:2", "--level"],
+            "the argument '--mass <FROM:TO:COUNT>' cannot be used with '--level'",
+        ),
+        (
+            vec!["locus", p, "--speed", "10:30"],
+            "invalid value '10:30' for '--speed <FROM:TO:COUNT>': must be FROM:TO:COUNT, such as 10:30:21",
+        ),
+        (
+            vec!["locus", p, "--mass", "1:2:1"],
+            "the count \"1\" must be a whole number from 2 up",
+        ),
+        (
+            vec!["locus", p, "--speed", "1:2:2", "--case", "0"],
+            "must be a whole number from 1 up",
+        ),
+    ] {
+        let out = ravl(&args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(err.contains(needle), "{args:?}: {err}");
+    }
+
+    let out = ravl(&["locus", "no-such.avl", "--speed", "1:2:2"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        String::from_utf8(out.stderr)
+            .unwrap()
+            .starts_with("ravl locus: can't read no-such.avl: "),
+    );
+}

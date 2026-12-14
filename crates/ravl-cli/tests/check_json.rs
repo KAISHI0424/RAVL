@@ -29,6 +29,17 @@ fn shown(b: &[u8]) -> String {
     ravl_io::text::decode(b).text.into_owned()
 }
 
+fn without_run_lines(name: &str, txt: &str) -> String {
+    let run = format!("{}.run: ", name.strip_suffix(".avl").unwrap_or(name));
+    let run_line = format!("{}.run:", name.strip_suffix(".avl").unwrap_or(name));
+    // And the .mass file's lines (T298), which the JSON's `mass` holds.
+    let mass_line = format!("{}.mass:", name.strip_suffix(".avl").unwrap_or(name));
+    txt.lines()
+        .filter(|l| !l.starts_with(&run) && !l.starts_with(&run_line) && !l.starts_with(&mass_line))
+        .map(|l| format!("{l}\n"))
+        .collect()
+}
+
 fn avl_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir).unwrap() {
         let p = e.unwrap().path();
@@ -65,14 +76,32 @@ fn compare(dir: &Path, name: &str) -> bool {
     match v["status"].as_str().unwrap() {
         "loaded" => {
             assert_eq!(plain.status.code(), Some(0), "{name}");
-            assert_eq!(
-                keys,
-                [
-                    "bodies", "file", "latin1", "status", "summary", "surfaces", "warnings"
-                ],
-                "{name}"
-            );
-            let txt = shown(&plain.stdout);
+            // T298: `mass` when `<name>.mass` is beside the file: what
+            // `ravl mass --json` prints for it.
+            let mass = format!("{}.mass", name.strip_suffix(".avl").unwrap_or(name));
+            if dir.join(&mass).is_file() {
+                assert_eq!(
+                    keys,
+                    [
+                        "bodies", "file", "latin1", "mass", "status", "summary", "surfaces",
+                        "warnings"
+                    ],
+                    "{name}"
+                );
+                let m = run(dir, &["mass", "--json", &mass, "--avl", name]);
+                let m: Value = serde_json::from_slice(&m.stdout).unwrap();
+                assert_eq!(v["mass"], m, "{name}");
+            } else {
+                assert_eq!(
+                    keys,
+                    [
+                        "bodies", "file", "latin1", "status", "summary", "surfaces", "warnings"
+                    ],
+                    "{name}"
+                );
+            }
+            // T628: the .run file's lines come after the .avl report.
+            let txt = without_run_lines(name, &shown(&plain.stdout));
             let warn_prefix = format!("{name}:");
             let want: Vec<(u64, String)> = txt
                 .lines()
@@ -261,9 +290,17 @@ fn exact_json_on_samples_and_scenarios() {
     // scenario files (a free-surface Y plane, a Z free surface), whole.
     let runs = workspace_root().join("reference/avl-3.52/runs");
     let sym = workspace_root().join("tests/data/avl-quirks/symmetry");
-    let loaded = |file: &str, surfaces: u32, summary: &str| {
+    let loaded = |dir: &Path, file: &str, surfaces: u32, summary: &str| {
+        // T298: the mass file beside it, as `ravl mass --json` prints it.
+        let mass = format!("{}.mass", file.strip_suffix(".avl").unwrap());
+        let mass = if dir.join(&mass).is_file() {
+            let m = run(dir, &["mass", "--json", &mass, "--avl", file]);
+            format!("\"mass\":{},", text(&m.stdout).trim_end())
+        } else {
+            String::new()
+        };
         format!(
-            "{{\"bodies\":0,\"file\":\"{file}\",\"latin1\":false,\"status\":\"loaded\",\
+            "{{\"bodies\":0,\"file\":\"{file}\",\"latin1\":false,{mass}\"status\":\"loaded\",\
              \"summary\":{{\"bodies\":0,{summary}}},\"surfaces\":{surfaces},\"warnings\":[]}}\n"
         )
     };
@@ -305,7 +342,11 @@ fn exact_json_on_samples_and_scenarios() {
         ),
     ] {
         let out = run(dir, &["check", "--json", file]);
-        assert_eq!(text(&out.stdout), loaded(file, surfaces, summary), "{file}");
+        assert_eq!(
+            text(&out.stdout),
+            loaded(dir, file, surfaces, summary),
+            "{file}"
+        );
     }
     let out = run(&runs, &["check", "--json", "supra.avl"]);
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();

@@ -1,0 +1,12 @@
+oper
+o
+s -1
+s 2
+s nan
+s -nan
+s inf
+s -inf
+s 0.75
+
+
+quit

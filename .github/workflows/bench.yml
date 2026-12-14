@@ -1,0 +1,41 @@
+name: Cost budget
+
+# T793 (improvement plan B3d): the fast paths' cost budget. Times the
+# setup with and without the unit velocities, one exact and one fast
+# state, and a 48-state batch on b737 and plane, and fails when a ratio
+# passes its limit in tools/bench/budget.txt. A second step injects a
+# 2 ms slowdown per fast state and must fail, so the gate itself is
+# checked every night. Pull requests that touch the budget run it too.
+on:
+  schedule:
+    - cron: "17 7 * * *"
+  pull_request:
+    paths:
+      - "tools/bench/**"
+      - "crates/ravl-aero/examples/budget.rs"
+      - ".github/workflows/bench.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  budget:
+    name: cost budget (b737, plane)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Within budget
+        run: cargo run --release -p ravl-aero --example budget
+      - name: An injected slowdown fails the gate
+        run: |
+          if RAVL_BUDGET_SLOWDOWN_MS=2 cargo run --release -p ravl-aero --example budget; then
+            echo "the gate passed a 2 ms slowdown per state" >&2
+            exit 1
+          fi

@@ -1,0 +1,31 @@
+oper
+o
+cc 9
+cw -1
+cw 20
+cs -7
+cs 2
+cs nan
+cs -3
+cs -nan
+cc 0.3
+cc nan
+cc 0.3
+cc -nan
+cw 2.5
+cw nan
+cw 2.5
+cw -nan
+cc -inf
+cw inf
+cs -inf
+cs inf
+cw -inf
+cc inf
+cc 0.3
+cw 2.5
+cs -0.75
+cs 0
+
+
+quit

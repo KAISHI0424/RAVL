@@ -1,0 +1,18 @@
+oper
+a c 60
+x
+a a 0
+d1 d1 0
+r rm 5
+x
+r r 0
+d1 rm 0
+d3 d3 0
+y ym 5
+x
+y y 0
+d3 ym 0.01
+r r 0.05
+x
+
+quit

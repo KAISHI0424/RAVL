@@ -1,0 +1,11 @@
+# system, mode, full re, full im, approximation re, approximation im, relative distance
+plane run 1 SYSMAT, short period, -7.055574e0, 6.735781e0, -7.047172e0, 6.719941e0, 1.838e-3
+plane run 1 SYSMAT, phugoid, -6.480943e-3, 5.206391e-1, -2.703334e-2, 5.208881e-1, 3.948e-2
+plane run 1 SYSMAT, roll, -1.290313e1, 0.000000e0, -1.287210e1, 0.000000e0, 2.405e-3
+plane run 1 SYSMAT, Dutch roll, -2.492521e-1, 2.009945e0, -2.562585e-1, 1.773956e0, 1.166e-1
+plane run 1 SYSMAT, spiral, 1.702417e-2, 0.000000e0, 1.708204e-2, 0.000000e0, 3.400e-3
+plane run 1 APPMAT, short period, -7.206623e0, 6.866650e0, -7.198637e0, 6.850577e0, 1.803e-3
+plane run 1 APPMAT, phugoid, -6.897176e-3, 5.206597e-1, -2.705381e-2, 5.208871e-1, 3.871e-2
+plane run 1 APPMAT, roll, -1.365137e1, 0.000000e0, -1.362399e1, 0.000000e0, 2.005e-3
+plane run 1 APPMAT, Dutch roll, -2.515572e-1, 2.011335e0, -2.567347e-1, 1.776128e0, 1.161e-1
+plane run 1 APPMAT, spiral, 1.702029e-2, 0.000000e0, 1.707718e-2, 0.000000e0, 3.342e-3

@@ -1,0 +1,969 @@
+
+ ===================================================
+  Athena Vortex Lattice  Program      Version  3.52
+  Copyright (C) 2002   Mark Drela, Harold Youngren
+
+  This software comes with ABSOLUTELY NO WARRANTY,
+    subject to the GNU General Public License.
+
+  Caveat computor
+ ===================================================
+
+ ** Open error on file: plane
+    Trying alternative: plane.avl
+
+ Reading file: plane.avl  ...
+
+ Configuration: Plane Vanilla                                               
+
+   Building surface: WING                                    
+  
+   Building duplicate image-surface: WING (YDUP)                             
+
+   Building surface: STAB                                    
+  
+   Building duplicate image-surface: STAB (YDUP)                             
+
+   Building surface: FIN                                     
+
+ Mach =    0.0000
+
+    0 Bodies
+    5 Solid surfaces
+   56 Strips
+   56 Vortices
+
+    3 Control variables
+    0 Design parameters
+
+ ---------------------------------------------------------------
+ Trying to read file: plane.mass  ...
+
+ Mass distribution read ...
+
+ Mass        =   0.1773      Munit
+ Mass        =   0.1773      slug
+
+ Ref. x,y,z  =    0.000       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      ft
+
+ Ixx -Ixy -Ixz   |    1.350      -0.000      -0.000      |
+      Iyy -Iyz = |               0.7509      -0.000      |  slug-ft^2
+           Izz   |                            2.095      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.3209E-03  0.5672E-19  |  slug
+           mzz   |                           0.2131E-01  |
+
+ Ixx -Ixy -Ixz   |   0.3208     -0.1141E-17 -0.2256E-02  |
+      Iyy -Iyz = |               0.3530E-01 -0.1171E-19  |  slug-ft^2
+           Izz   |                           0.8543E-02  |
+
+ ---------------------------------------------------------------
+ Trying to read file: plane.run  ...
+
+
+ Run cases read  ...
+    1: -unnamed-                               
+
+
+ ==========================================================
+   Quit    Exit program
+
+  .OPER    Compute operating-point run cases
+  .MODE    Eigenvalue analysis of run cases
+  .TIME    Time-domain calculations
+
+   LOAD f  Read configuration input file
+   MASS f  Read mass distribution file
+   MSHO    Show mass distribution
+   CASE f  Read run case file
+
+   CINI    Clear and initialize run cases
+   MSET i  Apply mass file data to stored run case(s)
+
+  .PLOP    Plotting options
+   NAME s  Specify new configuration name
+
+ AVL   c>             3 Ixx         slug-ft^2                       
+
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       ft/s      slug/ft^3 ft                  Lunit     Lunit     slug      slug-ft^2 slug-ft^2 slug-ft^2
+ >  1  -0.145      0.00     0.391     0.835E-02  0.00      64.5     0.585E-03  0.00      1.00     0.246E-01 0.224     0.177      1.35     0.751      2.10    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+     Parameters of run case 1/1:  -unnamed-                               
+      B  bank      =  0.000      deg
+      E  elevation =  0.000      deg
+      MN Mach no.  =  0.000       
+      V  velocity  =  64.54      ft/s
+      D  air dens. = 0.5846E-03  slug/ft^3
+      G  grav.acc. =  32.18      ft/s^2
+      M  mass      = 0.1773      slug
+      IXX Ixx      =  1.350      slug-ft^2
+      IYY Iyy      = 0.7509      slug-ft^2
+      IZZ Izz      =  2.095      slug-ft^2
+      IXY Ixy      =  0.000      slug-ft^2
+      IYZ Iyz      =  0.000      slug-ft^2
+      IZX Izx      =  0.000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      = 0.2239      Lunit
+      CD CDo       = 0.8350E-02   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+     Parameters of run case 1/1:  -unnamed-                               
+      B  bank      =  0.000      deg
+      E  elevation =  0.000      deg
+      MN Mach no.  =  0.000       
+      V  velocity  =  70.00      ft/s
+      D  air dens. = 0.5846E-03  slug/ft^3
+      G  grav.acc. =  32.18      ft/s^2
+      M  mass      = 0.1773      slug
+      IXX Ixx      =  1.350      slug-ft^2
+      IYY Iyy      = 0.7509      slug-ft^2
+      IZZ Izz      =  2.095      slug-ft^2
+      IXY Ixy      =  0.000      slug-ft^2
+      IYZ Iyz      =  0.000      slug-ft^2
+      IZX Izx      =  0.000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      = 0.2239      Lunit
+      CD CDo       = 0.8350E-02   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>         Value set for all run cases
+
+     Parameters of run case 1/1:  -unnamed-                               
+      B  bank      =  0.000      deg
+      E  elevation =  0.000      deg
+      MN Mach no.  =  0.000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.5846E-03  slug/ft^3
+      G  grav.acc. =  32.18      ft/s^2
+      M  mass      = 0.1773      slug
+      IXX Ixx      =  1.350      slug-ft^2
+      IYY Iyy      = 0.7509      slug-ft^2
+      IZZ Izz      =  2.095      slug-ft^2
+      IXY Ixy      =  0.000      slug-ft^2
+      IYZ Iyz      =  0.000      slug-ft^2
+      IZX Izx      =  0.000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      = 0.2239      Lunit
+      CD CDo       = 0.8350E-02   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+     Parameters of run case 1/1:  -unnamed-                               
+      B  bank      =  0.000      deg
+      E  elevation =  0.000      deg
+      MN Mach no.  =  0.000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.5846E-03  slug/ft^3
+      G  grav.acc. =  32.18      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  1.350      slug-ft^2
+      IYY Iyy      = 0.7509      slug-ft^2
+      IZZ Izz      =  2.095      slug-ft^2
+      IXY Ixy      =  0.000      slug-ft^2
+      IYZ Iyz      =  0.000      slug-ft^2
+      IZX Izx      =  0.000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      = 0.2239      Lunit
+      CD CDo       = 0.8350E-02   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>   Initializing new run case from current one
+
+     Parameters of run case 2/2:  -unnamed-                               
+      B  bank      =  0.000      deg
+      E  elevation =  0.000      deg
+      MN Mach no.  =  0.000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.5846E-03  slug/ft^3
+      G  grav.acc. =  32.18      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  1.350      slug-ft^2
+      IYY Iyy      = 0.7509      slug-ft^2
+      IZZ Izz      =  2.095      slug-ft^2
+      IXY Ixy      =  0.000      slug-ft^2
+      IYZ Iyz      =  0.000      slug-ft^2
+      IZX Izx      =  0.000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      = 0.2239      Lunit
+      CD CDo       = 0.8350E-02   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+     Parameters of run case 2/1:  -unnamed-                               
+      B  bank      =  0.000      deg
+      E  elevation =  0.000      deg
+      MN Mach no.  =  0.000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.5846E-03  slug/ft^3
+      G  grav.acc. =  32.18      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  1.350      slug-ft^2
+      IYY Iyy      = 0.7509      slug-ft^2
+      IZZ Izz      =  2.095      slug-ft^2
+      IXY Ixy      =  0.000      slug-ft^2
+      IYZ Iyz      =  0.000      slug-ft^2
+      IZX Izx      =  0.000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      = 0.2239      Lunit
+      CD CDo       = 0.8350E-02   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+ * Selected new run case is not defined
+
+     Parameters of run case 2/1:  -unnamed-                               
+      B  bank      =  0.000      deg
+      E  elevation =  0.000      deg
+      MN Mach no.  =  0.000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.5846E-03  slug/ft^3
+      G  grav.acc. =  32.18      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  1.350      slug-ft^2
+      IYY Iyy      = 0.7509      slug-ft^2
+      IZZ Izz      =  2.095      slug-ft^2
+      IXY Ixy      =  0.000      slug-ft^2
+      IYZ Iyz      =  0.000      slug-ft^2
+      IZX Izx      =  0.000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      = 0.2239      Lunit
+      CD CDo       = 0.8350E-02   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+      Enter X_cg location   r>  
+      Enter X_cg location   r>         Value set for all run cases
+
+     Parameters of run case 2/1:  -unnamed-                               
+      B  bank      =  0.000      deg
+      E  elevation =  0.000      deg
+      MN Mach no.  =  0.000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.5846E-03  slug/ft^3
+      G  grav.acc. =  32.18      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  1.350      slug-ft^2
+      IYY Iyy      = 0.7509      slug-ft^2
+      IZZ Izz      =  2.095      slug-ft^2
+      IXY Ixy      =  0.000      slug-ft^2
+      IYZ Iyz      =  0.000      slug-ft^2
+      IZX Izx      =  0.000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      = 0.2239      Lunit
+      CD CDo       = 0.8350E-02   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+     Parameters of run case 2/1:  newname                                 
+      B  bank      =  0.000      deg
+      E  elevation =  0.000      deg
+      MN Mach no.  =  0.000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.5846E-03  slug/ft^3
+      G  grav.acc. =  32.18      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  1.350      slug-ft^2
+      IYY Iyy      = 0.7509      slug-ft^2
+      IZZ Izz      =  2.095      slug-ft^2
+      IXY Ixy      =  0.000      slug-ft^2
+      IYZ Iyz      =  0.000      slug-ft^2
+      IZX Izx      =  0.000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      = 0.2239      Lunit
+      CD CDo       = 0.8350E-02   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+     Parameters of run case 2/1:  newname                                 
+      B  bank      =  10.00      deg
+      E  elevation =  0.000      deg
+      MN Mach no.  =  0.000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.5846E-03  slug/ft^3
+      G  grav.acc. =  32.18      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  1.350      slug-ft^2
+      IYY Iyy      = 0.7509      slug-ft^2
+      IZZ Izz      =  2.095      slug-ft^2
+      IXY Ixy      =  0.000      slug-ft^2
+      IYZ Iyz      =  0.000      slug-ft^2
+      IZX Izx      =  0.000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      = 0.2239      Lunit
+      CD CDo       = 0.8350E-02   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+     Parameters of run case 2/1:  newname                                 
+      B  bank      =  10.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  =  0.000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.5846E-03  slug/ft^3
+      G  grav.acc. =  32.18      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  1.350      slug-ft^2
+      IYY Iyy      = 0.7509      slug-ft^2
+      IZZ Izz      =  2.095      slug-ft^2
+      IXY Ixy      =  0.000      slug-ft^2
+      IYZ Iyz      =  0.000      slug-ft^2
+      IZX Izx      =  0.000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      = 0.2239      Lunit
+      CD CDo       = 0.8350E-02   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+     Parameters of run case 2/1:  newname                                 
+      B  bank      =  10.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  = 0.3000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.5846E-03  slug/ft^3
+      G  grav.acc. =  32.18      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  1.350      slug-ft^2
+      IYY Iyy      = 0.7509      slug-ft^2
+      IZZ Izz      =  2.095      slug-ft^2
+      IXY Ixy      =  0.000      slug-ft^2
+      IYZ Iyz      =  0.000      slug-ft^2
+      IZX Izx      =  0.000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      = 0.2239      Lunit
+      CD CDo       = 0.8350E-02   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+     Parameters of run case 2/1:  newname                                 
+      B  bank      =  10.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  = 0.3000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.2000E-02  slug/ft^3
+      G  grav.acc. =  32.18      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  1.350      slug-ft^2
+      IYY Iyy      = 0.7509      slug-ft^2
+      IZZ Izz      =  2.095      slug-ft^2
+      IXY Ixy      =  0.000      slug-ft^2
+      IYZ Iyz      =  0.000      slug-ft^2
+      IZX Izx      =  0.000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      = 0.2239      Lunit
+      CD CDo       = 0.8350E-02   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+     Parameters of run case 2/1:  newname                                 
+      B  bank      =  10.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  = 0.3000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.2000E-02  slug/ft^3
+      G  grav.acc. =  9.810      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  1.350      slug-ft^2
+      IYY Iyy      = 0.7509      slug-ft^2
+      IZZ Izz      =  2.095      slug-ft^2
+      IXY Ixy      =  0.000      slug-ft^2
+      IYZ Iyz      =  0.000      slug-ft^2
+      IZX Izx      =  0.000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      = 0.2239      Lunit
+      CD CDo       = 0.8350E-02   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+     Parameters of run case 2/1:  newname                                 
+      B  bank      =  10.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  = 0.3000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.2000E-02  slug/ft^3
+      G  grav.acc. =  9.810      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  2.000      slug-ft^2
+      IYY Iyy      = 0.7509      slug-ft^2
+      IZZ Izz      =  2.095      slug-ft^2
+      IXY Ixy      =  0.000      slug-ft^2
+      IYZ Iyz      =  0.000      slug-ft^2
+      IZX Izx      =  0.000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      = 0.2239      Lunit
+      CD CDo       = 0.8350E-02   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+     Parameters of run case 2/1:  newname                                 
+      B  bank      =  10.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  = 0.3000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.2000E-02  slug/ft^3
+      G  grav.acc. =  9.810      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  2.000      slug-ft^2
+      IYY Iyy      =  1.000      slug-ft^2
+      IZZ Izz      =  2.095      slug-ft^2
+      IXY Ixy      =  0.000      slug-ft^2
+      IYZ Iyz      =  0.000      slug-ft^2
+      IZX Izx      =  0.000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      = 0.2239      Lunit
+      CD CDo       = 0.8350E-02   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+     Parameters of run case 2/1:  newname                                 
+      B  bank      =  10.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  = 0.3000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.2000E-02  slug/ft^3
+      G  grav.acc. =  9.810      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  2.000      slug-ft^2
+      IYY Iyy      =  1.000      slug-ft^2
+      IZZ Izz      =  3.000      slug-ft^2
+      IXY Ixy      =  0.000      slug-ft^2
+      IYZ Iyz      =  0.000      slug-ft^2
+      IZX Izx      =  0.000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      = 0.2239      Lunit
+      CD CDo       = 0.8350E-02   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+     Parameters of run case 2/1:  newname                                 
+      B  bank      =  10.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  = 0.3000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.2000E-02  slug/ft^3
+      G  grav.acc. =  9.810      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  2.000      slug-ft^2
+      IYY Iyy      =  1.000      slug-ft^2
+      IZZ Izz      =  3.000      slug-ft^2
+      IXY Ixy      = 0.1000      slug-ft^2
+      IYZ Iyz      =  0.000      slug-ft^2
+      IZX Izx      =  0.000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      = 0.2239      Lunit
+      CD CDo       = 0.8350E-02   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+     Parameters of run case 2/1:  newname                                 
+      B  bank      =  10.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  = 0.3000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.2000E-02  slug/ft^3
+      G  grav.acc. =  9.810      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  2.000      slug-ft^2
+      IYY Iyy      =  1.000      slug-ft^2
+      IZZ Izz      =  3.000      slug-ft^2
+      IXY Ixy      = 0.1000      slug-ft^2
+      IYZ Iyz      = 0.2000      slug-ft^2
+      IZX Izx      =  0.000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      = 0.2239      Lunit
+      CD CDo       = 0.8350E-02   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+     Parameters of run case 2/1:  newname                                 
+      B  bank      =  10.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  = 0.3000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.2000E-02  slug/ft^3
+      G  grav.acc. =  9.810      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  2.000      slug-ft^2
+      IYY Iyy      =  1.000      slug-ft^2
+      IZZ Izz      =  3.000      slug-ft^2
+      IXY Ixy      = 0.1000      slug-ft^2
+      IYZ Iyz      = 0.2000      slug-ft^2
+      IZX Izx      = 0.3000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      = 0.2239      Lunit
+      CD CDo       = 0.8350E-02   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+     Parameters of run case 2/1:  newname                                 
+      B  bank      =  10.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  = 0.3000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.2000E-02  slug/ft^3
+      G  grav.acc. =  9.810      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  2.000      slug-ft^2
+      IYY Iyy      =  1.000      slug-ft^2
+      IZZ Izz      =  3.000      slug-ft^2
+      IXY Ixy      = 0.1000      slug-ft^2
+      IYZ Iyz      = 0.2000      slug-ft^2
+      IZX Izx      = 0.3000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      = 0.1000      Lunit
+      Z  Z_cg      = 0.2239      Lunit
+      CD CDo       = 0.8350E-02   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+     Parameters of run case 2/1:  newname                                 
+      B  bank      =  10.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  = 0.3000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.2000E-02  slug/ft^3
+      G  grav.acc. =  9.810      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  2.000      slug-ft^2
+      IYY Iyy      =  1.000      slug-ft^2
+      IZZ Izz      =  3.000      slug-ft^2
+      IXY Ixy      = 0.1000      slug-ft^2
+      IYZ Iyz      = 0.2000      slug-ft^2
+      IZX Izx      = 0.3000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      = 0.1000      Lunit
+      Z  Z_cg      = 0.2000      Lunit
+      CD CDo       = 0.8350E-02   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+     Parameters of run case 2/1:  newname                                 
+      B  bank      =  10.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  = 0.3000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.2000E-02  slug/ft^3
+      G  grav.acc. =  9.810      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  2.000      slug-ft^2
+      IYY Iyy      =  1.000      slug-ft^2
+      IZZ Izz      =  3.000      slug-ft^2
+      IXY Ixy      = 0.1000      slug-ft^2
+      IYZ Iyz      = 0.2000      slug-ft^2
+      IZX Izx      = 0.3000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      = 0.1000      Lunit
+      Z  Z_cg      = 0.2000      Lunit
+      CD CDo       = 0.1000E-01   
+      LA dCL_a     =  0.000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+     Parameters of run case 2/1:  newname                                 
+      B  bank      =  10.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  = 0.3000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.2000E-02  slug/ft^3
+      G  grav.acc. =  9.810      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  2.000      slug-ft^2
+      IYY Iyy      =  1.000      slug-ft^2
+      IZZ Izz      =  3.000      slug-ft^2
+      IXY Ixy      = 0.1000      slug-ft^2
+      IYZ Iyz      = 0.2000      slug-ft^2
+      IZX Izx      = 0.3000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      = 0.1000      Lunit
+      Z  Z_cg      = 0.2000      Lunit
+      CD CDo       = 0.1000E-01   
+      LA dCL_a     = 0.1000       
+      LU dCL_u     =  0.000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+     Parameters of run case 2/1:  newname                                 
+      B  bank      =  10.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  = 0.3000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.2000E-02  slug/ft^3
+      G  grav.acc. =  9.810      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  2.000      slug-ft^2
+      IYY Iyy      =  1.000      slug-ft^2
+      IZZ Izz      =  3.000      slug-ft^2
+      IXY Ixy      = 0.1000      slug-ft^2
+      IYZ Iyz      = 0.2000      slug-ft^2
+      IZX Izx      = 0.3000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      = 0.1000      Lunit
+      Z  Z_cg      = 0.2000      Lunit
+      CD CDo       = 0.1000E-01   
+      LA dCL_a     = 0.1000       
+      LU dCL_u     = 0.2000       
+      MA dCM_a     =  0.000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+     Parameters of run case 2/1:  newname                                 
+      B  bank      =  10.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  = 0.3000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.2000E-02  slug/ft^3
+      G  grav.acc. =  9.810      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  2.000      slug-ft^2
+      IYY Iyy      =  1.000      slug-ft^2
+      IZZ Izz      =  3.000      slug-ft^2
+      IXY Ixy      = 0.1000      slug-ft^2
+      IYZ Iyz      = 0.2000      slug-ft^2
+      IZX Izx      = 0.3000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      = 0.1000      Lunit
+      Z  Z_cg      = 0.2000      Lunit
+      CD CDo       = 0.1000E-01   
+      LA dCL_a     = 0.1000       
+      LU dCL_u     = 0.2000       
+      MA dCM_a     = 0.3000       
+      MU dCM_u     =  0.000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+     Parameters of run case 2/1:  newname                                 
+      B  bank      =  10.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  = 0.3000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.2000E-02  slug/ft^3
+      G  grav.acc. =  9.810      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  2.000      slug-ft^2
+      IYY Iyy      =  1.000      slug-ft^2
+      IZZ Izz      =  3.000      slug-ft^2
+      IXY Ixy      = 0.1000      slug-ft^2
+      IYZ Iyz      = 0.2000      slug-ft^2
+      IZX Izx      = 0.3000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      = 0.1000      Lunit
+      Z  Z_cg      = 0.2000      Lunit
+      CD CDo       = 0.1000E-01   
+      LA dCL_a     = 0.1000       
+      LU dCL_u     = 0.2000       
+      MA dCM_a     = 0.3000       
+      MU dCM_u     = 0.4000       
+
+     Enter parameter, value  (or  # - + N )   c>       * Must have  -90 < bank < +90
+
+      Enter bank angle   r>       * Must have  -90 < bank < +90
+
+      Enter bank angle   r>  
+     Parameters of run case 2/1:  newname                                 
+      B  bank      =  20.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  = 0.3000       
+      V  velocity  =  80.00      ft/s
+      D  air dens. = 0.2000E-02  slug/ft^3
+      G  grav.acc. =  9.810      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  2.000      slug-ft^2
+      IYY Iyy      =  1.000      slug-ft^2
+      IZZ Izz      =  3.000      slug-ft^2
+      IXY Ixy      = 0.1000      slug-ft^2
+      IYZ Iyz      = 0.2000      slug-ft^2
+      IZX Izx      = 0.3000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      = 0.1000      Lunit
+      Z  Z_cg      = 0.2000      Lunit
+      CD CDo       = 0.1000E-01   
+      LA dCL_a     = 0.1000       
+      LU dCL_u     = 0.2000       
+      MA dCM_a     = 0.3000       
+      MU dCM_u     = 0.4000       
+
+     Enter parameter, value  (or  # - + N )   c>       * Must have  V > 0
+
+      Enter velocity   r>       * Must have  V > 0
+
+      Enter velocity   r>  
+     Parameters of run case 2/1:  newname                                 
+      B  bank      =  20.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  = 0.3000       
+      V  velocity  =  60.00      ft/s
+      D  air dens. = 0.2000E-02  slug/ft^3
+      G  grav.acc. =  9.810      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  2.000      slug-ft^2
+      IYY Iyy      =  1.000      slug-ft^2
+      IZZ Izz      =  3.000      slug-ft^2
+      IXY Ixy      = 0.1000      slug-ft^2
+      IYZ Iyz      = 0.2000      slug-ft^2
+      IZX Izx      = 0.3000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      = 0.1000      Lunit
+      Z  Z_cg      = 0.2000      Lunit
+      CD CDo       = 0.1000E-01   
+      LA dCL_a     = 0.1000       
+      LU dCL_u     = 0.2000       
+      MA dCM_a     = 0.3000       
+      MU dCM_u     = 0.4000       
+
+     Enter parameter, value  (or  # - + N )   c>        * Unrecognized parameter
+
+     Parameters of run case 2/1:  newname                                 
+      B  bank      =  20.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  = 0.3000       
+      V  velocity  =  60.00      ft/s
+      D  air dens. = 0.2000E-02  slug/ft^3
+      G  grav.acc. =  9.810      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  2.000      slug-ft^2
+      IYY Iyy      =  1.000      slug-ft^2
+      IZZ Izz      =  3.000      slug-ft^2
+      IXY Ixy      = 0.1000      slug-ft^2
+      IYZ Iyz      = 0.2000      slug-ft^2
+      IZX Izx      = 0.3000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      = 0.1000      Lunit
+      Z  Z_cg      = 0.2000      Lunit
+      CD CDo       = 0.1000E-01   
+      LA dCL_a     = 0.1000       
+      LU dCL_u     = 0.2000       
+      MA dCM_a     = 0.3000       
+      MU dCM_u     = 0.4000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+ Enter run case name:  newname                                 
+
+     Parameters of run case 2/1:  other name                              
+      B  bank      =  20.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  = 0.3000       
+      V  velocity  =  60.00      ft/s
+      D  air dens. = 0.2000E-02  slug/ft^3
+      G  grav.acc. =  9.810      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  2.000      slug-ft^2
+      IYY Iyy      =  1.000      slug-ft^2
+      IZZ Izz      =  3.000      slug-ft^2
+      IXY Ixy      = 0.1000      slug-ft^2
+      IYZ Iyz      = 0.2000      slug-ft^2
+      IZX Izx      = 0.3000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      = 0.1000      Lunit
+      Z  Z_cg      = 0.2000      Lunit
+      CD CDo       = 0.1000E-01   
+      LA dCL_a     = 0.1000       
+      LU dCL_u     = 0.2000       
+      MA dCM_a     = 0.3000       
+      MU dCM_u     = 0.4000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+      Enter Z_cg location   r>  
+      Enter Z_cg location   r>         Value set for all run cases
+
+     Parameters of run case 2/1:  other name                              
+      B  bank      =  20.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  = 0.3000       
+      V  velocity  =  60.00      ft/s
+      D  air dens. = 0.2000E-02  slug/ft^3
+      G  grav.acc. =  9.810      ft/s^2
+      M  mass      = 0.2000      slug
+      IXX Ixx      =  2.000      slug-ft^2
+      IYY Iyy      =  1.000      slug-ft^2
+      IZZ Izz      =  3.000      slug-ft^2
+      IXY Ixy      = 0.1000      slug-ft^2
+      IYZ Iyz      = 0.2000      slug-ft^2
+      IZX Izx      = 0.3000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      = 0.1000      Lunit
+      Z  Z_cg      = 0.2000      Lunit
+      CD CDo       = 0.1000E-01   
+      LA dCL_a     = 0.1000       
+      LU dCL_u     = 0.2000       
+      MA dCM_a     = 0.3000       
+      MU dCM_u     = 0.4000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+      Enter mass   r>  
+     Parameters of run case 2/1:  other name                              
+      B  bank      =  20.00      deg
+      E  elevation =  5.000      deg
+      MN Mach no.  = 0.3000       
+      V  velocity  =  60.00      ft/s
+      D  air dens. = 0.2000E-02  slug/ft^3
+      G  grav.acc. =  9.810      ft/s^2
+      M  mass      = 0.2500      slug
+      IXX Ixx      =  2.000      slug-ft^2
+      IYY Iyy      =  1.000      slug-ft^2
+      IZZ Izz      =  3.000      slug-ft^2
+      IXY Ixy      = 0.1000      slug-ft^2
+      IYZ Iyz      = 0.2000      slug-ft^2
+      IZX Izx      = 0.3000      slug-ft^2
+      X  X_cg      = 0.2463E-01  Lunit
+      Y  Y_cg      = 0.1000      Lunit
+      Z  Z_cg      = 0.2000      Lunit
+      CD CDo       = 0.1000E-01   
+      LA dCL_a     = 0.1000       
+      LU dCL_u     = 0.2000       
+      MA dCM_a     = 0.3000       
+      MU dCM_u     = 0.4000       
+
+     Enter parameter, value  (or  # - + N )   c>  
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       ft/s      slug/ft^3 ft                  Lunit     Lunit     slug      slug-ft^2 slug-ft^2 slug-ft^2
+ >  1  -0.145      0.00     0.391     0.835E-02  0.00      80.0     0.585E-03  0.00      1.00      50.0     0.300     0.200      1.35     0.751      2.10    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ AVL   c>  

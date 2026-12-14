@@ -1,0 +1,1095 @@
+
+ ===================================================
+  Athena Vortex Lattice  Program      Version  3.52
+  Copyright (C) 2002   Mark Drela, Harold Youngren
+
+  This software comes with ABSOLUTELY NO WARRANTY,
+    subject to the GNU General Public License.
+
+  Caveat computor
+ ===================================================
+
+ ** Open error on file: supra
+    Trying alternative: supra.avl
+
+ Reading file: supra.avl  ...
+
+ Configuration: Supra 3.4m F3J                                              
+
+   Building body: Fuse pod                                
+     Reading body shape from file: fuseSupra.dat
+
+   Building surface: Inner Wing                              
+     Reading airfoil from file: ag40d.dat
+     Reading airfoil from file: ag41d.dat
+  
+   Building duplicate image-surface: Inner Wing (YDUP)                       
+
+   Building surface: Outer Wing                              
+     Reading airfoil from file: ag41d.dat
+     Reading airfoil from file: ag42d.dat
+     Reading airfoil from file: ag42d.dat
+     Reading airfoil from file: ag43d.dat
+     Reading airfoil from file: ag43d.dat
+  
+   Building duplicate image-surface: Outer Wing (YDUP)                       
+
+   Building surface: Stab                                    
+  
+   Building duplicate image-surface: Stab (YDUP)                             
+
+   Building surface: Fin                                     
+
+ Mach =    0.0000
+
+    1 Bodies
+    7 Solid surfaces
+   88 Strips
+  604 Vortices
+
+    4 Control variables
+    1 Design parameters
+
+ ---------------------------------------------------------------
+ Trying to read file: supra.mass  ...
+
+ Mass distribution read ...
+
+ Mass        =    1358.      Munit
+ Mass        =    1.358      kg
+
+ Ref. x,y,z  =    3.750       0.000       1.500      Lunit
+ C.G. x,y,z  =    3.750       0.000       1.604      Lunit
+ C.G. x,y,z  =   0.9524E-01   0.000      0.4073E-01  m
+
+ Ixx -Ixy -Ixz   |   0.4858     -0.9703E-04 -0.3206E-02  |
+      Iyy -Iyz = |               0.1008      -0.000      |  kg-m^2
+           Izz   |                           0.5829      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.8131E-02  0.1330E-17  |  kg
+           mzz   |                           0.1399      |
+
+ Ixx -Ixy -Ixz   |   0.8764E-01  0.2905E-18 -0.2059E-02  |
+      Iyy -Iyz = |               0.6483E-02  0.5575E-20  |  kg-m^2
+           Izz   |                           0.9843E-02  |
+
+ ---------------------------------------------------------------
+ Trying to read file: supra.run  ...
+
+
+ Run cases read  ...
+    1: 0 deg bank                              
+    2: 0 deg bank                              
+    3: 0 deg bank                              
+    4: 0 deg bank                              
+    5: 0 deg bank                              
+
+
+ ==========================================================
+   Quit    Exit program
+
+  .OPER    Compute operating-point run cases
+  .MODE    Eigenvalue analysis of run cases
+  .TIME    Time-domain calculations
+
+   LOAD f  Read configuration input file
+   MASS f  Read mass distribution file
+   MSHO    Show mass distribution
+   CASE f  Read run case file
+
+   CINI    Clear and initialize run cases
+   MSET i  Apply mass file data to stored run case(s)
+
+  .PLOP    Plotting options
+   NAME s  Specify new configuration name
+
+ AVL   c>  
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+     .. setting new turn radius for run case  1
+     .. setting new load factor for run case  1
+
+     Setup of trimmed run case 1/5:  0 deg bank                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  0.000      deg
+      C  CL         = 0.7000       
+      V  velocity   =  6.548      m/s
+      M  mass       =  1.250      kg
+      D  air dens.  =  1.225      kg/m^3
+      G  grav.acc.  =  9.810      m/s^2
+         turn rad.  =  0.000      m
+         load fac.  =  1.000       
+      X  X_cg       =  3.750      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>       .. setting new velocity for run case  1
+     .. setting new turn radius for run case  1
+     .. setting new load factor for run case  1
+
+     Setup of trimmed run case 1/5:  0 deg bank                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  30.00      deg
+      C  CL         = 0.7000       
+      V  velocity   =  7.037      m/s
+      M  mass       =  1.250      kg
+      D  air dens.  =  1.225      kg/m^3
+      G  grav.acc.  =  9.810      m/s^2
+         turn rad.  =  8.742      m
+         load fac.  =  1.155       
+      X  X_cg       =  3.750      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>       .. setting new velocity for run case  1
+     .. setting new turn radius for run case  1
+     .. setting new load factor for run case  1
+
+     Setup of trimmed run case 1/5:  0 deg bank                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  30.00      deg
+      C  CL         = 0.8000       
+      V  velocity   =  6.582      m/s
+      M  mass       =  1.250      kg
+      D  air dens.  =  1.225      kg/m^3
+      G  grav.acc.  =  9.810      m/s^2
+         turn rad.  =  7.649      m
+         load fac.  =  1.155       
+      X  X_cg       =  3.750      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>       .. setting new CL for run case  1
+     .. setting new turn radius for run case  1
+     .. setting new load factor for run case  1
+
+     Setup of trimmed run case 1/5:  0 deg bank                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  30.00      deg
+      C  CL         = 0.8665E-01   
+      V  velocity   =  20.00      m/s
+      M  mass       =  1.250      kg
+      D  air dens.  =  1.225      kg/m^3
+      G  grav.acc.  =  9.810      m/s^2
+         turn rad.  =  70.62      m
+         load fac.  =  1.155       
+      X  X_cg       =  3.750      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>       .. setting new velocity for run case  1
+     .. setting new turn radius for run case  1
+     .. setting new load factor for run case  1
+
+     Setup of trimmed run case 1/5:  0 deg bank                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  30.00      deg
+      C  CL         = 0.8665E-01   
+      V  velocity   =  126.5      m/s
+      M  mass       =  50.00      kg
+      D  air dens.  =  1.225      kg/m^3
+      G  grav.acc.  =  9.810      m/s^2
+         turn rad.  =  2825.      m
+         load fac.  =  1.155       
+      X  X_cg       =  3.750      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>       .. setting new velocity for run case  1
+     .. setting new turn radius for run case  1
+     .. setting new load factor for run case  1
+
+     Setup of trimmed run case 1/5:  0 deg bank                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  30.00      deg
+      C  CL         = 0.8665E-01   
+      V  velocity   =  133.5      m/s
+      M  mass       =  50.00      kg
+      D  air dens.  =  1.100      kg/m^3
+      G  grav.acc.  =  9.810      m/s^2
+         turn rad.  =  3145.      m
+         load fac.  =  1.155       
+      X  X_cg       =  3.750      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>       .. setting new velocity for run case  1
+     .. setting new turn radius for run case  1
+     .. setting new load factor for run case  1
+
+     Setup of trimmed run case 1/5:  0 deg bank                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  30.00      deg
+      C  CL         = 0.8665E-01   
+      V  velocity   =  132.7      m/s
+      M  mass       =  50.00      kg
+      D  air dens.  =  1.100      kg/m^3
+      G  grav.acc.  =  9.700      m/s^2
+         turn rad.  =  3145.      m
+         load fac.  =  1.155       
+      X  X_cg       =  3.750      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>   Turn radius not specifiable for this trim case
+
+     Setup of trimmed run case 1/5:  0 deg bank                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  30.00      deg
+      C  CL         = 0.8665E-01   
+      V  velocity   =  132.7      m/s
+      M  mass       =  50.00      kg
+      D  air dens.  =  1.100      kg/m^3
+      G  grav.acc.  =  9.700      m/s^2
+         turn rad.  =  3145.      m
+         load fac.  =  1.155       
+      X  X_cg       =  3.750      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>   Load factor not specifiable for this trim case
+
+     Setup of trimmed run case 1/5:  0 deg bank                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  30.00      deg
+      C  CL         = 0.8665E-01   
+      V  velocity   =  132.7      m/s
+      M  mass       =  50.00      kg
+      D  air dens.  =  1.100      kg/m^3
+      G  grav.acc.  =  9.700      m/s^2
+         turn rad.  =  3145.      m
+         load fac.  =  1.155       
+      X  X_cg       =  3.750      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>       .. setting new x_cg for run case  1
+     .. setting new turn radius for run case  1
+     .. setting new load factor for run case  1
+
+     Setup of trimmed run case 1/5:  0 deg bank                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  30.00      deg
+      C  CL         = 0.8665E-01   
+      V  velocity   =  132.7      m/s
+      M  mass       =  50.00      kg
+      D  air dens.  =  1.100      kg/m^3
+      G  grav.acc.  =  9.700      m/s^2
+         turn rad.  =  3145.      m
+         load fac.  =  1.155       
+      X  X_cg       =  3.100      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>       .. setting new y_cg for run case  1
+     .. setting new turn radius for run case  1
+     .. setting new load factor for run case  1
+
+     Setup of trimmed run case 1/5:  0 deg bank                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  30.00      deg
+      C  CL         = 0.8665E-01   
+      V  velocity   =  132.7      m/s
+      M  mass       =  50.00      kg
+      D  air dens.  =  1.100      kg/m^3
+      G  grav.acc.  =  9.700      m/s^2
+         turn rad.  =  3145.      m
+         load fac.  =  1.155       
+      X  X_cg       =  3.100      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>       .. setting new z_cg for run case  1
+     .. setting new turn radius for run case  1
+     .. setting new load factor for run case  1
+
+     Setup of trimmed run case 1/5:  0 deg bank                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  30.00      deg
+      C  CL         = 0.8665E-01   
+      V  velocity   =  132.7      m/s
+      M  mass       =  50.00      kg
+      D  air dens.  =  1.100      kg/m^3
+      G  grav.acc.  =  9.700      m/s^2
+         turn rad.  =  3145.      m
+         load fac.  =  1.155       
+      X  X_cg       =  3.100      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       = 0.2000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>       .. setting new CDo for run case  1
+     .. setting new turn radius for run case  1
+     .. setting new load factor for run case  1
+
+     Setup of trimmed run case 1/5:  0 deg bank                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  30.00      deg
+      C  CL         = 0.8665E-01   
+      V  velocity   =  132.7      m/s
+      M  mass       =  50.00      kg
+      D  air dens.  =  1.100      kg/m^3
+      G  grav.acc.  =  9.700      m/s^2
+         turn rad.  =  3145.      m
+         load fac.  =  1.155       
+      X  X_cg       =  3.100      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       = 0.2000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>       * Must have  -90 < bank < +90
+
+      Enter bank angle   r>  
+      Enter bank angle   r>       .. setting new velocity for run case  1
+     .. setting new turn radius for run case  1
+     .. setting new load factor for run case  1
+
+     Setup of trimmed run case 1/5:  0 deg bank                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  20.00      deg
+      C  CL         = 0.8665E-01   
+      V  velocity   =  127.4      m/s
+      M  mass       =  50.00      kg
+      D  air dens.  =  1.100      kg/m^3
+      G  grav.acc.  =  9.700      m/s^2
+         turn rad.  =  4598.      m
+         load fac.  =  1.064       
+      X  X_cg       =  3.100      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       = 0.2000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>       * Must have  CL > 0
+
+      Enter CL   r>       * Must have  CL > 0
+
+      Enter CL   r>       .. setting new velocity for run case  1
+     .. setting new turn radius for run case  1
+     .. setting new load factor for run case  1
+
+     Setup of trimmed run case 1/5:  0 deg bank                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  20.00      deg
+      C  CL         = 0.7000       
+      V  velocity   =  44.83      m/s
+      M  mass       =  50.00      kg
+      D  air dens.  =  1.100      kg/m^3
+      G  grav.acc.  =  9.700      m/s^2
+         turn rad.  =  569.2      m
+         load fac.  =  1.064       
+      X  X_cg       =  3.100      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       = 0.2000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>  
+      Enter velocity   r>       .. setting new CL for run case  1
+     .. setting new turn radius for run case  1
+     .. setting new load factor for run case  1
+
+     Setup of trimmed run case 1/5:  0 deg bank                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  20.00      deg
+      C  CL         =  2.251       
+      V  velocity   =  25.00      m/s
+      M  mass       =  50.00      kg
+      D  air dens.  =  1.100      kg/m^3
+      G  grav.acc.  =  9.700      m/s^2
+         turn rad.  =  177.0      m
+         load fac.  =  1.064       
+      X  X_cg       =  3.100      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       = 0.2000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>       .. setting new velocity for run case  1
+     .. setting new turn radius for run case  1
+     .. setting new load factor for run case  1
+     .. setting new velocity for run case  2
+     .. setting new turn radius for run case  2
+     .. setting new load factor for run case  2
+     .. setting new velocity for run case  3
+     .. setting new turn radius for run case  3
+     .. setting new load factor for run case  3
+     .. setting new velocity for run case  4
+     .. setting new turn radius for run case  4
+     .. setting new load factor for run case  4
+     .. setting new velocity for run case  5
+     .. setting new turn radius for run case  5
+     .. setting new load factor for run case  5
+
+     Setup of trimmed run case 1/5:  0 deg bank                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  10.00      deg
+      C  CL         =  2.251       
+      V  velocity   =  24.42      m/s
+      M  mass       =  50.00      kg
+      D  air dens.  =  1.100      kg/m^3
+      G  grav.acc.  =  9.700      m/s^2
+         turn rad.  =  348.7      m
+         load fac.  =  1.015       
+      X  X_cg       =  3.100      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       = 0.2000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>        * Unrecognized parameter
+
+     Setup of trimmed run case 1/5:  0 deg bank                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  10.00      deg
+      C  CL         =  2.251       
+      V  velocity   =  24.42      m/s
+      M  mass       =  50.00      kg
+      D  air dens.  =  1.100      kg/m^3
+      G  grav.acc.  =  9.700      m/s^2
+         turn rad.  =  348.7      m
+         load fac.  =  1.015       
+      X  X_cg       =  3.100      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       = 0.2000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>  
+ * Selected new run case is not defined
+
+     Setup of trimmed run case 1/5:  0 deg bank                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  10.00      deg
+      C  CL         =  2.251       
+      V  velocity   =  24.42      m/s
+      M  mass       =  50.00      kg
+      D  air dens.  =  1.100      kg/m^3
+      G  grav.acc.  =  9.700      m/s^2
+         turn rad.  =  348.7      m
+         load fac.  =  1.015       
+      X  X_cg       =  3.100      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       = 0.2000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>  
+     .. setting new turn radius for run case  2
+     .. setting new load factor for run case  2
+
+     Setup of trimmed run case 2/5:  0 deg bank                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  10.00      deg
+      C  CL         = 0.5000       
+      V  velocity   =  7.808      m/s
+      M  mass       =  1.250      kg
+      D  air dens.  =  1.225      kg/m^3
+      G  grav.acc.  =  9.810      m/s^2
+         turn rad.  =  35.24      m
+         load fac.  =  1.015       
+      X  X_cg       =  3.750      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>   Initializing new run case from current one
+
+     .. setting new turn radius for run case  3
+     .. setting new load factor for run case  3
+
+     Setup of trimmed run case 3/6:  0 deg bank                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  10.00      deg
+      C  CL         = 0.5000       
+      V  velocity   =  7.808      m/s
+      M  mass       =  1.250      kg
+      D  air dens.  =  1.225      kg/m^3
+      G  grav.acc.  =  9.810      m/s^2
+         turn rad.  =  35.24      m
+         load fac.  =  1.015       
+      X  X_cg       =  3.750      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>  
+     .. setting new turn radius for run case  3
+     .. setting new load factor for run case  3
+
+     Setup of trimmed run case 3/5:  0 deg bank                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  10.00      deg
+      C  CL         = 0.3500       
+      V  velocity   =  9.332      m/s
+      M  mass       =  1.250      kg
+      D  air dens.  =  1.225      kg/m^3
+      G  grav.acc.  =  9.810      m/s^2
+         turn rad.  =  50.34      m
+         load fac.  =  1.015       
+      X  X_cg       =  3.750      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>  
+ Enter run case name:  0 deg bank                              
+     .. setting new turn radius for run case  3
+     .. setting new load factor for run case  3
+
+     Setup of trimmed run case 3/5:  trim case                               
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  10.00      deg
+      C  CL         = 0.3500       
+      V  velocity   =  9.332      m/s
+      M  mass       =  1.250      kg
+      D  air dens.  =  1.225      kg/m^3
+      G  grav.acc.  =  9.810      m/s^2
+         turn rad.  =  50.34      m
+         load fac.  =  1.015       
+      X  X_cg       =  3.750      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>       .. setting new turn radius for run case  3
+     .. setting new load factor for run case  3
+
+     Setup of trimmed run case 3/5:  other name                              
+     (level or banked horizontal flight)
+     =================================================
+      B  bank angle =  10.00      deg
+      C  CL         = 0.3500       
+      V  velocity   =  9.332      m/s
+      M  mass       =  1.250      kg
+      D  air dens.  =  1.225      kg/m^3
+      G  grav.acc.  =  9.810      m/s^2
+         turn rad.  =  50.34      m
+         load fac.  =  1.015       
+      X  X_cg       =  3.750      Lunit
+      Y  Y_cg       =  0.000      Lunit
+      Z  Z_cg       =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>  
+ Operation of run case 3/5:  other name                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  CL          =  0.3500         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =  0.3329E-03     
+  Y aw   rate   ->  rb/2V       =  0.3326E-01     
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 3/5)   c>  
+
+     Setup of trimmed run case 3/5:  other name                              
+     (steady pitch rate - looping flight)
+     =================================================
+      C  CL        = 0.3500       
+      V  velocity  =  9.332      m/s
+      M  mass      =  1.250      kg
+      D  air dens. =  1.225      kg/m^3
+      G  grav.acc. =  9.810      m/s^2
+      R  turn rad. =  50.34      m
+      L  load fac. =  1.015       
+      X  X_cg      =  3.750      Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>       .. setting new CL for run case  3
+     .. setting new load factor for run case  3
+
+     Setup of trimmed run case 3/5:  other name                              
+     (steady pitch rate - looping flight)
+     =================================================
+      C  CL        = 0.1020E-01   
+      V  velocity  =  9.332      m/s
+      M  mass      =  1.250      kg
+      D  air dens. =  1.225      kg/m^3
+      G  grav.acc. =  9.810      m/s^2
+      R  turn rad. =  300.0      m
+      L  load fac. = 0.2959E-01   
+      X  X_cg      =  3.750      Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>       .. setting new velocity for run case  3
+
+     Setup of trimmed run case 3/5:  other name                              
+     (steady pitch rate - looping flight)
+     =================================================
+      C  CL        = 0.1020E-01   
+      V  velocity  =  76.72      m/s
+      M  mass      =  1.250      kg
+      D  air dens. =  1.225      kg/m^3
+      G  grav.acc. =  9.810      m/s^2
+      R  turn rad. =  300.0      m
+      L  load fac. =  2.000       
+      X  X_cg      =  3.750      Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>   Bank angle not used for this trim case
+
+     Setup of trimmed run case 3/5:  other name                              
+     (steady pitch rate - looping flight)
+     =================================================
+      C  CL        = 0.1020E-01   
+      V  velocity  =  76.72      m/s
+      M  mass      =  1.250      kg
+      D  air dens. =  1.225      kg/m^3
+      G  grav.acc. =  9.810      m/s^2
+      R  turn rad. =  300.0      m
+      L  load fac. =  2.000       
+      X  X_cg      =  3.750      Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>       .. setting new turn radius for run case  3
+     .. setting new load factor for run case  3
+
+     Setup of trimmed run case 3/5:  other name                              
+     (steady pitch rate - looping flight)
+     =================================================
+      C  CL        =  1.000       
+      V  velocity  =  76.72      m/s
+      M  mass      =  1.250      kg
+      D  air dens. =  1.225      kg/m^3
+      G  grav.acc. =  9.810      m/s^2
+      R  turn rad. =  3.060      m
+      L  load fac. =  196.1       
+      X  X_cg      =  3.750      Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>       .. setting new load factor for run case  3
+
+     Setup of trimmed run case 3/5:  other name                              
+     (steady pitch rate - looping flight)
+     =================================================
+      C  CL        =  1.000       
+      V  velocity  =  30.00      m/s
+      M  mass      =  1.250      kg
+      D  air dens. =  1.225      kg/m^3
+      G  grav.acc. =  9.810      m/s^2
+      R  turn rad. =  3.060      m
+      L  load fac. =  29.98       
+      X  X_cg      =  3.750      Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>       .. setting new turn radius for run case  1
+     .. setting new load factor for run case  1
+     .. setting new turn radius for run case  2
+     .. setting new load factor for run case  2
+     .. setting new turn radius for run case  3
+     .. setting new load factor for run case  3
+     .. setting new turn radius for run case  4
+     .. setting new load factor for run case  4
+     .. setting new turn radius for run case  5
+     .. setting new load factor for run case  5
+
+     Setup of trimmed run case 3/5:  other name                              
+     (steady pitch rate - looping flight)
+     =================================================
+      C  CL        =  1.000       
+      V  velocity  =  30.00      m/s
+      M  mass      =  40.00      kg
+      D  air dens. =  1.225      kg/m^3
+      G  grav.acc. =  9.810      m/s^2
+      R  turn rad. =  97.90      m
+      L  load fac. = 0.9371       
+      X  X_cg      =  3.750      Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>  
+
+     Setup of trimmed run case 3/5:  other name                              
+     (steady pitch rate - looping flight)
+     =================================================
+      C  CL        =  1.000       
+      V  velocity  =  30.00      m/s
+      M  mass      =  40.00      kg
+      D  air dens. =  1.225      kg/m^3
+      G  grav.acc. =  9.810      m/s^2
+      R  turn rad. =  97.90      m
+      L  load fac. = 0.9371       
+      X  X_cg      =  3.750      Lunit
+      Y  Y_cg      =  0.000      Lunit
+      Z  Z_cg      =  0.000      Lunit
+
+     Enter parameter, value  (or  # - + N )   c>  
+ Operation of run case 3/5:  other name                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  CL          =   1.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =  0.9859E-03     
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 3/5)   c>  
+ ---------------------------------------------
+ Run case  1:  0 deg bank                              
+
+ alpha        ->  CL          =   2.25074    
+ beta         ->  beta        =   0.00000    
+ pb/2V        ->  pb/2V       =   0.00000    
+ qc/2V        ->  qc/2V       =  0.199266E-02
+ rb/2V        ->  rb/2V       =   0.00000    
+ flap         ->  flap        =   0.00000    
+ aileron      ->  Cl roll mom =   0.00000    
+ elevator     ->  Cm pitchmom =   0.00000    
+ rudder       ->  Cn yaw  mom =   0.00000    
+
+ alpha     =   3.70978     deg                             
+ beta      =   0.00000     deg                             
+ pb/2V     = -0.556003E-33                                 
+ qc/2V     =   0.00000                                     
+ rb/2V     = -0.409047E-34                                 
+ CL        =   2.25074                                     
+ CDo       =  0.200000E-01                                 
+ bank      =   10.0000     deg                             
+ elevation =   0.00000     deg                             
+ heading   =   0.00000     deg                             
+ Mach      =   0.00000                                     
+ velocity  =   24.4206     m/s                             
+ density   =   1.10000     kg/m^3                          
+ grav.acc. =   9.70000     m/s^2                           
+ turn_rad. =   48.4378     m                               
+ load_fac. =   1.26928                                     
+ X_cg      =   3.10000     Lunit                           
+ Y_cg      =   0.00000     Lunit                           
+ Z_cg      =  0.200000     Lunit                           
+ mass      =   40.0000     kg                              
+ Ixx       =  0.474178     kg-m^2                          
+ Iyy       =  0.957865E-01 kg-m^2                          
+ Izz       =  0.566328     kg-m^2                          
+ Ixy       =  0.690336E-09 kg-m^2                          
+ Iyz       =   0.00000     kg-m^2                          
+ Izx       = -0.265910E-02 kg-m^2                          
+ visc CL_a =   0.00000                                     
+ visc CL_u =   0.00000                                     
+ visc CM_a =   0.00000                                     
+ visc CM_u =   0.00000                                     
+
+ ---------------------------------------------
+ Run case  2:  0 deg bank                              
+
+ alpha        ->  CL          =  0.500000    
+ beta         ->  beta        =   0.00000    
+ pb/2V        ->  pb/2V       =   0.00000    
+ qc/2V        ->  qc/2V       =  0.492971E-03
+ rb/2V        ->  rb/2V       =   0.00000    
+ flap         ->  flap        =   0.00000    
+ aileron      ->  Cl roll mom =   0.00000    
+ elevator     ->  Cm pitchmom =   0.00000    
+ rudder       ->  Cn yaw  mom =   0.00000    
+
+ alpha     =   1.71749     deg                             
+ beta      =   0.00000     deg                             
+ pb/2V     =  0.977659E-33                                 
+ qc/2V     =   0.00000                                     
+ rb/2V     =  0.561171E-33                                 
+ CL        =  0.500000                                     
+ CDo       =  0.150000E-01                                 
+ bank      =   10.0000     deg                             
+ elevation =   0.00000     deg                             
+ heading   =   0.00000     deg                             
+ Mach      =   0.00000                                     
+ velocity  =   7.80758     m/s                             
+ density   =   1.22500     kg/m^3                          
+ grav.acc. =   9.81000     m/s^2                           
+ turn_rad. =   195.792     m                               
+ load_fac. =  0.317372E-01                                 
+ X_cg      =   3.75000     Lunit                           
+ Y_cg      =   0.00000     Lunit                           
+ Z_cg      =   0.00000     Lunit                           
+ mass      =   40.0000     kg                              
+ Ixx       =  0.474178     kg-m^2                          
+ Iyy       =  0.957865E-01 kg-m^2                          
+ Izz       =  0.566328     kg-m^2                          
+ Ixy       =  0.690336E-09 kg-m^2                          
+ Iyz       =   0.00000     kg-m^2                          
+ Izx       = -0.265910E-02 kg-m^2                          
+ visc CL_a =   0.00000                                     
+ visc CL_u =   0.00000                                     
+ visc CM_a =   0.00000                                     
+ visc CM_u =   0.00000                                     
+
+ ---------------------------------------------
+ Run case  3:  other name                              
+
+ alpha        ->  CL          =   1.00000    
+ beta         ->  beta        =   0.00000    
+ pb/2V        ->  pb/2V       =   0.00000    
+ qc/2V        ->  qc/2V       =  0.985942E-03
+ rb/2V        ->  rb/2V       =   0.00000    
+ flap         ->  flap        =   0.00000    
+ aileron      ->  Cl roll mom =   0.00000    
+ elevator     ->  Cm pitchmom =   0.00000    
+ rudder       ->  Cn yaw  mom =   0.00000    
+
+ alpha     =  0.232585     deg                             
+ beta      =   0.00000     deg                             
+ pb/2V     =  0.119704E-32                                 
+ qc/2V     =   0.00000                                     
+ rb/2V     = -0.106317E-32                                 
+ CL        =   1.00000                                     
+ CDo       =  0.150000E-01                                 
+ bank      =   10.0000     deg                             
+ elevation =   0.00000     deg                             
+ heading   =   0.00000     deg                             
+ Mach      =   0.00000                                     
+ velocity  =   30.0000     m/s                             
+ density   =   1.22500     kg/m^3                          
+ grav.acc. =   9.81000     m/s^2                           
+ turn_rad. =   97.8962     m                               
+ load_fac. =  0.937147                                     
+ X_cg      =   3.75000     Lunit                           
+ Y_cg      =   0.00000     Lunit                           
+ Z_cg      =   0.00000     Lunit                           
+ mass      =   40.0000     kg                              
+ Ixx       =  0.474178     kg-m^2                          
+ Iyy       =  0.957865E-01 kg-m^2                          
+ Izz       =  0.566328     kg-m^2                          
+ Ixy       =  0.690336E-09 kg-m^2                          
+ Iyz       =   0.00000     kg-m^2                          
+ Izx       = -0.265910E-02 kg-m^2                          
+ visc CL_a =   0.00000                                     
+ visc CL_u =   0.00000                                     
+ visc CM_a =   0.00000                                     
+ visc CM_u =   0.00000                                     
+
+ ---------------------------------------------
+ Run case  4:  0 deg bank                              
+
+ alpha        ->  CL          =  0.200000    
+ beta         ->  beta        =   0.00000    
+ pb/2V        ->  pb/2V       =   0.00000    
+ qc/2V        ->  qc/2V       =  0.197188E-03
+ rb/2V        ->  rb/2V       =   0.00000    
+ flap         ->  flap        =   0.00000    
+ aileron      ->  Cl roll mom =   0.00000    
+ elevator     ->  Cm pitchmom =   0.00000    
+ rudder       ->  Cn yaw  mom =   0.00000    
+
+ alpha     =  -1.24624     deg                             
+ beta      =   0.00000     deg                             
+ pb/2V     = -0.526460E-33                                 
+ qc/2V     =   0.00000                                     
+ rb/2V     = -0.656105E-33                                 
+ CL        =  0.200000                                     
+ CDo       =  0.150000E-01                                 
+ bank      =   10.0000     deg                             
+ elevation =   0.00000     deg                             
+ heading   =   0.00000     deg                             
+ Mach      =   0.00000                                     
+ velocity  =   12.3449     m/s                             
+ density   =   1.22500     kg/m^3                          
+ grav.acc. =   9.81000     m/s^2                           
+ turn_rad. =   489.481     m                               
+ load_fac. =  0.317372E-01                                 
+ X_cg      =   3.75000     Lunit                           
+ Y_cg      =   0.00000     Lunit                           
+ Z_cg      =   0.00000     Lunit                           
+ mass      =   40.0000     kg                              
+ Ixx       =  0.474178     kg-m^2                          
+ Iyy       =  0.957865E-01 kg-m^2                          
+ Izz       =  0.566328     kg-m^2                          
+ Ixy       =  0.690336E-09 kg-m^2                          
+ Iyz       =   0.00000     kg-m^2                          
+ Izx       = -0.265910E-02 kg-m^2                          
+ visc CL_a =   0.00000                                     
+ visc CL_u =   0.00000                                     
+ visc CM_a =   0.00000                                     
+ visc CM_u =   0.00000                                     
+
+ ---------------------------------------------
+ Run case  5:  0 deg bank                              
+
+ alpha        ->  CL          =  0.100000    
+ beta         ->  beta        =   0.00000    
+ pb/2V        ->  pb/2V       =   0.00000    
+ qc/2V        ->  qc/2V       =  0.985942E-04
+ rb/2V        ->  rb/2V       =   0.00000    
+ flap         ->  flap        =   0.00000    
+ aileron      ->  Cl roll mom =   0.00000    
+ elevator     ->  Cm pitchmom =   0.00000    
+ rudder       ->  Cn yaw  mom =   0.00000    
+
+ alpha     =  -2.22957     deg                             
+ beta      =   0.00000     deg                             
+ pb/2V     = -0.324817E-33                                 
+ qc/2V     =   0.00000                                     
+ rb/2V     = -0.133154E-37                                 
+ CL        =  0.100000                                     
+ CDo       =  0.150000E-01                                 
+ bank      =   10.0000     deg                             
+ elevation =   0.00000     deg                             
+ heading   =   0.00000     deg                             
+ Mach      =   0.00000                                     
+ velocity  =   17.4583     m/s                             
+ density   =   1.22500     kg/m^3                          
+ grav.acc. =   9.81000     m/s^2                           
+ turn_rad. =   978.962     m                               
+ load_fac. =  0.317372E-01                                 
+ X_cg      =   3.75000     Lunit                           
+ Y_cg      =   0.00000     Lunit                           
+ Z_cg      =   0.00000     Lunit                           
+ mass      =   40.0000     kg                              
+ Ixx       =  0.474178     kg-m^2                          
+ Iyy       =  0.957865E-01 kg-m^2                          
+ Izz       =  0.566328     kg-m^2                          
+ Ixy       =  0.690336E-09 kg-m^2                          
+ Iyz       =   0.00000     kg-m^2                          
+ Izx       = -0.265910E-02 kg-m^2                          
+ visc CL_a =   0.00000                                     
+ visc CL_u =   0.00000                                     
+ visc CM_a =   0.00000                                     
+ visc CM_u =   0.00000                                     
+
+ Operation of run case 3/5:  other name                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  CL          =   1.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =  0.9859E-03     
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 3/5)   c>  
+ AVL   c>  

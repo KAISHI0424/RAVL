@@ -1,0 +1,47 @@
+mode
+m
+v 70
+vv 80
+m 0.2
++
+-
+2
+xx
+b 95
+50
+n newname
+b 10
+e 5
+mn 0.3
+d 0.002
+g 9.81
+ixx 2
+iyy 1
+izz 3
+ixy 0.1
+iyz 0.2
+izx 0.3
+y 0.1
+z 0.2
+cd 0.01
+la 0.1
+lu 0.2
+ma 0.3
+mu 0.4
+b 95
+-95
+20
+v -1
+0
+60
+k 1
+n
+other name
+zz
+m
+0.3
+m
+0.25
+
+
+quit

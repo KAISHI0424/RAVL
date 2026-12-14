@@ -1,0 +1,218 @@
+//! T628: `ravl check` also reads `<name>.run` beside the `.avl` file, as
+//! AVL's start-up does, and prints its warnings and a one-line run-case
+//! summary after the file's report.
+//!
+//! - b737 (with a `.run`): the output is the stdin run's (which pairs no
+//!   `.run`) plus `b737.run: 1 run case, 0 warnings`.
+//! - vanilla without its `.run` (a scratch copy): no run line at all.
+//! - Scratch copies of vanilla with a bad `.run` line (exact warning), a
+//!   value that is not a number (AVL's default cases; exit 0) and a blank
+//!   value (AVL stops; exit 1), each with its exact text.
+//! - Every `.avl` with a `.run` beside it (samples and test data): the run
+//!   lines are `ravl runcases`' warnings plus the count of the cases it
+//!   writes, so they rest on the same reader T626 checks against AVL.
+//! - `--json` output is unchanged by the `.run` file.
+
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use assert_cmd::Command;
+use ravl_testdata::{runs_dir, workspace_root};
+
+fn ravl(dir: &Path, args: &[&str], stdin: Option<Vec<u8>>) -> Output {
+    let mut c = Command::cargo_bin("ravl").unwrap();
+    c.current_dir(dir).args(args);
+    if let Some(b) = stdin {
+        c.write_stdin(b);
+    }
+    c.output().unwrap()
+}
+
+fn text(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
+}
+
+/// A scratch folder holding vanilla.avl and its airfoil, without a `.run`.
+fn vanilla_scratch(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ravl-check-run-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["vanilla.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    dir
+}
+
+/// vanilla.run with every line equal to `from` (without its trailing blanks
+/// and the NUL bytes AVL's RUNSAV wrote) replaced by `to`.
+fn vanilla_run_with(from: &str, to: &str) -> String {
+    let run = std::fs::read_to_string(runs_dir().join("vanilla.run"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut n = 0;
+    let out: String = run
+        .split_inclusive('\n')
+        .map(|l| {
+            if l.trim_end_matches([' ', '\0', '\n']) == from {
+                n += 1;
+                format!("{to}\n")
+            } else {
+                l.to_string()
+            }
+        })
+        .collect();
+    assert!(n > 0, "{from:?} not in vanilla.run");
+    out
+}
+
+const VANILLA_LOADED: &str =
+    "vanilla.avl: loaded, 5 surfaces and 0 bodies (images included), 0 warnings\n";
+
+#[test]
+fn b737_lists_its_run_cases() {
+    let dir = runs_dir();
+    let out = ravl(&dir, &["check", "b737.avl"], None);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(text(&out.stderr), "");
+    let bytes = std::fs::read(dir.join("b737.avl")).unwrap();
+    let stdin = ravl(&dir, &["check", "-"], Some(bytes));
+    // From stdin there is no b737.mass beside it (T298), nor a .run file.
+    let mass = "b737.mass: mass 77146 kg, C.G. 19.8939 0 0.355272 m, 11 items, 0 warnings\n";
+    let want = text(&stdin.stdout).replace("-:", "b737.avl:")
+        + mass
+        + "b737.run: 1 run case, 0 warnings\n";
+    assert_eq!(text(&out.stdout), want);
+    assert!(text(&out.stdout).ends_with(&format!(
+        "b737.avl: loaded, 11 surfaces and 0 bodies (images included), 0 warnings\n\
+         {mass}b737.run: 1 run case, 0 warnings\n"
+    )));
+}
+
+#[test]
+fn no_run_file_no_run_lines() {
+    let dir = vanilla_scratch("none");
+    let out = ravl(&dir, &["check", "vanilla.avl"], None);
+    assert_eq!(out.status.code(), Some(0));
+    let got = text(&out.stdout);
+    assert!(got.ends_with(VANILLA_LOADED), "{got}");
+    assert!(!got.contains(".run"), "{got}");
+    // With the sample's .run it gains exactly one line.
+    std::fs::copy(runs_dir().join("vanilla.run"), dir.join("vanilla.run")).unwrap();
+    let with = ravl(&dir, &["check", "vanilla.avl"], None);
+    assert_eq!(with.status.code(), Some(0));
+    assert_eq!(
+        text(&with.stdout),
+        got + "vanilla.run: 5 run cases, 0 warnings\n"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn bad_lines_read_errors_and_crashes() {
+    let dir = vanilla_scratch("bad");
+    let cases: [(&str, &str, &str, i32); 3] = [
+        (
+            " alpha     =   8.24035",
+            " zzzz      =   1.0",
+            "vanilla.run:15: warning: Ignoring unrecognized parameter: zzzz\n\
+             vanilla.run: 5 run cases, 1 warning\n",
+            0,
+        ),
+        (
+            " beta      =   0.00000",
+            " beta      =   abc",
+            "vanilla.run:16: error: not a number: beta      =   abc; AVL 3.52 reads no \
+             run cases from the file and uses its default ones\n",
+            0,
+        ),
+        (
+            " beta      =   0.00000",
+            " beta      =",
+            "vanilla.run:16: error: a blank value or run-case index; AVL 3.52 stops with \
+             \"Fortran runtime error: End of file\"\n",
+            1,
+        ),
+    ];
+    for (from, to, tail, code) in cases {
+        std::fs::write(dir.join("vanilla.run"), vanilla_run_with(from, to)).unwrap();
+        let out = ravl(&dir, &["check", "vanilla.avl"], None);
+        assert_eq!(out.status.code(), Some(code), "{to}");
+        assert_eq!(text(&out.stderr), "", "{to}");
+        let got = text(&out.stdout);
+        assert!(
+            got.ends_with(&format!("{VANILLA_LOADED}{tail}")),
+            "{to}: {got}"
+        );
+        // JSON output knows nothing of the .run file.
+        let json = ravl(&dir, &["check", "--json", "vanilla.avl"], None);
+        assert_eq!(json.status.code(), Some(0), "{to}");
+        assert!(!text(&json.stdout).contains(".run"), "{to}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+fn avl_with_run(dir: &Path, out: &mut Vec<PathBuf>) {
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            avl_with_run(&p, out);
+        } else if p.extension().is_some_and(|x| x == "avl") && p.with_extension("run").exists() {
+            out.push(p);
+        }
+    }
+}
+
+#[test]
+fn run_lines_equal_runcases_report() {
+    let mut files = Vec::new();
+    avl_with_run(&runs_dir(), &mut files);
+    avl_with_run(&workspace_root().join("tests/data"), &mut files);
+    files.sort();
+    let mut checked = 0;
+    for avl in &files {
+        let dir = avl.parent().unwrap();
+        let name = avl.file_name().unwrap().to_str().unwrap();
+        let stem = name.strip_suffix(".avl").unwrap();
+        let run = format!("{stem}.run");
+        let check = ravl(dir, &["check", name], None);
+        if check.status.code() != Some(0) && !text(&check.stdout).contains(&format!("{run}:")) {
+            // The .avl itself is refused: nothing about the .run.
+            continue;
+        }
+        let got: String = text(&check.stdout)
+            .split_inclusive('\n')
+            .filter(|l| l.starts_with(&format!("{run}:")))
+            .collect();
+        let rc = ravl(dir, &["runcases", &run, "--avl", name], None);
+        let rc_err = text(&rc.stderr);
+        let want = match rc.status.code() {
+            Some(0) => {
+                let n = text(&rc.stdout).matches(" Run case ").count();
+                let warns = rc_err.matches(": warning: ").count();
+                let lines: String = rc_err
+                    .split_inclusive('\n')
+                    .filter(|l| l.contains(": warning: "))
+                    .collect();
+                format!(
+                    "{lines}{run}: {n} run case{}, {warns} warning{}\n",
+                    if n == 1 { "" } else { "s" },
+                    if warns == 1 { "" } else { "s" }
+                )
+            }
+            _ => rc_err
+                .split_inclusive('\n')
+                .filter(|l| l.starts_with(&format!("{run}:")))
+                .collect(),
+        };
+        assert_eq!(got, want, "{}", avl.display());
+        let crashed = want.contains("Fortran runtime error");
+        assert_eq!(
+            check.status.code(),
+            Some(i32::from(crashed)),
+            "{}",
+            avl.display()
+        );
+        checked += 1;
+    }
+    assert!(checked >= 30, "{checked}");
+}

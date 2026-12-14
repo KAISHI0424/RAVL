@@ -263,8 +263,6 @@ pub enum MeshError {
         expected: usize,
         found: usize,
     },
-    /// A surface has no strips or no chordwise elements.
-    EmptySurface { surface: usize },
     /// The surfaces do not account for every strip.
     StripCount { expected: usize, found: usize },
     /// A strip names the wrong surface.
@@ -319,8 +317,6 @@ pub enum MeshError {
         expected: usize,
         found: usize,
     },
-    /// A body has fewer than two nodes, so no source-line segment.
-    ShortBody { body: usize, found: usize },
     /// The bodies do not account for every body node.
     BodyNodeCount { expected: usize, found: usize },
 }
@@ -345,9 +341,6 @@ impl fmt::Display for MeshError {
                 f,
                 "surface {surface}: first vortex element is {found}, expected {expected}"
             ),
-            EmptySurface { surface } => {
-                write!(f, "surface {surface}: no strips or no chordwise elements")
-            }
             StripCount { expected, found } => {
                 write!(
                     f,
@@ -419,9 +412,6 @@ impl fmt::Display for MeshError {
                 expected,
                 found,
             } => write!(f, "body {body}: first node is {found}, expected {expected}"),
-            ShortBody { body, found } => {
-                write!(f, "body {body}: has {found} nodes, needs at least 2")
-            }
             BodyNodeCount { expected, found } => {
                 write!(f, "the bodies hold {expected} nodes, the mesh has {found}")
             }
@@ -479,9 +469,6 @@ impl Mesh {
                     expected: next_vortex,
                     found: surf.first_vortex,
                 });
-            }
-            if surf.n_span == 0 || surf.n_chord == 0 {
-                return Err(EmptySurface { surface: s });
             }
             for j in next_strip..next_strip + surf.n_span {
                 let Some(strip) = self.strips.get(j) else {
@@ -572,12 +559,6 @@ impl Mesh {
                     body: b,
                     expected: next_node,
                     found: body.first_node,
-                });
-            }
-            if body.n_nodes < 2 {
-                return Err(ShortBody {
-                    body: b,
-                    found: body.n_nodes,
                 });
             }
             next_node += body.n_nodes + usize::from(body.stray_after);
@@ -746,6 +727,24 @@ mod tests {
     }
 
     #[test]
+    fn empty_surfaces_and_short_bodies_are_valid_like_in_avl() {
+        // AVL loads a surface with no strips or no chordwise elements and a
+        // body with fewer than two nodes (T608).
+        let mesh = build(&[(0, 3), (3, 0), (2, 2), (0, 0)], &[0, 1, 2], 1);
+        assert_eq!(mesh.validate(), Ok(()));
+        assert_eq!(mesh.surface_strips(0), 0..0);
+        assert_eq!(mesh.surface_strips(1), 0..3);
+        assert_eq!(mesh.surface_vortices(1), 0..0);
+        assert_eq!(mesh.strip_vortices(2), 0..0);
+        assert_eq!(mesh.surface_strips(2), 3..5);
+        assert_eq!(mesh.surface_vortices(2), 0..4);
+        assert_eq!(mesh.surface_strips(3), 5..5);
+        assert_eq!(mesh.body_nodes_of(0), 0..0);
+        assert_eq!(mesh.body_nodes_of(1), 0..1);
+        assert_eq!(mesh.body_nodes_of(2), 1..3);
+    }
+
+    #[test]
     fn every_layout_error_is_found_with_its_exact_message() {
         let good = build(&[(2, 2), (2, 3)], &[3, 2], 1);
         type Mutation = Box<dyn Fn(&mut Mesh)>;
@@ -760,13 +759,13 @@ mod tests {
             ),
             (
                 Box::new(|m| m.surfaces[0].n_chord = 0),
-                "surface 0: no strips or no chordwise elements",
+                "strip 0: has 2 vortex elements, expected 0",
             ),
             (
                 Box::new(|m| {
                     m.surfaces[0].n_span = 0;
                 }),
-                "surface 0: no strips or no chordwise elements",
+                "surface 1: first strip is 2, expected 0",
             ),
             (
                 Box::new(|m| {
@@ -849,7 +848,7 @@ mod tests {
             ),
             (
                 Box::new(|m| m.bodies[1].n_nodes = 1),
-                "body 1: has 1 nodes, needs at least 2",
+                "the bodies hold 4 nodes, the mesh has 5",
             ),
             (
                 Box::new(|m| {

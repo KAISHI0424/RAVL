@@ -204,6 +204,26 @@ def main():
         " CL = 4",
     ])
 
+    # T766: NaN and infinite values in each kind of line: a constraint
+    # value, a deflection, the parameters EXEC takes (Mach, CG, CDo), in
+    # the spellings gfortran reads (any case, a sign, Infinity).
+    out += section("t01_nan_values", "flap", [
+        " Run case  1:  nan and inf",
+        " alpha -> CL = NaN",
+        " beta -> beta = -Inf",
+        " flap -> flap = nan",
+        " Mach = Inf",
+        " X_cg = NAN",
+        " Y_cg = -NaN",
+        " Z_cg = +Infinity",
+        " CDo = -inf",
+        " Run case  2:  infinite targets",
+        " alpha -> alpha = Infinity",
+        " pb/2V -> Cl roll mom = -INFINITY",
+        " flap -> Cm pitchmom = +inf",
+        " velocity = nan",
+    ])
+
     for line in out:
         print(line)
 

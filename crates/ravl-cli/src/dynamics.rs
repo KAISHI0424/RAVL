@@ -1,0 +1,436 @@
+//! The linear dynamics of run cases as `ravl modes` and `ravl response`
+//! build them (tasks T847, T881): the run cases trimmed as AVL's session
+//! does before its MODE menu (OPER's `X` for every case in order, then
+//! MODE's `N`: EXEC with 10 iterations per case, each case starting from
+//! the state the previous one left), then SYSMAT's state-space system of
+//! each case from the trimmed solution, the run case's parameters, the
+//! mass file's `Lunit` and the apparent mass.
+
+use std::path::Path;
+
+use ravl_aero::{
+    AxisOptions, Session, TRIM_ITERATIONS, case_constraints, references, store_converged,
+};
+use ravl_dyn::sysmat::appmat;
+use ravl_dyn::sysmat::ip;
+use ravl_dyn::{StateSpace, SysInputs, run_check, sysmat};
+use ravl_geom::apparent::apparent_mass;
+use ravl_geom::mesh::Mesh;
+use ravl_io::avl::AvlFile;
+use ravl_io::case::{RunFile, companion_path};
+
+/// MODE's `EXEC` iterations (`NITER = 10` in MODE's `N` command).
+pub const MODE_ITERATIONS: usize = 10;
+
+/// A configuration with its run cases, ready for [`session_systems`].
+#[derive(Debug)]
+pub struct Loaded {
+    /// The `.avl` file.
+    pub file: AvlFile,
+    /// Its vortex lattice.
+    pub mesh: Mesh,
+    /// The run cases (read from the `.run` file).
+    pub run: RunFile,
+    /// The `.run` file's name as messages print it.
+    pub run_name: String,
+    /// AVL's `UNITL`: the mass file's `Lunit`, 1 without a mass file.
+    pub unitl: f64,
+}
+
+impl Loaded {
+    /// `UNITL` for the configuration at `avl_path`: the `Lunit` of the
+    /// `.mass` file beside it, else 1.
+    #[must_use]
+    pub fn unitl_for(avl_path: &Path) -> f64 {
+        ravl_io::mass::read_mass_file(&companion_path(avl_path, "mass"))
+            .map(|m| m.length_unit.value)
+            .unwrap_or(1.0)
+    }
+}
+
+/// One run case's system: the trimmed state and SYSMAT's matrices.
+#[derive(Debug, Clone)]
+pub struct CaseSystem {
+    /// The run case, from 1.
+    pub case: usize,
+    /// Trimmed alpha and beta, degrees.
+    pub alpha: f64,
+    /// See `alpha`.
+    pub beta: f64,
+    /// The run case's parameters (`PARVAL`), with what `EXEC` stores
+    /// after converging (alpha, beta, the rates and CL; SYSMAT reads none
+    /// of them).
+    pub parval: [f64; ip::TOT],
+    /// SYSMAT's inputs (for a root locus about the case).
+    pub inputs: SysInputs,
+    /// SYSMAT's `ASYS`, `BSYS` (one column per control) and `RSYS`.
+    pub system: StateSpace,
+    /// With rate terms (T1107), the alpha-dot and beta-dot terms at the
+    /// trimmed state that `system` holds (T1109: a root locus adds them
+    /// to each row's system).
+    pub rate_terms: Option<ravl_dyn::lagterms::RateTerms>,
+    /// With section polars (T1274), the strips whose lookups went past a
+    /// table's edge at the trimmed state.
+    pub clamped: Option<ravl_aero::polar::StripClamps>,
+}
+
+/// What a run case asked for got.
+#[derive(Debug, Clone)]
+pub enum Outcome {
+    /// Its system.
+    System(Box<CaseSystem>),
+    /// None: why, as the lines `ravl modes` prints after `ravl modes: `
+    /// (an ill-posed case, a failed trim, a zero mass, speed or inertia).
+    Skipped(Vec<String>),
+}
+
+/// SYSMAT's inputs for a case trimmed to `trimmed` from its parameters
+/// `parval` (with what EXEC stores after converging) and the apparent
+/// mass `app`; the parameters as stored.
+fn case_inputs(
+    l: &Loaded,
+    trimmed: &ravl_aero::Trimmed,
+    parval: &[f64; ip::TOT],
+    app: &ravl_geom::apparent::ApparentMass,
+) -> ([f64; ip::TOT], SysInputs) {
+    let refs = references(&l.file.header);
+    let t = &trimmed.solution.totals;
+    let f = &trimmed.solution.flow;
+    let v = |x: ravl_geom::Vec3| [x.x, x.y, x.z];
+    // EXEC stores the converged state in the case's PARVAL.
+    let mut parval = *parval;
+    store_converged(trimmed, &refs, &mut parval);
+    let inputs = SysInputs {
+        parval,
+        unitl: l.unitl,
+        sref: refs.sref,
+        cref: refs.cref,
+        bref: refs.bref,
+        amass: app.mass,
+        ainer: app.inertia,
+        vinf: v(f.vinf),
+        wrot: v(f.wrot),
+        cftot: v(t.loads.cf),
+        cmtot: v(t.loads.cm),
+        cftot_u: std::array::from_fn(|u| v(t.derivs.u[u].cf)),
+        cmtot_u: std::array::from_fn(|u| v(t.derivs.u[u].cm)),
+        cftot_d: t.derivs.d.iter().map(|d| v(d.cf)).collect(),
+        cmtot_d: t.derivs.d.iter().map(|d| v(d.cm)).collect(),
+    };
+    (parval, inputs)
+}
+
+/// `ravl modes --polars` (T1116): the systems of the run cases in
+/// `wanted` (from 1), each trimmed with the section polars `polars` from a
+/// fresh session, as `ravl trim --polars` trims it (the side file's
+/// polars `span`, the mass file's units `scales`) (`exec_with_polars`
+/// with EXEC's full iterations, the bodies set up about the case's own
+/// reference point), then SYSMAT's system at that state. An ill-posed
+/// case is skipped as MODE's `N` skips it.
+///
+/// # Errors
+/// The run cases can't be read.
+pub fn polar_systems(
+    l: &Loaded,
+    wanted: &[usize],
+    (span, scales): (&ravl_aero::polar::SpanPolars, ravl_aero::polar::UnitScales),
+) -> Result<Vec<(usize, Outcome)>, String> {
+    use ravl_aero::polar::{polar_drag, polar_moment, strip_conditions_in_units, strip_weights};
+    let (file, mesh, run, run_name) = (&l.file, &l.mesh, &l.run, &l.run_name);
+    let RunFile::Read { tables, .. } = run else {
+        return Err(format!("{run_name}: can't be read"));
+    };
+    let app = apparent_mass(mesh, l.unitl);
+    let deldes = vec![0.0; mesh.n_designs];
+    let n = mesh.n_controls;
+    let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e:?}"))?;
+    let mut out = Vec::new();
+    for &k in wanted {
+        let skip = |why: String| (k, Outcome::Skipped(vec![why]));
+        let c = case_constraints(run, &file.header, n, k - 1)
+            .map_err(|e| format!("{run_name}: {e}"))?;
+        if !run_check(&c.icon) {
+            out.push(skip(format!(
+                "skipped ill-posed run case {k} of {run_name}"
+            )));
+            continue;
+        }
+        let parval = &tables.parval[k - 1];
+        let velocity = parval[ip::VEE];
+        if !(velocity.is_finite() && velocity > 0.0) {
+            out.push(skip(format!(
+                "run case {k} of {run_name}: --polars needs a positive velocity for the \
+                 strips' Reynolds numbers (it is {velocity})"
+            )));
+            continue;
+        }
+        let reynolds = match strip_conditions_in_units(mesh, parval, scales) {
+            Ok(c) => c.reynolds,
+            Err(e) => {
+                out.push(skip(format!(
+                    "run case {k} of {run_name}: --polars needs an ISA density: {e}"
+                )));
+                continue;
+            }
+        };
+        let start = Session::new().start(&c, n);
+        let drag = polar_drag(span, &weights, &reynolds, start.mach);
+        let moment = polar_moment(span, &weights, &reynolds, start.mach);
+        let trimmed = ravl_aero::Prepared::new(file, mesh, start.mach, c.xyz_ref, c.xyz_ref)
+            .map_err(|e| e.to_string())
+            .and_then(|prep| {
+                ravl_aero::exec::exec_with_polars(
+                    &prep,
+                    file,
+                    mesh,
+                    &c.icon,
+                    &c.conval,
+                    &start,
+                    &deldes,
+                    TRIM_ITERATIONS,
+                    AxisOptions::default(),
+                    ravl_aero::TrimOptions::default(),
+                    &drag,
+                    &moment,
+                )
+                .map_err(|e| e.to_string().trim_end().to_string())
+            });
+        let trimmed = match trimmed {
+            Ok(t) => t,
+            Err(e) => {
+                out.push(skip(format!("run case {k} of {run_name}: {e}")));
+                continue;
+            }
+        };
+        // T1274: the clamped lookups at the trimmed state, as `ravl trim
+        // --polars` finds them.
+        let clamps = match ravl_aero::Prepared::new(
+            file,
+            mesh,
+            trimmed.point.mach,
+            trimmed.point.xyz_ref,
+            trimmed.point.xyz_ref,
+        )
+        .map_err(|e| e.to_string())
+        .and_then(|prep| {
+            ravl_aero::polar::solve_with_span_polars_clamps(
+                &prep,
+                file,
+                mesh,
+                &trimmed.point,
+                &deldes,
+                Some(span),
+                &reynolds,
+            )
+            .map_err(|e| e.to_string())
+        }) {
+            Ok((_, c)) => c,
+            Err(e) => {
+                out.push(skip(format!("run case {k} of {run_name}: {e}")));
+                continue;
+            }
+        };
+        let (parval, inputs) = case_inputs(l, &trimmed, parval, &app);
+        match sysmat(&inputs) {
+            Ok(system) => {
+                let deg = 180.0 / std::f64::consts::PI;
+                out.push((
+                    k,
+                    Outcome::System(Box::new(CaseSystem {
+                        case: k,
+                        alpha: trimmed.point.alpha * deg,
+                        beta: trimmed.point.beta * deg,
+                        parval,
+                        inputs,
+                        system,
+                        rate_terms: None,
+                        clamped: Some(clamps),
+                    })),
+                ));
+            }
+            Err(missing) => {
+                let mut lines: Vec<String> = missing
+                    .iter()
+                    .map(|m| format!("run case {k} of {run_name}: {}", m.message()))
+                    .collect();
+                lines.push(format!("eigenmodes not computed for run case {k}"));
+                out.push((k, Outcome::Skipped(lines)));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The systems of the run cases in `wanted` (from 1), in run-case order,
+/// every case trimmed in AVL's session order. `Err` with the message when
+/// the run cases can't be read.
+///
+/// # Errors
+/// A run case's constraints can't be read.
+pub fn session_systems(l: &Loaded, wanted: &[usize]) -> Result<Vec<(usize, Outcome)>, String> {
+    session_systems_with(l, wanted, false)
+}
+
+/// `system` with the rate terms at `point` (T1107), and the terms;
+/// `Err` with the reason.
+fn with_rate_terms(
+    file: &AvlFile,
+    mesh: &Mesh,
+    point: &ravl_aero::OperatingPoint,
+    deldes: &[f64],
+    inputs: &SysInputs,
+    system: &StateSpace,
+) -> Result<(StateSpace, ravl_dyn::lagterms::RateTerms), String> {
+    let why = |e: String| format!("no rate terms: {e}");
+    let prep = ravl_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
+        .map_err(|e| why(e.to_string()))?;
+    let terms = ravl_aero::lag::rate_terms(&prep, file, mesh, point, deldes)
+        .map_err(|e| why(e.to_string()))?;
+    let system = ravl_dyn::lagterms::with_rate_terms(system, inputs, &terms)
+        .map_err(|e| why(e.to_string()))?;
+    Ok((system, terms))
+}
+
+/// [`session_systems`], or with `approximate` (task T1057) each case's
+/// system by Etkin's approximate expressions instead, as the MODE menu's
+/// `C` command builds it after `N` (`APPMAT` at the trimmed state, the
+/// residuals SYSMAT left in the rows APPMAT doesn't set).
+///
+/// # Errors
+/// A run case's constraints can't be read.
+pub fn session_systems_with(
+    l: &Loaded,
+    wanted: &[usize],
+    approximate: bool,
+) -> Result<Vec<(usize, Outcome)>, String> {
+    session_systems_opts(l, wanted, approximate, false)
+}
+
+/// [`session_systems_with`], and with `rate_terms` (task T1107) each
+/// case's system with the alpha-dot and beta-dot terms of its trimmed
+/// state (`ravl_aero::lag::rate_terms` on a setup at the state,
+/// `ravl_dyn::lagterms::with_rate_terms`), as the MODE menu's `N` and `C`
+/// build it with the `O` menu's `RT` switch on.
+///
+/// # Errors
+/// A run case's constraints can't be read.
+pub fn session_systems_opts(
+    l: &Loaded,
+    wanted: &[usize],
+    approximate: bool,
+    rate_terms: bool,
+) -> Result<Vec<(usize, Outcome)>, String> {
+    let (file, mesh, run, run_name) = (&l.file, &l.mesh, &l.run, &l.run_name);
+    let RunFile::Read { tables, .. } = run else {
+        return Err(format!("{run_name}: can't be read"));
+    };
+    let n = tables.nrun;
+    let app = apparent_mass(mesh, l.unitl);
+    let deldes = vec![0.0; mesh.n_designs];
+    let axes = AxisOptions::default();
+    let mut session = Session::new();
+    let mut exec = |ir: usize, niter: usize| {
+        let c = case_constraints(run, &file.header, mesh.n_controls, ir)
+            .map_err(|e| format!("{run_name}: {e}"))?;
+        session
+            .exec(file, mesh, &c, &deldes, niter, axes)
+            .map_err(|e| {
+                format!(
+                    "run case {} of {run_name}: {}",
+                    ir + 1,
+                    e.to_string().trim_end()
+                )
+            })
+    };
+    // OPER's X for every case, then MODE's N. A case whose X fails
+    // leaves the session where EXEC stopped, as in AVL; only MODE's own
+    // EXEC decides whether the case gets a system.
+    for ir in 0..n {
+        let _ = exec(ir, TRIM_ITERATIONS);
+    }
+    let mut out = Vec::new();
+    for (ir, parval) in tables.parval.iter().enumerate().take(n) {
+        let c = case_constraints(run, &file.header, mesh.n_controls, ir)
+            .map_err(|e| format!("{run_name}: {e}"))?;
+        let k = ir + 1;
+        let asked = wanted.contains(&k);
+        if !run_check(&c.icon) {
+            // MODE's N skips an ill-posed case without trimming it.
+            if asked {
+                out.push((
+                    k,
+                    Outcome::Skipped(vec![format!(
+                        "skipped ill-posed run case {k} of {run_name}"
+                    )]),
+                ));
+            }
+            continue;
+        }
+        let trimmed = match exec(ir, MODE_ITERATIONS) {
+            Ok(t) => t,
+            Err(e) => {
+                if asked {
+                    out.push((k, Outcome::Skipped(vec![e])));
+                }
+                continue;
+            }
+        };
+        if !asked {
+            continue;
+        }
+        let (parval, inputs) = case_inputs(l, &trimmed, parval, &app);
+        let built = sysmat(&inputs).and_then(|system| {
+            if approximate {
+                appmat(&inputs, system.r)
+            } else {
+                Ok(system)
+            }
+        });
+        let mut terms = None;
+        let built = match built {
+            Ok(system) if rate_terms => {
+                match with_rate_terms(file, mesh, &trimmed.point, &deldes, &inputs, &system) {
+                    Ok((s, t)) => {
+                        terms = Some(t);
+                        Ok(s)
+                    }
+                    Err(e) => {
+                        out.push((
+                            k,
+                            Outcome::Skipped(vec![format!("run case {k} of {run_name}: {e}")]),
+                        ));
+                        continue;
+                    }
+                }
+            }
+            b => b,
+        };
+        match built {
+            Ok(system) => {
+                let deg = 180.0 / std::f64::consts::PI;
+                out.push((
+                    k,
+                    Outcome::System(Box::new(CaseSystem {
+                        case: k,
+                        alpha: trimmed.point.alpha * deg,
+                        beta: trimmed.point.beta * deg,
+                        parval,
+                        inputs,
+                        system,
+                        rate_terms: terms,
+                        clamped: None,
+                    })),
+                ));
+            }
+            Err(missing) => {
+                let mut lines: Vec<String> = missing
+                    .iter()
+                    .map(|m| format!("run case {k} of {run_name}: {}", m.message()))
+                    .collect();
+                lines.push(format!("eigenmodes not computed for run case {k}"));
+                out.push((k, Outcome::Skipped(lines)));
+            }
+        }
+    }
+    Ok(out)
+}

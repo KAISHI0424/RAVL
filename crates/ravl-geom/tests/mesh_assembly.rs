@@ -53,7 +53,7 @@ impl Cmp<'_> {
     fn eq_tol(&mut self, what: &str, got: f64, want: f64, tol: f64) {
         let ok = if got.is_nan() || want.is_nan() {
             got.is_nan() && want.is_nan()
-        } else if cfg!(target_os = "linux") {
+        } else if ravl_testdata::GLIBC_MATH {
             got.to_bits() == want.to_bits()
         } else {
             (got - want).abs() <= tol
@@ -149,6 +149,27 @@ fn check(case: &str) -> usize {
         if !w.name.contains('\u{fffd}') {
             assert_eq!(s.name.trim_end(), w.name, "{at}");
         }
+        // T303: ENCALC's SSURF, CAVESURF, LNCOMP and flags.
+        assert_eq!(
+            (
+                usize::try_from(s.component).ok(),
+                [s.sheds_wake, s.sees_freestream, s.in_total_loads]
+            ),
+            (Some(w.component), w.flags),
+            "{at}"
+        );
+        c.eq_tol(
+            &format!("surface {} SSURF", n + 1),
+            s.area,
+            w.area,
+            1e-12 * w.area.abs().max(1.0),
+        );
+        c.eq_tol(
+            &format!("surface {} CAVESURF", n + 1),
+            s.mean_chord,
+            w.mean_chord,
+            1e-12 * w.mean_chord.abs().max(1.0),
+        );
     }
     for (j, (s, w)) in m.strips.iter().zip(&d.strips).enumerate() {
         let at = format!("strip {}", j + 1);
@@ -167,6 +188,16 @@ fn check(case: &str) -> usize {
         c.eq(&format!("{at} AINC1"), s.incidence_edges[0], w.ainc1);
         c.eq(&format!("{at} AINC2"), s.incidence_edges[1], w.ainc2);
         c.eq(&format!("{at} AINC"), s.incidence, w.ainc);
+        // T303: ENCALC's strip axes on every strip.
+        c.v3_tol(&format!("{at} ESS"), s.spanwise, w.ess, 1e-12);
+        c.eq_tol(&format!("{at} ENSY"), s.trefftz_normal_y, w.ens[0], 1e-12);
+        c.eq_tol(&format!("{at} ENSZ"), s.trefftz_normal_z, w.ens[1], 1e-12);
+        c.v3(&format!("{at} SREF"), s.reference_point, w.sref);
+        // T302: AINC_G (the dump's zeros when it has no G row).
+        assert_eq!(s.incidence_g.len(), d.designs, "{case}: {at}");
+        for (n, (g, w)) in s.incidence_g.iter().zip(&w.ainc_g).enumerate() {
+            c.eq(&format!("{at} AINC_G {}", n + 1), *g, *w);
+        }
     }
     // ENCALC's strip axes, on the strips the encalc_input probe prints.
     for r in axis_rows(case) {
@@ -233,6 +264,23 @@ fn check(case: &str) -> usize {
                 }
             }
         }
+        // T302: ENC_G, ENV_G.
+        assert_eq!(v.normal_control_g.len(), d.designs, "{case}: {at}");
+        for n in 0..d.designs {
+            let what = format!("{at} design {}", n + 1);
+            let (enc_g, env_g) = (v.normal_control_g[n], v.normal_vortex_g[n]);
+            match d.design_gain(i + 1, n + 1) {
+                Some(r) => {
+                    c.v3_tol(&format!("{what} ENC_G"), enc_g, r.enc_g, 1e-12);
+                    c.v3_tol(&format!("{what} ENV_G"), env_g, r.env_g, 1e-12);
+                }
+                None => {
+                    let all = [enc_g.x, enc_g.y, enc_g.z, env_g.x, env_g.y, env_g.z];
+                    assert!(all.iter().all(|x| *x == 0.0), "{case}: {what}: {all:?}");
+                    c.values += 6;
+                }
+            }
+        }
     }
     assert_eq!(
         (m.bodies.len(), m.body_nodes.len()),
@@ -261,16 +309,17 @@ fn check(case: &str) -> usize {
 fn vanilla_and_b737_match_avls_arrays() {
     // 41 strips x 16 values + 294 vortices x (19 + 6 normals + 7 x 4
     // controls) values, and the same for b737 (5 controls); plus 8 axis
-    // values per strip the probe prints (it samples files over 40 strips).
+    // values per strip the probe prints (it samples files over 40 strips);
+    // plus (T303) the dump's 8 axis values per strip and 2 per surface.
     let axes = |case| 8 * axis_rows(case).len();
     assert_eq!(axes("vanilla"), 8 * 8);
     assert_eq!(
         check("vanilla"),
-        41 * 16 + axes("vanilla") + 294 * (19 + 6 + 7 * 4)
+        41 * (16 + 8) + 5 * 2 + axes("vanilla") + 294 * (19 + 6 + 7 * 4)
     );
     assert_eq!(
         check("b737"),
-        137 * 16 + axes("b737") + 1505 * (19 + 6 + 7 * 5)
+        137 * (16 + 8) + 11 * 2 + axes("b737") + 1505 * (19 + 6 + 7 * 5)
     );
 }
 
@@ -309,18 +358,27 @@ fn a_file_without_surfaces_has_an_empty_mesh() {
     );
 }
 
-/// A surface with `Nchordwise 0` has strips without vortices; AVL's ENCALC
-/// would read the next strip's vortices there, so RAVL refuses the mesh.
+/// A surface with `Nchordwise 0` has strips without vortices, and AVL loads
+/// it (T608). ENCALC reads such a strip's axes from the elements around it:
+/// here none exist, so they are NaN (the `encalc_input` probe's `nvmax`
+/// files check the case with elements around).
 #[test]
-fn a_surface_without_chordwise_vortices_is_refused() {
+fn a_surface_without_chordwise_vortices_builds_empty_strips() {
     let text = "Test\n0.0\n0 0 0.0\n1.0 1.0 2.0\n0.0 0.0 0.0\n\
                 SURFACE\nWing\n0 1.0 4 1.0\n\
                 SECTION\n0.0 0.0 0.0 1.0 0.0\n\
                 SECTION\n0.0 2.0 0.0 1.0 0.0\n";
     let file = load_avl_bytes(text.as_bytes(), &runs_dir()).unwrap();
-    let e = Mesh::from_avl(&file, &runs_dir(), false).unwrap_err();
-    assert_eq!(e.0, "surface Wing: no chordwise vortices (Nchordwise is 0)");
-    // With one chordwise vortex the same file builds.
+    let m = Mesh::from_avl(&file, &runs_dir(), false).unwrap();
+    m.validate().unwrap();
+    assert_eq!((m.surfaces[0].n_span, m.surfaces[0].n_chord), (4, 0));
+    assert_eq!((m.strips.len(), m.vortices.len()), (4, 0));
+    for s in &m.strips {
+        assert_eq!((s.first_vortex, s.n_vortices), (0, 0));
+        assert!(s.spanwise.is_nan() && s.trefftz_normal_y.is_nan());
+        assert_eq!(s.reference_point, Vec3::ZERO);
+    }
+    // With one chordwise vortex the same file builds its elements.
     let one = text.replace("0 1.0 4 1.0", "1 1.0 4 1.0");
     let file = load_avl_bytes(one.as_bytes(), &runs_dir()).unwrap();
     let m = Mesh::from_avl(&file, &runs_dir(), false).unwrap();
@@ -611,4 +669,108 @@ fn image_strips_copy_their_parents_polars() {
         );
         assert_eq!((s.viscous, i.viscous), (true, true), "strip {j}");
     }
+}
+
+/// T608: the files AVL loads with a surface of `Nchordwise` 0 or below
+/// (strips without vortex elements) or with no strips, as the
+/// `encalc_input` probe prints them. The mesh must lay them out like AVL
+/// (surface rows) and give every printed strip AVL's axes, the empty
+/// strips' too: ENCALC reads those from the elements around them, past
+/// `NVMAX` from the next arrays of `/VRTX_R/`. Bit for bit with glibc,
+/// 1e-12 (unit vectors) and 1e-10 of the largest coordinate (points)
+/// elsewhere.
+#[test]
+fn files_with_empty_strips_or_surfaces_match_encalc() {
+    let text = ravl_testdata::probe_text("encalc_input")
+        .unwrap()
+        .replace("\r\n", "\n");
+    let quirks = ravl_testdata::workspace_root().join("tests/data/avl-quirks");
+    let files = [
+        "nvmax/b16_zero_chord_ydup.avl",
+        "nvmax/b17_negative_chord_ydup.avl",
+        "nspan-zero/z04_all.avl",
+        "no-bfile/n06_zero_strip_surface.avl",
+    ];
+    let (mut empty_strips, mut strips) = (0, 0);
+    for name in files {
+        let head = format!("TRY {name}\n");
+        let start = text.find(&head).unwrap_or_else(|| panic!("no {name}"));
+        let block = &text[start + head.len()..];
+        let block = &block[..block.find("\nTRY ").unwrap_or(block.len())];
+        let path = quirks.join(name);
+        let dir = path.parent().unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let file = load_avl_bytes(&bytes, dir).unwrap();
+        let m = Mesh::from_avl(&file, dir, false).unwrap_or_else(|e| panic!("{name}: {e}"));
+        m.validate().unwrap_or_else(|e| panic!("{name}: {e}"));
+        let mut n_surf = 0;
+        for line in block.lines() {
+            let f: Vec<&str> = line.split_whitespace().collect();
+            let int = |k: usize| f[k].parse::<i64>().unwrap();
+            match f.first() {
+                Some(&"FILE") => {
+                    let counts = (m.surfaces.len(), m.strips.len(), m.vortices.len());
+                    let avl = (int(3) as usize, int(4) as usize, int(5) as usize);
+                    assert_eq!(counts, avl, "{name}");
+                }
+                Some(&"SURF") => {
+                    let s = &m.surfaces[n_surf];
+                    n_surf += 1;
+                    assert_eq!(
+                        (
+                            s.first_strip as i64 + 1,
+                            s.n_span as i64,
+                            s.n_chord as i64,
+                            s.reflected
+                        ),
+                        (int(3), int(4), int(6).max(0), int(2) == -1),
+                        "{name}: {line}"
+                    );
+                    if s.n_span > 0 {
+                        assert_eq!(s.first_vortex as i64 + 1, int(5), "{name}: {line}");
+                    }
+                }
+                Some(&"A") => {
+                    let j = int(1) as usize;
+                    let s = &m.strips[j - 1];
+                    assert_eq!(
+                        (s.first_vortex as i64 + 1, s.n_vortices as i64),
+                        (int(2), int(3).max(0)),
+                        "{name}: {line}"
+                    );
+                    let w: Vec<f64> = f[4..12].iter().map(|x| x.parse().unwrap()).collect();
+                    let got = [
+                        s.spanwise.x,
+                        s.spanwise.y,
+                        s.spanwise.z,
+                        s.trefftz_normal_y,
+                        s.trefftz_normal_z,
+                        s.reference_point.x,
+                        s.reference_point.y,
+                        s.reference_point.z,
+                    ];
+                    for (k, (x, y)) in got.iter().zip(&w).enumerate() {
+                        let tol = if ravl_testdata::GLIBC_MATH {
+                            0.0
+                        } else if k < 5 {
+                            1e-12
+                        } else {
+                            1e-10 * 10.0
+                        };
+                        assert!(
+                            (x.is_nan() && y.is_nan()) || (x - y).abs() <= tol,
+                            "{name}: strip {j} value {k}: {x:e} vs AVL {y:e}"
+                        );
+                    }
+                    strips += 1;
+                    empty_strips += usize::from(s.n_vortices == 0);
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(n_surf, m.surfaces.len(), "{name}");
+    }
+    // b16 and b17 each print 5 tail strips of 120 (the probe's sampling).
+    assert_eq!(empty_strips, 10);
+    assert!(strips > empty_strips, "{strips}");
 }

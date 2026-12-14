@@ -1,0 +1,125 @@
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Plane Vanilla                                               
+     # Surfaces =   5
+     # Strips   =  56
+     # Vortices =  56
+
+  Sref =  12.000       Cref =  1.0000       Bref =  15.000    
+  Xref = 0.24630E-01   Yref =  0.0000       Zref = 0.22390    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: -unnamed-                               
+
+  Alpha =  -0.14550     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   0.00000     qc/2V =  -0.00000
+  Mach  =     0.000     rb/2V =   0.00000     r'b/2V =   0.00000
+
+  CXtot =  -0.01202     Cltot =  -0.00000     Cl'tot =  -0.00000
+  CYtot =  -0.00000     Cmtot =  -0.00000
+  CZtot =  -0.39048     Cntot =  -0.00000     Cn'tot =  -0.00000
+
+  CLtot =   0.39051
+  CDtot =   0.01103
+  CDvis =   0.00835     CDind = 0.0026830
+  CLff  =   0.39027     CDff  = 0.0026864    | Trefftz
+  CYff  =  -0.00000         e =    0.9625    | Plane  
+
+   aileron         =   0.00000
+   elevator        =   0.94660
+   rudder          =   0.00000
+
+ ---------------------------------------------------------------
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Plane Vanilla                                               
+     # Surfaces =   5
+     # Strips   =  56
+     # Vortices =  56
+
+  Sref =  12.000       Cref =  1.0000       Bref =  15.000    
+  Xref = 0.24630E-01   Yref =  0.0000       Zref = 0.22390    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: -unnamed-                               
+
+  Alpha =  -0.14550     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   0.00000     qc/2V =  -0.00000
+  Mach  =     0.000     rb/2V =   0.00000     r'b/2V =   0.00000
+
+  CXtot =  -0.01202     Cltot =  -0.00000     Cl'tot =  -0.00000
+  CYtot =  -0.00000     Cmtot =  -0.00000
+  CZtot =  -0.39048     Cntot =  -0.00000     Cn'tot =  -0.00000
+
+  CLtot =   0.39051
+  CDtot =   0.01103
+  CDvis =   0.00835     CDind = 0.0026830
+  CLff  =   0.39027     CDff  = 0.0026864    | Trefftz
+  CYff  =  -0.00000         e =    0.9625    | Plane  
+
+   aileron         =   0.00000
+   elevator        =   0.94660
+   rudder          =   0.00000
+
+ ---------------------------------------------------------------
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Plane Vanilla                                               
+     # Surfaces =   5
+     # Strips   =  56
+     # Vortices =  56
+
+  Sref =  12.000       Cref =  1.0000       Bref =  15.000    
+  Xref = 0.24630E-01   Yref =  0.0000       Zref = 0.22390    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: -unnamed-                               
+
+  Alpha =  -0.14550     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   0.00000     qc/2V =  -0.00000
+  Mach  =     0.000     rb/2V =   0.00000     r'b/2V =   0.00000
+
+  CXtot =  -0.01202     Cltot =  -0.00000     Cl'tot =  -0.00000
+  CYtot =  -0.00000     Cmtot =  -0.00000
+  CZtot =  -0.39048     Cntot =  -0.00000     Cn'tot =  -0.00000
+
+  CLtot =   0.39051
+  CDtot =   0.01103
+  CDvis =   0.00835     CDind = 0.0026830
+  CLff  =   0.39027     CDff  = 0.0026864    | Trefftz
+  CYff  =  -0.00000         e =    0.9625    | Plane  
+
+   aileron         =   0.00000
+   elevator        =   0.94660
+   rudder          =   0.00000
+
+ ---------------------------------------------------------------
+ ---------------------------------------------------------------
+ Surface Forces (referred to Sref,Cref,Bref about Xref,Yref,Zref)
+ Standard axis orientation,  X fwd, Z down         
+
+     Sref =   12.00       Cref =    1.0000   Bref =   15.0000
+     Xref =      0.0246   Yref =    0.0000   Zref =    0.2239
+
+ n      Area      CL      CD      Cm      CY      Cn      Cl     CDi     CDv
+ 1     6.388  0.1944  0.0013  0.0048 -0.0130  0.0004 -0.0435  0.0013  0.0000   WING
+ 2     6.388  0.1944  0.0013  0.0048  0.0130 -0.0004  0.0435  0.0013  0.0000   WING (YDUP)
+ 3     0.699  0.0008  0.0000 -0.0048 -0.0000  0.0000 -0.0000  0.0000  0.0000   STAB
+ 4     0.699  0.0008  0.0000 -0.0048  0.0000 -0.0000  0.0000  0.0000  0.0000   STAB (YDUP)
+ 5     0.350 -0.0000 -0.0000 -0.0000  0.0000 -0.0000  0.0000 -0.0000  0.0000   FIN
+
+ Surface Forces (referred to Ssurf, Cave about root LE on hinge axis)
+
+   n     Ssurf      Cave       cl       cd      cdv
+   1     6.388     0.850   0.3661   0.0025   0.0000  WING
+   2     6.388     0.850   0.3661   0.0025   0.0000  WING (YDUP)
+   3     0.699     0.350   0.0139   0.0002   0.0000  STAB
+   4     0.699     0.350   0.0139   0.0002   0.0000  STAB (YDUP)
+   5     0.350     0.350  -0.0000  -0.0000   0.0000  FIN
+ ---------------------------------------------------------------

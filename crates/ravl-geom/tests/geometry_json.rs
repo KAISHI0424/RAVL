@@ -70,7 +70,7 @@ impl Cmp<'_> {
         let got = got
             .as_f64()
             .unwrap_or_else(|| panic!("{}: {what}: not a number: {got}", self.case));
-        let ok = if cfg!(target_os = "linux") {
+        let ok = if ravl_testdata::GLIBC_MATH {
             got.to_bits() == want.to_bits()
         } else {
             (got - want).abs() <= self.tol
@@ -326,7 +326,7 @@ fn vanilla_snapshot() {
     let want = std::fs::read_to_string(&path)
         .unwrap()
         .replace("\r\n", "\n");
-    if cfg!(target_os = "linux") {
+    if ravl_testdata::GLIBC_MATH {
         assert!(
             text == want,
             "vanilla.json differs; rerun with RAVL_UPDATE_SNAPSHOTS=1 and review the diff"

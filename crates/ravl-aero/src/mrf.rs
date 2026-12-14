@@ -7,9 +7,13 @@ use ravl_io::fortran_fmt::{fortran_es, fortran_i};
 use crate::dermatb::{BodyAxisDeriv, BodyAxisDerivatives};
 use crate::dermats::{ForceDerivatives, MomentDerivatives, StabilityDeriv, StabilitySummary};
 use crate::exec::AxisOptions;
+use crate::getvm::{ShearHeader, SurfaceShear};
 use crate::influence::ImagePlanes;
+use crate::outbody::BodyForceRow;
+use crate::outele::ElementSurface;
+use crate::outhinge::HingeRow;
 use crate::outst::VariableColumn;
-use crate::outsurf::{SurfaceForceRow, SurfaceStrips};
+use crate::outsurf::{SpanloadRow, SurfaceForceRow, SurfaceStrips};
 use crate::outtot::{TotalForceHeader, TotalForceValues, axis_type, byte_field};
 use crate::sfforc::References;
 
@@ -462,6 +466,215 @@ pub fn strip_forces_mrf(
             }
             out += "\n";
         }
+    }
+    out
+}
+
+/// MRFBODY's listing (the `FB` command's MRF file): per body its name
+/// and one line of its size and loads (moments in body axes about
+/// `XYZREF`, the roll and yaw moments times `DIR`).
+///
+/// AVL's own file has 40 NUL bytes where the name should be: MRFBODY
+/// strips and writes `BTITLE(N)` with `N` never set in that routine, so
+/// it reads memory outside the title array. RAVL writes the body's name
+/// there instead, stripped as AVL's `STRIP` leaves it.
+// Ported from AVL 3.52 aoutmrf.f: MRFBODY
+#[must_use]
+pub fn body_forces_mrf(
+    refs: References,
+    xyz_ref: [f64; 3],
+    axes: AxisOptions,
+    rows: &[BodyForceRow],
+) -> String {
+    let mut out = reference_head("BODY", refs, xyz_ref, axes);
+    out += &format!("{} | # bodies\n", fortran_i(rows.len() as i64, 4));
+    for (n, r) in rows.iter().enumerate() {
+        out += &format!("BODY\n{}\n", stripped(r.name));
+        out += &fortran_i(n as i64 + 1, 4);
+        out += " ";
+        for x in [
+            r.length,
+            r.surface_area,
+            r.volume,
+            r.cl,
+            r.cd,
+            r.cm,
+            r.cy,
+            r.cn,
+            r.cl_roll,
+        ] {
+            out += &es(x);
+        }
+        out += " | Body Forces (referred to Sref,Cref,Bref about Xref,Yref,Zref) : Ibdy Length Asurf Vol CL CD Cm CY Cn Cl\n";
+    }
+    out
+}
+
+/// MRFELE's listing (the `FE` command's MRF file): per surface its name
+/// (all 40 bytes), counts, loads and loads referred to its own area; per
+/// strip its geometry and loads; per vortex its midpoint, `DXV`, camber
+/// slope and loading `dCp`.
+// Ported from AVL 3.52 aoutmrf.f: MRFELE
+#[must_use]
+pub fn element_forces_mrf(
+    refs: References,
+    xyz_ref: [f64; 3],
+    axes: AxisOptions,
+    blocks: &[ElementSurface],
+) -> String {
+    let i = |k: usize, w: usize| fortran_i(k as i64, w);
+    let mut out = reference_head("ELE", refs, xyz_ref, axes);
+    out += "Vortex Strengths (by surface, by strip)\n";
+    out += &count(blocks.len(), "| # surfaces");
+    let mut vortex = 1;
+    for (n, b) in blocks.iter().enumerate() {
+        assert_eq!(b.strips.len(), b.n_span, "one block per strip");
+        let r = &b.surface;
+        out += &format!("SURFACE\n{}\n", byte_field(r.name, 40));
+        out += &format!(
+            "{} {} {} {}    | Surface #, # Chordwise, # Spanwise, First strip\n",
+            i(n + 1, 4),
+            i(b.n_chord, 4),
+            i(b.n_span, 4),
+            i(b.first_strip, 4)
+        );
+        out += &line(&[r.area, r.mean_chord], 3, "| Surface area, Ave. chord");
+        out += &line(
+            &[
+                r.cl,
+                r.cl_roll,
+                r.cy_stability,
+                r.cm,
+                r.cd,
+                r.cn,
+                r.cd - r.cdv,
+                r.cdv,
+            ],
+            3,
+            "| CLsurf, Clsurf, CYsurf, Cmsurf, CDsurf, Cnsurf, CDisurf, CDvsurf",
+        );
+        out += &line(
+            &[r.cl_local, r.cd_local],
+            3,
+            "| CL_srf CD_srf; Forces referred to Ssurf, Cave about hinge axis thru LE",
+        );
+        for (jj, s) in b.strips.iter().enumerate() {
+            assert_eq!(s.elements.len(), b.n_chord, "one line per vortex");
+            out += "STRIP\n";
+            out += &format!(
+                "{}{}{}  | Strip #, # Chordwise, First Vortex\n",
+                i(b.first_strip + jj, 4),
+                i(b.n_chord, 4),
+                i(vortex, 4)
+            );
+            out += &line(
+                &[
+                    s.le[0],
+                    s.chord,
+                    s.incidence,
+                    s.le[1],
+                    s.width,
+                    s.area,
+                    s.le[2],
+                    s.dihedral,
+                ],
+                2,
+                "| Xle, Ave. Chord, Incidence (deg), Yle, Strip Width, Strip Area, Zle, Strip Dihed (deg)",
+            );
+            out += &line(
+                &[
+                    s.cl, s.cd, s.cdv, s.cn, s.ca, s.cnc, s.dwwake, s.cm_le, s.cm_c4,
+                ],
+                2,
+                "| cl, cd, cdv, cn, ca, cnc, wake dnwsh, cmLE, cm c/4",
+            );
+            for e in &s.elements {
+                out += &i(vortex, 4);
+                out += &line(
+                    &[e.mid[0], e.mid[1], e.mid[2], e.dx, e.slope, e.dcp],
+                    2,
+                    "| I, X, Y, Z, DX, Slope, dCp",
+                );
+                vortex += 1;
+            }
+        }
+    }
+    out
+}
+
+/// MRFHINGE's listing (the `HM` command's MRF file): the references and
+/// one line per control, its `CHINGE` and its name in 16 bytes (the
+/// deflection is not written).
+// Ported from AVL 3.52 aoutmrf.f: MRFHINGE
+#[must_use]
+pub fn hinge_moments_mrf(refs: References, axes: AxisOptions, rows: &[HingeRow]) -> String {
+    let mut out = format!("HINGE\nVERSION 1.0\n{}\n", axis_type(axes));
+    out += &line(&[refs.sref, refs.cref], 6, "| Sref, Cref");
+    out += &format!("{}  | # controls\n", fortran_i(rows.len() as i64, 4));
+    for r in rows {
+        out += &format!(
+            "{}  {}  | Control Hinge Moments (referred to Sref, Cref) : Chinge, Control\n",
+            es(r.chinge),
+            byte_field(r.name, 16)
+        );
+    }
+    out
+}
+
+/// MRFCNC's listing (the `CN` command's MRF file): per strip its first
+/// vortex's bound-leg midpoint, `CNC`, the local `cl`, the chord, the
+/// width and the area, all in ES23.15.
+// Ported from AVL 3.52 aoutmrf.f: MRFCNC
+#[must_use]
+pub fn spanload_mrf(rows: &[SpanloadRow]) -> String {
+    let mut out =
+        String::from("CNC\nVERSION 1.0\nStrip Loadings:  XM, YM, ZM, CNCM, CLM, CHM, DYM, ASM\n");
+    out += &format!("{}   | # strips\n", fortran_i(rows.len() as i64, 4));
+    for r in rows {
+        out += &line(&r.values(), 0, "");
+    }
+    out
+}
+
+/// MRFVM's listing (the `VM` command's MRF file): the state, then per
+/// surface its name (all 40 bytes), number and strip count, y range and
+/// curve (root, one station per strip, tip), all in ES23.15.
+// Ported from AVL 3.52 aoutmrf.f: MRFVM
+#[must_use]
+pub fn shear_bending_mrf(head: &ShearHeader, surfaces: &[(&str, &SurfaceShear)]) -> String {
+    let mut out = String::from("VM\nVERSION 1.0\nShear/q and Bending Moment/q vs Y\n");
+    out += &byte_field(head.title, 60);
+    out += "\n";
+    out += &line(
+        &[
+            head.mach,
+            head.alpha,
+            head.cl,
+            head.beta,
+            head.refs.sref,
+            head.refs.bref,
+        ],
+        2,
+        "| Mach, alpha, CLtot, beta, Sref, Bref",
+    );
+    out += &count(surfaces.len(), "| # surfaces");
+    let curve = "| 2Y/Bref, Vz/(q*Sref), Mx/(q*Bref*Sref)";
+    for (n, (name, s)) in surfaces.iter().enumerate() {
+        out += "SURFACE\n";
+        out += &byte_field(name, 40);
+        out += "\n";
+        out += &format!(
+            "{} {}    | Surface #, # strips\n",
+            fortran_i(n as i64 + 1, 4),
+            fortran_i(s.strips.len() as i64, 4)
+        );
+        out += &line(&[s.y_min, s.y_max], 2, "| 2Ymin/Bref, 2Ymax/Bref");
+        let p = |p: &crate::getvm::ShearStation| [p.y, p.shear, p.moment];
+        out += &line(&p(&s.root), 2, &format!("{curve} : root"));
+        for station in &s.strips {
+            out += &line(&p(station), 2, curve);
+        }
+        out += &line(&p(&s.tip), 2, &format!("{curve} : tip"));
     }
     out
 }

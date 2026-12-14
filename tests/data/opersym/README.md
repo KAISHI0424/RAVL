@@ -1,0 +1,18 @@
+# OUTTOT's symmetry lines, recorded (T969)
+
+Plain AVL 3.52 (`tools/build_avl.sh`) started as `avl testdes` (Y wall
+plane, no `.run` file) in a copy of `reference/avl-3.52/runs` holding no
+`f.txt` or `w.txt`, with the keystrokes in `testdes-sym.keys`; the `.log`
+is the terminal text:
+
+```
+GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> testdes < <here>/testdes-sym.keys > <here>/testdes-sym.log
+```
+
+OPER, `X` (its FT listing), `FT` to the screen, `FT f.txt`, `W` with
+`w.txt`, a blank line out of OPER, `quit`. `OUTTOT` writes the line
+" Y Symmetry: Wall plane   at Ysym =    0.0000" to the screen each time:
+after `# Vortices` when the listing is on the screen, alone (on the
+prompt's line, or after `W`'s question) when it goes to a file. `ft.txt`
+and `w.txt` are the files AVL wrote; they hold no symmetry line.
+`crates/ravl-aero/tests/oper_symmetry.rs` replays it with `oper_session`.

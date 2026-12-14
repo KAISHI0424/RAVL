@@ -10,4 +10,6 @@ exit 0
     4 Control variables
     1 Design parameters
 supra.avl: loaded, 7 surfaces and 1 body (images included), 0 warnings
+supra.mass: mass 1.35785 kg, C.G. 0.0952429 0 0.0407305 m, 51 items, 0 warnings
+supra.run: 5 run cases, 0 warnings
 --- stderr

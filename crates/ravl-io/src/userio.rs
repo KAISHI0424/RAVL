@@ -91,6 +91,39 @@ pub fn getflt(input: &str, a: &mut [f64], n: usize) -> Result<usize, GetfltError
 /// `n` is 0), with null fields as `None`.
 // Ported from AVL 3.52 userio.f: GETFLT
 pub fn getflt_fields(input: &str, n: usize) -> Result<Vec<Field>, GetfltError> {
+    fields_of(input, n, false)
+}
+
+/// AVL's `GETINT(INPUT, A, N, ERROR)`: [`getflt`]'s field count, then a
+/// list-directed `READ` of that many default-kind integers into `a` (all
+/// fields when `n` is 0). A field that is not a whole number in `i32`
+/// range (`1.5`, `1e0`, `2147483648`) is [`GetfltError::NotANumber`], AVL's
+/// `ERROR = .TRUE.` with `N = 0`. Null fields leave `a` unchanged.
+///
+/// # Panics
+/// If `a` is shorter than the number of fields read.
+// Ported from AVL 3.52 userio.f: GETINT
+pub fn getint(input: &str, a: &mut [i32], n: usize) -> Result<usize, GetfltError> {
+    let fields = getint_fields(input, n)?;
+    assert!(a.len() >= fields.len(), "GETINT array too short");
+    for (slot, field) in a.iter_mut().zip(&fields) {
+        if let Some(v) = field.value {
+            // The list read accepted it as an i32, so the cast is exact.
+            *slot = v as i32;
+        }
+    }
+    Ok(fields.len())
+}
+
+/// The fields [`getint`] reads from `input`, at most `n` of them (all when
+/// `n` is 0), with null fields as `None` and integers as exact `f64` values.
+// Ported from AVL 3.52 userio.f: GETINT
+pub fn getint_fields(input: &str, n: usize) -> Result<Vec<Field>, GetfltError> {
+    fields_of(input, n, true)
+}
+
+/// `GETFLT`'s and `GETINT`'s shared body: the field count, then the read.
+fn fields_of(input: &str, n: usize, integer: bool) -> Result<Vec<Field>, GetfltError> {
     let bytes = input.as_bytes();
     let ilen = bytes.len().min(GETFLT_COLUMNS);
     // REC(1:ILENP) = INPUT(1:ILEN) // ' ,'
@@ -105,7 +138,8 @@ pub fn getflt_fields(input: &str, n: usize) -> Result<Vec<Field>, GetfltError> {
 
     let count = count_fields(&rec, ilen);
     let nread = if n > 0 { count.min(n) } else { count };
-    list_read(&rec[..ilen], nread, input, &[]).map_err(|e| match e {
+    let flags = vec![integer; nread];
+    list_read(&rec[..ilen], nread, input, &flags).map_err(|e| match e {
         ListError::Bad { column, text, .. } => GetfltError::NotANumber { column, text },
         ListError::End {
             column,
@@ -183,7 +217,8 @@ pub struct RecordField {
 pub enum RecordsError {
     /// The records ran out first (the `END=` branch).
     End,
-    /// An item is not a number (the `ERR=` branch).
+    /// An item is not a number, or an INTEGER item not a whole number
+    /// (the `ERR=` branch).
     NotANumber {
         /// 0-based record index.
         record: usize,
@@ -207,16 +242,30 @@ pub fn read_reals_from_records(
     records: &[&str],
     n: usize,
 ) -> Result<(Vec<RecordField>, usize), RecordsError> {
+    read_items_from_records(records, &vec![Item::Real; n])
+}
+
+/// [`read_reals_from_records`] for items of the given types: an
+/// [`Item::Integer`] item that is not a whole number is a
+/// [`RecordsError::NotANumber`] (the `ERR=` branch); integers come back as
+/// exact `f64` values.
+// Mirrors gfortran's list-directed READ(LU,*) (e.g. amode.f: EIGINP, READ(LU,*,END=20,ERR=90) IR, SIGMA, OMEGA)
+pub fn read_items_from_records(
+    records: &[&str],
+    items: &[Item],
+) -> Result<(Vec<RecordField>, usize), RecordsError> {
+    let n = items.len();
     if n == 0 {
         return Ok((Vec::new(), 0));
     }
+    let integer: Vec<bool> = items.iter().map(|&i| i == Item::Integer).collect();
     // A read that succeeds or fails on a value within the first k records
     // does the same with more of them, so join a few records at a time.
     let mut k = 1;
     loop {
         let k_now = k.min(records.len());
         let joined = records[..k_now].join("\n");
-        match list_read(joined.as_bytes(), n, &joined, &[]) {
+        match list_read(joined.as_bytes(), n, &joined, &integer) {
             Ok(fields) => {
                 let place = |column: usize| locate(&records[..k_now], column);
                 let out: Vec<RecordField> = fields
@@ -542,7 +591,8 @@ fn fortran_real(text: &[u8]) -> Option<f64> {
         return Some(sign * f64::INFINITY);
     }
     if lower == "nan" {
-        return Some(f64::NAN);
+        // gfortran keeps the sign: `-NaN` reads as a negative NaN (T766).
+        return Some(if sign < 0.0 { -f64::NAN } else { f64::NAN });
     }
     let b = body.as_bytes();
     let mut i = 0;
@@ -586,6 +636,33 @@ fn fortran_real(text: &[u8]) -> Option<f64> {
     }
     let v: f64 = format!("{mantissa}{exponent}").parse().ok()?;
     Some(sign * v)
+}
+
+/// `ASKC`'s split of a line into a 4-character upper-case command and
+/// the argument text.
+// Ported from AVL 3.52 userio.f: ASKC
+#[must_use]
+pub fn askc_split(line: &str) -> (String, String) {
+    // READ (*,1020) LINE: 128 characters, blank-padded; leading blanks
+    // stripped.
+    let raw: String = line.chars().take(128).collect();
+    let text = raw.trim_start_matches(' ');
+    let mut padded: Vec<char> = text.chars().collect();
+    padded.resize(128, ' ');
+    // The first blank, sign, point, comma or digit (0-based); none in 128
+    // characters gives K = 5.
+    let is_stop = |c: char| matches!(c, ' ' | '-' | '+' | '.' | ',') || c.is_ascii_digit();
+    let k = padded.iter().position(|&c| is_stop(c)).unwrap_or(4);
+    let com: String = if k == 0 {
+        padded[..4].iter().collect()
+    } else {
+        padded[..k.min(4)].iter().collect()
+    };
+    let com = format!("{:<4}", com.to_ascii_uppercase());
+    // CARGS = LINE(K:128) into the caller's 80 characters, then STRIP:
+    // the 80 characters are counted from K, blanks included.
+    let args: String = padded[k..].iter().take(80).collect();
+    (com, args.trim_matches(' ').to_string())
 }
 
 #[cfg(test)]
@@ -637,6 +714,11 @@ mod tests {
         assert_eq!(one("inf"), f64::INFINITY);
         assert_eq!(one("-Infinity"), f64::NEG_INFINITY);
         assert!(one("NaN").is_nan());
+        // The sign of a NaN as gfortran 13 reads it (bits checked with a
+        // list-directed READ into REAL*8, T766).
+        assert_eq!(one("-NaN").to_bits(), 0xFFF8_0000_0000_0000);
+        assert_eq!(one("nan").to_bits(), 0x7FF8_0000_0000_0000);
+        assert_eq!(one("+NAN").to_bits(), 0x7FF8_0000_0000_0000);
         assert_eq!(
             getflt_fields("1,5e", 0),
             Err(GetfltError::NotANumber {

@@ -1,5 +1,6 @@
 //! `ravl stl <file.avl> -o out.stl`: the case's surfaces (lofted with their
-//! airfoil thickness) and bodies as one binary STL (task T633).
+//! airfoil thickness) and bodies as one STL file (task T633; options T634),
+//! or as OBJ or VTK (`--format`, task T669).
 //!
 //! The file is loaded as `ravl check` loads it. Every surface and body
 //! becomes a closed solid (`ravl_geom::solids::case_solids`), with its
@@ -13,17 +14,58 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use ravl_geom::solids::{CaseSolids, SolidKind, case_solids};
+use ravl_cli::cli::{Format, Scale};
+use ravl_geom::loft::MeshOptions;
+use ravl_geom::solids::{CaseSolids, SolidKind, case_solids, mass_file_metres};
 
 use crate::check::{error_text, warning_lines};
 
-/// Points around each body ring.
+/// Points around each body ring unless `--body-points` says otherwise.
 pub const BODY_POINTS: usize = 24;
 
-/// The output path: `output` if given, else `<file>` with `.stl` for its
+/// How `ravl stl` builds and writes the solids (task T634).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Options {
+    /// The file format (task T669).
+    pub format: Format,
+    /// ASCII STL instead of binary.
+    pub ascii: bool,
+    /// Resample every wing section to this many chordwise points
+    /// (`ravl_geom::loft::MeshOptions::chord_points`); `None` keeps each
+    /// airfoil's own points.
+    pub chord_points: Option<usize>,
+    /// Close blunt trailing edges up to this fraction of the chord
+    /// (`ravl_geom::loft::MeshOptions::sharp_te`, task T668).
+    pub sharp_te: Option<f64>,
+    /// Points around each body ring.
+    pub body_points: usize,
+    /// Scale every coordinate (task T636).
+    pub scale: Option<Scale>,
+    /// Print [`info_lines`] after the summary (task T637).
+    pub info: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            format: Format::Stl,
+            ascii: false,
+            chord_points: None,
+            sharp_te: None,
+            body_points: BODY_POINTS,
+            scale: None,
+            info: false,
+        }
+    }
+}
+
+/// The output path: `output` if given, else `<file>` with the format's
 /// extension.
-pub fn output_path(file: &Path, output: Option<&Path>) -> PathBuf {
-    output.map_or_else(|| file.with_extension("stl"), Path::to_path_buf)
+pub fn output_path(file: &Path, output: Option<&Path>, format: Format) -> PathBuf {
+    output.map_or_else(
+        || file.with_extension(format.extension()),
+        Path::to_path_buf,
+    )
 }
 
 /// "surface" or "body" for a skipped item.
@@ -35,23 +77,73 @@ fn kind_word(k: SolidKind) -> &'static str {
 }
 
 /// The solids `ravl stl` writes for a loaded file: [`case_solids`] with
-/// [`BODY_POINTS`], touching pairs merged.
+/// `options`' body points, the wings meshed again at its chord points and
+/// with its sharp trailing edges when it gives them
+/// ([`CaseSolids::with_wing_options`]), then touching pairs merged.
 ///
 /// # Errors
-/// The text of [`ravl_geom::solids::LayoutFailed`].
+/// The text of [`ravl_geom::solids::LayoutFailed`], or of the
+/// [`ravl_geom::loft::WingMeshError`] of a wing that can't be meshed at the
+/// chord points asked for.
 pub fn solids(
     file: &ravl_io::avl::AvlFile,
     dir: &Path,
     latin1: bool,
+    options: &Options,
 ) -> Result<CaseSolids, String> {
-    let c = case_solids(file, dir, latin1, BODY_POINTS).map_err(|e| e.to_string())?;
+    let mut c = case_solids(file, dir, latin1, options.body_points).map_err(|e| e.to_string())?;
+    if options.chord_points.is_some() || options.sharp_te.is_some() {
+        let wing = MeshOptions {
+            chord_points: options.chord_points,
+            sharp_te: options.sharp_te,
+            ..MeshOptions::default()
+        };
+        c = c
+            .with_wing_options(file, dir, &wing)
+            .map_err(|e| e.to_string())?;
+    }
     Ok(c.with_touching_pairs_merged(file))
 }
 
+/// The `.mass` file `--scale m` reads: `file` with the extension `.mass`.
+pub fn mass_path(file: &Path) -> PathBuf {
+    file.with_extension("mass")
+}
+
+/// `c` scaled as `scale` says, with the note `ravl stl` prints for
+/// `--scale m` (empty for a plain factor or no scale).
+///
+/// # Errors
+/// The text of the [`ravl_geom::solids::ScaleError`]: a `.mass` file that
+/// can't be read, or whose `Lunit` gives no known unit.
+pub fn apply_scale(
+    c: CaseSolids,
+    file: &Path,
+    scale: Option<Scale>,
+) -> Result<(CaseSolids, String), String> {
+    let (k, note) = match scale {
+        None => return Ok((c, String::new())),
+        Some(Scale::Factor(k)) => (k, String::new()),
+        Some(Scale::Metres) => {
+            let mass = mass_path(file);
+            let k = mass_file_metres(&mass).map_err(|e| e.to_string())?;
+            (
+                k,
+                format!(
+                    "ravl stl: scaling by {k} to metres (Lunit of {})\n",
+                    mass.display()
+                ),
+            )
+        }
+    };
+    let c = c.scaled(k).map_err(|e| e.to_string())?;
+    Ok((c, note))
+}
+
 /// The notes `ravl stl` prints before writing: one per skipped surface or
-/// body, then one per solid with triangles that collapse in the STL's
-/// `f32` coordinates.
-pub fn notes(c: &CaseSolids) -> String {
+/// body, then, for STL output (`stl`), one per solid with triangles that
+/// collapse in the STL's `f32` coordinates. OBJ and VTK keep every `f64`.
+pub fn notes(c: &CaseSolids, stl: bool) -> String {
     let mut text = String::new();
     for s in &c.skipped {
         text.push_str(&format!(
@@ -60,6 +152,9 @@ pub fn notes(c: &CaseSolids) -> String {
             s.name,
             s.reason
         ));
+    }
+    if !stl {
+        return text;
     }
     let collapsed = c.f32_collapsed();
     for (i, s) in c.solids.iter().enumerate() {
@@ -70,6 +165,30 @@ pub fn notes(c: &CaseSolids) -> String {
                 s.name
             ));
         }
+    }
+    text
+}
+
+/// The lines `ravl stl --info` prints after the summary (task T637): per
+/// solid, by its name in the STL, its [`ravl_geom::solids::SolidInfo`]:
+/// triangle count, area, enclosed volume and the x, y and z ranges of its
+/// corners. Numbers print in Rust's shortest form that reads back exactly.
+pub fn info_lines(c: &CaseSolids) -> String {
+    let names = c.stl_solids();
+    let mut text = String::new();
+    for (s, stl) in c.solids.iter().zip(&names) {
+        let i = s.info();
+        let plural = if i.triangles == 1 { "" } else { "s" };
+        text.push_str(&format!(
+            "ravl stl: {}: {} triangle{plural}, area {}, volume {}",
+            stl.name, i.triangles, i.area, i.volume
+        ));
+        if let Some([lo, hi]) = i.bounds {
+            for (k, axis) in ["x", "y", "z"].iter().enumerate() {
+                text.push_str(&format!(", {axis} {} to {}", lo[k], hi[k]));
+            }
+        }
+        text.push('\n');
     }
     text
 }
@@ -87,10 +206,18 @@ pub fn summary(out_name: &str, c: &CaseSolids) -> String {
 }
 
 /// Runs `ravl stl`: the file's warnings (as `ravl check` prints them),
-/// [`notes`] and, once written, [`summary`] on stderr; the STL in `output` (default
-/// `<file>.stl`). Exit code 1, with no file written, when the file can't
+/// [`notes`] and, once written, [`summary`] on stderr; the STL (binary, or
+/// ASCII with `options.ascii`) in `output` (default `<file>.stl`). Exit code 1, with no file written, when the file can't
 /// be read or is refused, or when nothing in it can be meshed.
-pub fn run(path: &Path, output: Option<&Path>) -> ExitCode {
+pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
+    if options.ascii && options.format != Format::Stl {
+        eprintln!(
+            "error: --ascii is for STL output only, not --format {}\n\n\
+             For more information, try '--help'.",
+            options.format.extension()
+        );
+        return ExitCode::from(2);
+    }
     let name = path.display().to_string();
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
@@ -113,31 +240,51 @@ pub fn run(path: &Path, output: Option<&Path>) -> ExitCode {
     let _ = std::io::stderr()
         .lock()
         .write_all(&warning_lines(&name, &file, latin1));
-    let c = match solids(&file, dir, latin1) {
+    let c = match solids(&file, dir, latin1, options) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("ravl stl: can't mesh {name}: {e}");
             return ExitCode::FAILURE;
         }
     };
-    eprint!("{}", notes(&c));
-    if c.solids.is_empty() {
-        eprintln!("ravl stl: nothing in {name} can be meshed; no STL written");
-        return ExitCode::FAILURE;
-    }
-    let stl = match c.binary_stl() {
-        Ok(b) => b,
+    let c = match apply_scale(c, path, options.scale) {
+        Ok((c, note)) => {
+            eprint!("{note}");
+            c
+        }
         Err(e) => {
-            eprintln!("ravl stl: can't write the STL of {name}: {e}");
+            eprintln!("ravl stl: can't scale {name}: {e}");
             return ExitCode::FAILURE;
         }
     };
-    let out = output_path(path, output);
+    let label = options.format.label();
+    eprint!("{}", notes(&c, options.format == Format::Stl));
+    if c.solids.is_empty() {
+        eprintln!("ravl stl: nothing in {name} can be meshed; no {label} written");
+        return ExitCode::FAILURE;
+    }
+    let bytes = match options.format {
+        Format::Stl if options.ascii => c.ascii_stl().map(String::into_bytes),
+        Format::Stl => c.binary_stl(),
+        Format::Obj => c.obj().map(String::into_bytes),
+        Format::Vtk => c.vtk().map(String::into_bytes),
+    };
+    let stl = match bytes {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("ravl stl: can't write the {label} of {name}: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let out = output_path(path, output, options.format);
     let out_name = out.display().to_string();
     if let Err(e) = std::fs::write(&out, &stl) {
         eprintln!("ravl stl: can't write {out_name}: {e}");
         return ExitCode::FAILURE;
     }
     eprint!("{}", summary(&out_name, &c));
+    if options.info {
+        eprint!("{}", info_lines(&c));
+    }
     ExitCode::SUCCESS
 }

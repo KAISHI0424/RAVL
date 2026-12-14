@@ -1,0 +1,263 @@
+//! T861: Etkin's mode approximations (`ravl_dyn::approx`) on the 39 run
+//! cases with `sys.txt` dumps, for SYSMAT's and APPMAT's systems:
+//!
+//! 1. each closed form equals the eigenvalues of the block it comes from
+//!    (faer's eigensolver) to 1e-9 of the root's size, and the lateral
+//!    polynomial's coefficients equal the block's determinant and
+//!    principal-minor sums to 1e-12;
+//! 2. how close each approximation comes to the named mode of the full
+//!    system (`mode_infos`), pinned as plane's table in
+//!    `tests/data/approximations/plane.txt` (`RAVL_UPDATE_SNAPSHOTS=1`
+//!    writes it again), with plane's bounds asserted (short period, roll
+//!    and spiral within 1 %, phugoid frequency within 1 %, Dutch roll
+//!    within 15 %). Other samples are less conventional (on bd's run
+//!    cases 4 to 7 the mode named phugoid is real while the reduced form
+//!    oscillates), so they are only reported.
+
+mod common;
+
+use common::inputs_of;
+use faer::Mat;
+use faer::linalg::solvers::DenseSolveCore;
+use ravl_dyn::approx::{approximation_of, char_poly4, mode_approximations, quadratic_roots};
+use ravl_dyn::eigen::{Eigenvalue, eigenmodes};
+use ravl_dyn::names::{ModeName, mode_infos};
+use ravl_dyn::sysmat::{NSYS, appmat, ip, je, sysmat};
+use ravl_testdata::{GLIBC_MATH, SYS_CASES, sys_dump, workspace_root};
+
+/// A labelled system: (label, A, speed, bref, unitl).
+type System = (String, [[f64; NSYS]; NSYS], f64, f64, f64);
+
+/// Every system, SYSMAT's and APPMAT's of each run case.
+fn systems() -> Vec<System> {
+    let mut out = Vec::new();
+    for name in SYS_CASES {
+        for s in sys_dump(name).unwrap() {
+            let inp = inputs_of(&s.state);
+            let (vee, bref, unitl) = (inp.parval[ip::VEE], inp.bref, inp.unitl);
+            out.push((
+                format!("{name} run {} SYSMAT", s.run),
+                sysmat(&inp).unwrap().a,
+                vee,
+                bref,
+                unitl,
+            ));
+            let before: [f64; NSYS] = s.sysmat.r.clone().try_into().unwrap();
+            let app = appmat(&inputs_of(&s.app_state), before).unwrap();
+            out.push((
+                format!("{name} run {} APPMAT", s.run),
+                app.a,
+                vee,
+                bref,
+                unitl,
+            ));
+        }
+    }
+    out
+}
+
+/// faer's eigenvalues of a small block, sorted as `quadratic_roots` sorts
+/// a pair.
+fn block_roots(m: &[Vec<f64>]) -> Vec<Eigenvalue> {
+    let n = m.len();
+    let mat = Mat::<f64>::from_fn(n, n, |i, j| m[i][j]);
+    let mut v: Vec<Eigenvalue> = mat
+        .eigenvalues()
+        .unwrap()
+        .into_iter()
+        .map(|c| Eigenvalue { re: c.re, im: c.im })
+        .collect();
+    v.sort_by(|x, y| y.re.total_cmp(&x.re).then(y.im.total_cmp(&x.im)));
+    v
+}
+
+fn det(m: &[Vec<f64>]) -> f64 {
+    let n = m.len();
+    Mat::<f64>::from_fn(n, n, |i, j| m[i][j]).determinant()
+}
+
+fn sub(a: &[[f64; NSYS]; NSYS], idx: &[usize]) -> Vec<Vec<f64>> {
+    idx.iter()
+        .map(|&i| idx.iter().map(|&j| a[i][j]).collect())
+        .collect()
+}
+
+fn close(what: &str, got: Eigenvalue, want: Eigenvalue) {
+    let size = want.re.hypot(want.im).max(1e-300);
+    let d = (got.re - want.re).hypot(got.im - want.im);
+    assert!(d <= 1e-9 * size, "{what}: {got:?} vs {want:?}");
+}
+
+#[test]
+fn closed_forms_equal_their_blocks() {
+    let mut n = 0;
+    for (what, a, ..) in systems() {
+        let ap = mode_approximations(&a);
+        let (u, w, q, th) = (je::U, je::W, je::Q, je::TH);
+        let (v, p, r, ph) = (je::V, je::P, je::R, je::PH);
+        let pair = |name: &str, got: [Eigenvalue; 2], want: Vec<Eigenvalue>| {
+            assert_eq!(want.len(), 2);
+            close(&format!("{what} {name} 1"), got[0], want[0]);
+            close(&format!("{what} {name} 2"), got[1], want[1]);
+        };
+        pair(
+            "short period",
+            ap.short_period,
+            block_roots(&sub(&a, &[w, q])),
+        );
+        pair("Dutch roll", ap.dutch_roll, block_roots(&sub(&a, &[v, r])));
+        // The reduced phugoid: the Schur complement of the w, q block,
+        // formed here with faer's inverse.
+        let f = sub(&a, &[w, q]);
+        let fi = Mat::<f64>::from_fn(2, 2, |i, j| f[i][j])
+            .partial_piv_lu()
+            .inverse();
+        let slow = [u, th];
+        let fast = [w, q];
+        let red: Vec<Vec<f64>> = (0..2)
+            .map(|i| {
+                (0..2)
+                    .map(|j| {
+                        let mut x = a[slow[i]][slow[j]];
+                        for k in 0..2 {
+                            for l in 0..2 {
+                                x -= a[slow[i]][fast[k]] * fi[(k, l)] * a[fast[l]][slow[j]];
+                            }
+                        }
+                        x
+                    })
+                    .collect()
+            })
+            .collect();
+        pair("phugoid", ap.phugoid, block_roots(&red));
+        assert_eq!(
+            ap.roll,
+            Eigenvalue {
+                re: a[p][p],
+                im: 0.0
+            },
+            "{what}"
+        );
+        // Lateral polynomial: c0 = det, c1 = -(3 by 3 principal minors),
+        // c2 = 2 by 2 principal minors, c3 = -trace.
+        let lat = [v, p, r, ph];
+        let m4 = sub(&a, &lat);
+        let m: [[f64; 4]; 4] = std::array::from_fn(|i| std::array::from_fn(|j| m4[i][j]));
+        let c = char_poly4(&m);
+        let minors = |k: usize| -> f64 {
+            let mut s = 0.0;
+            for mask in 0u32..16 {
+                if mask.count_ones() as usize == k {
+                    let idx: Vec<usize> = (0..4).filter(|&i| mask & (1 << i) != 0).collect();
+                    s += det(&sub(&a, &idx.iter().map(|&i| lat[i]).collect::<Vec<_>>()));
+                }
+            }
+            s
+        };
+        let want = [det(&m4), -minors(3), minors(2), -minors(1)];
+        let scale = want.iter().fold(0.0f64, |x, y| x.max(y.abs()));
+        for k in 0..4 {
+            assert!(
+                (c[k] - want[k]).abs() <= 1e-12 * scale.max(c[k].abs()),
+                "{what} c{k}: {} vs {}",
+                c[k],
+                want[k]
+            );
+        }
+        close(
+            &format!("{what} spiral"),
+            ap.spiral,
+            Eigenvalue {
+                re: -c[0] / c[1],
+                im: 0.0,
+            },
+        );
+        n += 1;
+    }
+    assert_eq!(n, 78);
+}
+
+#[test]
+fn quadratic_roots_cover_every_kind() {
+    // (trace, det) -> roots
+    let e = |re: f64, im: f64| Eigenvalue { re, im };
+    assert_eq!(quadratic_roots(-2.0, 5.0), [e(-1.0, 2.0), e(-1.0, -2.0)]);
+    assert_eq!(quadratic_roots(-3.0, 2.0), [e(-1.0, 0.0), e(-2.0, 0.0)]);
+    assert_eq!(quadratic_roots(1.0, -2.0), [e(2.0, 0.0), e(-1.0, 0.0)]);
+    assert_eq!(quadratic_roots(0.0, 0.0), [e(0.0, 0.0), e(0.0, 0.0)]);
+    assert_eq!(quadratic_roots(-2.0, 1.0), [e(-1.0, 0.0), e(-1.0, 0.0)]);
+    // No cancellation: roots 1e8 and 1e-8.
+    let [big, small] = quadratic_roots(1e8 + 1e-8, 1.0);
+    assert_eq!(big.re, 1e8);
+    assert!((small.re - 1e-8).abs() <= 1e-22, "{small:?}");
+}
+
+/// The full system's eigenvalue (positive imaginary part for a pair) of
+/// each named mode.
+fn named(a: &[[f64; NSYS]; NSYS], vee: f64, bref: f64, unitl: f64) -> Vec<(ModeName, Eigenvalue)> {
+    let modes = eigenmodes(a, vee, bref, unitl).unwrap();
+    mode_infos(&modes, vee)
+        .into_iter()
+        .zip(&modes)
+        .filter(|(_, m)| m.value.im >= 0.0)
+        .map(|(i, m)| (i.name, m.value))
+        .collect()
+}
+
+fn rel(a: Eigenvalue, b: Eigenvalue) -> f64 {
+    (a.re - b.re).hypot(a.im - b.im) / b.re.hypot(b.im)
+}
+
+#[test]
+fn approximations_against_the_full_modes() {
+    let mut text = String::from(
+        "# system, mode, full re, full im, approximation re, approximation im, relative distance\n",
+    );
+    let mut worst = std::collections::BTreeMap::<&str, f64>::new();
+    for (what, a, vee, bref, unitl) in systems() {
+        let ap = mode_approximations(&a);
+        for (name, full) in named(&a, vee, bref, unitl) {
+            let got = approximation_of(&ap, name, full);
+            let d = rel(got, full);
+            let e = worst.entry(name.label()).or_insert(0.0);
+            *e = e.max(d);
+            if what.starts_with("plane ") {
+                // The textbook picture on a conventional airplane: short
+                // period, roll and spiral within 1 %, the phugoid's
+                // frequency within 1 % (its damping is the reduced form's
+                // known weak point), the Dutch roll within 15 % (roll
+                // coupling left out).
+                let bound = match name {
+                    ModeName::DutchRoll => 0.15,
+                    ModeName::Phugoid => {
+                        assert!((got.im - full.im).abs() <= 0.01 * full.im, "{what}");
+                        0.05
+                    }
+                    _ => 0.01,
+                };
+                assert!(d <= bound, "{what} {}: {d:e}", name.label());
+                text += &format!(
+                    "{what}, {}, {:.6e}, {:.6e}, {:.6e}, {:.6e}, {:.3e}\n",
+                    name.label(),
+                    full.re,
+                    full.im,
+                    got.re,
+                    got.im,
+                    d
+                );
+            }
+        }
+    }
+    eprintln!("worst relative distance per mode: {worst:?}");
+    let path = workspace_root().join("tests/data/approximations/plane.txt");
+    if std::env::var_os("RAVL_UPDATE_SNAPSHOTS").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &text).unwrap();
+    }
+    let want = std::fs::read_to_string(&path).unwrap();
+    if GLIBC_MATH {
+        assert_eq!(text, want);
+    } else {
+        assert_eq!(text.lines().count(), want.lines().count());
+    }
+}

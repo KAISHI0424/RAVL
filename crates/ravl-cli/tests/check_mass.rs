@@ -1,0 +1,170 @@
+//! T298: `ravl check NAME.avl` also reads `NAME.mass` beside it, as AVL's
+//! `LOAD` does: its warnings (`NAME.mass:<line>: warning: ...`, as `ravl
+//! mass` prints them) and one summary line, after the `.avl` report and
+//! before the `.run` file's lines; `--json` gets a `mass` object (checked
+//! in check_json.rs and json_schema.rs).
+//!
+//! - Every sample with a mass file: the summary line is exact (the mass and
+//!   C.G. of `MassFile::properties` to six significant digits, in the named
+//!   units) and agrees with `ravl mass`'s G-format numbers.
+//! - Scenario folders: a short row gives its warning; zero total mass is
+//!   named; no `.mass` file, no lines.
+
+use std::path::{Path, PathBuf};
+
+use assert_cmd::Command;
+use ravl_io::mass::read_mass_file;
+use ravl_testdata::{runs_dir, sample_cases};
+
+fn check(dir: &Path, file: &str) -> String {
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(dir)
+        .args(["check", file])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{file}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// `v` to six significant digits, written short.
+fn six(v: f64) -> String {
+    let r: f64 = format!("{v:.5e}").parse().unwrap();
+    if r == 0.0 { "0".into() } else { format!("{r}") }
+}
+
+#[test]
+fn every_sample_with_a_mass_file() {
+    let dir = runs_dir();
+    let mut checked = Vec::new();
+    for case in sample_cases() {
+        let avl = format!("{case}.avl");
+        let mass = format!("{case}.mass");
+        let out = check(&dir, &avl);
+        let lines: Vec<&str> = out.lines().collect();
+        let mine: Vec<&str> = lines
+            .iter()
+            .copied()
+            .filter(|l| l.starts_with(&format!("{mass}:")))
+            .collect();
+        if !dir.join(&mass).is_file() {
+            assert!(mine.is_empty(), "{case}");
+            continue;
+        }
+        let m = read_mass_file(&dir.join(&mass)).unwrap();
+        assert!(m.warnings.is_empty(), "{case}");
+        let p = m.properties().unwrap();
+        let n = m.items.len();
+        let want = format!(
+            "{mass}: mass {} {}, C.G. {} {} {} {}, {n} item{}, 0 warnings",
+            six(p.mass),
+            m.mass_unit.unit,
+            six(p.cg[0]),
+            six(p.cg[1]),
+            six(p.cg[2]),
+            m.length_unit.unit,
+            if n == 1 { "" } else { "s" }
+        );
+        assert_eq!(mine, [want.as_str()], "{case}");
+        // Right after the .avl report (its `loaded` line), before the run
+        // file's lines.
+        let at = lines.iter().position(|l| *l == want).unwrap();
+        assert!(
+            lines[at - 1].starts_with(&format!("{avl}: loaded, ")),
+            "{case}"
+        );
+        if let Some(next) = lines.get(at + 1) {
+            assert!(next.starts_with(&format!("{case}.run: ")), "{case}: {next}");
+        }
+        // `ravl mass` prints the same mass and C.G. (G12.4).
+        let report = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["mass", &mass])
+            .output()
+            .unwrap();
+        let report = String::from_utf8(report.stdout).unwrap();
+        let unit_line = |label: &str| -> Vec<f64> {
+            let l = report.lines().rfind(|l| l.starts_with(label)).unwrap();
+            l.split('=')
+                .nth(1)
+                .unwrap()
+                .split_whitespace()
+                .filter_map(|t| t.parse().ok())
+                .collect()
+        };
+        let close = |a: f64, b: f64| (a - b).abs() <= 5e-4 * a.abs().max(b.abs()) + 1e-12;
+        assert!(close(unit_line(" Mass")[0], p.mass), "{case}");
+        for (g, c) in unit_line(" C.G.").iter().zip(p.cg) {
+            assert!(close(*g, c), "{case}: {g} {c}");
+        }
+        checked.push(case);
+    }
+    assert_eq!(
+        checked,
+        [
+            "allegro", "b737", "bd", "bd2", "bdc", "plane", "supergee", "supra", "supra0", "suprad"
+        ]
+    );
+}
+
+fn scenario(mass: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "ravl-check-mass-{}-{}",
+        std::process::id(),
+        mass.len()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("plane.avl"), dir.join("plane.avl")).unwrap();
+    std::fs::write(dir.join("plane.mass"), mass).unwrap();
+    dir
+}
+
+#[test]
+fn scenarios() {
+    // A row with too few numbers: AVL takes the rest as 0.
+    let dir = scenario(
+        "Lunit = 1.0 ft\nMunit = 1.0 slug\nTunit = 1.0 s\n 0.1773 0.02463 0.  0.2239   1.350   \
+         0.7509  2.095\n 0.5 1.0\n",
+    );
+    let out = check(&dir, "plane.avl");
+    let tail: Vec<&str> = out.lines().rev().take(3).collect();
+    assert_eq!(
+        tail,
+        [
+            "plane.mass: mass 0.6773 slug, C.G. 0.744673 0 0.0586114 ft, 2 items, 1 warning",
+            "plane.mass:5: warning: only 2 of mass, x, y, z given: the rest are 0, as in AVL",
+            "plane.avl: loaded, 5 surfaces and 0 bodies (images included), 0 warnings",
+        ]
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    // Zero total mass: no C.G.
+    let dir = scenario("Lunit = 1.0 ft\nMunit = 1.0 slug\n 0 1 0 0\n");
+    let out = check(&dir, "plane.avl");
+    assert_eq!(
+        out.lines().last().unwrap(),
+        "plane.mass: mass 0, so AVL gets no C.G. (1 item, 0 warnings)"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    // No unit lines: AVL's default unit names.
+    let dir = scenario(" 2 1 0 0\n 2 3 0 0\n");
+    let out = check(&dir, "plane.avl");
+    assert_eq!(
+        out.lines().last().unwrap(),
+        "plane.mass: mass 4 Munit, C.G. 2 0 0 Lunit, 2 items, 0 warnings"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    // No mass file: no lines (vanilla has none beside it).
+    assert!(!runs_dir().join("vanilla.mass").exists());
+    let out = check(&runs_dir(), "vanilla.avl");
+    assert!(!out.contains("vanilla.mass"), "{out}");
+}

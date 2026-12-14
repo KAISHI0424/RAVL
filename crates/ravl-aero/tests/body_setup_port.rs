@@ -131,7 +131,7 @@ fn every_probed_files_body_velocities_are_avls() {
                 // A NaN matches a NaN: AVL's own NaN on a degenerate body.
                 let ok = if g.is_nan() || x.is_nan() {
                     g.is_nan() && x.is_nan()
-                } else if cfg!(target_os = "linux") {
+                } else if ravl_testdata::GLIBC_MATH {
                     g.to_bits() == x.to_bits()
                 } else {
                     (g - x).abs() <= tol * if *i == 0 { v.nvor as f64 } else { 1.0 }

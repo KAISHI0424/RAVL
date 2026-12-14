@@ -1,0 +1,9 @@
+load b.avl
+oper
+a a 3
+d1 d1 10
+x
+ft
+
+
+quit

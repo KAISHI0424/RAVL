@@ -3194,3 +3194,42 @@ fn schemas_have_no_dangling_names() {
     }
     assert!(n >= 14, "{n} schemas");
 }
+
+/// The `$ref` targets in `s` (T1408).
+fn refs(s: &Value, out: &mut Vec<String>) {
+    match s {
+        Value::Object(o) => {
+            if let Some(r) = o.get("$ref").and_then(Value::as_str) {
+                out.push(r.to_string());
+            }
+            o.values().for_each(|v| refs(v, out));
+        }
+        Value::Array(a) => a.iter().for_each(|v| refs(v, out)),
+        _ => {}
+    }
+}
+
+/// T1408: every `$defs` entry of each schema in docs/schema/ is used by a
+/// `$ref` of that schema.
+#[test]
+fn schemas_have_no_unused_defs() {
+    let mut n = 0;
+    for e in std::fs::read_dir(workspace_root().join("docs/schema")).unwrap() {
+        let name = e.unwrap().file_name().to_string_lossy().into_owned();
+        if name.ends_with(".schema.json") {
+            n += 1;
+            let s = schema(&name);
+            let mut used = Vec::new();
+            refs(&s, &mut used);
+            if let Some(defs) = s.get("$defs").and_then(Value::as_object) {
+                for d in defs.keys() {
+                    assert!(
+                        used.contains(&format!("#/$defs/{d}")),
+                        "{name}: $defs/{d} is unused"
+                    );
+                }
+            }
+        }
+    }
+    assert!(n >= 14, "{n} schemas");
+}

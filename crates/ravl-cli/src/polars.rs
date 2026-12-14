@@ -480,7 +480,7 @@ impl Sweep<'_> {
 /// `--critical-mach` (T1348): `csv` with a last column `mcr`, each row's
 /// Korn critical Mach number (`ravl_aero::compress::critical_mach` of the
 /// row's cl, the strip's thickness ratio and quarter-chord sweep,
-/// conventional kappa). With `--wave-drag` (T1360) also a column `cdw`,
+/// conventional kappa, or `--wave-drag`'s, T1362). With `--wave-drag` (T1360) also a column `cdw`,
 /// each row's Lock wave drag (`WaveDrag::at` of the row's cl and Mach
 /// number, with the given kappa), the part of `cd` the rule added.
 fn with_critical_mach(
@@ -506,7 +506,8 @@ fn with_critical_mach(
             cl,
             t[j],
             quarter_chord_sweep(&mesh.strips[j]),
-            KAPPA_CONVENTIONAL,
+            // T1362: the wave drag's kappa where there is one.
+            wave.map_or(KAPPA_CONVENTIONAL, |w| w.kappa),
         );
         match wave {
             None => out.push_str(&format!("{row},{mcr}\n")),

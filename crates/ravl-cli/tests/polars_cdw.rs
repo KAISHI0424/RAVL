@@ -14,6 +14,9 @@
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
+use ravl_aero::compress::{
+    critical_mach, lock_wave_drag, quarter_chord_sweep, strip_thickness_ratios,
+};
 use ravl_aero::polar::WaveDrag;
 use ravl_geom::mesh::Mesh;
 use ravl_testdata::{runs_dir, workspace_root};
@@ -195,5 +198,41 @@ fn recipe_numbers() {
     assert_eq!(top.to_bits(), r[0][10].to_bits());
     assert_eq!(r[0][0], 1.0);
     assert_eq!(format!("{top:.4}"), "0.0422");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T1362: with `--wave-drag 0.95` the mcr column uses kappa 0.95 and each
+/// cdw is `lock_wave_drag` of the row's own mcr, bit for bit; without the
+/// switch mcr is the conventional kappa's (polars_critical_mach.rs).
+#[test]
+fn mcr_uses_the_wave_kappa() {
+    let dir = folder("kappa", "0.70000");
+    let bytes = std::fs::read(dir.join("test.avl")).unwrap();
+    let file = ravl_geom::input::load_avl_bytes(&bytes, &dir).unwrap();
+    let mesh = Mesh::from_avl(&file, &dir, false).unwrap();
+    let t = strip_thickness_ratios(&file, &dir).unwrap();
+    let plain = rows(&stdout(&dir, &BASE));
+    let r = rows(&stdout(
+        &dir,
+        &[&BASE[..], &["--wave-drag", "0.95"]].concat(),
+    ));
+    let mut lower = 0;
+    for (a, b) in plain.iter().zip(&r) {
+        let j = b[0] as usize - 1;
+        let l = quarter_chord_sweep(&mesh.strips[j]);
+        let mcr = critical_mach(b[4], t[j], l, 0.95);
+        assert_eq!(b[9].to_bits(), mcr.to_bits(), "{b:?}");
+        assert_eq!(
+            b[10].to_bits(),
+            lock_wave_drag(b[2], mcr).to_bits(),
+            "{b:?}"
+        );
+        let conventional = critical_mach(a[4], t[j], l, 0.87);
+        assert_eq!(a[9].to_bits(), conventional.to_bits(), "{a:?}");
+        if b[9] > a[9] {
+            lower += 1;
+        }
+    }
+    assert_eq!(lower, r.len());
     std::fs::remove_dir_all(dir).unwrap();
 }

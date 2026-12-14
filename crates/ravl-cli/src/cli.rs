@@ -1125,8 +1125,9 @@ pub enum Command {
         wave_drag: Option<f64>,
         /// Add a last column mcr: each row's critical Mach number from
         /// Korn's equation (its cl, the strip's thickness ratio and
-        /// quarter-chord sweep, a conventional section; RAVL's own); with
-        /// --wave-drag also a column cdw, each row's Lock wave drag
+        /// quarter-chord sweep, a conventional section or --wave-drag's
+        /// kappa; RAVL's own); with --wave-drag also a column cdw, each
+        /// row's Lock wave drag
         #[arg(long = "critical-mach")]
         critical_mach: bool,
         /// Only these strips' rows (numbers from 1 and ranges, such as

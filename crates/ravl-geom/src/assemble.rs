@@ -94,10 +94,11 @@ impl Mesh {
         latin1: bool,
         saxfr: f64,
     ) -> Result<Mesh, AssembleError> {
-        // AVL's MAKESURF stops on a file past its variable limits (T2045);
-        // merging the extras into the last slot would be a mesh AVL never
-        // builds.
-        crate::input::check_variable_limits(file).map_err(|e| AssembleError(e.message))?;
+        // AVL stops on a file past its variable limits (T2045) or the
+        // strip, vortex and surface limits a YDUPLICATE image or surface
+        // NFMAX + 1 runs into (T1306); building past them would be a mesh
+        // AVL never builds.
+        crate::input::check_array_limits(file).map_err(|e| AssembleError(e.message))?;
         let counts = control_counts(file);
         let n_controls = counts.last().copied().unwrap_or(0);
         let slots = control_slots(file);

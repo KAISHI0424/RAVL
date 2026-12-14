@@ -558,6 +558,16 @@ $ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsien
 Every command that takes `--polars` takes `--wave-drag` too, and `ravl
 polars` takes it for the side file beside the .avl file.
 
+With `--critical-mach` as well, `ravl polars` adds a column `cdw` after
+`mcr`: each row's wave drag, the part of its cd the rule added. At alpha
+4 and Mach 0.7 the rows with a nonzero cdw are the wing's strips 1-24 and
+the fin's strips 28 and 34 (the fin's only 8e-10); the inner wing's strip
+1 has the most, 0.0422:
+
+```console
+$ ravl polars test-polars.avl --alpha 4 --mach 0.7 --critical-mach --wave-drag 0.87 -o test-cdw.csv
+```
+
 A Mach grid with both gives a drag-rise curve about the case's state:
 CD is the plain grid's at Mach 0.5 and rises faster with each step past
 the critical Mach:

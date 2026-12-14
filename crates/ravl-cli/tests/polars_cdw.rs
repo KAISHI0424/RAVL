@@ -157,3 +157,43 @@ fn json_strips_hold_cdw() {
     assert!(!stdout(&dir, &BASE).lines().next().unwrap().ends_with("cdw"));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1361: the numbers docs/cli-recipes.md quotes for the cdw recipe
+/// (test.avl with test.polars, alpha 4, `--mach 0.7`): the rows with a
+/// nonzero cdw are strips 1-24, 28 and 34, the last two below 1e-9, and
+/// strip 1 has the largest, 0.0422.
+#[test]
+fn recipe_numbers() {
+    let dir = folder("recipe", "0.00000");
+    let csv = stdout(
+        &dir,
+        &[
+            "polars",
+            "test.avl",
+            "--alpha",
+            "4",
+            "--mach",
+            "0.7",
+            "--critical-mach",
+            "--wave-drag",
+            "0.87",
+            "-q",
+        ],
+    );
+    let r = rows(&csv);
+    let past: Vec<usize> = r
+        .iter()
+        .filter(|b| b[10] > 0.0)
+        .map(|b| b[0] as usize)
+        .collect();
+    let want: Vec<usize> = (1..=24).chain([28, 34]).collect();
+    assert_eq!(past, want);
+    for b in r.iter().filter(|b| b[0] == 28.0 || b[0] == 34.0) {
+        assert!(b[10] < 1e-9 && b[10] > 5e-10, "{b:?}");
+    }
+    let top = r.iter().map(|b| b[10]).fold(0.0, f64::max);
+    assert_eq!(top.to_bits(), r[0][10].to_bits());
+    assert_eq!(r[0][0], 1.0);
+    assert_eq!(format!("{top:.4}"), "0.0422");
+    std::fs::remove_dir_all(dir).unwrap();
+}

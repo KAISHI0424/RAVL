@@ -596,3 +596,12 @@ Wing, 7, root.csv
 $ ravl grid b737.avl --polars b737-wing.polars --karman-tsien --vary mach=0.70:0.82:7 -o b737-mach.csv
 $ ravl grid b737.avl --polars b737-wing.polars --karman-tsien --wave-drag 0.95 --vary mach=0.70:0.82:7 -o b737-drag-rise.csv
 ```
+
+With `--json` each row also holds its `mach` and `critical_mach_strips`,
+the strips past their Korn critical Mach number at that state: none at
+Mach 0.70 and 0.72; at 0.74 the wing's strips 11-20 and 37-46 (mid-span); at 0.82 50 strips,
+nearly the whole wing and two pairs of tail strips:
+
+```console
+$ ravl grid b737.avl --polars b737-wing.polars --karman-tsien --wave-drag 0.95 --vary mach=0.70:0.82:7 --json -o b737-drag-rise.json
+```

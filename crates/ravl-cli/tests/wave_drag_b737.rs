@@ -340,3 +340,50 @@ fn grid_rows_name_their_critical_strips() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1372: the numbers docs/cli-recipes.md quotes for the grid JSON
+/// drag-rise recipe: no strip past its critical Mach number at Mach 0.70
+/// and 0.72, strips 11-20 and 37-46 at 0.74, and 50 strips at 0.82; each
+/// row's `mach` is the grid's step.
+#[test]
+fn grid_json_recipe_numbers() {
+    let dir = folder("json-recipe");
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args([
+            "grid",
+            "b737.avl",
+            "--polars",
+            "b737.polars",
+            "--karman-tsien",
+            "--wave-drag",
+            "0.95",
+            "--vary",
+            "mach=0.70:0.82:7",
+            "--json",
+            "-q",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let rows = v["rows"].as_array().unwrap();
+    let list = |k: usize| -> Vec<u64> {
+        rows[k]["critical_mach_strips"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n.as_u64().unwrap())
+            .collect()
+    };
+    for (k, row) in rows.iter().enumerate() {
+        let want = 0.7 + k as f64 * ((0.82 - 0.7) / 6.0);
+        assert!((row["mach"].as_f64().unwrap() - want).abs() <= 1e-15);
+    }
+    assert!(list(0).is_empty() && list(1).is_empty());
+    let mid: Vec<u64> = (11..=20).chain(37..=46).collect();
+    assert_eq!(list(2), mid);
+    assert_eq!(list(6).len(), 50);
+    std::fs::remove_dir_all(dir).unwrap();
+}

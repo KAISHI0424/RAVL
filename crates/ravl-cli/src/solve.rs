@@ -526,6 +526,10 @@ pub struct Listings {
     /// (`ravl_aero::lag::alpha_dot_derivatives_along`,
     /// `beta_dot_derivatives_along`, T1315) instead of x.
     pub lag_along: bool,
+    /// `ravl derivs --lag-pairs` (T1331): with `alpha_dot`, the lag pairs
+    /// by surface name (`ravl_aero::lag::lag_distances_named`) instead of
+    /// the COMPONENT rule.
+    pub lag_pairs: Vec<(String, String)>,
 }
 
 /// `--polars` (T1032): the section polars and the units of the run
@@ -1003,13 +1007,23 @@ impl Model<'_> {
     ) -> Result<String, Stop> {
         let (a, b) = self.lag_derivatives(case, point)?;
         // With --lag along the heading names the lag axis (T1315).
-        Ok(ravl_aero::operx::alpha_dot_text_with(
+        let text = ravl_aero::operx::alpha_dot_text_with(
             &a,
             &b,
             point.alpha,
             dir,
             self.listings.lag_along,
-        ))
+        );
+        // With --lag-pairs it names the pairs' origin (T1331).
+        Ok(if self.listings.lag_pairs.is_empty() {
+            text
+        } else {
+            text.replacen(
+                "(lagged wake, not in AVL)...",
+                "(lagged wake of the named pairs, not in AVL)...",
+                1,
+            )
+        })
     }
 
     /// The alpha-dot and beta-dot derivatives at `point` (T1106, T1110).
@@ -1033,7 +1047,36 @@ impl Model<'_> {
         };
         let prep = ravl_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
             .map_err(fail)?;
-        let (a, b) = if self.listings.lag_along {
+        let (a, b) = if !self.listings.lag_pairs.is_empty() {
+            let names: Vec<(&str, &str)> = self
+                .listings
+                .lag_pairs
+                .iter()
+                .map(|(u, d)| (u.as_str(), d.as_str()))
+                .collect();
+            let pairs = ravl_aero::lag::lag_distances_named(mesh, &names)
+                .map_err(|e| Stop::Error(format!("--lag-pairs: {e} in {}", self.name)))?;
+            (
+                ravl_aero::lag::alpha_dot_derivatives_with(
+                    &prep,
+                    file,
+                    mesh,
+                    point,
+                    &self.deldes,
+                    &pairs,
+                )
+                .map_err(fail)?,
+                ravl_aero::lag::beta_dot_derivatives_with(
+                    &prep,
+                    file,
+                    mesh,
+                    point,
+                    &self.deldes,
+                    &pairs,
+                )
+                .map_err(fail)?,
+            )
+        } else if self.listings.lag_along {
             (
                 ravl_aero::lag::alpha_dot_derivatives_along(&prep, file, mesh, point, &self.deldes)
                     .map_err(fail)?,

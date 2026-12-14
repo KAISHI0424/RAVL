@@ -350,6 +350,19 @@ pub enum Command {
         /// default) or along the freestream at the case's alpha and beta
         #[arg(long, value_name = "AXIS", value_enum, default_value_t = LagAxis::X, requires = "alpha_dot")]
         lag: LagAxis,
+        /// With --alpha-dot: lag these surfaces behind those, by name
+        /// (UPSTREAM:DOWNSTREAM, comma-separated, each name's YDUPLICATE
+        /// image included), whatever their COMPONENTs, instead of every
+        /// surface behind those of other components (lags in x; RAVL's own)
+        #[arg(
+            long = "lag-pairs",
+            value_name = "UP:DOWN,...",
+            value_delimiter = ',',
+            value_parser = lag_pair,
+            requires = "alpha_dot",
+            conflicts_with = "lag"
+        )]
+        lag_pairs: Vec<(String, String)>,
         /// Also write AVL's machine-readable file of the listing printed
         /// (ST, SB or SM) into this file (with --case all, every case's in
         /// order)
@@ -1037,6 +1050,16 @@ fn listing_arg() -> impl clap::builder::TypedValueParser<Value = ravl_aero::List
 }
 
 /// A finite number, for `ravl solve --alpha`, `--beta` and `--mach`.
+/// `UPSTREAM:DOWNSTREAM` surface names for `ravl derivs --lag-pairs`.
+fn lag_pair(s: &str) -> Result<(String, String), String> {
+    match s.split_once(':') {
+        Some((a, b)) if !a.is_empty() && !b.is_empty() && !b.contains(':') => {
+            Ok((a.to_string(), b.to_string()))
+        }
+        _ => Err("must be UPSTREAM:DOWNSTREAM surface names".into()),
+    }
+}
+
 fn finite(s: &str) -> Result<f64, String> {
     match s.parse::<f64>() {
         Ok(v) if v.is_finite() => Ok(v),

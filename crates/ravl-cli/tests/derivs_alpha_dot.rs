@@ -17,6 +17,12 @@
 //!   prints the library's along-the-flow derivatives (heading naming it),
 //!   bit for bit in the JSON; `--lag` without `--alpha-dot` or with an
 //!   unknown axis exits 2.
+//! - T1331: `--lag-pairs Wing:Stab,Wing:Fin` on b737 (one COMPONENT, so
+//!   no lag terms without it) prints the library's
+//!   `alpha_dot_derivatives_with` / `beta_dot_derivatives_with` on the
+//!   named pairs (heading naming them), bit for bit in the JSON; an
+//!   unknown name is the library's error (exit 1), a malformed pair, a
+//!   missing `--alpha-dot` or `--lag along` with it exit 2.
 
 use std::path::Path;
 use std::process::Output;
@@ -267,4 +273,106 @@ fn lag_needs_alpha_dot_and_a_known_axis() {
         "{}",
         text(&out.stderr)
     );
+}
+
+// T1331: `--lag-pairs`.
+
+const HEAD_PAIRS: &str =
+    "\n RAVL: alpha-dot and beta-dot derivatives (lagged wake of the named pairs, not in AVL)...\n";
+
+#[test]
+fn lag_pairs_use_the_librarys_named_pairs() {
+    use ravl_aero::lag::{
+        alpha_dot_derivatives_with, beta_dot_derivatives_with, lag_distances_named,
+    };
+    use ravl_aero::{AxisOptions, Prepared, TRIM_ITERATIONS};
+    let dir = runs_dir();
+    let plain = stdout(&dir, &["derivs", "b737.avl", "--alpha-dot"]);
+    let args = [
+        "derivs",
+        "b737.avl",
+        "--alpha-dot",
+        "--lag-pairs",
+        "Wing:Stab,Wing:Fin",
+    ];
+    let named = stdout(&dir, &args);
+    let k = plain.find(HEAD).unwrap();
+    assert_eq!(&named[..k], &plain[..k]);
+    let block = &named[k..];
+    assert!(block.starts_with(HEAD_PAIRS), "{block}");
+    assert_eq!(block.lines().count(), 11);
+    // Without the pairs b737 has no lag terms.
+    assert!(plain[k..].contains("Cmad =   0.000000"), "{}", &plain[k..]);
+    let mut json_args = args.to_vec();
+    json_args.push("--json");
+    let v: serde_json::Value = serde_json::from_str(&stdout(&dir, &json_args)).unwrap();
+    let ad = &v["cases"][0]["alpha_dot"];
+
+    let case = ravl_io::case::load(&dir.join("b737.avl")).unwrap();
+    let mesh = ravl_geom::mesh::Mesh::from_avl(&case.avl, &dir, false).unwrap();
+    let c = ravl_aero::case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
+    let deldes = vec![0.0; mesh.n_designs];
+    let t = ravl_aero::Session::new()
+        .exec(
+            &case.avl,
+            &mesh,
+            &c,
+            &deldes,
+            TRIM_ITERATIONS,
+            AxisOptions::default(),
+        )
+        .unwrap();
+    let p = &t.point;
+    let pairs = lag_distances_named(&mesh, &[("Wing", "Stab"), ("Wing", "Fin")]).unwrap();
+    let at = Prepared::new(&case.avl, &mesh, p.mach, p.xyz_ref, p.xyz_ref).unwrap();
+    let a = alpha_dot_derivatives_with(&at, &case.avl, &mesh, p, &deldes, &pairs).unwrap();
+    let b = beta_dot_derivatives_with(&at, &case.avl, &mesh, p, &deldes, &pairs).unwrap();
+    assert!(a.cm[1] < 0.0, "{a:?}");
+    let cols = ravl_aero::operx::alpha_dot_columns(&a, &b, p.alpha, AxisOptions::default().dir());
+    for (col, tail) in cols.iter().zip(["ad", "bd"]) {
+        for (q, want) in ["CL", "CY", "CD", "Cl", "Cm", "Cn"].iter().zip(col) {
+            let name = format!("{q}{tail}");
+            assert_eq!(
+                ad[&name].as_f64().unwrap().to_bits(),
+                want.to_bits(),
+                "{name}"
+            );
+            let at = block.find(&format!("{name} =")).unwrap() + name.len() + 2;
+            assert_eq!(&block[at..at + 11], format!("{want:11.6}"), "{name}");
+        }
+    }
+}
+
+#[test]
+fn lag_pairs_refusals() {
+    let dir = runs_dir();
+    let out = ravl(
+        &dir,
+        &[
+            "derivs",
+            "b737.avl",
+            "--alpha-dot",
+            "--lag-pairs",
+            "Wing:Tail",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        text(&out.stderr),
+        "ravl derivs: --lag-pairs: no surface named \"Tail\" in b737.avl\n"
+    );
+    for bad in [
+        vec!["--alpha-dot", "--lag-pairs", "Wing"],
+        vec!["--alpha-dot", "--lag-pairs", "Wing:"],
+        vec!["--alpha-dot", "--lag-pairs", "Wing:Stab:Fin"],
+        vec!["--lag-pairs", "Wing:Stab"],
+        vec!["--alpha-dot", "--lag", "along", "--lag-pairs", "Wing:Stab"],
+    ] {
+        let mut args = vec!["derivs", "b737.avl"];
+        args.extend(&bad);
+        let out = ravl(&dir, &args);
+        assert_eq!(out.status.code(), Some(2), "{bad:?}");
+        assert_eq!(text(&out.stdout), "", "{bad:?}");
+        assert!(text(&out.stderr).starts_with("error: "), "{bad:?}");
+    }
 }

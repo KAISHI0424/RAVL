@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-derivs \- Run one run case of a configuration and print AVL\*(Aqs total forces and stability\-axis derivatives (the ST listing), or the geometry\-axis derivatives (SB) with \-\-body
 .SH SYNOPSIS
-\fBravl derivs\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-body\fR] [\fB\-\-mixed\fR] [\fB\-\-alpha\-dot\fR] [\fB\-\-lag\fR] [\fB\-\-mrf\fR] [\fB\-\-polars\fR] [\fB\-\-json\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl derivs\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-body\fR] [\fB\-\-mixed\fR] [\fB\-\-alpha\-dot\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-mrf\fR] [\fB\-\-polars\fR] [\fB\-\-json\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration and print AVL\*(Aqs total forces and stability\-axis derivatives (the ST listing), or the geometry\-axis derivatives (SB) with \-\-body
 .SH OPTIONS
@@ -51,6 +51,9 @@ x
 .IP \(bu 2
 along
 .RE
+.TP
+\fB\-\-lag\-pairs\fR \fI<UP:DOWN,...>\fR
+With \-\-alpha\-dot: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma\-separated, each name\*(Aqs YDUPLICATE image included), whatever their COMPONENTs, instead of every surface behind those of other components (lags in x; RAVL\*(Aqs own)
 .TP
 \fB\-\-mrf\fR \fI<FILE>\fR
 Also write AVL\*(Aqs machine\-readable file of the listing printed (ST, SB or SM) into this file (with \-\-case all, every case\*(Aqs in order)

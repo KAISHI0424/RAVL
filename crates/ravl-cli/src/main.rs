@@ -131,6 +131,7 @@ fn run(cli: Cli) -> ExitCode {
                 polars,
                 alpha_dot: false,
                 lag_along: false,
+                lag_pairs: Vec::new(),
                 mrf_file: None,
                 max_iterations: None,
                 as_run: false,
@@ -159,6 +160,7 @@ fn run(cli: Cli) -> ExitCode {
             mixed,
             alpha_dot,
             lag,
+            lag_pairs,
             mrf,
             polars,
             json,
@@ -189,6 +191,7 @@ fn run(cli: Cli) -> ExitCode {
                 mrf_file: mrf,
                 alpha_dot,
                 lag_along: lag == ravl_cli::cli::LagAxis::Along,
+                lag_pairs,
                 polars,
                 ..Default::default()
             },

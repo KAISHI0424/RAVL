@@ -48,12 +48,43 @@ In [`crates/ravl-theory/tests/controls.rs`](../../crates/ravl-theory/tests/contr
 - Each image has the mirrored hinge axis, the same `SgnDup`, `DCONTROL` times −`SgnDup` exactly, and `ENC_D` equal to `SgnDup` times the mirrored original (1e-15).
 - The normalized linear normal equals Rodrigues' rotation by atan(θ) (1e-15) wherever n·h = 0, at 10, 20 and 30 degrees.
 - On plane and bd, CL, CY and the roll and pitch moments are exactly quadratic in each deflection: their third difference over 0, 10, 20 and 30 degrees is below 1e-12 of their size. (The aileron's CL step is purely quadratic, since its first-order lift cancels.)
+- `flap_ground.rs` (T2055): a 2D plate with a flap hinged at 0.7 chord over AVL's ground plane equals [`analytic::plate_flap_2d`](../../crates/ravl-theory/src/analytic.rs) (circulation linear in δ, local-velocity force) within 1e-4 with 16 side pairs; in free air its lift is exactly linear in δ at α = 0.
+- `wing_flap_ground.rs` (T2057): on an AR 8 wing the effectiveness `CL_δ/CL_α` is the 2D plate's ×1.017 to ×1.022 at every height over the ground and in free air.
+- `hinge_ground.rs` (T2059): the 2D flap plate's hinge moment (`CHINGE`) over the ground equals the moment about the hinge of [`analytic::plate_flap_2d_loads`](../../crates/ravl-theory/src/analytic.rs) within 5e-5.
+- `hinge_thin_airfoil.rs` (T2061): in free air the 2D plate's hinge moment equals the lumped plate within 2e-4 once the side-wall gap is extrapolated; the lumped plate converges on Glauert's thin-airfoil hinge moments, `ch_α` within 0.3% from 64 panels and `ch_δ` as 1/n from above (Richardson from 128 and 256 panels within 0.15%).
+- `hinge_surface.rs` (T2063): under a free surface the 2D plate's hinge moment, extrapolated in `1/N` from 16 and 32 side pairs, equals the lumped plate with a `+1` image within 3e-4.
+- `flap_cm_ground.rs` (T2065): the 2D flap plate's `cm` about c/4 over the ground equals the moment of `plate_flap_2d_loads` within 5e-5.
+- `flap_cdi_ground.rs` (T2069) and `flap_span_load.rs` (T2071): on an AR 8 rectangular wing in free air the flap's span load over α's rises from 0.986 at the root to 1.148 at the tip strip, so its span efficiency is 0.956 against 0.972 and its `CDi/CL²` 1.7% higher (6.2% at `h/c` 0.25 over the ground).
+- `flap_tip_mesh.rs` (T2073): the flap's tip-strip shape ratio is 1.161, 1.148, 1.140 and 1.137 with 4, 8, 16 and 32 chordwise vortices, and doubling the strips changes it by less than 1e-4.
+- `part_span_flap_cdi.rs` (T2075): flaps on the inner 50% and 70% of an AR 8 wing give span efficiencies 0.555 and 0.799 against Prandtl's lifting line with a step, 0.540 and 0.792.
+- `aileron_ground.rs` (T2077): the ground raises an AR 8 wing's aileron roll power `Cl_δa` ×1.461 at h/c 0.25 and ×1.074 at h/c 1. The image lifting line with the 2D plate's slope and flap effectiveness over the same ground gives ×1.491 and ×1.084; with the free-air section it gives only ×1.250 and ×1.067.
+- `adverse_yaw_ground.rs` (T2079): the ground cuts the aileron's adverse-yaw ratio `Cn_δa/(CL Cl_δa)` to ×0.784 of free air at h/c 1 and ×0.437 at h/c 0.25; the ratio stays constant in α within 0.5% at h/c 1 but drifts 2.9% at h/c 0.25.
+- `adverse_yaw_image_line.rs` (T2080): the image lifting line's induced yawing moment (`analytic::image_lifting_line_yawing_moment`) with the combined section gives cuts of ×0.470 and ×0.804, the plain image line ×0.556 and ×0.818.
+- `aileron_surface.rs` (T2082): under a free surface `Cl_δa` falls to ×0.781 of free air at depth/c 0.25 and ×0.939 at 1; the same-sign image lifting line with the 2D plate under the surface gives ×0.774 and ×0.932, with the free-air section ×0.836 and ×0.943.
+- `adverse_yaw_surface.rs` (T2083): the surface raises the adverse-yaw ratio to ×1.573 and ×1.220; the combined model gives ×1.519 and ×1.193, the plain image line ×1.438 and ×1.181.
+- `elevator_ground.rs` (T2085): the ground raises a tail's elevator power `CL_δe` ×1.406 at wing h/c 0.25 and ×1.066 at 1 for the tail alone (combined image-line model ×1.425 and ×1.074), but only ×1.354 and ×1.045 with the wing ahead; `Cm_δe` gains as the tail alone (×1.403 and ×1.067).
+- `tail_upwash_ground.rs` (T2086): the wing's pickup of the tail's upwash, 0.0461 of the tail's lift change in free air, falls to ×0.480 at h/c 1 and ×0.061 at 0.25; one horseshoe with its ground image (`analytic::horseshoe_upwash`) gives ×0.495 and ×0.064.
+- `tail_rate_arm.rs` (T2113), `tail_damping_ground.rs` (T2115), `tail_damping_surface.rs` (T2117) and `tail_rates_mach.rs` (T2119): a horizontal tail alone (chord 0.2, AR 4). With the rate arm at its three-quarter chord Etkin's `Cm_q` is within 1.8%, 0.5% and 0.13% of AVL's at arms of 2, 4 and 8 tail chords; at arm 4 the pitch damping follows the tail's own `CL_α` near the ground, under a free surface and at Mach:
+
+| Case | `CL_α` gain | `CL_q` gain | `Cm_q` gain |
+|---|---|---|---|
+| Ground, `h/c` 1 | 1.1093 | 1.1078 | 1.1089 |
+| Ground, `h/c` 0.25 | 1.7044 | 1.6901 | 1.7029 |
+| Surface, `h/c` 1 | 0.9101 | 0.9114 | 0.9105 |
+| Surface, `h/c` 0.25 | 0.7036 | 0.7081 | 0.7041 |
+| Mach 0.5 | 1.08091 | 1.08170 | 1.08115 |
+| Mach 0.7 | 1.18772 | 1.19000 | 1.18839 |
+
+- `swept_tail_rate_arm.rs` (T2121) and `rate_offset.rs` (T2122): swept 30°, the three-quarter-chord estimate overshoots `Cm_q` by 3.7%, 2.7% and 1.6% at arms of 2, 4 and 8 tail chords. `CL_q c/(2 CL_α) − l_t` is one length `d` per planform whatever the arm (0.5177 tail chords unswept, 0.4215 swept 30°). Over sweeps 0 to 45° at AR 2, 4 and 8, `d ≈ 1/2 + (ȳ − b/4) tan Λ / c_t` is within 0.040 tail chords when `ȳ` is the centroid of the reversed-flow (forward-swept) load, as the reverse-flow theorem says, and up to 0.22 off with the tail's own load.
 
 ## Differences found
 
 1. **Deflections are linearized, not rotations.** A deflection of δ behaves as a rotation by atan(δ): 1% less effective at 10 degrees, 3.8% at 20 and 7.9% at 30, with no geometry change. This is consistent with thin-airfoil theory and is how AVL 3.52 is meant to work (the rotation code is commented out). RAVL keeps it. A full rotation would be an option for the improved models.
 2. **The default hinge vector scales the chords twice in x.** It adds the hinge distances `CHORDR·Xhinge` (chords already times `Xscale`) to the leading edges as written, then multiplies the x difference by `Xscale` again (`amake.f` lines 436 to 443). With an x `SCALE` of 1 this changes nothing. Otherwise the default hinge axis is not quite along the drawn hinge line. RAVL copies it (T246).
 3. **Only the left section's hinge vector is used.** If two sections give different `XYZhvec` for the same control, the interval uses the first section's (line 430). The documentation does not say which applies. RAVL copies it.
+4. **Near an image plane the flap's lift is not linear, and not like a turned flap's.** The images' streamwise velocity enters the force, so the flap lift has a δ² part and an α-δ part; but because the circulation stays linear in δ, the δ² part is only 0.60 of a really turned flap's at `h/c` 0.1 (T2055). The cross term makes the flap's lift slope fall by 29% from α = 0 to 3° at `h/c` 0.1 in 2D and 25% on an AR 8 wing (T2057). The ground moves the flap's linear load aft (0.421 c at `h/c` 0.1, 0.413 c at 1), and the δ² load acts close to it, at 0.412 to 0.413 c (T2065).
+5. **Near the ground the flap is loaded more by α than by δ** (T2059): at `h/c` 0.1 the hinge moment's α secant from 0 to 3° is ×2.87 of free air while the lift's is ×2.16, and `ch_δ` is ×1.96 while `cl_δ` is ×2.14. The hinge moment at δ = −2° is 7.5% larger than at +2°. A free surface does the opposite (T2063): at `h/c` 0.1 it cuts `ch_δ` to ×0.685 and the α secant to ×0.599 of free air.
+6. **A flap's span load is tip-heavy** (T2071): a lifting line gives the same load for a uniform flap and for α, but AVL's flap effectiveness grows towards the tip, so the flap's lift costs more induced drag (span efficiency 0.956 against 0.972 on an AR 8 wing, T2069). It is the converged behaviour of the vortex lattice, not a coarse-mesh effect (T2073).
 
 ## References
 

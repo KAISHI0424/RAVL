@@ -564,7 +564,7 @@ pub fn ground_lifting_line_loads(
     twist: impl Fn(f64) -> f64,
     n: usize,
 ) -> (f64, f64, f64) {
-    let (cl, roll, cdi, _) = image_lifting_line(chord, ar, h_over_b, -1.0, twist, n);
+    let (cl, roll, cdi, _, _) = image_lifting_line(chord, ar, h_over_b, -1.0, twist, n);
     (cl, roll, cdi)
 }
 
@@ -584,7 +584,7 @@ pub fn free_surface_lifting_line_loads(
     twist: impl Fn(f64) -> f64,
     n: usize,
 ) -> (f64, f64, f64) {
-    let (cl, roll, cdi, _) = image_lifting_line(chord, ar, h_over_b, 1.0, twist, n);
+    let (cl, roll, cdi, _, _) = image_lifting_line(chord, ar, h_over_b, 1.0, twist, n);
     (cl, roll, cdi)
 }
 
@@ -604,9 +604,30 @@ pub fn image_lifting_line_span_load(
     image_lifting_line(chord, ar, h_over_b, sign, twist, n).3
 }
 
+/// The induced yawing moment `Cn` (standard axes, nose right positive)
+/// of the image lifting lines ([`ground_lifting_line_loads`] for
+/// `sign = −1`, [`free_surface_lifting_line_loads`] for `+1`): each
+/// horseshoe's induced drag `ρ Γ w` (the downwash of the trailing legs
+/// and their images at its middle) times its arm `y`,
+/// `Cn = 2 Σ Γ w y Δy / (S b)`. Only a load with an antisymmetric part
+/// yaws the wing; far from the plane it is [`lifting_line_yawing_moment`].
+///
+/// Source: as [`ground_lifting_line`]; the yawing moment of the induced
+/// drag, Etkin and Reid, *Dynamics of Flight*, 3rd ed., chapter 5.
+pub fn image_lifting_line_yawing_moment(
+    chord: impl Fn(f64) -> f64,
+    ar: f64,
+    h_over_b: f64,
+    sign: f64,
+    twist: impl Fn(f64) -> f64,
+    n: usize,
+) -> f64 {
+    image_lifting_line(chord, ar, h_over_b, sign, twist, n).4
+}
+
 /// The discrete image lifting line of [`ground_lifting_line_loads`] with
 /// image circulation factor `sign` (−1 solid wall, +1 constant pressure):
-/// `(CL, Cl, CDi, [(η, Γ)])`.
+/// `(CL, Cl, CDi, [(η, Γ)], Cn)`.
 fn image_lifting_line(
     chord: impl Fn(f64) -> f64,
     ar: f64,
@@ -614,7 +635,7 @@ fn image_lifting_line(
     sign: f64,
     twist: impl Fn(f64) -> f64,
     n: usize,
-) -> (f64, f64, f64, Vec<(f64, f64)>) {
+) -> (f64, f64, f64, Vec<(f64, f64)>, f64) {
     // Chord scaled to mean 1/AR (b = 1, S = 1/AR), as in the Fourier
     // solver.
     let m = 4000u32;
@@ -658,16 +679,17 @@ fn image_lifting_line(
     }
     let gamma = solve_dense(a);
     let s = 1.0 / ar;
-    let (mut cl, mut roll, mut cdi) = (0.0, 0.0, 0.0);
+    let (mut cl, mut roll, mut cdi, mut yaw) = (0.0, 0.0, 0.0, 0.0);
     for (k, g) in gamma.iter().enumerate() {
         let dy = edges[k + 1] - edges[k];
         let w: f64 = kernel[k].iter().zip(&gamma).map(|(kk, gj)| kk * gj).sum();
         cl += 2.0 * g * dy / s;
         roll -= 2.0 * g * mids[k] * dy / s;
         cdi += 2.0 * g * w * dy / s;
+        yaw += 2.0 * g * w * mids[k] * dy / s;
     }
     let load = mids.iter().map(|&m| 2.0 * m).zip(gamma).collect();
-    (cl, roll, cdi, load)
+    (cl, roll, cdi, load, yaw)
 }
 
 /// Downwash angle per radian of angle of attack, `dε/dα`, at the point
@@ -709,6 +731,22 @@ pub fn lifting_line_downwash(
         w += g * (bound_segment_w(pa, pb) + trailing_leg_w(pb) - trailing_leg_w(pa));
     }
     -w
+}
+
+/// Upward velocity (z, up positive) per unit circulation at `point` of a
+/// horseshoe vortex whose bound leg runs from `a` to `b` (a straight
+/// segment, `a` left of `b` for positive lift with x aft) and whose
+/// trailing legs run from `b` and `a` straight aft to `x = +∞`, as AVL's
+/// wake. Ahead of a lifting horseshoe it is upwash; far behind its middle
+/// it tends to the downwash `−2/(π |b − a|)` of two infinite lines.
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., sections
+/// 2.11 and 10.4 (Biot-Savart law of straight vortex segments, the
+/// horseshoe element).
+pub fn horseshoe_upwash(a: [f64; 3], b: [f64; 3], point: [f64; 3]) -> f64 {
+    let ra = [point[0] - a[0], point[1] - a[1], point[2] - a[2]];
+    let rb = [point[0] - b[0], point[1] - b[1], point[2] - b[2]];
+    bound_segment_w(ra, rb) + trailing_leg_w(rb) - trailing_leg_w(ra)
 }
 
 /// z velocity per unit circulation at `r1 = P − A`, `r2 = P − B` of the
@@ -1312,6 +1350,134 @@ pub fn plates_incidence_2d(
                     2.0 * gamma[i] * (1.0 + u)
                 })
                 .sum()
+        })
+        .collect()
+}
+
+/// Lift coefficient of one 2D lumped-vortex plate of chord 1 on the x
+/// axis whose `n` equal panels have their own normal tilts `delta`
+/// (radians, nose up: panel i's normal is `(sin δ_i, cos δ_i)`, as AVL
+/// turns its normals by camber slope and incidence), in a unit stream
+/// at angle of attack `alpha`, with an optional image plane `image =
+/// Some((z, sign))` as in [`plates_incidence_2d`]. Exact at the given
+/// angles: tangency `(cos α + u) sin δ_i + (sin α + w) cos δ_i = 0` at
+/// each 3/4-panel point, then Kutta-Joukowski with the local velocity
+/// at each bound vortex (its own left out), resolved normal to the
+/// stream: `cl = 2 Σ Γ_i ((cos α + u_i) cos α + (sin α + w_i) sin α)`.
+/// With all `δ_i = θ` and α = 0 it is [`plates_incidence_2d`].
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., sections
+/// 5.4, 11.1 (lumped vortices on a cambered line) and 12.3; images as in
+/// section 5.6.
+pub fn plate_normals_2d(delta: &[f64], alpha: f64, image: Option<(f64, f64)>) -> f64 {
+    let n = delta.len();
+    let dx = 1.0 / n as f64;
+    let xv: Vec<f64> = (0..n).map(|j| (j as f64 + 0.25) * dx).collect();
+    // (u, w) at (x, 0) of a unit vortex at (x0, 0), without and with
+    // its image.
+    let free = |x: f64, x0: f64| (0.0, -(x - x0) / (2.0 * PI * (x - x0).powi(2)));
+    let mirror = |x: f64, x0: f64| {
+        image.map_or((0.0, 0.0), |(h, sign)| {
+            let (a, b) = (x - x0, -2.0 * h);
+            let r2 = 2.0 * PI * (a * a + b * b);
+            (sign * b / r2, -sign * a / r2)
+        })
+    };
+    let (ca, sa) = (alpha.cos(), alpha.sin());
+    let mut a = vec![vec![0.0; n + 1]; n];
+    for (i, row) in a.iter_mut().enumerate() {
+        let (s, c) = delta[i].sin_cos();
+        let xc = (i as f64 + 0.75) * dx;
+        for (cell, &x0) in row.iter_mut().zip(&xv) {
+            let (u0, w0) = free(xc, x0);
+            let (u1, w1) = mirror(xc, x0);
+            *cell = (u0 + u1) * s + (w0 + w1) * c;
+        }
+        row[n] = -(ca * s + sa * c);
+    }
+    let gamma = solve_dense(a);
+    (0..n)
+        .map(|i| {
+            let (mut u, mut w) = (0.0, 0.0);
+            for (j, (&x0, g)) in xv.iter().zip(&gamma).enumerate() {
+                let (u1, w1) = mirror(xv[i], x0);
+                let (u0, w0) = if j == i { (0.0, 0.0) } else { free(xv[i], x0) };
+                u += g * (u0 + u1);
+                w += g * (w0 + w1);
+            }
+            2.0 * gamma[i] * ((ca + u) * ca + (sa + w) * sa)
+        })
+        .sum()
+}
+
+/// Lift coefficient of a 2D lumped-vortex flat plate of chord 1 with a
+/// control deflected the way AVL deflects it: AVL solves the
+/// circulation of each control as a unit sensitivity on the undeflected
+/// normals (`GAM_U_D`), so the tangency condition is linear in the
+/// deflection, `w_i = −(sin α + g_i δ cos α)` (the normal's turn `g_i δ`
+/// at panel i dotted with the stream, `g_i` its control gain, `δ` in
+/// radians), with no `u δ` term; the force is still Kutta-Joukowski with
+/// the local velocity at each bound vortex (its own left out), resolved
+/// normal to the stream, as in [`plate_normals_2d`]. `n = gains.len()`
+/// equal panels on the x axis; `image` as in [`plates_incidence_2d`].
+///
+/// Source: Katz and Plotkin, *Low-Speed Aerodynamics*, 2nd ed., sections
+/// 5.4 and 11.1; AVL 3.52 `aero.f`/`asetup.f` (control sensitivities
+/// superposed on the solution); images as in section 5.6.
+pub fn plate_flap_2d(gains: &[f64], delta: f64, alpha: f64, image: Option<(f64, f64)>) -> f64 {
+    let (ca, sa) = (alpha.cos(), alpha.sin());
+    plate_flap_2d_loads(gains, delta, alpha, image)
+        .iter()
+        .map(|&(_, fx, fz)| fz * ca - fx * sa)
+        .sum()
+}
+
+/// The per-vortex forces of [`plate_flap_2d`] in body axes (x aft, z
+/// up): `(x_i, f_x, f_z)` for each bound vortex, `f = 2 Γ_i (−w_i, u_i)`
+/// with the local velocity `(cos α + u, sin α + w)`, so that their sum
+/// resolved normal to the stream is the lift coefficient. The moment of
+/// these forces about a hinge at `x_h` on the chord line is
+/// `−Σ g_i (x_i − x_h) f_z,i` (AVL's `CHINGE`, positive nose up about
+/// the +y hinge axis, gain-weighted).
+///
+/// Source: as [`plate_flap_2d`]; AVL 3.52 `aero.f` SFFORC (hinge
+/// moments).
+pub fn plate_flap_2d_loads(
+    gains: &[f64],
+    delta: f64,
+    alpha: f64,
+    image: Option<(f64, f64)>,
+) -> Vec<(f64, f64, f64)> {
+    let n = gains.len();
+    let dx = 1.0 / n as f64;
+    let xv: Vec<f64> = (0..n).map(|j| (j as f64 + 0.25) * dx).collect();
+    let free = |x: f64, x0: f64| -1.0 / (2.0 * PI * (x - x0));
+    let mirror = |x: f64, x0: f64| {
+        image.map_or((0.0, 0.0), |(h, sign)| {
+            let (a, b) = (x - x0, -2.0 * h);
+            let r2 = 2.0 * PI * (a * a + b * b);
+            (sign * b / r2, -sign * a / r2)
+        })
+    };
+    let (ca, sa) = (alpha.cos(), alpha.sin());
+    let mut a = vec![vec![0.0; n + 1]; n];
+    for (i, row) in a.iter_mut().enumerate() {
+        let xc = (i as f64 + 0.75) * dx;
+        for (cell, &x0) in row.iter_mut().zip(&xv) {
+            *cell = free(xc, x0) + mirror(xc, x0).1;
+        }
+        row[n] = -(sa + gains[i] * delta * ca);
+    }
+    let gamma = solve_dense(a);
+    (0..n)
+        .map(|i| {
+            let (mut u, mut w) = (0.0, 0.0);
+            for (j, (&x0, g)) in xv.iter().zip(&gamma).enumerate() {
+                let (u1, w1) = mirror(xv[i], x0);
+                u += g * u1;
+                w += g * (w1 + if j == i { 0.0 } else { free(xv[i], x0) });
+            }
+            (xv[i], -2.0 * gamma[i] * (sa + w), 2.0 * gamma[i] * (ca + u))
         })
         .collect()
 }
@@ -2383,6 +2549,43 @@ mod tests {
     }
 
     #[test]
+    fn horseshoe_upwash_limits() {
+        let (a, b) = ([0.0, -0.5, 0.0], [0.0, 0.5, 0.0]);
+        // Far behind: two infinite lines, 2/(π b) down.
+        let far = horseshoe_upwash(a, b, [1e7, 0.0, 0.0]);
+        assert!((far + 2.0 / PI).abs() < 1e-6, "{far}");
+        // Upwash ahead, symmetric in y and z.
+        let p = horseshoe_upwash(a, b, [-1.0, 0.2, 0.1]);
+        assert!(p > 0.0);
+        let q = horseshoe_upwash(a, b, [-1.0, -0.2, -0.1]);
+        assert!((p - q).abs() < 1e-15, "{p} {q}");
+        // Far ahead the bound leg gives Γ b/(4π x²) and the trailing legs
+        // take half of it back: Γ b/(8π x²) for |x| ≫ b.
+        let x = 1e3;
+        let w = horseshoe_upwash(a, b, [-x, 0.0, 0.0]);
+        assert!((w / (1.0 / (8.0 * PI * x * x)) - 1.0).abs() < 1e-5, "{w}");
+    }
+
+    #[test]
+    fn image_lifting_line_yaw_tends_to_free_air() {
+        for ar in [6.0, 10.0] {
+            // α 1 plus an antisymmetric twist: yaw from the cross terms.
+            let twist = |eta: f64| 1.0 + 0.3 * eta;
+            let got = image_lifting_line_yawing_moment(|_| 1.0, ar, 1e4, -1.0, twist, 400);
+            let want = lifting_line_yawing_moment(|_| 1.0, ar, twist, 60);
+            assert!((got / want - 1.0).abs() < 3e-3, "{ar}: {got} {want}");
+            // A symmetric load does not yaw; the ground cuts the yaw.
+            let sym = image_lifting_line_yawing_moment(|_| 1.0, ar, 0.1, -1.0, |_| 1.0, 400);
+            assert!(sym.abs() < 1e-14, "{sym}");
+            let near = image_lifting_line_yawing_moment(|_| 1.0, ar, 0.1, -1.0, twist, 400);
+            assert!(
+                near.abs() < 0.95 * got.abs() && near * got > 0.0,
+                "{near} {got}"
+            );
+        }
+    }
+
+    #[test]
     fn ground_flat_plate_2d_second_order_matches_lift() {
         for h in [0.1, 0.25, 1.0, 4.0] {
             for n in [1, 8, 40] {
@@ -2400,6 +2603,58 @@ mod tests {
         let (c2, _) = ground_flat_plate_2d_second_order(50.0, 40);
         let want = -cla * cla / (8.0 * PI * 50.0);
         assert!((c2 / want - 1.0).abs() < 1e-3, "{c2} {want}");
+    }
+
+    #[test]
+    fn plate_flap_2d_limits() {
+        let gains = [0.0, 0.0, 0.0, 0.0, 0.0, 0.4, 1.0, 1.0];
+        for image in [None, Some((-0.1, -1.0)), Some((0.5, 1.0))] {
+            // Undeflected: the flat plate of plate_normals_2d.
+            for al in [-0.1, 0.05] {
+                let a = plate_flap_2d(&gains, 0.0, al, image);
+                let b = plate_normals_2d(&[0.0; 8], al, image);
+                assert!((a / b - 1.0).abs() < 1e-12, "{image:?} {al}");
+            }
+            // Small deflections: the geometric deflection's slope.
+            let t = 1e-6;
+            let geo = |d: f64| {
+                let delta: Vec<f64> = gains.iter().map(|g| g * d).collect();
+                plate_normals_2d(&delta, 0.0, image)
+            };
+            let s1 = (plate_flap_2d(&gains, t, 0.0, image) - plate_flap_2d(&gains, -t, 0.0, image))
+                / (2.0 * t);
+            let s2 = (geo(t) - geo(-t)) / (2.0 * t);
+            assert!((s1 / s2 - 1.0).abs() < 1e-8, "{image:?} {s1} {s2}");
+        }
+        // Free air at α = 0: exactly linear in δ.
+        let (a, b) = (
+            plate_flap_2d(&gains, 0.02, 0.0, None),
+            plate_flap_2d(&gains, 0.2, 0.0, None),
+        );
+        assert!((b / a - 10.0).abs() < 1e-12, "{a} {b}");
+    }
+
+    #[test]
+    fn plate_normals_2d_limits() {
+        for n in [1, 4, 8] {
+            for h in [0.1, 0.5] {
+                for th in [-0.2, 0.03] {
+                    let one = plate_normals_2d(&vec![th; n], 0.0, Some((-h, -1.0)));
+                    let many = plates_incidence_2d(&[(0.0, 0.0, th)], Some((-h, -1.0)), n)[0];
+                    assert!((one / many - 1.0).abs() < 1e-12, "{n} {h} {th}");
+                }
+            }
+            // Free air: a flat plate at α has cl = 2π sin α (the lumped
+            // plate's exact 2π, the stream turned exactly); the same
+            // incidence instead of α gives 2π tan θ.
+            for al in [-0.3, 0.1] {
+                let cl = plate_normals_2d(&vec![0.0; n], al, None);
+                assert!(
+                    (cl / (2.0 * PI * al.sin()) - 1.0).abs() < 1e-12,
+                    "{n} {al} {cl}"
+                );
+            }
+        }
     }
 
     #[test]

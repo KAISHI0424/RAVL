@@ -83,3 +83,35 @@ fn every_command_line_runs() {
     assert!(dir.join("test-loads.csv").is_file());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T1389: docs/polars.md's `## Critical Mach outputs per command` table
+/// has a row for every subcommand docs/cli.md lists with a `--kappa`
+/// option, and no other rows.
+#[test]
+fn every_kappa_subcommand_has_a_row() {
+    let cli = read("docs/cli.md");
+    let mut current = String::new();
+    let mut with = Vec::new();
+    for line in cli.lines() {
+        if let Some(h) = line.strip_prefix("## `ravl ") {
+            current = h.trim_end_matches('`').to_string();
+        } else if line.starts_with("| `--kappa") {
+            with.push(current.clone());
+        }
+    }
+    assert!(with.len() >= 12, "{with:?}");
+    let page = read("docs/polars.md");
+    let start = page
+        .find("\n## Critical Mach outputs per command\n")
+        .expect("the section");
+    let rest = &page[start + 1..];
+    let end = rest[3..].find("\n## ").map_or(rest.len(), |e| e + 4);
+    let mut rows: Vec<String> = rest[..end]
+        .lines()
+        .filter_map(|l| l.strip_prefix("| `ravl "))
+        .map(|l| l.split('`').next().unwrap().to_string())
+        .collect();
+    rows.sort();
+    with.sort();
+    assert_eq!(rows, with);
+}

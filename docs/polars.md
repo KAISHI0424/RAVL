@@ -410,6 +410,25 @@ with the unswept one of the first table; `b737_swept_trim` checks it.
 
 Section polars measured at Mach 0 can be used at higher Mach numbers through the Karman-Tsien rule, `c = c0 / (beta + M^2 / (1 + beta) * c0 / 2)` with `beta = sqrt(1 - M^2)` (`karman_tsien`, `karman_tsien_inverse`, `karman_tsien_slope`). `lookup_karman_tsien` takes the solve's cl back to the table's Mach-0 lift, looks cd and cm up there at Mach 0, gives cd as it is and cm through the rule, and carries the slopes by the chain rule. At Mach 0 it is `lookup` bit for bit (`karman_tsien.rs`). `SpanPolars::karman_tsien` makes every strip lookup of a polar solve or trim use it (`polar_karman_tsien.rs`), and `ravl solve --polars FILE --karman-tsien` and `ravl trim --polars FILE --karman-tsien` turn it on. With the rule on, a solve or trim (and `ravl derivs`, `hinge`, `shear`, `run` and `loads`, T1381, and `modes`, `response` and `locus` at each trimmed case, T1384) names on stderr the strips whose Korn critical Mach number (conventional kappa, `--kappa KAPPA`'s, or the kappa of `--wave-drag` when it is given, so the strips named are the ones the rule adds drag to; the strip's cl and `strip_thickness_ratios`) its Mach number passes, where the rule no longer holds. `ravl grid` names them once for all its states, each at its own Mach number. It also names, in a second line, the strips within 0.05 below their critical Mach number at any of its states. A second line names the strips whose critical Mach number is less than 0.05 above the Mach number (`mcr - 0.05 < M <= mcr`, plan C3): drag rise is near there.
 
+## Critical Mach outputs per command
+
+Every command that names strips near or past their Korn critical Mach number takes `--kappa KAPPA` for the technology factor (default 0.87, `KAPPA_CONVENTIONAL`). With `--wave-drag KAPPA` the wave drag's kappa is used instead, and `--kappa` is refused next to it. Apart from `ravl polars`, `--kappa` needs `--karman-tsien`. "Two lines" are the stderr lines above: the strips past the critical Mach number, then the strips within 0.05 below it.
+
+| Command | stderr | JSON |
+| --- | --- | --- |
+| `ravl solve` | two lines per case | each case's `critical_mach_strips` and `near_critical_strips` (T1347, T1376) |
+| `ravl trim` | two lines per case | as `ravl solve` |
+| `ravl run` | two lines per case | as `ravl solve` |
+| `ravl derivs` | two lines per case (T1381) | each case's two lists (T1386) |
+| `ravl hinge` | two lines per case (T1381) | each case's two lists (T1386) |
+| `ravl shear` | two lines per case (T1381) | each case's two lists (T1386) |
+| `ravl loads` | two lines (T1381) | the two lists at the top (T1387) |
+| `ravl grid` | one line for all states and one band line (T1374) | each row's two lists (T1370, T1375) |
+| `ravl modes` | two lines per trimmed case (T1384) | each case's two lists (T1385) |
+| `ravl response` | two lines for its trimmed case (T1384) | no JSON output |
+| `ravl locus` | two lines per trimmed case (T1384) | no JSON output |
+| `ravl polars` | none | with `--critical-mach`, each row's `mcr` (and `cdw` with `--wave-drag`) and the top-level `kappa` (T1360, T1377); `--kappa` needs `--critical-mach` |
+
 ## Tests
 
 The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,

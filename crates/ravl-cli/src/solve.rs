@@ -1853,6 +1853,12 @@ impl Model<'_> {
         if self.polars.is_some() {
             case["clamped"] = clamped_json(&s.clamps);
         }
+        // T1347: with `--karman-tsien`, the strips past Korn's critical
+        // Mach (the warning's strips).
+        if self.polars.as_ref().is_some_and(|p| p.span.karman_tsien) {
+            case["critical_mach_strips"] =
+                json!(self.critical_strips(s.case, &s.point, &s.solution)?);
+        }
         Ok(case)
     }
 

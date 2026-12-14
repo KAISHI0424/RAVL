@@ -297,6 +297,9 @@ Each case holds:
   section polar lookups went past a table's edge at the solved state
   (`strip`, from 1, and booleans `cl`, `reynolds`, `mach` for what was
   outside), the strips the stderr warning names; empty when none did;
+- `critical_mach_strips` (T1347), only with `--karman-tsien`: the strips
+  (from 1) whose Korn critical Mach number the case's Mach number passes,
+  the strips the stderr warning names; empty when none does;
 - each strip: `number` (from 1, across surfaces), `Xle`, `Yle`, `Zle`,
   `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`,
   `cm_LE` (the FS listing's columns) and `xcp` (`0.25 - cm_c4/cl`, or 999

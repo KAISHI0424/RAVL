@@ -2037,3 +2037,63 @@ fn lag_keys() {
         }
     }
 }
+
+/// T1347: `ravl solve --json --karman-tsien` lists the strips past Korn's
+/// critical Mach in each case (`critical_mach_strips`): test.avl's trimmed
+/// case with test.polars at Mach 0.8 holds the strips the stderr warning
+/// names (solve_karman_tsien.rs pins them: 1-24, 26-30, 32-41), at Mach 0.5
+/// none; the key is absent without the switch; the schema takes both and
+/// refuses a strip 0 or a string.
+#[test]
+fn solve_critical_mach_strips_output() {
+    let s = schema("solve.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-mcr-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    for f in ["test.run", "test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(
+            workspace_root().join("tests/data/polars").join(f),
+            dir.join(f),
+        )
+        .unwrap();
+    }
+    let base = ["solve", "--json", "test.avl", "--polars", "test.polars"];
+    let at = |mach: &str, kt: bool| {
+        let mut args = [&base[..], &["--mach", mach]].concat();
+        if kt {
+            args.push("--karman-tsien");
+        }
+        // The clamp and critical-Mach warnings go to stderr.
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(&args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{args:?}");
+        v
+    };
+    let want: Vec<usize> = (1..=24).chain(26..=30).chain(32..=41).collect();
+    let high = at("0.8", true);
+    assert_eq!(high["cases"][0]["critical_mach_strips"], json!(want));
+    assert_eq!(
+        at("0.5", true)["cases"][0]["critical_mach_strips"],
+        json!([])
+    );
+    assert!(
+        at("0.8", false)["cases"][0]
+            .get("critical_mach_strips")
+            .is_none()
+    );
+    for wrong in [json!([0]), json!(["1"]), json!(1)] {
+        let mut bad = high.clone();
+        bad["cases"][0]["critical_mach_strips"] = wrong.clone();
+        assert!(check_against(&bad, &s).is_some(), "{wrong}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

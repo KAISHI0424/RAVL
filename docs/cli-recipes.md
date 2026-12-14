@@ -541,3 +541,19 @@ holds there)`):
 ```console
 $ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsien --output test-mach-07.txt
 ```
+
+`--wave-drag KAPPA` adds Lock's wave drag, `20 (M - M_cr)^4`, to the
+profile drag of each strip past its critical Mach number (KAPPA is
+Korn's technology factor: 0.87 for a conventional section, 0.95 for a
+supercritical one; RAVL's own, an estimate of the drag rise, not a
+transonic solution). Here at Mach 0.7, where the inner wing is past its
+critical Mach, CDvis goes from 0.01469 to 0.04423 and the trimmed
+elevator from 11.469 to 11.815 degrees:
+
+```console
+$ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsien --output test-mach-07-kt.txt
+$ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsien --wave-drag 0.87 --output test-mach-07-wave.txt
+```
+
+Every command that takes `--polars` takes `--wave-drag` too, and `ravl
+polars` takes it for the side file beside the .avl file.

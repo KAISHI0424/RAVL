@@ -128,3 +128,39 @@ fn usage_errors() {
         assert!(out.stdout.is_empty());
     }
 }
+
+/// T1356: the numbers docs/cli-recipes.md quotes for the wave-drag
+/// recipe (test.avl's trimmed case with test.polars at Mach 0.7 with the
+/// Karman-Tsien rule): CDvis 0.01469 / 0.04423 and the elevator 11.46854 /
+/// 11.81467 degrees without and with `--wave-drag 0.87`.
+#[test]
+fn recipe_numbers() {
+    let dir = folder("recipe");
+    let base = [
+        "solve",
+        "test.avl",
+        "--polars",
+        "test.polars",
+        "--mach",
+        "0.7",
+        "--karman-tsien",
+    ];
+    let plain = stdout(&dir, &base);
+    let waved = stdout(&dir, &[&base[..], &["--wave-drag", "0.87"]].concat());
+    for (text, cdvis, elevator) in [
+        (&plain, "0.01469", "11.46854"),
+        (&waved, "0.04423", "11.81467"),
+    ] {
+        assert!(text.contains(&format!("  CDvis =   {cdvis}  ")), "{text}");
+        assert!(
+            text.contains(&format!("   elevator        =  {elevator}\n")),
+            "{text}"
+        );
+    }
+    let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert!(page.contains("CDvis goes from 0.01469 to 0.04423"));
+    assert!(page.contains("elevator from 11.469 to 11.815 degrees"));
+    std::fs::remove_dir_all(dir).unwrap();
+}

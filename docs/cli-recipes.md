@@ -519,3 +519,25 @@ The rule holds for attached flow below the critical Mach number; past it
 the tables need data measured at that Mach number. Every command that
 takes `--polars` takes `--karman-tsien` too, and `ravl polars` takes it
 for the side file beside the .avl file.
+
+`--critical-mach` adds a last column `mcr` to `ravl polars`: each row's
+critical Mach number from Korn's equation with simple sweep theory (the
+row's cl, the strip's thickness ratio from its sections' shapes and its
+quarter-chord sweep, a conventional section's kappa 0.87; RAVL's own, see
+[polars.md](polars.md)). It is an estimate for flagging strips near drag
+rise. Here the inner wing, thick and highly loaded, has the lowest values,
+from 0.578 at alpha 0 down to 0.496 at alpha 8:
+
+```console
+$ ravl polars test-polars.avl --alpha 0,4,8 --critical-mach -o test-mcr.csv
+```
+
+With `--karman-tsien` a solve names the strips whose critical Mach number
+its own Mach number passes; at Mach 0.7 those are the wing's strips 1-24
+(`ravl solve: warning: run case 1 of test-polars.avl: Mach 0.7 passes
+Korn's critical Mach on strips 1-24 (the Karman-Tsien rule no longer
+holds there)`):
+
+```console
+$ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsien --output test-mach-07.txt
+```

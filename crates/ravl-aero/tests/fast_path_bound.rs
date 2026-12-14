@@ -11,9 +11,11 @@
 //! page's derivative bound column at the undeflected states, T1325 at
 //! the deflected ones. T1326: every surface's loads stay within the
 //! page's surface bound column at the undeflected states, T1327 every
-//! strip's loads within the strip bound column.
+//! strip's loads within the strip bound column. T1328: the hinge
+//! moments at the deflected states within the hinge bound column, and the
+//! Trefftz-plane forces bit for bit equal.
 
-use ravl_aero::exec::{OperatingPoint, Prepared, solve};
+use ravl_aero::exec::{OperatingPoint, Prepared, Solution, solve};
 use ravl_geom::Vec3;
 use ravl_geom::mesh::Mesh;
 use ravl_testdata::{EXTRA_SOLVER_CASES, SOLVER_CASES};
@@ -39,11 +41,10 @@ fn strip_gap_of(name: &str) -> f64 {
     gaps_of(name, false).3
 }
 
-/// The totals' and their derivatives' (`Totals::derivs`: the six unit,
-/// control and design columns) largest gaps over the fresh solve's peaks,
-/// the surfaces' (see [`surface_gap_of`]) and the strips' (see
-/// [`strip_gap_of`]).
-fn gaps_of(name: &str, deflected: bool) -> (f64, f64, f64, f64) {
+/// `solve_batch`'s and the fresh `exec::solve`'s solutions, in that
+/// order, at the 3 states (deflected: every control at 3 degrees, every
+/// design variable at 0.5).
+fn solutions(name: &str, deflected: bool) -> Vec<(Solution, Solution)> {
     let dir = ravl_testdata::solver_case_dir(name);
     let path = dir.join(format!("{name}.avl"));
     let case = ravl_io::case::load(&path).unwrap_or_else(|e| panic!("{name}: {e:?}"));
@@ -70,13 +71,72 @@ fn gaps_of(name: &str, deflected: bool) -> (f64, f64, f64, f64) {
     let deldes = vec![if deflected { 0.5 } else { 0.0 }; mesh.n_designs];
     let prep = Prepared::new(&case.avl, &mesh, h.mach, h.xyz_ref, h.xyz_ref).unwrap();
     let batch = prep.solve_batch(&case.avl, &mesh, &points, &deldes);
+    batch
+        .into_iter()
+        .zip(&points)
+        .map(|(b, p)| (b.unwrap(), solve(&case.avl, &mesh, p, &deldes).unwrap()))
+        .collect()
+}
+
+/// The largest gap between `a` and `b` over `b`'s peak (0 when empty).
+fn rel_gap(name: &str, a: &[f64], b: &[f64]) -> f64 {
+    assert_eq!(a.len(), b.len(), "{name}");
+    assert!(b.iter().all(|x| x.is_finite()), "{name}: not finite");
+    let peak = b.iter().fold(0.0f64, |m, x| m.max(x.abs()));
+    a.iter()
+        .zip(b)
+        .fold(0.0f64, |m, (x, y)| m.max((x - y).abs() / peak))
+}
+
+/// T1328: at the deflected states, the largest gap in the hinge moments
+/// (`Solution::hinges`: value and the unit, control and design columns)
+/// over their peak, and in the Trefftz-plane forces (`Solution::far_field`:
+/// CL, CY, CD of the value and every column) over theirs. The hinge gap is
+/// `None` without controls.
+fn hinge_far_gaps_of(name: &str) -> (Option<f64>, f64) {
+    let mut hinge: Option<f64> = None;
+    let mut far = 0.0f64;
+    for (b, f) in &solutions(name, true) {
+        let hv = |s: &Solution| {
+            s.hinges
+                .iter()
+                .flat_map(|h| {
+                    std::iter::once(h.value)
+                        .chain(h.u)
+                        .chain(h.d.iter().copied())
+                        .chain(h.g.iter().copied())
+                })
+                .collect::<Vec<f64>>()
+        };
+        if !f.hinges.is_empty() {
+            let g = rel_gap(name, &hv(b), &hv(f));
+            hinge = Some(hinge.map_or(g, |h| h.max(g)));
+        }
+        let fv = |s: &Solution| {
+            let t = &s.far_field;
+            std::iter::once(&t.value)
+                .chain(&t.u)
+                .chain(&t.d)
+                .chain(&t.g)
+                .flat_map(|v| [v.cl, v.cy, v.cd])
+                .collect::<Vec<f64>>()
+        };
+        far = far.max(rel_gap(name, &fv(b), &fv(f)));
+    }
+    (hinge, far)
+}
+
+/// The totals' and their derivatives' (`Totals::derivs`: the six unit,
+/// control and design columns) largest gaps over the fresh solve's peaks,
+/// the surfaces' (see [`surface_gap_of`]) and the strips' (see
+/// [`strip_gap_of`]).
+fn gaps_of(name: &str, deflected: bool) -> (f64, f64, f64, f64) {
+    let solved = solutions(name, deflected);
     let mut worst = 0.0f64;
     let mut worst_d = 0.0f64;
     let mut worst_s = 0.0f64;
     let mut worst_t = 0.0f64;
-    for (b, p) in batch.iter().zip(&points) {
-        let bs = b.as_ref().unwrap();
-        let fs = solve(&case.avl, &mesh, p, &deldes).unwrap();
+    for (bs, fs) in &solved {
         let sv = |s: &ravl_aero::exec::Solution| {
             s.surfaces
                 .iter()
@@ -87,7 +147,7 @@ fn gaps_of(name: &str, deflected: bool) -> (f64, f64, f64, f64) {
                 })
                 .collect::<Vec<f64>>()
         };
-        let (bsv, fsv) = (sv(bs), sv(&fs));
+        let (bsv, fsv) = (sv(bs), sv(fs));
         assert_eq!(bsv.len(), fsv.len());
         assert!(!fsv.is_empty(), "{name}: no surfaces");
         let peak = fsv.iter().fold(0.0f64, |m, x| m.max(x.abs()));
@@ -105,7 +165,7 @@ fn gaps_of(name: &str, deflected: bool) -> (f64, f64, f64, f64) {
                 })
                 .collect::<Vec<f64>>()
         };
-        let (btv, ftv) = (tv(bs), tv(&fs));
+        let (btv, ftv) = (tv(bs), tv(fs));
         assert_eq!(btv.len(), ftv.len());
         assert!(
             ftv.iter().all(|x| x.is_finite()),
@@ -295,4 +355,38 @@ fn strip_loads_stay_within_their_bounds() {
         n += 1;
     }
     assert_eq!(n, 50);
+}
+
+#[test]
+fn hinges_and_far_field_stay_within_their_bounds() {
+    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/sweeps.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let (mut n, mut with_hinges) = (0, 0);
+    for name in SOLVER_CASES
+        .iter()
+        .chain(&VISCOUS_CASES)
+        .chain(&EXTRA_SOLVER_CASES)
+    {
+        let (hinge, far) = hinge_far_gaps_of(name);
+        // The far field comes from the circulation alone, shared bit for bit.
+        assert!(far == 0.0, "{name}: far field {far:e}");
+        let row = page
+            .lines()
+            .find(|l| l.starts_with(&format!("| {name} | ")))
+            .unwrap_or_else(|| panic!("{name} not on the page"));
+        let cell = row.split('|').nth(14).unwrap().trim();
+        match hinge {
+            None => assert_eq!(cell, "none", "{name}"),
+            Some(g) => {
+                assert!(g <= 1e-10, "{name}: {g:e}");
+                let bound: f64 = cell.parse().unwrap();
+                assert!(g <= bound, "{name}: {g:e} over {bound:e}");
+                with_hinges += 1;
+            }
+        }
+        n += 1;
+    }
+    assert_eq!(n, 50);
+    assert_eq!(with_hinges, 34);
 }

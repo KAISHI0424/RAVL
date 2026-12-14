@@ -456,7 +456,9 @@ has none), as `ravl modes --table` prints them)
 and `state`: the trimmed `alpha` and `beta` (degrees) and the run case's
 `velocity` and `mass` parameters. With `--polars` each case also holds `clamped`
 (T1274): the strips whose polar lookups went past a table's edge at the
-trimmed point, the same list as `ravl trim --polars --json` gives for that case. In JSON
+trimmed point, the same list as `ravl trim --polars --json` gives for that case. With
+`--karman-tsien` too (T1385) each case holds `critical_mach_strips` and
+`near_critical_strips`, as `ravl solve --json` gives them. In JSON
 mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.
 

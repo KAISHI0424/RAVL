@@ -94,6 +94,17 @@ fn mach_zero_is_unchanged_and_mach_half_is_not() {
             let mut kt: serde_json::Value = serde_json::from_str(&kt).unwrap();
             assert_eq!(kt["karman_tsien"], serde_json::Value::Bool(true));
             kt.as_object_mut().unwrap().remove("karman_tsien");
+            // T1385: modes cases name the critical strips (none at Mach 0).
+            if let Some(cases) = kt.get_mut("cases").and_then(|c| c.as_array_mut()) {
+                for case in cases {
+                    let case = case.as_object_mut().unwrap();
+                    for key in ["critical_mach_strips", "near_critical_strips"] {
+                        if let Some(list) = case.remove(key) {
+                            assert_eq!(list, serde_json::json!([]), "{base:?} {key}");
+                        }
+                    }
+                }
+            }
             let plain: serde_json::Value = serde_json::from_str(&plain).unwrap();
             assert!(kt == plain, "{base:?}");
         } else {

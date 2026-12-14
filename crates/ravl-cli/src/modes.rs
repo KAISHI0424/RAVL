@@ -226,6 +226,10 @@ pub fn run(
     // With --polars (T1274), each case's clamped strips at its trimmed
     // state, for `--json`.
     let mut clamps: Vec<Option<serde_json::Value>> = Vec::new();
+    // With --polars --karman-tsien (T1385), each case's strips past Korn's
+    // critical Mach and near it, for `--json`.
+    let mut critical: Vec<Option<(Vec<usize>, Vec<usize>)>> = Vec::new();
+    let kappa_used = wave_drag.unwrap_or(kappa.unwrap_or(ravl_aero::compress::KAPPA_CONVENTIONAL));
     // Each case's mode table (T116), for `--table`.
     let mut tables: Vec<String> = Vec::new();
     // Why a case asked for got no eigenvalues: its stderr lines (after
@@ -262,6 +266,18 @@ pub fn run(
                 }
                 runs.push((k, values));
                 clamps.push(cs.clamped.as_ref().map(crate::solve::clamped_json));
+                critical.push(if karman_tsien {
+                    match crate::solve::case_critical_lists(
+                        (&loaded.file, &loaded.mesh, path),
+                        &cs,
+                        kappa_used,
+                    ) {
+                        Ok(c) => c,
+                        Err(msg) => return fail(msg),
+                    }
+                } else {
+                    None
+                });
                 states.push(serde_json::json!({
                     "alpha": number(cs.alpha),
                     "beta": number(cs.beta),
@@ -287,7 +303,8 @@ pub fn run(
             .zip(states)
             .zip(vectors)
             .zip(clamps)
-            .map(|((((k, values), state), modes), clamped)| {
+            .zip(critical)
+            .map(|(((((k, values), state), modes), clamped), critical)| {
                 let eig: Vec<serde_json::Value> = values
                     .iter()
                     .map(|e| serde_json::json!({"re": number(e.re), "im": number(e.im)}))
@@ -297,6 +314,12 @@ pub fn run(
                 );
                 if let Some(clamped) = clamped {
                     c["clamped"] = clamped;
+                }
+                // T1385: with --karman-tsien, the strips past Korn's
+                // critical Mach and near it.
+                if let Some((past, near)) = critical {
+                    c["critical_mach_strips"] = serde_json::json!(past);
+                    c["near_critical_strips"] = serde_json::json!(near);
                 }
                 c
             })

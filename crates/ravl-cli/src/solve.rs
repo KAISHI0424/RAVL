@@ -1015,6 +1015,32 @@ pub(crate) fn warn_dynamics_critical(
     Ok(())
 }
 
+/// Past and near critical-Mach strip lists of one case.
+pub(crate) type CriticalLists = (Vec<usize>, Vec<usize>);
+
+/// `ravl modes --json --polars --karman-tsien` (T1385): a trimmed case's
+/// strips past Korn's critical Mach and within [`CRITICAL_BAND`] below
+/// it (from 1), from its `CaseSystem::strip_cl`, with technology factor
+/// `kappa`; `None` for a case without strip cl. `Err` with the message
+/// when the airfoils can't be read.
+pub(crate) fn case_critical_lists(
+    (file, mesh, avl_path): (&AvlFile, &Mesh, &Path),
+    cs: &ravl_cli::dynamics::CaseSystem,
+    kappa: f64,
+) -> Result<Option<CriticalLists>, String> {
+    use ravl_aero::compress::{strip_critical_machs, strip_thickness_ratios};
+    let Some((cl, mach)) = &cs.strip_cl else {
+        return Ok(None);
+    };
+    let dir = avl_path.parent().unwrap_or(Path::new(""));
+    let t = strip_thickness_ratios(file, dir)
+        .map_err(|e| format!("run case {} of {}: {e}", cs.case, avl_path.display()))?;
+    Ok(Some(critical_bands(
+        &strip_critical_machs(mesh, cl, &t, kappa),
+        *mach,
+    )))
+}
+
 /// T1045 (plan C3): how far below a strip's critical Mach number the
 /// solve's Mach number starts the "drag rise is near" warning.
 pub(crate) const CRITICAL_BAND: f64 = 0.05;

@@ -542,3 +542,45 @@ fn dynamics_print_the_critical_lines() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1385: `ravl modes --json --polars --karman-tsien` cases hold
+/// `critical_mach_strips` and `near_critical_strips`, equal to `ravl solve
+/// --json`'s for the case (test.avl at Mach 0.7), with and without
+/// `--kappa 0.95`; without the rule neither key.
+#[test]
+fn modes_json_names_the_critical_strips() {
+    let dir = folder("modes-json");
+    std::fs::copy(runs_dir().join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    let run = std::fs::read_to_string(dir.join("test.run")).unwrap();
+    let old = " Mach      =   0.00000";
+    assert!(run.contains(old));
+    std::fs::write(
+        dir.join("test.run"),
+        run.replace(old, " Mach      =   0.70000"),
+    )
+    .unwrap();
+    let case = |args: &[&str]| -> serde_json::Value {
+        let v: serde_json::Value = serde_json::from_str(&stdout(&dir, args)).unwrap();
+        v["cases"][0].clone()
+    };
+    let p = ["--polars", "test.polars", "--karman-tsien", "--json"];
+    for extra in [&[][..], &["--kappa", "0.95"][..]] {
+        let s = case(&[&["solve", "test.avl"][..], &p, extra].concat());
+        let m = case(&[&["modes", "test.avl", "-q"][..], &p, extra].concat());
+        for key in ["critical_mach_strips", "near_critical_strips"] {
+            assert!(!s[key].as_array().unwrap().is_empty(), "{key} {extra:?}");
+            assert_eq!(m[key], s[key], "{key} {extra:?}");
+        }
+    }
+    let plain = case(&[
+        "modes",
+        "test.avl",
+        "-q",
+        "--polars",
+        "test.polars",
+        "--json",
+    ]);
+    assert!(plain.get("critical_mach_strips").is_none());
+    assert!(plain.get("near_critical_strips").is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}

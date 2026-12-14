@@ -465,6 +465,24 @@ trimmed point, the same list as `ravl trim --polars --json` gives for that case.
 mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.
 
+## `ravl response --json <file.avl>` (T1296)
+
+Schema: [`schema/response.schema.json`](schema/response.schema.json).
+The time history `ravl response` writes as CSV, as one object:
+
+```text
+{"case":1,"columns":["t","u","w","q","theta","v","p","r","phi","x","y","z","psi"],"file":"test.avl","run":"test.run","series":{"p":[0,...],...,"t":[0,0.1,...],...}}
+```
+
+`file` and `run` name the `.avl` and run files, `case` the run case (from
+1). `columns` holds the CSV header's names in order (with `--degrees` the
+angles and rates carry `_deg`, as in the CSV), and `series` each column's
+values by name, the CSV's numbers bit for bit. With `--polars FILE`,
+`polars` names the side file and `clamped` the strips whose polar lookups
+went past a table's edge at the trimmed state, as `ravl modes --json`
+names them (T1274). `karman_tsien` (true) and `wave_drag` (the kappa) are
+there only with those options.
+
 ## `ravl grid --json <file.avl> --vary ...` (T952)
 
 The states of `ravl grid` as one object instead of the CSV, the numbers

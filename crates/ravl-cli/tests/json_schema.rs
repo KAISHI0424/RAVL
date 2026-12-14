@@ -2222,6 +2222,24 @@ fn karman_tsien_key() {
             .concat(),
         ),
         ("modes", [&["modes", "--json", "test.avl"][..], &p].concat()),
+        (
+            "response",
+            [
+                &[
+                    "response",
+                    "--json",
+                    "test.avl",
+                    "--control",
+                    "elevator",
+                    "--step",
+                    "1",
+                    "--time",
+                    "0.5",
+                ][..],
+                &p,
+            ]
+            .concat(),
+        ),
     ];
     let get = |args: &[&str]| -> Value {
         // The clamp warnings go to stderr.
@@ -2319,6 +2337,24 @@ fn wave_drag_key() {
         ),
         ("modes", [&["modes", "--json", "test.avl"][..], &p].concat()),
         (
+            "response",
+            [
+                &[
+                    "response",
+                    "--json",
+                    "test.avl",
+                    "--control",
+                    "elevator",
+                    "--step",
+                    "1",
+                    "--time",
+                    "0.5",
+                ][..],
+                &p,
+            ]
+            .concat(),
+        ),
+        (
             "polars",
             vec!["polars", "--json", "test.avl", "--alpha", "0,4"],
         ),
@@ -2352,6 +2388,98 @@ fn wave_drag_key() {
         let mut bad = waved.clone();
         bad["wave_drag"] = json!("0.87");
         assert!(check_against(&bad, &s).is_some(), "{args:?}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T1296: `ravl response --json` matches response.schema.json, in
+/// radians and in degrees, with and without `--polars`; its series are
+/// the CSV's numbers bit for bit, and with `--polars` its `clamped`
+/// equals `ravl trim --polars --json`'s for the same case.
+#[test]
+fn response_outputs() {
+    let dir = std::env::temp_dir().join(format!("ravl-json-response-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    for f in ["test.run", "test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(
+            workspace_root().join("tests/data/polars").join(f),
+            dir.join(f),
+        )
+        .unwrap();
+    }
+    let run = |args: &[&str]| -> String {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let s = schema("response.schema.json");
+    let base = [
+        "response",
+        "test.avl",
+        "--control",
+        "elevator",
+        "--step",
+        "1",
+        "--time",
+        "0.5",
+        "-q",
+    ];
+    for extra in [
+        &[][..],
+        &["--degrees"][..],
+        &["--polars", "test.polars"][..],
+    ] {
+        let args = [&base[..], extra].concat();
+        let csv = run(&args);
+        let v: Value = serde_json::from_str(&run(&[&args[..], &["--json"]].concat())).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{extra:?}");
+        assert_eq!(v["file"], json!("test.avl"));
+        assert_eq!(v["case"], json!(1));
+        let mut lines = csv.lines();
+        let names: Vec<&str> = lines.next().unwrap().split(',').collect();
+        assert_eq!(v["columns"], json!(names), "{extra:?}");
+        let rows: Vec<Vec<f64>> = lines
+            .map(|l| l.split(',').map(|x| x.parse().unwrap()).collect())
+            .collect();
+        assert_eq!(rows.len(), 6);
+        for (j, name) in names.iter().enumerate() {
+            let col = v["series"][*name].as_array().unwrap();
+            assert_eq!(col.len(), rows.len(), "{name}");
+            for (x, row) in col.iter().zip(&rows) {
+                assert_eq!(x.as_f64().unwrap().to_bits(), row[j].to_bits(), "{name}");
+            }
+        }
+        if extra.is_empty() {
+            assert_mutations_fail(&v, &s, "response");
+            let mut bad = v.clone();
+            bad["columns"][1] = json!("w");
+            assert!(check_against(&bad, &s).is_some());
+            assert!(v.get("polars").is_none() && v.get("clamped").is_none());
+        }
+        if extra.contains(&"--polars") {
+            assert_eq!(v["polars"], json!("test.polars"));
+            let trim: Value = serde_json::from_str(&run(&[
+                "trim",
+                "test.avl",
+                "--polars",
+                "test.polars",
+                "--json",
+                "-q",
+            ]))
+            .unwrap();
+            let clamped = &trim["cases"][0]["clamped"];
+            assert!(!clamped.as_array().unwrap().is_empty());
+            assert_eq!(&v["clamped"], clamped);
+        }
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

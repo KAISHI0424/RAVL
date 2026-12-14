@@ -68,7 +68,7 @@ pub fn run(
     (end, dt): (f64, f64),
     (degrees, approximate, rate_terms, lag): (bool, bool, bool, &LagModel),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
-    quiet: bool,
+    (quiet, json): (bool, bool),
 ) -> ExitCode {
     let name = path.display().to_string();
     let fail = |msg: String| {
@@ -137,8 +137,8 @@ pub fn run(
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };
-    let system = match outcomes.into_iter().next() {
-        Some((_, Outcome::System(cs))) => cs.system,
+    let (system, clamped) = match outcomes.into_iter().next() {
+        Some((_, Outcome::System(cs))) => (cs.system, cs.clamped),
         Some((_, Outcome::Skipped(lines))) => {
             for l in &lines {
                 eprintln!("ravl response: {l}");
@@ -169,8 +169,54 @@ pub fn run(
     } else {
         response_csv(&t, &states)
     };
-    if std::io::stdout().lock().write_all(csv.as_bytes()).is_err() {
+    let out = if json {
+        let mut v = response_json(&csv);
+        v["file"] = serde_json::Value::String(name);
+        v["run"] = serde_json::Value::String(loaded.run_name.clone());
+        v["case"] = serde_json::json!(case);
+        if let Some(p) = polars {
+            v["polars"] = serde_json::Value::String(p.display().to_string());
+            if let Some(c) = &clamped {
+                v["clamped"] = crate::solve::clamped_json(c);
+            }
+        }
+        if karman_tsien {
+            v["karman_tsien"] = serde_json::Value::Bool(true);
+        }
+        if let Some(k) = wave_drag {
+            v["wave_drag"] = crate::solve::number(k);
+        }
+        format!("{v}\n")
+    } else {
+        csv
+    };
+    if std::io::stdout().lock().write_all(out.as_bytes()).is_err() {
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+/// `ravl response --json` (T1296): the CSV `csv` (as `response_csv` or
+/// `response_csv_degrees` wrote it) as `columns`, the header's names in
+/// order, and `series`, each column's values by name, read back from the
+/// CSV's own text (so they are the CSV's numbers bit for bit).
+#[must_use]
+pub fn response_json(csv: &str) -> serde_json::Value {
+    let mut lines = csv.lines();
+    let names: Vec<&str> = lines.next().unwrap_or("").split(',').collect();
+    let mut series: Vec<Vec<serde_json::Value>> = vec![Vec::new(); names.len()];
+    for line in lines {
+        for (col, cell) in series.iter_mut().zip(line.split(',')) {
+            let x: f64 = cell.parse().expect("the CSV's own number");
+            col.push(crate::solve::number(x));
+        }
+    }
+    serde_json::json!({
+        "columns": names,
+        "series": names
+            .iter()
+            .zip(series)
+            .map(|(n, c)| ((*n).to_string(), serde_json::Value::Array(c)))
+            .collect::<serde_json::Map<String, serde_json::Value>>(),
+    })
 }

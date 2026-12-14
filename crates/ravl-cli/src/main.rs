@@ -458,6 +458,7 @@ fn run(cli: Cli) -> ExitCode {
             karman_tsien,
             wave_drag,
             kappa,
+            json,
             quiet,
         } => {
             let input = match (control, gust) {
@@ -482,7 +483,7 @@ fn run(cli: Cli) -> ExitCode {
                 (time, dt),
                 (degrees, approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
-                quiet,
+                (quiet, json),
             )
         }
         Command::Modes {

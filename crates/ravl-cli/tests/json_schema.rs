@@ -2708,3 +2708,81 @@ fn response_gust_outputs() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1399: `ravl response --json --doublet`: the series equal the CSV's
+/// numbers bit for bit, and up to the half period the rows equal the
+/// step response's (the doublet is the step until then) to 1e-12 of each
+/// column's peak.
+#[test]
+fn response_doublet_outputs() {
+    let dir = std::env::temp_dir().join(format!("ravl-json-doublet-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
+    std::fs::copy(
+        workspace_root().join("tests/data/polars/test.run"),
+        dir.join("test.run"),
+    )
+    .unwrap();
+    let run = |args: &[&str]| -> String {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let s = schema("response.schema.json");
+    let step = [
+        "response",
+        "test.avl",
+        "--control",
+        "elevator",
+        "--step",
+        "1",
+        "--time",
+        "0.6",
+        "-q",
+    ];
+    let doublet = [&step[..], &["--doublet", "0.2"]].concat();
+    let csv = run(&doublet);
+    let v: Value = serde_json::from_str(&run(&[&doublet[..], &["--json"]].concat())).unwrap();
+    assert_eq!(check_against(&v, &s), None);
+    let w: Value = serde_json::from_str(&run(&[&step[..], &["--json"]].concat())).unwrap();
+    let mut lines = csv.lines();
+    let names: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let rows: Vec<Vec<f64>> = lines
+        .map(|l| l.split(',').map(|x| x.parse().unwrap()).collect())
+        .collect();
+    assert_eq!(rows.len(), 7);
+    let t: Vec<f64> = v["series"]["t"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_f64().unwrap())
+        .collect();
+    let mut differs = false;
+    for (j, name) in names.iter().enumerate() {
+        let col = v["series"][*name].as_array().unwrap();
+        let other = w["series"][*name].as_array().unwrap();
+        let peak = col
+            .iter()
+            .chain(other)
+            .map(|x| x.as_f64().unwrap().abs())
+            .fold(0.0, f64::max);
+        for (i, (x, row)) in col.iter().zip(&rows).enumerate() {
+            let x = x.as_f64().unwrap();
+            assert_eq!(x.to_bits(), row[j].to_bits(), "{name}");
+            let y = other[i].as_f64().unwrap();
+            if t[i] <= 0.2 + 1e-12 {
+                assert!((x - y).abs() <= 1e-12 * peak, "{name} t {}: {x} {y}", t[i]);
+            } else {
+                differs |= x != y;
+            }
+        }
+    }
+    assert!(differs, "the doublet turns after its half period");
+    std::fs::remove_dir_all(dir).unwrap();
+}

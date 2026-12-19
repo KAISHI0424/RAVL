@@ -459,13 +459,15 @@ v["series"]["theta"])` draws the pitch angle, which is -0.0849 rad after
 
 `tools/plot/plot_json.py` (matplotlib, not part of RAVL's build) plots
 either file: a response's columns against `t` (every state by default),
-or a locus's modes in the complex plane:
+or a locus's modes in the complex plane (`--save FILE` writes the figure
+instead of showing it):
 
 ```text
 ravl response test-polars.avl --control elevator --step 1 --time 1 --json -q > r.json
 python3 tools/plot/plot_json.py r.json theta q
 ravl locus test-polars.avl --speed 20:40:3 --json -q > l.json
 python3 tools/plot/plot_json.py l.json
+python3 tools/plot/plot_json.py l.json --save locus.png
 ```
 
 `ravl polars` writes every strip's polar over an alpha sweep, about the

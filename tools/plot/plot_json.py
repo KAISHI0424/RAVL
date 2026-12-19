@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """Plot `ravl response --json` or `ravl locus --json` output with matplotlib.
 
-Not run in CI. Usage:
+Not run in CI. Usage (the lines docs/cli-recipes.md shows):
 
-    ravl response plane.avl --control elevator --step 1 --json -q > r.json
+    ravl response test-polars.avl --control elevator --step 1 --time 1 --json -q > r.json
     python3 tools/plot/plot_json.py r.json theta q
-
-    ravl locus plane.avl --speed 20:40:21 --json -q > l.json
+    ravl locus test-polars.avl --speed 20:40:3 --json -q > l.json
     python3 tools/plot/plot_json.py l.json
+    python3 tools/plot/plot_json.py l.json --save locus.png
 
 A response file plots the named columns (default: every state) against
 `t`. A locus file (it has a `parameter`) plots each mode's eigenvalues
 (`re1`/`im1`, `re2`/`im2`, ...) in the complex plane; missing values
-(null, the table's `-`) are skipped.
+(null, the table's `-`) are skipped. `--save FILE` writes the figure to
+FILE (any format matplotlib knows by its extension) instead of showing it.
 """
 
 import json
@@ -22,6 +23,15 @@ import matplotlib.pyplot as plt
 
 
 def main(argv):
+    argv = list(argv)
+    save = None
+    if "--save" in argv:
+        k = argv.index("--save")
+        if k + 1 >= len(argv):
+            print("--save needs a file name", file=sys.stderr)
+            return 2
+        save = argv[k + 1]
+        del argv[k : k + 2]
     if len(argv) < 2:
         print(__doc__)
         return 2
@@ -49,7 +59,10 @@ def main(argv):
         plt.title(f"{v['file']} run case {v['case']}")
     plt.legend()
     plt.grid(True)
-    plt.show()
+    if save:
+        plt.savefig(save)
+    else:
+        plt.show()
     return 0
 
 

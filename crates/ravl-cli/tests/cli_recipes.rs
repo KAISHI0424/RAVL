@@ -446,3 +446,33 @@ fn recipe_tools_paths_exist() {
     assert!(runs("r.json theta q") && runs("l.json"));
     assert!(page.contains("--json -q > r.json") && page.contains("--json -q > l.json"));
 }
+
+/// T1414: tools/plot/plot_json.py's usage text shows the same command
+/// lines, in the same order, as docs/cli-recipes.md's plot block (the
+/// ```text block that runs the script), `--save` among them.
+#[test]
+fn plot_script_usage_matches_the_recipe() {
+    let read = |rel: &str| {
+        std::fs::read_to_string(workspace_root().join(rel))
+            .unwrap()
+            .replace("\r\n", "\n")
+    };
+    let page = read("docs/cli-recipes.md");
+    let block: Vec<&str> = page
+        .split("```text\n")
+        .skip(1)
+        .map(|b| &b[..b.find("```").unwrap()])
+        .find(|b| b.contains("tools/plot/plot_json.py"))
+        .expect("the plot block")
+        .lines()
+        .collect();
+    let script = read("tools/plot/plot_json.py");
+    let doc = &script[..script[3..].find("\"\"\"\n").unwrap()];
+    let usage: Vec<&str> = doc
+        .lines()
+        .filter_map(|l| l.strip_prefix("    "))
+        .filter(|l| l.starts_with("ravl ") || l.starts_with("python3 "))
+        .collect();
+    assert_eq!(usage, block);
+    assert!(block.iter().any(|l| l.contains(" --save ")));
+}

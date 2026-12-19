@@ -733,7 +733,8 @@ fn grid_rows_hold_the_wave_drag_share() {
 
 /// T1415: `ravl derivs`, `hinge` and `shear --json --polars --wave-drag`
 /// cases (and, T1417, `ravl loads --json`'s top; T1418, `ravl modes`'
-/// cases, against `ravl trim`'s) hold `cdw`, bit for bit `ravl solve`'s at the same case (b737's
+/// cases, against `ravl trim`'s; T1419, `ravl response` and `locus`' top)
+/// hold `cdw`, bit for bit `ravl solve`'s at the same case (b737's
 /// run case at Mach 0.78, where the wave drag is not zero), and none
 /// without the rule.
 #[test]
@@ -776,5 +777,19 @@ fn listings_hold_the_wave_drag_share() {
     let got = case("modes", &w)["cdw"].as_f64().unwrap();
     assert_eq!(got.to_bits(), want.to_bits(), "modes");
     assert!(case("modes", &[]).get("cdw").is_none(), "modes");
+    // T1419: `ravl response` and `ravl locus --json` at their top, bit
+    // for bit `ravl modes`'.
+    let top = |command: &str, extra: &[&str]| {
+        let args: &[&str] = match command {
+            "response" => &["--control", "elevator", "--step", "1", "--time", "0.5"],
+            _ => &["--speed", "200:260:3"],
+        };
+        json(&dir, &[&[command][..], &base, args, extra].concat())
+    };
+    for command in ["response", "locus"] {
+        let got = top(command, &w)["cdw"].as_f64().unwrap();
+        assert_eq!(got.to_bits(), want.to_bits(), "{command}");
+        assert!(top(command, &[]).get("cdw").is_none(), "{command}");
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }

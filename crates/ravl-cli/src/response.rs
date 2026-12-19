@@ -137,7 +137,7 @@ pub fn run(
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };
-    let (system, clamped, critical) = match outcomes.into_iter().next() {
+    let (system, clamped, (critical, cdw)) = match outcomes.into_iter().next() {
         Some((_, Outcome::System(cs))) => {
             // T1391: with --karman-tsien, the strips past Korn's critical
             // Mach and near it at the trimmed state, for `--json`.
@@ -155,7 +155,7 @@ pub fn run(
             } else {
                 None
             };
-            (cs.system, cs.clamped, critical)
+            (cs.system, cs.clamped, (critical, cs.cdw))
         }
         Some((_, Outcome::Skipped(lines))) => {
             for l in &lines {
@@ -204,6 +204,10 @@ pub fn run(
         if let Some((past, near)) = critical {
             v["critical_mach_strips"] = serde_json::json!(past);
             v["near_critical_strips"] = serde_json::json!(near);
+        }
+        // T1419: with --wave-drag, its share of CD at the trimmed case.
+        if let Some(cdw) = cdw {
+            v["cdw"] = crate::solve::number(cdw);
         }
         if let Some(k) = wave_drag {
             v["wave_drag"] = crate::solve::number(k);

@@ -2409,8 +2409,8 @@ fn wave_drag_key() {
             "solve" | "derivs" | "hinge" | "shear" | "modes" => "cases",
             _ => "",
         };
-        // T1417: loads holds it at the top.
-        if *name == "loads" {
+        // T1417, T1419: loads, response and locus hold it at the top.
+        if ["loads", "response", "locus"].contains(name) {
             let cdw = rest.as_object_mut().unwrap().remove("cdw");
             assert_eq!(cdw, Some(json!(0.0)), "{args:?}");
         }

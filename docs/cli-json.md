@@ -501,7 +501,8 @@ went past a table's edge at the trimmed state, as `ravl modes --json`
 names them (T1274). `karman_tsien` (true) and `wave_drag` (the kappa) are
 there only with those options; with `--karman-tsien`, `critical_mach_strips`
 and `near_critical_strips` name the trimmed state's strips as `ravl solve
---json` does (T1391).
+--json` does (T1391); with `--wave-drag`, `cdw` is the wave drag's share of
+CD at the trimmed state, as `ravl modes --json` gives it (T1419).
 
 ## `ravl locus --json <file.avl>` (T1392)
 
@@ -524,7 +525,8 @@ swept with `--speed 1:200:5` shows some, T1394). With
 clamped at the trimmed state; `karman_tsien` and `wave_drag` are there
 only with those options; with `--karman-tsien`, `critical_mach_strips` and
 `near_critical_strips` name the trimmed state's strips as `ravl solve
---json` does (T1393).
+--json` does (T1393); with `--wave-drag`, `cdw` is the wave drag's share of
+CD at the trimmed state, as `ravl modes --json` gives it (T1419).
 
 ## `ravl grid --json <file.avl> --vary ...` (T952)
 

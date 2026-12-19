@@ -928,7 +928,8 @@ pub enum Command {
         #[arg(long, value_name = "TABLE.csv", conflicts_with = "vary")]
         states: Option<PathBuf>,
         /// Solve the states in batches with a shared setup (equal to
-        /// round-off) instead of each alone
+        /// round-off) instead of each alone; not with --polars, whose
+        /// states each get their own exact solve
         #[arg(long)]
         fast: bool,
         /// Solve each state with the section polars this side file names

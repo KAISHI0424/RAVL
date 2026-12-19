@@ -25,7 +25,7 @@ A variable and its values: alpha or beta (degrees), wx, wy or wz (the rotation r
 Instead of \-\-vary, solve the states a table written by ravl grid lists (their alpha, beta, rotation rate and deflections, and their Mach numbers if the table has a mach column; else the Mach number is the run case\*(Aqs, as is the reference point)
 .TP
 \fB\-\-fast\fR
-Solve the states in batches with a shared setup (equal to round\-off) instead of each alone
+Solve the states in batches with a shared setup (equal to round\-off) instead of each alone; not with \-\-polars, whose states each get their own exact solve
 .TP
 \fB\-\-polars\fR \fI<FILE>\fR
 Solve each state with the section polars this side file names (its lines and polar CSVs, as ravl solve \-\-polars reads them): their drag and moments at each strip\*(Aqs Reynolds number

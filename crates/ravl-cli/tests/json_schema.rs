@@ -2406,7 +2406,7 @@ fn wave_drag_key() {
         // T1412, T1415: so do the cases of solve and the listings.
         let rows = match *name {
             "grid" => "rows",
-            "solve" | "derivs" | "hinge" | "shear" => "cases",
+            "solve" | "derivs" | "hinge" | "shear" | "modes" => "cases",
             _ => "",
         };
         // T1417: loads holds it at the top.

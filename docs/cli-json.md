@@ -478,7 +478,8 @@ and `state`: the trimmed `alpha` and `beta` (degrees) and the run case's
 (T1274): the strips whose polar lookups went past a table's edge at the
 trimmed point, the same list as `ravl trim --polars --json` gives for that case. With
 `--karman-tsien` too (T1385) each case holds `critical_mach_strips` and
-`near_critical_strips`, as `ravl solve --json` gives them. In JSON
+`near_critical_strips`, as `ravl solve --json` gives them, and with
+`--wave-drag` (T1418) `cdw`, as `ravl trim --json` gives it. In JSON
 mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.
 

@@ -229,6 +229,8 @@ pub fn run(
     // With --polars --karman-tsien (T1385), each case's strips past Korn's
     // critical Mach and near it, for `--json`.
     let mut critical: Vec<Option<(Vec<usize>, Vec<usize>)>> = Vec::new();
+    // With --wave-drag (T1418), each case's wave drag share of CD.
+    let mut cdws: Vec<Option<f64>> = Vec::new();
     let kappa_used = wave_drag.unwrap_or(kappa.unwrap_or(ravl_aero::compress::KAPPA_CONVENTIONAL));
     // Each case's mode table (T116), for `--table`.
     let mut tables: Vec<String> = Vec::new();
@@ -266,6 +268,7 @@ pub fn run(
                 }
                 runs.push((k, values));
                 clamps.push(cs.clamped.as_ref().map(crate::solve::clamped_json));
+                cdws.push(cs.cdw);
                 critical.push(if karman_tsien {
                     match crate::solve::case_critical_lists(
                         (&loaded.file, &loaded.mesh, path),
@@ -304,25 +307,32 @@ pub fn run(
             .zip(vectors)
             .zip(clamps)
             .zip(critical)
-            .map(|(((((k, values), state), modes), clamped), critical)| {
-                let eig: Vec<serde_json::Value> = values
-                    .iter()
-                    .map(|e| serde_json::json!({"re": number(e.re), "im": number(e.im)}))
-                    .collect();
-                let mut c = serde_json::json!(
-                    {"case": k, "state": state, "eigenvalues": eig, "modes": modes}
-                );
-                if let Some(clamped) = clamped {
-                    c["clamped"] = clamped;
-                }
-                // T1385: with --karman-tsien, the strips past Korn's
-                // critical Mach and near it.
-                if let Some((past, near)) = critical {
-                    c["critical_mach_strips"] = serde_json::json!(past);
-                    c["near_critical_strips"] = serde_json::json!(near);
-                }
-                c
-            })
+            .zip(cdws)
+            .map(
+                |((((((k, values), state), modes), clamped), critical), cdw)| {
+                    let eig: Vec<serde_json::Value> = values
+                        .iter()
+                        .map(|e| serde_json::json!({"re": number(e.re), "im": number(e.im)}))
+                        .collect();
+                    let mut c = serde_json::json!(
+                        {"case": k, "state": state, "eigenvalues": eig, "modes": modes}
+                    );
+                    if let Some(clamped) = clamped {
+                        c["clamped"] = clamped;
+                    }
+                    // T1385: with --karman-tsien, the strips past Korn's
+                    // critical Mach and near it.
+                    if let Some((past, near)) = critical {
+                        c["critical_mach_strips"] = serde_json::json!(past);
+                        c["near_critical_strips"] = serde_json::json!(near);
+                    }
+                    // T1418: with --wave-drag, its share of CD.
+                    if let Some(cdw) = cdw {
+                        c["cdw"] = number(cdw);
+                    }
+                    c
+                },
+            )
             .collect();
         let skipped: Vec<serde_json::Value> = skipped
             .iter()

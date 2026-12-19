@@ -2461,6 +2461,50 @@ pub fn solve_with_conditions(
         .map_err(PolarSolveError::Solve)
 }
 
+/// [`wave_drag_share`] for [`solve_with_conditions`]: the wave drag's
+/// share of CDvis with `setup` (swept or not) and each strip's own
+/// Reynolds and Mach number from `conditions`, through the same lookups
+/// and projection as that solve, so it equals the rise of its CDvis over
+/// the same solve without the wave drag (T1427). `Ok(0.0)` without a
+/// wave drag.
+///
+/// # Errors
+/// As [`solve_with_conditions`].
+pub fn wave_drag_share_with_conditions(
+    prepared: &crate::exec::Prepared,
+    file: &ravl_io::avl::AvlFile,
+    mesh: &ravl_geom::mesh::Mesh,
+    point: &crate::exec::OperatingPoint,
+    deldes: &[f64],
+    setup: &PolarSetup<'_>,
+    conditions: &StripConditions,
+) -> Result<f64, PolarSolveError> {
+    let n = mesh.strips.len();
+    let StripConditions { reynolds, mach } = conditions;
+    if reynolds.len() != n || setup.weights.len() != n {
+        return Err(PolarSolveError::StripCount {
+            strips: n,
+            reynolds: reynolds.len(),
+        });
+    }
+    if mach.len() != n {
+        return Err(PolarSolveError::MachCount {
+            strips: n,
+            mach: mach.len(),
+        });
+    }
+    let Some(wave) = &setup.polars.wave_drag else {
+        return Ok(0.0);
+    };
+    let mut shared = SharedLookup::new(setup, reynolds, point.mach);
+    shared.machs = Some(mach);
+    let drag = |j: usize, cl: f64| shared.at(j, cl).map(|_| wave.at(j, cl, mach[j]));
+    let solution = prepared
+        .solve_with_polars(file, mesh, point, deldes, &drag)
+        .map_err(PolarSolveError::Solve)?;
+    Ok(solution.surface_cdv.iter().sum())
+}
+
 /// [`solve_with_conditions`] for many states at once, in parallel, each
 /// as [`solve_with_conditions`] solves it alone.
 #[must_use]
@@ -2815,6 +2859,31 @@ impl PolarSession {
         deldes: &[f64],
     ) -> Result<crate::exec::Solution, PolarSolveError> {
         solve_with_conditions(
+            prepared,
+            file,
+            mesh,
+            point,
+            deldes,
+            &self.setup(),
+            &self.conditions,
+        )
+    }
+
+    /// [`wave_drag_share_with_conditions`] with the session's setup and
+    /// conditions (T1427): the wave drag's share of [`PolarSession::solve`]'s
+    /// CDvis.
+    ///
+    /// # Errors
+    /// As [`PolarSession::solve`].
+    pub fn wave_drag_share(
+        &self,
+        prepared: &crate::exec::Prepared,
+        file: &ravl_io::avl::AvlFile,
+        mesh: &ravl_geom::mesh::Mesh,
+        point: &crate::exec::OperatingPoint,
+        deldes: &[f64],
+    ) -> Result<f64, PolarSolveError> {
+        wave_drag_share_with_conditions(
             prepared,
             file,
             mesh,

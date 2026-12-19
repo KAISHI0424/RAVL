@@ -9,12 +9,16 @@
 //! - a Reynolds list of the wrong length is refused with `StripCount`;
 //! - (T1426) on b737's swept wing (every wing section with root.csv,
 //!   tests/data/polars-b737) at Mach 0.78, alpha 2, kappa 0.95 it is the
-//!   CDvis rise to 1e-12 of it too.
+//!   CDvis rise to 1e-12 of it too;
+//! - (T1427) `PolarSession::wave_drag_share` on test.avl at Mach 0.7 (each
+//!   strip's own Reynolds and Mach number), with and without simple sweep
+//!   theory (`PolarSession::swept`), is the rise of `PolarSession::solve`'s
+//!   CDvis to 1e-12 of it, and the swept and plain shares differ.
 
 use ravl_aero::compress::KAPPA_CONVENTIONAL;
 use ravl_aero::polar::{
-    PolarSolveError, SpanPolars, WaveDrag, read_side_file, solve_with_span_polars_clamps,
-    wave_drag_share,
+    PolarSession, PolarSolveError, SpanPolars, StripConditions, WaveDrag, read_side_file,
+    solve_with_span_polars_clamps, wave_drag_share,
 };
 use ravl_geom::mesh::Mesh;
 use ravl_testdata::{runs_dir, workspace_root};
@@ -119,4 +123,65 @@ fn b737_share_is_the_cdvis_rise() {
     )
     .unwrap();
     assert!((s - rise).abs() <= 1e-12 * rise, "{s} {rise}");
+}
+
+#[test]
+fn session_share_is_the_cdvis_rise() {
+    let dir = runs_dir();
+    let bytes = std::fs::read(dir.join("test.avl")).unwrap();
+    let file = ravl_geom::input::load_avl_bytes(&bytes, &dir).unwrap();
+    let mesh = Mesh::from_avl(&file, &dir, false).unwrap();
+    let data = workspace_root().join("tests/data/polars");
+    let text = std::fs::read_to_string(data.join("test.polars")).unwrap();
+    let mut plain: SpanPolars = read_side_file(&text, &file, &data).unwrap();
+    plain.karman_tsien = true;
+    let mut waved = plain.clone();
+    waved.wave_drag = Some(WaveDrag::new(&file, &mesh, &dir, KAPPA_CONVENTIONAL).unwrap());
+    let n = mesh.strips.len();
+    let conditions = || StripConditions {
+        reynolds: (0..n).map(|j| 1.0e6 + 1.0e4 * j as f64).collect(),
+        mach: vec![0.7; n],
+    };
+    let point = ravl_aero::exec::OperatingPoint {
+        alpha: 4f64.to_radians(),
+        beta: 0.0,
+        wrot: ravl_geom::vec::Vec3::ZERO,
+        delcon: vec![0.0; mesh.n_controls],
+        mach: 0.7,
+        xyz_ref: [0.5, 0.0, 0.0],
+        cdref: 0.0,
+    };
+    let deldes = vec![0.0; file.design_names().len()];
+    let prep =
+        ravl_aero::Prepared::new(&file, &mesh, point.mach, point.xyz_ref, point.xyz_ref).unwrap();
+    let mut shares = Vec::new();
+    for swept in [false, true] {
+        let session = |p: &SpanPolars| {
+            let s = PolarSession::new(p.clone(), &file, &mesh, conditions()).unwrap();
+            if swept { s.swept(&mesh) } else { s }
+        };
+        let (a, b) = (session(&plain), session(&waved));
+        let cdvis = |s: &PolarSession| -> f64 {
+            s.solve(&prep, &file, &mesh, &point, &deldes)
+                .unwrap()
+                .surface_cdv
+                .iter()
+                .sum()
+        };
+        let rise = cdvis(&b) - cdvis(&a);
+        assert!(rise > 0.0, "swept {swept}: {rise}");
+        let share = b
+            .wave_drag_share(&prep, &file, &mesh, &point, &deldes)
+            .unwrap();
+        assert!(
+            (share - rise).abs() <= 1e-12 * rise,
+            "swept {swept}: {share} {rise}"
+        );
+        let none = a
+            .wave_drag_share(&prep, &file, &mesh, &point, &deldes)
+            .unwrap();
+        assert_eq!(none.to_bits(), 0.0f64.to_bits());
+        shares.push(share);
+    }
+    assert_ne!(shares[0].to_bits(), shares[1].to_bits());
 }

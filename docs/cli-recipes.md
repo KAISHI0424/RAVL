@@ -594,6 +594,9 @@ $ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsien
 $ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsien --wave-drag 0.87 --output test-mach-07-wave.txt
 ```
 
+With `--json`, the case's `cdw` says how much of the CDvis is wave drag
+at the trimmed state: 0.02953 of the 0.04423.
+
 Every command that takes `--polars` takes `--wave-drag` too, and `ravl
 polars` takes it for the side file beside the .avl file.
 

@@ -32,6 +32,9 @@ pub const LONG_VERSION: &str = concat!(
 /// copies cannot drift).
 const WAVE_DRAG_HELP: &str = "Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own); with --json, cdw is its share of CD";
 
+/// `--karman-tsien`'s help on the commands with `--polars` (T1435).
+const KARMAN_TSIEN_HELP: &str = "With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own)";
+
 /// `--kappa`'s help on the commands with `--karman-tsien` (T1434).
 const KAPPA_HELP: &str = "With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own)";
 
@@ -250,10 +253,7 @@ pub enum Command {
         /// Run cases that need trim are trimmed with the polars
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
-        /// With --polars: the polar tables were measured at Mach 0; read
-        /// them with the Karman-Tsien rule at the case's Mach number (each
-        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
-        #[arg(long = "karman-tsien", requires = "polars")]
+        #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_SOLVE_HELP)]
         wave_drag: Option<f64>,
@@ -392,10 +392,7 @@ pub enum Command {
         /// CDCL (RAVL's own), as ravl solve --polars reads them
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
-        /// With --polars: the polar tables were measured at Mach 0; read
-        /// them with the Karman-Tsien rule at the case's Mach number (each
-        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
-        #[arg(long = "karman-tsien", requires = "polars")]
+        #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]
         wave_drag: Option<f64>,
@@ -460,10 +457,7 @@ pub enum Command {
         /// CDCL (RAVL's own), as ravl solve --polars reads them
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
-        /// With --polars: the polar tables were measured at Mach 0; read
-        /// them with the Karman-Tsien rule at the case's Mach number (each
-        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
-        #[arg(long = "karman-tsien", requires = "polars")]
+        #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]
         wave_drag: Option<f64>,
@@ -542,10 +536,7 @@ pub enum Command {
         /// system is built, so the polars' drag and moments shape the modes
         #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
         polars: Option<PathBuf>,
-        /// With --polars: the polar tables were measured at Mach 0; read
-        /// them with the Karman-Tsien rule at the case's Mach number (each
-        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
-        #[arg(long = "karman-tsien", requires = "polars")]
+        #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]
         wave_drag: Option<f64>,
@@ -627,10 +618,7 @@ pub enum Command {
         /// own), as ravl solve --polars reads them
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
-        /// With --polars: the polar tables were measured at Mach 0; read
-        /// them with the Karman-Tsien rule at the case's Mach number (each
-        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
-        #[arg(long = "karman-tsien", requires = "polars")]
+        #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_SOLVE_HELP)]
         wave_drag: Option<f64>,
@@ -706,10 +694,7 @@ pub enum Command {
         /// CDCL (RAVL's own), as ravl solve --polars reads them
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
-        /// With --polars: the polar tables were measured at Mach 0; read
-        /// them with the Karman-Tsien rule at the case's Mach number (each
-        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
-        #[arg(long = "karman-tsien", requires = "polars")]
+        #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]
         wave_drag: Option<f64>,
@@ -749,10 +734,7 @@ pub enum Command {
         /// ravl solve --polars reads them
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
-        /// With --polars: the polar tables were measured at Mach 0; read
-        /// them with the Karman-Tsien rule at the case's Mach number (each
-        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
-        #[arg(long = "karman-tsien", requires = "polars")]
+        #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]
         wave_drag: Option<f64>,
@@ -806,10 +788,7 @@ pub enum Command {
         /// polar drag
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
-        /// With --polars: the polar tables were measured at Mach 0; read
-        /// them with the Karman-Tsien rule at the case's Mach number (each
-        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
-        #[arg(long = "karman-tsien", requires = "polars")]
+        #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]
         wave_drag: Option<f64>,
@@ -891,10 +870,7 @@ pub enum Command {
         /// near_critical_strips and, with --wave-drag, cdw
         #[arg(long, value_name = "FILE", conflicts_with = "fast")]
         polars: Option<PathBuf>,
-        /// With --polars: the polar tables were measured at Mach 0; read
-        /// them with the Karman-Tsien rule at the case's Mach number (each
-        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
-        #[arg(long = "karman-tsien", requires = "polars")]
+        #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]
         wave_drag: Option<f64>,
@@ -998,10 +974,7 @@ pub enum Command {
         /// system is built, as ravl modes --polars does
         #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
         polars: Option<PathBuf>,
-        /// With --polars: the polar tables were measured at Mach 0; read
-        /// them with the Karman-Tsien rule at the case's Mach number (each
-        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
-        #[arg(long = "karman-tsien", requires = "polars")]
+        #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]
         wave_drag: Option<f64>,
@@ -1076,10 +1049,7 @@ pub enum Command {
         /// system is built, as ravl modes --polars does
         #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
         polars: Option<PathBuf>,
-        /// With --polars: the polar tables were measured at Mach 0; read
-        /// them with the Karman-Tsien rule at the case's Mach number (each
-        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
-        #[arg(long = "karman-tsien", requires = "polars")]
+        #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]
         wave_drag: Option<f64>,

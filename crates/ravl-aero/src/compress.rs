@@ -55,6 +55,41 @@ pub fn critical_mach(cl: f64, t_over_c: f64, sweep: f64, kappa: f64) -> f64 {
     drag_divergence_mach(cl, t_over_c, sweep, kappa) - drag_rise_offset()
 }
 
+/// Lock's drag-rise factor: `cd = LOCK_FACTOR (M - M_cr)^4` above the
+/// critical Mach number.
+pub const LOCK_FACTOR: f64 = 20.0;
+
+/// Lock's wave drag (plan C4, an estimate): `20 (M - M_cr)^4` per unit
+/// chord when `mach` is above `mcr`, exactly 0 at and below it.
+#[must_use]
+pub fn lock_wave_drag(mach: f64, mcr: f64) -> f64 {
+    if mach > mcr {
+        LOCK_FACTOR * (mach - mcr).powi(4)
+    } else {
+        0.0
+    }
+}
+
+/// [`lock_wave_drag`] of every strip of `mesh` at the freestream Mach
+/// number `mach`, its critical Mach number from [`strip_critical_machs`]
+/// (`cl[j]`, `t_over_c[j]`, one `kappa`).
+///
+/// # Panics
+/// If `cl` or `t_over_c` does not hold one value per strip.
+#[must_use]
+pub fn strip_wave_drags(
+    mesh: &Mesh,
+    cl: &[f64],
+    t_over_c: &[f64],
+    kappa: f64,
+    mach: f64,
+) -> Vec<f64> {
+    strip_critical_machs(mesh, cl, t_over_c, kappa)
+        .into_iter()
+        .map(|mcr| lock_wave_drag(mach, mcr))
+        .collect()
+}
+
 /// The size of the sweep (radians, 0 to pi/2; Korn's equation takes
 /// only its cosine, so aft and forward sweep are alike) of `strip`'s
 /// quarter-chord line, from its two edges: the angle between the line
@@ -89,6 +124,49 @@ pub fn strip_critical_machs(mesh: &Mesh, cl: &[f64], t_over_c: &[f64], kappa: f6
         .zip(cl.iter().zip(t_over_c))
         .map(|(s, (&c, &t))| critical_mach(c, t, quarter_chord_sweep(s), kappa))
         .collect()
+}
+
+/// A section's thickness ratio for [`critical_mach`]: the largest of its
+/// shape's full thicknesses (`TASEC`, as a fraction of chord); 0 for a
+/// flat section.
+#[must_use]
+pub fn section_thickness_ratio(shape: &ravl_geom::section::SectionShape) -> f64 {
+    shape.thickness.iter().copied().fold(0.0, f64::max)
+}
+
+/// Every strip's thickness ratio, in the mesh's strip order (an image
+/// strip has its surface's): its two sections'
+/// [`section_thickness_ratio`]s blended with AVL's `CDCL` weights,
+/// `(1 - frac) left + frac right` ([`crate::polar::strip_weights`]), the
+/// shapes read from the file's folder `dir` as AVL reads them
+/// ([`ravl_geom::section::section_shape`]).
+///
+/// # Errors
+/// The first section whose shape can't be built, or AVL's stop on the
+/// spanwise spacing, as a message.
+pub fn strip_thickness_ratios(
+    file: &ravl_io::avl::AvlFile,
+    dir: &std::path::Path,
+) -> Result<Vec<f64>, String> {
+    let mut ratios: Vec<Vec<f64>> = Vec::with_capacity(file.surfaces.len());
+    for surface in &file.surfaces {
+        let mut r = Vec::with_capacity(surface.sections.len());
+        for (k, section) in surface.sections.iter().enumerate() {
+            let shape = ravl_geom::section::section_shape(section, dir)
+                .map_err(|e| format!("surface {} section {}: {e}", surface.name.trim(), k + 1))?;
+            r.push(section_thickness_ratio(&shape));
+        }
+        ratios.push(r);
+    }
+    let weights = crate::polar::strip_weights(file)
+        .map_err(|e| format!("spanwise spacing stops at section {}", e.section))?;
+    Ok(weights
+        .iter()
+        .map(|w| {
+            let r = &ratios[w.surface];
+            (1.0 - w.frac) * r[w.section] + w.frac * r[w.section + 1]
+        })
+        .collect())
 }
 
 /// `beta` and `M^2 / (1 + beta)` of the Karman-Tsien rule.

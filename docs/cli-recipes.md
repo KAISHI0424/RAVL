@@ -500,3 +500,108 @@ $ ravl polars test-polars.avl --alpha 0,4,8 --strips 1,12 -o test-root-tip.csv
 $ ravl polars test-polars.avl --alpha 0,4,8 --mach 0.2 --beta 5 --control flap=5 -o test-flap.csv
 $ ravl polars test-polars.avl --alpha 0,4,8 --polars wing-stab.polars --json -o test-polars.json
 ```
+
+Polar tables measured at low speed (one Mach number, 0) can be read at a
+higher Mach number with the Karman-Tsien rule (RAVL's own, see
+[polars.md](polars.md)): `--karman-tsien` takes each strip's lift
+coefficient back to the table's Mach 0, looks cd and cm up there and
+corrects cm. Without it, a case at Mach 0.5 reads past the tables' Mach
+range on every strip (the warning names them) and uses the Mach-0 rows
+as they are. Here the trimmed elevator moves from 9.867 to 9.737 degrees
+and CDvis from 0.01472 to 0.01469:
+
+```console
+$ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.5 --output test-mach-plain.txt
+$ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.5 --karman-tsien --output test-mach-kt.txt
+```
+
+The rule holds for attached flow below the critical Mach number; past it
+the tables need data measured at that Mach number. Every command that
+takes `--polars` takes `--karman-tsien` too, and `ravl polars` takes it
+for the side file beside the .avl file.
+
+`--critical-mach` adds a last column `mcr` to `ravl polars`: each row's
+critical Mach number from Korn's equation with simple sweep theory (the
+row's cl, the strip's thickness ratio from its sections' shapes and its
+quarter-chord sweep, a conventional section's kappa 0.87; RAVL's own, see
+[polars.md](polars.md)). It is an estimate for flagging strips near drag
+rise. Here the inner wing, thick and highly loaded, has the lowest values,
+from 0.578 at alpha 0 down to 0.496 at alpha 8:
+
+```console
+$ ravl polars test-polars.avl --alpha 0,4,8 --critical-mach -o test-mcr.csv
+```
+
+With `--karman-tsien` a solve names the strips whose critical Mach number
+its own Mach number passes; at Mach 0.7 those are the wing's strips 1-24
+(`ravl solve: warning: run case 1 of test-polars.avl: Mach 0.7 passes
+Korn's critical Mach on strips 1-24 (the Karman-Tsien rule no longer
+holds there)`):
+
+```console
+$ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsien --output test-mach-07.txt
+```
+
+`--wave-drag KAPPA` adds Lock's wave drag, `20 (M - M_cr)^4`, to the
+profile drag of each strip past its critical Mach number (KAPPA is
+Korn's technology factor: 0.87 for a conventional section, 0.95 for a
+supercritical one; RAVL's own, an estimate of the drag rise, not a
+transonic solution). Here at Mach 0.7, where the inner wing is past its
+critical Mach, CDvis goes from 0.01469 to 0.04423 and the trimmed
+elevator from 11.469 to 11.815 degrees:
+
+```console
+$ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsien --output test-mach-07-kt.txt
+$ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsien --wave-drag 0.87 --output test-mach-07-wave.txt
+```
+
+Every command that takes `--polars` takes `--wave-drag` too, and `ravl
+polars` takes it for the side file beside the .avl file.
+
+With `--critical-mach` as well, `ravl polars` adds a column `cdw` after
+`mcr`: each row's wave drag, the part of its cd the rule added. At alpha
+4 and Mach 0.7 the rows with a nonzero cdw are the wing's strips 1-24 and
+the fin's strips 28 and 34 (the fin's only 8e-10); the inner wing's strip
+1 has the most, 0.0422:
+
+```console
+$ ravl polars test-polars.avl --alpha 4 --mach 0.7 --critical-mach --wave-drag 0.87 -o test-cdw.csv
+```
+
+A Mach grid with both gives a drag-rise curve about the case's state:
+CD is the plain grid's at Mach 0.5 and rises faster with each step past
+the critical Mach:
+
+```console
+$ ravl grid test-polars.avl --polars wing-stab.polars --karman-tsien --wave-drag 0.87 --vary mach=0.5:0.8:7 -o test-drag-rise.csv
+```
+
+On the swept b737 wing (every wing section with `root.csv`) the drag
+rise is later and gentler: about the case's state, with a supercritical
+section's kappa 0.95, the wave drag first shows at Mach 0.74 (9e-8) and
+adds 0.00084 to CD at Mach 0.82, 4 % of it:
+
+```text
+# b737: one table for every wing section
+Wing, 1, root.csv
+Wing, 2, root.csv
+Wing, 3, root.csv
+Wing, 4, root.csv
+Wing, 5, root.csv
+Wing, 6, root.csv
+Wing, 7, root.csv
+```
+
+```console
+$ ravl grid b737.avl --polars b737-wing.polars --karman-tsien --vary mach=0.70:0.82:7 -o b737-mach.csv
+$ ravl grid b737.avl --polars b737-wing.polars --karman-tsien --wave-drag 0.95 --vary mach=0.70:0.82:7 -o b737-drag-rise.csv
+```
+
+With `--json` each row also holds its `mach` and `critical_mach_strips`,
+the strips past their Korn critical Mach number at that state: none at
+Mach 0.70 and 0.72; at 0.74 the wing's strips 11-20 and 37-46 (mid-span); at 0.82 50 strips,
+nearly the whole wing and two pairs of tail strips:
+
+```console
+$ ravl grid b737.avl --polars b737-wing.polars --karman-tsien --wave-drag 0.95 --vary mach=0.70:0.82:7 --json -o b737-drag-rise.json
+```

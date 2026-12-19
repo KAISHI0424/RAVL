@@ -19,6 +19,8 @@ fn bits(rows: &[SweepRow]) -> Vec<RowBits> {
     rows.iter()
         .map(|r| {
             let mut inputs = vec![r.alpha, r.beta, r.wrot[0], r.wrot[1], r.wrot[2]];
+            // T1367: the Mach number, when the rows carry one.
+            inputs.extend(&r.mach);
             inputs.extend(&r.delcon);
             (
                 inputs.iter().map(|x| x.to_bits()).collect(),
@@ -116,6 +118,7 @@ fn malformed_tables() {
         beta: 0.0,
         wrot: [0.0; 3],
         delcon: vec![0.0; n],
+        mach: None,
         result: Err("x".into()),
         derivatives: None,
     };
@@ -150,9 +153,10 @@ proptest! {
     #[test]
     fn random_rows_round_trip(
         nc in 0usize..4,
+        with_mach in any::<bool>(),
         rows in proptest::collection::vec(
             (
-                proptest::collection::vec(number(), 9),
+                proptest::collection::vec(number(), 10),
                 proptest::collection::vec(number(), 10),
                 proptest::option::of("[a-z ;:.()]{1,20}"),
             ),
@@ -166,6 +170,7 @@ proptest! {
                 beta: i[1],
                 wrot: [i[2], i[3], i[4]],
                 delcon: i[5..5 + nc].to_vec(),
+                mach: with_mach.then(|| i[9]),
                 result: match e {
                     Some(e) => Err(e),
                     None => Ok(o.try_into().unwrap()),
@@ -173,7 +178,14 @@ proptest! {
                 derivatives: None,
             })
             .collect();
-        let back = read_table_csv(&table_csv(&rows).unwrap()).unwrap();
+        let text = table_csv(&rows).unwrap();
+        // T1367: the `mach` column is there exactly when the rows carry it.
+        prop_assert_eq!(
+            text.starts_with("alpha,beta,wx,wy,wz,mach,"),
+            with_mach && !rows.is_empty()
+        );
+        let back = read_table_csv(&text).unwrap();
         prop_assert_eq!(bits(&back), bits(&rows));
+        prop_assert!(back.iter().all(|r| r.mach.is_some() == with_mach));
     }
 }

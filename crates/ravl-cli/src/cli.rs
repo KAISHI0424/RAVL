@@ -245,6 +245,13 @@ pub enum Command {
         /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
         #[arg(long = "karman-tsien", requires = "polars")]
         karman_tsien: bool,
+        /// With --polars: add Lock's wave drag, 20 (M - M_cr)^4 above each
+        /// strip's Korn critical Mach number (its cl, thickness ratio and
+        /// quarter-chord sweep), to its profile drag; KAPPA is Korn's
+        /// technology factor, 0.87 for a conventional section and 0.95 for
+        /// a supercritical one (RAVL's own)
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        wave_drag: Option<f64>,
         /// Also print the forces of each surface (AVL's FN listing)
         #[arg(long)]
         surfaces: bool,
@@ -383,6 +390,12 @@ pub enum Command {
         /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
         #[arg(long = "karman-tsien", requires = "polars")]
         karman_tsien: bool,
+        /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
+        /// critical Mach number, to its profile drag (with --polars); KAPPA is
+        /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
+        /// (RAVL's own)
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        wave_drag: Option<f64>,
         /// Print the derivatives of each case as one JSON object instead
         /// (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]
@@ -447,6 +460,12 @@ pub enum Command {
         /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
         #[arg(long = "karman-tsien", requires = "polars")]
         karman_tsien: bool,
+        /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
+        /// critical Mach number, to its profile drag (with --polars); KAPPA is
+        /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
+        /// (RAVL's own)
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        wave_drag: Option<f64>,
         /// Print the hinge moments of each case as one JSON object
         /// instead (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]
@@ -520,6 +539,17 @@ pub enum Command {
         /// system is built, so the polars' drag and moments shape the modes
         #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
         polars: Option<PathBuf>,
+        /// With --polars: the polar tables were measured at Mach 0; read
+        /// them with the Karman-Tsien rule at the case's Mach number (each
+        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
+        #[arg(long = "karman-tsien", requires = "polars")]
+        karman_tsien: bool,
+        /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
+        /// critical Mach number, to its profile drag (with --polars); KAPPA is
+        /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
+        /// (RAVL's own)
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        wave_drag: Option<f64>,
         /// Instead, write each mode's animation frames of the one run case
         /// asked for (time, position and angles, as CSV for a viewer) into
         /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
@@ -601,6 +631,13 @@ pub enum Command {
         /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
         #[arg(long = "karman-tsien", requires = "polars")]
         karman_tsien: bool,
+        /// With --polars: add Lock's wave drag, 20 (M - M_cr)^4 above each
+        /// strip's Korn critical Mach number (its cl, thickness ratio and
+        /// quarter-chord sweep), to its profile drag; KAPPA is Korn's
+        /// technology factor, 0.87 for a conventional section and 0.95 for
+        /// a supercritical one (RAVL's own)
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        wave_drag: Option<f64>,
         /// Trim alpha to this lift coefficient (CL) instead of the run
         /// case's alpha constraint
         #[arg(long, value_name = "X", value_parser = finite, allow_negative_numbers = true, conflicts_with = "alpha")]
@@ -676,6 +713,12 @@ pub enum Command {
         /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
         #[arg(long = "karman-tsien", requires = "polars")]
         karman_tsien: bool,
+        /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
+        /// critical Mach number, to its profile drag (with --polars); KAPPA is
+        /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
+        /// (RAVL's own)
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        wave_drag: Option<f64>,
         /// Print each case's shear and bending-moment curves as one JSON
         /// object instead (see docs/cli-json.md)
         #[arg(long, conflicts_with = "mrf")]
@@ -715,6 +758,12 @@ pub enum Command {
         /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
         #[arg(long = "karman-tsien", requires = "polars")]
         karman_tsien: bool,
+        /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
+        /// critical Mach number, to its profile drag (with --polars); KAPPA is
+        /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
+        /// (RAVL's own)
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        wave_drag: Option<f64>,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// DESIGN lines scale) for every run case; may be given once per
         /// design variable (they are zero otherwise, as in AVL)
@@ -768,6 +817,12 @@ pub enum Command {
         /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
         #[arg(long = "karman-tsien", requires = "polars")]
         karman_tsien: bool,
+        /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
+        /// critical Mach number, to its profile drag (with --polars); KAPPA is
+        /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
+        /// (RAVL's own)
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        wave_drag: Option<f64>,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// DESIGN lines scale); may be given once per design variable
         /// (they are zero otherwise, as in AVL)
@@ -827,8 +882,9 @@ pub enum Command {
         )]
         vary: Vec<(String, Sweep)>,
         /// Instead of --vary, solve the states a table written by ravl
-        /// grid lists (their alpha, beta, rotation rate and deflections;
-        /// the Mach number and reference point are the run case's)
+        /// grid lists (their alpha, beta, rotation rate and deflections,
+        /// and their Mach numbers if the table has a mach column; else the
+        /// Mach number is the run case's, as is the reference point)
         #[arg(long, value_name = "TABLE.csv", conflicts_with = "vary")]
         states: Option<PathBuf>,
         /// Solve the states in batches with a shared setup (equal to
@@ -845,6 +901,12 @@ pub enum Command {
         /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
         #[arg(long = "karman-tsien", requires = "polars")]
         karman_tsien: bool,
+        /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
+        /// critical Mach number, to its profile drag (with --polars); KAPPA is
+        /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
+        /// (RAVL's own)
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        wave_drag: Option<f64>,
         /// Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma
         #[arg(long)]
         derivatives: bool,
@@ -940,6 +1002,17 @@ pub enum Command {
         /// system is built, as ravl modes --polars does
         #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
         polars: Option<PathBuf>,
+        /// With --polars: the polar tables were measured at Mach 0; read
+        /// them with the Karman-Tsien rule at the case's Mach number (each
+        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
+        #[arg(long = "karman-tsien", requires = "polars")]
+        karman_tsien: bool,
+        /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
+        /// critical Mach number, to its profile drag (with --polars); KAPPA is
+        /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
+        /// (RAVL's own)
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        wave_drag: Option<f64>,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]
@@ -1000,6 +1073,17 @@ pub enum Command {
         /// system is built, as ravl modes --polars does
         #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
         polars: Option<PathBuf>,
+        /// With --polars: the polar tables were measured at Mach 0; read
+        /// them with the Karman-Tsien rule at the case's Mach number (each
+        /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
+        #[arg(long = "karman-tsien", requires = "polars")]
+        karman_tsien: bool,
+        /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
+        /// critical Mach number, to its profile drag (with --polars); KAPPA is
+        /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
+        /// (RAVL's own)
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        wave_drag: Option<f64>,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]
@@ -1029,6 +1113,24 @@ pub enum Command {
         /// NAME.polars beside the .avl file
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// Read the section polars (the side file beside the .avl file or
+        /// --polars FILE) with the Karman-Tsien rule at each strip's Mach
+        /// number: the tables were measured at Mach 0 (RAVL's own)
+        #[arg(long = "karman-tsien")]
+        karman_tsien: bool,
+        /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
+        /// critical Mach number, to its profile drag; KAPPA is
+        /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
+        /// (RAVL's own)
+        #[arg(long = "wave-drag", value_name = "KAPPA", value_parser = positive)]
+        wave_drag: Option<f64>,
+        /// Add a last column mcr: each row's critical Mach number from
+        /// Korn's equation (its cl, the strip's thickness ratio and
+        /// quarter-chord sweep, a conventional section or --wave-drag's
+        /// kappa; RAVL's own); with --wave-drag also a column cdw, each
+        /// row's Lock wave drag
+        #[arg(long = "critical-mach")]
+        critical_mach: bool,
         /// Only these strips' rows (numbers from 1 and ranges, such as
         /// 1-3,7), in the order given
         #[arg(long, value_name = "LIST", value_parser = strips_arg)]

@@ -129,6 +129,7 @@ proptest! {
                 beta: i[1],
                 wrot: [i[2], i[3], i[4]],
                 delcon: i[5..].to_vec(),
+                mach: None,
                 result: if failed { Err("failed".into()) } else { Ok(o[..10].try_into().unwrap()) },
                 derivatives: (!failed).then(|| o[10..].try_into().unwrap()),
             })

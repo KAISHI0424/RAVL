@@ -75,3 +75,163 @@ fn karman_tsien_needs_polars() {
         assert!(String::from_utf8_lossy(&out.stderr).contains("--polars"));
     }
 }
+
+/// T1343: the numbers docs/cli-recipes.md quotes for the Karman-Tsien
+/// recipe (test.avl's trimmed case with test.polars at Mach 0.5): the
+/// elevator 9.86748 / 9.73703 degrees, CDvis 0.01472 / 0.01469, and the
+/// Mach warning only without the rule.
+#[test]
+fn recipe_numbers() {
+    let dir = folder("recipe");
+    // The recipe's copy of the samples has test.avl's airfoil file.
+    std::fs::copy(runs_dir().join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    let base = [
+        "solve",
+        "test.avl",
+        "--polars",
+        "test.polars",
+        "--mach",
+        "0.5",
+    ];
+    let plain = ravl(&dir, &base);
+    let kt = ravl(&dir, &[&base[..], &["--karman-tsien"]].concat());
+    for (out, elevator, cdvis, mach_warning) in [
+        (&plain, "9.86748", "0.01472", true),
+        (&kt, "9.73703", "0.01469", false),
+    ] {
+        assert_eq!(out.status.code(), Some(0));
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            text.contains(&format!("   elevator        =   {elevator}\n")),
+            "{text}"
+        );
+        assert!(text.contains(&format!("  CDvis =   {cdvis}  ")), "{text}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(
+            err.contains("Mach number on strips 1-36"),
+            mach_warning,
+            "{err}"
+        );
+    }
+    let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
+    assert!(page.contains("from 9.867 to 9.737 degrees"));
+    assert!(page.contains("CDvis from 0.01472 to 0.01469"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T1344: with `--karman-tsien`, the strips whose Korn critical Mach the
+/// solve's Mach number passes are named on stderr (test.avl's trimmed
+/// case with test.polars): none at Mach 0 and 0.5, the inner wing at 0.7,
+/// most strips at 0.8 (each list holding the one before), and no such
+/// line without the switch.
+#[test]
+fn critical_mach_warning() {
+    let dir = folder("critical");
+    std::fs::copy(runs_dir().join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    let line = |mach: &str, kt: bool| -> Option<String> {
+        let mut args = vec![
+            "solve",
+            "test.avl",
+            "--polars",
+            "test.polars",
+            "--mach",
+            mach,
+        ];
+        if kt {
+            args.push("--karman-tsien");
+        }
+        let out = ravl(&dir, &args);
+        assert_eq!(out.status.code(), Some(0));
+        String::from_utf8_lossy(&out.stderr)
+            .lines()
+            .find(|l| l.contains("passes Korn's critical Mach"))
+            .map(str::to_string)
+    };
+    let head = "ravl solve: warning: run case 1 of test.avl: Mach";
+    let tail = "(the Karman-Tsien rule no longer holds there)";
+    assert_eq!(line("0", true), None);
+    assert_eq!(line("0.5", true), None);
+    assert_eq!(
+        line("0.7", true).unwrap(),
+        format!("{head} 0.7 passes Korn's critical Mach on strips 1-24 {tail}")
+    );
+    assert_eq!(
+        line("0.8", true).unwrap(),
+        format!("{head} 0.8 passes Korn's critical Mach on strips 1-24, 26-30, 32-41 {tail}")
+    );
+    for mach in ["0.7", "0.8"] {
+        assert_eq!(line(mach, false), None, "{mach}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T1045 (plan C3): with `--karman-tsien`, the strips whose critical Mach
+/// number is less than 0.05 above the solve's Mach number get a "drag rise
+/// is near" line of their own (test.avl's trimmed case with test.polars):
+/// none at Mach 0.45, the inner wings at 0.5, the next strips at 0.55 and
+/// 0.6 (beside the past ones), the stabilizer's at 0.7; never a strip in
+/// both lines; no such line without the switch.
+#[test]
+fn critical_mach_band_warning() {
+    let dir = folder("band");
+    std::fs::copy(runs_dir().join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();
+    let lines = |mach: &str, kt: bool| -> Vec<String> {
+        let mut args = vec![
+            "solve",
+            "test.avl",
+            "--polars",
+            "test.polars",
+            "--mach",
+            mach,
+        ];
+        if kt {
+            args.push("--karman-tsien");
+        }
+        let out = ravl(&dir, &args);
+        assert_eq!(out.status.code(), Some(0));
+        String::from_utf8_lossy(&out.stderr)
+            .lines()
+            .filter(|l| l.contains("critical Mach"))
+            .map(str::to_string)
+            .collect()
+    };
+    let head = "ravl solve: warning: run case 1 of test.avl: Mach";
+    let past = "(the Karman-Tsien rule no longer holds there)";
+    let near = "(drag rise is near)";
+    assert!(lines("0.45", true).is_empty());
+    assert_eq!(
+        lines("0.5", true),
+        [format!(
+            "{head} 0.5 is within 0.05 of Korn's critical Mach on strips 1-9, 13-21 {near}"
+        )]
+    );
+    assert_eq!(
+        lines("0.55", true),
+        [
+            format!("{head} 0.55 passes Korn's critical Mach on strips 1-9, 13-21 {past}"),
+            format!(
+                "{head} 0.55 is within 0.05 of Korn's critical Mach on strips 10-11, 22-23 {near}"
+            ),
+        ]
+    );
+    assert_eq!(
+        lines("0.6", true),
+        [
+            format!("{head} 0.6 passes Korn's critical Mach on strips 1-11, 13-23 {past}"),
+            format!("{head} 0.6 is within 0.05 of Korn's critical Mach on strips 12, 24 {near}"),
+        ]
+    );
+    assert_eq!(
+        lines("0.7", true),
+        [
+            format!("{head} 0.7 passes Korn's critical Mach on strips 1-24 {past}"),
+            format!(
+                "{head} 0.7 is within 0.05 of Korn's critical Mach on strips 27-30, 33-36 {near}"
+            ),
+        ]
+    );
+    for mach in ["0.5", "0.7"] {
+        assert!(lines(mach, false).is_empty(), "{mach}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

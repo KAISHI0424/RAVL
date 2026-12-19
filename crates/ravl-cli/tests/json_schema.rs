@@ -933,6 +933,9 @@ fn grid_outputs() {
         for (r, o) in rows.iter().zip(jr) {
             assert_eq!(bits(&o["alpha"]), r.alpha.to_bits());
             assert_eq!(bits(&o["beta"]), r.beta.to_bits());
+            // T1368: the Mach number with --vary mach, else no key.
+            assert_eq!(o.get("mach").map(bits), r.mach.map(f64::to_bits));
+            assert_eq!(r.mach.is_some(), args.contains(&"mach=0.5:1.2:2"));
             for k in 0..3 {
                 assert_eq!(bits(&o["wrot"][k]), r.wrot[k].to_bits());
             }
@@ -1448,6 +1451,15 @@ fn grid_polars_clamped() {
     };
     let v = run(&[&base[..], &["--polars", "testcdcl-section.polars"]].concat());
     assert_eq!(check_against(&v, &s), None);
+    // T1370, T1375: the critical strips' lists (empty without the rule);
+    // a strip 0 fails the schema.
+    assert_eq!(v["rows"][0]["near_critical_strips"], json!([]));
+    assert_eq!(v["rows"][0]["critical_mach_strips"], json!([]));
+    for key in ["near_critical_strips", "critical_mach_strips"] {
+        let mut bad = v.clone();
+        bad["rows"][0][key] = json!([0]);
+        assert!(check_against(&bad, &s).is_some(), "{key}");
+    }
     let plain = run(&base);
     assert_eq!(check_against(&plain, &s), None);
     for r in plain["rows"].as_array().unwrap() {
@@ -2036,4 +2048,296 @@ fn lag_keys() {
             );
         }
     }
+}
+
+/// T1347: `ravl solve --json --karman-tsien` lists the strips past Korn's
+/// critical Mach in each case (`critical_mach_strips`): test.avl's trimmed
+/// case with test.polars at Mach 0.8 holds the strips the stderr warning
+/// names (solve_karman_tsien.rs pins them: 1-24, 26-30, 32-41), at Mach 0.5
+/// none; the key is absent without the switch; the schema takes both and
+/// refuses a strip 0 or a string.
+#[test]
+fn solve_critical_mach_strips_output() {
+    let s = schema("solve.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-mcr-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    for f in ["test.run", "test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(
+            workspace_root().join("tests/data/polars").join(f),
+            dir.join(f),
+        )
+        .unwrap();
+    }
+    let base = ["solve", "--json", "test.avl", "--polars", "test.polars"];
+    let at = |mach: &str, kt: bool| {
+        let mut args = [&base[..], &["--mach", mach]].concat();
+        if kt {
+            args.push("--karman-tsien");
+        }
+        // The clamp and critical-Mach warnings go to stderr.
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(&args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{args:?}");
+        v
+    };
+    let want: Vec<usize> = (1..=24).chain(26..=30).chain(32..=41).collect();
+    let high = at("0.8", true);
+    assert_eq!(high["cases"][0]["critical_mach_strips"], json!(want));
+    assert_eq!(
+        at("0.5", true)["cases"][0]["critical_mach_strips"],
+        json!([])
+    );
+    assert!(
+        at("0.8", false)["cases"][0]
+            .get("critical_mach_strips")
+            .is_none()
+    );
+    for wrong in [json!([0]), json!(["1"]), json!(1)] {
+        let mut bad = high.clone();
+        bad["cases"][0]["critical_mach_strips"] = wrong.clone();
+        assert!(check_against(&bad, &s).is_some(), "{wrong}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T1348: `ravl polars --json --critical-mach` (test.avl with test.polars
+/// beside it) passes polars.schema.json with each strip's `mcr`; a string
+/// `mcr` fails it. With `--wave-drag` too (T1360) each strip's `cdw`; a
+/// string `cdw` fails it.
+#[test]
+fn polars_critical_mach_output() {
+    let s = schema("polars.schema.json");
+    let dir = std::env::temp_dir().join(format!("ravl-json-polars-mcr-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    for f in ["test.run", "test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(
+            workspace_root().join("tests/data/polars").join(f),
+            dir.join(f),
+        )
+        .unwrap();
+    }
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args([
+            "polars",
+            "test.avl",
+            "--alpha",
+            "0,4",
+            "--json",
+            "--critical-mach",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(v["alphas"][1]["strips"][0]["mcr"].is_number());
+    assert_eq!(check_against(&v, &s), None);
+    let mut bad = v.clone();
+    bad["alphas"][1]["strips"][0]["mcr"] = json!("0.6");
+    assert!(check_against(&bad, &s).is_some());
+    // T1360: with --wave-drag as well, each strip's `cdw`.
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .args([
+            "polars",
+            "test.avl",
+            "--alpha",
+            "0,4",
+            "--json",
+            "--critical-mach",
+            "--wave-drag",
+            "0.87",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(v["alphas"][1]["strips"][0]["cdw"].is_number());
+    assert_eq!(check_against(&v, &s), None);
+    let mut bad = v.clone();
+    bad["alphas"][1]["strips"][0]["cdw"] = json!("0");
+    assert!(check_against(&bad, &s).is_some());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T1350: with `--karman-tsien`, the JSON of solve, trim, run, derivs,
+/// hinge, shear, loads, grid and modes holds `"karman_tsien": true` at the
+/// top; at Mach 0 (test.avl's run file with test.polars) it is otherwise
+/// the plain JSON (but for the listings' empty `critical_mach_strips`,
+/// T1347), and both pass the command's schema; `false` fails it.
+#[test]
+fn karman_tsien_key() {
+    let dir = std::env::temp_dir().join(format!("ravl-json-kt-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    for f in ["test.run", "test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(
+            workspace_root().join("tests/data/polars").join(f),
+            dir.join(f),
+        )
+        .unwrap();
+    }
+    let p = ["--polars", "test.polars"];
+    let runs: Vec<(&str, Vec<&str>)> = vec![
+        ("solve", [&["solve", "--json", "test.avl"][..], &p].concat()),
+        ("solve", [&["trim", "--json", "test.avl"][..], &p].concat()),
+        ("solve", [&["run", "--json", "test.run"][..], &p].concat()),
+        (
+            "derivs",
+            [&["derivs", "--json", "test.avl"][..], &p].concat(),
+        ),
+        ("hinge", [&["hinge", "--json", "test.avl"][..], &p].concat()),
+        ("shear", [&["shear", "--json", "test.avl"][..], &p].concat()),
+        ("loads", [&["loads", "--json", "test.avl"][..], &p].concat()),
+        (
+            "grid",
+            [
+                &["grid", "--json", "test.avl", "--vary", "alpha=0:4:2"][..],
+                &p,
+            ]
+            .concat(),
+        ),
+        ("modes", [&["modes", "--json", "test.avl"][..], &p].concat()),
+    ];
+    let get = |args: &[&str]| -> Value {
+        // The clamp warnings go to stderr.
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{args:?}: {e}"))
+    };
+    for (name, args) in &runs {
+        let s = schema(&format!("{name}.schema.json"));
+        let plain = get(args);
+        assert!(plain.get("karman_tsien").is_none(), "{args:?}");
+        assert_eq!(check_against(&plain, &s), None, "{args:?}");
+        let kt = get(&[&args[..], &["--karman-tsien"]].concat());
+        assert_eq!(kt["karman_tsien"], json!(true), "{args:?}");
+        assert_eq!(check_against(&kt, &s), None, "{args:?}");
+        let mut rest = kt.clone();
+        rest.as_object_mut().unwrap().remove("karman_tsien");
+        // T1347: the listings' cases also name the strips past the
+        // critical Mach (none at Mach 0).
+        if let Some(cases) = rest.get_mut("cases").and_then(Value::as_array_mut) {
+            for case in cases {
+                if let Some(o) = case.as_object_mut()
+                    && let Some(list) = o.remove("critical_mach_strips")
+                {
+                    assert_eq!(list, json!([]), "{args:?}");
+                }
+            }
+        }
+        assert!(rest == plain, "{args:?}: only the key differs");
+        let mut bad = kt.clone();
+        bad["karman_tsien"] = json!(false);
+        assert!(check_against(&bad, &s).is_some(), "{args:?}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T1355: with `--wave-drag KAPPA`, the JSON of solve, trim, run, derivs,
+/// hinge, shear, loads, grid, modes and polars holds `"wave_drag": KAPPA`
+/// at the top; at Mach 0 (test.avl's run file with test.polars, below
+/// every critical Mach) it is otherwise the plain JSON, and both pass the
+/// command's schema; a string fails it.
+#[test]
+fn wave_drag_key() {
+    let dir = std::env::temp_dir().join(format!("ravl-json-wave-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    for f in ["test.run", "test.polars", "root.csv", "tip.csv"] {
+        std::fs::copy(
+            workspace_root().join("tests/data/polars").join(f),
+            dir.join(f),
+        )
+        .unwrap();
+    }
+    let p = ["--polars", "test.polars"];
+    let runs: Vec<(&str, Vec<&str>)> = vec![
+        ("solve", [&["solve", "--json", "test.avl"][..], &p].concat()),
+        ("solve", [&["trim", "--json", "test.avl"][..], &p].concat()),
+        ("solve", [&["run", "--json", "test.run"][..], &p].concat()),
+        (
+            "derivs",
+            [&["derivs", "--json", "test.avl"][..], &p].concat(),
+        ),
+        ("hinge", [&["hinge", "--json", "test.avl"][..], &p].concat()),
+        ("shear", [&["shear", "--json", "test.avl"][..], &p].concat()),
+        ("loads", [&["loads", "--json", "test.avl"][..], &p].concat()),
+        (
+            "grid",
+            [
+                &["grid", "--json", "test.avl", "--vary", "alpha=0:4:2"][..],
+                &p,
+            ]
+            .concat(),
+        ),
+        ("modes", [&["modes", "--json", "test.avl"][..], &p].concat()),
+        (
+            "polars",
+            vec!["polars", "--json", "test.avl", "--alpha", "0,4"],
+        ),
+    ];
+    let get = |args: &[&str]| -> Value {
+        // The clamp warnings go to stderr.
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{args:?}: {e}"))
+    };
+    for (name, args) in &runs {
+        let s = schema(&format!("{name}.schema.json"));
+        let plain = get(args);
+        assert!(plain.get("wave_drag").is_none(), "{args:?}");
+        let waved = get(&[&args[..], &["--wave-drag", "0.87"]].concat());
+        assert_eq!(waved["wave_drag"], json!(0.87), "{args:?}");
+        assert_eq!(check_against(&waved, &s), None, "{args:?}");
+        let mut rest = waved.clone();
+        rest.as_object_mut().unwrap().remove("wave_drag");
+        assert!(rest == plain, "{args:?}: only the key differs");
+        let mut bad = waved.clone();
+        bad["wave_drag"] = json!("0.87");
+        assert!(check_against(&bad, &s).is_some(), "{args:?}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }

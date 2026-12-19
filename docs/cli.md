@@ -156,6 +156,7 @@ Usage: `ravl solve [OPTIONS] <FILE>`
 | `--polars` | `<FILE>` |  | Take each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (RAVL's own): FILE has one `surface, section, polar.csv` line per section with a polar, the CSV paths relative to FILE; the strips' Reynolds numbers come from the run case's velocity and its density's ISA altitude. Strips read past a table's edge are named on stderr. Run cases that need trim are trimmed with the polars |
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--wave-drag` | `<KAPPA>` |  | With --polars: add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number (its cl, thickness ratio and quarter-chord sweep), to its profile drag; KAPPA is Korn's technology factor, 0.87 for a conventional section and 0.95 for a supercritical one (RAVL's own) |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
 | `--surfaces` |  |  | Also print the forces of each surface (AVL's FN listing) |
 | `--strips` |  |  | Also print the forces of each strip (AVL's FS listing) |
 | `--elements` |  |  | Also print the vortex strengths and loads of each element (AVL's FE listing) |
@@ -197,6 +198,7 @@ Usage: `ravl derivs [OPTIONS] <FILE>`
 | `--polars` | `<FILE>` |  | Solve (and trim) with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (RAVL's own), as ravl solve --polars reads them |
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own) |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
 | `--json` |  |  | Print the derivatives of each case as one JSON object instead (see docs/cli-json.md) |
 | `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |
 | `--force` |  |  | Replace an existing --output file |
@@ -225,6 +227,7 @@ Usage: `ravl hinge [OPTIONS] <FILE>`
 | `--polars` | `<FILE>` |  | Solve (and trim) with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (RAVL's own), as ravl solve --polars reads them |
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own) |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
 | `--json` |  |  | Print the hinge moments of each case as one JSON object instead (see docs/cli-json.md) |
 | `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |
 | `--force` |  |  | Replace an existing --output file |
@@ -253,6 +256,7 @@ Usage: `ravl modes [OPTIONS] <FILE>`
 | `--polars` | `<FILE>` |  | Trim each run case with section polar tables (as ravl trim --polars reads them and trims, from a fresh session) before its system is built, so the polars' drag and moments shape the modes |
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own) |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
 | `--animate` | `<DIR>` |  | Instead, write each mode's animation frames of the one run case asked for (time, position and angles, as CSV for a viewer) into DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed from a fresh session as MODE's N does, and list the files with each mode's name (a RAVL addition) |
 | `--dt-frame` | `<SECONDS>` | `0.05` | With --animate: the time between two frames, seconds (the MODE menu's T value DTMOVIE) |
 | `--movie-time` | `<SECONDS>` | `10` | With --animate: the length of the animation, seconds (the MODE menu's T value TMOVIE) |
@@ -281,6 +285,7 @@ Usage: `ravl trim [OPTIONS] <FILE>`
 | `--polars` | `<FILE>` |  | Trim with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (RAVL's own), as ravl solve --polars reads them |
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--wave-drag` | `<KAPPA>` |  | With --polars: add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number (its cl, thickness ratio and quarter-chord sweep), to its profile drag; KAPPA is Korn's technology factor, 0.87 for a conventional section and 0.95 for a supercritical one (RAVL's own) |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
 | `--cl` | `<X>` |  | Trim alpha to this lift coefficient (CL) instead of the run case's alpha constraint |
 | `--mrf` | `<DIR>` |  | Also write AVL's machine-readable files of each trimmed case (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and fs-N.txt for run case N) into this folder, made if missing, as `ravl solve --mrf` does |
 | `--json` |  |  | Print each trimmed case (its state, Newton steps, totals and forces) as one JSON object instead, as `ravl solve --json` does (see docs/cli-json.md) |
@@ -311,6 +316,7 @@ Usage: `ravl shear [OPTIONS] <FILE>`
 | `--polars` | `<FILE>` |  | Solve (and trim) with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (RAVL's own), as ravl solve --polars reads them |
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own) |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
 | `--json` |  |  | Print each case's shear and bending-moment curves as one JSON object instead (see docs/cli-json.md) |
 | `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |
 | `--force` |  |  | Replace an existing --output file |
@@ -333,6 +339,7 @@ Usage: `ravl run [OPTIONS] <FILE>`
 | `--polars` | `<FILE>` |  | Solve (and trim) each run case with section polar tables, as ravl solve --polars reads them |
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own) |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale) for every run case; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--output` | `<FILE>` |  | Write the output into this file instead of standard output |
 | `--force` |  |  | Replace an existing --output file |
@@ -356,6 +363,7 @@ Usage: `ravl loads [OPTIONS] <FILE>`
 | `--polars` | `<FILE>` |  | Solve (and trim) with section polar tables (as ravl solve --polars reads them): the viscous loads then hold each strip's polar drag |
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own) |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale); may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--json` |  |  | Print the loads as one JSON object instead of the CSV (see docs/cli-json.md); with several run cases, NAME_caseK.json files |
 | `--resultant` |  |  | Also print on stderr the summed force of each kind of load (surface, viscous, body; with --polars the section couples too) and in all, with its moment about the run case's reference point |
@@ -384,6 +392,7 @@ Usage: `ravl grid [OPTIONS] <FILE>`
 | `--polars` | `<FILE>` |  | Solve each state with the section polars this side file names (its lines and polar CSVs, as ravl solve --polars reads them): their drag and moments at each strip's Reynolds number |
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own) |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
 | `--derivatives` |  |  | Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma |
 | `--json` |  |  | Print the table as one JSON object instead (see docs/cli-json.md) |
 | `--timing` |  |  | Print on stderr how many states and factorized setups the grid took, and how long each stage took |
@@ -394,6 +403,8 @@ Usage: `ravl grid [OPTIONS] <FILE>`
 ## `ravl response`
 
 Print the time history of a run case's linear dynamics (the state-space system `ravl modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states
+
+With --json the series are the CSV's numbers bit for bit, and with --degrees the angle and rate columns carry _deg in columns too
 
 Usage: `ravl response [OPTIONS] --step <SIZE> <FILE>`
 
@@ -418,11 +429,15 @@ Usage: `ravl response [OPTIONS] --step <SIZE> <FILE>`
 | `--polars` | `<FILE>` |  | Trim the run case with section polar tables (as ravl trim --polars reads them and trims, from a fresh session) before its system is built, as ravl modes --polars does |
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own) |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
+| `--json` |  |  | Print one JSON object instead of the CSV: the file, run file and case, the CSV's column names in order (columns) and each column's values (series), and with --polars the side file and the strips clamped at the trimmed state (clamped) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `ravl locus`
 
 Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode
+
+A row prints - for a mode with no eigenvalue in it (a complex pair split, or the value was dropped); --json writes null there
 
 Usage: `ravl locus [OPTIONS] <FILE>`
 
@@ -443,6 +458,8 @@ Usage: `ravl locus [OPTIONS] <FILE>`
 | `--polars` | `<FILE>` |  | Trim the run case with section polar tables (as ravl trim --polars reads them and trims, from a fresh session) before its system is built, as ravl modes --polars does |
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; RAVL's own) |
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own) |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; RAVL's own) |
+| `--json` |  |  | Print one JSON object instead of the table: the file, run file, case and swept parameter, the column names in order (columns) and each column's values at full precision (series; null where the table prints -), and with --polars the side file and the strips clamped at the trimmed state (clamped) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `ravl polars`
@@ -463,6 +480,7 @@ Usage: `ravl polars [OPTIONS] --alpha <DEG,...> <FILE>`
 | `--karman-tsien` |  |  | Read the section polars (the side file beside the .avl file or --polars FILE) with the Karman-Tsien rule at each strip's Mach number: the tables were measured at Mach 0 (RAVL's own) |
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag; KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own) |
 | `--critical-mach` |  |  | Add a last column mcr: each row's critical Mach number from Korn's equation (its cl, the strip's thickness ratio and quarter-chord sweep, a conventional section or --wave-drag's kappa; RAVL's own); with --wave-drag also a column cdw, each row's Lock wave drag |
+| `--kappa` | `<KAPPA>` |  | The technology factor of --critical-mach's mcr column without --wave-drag (default 0.87, a conventional section; 0.95 for a supercritical one; RAVL's own) |
 | `--strips` | `<LIST>` |  | Only these strips' rows (numbers from 1 and ranges, such as 1-3,7), in the order given |
 | `--alpha` | `<DEG,...>` |  | The angles of attack (degrees), comma-separated |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's (the strips' Mach numbers for the polar lookups, and the trim) |

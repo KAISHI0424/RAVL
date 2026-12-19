@@ -4,9 +4,13 @@ Some `ravl` commands can print their result as JSON for scripts (and later
 the GUI). The output is one JSON object on one line, followed by a newline,
 on standard output. Keys are in alphabetical order. Nothing is printed on
 standard error, and the exit code is the same as without `--json`.
+Each command's schema is in `docs/schema/`; the numbers follow the
+rules of RAVL's geometry JSON (`ravl_geom::json`, schema
+[`schema/geometry.schema.json`](schema/geometry.schema.json)).
 
 ## `ravl check --json <file.avl>` (T193)
 
+Schema: [`schema/check.schema.json`](schema/check.schema.json).
 The JSON output covers the `.avl` file only. The text output also reads
 the run-case file beside it (`<name>.run`, as AVL's start-up does; T628)
 and ends with its warnings and a line such as `vanilla.run: 5 run cases,
@@ -149,6 +153,7 @@ limits, in this order: surfaces (`NFMAX`), strips (`NSMAX`), vortices
 
 ## `ravl mass --json <file.mass>` (T296)
 
+Schema: [`schema/mass.schema.json`](schema/mass.schema.json).
 The mass summary (`ravl mass`, AVL's `MASSHO`) as one object. For `plane.mass`
 beside `plane.avl`:
 
@@ -192,6 +197,7 @@ prefix.
 
 ## `ravl runcases --json <file.run>` (T627)
 
+Schema: [`schema/runcases.schema.json`](schema/runcases.schema.json).
 The run cases (`ravl runcases`) as one object. Numbers follow the geometry
 JSON's rules: the shortest form that reads back to the same bits, and the
 strings `"NaN"`, `"Infinity"` and `"-Infinity"` where JSON has no number.
@@ -302,6 +308,9 @@ Each case holds:
 - `critical_mach_strips` (T1347), only with `--karman-tsien`: the strips
   (from 1) whose Korn critical Mach number the case's Mach number passes,
   the strips the stderr warning names; empty when none does;
+- `near_critical_strips` (T1376), only with `--karman-tsien`: the strips
+  within 0.05 below their critical Mach number (drag rise is near), the
+  strips the second stderr warning names; empty when none is;
 - each strip: `number` (from 1, across surfaces), `Xle`, `Yle`, `Zle`,
   `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`,
   `cm_LE` (the FS listing's columns) and `xcp` (`0.25 - cm_c4/cl`, or 999
@@ -327,6 +336,13 @@ For `plane.avl` (trimmed in 3 steps), shortened (`...`):
 {"cases":[{"axes":"standard","case":1,"configuration":"Plane Vanilla","controls":[{"deflection":-2.6914097853543155e-17,"name":"aileron"},...],"counts":{"strips":56,"surfaces":5,"vortices":56},"designs":[],"reference":{"Bref":15.0,"Cref":1.0,"Sref":12.0,"xyz":[0.02463,0.0,0.2239]},"state":{"Mach":0.0,"alpha":-0.14549597427473168,...},"surfaces":[...],"title":"-unnamed-","totals":{"CD":0.01103301984417777,...},"trim":[{"alpha":0.0,"beta":0.0,...},...],"warnings":[]}],"file":"plane.avl","run":"plane.run","skipped":[]}
 ```
 
+## `ravl run --json <file.run>` (T1404)
+
+Every run case of the run file, as `ravl solve --case all --run FILE
+--json` gives them, against the same schema
+([`schema/solve.schema.json`](schema/solve.schema.json)); a case whose
+trim fails is listed under `skipped` (exit code 1).
+
 ## `ravl derivs --json <file.avl>` (T735)
 
 The derivatives of the run cases `ravl derivs` solves (`--case N`,
@@ -340,7 +356,8 @@ numbers at full precision with the geometry JSON's rules. The schema is
 
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
 `ravl solve --json`, and so is each case's `clamped` (with `--polars`,
-T1174). Each case
+T1174) and its `critical_mach_strips` and `near_critical_strips` (with
+`--karman-tsien` too, T1386). Each case
 holds `case` (from 1), `listing` and the listing's numbers under AVL's
 names:
 
@@ -379,7 +396,8 @@ shortened (`...`):
 
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
 `ravl solve --json`, and so is each case's `clamped` (with `--polars`,
-T1174). Each case
+T1174) and its `critical_mach_strips` and `near_critical_strips` (with
+`--karman-tsien` too, T1386). Each case
 holds `case` (from 1), `Sref` and `Cref` (the `.avl` file's), `density`
 and `velocity` (the run case's; 1 and 0 without a run file, as AVL starts
 up), and `hinges`: per control, in the `.avl` file's order, its `name`,
@@ -404,7 +422,8 @@ schema is `docs/schema/shear.schema.json`. For `test.avl`, shortened
 
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
 `ravl solve --json`, and so is each case's `clamped` (with `--polars`,
-T1174). Each case
+T1174) and its `critical_mach_strips` and `near_critical_strips` (with
+`--karman-tsien` too, T1386). Each case
 holds `case` (from 1), the listing's header: `title` (the `.avl` title),
 `Mach`, `alpha` and `beta` (degrees), `CL` (CLtot), `Sref` and `Bref`;
 and `surfaces`, in the `.avl` file's order (images included), each with
@@ -453,9 +472,54 @@ has none), as `ravl modes --table` prints them)
 and `state`: the trimmed `alpha` and `beta` (degrees) and the run case's
 `velocity` and `mass` parameters. With `--polars` each case also holds `clamped`
 (T1274): the strips whose polar lookups went past a table's edge at the
-trimmed point, the same list as `ravl trim --polars --json` gives for that case. In JSON
+trimmed point, the same list as `ravl trim --polars --json` gives for that case. With
+`--karman-tsien` too (T1385) each case holds `critical_mach_strips` and
+`near_critical_strips`, as `ravl solve --json` gives them. In JSON
 mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.
+
+## `ravl response --json <file.avl>` (T1296)
+
+Schema: [`schema/response.schema.json`](schema/response.schema.json).
+The time history `ravl response` writes as CSV, as one object:
+
+```text
+{"case":1,"columns":["t","u","w","q","theta","v","p","r","phi","x","y","z","psi"],"file":"test.avl","run":"test.run","series":{"p":[0,...],...,"t":[0,0.1,...],...}}
+```
+
+`file` and `run` name the `.avl` and run files, `case` the run case (from
+1). `columns` holds the CSV header's names in order (with `--degrees` the
+angles and rates carry `_deg`, as in the CSV), and `series` each column's
+values by name, the CSV's numbers bit for bit. With `--polars FILE`,
+`polars` names the side file and `clamped` the strips whose polar lookups
+went past a table's edge at the trimmed state, as `ravl modes --json`
+names them (T1274). `karman_tsien` (true) and `wave_drag` (the kappa) are
+there only with those options; with `--karman-tsien`, `critical_mach_strips`
+and `near_critical_strips` name the trimmed state's strips as `ravl solve
+--json` does (T1391).
+
+## `ravl locus --json <file.avl>` (T1392)
+
+Schema: [`schema/locus.schema.json`](schema/locus.schema.json).
+The root-locus table `ravl locus` prints, as one object at full
+precision:
+
+```text
+{"case":1,"columns":["velocity","re1","im1",...,"im8"],"file":"test.avl","parameter":"velocity","run":"test.run","series":{"im1":[46.02880711018166,86.41704377492684],...,"velocity":[20.0,30.0]}}
+```
+
+`file`, `run` and `case` are as for `ravl response --json`. `parameter` is
+the swept quantity (`velocity` for `--speed`, also with `--level`, or
+`mass`), `columns` the table header's names in order (the parameter, then
+`re1`, `im1`, `re2`, ...), and `series` each column's values by name; a
+mode with no eigenvalue in a row (a complex pair split, or the value was
+dropped) is null there, where the table prints `-` (test.avl's run case
+swept with `--speed 1:200:5` shows some, T1394). With
+`--polars FILE`, `polars` names the side file and `clamped` the strips
+clamped at the trimmed state; `karman_tsien` and `wave_drag` are there
+only with those options; with `--karman-tsien`, `critical_mach_strips` and
+`near_critical_strips` name the trimmed state's strips as `ravl solve
+--json` does (T1393).
 
 ## `ravl grid --json <file.avl> --vary ...` (T952)
 
@@ -519,6 +583,7 @@ rules). The schema is `docs/schema/polars.schema.json`. For a copy of
 | `polars` | string | The side file beside the `.avl` file (NAME.polars) |
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T1342): `true`; the tables were read with the Karman-Tsien rule at each strip's Mach number |
 | `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' cd |
+| `kappa` | number | Only with `--critical-mach` (T1377): the technology factor the strips' `mcr` use, 0.87 (conventional) or `--wave-drag`'s (T1362) |
 | `alphas` | array | One object per `--alpha` value, in the order given: `alpha` (degrees) and `strips` |
 
 Each strip holds `strip` (its number, from 1), `re` (the Reynolds number),
@@ -549,6 +614,8 @@ shortened (`...`):
 | `loads` | array | One object per load, in the CSV's order |
 | `polars` | string | Only with `--polars FILE`: the side file as given; the viscous loads then hold the polars' drag |
 | `clamped` | array | Only with `--polars FILE`: the strips whose polar lookups went past a table's edge at the case's state, one object each (`strip`, and `cl`, `reynolds`, `mach` true for what was outside), as in the listings' JSON |
+| `critical_mach_strips` | array | Only with `--karman-tsien` (T1387): the strips (from 1) past their Korn critical Mach number at the case's state, as `ravl solve --json` gives them |
+| `near_critical_strips` | array | Only with `--karman-tsien` (T1387): the strips within 0.05 below their Korn critical Mach number, as `ravl solve --json` gives them |
 | `resultant` | object | Only with `--resultant`: for each kind of load present (`surface`, `viscous`, `body`, `couple`) and for all of them (`total`), `force` and `moment` (about the reference point) summed, as the stderr lines give them (a couple adds its moment and no force; with `--polars` the `couple` entry is always there) |
 
 Each load holds `kind` (`surface`, `viscous`, `body`, or `couple` with

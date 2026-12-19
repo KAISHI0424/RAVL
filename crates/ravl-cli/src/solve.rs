@@ -537,6 +537,9 @@ pub struct Listings {
     /// wave drag with Korn's technology factor KAPPA
     /// (`ravl_aero::polar::SpanPolars::wave_drag`).
     pub wave_drag: Option<f64>,
+    /// `ravl solve/trim/grid --karman-tsien --kappa KAPPA` (T1379): the
+    /// critical Mach checks' technology factor without `--wave-drag`.
+    pub kappa: Option<f64>,
     /// `ravl derivs --alpha-dot` (T1106): RAVL's alpha-dot block
     /// (`ravl_aero::operx::alpha_dot_text`) after the ST listing.
     pub alpha_dot: bool,
@@ -947,6 +950,97 @@ pub(crate) fn strip_runs(strips: &[usize]) -> String {
     format!("strip{s} {}", runs.join(", "))
 }
 
+/// `--karman-tsien` (T1344, T1045): the warning naming the strips whose
+/// critical Mach number (`critical`, one per strip) `mach` passes, and the
+/// one naming those within [`CRITICAL_BAND`] below theirs, each when it
+/// names any; `command` is the command's name (`ravl solve`), `name` the
+/// .avl file's.
+pub(crate) fn print_critical_lines(
+    command: &str,
+    case: usize,
+    name: &str,
+    mach: f64,
+    critical: &[f64],
+) {
+    let (past, near) = critical_bands(critical, mach);
+    if !past.is_empty() {
+        eprintln!(
+            "{command}: warning: run case {case} of {name}: Mach {mach} passes Korn's critical Mach on {} (the Karman-Tsien rule no longer holds there)",
+            strip_runs(&past)
+        );
+    }
+    // T1045 (plan C3): the strips within CRITICAL_BAND below theirs.
+    if !near.is_empty() {
+        eprintln!(
+            "{command}: warning: run case {case} of {name}: Mach {mach} is within {CRITICAL_BAND} of Korn's critical Mach on {} (drag rise is near)",
+            strip_runs(&near)
+        );
+    }
+}
+
+/// `ravl modes/response/locus --polars --karman-tsien` (T1384): the
+/// critical Mach lines of each trimmed case of `outcomes` (from its
+/// `CaseSystem::strip_cl`), as `ravl solve` prints them; the kappa is
+/// `--wave-drag`'s, else `--kappa`'s, else the conventional 0.87. Nothing
+/// without the rule. `Err` with the message when the airfoils can't be
+/// read.
+pub(crate) fn warn_dynamics_critical(
+    command: &str,
+    (file, mesh, avl_path): (&AvlFile, &Mesh, &Path),
+    outcomes: &[(usize, ravl_cli::dynamics::Outcome)],
+    polars: &Polars,
+    kappa: Option<f64>,
+) -> Result<(), String> {
+    use ravl_aero::compress::{KAPPA_CONVENTIONAL, strip_critical_machs, strip_thickness_ratios};
+    if !polars.span.karman_tsien {
+        return Ok(());
+    }
+    let name = avl_path.display().to_string();
+    let dir = avl_path.parent().unwrap_or(Path::new(""));
+    let kappa = polars
+        .span
+        .wave_drag
+        .as_ref()
+        .map_or(kappa.unwrap_or(KAPPA_CONVENTIONAL), |w| w.kappa);
+    for (k, outcome) in outcomes {
+        if let ravl_cli::dynamics::Outcome::System(cs) = outcome
+            && let Some((cl, mach)) = &cs.strip_cl
+        {
+            let t = strip_thickness_ratios(file, dir)
+                .map_err(|e| format!("run case {k} of {name}: {e}"))?;
+            let critical = strip_critical_machs(mesh, cl, &t, kappa);
+            print_critical_lines(command, *k, &name, *mach, &critical);
+        }
+    }
+    Ok(())
+}
+
+/// Past and near critical-Mach strip lists of one case.
+pub(crate) type CriticalLists = (Vec<usize>, Vec<usize>);
+
+/// `ravl modes --json --polars --karman-tsien` (T1385): a trimmed case's
+/// strips past Korn's critical Mach and within [`CRITICAL_BAND`] below
+/// it (from 1), from its `CaseSystem::strip_cl`, with technology factor
+/// `kappa`; `None` for a case without strip cl. `Err` with the message
+/// when the airfoils can't be read.
+pub(crate) fn case_critical_lists(
+    (file, mesh, avl_path): (&AvlFile, &Mesh, &Path),
+    cs: &ravl_cli::dynamics::CaseSystem,
+    kappa: f64,
+) -> Result<Option<CriticalLists>, String> {
+    use ravl_aero::compress::{strip_critical_machs, strip_thickness_ratios};
+    let Some((cl, mach)) = &cs.strip_cl else {
+        return Ok(None);
+    };
+    let dir = avl_path.parent().unwrap_or(Path::new(""));
+    let t = strip_thickness_ratios(file, dir)
+        .map_err(|e| format!("run case {} of {}: {e}", cs.case, avl_path.display()))?;
+    Ok(Some(critical_bands(
+        &strip_critical_machs(mesh, cl, &t, kappa),
+        *mach,
+    )))
+}
+
 /// T1045 (plan C3): how far below a strip's critical Mach number the
 /// solve's Mach number starts the "drag rise is near" warning.
 pub(crate) const CRITICAL_BAND: f64 = 0.05;
@@ -1199,7 +1293,7 @@ impl Model<'_> {
 
     /// `--karman-tsien` (T1344): one warning naming the strips whose
     /// Korn critical Mach number the solve's Mach number passes
-    /// ([`Model::critical_strips`]), where the rule no longer holds.
+    /// ([`Model::critical_machs`] passed), where the rule no longer holds.
     fn warn_critical_mach(
         &self,
         case: usize,
@@ -1207,47 +1301,8 @@ impl Model<'_> {
         solution: &ravl_aero::Solution,
     ) -> Result<(), Stop> {
         let critical = self.critical_machs(case, point, solution)?;
-        let (past, near) = critical_bands(&critical, point.mach);
-        if !past.is_empty() {
-            eprintln!(
-                "{}: warning: run case {case} of {}: Mach {} passes Korn's critical Mach on {} (the Karman-Tsien rule no longer holds there)",
-                self.command(),
-                self.name,
-                point.mach,
-                strip_runs(&past)
-            );
-        }
-        // T1045 (plan C3): the strips within CRITICAL_BAND below theirs.
-        if !near.is_empty() {
-            eprintln!(
-                "{}: warning: run case {case} of {}: Mach {} is within {CRITICAL_BAND} of Korn's critical Mach on {} (drag rise is near)",
-                self.command(),
-                self.name,
-                point.mach,
-                strip_runs(&near)
-            );
-        }
+        print_critical_lines(self.command(), case, self.name, point.mach, &critical);
         Ok(())
-    }
-
-    /// `--karman-tsien` (T1344): the strips (from 1) whose Korn critical
-    /// Mach number (`ravl_aero::compress::critical_mach`, conventional
-    /// kappa, the strip's cl from the spanloading and its thickness ratio,
-    /// its quarter-chord sweep) the state's Mach number passes; none
-    /// without the rule or in `check --solve`.
-    fn critical_strips(
-        &self,
-        case: usize,
-        point: &ravl_aero::OperatingPoint,
-        solution: &ravl_aero::Solution,
-    ) -> Result<Vec<usize>, Stop> {
-        Ok(self
-            .critical_machs(case, point, solution)?
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| point.mach > **m)
-            .map(|(j, _)| j + 1)
-            .collect())
     }
 
     /// `--karman-tsien` (T1344): every strip's Korn critical Mach number
@@ -1282,7 +1337,9 @@ impl Model<'_> {
             .span
             .wave_drag
             .as_ref()
-            .map_or(KAPPA_CONVENTIONAL, |w| w.kappa);
+            .map_or(self.listings.kappa.unwrap_or(KAPPA_CONVENTIONAL), |w| {
+                w.kappa
+            });
         Ok(strip_critical_machs(self.mesh, &cl, &t, kappa))
     }
 
@@ -1743,23 +1800,25 @@ impl Model<'_> {
         for k in cases {
             let solved_json = |s: &Solved| {
                 // T1174: the listings' cases name the clamped strips too.
+                // T1386: and the critical-Mach strips.
                 let with_clamps = |mut v: Value| {
                     if self.polars.is_some() {
                         v["clamped"] = clamped_json(&s.clamps);
                     }
-                    v
+                    self.add_critical_json(s, &mut v)?;
+                    Ok(v)
                 };
                 if self.listings.hinge {
-                    Ok(with_clamps(self.hinge_json(s)))
+                    with_clamps(self.hinge_json(s))
                 } else if self.listings.shear {
-                    Ok(with_clamps(self.shear_json(s)))
+                    with_clamps(self.shear_json(s))
                 } else if let Some(kind) = self.listings.derivs {
                     let mut v = self.derivs_json(kind, s);
                     // T1115: the alpha-dot block's numbers.
                     if self.listings.alpha_dot {
                         v["alpha_dot"] = self.alpha_dot_json(s)?;
                     }
-                    Ok(with_clamps(v))
+                    with_clamps(v)
                 } else {
                     self.json(s)
                 }
@@ -1972,13 +2031,23 @@ impl Model<'_> {
         if self.polars.is_some() {
             case["clamped"] = clamped_json(&s.clamps);
         }
-        // T1347: with `--karman-tsien`, the strips past Korn's critical
-        // Mach (the warning's strips).
-        if self.karman_tsien() {
-            case["critical_mach_strips"] =
-                json!(self.critical_strips(s.case, &s.point, &s.solution)?);
-        }
+        self.add_critical_json(s, &mut case)?;
         Ok(case)
+    }
+
+    /// With `--karman-tsien`, a case's JSON gets the strips past Korn's
+    /// critical Mach (T1347, the warning's strips) and those within
+    /// [`CRITICAL_BAND`] below theirs (T1376, the second warning's
+    /// strips). `ravl solve` and, from T1386, the derivs, hinge and shear
+    /// listings.
+    fn add_critical_json(&self, s: &Solved, case: &mut Value) -> Result<(), Stop> {
+        if self.karman_tsien() {
+            let machs = self.critical_machs(s.case, &s.point, &s.solution)?;
+            let (past, near) = critical_bands(&machs, s.point.mach);
+            case["critical_mach_strips"] = json!(past);
+            case["near_critical_strips"] = json!(near);
+        }
+        Ok(())
     }
 
     /// The run file with run case `case` (from 1) edited as a `.run`
@@ -2172,7 +2241,7 @@ impl Model<'_> {
     fn loads_csv(
         &self,
         case: usize,
-        point: &OperatingPoint,
+        (point, solution): (&OperatingPoint, &ravl_aero::Solution),
         q: f64,
         clamps: &ravl_aero::polar::StripClamps,
     ) -> Result<String, Stop> {
@@ -2250,7 +2319,14 @@ impl Model<'_> {
         };
         let csv = write_csv(&loads);
         Ok(if self.listings.loads_json {
-            self.loads_json(case, q, &csv, clamps, res.as_deref())
+            // T1387: with --karman-tsien, the critical-Mach strips.
+            let critical = if self.karman_tsien() {
+                let machs = self.critical_machs(case, point, solution)?;
+                Some(critical_bands(&machs, point.mach))
+            } else {
+                None
+            };
+            self.loads_json(case, q, &csv, clamps, res.as_deref(), critical)
         } else {
             csv
         })
@@ -2269,6 +2345,7 @@ impl Model<'_> {
         csv: &str,
         clamps: &ravl_aero::polar::StripClamps,
         res: Option<&[Resultant]>,
+        critical: Option<CriticalLists>,
     ) -> String {
         let loads: Vec<Value> = csv
             .lines()
@@ -2327,6 +2404,12 @@ impl Model<'_> {
         }
         if let Some(r) = res {
             v["resultant"] = resultant_json(r);
+        }
+        // T1387: the strips past Korn's critical Mach and near it, as
+        // `ravl solve --json` names them.
+        if let Some((past, near)) = critical {
+            v["critical_mach_strips"] = json!(past);
+            v["near_critical_strips"] = json!(near);
         }
         format!("{v}\n")
     }
@@ -2617,7 +2700,7 @@ impl Model<'_> {
                 }
                 Err(Stop::Error(msg)) => return fail(msg),
             };
-            let csv = match self.loads_csv(k, &s.point, q, &s.clamps) {
+            let csv = match self.loads_csv(k, (&s.point, &s.solution), q, &s.clamps) {
                 Ok(c) => c,
                 Err(Stop::TrimFailed(msg) | Stop::Error(msg)) => return fail(msg),
             };
@@ -2767,7 +2850,7 @@ impl Model<'_> {
             ..
         } = self.solved(case)?;
         if let Some(q) = self.listings.loads {
-            return self.loads_csv(case, &point, q, &clamps);
+            return self.loads_csv(case, (&point, &solution), q, &clamps);
         }
         if let Some(g) = &self.listings.grid {
             return self.grid_csv(case, &point, g);

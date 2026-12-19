@@ -46,8 +46,8 @@ pub fn run(
     case: usize,
     swept: Swept,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
-    (polars, karman_tsien, wave_drag): (Option<&Path>, bool, Option<f64>),
-    quiet: bool,
+    (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
+    (quiet, json): (bool, bool),
 ) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("ravl locus: {msg}");
@@ -77,7 +77,22 @@ pub fn run(
             .and_then(|p| {
                 crate::solve::with_wave_drag(p, &loaded.file, &loaded.mesh, path, wave_drag)
             }) {
-            Ok(p) => ravl_cli::dynamics::polar_systems(&loaded, &[case], (&p.span, p.scales)),
+            Ok(p) => {
+                let o = ravl_cli::dynamics::polar_systems(&loaded, &[case], (&p.span, p.scales));
+                // T1384: the trimmed cases' critical Mach lines.
+                if let Ok(o) = &o
+                    && let Err(msg) = crate::solve::warn_dynamics_critical(
+                        "ravl locus",
+                        (&loaded.file, &loaded.mesh, path),
+                        o,
+                        &p,
+                        kappa,
+                    )
+                {
+                    return fail(msg);
+                }
+                o
+            }
             Err(msg) => return fail(msg),
         },
         None => session_systems_model(&loaded, &[case], false, rate_terms, lag),
@@ -86,8 +101,26 @@ pub fn run(
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };
-    let (inputs, r, terms) = match outcomes.into_iter().next() {
-        Some((_, Outcome::System(cs))) => (cs.inputs, cs.system.r, cs.rate_terms),
+    let (inputs, r, terms, clamped, critical) = match outcomes.into_iter().next() {
+        Some((_, Outcome::System(cs))) => {
+            // T1393: with --karman-tsien, the strips past Korn's critical
+            // Mach and near it at the trimmed state, for `--json`.
+            let critical = if json && karman_tsien {
+                let kappa =
+                    wave_drag.unwrap_or(kappa.unwrap_or(ravl_aero::compress::KAPPA_CONVENTIONAL));
+                match crate::solve::case_critical_lists(
+                    (&loaded.file, &loaded.mesh, path),
+                    &cs,
+                    kappa,
+                ) {
+                    Ok(c) => c,
+                    Err(msg) => return fail(msg),
+                }
+            } else {
+                None
+            };
+            (cs.inputs, cs.system.r, cs.rate_terms, cs.clamped, critical)
+        }
         Some((_, Outcome::Skipped(lines))) => {
             for l in &lines {
                 eprintln!("ravl locus: {l}");
@@ -127,9 +160,71 @@ pub fn run(
         }
         Err(e) => return fail(format!("run case {case} of {}: {e}", loaded.run_name)),
     };
-    let text = locus_table(label, &rows);
+    let text = if json {
+        let mut v = locus_json(label, &rows);
+        v["file"] = serde_json::Value::String(path.display().to_string());
+        v["run"] = serde_json::Value::String(loaded.run_name.clone());
+        v["case"] = serde_json::json!(case);
+        if let Some(p) = polars {
+            v["polars"] = serde_json::Value::String(p.display().to_string());
+            if let Some(c) = &clamped {
+                v["clamped"] = crate::solve::clamped_json(c);
+            }
+        }
+        if karman_tsien {
+            v["karman_tsien"] = serde_json::Value::Bool(true);
+        }
+        if let Some((past, near)) = critical {
+            v["critical_mach_strips"] = serde_json::json!(past);
+            v["near_critical_strips"] = serde_json::json!(near);
+        }
+        if let Some(k) = wave_drag {
+            v["wave_drag"] = crate::solve::number(k);
+        }
+        format!("{v}\n")
+    } else {
+        locus_table(label, &rows)
+    };
     if std::io::stdout().lock().write_all(text.as_bytes()).is_err() {
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+/// `ravl locus --json` (T1392): the rows `locus_table` prints, at full
+/// precision: `parameter` (velocity or mass), `columns` (the parameter,
+/// then `re1`, `im1`, ... as the table's header names them) and
+/// `series`, each column's values by name (null where the table prints
+/// `-`, a mode with no eigenvalue in that row: a complex pair split or
+/// the value was dropped).
+#[must_use]
+pub fn locus_json(parameter: &str, rows: &[ravl_dyn::locus::LocusRow]) -> serde_json::Value {
+    use serde_json::Value;
+    let width = rows.first().map_or(0, |r| r.eigenvalues.len());
+    let mut columns = vec![parameter.to_string()];
+    for c in 1..=width {
+        columns.push(format!("re{c}"));
+        columns.push(format!("im{c}"));
+    }
+    let mut series: Vec<Vec<Value>> = vec![Vec::new(); columns.len()];
+    for r in rows {
+        series[0].push(crate::solve::number(r.value));
+        for (c, e) in r.eigenvalues.iter().enumerate() {
+            let (re, im) = match e {
+                Some(e) => (crate::solve::number(e.re), crate::solve::number(e.im)),
+                None => (Value::Null, Value::Null),
+            };
+            series[1 + 2 * c].push(re);
+            series[2 + 2 * c].push(im);
+        }
+    }
+    serde_json::json!({
+        "parameter": parameter,
+        "columns": columns,
+        "series": columns
+            .iter()
+            .cloned()
+            .zip(series.into_iter().map(Value::Array))
+            .collect::<serde_json::Map<String, Value>>(),
+    })
 }

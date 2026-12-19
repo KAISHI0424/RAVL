@@ -293,3 +293,23 @@ fn bad_input_gets_exact_messages() {
             .starts_with("ravl locus: can't read no-such.avl: "),
     );
 }
+
+/// T1396: `ravl locus --help` says why a row prints `-` and what
+/// `--json` writes there.
+#[test]
+fn help_explains_the_dashes() {
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .args(["locus", "--help"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let help = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        help.contains(
+            "A row prints - for a mode with no eigenvalue in it (a complex pair split, or the \
+             value was dropped); --json writes null there"
+        ),
+        "{help}"
+    );
+}

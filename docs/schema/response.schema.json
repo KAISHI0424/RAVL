@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KAISHI0424/RAVL/docs/schema/response.schema.json",
+  "title": "ravl response --json",
+  "description": "The time history ravl response writes as CSV, as one object: the CSV's column names in order and each column's values (the CSV's numbers bit for bit), with the file, run file and case, and with --polars the side file and the strips clamped at the trimmed state. See docs/cli-json.md.",
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string"
+    },
+    "run": {
+      "type": "string"
+    },
+    "case": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "columns": {
+      "oneOf": [
+        {
+          "const": [
+            "t",
+            "u",
+            "w",
+            "q",
+            "theta",
+            "v",
+            "p",
+            "r",
+            "phi",
+            "x",
+            "y",
+            "z",
+            "psi"
+          ]
+        },
+        {
+          "const": [
+            "t",
+            "u",
+            "w",
+            "q_deg",
+            "theta_deg",
+            "v",
+            "p_deg",
+            "r_deg",
+            "phi_deg",
+            "x",
+            "y",
+            "z",
+            "psi_deg"
+          ]
+        }
+      ]
+    },
+    "series": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "minItems": 1
+      }
+    },
+    "polars": {
+      "description": "Only with --polars: the side file as given",
+      "type": "string"
+    },
+    "clamped": {
+      "description": "Only with --polars: each strip whose section polar lookups went past a table's edge at the case's trimmed state, by what was outside (the lift coefficient, the Reynolds number, the Mach number), as ravl modes --json names them",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "strip": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "cl": {
+            "type": "boolean"
+          },
+          "reynolds": {
+            "type": "boolean"
+          },
+          "mach": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "strip",
+          "cl",
+          "reynolds",
+          "mach"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "karman_tsien": {
+      "description": "Only with --karman-tsien",
+      "const": true
+    },
+    "critical_mach_strips": {
+      "description": "Only with --karman-tsien (T1391): the strips (from 1, increasing) past their Korn critical Mach number at the trimmed state, as `ravl solve --json` gives them",
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "near_critical_strips": {
+      "description": "Only with --karman-tsien (T1391): the strips (from 1, increasing) within 0.05 below their Korn critical Mach number (drag rise is near), as `ravl solve --json` gives them",
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "wave_drag": {
+      "description": "Only with --wave-drag: the kappa",
+      "type": "number"
+    }
+  },
+  "required": [
+    "file",
+    "run",
+    "case",
+    "columns",
+    "series"
+  ],
+  "additionalProperties": false
+}

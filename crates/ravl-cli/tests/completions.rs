@@ -88,6 +88,7 @@ fn polars_options_complete() {
         "karman-tsien",
         "wave-drag",
         "critical-mach",
+        "kappa",
         "strips",
         "alpha",
         "mach",

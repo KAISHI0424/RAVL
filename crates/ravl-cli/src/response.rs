@@ -67,8 +67,8 @@ pub fn run(
     input: &Input,
     (end, dt): (f64, f64),
     (degrees, approximate, rate_terms, lag): (bool, bool, bool, &LagModel),
-    (polars, karman_tsien, wave_drag): (Option<&Path>, bool, Option<f64>),
-    quiet: bool,
+    (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
+    (quiet, json): (bool, bool),
 ) -> ExitCode {
     let name = path.display().to_string();
     let fail = |msg: String| {
@@ -113,7 +113,22 @@ pub fn run(
             .and_then(|p| {
                 crate::solve::with_wave_drag(p, &loaded.file, &loaded.mesh, path, wave_drag)
             }) {
-            Ok(p) => ravl_cli::dynamics::polar_systems(&loaded, &[case], (&p.span, p.scales)),
+            Ok(p) => {
+                let o = ravl_cli::dynamics::polar_systems(&loaded, &[case], (&p.span, p.scales));
+                // T1384: the trimmed cases' critical Mach lines.
+                if let Ok(o) = &o
+                    && let Err(msg) = crate::solve::warn_dynamics_critical(
+                        "ravl response",
+                        (&loaded.file, &loaded.mesh, path),
+                        o,
+                        &p,
+                        kappa,
+                    )
+                {
+                    return fail(msg);
+                }
+                o
+            }
             Err(msg) => return fail(msg),
         },
         None => session_systems_model(&loaded, &[case], approximate, rate_terms, lag),
@@ -122,8 +137,26 @@ pub fn run(
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };
-    let system = match outcomes.into_iter().next() {
-        Some((_, Outcome::System(cs))) => cs.system,
+    let (system, clamped, critical) = match outcomes.into_iter().next() {
+        Some((_, Outcome::System(cs))) => {
+            // T1391: with --karman-tsien, the strips past Korn's critical
+            // Mach and near it at the trimmed state, for `--json`.
+            let critical = if json && karman_tsien {
+                let kappa =
+                    wave_drag.unwrap_or(kappa.unwrap_or(ravl_aero::compress::KAPPA_CONVENTIONAL));
+                match crate::solve::case_critical_lists(
+                    (&loaded.file, &loaded.mesh, path),
+                    &cs,
+                    kappa,
+                ) {
+                    Ok(c) => c,
+                    Err(msg) => return fail(msg),
+                }
+            } else {
+                None
+            };
+            (cs.system, cs.clamped, critical)
+        }
         Some((_, Outcome::Skipped(lines))) => {
             for l in &lines {
                 eprintln!("ravl response: {l}");
@@ -154,8 +187,58 @@ pub fn run(
     } else {
         response_csv(&t, &states)
     };
-    if std::io::stdout().lock().write_all(csv.as_bytes()).is_err() {
+    let out = if json {
+        let mut v = response_json(&csv);
+        v["file"] = serde_json::Value::String(name);
+        v["run"] = serde_json::Value::String(loaded.run_name.clone());
+        v["case"] = serde_json::json!(case);
+        if let Some(p) = polars {
+            v["polars"] = serde_json::Value::String(p.display().to_string());
+            if let Some(c) = &clamped {
+                v["clamped"] = crate::solve::clamped_json(c);
+            }
+        }
+        if karman_tsien {
+            v["karman_tsien"] = serde_json::Value::Bool(true);
+        }
+        if let Some((past, near)) = critical {
+            v["critical_mach_strips"] = serde_json::json!(past);
+            v["near_critical_strips"] = serde_json::json!(near);
+        }
+        if let Some(k) = wave_drag {
+            v["wave_drag"] = crate::solve::number(k);
+        }
+        format!("{v}\n")
+    } else {
+        csv
+    };
+    if std::io::stdout().lock().write_all(out.as_bytes()).is_err() {
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+/// `ravl response --json` (T1296): the CSV `csv` (as `response_csv` or
+/// `response_csv_degrees` wrote it) as `columns`, the header's names in
+/// order, and `series`, each column's values by name, read back from the
+/// CSV's own text (so they are the CSV's numbers bit for bit).
+#[must_use]
+pub fn response_json(csv: &str) -> serde_json::Value {
+    let mut lines = csv.lines();
+    let names: Vec<&str> = lines.next().unwrap_or("").split(',').collect();
+    let mut series: Vec<Vec<serde_json::Value>> = vec![Vec::new(); names.len()];
+    for line in lines {
+        for (col, cell) in series.iter_mut().zip(line.split(',')) {
+            let x: f64 = cell.parse().expect("the CSV's own number");
+            col.push(crate::solve::number(x));
+        }
+    }
+    serde_json::json!({
+        "columns": names,
+        "series": names
+            .iter()
+            .zip(series)
+            .map(|(n, c)| ((*n).to_string(), serde_json::Value::Array(c)))
+            .collect::<serde_json::Map<String, serde_json::Value>>(),
+    })
 }

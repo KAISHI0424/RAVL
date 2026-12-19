@@ -123,6 +123,22 @@
             "$ref": "#/$defs/mode"
           }
         },
+        "critical_mach_strips": {
+          "description": "Only with --polars --karman-tsien (T1385): the strips (from 1) past Korn's critical Mach number at the case's trimmed state, as ravl solve --json names them",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "near_critical_strips": {
+          "description": "Only with --polars --karman-tsien (T1385): the strips (from 1) within 0.05 below their Korn critical Mach number at the case's trimmed state",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
         "clamped": {
           "description": "Only with --polars (T1274): each strip whose section polar lookups went past a table's edge at the case's trimmed state, by what was outside (the lift coefficient, the Reynolds number, the Mach number)",
           "type": "array",

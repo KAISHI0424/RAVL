@@ -45,6 +45,9 @@ pub struct State<'a> {
     /// `--wave-drag KAPPA` (T1355): Lock's wave drag added to the strips'
     /// profile drag.
     pub wave_drag: Option<f64>,
+    /// `--kappa KAPPA` (T1378): the mcr column's technology factor without
+    /// `--wave-drag`.
+    pub kappa: Option<f64>,
 }
 
 /// `ravl polars --timing` (T1207): the stage of the sweep's solves (and
@@ -76,6 +79,7 @@ pub fn run(
         karman_tsien,
         critical_mach,
         wave_drag,
+        kappa,
     } = state;
     let fail = |msg: String| {
         eprintln!("ravl polars: {msg}");
@@ -217,6 +221,10 @@ pub fn run(
         timing,
         karman_tsien,
         critical_mach,
+        kappa: wave.as_ref().map_or(
+            kappa.unwrap_or(ravl_aero::compress::KAPPA_CONVENTIONAL),
+            |w| w.kappa,
+        ),
         wave,
         json,
         explicit: explicit.as_ref(),
@@ -302,6 +310,9 @@ struct Sweep<'a> {
     karman_tsien: bool,
     /// `--critical-mach` (T1348).
     critical_mach: bool,
+    /// The mcr column's technology factor: `--wave-drag`'s (T1362), else
+    /// `--kappa`'s (T1378), else the conventional 0.87.
+    kappa: f64,
     /// `--wave-drag KAPPA` (T1355), built for the mesh.
     wave: Option<ravl_aero::polar::WaveDrag>,
     json: bool,
@@ -424,7 +435,7 @@ impl Sweep<'_> {
         }
         // T1348: each row's Korn critical Mach number.
         let csv = if self.critical_mach {
-            with_critical_mach(&csv, file, mesh, path, self.wave.as_ref())?
+            with_critical_mach(&csv, file, mesh, path, self.kappa, self.wave.as_ref())?
         } else {
             csv
         };
@@ -468,6 +479,10 @@ impl Sweep<'_> {
             if let Some(w) = &self.wave {
                 v["wave_drag"] = crate::solve::number(w.kappa);
             }
+            // T1377: the kappa the `mcr` values use (T1362).
+            if self.critical_mach {
+                v["kappa"] = crate::solve::number(self.kappa);
+            }
             let mut t = v.to_string();
             t.push('\n');
             t
@@ -488,11 +503,10 @@ fn with_critical_mach(
     file: &ravl_io::avl::AvlFile,
     mesh: &Mesh,
     path: &Path,
+    kappa: f64,
     wave: Option<&ravl_aero::polar::WaveDrag>,
 ) -> Result<String, String> {
-    use ravl_aero::compress::{
-        KAPPA_CONVENTIONAL, critical_mach, quarter_chord_sweep, strip_thickness_ratios,
-    };
+    use ravl_aero::compress::{critical_mach, quarter_chord_sweep, strip_thickness_ratios};
     let dir = path.parent().unwrap_or(Path::new(""));
     let t = strip_thickness_ratios(file, dir).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut lines = csv.lines();
@@ -506,8 +520,8 @@ fn with_critical_mach(
             cl,
             t[j],
             quarter_chord_sweep(&mesh.strips[j]),
-            // T1362: the wave drag's kappa where there is one.
-            wave.map_or(KAPPA_CONVENTIONAL, |w| w.kappa),
+            // T1362, T1378: the wave drag's kappa, else --kappa's.
+            kappa,
         );
         match wave {
             None => out.push_str(&format!("{row},{mcr}\n")),

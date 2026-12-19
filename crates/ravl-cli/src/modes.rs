@@ -159,7 +159,7 @@ pub fn run(
     eig: Option<&Path>,
     quiet: bool,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
-    (polars, karman_tsien, wave_drag): (Option<&Path>, bool, Option<f64>),
+    (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
 ) -> ExitCode {
     let name = path.display().to_string();
     let fail = |msg: String| {
@@ -191,7 +191,22 @@ pub fn run(
             .and_then(|p| {
                 crate::solve::with_wave_drag(p, &loaded.file, &loaded.mesh, path, wave_drag)
             }) {
-            Ok(p) => ravl_cli::dynamics::polar_systems(&loaded, &wanted, (&p.span, p.scales)),
+            Ok(p) => {
+                let o = ravl_cli::dynamics::polar_systems(&loaded, &wanted, (&p.span, p.scales));
+                // T1384: the trimmed cases' critical Mach lines.
+                if let Ok(o) = &o
+                    && let Err(msg) = crate::solve::warn_dynamics_critical(
+                        "ravl modes",
+                        (&loaded.file, &loaded.mesh, path),
+                        o,
+                        &p,
+                        kappa,
+                    )
+                {
+                    return fail(msg);
+                }
+                o
+            }
             Err(msg) => return fail(msg),
         },
         None => session_systems_model(&loaded, &wanted, approximate, rate_terms, lag),
@@ -211,6 +226,10 @@ pub fn run(
     // With --polars (T1274), each case's clamped strips at its trimmed
     // state, for `--json`.
     let mut clamps: Vec<Option<serde_json::Value>> = Vec::new();
+    // With --polars --karman-tsien (T1385), each case's strips past Korn's
+    // critical Mach and near it, for `--json`.
+    let mut critical: Vec<Option<(Vec<usize>, Vec<usize>)>> = Vec::new();
+    let kappa_used = wave_drag.unwrap_or(kappa.unwrap_or(ravl_aero::compress::KAPPA_CONVENTIONAL));
     // Each case's mode table (T116), for `--table`.
     let mut tables: Vec<String> = Vec::new();
     // Why a case asked for got no eigenvalues: its stderr lines (after
@@ -247,6 +266,18 @@ pub fn run(
                 }
                 runs.push((k, values));
                 clamps.push(cs.clamped.as_ref().map(crate::solve::clamped_json));
+                critical.push(if karman_tsien {
+                    match crate::solve::case_critical_lists(
+                        (&loaded.file, &loaded.mesh, path),
+                        &cs,
+                        kappa_used,
+                    ) {
+                        Ok(c) => c,
+                        Err(msg) => return fail(msg),
+                    }
+                } else {
+                    None
+                });
                 states.push(serde_json::json!({
                     "alpha": number(cs.alpha),
                     "beta": number(cs.beta),
@@ -272,7 +303,8 @@ pub fn run(
             .zip(states)
             .zip(vectors)
             .zip(clamps)
-            .map(|((((k, values), state), modes), clamped)| {
+            .zip(critical)
+            .map(|(((((k, values), state), modes), clamped), critical)| {
                 let eig: Vec<serde_json::Value> = values
                     .iter()
                     .map(|e| serde_json::json!({"re": number(e.re), "im": number(e.im)}))
@@ -282,6 +314,12 @@ pub fn run(
                 );
                 if let Some(clamped) = clamped {
                     c["clamped"] = clamped;
+                }
+                // T1385: with --karman-tsien, the strips past Korn's
+                // critical Mach and near it.
+                if let Some((past, near)) = critical {
+                    c["critical_mach_strips"] = serde_json::json!(past);
+                    c["near_critical_strips"] = serde_json::json!(near);
                 }
                 c
             })

@@ -442,6 +442,21 @@ $ ravl response test-polars.avl --polars wing-stab.polars --control elevator --s
 $ ravl locus test-polars.avl --polars wing-stab.polars --speed 20:40:3
 ```
 
+For a plot script, `--json` gives the time history and the root locus as
+one object each: `columns` in the CSV's or the table's order and `series`,
+each column's values by name at full precision (see
+[cli-json.md](cli-json.md)):
+
+```console
+$ ravl response test-polars.avl --control elevator --step 1 --time 1 --json -q
+$ ravl locus test-polars.avl --speed 20:40:3 --json -q
+```
+
+In Python, `v = json.load(...)` then `plot(v["series"]["t"],
+v["series"]["theta"])` draws the pitch angle, which is -0.0849 rad after
+1 s; the locus's first pair `v["series"]["re1"]`, `v["series"]["im1"]` is
+-86.88 +- 86.42i at 30 (the run case's speed units).
+
 `ravl polars` writes every strip's polar over an alpha sweep, about the
 run case's state (trimmed with the polars when the case needs trim): each
 strip's Reynolds and Mach number, alpha, cl, cd and cm, and its section
@@ -540,6 +555,17 @@ holds there)`):
 
 ```console
 $ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsien --output test-mach-07.txt
+```
+
+The check takes a conventional section's kappa 0.87; `--kappa 0.95`
+takes a supercritical one's, whose critical Mach numbers are higher. At
+Mach 0.6 the default names strips 1-11 and 13-23 past their critical
+Mach number and 12 and 24 near it; with `--kappa 0.95` strips 1-8 and
+13-20 are past and 9-10 and 21-22 near:
+
+```console
+$ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.6 --karman-tsien --output test-mach-06.txt
+$ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.6 --karman-tsien --kappa 0.95 --output test-mach-06-sc.txt
 ```
 
 `--wave-drag KAPPA` adds Lock's wave drag, `20 (M - M_cr)^4`, to the

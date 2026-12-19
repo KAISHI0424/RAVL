@@ -36,6 +36,10 @@
       "description": "Only with --wave-drag KAPPA (T1355): Korn's technology factor of the Lock wave drag added to the strips' profile drag",
       "$ref": "#/$defs/number"
     },
+    "kappa": {
+      "description": "Only with --critical-mach (T1377): the technology factor the strips' mcr use, 0.87 (conventional) or --wave-drag's",
+      "$ref": "#/$defs/number"
+    },
     "alphas": {
       "type": "array",
       "minItems": 1,

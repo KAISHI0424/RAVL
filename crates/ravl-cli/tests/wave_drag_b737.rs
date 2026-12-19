@@ -350,7 +350,8 @@ fn grid_rows_name_their_critical_strips() {
 /// T1372: the numbers docs/cli-recipes.md quotes for the grid JSON
 /// drag-rise recipe: no strip past its critical Mach number at Mach 0.70
 /// and 0.72, strips 11-20 and 37-46 at 0.74, and 50 strips at 0.82; each
-/// row's `mach` is the grid's step.
+/// row's `mach` is the grid's step; (T1421) each row's `cdw` to the
+/// digits the recipe quotes.
 #[test]
 fn grid_json_recipe_numbers() {
     let dir = folder("json-recipe");
@@ -391,6 +392,17 @@ fn grid_json_recipe_numbers() {
     let mid: Vec<u64> = (11..=20).chain(37..=46).collect();
     assert_eq!(list(2), mid);
     assert_eq!(list(6).len(), 50);
+    // T1421: each row's cdw, to the recipe's digits (the CD rise
+    // `recipe_numbers` checks, which `grid_rows_hold_the_wave_drag_share`
+    // matches to 1e-12).
+    let cdw: Vec<f64> = rows.iter().map(|r| r["cdw"].as_f64().unwrap()).collect();
+    assert_eq!((cdw[0], cdw[1]), (0.0, 0.0));
+    assert_eq!(format!("{:.0e}", cdw[2]), "9e-8");
+    assert_eq!(format!("{:.5}", cdw[6]), "0.00084");
+    let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert!(page.contains("0 at Mach 0.70 and 0.72, 9e-8 at 0.74 and 0.00084 at 0.82"));
     std::fs::remove_dir_all(dir).unwrap();
 }
 

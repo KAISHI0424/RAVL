@@ -639,7 +639,9 @@ $ ravl grid b737.avl --polars b737-wing.polars --karman-tsien --wave-drag 0.95 -
 With `--json` each row also holds its `mach` and `critical_mach_strips`,
 the strips past their Korn critical Mach number at that state: none at
 Mach 0.70 and 0.72; at 0.74 the wing's strips 11-20 and 37-46 (mid-span); at 0.82 50 strips,
-nearly the whole wing and two pairs of tail strips:
+nearly the whole wing and two pairs of tail strips. Each row's `cdw` is
+the wave drag's share of CD there, the rise above without the second grid:
+0 at Mach 0.70 and 0.72, 9e-8 at 0.74 and 0.00084 at 0.82:
 
 ```console
 $ ravl grid b737.avl --polars b737-wing.polars --karman-tsien --wave-drag 0.95 --vary mach=0.70:0.82:7 --json -o b737-drag-rise.json

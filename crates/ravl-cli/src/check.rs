@@ -631,7 +631,8 @@ pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String
 /// as given and the counts of [`polars_text`]'s line (`sections_with_polar`,
 /// `sections`, `tables`) with the per-section `summary` (T1132:
 /// `ravl_aero::polar::SectionPolarSummary` as serde writes it) and the
-/// `uncovered_strips` of the text's note (T1176), or its stop
+/// `uncovered_strips` of the text's note (T1176) and whether it has the
+/// `swept` line (T1437), or its stop
 /// as `error` (`line`, `message`; a file that can't be read has line
 /// `null`). `true` when it stops (exit code 1).
 pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
@@ -653,6 +654,10 @@ pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
                 "summary": serde_json::to_value(&summary).expect("the summary serializes"),
                 // T1176: the strips no section polar covers (T1173).
                 "uncovered_strips": uncovered,
+                // T1437: the side file's `swept` line.
+                "swept": std::fs::read(side).is_ok_and(|b| {
+                    ravl_aero::polar::side_file_swept(&String::from_utf8_lossy(&b))
+                }),
             }),
             false,
         ),

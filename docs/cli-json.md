@@ -596,7 +596,7 @@ rules). The schema is `docs/schema/polars.schema.json`. For a copy of
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T1342): `true`; the tables were read with the Karman-Tsien rule at each strip's Mach number |
 | `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' cd |
 | `kappa` | number | Only with `--critical-mach` (T1377): the technology factor the strips' `mcr` use, 0.87 (conventional) or `--wave-drag`'s (T1362) |
-| `alphas` | array | One object per `--alpha` value, in the order given: `alpha` (degrees) and `strips` |
+| `alphas` | array | One object per `--alpha` value, in the order given: `alpha` (degrees) and `strips`, and with `--wave-drag` (T1428) `cdw`, the wave drag's share of CD at that alpha (through the sweep's own polar session, so a swept side file's too; `ravl solve --json`'s case `cdw` at the same state for an unswept one) |
 
 Each strip holds `strip` (its number, from 1), `re` (the Reynolds number),
 `mach`, `cl`, `cd` and `cm` (the strip's coefficients with the polars),

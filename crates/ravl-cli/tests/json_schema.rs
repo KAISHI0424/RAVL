@@ -2414,6 +2414,13 @@ fn wave_drag_key() {
             let cdw = rest.as_object_mut().unwrap().remove("cdw");
             assert_eq!(cdw, Some(json!(0.0)), "{args:?}");
         }
+        // T1428: and each alpha of ravl polars.
+        if *name == "polars" {
+            for a in rest["alphas"].as_array_mut().unwrap() {
+                let cdw = a.as_object_mut().unwrap().remove("cdw");
+                assert_eq!(cdw, Some(json!(0.0)), "{args:?}");
+            }
+        }
         if !rows.is_empty() {
             for row in rest[rows].as_array_mut().unwrap() {
                 let cdw = row.as_object_mut().unwrap().remove("cdw");

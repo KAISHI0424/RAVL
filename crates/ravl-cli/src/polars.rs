@@ -483,6 +483,21 @@ impl Sweep<'_> {
             if self.critical_mach {
                 v["kappa"] = crate::solve::number(self.kappa);
             }
+            // T1428: with --wave-drag, each alpha's wave drag share of CD
+            // (the session's own lookups and projection).
+            if self.wave.is_some() {
+                for (entry, p) in v["alphas"]
+                    .as_array_mut()
+                    .expect("alphas")
+                    .iter_mut()
+                    .zip(&points)
+                {
+                    let cdw = session
+                        .wave_drag_share(&prep, file, mesh, p, deldes)
+                        .map_err(|e| format!("run case {k} of {}: {e}", path.display()))?;
+                    entry["cdw"] = crate::solve::number(cdw);
+                }
+            }
             let mut t = v.to_string();
             t.push('\n');
             t

@@ -186,7 +186,8 @@ fn recipe_numbers() {
 /// mach=0.70:0.82:7`) written as a table and solved again through
 /// `--states` with the same switches gives the same CSV byte for byte, and
 /// each row solved alone (a one-row `--states` table) gives that row byte
-/// for byte.
+/// for byte; (T1422) with `--json` the rows read back hold the same `cdw`
+/// bit for bit.
 #[test]
 fn polar_mach_grid_reads_back() {
     let dir = folder("states");
@@ -223,6 +224,21 @@ fn polar_mach_grid_reads_back() {
         std::fs::write(dir.join("one.csv"), &one).unwrap();
         assert_eq!(run(&["--states", "one.csv"]), one);
     }
+    // T1422: the rows read back with --states hold the --vary grid's cdw
+    // bit for bit.
+    let cdw = |text: String| -> Vec<u64> {
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        v["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["cdw"].as_f64().unwrap().to_bits())
+            .collect()
+    };
+    let want = cdw(run(&["--vary", "mach=0.70:0.82:7", "--json"]));
+    assert_eq!(want.len(), 7);
+    assert!(want.iter().any(|&b| f64::from_bits(b) > 0.0));
+    assert_eq!(cdw(run(&["--states", "states.csv", "--json"])), want);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

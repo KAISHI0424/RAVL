@@ -934,7 +934,9 @@ pub enum Command {
         fast: bool,
         /// Solve each state with the section polars this side file names
         /// (its lines and polar CSVs, as ravl solve --polars reads them):
-        /// their drag and moments at each strip's Reynolds number
+        /// their drag and moments at each strip's Reynolds number; with
+        /// --json each row also holds clamped, critical_mach_strips,
+        /// near_critical_strips and, with --wave-drag, cdw
         #[arg(long, value_name = "FILE", conflicts_with = "fast")]
         polars: Option<PathBuf>,
         /// With --polars: the polar tables were measured at Mach 0; read

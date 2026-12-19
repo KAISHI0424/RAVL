@@ -278,3 +278,40 @@ fn a_table_read_back_solves_the_same_states() {
         }
     }
 }
+
+/// T1431: the `--polars` row of docs/cli.md's grid table (the option's
+/// help) names every per-row key grid.schema.json gives only with
+/// `--polars` (or `--polars` and `--wave-drag`).
+#[test]
+fn polars_help_names_the_row_keys() {
+    let schema: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(workspace_root().join("docs/schema/grid.schema.json")).unwrap(),
+    )
+    .unwrap();
+    let props = schema["$defs"]["row"]["properties"].as_object().unwrap();
+    let keys: Vec<&String> = props
+        .iter()
+        .filter(|(_, p)| {
+            p["description"]
+                .as_str()
+                .is_some_and(|d| d.starts_with("Only with --polars"))
+        })
+        .map(|(k, _)| k)
+        .collect();
+    assert_eq!(keys.len(), 4, "{keys:?}");
+    let cli = std::fs::read_to_string(workspace_root().join("docs/cli.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let grid = &cli[cli.find("## `ravl grid`").unwrap()..];
+    let row = grid
+        .lines()
+        .find(|l| l.starts_with("| `--polars` |"))
+        .unwrap();
+    for k in keys {
+        assert!(
+            row.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .any(|w| w == k),
+            "{k}: {row}"
+        );
+    }
+}

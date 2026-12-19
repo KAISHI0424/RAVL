@@ -412,22 +412,22 @@ Section polars measured at Mach 0 can be used at higher Mach numbers through the
 
 ## Critical Mach outputs per command
 
-Every command that names strips near or past their Korn critical Mach number takes `--kappa KAPPA` for the technology factor (default 0.87, `KAPPA_CONVENTIONAL`). With `--wave-drag KAPPA` the wave drag's kappa is used instead, and `--kappa` is refused next to it. Apart from `ravl polars`, `--kappa` needs `--karman-tsien`. "Two lines" are the stderr lines above: the strips past the critical Mach number, then the strips within 0.05 below it.
+Every command that names strips near or past their Korn critical Mach number takes `--kappa KAPPA` for the technology factor (default 0.87, `KAPPA_CONVENTIONAL`). With `--wave-drag KAPPA` the wave drag's kappa is used instead, and `--kappa` is refused next to it. Apart from `ravl polars`, `--kappa` needs `--karman-tsien`. "Two lines" are the stderr lines above: the strips past the critical Mach number, then the strips within 0.05 below it. The last column says where the JSON holds `cdw`, the wave drag's share of CD (or, for `ravl polars`, each strip's wave drag).
 
-| Command | stderr | JSON |
-| --- | --- | --- |
-| `ravl solve` | two lines per case | each case's `critical_mach_strips` and `near_critical_strips` (T1347, T1376) |
-| `ravl trim` | two lines per case | as `ravl solve` |
-| `ravl run` | two lines per case | as `ravl solve` |
-| `ravl derivs` | two lines per case (T1381) | each case's two lists (T1386) |
-| `ravl hinge` | two lines per case (T1381) | each case's two lists (T1386) |
-| `ravl shear` | two lines per case (T1381) | each case's two lists (T1386) |
-| `ravl loads` | two lines (T1381) | the two lists at the top (T1387) |
-| `ravl grid` | one line for all states and one band line (T1374) | each row's two lists (T1370, T1375) |
-| `ravl modes` | two lines per trimmed case (T1384) | each case's two lists (T1385) |
-| `ravl response` | two lines for its trimmed case (T1384) | `--json` (T1296): the two lists at the top (T1391) |
-| `ravl locus` | two lines per trimmed case (T1384) | `--json` (T1392): the two lists at the top (T1393) |
-| `ravl polars` | none | with `--critical-mach`, each row's `mcr` (and `cdw` with `--wave-drag`) and the top-level `kappa` (T1360, T1377); `--kappa` needs `--critical-mach` |
+| Command | stderr | JSON | `cdw` with `--wave-drag` |
+| --- | --- | --- | --- |
+| `ravl solve` | two lines per case | each case's `critical_mach_strips` and `near_critical_strips` (T1347, T1376) | each case's (T1412) |
+| `ravl trim` | two lines per case | as `ravl solve` | as `ravl solve` |
+| `ravl run` | two lines per case | as `ravl solve` | as `ravl solve` |
+| `ravl derivs` | two lines per case (T1381) | each case's two lists (T1386) | each case's (T1415) |
+| `ravl hinge` | two lines per case (T1381) | each case's two lists (T1386) | each case's (T1415) |
+| `ravl shear` | two lines per case (T1381) | each case's two lists (T1386) | each case's (T1415) |
+| `ravl loads` | two lines (T1381) | the two lists at the top (T1387) | at the top (T1417) |
+| `ravl grid` | one line for all states and one band line (T1374) | each row's two lists (T1370, T1375) | each row's (T1371) |
+| `ravl modes` | two lines per trimmed case (T1384) | each case's two lists (T1385) | each case's (T1418) |
+| `ravl response` | two lines for its trimmed case (T1384) | `--json` (T1296): the two lists at the top (T1391) | at the top (T1419) |
+| `ravl locus` | two lines per trimmed case (T1384) | `--json` (T1392): the two lists at the top (T1393) | at the top (T1419) |
+| `ravl polars` | none | with `--critical-mach`, each row's `mcr` (and `cdw` with `--wave-drag`) and the top-level `kappa` (T1360, T1377); `--kappa` needs `--critical-mach` | with `--critical-mach`, each row's, per strip (T1360) |
 
 ## Tests
 

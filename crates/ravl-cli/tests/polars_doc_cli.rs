@@ -166,3 +166,55 @@ fn wave_drag_section_names_every_json_key() {
         assert!(text.contains(&format!("`{k}`")), "{k} is not named");
     }
 }
+
+/// Whether any `properties` object in `v` (at any depth) defines `key`.
+fn defines(v: &serde_json::Value, key: &str) -> bool {
+    match v {
+        serde_json::Value::Object(m) => {
+            m.get("properties").and_then(|p| p.get(key)).is_some()
+                || m.values().any(|x| defines(x, key))
+        }
+        serde_json::Value::Array(a) => a.iter().any(|x| defines(x, key)),
+        _ => false,
+    }
+}
+
+/// T1420: the critical Mach table's `cdw` column marks exactly the
+/// commands whose JSON schema defines `cdw` (trim and run share
+/// solve.schema.json), and says "at the top" exactly where the schema
+/// defines it at its top level.
+#[test]
+fn cdw_column_matches_the_schemas() {
+    let page = read("docs/polars.md");
+    let start = page
+        .find("\n## Critical Mach outputs per command\n")
+        .expect("the section");
+    let rest = &page[start + 1..];
+    let end = rest[3..].find("\n## ").map_or(rest.len(), |e| e + 4);
+    let mut seen = 0;
+    for line in rest[..end].lines() {
+        let Some(row) = line.strip_prefix("| `ravl ") else {
+            continue;
+        };
+        let command = row.split('`').next().unwrap();
+        let cells: Vec<&str> = line.trim_end_matches(" |").split(" | ").collect();
+        assert_eq!(cells.len(), 4, "{line}");
+        let cell = cells[3];
+        let name = match command {
+            "trim" | "run" => "solve",
+            c => c,
+        };
+        let path = workspace_root().join(format!("docs/schema/{name}.schema.json"));
+        let schema: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let top = schema["properties"].get("cdw").is_some();
+        assert_eq!(cell != "none", defines(&schema, "cdw"), "{command}: {cell}");
+        if name == command {
+            assert_eq!(cell.contains("at the top"), top, "{command}: {cell}");
+        } else {
+            assert_eq!(cell, "as `ravl solve`", "{command}");
+        }
+        seen += 1;
+    }
+    assert_eq!(seen, 12);
+}

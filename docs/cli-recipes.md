@@ -610,6 +610,9 @@ the fin's strips 28 and 34 (the fin's only 8e-10); the inner wing's strip
 $ ravl polars test-polars.avl --alpha 4 --mach 0.7 --critical-mach --wave-drag 0.87 -o test-cdw.csv
 ```
 
+With `--json` (no `--critical-mach` needed), the alpha's own `cdw` is
+the wave drag's share of CD at that state: 0.02954.
+
 A Mach grid with both gives a drag-rise curve about the case's state:
 CD is the plain grid's at Mach 0.5 and rises faster with each step past
 the critical Mach:

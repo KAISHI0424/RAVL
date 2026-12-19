@@ -1838,6 +1838,10 @@ impl Model<'_> {
                         v["clamped"] = clamped_json(&s.clamps);
                     }
                     self.add_critical_json(s, &mut v)?;
+                    // T1415: and the wave drag's share of CD (T1412).
+                    if let Some(cdw) = self.wave_drag_share(s)? {
+                        v["cdw"] = number(cdw);
+                    }
                     Ok(v)
                 };
                 if self.listings.hinge {

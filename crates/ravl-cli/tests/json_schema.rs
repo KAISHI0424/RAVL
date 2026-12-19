@@ -2403,10 +2403,10 @@ fn wave_drag_key() {
         rest.as_object_mut().unwrap().remove("wave_drag");
         // T1371: grid rows carry the wave drag's share of CD too; at
         // test.avl's Mach 0 no strip passes its critical Mach, so it is 0.
-        // T1412: so do solve's cases.
+        // T1412, T1415: so do the cases of solve and the listings.
         let rows = match *name {
             "grid" => "rows",
-            "solve" => "cases",
+            "solve" | "derivs" | "hinge" | "shear" => "cases",
             _ => "",
         };
         if !rows.is_empty() {

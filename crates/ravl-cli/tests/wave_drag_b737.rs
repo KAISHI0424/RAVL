@@ -730,3 +730,39 @@ fn grid_rows_hold_the_wave_drag_share() {
     assert!(cdws.windows(2).skip(1).all(|r| r[1] > r[0]), "{cdws:?}");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1415: `ravl derivs`, `hinge` and `shear --json --polars --wave-drag`
+/// cases hold `cdw`, bit for bit `ravl solve`'s at the same case (b737's
+/// run case at Mach 0.78, where the wave drag is not zero), and none
+/// without the rule.
+#[test]
+fn listings_hold_the_wave_drag_share() {
+    let dir = folder("listings-cdw");
+    let run = std::fs::read_to_string(dir.join("b737.run")).unwrap();
+    let old = " Mach      =  0.700000";
+    assert!(run.contains(old));
+    std::fs::write(
+        dir.join("b737.run"),
+        run.replace(old, " Mach      =  0.780000"),
+    )
+    .unwrap();
+    let base = [
+        "b737.avl",
+        "--polars",
+        "b737.polars",
+        "--karman-tsien",
+        "--json",
+    ];
+    let case = |command: &str, extra: &[&str]| -> serde_json::Value {
+        json(&dir, &[&[command][..], &base, extra].concat())["cases"][0].clone()
+    };
+    let w = ["--wave-drag", "0.95"];
+    let want = case("solve", &w)["cdw"].as_f64().unwrap();
+    assert!(want > 0.0);
+    for command in ["derivs", "hinge", "shear"] {
+        let got = case(command, &w)["cdw"].as_f64().unwrap();
+        assert_eq!(got.to_bits(), want.to_bits(), "{command}");
+        assert!(case(command, &[]).get("cdw").is_none(), "{command}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -115,3 +115,54 @@ fn every_kappa_subcommand_has_a_row() {
     with.sort();
     assert_eq!(rows, with);
 }
+
+/// Every property, at any depth, whose description starts "Only with" and
+/// whose condition (the text before the first `:`) names `--wave-drag`.
+fn wave_drag_keys(v: &serde_json::Value, out: &mut Vec<String>) {
+    match v {
+        serde_json::Value::Object(m) => {
+            if let Some(serde_json::Value::Object(props)) = m.get("properties") {
+                for (name, p) in props {
+                    let d = p["description"].as_str().unwrap_or("");
+                    let condition = d.split(':').next().unwrap_or("");
+                    if d.starts_with("Only with") && condition.contains("--wave-drag") {
+                        out.push(name.clone());
+                    }
+                }
+            }
+            for x in m.values() {
+                wave_drag_keys(x, out);
+            }
+        }
+        serde_json::Value::Array(a) => a.iter().for_each(|x| wave_drag_keys(x, out)),
+        _ => {}
+    }
+}
+
+/// T1413: docs/polars.md's critical Mach section names (in backticks)
+/// every JSON key a schema gives only with `--wave-drag`, and there are
+/// such keys (`wave_drag`, `cdw`).
+#[test]
+fn wave_drag_section_names_every_json_key() {
+    let page = read("docs/polars.md");
+    let start = page
+        .find("\n## Critical Mach number per strip")
+        .expect("the section");
+    let rest = &page[start + 1..];
+    let text = &rest[..rest[3..].find("\n## ").map_or(rest.len(), |e| e + 4)];
+    let mut keys = Vec::new();
+    for e in std::fs::read_dir(workspace_root().join("docs/schema")).unwrap() {
+        let path = e.unwrap().path();
+        if path.extension().is_some_and(|x| x == "json") {
+            let v: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            wave_drag_keys(&v, &mut keys);
+        }
+    }
+    keys.sort();
+    keys.dedup();
+    assert_eq!(keys, ["cdw", "wave_drag"]);
+    for k in &keys {
+        assert!(text.contains(&format!("`{k}`")), "{k} is not named");
+    }
+}

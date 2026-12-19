@@ -1775,4 +1775,79 @@ mod tests {
         ));
         assert!(Cli::try_parse_from(["ravl", "mass", "--controls", "a.mass"]).is_err());
     }
+
+    /// T1436: every subcommand with `--polars` (but `ravl check`, which
+    /// only checks the side file) has `--karman-tsien`, `--wave-drag` and
+    /// `--kappa` with the shared help texts (T1433-T1435);
+    /// `ravl polars` (a sweep of the strips' polars, not a solve's) has its
+    /// own texts.
+    #[test]
+    fn polar_commands_share_the_option_help() {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                let cli = Cli::command();
+                let help = |c: &clap::Command, id: &str| -> Option<String> {
+                    c.get_arguments()
+                        .find(|a| a.get_long() == Some(id))
+                        .map(|a| a.get_help().map(ToString::to_string).unwrap_or_default())
+                };
+                let mut with = Vec::new();
+                let mut side_file_only = Vec::new();
+                for c in cli.get_subcommands() {
+                    if help(c, "polars").is_none() {
+                        continue;
+                    }
+                    let name = c.get_name();
+                    // `ravl polars` has its own texts (below).
+                    if name == "polars" {
+                        continue;
+                    }
+                    // `ravl check --polars` only checks the side file.
+                    if help(c, "karman-tsien").is_none() {
+                        side_file_only.push(name.to_string());
+                        continue;
+                    }
+                    with.push(name.to_string());
+                    let wave = if matches!(name, "solve" | "trim") {
+                        WAVE_DRAG_SOLVE_HELP
+                    } else {
+                        WAVE_DRAG_HELP
+                    };
+                    assert_eq!(help(c, "wave-drag").as_deref(), Some(wave), "{name}");
+                    assert_eq!(help(c, "kappa").as_deref(), Some(KAPPA_HELP), "{name}");
+                    assert_eq!(
+                        help(c, "karman-tsien").as_deref(),
+                        Some(KARMAN_TSIEN_HELP),
+                        "{name}"
+                    );
+                }
+                assert_eq!(side_file_only, ["check"]);
+                with.sort();
+                assert_eq!(
+                    with,
+                    [
+                        "derivs", "grid", "hinge", "loads", "locus", "modes", "response", "run",
+                        "shear", "solve", "trim"
+                    ]
+                );
+                let polars = cli.find_subcommand("polars").expect("ravl polars");
+                for id in ["wave-drag", "kappa", "karman-tsien"] {
+                    let h = help(polars, id).expect(id);
+                    assert!(
+                        ![
+                            WAVE_DRAG_HELP,
+                            WAVE_DRAG_SOLVE_HELP,
+                            KAPPA_HELP,
+                            KARMAN_TSIEN_HELP
+                        ]
+                        .contains(&h.as_str()),
+                        "{id}"
+                    );
+                }
+            })
+            .expect("spawn the check thread")
+            .join()
+            .unwrap_or_else(|e| std::panic::resume_unwind(e));
+    }
 }

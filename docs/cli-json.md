@@ -624,6 +624,7 @@ shortened (`...`):
 | `clamped` | array | Only with `--polars FILE`: the strips whose polar lookups went past a table's edge at the case's state, one object each (`strip`, and `cl`, `reynolds`, `mach` true for what was outside), as in the listings' JSON |
 | `critical_mach_strips` | array | Only with `--karman-tsien` (T1387): the strips (from 1) past their Korn critical Mach number at the case's state, as `ravl solve --json` gives them |
 | `near_critical_strips` | array | Only with `--karman-tsien` (T1387): the strips within 0.05 below their Korn critical Mach number, as `ravl solve --json` gives them |
+| `cdw` | number | Only with `--polars` and `--wave-drag` (T1417): Lock's wave drag's share of CD at the case's state, as `ravl solve --json` gives it (T1412) |
 | `resultant` | object | Only with `--resultant`: for each kind of load present (`surface`, `viscous`, `body`, `couple`) and for all of them (`total`), `force` and `moment` (about the reference point) summed, as the stderr lines give them (a couple adds its moment and no force; with `--polars` the `couple` entry is always there) |
 
 Each load holds `kind` (`surface`, `viscous`, `body`, or `couple` with

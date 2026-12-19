@@ -732,7 +732,7 @@ fn grid_rows_hold_the_wave_drag_share() {
 }
 
 /// T1415: `ravl derivs`, `hinge` and `shear --json --polars --wave-drag`
-/// cases hold `cdw`, bit for bit `ravl solve`'s at the same case (b737's
+/// cases (and, T1417, `ravl loads --json`'s top) hold `cdw`, bit for bit `ravl solve`'s at the same case (b737's
 /// run case at Mach 0.78, where the wave drag is not zero), and none
 /// without the rule.
 #[test]
@@ -764,5 +764,10 @@ fn listings_hold_the_wave_drag_share() {
         assert_eq!(got.to_bits(), want.to_bits(), "{command}");
         assert!(case(command, &[]).get("cdw").is_none(), "{command}");
     }
+    // T1417: `ravl loads --json` at its top.
+    let loads = |extra: &[&str]| json(&dir, &[&["loads"][..], &base, extra].concat());
+    let got = loads(&w)["cdw"].as_f64().unwrap();
+    assert_eq!(got.to_bits(), want.to_bits(), "loads");
+    assert!(loads(&[]).get("cdw").is_none(), "loads");
     std::fs::remove_dir_all(dir).unwrap();
 }

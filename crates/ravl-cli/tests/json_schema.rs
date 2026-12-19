@@ -2409,6 +2409,11 @@ fn wave_drag_key() {
             "solve" | "derivs" | "hinge" | "shear" => "cases",
             _ => "",
         };
+        // T1417: loads holds it at the top.
+        if *name == "loads" {
+            let cdw = rest.as_object_mut().unwrap().remove("cdw");
+            assert_eq!(cdw, Some(json!(0.0)), "{args:?}");
+        }
         if !rows.is_empty() {
             for row in rest[rows].as_array_mut().unwrap() {
                 let cdw = row.as_object_mut().unwrap().remove("cdw");

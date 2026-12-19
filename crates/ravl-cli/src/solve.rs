@@ -1839,7 +1839,7 @@ impl Model<'_> {
                     }
                     self.add_critical_json(s, &mut v)?;
                     // T1415: and the wave drag's share of CD (T1412).
-                    if let Some(cdw) = self.wave_drag_share(s)? {
+                    if let Some(cdw) = self.wave_drag_share(s.case, &s.point)? {
                         v["cdw"] = number(cdw);
                     }
                     Ok(v)
@@ -2070,7 +2070,7 @@ impl Model<'_> {
         self.add_critical_json(s, &mut case)?;
         // T1412: with --wave-drag, Lock's wave drag's share of CD (as T1371
         // gives grid rows).
-        if let Some(cdw) = self.wave_drag_share(s)? {
+        if let Some(cdw) = self.wave_drag_share(s.case, &s.point)? {
             case["cdw"] = number(cdw);
         }
         Ok(case)
@@ -2078,22 +2078,19 @@ impl Model<'_> {
 
     /// `--polars --wave-drag` (T1412): the wave drag's share of CD at the
     /// solved state (`ravl_aero::polar::wave_drag_share`, the solve's own
-    /// lookups and projection); `None` without the rule.
-    fn wave_drag_share(&self, s: &Solved) -> Result<Option<f64>, Stop> {
+    /// lookups and projection) of run case `case` at `point`; `None`
+    /// without the rule.
+    fn wave_drag_share(&self, case: usize, point: &OperatingPoint) -> Result<Option<f64>, Stop> {
         let Some(polars) = &self.polars else {
             return Ok(None);
         };
         if polars.span.wave_drag.is_none() {
             return Ok(None);
         }
-        let (file, mesh, p) = (self.file, self.mesh, &s.point);
-        let fail = |e: String| {
-            Stop::Error(format!(
-                "can't solve run case {} of {}: {e}",
-                s.case, self.name
-            ))
-        };
-        let reynolds = self.strip_reynolds(s.case, polars.scales)?;
+        let (file, mesh, p) = (self.file, self.mesh, point);
+        let fail =
+            |e: String| Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name));
+        let reynolds = self.strip_reynolds(case, polars.scales)?;
         let prep = ravl_aero::Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref)
             .map_err(|e| fail(e.to_string()))?;
         ravl_aero::polar::wave_drag_share(
@@ -2400,7 +2397,9 @@ impl Model<'_> {
             } else {
                 None
             };
-            self.loads_json(case, q, &csv, clamps, res.as_deref(), critical)
+            // T1417: with --wave-drag, its share of CD.
+            let cdw = self.wave_drag_share(case, point)?;
+            self.loads_json(case, q, &csv, clamps, res.as_deref(), (critical, cdw))
         } else {
             csv
         })
@@ -2419,7 +2418,7 @@ impl Model<'_> {
         csv: &str,
         clamps: &ravl_aero::polar::StripClamps,
         res: Option<&[Resultant]>,
-        critical: Option<CriticalLists>,
+        (critical, cdw): (Option<CriticalLists>, Option<f64>),
     ) -> String {
         let loads: Vec<Value> = csv
             .lines()
@@ -2469,6 +2468,10 @@ impl Model<'_> {
         // T1355: Lock's wave drag's kappa.
         if let Some(k) = self.listings.wave_drag {
             v["wave_drag"] = number(k);
+        }
+        // T1417: the wave drag's share of CD (T1412).
+        if let Some(cdw) = cdw {
+            v["cdw"] = number(cdw);
         }
         if let Some(p) = &self.listings.polars {
             v["polars"] = Value::String(p.display().to_string());

@@ -249,7 +249,8 @@ pub enum Command {
         /// strip's Korn critical Mach number (its cl, thickness ratio and
         /// quarter-chord sweep), to its profile drag; KAPPA is Korn's
         /// technology factor, 0.87 for a conventional section and 0.95 for
-        /// a supercritical one (RAVL's own)
+        /// a supercritical one (RAVL's own); with --json, cdw is its share
+        /// of CD
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
         wave_drag: Option<f64>,
         /// With --karman-tsien: the technology factor of the critical Mach
@@ -398,7 +399,7 @@ pub enum Command {
         /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
         /// critical Mach number, to its profile drag (with --polars); KAPPA is
         /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
-        /// (RAVL's own)
+        /// (RAVL's own); with --json, cdw is its share of CD
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
         wave_drag: Option<f64>,
         /// With --karman-tsien: the technology factor of the critical Mach
@@ -473,7 +474,7 @@ pub enum Command {
         /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
         /// critical Mach number, to its profile drag (with --polars); KAPPA is
         /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
-        /// (RAVL's own)
+        /// (RAVL's own); with --json, cdw is its share of CD
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
         wave_drag: Option<f64>,
         /// With --karman-tsien: the technology factor of the critical Mach
@@ -562,7 +563,7 @@ pub enum Command {
         /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
         /// critical Mach number, to its profile drag (with --polars); KAPPA is
         /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
-        /// (RAVL's own)
+        /// (RAVL's own); with --json, cdw is its share of CD
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
         wave_drag: Option<f64>,
         /// With --karman-tsien: the technology factor of the critical Mach
@@ -655,7 +656,8 @@ pub enum Command {
         /// strip's Korn critical Mach number (its cl, thickness ratio and
         /// quarter-chord sweep), to its profile drag; KAPPA is Korn's
         /// technology factor, 0.87 for a conventional section and 0.95 for
-        /// a supercritical one (RAVL's own)
+        /// a supercritical one (RAVL's own); with --json, cdw is its share
+        /// of CD
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
         wave_drag: Option<f64>,
         /// With --karman-tsien: the technology factor of the critical Mach
@@ -741,7 +743,7 @@ pub enum Command {
         /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
         /// critical Mach number, to its profile drag (with --polars); KAPPA is
         /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
-        /// (RAVL's own)
+        /// (RAVL's own); with --json, cdw is its share of CD
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
         wave_drag: Option<f64>,
         /// With --karman-tsien: the technology factor of the critical Mach
@@ -791,7 +793,7 @@ pub enum Command {
         /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
         /// critical Mach number, to its profile drag (with --polars); KAPPA is
         /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
-        /// (RAVL's own)
+        /// (RAVL's own); with --json, cdw is its share of CD
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
         wave_drag: Option<f64>,
         /// With --karman-tsien: the technology factor of the critical Mach
@@ -855,7 +857,7 @@ pub enum Command {
         /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
         /// critical Mach number, to its profile drag (with --polars); KAPPA is
         /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
-        /// (RAVL's own)
+        /// (RAVL's own); with --json, cdw is its share of CD
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
         wave_drag: Option<f64>,
         /// With --karman-tsien: the technology factor of the critical Mach
@@ -947,7 +949,7 @@ pub enum Command {
         /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
         /// critical Mach number, to its profile drag (with --polars); KAPPA is
         /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
-        /// (RAVL's own)
+        /// (RAVL's own); with --json, cdw is its share of CD
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
         wave_drag: Option<f64>,
         /// With --karman-tsien: the technology factor of the critical Mach
@@ -1061,7 +1063,7 @@ pub enum Command {
         /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
         /// critical Mach number, to its profile drag (with --polars); KAPPA is
         /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
-        /// (RAVL's own)
+        /// (RAVL's own); with --json, cdw is its share of CD
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
         wave_drag: Option<f64>,
         /// With --karman-tsien: the technology factor of the critical Mach
@@ -1146,7 +1148,7 @@ pub enum Command {
         /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
         /// critical Mach number, to its profile drag (with --polars); KAPPA is
         /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
-        /// (RAVL's own)
+        /// (RAVL's own); with --json, cdw is its share of CD
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
         wave_drag: Option<f64>,
         /// With --karman-tsien: the technology factor of the critical Mach
@@ -1198,7 +1200,7 @@ pub enum Command {
         /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
         /// critical Mach number, to its profile drag; KAPPA is
         /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
-        /// (RAVL's own)
+        /// (RAVL's own); with --json, each alpha's cdw is its share of CD
         #[arg(long = "wave-drag", value_name = "KAPPA", value_parser = positive)]
         wave_drag: Option<f64>,
         /// Add a last column mcr: each row's critical Mach number from

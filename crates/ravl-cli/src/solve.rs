@@ -779,7 +779,9 @@ fn polar_loads(
 /// built, every strip whose lookups clamped at any state (what clamped,
 /// joined over the states), and each state's own clamped strips (T1172;
 /// none for a failed state). The side file's own stops (the strips'
-/// spacing) end the whole grid.
+/// spacing) end the whole grid. With `cdw` (T1371), each solved state's
+/// wave drag share of CDvis too (`ravl_aero::polar::wave_drag_share`,
+/// from the same setup).
 fn polar_grid(
     file: &AvlFile,
     mesh: &ravl_geom::mesh::Mesh,
@@ -787,8 +789,9 @@ fn polar_grid(
     deldes: &[f64],
     span: &ravl_aero::polar::SpanPolars,
     reynolds: &[f64],
+    cdw: bool,
 ) -> Result<PolarGrid, ravl_aero::polar::PolarSolveError> {
-    use ravl_aero::polar::{PolarSolveError, solve_with_span_polars_clamps};
+    use ravl_aero::polar::{PolarSolveError, solve_with_span_polars_clamps, wave_drag_share};
     use rayon::prelude::*;
     let key = |p: &OperatingPoint| (p.mach.to_bits(), p.xyz_ref.map(f64::to_bits));
     let mut groups: Vec<GridGroup> = Vec::new();
@@ -823,6 +826,22 @@ fn polar_grid(
                             Some(span),
                             reynolds,
                         );
+                        let r = r.and_then(|(s, c)| {
+                            let share = if cdw {
+                                Some(wave_drag_share(
+                                    &prep,
+                                    file,
+                                    mesh,
+                                    &points[k],
+                                    deldes,
+                                    Some(span),
+                                    reynolds,
+                                )?)
+                            } else {
+                                None
+                            };
+                            Ok((s, c, share))
+                        });
                         (k, r)
                     })
                     .collect(),
@@ -832,13 +851,14 @@ fn polar_grid(
         .collect();
     let mut clamped: Vec<(usize, ravl_aero::polar::Clamped)> = Vec::new();
     let mut each: Vec<ravl_aero::polar::StripClamps> = vec![Vec::new(); points.len()];
+    let mut shares: Vec<Option<f64>> = vec![None; points.len()];
     for (k, r) in solved {
         let r = match r {
             Err(PolarSolveError::Solve(e)) => Err(e),
             Err(e) => return Err(e),
             Ok(r) => Ok(r),
         };
-        if let Ok((_, clamps)) = &r {
+        if let Ok((_, clamps, _)) = &r {
             for &(strip, c) in clamps {
                 match clamped.iter_mut().find(|(s, _)| *s == strip) {
                     Some((_, all)) => {
@@ -850,8 +870,9 @@ fn polar_grid(
                 }
             }
         }
-        results[k] = Some(r.map(|(s, c)| {
+        results[k] = Some(r.map(|(s, c, share)| {
             each[k] = c;
+            shares[k] = share;
             s
         }));
     }
@@ -860,7 +881,7 @@ fn polar_grid(
         .into_iter()
         .map(|r| r.expect("every state solved"))
         .collect();
-    Ok((results, groups.len(), clamped, each))
+    Ok((results, groups.len(), clamped, each, shares))
 }
 
 /// `--polars --json` (T1171, T1172): one object per clamped strip (from
@@ -881,26 +902,37 @@ pub(crate) fn clamped_json(clamps: &ravl_aero::polar::StripClamps) -> Value {
 
 /// `ravl grid --polars`'s extras for the JSON rows: each state's clamped
 /// strips (T1172) and its strips past Korn's critical Mach (T1370) and in
-/// the band below it (T1375).
+/// the band below it (T1375), and with `--wave-drag` its wave drag's
+/// share of CDvis (T1371).
 type GridPolarExtras = (
     Vec<ravl_aero::polar::StripClamps>,
     Vec<(Vec<usize>, Vec<usize>)>,
+    Vec<Option<f64>>,
 );
 
 /// What [`polar_grid`] returns: the states' solutions, the setups built
-/// and the clamped strips, joined and per state.
+/// and the clamped strips, joined and per state, and each state's wave
+/// drag share of CDvis (T1371; `None` unless asked for and solved).
 type PolarGrid = (
     Vec<Result<ravl_aero::Solution, ravl_aero::SolveError>>,
     usize,
     ravl_aero::polar::StripClamps,
     Vec<ravl_aero::polar::StripClamps>,
+    Vec<Option<f64>>,
 );
 /// A setup's key in [`polar_grid`] (Mach number and reference point
 /// bits) and the states it serves.
 type GridGroup = ((u64, [u64; 3]), Vec<usize>);
-/// One state of [`polar_grid`]: its solution and clamped strips.
-type PolarState =
-    Result<(ravl_aero::Solution, ravl_aero::polar::StripClamps), ravl_aero::polar::PolarSolveError>;
+/// One state of [`polar_grid`]: its solution, clamped strips and wave
+/// drag share.
+type PolarState = Result<
+    (
+        ravl_aero::Solution,
+        ravl_aero::polar::StripClamps,
+        Option<f64>,
+    ),
+    ravl_aero::polar::PolarSolveError,
+>;
 
 /// `--polars` (T1100): the strips (numbered from 1, runs as `a-b`) whose
 /// polar lookups went past a table's edge, by what was outside: the lift
@@ -2467,7 +2499,9 @@ impl Model<'_> {
             // T1104: each state with the section polars, as `solve --polars`.
             Some(polars) => {
                 let reynolds = self.strip_reynolds(case, polars.scales)?;
-                let (results, setups, clamps, each) = self
+                // T1371: the wave drag's share of CDvis, for the JSON rows.
+                let cdw = g.json && polars.span.wave_drag.is_some();
+                let (results, setups, clamps, each, shares) = self
                     .timed(GRID_STAGE, || {
                         polar_grid(
                             file,
@@ -2476,6 +2510,7 @@ impl Model<'_> {
                             &self.deldes,
                             &polars.span,
                             &reynolds,
+                            cdw,
                         )
                     })
                     .map_err(|e| {
@@ -2496,7 +2531,7 @@ impl Model<'_> {
                         Err(_) => Ok((Vec::new(), Vec::new())),
                     })
                     .collect::<Result<Vec<_>, Stop>>()?;
-                (results, setups, Some((each, critical)))
+                (results, setups, Some((each, critical, shares)))
             }
             None => {
                 let (results, setups) = self.timed(GRID_STAGE, || {
@@ -2622,13 +2657,18 @@ impl Model<'_> {
                     row["mach"] = number(m);
                 }
                 // T1172: with `--polars`, the state's clamped strips.
-                if let Some((c, critical)) = clamps {
+                if let Some((c, critical, shares)) = clamps {
                     row["clamped"] = clamped_json(&c[k]);
                     // T1370: the strips past Korn's critical Mach there
                     // (empty without --karman-tsien).
                     row["critical_mach_strips"] = json!(critical[k].0);
                     // T1375: the strips within CRITICAL_BAND below theirs.
                     row["near_critical_strips"] = json!(critical[k].1);
+                    // T1371: with --wave-drag, Lock's wave drag's share of
+                    // CDvis (the same lookups and projection as CD's).
+                    if let Some(cdw) = shares[k] {
+                        row["cdw"] = number(cdw);
+                    }
                 }
                 row
             })

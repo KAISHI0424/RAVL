@@ -679,3 +679,48 @@ fn grid_kappa_matches_solve() {
     assert!(changed > 0);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1371: `ravl grid --json --polars --wave-drag` rows hold `cdw`, the
+/// wave drag's share of CD: on the b737 Mach grid 0.70-0.82 each row's
+/// cdw equals the CD rise over the same grid without `--wave-drag` to
+/// 1e-12 of the rise (plus 1e-15 of CD for the rows that don't rise: zero
+/// there, bit for bit), it grows with every step past 0.72, and the key is
+/// absent without the rule.
+#[test]
+fn grid_rows_hold_the_wave_drag_share() {
+    let dir = folder("cdw");
+    let grid = |extra: &[&str]| -> serde_json::Value {
+        let base = [
+            "grid",
+            "b737.avl",
+            "--polars",
+            "b737.polars",
+            "--karman-tsien",
+            "--vary",
+            "mach=0.70:0.82:7",
+            "--json",
+            "-q",
+        ];
+        json(&dir, &[&base[..], extra].concat())
+    };
+    let (plain, waved) = (grid(&[]), grid(&["--wave-drag", "0.95"]));
+    let (plain, waved) = (
+        plain["rows"].as_array().unwrap(),
+        waved["rows"].as_array().unwrap(),
+    );
+    assert_eq!(plain.len(), 7);
+    assert!(plain.iter().all(|r| r.get("cdw").is_none()));
+    let mut cdws = Vec::new();
+    for (p, w) in plain.iter().zip(waved) {
+        let cd = |r: &serde_json::Value| r["outputs"]["CD"].as_f64().unwrap();
+        let rise = cd(w) - cd(p);
+        let cdw = w["cdw"].as_f64().unwrap();
+        let tol = 1e-12 * rise.abs() + 1e-15 * cd(p);
+        assert!((cdw - rise).abs() <= tol, "{cdw} {rise}");
+        cdws.push(cdw);
+    }
+    assert_eq!(cdws[0], 0.0);
+    assert_eq!(cdws[1], 0.0);
+    assert!(cdws.windows(2).skip(1).all(|r| r[1] > r[0]), "{cdws:?}");
+    std::fs::remove_dir_all(dir).unwrap();
+}

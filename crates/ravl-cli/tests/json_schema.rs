@@ -2401,6 +2401,14 @@ fn wave_drag_key() {
         assert_eq!(check_against(&waved, &s), None, "{args:?}");
         let mut rest = waved.clone();
         rest.as_object_mut().unwrap().remove("wave_drag");
+        // T1371: grid rows carry the wave drag's share of CD too; at
+        // test.avl's Mach 0 no strip passes its critical Mach, so it is 0.
+        if *name == "grid" {
+            for row in rest["rows"].as_array_mut().unwrap() {
+                let cdw = row.as_object_mut().unwrap().remove("cdw");
+                assert_eq!(cdw, Some(json!(0.0)), "{args:?}");
+            }
+        }
         assert!(rest == plain, "{args:?}: only the key differs");
         let mut bad = waved.clone();
         bad["wave_drag"] = json!("0.87");

@@ -561,7 +561,11 @@ the strips past Korn's critical Mach at that state, as `ravl solve --json`
 gives them for a case (T1347); empty without the rule or for a failed
 state. Next to it, `near_critical_strips` (T1375) names the strips within
 0.05 below their critical Mach number there (drag rise is near), as the
-solve's second warning line does.
+solve's second warning line does. With `--wave-drag` too (T1371) each
+solved row holds `cdw`: Lock's wave drag's share of `CD` at that state,
+the strips' wave drag taken through the same lookups and projection as
+the solve's CDvis, so it equals the rise of `CD` over the same grid
+without `--wave-drag`.
 
 ## `ravl polars --json <file.avl> --alpha ...` (T1166)
 

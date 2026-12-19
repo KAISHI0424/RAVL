@@ -457,6 +457,17 @@ v["series"]["theta"])` draws the pitch angle, which is -0.0849 rad after
 1 s; the locus's first pair `v["series"]["re1"]`, `v["series"]["im1"]` is
 -86.88 +- 86.42i at 30 (the run case's speed units).
 
+`tools/plot/plot_json.py` (matplotlib, not part of RAVL's build) plots
+either file: a response's columns against `t` (every state by default),
+or a locus's modes in the complex plane:
+
+```text
+ravl response test-polars.avl --control elevator --step 1 --time 1 --json -q > r.json
+python3 tools/plot/plot_json.py r.json theta q
+ravl locus test-polars.avl --speed 20:40:3 --json -q > l.json
+python3 tools/plot/plot_json.py l.json
+```
+
 `ravl polars` writes every strip's polar over an alpha sweep, about the
 run case's state (trimmed with the polars when the case needs trim): each
 strip's Reynolds and Mach number, alpha, cl, cd and cm, and its section

@@ -416,3 +416,33 @@ fn json_plot_recipe_numbers() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1411: every `tools/...` path docs/cli-recipes.md names exists, and the
+/// JSON plot recipe names tools/plot/plot_json.py with a response and a
+/// locus command line.
+#[test]
+fn recipe_tools_paths_exist() {
+    let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut paths: Vec<&str> = Vec::new();
+    for (k, _) in page.match_indices("tools/") {
+        if k > 0 && page.as_bytes()[k - 1].is_ascii_alphanumeric() {
+            continue;
+        }
+        let end = page[k..]
+            .find(|c: char| !(c.is_ascii_alphanumeric() || "/_.-".contains(c)))
+            .map_or(page.len(), |e| k + e);
+        paths.push(page[k..end].trim_end_matches('.'));
+    }
+    assert!(paths.contains(&"tools/plot/plot_json.py"), "{paths:?}");
+    for p in &paths {
+        assert!(workspace_root().join(p).exists(), "{p} is missing");
+    }
+    let runs = |args: &str| {
+        page.lines()
+            .any(|l| l == format!("python3 tools/plot/plot_json.py {args}"))
+    };
+    assert!(runs("r.json theta q") && runs("l.json"));
+    assert!(page.contains("--json -q > r.json") && page.contains("--json -q > l.json"));
+}

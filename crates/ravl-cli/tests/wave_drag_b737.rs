@@ -793,3 +793,61 @@ fn listings_hold_the_wave_drag_share() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1416: on the b737 grid with `--polars --karman-tsien --wave-drag`,
+/// `--derivatives` leaves every row's `cdw` bit for bit the same, and a
+/// state that fails to solve (Mach 1.2, past Prandtl-Glauert) has no
+/// `cdw` while the solved one keeps its own.
+#[test]
+fn grid_cdw_with_derivatives_and_failed_states() {
+    let dir = folder("cdw-edges");
+    let run = |vary: &str, extra: &[&str]| -> (Option<i32>, serde_json::Value) {
+        let base = [
+            "grid",
+            "b737.avl",
+            "--polars",
+            "b737.polars",
+            "--karman-tsien",
+            "--wave-drag",
+            "0.95",
+            "--vary",
+            vary,
+            "--json",
+            "-q",
+        ];
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args([&base[..], extra].concat())
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            serde_json::from_slice(&out.stdout).unwrap(),
+        )
+    };
+    let cdw = |v: &serde_json::Value| -> Vec<Option<u64>> {
+        v["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r.get("cdw").map(|c| c.as_f64().unwrap().to_bits()))
+            .collect()
+    };
+    let (code, plain) = run("mach=0.74:0.82:3", &[]);
+    assert_eq!(code, Some(0));
+    let (code, with) = run("mach=0.74:0.82:3", &["--derivatives"]);
+    assert_eq!(code, Some(0));
+    assert!(with["rows"][0]["derivatives"].is_object());
+    let want = cdw(&plain);
+    assert_eq!(want.len(), 3);
+    assert!(want.iter().all(Option::is_some));
+    assert_eq!(cdw(&with), want);
+    let (code, failed) = run("mach=0.78:1.2:2", &[]);
+    assert_eq!(code, Some(1));
+    let rows = failed["rows"].as_array().unwrap();
+    assert!(rows[0]["error"].is_null() && rows[1]["error"].is_string());
+    assert!(rows[0]["cdw"].as_f64().unwrap() > 0.0);
+    assert!(rows[1].get("cdw").is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}

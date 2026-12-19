@@ -572,7 +572,8 @@ solve's second warning line does. With `--wave-drag` too (T1371) each
 solved row holds `cdw`: Lock's wave drag's share of `CD` at that state,
 the strips' wave drag taken through the same lookups and projection as
 the solve's CDvis, so it equals the rise of `CD` over the same grid
-without `--wave-drag`.
+without `--wave-drag`; `--derivatives` does not change it, and a state
+that failed to solve has none (T1416).
 
 ## `ravl polars --json <file.avl> --alpha ...` (T1166)
 

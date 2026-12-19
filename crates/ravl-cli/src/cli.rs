@@ -28,6 +28,13 @@ pub const LONG_VERSION: &str = concat!(
     "\nThere is NO WARRANTY, to the extent permitted by law."
 );
 
+/// `--wave-drag`'s help on the polar commands (T1433: one text, so the
+/// copies cannot drift).
+const WAVE_DRAG_HELP: &str = "Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (RAVL's own); with --json, cdw is its share of CD";
+
+/// `--wave-drag`'s longer help on `ravl solve` and `ravl trim`.
+const WAVE_DRAG_SOLVE_HELP: &str = "With --polars: add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number (its cl, thickness ratio and quarter-chord sweep), to its profile drag; KAPPA is Korn's technology factor, 0.87 for a conventional section and 0.95 for a supercritical one (RAVL's own); with --json, cdw is its share of CD";
+
 #[derive(Debug, Parser)]
 #[command(
     name = "ravl",
@@ -245,13 +252,7 @@ pub enum Command {
         /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
         #[arg(long = "karman-tsien", requires = "polars")]
         karman_tsien: bool,
-        /// With --polars: add Lock's wave drag, 20 (M - M_cr)^4 above each
-        /// strip's Korn critical Mach number (its cl, thickness ratio and
-        /// quarter-chord sweep), to its profile drag; KAPPA is Korn's
-        /// technology factor, 0.87 for a conventional section and 0.95 for
-        /// a supercritical one (RAVL's own); with --json, cdw is its share
-        /// of CD
-        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_SOLVE_HELP)]
         wave_drag: Option<f64>,
         /// With --karman-tsien: the technology factor of the critical Mach
         /// checks (the warnings and the JSON's strip lists) without
@@ -396,11 +397,7 @@ pub enum Command {
         /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
         #[arg(long = "karman-tsien", requires = "polars")]
         karman_tsien: bool,
-        /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
-        /// critical Mach number, to its profile drag (with --polars); KAPPA is
-        /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
-        /// (RAVL's own); with --json, cdw is its share of CD
-        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]
         wave_drag: Option<f64>,
         /// With --karman-tsien: the technology factor of the critical Mach
         /// checks (the warnings and the JSON's strip lists) without
@@ -471,11 +468,7 @@ pub enum Command {
         /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
         #[arg(long = "karman-tsien", requires = "polars")]
         karman_tsien: bool,
-        /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
-        /// critical Mach number, to its profile drag (with --polars); KAPPA is
-        /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
-        /// (RAVL's own); with --json, cdw is its share of CD
-        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]
         wave_drag: Option<f64>,
         /// With --karman-tsien: the technology factor of the critical Mach
         /// checks (the warnings and the JSON's strip lists) without
@@ -560,11 +553,7 @@ pub enum Command {
         /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
         #[arg(long = "karman-tsien", requires = "polars")]
         karman_tsien: bool,
-        /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
-        /// critical Mach number, to its profile drag (with --polars); KAPPA is
-        /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
-        /// (RAVL's own); with --json, cdw is its share of CD
-        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]
         wave_drag: Option<f64>,
         /// With --karman-tsien: the technology factor of the critical Mach
         /// checks (the warnings and the JSON's strip lists) without
@@ -652,13 +641,7 @@ pub enum Command {
         /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
         #[arg(long = "karman-tsien", requires = "polars")]
         karman_tsien: bool,
-        /// With --polars: add Lock's wave drag, 20 (M - M_cr)^4 above each
-        /// strip's Korn critical Mach number (its cl, thickness ratio and
-        /// quarter-chord sweep), to its profile drag; KAPPA is Korn's
-        /// technology factor, 0.87 for a conventional section and 0.95 for
-        /// a supercritical one (RAVL's own); with --json, cdw is its share
-        /// of CD
-        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_SOLVE_HELP)]
         wave_drag: Option<f64>,
         /// With --karman-tsien: the technology factor of the critical Mach
         /// checks (the warnings and the JSON's strip lists) without
@@ -740,11 +723,7 @@ pub enum Command {
         /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
         #[arg(long = "karman-tsien", requires = "polars")]
         karman_tsien: bool,
-        /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
-        /// critical Mach number, to its profile drag (with --polars); KAPPA is
-        /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
-        /// (RAVL's own); with --json, cdw is its share of CD
-        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]
         wave_drag: Option<f64>,
         /// With --karman-tsien: the technology factor of the critical Mach
         /// checks (the warnings and the JSON's strip lists) without
@@ -790,11 +769,7 @@ pub enum Command {
         /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
         #[arg(long = "karman-tsien", requires = "polars")]
         karman_tsien: bool,
-        /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
-        /// critical Mach number, to its profile drag (with --polars); KAPPA is
-        /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
-        /// (RAVL's own); with --json, cdw is its share of CD
-        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]
         wave_drag: Option<f64>,
         /// With --karman-tsien: the technology factor of the critical Mach
         /// checks (the warnings and the JSON's strip lists) without
@@ -854,11 +829,7 @@ pub enum Command {
         /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
         #[arg(long = "karman-tsien", requires = "polars")]
         karman_tsien: bool,
-        /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
-        /// critical Mach number, to its profile drag (with --polars); KAPPA is
-        /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
-        /// (RAVL's own); with --json, cdw is its share of CD
-        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]
         wave_drag: Option<f64>,
         /// With --karman-tsien: the technology factor of the critical Mach
         /// checks (the warnings and the JSON's strip lists) without
@@ -946,11 +917,7 @@ pub enum Command {
         /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
         #[arg(long = "karman-tsien", requires = "polars")]
         karman_tsien: bool,
-        /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
-        /// critical Mach number, to its profile drag (with --polars); KAPPA is
-        /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
-        /// (RAVL's own); with --json, cdw is its share of CD
-        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]
         wave_drag: Option<f64>,
         /// With --karman-tsien: the technology factor of the critical Mach
         /// checks (the warnings and the JSON's strip lists) without
@@ -1060,11 +1027,7 @@ pub enum Command {
         /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
         #[arg(long = "karman-tsien", requires = "polars")]
         karman_tsien: bool,
-        /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
-        /// critical Mach number, to its profile drag (with --polars); KAPPA is
-        /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
-        /// (RAVL's own); with --json, cdw is its share of CD
-        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]
         wave_drag: Option<f64>,
         /// With --karman-tsien: the technology factor of the critical Mach
         /// checks (the warnings and the JSON's strip lists) without
@@ -1145,11 +1108,7 @@ pub enum Command {
         /// strip's cl taken back to Mach 0, cm corrected; RAVL's own)
         #[arg(long = "karman-tsien", requires = "polars")]
         karman_tsien: bool,
-        /// Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn
-        /// critical Mach number, to its profile drag (with --polars); KAPPA is
-        /// Korn's technology factor, 0.87 conventional, 0.95 supercritical
-        /// (RAVL's own); with --json, cdw is its share of CD
-        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive)]
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]
         wave_drag: Option<f64>,
         /// With --karman-tsien: the technology factor of the critical Mach
         /// checks (the warnings and the JSON's strip lists) without

@@ -311,6 +311,10 @@ Each case holds:
 - `near_critical_strips` (T1376), only with `--karman-tsien`: the strips
   within 0.05 below their critical Mach number (drag rise is near), the
   strips the second stderr warning names; empty when none is;
+- `cdw` (T1412), only with `--polars` and `--wave-drag`: Lock's wave
+  drag's share of `CD` at the solved state, the strips' wave drag through
+  the same lookups and projection as `CDvis`, so it equals the rise of
+  `CDvis` over the same solve without `--wave-drag`;
 - each strip: `number` (from 1, across surfaces), `Xle`, `Yle`, `Zle`,
   `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`,
   `cm_LE` (the FS listing's columns) and `xcp` (`0.25 - cm_c4/cl`, or 999

@@ -2064,7 +2064,45 @@ impl Model<'_> {
             case["clamped"] = clamped_json(&s.clamps);
         }
         self.add_critical_json(s, &mut case)?;
+        // T1412: with --wave-drag, Lock's wave drag's share of CD (as T1371
+        // gives grid rows).
+        if let Some(cdw) = self.wave_drag_share(s)? {
+            case["cdw"] = number(cdw);
+        }
         Ok(case)
+    }
+
+    /// `--polars --wave-drag` (T1412): the wave drag's share of CD at the
+    /// solved state (`ravl_aero::polar::wave_drag_share`, the solve's own
+    /// lookups and projection); `None` without the rule.
+    fn wave_drag_share(&self, s: &Solved) -> Result<Option<f64>, Stop> {
+        let Some(polars) = &self.polars else {
+            return Ok(None);
+        };
+        if polars.span.wave_drag.is_none() {
+            return Ok(None);
+        }
+        let (file, mesh, p) = (self.file, self.mesh, &s.point);
+        let fail = |e: String| {
+            Stop::Error(format!(
+                "can't solve run case {} of {}: {e}",
+                s.case, self.name
+            ))
+        };
+        let reynolds = self.strip_reynolds(s.case, polars.scales)?;
+        let prep = ravl_aero::Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref)
+            .map_err(|e| fail(e.to_string()))?;
+        ravl_aero::polar::wave_drag_share(
+            &prep,
+            file,
+            mesh,
+            p,
+            &self.deldes,
+            Some(&polars.span),
+            &reynolds,
+        )
+        .map(Some)
+        .map_err(|e| fail(e.to_string()))
     }
 
     /// With `--karman-tsien`, a case's JSON gets the strips past Korn's

@@ -11,7 +11,8 @@
 //!   critical Mach (JSON `critical_mach_strips`), and there are some on
 //!   both wing halves;
 //! - CDvis rises by the strips' rises weighted with their areas over Sref
-//!   to 1e-12.
+//!   to 1e-12, and (T1412) the case's JSON `cdw` is that rise to 1e-12 of
+//!   it.
 
 use std::path::{Path, PathBuf};
 
@@ -126,6 +127,11 @@ fn b737_wing_rises_by_the_law() {
     let change = cdvis(&waved) - cdvis(&plain);
     assert!(change > 0.0);
     assert!((change - sum).abs() <= 1e-12, "{change} {sum}");
+    // T1412: the case's cdw is that rise to 1e-12 of it, and only with
+    // the rule.
+    assert!(plain["cases"][0].get("cdw").is_none());
+    let cdw = waved["cases"][0]["cdw"].as_f64().unwrap();
+    assert!((cdw - change).abs() <= 1e-12 * change, "{cdw} {change}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 

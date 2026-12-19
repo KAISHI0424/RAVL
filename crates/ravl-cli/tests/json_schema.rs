@@ -2403,8 +2403,14 @@ fn wave_drag_key() {
         rest.as_object_mut().unwrap().remove("wave_drag");
         // T1371: grid rows carry the wave drag's share of CD too; at
         // test.avl's Mach 0 no strip passes its critical Mach, so it is 0.
-        if *name == "grid" {
-            for row in rest["rows"].as_array_mut().unwrap() {
+        // T1412: so do solve's cases.
+        let rows = match *name {
+            "grid" => "rows",
+            "solve" => "cases",
+            _ => "",
+        };
+        if !rows.is_empty() {
+            for row in rest[rows].as_array_mut().unwrap() {
                 let cdw = row.as_object_mut().unwrap().remove("cdw");
                 assert_eq!(cdw, Some(json!(0.0)), "{args:?}");
             }

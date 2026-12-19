@@ -1672,7 +1672,15 @@ mod tests {
 
     #[test]
     fn cli_definition_is_valid() {
-        Cli::command().debug_assert();
+        // Building the whole command tree overflowed the test thread's
+        // 2 MiB stack in debug builds (CI on #708); `ravl` itself runs on
+        // a 64 MiB thread (main.rs), so check it on one too.
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| Cli::command().debug_assert())
+            .expect("spawn the check thread")
+            .join()
+            .unwrap_or_else(|e| std::panic::resume_unwind(e));
     }
 
     #[test]

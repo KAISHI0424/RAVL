@@ -1,0 +1,14 @@
+name My Plane
+oper
+x
+ft
+
+
+name
+Other
+mode
+n
+w
+plane.eig
+
+quit

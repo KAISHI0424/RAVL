@@ -6,7 +6,8 @@
 //! real stdout. The replay recipe's keystroke file (T948) is copied
 //! in from `tests/data/operxfail`, the polar recipe's files (T1103) from
 //! `tests/data/polars`. T1520: a command with `-q` leaves stderr empty,
-//! and with `--json` its stdout is JSON.
+//! and with `--json` its stdout is JSON. T1536: the `--check` recipe
+//! (keystrokes and log from `tests/data/modew`) reports a match.
 
 use std::path::{Path, PathBuf};
 
@@ -66,7 +67,7 @@ fn every_recipe_runs() {
         .unwrap()
         .replace("\r\n", "\n");
     let list = recipes(&page);
-    assert_eq!(list.len(), 90);
+    assert_eq!(list.len(), 91);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -74,6 +75,14 @@ fn every_recipe_runs() {
         dir.join("plane-xfail.keys"),
     )
     .unwrap();
+    // T1536: the --check recipe's keystrokes and AVL's log.
+    for f in ["plane-w.keys", "plane-w.log"] {
+        std::fs::copy(
+            workspace_root().join("tests/data/modew").join(f),
+            dir.join(f),
+        )
+        .unwrap();
+    }
     // T1103: the polar recipe's run case, side file and polars.
     for f in [
         "section.run",
@@ -145,6 +154,7 @@ fn every_recipe_runs() {
     }
     let mut shown = 0;
     let mut quiet = 0;
+    let mut checked = 0;
     for (line, want) in &list {
         let out = run(&dir, line);
         assert_eq!(
@@ -155,6 +165,16 @@ fn every_recipe_runs() {
         );
         // T1520: the quiet recipes.
         let words: Vec<&str> = line.split_whitespace().collect();
+        // T1536: the check recipe passes with its numbers let through.
+        if words.contains(&"--check") && words.contains(&"--round-off") {
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                err.contains("the text matches AVL's log (1 top-level command, apart from ")
+                    && err.contains(" round-off or mode-shape numbers)"),
+                "{line}: {err}"
+            );
+            checked += 1;
+        }
         if words.contains(&"-q") {
             assert_eq!(String::from_utf8_lossy(&out.stderr), "", "{line}");
             if words.contains(&"--json") {
@@ -174,6 +194,7 @@ fn every_recipe_runs() {
     }
     assert_eq!(shown, 5);
     assert_eq!(quiet, 4);
+    assert_eq!(checked, 1);
     // T1215: the twist changes the strips' polars of the same sweep.
     let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
     let (plain, twisted) = (

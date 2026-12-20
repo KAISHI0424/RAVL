@@ -1,0 +1,15 @@
+mass supra.mass
+msho
+oper
+m
+
+
+mset 0
+oper
+m
+
+
+mass missing.mass
+mass
+
+quit

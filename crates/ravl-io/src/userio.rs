@@ -115,6 +115,23 @@ pub fn getint(input: &str, a: &mut [i32], n: usize) -> Result<usize, GetfltError
     Ok(fields.len())
 }
 
+/// AVL's `READI(N, IVAR, ERROR)` on one answer line: the line's first 80
+/// characters (`A80`) through [`getint`] (at most 40 fields) into a copy
+/// of `ivar`, copied back only without an error, so a blank answer (or
+/// null fields) leaves `ivar` as it was. Returns `ERROR`.
+// Ported from AVL 3.52 userio.f: READI
+pub fn readi(line: &str, ivar: &mut [i32]) -> bool {
+    let line: String = line.chars().take(80).collect();
+    let mut tmp = [0_i32; 40];
+    tmp[..ivar.len()].copy_from_slice(ivar);
+    if getint(&line, &mut tmp, 40).is_err() {
+        return true;
+    }
+    let n = ivar.len();
+    ivar.copy_from_slice(&tmp[..n]);
+    false
+}
+
 /// The fields [`getint`] reads from `input`, at most `n` of them (all when
 /// `n` is 0), with null fields as `None` and integers as exact `f64` values.
 // Ported from AVL 3.52 userio.f: GETINT
@@ -667,6 +684,30 @@ pub fn askc_split(line: &str) -> (String, String) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn readi_keeps_values_on_blank_and_error() {
+        let mut v = [0];
+        assert!(!readi("", &mut v));
+        assert_eq!(v, [0]);
+        assert!(!readi("  7", &mut v));
+        assert_eq!(v, [7]);
+        assert!(readi("x", &mut v));
+        assert_eq!(v, [7]);
+        assert!(readi("1.5", &mut v));
+        assert_eq!(v, [7]);
+        assert!(!readi("-1 9", &mut v));
+        assert_eq!(v, [-1]);
+        let mut two = [3, 4];
+        assert!(!readi("5", &mut two));
+        assert_eq!(two, [5, 4]);
+        assert!(!readi(",8", &mut two));
+        assert_eq!(two, [5, 8]);
+        // Only 80 characters are read.
+        let far = format!("{}9", " ".repeat(80));
+        assert!(!readi(&far, &mut v));
+        assert_eq!(v, [-1]);
+    }
     use super::*;
     use proptest::prelude::*;
 

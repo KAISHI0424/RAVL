@@ -17,39 +17,49 @@ use ravl_aero::oper::{OperContext, OperStop, RunFiles, oper_session};
 use ravl_aero::operx::OperSolver;
 use ravl_aero::options::OperOptions;
 use ravl_aero::refmenu::References;
-use ravl_dyn::modemenu::{ModeContext, ModeSession, ModeStop, mode_session};
+use ravl_dyn::modemenu::{
+    EigFolder, EigSave, ModeContext, ModeSession, ModeStop, mode_session_with_files,
+};
 use ravl_geom::mesh::Mesh;
 use ravl_io::case::RunFile;
 use ravl_io::run::mass::MassValues;
 use ravl_io::run::read::RunTables;
-use ravl_io::run::tables::{CaseDefaults, ICTOT, RunCase, Slot, UnitNames};
+use ravl_io::run::tables::UnitNames;
 use ravl_io::userio::askc_split;
 
-/// AVL's default run case (`RUNINI`) when the `.run` file gives none.
-fn default_tables(file: &ravl_io::avl::AvlFile, n_controls: usize) -> RunTables {
-    let h = &file.header;
-    let d = CaseDefaults {
-        mach: h.mach,
-        xyz_ref: h.xyz_ref,
-        cd_ref: h.cdp_used(),
-        ..CaseDefaults::default()
-    };
-    let rc = RunCase::initial(n_controls, &d);
-    let mut t = RunTables::zeroed(n_controls);
-    t.nrun = 1;
-    t.icon[0] = rc
-        .constraints
-        .iter()
-        .map(|c| match c {
-            Slot::Fixed(c) => c.index(),
-            Slot::Control(n) => ICTOT + n,
-        })
-        .collect();
-    t.conval[0] = rc.constraint_values;
-    t.parval[0] = rc.parameters;
-    t.titles[0] = Some(rc.title);
-    t
+/// AVL's default run case (`RUNINI`) when the `.run` file gives none:
+/// `ravl_aero::startup_tables`, whose case takes the mass file's mass,
+/// inertia, gravity and density (T1532: this replay used to leave them
+/// at their defaults), also for a `.run` file that read no case.
+fn default_tables(case: &ravl_io::case::Case, n_controls: usize) -> RunTables {
+    let mut missing = case.clone();
+    missing.run = RunFile::Missing;
+    ravl_aero::startup_tables(&missing, n_controls)
 }
+
+/// `MSET`'s index from its argument (`GETINT`'s first number, when
+/// `GETFLT` reads at least one), or `None` when AVL would ask for it or
+/// the argument is not a whole number.
+fn mset_index(arg: &str) -> Option<i64> {
+    let mut f = [0.0; 20];
+    let nf = ravl_io::userio::getflt(arg, &mut f, 20).ok()?;
+    if nf == 0 {
+        return None;
+    }
+    let mut a = [0; 20];
+    let ni = ravl_io::userio::getint(arg, &mut a, 20).ok()?;
+    (ni >= 1).then_some(i64::from(a[0]))
+}
+
+/// Whether `MSET` asks for its index: `GETFLT` reads no number from the
+/// argument (blank, or text, which sets its count to 0).
+fn mset_asks(arg: &str) -> bool {
+    let mut f = [0.0; 20];
+    !matches!(ravl_io::userio::getflt(arg, &mut f, 20), Ok(n) if n >= 1)
+}
+
+/// AVL's top-level menu (avl.f FORMAT 2000), as `?` prints it.
+const TOP_MENU: &str = "\n ==========================================================\n   Quit    Exit program\n\n  .OPER    Compute operating-point run cases\n  .MODE    Eigenvalue analysis of run cases\n  .TIME    Time-domain calculations\n\n   LOAD f  Read configuration input file\n   MASS f  Read mass distribution file\n   MSHO    Show mass distribution\n   CASE f  Read run case file\n\n   CINI    Clear and initialize run cases\n   MSET i  Apply mass file data to stored run case(s)\n\n  .PLOP    Plotting options\n   NAME s  Specify new configuration name\n";
 
 /// The message when the keystrokes end inside a menu.
 const ENDED: &str = "the keystrokes end inside the menu (a blank line leaves it)";
@@ -88,7 +98,16 @@ fn stop_message(keys: &str, menu: &str, unsupported: Option<&str>, other: String
 /// With `check` (task T959), once the replay reaches `quit` (or the end of
 /// the keystrokes) its text is compared with AVL's terminal log there
 /// (`ravl_cli::logcheck::check_log`); a difference gives exit code 1.
-pub fn run(path: &Path, keys_path: &Path, dir: Option<&Path>, check: Option<&Path>) -> ExitCode {
+/// `rules` (T1529, T1530) let lines differ in round-off numbers and in
+/// MODE's eigenvector numbers (`ravl_cli::logcheck::Rules`).
+pub fn run(
+    path: &Path,
+    keys_path: &Path,
+    dir: Option<&Path>,
+    check: Option<&Path>,
+    rules: ravl_cli::logcheck::Rules,
+    json: bool,
+) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("ravl replay: {msg}");
         ExitCode::FAILURE
@@ -131,13 +150,13 @@ pub fn run(path: &Path, keys_path: &Path, dir: Option<&Path>, check: Option<&Pat
     };
     let mut tables = match &case.run {
         RunFile::Read { tables, .. } if tables.nrun > 0 => tables.clone(),
-        _ => default_tables(&case.avl, mesh.n_controls),
+        _ => default_tables(&case, mesh.n_controls),
     };
-    let units = case
+    let mut units = case
         .mass
         .as_ref()
         .map_or_else(UnitNames::default, UnitNames::from_mass);
-    let mass = MassValues::from_file(case.mass.as_ref());
+    let mut mass = MassValues::from_file(case.mass.as_ref());
     let mut options = OperOptions::new(&case.avl);
     let mut references = References::new(&case.avl);
     let fildef = path
@@ -153,7 +172,17 @@ pub fn run(path: &Path, keys_path: &Path, dir: Option<&Path>, check: Option<&Pat
         dir: files_dir.clone(),
         default_name: format!("{fildef}.run"),
     };
-    let avl = case.avl.clone();
+    let mut avl = case.avl.clone();
+    // T1544: MSHO's text, from the configuration as loaded.
+    let mut msho = match case.mass.as_ref() {
+        Some(m) => crate::mass::msho_bytes(m, case.avl.header.xyz_ref, &mesh),
+        // T1545: AVL's internal mass defaults.
+        None => crate::mass::msho_default_bytes(case.avl.header.xyz_ref),
+    };
+    // T1542: CINI's RUNINI case, as at start-up without a .run file.
+    let mut runini = default_tables(&case, mesh.n_controls);
+    // T1547: MASS's file name (FMSDEF), as start-up named it.
+    let mut fmsdef = format!("{fildef}.mass");
     let mut solver = OperSolver::new(case, mesh);
     let mut session = ModeSession::default();
     let (mut irun, mut irune) = (1, 0);
@@ -164,9 +193,233 @@ pub fn run(path: &Path, keys_path: &Path, dir: Option<&Path>, check: Option<&Pat
     // line), for `--check`.
     let mut segments: Vec<Vec<u8>> = Vec::new();
     while let Some(line) = lines.next() {
-        let (com, _) = askc_split(line);
+        let (com, arg) = askc_split(line);
         match com.as_str() {
             "    " => segments.push(Vec::new()),
+            // T1540: `MSET i` (avl.f): MASPUT on run case i, or on all of
+            // them for 0; an index out of range does nothing. Prints
+            // nothing. A number that is not whole stops the replay.
+            // T1543: `NAME s` (avl.f): TITLE (CHARACTER*80) from the
+            // argument, or asked with ASKS when there is none; the listings
+            // and MODE's W files show it.
+            "NAME" => {
+                let (text, title): (&[u8], String) = if arg.trim_matches(' ').is_empty() {
+                    let Some(answer) = lines.next() else {
+                        let text = b"\nEnter new name   s>  ";
+                        if !json {
+                            let _ = stdout.write_all(text);
+                        }
+                        segments.push(text.to_vec());
+                        stop = Some(stop_message(&keys_name, "NAME", None, ENDED.to_string()));
+                        break;
+                    };
+                    (
+                        b"\nEnter new name   s>  ",
+                        answer.chars().take(80).collect(),
+                    )
+                } else {
+                    (b"", arg.chars().take(80).collect())
+                };
+                let title = title.trim_end_matches(' ').to_string();
+                avl.header.title.clone_from(&title);
+                solver.case.avl.header.title = title;
+                if !json {
+                    let _ = stdout.write_all(text);
+                }
+                segments.push(text.to_vec());
+            }
+            // T1544: `MSHO` (avl.f): MASSHO, a dashed line, APPSHO (T1545:
+            // AVL's defaults without a mass file).
+            "MSHO" => {
+                if !json {
+                    let _ = stdout.write_all(&msho);
+                }
+                segments.push(msho.clone());
+            }
+            // T1546: `CASE f` (avl.f): RUNGET of the file (named, or
+            // asked) with its messages and titles, then VARINI.
+            "CASE" => {
+                let (text, end) = {
+                    let mut cx = OperContext {
+                        file: &avl,
+                        tables: &mut tables,
+                        irun: &mut irun,
+                        irune: &mut irune,
+                        units: &units,
+                        latin1,
+                        files: Some(&mut files),
+                        mass: Some(&mass),
+                        options: Some(&mut options),
+                        references: Some(&mut references),
+                        solver: None,
+                    };
+                    ravl_aero::oper::case_command(&mut cx, &arg, &mut lines)
+                };
+                if !json {
+                    let _ = stdout.write_all(&text);
+                }
+                segments.push(text);
+                if let Err(e) = end {
+                    let why = match &e {
+                        OperStop::InputEnded => ENDED.to_string(),
+                        e => format!("{e:?}"),
+                    };
+                    stop = Some(stop_message(&keys_name, "CASE", None, why));
+                    break;
+                }
+                // VARINI: ALFA, BETA, WROT, DELCON, DELDES zeroed; LSOL false.
+                solver.session.clear_state();
+                solver.last = None;
+            }
+            // T1547: `MASS f` (avl.f): MASGET of the file (named, or asked
+            // with the last name), then "Mass distribution read ...",
+            // MASSHO, APPGET, APPSHO and the MSET hint; later MSHO, MSET,
+            // CINI and the menus' units use it. A file AVL warns about
+            // stops the replay (its line messages are not replayed).
+            "MASS" => {
+                let mut text: Vec<u8> = Vec::new();
+                if arg.trim_matches(' ').is_empty() {
+                    let shown = fmsdef.trim_matches(' ').to_string();
+                    text.extend_from_slice(b" Enter mass filename: ");
+                    text.extend_from_slice(if shown.is_empty() {
+                        b" "
+                    } else {
+                        shown.as_bytes()
+                    });
+                    text.push(b'\n');
+                    let Some(answer) = lines.next() else {
+                        if !json {
+                            let _ = stdout.write_all(&text);
+                        }
+                        segments.push(text);
+                        stop = Some(stop_message(&keys_name, "MASS", None, ENDED.to_string()));
+                        break;
+                    };
+                    let answer: String = answer.chars().take(256).collect();
+                    if answer.trim_matches(' ').is_empty() {
+                        if shown.is_empty() {
+                            if !json {
+                                let _ = stdout.write_all(&text);
+                            }
+                            segments.push(text);
+                            continue;
+                        }
+                    } else {
+                        fmsdef = answer;
+                    }
+                } else {
+                    fmsdef = arg.clone();
+                }
+                let name = fmsdef.trim_matches(' ').to_string();
+                fmsdef.clone_from(&name);
+                match std::fs::read(files_dir.join(&name)) {
+                    Err(_) => {
+                        text.extend_from_slice(
+                            format!("\n Mass file  {name}  open error\n").as_bytes(),
+                        );
+                    }
+                    Ok(bytes) => {
+                        let file = ravl_io::mass::parse_mass_bytes(&bytes);
+                        // T1548: MASGET's FORMAT 1500 for each table row it
+                        // skips (the line's first 80 characters, padded);
+                        // other warnings stop the replay.
+                        let bad =
+                            |w: &&ravl_io::Warning| w.message.starts_with("bad data line ignored");
+                        if !file.warnings.iter().all(|w| bad(&w)) {
+                            stop = Some((
+                                format!(
+                                    "{keys_name}: the top-level command \"MASS\" is not replayed by \
+                                     RAVL here: {name} has lines AVL skips"
+                                ),
+                                2,
+                            ));
+                            break;
+                        }
+                        let decoded = ravl_io::text::decode(&bytes);
+                        let rows: Vec<&str> = decoded.text.split('\n').collect();
+                        for w in &file.warnings {
+                            let row = rows
+                                .get(w.line - 1)
+                                .map_or("", |r| r.trim_end_matches('\r'));
+                            let row: String = row.chars().take(80).collect();
+                            let msg =
+                                format!(" * Bad data line{:5}  ignored:  {row:<80}\n", w.line);
+                            match ravl_io::text::latin1_bytes(&msg).filter(|_| file.latin1) {
+                                Some(b) => text.extend(b),
+                                None => text.extend_from_slice(msg.as_bytes()),
+                            }
+                        }
+                        msho = crate::mass::msho_bytes(&file, avl.header.xyz_ref, &solver.mesh);
+                        text.extend_from_slice(b"\n Mass distribution read ...\n");
+                        text.extend_from_slice(&msho);
+                        text.extend_from_slice(
+                            b"\n Use MSET to apply these mass,inertias to run cases\n",
+                        );
+                        mass = MassValues::from_file(Some(&file));
+                        units = UnitNames::from_mass(&file);
+                        solver.case.mass = Some(file);
+                        runini = default_tables(&solver.case, solver.mesh.n_controls);
+                    }
+                }
+                if !json {
+                    let _ = stdout.write_all(&text);
+                }
+                segments.push(text);
+            }
+            // T1542: `CINI` (avl.f): RUNINI, which says so and sets up one
+            // default run case (the mass file's values), IRUN 1, IRUNE 0.
+            "CINI" => {
+                tables = runini.clone();
+                irun = 1;
+                irune = 0;
+                let text = b"\n Initializing run cases...\n";
+                if !json {
+                    let _ = stdout.write_all(text);
+                }
+                segments.push(text.to_vec());
+            }
+            // T1542: `?` prints the top-level menu (FORMAT 2000).
+            "?   " => {
+                if !json {
+                    let _ = stdout.write_all(TOP_MENU.as_bytes());
+                }
+                segments.push(TOP_MENU.as_bytes().to_vec());
+            }
+            "MSET" if mset_index(&arg).is_some() || mset_asks(&arg) => {
+                // T1541: without a number, label 60 asks with READI until
+                // an answer reads (a blank one keeps 0).
+                let mut text = Vec::new();
+                let i = match mset_index(&arg) {
+                    Some(i) => Some(i),
+                    None => {
+                        let mut ir1 = [0_i32];
+                        loop {
+                            text.extend_from_slice(
+                                b"\n Enter index of target run case (0=all, -1=abort):  0\n",
+                            );
+                            let Some(answer) = lines.next() else {
+                                break None;
+                            };
+                            if !ravl_io::userio::readi(answer, &mut ir1) {
+                                break Some(i64::from(ir1[0]));
+                            }
+                        }
+                    }
+                };
+                if !json {
+                    let _ = stdout.write_all(&text);
+                }
+                segments.push(text);
+                let Some(i) = i else {
+                    stop = Some(stop_message(&keys_name, "MSET", None, ENDED.to_string()));
+                    break;
+                };
+                if let Some(cases) = ravl_io::run::mass::mset_cases(i, tables.nrun) {
+                    ravl_io::run::mass::put_mass(&mut tables, cases, &mass);
+                    // LSOL and LSEN false.
+                    solver.last = None;
+                }
+            }
             "QUIT" | "Q   " => break,
             "OPER" => {
                 let (text, end) = {
@@ -185,7 +438,10 @@ pub fn run(path: &Path, keys_path: &Path, dir: Option<&Path>, check: Option<&Pat
                     };
                     oper_session(&mut cx, lines.by_ref())
                 };
-                let _ = stdout.write_all(&text);
+                // T1537: with --json the verdict replaces the menus' text.
+                if !json {
+                    let _ = stdout.write_all(&text);
+                }
                 segments.push(text);
                 if let Err(e) = end {
                     let unsupported = match &e {
@@ -209,11 +465,24 @@ pub fn run(path: &Path, keys_path: &Path, dir: Option<&Path>, check: Option<&Pat
                         fildef: &fildef,
                         solver: Some(&mut solver),
                     };
-                    mode_session(&mut session, &mut cx, lines.by_ref(), |p| {
-                        std::fs::read_to_string(files_dir.join(p))
-                    })
+                    // T1525: MODE's W writes into the files' folder, asking
+                    // before it overwrites as AVL's LOWRIT does.
+                    let mut eig_files = EigFolder(files_dir.clone());
+                    let save = EigSave {
+                        title: &avl.header.title,
+                        files: &mut eig_files,
+                    };
+                    mode_session_with_files(
+                        &mut session,
+                        &mut cx,
+                        lines.by_ref(),
+                        |p| std::fs::read_to_string(files_dir.join(p)),
+                        Some(save),
+                    )
                 };
-                let _ = stdout.write_all(text.as_bytes());
+                if !json {
+                    let _ = stdout.write_all(text.as_bytes());
+                }
                 segments.push(text.into_bytes());
                 if let Err(e) = end {
                     let unsupported = match &e {
@@ -243,14 +512,37 @@ pub fn run(path: &Path, keys_path: &Path, dir: Option<&Path>, check: Option<&Pat
     drop(stdout);
     if let (None, Some(log_path)) = (&stop, check) {
         let log_name = log_path.display().to_string();
-        let verdict = std::fs::read(log_path)
-            .map_err(|e| format!("can't read {log_name}: {e}"))
-            .and_then(|log| ravl_cli::logcheck::check_log(&log, &segments));
+        let log = match std::fs::read(log_path) {
+            Ok(l) => l,
+            Err(e) => return fail(format!("--check {log_name}: can't read {log_name}: {e}")),
+        };
+        let verdict = ravl_cli::logcheck::check_log_with(&log, &segments, rules);
+        if json {
+            let v = ravl_cli::logcheck::verdict_json(segments.len(), rules, &verdict);
+            let mut out = std::io::stdout().lock();
+            if writeln!(out, "{v}").and_then(|()| out.flush()).is_err() {
+                return ExitCode::FAILURE;
+            }
+        }
         return match verdict {
-            Ok(()) => {
+            Ok(noise) => {
+                // T1529, T1530: how many numbers differed.
+                let what = match (rules.round_off, rules.skip_mode_shapes) {
+                    (true, true) => " round-off or mode-shape",
+                    (true, false) => " round-off",
+                    _ => " mode-shape",
+                };
+                let apart = if rules.round_off || rules.skip_mode_shapes {
+                    format!(
+                        ", apart from {noise}{what} number{}",
+                        if noise == 1 { "" } else { "s" }
+                    )
+                } else {
+                    String::new()
+                };
                 eprintln!(
                     "ravl replay: --check {log_name}: the text matches AVL's log ({} top-level \
-                     command{})",
+                     command{}{apart})",
                     segments.len(),
                     if segments.len() == 1 { "" } else { "s" }
                 );

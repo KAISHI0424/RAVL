@@ -1212,14 +1212,17 @@ pub enum Command {
     /// their terminal text (a RAVL addition); a command RAVL does not
     /// replay stops it with exit code 2
     Replay {
-        /// The .avl file (with the .run and .mass files beside it)
+        /// The .avl file (with the .run and .mass files beside it). Without
+        /// a .run file, or with one that reads no run case, the replay
+        /// starts from AVL's default run case, which takes the mass file's
+        /// mass, inertia, gravity and density
         file: PathBuf,
         /// The keystroke file: oper and mode enter those menus, quit ends;
         /// - reads standard input
         keys: PathBuf,
-        /// Name the files the menus save and read (OPER's S, F and W,
-        /// MODE's D) from this folder, made if missing, instead of the
-        /// current one
+        /// Name the files the menus save and read (OPER's S, F, W and
+        /// listings to files, MODE's D, W and S) from this folder, made if
+        /// missing, instead of the current one
         #[arg(long, value_name = "DIR")]
         dir: Option<PathBuf>,
         /// Compare the text with AVL's terminal log of the same keystrokes
@@ -1227,6 +1230,22 @@ pub enum Command {
         /// difference (exit code 1)
         #[arg(long, value_name = "LOG")]
         check: Option<PathBuf>,
+        /// With --check: let a line differ in round-off numbers (below 1e-9
+        /// on both sides, one unit in AVL's last printed digit, or 15-digit
+        /// numbers within 1e-12 relative); everything else stays exact
+        #[arg(long, requires = "check")]
+        round_off: bool,
+        /// With --check: let the numbers of MODE's eigenvector lines (the
+        /// four lines after each "mode N:" line) differ, since an
+        /// eigenvector's scale and sign are not unique; their labels stay
+        /// exact. Eigenvalue lines stay exact, so two real modes listed in
+        /// the other order (bd2 and bdc's later run cases) still differ
+        #[arg(long, requires = "check")]
+        skip_mode_shapes: bool,
+        /// With --check: print the verdict as one JSON object on standard
+        /// output instead of the menus' text (docs/schema/replay.schema.json)
+        #[arg(long, requires = "check")]
+        json: bool,
     },
     /// Print a completion script for ravl's subcommands and options in
     /// the given shell's language (install it as the shell's docs say)

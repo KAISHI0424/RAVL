@@ -30,6 +30,11 @@ fn samples() -> Vec<String> {
 
 /// The sweep file of run case `ir` (from 1) at the state `ft` printed.
 fn sweep_text(name: &str, ir: usize, ft: &MrfFile) -> String {
+    sweep_text_with(name, ir, ft, "\"CL\", \"CD\", \"Cm\"")
+}
+
+/// [`sweep_text`] with these `[output]` columns.
+fn sweep_text_with(name: &str, ir: usize, ft: &MrfFile, columns: &str) -> String {
     let s = |k: &str| {
         ft.scalar(k)
             .unwrap_or_else(|| panic!("{name} {ir}: no {k}"))
@@ -54,7 +59,7 @@ fn sweep_text(name: &str, ir: usize, ft: &MrfFile) -> String {
     for (c, x) in &ft.controls {
         param(c, *x);
     }
-    text.push_str("\n[output]\ncolumns = [\"CL\", \"CD\", \"Cm\"]\n");
+    text.push_str(&format!("\n[output]\ncolumns = [{columns}]\n"));
     text
 }
 
@@ -188,5 +193,80 @@ fn every_trimmed_run_case_trims_to_avls_state() {
     eprintln!("{trimmed} trimmed run cases, worst {worst:e}");
     // The 46 trimmed reference cases (T387); the other 43 are direct.
     assert_eq!(trimmed, 46);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1564: the derivative columns of every reference case at its printed
+/// state (the ST output's header) equal AVL's `st-N.txt` (CLa, CYb, Clp,
+/// Cmq, Cnr, Cma) to 1e-12 of the largest of them (the task asks 1e-10;
+/// the worst measured is 2e-14). Where AVL's session
+/// kept a stale body setup (bd2's and bdc's later cases, whose bodies'
+/// rate terms keep the first case's reference point), the sweep is
+/// RAVL's fresh solve (to 1e-12) and the session solve is AVL's.
+#[test]
+fn derivative_columns_equal_avls_st() {
+    use common::{load_case, printed_point, solved};
+    use ravl_aero::sweep::{DERIVATIVES, derivative_values};
+    let dir = std::env::temp_dir().join(format!("ravl-sweep-st-cases-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let columns = DERIVATIVES.map(|d| format!("{d:?}")).join(", ");
+    let (mut cases, mut stale, mut worst) = (0, Vec::new(), 0.0f64);
+    for name in samples() {
+        let name = name.as_str();
+        let reference = reference_case(name).unwrap();
+        let (case, mesh) = load_case(name);
+        let refs = ravl_aero::references(&case.avl.header);
+        for (k, st) in reference.stability.iter().enumerate() {
+            let ir = k + 1;
+            let what = format!("{name} case {ir}");
+            let path = dir.join(format!("{name}-{ir}.toml"));
+            std::fs::write(&path, sweep_text_with(name, ir, st, &columns)).unwrap();
+            let text = run_sweep_file(&path, AxisOptions::default(), Some(false))
+                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            let table = read_sweep_file_csv(&text).unwrap();
+            let got = &table.rows[0]
+                .result
+                .as_ref()
+                .unwrap_or_else(|e| panic!("{what}: {e}"))[..6];
+            let want = DERIVATIVES.map(|d| st.scalar(d).unwrap_or_else(|| panic!("{what}: {d}")));
+            let size = want.iter().fold(1e-3f64, |a, x| a.max(x.abs()));
+            let off = |a: &[f64], b: &[f64]| {
+                a.iter()
+                    .zip(b)
+                    .map(|(x, y)| (x - y).abs() / size)
+                    .fold(0.0f64, f64::max)
+            };
+            cases += 1;
+            let err = off(got, &want);
+            if err <= 1e-12 {
+                worst = worst.max(err);
+                continue;
+            }
+            let p = printed_point(&case, st, k, &what);
+            let d = |session| {
+                let s = solved(&case, &mesh, &p, k, session).unwrap();
+                derivative_values(&p, &s, refs, AxisOptions::default())
+            };
+            assert!(
+                off(got, &d(false)) <= 1e-12,
+                "{what}: {got:?} is not the fresh solve's {:?}",
+                d(false)
+            );
+            assert!(
+                off(&d(true), &want) <= 1e-10,
+                "{what}: {got:?} vs AVL's {want:?}, the session solve {:?}",
+                d(true)
+            );
+            stale.push(what);
+        }
+    }
+    eprintln!("{cases} cases, worst {worst:e}; stale body setup: {stale:?}");
+    assert_eq!(cases, 89);
+    let want: Vec<String> = ["bd2", "bdc"]
+        .iter()
+        .flat_map(|n| (2..=7).map(move |k| format!("{n} case {k}")))
+        .collect();
+    assert_eq!(stale, want);
     let _ = std::fs::remove_dir_all(&dir);
 }

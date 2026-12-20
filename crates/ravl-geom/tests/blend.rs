@@ -218,31 +218,60 @@ fn bad_inputs_are_refused() {
     );
 }
 
+/// Blending is symmetric, stays between the ends, and is linear: the
+/// change from f1 to f2 is (f2 - f1) times the change from 0 to 1. The
+/// linearity check stacks four roundings (two blends, two differences),
+/// so it allows 2e-15 of the larger end (T1352, Kaishi's choice
+/// 2026-12-20; 8e-16 failed once under musl).
+fn check_blend(d1: i32, d2: i32, a: f64, b: f64, f1: f64, f2: f64) {
+    let l: SectionShape = naca4(d1, [a, b]).into();
+    let r: SectionShape = naca4(d2, [a, b]).into();
+    let p = blend_sections(&l, &r, f1).unwrap();
+    let q = blend_sections(&r, &l, 1.0 - f1).unwrap();
+    let s = blend_sections(&l, &r, f2).unwrap();
+    for k in 1..7 {
+        let (lf, rf) = (fields(&l)[k], fields(&r)[k]);
+        for i in 0..l.stations() {
+            let (u, v) = (lf[i], rf[i]);
+            let scale = u.abs().max(v.abs()).max(1e-300);
+            let (pv, qv, sv) = (fields(&p)[k][i], fields(&q)[k][i], fields(&s)[k][i]);
+            assert!((pv - qv).abs() <= 4e-16 * scale, "field {k} station {i}");
+            assert!(
+                pv >= u.min(v) - 2e-16 * scale && pv <= u.max(v) + 2e-16 * scale,
+                "field {k} station {i}"
+            );
+            let lin = ((sv - pv) - (f2 - f1) * (v - u)).abs();
+            assert!(
+                lin <= 2e-15 * scale,
+                "field {k} station {i}: {lin:e} of {scale:e}"
+            );
+        }
+    }
+}
+
+/// T1352: the case that missed the old 8e-16 linearity bound under musl
+/// (CI, train #708).
+#[test]
+fn blend_musl_case_of_train_708() {
+    check_blend(
+        607,
+        2400,
+        0.168_647_175_192_580_68,
+        0.982_418_084_624_130_2,
+        0.024_076_945_648_438_985,
+        0.994_628_824_819_956_4,
+    );
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(300))]
 
-    /// Blending is symmetric, stays between the ends, and is linear: the
-    /// change from f1 to f2 is (f2 - f1) times the change from 0 to 1.
+    /// [`check_blend`] on random NACA 4-digit pairs and fractions.
     #[test]
     fn blending_is_linear_and_symmetric(
         d1 in 0i32..10000, d2 in 0i32..10000, a in 0.0f64..0.4, b in 0.6f64..1.0,
         f1 in 0.0f64..=1.0, f2 in 0.0f64..=1.0,
     ) {
-        let l: SectionShape = naca4(d1, [a, b]).into();
-        let r: SectionShape = naca4(d2, [a, b]).into();
-        let p = blend_sections(&l, &r, f1).unwrap();
-        let q = blend_sections(&r, &l, 1.0 - f1).unwrap();
-        let s = blend_sections(&l, &r, f2).unwrap();
-        for k in 1..7 {
-            let (lf, rf) = (fields(&l)[k], fields(&r)[k]);
-            for i in 0..l.stations() {
-                let (u, v) = (lf[i], rf[i]);
-                let scale = u.abs().max(v.abs()).max(1e-300);
-                let (pv, qv, sv) = (fields(&p)[k][i], fields(&q)[k][i], fields(&s)[k][i]);
-                prop_assert!((pv - qv).abs() <= 4e-16 * scale);
-                prop_assert!(pv >= u.min(v) - 2e-16 * scale && pv <= u.max(v) + 2e-16 * scale);
-                prop_assert!(((sv - pv) - (f2 - f1) * (v - u)).abs() <= 8e-16 * scale);
-            }
-        }
+        check_blend(d1, d2, a, b, f1, f2);
     }
 }

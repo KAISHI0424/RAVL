@@ -241,6 +241,15 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     if model.listings.check_solve {
         return model.check_cases(&run);
     }
+    // T1509-T1512: every command of this family (`ravl check --solve`
+    // has its own report, T1181) names the polars that roll and yaw a
+    // symmetric airplane once per run.
+    if let (Some(p), Some(side), false) =
+        (&model.polars, &model.listings.polars, model.listings.quiet)
+        && model.command() != "ravl check"
+    {
+        warn_symmetry_plane(model.command(), side, &p.span, &file);
+    }
     if loads_dir {
         return model.loads_files(case, &run, &fail);
     }
@@ -625,6 +634,59 @@ pub(crate) fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Resul
     })
 }
 
+/// T1509: `command`'s stderr lines for the section polars `span` (read
+/// from `side`) that would roll and yaw the symmetric airplane `file`
+/// (`ravl_aero::polar::symmetry_plane_warnings`), one per table and
+/// surface, as `ravl check --polars` prints them (T1181).
+pub(crate) fn warn_symmetry_plane(
+    command: &str,
+    side: &Path,
+    span: &ravl_aero::polar::SpanPolars,
+    file: &AvlFile,
+) {
+    for w in ravl_aero::polar::symmetry_plane_warnings(span, file) {
+        eprintln!("{command}: warning: {}: {w}", side.display());
+    }
+}
+
+/// T1523: the refusal of an existing `--output` FILE without `--force`,
+/// before any work, as the listings refuse it (T904): `FILE exists; add
+/// --force to replace it`.
+pub(crate) fn refuse_existing(output: Option<(&Path, bool)>) -> Option<String> {
+    match output {
+        Some((out, false)) if std::fs::symlink_metadata(out).is_ok() => Some(format!(
+            "{} exists; add --force to replace it",
+            out.display()
+        )),
+        _ => None,
+    }
+}
+
+/// T1522: `text` on standard output, or with `output` = (FILE, force)
+/// into FILE as `--output` writes a listing (T904: an existing file is
+/// refused unless `force`). `Err` holds the message (`can't write ...`)
+/// or is empty when stdout can't be written.
+pub(crate) fn emit(text: &str, output: Option<(&Path, bool)>) -> Result<(), String> {
+    match output {
+        None => std::io::stdout()
+            .lock()
+            .write_all(text.as_bytes())
+            .map_err(|_| String::new()),
+        Some((out, force)) => {
+            let written = if force {
+                std::fs::write(out, text.as_bytes())
+            } else {
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(out)
+                    .and_then(|mut f| f.write_all(text.as_bytes()))
+            };
+            written.map_err(|e| format!("can't write {}: {e}", out.display()))
+        }
+    }
+}
+
 /// The JSON outputs' `swept` key (T1459): whether the side file at
 /// `side` has the `swept` line (simple sweep theory on); `false` when it
 /// can't be read.
@@ -736,6 +798,45 @@ fn resultant_text(case: usize, res: &[Resultant]) -> String {
             )
         })
         .collect()
+}
+
+/// `ravl loads --resultant` (T1301): the `total` line of [`resultants`]
+/// as coefficients in AVL's body axes (x forward, z down: a half turn
+/// about y from the geometry axes), so it reads against the FT listing:
+/// CX, CY, CZ = the force over `q` Sref plus the run case's baseline
+/// drag `cdref` along the freestream `wind` (as AVL adds `CDREF` to
+/// `CFTOT`; it is no load, and it adds no moment), Cl and Cn = the moment
+/// over `q` Sref Bref, Cm = over `q` Sref Cref.
+fn resultant_coefficients(
+    res: &[Resultant],
+    q: f64,
+    refs: ravl_aero::sfforc::References,
+    (cdref, wind): (f64, ravl_geom::Vec3),
+) -> [f64; 6] {
+    let (_, f, m) = res.last().expect("resultants end with the total");
+    let qs = q * refs.sref;
+    [
+        -(f[0] / qs + cdref * wind.x),
+        f[1] / qs + cdref * wind.y,
+        -(f[2] / qs + cdref * wind.z),
+        -m[0] / (qs * refs.bref),
+        m[1] / (qs * refs.cref),
+        -m[2] / (qs * refs.bref),
+    ]
+}
+
+/// The names of [`resultant_coefficients`]' numbers, in order.
+const COEFFICIENT_NAMES: [&str; 6] = ["CX", "CY", "CZ", "Cl", "Cm", "Cn"];
+
+/// The stderr line of [`resultant_coefficients`] for run case `case`,
+/// in full precision.
+fn coefficients_text(case: usize, c: &[f64; 6]) -> String {
+    let words: String = COEFFICIENT_NAMES
+        .iter()
+        .zip(c)
+        .map(|(k, x)| format!(" {k} {x:e}"))
+        .collect();
+    format!("ravl loads: case {case}: coefficients{words}\n")
 }
 
 /// `ravl loads --resultant --json` (T1267): [`resultants`] as an object
@@ -2496,8 +2597,18 @@ impl Model<'_> {
             .listings
             .loads_resultant
             .then(|| resultants(&loads, point.xyz_ref, self.polars.is_some()));
-        if let Some(r) = &res {
+        // T1301: the total in coefficients, as the FT listing has them.
+        let coefficients = res.as_ref().map(|r| {
+            resultant_coefficients(
+                r,
+                q,
+                references(&file.header),
+                (point.cdref, vinfab(point.alpha, point.beta).v),
+            )
+        });
+        if let (Some(r), Some(c)) = (&res, &coefficients) {
             eprint!("{}", resultant_text(case, r));
+            eprint!("{}", coefficients_text(case, c));
         }
         let loads: Vec<Load> = if self.listings.loads_couples {
             loads
@@ -2518,7 +2629,8 @@ impl Model<'_> {
             };
             // T1417: with --wave-drag, its share of CD.
             let cdw = self.wave_drag_share(case, point)?;
-            self.loads_json(case, q, &csv, clamps, res.as_deref(), (critical, cdw))
+            let res = res.as_deref().zip(coefficients);
+            self.loads_json(case, q, &csv, clamps, res, (critical, cdw))
         } else {
             csv
         })
@@ -2536,7 +2648,7 @@ impl Model<'_> {
         q: f64,
         csv: &str,
         clamps: &ravl_aero::polar::StripClamps,
-        res: Option<&[Resultant]>,
+        res: Option<(&[Resultant], [f64; 6])>,
         (critical, cdw): (Option<CriticalLists>, Option<f64>),
     ) -> String {
         let loads: Vec<Value> = csv
@@ -2599,8 +2711,16 @@ impl Model<'_> {
             // edges, as the listings' JSON names them (T1174).
             v["clamped"] = clamped_json(clamps);
         }
-        if let Some(r) = res {
+        if let Some((r, c)) = res {
             v["resultant"] = resultant_json(r);
+            // T1503: the coefficients line's numbers.
+            v["coefficients"] = Value::Object(
+                COEFFICIENT_NAMES
+                    .iter()
+                    .zip(c)
+                    .map(|(k, x)| ((*k).to_string(), number(x)))
+                    .collect(),
+            );
         }
         // T1387: the strips past Korn's critical Mach and near it, as
         // `ravl solve --json` names them.

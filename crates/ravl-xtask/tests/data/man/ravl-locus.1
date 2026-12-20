@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-locus \- Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode
 .SH SYNOPSIS
-\fBravl locus\fR [\fB\-\-case\fR] [\fB\-\-speed\fR] [\fB\-\-level\fR] [\fB\-\-mass\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl locus\fR [\fB\-\-case\fR] [\fB\-\-speed\fR] [\fB\-\-level\fR] [\fB\-\-mass\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode
 .PP
@@ -62,6 +62,12 @@ Print one JSON object instead of the table: the file, run file, case and swept p
 .TP
 \fB\-q\fR, \fB\-\-quiet\fR
 Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)
+.TP
+\fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
+Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless \-\-force
+.TP
+\fB\-\-force\fR
+Replace an existing \-\-output file
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help (see a summary with \*(Aq\-h\*(Aq)

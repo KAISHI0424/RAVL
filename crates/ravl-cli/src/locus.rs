@@ -4,7 +4,6 @@
 //! of the flight speed (at the case's density or in level flight) or of
 //! the mass, as `ravl_dyn::locus::locus_table` writes them.
 
-use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -47,12 +46,16 @@ pub fn run(
     swept: Swept,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
-    (quiet, json): (bool, bool),
+    (quiet, json, output): (bool, bool, Option<(&Path, bool)>),
 ) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("ravl locus: {msg}");
         ExitCode::FAILURE
     };
+    // T1523: an existing --output file is refused before any work.
+    if let Some(msg) = crate::solve::refuse_existing(output) {
+        return fail(msg);
+    }
     let loaded = match load(path, quiet, "locus") {
         Ok(l) => l,
         Err(code) => return code,
@@ -78,6 +81,10 @@ pub fn run(
                 crate::solve::with_wave_drag(p, &loaded.file, &loaded.mesh, path, wave_drag)
             }) {
             Ok(p) => {
+                // T1511: the polars that roll and yaw a symmetric airplane.
+                if !quiet {
+                    crate::solve::warn_symmetry_plane("ravl locus", side, &p.span, &loaded.file);
+                }
                 let o = ravl_cli::dynamics::polar_systems(&loaded, &[case], (&p.span, p.scales));
                 // T1384: the trimmed cases' critical Mach lines.
                 if let Ok(o) = &o
@@ -207,10 +214,12 @@ pub fn run(
         };
         header + &locus_table(label, &rows)
     };
-    if std::io::stdout().lock().write_all(text.as_bytes()).is_err() {
-        return ExitCode::FAILURE;
+    // T1522: or into the --output file.
+    match crate::solve::emit(&text, output) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(msg) if msg.is_empty() => ExitCode::FAILURE,
+        Err(msg) => fail(msg),
     }
-    ExitCode::SUCCESS
 }
 
 /// `ravl locus --json` (T1392): the rows `locus_table` prints, at full

@@ -1915,6 +1915,16 @@ fn loads_polars_clamped() {
     let mut m = r.clone();
     m["resultant"].as_object_mut().unwrap().remove("total");
     assert!(check_against(&m, &s).is_some(), "no total");
+    // T1503: the coefficients need all six names, and no other.
+    for name in ["CX", "CY", "CZ", "Cl", "Cm", "Cn"] {
+        let mut m = r.clone();
+        m["coefficients"].as_object_mut().unwrap().remove(name);
+        assert!(check_against(&m, &s).is_some(), "no {name}");
+    }
+    let mut m = r.clone();
+    m["coefficients"]["CD"] = json!(0.1);
+    assert!(check_against(&m, &s).is_some(), "unknown coefficient");
+    assert!(plain.get("coefficients").is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

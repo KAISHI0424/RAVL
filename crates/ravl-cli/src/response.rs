@@ -3,7 +3,6 @@
 //! session does, as `ravl modes` builds it) after a control step or
 //! doublet, or a step gust, from rest, as CSV (`ravl_dyn::response`).
 
-use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -68,13 +67,17 @@ pub fn run(
     (end, dt): (f64, f64),
     (degrees, approximate, rate_terms, lag): (bool, bool, bool, &LagModel),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
-    (quiet, json): (bool, bool),
+    (quiet, json, output): (bool, bool, Option<(&Path, bool)>),
 ) -> ExitCode {
     let name = path.display().to_string();
     let fail = |msg: String| {
         eprintln!("ravl response: {msg}");
         ExitCode::FAILURE
     };
+    // T1523: an existing --output file is refused before any work.
+    if let Some(msg) = crate::solve::refuse_existing(output) {
+        return fail(msg);
+    }
     let loaded = match load(path, quiet, "response") {
         Ok(l) => l,
         Err(code) => return code,
@@ -114,6 +117,10 @@ pub fn run(
                 crate::solve::with_wave_drag(p, &loaded.file, &loaded.mesh, path, wave_drag)
             }) {
             Ok(p) => {
+                // T1511: the polars that roll and yaw a symmetric airplane.
+                if !quiet {
+                    crate::solve::warn_symmetry_plane("ravl response", side, &p.span, &loaded.file);
+                }
                 let o = ravl_cli::dynamics::polar_systems(&loaded, &[case], (&p.span, p.scales));
                 // T1384: the trimmed cases' critical Mach lines.
                 if let Ok(o) = &o
@@ -219,10 +226,12 @@ pub fn run(
     } else {
         csv
     };
-    if std::io::stdout().lock().write_all(out.as_bytes()).is_err() {
-        return ExitCode::FAILURE;
+    // T1522: or into the --output file.
+    match crate::solve::emit(&out, output) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(msg) if msg.is_empty() => ExitCode::FAILURE,
+        Err(msg) => fail(msg),
     }
-    ExitCode::SUCCESS
 }
 
 /// `ravl response --json` (T1296): the CSV `csv` (as `response_csv` or

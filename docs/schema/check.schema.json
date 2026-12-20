@@ -192,6 +192,36 @@
                 "swept": {
                   "description": "T1437: whether the side file holds the swept line (simple sweep theory, as ravl polars uses it for the case).",
                   "type": "boolean"
+                },
+                "symmetry_plane_warnings": {
+                  "description": "T1181: the polars on surfaces in the plane of symmetry whose cm is not zero at cl 0 (they roll and yaw the airplane), as the text's warning lines give them.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "surface": {
+                        "type": "string"
+                      },
+                      "table": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "cm": {
+                        "type": "number"
+                      },
+                      "message": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "surface",
+                      "table",
+                      "cm",
+                      "message"
+                    ],
+                    "additionalProperties": false
+                  }
                 }
               },
               "required": [
@@ -201,7 +231,8 @@
                 "tables",
                 "summary",
                 "uncovered_strips",
-                "swept"
+                "swept",
+                "symmetry_plane_warnings"
               ],
               "additionalProperties": false
             },

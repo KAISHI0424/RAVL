@@ -10,6 +10,22 @@
 //!   (exit code 1).
 //! - `--solve --polars` solves the run case with the polars; `--polars`
 //!   with `--json` gives a `polars` object (T1161).
+//! - T1181: b737 with one cambered polar (cm -0.05 at cl 0) on every
+//!   section warns exactly three times, for Fin, Fuselage V Bottom and
+//!   Fuselage V Top (exit code 0), and the JSON's
+//!   `symmetry_plane_warnings` holds the same three; with a symmetric
+//!   polar on those surfaces, as docs/polars.md's example has it, there
+//!   is no warning and the list is empty.
+//! - T1509: `ravl solve --polars cambered.polars` prints the same three
+//!   warnings on stderr (prefixed `ravl solve: warning: `) once, also with
+//!   `--case all`; the example file and `-q` give none, and stdout is the
+//!   same byte for byte.
+//! - T1510: `ravl trim` and `ravl modes` with `--polars` print the same
+//!   lines (prefixed with their own command); the example file and `-q`
+//!   give none, and stdout is the same byte for byte.
+//! - T1511: so do `ravl derivs`, `ravl run`, `ravl response` and `ravl
+//!   locus`; T1512: `ravl hinge`, `ravl shear`, `ravl loads` and `ravl
+//!   grid`. T1513: `ravl loads -q` (new) leaves them out too.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -257,6 +273,8 @@ fn json_holds_the_side_file() {
             "uncovered_strips": [],
             // T1437: no `swept` line.
             "swept": false,
+            // T1181: a planar wing off the plane of symmetry.
+            "symmetry_plane_warnings": [],
         })
     );
     // T1437: with the `swept` line, `swept` is true and nothing else
@@ -415,4 +433,193 @@ fn swept_line_gets_no_note() {
             .ends_with("testcdcl-section.avl: solved 1 run case, 0 failed, 0 warnings\n")
     );
     std::fs::remove_dir_all(d).unwrap();
+}
+
+/// T1181: b737's files in a fresh folder with cambered.csv, symmetric.csv,
+/// cambered.polars (the cambered table on every section) and
+/// example.polars (the symmetric one on the surfaces in the plane of
+/// symmetry, as docs/polars.md's worked example).
+fn b737_side_files(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!(
+        "ravl-check-polars-b737-{tag}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    for e in std::fs::read_dir(runs_dir()).unwrap() {
+        let p = e.unwrap().path();
+        let n = p.file_name().unwrap().to_string_lossy().into_owned();
+        if n.starts_with("b737") || n == "a1.dat" {
+            std::fs::copy(&p, d.join(&n)).unwrap();
+        }
+    }
+    std::fs::write(
+        d.join("cambered.csv"),
+        "re,mach,alpha,cl,cd,cm\n1e6,0,-8,-0.6,0.0105,-0.045\n\
+         1e6,0,0,0.25,0.0062,-0.05\n1e6,0,8,1.1,0.0105,-0.054\n",
+    )
+    .unwrap();
+    std::fs::write(
+        d.join("symmetric.csv"),
+        "re,mach,alpha,cl,cd,cm\n1e6,0,-8,-0.8,0.0105,0\n1e6,0,0,0,0.0062,0\n\
+         1e6,0,8,0.8,0.0105,0\n",
+    )
+    .unwrap();
+    let case = ravl_io::case::load(&d.join("b737.avl")).unwrap();
+    let (mut cambered, mut example) = (String::new(), String::new());
+    for s in &case.avl.surfaces {
+        let name = s.name.trim();
+        let fix = IN_PLANE.contains(&name);
+        for k in 1..=s.sections.len() {
+            cambered.push_str(&format!("{name}, {k}, cambered.csv\n"));
+            let t = if fix { "symmetric" } else { "cambered" };
+            example.push_str(&format!("{name}, {k}, {t}.csv\n"));
+        }
+    }
+    std::fs::write(d.join("cambered.polars"), cambered).unwrap();
+    std::fs::write(d.join("example.polars"), example).unwrap();
+    d
+}
+
+/// b737's surfaces in the plane of symmetry.
+const IN_PLANE: [&str; 3] = ["Fin", "Fuselage V Bottom", "Fuselage V Top"];
+
+#[test]
+fn symmetry_plane_warnings_in_text_and_json() {
+    let d = b737_side_files("symmetry");
+    // cm at cl 0 between the rows at cl -0.6 and 0.25, as the library
+    // interpolates it (polar_symmetry_warnings.rs).
+    let cm = -0.045 + (0.6 / 0.85) * (-0.05 + 0.045);
+    let want: Vec<String> = IN_PLANE
+        .iter()
+        .map(|s| {
+            format!(
+                "cambered.polars: warning: surface {s} lies in the plane of symmetry, but polar \
+                 table 1 has cm {cm} at cl 0: its section moments roll and yaw the airplane \
+                 (give it a symmetric polar)"
+            )
+        })
+        .collect();
+    let (code, out) = check(&d, &["check", "b737.avl", "--polars", "cambered.polars"]);
+    assert_eq!(code, Some(0), "{out}");
+    let found: Vec<&str> = out
+        .lines()
+        .filter(|l| l.starts_with("cambered.polars: warning: "))
+        .collect();
+    assert_eq!(found, want);
+    // The warnings close the side file's report.
+    assert!(out.ends_with(&format!("{}\n", want.join("\n"))), "{out}");
+    let (code, json) = check(
+        &d,
+        &["check", "b737.avl", "--polars", "cambered.polars", "--json"],
+    );
+    assert_eq!(code, Some(0));
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let w = v["polars"]["symmetry_plane_warnings"].as_array().unwrap();
+    assert_eq!(w.len(), 3);
+    for (x, (s, line)) in w.iter().zip(IN_PLANE.iter().zip(&want)) {
+        assert_eq!(x["surface"], *s);
+        assert_eq!(x["table"], 1);
+        assert_eq!(x["cm"].as_f64(), Some(cm));
+        assert_eq!(
+            Some(x["message"].as_str().unwrap()),
+            line.strip_prefix("cambered.polars: warning: ")
+        );
+    }
+    let (code, out) = check(&d, &["check", "b737.avl", "--polars", "example.polars"]);
+    assert_eq!(code, Some(0));
+    assert!(!out.contains("example.polars: warning"), "{out}");
+    let (_, json) = check(
+        &d,
+        &["check", "b737.avl", "--polars", "example.polars", "--json"],
+    );
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        v["polars"]["symmetry_plane_warnings"],
+        serde_json::json!([])
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn solve_names_the_symmetry_plane_warnings() {
+    symmetry_plane_warnings_of("solve", "b737.avl", &[], Some(ALL));
+}
+
+#[test]
+fn trim_and_modes_name_the_symmetry_plane_warnings() {
+    symmetry_plane_warnings_of("trim", "b737.avl", &[], Some(ALL));
+    symmetry_plane_warnings_of("modes", "b737.avl", &[], Some(ALL));
+}
+
+/// T1511: the other commands that read `--polars`.
+#[test]
+fn derivs_run_response_and_locus_name_the_symmetry_plane_warnings() {
+    symmetry_plane_warnings_of("derivs", "b737.avl", &[], Some(ALL));
+    // `ravl run` runs every case of the run file.
+    symmetry_plane_warnings_of("run", "b737.run", &[], Some(&[]));
+    let step = ["--control", "elevator", "--step", "1"];
+    symmetry_plane_warnings_of("response", "b737.avl", &step, None);
+    symmetry_plane_warnings_of("locus", "b737.avl", &["--speed", "200:240:2"], None);
+}
+
+/// T1512: and the listings that solve with `--polars`.
+#[test]
+fn hinge_shear_loads_and_grid_name_the_symmetry_plane_warnings() {
+    symmetry_plane_warnings_of("hinge", "b737.avl", &[], Some(ALL));
+    symmetry_plane_warnings_of("shear", "b737.avl", &[], Some(ALL));
+    symmetry_plane_warnings_of("loads", "b737.avl", &[], None);
+    symmetry_plane_warnings_of("grid", "b737.avl", &["--vary", "alpha=0:2:2"], None);
+}
+
+/// `--case all`.
+const ALL: &[&str] = &["--case", "all"];
+
+/// T1509-T1511: `ravl COMMAND FILE --polars ... EXTRA` on b737's side
+/// files; `all` holds the arguments that solve every run case (`None`
+/// for a one-case command).
+fn symmetry_plane_warnings_of(command: &str, file: &str, extra: &[&str], all: Option<&[&str]>) {
+    let d = b737_side_files(command);
+    let warned = |args: &[&str]| -> (Vec<String>, Vec<u8>) {
+        let out = ravl(&d, args);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        let lines = text(&out.stderr)
+            .lines()
+            .filter(|l| l.contains("lies in the plane of symmetry"))
+            .map(String::from)
+            .collect();
+        (lines, out.stdout)
+    };
+    let cm = -0.045 + (0.6 / 0.85) * (-0.05 + 0.045);
+    let want: Vec<String> = IN_PLANE
+        .iter()
+        .map(|s| {
+            format!(
+                "ravl {command}: warning: cambered.polars: surface {s} lies in the plane of \
+                 symmetry, but polar table 1 has cm {cm} at cl 0: its section moments roll \
+                 and yaw the airplane (give it a symmetric polar)"
+            )
+        })
+        .collect();
+    let base = [&[command, file, "--polars", "cambered.polars"][..], extra].concat();
+    let (lines, stdout) = warned(&base);
+    assert_eq!(lines, want);
+    // T1513: `ravl loads` has -q too.
+    let (quiet, quiet_out) = warned(&[&base[..], &["-q"]].concat());
+    assert!(quiet.is_empty(), "{quiet:?}");
+    assert_eq!(quiet_out, stdout);
+    let (none, _) = warned(&[&[command, file, "--polars", "example.polars"][..], extra].concat());
+    assert!(none.is_empty(), "{none:?}");
+    // Two run cases (b737.run's, twice): still one set of warnings.
+    if let Some(all) = all {
+        let run = std::fs::read_to_string(d.join("b737.run")).unwrap();
+        assert_eq!(run.matches("Run case  1:").count(), 1);
+        let twice = format!("{run}{}", run.replace("Run case  1:", "Run case  2:"));
+        std::fs::write(d.join("b737.run"), twice).unwrap();
+        let (lines, all_out) = warned(&[&base[..], all].concat());
+        assert_eq!(lines, want);
+        // Both cases were listed.
+        assert!(all_out.len() > stdout.len());
+    }
+    let _ = std::fs::remove_dir_all(&d);
 }

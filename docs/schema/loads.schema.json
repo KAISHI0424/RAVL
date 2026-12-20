@@ -124,6 +124,39 @@
         "total"
       ],
       "additionalProperties": false
+    },
+    "coefficients": {
+      "description": "Only with --resultant (T1503): the total as coefficients in AVL's body axes, the force ones with the run case's CDo along the wind, as the stderr coefficients line gives them",
+      "type": "object",
+      "properties": {
+        "CX": {
+          "$ref": "#/$defs/float"
+        },
+        "CY": {
+          "$ref": "#/$defs/float"
+        },
+        "CZ": {
+          "$ref": "#/$defs/float"
+        },
+        "Cl": {
+          "$ref": "#/$defs/float"
+        },
+        "Cm": {
+          "$ref": "#/$defs/float"
+        },
+        "Cn": {
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "CX",
+        "CY",
+        "CZ",
+        "Cl",
+        "Cm",
+        "Cn"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [

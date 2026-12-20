@@ -126,6 +126,18 @@ solver warning, then a summary (exit code 1 when a trim fails):
 $ ravl check vanilla.avl --solve
 ```
 
+## Quiet runs in scripts
+
+`-q` leaves the files' warnings off stderr (suprabad.avl's missing body
+file, here), so a script can treat any stderr text as a problem; errors
+still print there and set the exit code. The JSON on stdout is the same
+with or without it:
+
+```console
+$ ravl solve suprabad.avl --json -q
+$ ravl modes plane.avl --json -q
+```
+
 ## Loads for a structural model
 
 `ravl loads` writes the force on every vortex, strip drag polar and body
@@ -413,7 +425,10 @@ $ ravl loads test-polars.avl --polars wing-stab.polars -o test-loads.csv
 
 `--resultant` sums the loads per kind (surface, viscous, body, couple) and in all,
 with the moment about the reference point, on stderr: a check that the
-file adds up to the solve's forces.
+file adds up to the solve's forces. A last `coefficients` line gives the
+total as `CX CY CZ Cl Cm Cn` in AVL's body axes (force over q Sref plus
+the run case's `CDo` along the wind, moment over q Sref Bref or Cref), to
+read against `ravl solve` directly.
 
 ```console
 $ ravl loads test-polars.avl --polars wing-stab.polars --resultant -o test-loads-summed.csv

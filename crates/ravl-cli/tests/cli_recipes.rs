@@ -5,7 +5,8 @@
 //! files there), with exit code 0; where output is shown it equals the
 //! real stdout. The replay recipe's keystroke file (T948) is copied
 //! in from `tests/data/operxfail`, the polar recipe's files (T1103) from
-//! `tests/data/polars`.
+//! `tests/data/polars`. T1520: a command with `-q` leaves stderr empty,
+//! and with `--json` its stdout is JSON.
 
 use std::path::{Path, PathBuf};
 
@@ -65,7 +66,7 @@ fn every_recipe_runs() {
         .unwrap()
         .replace("\r\n", "\n");
     let list = recipes(&page);
-    assert_eq!(list.len(), 88);
+    assert_eq!(list.len(), 90);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -143,6 +144,7 @@ fn every_recipe_runs() {
         assert!(page.contains(&format!("```text\n{shown}```\n")), "{f}");
     }
     let mut shown = 0;
+    let mut quiet = 0;
     for (line, want) in &list {
         let out = run(&dir, line);
         assert_eq!(
@@ -151,6 +153,15 @@ fn every_recipe_runs() {
             "{line}: {}",
             String::from_utf8_lossy(&out.stderr)
         );
+        // T1520: the quiet recipes.
+        let words: Vec<&str> = line.split_whitespace().collect();
+        if words.contains(&"-q") {
+            assert_eq!(String::from_utf8_lossy(&out.stderr), "", "{line}");
+            if words.contains(&"--json") {
+                let _: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+            }
+            quiet += 1;
+        }
         if !want.is_empty() {
             // Windows prints the folder's separator as a backslash.
             assert_eq!(
@@ -162,6 +173,7 @@ fn every_recipe_runs() {
         }
     }
     assert_eq!(shown, 5);
+    assert_eq!(quiet, 4);
     // T1215: the twist changes the strips' polars of the same sweep.
     let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
     let (plain, twisted) = (
@@ -186,7 +198,11 @@ fn every_recipe_runs() {
         .filter_map(|l| l.strip_prefix("ravl loads: case 1: "))
         .map(|l| l.split(' ').next().unwrap().to_string())
         .collect();
-    assert_eq!(kinds, ["surface", "viscous", "couple", "total"]);
+    // T1301: then the total as coefficients.
+    assert_eq!(
+        kinds,
+        ["surface", "viscous", "couple", "total", "coefficients"]
+    );
     // T1263: the run file's cases with the twist set.
     let cases: serde_json::Value = serde_json::from_str(&read("test-design-run.json")).unwrap();
     assert!(!cases["cases"].as_array().unwrap().is_empty());

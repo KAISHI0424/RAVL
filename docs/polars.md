@@ -475,7 +475,12 @@ about axes in the plane of symmetry: those section moments roll and yaw
 the airplane (Cl -0.023, Cn -0.039 at the trim, which holds only CL and
 Cm) and the phugoid picks up bank angle and side drift
 (`b737_polar_coupling_source`); `symmetry_plane_warnings` names such
-surfaces (`SymmetryPlaneWarning`). At an inner table point, and within
+surfaces (`SymmetryPlaneWarning`), and `ravl check --polars` prints each
+as a `FILE: warning: ...` line after the side file's report (T1181; in
+the JSON, `symmetry_plane_warnings`); the commands that solve with
+`--polars` (`ravl solve`, `trim`, `derivs`, `hinge`, `shear`, `loads`,
+`run`, `grid`, `modes`, `response`, `locus`) prints them once per run on
+stderr, unless `-q` (T1509-T1512). At an inner table point, and within
 `ROW_SLOPE_BAND` (round-off) of one, `set_at_cl` gives the mean of the two
 segments' slopes, so a symmetric section at zero lift has no one-sided
 drag slope.

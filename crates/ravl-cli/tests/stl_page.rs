@@ -77,6 +77,7 @@ fn options_match_the_help() {
             "--format",
             "--info",
             "--output",
+            "--quiet",
             "--scale",
             "--sharp-te"
         ]

@@ -136,6 +136,18 @@ pub(crate) fn wanted_cases(case: CaseArg, n: usize, run_name: &str) -> Result<Ve
 /// With `quiet` (task T916) the `.avl` and `.run` files' warnings are left
 /// out.
 ///
+/// `ravl modes --polars --table` (T1299): the line under a case's table
+/// naming the side file and how many strips' polar lookups were clamped
+/// at the case's trimmed state (the JSON's `clamped`, T1274).
+fn polars_footer(side: &Path, clamped: Option<&ravl_aero::polar::StripClamps>) -> String {
+    let n = clamped.map_or(0, |c| c.len());
+    let strips = if n == 1 { "strip" } else { "strips" };
+    format!(
+        "   polars: {}, {n} {strips} clamped at the trimmed state\n",
+        side.display()
+    )
+}
+
 /// With `table` (task T116) each case's modes print as a table for people
 /// instead (`ravl_dyn::listing::mode_summary`: name, eigenvalue, natural
 /// frequency, damping ratio, period, time to half or double), the cases
@@ -156,16 +168,25 @@ pub fn run(
     path: &Path,
     case: CaseArg,
     (json, table): (bool, bool),
-    eig: Option<&Path>,
+    eig: Option<(&Path, bool)>,
     quiet: bool,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
+    output: Option<(&Path, bool)>,
 ) -> ExitCode {
     let name = path.display().to_string();
     let fail = |msg: String| {
         eprintln!("ravl modes: {msg}");
         ExitCode::FAILURE
     };
+    // T1523: an existing --output file is refused before any work; T1524:
+    // so is an existing --eig file (AVL's W command asks first).
+    if let Some(msg) =
+        crate::solve::refuse_existing(output).or_else(|| crate::solve::refuse_existing(eig))
+    {
+        return fail(msg);
+    }
+    let eig = eig.map(|(p, _)| p);
     let loaded = match load(path, quiet, "modes") {
         Ok(l) => l,
         Err(code) => return code,
@@ -192,6 +213,11 @@ pub fn run(
                 crate::solve::with_wave_drag(p, &loaded.file, &loaded.mesh, path, wave_drag)
             }) {
             Ok(p) => {
+                // T1510: the polars that roll and yaw a symmetric airplane,
+                // once per run (as `ravl solve`, T1509).
+                if !quiet {
+                    crate::solve::warn_symmetry_plane("ravl modes", side, &p.span, &loaded.file);
+                }
                 let o = ravl_cli::dynamics::polar_systems(&loaded, &wanted, (&p.span, p.scales));
                 // T1384: the trimmed cases' critical Mach lines.
                 if let Ok(o) = &o
@@ -255,7 +281,13 @@ pub fn run(
                                 modes.sort_by(|a, b| order(&a.value, &b.value));
                                 let infos = mode_infos(&modes, cs.parval[ip::VEE]);
                                 let title = run_title(&loaded.run, k);
-                                tables.push(mode_summary(k, &title, &modes, &infos));
+                                let mut t = mode_summary(k, &title, &modes, &infos);
+                                // T1299: with --polars, a footer naming the side
+                                // file and the strips clamped at the trimmed state.
+                                if let Some(side) = polars {
+                                    t.push_str(&polars_footer(side, cs.clamped.as_ref()));
+                                }
+                                tables.push(t);
                             } else {
                                 vectors.push(modes_json(modes, cs.parval[ip::VEE]));
                             }
@@ -399,10 +431,12 @@ pub fn run(
         }
         _ => out,
     };
-    if write!(std::io::stdout().lock(), "{out}").is_err() || failed {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
+    // T1522: or into the --output file.
+    match crate::solve::emit(&out, output) {
+        Ok(()) if !failed => ExitCode::SUCCESS,
+        Ok(()) => ExitCode::FAILURE,
+        Err(msg) if msg.is_empty() => ExitCode::FAILURE,
+        Err(msg) => fail(msg),
     }
 }
 

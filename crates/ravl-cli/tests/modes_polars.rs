@@ -12,6 +12,11 @@
 //! - `--polars` with `--approximate` or `--rate-terms` is a usage error
 //!   (exit 2, nothing on stdout); an unreadable side file is one error
 //!   line, exit 1.
+//! - T1299: `--table` with `--polars` ends each case's table with a
+//!   footer naming the side file and the count of strips clamped at the
+//!   trimmed state, equal to the JSON's `clamped` length for every case
+//!   (test.run plus a copy at alpha 2, beta 3); the footer is pinned
+//!   exactly, and without `--polars` there is none.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -175,4 +180,62 @@ fn refusals() {
         err.starts_with("ravl modes: can't read missing.polars: ") && err.lines().count() == 1,
         "{err}"
     );
+}
+
+#[test]
+fn table_footer_counts_the_clamped_strips() {
+    let d = scratch();
+    let one = std::fs::read_to_string(d.join("test.run")).unwrap();
+    let two = one
+        .replace("Run case  1:", "Run case  2:")
+        .replace(
+            "alpha        ->  alpha       =   4.00000",
+            "alpha        ->  alpha       =   2.00000",
+        )
+        .replace(
+            "beta         ->  beta        =   0.00000",
+            "beta         ->  beta        =   3.00000",
+        );
+    assert_ne!(one, two);
+    std::fs::write(d.join("test.run"), one + &two).unwrap();
+    let args = [
+        "modes",
+        "test.avl",
+        "--polars",
+        "test.polars",
+        "--case",
+        "all",
+    ];
+    let v = json(&d, &[&args[..], &["--json"]].concat());
+    let counts: Vec<usize> = v["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["clamped"].as_array().unwrap().len())
+        .collect();
+    assert_eq!(counts.len(), 2);
+    assert!(counts.iter().all(|&n| n > 1), "{counts:?}");
+    let out = ravl(&d, &[&args[..], &["--table"]].concat());
+    assert_eq!(out.status.code(), Some(0));
+    let table = String::from_utf8(out.stdout).unwrap();
+    let footers: Vec<&str> = table
+        .lines()
+        .filter(|l| l.starts_with("   polars: "))
+        .collect();
+    let want: Vec<String> = counts
+        .iter()
+        .map(|n| format!("   polars: test.polars, {n} strips clamped at the trimmed state"))
+        .collect();
+    assert_eq!(footers, want);
+    // Each footer closes its case's table: the next line is blank or the end.
+    let lines: Vec<&str> = table.lines().collect();
+    for (i, l) in lines.iter().enumerate() {
+        if l.starts_with("   polars: ") {
+            assert!(lines.get(i + 1).is_none_or(|n| n.is_empty()), "{table}");
+        }
+    }
+    let plain = ravl(&d, &["modes", "test.avl", "--case", "all", "--table"]);
+    assert_eq!(plain.status.code(), Some(0));
+    assert!(!String::from_utf8(plain.stdout).unwrap().contains("polars"));
+    let _ = std::fs::remove_dir_all(&d);
 }

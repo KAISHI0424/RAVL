@@ -113,6 +113,7 @@ fn every_row_gives_its_code() {
     }
     let rows = rows(&page);
     let mut seen: BTreeMap<String, BTreeSet<i32>> = BTreeMap::new();
+    let mut untrim_rows = 0;
     for (command, code) in &rows {
         let words: Vec<&str> = command.split_whitespace().collect();
         assert_eq!(words[0], "ravl");
@@ -134,6 +135,18 @@ fn every_row_gives_its_code() {
             assert!(!out.stderr.is_empty(), "{command}");
         }
         let sub = words.get(1).copied().unwrap_or("");
+        // T1507: a failing polar trim of a dynamics command is one stderr
+        // line naming the run case, and nothing on stdout.
+        if ["response", "locus"].contains(&sub) && words.get(2) == Some(&"untrim.avl") {
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(err.lines().count(), 1, "{command}: {err}");
+            assert!(
+                err.starts_with(&format!("ravl {sub}: run case 1 of untrim.run: ")),
+                "{command}: {err}"
+            );
+            assert!(out.stdout.is_empty(), "{command}");
+            untrim_rows += 1;
+        }
         if [
             "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge",
             "modes", "trim", "shear", "run", "loads", "grid", "response", "locus", "polars",
@@ -144,7 +157,8 @@ fn every_row_gives_its_code() {
             seen.entry(sub.to_string()).or_default().insert(*code);
         }
     }
-    assert_eq!(rows.len(), 143);
+    assert_eq!(rows.len(), 167);
+    assert_eq!(untrim_rows, 2);
     for sub in [
         "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge", "modes",
         "trim", "shear", "run", "loads", "grid", "response", "locus", "polars", "replay",
@@ -173,4 +187,48 @@ fn codes_are_the_explained_ones() {
     assert_eq!(explained, BTreeSet::from([0, 1, 2]));
     let used: BTreeSet<i32> = rows(&page).into_iter().map(|r| r.1).collect();
     assert_eq!(used, explained);
+}
+
+/// T1516: every subcommand whose help lists `-q, --quiet` has a row that
+/// runs it with `-q` and exits 0.
+#[test]
+fn every_quiet_command_has_a_row() {
+    let page = page();
+    let rows = rows(&page);
+    let help = Command::cargo_bin("ravl")
+        .unwrap()
+        .arg("--help")
+        .output()
+        .unwrap();
+    let help = String::from_utf8(help.stdout).unwrap();
+    let subs: Vec<String> = help
+        .lines()
+        .skip_while(|l| !l.starts_with("Commands:"))
+        .skip(1)
+        .take_while(|l| l.starts_with("  "))
+        .filter_map(|l| l.split_whitespace().next().map(String::from))
+        .filter(|s| s != "help")
+        .collect();
+    assert!(subs.len() > 15, "{subs:?}");
+    let mut quiet = 0;
+    for sub in &subs {
+        let h = Command::cargo_bin("ravl")
+            .unwrap()
+            .args([sub.as_str(), "--help"])
+            .output()
+            .unwrap();
+        if !String::from_utf8_lossy(&h.stdout).contains("-q, --quiet") {
+            continue;
+        }
+        quiet += 1;
+        assert!(
+            rows.iter().any(|(c, code)| {
+                *code == 0
+                    && c.starts_with(&format!("ravl {sub} "))
+                    && c.split_whitespace().any(|w| w == "-q")
+            }),
+            "ravl {sub} has -q but no row runs it"
+        );
+    }
+    assert_eq!(quiet, 14);
 }

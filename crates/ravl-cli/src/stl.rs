@@ -43,6 +43,8 @@ pub struct Options {
     pub scale: Option<Scale>,
     /// Print [`info_lines`] after the summary (task T637).
     pub info: bool,
+    /// `--quiet` (T1515): no `.avl` warnings on stderr.
+    pub quiet: bool,
 }
 
 impl Default for Options {
@@ -55,6 +57,7 @@ impl Default for Options {
             body_points: BODY_POINTS,
             scale: None,
             info: false,
+            quiet: false,
         }
     }
 }
@@ -205,7 +208,8 @@ pub fn summary(out_name: &str, c: &CaseSolids) -> String {
     )
 }
 
-/// Runs `ravl stl`: the file's warnings (as `ravl check` prints them),
+/// Runs `ravl stl`: the file's warnings (as `ravl check` prints them;
+/// none with `options.quiet`, T1515),
 /// [`notes`] and, once written, [`summary`] on stderr; the STL (binary, or
 /// ASCII with `options.ascii`) in `output` (default `<file>.stl`). Exit code 1, with no file written, when the file can't
 /// be read or is refused, or when nothing in it can be meshed.
@@ -237,9 +241,11 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let _ = std::io::stderr()
-        .lock()
-        .write_all(&warning_lines(&name, &file, latin1));
+    if !options.quiet {
+        let _ = std::io::stderr()
+            .lock()
+            .write_all(&warning_lines(&name, &file, latin1));
+    }
     let c = match solids(&file, dir, latin1, options) {
         Ok(c) => c,
         Err(e) => {

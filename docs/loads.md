@@ -68,7 +68,11 @@ with `--polars` it prints the `couple` line even without `--couples`,
 zero when the polars hold no section moments) equals
 the solve's `Cl`, `Cm` and `Cn` times `Sref` and `Bref` or `Cref`
 (geometry axes: x and z reversed); without them the section moments are
-missing from it.
+missing from it. `--resultant` ends with a `coefficients` line (T1301):
+the total in AVL's body axes over `q Sref` plus the run case's `CDo`
+along the wind (`CX`, `CY`, `CZ`; `CDo` is no load) and over
+`q Sref Bref` or `q Sref Cref` (`Cl`, `Cn`; `Cm`), the numbers the FT
+listing prints.
 
 ```console
 $ ravl loads test.avl --polars test.polars --couples --resultant

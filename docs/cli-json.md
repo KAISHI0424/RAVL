@@ -27,7 +27,7 @@ The file loads (exit code 0):
 | `file` | string | The file name as given on the command line |
 | `status` | `"loaded"` | The file loads as AVL loads it |
 | `latin1` | bool | The file is not UTF-8 and was read as Latin-1 (the text output's note) |
-| `warnings` | array | One `{"line": n, "message": text}` per warning, in the order AVL meets them (the text output's `file:n: warning: text` lines) |
+| `warnings` | array | One `{"line": n, "message": text}` per warning, in the order AVL meets them (the text output's `file:n: warning: text` lines; with `--json` they are here and not on stderr, which stays empty, so `ravl check` needs no `-q`) |
 | `surfaces` | number | Surfaces AVL builds, `YDUPLICATE` images included |
 | `bodies` | number | Bodies AVL builds, `YDUPLICATE` images included |
 | `summary` | object | AVL's own summary after `LOAD` (the text output's ` Mach =` ... lines; T271), below |
@@ -126,13 +126,16 @@ the text prints after its count, and (T1176) `uncovered_strips`: the
 strips (from 1) no section polar covers, as the text's note names them,
 and (T1437) `swept`: whether the side file has the `swept` line (simple
 sweep theory, which every command reading the file uses, T1456; `--solve`
-is text only and names it in its summary line, T1458); or, when the side file stops, `error`
+is text only and names it in its summary line, T1458), and (T1181)
+`symmetry_plane_warnings`: one object per polar on a surface in the plane
+of symmetry whose cm is not zero at cl 0 (`surface`, `table` from 1,
+`cm`, and the text's warning as `message`); or, when the side file stops, `error`
 with its `line` and `message` (`line` is `null` when the file can't be
 read), and exit code 1. Without `--polars`, a side file `<name>.polars`
 beside the `.avl` file is reported the same way:
 
 ```text
-{"file":"section.polars","sections":2,"sections_with_polar":2,"summary":[{"cl":[-0.3,0.9],"mach":[0.0,0.0],"reynolds":[500000.0,2000000.0],"section":1,"surface":"WING","table":0},...],"swept":false,"tables":2,"uncovered_strips":[]}
+{"file":"section.polars","sections":2,"sections_with_polar":2,"summary":[{"cl":[-0.3,0.9],"mach":[0.0,0.0],"reynolds":[500000.0,2000000.0],"section":1,"surface":"WING","table":0},...],"swept":false,"symmetry_plane_warnings":[],"tables":2,"uncovered_strips":[]}
 ```
 
 ## `ravl check --json --limits <file.avl>` (T257)
@@ -646,6 +649,7 @@ shortened (`...`):
 | `near_critical_strips` | array | Only with `--karman-tsien` (T1387): the strips within 0.05 below their Korn critical Mach number, as `ravl solve --json` gives them |
 | `cdw` | number | Only with `--polars` and `--wave-drag` (T1417): Lock's wave drag's share of CD at the case's state, as `ravl solve --json` gives it (T1412) |
 | `resultant` | object | Only with `--resultant`: for each kind of load present (`surface`, `viscous`, `body`, `couple`) and for all of them (`total`), `force` and `moment` (about the reference point) summed, as the stderr lines give them (a couple adds its moment and no force; with `--polars` the `couple` entry is always there) |
+| `coefficients` | object | Only with `--resultant`: `CX`, `CY`, `CZ`, `Cl`, `Cm`, `Cn`, the total in AVL's body axes (the force ones with the run case's `CDo` along the wind), as the stderr `coefficients` line gives them |
 
 Each load holds `kind` (`surface`, `viscous`, `body`, or `couple` with
 `--couples`), `surface_or_body`

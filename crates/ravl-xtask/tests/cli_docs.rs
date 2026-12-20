@@ -9,6 +9,10 @@
 //! - A changed help text, a new option or a changed default each change
 //!   the generated page.
 //! - `xtask cli-docs FILE` writes the page; an unwritable path fails.
+//! - T1514: every subcommand is listed below as quiet or not; each quiet
+//!   one has `-q, --quiet` with the one help text, and its page row says
+//!   the same; the others have no such option. A new subcommand fails
+//!   here until it is listed.
 
 use std::path::PathBuf;
 
@@ -102,7 +106,7 @@ fn every_option_is_on_the_page() {
             }
         }
     }
-    assert_eq!(options, 226);
+    assert_eq!(options, 235);
 }
 
 #[test]
@@ -155,4 +159,85 @@ fn xtask_writes_the_page() {
         format!("xtask cli-docs: {}: {os}\n", bad.display())
     );
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T1514: the subcommands with `-q, --quiet` (they read a configuration
+/// and print its files' warnings on stderr).
+const QUIET: [&str; 14] = [
+    "fmt", "stl", "solve", "derivs", "hinge", "modes", "trim", "shear", "run", "loads", "grid",
+    "response", "locus", "polars",
+];
+
+/// T1514: the subcommands without it: `check` reports the warnings as its
+/// output, `mass` and `runcases` report their own file's warnings as
+/// theirs, and `diff-mrf`, `replay` and `completions` print no `.avl`
+/// warnings on stderr. (T1515 gave `fmt` and `stl` -q.)
+const NOT_QUIET: [&str; 6] = [
+    "check",
+    "mass",
+    "runcases",
+    "diff-mrf",
+    "replay",
+    "completions",
+];
+
+/// `--quiet`'s help text, the same everywhere.
+const QUIET_HELP: &str =
+    "Leave out the .avl and .run files' warnings on stderr (errors are still printed)";
+
+/// T1518: the page's "Warnings and `-q`" paragraph names every quiet
+/// command, and no other.
+#[test]
+fn quiet_paragraph_names_the_quiet_commands() {
+    let page = page();
+    let start = page
+        .find("\n## Warnings and `-q`\n")
+        .expect("the paragraph");
+    let end = start + 1 + page[start + 1..].find("\n## ").unwrap();
+    let para = &page[start..end];
+    for name in QUIET.iter().chain(&NOT_QUIET) {
+        assert_eq!(
+            para.contains(&format!("`ravl {name}`")),
+            QUIET.contains(name),
+            "{name}"
+        );
+    }
+    assert!(para.contains("the same byte for byte"));
+}
+
+#[test]
+fn every_solving_subcommand_is_quiet() {
+    let quiet = QUIET;
+    let cmd = ravl_xtask::command();
+    let page = page();
+    let mut seen = 0;
+    for sub in cmd.get_subcommands() {
+        let name = sub.get_name();
+        if name == "help" {
+            continue;
+        }
+        let arg = sub.get_arguments().find(|a| a.get_id() == "quiet");
+        if quiet.contains(&name) {
+            let a = arg.unwrap_or_else(|| panic!("ravl {name} has no --quiet"));
+            assert_eq!(a.get_short(), Some('q'), "{name}");
+            assert_eq!(a.get_long(), Some("quiet"), "{name}");
+            assert_eq!(
+                a.get_help().map(ToString::to_string).as_deref(),
+                Some(QUIET_HELP),
+                "{name}"
+            );
+            assert!(
+                section(&page, name).contains(&format!("| `-q`, `--quiet` |  |  | {QUIET_HELP} |")),
+                "{name}"
+            );
+        } else {
+            assert!(
+                NOT_QUIET.contains(&name),
+                "ravl {name}: list it in QUIET or NOT_QUIET"
+            );
+            assert!(arg.is_none(), "ravl {name} has --quiet: move it to QUIET");
+        }
+        seen += 1;
+    }
+    assert_eq!(seen, quiet.len() + NOT_QUIET.len());
 }

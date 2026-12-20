@@ -8,6 +8,11 @@
 //!   within 1e-6 of each eigenvalue's size).
 //! - Without `--json`, stdout is the same text as the file.
 //! - An unwritable path: the exact message, exit code 1.
+//! - T1524: an existing eigenvalue file is refused before any work (exit
+//!   1, `ravl modes: FILE exists; add --force to replace it`, the file
+//!   unchanged), as AVL's `W` asks before it overwrites; `--force`
+//!   replaces it; `--force` with neither `--eig` nor `--output` is a usage
+//!   error.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -133,4 +138,33 @@ fn text_mode_and_refusals() {
         "{err}"
     );
     assert_eq!(err.lines().count(), 1, "{err}");
+}
+
+#[test]
+fn existing_eig_file_needs_force() {
+    let dir = std::env::temp_dir().join(format!("ravl-modes-eig-force-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["plane.avl", "plane.run", "plane.mass"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    std::fs::write(dir.join("plane.eig"), "old").unwrap();
+    let out = ravl(&dir, &["modes", "plane.avl", "--eig", "plane.eig"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(text(&out.stdout), "");
+    assert_eq!(
+        text(&out.stderr),
+        "ravl modes: plane.eig exists; add --force to replace it\n"
+    );
+    assert_eq!(std::fs::read(dir.join("plane.eig")).unwrap(), b"old");
+    let out = ravl(
+        &dir,
+        &["modes", "plane.avl", "--eig", "plane.eig", "--force"],
+    );
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(std::fs::read(dir.join("plane.eig")).unwrap(), out.stdout);
+    let out = ravl(&dir, &["modes", "plane.avl", "--force"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(text(&out.stdout), "");
+    let _ = std::fs::remove_dir_all(&dir);
 }

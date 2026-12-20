@@ -137,6 +137,10 @@ pub enum Command {
         /// alone
         #[arg(long)]
         write: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
     },
     /// List the run cases of a run-case file (.run) as AVL reads them, in
     /// the layout AVL saves them in (OPER, S)
@@ -198,6 +202,10 @@ pub enum Command {
         /// and bounding box (after any scaling) on stderr
         #[arg(long)]
         info: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
     },
     /// Compare two MRF files (AVL's machine-readable output) as RAVL's tests
     /// do: equal text and layout, numbers within a tolerance
@@ -307,7 +315,7 @@ pub enum Command {
         listing: Vec<ravl_aero::Listing>,
         /// Write the listing (or JSON) to this file instead of stdout;
         /// an existing file is refused unless --force
-        #[arg(long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -406,7 +414,7 @@ pub enum Command {
         json: bool,
         /// Write the listing (or JSON) to this file instead of stdout;
         /// an existing file is refused unless --force
-        #[arg(long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -471,7 +479,7 @@ pub enum Command {
         json: bool,
         /// Write the listing (or JSON) to this file instead of stdout;
         /// an existing file is refused unless --force
-        #[arg(long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -484,6 +492,7 @@ pub enum Command {
     /// Trim every run case of a configuration as AVL's session does before
     /// its MODE menu, and print the eigenvalues of each case's dynamics as
     /// AVL's eigenvalue file (eig.txt) holds them
+    #[command(group(clap::ArgGroup::new("written").multiple(true).args(["output", "eig"])))]
     Modes {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit, beside it)
@@ -503,7 +512,8 @@ pub enum Command {
         eig: Option<PathBuf>,
         /// Print each case's modes as a table instead: name, eigenvalue,
         /// natural frequency, damping ratio, period and time to half or
-        /// double amplitude (a RAVL addition)
+        /// double amplitude (a RAVL addition); with --polars a footer names
+        /// the side file and the strips clamped at the trimmed state
         #[arg(long, conflicts_with = "json")]
         table: bool,
         /// Take each case's dynamics by Etkin's approximate expressions
@@ -575,6 +585,14 @@ pub enum Command {
         /// are still printed)
         #[arg(short, long)]
         quiet: bool,
+        /// Write the output (text or JSON) into this file instead of
+        /// standard output; an existing file is refused unless --force
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output or --eig file (AVL's W command asks
+        /// before it overwrites one)
+        #[arg(long, requires = "written")]
+        force: bool,
     },
     /// Trim one run case of a configuration with AVL's Newton loop (EXEC,
     /// as OPER's X command does, also for a case that needs no trim) and
@@ -643,7 +661,7 @@ pub enum Command {
         json: bool,
         /// Write the listing (or JSON) to this file instead of stdout;
         /// an existing file is refused unless --force
-        #[arg(long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -708,7 +726,7 @@ pub enum Command {
         json: bool,
         /// Write the listing (or JSON) to this file instead of stdout;
         /// an existing file is refused unless --force
-        #[arg(long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -748,7 +766,7 @@ pub enum Command {
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
         /// Write the output into this file instead of standard output
-        #[arg(long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -807,7 +825,9 @@ pub enum Command {
         json: bool,
         /// Also print on stderr the summed force of each kind of load
         /// (surface, viscous, body; with --polars the section couples too)
-        /// and in all, with its moment about the run case's reference point
+        /// and in all, with its moment about the run case's reference point,
+        /// then the total as coefficients (`CX CY CZ Cl Cm Cn`, AVL's body
+        /// axes, with the run case's `CDo`)
         #[arg(long)]
         resultant: bool,
         /// With --polars, also write one couple line per strip: its section
@@ -822,6 +842,10 @@ pub enum Command {
         /// Replace an existing --output file (or case files in the folder)
         #[arg(long, requires = "output")]
         force: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
     },
     /// Solve a full-factorial grid of states about a run case's state (a
     /// RAVL addition): every combination of the --vary values, as a CSV
@@ -992,6 +1016,13 @@ pub enum Command {
         /// are still printed)
         #[arg(short, long)]
         quiet: bool,
+        /// Write the output (text or JSON) into this file instead of
+        /// standard output; an existing file is refused unless --force
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
     },
     /// Print the root locus of a run case (a RAVL addition): the
     /// eigenvalues of its dynamics (as `ravl modes` builds them) over a
@@ -1068,6 +1099,13 @@ pub enum Command {
         /// are still printed)
         #[arg(short, long)]
         quiet: bool,
+        /// Write the output (text or JSON) into this file instead of
+        /// standard output; an existing file is refused unless --force
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
     },
     /// Write each strip's polar over an alpha sweep (a RAVL addition): the
     /// run case's state solved with the section polars beside the .avl

@@ -3,6 +3,9 @@
 //! (status, warnings with their lines, the Latin-1 note, surface and body
 //! counts, the error with its line and column), standard error stays empty,
 //! and the exit code is the same.
+//!
+//! T1519: suprabad.avl's dropped-body warning is the JSON's one
+//! `warnings` entry, equal to the text report's line, with stderr empty.
 
 use std::path::{Path, PathBuf};
 
@@ -405,4 +408,26 @@ fn unreadable_file_is_a_json_error() {
         text(&plain.stderr),
         format!("ravl check: {}\n", v["error"]["message"].as_str().unwrap())
     );
+}
+
+#[test]
+fn suprabad_warning_is_in_the_json() {
+    let dir = ravl_testdata::runs_dir();
+    let out = run(&dir, &["check", "suprabad.avl", "--json"]);
+    assert_eq!(text(&out.stderr), "");
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let w = v["warnings"].as_array().unwrap();
+    assert_eq!(w.len(), 1, "{w:?}");
+    let plain = run(&dir, &["check", "suprabad.avl"]);
+    let line = format!(
+        "suprabad.avl:{}: warning: {}",
+        w[0]["line"],
+        w[0]["message"].as_str().unwrap()
+    );
+    assert!(
+        line.starts_with("suprabad.avl:20: warning: body \"Fuse pod\" dropped"),
+        "{line}"
+    );
+    let all = text(&plain.stdout) + &text(&plain.stderr);
+    assert_eq!(all.lines().filter(|l| *l == line).count(), 1, "{all}");
 }

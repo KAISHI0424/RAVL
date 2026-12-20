@@ -972,3 +972,45 @@ fn modes_and_locus_name_the_sweep() {
     assert!(!response.contains("Section polars"));
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// T1493: docs/polars.md's "Choosing the Reynolds numbers to run" gives
+/// b737's range too: the strips with a polar (one table per section, the
+/// swept side file above) of run case 1, as `ravl solve --json` reports
+/// it in `re_range`, both numbers as the page prints them.
+#[test]
+fn polars_page_gives_b737s_range() {
+    let d = b737("re-range");
+    let v = json(&ravl(
+        &d,
+        &["solve", "b737.avl", "--polars", "swept.polars", "--json"],
+    ));
+    let range = &v["cases"][0]["re_range"];
+    let (lo, hi) = (range[0].as_f64().unwrap(), range[1].as_f64().unwrap());
+    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/polars.md"))
+        .unwrap()
+        .replace("\r\n", "\n")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    // The page's two numbers after "the strips run from".
+    let at = page
+        .find("the strips run from Re ")
+        .expect("docs/polars.md: b737's range");
+    let words: Vec<&str> = page[at..].split_whitespace().collect();
+    let num = |w: &str| w.trim_end_matches([';', ',', '.']).to_string();
+    let (plo, phi) = (num(words[5]), num(words[8]));
+    if ravl_testdata::GLIBC_MATH {
+        // As printed, digit for digit.
+        assert_eq!(
+            (plo.as_str(), phi.as_str()),
+            (lo.to_string().as_str(), hi.to_string().as_str())
+        );
+    } else {
+        // The sweep angle's cosine comes from the system's libm.
+        for (p, x) in [(&plo, lo), (&phi, hi)] {
+            let p: f64 = p.parse().unwrap();
+            assert!((p - x).abs() <= 1e-12 * x, "{p} vs {x}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}

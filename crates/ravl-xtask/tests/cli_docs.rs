@@ -243,3 +243,35 @@ fn every_solving_subcommand_is_quiet() {
     }
     assert_eq!(seen, quiet.len() + NOT_QUIET.len());
 }
+
+/// T1290: the page's subcommand table names every subcommand, and a
+/// subcommand added (or a row left for one removed) is named.
+#[test]
+fn the_table_names_every_subcommand() {
+    use ravl_xtask::subcommand_rows_missing;
+    let page = page();
+    let cmd = ravl_xtask::command();
+    let none: (Vec<String>, Vec<String>) = (vec![], vec![]);
+    assert_eq!(subcommand_rows_missing(&page, &cmd), none);
+    let rows = page.lines().filter(|l| l.starts_with("| [`ravl ")).count();
+    assert!(rows >= 20, "{rows} rows");
+    // A fixture command with an extra subcommand, and a hidden one.
+    let more = cmd
+        .clone()
+        .subcommand(clap::Command::new("extra").about("A fixture"))
+        .subcommand(clap::Command::new("secret").hide(true));
+    assert_eq!(
+        subcommand_rows_missing(&page, &more),
+        (vec!["extra".to_string()], vec![])
+    );
+    // A row for a subcommand that is gone.
+    let page2 = page.replacen(
+        "| [`ravl check`]",
+        "| [`ravl gone`](#ravl-gone) | Removed |\n| [`ravl check`]",
+        1,
+    );
+    assert_eq!(
+        subcommand_rows_missing(&page2, &cmd),
+        (vec![], vec!["gone".to_string()])
+    );
+}

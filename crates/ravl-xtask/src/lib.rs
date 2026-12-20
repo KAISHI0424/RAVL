@@ -50,6 +50,36 @@ pub fn subcommands_of(cmd: &clap::Command) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
+/// The subcommands the table at the top of a command-line page
+/// (`docs/cli.md`) leaves out, and the rows it holds for no subcommand of
+/// `cmd` (task T1290), each in its order: a subcommand added without
+/// regenerating the page is named, not only a diff. Hidden subcommands
+/// and `help` have no row.
+pub fn subcommand_rows_missing(page: &str, cmd: &clap::Command) -> (Vec<String>, Vec<String>) {
+    let rows: Vec<String> = page
+        .lines()
+        .filter_map(|l| l.strip_prefix("| [`ravl "))
+        .filter_map(|l| l.split('`').next())
+        .map(str::to_string)
+        .collect();
+    let names: Vec<String> = cmd
+        .get_subcommands()
+        .filter(|s| s.get_name() != "help" && !s.is_hide_set())
+        .map(|s| s.get_name().to_string())
+        .collect();
+    let missing = names
+        .iter()
+        .filter(|n| !rows.contains(n))
+        .cloned()
+        .collect();
+    let extra = rows
+        .iter()
+        .filter(|r| !names.contains(r))
+        .cloned()
+        .collect();
+    (missing, extra)
+}
+
 /// The command line as text, one line per subcommand: its name and its
 /// long options (`check --json --controls ...`). The snapshot
 /// `tests/data/command-line.txt` holds it for `ravl`.

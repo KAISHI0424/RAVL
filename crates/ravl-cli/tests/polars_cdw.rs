@@ -164,7 +164,8 @@ fn json_strips_hold_cdw() {
 /// T1361: the numbers docs/cli-recipes.md quotes for the cdw recipe
 /// (test.avl with test.polars, alpha 4, `--mach 0.7`): the rows with a
 /// nonzero cdw are strips 1-24, 28 and 34, the last two below 1e-9, and
-/// strip 1 has the largest, 0.0422.
+/// strip 1 has the largest, 0.0422; (T1429) the JSON's alpha share
+/// 0.02954.
 #[test]
 fn recipe_numbers() {
     let dir = folder("recipe", "0.00000");
@@ -204,6 +205,29 @@ fn recipe_numbers() {
     }
     assert_eq!(r[0][0], 1.0);
     assert_eq!(format!("{top:.4}"), "0.0422");
+    // T1429: the alpha's share in the JSON, as the recipe quotes it.
+    let v: serde_json::Value = serde_json::from_str(&stdout(
+        &dir,
+        &[
+            "polars",
+            "test.avl",
+            "--alpha",
+            "4",
+            "--mach",
+            "0.7",
+            "--wave-drag",
+            "0.87",
+            "--json",
+            "-q",
+        ],
+    ))
+    .unwrap();
+    let cdw = v["alphas"][0]["cdw"].as_f64().unwrap();
+    assert_eq!(format!("{cdw:.5}"), "0.02954");
+    let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert!(page.contains("the wave drag's share of CD at that state: 0.02954."));
     std::fs::remove_dir_all(dir).unwrap();
 }
 

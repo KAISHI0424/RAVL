@@ -240,8 +240,28 @@ fn json_holds_the_side_file() {
             ],
             // T1176: every strip has a section polar.
             "uncovered_strips": [],
+            // T1437: no `swept` line.
+            "swept": false,
         })
     );
+    // T1437: with the `swept` line, `swept` is true and nothing else
+    // changes.
+    let side = std::fs::read_to_string(d.join("section.polars")).unwrap();
+    std::fs::write(d.join("swept.polars"), format!("swept\n{side}")).unwrap();
+    let (code, mut s) = json(&[
+        "check",
+        "testcdcl-section.avl",
+        "--json",
+        "--polars",
+        "swept.polars",
+    ]);
+    assert_eq!(code, Some(0));
+    let mut q = s.as_object_mut().unwrap().remove("polars").unwrap();
+    assert_eq!(s, plain);
+    assert_eq!(q["swept"], serde_json::json!(true));
+    q["swept"] = serde_json::json!(false);
+    q["file"] = serde_json::json!("section.polars");
+    assert_eq!(q, p);
     std::fs::write(
         d.join("bad.polars"),
         "WING, 1, root.csv\nTAIL, 1, tip.csv\n",

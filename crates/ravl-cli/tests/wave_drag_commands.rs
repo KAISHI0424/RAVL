@@ -115,3 +115,31 @@ fn wave_drag_needs_polars() {
         assert!(String::from_utf8_lossy(&out.stderr).contains("--polars"));
     }
 }
+
+/// T1432: in docs/cli.md (the commands' help), every command's
+/// `--wave-drag` row says that the JSON's `cdw` is the wave drag's share
+/// of CD; the twelve commands that take it are the ones expected.
+#[test]
+fn wave_drag_help_names_cdw() {
+    let cli = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/cli.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut current = "";
+    let mut with = Vec::new();
+    for line in cli.lines() {
+        if let Some(h) = line.strip_prefix("## `ravl ") {
+            current = h.trim_end_matches('`');
+        } else if line.starts_with("| `--wave-drag` |") {
+            assert!(line.contains("cdw is its share of CD"), "{current}: {line}");
+            with.push(current);
+        }
+    }
+    with.sort_unstable();
+    assert_eq!(
+        with,
+        [
+            "derivs", "grid", "hinge", "loads", "locus", "modes", "polars", "response", "run",
+            "shear", "solve", "trim"
+        ]
+    );
+}

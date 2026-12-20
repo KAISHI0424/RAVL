@@ -188,6 +188,10 @@
                     "type": "integer",
                     "minimum": 1
                   }
+                },
+                "swept": {
+                  "description": "T1437: whether the side file holds the swept line (simple sweep theory, as ravl polars uses it for the case).",
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -196,7 +200,8 @@
                 "sections",
                 "tables",
                 "summary",
-                "uncovered_strips"
+                "uncovered_strips",
+                "swept"
               ],
               "additionalProperties": false
             },

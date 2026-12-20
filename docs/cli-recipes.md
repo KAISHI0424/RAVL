@@ -457,6 +457,19 @@ v["series"]["theta"])` draws the pitch angle, which is -0.0849 rad after
 1 s; the locus's first pair `v["series"]["re1"]`, `v["series"]["im1"]` is
 -86.88 +- 86.42i at 30 (the run case's speed units).
 
+`tools/plot/plot_json.py` (matplotlib, not part of RAVL's build) plots
+either file: a response's columns against `t` (every state by default),
+or a locus's modes in the complex plane (`--save FILE` writes the figure
+instead of showing it):
+
+```text
+ravl response test-polars.avl --control elevator --step 1 --time 1 --json -q > r.json
+python3 tools/plot/plot_json.py r.json theta q
+ravl locus test-polars.avl --speed 20:40:3 --json -q > l.json
+python3 tools/plot/plot_json.py l.json
+python3 tools/plot/plot_json.py l.json --save locus.png
+```
+
 `ravl polars` writes every strip's polar over an alpha sweep, about the
 run case's state (trimmed with the polars when the case needs trim): each
 strip's Reynolds and Mach number, alpha, cl, cd and cm, and its section
@@ -581,6 +594,9 @@ $ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsien
 $ ravl solve test-polars.avl --polars wing-stab.polars --mach 0.7 --karman-tsien --wave-drag 0.87 --output test-mach-07-wave.txt
 ```
 
+With `--json`, the case's `cdw` says how much of the CDvis is wave drag
+at the trimmed state: 0.02953 of the 0.04423.
+
 Every command that takes `--polars` takes `--wave-drag` too, and `ravl
 polars` takes it for the side file beside the .avl file.
 
@@ -593,6 +609,9 @@ the fin's strips 28 and 34 (the fin's only 8e-10); the inner wing's strip
 ```console
 $ ravl polars test-polars.avl --alpha 4 --mach 0.7 --critical-mach --wave-drag 0.87 -o test-cdw.csv
 ```
+
+With `--json` (no `--critical-mach` needed), the alpha's own `cdw` is
+the wave drag's share of CD at that state: 0.02954.
 
 A Mach grid with both gives a drag-rise curve about the case's state:
 CD is the plain grid's at Mach 0.5 and rises faster with each step past
@@ -626,7 +645,9 @@ $ ravl grid b737.avl --polars b737-wing.polars --karman-tsien --wave-drag 0.95 -
 With `--json` each row also holds its `mach` and `critical_mach_strips`,
 the strips past their Korn critical Mach number at that state: none at
 Mach 0.70 and 0.72; at 0.74 the wing's strips 11-20 and 37-46 (mid-span); at 0.82 50 strips,
-nearly the whole wing and two pairs of tail strips:
+nearly the whole wing and two pairs of tail strips. Each row's `cdw` is
+the wave drag's share of CD there, the rise above without the second grid:
+0 at Mach 0.70 and 0.72, 9e-8 at 0.74 and 0.00084 at 0.82:
 
 ```console
 $ ravl grid b737.avl --polars b737-wing.polars --karman-tsien --wave-drag 0.95 --vary mach=0.70:0.82:7 --json -o b737-drag-rise.json

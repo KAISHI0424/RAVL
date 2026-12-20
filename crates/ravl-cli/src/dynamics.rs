@@ -76,6 +76,10 @@ pub struct CaseSystem {
     /// (`spanload_rows`' `cl`, AVL's `CL_LSTRP`), and the state's Mach
     /// number, for the critical Mach checks.
     pub strip_cl: Option<(Vec<f64>, f64)>,
+    /// With section polars and Lock's wave drag (T1418), the wave drag's
+    /// share of CD at the trimmed state
+    /// (`ravl_aero::polar::wave_drag_share`); `None` otherwise.
+    pub cdw: Option<f64>,
 }
 
 /// What a run case asked for got.
@@ -217,7 +221,7 @@ pub fn polar_systems(
         )
         .map_err(|e| e.to_string())
         .and_then(|prep| {
-            ravl_aero::polar::solve_with_span_polars_clamps(
+            let (solution, c) = ravl_aero::polar::solve_with_span_polars_clamps(
                 &prep,
                 file,
                 mesh,
@@ -226,15 +230,32 @@ pub fn polar_systems(
                 Some(span),
                 &reynolds,
             )
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+            // T1418: the wave drag's share of CD there.
+            let cdw = match &span.wave_drag {
+                Some(_) => Some(
+                    ravl_aero::polar::wave_drag_share(
+                        &prep,
+                        file,
+                        mesh,
+                        &trimmed.point,
+                        &deldes,
+                        Some(span),
+                        &reynolds,
+                    )
+                    .map_err(|e| e.to_string())?,
+                ),
+                None => None,
+            };
+            Ok((solution, c, cdw))
         }) {
-            Ok((solution, c)) => (solution, c),
+            Ok(r) => r,
             Err(e) => {
                 out.push(skip(format!("run case {k} of {run_name}: {e}")));
                 continue;
             }
         };
-        let (solution, clamps) = clamps;
+        let (solution, clamps, cdw) = clamps;
         let strip_cl: Vec<f64> =
             ravl_aero::outsurf::spanload_rows(mesh, &solution, trimmed.point.xyz_ref)
                 .iter()
@@ -256,6 +277,7 @@ pub fn polar_systems(
                         rate_terms: None,
                         clamped: Some(clamps),
                         strip_cl: Some((strip_cl, trimmed.point.mach)),
+                        cdw,
                     })),
                 ));
             }
@@ -501,6 +523,7 @@ pub fn session_systems_model(
                         rate_terms: terms,
                         clamped: None,
                         strip_cl: None,
+                        cdw: None,
                     })),
                 ));
             }

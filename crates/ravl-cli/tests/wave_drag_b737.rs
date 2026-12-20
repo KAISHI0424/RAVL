@@ -11,7 +11,8 @@
 //!   critical Mach (JSON `critical_mach_strips`), and there are some on
 //!   both wing halves;
 //! - CDvis rises by the strips' rises weighted with their areas over Sref
-//!   to 1e-12.
+//!   to 1e-12, and (T1412) the case's JSON `cdw` is that rise to 1e-12 of
+//!   it.
 
 use std::path::{Path, PathBuf};
 
@@ -126,6 +127,11 @@ fn b737_wing_rises_by_the_law() {
     let change = cdvis(&waved) - cdvis(&plain);
     assert!(change > 0.0);
     assert!((change - sum).abs() <= 1e-12, "{change} {sum}");
+    // T1412: the case's cdw is that rise to 1e-12 of it, and only with
+    // the rule.
+    assert!(plain["cases"][0].get("cdw").is_none());
+    let cdw = waved["cases"][0]["cdw"].as_f64().unwrap();
+    assert!((cdw - change).abs() <= 1e-12 * change, "{cdw} {change}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -180,7 +186,8 @@ fn recipe_numbers() {
 /// mach=0.70:0.82:7`) written as a table and solved again through
 /// `--states` with the same switches gives the same CSV byte for byte, and
 /// each row solved alone (a one-row `--states` table) gives that row byte
-/// for byte.
+/// for byte; (T1422) with `--json` the rows read back hold the same `cdw`
+/// bit for bit.
 #[test]
 fn polar_mach_grid_reads_back() {
     let dir = folder("states");
@@ -217,6 +224,21 @@ fn polar_mach_grid_reads_back() {
         std::fs::write(dir.join("one.csv"), &one).unwrap();
         assert_eq!(run(&["--states", "one.csv"]), one);
     }
+    // T1422: the rows read back with --states hold the --vary grid's cdw
+    // bit for bit.
+    let cdw = |text: String| -> Vec<u64> {
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        v["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["cdw"].as_f64().unwrap().to_bits())
+            .collect()
+    };
+    let want = cdw(run(&["--vary", "mach=0.70:0.82:7", "--json"]));
+    assert_eq!(want.len(), 7);
+    assert!(want.iter().any(|&b| f64::from_bits(b) > 0.0));
+    assert_eq!(cdw(run(&["--states", "states.csv", "--json"])), want);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -344,7 +366,8 @@ fn grid_rows_name_their_critical_strips() {
 /// T1372: the numbers docs/cli-recipes.md quotes for the grid JSON
 /// drag-rise recipe: no strip past its critical Mach number at Mach 0.70
 /// and 0.72, strips 11-20 and 37-46 at 0.74, and 50 strips at 0.82; each
-/// row's `mach` is the grid's step.
+/// row's `mach` is the grid's step; (T1421) each row's `cdw` to the
+/// digits the recipe quotes.
 #[test]
 fn grid_json_recipe_numbers() {
     let dir = folder("json-recipe");
@@ -385,6 +408,17 @@ fn grid_json_recipe_numbers() {
     let mid: Vec<u64> = (11..=20).chain(37..=46).collect();
     assert_eq!(list(2), mid);
     assert_eq!(list(6).len(), 50);
+    // T1421: each row's cdw, to the recipe's digits (the CD rise
+    // `recipe_numbers` checks, which `grid_rows_hold_the_wave_drag_share`
+    // matches to 1e-12).
+    let cdw: Vec<f64> = rows.iter().map(|r| r["cdw"].as_f64().unwrap()).collect();
+    assert_eq!((cdw[0], cdw[1]), (0.0, 0.0));
+    assert_eq!(format!("{:.0e}", cdw[2]), "9e-8");
+    assert_eq!(format!("{:.5}", cdw[6]), "0.00084");
+    let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert!(page.contains("0 at Mach 0.70 and 0.72, 9e-8 at 0.74 and 0.00084 at 0.82"));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -677,5 +711,171 @@ fn grid_kappa_matches_solve() {
         }
     }
     assert!(changed > 0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T1371: `ravl grid --json --polars --wave-drag` rows hold `cdw`, the
+/// wave drag's share of CD: on the b737 Mach grid 0.70-0.82 each row's
+/// cdw equals the CD rise over the same grid without `--wave-drag` to
+/// 1e-12 of the rise (plus 1e-15 of CD for the rows that don't rise: zero
+/// there, bit for bit), it grows with every step past 0.72, and the key is
+/// absent without the rule.
+#[test]
+fn grid_rows_hold_the_wave_drag_share() {
+    let dir = folder("cdw");
+    let grid = |extra: &[&str]| -> serde_json::Value {
+        let base = [
+            "grid",
+            "b737.avl",
+            "--polars",
+            "b737.polars",
+            "--karman-tsien",
+            "--vary",
+            "mach=0.70:0.82:7",
+            "--json",
+            "-q",
+        ];
+        json(&dir, &[&base[..], extra].concat())
+    };
+    let (plain, waved) = (grid(&[]), grid(&["--wave-drag", "0.95"]));
+    let (plain, waved) = (
+        plain["rows"].as_array().unwrap(),
+        waved["rows"].as_array().unwrap(),
+    );
+    assert_eq!(plain.len(), 7);
+    assert!(plain.iter().all(|r| r.get("cdw").is_none()));
+    let mut cdws = Vec::new();
+    for (p, w) in plain.iter().zip(waved) {
+        let cd = |r: &serde_json::Value| r["outputs"]["CD"].as_f64().unwrap();
+        let rise = cd(w) - cd(p);
+        let cdw = w["cdw"].as_f64().unwrap();
+        let tol = 1e-12 * rise.abs() + 1e-15 * cd(p);
+        assert!((cdw - rise).abs() <= tol, "{cdw} {rise}");
+        cdws.push(cdw);
+    }
+    assert_eq!(cdws[0], 0.0);
+    assert_eq!(cdws[1], 0.0);
+    assert!(cdws.windows(2).skip(1).all(|r| r[1] > r[0]), "{cdws:?}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T1415: `ravl derivs`, `hinge` and `shear --json --polars --wave-drag`
+/// cases (and, T1417, `ravl loads --json`'s top; T1418, `ravl modes`'
+/// cases, against `ravl trim`'s; T1419, `ravl response` and `locus`' top)
+/// hold `cdw`, bit for bit `ravl solve`'s at the same case (b737's
+/// run case at Mach 0.78, where the wave drag is not zero), and none
+/// without the rule.
+#[test]
+fn listings_hold_the_wave_drag_share() {
+    let dir = folder("listings-cdw");
+    let run = std::fs::read_to_string(dir.join("b737.run")).unwrap();
+    let old = " Mach      =  0.700000";
+    assert!(run.contains(old));
+    std::fs::write(
+        dir.join("b737.run"),
+        run.replace(old, " Mach      =  0.780000"),
+    )
+    .unwrap();
+    let base = [
+        "b737.avl",
+        "--polars",
+        "b737.polars",
+        "--karman-tsien",
+        "--json",
+    ];
+    let case = |command: &str, extra: &[&str]| -> serde_json::Value {
+        json(&dir, &[&[command][..], &base, extra].concat())["cases"][0].clone()
+    };
+    let w = ["--wave-drag", "0.95"];
+    let want = case("solve", &w)["cdw"].as_f64().unwrap();
+    assert!(want > 0.0);
+    for command in ["derivs", "hinge", "shear"] {
+        let got = case(command, &w)["cdw"].as_f64().unwrap();
+        assert_eq!(got.to_bits(), want.to_bits(), "{command}");
+        assert!(case(command, &[]).get("cdw").is_none(), "{command}");
+    }
+    // T1417: `ravl loads --json` at its top.
+    let loads = |extra: &[&str]| json(&dir, &[&["loads"][..], &base, extra].concat());
+    let got = loads(&w)["cdw"].as_f64().unwrap();
+    assert_eq!(got.to_bits(), want.to_bits(), "loads");
+    assert!(loads(&[]).get("cdw").is_none(), "loads");
+    // T1418: `ravl modes --json` cases, bit for bit `ravl trim`'s.
+    let want = case("trim", &w)["cdw"].as_f64().unwrap();
+    assert!(want > 0.0);
+    let got = case("modes", &w)["cdw"].as_f64().unwrap();
+    assert_eq!(got.to_bits(), want.to_bits(), "modes");
+    assert!(case("modes", &[]).get("cdw").is_none(), "modes");
+    // T1419: `ravl response` and `ravl locus --json` at their top, bit
+    // for bit `ravl modes`'.
+    let top = |command: &str, extra: &[&str]| {
+        let args: &[&str] = match command {
+            "response" => &["--control", "elevator", "--step", "1", "--time", "0.5"],
+            _ => &["--speed", "200:260:3"],
+        };
+        json(&dir, &[&[command][..], &base, args, extra].concat())
+    };
+    for command in ["response", "locus"] {
+        let got = top(command, &w)["cdw"].as_f64().unwrap();
+        assert_eq!(got.to_bits(), want.to_bits(), "{command}");
+        assert!(top(command, &[]).get("cdw").is_none(), "{command}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T1416: on the b737 grid with `--polars --karman-tsien --wave-drag`,
+/// `--derivatives` leaves every row's `cdw` bit for bit the same, and a
+/// state that fails to solve (Mach 1.2, past Prandtl-Glauert) has no
+/// `cdw` while the solved one keeps its own.
+#[test]
+fn grid_cdw_with_derivatives_and_failed_states() {
+    let dir = folder("cdw-edges");
+    let run = |vary: &str, extra: &[&str]| -> (Option<i32>, serde_json::Value) {
+        let base = [
+            "grid",
+            "b737.avl",
+            "--polars",
+            "b737.polars",
+            "--karman-tsien",
+            "--wave-drag",
+            "0.95",
+            "--vary",
+            vary,
+            "--json",
+            "-q",
+        ];
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .args([&base[..], extra].concat())
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            serde_json::from_slice(&out.stdout).unwrap(),
+        )
+    };
+    let cdw = |v: &serde_json::Value| -> Vec<Option<u64>> {
+        v["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r.get("cdw").map(|c| c.as_f64().unwrap().to_bits()))
+            .collect()
+    };
+    let (code, plain) = run("mach=0.74:0.82:3", &[]);
+    assert_eq!(code, Some(0));
+    let (code, with) = run("mach=0.74:0.82:3", &["--derivatives"]);
+    assert_eq!(code, Some(0));
+    assert!(with["rows"][0]["derivatives"].is_object());
+    let want = cdw(&plain);
+    assert_eq!(want.len(), 3);
+    assert!(want.iter().all(Option::is_some));
+    assert_eq!(cdw(&with), want);
+    let (code, failed) = run("mach=0.78:1.2:2", &[]);
+    assert_eq!(code, Some(1));
+    let rows = failed["rows"].as_array().unwrap();
+    assert!(rows[0]["error"].is_null() && rows[1]["error"].is_string());
+    assert!(rows[0]["cdw"].as_f64().unwrap() > 0.0);
+    assert!(rows[1].get("cdw").is_none());
     std::fs::remove_dir_all(dir).unwrap();
 }

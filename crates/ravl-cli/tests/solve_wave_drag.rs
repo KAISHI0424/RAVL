@@ -132,7 +132,8 @@ fn usage_errors() {
 /// T1356: the numbers docs/cli-recipes.md quotes for the wave-drag
 /// recipe (test.avl's trimmed case with test.polars at Mach 0.7 with the
 /// Karman-Tsien rule): CDvis 0.01469 / 0.04423 and the elevator 11.46854 /
-/// 11.81467 degrees without and with `--wave-drag 0.87`.
+/// 11.81467 degrees without and with `--wave-drag 0.87`, and (T1423) the
+/// JSON's cdw 0.02953 of that CDvis.
 #[test]
 fn recipe_numbers() {
     let dir = folder("recipe");
@@ -162,5 +163,19 @@ fn recipe_numbers() {
         .replace("\r\n", "\n");
     assert!(page.contains("CDvis goes from 0.01469 to 0.04423"));
     assert!(page.contains("elevator from 11.469 to 11.815 degrees"));
+    // T1423: the JSON's cdw, the wave drag's part of that CDvis.
+    let v: serde_json::Value = serde_json::from_str(&stdout(
+        &dir,
+        &[&base[..], &["--wave-drag", "0.87", "--json"]].concat(),
+    ))
+    .unwrap();
+    let case = &v["cases"][0];
+    let cdw = case["cdw"].as_f64().unwrap();
+    assert_eq!(format!("{cdw:.5}"), "0.02953");
+    assert_eq!(
+        format!("{:.5}", case["totals"]["CDvis"].as_f64().unwrap()),
+        "0.04423"
+    );
+    assert!(page.contains("at the trimmed state: 0.02953 of the 0.04423."));
     std::fs::remove_dir_all(dir).unwrap();
 }

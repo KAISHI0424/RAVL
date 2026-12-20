@@ -123,14 +123,15 @@ per surface (file order) and section, `surface`, `section` (from 1),
 `table` (from 0, `null` for none) and that table's `reynolds`, `mach` and
 `cl` ranges as `[smallest, largest]` (zeros without a polar), the lines
 the text prints after its count, and (T1176) `uncovered_strips`: the
-strips (from 1) no section polar covers, as the text's note names them;
-or, when the side file stops, `error`
+strips (from 1) no section polar covers, as the text's note names them,
+and (T1437) `swept`: whether the side file has the `swept` line (simple
+sweep theory, as `ravl polars` uses it); or, when the side file stops, `error`
 with its `line` and `message` (`line` is `null` when the file can't be
 read), and exit code 1. Without `--polars`, a side file `<name>.polars`
 beside the `.avl` file is reported the same way:
 
 ```text
-{"file":"section.polars","sections":2,"sections_with_polar":2,"summary":[{"cl":[-0.3,0.9],"mach":[0.0,0.0],"reynolds":[500000.0,2000000.0],"section":1,"surface":"WING","table":0},...],"tables":2,"uncovered_strips":[]}
+{"file":"section.polars","sections":2,"sections_with_polar":2,"summary":[{"cl":[-0.3,0.9],"mach":[0.0,0.0],"reynolds":[500000.0,2000000.0],"section":1,"surface":"WING","table":0},...],"swept":false,"tables":2,"uncovered_strips":[]}
 ```
 
 ## `ravl check --json --limits <file.avl>` (T257)
@@ -311,6 +312,10 @@ Each case holds:
 - `near_critical_strips` (T1376), only with `--karman-tsien`: the strips
   within 0.05 below their critical Mach number (drag rise is near), the
   strips the second stderr warning names; empty when none is;
+- `cdw` (T1412), only with `--polars` and `--wave-drag`: Lock's wave
+  drag's share of `CD` at the solved state, the strips' wave drag through
+  the same lookups and projection as `CDvis`, so it equals the rise of
+  `CDvis` over the same solve without `--wave-drag`;
 - each strip: `number` (from 1, across surfaces), `Xle`, `Yle`, `Zle`,
   `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`,
   `cm_LE` (the FS listing's columns) and `xcp` (`0.25 - cm_c4/cl`, or 999
@@ -357,8 +362,8 @@ numbers at full precision with the geometry JSON's rules. The schema is
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
 `ravl solve --json`, and so is each case's `clamped` (with `--polars`,
 T1174) and its `critical_mach_strips` and `near_critical_strips` (with
-`--karman-tsien` too, T1386). Each case
-holds `case` (from 1), `listing` and the listing's numbers under AVL's
+`--karman-tsien` too, T1386), and its `cdw` (with `--wave-drag`, T1415).
+Each case holds `case` (from 1), `listing` and the listing's numbers under AVL's
 names:
 
 - `"ST"` (the default; AVL's stability-axis derivatives) and `"SM"`
@@ -397,8 +402,8 @@ shortened (`...`):
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
 `ravl solve --json`, and so is each case's `clamped` (with `--polars`,
 T1174) and its `critical_mach_strips` and `near_critical_strips` (with
-`--karman-tsien` too, T1386). Each case
-holds `case` (from 1), `Sref` and `Cref` (the `.avl` file's), `density`
+`--karman-tsien` too, T1386), and its `cdw` (with `--wave-drag`, T1415).
+Each case holds `case` (from 1), `Sref` and `Cref` (the `.avl` file's), `density`
 and `velocity` (the run case's; 1 and 0 without a run file, as AVL starts
 up), and `hinges`: per control, in the `.avl` file's order, its `name`,
 `chinge` (the hinge-moment coefficient), `deflection` (degrees) and
@@ -423,8 +428,8 @@ schema is `docs/schema/shear.schema.json`. For `test.avl`, shortened
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
 `ravl solve --json`, and so is each case's `clamped` (with `--polars`,
 T1174) and its `critical_mach_strips` and `near_critical_strips` (with
-`--karman-tsien` too, T1386). Each case
-holds `case` (from 1), the listing's header: `title` (the `.avl` title),
+`--karman-tsien` too, T1386), and its `cdw` (with `--wave-drag`, T1415).
+Each case holds `case` (from 1), the listing's header: `title` (the `.avl` title),
 `Mach`, `alpha` and `beta` (degrees), `CL` (CLtot), `Sref` and `Bref`;
 and `surfaces`, in the `.avl` file's order (images included), each with
 its `name`, `y_min` and `y_max` (2Ymin/Bref, 2Ymax/Bref) and `stations`:
@@ -474,7 +479,8 @@ and `state`: the trimmed `alpha` and `beta` (degrees) and the run case's
 (T1274): the strips whose polar lookups went past a table's edge at the
 trimmed point, the same list as `ravl trim --polars --json` gives for that case. With
 `--karman-tsien` too (T1385) each case holds `critical_mach_strips` and
-`near_critical_strips`, as `ravl solve --json` gives them. In JSON
+`near_critical_strips`, as `ravl solve --json` gives them, and with
+`--wave-drag` (T1418) `cdw`, as `ravl trim --json` gives it. In JSON
 mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.
 
@@ -496,7 +502,8 @@ went past a table's edge at the trimmed state, as `ravl modes --json`
 names them (T1274). `karman_tsien` (true) and `wave_drag` (the kappa) are
 there only with those options; with `--karman-tsien`, `critical_mach_strips`
 and `near_critical_strips` name the trimmed state's strips as `ravl solve
---json` does (T1391).
+--json` does (T1391); with `--wave-drag`, `cdw` is the wave drag's share of
+CD at the trimmed state, as `ravl modes --json` gives it (T1419).
 
 ## `ravl locus --json <file.avl>` (T1392)
 
@@ -519,7 +526,8 @@ swept with `--speed 1:200:5` shows some, T1394). With
 clamped at the trimmed state; `karman_tsien` and `wave_drag` are there
 only with those options; with `--karman-tsien`, `critical_mach_strips` and
 `near_critical_strips` name the trimmed state's strips as `ravl solve
---json` does (T1393).
+--json` does (T1393); with `--wave-drag`, `cdw` is the wave drag's share of
+CD at the trimmed state, as `ravl modes --json` gives it (T1419).
 
 ## `ravl grid --json <file.avl> --vary ...` (T952)
 
@@ -561,7 +569,12 @@ the strips past Korn's critical Mach at that state, as `ravl solve --json`
 gives them for a case (T1347); empty without the rule or for a failed
 state. Next to it, `near_critical_strips` (T1375) names the strips within
 0.05 below their critical Mach number there (drag rise is near), as the
-solve's second warning line does.
+solve's second warning line does. With `--wave-drag` too (T1371) each
+solved row holds `cdw`: Lock's wave drag's share of `CD` at that state,
+the strips' wave drag taken through the same lookups and projection as
+the solve's CDvis, so it equals the rise of `CD` over the same grid
+without `--wave-drag`; `--derivatives` does not change it, and a state
+that failed to solve has none (T1416).
 
 ## `ravl polars --json <file.avl> --alpha ...` (T1166)
 
@@ -584,7 +597,7 @@ rules). The schema is `docs/schema/polars.schema.json`. For a copy of
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T1342): `true`; the tables were read with the Karman-Tsien rule at each strip's Mach number |
 | `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' cd |
 | `kappa` | number | Only with `--critical-mach` (T1377): the technology factor the strips' `mcr` use, 0.87 (conventional) or `--wave-drag`'s (T1362) |
-| `alphas` | array | One object per `--alpha` value, in the order given: `alpha` (degrees) and `strips` |
+| `alphas` | array | One object per `--alpha` value, in the order given: `alpha` (degrees) and `strips`, and with `--wave-drag` (T1428) `cdw`, the wave drag's share of CD at that alpha (through the sweep's own polar session, so a swept side file's too; `ravl solve --json`'s case `cdw` at the same state for an unswept one) |
 
 Each strip holds `strip` (its number, from 1), `re` (the Reynolds number),
 `mach`, `cl`, `cd` and `cm` (the strip's coefficients with the polars),
@@ -616,6 +629,7 @@ shortened (`...`):
 | `clamped` | array | Only with `--polars FILE`: the strips whose polar lookups went past a table's edge at the case's state, one object each (`strip`, and `cl`, `reynolds`, `mach` true for what was outside), as in the listings' JSON |
 | `critical_mach_strips` | array | Only with `--karman-tsien` (T1387): the strips (from 1) past their Korn critical Mach number at the case's state, as `ravl solve --json` gives them |
 | `near_critical_strips` | array | Only with `--karman-tsien` (T1387): the strips within 0.05 below their Korn critical Mach number, as `ravl solve --json` gives them |
+| `cdw` | number | Only with `--polars` and `--wave-drag` (T1417): Lock's wave drag's share of CD at the case's state, as `ravl solve --json` gives it (T1412) |
 | `resultant` | object | Only with `--resultant`: for each kind of load present (`surface`, `viscous`, `body`, `couple`) and for all of them (`total`), `force` and `moment` (about the reference point) summed, as the stderr lines give them (a couple adds its moment and no force; with `--polars` the `couple` entry is always there) |
 
 Each load holds `kind` (`surface`, `viscous`, `body`, or `couple` with

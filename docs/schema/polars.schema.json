@@ -49,6 +49,10 @@
           "alpha": {
             "$ref": "#/$defs/number"
           },
+          "cdw": {
+            "description": "Only with --wave-drag (T1428): Lock's wave drag's share of CD at this alpha, through the sweep's own polar session (swept side files too)",
+            "type": "number"
+          },
           "strips": {
             "type": "array",
             "minItems": 1,

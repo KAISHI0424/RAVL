@@ -492,7 +492,7 @@ pub enum Command {
     /// Trim every run case of a configuration as AVL's session does before
     /// its MODE menu, and print the eigenvalues of each case's dynamics as
     /// AVL's eigenvalue file (eig.txt) holds them
-    #[command(group(clap::ArgGroup::new("written").multiple(true).args(["output", "eig"])))]
+    #[command(group(clap::ArgGroup::new("written").multiple(true).args(["output", "eig", "locus"])))]
     Modes {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit, beside it)
@@ -510,12 +510,24 @@ pub enum Command {
         /// command writes; the text output) into this file
         #[arg(long, value_name = "FILE")]
         eig: Option<PathBuf>,
+        /// Also write the root-locus points the MODE menu's plot draws
+        /// after N into this file, as CSV (case, sigma, omega): each case's
+        /// eigenvalues with omega >= -1e-4, in the listing's order (a RAVL
+        /// addition, for plotting elsewhere)
+        #[arg(long, value_name = "FILE")]
+        locus: Option<PathBuf>,
         /// Print each case's modes as a table instead: name, eigenvalue,
         /// natural frequency, damping ratio, period and time to half or
         /// double amplitude (a RAVL addition); with --polars a footer names
         /// the side file and the strips clamped at the trimmed state
         #[arg(long, conflicts_with = "json")]
         table: bool,
+        /// The order of each case's eigenvalues (in the text, --table and
+        /// --json): real (by real part, then imaginary part from the top;
+        /// the default) or eispack (EISPACK RG's order, as AVL's MODE
+        /// menu lists them after N)
+        #[arg(long, value_name = "ORDER", value_enum, default_value_t = ModeOrder::Real)]
+        order: ModeOrder,
         /// Take each case's dynamics by Etkin's approximate expressions
         /// (decoupled longitudinal and lateral equations, principal
         /// inertias, no apparent mass), as the MODE menu's C command
@@ -559,7 +571,7 @@ pub enum Command {
         /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
         /// from a fresh session as MODE's N does, and list the files with
         /// each mode's name (a RAVL addition)
-        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "approximate", "rate_terms", "polars"])]
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "approximate", "rate_terms", "polars"])]
         animate: Option<PathBuf>,
         /// With --animate: the time between two frames, seconds (the MODE
         /// menu's T value DTMOVIE)
@@ -589,8 +601,8 @@ pub enum Command {
         /// standard output; an existing file is refused unless --force
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
-        /// Replace an existing --output or --eig file (AVL's W command asks
-        /// before it overwrites one)
+        /// Replace an existing --output, --eig or --locus file (AVL's W
+        /// command asks before it overwrites one)
         #[arg(long, requires = "written")]
         force: bool,
     },
@@ -1207,6 +1219,56 @@ pub enum Command {
         #[arg(short, long)]
         quiet: bool,
     },
+    /// Run a sweep file (a RAVL addition, docs/sweep.md): every point of
+    /// its parameters (run-case values, controls, design variables and
+    /// model paths such as WING.section2.chord) solved about its base run
+    /// case, as CSV: the parameters, the output columns and an error
+    /// column
+    ///
+    /// The CSV goes to --output, else to the sweep file's csv key (beside
+    /// the sweep file), else to standard output. A summary (points solved
+    /// and failed, each column's range) follows on stderr.
+    Sweep {
+        /// The sweep file (TOML); its model, mass and run files are read
+        /// relative to its folder
+        #[arg(required_unless_present = "summary")]
+        file: Option<PathBuf>,
+        /// Instead of running a sweep, print the summary of a CSV it wrote
+        /// (points solved and failed, each column's range) on standard
+        /// output, without solving again
+        #[arg(long, value_name = "CSV", conflicts_with_all = ["file", "fast", "exact", "progress", "output", "parquet", "force", "no_summary"])]
+        summary: Option<PathBuf>,
+        /// With --summary: print it as one JSON object (see
+        /// docs/cli-json.md)
+        #[arg(long, requires = "summary", conflicts_with = "file")]
+        json: bool,
+        /// Solve each geometry's states in batches with a shared setup
+        /// (equal to round-off) instead of each alone; overrides the
+        /// file's fast key
+        #[arg(long, conflicts_with = "exact")]
+        fast: bool,
+        /// Solve each state alone (bit for bit ravl solve's); overrides
+        /// the file's fast key
+        #[arg(long)]
+        exact: bool,
+        /// Print the points solved so far on stderr as the sweep runs
+        #[arg(long)]
+        progress: bool,
+        /// Write the CSV into this file instead of the sweep file's csv
+        /// key or standard output
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Also write the results as a Parquet file (one column per CSV
+        /// column, null outputs in failed rows, an error column)
+        #[arg(long, value_name = "FILE")]
+        parquet: Option<PathBuf>,
+        /// Replace an existing output file
+        #[arg(long)]
+        force: bool,
+        /// Leave out the summary on stderr (errors are still printed)
+        #[arg(long)]
+        no_summary: bool,
+    },
     /// Feed an AVL keystroke file (what one types after starting avl
     /// FILE) through RAVL's replays of AVL's OPER and MODE menus and print
     /// their terminal text (a RAVL addition); a command RAVL does not
@@ -1520,6 +1582,17 @@ pub enum LagAxis {
     Along,
 }
 
+/// `ravl modes --order` (task T1302).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
+pub enum ModeOrder {
+    // Plain comments: see `Format`.
+    // By real part, then imaginary part from the top.
+    #[default]
+    Real,
+    // EISPACK RG's order (ravl_dyn::eigen::eigenmodes_rg_order).
+    Eispack,
+}
+
 /// `ravl stl --format` (task T669).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum Format {
@@ -1621,6 +1694,7 @@ impl Command {
             | Command::Locus { .. }
             | Command::Polars { .. }
             | Command::Grid { .. }
+            | Command::Sweep { .. }
             | Command::Replay { .. }
             | Command::Trim { .. }
             | Command::Modes { .. } => None,
@@ -1705,6 +1779,7 @@ mod tests {
                 "response",
                 "locus",
                 "polars",
+                "sweep",
                 "replay",
                 "completions"
             ]

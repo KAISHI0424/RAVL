@@ -258,3 +258,42 @@ fn xtask_reports_write_errors() {
     }
     std::fs::remove_file(&file).unwrap();
 }
+
+/// T1570: each shell's completion script offers exactly each
+/// subcommand's long options, and a fixture flag missing from a script
+/// is named for every shell.
+#[test]
+fn completions_offer_each_subcommands_options() {
+    use ravl_xtask::completion_differences;
+    let cmd = command();
+    for shell in SHELLS {
+        let script = String::from_utf8(completion(shell)).unwrap();
+        assert_eq!(
+            completion_differences(&script, shell, &cmd),
+            Vec::<String>::new(),
+            "{shell}"
+        );
+        // The script of a command with one more flag, checked against the
+        // real command (an option offered that is none) and the real
+        // script against that command (an option not offered).
+        let more = cmd.clone().mut_subcommand("mass", |s| {
+            s.arg(
+                clap::Arg::new("fixture-flag")
+                    .long("fixture-flag")
+                    .action(clap::ArgAction::SetTrue)
+                    .help("A fixture flag"),
+            )
+        });
+        let fixture = String::from_utf8(completion_of(more.clone(), shell)).unwrap();
+        assert_eq!(
+            completion_differences(&fixture, shell, &cmd),
+            [format!(
+                "{shell}: ravl mass: --fixture-flag offered but not an option"
+            )]
+        );
+        assert_eq!(
+            completion_differences(&script, shell, &more),
+            [format!("{shell}: ravl mass: --fixture-flag not offered")]
+        );
+    }
+}

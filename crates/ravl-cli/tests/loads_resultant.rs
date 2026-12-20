@@ -563,3 +563,153 @@ fn zero_section_moments_give_a_zero_couple_line() {
     let (plain, _) = run(&d, &["loads", "test.avl"]);
     assert!(plain.iter().all(|l| l.0 != "couple"));
 }
+
+/// The six numbers after `coefficients` in a line (`CX x CY y ...`).
+fn coefficient_numbers(line: &str) -> [f64; 6] {
+    let w: Vec<&str> = line
+        .split_once("coefficients ")
+        .expect("a coefficients line")
+        .1
+        .split_whitespace()
+        .collect();
+    assert_eq!(w.len(), 12, "{line}");
+    std::array::from_fn(|k| w[2 * k + 1].parse().unwrap())
+}
+
+/// Every number after `key` in `page` (up to the next `|` or line end)
+/// as f64, for the doc's tables and sentences.
+fn number_after(page: &str, key: &str) -> f64 {
+    let at = page
+        .find(key)
+        .unwrap_or_else(|| panic!("docs/loads.md: no `{key}`"));
+    page[at + key.len()..]
+        .split(|c: char| c == '|' || c == '\n' || c.is_whitespace())
+        .find(|w| !w.is_empty())
+        .unwrap()
+        .trim_end_matches([',', '.'])
+        .parse()
+        .unwrap_or_else(|e| panic!("`{key}`: {e}"))
+}
+
+/// T1505: docs/loads.md's worked example. Its `coefficients` line and its
+/// solve numbers are the run's and the JSON's to 1e-12 of the largest
+/// coefficient, and bd's `CDo` table adds up: total force over Sref in
+/// body axes plus `-CDo` along the wind is the coefficients line and the
+/// solve's CX and CZ.
+#[test]
+fn docs_worked_example_holds() {
+    let page = std::fs::read_to_string(workspace_root().join("docs/loads.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let close = |a: f64, b: f64, size: f64, what: &str| {
+        assert!((a - b).abs() <= 1e-12 * size, "{what}: {a:e} vs {b:e}");
+    };
+    // test.avl with the polars and couples.
+    let d = scratch("doc");
+    let args = [
+        "loads",
+        "test.avl",
+        "--polars",
+        "test.polars",
+        "--couples",
+        "--resultant",
+    ];
+    let out = ravl(&d, &args);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let err = text(&out.stderr);
+    let run_line = err.lines().find(|l| l.contains(" coefficients ")).unwrap();
+    let doc_line = page
+        .lines()
+        .find(|l| l.starts_with("ravl loads: case 1: coefficients "))
+        .unwrap();
+    let (run, doc) = (coefficient_numbers(run_line), coefficient_numbers(doc_line));
+    let size = run.iter().fold(0.0f64, |a, x| a.max(x.abs()));
+    let json = |dir: &Path, args: &[&str]| -> serde_json::Value {
+        let o = ravl(dir, args);
+        assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+        serde_json::from_slice(&o.stdout).unwrap()
+    };
+    let v = json(
+        &d,
+        &["solve", "test.avl", "--polars", "test.polars", "--json"],
+    );
+    let t = &v["cases"][0]["totals"];
+    for (k, key) in ["CX", "CY", "CZ", "Cl", "Cm", "Cn"].iter().enumerate() {
+        let want = t[*key].as_f64().unwrap();
+        close(run[k], want, size, &format!("run {key}"));
+        close(doc[k], want, size, &format!("doc {key}"));
+    }
+    for key in ["`CX` ", "`CZ` "] {
+        let want = t[key.trim_matches(['`', ' '])].as_f64().unwrap();
+        close(number_after(&page, key), want, size, key);
+    }
+    // bd: the CDo term.
+    let bd = std::env::temp_dir().join(format!("ravl-loads-resultant-bd-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&bd);
+    std::fs::create_dir_all(&bd).unwrap();
+    for f in ["bd.avl", "bd.run", "bd.mass"] {
+        std::fs::copy(runs_dir().join(f), bd.join(f)).unwrap();
+    }
+    let out = ravl(&bd, &["loads", "bd.avl", "--resultant"]);
+    let err = text(&out.stderr);
+    let total = lines(&err).into_iter().find(|l| l.0 == "total").unwrap().1;
+    let coef = coefficient_numbers(err.lines().find(|l| l.contains(" coefficients ")).unwrap());
+    let v = json(&bd, &["solve", "bd.avl", "--json"]);
+    let alpha = v["cases"][0]["state"]["alpha"]
+        .as_f64()
+        .unwrap()
+        .to_radians();
+    let (cdo, sref) = (0.017, 1000.0);
+    let table = |row: &str| -> [f64; 2] {
+        let l = page
+            .lines()
+            .find(|l| l.starts_with(&format!("| {row}")))
+            .unwrap();
+        let c: Vec<&str> = l.trim_matches('|').split('|').map(str::trim).collect();
+        [c[1].parse().unwrap(), c[2].parse().unwrap()]
+    };
+    let rows = [
+        table("total force"),
+        table("over `Sref`"),
+        table("`CDo` along"),
+        table("`coefficients`"),
+    ];
+    let want = [
+        [total[0], total[2]],
+        [-total[0] / sref, -total[2] / sref],
+        [-cdo * alpha.cos(), -cdo * alpha.sin()],
+        [coef[0], coef[2]],
+    ];
+    for (r, (got, want)) in rows.iter().zip(&want).enumerate() {
+        for j in 0..2 {
+            close(
+                got[j],
+                want[j],
+                want[j].abs().max(1e-3),
+                &format!("bd row {r}"),
+            );
+        }
+    }
+    // Body axes plus the CDo term is the coefficients line and the solve.
+    let t = &v["cases"][0]["totals"];
+    for (j, key) in ["CX", "CZ"].iter().enumerate() {
+        close(want[1][j] + want[2][j], want[3][j], 1.0, key);
+        close(t[*key].as_f64().unwrap(), want[3][j], 1.0, key);
+    }
+    let gives = "`ravl solve bd.avl --json` gives ";
+    close(
+        number_after(&page, &format!("{gives}`CX` ")),
+        t["CX"].as_f64().unwrap(),
+        1.0,
+        "bd CX",
+    );
+    let after = &page[page.find(gives).unwrap()..];
+    close(
+        number_after(after, "and `CZ`"),
+        t["CZ"].as_f64().unwrap(),
+        1.0,
+        "bd CZ",
+    );
+    let _ = std::fs::remove_dir_all(&d);
+    let _ = std::fs::remove_dir_all(&bd);
+}

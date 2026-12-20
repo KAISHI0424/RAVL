@@ -27,6 +27,7 @@ Usage: `ravl <COMMAND>`
 | [`ravl response`](#ravl-response) | Print the time history of a run case's linear dynamics (the state-space system `ravl modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states |
 | [`ravl locus`](#ravl-locus) | Print the root locus of a run case (a RAVL addition): the eigenvalues of its dynamics (as `ravl modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode |
 | [`ravl polars`](#ravl-polars) | Write each strip's polar over an alpha sweep (a RAVL addition): the run case's state solved with the section polars beside the .avl file (NAME.polars) at each alpha, every strip's Reynolds and Mach number, alpha, cl, cd and cm with its table's cd and cm at that cl, as CSV |
+| [`ravl sweep`](#ravl-sweep) | Run a sweep file (a RAVL addition, docs/sweep.md): every point of its parameters (run-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column |
 | [`ravl replay`](#ravl-replay) | Feed an AVL keystroke file (what one types after starting avl FILE) through RAVL's replays of AVL's OPER and MODE menus and print their terminal text (a RAVL addition); a command RAVL does not replay stops it with exit code 2 |
 | [`ravl completions`](#ravl-completions) | Print a completion script for ravl's subcommands and options in the given shell's language (install it as the shell's docs say) |
 
@@ -254,7 +255,9 @@ Usage: `ravl modes [OPTIONS] <FILE>`
 | `--case` | `<N\|all>` | `all` | The run case to print, from 1, or all (the default), or a list of cases and ranges such as 1,3 or 2-4; every case is still trimmed in order, as the session does |
 | `--json` |  |  | Print each case's eigenvalues and state as one JSON object instead (see docs/cli-json.md) |
 | `--eig` | `<FILE>` |  | Also write AVL's eigenvalue file (what the MODE menu's W command writes; the text output) into this file |
+| `--locus` | `<FILE>` |  | Also write the root-locus points the MODE menu's plot draws after N into this file, as CSV (case, sigma, omega): each case's eigenvalues with omega >= -1e-4, in the listing's order (a RAVL addition, for plotting elsewhere) |
 | `--table` |  |  | Print each case's modes as a table instead: name, eigenvalue, natural frequency, damping ratio, period and time to half or double amplitude (a RAVL addition); with --polars a footer names the side file and the strips clamped at the trimmed state |
+| `--order` | `real, eispack` | `real` | The order of each case's eigenvalues (in the text, --table and --json): real (by real part, then imaginary part from the top; the default) or eispack (EISPACK RG's order, as AVL's MODE menu lists them after N) |
 | `--approximate` |  |  | Take each case's dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them, instead of the full system of its N command |
 | `--rate-terms` |  |  | Add RAVL's alpha-dot and beta-dot terms (from the lagged wake; not in AVL) to each case's system, as the MODE menu's N and C build it with the O menu's RT switch on |
 | `--lag` | `x, along` | `x` | How --rate-terms measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at each case's alpha and beta |
@@ -268,7 +271,7 @@ Usage: `ravl modes [OPTIONS] <FILE>`
 | `--movie-time` | `<SECONDS>` | `10` | With --animate: the length of the animation, seconds (the MODE menu's T value TMOVIE) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 | `-o`, `--output` | `<FILE>` |  | Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless --force |
-| `--force` |  |  | Replace an existing --output or --eig file (AVL's W command asks before it overwrites one) |
+| `--force` |  |  | Replace an existing --output, --eig or --locus file (AVL's W command asks before it overwrites one) |
 
 ## `ravl trim`
 
@@ -505,6 +508,30 @@ Usage: `ravl polars [OPTIONS] --alpha <DEG,...> <FILE>`
 | `--force` |  |  | Replace an existing --output file (or case files in the folder) |
 | `--json` |  |  | Write the sweep as JSON instead of CSV: one object per alpha with its strips (docs/schema/polars.schema.json) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
+
+## `ravl sweep`
+
+Run a sweep file (a RAVL addition, docs/sweep.md): every point of its parameters (run-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column
+
+The CSV goes to --output, else to the sweep file's csv key (beside the sweep file), else to standard output. A summary (points solved and failed, each column's range) follows on stderr.
+
+Usage: `ravl sweep [OPTIONS] [FILE]`
+
+| Argument | Meaning |
+|----------|---------|
+| `<FILE>` | The sweep file (TOML); its model, mass and run files are read relative to its folder |
+
+| Option | Value | Default | Meaning |
+|--------|-------|---------|---------|
+| `--summary` | `<CSV>` |  | Instead of running a sweep, print the summary of a CSV it wrote (points solved and failed, each column's range) on standard output, without solving again |
+| `--json` |  |  | With --summary: print it as one JSON object (see docs/cli-json.md) |
+| `--fast` |  |  | Solve each geometry's states in batches with a shared setup (equal to round-off) instead of each alone; overrides the file's fast key |
+| `--exact` |  |  | Solve each state alone (bit for bit ravl solve's); overrides the file's fast key |
+| `--progress` |  |  | Print the points solved so far on stderr as the sweep runs |
+| `-o`, `--output` | `<FILE>` |  | Write the CSV into this file instead of the sweep file's csv key or standard output |
+| `--parquet` | `<FILE>` |  | Also write the results as a Parquet file (one column per CSV column, null outputs in failed rows, an error column) |
+| `--force` |  |  | Replace an existing output file |
+| `--no-summary` |  |  | Leave out the summary on stderr (errors are still printed) |
 
 ## `ravl replay`
 

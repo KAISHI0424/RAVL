@@ -1,0 +1,53 @@
+# ravl (Python)
+
+RAVL from Python (T805): load a configuration, prepare a setup about a
+run case's Mach number and reference point, and evaluate states on it.
+
+```python
+import ravl
+model = ravl.load("plane.avl")        # plane.run and plane.mass beside it
+setup = model.prepare(case=1)         # the run case's Mach, CG and CDo
+out = setup.evaluate(alpha=0.05, beta=0.0, wrot=[0, 0, 0], delcon=[0, 0, 0])
+out["CL"], out["Cm"]                  # ravl.OUTPUTS: CL CD CY Cl Cm Cn CLff CDff CYff e
+setup.evaluate_batch([{"alpha": a} for a in (0.0, 0.05, 0.1)])
+```
+
+`setup.evaluate_arrays(...)` (T806) takes the same state and returns
+numpy arrays: each strip's `le` (N, 3) and `chord`, `area`, `c_cl`, `ai`,
+`cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`, `cm_LE`, `xcp` as `ravl solve
+--json` names them per strip, `surface` (the strip's surface, from 0),
+`dcp` (one per vortex) and `outputs` (`evaluate`'s dict).
+
+Sweep files (T807, docs/sweep.md) run from Python too:
+`ravl.sweep_csv("sweep.toml")` is the CSV `ravl sweep` writes, byte for
+byte, and `ravl.sweep("sweep.toml")` the same table as columns, ready for
+`pandas.DataFrame(ravl.sweep("sweep.toml"))`: each column a float64 numpy
+array (NaN in a failed point's outputs) and `error` a list (None for a
+solved point). Both take `fast=True` or `fast=False` to override the
+file's `fast` key.
+
+`outputs`' moments are in geometry axes, as `ravl grid` writes them (AVL's
+listings and `ravl solve --json` print Cl and Cn with the opposite sign,
+in its standard axes). Angles are radians, `wrot` is the rotation rate in geometry axes per
+unit speed and length (AVL's WROT), `delcon` the control deflections in
+degrees. `evaluate` and `evaluate_batch` (parallel over the states) give
+the `ravl` program's exact solves bit for bit; `fast=True` gives `ravl
+grid --fast`'s (equal to round-off).
+
+Build and test (needs Rust and Python 3.9 or later):
+
+```
+pip install maturin pytest
+cd python/ravl-py
+maturin develop --release
+cargo build --release -p ravl-cli --manifest-path ../../Cargo.toml
+pytest tests
+```
+
+The tests compare every state of `ravl grid` tables (plane, supra, bd,
+b737) with the module's values bit for bit, and each strip's arrays with
+`ravl solve --json`'s. This folder is its own Cargo
+workspace, so the root workspace's build and tests need no Python. CI
+(`.github/workflows/python.yml`, T808) builds the wheel on Linux, Windows
+and macOS, installs it and runs these tests against the `ravl` program of
+the same commit; the wheels are kept as the run's artifacts.

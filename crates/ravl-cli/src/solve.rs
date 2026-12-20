@@ -868,68 +868,17 @@ fn polar_loads(
     reynolds: &[f64],
     couples: bool,
 ) -> Result<Vec<ravl_aero::loads::Load>, ravl_aero::polar::PolarSolveError> {
-    use ravl_aero::loads::{CoupleLoad, Load, ViscousLoad, element_loads};
     use ravl_aero::polar::{PolarSolveError, polar_drag, polar_moment, strip_weights};
-    use ravl_aero::sfforc::{section_moment, strip_viscous_with};
-    use ravl_geom::Vec3;
-    let forces = prep
-        .vortex_forces(mesh, point, deldes)
-        .map_err(PolarSolveError::Solve)?;
     let weights = strip_weights(file).map_err(PolarSolveError::Spacing)?;
     let drag = polar_drag(span, &weights, reynolds, point.mach);
-    let mut out: Vec<Load> = element_loads(mesh, &forces)
-        .into_iter()
-        .map(Load::Surface)
-        .collect();
-    let flow = ravl_aero::Flow {
-        vinf: ravl_aero::vinfab(point.alpha, point.beta).v,
-        wrot: point.wrot,
-    };
-    let r = point.xyz_ref;
-    let strips = ravl_aero::strip_forces(mesh, &forces, r);
-    let derivs = ravl_aero::strips_derivs(mesh, &forces, r, point.alpha);
-    for surface in 0..mesh.surfaces.len() {
-        for j in mesh.surface_strips(surface) {
-            let s = &mesh.strips[j];
-            let Ok(v) = strip_viscous_with(s, &strips[j], &derivs[j], &flow, r, |cl| {
-                drag(j, cl).ok_or(())
-            }) else {
-                continue;
-            };
-            let sr = s.chord * s.width;
-            out.push(Load::Viscous(ViscousLoad {
-                surface,
-                strip: j,
-                point: Vec3::new(s.le.x + 0.25 * s.chord, s.le.y, s.le.z),
-                force: Vec3::new(v.dcvf.x * sr, v.dcvf.y * sr, v.dcvf.z * sr),
-            }));
-        }
-    }
-    out.extend(prep.body_loads(point).into_iter().map(Load::Body));
+    // T1300: the library's loops (T1118's couples after every other load).
     if couples {
-        // T1118: each strip's section couple, as the solve adds it to the
-        // strip's moments (`strips_viscous_with`: from the strip's force
-        // before the profile drag), times its area and chord.
         let moment = polar_moment(span, &weights, reynolds, point.mach);
-        for surface in 0..mesh.surfaces.len() {
-            for j in mesh.surface_strips(surface) {
-                let s = &mesh.strips[j];
-                let Some((m, _)) =
-                    section_moment(s, &strips[j], &derivs[j], &flow, r, |cl| moment(j, cl))
-                else {
-                    continue;
-                };
-                let k = s.chord * s.width * s.chord;
-                out.push(Load::Couple(CoupleLoad {
-                    surface,
-                    strip: j,
-                    point: Vec3::new(s.le.x + 0.25 * s.chord, s.le.y, s.le.z),
-                    moment: Vec3::new(m.x * k, m.y * k, m.z * k),
-                }));
-            }
-        }
+        prep.loads_with_polar_moments(mesh, point, deldes, &drag, &moment)
+    } else {
+        prep.loads_with_polars(mesh, point, deldes, &drag)
     }
-    Ok(out)
+    .map_err(PolarSolveError::Solve)
 }
 
 /// `ravl grid --polars` (T1104): each state solved with the section

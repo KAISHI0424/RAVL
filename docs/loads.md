@@ -75,8 +75,42 @@ along the wind (`CX`, `CY`, `CZ`; `CDo` is no load) and over
 listing prints.
 
 ```console
-$ ravl loads test.avl --polars test.polars --couples --resultant
+$ ravl loads test.avl --polars test.polars --couples --resultant > loads.csv
+ravl loads: case 1: surface force -3.9175805645651496e-1 -1.574202182590433e-16 1.0105153120816567e1 moment -4.335590669619626e-15 1.6298823347495356e-1 -5.584883479624615e-16
+ravl loads: case 1: viscous force 1.172472087203621e-1 0e0 8.198723515090274e-3 moment 1.0503208545953324e-18 4.660052290111051e-2 1.713039432527097e-17
+ravl loads: case 1: couple force 0e0 0e0 0e0 moment -2.303929616531697e-19 -2.0958875637606414e-1 -7.047314121155779e-19
+ravl loads: case 1: total force -2.7451084773615286e-1 -1.574202182590433e-16 1.0113351844331657e1 moment -4.335738040296688e-15 3.290553593493506e-17 -5.384690089649258e-16
+ravl loads: case 1: coefficients CX 3.431385596701911e-2 CY -1.9677527282380413e-17 CZ -1.264168980541457e0 Cl 5.41967255037086e-17 Cm 4.1131919918668824e-18 Cn 6.730862612061572e-18
 ```
+
+### A worked example (T1505)
+
+The run above is test.avl with tests/data/polars' test.run and
+test.polars (test.avl's sd7037.dat beside it). `ravl solve test.avl
+--polars test.polars --json` prints the same case's totals, the numbers
+of the FT listing: `CX` 0.03431385596701909 and `CZ` -1.2641689805414573,
+and `CY`, `Cl`, `Cm` and `Cn` at round-off (below 1e-16). The
+`coefficients` line holds the same six numbers to round-off
+(`CX` 3.431385596701911e-2, `CZ` -1.264168980541457e0): the loads' total
+force over `q Sref` in AVL's body axes (x forward, z down, so the signs
+of x and z turn), plus the run case's `CDo` along the wind. The couples
+carry the section moments: without them `Cm` would be missing the
+couple line's -0.2096 over `q Sref Cref`.
+
+The `CDo` term is clearest on bd (bd.run case 1: `CDo` 0.017, trimmed to
+alpha 6.421272104175518 degrees, no polars):
+
+| | x | z |
+|---|---|---|
+| total force (geometry axes, `q` = 1) | -66.85617667316427 | 696.894941254278 |
+| over `Sref` = 1000, body axes | 0.06685617667316426 | -0.696894941254278 |
+| `CDo` along the wind: `-CDo cos(alpha)`, `-CDo sin(alpha)` | -0.01689334991851277 | -0.0019012439429711896 |
+| `coefficients` (`CX`, `CZ`) | 0.049962826754651496 | -0.6987961851972492 |
+
+`ravl solve bd.avl --json` gives `CX` 0.04996282675465158 and `CZ`
+-0.6987961851972504, the same to round-off. crates/ravl-cli/tests/loads_resultant.rs
+(`docs_worked_example_holds`) runs both examples and checks every
+number here against the run and the solve's JSON to 1e-12.
 
 ## Writing a file
 

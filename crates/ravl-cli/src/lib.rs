@@ -3,9 +3,11 @@
 //! the MRF comparison behind `ravl diff-mrf` ([`mrf_diff`]), and the run
 //! cases' linear dynamics behind `ravl modes` and `ravl response`
 //! ([`dynamics`]), and the log comparison of `ravl replay --check`
-//! ([`logcheck`]).
+//! ([`logcheck`]), and the Parquet form of a sweep's CSV behind
+//! `ravl sweep --parquet` ([`sweep_parquet`]).
 
 pub mod cli;
 pub mod dynamics;
 pub mod logcheck;
 pub mod mrf_diff;
+pub mod sweep_parquet;

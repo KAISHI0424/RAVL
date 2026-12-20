@@ -2948,7 +2948,7 @@ impl PolarSession {
                     shared.moment(j, cl)
                 })
                 .map(|(m, _)| {
-                    let k = s.chord * s.chord * s.width;
+                    let k = s.chord * s.width * s.chord;
                     ravl_geom::Vec3::new(m.x * k, m.y * k, m.z * k)
                 })
             })
@@ -2971,22 +2971,13 @@ impl PolarSession {
         point: &crate::exec::OperatingPoint,
         deldes: &[f64],
     ) -> Result<Vec<crate::loads::Load>, crate::exec::SolveError> {
-        let mut out = self.loads(prepared, mesh, point, deldes)?;
-        let couples = self.section_couples(prepared, mesh, point, deldes)?;
-        for surface in 0..mesh.surfaces.len() {
-            for j in mesh.surface_strips(surface) {
-                if let Some(moment) = couples[j] {
-                    let s = &mesh.strips[j];
-                    out.push(crate::loads::Load::Couple(crate::loads::CoupleLoad {
-                        surface,
-                        strip: j,
-                        point: ravl_geom::Vec3::new(s.le.x + 0.25 * s.chord, s.le.y, s.le.z),
-                        moment,
-                    }));
-                }
-            }
-        }
-        Ok(out)
+        // T1300: one loop with the CLI's (`Prepared::loads_with_polar_moments`).
+        let setup = self.setup();
+        let mut shared = SharedLookup::new(&setup, &self.conditions.reynolds, point.mach);
+        shared.machs = Some(&self.conditions.mach);
+        let drag = |j: usize, cl: f64| shared.drag(j, cl);
+        let moment = |j: usize, cl: f64| shared.moment(j, cl);
+        prepared.loads_with_polar_moments(mesh, point, deldes, &drag, &moment)
     }
 
     /// The session's [`PolarSetup`].

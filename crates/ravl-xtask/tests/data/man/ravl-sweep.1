@@ -1,0 +1,54 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH ravl-sweep 1  "ravl-sweep 0.0.1" 
+.SH NAME
+ravl\-sweep \- Run a sweep file (a RAVL addition, docs/sweep.md): every point of its parameters (run\-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column
+.SH SYNOPSIS
+\fBravl sweep\fR [\fB\-\-summary\fR] [\fB\-\-json\fR] [\fB\-\-fast\fR] [\fB\-\-exact\fR] [\fB\-\-progress\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-parquet\fR] [\fB\-\-force\fR] [\fB\-\-no\-summary\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fIFILE\fR] 
+.SH DESCRIPTION
+Run a sweep file (a RAVL addition, docs/sweep.md): every point of its parameters (run\-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column
+.PP
+The CSV goes to \-\-output, else to the sweep file\*(Aqs csv key (beside the sweep file), else to standard output. A summary (points solved and failed, each column\*(Aqs range) follows on stderr.
+.SH OPTIONS
+.TP
+\fB\-\-summary\fR \fI<CSV>\fR
+Instead of running a sweep, print the summary of a CSV it wrote (points solved and failed, each column\*(Aqs range) on standard output, without solving again
+.TP
+\fB\-\-json\fR
+With \-\-summary: print it as one JSON object (see docs/cli\-json.md)
+.TP
+\fB\-\-fast\fR
+Solve each geometry\*(Aqs states in batches with a shared setup (equal to round\-off) instead of each alone; overrides the file\*(Aqs fast key
+.TP
+\fB\-\-exact\fR
+Solve each state alone (bit for bit ravl solve\*(Aqs); overrides the file\*(Aqs fast key
+.TP
+\fB\-\-progress\fR
+Print the points solved so far on stderr as the sweep runs
+.TP
+\fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
+Write the CSV into this file instead of the sweep file\*(Aqs csv key or standard output
+.TP
+\fB\-\-parquet\fR \fI<FILE>\fR
+Also write the results as a Parquet file (one column per CSV column, null outputs in failed rows, an error column)
+.TP
+\fB\-\-force\fR
+Replace an existing output file
+.TP
+\fB\-\-no\-summary\fR
+Leave out the summary on stderr (errors are still printed)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+[\fIFILE\fR]
+The sweep file (TOML); its model, mass and run files are read relative to its folder
+.SH VERSION
+v0.0.1
+Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL\-3.0\-or\-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.

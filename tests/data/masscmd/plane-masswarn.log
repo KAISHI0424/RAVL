@@ -1,0 +1,331 @@
+
+ ===================================================
+  Athena Vortex Lattice  Program      Version  3.52
+  Copyright (C) 2002   Mark Drela, Harold Youngren
+
+  This software comes with ABSOLUTELY NO WARRANTY,
+    subject to the GNU General Public License.
+
+  Caveat computor
+ ===================================================
+
+ ** Open error on file: plane
+    Trying alternative: plane.avl
+
+ Reading file: plane.avl  ...
+
+ Configuration: Plane Vanilla                                               
+
+   Building surface: WING                                    
+  
+   Building duplicate image-surface: WING (YDUP)                             
+
+   Building surface: STAB                                    
+  
+   Building duplicate image-surface: STAB (YDUP)                             
+
+   Building surface: FIN                                     
+
+ Mach =    0.0000
+
+    0 Bodies
+    5 Solid surfaces
+   56 Strips
+   56 Vortices
+
+    3 Control variables
+    0 Design parameters
+
+ ---------------------------------------------------------------
+ Trying to read file: plane.mass  ...
+
+ Mass distribution read ...
+
+ Mass        =   0.1773      Munit
+ Mass        =   0.1773      slug
+
+ Ref. x,y,z  =    0.000       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      ft
+
+ Ixx -Ixy -Ixz   |    1.350      -0.000      -0.000      |
+      Iyy -Iyz = |               0.7509      -0.000      |  slug-ft^2
+           Izz   |                            2.095      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.3209E-03  0.5672E-19  |  slug
+           mzz   |                           0.2131E-01  |
+
+ Ixx -Ixy -Ixz   |   0.3208     -0.1141E-17 -0.2256E-02  |
+      Iyy -Iyz = |               0.3530E-01 -0.1171E-19  |  slug-ft^2
+           Izz   |                           0.8543E-02  |
+
+ ---------------------------------------------------------------
+ Trying to read file: plane.run  ...
+
+
+ Run cases read  ...
+    1: -unnamed-                               
+
+
+ ==========================================================
+   Quit    Exit program
+
+  .OPER    Compute operating-point run cases
+  .MODE    Eigenvalue analysis of run cases
+  .TIME    Time-domain calculations
+
+   LOAD f  Read configuration input file
+   MASS f  Read mass distribution file
+   MSHO    Show mass distribution
+   CASE f  Read run case file
+
+   CINI    Clear and initialize run cases
+   MSET i  Apply mass file data to stored run case(s)
+
+  .PLOP    Plotting options
+   NAME s  Specify new configuration name
+
+ AVL   c>  
+ Mass distribution read ...
+
+ Mass        =   0.3546      Munit
+ Mass        =   0.3546      slug
+
+ Ref. x,y,z  =    0.000       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      ft
+
+ Ixx -Ixy -Ixz   |    2.700      -0.000      -0.000      |
+      Iyy -Iyz = |                1.502      -0.000      |  slug-ft^2
+           Izz   |                            4.190      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.3209E-03  0.5672E-19  |  slug
+           mzz   |                           0.2131E-01  |
+
+ Ixx -Ixy -Ixz   |   0.3208     -0.1141E-17 -0.2256E-02  |
+      Iyy -Iyz = |               0.3530E-01 -0.1171E-19  |  slug-ft^2
+           Izz   |                           0.8543E-02  |
+
+ Use MSET to apply these mass,inertias to run cases
+
+ AVL   c>  
+ Mass        =   0.3546      Munit
+ Mass        =   0.3546      slug
+
+ Ref. x,y,z  =    0.000       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      ft
+
+ Ixx -Ixy -Ixz   |    2.700      -0.000      -0.000      |
+      Iyy -Iyz = |                1.502      -0.000      |  slug-ft^2
+           Izz   |                            4.190      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.3209E-03  0.5672E-19  |  slug
+           mzz   |                           0.2131E-01  |
+
+ Ixx -Ixy -Ixz   |   0.3208     -0.1141E-17 -0.2256E-02  |
+      Iyy -Iyz = |               0.3530E-01 -0.1171E-19  |  slug-ft^2
+           Izz   |                           0.8543E-02  |
+
+ AVL   c>  
+ Mass distribution read ...
+
+ Mass        =   0.1873      Munit
+ Mass        =   0.1873      slug
+
+ Ref. x,y,z  =    0.000       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.2865E-01  0.1068E-01  0.2280      Lunit
+ C.G. x,y,z  =   0.2865E-01  0.1068E-01  0.2280      ft
+
+ Ixx -Ixy -Ixz   |    2.350     -0.1427E-03 -0.5429E-04  |
+      Iyy -Iyz = |                2.751     -0.1441E-03  |  slug-ft^2
+           Izz   |                            5.095      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.3209E-03  0.5672E-19  |  slug
+           mzz   |                           0.2131E-01  |
+
+ Ixx -Ixy -Ixz   |   0.3208     -0.1141E-17 -0.2256E-02  |
+      Iyy -Iyz = |               0.3530E-01 -0.1171E-19  |  slug-ft^2
+           Izz   |                           0.8543E-02  |
+
+ Use MSET to apply these mass,inertias to run cases
+
+ AVL   c>  
+ Mass        =   0.1873      Munit
+ Mass        =   0.1873      slug
+
+ Ref. x,y,z  =    0.000       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.2865E-01  0.1068E-01  0.2280      Lunit
+ C.G. x,y,z  =   0.2865E-01  0.1068E-01  0.2280      ft
+
+ Ixx -Ixy -Ixz   |    2.350     -0.1427E-03 -0.5429E-04  |
+      Iyy -Iyz = |                2.751     -0.1441E-03  |  slug-ft^2
+           Izz   |                            5.095      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.3209E-03  0.5672E-19  |  slug
+           mzz   |                           0.2131E-01  |
+
+ Ixx -Ixy -Ixz   |   0.3208     -0.1141E-17 -0.2256E-02  |
+      Iyy -Iyz = |               0.3530E-01 -0.1171E-19  |  slug-ft^2
+           Izz   |                           0.8543E-02  |
+
+ AVL   c>  
+ Mass distribution read ...
+
+ Mass        =   0.1973      Munit
+ Mass        =   0.1973      slug
+
+ Ref. x,y,z  =    0.000       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.7282E-01   0.000      0.2012      Lunit
+ C.G. x,y,z  =   0.7282E-01   0.000      0.2012      ft
+
+ Ixx -Ixy -Ixz   |    1.351      -0.000      0.1913E-02  |
+      Iyy -Iyz = |               0.7559      -0.000      |  slug-ft^2
+           Izz   |                            2.099      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.3209E-03  0.5672E-19  |  slug
+           mzz   |                           0.2131E-01  |
+
+ Ixx -Ixy -Ixz   |   0.3208     -0.1141E-17 -0.2256E-02  |
+      Iyy -Iyz = |               0.3530E-01 -0.1171E-19  |  slug-ft^2
+           Izz   |                           0.8543E-02  |
+
+ Use MSET to apply these mass,inertias to run cases
+
+ AVL   c>  
+ Mass        =   0.1973      Munit
+ Mass        =   0.1973      slug
+
+ Ref. x,y,z  =    0.000       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.7282E-01   0.000      0.2012      Lunit
+ C.G. x,y,z  =   0.7282E-01   0.000      0.2012      ft
+
+ Ixx -Ixy -Ixz   |    1.351      -0.000      0.1913E-02  |
+      Iyy -Iyz = |               0.7559      -0.000      |  slug-ft^2
+           Izz   |                            2.099      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.3209E-03  0.5672E-19  |  slug
+           mzz   |                           0.2131E-01  |
+
+ Ixx -Ixy -Ixz   |   0.3208     -0.1141E-17 -0.2256E-02  |
+      Iyy -Iyz = |               0.3530E-01 -0.1171E-19  |  slug-ft^2
+           Izz   |                           0.8543E-02  |
+
+ AVL   c>  
+ Mass distribution read ...
+
+ Mass        =   0.1773      Munit
+ Mass        =   0.1773      slug
+
+ Ref. x,y,z  =    0.000       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      ft
+
+ Ixx -Ixy -Ixz   |    1.350      -0.000      -0.000      |
+      Iyy -Iyz = |               0.7509      -0.000      |  slug-ft^2
+           Izz   |                            2.095      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.3209E-03  0.5672E-19  |  slug
+           mzz   |                           0.2131E-01  |
+
+ Ixx -Ixy -Ixz   |   0.3208     -0.1141E-17 -0.2256E-02  |
+      Iyy -Iyz = |               0.3530E-01 -0.1171E-19  |  slug-ft^2
+           Izz   |                           0.8543E-02  |
+
+ Use MSET to apply these mass,inertias to run cases
+
+ AVL   c>  
+ Mass        =   0.1773      Munit
+ Mass        =   0.1773      slug
+
+ Ref. x,y,z  =    0.000       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      ft
+
+ Ixx -Ixy -Ixz   |    1.350      -0.000      -0.000      |
+      Iyy -Iyz = |               0.7509      -0.000      |  slug-ft^2
+           Izz   |                            2.095      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.3209E-03  0.5672E-19  |  slug
+           mzz   |                           0.2131E-01  |
+
+ Ixx -Ixy -Ixz   |   0.3208     -0.1141E-17 -0.2256E-02  |
+      Iyy -Iyz = |               0.3530E-01 -0.1171E-19  |  slug-ft^2
+           Izz   |                           0.8543E-02  |
+
+ AVL   c>  
+ Mass distribution read ...
+
+ Mass        =   0.1773      Munit
+ Mass        =   0.1773      slugxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+ Ref. x,y,z  =    0.000       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      ft
+
+ Ixx -Ixy -Ixz   |    1.350      -0.000      -0.000      |
+      Iyy -Iyz = |               0.7509      -0.000      |  slugxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+           Izz   |                            2.095      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.3209E-03  0.5672E-19  |  slugxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+           mzz   |                           0.2131E-01  |
+
+ Ixx -Ixy -Ixz   |   0.3208     -0.1141E-17 -0.2256E-02  |
+      Iyy -Iyz = |               0.3530E-01 -0.1171E-19  |  slugxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+           Izz   |                           0.8543E-02  |
+
+ Use MSET to apply these mass,inertias to run cases
+
+ AVL   c>  
+ Mass        =   0.1773      Munit
+ Mass        =   0.1773      slugxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+ Ref. x,y,z  =    0.000       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      Lunit
+ C.G. x,y,z  =   0.2463E-01   0.000      0.2239      ft
+
+ Ixx -Ixy -Ixz   |    1.350      -0.000      -0.000      |
+      Iyy -Iyz = |               0.7509      -0.000      |  slugxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+           Izz   |                            2.095      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.3209E-03  0.5672E-19  |  slugxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+           mzz   |                           0.2131E-01  |
+
+ Ixx -Ixy -Ixz   |   0.3208     -0.1141E-17 -0.2256E-02  |
+      Iyy -Iyz = |               0.3530E-01 -0.1171E-19  |  slugxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+           Izz   |                           0.8543E-02  |
+
+ AVL   c>  

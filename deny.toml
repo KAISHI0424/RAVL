@@ -17,6 +17,10 @@ ignore = [
     # paste is unmaintained (archived, no security issue). It comes only
     # through faer (gemm, pulp), which has no release without it yet.
     { id = "RUSTSEC-2024-0436", reason = "paste: unmaintained, no vulnerability; only via faer" },
+    # chrono is flagged unmaintained (no security issue). It comes only
+    # through parquet (ravl sweep --parquet, T800); Kaishi allowed it on
+    # 2026-12-20 like paste.
+    { id = "RUSTSEC-2026-0543", reason = "chrono: unmaintained, no vulnerability; only via parquet (T800, Kaishi OK 2026-12-20)" },
 ]
 
 [licenses]

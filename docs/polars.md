@@ -390,6 +390,11 @@ that range, over the strips that have a section polar, in four places
 For test.avl with test.run and test.polars the strips with a polar run
 from Re 872386.4824748174 to Re 2050269.5977858643; the tables' 500000
 to 2000000 leave the top of that range (wing root strips) clamped.
+For b737 (run case 1, with b737.mass's units) with one table on every
+section of every surface (the swept side file of
+crates/ravl-cli/tests/polars_swept_cli.rs) the strips run from Re
+7113613.576856506 to Re 249925948.07127154; that test's table, at
+1000000 and 100000000, leaves the top of the range clamped (T1493).
 
 ## Cost
 

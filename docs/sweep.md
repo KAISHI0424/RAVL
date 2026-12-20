@@ -1,9 +1,7 @@
 # Sweep files
 
 A sweep file describes a parametric sweep in TOML (improvement plan B4,
-the format Kaishi chose in T794). `ravl_io::sweep::parse_sweep` reads it;
-binding the paths to the model (T796), sampling (T797) and running the
-sweep (T798) come later. AVL has no such file: this is a RAVL addition.
+the format Kaishi chose in T794). `ravl_io::sweep::parse_sweep` reads it. AVL has no such file: this is a RAVL addition.
 
 ```toml
 [sweep]
@@ -36,6 +34,30 @@ step = -0.25            # from start while not past stop
 columns = ["CL", "CD", "Cm"]
 csv = "out.csv"
 ```
+
+## Command line
+
+`ravl sweep FILE.toml` (T801) runs a sweep file: the CSV goes to
+`--output FILE`, else to the file's `csv` key (beside the sweep file),
+else to standard output; an existing file needs `--force`. `--fast` or
+`--exact` override the file's `fast` key, `--progress` prints `ravl
+sweep: N of M points` on stderr as it runs, and a summary follows on
+stderr (points solved and failed, then each output column's least and
+greatest value with its row; `--no-summary` leaves it out). Exit code 1
+for a sweep the library refuses or a file that can't be written; rows
+that fail are in the CSV and the summary. `ravl sweep --summary CSV`
+(T1307) prints the summary of a CSV a sweep wrote without solving again,
+on standard output; with `--json` as one object
+(`docs/schema/sweep-summary.schema.json`, T1309). Tests:
+`crates/ravl-cli/tests/sweep_cmd.rs`.
+
+`--parquet FILE` (T800) also writes the table as one Parquet file
+(`ravl_cli::sweep_parquet`): one column per CSV column under the CSV's
+names, parameters `REQUIRED DOUBLE`, outputs `OPTIONAL DOUBLE` (null in a
+failed row) and `error` an optional UTF-8 string with the failed row's
+message; values equal the CSV's bit for bit, pages are plain and
+uncompressed. An existing file needs `--force`. Tests:
+`crates/ravl-cli/tests/sweep_parquet.rs`.
 
 ## Rules
 
@@ -94,9 +116,89 @@ design changes: the names `alpha`, `beta` (degrees), `pb2V`, `qc2V`,
 `rb2V`, `Mach` and `CDo` (`RUN_CASE_NAMES`), then the `.avl` file's
 control names, then its design names. Any other name is refused with its
 parameter's line. `CaseValues::point` gives the operating point, as
-`operating_point` does for a run case. Model paths (surfaces, sections)
-come in T796.
+`operating_point` does for a run case.
 
-The tests are `crates/ravl-io/tests/sweep_file.rs`,
+A base run case that needs trim (`alpha -> CL`, `elevator -> Cm
+pitchmom`) is trimmed at every point instead (T1553), as `ravl trim`
+trims it: a run-case variable or control that is a parameter is set
+directly at the point's value, the other driven variables are trimmed,
+and the CSV gains the columns `iterations` (the Newton steps) and
+`trim(VARIABLE)` for each variable still trimmed (degrees, `pb/2V`, ...,
+deflections, as the run file gives them). A point whose trim fails keeps
+AVL's message in `error` (`Cannot trim.  Alpha too large. ...`).
+Sensitivities of a trimmed sweep are refused for now (T1557).
+
+## Model paths
+
+A parameter can also name a number of the `.avl` file itself
+(`ravl_io::avl::bind`, T796): `ravl_io::avl::set_model_value(avl, path,
+value)` sets it in a parsed file as editing that number by hand would
+(`write_avl` then gives the hand-edited file), and `model_value` reads
+it. The paths, with names as written in the file:
+
+| Path | Keys |
+|---|---|
+| `KEY` | `Mach`, `Sref`, `Cref`, `Bref`, `Xref`, `Yref`, `Zref`, `Zsym`, `CDp` (only with a CDp line) |
+| `SURFACE.KEY` | `angle`, `cspace`, `ydup` (only with `YDUPLICATE`), `scale_x`, `scale_y`, `scale_z`, `translate_x`, `translate_y`, `translate_z` |
+| `SURFACE.sectionK.KEY` | `xle`, `yle`, `zle`, `chord`, `ainc`, `claf` (only with a CLAF line); K from 1 in file order |
+| `SURFACE.sectionK.CONTROL.KEY` | `gain`, `xhinge`, `hinge_x`, `hinge_y`, `hinge_z`, `sgndup` (that section's own `CONTROL` line) |
+| `BODY.KEY` | `ydup` (only with `YDUPLICATE`), `scale_x`, `scale_y`, `scale_z`, `translate_x`, `translate_y`, `translate_z` |
+
+For example `WING.section2.chord`, `STAB.translate_x` or
+`Fuse pod.translate_x` (names may hold blanks and dots). A path two
+blocks' names can start is refused as ambiguous; every refusal names the
+path and what is wrong. `is_model_path` tells a model path (a header key
+or anything with a dot) from a run-case, control or design name. Tests:
+`crates/ravl-io/tests/avl_bind.rs` (tests/data/sweepbind holds the
+hand-edited files).
+
+`ravl_aero::sweep::run_sweep_file` (through
+`sweep_file_csv_models_with`, T798) sweeps the geometry with them: a
+parameter that is not a run-case, control or design name but a model
+path edits the `.avl` file. The points are grouped by their model values;
+each group's edited file is meshed once and its states solved as before,
+the groups in parallel. Each row equals the run-case sweep of that
+group's edited file bit for bit. `Mach` stays the run case's Mach number
+(run-case names come first), and a run case's own values (its `X_cg`)
+still win over the header's, as in AVL. A geometry that can't be built
+gives its rows the error `geometry: <message>` on one line. Tests:
+`crates/ravl-aero/tests/sweep_geometry.rs`.
+
+The sweep-file and run-case binding tests are `crates/ravl-io/tests/sweep_file.rs`,
 `crates/ravl-io/tests/sweep_points.rs` and
 `crates/ravl-aero/tests/sweep_bind.rs`.
+
+## Sensitivities
+
+`ravl_aero::geomsens::sensitivities` (T802, plan B6a) gives the
+derivative of every output column (`OUTPUTS`, then `DERIVATIVES`) with
+respect to model paths by central differences: the `.avl` file edited to
+`x + h` and `x - h` (`set_model_value`), each meshed and solved at the
+same state, divided by the exact difference of the two values. The step
+is the caller's, or `default_step(x) = 1e-4 max(|x|, 1)`; the paths run in
+parallel and equal a serial run bit for bit. A path that names no value,
+or a step that is not positive, is refused; a side whose geometry or
+solve fails gives that path its message. `geomsens::outputs` is the
+single evaluation behind it. Tests: `crates/ravl-aero/tests/geomsens.rs`
+(the 1/Sref scaling analytically, and a Richardson-extrapolated fine
+reference on plane to 1e-6).
+
+`geomsens::estimated_sensitivities` (T803, plan B6b) adds step-size
+control and an error bound per column: central differences at `2h` and
+`h` give `D(h)` and Richardson's estimate `|D(2h) - D(h)| / 3`, plus a
+rounding term `4 eps max|f| / h`; the step is halved (at most
+`MAX_HALVINGS` times) until every column's bound is within `tol` of its
+scale, keeping the best step tried. On the analytic cases (`Sref` for
+every column, `Cref` for Cm, CL, CD and CY) the bound holds the true
+error for coarse and fine steps and tolerances (`geomsens.rs`).
+
+The `[output]` key `sensitivities` (T804, plan B6c) lists model paths;
+the CSV then has, after the output columns, a column `d(COLUMN)/d(PATH)`
+for each path and each output column, path by path. Each cell is
+`geomsens::sensitivities` (the default step) of that row's edited file at
+that row's state; a failed row leaves them empty.
+`read_sweep_file_csv` reads them back as outputs, and
+`sweep::sensitivity_column` names them. They need the model's folder, so
+`sweep_file_csv` refuses them; `run_sweep_file` and `ravl sweep` take
+them (`crates/ravl-aero/tests/sweep_sensitivity_columns.rs`,
+tests/data/sweepsens).

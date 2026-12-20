@@ -15,7 +15,7 @@ machine (Intel Xeon 2.30 GHz, 4 cores), 2026-12-12 (task T996):
 |---|---|---:|---:|---:|
 | Normalwash AIC | SETUP: VVOR + AICN | 173 ms | 168 ms | 80 ms |
 | Factor the AIC | LUDCMP | 583 ms | 96 ms | 96 ms |
-| Unit solutions (freestream, rotations, controls) | GUCALC | 47 ms | 360 ms | 360 ms |
+| Unit solutions (freestream, rotations, controls) | GUCALC | 47 ms | 360 ms | 33 ms |
 | Bound-vortex velocity matrices | SETUP: VVOR (WV_GAM) + VSRD | 129 ms | 320 ms | 126 ms |
 | Circulation at a state | GAMSUM | 0.05 ms | 0.07 ms | |
 | Velocities at a state | VELSUM | 839 ms | 38 ms | |
@@ -35,9 +35,24 @@ What the table shows:
   (`Prepared`, about 1 ms per state; tools/bench/budget.txt).
 - **LU**: RAVL's factoring (faer, blocked) is 6 times faster than AVL's
   LUDCMP.
-- **Unit solutions** are where RAVL is slower: RAVL's step refactors the
-  matrix for the control and design right-hand sides (the improvement plan's
-  item B1, "factor LU once", removes that), while AVL back-substitutes
-  with the factors it already has.
+- **Unit solutions**: RAVL's separate functions (`unit_solutions`,
+  `control_unit_solutions`) each factor the matrix again (360 ms, the
+  serial column, benchmark `unit_solutions/separate`). A setup
+  (`Prepared`) back-substitutes every right-hand side with the factors
+  it already has, as AVL's GUCALC does, and solves them in parallel
+  (`all_unit_solutions_from_lu`, T1292, 2026-12-20: 33 ms on 4 cores,
+  benchmark `unit_solutions`), bit for bit the separate functions'
+  vectors on any number of threads (`unit_solutions_once.rs`).
+- **Decambering's strip camber solutions** (T1034, `Prepared::strip_camber`,
+  RAVL's own): six right-hand sides per strip, back-substituted with the
+  setup's factors and refined once, in parallel. b737 (137 strips, 822
+  right-hand sides, 1505 vortices): 0.67 s on 4 cores once per geometry
+  (`crates/ravl-aero/tests/decamber_sensitivity.rs::b737_cost`,
+  2026-12-20); the sensitivity matrix at a flight state then takes
+  0.5 ms. A whole decambered state (strip lift, matrix and a warm-started
+  Newton solve) takes 0.77 ms on b737, 0.027 of an exact state, under
+  the plan's 5 ms (T1042; budgeted as `decamber_vs_exact` in
+  `tools/bench/budget.txt`, run by `cargo run --release -p ravl-aero
+  --example budget`).
 - **Velocity matrices** serial are slower in RAVL than AVL's VVOR; RAVL
   builds them in parallel, which brings them level.

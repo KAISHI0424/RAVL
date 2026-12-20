@@ -1,0 +1,60 @@
+name: Python
+
+# T808 (a CI-change task, improvement plan B7d): build the `ravl` Python
+# module's wheel (python/ravl-py, its own Cargo workspace) with maturin on
+# Linux, Windows and macOS, install it and run its tests against the
+# `ravl` program built from the same commit (they compare the two bit for
+# bit, on the same machine). The wheels are kept as build artifacts; the
+# PyPI release is T809's.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: python-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  wheel:
+    name: wheel (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            python/ravl-py -> target
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install maturin pytest numpy pandas
+      - name: The ravl program the tests compare with
+        run: cargo build --release -p ravl-cli
+      - name: Build the wheel
+        run: maturin build --release --manifest-path python/ravl-py/Cargo.toml --out dist
+      - name: Install it
+        run: python -m pip install --no-index --find-links dist RAVL_Aerospace
+      - name: Python tests
+        run: |
+          exe=target/release/ravl
+          if [ "$RUNNER_OS" = "Windows" ]; then exe="$exe.exe"; fi
+          RAVL_BIN="$PWD/$exe" python -m pytest -q python/ravl-py/tests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.os }}
+          path: dist/*.whl

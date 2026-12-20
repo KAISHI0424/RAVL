@@ -106,7 +106,7 @@ fn every_option_is_on_the_page() {
             }
         }
     }
-    assert_eq!(options, 238);
+    assert_eq!(options, 249);
 }
 
 #[test]
@@ -171,12 +171,14 @@ const QUIET: [&str; 14] = [
 /// T1514: the subcommands without it: `check` reports the warnings as its
 /// output, `mass` and `runcases` report their own file's warnings as
 /// theirs, and `diff-mrf`, `replay` and `completions` print no `.avl`
-/// warnings on stderr. (T1515 gave `fmt` and `stl` -q.)
-const NOT_QUIET: [&str; 6] = [
+/// warnings on stderr; `sweep` prints no `.avl` warnings either (its
+/// `--no-summary` leaves out its summary). (T1515 gave `fmt` and `stl` -q.)
+const NOT_QUIET: [&str; 7] = [
     "check",
     "mass",
     "runcases",
     "diff-mrf",
+    "sweep",
     "replay",
     "completions",
 ];
@@ -240,4 +242,133 @@ fn every_solving_subcommand_is_quiet() {
         seen += 1;
     }
     assert_eq!(seen, quiet.len() + NOT_QUIET.len());
+}
+
+/// T1290: the page's subcommand table names every subcommand, and a
+/// subcommand added (or a row left for one removed) is named.
+#[test]
+fn the_table_names_every_subcommand() {
+    use ravl_xtask::subcommand_rows_missing;
+    let page = page();
+    let cmd = ravl_xtask::command();
+    let none: (Vec<String>, Vec<String>) = (vec![], vec![]);
+    assert_eq!(subcommand_rows_missing(&page, &cmd), none);
+    let rows = page.lines().filter(|l| l.starts_with("| [`ravl ")).count();
+    assert!(rows >= 20, "{rows} rows");
+    // A fixture command with an extra subcommand, and a hidden one.
+    let more = cmd
+        .clone()
+        .subcommand(clap::Command::new("extra").about("A fixture"))
+        .subcommand(clap::Command::new("secret").hide(true));
+    assert_eq!(
+        subcommand_rows_missing(&page, &more),
+        (vec!["extra".to_string()], vec![])
+    );
+    // A row for a subcommand that is gone.
+    let page2 = page.replacen(
+        "| [`ravl check`]",
+        "| [`ravl gone`](#ravl-gone) | Removed |\n| [`ravl check`]",
+        1,
+    );
+    assert_eq!(
+        subcommand_rows_missing(&page2, &cmd),
+        (vec![], vec!["gone".to_string()])
+    );
+}
+
+/// T1295: the page's option tables and the command-line snapshot list the
+/// same long options per subcommand, and a difference is named.
+#[test]
+fn option_tables_match_the_command_line_snapshot() {
+    use ravl_xtask::{command_line_of, option_differences};
+    let page = page();
+    let snapshot =
+        std::fs::read_to_string(root().join("crates/ravl-xtask/tests/data/command-line.txt"))
+            .unwrap()
+            .replace("\r\n", "\n");
+    assert_eq!(option_differences(&page, &snapshot), Vec::<String>::new());
+    // A fixture command with an extra flag: its snapshot names it, and so
+    // does the page generated from it against the real snapshot.
+    let more = ravl_xtask::command().mut_subcommand("mass", |s| {
+        s.arg(
+            clap::Arg::new("fixture")
+                .long("fixture")
+                .action(clap::ArgAction::SetTrue)
+                .help("A fixture flag"),
+        )
+    });
+    assert_eq!(
+        option_differences(&page, &command_line_of(&more)),
+        ["ravl mass: --fixture only in the snapshot"]
+    );
+    assert_eq!(
+        option_differences(&ravl_xtask::cli_markdown_of(more), &snapshot),
+        ["ravl mass: --fixture only on the page"]
+    );
+    // A subcommand without a section.
+    assert_eq!(
+        option_differences(&page, "nosuch --x\n"),
+        ["ravl nosuch: no section on the page"]
+    );
+}
+
+/// T1569: each subcommand's man page defines the same long options as
+/// the page's section for it, and a difference is named.
+#[test]
+fn man_pages_match_the_page() {
+    use ravl_xtask::{man_page_options, man_pages_of, option_differences};
+    let page = page();
+    let as_line = |pages: &[(String, Vec<u8>)]| -> String {
+        let mut text = String::new();
+        for (file, bytes) in pages {
+            let Some(sub) = file
+                .strip_prefix("ravl-")
+                .and_then(|f| f.strip_suffix(".1"))
+            else {
+                continue;
+            };
+            if sub == "help" {
+                continue;
+            }
+            let man = String::from_utf8_lossy(bytes).replace("\r\n", "\n");
+            text += sub;
+            for o in man_page_options(&man) {
+                text += " --";
+                text += &o;
+            }
+            text.push('\n');
+        }
+        text
+    };
+    let dir = root().join("crates/ravl-xtask/tests/data/man");
+    let committed: Vec<(String, Vec<u8>)> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| {
+            let p = e.unwrap().path();
+            (
+                p.file_name().unwrap().to_string_lossy().to_string(),
+                std::fs::read(&p).unwrap(),
+            )
+        })
+        .collect();
+    let lines = as_line(&committed);
+    assert!(lines.lines().count() >= 20, "{lines}");
+    assert!(
+        lines.contains("sweep ") && lines.contains("--no-summary"),
+        "{lines}"
+    );
+    assert_eq!(option_differences(&page, &lines), Vec::<String>::new());
+    // A fixture with an extra option: its man page names it.
+    let more = ravl_xtask::command().mut_subcommand("mass", |s| {
+        s.arg(
+            clap::Arg::new("fixture-flag")
+                .long("fixture-flag")
+                .action(clap::ArgAction::SetTrue)
+                .help("A fixture flag"),
+        )
+    });
+    assert_eq!(
+        option_differences(&page, &as_line(&man_pages_of(more).unwrap())),
+        ["ravl mass: --fixture-flag only in the snapshot"]
+    );
 }

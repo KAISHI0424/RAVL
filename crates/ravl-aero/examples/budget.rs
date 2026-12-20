@@ -5,7 +5,9 @@
 //!   `Prepared::unit_velocities`): the fast path switched off and on;
 //! - one exact state (`Prepared::solve`) and one fast state
 //!   (`Prepared::solve_fast`), the best of several runs;
-//! - a 48-state batch (`Prepared::solve_batch`) against 48 exact states.
+//! - a 48-state batch (`Prepared::solve_batch`) against 48 exact states;
+//! - a decambered state (T1042: `decamber::decamber` with its lattice lift
+//!   and sensitivity matrix) against an exact state.
 //!
 //! It prints the timings and the ratios, and exits with status 1 when a
 //! ratio passes its limit in `tools/bench/budget.txt`. Ratios of timings
@@ -257,6 +259,56 @@ mod run {
             without * 1e3
         );
         ratios.insert(format!("{name}.polar_sweep"), with_polars / without);
+        // T1042 (plan D9): a decambered state (lattice lift, sensitivity
+        // matrix at the state, Newton from the previous state's
+        // decambering) over an exact state, as the mean over an 11-state
+        // alpha sweep (0 to 10 deg) with a smooth nonlinear section polar
+        // on every strip. The strips' camber solutions are setup, not
+        // timed per state.
+        let camber = prep.strip_camber(&mesh).unwrap();
+        let rows: Vec<f64> = (-15..=25).map(f64::from).collect();
+        let lift = |a: f64| {
+            let r = a.to_radians();
+            0.2 + 5.7 * r - 9.0 * r * r * r
+        };
+        let set = ravl_io::polar::PolarSet {
+            reynolds: 1e6,
+            mach: 0.0,
+            alpha: rows.clone(),
+            cl: rows.iter().map(|&a| lift(a)).collect(),
+            cd: vec![0.01; rows.len()],
+            cm: vec![0.0; rows.len()],
+        };
+        let sections =
+            vec![Some(ravl_aero::decamber::StripSection::new(set).unwrap()); mesh.strips.len()];
+        let decambered = || {
+            let mut start = vec![0.0; mesh.strips.len()];
+            for k in 0..=10 {
+                let p = OperatingPoint {
+                    alpha: f64::from(k) * dtr,
+                    ..points[0].clone()
+                };
+                let cl0 = prep.strip_cl0(&mesh, &p, &d);
+                let s = camber.matrix(&mesh, ravl_aero::vinfab(p.alpha, p.beta).v, p.wrot);
+                let r = ravl_aero::decamber::decamber(
+                    &cl0,
+                    &s,
+                    &sections,
+                    &start,
+                    ravl_aero::decamber::DecamberOptions::default(),
+                )
+                .unwrap_or_else(|e| panic!("{name} at {k} deg: {e}"));
+                start = r.delta;
+                std::thread::sleep(slowdown);
+            }
+        };
+        let decamber_state = best(3, decambered) / 11.0;
+        println!(
+            "{name}: a decambered state {:.3} ms ({} strips)",
+            decamber_state * 1e3,
+            mesh.strips.len()
+        );
+        ratios.insert(format!("{name}.decamber_vs_exact"), decamber_state / exact);
         ratios.insert(format!("{name}.fast_vs_exact"), fast / exact);
         ratios.insert(format!("{name}.setup_with_fast"), setup_on / setup_off);
         ratios.insert(format!("{name}.batch_vs_exact"), batch / exact_all);
@@ -313,7 +365,7 @@ mod tests {
             std::fs::read_to_string(ravl_testdata::workspace_root().join("tools/bench/budget.txt"))
                 .unwrap();
         let b = parse_budget(&text).unwrap();
-        assert_eq!(b.len(), 11);
+        assert_eq!(b.len(), 13);
         assert!(b.contains_key("bd.grid_vs_fresh"));
         for s in ["b737", "plane"] {
             for r in [
@@ -322,6 +374,7 @@ mod tests {
                 "batch_vs_exact",
                 "grid_vs_fresh",
                 "polar_sweep",
+                "decamber_vs_exact",
             ] {
                 assert!(b.contains_key(&format!("{s}.{r}")), "{s}.{r}");
             }

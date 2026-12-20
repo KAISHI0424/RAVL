@@ -17,6 +17,7 @@ mod response;
 mod runcases;
 mod solve;
 mod stl;
+mod sweep;
 
 use std::process::ExitCode;
 
@@ -503,8 +504,10 @@ fn run(cli: Cli) -> ExitCode {
             case,
             json,
             eig,
+            locus,
             quiet,
             table,
+            order,
             approximate,
             rate_terms,
             lag,
@@ -523,8 +526,11 @@ fn run(cli: Cli) -> ExitCode {
             None => modes::run(
                 &file,
                 case,
-                (json, table),
-                eig.as_deref().map(|p| (p, force)),
+                (json, table, order == ravl_cli::cli::ModeOrder::Eispack),
+                [
+                    eig.as_deref().map(|p| (p, force)),
+                    locus.as_deref().map(|p| (p, force)),
+                ],
                 quiet,
                 (approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
@@ -623,6 +629,34 @@ fn run(cli: Cli) -> ExitCode {
                 kappa,
                 ..Default::default()
             },
+        ),
+        Command::Sweep {
+            summary: Some(csv),
+            json,
+            ..
+        } => sweep::summary(&csv, json),
+        Command::Sweep {
+            file,
+            fast,
+            exact,
+            progress,
+            output,
+            parquet,
+            force,
+            no_summary,
+            ..
+        } => sweep::run(
+            &file.expect("clap requires FILE without --summary"),
+            if fast {
+                Some(true)
+            } else if exact {
+                Some(false)
+            } else {
+                None
+            },
+            progress,
+            (output.as_deref(), parquet.as_deref(), force),
+            no_summary,
         ),
         Command::Replay {
             file,

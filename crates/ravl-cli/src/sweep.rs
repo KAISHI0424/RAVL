@@ -1,0 +1,149 @@
+//! `ravl sweep FILE.toml` (T801, plan B5c): run a sweep file with
+//! `ravl_aero::sweep::run_sweep_file_with` and write its CSV, with
+//! progress and a summary on stderr. A RAVL addition.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use ravl_aero::exec::AxisOptions;
+use ravl_aero::sweep::{SweepSummary, run_sweep_file_with, sweep_summary};
+
+/// Runs `path`. `fast` forces the solve path (`None`: the file's `fast`
+/// key); `progress` prints `ravl sweep: N of M points` on stderr after
+/// each batch; the CSV goes to `output`, else to the sweep file's `csv`
+/// (beside it), else to stdout; an existing file is refused unless
+/// `force`. With `parquet` the same table is also written as a Parquet
+/// file (T800, [`ravl_cli::sweep_parquet`]), refused like the CSV when it
+/// exists. The summary follows on stderr unless `no_summary`. Exit code 1
+/// when the sweep is refused or an output can't be written; rows that fail
+/// are in the outputs and the summary, not an error.
+pub fn run(
+    path: &Path,
+    fast: Option<bool>,
+    progress: bool,
+    (output, parquet, force): (Option<&Path>, Option<&Path>, bool),
+    no_summary: bool,
+) -> ExitCode {
+    let fail = |msg: String| {
+        eprintln!("ravl sweep: {msg}");
+        ExitCode::FAILURE
+    };
+    // The csv key (beside the sweep file) when no --output is given.
+    let target: Option<PathBuf> = match output {
+        Some(o) => Some(o.to_path_buf()),
+        None => std::fs::read(path)
+            .ok()
+            .and_then(|b| ravl_io::sweep::parse_sweep(&String::from_utf8_lossy(&b)).ok())
+            .and_then(|s| s.csv)
+            .map(|c| path.parent().unwrap_or(Path::new("")).join(c)),
+    };
+    for t in target.as_deref().into_iter().chain(parquet) {
+        if !force && std::fs::symlink_metadata(t).is_ok() {
+            return fail(format!("{} exists; add --force to replace it", t.display()));
+        }
+    }
+    let mut report = |done: usize, total: usize| {
+        if progress {
+            eprintln!("ravl sweep: {done} of {total} points");
+        }
+    };
+    let text = match run_sweep_file_with(path, AxisOptions::default(), fast, &mut report) {
+        Ok(t) => t,
+        Err(e) => return fail(e.to_string()),
+    };
+    if let Some(p) = parquet {
+        let bytes = ravl_aero::sweep::read_sweep_file_csv(&text)
+            .map_err(|e| format!("the CSV does not read back: {e}"))
+            .and_then(|table| ravl_cli::sweep_parquet::to_parquet(&table));
+        match bytes {
+            Ok(b) => {
+                if let Err(e) = std::fs::write(p, b) {
+                    return fail(format!("can't write {}: {e}", p.display()));
+                }
+            }
+            Err(e) => return fail(e),
+        }
+    }
+    let written = match &target {
+        Some(t) => {
+            if let Err(e) = std::fs::write(t, text.as_bytes()) {
+                return fail(format!("can't write {}: {e}", t.display()));
+            }
+            Some(t)
+        }
+        None => {
+            if let Err(e) = std::io::stdout().lock().write_all(text.as_bytes()) {
+                return fail(format!("can't write the output: {e}"));
+            }
+            None
+        }
+    };
+    if !no_summary {
+        match sweep_summary(&text) {
+            Ok(s) => eprint!("{}", summary_text(&s, written.map(PathBuf::as_path))),
+            Err(e) => return fail(format!("the CSV does not read back: {e}")),
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// `ravl sweep --summary CSV` (T1307, T1309): the summary of a CSV a
+/// sweep wrote, read with `read_sweep_file_csv`, on stdout: the lines
+/// [`summary_text`] gives, or with `json` the `SweepSummary` as one JSON
+/// object (rows from 1, `null` for a column without values). Exit code 1
+/// when the file can't be read or is not a sweep CSV.
+pub fn summary(csv: &Path, json: bool) -> ExitCode {
+    let fail = |msg: String| {
+        eprintln!("ravl sweep: {msg}");
+        ExitCode::FAILURE
+    };
+    let text = match std::fs::read(csv) {
+        Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+        Err(e) => return fail(format!("can't read {}: {e}", csv.display())),
+    };
+    let s = match sweep_summary(&text) {
+        Ok(s) => s,
+        Err(e) => return fail(format!("{}: {e}", csv.display())),
+    };
+    let out = if json {
+        match serde_json::to_string(&s) {
+            Ok(j) => j + "\n",
+            Err(e) => return fail(format!("can't write the JSON: {e}")),
+        }
+    } else {
+        summary_text(&s, None)
+    };
+    if let Err(e) = std::io::stdout().lock().write_all(out.as_bytes()) {
+        return fail(format!("can't write the output: {e}"));
+    }
+    ExitCode::SUCCESS
+}
+
+/// The summary lines: the point counts (and the file written), then each
+/// output column's least and greatest value with its row (from 1), as
+/// `ravl sweep` prints them on stderr.
+pub fn summary_text(s: &SweepSummary, written: Option<&Path>) -> String {
+    let total = s.solved + s.failed;
+    let mut out = format!(
+        "ravl sweep: {total} point{}: {} solved, {} failed",
+        if total == 1 { "" } else { "s" },
+        s.solved,
+        s.failed
+    );
+    if let Some(w) = written {
+        out.push_str(&format!("; wrote {}", w.display()));
+    }
+    out.push('\n');
+    let width = s.columns.iter().map(|c| c.name.len()).max().unwrap_or(0);
+    for c in &s.columns {
+        let line = match (c.least, c.greatest) {
+            (Some((lo, i)), Some((hi, j))) => {
+                format!("{lo} (row {i}) to {hi} (row {j})")
+            }
+            _ => "no values".to_string(),
+        };
+        out.push_str(&format!("  {:width$}  {line}\n", c.name));
+    }
+    out
+}

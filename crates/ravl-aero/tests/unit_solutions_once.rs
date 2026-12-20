@@ -110,3 +110,63 @@ fn a_singular_matrix_gives_the_same_error() {
         one
     );
 }
+
+/// T1292: with the factors built beforehand, `all_unit_solutions_from_lu`
+/// gives `all_unit_solutions`' vectors bit for bit, on one thread and on
+/// many (each right-hand side is solved alone), and refuses factors of
+/// another size.
+#[test]
+fn stored_factors_give_the_same_solutions_on_any_thread_count() {
+    use ravl_aero::{Lu, all_unit_solutions_from_lu};
+    for case in ["b737", "vanilla", "supra"] {
+        let (file, m) = load(case).unwrap();
+        let aic = normalwash_aic(
+            &m,
+            prandtl_glauert(file.header.mach).unwrap(),
+            &image_planes(&file.header),
+            &core_size(&file.header),
+        );
+        let r = file.header.xyz_ref;
+        let want = all_unit_solutions(&m, &aic, r, None).unwrap();
+        let lu = Lu::from_rows(aic.n, &aic.matrix).unwrap();
+        for threads in [1, 3] {
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .build()
+                .unwrap();
+            let got = pool
+                .install(|| all_unit_solutions_from_lu(&m, &aic, &lu, r, None))
+                .unwrap();
+            assert_eq!(got.warning, want.warning, "{case}");
+            assert_eq!(
+                (got.gd.len(), got.gg.len()),
+                (m.n_controls, m.n_designs),
+                "{case}"
+            );
+            let all = |s: &ravl_aero::UnitSolutions| -> Vec<Vec<u64>> {
+                s.g0.iter()
+                    .chain(s.gd.iter().flatten())
+                    .chain(s.gg.iter().flatten())
+                    .map(|v| bits(v))
+                    .collect()
+            };
+            assert_eq!(all(&got), all(&want), "{case} on {threads} threads");
+        }
+    }
+    // Factors of another matrix size.
+    let (file, m) = load("vanilla").unwrap();
+    let aic = normalwash_aic(
+        &m,
+        1.0,
+        &image_planes(&file.header),
+        &core_size(&file.header),
+    );
+    let small = Lu::from_rows(1, &[2.0]).unwrap();
+    assert_eq!(
+        all_unit_solutions_from_lu(&m, &aic, &small, file.header.xyz_ref, None).unwrap_err(),
+        LuError::RhsLength {
+            expected: 1,
+            got: aic.n
+        }
+    );
+}

@@ -44,6 +44,11 @@ fn with_written_lines(f: &SweepFile, text: &str) -> SweepFile {
         .position(|l| l.starts_with("columns = "))
         .map_or(0, |i| i + 1);
     g.column_lines = vec![columns; g.columns.len()];
+    let sens = text
+        .lines()
+        .position(|l| l.starts_with("sensitivities = "))
+        .map_or(0, |i| i + 1);
+    g.sensitivity_lines = vec![sens; g.sensitivities.len()];
     g.max_points_line = text
         .lines()
         .position(|l| l.starts_with("max_points = "))
@@ -135,6 +140,8 @@ fn small_files_exact() {
         }],
         columns: Vec::new(),
         column_lines: Vec::new(),
+        sensitivities: Vec::new(),
+        sensitivity_lines: Vec::new(),
         csv: None,
         max_points: None,
         max_points_line: 0,
@@ -322,6 +329,8 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
                         })
                         .collect(),
                     column_lines: vec![0; columns.len()],
+                    sensitivities: Vec::new(),
+                    sensitivity_lines: Vec::new(),
                     columns: columns.into_iter().collect(),
                     csv,
                     max_points,

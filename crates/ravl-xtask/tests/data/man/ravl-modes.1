@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-modes \- Trim every run case of a configuration as AVL\*(Aqs session does before its MODE menu, and print the eigenvalues of each case\*(Aqs dynamics as AVL\*(Aqs eigenvalue file (eig.txt) holds them
 .SH SYNOPSIS
-\fBravl modes\fR [\fB\-\-case\fR] [\fB\-\-json\fR] [\fB\-\-eig\fR] [\fB\-\-table\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-animate\fR] [\fB\-\-dt\-frame\fR] [\fB\-\-movie\-time\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl modes\fR [\fB\-\-case\fR] [\fB\-\-json\fR] [\fB\-\-eig\fR] [\fB\-\-locus\fR] [\fB\-\-table\fR] [\fB\-\-order\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-animate\fR] [\fB\-\-dt\-frame\fR] [\fB\-\-movie\-time\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Trim every run case of a configuration as AVL\*(Aqs session does before its MODE menu, and print the eigenvalues of each case\*(Aqs dynamics as AVL\*(Aqs eigenvalue file (eig.txt) holds them
 .SH OPTIONS
@@ -18,8 +18,24 @@ Print each case\*(Aqs eigenvalues and state as one JSON object instead (see docs
 \fB\-\-eig\fR \fI<FILE>\fR
 Also write AVL\*(Aqs eigenvalue file (what the MODE menu\*(Aqs W command writes; the text output) into this file
 .TP
+\fB\-\-locus\fR \fI<FILE>\fR
+Also write the root\-locus points the MODE menu\*(Aqs plot draws after N into this file, as CSV (case, sigma, omega): each case\*(Aqs eigenvalues with omega >= \-1e\-4, in the listing\*(Aqs order (a RAVL addition, for plotting elsewhere)
+.TP
 \fB\-\-table\fR
 Print each case\*(Aqs modes as a table instead: name, eigenvalue, natural frequency, damping ratio, period and time to half or double amplitude (a RAVL addition); with \-\-polars a footer names the side file and the strips clamped at the trimmed state
+.TP
+\fB\-\-order\fR \fI<ORDER>\fR [default: real]
+The order of each case\*(Aqs eigenvalues (in the text, \-\-table and \-\-json): real (by real part, then imaginary part from the top; the default) or eispack (EISPACK RG\*(Aqs order, as AVL\*(Aqs MODE menu lists them after N)
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+real
+.IP \(bu 2
+eispack
+.RE
 .TP
 \fB\-\-approximate\fR
 Take each case\*(Aqs dynamics by Etkin\*(Aqs approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu\*(Aqs C command builds them, instead of the full system of its N command
@@ -71,7 +87,7 @@ Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still prin
 Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless \-\-force
 .TP
 \fB\-\-force\fR
-Replace an existing \-\-output or \-\-eig file (AVL\*(Aqs W command asks before it overwrites one)
+Replace an existing \-\-output, \-\-eig or \-\-locus file (AVL\*(Aqs W command asks before it overwrites one)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

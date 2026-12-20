@@ -74,6 +74,42 @@ pub fn design_unit_rhs(
     rhs_with(mesh, lvnc, xyzref, bodies, |v| v.normal_control_g[n])
 }
 
+/// GUCALC's unit velocity `VUNIT` of unit `u` at vortex `i`'s control
+/// point: the unit freestream (when the vortex sees it) or the rotation
+/// about `xyzref`, plus the bodies' `WCSRD_U` when given (T1034 uses it
+/// for the strips' camber right-hand sides).
+pub(crate) fn unit_velocity(
+    mesh: &Mesh,
+    i: usize,
+    u: usize,
+    xyzref: [f64; 3],
+    bodies: Option<&[Vec3]>,
+) -> Vec3 {
+    let v = &mesh.vortices[i];
+    let mut unit = [0.0; 3];
+    if v.sees_freestream {
+        unit[u % 3] += 1.0;
+    }
+    let unit = Vec3::new(unit[0], unit[1], unit[2]);
+    let vel = if u < 3 {
+        unit
+    } else {
+        let r = Vec3::new(
+            v.control_point.x - xyzref[0],
+            v.control_point.y - xyzref[1],
+            v.control_point.z - xyzref[2],
+        );
+        cross(r, unit)
+    };
+    match bodies {
+        Some(b) => {
+            let w = b[i * UNITS + u];
+            Vec3::new(vel.x + w.x, vel.y + w.y, vel.z + w.z)
+        }
+        None => vel,
+    }
+}
+
 /// GUCALC's right-hand sides `-normal(v) . VUNIT` for every unit.
 fn rhs_with(
     mesh: &Mesh,
@@ -243,35 +279,53 @@ pub fn all_unit_solutions_with_lu(
     bodies: Option<&[Vec3]>,
 ) -> Result<(UnitSolutions, Lu), LuError> {
     let lu = Lu::from_rows(aic.n, &aic.matrix)?;
-    let g0 = solve_all(&lu, aic, unit_rhs(mesh, &aic.lvnc, xyzref, bodies))?;
-    let gd = (0..mesh.n_controls)
-        .map(|n| {
-            solve_all(
-                &lu,
-                aic,
-                control_unit_rhs(mesh, &aic.lvnc, xyzref, bodies, n),
-            )
-        })
+    let s = all_unit_solutions_from_lu(mesh, aic, &lu, xyzref, bodies)?;
+    Ok((s, lu))
+}
+
+/// [`all_unit_solutions`] with the AIC's factors `lu` already built
+/// (T1292, plan B1): AVL's `GUCALC`, which back-substitutes every unit,
+/// control and design right-hand side with the factors `SETUP` left,
+/// without factoring again. The right-hand sides are solved in parallel,
+/// each alone as [`Lu::solve`] solves it, so every vector equals the
+/// separate functions' bit for bit whatever the number of threads.
+///
+/// # Errors
+/// [`LuError`] when `lu` is not `aic`'s size.
+// Ported from AVL 3.52 asetup.f: GUCALC (BAKSUB of GAM_U_0, GAM_U_D, GAM_U_G)
+pub fn all_unit_solutions_from_lu(
+    mesh: &Mesh,
+    aic: &Aic,
+    lu: &Lu,
+    xyzref: [f64; 3],
+    bodies: Option<&[Vec3]>,
+) -> Result<UnitSolutions, LuError> {
+    use rayon::prelude::*;
+    let mut rhs: Vec<Vec<f64>> = Vec::with_capacity(UNITS * (1 + mesh.n_controls + mesh.n_designs));
+    rhs.extend(unit_rhs(mesh, &aic.lvnc, xyzref, bodies));
+    for n in 0..mesh.n_controls {
+        rhs.extend(control_unit_rhs(mesh, &aic.lvnc, xyzref, bodies, n));
+    }
+    for n in 0..mesh.n_designs {
+        rhs.extend(design_unit_rhs(mesh, &aic.lvnc, xyzref, bodies, n));
+    }
+    let solved: Vec<Vec<f64>> = rhs
+        .par_iter()
+        .map(|b| solve_refined(lu, aic, b))
         .collect::<Result<_, _>>()?;
-    let gg = (0..mesh.n_designs)
-        .map(|n| {
-            solve_all(
-                &lu,
-                aic,
-                design_unit_rhs(mesh, &aic.lvnc, xyzref, bodies, n),
-            )
-        })
-        .collect::<Result<_, _>>()?;
-    let warning = lu.warning();
-    Ok((
-        UnitSolutions {
-            g0,
-            gd,
-            gg,
-            warning,
-        },
-        lu,
-    ))
+    let mut it = solved.into_iter();
+    let mut take = || -> [Vec<f64>; UNITS] {
+        std::array::from_fn(|_| it.next().expect("one solution per right-hand side"))
+    };
+    let g0 = take();
+    let gd = (0..mesh.n_controls).map(|_| take()).collect();
+    let gg = (0..mesh.n_designs).map(|_| take()).collect();
+    Ok(UnitSolutions {
+        g0,
+        gd,
+        gg,
+        warning: lu.warning(),
+    })
 }
 
 /// Solve each right-hand side with `lu`, then one step of iterative

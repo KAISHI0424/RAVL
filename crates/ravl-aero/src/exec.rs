@@ -1866,6 +1866,32 @@ impl Prepared {
         })
     }
 
+    /// Decambering's strip camber solutions on this setup (T1034,
+    /// [`crate::decamber::StripCamber`]): six unit right-hand sides per
+    /// strip solved with the stored LU factors, the bodies' velocities
+    /// about the setup's reference point included.
+    ///
+    /// # Errors
+    /// [`SolveError::Singular`] when the stored factors refuse a solve.
+    pub fn strip_camber(&self, mesh: &Mesh) -> Result<crate::decamber::StripCamber, SolveError> {
+        let bodies = self.body_v.as_ref().map(|b| b.at_control.as_slice());
+        crate::decamber::StripCamber::new(mesh, &self.aic, &self.lu, self.xyz_ref, bodies)
+            .map_err(SolveError::Singular)
+    }
+
+    /// Each strip's lift coefficient from the circulation at `point`
+    /// (T1037, [`crate::decamber::strip_cl_gamma`] of GAMSUM's
+    /// circulation): decambering's lattice lift before any decambering.
+    #[must_use]
+    pub fn strip_cl0(&self, mesh: &Mesh, point: &OperatingPoint, deldes: &[f64]) -> Vec<f64> {
+        let flow = Flow {
+            vinf: vinfab(point.alpha, point.beta).v,
+            wrot: point.wrot,
+        };
+        let gam = gamsum(&self.g0, &self.gd, &self.gg, &point.delcon, deldes, &flow).gam;
+        crate::decamber::strip_cl_gamma(mesh, &gam)
+    }
+
     /// The normalwash AIC matrix this setup was factored from.
     #[must_use]
     pub fn aic(&self) -> &crate::aic::Aic {
@@ -2343,6 +2369,67 @@ impl Prepared {
         let visc = viscous_loads_with(mesh, &forces, point, polar);
         out.extend(visc.into_iter().map(Load::Viscous));
         out.extend(self.body_loads(point).into_iter().map(Load::Body));
+        Ok(out)
+    }
+
+    /// [`Prepared::loads_with_polars`] followed by every strip's section
+    /// couple from the polars' moments (`moment(j, cl)`: the section's `cm`
+    /// and `dcm/dcl`, as [`crate::sfforc::section_moment`] takes it) as a
+    /// [`crate::loads::Load::Couple`] at the strip's quarter-chord point,
+    /// surface by surface, after every other load (T1300): one list whose
+    /// forces and moments add to the polar solve's totals (less the run
+    /// case's CDo). Strips `moment` does not answer get no couple. The
+    /// vortex forces are computed once for both.
+    ///
+    /// # Errors
+    /// As [`Prepared::vortex_forces`].
+    ///
+    /// # Panics
+    /// As [`Prepared::solve`].
+    pub fn loads_with_polar_moments(
+        &self,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+        drag: &crate::sfforc::StripPolarFn<'_>,
+        moment: &crate::sfforc::StripPolarFn<'_>,
+    ) -> Result<Vec<crate::loads::Load>, SolveError> {
+        use crate::loads::{CoupleLoad, Load, element_loads, viscous_loads_with};
+        let forces = self.vortex_forces(mesh, point, deldes)?;
+        let mut out: Vec<Load> = element_loads(mesh, &forces)
+            .into_iter()
+            .map(Load::Surface)
+            .collect();
+        let visc = viscous_loads_with(mesh, &forces, point, drag);
+        out.extend(visc.into_iter().map(Load::Viscous));
+        out.extend(self.body_loads(point).into_iter().map(Load::Body));
+        let r = point.xyz_ref;
+        let strips = crate::sfforc::strip_forces(mesh, &forces, r);
+        let derivs = crate::sfforc::strips_derivs(mesh, &forces, r, point.alpha);
+        let flow = crate::Flow {
+            vinf: crate::vinfab(point.alpha, point.beta).v,
+            wrot: point.wrot,
+        };
+        for surface in 0..mesh.surfaces.len() {
+            for j in mesh.surface_strips(surface) {
+                let s = &mesh.strips[j];
+                let Some((m, _)) =
+                    crate::sfforc::section_moment(s, &strips[j], &derivs[j], &flow, r, |cl| {
+                        moment(j, cl)
+                    })
+                else {
+                    continue;
+                };
+                // The strip area times its chord, in the CLI's order (T1118).
+                let k = s.chord * s.width * s.chord;
+                out.push(Load::Couple(CoupleLoad {
+                    surface,
+                    strip: j,
+                    point: ravl_geom::Vec3::new(s.le.x + 0.25 * s.chord, s.le.y, s.le.z),
+                    moment: ravl_geom::Vec3::new(m.x * k, m.y * k, m.z * k),
+                }));
+            }
+        }
         Ok(out)
     }
 

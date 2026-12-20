@@ -169,28 +169,23 @@ fn missing_files_are_named_with_their_resolved_paths() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// T1553: a base case that needs trim is trimmed point by point (the
+/// values are checked in sweep_trimmed.rs); a missing one is refused.
 #[test]
-fn trimmed_or_missing_base_case_is_refused() {
+fn trimmed_base_case_trims_and_missing_is_refused() {
     let axes = AxisOptions::default();
     let base = std::fs::read_to_string(data().join("sweep.toml")).unwrap();
     let all = ["sub.avl", "sub.dat", "sub.run"];
     let d = folder("trimmed", &base.replace("case = 1", "case = 2"), &all);
-    let e = run_sweep_file(&d.join("sweep.toml"), axes, Some(false)).unwrap_err();
+    let text = run_sweep_file(&d.join("sweep.toml"), axes, Some(false)).unwrap();
     assert_eq!(
-        e,
-        RunSweepError::Base {
-            case: 2,
-            message: "alpha -> CL needs trim; a sweep starts from a directly set run case"
-                .to_string()
-        }
-    );
-    assert_eq!(
-        e.to_string(),
-        "run case 2: alpha -> CL needs trim; a sweep starts from a directly set run case"
+        text.lines().next(),
+        // alpha is a parameter, so only the elevator is trimmed.
+        Some("alpha,rudder,CL,Cn,CYb,iterations,trim(elevator),error")
     );
     let _ = std::fs::remove_dir_all(&d);
 
-    // A control driven by a moment: its own name and CONNAM's.
+    // A control driven by a moment: its column carries its own name.
     let run = std::fs::read_to_string(data().join("sub.run"))
         .unwrap()
         .replace(
@@ -203,11 +198,10 @@ fn trimmed_or_missing_base_case_is_refused() {
         &["sub.avl", "sub.dat"],
     );
     std::fs::write(d.join("sub.run"), run).unwrap();
+    let text = run_sweep_file(&d.join("sweep.toml"), axes, Some(false)).unwrap();
     assert_eq!(
-        run_sweep_file(&d.join("sweep.toml"), axes, Some(false))
-            .unwrap_err()
-            .to_string(),
-        "run case 2: elevator -> Cm pitchmom needs trim; a sweep starts from a directly set run case"
+        text.lines().next(),
+        Some("alpha,rudder,CL,Cn,CYb,iterations,trim(elevator),error")
     );
     let _ = std::fs::remove_dir_all(&d);
 
@@ -282,13 +276,13 @@ fn csv_key_writes_the_text() {
     let d = folder(
         "csv-fail",
         &base
-            .replace("case = 1", "case = 2")
+            .replace("case = 1", "case = 3")
             .replace("[output]", "[output]\ncsv = \"sweep.csv\""),
         &all,
     );
     assert!(matches!(
         run_sweep_file_to(&d.join("sweep.toml"), axes, Some(false)),
-        Err(RunSweepError::Base { case: 2, .. })
+        Err(RunSweepError::Base { case: 3, .. })
     ));
     assert!(!d.join("sweep.csv").exists());
     let _ = std::fs::remove_dir_all(&d);

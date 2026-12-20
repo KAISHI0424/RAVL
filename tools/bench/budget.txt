@@ -15,6 +15,10 @@
 #   polar_sweep     a 25-alpha sweep with section polars on every section
 #                   over the same sweep without (T1088; 1.37 on b737 before
 #                   T1089 built the strips' weights once)          0.98, 1.14
+#   decamber_vs_exact  a decambered state (T1042: strip lift, sensitivity
+#                   matrix and Newton, warm-started, mean over 0-10 deg)
+#                   over an exact state (b737 0.77 ms of 29 ms; the plan's
+#                   target is under 5 ms a state)          0.027, 0.39
 # Limits leave about 3x room (plane's setup is ~1 ms, so it is noisy).
 b737.fast_vs_exact = 0.25
 b737.setup_with_fast = 2.0
@@ -27,3 +31,5 @@ plane.grid_vs_fresh = 0.08
 b737.polar_sweep = 3.0
 plane.polar_sweep = 3.0
 bd.grid_vs_fresh = 0.04
+b737.decamber_vs_exact = 0.08
+plane.decamber_vs_exact = 1.2

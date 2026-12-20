@@ -178,6 +178,7 @@ pub mod body;
 pub mod body_setup;
 pub mod cdcl;
 pub mod compress;
+pub mod decamber;
 pub mod dermatb;
 pub mod dermatm;
 pub mod dermats;
@@ -185,6 +186,7 @@ pub mod exec;
 pub mod freestream;
 pub mod gamsum;
 pub mod gdcalc;
+pub mod geomsens;
 pub mod getvm;
 pub mod hinge;
 pub mod influence;
@@ -289,8 +291,8 @@ pub use tpforc::{
     pg_matrix, strip_circulations, trace_velocities, trefftz_trace,
 };
 pub use unit::{
-    UNITS, UnitSolutions, all_unit_solutions, control_unit_rhs, control_unit_solutions,
-    design_unit_rhs, design_unit_solutions, unit_rhs, unit_solutions,
+    UNITS, UnitSolutions, all_unit_solutions, all_unit_solutions_from_lu, control_unit_rhs,
+    control_unit_solutions, design_unit_rhs, design_unit_solutions, unit_rhs, unit_solutions,
 };
 pub use velsum::{
     PointVelocities, UnitVelocities, Velocities, VelocityMatrices, unit_velocities,

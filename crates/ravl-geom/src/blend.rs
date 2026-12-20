@@ -18,6 +18,48 @@
 //! plate already at 50 stations (the end of a blend with a plate) is
 //! blended with the 2-station plate like a shaped one, and the result is
 //! that wide plate (its chordwise positions to rounding).
+//!
+//! AVL's two-station plate (a `SECTION` with no airfoil, through
+//! [`crate::section::section_shape`]) next to a NACA section:
+//!
+//! ```
+//! use ravl_geom::blend::blend_sections;
+//! use ravl_geom::input::load_avl_bytes;
+//! use ravl_geom::section::{SectionKind, section_shape};
+//!
+//! let avl = b"Plate and NACA\n0.0\n0 0 0\n1.0 1.0 2.0\n0 0 0\n\
+//!     SURFACE\nWing\n4 1.0 4 1.0\n\
+//!     SECTION\n0 0 0 1 0\n\
+//!     SECTION\n0 1 0 1 0\nNACA\n2412\n";
+//! let dir = std::path::Path::new(".");
+//! let file = load_avl_bytes(avl, dir).unwrap();
+//! let sections = &file.surfaces[0].sections;
+//! let plate = section_shape(&sections[0], dir).unwrap();
+//! let naca = section_shape(&sections[1], dir).unwrap();
+//! assert_eq!((plate.kind, plate.stations()), (SectionKind::Flat, 2));
+//! assert_eq!(naca.stations(), 50);
+//!
+//! // At the plate's end the blend is the plate widened to the NACA
+//! // section's 50 stations: no slope, no thickness, both surfaces on the
+//! // NACA section's chord-line points at z = 0.
+//! let wide = blend_sections(&plate, &naca, 0.0).unwrap();
+//! assert_eq!(wide.x, naca.x);
+//! assert!(wide.slope.iter().chain(&wide.thickness).all(|v| *v == 0.0));
+//! assert!(wide.z_upper.iter().chain(&wide.z_lower).all(|v| *v == 0.0));
+//! for i in 0..50 {
+//!     let mid = 0.5 * (naca.x_upper[i] + naca.x_lower[i]);
+//!     assert_eq!((wide.x_upper[i], wide.x_lower[i]), (mid, mid));
+//! }
+//! // Halfway, half the NACA section's thickness and camber slope; at its
+//! // end, the NACA section itself.
+//! let half = blend_sections(&plate, &naca, 0.5).unwrap();
+//! assert_eq!(half.kind, SectionKind::Naca);
+//! for i in 0..50 {
+//!     assert_eq!(half.thickness[i], 0.5 * naca.thickness[i]);
+//!     assert_eq!(half.slope[i], 0.5 * naca.slope[i]);
+//! }
+//! assert_eq!(blend_sections(&plate, &naca, 1.0).unwrap(), naca);
+//! ```
 
 use crate::section::{SectionKind, SectionShape};
 

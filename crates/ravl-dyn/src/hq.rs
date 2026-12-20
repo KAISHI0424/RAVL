@@ -1,9 +1,14 @@
 //! Handling-qualities levels of the eigenmodes after MIL-F-8785C (a RAVL
 //! addition; AVL prints no ratings). The limits are the specification's
 //! tables of short-period damping (Table IV), phugoid stability
-//! (3.2.1.2), minimum Dutch roll frequency and damping (Table VI), spiral
-//! stability (Table VIII) and the maximum roll-mode time constant
-//! (Table IX).
+//! (3.2.1.2), minimum Dutch roll frequency and damping (Table VI), the
+//! maximum roll-mode time constant (Table VII) and spiral stability
+//! (Table VIII).
+//!
+//! T883 checked every limit against the specification's text, the
+//! retyped copy in `reference/standards/MIL-F-8785C.pdf`; "p." numbers
+//! below are that copy's printed page numbers (the PDF's page is 4 more),
+//! not the 1980 print's.
 
 use crate::names::{ModeInfo, ModeName};
 
@@ -66,9 +71,11 @@ fn first(tests: [bool; 3]) -> Level {
         .unwrap_or(Level::Worse)
 }
 
-/// Short-period damping ratio (Table IV): Categories A and C need 0.35 to
-/// 1.30 for Level 1 and 0.25 to 2.00 for Level 2, Category B 0.30 to 2.00
-/// and 0.20 to 2.00; Level 3 needs at least 0.15.
+/// Short-period damping ratio (3.2.2.1.2, Table IV, p. 13): Categories A
+/// and C need 0.35 to 1.30 for Level 1 and 0.25 to 2.00 for Level 2,
+/// Category B 0.30 to 2.00 and 0.20 to 2.00; Level 3 needs at least 0.15
+/// (the table's footnote lets the procuring activity lower it above
+/// 20,000 ft; not applied).
 #[must_use]
 pub fn short_period_level(zeta: f64, cat: Category) -> Level {
     let (l1, l2) = match cat {
@@ -79,9 +86,9 @@ pub fn short_period_level(zeta: f64, cat: Category) -> Level {
     first([within(l1), within(l2), zeta >= 0.15])
 }
 
-/// Phugoid (3.2.1.2): damping ratio at least 0.04 for Level 1 and 0 for
-/// Level 2; Level 3 allows an unstable phugoid whose time to double is at
-/// least 55 s.
+/// Phugoid (3.2.1.2, p. 12): damping ratio at least 0.04 for Level 1 and
+/// 0 for Level 2; Level 3 allows an unstable phugoid whose time to double
+/// is at least 55 s.
 #[must_use]
 pub fn phugoid_level(zeta: f64, time_to_double: Option<f64>) -> Level {
     first([
@@ -91,8 +98,16 @@ pub fn phugoid_level(zeta: f64, time_to_double: Option<f64>) -> Level {
     ])
 }
 
-/// Dutch roll (Table VI): minimum damping ratio, damping times frequency
-/// (rad/s) and frequency (rad/s) for each level.
+/// Dutch roll (3.3.1.1, Table VI, p. 22): minimum damping ratio, damping
+/// times frequency (rad/s) and frequency (rad/s) for each level. Level 1:
+/// Category A 0.19, 0.35 (frequency 1.0 for Classes I and IV, else 0.4);
+/// Category B 0.08, 0.15, 0.4; Category C 0.08, 0.15, 1.0 for Classes I,
+/// II-C and IV and 0.08, 0.10, 0.4 for II-L and III. Level 2: 0.02, 0.05,
+/// 0.4; Level 3: 0, 0, 0.4. Footnote: a damping ratio of 0.7 is the most
+/// required of Class III (it passes the damping test whatever the
+/// product). Not applied: the 0.4 damping ratio of Category A's CO and GA
+/// phases for Class IV (RAVL's categories have no phases) and the larger
+/// product needed when `omega^2 |phi/beta|` passes 20 (T1612).
 #[must_use]
 pub fn dutch_roll_level(zeta: f64, wn: f64, cat: Category, class: AircraftClass) -> Level {
     use AircraftClass as K;
@@ -100,11 +115,13 @@ pub fn dutch_roll_level(zeta: f64, wn: f64, cat: Category, class: AircraftClass)
         (Category::A, K::I | K::IV) | (Category::C, K::I | K::IIC | K::IV) => 1.0,
         _ => 0.4,
     };
-    let (z1, zw1) = match cat {
-        Category::A => (0.19, 0.35),
-        Category::B | Category::C => (0.08, 0.15),
+    let (z1, zw1) = match (cat, class) {
+        (Category::A, _) => (0.19, 0.35),
+        (Category::C, K::IIL | K::III) => (0.08, 0.10),
+        (Category::B | Category::C, _) => (0.08, 0.15),
     };
-    let meets = |z: f64, zw: f64, w: f64| zeta >= z && zeta * wn >= zw && wn >= w;
+    let capped = class == K::III && zeta >= 0.7;
+    let meets = |z: f64, zw: f64, w: f64| wn >= w && ((zeta >= z && zeta * wn >= zw) || capped);
     first([
         meets(z1, zw1, w1),
         meets(0.02, 0.05, 0.4),
@@ -112,7 +129,9 @@ pub fn dutch_roll_level(zeta: f64, wn: f64, cat: Category, class: AircraftClass)
     ])
 }
 
-/// Roll mode (Table IX): maximum time constant (s) for each level.
+/// Roll mode (3.3.1.2, Table VII, p. 23): maximum time constant (s) for
+/// each level: 1.0 and 1.4 for Categories A and C with Classes I and IV
+/// (and II-C in C), else 1.4 and 3.0; Level 3 10 s.
 /// `tau` is `1 / -lambda` of a stable roll mode; an unstable roll mode
 /// (no time constant) is below Level 3.
 #[must_use]
@@ -128,8 +147,9 @@ pub fn roll_level(tau: Option<f64>, cat: Category, class: AircraftClass) -> Leve
     first([t <= l1, t <= l2, t <= 10.0])
 }
 
-/// Spiral (Table VIII): minimum time to double amplitude (s) of an
-/// unstable spiral; a stable spiral (`None`) is Level 1.
+/// Spiral (3.3.1.3, Table VIII, p. 23): minimum time to double amplitude
+/// (s) of an unstable spiral, 12, 8 and 4 s for Categories A and C, 20, 8
+/// and 4 s for B; a stable spiral (`None`) is Level 1.
 #[must_use]
 pub fn spiral_level(time_to_double: Option<f64>, cat: Category) -> Level {
     let Some(t) = time_to_double else {
@@ -189,9 +209,10 @@ pub fn load_factor_per_alpha(cl: f64, cl_alpha: f64) -> f64 {
     cl_alpha / cl
 }
 
-/// Control anticipation parameter (MIL-F-8785C 3.2.2.2.1): the short
-/// period's undamped natural frequency squared over the load factor per
-/// angle of attack, `omega_sp^2 / (n/alpha)` (rad/s^2 per g).
+/// Control anticipation parameter (the ratio behind MIL-F-8785C's
+/// short-period frequency limits, 3.2.2.1.1, figures 1 to 3, pp. 14-16):
+/// the short period's undamped natural frequency squared over the load
+/// factor per angle of attack, `omega_sp^2 / (n/alpha)` (rad/s^2 per g).
 #[must_use]
 pub fn control_anticipation(omega_sp: f64, n_alpha: f64) -> f64 {
     omega_sp * omega_sp / n_alpha

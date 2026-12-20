@@ -308,6 +308,10 @@ Each case holds:
   section polar lookups went past a table's edge at the solved state
   (`strip`, from 1, and booleans `cl`, `reynolds`, `mach` for what was
   outside), the strips the stderr warning names; empty when none did;
+- `re_range` (T1484), only with `--polars`: the smallest and largest
+  Reynolds number of the strips that have a section polar at the case's
+  state, as `[lo, hi]` (null when none has one), as `ravl polars --json`
+  gives it and the stderr note after a Reynolds number clamp names it;
 - `critical_mach_strips` (T1347), only with `--karman-tsien`: the strips
   (from 1) whose Korn critical Mach number the case's Mach number passes,
   the strips the stderr warning names; empty when none does;
@@ -362,8 +366,8 @@ numbers at full precision with the geometry JSON's rules. The schema is
 ```
 
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
-`ravl solve --json`, and so is each case's `clamped` (with `--polars`,
-T1174) and its `critical_mach_strips` and `near_critical_strips` (with
+`ravl solve --json`, and so is each case's `clamped` and `re_range`
+(with `--polars`, T1174, T1484) and its `critical_mach_strips` and `near_critical_strips` (with
 `--karman-tsien` too, T1386), and its `cdw` (with `--wave-drag`, T1415).
 Each case holds `case` (from 1), `listing` and the listing's numbers under AVL's
 names:
@@ -402,8 +406,8 @@ shortened (`...`):
 ```
 
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
-`ravl solve --json`, and so is each case's `clamped` (with `--polars`,
-T1174) and its `critical_mach_strips` and `near_critical_strips` (with
+`ravl solve --json`, and so is each case's `clamped` and `re_range`
+(with `--polars`, T1174, T1484) and its `critical_mach_strips` and `near_critical_strips` (with
 `--karman-tsien` too, T1386), and its `cdw` (with `--wave-drag`, T1415).
 Each case holds `case` (from 1), `Sref` and `Cref` (the `.avl` file's), `density`
 and `velocity` (the run case's; 1 and 0 without a run file, as AVL starts
@@ -428,8 +432,8 @@ schema is `docs/schema/shear.schema.json`. For `test.avl`, shortened
 ```
 
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
-`ravl solve --json`, and so is each case's `clamped` (with `--polars`,
-T1174) and its `critical_mach_strips` and `near_critical_strips` (with
+`ravl solve --json`, and so is each case's `clamped` and `re_range`
+(with `--polars`, T1174, T1484) and its `critical_mach_strips` and `near_critical_strips` (with
 `--karman-tsien` too, T1386), and its `cdw` (with `--wave-drag`, T1415).
 Each case holds `case` (from 1), the listing's header: `title` (the `.avl` title),
 `Mach`, `alpha` and `beta` (degrees), `CL` (CLtot), `Sref` and `Bref`;

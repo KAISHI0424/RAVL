@@ -468,6 +468,22 @@
             "additionalProperties": false
           }
         },
+        "re_range": {
+          "description": "Only with --polars (T1484): the smallest and largest Reynolds number of the strips that have a section polar at the case's state (null when none has one), as ravl polars --json's re_range; run the tables over it so no lookup clamps",
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "cdw": {
           "description": "Only with --polars and --wave-drag (T1412): Lock's wave drag's share of CD at the solved state (the strips' wave drag through the same lookups and projection as CDvis)",
           "type": "number"

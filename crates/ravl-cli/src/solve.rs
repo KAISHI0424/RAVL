@@ -1371,6 +1371,35 @@ impl Model<'_> {
         }
     }
 
+    /// `--polars` (T1480): the smallest and largest of `reynolds` (each
+    /// strip's) over the strips with a polar; `None` without `--polars`
+    /// or when no strip has one.
+    fn strip_re_range(&self, reynolds: &[f64]) -> Option<(f64, f64)> {
+        let polars = self.polars.as_ref()?;
+        let uncovered = crate::check::uncovered_strips(&polars.span, self.file);
+        reynolds
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| !uncovered.contains(&(j + 1)))
+            .map(|(_, &re)| re)
+            .fold(None, |r: Option<(f64, f64)>, x| {
+                Some(r.map_or((x, x), |(lo, hi)| (lo.min(x), hi.max(x))))
+            })
+    }
+
+    /// `--polars --json` (T1484): run case `case`'s `re_range`, the
+    /// [`Model::strip_re_range`] of its strips' Reynolds numbers as
+    /// `[lo, hi]`, or null when no strip has a polar.
+    fn re_range_json(&self, case: usize) -> Result<Value, Stop> {
+        let Some(polars) = &self.polars else {
+            return Ok(Value::Null);
+        };
+        let reynolds = self.strip_reynolds(case, polars.scales)?;
+        Ok(self
+            .strip_re_range(&reynolds)
+            .map_or(Value::Null, |(lo, hi)| json!([number(lo), number(hi)])))
+    }
+
     /// `--polars` (T1480): after a Reynolds number clamp, the smallest and
     /// largest Reynolds number of the strips with a polar (`reynolds`,
     /// each strip's), to choose the tables' runs by; text output only,
@@ -1385,18 +1414,7 @@ impl Model<'_> {
         {
             return;
         }
-        let Some(polars) = &self.polars else {
-            return;
-        };
-        let uncovered = crate::check::uncovered_strips(&polars.span, self.file);
-        let covered = reynolds
-            .iter()
-            .enumerate()
-            .filter(|(j, _)| !uncovered.contains(&(j + 1)))
-            .map(|(_, &re)| re);
-        let Some((lo, hi)) = covered.fold(None, |r: Option<(f64, f64)>, x| {
-            Some(r.map_or((x, x), |(lo, hi)| (lo.min(x), hi.max(x))))
-        }) else {
+        let Some((lo, hi)) = self.strip_re_range(reynolds) else {
             return;
         };
         eprintln!(
@@ -1927,6 +1945,8 @@ impl Model<'_> {
                 let with_clamps = |mut v: Value| {
                     if self.polars.is_some() {
                         v["clamped"] = clamped_json(&s.clamps);
+                        // T1484: the strips' Reynolds number range.
+                        v["re_range"] = self.re_range_json(s.case)?;
                     }
                     self.add_critical_json(s, &mut v)?;
                     // T1415: and the wave drag's share of CD (T1412).
@@ -2158,6 +2178,9 @@ impl Model<'_> {
         // table's edge, by what was outside (the warning's strips).
         if self.polars.is_some() {
             case["clamped"] = clamped_json(&s.clamps);
+            // T1484: the strips' Reynolds number range (as `ravl polars
+            // --json` has it, T1453).
+            case["re_range"] = self.re_range_json(s.case)?;
         }
         self.add_critical_json(s, &mut case)?;
         // T1412: with --wave-drag, Lock's wave drag's share of CD (as T1371

@@ -142,3 +142,40 @@ fn trim_and_run_note_the_reynolds_range() {
         assert_eq!(err, format!("ravl {cmd}: {CLAMPS}"), "{cmd} --json");
     }
 }
+
+/// T1484: every `--polars --json` case holds `re_range`, the numbers of
+/// the stderr note (T1480) for solve, derivs, hinge, shear, trim and run
+/// (and `ravl polars --json`'s, T1453); null with a side file that gives
+/// no strip a polar; no key without `--polars`.
+#[test]
+fn json_cases_hold_the_reynolds_range() {
+    let d = scratch("json-re-range");
+    let want = serde_json::json!([872_386.482_474_817_4, 2_050_269.597_785_864_3]);
+    std::fs::write(d.join("none.polars"), "# no section has a polar\n").unwrap();
+    let json =
+        |args: &[&str]| -> serde_json::Value { serde_json::from_str(&ok(&d, args).0).unwrap() };
+    for (cmd, file) in [
+        ("solve", "test.avl"),
+        ("derivs", "test.avl"),
+        ("hinge", "test.avl"),
+        ("shear", "test.avl"),
+        ("trim", "test.avl"),
+        ("run", "test.run"),
+    ] {
+        let v = json(&[cmd, file, "--polars", "test.polars", "--json"]);
+        assert_eq!(v["cases"][0]["re_range"], want, "{cmd}");
+        let v = json(&[cmd, file, "--polars", "none.polars", "--json"]);
+        assert_eq!(v["cases"][0]["re_range"], serde_json::Value::Null, "{cmd}");
+        let v = json(&[cmd, file, "--json"]);
+        assert!(v["cases"][0].get("re_range").is_none(), "{cmd}");
+    }
+    let v = json(&[
+        "polars",
+        "test.avl",
+        "--polars",
+        "test.polars",
+        "--alpha=4",
+        "--json",
+    ]);
+    assert_eq!(v["re_range"], want);
+}

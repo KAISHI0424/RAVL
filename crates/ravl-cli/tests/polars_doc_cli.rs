@@ -43,7 +43,13 @@ fn every_polars_subcommand_is_named() {
 }
 
 fn scratch() -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ravl-polars-doc-cli-{}", std::process::id()));
+    scratch_named("main")
+}
+
+/// [`scratch`] in a folder of its own per `tag`, for tests running at
+/// the same time.
+fn scratch_named(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ravl-polars-doc-cli-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for f in ["test.avl", "sd7037.dat"] {
@@ -369,4 +375,45 @@ fn xfoil_walk_through_check_is_the_output() {
     assert!(sec.contains(&format!("`table_cd` of {:.6}", f("table_cd"))));
     assert_eq!(format!("{re:.0} {cl:.4}"), "946805 0.4356");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1488: docs/polars.md's "Choosing the Reynolds numbers to run" gives
+/// test.avl's range as `ravl solve --polars --json` has it, and as the
+/// stderr note and `ravl check --solve` print it.
+#[test]
+fn reynolds_range_section_numbers_are_the_outputs() {
+    let page = read("docs/polars.md");
+    let start = page
+        .find("\n## Choosing the Reynolds numbers to run\n")
+        .expect("the section");
+    let rest = &page[start + 1..];
+    let sec = &rest[..rest[3..].find("\n## ").map_or(rest.len(), |e| e + 4)];
+    let d = scratch_named("re-range");
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&d)
+        .args(["solve", "test.avl", "--polars", "test.polars", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let r = &v["cases"][0]["re_range"];
+    let (lo, hi) = (r[0].as_f64().unwrap(), r[1].as_f64().unwrap());
+    let text = sec.replace('\n', " ");
+    assert!(
+        text.contains(&format!("from Re {lo} to Re {hi};")),
+        "{lo} {hi}"
+    );
+    let note = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&d)
+        .args(["solve", "test.avl", "--polars", "test.polars"])
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&note.stderr).contains(&format!(
+        "re_range: Re {lo} to Re {hi} over the strips with a polar"
+    )));
+    assert!(sec.contains("`tools/polars/README.md`"));
+    // The tables of test.polars (root.csv, tip.csv) run from 5e5 to 2e6.
+    assert!(hi > 2e6 && lo > 5e5);
 }

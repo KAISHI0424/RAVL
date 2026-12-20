@@ -474,3 +474,78 @@ fn body_loads_are_bit_for_bit() {
     }
     assert_eq!(with_bodies, ["bd", "supra", "sub", "supra-big"]);
 }
+
+/// T1489: each sample's seven largest gaps (totals, deflected,
+/// derivatives, derivatives deflected, surfaces, strips, hinges), as the
+/// page writes them (`1.2e-16`, `none` for no hinge).
+fn seven_gaps(name: &str) -> [String; 7] {
+    let f = |g: f64| format!("{g:.1e}");
+    [
+        f(gap_of(name, false)),
+        f(gap_of(name, true)),
+        f(gaps_of(name, false).1),
+        f(gaps_of(name, true).1),
+        f(surface_gap_of(name)),
+        f(strip_gap_of(name)),
+        hinge_far_gaps_of(name).0.map_or("none".to_string(), f),
+    ]
+}
+
+/// T1489: docs/sweeps.md's table of the gaps measured under musl's libm
+/// (the off-glibc CI job) lists every sample, each gap within its
+/// column's off-glibc bound (T1330's `page_bound`); under musl the
+/// measured gaps are the listed ones, to the two digits printed.
+#[test]
+fn musl_gaps_are_listed() {
+    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/sweeps.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let at = page
+        .find("\n### Largest gaps under musl\n")
+        .expect("the musl table");
+    let musl = &page[at..];
+    let musl = &musl[..musl[4..].find("\n#").map_or(musl.len(), |e| e + 4)];
+    let names: Vec<&str> = SOLVER_CASES
+        .iter()
+        .chain(&VISCOUS_CASES)
+        .chain(&EXTRA_SOLVER_CASES)
+        .copied()
+        .collect();
+    let mut want = String::new();
+    let mut wrong = false;
+    for name in &names {
+        let row = |text: &str| {
+            text.lines()
+                .find(|l| l.starts_with(&format!("| {name} | ")))
+                .map(|l| {
+                    l.split('|')
+                        .map(str::trim)
+                        .filter(|c| !c.is_empty())
+                        .map(str::to_string)
+                        .collect::<Vec<_>>()
+                })
+        };
+        let bounds = row(&page).unwrap_or_else(|| panic!("{name} not on the page"));
+        let listed = row(musl).unwrap_or_else(|| panic!("{name} not in the musl table"));
+        assert_eq!(listed.len(), 8, "{name}");
+        // Each listed gap within its column's off-glibc bound.
+        for (c, cell) in listed[1..].iter().enumerate() {
+            let bound = &bounds[1 + 2 * c];
+            if cell == "none" || bound == "none" {
+                assert_eq!(cell, bound, "{name} column {c}");
+                continue;
+            }
+            let (g, b): (f64, f64) = (cell.parse().unwrap(), bound.parse().unwrap());
+            assert!(
+                g <= (10.0 * b).max(1e-15),
+                "{name} column {c}: {g:e} over {b:e}"
+            );
+        }
+        if cfg!(target_env = "musl") {
+            let got = seven_gaps(name);
+            want.push_str(&format!("| {name} | {} |\n", got.join(" | ")));
+            wrong |= got[..] != listed[1..];
+        }
+    }
+    assert!(!wrong, "the musl table should read:\n{want}");
+}

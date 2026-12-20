@@ -315,7 +315,7 @@ pub enum Command {
         listing: Vec<ravl_aero::Listing>,
         /// Write the listing (or JSON) to this file instead of stdout;
         /// an existing file is refused unless --force
-        #[arg(long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -414,7 +414,7 @@ pub enum Command {
         json: bool,
         /// Write the listing (or JSON) to this file instead of stdout;
         /// an existing file is refused unless --force
-        #[arg(long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -479,7 +479,7 @@ pub enum Command {
         json: bool,
         /// Write the listing (or JSON) to this file instead of stdout;
         /// an existing file is refused unless --force
-        #[arg(long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -652,7 +652,7 @@ pub enum Command {
         json: bool,
         /// Write the listing (or JSON) to this file instead of stdout;
         /// an existing file is refused unless --force
-        #[arg(long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -717,7 +717,7 @@ pub enum Command {
         json: bool,
         /// Write the listing (or JSON) to this file instead of stdout;
         /// an existing file is refused unless --force
-        #[arg(long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]
@@ -757,7 +757,7 @@ pub enum Command {
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
         /// Write the output into this file instead of standard output
-        #[arg(long, value_name = "FILE")]
+        #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
         /// Replace an existing --output file
         #[arg(long, requires = "output")]

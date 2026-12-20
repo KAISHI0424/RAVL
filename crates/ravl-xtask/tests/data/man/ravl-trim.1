@@ -4,7 +4,7 @@
 .SH NAME
 ravl\-trim \- Trim one run case of a configuration with AVL\*(Aqs Newton loop (EXEC, as OPER\*(Aqs X command does, also for a case that needs no trim) and print its iteration listing and the total forces (FT)
 .SH SYNOPSIS
-\fBravl trim\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-max\-iterations\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-cl\fR] [\fB\-\-mrf\fR] [\fB\-\-json\fR] [\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBravl trim\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-max\-iterations\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-cl\fR] [\fB\-\-mrf\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Trim one run case of a configuration with AVL\*(Aqs Newton loop (EXEC, as OPER\*(Aqs X command does, also for a case that needs no trim) and print its iteration listing and the total forces (FT)
 .SH OPTIONS
@@ -54,7 +54,7 @@ Also write AVL\*(Aqs machine\-readable files of each trimmed case (ft\-N.txt, st
 \fB\-\-json\fR
 Print each trimmed case (its state, Newton steps, totals and forces) as one JSON object instead, as `ravl solve \-\-json` does (see docs/cli\-json.md)
 .TP
-\fB\-\-output\fR \fI<FILE>\fR
+\fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
 Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless \-\-force
 .TP
 \fB\-\-force\fR

@@ -549,3 +549,60 @@ fn musl_gaps_are_listed() {
     }
     assert!(!wrong, "the musl table should read:\n{want}");
 }
+
+/// T1494: the sentence under the musl table counts its gaps above their
+/// Linux bound and names the furthest (largest ratio), from the two
+/// tables.
+#[test]
+fn musl_sentence_counts_the_tables() {
+    let page = std::fs::read_to_string(ravl_testdata::workspace_root().join("docs/sweeps.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let cells = |l: &str| -> Vec<String> {
+        l.trim()
+            .trim_matches('|')
+            .split('|')
+            .map(|c| c.trim().to_string())
+            .collect()
+    };
+    let at = page.find("\n### Largest gaps under musl\n").unwrap();
+    let (main, musl) = page.split_at(at);
+    let bounds: HashMap<String, Vec<String>> = main
+        .lines()
+        .filter(|l| l.starts_with("| "))
+        .map(cells)
+        .filter(|c| c.len() == 15)
+        .map(|c| (c[0].clone(), c))
+        .collect();
+    let (mut over, mut total) = (0, 0);
+    let mut furthest = (0.0f64, String::new(), String::new(), String::new());
+    for c in musl.lines().filter(|l| l.starts_with("| ")).map(cells) {
+        let Some(b) = bounds.get(&c[0]).filter(|_| c[0] != "Sample") else {
+            continue;
+        };
+        for k in 0..7 {
+            if c[1 + k] == "none" {
+                continue;
+            }
+            total += 1;
+            let (g, lim): (f64, f64) = (c[1 + k].parse().unwrap(), b[1 + 2 * k].parse().unwrap());
+            if g > lim {
+                over += 1;
+            }
+            if g / lim > furthest.0 {
+                furthest = (
+                    g / lim,
+                    c[0].clone(),
+                    c[1 + k].clone(),
+                    b[1 + 2 * k].clone(),
+                );
+            }
+        }
+    }
+    let (_, name, g, lim) = furthest;
+    let want = format!(
+        "Under musl {over} of the {total} gaps are above their Linux bound (the furthest, \
+         {name}'s totals: {g} against {lim})"
+    );
+    assert!(page.replace('\n', " ").contains(&want), "{want}");
+}

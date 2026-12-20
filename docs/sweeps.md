@@ -242,6 +242,8 @@ T1330's off-glibc bounds (ten times each bound above, at least 1e-15);
 | vanilla-m06 | 1.1e-16 | 2.2e-17 | 4.1e-17 | 1.6e-16 | 3.0e-17 | 8.2e-17 | 4.3e-17 |
 | vanilla-m08 | 1.8e-16 | 2.8e-16 | 3.6e-17 | 7.2e-17 | 1.7e-16 | 1.5e-16 | 3.8e-17 |
 
+Under musl 8 of the 334 gaps are above their Linux bound (the furthest, har's totals: 2.1e-16 against 1e-17), and all are within T1330's off-glibc bounds.
+
 ## From the command line
 
 `ravl grid FILE.avl --vary VAR=FROM:TO:COUNT ...` runs `grid` and

@@ -266,3 +266,55 @@ fn session_from_swept_polars_is_the_swept_session() {
     let solve = |s: &PolarSession| s.solve(&b.prepared, file, mesh, &b.point, &deldes).unwrap();
     assert_eq!(solve(&from_swept), solve(&switched));
 }
+
+/// T1465: polars or a setup swept on a mesh of another strip count are
+/// refused with `PolarSolveError::SweepCount` (solve, batch, conditions
+/// solve and `PolarSession::new`), not a panic.
+#[test]
+fn sweep_from_another_mesh_is_refused() {
+    use ravl_aero::polar::{PolarSolveError, solve_batch_with_polars, solve_with_conditions};
+    let b = b737();
+    let (file, mesh) = (&b.case.avl, &b.mesh);
+    let n = mesh.strips.len();
+    let mut short = b.polars.clone();
+    short.sweep_cos = Some(vec![1.0; 3]);
+    let want = PolarSolveError::SweepCount {
+        strips: n,
+        cosines: 3,
+    };
+    assert_eq!(
+        want.to_string(),
+        format!("3 sweep cosines for {n} strips: the polars were swept on another mesh")
+    );
+    let deldes = vec![0.0; mesh.n_designs];
+    let re = &b.conditions.reynolds;
+    let got = solve_with_span_polars(&b.prepared, file, mesh, &b.point, &deldes, Some(&short), re);
+    assert_eq!(got.unwrap_err(), want);
+    let batch = solve_batch_with_polars(
+        &b.prepared,
+        file,
+        mesh,
+        std::slice::from_ref(&b.point),
+        &deldes,
+        Some(&short),
+        re,
+    );
+    assert_eq!(batch, vec![Err(want.clone())]);
+    let setup = PolarSetup::new(&short, file).unwrap();
+    let got = solve_with_polar_setup(&b.prepared, file, mesh, &b.point, &deldes, Some(&setup), re);
+    assert_eq!(got.unwrap_err(), want);
+    let mut plain_setup = PolarSetup::new(&b.polars, file).unwrap();
+    plain_setup.sweep_cos = Some(vec![1.0; 3]);
+    let got = solve_with_conditions(
+        &b.prepared,
+        file,
+        mesh,
+        &b.point,
+        &deldes,
+        &plain_setup,
+        &b.conditions,
+    );
+    assert_eq!(got.unwrap_err(), want);
+    let got = PolarSession::new(short, file, mesh, b.conditions.clone());
+    assert_eq!(got.unwrap_err(), want);
+}

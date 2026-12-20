@@ -1678,6 +1678,27 @@ pub enum PolarSolveError {
         /// The Mach numbers given.
         mach: usize,
     },
+    /// The polars' or setup's sweep cosines ([`SpanPolars::sweep_cos`],
+    /// [`PolarSetup::sweep_cos`]) are not one per strip of the mesh: they
+    /// were built on another mesh (T1465).
+    SweepCount {
+        /// The mesh's strips.
+        strips: usize,
+        /// The sweep cosines.
+        cosines: usize,
+    },
+}
+
+/// [`PolarSolveError::SweepCount`] unless every sweep cosine list given
+/// holds one cosine per strip (`n`).
+fn check_sweep(n: usize, lists: [Option<&Vec<f64>>; 2]) -> Result<(), PolarSolveError> {
+    match lists.into_iter().flatten().find(|c| c.len() != n) {
+        Some(c) => Err(PolarSolveError::SweepCount {
+            strips: n,
+            cosines: c.len(),
+        }),
+        None => Ok(()),
+    }
 }
 
 impl std::fmt::Display for PolarSolveError {
@@ -1694,6 +1715,10 @@ impl std::fmt::Display for PolarSolveError {
             Self::MachCount { strips, mach } => write!(
                 f,
                 "{mach} Mach numbers for {strips} strips: give one per strip"
+            ),
+            Self::SweepCount { strips, cosines } => write!(
+                f,
+                "{cosines} sweep cosines for {strips} strips: the polars were swept on another mesh"
             ),
         }
     }
@@ -1732,6 +1757,7 @@ pub fn solve_with_span_polars(
             reynolds: reynolds.len(),
         });
     }
+    check_sweep(mesh.strips.len(), [polars.sweep_cos.as_ref(), None])?;
     let setup = PolarSetup::new(polars, file).map_err(PolarSolveError::Spacing)?;
     solve_with_polar_setup(prepared, file, mesh, point, deldes, Some(&setup), reynolds)
 }
@@ -1915,6 +1941,10 @@ pub fn solve_with_polar_setup(
             reynolds: reynolds.len(),
         });
     }
+    check_sweep(
+        n,
+        [setup.polars.sweep_cos.as_ref(), setup.sweep_cos.as_ref()],
+    )?;
     let shared = SharedLookup::new(setup, reynolds, point.mach);
     let drag = |j: usize, cl: f64| shared.drag(j, cl);
     let moment = |j: usize, cl: f64| shared.moment(j, cl);
@@ -2257,6 +2287,7 @@ pub fn solve_with_span_polars_clamps(
             reynolds: reynolds.len(),
         });
     }
+    check_sweep(mesh.strips.len(), [polars.sweep_cos.as_ref(), None])?;
     let setup = PolarSetup::new(polars, file).map_err(PolarSolveError::Spacing)?;
     let shared = SharedLookup::new(&setup, reynolds, point.mach);
     let drag = |j: usize, cl: f64| shared.drag(j, cl);
@@ -2300,6 +2331,7 @@ pub fn wave_drag_share(
             reynolds: reynolds.len(),
         });
     }
+    check_sweep(mesh.strips.len(), [polars.sweep_cos.as_ref(), None])?;
     let setup = PolarSetup::new(polars, file).map_err(PolarSolveError::Spacing)?;
     let shared = SharedLookup::new(&setup, reynolds, point.mach);
     let drag = |j: usize, cl: f64| {
@@ -2336,6 +2368,12 @@ pub fn solve_batch_with_polars(
             strips: mesh.strips.len(),
             reynolds: reynolds.len(),
         };
+        return vec![Err(e); points.len()];
+    }
+    if let Err(e) = check_sweep(
+        mesh.strips.len(),
+        [polars.and_then(|p| p.sweep_cos.as_ref()), None],
+    ) {
         return vec![Err(e); points.len()];
     }
     points
@@ -2525,6 +2563,10 @@ pub fn solve_with_conditions(
             reynolds: reynolds.len(),
         });
     }
+    check_sweep(
+        n,
+        [setup.polars.sweep_cos.as_ref(), setup.sweep_cos.as_ref()],
+    )?;
     if mach.len() != n {
         return Err(PolarSolveError::MachCount {
             strips: n,
@@ -2566,6 +2608,10 @@ pub fn wave_drag_share_with_conditions(
             reynolds: reynolds.len(),
         });
     }
+    check_sweep(
+        n,
+        [setup.polars.sweep_cos.as_ref(), setup.sweep_cos.as_ref()],
+    )?;
     if mach.len() != n {
         return Err(PolarSolveError::MachCount {
             strips: n,
@@ -2680,6 +2726,8 @@ impl PolarSession {
     /// [`PolarSolveError::StripCount`] or [`PolarSolveError::MachCount`]
     /// when the conditions' Reynolds or Mach list does not hold one number
     /// per strip of `mesh`.
+    /// [`PolarSolveError::SweepCount`] when `polars` were swept on a mesh
+    /// of another strip count.
     pub fn new(
         polars: SpanPolars,
         file: &ravl_io::avl::AvlFile,
@@ -2704,6 +2752,7 @@ impl PolarSession {
         // sweep to the session, which then equals the plain polars' session
         // switched on with `PolarSession::swept`.
         let mut polars = polars;
+        check_sweep(n, [polars.sweep_cos.as_ref(), None])?;
         let sweep_cos = polars.sweep_cos.take();
         let mut conditions = conditions;
         if let Some(cos) = &sweep_cos {

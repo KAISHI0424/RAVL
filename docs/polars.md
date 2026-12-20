@@ -248,7 +248,9 @@ test-swept.polars: note: no section polar covers strips 37-41 (they keep the CDC
   number, so a solve, trim or wave drag share equals the swept session's
   bit for bit on b737 (`polar_span_swept.rs`). Sweeping both the polars
   and their setup panics; `PolarSession::new` takes swept polars' sweep
-  over, so such a session is the plain polars' swept one (T1464).
+  over, so such a session is the plain polars' swept one (T1464); a sweep
+  built on a mesh of another strip count is refused
+  (`PolarSolveError::SweepCount`, T1465).
 
 ## Modes
 

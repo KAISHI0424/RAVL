@@ -469,18 +469,40 @@ fn seven_gaps(name: &str) -> [String; 7] {
     ]
 }
 
+/// T1496: the page's two tables by sample, each row's cells (sample
+/// first): the bounds table (15 cells) and the musl gaps table (8
+/// cells, under "### Largest gaps under musl").
+type Rows = HashMap<String, Vec<String>>;
+fn sweeps_tables(page: &str) -> (Rows, Rows) {
+    let at = page
+        .find("\n### Largest gaps under musl\n")
+        .expect("the musl table");
+    let (main, musl) = page.split_at(at);
+    let musl = &musl[..musl[4..].find("\n#").map_or(musl.len(), |e| e + 4)];
+    let rows = |text: &str, width: usize| -> Rows {
+        text.lines()
+            .filter(|l| l.starts_with("| "))
+            .map(|l| {
+                l.trim()
+                    .trim_matches('|')
+                    .split('|')
+                    .map(|c| c.trim().to_string())
+                    .collect::<Vec<_>>()
+            })
+            .filter(|c| c.len() == width && c[0] != "Sample")
+            .map(|c| (c[0].clone(), c))
+            .collect()
+    };
+    (rows(main, 15), rows(musl, 8))
+}
+
 /// T1489: docs/sweeps.md's table of the gaps measured under musl's libm
 /// (the off-glibc CI job) lists every sample, each gap within its
 /// column's off-glibc bound (T1330's `page_bound`); under musl the
 /// measured gaps are the listed ones, to the two digits printed.
 #[test]
 fn musl_gaps_are_listed() {
-    let page = sweeps_page();
-    let at = page
-        .find("\n### Largest gaps under musl\n")
-        .expect("the musl table");
-    let musl = &page[at..];
-    let musl = &musl[..musl[4..].find("\n#").map_or(musl.len(), |e| e + 4)];
+    let (bounds, musl) = sweeps_tables(&sweeps_page());
     let names: Vec<&str> = SOLVER_CASES
         .iter()
         .chain(&VISCOUS_CASES)
@@ -490,19 +512,12 @@ fn musl_gaps_are_listed() {
     let mut want = String::new();
     let mut wrong = false;
     for name in &names {
-        let row = |text: &str| {
-            text.lines()
-                .find(|l| l.starts_with(&format!("| {name} | ")))
-                .map(|l| {
-                    l.split('|')
-                        .map(str::trim)
-                        .filter(|c| !c.is_empty())
-                        .map(str::to_string)
-                        .collect::<Vec<_>>()
-                })
-        };
-        let bounds = row(&page).unwrap_or_else(|| panic!("{name} not on the page"));
-        let listed = row(musl).unwrap_or_else(|| panic!("{name} not in the musl table"));
+        let bounds = bounds
+            .get(*name)
+            .unwrap_or_else(|| panic!("{name} not on the page"));
+        let listed = musl
+            .get(*name)
+            .unwrap_or_else(|| panic!("{name} not in the musl table"));
         assert_eq!(listed.len(), 8, "{name}");
         // Each listed gap within its column's off-glibc bound.
         for (c, cell) in listed[1..].iter().enumerate() {
@@ -532,28 +547,13 @@ fn musl_gaps_are_listed() {
 #[test]
 fn musl_sentence_counts_the_tables() {
     let page = sweeps_page();
-    let cells = |l: &str| -> Vec<String> {
-        l.trim()
-            .trim_matches('|')
-            .split('|')
-            .map(|c| c.trim().to_string())
-            .collect()
-    };
-    let at = page.find("\n### Largest gaps under musl\n").unwrap();
-    let (main, musl) = page.split_at(at);
-    let bounds: HashMap<String, Vec<String>> = main
-        .lines()
-        .filter(|l| l.starts_with("| "))
-        .map(cells)
-        .filter(|c| c.len() == 15)
-        .map(|c| (c[0].clone(), c))
-        .collect();
+    let (bounds, musl) = sweeps_tables(&page);
     let (mut over, mut total) = (0, 0);
     let mut furthest = (0.0f64, String::new(), String::new(), String::new());
-    for c in musl.lines().filter(|l| l.starts_with("| ")).map(cells) {
-        let Some(b) = bounds.get(&c[0]).filter(|_| c[0] != "Sample") else {
-            continue;
-        };
+    let mut names: Vec<&String> = musl.keys().collect();
+    names.sort();
+    for name in names {
+        let (c, b) = (&musl[name], &bounds[name]);
         for k in 0..7 {
             if c[1 + k] == "none" {
                 continue;

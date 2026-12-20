@@ -629,6 +629,57 @@ fn trim_number(arg: &str) -> Option<u8> {
 }
 
 /// `STRIP`ped text of a `CHARACTER` variable.
+/// AVL's top-level `CASE f` (avl.f) on OPER's run cases: the file from
+/// `arg`, or asked (" Enter run case filename: " and the last name; a
+/// blank answer keeps it, or does nothing when there is none), then
+/// RUNGET with its messages and the titles (format 1025). The caller does
+/// `VARINI` (the solver's state cleared, `LSOL` false). Returns the
+/// terminal text as AVL's bytes.
+///
+/// # Errors
+/// [`OperStop::InputEnded`] when the input ends at the question,
+/// [`OperStop::RunCrash`] where AVL's RUNGET crashes.
+///
+/// # Panics
+/// Without [`RunFiles`] in `cx`.
+// Ported from AVL 3.52 avl.f: AVL (CASE)
+pub fn case_command<'i>(
+    cx: &mut OperContext<'_>,
+    arg: &str,
+    lines: &mut impl Iterator<Item = &'i str>,
+) -> (Vec<u8>, Result<(), OperStop>) {
+    let mut out = Vec::new();
+    let files = cx.files.as_deref_mut().expect("RunFiles");
+    if stripped(arg).is_empty() {
+        let shown = stripped(&files.default_name).to_string();
+        // FRNDEF(1:MAX(LENF,1)): one blank for an empty name.
+        out.extend_from_slice(b" Enter run case filename: ");
+        out.extend(text_bytes(
+            if shown.is_empty() { " " } else { &shown },
+            cx.latin1,
+        ));
+        out.push(b'\n');
+        let Some(answer) = lines.next() else {
+            return (out, Err(OperStop::InputEnded));
+        };
+        let answer: String = answer.chars().take(256).collect();
+        if stripped(&answer).is_empty() {
+            if shown.is_empty() {
+                return (out, Ok(()));
+            }
+        } else {
+            files.default_name = answer;
+        }
+    } else {
+        files.default_name = arg.to_string();
+    }
+    files.default_name = stripped(&files.default_name).to_string();
+    let name = files.default_name.trim_end_matches(' ').to_string();
+    let path = files.dir.join(&name);
+    let r = fetch(cx, &name, &path, &mut out, true).map(|_| ());
+    (out, r)
+}
+
 fn stripped(s: &str) -> &str {
     s.trim_matches(' ')
 }
@@ -821,8 +872,23 @@ fn save_or_fetch<'i>(
             .map_err(|e| OperStop::WriteFailed(format!("{}: {e}", path.display())))?;
         return Ok(true);
     }
-    let shown = stripped(&name).to_string();
-    let Ok(bytes) = std::fs::read(&path) else {
+    fetch(cx, &name, &path, out, false)
+}
+
+/// RUNGET of `path` into OPER's run cases with its messages, for OPER's
+/// `F` (`top` false: format 2055, IRUN limited to the new count) and the
+/// top-level `CASE` (`top` true: format 1025, IRUN kept).
+fn fetch(
+    cx: &mut OperContext<'_>,
+    name: &str,
+    path: &std::path::Path,
+    out: &mut Vec<u8>,
+    top: bool,
+) -> Result<bool, OperStop> {
+    let file = cx.file;
+    let controls = file.control_name_bytes();
+    let shown = stripped(name).to_string();
+    let Ok(bytes) = std::fs::read(path) else {
         out.extend_from_slice(b"\n Run case file  ");
         out.extend(text_bytes(&shown, cx.latin1));
         out.extend_from_slice(b"  open error\n");
@@ -846,7 +912,11 @@ fn save_or_fetch<'i>(
         None => {
             // Format 2055: the list of titles (CHARACTER*40), and the
             // record end of the next repeat of its group.
-            out.extend_from_slice(b" Run cases read in ...\n");
+            out.extend_from_slice(if top {
+                b"\n\n Run cases read  ...\n".as_slice()
+            } else {
+                b" Run cases read in ...\n".as_slice()
+            });
             for ir in 1..=cx.tables.nrun {
                 let title = cx.tables.titles[ir - 1].as_deref().unwrap_or("");
                 let title: String = title.chars().take(40).collect();
@@ -855,7 +925,9 @@ fn save_or_fetch<'i>(
                 out.push(b'\n');
             }
             out.push(b'\n');
-            *cx.irun = (*cx.irun).min(cx.tables.nrun);
+            if !top {
+                *cx.irun = (*cx.irun).min(cx.tables.nrun);
+            }
             Ok(true)
         }
     }

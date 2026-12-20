@@ -82,6 +82,10 @@
 //!   sessions byte for byte (`tests/data/msho`), its text equal to
 //!   `ravl mass --avl --apparent`'s; T1545: vanilla without a mass file
 //!   shows AVL's internal defaults.
+//! - T1546: the top-level `CASE f` and `CASE` asked (RUNGET's messages,
+//!   format 1025's titles, an open error, a read error leaving no case,
+//!   the last name kept on a blank answer) against recorded plane
+//!   sessions byte for byte (`tests/data/casecmd`).
 //! - T1528: OPER's listings to files (`GETFILE`) from the CLI: the
 //!   recorded `tests/data/operlistfile` plane session (new file, append,
 //!   overwrite, cancels, a name asked, a missing folder) prints the
@@ -1360,6 +1364,13 @@ fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
             }
             runs_dir().join("supra.avl")
         }
+        "casecmd/plane-case" | "casecmd/plane-case-ask" => {
+            for f in ["machs.run", "bad.run"] {
+                copy(data.join("casecmd").join(f), files.join(f));
+            }
+            copy(runs_dir().join("plane.run"), files.join("plane.run"));
+            runs_dir().join("plane.avl")
+        }
         "opermach/plane-machs" => {
             copy(data.join("opermach/machs.run"), files.join("machs.run"));
             runs_dir().join("plane.avl")
@@ -1450,7 +1461,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if ravl_testdata::GLIBC_MATH {
-        assert_eq!(sessions.len(), 99);
+        assert_eq!(sessions.len(), 101);
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.
@@ -1677,5 +1688,52 @@ fn msho_as_avl() {
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains(" Ixx -Ixy -Ixz   |    1.000       0.000       0.000      |"));
     assert!(!text.contains("-0.000"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1546: `CASE` against AVL's recorded sessions.
+#[test]
+fn case_as_avl() {
+    let data = workspace_root().join("tests/data/casecmd");
+    let dir = scratch("case");
+    for f in ["machs.run", "bad.run"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    // The asked form reads plane.run first, from the same folder.
+    std::fs::copy(runs_dir().join("plane.run"), dir.join("plane.run")).unwrap();
+    for (keys, commands) in [("plane-case", 5), ("plane-case-ask", 4)] {
+        let out = Command::cargo_bin("ravl")
+            .unwrap()
+            .current_dir(&dir)
+            .arg("replay")
+            .arg(runs_dir().join("plane.avl"))
+            .arg(data.join(format!("{keys}.keys")))
+            .arg("--dir")
+            .arg(&dir)
+            .arg("--check")
+            .arg(data.join(format!("{keys}.log")))
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{keys}: {err}");
+        assert!(
+            err.contains(&format!("({commands} top-level commands)")),
+            "{keys}: {err}"
+        );
+        let text = String::from_utf8_lossy(&out.stdout);
+        if keys == "plane-case" {
+            assert_eq!(text.matches("\n\n Run cases read  ...\n").count(), 1);
+            assert!(text.contains("\n Run case file  missing.run  open error\n"));
+            assert!(text.contains(" Operation of run case 1/0:"));
+        } else {
+            assert_eq!(text.matches(" Enter run case filename: ").count(), 3);
+            assert_eq!(text.matches("\n\n Run cases read  ...\n").count(), 3);
+        }
+    }
+    // The keystrokes end at the question.
+    std::fs::write(dir.join("end.keys"), "case\n").unwrap();
+    let out = replay(&dir, &runs_dir().join("plane.avl"), Path::new("end.keys"));
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(out.stdout, b" Enter run case filename: plane.run\n");
     let _ = std::fs::remove_dir_all(&dir);
 }

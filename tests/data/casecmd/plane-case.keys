@@ -1,0 +1,8 @@
+case machs.run
+oper
+
+case missing.run
+case bad.run
+oper
+
+quit

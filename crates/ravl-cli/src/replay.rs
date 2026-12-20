@@ -234,6 +234,41 @@ pub fn run(
                 }
                 segments.push(msho.clone());
             }
+            // T1546: `CASE f` (avl.f): RUNGET of the file (named, or
+            // asked) with its messages and titles, then VARINI.
+            "CASE" => {
+                let (text, end) = {
+                    let mut cx = OperContext {
+                        file: &avl,
+                        tables: &mut tables,
+                        irun: &mut irun,
+                        irune: &mut irune,
+                        units: &units,
+                        latin1,
+                        files: Some(&mut files),
+                        mass: Some(&mass),
+                        options: Some(&mut options),
+                        references: Some(&mut references),
+                        solver: None,
+                    };
+                    ravl_aero::oper::case_command(&mut cx, &arg, &mut lines)
+                };
+                if !json {
+                    let _ = stdout.write_all(&text);
+                }
+                segments.push(text);
+                if let Err(e) = end {
+                    let why = match &e {
+                        OperStop::InputEnded => ENDED.to_string(),
+                        e => format!("{e:?}"),
+                    };
+                    stop = Some(stop_message(&keys_name, "CASE", None, why));
+                    break;
+                }
+                // VARINI: ALFA, BETA, WROT, DELCON, DELDES zeroed; LSOL false.
+                solver.session.clear_state();
+                solver.last = None;
+            }
             // T1542: `CINI` (avl.f): RUNINI, which says so and sets up one
             // default run case (the mass file's values), IRUN 1, IRUNE 0.
             "CINI" => {

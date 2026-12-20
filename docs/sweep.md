@@ -173,3 +173,14 @@ rounding term `4 eps max|f| / h`; the step is halved (at most
 scale, keeping the best step tried. On the analytic cases (`Sref` for
 every column, `Cref` for Cm, CL, CD and CY) the bound holds the true
 error for coarse and fine steps and tolerances (`geomsens.rs`).
+
+The `[output]` key `sensitivities` (T804, plan B6c) lists model paths;
+the CSV then has, after the output columns, a column `d(COLUMN)/d(PATH)`
+for each path and each output column, path by path. Each cell is
+`geomsens::sensitivities` (the default step) of that row's edited file at
+that row's state; a failed row leaves them empty.
+`read_sweep_file_csv` reads them back as outputs, and
+`sweep::sensitivity_column` names them. They need the model's folder, so
+`sweep_file_csv` refuses them; `run_sweep_file` and `ravl sweep` take
+them (`crates/ravl-aero/tests/sweep_sensitivity_columns.rs`,
+tests/data/sweepsens).

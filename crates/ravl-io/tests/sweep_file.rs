@@ -72,6 +72,8 @@ fn full_file() {
             ],
             columns: vec!["CL".into(), "CD".into(), "Cm".into()],
             column_lines: vec![26, 26, 26],
+            sensitivities: Vec::new(),
+            sensitivity_lines: Vec::new(),
             csv: Some("out.csv".into()),
             max_points: None,
             max_points_line: 0,

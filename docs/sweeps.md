@@ -107,7 +107,11 @@ folder; the `.avl` file's companions when not named), takes run case
 `sweep_file_csv_models_with`'s text: `sweep_file_csv`'s, and with model
 paths (`WING.section2.chord`, `Sref`, ...; docs/sweep.md) the geometry
 swept too, one mesh per geometry group, the groups in parallel, each row
-equal to the edited file's own sweep bit for bit (`sweep_geometry.rs`). A `RunSweepError` names an unreadable file by its
+equal to the edited file's own sweep bit for bit (`sweep_geometry.rs`). With the
+`[output]` key `sensitivities` it adds `d(COLUMN)/d(PATH)` columns
+(`sensitivity_column` names them), each cell `geomsens::sensitivities`
+of the row's edited file at the row's state
+(`sweep_sensitivity_columns.rs`). A `RunSweepError` names an unreadable file by its
 resolved path and refuses a base case that needs trim with AVL's names
 (`alpha -> CL needs trim`). A sweep with more points than its `max_points`
 is refused before anything is loaded. Its `fast` argument (`Option<bool>`) picks the

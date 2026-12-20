@@ -663,6 +663,16 @@ pub fn sweep_file_csv_with(
     fast: bool,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<String, SweepFileError> {
+    if let (Some(path), Some(&line)) =
+        (sweep.sensitivities.first(), sweep.sensitivity_lines.first())
+    {
+        return Err(SweepFileError::Bind(BindError {
+            line,
+            message: format!(
+                "sensitivity path `{path}` needs the model's folder (sweep_file_csv_models_with)"
+            ),
+        }));
+    }
     let (columns, pick) = output_columns(sweep)?;
     let controls = file.control_names();
     let designs = file.design_names();
@@ -682,7 +692,7 @@ pub fn sweep_file_csv_with(
         rows.iter()
             .zip(&points)
             .zip(&results)
-            .map(|((v, p), r)| (v.as_slice(), p, Ok(r), refs)),
+            .map(|((v, p), r)| (v.as_slice(), p, Ok(r), refs, &[][..])),
     ))
 }
 
@@ -730,10 +740,19 @@ pub fn sweep_file_csv_models_with(
     let model: Vec<usize> = (0..sweep.parameters.len())
         .filter(|&k| is_model(&sweep.parameters[k].path))
         .collect();
-    if model.is_empty() {
+    if model.is_empty() && sweep.sensitivities.is_empty() {
         return sweep_file_csv_with(sweep, file, mesh, base, base_deldes, axes, fast, progress);
     }
     let (columns, pick) = output_columns(sweep)?;
+    for (path, &line) in sweep.sensitivities.iter().zip(&sweep.sensitivity_lines) {
+        ravl_io::avl::model_value(file, path)
+            .map_err(|message| SweepFileError::Bind(BindError { line, message }))?;
+    }
+    let sens_paths: Vec<(String, Option<f64>)> = sweep
+        .sensitivities
+        .iter()
+        .map(|p| (p.clone(), None))
+        .collect();
     for &k in &model {
         let p = &sweep.parameters[k];
         ravl_io::avl::model_value(file, &p.path).map_err(|message| {
@@ -774,6 +793,7 @@ pub fn sweep_file_csv_models_with(
         Vec<OperatingPoint>,
         Result<Vec<Result<Solution, SolveError>>, String>,
         References,
+        Vec<Vec<String>>,
     );
     let solve_group = |members: &Vec<usize>| -> Solved {
         let mut edited = file.clone();
@@ -805,7 +825,38 @@ pub fn sweep_file_csv_models_with(
                 (points, Err(lines.join(" ")))
             }
         };
-        (members.clone(), points, results, refs)
+        // T804: each solved row's sensitivity cells (empty for a failed
+        // row or a failed side), d(column)/d(path) per path.
+        let sens: Vec<Vec<String>> = bound
+            .iter()
+            .enumerate()
+            .map(|(j, (v, d))| {
+                let n = sens_paths.len() * pick.len();
+                if n == 0 || !matches!(&results, Ok(r) if r[j].is_ok()) {
+                    return vec![String::new(); n];
+                }
+                let all = crate::geomsens::sensitivities(
+                    &edited,
+                    model_dir,
+                    latin1,
+                    v,
+                    d,
+                    &sens_paths,
+                    axes,
+                    fast,
+                )
+                .expect("checked above");
+                all.iter()
+                    .flat_map(|s| {
+                        pick.iter().map(move |&(is_d, k)| match &s.derivatives {
+                            Ok(d) => d[if is_d { OUTPUTS.len() + k } else { k }].to_string(),
+                            Err(_) => String::new(),
+                        })
+                    })
+                    .collect()
+            })
+            .collect();
+        (members.clone(), points, results, refs, sens)
     };
     // The groups in parallel, a thread's worth at a time, so `progress`
     // (not `Send`) is called here after each batch.
@@ -831,14 +882,21 @@ pub fn sweep_file_csv_models_with(
         axes,
         rows.iter().zip(order).map(|(v, o)| {
             let (g, j) = o.expect("every row in a group");
-            let (_, points, results, refs) = &solved[g];
+            let (_, points, results, refs, sens) = &solved[g];
             let r = match results {
                 Ok(r) => Ok(&r[j]),
                 Err(e) => Err(e.as_str()),
             };
-            (v.as_slice(), &points[j], r, *refs)
+            (v.as_slice(), &points[j], r, *refs, sens[j].as_slice())
         }),
     ))
+}
+
+/// The CSV name of the sensitivity column of output `column` to model
+/// path `path` (T804): `d(CL)/d(WING.section2.chord)`.
+#[must_use]
+pub fn sensitivity_column(column: &str, path: &str) -> String {
+    format!("d({column})/d({path})")
 }
 
 /// Where each output column comes from (see [`output_columns`]).
@@ -939,21 +997,26 @@ fn csv_text<'a>(
             &'a OperatingPoint,
             Result<&'a Result<Solution, SolveError>, &'a str>,
             References,
+            &'a [String],
         ),
     >,
 ) -> String {
     let with_derivatives = pick.iter().any(|(d, _)| *d);
     let mut out: Vec<String> = sweep.parameters.iter().map(|p| p.path.clone()).collect();
     out.extend(columns.iter().cloned());
+    for path in &sweep.sensitivities {
+        out.extend(columns.iter().map(|c| sensitivity_column(c, path)));
+    }
     out.push("error".to_string());
     let mut text = out.join(",");
     text.push('\n');
-    for (row_values, p, r, refs) in rows {
+    for (row_values, p, r, refs, sens) in rows {
         let mut cells: Vec<String> = row_values.iter().map(f64::to_string).collect();
         let r = match r {
             Ok(r) => r,
             Err(geometry) => {
                 cells.extend(pick.iter().map(|_| String::new()));
+                cells.extend(sens.iter().cloned());
                 cells.push(format!("geometry: {geometry}"));
                 text.push_str(&cells.join(","));
                 text.push('\n');
@@ -972,10 +1035,12 @@ fn csv_text<'a>(
                     pick.iter()
                         .map(|&(is_d, k)| if is_d { d[k] } else { v[k] }.to_string()),
                 );
+                cells.extend(sens.iter().cloned());
                 cells.push(String::new());
             }
             Err(e) => {
                 cells.extend(pick.iter().map(|_| String::new()));
+                cells.extend(sens.iter().cloned());
                 cells.push(e.clone());
             }
         }
@@ -1050,7 +1115,14 @@ pub fn read_sweep_file_csv(text: &str) -> Result<SweepFileTable, SweepCsvError> 
         return Err(refuse("the header's last column is not 'error'"));
     }
     let names = &head[..head.len() - 1];
-    let known = |c: &&&str| OUTPUTS.contains(*c) || DERIVATIVES.contains(*c);
+    let output = |c: &str| OUTPUTS.contains(&c) || DERIVATIVES.contains(&c);
+    // T804: `d(CL)/d(PATH)` sensitivity columns count as outputs.
+    let known = |c: &&&str| {
+        output(c)
+            || c.strip_prefix("d(")
+                .and_then(|r| r.split_once(")/d("))
+                .is_some_and(|(o, p)| output(o) && p.ends_with(')') && p.len() > 1)
+    };
     let n_out = names
         .iter()
         .rev()

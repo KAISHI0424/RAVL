@@ -45,6 +45,11 @@ pub struct SweepFile {
     pub columns: Vec<String>,
     /// The line of each output column, from 1.
     pub column_lines: Vec<usize>,
+    /// The model paths whose sensitivity columns follow the outputs
+    /// (`[output]` `sensitivities`, T804; empty when not given).
+    pub sensitivities: Vec<String>,
+    /// The line of each sensitivity path, from 1.
+    pub sensitivity_lines: Vec<usize>,
     /// The CSV file to write, if given.
     pub csv: Option<String>,
     /// The most points the sweep may have (`max_points`), if given.
@@ -257,6 +262,8 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
         parameters: Vec::new(),
         columns: Vec::new(),
         column_lines: Vec::new(),
+        sensitivities: Vec::new(),
+        sensitivity_lines: Vec::new(),
         csv: None,
         max_points: None,
         max_points_line: 0,
@@ -470,22 +477,35 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
         let DeValue::Table(t) = ov.get_ref() else {
             return cx.err(ok.span().start, "`output` must be a table");
         };
-        for (k, v) in cx.items(t, "[output]", &["columns", "csv"])? {
+        for (k, v) in cx.items(t, "[output]", &["columns", "csv", "sensitivities"])? {
             let key = k.get_ref().as_ref();
             if key == "csv" {
                 file.csv = Some(cx.string(key, v)?);
                 continue;
             }
             let DeValue::Array(a) = v.get_ref() else {
-                return cx.err(v.span().start, "`columns` must be an array of strings");
+                return cx.err(
+                    v.span().start,
+                    format!("`{key}` must be an array of strings"),
+                );
             };
             for c in a {
-                let name = cx.string("columns", c)?;
-                if file.columns.contains(&name) {
-                    return cx.err(c.span().start, format!("column `{name}` is listed twice"));
+                let name = cx.string(key, c)?;
+                let line = cx.line(c.span().start);
+                let (list, lines, what) = if key == "columns" {
+                    (&mut file.columns, &mut file.column_lines, "column")
+                } else {
+                    (
+                        &mut file.sensitivities,
+                        &mut file.sensitivity_lines,
+                        "sensitivity path",
+                    )
+                };
+                if list.contains(&name) {
+                    return cx.err(c.span().start, format!("{what} `{name}` is listed twice"));
                 }
-                file.columns.push(name);
-                file.column_lines.push(cx.line(c.span().start));
+                list.push(name);
+                lines.push(line);
             }
         }
     }
@@ -565,11 +585,15 @@ pub fn write_sweep(file: &SweepFile) -> String {
             ),
         };
     }
-    if !file.columns.is_empty() || file.csv.is_some() {
+    if !file.columns.is_empty() || file.csv.is_some() || !file.sensitivities.is_empty() {
         out.push_str("\n[output]\n");
         if !file.columns.is_empty() {
             let list: Vec<String> = file.columns.iter().map(|c| toml_string(c)).collect();
             let _ = writeln!(out, "columns = [{}]", list.join(", "));
+        }
+        if !file.sensitivities.is_empty() {
+            let list: Vec<String> = file.sensitivities.iter().map(|c| toml_string(c)).collect();
+            let _ = writeln!(out, "sensitivities = [{}]", list.join(", "));
         }
         if let Some(c) = &file.csv {
             let _ = writeln!(out, "csv = {}", toml_string(c));

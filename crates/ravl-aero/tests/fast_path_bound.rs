@@ -45,6 +45,23 @@ fn sweeps_page() -> String {
         .replace("\r\n", "\n")
 }
 
+/// T1500: sample `name`'s cell in the bounds table's column `column`,
+/// found by the table's header.
+fn page_cell<'a>(page: &'a str, name: &str, column: &str) -> &'a str {
+    let header: Vec<&str> = page
+        .lines()
+        .find(|l| l.starts_with("| Sample | Bound |"))
+        .expect("the bounds table's header")
+        .split('|')
+        .map(str::trim)
+        .collect();
+    let k = header
+        .iter()
+        .position(|h| *h == column)
+        .unwrap_or_else(|| panic!("no column {column}"));
+    page_row(page, name).split('|').nth(k).unwrap().trim()
+}
+
 /// Sample `name`'s row of the page's first table (the bounds).
 fn page_row<'a>(page: &'a str, name: &str) -> &'a str {
     page.lines()
@@ -301,8 +318,7 @@ fn every_solver_sample_is_within_its_bound() {
     for name in names {
         let g = gap_of(name, false);
         assert!(g <= 1e-10, "{name}: {g:e}");
-        let row = page_row(&page, name);
-        let bound: f64 = row.split('|').nth(2).unwrap().trim().parse().unwrap();
+        let bound: f64 = page_cell(&page, name, "Bound").parse().unwrap();
         assert!(g <= page_bound(bound), "{name}: {g:e} over {bound:e}");
         listed += 1;
     }
@@ -320,8 +336,7 @@ fn deflected_states_stay_within_the_bounds() {
         .chain(&EXTRA_SOLVER_CASES)
     {
         let g = gap_of(name, true);
-        let row = page_row(&page, name);
-        let bound: f64 = row.split('|').nth(4).unwrap().trim().parse().unwrap();
+        let bound: f64 = page_cell(&page, name, "Bound, deflected").parse().unwrap();
         assert!(g <= page_bound(bound), "{name}: {g:e} over {bound:e}");
         with_deflections += 1;
     }
@@ -339,8 +354,9 @@ fn derivatives_stay_within_their_bounds() {
     {
         let g = gaps_of(name, false).1;
         assert!(g <= 1e-10, "{name}: {g:e}");
-        let row = page_row(&page, name);
-        let bound: f64 = row.split('|').nth(6).unwrap().trim().parse().unwrap();
+        let bound: f64 = page_cell(&page, name, "Bound, derivatives")
+            .parse()
+            .unwrap();
         assert!(g <= page_bound(bound), "{name}: {g:e} over {bound:e}");
         n += 1;
     }
@@ -358,8 +374,9 @@ fn deflected_derivatives_stay_within_their_bounds() {
     {
         let g = gaps_of(name, true).1;
         assert!(g <= 1e-10, "{name}: {g:e}");
-        let row = page_row(&page, name);
-        let bound: f64 = row.split('|').nth(8).unwrap().trim().parse().unwrap();
+        let bound: f64 = page_cell(&page, name, "Bound, derivatives deflected")
+            .parse()
+            .unwrap();
         assert!(g <= page_bound(bound), "{name}: {g:e} over {bound:e}");
         n += 1;
     }
@@ -377,8 +394,7 @@ fn surface_loads_stay_within_their_bounds() {
     {
         let g = surface_gap_of(name);
         assert!(g <= 1e-10, "{name}: {g:e}");
-        let row = page_row(&page, name);
-        let bound: f64 = row.split('|').nth(10).unwrap().trim().parse().unwrap();
+        let bound: f64 = page_cell(&page, name, "Bound, surfaces").parse().unwrap();
         assert!(g <= page_bound(bound), "{name}: {g:e} over {bound:e}");
         n += 1;
     }
@@ -396,8 +412,7 @@ fn strip_loads_stay_within_their_bounds() {
     {
         let g = strip_gap_of(name);
         assert!(g <= 1e-10, "{name}: {g:e}");
-        let row = page_row(&page, name);
-        let bound: f64 = row.split('|').nth(12).unwrap().trim().parse().unwrap();
+        let bound: f64 = page_cell(&page, name, "Bound, strips").parse().unwrap();
         assert!(g <= page_bound(bound), "{name}: {g:e} over {bound:e}");
         n += 1;
     }
@@ -416,8 +431,7 @@ fn hinges_and_far_field_stay_within_their_bounds() {
         let (hinge, far) = hinge_far_gaps_of(name);
         // The far field comes from the circulation alone, shared bit for bit.
         assert!(far == 0.0, "{name}: far field {far:e}");
-        let row = page_row(&page, name);
-        let cell = row.split('|').nth(14).unwrap().trim();
+        let cell = page_cell(&page, name, "Bound, hinges");
         match hinge {
             None => assert_eq!(cell, "none", "{name}"),
             Some(g) => {

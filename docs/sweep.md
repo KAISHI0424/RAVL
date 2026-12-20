@@ -51,6 +51,14 @@ on standard output; with `--json` as one object
 (`docs/schema/sweep-summary.schema.json`, T1309). Tests:
 `crates/ravl-cli/tests/sweep_cmd.rs`.
 
+`--parquet FILE` (T800) also writes the table as one Parquet file
+(`ravl_cli::sweep_parquet`): one column per CSV column under the CSV's
+names, parameters `REQUIRED DOUBLE`, outputs `OPTIONAL DOUBLE` (null in a
+failed row) and `error` an optional UTF-8 string with the failed row's
+message; values equal the CSV's bit for bit, pages are plain and
+uncompressed. An existing file needs `--force`. Tests:
+`crates/ravl-cli/tests/sweep_parquet.rs`.
+
 ## Rules
 
 - The file holds only the tables `[sweep]`, `[[parameter]]` and

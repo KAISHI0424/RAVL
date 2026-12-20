@@ -641,6 +641,7 @@ fn run(cli: Cli) -> ExitCode {
             exact,
             progress,
             output,
+            parquet,
             force,
             no_summary,
             ..
@@ -654,7 +655,7 @@ fn run(cli: Cli) -> ExitCode {
                 None
             },
             progress,
-            (output.as_deref(), force),
+            (output.as_deref(), parquet.as_deref(), force),
             no_summary,
         ),
         Command::Replay {

@@ -1236,7 +1236,7 @@ pub enum Command {
         /// Instead of running a sweep, print the summary of a CSV it wrote
         /// (points solved and failed, each column's range) on standard
         /// output, without solving again
-        #[arg(long, value_name = "CSV", conflicts_with_all = ["file", "fast", "exact", "progress", "output", "force", "no_summary"])]
+        #[arg(long, value_name = "CSV", conflicts_with_all = ["file", "fast", "exact", "progress", "output", "parquet", "force", "no_summary"])]
         summary: Option<PathBuf>,
         /// With --summary: print it as one JSON object (see
         /// docs/cli-json.md)
@@ -1258,6 +1258,10 @@ pub enum Command {
         /// key or standard output
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
+        /// Also write the results as a Parquet file (one column per CSV
+        /// column, null outputs in failed rows, an error column)
+        #[arg(long, value_name = "FILE")]
+        parquet: Option<PathBuf>,
         /// Replace an existing output file
         #[arg(long)]
         force: bool,

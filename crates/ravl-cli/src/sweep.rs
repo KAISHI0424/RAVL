@@ -13,14 +13,16 @@ use ravl_aero::sweep::{SweepSummary, run_sweep_file_with, sweep_summary};
 /// key); `progress` prints `ravl sweep: N of M points` on stderr after
 /// each batch; the CSV goes to `output`, else to the sweep file's `csv`
 /// (beside it), else to stdout; an existing file is refused unless
-/// `force`. The summary follows on stderr unless `no_summary`. Exit code 1 when
-/// the sweep is refused or the CSV can't be written; rows that fail are
-/// in the CSV and the summary, not an error.
+/// `force`. With `parquet` the same table is also written as a Parquet
+/// file (T800, [`ravl_cli::sweep_parquet`]), refused like the CSV when it
+/// exists. The summary follows on stderr unless `no_summary`. Exit code 1
+/// when the sweep is refused or an output can't be written; rows that fail
+/// are in the outputs and the summary, not an error.
 pub fn run(
     path: &Path,
     fast: Option<bool>,
     progress: bool,
-    (output, force): (Option<&Path>, bool),
+    (output, parquet, force): (Option<&Path>, Option<&Path>, bool),
     no_summary: bool,
 ) -> ExitCode {
     let fail = |msg: String| {
@@ -36,11 +38,10 @@ pub fn run(
             .and_then(|s| s.csv)
             .map(|c| path.parent().unwrap_or(Path::new("")).join(c)),
     };
-    if let Some(t) = &target
-        && !force
-        && std::fs::symlink_metadata(t).is_ok()
-    {
-        return fail(format!("{} exists; add --force to replace it", t.display()));
+    for t in target.as_deref().into_iter().chain(parquet) {
+        if !force && std::fs::symlink_metadata(t).is_ok() {
+            return fail(format!("{} exists; add --force to replace it", t.display()));
+        }
     }
     let mut report = |done: usize, total: usize| {
         if progress {
@@ -51,6 +52,19 @@ pub fn run(
         Ok(t) => t,
         Err(e) => return fail(e.to_string()),
     };
+    if let Some(p) = parquet {
+        let bytes = ravl_aero::sweep::read_sweep_file_csv(&text)
+            .map_err(|e| format!("the CSV does not read back: {e}"))
+            .and_then(|table| ravl_cli::sweep_parquet::to_parquet(&table));
+        match bytes {
+            Ok(b) => {
+                if let Err(e) = std::fs::write(p, b) {
+                    return fail(format!("can't write {}: {e}", p.display()));
+                }
+            }
+            Err(e) => return fail(e),
+        }
+    }
     let written = match &target {
         Some(t) => {
             if let Err(e) = std::fs::write(t, text.as_bytes()) {

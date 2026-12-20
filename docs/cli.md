@@ -529,6 +529,7 @@ Usage: `ravl sweep [OPTIONS] [FILE]`
 | `--exact` |  |  | Solve each state alone (bit for bit ravl solve's); overrides the file's fast key |
 | `--progress` |  |  | Print the points solved so far on stderr as the sweep runs |
 | `-o`, `--output` | `<FILE>` |  | Write the CSV into this file instead of the sweep file's csv key or standard output |
+| `--parquet` | `<FILE>` |  | Also write the results as a Parquet file (one column per CSV column, null outputs in failed rows, an error column) |
 | `--force` |  |  | Replace an existing output file |
 | `--no-summary` |  |  | Leave out the summary on stderr (errors are still printed) |
 

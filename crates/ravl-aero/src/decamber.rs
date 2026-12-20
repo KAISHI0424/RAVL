@@ -196,6 +196,18 @@ pub enum DecamberError {
         /// The polar's first and last alpha, degrees.
         range: (f64, f64),
     },
+    /// A flap table that cannot be used (T1040): the reason.
+    BadFlapTable(FlapTableProblem),
+    /// Strip `strip`'s flap deflection (degrees) lies outside its flap
+    /// table's deflections (T1040).
+    FlapOutside {
+        /// The strip, from 0.
+        strip: usize,
+        /// The strip's deflection, degrees.
+        deflection: f64,
+        /// The table's first and last deflection, degrees.
+        range: (f64, f64),
+    },
 }
 
 impl std::fmt::Display for DecamberError {
@@ -227,11 +239,74 @@ impl std::fmt::Display for DecamberError {
                 range.0,
                 range.1
             ),
+            Self::BadFlapTable(p) => match *p {
+                FlapTableProblem::Empty => write!(f, "flap table: no deflections"),
+                FlapTableProblem::Counts {
+                    deflections,
+                    polars,
+                } => write!(
+                    f,
+                    "flap table: {deflections} deflections but {polars} polars"
+                ),
+                FlapTableProblem::NotFinite => {
+                    write!(f, "flap table: a deflection is not a finite number")
+                }
+                FlapTableProblem::NotIncreasing { previous, next } => write!(
+                    f,
+                    "flap table: deflections must increase: {next} after {previous}"
+                ),
+                FlapTableProblem::AlphaRows { deflection, first } => write!(
+                    f,
+                    "flap table: the polar at {deflection} deg has other alpha rows than the one at {first} deg"
+                ),
+            },
+            Self::FlapOutside {
+                strip,
+                deflection,
+                range,
+            } => write!(
+                f,
+                "strip {}: flap deflection {deflection} deg is outside its flap table's {} to {} deg",
+                strip + 1,
+                range.0,
+                range.1
+            ),
         }
     }
 }
 
 impl std::error::Error for DecamberError {}
+
+/// Why a [`FlapTable`] cannot be used (T1040).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum FlapTableProblem {
+    /// No deflections.
+    Empty,
+    /// The counts of deflections and polars differ.
+    Counts {
+        /// Deflections given.
+        deflections: usize,
+        /// Polars given.
+        polars: usize,
+    },
+    /// A deflection is NaN or infinite.
+    NotFinite,
+    /// `next` follows `previous` but is not larger.
+    NotIncreasing {
+        /// The earlier deflection, degrees.
+        previous: f64,
+        /// The deflection after it, degrees.
+        next: f64,
+    },
+    /// The polar at `deflection` has other alpha rows than the first one
+    /// (at `first`).
+    AlphaRows {
+        /// The deflection whose polar differs, degrees.
+        deflection: f64,
+        /// The table's first deflection, degrees.
+        first: f64,
+    },
+}
 
 impl LiftCurve {
     /// The lift curve of a polar set (alpha in degrees, as polar files
@@ -910,4 +985,164 @@ pub fn stall_listing(
         mesh.strips.len()
     );
     out
+}
+
+/// Section polars per flap deflection (T1040, plan D7): one polar set
+/// per deflection (degrees, increasing), all on the same alpha rows. A
+/// deflection between two entries blends their lift, drag and moment
+/// linearly, row by row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FlapTable {
+    deflections: Vec<f64>,
+    polars: Vec<ravl_io::polar::PolarSet>,
+}
+
+impl FlapTable {
+    /// A flap table from its deflections (degrees) and their polars.
+    ///
+    /// # Errors
+    /// [`DecamberError::BadFlapTable`] when the table is empty, the counts
+    /// differ, the deflections do not strictly increase (or are not
+    /// finite), or a polar's alpha rows differ from the first one's.
+    pub fn new(
+        deflections: Vec<f64>,
+        polars: Vec<ravl_io::polar::PolarSet>,
+    ) -> Result<Self, DecamberError> {
+        let bad = |p: FlapTableProblem| Err(DecamberError::BadFlapTable(p));
+        if deflections.is_empty() {
+            return bad(FlapTableProblem::Empty);
+        }
+        if deflections.len() != polars.len() {
+            return bad(FlapTableProblem::Counts {
+                deflections: deflections.len(),
+                polars: polars.len(),
+            });
+        }
+        if deflections.iter().any(|d| !d.is_finite()) {
+            return bad(FlapTableProblem::NotFinite);
+        }
+        if let Some(k) = (1..deflections.len()).find(|&k| deflections[k] <= deflections[k - 1]) {
+            return bad(FlapTableProblem::NotIncreasing {
+                previous: deflections[k - 1],
+                next: deflections[k],
+            });
+        }
+        if let Some(k) = (1..polars.len()).find(|&k| polars[k].alpha != polars[0].alpha) {
+            return bad(FlapTableProblem::AlphaRows {
+                deflection: deflections[k],
+                first: deflections[0],
+            });
+        }
+        Ok(Self {
+            deflections,
+            polars,
+        })
+    }
+
+    /// The table's deflections, degrees.
+    #[must_use]
+    pub fn deflections(&self) -> &[f64] {
+        &self.deflections
+    }
+
+    /// The polar at `deflection` (degrees): a table entry's own polar when
+    /// it is one, else the row-by-row linear blend of the two around it.
+    /// `None` outside the table.
+    #[must_use]
+    pub fn polar_at(&self, deflection: f64) -> Option<ravl_io::polar::PolarSet> {
+        let d = &self.deflections;
+        if !(d[0]..=d[d.len() - 1]).contains(&deflection) {
+            return None;
+        }
+        if let Some(k) = d.iter().position(|&x| x == deflection) {
+            return Some(self.polars[k].clone());
+        }
+        let k = d.partition_point(|&x| x < deflection);
+        let t = (deflection - d[k - 1]) / (d[k] - d[k - 1]);
+        let (a, b) = (&self.polars[k - 1], &self.polars[k]);
+        let mix = |x: &[f64], y: &[f64]| -> Vec<f64> {
+            x.iter().zip(y).map(|(p, q)| p + t * (q - p)).collect()
+        };
+        Some(ravl_io::polar::PolarSet {
+            reynolds: a.reynolds + t * (b.reynolds - a.reynolds),
+            mach: a.mach + t * (b.mach - a.mach),
+            alpha: a.alpha.clone(),
+            cl: mix(&a.cl, &b.cl),
+            cd: mix(&a.cd, &b.cd),
+            cm: mix(&a.cm, &b.cm),
+        })
+    }
+}
+
+/// Strip `strip`'s flap deflection (degrees) from control `control` at
+/// the control values `delcon` (degrees): the control's gain on the
+/// strip's vortex with the largest gain magnitude (a vortex aft of the
+/// hinge, `DCONTROL`) times the control's value. Zero on a strip the
+/// control does not move. On a `YDUPLICATE` image AVL stores the gain
+/// as `-DCONTROL * SgnDup` (amake.f, SDUPL), so an image strip's value is
+/// negated back: the deflection in its original side's sense (with
+/// `SgnDup` +1 both sides read the same, with -1 opposite, as ailerons).
+///
+/// # Panics
+/// If `strip` or `control` is out of range.
+#[must_use]
+pub fn strip_deflection(mesh: &Mesh, strip: usize, control: usize, delcon: &[f64]) -> f64 {
+    let s = &mesh.strips[strip];
+    let gain = mesh.vortices[s.first_vortex..s.first_vortex + s.n_vortices]
+        .iter()
+        .map(|v| v.control_gain[control])
+        .fold(0.0_f64, |m, g| if g.abs() > m.abs() { g } else { m });
+    let side = if mesh.surfaces[s.surface].reflected {
+        -1.0
+    } else {
+        1.0
+    };
+    side * gain * delcon[control]
+}
+
+/// The strips' sections with control `control`'s flap table (T1040): each
+/// strip the control moves gets the table's polar at its deflection
+/// ([`strip_deflection`], [`FlapTable::polar_at`]) and that polar's own
+/// lift curve ([`StripSection::new`]); every other strip keeps its entry
+/// of `sections`.
+///
+/// # Errors
+/// [`DecamberError::FlapOutside`] for the first moved strip whose
+/// deflection lies outside the table, and [`StripSection::new`]'s errors.
+///
+/// # Panics
+/// If `sections` does not hold one entry per strip.
+pub fn flapped_sections(
+    mesh: &Mesh,
+    sections: &[Option<StripSection>],
+    control: usize,
+    table: &FlapTable,
+    delcon: &[f64],
+) -> Result<Vec<Option<StripSection>>, DecamberError> {
+    assert_eq!(sections.len(), mesh.strips.len(), "one section per strip");
+    let moved = |j: usize| {
+        let s = &mesh.strips[j];
+        mesh.vortices[s.first_vortex..s.first_vortex + s.n_vortices]
+            .iter()
+            .any(|v| v.control_gain[control] != 0.0)
+    };
+    (0..mesh.strips.len())
+        .map(|j| {
+            if !moved(j) {
+                return Ok(sections[j].clone());
+            }
+            let deflection = strip_deflection(mesh, j, control, delcon);
+            let polar = table
+                .polar_at(deflection)
+                .ok_or(DecamberError::FlapOutside {
+                    strip: j,
+                    deflection,
+                    range: (
+                        table.deflections[0],
+                        table.deflections[table.deflections.len() - 1],
+                    ),
+                })?;
+            StripSection::new(polar).map(Some)
+        })
+        .collect()
 }

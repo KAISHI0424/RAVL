@@ -365,3 +365,70 @@ fn polars_swept_strips_carry_the_normal_mach_number() {
     assert!(p["alphas"][1]["cdw"].as_f64().unwrap() > 0.0);
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// T1468: `ravl solve --polars swept.polars --wave-drag 0.75 --json` on
+/// b737: the case's `cdw` and trimmed alpha equal the library's swept
+/// session (`PolarSession::for_case` with the file as b737.polars, Lock's
+/// wave drag at kappa 0.75) trimmed from a fresh start, then
+/// `PolarSession::wave_drag_share` there, to 1e-12.
+#[test]
+fn solve_swept_wave_drag_share_is_the_sessions() {
+    use ravl_aero::OperatingPoint;
+    use ravl_aero::polar::{PolarSession, WaveDrag};
+    let d = b737("cdw");
+    let v = json(&ravl(
+        &d,
+        &[
+            "solve",
+            "b737.avl",
+            "--polars",
+            "swept.polars",
+            "--wave-drag",
+            "0.75",
+            "--json",
+        ],
+    ));
+    let cdw = v["cases"][0]["cdw"].as_f64().unwrap();
+    assert!(cdw > 1e-4, "{cdw}");
+    std::fs::copy(d.join("swept.polars"), d.join("b737.polars")).unwrap();
+    let path = d.join("b737.avl");
+    let case = ravl_io::case::load(&path).unwrap();
+    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+    let mesh = Mesh::from_avl(&case.avl, &d, latin1).unwrap();
+    let mut session = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
+    assert!(session.sweep_cos.is_some());
+    session.polars.wave_drag = Some(WaveDrag::new(&case.avl, &mesh, &d, 0.75).unwrap());
+    let run = ravl_aero::case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
+    let prep = Prepared::new(&case.avl, &mesh, run.mach, run.xyz_ref, run.xyz_ref).unwrap();
+    let start = OperatingPoint {
+        alpha: 0.0,
+        beta: 0.0,
+        wrot: ravl_geom::Vec3::ZERO,
+        delcon: vec![0.0; mesh.n_controls],
+        mach: run.mach,
+        xyz_ref: run.xyz_ref,
+        cdref: run.cdref,
+    };
+    let deldes = vec![0.0; mesh.n_designs];
+    let (trimmed, _) = session
+        .trim(
+            &prep,
+            &case.avl,
+            &mesh,
+            &run.icon,
+            &run.conval,
+            &start,
+            &deldes,
+            TRIM_ITERATIONS,
+            AxisOptions::default(),
+            TrimOptions::default(),
+        )
+        .unwrap();
+    let alpha = v["cases"][0]["state"]["alpha"].as_f64().unwrap();
+    close(alpha, trimmed.point.alpha.to_degrees(), "alpha");
+    let share = session
+        .wave_drag_share(&prep, &case.avl, &mesh, &trimmed.point, &deldes)
+        .unwrap();
+    close(cdw, share, "cdw");
+    std::fs::remove_dir_all(d).unwrap();
+}

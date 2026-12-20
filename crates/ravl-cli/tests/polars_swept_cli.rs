@@ -799,3 +799,44 @@ fn run_uses_the_swept_polars_as_solve_does() {
     assert_ne!(swept["cases"], run("plain.polars")["cases"]);
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// T1478: `ravl solve --polars swept.polars --karman-tsien --json` on
+/// b737 trims where the library's swept session with `karman_tsien` set
+/// trims (alpha and CDvis to 1e-12): the two options combine, the
+/// Karman-Tsien rule taken at each strip's swept Mach number.
+#[test]
+fn karman_tsien_combines_with_the_sweep() {
+    let d = b737("kt");
+    let f = |v: &serde_json::Value| v.as_f64().unwrap();
+    let solve = |side: &str| {
+        json(&ravl(
+            &d,
+            &[
+                "solve",
+                "b737.avl",
+                "--polars",
+                side,
+                "--karman-tsien",
+                "--json",
+            ],
+        ))
+    };
+    let v = solve("swept.polars");
+    assert_eq!(v["karman_tsien"], true);
+    assert_ne!(v["cases"], solve("plain.polars")["cases"]);
+    let mut b = Swept::new(&d);
+    b.session.polars.karman_tsien = true;
+    let trimmed = b.trim();
+    let case = &v["cases"][0];
+    close(
+        f(&case["state"]["alpha"]),
+        trimmed.point.alpha.to_degrees(),
+        "alpha",
+    );
+    close(
+        f(&case["totals"]["CDvis"]),
+        trimmed.solution.totals.cdv,
+        "CDvis",
+    );
+    std::fs::remove_dir_all(d).unwrap();
+}

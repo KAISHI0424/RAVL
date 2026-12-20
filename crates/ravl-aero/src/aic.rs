@@ -11,7 +11,7 @@
 use ravl_geom::mesh::Mesh;
 use ravl_io::avl::{Header, VortexCore};
 
-use crate::influence::{CoreSize, ImagePlanes, vvor, vvor_par};
+use crate::influence::{CoreSize, ImagePlanes, vvor, vvor_par, vvor_rows_cols};
 use crate::lattice::{control_points, horseshoes};
 
 /// The image planes of a file's header as AVL's `INPUT` keeps them: the
@@ -105,4 +105,100 @@ fn assemble(mesh: &Mesh, beta: f64, planes: &ImagePlanes, core: &CoreSize, par: 
         }
     }
     Aic { n, matrix, lvnc }
+}
+
+/// The vortices whose AIC rows and columns differ between `old` and `new`
+/// (T1604, plan B8a): those whose bound leg, strip chord, component,
+/// control point or normal differs (bitwise). `None` when the two
+/// meshes do not have the same vortices, strips and surfaces in the same
+/// places (another count, another strip or surface layout, another wake
+/// flag), so only a full [`normalwash_aic`] fits.
+#[must_use]
+pub fn changed_vortices(old: &Mesh, new: &Mesh) -> Option<Vec<usize>> {
+    let same_layout = old.vortices.len() == new.vortices.len()
+        && old.strips.len() == new.strips.len()
+        && old.surfaces.len() == new.surfaces.len()
+        && old
+            .strips
+            .iter()
+            .zip(&new.strips)
+            .all(|(a, b)| a.first_vortex == b.first_vortex && a.n_vortices == b.n_vortices)
+        && old.surfaces.iter().zip(&new.surfaces).all(|(a, b)| {
+            a.first_strip == b.first_strip && a.n_span == b.n_span && a.sheds_wake == b.sheds_wake
+        });
+    if !same_layout {
+        return None;
+    }
+    let bits = |v: ravl_geom::Vec3| [v.x.to_bits(), v.y.to_bits(), v.z.to_bits()];
+    Some(
+        old.vortices
+            .iter()
+            .zip(&new.vortices)
+            .enumerate()
+            .filter(|(_, (a, b))| {
+                bits(a.left) != bits(b.left)
+                    || bits(a.right) != bits(b.right)
+                    || bits(a.control_point) != bits(b.control_point)
+                    || bits(a.normal_control) != bits(b.normal_control)
+                    || a.strip_chord.to_bits() != b.strip_chord.to_bits()
+                    || a.component != b.component
+            })
+            .map(|(k, _)| k)
+            .collect(),
+    )
+}
+
+/// `aic`, the AIC matrix of another mesh with the layout of `mesh`,
+/// brought up to `mesh` by recomputing only the rows and columns of the
+/// vortices `changed` (from [`changed_vortices`]; T1604, plan B8a): bit
+/// for bit what [`normalwash_aic`] gives for `mesh`, because every entry
+/// is computed by the same code. The `sum(Gamma) = 0` rows are written
+/// again as [`normalwash_aic`] writes them.
+///
+/// # Panics
+/// When `aic` is not `mesh`'s size or an index is out of range.
+pub fn update_aic(
+    aic: &mut Aic,
+    mesh: &Mesh,
+    beta: f64,
+    planes: &ImagePlanes,
+    core: &CoreSize,
+    changed: &[usize],
+) {
+    let n = aic.n;
+    assert_eq!(n, mesh.vortices.len(), "update_aic: matrix size");
+    if changed.is_empty() {
+        return;
+    }
+    let hs = horseshoes(mesh);
+    let cps = control_points(mesh);
+    let parts = vvor_rows_cols(beta, planes, core, &hs, &cps, false, changed, changed);
+    let mut whole = vec![false; n];
+    for &i in changed {
+        whole[i] = true;
+    }
+    for (i, (v, part)) in mesh.vortices.iter().zip(parts).enumerate() {
+        let e = v.normal_control;
+        let dot = |w: &ravl_geom::Vec3| w.x * e.x + w.y * e.y + w.z * e.z;
+        let row = &mut aic.matrix[i * n..(i + 1) * n];
+        if whole[i] {
+            for (slot, w) in row.iter_mut().zip(&part) {
+                *slot = dot(w);
+            }
+        } else {
+            for (&j, w) in changed.iter().zip(&part) {
+                row[j] = dot(w);
+            }
+        }
+    }
+    for s in mesh.surfaces.iter().filter(|s| !s.sheds_wake) {
+        for st in &mesh.strips[s.first_strip..s.first_strip + s.n_span] {
+            let first = st.first_vortex;
+            let te = first + st.n_vortices - 1;
+            let row = &mut aic.matrix[te * n..(te + 1) * n];
+            row.fill(0.0);
+            row[first..=te].fill(1.0);
+            aic.lvnc[te] = false;
+        }
+    }
 }

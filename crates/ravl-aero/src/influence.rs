@@ -138,82 +138,126 @@ impl<'a> Lattice<'a> {
     /// Row `i` of the result: the velocities at `point` from every vortex.
     // Ported from AVL 3.52 aic.f: VVOR (the loop body over vortices J for one point I)
     fn fill_row(&self, i: usize, point: &FieldPoint, row: &mut [Vec3]) {
-        let (beta, planes, core, vortices, self_test, same_count) = (
+        for (j, slot) in row.iter_mut().enumerate().take(self.vortices.len()) {
+            *slot = self.entry(i, point, j);
+        }
+    }
+
+    /// Entry (`i`, `j`): the velocity at `point` (point `i`) from vortex
+    /// `j` with its images.
+    // Ported from AVL 3.52 aic.f: VVOR (the loop body for one I, J)
+    fn entry(&self, i: usize, point: &FieldPoint, j: usize) -> Vec3 {
+        let (beta, planes, core, self_test, same_count) = (
             self.beta,
             self.planes,
             self.core,
-            self.vortices,
             self.self_test,
             self.same_count,
         );
+        let hv = &self.vortices[j];
         let fysym = f64::from(planes.iysym);
         let fzsym = f64::from(planes.izsym);
         let yoff = 2.0 * planes.ysym;
         let zoff = 2.0 * planes.zsym;
         let p = point.r;
-        for (j, (hv, slot)) in vortices.iter().zip(row.iter_mut()).enumerate() {
-            let (r1, r2) = (hv.a, hv.b);
-            let dsyz = ((r2.y - r1.y) * (r2.y - r1.y) + (r2.z - r1.z) * (r2.z - r1.z)).sqrt();
-            let mut rcore = 0.0001 * dsyz;
-            if same_count && point.component != hv.component {
-                rcore = fortran_max(core.chord_fraction * hv.chord, core.width_fraction * dsyz);
-            }
+        let (r1, r2) = (hv.a, hv.b);
+        let dsyz = ((r2.y - r1.y) * (r2.y - r1.y) + (r2.z - r1.z) * (r2.z - r1.z)).sqrt();
+        let mut rcore = 0.0001 * dsyz;
+        if same_count && point.component != hv.component {
+            rcore = fortran_max(core.chord_fraction * hv.chord, core.width_fraction * dsyz);
+        }
 
-            // The real vortex.
-            let bound = !(self_test && i == j);
-            let mut u = vorvelc(p, bound, r1, r2, beta, rcore);
-            let mut ui = Vec3::ZERO;
+        // The real vortex.
+        let bound = !(self_test && i == j);
+        let mut u = vorvelc(p, bound, r1, r2, beta, rcore);
+        let mut ui = Vec3::ZERO;
 
-            if planes.iysym != 0 {
-                // The y-image vortex.
-                let mut bound = true;
-                if planes.iysym == 1 {
-                    let ave = Vec3::new(
-                        0.5 * (r1.x + r2.x),
-                        yoff - 0.5 * (r1.y + r2.y),
-                        0.5 * (r1.z + r2.z),
-                    );
-                    if p.x == ave.x && p.y == ave.y && p.z == ave.z {
-                        bound = false;
-                    }
+        if planes.iysym != 0 {
+            // The y-image vortex.
+            let mut bound = true;
+            if planes.iysym == 1 {
+                let ave = Vec3::new(
+                    0.5 * (r1.x + r2.x),
+                    yoff - 0.5 * (r1.y + r2.y),
+                    0.5 * (r1.z + r2.z),
+                );
+                if p.x == ave.x && p.y == ave.y && p.z == ave.z {
+                    bound = false;
                 }
-                ui = vorvelc(
-                    p,
-                    bound,
-                    Vec3::new(r2.x, yoff - r2.y, r2.z),
-                    Vec3::new(r1.x, yoff - r1.y, r1.z),
-                    beta,
-                    rcore,
-                ) * fysym;
             }
+            ui = vorvelc(
+                p,
+                bound,
+                Vec3::new(r2.x, yoff - r2.y, r2.z),
+                Vec3::new(r1.x, yoff - r1.y, r1.z),
+                beta,
+                rcore,
+            ) * fysym;
+        }
 
-            if planes.izsym != 0 {
-                // The z-image vortex.
+        if planes.izsym != 0 {
+            // The z-image vortex.
+            let uii = vorvelc(
+                p,
+                true,
+                Vec3::new(r2.x, r2.y, zoff - r2.z),
+                Vec3::new(r1.x, r1.y, zoff - r1.z),
+                beta,
+                rcore,
+            );
+            u += uii * fzsym;
+            if planes.iysym != 0 {
+                // The y,z-image vortex.
                 let uii = vorvelc(
                     p,
                     true,
-                    Vec3::new(r2.x, r2.y, zoff - r2.z),
-                    Vec3::new(r1.x, r1.y, zoff - r1.z),
+                    Vec3::new(r1.x, yoff - r1.y, zoff - r1.z),
+                    Vec3::new(r2.x, yoff - r2.y, zoff - r2.z),
                     beta,
                     rcore,
                 );
-                u += uii * fzsym;
-                if planes.iysym != 0 {
-                    // The y,z-image vortex.
-                    let uii = vorvelc(
-                        p,
-                        true,
-                        Vec3::new(r1.x, yoff - r1.y, zoff - r1.z),
-                        Vec3::new(r2.x, yoff - r2.y, zoff - r2.z),
-                        beta,
-                        rcore,
-                    );
-                    ui += uii * fysym * fzsym;
-                }
+                ui += uii * fysym * fzsym;
             }
-            *slot = u + ui;
         }
+        u + ui
     }
+}
+
+/// Some entries of [`vvor`]'s result, each computed by the same code as
+/// there (so bit-identical to the full result's entry): for each point
+/// `i`, the whole row `i` when `i` is in `rows`, else the entries of the
+/// vortices `cols` in that order. Rows run in parallel.
+///
+/// # Panics
+/// When an index is out of range.
+pub fn vvor_rows_cols(
+    beta: f64,
+    planes: &ImagePlanes,
+    core: &CoreSize,
+    vortices: &[Horseshoe],
+    points: &[FieldPoint],
+    self_test: bool,
+    rows: &[usize],
+    cols: &[usize],
+) -> Vec<Vec<Vec3>> {
+    let lattice = Lattice::new(beta, planes, core, vortices, points.len(), self_test);
+    let mut whole = vec![false; points.len()];
+    for &i in rows {
+        whole[i] = true;
+    }
+    points
+        .par_iter()
+        .enumerate()
+        .map(|(i, point)| {
+            if whole[i] {
+                let mut row = vec![Vec3::ZERO; vortices.len()];
+                lattice.fill_row(i, point, &mut row);
+                row
+            } else {
+                cols.iter().map(|&j| lattice.entry(i, point, j)).collect()
+            }
+        })
+        .collect()
 }
 
 /// Fortran's `MAX(A, B)` for the finite, non-negative values AVL passes here:

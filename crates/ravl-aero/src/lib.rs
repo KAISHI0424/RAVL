@@ -224,7 +224,10 @@ pub mod validation;
 pub mod velsum;
 pub mod vortex;
 
-pub use aic::{Aic, core_size, image_planes, normalwash_aic, normalwash_aic_serial};
+pub use aic::{
+    Aic, changed_vortices, core_size, image_planes, normalwash_aic, normalwash_aic_serial,
+    update_aic,
+};
 pub use bdforc::{BodyForce, bodies_total_u, body_force, body_forces};
 pub use body::{
     BodyLine, SegmentStrength, SourceDoubletVelocity, UNIT_COMPONENTS, srdset, srdset_after,

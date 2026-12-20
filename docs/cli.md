@@ -256,6 +256,7 @@ Usage: `ravl modes [OPTIONS] <FILE>`
 | `--json` |  |  | Print each case's eigenvalues and state as one JSON object instead (see docs/cli-json.md) |
 | `--eig` | `<FILE>` |  | Also write AVL's eigenvalue file (what the MODE menu's W command writes; the text output) into this file |
 | `--table` |  |  | Print each case's modes as a table instead: name, eigenvalue, natural frequency, damping ratio, period and time to half or double amplitude (a RAVL addition); with --polars a footer names the side file and the strips clamped at the trimmed state |
+| `--order` | `real, eispack` | `real` | The order of each case's eigenvalues (in the text, --table and --json): real (by real part, then imaginary part from the top; the default) or eispack (EISPACK RG's order, as AVL's MODE menu lists them after N) |
 | `--approximate` |  |  | Take each case's dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them, instead of the full system of its N command |
 | `--rate-terms` |  |  | Add RAVL's alpha-dot and beta-dot terms (from the lagged wake; not in AVL) to each case's system, as the MODE menu's N and C build it with the O menu's RT switch on |
 | `--lag` | `x, along` | `x` | How --rate-terms measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at each case's alpha and beta |

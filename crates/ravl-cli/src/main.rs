@@ -506,6 +506,7 @@ fn run(cli: Cli) -> ExitCode {
             eig,
             quiet,
             table,
+            order,
             approximate,
             rate_terms,
             lag,
@@ -524,7 +525,7 @@ fn run(cli: Cli) -> ExitCode {
             None => modes::run(
                 &file,
                 case,
-                (json, table),
+                (json, table, order == ravl_cli::cli::ModeOrder::Eispack),
                 eig.as_deref().map(|p| (p, force)),
                 quiet,
                 (approximate, rate_terms, &lag_model(lag, lag_pairs)),

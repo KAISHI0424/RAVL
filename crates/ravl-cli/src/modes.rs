@@ -167,7 +167,7 @@ fn polars_footer(side: &Path, clamped: Option<&ravl_aero::polar::StripClamps>) -
 pub fn run(
     path: &Path,
     case: CaseArg,
-    (json, table): (bool, bool),
+    (json, table, eispack): (bool, bool, bool),
     eig: Option<(&Path, bool)>,
     quiet: bool,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
@@ -273,12 +273,22 @@ pub fn run(
         };
         match eigenvalues(&cs.system.a, cs.parval[ip::VEE], refs.bref, loaded.unitl) {
             Ok(mut values) => {
-                values.sort_by(order);
+                // T1302: --order eispack keeps EISPACK RG's order.
+                if eispack {
+                    values = rg_ordered(&cs.system.a, values, |v| (v.re, v.im));
+                } else {
+                    values.sort_by(order);
+                }
                 if json || table {
                     match eigenmodes(&cs.system.a, cs.parval[ip::VEE], refs.bref, loaded.unitl) {
                         Ok(mut modes) => {
-                            if table {
+                            if eispack {
+                                modes =
+                                    rg_ordered(&cs.system.a, modes, |m| (m.value.re, m.value.im));
+                            } else {
                                 modes.sort_by(|a, b| order(&a.value, &b.value));
+                            }
+                            if table {
                                 let infos = mode_infos(&modes, cs.parval[ip::VEE]);
                                 let title = run_title(&loaded.run, k);
                                 let mut t = mode_summary(k, &title, &modes, &infos);
@@ -289,7 +299,7 @@ pub fn run(
                                 }
                                 tables.push(t);
                             } else {
-                                vectors.push(modes_json(modes, cs.parval[ip::VEE]));
+                                vectors.push(modes_json(&modes, cs.parval[ip::VEE]));
                             }
                         }
                         Err(e) => {
@@ -446,6 +456,27 @@ fn order(a: &Eigenvalue, b: &Eigenvalue) -> std::cmp::Ordering {
     a.re.total_cmp(&b.re).then(b.im.total_cmp(&a.im))
 }
 
+/// `items` (eigenvalues or modes of the system matrix `a`) in EISPACK
+/// RG's order, as AVL's MODE menu lists them (T1302, through
+/// `ravl_dyn::eispack::rg_order`, as `eigenmodes_rg_order` orders
+/// modes); unchanged when RG does not converge.
+fn rg_ordered<T>(
+    a: &[[f64; ravl_dyn::NSYS]; ravl_dyn::NSYS],
+    items: Vec<T>,
+    value: impl Fn(&T) -> (f64, f64),
+) -> Vec<T> {
+    let rows: Vec<Vec<f64>> = a.iter().map(|r| r.to_vec()).collect();
+    let values: Vec<(f64, f64)> = items.iter().map(&value).collect();
+    let Some(order) = ravl_dyn::eispack::rg_order(&rows, &values) else {
+        return items;
+    };
+    let mut slots: Vec<Option<T>> = items.into_iter().map(Some).collect();
+    order
+        .into_iter()
+        .map(|j| slots[j].take().expect("each item once"))
+        .collect()
+}
+
 /// The state names of an eigenvector, in AVL's state order, as MODE's
 /// listing (`EIGLST`) labels them.
 pub(crate) const STATE_NAMES: [(&str, usize); 12] = [
@@ -468,9 +499,8 @@ pub(crate) const STATE_NAMES: [(&str, usize); 12] = [
 /// the eigenvalues, with its name and time scales (T742:
 /// `ravl_dyn::names::mode_infos` at the speed `vee`; `null` where a mode
 /// has none).
-fn modes_json(mut modes: Vec<Mode>, vee: f64) -> serde_json::Value {
-    modes.sort_by(|a, b| order(&a.value, &b.value));
-    let infos = mode_infos(&modes, vee);
+fn modes_json(modes: &[Mode], vee: f64) -> serde_json::Value {
+    let infos = mode_infos(modes, vee);
     let opt = |v: Option<f64>| v.map_or(serde_json::Value::Null, number);
     modes
         .iter()

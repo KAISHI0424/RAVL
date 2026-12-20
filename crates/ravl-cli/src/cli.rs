@@ -516,6 +516,12 @@ pub enum Command {
         /// the side file and the strips clamped at the trimmed state
         #[arg(long, conflicts_with = "json")]
         table: bool,
+        /// The order of each case's eigenvalues (in the text, --table and
+        /// --json): real (by real part, then imaginary part from the top;
+        /// the default) or eispack (EISPACK RG's order, as AVL's MODE
+        /// menu lists them after N)
+        #[arg(long, value_name = "ORDER", value_enum, default_value_t = ModeOrder::Real)]
+        order: ModeOrder,
         /// Take each case's dynamics by Etkin's approximate expressions
         /// (decoupled longitudinal and lateral equations, principal
         /// inertias, no apparent mass), as the MODE menu's C command
@@ -1564,6 +1570,17 @@ pub enum LagAxis {
     X,
     // The lag along the freestream (lag_distances_along/_toward).
     Along,
+}
+
+/// `ravl modes --order` (task T1302).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
+pub enum ModeOrder {
+    // Plain comments: see `Format`.
+    // By real part, then imaginary part from the top.
+    #[default]
+    Real,
+    // EISPACK RG's order (ravl_dyn::eigen::eigenmodes_rg_order).
+    Eispack,
 }
 
 /// `ravl stl --format` (task T669).

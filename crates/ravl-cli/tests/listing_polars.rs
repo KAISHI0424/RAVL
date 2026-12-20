@@ -124,3 +124,21 @@ fn json_names_the_side_file() {
         assert_ne!(with["cases"], plain["cases"], "{cmd}");
     }
 }
+
+/// T1482: `ravl trim --polars` and `ravl run --polars` give the same
+/// clamp warning and Reynolds number range note (T1480) as the listings
+/// above, under their own names; with `--json` only the warning.
+#[test]
+fn trim_and_run_note_the_reynolds_range() {
+    let d = scratch("trim-run");
+    for (cmd, file) in [("trim", "test.avl"), ("run", "test.run")] {
+        let (_, err) = ok(&d, &[cmd, file, "--polars", "test.polars"]);
+        assert_eq!(
+            err,
+            format!("ravl {cmd}: {CLAMPS}ravl {cmd}: {RE_RANGE}"),
+            "{cmd}"
+        );
+        let (_, err) = ok(&d, &[cmd, file, "--polars", "test.polars", "--json"]);
+        assert_eq!(err, format!("ravl {cmd}: {CLAMPS}"), "{cmd} --json");
+    }
+}

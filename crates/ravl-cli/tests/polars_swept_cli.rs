@@ -677,3 +677,64 @@ fn locus_and_response_use_the_swept_system() {
     assert_ne!(response("swept.polars"), response("plain.polars"));
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// T1475: `ravl derivs --polars swept.polars --json` on b737: CLa, CDa
+/// and Cma equal central differences (+-0.01 degree) of `ravl grid`'s CL,
+/// CD and Cm about the trimmed state (alpha and elevator of `ravl solve
+/// --json`), to 1e-6 relative, so the swept lookups' slopes reach the
+/// derivatives; the plain file's CDa differs.
+#[test]
+fn derivs_slopes_match_the_swept_grid() {
+    let d = b737("derivs");
+    let f = |v: &serde_json::Value| v.as_f64().unwrap();
+    let solved = json(&ravl(
+        &d,
+        &["solve", "b737.avl", "--polars", "swept.polars", "--json"],
+    ));
+    let case = &solved["cases"][0];
+    let alpha = f(&case["state"]["alpha"]);
+    let elevator = case["controls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "elevator")
+        .map(|c| f(&c["deflection"]))
+        .unwrap();
+    let h = 0.01;
+    let vary_alpha = format!("alpha={}:{}:3", alpha - h, alpha + h);
+    let vary_elevator = format!("elevator={elevator}:{elevator}:2");
+    let grid = json(&ravl(
+        &d,
+        &[
+            "grid",
+            "b737.avl",
+            "--polars",
+            "swept.polars",
+            "--vary",
+            &vary_alpha,
+            "--vary",
+            &vary_elevator,
+            "--json",
+        ],
+    ));
+    let rows = grid["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 6);
+    let (lo, hi) = (&rows[0]["outputs"], &rows[5]["outputs"]);
+    let step = f(&rows[5]["alpha"]) - f(&rows[0]["alpha"]);
+    let derivs = |side: &str| {
+        json(&ravl(
+            &d,
+            &["derivs", "b737.avl", "--polars", side, "--json"],
+        ))["cases"][0]["derivatives"]
+            .clone()
+    };
+    let der = derivs("swept.polars");
+    for (key, out) in [("CLa", "CL"), ("CDa", "CD"), ("Cma", "Cm")] {
+        let fd = (f(&hi[out]) - f(&lo[out])) / step;
+        let got = f(&der[key]);
+        assert!((fd - got).abs() <= 1e-6 * got.abs(), "{key}: {got} vs {fd}");
+    }
+    let plain = derivs("plain.polars");
+    assert!((f(&plain["CDa"]) - f(&der["CDa"])).abs() > 1e-4);
+    std::fs::remove_dir_all(d).unwrap();
+}

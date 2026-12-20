@@ -173,6 +173,7 @@ pub fn run(
         v["case"] = serde_json::json!(case);
         if let Some(p) = polars {
             v["polars"] = serde_json::Value::String(p.display().to_string());
+            v["swept"] = crate::solve::swept_json(p);
             if let Some(c) = &clamped {
                 v["clamped"] = crate::solve::clamped_json(c);
             }

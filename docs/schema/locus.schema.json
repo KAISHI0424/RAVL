@@ -56,6 +56,10 @@
       "description": "Only with --polars: the side file as given",
       "type": "string"
     },
+    "swept": {
+      "description": "Only with --polars (T1459): whether the side file has the swept line, so the strips were solved with simple sweep theory (T1456)",
+      "type": "boolean"
+    },
     "clamped": {
       "description": "Only with --polars: each strip whose section polar lookups went past a table's edge at the case's trimmed state, by what was outside (the lift coefficient, the Reynolds number, the Mach number), as ravl modes --json names them",
       "type": "array",

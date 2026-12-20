@@ -182,3 +182,42 @@ fn polars_given_with_the_flag_sweep_like_name_polars() {
     assert!(!note("plain.polars").contains("lift coefficient"));
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// T1459: every JSON output made with `--polars` holds `swept`, true for
+/// the swept side file and false for the plain one (and `ravl polars
+/// --json` always).
+#[test]
+fn json_outputs_say_whether_the_polars_were_swept() {
+    let d = b737("json");
+    for args in [
+        &["solve", "b737.avl", "--json"][..],
+        &["trim", "b737.avl", "--json"],
+        &["derivs", "b737.avl", "--json"],
+        &["hinge", "b737.avl", "--json"],
+        &["shear", "b737.avl", "--json"],
+        &["loads", "b737.avl", "--json"],
+        &["grid", "b737.avl", "--json", "--vary", "alpha=0:2:2"],
+        &["modes", "b737.avl", "--json"],
+        &[
+            "response",
+            "b737.avl",
+            "--json",
+            "--control",
+            "elevator",
+            "--step",
+            "1",
+            "--time",
+            "1",
+        ],
+        &["locus", "b737.avl", "--json", "--speed", "200:240:2"],
+        &["polars", "b737.avl", "--json", "--alpha", "0"],
+    ] {
+        for (side, want) in [("swept.polars", true), ("plain.polars", false)] {
+            let mut a = args.to_vec();
+            a.extend(["--polars", side]);
+            let v = json(&ravl(&d, &a));
+            assert_eq!(v["swept"], want, "{a:?}");
+        }
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}

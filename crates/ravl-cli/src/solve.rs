@@ -601,6 +601,16 @@ pub(crate) fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Resul
     })
 }
 
+/// The JSON outputs' `swept` key (T1459): whether the side file at
+/// `side` has the `swept` line (simple sweep theory on); `false` when it
+/// can't be read.
+pub(crate) fn swept_json(side: &Path) -> serde_json::Value {
+    serde_json::Value::Bool(
+        std::fs::read(side)
+            .is_ok_and(|b| ravl_aero::polar::side_file_swept(&String::from_utf8_lossy(&b))),
+    )
+}
+
 /// `read_polars`, then the tables read with the Karman-Tsien rule when
 /// `karman_tsien` is set (`--karman-tsien`, T1341).
 pub(crate) fn read_polars_kt(
@@ -1915,6 +1925,7 @@ impl Model<'_> {
         // T1101: the side file `--polars` read, as given.
         if let Some(p) = &self.listings.polars {
             out["polars"] = Value::String(p.display().to_string());
+            out["swept"] = swept_json(p);
         }
         // T1350: the tables read with the Karman-Tsien rule.
         if self.karman_tsien() {
@@ -2500,6 +2511,7 @@ impl Model<'_> {
         }
         if let Some(p) = &self.listings.polars {
             v["polars"] = Value::String(p.display().to_string());
+            v["swept"] = swept_json(p);
             // T1214: the strips whose polar lookups went past a table's
             // edges, as the listings' JSON names them (T1174).
             v["clamped"] = clamped_json(clamps);
@@ -2758,6 +2770,7 @@ impl Model<'_> {
         // T1113: the side file `--polars` read, as given.
         if let Some(p) = &self.listings.polars {
             v["polars"] = Value::String(p.display().to_string());
+            v["swept"] = swept_json(p);
         }
         // T1350: the tables read with the Karman-Tsien rule.
         if self.karman_tsien() {

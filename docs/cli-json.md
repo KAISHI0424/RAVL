@@ -269,6 +269,7 @@ The schema is `docs/schema/solve.schema.json`. For `test.avl`, shortened
 | `cases` | array | The cases solved, in order, below |
 | `skipped` | array | One `{"case", "message"}` per case whose trim fails (the text's message, AVL's "Cannot trim" or "Trim convergence failed"); exit code 1 when not empty |
 | `polars` | string | Only with `--polars FILE` (T1101): the side file as given; the totals and strips then hold the section polars' drag and moments |
+| `swept` | boolean | Only with `--polars FILE` (T1459): whether the side file has the `swept` line, so the strips were solved with simple sweep theory (T1456) |
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T1350): `true`; the polar tables were read with the Karman-Tsien rule at the case's Mach number. The JSON of trim, run, derivs, hinge, shear, loads, grid and modes holds it the same way |
 | `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' profile drag; the other polar commands' JSON (and `ravl polars --json`) holds it the same way |
 
@@ -458,6 +459,7 @@ shortened (`...`):
 | `lag` | `"along"` or `"pairs"` | Only with `--rate-terms --lag along` (T1316): the rate terms' wake lags are measured along the freestream instead of x; or with `--rate-terms --lag-pairs` (T1332): they come from the named surface pairs |
 | `lag_pairs` | array of `[upstream, downstream]` names | Only with `--rate-terms --lag-pairs` (T1332): the pairs as given |
 | `polars` | string | Only with `--polars FILE` (T1274): the side file's path as given |
+| `swept` | boolean | Only with `--polars FILE` (T1459): whether the side file has the `swept` line, so the strips were solved with simple sweep theory (T1456) |
 | `cases` | array | The cases with eigenvalues, in order, below |
 | `skipped` | array | One `{"case", "message"}` per case asked for that got none: its trim failed, it is ill-posed, or its mass or inertia is zero (the text output's first stderr line for it, without `ravl modes: `); exit code 1 when not empty |
 
@@ -549,6 +551,7 @@ schema is `docs/schema/grid.schema.json`. For `test.avl` with
 | `derivatives` | boolean | Whether the solved rows carry `derivatives` (`--derivatives`) |
 | `rows` | array | One object per state, in the CSV's order (the first `--vary` slowest) |
 | `polars` | string | Only with `--polars FILE` (T1113): the side file as given; the outputs then hold the section polars' drag and moments |
+| `swept` | boolean | Only with `--polars FILE` (T1459): whether the side file has the `swept` line, so the strips were solved with simple sweep theory (T1456) |
 
 Each row holds `alpha` and `beta` (radians), `wrot` (the rotation rate in
 geometry axes, per unit speed and length, as the CSV's `wx`, `wy`, `wz`),
@@ -584,7 +587,7 @@ rules). The schema is `docs/schema/polars.schema.json`. For a copy of
 `test.avl` with its side file, `--alpha 0,4`, shortened (`...`):
 
 ```text
-{"alphas":[{"alpha":0.0,"strips":[{"cd":0.022747652315728565,"cl":0.5782872703019577,"cm":-0.022363854292215136,"mach":0.0,"re":2050269.5977858643,"strip":1,"table_cd":0.010203599455420365,"table_cm":-0.02464048582898194},...]},...],"case":1,"designs":{},"file":"polar.avl","polars":"polar.polars","re_range":[872386.4824748174,2050269.5977858643],"run":"polar.run"}
+{"alphas":[{"alpha":0.0,"strips":[{"cd":0.022747652315728565,"cl":0.5782872703019577,"cm":-0.022363854292215136,"mach":0.0,"re":2050269.5977858643,"strip":1,"table_cd":0.010203599455420365,"table_cm":-0.02464048582898194},...]},...],"case":1,"designs":{},"file":"polar.avl","polars":"polar.polars","re_range":[872386.4824748174,2050269.5977858643],"run":"polar.run","swept":false}
 ```
 
 | Key | Type | Meaning |
@@ -594,6 +597,7 @@ rules). The schema is `docs/schema/polars.schema.json`. For a copy of
 | `case` | integer | The run case whose state the sweep varies, from 1 |
 | `designs` | object | Every design variable of the case and its value (`--design`, zero otherwise); empty without design variables |
 | `polars` | string | The side file beside the `.avl` file (NAME.polars) |
+| `swept` | boolean | Whether the side file has the `swept` line, so the strips were solved with simple sweep theory (T1459) |
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T1342): `true`; the tables were read with the Karman-Tsien rule at each strip's Mach number |
 | `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' cd |
 | `kappa` | number | Only with `--critical-mach` (T1377): the technology factor the strips' `mcr` use, 0.87 (conventional) or `--wave-drag`'s (T1362) |
@@ -627,6 +631,7 @@ shortened (`...`):
 | `q` | number | The dynamic pressure the forces are multiplied by (`--q`) |
 | `loads` | array | One object per load, in the CSV's order |
 | `polars` | string | Only with `--polars FILE`: the side file as given; the viscous loads then hold the polars' drag |
+| `swept` | boolean | Only with `--polars FILE` (T1459): whether the side file has the `swept` line, so the strips were solved with simple sweep theory (T1456) |
 | `clamped` | array | Only with `--polars FILE`: the strips whose polar lookups went past a table's edge at the case's state, one object each (`strip`, and `cl`, `reynolds`, `mach` true for what was outside), as in the listings' JSON |
 | `critical_mach_strips` | array | Only with `--karman-tsien` (T1387): the strips (from 1) past their Korn critical Mach number at the case's state, as `ravl solve --json` gives them |
 | `near_critical_strips` | array | Only with `--karman-tsien` (T1387): the strips within 0.05 below their Korn critical Mach number, as `ravl solve --json` gives them |

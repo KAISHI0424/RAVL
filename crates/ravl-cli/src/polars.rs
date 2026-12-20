@@ -631,6 +631,7 @@ fn polars_json(
             .map(|(name, v)| (name.clone(), number(*v)))
             .collect::<Map<String, Value>>(),
         "polars": side.display().to_string(),
+        "swept": crate::solve::swept_json(side),
         "alphas": given
             .iter()
             .zip(alphas)

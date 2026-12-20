@@ -19,6 +19,10 @@
       "minLength": 1,
       "description": "ravl shear --polars FILE: the side file as given (T1111)."
     },
+    "swept": {
+      "description": "Only with --polars (T1459): whether the side file has the swept line, so the strips were solved with simple sweep theory (T1456)",
+      "type": "boolean"
+    },
     "karman_tsien": {
       "description": "Only with --karman-tsien (T1350): true; the polar tables were read with the Karman-Tsien rule at the case's Mach number",
       "const": true

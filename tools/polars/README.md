@@ -44,6 +44,22 @@ message:
 xfoil_to_csv.py: line 4: alpha 1 does not increase from 2 (Re 500000, Mach 0); RAVL would refuse the CSV
 ```
 
+## XFOIL files cut short or damaged
+
+The script reads an XFOIL file the way `ravl_io::polar::read_xfoil_polar`
+does and refuses one with the same message, after
+`xfoil_to_csv.py: FILE: `, exit status 1 and no CSV. The sample files are
+in `tests/data/polars-xfoil/edge/`:
+
+```text
+header-only.pol: line 3: the polar table has no rows
+short-row.pol: line 5: 6 numbers for 7 columns
+stars.pol: line 5: Bot_Xtr is not a number: *******
+no-mach.pol: the polar has no Mach number (no `Mach =` line)
+no-reynolds.pol: the polar has no Reynolds number (no `Re =` on a Mach line)
+blank-between.pol: 2 rows (blank lines between rows are skipped)
+```
+
 ## NeuralFoil ranges
 
 A `--re` or `--alpha` range is `from:to:step`. A step of 0, or one that goes

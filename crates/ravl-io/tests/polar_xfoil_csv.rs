@@ -119,3 +119,37 @@ fn crlf_xfoil_file_reads_the_same() {
     let readme = read("tools/polars/README.md");
     assert!(readme.contains("CRLF line endings"));
 }
+
+/// T1446: every edge-case XFOIL file the README lists reads, or is
+/// refused, with `read_xfoil_polar` and `to_set` exactly as it says (the
+/// script prints the same messages).
+#[test]
+fn readme_edge_cases_are_the_readers() {
+    let readme = read("tools/polars/README.md").replace("\r\n", "\n");
+    let listed = block(&readme, "## XFOIL files cut short or damaged", "text");
+    let dir = repo("tests/data/polars-xfoil/edge");
+    let mut names = Vec::new();
+    for line in listed.lines() {
+        let (name, said) = line.split_once(": ").expect("NAME: outcome");
+        let text = read(&format!("tests/data/polars-xfoil/edge/{name}"));
+        let got = match read_xfoil_polar(&text) {
+            Err(e) => e.to_string(),
+            Ok(polar) => match polar.to_set() {
+                Err(e) => e.to_string(),
+                Ok(set) => format!(
+                    "{} rows (blank lines between rows are skipped)",
+                    set.alpha.len()
+                ),
+            },
+        };
+        assert_eq!(said, got, "{name}");
+        names.push(name.to_string());
+    }
+    let mut files: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    files.sort();
+    names.sort();
+    assert_eq!(files, names, "every file in edge/ is listed once");
+}

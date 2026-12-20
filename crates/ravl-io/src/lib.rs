@@ -13,6 +13,7 @@ pub mod stl;
 pub mod sweep;
 pub mod text;
 pub mod userio;
+pub mod validation;
 pub mod vtk;
 mod warning;
 

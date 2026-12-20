@@ -1,9 +1,7 @@
 # Sweep files
 
 A sweep file describes a parametric sweep in TOML (improvement plan B4,
-the format Kaishi chose in T794). `ravl_io::sweep::parse_sweep` reads it;
-binding the paths to the model (T796), sampling (T797) and running the
-sweep (T798) come later. AVL has no such file: this is a RAVL addition.
+the format Kaishi chose in T794). `ravl_io::sweep::parse_sweep` reads it. AVL has no such file: this is a RAVL addition.
 
 ```toml
 [sweep]
@@ -94,9 +92,32 @@ design changes: the names `alpha`, `beta` (degrees), `pb2V`, `qc2V`,
 `rb2V`, `Mach` and `CDo` (`RUN_CASE_NAMES`), then the `.avl` file's
 control names, then its design names. Any other name is refused with its
 parameter's line. `CaseValues::point` gives the operating point, as
-`operating_point` does for a run case. Model paths (surfaces, sections)
-come in T796.
+`operating_point` does for a run case.
 
-The tests are `crates/ravl-io/tests/sweep_file.rs`,
+## Model paths
+
+A parameter can also name a number of the `.avl` file itself
+(`ravl_io::avl::bind`, T796): `ravl_io::avl::set_model_value(avl, path,
+value)` sets it in a parsed file as editing that number by hand would
+(`write_avl` then gives the hand-edited file), and `model_value` reads
+it. The paths, with names as written in the file:
+
+| Path | Keys |
+|---|---|
+| `KEY` | `Mach`, `Sref`, `Cref`, `Bref`, `Xref`, `Yref`, `Zref`, `Zsym`, `CDp` (only with a CDp line) |
+| `SURFACE.KEY` | `angle`, `cspace`, `ydup` (only with `YDUPLICATE`), `scale_x`, `scale_y`, `scale_z`, `translate_x`, `translate_y`, `translate_z` |
+| `SURFACE.sectionK.KEY` | `xle`, `yle`, `zle`, `chord`, `ainc`, `claf` (only with a CLAF line); K from 1 in file order |
+| `SURFACE.sectionK.CONTROL.KEY` | `gain`, `xhinge`, `hinge_x`, `hinge_y`, `hinge_z`, `sgndup` (that section's own `CONTROL` line) |
+| `BODY.KEY` | `ydup` (only with `YDUPLICATE`), `scale_x`, `scale_y`, `scale_z`, `translate_x`, `translate_y`, `translate_z` |
+
+For example `WING.section2.chord`, `STAB.translate_x` or
+`Fuse pod.translate_x` (names may hold blanks and dots). A path two
+blocks' names can start is refused as ambiguous; every refusal names the
+path and what is wrong. `is_model_path` tells a model path (a header key
+or anything with a dot) from a run-case, control or design name. Tests:
+`crates/ravl-io/tests/avl_bind.rs` (tests/data/sweepbind holds the
+hand-edited files).
+
+The sweep-file and run-case binding tests are `crates/ravl-io/tests/sweep_file.rs`,
 `crates/ravl-io/tests/sweep_points.rs` and
 `crates/ravl-aero/tests/sweep_bind.rs`.

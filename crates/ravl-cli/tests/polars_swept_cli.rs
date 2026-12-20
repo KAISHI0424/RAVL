@@ -489,3 +489,55 @@ fn grid_rows_are_the_swept_sessions_solves() {
     }
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// T1470: `ravl modes --polars swept.polars --json` on b737 trims run
+/// case 1 where the library's swept session trims it (alpha to 1e-12),
+/// and its eigenvalues differ from the plain file's.
+#[test]
+fn modes_trim_with_the_swept_polars() {
+    use ravl_aero::OperatingPoint;
+    use ravl_aero::polar::PolarSession;
+    let d = b737("modes");
+    let modes = |side: &str| {
+        json(&ravl(
+            &d,
+            &["modes", "b737.avl", "--polars", side, "--json"],
+        ))
+    };
+    let (s, p) = (modes("swept.polars"), modes("plain.polars"));
+    assert_ne!(s["cases"][0]["eigenvalues"], p["cases"][0]["eigenvalues"]);
+    std::fs::copy(d.join("swept.polars"), d.join("b737.polars")).unwrap();
+    let path = d.join("b737.avl");
+    let case = ravl_io::case::load(&path).unwrap();
+    let latin1 = ravl_io::text::decode(&std::fs::read(&path).unwrap()).latin1;
+    let mesh = Mesh::from_avl(&case.avl, &d, latin1).unwrap();
+    let session = PolarSession::for_case(&case, &mesh, 0).unwrap().unwrap();
+    let run = ravl_aero::case_constraints(&case.run, &case.avl.header, mesh.n_controls, 0).unwrap();
+    let prep = Prepared::new(&case.avl, &mesh, run.mach, run.xyz_ref, run.xyz_ref).unwrap();
+    let start = OperatingPoint {
+        alpha: 0.0,
+        beta: 0.0,
+        wrot: ravl_geom::Vec3::ZERO,
+        delcon: vec![0.0; mesh.n_controls],
+        mach: run.mach,
+        xyz_ref: run.xyz_ref,
+        cdref: run.cdref,
+    };
+    let (trimmed, _) = session
+        .trim(
+            &prep,
+            &case.avl,
+            &mesh,
+            &run.icon,
+            &run.conval,
+            &start,
+            &vec![0.0; mesh.n_designs],
+            TRIM_ITERATIONS,
+            AxisOptions::default(),
+            TrimOptions::default(),
+        )
+        .unwrap();
+    let alpha = s["cases"][0]["state"]["alpha"].as_f64().unwrap();
+    close(alpha, trimmed.point.alpha.to_degrees(), "alpha");
+    std::fs::remove_dir_all(d).unwrap();
+}

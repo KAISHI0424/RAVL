@@ -360,7 +360,7 @@ fn solve_with_the_polars() {
     );
 }
 
-/// T1440, T1456: a side file with the `swept` line given with `--polars`
+/// T1440, T1456, T1458: a side file with the `swept` line given with `--polars`
 /// is solved with simple sweep theory (Kaishi's choice, 2026-12-20), so
 /// `ravl solve` and `ravl check --solve` print no note about the line, and
 /// a plain side file solves as before.
@@ -392,5 +392,27 @@ fn swept_line_gets_no_note() {
     );
     assert_eq!(checked.status.code(), Some(0));
     assert!(!noted(&checked));
+    // T1458: the summary line names the sweep; a plain file's does not.
+    assert!(
+        text(&checked.stdout).ends_with(
+            "testcdcl-section.avl: solved 1 run case, with simple sweep theory, 0 failed, 0 warnings\n"
+        ),
+        "{}",
+        text(&checked.stdout)
+    );
+    let plain_check = ravl(
+        &d,
+        &[
+            "check",
+            "testcdcl-section.avl",
+            "--polars",
+            "section.polars",
+            "--solve",
+        ],
+    );
+    assert!(
+        text(&plain_check.stdout)
+            .ends_with("testcdcl-section.avl: solved 1 run case, 0 failed, 0 warnings\n")
+    );
     std::fs::remove_dir_all(d).unwrap();
 }

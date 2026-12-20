@@ -2885,8 +2885,14 @@ impl Model<'_> {
         }
         let plural =
             |k: usize, one: &str, many: &str| format!("{k} {}", if k == 1 { one } else { many });
+        // T1458: a side file with the `swept` line was solved swept.
+        let swept = if self.polars.as_ref().is_some_and(|p| p.swept) {
+            ", with simple sweep theory"
+        } else {
+            ""
+        };
         text.push_str(&format!(
-            "{}: solved {}, {} failed, {}\n",
+            "{}: solved {}{swept}, {} failed, {}\n",
             self.name,
             plural(n - failed, "run case", "run cases"),
             failed,

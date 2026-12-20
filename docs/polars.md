@@ -101,7 +101,9 @@ every other `--polars FILE` read (solve, trim, run, derivs, hinge, shear,
 loads, grid, modes, response, locus) puts the polars on the mesh swept (`SpanPolars::swept`), so
 `ravl solve b737.avl --polars swept.polars` trims as
 `trim_case_with_polars` with that file as b737.polars
-(ravl-cli test polars_swept_cli.rs). For `test.avl` with `test.polars` behind
+(ravl-cli test polars_swept_cli.rs), and `ravl check --polars FILE --solve`
+names it in its summary line (`NAME.avl: solved 1 run case, with simple
+sweep theory, 0 failed, 0 warnings`, T1458). For `test.avl` with `test.polars` behind
 that line, the side file's part of `ravl check test.avl --polars
 test-swept.polars` is:
 

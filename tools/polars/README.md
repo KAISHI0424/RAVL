@@ -37,6 +37,8 @@ Without `--json`, a run in which any lookup clamps in Reynolds number
 (`ravl polars`, and `ravl solve`, `derivs`, `hinge` or `shear` with
 `--polars`) prints the same range on stderr after the clamp warning, as a note ending "re_range: Re LO
 to Re HI over the strips with a polar".
+`ravl check --polars SIDE --solve` prints it on stdout per such run case,
+before its summary line.
 
 ## Refused rows
 

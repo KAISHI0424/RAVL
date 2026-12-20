@@ -241,21 +241,14 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     if model.listings.check_solve {
         return model.check_cases(&run);
     }
-    // T1509: `ravl solve` (and, T1510, `ravl trim`; T1511, `ravl derivs`
-    // and `ravl run`) names the polars that roll and yaw a symmetric
-    // airplane once per run, as `ravl check --polars` does (T1181).
-    if let (
-        Some(p),
-        Some(side),
-        command @ ("ravl solve" | "ravl trim" | "ravl derivs" | "ravl run"),
-        false,
-    ) = (
-        &model.polars,
-        &model.listings.polars,
-        model.command(),
-        model.listings.quiet,
-    ) {
-        warn_symmetry_plane(command, side, &p.span, &file);
+    // T1509-T1512: every command of this family (`ravl check --solve`
+    // has its own report, T1181) names the polars that roll and yaw a
+    // symmetric airplane once per run.
+    if let (Some(p), Some(side), false) =
+        (&model.polars, &model.listings.polars, model.listings.quiet)
+        && model.command() != "ravl check"
+    {
+        warn_symmetry_plane(model.command(), side, &p.span, &file);
     }
     if loads_dir {
         return model.loads_files(case, &run, &fail);

@@ -24,7 +24,8 @@
 //!   lines (prefixed with their own command); the example file and `-q`
 //!   give none, and stdout is the same byte for byte.
 //! - T1511: so do `ravl derivs`, `ravl run`, `ravl response` and `ravl
-//!   locus`.
+//!   locus`; T1512: `ravl hinge`, `ravl shear`, `ravl loads` (which has
+//!   no -q) and `ravl grid`.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -562,6 +563,15 @@ fn derivs_run_response_and_locus_name_the_symmetry_plane_warnings() {
     symmetry_plane_warnings_of("locus", "b737.avl", &["--speed", "200:240:2"], None);
 }
 
+/// T1512: and the listings that solve with `--polars`.
+#[test]
+fn hinge_shear_loads_and_grid_name_the_symmetry_plane_warnings() {
+    symmetry_plane_warnings_of("hinge", "b737.avl", &[], Some(ALL));
+    symmetry_plane_warnings_of("shear", "b737.avl", &[], Some(ALL));
+    symmetry_plane_warnings_of("loads", "b737.avl", &[], None);
+    symmetry_plane_warnings_of("grid", "b737.avl", &["--vary", "alpha=0:2:2"], None);
+}
+
 /// `--case all`.
 const ALL: &[&str] = &["--case", "all"];
 
@@ -594,9 +604,12 @@ fn symmetry_plane_warnings_of(command: &str, file: &str, extra: &[&str], all: Op
     let base = [&[command, file, "--polars", "cambered.polars"][..], extra].concat();
     let (lines, stdout) = warned(&base);
     assert_eq!(lines, want);
-    let (quiet, quiet_out) = warned(&[&base[..], &["-q"]].concat());
-    assert!(quiet.is_empty(), "{quiet:?}");
-    assert_eq!(quiet_out, stdout);
+    // `ravl loads` has no -q.
+    if command != "loads" {
+        let (quiet, quiet_out) = warned(&[&base[..], &["-q"]].concat());
+        assert!(quiet.is_empty(), "{quiet:?}");
+        assert_eq!(quiet_out, stdout);
+    }
     let (none, _) = warned(&[&[command, file, "--polars", "example.polars"][..], extra].concat());
     assert!(none.is_empty(), "{none:?}");
     // Two run cases (b737.run's, twice): still one set of warnings.

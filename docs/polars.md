@@ -370,6 +370,27 @@ naca2412.csv there (between the Re 500000 and Re 1000000 sets). Most wing
 strips run at Re 2050000, past the table's largest Reynolds number, and
 `ravl polars` names them on stderr.
 
+## Choosing the Reynolds numbers to run
+
+A table that does not reach a strip's Reynolds number clamps its lookup
+there, so run XFOIL (or another source) over the strips' range
+(`tools/polars/README.md`, "Which Reynolds numbers to run"). RAVL gives
+that range, over the strips that have a section polar, in four places
+(T1453, T1454, T1480, T1484-T1487):
+
+- `re_range` (`[lo, hi]`, null when no strip has a polar) in every
+  `--polars --json` output: `ravl polars`, each case of `ravl solve`,
+  `derivs`, `hinge`, `shear`, `trim` and `run`, `ravl modes` per case,
+  `ravl response` and `ravl locus`, and once in `ravl grid` (no `--vary`
+  quantity moves it);
+- a note on stderr after a Reynolds number clamp warning, in the text
+  output of those commands (`ravl polars` CSV included);
+- a note line per such run case in `ravl check --polars FILE --solve`.
+
+For test.avl with test.run and test.polars the strips with a polar run
+from Re 872386.4824748174 to Re 2050269.5977858643; the tables' 500000
+to 2000000 leave the top of that range (wing root strips) clamped.
+
 ## Cost
 
 Polars add a table lookup per strip and state on top of the exact solve.

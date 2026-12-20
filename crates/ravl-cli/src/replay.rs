@@ -152,11 +152,11 @@ pub fn run(
         RunFile::Read { tables, .. } if tables.nrun > 0 => tables.clone(),
         _ => default_tables(&case, mesh.n_controls),
     };
-    let units = case
+    let mut units = case
         .mass
         .as_ref()
         .map_or_else(UnitNames::default, UnitNames::from_mass);
-    let mass = MassValues::from_file(case.mass.as_ref());
+    let mut mass = MassValues::from_file(case.mass.as_ref());
     let mut options = OperOptions::new(&case.avl);
     let mut references = References::new(&case.avl);
     let fildef = path
@@ -174,13 +174,15 @@ pub fn run(
     };
     let mut avl = case.avl.clone();
     // T1544: MSHO's text, from the configuration as loaded.
-    let msho = match case.mass.as_ref() {
+    let mut msho = match case.mass.as_ref() {
         Some(m) => crate::mass::msho_bytes(m, case.avl.header.xyz_ref, &mesh),
         // T1545: AVL's internal mass defaults.
         None => crate::mass::msho_default_bytes(case.avl.header.xyz_ref),
     };
     // T1542: CINI's RUNINI case, as at start-up without a .run file.
-    let runini = default_tables(&case, mesh.n_controls);
+    let mut runini = default_tables(&case, mesh.n_controls);
+    // T1547: MASS's file name (FMSDEF), as start-up named it.
+    let mut fmsdef = format!("{fildef}.mass");
     let mut solver = OperSolver::new(case, mesh);
     let mut session = ModeSession::default();
     let (mut irun, mut irune) = (1, 0);
@@ -268,6 +270,82 @@ pub fn run(
                 // VARINI: ALFA, BETA, WROT, DELCON, DELDES zeroed; LSOL false.
                 solver.session.clear_state();
                 solver.last = None;
+            }
+            // T1547: `MASS f` (avl.f): MASGET of the file (named, or asked
+            // with the last name), then "Mass distribution read ...",
+            // MASSHO, APPGET, APPSHO and the MSET hint; later MSHO, MSET,
+            // CINI and the menus' units use it. A file AVL warns about
+            // stops the replay (its line messages are not replayed).
+            "MASS" => {
+                let mut text: Vec<u8> = Vec::new();
+                if arg.trim_matches(' ').is_empty() {
+                    let shown = fmsdef.trim_matches(' ').to_string();
+                    text.extend_from_slice(b" Enter mass filename: ");
+                    text.extend_from_slice(if shown.is_empty() {
+                        b" "
+                    } else {
+                        shown.as_bytes()
+                    });
+                    text.push(b'\n');
+                    let Some(answer) = lines.next() else {
+                        if !json {
+                            let _ = stdout.write_all(&text);
+                        }
+                        segments.push(text);
+                        stop = Some(stop_message(&keys_name, "MASS", None, ENDED.to_string()));
+                        break;
+                    };
+                    let answer: String = answer.chars().take(256).collect();
+                    if answer.trim_matches(' ').is_empty() {
+                        if shown.is_empty() {
+                            if !json {
+                                let _ = stdout.write_all(&text);
+                            }
+                            segments.push(text);
+                            continue;
+                        }
+                    } else {
+                        fmsdef = answer;
+                    }
+                } else {
+                    fmsdef = arg.clone();
+                }
+                let name = fmsdef.trim_matches(' ').to_string();
+                fmsdef.clone_from(&name);
+                match std::fs::read(files_dir.join(&name)) {
+                    Err(_) => {
+                        text.extend_from_slice(
+                            format!("\n Mass file  {name}  open error\n").as_bytes(),
+                        );
+                    }
+                    Ok(bytes) => {
+                        let file = ravl_io::mass::parse_mass_bytes(&bytes);
+                        if !file.warnings.is_empty() {
+                            stop = Some((
+                                format!(
+                                    "{keys_name}: the top-level command \"MASS\" is not replayed by \
+                                     RAVL here: {name} has lines AVL skips"
+                                ),
+                                2,
+                            ));
+                            break;
+                        }
+                        msho = crate::mass::msho_bytes(&file, avl.header.xyz_ref, &solver.mesh);
+                        text.extend_from_slice(b"\n Mass distribution read ...\n");
+                        text.extend_from_slice(&msho);
+                        text.extend_from_slice(
+                            b"\n Use MSET to apply these mass,inertias to run cases\n",
+                        );
+                        mass = MassValues::from_file(Some(&file));
+                        units = UnitNames::from_mass(&file);
+                        solver.case.mass = Some(file);
+                        runini = default_tables(&solver.case, solver.mesh.n_controls);
+                    }
+                }
+                if !json {
+                    let _ = stdout.write_all(&text);
+                }
+                segments.push(text);
             }
             // T1542: `CINI` (avl.f): RUNINI, which says so and sets up one
             // default run case (the mass file's values), IRUN 1, IRUNE 0.

@@ -86,6 +86,10 @@
 //!   format 1025's titles, an open error, a read error leaving no case,
 //!   the last name kept on a blank answer) against recorded plane
 //!   sessions byte for byte (`tests/data/casecmd`).
+//! - T1547: the top-level `MASS f` and `MASS` asked (MASGET, the mass and
+//!   apparent-mass report in the new units, MSHO, MSET and OPER's `M`
+//!   using the new file, open errors) against a recorded plane session
+//!   byte for byte (`tests/data/masscmd`).
 //! - T1528: OPER's listings to files (`GETFILE`) from the CLI: the
 //!   recorded `tests/data/operlistfile` plane session (new file, append,
 //!   overwrite, cancels, a name asked, a missing folder) prints the
@@ -1371,6 +1375,10 @@ fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
             copy(runs_dir().join("plane.run"), files.join("plane.run"));
             runs_dir().join("plane.avl")
         }
+        "masscmd/plane-mass" => {
+            copy(runs_dir().join("supra.mass"), files.join("supra.mass"));
+            runs_dir().join("plane.avl")
+        }
         "opermach/plane-machs" => {
             copy(data.join("opermach/machs.run"), files.join("machs.run"));
             runs_dir().join("plane.avl")
@@ -1461,7 +1469,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if ravl_testdata::GLIBC_MATH {
-        assert_eq!(sessions.len(), 101);
+        assert_eq!(sessions.len(), 102);
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.
@@ -1735,5 +1743,51 @@ fn case_as_avl() {
     let out = replay(&dir, &runs_dir().join("plane.avl"), Path::new("end.keys"));
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(out.stdout, b" Enter run case filename: plane.run\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1547: `MASS` against AVL's recorded session.
+#[test]
+fn mass_as_avl() {
+    let data = workspace_root().join("tests/data/masscmd");
+    let dir = scratch("mass");
+    std::fs::copy(runs_dir().join("supra.mass"), dir.join("supra.mass")).unwrap();
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .arg("replay")
+        .arg(runs_dir().join("plane.avl"))
+        .arg(data.join("plane-mass.keys"))
+        .arg("--dir")
+        .arg(&dir)
+        .arg("--check")
+        .arg(data.join("plane-mass.log"))
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    assert!(err.contains("(7 top-level commands)"), "{err}");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(text.matches("\n Mass distribution read ...\n").count(), 1);
+    assert_eq!(
+        text.matches("\n Mass file  missing.mass  open error\n")
+            .count(),
+        2
+    );
+    assert!(text.contains(" Enter mass filename: missing.mass\n"));
+    assert_eq!(text.matches(" Mass        =    1.358      kg").count(), 2);
+    // A mass file with a line AVL skips stops the replay.
+    std::fs::write(dir.join("bad.mass"), "Lunit = 1 m\n1 2 3 x\n").unwrap();
+    std::fs::write(dir.join("b.keys"), "mass bad.mass\nquit\n").unwrap();
+    let out = Command::cargo_bin("ravl")
+        .unwrap()
+        .current_dir(&dir)
+        .arg("replay")
+        .arg(runs_dir().join("plane.avl"))
+        .arg("b.keys")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("bad.mass has lines AVL skips"));
     let _ = std::fs::remove_dir_all(&dir);
 }

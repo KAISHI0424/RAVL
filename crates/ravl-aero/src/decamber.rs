@@ -553,3 +553,117 @@ pub fn decamber(
         residual: norm,
     })
 }
+
+/// The angle (degrees) of a polar set's largest lift: where the section
+/// stalls (T1037). The first such row when several share the largest.
+///
+/// # Panics
+/// If the set has no rows.
+#[must_use]
+pub fn stall_alpha(set: &ravl_io::polar::PolarSet) -> f64 {
+    let mut k = 0;
+    for i in 1..set.cl.len() {
+        if set.cl[i] > set.cl[k] {
+            k = i;
+        }
+    }
+    set.alpha[k]
+}
+
+/// One state of a [`stall_sweep`]: its angle of attack (radians), the
+/// decambered solution or why there is none, and the wing's lift
+/// coefficient from the strips (area-weighted, `None` without a
+/// solution).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StallPoint {
+    /// Angle of attack, radians.
+    pub alpha: f64,
+    /// The decambered strips, or the error.
+    pub solution: Result<Decambered, DecamberError>,
+    /// `sum(cl_i area_i) / sum(area_i)` over every strip.
+    pub cl: Option<f64>,
+}
+
+/// [`stall_sweep`]'s result (T1037, plan D4).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StallSweep {
+    /// Every state, in the order swept.
+    pub points: Vec<StallPoint>,
+    /// The largest wing lift coefficient and its angle (radians), over the
+    /// solved states.
+    pub clmax: Option<(f64, f64)>,
+    /// The first solved state with a strip past its section's stall angle
+    /// ([`stall_alpha`]): its angle (radians) and the strip (from 0)
+    /// furthest past it.
+    pub onset: Option<(f64, usize)>,
+}
+
+/// An alpha sweep with decambering (T1037): at each angle of `alphas`
+/// (radians, the other state values from `base`), the strips' lattice lift
+/// ([`crate::exec::Prepared::strip_cl0`]) and sensitivity matrix
+/// ([`StripCamber::matrix`] at that state), then [`decamber`] started from
+/// the previous solved state's decambering. Reports each state, the
+/// largest wing lift with its angle, and where stall starts: the first
+/// state with a strip whose effective angle passes its section's stall
+/// angle, and that strip.
+#[must_use]
+pub fn stall_sweep(
+    prepared: &crate::exec::Prepared,
+    mesh: &Mesh,
+    camber: &StripCamber,
+    base: &crate::exec::OperatingPoint,
+    alphas: &[f64],
+    sections: &[Option<StripSection>],
+    opts: DecamberOptions,
+) -> StallSweep {
+    let area: Vec<f64> = mesh.strips.iter().map(|s| s.chord * s.width).collect();
+    let total: f64 = area.iter().sum();
+    let deldes = vec![0.0; mesh.n_designs];
+    let mut start = vec![0.0; mesh.strips.len()];
+    let mut points = Vec::with_capacity(alphas.len());
+    let mut clmax: Option<(f64, f64)> = None;
+    let mut onset: Option<(f64, usize)> = None;
+    for &alpha in alphas {
+        let p = crate::exec::OperatingPoint {
+            alpha,
+            ..base.clone()
+        };
+        let cl0 = prepared.strip_cl0(mesh, &p, &deldes);
+        let vinf = crate::vinfab(p.alpha, p.beta).v;
+        let s = camber.matrix(mesh, vinf, p.wrot);
+        let solution = decamber(&cl0, &s, sections, &start, opts);
+        let cl = solution
+            .as_ref()
+            .ok()
+            .map(|d| d.cl.iter().zip(&area).map(|(c, a)| c * a).sum::<f64>() / total);
+        if let Ok(d) = &solution {
+            start.clone_from(&d.delta);
+            let c = cl.expect("a solved state has a lift");
+            if clmax.is_none_or(|(m, _)| c > m) {
+                clmax = Some((c, alpha));
+            }
+            if onset.is_none() {
+                let mut worst: Option<(f64, usize)> = None;
+                for (i, sec) in sections.iter().enumerate() {
+                    let Some(sec) = sec else { continue };
+                    let past = sec.curve.effective_alpha(d.cl[i], d.delta[i]).to_degrees()
+                        - stall_alpha(&sec.polar);
+                    if past > 0.0 && worst.is_none_or(|(w, _)| past > w) {
+                        worst = Some((past, i));
+                    }
+                }
+                onset = worst.map(|(_, i)| (alpha, i));
+            }
+        }
+        points.push(StallPoint {
+            alpha,
+            solution,
+            cl,
+        });
+    }
+    StallSweep {
+        points,
+        clmax,
+        onset,
+    }
+}

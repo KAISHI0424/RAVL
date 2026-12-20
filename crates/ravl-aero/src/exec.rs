@@ -1879,6 +1879,19 @@ impl Prepared {
             .map_err(SolveError::Singular)
     }
 
+    /// Each strip's lift coefficient from the circulation at `point`
+    /// (T1037, [`crate::decamber::strip_cl_gamma`] of GAMSUM's
+    /// circulation): decambering's lattice lift before any decambering.
+    #[must_use]
+    pub fn strip_cl0(&self, mesh: &Mesh, point: &OperatingPoint, deldes: &[f64]) -> Vec<f64> {
+        let flow = Flow {
+            vinf: vinfab(point.alpha, point.beta).v,
+            wrot: point.wrot,
+        };
+        let gam = gamsum(&self.g0, &self.gd, &self.gg, &point.delcon, deldes, &flow).gam;
+        crate::decamber::strip_cl_gamma(mesh, &gam)
+    }
+
     /// The normalwash AIC matrix this setup was factored from.
     #[must_use]
     pub fn aic(&self) -> &crate::aic::Aic {
